@@ -1,0 +1,547 @@
+diff --git a/__tests__/admin-display-read-failures.test.ts b/__tests__/admin-display-read-failures.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..2aba523ca3a4921aa010d52037c09c75f07eae71
+--- /dev/null
++++ b/__tests__/admin-display-read-failures.test.ts
+@@ -0,0 +1,169 @@
++import { renderToReadableStream } from 'react-dom/server'
++import type { ReactNode } from 'react'
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++import { createFakeSupabase } from './helpers/supabaseMock'
++
++// Kör sidornas egna läsningar och rendering. Alla data, även felen, är lokala.
++const companyId = '24200000-0000-4000-8000-000000000001'
++const customerId = '24200000-0000-4000-8000-000000000002'
++const admin = {
++  userId: '24200000-0000-4000-8000-000000000003', email: 'admin@example.invalid',
++  companyId, roles: ['super_admin'], isPlatformAdmin: true,
++  permissions: ['communication.read', 'communication.write', 'customers.read', 'contracts.read'],
++}
++const customer = { id: customerId, company_id: companyId, customer_type: 'private', full_name: 'Provkund', status: 'active' }
++const failures: Record<string, { code: string, message: string }> = {}
++const tables = {
++  customers: [customer], companies: [{ id: companyId, name: 'Provbolag', status: 'active', is_active: true }],
++  communication_logs: [] as Record<string, unknown>[],
++}
++const { client, calls } = createFakeSupabase({ tables, errorsByTable: failures })
++const db = {
++  auth: { getUser: async () => ({ data: { user: { id: admin.userId, email: admin.email } }, error: null }) },
++  from(table: string) {
++    const query = client.from(table)
++    return Object.assign(query, {
++      single: () => query.maybeSingle(),
++      range: (start: number, end: number) => query.limit(end + 1 - start),
++      neq: () => query, not: () => query, gte: () => query, lte: () => query,
++    })
++  },
++  rpc: vi.fn((name: string) => {
++    const reads: Record<string, unknown> = {
++      gridex_admin_operations_contacts_v1: { contacts: [], differentInTest: false },
++      gridex_customer_portfolio_summary: [],
++      ediel_read_self_billing_v1: { settings: null, agreement: null, series: null },
++      ediel_read_compensation_settings_v1: null,
++      ediel_read_production_settings_v1: {
++        today: '2026-12-29', open: false, decisions: [], terms: {}, offerGaps: [],
++        supplyStartGaps: [], shutdown: { counts: {}, missingFlows: [] },
++      },
++    }
++    if (!Object.hasOwn(reads, name)) throw Error('Oväntad databasfunktion ' + name)
++    return { data: reads[name], error: null }
++  }),
++}
++const protectedAccess = vi.fn(async () => 'allowed')
++const outside = vi.fn(() => { throw Error('Externa anrop är inte tillåtna') })
++vi.mock('server-only', () => ({}))
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: db }))
++vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => db }))
++vi.mock('@/lib/admin/guards', () => ({
++  requirePlatformAdminAccess: async () => admin,
++  requireAdminPageAccess: async () => admin,
++  isPlatformAdminContext: () => admin.isPlatformAdmin,
++}))
++vi.mock('@/lib/customers/protectedIdentity', async original => ({
++  ...await original<object>(), protectedCustomerAccess: protectedAccess,
++}))
++vi.mock('@/lib/tenant/scope', async original => ({
++  ...await original<object>(), assertUserCanOperateCompany: async () => companyId,
++}))
++vi.mock('@/lib/ediel/intent/dispatchState', () => ({ resolveEdielDispatchState: async () => null }))
++vi.mock('@/lib/customer-operations/manualRequestSummary', () => ({ listManualGridOwnerRequestSummaries: async () => [] }))
++vi.mock('@/components/admin/customers/CustomerWorkspaceNav', () => ({ default: () => null }))
++
++const { default: CompanyDetailPage } = await import('@/app/admin/companies/[id]/page')
++const { CustomerAdminDetailPage } = await import('@/app/admin/customers/[id]/page.part-4')
++
++beforeEach(() => {
++  vi.stubGlobal('fetch', outside)
++  admin.isPlatformAdmin = true
++  for (const key of Object.keys(failures)) delete failures[key]
++  tables.communication_logs.length = 0
++  calls.length = 0
++  db.rpc.mockClear()
++  protectedAccess.mockClear()
++})
++afterEach(() => {
++  vi.unstubAllGlobals()
++  expect(outside).not.toHaveBeenCalled()
++  expect(calls.filter(call => call.operation !== 'select')).toEqual([])
++  expect(db.rpc.mock.results.filter(result => result.type === 'throw')).toEqual([])
++})
++
++const fail = (table: string, code = 'XX000') => {
++  failures[table] = { code, message: 'internt-provläsfel' }
++}
++async function render(page: Promise<ReactNode>) {
++  const errors: unknown[] = []
++  const stream = await renderToReadableStream(await page, { onError: error => { errors.push(error) } })
++  await stream.allReady
++  const html = await new Response(stream).text()
++  expect(errors).toEqual([])
++  expect(html).not.toContain('internt-provläsfel')
++  return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
++}
++function companyCard() {
++  return render(CompanyDetailPage({ params: Promise.resolve({ id: companyId }) }))
++}
++function customerCard(tab: string) {
++  return render(CustomerAdminDetailPage({ params: Promise.resolve({ id: customerId }), searchParams: Promise.resolve({ tab }) }))
++}
++
++it('visar bolagskortet och övrig statistik när utskick och en räknare inte kan läsas', async () => {
++  fail('communication_logs', 'PGRST205')
++  fail('customer_operation_tasks')
++  const text = await companyCard()
++  expect(text).toContain('Bolagsöversikt · Provbolag')
++  expect(text).toContain('Senaste utskick kunde inte hämtas.')
++  expect(text).not.toContain('Inga utskick loggade ännu.')
++  expect(text).toContain('Öppna ånger Kunde inte hämtas')
++  expect(text).toContain('E-post köad 0')
++}, 30000)
++
++it.each([
++  ['communication', 'communication_logs', 'Kommunikationshistoriken kunde inte hämtas.', 'Ingen kommunikation loggad ännu.'],
++  ['audit', 'audit_logs', 'Senaste ändringar kunde inte hämtas.', 'Inga audit-händelser hittades ännu.'],
++  ['analytics', 'customer_monthly_metrics', 'Statistiken kunde inte hämtas.', 'Prognos denna månad'],
++  ['legal-readiness', 'customer_ops_timeline_v', 'Kundhistoriken kunde inte hämtas.', 'Ingen tidslinje hittades ännu.'],
++])('behåller kundkortet när fliken %s har ett läsfel', async (tab, table, alert, empty) => {
++  fail(table, '42P01')
++  const text = await customerCard(tab)
++  expect(text).toContain('Kundkort')
++  expect(text).toContain(alert)
++  expect(text).not.toContain(empty)
++  expect(text).not.toContain('Skicka om')
++}, 30000)
++
++it('skiljer ett lyckat tomt svar från ett fel och läser bara vald flik', async () => {
++  const text = await customerCard('communication')
++  expect(text).toContain('Ingen kommunikation loggad ännu.')
++  expect(text).not.toContain('Kommunikationshistoriken kunde inte hämtas.')
++  expect(calls.map(call => call.table)).not.toContain('audit_logs')
++  expect(calls.map(call => call.table)).not.toContain('customer_monthly_metrics')
++}, 30000)
++
++it('visar övriga ändringar när kommunikationen saknas på den tekniska fliken', async () => {
++  fail('communication_logs')
++  const text = await customerCard('technical-details')
++  expect(text).toContain('Kommunikationshistoriken kunde inte hämtas.')
++  expect(text).toContain('Inga audit-händelser hittades ännu.')
++  expect(text).not.toContain('Ingen kommunikation loggad ännu.')
++}, 30000)
++
++it('läser bara det valda bolagets och kundens meddelanden', async () => {
++  admin.isPlatformAdmin = false
++  const log = { company_id: companyId, customer_id: customerId, status: 'sent', created_at: '2026-12-01T10:00:00Z' }
++  tables.communication_logs.push(
++    { ...log, id: 'a', subject: 'Eget utskick' },
++    { ...log, id: 'b', company_id: admin.userId, subject: 'Fel bolag' },
++    { ...log, id: 'c', customer_id: admin.userId, subject: 'Fel kund' },
++  )
++  const text = await customerCard('communication')
++  expect(text).toContain('Eget utskick')
++  expect(text).not.toMatch(/Fel bolag|Fel kund/)
++}, 30000)
++
++it('läser inga kunduppgifter om kundskyddet nekar', async () => {
++  admin.isPlatformAdmin = false
++  protectedAccess.mockResolvedValueOnce('denied')
++  const text = await customerCard('communication')
++  expect(text).toContain('Kundkortet är begränsat')
++  expect(calls).toEqual([])
++}, 30000)
++
++it('håller kvar stoppet när kontaktuppgifterna inte kan läsas', async () => {
++  fail('customer_contacts')
++  await expect(customerCard('communication')).rejects.toMatchObject(failures.customer_contacts)
++}, 30000)
+diff --git a/app/admin/companies/[id]/page.tsx b/app/admin/companies/[id]/page.tsx
+index d8cb3c333f0a0fb2387cac1801beca18f4bcf52e..54bd2fefb39aa5f4008573c6272cba8b1c50215e 100644
+--- a/app/admin/companies/[id]/page.tsx
++++ b/app/admin/companies/[id]/page.tsx
+@@ -4,6 +4,7 @@ import Link from 'next/link'
+ import { OperationsContact } from '@/components/admin/companies/OperationsContact'
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
++import { readResult } from '@/lib/read-models/readResult'
+ import { supabaseService } from '@/lib/supabase/service'
+ import {
+   getCompanyById,
+@@ -267,7 +268,8 @@ async function safeCompanyCount(
+     }
+     const { count, error } = await query
+     if (error) return { ok: false as const, errorCode: error.code ?? 'count_failed' }
+-    return { ok: true as const, count: count ?? 0 }
++    if (count === null) return { ok: false as const, errorCode: 'count_missing' }
++    return { ok: true as const, count }
+   } catch (error) {
+     return {
+       ok: false as const,
+@@ -1140,7 +1142,7 @@ function CompanyEmailSection({
+   dnsRecords: CompanyEmailDnsRecord[]
+   eventRules: EmailEventRule[]
+   templates: CompanyEmailTemplate[]
+-  logs: CommunicationLog[]
++  logs: CommunicationLog[] | null
+   effectiveSender: Awaited<ReturnType<typeof getEffectiveSender>> | null
+ }) {
+   const rulesByEvent = new Map(eventRules.map((rule) => [rule.event_key, rule]))
+@@ -1295,6 +1297,9 @@ function CompanyEmailSection({
+ 
+       <section id="email-senaste-utskick" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+         <h3 className="text-lg font-black text-slate-950">7. Senaste utskick</h3>
++        {logs === null ? (
++          <p role="alert" className="mt-4 text-amber-900">Senaste utskick kunde inte hämtas. Läs in sidan igen.</p>
++        ) : (
+         <div className="mt-4 overflow-x-auto rounded-2xl border border-slate-200">
+           <table className="min-w-full text-sm">
+             <thead className="bg-slate-50 text-left text-xs uppercase tracking-[0.14em] text-slate-600"><tr><th className="px-4 py-3">Datum</th><th className="px-4 py-3">Kund</th><th className="px-4 py-3">Typ</th><th className="px-4 py-3">Mottagare</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Felorsak</th></tr></thead>
+@@ -1304,6 +1309,7 @@ function CompanyEmailSection({
+             </tbody>
+           </table>
+         </div>
++        )}
+         <p className="mt-3 text-sm font-semibold text-slate-600">Visa all kommunikation</p>
+       </section>
+     </section>
+@@ -1347,12 +1353,12 @@ export default async function CompanyDetailPage({
+     company,
+     actorSummary,
+     edielConfig,
+-    operationalStats,
++    statsResult,
+     companyEmailSettings,
+     companyDnsRecords,
+     companyEmailEventRules,
+     companyEmailTemplates,
+-    companyCommunicationLogs,
++    logsResult,
+     effectiveSender,
+     companyApiClientsResult,
+     companyWebhookSubscriptions,
+@@ -1369,12 +1375,16 @@ export default async function CompanyDetailPage({
+     getCompanyGovernanceSummary(row),
+     getActorTestingSummary(row.id),
+     getCompanyActorConfiguration(row.id),
+-    getCompanyOperationalStats(row.id),
++    readResult(() => getCompanyOperationalStats(row.id), {
++      definitionVersion: 'company_statistics_v1', errorCode: 'COMPANY_STATISTICS_UNAVAILABLE',
++    }),
+     emailSettings,
+     getCompanyDnsRecords(row.id),
+     getEmailEventRules(row.id),
+     getCompanyEmailTemplates(row.id),
+-    getCompanyCommunicationLogs(row.id, { limit: 12 }),
++    readResult(() => getCompanyCommunicationLogs(row.id, { limit: 12 }), {
++      definitionVersion: 'company_communication_v1', errorCode: 'COMPANY_COMMUNICATION_UNAVAILABLE',
++    }),
+     senderDisabled ? null : getEffectiveSender(row.id),
+     getCompanyApiClients(row.id),
+     listWebhookSubscriptions({ companyId: row.id, limit: 50 }),
+@@ -1388,6 +1398,7 @@ export default async function CompanyDetailPage({
+     getCanonicalTenantContractReadiness(row.id),
+     getTenantLegalProfile(row.id),
+   ])
++  const operationalStats = statsResult.kind === 'ready' ? statsResult.data : null
+   const companyApiClients = companyApiClientsResult.ok ? companyApiClientsResult.data : []
+   const tenantIntakeTracking = tenantIntakeTrackingResult.ok ? tenantIntakeTrackingResult.data : null
+   const tenantEventMailReadiness = tenantEventMailReadinessResult.ok ? tenantEventMailReadinessResult.data : null
+@@ -1543,6 +1554,9 @@ export default async function CompanyDetailPage({
+         <section id="company-statistics" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+           <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-900">Statistik</p>
+           <h2 className="mt-2 text-xl font-black text-slate-950">Kunder, driftuppgifter och utskick denna månad</h2>
++          {operationalStats === null ? (
++            <p role="alert" className="mt-4 text-amber-900">Statistiken kunde inte hämtas. Läs in sidan igen.</p>
++          ) : (
+           <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
+             <StatCard label="Nya kunder" value={operationalStats.newCustomersThisMonth} />
+             <StatCard label="Lämnat/avslutade" value={operationalStats.closedCustomersThisMonth} />
+@@ -1551,6 +1565,7 @@ export default async function CompanyDetailPage({
+             <StatCard label="E-post misslyckad" value={operationalStats.failedEmails} />
+             <StatCard label="E-post skickad" value={operationalStats.sentEmailsThisMonth} hint="Denna månad" />
+           </div>
++          )}
+         </section>
+ 
+         <CompanyEdielConfiguration company={company} config={edielConfig} />
+@@ -1647,7 +1662,7 @@ export default async function CompanyDetailPage({
+           dnsRecords={companyDnsRecords}
+           eventRules={companyEmailEventRules}
+           templates={companyEmailTemplates}
+-          logs={companyCommunicationLogs}
++          logs={logsResult.kind === 'ready' ? logsResult.data : null}
+           effectiveSender={effectiveSender}
+         />
+ 
+diff --git a/app/admin/customers/[id]/page.part-4.tsx b/app/admin/customers/[id]/page.part-4.tsx
+index d250f58b028f82bdc978b619a7294879d1d0e02c..e7ba6f0355947777253f46903fe329c58fb28f7b 100644
+--- a/app/admin/customers/[id]/page.part-4.tsx
++++ b/app/admin/customers/[id]/page.part-4.tsx
+@@ -83,6 +83,19 @@ import { CUSTOMER_WORKSPACE_TABS, CustomerLookupProblem, SectionAnchor, canShowC
+ import { AuditSection, CustomerBlockersBanner, CustomerWebsiteTraceabilityCard, LifecycleDecisionSection, NotesSection, PowerOfAttorneyScopesSection } from './page.part-2'
+ import { CustomerCommunicationSection } from './page.part-3'
+ 
++// Endast visningsdata efter behörighetsprövningen. Ett läsfel får aldrig se ut som en tom lista.
++async function readDisplay<T>(source: string, load: () => Promise<T>): Promise<T | null> {
++  const result = await readResult(load, {
++    definitionVersion: `customer_card_${source}_v1`,
++    errorCode: "CUSTOMER_DISPLAY_UNAVAILABLE",
++  });
++  return result.kind === "ready" ? result.data : null;
++}
++
++function DisplayError({ label }: { label: string }) {
++  return <p role="alert" className="rounded-xl bg-amber-50 p-4 text-amber-900">{label} kunde inte hämtas. Läs in sidan igen.</p>;
++}
++
+ export async function CustomerAdminDetailPage({
+   params,
+   searchParams,
+@@ -279,7 +292,7 @@ export async function CustomerAdminDetailPage({
+       limit: 50,
+     }),
+     needsCommunicationLogs && customerCompanyId
+-      ? getCustomerCommunicationLogs(customerCompanyId, id)
++      ? readDisplay("communication", () => getCustomerCommunicationLogs(customerCompanyId, id))
+       : Promise.resolve([]),
+     needsWebsiteTraceability && customerCompanyId
+       ? listWebsiteApplicationsForCustomer(customerCompanyId, id)
+@@ -294,7 +307,7 @@ export async function CustomerAdminDetailPage({
+       ? listCustomerDocuments(customerCompanyId, id)
+       : Promise.resolve([]),
+     needsOpsMasterData && customerCompanyId
+-      ? listCustomerOpsTimeline(customerCompanyId, id)
++      ? readDisplay("timeline", () => listCustomerOpsTimeline(customerCompanyId, id))
+       : Promise.resolve([]),
+   ]);
+ 
+@@ -397,21 +410,21 @@ export async function CustomerAdminDetailPage({
+       : null;
+ 
+   const auditLogs = needsAuditLogs
+-    ? await listMasterdataAuditLogsForCustomer({
++    ? await readDisplay("audit", () => listMasterdataAuditLogsForCustomer({
+         customerId: id,
+         siteIds: sites.map((site) => site.id),
+         meteringPointIds: meteringPoints.map((point) => point.id),
+         limit: 30,
+-      })
++      }))
+     : [];
+ 
+   const analytics =
+     needsAnalyticsData && customerCompanyId
+-      ? await getCustomerAnalytics(
++      ? await readDisplay("analytics", () => getCustomerAnalytics(
+           customerCompanyId,
+           id,
+           new Date().toISOString().slice(0, 10),
+-        )
++        ))
+       : null;
+ 
+   const customerName = formatCustomerName(customer);
+@@ -496,7 +509,7 @@ export async function CustomerAdminDetailPage({
+     meteringPoints: meteringPoints as Array<Record<string, unknown>>,
+     legalAcceptances: customerLegalAcceptances,
+     documents: customerDocuments,
+-    communicationLogs: communicationLogs as Array<Record<string, unknown>>,
++    communicationLogs: communicationLogs ?? undefined,
+     hasReadyEdielRoute,
+     routeReadyBySiteId,
+   });
+@@ -535,7 +548,7 @@ export async function CustomerAdminDetailPage({
+     legalAcceptances: customerLegalAcceptances as Array<
+       Record<string, unknown>
+     >,
+-    events: customerOpsTimeline as Array<Record<string, unknown>>,
++    events: customerOpsTimeline ?? undefined,
+   });
+   const legalLooksAccepted = customerCardSnapshot.hasLegalAcceptance;
+ 
+@@ -846,6 +859,7 @@ export async function CustomerAdminDetailPage({
+         }))}
+       />
+ 
++      {customerOpsTimeline === null && activeTab !== "legal-readiness" ? <DisplayError label="Kundhistoriken" /> : null}
+       {activeTab === "overview" ? (
+         <SectionAnchor
+           id="overview"
+@@ -1148,6 +1162,7 @@ export async function CustomerAdminDetailPage({
+           title="Statistik och prognos"
+           description="En enkel kundvy för prognos, faktiskt utfall och saknad data."
+         >
++          {analytics === null ? <DisplayError label="Statistiken" /> : <>
+           <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+             <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+               <p className="text-sm font-black text-slate-700">
+@@ -1229,6 +1244,7 @@ export async function CustomerAdminDetailPage({
+               </div>
+             </div>
+           </section>
++          </>}
+         </SectionAnchor>
+       ) : null}
+ 
+@@ -1386,7 +1402,8 @@ export async function CustomerAdminDetailPage({
+ 
+       {activeTab === "audit" && isPlatformAdmin ? (
+         <div id="audit" className="scroll-mt-36">
+-          <AuditSection auditLogs={auditLogs} sites={sites} meteringPoints={meteringPoints} />
++          {auditLogs === null ? <DisplayError label="Senaste ändringar" /> :
++            <AuditSection auditLogs={auditLogs} sites={sites} meteringPoints={meteringPoints} />}
+         </div>
+       ) : null}
+ 
+@@ -1397,12 +1414,12 @@ export async function CustomerAdminDetailPage({
+           title="Kommunikation"
+           description="Se vad som är köat, skickat eller misslyckat utan tekniska leverantörs-id:n."
+         >
+-          <CustomerCommunicationSection
++          {communicationLogs === null ? <DisplayError label="Kommunikationshistoriken" /> : <CustomerCommunicationSection
+             logs={communicationLogs as CommunicationLog[]}
+             canResend={canResendCustomerEmail}
+             resend={resolvedSearchParams.resend}
+             isPlatformAdmin={isPlatformAdmin}
+-          />
++          />}
+         </SectionAnchor>
+       ) : null}
+ 
+@@ -1497,16 +1514,16 @@ export async function CustomerAdminDetailPage({
+                 recommendationRoutes={edielData.recommendationRoutes}
+                 isPlatformAdmin={isPlatformAdmin}
+               />
+-              <CustomerCommunicationSection
++              {communicationLogs === null ? <DisplayError label="Kommunikationshistoriken" /> : <CustomerCommunicationSection
+                 logs={communicationLogs as CommunicationLog[]}
+                 canResend={canResendCustomerEmail}
+                 isPlatformAdmin
+-              />
+-              <AuditSection
++              />}
++              {auditLogs === null ? <DisplayError label="Senaste ändringar" /> : <AuditSection
+                 auditLogs={auditLogs}
+                 sites={sites}
+                 meteringPoints={meteringPoints}
+-              />
++              />}
+             </div>
+           </details>
+         </>
+diff --git a/components/admin/customers/CustomerLegalReadinessCard.tsx b/components/admin/customers/CustomerLegalReadinessCard.tsx
+index 97d0606f745ff11bff1393d0eb6096e1002d41ca..e68acb3f7c4e5fafd38e52be45d61852df066aa8 100644
+--- a/components/admin/customers/CustomerLegalReadinessCard.tsx
++++ b/components/admin/customers/CustomerLegalReadinessCard.tsx
+@@ -20,7 +20,7 @@ type Props = {
+   readiness: CustomerOpsReadiness;
+   acceptances: CustomerLegalAcceptance[];
+   documents: CustomerDocument[];
+-  timeline: CustomerOpsTimelineEvent[];
++  timeline: CustomerOpsTimelineEvent[] | null;
+   snapshot?: CustomerCardSnapshot;
+   powersOfAttorney?: PoaLike[];
+   customerIdentity?: string | null;
+@@ -142,7 +142,7 @@ export default function CustomerLegalReadinessCard({
+   snapshot,
+   powersOfAttorney = [],
+ }: Props) {
+-  const latestTimeline = timeline.slice(0, 10);
++  const latestTimeline = timeline?.slice(0, 10) ?? [];
+   const display = (labels: Record<string, string>, value: string, fallback: string) => labels[value] ?? (isPlatformAdmin ? value || fallback : fallback);
+   const renderTimeline = (event: CustomerOpsTimelineEvent) => {
+     const eventLabel = event.source === 'communication_log'
+@@ -393,7 +393,11 @@ export default function CustomerLegalReadinessCard({
+         </section>
+       </div>
+ 
+-      <details id="customer-legal-history" className="min-w-0 rounded-2xl border border-slate-200 p-4">
++      {timeline === null ? (
++        <p id="customer-legal-history" role="alert" className="rounded-xl bg-amber-50 p-4 text-amber-900">
++          Kundhistoriken kunde inte hämtas. Läs in sidan igen.
++        </p>
++      ) : <details id="customer-legal-history" className="min-w-0 rounded-2xl border border-slate-200 p-4">
+         <summary className="cursor-pointer text-base font-semibold text-slate-950">Kundhistorik ({timeline.length})</summary>
+         <div className="mt-4 divide-y divide-slate-100">
+           {latestTimeline.length === 0 ? (
+@@ -404,7 +408,7 @@ export default function CustomerLegalReadinessCard({
+           {latestTimeline.map(renderTimeline)}
+         </div>
+         {timeline.length > 10 ? <details className="mt-3 rounded-xl border border-slate-200 p-3"><summary className="cursor-pointer text-sm font-semibold text-slate-800">Tidigare händelser ({timeline.length - 10})</summary><div role="region" aria-label="Tidigare kundhändelser" tabIndex={0} className="mt-2 max-h-80 overflow-y-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">{timeline.slice(10).map(renderTimeline)}</div></details> : null}
+-      </details>
++      </details>}
+     </section>
+   );
+ }
+diff --git a/lib/email/communicationLogs.ts b/lib/email/communicationLogs.ts
+index 0a506ce5ef8d0d086ee2dbf772547f3af18d2f0d..45e9c30b3c2cbde6a4457ddbdd57d8a5cfc1eb17 100644
+--- a/lib/email/communicationLogs.ts
++++ b/lib/email/communicationLogs.ts
+@@ -248,12 +248,9 @@ export async function getCustomerCommunicationLogs(companyId: string, customerId
+     .order('created_at', { ascending: false })
+     .limit(50)
+ 
+-  if (error) {
+-    if (['42P01', '42703', 'PGRST205'].includes(error.code ?? '')) return []
+-    throw error
+-  }
+-
+-  return (data ?? []) as CommunicationLog[]
++  if (error) throw error
++  if (!Array.isArray(data)) throw new Error('communication_logs_unavailable')
++  return data as CommunicationLog[]
+ }
+ 
+ export async function getCompanyCommunicationLogs(
+@@ -271,10 +268,7 @@ export async function getCompanyCommunicationLogs(
+   if (filters.eventKey) query = query.eq('event_key', filters.eventKey)
+ 
+   const { data, error } = await query
+-  if (error) {
+-    if (['42P01', '42703', 'PGRST205'].includes(error.code ?? '')) return []
+-    throw error
+-  }
+-
+-  return (data ?? []) as CommunicationLog[]
++  if (error) throw error
++  if (!Array.isArray(data)) throw new Error('communication_logs_unavailable')
++  return data as CommunicationLog[]
+ }
+diff --git a/lib/opsMaster/readiness.ts b/lib/opsMaster/readiness.ts
+index dfe9025eaca0e8cfe3f1702b6b5cab573d942453..059aac83fd4b23263e34ad931a1a5d9732ca2d28 100644
+--- a/lib/opsMaster/readiness.ts
++++ b/lib/opsMaster/readiness.ts
+@@ -273,12 +273,9 @@ export async function listCustomerOpsTimeline(
+     .order("created_at", { ascending: false })
+     .limit(50);
+ 
+-  if (error) {
+-    if (missingSchema(error)) return [];
+-    throw error;
+-  }
+-
+-  return ((data ?? []) as CustomerOpsTimelineEvent[]).map((row) => ({
++  if (error) throw error;
++  if (!Array.isArray(data)) throw new Error("customer_timeline_unavailable");
++  return (data as CustomerOpsTimelineEvent[]).map((row) => ({
+     ...row,
+     metadata: jsonObj(row.metadata),
+   }));

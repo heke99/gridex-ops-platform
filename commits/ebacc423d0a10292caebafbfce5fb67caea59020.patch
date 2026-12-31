@@ -1,0 +1,1302 @@
+diff --git a/__tests__/ediel-r443-disconnect-assessment.test.ts b/__tests__/ediel-r443-disconnect-assessment.test.ts
+index 6e2f23391f48a03e702f9fbd1bb37c54ea68a806..0726a015ca2138e97f3713317e0cf53f7e82a7ff 100644
+--- a/__tests__/ediel-r443-disconnect-assessment.test.ts
++++ b/__tests__/ediel-r443-disconnect-assessment.test.ts
+@@ -560,6 +560,43 @@ describe('C01/C05 betalning, kreditering, makulering, bestridande eller ändrat
+     }
+   }, 60_000)
+ 
++  it.each([
++    ['leverantörsstatus', 'sent', 'paid', contract],
++    ['leverantörsstatus utan avtal', 'sent', 'paid', null],
++    ['exportstatus', 'disputed', null, contract],
++    ['exportstatus utan avtal', 'credited', null, null],
++  ] as const)('51 andra avtal får inte dölja en ändring i %s', async (_label, status, providerStatus, owner) => {
++    await review(day)
++    await db().query(`INSERT INTO invoice_export_items(company_id, customer_id, customer_contract_id, status, provider_status)
++      SELECT $1,$2,gen_random_uuid(),$3,$4 FROM generate_series(1,51)`, [A, cust, status, providerStatus])
++    await db().query(`INSERT INTO invoice_export_items(company_id, customer_id, customer_contract_id, status, provider_status)
++      VALUES ($1,$2,$3,$4,$5), ($6,$7,$3,$4,$5)`, [B, cust, owner, status, providerStatus, A, custB])
++    expect(await both(day)).toEqual(['queued', 'qualified'])
++    await db().query(`INSERT INTO invoice_export_items(company_id, customer_id, customer_contract_id, status, provider_status, updated_at)
++      SELECT $1,$2,$3,$4,$5,created_at FROM customer_disconnection_reviews WHERE superseded_at IS NULL`,
++    [A, cust, owner, status, providerStatus])
++    expect(await both(day)).toEqual(held('betalningsstatus_andrad_efter_provning'))
++  })
++
++  it.each([
++    ['ny avtalsreferens', contract, id(99)],
++    ['äldre avtalsreferens', null, contract],
++    ['ingen avtalsreferens', null, null],
++  ] as const)('51 andra fakturor får inte dölja en betalning med %s', async (_label, owner, legacy) => {
++    await review(day)
++    // Det äldre fältet gäller bara om customer_contract_id saknas.
++    await db().query(`INSERT INTO customer_invoices(company_id, customer_id, customer_contract_id, contract_id, status)
++      SELECT $1,$2,gen_random_uuid(),$3,'paid' FROM generate_series(1,51)`, [A, cust, contract])
++    await db().query(`INSERT INTO customer_invoices(company_id, customer_id, customer_contract_id, contract_id, status)
++      VALUES ($1,$2,$3,$4,'paid'), ($5,$6,$3,$4,'paid'), ($5,$2,NULL,$7,'paid')`,
++    [B, cust, owner, legacy, A, custB, id(99)])
++    expect(await both(day)).toEqual(['queued', 'qualified'])
++    await db().query(`INSERT INTO customer_invoices(company_id, customer_id, customer_contract_id, contract_id, status, updated_at)
++      SELECT $1,$2,$3,$4,'paid',created_at FROM customer_disconnection_reviews WHERE superseded_at IS NULL`,
++    [A, cust, owner, legacy])
++    expect(await both(day)).toEqual(held('betalningsstatus_andrad_efter_provning'))
++  })
++
+   it('en ändring med exakt samma tidpunkt som prövningen håller; en ny prövning räcker', async () => {
+     const same = `(SELECT created_at FROM customer_disconnection_reviews WHERE superseded_at IS NULL)`
+     const caseId = id(77)
+diff --git a/__tests__/ediel-receiver-settings-check.test.ts b/__tests__/ediel-receiver-settings-check.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..78bac08bb38182d0fb960321508b49ad5311e213
+--- /dev/null
++++ b/__tests__/ediel-receiver-settings-check.test.ts
+@@ -0,0 +1,72 @@
++import { afterEach, expect, it, vi } from 'vitest'
++import { execFileSync, spawnSync } from 'node:child_process'
++import { receivingServer, receiverChecks } from '@/lib/ediel/transport/receiverChecks'
++import { inspectReceiverProposal } from '../scripts/ediel-receiver-settings-check'
++
++const prefix='GRIDEX_SHARED_EDIEL_TEST_'
++const imap='imap.example.invalid', auth='auth.example.invalid', hop='mx.example.invalid'
++const fields = [prefix+'IMAP_HOST='+imap,prefix+'AUTHSERV_ID='+auth,prefix+'RECEIVED_BY='+hop,
++  'OBSERVED_IMAP='+imap,'OBSERVED_AUTHSERV_ID='+auth,'OBSERVED_RECEIVED_BY='+hop,
++  'PROVIDER_CONFIRMED=yes','RECEIVED_PREPENDED=yes','RESULT_ABOVE_RECEIVED=yes',
++  'PROTECTED_VALUES=yes','ORIGINAL_CHECKED=yes','POLLING_UNCHANGED=yes']
++const input = fields.join('\n')
++const check = (s:string) => inspectReceiverProposal('TEST',s)
++afterEach(() => vi.unstubAllEnvs())
++it.each(['TEST','PRODUCTION'])('jämför bara angiven miljö, %s',environment => {
++  const local=input.replaceAll(prefix,'GRIDEX_SHARED_EDIEL_'+environment+'_')
++  expect(inspectReceiverProposal(environment,local)).toEqual({
++    status:'GRANSKA_MANUELLT',missing:[],differences:[],deliveryVerified:false,applied:false,
++  })
++  expect(inspectReceiverProposal(environment==='TEST'?'PRODUCTION':'TEST',local).status).toBe('STOPP')
++})
++it('kräver dokumenterade uppgifter och bevarar okänt',()=>{
++  for (const field of fields) {
++    expect(check(input.replace(field,'')).status).toBe('STOPP')
++    expect(check(input+'\n'+field).status).toBe('STOPP')
++    if (field.endsWith('=yes')) for (const answer of ['no','unknown']) {
++      expect(check(input.replace(field,field.replace('yes',answer))).status).toBe('STOPP')
++    }
++  }
++  expect(check('').status).toBe('STOPP')
++})
++it.each([imap,auth,hop])('kräver samma värd, även med olika namn för mottagarens två uppgifter (%s)',name=>{
++  expect(check(input.replace(name,name.toUpperCase())).status).toBe('GRANSKA_MANUELLT')
++  expect(check(input.replace(name,'different.example.invalid')).status).toBe('STOPP')
++  for(const bad of ['mx..invalid','*.local.invalid','localhost','https://host.invalid','a@example.invalid','127.0.0.1']) {
++    expect(check(input.replaceAll(name,bad)).status).toBe('STOPP')
++  }
++})
++it('kontrollerar samma standardvärde och miljö som produktens läsare utan att skriva i inställningar',()=>{
++  vi.stubEnv(prefix+'IMAP_HOST',imap)
++  vi.stubEnv(prefix+'AUTHSERV_ID',auth)
++  const raw=(by:string) => ['Authentication-Results: '+auth+'; spf=pass; dkim=pass; dmarc=pass',
++    'Received: from sender.invalid by '+by+' with ESMTPS','',''].join('\r\n')
++  for (const by of [auth,hop]) {
++    const chosen=by===auth?'':by
++    vi.stubEnv(prefix+'RECEIVED_BY',chosen)
++    const source=input.replace(prefix+'RECEIVED_BY='+hop,prefix+'RECEIVED_BY='+chosen).replace('OBSERVED_RECEIVED_BY='+hop,'OBSERVED_RECEIVED_BY='+by)
++    expect(check(source).status).toBe('GRANSKA_MANUELLT')
++    const server=receivingServer(imap,'test')
++    expect(server).toEqual({authservId:auth,receivedBy:by})
++    expect(receiverChecks(raw(by),server)).toEqual({spf:'pass',dkim:'pass',dmarc:'pass'})
++    expect(receiverChecks(raw('other.invalid'),server)).toEqual({spf:'unknown',dkim:'unknown',dmarc:'unknown'})
++    expect(process.env[prefix+'RECEIVED_BY']).toBe(chosen)
++  }
++})
++it('skriver inga värden vid felaktigt underlag eller avbruten läsning',()=>{
++  for(const text of ['Other: text','A'.repeat(4097),'OTHER=hidden','\u0000','x@invalid.example']) {
++    const result=check(input+'\n'+text)
++    expect(result.status).toBe('STOPP')
++    expect(JSON.stringify(result)).not.toContain(text)
++    expect(JSON.stringify(result)).not.toContain('.invalid')
++  }
++})
++it('läser bara det begränsade underlaget via stdin och lämnar ingen leveransattest',()=>{
++  const args=['--experimental-strip-types','scripts/ediel-receiver-settings-check.ts','TEST']
++  const result=JSON.parse(execFileSync(process.execPath,args,{input,env:{},encoding:'utf8'}))
++  expect(result).toEqual(check(input))
++  const fail=spawnSync(process.execPath,args,{input:input.replace('PROVIDER_CONFIRMED=yes','PROVIDER_CONFIRMED=unknown'),env:{},encoding:'utf8'})
++  expect(fail.status).toBe(1)
++  expect(JSON.parse(fail.stdout)).toMatchObject({status:'STOPP',missing:['PROVIDER_CONFIRMED'],applied:false})
++  expect(fail.stdout).not.toContain('.invalid')
++})
+diff --git a/__tests__/ediel-rulebook-step-persistence.test.ts b/__tests__/ediel-rulebook-step-persistence.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e2d5c927f9606643b257829d9675bc2833b13723
+--- /dev/null
++++ b/__tests__/ediel-rulebook-step-persistence.test.ts
+@@ -0,0 +1,205 @@
++import { PGlite } from '@electric-sql/pglite'
++import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
++import { canonicalSchema, tableDdl, tableIndexes } from './helpers/canonicalPgliteSchema'
++import { attachRulebookArtifact } from '@/lib/ediel/rulebook/testRunner'
++import {
++  executeRulebookTestCaseAction as execute, parseAndValidateRulebookPayloadAction as parse,
++  importStructuredTestDataAction as structured, runRulebookRegressionAction as regression,
++  pollAndSyncTgtSystemTestMailboxAction as sync,
++} from '@/app/admin/ediel/system-tests/actions.part-3'
++
++const io = vi.hoisted(() => ({ from: vi.fn(), guard: vi.fn(), refresh: vi.fn(), poll: vi.fn(), update: vi.fn(), list: vi.fn(), create: vi.fn() }))
++vi.mock('server-only', () => ({}))
++vi.mock('next/cache', () => ({ revalidatePath: io.refresh }))
++vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: io.guard }))
++vi.mock('@/lib/ediel/orchestrator', () => ({ pollAndIngestEdielMailbox: io.poll }))
++vi.mock('@/lib/ediel/db', () => ({ listEdielTestRuns: io.list, updateEdielTestRunStatus: io.update, createEdielTestRun: io.create }))
++vi.mock('@/lib/ediel/testing/tgtAutopilot', () => ({ autoAttachImportedMessageToActiveTgtRun: async () => null }))
++vi.mock('@/lib/ediel/testing/tgtRegistry', async original => ({
++  ...await original<typeof import('@/lib/ediel/testing/tgtRegistry')>(),
++  getEdielTgtTestCaseByCode: () => ({ suite: 'UTILTS', roleCode: 'esco', testCaseCode: 'U3.1.1', expectedSteps: [] }),
++}))
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from } }))
++const db = new PGlite()
++const companyId = 'a2000000-0000-4000-8000-000000000001'
++const other = 'a2000000-0000-4000-8000-000000000002'
++const userId = 'a2000000-0000-4000-8000-000000000003'
++const runs = 'ediel_test_runs', steps = 'ediel_test_run_steps', artifacts = 'ediel_test_artifacts'
++const marker = 'synthetic_input_do_not_echo'
++const tables = [runs, steps, artifacts]
++let refuse = ''
++type Row = Record<string, unknown>
++async function rows(table: string) {
++  return (await db.query<Row>('select * from public.' + table)).rows
++}
++beforeAll(async () => {
++  const declaration = canonicalSchema.match(/CREATE TYPE public.ediel_environment_type AS ENUM \([\s\S]*?\);/)![0]
++  await db.exec([declaration,...tables.map(t => tableDdl('public.' + t)),
++    ...[runs, steps].flatMap(t => tableIndexes('public.' + t)),
++    ...[steps, artifacts].map(t => 'ALTER TABLE public.' + t +
++      ' ADD FOREIGN KEY (company_id,test_run_id) REFERENCES public.ediel_test_runs(company_id,id);')].join('\n'))
++})
++afterAll(() => db.close())
++
++beforeEach(async () => {
++  await db.exec('truncate ediel_test_run_steps,ediel_test_artifacts,ediel_test_runs')
++  vi.clearAllMocks()
++  refuse = ''
++  io.guard.mockResolvedValue({ companyId, userId })
++  io.from.mockImplementation((table: string) => {
++    if (!tables.includes(table)) throw Error('unexpected_write')
++    return { insert: async (value: Row | Row[]) => {
++      if (refuse === table) return { error: { code: '42501' }, status: 403 }
++      for (const row of [value].flat()) {
++        const keys = Object.keys(row)
++        const cols = keys.map(k => '"' + k.replaceAll('"','""') + '"')
++        const args = keys.map(k => typeof row[k] === 'object' && row[k] !== null ? JSON.stringify(row[k]) : row[k])
++        await db.query('insert into public.' + table + '(' + cols.join(',') + ') values (' +
++          keys.map((_,i) => '$' + (i + 1)).join(',') + ')',args)
++      }
++      return { status: 201, error: null }
++    }}
++  })
++})
++function form(code = 'L1') {
++  const f = new FormData()
++  f.set('companyId', companyId)
++  f.set('testCaseCode', code)
++  return f
++}
++it.each([execute,parse,regression])('kräver valt bolag och samma val vid postning', async action => {
++  io.guard.mockResolvedValueOnce({ companyId: null, userId })
++  await expect(action(form())).rejects.toThrow()
++  const wrong = form()
++  wrong.set('companyId',other)
++  await expect(action(wrong)).rejects.toThrow()
++  const missing = form()
++  missing.delete('companyId')
++  await expect(action(missing)).rejects.toThrow()
++  expect(io.from).not.toHaveBeenCalled()
++})
++
++it('sparar företagets instruktioner med förväntade kvittenser utan att starta eller godkänna ett aktörsprov', async () => {
++  await execute(form())
++  const [run] = await rows(runs)
++  expect(run).toMatchObject({ company_id: companyId, role_code:'system', status:'draft', test_suite:'RULEBOOK_PARSER' })
++  expect(run.test_case_code).not.toEqual('L1')
++  const result = await rows(steps)
++  expect(result).toHaveLength(3)
++  for (const step of result) {
++    expect(step).toMatchObject({ company_id:companyId, test_run_id:run.id, name:expect.any(String), status:'pending' })
++    expect(JSON.parse(String(step.expected_ack))).toMatchObject({ aperak:'negative', utiltsErr:'not_expected' })
++    expect(step.ediel_message_id).toBeNull()
++  }
++  expect(result[0].expected_direction).toBe('outbound')
++  expect(result[2].expected_family).toBe('APERAK')
++  expect(await rows(artifacts)).toMatchObject([{ company_id:companyId, test_run_id:run.id }])
++  await expect(attachRulebookArtifact({ companyId:other, actorUserId:userId, testRunId:String(run.id),
++    artifactType:'parser_validation', title:'Synthetic', payload:{} })).rejects.toThrow()
++  expect(await rows(artifacts)).toHaveLength(1)
++})
++it.each([execute,parse])('behandlar uppladdning som lokal diagnostik utan råinnehåll i körningen', async action => {
++  const f = form()
++  f.set('payloadFile',new File(['test;value\nfield;' + marker],marker + '.csv'))
++  await action(f)
++  const [run] = await rows(runs)
++  expect(run).toMatchObject({ company_id:companyId, role_code:'system', status:'draft', test_suite:'RULEBOOK_PARSER' })
++  expect(JSON.stringify(run)).not.toContain(marker)
++  expect(JSON.stringify(await rows(steps))).not.toContain(marker)
++  expect(await rows(artifacts)).toMatchObject([{ company_id:companyId, test_run_id:run.id }])
++})
++it.each([runs, steps, artifacts])('rapporterar skrivfel i %s utan att godkänna eller gå vidare', async table => {
++  refuse = table
++  await expect(execute(form())).rejects.toThrow()
++  expect(io.refresh).not.toHaveBeenCalled()
++  expect((await rows(runs)).every(row => row.status === 'draft')).toBe(true)
++  expect(await rows(artifacts)).toHaveLength(0)
++})
++it('skriver inga versionsbeslut eller bolagslösa testdata', async () => {
++  const f = form()
++  f.set('testDataText','testfall;expected_contrl\nL1;positive')
++  f.set('ruleVersionId',other)
++  await expect(regression(f)).rejects.toThrow()
++  await expect(structured(f)).rejects.toThrow()
++  expect(io.from).not.toHaveBeenCalled()
++})
++it('binder statiska regelkontroller till rätt bolag utan aktörsgodkännande', async () => {
++  const f = form()
++  f.set('scope','prodat_supplier')
++  await regression(f)
++  const [run] = await rows(runs)
++  expect(run).toMatchObject({ company_id:companyId, role_code:'system', status:'draft', test_suite:'RULEBOOK_REGRESSION' })
++  const results = await rows(steps)
++  expect(results.length).toBeGreaterThan(0)
++  expect(results.every(step => step.company_id===companyId && step.test_run_id===run.id && step.expected_ack && step.name)).toBe(true)
++})
++
++it('behåller UTILTS_ERR och separat APERAK samt databasens extra produktionsstandarder', async () => {
++  await db.exec("alter table ediel_test_runs add column production_mode text not null default 'disabled', add column unlinked_message_count integer not null default 0")
++  try {
++    await execute(form('UL1'))
++    expect(await rows(runs)).toMatchObject([{ status:'draft', production_mode:'disabled', unlinked_message_count:0 }])
++    const result = await rows(steps)
++    expect(result.map(step => step.expected_family)).toEqual(['UTILTS','CONTRL','UTILTS_ERR','APERAK'])
++    expect(JSON.parse(String(result[0].expected_ack))).toMatchObject({ aperak:'not_expected', utiltsErr:'negative' })
++  } finally {
++    await db.exec('alter table ediel_test_runs drop column production_mode, drop column unlinked_message_count')
++  }
++})
++
++it('ett misslyckat IMAP-kvitto ska inte ändra aktörsprovet eller försöka hämta igen', async () => {
++  refuse = artifacts
++  io.list.mockResolvedValue([{ id:other, company_id:companyId, environment:'test', test_suite:'UTILTS',
++    role_code:'esco', test_case_code:'U3.1.1', status:'running' }])
++  io.poll.mockResolvedValue([{ id:userId, company_id:companyId, environment:'test', test_flag:1,
++    direction:'inbound', message_family:'UTILTS', message_code:'E66', status:'received' }])
++  await expect(sync(form('U3.1.1'))).rejects.toThrow('Testunderlaget kunde inte sparas.')
++  expect(io.poll).toHaveBeenCalledOnce()
++  expect(io.update).not.toHaveBeenCalled()
++  expect(io.refresh).not.toHaveBeenCalled()
++})
++
++it.each(['list', 'create'])('skriver inget falskt provresultat när %s misslyckas före IMAP-start', async stage => {
++  const failure = new Error('test_run_unavailable')
++  io.list.mockResolvedValue([])
++  io.create.mockImplementation(async ({ companyId, roleCode, testSuite, testCaseCode, status }) => {
++    await db.query('insert into ediel_test_runs(id,company_id,role_code,test_suite,test_case_code,status) values($1,$2,$3,$4,$5,$6)',
++      [other,companyId,roleCode,testSuite,testCaseCode,status])
++    return { id: other }
++  })
++  if (stage === 'list') io.list.mockRejectedValueOnce(failure)
++  else io.create.mockRejectedValueOnce(failure)
++
++  const result = await sync(form('U3.1.1')).catch(error => error)
++  expect(io.poll).not.toHaveBeenCalled()
++  expect(await rows(runs)).toEqual([])
++  expect(await rows(artifacts)).toEqual([])
++  expect(io.create).toHaveBeenCalledTimes(stage === 'list' ? 0 : 1)
++  expect(io.update).not.toHaveBeenCalled()
++  expect(io.refresh).not.toHaveBeenCalled()
++  expect(result).toBe(failure)
++})
++
++it('startar inte en hämtning utan giltigt körnings-id', async () => {
++  io.list.mockResolvedValue([])
++  io.create.mockResolvedValueOnce({ id: ' ' })
++  await expect(sync(form('U3.1.1'))).rejects.toThrow('Testkörningen saknar id.')
++  expect(io.create).toHaveBeenCalledOnce()
++  expect(io.poll).not.toHaveBeenCalled()
++  expect(io.update).not.toHaveBeenCalled()
++  expect(await rows(artifacts)).toEqual([])
++})
++
++it('bevarar felkvittot på rätt körning när hämtningen faktiskt har påbörjats', async () => {
++  await db.query("insert into ediel_test_runs(id,company_id,role_code,test_suite,test_case_code,status,environment_type) values ($1,$2,'esco','UTILTS','U3.1.1','running','tgt_test')", [other,companyId])
++  io.list.mockResolvedValue(await rows(runs))
++  io.poll.mockRejectedValueOnce(new Error(marker))
++  await expect(sync(form('U3.1.1'))).rejects.toThrow('NEXT_REDIRECT')
++  expect(io.poll).toHaveBeenCalledOnce()
++  expect(io.create).not.toHaveBeenCalled()
++  expect(io.update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ companyId, testRunId:other, status:'failed' }))
++  const receipts = await rows(artifacts)
++  expect(receipts).toMatchObject([{ company_id:companyId, test_run_id:other, artifact_type:'imap_poll_error',
++    payload:{ companyId, actorUserId:userId, environment:'test' } }])
++  expect(JSON.stringify(receipts)).not.toContain(marker)
++})
+diff --git a/app/admin/ediel/system-tests/actions.part-3.ts b/app/admin/ediel/system-tests/actions.part-3.ts
+index 76348d703ab3ee60f1efe15307d2b4f13f38624c..9e86380f3fb2a3b35d195c1e15c21646c3e3903b 100644
+--- a/app/admin/ediel/system-tests/actions.part-3.ts
++++ b/app/admin/ediel/system-tests/actions.part-3.ts
+@@ -12,13 +12,12 @@ import { activeRulebookRules, defaultApplicationReferenceForProcess } from "@/li
+ import { STATIC_FIELD_RULES } from "@/lib/ediel/rulebook/fieldMatrix"
+ import { buildRulebookAckRuleRow, RULEBOOK_ACK_RULE_CONFLICT_TARGET } from "@/lib/ediel/rulebook/ackRuleRow"
+ import { STATIC_CODE_RULES } from "@/lib/ediel/rulebook/codeRules"
+-import { findRulebookTestCase, listRulebookTestCases } from "@/lib/ediel/rulebook/testCaseMatcher"
++import { findRulebookTestCase, findSupplierAgtRun, listRulebookTestCases } from "@/lib/ediel/rulebook/testCaseMatcher"
+ import { parseRulebookListPayload, parseRulebookMessage } from "@/lib/ediel/rulebook/messageParser"
+-import { parseCanonicalEdielPayload, buildCanonicalParsedPayload } from "@/lib/ediel/core/canonicalMessage"
++import { parseCanonicalEdielPayload } from "@/lib/ediel/core/canonicalMessage"
+ import { preflightEdielPayload } from "@/lib/ediel/core/messageBuilder"
+ import { validateRulebookMessage } from "@/lib/ediel/rulebook/validator"
+-import { parseStructuredTestData } from "@/lib/ediel/rulebook/testDataImport"
+-import { attachRulebookArtifact, runRulebookRegression, type RulebookRegressionScope } from "@/lib/ediel/rulebook/testRunner"
++import { attachRulebookArtifact, rulebookExpectedAck, runRulebookRegression, saveDiagnosticDraft, saveRulebookSteps, type RulebookRegressionScope, type RulebookStep } from "@/lib/ediel/rulebook/testRunner"
+ import { createEdielTestRun, getEdielMessageById, listEdielTestRuns, updateEdielMessageStatus, updateEdielTestRunStatus } from "@/lib/ediel/db"
+ import { pollAndIngestEdielMailbox } from "@/lib/ediel/orchestrator"
+ 
+@@ -64,7 +63,6 @@ export async function pollAndSyncTgtSystemTestMailboxAction(
+       : "esco";
+   const companyId = formString(formData.get("companyId"));
+   const mailbox = formString(formData.get("mailbox"));
+-  const mailboxLabel = mailbox ?? "aktiv testmailbox";
+   const limitRaw = formString(formData.get("limit"));
+   const limitNumber = limitRaw ? Number(limitRaw) : 50;
+   const limit =
+@@ -85,6 +83,7 @@ export async function pollAndSyncTgtSystemTestMailboxAction(
+   if (!companyId) throw new Error("Välj bolag innan systemtestets IMAP-poll körs");
+ 
+   let targetRunId: string | null = null;
++  let pollFinished = false;
+   const redirectParams = new URLSearchParams();
+   if (companyId) redirectParams.set("companyId", companyId);
+ 
+@@ -131,6 +130,8 @@ export async function pollAndSyncTgtSystemTestMailboxAction(
+       targetRunId = createdRun.id;
+     }
+ 
++    if (!targetRunId?.trim()) throw new Error("Testkörningen saknar id.");
++
+     // This action creates test runs and uses TGT evidence. An AGT case
+     // code cannot authorize polling a production mailbox.
+     const environment = "test";
+@@ -164,8 +165,7 @@ export async function pollAndSyncTgtSystemTestMailboxAction(
+       ),
+     ];
+ 
+-    const linked: Array<Record<string, unknown>> = [];
+-    const skipped: Array<Record<string, unknown>> = [];
++    let linkedCount = 0;
+ 
+     for (const message of messagesForSync) {
+       const attachResult = await autoAttachImportedMessageToActiveTgtRun({
+@@ -174,25 +174,8 @@ export async function pollAndSyncTgtSystemTestMailboxAction(
+         explicitTestCaseCode: definition.testCaseCode,
+       });
+ 
+-      if (!attachResult) {
+-        skipped.push({
+-          messageId: message.id,
+-          family: message.message_family,
+-          code: message.message_code,
+-          direction: message.direction,
+-          reason:
+-            "Meddelandet matchade inte nästa förväntade steg för valt testfall.",
+-        });
+-        continue;
+-      }
+-
+-      linked.push({
+-        messageId: attachResult.messageId,
+-        testRunId: attachResult.testRunId,
+-        stepNo: attachResult.stepNo,
+-        action: attachResult.action,
+-        description: attachResult.description,
+-      });
++      if (!attachResult) continue;
++      linkedCount += 1;
+       targetRunId = attachResult.testRunId;
+ 
+       try {
+@@ -211,7 +194,7 @@ export async function pollAndSyncTgtSystemTestMailboxAction(
+ 
+     const pollIncomplete = Boolean(batch.pollResult?.debug?.errorsByMailbox?.length ||
+       batch.pollResult?.debug?.configurationError);
+-    const pollStatus = linked.length > 0
++    const pollStatus = linkedCount > 0
+       ? "linked"
+       : messagesForSync.length > 0
+         ? "imported_without_match"
+@@ -224,16 +207,17 @@ export async function pollAndSyncTgtSystemTestMailboxAction(
+     // Storage and deduplication are measured per physical mailbox only.
+     redirectParams.set("stored", "–");
+     redirectParams.set("deduped", "–");
+-    redirectParams.set("linked", String(linked.length));
++    redirectParams.set("linked", String(linkedCount));
+ 
++    pollFinished = true;
+     await attachRulebookArtifact({
++      companyId,
+       actorUserId: context.userId,
+       testRunId: targetRunId,
+       artifactType: "imap_poll_sync",
+       title: `IMAP-poll och synk för ${definition.testCaseCode}`,
+       payload: {
+         testCaseCode: definition.testCaseCode,
+-        mailbox: mailboxLabel,
+         environment,
+         includeSeenRecent: true,
+         recentDays: 14,
+@@ -242,57 +226,37 @@ export async function pollAndSyncTgtSystemTestMailboxAction(
+         companyId,
+         importedCount: importedMessages.length,
+         recentMatchingCount: recentMatchingMessages.length,
+-        linkedCount: linked.length,
+-        linked,
+-        skipped,
++        linkedCount,
++        skippedCount: messagesForSync.length - linkedCount,
+         pollStatus,
+         createdAt: new Date().toISOString(),
+       },
+     });
+   } catch (error) {
+     unstable_rethrow(error)
++    // Only a poll bound to a run may record a failure. Propagate setup and receipt errors.
++    if (!targetRunId?.trim() || pollFinished) throw error;
+     const pollError = "Importen kunde inte slutföras. Kontrollera plattformens inkorgslogg.";
+     redirectParams.set("imapStatus", "error");
+     redirectParams.set("errors", "1");
+     redirectParams.set("message", pollError);
+-    if (targetRunId) {
+-      await updateEdielTestRunStatus({
+-        actorUserId: context.userId,
+-        companyId,
+-        testRunId: targetRunId,
+-        status: "failed",
+-        failureReason: pollError,
+-        completedAt: new Date().toISOString(),
+-      });
+-    }
+-
+-    if (!targetRunId) {
+-      const failedRun = await createEdielTestRun({
+-        actorUserId: context.userId,
+-        companyId,
+-        testSuite: definition.suite,
+-        roleCode: definition.roleCode,
+-        testCaseCode: definition.testCaseCode,
+-        title: definition.title,
+-        approvalVersion: definition.approvalVersion,
+-        status: "failed",
+-        startedAt,
+-        completedAt: new Date().toISOString(),
+-        failureReason: pollError,
+-        notes:
+-          "Systemtest försökte polla IMAP från testfallssidan men kunde inte slutföra importen.",
+-      });
+-      targetRunId = failedRun.id;
+-    }
++    await updateEdielTestRunStatus({
++      actorUserId: context.userId,
++      companyId,
++      testRunId: targetRunId,
++      status: "failed",
++      failureReason: pollError,
++      completedAt: new Date().toISOString(),
++    });
+ 
+     await attachRulebookArtifact({
++      companyId,
+       actorUserId: context.userId,
+       testRunId: targetRunId,
+       artifactType: "imap_poll_error",
+       title: `IMAP-poll misslyckades för ${definition.testCaseCode}`,
+       payload: {
+         testCaseCode: definition.testCaseCode,
+-        mailbox: mailboxLabel,
+         environment: "test",
+         includeSeenRecent: true,
+         recentDays: 14,
+@@ -464,12 +428,21 @@ export async function cloneRuleVersionToDraftAction(formData: FormData) {
+   revalidateSystemTests();
+ }
+ 
++function diagnosticCompany(selected: string | null, formData: FormData) {
++  const values = formData.getAll("companyId");
++  if (!selected || values.length !== 1 || values[0] !== selected || formData.has("testRunId")) {
++    throw new Error("Välj bolag för en fristående lokal kontroll.");
++  }
++  return selected;
++}
++
+ export async function runRulebookRegressionAction(formData: FormData) {
+   const context = await requirePlatformAdminActionAccess();
+   const ruleVersionId = formString(formData.get("ruleVersionId"));
+   const scope = (formString(formData.get("scope")) ??
+     "all") as RulebookRegressionScope;
+   await runRulebookRegression({
++    companyId: diagnosticCompany(context.companyId, formData),
+     actorUserId: context.userId,
+     ruleVersionId,
+     scope,
+@@ -538,6 +511,7 @@ export async function parseAndValidateRulebookPayloadAction(
+   formData: FormData,
+ ) {
+   const context = await requirePlatformAdminActionAccess();
++  const companyId = diagnosticCompany(context.companyId, formData);
+   const pasted = formString(formData.get("rawPayload")) ?? "";
+   const uploaded = await formFileText(formData.get("payloadFile"));
+   const rawPayload = uploaded.text ?? pasted;
+@@ -566,108 +540,38 @@ export async function parseAndValidateRulebookPayloadAction(
+   });
+   const combinedBlocking = validation.blocking || payloadPreflight.blocking;
+ 
+-  const run = await safeInsert("ediel_test_runs", {
+-    test_suite: "RULEBOOK_PARSER",
+-    role_code: "system",
+-    test_case_code: `${validation.family ?? "UNKNOWN"}_${validation.code ?? "UNKNOWN"}_${Date.now()}`,
+-    title: `Parser & validering ${validation.family ?? "okänd"} ${validation.code ?? ""}`,
+-    status: combinedBlocking ? "failed" : "passed",
+-    started_at: new Date().toISOString(),
+-    completed_at: new Date().toISOString(),
+-    failure_reason: combinedBlocking
+-      ? [
+-          ...validation.issues
+-            .filter((issue) => issue.severity === "error")
+-            .map((issue) => issue.description),
+-          ...payloadPreflight.issues
+-            .filter((issue) => issue.severity === "error")
+-            .map((issue) => issue.description),
+-        ].join(" | ")
+-      : null,
+-    notes: JSON.stringify({
+-      fileName: uploaded.fileName,
+-      validation,
+-      payloadPreflight,
+-    }),
+-    created_by: context.userId,
+-    updated_by: context.userId,
+-  });
+-
++  const actor = { companyId, actorUserId: context.userId };
++  const testRunId = await saveDiagnosticDraft(actor, "RULEBOOK_PARSER", "Parserkontroll");
+   await attachRulebookArtifact({
+-    actorUserId: context.userId,
+-    testRunId: typeof run?.id === "string" ? run.id : null,
+-    artifactType: "parser_validation",
+-    title: "Parser & rulebook-validering",
++    ...actor, testRunId, artifactType: "parser_validation", title: "Lokal parserkontroll",
+     payload: {
+-      parsed,
+-      canonical: buildCanonicalParsedPayload(canonical),
+-      validation,
+-      payloadPreflight,
+-      rawPayload: rawPayload.slice(0, 25000),
++      blocking: combinedBlocking, issueCount: validation.issues.length + payloadPreflight.issues.length,
++      messageStandard: canonical.messageStandard,
+     },
+   });
+-
+   revalidateSystemTests();
+ }
+ 
+-export async function importStructuredTestDataAction(formData: FormData) {
+-  const context = await requirePlatformAdminActionAccess();
+-  const title = formString(formData.get("title")) ?? "Importerad testdata";
+-  const pasted = formString(formData.get("testDataText")) ?? "";
+-  const uploaded = await formFileText(formData.get("testDataFile"));
+-  const text = uploaded.text ?? pasted;
+-  if (!text.trim()) throw new Error("Ingen testdata att importera");
+-
+-  const parsed = parseStructuredTestData(text);
+-  const dataSet = await safeInsert("ediel_test_data_sets", {
+-    title,
+-    file_name: uploaded.fileName,
+-    source_type: uploaded.fileName ? "upload" : "paste",
+-    row_count: parsed.rows.length,
+-    headers: parsed.headers,
+-    raw_text_preview: text.slice(0, 25000),
+-    metadata: { warnings: parsed.warnings },
+-    created_by: context.userId,
+-  });
+-  const dataSetId = typeof dataSet?.id === "string" ? dataSet.id : null;
+-
+-  const inserts: Array<[string, Array<Record<string, string>>]> = [
+-    ["ediel_test_customers", parsed.customers],
+-    ["ediel_test_facilities", parsed.facilities],
+-    ["ediel_test_metering_points", parsed.meteringPoints],
+-    ["ediel_test_expected_values", parsed.expectedValues],
+-    ["ediel_test_expected_acks", parsed.expectedAcks],
+-    ["ediel_test_field_values", parsed.fieldValues],
+-  ];
+-
+-  for (const [table, rows] of inserts) {
+-    if (!dataSetId || rows.length === 0) continue;
+-    const payload = rows.map((row) => ({
+-      data_set_id: dataSetId,
+-      ...row,
+-      created_by: context.userId,
+-    }));
+-    const { error } = await supabaseService.from(table).insert(payload);
+-    if (error) throw error;
+-  }
+-
+-  revalidateSystemTests();
++export async function importStructuredTestDataAction(_formData: FormData) {
++  await requirePlatformAdminActionAccess();
++  void _formData;
++  // This legacy data set has no company key. Never send tenant input to the
++  // shared platform tables or imply that an upload has been accepted.
++  throw new Error("Strukturerad testdata saknar stöd för bolagsavgränsning.");
+ }
+ 
+ export async function executeRulebookTestCaseAction(formData: FormData) {
+   const context = await requirePlatformAdminActionAccess();
++  const companyId = diagnosticCompany(context.companyId, formData);
+   const testCaseCode = formString(formData.get("testCaseCode"));
+   if (!testCaseCode) throw new Error("testCaseCode saknas");
+ 
+   const testCase = findRulebookTestCase(testCaseCode);
+   if (!testCase) throw new Error(`Okänt testfall: ${testCaseCode}`);
+ 
+-  const executionMode =
+-    formString(formData.get("executionMode")) ?? "start_portal";
+   const pasted = formString(formData.get("rawPayload")) ?? "";
+   const uploaded = await formFileText(formData.get("payloadFile"));
+   const rawPayload = uploaded.text ?? pasted;
+-  const now = new Date().toISOString();
+   const appRef = defaultApplicationReferenceForProcess(
+     testCase.processGroup as never,
+     testCase.family,
+@@ -688,198 +592,48 @@ export async function executeRulebookTestCaseAction(formData: FormData) {
+     mode: hasPayload ? "parse" : "test",
+   });
+ 
+-  const mismatchIssues: Array<Record<string, unknown>> = [];
+-  if (
+-    parsed?.family &&
+-    String(parsed.family).toUpperCase() !==
+-      String(testCase.family).toUpperCase()
+-  ) {
+-    mismatchIssues.push({
+-      severity: "error",
+-      code: "TEST_FAMILY_MISMATCH",
+-      title: "Fel meddelandefamilj",
+-      description: `Payload är ${parsed.family}, men testfallet kräver ${testCase.family}.`,
+-    });
+-  }
+-  if (
+-    parsed?.code &&
+-    String(parsed.code).toUpperCase() !== String(testCase.code).toUpperCase()
+-  ) {
+-    mismatchIssues.push({
+-      severity: "error",
+-      code: "TEST_CODE_MISMATCH",
+-      title: "Fel meddelandekod",
+-      description: `Payload är ${parsed.code}, men testfallet kräver ${testCase.code}.`,
+-    });
+-  }
+-
+-  const blocking =
+-    validation.blocking ||
+-    mismatchIssues.some((issue) => issue.severity === "error");
+-  const status = hasPayload ? (blocking ? "failed" : "passed") : "running";
+-  const title = `${testCase.testCaseCode} · ${testCase.title}`;
+-  const portalInstructions =
+-    testCase.family === "UTILTS"
+-      ? "Starta testet i Edielportalen. Testet är portal→aktör: portalen ska skicka inbound UTILTS till Gridex. När inbound finns, importera/polla mailbox och koppla meddelandet till denna körning via parser/inbound-kedjan."
+-      : "Starta testet enligt testsviten. Outbound-fall kan skickas från relevant kundkort/AGT-flöde; inbound-fall väntar på meddelande från Edielportalen.";
+-
+-  const run = await safeInsert("ediel_test_runs", {
+-    test_suite: testCase.suite,
+-    role_code: testCase.role,
+-    test_case_code: testCase.testCaseCode,
+-    title,
+-    status,
+-    started_at: now,
+-    completed_at: hasPayload ? now : null,
+-    failure_reason: blocking
+-      ? [...validation.issues, ...mismatchIssues]
+-          .filter((issue) => String(issue.severity ?? "") === "error")
+-          .map((issue) =>
+-            String(issue.description ?? issue.title ?? issue.code),
+-          )
+-          .join(" | ")
+-      : null,
+-    notes: JSON.stringify({
+-      source: "system_tests_execute_action",
+-      executionMode,
+-      fileName: uploaded.fileName,
+-      portalInstructions,
+-      applicationReference: appRef,
+-      subtype: testCase.subtype,
+-    }),
+-    created_by: context.userId,
+-    updated_by: context.userId,
+-  });
+-  const runId = typeof run?.id === "string" ? run.id : null;
+-
+-  if (runId) {
+-    const stepRows = hasPayload
+-      ? [
+-          {
+-            test_run_id: runId,
+-            step_no: 1,
+-            title: "Payload parserad och validerad mot valt testfall",
+-            status,
+-            expected_direction: "inbound",
+-            expected_family: testCase.family,
+-            expected_code: testCase.code,
+-            expected_ack: {
+-              contrl: testCase.expectedContrl,
+-              aperak: testCase.expectedAperak,
+-              utiltsErr: testCase.expectedUtiltsErr,
+-            },
+-            actual_direction: null,
+-            actual_family: parsed?.family ?? validation.family,
+-            actual_code: parsed?.code ?? validation.code,
+-            validation_report: {
+-              ...validation,
+-              mismatchIssues,
+-              testCase,
+-              applicationReference: appRef,
+-            },
+-            created_at: now,
+-            updated_at: now,
+-          },
+-        ]
+-      : [
+-          {
+-            test_run_id: runId,
+-            step_no: 1,
+-            title: "Starta testet i Edielportalen",
+-            status: "pending",
+-            expected_direction: "inbound",
+-            expected_family: testCase.family,
+-            expected_code: testCase.code,
+-            expected_ack: {
+-              contrl: testCase.expectedContrl,
+-              aperak: testCase.expectedAperak,
+-              utiltsErr: testCase.expectedUtiltsErr,
+-            },
+-            validation_report: {
+-              testCase,
+-              applicationReference: appRef,
+-              instructions: portalInstructions,
+-            },
+-            created_at: now,
+-            updated_at: now,
+-          },
+-          {
+-            test_run_id: runId,
+-            step_no: 2,
+-            title: `Ta emot ${testCase.family} ${testCase.code}${testCase.subtype ? ` ${testCase.subtype}` : ""}`,
+-            status: "pending",
+-            expected_direction: "inbound",
+-            expected_family: testCase.family,
+-            expected_code: testCase.code,
+-            expected_ack: {
+-              contrl: testCase.expectedContrl,
+-              aperak: testCase.expectedAperak,
+-              utiltsErr: testCase.expectedUtiltsErr,
+-            },
+-            validation_report: {
+-              processGroup: testCase.processGroup,
+-              subtype: testCase.subtype,
+-              applicationReference: appRef,
+-            },
+-            created_at: now,
+-            updated_at: now,
+-          },
+-          {
+-            test_run_id: runId,
+-            step_no: 3,
+-            title: "Validera ACK-kedja och rulebook-resultat",
+-            status: "pending",
+-            expected_direction: null,
+-            expected_family:
+-              testCase.expectedUtiltsErr === "required"
+-                ? "UTILTS_ERR"
+-                : "CONTRL/APERAK",
+-            expected_code: null,
+-            expected_ack: {
+-              contrl: testCase.expectedContrl,
+-              aperak: testCase.expectedAperak,
+-              utiltsErr: testCase.expectedUtiltsErr,
+-            },
+-            validation_report: {
+-              source: "rulebook",
+-              expectedStatus: hasPayload ? status : "waiting_for_inbound",
+-            },
+-            created_at: now,
+-            updated_at: now,
+-          },
+-        ];
+-
+-    const { error: stepError } = await supabaseService
+-      .from("ediel_test_run_steps")
+-      .insert(stepRows);
+-    if (stepError) throw stepError;
++  const mismatch = hasPayload && (
++    parsed?.family?.toUpperCase() !== testCase.family.toUpperCase() ||
++    parsed?.code?.toUpperCase() !== testCase.code.toUpperCase()
++  );
++  const blocking = validation.blocking || mismatch;
++  const title = testCase.testCaseCode + " · " + testCase.title;
++  const actor = { companyId, actorUserId: context.userId };
++  const testRunId = await saveDiagnosticDraft(actor, "RULEBOOK_PARSER", title);
++  const expected = findSupplierAgtRun(testCase.testCaseCode)?.expectedSteps;
++  const base = {
++    company_id: companyId, test_run_id: testRunId, expected_ack: rulebookExpectedAck(testCase),
++    expected_family: testCase.family, expected_code: testCase.code,
++    expected_direction: expected?.[0]?.direction ?? null,
++    validation_report: { source: "local_rulebook", testCaseCode: testCase.testCaseCode,
++      applicationReference: appRef, issueCount: validation.issues.length, mismatch, blocking },
++  };
++  // Only expected evidence is recorded. An upload cannot fill in a receipt
++  // or make a case eligible for dispatch, either directly or via autopilot.
++  let steps: RulebookStep[];
++  if (hasPayload) {
++    steps = [{ ...base, step_no: 1, name: "Lokal kontroll av testfil",
++      status: blocking ? "failed" : "completed" }];
++  } else if (expected) {
++    steps = expected.map(step => ({
++      ...base, step_no: step.stepNo, name: step.title, status: "pending",
++      expected_family: step.family, expected_code: step.code, expected_direction: step.direction,
++    }));
++  } else {
++    steps = [
++      { ...base, step_no: 1, name: "Kontrollera testfallet i Edielportalen", status: "pending" },
++      { ...base, step_no: 2, name: "Kontrollera " + testCase.title, status: "pending" },
++      { ...base, step_no: 3, name: "Kontrollera förväntade kvittenser", status: "pending",
++        expected_family: testCase.expectedUtiltsErr === "required" ? "UTILTS_ERR" : "CONTRL/APERAK",
++        expected_code: null },
++    ];
+   }
+-
++  await saveRulebookSteps(companyId, steps);
+   await attachRulebookArtifact({
+-    actorUserId: context.userId,
+-    testRunId: runId,
+-    artifactType: hasPayload
+-      ? "test_payload_validation"
+-      : "test_execution_instructions",
+-    title: hasPayload
+-      ? `Validering för ${title}`
+-      : `Körinstruktioner för ${title}`,
+-    payload: hasPayload
+-      ? {
+-          testCase,
+-          parsed,
+-          validation,
+-          mismatchIssues,
+-          rawPayload: rawPayload.slice(0, 25000),
+-        }
+-      : {
+-          testCase,
+-          validation,
+-          portalInstructions,
+-          applicationReference: appRef,
+-        },
++    ...actor, testRunId, title,
++    artifactType: hasPayload ? "test_payload_validation" : "test_execution_instructions",
++    payload: base.validation_report,
+   });
+-
+   revalidateSystemTests();
+ }
+ 
+diff --git a/docs/ediel/24.10-avsandarprov.md b/docs/ediel/24.10-avsandarprov.md
+index 40070fe65a33d7f893fc0930f96f7706caa77bf3..7c5f11e8b33da22443ef7a0a0e1cab2944e986bc 100644
+--- a/docs/ediel/24.10-avsandarprov.md
++++ b/docs/ediel/24.10-avsandarprov.md
+@@ -50,12 +50,40 @@ För en betrodd mottagare anger driftansvarig tre inställningar. Exemplen gäll
+ | `GRIDEX_SHARED_EDIEL_PRODUCTION_AUTHSERV_ID` | Servernamnet först i den egna serverns `Authentication-Results`. |
+ | `GRIDEX_SHARED_EDIEL_PRODUCTION_RECEIVED_BY` | Valfri. Servernamnet efter `by` i den översta `Received`. Behövs när det skiljer sig från namnet ovan. Saknas den gäller `AUTHSERV_ID` för båda. |
+ 
+-Namnen jämförs exakt, utan hänsyn till stora och små bokstäver. Saknas någon av de två första, eller stämmer inte ett namn, visas **Okänd**. Inställningarna påverkar inte själva hämtningen: `IMAP_HOST` används för hämtning bara när även brevlådans adress är angiven i `EMAIL` eller `IMAP_EMAIL`, och då bara för en gemensam brevlåda utan egen värd och inloggning.
++Namnen jämförs exakt, utan hänsyn till stora och små bokstäver. Saknas någon av de två första, eller stämmer inte ett namn, visas **Okänd**. Kontrollera även hämtningen. `IMAP_HOST` kan påverka en gemensam plattformsbrevlåda utan egen värd, användare eller hemlighetsreferens om adressen i `EMAIL` eller i andra hand `IMAP_EMAIL` stämmer med brevlådan.
+ 
+ Ingen sådan inställning har aktiverats genom kodändringen. Kopplingen förutsätter att mottagaren alltid lägger till sin egen Received-rad överst och skriver sin kontroll ovanför den. Kontrollera detta mot huvudet i ett mottaget brev och leverantörens konfiguration innan namnen används.
+ 
+-Innan `AUTHSERV_ID` sätts ska det också vara kontrollerat att servern sätter avsändarens värden inom citattecken i `Authentication-Results` och skyddar tecknen `"` och `\` i dem med ett omvänt snedstreck. Prova med ett eget brev vars avsändaradress innehåller citattecken, semikolon och parentes, och läs raden i det mottagna brevet. Skyddar servern inte värdena kan en avsändare skriva text som ser ut som serverns eget resultat. Då ska inställningen lämnas tom. Kontrollen i koden underkänner många sådana rader men kan inte känna igen alla.
++Innan `AUTHSERV_ID` sätts ska det också vara kontrollerat att servern sätter avsändarens värden inom citattecken i `Authentication-Results` och skyddar tecknen `"` och `\` i dem med ett omvänt snedstreck. Granska ett redan mottaget och godkänt provunderlag som visar hanteringen av citattecken, semikolon och parentes i avsändarens uppgifter. Lämna inställningen tom när underlag saknas. Skyddar servern inte värdena kan en avsändare skriva text som ser ut som serverns eget resultat. Då ska inställningen lämnas tom. Kontrollen i koden underkänner många sådana rader men kan inte känna igen alla.
+ 
+ Har servern skrivit flera kontroller gäller ett underkännande före ett godkännande. Står samma metod både som godkänd och som `none` eller `neutral` i samma rad visas **Okänd**. En rad från den egna servern som inte går att läsa säkert räknas som underkänd, liksom ett brevhuvud vars slut inte hittas inom 65 536 tecken. ARC-huvuden, rader under första Received, en annan server, fel IMAP-värd och uppgifter i brevtexten ger inget positivt bevis. Servernamnen sparas inte. Bara utfallet av varje kontroll sparas och visas.
+ 
+ För signerad e-post kontrolleras signaturen och innehållet med OpenSSL. Signeraren måste vara entydig och giltig vid mottagningen. Fingeravtrycket måste stämma med en giltig certifikatpost hos rätt nätägare för samma miljö och tekniska avsändare. En inbäddad certifikatpost ensam ger ingen behörighet. Saknad signatur visas som okänd. Uppgifterna sparas separat från `deliveryAuthenticated`, som fortfarande är falskt vid IMAP-mottagning.
++
++## Lokal kontroll före manuell granskning
++
++1. Begär dokumentation från leverantören för samma mottagningsväg och miljö. Kontrollera hur mottagaren lägger till sin egen översta `Received`, placerar sitt eget resultat ovanför den och skyddar avsändarens värden enligt ovan. Låt varje obekräftat svar stå som `unknown`.
++2. Jämför i en skyddad miljö med tidigare godkänt provunderlag i original. Läs av effektiv IMAP-värd, mottagarens `authserv-id` och översta `by`. Utgå aldrig från SMTP-namn, DNS, en vidarebefordrad kopia eller leverantörens standardvärden. Kontrollera att hämtningen förblir oförändrad för samtliga berörda brevlådor.
++3. Skriv endast dessa tre observerade värdnamn, förslagets värdnamn och sex bekräftelser i en separat privat textfil utanför Git. Exemplet nedan är syntetiskt och ska ge `STOPP`. Använd ett fält per rad, högst 4 096 byte, enkla ASCII-värdnamn och `yes`, `no` eller `unknown`. Lämna bort `RECEIVED_BY` från förslaget bara när båda mottagarnamnen är lika. Kopiera aldrig brev, brevhuvuden, adresser, inloggningsuppgifter, certifikat eller miljöfiler.
++4. Kör lokalt med Node 22.18 eller senare. För en separat kontroll av produktion byter du `TEST` till `PRODUCTION` i både kommandot och förslagets fältnamn. Underlaget ska avse just den miljön.
++
++```text
++GRIDEX_SHARED_EDIEL_TEST_IMAP_HOST=imap.example.invalid
++GRIDEX_SHARED_EDIEL_TEST_AUTHSERV_ID=auth.example.invalid
++GRIDEX_SHARED_EDIEL_TEST_RECEIVED_BY=mx.example.invalid
++OBSERVED_IMAP=imap.example.invalid
++OBSERVED_AUTHSERV_ID=auth.example.invalid
++OBSERVED_RECEIVED_BY=mx.example.invalid
++PROVIDER_CONFIRMED=unknown
++RECEIVED_PREPENDED=unknown
++RESULT_ABOVE_RECEIVED=unknown
++PROTECTED_VALUES=unknown
++ORIGINAL_CHECKED=unknown
++POLLING_UNCHANGED=unknown
++```
++
++```sh
++node --experimental-strip-types scripts/ediel-receiver-settings-check.ts TEST < "$HOME/privat/mottagare-test.txt"
++```
++
++Vid `STOPP` eller fel ska konfigurationen lämnas orörd. Saknade bekräftelser och avvikande fältnamn visas utan värden. `GRANSKA_MANUELLT` betyder bara att namnen överensstämmer och att du själv har angett sex bekräftelser. Verktyget läser inga leverantörsinställningar, verifierar ingen leverans och ändrar inget i plattformen. Inga provbrev skickas. Använd aldrig provsvaret som godkännande av meddelanden, bolag eller driftsättning.
+diff --git a/lib/customer-legal/disconnectionReview.ts b/lib/customer-legal/disconnectionReview.ts
+index 081481e9ff2b091ed4c3df3a71e3d2e0e4cd9542..3cbf3b38f51f1a5286daebc078100eb2132c224e 100644
+--- a/lib/customer-legal/disconnectionReview.ts
++++ b/lib/customer-legal/disconnectionReview.ts
+@@ -255,28 +255,35 @@ const CASE_ID_LIMIT = 1000
+  */
+ async function changedSinceReview(companyId: string, row: ReviewRow): Promise<string[]> {
+   const since = row.created_at
+-  const covered = (contract: unknown) => contract === null || contract === undefined || contract === row.contract_id
+   const failed = ['efterhandskontroll_kunde_inte_lasas']
+   try {
+-    if (typeof since !== 'string' || !Number.isFinite(Date.parse(since))) return failed
+-    const [exports, exportStates, invoices, cases, caseEvents] = await Promise.all([
+-      scopedSelect(companyId, 'invoice_export_items', 'customer_contract_id')
+-        .eq('customer_id', row.customer_id).in('provider_status', [...DEBT_CHANGING_PROVIDER_STATES]).gte('updated_at', since).limit(50),
+-      scopedSelect(companyId, 'invoice_export_items', 'customer_contract_id')
+-        .eq('customer_id', row.customer_id).in('status', [...DEBT_CHANGING_EXPORT_STATES]).gte('updated_at', since).limit(50),
+-      scopedSelect(companyId, 'customer_invoices', 'customer_contract_id,contract_id')
+-        .eq('customer_id', row.customer_id).in('status', [...DEBT_CHANGING_INVOICE_STATES]).gte('updated_at', since).limit(50),
++    if (typeof since !== 'string' || !Number.isFinite(Date.parse(since)) || !row.contract_id) return failed
++    // Filtrera före radgränsen. Ett annat avtal får aldrig tränga undan en träff.
++    // Samma villkor som gridex_complaint_block_gaps_v2. Äldre contract_id gäller
++    // endast när customer_contract_id saknas. Rader utan avtal gäller hela kunden.
++    const exportChanges = (field: 'status' | 'provider_status') => {
++      const states = field === 'status' ? DEBT_CHANGING_EXPORT_STATES : DEBT_CHANGING_PROVIDER_STATES
++      return scopedSelect(companyId, 'invoice_export_items', 'id')
++        .eq('customer_id', row.customer_id).in(field, [...states]).gte('updated_at', since)
++    }
++    const invoices = () => scopedSelect(companyId, 'customer_invoices', 'id')
++      .eq('customer_id', row.customer_id).in('status', [...DEBT_CHANGING_INVOICE_STATES]).gte('updated_at', since)
++    const [cases, caseEvents, ...payments] = await Promise.all([
+       scopedSelect(companyId, 'customer_cases', 'id,created_at,updated_at')
+         .eq('customer_id', row.customer_id).limit(CASE_ID_LIMIT),
+       scopedSelect(companyId, 'customer_case_events', 'id')
+         .eq('customer_id', row.customer_id).gte('created_at', since).limit(1),
++      exportChanges('provider_status').eq('customer_contract_id', row.contract_id).limit(1),
++      exportChanges('provider_status').is('customer_contract_id', null).limit(1),
++      exportChanges('status').eq('customer_contract_id', row.contract_id).limit(1),
++      exportChanges('status').is('customer_contract_id', null).limit(1),
++      invoices().eq('customer_contract_id', row.contract_id).limit(1),
++      invoices().is('customer_contract_id', null).eq('contract_id', row.contract_id).limit(1),
++      invoices().is('customer_contract_id', null).is('contract_id', null).limit(1),
+     ])
+-    if (exports.error || exportStates.error || invoices.error || cases.error || caseEvents.error) return failed
++    if ([cases, caseEvents, ...payments].some(result => result.error || !Array.isArray(result.data))) return failed
+     const gaps: string[] = []
+-    const exportRows = [...(exports.data ?? []), ...(exportStates.data ?? [])] as unknown as Array<{ customer_contract_id: string | null }>
+-    const invoiceRows = (invoices.data ?? []) as unknown as Array<{ customer_contract_id: string | null; contract_id: string | null }>
+-    if (exportRows.some(r => covered(r.customer_contract_id))
+-      || invoiceRows.some(r => covered(r.customer_contract_id ?? r.contract_id))) gaps.push('betalningsstatus_andrad_efter_provning')
++    if (payments.some(result => result.data?.length)) gaps.push('betalningsstatus_andrad_efter_provning')
+     const caseRows = (cases.data ?? []) as unknown as Array<{ id: string; created_at: string; updated_at: string | null }>
+     // Fler ärenden än gränsen kan inte prövas fullständigt.
+     if (caseRows.length >= CASE_ID_LIMIT) return failed
+diff --git a/lib/ediel/rulebook/testRunner.ts b/lib/ediel/rulebook/testRunner.ts
+index 153d33d4e6a8a08fe141e913dd82967b9b1fa49c..a7717fd5a94512b0900edbae4708150a5f8b3354 100644
+--- a/lib/ediel/rulebook/testRunner.ts
++++ b/lib/ediel/rulebook/testRunner.ts
+@@ -1,5 +1,6 @@
+-import { supabaseService } from '@/lib/supabase/service'
+-import { activeRulebookRules, defaultApplicationReferenceForProcess, getRulebookRule } from '@/lib/ediel/rulebook/rulebook'
++import type { Database, Json } from '@/supabase/database.types'
++import { tenantDb } from '@/lib/supabase/tenantDb'
++import { defaultApplicationReferenceForProcess, getRulebookRule } from '@/lib/ediel/rulebook/rulebook'
+ import { listRulebookTestCases, type RulebookTestCase } from '@/lib/ediel/rulebook/testCaseMatcher'
+ import { validateRulebookMessage } from '@/lib/ediel/rulebook/validator'
+ 
+@@ -29,40 +30,63 @@ function casesForScope(scope: RulebookRegressionScope): RulebookTestCase[] {
+   if (scope === 'utilts_energy_service_company') return all.filter((item) => item.family === 'UTILTS' && item.role === 'energy_service_company')
+   if (scope === 'ack') return all.filter((item) => ['CONTRL', 'APERAK', 'UTILTS_ERR'].includes(item.family) || item.expectedContrl !== 'not_required')
+   if (scope === 'ai_list') return all.filter((item) => item.family === 'AI_LIST' || item.suite.includes('AI'))
+-  return all
++  throw new Error('Okänd grupp för regelkontroll.')
+ }
+ 
+-async function safeInsert(table: string, payload: Record<string, unknown>) {
+-  const { data, error } = await supabaseService.from(table).insert(payload).select('*').maybeSingle()
+-  if (error) {
+-    return null
++type Tables = Database['public']['Tables']
++type Diagnostic = { companyId: string; actorUserId: string }
++export type RulebookStep = Tables['ediel_test_run_steps']['Insert']
++
++// Only a positive write receipt is evidence. The test-run foreign keys include
++// company_id for both steps and artifacts. A failed write must reach the caller.
++async function checkedInsert<T extends 'ediel_test_runs' | 'ediel_test_run_steps' | 'ediel_test_artifacts'>(
++  companyId: string, table: T, rows: Tables[T]['Insert'][],
++) {
++  if (!rows.length || rows.some(row => row.company_id !== companyId)) throw new Error('Fel bolag för testunderlaget.')
++  const receipt = await tenantDb(companyId).from(table).insert(rows)
++  if (!receipt || typeof receipt !== 'object' || !('error' in receipt) || receipt.error !== null ||
++      !('status' in receipt) || receipt.status !== 201) {
++    throw new Error('Testunderlaget kunde inte sparas.')
+   }
+-  return data as Record<string, unknown> | null
+ }
+ 
+-export async function runRulebookRegression(input: {
+-  actorUserId: string
++export function rulebookExpectedAck(testCase: RulebookTestCase) {
++  return JSON.stringify({
++    contrl: testCase.expectedContrl,
++    aperak: testCase.expectedAperak,
++    utiltsErr: testCase.expectedUtiltsErr,
++  })
++}
++
++export function saveRulebookSteps(companyId: string, rows: RulebookStep[]) {
++  return checkedInsert(companyId, 'ediel_test_run_steps', rows)
++}
++
++// Local checks are drafts with a separate identity. Only the canonical test
++// flow can create actor evidence, bind an AGT setup or attest a rule version.
++export async function saveDiagnosticDraft(
++  input: Diagnostic, suite: 'RULEBOOK_PARSER' | 'RULEBOOK_REGRESSION', title: string,
++) {
++  const id = crypto.randomUUID()
++  await checkedInsert(input.companyId, 'ediel_test_runs', [{
++    id, company_id: input.companyId, test_suite: suite, role_code: 'system',
++    test_case_code: 'LOCAL_' + id, title: 'Lokal diagnostik · ' + title, status: 'draft',
++    environment: 'test', production_like: false,
++    created_by: input.actorUserId, updated_by: input.actorUserId,
++  }])
++  return id
++}
++
++export async function runRulebookRegression(input: Diagnostic & {
+   ruleVersionId?: string | null
+   scope?: RulebookRegressionScope
+ }): Promise<RulebookRegressionResult> {
++  if (input.ruleVersionId) throw new Error('En lokal regelkontroll kan inte intyga en regelversion.')
+   const scope = input.scope ?? 'all'
+-  const now = new Date().toISOString()
+-  const run = await safeInsert('ediel_test_runs', {
+-    test_suite: 'RULEBOOK_REGRESSION',
+-    role_code: 'system',
+-    test_case_code: input.ruleVersionId ? `RULE_VERSION_${input.ruleVersionId}` : `RULEBOOK_${scope.toUpperCase()}`,
+-    title: `Rulebook regression ${scope}`,
+-    status: 'running',
+-    started_at: now,
+-    notes: JSON.stringify({ scope, ruleVersionId: input.ruleVersionId ?? null }),
+-    created_by: input.actorUserId,
+-    updated_by: input.actorUserId,
+-  })
+-
+   const testCases = casesForScope(scope)
+-  const issues: Array<{ testCaseCode: string; message: string }> = []
+-
+-  for (const [index, testCase] of testCases.entries()) {
++  if (!testCases.length) throw new Error('Inga testfall för regelkontrollen.')
++  const issues: RulebookRegressionResult['issues'] = []
++  const steps = testCases.map((testCase, index) => {
+     const rule = getRulebookRule(testCase.family, testCase.code)
+     const applicationReference = defaultApplicationReferenceForProcess(testCase.processGroup as never, testCase.family)
+     const validation = validateRulebookMessage({
+@@ -81,74 +105,32 @@ export async function runRulebookRegression(input: {
+       })
+     }
+ 
+-    if (run?.id) {
+-      await safeInsert('ediel_test_run_steps', {
+-        test_run_id: run.id,
+-        step_no: index + 1,
+-        title: testCase.title,
+-        status: failed ? 'failed' : 'passed',
+-        expected_family: testCase.family,
+-        expected_code: testCase.code,
+-        actual_family: testCase.family,
+-        actual_code: testCase.code,
+-        validation_report: {
+-          processGroup: testCase.processGroup,
+-          applicationReference,
+-          issues: validation.issues,
+-        },
+-        created_at: now,
+-        updated_at: now,
+-      })
+-    }
+-  }
+-
+-  const passed = issues.length === 0
+-  if (run?.id) {
+-    await supabaseService
+-      .from('ediel_test_runs')
+-      .update({
+-        status: passed ? 'passed' : 'failed',
+-        completed_at: new Date().toISOString(),
+-        failure_reason: passed ? null : issues.map((issue) => `${issue.testCaseCode}: ${issue.message}`).slice(0, 10).join('\n'),
+-        notes: JSON.stringify({ scope, ruleVersionId: input.ruleVersionId ?? null, ruleCount: activeRulebookRules().length, issues }),
+-        updated_by: input.actorUserId,
+-        updated_at: new Date().toISOString(),
+-      })
+-      .eq('id', run.id)
+-
+-    if (input.ruleVersionId) {
+-      await supabaseService
+-        .from('ediel_rule_versions')
+-        .update({
+-          last_regression_run_id: run.id,
+-          last_regression_status: passed ? 'passed' : 'failed',
+-          last_regression_at: new Date().toISOString(),
+-          updated_by: input.actorUserId,
+-          updated_at: new Date().toISOString(),
+-        })
+-        .eq('id', input.ruleVersionId)
++    return {
++      company_id: input.companyId, step_no: index + 1, name: testCase.title,
++      status: failed ? 'failed' : 'completed',
++      expected_family: testCase.family, expected_code: testCase.code,
++      expected_ack: rulebookExpectedAck(testCase),
++      validation_report: { source: 'local_rulebook', processGroup: testCase.processGroup, applicationReference,
++        issueCount: validation.issues.length, ruleMissing },
+     }
+-  }
+-
+-  return { passed, total: testCases.length, failed: issues.length, runId: typeof run?.id === 'string' ? run.id : null, issues }
++  })
++  const runId = await saveDiagnosticDraft(input, 'RULEBOOK_REGRESSION', scope)
++  await saveRulebookSteps(input.companyId, steps.map(step => ({ ...step, test_run_id: runId })))
++  return { passed: issues.length === 0, total: steps.length, failed: issues.length, runId, issues }
+ }
+ 
+-export async function attachRulebookArtifact(input: {
+-  actorUserId?: string | null
+-  testRunId?: string | null
+-  edielMessageId?: string | null
++export async function attachRulebookArtifact(input: Diagnostic & {
++  testRunId: string
+   artifactType: string
+   title: string
+-  payload: Record<string, unknown>
++  payload: Record<string, Json>
+ }) {
+-  await safeInsert('ediel_test_artifacts', {
+-    test_run_id: input.testRunId ?? null,
+-    ediel_message_id: input.edielMessageId ?? null,
+-    artifact_type: input.artifactType,
+-    title: input.title,
+-    payload: input.payload,
+-    parsed_payload: input.payload.parsed ?? input.payload,
+-    validation_report: input.payload.validation ?? input.payload,
+-    created_by: input.actorUserId ?? null,
+-  })
++  if (!input.testRunId || (input.payload.companyId !== undefined && input.payload.companyId !== input.companyId)) {
++    throw new Error('Kontrollera bolag och testkörning.')
++  }
++  await checkedInsert(input.companyId, 'ediel_test_artifacts', [{
++    company_id: input.companyId, test_run_id: input.testRunId,
++    artifact_type: input.artifactType, title: input.title,
++    payload: { ...input.payload, actorUserId: input.actorUserId },
++  }])
+ }
+diff --git a/scripts/ediel-receiver-settings-check.ts b/scripts/ediel-receiver-settings-check.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d4454fc006344685705f8d7a458b4c59fc69e496
+--- /dev/null
++++ b/scripts/ediel-receiver-settings-check.ts
+@@ -0,0 +1,87 @@
++// Manual offline comparison of a proposed 24.10 configuration with non-secret observations.
++// No environment reads, raw mail, service client, network, deployment or provider verdict.
++import { pathToFileURL } from 'node:url'
++
++const confirmations = [
++  'PROVIDER_CONFIRMED',
++  'RECEIVED_PREPENDED',
++  'RESULT_ABOVE_RECEIVED',
++  'PROTECTED_VALUES',
++  'ORIGINAL_CHECKED',
++  'POLLING_UNCHANGED',
++] as const
++const observation = ['OBSERVED_IMAP','OBSERVED_AUTHSERV_ID','OBSERVED_RECEIVED_BY']
++const limit = 4096
++type Result = {
++  status: 'STOPP' | 'GRANSKA_MANUELLT'
++  missing: string[]
++  differences: string[]
++  deliveryVerified: false
++  applied: false
++}
++
++function stop(): Result {
++  return {status:'STOPP',missing:[],differences:['FORMAT'],deliveryVerified:false,applied:false}
++}
++
++function host(value:string) {
++  // Plain host names only. A conservative subset of the live reader's accepted names.
++  const parts=value.split('.')
++  return value.length<=253 && parts.length>=2 && /[a-z]/i.test(parts.at(-1) ?? '') &&
++    parts.every(x => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(x))
++}
++
++export function inspectReceiverProposal(environment:string, source:string): Result {
++  if (!['TEST','PRODUCTION'].includes(environment) || Buffer.byteLength(source)>limit ||
++      !/^[\x20-\x7e\r\n]*$/.test(source)) return stop()
++  const prefix='GRIDEX_SHARED_EDIEL_'+environment+'_'
++  const imap=prefix+'IMAP_HOST', auth=prefix+'AUTHSERV_ID', received=prefix+'RECEIVED_BY'
++  const allowed=new Set([...confirmations,...observation,imap,auth,received])
++  const entries = new Map<string,string>()
++  for (const line of source.split(/\r?\n/)) {
++    if (!line) continue
++    const pair = /^([A-Z_]+)=([^=]*)$/.exec(line)
++    if (!pair || !allowed.has(pair[1]) || entries.has(pair[1])) return stop()
++    entries.set(pair[1],pair[2])
++  }
++  const missing:string[] = []
++  const differences:string[] = []
++  for (const key of confirmations) {
++    const value=entries.get(key)
++    if (value !== 'yes') {
++      if (value && value !== 'no' && value !== 'unknown') return stop()
++      missing.push(key)
++    }
++  }
++  for (const key of [imap,auth,received,...observation]) {
++    const value = entries.get(key)
++    if (!value) {
++      if (key !== received) missing.push(key)
++    } else if (!host(value)) return stop()
++  }
++  const names=[entries.get(imap),entries.get(auth),entries.get(received)||entries.get(auth)]
++  observation.forEach((key,i) => {
++    const actual=entries.get(key)
++    if (actual && names[i] && actual.toLowerCase() !== names[i].toLowerCase()) differences.push(key)
++  })
++  return {status: missing.length || differences.length ? 'STOPP' : 'GRANSKA_MANUELLT',
++    missing,differences,deliveryVerified:false,applied:false}
++}
++
++async function main() {
++  let result = stop()
++  try {
++    if (!process.stdin.isTTY && process.argv.length===3) {
++      let input=''
++      for await (const chunk of process.stdin) {
++        if (input.length+chunk.length>limit) throw new Error()
++        input+=chunk.toString('latin1')
++      }
++      result=inspectReceiverProposal(process.argv[2],input)
++    }
++  } catch { result=stop() }
++  process.stdout.write(JSON.stringify(result)+'\n')
++  process.exitCode = result.status==='STOPP' ? 1 : 0
++}
++
++if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) void main()

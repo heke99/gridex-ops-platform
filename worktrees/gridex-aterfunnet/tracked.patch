@@ -1,0 +1,740 @@
+diff --git a/__tests__/ediel-platform-recipient-trust.test.ts b/__tests__/ediel-platform-recipient-trust.test.ts
+index 528d00ac27b15f50625f6fa7c2111681070321d0..c04ba36150a17eba985cb9153cac6dfa7a3faf26 100644
+--- a/__tests__/ediel-platform-recipient-trust.test.ts
++++ b/__tests__/ediel-platform-recipient-trust.test.ts
+@@ -75,7 +75,7 @@ certificatePolicies=${SVK_EDIEL_POLICY_OID}
+ type Review = {
+   id: string; proposedBy: string; originalSha256: string; originalSize: number; reviewSha256: string
+   scope: Record<string,unknown>; materials: Record<string,unknown>; recipientFingerprints: string[]; recipientCertificateIds: string[]
+-  recipients: Array<{id: string; fingerprintSha256: string; addresses: string[]; publicCertificatePem: string}>
++  recipients: Array<{id: string; fingerprintSha256: string; addresses: string[]; businessCode: string|null; publicCertificatePem: string}>
+ }
+ type Authority = EdielCertificateTrustAuthority & { platformShared: true; recipientCertificateIds: string[]; revokedRecipientFingerprints: string[] }
+ let db: PGlite
+@@ -173,7 +173,7 @@ it('keeps the original and the exact ordered receiver set under two independent
+   expect(Object.keys(r).sort()).toEqual(['id','proposedBy','proposedAt','registerVersion','validFrom','validTo',
+     'receiverEdielId','environment','originalSha256','originalSize','reviewSha256','scope','materials',
+     'recipientFingerprints','recipientCertificateIds','recipients'].sort())
+-  expect(Object.keys(r.recipients[0]).sort()).toEqual(['addresses','id','fingerprintSha256','publicCertificatePem'].sort())
++  expect(Object.keys(r.recipients[0]).sort()).toEqual(['addresses','id','fingerprintSha256','publicCertificatePem','businessCode'].sort())
+   expect(r.reviewSha256).toMatch(/^[a-f0-9]{64}$/)
+   expect((await overview()).proposals.map(v=>v.id)).toEqual([p])
+   await expect(decide(r,ADMIN)).rejects.toThrow()
+@@ -294,6 +294,40 @@ it('does not silently replace a platform leaf or use a private, unverified, bloc
+   expect(await read()).toBeNull()
+ },30_000)
+ 
++it.each([
++  `message_type='Z03'`,
++  `message_type=null,metadata=metadata||'{"messageType":"Z03"}'`,
++  `message_type=null,metadata=metadata||'{"message_type":"Z03"}'`,
++  `metadata=metadata||'{"businessCode":"Z03"}'`,
++  `metadata=metadata||'{"business_code":" z03 "}'`,
++  `message_type='Z03',metadata=metadata||'{"messageType":"z03","message_type":"Z03","businessCode":"Z03","business_code":"Z03"}'`,
++])('binds the reviewed code to the right leaf across both companies for %s', async change => {
++  await seed(db, `update ediel_certificates set ${change} where id='${first}'`)
++  const r = await publish()
++  expect(r.recipients.map(c => [c.id, c.businessCode])).toEqual([[second, null], [first, 'Z03']])
++  for (const company of [A, B])
++    expect((await read(company))?.recipientBusinessCodes).toEqual({ [first]: 'Z03', [second]: null })
++  await seed(db, `update ediel_certificates set metadata=metadata||'{"business_code":"Z01"}' where id='${first}'`)
++  expect(await read()).toBeNull()
++})
++
++it('rejects conflicting code aliases before proposal and rechecks them before approval', async () => {
++  const r = await review(await propose())
++  for (const change of [
++    `message_type='Z03',metadata=metadata||'{"business_code":"Z01"}'`,
++    `message_type=null,metadata=metadata||'{"message_type":"Z03","businessCode":"Z01"}'`,
++    `metadata=metadata||'{"businessCode":"Z03","business_code":"Z01"}'`,
++    `message_type=null,metadata=metadata||'{"message_type":"Z03","messageType":"Z01"}'`,
++    `metadata=metadata||'{"business_code":["Z03"]}'`,
++  ]) {
++    await db.exec('savepoint changed')
++    await seed(db, `update ediel_certificates set ${change} where id='${first}'`)
++    await expect(propose()).rejects.toThrow()
++    await expect(decide(r)).rejects.toThrow()
++    await db.exec('rollback to changed')
++  }
++})
++
+ it('binds directory metadata to the verified owner and never shares local revocations', async () => {
+   await seed(db, `update public.ediel_certificates set owner_party_id='${actor}',
+     metadata=metadata||jsonb_build_object('ownerEdielId',owner_ediel_id,'owner_ediel_id',owner_ediel_id,'edifactPartyId','${actor}',
+@@ -421,7 +455,7 @@ it.each([address,alternate])('binds only the eligible leaves for each route with
+     expect(current).toHaveProperty('recipientRoutes',expected)
+     expect(Object.keys(current!).sort()).toEqual(['registrationId','companyId','environment','platformShared','receiverEdielId','registerVersion',
+       'originalReference','originalSha256','authorizationReference','validFrom','validTo','recipientFingerprints','recipientCertificateIds',
+-      'recipientRoutes','revokedRecipientFingerprints','anchors','intermediates','crls'].sort())
++      'recipientBusinessCodes','recipientRoutes','revokedRecipientFingerprints','anchors','intermediates','crls'].sort())
+   }
+ })
+ 
+diff --git a/__tests__/ediel-r4456-recipient-certificate-set.test.ts b/__tests__/ediel-r4456-recipient-certificate-set.test.ts
+index bb29cb51bf8fef9301dbe62887fa767c572d23d9..a45e8b32d834f17f3caf36395f794d2e73b9aff7 100644
+--- a/__tests__/ediel-r4456-recipient-certificate-set.test.ts
++++ b/__tests__/ediel-r4456-recipient-certificate-set.test.ts
+@@ -314,6 +314,7 @@ describe('gemensamt beslut för en verifierad nätägares offentliga mottagarcer
+     const authority: EdielCertificateTrustAuthority = {
+       ...edition(['first', 'second'], company), platformShared: true, environment: 'production',
+       recipientCertificateIds: [...route.recipientCertificateIds], revokedRecipientFingerprints: [],
++      recipientBusinessCodes: { [ids.first]: null, [ids.second]: null },
+       recipientFingerprints: leaves.map(leaf => leaf.fingerprint), anchors: leaves.map(leaf => leaf.anchorPem),
+       crls: leaves.map(leaf => leaf.cleanCrl), recipientRoutes: [
+         { ...route, recipientCertificateIds: [...route.recipientCertificateIds] },
+@@ -370,6 +371,61 @@ describe('gemensamt beslut för en verifierad nätägares offentliga mottagarcer
+       verifiedRecipients: result.recipientCertificates.map(leaf => leaf.trustEvidence), skippedRecipients: result.skippedCertificates })
+     return { result, verify }
+   }
++  it.each([
++    { message_type: 'Z03' }, { metadata: { messageType: 'Z03' } }, { metadata: { message_type: 'Z03' } },
++    { message_type: 'PRODAT', metadata: { businessCode: 'Z03' } }, { metadata: { business_code: ' z03 ' } },
++  ])('begränsar ett certifikat till Z03 men behåller alla giltiga för varje kod %j', async change => {
++    const authority = setup()
++    authority.recipientBusinessCodes![ids.first] = 'Z03'
++    Object.assign(io.tables.ediel_certificates[0], change)
++    expect(await outcome(null, request)).toMatchObject({ used: [ids.first, ids.second] })
++    const other = { ...request, businessCode: 'Z01' }
++    expect(await outcome(null, other)).toEqual({ primary: ids.second, used: [ids.second], skipped: [] })
++    await expect(resolve(ids.first, other)).rejects.toThrow(/message_code_mismatch/)
++    // Även om svaret från godkännandet avviker får inte en snävare rad användas.
++    authority.recipientBusinessCodes![ids.first] = null
++    await expect(resolve(null, other)).rejects.toMatchObject(stop)
++  })
++  it('kräver koden när den styr urvalet och stoppar om inget certifikat gäller', async () => {
++    const authority = setup()
++    authority.recipientBusinessCodes![ids.first] = 'Z03'
++    io.tables.ediel_certificates[0].metadata = { businessCode: 'Z03' }
++    await expect(resolve(null, { ...request, businessCode: null })).rejects.toMatchObject(stop)
++    authority.recipientBusinessCodes![ids.second] = 'Z01'
++    io.tables.ediel_certificates[1].metadata = { message_type: 'Z01' }
++    expect(await outcome(null, request)).toMatchObject({ used: [ids.first], skipped: [] })
++    expect(await outcome(null, { ...request, businessCode: 'Z01' })).toMatchObject({ used: [ids.second], skipped: [] })
++    await expect(resolve(null, { ...request, businessCode: 'Z04' })).rejects.toThrow()
++  })
++  it('stoppar motstridiga koder och ofullständigt beslut innan kryptering', async () => {
++    for (const change of [
++      { message_type: 'Z03', metadata: { message_type: 'Z01' } },
++      { metadata: { businessCode: 'Z03', business_code: 'Z01' } },
++      { metadata: { messageType: 'Z03', business_code: 'Z01' } },
++    ]) {
++      setup()
++      Object.assign(io.tables.ediel_certificates[0], change)
++      await expect(resolve(null, request)).rejects.toMatchObject(stop)
++    }
++    const authority = setup()
++    delete authority.recipientBusinessCodes![ids.second]
++    await expect(resolve(null, request)).rejects.toMatchObject(stop)
++  })
++  it('kontrollerar koden i meddelandet vid sista spärrkontrollen', async () => {
++    const authority = setup()
++    authority.recipientBusinessCodes![ids.first] = 'Z03'
++    io.tables.ediel_certificates[0].metadata = { business_code: 'Z03' }
++    const { result, verify } = await check()
++    const gate = await verify()
++    expect(gate?.action).toBe('encrypt')
++    const error = { disposition: { code: 'EDIEL_RECIPIENT_CERTIFICATE_TRUST_HELD' } }
++    await expect(assertCrlAllowsEncryptedSend({ message: { id: uuid(41), company_id: companyA, environment: 'production',
++      message_family: 'PRODAT', message_code: 'Z01' }, receiverSubaddress: 'PRODAT', smtpTo: EMAIL,
++      actorUserId: uuid(17), receiverEdielId: RECEIVER,
++      verifiedRecipients: result.recipientCertificates.map(leaf => leaf.trustEvidence) })).rejects.toMatchObject(error)
++    io.authorities[companyA] = { ...authority, recipientBusinessCodes: { [ids.first]: 'Z01', [ids.second]: null } }
++    await expect(gate!.assertStillCurrent!()).rejects.toMatchObject(error)
++  })
+   it('utesluter lagrat återkallat blad och stannar om ingen nyckel återstår', async () => {
+     const authority = setup()
+     authority.revokedRecipientFingerprints = [leaves[0].fingerprint]
+diff --git a/app/admin/ediel/certificate-trust/platform/page.tsx b/app/admin/ediel/certificate-trust/platform/page.tsx
+index 502db7735a0de1e6cd99a12a35f31a5a719da82e..b04268c4ba733f007c4daa0c688b19e1fbc619b6 100644
+--- a/app/admin/ediel/certificate-trust/platform/page.tsx
++++ b/app/admin/ediel/certificate-trust/platform/page.tsx
+@@ -45,6 +45,7 @@ function Decision({ item, actor }: { item: PlatformReview; actor: string }) {
+     <Fingerprints title={'Originalregister · ' + item.originalSize + ' byte · SHA-256'} hashes={[item.originalSha256]} />
+     {item.recipients.map(r => <div key={r.id} className="space-y-1">
+       <Fingerprints title={'Mottagare · ' + r.addresses.join(', ')} hashes={[r.fingerprintSha256]} />
++      <p>Meddelandekod · {r.businessCode ?? 'Alla på godkänd väg'}</p>
+       <p className="text-xs">Certifikat-id {r.id}</p>
+     </div>)}
+     <Fingerprints title="Rotcertifikat · SHA-256" hashes={item.materials.anchors.map(certificateHash)} />
+@@ -56,7 +57,7 @@ function Decision({ item, actor }: { item: PlatformReview; actor: string }) {
+       <PublicationForm>
+         {hidden}
+         <label>Välj din oberoende kopia av samma offentliga originalregister<input className={field} type="file" name="originalRegister" required /></label>
+-        <label><input type="checkbox" name="approvePlatform" value="yes" required /> Jag har jämfört mottagare, adresser, alla fingeravtryck, giltighet, utfärdare och spärrlistor med underlaget för alla bolag.</label>
++        <label><input type="checkbox" name="approvePlatform" value="yes" required /> Jag har jämfört mottagare, adresser, meddelandekoder, alla fingeravtryck, giltighet, utfärdare och spärrlistor med underlaget för alla bolag.</label>
+         <button className={button} name="decision" value="approve">Godkänn för alla bolag i produktion</button>
+       </PublicationForm>
+       <PublicationForm>{hidden}<button className="rounded border px-4 py-2" name="decision" value="reject">Avslå förslaget</button></PublicationForm>
+@@ -79,7 +80,7 @@ function NewProposal({ editions }: { editions: Awaited<ReturnType<typeof platfor
+       <label>Ersätt ett gällande beslut för samma nätägare, endast vid byte
+         <select name="replacesEditionId" className={field} defaultValue="">
+           <option value="">Ersätt inget beslut</option>
+-          {editions.filter(e => Date.parse(e.validFrom) <= Date.now()).map(e =>
++          {editions.map(e =>
+             <option key={e.id} value={e.id}>{label(e)} · {e.id}</option>)}
+         </select>
+         <span className="text-sm">Vid ersättning krävs ett nytt versionsnamn och en giltighetstid som har börjat. Bytet gäller direkt vid den andra personens godkännande.</span>
+@@ -119,7 +120,7 @@ export default async function PlatformTrustPage({ searchParams }: { searchParams
+       </section>
+       {proposal && (review ? <Decision key={review.id} item={review} actor={userId} /> :
+         <p role="status">Förslaget är avslutat eller kunde inte läsas. Kontrollera besluten nedan.</p>)}
+-      <NewProposal editions={overview.editions} />
++      <NewProposal editions={overview.replaceableEditions} />
+       <section className={panel}>
+         <h2 className={heading}>Nuvarande och kommande beslut ({overview.editions.length})</h2>
+         <p>Varje meddelande kräver också en aktuell, godkänd väg till rätt nätägare.</p>
+diff --git a/lib/ediel/operations/actorAutoReadiness.ts b/lib/ediel/operations/actorAutoReadiness.ts
+index 18131d90c24a7f18b6be864705eafb9d73aa084a..d554facd1657ed522055712fba41c590ec0a4a52 100644
+--- a/lib/ediel/operations/actorAutoReadiness.ts
++++ b/lib/ediel/operations/actorAutoReadiness.ts
+@@ -380,14 +380,15 @@ export async function runFullActorAutoReadiness() {
+   const certificates = await refreshActorCertificateStatuses('certificate_refresh')
+   const routeProfiles = await refreshRouteProfileProductionReadiness()
+   const autoSend = await applyActorAutoSendReadiness()
+-  return {
++  const { finishVerifiedGridOwnerReadiness } = await import('@/lib/ediel/verifiedGridOwnerRoutes')
++  return finishVerifiedGridOwnerReadiness({
+     ok: true,
+     blankSubaddresses,
+     backfill,
+     certificates,
+     routeProfiles,
+     autoSend,
+-  }
++  })
+ }
+ 
+ export type ActorSendReadinessRow = {
+diff --git a/lib/ediel/productionRouteOpening.ts b/lib/ediel/productionRouteOpening.ts
+index 3cd27c8f5be223081bce429a88f347e88e6a87c1..bd2dbf9515ede1090c25e0afeeddb36185c5ebcf 100644
+--- a/lib/ediel/productionRouteOpening.ts
++++ b/lib/ediel/productionRouteOpening.ts
+@@ -6,14 +6,14 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
+ export type OpenedRoute = { routeProfileId: string; messageFamily: string; receiverEdielId: string | null; opened: boolean; reasons: string[] }
+ export type ProductionRouteOpening = { results: OpenedRoute[]; remaining: number; replies: ReplyRouteOpening; testSystem: TestSystemRouteOpening }
+ 
+-type Row = { id: string; message_family: string | null; receiver_ediel_id: string | null; route_version: number; is_enabled: boolean | null; metadata: unknown }
+-const COLUMNS = 'id,message_family,receiver_ediel_id,route_version,is_enabled,metadata'
++type Row = { id: string; message_family: string | null; receiver_ediel_id: string | null; route_version: number; is_enabled: boolean | null; production_mode: string; metadata: unknown }
++const COLUMNS = 'id,message_family,receiver_ediel_id,route_version,is_enabled,production_mode,metadata'
+ const LISTED = 1000
+ const text = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : null
+ 
+ /** Every closed production route of one company, the one that has waited longest first. Quarantined UTILTS routes are
+  * switched off. Other switched-off routes are somebody's choice and are left alone. */
+-async function closedRoutes(companyId: string): Promise<Row[]> {
++async function closedRoutes(companyId: string, managedFamilies: readonly string[] = []): Promise<Row[]> {
+   const base = () => tenantDb(companyId).unscoped().from('ediel_route_profiles').select(COLUMNS).eq('company_id', companyId).eq('environment', 'production').or('is_active.is.null,is_active.eq.true')
+     .order('updated_at', { ascending: true }).order('id').limit(LISTED)
+   const [quarantined, closed] = await Promise.all([
+@@ -22,7 +22,15 @@ async function closedRoutes(companyId: string): Promise<Row[]> {
+   ])
+   if (quarantined.error) throw quarantined.error
+   if (closed.error) throw closed.error
+-  return [...(quarantined.data ?? []), ...(closed.data ?? [])] as unknown as Row[]
++  const rows = [...(quarantined.data ?? []), ...(closed.data ?? [])] as unknown as Row[]
++  // Ett nytt godkännande använder registerkontrollen även för äldre
++  // genererade vägar. Den vanliga knappen får inte öppna dem en andra gång.
++  return rows.filter(row => {
++    const meta = row.metadata as Record<string, unknown> | null
++    if (meta?.preparedForApproval === true) return false
++    return !(row.is_enabled && row.production_mode === 'disabled' && managedFamilies.includes(row.message_family ?? '') &&
++      meta?.platform_actor_route_id && meta.sender_settings_id)
++  })
+ }
+ 
+ /** The database verifies the registry and the company. Only other recipients use a certificate for UTILTS. */
+@@ -56,12 +64,12 @@ async function releaseQuarantined(input: { companyId: string; actorUserId: strin
+ /** Tries every closed production route of one company, on a platform administrator's order. Each route is judged on its
+  * own, with the same requirements as when it is approved by itself, and stays closed with its reasons if one is missing.
+  * Missing receipt routes are created and tried too. Nothing is sent. What does not fit in the time is counted in `remaining`: a tried route goes to the end of the line. */
+-export async function openCompanyProductionRoutes(input: { companyId: string; actorUserId: string; limit?: number; timeMs?: number }): Promise<ProductionRouteOpening> {
++export async function openCompanyProductionRoutes(input: { companyId: string; actorUserId: string; managedFamilies?: readonly string[]; limit?: number; timeMs?: number }): Promise<ProductionRouteOpening> {
+   const timeMs = input.timeMs ?? 45_000, started = Date.now(), deadline = started + timeMs
+   // Receipt routes are checked in the database alone. They get at most half of the time, so that both kinds move on.
+   const replies = await openCompanyReplyRoutes({ companyId: input.companyId, actorUserId: input.actorUserId, deadline: started + timeMs / 2 })
+   const testSystem = await openTestSystemReplyRoutes(input)
+-  const rows = await closedRoutes(input.companyId), limit = input.limit ?? 200
++  const rows = await closedRoutes(input.companyId, input.managedFamilies), limit = input.limit ?? 200
+   const results: OpenedRoute[] = []
+   for (const row of rows) {
+     if (results.length >= limit || (results.length > 0 && Date.now() >= deadline)) break
+diff --git a/lib/ediel/security/certificateTrust.ts b/lib/ediel/security/certificateTrust.ts
+index 7f75cc33b067e25967afbb726c62b26a50bf0017..c9f1e248efbdfb91a69d7cc1a725911a4f753380 100644
+--- a/lib/ediel/security/certificateTrust.ts
++++ b/lib/ediel/security/certificateTrust.ts
+@@ -16,6 +16,7 @@ export type EdielCertificateTrustAuthority = EdielCertificateTrustScope & {
+   registrationId: string; registerVersion: string; originalReference: string; originalSha256: string; authorizationReference: string;
+   platformShared?: true
+   recipientCertificateIds?: string[]
++  recipientBusinessCodes?: Record<string, string | null>
+   revokedRecipientFingerprints?: string[]
+   recipientRoutes?: { family: 'PRODAT' | 'UTILTS'; address: string; subaddress: string | null; recipientCertificateIds: string[] }[]
+   /** Immutable source-owner required recipient set, not an optional allowlist. */
+diff --git a/lib/ediel/security/crl/crlSendGate.ts b/lib/ediel/security/crl/crlSendGate.ts
+index ced3a1d763e62f00d62398bae9af00153ed4979a..839f9684560547826c576a24e04b0e1c9330a1fe 100644
+--- a/lib/ediel/security/crl/crlSendGate.ts
++++ b/lib/ediel/security/crl/crlSendGate.ts
+@@ -135,7 +135,7 @@ export async function assertCrlAllowsEncryptedSend(input: {
+   if (!authority || authority.companyId !== companyId || authority.environment !== environment ||
+       authority.receiverEdielId !== receiverEdielId || !authority.registrationId || !authority.registerVersion ||
+       !Array.isArray(authority.recipientFingerprints) || !proofs.length) trustChanged()
+-  const scope = { companyId, environment, receiverEdielId, messageFamily: family,
++  const scope = { companyId, environment, receiverEdielId, messageFamily: family, businessCode: messageCode,
+     receiverSubaddress: input.receiverSubaddress, smtpTo: input.smtpTo } as const
+   const shared = platformRecipientMapping(authority, scope)
+   if (shared === false) trustChanged()
+diff --git a/lib/ediel/security/outboundRecipientCertificate.ts b/lib/ediel/security/outboundRecipientCertificate.ts
+index af3f07153687e31899410edea6c62ed200f486b0..ed1024df5f15f467fdb63d92c6bd4811c457dea4 100644
+--- a/lib/ediel/security/outboundRecipientCertificate.ts
++++ b/lib/ediel/security/outboundRecipientCertificate.ts
+@@ -207,7 +207,27 @@ function recipientCertificateTenantScopeBlocker(row: CertificateRow, companyId:
+   return 'receiver_certificate_tenant_scope_mismatch'
+ }
+ 
+-const certificateMessage = (row: CertificateRow) => ({ message_family: textFrom(row, 'message_family', 'messageFamily'), message_type: textFrom(row, 'message_type', 'messageType') })
++const certificateMessage = (row: CertificateRow) => ({
++  message_family: textFrom(row, 'message_family', 'messageFamily'),
++  message_type: textFrom(row, 'message_type', 'messageType') ?? (row.company_id === null ? text(metadata(row).message_type) : null),
++})
++
++// A shared row is checked independently of the approved register. No alias
++// may hide a narrower restriction or override a conflicting message type.
++function matchesSharedMessageCode(row: CertificateRow, requested?: string | null): boolean {
++  const meta = metadata(row)
++  const types = [row.message_type, meta.messageType, meta.message_type]
++  const codes = [row.business_code, meta.businessCode, meta.business_code]
++  if ([...types, ...codes].some(value => value != null && typeof value !== 'string')) return false
++  const normalized = (value: unknown) => normalize(text(value))
++  const kinds = new Set(types.map(normalized).filter(Boolean))
++  if (kinds.size > 1) return false
++  const code = normalize(requested)
++  return codes.every(value => {
++    const registered = normalized(value)
++    return !registered || registered === '*' || registered === code
++  })
++}
+ 
+ export function outboundRecipientCertificateScopeBlocker(row: CertificateRow, input: {
+   companyId: string
+@@ -224,8 +244,12 @@ export function outboundRecipientCertificateScopeBlocker(row: CertificateRow, in
+   if (subaddress) return subaddress
+   const family = certificateMessageScopeBlocker(registered, message)
+   if (family) return family
+-  const businessCode = normalize(textFrom(row, 'business_code', 'businessCode'))
+-  if (businessCode && businessCode !== '*' && businessCode !== normalize(input.businessCode)) return 'receiver_certificate_message_code_mismatch'
++  if (row.company_id === null) {
++    if (!matchesSharedMessageCode(row, input.businessCode)) return 'receiver_certificate_message_code_mismatch'
++  } else {
++    const businessCode = normalize(textFrom(row, 'business_code', 'businessCode'))
++    if (businessCode && businessCode !== '*' && businessCode !== normalize(input.businessCode)) return 'receiver_certificate_message_code_mismatch'
++  }
+   const environment = inferEnvironment(row)
+   if (input.certificateEnvironment && environment !== input.certificateEnvironment) return 'receiver_certificate_environment_mismatch'
+   return null
+diff --git a/lib/ediel/security/platformRecipientMapping.ts b/lib/ediel/security/platformRecipientMapping.ts
+index cdb386b285cf23d98a6e8c0cf86fa84887d03aea..407cb7a1b059c034470bbdae6f22a1d449d4e5ca 100644
+--- a/lib/ediel/security/platformRecipientMapping.ts
++++ b/lib/ediel/security/platformRecipientMapping.ts
+@@ -6,6 +6,7 @@ const ids = z.array(z.string().uuid()).min(1).max(16)
+ const platform = z.object({
+   environment: z.literal('production'), platformShared: z.literal(true),
+   recipientFingerprints: z.array(fingerprint).min(1).max(16),
++  recipientBusinessCodes: z.record(z.string().uuid(), z.string().trim().min(1).nullable()),
+   recipientCertificateIds: ids, revokedRecipientFingerprints: z.array(fingerprint).max(16),
+   recipientRoutes: z.array(z.object({
+     family: z.enum(['PRODAT', 'UTILTS']), address: z.string().trim().min(1),
+@@ -14,29 +15,38 @@ const platform = z.object({
+ })
+ 
+ export type PlatformRecipientScope = EdielCertificateTrustScope & {
+-  messageFamily?: string | null; receiverSubaddress?: string | null; smtpTo?: string | null
++  messageFamily?: string | null; businessCode?: string | null; receiverSubaddress?: string | null; smtpTo?: string | null
+ }
+ 
+ type Mapping = { ids: Map<string, string>; revoked: Set<string> }
+-const sub = (s?: string | null) => s?.trim().toUpperCase() || null
++const normalize = (s?: string | null) => s?.trim().toUpperCase() || null
+ 
+ /** null = ordinary company edition, false = unusable platform edition.
+  * Never infer the recipient set from the order or availability of local rows. */
+ export function platformRecipientMapping(authority: EdielCertificateTrustAuthority, scope: PlatformRecipientScope): Mapping | null | false {
+-  if (!('platformShared' in authority || 'recipientCertificateIds' in authority ||
++  if (!('platformShared' in authority || 'recipientCertificateIds' in authority || 'recipientBusinessCodes' in authority ||
+       'revokedRecipientFingerprints' in authority || 'recipientRoutes' in authority)) return null
+   const parsed = platform.safeParse(authority)
+   if (!parsed.success || authority.environment !== scope.environment || authority.companyId !== scope.companyId ||
+       authority.receiverEdielId !== scope.receiverEdielId) return false
+   const { recipientFingerprints: fingerprints, recipientCertificateIds: keys, revokedRecipientFingerprints, recipientRoutes } = parsed.data
++  const codes = parsed.data.recipientBusinessCodes
+   const byId = new Map(keys.map((id, i) => [id, fingerprints[i]]))
+   if (keys.length !== fingerprints.length || byId.size !== keys.length || new Set(fingerprints).size !== keys.length ||
++      Object.keys(codes).length !== keys.length || keys.some(id => !Object.hasOwn(codes, id)) ||
+       revokedRecipientFingerprints.some(fp => !fingerprints.includes(fp))) return false
+   const routes = recipientRoutes.filter(route => route.family === scope.messageFamily?.trim().toUpperCase() &&
+-    route.address.toLowerCase() === scope.smtpTo?.trim().toLowerCase() && sub(route.subaddress) === sub(scope.receiverSubaddress))
++    route.address.toLowerCase() === scope.smtpTo?.trim().toLowerCase() && normalize(route.subaddress) === normalize(scope.receiverSubaddress))
+   if (routes.length !== 1) return false
+   const selected = new Set(routes[0].recipientCertificateIds)
+   if (selected.size !== routes[0].recipientCertificateIds.length || [...selected].some(id => !byId.has(id))) return false
++  const code = normalize(scope.businessCode)
++  for (const id of selected) {
++    if (codes[id] === null) continue
++    if (!code) return false
++    if (normalize(codes[id]) !== code) selected.delete(id)
++  }
++  if (!selected.size) return false
+   return {
+     ids: new Map(keys.flatMap((id, i) => selected.has(id) ? [[fingerprints[i], id] as const] : [])),
+     revoked: new Set(revokedRecipientFingerprints),
+diff --git a/lib/ediel/security/platformTrustAdmin.ts b/lib/ediel/security/platformTrustAdmin.ts
+index 62ea46c15bbd9bb38d2c0f2ffede4160b89f7e29..fe856e730b956011bd74402bc37fe2278aaa1d61 100644
+--- a/lib/ediel/security/platformTrustAdmin.ts
++++ b/lib/ediel/security/platformTrustAdmin.ts
+@@ -31,7 +31,7 @@ const reviewSchema = summary.extend({
+     crls: z.array(z.string()), crlDistributionPoints: z.array(z.string()) }).strict(),
+   originalSize: z.number().int().positive().max(16_777_216), reviewSha256: digest,
+   recipients: z.array(z.object({ id: uuid, fingerprintSha256: digest, publicCertificatePem: z.string().min(1).max(1_048_576),
+-    addresses: z.array(z.string().trim().min(1)).min(1) })).min(1).max(16),
++    businessCode: z.string().trim().min(1).nullable(), addresses: z.array(z.string().trim().min(1)).min(1) })).min(1).max(16),
+ })
+ export type PlatformReview = z.infer<typeof reviewSchema>
+ 
+@@ -58,7 +58,10 @@ async function original(data: FormData) {
+ export async function platformTrustOverview(actor: string) {
+   const { data, error } = await rpc()('gridex_ediel_platform_recipient_trust_overview_v1', { p_actor_user_id: uuid.parse(actor) })
+   if (error) throw error
+-  return overview.parse(data)
++  const result = overview.parse(data)
++  const now = Date.now()
++  const replaceableEditions = result.editions.filter(e => Date.parse(e.validFrom) <= now && now < Date.parse(e.validTo))
++  return { ...result, replaceableEditions }
+ }
+ 
+ export async function platformTrustReview(actor: string, proposalId: string) {
+diff --git a/lib/ediel/verifiedGridOwnerRoutes.ts b/lib/ediel/verifiedGridOwnerRoutes.ts
+index 70466e9719b20d9f9efdfc2af976827e12ed651a..384bb16f70e5f78fe978b28e02cc4cfcf33f1615 100644
+--- a/lib/ediel/verifiedGridOwnerRoutes.ts
++++ b/lib/ediel/verifiedGridOwnerRoutes.ts
+@@ -1,51 +1,54 @@
++import 'server-only'
+ import { requireElRegistryRouteSource } from '@/lib/actor-registry/registryMarketSource'
++import { resolveCanonicalActorContext } from './core/actorRegistry'
++import { listedUtiltsReference } from './rulebook/operationalGuideProjection'
++import { z } from 'zod'
+ import { supabaseService } from '@/lib/supabase/service'
+-import { currentEdielCapabilityFingerprint } from './capabilityFingerprint'
+ import { projectCanonicalAckMode } from './ack/routeAckModeProjection'
++import { currentEdielCapabilityFingerprint } from './capabilityFingerprint'
+ import { validateRouteDeclaredApplicationReference } from './core/applicationReferenceResolver'
+-import { resolveCanonicalActorContext } from './core/actorRegistry'
+ import { processActorRole } from './core/marketRole'
+-import { routeScopeForProcess } from './routeMatrix'
+-import { checkPlannedProductionRoute } from './routeProfileProductionReadiness'
+ import { assertEdielSmtpReadiness } from './mailReadiness'
+-import { listedUtiltsReference } from './rulebook/operationalGuideProjection'
+-
+-type Target = {
+-  company: string; registry: string; source: string; actor: string; family: 'PRODAT' | 'UTILTS'
+-  role: 'supplier' | 'esco'; sender: string; setting: string; receiver: string; subaddress: string | null
+-  unb: string; address: string; application: string | null; code: string | null; codes: string[]; prepared: string | null; live: boolean
+-}
+-
+-type Input = { companyId?: string; actorUserId?: string; limit?: number; timeMs?: number }
++import { routeScopeForProcess } from './routeMatrix'
++import { resolveOutboundRecipientCertificate } from './security/outboundRecipientCertificate'
+ 
+-async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
+-  const call = supabaseService.rpc.bind(supabaseService) as unknown as (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
+-  const { data, error } = await call(name, args)
+-  if (error) throw error
+-  return data as T
+-}
++const hash = z.string().regex(/^[a-f0-9]{64}$/)
++const edielId = z.string().regex(/^\d{5}$/)
++const target = z.object({
++  company: z.uuid(), actor: z.uuid(), owner: z.uuid(), registry: z.uuid(), setting: z.uuid(), approver: z.uuid(),
++  sender: edielId, unb: z.string().min(1), receiver: edielId, address: z.string().min(1), subaddress: z.string().nullable(),
++  family: z.enum(['PRODAT', 'UTILTS']), role: z.enum(['supplier', 'esco']),
++  application: z.string().nullable(), code: z.string().nullable(), codes: z.array(z.string()).min(1),
++  receiverScopes: z.record(z.uuid(), hash).nullable(), prepared: z.uuid().nullable(), source: hash, live: z.boolean(),
++})
++type Target = z.infer<typeof target>
++type Scope = { companyId?: string | null; actorUserId?: string | null; limit?: number }
+ 
+-// Bara en helt ny familjeväg får väljas för godkänt leverantörsbyte.
+-// Z01 och Z03 har olika kvittenser. Databasen låser den nya profilen
+-// till samma kod och kontrollerar mottagare, referens och kvittens. UTILTS
+-// utan deklarerad referens får den först vid sändning, från begärt svar.
+-function project(target: Target) {
+-  const messageFamily = target.family
+-  const newSwitch = messageFamily === 'PRODAT' && target.role === 'supplier' && !target.prepared && target.codes.includes('Z03')
+-  const messageCode = target.code ?? (newSwitch ? 'Z03' : target.codes[0])
+-  if (!messageCode || !target.codes.includes(messageCode)) return null
+-  let application = target.application
+-  if (messageFamily === 'PRODAT') {
++function projection(row: Target) {
++  // Bara nya, generiska leverantörsvägar får en uttrycklig Z03-profil.
++  // Ändra aldrig en befintlig kod, eller nätägarens fält 311 för UTILTS.
++  const meter = row.family === 'UTILTS'
++  const firstSwitch = !row.prepared && row.role === 'supplier' && row.codes.includes('Z03')
++  if (!meter && !firstSwitch && row.code === null && row.codes.length !== 1) return null
++  const code = row.code ?? (meter ? 'E73' : firstSwitch ? 'Z03' : row.codes[0])
++  if (!row.codes.includes(code)) return null
++  let application = row.application
++  if (meter) {
++    if (code !== 'E73' || (application && !listedUtiltsReference(application)) || row.subaddress || !row.receiverScopes || Object.keys(row.receiverScopes).length) return null
++  } else {
+     const policy = validateRouteDeclaredApplicationReference({
+-      messageFamily, businessCode: messageCode, routeProfile: { applicationReference: application },
++      messageFamily: row.family, businessCode: code, routeProfile: { applicationReference: application },
+     })
+     if (!policy.ok) return null
+     application = policy.policyApplicationReference
+-  } else if (messageFamily !== 'UTILTS' || (application && !listedUtiltsReference(application))) return null
+-  if (application && processActorRole(application) !== (target.role === 'supplier' ? 'supplier' : 'energy_service_company')) return null
+-  const scope = routeScopeForProcess({ messageFamily, messageCode, applicationReference: application })
+-  const ack = projectCanonicalAckMode({ messageFamily, messageCode: messageFamily === 'UTILTS' ? target.code : messageCode })
+-  return scope ? { application, scope, ack, messageCode: newSwitch ? messageCode : target.code } : null
++  }
++  if (application && processActorRole(application) !== (row.role === 'supplier' ? 'supplier' : 'energy_service_company')) return null
++  const process = { messageFamily: row.family, messageCode: code }
++  const scope = routeScopeForProcess(process)
++  const ack = projectCanonicalAckMode(process)
++  if (!row.live) return { code, projection: { scope, ack, application } }
++  const { from, host, port } = assertEdielSmtpReadiness()
++  return { code, projection: { scope, ack, application, smtp: { from, host, port } } }
+ }
+ 
+ async function senderMatches(target: Target, verified: Set<string>) {
+@@ -61,9 +64,7 @@ async function senderMatches(target: Target, verified: Set<string>) {
+   return matches
+ }
+ 
+-async function provision(target: Target, actor: string | null, fingerprint: string, senders: Set<string>) {
+-  const projection = project(target)
+-  if (!projection) return false
++async function originalMatches(target: Target, senders: Set<string>) {
+   const source = await requireElRegistryRouteSource(target.registry)
+   const { wire } = source
+   if (source.sourceSha256 !== target.source || source.actorId !== target.actor || !source.roles.includes('grid_owner') ||
+@@ -71,60 +72,102 @@ async function provision(target: Target, actor: string | null, fingerprint: stri
+     wire.partyId !== target.receiver || wire.interchangePartyId !== target.receiver || (wire.subaddress || null) !== target.subaddress ||
+     wire.applicationReference !== target.application) return false
+ 
+-  if (!await senderMatches(target, senders)) return false
+-  const result = await checkPlannedProductionRoute({
+-    id: target.prepared ?? '', company_id: target.company, environment: 'production', is_active: true, is_enabled: true,
+-    message_family: target.family, message_code: projection.messageCode, application_reference: projection.application, message_standard: 'edifact',
+-    metadata: { sender_settings_id: target.setting }, sender_ediel_id: target.sender, own_ediel_id: target.sender,
+-    receiver_ediel_id: target.receiver, receiver_subaddress: target.subaddress, receiver_email: target.address, smtp_to: target.address,
+-    transport_type: 'smtp', encryption_mode: 'smime', transport_security_mode: 'required_encrypted', certificate_required: true,
+-    allow_unencrypted_production: false, tls_required: true,
+-  })
+-  // Före första godkännandet ska sändlåset vara kvar. En skuggprofil är
+-  // underlag för ordinarie provkörning. Den är inte öppen för sändning.
+-  if (!result.ready && (target.live || result.blockers.some(issue => issue.code !== 'production_send_locked'))) return false
+-  const id = result.updates.receiver_certificate_id
+-  const certificate = result.evidence.certificate as { fingerprintSha256?: string } | undefined
+-  if (typeof id !== 'string' || !certificate?.fingerprintSha256 || result.updates.security_policy_status !== 'approved') return false
+-  // Skicka aldrig inloggningsuppgifter till databasen.
+-  const { host, from, port } = assertEdielSmtpReadiness()
+-  const saved = await rpc<{ status: string; companyId?: string }>('ediel_open_verified_grid_owner_route_v1', {
+-    p_company_id: target.company, p_actor_user_id: actor, p_capability_fingerprint: fingerprint, p_candidate: target,
+-    p_certificate_id: id, p_certificate_fingerprint: certificate.fingerprintSha256, p_projection: { ...projection, smtp: { host, from, port } },
+-  })
+-  return saved.companyId === target.company && saved.status === (target.live ? 'opened' : 'prepared')
++  return senderMatches(target, senders)
+ }
+ 
+-/** Med aktör bara ett nytt, uttryckligt godkännande. Utan aktör bara bolag som
+- * redan är i drift. Ett fel får varken stoppa nästa mottagare eller öppna vägen. */
+-export async function syncVerifiedGridOwnerRoutes(input: Input = {}) {
+-  const actor = input.actorUserId ?? null
+-  if (actor && !input.companyId) throw Error('verified_routes_company_required')
+-  const fingerprint = currentEdielCapabilityFingerprint()
+-  const deadline = Date.now() + (input.timeMs ?? 20_000)
+-  const batch = await rpc<{ targets: Target[]; total: number }>('ediel_verified_grid_owner_routes_v1', {
+-    p_company_id: input.companyId ?? null, p_actor_user_id: actor,
+-    p_capability_fingerprint: fingerprint, p_limit: input.limit ?? 50,
+-  })
+-  if (!Array.isArray(batch?.targets) || !Number.isInteger(batch.total)) throw Error('verified_routes_response_missing')
+-  const result = { prepared: 0, opened: 0, held: 0, failed: 0, remaining: batch.total }
+-  const staged = new Set<string>()
++async function recipient(row: Target, code: string) {
++  // Använd samma kontroll av mottagare, giltighet, förtroende och
++  // reservcertifikat som vid sändning. Ingen klartextreserv för PRODAT.
++  if (!row.receiverScopes || !Object.keys(row.receiverScopes).length) return null
++  const found = await resolveOutboundRecipientCertificate({
++    companyId: row.company, environment: 'production', certificateEnvironment: 'production',
++    ownEdielId: row.sender, receiverEdielId: row.receiver, receiverSubaddress: row.subaddress, smtpTo: row.address,
++    messageFamily: row.family, businessCode: code, routeProfileId: row.prepared,
++  }).catch(() => null)
++  if (!found?.fingerprintSha256 || !row.receiverScopes[found.id] || found.ownerEdielId !== row.receiver) return null
++  return { id: found.id, fingerprint: found.fingerprintSha256 }
++}
++
++/** En superadmin kan förbereda sitt bolag. Bakgrundsjobbet får bara öppna
++ * vägar i drift. Databasen låser och omprövar hela originalet per väg. */
++export async function syncVerifiedGridOwnerRoutes(options: Scope & { timeMs?: number } = {}) {
++  const input = { ...options, actorUserId: options.actorUserId ?? null, companyId: options.companyId ?? null }
++  if (input.actorUserId !== null && !input.companyId) throw Error('verified_routes_company_required')
+   const senders = new Set<string>()
+-  for (const target of batch.targets) {
++  const staged = new Set<string>()
++  const deadline = Date.now() + (input.timeMs ?? 30_000)
++  const base = { p_actor_user_id: input.actorUserId, p_capability_fingerprint: currentEdielCapabilityFingerprint() }
++  const { data, error } = await supabaseService.rpc('ediel_verified_grid_owner_routes_v1', {
++    ...base, p_company_id: input.companyId, p_limit: Math.min(input.limit ?? 100, 100),
++  })
++  if (error) throw error
++  const page = z.object({ targets: z.array(z.unknown()).max(100), total: z.int().nonnegative() }).parse(data)
++  if (page.total < page.targets.length) throw Error('ediel_verified_grid_owner_results_invalid')
++  const candidates = page.targets.map(item => target.safeParse(item).data)
++  const result = { opened: 0, prepared: 0, held: 0, failed: 0, remaining: page.total }
++  for (const [index, row] of candidates.entries()) {
+     if (Date.now() >= deadline) break
+-    const key = [target.company, target.role, target.family].join('|')
+-    // En enda förberedelse per saknad roll och familj räcker för provkörningen.
+-    if (!target.live && staged.has(key)) continue
++    const key = row ? [row.company, row.role, row.family].join('|') : ''
++    if (row && !row.live && staged.has(key)) continue
+     result.remaining--
++    if (!row || (input.companyId !== null && row.company !== input.companyId) ||
++      row.live !== (input.actorUserId === null) || (input.actorUserId && row.approver !== input.actorUserId)) {
++      result.failed++
++      continue
++    }
++    if (candidates.some(other => other !== row && other?.company === row.company &&
++      other.family === row.family && other.receiver === row.receiver)) {
++      result.held++
++      continue
++    }
+     try {
+-      if ((input.companyId && target.company !== input.companyId) || target.live !== !actor ||
+-          !(await provision(target, actor, fingerprint, senders))) result.held++
+-      else if (target.live) result.opened++
+-      else { staged.add(key); result.prepared++ }
++      const plan = projection(row)
++      if (!plan || !await originalMatches(row, senders)) { result.held++; continue }
++      const cert = row.family === 'PRODAT' ? await recipient(row, plan.code) : null
++      if (row.family === 'PRODAT' && !cert) { result.held++; continue }
++      const checked = await supabaseService.rpc('ediel_open_verified_grid_owner_route_v1', {
++        ...base, p_company_id: row.company, p_candidate: page.targets[index], p_projection: plan.projection,
++        p_certificate_id: cert?.id ?? null, p_certificate_fingerprint: cert?.fingerprint ?? null,
++      })
++      const expected = row.live ? 'opened' : 'prepared'
++      if (checked.error) result.failed++
++      else if (checked.data?.status === 'held') result.held++
++      else if (checked.data?.status === expected && checked.data.companyId === row.company &&
++        z.uuid().safeParse(checked.data.routeProfileId).success) {
++        result[expected]++
++        if (!row.live) staged.add(key)
++      }
++      else result.failed++
+     } catch {
++      // Ett fel hos en motpart ska inte hindra nästa bolag. Lämna aldrig
++      // certifikat, adresser eller kandidatens intyg i jobbets svar.
+       result.failed++
+-      console.error('[verified-grid-owner-routes] route check failed')
+     }
+   }
+   return result
+ }
++
++type ReadinessStep = { ok: boolean; run_id?: string }
++type ReadinessChecks = {
++  ok: boolean
++  blankSubaddresses: { ok: boolean }
++  backfill: ReadinessStep
++  certificates: ReadinessStep & { external_certificate_lookup: { failed: number } }
++  routeProfiles: { errors: unknown[] }
++  autoSend: ReadinessStep
++}
++
++/** Sista steget i full körning. En spärrad profil är ett beslut för just den
++ * vägen. Fel i själva kontrollen gör däremot att hela körningen får vänta. */
++export async function finishVerifiedGridOwnerReadiness<T extends ReadinessChecks>(checks: T) {
++  const complete = [checks.backfill, checks.certificates, checks.autoSend]
++    .every(step => step.ok === true && z.uuid().safeParse(step.run_id).success)
++  if (!complete || checks.ok !== true || checks.blankSubaddresses.ok !== true ||
++    checks.certificates.external_certificate_lookup.failed !== 0 || checks.routeProfiles.errors.length !== 0) {
++    return { ...checks, ok: false, approvals: null, gridOwnerRoutes: null }
++  }
++  const { retryPendingProductionApprovals } = await import('./productionAttestation')
++  const approvals = await retryPendingProductionApprovals({ timeMs: 30_000 })
++  const gridOwnerRoutes = await syncVerifiedGridOwnerRoutes({ companyId: null, actorUserId: null })
++  return { ...checks, ok: approvals.failed === 0 && gridOwnerRoutes.failed === 0, approvals, gridOwnerRoutes }
++}
+diff --git a/scripts/migration-history-manifest.additions.json b/scripts/migration-history-manifest.additions.json
+index e72aae280c8681b2cc55fcf819e04018a151feca..2d2d2f35518b2589f73583bfba5a7672fe8c1d8c 100644
+--- a/scripts/migration-history-manifest.additions.json
++++ b/scripts/migration-history-manifest.additions.json
+@@ -993,7 +993,7 @@
+     "20270120679090_verified_intake_grid_owners.sql": "8553e32617bb593c670117b0c7996d7767c00a2907e0290de56a202257686bd6",
+     "20270120679091_portal_withdrawal_hold.sql": "1e9e5032f612d502ab2a73575e70e1b9b18f07f8d639ec6c4732e13fda641a38",
+     "20270120679092_verified_manual_contact.sql": "830a0fb75daa2377c6477215316d3ec677606bb7d033a54ad9e1f31554d88b9d",
+-    "20270120679093_platform_recipient_trust.sql": "b6c5a2a5e6f9d5572d2c64971d34c0384f0a0ab1a400ae8a0b66a08463316b3f",
++    "20270120679093_platform_recipient_trust.sql": "c814931b96b2939d094fdf4d870bf9805f8debc96acb0fa281ae6c4faebfa6dc",
+     "20270120679094_grid_owner_transport.sql": "dc3b5c77770b7628b592a72c965db62944efe77f1451f37fa999749cda3820d6",
+     "20270120679095_utilts_release_tls.sql": "b42aef30168c07a7e597893429d4ac395b18506cbe27a62c991c556b1a88a263",
+     "20270120679096_utilts_e73_tls.sql": "416260383e9b7b30ee95bc4f5dc67781a44321682c7f725509e9a4a5350b20ae",
+diff --git a/supabase/migrations/20270120679093_platform_recipient_trust.sql b/supabase/migrations/20270120679093_platform_recipient_trust.sql
+index 20b984195e9e3916bfd6917a041d465fc507079e..d83ed238112eb4701b2ba8727b55faae136d672f 100644
+--- a/supabase/migrations/20270120679093_platform_recipient_trust.sql
++++ b/supabase/migrations/20270120679093_platform_recipient_trust.sql
+@@ -133,7 +133,7 @@ REVOKE ALL ON FUNCTION gridex_certificate_trust.platform_recipient_routes_v1(tex
+ CREATE FUNCTION gridex_certificate_trust.platform_recipient_binding_v1(p_receiver text,p_fingerprints jsonb,p_read boolean)
+ RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path=pg_catalog AS $$
+ DECLARE routes jsonb; recipients jsonb:='[]'; ids jsonb:='[]'; addresses jsonb; touched jsonb;
+- x public.ediel_certificates%rowtype; fp text; family text; kind text; sub text; mail text; owner uuid; actor uuid;
++ x public.ediel_certificates%rowtype; fp text; family text; kind text; code text; sub text; mail text; owner uuid; actor uuid;
+ BEGIN
+  SELECT jsonb_agg(jsonb_build_object('registryId',r.route_id,'family',r.family,'address',r.address,'subaddress',r.subaddress)
+           ORDER BY r.family),min(r.owner_id::text)::uuid,min(r.actor_id::text)::uuid
+@@ -174,11 +174,20 @@ BEGIN
+       WHERE lower(btrim(s))='revoked')))) IS NOT TRUE THEN RETURN NULL; END IF;
+   family:=upper(coalesce(nullif(btrim(x.message_family),''),nullif(btrim(x.metadata->>'messageFamily'),''),nullif(btrim(x.metadata->>'message_family'),'')));
+   kind:=upper(coalesce(nullif(btrim(x.message_type),''),nullif(btrim(x.metadata->>'messageType'),''),nullif(btrim(x.metadata->>'message_type'),'')));
++  -- message_type kan också vara en upprepad familj. Ett specifikt värde
++  -- och alla angivna affärskoder måste däremot avse samma meddelande.
++  code:=coalesce(nullif(nullif(kind,'PRODAT'),'UTILTS'),
++    nullif(nullif(upper(btrim(x.metadata->>'businessCode')),''),'*'),
++    nullif(nullif(upper(btrim(x.metadata->>'business_code')),''),'*'));
++  IF EXISTS(SELECT FROM jsonb_each(x.metadata) m
++    WHERE m.key IN ('messageType','message_type','businessCode','business_code')
++      AND jsonb_typeof(m.value) NOT IN ('string','null')) THEN RETURN NULL; END IF;
+   sub:=upper(coalesce(nullif(btrim(x.owner_subaddress),''),nullif(btrim(x.metadata->>'owner_subaddress'),''),nullif(btrim(x.metadata->>'ownerSubaddress'),'')));
+   IF EXISTS(SELECT FROM (VALUES
+     (x.metadata->>'ownerSubaddress',sub),(x.metadata->>'owner_subaddress',sub),
+     (x.metadata->>'messageFamily',family),(x.metadata->>'message_family',family),
+-    (x.metadata->>'messageType',kind),(x.metadata->>'message_type',kind)) pair(value,expected)
++    (x.metadata->>'messageType',kind),(x.metadata->>'message_type',kind),
++    (nullif(btrim(x.metadata->>'businessCode'),'*'),code),(nullif(btrim(x.metadata->>'business_code'),'*'),code)) pair(value,expected)
+     WHERE nullif(btrim(pair.value),'') IS NOT NULL AND upper(btrim(pair.value)) IS DISTINCT FROM pair.expected)
+   THEN RETURN NULL; END IF;
+   mail:=nullif(lower(btrim(x.metadata->>'lookupMail')),'');
+@@ -189,12 +198,12 @@ BEGIN
+    WHERE (mail IS NULL OR mail=r->>'address') AND (
+     ((family IS NULL OR family=r->>'family') AND (kind IS NULL OR kind=r->>'family' OR kind NOT IN ('UTILTS','PRODAT'))
+       AND (sub IS NULL OR sub=upper(r->>'subaddress')))
+-    OR (r->>'family'='UTILTS' AND coalesce(family,kind)='PRODAT' AND coalesce(kind,'PRODAT')='PRODAT' AND (sub IS NULL OR sub='PRODAT')));
++    OR (code IS NULL AND r->>'family'='UTILTS' AND coalesce(family,kind)='PRODAT' AND coalesce(kind,'PRODAT')='PRODAT' AND (sub IS NULL OR sub='PRODAT')));
+   IF addresses IS NULL THEN RETURN NULL; END IF;
+   ids:=ids||jsonb_build_array(x.id);
+   recipients:=recipients||jsonb_build_array(jsonb_build_object('id',x.id,'fingerprintSha256',fp,'publicCertificatePem',x.public_certificate_pem,
+-   'addresses',addresses,'registryIds',touched,'family',family,'kind',kind,'subaddress',sub,
+-   'rowProof',jsonb_build_array(x.owner_party_id,x.metadata->>'edifactPartyId',mail,x.metadata->>'businessCode',
++   'addresses',addresses,'registryIds',touched,'family',family,'kind',kind,'businessCode',code,'subaddress',sub,
++   'rowProof',jsonb_build_array(x.owner_party_id,x.metadata->>'edifactPartyId',mail,x.metadata->>'businessCode',x.metadata->>'business_code',
+       extract(epoch FROM x.valid_from),extract(epoch FROM x.valid_to),
+       extract(epoch FROM x.certificate_valid_from),extract(epoch FROM x.certificate_valid_to))));
+  END LOOP;
+@@ -491,6 +500,7 @@ BEGIN
+     e.scope->>'processAuthorityReference',e.scope->>'ownerRegisterReference'),
+   'validFrom',e.valid_from,'validTo',e.valid_to,'recipientFingerprints',e.materials->'recipientFingerprints',
+   'recipientCertificateIds',e.binding->'recipientCertificateIds','recipientRoutes',routes,'revokedRecipientFingerprints',blocked,
++  'recipientBusinessCodes',(SELECT jsonb_object_agg(c->>'id',c->'businessCode') FROM jsonb_array_elements(e.binding->'recipients') c),
+   'anchors',e.materials->'anchors','intermediates',e.materials->'intermediates',
+   'crls',gridex_certificate_trust.platform_crls_v1(e.id,e.materials->'crls'));
+ EXCEPTION WHEN no_data_found THEN RETURN NULL;

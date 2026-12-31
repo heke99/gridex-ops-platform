@@ -1,0 +1,1078 @@
+diff --git a/__tests__/grid-owner-admin-addresses.test.ts b/__tests__/grid-owner-admin-addresses.test.ts
+index d6dca1605c93088daa3cf684ef0179814282f2a6..b6249494b694021bee984cc4af1fa035466a279b 100644
+--- a/__tests__/grid-owner-admin-addresses.test.ts
++++ b/__tests__/grid-owner-admin-addresses.test.ts
+@@ -1,4 +1,5 @@
+ import { createHash, randomUUID } from 'node:crypto'
++import { readFileSync } from 'node:fs'
+ import { createElement } from 'react'
+ import { renderToStaticMarkup } from 'react-dom/server'
+ import type { PGlite } from '@electric-sql/pglite'
+@@ -20,16 +21,29 @@ import { intakeGridOwnerEdielId, normalizeGridOwnerIdToOps, verifiedIntakeGridOw
+ import { seed } from './helpers/newBusinessGateDatabase'
+ import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+ import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
+-import { applyForwardMigration } from './helpers/forwardMigration'
++import { applyForwardMigration, topLevelStatements } from './helpers/forwardMigration'
+ import { applyPendingMigrations } from './helpers/pendingMigrations'
+ 
+ const port = vi.hoisted(() => ({
++  ownerList: vi.fn(), application: vi.fn(), selectedCompany: null as string | null,
+   client: null as ReturnType<typeof pgliteServiceClient> | null, guard: vi.fn(), completion: vi.fn(), lookup: vi.fn(),
+ }))
+ vi.mock('@/lib/supabase/service', () => ({ get supabaseService() { return port.client } }))
+-vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: vi.fn() }))
++vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: port.ownerList }))
++vi.mock('@/lib/admin/websiteIntegrationOps', () => ({ getWebsiteApplicationAdminRow: port.application }))
+ vi.mock('server-only', () => ({}))
+-vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: port.guard }))
++vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => ({ value: port.selectedCompany }) }) }))
++vi.mock('@/lib/admin/guards', async original => {
++  const real = await original<typeof import('@/lib/admin/guards')>()
++  return {
++    ...real, requirePlatformAdminActionAccess: port.guard,
++    requireAdminAccess: () => port.selectedCompany ? real.requireAdminAccess() : port.guard(),
++    requireAdminPageAccess: (...args: Parameters<typeof real.requireAdminPageAccess>) =>
++      port.selectedCompany ? real.requireAdminPageAccess(...args) : port.guard(),
++    isPlatformAdminContext: (input: Parameters<typeof real.isPlatformAdminContext>[0]) =>
++      port.selectedCompany ? real.isPlatformAdminContext(input) : true,
++  }
++})
+ vi.mock('@/lib/grid-owners/verification', async original => {
+   const real = await original<typeof import('@/lib/grid-owners/verification')>()
+   return { ...real, runGridOwnerReadinessCompletion: port.completion.mockImplementation(real.runGridOwnerReadinessCompletion) }
+@@ -43,6 +57,8 @@ vi.mock('next/navigation', () => ({
+   unstable_rethrow: vi.fn(),
+   redirect: (url: string) => {
+     const params = new URL(url, 'https://prov.example').searchParams
++    if (params.get('error')) throw Error(params.get('error')!)
++    if (!params.has('status')) throw Error('redirect ' + url)
+     throw Error(params.get('status') + ' ' + params.get('message'))
+   },
+ }))
+@@ -302,8 +318,7 @@ it('bekräftar bara rätt nätägares tomma subadress för visad version, familj
+ })
+ 
+ async function checkPendingDecision(id: string) {
+-  // Website applications and facility resolution still use the older readiness
+-  // view. An active actor must not be enough for any of the three surfaces.
++  // An active actor must not be enough for any of the three surfaces.
+   const offered = await listGridOwners(supabaseService, { companyId: a, customerFlowOnly: true })
+   expect(offered.map(row => row.id)).not.toContain(id)
+   expect(await normalizeGridOwnerIdToOps({ gridOwnerId: id, companyId: a })).toMatchObject({ opsGridOwnerId: null })
+@@ -315,12 +330,13 @@ async function checkPendingDecision(id: string) {
+     .toMatchObject({ canStartSupplierSwitch: false, verifiedForCustomerFlow: false })
+ }
+ 
+-async function actorOnlyImport(code: string) {
+-  const xml = `<CompanyListMessage><Market Code="EL" CountryCode="SE"><Company><Name>Provnät ${code}</Name>
++async function actorOnlyImport(code: string, extra?: string) {
++  const companyXml = (code: string) => `<Company><Name>Provnät ${code}</Name>
+     <Key Type="EdielId">${code}</Key><Key Type="OrgNo">55555${code}</Key><Role>Netowner</Role>
+     <EDIFACTDetails Type="PRODAT"><PartyId>${code}</PartyId><InterchangePartyId>${code}</InterchangePartyId>
+     <SubAddress>ABC</SubAddress><CommunicationAddress Type="SMTP">in${code}@nat.test</CommunicationAddress>
+-    </EDIFACTDetails></Company></Market></CompanyListMessage>`
++    </EDIFACTDetails></Company>`
++  const xml = `<CompanyListMessage><Market Code="EL" CountryCode="SE">${companyXml(code)}${extra ? companyXml(extra) : ''}</Market></CompanyListMessage>`
+   const upload = new FormData()
+   upload.set('actorImportFile', new File([xml], 'companies.xml', { type: 'application/xml' }))
+   upload.set('importMode', 'preview')
+@@ -340,12 +356,12 @@ async function actorOnlyImport(code: string) {
+     values ($1,$2,'encryption','valid',repeat('c',64),now()-interval '1 day',now()+interval '1 day','syntetiskt prov')`,
+   [actor, code])
+   const choices = async () => (await verifiedIntakeGridOwners(a, null)).filter(row => row.edielId === code)
+-  const approveOnCard = async () => {
++  const approveOnCard = async (actorId = actor) => {
+     const form = new FormData()
+-    form.set('actorId', actor)
++    form.set('actorId', actorId)
+     form.set('expectedGridOwnerRoutes', JSON.stringify((await db.query(`select id,actor_id,message_family,subaddress,
+       communication_address,environment,is_verified,status,to_json(updated_at) updated_at from platform_actor_routes
+-      where actor_id=$1 and environment='production' and message_family in ('PRODAT','UTILTS')`, [actor])).rows))
++      where actor_id=$1 and environment='production' and message_family in ('PRODAT','UTILTS')`, [actorId])).rows))
+     await verifyPlatformActorForCustomerFlowAction(form)
+   }
+   expect(await shared(code)).toEqual([])
+@@ -447,3 +463,403 @@ it('behåller kravet på beslut efter gruppverifiering och båda certifikatkontr
+   expect((await db.query('select id from ediel_messages')).rows).toEqual([])
+   expect((await db.query('select id from platform_actor_routes where auto_send_allowed')).rows).toEqual([])
+ }, 30_000)
++
++// Use authenticated, RLS-scoped reads for the website's list. The service-only
++// intake decision still runs in its own transaction as in the actual action.
++function adminReadClient(user: string = admin) {
++  const reader = {
++    query: db.query.bind(db),
++    transaction: (run: (tx: unknown) => Promise<unknown>) => db.transaction(async tx => {
++      await tx.exec('set local row_security=on; set local role authenticated')
++      await tx.query("select set_config('request.jwt.claims', $1,true)", [JSON.stringify({ role: 'authenticated', sub: user })])
++      return run({
++        exec: (sql: string) => expect(sql).toBe('set local role service_role'),
++        query: tx.query.bind(tx),
++      })
++    }),
++  }
++  return Object.assign(pgliteServiceClient(() => reader as unknown as PGlite), {
++    auth: { getUser: async () => ({ data: { user: { id: user } }, error: null }) },
++  }) as unknown as typeof supabaseService
++}
++
++it('tillämpar lokalt manuellt stopp i webbval, sparande och anläggningskontroll enbart för rätt bolag', async () => {
++  const {
++    updateWebsiteApplicationReviewAction, checkWebsiteApplicationReadinessAction,
++    resolveWebsiteApplicationEnergyAction, requestWebsiteApplicationGridOwnerInfoAction,
++    markWebsiteApplicationFacilityDataReceivedAction,
++  } = await import('@/app/admin/website-applications/actions')
++  const code = '93614'
++  const { actor, route, approveOnCard } = await actorOnlyImport(code)
++  await save(form(code))
++  const [{ id }] = await shared(code)
++  const company = randomUUID(), local = randomUUID(), first = randomUUID(), second = randomUUID()
++  await seed(db, `insert into companies(id,name) values ('${company}','Bolag med lokal spärr')`)
++  await db.exec('grant usage on schema public, extensions, auth to authenticated')
++  await db.query('update auth.users set email_confirmed_at=now() where id=$1', [admin])
++  const identity = (user = randomUUID()) => ({ auth_user_id: user, customer_portal_user_id: user })
++  const one = identity(), two = identity()
++  await db.query(`insert into website_customer_applications(id,company_id,external_customer_id,payload)
++    values ($1,$2,'prov-1',$3),($4,$5,'prov-2',$6)`, [first, a, one, second, company, two])
++  await db.query(`insert into grid_owners(id,company_id,name,owner_code,platform_market_actor_id,manual_review_required,manual_review_reason)
++    values ($1,$2,'Lokal ägare','93615',$3,true,null)`, [local, company, actor])
++  const authenticated = adminReadClient()
++  const offered = async (companyId: string) => (await listGridOwners(authenticated, { companyId, customerFlowOnly: true }))
++    .map(row => row.id).filter(value => [id, local].includes(value))
++  const review = (applicationId: string, owner: string, key = 'grid_owner_id') => {
++    const data = new FormData()
++    data.set('application_id', applicationId)
++    data.set('company_id', a)
++    data.set(key, owner)
++    return data
++  }
++  const payload = async (application: string) => (await db.query('select payload from website_customer_applications where id=$1', [application])).rows
++  const blocked = async (reason: string | null) => {
++    expect(await intakeGridOwnerEdielId(company, local)).toBeNull()
++    expect(await intakeGridOwnerEdielId(company, id)).toBeNull()
++    expect(await offered(company)).toEqual([])
++    for (const owner of [local, id]) {
++      const current = await getGridOwnerFacilityVerification(owner, company)
++      expect(current?.verificationStatus).not.toBe('verified')
++      expect(current?.verifiedForCustomerFlow).toBe(false)
++      await expect(updateWebsiteApplicationReviewAction(review(second, owner))).rejects.toThrow('Nätägaren')
++    }
++    const rows = await listGridOwners(authenticated, { companyId: company })
++    expect(rows.find(row => row.id === local)).toMatchObject({
++      manual_review_required: true, manual_review_reason: reason,
++      verified_for_customer_flow: false, can_start_supplier_switch: false,
++    })
++    expect(rows.find(row => row.id === id)).toMatchObject({ verified_for_customer_flow: false, can_start_supplier_switch: false })
++    expect(await payload(second)).toEqual([{ payload: two }])
++  }
++
++  const technical = new FormData()
++  technical.set('actorId', actor)
++  technical.set('routeId', route)
++  await verifyActorRouteForManualSendAction(technical)
++  await completeGridOwnerReadinessAction()
++  await blocked(null)
++  expect(await offered(a)).toEqual([])
++  await approveOnCard()
++  await blocked(null)
++  for (const action of [checkWebsiteApplicationReadinessAction, resolveWebsiteApplicationEnergyAction,
++    requestWebsiteApplicationGridOwnerInfoAction, markWebsiteApplicationFacilityDataReceivedAction]) {
++    await expect(action(review(second, local))).rejects.toThrow('Nätägaren')
++  }
++  expect(await listGridOwners(authenticated, { customerFlowOnly: true })).toEqual([])
++  expect(await offered(a)).toEqual([id])
++  expect(await getGridOwnerFacilityVerification(local, a)).toBeNull()
++  expect(await getGridOwnerFacilityVerification(id, a)).toEqual({ verificationStatus: 'verified', verifiedForCustomerFlow: true, edielId: code })
++  await expect(updateWebsiteApplicationReviewAction(review(second, local, 'network_owner_id'))).rejects.toThrow('Nätägaren')
++  const conflicting = review(first, id)
++  conflicting.append('grid_owner_id', local)
++  await expect(updateWebsiteApplicationReviewAction(conflicting)).rejects.toThrow('Nätägaren')
++  expect(await payload(first)).toEqual([{ payload: one }])
++
++  // An Ediel id on B's held row must not disqualify A's approved choice.
++  const reason = 'Manuellt stopp hos B'
++  await db.query('update grid_owners set ediel_id=$1,manual_review_reason=$2 where id=$3', [code, reason, local])
++  await blocked(reason)
++  expect(await listGridOwners(authenticated, { companyId: a })).not.toContainEqual(expect.objectContaining({ manual_review_reason: reason }))
++  expect(await offered(a)).toEqual([id])
++  expect(await getGridOwnerFacilityVerification(id, a)).toEqual({ verificationStatus: 'verified', verifiedForCustomerFlow: true, edielId: code })
++  const service = port.client
++  try {
++    port.client = pgliteServiceClient(() => db, { fault({ target }) {
++      if (target === 'ediel_verified_intake_grid_owners_v1') throw Error('intake_unavailable')
++    } })
++    await expect(offered(a)).rejects.toMatchObject({ message: 'intake_unavailable' })
++    await expect(getGridOwnerFacilityVerification(id, a)).rejects.toMatchObject({ message: 'intake_unavailable' })
++    await expect(updateWebsiteApplicationReviewAction(review(first, id))).rejects.toMatchObject({ message: 'intake_unavailable' })
++    expect(await payload(first)).toEqual([{ payload: one }])
++  } finally {
++    port.client = service
++  }
++  await expect(updateWebsiteApplicationReviewAction(review(first, id))).rejects.toThrow('needs_information')
++  expect(await payload(first)).toMatchObject([{ payload: { grid_owner_id: id, site: { grid_owner_id: id } } }])
++  expect(await payload(second)).toEqual([{ payload: two }])
++  expect((await db.query('select id from ediel_messages')).rows).toEqual([])
++}, 30_000)
++
++it('visar äldre stopp och bevarar tidigare nätägare vid automatisk träff utan bolagsbeslut', async () => {
++  const { default: page } = await import('@/app/admin/website-applications/[id]/page')
++  const { resolveWebsiteApplicationEnergyAction, updateWebsiteApplicationReviewAction, markWebsiteApplicationFacilityDataReceivedAction } =
++    await import('@/app/admin/website-applications/actions')
++  const { resolveEnergyContext } = await import('@/lib/energy/resolver')
++  // The canonical helper stubs private functions. Run the deployed site trigger
++  // so a changed resolution_id actually projects its owner, price and area.
++  const migration = readFileSync('supabase/migrations/20260825112000_ops_precision_resolution_authority.sql', 'utf8')
++  const guards = topLevelStatements(migration).filter(statement =>
++    statement.startsWith('create or replace function private.gridex_guard_site_resolution_materialization_v1()'))
++  expect(guards).toHaveLength(1)
++  await db.exec(guards[0])
++  expect((await db.query(`select tgname from pg_trigger
++    where tgrelid = 'public.customer_sites'::regclass
++      and tgfoid = 'private.gridex_guard_site_resolution_materialization_v1()'::regprocedure
++      and tgenabled in ('O','A')`)).rows).toHaveLength(1)
++  await db.exec(`insert into gridex_correction_process.epochs(table_name)
++    select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_proc p on p.oid=t.tgfoid
++    where p.proname='capture_v1' and p.pronamespace='gridex_correction_process'::regnamespace on conflict do nothing;
++    insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body','facts','fixture') on conflict do nothing;
++    insert into gridex_ediel_retention.record_class_catalog values ('portal_domain_event_history','domain_events',
++      'ediel.retention.portal_history','redact_portal_domain_event_personal','{"actor_user_id":null,"payload":{}}') on conflict do nothing;`)
++  const code = '93616'
++  const { actor, approveOnCard } = await actorOnlyImport(code)
++  await save(form(code))
++  await approveOnCard()
++  const [{ id }] = await shared(code)
++  const company = randomUUID(), local = randomUUID(), platform = randomUUID()
++  const first = randomUUID(), second = randomUUID(), current = randomUUID(), manual = randomUUID(), auto = randomUUID()
++  const application = randomUUID(), user = randomUUID()
++  const identity = { auth_user_id: user, customer_portal_user_id: user, grid_owner_id: local }
++  await seed(db, `insert into companies(id,name) values ('${company}','Bolag med äldre val');
++    insert into customers(id,company_id) values ('${first}','${a}'), ('${second}','${company}');`)
++  await db.query(`insert into grid_owners(id,company_id,name,owner_code,platform_market_actor_id,manual_review_required)
++    values ($1,$2,'Äldre val','93617',$3,true)`, [local, company, actor])
++  await db.query(`insert into platform_grid_owners(id,name,ops_grid_owner_id) values ($1,'Provnät',$2)`, [platform, id])
++  await db.query(`insert into platform_grid_areas(grid_area_code,grid_owner_id,price_area) values ('VEX',$1,'SE3')`, [platform])
++  await seed(db, `insert into customer_sites(id,company_id,customer_id,grid_owner_id,resolution_status)
++    values ('${current}','${company}','${second}','${local}',null),
++           ('${manual}','${company}','${second}','${local}','manual_verified'),
++           ('${auto}','${a}','${first}',null,null);`)
++  await db.query(`insert into website_customer_applications(id,company_id,external_customer_id,payload,customer_id,customer_site_id,grid_owner_id)
++    values ($1,$2,'prov-3',$3,$4,$5,$6)`, [application, company, identity, second, current, local])
++  await db.exec('grant usage on schema public, extensions, auth to authenticated')
++  await db.query('update auth.users set email_confirmed_at=now() where id=$1', [admin])
++  port.guard.mockResolvedValue({ userId: admin, companyId: null })
++  port.ownerList.mockResolvedValue(adminReadClient())
++  port.application.mockImplementation(async (app: string) => (await db.query(
++    'select *, $2::text source_table from website_customer_applications where id=$1', [app, 'website_customer_applications'],
++  )).rows[0])
++  const render = async () => renderToStaticMarkup((await page({ params: Promise.resolve({ id: application }) }))!)
++  const held = await render()
++  expect(held).toContain('Tidigare nätägare kan inte väljas för detta bolag')
++  expect(held).toContain('Tidigare val är inte tillgängligt för bolaget')
++  const options = held.match(/<select name="grid_owner_id"[^>]*>([\s\S]*?)<\/select>/)?.[1]
++  expect(options).toContain('Välj nätägare')
++  expect(options).not.toContain(local)
++  expect(options).not.toContain(id)
++
++  const site = async (value: string) => (await db.query(
++    'select grid_owner_id,resolution_status,resolution_id,grid_area_code,price_area_code from customer_sites where id=$1', [value],
++  )).rows[0]
++  const service = port.client!
++  // The SQL adapter needs the platform_grid_areas foreign key for PostgREST's
++  // embedded platform owner. The area and owner are read from real tables.
++  port.client = { ...service, from(table: string) {
++    const query = service.from(table)
++    if (table === 'platform_grid_areas') Object.assign(Reflect.get(query, 'embeds'), { platform_grid_owners: 'grid_owner_id' })
++    return query
++  } }
++  try {
++    const old = new FormData()
++    old.set('application_id', application)
++    old.set('site_street', 'Provgatan')
++    old.set('grid_owner_id', '')
++    await expect(updateWebsiteApplicationReviewAction(old)).rejects.toThrow('Nätägaren')
++    await db.query('update website_customer_applications set payload=$1 where id=$2', [{ ...identity, grid_owner_id: id }, application])
++    await expect(updateWebsiteApplicationReviewAction(old)).rejects.toThrow('Nätägaren')
++    await db.query('update website_customer_applications set payload=$1 where id=$2', [identity, application])
++    const match = new FormData()
++    match.set('application_id', application)
++    match.set('grid_area_code', 'VEX')
++    await expect(resolveWebsiteApplicationEnergyAction(match)).rejects.toThrow('Nätägaren')
++    expect(await site(current)).toMatchObject({ grid_owner_id: local, resolution_id: null, resolution_status: null })
++    expect((await db.query('select payload,grid_owner_id from website_customer_applications where id=$1', [application])).rows)
++      .toEqual([{ payload: identity, grid_owner_id: local }])
++    const review = await resolveEnergyContext({ companyId: company, customerId: second, customerSiteId: manual, gridAreaCode: 'VEX' })
++    expect(review).toMatchObject({ gridOwnerId: null, automationAllowed: false, resolutionStatus: 'needs_review',
++      gridOwnerVerificationIssues: ['grid_owner_unavailable_for_company'] })
++    expect(await site(manual)).toMatchObject({ grid_owner_id: local, resolution_id: null, resolution_status: 'manual_verified' })
++    const receipts = (await db.query(`select grid_owner_id,automation_allowed,resolution_status from customer_site_resolution
++      where company_id=$1 and customer_site_id in ($2,$3)`, [company, current, manual])).rows
++    expect(receipts).toHaveLength(2)
++    for (const receipt of receipts) expect(receipt).toEqual({ grid_owner_id: null, automation_allowed: false, resolution_status: 'needs_review' })
++
++    const previous = async () => (await db.query(`select w.grid_owner_id, w.payload->>'grid_owner_id' as choice,
++      w.facility_data_verified_at as marked, c.grid_owner_id as on_site, c.facility_data_verified_at as site_marked
++      from website_customer_applications w join customer_sites c on c.id=w.customer_site_id and c.company_id=w.company_id
++      where w.id=$1`, [application])).rows
++    const untouched = [{ grid_owner_id: local, choice: local, marked: null, on_site: local, site_marked: null }]
++    const blank = new FormData()
++    blank.set('application_id', application)
++    blank.set('grid_owner_id', '')
++    blank.set('facility_id', '735999888000000017')
++    await expect(markWebsiteApplicationFacilityDataReceivedAction(blank)).rejects.toThrow('Nätägaren')
++    blank.set('facility_data_verified', 'true')
++    await expect(updateWebsiteApplicationReviewAction(blank)).rejects.toThrow('Nätägaren')
++    blank.set('grid_area_code', 'UKN')
++    blank.delete('facility_id')
++    await expect(resolveWebsiteApplicationEnergyAction(blank)).rejects.toThrow('Nätägaren')
++    expect((await db.query('select payload from website_customer_applications where id=$1', [application])).rows)
++      .toEqual([{ payload: identity }])
++    expect((await db.query(`select id from customer_site_resolution
++      where customer_site_id=$1 and input_snapshot->>'gridAreaCode'='UKN'`, [current])).rows).toEqual([])
++    expect(await previous()).toEqual(untouched)
++    blank.delete('facility_data_verified')
++    blank.set('grid_area_code', 'UKN')
++    await expect(resolveWebsiteApplicationEnergyAction(blank)).rejects.toThrow('redirect /admin/website-applications')
++    expect(await previous()).toEqual(untouched)
++    expect(await site(current)).toMatchObject({ grid_owner_id: local, resolution_id: null, resolution_status: null })
++    expect((await db.query(`select grid_owner_id,automation_allowed from customer_site_resolution
++      where customer_site_id=$1 and input_snapshot->>'gridAreaCode'='UKN'`, [current])).rows)
++      .toEqual([{ grid_owner_id: null, automation_allowed: false }])
++
++    // In A the same area remains a candidate. An area claim alone cannot start automation.
++    const allowed = await resolveEnergyContext({ companyId: a, customerId: first, customerSiteId: auto, gridAreaCode: 'VEX' })
++    expect(allowed).toMatchObject({ gridOwnerId: id, automationAllowed: false, resolutionStatus: 'needs_review' })
++    expect(await site(auto)).toMatchObject({ grid_owner_id: id, resolution_id: allowed.resolutionId })
++    const last = await site(auto)
++    // Keep an existing resolution binding too, even on a site without a local hold.
++    const miss = await resolveEnergyContext({ companyId: a, customerId: first, customerSiteId: auto, gridAreaCode: 'UKN' })
++    expect(miss).toMatchObject({ gridOwnerId: null, automationAllowed: false })
++    expect(miss.resolutionId).toBeTruthy()
++    expect(miss.resolutionId).not.toBe(allowed.resolutionId)
++    expect(await site(auto)).toEqual(last)
++
++    // A price-only match may bind to an empty site. It cannot replace an owner.
++    const empty = randomUUID()
++    await seed(db, `insert into customer_sites(id,company_id,customer_id) values ('${empty}','${a}','${first}');`)
++    await db.query(`insert into platform_postal_code_grid_mappings(postal_code,price_area,confidence)
++      values ('99997','SE3',0.85)`)
++    for (const customerSiteId of [auto, empty]) {
++      const price = await resolveEnergyContext({ companyId: a, customerId: first, customerSiteId, postalCode: '99997' })
++      expect(price).toMatchObject({ resolutionStatus: 'postal_suggested', gridOwnerId: null, priceArea: 'SE3', automationAllowed: false })
++      expect(price.resolutionId).toBeTruthy()
++      if (customerSiteId === auto) expect(await site(auto)).toEqual(last)
++      else expect(await site(empty)).toMatchObject({ grid_owner_id: null, resolution_id: price.resolutionId, price_area_code: 'SE3' })
++    }
++    const working = port.client
++    port.client = { ...working, rpc(name, args) {
++      if (name === 'ediel_verified_intake_grid_owners_v1') throw Error('intake_unavailable')
++      return working.rpc(name, args)
++    } }
++    const unavailable = await resolveEnergyContext({ companyId: a, customerId: first, customerSiteId: auto, gridAreaCode: 'VEX' })
++    expect(unavailable).toMatchObject({ gridOwnerId: null, automationAllowed: false, resolutionStatus: 'needs_review',
++      gridOwnerVerificationIssues: ['grid_owner_unavailable_for_company'] })
++    expect(await site(auto)).toEqual(last)
++    expect((await db.query('select id from ediel_messages')).rows).toEqual([])
++  } finally {
++    port.client = service
++  }
++}, 30_000)
++
++it('visar gemensamt val för rätt bolag och tar samma val till Skapa kund så länge medlemskapet gäller', async () => {
++  const { updateWebsiteApplicationReviewAction, createCustomerFromWebsiteApplicationAction } =
++    await import('@/app/admin/website-applications/actions')
++  const customers = await import('@/app/admin/customers/actions.part-2')
++  const { default: page } = await import('@/app/admin/website-applications/[id]/page')
++  const { websiteApplicationPayloadToIntakeRow } = await import('@/lib/website/applicationCustomerIntakeRow')
++  const old = '93618', next = '93619'
++  const { approveOnCard } = await actorOnlyImport(old, next)
++  const [{ actor }] = (await db.query<{ actor: string }>(
++    'select actor_id actor from platform_actor_routes where party_id=$1', [next],
++  )).rows
++  await db.query(`insert into platform_actor_certificates
++    (actor_id,ediel_id,purpose,status,fingerprint_sha256,valid_from,valid_to,raw_certificate_pem)
++    values ($1,$2,'encryption','valid',repeat('d',64),now()-interval '1 day',now()+interval '1 day','syntetiskt prov')`,
++  [actor, next])
++  await save(form(old))
++  await save(form(next))
++  await approveOnCard()
++  await approveOnCard(actor)
++  const [{ id: before }] = await shared(old), [{ id: after }] = await shared(next)
++  for (const payload of [{ network_owner_id: after }, { site: { grid_owner_id: after } }]) {
++    expect(websiteApplicationPayloadToIntakeRow(payload, { grid_owner_id: before }).grid_owner_id).toBe(after)
++  }
++  const company = randomUUID(), manager = randomUUID(), staff = randomUUID()
++  const applications = [randomUUID(), randomUUID()]
++  const outside = randomUUID()
++  await db.query(`insert into website_customer_applications(id,company_id,external_customer_id,grid_owner_id,payload)
++    values ($1,$2,$3,$4,$5)`, [outside, a, outside, before, { auth_user_id: outside, customer_portal_user_id: outside, grid_owner_id: before }])
++  await seed(db, `insert into companies(id,name) values ('${company}','Bolag för webbanmälan');
++    insert into permissions(key,name) values ('customers.write','Kunder') on conflict do nothing;
++    insert into roles(key,name) values ('company_admin','Bolagsansvarig'), ('customer_service_agent','Handläggare') on conflict do nothing;
++    insert into role_permissions(role_id,permission_id) select r.id,p.id from roles r cross join permissions p
++      where r.key in ('company_admin','customer_service_agent') and p.key='customers.write' on conflict do nothing;`)
++  await db.exec('grant usage on schema public, extensions, auth to authenticated')
++  for (const [user, role, membership] of [[manager, 'company_admin', 'company_admin'], [staff, 'customer_service_agent', 'support']]) {
++    await seed(db, `insert into auth.users(id,email,email_confirmed_at) values ('${user}','${user}@prov.test',now());
++      insert into user_profiles(id,email,full_name,user_status) values ('${user}','${user}@prov.test','Handläggare','active');
++      insert into user_roles(user_id,company_id,role_id) select '${user}','${company}',id from roles where key='${role}';
++      insert into company_memberships(user_id,company_id,membership_role,role_key,accepted_at)
++        values ('${user}','${company}','${membership}','${role}',now());`)
++  }
++  for (const application of applications) {
++    await db.query(`insert into website_customer_applications(id,company_id,external_customer_id,grid_owner_id,payload)
++      values ($1,$2,$3,$4,$5)`, [application, company, application, before,
++    { auth_user_id: application, customer_portal_user_id: application, grid_owner_id: before, site: { grid_owner_id: before } }])
++  }
++
++  const service = port.client!
++  port.client = { ...service, from(table: string) {
++    const query = service.from(table)
++    if (table === 'company_memberships') Object.assign(Reflect.get(query, 'embeds'), { companies: 'company_id' })
++    return query
++  } }
++  const boundary = vi.spyOn(customers, 'createCustomerGraph').mockRejectedValue(Error('stop_before_customer_creation'))
++  const request = (application: string, key: string, id: string) => {
++    const form = new FormData()
++    form.set('application_id', application)
++    form.set(key, id)
++    return form
++  }
++  try {
++    port.selectedCompany = company
++    port.application.mockImplementation(async (app: string, scope: { companyId: string }) => (await db.query(
++      "select *, 'website_customer_applications' source_table from website_customer_applications where id=$1 and company_id=$2",
++      [app, scope.companyId],
++    )).rows[0])
++    const selected = async (app: string, owner: string) => {
++      const html = renderToStaticMarkup((await page({ params: Promise.resolve({ id: app }) }))!)
++      const options = html.match(/<select name="grid_owner_id"[^>]*>([\s\S]*?)<\/select>/)?.[1]
++      return options?.match(/<option[^>]*>/g)?.find(option => option.includes(owner))
++    }
++    for (const user of [manager, staff]) {
++      const session = adminReadClient(user)
++      port.ownerList.mockResolvedValue(session)
++      const context = await session.rpc('canonical_authenticated_tenant_context', { p_selected_company_id: company })
++      expect(context).toMatchObject({ error: null, data: { authorized: true, is_platform_admin: false,
++        selected_company_id: company, permissions: expect.arrayContaining(['customers.write']) } })
++      const hidden = await session.from('grid_owners').select('id').eq('id', after)
++      expect(hidden).toMatchObject({ data: [], error: null })
++      expect(await listGridOwners(session, { companyId: a, customerFlowOnly: true })).toEqual([])
++      const choices = await listGridOwners(session, { companyId: company, customerFlowOnly: true })
++      expect(choices).toEqual(expect.arrayContaining([{ id: after, name: 'Provnät ' + next }, { id: before, name: 'Provnät ' + old }]))
++      expect(await selected(applications[0], before)).toContain('selected')
++    }
++
++    await expect(updateWebsiteApplicationReviewAction(request(outside, 'grid_owner_id', after))).rejects.toThrow('ändringsbehörighet')
++    expect((await db.query('select payload from website_customer_applications where id=$1', [outside])).rows)
++      .toMatchObject([{ payload: { grid_owner_id: before } }])
++    for (const [i, key] of ['grid_owner_id', 'network_owner_id'].entries()) {
++      const form = request(applications[i], key, after)
++      await expect(updateWebsiteApplicationReviewAction(form)).rejects.toThrow('needs_information')
++      expect((await db.query('select grid_owner_id,payload from website_customer_applications where id=$1', [applications[i]])).rows)
++        .toMatchObject([{ grid_owner_id: before, payload: { grid_owner_id: after, site: { grid_owner_id: after } } }])
++      expect(await selected(applications[i], after)).toContain('selected')
++      await expect(createCustomerFromWebsiteApplicationAction(form)).rejects.toThrow('stop_before_customer_creation')
++      expect(boundary).toHaveBeenLastCalledWith(expect.objectContaining({ companyId: company, actorUserId: staff, gridOwnerId: after }))
++    }
++    expect(boundary).toHaveBeenCalledTimes(2)
++    await db.query(`insert into grid_owners(company_id,name,owner_code,platform_market_actor_id,manual_review_required)
++      values ($1,'Lokalt manuellt stopp','93620',$2,true)`, [company, actor])
++    const session = adminReadClient(staff)
++    const choices = await listGridOwners(session, { companyId: company, customerFlowOnly: true })
++    expect(choices.map(row => row.id)).not.toContain(after)
++    expect(choices.map(row => row.id)).toContain(before)
++    expect(await selected(applications[0], after)).toBeUndefined()
++    await expect(createCustomerFromWebsiteApplicationAction(request(applications[0], 'grid_owner_id', before))).rejects.toThrow('Nätägaren')
++    expect(boundary).toHaveBeenCalledTimes(2)
++
++    await db.query("update company_memberships set status='revoked',is_active=false where user_id=$1", [staff])
++    expect(await listGridOwners(session, { companyId: company, customerFlowOnly: true })).toEqual([])
++    await expect(updateWebsiteApplicationReviewAction(request(applications[1], 'grid_owner_id', before))).rejects.toThrow()
++    expect((await db.query('select payload from website_customer_applications where id=$1', [applications[1]])).rows)
++      .toMatchObject([{ payload: { grid_owner_id: after } }])
++  } finally {
++    boundary.mockRestore()
++    port.client = service
++    port.selectedCompany = null
++  }
++}, 30_000)
+diff --git a/app/admin/website-applications/[id]/page.tsx b/app/admin/website-applications/[id]/page.tsx
+index 01b64915575fb996268d9dd0236958f36dc39c77..7cf72e07d30bbd736d0f407da31f4108e649d4a5 100644
+--- a/app/admin/website-applications/[id]/page.tsx
++++ b/app/admin/website-applications/[id]/page.tsx
+@@ -27,6 +27,7 @@ import {
+ } from '@/lib/customers/statusLabels'
+ import { createSupabaseServerClient } from '@/lib/supabase/server'
+ import { listGridOwners } from '@/lib/masterdata/db'
++import { websiteApplicationGridOwnerId } from '@/lib/website/applicationCustomerIntakeRow'
+ import { formatStatusLabel } from '@/lib/ui/format'
+ import { portalContractTypeLabel } from '@/lib/customer-portal/labels'
+ import { operationChannelLabel, operationTypeLabel } from '@/lib/operations/actionableStatus'
+@@ -38,8 +39,7 @@ type GridOwnerOption = { id: string; name: string }
+ async function loadGridOwnerOptions(companyId: string): Promise<GridOwnerOption[]> {
+   try {
+     const supabase = await createSupabaseServerClient()
+-    const rows = await listGridOwners(supabase, { companyId, customerFlowOnly: true })
+-    return rows.map((row) => ({ id: row.id, name: row.name || row.owner_code || row.id }))
++    return await listGridOwners(supabase, { companyId, customerFlowOnly: true })
+   } catch {
+     return []
+   }
+@@ -317,10 +317,8 @@ function Timeline({ item, chain, showTechnicalDetails }: { item: WebsiteApplicat
+ }
+ 
+ function ReviewForm({ item, isPlatformAdmin, canWrite, gridOwners }: { item: WebsiteApplicationAdminRow; isPlatformAdmin: boolean; canWrite: boolean; gridOwners: GridOwnerOption[] }) {
+-  const currentGridOwnerId = item.grid_owner_id ?? firstPayloadValue(item.payload ?? {}, ['grid_owner_id', 'site.grid_owner_id']) ?? ''
+-  const gridOwnerOptions = currentGridOwnerId && !gridOwners.some((owner) => owner.id === currentGridOwnerId)
+-    ? [{ id: currentGridOwnerId, name: 'Nuvarande val (ej i listan)' }, ...gridOwners]
+-    : gridOwners
++  const currentGridOwnerId = websiteApplicationGridOwnerId(item.payload, item) ?? ''
++  const unavailable = currentGridOwnerId && !gridOwners.some(owner => owner.id === currentGridOwnerId)
+   const payload = item.payload ?? {}
+   const returnTo = `/admin/website-applications/${item.id}?source=${item.source_table ?? 'website_customer_applications'}`
+   if (item.source_table === 'external_contract_intakes') {
+@@ -361,12 +359,17 @@ function ReviewForm({ item, isPlatformAdmin, canWrite, gridOwners }: { item: Web
+         </label>
+         <label className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-600">
+           Nätägare
+-          <select name="grid_owner_id" defaultValue={currentGridOwnerId} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900">
++          <select name="grid_owner_id" defaultValue={unavailable ? '' : currentGridOwnerId} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900">
+             <option value="">Välj nätägare</option>
+-            {gridOwnerOptions.map((owner) => (
++            {gridOwners.map((owner) => (
+               <option key={owner.id} value={owner.id}>{owner.name}</option>
+             ))}
+           </select>
++          {unavailable ? (
++            <span className="mt-1 block font-normal normal-case tracking-normal text-amber-900">
++              Tidigare nätägare kan inte väljas för detta bolag. Kontrollera nätägarens godkännande och eventuella lokala spärrar.
++            </span>
++          ) : null}
+         </label>
+         <label className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-600">
+           Nätområdeskod
+@@ -550,7 +553,7 @@ export default async function WebsiteApplicationDetailPage({ params, searchParam
+         <ChainCard title="Kund" row={chain.customer} href={item.customer_id ? `/admin/customers/${item.customer_id}` : undefined} fields={[
+           ['Status', 'status'], ['Kundnummer', 'customer_number'], ['Källa', 'source'], ['Registreringsstatus', 'intake_status'], ['Skapad', 'created_at'], ['Uppdaterad', 'updated_at'],
+         ]} />
+-        <ChainCard title="Anläggning" row={chain.site ? { ...chain.site, grid_owner_name: gridOwners.find((owner) => owner.id === chain.site?.grid_owner_id)?.name ?? 'Nätägare saknas' } : null} fields={[
++        <ChainCard title="Anläggning" row={chain.site ? { ...chain.site, grid_owner_name: gridOwners.find((owner) => owner.id === chain.site?.grid_owner_id)?.name ?? (chain.site.grid_owner_id ? 'Tidigare val är inte tillgängligt för bolaget' : 'Nätägare saknas') } : null} fields={[
+           ['Status', 'status'], ['Anläggnings-ID', 'facility_id'], ['Adress', 'street'], ['Nätområde', 'grid_area_code'], ['Elområde', 'price_area_code'], ['Nätägare', 'grid_owner_name'],
+         ]} />
+         <ChainCard title="Mätpunkt" row={chain.meter} fields={[
+diff --git a/app/admin/website-applications/actions.ts b/app/admin/website-applications/actions.ts
+index 5456f1ed2d2f778f68d6bea2c3fd667fac35a193..0105fd2d2c204cca06624effee9447130c52ad9d 100644
+--- a/app/admin/website-applications/actions.ts
++++ b/app/admin/website-applications/actions.ts
+@@ -1,6 +1,6 @@
+ 'use server'
+ 
+-import { normalizeGridOwnerIdToOps } from '@/lib/grid-owners/platformGridOwnerResolver'
++import { intakeGridOwnerEdielId, normalizeGridOwnerIdToOps } from '@/lib/grid-owners/platformGridOwnerResolver'
+ 
+ import { revalidatePath } from 'next/cache'
+ import { redirect } from 'next/navigation'
+@@ -20,7 +20,8 @@ import {
+   type FacilityBusinessErrorCode,
+ } from '@/lib/energy/facilityDataErrors'
+ import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
+-import { websiteApplicationPayloadToIntakeRow } from '@/lib/website/applicationCustomerIntakeRow'
++import { tenantDb } from '@/lib/supabase/tenantDb'
++import { websiteApplicationGridOwnerId, websiteApplicationPayloadToIntakeRow } from '@/lib/website/applicationCustomerIntakeRow'
+ import { buildCustomerParamsFromImportRow } from '@/app/admin/customers/actions.part-3'
+ import { readableProductionOfferError } from '@/lib/production/offerGate'
+ import { createCustomerGraph } from '@/app/admin/customers/actions.part-2'
+@@ -255,7 +256,44 @@ async function loadApplication(applicationId: string): Promise<ApplicationRecord
+   return data as ApplicationRecord
+ }
+ 
+-function mergePayload(current: Record<string, unknown> | null, formData: FormData) {
++const ownerUnavailable = 'Nätägaren går inte att välja för detta bolag. Ladda om ansökan och kontrollera nätägaren.'
++
++async function requireOwnerChoice(companyId: string, id: string) {
++  if (!isUuid(id) || !await intakeGridOwnerEdielId(companyId, id)) throw new Error(ownerUnavailable)
++}
++
++// The old choice can be omitted from the select precisely because it is
++// blocked. Re-check the saved owner and any linked records before certifying.
++async function requireFacilityOwner(application: ApplicationRecord, payload: Record<string, unknown>) {
++  const db = tenantDb(application.company_id)
++  const owners = new Set<string>()
++  const selected = websiteApplicationGridOwnerId(payload, application)
++  if (selected) owners.add(selected)
++  for (const [table, id] of [
++    ['customer_sites', application.customer_site_id],
++    ['grid_owner_information_requests', application.grid_owner_information_request_id],
++  ] as const) {
++    if (!id) continue
++    const query = db.from(table).select('grid_owner_id') as ReturnType<ReturnType<typeof supabaseService.from>['select']>
++    const { data, error } = await query.eq('id', id).single<{ grid_owner_id: string | null }>()
++    if (error || !data) throw new Error(ownerUnavailable)
++    if (data.grid_owner_id) owners.add(data.grid_owner_id)
++  }
++  if (owners.size > 1) throw new Error(ownerUnavailable)
++  for (const owner of owners) await requireOwnerChoice(application.company_id, owner)
++}
++
++async function mergePayload(application: ApplicationRecord, formData: FormData) {
++  // Check new choices before conflict handling, even for applications that
++  // have no customer or site yet. Never use a company id supplied by the form.
++  const current = application.payload
++  const gridOwnerId = text(formData, 'grid_owner_id')
++  const networkOwnerId = text(formData, 'network_owner_id')
++  if (formData.getAll('grid_owner_id').length > 1 || formData.getAll('network_owner_id').length > 1 ||
++    (gridOwnerId && networkOwnerId && gridOwnerId !== networkOwnerId)) throw new Error(ownerUnavailable)
++  const submitted = gridOwnerId ?? networkOwnerId
++  if (submitted) await requireOwnerChoice(application.company_id, submitted)
++
+   const base: Record<string, unknown> = isRecord(current) ? { ...current } : {}
+   const customer = isRecord(base.customer) ? { ...base.customer } : {}
+   const site = isRecord(base.site) ? { ...base.site } : {}
+@@ -291,8 +329,6 @@ function mergePayload(current: Record<string, unknown> | null, formData: FormDat
+     if (value !== null) target[key] = value
+   }
+ 
+-  const gridOwnerId = text(formData, 'grid_owner_id')
+-  const networkOwnerId = text(formData, 'network_owner_id')
+   const electricitySupplierId = text(formData, 'electricity_supplier_id')
+   const pricePlanId = text(formData, 'price_plan_id')
+   const requestedStartDate = text(formData, 'requested_start_date')
+@@ -307,11 +343,11 @@ function mergePayload(current: Record<string, unknown> | null, formData: FormDat
+   const powerOfAttorney = checkbox(formData, 'power_of_attorney_accepted')
+   const termsAccepted = checkbox(formData, 'terms_accepted')
+ 
+-  if (gridOwnerId) {
+-    base.grid_owner_id = gridOwnerId
+-    site.grid_owner_id = gridOwnerId
++  if (submitted) {
++    base.grid_owner_id = submitted
++    site.grid_owner_id = submitted
++    if (networkOwnerId || 'network_owner_id' in base) base.network_owner_id = submitted
+   }
+-  if (networkOwnerId) base.network_owner_id = networkOwnerId
+   if (electricitySupplierId) {
+     // Legacy admin field: treat electricity_supplier_id as the current supplier
+     // for website intake. The incoming supplier is resolved from the tenant and
+@@ -348,6 +384,16 @@ function mergePayload(current: Record<string, unknown> | null, formData: FormDat
+   return base
+ }
+ 
++// Review and address matching both persist the whole form. A verification
++// submitted with either button must pass the same check before any writes.
++async function checkedReviewPayload(application: ApplicationRecord, formData: FormData) {
++  const payload = await mergePayload(application, formData)
++  if (assessWebsiteApplicationReadiness(payload).facilityVerified || asBooleanLike(payload.facility_data_verified)) {
++    await requireFacilityOwner(application, payload)
++  }
++  return payload
++}
++
+ async function applyFacilityConflictStatus(application: ApplicationRecord, payload: Record<string, unknown>): Promise<FacilityBusinessErrorCode | null> {
+   if (!application.customer_id) return null
+   const site = isRecord(payload.site) ? payload.site : {}
+@@ -458,7 +504,7 @@ async function planApplicationSite(application: ApplicationRecord, payload: Reco
+   const street = cleanReviewText(site.street)
+   const city = cleanReviewText(site.city)
+   const postalCode = cleanReviewText(site.postal_code)
+-  const gridOwnerInput = cleanReviewText(site.grid_owner_id) ?? cleanReviewText(payload.grid_owner_id)
++  const gridOwnerInput = websiteApplicationGridOwnerId(payload, application)
+   // Same normalization as admin intake: platform grid-owner ids map to the
+   // tenant's OPS grid owner instead of being stored raw or dropped.
+   const gridOwnerId = isUuid(gridOwnerInput)
+@@ -467,13 +513,17 @@ async function planApplicationSite(application: ApplicationRecord, payload: Reco
+   const moveInDate = cleanReviewText(site.move_in_date) ?? cleanReviewText(payload.requested_start_date)
+ 
+   if (!facilityId && !street && !city) return null
++  // A held shared id can normalize to null. Never clear a previous choice.
++  if (gridOwnerInput && !gridOwnerId) throw new Error(ownerUnavailable)
++  // Normalization alone also accepts local ids under manual review.
++  if (gridOwnerId) await requireOwnerChoice(application.company_id, gridOwnerId)
+ 
+   const common: Record<string, unknown> = {
+     facility_id: facilityId,
+     street,
+     postal_code: postalCode,
+     city,
+-    grid_owner_id: gridOwnerId,
++    ...(gridOwnerId ? { grid_owner_id: gridOwnerId } : {}),
+     grid_area_code: cleanReviewText(site.grid_area_code) ?? cleanReviewText(payload.grid_area_code),
+     price_area_code: cleanReviewText(site.price_area_code) ?? cleanReviewText(payload.price_area_code),
+     resolution_status: cleanReviewText(payload.resolution_status),
+@@ -613,7 +663,7 @@ async function saveApplicationReview(input: { applicationId: string; formData: F
+   if (!input.applicationId) throw new Error('Kundansökan saknas.')
+   const application = await loadApplication(input.applicationId)
+   const admin = await authorizeForCompany(application.company_id)
+-  const payload = mergePayload(application.payload, input.formData)
++  const payload = await checkedReviewPayload(application, input.formData)
+   const facilityConflictStatus = await applyFacilityConflictStatus(application, payload)
+   const readiness = assessWebsiteApplicationReadiness(payload)
+   // A facility conflict freezes the linked objects; the application row is still updated.
+@@ -751,7 +801,7 @@ export async function resolveWebsiteApplicationEnergyAction(formData: FormData)
+   if (!applicationId) throw new Error('Kundansökan saknas.')
+   const application = await loadApplication(applicationId)
+   const admin = await authorizeForCompany(application.company_id)
+-  const payload = mergePayload(application.payload, formData)
++  const payload = await checkedReviewPayload(application, formData)
+   const site = isRecord(payload.site) ? payload.site : {}
+   const metering = isRecord(payload.metering_point) ? payload.metering_point : {}
+   const resolution = await resolveEnergyContext({
+@@ -770,9 +820,15 @@ export async function resolveWebsiteApplicationEnergyAction(formData: FormData)
+     requestedStartDate: cleanReviewText(payload.requested_start_date),
+   })
+ 
++  if (resolution.gridOwnerVerificationIssues?.includes('grid_owner_unavailable_for_company')) throw new Error(ownerUnavailable)
++  if (resolution.gridOwnerId) await requireOwnerChoice(application.company_id, resolution.gridOwnerId)
+   payload.grid_area_code = resolution.gridAreaCode
+   payload.price_area_code = resolution.priceArea
+-  payload.grid_owner_id = resolution.gridOwnerId
++  if (resolution.gridOwnerId) {
++    payload.grid_owner_id = resolution.gridOwnerId
++    site.grid_owner_id = resolution.gridOwnerId
++    if ('network_owner_id' in payload) payload.network_owner_id = resolution.gridOwnerId
++  }
+   payload.resolution_status = resolution.resolutionStatus
+   payload.metadata = {
+     ...(isRecord(payload.metadata) ? payload.metadata : {}),
+@@ -780,10 +836,11 @@ export async function resolveWebsiteApplicationEnergyAction(formData: FormData)
+   }
+   site.grid_area_code = resolution.gridAreaCode
+   site.price_area_code = resolution.priceArea
+-  site.grid_owner_id = resolution.gridOwnerId
+   payload.site = site
+ 
+   const readiness = assessWebsiteApplicationReadiness(payload)
++  // Matching can supply missing fields used to infer readiness.
++  if (readiness.facilityVerified) await requireFacilityOwner(application, payload)
+   const responsePayload = isRecord(application.response_payload) ? { ...application.response_payload } : {}
+   responsePayload.energy_resolution = resolution
+   responsePayload.grid_area_code = readiness.gridAreaCode
+@@ -814,7 +871,7 @@ export async function resolveWebsiteApplicationEnergyAction(formData: FormData)
+       response_payload: responsePayload,
+       resolution_id: resolution.resolutionId ?? application.resolution_id ?? null,
+       grid_area_code: readiness.gridAreaCode,
+-      grid_owner_id: resolution.gridOwnerId,
++      ...(resolution.gridOwnerId ? { grid_owner_id: resolution.gridOwnerId } : {}),
+       price_area_code: readiness.priceArea,
+       resolution_status: resolution.resolutionStatus,
+       resolution_confidence: resolution.confidence,
+@@ -858,15 +915,17 @@ export async function requestWebsiteApplicationGridOwnerInfoAction(formData: For
+   if (!applicationId) throw new Error('Kundansökan saknas.')
+   const application = await loadApplication(applicationId)
+   const admin = await authorizeForCompany(application.company_id)
+-  const payload = mergePayload(application.payload, formData)
++  const payload = await mergePayload(application, formData)
+   const readiness = assessWebsiteApplicationReadiness(payload)
++  const gridOwnerId = websiteApplicationGridOwnerId(payload, application)
++  if (gridOwnerId) await requireOwnerChoice(application.company_id, gridOwnerId)
+   const request = await ensureGridOwnerInformationRequest({
+     companyId: application.company_id,
+     customerId: application.customer_id,
+     customerSiteId: application.customer_site_id,
+     customerApplicationId: application.id,
+     resolutionId: application.resolution_id,
+-    gridOwnerId: cleanReviewText(payload.grid_owner_id) ?? application.grid_owner_id,
++    gridOwnerId,
+     gridAreaCode: readiness.gridAreaCode,
+     priceArea: readiness.priceArea,
+     createdBy: admin.userId,
+@@ -927,13 +986,14 @@ export async function markWebsiteApplicationFacilityDataReceivedAction(formData:
+   if (!applicationId) throw new Error('Kundansökan saknas.')
+   const application = await loadApplication(applicationId)
+   const admin = await authorizeForCompany(application.company_id)
+-  const payload = mergePayload(application.payload, formData)
++  const payload = await mergePayload(application, formData)
+   const site = isRecord(payload.site) ? payload.site : {}
+   const metering = isRecord(payload.metering_point) ? payload.metering_point : {}
+   const facilityId = cleanReviewText(site.facility_id)
+   const meteringPointId = cleanReviewText(metering.metering_point_id) ?? cleanReviewText(metering.meter_point_id) ?? cleanReviewText(metering.ediel_metering_point_id)
+   if (!facilityId && !meteringPointId) throw new Error('Ange anläggnings-ID eller mätpunkt innan uppgifterna markeras mottagna.')
+ 
++  await requireFacilityOwner(application, payload)
+   if (application.grid_owner_information_request_id) {
+     // Canonical completion path: completes the lookup request, writes site +
+     // metering data, clears blockers and runs the next-step engine.
+@@ -1183,11 +1243,9 @@ export async function createCustomerFromWebsiteApplicationAction(formData: FormD
+   let customerId: string
+   try {
+     await requireCompanyOperationalForWrites(application.company_id)
+-    const params = await buildCustomerParamsFromImportRow({
+-      actorUserId: admin.userId,
+-      companyId: application.company_id,
+-      row: websiteApplicationPayloadToIntakeRow(application.payload ?? application.raw_payload, application),
+-    })
++    const row = websiteApplicationPayloadToIntakeRow(application.payload ?? application.raw_payload, application)
++    if (row.grid_owner_id) await requireOwnerChoice(application.company_id, row.grid_owner_id)
++    const params = await buildCustomerParamsFromImportRow({ actorUserId: admin.userId, companyId: application.company_id, row })
+     // Never auto-send a signing link here: website customers sign on the
+     // website itself (gridex_finalize_website_contract_signature), and this
+     // intake row carries no contract fields, so no contract is created.
+diff --git a/lib/energy/resolver.ts b/lib/energy/resolver.ts
+index 69971d99f386b1bb23bb2aae159db292649b7808..b9f2b64559b030e1ce745b820c86b8f892ee8a81 100644
+--- a/lib/energy/resolver.ts
++++ b/lib/energy/resolver.ts
+@@ -10,6 +10,7 @@ import type {
+   PriceArea,
+   PriceAreaAssurance,
+ } from '@/lib/energy/types'
++import { intakeGridOwnerEdielId } from '@/lib/grid-owners/platformGridOwnerResolver'
+ import { getGridOwnerVerification } from '@/lib/grid-owners/verification'
+ 
+ const PRICE_AREAS: PriceArea[] = ['SE1', 'SE2', 'SE3', 'SE4']
+@@ -1219,6 +1220,24 @@ async function saveResolution(
+   partnerAddress?: { clientId: string; evidence: unknown },
+ ): Promise<EnergyResolverResult> {
+   if (!input.companyId) return resolved
++  // A registry/area match can be technically correct and still be held by the
++  // customer's company. Persist the review evidence without changing the site.
++  const customerBound = input.customerSiteId || input.customerApplicationId || input.customerId
++  const ownerHeld = customerBound && resolved.gridOwnerId &&
++    !await intakeGridOwnerEdielId(input.companyId, resolved.gridOwnerId).catch(() => null)
++  if (ownerHeld) {
++    resolved = {
++      ...resolved,
++      gridOwnerId: null,
++      gridOwnerName: null,
++      resolutionStatus: 'needs_review',
++      automationAllowed: false,
++      gridOwnerVerificationStatus: 'unknown',
++      gridOwnerVerificationIssues: [...(resolved.gridOwnerVerificationIssues ?? []), 'grid_owner_unavailable_for_company'],
++      warnings: [...resolved.warnings, 'grid_owner_unavailable_for_company'],
++      nextRequiredAction: 'Kontrollera att nätägaren är godkänd för bolaget innan anläggningen ändras.',
++    }
++  }
+   const now = new Date().toISOString()
+   const ttlHours = resolutionTtlHours()
+   const expiresAt = new Date(Date.now() + ttlHours * 60 * 60 * 1000).toISOString()
+@@ -1315,7 +1334,7 @@ async function saveResolution(
+     data = { id: String(inserted.data.id) }
+   }
+ 
+-  if (input.customerSiteId) {
++  if (input.customerSiteId && !ownerHeld) {
+     const current = await supabaseService
+       .from('customer_sites')
+       .select('resolution_status,address_status,facility_data_status,grid_owner_id,grid_area_code,price_area_code,address_hash,metadata')
+@@ -1340,22 +1359,16 @@ async function saveResolution(
+       resolvedPriceAreaCode &&
+       resolved.gridOwnerVerificationStatus === 'verified',
+     )
+-    // Postal suggestions below the persistent materialization floor (incl. Papilite
+-    // postal_centroid at 0.7) may be inserted into customer_site_resolution for
+-    // audit/website pricing, but must not rebind customer_sites.resolution_id.
+-    // The DB materialization guard clears price_area_code when estimated confidence
+-    // is below 0.8, which would wipe a stronger site price after #207 unblocked
+-    // postal_centroid persistence.
+-    const skipSiteResolutionRebind =
+-      resolved.resolutionStatus === 'postal_suggested' &&
+-      !priceAreaCanMaterialize(resolved) &&
+-      !resolvedGridOwnerId &&
+-      !resolvedGridAreaCode
++    // Binding resolution_id projects the receipt's owner, even when the update
++    // omits grid_owner_id. Keep a miss as evidence. Price-only results (including
++    // postal suggestions) may bind only on a site that still has no owner.
++    const skipSiteResolutionRebind = !resolvedGridOwnerId &&
++      (Boolean(currentRow?.grid_owner_id) || !priceAreaCanMaterialize(resolved))
+ 
+     if ((!protectedManualVerification || fullyVerifiedResolution) && !skipSiteResolutionRebind) {
+       const siteUpdate: Record<string, unknown> = {
+-        grid_owner_id: resolvedGridOwnerId,
+-        grid_area_code: resolvedGridAreaCode,
++        ...(resolvedGridOwnerId ? { grid_owner_id: resolvedGridOwnerId } : {}),
++        ...(resolvedGridAreaCode ? { grid_area_code: resolvedGridAreaCode } : {}),
+         price_area_code: resolvedPriceAreaCode,
+         resolution_id: data.id,
+         resolution_status: resolved.resolutionStatus,
+@@ -1368,12 +1381,13 @@ async function saveResolution(
+         siteUpdate.sweref99_x = resolved.coordinates.sweref99X ?? null
+         siteUpdate.sweref99_y = resolved.coordinates.sweref99Y ?? null
+       }
+-      const siteResult = await supabaseService
++      const update = supabaseService
+         .from('customer_sites')
+         .update(siteUpdate)
+         .eq('id', input.customerSiteId)
+         .eq('company_id', input.companyId)
+-        .select('id')
++      if (!resolvedGridOwnerId) update.is('grid_owner_id', null)
++      const siteResult = await update.select('id')
+       if (siteResult.error) {
+         if (missingSchema(siteResult.error)) requireResolverSchema('customer_sites.energy_resolution_columns', siteResult.error)
+         throw siteResult.error
+diff --git a/lib/grid-owners/verification.ts b/lib/grid-owners/verification.ts
+index 909f0547f35aaf6b00fb8c515a8830e2080fc138..3e51185a8d9ab91bbeed0f4d6c97c3a278f8db10 100644
+--- a/lib/grid-owners/verification.ts
++++ b/lib/grid-owners/verification.ts
+@@ -1,6 +1,8 @@
++import { intakeGridOwnerEdielId } from './platformGridOwnerResolver'
+ import { needsSupplierSwitchProof, verifiedSupplierSwitch } from './verifiedSupplierSwitch'
+ import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
+ import { supabaseService } from '@/lib/supabase/service'
++import { tenantDb } from '@/lib/supabase/tenantDb'
+ 
+ export type GridOwnerVerificationStatus =
+   | 'verified'
+@@ -99,8 +101,25 @@ const verificationSelect = 'grid_owner_id,name,ediel_id,org_number,verification_
+ // Vid anläggningssökning kontrolleras nätägaren separat från rätten
+ // att byta leverantör. Lämna aldrig något sändbeslut från den kontrollen.
+ export async function getGridOwnerFacilityVerification(gridOwnerId: string, companyId: string) {
+-  const row = await readVerification(gridOwnerId, companyId)
+-  return row && { verificationStatus: row.verificationStatus, verifiedForCustomerFlow: row.verifiedForCustomerFlow, edielId: row.edielId }
++  // Only an owner from the selected company or the shared register is visible.
++  const db = tenantDb(companyId)
++  const { data: owner, error } = await db.unscoped().from('grid_owners')
++    .select('company_id,environment,ediel_id').eq('id', gridOwnerId)
++    .or(`company_id.is.null,${postgrestEq('company_id', db.companyId)}`).maybeSingle()
++  if (error) throw error
++  if (!owner) return null
++  // The Z01 test flow also checks its exact company, test routes and profile
++  // separately before using a test owner. Never apply this to production.
++  if (owner.environment === 'test' && owner.company_id === companyId) {
++    const row = await readVerification(gridOwnerId, companyId)
++    return row && { verificationStatus: row.verificationStatus, verifiedForCustomerFlow: row.verifiedForCustomerFlow, edielId: row.edielId }
++  }
++  if (owner.environment !== 'production') return null
++  const edielId = await intakeGridOwnerEdielId(companyId, gridOwnerId)
++  if (!edielId || edielId !== owner.ediel_id) {
++    return { verificationStatus: 'unknown' as const, verifiedForCustomerFlow: false, edielId: null }
++  }
++  return { verificationStatus: 'verified' as const, verifiedForCustomerFlow: true, edielId }
+ }
+ 
+ type SwitchScope = { environment?: 'test' | 'production' | 'company' | null; normalSwitch: boolean }
+diff --git a/lib/masterdata/db.ts b/lib/masterdata/db.ts
+index acf27610880153fde9c5dd76d5110187c1a5776e..9056d984f96a492314266d9db065422d1fa063f3 100644
+--- a/lib/masterdata/db.ts
++++ b/lib/masterdata/db.ts
+@@ -2,7 +2,7 @@ import { gridOwnerNameKey } from "@/lib/actor-registry/gridOwnerReconciliation";
+ import { normalizeOrgNumber } from "@/lib/actor-registry/normalizeActor";
+ import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
+ import type { SupabaseClient } from "@supabase/supabase-js";
+-import { isCustomerGridOwner } from "@/lib/grid-owners/customerGridOwner";
++import { verifiedIntakeGridOwners } from "@/lib/grid-owners/platformGridOwnerResolver";
+ import { supabaseService } from "@/lib/supabase/service";
+ import { mintPublicResourceReference } from "@/lib/supabase/publicResourceReference";
+ import type {
+@@ -132,10 +132,64 @@ function missingSchema(error: unknown): boolean {
+   return ["42P01", "42703", "PGRST205"].includes(code) || /schema cache|does not exist|column .* does not exist/i.test(message);
+ }
+ 
++// Full administrative rows remain subject to the caller's row policies.
++// A positive intake decision alone never grants switching or sending rights.
++async function companyGridOwners(
++  supabase: SupabaseClient, rows: GridOwnerRow[], companyId?: string | null,
++): Promise<GridOwnerRow[]> {
++  if (!companyId) return rows;
++  const approved = new Map((await verifiedIntakeGridOwners(companyId, null)).map(owner => [owner.id, owner.edielId]));
++  const allowed = (row: GridOwnerRow) => row.environment === "production" && row.is_active &&
++    row.lifecycle_status === "active" && !!row.ediel_id && approved.get(row.id) === row.ediel_id;
++
++  // The view's manual review fields refer to the actor. Only the company's
++  // own owner row can provide the reason for a local hold.
++  const { data, error } = await supabase.from("grid_owners").select("id,manual_review_required,manual_review_reason")
++    .eq("company_id", companyId).eq("environment", "production");
++  if (error) throw error;
++  const local = new Map((data ?? []).map(owner => [owner.id, owner]));
++  return rows.map(row => {
++    if (row.environment !== "production") return row;
++    const owner = local.get(row.id);
++    const held = owner?.manual_review_required === true || owner?.manual_review_reason != null;
++    if (!held && allowed(row)) return row;
++    return {
++      ...row,
++      manual_review_required: held || row.manual_review_required,
++      manual_review_reason: owner?.manual_review_reason ?? row.manual_review_reason,
++      verification_status: row.verification_status === "verified" ? "unknown" : row.verification_status,
++      verification_reasons: [...(row.verification_reasons ?? []), "Nätägaren är inte godkänd för detta bolag."],
++      verified_for_customer_flow: false,
++      can_start_supplier_switch: false,
++      can_use_for_prodat: false,
++      can_use_for_utilts: false,
++      supplier_switch_readiness_status: held ? "manual_review_required" : row.can_start_supplier_switch ? null : row.supplier_switch_readiness_status,
++    };
++  });
++}
++
++type GridOwnerListOptions = { companyId?: string | null; sharedOnly?: boolean };
++type GridOwnerChoice = Pick<GridOwnerRow, "id" | "name">;
++
++export function listGridOwners(supabase: SupabaseClient, options: GridOwnerListOptions & { customerFlowOnly: true }): Promise<GridOwnerChoice[]>;
++export function listGridOwners(supabase: SupabaseClient, options?: GridOwnerListOptions & { customerFlowOnly?: false }): Promise<GridOwnerRow[]>;
+ export async function listGridOwners(
+   supabase: SupabaseClient,
+-  options: { customerFlowOnly?: boolean; companyId?: string | null; sharedOnly?: boolean } = {},
+-): Promise<GridOwnerRow[]> {
++  options: GridOwnerListOptions & { customerFlowOnly?: boolean } = {},
++): Promise<GridOwnerRow[] | GridOwnerChoice[]> {
++  if (options.customerFlowOnly) {
++    // The tenant's session cannot read shared owners directly. Check that the
++    // requested company is visible before using the service-only intake RPC.
++    const { companyId } = options;
++    if (!companyId || options.sharedOnly) return [];
++    const scope = await supabase.from("companies").select("id").eq("id", companyId).maybeSingle();
++    if (scope.error) throw scope.error;
++    if (scope.data?.id !== companyId) return [];
++    const choices = await verifiedIntakeGridOwners(companyId, null);
++    return choices.map(({ id, name }) => ({ id, name }))
++      .sort((a, b) => a.name.localeCompare(b.name, "sv") || a.id.localeCompare(b.id));
++  }
++
+   // The readiness view omits the owner timestamp. Read shared versions first
+   // so an edit during the view read also makes the confirmation stale.
+   const ownerVersions = new Map<string, string>();
+@@ -237,8 +291,7 @@ export async function listGridOwners(
+       a.name.localeCompare(b.name, "sv"),
+     );
+ 
+-    if (!options.customerFlowOnly) return deduped;
+-    return deduped.filter(isCustomerGridOwner);
++    return companyGridOwners(supabase, deduped, options.companyId);
+   }
+ 
+   if (!missingSchema(verifiedView.error)) throw verifiedView.error;
+@@ -249,13 +302,7 @@ export async function listGridOwners(
+ 
+   if (error) throw error;
+   const rows = (data ?? []) as GridOwnerRow[];
+-  if (!options.customerFlowOnly) return rows;
+-
+-  const verifiedRows = rows.filter((row) => {
+-    const record = row as GridOwnerRow & { verified_for_customer_flow?: boolean | null; actor_registry_status?: string | null; verification_status?: string | null; supplier_switch_ready?: boolean | null };
+-    return row.is_active && row.lifecycle_status !== "blocked" && (record.supplier_switch_ready === true || (record.verified_for_customer_flow === true && (record.actor_registry_status === "verified" || record.verification_status === "verified"))) && Boolean(row.ediel_id);
+-  });
+-  return verifiedRows;
++  return companyGridOwners(supabase, rows, options.companyId);
+ }
+ 
+ export async function getGridOwnerById(
+diff --git a/lib/website/applicationCustomerIntakeRow.ts b/lib/website/applicationCustomerIntakeRow.ts
+index 852393efd32d6b3cde64164d48e069956fdfabf1..81b1434d335d61eb398008887d77b99a5b23eb33 100644
+--- a/lib/website/applicationCustomerIntakeRow.ts
++++ b/lib/website/applicationCustomerIntakeRow.ts
+@@ -24,6 +24,17 @@ function first(...values: unknown[]): string | null {
+   return null
+ }
+ 
++// The review writes the payload, while the column can still hold an older
++// automatic match. Use the same priority in forms, intake and server checks.
++export function websiteApplicationGridOwnerId(
++  payload: JsonRecord | null | undefined,
++  application: { grid_owner_id?: string | null },
++): string | null {
++  const base = isRecord(payload) ? payload : {}
++  const site = isRecord(base.site) ? base.site : {}
++  return first(base.grid_owner_id, base.network_owner_id, site.grid_owner_id, application.grid_owner_id)
++}
++
+ export function websiteApplicationPayloadToIntakeRow(
+   payload: JsonRecord | null | undefined,
+   application: { grid_owner_id?: string | null; grid_area_code?: string | null; price_area_code?: string | null } = {},
+@@ -70,7 +81,7 @@ export function websiteApplicationPayloadToIntakeRow(
+     country: first(site.country, customer.country) ?? 'SE',
+     facility_id: first(site.facility_id, base.facility_id),
+     meter_point_id: first(meter.metering_point_id, meter.meter_point_id, base.metering_point_id),
+-    grid_owner_id: first(application.grid_owner_id, site.grid_owner_id, base.grid_owner_id),
++    grid_owner_id: websiteApplicationGridOwnerId(base, application),
+     grid_area_code: first(application.grid_area_code, site.grid_area_code, base.grid_area_code),
+     price_area_code: first(application.price_area_code, site.price_area_code, base.price_area_code)?.toUpperCase() ?? null,
+     move_in_date: first(site.move_in_date),

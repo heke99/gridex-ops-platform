@@ -1,0 +1,171 @@
+diff --git a/__tests__/r4456-production-attestation.test.ts b/__tests__/r4456-production-attestation.test.ts
+index 856386d7e97d757ba007d8236e5f64d9b6ae2fd5..3e76dad534bf18d325c7eb6d86b1c20f6dd50973 100644
+--- a/__tests__/r4456-production-attestation.test.ts
++++ b/__tests__/r4456-production-attestation.test.ts
+@@ -5,7 +5,7 @@ import type { PGlite } from '@electric-sql/pglite'
+ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+ import { renderToStaticMarkup } from 'react-dom/server'
+ import { AGENT_CLIENTS, BUILD, createProductionActivationDatabase, outboundMessage, prepareAgentClients } from './helpers/productionActivationDatabase'
+-import { APPROVER, PLATFORM_ADMIN, SHARED_ADDRESS, approve, decide, refusal, register, saveSystem, seed } from './helpers/newBusinessGateDatabase'
++import { APPROVER, PLATFORM_ADMIN, REGISTRAR, SHARED_ADDRESS, approve, decide, refusal, register, saveSystem, seed } from './helpers/newBusinessGateDatabase'
+ import { applyForwardMigration } from './helpers/forwardMigration'
+ import { pgliteServiceClient } from './helpers/pgliteServiceClient'
+ 
+@@ -78,6 +78,7 @@ beforeAll(async () => {
+   const before = await rows('select company_id,state,state_version from ediel_production_state order by 1')
+   await applyForwardMigration(db, '20270120655001_production_attestation')
+   await applyForwardMigration(db, '20270120655701_attestation_lock_order')
++  await applyForwardMigration(db, '20270120679085_optional_attested_system')
+   expect(await rows('select company_id,state,state_version from ediel_production_state order by 1')).toEqual(before)
+   expect(await rows('select 1 from gridex_ediel_readiness.production_attestations')).toEqual([])
+ }, 300000)
+@@ -345,3 +346,59 @@ it('sidan visar uppgifterna, den ärliga märkningen och listan med länkar', as
+   const other = renderToStaticMarkup(ProductionAttestationPanel({ companyId: A.company, view: await (await import('@/lib/ediel/productionAttestation')).readProductionAttestation(A.company, PLATFORM_ADMIN), options: null, gaps: [], live: false }))
+   expect(other).not.toContain('<form')
+ }, 60000)
++
++const v2 = { approval_form_version: '2' }
++
++it('nya intyg fungerar utan system, äldre formulär väntar och första registreringen binds till båda', async () => {
++  await seed(db, 'update ediel_new_business_gate_settings set prodat_system_name=null,prodat_system_version=null')
++  const { ProductionAttestationPanel } = await import('@/components/admin/go-live/ProductionAttestationPanel')
++  const html = renderToStaticMarkup(ProductionAttestationPanel({ companyId: A.company, view: await view(A), options: null, gaps: [], live: false }))
++  expect(html).toContain('name="approval_form_version" value="2"')
++  expect(html).toContain('System och version är frivilliga')
++  expect(await press(A, { fields: v2 })).toMatchObject({ status: 'live' })
++  const [current] = await attestations(A)
++  expect(current.identity).toMatchObject({ approvalFormVersion: 2, legalEdielId: '11001' })
++  expect(current.identity).not.toHaveProperty('systemName')
++  expect(current.settled_at).not.toBeNull()
++  io.user = REGISTRAR
++  expect(await press(B, { platform: [] })).toMatchObject({ status: 'prepared' })
++  const [previous] = await attestations(B)
++  expect(previous.identity).not.toHaveProperty('approvalFormVersion')
++  expect(previous.attested_by).toBe(REGISTRAR)
++  expect(current.attested_by).toBe(APPROVER)
++  expect(await state(B)).toBe('blocked')
++  await saveSystem(db)
++  for (const client of [A, B]) {
++    const [bound] = await attestations(client)
++    expect(bound.identity).toMatchObject({ systemName: 'Gridex OPS', systemVersion: '1.0' })
++    expect(bound.bindings).toContainEqual(expect.objectContaining({ key: 'systemName', registeredBy: PLATFORM_ADMIN }))
++  }
++  expect(await retry(B.company)).toMatchObject({ activated: 1 })
++  await saveSystem(db, 'PRODAT', 'Gridex OPS', '2.0')
++  for (const client of [A, B]) {
++    expect((await attestations(client))[0].ended_at).not.toBeNull()
++    expect(await status(client)).not.toBe('approved')
++  }
++  await nothingSent()
++}, 120000)
++
++it('v2 binder det visade systemparet och kräver en ny visning efter ett byte', async () => {
++  const { digest } = await view(A)
++  await saveSystem(db, 'PRODAT', 'Prov', '2.1')
++  expect(await press(A, { digest, fields: v2 })).toMatchObject({ status: 'blocked', message: expect.stringContaining('ändrades') })
++  expect(await attestations(A)).toEqual([])
++  expect(await press(A, { fields: v2 })).toMatchObject({ status: 'live' })
++  expect((await attestations(A))[0].identity).toMatchObject({ approvalFormVersion: 2, systemName: 'Prov', systemVersion: '2.1' })
++  await nothingSent()
++}, 120000)
++
++it('ogiltig formulärversion eller prefix i kontrollsumman ger inget intyg', async () => {
++  const { digest } = await view(A)
++  for (const version of ['', '1', '02', '3']) {
++    expect(await press(A, { fields: { approval_form_version: version } })).toMatchObject({ status: 'blocked' })
++  }
++  expect(await press(A, { digest: 'v2:' + digest })).toMatchObject({ status: 'blocked' })
++  expect(await attestations(A)).toEqual([])
++  expect(await rows('select 1 from gridex_ediel_readiness.platform_evidence')).toEqual([])
++  await nothingSent()
++}, 60000)
+diff --git a/app/admin/platform/go-live/approval-actions.ts b/app/admin/platform/go-live/approval-actions.ts
+index 74819b2c47bd75e550768ac06ceb770207a2ad0a..18242c4f01e48c075f75e01c5b468ea32d68c90b 100644
+--- a/app/admin/platform/go-live/approval-actions.ts
++++ b/app/admin/platform/go-live/approval-actions.ts
+@@ -151,8 +151,19 @@ export async function attestCompanyProductionAction(formData: FormData) {
+   let status: string, message: string
+   try {
+     if (value('attest') !== 'yes') throw new Refusal('Kryssa i att alla aktörstester är godkända.')
++    // Ett redan öppet äldre formulär har inget versionsfält. Bara servern sätter prefixet till databasen.
++    const versions = formData.getAll('approval_form_version')
++    if (versions.length > 1 || (versions.length === 1 && versions[0] !== '2')) {
++      throw new Refusal('Okänd formulärversion. Ladda om sidan och kontrollera uppgifterna.')
++    }
++    const digests = formData.getAll('digest')
++    const shownDigest = digests[0]
++    if (digests.length !== 1 || typeof shownDigest !== 'string' || !/^[0-9a-f]{32}$/.test(shownDigest)) {
++      throw new Refusal(ATTESTATION.ediel_attestation_identity_changed)
++    }
+     const outcome = await attestProduction({
+-      companyId, actorUserId: admin.userId, selection: formData.getAll('selection').map(String), shownDigest: value('digest') ?? '', platform: formData.getAll('platform').map(String),
++      companyId, actorUserId: admin.userId, selection: formData.getAll('selection').map(String), shownDigest,
++      formVersion: versions.length === 1 ? 2 : 1, platform: formData.getAll('platform').map(String),
+       heldDigest: value('confirm_held_messages'), reference: value('reference'), note: value('note'), testedOn: value('tested_on'),
+     })
+     if (outcome.status === 'live' && outcome.gaps?.length) {
+diff --git a/components/admin/go-live/ProductionAttestationPanel.tsx b/components/admin/go-live/ProductionAttestationPanel.tsx
+index 9bca0761b630a765f9acfd198862494b180c643a..2d46c69abaeda250ecbbfbd28936e678a3d7ab82 100644
+--- a/components/admin/go-live/ProductionAttestationPanel.tsx
++++ b/components/admin/go-live/ProductionAttestationPanel.tsx
+@@ -11,13 +11,15 @@ const BOUND: Readonly<Record<string, string>> = { transportAgentEdielId: 'Ombude
+ const label = (item: { actorRole: 'supplier' | 'esco'; messageFamily: string }) => `${ROLE_LABEL[item.actorRole]}, ${item.messageFamily}`
+ const MISSING = 'saknas, kan fyllas i senare'
+ 
+-function Identity({ identity }: { identity: AttestedIdentity }) {
++function Identity({ identity, optionalSystem = identity.approvalFormVersion === 2 }: { identity: AttestedIdentity; optionalSystem?: boolean }) {
+   const rows: Array<[string, string]> = [
+     ['Bolagets Ediel-id', identity.legalEdielId ?? 'saknas'],
+     ['Ombudets Ediel-id', identity.transportAgentEdielId === null ? 'inget ombud' : identity.transportAgentEdielId ?? MISSING],
+     ['Id i UNB', identity.unbEdielIds?.join(', ') ?? identity.unbId ?? MISSING],
+     ['Ediel-adress', identity.edielAddresses?.join(', ') ?? MISSING],
+-    ['System och version', identity.systemName ? `${identity.systemName}, ${identity.systemVersion}` : MISSING],
++    ['System och version', identity.systemName && identity.systemVersion
++      ? `${identity.systemName}, ${identity.systemVersion}`
++      : optionalSystem ? 'Inte registrerade. Intyget kan ändå gälla.' : MISSING],
+   ]
+   return <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-[auto_1fr]">{rows.map(([name, value]) => <div key={name} className="contents"><dt>{name}</dt><dd className="break-all">{value}</dd></div>)}</dl>
+ }
+@@ -78,12 +80,14 @@ export function ProductionAttestationPanel({ companyId, view, options, gaps, liv
+         <form action={attestCompanyProductionAction} className="space-y-4 rounded-2xl border border-emerald-200 bg-white p-4">
+           <input type="hidden" name="company_id" value={companyId} />
+           <input type="hidden" name="digest" value={view.digest} />
++          <input type="hidden" name="approval_form_version" value="2" />
+           <fieldset className="space-y-3">
+             <legend className="font-black">Roller och uppgifter som godkänns</legend>
++            <p className="text-sm">System och version är frivilliga för nya intyg. När de registreras knyts de till intyget. Ett senare byte kräver ett nytt intyg.</p>
+             {open.map((item) => (
+               <div key={`${item.actorRole}|${item.messageFamily}`} className="rounded-xl border border-slate-200 p-3 text-sm">
+                 <label className="flex items-start gap-2 font-bold"><input type="checkbox" name="selection" value={`${item.actorRole}|${item.messageFamily}`} defaultChecked className="mt-1" />{label(item)}</label>
+-                <Identity identity={item.identity} />
++                <Identity identity={item.identity} optionalSystem />
+               </div>
+             ))}
+           </fieldset>
+diff --git a/lib/ediel/productionAttestation.ts b/lib/ediel/productionAttestation.ts
+index 8c91ed3cbb48e7756c17a8e80132e30ffb6f4793..915feb7095f9a67b8a9407676e92cc3d158601ae 100644
+--- a/lib/ediel/productionAttestation.ts
++++ b/lib/ediel/productionAttestation.ts
+@@ -7,6 +7,7 @@ import { openCompanyProductionRoutes } from '@/lib/ediel/productionRouteOpening'
+ import { supabaseService } from '@/lib/supabase/service'
+ 
+ export type AttestedIdentity = {
++  approvalFormVersion?: 2
+   legalEdielId?: string; transportAgentEdielId?: string | null; unbId?: string; unbEdielIds?: string[]; edielAddresses?: string[]; systemName?: string; systemVersion?: string
+ }
+ export type ProductionAttestation = {
+@@ -150,11 +151,13 @@ export async function finishProductionApproval(input: {
+ 
+ /** Superadmins tryck på Godkänn för produktion. */
+ export async function attestProduction(input: {
++  formVersion: 1 | 2
+   companyId: string; actorUserId: string; selection: string[]; shownDigest: string; platform: string[]; heldDigest: string | null
+   reference: string | null; note: string | null; testedOn: string | null
+ }): Promise<ApprovalOutcome> {
+   const saved = await rpc<{ companyId?: string } | null>('ediel_attest_production_v1', {
+-    p_actor_user_id: input.actorUserId, p_company_id: input.companyId, p_selection: input.selection, p_shown_digest: input.shownDigest,
++    p_actor_user_id: input.actorUserId, p_company_id: input.companyId, p_selection: input.selection,
++    p_shown_digest: input.formVersion === 2 ? `v2:${input.shownDigest}` : input.shownDigest,
+     p_details: { reference: input.reference, note: input.note, testedOn: input.testedOn }, p_platform: input.platform, p_held_digest: input.heldDigest,
+   })
+   if (saved?.companyId !== input.companyId) throw new Error('Svaret från databasen kunde inte läsas')

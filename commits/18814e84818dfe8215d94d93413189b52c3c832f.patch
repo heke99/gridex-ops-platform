@@ -1,0 +1,38 @@
+diff --git a/__tests__/supplier-switch-worker-bound-company.test.ts b/__tests__/supplier-switch-worker-bound-company.test.ts
+index c727a6755be0ec069c500a4343cdc398fdd1cdb1..97942ac8362b496e2e930a898caa2665f90ae453 100644
+--- a/__tests__/supplier-switch-worker-bound-company.test.ts
++++ b/__tests__/supplier-switch-worker-bound-company.test.ts
+@@ -1,7 +1,7 @@
+ // Component SDK ports only; real worker, tenant authorization and business preflight.
+ // Does not replace the source-bound native113 proof or confer whole-ID credit.
+ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+-const io = vi.hoisted(() => ({ tables: {} as Record<string, Record<string, unknown>[]>, writes: [] as string[],
++const io = vi.hoisted(() => ({ scopedTables: new Set<string>(), tables: {} as Record<string, Record<string, unknown>[]>, writes: [] as string[],
+   deny: false, rpcError: null as unknown, cookies: vi.fn(() => { throw Error('cookies outside request scope') }) }))
+ vi.mock('next/headers', () => ({ cookies: io.cookies }))
+ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
+@@ -24,6 +24,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
+       or: (filter: string) => {
+         expect(['gridex_verified_grid_owners_v', 'grid_owners']).toContain(table)
+         expect(filter).toBe(`company_id.is.null,company_id.eq."${id(2)}"`)
++        io.scopedTables.add(table)
+         filters.push(r => r.company_id === null || r.company_id === id(2))
+         return q
+       },
+@@ -50,7 +51,7 @@ import { startSupplierSwitch } from '@/lib/operations/businessActions/startSuppl
+ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+ let job: JobRow
+ beforeEach(() => {
+-  vi.clearAllMocks(); io.writes = []; io.deny = false; io.rpcError = null
++  vi.clearAllMocks(); io.scopedTables.clear(); io.writes = []; io.deny = false; io.rpcError = null
+   job = { id: id(1), company_id: id(2), customer_id: id(3), customer_site_id: id(4), metering_point_id: id(5),
+     job_type: 'start_supplier_switch', status: 'running', priority: 1, idempotency_key: 'own', payload: {}, result: {},
+     attempts: 1, max_attempts: 3, run_after: new Date().toISOString(), locked_at: new Date().toISOString(),
+@@ -79,6 +80,7 @@ it('executes an eligible claimed LK job without selecting an HTTP cookie tenant'
+   const outcome = await processSupplierSwitch(job)
+   expect(outcome.status).toBe('needs_review') // real later dispatch/readiness can lawfully hold
+   expect(outcome.result?.preflight).toMatchObject({ companyId: id(2), customerId: id(3), siteId: id(4), meteringPointId: id(5) })
++  expect(io.scopedTables).toEqual(new Set(['gridex_verified_grid_owners_v', 'grid_owners']))
+   expect(io.cookies).not.toHaveBeenCalled()
+ })
+ it.each([

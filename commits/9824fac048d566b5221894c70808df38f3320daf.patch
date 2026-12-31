@@ -1,0 +1,359 @@
+diff --git a/__tests__/proven-billing-cases.test.ts b/__tests__/proven-billing-cases.test.ts
+index b8ed278636c0b4b38ac156a6dd7a072a89ee4fc6..1571c0bfc6024e4428d73eb7cca1db3dc741963e 100644
+--- a/__tests__/proven-billing-cases.test.ts
++++ b/__tests__/proven-billing-cases.test.ts
+@@ -46,7 +46,8 @@ beforeAll(async () => {
+     create function gridex_metering_day_direction_v1(uuid,uuid,uuid,timestamptz,timestamptz)
+       returns table(direction text) language sql as $$select 'consumption'::text$$;
+     ${part('CREATE FUNCTION public.gridex_metering_day_state_v1(','$$;')}
+-    insert into companies values ('${id(1)}',true,false,'active','active',null);
++    insert into companies values ('${id(1)}',true,false,'active','active',null),
++      ('${id(8)}',true,false,'active','active',null);
+     insert into customers values ('${id(2)}','${id(1)}');
+     insert into customer_sites values ('${id(3)}','${id(1)}','${id(2)}');
+     insert into metering_points values ('${id(4)}','${id(1)}','${id(2)}','${id(3)}',null);
+@@ -70,8 +71,9 @@ it('requires final coverage across the exact month, point and customer before cl
+       ('${id(1)}','${id(4)}','${id(7)}','[2025-01-31,2025-02-01)',true,true);`)
+   expect(await invoke('case',10)).toBe('held')
+   await db.exec('update samples set is_final=true')
+-  expect(await invoke('case',10,1,6)).toBe('held')
+-  expect(await invoke('case',10,6)).toBe('held')
++  expect(await invoke('case',10,1,6)).toBeNull()
++  expect(await invoke('case',10,6)).toBeNull()
++  expect(await invoke('case',10,8)).toBeNull()
+   expect(await invoke('case',10)).toBe('resolved')
+   expect(await invoke('case',10)).toBe('held')
+   expect(await read('select status from metering_period_gaps')).toEqual([{status:'resolved'}])
+@@ -103,6 +105,9 @@ it('requires positive confirmation for both the linked export and its exact bloc
+   await db.exec("update billing_export_run_items set readiness_status='not_checked'")
+   expect(await invoke('task',24)).toBe('held')
+   await db.exec("update billing_export_run_items set readiness_status='ready'")
++  expect(await invoke('task',24,1,6)).toBeNull()
++  expect(await invoke('task',24,6)).toBeNull()
++  expect(await invoke('task',24,8)).toBeNull()
+   expect(await invoke('task',24)).toBe('resolved')
+   expect(await invoke('task',24)).toBe('held')
+   expect(await read('select status from partner_exports')).toEqual([{status:'sent'}])
+@@ -168,19 +173,20 @@ it('visits only the selected kinds in active companies, keeps failures visible a
+   const { runNightlyBillingCaseResolution } = await import('@/lib/operations/billingCaseResolution')
+   const companies = [1,2].map(n=>({id:id(n),status:'active',is_active:true,lifecycle_status:'active',is_paused:n===2,suspended_at:null}))
+   const tasks = [1,2].map(n=>({id:id(60+n),company_id:id(n),task_type:'final_invoice_pending',status:'in_progress'}))
+-  const cases = ['partner_export','missing_meter_values','manual'].map((reason_category,n)=>({
++  const cases = ['partner_export','missing_meter_values','manual','metering_period_gap'].map((reason_category,n)=>({
+     id:id(70+n),company_id:id(1),source:'batch_2c_operations',status:'action_required',reason_category,
+   }))
+   const fake=createFakeSupabase({tables:{companies,customer_cases:cases,customer_operation_tasks:tasks}})
+   io.from.mockImplementation(fake.client.from)
+   io.rpc.mockImplementation(async (name:string, args:{p_case_id?:string})=>{
+     if(name==='gridex_resolve_billing_task_v1') return {data:'linked'}
++    if(args.p_case_id===id(73)) return {data:null,error:null}
+     return args.p_case_id===id(70)?{data:'resolved'}:{error:{code:'test'}}
+   })
+   const run = (now:string)=>runNightlyBillingCaseResolution({actorUserId:id(5),now:new Date(now)})
+   expect((await run('2027-01-03T02:01:00Z')).checked).toBe(0)
+-  expect(await run('2027-01-03T02:06:00Z')).toMatchObject({checked:3,linked:1,resolved:1,failed:1})
+-  expect(io.rpc).toHaveBeenCalledTimes(3)
++  expect(await run('2027-01-03T02:06:00Z')).toMatchObject({checked:4,linked:1,resolved:1,failed:1})
++  expect(io.rpc).toHaveBeenCalledTimes(4)
+   for(const [name,args] of io.rpc.mock.calls) {
+     expect(['gridex_resolve_billing_case_v1','gridex_resolve_billing_task_v1']).toContain(name)
+     expect(args).toMatchObject({p_company_id:id(1),p_actor_user_id:id(5)})
+diff --git a/__tests__/readiness-task-sweep.test.ts b/__tests__/readiness-task-sweep.test.ts
+index 7221b7c3ef38afe1f784be5e60a9d08db9f54db0..870e57d247732fcafac92b6e5a81a79ce8b09d89 100644
+--- a/__tests__/readiness-task-sweep.test.ts
++++ b/__tests__/readiness-task-sweep.test.ts
+@@ -1,8 +1,10 @@
++import { PGlite } from '@electric-sql/pglite'
++import { tableDdl, readMigration } from './helpers/canonicalPgliteSchema'
+ import { expect, it, vi } from 'vitest'
+ import { createFakeSupabase } from './helpers/supabaseMock'
+ import { runNightlyReadinessTasks } from '@/lib/operations/readinessTaskSweep'
+ 
+-const io = vi.hoisted(() => ({ from: vi.fn() }))
++const io = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }))
+ vi.mock('@/lib/supabase/service', () => ({ supabaseService: io }))
+ const id = (n: number) => '13800000-0000-4000-8000-' + String(n).padStart(12, '0')
+ const night = new Date('2027-01-03T02:01:00Z')
+@@ -35,6 +37,14 @@ function setup(failure?: string) {
+   }
+   const db = createFakeSupabase({ tables, errorsByTable: failure ? { [failure]:{code:'test'} } : {} })
+   io.from.mockImplementation(db.client.from)
++  io.rpc.mockReset().mockImplementation(async (name:string, args:Record<string,string>)=>{
++    if (name==='gridex_actor_has_company_permission') return {data:args.p_company_id===id(1)}
++    if (name!=='gridex_resolve_readiness_task_v1') throw Error('unexpected command')
++    const row=tasks.find(t=>t.id===args.p_task_id)
++    if (!row) return {data:false}
++    row.status='done'
++    return {data:true}
++  })
+   return { tasks,points,powers,requests,companies:tables.companies,calls:db.calls }
+ }
+ 
+@@ -43,10 +53,12 @@ it('repeats the actual site check and closes only the verified issue on the same
+   expect(await run()).toMatchObject({closed:2,failed:0})
+   expect(tasks.filter(t => t.status==='done').map(t => t.id)).toEqual([id(10),id(15)])
+   expect(await run()).toMatchObject({closed:0})
+-  for (const call of calls.filter(c => c.operation==='update')) {
+-    expect(call.filters.map(f => f.column)).toEqual(expect.arrayContaining(
+-      ['company_id','customer_id','site_id','task_type','status','updated_at','metadata->>readinessCode']))
+-  }
++  expect(calls.every(c=>c.operation==='select')).toBe(true)
++  expect(io.rpc).toHaveBeenCalledWith('gridex_resolve_readiness_task_v1',{
++    p_company_id:id(1),p_customer_id:id(2),p_site_id:id(3),p_task_id:id(10),p_actor_user_id:id(100),
++    p_task_type:'grid_owner_missing',p_expected_status:'in_progress',p_version:night.toISOString(),
++    p_candidate_id:id(4),p_task_point_id:null,
++  })
+ })
+ it('keeps dependent tasks open if the candidate is gone and never substitutes another point', async () => {
+   const {points} = setup()
+@@ -84,3 +96,73 @@ it('leaves paused companies untouched',async()=>{
+   expect(await run()).toMatchObject({checked:0,closed:0})
+   expect(tasks.every(t=>t.status==='in_progress')).toBe(true)
+ })
++
++it('checks masterdata.write for each company before reading its queue',async()=>{
++  const { companies,calls,tasks } = setup()
++  Object.assign(companies[1],{is_active:true,lifecycle_status:'active'})
++  await run()
++  expect(io.rpc).toHaveBeenCalledWith('gridex_actor_has_company_permission',{
++    p_actor_user_id:id(100),p_company_id:id(9),p_permission:'masterdata.write',
++  })
++  expect(calls.filter(c=>c.table==='customer_operation_tasks')).toHaveLength(1)
++  expect(tasks.find(t=>t.company_id===id(9))?.status).toBe('in_progress')
++})
++
++it('closes atomically only with the current permission, active company and matching live evidence',async()=>{
++  const db=new PGlite()
++  try {
++    await db.exec(`
++      create role anon; create role authenticated; create role service_role;
++      create schema auth;
++      create function auth.role() returns text language sql as $$select current_setting('role')$$;
++      create table companies(id uuid,is_active boolean,is_paused boolean,status text,lifecycle_status text,suspended_at timestamptz);
++      create table customers(id uuid,company_id uuid);
++      create table customer_sites(id uuid,company_id uuid,customer_id uuid,grid_owner_id uuid,price_area_code text,
++        grid_area_code text,current_supplier_name text,current_supplier_unknown boolean,move_in_date date,
++        is_active boolean default true,archived_at timestamptz);
++      create table metering_points(id uuid,company_id uuid,customer_id uuid,site_id uuid,customer_site_id uuid,
++        grid_owner_id uuid,price_area_code text,grid_area_code text,meter_point_id text,ediel_reference text,
++        verification_status text,facility_data_verified_at timestamptz,status text,created_at timestamptz default now(),
++        archived_at timestamptz);
++      create table grants_for_actor(actor uuid,company uuid,permission text);
++      create function gridex_actor_has_company_permission(uuid,uuid,text) returns boolean language sql as $$
++        select exists(select from public.grants_for_actor where actor=$1 and company=$2 and permission=$3) $$;
++      ${tableDdl('public.customer_data_tasks')}
++      ${tableDdl('public.customer_operation_tasks')}
++      ${readMigration('20270120679131_customer_data_task_queue.sql')}
++      insert into companies values ('${id(1)}',true,false,'active','active',null);
++      insert into customers values ('${id(2)}','${id(1)}');
++      insert into customer_sites(id,company_id,customer_id) values ('${id(3)}','${id(1)}','${id(2)}');
++      insert into metering_points(id,company_id,customer_id,site_id,grid_owner_id,status)
++        values ('${id(4)}','${id(1)}','${id(2)}','${id(3)}','${id(6)}','active');
++      insert into customer_operation_tasks(id,company_id,customer_id,site_id,status,task_type,metadata,title,updated_at)
++        values ('${id(10)}','${id(1)}','${id(2)}','${id(3)}','in_progress','grid_owner_missing',
++          '{"readinessCode":"grid_owner_missing"}','Test','${night.toISOString()}');
++      insert into grants_for_actor values ('${id(100)}','${id(1)}','masterdata.write'),
++        ('${id(100)}','${id(9)}','masterdata.write');
++    `)
++    const invoke = async (version=night.toISOString(),point=id(4))=>{
++      await db.exec('set role service_role')
++      try {
++        return (await db.query<{ok:boolean}>(`select public.gridex_resolve_readiness_task_v1(
++          p_company_id=>'${id(1)}',p_customer_id=>'${id(2)}',p_site_id=>'${id(3)}',p_task_id=>'${id(10)}',
++          p_actor_user_id=>'${id(100)}',p_task_type=>'grid_owner_missing',p_expected_status=>'in_progress',
++          p_version=>$1,p_task_point_id=>null,p_candidate_id=>$2) as ok`,[version,point])).rows[0].ok
++      } finally { await db.exec('reset role') }
++    }
++    await db.exec(`delete from grants_for_actor where company='${id(1)}'`)
++    expect(await invoke()).toBe(false)
++    await db.exec(`insert into grants_for_actor values ('${id(100)}','${id(1)}','masterdata.write');
++      update companies set is_paused=true`)
++    expect(await invoke()).toBe(false)
++    await db.exec('update companies set is_paused=false; update metering_points set grid_owner_id=null')
++    expect(await invoke()).toBe(false)
++    await db.exec(`update metering_points set grid_owner_id='${id(6)}'`)
++    expect(await invoke('2026-01-03T02:01:00Z')).toBe(false)
++    expect(await invoke(night.toISOString(),id(7))).toBe(false)
++    expect(await invoke()).toBe(true)
++    expect(await invoke()).toBe(false)
++    expect((await db.query('select status,updated_by from customer_operation_tasks')).rows)
++      .toEqual([{status:'done',updated_by:id(100)}])
++  } finally { await db.close() }
++},30_000)
+diff --git a/lib/operations/billingCaseResolution.ts b/lib/operations/billingCaseResolution.ts
+index d6b5e4c354907c8cd21defd57bb915384f1ecc3b..971b1d710b9183a172b5c16a1525214ccfc1a7f4 100644
+--- a/lib/operations/billingCaseResolution.ts
++++ b/lib/operations/billingCaseResolution.ts
+@@ -55,7 +55,8 @@ export async function runNightlyBillingCaseResolution(input: { actorUserId: stri
+             if (error) result.failed++
+             else if (data === 'resolved') result.resolved++
+             else if (data === 'linked' && kind === 'task') result.linked++
+-            else if (data !== 'held') result.failed++
++            // An inaccessible company and an absent company both return SQL NULL.
++            else if (data !== 'held' && data !== null) result.failed++
+           } catch {
+             result.failed++
+           }
+diff --git a/lib/operations/readinessTaskSweep.ts b/lib/operations/readinessTaskSweep.ts
+index 47aff70fb914e3ff9aa1d988bca4b4fa57500a9e..cb7edd882903506e9b2d4eb7d0175b257566f843 100644
+--- a/lib/operations/readinessTaskSweep.ts
++++ b/lib/operations/readinessTaskSweep.ts
+@@ -19,7 +19,7 @@ async function check(company: string, customer: string, site: string, now: Date)
+     supabaseService.from('customer_sites').select('*').eq('company_id', company)
+       .eq('customer_id', customer).eq('id', site).maybeSingle(),
+     supabaseService.from('metering_points').select('*', { count:'exact' }).eq('company_id', company)
+-      .eq('site_id', site).order('created_at', { ascending:false }),
++      .eq('site_id', site).order('created_at', { ascending:false }).order('id', { ascending:false }),
+   ])
+   // An incomplete page can hide the actual candidate.
+   if (location.error || points.error || !points.data || points.count !== points.data.length) {
+@@ -37,16 +37,16 @@ function resolved(task: Candidate, result: SwitchReadinessResult) {
+   return !result.issues.some(issue => issue.taskType === task.task_type)
+ }
+ 
+-async function closeTask(company: string, site: string, task: Candidate, actor: string, now: Date) {
+-  let update = supabaseService.from('customer_operation_tasks')
+-    .update({status:'done', resolved_at:now.toISOString(), updated_by:actor})
+-    .eq('company_id', company).eq('customer_id', task.customer_id).eq('site_id', site).eq('id', task.id)
+-    .eq('task_type', task.task_type).eq('metadata->>readinessCode', task.task_type)
+-    .eq('status', task.status).eq('updated_at', task.updated_at)
+-  update = task.metering_point_id ? update.eq('metering_point_id',task.metering_point_id) : update.is('metering_point_id',null)
+-  const {data,error} = await update.select('id')
+-  if (error) throw error
+-  return data?.length === 1 && data[0].id === task.id
++async function closeTask(company: string, task: Candidate, actor: string, result: SwitchReadinessResult) {
++  // The evaluator's result is a proposal. Only the locked database check
++  // can close this version against the same candidate and current rights.
++  const {data,error} = await supabaseService.rpc('gridex_resolve_readiness_task_v1', {
++    p_company_id:company, p_customer_id:task.customer_id, p_site_id:task.site_id, p_task_id:task.id,
++    p_actor_user_id:actor, p_task_type:task.task_type, p_expected_status:task.status, p_version:task.updated_at,
++    p_task_point_id:task.metering_point_id, p_candidate_id:result.candidateMeteringPointId,
++  })
++  if (error || typeof data!=='boolean') throw new Error('Beredskapsuppgiften kunde inte prövas.')
++  return data
+ }
+ 
+ // The existing customer operations job runs every five minutes. 03:00 local
+@@ -70,6 +70,16 @@ export async function runNightlyReadinessTasks(input: {actorUserId:string; now?:
+     for (const {id:company} of companies.data) {
+       if (!company || (companyCursor && company <= companyCursor)) throw new Error('Bolagslistan kunde inte läsas i ordning.')
+       companyCursor=company
++      try {
++        const {data,error} = await supabaseService.rpc('gridex_actor_has_company_permission', {
++          p_actor_user_id:input.actorUserId, p_company_id:company, p_permission:'masterdata.write',
++        })
++        if (error || typeof data!=='boolean') { result.failed++; continue }
++        if (!data) continue
++      } catch {
++        result.failed++
++        continue
++      }
+       let cursor: string | undefined
+       while (true) {
+         let query = supabaseService.from('customer_operation_tasks')
+@@ -91,7 +101,7 @@ export async function runNightlyReadinessTasks(input: {actorUserId:string; now?:
+             const current = checks.get(key) ?? check(company,task.customer_id,task.site_id,now)
+             checks.set(key,current)
+             const readiness = await current
+-            if (readiness && resolved(task,readiness) && await closeTask(company,task.site_id,task,input.actorUserId,now)) result.closed++
++            if (readiness && resolved(task,readiness) && await closeTask(company,task,input.actorUserId,readiness)) result.closed++
+           } catch {
+             // Report the failure to the cron owner without logging customer information.
+             result.failed++
+diff --git a/supabase/migrations/20270120679131_customer_data_task_queue.sql b/supabase/migrations/20270120679131_customer_data_task_queue.sql
+index 7aa9780a39f3013f2256cb380f1d3c90f95aa344..ff5bc6aa3f53ef06c4d77fd78fc17644da8dd41f 100644
+--- a/supabase/migrations/20270120679131_customer_data_task_queue.sql
++++ b/supabase/migrations/20270120679131_customer_data_task_queue.sql
+@@ -104,4 +104,66 @@ BEGIN
+       WHERE company_id=item.company_id AND id=item.id AND operation_task_id IS NULL;
+   END LOOP;
+ END $$;
++
++-- Match evaluateSiteSwitchReadiness again under lock. A site-level task
++-- has no authoritative link to a specific switch, so mandates are excluded.
++CREATE FUNCTION public.gridex_resolve_readiness_task_v1(
++  p_company_id uuid, p_customer_id uuid, p_site_id uuid, p_task_id uuid, p_actor_user_id uuid,
++  p_task_type text, p_expected_status text, p_version timestamptz, p_task_point_id uuid, p_candidate_id uuid
++) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET lock_timeout='3s' AS $$
++DECLARE
++  site record;
++  point record;
++  resolved boolean;
++BEGIN
++  IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE insufficient_privilege; END IF;
++  PERFORM FROM public.companies WHERE id=p_company_id AND is_active AND NOT is_paused
++    AND status='active' AND lifecycle_status='active' AND suspended_at IS NULL FOR SHARE;
++  IF NOT FOUND OR public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'masterdata.write') IS NOT TRUE
++    THEN RETURN false; END IF;
++  PERFORM FROM public.customers WHERE company_id=p_company_id AND id=p_customer_id FOR SHARE;
++  IF NOT FOUND THEN RETURN false; END IF;
++  PERFORM FROM public.customer_operation_tasks WHERE id=p_task_id AND company_id=p_company_id AND customer_id=p_customer_id
++    AND site_id=p_site_id AND metering_point_id IS NOT DISTINCT FROM p_task_point_id
++    AND task_type=p_task_type AND metadata->>'readinessCode'=p_task_type AND updated_at=p_version
++    AND status=p_expected_status AND status IN ('open','in_progress','blocked','action_required') AND resolved_at IS NULL
++    FOR UPDATE;
++  IF NOT FOUND THEN RETURN false; END IF;
++
++  -- Hold the parent against new references, and the existing point set
++  -- against a concurrent status change or reassignment.
++  SELECT * INTO site FROM public.customer_sites WHERE company_id=p_company_id AND customer_id=p_customer_id
++    AND id=p_site_id AND is_active AND archived_at IS NULL FOR UPDATE;
++  IF NOT FOUND THEN RETURN false; END IF;
++  PERFORM FROM public.metering_points WHERE company_id=p_company_id AND site_id=p_site_id ORDER BY id FOR SHARE;
++  SELECT * INTO point FROM public.metering_points
++    WHERE company_id=p_company_id AND site_id=p_site_id AND (customer_id=p_customer_id OR customer_id IS NULL)
++    ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'pending_validation' THEN 1 ELSE 2 END,
++      created_at DESC,id DESC LIMIT 1 FOR SHARE;
++  IF point.id IS DISTINCT FROM p_candidate_id OR (p_task_point_id IS NOT NULL AND point.id IS DISTINCT FROM p_task_point_id)
++    OR (point.id IS NOT NULL AND (point.customer_id IS DISTINCT FROM p_customer_id OR point.archived_at IS NOT NULL
++      OR point.status NOT IN ('active','pending_validation') OR point.customer_site_id<>p_site_id))
++    OR (point.id IS NULL AND p_task_type NOT IN ('current_supplier_missing','move_in_date_missing'))
++    THEN RETURN false; END IF;
++  resolved:=CASE p_task_type
++    WHEN 'metering_point_missing' THEN point.id IS NOT NULL
++    WHEN 'meter_point_id_missing' THEN point.meter_point_id ~ '[^[:space:]]'
++      OR (point.ediel_reference ~ '[^[:space:]]' AND (point.facility_data_verified_at IS NOT NULL
++        OR lower(btrim(point.verification_status)) IN ('verified','confirmed','validated')))
++    WHEN 'grid_owner_missing' THEN coalesce(point.grid_owner_id,site.grid_owner_id) IS NOT NULL
++    WHEN 'grid_area_missing' THEN point.grid_area_code ~ '[^[:space:]]' OR site.grid_area_code ~ '[^[:space:]]'
++    WHEN 'price_area_missing' THEN point.price_area_code ~ '[^[:space:]]' OR site.price_area_code ~ '[^[:space:]]'
++    WHEN 'current_supplier_missing' THEN site.current_supplier_unknown OR site.current_supplier_name ~ '[^[:space:]]'
++    WHEN 'move_in_date_missing' THEN site.move_in_date IS NOT NULL
++    ELSE false END;
++  IF resolved IS NOT TRUE THEN RETURN false; END IF;
++  UPDATE public.customer_operation_tasks SET status='done',resolved_at=now(),updated_at=now(),updated_by=p_actor_user_id
++    WHERE company_id=p_company_id AND id=p_task_id AND status=p_expected_status AND updated_at=p_version
++      AND public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'masterdata.write') IS TRUE;
++  RETURN FOUND;
++END $$;
++REVOKE ALL ON FUNCTION public.gridex_resolve_readiness_task_v1(uuid,uuid,uuid,uuid,uuid,text,text,timestamptz,uuid,uuid)
++  FROM PUBLIC,anon,authenticated;
++GRANT EXECUTE ON FUNCTION public.gridex_resolve_readiness_task_v1(uuid,uuid,uuid,uuid,uuid,text,text,timestamptz,uuid,uuid)
++  TO service_role;
+ COMMIT;
+diff --git a/supabase/migrations/20270120679136_proven_metering_partner_cases.sql b/supabase/migrations/20270120679136_proven_metering_partner_cases.sql
+index d90cd994c828d48cf183e3e247e0d97daa42f781..6ec5d9d72e0bb7d27b6b1eb9eb8c96d657c86c4a 100644
+--- a/supabase/migrations/20270120679136_proven_metering_partner_cases.sql
++++ b/supabase/migrations/20270120679136_proven_metering_partner_cases.sql
+@@ -42,7 +42,7 @@ BEGIN
+   PERFORM FROM public.companies WHERE id=p_company_id AND is_active AND NOT is_paused
+     AND status='active' AND lifecycle_status='active' AND suspended_at IS NULL FOR SHARE;
+   IF NOT FOUND OR public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'cases.write') IS NOT TRUE
+-    THEN RETURN 'held'; END IF;
++    THEN RETURN NULL; END IF;
+ 
+   SELECT * INTO c FROM public.customer_cases WHERE company_id=p_company_id AND id=p_case_id
+     AND case_type='technical_blocker' AND source='batch_2c_operations'
+diff --git a/supabase/migrations/20270120679137_proven_export_final_cases.sql b/supabase/migrations/20270120679137_proven_export_final_cases.sql
+index b6a35091f5a9df969d6dd7f19d20f016195fcce7..ca6ede9a08b9c3f5ed832637aa3e10a61768480d 100644
+--- a/supabase/migrations/20270120679137_proven_export_final_cases.sql
++++ b/supabase/migrations/20270120679137_proven_export_final_cases.sql
+@@ -19,7 +19,7 @@ BEGIN
+     AND status='active' AND lifecycle_status='active' AND suspended_at IS NULL FOR SHARE;
+   IF NOT FOUND OR public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'masterdata.write') IS NOT TRUE
+     OR public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'billing_underlay.write') IS NOT TRUE
+-    THEN RETURN 'held'; END IF;
++    THEN RETURN NULL; END IF;
+   SELECT * INTO t FROM public.customer_operation_tasks WHERE company_id=p_company_id AND id=p_task_id
+     AND task_type IN ('billing_export_blocker','final_invoice_pending') AND customer_id IS NOT NULL
+     AND status IN ('open','in_progress','blocked','action_required') AND resolved_at IS NULL FOR UPDATE;

@@ -1,0 +1,356 @@
+diff --git a/.github/workflows/ops-hardening.yml b/.github/workflows/ops-hardening.yml
+index 77c60e5099939e9f711c8f956ccc9e15b6b0639a..70d72314cf5c1463c995b09dd5fe47051637c35d 100644
+--- a/.github/workflows/ops-hardening.yml
++++ b/.github/workflows/ops-hardening.yml
+@@ -146,6 +146,11 @@ jobs:
+         if: ${{ !cancelled() && steps.quality_build.outcome == 'success' }}
+ 
+   clean-migration-replay:
++    name: Clean local stack (${{ matrix.part }})
++    strategy:
++      fail-fast: false
++      matrix:
++        part: [browser, '1', '2', '3', '4']
+     runs-on: ubuntu-latest
+     timeout-minutes: 90
+     env:
+@@ -198,6 +203,7 @@ jobs:
+       - name: Clean empty-database replay and verify generated types
+         shell: bash
+         env:
++          GRIDEX_REPLAY_PART: ${{ matrix.part }}
+           SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+         run: |
+           # CURRENT-owned wrapper scopes the complete original step. OLD replay
+@@ -363,11 +369,17 @@ jobs:
+           # RPCs over the local Data API. No keys enter uploaded evidence.
+           supabase status --help
+           supabase status -o json > "$RUNNER_TEMP/e035-native-status.json"
++          if [[ "$GRIDEX_REPLAY_PART" != browser ]]; then
++          cp "$RUNNER_TEMP/e035-native-status.json" "$RUNNER_TEMP/e035-native-sensitive.json"
++          python3 -IB scripts/gridex-clean-replay-parts.py "$GRIDEX_REPLAY_PART" > "$RUNNER_TEMP/owners.list"
++          mapfile -t owners < "$RUNNER_TEMP/owners.list"
++          (( ${#owners[@]} > 0 )) || exit 1
+           native_phase native_owners_start
+-          if ! GRIDEX_NATIVE_STATUS="$RUNNER_TEMP/e035-native-status.json" npx vitest run --config scripts/ediel-source-owner-native.config.ts --reporter=default --reporter=junit --outputFile=rem002-native-junit.xml; then
++          if ! GRIDEX_NATIVE_STATUS="$RUNNER_TEMP/e035-native-status.json" npx vitest run --config scripts/ediel-source-owner-native.config.ts --reporter=default --reporter=junit --outputFile=rem002-native-junit.xml "${owners[@]}"; then
+             { NATIVE_SUITE_FAILED=1; echo "::error::NATIVE_SUITE_FAILED set at step line $LINENO"; }
+           fi
+           native_phase native_owners_complete
++          else
+           native_phase browser_fixtures_start
+           export GRIDEX_NATIVE_STATUS="$RUNNER_TEMP/e035-native-status.json"
+           export NEXT_PUBLIC_SUPABASE_URL="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.env.GRIDEX_NATIVE_STATUS,"utf8")).API_URL')"
+@@ -532,6 +544,7 @@ jobs:
+           unset GRIDEX_EDIEL_CASE_TEST_PASSWORD SUPABASE_SERVICE_ROLE_KEY NEXT_PUBLIC_SUPABASE_ANON_KEY
+           rm -f "$RUNNER_TEMP/e035-native-status.json"
+           native_phase after_browser_native_complete
++          fi
+ 
+           # Everything below runs in THIS step on purpose. The replay script is
+           # sourced, so its EXIT trap stops the local Supabase stack when this
+@@ -613,7 +626,7 @@ jobs:
+         if: ${{ always() && steps.redact_clean_evidence.outcome == 'success' }}
+         uses: actions/upload-artifact@v4
+         with:
+-          name: gridex-rem-002-clean-replay
++          name: gridex-clean-part-${{ github.run_attempt }}-${{ matrix.part }}
+           path: |
+             rem002-clean-replay.log
+             rem002-database.types.ts
+@@ -646,6 +659,35 @@ jobs:
+             e2e-artifacts/
+           if-no-files-found: error
+ 
++  clean-replay-receipt:
++    name: clean-migration-replay
++    needs: [clean-migration-replay]
++    if: always()
++    runs-on: ubuntu-latest
++    timeout-minutes: 10
++    steps:
++      - name: Require every isolated replay
++        run: test '${{ needs.clean-migration-replay.result }}' = success
++      - uses: actions/checkout@v4
++        with:
++          ref: ${{ github.event.pull_request.head.sha || github.sha }}
++      - uses: actions/download-artifact@v4
++        with:
++          pattern: gridex-clean-part-${{ github.run_attempt }}-*
++          path: parts
++      - name: Verify the exact test partition and combine redacted evidence
++        run: |
++          set -euo pipefail
++          for part in browser 1 2 3 4; do
++            mv -T "parts/gridex-clean-part-${{ github.run_attempt }}-$part" "parts/$part"
++          done
++          python3 -IB scripts/gridex-clean-replay-parts.py join
++      - uses: actions/upload-artifact@v4
++        with:
++          name: gridex-rem-002-clean-replay
++          path: parts/browser/
++          if-no-files-found: error
++
+   upgrade-migration-replay:
+     runs-on: ubuntu-latest
+     timeout-minutes: 90
+diff --git a/__tests__/clean-replay-parts.test.ts b/__tests__/clean-replay-parts.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b8541b70739ac4e591c1fe6d2d16338787c30518
+--- /dev/null
++++ b/__tests__/clean-replay-parts.test.ts
+@@ -0,0 +1,92 @@
++import { execFileSync, spawnSync } from 'node:child_process'
++import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
++import { createRequire } from 'node:module'
++import { tmpdir } from 'node:os'
++import { join, resolve } from 'node:path'
++import { describe, expect, it } from 'vitest'
++
++const script = resolve('scripts/gridex-clean-replay-parts.py')
++const config = 'scripts/ediel-source-owner-native.config.ts'
++const owner = 'scripts/ediel-fresh-business-incident-native.test.ts'
++const native = 'rem002-native-junit.xml'
++const post = 'rem002-business-incident-after-browser-junit.xml'
++const source = readFileSync(config, 'utf8')
++const all = Array.from(source.matchAll(/'(scripts\/[\w-]+\.test\.ts)'/g), m => m[1])
++const parts = ['1', '2', '3', '4']
++const select = (n: string) => execFileSync('python3', ['-IB', script, n], { encoding: 'utf8' }).trim().split('\n')
++const groups = parts.map(select)
++
++describe('isolated clean replays', () => {
++  it('runs all owner files exactly once with the unchanged local configuration', () => {
++    expect(all.length).toBeGreaterThanOrEqual(60)
++    expect(groups.flat().sort()).toEqual([...all].sort())
++    expect(new Set(groups.flat()).size).toBe(all.length)
++    for (const files of groups) expect(files.length).toBeGreaterThan(0)
++    expect(spawnSync('python3', ['-IB', script, '5']).status).toBe(1)
++  })
++  it('keeps browser and native stacks separate and gates the original receipt on all five', () => {
++    type Job = { name: string, strategy: { matrix: { part: string[] }, 'fail-fast': boolean },
++      needs: string[], if: string, steps: { run?: string, uses?: string, with?: { name?: string } }[] }
++    const yaml = createRequire(import.meta.url)('js-yaml') as { load(value: string): { jobs: Record<string, Job> } }
++    const jobs = yaml.load(readFileSync('.github/workflows/ops-hardening.yml', 'utf8')).jobs
++    const worker = jobs['clean-migration-replay'], receipt = jobs['clean-replay-receipt']
++    expect(worker.strategy).toEqual({ 'fail-fast': false, matrix: { part: ['browser', ...parts] } })
++    const step = worker.steps.map(s => s.run ?? '').find(s => s.includes('native_phase native_owners_start'))!
++    expect(step).toContain('source scripts/gridex-aud-003-clean-replay.sh')
++    expect(step).toContain('scripts/ediel-source-owner-native.config.ts --reporter=default --reporter=junit --outputFile=rem002-native-junit.xml "${owners[@]}"')
++    expect(step).toMatch(/native_owners_complete\s+else\s+native_phase browser_fixtures_start/)
++    expect(step).toMatch(/after_browser_native_complete\s+fi[\s\S]*native_phase schema_gates_start/)
++    expect(receipt.needs).toEqual(['clean-migration-replay'])
++    expect(receipt.name).toBe('clean-migration-replay')
++    expect(receipt.if).toBe('always()')
++    expect(receipt.steps[0].run).toBe("test '${{ needs.clean-migration-replay.result }}' = success")
++    expect(receipt.steps.at(-2)?.run).toContain('gridex-clean-replay-parts.py join')
++    expect(receipt.steps.at(-1)?.with?.name).toBe('gridex-rem-002-clean-replay')
++  })
++})
++
++function suite(file: string, name: string, skip = false) {
++  return `<testsuite name="${file}" time="1" failures="0" errors="0" tests="1" skipped="${Number(skip)}">`
++    + `<testcase classname="${file}" name="${name}">${skip ? '<skipped/>' : ''}</testcase></testsuite>`
++}
++function report(suites: string[]) {
++  return `<testsuites errors="0" failures="0" tests="${suites.length}">${suites.join('')}</testsuites>`
++}
++const deferred = 'post-browser incident'
++it.each(['ok', 'missing', 'duplicate', 'extra', 'wrong part', 'failed', 'skipped', 'wrong phase', 'bad count', 'entity'])(
++  'checks actual redacted JUnit inputs before publishing (%s)', fault => {
++    const cwd = mkdtempSync(join(tmpdir(), 'replay-proof-'))
++    const at = (...path: string[]) => join(cwd, ...path)
++    try {
++      mkdirSync(at('scripts'))
++      writeFileSync(at(config), source)
++      for (const file of all) writeFileSync(at(file), '')
++      mkdirSync(at('parts', 'browser'), { recursive: true })
++      writeFileSync(at('parts', 'browser', post), report([suite(owner, fault === 'wrong phase' ? 'post-browser other' : deferred)]))
++      if (fault === 'extra') mkdirSync(at('parts', '5'))
++      groups.forEach((files, i) => {
++        if (fault === 'missing' && i === 0) return
++        const part = at('parts', parts[i])
++        mkdirSync(part)
++        writeFileSync(join(part, 'rem002-clean-replay.log'), 'redacted')
++        const cases = files.map(file => file === owner ? suite(file, deferred, true) : suite(file, 'case', fault === 'skipped'))
++        if (!i && fault === 'duplicate') cases.push(cases[0])
++        if (!i && fault === 'wrong part') cases[0] = suite(groups[1][0], 'case')
++        let xml = report(cases)
++        if (!i && fault === 'failed') xml = xml.replace('</testcase>', '<failure/></testcase>')
++        if (!i && fault === 'bad count') xml = xml.replace(/tests="\d+"/, 'tests="0"')
++        if (!i && fault === 'entity') xml = '<!DOCTYPE testsuites>' + xml
++        writeFileSync(join(part, native), xml)
++      })
++      const result = spawnSync('python3', ['-IB', script, 'join'], { cwd })
++      expect(result.status).toBe(fault === 'ok' ? 0 : 1)
++      if (fault === 'ok') {
++        const joined = readFileSync(at('parts', 'browser', native), 'utf8')
++        expect(joined.match(/<testcase /g)).toHaveLength(all.length)
++        for (const file of all) expect(joined).toContain(`classname="${file}"`)
++      }
++    } finally {
++      rmSync(cwd, { force: true, recursive: true })
++    }
++  },
++)
+diff --git a/__tests__/ediel-ops-03-code-release-evidence.test.ts b/__tests__/ediel-ops-03-code-release-evidence.test.ts
+index 7e9b198f8e378e7e000d07a536f07290a6005747..67348fc711bcdaf41ea47fd6f9a7e084d7ccce04 100644
+--- a/__tests__/ediel-ops-03-code-release-evidence.test.ts
++++ b/__tests__/ediel-ops-03-code-release-evidence.test.ts
+@@ -130,7 +130,25 @@ const unitPartsWorkflowSteps: [string, string][] = [
+ ]
+ const testCompilerHeapWorkflowDigest = '8ce2b825dc05ad1bf995207b9377821546c24465ebf5c5cc332eddaee8f08881'
+ const testCompilerHeapEnv = '        env:\n          NODE_OPTIONS: --max-old-space-size=10240\n'
++// Historical fixture only. No fallback for a changed matrix, wrapper or receipt.
++const splitReplayDigest = '84a906c5bdbaff5b731bba3fca6d2796b061b1322d704e6d4c8a43a2b601ed9a'
++function reviewedSplitReplay(bytes: Buffer) {
++  if (sha256(bytes) !== splitReplayDigest) return bytes
++  const prior = bytes.toString('utf8')
++    .replace(/    name: Clean local stack [^\n]*\n(?:[^\n]*\n){4}/, '')
++    .replace(/          GRIDEX_REPLAY_PART: [^\n]*\n/, '')
++    .replace(/          if \[\[ "\$GRIDEX_REPLAY_PART" != browser \]\]; then\n(?:[^\n]*\n){4}/, '')
++    .replace('rem002-native-junit.xml "${owners[@]}"', 'rem002-native-junit.xml')
++    .replace('native_phase native_owners_complete\n          else\n', 'native_phase native_owners_complete\n')
++    .replace('native_phase after_browser_native_complete\n          fi\n', 'native_phase after_browser_native_complete\n')
++    .replace(/name: gridex-clean-part-[^\n]+/, 'name: gridex-rem-002-clean-replay')
++    .replace(/  clean-replay-receipt:[\s\S]*?(?=  upgrade-migration-replay:)/, '')
++  const restored = Buffer.from(prior)
++  if (sha256(restored) !== testCompilerHeapWorkflowDigest) throw Error('fixture_split_replay_digest')
++  return restored
++}
+ function reviewedTestCompilerHeap10GiB(bytes: Buffer) {
++  bytes = reviewedSplitReplay(bytes)
+   if (sha256(bytes) !== testCompilerHeapWorkflowDigest) return bytes
+   const source = bytes.toString('utf8')
+   const scoped = '      - run: npm run typecheck:tests\n' + testCompilerHeapEnv
+@@ -1237,7 +1255,8 @@ it.each(['foreign_rule_status', 'foreign_at_status', 'foreign_evidence', 'spec',
+ // The historical DDQ port restores known bytes only; it does not run native cases.
+ it('only the exact 10 GiB test compiler workflow is current and the 8 GiB predecessor stays historical', () => {
+   const current = readFileSync('.github/workflows/ops-hardening.yml')
+-  expect(sha256(current)).toBe(testCompilerHeapWorkflowDigest)
++  expect(sha256(current)).toBe(splitReplayDigest)
++  expect(sha256(reviewedSplitReplay(current))).toBe(testCompilerHeapWorkflowDigest)
+   const previous = reviewedTestCompilerHeap10GiB(current)
+   expect(sha256(previous)).toBe('d5b408727f8b17ea7d8a7faac613a4134c5cfdf048abb43a3945515dd815bb18')
+   expect(reviewedTestCompilerHeap10GiB(previous)).toBe(previous)
+@@ -1277,6 +1296,8 @@ it.each([
+   ['changed key anchor', (source: string) => source.replace('media/keys/ACCC4CF8.asc', 'media/keys/unreviewed.asc')],
+   ['missing download', (source: string) => source.replace(source.match(/          # Retry transient DNS\/transfer faults;[^\n]*\n(?:[^\n]*\n){4}/)![0], '')],
+   ['duplicate download', (source: string) => source + source.match(/          # Retry transient DNS\/transfer faults;[^\n]*\n(?:[^\n]*\n){4}/)![0]],
++  ['missing native owner part', (source: string) => source.replace("part: [browser, '1', '2', '3', '4']", "part: [browser, '1']")],
++  ['missing aggregate verification', (source: string) => source.replace('gridex-clean-replay-parts.py join', 'true')],
+   ['unreviewed compiler memory', (source: string) => source.replace(testCompilerHeapEnv, testCompilerHeapEnv.replace('10240', '9000'))],
+   ['compiler memory moved to the scripts step', (source: string) => source.replace(testCompilerHeapEnv, '')
+     .replace('      - run: npm run typecheck:scripts\n', '$&' + testCompilerHeapEnv)],
+diff --git a/scripts/gridex-clean-replay-parts.py b/scripts/gridex-clean-replay-parts.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..e756ec83a15ccc1c9cd9331aa91c0b9e0104a2fe
+--- /dev/null
++++ b/scripts/gridex-clean-replay-parts.py
+@@ -0,0 +1,107 @@
++"""Partition only the serial owner tests. Every worker owns its loopback stack."""
++from pathlib import Path
++import math
++import re
++import sys
++import xml.etree.ElementTree as ET
++
++PARTS = ("1", "2", "3", "4")
++NATIVE = "rem002-native-junit.xml"
++INCIDENT = "scripts/ediel-fresh-business-incident-native.test.ts"
++# Approximate seconds, OPS 52568960154. A missing weight never excludes a file.
++WEIGHTS = {
++    "ediel-correction-context": 538, "ediel-source-owner": 352,
++    "ediel-decision-original-retention": 269, "ediel-utilts-consumption": 242,
++    "ediel-bilateral-prodat-h-original": 222, "ediel-tr-05-recovery": 177,
++    "ediel-at-z15c-z18v-esco": 135, "ediel-service-evidence": 129,
++    "ediel-at-z14n-esco": 110, "ediel-utilts-err-gateway": 77,
++    "ediel-tr-10-reconciliation": 67, "ediel-transport-data-query-plan": 65,
++    "ediel-prodat-object-batch-current-source": 61, "ediel-document-reference": 59,
++    "ediel-prodat-mixed": 47, "ediel-sc014-technical-intake": 44,
++}
++
++
++def require(ok, message):
++    if not ok:
++        raise ValueError(message)
++
++
++def partition():
++    config = Path("scripts/ediel-source-owner-native.config.ts").read_text()
++    matches = re.findall(r"\binclude:\[(.*?)\],setupFiles:", config, re.S)
++    require(len(matches) == 1, "owner include not unique")
++    paths = []
++    for line in matches[0].strip().splitlines():
++        match = re.fullmatch(r"'(scripts/[a-zA-Z0-9_-]+\.test\.ts)',", line.strip())
++        require(match and Path(match[1]).is_file(), "unrecognized or missing owner file")
++        paths.append(match[1])
++    require(len(paths) == len(set(paths)) and len(paths) >= len(PARTS), "bad owner list")
++    result = {part: [] for part in PARTS}
++    loads = dict.fromkeys(PARTS, 0)
++    weights = {p: WEIGHTS.get(Path(p).name.removesuffix("-native.test.ts"), 14) for p in paths}
++    for path in sorted(paths, key=lambda p: (-weights[p], p)):
++        part = min(PARTS, key=loads.get)
++        result[part].append(path)
++        loads[part] += weights[path]
++    return result
++
++
++def report(path):
++    data = path.read_bytes()
++    require(b"<!DOCTYPE" not in data.upper() and b"<!ENTITY" not in data.upper(), "unsafe XML")
++    root = ET.fromstring(data.decode("utf-8"))
++    require(root.tag == "testsuites" and len(root) > 0, "missing suites")
++    for node in [root, *root]:
++        cases = node.findall(".//testcase")
++        require(node is root or node.tag == "testsuite", "bad suite")
++        require(int(node.attrib["tests"]) == len(cases) > 0, "incomplete test count")
++        for status in ("errors", "failures"):
++            require(node.attrib[status] == "0", "failed suite")
++        require(not node.findall(".//failure") and not node.findall(".//error"), "failed case")
++        if node is not root:
++            require(len(node.findall("testcase")) == len(cases), "nested suite")
++            require(int(node.attrib["skipped"]) == len(node.findall(".//skipped")), "bad skip count")
++            for case in cases:
++                require(case.attrib["classname"] == node.attrib["name"] and case.attrib["name"], "bad identity")
++    return root
++
++
++def join(folder, groups):
++    require({p.name for p in folder.iterdir()} == set(groups) | {"browser"}, "wrong part set")
++    # The incident test switches phases. The owner run defers exactly the case
++    # actually exercised by the browser worker against its own fixture.
++    after = report(folder / "browser/rem002-business-incident-after-browser-junit.xml")
++    live = [(c.attrib["classname"], c.attrib["name"]) for c in after.iter("testcase")
++            if c.find("skipped") is None]
++    require(len(live) == 1 and live[0][0] == INCIDENT and live[0][1].startswith("post-browser "),
++            "post-browser execution missing")
++    result = ET.Element("testsuites", name="vitest tests", failures="0", errors="0")
++    for part, expected in groups.items():
++        root = report(folder / part / NATIVE)
++        require(sorted(s.attrib["name"] for s in root) == sorted(expected), "wrong owner partition")
++        result.extend(root)
++    cases = list(result.iter("testcase"))
++    deferred = [(c.attrib["classname"], c.attrib["name"]) for c in cases if c.find("skipped") is not None]
++    require(deferred == live, "unverified or unexpected skipped test")
++    elapsed = sum(float(s.attrib["time"]) for s in result)
++    require(math.isfinite(elapsed) and elapsed >= 0, "invalid duration")
++    result.set("time", str(elapsed))
++    result.set("tests", str(len(cases)))
++    # Preserve the individual redacted phase logs as well as the browser log.
++    for part in groups:
++        log = (folder / part / "rem002-clean-replay.log").read_bytes()
++        require(log, "missing owner log")
++        with (folder / "browser" / f"rem002-owners-{part}.log").open("xb") as target:
++            target.write(log)
++    with (folder / "browser" / NATIVE).open("xb") as target:
++        ET.ElementTree(result).write(target, encoding="utf-8", xml_declaration=True)
++
++
++if __name__ == "__main__":
++    groups = partition()
++    if sys.argv[1:] == ["join"]:
++        join(Path("parts"), groups)
++    elif len(sys.argv) == 2 and sys.argv[1] in groups:
++        print(*groups[sys.argv[1]], sep="\n")
++    else:
++        raise SystemExit("expected part number or join")

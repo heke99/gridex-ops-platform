@@ -1,0 +1,2467 @@
+diff --git a/__tests__/actor-overview-read-errors.test.ts b/__tests__/actor-overview-read-errors.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..000d3bc271b1a4453c9b68305376f932f077c2ee
+--- /dev/null
++++ b/__tests__/actor-overview-read-errors.test.ts
+@@ -0,0 +1,74 @@
++// Real actor readers and overview. Only the database port is synthetic.
++import { beforeEach, expect, it, vi } from 'vitest'
++import { readActorOverview } from '@/components/admin/ediel/ActorOverview'
++import { getActorTestingSummary, listWhiteLabelPlatformIdsForUser } from '@/lib/ediel/actorTesting'
++
++const port = vi.hoisted(() => ({ from: vi.fn() }))
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: port }))
++vi.mock('@/lib/tenant/scope', () => ({ isMissingRelationError: (error: {code?: string}) => error?.code === '42P01' }))
++vi.mock('@/components/admin/ediel/ActorTestingViews', () => ({}))
++
++const company = { id: 'a', name: 'Provbolag', status: 'active', white_label_platform_id: 'p' }
++const missing = { code: '42P01', message: 'table missing' }
++let failure: string
++let mode: 'error' | 'throw' | 'null' | 'truncated'
++beforeEach(() => {
++  failure = ''
++  mode = 'error'
++  port.from.mockImplementation((table: string) => {
++    let single = false, head = false
++    const read = () => {
++      const key = table + (head ? '/count' : '')
++      if (key === failure) {
++        if (mode === 'throw') throw missing
++        return { error: mode === 'error' ? missing : null, data: mode === 'truncated' ? [] : null,
++          count: mode === 'truncated' ? 1 : null }
++      }
++      const rows = table === 'companies' ? [company] :
++        table === 'white_label_platform_memberships' ? [{ white_label_platform_id: 'p' }] : []
++      return { data: single ? rows[0] : rows, count: rows.length, error: null }
++    }
++    const query = {
++      select: (_columns: string, options?: {head?: boolean}) => { head = Boolean(options?.head); return query },
++      eq: () => query, neq: () => query, order: () => query, limit: () => query, in: () => query,
++      maybeSingle: () => { single = true; return query },
++      then: (resolve: (value: unknown) => void) => resolve(read()),
++    }
++    return query
++  })
++})
++
++it('allows a verified zero and a company without tests', async () => {
++  expect(await listWhiteLabelPlatformIdsForUser('user', {strict:true})).toEqual(['p'])
++  const result = await readActorOverview({ platformIds: ['p'] })
++  expect(result.complete).toBe(true)
++  expect(result.rows[0]).toMatchObject({ company: {id:'a'}, totalPassed: 0 })
++  expect(await getActorTestingSummary('a', {strict:true})).toMatchObject({ totalPassed: 0 })
++})
++
++it.each(['companies', 'actor_test_results', 'ediel_actor_settings/count', 'ediel_route_profiles/count',
++  'ediel_brp_settings', 'ediel_route_profiles'])('does not present an unreadable %s as zero', async table => {
++  failure = table
++  for (mode of ['throw','error','null'] as const) {
++    expect(await readActorOverview({ platform: true })).toEqual({ complete: false, rows: [] })
++    if (failure !== 'companies') await expect(getActorTestingSummary('a', {strict:true})).rejects.toBeDefined()
++  }
++})
++
++it('never presents a partial list as a total', async () => {
++  mode = 'truncated'
++  for (failure of ['companies','actor_test_results']) {
++    expect(await readActorOverview({ platform: true })).toEqual({ complete: false, rows: [] })
++  }
++})
++
++it('does not treat a missing membership source as a verified empty selection', async () => {
++  failure = 'white_label_platform_memberships'
++  for (mode of ['throw','error','null','truncated'] as const) {
++    await expect(listWhiteLabelPlatformIdsForUser('user', { strict: true })).rejects.toBeDefined()
++  }
++})
++
++it('stops the overview if the selected platform and returned company do not match', async () => {
++  await expect(readActorOverview({ platformIds: ['other'] })).rejects.toThrow('actor_platform_scope_mismatch')
++})
+diff --git a/__tests__/admin-company-read-failures.test.ts b/__tests__/admin-company-read-failures.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..86251f8f47465d387f0c98fed9a2afff6c048669
+--- /dev/null
++++ b/__tests__/admin-company-read-failures.test.ts
+@@ -0,0 +1,190 @@
++import { renderToReadableStream } from 'react-dom/server'
++import type { ReactNode } from 'react'
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++
++const companyId = '24200000-0000-4000-8000-000000000001'
++const company = { id: companyId, name: 'Provbolag', status: 'active' }
++const admin = { userId: 'admin', email: 'admin@example.invalid', permissions: ['users.write'] }
++const internal = new Error('internt-provläsfel')
++const guard = vi.fn(async () => admin)
++const scope = vi.fn(async () => ({ companyId, isPlatformAdmin: false }))
++const members = vi.fn(async () => [])
++const legal = vi.fn(async () => null)
++const companyById = vi.fn(async () => company)
++const platformIds = vi.fn(async () => ['p1', 'p2'])
++const summaries = vi.fn(async ({ whiteLabelPlatformId }: { whiteLabelPlatformId: string }) => [{
++  company: { ...company, name: 'Bolag ' + whiteLabelPlatformId, id: whiteLabelPlatformId, white_label_platform_id: whiteLabelPlatformId },
++  goLiveBlockers: [], actorTestStatus: 'approved', productionReadiness: 'ready',
++}])
++const summary = vi.fn(async () => ({ company, actorTestStatus: 'approved', productionReadiness: 'ready' }))
++const analytics = {
++  getMonthlyMetric: vi.fn(async () => ({ total_customers: 127 })),
++  getCustomerGrowthSeries: vi.fn(async () => []),
++  getLatestForecastByBiddingZone: vi.fn(async () => []),
++  getLatestForecastByGridOwner: vi.fn(async () => []),
++  getDeviationRows: vi.fn(async () => []),
++}
++const runs = vi.fn(async (): Promise<{ data: unknown[] | null; error: Error | null }> => ({ data: [], error: null }))
++const outside = vi.fn(() => { throw Error('Nätet får inte användas') })
++
++vi.mock('server-only', () => ({}))
++vi.mock('@/lib/admin/guards', () => ({
++  requirePlatformAdminAccess: guard, requireAdminPageAccess: guard, requireAdminPageKeyAccess: guard,
++}))
++vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: scope }))
++vi.mock('@/lib/tenant/usageStats', () => ({ listTenantUsageStats: async () => [{ companyId, companyName: company.name }] }))
++vi.mock('@/lib/tenant/governance', () => ({
++  getCompanyById: companyById, getCompanyGovernanceSummary: async () => company, listCompanyUsersForGovernance: members,
++}))
++vi.mock('@/lib/contracts/canonical', () => ({ getTenantLegalProfile: legal }))
++vi.mock('@/lib/analytics/db', () => analytics)
++vi.mock('@/lib/ediel/actorTesting', () => ({
++  listWhiteLabelPlatformIdsForUser: platformIds, listActorTestingSummaries: summaries, getActorTestingSummary: summary,
++  getActorTestingStatusLabel: () => 'Godkänd testprofil', getProductionReadinessLabel: () => 'Redo',
++}))
++vi.mock('@/lib/supabase/service', () => ({
++  supabaseService: { from: (table: string) => {
++    expect(table).toBe('company_actor_test_runs')
++    const query = {
++      select: () => query, order: () => query, limit: runs,
++      eq: (key: string, value: string) => {
++        expect([key, value]).toEqual(['company_id', companyId])
++        return query
++      },
++    }
++    return query
++  } },
++}))
++const { default: Analytics } = await import('@/app/admin/platform/companies/[companyId]/analytics/page')
++const { default: Testing } = await import('@/app/admin/platform/companies/[companyId]/testing/page')
++const { default: Companies } = await import('@/app/admin/whitelabel/companies/page')
++const { default: Settings } = await import('@/app/admin/company-settings/page')
++const params = Promise.resolve({ companyId })
++
++beforeEach(() => {
++  vi.clearAllMocks()
++  vi.stubGlobal('fetch', outside)
++})
++afterEach(() => {
++  vi.unstubAllGlobals()
++  expect(outside).not.toHaveBeenCalled()
++})
++
++async function render(page: Promise<ReactNode>) {
++  const failures: unknown[] = []
++  const stream = await renderToReadableStream(await page, { onError: error => { failures.push(error) } })
++  await stream.allReady
++  const html = await new Response(stream).text()
++  expect(failures).toEqual([])
++  expect(html).not.toContain(internal.message)
++  return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
++}
++
++it.each([
++  ['getCustomerGrowthSeries', 'Kundtillväxten'],
++  ['getLatestForecastByBiddingZone', 'Områdesprognosen'],
++  ['getLatestForecastByGridOwner', 'Nätägarprognosen'],
++  ['getDeviationRows', 'Avvikelserna'],
++] as const)('behåller månadsmåtten när %s är oläsbar', async (key, label) => {
++  analytics[key].mockRejectedValueOnce(internal)
++  const text = await render(Analytics({ params }))
++  expect(text).toContain(label + ' kunde inte hämtas.')
++  expect(text).toContain('Kunder 127')
++  if (key === 'getDeviationRows') expect(text).not.toContain('Öppna avvikelser 0')
++})
++
++it('visar avvikelser men inga påhittade nollvärden vid fel på månadsmåtten', async () => {
++  analytics.getMonthlyMetric.mockRejectedValueOnce(internal)
++  const text = await render(Analytics({ params }))
++  expect(text).toContain('Månadsstatistiken kunde inte hämtas.')
++  expect(text).toContain('Öppna avvikelser 0')
++  expect(text).not.toMatch(/Kunder 0|0 saknade mätvärden/)
++})
++
++it('skiljer oläsbar körhistorik från inga testkörningar', async () => {
++  runs.mockResolvedValueOnce({ data: null, error: internal })
++  const text = await render(Testing({ params }))
++  expect(summary).toHaveBeenCalledWith(companyId, { strict: true })
++  expect(text).toContain('Körhistoriken kunde inte hämtas.')
++  expect(text).toContain('Godkänd testprofil')
++  expect(text).not.toContain('Inga separata testkörningar')
++  summary.mockRejectedValueOnce(internal)
++  const other = await render(Testing({ params }))
++  expect(other).toContain('Testprofil och produktionsstatus kunde inte hämtas.')
++  expect(other).toContain('Inga separata testkörningar')
++  expect(other).not.toMatch(/Ej startad|Godkänd testprofil/)
++})
++
++it('visar enbart belagda plattformsrader utan total eller falskt tomt besked', async () => {
++  summaries.mockRejectedValueOnce(internal)
++  const text = await render(Companies())
++  expect(platformIds).toHaveBeenCalledWith(admin.userId, { strict: true })
++  expect(text).toContain('Totalsiffrorna visas först')
++  expect(text).toContain('Bolag p2')
++  expect(text).not.toContain('Bolag p1')
++  expect(text).not.toContain('Aktörstest godkänt')
++  expect(summaries.mock.calls.map(([arg]) => arg)).toEqual([
++    { scope: 'whitelabel', strict: true, whiteLabelPlatformId: 'p1' }, { scope: 'whitelabel', strict: true, whiteLabelPlatformId: 'p2' },
++  ])
++  summaries.mockRejectedValueOnce(internal).mockRejectedValueOnce(internal)
++  const missing = await render(Companies())
++  expect(missing).toContain('Totalsiffrorna visas först')
++  expect(missing).not.toMatch(/Bolag fel|Inga bolag hittades/)
++  const complete = await render(Companies())
++  expect(complete).toContain('Aktörstest godkänt 2')
++  expect(complete).toContain('Bolag p1')
++  expect(complete).toContain('Bolag p2')
++})
++
++it('öppnar inte bolagslistor när mandaten inte kan läsas', async () => {
++  platformIds.mockRejectedValueOnce(internal)
++  await expect(Companies()).rejects.toBe(internal)
++  expect(summaries).not.toHaveBeenCalled()
++})
++
++it('döljer inbjudan och roller när användarlistan saknas', async () => {
++  members.mockRejectedValueOnce(internal)
++  const text = await render(Settings())
++  expect(text).toContain('Användarlistan kunde inte hämtas.')
++  expect(text).not.toMatch(/Bjud in användare|Ingen användare är kopplad/)
++  expect(text).toContain('Granskningsuppgifter')
++})
++
++it('spärrar ändring av bolagsuppgifter vid oläst juridisk profil', async () => {
++  legal.mockRejectedValueOnce(internal)
++  const text = await render(Settings())
++  expect(text).toContain('Den juridiska profilen kunde inte hämtas.')
++  expect(text).not.toMatch(/Spara bolagsuppgifter|Granskningsuppgifter/)
++  expect(text).toContain('Bolagets användare och roller')
++  expect(text).toContain('Ingen användare är kopplad')
++})
++
++it('läser inga bolagsuppgifter efter nekad åtkomst eller oklar avgränsning', async () => {
++  guard.mockRejectedValueOnce(internal)
++  await expect(Analytics({ params })).rejects.toBe(internal)
++  expect(analytics.getMonthlyMetric).not.toHaveBeenCalled()
++  scope.mockRejectedValueOnce(internal)
++  await expect(Settings()).rejects.toBe(internal)
++  expect(companyById).not.toHaveBeenCalled()
++  expect(legal).not.toHaveBeenCalled()
++  expect(members).not.toHaveBeenCalled()
++})
++
++it('stoppar hela sidan vid fel bolag eller plattform även om andra rader går att läsa', async () => {
++  summaries.mockResolvedValueOnce(await summaries({ whiteLabelPlatformId: 'fel' }))
++  await expect(Companies()).rejects.toThrow('actor_platform_scope_mismatch')
++  summary.mockResolvedValueOnce({ company: { ...company, id: 'fel' }, actorTestStatus: 'approved', productionReadiness: 'ready' })
++  await expect(Testing({ params })).rejects.toThrow('actor_company_scope_mismatch')
++  runs.mockResolvedValueOnce({ data: [{ company_id: 'fel' }], error: null })
++  await expect(Testing({ params })).rejects.toThrow('actor_company_scope_mismatch')
++})
++
++it.each([{ status: 403 }, { code: '42501' }, { code: 'PGRST301' }])('stoppar även vid sen nekad behörighet %o', async denial => {
++  const error = Object.assign(new Error('Åtkomst nekad'), denial)
++  summaries.mockRejectedValueOnce(error)
++  await expect(Companies()).rejects.toBe(error)
++  summary.mockRejectedValueOnce(error)
++  await expect(Testing({ params })).rejects.toBe(error)
++  runs.mockResolvedValueOnce({ data: null, error })
++  await expect(Testing({ params })).rejects.toBe(error)
++})
+diff --git a/__tests__/admin-display-read-failures.test.ts b/__tests__/admin-display-read-failures.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..ff9ddee491170b455b707a338adf5961cb13fecb
+--- /dev/null
++++ b/__tests__/admin-display-read-failures.test.ts
+@@ -0,0 +1,214 @@
++import { renderToReadableStream } from 'react-dom/server'
++import type { ReactNode } from 'react'
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++import { createFakeSupabase } from './helpers/supabaseMock'
++
++// Kör sidornas egna läsningar och rendering. Alla data, även felen, är lokala.
++const companyId = '24200000-0000-4000-8000-000000000001'
++const customerId = '24200000-0000-4000-8000-000000000002'
++const admin = {
++  userId: '24200000-0000-4000-8000-000000000003', email: 'admin@example.invalid',
++  companyId, roles: ['super_admin'], isPlatformAdmin: true,
++  permissions: ['communication.read', 'communication.write', 'customers.read', 'contracts.read'],
++}
++const customer = { id: customerId, company_id: companyId, customer_type: 'private', full_name: 'Provkund', status: 'active' }
++const failures: Record<string, { code: string, message: string }> = {}
++const tables = {
++  customers: [customer], companies: [{ id: companyId, name: 'Provbolag', status: 'active', is_active: true }],
++  communication_logs: [] as Record<string, unknown>[],
++}
++const { client, calls } = createFakeSupabase({ tables, errorsByTable: failures })
++const db = {
++  auth: { getUser: async () => ({ data: { user: { id: admin.userId, email: admin.email } }, error: null }) },
++  from(table: string) {
++    const query = client.from(table)
++    return Object.assign(query, {
++      single: () => query.maybeSingle(),
++      range: (start: number, end: number) => query.limit(end + 1 - start),
++      neq: () => query, not: () => query, gte: () => query, lte: () => query,
++    })
++  },
++  rpc: vi.fn((name: string) => {
++    const reads: Record<string, unknown> = {
++      gridex_admin_operations_contacts_v1: { contacts: [], differentInTest: false },
++      gridex_customer_portfolio_summary: [],
++      ediel_read_customer_vat_statuses_v1: [],
++      ediel_self_billing_card_v1: { statements: [], documents: [], responses: [] },
++      ediel_production_customer_balance_v1: {
++        companyId, customerId, balanceOre: '0', availableOre: '0', history: [], payouts: [], warnings: [],
++      },
++      ediel_production_without_invoice_v1: [],
++      ediel_read_self_billing_v1: { settings: null, agreement: null, series: null },
++      ediel_read_compensation_settings_v1: null,
++      ediel_read_production_settings_v1: {
++        today: '2026-12-29', open: false, decisions: [], terms: {}, offerGaps: [],
++        supplyStartGaps: [], shutdown: { counts: {}, missingFlows: [] },
++      },
++    }
++    if (!Object.hasOwn(reads, name)) throw Error('Oväntad databasfunktion ' + name)
++    return { data: reads[name], error: null }
++  }),
++}
++const protectedAccess = vi.fn(async () => 'allowed')
++const outside = vi.fn(() => { throw Error('Externa anrop är inte tillåtna') })
++vi.mock('server-only', () => ({}))
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: db }))
++vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => db }))
++vi.mock('@/lib/admin/guards', () => ({
++  requirePlatformAdminAccess: async () => admin,
++  requireAdminPageAccess: async () => admin,
++  isPlatformAdminContext: () => admin.isPlatformAdmin,
++}))
++vi.mock('@/lib/customers/protectedIdentity', async original => ({
++  ...await original<object>(), protectedCustomerAccess: protectedAccess,
++}))
++vi.mock('@/lib/tenant/scope', async original => ({
++  ...await original<object>(), assertUserCanOperateCompany: async () => companyId,
++}))
++vi.mock('@/lib/ediel/intent/dispatchState', () => ({ resolveEdielDispatchState: async () => null }))
++vi.mock('@/lib/customer-operations/manualRequestSummary', () => ({ listManualGridOwnerRequestSummaries: async () => [] }))
++vi.mock('@/components/admin/customers/CustomerWorkspaceNav', () => ({ default: () => null }))
++
++const { default: CompanyDetailPage } = await import('@/app/admin/companies/[id]/page')
++const { CustomerAdminDetailPage } = await import('@/app/admin/customers/[id]/page.part-4')
++
++beforeEach(() => {
++  vi.stubGlobal('fetch', outside)
++  admin.isPlatformAdmin = true
++  for (const key of Object.keys(failures)) delete failures[key]
++  tables.communication_logs.length = 0
++  calls.length = 0
++  db.rpc.mockClear()
++  protectedAccess.mockClear()
++})
++afterEach(() => {
++  vi.unstubAllGlobals()
++  expect(outside).not.toHaveBeenCalled()
++  expect(calls.filter(call => call.operation !== 'select')).toEqual([])
++  expect(db.rpc.mock.results.filter(result => result.type === 'throw')).toEqual([])
++})
++
++const fail = (table: string, code = 'XX000') => {
++  failures[table] = { code, message: 'internt-provläsfel' }
++}
++async function render(page: Promise<ReactNode>) {
++  const errors: unknown[] = []
++  const stream = await renderToReadableStream(await page, { onError: error => { errors.push(error) } })
++  await stream.allReady
++  const html = await new Response(stream).text()
++  expect(errors).toEqual([])
++  expect(html).not.toContain('internt-provläsfel')
++  return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
++}
++function companyCard() {
++  return render(CompanyDetailPage({ params: Promise.resolve({ id: companyId }) }))
++}
++function customerCard(tab: string) {
++  return render(CustomerAdminDetailPage({ params: Promise.resolve({ id: customerId }), searchParams: Promise.resolve({ tab }) }))
++}
++
++it('visar bolagskortet och övrig statistik när utskick och en räknare inte kan läsas', async () => {
++  fail('communication_logs', 'PGRST205')
++  fail('customer_operation_tasks')
++  const text = await companyCard()
++  expect(text).toContain('Bolagsöversikt · Provbolag')
++  expect(text).toContain('Senaste utskick kunde inte hämtas.')
++  expect(text).not.toContain('Inga utskick loggade ännu.')
++  expect(text).toContain('Öppna ånger Kunde inte hämtas')
++  expect(text).toContain('E-post köad 0')
++}, 30000)
++
++it.each([
++  ['communication', 'communication_logs', 'Kommunikationshistoriken kunde inte hämtas.', 'Ingen kommunikation loggad ännu.'],
++  ['audit', 'audit_logs', 'Senaste ändringar kunde inte hämtas.', 'Inga audit-händelser hittades ännu.'],
++  ['analytics', 'customer_monthly_metrics', 'Statistiken kunde inte hämtas.', 'Prognos denna månad'],
++  ['legal-readiness', 'customer_ops_timeline_v', 'Kundhistoriken kunde inte hämtas.', 'Ingen tidslinje hittades ännu.'],
++])('behåller kundkortet när fliken %s har ett läsfel', async (tab, table, alert, empty) => {
++  fail(table, '42P01')
++  const text = await customerCard(tab)
++  expect(text).toContain('Kundkort')
++  expect(text).toContain(alert)
++  expect(text).not.toContain(empty)
++  expect(text).not.toContain('Skicka om')
++}, 30000)
++
++it('skiljer ett lyckat tomt svar från ett fel och läser bara vald flik', async () => {
++  const text = await customerCard('communication')
++  expect(text).toContain('Ingen kommunikation loggad ännu.')
++  expect(text).not.toContain('Kommunikationshistoriken kunde inte hämtas.')
++  expect(calls.map(call => call.table)).not.toContain('audit_logs')
++  expect(calls.map(call => call.table)).not.toContain('customer_monthly_metrics')
++}, 30000)
++
++it('visar övriga ändringar när kommunikationen saknas på den tekniska fliken', async () => {
++  fail('communication_logs')
++  const text = await customerCard('technical-details')
++  expect(text).toContain('Kommunikationshistoriken kunde inte hämtas.')
++  expect(text).toContain('Inga audit-händelser hittades ännu.')
++  expect(text).not.toContain('Ingen kommunikation loggad ännu.')
++}, 30000)
++
++it('läser bara det valda bolagets och kundens meddelanden', async () => {
++  admin.isPlatformAdmin = false
++  const log = { company_id: companyId, customer_id: customerId, status: 'sent', created_at: '2026-12-01T10:00:00Z' }
++  tables.communication_logs.push(
++    { ...log, id: 'a', subject: 'Eget utskick' },
++    { ...log, id: 'b', company_id: admin.userId, subject: 'Fel bolag' },
++    { ...log, id: 'c', customer_id: admin.userId, subject: 'Fel kund' },
++  )
++  const text = await customerCard('communication')
++  expect(text).toContain('Eget utskick')
++  expect(text).not.toMatch(/Fel bolag|Fel kund/)
++}, 30000)
++
++it('läser inga kunduppgifter om kundskyddet nekar', async () => {
++  admin.isPlatformAdmin = false
++  protectedAccess.mockResolvedValueOnce('denied')
++  const text = await customerCard('communication')
++  expect(text).toContain('Kundkortet är begränsat')
++  expect(calls).toEqual([])
++}, 30000)
++
++it('håller kvar stoppet när kontaktuppgifterna inte kan läsas', async () => {
++  fail('customer_contacts')
++  await expect(customerCard('communication')).rejects.toMatchObject(failures.customer_contacts)
++}, 30000)
++
++it.each([
++  ['company_email_templates', 'E-postmallarna', 'Återställ standardmall'],
++  ['company_email_dns_records', 'DNS-posterna', 'Inga DNS-poster'],
++  ['email_event_rules', 'Reglerna för automatiska utskick', '5. Automatiska utskick'],
++])('visar loggen men inga ersättningsvärden för oläst %s', async (table, label, hidden) => {
++  fail(table, 'PGRST205')
++  const text = await companyCard()
++  expect(text).toContain(label + ' kunde inte hämtas.')
++  expect(text).not.toContain(hidden)
++  expect(text).not.toContain('Skicka testmail')
++  expect(text).toContain('Inga utskick loggade ännu.')
++}, 30000)
++
++it('visar övriga avsnitt när webhooks och antal fakturakopplingar saknas', async () => {
++  fail('webhook_subscriptions')
++  fail('billing_partner_customers')
++  const text = await companyCard()
++  expect(text).toContain('Webhook-prenumerationerna kunde inte hämtas.')
++  expect(text).toContain('Antalet fakturakopplingar kunde inte hämtas.')
++  expect(text).toContain('Återställ standardmall')
++  expect(text).toContain('Inga utskick loggade ännu.')
++}, 30000)
++
++it.each(['external_contract_intakes', 'website_customer_applications', 'billing_partner_customers'])(
++  'visar aldrig ofullständiga partnerkopplingar om %s är oläsbar', async table => {
++    fail(table, '42P01')
++    const text = await customerCard('technical-details')
++    expect(text).toContain('API- och partnerkopplingarna kunde inte hämtas.')
++    expect(text).not.toContain('Externa referenser')
++    expect(text).toContain('Ingen kommunikation loggad ännu.')
++  }, 30000)
++
++it('visar kunduppgifterna även om faktureringshistoriken är oläsbar', async () => {
++  fail('customer_billing_profile_revisions')
++  const text = await customerCard('profile')
++  expect(text).toContain('Faktureringshistoriken kunde inte hämtas.')
++  expect(text).toContain('Kunduppgifter')
++}, 30000)
+diff --git a/__tests__/go-live-read-panels.test.ts b/__tests__/go-live-read-panels.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..1a8ccdbdc6e689891fcfed60a4140cede4b1c806
+--- /dev/null
++++ b/__tests__/go-live-read-panels.test.ts
+@@ -0,0 +1,136 @@
++import { createElement } from 'react'
++import { renderToStaticMarkup } from 'react-dom/server'
++import { beforeEach, expect, it, vi } from 'vitest'
++import platform from '@/app/admin/platform/go-live/page'
++import actors from '@/app/admin/platform/actor-testing/page'
++import whiteLabel from '@/app/admin/whitelabel/go-live/page'
++import tenantActors from '@/app/admin/whitelabel/actor-testing/page'
++import wizard from '@/app/admin/platform/go-live/[companyId]/route-wizard/page'
++
++const db = vi.hoisted(() => ({
++  guard: vi.fn(), grants: vi.fn(), actors: vi.fn(), setup: vi.fn(), overview: vi.fn(),
++  company: vi.fn(), runs: vi.fn(),
++}))
++vi.mock('@/lib/admin/guards', () => ({ requireAdminPageAccess: db.guard, requirePlatformAdminAccess: db.guard }))
++vi.mock('@/lib/ediel/actorTesting', () => ({
++  listWhiteLabelPlatformIdsForUser: db.grants, listActorTestingSummaries: db.actors,
++}))
++vi.mock('@/lib/ediel/platformGoLive', () => ({
++  getCompanyGoLiveSetupSummary: db.setup, listPlatformGoLiveSetupSummaries: db.overview,
++}))
++vi.mock('@/lib/supabase/service', () => ({
++  supabaseService: { from: (name: string) => {
++    if (name !== 'companies' && name !== 'production_route_wizard_runs') throw new Error('unexpected_table')
++    return {
++      select: () => ({ eq: (key: string, value: string) => {
++        if (value !== 'a' || key !== (name === 'companies' ? 'id' : 'company_id')) throw new Error('wrong_scope')
++        return { maybeSingle: db.company, order: () => ({ limit: db.runs }) }
++      } }),
++    }
++  } },
++}))
++vi.mock('@/app/admin/platform/go-live/[companyId]/route-wizard/actions', () => ({
++  createProductionRouteFromWizardAction: vi.fn(),
++}))
++vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
++vi.mock('@/components/admin/ediel/GoLiveSetupViews', () => ({ GoLiveSetupOverview: () => 'Driftöversikt' }))
++vi.mock('@/components/admin/ediel/ActorTestingViews', () => ({
++  ActorTestingStats: () => 'Fullständig statistik',
++  ActorTestingCompanyTable: ({ summaries }: { summaries: { company: { name: string } }[] }) =>
++    createElement('table', { title: summaries.map(row => row.company.name).join(' ') }),
++}))
++
++const failed = new Error('internal_query_detail')
++const actor = (id: string) => ({ company: { name: 'Bolag-' + id, white_label_platform_id: id } })
++const route = async () => renderToStaticMarkup(await wizard({ params: Promise.resolve({ companyId: 'a' }) }))
++
++beforeEach(() => {
++  vi.resetAllMocks()
++  db.guard.mockResolvedValue({ userId: 'admin' })
++  db.grants.mockResolvedValue(['a', 'b'])
++  db.actors.mockResolvedValue([actor('a')])
++  db.setup.mockResolvedValue({ companyId: 'a', readErrors: [] })
++  db.overview.mockResolvedValue([])
++  db.company.mockResolvedValue({ data: { id: 'a', name: 'Bolag-a' } })
++  db.runs.mockResolvedValue({ data: [] })
++})
++
++it('visar teststatus även om driftöversikten inte kan läsas', async () => {
++  db.overview.mockRejectedValue(failed)
++  const html = renderToStaticMarkup(await platform())
++  expect(html).toContain('driftstart kunde inte läsas')
++  expect(html).toContain('Bolag-a')
++  expect(html).not.toContain('internal_query_detail')
++})
++
++it('behåller driftöversikten utan att visa olästa testresultat som noll', async () => {
++  db.actors.mockRejectedValue(failed)
++  expect(renderToStaticMarkup(await platform())).toContain('Driftöversikt')
++  for (const page of [platform, actors]) {
++    const html = renderToStaticMarkup(await page())
++    expect(html).toContain('aktörstester kunde inte läsas')
++    expect(html).not.toMatch(/Fullständig statistik|<table|internal_query_detail/)
++  }
++})
++
++for (const page of [whiteLabel, tenantActors]) {
++  it(page.name + ' behåller endast lästa, behöriga bolag utan total vid bortfall', async () => {
++    db.actors.mockResolvedValueOnce([actor('a')]).mockRejectedValueOnce(failed)
++    const html = renderToStaticMarkup(await page())
++    expect(html).toContain('Bolag-a')
++    expect(html).toContain('aktörstester kunde inte läsas')
++    expect(html).not.toMatch(/Fullständig statistik|Bolag-b|internal_query_detail/)
++    expect(db.actors.mock.calls).toEqual(['a', 'b'].map(id => [{ scope: 'whitelabel', whiteLabelPlatformId: id, strict: true }]))
++  })
++  it(page.name + ' stoppar vid okänt eller felaktigt mandat', async () => {
++    db.grants.mockRejectedValueOnce(failed).mockResolvedValueOnce([''])
++    await expect(page()).rejects.toThrow(failed)
++    await expect(page()).rejects.toThrow('actor_platform_scope_missing')
++    expect(db.actors).not.toHaveBeenCalled()
++    await expect(page()).rejects.toThrow('actor_platform_scope_mismatch')
++  })
++}
++
++it('stoppar varje sida före läsning om behörighet inte kan bekräftas', async () => {
++  db.guard.mockRejectedValue(failed)
++  for (const page of [platform, actors, whiteLabel, tenantActors, route]) await expect(page()).rejects.toThrow(failed)
++  for (const read of [db.actors, db.grants, db.overview, db.company, db.runs, db.setup]) expect(read).not.toHaveBeenCalled()
++})
++
++it('visar historikfel separat från tom historik', async () => {
++  db.runs.mockRejectedValueOnce(failed).mockResolvedValueOnce({ data: [], error: failed }).mockResolvedValueOnce({ data: null })
++  for (let i = 0; i < 3; i++) {
++    const html = await route()
++    expect(html).toContain('Tidigare åtgärder kunde inte läsas')
++    expect(html).not.toMatch(/Ingen production route|internal_query_detail/)
++  }
++  expect(await route()).toContain('Ingen production route har skapats ännu')
++})
++
++it('utan läsbart beslutsunderlag döljs formuläret medan historiken finns kvar', async () => {
++  db.setup.mockRejectedValueOnce(failed).mockResolvedValueOnce(null)
++    .mockResolvedValueOnce({ companyId: 'a', readErrors: ['routes'] })
++  for (let i = 0; i < 3; i++) {
++    const html = await route()
++    expect(html).toContain('Bolagets driftuppgifter kunde inte läsas')
++    expect(html).toContain('Senaste åtgärder')
++    expect(html).not.toMatch(/<form|internal_query_detail/)
++  }
++  expect(await route()).toContain('Skapa valda production routes')
++})
++
++it('stänger hela guiden vid fel bolag eller okänd bolagsidentitet', async () => {
++  db.company.mockResolvedValueOnce({ error: failed }).mockResolvedValueOnce({ data: { id: 'b' } })
++  await expect(route()).rejects.toThrow(failed)
++  await expect(route()).rejects.toThrow('route_wizard_company_mismatch')
++  db.setup.mockResolvedValueOnce({ companyId: 'b' })
++  await expect(route()).rejects.toThrow('route_wizard_company_mismatch')
++})
++
++it('propagerar nekat mandat även efter sidans första behörighetskontroll', async () => {
++  const denial = { code: '42501' }
++  db.actors.mockRejectedValueOnce(denial)
++  await expect(whiteLabel()).rejects.toEqual(denial)
++  db.overview.mockRejectedValueOnce(denial)
++  await expect(platform()).rejects.toEqual(denial)
++})
+diff --git a/app/admin/companies/[id]/page.tsx b/app/admin/companies/[id]/page.tsx
+index d8cb3c333f0a0fb2387cac1801beca18f4bcf52e..9413a22fba9bf29e20d75b114fa6f084b53fa5af 100644
+--- a/app/admin/companies/[id]/page.tsx
++++ b/app/admin/companies/[id]/page.tsx
+@@ -4,6 +4,7 @@ import Link from 'next/link'
+ import { OperationsContact } from '@/components/admin/companies/OperationsContact'
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
++import { readResult } from '@/lib/read-models/readResult'
+ import { supabaseService } from '@/lib/supabase/service'
+ import {
+   getCompanyById,
+@@ -267,7 +268,8 @@ async function safeCompanyCount(
+     }
+     const { count, error } = await query
+     if (error) return { ok: false as const, errorCode: error.code ?? 'count_failed' }
+-    return { ok: true as const, count: count ?? 0 }
++    if (count === null) return { ok: false as const, errorCode: 'count_missing' }
++    return { ok: true as const, count }
+   } catch (error) {
+     return {
+       ok: false as const,
+@@ -343,7 +345,8 @@ async function getCompanyBillingPartnerCount(companyId: string): Promise<number>
+     .eq('company_id', companyId)
+ 
+   if (error) throw error
+-  return count ?? 0
++  if (count === null || !Number.isSafeInteger(count) || count < 0) throw new Error('company_billing_count_unavailable')
++  return count
+ }
+ 
+ function ActionBanner({ success, error }: { success?: string; error?: string }) {
+@@ -1126,6 +1129,18 @@ function statusTone(status: string | null | undefined) {
+   return 'border-slate-200 bg-slate-50 text-slate-700'
+ }
+ 
++async function readCompanyDisplay<T>(source: string, load: () => Promise<T>): Promise<T | null> {
++  const result = await readResult(load, {
++    definitionVersion: `company_card_${source}_v1`,
++    errorCode: 'COMPANY_DISPLAY_UNAVAILABLE',
++  })
++  return result.kind === 'ready' ? result.data : null
++}
++
++function CompanyReadError({ label }: { label: string }) {
++  return <p role="alert" className="rounded-2xl bg-amber-50 p-4 text-amber-900">{label} kunde inte hämtas. Läs in sidan igen.</p>
++}
++
+ function CompanyEmailSection({
+   company,
+   settings,
+@@ -1137,15 +1152,16 @@ function CompanyEmailSection({
+ }: {
+   company: GovernanceCompany
+   settings: CompanyEmailSettings | null
+-  dnsRecords: CompanyEmailDnsRecord[]
+-  eventRules: EmailEventRule[]
+-  templates: CompanyEmailTemplate[]
+-  logs: CommunicationLog[]
++  dnsRecords: CompanyEmailDnsRecord[] | null
++  eventRules: EmailEventRule[] | null
++  templates: CompanyEmailTemplate[] | null
++  logs: CommunicationLog[] | null
+   effectiveSender: Awaited<ReturnType<typeof getEffectiveSender>> | null
+ }) {
+-  const rulesByEvent = new Map(eventRules.map((rule) => [rule.event_key, rule]))
+-  const templatesByKey = new Map(templates.map((template) => [template.template_key, template]))
+-  const latestDnsCheck = dnsRecords.map((record) => record.last_checked_at).filter(Boolean).sort().at(-1)
++  const emailComplete = dnsRecords !== null && eventRules !== null && templates !== null
++  const rulesByEvent = new Map(eventRules?.map((rule) => [rule.event_key, rule]))
++  const templatesByKey = new Map(templates?.map((template) => [template.template_key, template]))
++  const latestDnsCheck = dnsRecords?.map((record) => record.last_checked_at).filter(Boolean).sort().at(-1)
+   const settingStatus = settings?.verification_status ?? 'not_started'
+   const notes = readinessNotes(settings?.readiness_notes)
+ 
+@@ -1188,6 +1204,7 @@ function CompanyEmailSection({
+         </form>
+       </section>
+ 
++      {dnsRecords === null ? <CompanyReadError label="DNS-posterna" /> : (
+       <section id="email-domänverifiering" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+         <h3 className="text-lg font-black text-slate-950">2. Domänverifiering</h3>
+         <div className="mt-4 grid gap-3 text-sm font-semibold text-slate-700 md:grid-cols-3">
+@@ -1214,10 +1231,12 @@ function CompanyEmailSection({
+         <div className="mt-4 flex flex-wrap gap-3">
+           <form action={startCompanyDomainVerificationAction}><input type="hidden" name="company_id" value={company.id} /><button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white hover:bg-emerald-800">Starta verifiering</button></form>
+           <form action={checkCompanyDomainVerificationAction}><input type="hidden" name="company_id" value={company.id} /><button className="rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-black text-slate-800 hover:bg-slate-50">Kontrollera DNS</button></form>
+-          <form action={seedDefaultCompanyEmailAction}><input type="hidden" name="company_id" value={company.id} /><button className="rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-black text-slate-800 hover:bg-slate-50">Skapa standardmallar</button></form>
++          {emailComplete ? <form action={seedDefaultCompanyEmailAction}><input type="hidden" name="company_id" value={company.id} /><button className="rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-black text-slate-800 hover:bg-slate-50">Skapa standardmallar</button></form> : null}
+         </div>
+       </section>
++      )}
+ 
++      {dnsRecords !== null ? (
+       <section id="email-dns-poster" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+         <div className="flex flex-wrap items-center justify-between gap-3">
+           <h3 className="text-lg font-black text-slate-950">3. DNS-poster</h3>
+@@ -1235,17 +1254,19 @@ function CompanyEmailSection({
+           </table>
+         </div>
+       </section>
++      ) : null}
+ 
+       <section id="email-testmail" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+         <h3 className="text-lg font-black text-slate-950">4. Testmail</h3>
+         {effectiveSender?.mode === 'fallback' ? <p className="mt-2 text-sm font-semibold text-amber-900">Testmail skickas via plattformens fallback-avsändare eftersom bolagets domän inte är verifierad.</p> : null}
+-        <form action={sendCompanyTestEmailAction} className="mt-4 flex flex-wrap gap-3">
++        {emailComplete ? <form action={sendCompanyTestEmailAction} className="mt-4 flex flex-wrap gap-3">
+           <input type="hidden" name="company_id" value={company.id} />
+           <input name="to" type="email" required placeholder="redacted-67fc2cf3@example.invalid" className="min-w-72 rounded-2xl border border-slate-300 px-4 py-3" />
+           <button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white hover:bg-emerald-800">Skicka testmail</button>
+-        </form>
++        </form> : <p className="mt-4 text-amber-900">Testmail är spärrat tills alla e-postuppgifter har lästs.</p>}
+       </section>
+ 
++      {eventRules === null ? <CompanyReadError label="Reglerna för automatiska utskick" /> : (
+       <section id="email-automatiska-utskick" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+         <h3 className="text-lg font-black text-slate-950">5. Automatiska utskick</h3>
+         <div className="mt-4 grid gap-3 md:grid-cols-2">
+@@ -1262,7 +1283,9 @@ function CompanyEmailSection({
+           })}
+         </div>
+       </section>
++      )}
+ 
++      {templates === null ? <CompanyReadError label="E-postmallarna" /> : (
+       <section id="email-mailmallar" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+         <h3 className="text-lg font-black text-slate-950">6. Mailmallar</h3>
+         <p className="mt-2 text-xs font-semibold text-slate-600">Variabler: {EMAIL_TEMPLATE_VARIABLES.map((key) => `{{${key}}}`).join(', ')}</p>
+@@ -1292,9 +1315,13 @@ function CompanyEmailSection({
+           })}
+         </div>
+       </section>
++      )}
+ 
+       <section id="email-senaste-utskick" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+         <h3 className="text-lg font-black text-slate-950">7. Senaste utskick</h3>
++        {logs === null ? (
++          <p role="alert" className="mt-4 text-amber-900">Senaste utskick kunde inte hämtas. Läs in sidan igen.</p>
++        ) : (
+         <div className="mt-4 overflow-x-auto rounded-2xl border border-slate-200">
+           <table className="min-w-full text-sm">
+             <thead className="bg-slate-50 text-left text-xs uppercase tracking-[0.14em] text-slate-600"><tr><th className="px-4 py-3">Datum</th><th className="px-4 py-3">Kund</th><th className="px-4 py-3">Typ</th><th className="px-4 py-3">Mottagare</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Felorsak</th></tr></thead>
+@@ -1304,6 +1331,7 @@ function CompanyEmailSection({
+             </tbody>
+           </table>
+         </div>
++        )}
+         <p className="mt-3 text-sm font-semibold text-slate-600">Visa all kommunikation</p>
+       </section>
+     </section>
+@@ -1347,12 +1375,12 @@ export default async function CompanyDetailPage({
+     company,
+     actorSummary,
+     edielConfig,
+-    operationalStats,
++    statsResult,
+     companyEmailSettings,
+     companyDnsRecords,
+     companyEmailEventRules,
+     companyEmailTemplates,
+-    companyCommunicationLogs,
++    logsResult,
+     effectiveSender,
+     companyApiClientsResult,
+     companyWebhookSubscriptions,
+@@ -1369,16 +1397,20 @@ export default async function CompanyDetailPage({
+     getCompanyGovernanceSummary(row),
+     getActorTestingSummary(row.id),
+     getCompanyActorConfiguration(row.id),
+-    getCompanyOperationalStats(row.id),
++    readResult(() => getCompanyOperationalStats(row.id), {
++      definitionVersion: 'company_statistics_v1', errorCode: 'COMPANY_STATISTICS_UNAVAILABLE',
++    }),
+     emailSettings,
+-    getCompanyDnsRecords(row.id),
+-    getEmailEventRules(row.id),
+-    getCompanyEmailTemplates(row.id),
+-    getCompanyCommunicationLogs(row.id, { limit: 12 }),
++    readCompanyDisplay('dns', () => getCompanyDnsRecords(row.id, true)),
++    readCompanyDisplay('email_events', () => getEmailEventRules(row.id, true)),
++    readCompanyDisplay('email_templates', () => getCompanyEmailTemplates(row.id, true)),
++    readResult(() => getCompanyCommunicationLogs(row.id, { limit: 12 }), {
++      definitionVersion: 'company_communication_v1', errorCode: 'COMPANY_COMMUNICATION_UNAVAILABLE',
++    }),
+     senderDisabled ? null : getEffectiveSender(row.id),
+     getCompanyApiClients(row.id),
+-    listWebhookSubscriptions({ companyId: row.id, limit: 50 }),
+-    getCompanyBillingPartnerCount(row.id),
++    readCompanyDisplay('webhooks', () => listWebhookSubscriptions({ companyId: row.id, limit: 50, strict: true })),
++    readCompanyDisplay('billing_count', () => getCompanyBillingPartnerCount(row.id)),
+     listCompanyLegalTextVersions(row.id),
+     getTenantWebsiteReadiness(row.id),
+     getTenantLegalDefaultStatus(row.id),
+@@ -1388,6 +1420,7 @@ export default async function CompanyDetailPage({
+     getCanonicalTenantContractReadiness(row.id),
+     getTenantLegalProfile(row.id),
+   ])
++  const operationalStats = statsResult.kind === 'ready' ? statsResult.data : null
+   const companyApiClients = companyApiClientsResult.ok ? companyApiClientsResult.data : []
+   const tenantIntakeTracking = tenantIntakeTrackingResult.ok ? tenantIntakeTrackingResult.data : null
+   const tenantEventMailReadiness = tenantEventMailReadinessResult.ok ? tenantEventMailReadinessResult.data : null
+@@ -1408,7 +1441,8 @@ export default async function CompanyDetailPage({
+ 
+   const status = normalizeCompanyStatus(company.status)
+   const copy = getCompanyStatusCopy(status)
+-  const tenantReadiness = effectiveSender ? computeTenantReadiness({
++  const tenantReadiness = effectiveSender && companyApiClientsResult.ok && companyWebhookSubscriptions
++    && companyDnsRecords && companyEmailTemplates && companyEmailEventRules && billingPartnerCount !== null ? computeTenantReadiness({
+     apiClients: companyApiClients,
+     webhooks: companyWebhookSubscriptions,
+     emailSettings: companyEmailSettings,
+@@ -1543,6 +1577,9 @@ export default async function CompanyDetailPage({
+         <section id="company-statistics" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+           <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-900">Statistik</p>
+           <h2 className="mt-2 text-xl font-black text-slate-950">Kunder, driftuppgifter och utskick denna månad</h2>
++          {operationalStats === null ? (
++            <p role="alert" className="mt-4 text-amber-900">Statistiken kunde inte hämtas. Läs in sidan igen.</p>
++          ) : (
+           <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
+             <StatCard label="Nya kunder" value={operationalStats.newCustomersThisMonth} />
+             <StatCard label="Lämnat/avslutade" value={operationalStats.closedCustomersThisMonth} />
+@@ -1551,6 +1588,7 @@ export default async function CompanyDetailPage({
+             <StatCard label="E-post misslyckad" value={operationalStats.failedEmails} />
+             <StatCard label="E-post skickad" value={operationalStats.sentEmailsThisMonth} hint="Denna månad" />
+           </div>
++          )}
+         </section>
+ 
+         <CompanyEdielConfiguration company={company} config={edielConfig} />
+@@ -1633,7 +1671,11 @@ export default async function CompanyDetailPage({
+           ) : (
+             <p className="mt-4 rounded-2xl border border-emerald-200 bg-white/70 px-4 py-3 text-sm font-semibold text-emerald-900">Bolaget ser redo ut för website onboarding.</p>
+           )}
+-          </> : <p className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-900">Samlad website-readiness är inte bedömd: avsändaren är inte konfigurerad för utskick. Separata readinesskontroller visas ovan.</p>}
++          </> : !effectiveSender ? <p className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-900">Samlad website-readiness är inte bedömd: avsändaren är inte konfigurerad för utskick. Separata readinesskontroller visas ovan.</p> : (
++            <p className="mt-4 text-amber-900">Samlad bedömning saknas eftersom alla uppgifter inte kunde hämtas.</p>
++          )}
++          {companyWebhookSubscriptions === null ? <CompanyReadError label="Webhook-prenumerationerna" /> : null}
++          {billingPartnerCount === null ? <CompanyReadError label="Antalet fakturakopplingar" /> : null}
+           <div className="mt-5 flex flex-wrap gap-3">
+             <Link href="/admin/platform/api-clients" className="rounded-2xl border border-emerald-200 bg-white px-4 py-2 text-sm font-black text-emerald-800 hover:bg-emerald-100">API-clients och webhooks</Link>
+             <Link href="/admin/website-applications" className="rounded-2xl border border-emerald-200 bg-white px-4 py-2 text-sm font-black text-emerald-800 hover:bg-emerald-100">Website applications</Link>
+@@ -1647,7 +1689,7 @@ export default async function CompanyDetailPage({
+           dnsRecords={companyDnsRecords}
+           eventRules={companyEmailEventRules}
+           templates={companyEmailTemplates}
+-          logs={companyCommunicationLogs}
++          logs={logsResult.kind === 'ready' ? logsResult.data : null}
+           effectiveSender={effectiveSender}
+         />
+ 
+diff --git a/app/admin/company-settings/page.tsx b/app/admin/company-settings/page.tsx
+index c965315a3f3effa935dcfcc7e8e17071dce38379..cbc46ce71e8bd37aafdc38a29f170e9d08b0ef9f 100644
+--- a/app/admin/company-settings/page.tsx
++++ b/app/admin/company-settings/page.tsx
+@@ -57,13 +57,17 @@ function userStatus(status: string | null | undefined) {
+ export default async function CompanySettingsPage() {
+   const context = await requireAdminPageKeyAccess("company.settings");
+   const scope = await resolveAdminSelectedCompanyReadScope(context, { allowMissing: true });
+-  const canManageCompany = scope.isPlatformAdmin || context.permissions.some((permission) => permission === "tenants.invite" || permission === "users.write");
+-  const canManageUsers = scope.isPlatformAdmin || context.permissions.includes("users.write");
+   const companyId = scope.companyId;
+   const company = companyId ? await getCompanyById(companyId) : null;
+-  const legalProfile = companyId ? await getTenantLegalProfile(companyId) : null;
++  const [profile, members] = await Promise.allSettled([
++    company && companyId ? getTenantLegalProfile(companyId) : null,
++    company && companyId ? listCompanyUsersForGovernance(companyId) : [],
++  ]);
++  const legalProfile = profile.status === "fulfilled" ? profile.value : null;
+   const legalState = legalProfileState(legalProfile);
+-  const users = companyId ? await listCompanyUsersForGovernance(companyId) : [];
++  const users = members.status === "fulfilled" ? members.value : null;
++  const canManageCompany = profile.status === "fulfilled" && (scope.isPlatformAdmin || context.permissions.some((permission) => permission === "tenants.invite" || permission === "users.write"));
++  const canManageUsers = users !== null && (scope.isPlatformAdmin || context.permissions.includes("users.write"));
+   const branding =
+     company?.branding && typeof company.branding === "object"
+       ? company.branding
+@@ -97,16 +101,22 @@ export default async function CompanySettingsPage() {
+             </nav>
+               <div id="legal-profile" className="scroll-mt-48 rounded-2xl border border-slate-200 bg-white p-4 lg:scroll-mt-32">
+                 <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-600">Juridisk status</p>
+-                <h2 className="mt-1 text-base font-semibold text-slate-950">
+-                  {LEGAL_PROFILE_HEADING[legalState]}
+-                </h2>
+-                <p className="mt-2 text-sm text-slate-700">Profilen genereras automatiskt från bolagsuppgifterna. Det finns inget separat juridikformulär.</p>
+-                <details className="mt-3 text-sm text-slate-700"><summary className="cursor-pointer font-medium">Granskningsuppgifter</summary><div className="mt-2 grid gap-2 md:grid-cols-3">
+-                  <p><strong>Granskning krävs:</strong> {LEGAL_PROFILE_REVIEW_LABEL[legalState]}</p>
+-                  <p><strong>Senast synkroniserad:</strong> {legalProfile?.last_synced_at ? new Date(legalProfile.last_synced_at).toLocaleString("sv-SE") : "–"}</p>
+-                  <p><strong>Tvistlösning:</strong> OPS-standard</p>
+-                </div></details>
+-                {(legalProfile?.missing_fields ?? []).length > 0 ? <div className="mt-4 space-y-2">{(legalProfile?.missing_fields ?? []).map((code) => { const detail = legalProfileMissingFieldDetail(companyId, code); return <p key={code} className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-900"><strong>{detail.label}:</strong> {detail.message}</p>; })}</div> : null}
++                {profile.status === "rejected" ? (
++                  <p role="alert" className="mt-2 text-amber-900">Den juridiska profilen kunde inte hämtas. Läs in sidan igen innan du ändrar bolagsuppgifter.</p>
++                ) : (
++                  <>
++                    <h2 className="mt-1 text-base font-semibold text-slate-950">
++                      {LEGAL_PROFILE_HEADING[legalState]}
++                    </h2>
++                    <p className="mt-2 text-sm text-slate-700">Profilen genereras automatiskt från bolagsuppgifterna. Det finns inget separat juridikformulär.</p>
++                    <details className="mt-3 text-sm text-slate-700"><summary className="cursor-pointer font-medium">Granskningsuppgifter</summary><div className="mt-2 grid gap-2 md:grid-cols-3">
++                      <p><strong>Granskning krävs:</strong> {LEGAL_PROFILE_REVIEW_LABEL[legalState]}</p>
++                      <p><strong>Senast synkroniserad:</strong> {legalProfile?.last_synced_at ? new Date(legalProfile.last_synced_at).toLocaleString("sv-SE") : "–"}</p>
++                      <p><strong>Tvistlösning:</strong> OPS-standard</p>
++                    </div></details>
++                    {(legalProfile?.missing_fields ?? []).length > 0 ? <div className="mt-4 space-y-2">{(legalProfile?.missing_fields ?? []).map((code) => { const detail = legalProfileMissingFieldDetail(companyId, code); return <p key={code} className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-900"><strong>{detail.label}:</strong> {detail.message}</p>; })}</div> : null}
++                  </>
++                )}
+               </div>
+             <section id="company-details" className="scroll-mt-48 rounded-2xl border border-slate-200 bg-white p-4 lg:scroll-mt-32">
+               <div className="flex flex-wrap items-start justify-between gap-3">
+@@ -528,7 +538,9 @@ export default async function CompanySettingsPage() {
+               </div>
+ 
+               <div className="divide-y divide-slate-100">
+-                {users.length === 0 ? (
++                {users === null ? (
++                  <p role="alert" className="px-6 py-8 text-amber-900">Användarlistan kunde inte hämtas. Läs in sidan igen innan du gör ändringar.</p>
++                ) : users.length === 0 ? (
+                   <p className="px-6 py-8 text-sm text-slate-700">
+                     Ingen användare är kopplad till bolaget ännu.
+                   </p>
+diff --git a/app/admin/customers/[id]/page.part-4.tsx b/app/admin/customers/[id]/page.part-4.tsx
+index d250f58b028f82bdc978b619a7294879d1d0e02c..029dd23f75c2a7264436995b10fa05ea8b24628f 100644
+--- a/app/admin/customers/[id]/page.part-4.tsx
++++ b/app/admin/customers/[id]/page.part-4.tsx
+@@ -83,6 +83,19 @@ import { CUSTOMER_WORKSPACE_TABS, CustomerLookupProblem, SectionAnchor, canShowC
+ import { AuditSection, CustomerBlockersBanner, CustomerWebsiteTraceabilityCard, LifecycleDecisionSection, NotesSection, PowerOfAttorneyScopesSection } from './page.part-2'
+ import { CustomerCommunicationSection } from './page.part-3'
+ 
++// Endast visningsdata efter behörighetsprövningen. Ett läsfel får aldrig se ut som en tom lista.
++async function readDisplay<T>(source: string, load: () => Promise<T>): Promise<T | null> {
++  const result = await readResult(load, {
++    definitionVersion: `customer_card_${source}_v1`,
++    errorCode: "CUSTOMER_DISPLAY_UNAVAILABLE",
++  });
++  return result.kind === "ready" ? result.data : null;
++}
++
++function DisplayError({ label }: { label: string }) {
++  return <p role="alert" className="rounded-xl bg-amber-50 p-4 text-amber-900">{label} kunde inte hämtas. Läs in sidan igen.</p>;
++}
++
+ export async function CustomerAdminDetailPage({
+   params,
+   searchParams,
+@@ -279,13 +292,13 @@ export async function CustomerAdminDetailPage({
+       limit: 50,
+     }),
+     needsCommunicationLogs && customerCompanyId
+-      ? getCustomerCommunicationLogs(customerCompanyId, id)
++      ? readDisplay("communication", () => getCustomerCommunicationLogs(customerCompanyId, id))
+       : Promise.resolve([]),
+     needsWebsiteTraceability && customerCompanyId
+-      ? listWebsiteApplicationsForCustomer(customerCompanyId, id)
++      ? readDisplay("applications", () => listWebsiteApplicationsForCustomer(customerCompanyId, id))
+       : Promise.resolve([]),
+     needsWebsiteTraceability && customerCompanyId
+-      ? listBillingPartnerCustomersForCustomer(customerCompanyId, id)
++      ? readDisplay("partners", () => listBillingPartnerCustomersForCustomer(customerCompanyId, id))
+       : Promise.resolve([]),
+     needsOpsMasterData && customerCompanyId
+       ? listCustomerLegalAcceptances(customerCompanyId, id)
+@@ -294,7 +307,7 @@ export async function CustomerAdminDetailPage({
+       ? listCustomerDocuments(customerCompanyId, id)
+       : Promise.resolve([]),
+     needsOpsMasterData && customerCompanyId
+-      ? listCustomerOpsTimeline(customerCompanyId, id)
++      ? readDisplay("timeline", () => listCustomerOpsTimeline(customerCompanyId, id))
+       : Promise.resolve([]),
+   ]);
+ 
+@@ -397,21 +410,21 @@ export async function CustomerAdminDetailPage({
+       : null;
+ 
+   const auditLogs = needsAuditLogs
+-    ? await listMasterdataAuditLogsForCustomer({
++    ? await readDisplay("audit", () => listMasterdataAuditLogsForCustomer({
+         customerId: id,
+         siteIds: sites.map((site) => site.id),
+         meteringPointIds: meteringPoints.map((point) => point.id),
+         limit: 30,
+-      })
++      }))
+     : [];
+ 
+   const analytics =
+     needsAnalyticsData && customerCompanyId
+-      ? await getCustomerAnalytics(
++      ? await readDisplay("analytics", () => getCustomerAnalytics(
+           customerCompanyId,
+           id,
+           new Date().toISOString().slice(0, 10),
+-        )
++        ))
+       : null;
+ 
+   const customerName = formatCustomerName(customer);
+@@ -496,7 +509,7 @@ export async function CustomerAdminDetailPage({
+     meteringPoints: meteringPoints as Array<Record<string, unknown>>,
+     legalAcceptances: customerLegalAcceptances,
+     documents: customerDocuments,
+-    communicationLogs: communicationLogs as Array<Record<string, unknown>>,
++    communicationLogs: communicationLogs ?? undefined,
+     hasReadyEdielRoute,
+     routeReadyBySiteId,
+   });
+@@ -535,7 +548,7 @@ export async function CustomerAdminDetailPage({
+     legalAcceptances: customerLegalAcceptances as Array<
+       Record<string, unknown>
+     >,
+-    events: customerOpsTimeline as Array<Record<string, unknown>>,
++    events: customerOpsTimeline ?? undefined,
+   });
+   const legalLooksAccepted = customerCardSnapshot.hasLegalAcceptance;
+ 
+@@ -748,7 +761,7 @@ export async function CustomerAdminDetailPage({
+   const [identityChanges, billingRevisions] = activeTab === "profile" && customerCompanyId
+     ? await Promise.all([
+         listCustomerIdentityChanges(customerCompanyId, id).catch(() => null),
+-        listBillingProfileRevisions(customerCompanyId, id).catch(() => null),
++        readDisplay("billing", () => listBillingProfileRevisions(customerCompanyId, id)),
+       ])
+     : [null, null];
+ 
+@@ -846,6 +859,7 @@ export async function CustomerAdminDetailPage({
+         }))}
+       />
+ 
++      {customerOpsTimeline === null && activeTab !== "legal-readiness" ? <DisplayError label="Kundhistoriken" /> : null}
+       {activeTab === "overview" ? (
+         <SectionAnchor
+           id="overview"
+@@ -969,7 +983,7 @@ export async function CustomerAdminDetailPage({
+               ) : (
+                 <p className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Uppgifter om ändringar av personnummer och organisationsnummer kunde inte hämtas. Försök igen.</p>
+               )}
+-              {billingRevisions ? <CustomerBillingProfileHistory revisions={billingRevisions} /> : null}
++              {billingRevisions ? <CustomerBillingProfileHistory revisions={billingRevisions} /> : <DisplayError label="Faktureringshistoriken" />}
+               {customerCompanyId ? <CustomerVatStatusSection customerId={id} companyId={customerCompanyId} actorUserId={access.userId} canWrite={canEditCustomer} /> : null}
+               {customerCompanyId && canReadBilling ? <SelfBillingSection customerId={id} companyId={customerCompanyId} actorUserId={access.userId} privateCustomer={customer.customer_type === 'private'} canWrite={access.permissions.includes("billing_underlay.write")} /> : null}
+               {customerCompanyId && canReadBilling ? <ProductionBalanceSection customerId={id} companyId={customerCompanyId} actorUserId={access.userId} canWrite={access.permissions.includes("billing_underlay.export")} /> : null}
+@@ -1148,6 +1162,7 @@ export async function CustomerAdminDetailPage({
+           title="Statistik och prognos"
+           description="En enkel kundvy för prognos, faktiskt utfall och saknad data."
+         >
++          {analytics === null ? <DisplayError label="Statistiken" /> : <>
+           <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+             <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+               <p className="text-sm font-black text-slate-700">
+@@ -1229,6 +1244,7 @@ export async function CustomerAdminDetailPage({
+               </div>
+             </div>
+           </section>
++          </>}
+         </SectionAnchor>
+       ) : null}
+ 
+@@ -1386,7 +1402,8 @@ export async function CustomerAdminDetailPage({
+ 
+       {activeTab === "audit" && isPlatformAdmin ? (
+         <div id="audit" className="scroll-mt-36">
+-          <AuditSection auditLogs={auditLogs} sites={sites} meteringPoints={meteringPoints} />
++          {auditLogs === null ? <DisplayError label="Senaste ändringar" /> :
++            <AuditSection auditLogs={auditLogs} sites={sites} meteringPoints={meteringPoints} />}
+         </div>
+       ) : null}
+ 
+@@ -1397,12 +1414,12 @@ export async function CustomerAdminDetailPage({
+           title="Kommunikation"
+           description="Se vad som är köat, skickat eller misslyckat utan tekniska leverantörs-id:n."
+         >
+-          <CustomerCommunicationSection
++          {communicationLogs === null ? <DisplayError label="Kommunikationshistoriken" /> : <CustomerCommunicationSection
+             logs={communicationLogs as CommunicationLog[]}
+             canResend={canResendCustomerEmail}
+             resend={resolvedSearchParams.resend}
+             isPlatformAdmin={isPlatformAdmin}
+-          />
++          />}
+         </SectionAnchor>
+       ) : null}
+ 
+@@ -1461,14 +1478,18 @@ export async function CustomerAdminDetailPage({
+                 canStartOperations={canStartCustomerOperations}
+                 showTechnicalDiagnostics
+               />
+-              <CustomerWebsiteTraceabilityCard
+-                customer={customer}
+-                applications={websiteApplications as WebsiteApplicationAdminRow[]}
+-                billingPartners={
+-                  billingPartnerCustomers as BillingPartnerCustomerSummary[]
+-                }
+-                isPlatformAdmin={isPlatformAdmin}
+-              />
++              {websiteApplications === null || billingPartnerCustomers === null ? (
++                <DisplayError label="API- och partnerkopplingarna" />
++              ) : (
++                <CustomerWebsiteTraceabilityCard
++                  customer={customer}
++                  applications={websiteApplications as WebsiteApplicationAdminRow[]}
++                  billingPartners={
++                    billingPartnerCustomers as BillingPartnerCustomerSummary[]
++                  }
++                  isPlatformAdmin={isPlatformAdmin}
++                />
++              )}
+               <CustomerFacilityWorkflowCard
+                 customerId={id}
+                 sites={sites}
+@@ -1497,16 +1518,16 @@ export async function CustomerAdminDetailPage({
+                 recommendationRoutes={edielData.recommendationRoutes}
+                 isPlatformAdmin={isPlatformAdmin}
+               />
+-              <CustomerCommunicationSection
++              {communicationLogs === null ? <DisplayError label="Kommunikationshistoriken" /> : <CustomerCommunicationSection
+                 logs={communicationLogs as CommunicationLog[]}
+                 canResend={canResendCustomerEmail}
+                 isPlatformAdmin
+-              />
+-              <AuditSection
++              />}
++              {auditLogs === null ? <DisplayError label="Senaste ändringar" /> : <AuditSection
+                 auditLogs={auditLogs}
+                 sites={sites}
+                 meteringPoints={meteringPoints}
+-              />
++              />}
+             </div>
+           </details>
+         </>
+diff --git a/app/admin/platform/actor-testing/page.tsx b/app/admin/platform/actor-testing/page.tsx
+index ca6a8b9e0b9def4ae72c2cf08a94c50f6653187d..796fe4d55036f015e9b8ad8b26e0015fdbb53492 100644
+--- a/app/admin/platform/actor-testing/page.tsx
++++ b/app/admin/platform/actor-testing/page.tsx
+@@ -1,14 +1,13 @@
+ import Link from 'next/link'
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+-import { listActorTestingSummaries } from '@/lib/ediel/actorTesting'
+-import { ActorTestingCompanyTable, ActorTestingStats } from '@/components/admin/ediel/ActorTestingViews'
++import { ActorOverview, readActorOverview } from '@/components/admin/ediel/ActorOverview'
+ 
+ export const dynamic = 'force-dynamic'
+ 
+ export default async function PlatformActorTestingPage() {
+   const admin = await requirePlatformAdminAccess()
+-  const summaries = await listActorTestingSummaries({ scope: 'platform' })
++  const summaries = await readActorOverview({ platform: true })
+ 
+   return (
+     <div className="min-h-screen">
+@@ -24,8 +23,7 @@ export default async function PlatformActorTestingPage() {
+           <Link href="/admin/platform/usage" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Usage-statistik</Link>
+           <Link href="/admin/platform/go-live" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Produktionssättning</Link>
+         </div>
+-        <ActorTestingStats summaries={summaries} />
+-        <ActorTestingCompanyTable summaries={summaries} basePath="/admin/platform/actor-testing" />
++        <ActorOverview result={summaries} basePath="/admin/platform/actor-testing" />
+       </div>
+     </div>
+   )
+diff --git a/app/admin/platform/companies/[companyId]/analytics/page.tsx b/app/admin/platform/companies/[companyId]/analytics/page.tsx
+index d5da2cd2c739b965a7dcc9178bc88acdc7e9047d..f45a19abc4e404c5bebd384215a8816ea5f38fea 100644
+--- a/app/admin/platform/companies/[companyId]/analytics/page.tsx
++++ b/app/admin/platform/companies/[companyId]/analytics/page.tsx
+@@ -19,13 +19,14 @@ export default async function PlatformCompanyAnalyticsPage({ params }: PageProps
+   const tenants = await listTenantUsageStats()
+   const tenant = tenants.find((row) => row.companyId === companyId)
+   const month = monthStart()
+-  const [metric, growth, forecast, gridOwnerForecast, deviations] = await Promise.all([
++  const [monthly, growth, forecast, gridOwnerForecast, deviations] = await Promise.allSettled([
+     getMonthlyMetric(companyId, month),
+     getCustomerGrowthSeries(companyId, month),
+     getLatestForecastByBiddingZone(companyId, { month }),
+     getLatestForecastByGridOwner(companyId, { month }),
+     getDeviationRows(companyId),
+   ])
++  const metric = monthly.status === 'fulfilled' ? monthly.value : null
+ 
+   return (
+     <div className="min-h-screen">
+@@ -43,26 +44,32 @@ export default async function PlatformCompanyAnalyticsPage({ params }: PageProps
+           </form>
+         </div>
+         <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+-          <Card label="Kunder" value={formatNumber(metric?.total_customers ?? tenant?.customers ?? 0)} hint={`${formatNumber(metric?.active_customers ?? tenant?.activeCustomers ?? 0)} aktiva`} />
+-          <Card label="Mätpunkter" value={formatNumber(metric?.total_metering_points ?? tenant?.meteringPoints ?? 0)} hint={`${formatNumber(metric?.active_metering_points ?? 0)} aktiva`} />
+-          <Card label="Prognos" value={formatMwh(metric?.forecast_kwh ?? 0)} hint={`${formatMwh(metric?.actual_kwh ?? 0)} faktiskt`} />
+-          <Card label="Öppna avvikelser" value={formatNumber(deviations.length)} hint={`${formatNumber(metric?.metering_values_missing ?? 0)} saknade mätvärden`} />
++          {monthly.status === 'fulfilled' ? (
++            <>
++              <Card label="Kunder" value={formatNumber(metric?.total_customers ?? tenant?.customers ?? 0)} hint={`${formatNumber(metric?.active_customers ?? tenant?.activeCustomers ?? 0)} aktiva`} />
++              <Card label="Mätpunkter" value={formatNumber(metric?.total_metering_points ?? tenant?.meteringPoints ?? 0)} hint={`${formatNumber(metric?.active_metering_points ?? 0)} aktiva`} />
++              <Card label="Prognos" value={formatMwh(metric?.forecast_kwh ?? 0)} hint={`${formatMwh(metric?.actual_kwh ?? 0)} faktiskt`} />
++            </>
++          ) : <ReadError label="Månadsstatistiken" />}
++          {deviations.status === 'fulfilled' ? (
++            <Card label="Öppna avvikelser" value={formatNumber(deviations.value.length)} hint={monthly.status === 'fulfilled' ? `${formatNumber(metric?.metering_values_missing ?? 0)} saknade mätvärden` : ''} />
++          ) : <ReadError label="Avvikelserna" />}
+         </section>
+         <section className="grid gap-6 xl:grid-cols-2">
+           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+             <h2 className="text-lg font-black text-slate-950">Kundtillväxt</h2>
+-            <div className="mt-5"><SimpleBars rows={growth} valueKey="total_customers" labelKey="month" /></div>
++            <div className="mt-5">{growth.status === 'fulfilled' ? <SimpleBars rows={growth.value} valueKey="total_customers" labelKey="month" /> : <ReadError label="Kundtillväxten" />}</div>
+           </div>
+           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+             <h2 className="text-lg font-black text-slate-950">Prognos per SE-område</h2>
+-            <div className="mt-5"><ForecastTable rows={forecast} /></div>
++            <div className="mt-5">{forecast.status === 'fulfilled' ? <ForecastTable rows={forecast.value} /> : <ReadError label="Områdesprognosen" />}</div>
+           </div>
+         </section>
+         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+           <h2 className="text-lg font-black text-slate-950">Prognos per nätägare</h2>
+-          <div className="mt-5"><GridOwnerForecastTable rows={gridOwnerForecast} /></div>
++          <div className="mt-5">{gridOwnerForecast.status === 'fulfilled' ? <GridOwnerForecastTable rows={gridOwnerForecast.value} /> : <ReadError label="Nätägarprognosen" />}</div>
+         </section>
+-        <DeviationsTable rows={deviations} />
++        {deviations.status === 'fulfilled' ? <DeviationsTable rows={deviations.value} /> : null}
+       </div>
+     </div>
+   )
+@@ -77,3 +84,7 @@ function Card({ label, value, hint }: { label: string; value: string; hint: stri
+     </div>
+   )
+ }
++
++function ReadError({ label }: { label: string }) {
++  return <p role="alert" className="rounded-2xl bg-amber-50 p-4 text-amber-900">{label} kunde inte hämtas. Läs in sidan igen.</p>
++}
+diff --git a/app/admin/platform/companies/[companyId]/testing/page.tsx b/app/admin/platform/companies/[companyId]/testing/page.tsx
+index 430dc3af78dfdb4a94406e386a2730a772c0ea5f..1b3f16133c5cac71a5ee90cb806539a711579101 100644
+--- a/app/admin/platform/companies/[companyId]/testing/page.tsx
++++ b/app/admin/platform/companies/[companyId]/testing/page.tsx
+@@ -3,6 +3,7 @@ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+ import { getCompanyById, getCompanyGovernanceSummary } from '@/lib/tenant/governance'
+ import { getActorTestingSummary, getActorTestingStatusLabel, getProductionReadinessLabel } from '@/lib/ediel/actorTesting'
++import { handleOverviewReadError } from '@/components/admin/ediel/ActorOverview'
+ import { supabaseService } from '@/lib/supabase/service'
+ 
+ export const dynamic = 'force-dynamic'
+@@ -36,18 +37,25 @@ function statusBadge(status: string | null | undefined) {
+   return <span className={`rounded-full border px-3 py-1 text-xs font-black ${tone}`}>{status ?? 'not_started'}</span>
+ }
+ 
+-async function listCompanyTestRuns(companyId: string): Promise<TestRun[]> {
++function handleTestingReadError(error: unknown) {
++  if (error instanceof Error && error.message === 'actor_company_scope_mismatch') throw error
++  return handleOverviewReadError(error)
++}
++
++async function listCompanyTestRuns(companyId: string): Promise<TestRun[] | null> {
+   try {
+     const { data, error } = await supabaseService
+       .from('company_actor_test_runs')
+-      .select('id,test_area,test_case_code,test_case_name,environment,status,updated_at,completed_at')
++      .select('id,company_id,test_area,test_case_code,test_case_name,environment,status,updated_at,completed_at')
+       .eq('company_id', companyId)
+       .order('updated_at', { ascending: false })
+       .limit(50)
+-    if (error) return []
+-    return (data ?? []) as TestRun[]
+-  } catch {
+-    return []
++    if (error) throw error
++    if (!Array.isArray(data)) return null
++    if (data.some(run => run?.company_id !== companyId)) throw new Error('actor_company_scope_mismatch')
++    return data as TestRun[]
++  } catch (error) {
++    return handleTestingReadError(error)
+   }
+ }
+ 
+@@ -62,9 +70,10 @@ export default async function CompanyTestingPage({ params }: { params: Promise<{
+ 
+   const [company, summary, runs] = await Promise.all([
+     getCompanyGovernanceSummary(row),
+-    getActorTestingSummary(companyId),
++    getActorTestingSummary(companyId, { strict: true }).catch(handleTestingReadError),
+     listCompanyTestRuns(companyId),
+   ])
++  if (summary && summary.company.id !== companyId) throw new Error('actor_company_scope_mismatch')
+ 
+   return (
+     <div className="min-h-screen">
+@@ -82,16 +91,20 @@ export default async function CompanyTestingPage({ params }: { params: Promise<{
+         </div>
+ 
+         <section className="grid gap-4 lg:grid-cols-3">
+-          <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6 shadow-sm">
+-            <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-700">Certifiering</p>
+-            <h2 className="mt-2 text-xl font-black text-emerald-950">{summary ? getActorTestingStatusLabel(summary.actorTestStatus) : 'Ej startad'}</h2>
+-            <p className="mt-2 text-sm font-semibold leading-6 text-emerald-800">PRODAT/UTILTS/AGT-teststatus registreras på bolaget och används som underlag inför live.</p>
+-          </div>
+-          <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+-            <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-600">Produktion</p>
+-            <h2 className="mt-2 text-xl font-black text-slate-950">{summary ? getProductionReadinessLabel(summary.productionReadiness) : 'Ej bedömd'}</h2>
+-            <p className="mt-2 text-sm leading-6 text-slate-700">Produktionsrutter, certifikat och BRP kontrolleras i go-live, inte i testytan.</p>
+-          </div>
++          {summary ? (
++            <>
++              <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6 shadow-sm">
++                <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-700">Certifiering</p>
++                <h2 className="mt-2 text-xl font-black text-emerald-950">{getActorTestingStatusLabel(summary.actorTestStatus)}</h2>
++                <p className="mt-2 text-sm font-semibold leading-6 text-emerald-800">PRODAT/UTILTS/AGT-teststatus registreras på bolaget och används som underlag inför live.</p>
++              </div>
++              <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
++                <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-600">Produktion</p>
++                <h2 className="mt-2 text-xl font-black text-slate-950">{getProductionReadinessLabel(summary.productionReadiness)}</h2>
++                <p className="mt-2 text-sm leading-6 text-slate-700">Produktionsrutter, certifikat och BRP kontrolleras i go-live, inte i testytan.</p>
++              </div>
++            </>
++          ) : <p role="alert" className="rounded-2xl bg-amber-50 p-4 text-amber-900">Testprofil och produktionsstatus kunde inte hämtas. Läs in sidan igen.</p>}
+           <div className="rounded-3xl border border-amber-200 bg-amber-50 p-6 shadow-sm">
+             <p className="text-xs font-black uppercase tracking-[0.18em] text-amber-700">Separation</p>
+             <h2 className="mt-2 text-xl font-black text-amber-950">Testdata hålls separat</h2>
+@@ -126,23 +139,27 @@ export default async function CompanyTestingPage({ params }: { params: Promise<{
+ 
+         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+           <h2 className="text-lg font-black text-slate-950">Senaste testkörningar</h2>
+-          <div className="mt-4 overflow-x-auto rounded-2xl border border-slate-200">
+-            <table className="min-w-full text-sm">
+-              <thead className="bg-slate-50 text-left text-xs uppercase tracking-[0.14em] text-slate-600"><tr><th className="px-4 py-3">Test</th><th className="px-4 py-3">Område</th><th className="px-4 py-3">Miljö</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Senast</th></tr></thead>
+-              <tbody className="divide-y divide-slate-100">
+-                {runs.length === 0 ? <tr><td colSpan={5} className="px-4 py-8 text-center font-semibold text-slate-600">Inga separata testkörningar är registrerade ännu. Använd Aktörstester/Testcenter och registrera status på bolaget.</td></tr> : null}
+-                {runs.map((run) => (
+-                  <tr key={run.id}>
+-                    <td className="px-4 py-3 font-black text-slate-900">{run.test_case_code ?? '–'}<div className="text-xs font-semibold text-slate-500">{run.test_case_name ?? ''}</div></td>
+-                    <td className="px-4 py-3 text-slate-700">{run.test_area ?? 'ediel'}</td>
+-                    <td className="px-4 py-3 text-slate-700">{run.environment ?? 'test'}</td>
+-                    <td className="px-4 py-3">{statusBadge(run.status)}</td>
+-                    <td className="px-4 py-3 text-slate-700">{formatDate(run.completed_at ?? run.updated_at)}</td>
+-                  </tr>
+-                ))}
+-              </tbody>
+-            </table>
+-          </div>
++          {runs === null ? (
++            <p role="alert" className="mt-4 text-amber-900">Körhistoriken kunde inte hämtas. Läs in sidan igen.</p>
++          ) : (
++            <div className="mt-4 overflow-x-auto rounded-2xl border border-slate-200">
++              <table className="min-w-full text-sm">
++                <thead className="bg-slate-50 text-left text-xs uppercase tracking-[0.14em] text-slate-600"><tr><th className="px-4 py-3">Test</th><th className="px-4 py-3">Område</th><th className="px-4 py-3">Miljö</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Senast</th></tr></thead>
++                <tbody className="divide-y divide-slate-100">
++                  {runs.length === 0 ? <tr><td colSpan={5} className="px-4 py-8 text-center font-semibold text-slate-600">Inga separata testkörningar är registrerade ännu. Använd Aktörstester/Testcenter och registrera status på bolaget.</td></tr> : null}
++                  {runs.map((run) => (
++                    <tr key={run.id}>
++                      <td className="px-4 py-3 font-black text-slate-900">{run.test_case_code ?? '–'}<div className="text-xs font-semibold text-slate-500">{run.test_case_name ?? ''}</div></td>
++                      <td className="px-4 py-3 text-slate-700">{run.test_area ?? 'ediel'}</td>
++                      <td className="px-4 py-3 text-slate-700">{run.environment ?? 'test'}</td>
++                      <td className="px-4 py-3">{statusBadge(run.status)}</td>
++                      <td className="px-4 py-3 text-slate-700">{formatDate(run.completed_at ?? run.updated_at)}</td>
++                    </tr>
++                  ))}
++                </tbody>
++              </table>
++            </div>
++          )}
+         </section>
+       </div>
+     </div>
+diff --git a/app/admin/platform/go-live/[companyId]/route-wizard/page.tsx b/app/admin/platform/go-live/[companyId]/route-wizard/page.tsx
+index ecbe2e49e549516cc71918567e87bca4e3a435d6..cd494e5896613334aaf9a0083a2ec986910e76e6 100644
+--- a/app/admin/platform/go-live/[companyId]/route-wizard/page.tsx
++++ b/app/admin/platform/go-live/[companyId]/route-wizard/page.tsx
+@@ -1,4 +1,5 @@
+ import Link from "next/link";
++import { handleOverviewReadError } from "@/components/admin/ediel/ActorOverview";
+ import AdminHeader from "@/components/admin/AdminHeader";
+ import { requirePlatformAdminAccess } from "@/lib/admin/guards";
+ import { getCompanyGoLiveSetupSummary } from "@/lib/ediel/platformGoLive";
+@@ -67,7 +68,7 @@ function InfoCard({
+ }
+ 
+ 
+-async function loadRouteWizardRuns(companyId: string): Promise<RouteRunRow[]> {
++async function loadRouteWizardRuns(companyId: string): Promise<RouteRunRow[] | null> {
+   try {
+     const { data, error } = await supabaseService
+       .from("production_route_wizard_runs")
+@@ -75,14 +76,11 @@ async function loadRouteWizardRuns(companyId: string): Promise<RouteRunRow[]> {
+       .eq("company_id", companyId)
+       .order("created_at", { ascending: false })
+       .limit(8);
+-    if (error) {
+-      console.warn("production route wizard runs could not be loaded", error);
+-      return [];
+-    }
+-    return (Array.isArray(data) ? data : []) as RouteRunRow[];
++    if (error) throw error;
++    if (!Array.isArray(data)) return null;
++    return data as RouteRunRow[];
+   } catch (error) {
+-    console.warn("production route wizard runs could not be loaded", error);
+-    return [];
++    return handleOverviewReadError(error);
+   }
+ }
+ 
+@@ -125,7 +123,7 @@ export default async function ProductionRouteWizardPage({
+         .select("id,name")
+         .eq("id", companyId)
+         .maybeSingle(),
+-      getCompanyGoLiveSetupSummary(companyId),
++      getCompanyGoLiveSetupSummary(companyId).catch(handleOverviewReadError),
+       loadRouteWizardRuns(companyId),
+     ]);
+ 
+@@ -133,6 +131,10 @@ export default async function ProductionRouteWizardPage({
+   if (!company) return <div className="p-8">Bolaget hittades inte.</div>;
+ 
+   const row = company as CompanyRow;
++  if (row.id !== companyId || (setupSummary && setupSummary.companyId !== companyId)) {
++    throw new Error("route_wizard_company_mismatch");
++  }
++  const setupReadable = setupSummary && !setupSummary.readErrors?.length;
+   const edielId = setupSummary?.edielId ?? "Saknas";
+   const senderSubAddress =
+     setupSummary?.senderSubAddress ?? "Ingen standard-subadress";
+@@ -177,150 +179,158 @@ export default async function ProductionRouteWizardPage({
+         ) : null}
+ 
+         <section className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
+-          <form
+-            action={createProductionRouteFromWizardAction}
+-            className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"
+-          >
+-            <input type="hidden" name="company_id" value={companyId} />
+-            <input
+-              type="hidden"
+-              name="receiver_source"
+-              value="selected_metering_point_grid_owner"
+-            />
+-            <input
+-              type="hidden"
+-              name="dynamic_receiver_strategy"
+-              value="resolve_from_selected_metering_point_grid_owner"
+-            />
+-
+-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-700">
+-              Produktionsflöden
+-            </p>
+-            <h2 className="mt-2 text-2xl font-black text-slate-950">
+-              Skapa PRODAT och UTILTS för production
+-            </h2>
+-            <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-700">
+-              Superadmin ska inte skriva receiver, SMTP, Application Reference
+-              eller EDIFACT-version i normal go-live. Systemet använder bolagets
+-              Ediel-ID, Gridex transport och verifierad nätägare när
+-              kundprocessen startar.
++          {!setupReadable ? (
++            <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
++              Bolagets driftuppgifter kunde inte läsas. Det går inte att skapa rutter just nu.
+             </p>
+-
+-            <div className="mt-6 grid gap-4 md:grid-cols-2">
+-              <CurrentFlowCard
+-                label="Marknadsprocesser"
+-                ready={Boolean(setupSummary?.hasProdatRoute)}
+-                description="PRODAT används för leverantörsbyte, ånger, tillstånd och andra marknadsprocesser."
+-              />
+-              <CurrentFlowCard
+-                label="Mätvärden"
+-                ready={Boolean(setupSummary?.hasUtiltsRoute)}
+-                description="UTILTS används för mätvärden, tidsserier och UTILTS_ERR-flöden."
+-              />
+-              <InfoCard
+-                label="Bolagets Ediel-ID"
+-                value={edielId}
+-                hint="Hämtas från production actor settings. Ändra i bolagskortet, inte i routen."
+-                tone={setupSummary?.edielId ? "green" : "amber"}
++          ) : (
++            <form
++              action={createProductionRouteFromWizardAction}
++              className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"
++            >
++              <input type="hidden" name="company_id" value={companyId} />
++              <input
++                type="hidden"
++                name="receiver_source"
++                value="selected_metering_point_grid_owner"
+               />
+-              <InfoCard
+-                label="BRP"
+-                value={setupSummary?.brpEdielId ?? "Saknas"}
+-                hint="Hämtas från production BRP-inställning."
+-                tone={setupSummary?.hasBrp ? "green" : "amber"}
++              <input
++                type="hidden"
++                name="dynamic_receiver_strategy"
++                value="resolve_from_selected_metering_point_grid_owner"
+               />
+-              <InfoCard
+-                label="Sender subadress"
+-                value={senderSubAddress}
+-                hint="Används bara om den är registrerad eller route kräver den."
+-              />
+-              <InfoCard
+-                label="Transport"
+-                value={transportLabel}
+-                hint="Mailboxen är transportkanal, inte tenant-identitet."
+-                tone={setupSummary?.hasSharedMailbox ? "green" : "amber"}
+-              />
+-            </div>
+-
+-            <div className="mt-6 grid gap-3 md:grid-cols-2">
+-              <label className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
+-                <input
+-                  type="checkbox"
+-                  name="message_family"
+-                  value="PRODAT"
+-                  defaultChecked={!setupSummary?.hasProdatRoute}
+-                  className="mr-2 align-middle"
+-                />
+-                <span className="font-black">PRODAT</span>
+-                <p className="mt-2 text-xs leading-5 text-emerald-900">
+-                  Skapar/ersätter production route för marknadsprocesser. Ska
+-                  normalt finnas innan bolaget går live.
+-                </p>
+-              </label>
+-              <label className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">
+-                <input
+-                  type="checkbox"
+-                  name="message_family"
+-                  value="UTILTS"
+-                  defaultChecked={!setupSummary?.hasUtiltsRoute}
+-                  className="mr-2 align-middle"
+-                />
+-                <span className="font-black">UTILTS</span>
+-                <p className="mt-2 text-xs leading-5 text-sky-900">
+-                  Skapar/ersätter production route för mätvärden. Om den saknas
+-                  ska readiness visa att mätvärdesflöden inte är aktiva.
+-                </p>
+-              </label>
+-            </div>
+ 
+-            <div className="mt-5 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
+-              <div className="font-bold">
+-                Inga fasta receivers i normal production
+-              </div>
+-              <p className="mt-1 leading-6">
+-                Fast receiver, test-BRP och Edielportal-data hör hemma i Tester
+-                & certifiering eller avancerad teknisk override. I live-flödet
+-                löser systemet mottagaren från kundens nätägare och skickar via
+-                Gridex transport.
++              <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-700">
++                Produktionsflöden
++              </p>
++              <h2 className="mt-2 text-2xl font-black text-slate-950">
++                Skapa PRODAT och UTILTS för production
++              </h2>
++              <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-700">
++                Superadmin ska inte skriva receiver, SMTP, Application Reference
++                eller EDIFACT-version i normal go-live. Systemet använder bolagets
++                Ediel-ID, Gridex transport och verifierad nätägare när
++                kundprocessen startar.
+               </p>
+-            </div>
+ 
+-            <details className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+-              <summary className="cursor-pointer font-bold text-slate-950">
+-                Visa tekniska detaljer
+-              </summary>
+-              <div className="mt-4 grid gap-3 md:grid-cols-2">
+-                <InfoCard label="PRODAT Application Reference" value="PRODAT" />
+-                <InfoCard label="UTILTS Application Reference" value="UTILTS" />
++              <div className="mt-6 grid gap-4 md:grid-cols-2">
++                <CurrentFlowCard
++                  label="Marknadsprocesser"
++                  ready={Boolean(setupSummary?.hasProdatRoute)}
++                  description="PRODAT används för leverantörsbyte, ånger, tillstånd och andra marknadsprocesser."
++                />
++                <CurrentFlowCard
++                  label="Mätvärden"
++                  ready={Boolean(setupSummary?.hasUtiltsRoute)}
++                  description="UTILTS används för mätvärden, tidsserier och UTILTS_ERR-flöden."
++                />
++                <InfoCard
++                  label="Bolagets Ediel-ID"
++                  value={edielId}
++                  hint="Hämtas från production actor settings. Ändra i bolagskortet, inte i routen."
++                  tone={setupSummary?.edielId ? "green" : "amber"}
++                />
+                 <InfoCard
+-                  label="Receiver strategy"
+-                  value="resolve_from_selected_metering_point_grid_owner"
++                  label="BRP"
++                  value={setupSummary?.brpEdielId ?? "Saknas"}
++                  hint="Hämtas från production BRP-inställning."
++                  tone={setupSummary?.hasBrp ? "green" : "amber"}
+                 />
+-                <InfoCard label="PRODAT säkerhet" value="S/MIME + TLS" />
+-                <InfoCard label="UTILTS säkerhet" value="TLS" />
+                 <InfoCard
+-                  label="Production send"
+-                  value="Kräver readiness och dry run"
++                  label="Sender subadress"
++                  value={senderSubAddress}
++                  hint="Används bara om den är registrerad eller route kräver den."
+                 />
++                <InfoCard
++                  label="Transport"
++                  value={transportLabel}
++                  hint="Mailboxen är transportkanal, inte tenant-identitet."
++                  tone={setupSummary?.hasSharedMailbox ? "green" : "amber"}
++                />
++              </div>
++
++              <div className="mt-6 grid gap-3 md:grid-cols-2">
++                <label className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
++                  <input
++                    type="checkbox"
++                    name="message_family"
++                    value="PRODAT"
++                    defaultChecked={!setupSummary?.hasProdatRoute}
++                    className="mr-2 align-middle"
++                  />
++                  <span className="font-black">PRODAT</span>
++                  <p className="mt-2 text-xs leading-5 text-emerald-900">
++                    Skapar/ersätter production route för marknadsprocesser. Ska
++                    normalt finnas innan bolaget går live.
++                  </p>
++                </label>
++                <label className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">
++                  <input
++                    type="checkbox"
++                    name="message_family"
++                    value="UTILTS"
++                    defaultChecked={!setupSummary?.hasUtiltsRoute}
++                    className="mr-2 align-middle"
++                  />
++                  <span className="font-black">UTILTS</span>
++                  <p className="mt-2 text-xs leading-5 text-sky-900">
++                    Skapar/ersätter production route för mätvärden. Om den saknas
++                    ska readiness visa att mätvärdesflöden inte är aktiva.
++                  </p>
++                </label>
+               </div>
+-            </details>
+ 
+-            <button className="mt-6 rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-800">
+-              Skapa valda production routes
+-            </button>
+-          </form>
++              <div className="mt-5 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
++                <div className="font-bold">
++                  Inga fasta receivers i normal production
++                </div>
++                <p className="mt-1 leading-6">
++                  Fast receiver, test-BRP och Edielportal-data hör hemma i Tester
++                  & certifiering eller avancerad teknisk override. I live-flödet
++                  löser systemet mottagaren från kundens nätägare och skickar via
++                  Gridex transport.
++                </p>
++              </div>
++
++              <details className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
++                <summary className="cursor-pointer font-bold text-slate-950">
++                  Visa tekniska detaljer
++                </summary>
++                <div className="mt-4 grid gap-3 md:grid-cols-2">
++                  <InfoCard label="PRODAT Application Reference" value="PRODAT" />
++                  <InfoCard label="UTILTS Application Reference" value="UTILTS" />
++                  <InfoCard
++                    label="Receiver strategy"
++                    value="resolve_from_selected_metering_point_grid_owner"
++                  />
++                  <InfoCard label="PRODAT säkerhet" value="S/MIME + TLS" />
++                  <InfoCard label="UTILTS säkerhet" value="TLS" />
++                  <InfoCard
++                    label="Production send"
++                    value="Kräver readiness och dry run"
++                  />
++                </div>
++              </details>
++
++              <button className="mt-6 rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-800">
++                Skapa valda production routes
++              </button>
++            </form>
++          )}
+ 
+           <aside className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+             <h2 className="text-lg font-bold text-slate-950">
+               Senaste åtgärder
+             </h2>
+             <div className="mt-4 space-y-3">
+-              {(routeRuns ?? []).length === 0 ? (
++              {routeRuns === null ? (
++                <p role="alert">Tidigare åtgärder kunde inte läsas.</p>
++              ) : routeRuns.length === 0 ? (
+                 <p className="text-sm text-slate-600">
+                   Ingen production route har skapats ännu.
+                 </p>
+               ) : (
+-                ((routeRuns ?? []) as RouteRunRow[]).map((run) => (
++                routeRuns.map((run) => (
+                   <article
+                     key={run.id}
+                     className="rounded-2xl border border-slate-200 p-4 text-sm"
+diff --git a/app/admin/platform/go-live/page.tsx b/app/admin/platform/go-live/page.tsx
+index a0dac0df83bc8544419157d9b2ec6cb086d86191..44a7263d4f59851ce0e16590133a762e50abdd3e 100644
+--- a/app/admin/platform/go-live/page.tsx
++++ b/app/admin/platform/go-live/page.tsx
+@@ -1,7 +1,6 @@
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+-import { listActorTestingSummaries } from '@/lib/ediel/actorTesting'
+-import { ActorTestingCompanyTable, ActorTestingStats } from '@/components/admin/ediel/ActorTestingViews'
++import { ActorOverview, readActorOverview, handleOverviewReadError } from '@/components/admin/ediel/ActorOverview'
+ import { listPlatformGoLiveSetupSummaries } from '@/lib/ediel/platformGoLive'
+ import { GoLiveSetupOverview } from '@/components/admin/ediel/GoLiveSetupViews'
+ 
+@@ -10,8 +9,8 @@ export const dynamic = 'force-dynamic'
+ export default async function PlatformGoLivePage() {
+   const admin = await requirePlatformAdminAccess()
+   const [summaries, goLiveSummaries] = await Promise.all([
+-    listActorTestingSummaries({ scope: 'platform' }),
+-    listPlatformGoLiveSetupSummaries(),
++    readActorOverview({ platform: true }),
++    listPlatformGoLiveSetupSummaries().catch(handleOverviewReadError),
+   ])
+ 
+   return (
+@@ -23,9 +22,12 @@ export default async function PlatformGoLivePage() {
+         workspaceMode="platform"
+       />
+       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
+-        <GoLiveSetupOverview summaries={goLiveSummaries} />
+-        <ActorTestingStats summaries={summaries} />
+-        <ActorTestingCompanyTable summaries={summaries} basePath="/admin/platform/go-live" />
++        {goLiveSummaries ? <GoLiveSetupOverview summaries={goLiveSummaries} /> : (
++          <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
++            Uppgifterna om driftstart kunde inte läsas. Försök igen innan du fortsätter.
++          </p>
++        )}
++        <ActorOverview result={summaries} basePath="/admin/platform/go-live" />
+       </div>
+     </div>
+   )
+diff --git a/app/admin/whitelabel/actor-testing/page.tsx b/app/admin/whitelabel/actor-testing/page.tsx
+index a6e2804a4799369110632717a5b1c45cd9c9fcdd..58a23ef40ce3e82f1838181f465cdf3e4c94a342 100644
+--- a/app/admin/whitelabel/actor-testing/page.tsx
++++ b/app/admin/whitelabel/actor-testing/page.tsx
+@@ -1,23 +1,20 @@
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requireAdminPageAccess } from '@/lib/admin/guards'
+-import { listActorTestingSummaries, listWhiteLabelPlatformIdsForUser } from '@/lib/ediel/actorTesting'
+-import { ActorTestingCompanyTable, ActorTestingStats } from '@/components/admin/ediel/ActorTestingViews'
++import { listWhiteLabelPlatformIdsForUser } from '@/lib/ediel/actorTesting'
++import { ActorOverview, readActorOverview } from '@/components/admin/ediel/ActorOverview'
+ 
+ export const dynamic = 'force-dynamic'
+ 
+ export default async function WhiteLabelActorTestingPage() {
+   const admin = await requireAdminPageAccess({ anyOf: ['whitelabel.read'] })
+-  const platformIds = await listWhiteLabelPlatformIdsForUser(admin.userId)
+-  const summaries = platformIds.length === 0
+-    ? []
+-    : (await Promise.all(platformIds.map((whiteLabelPlatformId) => listActorTestingSummaries({ scope: 'whitelabel', whiteLabelPlatformId })))).flat()
++  const platformIds = await listWhiteLabelPlatformIdsForUser(admin.userId, { strict: true })
++  const summaries = await readActorOverview({ platformIds })
+ 
+   return (
+     <div className="min-h-screen">
+       <AdminHeader title="Aktörstester" subtitle="White-label-vy. Här visas bara bolag inom din egen white-label-plattform." userEmail={admin.email} workspaceName="Min plattform" />
+       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
+-        <ActorTestingStats summaries={summaries} />
+-        <ActorTestingCompanyTable summaries={summaries} basePath="/admin/whitelabel/actor-testing" />
++        <ActorOverview result={summaries} basePath="/admin/whitelabel/actor-testing" />
+       </div>
+     </div>
+   )
+diff --git a/app/admin/whitelabel/companies/page.tsx b/app/admin/whitelabel/companies/page.tsx
+index 25cc24bd6ffcbb2aa901c0560ef682f8cb12e331..4b19c4de912d8d632c7a07fd250f382ae4cdc8bd 100644
+--- a/app/admin/whitelabel/companies/page.tsx
++++ b/app/admin/whitelabel/companies/page.tsx
+@@ -1,25 +1,22 @@
+ import Link from 'next/link'
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requireAdminPageAccess } from '@/lib/admin/guards'
+-import { listActorTestingSummaries, listWhiteLabelPlatformIdsForUser } from '@/lib/ediel/actorTesting'
+-import { ActorTestingCompanyTable, ActorTestingStats } from '@/components/admin/ediel/ActorTestingViews'
++import { listWhiteLabelPlatformIdsForUser } from '@/lib/ediel/actorTesting'
++import { ActorOverview, readActorOverview } from '@/components/admin/ediel/ActorOverview'
+ 
+ export const dynamic = 'force-dynamic'
+ 
+ export default async function WhiteLabelCompaniesPage() {
+   const admin = await requireAdminPageAccess({ anyOf: ['whitelabel.read'] })
+-  const platformIds = await listWhiteLabelPlatformIdsForUser(admin.userId)
+-  const summaries = platformIds.length === 0
+-    ? []
+-    : (await Promise.all(platformIds.map((whiteLabelPlatformId) => listActorTestingSummaries({ scope: 'whitelabel', whiteLabelPlatformId })))).flat()
++  const platformIds = await listWhiteLabelPlatformIdsForUser(admin.userId, { strict: true })
++  const summaries = await readActorOverview({ platformIds })
+ 
+   return (
+     <div className="min-h-screen">
+       <AdminHeader title="Mina bolag" subtitle="Endast bolag som tillhör din white-label-plattform visas här." userEmail={admin.email} workspaceName="Min plattform" />
+       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
+         <Link className="inline-flex rounded-xl bg-emerald-800 px-4 py-2 text-sm font-bold text-white" href="/admin/whitelabel/activity">Verksamhetsstatistik</Link>
+-        <ActorTestingStats summaries={summaries} />
+-        <ActorTestingCompanyTable summaries={summaries} basePath="/admin/whitelabel/actor-testing" />
++        <ActorOverview result={summaries} basePath="/admin/whitelabel/actor-testing" />
+       </div>
+     </div>
+   )
+diff --git a/app/admin/whitelabel/go-live/page.tsx b/app/admin/whitelabel/go-live/page.tsx
+index 68596164c624e4e7abdada92b958c91cbf4a3606..ad2c43534a70ff71ba08286dc151dfbd3d1e1d90 100644
+--- a/app/admin/whitelabel/go-live/page.tsx
++++ b/app/admin/whitelabel/go-live/page.tsx
+@@ -1,23 +1,20 @@
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requireAdminPageAccess } from '@/lib/admin/guards'
+-import { listActorTestingSummaries, listWhiteLabelPlatformIdsForUser } from '@/lib/ediel/actorTesting'
+-import { ActorTestingCompanyTable, ActorTestingStats } from '@/components/admin/ediel/ActorTestingViews'
++import { listWhiteLabelPlatformIdsForUser } from '@/lib/ediel/actorTesting'
++import { ActorOverview, readActorOverview } from '@/components/admin/ediel/ActorOverview'
+ 
+ export const dynamic = 'force-dynamic'
+ 
+ export default async function WhiteLabelGoLivePage() {
+   const admin = await requireAdminPageAccess({ anyOf: ['whitelabel.read'] })
+-  const platformIds = await listWhiteLabelPlatformIdsForUser(admin.userId)
+-  const summaries = platformIds.length === 0
+-    ? []
+-    : (await Promise.all(platformIds.map((whiteLabelPlatformId) => listActorTestingSummaries({ scope: 'whitelabel', whiteLabelPlatformId })))).flat()
++  const platformIds = await listWhiteLabelPlatformIdsForUser(admin.userId, { strict: true })
++  const summaries = await readActorOverview({ platformIds })
+ 
+   return (
+     <div className="min-h-screen">
+       <AdminHeader title="Driftstart" subtitle="White-label-vy för go-live-status. Slutlig live-aktivering görs av superadmin." userEmail={admin.email} workspaceName="Min plattform" />
+       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
+-        <ActorTestingStats summaries={summaries} />
+-        <ActorTestingCompanyTable summaries={summaries} basePath="/admin/whitelabel/actor-testing" />
++        <ActorOverview result={summaries} basePath="/admin/whitelabel/actor-testing" />
+       </div>
+     </div>
+   )
+diff --git a/components/admin/customers/CustomerLegalReadinessCard.tsx b/components/admin/customers/CustomerLegalReadinessCard.tsx
+index 97d0606f745ff11bff1393d0eb6096e1002d41ca..e68acb3f7c4e5fafd38e52be45d61852df066aa8 100644
+--- a/components/admin/customers/CustomerLegalReadinessCard.tsx
++++ b/components/admin/customers/CustomerLegalReadinessCard.tsx
+@@ -20,7 +20,7 @@ type Props = {
+   readiness: CustomerOpsReadiness;
+   acceptances: CustomerLegalAcceptance[];
+   documents: CustomerDocument[];
+-  timeline: CustomerOpsTimelineEvent[];
++  timeline: CustomerOpsTimelineEvent[] | null;
+   snapshot?: CustomerCardSnapshot;
+   powersOfAttorney?: PoaLike[];
+   customerIdentity?: string | null;
+@@ -142,7 +142,7 @@ export default function CustomerLegalReadinessCard({
+   snapshot,
+   powersOfAttorney = [],
+ }: Props) {
+-  const latestTimeline = timeline.slice(0, 10);
++  const latestTimeline = timeline?.slice(0, 10) ?? [];
+   const display = (labels: Record<string, string>, value: string, fallback: string) => labels[value] ?? (isPlatformAdmin ? value || fallback : fallback);
+   const renderTimeline = (event: CustomerOpsTimelineEvent) => {
+     const eventLabel = event.source === 'communication_log'
+@@ -393,7 +393,11 @@ export default function CustomerLegalReadinessCard({
+         </section>
+       </div>
+ 
+-      <details id="customer-legal-history" className="min-w-0 rounded-2xl border border-slate-200 p-4">
++      {timeline === null ? (
++        <p id="customer-legal-history" role="alert" className="rounded-xl bg-amber-50 p-4 text-amber-900">
++          Kundhistoriken kunde inte hämtas. Läs in sidan igen.
++        </p>
++      ) : <details id="customer-legal-history" className="min-w-0 rounded-2xl border border-slate-200 p-4">
+         <summary className="cursor-pointer text-base font-semibold text-slate-950">Kundhistorik ({timeline.length})</summary>
+         <div className="mt-4 divide-y divide-slate-100">
+           {latestTimeline.length === 0 ? (
+@@ -404,7 +408,7 @@ export default function CustomerLegalReadinessCard({
+           {latestTimeline.map(renderTimeline)}
+         </div>
+         {timeline.length > 10 ? <details className="mt-3 rounded-xl border border-slate-200 p-3"><summary className="cursor-pointer text-sm font-semibold text-slate-800">Tidigare händelser ({timeline.length - 10})</summary><div role="region" aria-label="Tidigare kundhändelser" tabIndex={0} className="mt-2 max-h-80 overflow-y-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">{timeline.slice(10).map(renderTimeline)}</div></details> : null}
+-      </details>
++      </details>}
+     </section>
+   );
+ }
+diff --git a/components/admin/ediel/ActorOverview.tsx b/components/admin/ediel/ActorOverview.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..0397a37b47b7bd22a6599117cf4e48f195ff8592
+--- /dev/null
++++ b/components/admin/ediel/ActorOverview.tsx
+@@ -0,0 +1,46 @@
++import { ActorTestingCompanyTable, ActorTestingStats } from '@/components/admin/ediel/ActorTestingViews'
++import { listActorTestingSummaries, type ActorTestingSummary } from '@/lib/ediel/actorTesting'
++
++export function handleOverviewReadError(error: unknown): null {
++  const { code, status, message } = (error ?? {}) as { code?: string; status?: number; message?: string }
++  if (status === 401 || status === 403 || ['42501', 'PGRST301', 'PGRST302', 'PGRST303'].includes(code ?? '') ||
++      message === 'actor_platform_scope_mismatch' || message === 'actor_platform_scope_missing') throw error
++  return null
++}
++
++// Only called after the page guard and, for white-label users, the membership
++// lookup. Never substitute platform scope for a missing membership.
++export async function readActorOverview(scope: { platformIds: string[] } | { platform: true }) {
++  if ('platform' in scope) {
++    const rows = await listActorTestingSummaries({ scope: 'platform', strict: true }).catch(handleOverviewReadError)
++    return { rows: rows ?? [], complete: Array.isArray(rows) }
++  }
++  const ids = [...new Set(scope.platformIds)]
++  if (ids.some(id => !id?.trim())) throw new Error('actor_platform_scope_missing')
++  const groups = await Promise.all(ids.map(async whiteLabelPlatformId => {
++    const rows = await listActorTestingSummaries({ scope: 'whitelabel', whiteLabelPlatformId, strict: true }).catch(handleOverviewReadError)
++    if (rows?.some(row => row.company.white_label_platform_id !== whiteLabelPlatformId)) {
++      throw new Error('actor_platform_scope_mismatch')
++    }
++    return rows
++  }))
++  return { rows: groups.flatMap(group => group ?? []), complete: groups.every(Array.isArray) }
++}
++
++export function ActorOverview({ result, basePath }: {
++  result: { rows: ActorTestingSummary[]; complete: boolean }
++  basePath: string
++}) {
++  return (
++    <>
++      {result.complete ? <ActorTestingStats summaries={result.rows} /> : (
++        <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
++          Alla aktörstester kunde inte läsas. Totalsiffrorna visas först när alla bolag har kontrollerats.
++        </p>
++      )}
++      {result.complete || result.rows.length > 0
++        ? <ActorTestingCompanyTable summaries={result.rows} basePath={basePath} />
++        : null}
++    </>
++  )
++}
+diff --git a/lib/admin/websiteIntegrationOps.ts b/lib/admin/websiteIntegrationOps.ts
+index 50b932ff67c7d2f30f43cab92c79989587f43485..898bf9e828bc01a3b03d65e4e62889f290e078d6 100644
+--- a/lib/admin/websiteIntegrationOps.ts
++++ b/lib/admin/websiteIntegrationOps.ts
+@@ -533,17 +533,14 @@ export async function listWebsiteApplicationsForCustomer(
+     .order("created_at", { ascending: false })
+     .limit(10);
+ 
+-  if (external.error && !missingSchema(external.error)) throw external.error;
+-  if (legacy.error && !missingSchema(legacy.error)) throw legacy.error;
+-
+-  const externalRows = external.error
+-    ? []
+-    : await resolveExternalIntakeReferences(((external.data ?? []) as Array<Record<string, unknown>>).map(mapExternalContractIntakeRow));
+-  const legacyRows = legacy.error
+-    ? []
+-    : ((legacy.data ?? []) as Array<Record<string, unknown>>).map(
+-        mapWebsiteCustomerApplicationRow,
+-      );
++  if (external.error) throw external.error;
++  if (legacy.error) throw legacy.error;
++  if (!Array.isArray(external.data) || !Array.isArray(legacy.data)) throw new Error("customer_applications_unavailable");
++
++  const externalRows = await resolveExternalIntakeReferences(
++    (external.data as Array<Record<string, unknown>>).map(mapExternalContractIntakeRow),
++  );
++  const legacyRows = (legacy.data as Array<Record<string, unknown>>).map(mapWebsiteCustomerApplicationRow);
+   return [...legacyRows, ...externalRows]
+     .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+     .slice(0, 10);
+@@ -596,7 +593,7 @@ export async function getWebsiteApplicationAdminRow(
+ }
+ 
+ export async function listWebhookSubscriptions(
+-  input: { companyId?: string | null; limit?: number; includeDiagnostics?: boolean } = {},
++  input: { companyId?: string | null; limit?: number; includeDiagnostics?: boolean; strict?: boolean } = {},
+ ): QueryResult<WebhookSubscriptionAdminRow> {
+   if (!input.companyId && !input.includeDiagnostics) return [];
+ 
+@@ -614,6 +611,7 @@ export async function listWebhookSubscriptions(
+ 
+   const { data, error } = await query;
+   if (error) throw error;
++  if (input.strict && !Array.isArray(data)) throw new Error("webhook_subscriptions_unavailable");
+   return (data ?? []) as unknown as WebhookSubscriptionAdminRow[];
+ }
+ 
+@@ -690,11 +688,9 @@ export async function listBillingPartnerCustomersForCustomer(
+     .order("created_at", { ascending: false })
+     .limit(20);
+ 
+-  if (error) {
+-    if (missingSchema(error)) return [];
+-    throw error;
+-  }
+-  return (data ?? []) as BillingPartnerCustomerSummary[];
++  if (error) throw error;
++  if (!Array.isArray(data)) throw new Error("customer_billing_partners_unavailable");
++  return data as BillingPartnerCustomerSummary[];
+ }
+ 
+ export function computeTenantReadiness(input: {
+diff --git a/lib/ediel/actorTesting.ts b/lib/ediel/actorTesting.ts
+index 7f59eaa9dc54c0384f49f895f01365c44dd1d9ad..008639853b5c0a9626eb4592fbf067402f92109d 100644
+--- a/lib/ediel/actorTesting.ts
++++ b/lib/ediel/actorTesting.ts
+@@ -309,6 +309,7 @@ const COMPANY_SELECT_COLUMNS = [
+ // rebuilding the same query preserves every company/white-label predicate.
+ async function queryActorTestingCompanies(query: (columns: string) => PromiseLike<{
+   data: unknown
++  count?: number | null
+   error: { code?: string; message?: string } | null
+ }>) {
+   const result = await query(COMPANY_SELECT_COLUMNS)
+@@ -353,7 +354,11 @@ function latestDate(values: Array<string | null | undefined>): string | null {
+   return dates[0]?.value ?? null
+ }
+ 
+-async function safeCount(table: string, filters: Array<{ column: string; value: string | boolean | string[]; op?: 'eq' | 'in' }> = []): Promise<number> {
++type ActorReadOptions = { strict?: boolean }
++
++// Overview and approval views must distinguish zero from an unreadable source.
++// Older callers retain their existing handling of optional schema.
++async function safeCount(table: string, filters: Array<{ column: string; value: string | boolean | string[]; op?: 'eq' | 'in' }> = [], strict = false): Promise<number> {
+   try {
+     let query: unknown = supabaseService.from(table).select('id', { count: 'exact', head: true })
+     for (const filter of filters) {
+@@ -362,9 +367,13 @@ async function safeCount(table: string, filters: Array<{ column: string; value:
+       else query = builder.eq(filter.column, Array.isArray(filter.value) ? filter.value.join(',') : filter.value)
+     }
+     const { count, error } = (await query) as { count: number | null; error: unknown }
+-    if (error) return 0
+-    return count ?? 0
+-  } catch {
++    if (error) throw error
++    if (count == null || !Number.isSafeInteger(count) || count < 0) {
++      throw new Error('actor_summary_count_unavailable')
++    }
++    return count
++  } catch (error) {
++    if (strict) throw error
+     return 0
+   }
+ }
+@@ -381,47 +390,46 @@ const ACTOR_TEST_RESULT_LIST_LIMIT = 10000
+ 
+ async function listResultsForCompanies(
+   companyIds: string[],
+-  options: { includeRawPayload?: boolean } = {}
++  options: ActorReadOptions & { includeRawPayload?: boolean } = {}
+ ): Promise<ActorTestResultRow[]> {
+   if (companyIds.length === 0) return []
+ 
+   try {
+-    const { data, error } = await supabaseService
++    const { data, error, count } = await supabaseService
+       .from('actor_test_results')
+-      .select(options.includeRawPayload ? '*' : ACTOR_TEST_RESULT_LIST_COLUMNS)
++      .select(options.includeRawPayload ? '*' : ACTOR_TEST_RESULT_LIST_COLUMNS, options.strict ? { count: 'exact' } : {})
+       .in('company_id', companyIds)
+       .order('updated_at', { ascending: false })
+       .limit(ACTOR_TEST_RESULT_LIST_LIMIT)
+ 
+-    if (error) {
+-      if (isMissingRelationError(error)) return []
+-      throw error
++    if (error) throw error
++    if (options.strict && (!Array.isArray(data) || data.length !== count)) {
++      throw new Error('actor_test_results_incomplete')
+     }
+-
+     const rows = (data ?? []) as unknown as ActorTestResultRow[]
+     if (options.includeRawPayload) return rows
+     return rows.map((row) => ({ ...row, raw_payload: row.raw_payload ?? null }))
+   } catch (error) {
+-    if (isMissingRelationError(error)) return []
++    if (!options.strict && isMissingRelationError(error)) return []
+     throw error
+   }
+ }
+ 
+-async function countActiveActorProfiles(companyId: string, environment?: 'test' | 'production'): Promise<number> {
++async function countActiveActorProfiles(companyId: string, environment?: 'test' | 'production', strict = false): Promise<number> {
+   const filters: Array<{ column: string; value: string | boolean | string[]; op?: 'eq' | 'in' }> = [
+     { column: 'company_id', value: companyId },
+     { column: 'is_active', value: true },
+   ]
+   if (environment) filters.push({ column: 'environment', value: environment })
+-  return safeCount('ediel_actor_settings', filters)
++  return safeCount('ediel_actor_settings', filters, strict)
+ }
+ 
+-async function countEnabledRoutes(companyId: string, environment: 'test' | 'production'): Promise<number> {
++async function countEnabledRoutes(companyId: string, environment: 'test' | 'production', strict = false): Promise<number> {
+   return safeCount('ediel_route_profiles', [
+     { column: 'company_id', value: companyId },
+     { column: 'environment', value: environment },
+     { column: 'is_enabled', value: true },
+-  ])
++  ], strict)
+ }
+ 
+ 
+@@ -446,7 +454,7 @@ type RouteProfileLite = {
+   transport_mode?: string | null
+ }
+ 
+-async function listRouteProfilesForCompany(companyId: string, environment: 'test' | 'production'): Promise<RouteProfileLite[]> {
++async function listRouteProfilesForCompany(companyId: string, environment: 'test' | 'production', strict = false): Promise<RouteProfileLite[]> {
+   try {
+     const { data, error } = await supabaseService
+       .from('ediel_route_profiles')
+@@ -455,6 +463,8 @@ async function listRouteProfilesForCompany(companyId: string, environment: 'test
+       .eq('environment', environment)
+       .order('updated_at', { ascending: false })
+ 
++    if (strict && error) throw error
++    if (strict && !Array.isArray(data)) throw new Error('actor_summary_read_failed')
+     if (error) {
+       if (isMissingRelationError(error)) return []
+       if (error.code === '42703') {
+@@ -475,6 +485,7 @@ async function listRouteProfilesForCompany(companyId: string, environment: 'test
+ 
+     return (data ?? []) as unknown as RouteProfileLite[]
+   } catch (error) {
++    if (strict) throw error
+     if (isMissingRelationError(error)) return []
+     throw error
+   }
+@@ -483,7 +494,7 @@ async function listRouteProfilesForCompany(companyId: string, environment: 'test
+ 
+ type ProductionBrpSetting = { brpEdielId: string | null; brpName: string | null }
+ 
+-async function getProductionBrpSetting(companyId: string): Promise<ProductionBrpSetting | null> {
++async function getProductionBrpSetting(companyId: string, strict = false): Promise<ProductionBrpSetting | null> {
+   try {
+     const { data, error } = await supabaseService
+       .from('ediel_brp_settings')
+@@ -494,6 +505,8 @@ async function getProductionBrpSetting(companyId: string): Promise<ProductionBrp
+       .order('updated_at', { ascending: false })
+       .limit(10)
+ 
++    if (strict && error) throw error
++    if (strict && !Array.isArray(data)) throw new Error('actor_summary_read_failed')
+     if (error) {
+       if (isMissingRelationError(error) || error.code === '42703') return null
+       throw error
+@@ -511,6 +524,7 @@ async function getProductionBrpSetting(companyId: string): Promise<ProductionBrp
+         }
+       : null
+   } catch (error) {
++    if (strict) throw error
+     if (isMissingRelationError(error)) return null
+     throw error
+   }
+@@ -527,11 +541,11 @@ function normalizeToken(value: string | null | undefined): string {
+   return String(value ?? '').trim().toUpperCase()
+ }
+ 
+-async function getDeepRouteValidationIssues(company: ActorTestingCompanyRow): Promise<string[]> {
++async function getDeepRouteValidationIssues(company: ActorTestingCompanyRow, strict = false): Promise<string[]> {
+   const issues: string[] = []
+   const [testProfiles, productionProfiles] = await Promise.all([
+-    listRouteProfilesForCompany(company.id, 'test'),
+-    listRouteProfilesForCompany(company.id, 'production'),
++    listRouteProfilesForCompany(company.id, 'test', strict),
++    listRouteProfilesForCompany(company.id, 'production', strict),
+   ])
+ 
+   const testEdielId = normalizeToken(company.test_ediel_id ?? company.ediel_id)
+@@ -652,8 +666,8 @@ function goLiveBlockersForCompany(params: {
+   return blockers
+ }
+ 
+-async function buildSummary(company: ActorTestingCompanyRow, results: ActorTestResultRow[]): Promise<ActorTestingSummary> {
+-  const productionBrp = await getProductionBrpSetting(company.id)
++async function buildSummary(company: ActorTestingCompanyRow, results: ActorTestResultRow[], strict = false): Promise<ActorTestingSummary> {
++  const productionBrp = await getProductionBrpSetting(company.id, strict)
+   const companyForSummary: ActorTestingCompanyRow = {
+     ...company,
+     white_label_platform_id: company.white_label_platform_id ?? null,
+@@ -670,10 +684,10 @@ async function buildSummary(company: ActorTestingCompanyRow, results: ActorTestR
+   const latestRunAt = latestDate(results.map((result) => result.latest_run_at ?? result.updated_at ?? result.created_at))
+ 
+   const [actorProfiles, productionActorProfiles, testRoutes, productionRoutes] = await Promise.all([
+-    countActiveActorProfiles(companyForSummary.id),
+-    countActiveActorProfiles(companyForSummary.id, 'production'),
+-    countEnabledRoutes(companyForSummary.id, 'test'),
+-    countEnabledRoutes(companyForSummary.id, 'production'),
++    countActiveActorProfiles(companyForSummary.id, undefined, strict),
++    countActiveActorProfiles(companyForSummary.id, 'production', strict),
++    countEnabledRoutes(companyForSummary.id, 'test', strict),
++    countEnabledRoutes(companyForSummary.id, 'production', strict),
+   ])
+ 
+   const hasActiveActorProfile = actorProfiles > 0 || nonEmpty(companyForSummary.ediel_id)
+@@ -682,7 +696,7 @@ async function buildSummary(company: ActorTestingCompanyRow, results: ActorTestR
+   const hasProductionRoute = productionRoutes > 0
+   const hasVerifiedMailbox = nonEmpty(companyForSummary.production_mailbox ?? companyForSummary.ediel_mailbox)
+   const missingSetup = missingSetupForCompany(companyForSummary, hasActiveActorProfile, hasTestRoute)
+-  const routeValidationIssues = await getDeepRouteValidationIssues(companyForSummary)
++  const routeValidationIssues = await getDeepRouteValidationIssues(companyForSummary, strict)
+   const goLiveBlockers = goLiveBlockersForCompany({
+     company: companyForSummary,
+     hasActiveActorProfile,
+@@ -802,15 +816,18 @@ export function groupActorTestsByPackage() {
+   ]
+ }
+ 
+-export async function listActorTestingSummaries(options: {
++export async function listActorTestingSummaries(options: ActorReadOptions & {
+   scope: ActorTestingScope
+   companyIds?: string[]
+   whiteLabelPlatformId?: string | null
+ }): Promise<ActorTestingSummary[]> {
+-  const { data, error } = await queryActorTestingCompanies((columns) => {
++  if (options.scope === 'whitelabel' && !nonEmpty(options.whiteLabelPlatformId)) {
++    throw new Error('actor_platform_scope_missing')
++  }
++  const { data, error, count } = await queryActorTestingCompanies((columns) => {
+     let query = supabaseService
+       .from('companies')
+-      .select(columns)
++      .select(columns, options.strict ? { count: 'exact' } : {})
+       .neq('status', 'deleted_test_only')
+       .order('created_at', { ascending: false })
+       // Bounded list: each summary fans out into several count queries per company.
+@@ -828,8 +845,14 @@ export async function listActorTestingSummaries(options: {
+   })
+   if (error) throw error
+ 
++  if (options.strict && (!Array.isArray(data) || count !== data.length)) {
++    throw new Error('actor_company_list_incomplete')
++  }
+   const companies = (data ?? []) as unknown as ActorTestingCompanyRow[]
+-  const results = await listResultsForCompanies(companies.map((company) => company.id))
++  if (options.scope === 'whitelabel' && companies.some(company => company.white_label_platform_id !== options.whiteLabelPlatformId)) {
++    throw new Error('actor_platform_scope_mismatch')
++  }
++  const results = await listResultsForCompanies(companies.map((company) => company.id), options)
+   const resultsByCompany = new Map<string, ActorTestResultRow[]>()
+   for (const result of results) {
+     const list = resultsByCompany.get(result.company_id) ?? []
+@@ -839,11 +862,11 @@ export async function listActorTestingSummaries(options: {
+ 
+   // Each summary runs several count queries; bound the fan-out concurrency.
+   return mapWithConcurrency(companies, 5, (company) =>
+-    buildSummary(company, resultsByCompany.get(company.id) ?? [])
++    buildSummary(company, resultsByCompany.get(company.id) ?? [], options.strict)
+   )
+ }
+ 
+-export async function getActorTestingSummary(companyId: string): Promise<ActorTestingSummary | null> {
++export async function getActorTestingSummary(companyId: string, options: ActorReadOptions = {}): Promise<ActorTestingSummary | null> {
+   const { data, error } = await queryActorTestingCompanies((columns) => supabaseService
+     .from('companies')
+     .select(columns)
+@@ -853,30 +876,30 @@ export async function getActorTestingSummary(companyId: string): Promise<ActorTe
+   if (error) throw error
+   if (!data) return null
+ 
++  if ((data as ActorTestingCompanyRow).id !== companyId) throw new Error('actor_company_scope_mismatch')
+   // Single-company view: keep raw payloads for the evidence page.
+-  const results = await listResultsForCompanies([companyId], { includeRawPayload: true })
+-  return buildSummary(data as unknown as ActorTestingCompanyRow, results)
++  const results = await listResultsForCompanies([companyId], { includeRawPayload: true, strict: options.strict })
++  return buildSummary(data as unknown as ActorTestingCompanyRow, results, options.strict)
+ }
+ 
+-export async function listWhiteLabelPlatformIdsForUser(userId: string): Promise<string[]> {
++export async function listWhiteLabelPlatformIdsForUser(userId: string, options: ActorReadOptions = {}): Promise<string[]> {
+   try {
+-    const { data, error } = await supabaseService
++    const { data, error, count } = await supabaseService
+       .from('white_label_platform_memberships')
+-      .select('white_label_platform_id')
++      .select('white_label_platform_id', options.strict ? { count: 'exact' } : {})
+       .eq('user_id', userId)
+       .eq('status', 'active')
+       .in('membership_role', ['owner', 'admin'])
+ 
+-    if (error) {
+-      if (isMissingRelationError(error)) return []
+-      throw error
++    if (error) throw error
++    if (options.strict && (!Array.isArray(data) || data.length !== count || data.some(row => !nonEmpty(row.white_label_platform_id)))) {
++      throw new Error('actor_memberships_incomplete')
+     }
+-
+     return ((data ?? []) as Array<{ white_label_platform_id?: string | null }>)
+       .map((row) => row.white_label_platform_id)
+       .filter((value): value is string => nonEmpty(value))
+   } catch (error) {
+-    if (isMissingRelationError(error)) return []
++    if (!options.strict && isMissingRelationError(error)) return []
+     throw error
+   }
+ }
+diff --git a/lib/email/communicationLogs.ts b/lib/email/communicationLogs.ts
+index 0a506ce5ef8d0d086ee2dbf772547f3af18d2f0d..45e9c30b3c2cbde6a4457ddbdd57d8a5cfc1eb17 100644
+--- a/lib/email/communicationLogs.ts
++++ b/lib/email/communicationLogs.ts
+@@ -248,12 +248,9 @@ export async function getCustomerCommunicationLogs(companyId: string, customerId
+     .order('created_at', { ascending: false })
+     .limit(50)
+ 
+-  if (error) {
+-    if (['42P01', '42703', 'PGRST205'].includes(error.code ?? '')) return []
+-    throw error
+-  }
+-
+-  return (data ?? []) as CommunicationLog[]
++  if (error) throw error
++  if (!Array.isArray(data)) throw new Error('communication_logs_unavailable')
++  return data as CommunicationLog[]
+ }
+ 
+ export async function getCompanyCommunicationLogs(
+@@ -271,10 +268,7 @@ export async function getCompanyCommunicationLogs(
+   if (filters.eventKey) query = query.eq('event_key', filters.eventKey)
+ 
+   const { data, error } = await query
+-  if (error) {
+-    if (['42P01', '42703', 'PGRST205'].includes(error.code ?? '')) return []
+-    throw error
+-  }
+-
+-  return (data ?? []) as CommunicationLog[]
++  if (error) throw error
++  if (!Array.isArray(data)) throw new Error('communication_logs_unavailable')
++  return data as CommunicationLog[]
+ }
+diff --git a/lib/email/dnsRecords.ts b/lib/email/dnsRecords.ts
+index cdbf6d62b2b7c38a7232690228ed3792a049f4bd..9042dc2d3370e7f7a43844e815d3d43c9ce66255 100644
+--- a/lib/email/dnsRecords.ts
++++ b/lib/email/dnsRecords.ts
+@@ -14,7 +14,7 @@ export type CompanyEmailDnsRecord = {
+   created_at: string
+ }
+ 
+-export async function getCompanyDnsRecords(companyId: string): Promise<CompanyEmailDnsRecord[]> {
++export async function getCompanyDnsRecords(companyId: string, strict = false): Promise<CompanyEmailDnsRecord[]> {
+   const { data, error } = await supabaseService
+     .from('company_email_dns_records')
+     .select('*')
+@@ -23,10 +23,11 @@ export async function getCompanyDnsRecords(companyId: string): Promise<CompanyEm
+     .order('name', { ascending: true })
+ 
+   if (error) {
+-    if (['42P01', '42703', 'PGRST205'].includes(error.code ?? '')) return []
++    if (!strict && ['42P01', '42703', 'PGRST205'].includes(error.code ?? '')) return []
+     throw error
+   }
+ 
++  if (strict && !Array.isArray(data)) throw new Error("email_configuration_unavailable")
+   return (data ?? []) as CompanyEmailDnsRecord[]
+ }
+ 
+diff --git a/lib/email/emailEvents.ts b/lib/email/emailEvents.ts
+index 3652145c95d8e9051382882265d0334bb7abaf0f..261b583950f35a4a834a629dd19e8d20cc7c5e08 100644
+--- a/lib/email/emailEvents.ts
++++ b/lib/email/emailEvents.ts
+@@ -115,7 +115,7 @@ function isAllowedRuleForEvent(rule: Pick<EmailEventRule, 'template_key'>, norma
+   return rule.template_key === expectedTemplateKey && !LEGACY_TEMPLATE_KEYS.has(rule.template_key)
+ }
+ 
+-export async function getEmailEventRules(companyId: string): Promise<EmailEventRule[]> {
++export async function getEmailEventRules(companyId: string, strict = false): Promise<EmailEventRule[]> {
+   const { data, error } = await supabaseService
+     .from('email_event_rules')
+     .select('*')
+@@ -123,10 +123,11 @@ export async function getEmailEventRules(companyId: string): Promise<EmailEventR
+     .order('event_key', { ascending: true })
+ 
+   if (error) {
+-    if (['42P01', '42703', 'PGRST205'].includes(error.code ?? '')) return []
++    if (!strict && ['42P01', '42703', 'PGRST205'].includes(error.code ?? '')) return []
+     throw error
+   }
+ 
++  if (strict && !Array.isArray(data)) throw new Error("email_configuration_unavailable")
+   return (data ?? []) as EmailEventRule[]
+ }
+ 
+diff --git a/lib/email/emailTemplates.ts b/lib/email/emailTemplates.ts
+index a767a4c7006e9c4fd7e1bdc40c4040147ff5652c..a026540eab3d6998a303d8397953821db8032a4e 100644
+--- a/lib/email/emailTemplates.ts
++++ b/lib/email/emailTemplates.ts
+@@ -180,7 +180,7 @@ export const DEFAULT_EMAIL_TEMPLATES = [
+ 
+ const DEFAULT_BY_KEY = new Map(DEFAULT_EMAIL_TEMPLATES.map((template) => [template.template_key, template]))
+ 
+-export async function getCompanyEmailTemplates(companyId: string): Promise<CompanyEmailTemplate[]> {
++export async function getCompanyEmailTemplates(companyId: string, strict = false): Promise<CompanyEmailTemplate[]> {
+   const { data, error } = await supabaseService
+     .from('company_email_templates')
+     .select('*')
+@@ -188,10 +188,11 @@ export async function getCompanyEmailTemplates(companyId: string): Promise<Compa
+     .order('template_key', { ascending: true })
+ 
+   if (error) {
+-    if (['42P01', '42703', 'PGRST205'].includes(error.code ?? '')) return []
++    if (!strict && ['42P01', '42703', 'PGRST205'].includes(error.code ?? '')) return []
+     throw error
+   }
+ 
++  if (strict && !Array.isArray(data)) throw new Error("email_configuration_unavailable")
+   return (data ?? []) as CompanyEmailTemplate[]
+ }
+ 
+diff --git a/lib/opsMaster/readiness.ts b/lib/opsMaster/readiness.ts
+index dfe9025eaca0e8cfe3f1702b6b5cab573d942453..059aac83fd4b23263e34ad931a1a5d9732ca2d28 100644
+--- a/lib/opsMaster/readiness.ts
++++ b/lib/opsMaster/readiness.ts
+@@ -273,12 +273,9 @@ export async function listCustomerOpsTimeline(
+     .order("created_at", { ascending: false })
+     .limit(50);
+ 
+-  if (error) {
+-    if (missingSchema(error)) return [];
+-    throw error;
+-  }
+-
+-  return ((data ?? []) as CustomerOpsTimelineEvent[]).map((row) => ({
++  if (error) throw error;
++  if (!Array.isArray(data)) throw new Error("customer_timeline_unavailable");
++  return (data as CustomerOpsTimelineEvent[]).map((row) => ({
+     ...row,
+     metadata: jsonObj(row.metadata),
+   }));

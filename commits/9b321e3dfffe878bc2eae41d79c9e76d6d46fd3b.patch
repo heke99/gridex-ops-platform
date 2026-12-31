@@ -1,0 +1,168 @@
+diff --git a/__tests__/ediel-grid-owner-utilts-profile.test.ts b/__tests__/ediel-grid-owner-utilts-profile.test.ts
+index 36e6f50ce13681ddf34e660f524e3099a485dabf..918f6faa4ba8385589739d193db64cd0a3cf38c7 100644
+--- a/__tests__/ediel-grid-owner-utilts-profile.test.ts
++++ b/__tests__/ediel-grid-owner-utilts-profile.test.ts
+@@ -328,9 +328,47 @@ it('kräver angivet certifikat vid godkännande och ny läsning av avtalad E73',
+   const agreement = { company_id: company, grid_owner_id: owner, sender_ediel_id: '99001',
+     receiver_ediel_id: '99002', agreement_reference: 'E73-A' }
+   const stored = tables.ediel_route_profiles
+-  Object.assign(stored, { metadata: { ...(stored.metadata as Row), bilateral_utilts_smime: agreement },
++  // Start with the actual prepared profile, save through the form action, then
++  // exercise the separate approval and subsequent transport checks on its result.
++  const save = vi.fn((changes: Row) => {
++    const expected: Row = {}
++    const q = {
++      eq: (key: string, value: unknown) => { expected[key] = value; return q },
++      select: () => q,
++      single: async () => {
++        expect(expected).toEqual({ id: profile, company_id: company, communication_route_id: channel, route_version: 5 })
++        Object.assign(stored, changes)
++        return { data: { id: profile }, error: null }
++      },
++    }
++    return q
++  })
++  const access = vi.fn(async () => ({ userId: uid(9) }))
++  vi.doMock('next/cache', () => ({ revalidatePath: vi.fn() }))
++  vi.doMock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: access }))
++  vi.doMock('@/lib/tenant/scope', () => ({ requireOperationalCompanyId: async () => company }))
++  vi.doMock('@/lib/tenant/governance', () => ({ requireCompanyOperationalForWrites: vi.fn() }))
++  vi.doMock('@/lib/ediel/db', () => ({ getEdielRouteProfileByCommunicationRouteId: async () => ({ ...stored }) }))
++  vi.doMock('@/lib/ediel/testing/retestInvalidation', () => ({ invalidateEdielAgtReadiness: vi.fn() }))
++  vi.doMock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({
++    auth: { getUser: async () => ({ data: { user: { id: uid(9) } }, error: null }) },
++    from: (table: string) => table === 'ediel_route_profiles' ? { update: save } : storage(table),
++  }) }))
++  const { saveEdielRouteProfileAction } = await import('@/app/admin/ediel/routes/actions')
++  const form = new FormData()
++  for (const [k,v] of Object.entries({ communicationRouteId: channel, environment: 'production', defaultTestFlag: '0',
++    messageFamily: 'UTILTS', businessCode: 'E73', isEnabled: 'true', receiverEdielId: '99002', utiltsAgreement: 'true',
++    utiltsAgreementReference: agreement.agreement_reference, encryptionMode: 'smime', transportSecurityMode: 'required_encrypted',
++    certificateRequired: 'true', receiverCertificateId: id })) form.set(k, v)
++  access.mockRejectedValueOnce(new Error('platform_admin_required'))
++  await expect(saveEdielRouteProfileAction(form)).rejects.toThrow('platform_admin_required')
++  expect(save).not.toHaveBeenCalled()
++  await saveEdielRouteProfileAction(form)
++  expect(save).toHaveBeenCalledTimes(1)
++  expect(stored).toMatchObject({ metadata: { bilateral_utilts_smime: agreement, sender_settings_id: setting },
+     signing_mode: 'none', allow_unencrypted_production: false, transport_security_mode: 'required_encrypted',
+-    encryption_mode: 'smime', certificate_required: true, certificate_id: id, receiver_certificate_id: id })
++    encryption_mode: 'smime', certificate_required: true, certificate_id: id, receiver_certificate_id: id,
++    production_mode: 'disabled', security_policy_status: 'not_checked', is_production_ready: false })
+   const select = vi.spyOn(await import('@/lib/ediel/security/outboundRecipientCertificate'), 'resolveOutboundRecipientCertificate')
+   try {
+     select.mockRejectedValueOnce(new Error('receiver_certificate_missing'))
+diff --git a/__tests__/ediel-r4456-saved-utilts-route-encrypted.test.ts b/__tests__/ediel-r4456-saved-utilts-route-encrypted.test.ts
+index f681977014db1027d9241131d4f8751a36e11774..4aa1cfabe8ad1686c4720eef4579028fe2578124 100644
+--- a/__tests__/ediel-r4456-saved-utilts-route-encrypted.test.ts
++++ b/__tests__/ediel-r4456-saved-utilts-route-encrypted.test.ts
+@@ -185,6 +185,8 @@ describe('UTILTS till en registrerad nätägare', () => {
+     beforeEach(() => {
+       registerReceiver()
+       io.route.grid_owner_id = owner
++      io.existing = { ...existing, is_production_ready: false, metadata: { platform_actor_route_id: 'route',
++        platform_market_actor_id: 'owner', receiver_subaddress_status: 'not_required_confirmed', sender_settings_id: 'sender' } }
+     })
+ 
+     it('binder ett avtal till rätt bolag och nätägare och kräver en ny prövning', async () => {
+@@ -198,10 +200,18 @@ describe('UTILTS till en registrerad nätägare', () => {
+       expect(io.saveChannel).not.toHaveBeenCalled()
+     })
+     it('låter en avstängd TLS-profil få avtal utan att tappa källuppgifter', async () => {
+-      io.existing = { ...existing, metadata: { platform_actor_route_id: 'route' } }
++      io.existing = { ...existing, is_production_ready: false, actor_setting_id: 'sender', metadata: { platform_actor_route_id: 'route' } }
+       expect(await save(encrypted)).toMatchObject({ metadata: { bilateral_utilts_smime: contract, platform_actor_route_id: 'route' },
+         tls_required: true, encryption_mode: 'smime', production_mode: 'disabled', is_production_ready: false })
+     })
++    it('nekar registrering innan bolagets väg har förberetts', async () => {
++      for (const profile of [null, existing, { ...io.existing, is_enabled: false }, { ...io.existing, is_production_ready: true },
++        { ...io.existing, production_mode: 'live' }, { ...io.existing, metadata: { platform_actor_route_id: 'route' } }]) {
++        io.existing = profile
++        await expect(save(encrypted)).rejects.toThrow()
++      }
++      expect(io.written).toEqual([])
++    })
+     it.each([{ utiltsAgreement: 'false' }, { utiltsAgreementReference: '' }, { utiltsAgreementReference: ' ' },
+       { utiltsAgreementReference: 'https://ex.invalid/?a=1' }, { utiltsAgreementReference: 'a'.repeat(81) },
+       { certificateRequired: 'false' }, { receiverCertificateId: '' }, { receiverCertificateId: 'x' }, { certificateId: owner },
+@@ -212,7 +222,8 @@ describe('UTILTS till en registrerad nätägare', () => {
+         expect(io.written).toEqual([])
+       })
+     it('vägrar nedgradering, utbyte av motpart och avtal på ett annat bolag', async () => {
+-      io.existing = { ...existing, metadata: { bilateral_utilts_smime: contract }, company_id: COMPANY,
++      io.existing = { ...existing, is_production_ready: false, metadata: { bilateral_utilts_smime: contract,
++        sender_settings_id: 'sender', platform_actor_route_id: 'route' }, company_id: COMPANY,
+         receiver_ediel_id: '91101', sender_ediel_id: '11001', encryption_mode: 'smime', signing_mode: 'none',
+         transport_security_mode: 'required_encrypted', certificate_required: true, certificate_id: cert,
+         receiver_certificate_id: cert, allow_unencrypted_production: false }
+diff --git a/app/admin/ediel/routes/actions.ts b/app/admin/ediel/routes/actions.ts
+index f2208085e4d0d5004a2211f2907229d0b6030cd6..70158b8ef166da4f14efc9241e1f187764197877 100644
+--- a/app/admin/ediel/routes/actions.ts
++++ b/app/admin/ediel/routes/actions.ts
+@@ -268,11 +268,16 @@ async function upsertEdielRouteProfileLocal(input: {
+     throw new Error('Bekräfta nätägarens S/MIME-avtal med avtalsreferens och rätt mottagarcertifikat.')
+   }
+   const encryptedUtilts = business && (!gridOwner || agreed)
+-  const current = existing as (typeof existing & { route_version: number; receiver_email?: string; production_mode: string; is_test_route?: boolean; transport_profile_id?: string }) | null
++  const current = existing as (typeof existing & { route_version: number; is_production_ready?: boolean; actor_setting_id?: string; receiver_email?: string; production_mode: string; is_test_route?: boolean; transport_profile_id?: string }) | null
+   if (current?.metadata?.quarantineReason && current.environment === 'production' && current.message_family === 'UTILTS') throw new Error('Öppna spärrade vägar genom den ordinarie kontrollen.')
+   const knownSecurityState = current?.security_policy_status === 'not_checked' || current?.security_policy_status === 'approved'
+     || (!gridOwner && receipt && current?.security_policy_status === 'test_unencrypted_allowed')
+   const previous = current?.metadata ?? {}
++  if (agreed && (!current || current.is_enabled !== true || !input.isEnabled || current.is_production_ready !== false
++    || 'preparedForApproval' in previous || !previous.platform_actor_route_id
++    || !(current.actor_setting_id || previous.sender_settings_id))) {
++    throw new Error('Förbered först nätägarens stängda UTILTS-profil med avsändare och verifierad registerkoppling.')
++  }
+   const hasAgreement = Object.keys(previous).some(k => k.replaceAll('_', '').toLowerCase() === 'bilateralutiltssmime')
+   if (hasAgreement && (!agreed || !current || gridOwnerUtiltsProtection(current, route.grid_owner_id)?.reference !== reference)) {
+     throw new Error('Ett befintligt S/MIME-avtal får inte tas bort eller byta motpart här.')
+diff --git a/app/admin/ediel/routes/legacy/page.tsx b/app/admin/ediel/routes/legacy/page.tsx
+index 552bb4b5c5e8226e343017a8c63bbfb0b1b20bc2..99f819478a02823dae792f3eadd207a4281a7745 100644
+--- a/app/admin/ediel/routes/legacy/page.tsx
++++ b/app/admin/ediel/routes/legacy/page.tsx
+@@ -1,3 +1,4 @@
++import { gridOwnerUtiltsProtection } from '@/lib/ediel/gridOwnerTransport'
+ import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { createSupabaseServerClient } from '@/lib/supabase/server'
+@@ -245,7 +246,7 @@ export default async function AdminEdielRoutesPage() {
+ 
+  const runtimeRows: RouteRuntimeViewRow[] = await Promise.all(
+  edielRoutes.map(async (route) => {
+- const runtime = await getEdielRouteRuntimeByCommunicationRouteId(route.id)
++ const runtime = await getEdielRouteRuntimeByCommunicationRouteId(route.id, { companyId: route.company_id })
+  const gridOwner = route.grid_owner_id
+  ? gridOwnerById.get(route.grid_owner_id) ?? null
+  : null
+@@ -550,6 +551,8 @@ Subadress krävs för denna route
+  {sortedRoutes.length === 0
+  ? null
+  : sortedRoutes.map(({ route, gridOwner, runtime, explanation }) => {
++ const protection = runtime?.message_family === 'UTILTS' && runtime.environment === 'production'
++   ? gridOwnerUtiltsProtection(runtime, route.grid_owner_id) : null
+  const effectiveReceiver =
+  explanation?.effectiveReceiverEdielId ??
+  runtime?.receiver_ediel_id ??
+@@ -744,16 +747,17 @@ Lämna sender/application reference/mailbox tomt endast om aktiv aktörsidentite
+  <option value="xml">xml</option>
+  <option value="raw">raw</option>
+  </select>
+- {isPlatformAdmin && route.grid_owner_id && route.route_scope === 'meter_values' && route.target_system === 'production_ediel' && (
++ {isPlatformAdmin && protection && route.grid_owner_id && route.company_id === companyScope.companyId &&
++   route.route_scope === 'meter_values' && route.target_system === 'production_ediel' && (
+    <fieldset className="space-y-2 rounded-lg border border-slate-200 p-3 md:col-span-2">
+      <legend className="px-1 text-sm font-semibold">UTILTS till nätägare</legend>
+-     <p className="text-sm">TLS krävs alltid. Utan avtal lämnar du båda fälten tomma. Ett befintligt avtal tas aldrig bort genom att fälten lämnas tomma.</p>
++     <p className="text-sm">TLS krävs alltid. Avtal registreras på en förberedd, stängd profil. Utan avtal lämnar du båda fälten tomma. Ett befintligt avtal tas aldrig bort genom att fälten lämnas tomma.</p>
+      <label className="flex items-start gap-2 text-sm">
+-       <input type="checkbox" name="utiltsAgreement" value="true" />
++       <input type="checkbox" name="utiltsAgreement" value="true" defaultChecked={protection.mode === 'smime'} />
+        Jag bekräftar att bolaget och nätägaren har avtalat om S/MIME för UTILTS.
+      </label>
+      <label className="block text-sm">Avtalsreferens
+-       <input name="utiltsAgreementReference" maxLength={80} autoComplete="off" className={textInputClassName()} />
++       <input name="utiltsAgreementReference" defaultValue={protection.reference ?? ''} maxLength={80} autoComplete="off" className={textInputClassName()} />
+      </label>
+      <p className="text-sm">Ange bara referensen. Välj smime och required_encrypted, ange mottagarens publika certifikat-id och markera att mottagarcertifikat krävs. Spara sedan profilen för separat godkännande. Inget skickas när du sparar.</p>
+    </fieldset>

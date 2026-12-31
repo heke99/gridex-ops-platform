@@ -1,0 +1,234 @@
+diff --git a/__tests__/ediel-registry-recipient-actions.test.ts b/__tests__/ediel-registry-recipient-actions.test.ts
+index 2fc346121be20ce71eab25b28d25208fdf4ce605..7c43a63ecf032a9f4d3283e37f1724a71bb4c433 100644
+--- a/__tests__/ediel-registry-recipient-actions.test.ts
++++ b/__tests__/ediel-registry-recipient-actions.test.ts
+@@ -84,3 +84,13 @@ it('does not expose internal errors or retry an uncertain write', async () => {
+   expect(await step(first.key)).toStrictEqual(stop)
+   expect(run).toHaveBeenCalledOnce()
+ })
++
++it('returns a separate empty result only without selectors and with a stable session', async () => {
++  const empty = { ...flags, status: 'empty', companyName: 'Provbolaget' }
++  plan.mockResolvedValueOnce(empty).mockResolvedValueOnce({ ...empty, items: [first] }).mockResolvedValueOnce(empty)
++  expect(await prepare()).toStrictEqual(empty)
++  expect(await prepare()).toStrictEqual(denied)
++  guard.mockResolvedValueOnce(who).mockResolvedValueOnce({ ...who, companyId: who.userId })
++  expect(await prepare()).toStrictEqual(denied)
++  expect(run).not.toHaveBeenCalled()
++})
+diff --git a/__tests__/ediel-registry-recipient-panel.test.ts b/__tests__/ediel-registry-recipient-panel.test.ts
+index ed5d675df0592fe466bfb3480a54e2ed077f9f3c..92575c1783b1020bb5371ad1747320c311009ce3 100644
+--- a/__tests__/ediel-registry-recipient-panel.test.ts
++++ b/__tests__/ediel-registry-recipient-panel.test.ts
+@@ -148,3 +148,11 @@ it.each([
+   expect(html()).not.toContain('<button')
+   expect(io.step).not.toHaveBeenCalled()
+ })
++
++it('shows verified empty results separately and offers no start',async()=>{
++  io.prepare.mockResolvedValue({...flags,status:'empty',companyName:'Provbolaget'})
++  await click()()
++  expect(html()).toContain('Inga nya mottagare kan kontrolleras')
++  expect(html()).not.toMatch(/<button|kunde inte förberedas/)
++  expect(io.step).not.toHaveBeenCalled()
++})
+diff --git a/__tests__/ediel-registry-recipient-reader.test.ts b/__tests__/ediel-registry-recipient-reader.test.ts
+index a990cdb097f3258793a0f18b0a2f67e967852e9e..7ea3deccb608d1d61780cfc04f0e583bd8fdfb11 100644
+--- a/__tests__/ediel-registry-recipient-reader.test.ts
++++ b/__tests__/ediel-registry-recipient-reader.test.ts
+@@ -1,5 +1,5 @@
+ import {beforeEach, expect, it, vi} from 'vitest'
+-import {load, previewPublishedRecipients} from '../lib/ediel/security/publishedRecipientPreview'
++import {load, previewPublishedRecipients, readPublishedSelection} from '../lib/ediel/security/publishedRecipientPreview'
+ 
+ const {admin,rpc}=vi.hoisted(()=>({admin:vi.fn(),rpc:vi.fn()}))
+ vi.mock('server-only',()=>({}))
+@@ -92,3 +92,13 @@ it('rejects invalid input without querying and replaces upstream errors with a c
+   rpc.mockRejectedValue(Error('private@example.invalid'))
+   await expect(read()).rejects.toEqual(Error(stopped))
+ })
++
++it('separates an authorized empty selection from missing trust or incomplete reads',async()=>{
++  const existing={...row(1),inventory:'existing',leaves:0,route:{...route(1),registration:'present'}}
++  rpc.mockResolvedValueOnce(page([existing]))
++  expect(await readPublishedSelection(userId,companyId)).toBeNull()
++  expect(rpc).toHaveBeenCalledOnce()
++  rpc.mockResolvedValueOnce(page([existing],{rootsDigest:null})).mockResolvedValueOnce(page([existing],{total:2}))
++  await expect(readPublishedSelection(userId,companyId)).rejects.toThrow(stopped)
++  await expect(readPublishedSelection(userId,companyId)).rejects.toThrow(stopped)
++})
+diff --git a/__tests__/ediel-registry-recipient-steps.test.ts b/__tests__/ediel-registry-recipient-steps.test.ts
+index 2f38c3d17462f77eecd6bce37f15bc30e24fd505..737fac57e88cf06b4561d439e582f6d3a21b360d 100644
+--- a/__tests__/ediel-registry-recipient-steps.test.ts
++++ b/__tests__/ediel-registry-recipient-steps.test.ts
+@@ -8,7 +8,7 @@ const io=vi.hoisted(()=>({
+ vi.mock('server-only',()=>({}))
+ vi.mock('@/lib/admin/guards',()=>({requirePlatformAdminActionAccess:io.guard}))
+ vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:io.from}}))
+-vi.mock('@/lib/ediel/security/publishedRecipientPreview',()=>({load:io.load}))
++vi.mock('@/lib/ediel/security/publishedRecipientPreview',()=>({load:io.load,readPublishedSelection:io.load}))
+ vi.mock('@/lib/ediel/security/publishedRecipientBatchReview',()=>({reviewPublishedRecipientBatch:io.review}))
+ vi.mock('@/lib/ediel/security/publishedRecipientRegistration',()=>({registerPublishedRecipientLookup:io.register}))
+ vi.mock('@/lib/ediel/security/publishedRecipientComparison',()=>({comparePublishedRecipientRoute:io.after}))
+@@ -176,3 +176,12 @@ it.each(['receipt_unknown','recorded_unconfirmed'])('reports %s without another
+   expect(await runRecipientStep(key)).toEqual({...flags,status,id:'70001'})
+   expect(io.register).toHaveBeenCalledOnce()
+ })
++
++it('confirms the active company even when no new recipients are eligible',async()=>{
++  io.load.mockResolvedValue(null)
++  expect(await prepareRecipientSteps()).toEqual({...flags,status:'empty',companyName:'Provbolag AB'})
++  io.single.mockResolvedValue({data:null,error:null})
++  expect(await prepareRecipientSteps()).toEqual(unavailable)
++  expect(io.review).not.toHaveBeenCalled()
++  expect(io.register).not.toHaveBeenCalled()
++})
+diff --git a/app/admin/ediel/certificate-trust/platform/RecipientCheckPanel.tsx b/app/admin/ediel/certificate-trust/platform/RecipientCheckPanel.tsx
+index 1e17aba75376525d3e58ef42781558f676a32d72..e2983d269f140f56da6a7bdb7ae7f8a833cbe26b 100644
+--- a/app/admin/ediel/certificate-trust/platform/RecipientCheckPanel.tsx
++++ b/app/admin/ediel/certificate-trust/platform/RecipientCheckPanel.tsx
+@@ -50,8 +50,13 @@ export default function RecipientCheckPanel() {
+     try {
+       const result=await prepareRecipientStepsAction()
+       if(closed.current) return
++      if(result.status==='empty' && result.approved===false && result.sendAuthorized===false && result.companyName.trim()) {
++        setPlan({name:result.companyName,count:0})
++        setPhase('ready')
++        return
++      }
+       if(result.status!=='prepared'||result.approved!==false||result.sendAuthorized!==false||
+-        !result.companyName.trim()||!validItems(result.items)) throw Error()
++        !result.companyName.trim()||!validItems(result.items)||!result.items.length) throw Error()
+       pending.current=result.items
+       setPlan({name:result.companyName,count:result.items.length})
+       setPhase('ready')
+@@ -90,13 +95,13 @@ export default function RecipientCheckPanel() {
+ 
+   return <section className="space-y-3 rounded-lg border p-4">
+     <h2 className="text-xl font-semibold">Kontrollera nätägarnas certifikat</h2>
+-    <p>Förbered listan för valt bolag. Katalogen kontaktas först när du startar kontrollen.</p>
++    <p>Förbered listan för valt bolag. Mottagarnas certifikat söks först när du startar kontrollen.</p>
+     {phase==='idle' && <button className={button} type="button" onClick={prepare}>Förbered certifikatkontroll</button>}
+     {phase==='preparing' && <p role="status">Hämtar mottagare för valt bolag…</p>}
+     {phase==='unavailable' && <p role="alert">Listan kunde inte förberedas. Kontrollera valt bolag, behörighet, register och utfärdarbeslut.</p>}
+     {plan.name && <p><strong>{plan.name}</strong> · {plan.count} mottagare</p>}
+     {phase==='ready' && (plan.count===0
+-      ? <p role="status">Det finns inga nya mottagare att kontrollera i det här urvalet.</p>
++      ? <p role="status">Inga nya mottagare kan kontrolleras i det här urvalet. Se rapporten för befintliga och spärrade mottagare.</p>
+       : <>
+         <p>Systemet söker i certifikatkatalogen, kontrollerar utfärdare och spärrlistor och sparar verifierade kopplingar i det gemensamma registret.
+           En saknad uppslagsadress kan kompletteras. Det här godkänner inget bolag, öppnar ingen sändväg och skickar inga meddelanden.</p>
+diff --git a/app/admin/ediel/certificate-trust/platform/recipient-actions.ts b/app/admin/ediel/certificate-trust/platform/recipient-actions.ts
+index a3ccedc377ec4b65589d55cd4c8a74fb238d8e77..71cd830ca3c3b9599c582bbcb323cf178ad5d82f 100644
+--- a/app/admin/ediel/certificate-trust/platform/recipient-actions.ts
++++ b/app/admin/ediel/certificate-trust/platform/recipient-actions.ts
+@@ -8,6 +8,12 @@ const unavailable = { ...flags, status: 'unavailable' } as const
+ const review = { ...flags, status: 'review_required' } as const
+ const key = z.string().length(64).regex(/^[0-9a-f]{64}$/)
+ const id = z.string().length(5).regex(/^[0-9]{5}$/)
++const empty = z.strictObject({
++  status: z.literal('empty'),
++  companyName: z.string().trim().min(1),
++  approved: z.literal(false),
++  sendAuthorized: z.literal(false),
++})
+ const prepared = z.strictObject({
+   status: z.literal('prepared'),
+   companyName: z.string().trim().min(1),
+@@ -39,7 +45,11 @@ export async function prepareRecipientStepsAction() {
+   try {
+     const original = await session()
+     const { prepareRecipientSteps } = await import('@/lib/ediel/security/publishedRecipientSteps')
+-    const result = prepared.parse(await prepareRecipientSteps())
++    const result = z.union([prepared, empty]).parse(await prepareRecipientSteps())
++    if (result.status === 'empty') {
++      await confirm(original)
++      return result
++    }
+     if (new Set(result.items.map(item => item.id)).size !== result.items.length ||
+         new Set(result.items.map(item => item.key)).size !== result.items.length) return unavailable
+     await confirm(original)
+diff --git a/lib/ediel/security/publishedRecipientPreview.ts b/lib/ediel/security/publishedRecipientPreview.ts
+index c7c3fcda6336bb3aa02745a06ab878efff12640b..51c4d2671b4d8d2d54b3f2b0c18a3dcded3ff1b4 100644
+--- a/lib/ediel/security/publishedRecipientPreview.ts
++++ b/lib/ediel/security/publishedRecipientPreview.ts
+@@ -129,10 +129,14 @@ async function inventory(companyId:string, expectedActor?:string) {
+ 
+ // Private input for a server-side comparison only. Never return this object
+ // to an action or a page. An issuer decision does not replace a fresh PKIX check.
+-export async function load(actorUserId:string,companyId:string):Promise<{batch:PublishedBatch;rootsDigest:string}> {
++type Selection={batch:PublishedBatch;rootsDigest:string}
++// null means a complete, authorized inventory with no eligible new rows.
++// Missing roots and failed or partial reads must never produce that result.
++export async function readPublishedSelection(actorUserId:string,companyId:string):Promise<Selection|null> {
+   try {
+     const {header,batch,candidates} = await inventory(companyId,id.parse(actorUserId))
+-    if (header.rootsDigest===null || !candidates.size) throw Error()
++    if (header.rootsDigest===null) throw Error()
++    if (!candidates.size) return null
+     const routes = batch.routes.filter(row=>candidates.has(row.receiverEdielId))
+     return {batch:{...batch,routes},rootsDigest:header.rootsDigest}
+   } catch {
+@@ -140,6 +144,12 @@ export async function load(actorUserId:string,companyId:string):Promise<{batch:P
+   }
+ }
+ 
++export async function load(actorUserId:string,companyId:string):Promise<Selection> {
++  const selected=await readPublishedSelection(actorUserId,companyId)
++  if (!selected) throw Error('registry_recipient_batch_unavailable')
++  return selected
++}
++
+ // The UI only receives counts and redacted labels, never addresses or proofs.
+ export async function previewPublishedRecipients(companyId:string) {
+   try {
+diff --git a/lib/ediel/security/publishedRecipientSteps.ts b/lib/ediel/security/publishedRecipientSteps.ts
+index 3367ac1a20b9a273ddfe7c497de13e1b0ccf2fdb..36a1a130e22d1faa11fc52edf48fe2754362ac1f 100644
+--- a/lib/ediel/security/publishedRecipientSteps.ts
++++ b/lib/ediel/security/publishedRecipientSteps.ts
+@@ -6,7 +6,7 @@ import {activeCompaniesQuery} from '@/lib/tenant/activeCompanies'
+ import {planPublishedLookups,type ReviewedRoute} from './publishedRecipientBatch'
+ import {reviewPublishedRecipientBatch} from './publishedRecipientBatchReview'
+ import {executePublishedRecipients} from './publishedRecipientExecution'
+-import {load} from './publishedRecipientPreview'
++import {load,readPublishedSelection} from './publishedRecipientPreview'
+ 
+ const flags={approved:false,sendAuthorized:false} as const
+ const stop={...flags,status:'review_required'} as const
+@@ -44,10 +44,10 @@ function selector(ctx:Session,name:string,roots:string,r:ReviewedRoute,t:number)
+     r.address,r.subaddress])).digest('hex')
+ }
+ 
+-async function inventory(ctx:Session) {
++async function inventory(ctx:Session,source:Awaited<ReturnType<typeof load>>) {
+   // 79274 must finish every page, including duplicate detection on held rows,
+   // before we choose a single candidate or missing-address refresh.
+-  const {batch,rootsDigest}=await load(ctx.actor,ctx.company)
++  const {batch,rootsDigest}=source
+   id.parse(batch.planId)
+   digest.parse(rootsDigest)
+   if(batch.companyId!==ctx.company||!batch.routes.length||batch.routes.length>4096||
+@@ -60,7 +60,13 @@ async function inventory(ctx:Session) {
+ export async function prepareRecipientSteps() {
+   try {
+     const ctx=await session()
+-    const {batch,rootsDigest,companyName}=await inventory(ctx)
++    const source=await readPublishedSelection(ctx.actor,ctx.company)
++    if(source===null) {
++      const companyName=await selectedName(ctx)
++      await current(ctx)
++      return {...flags,status:'empty',companyName} as const
++    }
++    const {batch,rootsDigest,companyName}=await inventory(ctx,source)
+     const t=slot()
+     const items=batch.routes.map(r=>({id:r.receiverEdielId,key:selector(ctx,companyName,rootsDigest,r,t)}))
+     return {...flags,status:'prepared',companyName,items} as const
+@@ -85,7 +91,7 @@ export async function runRecipientStep(input:unknown) {
+     const result=await executePublishedRecipients(ctx.company,{
+       async load(actor,company) {
+         if(chosen||actor!==ctx.actor||company!==ctx.company) throw Error()
+-        const source=await inventory(ctx)
++        const source=await inventory(ctx,await load(ctx.actor,ctx.company))
+         const {batch,rootsDigest}=source
+         companyName=source.companyName
+         const t=slot()

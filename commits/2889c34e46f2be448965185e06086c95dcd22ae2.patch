@@ -1,0 +1,158 @@
+diff --git a/__tests__/analytics-final-audit-regression.test.ts b/__tests__/analytics-final-audit-regression.test.ts
+index 068d8ffe6b5bbab8273798edc28445b5de079d84..e53e877f1756efd136356be1ee091e406709fc0e 100644
+--- a/__tests__/analytics-final-audit-regression.test.ts
++++ b/__tests__/analytics-final-audit-regression.test.ts
+@@ -5,7 +5,7 @@ type TestQuery = {
+     [key: string]: unknown;
+     then: (resolve: (value: unknown) => unknown) => Promise<unknown>;
+ };
+-const io = vi.hoisted(() => ({ tables: {} as Record<string, Record<string, unknown>[]>, pageCap: 1000, permissions: ['reports.read'], omitCount: false, error: null as null | {
++const io = vi.hoisted(() => ({ responses: new Map<string, unknown>(), tables: {} as Record<string, Record<string, unknown>[]>, pageCap: 1000, permissions: ['reports.read'], omitCount: false, error: null as null | {
+         message: string;
+     }, calls: [] as Array<{
+         table: string;
+@@ -28,7 +28,13 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string
+                 filters.push(['company_id', [null, own]]); return q;
+             };
+             const q: TestQuery = { select: () => q, or, eq: (k: string, v: unknown) => { filters.push([k, v]); return q; }, in: (k: string, v: unknown[]) => { filters.push([k, v]); return q; }, order: () => q, limit: (n: number) => { end = n - 1; return q; }, range: (a: number, b: number) => { start = a; end = b; return q; }, gte: () => q, lt: () => q, lte: () => q, gt: () => q,
+-                maybeSingle: async () => ({ data: null, error: io.error }), then(resolve: (value: unknown) => unknown) { io.calls.push({ table, filters, limit: end - start + 1 }); const rows = (io.tables[table] ?? []).filter(row => filters.every(([k, v]) => Array.isArray(v) ? v.includes(row[k]) : row[k] === v)); return Promise.resolve({ data: rows.slice(start, Math.min(end + 1, start + io.pageCap)), count: io.omitCount ? null : rows.length, error: io.error }).then(resolve); } };
++                maybeSingle: async () => io.responses.get(table) ?? { data: null, error: io.error },
++                then(resolve: (value: unknown) => unknown) {
++                    io.calls.push({ table, filters, limit: end - start + 1 });
++                    if (io.responses.has(table)) return Promise.resolve(io.responses.get(table)).then(resolve);
++                    const rows = (io.tables[table] ?? []).filter(row => filters.every(([k, v]) => Array.isArray(v) ? v.includes(row[k]) : row[k] === v));
++                    return Promise.resolve({ data: rows.slice(start, Math.min(end + 1, start + io.pageCap)), count: io.omitCount ? null : rows.length, error: io.error }).then(resolve);
++                } };
+             return q;
+         }, rpc: async () => ({ data: 0, error: null }) } }));
+ vi.mock('@/lib/analytics/customerPortfolio', () => ({ getPortfolioMonthForCompany: async () => null }));
+@@ -38,8 +44,30 @@ vi.mock('next/link', () => ({ default: ({ href, children, ...props }: {
+     }) => React.createElement('a', { href, ...props }, children) }));
+ import { monthStart, formatMwh } from '@/lib/analytics/utils';
+ import { SimpleBars, ForecastTable, AnalyticsTabs, AnalyticsFilters } from '@/app/admin/analytics/_components';
+-import { buildLiveMonthlyFallback, getDeviationRows, getLatestForecastByBiddingZone, getReportRows, getOverviewBreakdowns } from '@/lib/analytics/db';
+-beforeEach(() => { io.tables = {}; io.pageCap = 1000; io.permissions = ['reports.read']; io.omitCount = false; io.error = null; io.calls = []; });
++import { buildLiveMonthlyFallback, getCustomerGrowthSeries, getDeviationRows, getLatestForecastByBiddingZone, getLatestForecastByGridOwner, getMonthlyMetric, getReportRows, getOverviewBreakdowns } from '@/lib/analytics/db';
++beforeEach(() => { io.responses.clear(); io.tables = {}; io.pageCap = 1000; io.permissions = ['reports.read']; io.omitCount = false; io.error = null; io.calls = []; });
++
++const month = '2026-10-01';
++it.each([
++    ['månadsstatistik', 'company_monthly_metrics', () => getMonthlyMetric('A', month)],
++    ['kundtillväxt', 'company_monthly_metrics', () => getCustomerGrowthSeries('A', month)],
++    ['områdesprognos', 'forecast_runs', () => getLatestForecastByBiddingZone('A', { month })],
++    ['områdets månadsunderlag', 'bidding_zone_monthly_metrics', () => getLatestForecastByBiddingZone('A', { month })],
++    ['nätägarprognos', 'forecast_runs', () => getLatestForecastByGridOwner('A', { month })],
++    ['avvikelser', 'gridex_actionable_data_quality_issues_v', () => getDeviationRows('A')],
++] as const)('bevarar åtkomststopp och skiljer läsfel från tomma svar för %s', async (_, table, read) => {
++    const denied = { status: 403, data: null, error: { message: 'Access denied' } };
++    io.responses.set(table, denied);
++    await expect(read()).rejects.toBe(denied);
++    const coded = { code: '42501', message: 'Access denied' };
++    io.responses.set(table, { status: 403, data: null, error: coded });
++    await expect(read()).rejects.toBe(coded);
++    const technical = { message: 'Serverfel' };
++    io.responses.set(table, { status: 500, data: null, error: technical });
++    await expect(read()).rejects.toBe(technical);
++    io.responses.set(table, { status: 500, data: null, count: 0, error: null });
++    await expect(read()).rejects.toThrow('Analysunderlaget är inte tillgängligt.');
++});
+ it('uses the Swedish business month at UTC month boundaries', () => {
+     vi.useFakeTimers();
+     vi.setSystemTime(new Date('2026-10-31T23:30:00Z'));
+diff --git a/lib/analytics/db.ts b/lib/analytics/db.ts
+index 06bef56a0ffd04afb297f874470ed602a5efa06f..e068d0836e8d928f86e1e534d73d87b6d553bad1 100644
+--- a/lib/analytics/db.ts
++++ b/lib/analytics/db.ts
+@@ -1,4 +1,5 @@
+ import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
++import { throwIfPanelAccessError } from '@/lib/read-models/panelAccess'
+ import { supabaseService } from '@/lib/supabase/service'
+ import { addMonths, asNumber, monthEndExclusive, monthStart, nullableNumber } from '@/lib/analytics/utils'
+ import type { AnalyticsFilters, DeviationRow, ForecastSummaryRow, MonthlyMetricRow, ReportDefinition, SimpleChartRow } from '@/lib/analytics/types'
+@@ -21,11 +22,21 @@ async function safeCount(table: string, companyId: string, build?: (query: any)
+   return count
+ }
+ 
++// PostgREST kan ange nekad åtkomst enbart i HTTP-statusen, utan kod i error.
++function checkAnalyticsRead(response: { status?: number; error: unknown }) {
++  throwIfPanelAccessError(response)
++  if (!response.error && typeof response.status === 'number' && (response.status < 200 || response.status >= 300)) {
++    throw new Error('Analysunderlaget är inte tillgängligt.')
++  }
++}
++
+ async function readAllQuery<T>(build: () => any): Promise<T[]> {
+   const rows: T[] = []
+   while (rows.length < 10000) {
+     const from = rows.length
+-    const { data, error, count } = await (from === 0 ? build().limit(1000) : build().range(from, from + 999))
++    const response = await (from === 0 ? build().limit(1000) : build().range(from, from + 999))
++    checkAnalyticsRead(response)
++    const { data, error, count } = response
+     if (error) throw error
+     if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new Error('Analysunderlagets omfattning kunde inte bekräftas. Försök igen.')
+     if (count > 10000) throw new Error('Urvalet är för stort för en fullständig analys. Begränsa urvalet.')
+@@ -87,13 +98,15 @@ export async function listAnalyticsFilterOptions(companyId: string) {
+ }
+ 
+ export async function getMonthlyMetric(companyId: string, month: string): Promise<MonthlyMetricRow | null> {
+-  const { data, error } = await supabaseService
++  const response = await supabaseService
+     .from('company_monthly_metrics')
+     .select('*')
+     .eq('company_id', companyId)
+     .eq('month', monthStart(month))
+     .maybeSingle()
+ 
++  checkAnalyticsRead(response)
++  const { data, error } = response
+   if (error) {
+     if (isMissingRelationError(error)) throw new Error('Analysunderlaget är inte tillgängligt.')
+     throw error
+@@ -103,7 +116,7 @@ export async function getMonthlyMetric(companyId: string, month: string): Promis
+ 
+ export async function getCustomerGrowthSeries(companyId: string, month: string): Promise<MonthlyMetricRow[]> {
+   const fromMonth = addMonths(month, -11)
+-  const { data, error } = await supabaseService
++  const response = await supabaseService
+     .from('company_monthly_metrics')
+     .select('month,total_customers,new_customers,forecast_kwh,actual_kwh,metering_values_missing')
+     .eq('company_id', companyId)
+@@ -111,6 +124,8 @@ export async function getCustomerGrowthSeries(companyId: string, month: string):
+     .lte('month', monthStart(month))
+     .order('month', { ascending: true })
+ 
++  checkAnalyticsRead(response)
++  const { data, error } = response
+   if (error) {
+     if (isMissingRelationError(error)) throw new Error('Analysunderlaget är inte tillgängligt.')
+     throw error
+@@ -144,13 +159,15 @@ export async function buildLiveMonthlyFallback(companyId: string, month: string)
+ }
+ 
+ export async function getBiddingZoneMetrics(companyId: string, month: string): Promise<ForecastSummaryRow[]> {
+-  const { data, error } = await supabaseService
++  const response = await supabaseService
+     .from('bidding_zone_monthly_metrics')
+     .select('bidding_zone_code, forecast_kwh, actual_kwh, diff_kwh, diff_percent')
+     .eq('company_id', companyId)
+     .eq('month', monthStart(month))
+     .order('bidding_zone_code', { ascending: true })
+ 
++  checkAnalyticsRead(response)
++  const { data, error } = response
+   if (error) {
+     if (isMissingRelationError(error)) throw new Error('Analysunderlaget är inte tillgängligt.')
+     throw error
+@@ -217,8 +234,10 @@ async function readForecastRunItems(companyId: string, filters: AnalyticsFilters
+   const targetMonth = monthStart(filters.month)
+   let query = completedConsumptionRunQuery(companyId, targetMonth)
+   if (expectedRunId) query = query.eq('id', expectedRunId)
+-  const { data: runs, error } = await query
++  const response = await query
+     .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1)
++  checkAnalyticsRead(response)
++  const { data: runs, error } = response
+   if (error) throw error
+   const runId = runs?.[0]?.id
+   if (!runId) return null

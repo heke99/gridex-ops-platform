@@ -1,0 +1,359 @@
+diff --git a/__tests__/first-mail-gate.test.ts b/__tests__/first-mail-gate.test.ts
+index 74e9fe79c291c26252c12cca254e306b46efc1d8..2038944bd0a18f2862239bd04ccca0dd47ad35ca 100644
+--- a/__tests__/first-mail-gate.test.ts
++++ b/__tests__/first-mail-gate.test.ts
+@@ -22,7 +22,7 @@ async function check(item:MailTransportClaim, tenant=company) {
+     return rows[0].answer
+   } finally { await db.exec('reset role') }
+ }
+-async function confirm(item:MailTransportClaim, actor=owner) {
++async function confirm(item:MailTransportClaim, actor=owner, beforeClick?:()=>Promise<unknown>) {
+   await db.query("select set_config('app.actor',$1,false)", [actor])
+   await db.exec('set role authenticated')
+   try {
+@@ -30,6 +30,7 @@ async function confirm(item:MailTransportClaim, actor=owner) {
+       [company,item.channel,item.id])
+     expect(rows[0].review.binding).toBe(binding)
+     expect(JSON.stringify(rows)).not.toContain('example.invalid')
++    await beforeClick?.()
+     return (await db.query<{ok:boolean}>('select public.gridex_confirm_first_mail_v1($1,$2,$3,$4,$5,true) ok',
+       [company,item.channel,item.id,binding,rows[0].review.basis])).rows[0].ok
+   } finally { await db.exec('reset role') }
+@@ -56,19 +57,25 @@ beforeAll(async () => {
+     create table customers(id uuid primary key,company_id uuid,email text);
+     insert into customers values('${uuid(9)}','${company}','recipient@example.invalid');
+     create table communication_logs(id uuid primary key,company_id uuid,customer_id uuid,metadata jsonb,recipient_email text);
+-    create table grid_owner_information_requests(id uuid primary key,company_id uuid,grid_owner_id uuid);
++    create table customer_sites(id uuid primary key, company_id uuid, customer_id uuid, facility_id text, grid_owner_ediel_id text,
++      grid_owner_id uuid, selected_grid_owner_id uuid);
++    insert into customer_sites values('${uuid(12)}','${company}','${uuid(9)}','site-a',null,null,null);
++    insert into customer_sites values('${uuid(13)}','${company}','${uuid(9)}','site-b',null,null,null);
++    create table grid_owner_information_requests(id uuid primary key,company_id uuid,grid_owner_id uuid,customer_id uuid default '${uuid(9)}',
++      customer_site_id uuid default '${uuid(12)}',site_address_hash text,request_type text,poa_id uuid,facility_id text,metering_point_id text);
+     insert into grid_owner_information_requests values('${uuid(10)}','${company}','${uuid(11)}');
+     create table tenant_email_outbox(id uuid primary key,company_id uuid,status text,email_type text,to_email text,from_email text,
+       subject text,html_body text,attachments jsonb,lock_token uuid,sent_at timestamptz,provider_message_id text,delivery_uncertain_at timestamptz,
+-      customer_id uuid default '${uuid(9)}');
++      customer_id uuid default '${uuid(9)}', attempts integer default 0);
+     create table manual_email_outbox(id uuid primary key,company_id uuid,status text,to_email text,from_email text,subject text,
+       body_html text,attachments jsonb,locked_by text,sent_at timestamptz,provider_message_id text,delivery_uncertain_at timestamptz,
+       actual_recipient_email text,external_delivery boolean,request_id uuid default '${uuid(10)}',
+-      recipient_resolution jsonb default '{"resolution_mode":"real_grid_owner_contact"}');
++      recipient_resolution jsonb default '{"resolution_mode":"real_grid_owner_contact"}', attempts integer default 0);
++    grant update,select on grid_owner_information_requests to authenticated;
+     grant select,update on tenant_email_outbox,manual_email_outbox to service_role;
+     ${readFileSync('supabase/migrations/20270120679255_first_mail_gate.sql','utf8')}
+   `)
+-  for(const item of [mail(5),mail(6),mail(7,true),mail(8,true)]) {
++  for(const item of [mail(5),mail(6),mail(7,true),mail(8,true),mail(15),mail(16,true)]) {
+     const values=[item.id,company,item.to,item.from,item.subject,item.html,JSON.stringify(item.attachments)]
+     if(item.channel==='manual_email') await db.query("insert into manual_email_outbox values($1,$2,'queued',$3,$4,$5,$6,$7,null,null,null,null,$3,true)",values)
+     else await db.query("insert into tenant_email_outbox values($1,$2,'queued','contract.confirmation_sent',$3,$4,$5,$6,$7,null,null,null,null)",values)
+@@ -78,6 +85,11 @@ afterAll(()=>db.close())
+ 
+ it.each([false,true])('requires a separate decision and a matching receipt, manual %s', async manual=>{
+   const first=mail(manual?7:5,manual), later=mail(manual?8:6,manual)
++  const previous=mail(manual?16:15,manual)
++  expect(await confirm(previous)).toBe(true)
++  await db.query('update '+table(previous)+' set attempts=1 where id=$1',[previous.id])
++  await expect(confirm(first)).rejects.toThrow('first_mail_prior_delivery_unverified')
++  await db.query('update '+table(previous)+' set attempts=0 where id=$1',[previous.id])
+   await claim(later)
+   expect(await check(later)).toBe('first_mail_owner_consent_required')
+   await expect(confirm(first,other)).rejects.toThrow('first_mail_owner_required')
+@@ -90,7 +102,24 @@ it.each([false,true])('requires a separate decision and a matching receipt, manu
+     await expect(confirm(first)).rejects.toThrow('first_mail_review_changed')
+     await db.exec("update tenant_email_outbox set email_type='contract.confirmation_sent'")
+   }
++  if (manual) {
++    await expect(confirm(first,owner,()=>db.exec(`update grid_owner_information_requests set grid_owner_id='${uuid(14)}'`)))
++      .rejects.toThrow('first_mail_review_changed')
++    await db.exec(`update grid_owner_information_requests set grid_owner_id='${uuid(11)}'`)
++  }
++  expect(await confirm(first)).toBe(true)
++  expect(await confirm(first)).toBe(true)
++  await db.query('update '+table(first)+' set subject=$1 where id=$2',['replacement',first.id])
+   expect(await confirm(first)).toBe(true)
++  await db.query('update '+table(first)+' set subject=$1 where id=$2',[first.subject,first.id])
++  expect(await confirm(first)).toBe(true)
++  const audit=await db.query('select decision_id,prior_id,superseded_at from gridex_first_mail.decisions where channel=$1 order by approved_at',[first.channel])
++  expect(audit.rows).toHaveLength(4)
++  expect(audit.rows[0].superseded_at).not.toBeNull()
++  expect(audit.rows[1].prior_id).toBe(audit.rows[0].decision_id)
++  expect(audit.rows[2].prior_id).toBe(audit.rows[1].decision_id)
++  expect(audit.rows[3].prior_id).toBe(audit.rows[2].decision_id)
++  expect(audit.rows[3].superseded_at).toBeNull()
+   expect(await check(later)).toBe('first_mail_owner_consent_required')
+   await claim(first)
+   expect(await check(first,other)).toBe('mail_delivery_unverified')
+@@ -100,17 +129,43 @@ it.each([false,true])('requires a separate decision and a matching receipt, manu
+   await db.query('update '+table(first)+' set subject=$1 where id=$2',['changed',first.id])
+   expect(await check({...first,subject:'changed'})).toBe('first_mail_owner_consent_required')
+   await db.query('update '+table(first)+' set subject=$1 where id=$2',[first.subject,first.id])
++  if (manual) {
++    for (const change of [`grid_owner_id='${uuid(14)}'`,`customer_site_id='${uuid(13)}'`,'customer_id=null']) {
++      await db.exec('update grid_owner_information_requests set '+change)
++      expect(await check(first)).toBe('first_mail_owner_consent_required')
++      await db.exec(`update grid_owner_information_requests set grid_owner_id='${uuid(11)}',customer_site_id=default,customer_id=default`)
++    }
++    await db.exec("update customer_sites set facility_id='changed'")
++    expect(await check(first)).toBe('first_mail_owner_consent_required')
++    await db.exec("update customer_sites set facility_id='site-a'")
++  }
+   await db.exec('update companies set outbound_frozen=true')
+   expect(await check(first)).toBe('outbound_frozen')
+   await db.exec('update companies set outbound_frozen=false')
+   expect(await check(first)).toBe('allowed')
+   expect(await check(first)).toBe('mail_delivery_unverified')
++  await db.query("update "+table(first)+" set status='queued' where id=$1",[first.id])
++  await expect(confirm(first)).rejects.toThrow('first_mail_already_reserved')
++  await claim({...first,lock:uuid(700)})
++  expect(await check({...first,lock:uuid(700)})).toBe('mail_delivery_unverified')
++  await claim(first)
+   expect(await check(later)).toBe('first_mail_owner_consent_required')
+   await db.exec('set role service_role')
+   try {
+     await db.query("update "+table(first)+" set status='sent',sent_at=now(),provider_message_id='synthetic',attachments='[]' where id=$1",[first.id])
+   } finally { await db.exec('reset role') }
+   expect(await check(later)).toBe('allowed')
++  await claim(previous)
++  expect(await check(previous)).toBe('mail_delivery_unverified')
++  if (manual) {
++    await db.exec(`update manual_email_outbox set recipient_resolution='{"resolution_mode":"real_current_supplier_contact"}'`)
++    expect(await check(later)).toBe('manual_mail_separate_approval_required')
++    await db.exec('update manual_email_outbox set recipient_resolution=default')
++  } else {
++    await db.exec("update tenant_email_outbox set email_type='invoice_settled_by_production'")
++    expect(await check(later)).toBe('invoice_mail_approval_required')
++    await db.exec("update tenant_email_outbox set email_type='contract.confirmation_sent'")
++  }
+   await db.query('update platform_outbound_state set frozen_channels=array[$1::text]',[first.channel])
+   expect(await check(later)).toBe('outbound_frozen')
+   await db.exec("update platform_outbound_state set frozen_channels='{}'")
+diff --git a/lib/email/firstMailGate.ts b/lib/email/firstMailGate.ts
+index 9d1767e425de43a9e5a12ca0cac440da304eae55..cdcf69b4909393a96e7cced234dee056fc5efbfd 100644
+--- a/lib/email/firstMailGate.ts
++++ b/lib/email/firstMailGate.ts
+@@ -34,7 +34,8 @@ export async function mailTransportBlocker(companyId: string, mail: MailTranspor
+     })
+     if (!error && status === 200) {
+       if (data === 'allowed') return null
+-      if (data === 'outbound_frozen' || data === 'first_mail_owner_consent_required') return String(data)
++      if (data === 'outbound_frozen' || data === 'first_mail_owner_consent_required' ||
++          data === 'invoice_mail_approval_required' || data === 'manual_mail_separate_approval_required') return String(data)
+     }
+   } catch {
+     // A lost decision cannot authorize calling the provider.
+diff --git a/supabase/migrations/20270120679255_first_mail_gate.sql b/supabase/migrations/20270120679255_first_mail_gate.sql
+index 3fb6a4564f1742a96bdc4060743fa9fb903ba5e0..25a9f7535f130b9fdc60d474fcc66ab64a8fb8e8 100644
+--- a/supabase/migrations/20270120679255_first_mail_gate.sql
++++ b/supabase/migrations/20270120679255_first_mail_gate.sql
+@@ -6,6 +6,7 @@ create schema gridex_first_mail;
+ revoke all on schema gridex_first_mail from public,anon,authenticated,service_role;
+ 
+ create table gridex_first_mail.decisions (
++ decision_id uuid primary key default gen_random_uuid(),
+  company_id uuid not null,
+  channel text not null check (channel in ('customer_email','manual_email')),
+  outbox_id uuid not null,
+@@ -15,8 +16,11 @@ create table gridex_first_mail.decisions (
+  approved_at timestamptz not null default clock_timestamp(),
+  reserved_claim text,
+  accepted_at timestamptz,
+- primary key(company_id,channel)
++ prior_id uuid references gridex_first_mail.decisions(decision_id),
++ superseded_at timestamptz,
++ check (superseded_at is null or (accepted_at is null and reserved_claim is null))
+ );
++create unique index first_mail_current on gridex_first_mail.decisions(company_id,channel) where superseded_at is null;
+ alter table gridex_first_mail.decisions enable row level security;
+ alter table gridex_first_mail.decisions force row level security;
+ revoke all on gridex_first_mail.decisions from public,anon,authenticated,service_role;
+@@ -34,12 +38,28 @@ language sql immutable set search_path=pg_catalog as $$
+  ))::text,'UTF8')),'hex')
+ $$;
+ 
++-- The recipient address alone cannot distinguish two owners, customers or
++-- facilities. Retain the identity in the decision digest only.
++create function gridex_first_mail.scope_v1(m jsonb) returns jsonb
++language sql stable set search_path=pg_catalog as $$
++ select jsonb_build_array(r.grid_owner_id,r.customer_id,r.customer_site_id,r.site_address_hash,
++   r.request_type,r.poa_id,r.facility_id,r.metering_point_id,s.facility_id,s.grid_owner_ediel_id,
++   s.grid_owner_id,s.selected_grid_owner_id)
++ from public.grid_owner_information_requests r
++ join public.customers c on c.id=r.customer_id and c.company_id=r.company_id
++ join public.customer_sites s on s.id=r.customer_site_id and s.customer_id=c.id and s.company_id=c.company_id
++ where r.company_id=(m->>'company_id')::uuid and r.id=(m->>'request_id')::uuid
++   and r.grid_owner_id is not null and (s.grid_owner_id is null or s.grid_owner_id=r.grid_owner_id)
++   and (s.selected_grid_owner_id is null or s.selected_grid_owner_id=r.grid_owner_id)
++$$;
++
+ -- Bind the message and its business references without keeping a second copy.
+ create function gridex_first_mail.basis_v1(m jsonb) returns bytea
+-language sql immutable set search_path=pg_catalog as $$
++language sql stable set search_path=pg_catalog as $$
+  select sha256(convert_to(jsonb_build_array(m->'company_id',m->'id',m->'customer_id',m->'request_id',
+    m->'communication_log_id',m->'email_type',m->'provider_idempotency_key',m->'idempotency_key',
+    m->'actual_recipient_email',m->'recipient_resolution'->'resolution_mode',
++   case when m ? 'recipient_resolution' then gridex_first_mail.scope_v1(m) end,
+    gridex_first_mail.content_v1(m))::text,'UTF8'))
+ $$;
+ 
+@@ -50,11 +70,17 @@ begin
+  if ch='customer_email' then
+   select to_jsonb(x) into m from public.tenant_email_outbox x
+    where company_id=c and id=k and email_type not in ('ops.alarm','withdrawal_received','password_reset','company_invite')
+-     and sent_at is null and provider_message_id is null and delivery_uncertain_at is null for update;
++     and sent_at is null and provider_message_id is null and delivery_uncertain_at is null for update nowait;
+  elsif ch='manual_email' then
+   select to_jsonb(x) into m from public.manual_email_outbox x
+    where company_id=c and id=k and external_delivery and actual_recipient_email=to_email
+-     and sent_at is null and provider_message_id is null and delivery_uncertain_at is null for update;
++     and sent_at is null and provider_message_id is null and delivery_uncertain_at is null for update nowait;
++  if m is not null then
++   perform 1 from public.grid_owner_information_requests r
++     join public.customers u on u.company_id=c and u.id=r.customer_id
++     join public.customer_sites s on s.company_id=c and s.customer_id=u.id and s.id=r.customer_site_id
++     where r.company_id=c and r.id=(m->>'request_id')::uuid for share of r,u,s nowait;
++  end if;
+  end if;
+  return m;
+ end $$;
+@@ -64,7 +90,7 @@ end $$;
+ create function gridex_first_mail.eligible_v1(ch text,m jsonb) returns boolean
+ language sql stable set search_path=pg_catalog as $$
+  select case ch
+- when 'customer_email' then m->>'email_type'<>'test_email' and exists(
++ when 'customer_email' then m->>'email_type' not in ('test_email','invoice_settled_by_production') and exists(
+    select from public.customers c where c.company_id=(m->>'company_id')::uuid and c.id=(m->>'customer_id')::uuid
+      and lower(btrim(c.email))=lower(btrim(m->>'to_email')))
+    and (m->>'communication_log_id' is null or exists(
+@@ -72,26 +98,41 @@ language sql stable set search_path=pg_catalog as $$
+        and l.id=(m->>'communication_log_id')::uuid and l.customer_id=(m->>'customer_id')::uuid
+        and coalesce(l.metadata->>'recipient_role','customer')='customer'
+        and lower(btrim(l.recipient_email))=lower(btrim(m->>'to_email'))))
+- when 'manual_email' then m->'recipient_resolution'->>'resolution_mode'='real_grid_owner_contact' and exists(
+-   select from public.grid_owner_information_requests r where r.company_id=(m->>'company_id')::uuid
+-     and r.id=(m->>'request_id')::uuid and r.grid_owner_id is not null)
++ when 'manual_email' then m->'recipient_resolution'->>'resolution_mode'='real_grid_owner_contact'
++   and gridex_first_mail.scope_v1(m) is not null
+  else false end
+ $$;
+ 
++-- Every fresh review is bound to the exact predecessor. Never replace a
++-- decision if a provider call is possible, including a lost or late receipt.
++create function gridex_first_mail.unattempted_v1(m jsonb) returns boolean
++language sql immutable set search_path=pg_catalog as $$
++ select (m->>'attempts'='0' and m->>'delivery_review_id' is null
++     and m->>'delivery_uncertain_at' is null and m->>'provider_message_id' is null
++     and m->>'sent_at' is null and m->>'status' in ('queued','blocked_tenant_state','cancelled')) is true
++$$;
++
++create function gridex_first_mail.review_hash_v1(basis bytea, prior uuid) returns text
++language sql immutable set search_path=pg_catalog as $$
++ select encode(sha256(basis||convert_to(coalesce(prior::text,'initial'),'UTF8')),'hex')
++$$;
++
+ -- The current owner can preview the binding for a selected pending row.
+ -- No mailbox address, subject, body, attachment or personal id leaves this RPC.
+ create function public.gridex_review_first_mail_v1(p_company uuid,p_channel text,p_id uuid)
+ returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
+-declare actor uuid:=auth.uid(); m jsonb; binding uuid;
++declare actor uuid:=auth.uid(); m jsonb; binding uuid; prior uuid;
+ begin
+  if actor is null or auth.role() is distinct from 'authenticated' or public.gridex_is_current_session_allowed() is not true
+  then raise exception 'first_mail_owner_required' using errcode='42501'; end if;
+  select binding_id into binding from gridex_first_z03.current_owner_v1(p_company) where actor_id=actor;
+  if binding is null then raise exception 'first_mail_owner_required' using errcode='42501'; end if;
+  m:=gridex_first_mail.lock_mail_v1(p_company,p_channel,p_id);
+- if (m->>'status' in ('queued','blocked_tenant_state') and gridex_first_mail.eligible_v1(p_channel,m)) is not true
++ if (m->>'status' in ('queued','blocked_tenant_state') and gridex_first_mail.unattempted_v1(m)
++     and gridex_first_mail.eligible_v1(p_channel,m)) is not true
+  then raise exception 'first_mail_review_changed'; end if;
+- return jsonb_build_object('binding',binding,'basis',encode(gridex_first_mail.basis_v1(m),'hex'));
++ select decision_id into prior from gridex_first_mail.decisions where company_id=p_company and channel=p_channel and superseded_at is null;
++ return jsonb_build_object('binding',binding,'basis',gridex_first_mail.review_hash_v1(gridex_first_mail.basis_v1(m),prior));
+ end $$;
+ 
+ -- Only the current owner can sign the digest of the indicated unsent row.
+@@ -99,7 +140,7 @@ end $$;
+ create function public.gridex_confirm_first_mail_v1(
+  p_company uuid,p_channel text,p_id uuid,p_binding uuid,p_basis text,p_confirm boolean
+ ) returns boolean language plpgsql security definer set search_path=pg_catalog as $$
+-declare actor uuid:=auth.uid(); m jsonb; basis_hash bytea;
++declare actor uuid:=auth.uid(); m jsonb; basis_hash bytea; d gridex_first_mail.decisions%rowtype;
+ begin
+  if p_confirm is not true or actor is null or auth.role() is distinct from 'authenticated'
+     or public.gridex_is_current_session_allowed() is not true or not exists(
+@@ -108,13 +149,25 @@ begin
+  then raise exception 'first_mail_owner_required' using errcode='42501'; end if;
+  m:=gridex_first_mail.lock_mail_v1(p_company,p_channel,p_id);
+  basis_hash:=gridex_first_mail.basis_v1(m);
+- if (m->>'status' in ('queued','blocked_tenant_state') and gridex_first_mail.eligible_v1(p_channel,m)
+-     and p_basis=encode(basis_hash,'hex')) is not true
++ if (m->>'status' in ('queued','blocked_tenant_state') and gridex_first_mail.unattempted_v1(m)
++     and gridex_first_mail.eligible_v1(p_channel,m)) is not true then raise exception 'first_mail_review_changed'; end if;
++ select * into d from gridex_first_mail.decisions
++   where company_id=p_company and channel=p_channel and superseded_at is null for update;
++ if d.accepted_at is not null or d.reserved_claim is not null then raise exception 'first_mail_already_reserved'; end if;
++ if d.outbox_id=p_id and d.binding_id=p_binding and d.actor_id=actor and d.basis=basis_hash
++    and p_basis=gridex_first_mail.review_hash_v1(basis_hash,d.prior_id) then return true; end if;
++ if p_basis is distinct from gridex_first_mail.review_hash_v1(basis_hash,d.decision_id)
+  then raise exception 'first_mail_review_changed'; end if;
+- insert into gridex_first_mail.decisions(company_id,channel,outbox_id,actor_id,binding_id,basis)
+- values(p_company,p_channel,p_id,actor,p_binding,basis_hash) on conflict do nothing;
+- return exists(select from gridex_first_mail.decisions d where d.company_id=p_company and d.channel=p_channel
+-    and d.outbox_id=p_id and d.binding_id=p_binding and d.actor_id=actor and d.basis=basis_hash);
++ if d.decision_id is not null then
++   if d.outbox_id=p_id and d.binding_id=p_binding and d.actor_id=actor and d.basis=basis_hash then return true; end if;
++   -- Never change the other row's status or transfer an old approval.
++   if not gridex_first_mail.unattempted_v1(gridex_first_mail.lock_mail_v1(p_company,p_channel,d.outbox_id))
++   then raise exception 'first_mail_prior_delivery_unverified'; end if;
++   update gridex_first_mail.decisions set superseded_at=clock_timestamp() where decision_id=d.decision_id;
++ end if;
++ insert into gridex_first_mail.decisions(company_id,channel,outbox_id,actor_id,binding_id,basis,prior_id)
++ values(p_company,p_channel,p_id,actor,p_binding,basis_hash,d.decision_id);
++ return true;
+ end $$;
+ 
+ -- Only an existing live claim may reach this gate. Both freezes always win,
+@@ -139,17 +192,26 @@ begin
+      and not c.outbound_frozen and not (c.outbound_frozen_channels && array['*',p_channel])
+      and s.id and not s.globally_frozen and not (s.frozen_channels && array['*',p_channel]))
+  then return 'outbound_frozen'; end if;
+- select * into d from gridex_first_mail.decisions where company_id=p_company and channel=p_channel for update;
++ -- Customer consent does not authorize an invoice. A supplier is not the grid owner.
++ if m->>'email_type'='invoice_settled_by_production' then return 'invoice_mail_approval_required'; end if;
++ if p_channel='manual_email' and m->'recipient_resolution'->>'resolution_mode' is distinct from 'real_grid_owner_contact'
++ then return 'manual_mail_separate_approval_required'; end if;
++ select * into d from gridex_first_mail.decisions
++   where company_id=p_company and channel=p_channel and superseded_at is null for update;
+  if not found then return 'first_mail_owner_consent_required'; end if;
+  if d.accepted_at is not null then
+-   return case when d.outbox_id=p_id then 'mail_delivery_unverified' else 'allowed' end;
++   -- Do not silently release any earlier, superseded queue item.
++   return case when d.outbox_id=p_id or exists(select from gridex_first_mail.decisions prior
++     where prior.company_id=p_company and prior.channel=p_channel and prior.outbox_id=p_id)
++     then 'mail_delivery_unverified' else 'allowed' end;
+  end if;
+  if d.outbox_id<>p_id or gridex_first_mail.eligible_v1(p_channel,m) is not true or d.basis is distinct from gridex_first_mail.basis_v1(m)
+    or not exists(select from gridex_first_z03.current_owner_v1(p_company) x
+      where x.binding_id=d.binding_id and x.actor_id=d.actor_id)
+  then return 'first_mail_owner_consent_required'; end if;
+- if d.reserved_claim=p_claim then return 'mail_delivery_unverified'; end if;
+- update gridex_first_mail.decisions set reserved_claim=p_claim where company_id=p_company and channel=p_channel;
++ if d.reserved_claim is not null or (m->>'attempts'='0' and m->>'delivery_review_id' is null) is not true
++ then return 'mail_delivery_unverified'; end if;
++ update gridex_first_mail.decisions set reserved_claim=p_claim where decision_id=d.decision_id;
+  return 'allowed';
+ end $$;
+ 
+@@ -164,7 +226,7 @@ begin
+    and (current_setting('role',true)='service_role' or session_user='service_role')
+  then
+   update gridex_first_mail.decisions set accepted_at=clock_timestamp()
+-   where company_id=old.company_id and channel=ch and outbox_id=old.id and accepted_at is null
++   where company_id=old.company_id and channel=ch and outbox_id=old.id and accepted_at is null and superseded_at is null
+     and reserved_claim=case when ch='manual_email' then m->>'locked_by' else m->>'lock_token' end
+     and basis=gridex_first_mail.basis_v1(m);
+  end if;

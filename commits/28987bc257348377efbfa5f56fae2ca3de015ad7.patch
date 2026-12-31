@@ -1,0 +1,316 @@
+diff --git a/__tests__/ediel-rules-generated.test.ts b/__tests__/ediel-rules-generated.test.ts
+index 2f33225ff18674cafaff2ee7ea3ae63aa34160ab..5cf5912132b48a24cf823690cccf01da9d7435f1 100644
+--- a/__tests__/ediel-rules-generated.test.ts
++++ b/__tests__/ediel-rules-generated.test.ts
+@@ -171,11 +171,13 @@ describe('generatorn mot incheckat (scripts/generate-ediel-rules.cjs)', () => {
+ // rule tree grew to 136 files in steg 6-13. Locally 0.2-0.7 s per test, but under the
+ // coverage E2E run two tests with 3-4 generate() calls exceeded vitest's default 5 s.
+ describe('urval, sammanslagning och ID-schema', { timeout: 60_000 }, () => {
++  // Den lilla provmatrisen har inga kopplingar till raderna i den låsta v57-exporten.
++  const generateFixture = (exportArg: string) => generator.generate({ root: ROOT, exportArg, overridesDir: tempDir() })
+   const X26 = rad({ id: 'P26-X-01', befintligt_id: 'P26-X-01', flik: 'PRODAT per undertyp', rad: 10, utgava: '26.A r4', giltig_fran: '2026-04-01', giltig_till: '2027-03-31' })
+   const X27 = rad({ id: 'P27-X-01', befintligt_id: 'P27-X-01', flik: 'PRODAT 27A per undertyp', rad: 11, utgava: '27.A r1', giltig_fran: '2027-04-01', kalla_dokument: 'P 27.A r1' })
+ 
+   it('slår ihop likadana 26.A- och 27.A-rader till en regel med två perioder', () => {
+-    const [regel] = regler(generator.generate({ root: ROOT, exportArg: fixtureExport([X26, X27]) }))
++    const [regel] = regler(generateFixture(fixtureExport([X26, X27])))
+     expect(regel.id).toBe('P26-X-01')
+     expect(regel.perioder.map((p) => [p.giltigFran, p.giltigTill, p.matrisId])).toEqual([
+       ['2026-04-01', '2027-03-31', ['P26-X-01']],
+@@ -188,7 +190,7 @@ describe('urval, sammanslagning och ID-schema', { timeout: 60_000 }, () => {
+     const ed = { flik: 'Fält vid energidelning', falt: '311', roll: 'DDQ och DGI (nämns i raden)', riktning: 'ej angiven' }
+     const v = rad({ ...ed, id: 'P26-E2SE6A-Z13V-311-MEDD-ED', befintligt_id: 'P26-E2SE6A-Z13V-311-MEDD-ED', rad: 7, meddelande: 'Z13V', utgava: '26.A r4', giltig_fran: '2027-01-01', giltig_till: '2027-03-31', lucka: ['L-V55-27A-09'], regel: 'Fält 311 i Z13V', forvantat_beteende: 'S17' })
+     const s = rad({ ...ed, id: 'P27-E2SE7A-Z13S-311-MEDD', befintligt_id: 'P27-E2SE7A-Z13S-311-MEDD', rad: 575, meddelande: 'Z13S', utgava: '27.A r1', giltig_fran: '2027-04-01', regel: 'Fält 311 i Z13S', forvantat_beteende: 'S19' })
+-    const resultat = generator.generate({ root: ROOT, exportArg: fixtureExport([v, s]) })
++    const resultat = generateFixture(fixtureExport([v, s]))
+     const [regel, ...ovriga] = regler(resultat)
+     expect(ovriga).toEqual([])
+     expect(regel.id).toBe('P26-E2SE6A-Z13V-311-MEDD-ED')
+@@ -196,41 +198,42 @@ describe('urval, sammanslagning och ID-schema', { timeout: 60_000 }, () => {
+     expect(regel.perioder.map((p) => p.matrisId[0])).toEqual(['P26-E2SE6A-Z13V-311-MEDD-ED', 'P27-E2SE7A-Z13S-311-MEDD'])
+     expect(resultat.manifest!.regler).toMatchObject({ parade26A27AEnergidelning: 1 })
+     // Utan lucka paras raden inte; saknas 27.A-raden varnar generatorn.
+-    expect(regler(generator.generate({ root: ROOT, exportArg: fixtureExport([{ ...v, lucka: [] }, s]) }))).toHaveLength(2)
+-    expect(generator.generate({ root: ROOT, exportArg: fixtureExport([v]) }).varningar.join()).toContain('saknar en 27.A-rad')
++    expect(regler(generateFixture(fixtureExport([{ ...v, lucka: [] }, s])))).toHaveLength(2)
++    expect(generateFixture(fixtureExport([v])).varningar.join()).toContain('saknar en 27.A-rad')
+   })
+ 
+   it('slår inte ihop olika regeltext eller överlappande perioder', () => {
+-    const annan = regler(generator.generate({ root: ROOT, exportArg: fixtureExport([X26, { ...X27, regel: 'Annan text' }]) }))
++    const annan = regler(generateFixture(fixtureExport([X26, { ...X27, regel: 'Annan text' }])))
+     expect(annan.map((r) => r.id).sort()).toEqual(['P26-X-01', 'P27-X-01'])
+-    const overlapp = regler(generator.generate({ root: ROOT, exportArg: fixtureExport([{ ...X26, giltig_till: '2027-04-14' }, X27]) }))
++    const overlapp = regler(generateFixture(fixtureExport([{ ...X26, giltig_till: '2027-04-14' }, X27])))
+     expect(overlapp).toHaveLength(2)
+   })
+ 
+   it('tar bara med facit.ta_med och vägrar en UTANFÖR-rad i datafilen', () => {
+-    const urval = regler(generator.generate({ root: ROOT, exportArg: fixtureExport([X26, rad({ id: 'INFO-1', befintligt_id: 'INFO-1', sakerhet: 'INFO', rad: 2 }), rad({ id: 'PROV-1', befintligt_id: 'PROV-1', sakerhet: 'PROV', rad: 3 })]) }))
++    const urval = regler(generateFixture(fixtureExport([X26, rad({ id: 'INFO-1', befintligt_id: 'INFO-1', sakerhet: 'INFO', rad: 2 }), rad({ id: 'PROV-1', befintligt_id: 'PROV-1', sakerhet: 'PROV', rad: 3 })])))
+     expect(urval.map((r) => r.id)).toEqual(['P26-X-01'])
+-    const utanfor = generator.generate({ root: ROOT, exportArg: fixtureExport([X26, rad({ id: 'U-1', befintligt_id: 'U-1', sakerhet: 'UTANFÖR', rad: 4 })]) })
++    const utanfor = generateFixture(fixtureExport([X26, rad({ id: 'U-1', befintligt_id: 'U-1', sakerhet: 'UTANFÖR', rad: 4 })]))
+     expect(utanfor.fel).toEqual(['matrisraden U-1 är UTANFÖR men ligger i datafilen'])
+-    const okand = generator.generate({ root: ROOT, exportArg: fixtureExport([rad({ id: 'Q-1', befintligt_id: 'Q-1', sakerhet: 'TROLIG', rad: 5 })]) })
++    const okand = generateFixture(fixtureExport([rad({ id: 'Q-1', befintligt_id: 'Q-1', sakerhet: 'TROLIG', rad: 5 })]))
+     expect(okand.fel).toEqual(['matrisraden Q-1 har okänd säkerhet TROLIG'])
+   })
+ 
+   it('vägrar en export vars datafil inte har exportens sha256', () => {
+     const dir = fixtureExport([X26])
+     writeFileSync(path.join(dir, 'data.jsonl.gz'), gzipSync(Buffer.from(JSON.stringify(X27) + '\n')))
+-    expect(() => generator.generate({ root: ROOT, exportArg: dir })).toThrow('ediel_rules_export_sha256')
++    expect(() => generateFixture(dir)).toThrow('ediel_rules_export_sha256')
+   })
+ 
+   it('varnar "olåst" när exporten inte är låst', () => {
+-    expect(generator.generate({ root: ROOT, exportArg: fixtureExport([X26], { last: false }) }).varningar.join()).toContain('olåst')
+-    expect(generator.generate({ root: ROOT, exportArg: fixtureExport([X26]) }).varningar).toEqual([])
++    expect(generateFixture(fixtureExport([X26], { last: false })).varningar.join()).toContain('olåst')
++    expect(generateFixture(fixtureExport([X26])).varningar).toEqual([])
+   })
+ 
+   it('ID: unikt och giltigt befintligt_id, annars ankare ur flik och rad', () => {
+     const ids = regler(
+       generator.generate({
+         root: ROOT,
++        overridesDir: tempDir(),
+         exportArg: fixtureExport([
+           rad({ id: 'A-1', befintligt_id: 'DUBBEL', flik: 'Kvittens och fel', rad: 7, regel: 'Ett' }),
+           rad({ id: 'A-2', befintligt_id: 'DUBBEL', flik: 'Kvittens och fel', rad: 8, regel: 'Två' }),
+@@ -261,6 +264,7 @@ describe('overrides', { timeout: 60_000 }, () => {
+   const rader = [rad({ id: 'O-1', befintligt_id: 'O-1', rad: 1 }), rad({ id: 'O-2', befintligt_id: 'O-2', rad: 2, regel: 'Annan' })]
+ 
+   it.each([
++    ['med ofullständig regeltext', { ...granskad, andring: { regeltext: { beskrivning: 'Ny text', gor: ' ' } } }, 'regeltext kräver'],
+     ['utan granskare', { ...granskad, granskare: [] }, 'granskare saknas'],
+     ['utan källa', { ...granskad, kalla: { dokument: 'P', avsnitt: '', citat: 'x' } }, 'källa saknas'],
+     ['utan motivering', { ...granskad, motivering: ' ' }, 'motivering saknas'],
+@@ -277,6 +281,19 @@ describe('overrides', { timeout: 60_000 }, () => {
+     expect(resultat.fel.join('\n')).toContain('matrisraden finns inte i exporten')
+   })
+ 
++  it('binder det nya ägarbeslutet till enbart nätägare och behåller den granskade källan', () => {
++    const rule = registry.getRule('V55-BESLUT-UTILTS-SMIME')
++    expect(rule.beskrivning).toContain('UTILTS till nätägare kräver alltid TLS')
++    expect(rule.beskrivning).toContain('endast vid registrerad bilateral överenskommelse')
++    expect(rule.beskrivning).toContain('PRODAT kräver fortsatt TLS och certifikat')
++    expect(rule.gor).toContain('Stoppa utskicket utan TLS')
++    expect(rule.gor).toContain('giltigt mottagarcertifikat')
++    expect(rule.perioder[0].kalla.dokument).toContain('2026-12-28')
++    expect(JSON.stringify(rule.perioder[0].avvikelser)).toContain('3.1, s. 20–21')
++    const result = generator.generate({ root: ROOT, exportArg: fixtureExport(rader) })
++    expect(result.fel.join()).toContain('override för V55-BESLUT-UTILTS-SMIME')
++  })
++
+   it('tillämpar en granskad override och belägger den i perioden', () => {
+     const resultat = generator.generate({
+       root: ROOT,
+diff --git a/lib/ediel/partyRegistry.ts b/lib/ediel/partyRegistry.ts
+index 1d983cf1d14a67a73f3aee0c5b8f0b8364bb6550..604fab2bb41fedf2828a143be788f45512fb99ab 100644
+--- a/lib/ediel/partyRegistry.ts
++++ b/lib/ediel/partyRegistry.ts
+@@ -72,9 +72,9 @@ export function transportSecurityModeToEncryptionMode(mode?: string | null): 'sm
+   return null
+ }
+ 
+-// TR-09 (owner decision 2026-12-07; T 24.A r7 §3.1 p. 20): receipts are sent
++// TR-09 (owner decision 2026-12-28; T 24.A r7 §3.1 pp. 20–21): receipts are sent
+ // without S/MIME but always over TLS. Only PRODAT is encrypted by the standard;
+-// UTILTS business messages keep S/MIME by owner decision.
++// grid-owner UTILTS requires TLS and adds S/MIME only by bilateral agreement.
+ // The single receipt-family list; SQL stage_v1 (20261208580000) mirrors it.
+ export const EDIEL_ACK_PLAINTEXT_TLS_FAMILIES = ['CONTRL', 'APERAK', 'UTILTS_ERR'] as const
+ const ACK_PLAINTEXT_TLS_FAMILY_SET: ReadonlySet<string> = new Set(EDIEL_ACK_PLAINTEXT_TLS_FAMILIES)
+diff --git a/lib/ediel/rules/generated/manifest.json b/lib/ediel/rules/generated/manifest.json
+index 3f0345fc6fd794c6e4b84181a0c338408a542e3a..db7b7177b25004220d8d5134187d38910b8b5271 100644
+--- a/lib/ediel/rules/generated/manifest.json
++++ b/lib/ediel/rules/generated/manifest.json
+@@ -267,7 +267,7 @@
+     {
+       "fil": "process.utilts.01.json",
+       "regler": 1224,
+-      "sha256": "2d54edc5b3fc2bb94577dcd5ce6fd0f4dfcdaf27c6cef98279f1d666ce97c227"
++      "sha256": "336a51395b5a06953d35d91209ccf7e0d03229f5c92e6216b921c325d0c4252d"
+     },
+     {
+       "fil": "process.utilts-err.01.json",
+@@ -307,7 +307,7 @@
+   ],
+   "generator": {
+     "fil": "scripts/generate-ediel-rules.cjs",
+-    "sha256": "a1037291b737125d608fd2c00440034fe040c0ab5cd6e027d0f14ba3fa4f722c",
++    "sha256": "d3c4a72d672bbf2155c2d5b78b05108c9348f8fe93c42a09bb0fd2a8a29df82e",
+     "version": 3
+   },
+   "kalla": {
+@@ -321,8 +321,14 @@
+     "versionsId": "regelmatris-v57-omg22-7d8af7263091"
+   },
+   "overrides": {
+-    "antal": 0,
+-    "filer": [],
++    "antal": 1,
++    "filer": [
++      {
++        "antal": 1,
++        "fil": "lib/ediel/rules/overrides/utilts-smime.json",
++        "sha256": "87e01b225cfc80ceb25237b1cdf78a4ddeff7bbb52649a0c1b44c880edddf82d"
++      }
++    ],
+     "utelamnade": []
+   },
+   "regler": {
+diff --git a/lib/ediel/rules/generated/process.utilts.01.json b/lib/ediel/rules/generated/process.utilts.01.json
+index b17bd94f1c465166313562f33ccd2b0f4744bb4d..71131ec200f79ac375805309f0b9685aaceb5f56 100644
+--- a/lib/ediel/rules/generated/process.utilts.01.json
++++ b/lib/ediel/rules/generated/process.utilts.01.json
+@@ -1203,7 +1203,7 @@
+ {"b":"Kundpaketets registrerade tidpunkter anges med aktuell tid enligt EIFS, med eget undantag för månadsdata. Svensk UTILTS använder +0100 året om i DTM+735. UNB har lokal kuverttid.","g":"UTILTS: Kundpaket, transaktionsfiler och mätargränssnitt.","i":"V49-B10","m":["UTILTS"],"p":[{"a":{"falt":"X"},"d":"T 24.A r7; U 25.A-5","m":["V49-B10"],"s":"HÄRLEDD"}],"s":"affarsbeslut"},
+ {"b":"Bevara varje tidsuppgifts betydelse. Kundpaketets registreringstid anges enligt EIFS med aktuell tid och angivet månadsundantag. Svensk UTILTS använder normaltid +0100 året om.","g":"UTILTS – Systemet innehåller kundåtkomst, svenskt Edielutbyte och lokala mätvärden. ⇒ Bevara varje tidsuppgifts betydelse.","i":"V49-OBJ-R-TIME","m":["UTILTS"],"p":[{"a":{"falt":"X"},"d":"EIFS 2025:1 + UTILTS-APERAK-anvisning 25.A-5","m":["V49-OBJ-R-TIME"],"s":"HÄRLEDD"}],"s":"affarsbeslut"},
+ {"b":"EIFS anger för rapportering inom en kalendervecka från kundens godkännande eller från och med senare angiven start. Vid nödvändigt avräkningsbyte rapporteras omedelbart och senast inom 40 kalenderdagar. Tillhörande mätdata levereras push i egen anvisning, E66 till energitjänsteföretag använder enligt UTILTS §3.6.11 E23 Periodic Meter Reading om inget annat överenskommits mellan parterna. Provisionera bara godkända punkter och perioder, med återkommande rättighetskontroll.","g":"UTILTS – Tillstånd med senare start och ett nödvändigt byte av avräkningsmetod har egna grenar. ⇒ EIFS anger för rapportering inom en kalendervecka från kundens godkännande eller från och med senare angiven start.","i":"V49-PRO-R-TRANSFER","m":["UTILTS"],"p":[{"a":{"falt":"X"},"d":"U 25.A-5","m":["V49-PRO-R-TRANSFER"],"s":"HÄRLEDD"}],"s":"affarsbeslut"},
+-{"b":"UTILTS-affärsmeddelanden (E66, E31, E73, E74, S02, S03, S05, S07) sänds krypterade med S/MIME, och förbindelsen använder TLS. Kvittenser (CONTRL, APERAK och UTILTS-ERR) sänds utan S/MIME men med TLS (TR-09). Källan tillåter kryptering av andra meddelanden än PRODAT efter bilateral överenskommelse (T 24.A r7 §3.1 s. 20). Gridex kräver inte att en sådan överenskommelse är registrerad innan UTILTS krypteras; ägaren ansvarar för att överenskommelserna finns, utan att systemet kontrollerar det.","d":"skickar","g":"Sänt UTILTS-affärsmeddelande är S/MIME-krypterat till mottagarens giltiga certifikat utan krav på en registrerad bilateral överenskommelse; sänd UTILTS-ERR är inte krypterad.","i":"V55-BESLUT-UTILTS-SMIME","m":["UTILTS"],"p":[{"a":{"falt":"X"},"d":"Ägarbeslut 2026-12-07; Generella tekniska regler T 24.A r7","m":["V55-BESLUT-UTILTS-SMIME"],"s":"BESLUT"}],"s":"sandning"},
++{"b":"UTILTS till nätägare kräver alltid TLS. S/MIME används dessutom endast vid registrerad bilateral överenskommelse mellan avsändarbolaget och nätägaren. Övriga UTILTS-affärsmeddelanden behåller TLS och S/MIME. PRODAT kräver fortsatt TLS och certifikat. CONTRL, APERAK och UTILTS-ERR går med TLS utan S/MIME.","d":"skickar","g":"Stoppa utskicket utan TLS. Vid avtal krävs rätt parter, S/MIME och giltigt mottagarcertifikat. Stoppa vid motstridiga uppgifter eller utebliven kryptering. Utan avtal går UTILTS till nätägaren med enbart TLS.","i":"V55-BESLUT-UTILTS-SMIME","m":["UTILTS"],"n":"UTILTS fält X: UTILTS-affärsmeddelanden (E66, E31, E73, E74, S02, S03, S05, S07) sänds krypter…","p":[{"a":{"falt":"X"},"av":[{"beslut":"Granskad av Codex, källkontroll 2026-12-28","kallor":[{"avsnitt":"3.1, s. 20–21","citat":"Aktörer kan överenskomma bilateralt om att andra meddelanden ska krypteras, t.ex. QUOTES.","dokument":"Ägarbeslut 2026-12-28 om nätägare, Generella tekniska regler 24.A rev. 7","fil":"lib/ediel/rules/overrides/utilts-smime.json"}],"motivering":"Ägaren ändrade beslutet från 2026-12-07 för UTILTS till nätägare. Den låsta matrisen bevaras som historiskt underlag.","sakerhet":"BESLUT","vad":"Override ur lib/ediel/rules/overrides/utilts-smime.json: regeltext"}],"d":"Ägarbeslut 2026-12-28 om nätägare, Generella tekniska regler 24.A rev. 7","m":["V55-BESLUT-UTILTS-SMIME"],"s":"BESLUT"}],"s":"sandning"},
+ {"b":"Testkrav till Svk31, E32 och Svk23: originalprovet med två transaktioner i samma S02.","g":"S02 fält 264: Testkrav till Svk31, E32 och Svk23: originalprovet med två transaktioner i samma S02.","i":"VF-04","m":["S02"],"p":[{"a":{"falt":"264"},"d":"TGT 6.0.6","m":["VF-04"],"s":"HÄRLEDD"}],"s":"affarsbeslut"},
+ {"b":"Testkrav till Svk29: ett dygns E66 i normaltid med kvartsupplösning och värden för 22 timmar.","g":"E66 fält 514: Testkrav till Svk29: ett dygns E66 i normaltid med kvartsupplösning och värden för 22 timmar.","i":"VF-06","m":["E66"],"p":[{"a":{"falt":"514"},"d":"TGT 6.0.6","m":["VF-06"],"s":"HÄRLEDD"}],"s":"affarsbeslut"},
+ {"b":"Testkrav till D13 och E13: revisionsordning och tidsstämplar för kvittens.","g":"UTILTS: Testkrav till D13 och E13: revisionsordning och tidsstämplar för kvittens.","i":"VF-07","m":["UTILTS"],"p":[{"a":{"falt":"X"},"d":"U 25.A-5","m":["VF-07"],"s":"HÄRLEDD"}],"s":"affarsbeslut"},
+diff --git a/lib/ediel/rules/index.generated.ts b/lib/ediel/rules/index.generated.ts
+index 672d687e204eb8a1ad9857427f8e6a2aadf39da0..56292283d1d37ed43b5680f7d7fedae0fb6d2c96 100644
+--- a/lib/ediel/rules/index.generated.ts
++++ b/lib/ediel/rules/index.generated.ts
+@@ -265,7 +265,7 @@ export const EDIEL_RULE_ID_COLLISIONS: readonly { readonly id: string; readonly
+ ]
+ 
+ /** sha256 över regler, perioder och källtexten som reglerna laddar. */
+-export const EDIEL_RULE_EDITION_HASH = '97f7a7b41f48bf48b361862607df32b81dba5fe205dd9bda58a8e743ec735b37'
++export const EDIEL_RULE_EDITION_HASH = 'd26ff641c11904a5aba173b0d011d3242d83f86cb408f58160b9f75e41154350'
+ 
+ /** Genererade regeldata i generated/ (45 filer); registret kontrollerar generated/index.json mot den. */
+ export const EDIEL_RULE_GENERATED_DATA_HASH = '2809176c74b6463b149b8ba1ddc2c2e9955bd7f81fddaba22aebb7295d7cea8c'
+diff --git a/lib/ediel/rules/overrides/_schema.json b/lib/ediel/rules/overrides/_schema.json
+index 1e3eafb3031c9cf1d5ee6cb6c552c227dd7edb23..6f0d3c2ba3d143c878b9c4d6109a7a5600ed5601 100644
+--- a/lib/ediel/rules/overrides/_schema.json
++++ b/lib/ediel/rules/overrides/_schema.json
+@@ -34,6 +34,15 @@
+             "additionalProperties": false,
+             "minProperties": 1,
+             "properties": {
++              "regeltext": {
++                "type": "object",
++                "additionalProperties": false,
++                "required": ["beskrivning", "gor"],
++                "properties": {
++                  "beskrivning": { "type": "string", "minLength": 1 },
++                  "gor": { "type": "string", "minLength": 1 }
++                }
++              },
+               "utelamna": { "const": true },
+               "kategori": { "enum": ["kvittens", "frist", "falt", "version", "process", "kodlista"] },
+               "steg": { "enum": ["mottagning", "validering", "kvittens", "affarsbeslut", "sandning", "bevakning"] },
+diff --git a/lib/ediel/rules/overrides/utilts-smime.json b/lib/ediel/rules/overrides/utilts-smime.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..cffbcfe465224bba709773a2ae67cf8c73722329
+--- /dev/null
++++ b/lib/ediel/rules/overrides/utilts-smime.json
+@@ -0,0 +1,20 @@
++{
++  "overrides": [
++    {
++      "matrisId": "V55-BESLUT-UTILTS-SMIME",
++      "granskare": ["Codex, källkontroll 2026-12-28"],
++      "kalla": {
++        "dokument": "Ägarbeslut 2026-12-28 om nätägare, Generella tekniska regler 24.A rev. 7",
++        "avsnitt": "3.1, s. 20–21",
++        "citat": "Aktörer kan överenskomma bilateralt om att andra meddelanden ska krypteras, t.ex. QUOTES."
++      },
++      "motivering": "Ägaren ändrade beslutet från 2026-12-07 för UTILTS till nätägare. Den låsta matrisen bevaras som historiskt underlag.",
++      "andring": {
++        "regeltext": {
++          "beskrivning": "UTILTS till nätägare kräver alltid TLS. S/MIME används dessutom endast vid registrerad bilateral överenskommelse mellan avsändarbolaget och nätägaren. Övriga UTILTS-affärsmeddelanden behåller TLS och S/MIME. PRODAT kräver fortsatt TLS och certifikat. CONTRL, APERAK och UTILTS-ERR går med TLS utan S/MIME.",
++          "gor": "Stoppa utskicket utan TLS. Vid avtal krävs rätt parter, S/MIME och giltigt mottagarcertifikat. Stoppa vid motstridiga uppgifter eller utebliven kryptering. Utan avtal går UTILTS till nätägaren med enbart TLS."
++        }
++      }
++    }
++  ]
++}
+diff --git a/quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v55/AGARBESLUT_v55.md b/quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v55/AGARBESLUT_v55.md
+index cae52828312662f82f9b322a8695811627045a3a..2464c92bb86ae84dbf7db52620289532342c9b72 100644
+--- a/quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v55/AGARBESLUT_v55.md
++++ b/quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v55/AGARBESLUT_v55.md
+@@ -6,6 +6,12 @@ Regeln för alla punkter: källan vinner över ett ägarsvar där källan är en
+ 
+ ## 1. Fattade beslut
+ 
++### 2026-12-28
++
++Ägaren ändrar **B5** (`V55-BESLUT-UTILTS-SMIME`) och därmed tolkningen av **B3** för UTILTS till nätägare. För dessa meddelanden krävs alltid TLS. S/MIME används dessutom endast när bolaget har en registrerad överenskommelse med den aktuella nätägaren. Saknas ett giltigt mottagarcertifikat för ett avtalat utskick stoppas det. Ingen automatisk övergång till enbart TLS får ske.
++
++Generella tekniska regler 24.A rev. 7 § 3.1 s. 20–21 kräver TLS för automatisk svensk SMTP-trafik och medger bilateral överenskommelse för andra meddelanden än PRODAT. PRODAT behåller sitt certifikatkrav och tidigare särskilda kontroller enligt A.3.2.1. Ett misslyckat kataloguppslag ger inget undantag. Kvittenserna CONTRL, APERAK och UTILTS-ERR går med TLS utan S/MIME. Beslutet ändrar inga andra motparter eller behörigheter.
++
+ ### 2026-12-10
+ 
+ Ägaren följer alla rekommendationer Ä1–Ä13 i del 2. Punkterna står kvar nedan som underlag; så här är de införda:
+@@ -29,14 +35,14 @@ Regeln för alla punkter: källan vinner över ett ägarsvar där källan är en
+ |---|---|---|
+ | B1 | **Dataskyddsnoteringen för energidelningsregistret är godkänd.** Gallring efter 36 månader. | Gridex egen design (steg 3 i rättningsplanen: "Ägaren har godkänt dataskyddsnoteringen"). Matrisen har ingen rad som anger en gallringstid för energidelningsregistret, och ingen rad nämner 36 månader. `BG-02` säger att bevarandetider beslutas per ändamål och att inget gallras förrän de är fastställda; detta är beslutet för energidelningsregistret. Ingen matrisrad är ändrad. |
+ | B2 | **BRP-taket är 15 kalenderdagar utan helgflytt.** Fristen för att återställa balansansvaret är tio vardagar, högst femton kalenderdagar; taket på femton kalenderdagar flyttas inte när sista dagen är en helgdag. | Stämmer med matrisen. `FT-05`, `FT-05-GRIDEX`, `TF-26`, `Z09B-RESTORE-10-WORK-15-CALENDAR`, `Z04A-BALANCE-RESTORE` och `PR-10` anger "tio vardagar, högst femton kalenderdagar" och ingen av dem lägger helgflytt på taket. Helgflytten enligt lag (1930:173) 2 § står bara i tredagarsfristerna för Z04L (`TF-10`, `GT7-02-SVAR`, `Z04L-Z04LK-CONFIRM-3D`, fynd M8). Ingen matrisrad är ändrad. |
+-| B3 | **TR-09: följ profilen.** | Profilen är T 24.A r7 §3.1 s. 20: "krypteras samtliga typer av PRODAT-meddelanden. Däremot inte tillhörande kvittenser. Aktörer kan överenskomma bilateralt …". Matrisen följer den redan: PRODAT krypteras, kvittenser (CONTRL, APERAK, UTILTS-ERR) sänds utan S/MIME men med TLS, och UTILTS-affärsmeddelanden behåller S/MIME enligt beslut 2026-12-07 (`V55-BESLUT-UTILTS-SMIME`). Ingen matrisrad är ändrad. Om "följ profilen" är tänkt att ändra beslutet 2026-12-07 om S/MIME för UTILTS behöver ägaren säga det uttryckligen; så är det inte tolkat här. |
++| B3 | **Historik, ändrad för nätägare 2026-12-28. TR-09: följ profilen.** | Profilen är T 24.A r7 §3.1 s. 20: "krypteras samtliga typer av PRODAT-meddelanden. Däremot inte tillhörande kvittenser. Aktörer kan överenskomma bilateralt …". Matrisen följer den redan: PRODAT krypteras, kvittenser (CONTRL, APERAK, UTILTS-ERR) sänds utan S/MIME men med TLS, och UTILTS-affärsmeddelanden behåller S/MIME enligt beslut 2026-12-07 (`V55-BESLUT-UTILTS-SMIME`). Ingen matrisrad är ändrad. Om "följ profilen" är tänkt att ändra beslutet 2026-12-07 om S/MIME för UTILTS behöver ägaren säga det uttryckligen; så är det inte tolkat här. |
+ 
+ ### 2026-12-07 (redan införda i matrisen)
+ 
+ | Nr | Beslut | Rader |
+ |---|---|---|
+ | B4 | Fält 260 i Z04A följer lagen: kontrollen för anvisad leverantör och sistahandsleverantör gäller från 2027-07-01 (SFS 2026:1282 1 §). | `P27-PF-Z04A-260`, `P27-PF-Z04A-260-SVAR`, `P27-PF-Z04A-260-LUCKA`, `V32-S-01-LUCKA`, `Z04A-P27-ACK` (BESLUT). |
+-| B5 | UTILTS-affärsmeddelanden behåller S/MIME; systemet kontrollerar inte att den bilaterala överenskommelsen finns. | `V55-BESLUT-UTILTS-SMIME` (BESLUT). |
++| B5 | **Historik, ändrad för nätägare 2026-12-28.** UTILTS-affärsmeddelanden behåller S/MIME; systemet kontrollerar inte att den bilaterala överenskommelsen finns. | `V55-BESLUT-UTILTS-SMIME` (BESLUT). |
+ 
+ ## 2. Öppna punkter som kräver ägarbeslut
+ 
+diff --git a/scripts/generate-ediel-rules.cjs b/scripts/generate-ediel-rules.cjs
+index f8f5be418aa8c0c14b8a0564fe23d2f12a1e3b82..a6e4c7ddd759d75a1094ba25136a8d23c001b8a3 100644
+--- a/scripts/generate-ediel-rules.cjs
++++ b/scripts/generate-ediel-rules.cjs
+@@ -140,7 +140,7 @@ function readExport(root, exportFile) {
+ // ---------------------------------------------------------------------------
+ // Overrides
+ 
+-const ANDRING_NYCKLAR = new Set(['utelamna', 'kategori', 'steg', 'riktning', 'roller', 'familj', 'lage', 'vidFel', 'params', 'kraverBilateral', 'alias'])
++const ANDRING_NYCKLAR = new Set(['utelamna', 'regeltext', 'kategori', 'steg', 'riktning', 'roller', 'familj', 'lage', 'vidFel', 'params', 'kraverBilateral', 'alias'])
+ const ALIAS = /^(mp|key|err):\S+$/
+ 
+ const tomText = (value) => typeof value !== 'string' || value.trim() === ''
+@@ -196,6 +196,12 @@ function readOverrides(root, dir) {
+         fel.push(`${var_}: andring saknas`)
+       } else {
+         for (const key of Object.keys(andring)) if (!ANDRING_NYCKLAR.has(key)) fel.push(`${var_}: okänd ändring ${key}`)
++        if ('regeltext' in andring) {
++          const t = andring.regeltext
++          if (!t || tomText(t.beskrivning) || tomText(t.gor) || Object.keys(t).length !== 2 || andring.utelamna) {
++            fel.push(var_ + ': regeltext kräver både beskrivning och gor på en regel som ingår')
++          }
++        }
+         if ('utelamna' in andring && andring.utelamna !== true) fel.push(`${var_}: utelamna ska vara true`)
+         if ('alias' in andring && (!Array.isArray(andring.alias) || andring.alias.some((a) => typeof a !== 'string' || !ALIAS.test(a)))) {
+           fel.push(`${var_}: alias ska ha namnrymden mp:, key: eller err:`)
+@@ -323,8 +329,8 @@ function utkastFor(row, override, format) {
+   if (!tomText(row.variant)) scope.varianter = [text(row.variant)]
+   const regel = {
+     namn: namnFor(row, format),
+-    beskrivning: text(row.regel),
+-    gor: text(row.forvantat_beteende) || text(row.regel),
++    beskrivning: a.regeltext?.beskrivning ?? text(row.regel),
++    gor: a.regeltext?.gor ?? (text(row.forvantat_beteende) || text(row.regel)),
+     kategori,
+     steg,
+     scope,
+@@ -341,7 +347,7 @@ function utkastFor(row, override, format) {
+     giltigTill: datum(row.giltig_till, row, 'giltig_till'),
+     params: { ...paramsFor(row), ...(a.params ?? {}) },
+     sakerhet: row.sakerhet,
+-    kalla: { dokument: dokumentFor(row) },
++    kalla: { dokument: a.regeltext ? override.kalla.dokument : dokumentFor(row) },
+     matrisId: [row.id],
+     lage,
+   }

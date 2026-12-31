@@ -1,0 +1,317 @@
+diff --git a/__tests__/customer-data-task-queue.test.ts b/__tests__/customer-data-task-queue.test.ts
+index 0dea0a3670637a5e17a906bad0c4a015b9b8642c..f418f5539f535573c6be01bdf3d0fbc6e2d5a765 100644
+--- a/__tests__/customer-data-task-queue.test.ts
++++ b/__tests__/customer-data-task-queue.test.ts
+@@ -9,7 +9,7 @@ import type { CustomerOperationTaskRow } from '@/lib/operations/types'
+ 
+ vi.mock('server-only', () => ({}))
+ const id = (n: number) => '13800000-0000-4000-8000-' + String(n).padStart(12, '0')
+-const migration = 'supabase/migrations/20270120679131_customer_data_task_queue.sql'
++const migration = 'supabase/migrations/20270120679150_customer_data_task_queue.sql'
+ 
+ it('links open history to a single company task, keeps work and permits a later recurrence', async () => {
+   const sql = readFileSync(migration, 'utf8')
+diff --git a/__tests__/daily-controls-performance.test.ts b/__tests__/daily-controls-performance.test.ts
+index d602db82dea8958b6ed4221f8a4d2b62b78c7353..87efb3c671cc7dc95f521da0f4dd6065d074b1f9 100644
+--- a/__tests__/daily-controls-performance.test.ts
++++ b/__tests__/daily-controls-performance.test.ts
+@@ -7,8 +7,8 @@ import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDataba
+ import { isCaptured } from './helpers/forwardMigration'
+ import { seed } from './helpers/alarmMailDatabase'
+ 
+-const metering = '20270120679140_daily_metering_performance.sql'
+-const quality = '20270120679141_data_quality_scan_performance.sql'
++const metering = '20270120679156_daily_metering_performance.sql'
++const quality = '20270120679157_data_quality_scan_performance.sql'
+ const company = "md5('company1')::uuid"
+ 
+ async function setup(db: PGlite) {
+diff --git a/__tests__/ediel-review-follow-up-decisions.test.ts b/__tests__/ediel-review-follow-up-decisions.test.ts
+index b7b95c60546651246dbff46c7e3f7bd2aff3c030..9ebb57b9609719cae06056349007cea3a7a27d9d 100644
+--- a/__tests__/ediel-review-follow-up-decisions.test.ts
++++ b/__tests__/ediel-review-follow-up-decisions.test.ts
+@@ -43,7 +43,7 @@ beforeAll(async () => {
+     insert into ediel_messages values ('${message}','${company}','inbound','APERAK','${mail}');
+     insert into inbound_email_messages values ('${mail}','${company}');
+     grant select on all tables in schema public to service_role;
+-    ${readMigration('20270120679132_review_follow_up_decisions.sql')}
++    ${readMigration('20270120679151_review_follow_up_decisions.sql')}
+   `)
+   const client=pgliteServiceClient(()=>db)
+   io.from.mockImplementation(client.from)
+diff --git a/__tests__/inbound-review-overdue-evidence.test.ts b/__tests__/inbound-review-overdue-evidence.test.ts
+index 368d6e2403c8b45815707cd592f2d71fe16300eb..af214245c2c9eeaf73a94e5bedbace54301d7d3c 100644
+--- a/__tests__/inbound-review-overdue-evidence.test.ts
++++ b/__tests__/inbound-review-overdue-evidence.test.ts
+@@ -10,7 +10,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: port }))
+ const db = new PGlite()
+ const id = (n: number) => '60000000-0000-4000-8000-' + String(n).padStart(12, '0')
+ const [company, customer, request, sent, mail, reply, other] = [1, 2, 3, 4, 5, 6, 7].map(id)
+-const migration = '20270120679133_inbound_review_and_overdue_evidence.sql'
++const migration = '20270120679152_inbound_review_and_overdue_evidence.sql'
+ const states = async () => (await db.query<{ status: string; metadata: Record<string, unknown> }>(
+   'select status, metadata from customer_operation_tasks order by task_type, id')).rows
+ 
+diff --git a/__tests__/portal-withdrawal-hold-sql.test.ts b/__tests__/portal-withdrawal-hold-sql.test.ts
+index dd4cad96a7bd7494dfa0d5af90a5ae88b16e0570..5d8dec5cbe561da03d4d9eb7e4b8e05d024b1cc0 100644
+--- a/__tests__/portal-withdrawal-hold-sql.test.ts
++++ b/__tests__/portal-withdrawal-hold-sql.test.ts
+@@ -76,7 +76,7 @@ beforeAll(async () => {
+     await query('INSERT INTO customer_contracts VALUES ($1,$2,$3,$4,$4,$5)', [id, a, owner, site, meter])
+   await submit(old)
+   await submit(closed, a, owner, true)
+-  await db.exec(readFileSync('supabase/migrations/20270120679100_portal_withdrawal_hold.sql', 'utf8'))
++  await db.exec(readFileSync('supabase/migrations/20270120679146_portal_withdrawal_hold.sql', 'utf8'))
+ }, 30000)
+ afterAll(async () => {
+   await db.close()
+diff --git a/__tests__/production-price-model-admin.test.ts b/__tests__/production-price-model-admin.test.ts
+index b0c235a31e71e4a761a519668a8e3ea9c6eaec9f..8f350bc196c8bfebff3ce622c4b8d48122b368b6 100644
+--- a/__tests__/production-price-model-admin.test.ts
++++ b/__tests__/production-price-model-admin.test.ts
+@@ -224,7 +224,7 @@ it('carries the admin price through a local signature and calculates with it aft
+       .filter(sql => /^(?:insert into|update) public\.legal_requirement_rules\b/i.test(sql))
+     expect(statements).toHaveLength(3)
+     for (const sql of statements) await db.exec(sql)
+-    await applyForwardMigration(db, '20270120679121_production_offer_price_at_save')
++    await applyForwardMigration(db, '20270120679149_production_offer_price_at_save')
+     const asService = () => db.exec(`select set_config('request.jwt.claims','{"role":"service_role"}',false); set role service_role`)
+     const write = (company: string, snapshot = selected) => db.query<{ result: { ok: boolean; offer: { id: string } } }>(
+       'select public.gridex_upsert_internal_contract_offer_v3($1,$2,$3,$4,$5) as result',
+diff --git a/__tests__/proven-billing-cases.test.ts b/__tests__/proven-billing-cases.test.ts
+index c01a57c121cd1653937009e48d625ca1ab037fc8..a68f6db8adee743a1271662b27bc86c99d275e2f 100644
+--- a/__tests__/proven-billing-cases.test.ts
++++ b/__tests__/proven-billing-cases.test.ts
+@@ -53,7 +53,7 @@ beforeAll(async () => {
+     insert into metering_points values ('${id(4)}','${id(1)}','${id(2)}','${id(3)}',null);
+     grant usage on schema auth to service_role;
+     grant all on all tables in schema public to service_role;`)
+-  for(const name of ['20270120679136_proven_metering_partner_cases','20270120679137_proven_export_final_cases']) {
++  for(const name of ['20270120679153_proven_metering_partner_cases','20270120679154_proven_export_final_cases']) {
+     await db.exec(readFileSync('supabase/migrations/'+name+'.sql','utf8'))
+   }
+   await db.exec('set role service_role')
+diff --git a/__tests__/r443-billing-underlay-changed-values-sql.test.ts b/__tests__/r443-billing-underlay-changed-values-sql.test.ts
+index dd47baf70535a1c9069db8e58ebda181fc470475..e8cd4a3ac5c50474225b2d2662252e70a72c7214 100644
+--- a/__tests__/r443-billing-underlay-changed-values-sql.test.ts
++++ b/__tests__/r443-billing-underlay-changed-values-sql.test.ts
+@@ -14,7 +14,7 @@ const OUTSIDER = uuid(8), PERMISSION = uuid(9)
+ beforeAll(async () => {
+   await bootUnderlayDatabase()
+   await applyForwardMigration(db,'20270120587001_single_credit_completion')
+-  await applyForwardMigration(db,'20270120679111_correction_full_credit')
++  await applyForwardMigration(db,'20270120679148_correction_full_credit')
+   await seed(`insert into auth.users(id, email) values ($1, 'other@example.test')`, [OUTSIDER])
+   await seed(`insert into public.permissions(id, key, name, is_active) values ($1, 'billing_underlay.write', 'x', true)`, [PERMISSION])
+   await seed('update auth.users set email_confirmed_at = now()')
+diff --git a/__tests__/r443-corrected-underlay-exits-sql.test.ts b/__tests__/r443-corrected-underlay-exits-sql.test.ts
+index f72d2a8b6396b5924aaccbadd034b5d7e62ad222..b07fc35d17c3aa49c1b90c17f55a69c00e42fd4a 100644
+--- a/__tests__/r443-corrected-underlay-exits-sql.test.ts
++++ b/__tests__/r443-corrected-underlay-exits-sql.test.ts
+@@ -71,7 +71,7 @@ beforeAll(async () => {
+   await db.exec(readMigration('20261001071000_ediel_invoice_file_copy_class_retention.sql').match(/^\s*INSERT INTO gridex_ediel_retention\.invoice_file_catalog[\s\S]*?;/m)![0])
+   await applyForwardMigration(db, EXITS)
+   await applyForwardMigration(db,'20270120587001_single_credit_completion')
+-  await applyForwardMigration(db,'20270120679111_correction_full_credit')
++  await applyForwardMigration(db,'20270120679148_correction_full_credit')
+   await applyForwardMigration(db, '20270120657001_production_invoice_offset')
+   await applyForwardMigration(db, '20270120676301_void_any_unsent_invoice_draft')
+   await seed('update auth.users set email_confirmed_at = now()')
+diff --git a/__tests__/r4456-invoice-correction-chain.test.ts b/__tests__/r4456-invoice-correction-chain.test.ts
+index e77ed1d7825d01467d1b169e6b124dc4f38ed9ac..d25ef84cb4f1e74041c3d21c38ba4427740be731 100644
+--- a/__tests__/r4456-invoice-correction-chain.test.ts
++++ b/__tests__/r4456-invoice-correction-chain.test.ts
+@@ -25,7 +25,7 @@ beforeAll(async () => {
+   await applyForwardMigration(db,'20270120000001_billing_month_preparation_guard')
+   await applyForwardMigration(db,'20261226500000_corrected_underlay_exits')
+   await applyForwardMigration(db,'20270120587001_single_credit_completion')
+-  await applyForwardMigration(db,'20270120679111_correction_full_credit')
++  await applyForwardMigration(db,'20270120679148_correction_full_credit')
+   await db.exec("select set_config('request.jwt.claims','{\"role\":\"service_role\"}',false)")
+   for (const file of ['20261001012305_ediel_customer_record_class_retention.sql','20261001071000_ediel_invoice_file_copy_class_retention.sql']) {
+     await db.exec(readMigration(file).match(/^INSERT INTO gridex_ediel_retention\.\w+_catalog[\s\S]*?;$/m)![0])
+diff --git a/__tests__/readiness-task-sweep.test.ts b/__tests__/readiness-task-sweep.test.ts
+index 77f40db553eaa9977252f4cfa87475dcce314351..5e16643ee737d1c5f606ce30d3a2240b25c940da 100644
+--- a/__tests__/readiness-task-sweep.test.ts
++++ b/__tests__/readiness-task-sweep.test.ts
+@@ -130,7 +130,7 @@ it('closes atomically only with the current permission, active company and match
+         select exists(select from public.grants_for_actor where actor=$1 and company=$2 and permission=$3) $$;
+       ${tableDdl('public.customer_data_tasks')}
+       ${tableDdl('public.customer_operation_tasks')}
+-      ${readMigration('20270120679131_customer_data_task_queue.sql')}
++      ${readMigration('20270120679150_customer_data_task_queue.sql')}
+       insert into companies values ('${id(1)}',true,false,'active','active',null);
+       insert into customers values ('${id(2)}','${id(1)}');
+       insert into customer_sites(id,company_id,customer_id) values ('${id(3)}','${id(1)}','${id(2)}');
+diff --git a/__tests__/route-decision-lifecycle.test.ts b/__tests__/route-decision-lifecycle.test.ts
+index d5f2893438de960b2a88d263a0da2493caf5566c..bf4841e3d48c65851ad94862a575b9eb22fc89c9 100644
+--- a/__tests__/route-decision-lifecycle.test.ts
++++ b/__tests__/route-decision-lifecycle.test.ts
+@@ -15,7 +15,7 @@ beforeAll(async () => {
+     'create role service_role bypassrls; create role anon; create role authenticated;',
+     ...['public.route_decision_logs','public.ediel_routing_decisions','public.customer_operation_tasks'].map(tableDdl),
+     'grant select,insert,update on all tables in schema public to service_role;',
+-    readMigration('20270120679138_route_decision_tasks.sql'),
++    readMigration('20270120679155_route_decision_tasks.sql'),
+   ].join('\n'))
+ }, 30_000)
+ beforeEach(async () => {
+diff --git a/__tests__/website-quote-match-review-sql.test.ts b/__tests__/website-quote-match-review-sql.test.ts
+index e05d6018a6c2c84fb33688c5a3a5c9a0c3a2902b..4731becb81c9e56d5171297d3f0d11b524f45b2d 100644
+--- a/__tests__/website-quote-match-review-sql.test.ts
++++ b/__tests__/website-quote-match-review-sql.test.ts
+@@ -12,7 +12,7 @@ const a = randomUUID(),
+   customer = randomUUID(),
+   other = randomUUID()
+ const db = new PGlite()
+-const migration = 'supabase/migrations/20270120679099_website_quote_match_review.sql'
++const migration = 'supabase/migrations/20270120679145_website_quote_match_review.sql'
+ const read = (file: string) => readFileSync(file, 'utf8')
+ const query = async (sql: string, args: unknown[] = []) => (await db.query<Row>(sql, args)).rows
+ 
+diff --git a/scripts/helpers/poa-ended-state-fixture.ts b/scripts/helpers/poa-ended-state-fixture.ts
+index 5b60ee452366bce97e0bce5c7c002018b9ed1504..700174b057624889fc3a0532504dd524285baaa8 100644
+--- a/scripts/helpers/poa-ended-state-fixture.ts
++++ b/scripts/helpers/poa-ended-state-fixture.ts
+@@ -62,5 +62,5 @@ export function poaEndedStateFixture(withHistory = false) {
+               (97,90,9,97,'active','{"power_of_attorney_id":"90"}'),
+               (98,90,9,98,'active','{"power_of_attorney_id":"91"}');
+     ` : ''}
+-    ${readFileSync('supabase/migrations/20270120679101_poa_ended_state.sql', 'utf8')}`
++    ${readFileSync('supabase/migrations/20270120679147_poa_ended_state.sql', 'utf8')}`
+ }
+diff --git a/scripts/migration-history-manifest.additions.json b/scripts/migration-history-manifest.additions.json
+index 9b0f47a14a4fc86e0244e83ff3312e3f1189759a..310e3488f4cc6aa5eaa13d37b329824932e54aa9 100644
+--- a/scripts/migration-history-manifest.additions.json
++++ b/scripts/migration-history-manifest.additions.json
+@@ -982,18 +982,18 @@
+     "20270120679061_customer_decision_company.sql": "88c3ecdf69146c439ad5b886f8085d8e6eabe136650cbd31233535f040514dc6",
+     "20270120679071_email_review_attempt.sql": "8dbf75a93e2796b2047944ed1140df9534ff59b7fae489c74d12176845a50eae",
+     "20270120679081_facility_reply_address.sql": "ccf6800713e39ca59e54c6020383271c2528f30a9daf5e76e1ba530016557e53",
+-    "20270120679099_website_quote_match_review.sql": "1248e552fa980d13372936a840ff9864eb180df73382bdff12e2512dd0c32e9f",
+-    "20270120679100_portal_withdrawal_hold.sql": "1e9e5032f612d502ab2a73575e70e1b9b18f07f8d639ec6c4732e13fda641a38",
+-    "20270120679101_poa_ended_state.sql": "a343f4b8ceac78e7083345e28a7fa569c1fecc640055d448687acbcc97f0dde7",
+-    "20270120679111_correction_full_credit.sql": "fb562f046048756c83aff0f8baeb5c5ec72791eacc92f5c425ef81acdb42cdc7",
+-    "20270120679121_production_offer_price_at_save.sql": "907060f7ddbe5fc2be2317c368c58c74512bdd0d4906d63273d92fb40926576c",
+-    "20270120679131_customer_data_task_queue.sql": "e115894d86557c3239d02106c59e323cf32f11f987a495547a491c24c7cd5935",
+-    "20270120679132_review_follow_up_decisions.sql": "0da90473ad0c1e99558bbb049f78d72c0c954ac4ec412f9c737b271128dfea90",
+-    "20270120679133_inbound_review_and_overdue_evidence.sql": "9f4488df3d72470e588fdc008d8aecb469f6413e778c8458e4a93a3c713acfc5",
+-    "20270120679136_proven_metering_partner_cases.sql": "a434edf3d64ff4195375080737260f00c50fcaba3466b7d9713a4b94cf1d851f",
+-    "20270120679137_proven_export_final_cases.sql": "aac5688b87f963d8dc8f33a161c271005583c40fc81c37810f55134f7a30d91b",
+-    "20270120679138_route_decision_tasks.sql": "963f03373642a639e18a8b59dfba24287ce9c2f9247da00f16ec113caaefaf06",
+-    "20270120679140_daily_metering_performance.sql": "cabec46f46ebbdf0a8fc4f45d6d323cd76f31c390952a7d8c38d960169ee248d",
+-    "20270120679141_data_quality_scan_performance.sql": "e98528387965ed55906856274c6b332c8a8809ad7ac775c51d1643c57a2d014a"
++    "20270120679145_website_quote_match_review.sql": "1248e552fa980d13372936a840ff9864eb180df73382bdff12e2512dd0c32e9f",
++    "20270120679146_portal_withdrawal_hold.sql": "1e9e5032f612d502ab2a73575e70e1b9b18f07f8d639ec6c4732e13fda641a38",
++    "20270120679147_poa_ended_state.sql": "a343f4b8ceac78e7083345e28a7fa569c1fecc640055d448687acbcc97f0dde7",
++    "20270120679148_correction_full_credit.sql": "fb562f046048756c83aff0f8baeb5c5ec72791eacc92f5c425ef81acdb42cdc7",
++    "20270120679149_production_offer_price_at_save.sql": "907060f7ddbe5fc2be2317c368c58c74512bdd0d4906d63273d92fb40926576c",
++    "20270120679150_customer_data_task_queue.sql": "e115894d86557c3239d02106c59e323cf32f11f987a495547a491c24c7cd5935",
++    "20270120679151_review_follow_up_decisions.sql": "0da90473ad0c1e99558bbb049f78d72c0c954ac4ec412f9c737b271128dfea90",
++    "20270120679152_inbound_review_and_overdue_evidence.sql": "9f4488df3d72470e588fdc008d8aecb469f6413e778c8458e4a93a3c713acfc5",
++    "20270120679153_proven_metering_partner_cases.sql": "a434edf3d64ff4195375080737260f00c50fcaba3466b7d9713a4b94cf1d851f",
++    "20270120679154_proven_export_final_cases.sql": "aac5688b87f963d8dc8f33a161c271005583c40fc81c37810f55134f7a30d91b",
++    "20270120679155_route_decision_tasks.sql": "963f03373642a639e18a8b59dfba24287ce9c2f9247da00f16ec113caaefaf06",
++    "20270120679156_daily_metering_performance.sql": "540b9ea271152322b4a5b5b30d08349810c6dfc7bc2678183aa207ba9bce52a2",
++    "20270120679157_data_quality_scan_performance.sql": "e98528387965ed55906856274c6b332c8a8809ad7ac775c51d1643c57a2d014a"
+   }
+ }
+diff --git a/scripts/production-price-save-concurrency.test.ts b/scripts/production-price-save-concurrency.test.ts
+index 885738b17bc0c3fb64cf9a2f5c45bef2b1db4ded..43e8e22206cb598e46af0ed3ff6e137b9801f879 100644
+--- a/scripts/production-price-save-concurrency.test.ts
++++ b/scripts/production-price-save-concurrency.test.ts
+@@ -26,7 +26,7 @@ beforeAll(async () => {
+   owner = await cluster.start()
+   const db = await createNewBusinessDatabase()
+   await prepareSigning(db)
+-  await applyForwardMigration(db, '20270120679121_production_offer_price_at_save')
++  await applyForwardMigration(db, '20270120679149_production_offer_price_at_save')
+   await seed(db, `insert into gridex_production_settings.offer_decisions(company_id,enabled,valid_from,reason,decided_by)
+     values ('${CLIENT_A}',true,current_date-1,'Lokalt test','${REGISTRAR}'), ('${CLIENT_B}',true,current_date-1,'Lokalt test','${REGISTRAR}');`)
+   editor = await cluster.connect()
+diff --git a/supabase/migrations/20270120679099_website_quote_match_review.sql b/supabase/migrations/20270120679145_website_quote_match_review.sql
+similarity index 100%
+rename from supabase/migrations/20270120679099_website_quote_match_review.sql
+rename to supabase/migrations/20270120679145_website_quote_match_review.sql
+diff --git a/supabase/migrations/20270120679100_portal_withdrawal_hold.sql b/supabase/migrations/20270120679146_portal_withdrawal_hold.sql
+similarity index 100%
+rename from supabase/migrations/20270120679100_portal_withdrawal_hold.sql
+rename to supabase/migrations/20270120679146_portal_withdrawal_hold.sql
+diff --git a/supabase/migrations/20270120679101_poa_ended_state.sql b/supabase/migrations/20270120679147_poa_ended_state.sql
+similarity index 100%
+rename from supabase/migrations/20270120679101_poa_ended_state.sql
+rename to supabase/migrations/20270120679147_poa_ended_state.sql
+diff --git a/supabase/migrations/20270120679111_correction_full_credit.sql b/supabase/migrations/20270120679148_correction_full_credit.sql
+similarity index 100%
+rename from supabase/migrations/20270120679111_correction_full_credit.sql
+rename to supabase/migrations/20270120679148_correction_full_credit.sql
+diff --git a/supabase/migrations/20270120679121_production_offer_price_at_save.sql b/supabase/migrations/20270120679149_production_offer_price_at_save.sql
+similarity index 100%
+rename from supabase/migrations/20270120679121_production_offer_price_at_save.sql
+rename to supabase/migrations/20270120679149_production_offer_price_at_save.sql
+diff --git a/supabase/migrations/20270120679131_customer_data_task_queue.sql b/supabase/migrations/20270120679150_customer_data_task_queue.sql
+similarity index 100%
+rename from supabase/migrations/20270120679131_customer_data_task_queue.sql
+rename to supabase/migrations/20270120679150_customer_data_task_queue.sql
+diff --git a/supabase/migrations/20270120679132_review_follow_up_decisions.sql b/supabase/migrations/20270120679151_review_follow_up_decisions.sql
+similarity index 100%
+rename from supabase/migrations/20270120679132_review_follow_up_decisions.sql
+rename to supabase/migrations/20270120679151_review_follow_up_decisions.sql
+diff --git a/supabase/migrations/20270120679133_inbound_review_and_overdue_evidence.sql b/supabase/migrations/20270120679152_inbound_review_and_overdue_evidence.sql
+similarity index 100%
+rename from supabase/migrations/20270120679133_inbound_review_and_overdue_evidence.sql
+rename to supabase/migrations/20270120679152_inbound_review_and_overdue_evidence.sql
+diff --git a/supabase/migrations/20270120679136_proven_metering_partner_cases.sql b/supabase/migrations/20270120679153_proven_metering_partner_cases.sql
+similarity index 100%
+rename from supabase/migrations/20270120679136_proven_metering_partner_cases.sql
+rename to supabase/migrations/20270120679153_proven_metering_partner_cases.sql
+diff --git a/supabase/migrations/20270120679137_proven_export_final_cases.sql b/supabase/migrations/20270120679154_proven_export_final_cases.sql
+similarity index 100%
+rename from supabase/migrations/20270120679137_proven_export_final_cases.sql
+rename to supabase/migrations/20270120679154_proven_export_final_cases.sql
+diff --git a/supabase/migrations/20270120679138_route_decision_tasks.sql b/supabase/migrations/20270120679155_route_decision_tasks.sql
+similarity index 100%
+rename from supabase/migrations/20270120679138_route_decision_tasks.sql
+rename to supabase/migrations/20270120679155_route_decision_tasks.sql
+diff --git a/supabase/migrations/20270120679140_daily_metering_performance.sql b/supabase/migrations/20270120679156_daily_metering_performance.sql
+similarity index 61%
+rename from supabase/migrations/20270120679140_daily_metering_performance.sql
+rename to supabase/migrations/20270120679156_daily_metering_performance.sql
+index 3790ac06c09273ba00ccf67cde3e0d31bc39b11f..809b7f81dd3a56e0c517642db783c0bfcf6e6546 100644
+--- a/supabase/migrations/20270120679140_daily_metering_performance.sql
++++ b/supabase/migrations/20270120679156_daily_metering_performance.sql
+@@ -19,6 +19,17 @@ BEGIN
+ 
+   target := 'public.gridex_metering_daily_control_v1(uuid,date,date,timestamptz)'::regprocedure;
+   definition := pg_get_functiondef(target);
++  -- I den andra verifierade förbilden finns en enda extra LF.
++  -- Kräv exakt källtext både före och efter den avgränsade rättningen.
++  IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=target)
++      = 'bdee8543db9da6c60165e870d915629df7c4c5b511d8b6b7cf677961216926ec' THEN
++    anchor := E'FROM changed WHERE prior_status <> status;\n\n\n  DECLARE\n    loss record;';
++    IF cardinality(string_to_array(definition,anchor))<>2 THEN
++      RAISE EXCEPTION 'metering_daily_control_line_break_changed' USING ERRCODE='55000';
++    END IF;
++    EXECUTE replace(definition,anchor,E'FROM changed WHERE prior_status <> status;\n\n  DECLARE\n    loss record;');
++    definition := pg_get_functiondef(target);
++  END IF;
+   anchor := $old$LEFT JOIN LATERAL public.gridex_metering_day_reception_v1(
+         d.company_id, d.metering_point_id, d.customer_id, d.day_start, d.day_end, true) final
+         ON d.next_status = 'mottagen'$old$;
+@@ -35,6 +46,12 @@ BEGIN
+          WHERE d.next_status = 'mottagen'
+          OFFSET 0
+       ) final ON true$new$);
++  IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=target)
++      IS DISTINCT FROM '3b28d0deb08c69acca21294d4596633421894d099320e1e91f15206a4dcd1854'
++    OR (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=
++        'public.gridex_metering_day_state_v1(uuid,uuid,uuid,timestamptz,timestamptz)'::regprocedure)
++      IS DISTINCT FROM '9972fd059f8cabd3fabf0450e3a9fc0ef78ca2c65a21061b569352ecb8a2f4b0'
++  THEN RAISE EXCEPTION 'metering_daily_control_final_image_changed' USING ERRCODE='55000'; END IF;
+ END
+ $migration$;
+ COMMIT;
+diff --git a/supabase/migrations/20270120679141_data_quality_scan_performance.sql b/supabase/migrations/20270120679157_data_quality_scan_performance.sql
+similarity index 100%
+rename from supabase/migrations/20270120679141_data_quality_scan_performance.sql
+rename to supabase/migrations/20270120679157_data_quality_scan_performance.sql

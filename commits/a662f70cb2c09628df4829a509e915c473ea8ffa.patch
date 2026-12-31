@@ -1,0 +1,492 @@
+diff --git a/__tests__/ediel-dashboard-read-failures.test.ts b/__tests__/ediel-dashboard-read-failures.test.ts
+index a83c30b542a46457235152359ac80206faa4b569..5584e42d110ec7d58988fdba8570349371a0bfd0 100644
+--- a/__tests__/ediel-dashboard-read-failures.test.ts
++++ b/__tests__/ediel-dashboard-read-failures.test.ts
+@@ -15,7 +15,7 @@ const io = vi.hoisted(() => {
+       const q: Record<string, unknown> = {
+         then: (resolve: (value: unknown) => void, reject: (error: unknown) => void) => read(name).then(resolve, reject),
+       }
+-      for (const step of ['select', 'order', 'limit', 'eq', 'in', 'is', 'not', 'or', 'lte', 'lt', 'gte', 'gt', 'neq', 'ilike']) {
++      for (const step of ['select', 'maybeSingle', 'order', 'limit', 'eq', 'in', 'is', 'not', 'or', 'lte', 'lt', 'gte', 'gt', 'neq', 'ilike']) {
+         q[step] = () => q
+       }
+       return q
+@@ -225,3 +225,132 @@ it('begränsar strikt räknarkontroll till de vyer som begärt den', async () =>
+   await expect(getEdielSummary(client, 'company')).resolves.toMatchObject({configuredProfiles:0})
+   await expect(getEdielSummary(client, 'company', {strict:true})).rejects.toThrow('ediel_count_unavailable')
+ })
++
++const settingsTable = 'ediel_system_test_settings'
++const actorTable = 'ediel_actor_settings'
++const runtimePairs = [[settingsTable, actorTable], [actorTable, settingsTable]] as const
++const serverError = { status:500, error:{message:'detail_hidden'}, data:null }
++async function useRuntimeReader() {
++  const reader = await vi.importActual<typeof import('@/lib/ediel/systemTestSettings')>('@/lib/ediel/systemTestSettings')
++  io.runtime.mockImplementationOnce(reader.getEdielSystemTestRuntimeContext)
++}
++it.each(runtimePairs)('behåller testfall och säker historik utan åtgärder vid 500 i %s', async (table) => {
++  await useRuntimeReader()
++  io.sources.set(table, serverError)
++  const test = getEdielTgtTestCases().find(candidate => candidate.testCaseCode === '1.2.1')!
++  io.runs.mockResolvedValue([{id:'run',company_id:'company',test_suite:test.suite,role_code:test.roleCode,test_case_code:test.testCaseCode,status:'running'}])
++  const page = await html(detail())
++  expect(page).toContain('Förväntad kedja')
++  expect(page).toContain('Testprofilen kunde inte läsas')
++  expect(page).toContain('1 aktiva/historiska')
++  expect(page).toContain('running')
++  expect(page).not.toMatch(/<form|<button|Payload-validator|Ingen run finns|Konfigurera profilen|Inte påbörjad|saknar mottagarmail/)
++})
++it.each(runtimePairs)('avbryter för 403 i %s även om %s ger 500', async (denied, failed) => {
++  await useRuntimeReader()
++  io.sources.set(denied, {status:403, data:null, error:{message:'detail_hidden'}})
++  io.sources.set(failed, serverError)
++  await expect(detail()).rejects.toMatchObject({status:403})
++  expect(io.runs).not.toHaveBeenCalled()
++})
++it.each(runtimePairs)('avbryter för tvetydiga profiler i %s även om %s ger 500', async (ambiguous, failed) => {
++  await useRuntimeReader()
++  io.sources.set(ambiguous, {data:[{},{}], error:null})
++  io.sources.set(failed, serverError)
++  await expect(detail()).rejects.toThrow('Flera aktiva')
++  expect(io.runs).not.toHaveBeenCalled()
++})
++it('avvisar historik för fel bolag även vid oläst testprofil', async () => {
++  await useRuntimeReader()
++  io.sources.set(actorTable, serverError)
++  io.runs.mockResolvedValue([{company_id:'annat'}])
++  await expect(detail()).rejects.toThrow('TENANT_CONTEXT_MISMATCH')
++})
++it.each(runtimePairs)('bevarar åtkomstkoden i %s när %s är oläsbar', async (denied, failed) => {
++  await useRuntimeReader()
++  io.sources.set(denied, {status:500, error:{code:'42501'}, data:null})
++  io.sources.set(failed, serverError)
++  await expect(detail()).rejects.toMatchObject({code:'42501'})
++  expect(io.runs).not.toHaveBeenCalled()
++})
++it.each(runtimePairs)('skiljer ett tomt databassvar i %s från ett saknat testkonto', async (table) => {
++  await useRuntimeReader()
++  io.sources.set(table, {data:null, error:null})
++  const page = await html(detail())
++  expect(page).toContain('Testprofilen kunde inte läsas')
++  expect(page).not.toMatch(/<form|Konfigurera profilen/)
++})
++function setRuntimeRows() {
++  const role = getEdielTgtTestCases().find(candidate => candidate.testCaseCode === '1.2.1')!.roleCode
++  const scope = {company_id:'company', actor_role:role, environment:'test', is_active:true}
++  io.sources.set(settingsTable, {data:[{...scope, test_suite:'TGT', test_portal_counterparty_id:'portal'}], error:null})
++  io.sources.set(actorTable, {data:[{...scope, actor_ediel_id:'11111'}], error:null})
++  io.sources.set('ediel_counterparties', {data:{counterparty_ediel_id:'22222'}, error:null})
++}
++it('visar ordinarie åtgärder när den valda testprofilen har lästs', async () => {
++  await useRuntimeReader()
++  setRuntimeRows()
++  const page = await html(detail())
++  expect(page).toContain('System Ediel-ID 11111')
++  expect(page).toContain('Portal 22222')
++  expect(page).toContain('Starta ny testkörning')
++  expect(page).toContain('Payload-validator')
++})
++it('bevarar endast läsning vid tekniskt fel på portaluppslaget', async () => {
++  await useRuntimeReader()
++  setRuntimeRows()
++  io.sources.set('ediel_counterparties', serverError)
++  const page = await html(detail())
++  expect(page).toContain('Testprofilen kunde inte läsas')
++  expect(page).not.toContain('<form')
++})
++it('avbryter för nekad portal även om aktörsläsningen först ger serverfel', async () => {
++  await useRuntimeReader()
++  setRuntimeRows()
++  io.sources.set('ediel_counterparties', {status:403, data:null, error:null})
++  io.sources.set(actorTable, serverError)
++  await expect(detail()).rejects.toMatchObject({status:403})
++  expect(io.runs).not.toHaveBeenCalled()
++})
++it('avvisar främmande underlag även tillsammans med ett misslyckat länkuppslag', async () => {
++  const test = getEdielTgtTestCases().find(candidate => candidate.testCaseCode === '1.2.1')!
++  io.runs.mockResolvedValue([{id:'run',company_id:'company',test_suite:test.suite,role_code:test.roleCode,test_case_code:test.testCaseCode,status:'draft'}])
++  io.links.mockRejectedValue(new Error('detail_hidden'))
++  io.sources.set('ediel_test_artifacts', {data:[{test_run_id:'run', company_id:'other'}]})
++  await expect(detail()).rejects.toThrow('TENANT_CONTEXT_MISMATCH')
++})
++it.each(runtimePairs)('stoppar fel bolag i %s när %s är oläsbar', async (wrong, failed) => {
++  await useRuntimeReader()
++  io.sources.set(wrong, {data:[{company_id:'other'}], error:null})
++  io.sources.set(failed, serverError)
++  await expect(detail()).rejects.toThrow('TENANT_CONTEXT_MISMATCH')
++  expect(io.runs).not.toHaveBeenCalled()
++})
++it('fortsätter att neka en ogiltig portalreferens vid samtidigt aktörsfel', async () => {
++  await useRuntimeReader()
++  setRuntimeRows()
++  io.sources.set('ediel_counterparties', {data:null, error:null})
++  io.sources.set(actorTable, serverError)
++  await expect(detail()).rejects.toThrow('Ogiltig systemtestmotpart')
++  expect(io.runs).not.toHaveBeenCalled()
++})
++it('stoppar motstridiga aktörsroller även när testinställningarna inte kan läsas', async () => {
++  await useRuntimeReader()
++  io.sources.set(settingsTable, serverError)
++  io.sources.set(actorTable, {data:[{company_id:'company', actor_role:'supplier', role:'esco', environment:'test', is_active:true}]})
++  await expect(detail()).rejects.toThrow('TENANT_CONTEXT_MISMATCH')
++})
++it('stoppar för kastat behörighetsfel trots annat oläsbart underlag', async () => {
++  await useRuntimeReader()
++  io.sources.set(settingsTable, new Error('detail_hidden'))
++  io.sources.set(actorTable, Object.assign(new Error('detail_hidden'), {status:403}))
++  await expect(detail()).rejects.toMatchObject({status:403})
++  expect(io.runs).not.toHaveBeenCalled()
++})
++it('behåller tidigare beteende utanför detaljsidans läsläge vid saknad kolumn', async () => {
++  const reader = await vi.importActual<typeof import('@/lib/ediel/systemTestSettings')>('@/lib/ediel/systemTestSettings')
++  io.sources.set(settingsTable, failed)
++  const params = {companyId:'company', testSuite:'TGT', actorRole:'supplier'}
++  await expect(reader.getEdielSystemTestRuntimeContext(params)).resolves.toBeNull()
++  await expect(reader.getEdielSystemTestRuntimeContext(params, {allowUnavailable:true})).resolves.toBeUndefined()
++})
+diff --git a/app/admin/ediel/system-tests/cases/[id]/page.tsx b/app/admin/ediel/system-tests/cases/[id]/page.tsx
+index e0772462b9999dd888101c026fd0c7627c4f1de8..83392f2d17c462cb370c3ef6618537a3b6288471 100644
+--- a/app/admin/ediel/system-tests/cases/[id]/page.tsx
++++ b/app/admin/ediel/system-tests/cases/[id]/page.tsx
+@@ -845,7 +845,13 @@ export default async function SystemTestCasePage({
+     companyId: selectedCompanyId,
+     testSuite: runtimeSuiteForCase,
+     actorRole: testCase.roleCode,
+-  });
++  }, { allowUnavailable: true });
++  // null är en bekräftat saknad profil. Vid läsfel tillåts endast historik.
++  const profileReadable = systemTestRuntime !== undefined;
++  if ((systemTestRuntime?.companyId && systemTestRuntime.companyId !== selectedCompanyId)
++    || (systemTestRuntime?.testSuite && systemTestRuntime.testSuite !== runtimeSuiteForCase)) {
++    throw new Error("TENANT_CONTEXT_MISMATCH");
++  }
+ 
+   const [runs, messages] = await Promise.all([
+     selectedCompanyId ? readPanel(() => listEdielTestRuns({ scope: 'tenant', companyId: selectedCompanyId })) : null,
+@@ -873,13 +879,13 @@ export default async function SystemTestCasePage({
+           .order("created_at", { ascending: false })
+           .limit(8)),
+       ]);
+-      if (!links || !artifactRows) return null;
+-      if (artifactRows.some(row => row.company_id !== selectedCompanyId || row.test_run_id !== run.id)) {
++      if (artifactRows?.some(row => row.company_id !== selectedCompanyId || row.test_run_id !== run.id)) {
+         throw new Error('TENANT_CONTEXT_MISMATCH');
+       }
+-      if (links.some(link => link.company_id !== selectedCompanyId || link.test_run_id !== run.id)) {
++      if (links?.some(link => link.company_id !== selectedCompanyId || link.test_run_id !== run.id)) {
+         throw new Error('TENANT_CONTEXT_MISMATCH');
+       }
++      if (!links || !artifactRows) return null;
+       const ids = new Set(links.map(link => link.ediel_message_id));
+       const linkMessageRows = await readPanel(() => listEdielMessagesByIds([...ids], { companyId: selectedCompanyId }));
+       if (!linkMessageRows) return null;
+@@ -908,7 +914,7 @@ export default async function SystemTestCasePage({
+     runDetails.filter(detail => detail !== null).map((detail) => [detail.runId, detail]),
+   );
+   const readable = !!runs && !!messages && runDetails.every(detail => detail !== null);
+-  const evaluations = !messages ? [] : matchingRuns.filter(run => runDetailById.has(run.id)).map((run) => {
++  const evaluations = !profileReadable || !messages ? [] : matchingRuns.filter(run => runDetailById.has(run.id)).map((run) => {
+     const detail = runDetailById.get(run.id);
+     const byId = new Map(messages.map((message) => [message.id, message]));
+     for (const linkedMessage of detail?.linkedMessageRows ?? []) {
+@@ -919,7 +925,7 @@ export default async function SystemTestCasePage({
+       explicitMessageIds: detail?.explicitMessageIds ?? [],
+     });
+   });
+-  const latest = readable ? evaluations[0] ?? null : null;
++  const latest = readable && profileReadable ? evaluations[0] ?? null : null;
+   const firstStep = testCase.expectedSteps[0] ?? null;
+   const startsWithGridexOutbound =
+     firstStep?.actor === "gridex" && firstStep.direction === "outbound";
+@@ -964,7 +970,7 @@ export default async function SystemTestCasePage({
+         </section>
+       )}
+ 
+-      {query.startStatus === "missing_test_profile" || !systemTestRuntime ? (
++      {profileReadable && (query.startStatus === "missing_test_profile" || !systemTestRuntime) ? (
+         <section role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+           <p className="font-semibold">Ingen testkörning startades.</p>
+           <p>Systemtest kräver en aktiv, tenant- och rollscopad testprofil med explicit testpaket, Ediel-aktör och systemtestportal. Konfigurera profilen under Ediel &amp; Go-live innan testet körs.</p>
+@@ -1034,17 +1040,17 @@ export default async function SystemTestCasePage({
+               </Badge>
+               <Badge>{testCase.approvalVersion}</Badge>
+               <Badge>
+-                System Ediel-ID {systemTestRuntime?.actorEdielId ?? "saknas"}
++                System Ediel-ID {profileReadable ? systemTestRuntime?.actorEdielId ?? "saknas" : "okänt"}
+               </Badge>
+               <Badge>
+-                Portal {systemTestRuntime?.testPortalEdielId ?? "saknas"}
++                Portal {profileReadable ? systemTestRuntime?.testPortalEdielId ?? "saknas" : "okänd"}
+               </Badge>
+               {latest ? (
+                 <Badge tone={statusTone(latest.computedStatus)}>
+                   {latest.computedStatus}
+                 </Badge>
+               ) : (
+-                <Badge>{readable ? "Inte påbörjad" : "Status okänd"}</Badge>
++                <Badge>{readable && profileReadable ? "Inte påbörjad" : "Status okänd"}</Badge>
+               )}
+             </div>
+             <p className="mt-4 max-w-4xl text-sm leading-6 text-slate-700">
+@@ -1053,11 +1059,17 @@ export default async function SystemTestCasePage({
+             <div className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+               <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-blue-950">
+                 <div className="font-semibold">Ediel-identitet</div>
+-                <div>{identityText(testCase, systemTestRuntime)}</div>
+-                <div className="mt-1 text-xs">
+-                  Portalens e-post:{" "}
+-                  {systemTestRuntime?.testPortalEmail ?? "saknar mottagarmail"}
+-                </div>
++                {profileReadable ? (
++                  <>
++                    <div>{identityText(testCase, systemTestRuntime)}</div>
++                    <div className="mt-1 text-xs">
++                      Portalens e-post:{" "}
++                      {systemTestRuntime?.testPortalEmail ?? "saknar mottagarmail"}
++                    </div>
++                  </>
++                ) : (
++                  <p role="alert">Testprofilen kunde inte läsas. Teststart, validering och sändning är spärrade.</p>
++                )}
+               </div>
+               <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-950">
+                 <div className="font-semibold">Förväntad respons</div>
+@@ -1066,7 +1078,7 @@ export default async function SystemTestCasePage({
+             </div>
+           </div>
+           <div className="flex flex-wrap gap-2">
+-            {readable ? <StartRunForm testCase={testCase} companyId={selectedCompanyId} hasTestProfile={Boolean(systemTestRuntime)} /> :
++            {readable ? profileReadable && <StartRunForm testCase={testCase} companyId={selectedCompanyId} hasTestProfile={Boolean(systemTestRuntime)} /> :
+               <p role="alert">Körningar, meddelanden eller tillhörande underlag kunde inte läsas. Teststart och sändning är spärrade.</p>}
+             <Link
+               href={`/admin/ediel/system-tests${selectedCompanyId ? `?companyId=${encodeURIComponent(selectedCompanyId)}` : ""}`}
+@@ -1206,7 +1218,7 @@ export default async function SystemTestCasePage({
+       </section>
+       ) : null}
+ 
+-      {readable ? (
++      {readable && profileReadable ? (
+       <section className="rounded-2xl border border-slate-200 bg-white p-5">
+         <div className="flex flex-wrap items-start justify-between gap-4">
+           <div>
+@@ -1292,7 +1304,15 @@ export default async function SystemTestCasePage({
+         </div>
+         <div className="mt-4 space-y-3">
+           {!readable && <p role="alert">Alla provresultat kunde inte verifieras. Läs in sidan igen.</p>}
+-          {readable && evaluations.length === 0 ? (
++          {!profileReadable || !readable ? (
++            <ul className="space-y-2">
++              {matchingRuns.map(run => (
++                <li key={run.id} className="rounded-xl border border-slate-200 p-3 text-sm">
++                  Skapad {formatDate(run.created_at)} · Sparad status: {run.status}
++                </li>
++              ))}
++            </ul>
++          ) : evaluations.length === 0 ? (
+             <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-sm text-slate-700">
+               Ingen run finns ännu. Starta testkörning först.
+             </div>
+diff --git a/lib/ediel/systemTestSettings.ts b/lib/ediel/systemTestSettings.ts
+index 5b4cc12ac46dd2bab2e65da8e60a978ee033ede9..5a7d5e04d1cf53a871b9425ee714bea9b26b00f7 100644
+--- a/lib/ediel/systemTestSettings.ts
++++ b/lib/ediel/systemTestSettings.ts
+@@ -1,3 +1,4 @@
++import { throwIfPanelAccessError } from "@/lib/read-models/panelAccess";
+ import { supabaseService } from "@/lib/supabase/service";
+ import { canonicalEdielActorRole } from "@/lib/ediel/actorRole";
+ 
+@@ -107,13 +108,49 @@ function isMissingRelationError(error: unknown): boolean {
+   return code === "42P01" || code === "42703" || code === "PGRST204";
+ }
+ 
++// Endast detaljsidans läsläge. Registrera tekniska fel vid källan så att
++// parallella behörighets- och identitetskontroller fortfarande får avsluta.
++// Ett fel får aldrig ge en användbar delprofil eller tolkas som en tom lista.
++type ProfilePanel = { unavailable: boolean };
++
++async function readProfileQuery<T extends { status: number; data: unknown; error: unknown }>(
++  request: PromiseLike<T>,
++  panel?: ProfilePanel,
++  single = false,
++): Promise<T | null> {
++  if (!panel) return request;
++  let response: T;
++  try {
++    response = await request;
++  } catch (error) {
++    throwIfPanelAccessError(error);
++    if (isAmbiguousProfile(error)) throw error;
++    panel.unavailable = true;
++    return null;
++  }
++  throwIfPanelAccessError(response);
++  if (isAmbiguousProfile(response.error)) throw response.error;
++  const failed = typeof response.status === "number" && (response.status < 200 || response.status >= 300);
++  if (response.error || failed || (!single && !Array.isArray(response.data))) {
++    panel.unavailable = true;
++    return null;
++  }
++  return response;
++}
++
++function isAmbiguousProfile(error: unknown): boolean {
++  const code = (error as { code?: string } | null)?.code;
++  return code === "PGRST116" || code === "21000";
++}
++
+ async function findCounterparty(
+   companyId: string,
+   id: string | null,
+   role: "test_portal" | "brp",
++  panel?: ProfilePanel,
+ ): Promise<Record<string, unknown> | null> {
+   if (!id) return null;
+-  const { data, error } = await supabaseService
++  const response = await readProfileQuery(supabaseService
+     .from("ediel_counterparties")
+     .select("counterparty_ediel_id,ediel_id,role,name,counterparty_name,email_address,email")
+     .eq("company_id", companyId)
+@@ -122,7 +159,9 @@ async function findCounterparty(
+     .eq("counterparty_role", role)
+     .eq("is_active", true)
+     .eq("lifecycle_status", "active")
+-    .maybeSingle();
++    .maybeSingle(), panel, true);
++  if (!response) return null;
++  const { data, error } = response;
+   if (error) throw error;
+ 
+   // A configured but invalid reference must not enable a fallback address.
+@@ -293,6 +332,13 @@ function settingsFromRow(
+ 
+ export async function getEdielSystemTestSettings(
+   params: EdielSystemTestSettingsSelector,
++): Promise<EdielSystemTestSettings | null> {
++  return loadSystemTestSettings(params);
++}
++
++async function loadSystemTestSettings(
++  params: EdielSystemTestSettingsSelector,
++  panel?: ProfilePanel,
+ ): Promise<EdielSystemTestSettings | null> {
+   const companyId = clean(params.companyId);
+   if (!companyId) return null;
+@@ -315,10 +361,12 @@ export async function getEdielSystemTestSettings(
+   if (setupPackage) query = query.eq("setup_package", setupPackage);
+   if (environmentType) query = query.eq("environment_type", environmentType);
+ 
+-  const { data, error } = await query
++  const response = await readProfileQuery(query
+     .order("updated_at", { ascending: false })
+     .order("id", { ascending: true })
+-    .limit(3);
++    .limit(3), panel);
++  if (!response) return null;
++  const { data, error } = response;
+ 
+   if (error) {
+     if (isMissingRelationError(error)) return null;
+@@ -332,11 +380,15 @@ export async function getEdielSystemTestSettings(
+     );
+   }
+   const row = rows[0] ?? null;
++  if (panel && rows.length && (row?.company_id !== companyId || row.environment !== "test" ||
++      row.is_active !== true || row.test_suite !== suite || row.actor_role !== actorRole)) {
++    throw new Error("TENANT_CONTEXT_MISMATCH");
++  }
+   if (!row) return null;
+ 
+   const [portal, brp] = await Promise.all([
+-    findCounterparty(companyId, clean(row.test_portal_counterparty_id), "test_portal"),
+-    findCounterparty(companyId, clean(row.test_brp_counterparty_id), "brp"),
++    findCounterparty(companyId, clean(row.test_portal_counterparty_id), "test_portal", panel),
++    findCounterparty(companyId, clean(row.test_brp_counterparty_id), "brp", panel),
+   ]);
+ 
+   return settingsFromRow(row, { companyId, suite, portal, brp });
+@@ -345,6 +397,7 @@ export async function getEdielSystemTestSettings(
+ async function getActiveTestActorSetting(
+   companyId: string,
+   actorRole?: string | null,
++  panel?: ProfilePanel,
+ ): Promise<Record<string, unknown> | null> {
+   let query = supabaseService
+     .from("ediel_actor_settings")
+@@ -364,10 +417,12 @@ async function getActiveTestActorSetting(
+     );
+   }
+ 
+-  const { data, error } = await query
++  const response = await readProfileQuery(query
+     .order("updated_at", { ascending: false })
+     .order("id", { ascending: true })
+-    .limit(2);
++    .limit(2), panel);
++  if (!response) return null;
++  const { data, error } = response;
+ 
+   if (error) {
+     if (isMissingRelationError(error)) return null;
+@@ -380,7 +435,13 @@ async function getActiveTestActorSetting(
+       "Flera aktiva Ediel-aktörsprofiler matchar samma tenant och aktörsroll.",
+     );
+   }
+-  return rows[0] ?? null;
++  const actor = rows[0] ?? null;
++  if (panel && rows.length && (actor?.company_id !== companyId || actor.environment !== "test" ||
++      actor.is_active !== true || canonicalEdielActorRole(actor.actor_role ?? actor.role) !== role ||
++      (canonicalEdielActorRole(actor.role) && canonicalEdielActorRole(actor.role) !== role))) {
++    throw new Error("TENANT_CONTEXT_MISMATCH");
++  }
++  return actor;
+ }
+ 
+ async function captureRoleScopedSnapshot(params: {
+@@ -703,14 +764,18 @@ export type EdielSystemTestRuntimeContext = {
+   settings: EdielSystemTestSettings | null;
+ };
+ 
+-export async function getEdielSystemTestRuntimeContext(params: {
+-  companyId?: string | null;
+-  testSuite?: EdielSystemTestSuite | string | null;
+-  actorRole?: string | null;
+-  messageFamily?: string | null;
+-  setupPackage?: string | null;
+-  environmentType?: string | null;
+-}): Promise<EdielSystemTestRuntimeContext | null> {
++export async function getEdielSystemTestRuntimeContext(
++  params: EdielSystemTestSettingsSelector,
++): Promise<EdielSystemTestRuntimeContext | null>;
++export async function getEdielSystemTestRuntimeContext(
++  params: EdielSystemTestSettingsSelector,
++  options: { allowUnavailable: true },
++): Promise<EdielSystemTestRuntimeContext | null | undefined>;
++export async function getEdielSystemTestRuntimeContext(
++  params: EdielSystemTestSettingsSelector,
++  options?: { allowUnavailable: true },
++): Promise<EdielSystemTestRuntimeContext | null | undefined> {
++  const panel = options?.allowUnavailable ? { unavailable: false } : undefined;
+   const companyId = clean(params.companyId);
+   if (!companyId) return null;
+ 
+@@ -718,16 +783,17 @@ export async function getEdielSystemTestRuntimeContext(params: {
+   const actorRole = canonicalEdielActorRole(params.actorRole);
+   if (!actorRole) return null;
+   const [settings, actor] = await Promise.all([
+-    getEdielSystemTestSettings({
++    loadSystemTestSettings({
+       companyId,
+       testSuite: suite,
+       actorRole,
+       messageFamily: params.messageFamily,
+       setupPackage: params.setupPackage,
+       environmentType: params.environmentType,
+-    }),
+-    getActiveTestActorSetting(companyId, actorRole),
++    }, panel),
++    getActiveTestActorSetting(companyId, actorRole, panel),
+   ]);
++  if (panel?.unavailable) return undefined;
+ 
+   const actorEdielId = upper(actor?.actor_ediel_id ?? actor?.ediel_id);
+   const portalEdielId = upper(settings?.testPortalEdielId);

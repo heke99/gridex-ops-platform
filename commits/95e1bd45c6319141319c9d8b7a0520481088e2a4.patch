@@ -1,0 +1,199 @@
+diff --git a/__tests__/ediel-platform-certificate.test.ts b/__tests__/ediel-platform-certificate.test.ts
+index 40fd45c572cb605fea424b5ae1a3df7025d5bdf7..80a4f2983c652408e8130e21ee992cb3feae477f 100644
+--- a/__tests__/ediel-platform-certificate.test.ts
++++ b/__tests__/ediel-platform-certificate.test.ts
+@@ -38,7 +38,7 @@ import { importEdielP12CertificateAction, validateEdielP12EnvCertificateAction }
+ import { clearInboundPrivateKeyCache, loadInboundPrivateCertificates } from '@/lib/ediel/security/privateCertificateStore'
+ import { evaluateCertificateStatus } from '@/lib/ediel/security/certificateStatus'
+ import { inspectCmsRecipientCertificateSet } from '@/lib/ediel/transport/cmsRecipientSet'
+-import { recoverRetainedSmimeAck } from '@/lib/inbound-mail/retainedSmimeRecovery'
++import { commitRetainedSmimeAck, recoverRetainedSmimeAck } from '@/lib/inbound-mail/retainedSmimeRecovery'
+ import { unpackInboundSmimeIfNeeded } from '@/lib/ediel/transport/smime'
+ import { buildInnerEdifactMimeForSmime, buildOuterSmimeMime, encryptSmimeEnvelopedData } from '@/lib/ediel/transport/index.part-1'
+ import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
+@@ -154,6 +154,7 @@ beforeAll(async () => {
+   io.db = await createFullCanonicalDatabase()
+   await prepareServiceRole(io.db)
+   await applyForwardMigration(io.db, '20270120679083_shared_smime_recovery')
++  await applyForwardMigration(io.db, '20270120679143_shared_ack_mandate_recheck')
+   await seed(io.db, `insert into auth.users(id) values ('${ADMIN}');
+     insert into user_profiles(id,email,user_status) values ('${ADMIN}','operator@example.invalid','active');
+     insert into platform_actor_identifiers(actor_id,identifier_type,identifier_value,is_verified)
+@@ -487,7 +488,7 @@ function ackFixture(companyId: string, legal: string, index: number) {
+       now(),'ready','${JSON.stringify(context)}');` }
+ }
+ 
+-it('rechecks retained ACK authority for both the owner and each represented party under SQL row locks', async () => {
++it('rechecks retained ACK authority under SQL row locks on first open, replay and commit after mandate expiry', async () => {
+   const messages = actors.map(([company, legal], i) => ackFixture(company, legal, i))
+   await seed(io.db, messages.map(m => m.seed).join(''))
+   const check = (companyId: string, certificate: string, raw: string, env = environment) => io.db.query(
+@@ -507,7 +508,7 @@ it('rechecks retained ACK authority for both the owner and each represented part
+     }
+   }
+   const { contrl } = messages[1]
+-  await recoverViaService(contrl)
++  await checkRetainedReplay(contrl, keys)
+   await expect(check(B, keys[0], contrl, 'test')).rejects.toThrow('retained_smime_current_certificate_required')
+   await expect(check(B, id(998), contrl)).rejects.toThrow('retained_smime_current_certificate_required')
+   await expect(check(B, keys[0], contrl.replaceAll('99903', '99904'))).rejects.toThrow('retained_smime_current_certificate_required')
+@@ -524,10 +525,10 @@ it('rechecks retained ACK authority for both the owner and each represented part
+ 
+ // The real recovery RPC validates the operator, physical source, failure receipt,
+ // shared credential and clear projection. One replay must reuse the attachment.
+-async function recoverViaService(contrl: string) {
+-  const box = id(800), messageId = id(801), failedPayload = id(802)
+-  const encrypted = mail(older, contrl), hash = sha(encrypted)
+-  await seed(io.db, `
++async function recoverViaService(contrl: string, local = false) {
++  const box = id(800), messageId = id(local ? 803 : 801), failedPayload = id(local ? 804 : 802)
++  const encrypted = mail(local ? newer : older, contrl), hash = sha(encrypted)
++  if (!local) await seed(io.db, `
+     update auth.users set email_confirmed_at=now() where id='${ADMIN}';
+     insert into admin_users(user_id,role,is_active) values ('${ADMIN}','super_admin',true);
+     insert into company_memberships(company_id,user_id,status,is_active,accepted_at,role_key)
+@@ -535,11 +536,13 @@ async function recoverViaService(contrl: string) {
+     insert into permissions(key,name) values('communication.send','Synthetic') on conflict(key) do nothing;
+     insert into ediel_mailboxes(id,company_id,mailbox_name,email_address,environment,is_active,is_shared_platform_mailbox)
+       values('${box}','${B}','Synthetic','inbound@example.invalid','production',true,false);
++  `)
++  await seed(io.db, `
+     insert into inbound_email_messages(id,company_id,mailbox_id,environment,raw_email,received_at,received_at_source,
+       imap_account_scope,imap_folder,imap_uid_validity,imap_uid,raw_message_sha256,raw_mailbox_bytes_sha256,
+       processing_status,match_status) values
+       ('${messageId}','${B}','${box}','production',$mail$${encrypted}$mail$,now(),'imap_internal_date',
+-      repeat('a',64),'INBOX',1,12,'${hash}','${hash}','manual_review','missing_payload');
++      repeat('a',64),'INBOX',1,${local ? 13 : 12},'${hash}','${hash}','manual_review','missing_payload');
+     insert into gridex_unattributed_intake.raw_births(inbound_email_message_id,snapshot_hash)
+       select m.id,gridex_unattributed_intake.raw_hash_v1(m) from inbound_email_messages m where m.id='${messageId}';
+     insert into ediel_message_payloads(id,company_id,inbound_email_message_id,payload_kind,encryption_mode,security_status,
+@@ -552,4 +555,55 @@ async function recoverViaService(contrl: string) {
+   }
+   expect((await io.db.query('select company_id from inbound_email_attachments where inbound_email_message_id=$1', [messageId])).rows)
+     .toEqual([{ company_id: B }])
++  return rows[0]
++}
++
++async function checkRetainedReplay(contrl: string, keys: string[]) {
++  const shared = await recoverViaService(contrl)
++  const read = (row: Record<string, unknown>) => recoverRetainedSmimeAck({ row, actorUserId: ADMIN, hasProtectedProjection: true })
++  const recovered = await read(shared)
++  if (!recovered) throw new Error('Missing active recovery')
++  const projection = {
++    company_id: B, environment, direction: 'inbound', message_standard: 'edifact', message_family: 'CONTRL',
++    message_code: 'CONTRL', status: 'received', processing_status: 'received', raw_payload: contrl,
++    parsed_payload: recovered.parsed, validation_report: {}, inbound_email_message_id: shared.id,
++    message_received_at: shared.received_at, parsed_at: new Date().toISOString(),
++    sender_ediel_id: recovered.parsed.senderEdielId, receiver_ediel_id: recovered.parsed.receiverEdielId,
++    resolved_company_id: B, interchange_reference: recovered.parsed.interchangeReference,
++  }
++  await expect(read({ ...shared, company_id: C })).rejects.toThrow('retained_smime_failed_intake_receipt_required')
++  const member = id(811)
++  await seed(io.db, `insert into auth.users(id,email_confirmed_at) values('${member}',now());
++    insert into user_profiles(id,email,user_status) values('${member}','member@example.invalid','active');
++    insert into company_memberships(company_id,user_id,status,is_active,accepted_at,role_key)
++      values('${C}','${member}','active',true,now(),'operations')`)
++  await expect(recoverRetainedSmimeAck({ row: shared, actorUserId: member, hasProtectedProjection: true }))
++    .rejects.toThrow('retained_smime_projection_required')
++  await seed(io.db, `update ediel_certificates set scope='tenant_owned',company_id='${B}' where id='${keys[1]}'`)
++  try {
++    const local = await recoverViaService(contrl, true)
++    const { default: Detail } = await import('@/app/admin/inbound-mail/[id]/page')
++    const html = renderToStaticMarkup(await Detail({ params: Promise.resolve({ id: String(shared.id) }) }))
++    expect(html.includes('Raw email')).toBe(true)
++    expect(html.includes('retained-smime-recovery.edi') || html.includes('UCI+FROM1')).toBe(false)
++    await seed(io.db, `update ediel_certificates set status='revoked' where id='${keys[0]}'`)
++    await expect(read(shared)).rejects.toThrow('retained_smime_projection_required')
++    await seed(io.db, `update ediel_certificates set status='active' where id='${keys[0]}'`)
++    expect((await read(shared))?.clearHash).toBe(sha(contrl))
++    await seed(io.db, `update tenant_counterparty_relations set valid_to=clock_timestamp() where company_id='${B}'`)
++    await expect(read(shared)).rejects.toThrow('retained_smime_projection_required')
++    const refused = await commitRetainedSmimeAck(recovered, null, projection)
++    expect(refused.error?.message).toBe('ediel_technical_endpoint_unqualified')
++    expect((await io.db.query('select id from ediel_messages where inbound_email_message_id=$1', [shared.id])).rows).toEqual([])
++    expect((await read(local))?.clearHash).toBe(sha(contrl))
++    await seed(io.db, `update ediel_certificates set scope='tenant_owned',company_id='${B}' where id='${keys[0]}'`)
++    await expect(read(shared)).rejects.toThrow('retained_smime_projection_required')
++  } finally {
++    await seed(io.db, `update tenant_counterparty_relations set valid_to=null where company_id='${B}';
++      update ediel_certificates set status='active',scope='platform_shared',company_id=null where id in ('${keys[0]}','${keys[1]}')`)
++  }
++  expect((await read(shared))?.clearHash).toBe(sha(contrl))
++  const allowed = await commitRetainedSmimeAck(recovered, null, projection)
++  expect(allowed.error).toBeNull()
++  expect(allowed.data?.id).toBeTruthy()
+ }
+diff --git a/app/admin/inbound-mail/[id]/page.tsx b/app/admin/inbound-mail/[id]/page.tsx
+index 83d660466fd4f0799dcc315def1bf00791f1e95f..9a8262222e088c40d2a5a8cd6d2c21807bafd1b0 100644
+--- a/app/admin/inbound-mail/[id]/page.tsx
++++ b/app/admin/inbound-mail/[id]/page.tsx
+@@ -181,7 +181,10 @@ export default async function InboundMailDetailPage({ params, searchParams }: Pr
+   const message = messageResult.data as Record<string, unknown> | null
+   const parseRows = (parseResult.data ?? []) as Array<Record<string, unknown>>
+   const matchRows = (matchResult.data ?? []) as Array<Record<string, unknown>>
+-  const attachments = (attachmentResult.error ? [] : attachmentResult.data ?? []) as Array<Record<string, unknown>>
++  // A protected ACK is available only through the authorised recovery path.
++  // Never render its stored plaintext as an ordinary attachment in diagnostics.
++  const attachments = ((attachmentResult.error ? [] : attachmentResult.data ?? []) as Array<Record<string, unknown>>)
++    .filter(row => row.filename !== 'retained-smime-recovery.edi' && reviewRecord(row.metadata)?.retainedSmimeRecovery !== true)
+   const jobs = (jobResult.data ?? []) as Array<Record<string, unknown>>
+   const openReviews = jobs.filter(
+     (job) => job.status === 'manual_review' && job.review_resolved_at == null,
+diff --git a/supabase/migrations/20270120679143_shared_ack_mandate_recheck.sql b/supabase/migrations/20270120679143_shared_ack_mandate_recheck.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..eb368ccdf325b4df2d795a57d2554917a58f426c
+--- /dev/null
++++ b/supabase/migrations/20270120679143_shared_ack_mandate_recheck.sql
+@@ -0,0 +1,52 @@
++-- Replaying a retained ACK and committing it both pass through this function.
++-- Bind the original certificate scope in the immutable attachment at first recovery.
++-- Existing attachments have no such marker. Resolve those from the locked certificate.
++BEGIN;
++SET LOCAL lock_timeout = '5s';
++SET LOCAL check_function_bodies = on;
++
++DO $migration$
++DECLARE
++  target constant regprocedure := 'gridex_unattributed_intake.store_retained_smime_projection_v1(public.inbound_email_messages,uuid,uuid,text,text)'::regprocedure;
++  definition text := pg_get_functiondef(target);
++  on_read constant text := $anchor$  RETURN jsonb_build_object(
++    'status','recovered',$anchor$;
++  on_write constant text := $anchor$jsonb_build_object('retainedSmimeRecovery', true)$anchor$;
++  checks constant text := $body$  IF v_replayed THEN
++    SELECT c.company_id IS NULL INTO v_shared
++    FROM public.ediel_certificates c
++    WHERE c.id = v_link.certificate_id AND c.environment = v_link.environment
++      AND c.usage = 'inbound_private' AND (c.company_id IS NULL OR c.company_id = v_link.company_id)
++    FOR SHARE;
++    IF NOT FOUND OR (v_attachment.metadata->'retainedSmimeRecovery') IS DISTINCT FROM 'true'::jsonb
++       OR (v_attachment.metadata ? 'retainedSharedCertificate'
++           AND v_attachment.metadata->'retainedSharedCertificate' IS DISTINCT FROM to_jsonb(v_shared)) THEN
++      RAISE EXCEPTION 'retained_smime_current_certificate_required' USING ERRCODE = '23514';
++    END IF;
++    IF v_shared THEN
++      PERFORM gridex_unattributed_intake.require_shared_smime_ack_v1(
++        v_link.company_id, v_link.environment, v_link.received_at, v_link.certificate_id, v_attachment.raw_text
++      );
++    END IF;
++  END IF;
++$body$;
++BEGIN
++  IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=target)
++       IS DISTINCT FROM '166a89b502eae0cba39f43e538c7058bebdf5cd0147d55aa038d90482ac7723e'
++     OR (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=
++         'gridex_unattributed_intake.require_shared_smime_ack_v1(uuid,text,timestamptz,uuid,text)'::regprocedure)
++       IS DISTINCT FROM '6060d91d235c3f98ccc45fb2c769638a0ab42f4a3c88f98df08642f910e36099'
++     OR cardinality(string_to_array(definition,on_read)) <> 2
++     OR cardinality(string_to_array(definition,on_write)) <> 2
++  THEN
++    RAISE EXCEPTION 'retained_smime_recheck_prerequisite_changed' USING ERRCODE='55000';
++  END IF;
++  definition := replace(definition,'  v_replayed boolean;',E'  v_replayed boolean;\n  v_shared boolean := false;');
++  definition := replace(definition,'      PERFORM gridex_unattributed_intake.require_shared_smime_ack_v1(',
++    E'      v_shared := true;\n      PERFORM gridex_unattributed_intake.require_shared_smime_ack_v1(');
++  definition := replace(definition,on_write,
++    $replacement$jsonb_build_object('retainedSmimeRecovery', true, 'retainedSharedCertificate', v_shared)$replacement$);
++  EXECUTE replace(definition,on_read,checks || on_read);
++END $migration$;
++
++COMMIT;

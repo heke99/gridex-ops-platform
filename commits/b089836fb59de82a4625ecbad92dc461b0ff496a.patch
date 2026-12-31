@@ -1,0 +1,189 @@
+diff --git a/scripts/ediel-at-z03l-z03lk-supplier-native.test.ts b/scripts/ediel-at-z03l-z03lk-supplier-native.test.ts
+index f88a0b5561632d9b2b24ffbdd92999a6ef1dd2d1..7edf45695d07303731124361372f70ec1f470382 100644
+--- a/scripts/ediel-at-z03l-z03lk-supplier-native.test.ts
++++ b/scripts/ediel-at-z03l-z03lk-supplier-native.test.ts
+@@ -624,9 +624,10 @@ async function createPublicCase(input: NormalSwitchNativeRequestInput,variant: V
+     .toEqual({requests:1,createdEvents:1,messages:0,originals:0,periods:0})
+   return created.id
+ }
+-async function stage(variant: Variant, date=days(today(),14), invoicee=false,publicCase=false,requestedStartMode?:'earliest_possible'|'specific_date') {
++async function stage(variant: Variant, date=days(today(),14), invoicee=false,publicCase=false,requestedStartMode?:'earliest_possible'|'specific_date',
++  gridOwnerFixture?:'test-distributor') {
+   configureSmtp()
+-  const f=await seedNormalSwitchNativeFixture({ deferOriginal:true,requestedStartDate:date,requestedStartMode,
++  const f=await seedNormalSwitchNativeFixture({ deferOriginal:true,requestedStartDate:date,requestedStartMode,gridOwnerFixture,
+     ...(publicCase?{createSwitchRequest:(input:NormalSwitchNativeRequestInput)=>createPublicCase(input,variant)}:{}),
+   })
+   if (variant==='LK'&&!publicCase) sql(`UPDATE public.supplier_switch_requests SET request_type='move_in',prodat_variant='LK',prodat_reason='Z23' WHERE id=${literal(f.switchId)} AND company_id=${literal(f.companyId)};`)
+@@ -1622,7 +1623,13 @@ describe.each(['L','LK'] as const)('ordinary supplier Z03%s native proposals',va
+         expect(months(days(date,-1),-14)<=calendar,'preceding start is still inside advance window').toBe(true)
+       }
+       // A date the customer chose is never moved. An expired "as soon as possible" start is revised, see the next test.
+-      const f=await stage(variant,date,false,false,boundary==='one day late'?'specific_date':'earliest_possible')
++      // Only open calendar cases materialize an XML-backed Z03 for a
++      // tenant-owned test distributor. Closed cases keep the technical default.
++      const f=await stage(variant,date,false,false,boundary==='one day late'?'specific_date':'earliest_possible',
++        expected==='open'?'test-distributor':undefined)
++      expect(sql(`SELECT to_jsonb(technical_owner_only) FROM public.grid_owners
++        WHERE id=${literal(f.gridId)} AND company_id=${literal(f.companyId)} AND ediel_id=${literal(f.receiver)}
++          AND environment='test'`)).toBe(expected!=='open')
+       if (expected==='open') await materializeWindowRoute(f)
+       const before=business(f)
+       expect(today(),'no boundary crossed while constructing this prospective agreement').toBe(calendar)
+diff --git a/scripts/helpers/ediel-normal-switch-native-fixture.ts b/scripts/helpers/ediel-normal-switch-native-fixture.ts
+index d75d20c579d446346a0374a79ac5ebc4d2127f4d..a912fba941c5a4daf5a3724b6db9e6041cbbcc70 100644
+--- a/scripts/helpers/ediel-normal-switch-native-fixture.ts
++++ b/scripts/helpers/ediel-normal-switch-native-fixture.ts
+@@ -57,7 +57,7 @@ export function futureNativeSupplyDate(days=14){
+ }
+ export type NormalSwitchStageNativeFixture={companyId:string;actorUserId:string;customerId:string;siteId:string;pointId:string;contractId:string;switchId:string;external:string;sender:string;receiver:string;gridId:string;routeId:string;routeProfileId:string;marketActorId:string;customerIdentity:{id:string;qualifier:'SE1'|'SE2';agency:'260'};requestedStartDate:string;brpEdielId:string;gridAreaCode:string;documentSha256:string;authorizationDocumentId:string;powerOfAttorneyId:string}
+ export type NormalSwitchNativeRequestInput=Omit<NormalSwitchStageNativeFixture,'switchId'>&{invoiceeSnapshot:Record<string,unknown>}
+-type NormalSwitchFixtureInput={requestedStartDate?:string;requestedStartMode?:'earliest_possible'|'specific_date';external?:string;provider?:(email:string)=>void;initialSubtype?:'L'|'H';customerName?:string;customerType?:'private'|'business';createSwitchRequest?:(input:NormalSwitchNativeRequestInput)=>Promise<string>}
++type NormalSwitchFixtureInput={gridOwnerFixture?:'shared-intake'|'test-distributor';requestedStartDate?:string;requestedStartMode?:'earliest_possible'|'specific_date';external?:string;provider?:(email:string)=>void;initialSubtype?:'L'|'H';customerName?:string;customerType?:'private'|'business';createSwitchRequest?:(input:NormalSwitchNativeRequestInput)=>Promise<string>}
+ export function seedNormalSwitchNativeFixture(input:NormalSwitchFixtureInput&{deferOriginal:true}):Promise<NormalSwitchStageNativeFixture>
+ export function seedNormalSwitchNativeFixture(input?:NormalSwitchFixtureInput&{deferOriginal?:false}):Promise<NormalSwitchStageNativeFixture&{caseReference:string;originalZ03:EdielMessageRow}>
+ export async function seedNormalSwitchNativeFixture(input:NormalSwitchFixtureInput&{deferOriginal?:boolean}={}){
+@@ -88,16 +88,26 @@ export async function seedNormalSwitchNativeFixture(input:NormalSwitchFixtureInp
+  const sender=sql<string>(`BEGIN; SELECT pg_advisory_xact_lock(hashtextextended('native_outbound_legal_actor_identifier',0));
+  WITH available AS (SELECT candidate::text value FROM generate_series(40000,49999) candidate WHERE NOT EXISTS(SELECT FROM public.tenant_actor_identifiers WHERE identifier_type='EdielId' AND identifier_value=candidate::text) AND NOT EXISTS(SELECT FROM public.platform_actor_identifiers WHERE identifier_type='EdielId' AND identifier_value=candidate::text) ORDER BY candidate LIMIT 1), allocated AS (INSERT INTO public.tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from) SELECT ${literal(companyId)},'test',${literal(actorUserId)},'EdielId',value,clock_timestamp()-interval '1 day' FROM available RETURNING identifier_value) SELECT to_jsonb(identifier_value) FROM allocated;COMMIT;`)
+  const receiver=sql<string>(`BEGIN;SELECT pg_advisory_xact_lock(hashtextextended('native_outbound_dispatch_actor_identifier',0));WITH actor AS (INSERT INTO public.platform_market_actors(id,name,status,match_status,visible_to_tenants) VALUES(${literal(marketActor)},${literal(`Synthetic normal grid ${marketActor}`)},'active','verified',true) RETURNING id),available AS (SELECT candidate::text value FROM generate_series(60000,89999) candidate WHERE NOT EXISTS(SELECT FROM public.platform_actor_identifiers WHERE identifier_type='EdielId' AND identifier_value=candidate::text) ORDER BY candidate LIMIT 1),allocated AS (INSERT INTO public.platform_actor_identifiers(actor_id,identifier_type,identifier_value,is_verified) SELECT actor.id,'EdielId',available.value,true FROM actor CROSS JOIN available RETURNING identifier_value) SELECT to_jsonb(identifier_value) FROM allocated;COMMIT;`)
++ // The shared owner is an unverified intake reference until the caller
++ // imports both routes and obtains an independent registry decision. The
++ // company, its operational profiles and every actual dispatch remain test.
++ const sharedIntakeOwner=input.gridOwnerFixture==='shared-intake'
++ // A tenant may explicitly use a non-technical test distributor for its
++ // XML-based calendar checks. Other owners retain the schema default.
++ // The synthetic readiness row below has no XML source. Its default
++ // companies_xml would misrepresent a registry route. Only the test
++ // environment gets a real XML route, verified before materialization.
++ const tenantTestDistributor=input.gridOwnerFixture==='test-distributor'
+  const supplierEdielId=sender
+  sql(`INSERT INTO public.tenant_ediel_profiles(company_id,environment,market,is_enabled,valid_from) VALUES(${literal(companyId)},'test','electricity',true,clock_timestamp()-interval '1 day');
+  INSERT INTO public.tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from) VALUES(${literal(companyId)},'test',${literal(actorUserId)},'electricity_supplier',clock_timestamp()-interval '1 day');
+  INSERT INTO public.ediel_actor_settings(company_id,environment,actor_name,actor_ediel_id,ediel_id) VALUES(${literal(companyId)},'test','Synthetic normal supplier',${literal(sender)},${literal(sender)});
+  INSERT INTO public.ediel_brp_settings(company_id,environment,brp_ediel_id,brp_name) VALUES(${literal(companyId)},'test',${literal(brpEdielId)},'Synthetic native BRP');
+- INSERT INTO public.grid_owners(id,company_id,name,ediel_id,environment,is_active,lifecycle_status,owner_code) VALUES(${literal(gridId)},${literal(companyId)},'Synthetic normal grid',${literal(receiver)},'test',true,'active','TES');
++ INSERT INTO public.grid_owners(id,company_id,name,ediel_id,environment,is_active,lifecycle_status,owner_code,technical_owner_only) VALUES(${literal(gridId)},${literal(sharedIntakeOwner?null:companyId)},'Synthetic normal grid',${literal(receiver)},${literal(sharedIntakeOwner?'production':'test')},true,'active',${literal(sharedIntakeOwner?receiver:'TES')},${tenantTestDistributor?'false':'DEFAULT'});
+  INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,target_system,is_active,target_email) VALUES(${literal(routeId)},${literal(companyId)},'Synthetic normal route','supplier_switch',${literal(gridId)},'bilateral_test','ediel',true,'recipient@example.invalid');
+  INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,transport_security_mode,smtp_to,receiver_email,message_family,business_code) VALUES(${literal(routeProfileId)},${literal(companyId)},${literal(routeId)},'Synthetic normal profile','test','edifact',${literal(sender)},${literal(receiver)},'23-DDQ-PRODAT',true,'unencrypted','recipient@example.invalid','recipient@example.invalid','PRODAT','Z03');
+  INSERT INTO public.platform_actor_roles(actor_id,actor_role,is_active) VALUES(${literal(marketActor)},'grid_owner',true);
+- INSERT INTO public.platform_actor_routes(actor_id,message_family,environment,status,is_verified,application_reference,communication_type,communication_address,metadata) VALUES(${literal(marketActor)},'PRODAT','production','active',true,'23-DDQ-PRODAT','email','grid-production@example.invalid','{"subaddress_status":"not_required_confirmed"}');
++ ${sharedIntakeOwner?'':`INSERT INTO public.platform_actor_routes(actor_id,message_family,environment,status,is_verified,application_reference,communication_type,communication_address,metadata,source) VALUES(${literal(marketActor)},'PRODAT','production','active',true,'23-DDQ-PRODAT','email','grid-production@example.invalid','{"subaddress_status":"not_required_confirmed"}',${tenantTestDistributor?"'manual'":"DEFAULT"});`}
+  INSERT INTO public.platform_actor_certificates(actor_id,environment,purpose,status,fingerprint_sha256,ediel_id,valid_to,raw_certificate_pem) VALUES(${literal(marketActor)},'production','encryption','valid','synthetic',${literal(receiver)},'2099-01-01','synthetic-readiness-only');`)
+  const pricing={schema:'gridex_contract_pricing_v5',pricing_model:'spot',energy_direction:'consumption',interval_resolution:'hourly',vat_rate:0.25,
+   price_areas:['SE3'],base_components:[{source_type:'spot',label:'Spotpris',weight_percent:100,price_area:'SE3'}],
+diff --git a/scripts/helpers/ediel-z01-info-request-native-fixture.ts b/scripts/helpers/ediel-z01-info-request-native-fixture.ts
+index cf98d19d92aa9bf5c8367c31a5c444da1b7e7a36..0aeb1a3d336c93d8a43f5670cdc35d2a717ea3fa 100644
+--- a/scripts/helpers/ediel-z01-info-request-native-fixture.ts
++++ b/scripts/helpers/ediel-z01-info-request-native-fixture.ts
+@@ -1,5 +1,7 @@
+ import {createHash, randomUUID} from 'node:crypto'
+ import {expect} from 'vitest'
++import {luhnCheckDigit} from '../../e2e/production/helpers/swedish-organization-number.mjs'
++import {intakeGridOwnerEdielId} from '@/lib/grid-owners/platformGridOwnerResolver'
+ import {supabaseService} from '@/lib/supabase/service'
+ import {getEdielMessageById} from '@/lib/ediel/db'
+ import {edielSmtpConfig} from '@/lib/ediel/mailReadiness'
+@@ -69,26 +71,46 @@ async function importZ01RegistryFixture(f: NormalSwitchStageNativeFixture) {
+   const name = sql<string>(`SELECT to_jsonb(name) FROM public.platform_market_actors WHERE id=${literal(f.marketActorId)}`)
+   const xmlText = (value: string) => value.replace(/[&<>"']/g, char => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'}[char]!))
+   // This is a declared synthetic registry upload, not an issuer's attestation.
+-  const xml = `<Market Code="EL" Country="SE"><Company><Name>${xmlText(name)}</Name><Key Type="EdielId">${xmlText(f.receiver)}</Key><Role>DSO</Role><EDIFACTDetails Type="PRODAT"><Environment>test</Environment><ApplicationReference>23-DDQ-PRODAT</ApplicationReference><PartyId>${xmlText(f.receiver)}</PartyId><InterchangePartyId>${xmlText(f.receiver)}</InterchangePartyId><CommunicationAddress Type="SMTP">recipient@example.invalid</CommunicationAddress></EDIFACTDetails></Company></Market>`
++  // The intake owner is a shared registry identity. The two XML routes
++  // have separate environments and addresses. Only the test route may be
++  // used by this company. Derive a distinct synthetic OrgNo per Ediel ID.
++  const orgBase = '5590' + f.receiver
++  const route = (environment: 'production' | 'test', mailbox: string) =>
++    `<EDIFACTDetails Type="PRODAT"><Environment>${environment}</Environment><ApplicationReference>23-DDQ-PRODAT</ApplicationReference><PartyId>${xmlText(f.receiver)}</PartyId><InterchangePartyId>${xmlText(f.receiver)}</InterchangePartyId><CommunicationAddress Type="SMTP">${mailbox}</CommunicationAddress></EDIFACTDetails>`
++  const xml = `<Market Code="EL" Country="SE"><Company><Name>${xmlText(name)}</Name><Key Type="EdielId">${xmlText(f.receiver)}</Key><Key Type="OrgNo">${orgBase}${luhnCheckDigit(orgBase)}</Key><Role>DSO</Role>${route('test','recipient@example.invalid')}${route('production','grid-production@example.invalid')}</Company></Market>`
++  expect(await intakeGridOwnerEdielId(f.companyId, f.gridId)).toBeNull()
+   let importResult: Awaited<ReturnType<typeof importActorRegistryXml>>, verification: Awaited<ReturnType<typeof verifyElRegistryActor>>, routeId: string
+   try {
+-    // Public prospective administrative input, confined to these two real
++    // Public prospective administrative input, confined to the real
+     // producers. No preparation, worker, source reader or send runs as admin.
+-    sql(`INSERT INTO public.admin_users(id,user_id,role,is_active,metadata) VALUES(${literal(grantId)},${literal(f.actorUserId)},'platform_admin',true,'{"synthetic_native_registry_import":true}')`)
++    sql(`INSERT INTO public.admin_users(id,user_id,role,is_active,metadata) VALUES(${literal(grantId)},${literal(f.actorUserId)},'super_admin',true,'{"synthetic_native_registry_import":true}')`)
+     expect(adminState().allowed).toBe(true)
+     importResult = await importActorRegistryXml({xml, uploadedBy: f.actorUserId, sourceFilename: 'synthetic-z01-registry.xml'})
+     const routeIds: unknown = Reflect.get(importResult, 'routeIds'), actors: unknown = Reflect.get(importResult, 'actors')
+-    if (!Array.isArray(routeIds) || routeIds.length !== 1 || typeof routeIds[0] !== 'string'
++    if (!Array.isArray(routeIds) || routeIds.length !== 2 || !routeIds.every(id => typeof id === 'string')
+       || !Array.isArray(actors) || actors.length !== 1) phaseFailure('registry_actual_import_ids_required', importResult)
+-    routeId = routeIds[0]
+     const actorId = objectRecord(actors[0]).actorId
+     if (typeof actorId !== 'string' || actorId !== f.marketActorId) phaseFailure('registry_import_actor_mismatch', importResult)
++    const sources = await Promise.all(routeIds.map(id => requireElRegistryRouteSource(id)))
++    const test = sources.find(item => item.wire.environment === 'test')
++    const production = sources.find(item => item.wire.environment === 'production')
++    if (!test || !production) phaseFailure('registry_test_and_intake_routes_required', routeIds)
++    routeId = test.routeId
++    expect(production).toMatchObject({actorId, legalEdielId: f.receiver, sourceSha256: test.sourceSha256,
++      wire: {family: 'PRODAT', partyId: f.receiver, interchangePartyId: f.receiver, address: 'grid-production@example.invalid'}})
+     verification = await verifyElRegistryActor({actorUserId: f.actorUserId, actorId, routeId})
+     expect(verification).toEqual({actorId, routeIds: [routeId], market: 'EL', autoSendAllowed: false})
++    const approved = await supabaseService.rpc('ediel_verify_registry_grid_owner_v1', {
++      p_actor_user_id: f.actorUserId, p_actor_id: actorId,
++    })
++    if (approved.error) throw approved.error
++    expect(approved.data).toEqual({actorId, gridOwnerId: f.gridId, routeIds: [production.routeId],
++      retainedRouteIds: [], market: 'EL', autoSendAllowed: false})
+   } finally {
+     sql(`DELETE FROM public.admin_users WHERE id=${literal(grantId)} AND user_id=${literal(f.actorUserId)}`)
+     expect(adminState()).toEqual(adminBefore)
+   }
++  expect(await intakeGridOwnerEdielId(f.companyId, f.gridId)).toBe(f.receiver)
+   const adminAfter = adminState(), source = await requireElRegistryRouteSource(routeId)
+   expect(source).toMatchObject({actorId: f.marketActorId, routeId, market: 'EL', countryCode: 'SE', legalEdielId: f.receiver,
+     sourceSha256: createHash('sha256').update(xml, 'utf8').digest('hex'), roles: ['grid_owner'],
+@@ -105,7 +127,7 @@ async function importZ01RegistryFixture(f: NormalSwitchStageNativeFixture) {
+  * receipts, watches or an accepted response. SMTP is the sole injected port.
+  */
+ export async function createZ01SupplierNativeFixture(variant: 'L' | 'LK', provider: (email: string) => void): Promise<Z01SupplierNativeFixture> {
+-  const f = await seedNormalSwitchNativeFixture({deferOriginal: true, requestedStartDate: futureNativeSupplyDate(), provider})
++  const f = await seedNormalSwitchNativeFixture({deferOriginal: true, gridOwnerFixture: 'shared-intake', requestedStartDate: futureNativeSupplyDate(), provider})
+   const {registry, networkRegistrySource} = await withZ01SupplierCurrentNetworkPrefix(f, () => importZ01RegistryFixture(f))
+   const z01RouteId = randomUUID(), z01RouteProfileId = randomUUID(), ackRouteId = randomUUID(), ackRouteProfileId = randomUUID()
+   const smtp = edielSmtpConfig()
+@@ -131,8 +153,6 @@ export async function createZ01SupplierNativeFixture(variant: 'L' | 'LK', provid
+       move_in_date=${variant === 'LK' ? `${literal(f.requestedStartDate)}::date` : 'NULL'},
+       metadata=coalesce(metadata,'{}'::jsonb)||jsonb_build_object('process_type',${literal(processType)})
+       WHERE id=${literal(f.siteId)} AND company_id=${literal(f.companyId)};
+-    UPDATE public.grid_owners SET platform_market_actor_id=${literal(f.marketActorId)}
+-      WHERE id=${literal(f.gridId)} AND company_id=${literal(f.companyId)};
+     INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,target_system,is_active,target_email,route_type,auth_config)
+       VALUES(${literal(z01RouteId)},${literal(f.companyId)},'Synthetic Z01 customer data route','customer_masterdata',${literal(f.gridId)},'bilateral_test','ediel',true,
+         ${literal(registry.source.wire.address)},'ediel_partner',jsonb_build_object('platform_actor_route_id',${literal(registry.source.routeId)})),
+@@ -178,6 +198,14 @@ function stableGridValue(value: unknown): string {
+ }
+ type CanonicalGridMapping = {rowCount: number; priceCount: number; priceArea: string | null}
+ 
++// Scope these observations to the exact shared owner of this customer's own site.
++function intakeOwnerPredicate(f: NormalSwitchStageNativeFixture) {
++  return `r.id=${literal(f.gridId)} AND r.company_id IS NULL AND r.environment='production'
++    AND r.platform_market_actor_id=${literal(f.marketActorId)} AND r.ediel_id=${literal(f.receiver)}
++    AND EXISTS(SELECT FROM public.customer_sites s WHERE s.id=${literal(f.siteId)}
++      AND s.company_id=${literal(f.companyId)} AND s.customer_id=${literal(f.customerId)} AND s.grid_owner_id=r.id)`
++}
++
+ function gridReferenceSnapshot(f: NormalSwitchStageNativeFixture): GridReferenceSnapshot {
+   // to_jsonb(row)::text becomes an escaped string BEFORE nativeSql JSON.parse.
+   // Semantic rows may round JSON numbers; they are never preservation authority.
+@@ -190,7 +218,7 @@ function gridReferenceSnapshot(f: NormalSwitchStageNativeFixture): GridReference
+     "jsonb_build_object(",
+     "'site',(SELECT to_jsonb(r) FROM public.customer_sites r WHERE id="+literal(f.siteId)+" AND company_id="+literal(f.companyId)+"),",
+     "'point',(SELECT to_jsonb(r) FROM public.metering_points r WHERE id="+literal(f.pointId)+" AND company_id="+literal(f.companyId)+"),",
+-    "'grid',(SELECT to_jsonb(r) FROM public.grid_owners r WHERE id="+literal(f.gridId)+" AND company_id="+literal(f.companyId)+"),",
++    "'grid',(SELECT to_jsonb(r) FROM public.grid_owners r WHERE " + intakeOwnerPredicate(f) + "),",
+     "'contract',(SELECT to_jsonb(r) FROM public.customer_contracts r WHERE id="+literal(f.contractId)+" AND company_id="+literal(f.companyId)+"),",
+     "'messages',(SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY id),'[]') FROM public.ediel_messages r WHERE company_id="+literal(f.companyId)+"),",
+     "'sources',(SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY source_message_id),'[]') FROM gridex_received_sources.sources r WHERE company_id="+literal(f.companyId)+"),",
+@@ -334,7 +362,7 @@ function knownAreaSourceRows(f: NormalSwitchStageNativeFixture) {
+   return sql<Row & {platformOwners: Row[]}>(`SELECT jsonb_build_object(
+     'site',(SELECT to_jsonb(r) FROM public.customer_sites r WHERE id=${literal(f.siteId)} AND company_id=${literal(f.companyId)}),
+     'point',(SELECT to_jsonb(r) FROM public.metering_points r WHERE id=${literal(f.pointId)} AND company_id=${literal(f.companyId)}),
+-    'grid',(SELECT to_jsonb(r) FROM public.grid_owners r WHERE id=${literal(f.gridId)} AND company_id=${literal(f.companyId)}),
++    'grid',(SELECT to_jsonb(r) FROM public.grid_owners r WHERE ${intakeOwnerPredicate(f)}),
+     'platformActor',(SELECT to_jsonb(r) FROM public.platform_market_actors r WHERE id=${literal(f.marketActorId)}),
+     'platformOwners',(SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY r.id),'[]') FROM public.platform_grid_owners r
+       WHERE r.market_actor_id=${literal(f.marketActorId)} OR r.ops_grid_owner_id=${literal(f.gridId)} OR r.ediel_id=${literal(f.receiver)}

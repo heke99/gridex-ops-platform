@@ -1,0 +1,669 @@
+diff --git a/__tests__/ediel-verified-grid-owner-flow.test.ts b/__tests__/ediel-verified-grid-owner-flow.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bdead1c9860c8e301d9b20fc9cefb33c38263370
+--- /dev/null
++++ b/__tests__/ediel-verified-grid-owner-flow.test.ts
+@@ -0,0 +1,158 @@
++// Riktiga XML-, verifierings- och öppningsfunktioner i hela det lokala schemat.
++// Två påhittade elhandlare delar ombud. Inga kataloganrop eller utskick.
++import type { PGlite } from '@electric-sql/pglite'
++import { afterAll, beforeAll, expect, it, vi } from 'vitest'
++import { readdirSync } from 'node:fs'
++import { applyForwardMigration } from './helpers/forwardMigration'
++import { AGENT_CLIENTS, BUILD, createProductionActivationDatabase, prepareAgentClients } from './helpers/productionActivationDatabase'
++import { APPROVER, OUTSIDER, PLATFORM_ADMIN, SHARED_ADDRESS, saveSystem, seed } from './helpers/newBusinessGateDatabase'
++import { pgliteServiceClient } from './helpers/pgliteServiceClient'
++
++const io = vi.hoisted(() => ({ db: null as unknown as PGlite, calls: [] as string[], user: '' }))
++vi.mock('server-only', () => ({}))
++vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw Object.assign(Error('redirect'), { url }) } }))
++vi.mock('@/lib/supabase/server', async () => ({ createSupabaseServerClient: async () => (await import('@/lib/supabase/service')).supabaseService }))
++vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(() => io.db, {
++  fault({ kind, target }) { if (kind === 'rpc') io.calls.push(target) },
++}) }))
++vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => ({ userId: io.user }) }))
++vi.mock('@/lib/ediel/security/expisoftCertificateDirectory', () => ({ fetchReceiverCertificatesFromExpisoft: vi.fn() }))
++vi.mock('@/lib/ediel/mailReadiness', async actual => ({
++  ...await actual<object>(), assertEdielSmtpReadiness: () => ({ from: SHARED_ADDRESS, host: 'smtp.example.invalid', port: 587 }),
++}))
++vi.mock('@/lib/ediel/ruleEditionReadiness', async actual => ({
++  ...await actual<object>(), readEdielRuleEditionReadiness: async () => ({ status: 'match', message: 'ok' }),
++}))
++
++let db: PGlite
++beforeAll(async () => {
++  for (const [key, value] of Object.entries(BUILD)) vi.stubEnv(key, value)
++  db = io.db = await createProductionActivationDatabase()
++  await prepareAgentClients(db)
++  await saveSystem(db, 'UTILTS')
++  for (const file of readdirSync('supabase/migrations').filter(name => /^REDACTED_NUMBER(8[3-9]|9[0-7])_/.test(name)).sort()) {
++    await applyForwardMigration(db, file)
++  }
++  await seed(db, 'delete from ediel_agt_readiness; delete from ediel_retest_invalidations')
++  await seed(db, AGENT_CLIENTS.map(c => `
++    update companies set ediel_shared_transport_mode='shared_platform_mailbox' where id='${c.company}';
++    insert into tenant_message_capabilities(company_id,environment,message_family,message_code,direction,is_enabled,valid_from)
++    values ('${c.company}','production','UTILTS','E73','outbound',true,'2026-01-01');
++    insert into communication_routes(id,company_id,route_name,route_scope,route_type,target_system,is_active,environment_type)
++      values ('${c.route.replace(/^0{8}/, '00000002')}','${c.company}','Befintlig','meter_values','ediel_partner','ediel',true,'production');
++    insert into ediel_route_profiles(company_id,actor_setting_id,communication_route_id,route_name,environment,message_family,
++      sender_ediel_id,is_enabled,is_active,is_production_route,is_test_route,production_mode,encryption_mode,tls_required,
++      mailbox_id,receiver_source,dynamic_receiver_strategy,transport_type,metadata)
++      select company_id,actor_setting_id,'${c.route.replace(/^0{8}/, '00000002')}','Befintlig','production','UTILTS',
++        sender_ediel_id,true,true,true,false,'shadow','none',true,mailbox_id,receiver_source,dynamic_receiver_strategy,transport_type,'{}'
++      from ediel_route_profiles where id='${c.route}';`).join('\n'))
++}, 300_000)
++afterAll(async () => { vi.unstubAllEnvs(); await db?.close() })
++
++const xml = `<CompanyListMessage><Market Code="EL" Country="SE">
++  <Company><Name>Vinterbergets Elnät</Name><Role>Netowner</Role>
++    <Identifiers><Key Type="EdielId">32681</Key><Key Type="OrgNo">5560011234</Key></Identifiers>
++    <EDIFACTDetails Type="UTILTS"><PartyId>32681</PartyId><InterchangePartyId>32681</InterchangePartyId>
++      <CommunicationAddress Type="SMTP">matning@example.invalid</CommunicationAddress>
++    </EDIFACTDetails>
++  </Company></Market></CompanyListMessage>`
++
++it('från importerad nätägare till två bolags egna TLS-vägar i den första fullständiga körningen', async () => {
++  const { importActorRegistryXml } = await import('@/lib/actor-registry/importActorRegistry')
++  const result = await importActorRegistryXml({ xml, uploadedBy: APPROVER })
++  expect(result).toMatchObject({ errors: 0, created: 1 })
++  const { rows: [{ id }] } = await db.query<{ id: string }>('select ui_run_id id from gridex_registry_import.batches where import_run_id=$1', [result.importRunId])
++  const { verifyImportedGridOwners } = await import('@/app/admin/ediel/actors/verifyImportedGridOwners')
++  const form = new FormData()
++  form.set('run', id)
++  form.set('operation', 'preview')
++  io.user = OUTSIDER
++  expect(await verifyImportedGridOwners(null, form)).toHaveProperty('error')
++  io.user = APPROVER
++  const preview = await verifyImportedGridOwners(null, form)
++  expect(preview).toMatchObject({ applied: false, eligible: 1, blocked: 0 })
++  expect((await db.query('select 1 from grid_owners')).rows).toEqual([])
++  form.set('operation', 'apply')
++  if ('error' in preview) throw Error(preview.error)
++  form.set('digest', preview.previewDigest)
++  form.set('confirm', 'yes')
++  io.user = PLATFORM_ADMIN
++  expect(await verifyImportedGridOwners(null, form)).toHaveProperty('error')
++  expect((await db.query('select 1 from grid_owners')).rows).toEqual([])
++  io.user = APPROVER
++  expect(await verifyImportedGridOwners(null, form)).toMatchObject({ applied: true, eligible: 1 })
++  expect(await verifyImportedGridOwners(null, form)).toHaveProperty('error')
++  expect((await db.query("select actor_user_id from audit_logs where action='imported_grid_owners_verified'")).rows)
++    .toEqual([{ actor_user_id: APPROVER }])
++  expect((await db.query('select is_verified,auto_send_allowed from platform_actor_routes')).rows)
++    .toEqual([{ is_verified: true, auto_send_allowed: false }])
++  const { readProductionAttestation } = await import('@/lib/ediel/productionAttestation')
++  const { attestCompanyProductionAction } = await import('@/app/admin/platform/go-live/approval-actions')
++  for (const { company } of AGENT_CLIENTS) {
++    const view = await readProductionAttestation(company, APPROVER)
++    const approval = new FormData()
++    approval.set('company_id', company)
++    approval.set('digest', view.digest)
++    approval.set('attest', 'yes')
++    approval.set('approval_form_version', '2')
++    approval.set('selection', 'supplier|UTILTS')
++    await expect(attestCompanyProductionAction(approval)).rejects.toMatchObject({ url: expect.stringContaining('status=live') })
++  }
++  expect((await db.query("select 1 from ediel_route_profiles where message_family='UTILTS' and receiver_ediel_id='32681'")).rows).toEqual([])
++  io.calls.length = 0
++  const { runFullActorAutoReadiness } = await import('@/lib/ediel/operations/actorAutoReadiness')
++  const { finishVerifiedGridOwnerReadiness } = await import('@/lib/ediel/verifiedGridOwnerRoutes')
++  const full = async () => finishVerifiedGridOwnerReadiness(await runFullActorAutoReadiness())
++  const run = await full()
++  expect(io.calls).toContain('gridex_refresh_actor_certificate_statuses')
++  expect(io.calls.indexOf('gridex_refresh_actor_certificate_statuses')).toBeLessThan(io.calls.indexOf('gridex_apply_actor_auto_send_readiness'))
++  expect(io.calls.indexOf('gridex_apply_actor_auto_send_readiness')).toBeLessThan(io.calls.indexOf('ediel_verified_grid_owner_routes_v1'))
++  expect(run).toMatchObject({ ok: true, gridOwnerRoutes: { opened: 2 } })
++  expect((await db.query(`select company_id,sender_ediel_id,production_mode,tls_required,encryption_mode,receiver_certificate_id
++    from ediel_route_profiles where message_family='UTILTS' and receiver_ediel_id='32681' order by company_id`)).rows)
++    .toEqual(AGENT_CLIENTS.map(c => ({ company_id: c.company, sender_ediel_id: c.ediel, production_mode: 'live',
++      tls_required: true, encryption_mode: 'none', receiver_certificate_id: null })))
++  expect((await db.query(`select company_id from ediel_route_profiles where message_family='EDIEL_ACK'
++    and receiver_ediel_id='32681' and is_enabled and is_production_ready order by company_id`)).rows)
++    .toEqual(AGENT_CLIENTS.map(c => ({ company_id: c.company })))
++
++  // Ett nytt nät kräver inget nytt bolagsintyg. En lokal spärr i B gäller bara B.
++  const [a, b] = AGENT_CLIENTS
++  const second = xml.replaceAll('32681', '32682').replace('5560011234', '5560011235')
++    .replace('Vinterbergets', 'Höstbergets').replace('matning@', 'mattal@')
++  const next = await importActorRegistryXml({ xml: second, uploadedBy: APPROVER })
++  const { rows: [newRun] } = await db.query<{ id: string }>('select ui_run_id id from gridex_registry_import.batches where import_run_id=$1', [next.importRunId])
++  form.set('operation', 'preview')
++  form.set('run', newRun.id)
++  const fresh = await verifyImportedGridOwners(null, form)
++  if ('error' in fresh) throw Error(fresh.error)
++  form.set('operation', 'apply')
++  form.set('digest', fresh.previewDigest)
++  expect(await verifyImportedGridOwners(null, form)).toMatchObject({ applied: true, eligible: 1 })
++  await db.query(`insert into actor_registry_conflicts(company_id,actor_id,conflict_type,severity,status,title,message)
++    select $1,platform_market_actor_id,'contact','blocking','acknowledged','Manuell spärr','Ej kontrollerad adress'
++    from grid_owners where ediel_id='32682'`, [b.company])
++  expect(await full()).toMatchObject({ gridOwnerRoutes: { opened: 1 } })
++  expect((await db.query("select company_id from ediel_route_profiles where message_family='UTILTS' and receiver_ediel_id='32682'")).rows)
++    .toEqual([{ company_id: a.company }])
++  await db.query("update communication_routes set is_active=false where company_id=$1 and counterparty_ediel_id='32682' and route_scope='meter_values'", [a.company])
++  expect(await full()).toMatchObject({ gridOwnerRoutes: { opened: 0 } })
++  expect((await db.query("select company_id,is_active from communication_routes where counterparty_ediel_id='32682' and route_scope='meter_values'")).rows)
++    .toEqual([{ company_id: a.company, is_active: false }])
++  // Ett nät med PRODAT utan mottagarcertifikat ligger kvar för granskning.
++  const unsigned = xml.replaceAll('32681', '32683').replace('5560011234', '5560011236')
++    .replace('Vinterbergets', 'Sommarbergets').replace('UTILTS', 'PRODAT').replace('matning@', 'avtal@')
++  const noCert = await importActorRegistryXml({ xml: unsigned, uploadedBy: APPROVER })
++  const { rows: [last] } = await db.query<{ id: string }>('select ui_run_id id from gridex_registry_import.batches where import_run_id=$1', [noCert.importRunId])
++  form.set('operation', 'preview')
++  form.set('run', last.id)
++  expect(await verifyImportedGridOwners(null, form)).toMatchObject({
++    applied: false, eligible: 0, blocked: 1, items: [{ edielId: '32683', reason: 'certificate' }],
++  })
++  expect((await db.query("select 1 from grid_owners where ediel_id='32683'")).rows).toEqual([])
++  expect((await import('@/lib/ediel/security/expisoftCertificateDirectory')).fetchReceiverCertificatesFromExpisoft).not.toHaveBeenCalled()
++  for (const table of ['ediel_messages', 'ediel_message_intents', 'ediel_outbox', 'outbound_requests']) {
++    expect((await db.query('select 1 from ' + table)).rows, table).toEqual([])
++  }
++}, 300_000)
+diff --git a/__tests__/ediel-verified-grid-owner-routes.test.ts b/__tests__/ediel-verified-grid-owner-routes.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e06203b3013494a9337a076a8595346bad2b59d5
+--- /dev/null
++++ b/__tests__/ediel-verified-grid-owner-routes.test.ts
+@@ -0,0 +1,128 @@
++import { beforeEach, expect, it, vi } from 'vitest'
++import { finishVerifiedGridOwnerReadiness, syncVerifiedGridOwnerRoutes } from '@/lib/ediel/verifiedGridOwnerRoutes'
++
++const io = vi.hoisted(() => ({ rpc: vi.fn(), smtp: vi.fn(), retry: vi.fn(), certificate: vi.fn() }))
++vi.mock('@/lib/ediel/productionAttestation', () => ({ retryPendingProductionApprovals: io.retry }))
++vi.mock('server-only', () => ({}))
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
++vi.mock('@/lib/ediel/mailReadiness', () => ({ assertEdielSmtpReadiness: io.smtp }))
++vi.mock('@/lib/ediel/security/outboundRecipientCertificate', () => ({ resolveOutboundRecipientCertificate: io.certificate }))
++vi.mock('@/lib/ediel/capabilityFingerprint', () => ({ currentEdielCapabilityFingerprint: () => 'f'.repeat(64) }))
++
++const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
++const company = id(1), other = id(2), approver = id(3), cert = id(4)
++const smtp = { from: 'sender@example.invalid', host: 'smtp.example.invalid', port: 587 }
++const prodat = {
++  company, approver, live: true, registry: id(5), owner: id(6), actor: id(7), setting: id(8),
++  sender: '12345', receiver: '54321', address: 'receiver@example.invalid', subaddress: 'E', mailbox: smtp.from,
++  role: 'supplier', family: 'PRODAT', code: null, codes: ['Z01', 'Z03'], application: null, prepared: null,
++  receiverScopes: { [cert]: 'a'.repeat(64) }, source: 'b'.repeat(64), senderProof: { legal: id(9) },
++}
++const meter = { ...prodat, registry: id(10), family: 'UTILTS', codes: ['E73'], subaddress: null, receiverScopes: {} }
++let targets: unknown[]
++const live = () => syncVerifiedGridOwnerRoutes({ companyId: null, actorUserId: null })
++const prepare = () => syncVerifiedGridOwnerRoutes({ companyId: company, actorUserId: approver })
++const writes = () => io.rpc.mock.calls.filter(([name]) => name === 'ediel_open_verified_grid_owner_route_v1').map(([, args]) => args)
++
++beforeEach(() => {
++  vi.resetAllMocks()
++  targets = [prodat]
++  io.smtp.mockReturnValue({ ...smtp, password: 'REDACTED', user: 'excluded' })
++  io.certificate.mockResolvedValue({ id: cert, fingerprintSha256: 'c'.repeat(64), ownerEdielId: '54321' })
++  io.rpc.mockImplementation(async (name, args) => {
++    if (name === 'ediel_verified_grid_owner_routes_v1') return { data: { targets, total: targets.length }, error: null }
++    if (name !== 'ediel_open_verified_grid_owner_route_v1') throw Error('unexpected RPC')
++    return { data: { status: args.p_actor_user_id ? 'prepared' : 'opened', routeProfileId: id(11), companyId: args.p_company_id }, error: null }
++  })
++})
++
++it('binder godkänd Z03, mottagarcertifikat och kvittens till rätt bolag utan SMTP-hemligheter', async () => {
++  expect(await live()).toMatchObject({ opened: 1, prepared: 0, held: 0 })
++  expect(io.certificate).toHaveBeenCalledWith(expect.objectContaining({
++    companyId: company, environment: 'production', ownEdielId: '12345', receiverEdielId: '54321',
++    smtpTo: prodat.address, receiverSubaddress: 'E', businessCode: 'Z03', messageFamily: 'PRODAT',
++  }))
++  expect(writes()).toEqual([{
++    p_company_id: company, p_actor_user_id: null, p_capability_fingerprint: 'f'.repeat(64), p_candidate: prodat,
++    p_certificate_id: cert, p_certificate_fingerprint: 'c'.repeat(64),
++    p_projection: { scope: 'supplier_switch', ack: 'contrl_and_aperak', application: '23-DDQ-PRODAT', smtp },
++  }])
++})
++
++it('låter inte Z01 låna Z03-kvittensen och byter inte ut en deklarerad referens', async () => {
++  targets = [{ ...prodat, code: 'Z01' }, { ...prodat, company: other, code: 'Z03', application: '23-DGI-PRODAT' }]
++  await live()
++  expect(writes()).toHaveLength(1)
++  expect(writes()[0].p_projection).toMatchObject({ ack: 'contrl_only', application: '23-DDQ-PRODAT' })
++})
++
++it('förbereder enbart intygsgivarens bolag och tar aldrig ett mottagarcertifikat för nätägarens UTILTS', async () => {
++  targets = [{ ...meter, live: false }, { ...meter, live: false, company: other }, prodat]
++  expect(await prepare()).toMatchObject({ prepared: 1, opened: 0 })
++  expect(io.rpc.mock.calls[0][1]).toMatchObject({ p_actor_user_id: approver, p_company_id: company })
++  expect(io.certificate).not.toHaveBeenCalled()
++  expect(io.smtp).not.toHaveBeenCalled()
++  expect(writes()).toHaveLength(1)
++  expect(writes()[0]).toMatchObject({
++    p_actor_user_id: approver, p_company_id: company, p_certificate_id: null, p_certificate_fingerprint: null,
++    p_projection: { scope: 'meter_values', application: null },
++  })
++})
++
++it('isolerar ett certifikatfel och ett ändrat underlag från nästa bolag', async () => {
++  targets = [prodat, { ...meter, company: other }]
++  io.certificate.mockRejectedValue(Error('held'))
++  expect(await live()).toMatchObject({ opened: 1, held: 1 })
++  expect(writes().map(row => row.p_company_id)).toEqual([other])
++  io.certificate.mockResolvedValue({ id: id(12), fingerprintSha256: 'a'.repeat(64), ownerEdielId: '54321' })
++  expect(await live()).toMatchObject({ opened: 1, held: 1 })
++  expect(writes().map(row => row.p_company_id)).toEqual([other, other])
++})
++
++it('väljer aldrig godtyckligt mellan alternativ eller skriver vid motsägande transport', async () => {
++  targets = [prodat, { ...prodat, registry: id(13) }, { ...meter, receiverScopes: prodat.receiverScopes }]
++  await live()
++  expect(writes()).toEqual([])
++})
++
++it('håller en äldre generisk väg med motstridiga kodkrav och behåller den befintliga profilen', async () => {
++  targets = [{ ...prodat, prepared: id(15) }]
++  expect(await live()).toMatchObject({ held: 1 })
++  expect(writes()).toHaveLength(0)
++})
++
++it('räknar inte en spärr eller ett svar från ett annat bolag som en öppnad väg', async () => {
++  targets = [meter, prodat]
++  io.rpc.mockResolvedValueOnce({ data: { targets, total: 3 } })
++    .mockResolvedValueOnce({ data: { status: 'held' } })
++    .mockResolvedValueOnce({ data: { status: 'opened', companyId: other, routeProfileId: id(14) } })
++  expect(await live()).toMatchObject({ opened: 0, held: 1, failed: 1, remaining: 1 })
++})
++
++const checked = { ok: true, run_id: id(42) }
++const full = {
++  ok: true, blankSubaddresses: { ok: true }, backfill: checked,
++  certificates: { ...checked, external_certificate_lookup: { failed: 0 } },
++  routeProfiles: { checked: 1, ready: 1, blocked: 0, errors: [] }, autoSend: checked,
++}
++
++it('kör inget öppnande eller godkännande efter ett misslyckat eller ofullständigt förarbete', async () => {
++  for (const change of [
++    { backfill: { ...checked, ok: false } },
++    { certificates: { ...full.certificates, ok: false } },
++    { certificates: { ...checked, external_certificate_lookup: { failed: 1 } } },
++    { routeProfiles: { ...full.routeProfiles, errors: [{ routeProfileId: id(1), error: 'prov' }] } },
++    { autoSend: { ...checked, ok: false } },
++    { autoSend: { ok: true } },
++  ]) {
++    expect(await finishVerifiedGridOwnerReadiness({ ...full, ...change })).toMatchObject({ ok: false, gridOwnerRoutes: null })
++  }
++  expect(io.retry).not.toHaveBeenCalled()
++  expect(io.rpc).not.toHaveBeenCalled()
++})
++
++it('redovisar fel vid öppning även när alla förkontroller lyckades', async () => {
++  io.retry.mockResolvedValue({ activated: 0, failed: 0, waiting: 0, remaining: 0 })
++  io.rpc.mockResolvedValueOnce({ data: { targets: [meter], total: 1 } }).mockResolvedValueOnce({ error: Error('fel') })
++  expect(await finishVerifiedGridOwnerReadiness(full)).toMatchObject({ ok: false, gridOwnerRoutes: { failed: 1 } })
++})
+diff --git a/__tests__/ediel-verify-imported-grid-owners.test.ts b/__tests__/ediel-verify-imported-grid-owners.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b089fc40caced32e3b901516ad37357f54a229b4
+--- /dev/null
++++ b/__tests__/ediel-verify-imported-grid-owners.test.ts
+@@ -0,0 +1,67 @@
++import { beforeEach, expect, it, vi } from 'vitest'
++import { verifyImportedGridOwners } from '@/app/admin/ediel/actors/verifyImportedGridOwners'
++
++const io = vi.hoisted(() => ({ rpc: vi.fn(), guard: vi.fn(), revalidate: vi.fn() }))
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
++vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: io.guard }))
++vi.mock('next/cache', () => ({ revalidatePath: io.revalidate }))
++
++const actor = '00000000-0000-4000-8000-000000000001'
++const run = '00000000-0000-4000-8000-000000000002'
++const digest = 'b'.repeat(64)
++const preview = {
++  uiRunId: run, previewDigest: digest, sourceSha256: 'a'.repeat(64), receiptId: null, applied: false, eligible: 1, blocked: 1,
++  items: [
++    { name: 'Nät', edielId: '51234', reason: null, families: ['UTILTS'], newOwner: true, prodatAddress: null, prodatSubaddress: null, orgNumber: '5560011234' },
++    { name: 'Annat nät', edielId: '51235', reason: 'ambiguous', families: [], newOwner: false, prodatAddress: null, prodatSubaddress: null, orgNumber: null },
++  ],
++}
++
++function form(change: Record<string, string> = {}) {
++  const values = new FormData()
++  for (const [k, v] of Object.entries({ run, operation: 'apply', confirm: 'yes', digest, actor: run, ...change })) values.set(k, v)
++  return values
++}
++
++beforeEach(() => {
++  vi.resetAllMocks()
++  io.guard.mockResolvedValue({ userId: actor })
++  io.rpc.mockResolvedValue({ data: preview, error: null })
++})
++
++it('visar beslut och omprövar den faktiska administratören och importen vid bekräftelsen', async () => {
++  const first = new FormData()
++  first.set('run', run)
++  first.set('operation', 'preview')
++  expect(await verifyImportedGridOwners(null, first)).toEqual(preview)
++  expect(io.revalidate).not.toHaveBeenCalled()
++  const receipt = { ...preview, receiptId: '00000000-0000-4000-8000-000000000003', applied: true }
++  io.rpc.mockResolvedValue({ data: receipt, error: null })
++  expect(await verifyImportedGridOwners(null, form())).toEqual(receipt)
++  expect(io.guard).toHaveBeenCalledTimes(2)
++  expect(io.rpc.mock.calls).toEqual([false, true].map(apply => ['ediel_verify_imported_grid_owners_v1', {
++    p_actor_user_id: actor, p_ui_run_id: run, p_apply: apply, p_preview_digest: apply ? digest : null,
++  }]))
++  expect(io.revalidate).toHaveBeenCalledWith('/admin/ediel/actors')
++})
++
++it.each<Record<string, string>>([{ run: '' }, { digest: 'x' }, { confirm: '' }, { operation: 'submit' }])('kräver rätt fält, %o', async change => {
++  expect(await verifyImportedGridOwners(null, form(change))).toHaveProperty('error')
++  expect(io.rpc).not.toHaveBeenCalled()
++})
++
++it('nekar före databasåtkomst om behörighet saknas', async () => {
++  io.guard.mockRejectedValue(Error('nekad'))
++  await expect(verifyImportedGridOwners(null, form())).rejects.toThrow('nekad')
++  expect(io.rpc).not.toHaveBeenCalled()
++})
++
++it('visar inget godkännande för en ny version, en annan import eller ett ofullständigt kvitto', async () => {
++  for (const change of [{ uiRunId: actor }, { previewDigest: 'a'.repeat(64) }, { receiptId: null }, { eligible: 2 }]) {
++    io.rpc.mockResolvedValue({ data: { ...preview, applied: true, receiptId: actor, ...change }, error: null })
++    expect(await verifyImportedGridOwners(null, form())).toHaveProperty('error')
++  }
++  io.rpc.mockResolvedValue({ data: null, error: { message: 'ediel_registry_preview_changed' } })
++  expect(await verifyImportedGridOwners(null, form())).toMatchObject({ error: expect.stringMatching(/granska/i) })
++  expect(io.revalidate).not.toHaveBeenCalled()
++})
+diff --git a/app/admin/ediel/actors/ImportedGridOwners.tsx b/app/admin/ediel/actors/ImportedGridOwners.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..1e5a8d1672ce351eb56aa289e9a2e80ce747b23a
+--- /dev/null
++++ b/app/admin/ediel/actors/ImportedGridOwners.tsx
+@@ -0,0 +1,53 @@
++'use client'
++
++import { useActionState } from 'react'
++import { verifyImportedGridOwners } from './verifyImportedGridOwners'
++
++const reasons: Record<string, string> = {
++  identity: 'Kontrollera identiteten', own_actor: 'Eget Ediel-id', scope: 'Utanför elmarknadens nätägarregister',
++  multiple_roles: 'Flera roller eller registerposter', manual_review: 'Kräver manuell granskning',
++  ambiguous: 'Flera möjliga nätägare', binding: 'Uppgifterna stämmer inte med registret',
++  certificate: 'Giltigt mottagarcertifikat saknas', route: 'Kontrollera sändningsvägen',
++  contact: 'Kontrollera kontaktuppgifterna', readiness: 'Beredskapskraven är inte uppfyllda',
++}
++
++export default function ImportedGridOwners({ runId }: { runId: string }) {
++  const [result, action, pending] = useActionState(verifyImportedGridOwners, null)
++  const review = result && 'items' in result && result.uiRunId === runId ? result : null
++  return (
++    <section className="mt-6 space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800">
++      <h3 className="font-bold">Verifiera nätägare från senaste importen av companies.xml</h3>
++      <p>Kontrollen gäller nätägare på den svenska elmarknaden. Nya sändningsvägar prövas automatiskt för varje godkänt bolag vid nästa fullständiga beredskapskontroll. Inget skickas här.</p>
++      <form action={action}>
++        <input type="hidden" name="run" value={runId} />
++        <button disabled={pending} name="operation" value="preview" className="rounded-lg border border-slate-400 bg-white px-3 py-2 font-semibold disabled:opacity-60">Granska nätägare</button>
++      </form>
++      {pending && <p role="status">Kontrollerar nätägarna…</p>}
++      {!pending && result && 'error' in result && <p role="alert">{result.error}</p>}
++      {!pending && review && <>
++        <p role="status" className="font-semibold">{review.eligible} {review.applied ? 'verifierade' : 'kan verifieras'}. {review.blocked} lämnas oförändrade.</p>
++        <p className="break-all text-xs">Källfilens SHA-256 <code>{review.sourceSha256}</code></p>
++        <ul className="max-h-80 divide-y divide-slate-200 overflow-auto rounded-lg bg-white px-3">
++          {review.items.map((item, index) => (
++            <li key={index} className="break-words py-2">
++              <strong>{item.name} · {item.edielId || 'Ediel-id saknas'}</strong>
++              {item.reason ? <p>{reasons[item.reason] ?? 'Kräver granskning'}</p> : <>
++                <p>{item.families.join(' och ')}{item.newOwner && ` · Ny nätägare · ${item.orgNumber}`}</p>
++                {item.prodatAddress && <p>PRODAT · {item.prodatAddress} · {item.prodatSubaddress ?? 'Ingen subadress'}</p>}
++              </>}
++            </li>
++          ))}
++        </ul>
++        {review.receiptId && <p className="break-all text-xs">Kvitto {review.receiptId}</p>}
++        {!review.applied && review.eligible > 0 && (
++          <form action={action} className="space-y-3">
++            <input type="hidden" name="run" value={runId} />
++            <input type="hidden" name="digest" value={review.previewDigest} />
++            <label className="flex items-center gap-2"><input type="checkbox" name="confirm" value="yes" required /> Jag har granskat uppgifterna och godkänner de {review.eligible} nätägare som kan verifieras.</label>
++            <button disabled={pending} name="operation" value="apply" className="rounded-lg bg-slate-950 px-3 py-2 font-semibold text-white">Verifiera {review.eligible} nätägare</button>
++          </form>
++        )}
++      </>}
++    </section>
++  )
++}
+diff --git a/app/admin/ediel/actors/page.tsx b/app/admin/ediel/actors/page.tsx
+index b7a96af9613bb83e590fa90b8e0b25393c7b9a27..ceacd1872f29e613a429f24e23c21850fc7a4182 100644
+--- a/app/admin/ediel/actors/page.tsx
++++ b/app/admin/ediel/actors/page.tsx
+@@ -1,3 +1,4 @@
++import ImportedGridOwners from './ImportedGridOwners'
+ import PreviewConflicts from './PreviewConflicts'
+ import ImportRoleScopeSummary from './ImportRoleScopeSummary'
+ import { readRegistryRouteSource } from '@/lib/actor-registry/registryMarketSource'
+@@ -127,7 +128,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+   const roleFilter = params.role ?? 'all'
+   const statusFilter = params.status ?? 'all'
+   const queryFilter = String(params.q ?? '').trim().toLowerCase()
+-  const [actorsResult, partiesResult, marketActorsResult, actorRolesResult, actorRoutesResult, importIssuesResult, semanticsResult, importRunsResult] = await Promise.all([
++  const [actorsResult, partiesResult, marketActorsResult, actorRolesResult, actorRoutesResult, importIssuesResult, semanticsResult, importRunsResult, latestXml] = await Promise.all([
+     supabaseService
+     .from('ediel_actor_settings')
+     .select('id, company_id, ediel_id, actor_ediel_id, actor_role, role, environment, is_active, updated_at')
+@@ -165,6 +166,15 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+       .select('id,source,import_type,status,records_seen,records_upserted,records_failed,metadata,started_at,completed_at')
+       .order('started_at', { ascending: false })
+       .limit(6),
++    supabaseService
++      .from('platform_actor_import_runs')
++      .select('id')
++      .eq('import_type', 'companies_xml')
++      .eq('metadata->>atomicApplyVersion', '1')
++      .in('status', ['completed', 'completed_with_warnings'])
++      .order('completed_at', { ascending: false, nullsFirst: false })
++      .limit(1)
++      .maybeSingle(),
+   ])
+   const actors = actorsResult.data ?? []
+   const parties = partiesResult.error ? [] : partiesResult.data ?? []
+@@ -277,6 +287,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+             <div className="rounded-3xl border border-violet-200 bg-violet-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-violet-700">Regler</p><div className="mt-2 text-2xl font-black text-violet-950">{messageRegler.length}</div></div>
+             <div className="rounded-3xl border border-red-200 bg-red-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-red-700">Granskningspunkter</p><div className="mt-2 text-2xl font-black text-red-950">{openImportIssues}</div></div>
+           </div>
++          {latestXml.data && <ImportedGridOwners key={latestXml.data.id} runId={latestXml.data.id} />}
+           {importRuns.length > 0 ? (
+             <div className="mt-6 rounded-2xl border border-sky-200 bg-sky-50 p-4">
+               <p className="font-black text-sky-950">Senaste importkörningar och förhandsgranskningar</p>
+diff --git a/app/admin/ediel/actors/verifyImportedGridOwners.ts b/app/admin/ediel/actors/verifyImportedGridOwners.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..6beb95298856528160ca5a4d512bd51e8f4e86a4
+--- /dev/null
++++ b/app/admin/ediel/actors/verifyImportedGridOwners.ts
+@@ -0,0 +1,48 @@
++'use server'
++
++import { revalidatePath } from 'next/cache'
++import { z } from 'zod'
++import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
++import { supabaseService } from '@/lib/supabase/service'
++
++const digest = z.string().regex(/^[0-9a-f]{64}$/)
++const decisions = z.object({
++  uiRunId: z.uuid(), previewDigest: digest, sourceSha256: digest, receiptId: z.uuid().nullable(),
++  applied: z.boolean(), eligible: z.int().nonnegative(), blocked: z.int().nonnegative(),
++  items: z.array(z.object({
++    name: z.string().nullable(), edielId: z.string().nullable(), reason: z.string().nullable(),
++    families: z.array(z.enum(['PRODAT', 'UTILTS'])), newOwner: z.boolean(),
++    prodatAddress: z.string().nullable(), prodatSubaddress: z.string().nullable(), orgNumber: z.string().nullable(),
++  })),
++})
++type Result = z.infer<typeof decisions> | { error: string }
++const changed = { error: 'Uppgifterna har ändrats eller kunde inte kontrolleras. Granska den senaste XML-importen igen.' }
++
++// SQL kör samma kontroll i båda stegen. Endast bekräftelsen sparas, med
++// kvitto för just den visade versionen, källfilen och administratören.
++export async function verifyImportedGridOwners(_previous: Result | null, form: FormData): Promise<Result> {
++  const { userId } = await requirePlatformAdminActionAccess()
++  const run = form.get('run')
++  const operation = form.get('operation')
++  const apply = operation === 'apply'
++  const shown = form.get('digest')
++  if (!z.uuid().safeParse(run).success || (operation !== 'preview' && !apply) ||
++    (apply && (form.get('confirm') !== 'yes' || !digest.safeParse(shown).success))) {
++    return { error: 'Granska uppgifterna och bekräfta vilka nätägare som ska verifieras.' }
++  }
++
++  const { data, error } = await supabaseService.rpc('ediel_verify_imported_grid_owners_v1', {
++    p_actor_user_id: userId, p_ui_run_id: run, p_apply: apply, p_preview_digest: apply ? shown : null,
++  })
++  if (error) return changed
++  const parsed = decisions.safeParse(data)
++  if (!parsed.success) return changed
++  const result = parsed.data
++  if (result.uiRunId !== run || result.applied !== apply || Boolean(result.receiptId) !== apply ||
++    result.items.length !== result.eligible + result.blocked ||
++    result.items.filter(item => item.reason === null).length !== result.eligible ||
++    (apply && (result.previewDigest !== shown || !result.eligible))) return changed
++
++  if (apply) revalidatePath('/admin/ediel/actors')
++  return result
++}
+diff --git a/lib/ediel/verifiedGridOwnerRoutes.ts b/lib/ediel/verifiedGridOwnerRoutes.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d24a8ce67632dbc598b5929dd937da0ccb2bc1b7
+--- /dev/null
++++ b/lib/ediel/verifiedGridOwnerRoutes.ts
+@@ -0,0 +1,137 @@
++import 'server-only'
++import { z } from 'zod'
++import { supabaseService } from '@/lib/supabase/service'
++import { projectCanonicalAckMode } from './ack/routeAckModeProjection'
++import { currentEdielCapabilityFingerprint } from './capabilityFingerprint'
++import { validateRouteDeclaredApplicationReference } from './core/applicationReferenceResolver'
++import { processActorRole } from './core/marketRole'
++import { assertEdielSmtpReadiness } from './mailReadiness'
++import { routeScopeForProcess } from './routeMatrix'
++import { resolveOutboundRecipientCertificate } from './security/outboundRecipientCertificate'
++
++const hash = z.string().regex(/^[a-f0-9]{64}$/)
++const edielId = z.string().regex(/^\d{5}$/)
++const target = z.object({
++  company: z.uuid(), actor: z.uuid(), owner: z.uuid(), registry: z.uuid(), setting: z.uuid(), approver: z.uuid(),
++  sender: edielId, receiver: edielId, address: z.string().min(1), subaddress: z.string().nullable(),
++  family: z.enum(['PRODAT', 'UTILTS']), role: z.enum(['supplier', 'esco']),
++  application: z.string().nullable(), code: z.string().nullable(), codes: z.array(z.string()).min(1),
++  receiverScopes: z.record(z.uuid(), hash).nullable(), prepared: z.uuid().nullable(), source: hash, live: z.boolean(),
++})
++type Target = z.infer<typeof target>
++type Scope = { actorUserId: string; companyId: string } | { actorUserId: null; companyId: string | null }
++
++function projection(row: Target) {
++  // Bara nya, generiska leverantörsvägar får en uttrycklig Z03-profil.
++  // Ändra aldrig en befintlig kod, eller nätägarens fält 311 för UTILTS.
++  const meter = row.family === 'UTILTS'
++  const firstSwitch = !row.prepared && row.role === 'supplier' && row.codes.includes('Z03')
++  if (!meter && !firstSwitch && row.code === null && row.codes.length !== 1) return null
++  const code = row.code ?? (meter ? 'E73' : firstSwitch ? 'Z03' : row.codes[0])
++  if (!row.codes.includes(code)) return null
++  let application = row.application
++  if (meter) {
++    if (code !== 'E73' || row.subaddress || !row.receiverScopes || Object.keys(row.receiverScopes).length) return null
++  } else {
++    const policy = validateRouteDeclaredApplicationReference({
++      messageFamily: row.family, businessCode: code, routeProfile: { applicationReference: application },
++    })
++    if (!policy.ok) return null
++    application = policy.policyApplicationReference
++  }
++  if (application && processActorRole(application) !== (row.role === 'supplier' ? 'supplier' : 'energy_service_company')) return null
++  const process = { messageFamily: row.family, messageCode: code }
++  const scope = routeScopeForProcess(process)
++  const ack = projectCanonicalAckMode(process)
++  if (!row.live) return { code, projection: { scope, ack, application } }
++  const { from, host, port } = assertEdielSmtpReadiness()
++  return { code, projection: { scope, ack, application, smtp: { from, host, port } } }
++}
++
++async function recipient(row: Target, code: string) {
++  // Använd samma kontroll av mottagare, giltighet, förtroende och
++  // reservcertifikat som vid sändning. Ingen klartextreserv för PRODAT.
++  if (!row.receiverScopes || !Object.keys(row.receiverScopes).length) return null
++  const found = await resolveOutboundRecipientCertificate({
++    companyId: row.company, environment: 'production', certificateEnvironment: 'production',
++    ownEdielId: row.sender, receiverEdielId: row.receiver, receiverSubaddress: row.subaddress, smtpTo: row.address,
++    messageFamily: row.family, businessCode: code, routeProfileId: row.prepared,
++  }).catch(() => null)
++  if (!found?.fingerprintSha256 || !row.receiverScopes[found.id] || found.ownerEdielId !== row.receiver) return null
++  return { id: found.id, fingerprint: found.fingerprintSha256 }
++}
++
++/** En superadmin kan förbereda sitt bolag. Bakgrundsjobbet får bara öppna
++ * vägar i drift. Databasen låser och omprövar hela originalet per väg. */
++export async function syncVerifiedGridOwnerRoutes(input: Scope & { timeMs?: number }) {
++  const deadline = Date.now() + (input.timeMs ?? 30_000)
++  const base = { p_actor_user_id: input.actorUserId, p_capability_fingerprint: currentEdielCapabilityFingerprint() }
++  const { data, error } = await supabaseService.rpc('ediel_verified_grid_owner_routes_v1', {
++    ...base, p_company_id: input.companyId, p_limit: 100,
++  })
++  if (error) throw error
++  const page = z.object({ targets: z.array(z.unknown()).max(100), total: z.int().nonnegative() }).parse(data)
++  if (page.total < page.targets.length) throw Error('ediel_verified_grid_owner_results_invalid')
++  const candidates = page.targets.map(item => target.safeParse(item).data)
++  const result = { opened: 0, prepared: 0, held: 0, failed: 0, remaining: page.total }
++  for (const [index, row] of candidates.entries()) {
++    if (Date.now() >= deadline) break
++    result.remaining--
++    if (!row || (input.companyId !== null && row.company !== input.companyId) ||
++      row.live !== (input.actorUserId === null) || (input.actorUserId && row.approver !== input.actorUserId)) {
++      result.failed++
++      continue
++    }
++    if (candidates.some(other => other !== row && other?.company === row.company &&
++      other.family === row.family && other.receiver === row.receiver)) {
++      result.held++
++      continue
++    }
++    try {
++      const plan = projection(row)
++      if (!plan) { result.held++; continue }
++      const cert = row.family === 'PRODAT' ? await recipient(row, plan.code) : null
++      if (row.family === 'PRODAT' && !cert) { result.held++; continue }
++      const checked = await supabaseService.rpc('ediel_open_verified_grid_owner_route_v1', {
++        ...base, p_company_id: row.company, p_candidate: page.targets[index], p_projection: plan.projection,
++        p_certificate_id: cert?.id ?? null, p_certificate_fingerprint: cert?.fingerprint ?? null,
++      })
++      const expected = row.live ? 'opened' : 'prepared'
++      if (checked.error) result.failed++
++      else if (checked.data?.status === 'held') result.held++
++      else if (checked.data?.status === expected && checked.data.companyId === row.company &&
++        z.uuid().safeParse(checked.data.routeProfileId).success) result[expected]++
++      else result.failed++
++    } catch {
++      // Ett fel hos en motpart ska inte hindra nästa bolag. Lämna aldrig
++      // certifikat, adresser eller kandidatens intyg i jobbets svar.
++      result.failed++
++    }
++  }
++  return result
++}
++
++type ReadinessStep = { ok: boolean; run_id?: string }
++type ReadinessChecks = {
++  ok: boolean
++  blankSubaddresses: { ok: boolean }
++  backfill: ReadinessStep
++  certificates: ReadinessStep & { external_certificate_lookup: { failed: number } }
++  routeProfiles: { errors: unknown[] }
++  autoSend: ReadinessStep
++}
++
++/** Sista steget i full körning. En spärrad profil är ett beslut för just den
++ * vägen. Fel i själva kontrollen gör däremot att hela körningen får vänta. */
++export async function finishVerifiedGridOwnerReadiness<T extends ReadinessChecks>(checks: T) {
++  const complete = [checks.backfill, checks.certificates, checks.autoSend]
++    .every(step => step.ok === true && z.uuid().safeParse(step.run_id).success)
++  if (!complete || checks.ok !== true || checks.blankSubaddresses.ok !== true ||
++    checks.certificates.external_certificate_lookup.failed !== 0 || checks.routeProfiles.errors.length !== 0) {
++    return { ...checks, ok: false, approvals: null, gridOwnerRoutes: null }
++  }
++  const { retryPendingProductionApprovals } = await import('./productionAttestation')
++  const approvals = await retryPendingProductionApprovals({ timeMs: 30_000 })
++  const gridOwnerRoutes = await syncVerifiedGridOwnerRoutes({ companyId: null, actorUserId: null })
++  return { ...checks, ok: approvals.failed === 0 && gridOwnerRoutes.failed === 0, approvals, gridOwnerRoutes }
++}

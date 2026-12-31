@@ -1,0 +1,112 @@
+diff --git a/__tests__/helpers/productionActivationDatabase.ts b/__tests__/helpers/productionActivationDatabase.ts
+index a9e5fba53c36ac8b74a6012a4c91ff40d7e0fdaa..4da7bca41c44e11b4b702f5ad607d7139a1b9df6 100644
+--- a/__tests__/helpers/productionActivationDatabase.ts
++++ b/__tests__/helpers/productionActivationDatabase.ts
+@@ -20,6 +20,32 @@ const routes = (company: string, setting: string, sender: string, rows: Array<[s
+   values ('${route}','${company}','${env === 'production' ? setting : uid(202)}','${route.replace(/^0{8}/, '00000001')}','${family} ${env} ${n}','${env}','edifact','${family}','${family}','${sender}',true,true,${env === 'production'},${env !== 'production'},'${env === 'production' ? 'shadow' : 'disabled'}',
+     '${family === 'PRODAT' ? 'smime' : 'none'}',true,${env === 'production' ? `'${MAILBOX}'` : 'null'},'selected_metering_point_grid_owner','resolve_from_selected_metering_point_grid_owner','smtp','{}')`).join(';')
+ 
++// Avsändarprofilen och nödpausen prövas mot var sin äldre schemafångst.
++// Dagens godkännandeflöde läser intyg även när inga har utfärdats. Ta med
++// läsdelen från 25.14 utan att ersätta det äldre beslutet eller dess spärrar.
++export async function installHistoricalAttestationReader(db: PGlite) {
++  const sql = topLevelStatements(readFileSync('supabase/migrations/20270120655001_production_attestation.sql', 'utf8'))
++  const statements = [
++    'CREATE TABLE gridex_ediel_readiness.production_attestations (',
++    'CREATE UNIQUE INDEX production_attestations_one_active_uidx ',
++    'CREATE INDEX production_attestations_company_idx ',
++    'ALTER TABLE gridex_ediel_readiness.production_attestations ENABLE ROW LEVEL SECURITY',
++    'ALTER TABLE gridex_ediel_readiness.production_attestations FORCE ROW LEVEL SECURITY',
++    'REVOKE ALL ON TABLE gridex_ediel_readiness.production_attestations ',
++    'CREATE FUNCTION gridex_ediel_readiness.has_production_role_v1(',
++    'CREATE FUNCTION gridex_ediel_readiness.attestable_identity_v1(',
++    'CREATE FUNCTION gridex_ediel_readiness.platform_proof_v1(',
++    'CREATE FUNCTION gridex_ediel_readiness.attestation_digest_v1(',
++    'CREATE FUNCTION public.ediel_production_attestation_view_v1(',
++    'DO $grants$',
++  ].map(prefix => {
++    const matches = sql.filter(statement => statement.startsWith(prefix))
++    if (matches.length !== 1) throw Error(`Förväntade en sats i intygsmigreringen för ${prefix}`)
++    return matches[0]
++  })
++  await db.exec(statements.join('\n'))
++}
++
+ export async function createProductionActivationDatabase(captureRef?: string): Promise<PGlite> {
+   const db = await createNewBusinessDatabase(captureRef)
+   await loadRetentionCatalogs(db)
+diff --git a/__tests__/r4456-emergency-pause.test.ts b/__tests__/r4456-emergency-pause.test.ts
+index 69af25ec72543dc971ea717b3815d52a9e34215a..8fd472e0eb64f1cf4f4d9d38a1aa28018a1acad3 100644
+--- a/__tests__/r4456-emergency-pause.test.ts
++++ b/__tests__/r4456-emergency-pause.test.ts
+@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
+ import { addProductionConstraints } from './helpers/r443ProductionForm'
+ import { isCaptured } from './helpers/forwardMigration'
+ import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+-import { AGENT_CLIENTS, BUILD, createProductionActivationDatabase, outboundMessage, prepareAgentClients, PRODAT_ROUTE } from './helpers/productionActivationDatabase'
++import { AGENT_CLIENTS, BUILD, createProductionActivationDatabase, installHistoricalAttestationReader, outboundMessage, prepareAgentClients, PRODAT_ROUTE } from './helpers/productionActivationDatabase'
+ import { APPROVER, GRIDEX, approve, register, seed, uid } from './helpers/newBusinessGateDatabase'
+ import { pgliteServiceClient } from './helpers/pgliteServiceClient'
+ 
+@@ -48,8 +48,10 @@ beforeAll(async () => {
+   // Den privata upplåsningsfunktionen saknas i schemaexporten. Prova
+   // alla tre byten tillsammans även efter att de publika är fångade.
+   const migration = '20270120545200_resume_paused_business.sql'
+-  db = await createProductionActivationDatabase(isCaptured(migration) ? '36336ff53cc281bc7ac855c88347a65c31b929c2' : undefined)
++  const capture = isCaptured(migration) ? '36336ff53cc281bc7ac855c88347a65c31b929c2' : undefined
++  db = await createProductionActivationDatabase(capture)
+   io.db = db
++  if (capture) await installHistoricalAttestationReader(db)
+   await prepareAgentClients(db)
+   await db.exec(addProductionConstraints(false))
+   await db.exec(readFileSync('supabase/migrations/' + migration, 'utf8'))
+diff --git a/__tests__/r4456-sender-profile-approval.test.ts b/__tests__/r4456-sender-profile-approval.test.ts
+index 4f68689071bfa803d315676d75c64f71221e7212..5a548ad9394c1d20f72363698a0099f5844bef03 100644
+--- a/__tests__/r4456-sender-profile-approval.test.ts
++++ b/__tests__/r4456-sender-profile-approval.test.ts
+@@ -3,7 +3,7 @@
+ import { readFileSync } from 'node:fs'
+ import type { PGlite } from '@electric-sql/pglite'
+ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+-import { AGENT_CLIENTS, BUILD, createProductionActivationDatabase, prepareAgentClients } from './helpers/productionActivationDatabase'
++import { AGENT_CLIENTS, BUILD, createProductionActivationDatabase, installHistoricalAttestationReader, prepareAgentClients } from './helpers/productionActivationDatabase'
+ import { APPROVER, GRIDEX, PLATFORM_ADMIN, SHARED_ADDRESS, approve, refusal, register, seed } from './helpers/newBusinessGateDatabase'
+ import { isCaptured } from './helpers/forwardMigration'
+ import { pgliteServiceClient } from './helpers/pgliteServiceClient'
+@@ -72,7 +72,9 @@ beforeAll(async () => {
+   io.user = APPROVER
+   const migration = '20270120632001_sender_profile_approval.sql'
+   // Behåll föregående databasbild för provet av ett redan godkänt bolag även efter nästa schemaexport.
+-  db = io.db = await createProductionActivationDatabase(isCaptured(migration) ? '1a85496961ed452d0c0a0f017aa02029b8a6d62a' : undefined)
++  const capture = isCaptured(migration) ? '1a85496961ed452d0c0a0f017aa02029b8a6d62a' : undefined
++  db = io.db = await createProductionActivationDatabase(capture)
++  if (capture) await installHistoricalAttestationReader(db)
+   await prepareAgentClients(db)
+   for (const company of [GRIDEX, A.company, B.company]) {
+     const terms = { termsText: 'Syntetiska mottagningsvillkor', priceModel: { model: 'synthetic' }, validFrom: '2026-01-01', noticeScope: 'none' }
+@@ -135,6 +137,25 @@ it('kräver en ny prövning med samma villkor och ett eget klick för det tidiga
+   expect(await decisions(A)).toHaveLength(2)
+ })
+ 
++it('låter tjänsten läsa intyg enbart via den skyddade funktionen', async () => {
++  const { rows } = await db.query(`select rolname from pg_roles where rolname in ('anon','authenticated','service_role') and (
++    has_function_privilege(rolname,'public.ediel_production_attestation_view_v1(uuid,uuid)','execute') <> (rolname='service_role')
++    or has_table_privilege(rolname,'gridex_ediel_readiness.production_attestations','select,insert,update,delete'))`)
++  expect(rows).toEqual([])
++})
++
++it('stoppar ett PRODAT-beslut när bolaget har ett väntande UTILTS-intyg utan rätt brevlåda', async ({ onTestFinished }) => {
++  const priorSender = process.env.EDIEL_SMTP_FROM
++  onTestFinished(() => { vi.stubEnv('EDIEL_SMTP_FROM', priorSender) })
++  vi.stubEnv('EDIEL_SMTP_FROM', 'annan@example.invalid')
++  await db.query(`insert into gridex_ediel_readiness.production_attestations
++      (company_id,actor_role,message_family,attested_by,identity)
++    values ($1,'supplier','UTILTS',$2,jsonb_build_object('legalEdielId',$3::text,'approvalFormVersion',2))`, [B.company, APPROVER, B.ediel])
++  expect(await press(B)).toMatchObject({ status: 'blocked', message: expect.stringContaining('Kontrollera SMTP-kontot') })
++  expect(await decisions(B)).toEqual([])
++  expect(await opened()).toEqual([])
++})
++
+ it('ett fel när profilens bevis sparas rullar tillbaka även bolagsbeslutet', async () => {
+   await db.exec(`create function pg_temp.stop() returns trigger language plpgsql as $$begin raise exception 'test_proof_write'; end$$;
+     create trigger stop before insert on ediel_production_send_approvals for each row execute function pg_temp.stop()`)

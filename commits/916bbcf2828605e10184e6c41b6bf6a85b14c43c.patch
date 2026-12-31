@@ -1,0 +1,67 @@
+diff --git a/__tests__/ediel-p12-registration-scope.test.ts b/__tests__/ediel-p12-registration-scope.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bfc9b040c8b0513fca7cd015bee1d6bf688af9ae
+--- /dev/null
++++ b/__tests__/ediel-p12-registration-scope.test.ts
+@@ -0,0 +1,29 @@
++import { renderToStaticMarkup } from 'react-dom/server'
++import { expect, it, vi } from 'vitest'
++import Certificates from '@/app/admin/ediel/certificates/page'
++
++const io = vi.hoisted(() => ({ from:vi.fn() }))
++vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
++vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: async () => ({ userId:'admin' }) }))
++vi.mock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: async () => ({ companyId:'company' }) }))
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from:io.from } }))
++
++it('förklarar kravet för P12 via miljövariabler och visar befintliga bolagsbundna certifikat', async () => {
++  const data = ['tenant_owned','route_specific'].map(scope => ({
++    id:scope, company_id:'company', scope, environment:'test', usage:'inbound_private',
++    display_name:'Befintligt ' + scope, status:'active', p12_secret_reference:'env:SYNTHETIC_P12',
++  }))
++  io.from.mockImplementation((table:string) => {
++    if (table==='companies') return { select:() => ({data:[{id:'company',name:'Testbolaget'}]}) }
++    expect(table).toBe('ediel_certificates')
++    const query = { select:()=>query, not:()=>query, order:()=>query, limit:()=>query, or:()=>({data}) }
++    return query
++  })
++  const html = renderToStaticMarkup(await Certificates({ searchParams: Promise.resolve({
++    certStatus:'error', certMessage:'Bolagsbundna P12-certifikat kräver en verifierad bolagskoppling.',
++  }) }))
++  expect(html).toContain('P12 via miljövariabler kan bara registreras för delad användning här.')
++  expect(html).toContain('Ingen registrering gjordes. Den här sidan kan inte verifiera bolagskopplingen.')
++  expect(html).toContain('Testbolaget')
++  for (const row of data) expect(html).toContain(row.display_name)
++})
+diff --git a/app/admin/ediel/certificates/page.tsx b/app/admin/ediel/certificates/page.tsx
+index 30eaa1af915292398e67ff20962721f555e21170..8d4ec7ded0066c6a63f6afb4ec8c6cd045c6528a 100644
+--- a/app/admin/ediel/certificates/page.tsx
++++ b/app/admin/ediel/certificates/page.tsx
+@@ -166,6 +166,7 @@ function certificateLabel(value: string) {
+ }
+ 
+ const certificateErrors = new Map([
++  ['Bolagsbundna P12-certifikat kräver en verifierad bolagskoppling.', 'Ingen registrering gjordes. Den här sidan kan inte verifiera bolagskopplingen. Registrera aldrig ett bolagscertifikat som delat.'],
+   ['P12-certifikatet gäller inte för den angivna brevlådan.', 'Ange exakt den tekniska e-postadressen som finns i P12-certifikatet.'],
+   ['Ange endast två olika hänvisningar till P12 och lösenord.', 'Ange olika hänvisningar till P12 och lösenord. Lämna fältet för separat nyckel tomt.'],
+   ['Ange certifikatets ägare och den tekniska brevlådans e-postadress.', 'Fyll i ägarens Ediel-ID och den tekniska brevlådans e-postadress.'],
+@@ -314,7 +315,9 @@ export default async function EdielCertificatesPage({
+             action={importEdielP12CertificateAction}
+             className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4"
+           >
+-            <p className="text-sm text-slate-700 md:col-span-2 xl:col-span-4">
++            <p id="p12-scope" className="text-sm text-slate-700 md:col-span-2 xl:col-span-4">
++              P12 via miljövariabler kan bara registreras för delad användning här.
++              Bolagets egna certifikat och certifikat för en viss sändningsväg kräver en verifierad bolagskoppling.
+               För en delad P12 anger du certifikatets ägare, brevlådans adress och två
+               nya hänvisningar till miljövariabler. Lämna fil och PIN tomma. Välj
+               Generellt för alla meddelandetyper. Jämför SHA-256 med originalet innan
+@@ -330,7 +333,7 @@ export default async function EdielCertificatesPage({
+               placeholder="Mailbox/e-post"
+               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+             />
+-            <select aria-label="Omfattning"
++            <select aria-label="Omfattning" aria-describedby="p12-scope"
+               name="scope"
+               defaultValue="platform_shared"
+               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"

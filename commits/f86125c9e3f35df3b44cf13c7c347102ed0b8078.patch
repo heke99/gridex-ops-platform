@@ -1,0 +1,107 @@
+diff --git a/__tests__/ediel-grid-owner-utilts-profile.test.ts b/__tests__/ediel-grid-owner-utilts-profile.test.ts
+index 9ab963df462528a9f26e37b4520e3c8de11c0c05..6432a56c8680471726eb8f2a1ef01cda6b7ed42e 100644
+--- a/__tests__/ediel-grid-owner-utilts-profile.test.ts
++++ b/__tests__/ediel-grid-owner-utilts-profile.test.ts
+@@ -1,4 +1,4 @@
+-import { beforeEach, describe, expect, it, vi } from 'vitest'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+ import { approveRouteProfileForProduction, evaluateRouteProfileProductionReadiness } from '@/lib/ediel/routeProfileProductionReadiness'
+ import { materializeCompanyGridOwnerRoute, materializePlatformActorRoute } from '@/lib/ediel/routeMaterializer'
+ 
+@@ -66,7 +66,11 @@ function storage(table: string) {
+   return query
+ }
+ 
++afterEach(() => vi.unstubAllEnvs())
+ beforeEach(() => {
++  vi.stubEnv('EDIEL_SMTP_USER', 'sender@example.invalid')
++  vi.stubEnv('EDIEL_SMTP_FROM', 'sender@example.invalid')
++  vi.stubEnv('EDIEL_SMTP_PASS', 'syntetiskt')
+   vi.clearAllMocks()
+   writes = []
+   const receiver = '99002'
+@@ -140,6 +144,12 @@ describe('Nätägarens UTILTS-profil i produktion', () => {
+     expect(io.actor).toHaveBeenCalledWith('production', company, role, 'UTILTS')
+   })
+ 
++  it('lämnar profilen stängd vid fel SMTP-konto', async () => {
++    vi.stubEnv('EDIEL_SMTP_USER', 'other@example.invalid')
++    expect(await open()).toMatchObject({ ready: false, blockers: [{ code: 'missing_production_transport' }] })
++    expect(writes).toEqual([])
++  })
++
+   it('godkänner aldrig en inaktuell version och försöker inte igen på en version som användaren inte har sett', async () => {
+     io.dispatch.mockImplementation(async () => {
+       tables.ediel_route_profiles.route_version = 6
+diff --git a/__tests__/ediel-scheduled-cron-auth.test.ts b/__tests__/ediel-scheduled-cron-auth.test.ts
+index d13490bf21678d5fb31545c1e3213aaa5ff61dde..1c91340c11bc3bbca031d964666bf370be07f5c9 100644
+--- a/__tests__/ediel-scheduled-cron-auth.test.ts
++++ b/__tests__/ediel-scheduled-cron-auth.test.ts
+@@ -53,10 +53,29 @@ async function expectAccepted(route: Route, method: Method, headers: Record<stri
+ beforeEach(() => {
+   for (const name of ['CRON_SECRET', 'EDIEL_INBOUND_CRON_SECRET', 'EDIEL_ACTOR_READINESS_CRON_SECRET']) vi.stubEnv(name, undefined)
+   for (const engine of Object.values(engines)) engine.mockReset().mockResolvedValue({ ok: true, synthetic: true })
++  engines.routes.mockResolvedValue({ checked: 0, ready: 0, blocked: 0, errors: [] })
++  engines.recovery.mockResolvedValue({ ok: true, failed: 0 })
++  engines.certificates.mockResolvedValue({ ok: true, external_certificate_lookup: { failed: 0 } })
+   automationActor.resolve.mockReset().mockResolvedValue(syntheticActorId)
+ })
+ afterEach(() => vi.unstubAllEnvs())
+ 
++it.each(['full', 'certificates'])('avbryter %s när certifikatjobbet har misslyckats', async mode => {
++  vi.stubEnv('CRON_SECRET', schedulerSecret)
++  engines.recovery.mockResolvedValueOnce({ ok: false, failed: 1 })
++  const response = await call(routes[1], 'GET', { authorization: `Bearer ${schedulerSecret}` }, `mode=${mode}`)
++  expect(response.status).toBe(503)
++  expect(engines.full).not.toHaveBeenCalled()
++  expect(engines.certificates).not.toHaveBeenCalled()
++})
++
++it('visar katalogfel även när uppdateringen av lagrade certifikat gick igenom', async () => {
++  vi.stubEnv('CRON_SECRET', schedulerSecret)
++  engines.certificates.mockResolvedValueOnce({ ok: true, external_certificate_lookup: { failed: 1 } })
++  const response = await call(routes[1], 'POST', { authorization: `Bearer ${schedulerSecret}` }, 'mode=certificates')
++  expect(response.status).toBe(503)
++})
++
+ it('rapporterar en ofullständig nattkontroll som ett misslyckat jobb', async () => {
+   vi.stubEnv('CRON_SECRET', schedulerSecret)
+   engines.full.mockResolvedValueOnce({ ok: false })
+diff --git a/app/api/cron/ediel/actor-readiness/route.ts b/app/api/cron/ediel/actor-readiness/route.ts
+index 5532b4d751d7fac07f033558eb59629b7f46fa7e..c4c6020c61acc657a7a16c3dd44219cfdeed9171 100644
+--- a/app/api/cron/ediel/actor-readiness/route.ts
++++ b/app/api/cron/ediel/actor-readiness/route.ts
+@@ -57,6 +57,9 @@ export async function POST(request: NextRequest) {
+           .then((module) => module.runScheduledCertificateRefreshRecovery({ limit: 50 }))
+       : null
+ 
++    if ((mode === 'full' || mode === 'certificates') && (certificateRecovery?.ok !== true || certificateRecovery.failed !== 0)) {
++      return NextResponse.json({ ok: false, mode, code: 'certificate_recovery_incomplete' }, { status: 503 })
++    }
+     const readinessResult = mode === 'certificates'
+       ? await operations.refreshActorCertificateStatuses('certificate_refresh')
+       : mode === 'apply'
+@@ -68,7 +71,9 @@ export async function POST(request: NextRequest) {
+     const ok = mode === 'route_profiles'
+       ? 'errors' in readinessResult && Array.isArray(readinessResult.errors) && readinessResult.errors.length === 0
+       : 'ok' in readinessResult && readinessResult.ok === true
+-    if (!ok) return NextResponse.json({ ok: false, mode, code: 'actor_readiness_incomplete' }, { status: 503 })
++    const lookup = 'external_certificate_lookup' in readinessResult ? readinessResult.external_certificate_lookup : null
++    const lookupOk = mode !== 'certificates' || (lookup && typeof lookup === 'object' && 'failed' in lookup && lookup.failed === 0)
++    if (!ok || !lookupOk) return NextResponse.json({ ok: false, mode, code: 'actor_readiness_incomplete' }, { status: 503 })
+     return NextResponse.json({
+       ok,
+       mode,
+diff --git a/app/api/internal/tenant-provisioning/cron/route.ts b/app/api/internal/tenant-provisioning/cron/route.ts
+index 9e5983874903836ac1d7412d615763851f168f81..961c9a09908f25e364d3074db485320be7dbb756 100644
+--- a/app/api/internal/tenant-provisioning/cron/route.ts
++++ b/app/api/internal/tenant-provisioning/cron/route.ts
+@@ -49,7 +49,7 @@ async function run(request: NextRequest) {
+       console.error('[tenant-provisioning-cron] verified routes could not be checked')
+       return null
+     })
+-    const ok = productionApprovals?.failed === 0 && verifiedGridOwnerRoutes?.failed === 0
++    const ok = result.failed === 0 && productionApprovals?.failed === 0 && verifiedGridOwnerRoutes?.failed === 0
+     return NextResponse.json({ ok, result, productionApprovals, verifiedGridOwnerRoutes }, { status: ok ? 200 : 503 })
+   } catch (error) {
+     const traceId = randomUUID()

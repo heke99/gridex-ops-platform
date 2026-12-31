@@ -1,0 +1,1239 @@
+diff --git a/__tests__/inbound-review-manual-inbound-retry.test.ts b/__tests__/inbound-review-manual-inbound-retry.test.ts
+index 95cf9cd3eaae2ac9cdd5c86ae1910ff2c1e1f747..286613e1fc6e1f6f8183dbd7a5aeedfa9c0125f9 100644
+--- a/__tests__/inbound-review-manual-inbound-retry.test.ts
++++ b/__tests__/inbound-review-manual-inbound-retry.test.ts
+@@ -70,7 +70,16 @@ vi.mock('@/lib/supabase/service', () => {
+   }
+   return { supabaseService: {
+     from: (table: string) => new Query(table),
+-    rpc: async (name: string) => {
++    rpc: async (name: string, args: Row) => {
++      if (name === 'gridex_finish_manual_mailbox_v1') {
++        const row = io.tables.manual_communication_mailboxes.find(item =>
++          item.id === args.p_mailbox_id && item.locked_by === args.p_worker_id && item.locked_at != null &&
++          item.is_active === true && item.is_verified === true && isDeepStrictEqual(item.metadata, args.p_expected_metadata))
++        if (!row) return { data: false, error: null }
++        Object.assign(row, { metadata: args.p_metadata, locked_at: null, locked_by: null, last_error: args.p_error_message })
++        if (args.p_ok) row.last_successful_poll_at = new Date().toISOString()
++        return { data: true, error: null }
++      }
+       if (name !== 'gridex_manual_inbound_source_retired_v1') throw new Error('Unexpected RPC: ' + name)
+       return { data: false, error: null }
+     },
+diff --git a/__tests__/manual-imap-checkpoint-sql.test.ts b/__tests__/manual-imap-checkpoint-sql.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d58135cf27488ce4bd61975261bfae580fbc4edb
+--- /dev/null
++++ b/__tests__/manual-imap-checkpoint-sql.test.ts
+@@ -0,0 +1,185 @@
++import { readFileSync } from 'node:fs'
++import { PGlite } from '@electric-sql/pglite'
++import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
++
++const mailbox = '00000000-0000-4000-8000-000000000001'
++const worker = 'manual-inbound:00000000-0000-4000-8000-000000000002'
++const rpc = 'public.gridex_finish_manual_mailbox_v1'
++const initial = '{"version":1,"config":{"folder":"Inbox"}}'
++const next = '{"version":1,"config":{"folder":"Inbox"},"message_attempts":{}}'
++const db = new PGlite()
++
++beforeAll(async () => {
++  await db.exec(`
++    CREATE ROLE anon;
++    CREATE ROLE authenticated;
++    CREATE ROLE service_role BYPASSRLS;
++    CREATE ROLE unrelated;
++    ALTER DEFAULT PRIVILEGES GRANT EXECUTE ON FUNCTIONS TO anon, authenticated;
++    CREATE TABLE public.manual_communication_mailboxes (
++      id uuid PRIMARY KEY, company_id uuid, environment text NOT NULL,
++      is_active boolean NOT NULL DEFAULT true, is_verified boolean NOT NULL DEFAULT true,
++      locked_at timestamptz, locked_by text, metadata jsonb NOT NULL,
++      updated_at timestamptz NOT NULL DEFAULT '2025-01-01Z',
++      last_polled_at timestamptz NOT NULL DEFAULT '2025-01-02Z',
++      last_successful_poll_at timestamptz DEFAULT '2025-01-01Z', last_error text DEFAULT 'earlier'
++    );
++    ALTER TABLE public.manual_communication_mailboxes ENABLE ROW LEVEL SECURITY;
++    GRANT SELECT, UPDATE ON public.manual_communication_mailboxes TO service_role;
++  `)
++  await db.exec(readFileSync('supabase/migrations/20270120679159_manual_imap_checkpoint.sql', 'utf8'))
++})
++afterAll(async () => db.close())
++
++beforeEach(async () => {
++  await db.exec('RESET ROLE; DELETE FROM public.manual_communication_mailboxes;')
++  // A poll run shares its worker ID across companies, including platform mailboxes.
++  await db.query(`
++    INSERT INTO public.manual_communication_mailboxes
++      (id, company_id, environment, locked_at, locked_by, metadata)
++    VALUES
++      ($1, '10000000-0000-4000-8000-000000000001', 'production', now(), $2, $3),
++      ('00000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000002', 'test', now(), $2, $3),
++      ('00000000-0000-4000-8000-000000000004', NULL, 'production', now(), $2, $3)
++  `, [mailbox, worker, initial])
++  await db.exec('SET ROLE service_role')
++})
++
++async function rows() {
++  const snapshot = await db.query<{ doc: Record<string, unknown> }>(
++    'SELECT to_jsonb(m) AS doc FROM public.manual_communication_mailboxes m ORDER BY id',
++  )
++  return snapshot.rows.map(row => row.doc)
++}
++
++type Input = {
++  id: string | null
++  owner: string | null
++  ok: boolean | null
++  error: string | null
++  metadata: string | null
++  expected: string | null
++}
++async function finish(options: Partial<Input> = {}) {
++  const { id, owner, ok, error, metadata, expected } = {
++    id: mailbox, owner: worker, ok: true, error: null, metadata: next, expected: initial, ...options,
++  }
++  const answer = await db.query<{ saved: boolean }>(
++    `SELECT ${rpc}(p_mailbox_id => $1, p_worker_id => $2, p_ok => $3,
++      p_error_message => $4, p_metadata => $5, p_expected_metadata => $6) AS saved`,
++    [id, owner, ok, error, metadata, expected],
++  )
++  return answer.rows[0].saved
++}
++
++function checkpoint(cursor: number) {
++  const scope = { uid_validity: '1700000000', mailbox_fingerprint: 'a'.repeat(64) }
++  const at = '2026-03-15T12:23:34.567Z'
++  return JSON.stringify({
++    config: { folder: 'Förfrågningar', keep: true },
++    manual_imap_scan: { version: 1, last_scanned_uid: cursor, ...scope },
++    message_attempts: Object.fromEntries(Array.from({ length: 500 }, (_, i) => {
++      const uid = i + 1
++      return [`uid:${scope.mailbox_fingerprint}:${scope.uid_validity}:${uid}`, {
++        ...scope, uid, attempts: i === 499 ? 1 : 3, last_attempt_at: at,
++        ...(i < 499 ? { dead_lettered_at: at } : {}),
++      }]
++    })),
++  })
++}
++
++describe('manual IMAP checkpoint RPC', () => {
++  it('only lets the service role invoke it and uses invoker privileges', async () => {
++    const signature = rpc + '(uuid,text,boolean,text,jsonb,jsonb)'
++    const { rows: permissions } = await db.query(
++      'SELECT prosecdef, proconfig, has_function_privilege(current_user, oid, \'EXECUTE\') AS allowed FROM pg_proc WHERE oid=$1::regprocedure',
++      [signature],
++    )
++    expect(permissions).toEqual([{ prosecdef: false, proconfig: ['search_path=pg_catalog'], allowed: true }])
++    const before = await rows()
++    for (const role of ['anon', 'authenticated', 'unrelated']) {
++      await db.exec('SET ROLE ' + role)
++      await expect(finish()).rejects.toMatchObject({ code: '42501', message: expect.stringContaining('permission denied for function') })
++    }
++    await db.exec('RESET ROLE')
++    expect(await finish()).toBe(false)
++    expect(await rows()).toEqual(before)
++  })
++
++  it('persists 500 records with a full comparison and ignores a late duplicate finish', async () => {
++    const expected = checkpoint(500), metadata = checkpoint(501)
++    expect(expected.length).toBeGreaterThan(100_000)
++    await db.query('UPDATE public.manual_communication_mailboxes SET metadata=$1', [expected])
++    const [original, ...other] = await rows()
++    expect(await finish({ expected, metadata, error: 'ignored on success' })).toBe(true)
++    const [saved, ...untouched] = await rows()
++    expect(saved).toEqual({
++      ...original, metadata: JSON.parse(metadata), locked_at: null, locked_by: null, last_error: null,
++      updated_at: expect.any(String), last_successful_poll_at: saved.updated_at,
++    })
++    expect(saved.updated_at).not.toBe(original.updated_at)
++    expect(untouched).toEqual(other)
++    expect(await finish({ expected: metadata, metadata: expected, ok: false })).toBe(false)
++    expect(await rows()).toEqual([saved, ...other])
++  })
++
++  it('compares all nested values even with equal document sizes and UID counts', async () => {
++    const expected = checkpoint(500)
++    const changed = expected.replace('"uid":500,"attempts":1', '"uid":500,"attempts":2')
++    expect(changed).not.toBe(expected)
++    await db.query('UPDATE public.manual_communication_mailboxes SET metadata=$1 WHERE id=$2', [changed, mailbox])
++    const before = await rows()
++    expect(await finish({ expected, metadata: checkpoint(501) })).toBe(false)
++    expect(await rows()).toEqual(before)
++  })
++
++  it.each([
++    ['lost lock', 'locked_by = NULL'],
++    ['replacement worker', "locked_by = 'someone-else'"],
++    ['missing lease timestamp', 'locked_at = NULL'],
++    ['disabled', 'is_active = false'],
++    ['no longer verified', 'is_verified = false'],
++    ['concurrent edit', "metadata = metadata || '{\"manual\":true}'"],
++  ])('does not alter or unlock a mailbox after %s', async (_title, assignment) => {
++    await db.query('UPDATE public.manual_communication_mailboxes SET ' + assignment + ' WHERE id=$1', [mailbox])
++    const before = await rows()
++    expect(await finish({ ok: false, error: 'late error' })).toBe(false)
++    expect(await rows()).toEqual(before)
++  })
++
++  it('does not save malformed input or a blank lease even when it matches', async () => {
++    const before = await rows()
++    const invalid: Partial<Input>[] = [
++      { id: null }, { id: '00000000-0000-4000-8000-000000000099' }, { owner: null }, { ok: null },
++      { metadata: null }, { metadata: 'null' }, { metadata: '[]' }, { expected: null }, { expected: '{}' },
++    ]
++    for (const input of invalid) expect(await finish(input)).toBe(false)
++    expect(await rows()).toEqual(before)
++    await db.query('UPDATE public.manual_communication_mailboxes SET locked_by=$1 WHERE id=$2', [' \t', mailbox])
++    const blank = await rows()
++    expect(await finish({ owner: ' \t' })).toBe(false)
++    expect(await rows()).toEqual(blank)
++    for (const expected of ['null', '[]']) {
++      await db.query('UPDATE public.manual_communication_mailboxes SET locked_by=$1, metadata=$2 WHERE id=$3', [worker, expected, mailbox])
++      const malformed = await rows()
++      expect(await finish({ expected })).toBe(false)
++      expect(await rows()).toEqual(malformed)
++    }
++  })
++
++  it.each([
++    ['failed\r\n\n' + 'x'.repeat(400), 'failed ' + 'x'.repeat(293)],
++    [null, 'earlier'],
++    ['', 'earlier'],
++  ])('preserves prior successful time and saves a bounded failure on the test mailbox (%#)', async (error, lastError) => {
++    const [first, test, shared] = await rows()
++    expect(await finish({
++      id: test.id as string, ok: false, error, expected: '{"config":{"folder":"Inbox"},"version":1}',
++    })).toBe(true)
++    const after = await rows()
++    expect(after).toEqual([first, {
++      ...test, last_error: lastError, locked_at: null, locked_by: null, updated_at: expect.any(String), metadata: JSON.parse(next),
++    }, shared])
++    expect(after[1].updated_at).not.toBe(test.updated_at)
++  })
++})
+diff --git a/__tests__/manual-inbound-retired-source-retry.test.ts b/__tests__/manual-inbound-retired-source-retry.test.ts
+index 8cf177e006b157681e90a46e4325852c9fcd04ef..15de1917951c6c90f9855f21f5f03f626380abb8 100644
+--- a/__tests__/manual-inbound-retired-source-retry.test.ts
++++ b/__tests__/manual-inbound-retired-source-retry.test.ts
+@@ -59,7 +59,19 @@ class Query {
+   maybeSingle() { const result = this.run(); return Promise.resolve({ ...result, data: result.data[0] ?? null }) }
+   then(resolve: (result: unknown) => unknown, reject?: (error: unknown) => unknown) { return Promise.resolve().then(() => this.run()).then(resolve, reject) }
+ }
+-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => new Query(table), rpc: io.rpc } }))
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
++  from: (table: string) => new Query(table),
++  async rpc(name: string, args: Row) {
++    if (name !== 'gridex_finish_manual_mailbox_v1') return io.rpc(name, args)
++    const row = io.tables.manual_communication_mailboxes.find(item =>
++      item.id === args.p_mailbox_id && item.locked_by === args.p_worker_id && item.locked_at != null &&
++      item.is_active === true && item.is_verified === true && isDeepStrictEqual(item.metadata, args.p_expected_metadata))
++    if (!row) return { data: false, error: null }
++    Object.assign(row, { metadata: args.p_metadata, locked_at: null, locked_by: null, last_error: args.p_error_message })
++    if (args.p_ok) row.last_successful_poll_at = new Date().toISOString()
++    return { data: true, error: null }
++  },
++} }))
+ vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
+ vi.mock('@/lib/inbound-mail/manualInboundCorrelation', () => ({ resolveManualInboundCorrelation: io.correlation }))
+ vi.mock('@/lib/customer-operations/manualFacilityResponseParser', () => ({
+diff --git a/__tests__/manual-mailbox-imap-protocol.test.ts b/__tests__/manual-mailbox-imap-protocol.test.ts
+index 12f6b14c446cff3ad87297f6c5a81453a2ed0cc2..fac8d8b6cc1f125142b9baed3020f06e248e77e0 100644
+--- a/__tests__/manual-mailbox-imap-protocol.test.ts
++++ b/__tests__/manual-mailbox-imap-protocol.test.ts
+@@ -61,6 +61,15 @@ class MailboxQuery {
+ }
+ 
+ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
++  async rpc(name: string, args: Row) {
++    if (name !== 'gridex_finish_manual_mailbox_v1') throw new Error('Unexpected RPC: ' + name)
++    const row = fixture.mailbox
++    if (row.id !== args.p_mailbox_id || row.locked_by !== args.p_worker_id || row.locked_at == null ||
++      !row.is_active || !row.is_verified || !isDeepStrictEqual(row.metadata, args.p_expected_metadata)) return { data: false, error: null }
++    Object.assign(row, { metadata: args.p_metadata, locked_at: null, locked_by: null, last_error: args.p_error_message })
++    if (args.p_ok) row.last_successful_poll_at = new Date().toISOString()
++    return { data: true, error: null }
++  },
+   from(table: string) {
+     if (table !== 'manual_communication_mailboxes') throw new Error(`Unexpected test table: ${table}`)
+     return new MailboxQuery()
+diff --git a/__tests__/manual-mailbox-poll-scheduling.test.ts b/__tests__/manual-mailbox-poll-scheduling.test.ts
+index 58a0fb7016efbd1dd637278bca9ffc4a8a375e02..46d330cc9f9aab70aae3aca9f4b7db4a096cbf06 100644
+--- a/__tests__/manual-mailbox-poll-scheduling.test.ts
++++ b/__tests__/manual-mailbox-poll-scheduling.test.ts
+@@ -1,5 +1,6 @@
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+ import { isDeepStrictEqual } from 'node:util'
++import { PostgrestClient } from '@supabase/postgrest-js'
+ 
+ type Row = Record<string, unknown>
+ const io = vi.hoisted(() => ({
+@@ -7,6 +8,7 @@ const io = vi.hoisted(() => ({
+   mailboxes: [] as Row[],
+   messages: [] as Row[],
+   trace: [] as string[],
++  terminalEvidenceAtSeen: [] as number[],
+   connectedHosts: [] as string[],
+   elapsed: 0,
+   uidValidity: BigInt(1),
+@@ -15,6 +17,7 @@ const io = vi.hoisted(() => ({
+   afterUnseen: undefined as (() => void) | undefined,
+   beforeClaim: undefined as (() => void) | undefined,
+   finishFailures: 0,
++  finish: vi.fn(),
+   generatorActive: false,
+   connectDelay: undefined as ((host: string) => Promise<void> | undefined) | undefined,
+   clients: [] as Array<{ emit(event: string, error: Error): boolean }>,
+@@ -23,13 +26,14 @@ const io = vi.hoisted(() => ({
+ }))
+ 
+ vi.mock('@/lib/supabase/service', () => ({
+-  supabaseService: { from: (table: string) => {
++  supabaseService: { rpc: io.finish, from: (table: string) => {
+     if (table !== 'manual_communication_mailboxes') throw new Error(`Unexpected table: ${table}`)
+     const filters: Array<(row: Row) => boolean> = []
+     let patch: Row | undefined
+     const query = {
+       select() { return query },
+       eq(key: string, value: unknown) {
++        if (key === 'metadata') throw new Error('manual mailbox metadata must never be in a URL')
+         filters.push(row => typeof row[key] === 'object' && typeof value === 'string'
+           ? isDeepStrictEqual(row[key], JSON.parse(value)) : row[key] === value)
+         return query
+@@ -43,10 +47,7 @@ vi.mock('@/lib/supabase/service', () => ({
+       },
+       update(value: Row) { patch = value; if (typeof value.locked_by === 'string') io.beforeClaim?.(); return query },
+       async maybeSingle() {
+-        if (patch?.metadata && patch.locked_by === null && io.finishFailures > 0) {
+-          io.finishFailures--
+-          return { data: null, error: new Error('synthetic checkpoint database failure') }
+-        }
++        if (patch?.metadata) throw new Error('checkpoint requires the atomic RPC')
+         const rows = run(); return { data: rows[0] ?? null, error: null }
+       },
+       then(resolve: (value: { data: Row[]; error: null }) => unknown) { return Promise.resolve({ data: run(), error: null }).then(resolve) },
+@@ -103,6 +104,9 @@ vi.mock('imapflow', async () => ({ ImapFlow: class extends (await import('node:e
+     if (io.flagFailures > 0) { io.flagFailures--; throw new Error('synthetic Seen failure') }
+     expect(flags).toEqual(['\\Seen'])
+     expect(options).toEqual({ uid: true })
++    const metadata = io.mailbox.metadata as { message_attempts?: Record<string, Row>; manual_imap_scan?: Row }
++    const key = `uid:${metadata.manual_imap_scan?.mailbox_fingerprint}:${io.uidValidity}:${uid}`
++    if (metadata.message_attempts?.[key]?.dead_lettered_at) io.terminalEvidenceAtSeen.push(uid)
+     io.trace.push(`seen:${uid}`)
+     const message = io.messages.find(message => message.uid === uid)
+     if (message) message.seen = true
+@@ -127,7 +131,22 @@ beforeEach(() => {
+     last_polled_at: null, poll_interval_minutes: 5, locked_at: null, metadata: {} }
+   io.mailboxes = []; io.messages = []; io.trace = []; io.connectedHosts = []; io.generatorActive = false; io.elapsed = 0; io.uidValidity = BigInt(1)
+   io.flagFailures = 0; io.fetchFailures = 0; io.afterUnseen = undefined
++  io.terminalEvidenceAtSeen = []
+   io.beforeClaim = undefined; io.connectDelay = undefined; io.clients = []; io.finishFailures = 0
++  io.finish.mockReset().mockImplementation(async (name: string, args: Row) => {
++    expect(name).toBe('gridex_finish_manual_mailbox_v1')
++    if (io.finishFailures > 0) {
++      io.finishFailures--
++      return { data: null, error: new Error('synthetic checkpoint database failure') }
++    }
++    const row = (io.mailboxes.length ? io.mailboxes : [io.mailbox]).find(item =>
++      item.id === args.p_mailbox_id && item.locked_by === args.p_worker_id && item.locked_at != null &&
++      item.is_active === true && item.is_verified === true && isDeepStrictEqual(item.metadata, args.p_expected_metadata))
++    if (!row) return { data: false, error: null }
++    Object.assign(row, { metadata: args.p_metadata, locked_at: null, locked_by: null, last_error: args.p_error_message })
++    if (args.p_ok) row.last_successful_poll_at = new Date().toISOString()
++    return { data: true, error: null }
++  })
+   io.ingest.mockReset().mockResolvedValue({ resolutionStatus: 'matched' })
+   io.verify.mockReset().mockResolvedValue({ status: 'unverified' })
+ })
+@@ -206,6 +225,193 @@ async function bootstrap(messages: Row[] = []) {
+   io.trace = []; io.ingest.mockClear(); io.verify.mockClear()
+ }
+ 
++describe('manual inbox bounded attempt history', () => {
++  async function seedHistory(count: number, terminal = false) {
++    await bootstrap([{ ...message(count), seen: true }])
++    const metadata = io.mailbox.metadata as { manual_imap_scan: Row; message_attempts: Record<string, Row> }
++    const { mailbox_fingerprint, uid_validity } = metadata.manual_imap_scan
++    metadata.message_attempts = Object.fromEntries(Array.from({ length: count }, (_, index) => {
++      const uid = index + 1
++      return [`uid:${mailbox_fingerprint}:${uid_validity}:${uid}`, {
++        attempts: 1, last_attempt_at: now.toISOString(), mailbox_fingerprint, uid_validity, uid,
++        ...(terminal ? { dead_lettered_at: now.toISOString() } : {}),
++      }]
++    }))
++    return () => Object.values((io.mailbox.metadata as typeof metadata).message_attempts)
++  }
++
++  it.each(['connect', 'snapshot'])('leaves 501 pending retries untouched on a %s failure before opening the UID scan', async stage => {
++    const history = await seedHistory(501)
++    io.finish.mockClear()
++    const previous = structuredClone(io.mailbox.metadata)
++    if (stage === 'connect') io.connectDelay = async () => { throw new Error('synthetic connect failure') }
++    else io.uidValidity = BigInt(0)
++    const reason = stage === 'connect' ? 'synthetic connect failure' : 'manual_mailbox_uid_snapshot_missing'
++    const result = await runManualInboundMailEngine()
++    expect(result).toMatchObject({ polled: 1, fetched: 0, deadLettered: 0, errors: [expect.stringContaining(reason)] })
++    expect(history()).toHaveLength(501)
++    expect(io.mailbox.metadata).toEqual(previous)
++    expect(io.mailbox).toMatchObject({ locked_by: null, locked_at: null, last_error: reason })
++    expect(io.trace).not.toContain('search')
++    expect(io.trace).toContain('logout')
++    expect(io.finish).not.toHaveBeenCalled()
++  })
++
++  it('sends both 500-entry documents in one PostgREST body and keeps the URL constant', async () => {
++    const history = await seedHistory(500, true)
++    const previous = structuredClone(io.mailbox.metadata)
++    const requests: { method: string | undefined; url: string; body: Row }[] = []
++    const client = new PostgrestClient('https://unit.invalid/rest/v1', { retry: false, fetch: async (target, init) => {
++      const body = JSON.parse(String(init?.body))
++      requests.push({ method: init?.method, url: String(target), body })
++      const committed = await commit('gridex_finish_manual_mailbox_v1', body)
++      return Response.json(committed.data)
++    } })
++    const commit = io.finish.getMockImplementation()!
++    io.finish.mockImplementationOnce((name: string, args: Row) => client.rpc(name, args))
++    io.messages = [message(501)]
++    process.env.MANUAL_INBOUND_MAX_ATTEMPTS_PER_MESSAGE = '1'
++    io.ingest.mockRejectedValueOnce(new Error('synthetic terminal failure'))
++    expect(await runManualInboundMailEngine()).toMatchObject({ polled: 1, fetched: 1, deadLettered: 1 })
++    expect(requests).toEqual([{
++      method: 'POST', url: 'https://unit.invalid/rest/v1/rpc/gridex_finish_manual_mailbox_v1',
++      body: { p_mailbox_id: 'mailbox-1', p_worker_id: expect.stringMatching(/^manual-inbound:/),
++        p_ok: true, p_error_message: null, p_expected_metadata: previous, p_metadata: io.mailbox.metadata },
++    }])
++    expect(history()).toHaveLength(500)
++    expect(io.terminalEvidenceAtSeen).toEqual([501])
++  })
++
++  it('preserves metadata edited under the same lease and releases only this worker on a CAS miss', async () => {
++    io.messages = [message(1)]
++    process.env.MANUAL_INBOUND_MAX_ATTEMPTS_PER_MESSAGE = '1'
++    io.ingest.mockImplementationOnce(async () => {
++      io.mailbox.metadata = { operator_note: 'preserve' }
++      throw new Error('synthetic terminal failure')
++    })
++    const result = await runManualInboundMailEngine()
++    expect(io.finish).toHaveBeenCalledTimes(1)
++    expect(result.errors).toContainEqual(expect.stringContaining('manual_mailbox_state_or_claim_changed'))
++    expect(io.mailbox).toMatchObject({ metadata: { operator_note: 'preserve' }, locked_by: null, locked_at: null })
++    expect(io.trace).not.toContain('seen:1')
++  })
++
++  it.each(['is_verified', 'is_active'])('refuses a checkpoint if %s is revoked during ingestion', async field => {
++    io.messages = [message(1)]
++    process.env.MANUAL_INBOUND_MAX_ATTEMPTS_PER_MESSAGE = '1'
++    io.ingest.mockImplementationOnce(async () => {
++      io.mailbox[field] = false
++      throw new Error('synthetic terminal failure')
++    })
++    const result = await runManualInboundMailEngine()
++    expect(result.errors).toContainEqual(expect.stringContaining('manual_mailbox_state_or_claim_changed'))
++    expect(io.finish).toHaveBeenCalledTimes(1)
++    expect(io.mailbox).toMatchObject({ [field]: false, locked_by: null, locked_at: null, metadata: {} })
++    expect(io.trace).not.toContain('seen:1')
++  })
++
++  it('does not release a replacement lease on connection failure before the scan', async () => {
++    io.connectDelay = async () => {
++      io.mailbox.locked_by = 'replacement-worker'
++      io.mailbox.metadata = { foreign: 'preserve' }
++      throw new Error('synthetic connect failure')
++    }
++    const result = await runManualInboundMailEngine()
++    expect(io.finish).not.toHaveBeenCalled()
++    expect(result.errors).toContainEqual(expect.stringContaining('manual_mailbox_state_or_claim_changed'))
++    expect(io.mailbox).toMatchObject({ locked_by: 'replacement-worker', metadata: { foreign: 'preserve' } })
++    expect(io.mailbox.last_error).toBeUndefined()
++  })
++
++  it.each([null, 'true', 1, {}])('refuses malformed RPC acknowledgement %j without a second write', async data => {
++    io.finish.mockResolvedValueOnce({ data, error: null })
++    io.messages = [message(1)]
++    process.env.MANUAL_INBOUND_MAX_ATTEMPTS_PER_MESSAGE = '1'
++    io.ingest.mockRejectedValueOnce(new Error('synthetic terminal failure'))
++    const result = await runManualInboundMailEngine()
++    expect(io.finish).toHaveBeenCalledTimes(1)
++    expect(result.errors).toContainEqual(expect.stringContaining('manual_mailbox_checkpoint_invalid_response'))
++    expect(io.mailbox).toMatchObject({ locked_by: expect.stringMatching(/^manual-inbound:/), metadata: {} })
++    expect(io.trace).not.toContain('seen:1')
++  })
++
++  it('keeps the original checkpoint on a rejected RPC call and never retries via a PATCH', async () => {
++    io.finish.mockRejectedValueOnce(new Error('synthetic checkpoint connection lost'))
++    const result = await runManualInboundMailEngine()
++    expect(io.finish).toHaveBeenCalledTimes(1)
++    expect(result.errors).toContainEqual(expect.stringContaining('synthetic checkpoint connection lost'))
++    expect(io.mailbox).toMatchObject({ locked_by: expect.stringMatching(/^manual-inbound:/), metadata: {} })
++  })
++
++  it('sends a bounded single-line error for a failed search after the scanner opened', async () => {
++    io.afterUnseen = () => { throw new Error('bad\r\n' + 'x'.repeat(350)) }
++    const result = await runManualInboundMailEngine()
++    expect(io.finish).toHaveBeenCalledExactlyOnceWith('gridex_finish_manual_mailbox_v1', expect.objectContaining({
++      p_ok: false, p_error_message: 'bad ' + 'x'.repeat(296),
++    }))
++    expect(result.errors).toHaveLength(1)
++    expect(io.mailbox.last_successful_poll_at).toBeUndefined()
++    expect(io.mailbox).toMatchObject({ locked_at: null, locked_by: null })
++  })
++
++  it('records a terminal UID before Seen even when 500 attempts belong to the previous UID epoch', async () => {
++    const history = await seedHistory(500)
++    io.uidValidity = BigInt(2)
++    io.messages = [message(1)]
++    process.env.MANUAL_INBOUND_MAX_ATTEMPTS_PER_MESSAGE = '1'
++    io.ingest.mockRejectedValueOnce(new Error('synthetic terminal failure'))
++    expect(await runManualInboundMailEngine()).toMatchObject({ fetched: 1, ingested: 0, deadLettered: 1 })
++    expect(io.trace).toContain('seen:1')
++    expect(io.terminalEvidenceAtSeen).toEqual([1])
++    expect(history()).toHaveLength(500)
++    expect(history().filter(row => row.uid)).toEqual([expect.objectContaining({
++      uid: 1, uid_validity: '2', attempts: 1, dead_lettered_at: now.toISOString(),
++    })])
++    io.mailbox.last_polled_at = null
++    io.messages[0].seen = false
++    expect(await runManualInboundMailEngine()).toMatchObject({ fetched: 0, ingested: 0 })
++  })
++
++  it('retains the entire new terminal batch ahead of equally dated history and respects the fetch limit', async () => {
++    const history = await seedHistory(500, true)
++    io.messages = Array.from({ length: 101 }, (_, index) => message(index + 501))
++    process.env.MANUAL_INBOUND_MAX_ATTEMPTS_PER_MESSAGE = '1'
++    process.env.MANUAL_INBOUND_MESSAGE_LIMIT_PER_MAILBOX = '101'
++    io.ingest.mockRejectedValue(new Error('synthetic terminal failure'))
++    expect(await runManualInboundMailEngine()).toMatchObject({ fetched: 100, ingested: 0, deadLettered: 100 })
++    expect(io.terminalEvidenceAtSeen).toEqual(io.messages.slice(0, 100).map(row => row.uid))
++    expect(history()).toHaveLength(500)
++    expect(io.messages[100].seen).not.toBe(true)
++  })
++
++  it('keeps all 400 outstanding retries alongside the 100 newly exhausted attempts', async () => {
++    const history = await seedHistory(500)
++    io.messages = Array.from({ length: 500 }, (_, index) => ({ ...message(index + 1), seen: true }))
++    process.env.MANUAL_INBOUND_MAX_ATTEMPTS_PER_MESSAGE = '2'
++    process.env.MANUAL_INBOUND_MESSAGE_LIMIT_PER_MAILBOX = '100'
++    io.ingest.mockRejectedValue(new Error('synthetic last retry'))
++    expect(await runManualInboundMailEngine()).toMatchObject({ fetched: 100, ingested: 0, deadLettered: 100 })
++    expect(history()).toHaveLength(500)
++    expect(io.terminalEvidenceAtSeen).toEqual(io.messages.slice(0, 100).map(row => row.uid))
++    expect(history().filter(row => !row.dead_lettered_at && row.attempts === 1).map(row => row.uid))
++      .toEqual(io.messages.slice(100).map(row => row.uid))
++  })
++
++  it('refuses an oversized checkpoint before dropping an active retry or marking a terminal UID Seen', async () => {
++    await seedHistory(501)
++    const previous = structuredClone(io.mailbox.metadata)
++    io.messages = [message(1)]
++    process.env.MANUAL_INBOUND_MAX_ATTEMPTS_PER_MESSAGE = '2'
++    process.env.MANUAL_INBOUND_MESSAGE_LIMIT_PER_MAILBOX = '1'
++    io.ingest.mockRejectedValueOnce(new Error('synthetic last retry'))
++    const result = await runManualInboundMailEngine()
++    expect(result.errors).toContainEqual(expect.stringContaining('manual_mailbox_attempt_capacity_exceeded'))
++    expect(io.mailbox.metadata).toEqual(previous)
++    expect(io.trace).not.toContain('seen:1')
++    expect(io.messages[0].seen).not.toBe(true)
++  })
++})
++
+ describe('manual inbox durable future UID scan', () => {
+   it('skips historically Seen mail at bootstrap and reads new mail even when already marked Seen', async () => {
+     await bootstrap([{ ...message(10), seen: true }, message(11)])
+diff --git a/lib/inbound-mail/manualMailboxPoller.ts b/lib/inbound-mail/manualMailboxPoller.ts
+index fed485ca5ec040ba55350f2f4839c6faa8ca7a09..7413432ed320410687086af7e29b68f2c63b387e 100644
+--- a/lib/inbound-mail/manualMailboxPoller.ts
++++ b/lib/inbound-mail/manualMailboxPoller.ts
+@@ -242,15 +242,29 @@ function readMessageAttempts(metadata: unknown): Record<string, MessageAttempt>
+   return attempts
+ }
+ 
+-function withMessageAttempts(metadata: unknown, attempts: Record<string, MessageAttempt>, scan?: MailboxScan): JsonRecord {
++function withMessageAttempts(
++  metadata: unknown, attempts: Record<string, MessageAttempt>, scan: MailboxScan | undefined, terminalSeenUids: readonly number[],
++): JsonRecord | undefined {
++  // Without a UID snapshot even the oldest entry may be an active retry.
++  // Record the connection error and release the lease without writing metadata.
++  if (!scan) return undefined
+   const root = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? (metadata as JsonRecord) : {}
+-  const priority = (attempt: MessageAttempt) => scan && attemptInScan(attempt, scan) && !attempt.dead_lettered_at
+-    ? 0 : attempt.dead_lettered_at ? 2 : 1
++  // Keep active retries and this batch's terminal evidence ahead of history.
++  // Timestamps may tie. Never advance the scan or mark terminal mail Seen
++  // when the bounded checkpoint would discard either kind of pending work.
++  const pending = new Set(terminalSeenUids)
++  const priority = (attempt: MessageAttempt) => {
++    if (attemptInScan(attempt, scan) &&
++      (!attempt.dead_lettered_at || (validUid(attempt.uid) && pending.has(attempt.uid)))) return 0
++    return attempt.dead_lettered_at ? 2 : 1
++  }
+   const newestFirst = Object.entries(attempts)
+     .sort(([, a], [, b]) => priority(a) - priority(b)
+       || String(b.last_attempt_at).localeCompare(String(a.last_attempt_at)))
+-    .slice(0, MAX_TRACKED_MESSAGE_ATTEMPTS)
+-  return { ...root, message_attempts: Object.fromEntries(newestFirst), ...(scan ? { manual_imap_scan: scan } : {}) }
++  const firstOmitted = newestFirst[MAX_TRACKED_MESSAGE_ATTEMPTS]
++  if (firstOmitted && priority(firstOmitted[1]) === 0) throw new Error('manual_mailbox_attempt_capacity_exceeded')
++  const kept = newestFirst.slice(0, MAX_TRACKED_MESSAGE_ATTEMPTS)
++  return { ...root, message_attempts: Object.fromEntries(kept), manual_imap_scan: scan }
+ }
+ 
+ // Stable per-message dedup key: the RFC Message-ID, else the SHA-256 of the
+@@ -263,27 +277,33 @@ export function manualMessageDedupKey(messageId: string | null, source: unknown)
+ }
+ 
+ async function finishMailbox(mailboxId: string, workerId: string, ok: boolean, errorMessage?: string | null, metadata?: JsonRecord, expectedMetadata?: unknown): Promise<void> {
+-  const patch: JsonRecord = { locked_at: null, locked_by: null, updated_at: nowIso() }
+-  if (metadata) patch.metadata = metadata
+-  if (ok) {
+-    patch.last_successful_poll_at = nowIso()
+-    patch.last_error = null
+-  } else if (errorMessage) {
+-    patch.last_error = String(errorMessage).replace(/[\r\n]+/g, ' ').slice(0, 300)
+-  }
+-  let query = supabaseService.from('manual_communication_mailboxes').update(patch).eq('id', mailboxId).eq('locked_by', workerId)
+-  if (metadata) query = query.eq('metadata', JSON.stringify(expectedMetadata ?? {}))
+-  const finished = await query.select('id').maybeSingle()
+-  if (finished.error) throw finished.error
+-  if (!finished.data) {
+-    // A changed metadata document must survive. Release only our own lease;
+-    // never release or overwrite a replacement worker's checkpoint.
+-    const released = await supabaseService.from('manual_communication_mailboxes')
+-      .update({ locked_at: null, locked_by: null, updated_at: nowIso() })
+-      .eq('id', mailboxId).eq('locked_by', workerId).select('id').maybeSingle()
+-    if (released.error) throw released.error
+-    throw new Error('manual_mailbox_state_or_claim_changed')
++  const lastError = !ok && errorMessage ? errorMessage.replace(/[\r\n]+/g, ' ').slice(0, 300) : null
++  if (metadata) {
++    // Both documents travel in the POST body. Only an explicit CAS miss may
++    // release this worker's lease after the checkpoint request.
++    const finished = await supabaseService.rpc('gridex_finish_manual_mailbox_v1', {
++      p_mailbox_id: mailboxId, p_worker_id: workerId, p_ok: ok, p_error_message: lastError,
++      p_metadata: metadata, p_expected_metadata: expectedMetadata ?? {},
++    })
++    if (finished.error) throw finished.error
++    if (finished.data === true) return
++    if (finished.data !== false) throw new Error('manual_mailbox_checkpoint_invalid_response')
++  } else {
++    const patch: JsonRecord = { locked_at: null, locked_by: null, updated_at: nowIso() }
++    if (ok) patch.last_successful_poll_at = nowIso()
++    if (ok || lastError) patch.last_error = lastError
++    const finished = await supabaseService.from('manual_communication_mailboxes')
++      .update(patch).eq('id', mailboxId).eq('locked_by', workerId).select('id').maybeSingle()
++    if (finished.error) throw finished.error
++    if (finished.data) return
+   }
++  // A changed metadata document must survive. Release only our own lease;
++  // never release or overwrite a replacement worker's checkpoint.
++  const released = await supabaseService.from('manual_communication_mailboxes')
++    .update({ locked_at: null, locked_by: null, updated_at: nowIso() })
++    .eq('id', mailboxId).eq('locked_by', workerId).select('id').maybeSingle()
++  if (released.error) throw released.error
++  throw new Error('manual_mailbox_state_or_claim_changed')
+ }
+ 
+ function countResolution(result: ManualMailboxPollResult, ingestResult: ManualInboundResult): void {
+@@ -462,7 +482,7 @@ async function pollOneMailbox(listed: JsonRecord, workerId: string, result: Manu
+   }
+   try {
+     await finishMailbox(mailboxId, workerId, !mailboxError, mailboxError,
+-      withMessageAttempts(mailbox.metadata, attempts, scan), mailbox.metadata)
++      withMessageAttempts(mailbox.metadata, attempts, scan, terminalSeenUids), mailbox.metadata)
+     // Terminal retry evidence must be durable before hiding a legacy source
+     // from UNSEEN. A failed flush leaves its flags and original source intact.
+     for (const uid of terminalSeenUids) {
+diff --git a/scripts/gridex-hardening-static-audit.cjs b/scripts/gridex-hardening-static-audit.cjs
+index b778a1a3d042687dcfa83d56389e8c162f7478ba..40c1ea12fc99de2b7539c27ee43fe97568397660 100644
+--- a/scripts/gridex-hardening-static-audit.cjs
++++ b/scripts/gridex-hardening-static-audit.cjs
+@@ -39,10 +39,22 @@ assert(monthlyRoute.includes('await runMonthlyBillingAutomation({') &&
+   'Monthly billing route must run preparation and require separate approval.')
+ 
+ const monthlyAutomation = read('lib/billing/monthlyAutomation.ts')
++// The scheduler orders companies by their last start. The only history access
++// in the worker must be that one tenant-scoped read. Writes belong to the RPC.
++const lastStartRead = [
++  "const latest = await tenantSelect(String(company.id), 'billing_automation_runs', 'started_at')",
++  ".order('started_at', { ascending: false }).limit(1).maybeSingle<{ started_at: string | null }>()",
++  'if (latest.error) throw latest.error',
++].join(' ')
++const workerSource = monthlyAutomation.replace(/\s+/g, ' ')
++assert(monthlyAutomation.includes("import { tenantSelect } from '@/lib/supabase/tenantQuery'") &&
++  workerSource.includes(lastStartRead) &&
++  !workerSource.replace(lastStartRead, '').includes('billing_automation_runs'),
++  'Monthly history must be a single tenant-scoped read of the latest start.')
+ assert(monthlyAutomation.includes('await generateBillingUnderlaysForMonth({') &&
+   monthlyAutomation.includes('await prepareInvoiceDraftsForReview({') &&
+-  monthlyAutomation.includes('gridex_begin_monthly_billing_run_v1') &&
+-  !monthlyAutomation.includes('billing_automation_runs'),
++  monthlyAutomation.includes("await supabaseService.rpc('gridex_begin_monthly_billing_run_v1'") &&
++  !monthlyRoute.includes('billing_automation_runs'),
+   'Monthly automation must prepare drafts and record neither requested nor confirmed export.')
+ // The claim now inserts the run inside the database. Verify the values in
+ // that INSERT and reject a second write path through the TypeScript worker.
+@@ -50,7 +62,7 @@ const monthlyClaim = read('supabase/migrations/20270120000003_monthly_billing_le
+   .split('CREATE FUNCTION public.gridex_renew_monthly_billing_run_v1(')[0]
+ assert(monthlyClaim.includes('CREATE FUNCTION public.gridex_begin_monthly_billing_run_v1(') &&
+   /INSERT INTO public\.billing_automation_runs\([^)]*lock_token,export_requested,export_confirmed,metadata\)\s*VALUES\([^;]*key,p_lock_token,false,false,\s*jsonb_build_object\(/.test(monthlyClaim) &&
+-  !/export_(requested|confirmed)\s*[:=]/.test(monthlyAutomation),
++  !/export_(requested|confirmed)/.test(monthlyAutomation + monthlyRoute),
+   'Monthly run creation must explicitly disable both export flags.')
+ const monthlyDispatchOptions = [
+   'send_to_partner',
+diff --git a/scripts/gridex-manual-grid-owner-information-request-regression.cjs b/scripts/gridex-manual-grid-owner-information-request-regression.cjs
+index 0a87b5b1507a7138eb1a1b49904b6cc0b72d72b8..8fe6989e362a13911647af151348b3b2a9c867d8 100644
+--- a/scripts/gridex-manual-grid-owner-information-request-regression.cjs
++++ b/scripts/gridex-manual-grid-owner-information-request-regression.cjs
+@@ -1,7 +1,7 @@
+ #!/usr/bin/env node
+ // Regression: manual grid-owner information request pipeline.
+ //
+-// Static source assertions proving the manual (non-Ediel) facility information
++// Source checks and a local Z01 rule and guard probe for the manual
+ // pipeline: PRODAT Z01 is blocked before render on missing facility_id (no
+ // ediel_outbox, no render_failed), a manual e-mail request is created/reused
+ // idempotently, POA/contact gating, worker-sent e-mail with case_reference +
+@@ -22,6 +22,17 @@ const ok = (condition, message) => {
+   console.log(`OK: ${message}`)
+ }
+ 
++// Require the operations in order. A declaration or import alone is not a call.
++function inOrder(source, ...steps) {
++  let index = 0
++  for (const step of steps) {
++    const next = source.indexOf(step, index)
++    if (next < 0) return false
++    index = next + step.length
++  }
++  return true
++}
++
+ // 1) Migration (additive, idempotent, RLS + indexes).
+ const migration = read('supabase/migrations/20260626120000_gridex_manual_grid_owner_communication_pipeline.sql')
+ ok(migration.includes('create table if not exists public.manual_email_outbox'), 'migration creates manual_email_outbox')
+@@ -40,9 +51,7 @@ ok(!/\bdrop table\b/i.test(migration) && !/\bdelete from\b/i.test(migration), 'm
+ 
+ // 2) Message profile catalog + Z01 guard.
+ const catalog = read('lib/ediel/profiles/messageProfileCatalog.ts')
+-ok(catalog.includes("messageCode: 'Z01'") || catalog.includes("outboundProdat('Z01'"), 'catalog defines Z01 profile')
+-ok(catalog.includes("requiredFields: ['facility_id', 'customer_identity']"), 'catalog Z01 requires facility_id')
+-ok(catalog.includes('allowedMissingFields: []'), 'catalog Z01 does not allow missing facility_id')
++// Exercise the projected Z01 and its source rules below, after the static checks.
+ ok(catalog.includes('supported_outbound') && catalog.includes('unsupported_for_actor_role'), 'catalog uses mandated supported_status vocabulary')
+ 
+ const guard = read('lib/ediel/profiles/prodatZ01Guard.ts')
+@@ -50,8 +59,23 @@ ok(guard.includes('assertProdatZ01Renderable') && guard.includes('facility_ident
+ 
+ // 3) Block-before-render in the gateway (no render_failed, no outbox on missing facility).
+ const gateway = read('lib/ediel/intent/renderGateway.ts')
+-ok(gateway.includes('assertProdatZ01Renderable') && gateway.includes('ensureProdatZ01FacilityIdentifier'), 'render gateway consults the Z01 facility guard before render')
+-ok(gateway.includes("validationStatus: 'blocked'") && gateway.includes('use_manual_information_request'), 'render gateway returns a controlled business block (not render_failed) and points to manual request')
++const facilityGateway = gateway.split('export async function renderAndQueueFacilityLookupZ01(')[1] ?? ''
++ok(inOrder(gateway, 'async function ensureProdatZ01FacilityIdentifier(', ".eq('company_id', db.companyId)",
++  ".eq('id', siteId)", 'return assertProdatZ01Renderable({', 'facilityId: row?.facility_id',
++  'normalizedFacilityId: row?.normalized_facility_id'), 'gateway checks the site identifiers within the current company')
++const draftStart = facilityGateway.indexOf('buildFacilityLookupZ01Draft(')
++const beforeDraft = facilityGateway.slice(0, draftStart)
++ok(draftStart > 0 && inOrder(beforeDraft, 'const z01Gate = await ensureProdatZ01FacilityIdentifier(',
++  'params.request.customer_site_id', 'params.routeContext.companyId', 'if (!z01Gate.renderable) {',
++  'code: z01Gate.blocker.blocker_code', 'use_manual_information_request: true', "validationStatus: 'blocked'",
++  "return { status: 'blocked', intentId: params.intentId, message: null, blockingReasons: [reason] }") &&
++  !/render_failed|ediel_outbox|finalizeOutboundDraft\(|queuePreparedEdielMessage\(/.test(beforeDraft),
++  'missing site identifier blocks the lookup before rendering, persistence or queueing and offers manual follow-up')
++const renderer = read('lib/ediel/intent/renderers/facilityLookupZ01.ts')
++ok(inOrder(renderer, 'const resolvedFacilityIdentifier =', 'clean(site?.normalized_facility_id) ?? clean(site?.facility_id) ?? null',
++  String.raw`if(!resolvedFacilityIdentifier || !/^\d{18}$/.test(resolvedFacilityIdentifier))throw`,
++  'const allowedMissing: string[] = []', 'const rendered = renderProdat26A({', "code: 'Z01'", 'meterPointId: resolvedFacilityIdentifier'),
++  'Z01 rendering requires the actual 18-digit site identifier for the mandatory LIN field')
+ 
+ // 4) Blockers (tenant Swedish + superadmin diagnostic).
+ const blockers = read('lib/customer-operations/blockers.ts')
+@@ -60,13 +84,33 @@ ok(blockers.includes('Anläggnings-ID saknas'), 'blocker has Swedish tenant text
+ ok(blockers.includes('customerBlockerSuperadminDiagnostic'), 'blocker exposes a superadmin-only diagnostic')
+ 
+ // 5) Orchestrator (idempotent, tenant-safe, never creates ediel_outbox).
+-const orchestrator = read('lib/customer-operations/requestMissingFacilityInformation.ts')
+-ok(orchestrator.includes('manual-facility-request:') && orchestrator.includes('idempotency_key'), 'orchestrator uses a deterministic idempotency key')
+-ok(orchestrator.includes('GX-FIR-'), 'orchestrator generates GX-FIR case reference')
+-ok(orchestrator.includes("channel: 'manual_email'") || orchestrator.includes("channel: 'manual_email',"), 'orchestrator uses manual_email channel')
+-ok(orchestrator.includes('blocked_missing_poa') && orchestrator.includes('blocked_missing_grid_owner_contact'), 'orchestrator gates on POA and grid-owner contact')
+-ok(orchestrator.includes('grid_owner_contact_channels'), 'orchestrator resolves contact via grid_owner_contact_channels')
+-ok(!orchestrator.includes(".from('ediel_outbox')") && !orchestrator.includes('renderAndQueueFacilityLookupZ01('), 'orchestrator never touches the Ediel outbox/render path')
++const facade = read('lib/customer-operations/requestMissingFacilityInformation.ts')
++const core = read('lib/customer-operations/requestMissingFacilityInformationCore.ts')
++const orchestrator = facade + '\n' + core
++ok(inOrder(facade, "requestMissingFacilityInformation as requestMissingFacilityInformationCore } from '@/lib/customer-operations/requestMissingFacilityInformationCore'",
++  'return requestMissingFacilityInformationCore(input)'), 'the public orchestrator delegates to the checked implementation')
++ok(inOrder(core, 'const idempotencyKey = `manual-facility-request:${input.companyId}:${input.siteId}:${gridOwnerId}:${siteAddressHash}:${requestType}:${requestId}',
++  'const outboxIdempotencyKey = attempt === 1', '? idempotencyKey', '\n      idempotency_key: outboxIdempotencyKey',
++  'provider_idempotency_key: outboxIdempotencyKey', ".eq('idempotency_key', outboxIdempotencyKey)"),
++  'orchestrator binds outbox, provider and replay to the same tenant, site, owner, address and request')
++ok(inOrder(core, 'function caseReferenceFor(requestId: string)', 'GX-FIR-${requestId.replace(', 'caseReference = caseReferenceFor(requestId)'),
++  'orchestrator generates GX-FIR case reference')
++ok(core.includes("channel: 'manual_email'"), 'orchestrator uses manual_email channel')
++ok(inOrder(core, 'let poa = await findValidPowerOfAttorney({', 'if (!poa) {', 'return blockedPersisted({',
++  "status: 'blocked_missing_poa'", 'const contact = await findContactChannelEmail({ companyId: input.companyId, gridOwnerId, channelType })',
++  'if (!contact) {', 'return blockedPersisted({', "status: 'blocked_missing_grid_owner_contact'"),
++  'orchestrator blocks missing POA and missing grid-owner contact separately')
++const contacts = read('lib/customer-operations/manualGridOwnerSendGuards.ts')
++ok(inOrder(core, 'findGridOwnerManualContact,', "from '@/lib/customer-operations/manualGridOwnerSendGuards'",
++  'const findContactChannelEmail = findGridOwnerManualContact') &&
++  inOrder(contacts, 'function findGridOwnerManualContact(', ".from('grid_owner_manual_contact_candidates_v1')",
++    ".eq('grid_owner_id', input.gridOwnerId)", ".eq('channel_type', input.channelType)", ".eq('is_enabled', true)",
++    ".eq('is_verified', true)", 'company_id.is.null,company_id.eq.${input.companyId}', 'if (!chosen.company_id) {',
++    ".from('grid_owner_contact_channels')", ".eq('grid_owner_id', input.gridOwnerId)", ".eq('channel_type', input.channelType)",
++    ".eq('company_id', input.companyId)", 'if (local.error || local.data !== null) return null',
++    'if (chosen.is_technical_address !== false || !email || email !== chosen.email) return null'),
++  'manual contact selection respects the company, local holds and technical addresses')
++ok(!/\.from\s*\(\s*['"`]ediel_outbox['"`]|renderAndQueueFacilityLookupZ01\s*\(/.test(orchestrator), 'orchestrator never touches the Ediel outbox/render path')
+ 
+ // 6) Facility automation is manual-only: the former environment switch to an
+ // Ediel facility lookup is intentionally removed. The Edifact path may only
+@@ -78,6 +122,13 @@ ok(!automation.includes('dispatchFacilityLookupEdifact'), 'facility automation n
+ const edifactDispatchGuard = read('lib/customer-operations/facilityLookupEdifactDispatch.ts')
+ ok(edifactDispatchGuard.includes("request.channel !== 'ediel'"), 'Edifact facility dispatch hard-guards on the explicitly configured ediel channel')
+ 
++const scheduledOnce = expected => {
++  const pathname = expected.split('?', 1)[0]
++  const schedules = JSON.parse(read('vercel.json')).crons
++    .filter(row => row.path.split(/[?#]/, 1)[0].replace(/\/$/, '') === pathname)
++  return schedules.length === 1 && schedules[0].path === expected && Boolean(schedules[0].schedule?.trim())
++}
++
+ // 7) Worker + cron.
+ const worker = read('lib/email/manualEmailOutbox.ts')
+ ok(worker.includes('processManualEmailOutbox') && worker.includes('getEmailProvider'), 'worker sends via the configured e-mail provider abstraction')
+@@ -85,7 +136,7 @@ ok(worker.includes('provider_message_id') && worker.includes('advanceLinkedReque
+ ok(worker.includes("status: 'sending'") && worker.includes('locked_by'), 'worker locks rows before sending')
+ const cron = read('app/api/internal/manual-email/outbox/process/route.ts')
+ ok(cron.includes('processManualEmailOutbox') && cron.includes('CRON_SECRET'), 'manual email cron route exists and is secret-gated')
+-ok(read('vercel.json').includes('/api/internal/manual-email/outbox/process'), 'manual email cron is scheduled in vercel.json')
++ok(scheduledOnce('/api/internal/manual-email/outbox/process'), 'manual email cron is scheduled in vercel.json')
+ 
+ // 8) Templates.
+ const templates = read('lib/email/manualGridOwnerTemplates.ts')
+@@ -97,14 +148,27 @@ ok(templates.includes('Anläggnings-ID') && templates.includes('Årsenergi'), 'f
+ // not a prerequisite; all mail is persisted before matching.
+ const inbound = read('lib/inbound-mail/manualInboundIngestion.ts')
+ const correlation = read('lib/inbound-mail/manualInboundCorrelation.ts')
+-ok(inbound.includes('persistRawInbound') && inbound.indexOf('persistRawInbound') < inbound.indexOf('resolveManualInboundCorrelation'), 'inbound persists raw e-mail before tenant/entity correlation')
++const ingest = inbound.slice(inbound.indexOf('export async function ingestManualInboundEmail('))
++const persist = ingest.indexOf('await persistRawInbound({ email, mailbox, providerMessageId })')
++ok(persist >= 0 && persist < ingest.indexOf('resolveManualInboundCorrelation(') &&
++  ingest.includes('await resolveManualInboundCorrelation(correlationInput)'),
++  'inbound persists raw e-mail before tenant/entity correlation')
+ ok(inbound.includes('extractCaseReference') && inbound.includes('GX-FIR-'), 'inbound still extracts GX-FIR as strong correlation evidence')
+ ok(correlation.includes('request_case_reference') && correlation.includes('request_reply_reference'), 'correlation supports case-reference and reply-header request evidence')
+ ok(correlation.includes('tenant_mailbox') && correlation.includes('unique_facility') && correlation.includes('unique_metering_point') && correlation.includes('unique_customer_number'), 'correlation ranks tenant mailbox, facility, metering point and customer-number evidence')
+ ok(correlation.includes('hardAmbiguous') && correlation.includes("resolutionStatus = 'ambiguous'"), 'correlation fails closed on conflicting tenant/entity evidence')
+ ok(correlation.includes('grid_owner_contact_channels') && correlation.includes('senderIsCredible'), 'correlation verifies the grid-owner sender in the resolved tenant')
+ ok(inbound.includes('manual_inbound_messages') && inbound.includes('inbound_operation_events'), 'inbound stores raw mail and the cross-transport orchestration index')
+-ok(inbound.includes('FACILITY_REQUEST_TYPES') && inbound.includes('correlation.senderCredible') && inbound.includes('applyManualFacilityResponse'), 'auto-apply is restricted to credible, matched canonical facility requests')
++const workflow = read('lib/facility/facilityLookupWorkflow.ts')
++ok(inOrder(workflow, "FACILITY_LOOKUP_REQUEST_TYPES = ['facility_lookup', 'facility_identifier_lookup'] as const",
++  'function isFacilityLookupRequestType(', 'return FACILITY_LOOKUP_REQUEST_TYPES.includes(') &&
++  inbound.includes("import { isFacilityLookupRequestType } from '@/lib/facility/facilityLookupWorkflow'") &&
++  inOrder(ingest, 'if (!verifiedSender || !correlation.senderCredible ||', "const canApplyFacilityResponse = correlation.resolutionStatus === 'matched'",
++    '&& correlation.request', '&& correlation.companyId', '&& correlation.senderCredible', '&& requestType !== null',
++    '&& isFacilityLookupRequestType(requestType)', 'else if (matched && !verifiedSender)', "processingState = 'needs_review'",
++    'else if (canApplyFacilityResponse && correlation.request && correlation.companyId)', 'parse = await applyManualFacilityResponse({') &&
++  ingest.split('applyManualFacilityResponse(').length === 2,
++  'auto-apply is restricted to authenticated, credible, matched canonical facility requests')
+ 
+ // 10) Parser (safe apply vs needs_review vs protected identity, then next-step engine).
+ const parser = read('lib/customer-operations/manualFacilityResponseParser.ts')
+@@ -134,8 +198,24 @@ ok(read('package.json').includes('gridex:manual-grid-owner-information-request-r
+ 
+ // 14) Contact-channel save must NOT use unsafe partial-index upsert.
+ const contactActions = read('app/admin/network-owners/[id]/contact-channels/actions.ts')
+-ok(!contactActions.includes('.upsert('), 'contact-channel save does not use PostgREST upsert against partial unique indexes')
+-ok(contactActions.includes('.is("company_id", null)') && contactActions.includes('.maybeSingle()') && contactActions.includes('.insert('), 'contact-channel save uses explicit select -> update/insert')
++ok(!/\.upsert\s*\(/.test(contactActions), 'contact-channel save does not use PostgREST upsert against partial unique indexes')
++const contactRpc = read('supabase/migrations/20270120679158_grid_owner_admin_approval_and_contacts.sql')
++  .split('CREATE FUNCTION public.grid_owner_save_contact_channels_v1(')[1]?.split('END $$;')[0] ?? ''
++ok(inOrder(contactActions, '.eq("grid_owner_id", input.gridOwnerId)', '.eq("channel_type", input.channelType)',
++  '.eq("company_id", input.companyId)', '.is("company_id", null)', 'await existingQuery.maybeSingle()',
++  'expected_id: current?.id ?? null, expected_updated_at: current?.updated_at ?? null',
++  'await supabaseService.rpc("grid_owner_save_contact_channels_v1"', 'p_actor_user_id: userId, p_grid_owner_id: gridOwnerId, p_company_id: companyId, p_channels: channels',
++  'if (error) throw error', 'if (data !== channels.length) throw new Error(STALE)', 'await commitChannels(userId, gridOwnerId, companyId,') &&
++  !/\.(insert|update|delete)\s*\(/.test(contactActions) &&
++  inOrder(contactRpc, 'public.canonical_actor_is_platform_admin(p_actor_user_id) IS NOT TRUE',
++    'p_company_id IS NULL AND public.grid_owner_is_super_admin_v1(p_actor_user_id) IS NOT TRUE',
++    'WHERE g.id=p_grid_owner_id AND g.company_id IS NULL FOR UPDATE', 'SELECT x.* INTO prior FROM public.grid_owner_contact_channels x',
++    'x.grid_owner_id=p_grid_owner_id AND x.channel_type=purpose AND x.company_id IS NOT DISTINCT FROM p_company_id FOR UPDATE',
++    "item->>'owner_updated_at'", "item->>'expected_id'", "item->>'expected_updated_at'", "RAISE EXCEPTION 'grid_owner_contact_stale'",
++    'ELSIF prior.id IS NOT NULL THEN', 'UPDATE public.grid_owner_contact_channels SET email=address',
++    'WHERE id=prior.id RETURNING * INTO STRICT saved', 'ELSE', 'INSERT INTO public.grid_owner_contact_channels(grid_owner_id,company_id,channel_type,',
++    'VALUES(p_grid_owner_id,p_company_id,purpose,') && !/ON\s+CONFLICT/i.test(contactRpc),
++  'contact save uses a scoped, locked and version-checked select then update or insert via its RPC')
+ ok(contactActions.includes('EMAIL_RE') && contactActions.includes('Ogiltig e-postadress'), 'contact-channel save validates e-mail format with Swedish error')
+ ok(contactActions.includes('innan kontaktvägen aktiveras'), 'contact-channel save blocks enabling without a valid e-mail')
+ 
+@@ -160,9 +240,10 @@ ok(mailboxResolver.includes('isEdielReservedSender') && mailboxResolver.includes
+ ok(mailboxResolver.includes('manual_communication_mailboxes'), 'resolver reads manual_communication_mailboxes')
+ 
+ // 18) Outbound uses manual mailbox, never Ediel sender.
+-ok(orchestrator.includes('resolveManualOperationsMailbox'), 'orchestrator resolves the manual operations mailbox for the sender')
+-ok(orchestrator.includes('blocked_missing_manual_mailbox') && orchestrator.includes('Manuell e-postbrevlåda saknas'), 'orchestrator blocks with the Swedish missing-manual-mailbox message')
+-ok(orchestrator.includes('blocked_missing_grid_owner_contact') && orchestrator.includes('blocked_missing_poa'), 'orchestrator keeps distinct missing-contact and missing-POA states')
++ok(inOrder(core, 'await resolveManualOperationsMailbox({', 'companyId: input.companyId', 'channelType,',
++  'if (!manualMailbox) {', 'return blockedPersisted({', "status: 'blocked_missing_manual_mailbox'",
++  "message: 'Manuell e-postbrevlåda saknas.", 'const senderFromEmail = manualMailbox.fromEmail'),
++  'orchestrator uses the manual operations mailbox or blocks with a distinct Swedish message')
+ ok(!orchestrator.includes('MANUAL_GRID_OWNER_FROM_EMAIL'), 'orchestrator no longer hardcodes an env sender')
+ 
+ // 19) Worker guards against the Ediel sender.
+@@ -178,12 +259,68 @@ ok(manualPoller.includes('ingestManualInboundEmail') && manualPoller.includes('I
+ ok(manualPoller.includes('manual_communication_mailboxes') && manualPoller.includes('mailboxCompanyId'), 'manual poller passes tenant-specific mailbox scope only as evidence')
+ ok(manualPoller.includes('inReplyTo') && manualPoller.includes('references'), 'manual poller preserves RFC reply correlation headers')
+ ok(!manualPoller.includes('if (!extractCaseReference(email))'), 'manual poller no longer requires GX-FIR before ingestion')
+-ok(manualPoller.includes('Do not mark failed messages as Seen') && manualPoller.includes('messageFlagsAdd'), 'manual poller marks Seen only after successful ingestion')
++// Preserve active retries and this batch's terminal evidence in the same
++// mailbox and UID epoch. Refuse to advance if the bounded history cannot fit.
++const attemptHistory = manualPoller.replace(/\s+/g, ' ')
++ok(inOrder(attemptHistory, 'const MAX_TRACKED_MESSAGE_ATTEMPTS = 500',
++  'return attempt.uid_validity === scan.uid_validity && attempt.mailbox_fingerprint === scan.mailbox_fingerprint',
++  'function withMessageAttempts(', 'if (!scan) return undefined', 'const pending = new Set(terminalSeenUids)',
++  'if (attemptInScan(attempt, scan) && (!attempt.dead_lettered_at || (validUid(attempt.uid) && pending.has(attempt.uid)))) return 0',
++  'return attempt.dead_lettered_at ? 2 : 1', '.sort(([, a], [, b]) => priority(a) - priority(b)',
++  'const firstOmitted = newestFirst[MAX_TRACKED_MESSAGE_ATTEMPTS]',
++  "if (firstOmitted && priority(firstOmitted[1]) === 0) throw new Error('manual_mailbox_attempt_capacity_exceeded')",
++  'const kept = newestFirst.slice(0, MAX_TRACKED_MESSAGE_ATTEMPTS)', 'return { ...root, message_attempts: Object.fromEntries(kept), manual_imap_scan: scan }',
++  "const maxMessages = Math.min(envInt('MANUAL_INBOUND_MESSAGE_LIMIT_PER_MAILBOX', 25), 100)"),
++  'bounded IMAP history preserves active retries and newly terminal UIDs or stops before truncation')
++// The full checkpoint and expected document belong in the POST body. An
++// indeterminate result cannot authorize either unlocking or marking mail Seen.
++const finishSource = manualPoller.slice(manualPoller.indexOf('async function finishMailbox('),
++  manualPoller.indexOf('function countResolution(')).replace(/\/\/[^\n]*/g, '').replace(/\s+/g, ' ')
++const checkpoint = read('supabase/migrations/20270120679159_manual_imap_checkpoint.sql')
++  .replace(/--[^\n]*/g, '').replace(/\s+/g, ' ')
++ok((checkpoint.match(/\b(?:UPDATE|INSERT|DELETE|MERGE)\b/gi) ?? []).length === 1 &&
++  inOrder(checkpoint, 'CREATE FUNCTION public.gridex_finish_manual_mailbox_v1(',
++    'RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog',
++    'UPDATE public.manual_communication_mailboxes AS m SET metadata = p_metadata, locked_at = NULL, locked_by = NULL,',
++    "WHERE current_user = 'service_role' AND m.id = p_mailbox_id AND m.is_active AND m.is_verified",
++    "AND m.locked_at IS NOT NULL AND m.locked_by = p_worker_id AND p_worker_id ~ '[^[:space:]]'",
++    "AND p_ok IS NOT NULL AND jsonb_typeof(p_metadata) = 'object' AND jsonb_typeof(p_expected_metadata) = 'object'",
++    'AND m.metadata = p_expected_metadata; RETURN FOUND;',
++    'REVOKE ALL ON FUNCTION public.gridex_finish_manual_mailbox_v1(uuid,text,boolean,text,jsonb,jsonb) FROM PUBLIC, anon, authenticated;',
++    'GRANT EXECUTE ON FUNCTION public.gridex_finish_manual_mailbox_v1(uuid,text,boolean,text,jsonb,jsonb) TO service_role;'),
++  'manual checkpoint SQL performs a single service-only update for the same verified lease and complete prior document')
++// Retryable failures must stay visible. A terminal failure may be marked only
++// after a durable checkpoint (manual-mailbox-poll-scheduling.test.ts).
++ok((manualPoller.match(/\bmessageFlagsAdd\s*\(/g) ?? []).length === 2 &&
++  manualPoller.split('terminalSeenUids.push(').length === 2 &&
++  inOrder(manualPoller, 'await ingestManualInboundEmail(email)', String.raw`await client.messageFlagsAdd(messageUid, ['\\Seen'], { uid: true })`,
++    'catch (ingestError)', 'const deadLetter = count >= maxAttempts', 'dead_lettered_at: nowIso()', 'if (deadLetter) {',
++    'terminalSeenUids.push(messageUid)', 'await finishMailbox(mailboxId, workerId, !mailboxError, mailboxError,',
++    'withMessageAttempts(mailbox.metadata, attempts, scan, terminalSeenUids), mailbox.metadata)', 'for (const uid of terminalSeenUids)',
++    String.raw`await client.messageFlagsAdd(uid, ['\\Seen'], { uid: true })`) &&
++  (finishSource.match(/\breturn\b/g) ?? []).length === 2 &&
++  (finishSource.match(/\.rpc\s*\(/g) ?? []).length === 1 &&
++  (finishSource.match(/\.update\s*\(/g) ?? []).length === 2 &&
++  !/\.eq\(\s*['"]metadata['"]|patch\.metadata|JSON\.stringify\(expectedMetadata/.test(finishSource) &&
++  inOrder(finishSource, 'if (metadata) {',
++    "const finished = await supabaseService.rpc('gridex_finish_manual_mailbox_v1', {",
++    'p_mailbox_id: mailboxId, p_worker_id: workerId, p_ok: ok, p_error_message: lastError,',
++    'p_metadata: metadata, p_expected_metadata: expectedMetadata ?? {}, })',
++    'if (finished.error) throw finished.error if (finished.data === true) return',
++    "if (finished.data !== false) throw new Error('manual_mailbox_checkpoint_invalid_response') } else {",
++    'const patch: JsonRecord = { locked_at: null, locked_by: null, updated_at: nowIso() }',
++    "const finished = await supabaseService.from('manual_communication_mailboxes')",
++    ".update(patch).eq('id', mailboxId).eq('locked_by', workerId).select('id').maybeSingle()",
++    'if (finished.error) throw finished.error if (finished.data) return }',
++    "const released = await supabaseService.from('manual_communication_mailboxes')",
++    ".update({ locked_at: null, locked_by: null, updated_at: nowIso() }) .eq('id', mailboxId).eq('locked_by', workerId).select('id').maybeSingle()",
++    'if (released.error) throw released.error', "throw new Error('manual_mailbox_state_or_claim_changed')"),
++  'Seen follows successful ingestion or a durably recorded terminal failure, never a retryable failure')
+ ok(!manualPoller.includes(".from('ediel_outbox')") && !manualPoller.includes('parseInboundEmailContent') && !manualPoller.includes(".from('ediel_messages')"), 'manual poller never creates Ediel rows or parses EDIFACT')
+ const manualInboundCron = read('app/api/internal/manual-inbound/cron/route.ts')
+ ok(manualInboundCron.includes('MANUAL_INBOUND_CRON_SECRET') && manualInboundCron.includes('CRON_SECRET') && manualInboundCron.includes('timingSafeEqual'), 'manual inbound cron route is internal-secret protected')
+ ok(manualInboundCron.includes('runManualInboundMailEngine'), 'manual inbound cron drives the manual mailbox engine')
+-ok(read('vercel.json').includes('/api/internal/manual-inbound/cron'), 'manual inbound cron is scheduled in vercel.json')
++ok(scheduledOnce('/api/internal/manual-inbound/cron?environment=production'), 'manual inbound cron is scheduled in vercel.json')
+ 
+ // 22) Tenant customer card reads manual request summaries (no provider internals).
+ const summary = read('lib/customer-operations/manualRequestSummary.ts')
+@@ -191,14 +328,22 @@ ok(summary.includes('listManualGridOwnerRequestSummaries') && summary.includes('
+ ok(summary.includes('E-post köad') && summary.includes('E-post skickad') && summary.includes('Väntar på svar från nätägaren') && summary.includes('Svar mottaget') && summary.includes('Uppgifter kompletterade') && summary.includes('Behöver granskning'), 'manual summary maps tenant Swedish statuses')
+ ok(!summary.includes('provider_message_id') && !summary.includes('body_html') && !summary.includes('body_text') && !summary.includes('parsed_payload'), 'manual summary excludes provider/raw fields')
+ const customerPage = read('app/admin/customers/[id]/page.tsx')
+-ok(customerPage.includes('listManualGridOwnerRequestSummaries') && customerPage.includes('manualRequests={manualRequestSummaries}'), 'customer card page loads + passes manual request summaries')
++const customerDetail = read('app/admin/customers/[id]/page.part-4.tsx')
++ok(customerPage.includes("export { CustomerAdminDetailPage as default } from './page.part-4'") &&
++  inOrder(customerDetail, 'await listManualGridOwnerRequestSummaries({', 'companyId: customerCompanyId,', 'customerId: id,',
++    'includeRecipientResolution: isPlatformAdmin && activeTab === "technical-details"') &&
++  customerDetail.split('manualRequests={manualRequestSummaries}').length === 3,
++  'customer card loads scoped summaries for both layouts with recipient diagnostics reserved for platform admins')
+ const businessCard = read('components/admin/customers/CustomerBusinessActionsCard.tsx')
+ ok(businessCard.includes('manualRequests') && businessCard.includes('Begäran till nätägare'), 'customer card renders the manual request status panel')
+ 
+ // 23) Superadmin manual mailbox UI exists, platform-admin gated, env-only secrets.
+ const mailboxPage = read('app/admin/manual-mailboxes/page.tsx')
+ ok(mailboxPage.includes('requirePlatformAdminAccess') && mailboxPage.includes('manual_communication_mailboxes'), 'manual mailbox UI page is platform-admin gated')
+-ok(mailboxPage.includes('Manuell kommunikationsbrevlåda') && mailboxPage.includes('Avsändaradress') && mailboxPage.includes('secret reference'), 'manual mailbox UI uses the required Swedish labels')
++ok(mailboxPage.includes('Manuell kommunikationsbrevlåda') && mailboxPage.includes('Avsändaradress') &&
++  ['SMTP', 'IMAP'].every(kind => inOrder(mailboxPage, `Hänvisning till ${kind}-lösenord`,
++    `name="${kind.toLowerCase()}_secret_reference" defaultValue="env:`)),
++  'manual mailbox uses Swedish labels and environment references for both passwords')
+ const mailboxActions = read('app/admin/manual-mailboxes/actions.ts')
+ ok(mailboxActions.includes('requirePlatformAdminActionAccess') && mailboxActions.includes('validateSecretReference'), 'manual mailbox actions are platform-admin gated and validate secret references')
+ ok(mailboxActions.includes('Lösenord får inte sparas') && !mailboxActions.includes('.upsert('), 'manual mailbox actions reject plaintext passwords and avoid unsafe upsert')
+@@ -218,4 +363,59 @@ ok(!/\bdrop table\b/i.test(inboundMigration) && !/\bdelete from\b/i.test(inbound
+ const webhook = read('app/api/webhooks/manual-inbound/route.ts')
+ ok(webhook.includes('inReplyTo') && webhook.includes('messageReferences') && webhook.includes('reference_message_ids'), 'signed inbound webhook preserves reply references')
+ 
++// 26) Execute the local profile, rule registry and guard without loading the
++// application or any provider. Only project TypeScript and rule data are needed.
++function loadRules() {
++  const ts = require('typescript')
++  const vm = require('node:vm')
++  const cache = new Map()
++  const ruleProcess = {
++    cwd: () => root,
++    getBuiltinModule: name => name === 'node:fs' ? { readFileSync(file) {
++      if (path.dirname(file) !== path.join(root, 'lib/ediel/rules/generated')) throw new Error('Unexpected rule input')
++      return fs.readFileSync(file, 'utf8')
++    } } : undefined,
++  }
++  function load(name, parent = '') {
++    const file = name.startsWith('@/') ? name.slice(2) : path.join(parent, name)
++    if (file === 'docs/ediel/masterplan-v2/registers/source_manifest.json') return JSON.parse(read(file))
++    if (!file.startsWith('lib/') || file.includes('..')) throw new Error(`Unexpected rule import: ${file}`)
++    const source = fs.existsSync(`${file}.ts`) ? `${file}.ts` : `${file}/index.ts`
++    if (cache.has(source)) return cache.get(source)
++    const exports = {}
++    cache.set(source, exports)
++    const output = ts.transpileModule(read(source), { compilerOptions: {
++      target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true,
++    } })
++    vm.runInNewContext(output.outputText, {
++      exports, process: ruleProcess, require: specifier => load(specifier, path.dirname(source)),
++    }, { filename: source })
++    return exports
++  }
++  return load
++}
++
++const load = loadRules()
++const profiles = load('@/lib/ediel/profiles/messageProfileCatalog')
++const z01 = profiles.getMessageProfile('PRODAT', 'Z01', 'outbound')
++ok(z01?.messageFamily === 'PRODAT' && z01.messageCode === 'Z01' && profiles.isOutboundSendableProfile(z01),
++  'catalog defines the supported outbound PRODAT Z01 profile')
++// PRODAT field matrix B, rows 209 and 233. LIN carries the required site ID.
++// NAD+IT only repeats it when this optional group is present on a Z01.
++const rules = load('@/lib/ediel/prodat/prodatFaltPlacering').canonicalProdat26AFieldRules('Z01')
++ok(rules.some(r => r.fieldNumber === '209' && r.fieldKey === 'line_item' && r.segmentPath === 'LIN' && r.requirement === 'required') &&
++  rules.some(r => r.fieldNumber === '233' && r.fieldKey === 'installation_id' && r.requirement === 'dependent') &&
++  profiles.requiresFieldForRender(z01, 'metering_point_id') && profiles.requiresFieldForRender(z01, 'customer_identity') &&
++  z01.conditionalFields.includes('facility_id') && z01.allowedMissingFields.length === 0,
++  'Z01 requires the site ID in LIN and customer identity, with only the NAD+IT repeat conditional')
++const { assertProdatZ01Renderable } = load('@/lib/ediel/profiles/prodatZ01Guard')
++const site = '000000000000000001'
++for (const input of [{}, { facilityId: '  ' }, { meteringPointId: site }]) {
++  const decision = assertProdatZ01Renderable(input)
++  ok(decision.renderable === false && decision.blocker.blocker_code === 'facility_identifier_required_for_prodat_z01',
++    'the facility guard refuses a missing site identifier before rendering')
++}
++ok(assertProdatZ01Renderable({ facilityId: site }).renderable === true &&
++  assertProdatZ01Renderable({ normalizedFacilityId: site }).renderable === true, 'the facility guard accepts either site ID field')
++
+ console.log('Manual grid-owner information request regression passed')
+diff --git a/scripts/gridex-manual-grid-owner-live-fixes-regression.cjs b/scripts/gridex-manual-grid-owner-live-fixes-regression.cjs
+index 3aa1b462af7d9b1dd9c5f4e28d3771cab2ba6264..ee3ba704bd6cb370890d56c3fae3dd2225cbb2bd 100644
+--- a/scripts/gridex-manual-grid-owner-live-fixes-regression.cjs
++++ b/scripts/gridex-manual-grid-owner-live-fixes-regression.cjs
+@@ -66,6 +66,7 @@ function loadModule(relative, mocks = {}) {
+     process,
+     Buffer,
+     URL,
++    URLSearchParams,
+     crypto,
+     setTimeout,
+     clearTimeout,
+@@ -206,6 +207,109 @@ function makeSupabaseMock(fixtures, recorder, beforeUpdate) {
+   }
+ }
+ 
++// Exercise the multi-purpose action with an existing contact and a new one.
++// The other scope has the same purpose, so an unscoped lookup is ambiguous.
++async function verifyContactSave() {
++  const file = 'app/admin/network-owners/[id]/contact-channels/actions.ts'
++  const source = read(file)
++  ok(source.includes('saveGridOwnerContactChannelsMultiAction') && source.includes('channel_types'), 'multi-purpose contact save action exists')
++  ok(source.includes('requirePlatformAdminActionAccess'), 'platform defaults require platform admin')
++  ok(!/\.\s*(upsert|insert|update|delete)\s*\(/.test(source), 'contact actions cannot upsert or mutate contact rows directly')
++
++  const id = n => `00000000-0000-4000-8000-00000000000${n}`
++  const actor = id(1), owner = id(2), company = id(3)
++  const purposes = ['power_of_attorney', 'facility_information_request']
++  const ownerVersion = '2026-01-03T00:00:00Z'
++  const existing = [null, company].map((scope, i) => ({
++    id: id(4 + i), grid_owner_id: owner, company_id: scope, channel_type: purposes[0],
++    is_enabled: true, is_verified: true, updated_at: `2026-01-0${i + 1}T00:00:00Z`,
++  }))
++  const writes = []
++  const db = makeSupabaseMock({ grid_owners: [{ id: owner, company_id: null }], grid_owner_contact_channels: existing }, writes)
++  let allow = true, count = 2
++  db.rpc = async (name, args) => {
++    writes.push({ name, args })
++    return { data: count, error: null }
++  }
++  const denied = new Error('admin required')
++  const actions = loadModule(file, {
++    '@/lib/supabase/service': { supabaseService: db },
++    '@/lib/admin/guards': { requirePlatformAdminActionAccess: async () => {
++      if (!allow) throw denied
++      return { userId: actor }
++    } },
++    'next/cache': { revalidatePath() {} },
++    'next/navigation': { unstable_rethrow() {}, redirect(url) { throw new URL(url, 'https://example.invalid') } },
++    'fast-xml-parser': {},
++  })
++  async function submit(row, version = row.updated_at) {
++    writes.length = 0
++    const form = new FormData()
++    form.set('grid_owner_id', owner)
++    form.set('company_id', row.company_id ?? '')
++    form.set('owner_updated_at', ownerVersion)
++    form.set('email', 'contact@example.invalid')
++    form.set('is_verified', 'on')
++    form.set('is_enabled', 'on')
++    form.set(`version:${row.channel_type}:${row.company_id ?? ''}`, `${row.id}|${version}`)
++    for (const purpose of purposes) form.append('channel_types', purpose)
++    try {
++      await actions.saveGridOwnerContactChannelsMultiAction(form)
++    } catch (error) {
++      if (error === denied) return 'denied'
++      if (error instanceof URL) return error.searchParams.get('status')
++      throw error
++    }
++  }
++  for (const row of existing) {
++    const status = await submit(row)
++    const args = writes[0]?.args
++    const channels = args?.p_channels
++    ok(status === 'success' && writes.length === 1 && writes[0].name === 'grid_owner_save_contact_channels_v1' &&
++      args.p_actor_user_id === actor && args.p_grid_owner_id === owner && args.p_company_id === row.company_id &&
++      channels.length === 2 && channels.every((item, index) => item.channel_type === purposes[index] &&
++        item.email === 'contact@example.invalid' && item.owner_updated_at === ownerVersion &&
++        item.expected_id === (index ? null : row.id) && item.expected_updated_at === (index ? null : row.updated_at)),
++    `contact save passes both versions in one RPC for ${row.company_id ? 'a tenant' : 'the platform'}`)
++  }
++  ok(await submit(existing[0], 'stale') === 'error' && !writes.length, 'a stale selection stops the entire batch before writing')
++  count = 1
++  ok(await submit(existing[0]) === 'error' && writes.length === 1, 'a partial RPC receipt cannot report success')
++  allow = false
++  ok(await submit(existing[0]) === 'denied' && !writes.length, 'platform defaults require an authorized actor before writing')
++
++  // Bind the action to the actual SQL function, excluding comments and later functions.
++  const sql = read('supabase/migrations/20270120679158_grid_owner_admin_approval_and_contacts.sql')
++    .split('CREATE FUNCTION public.grid_owner_save_contact_channels_v1(')[1]?.split('END $$;')[0] ?? ''
++  const body = sql.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ')
++  let cursor = 0
++  const sequence = [
++    'FROM public.user_profiles u WHERE u.id=p_actor_user_id FOR SHARE',
++    'FROM auth.users u WHERE u.id=p_actor_user_id FOR SHARE',
++    'FROM public.admin_users a WHERE a.user_id=p_actor_user_id ORDER BY a.id FOR SHARE',
++    'FROM public.user_roles u WHERE u.user_id=p_actor_user_id AND u.company_id IS NULL ORDER BY u.id FOR SHARE',
++    'FROM public.roles r WHERE r.id IN (', 'ORDER BY r.id FOR SHARE',
++    'public.canonical_actor_is_platform_admin(p_actor_user_id) IS NOT TRUE',
++    'p_company_id IS NULL AND public.grid_owner_is_super_admin_v1(p_actor_user_id) IS NOT TRUE',
++    "RAISE EXCEPTION 'grid_owner_contact_forbidden'",
++    'FROM public.grid_owners g WHERE g.id=p_grid_owner_id AND g.company_id IS NULL FOR UPDATE',
++    "FROM jsonb_array_elements(p_channels) ORDER BY value->>'channel_type' LOOP",
++    'SELECT x.* INTO prior FROM public.grid_owner_contact_channels x WHERE x.grid_owner_id=p_grid_owner_id AND x.channel_type=purpose AND x.company_id IS NOT DISTINCT FROM p_company_id FOR UPDATE',
++    "(item->>'owner_updated_at')::timestamptz IS DISTINCT FROM owner_version",
++    "(item->>'expected_id')::uuid IS DISTINCT FROM prior.id",
++    "(item->>'expected_updated_at')::timestamptz IS DISTINCT FROM prior.updated_at",
++    "RAISE EXCEPTION 'grid_owner_contact_stale'", 'ELSIF prior.id IS NOT NULL THEN',
++    'UPDATE public.grid_owner_contact_channels SET email=address', 'WHERE id=prior.id RETURNING * INTO STRICT saved',
++    'ELSE INSERT INTO public.grid_owner_contact_channels(grid_owner_id,company_id,channel_type,',
++    'VALUES(p_grid_owner_id,p_company_id,purpose,', 'END LOOP; RETURN cardinality(seen);',
++  ]
++  ok(!/\bON\s+CONFLICT\b/i.test(body) && sequence.every(fragment => {
++    const index = body.indexOf(fragment, cursor)
++    cursor = index + fragment.length
++    return index >= 0
++  }), 'contact save locks authorization, owner and scoped row before checking versions and updating or inserting without upsert')
++}
++
+ async function main() {
+   // -------------------------------------------------------------------------
+   // 1) Fullmakt PDF generation (Task B)
+@@ -540,10 +644,7 @@ async function main() {
+   // -------------------------------------------------------------------------
+   // 9) Multi-purpose grid-owner contact save (Task J)
+   // -------------------------------------------------------------------------
+-  const contactActions = read('app/admin/network-owners/[id]/contact-channels/actions.ts')
+-  ok(contactActions.includes('saveGridOwnerContactChannelsMultiAction') && contactActions.includes('channel_types'), 'multi-purpose contact save action exists')
+-  ok(contactActions.includes('async function saveContactChannel') && !contactActions.includes('.upsert('), 'contact save uses safe select->update/insert (no unsafe upsert)')
+-  ok(contactActions.includes('requirePlatformAdminActionAccess'), 'platform defaults require platform admin')
++  await verifyContactSave()
+ 
+   // -------------------------------------------------------------------------
+   // 10) Post-live hardening: delete graph, POA select/events, outbox + webhook
+diff --git a/scripts/migration-history-manifest.additions.json b/scripts/migration-history-manifest.additions.json
+index d27c56ace98e747e213a3bc5e6eda09837072770..af5a1584f6ac214bd80b04a1a66aed76eef0bf85 100644
+--- a/scripts/migration-history-manifest.additions.json
++++ b/scripts/migration-history-manifest.additions.json
+@@ -1013,6 +1013,7 @@
+     "20270120679155_route_decision_tasks.sql": "963f03373642a639e18a8b59dfba24287ce9c2f9247da00f16ec113caaefaf06",
+     "20270120679156_daily_metering_performance.sql": "540b9ea271152322b4a5b5b30d08349810c6dfc7bc2678183aa207ba9bce52a2",
+     "20270120679157_data_quality_scan_performance.sql": "e98528387965ed55906856274c6b332c8a8809ad7ac775c51d1643c57a2d014a",
+-    "20270120679158_grid_owner_admin_approval_and_contacts.sql": "5740278ca84af30b36f6c42f63fa8bb421c91ffc129bce13a964c8cdbde52693"
++    "20270120679158_grid_owner_admin_approval_and_contacts.sql": "5740278ca84af30b36f6c42f63fa8bb421c91ffc129bce13a964c8cdbde52693",
++    "20270120679159_manual_imap_checkpoint.sql": "3984f9b9d58256a902ed700473064b3cacdbed8e0ea1674b2c4798412f3ad3d7"
+   }
+ }
+diff --git a/supabase/migrations/20270120679159_manual_imap_checkpoint.sql b/supabase/migrations/20270120679159_manual_imap_checkpoint.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..77c89e493c28f2eb18b8631d8c27888dc0c61245
+--- /dev/null
++++ b/supabase/migrations/20270120679159_manual_imap_checkpoint.sql
+@@ -0,0 +1,47 @@
++-- Keep both full JSON documents in the RPC body. A late worker must never
++-- overwrite a concurrent edit or clear a replacement worker's lease.
++BEGIN;
++SET LOCAL lock_timeout = '5s';
++SET LOCAL check_function_bodies = on;
++
++CREATE FUNCTION public.gridex_finish_manual_mailbox_v1(
++  p_mailbox_id uuid,
++  p_worker_id text,
++  p_ok boolean,
++  p_error_message text,
++  p_metadata jsonb,
++  p_expected_metadata jsonb
++) RETURNS boolean
++LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog
++AS $$
++BEGIN
++  UPDATE public.manual_communication_mailboxes AS m
++  SET metadata = p_metadata,
++      locked_at = NULL,
++      locked_by = NULL,
++      updated_at = statement_timestamp(),
++      last_successful_poll_at = CASE WHEN p_ok THEN statement_timestamp() ELSE m.last_successful_poll_at END,
++      last_error = CASE
++        WHEN p_ok THEN NULL
++        WHEN nullif(p_error_message, '') IS NULL THEN m.last_error
++        ELSE left(regexp_replace(p_error_message, E'[\r\n]+', ' ', 'g'), 300)
++      END
++  WHERE current_user = 'service_role'
++    AND m.id = p_mailbox_id
++    AND m.is_active AND m.is_verified
++    AND m.locked_at IS NOT NULL
++    AND m.locked_by = p_worker_id AND p_worker_id ~ '[^[:space:]]'
++    AND p_ok IS NOT NULL
++    AND jsonb_typeof(p_metadata) = 'object'
++    AND jsonb_typeof(p_expected_metadata) = 'object'
++    AND m.metadata = p_expected_metadata;
++
++  RETURN FOUND;
++END
++$$;
++
++REVOKE ALL ON FUNCTION public.gridex_finish_manual_mailbox_v1(uuid,text,boolean,text,jsonb,jsonb)
++  FROM PUBLIC, anon, authenticated;
++GRANT EXECUTE ON FUNCTION public.gridex_finish_manual_mailbox_v1(uuid,text,boolean,text,jsonb,jsonb)
++  TO service_role;
++COMMIT;

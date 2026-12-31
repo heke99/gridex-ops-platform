@@ -1,0 +1,79 @@
+diff --git a/__tests__/ediel-registry-recipient-actions.test.ts b/__tests__/ediel-registry-recipient-actions.test.ts
+index 7c43a63ecf032a9f4d3283e37f1724a71bb4c433..b6988fa6ee160d23db64803f2b8de5c294972c00 100644
+--- a/__tests__/ediel-registry-recipient-actions.test.ts
++++ b/__tests__/ediel-registry-recipient-actions.test.ts
+@@ -2,6 +2,11 @@ import { beforeEach, expect, it, vi } from 'vitest'
+ import { prepareRecipientStepsAction as prepare, runRecipientStepAction as step }
+   from '@/app/admin/ediel/certificate-trust/platform/recipient-actions'
+ 
++import { ADMIN_PATH_ACCESS } from '@/lib/admin/adminPathAccess'
++import { getRoleProfilePermissions } from '@/lib/admin/accessModel'
++import { canOpenAdminHref } from '@/lib/admin/hrefAccess'
++import { EDIEL_DETAIL_PATH_ACCESS, ROLE_KEYS, isPlatformAdminRole } from './role-contract/contract'
++
+ const { guard, plan, run } = vi.hoisted(() => ({ guard: vi.fn(), plan: vi.fn(), run: vi.fn() }))
+ vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: guard }))
+ vi.mock('@/lib/ediel/security/publishedRecipientSteps', () => ({
+@@ -94,3 +99,15 @@ it('returns a separate empty result only without selectors and with a stable ses
+   expect(await prepare()).toStrictEqual(denied)
+   expect(run).not.toHaveBeenCalled()
+ })
++
++it.each(['/admin/ediel/actors/review', '/admin/ediel/certificate-trust/platform/recipients'])(
++  'keeps %s restricted to the platform across all staff profiles', path => {
++    expect(ADMIN_PATH_ACCESS[path]).toStrictEqual({ kind: 'platform' })
++    for (const role of ROLE_KEYS) {
++      const expected = EDIEL_DETAIL_PATH_ACCESS[path][role]
++      expect(expected).toBe(role === 'super_admin')
++      const context = { permissions: getRoleProfilePermissions(role), isPlatformAdmin: isPlatformAdminRole(role) }
++      expect(canOpenAdminHref(context, path), role).toBe(expected)
++      expect(canOpenAdminHref({ ...context, isPlatformAdmin: false }, path), role).toBe(false)
++    }
++  })
+diff --git a/__tests__/role-contract/contract.ts b/__tests__/role-contract/contract.ts
+index cdbb9b8555608e116a3947289a715869af38525d..443607eac7e135c0ca885530aa79b489a70b1191 100644
+--- a/__tests__/role-contract/contract.ts
++++ b/__tests__/role-contract/contract.ts
+@@ -118,7 +118,6 @@ export const PAGE_GUARDS: Readonly<Record<string, PageGuard>> = {
+   '/admin/data-quality': pageKey('operations.integrity'),
+   '/admin/ediel': platform,
+   '/admin/ediel/actors': platform,
+-  '/admin/ediel/actors/review': platform,
+   '/admin/ediel/agt': platform,
+   '/admin/ediel/ai-list': allOf('communication.read', 'customers.read'),
+   '/admin/ediel/ai-purpose-sources': allOf('communication.read', 'customers.read', 'contracts.read'),
+@@ -130,7 +129,6 @@ export const PAGE_GUARDS: Readonly<Record<string, PageGuard>> = {
+   '/admin/ediel/certificate-trust': allOf('communication.write'),
+   '/admin/ediel/certificate-trust/certificates': allOf('communication.write'),
+   '/admin/ediel/certificate-trust/platform': platform,
+-  '/admin/ediel/certificate-trust/platform/recipients': platform,
+   '/admin/ediel/certificates': platform,
+   '/admin/ediel/control-tower': platform, // requirePlatformAdminAccess before the page key
+   '/admin/ediel/customer-source-agreements': allOf('communication.read', 'customers.read', 'contracts.read'),
+@@ -336,7 +334,6 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
+   '/admin/data-quality': row('x x x x x x x x . . x x x . . x'), // B10: TI shut out (H26)
+   '/admin/ediel': row('. . . . . . . . . . . . . . . x'),
+   '/admin/ediel/actors': row('. . . . . . . . . . . . . . . x'),
+-  '/admin/ediel/actors/review': row('. . . . . . . . . . . . . . . x'),
+   '/admin/ediel/agt': row('. . . . . . . . . . . . . . . x'),
+   '/admin/ediel/ai-list': row('x x x x x x x x . . x . x . . x'), // B4
+   '/admin/ediel/ai-purpose-sources': row('x x . . x x x . . . x . x . . x'), // B4
+@@ -347,7 +344,6 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
+   '/admin/ediel/certificate-trust': row('. . . . . . . . . . . . . . . x'),
+   '/admin/ediel/certificate-trust/certificates': row('. . . . . . . . . . . . . . . x'),
+   '/admin/ediel/certificate-trust/platform': row('. . . . . . . . . . . . . . . x'),
+-  '/admin/ediel/certificate-trust/platform/recipients': row('. . . . . . . . . . . . . . . x'),
+   '/admin/ediel/certificates': row('. . . . . . . . . . . . . . . x'),
+   '/admin/ediel/control-tower': row('. . . . . . . . . . . . . . . x'),
+   '/admin/ediel/customer-source-agreements': row('x x . . x x x . . . x . x . . x'), // B4
+@@ -590,3 +586,10 @@ export const MENU_VISIBLE_DATABASE_DECIDES: Readonly<Record<string, string>> = {
+   'ediel.process_journal_retention': '/retention/process-journals',
+   'ediel.finance_copy_retention': '/retention/finance-copies',
+ }
++
++// These links open from an existing admin page. They are outside the menu
++// covered by PAGE_GUARDS, whose exact match to the two menus is mandatory.
++export const EDIEL_DETAIL_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
++  '/admin/ediel/actors/review': row('. . . . . . . . . . . . . . . x'),
++  '/admin/ediel/certificate-trust/platform/recipients': row('. . . . . . . . . . . . . . . x'),
++}

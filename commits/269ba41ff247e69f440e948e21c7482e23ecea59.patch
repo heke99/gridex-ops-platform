@@ -1,0 +1,78 @@
+diff --git a/__tests__/ediel-grid-owner-readiness-boundary.test.ts b/__tests__/ediel-grid-owner-readiness-boundary.test.ts
+index 41e07c9cf9199dd02a5a1f7a8716c4e7c6564b4a..fbb862079bc0fc34abf1d29c7f5fd881cd27f344 100644
+--- a/__tests__/ediel-grid-owner-readiness-boundary.test.ts
++++ b/__tests__/ediel-grid-owner-readiness-boundary.test.ts
+@@ -40,3 +40,19 @@ it.each(['egen@example.invalid', 'delad@example.invalid'])('binder faktisk SMTP-
+   vi.stubEnv('EDIEL_SMTP_USER', 'annan@example.invalid')
+   expect(verifiedMeteringSmtp(mailbox)).toBeNull()
+ })
++
++it.each(['approve','resume','complete'] as const)('stoppar %s före aktiveringsanropet vid fel SMTP-konto för väntande E73', async mode => {
++  const { activateCompanyProduction } = await import('@/lib/ediel/productionActivation')
++  const mailbox = 'pending@example.invalid'
++  vi.stubEnv('EDIEL_SMTP_FROM', mailbox)
++  vi.stubEnv('EDIEL_SMTP_USER', 'annan@example.invalid')
++  vi.stubEnv('EDIEL_SMTP_PASS', 'syntetiskt')
++  const identity = { approvalFormVersion: 2, edielAddresses: [mailbox] }
++  const role = { actorRole: 'supplier', messageFamily: 'UTILTS', identity }
++  const companyId = '51600000-0000-4000-8000-000000000001'
++  io.rpc.mockResolvedValueOnce({ data: { companyId, items: [role], attestations: [role] }, error: null })
++  await expect(activateCompanyProduction({ mode, companyId, actorUserId: '51600000-0000-4000-8000-000000000002',
++    configurationSnapshotId: 'current', readinessCheckId: 'ready', dryRunId: 'dry',
++    expectedStateVersion: 4, heldDigest: null })).rejects.toThrow('SMTP')
++  expect(io.rpc.mock.calls.map(([name]) => name)).toEqual(['ediel_production_attestation_view_v1'])
++})
+diff --git a/lib/ediel/productionActivation.ts b/lib/ediel/productionActivation.ts
+index 33abdc8fc6290639705e8c45561ca356acb66573..0571bfb4427b9175e5becd10d3c70645b3e1e0bf 100644
+--- a/lib/ediel/productionActivation.ts
++++ b/lib/ediel/productionActivation.ts
+@@ -50,6 +50,10 @@ export async function activateCompanyProduction(input: {
+   configurationSnapshotId: string; readinessCheckId: string; dryRunId: string; heldDigest: string | null
+ }): Promise<{ included: string; requeuedMessages: number }> {
+   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
++  // Både intygsflödet och det manuella godkännandet går genom denna kontroll.
++  const { pendingMeteringAccess, readProductionAttestation } = await import('./productionAttestation')
++  const view = await readProductionAttestation(input.companyId, input.actorUserId)
++  if (!pendingMeteringAccess(view)) throw new Error('Kontrollera SMTP-kontot för bolagets Ediel-brevlåda.')
+   const { data, error } = await rpc('ediel_activate_company_production_v1', {
+     p_mode: input.mode, p_actor_user_id: input.actorUserId, p_company_id: input.companyId, p_expected_state_version: input.expectedStateVersion,
+     p_configuration_snapshot_id: input.configurationSnapshotId, p_readiness_check_id: input.readinessCheckId, p_dry_run_id: input.dryRunId,
+diff --git a/lib/ediel/productionAttestation.ts b/lib/ediel/productionAttestation.ts
+index cbbedf8e08ad331a69c7adb196f6761eae5a250e..e9689ea5543ad45982d28942e7525a5a389869b2 100644
+--- a/lib/ediel/productionAttestation.ts
++++ b/lib/ediel/productionAttestation.ts
+@@ -118,6 +118,19 @@ export function approvalGaps(input: {
+   return [...gaps.values()]
+ }
+ 
++// En redan förberedd väg kan saknas i listan över nya kandidater.
++// Kontrollera alla väntande intyg, även om en annan roll valdes i panelen.
++export function pendingMeteringAccess(view: ProductionAttestationView) {
++  return view.attestations.every(a => {
++    if (a.endedAt || a.settledAt || a.identity.approvalFormVersion !== 2 || a.messageFamily !== 'UTILTS') return true
++    const matches = view.items.filter(i => i.actorRole === a.actorRole && i.messageFamily === a.messageFamily)
++    const addresses = matches[0]?.identity.edielAddresses
++    try {
++      return matches.length === 1 && addresses?.length === 1 && !!verifiedMeteringSmtp(addresses[0])
++    } catch { return false }
++  })
++}
++
+ /** Öppnar rutterna, kontrollerar allt, provkör utan utskick och aktiverar. Varje steg prövas igen i databasen. */
+ export async function finishProductionApproval(input: {
+   companyId: string; actorUserId: string; selection: readonly string[]; heldDigest: string | null; routeTimeMs?: number
+@@ -134,13 +147,7 @@ export async function finishProductionApproval(input: {
+   if (!live && !view) return unavailable
+   const managed = (view?.attestations ?? []).filter(a => !a.endedAt && !a.settledAt && a.identity.approvalFormVersion === 2)
+   const managedFamilies = managed.map(a => a.messageFamily)
+-  // En redan förberedd väg kan saknas i listan över nya kandidater.
+-  for (const a of managed) {
+-    if (a.messageFamily !== 'UTILTS') continue
+-    const addresses = view?.items.find(i => i.actorRole === a.actorRole && i.messageFamily === a.messageFamily)?.identity.edielAddresses
+-    try {
+-      if (addresses?.length === 1 && verifiedMeteringSmtp(addresses[0])) continue
+-    } catch { /* Visa aldrig inloggningsuppgifter i svaret. */ }
++  if (view && !pendingMeteringAccess(view)) {
+     return { status: 'waiting', gaps: [{ text: 'Kontrollera Ediel-brevlådan och SMTP-kontot för mätvärden.',
+       href: `/admin/companies/${companyId}#ediel-actor` }] }
+   }

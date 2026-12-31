@@ -1,0 +1,632 @@
+diff --git a/__tests__/ediel-mandate-read-failures.test.ts b/__tests__/ediel-mandate-read-failures.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e34946f40a941abef44af80a1a3f4a7703927226
+--- /dev/null
++++ b/__tests__/ediel-mandate-read-failures.test.ts
+@@ -0,0 +1,220 @@
++// Isolerad servervy och läsmodell. Inget anrop till drift eller ändring av uppdrag.
++import { renderToStaticMarkup } from 'react-dom/server'
++import { beforeEach, expect, it, vi } from 'vitest'
++import OmbudPage from '@/app/admin/ediel/ombud/page'
++import { loadProductionRouteOverview } from '@/lib/ediel/productionRouteOverview'
++
++const io = vi.hoisted(() => {
++  const sources = new Map<string, unknown>()
++  const read = async (name: string) => {
++    const result = sources.get(name)
++    if (result instanceof Error) throw result
++    return result
++  }
++  const eq = vi.fn()
++  const db = {
++    from: vi.fn((name: string) => {
++      const q: Record<string, unknown> = {
++        eq: (...args: unknown[]) => { eq(name, ...args); return q },
++        maybeSingle: () => read('one'),
++        then: (ok: (value: unknown) => void, fail: (error: unknown) => void) => read(name).then(ok, fail),
++      }
++      for (const op of ['select', 'order', 'limit', 'in', 'or', 'gt']) q[op] = () => q
++      return q
++    }),
++    rpc: vi.fn(read),
++  }
++  return { sources, eq, db, guard: vi.fn(), action: vi.fn(), replyCount: vi.fn(), replies: vi.fn() }
++})
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: io.db }))
++vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: io.guard }))
++vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
++vi.mock('@/app/admin/ediel/ombud/actions', () => ({
++  closeAgentMandateAction: io.action, createTransportAgentAction: io.action, saveAgentMandateAction: io.action,
++  completeHandoverAction: io.action, saveEvidenceAction: io.action, saveStartNoticeAction: io.action, savePublicationAction: io.action,
++  saveTransportAgentAgreementAction: io.action, setTransportAgentStatusAction: io.action,
++}))
++vi.mock('@/app/admin/ediel/ombud/publication', () => ({ Publication: () => 'Publiceringsruta' }))
++vi.mock('@/app/admin/ediel/ombud/evidence', () => ({ Evidence: () => 'Bevisruta' }))
++vi.mock('@/app/admin/ediel/ombud/HandoverFollowup', () => ({ HandoverFollowup: () => null }))
++vi.mock('@/lib/ediel/replyRoutes', () => ({ countTestSystemReplyRoutes: io.replyCount, loadReplyRouteOverview: io.replies }))
++
++const company = '00000000-0000-4000-8000-000000000101'
++const other = '00000000-0000-4000-8000-000000000102'
++const selected = { id: company, name: 'Provbolaget', status: 'active' }
++const relation = {
++  company_id: company, id: '00000000-0000-4000-8000-000000000104', is_enabled: true, environment: 'production',
++  counterparty_actor_id: other, valid_from: '2026-03-19T23:00:00Z', valid_to: null, agent_notice_on: null,
++  mandate_roles: ['SUPPLIER'], edi_agreement_reference: null, edi_agreement_signed_on: null,
++  agent_handover: null, processing_reference: null, mandate_functions: null, mandate_scope: null,
++  svk_approved_on: null, svk_approval_reference: null,
++}
++const role = { company_id: company, environment: 'production', role_code: 'supplier' }
++const table = 'tenant_counterparty_relations'
++const roles = 'tenant_actor_roles'
++const actors = 'platform_actor_identifiers'
++const activation = 'gridex_admin_agent_activation_actor_v1'
++const routes = 'ediel_route_profiles'
++const ok = (data: unknown) => ({ data, error: null })
++const render = async (id = company) => renderToStaticMarkup(await OmbudPage({ searchParams: Promise.resolve({ company: id }) }))
++const overview = () => loadProductionRouteOverview([selected], 'admin')
++const controls = /Spara avtal|Spara uppdrag|Bevisruta|Registrera avslut|Avaktivera ombudet|Registrera inaktivt ombud/
++beforeEach(() => {
++  vi.clearAllMocks()
++  io.guard.mockResolvedValue({ companyId: other, userId: 'admin' })
++  io.sources.clear()
++  io.sources.set('companies', ok([selected]))
++  io.sources.set(table, ok([relation]))
++  io.sources.set(roles, ok([role]))
++  io.sources.set(actors, ok([{ actor_id: other, identifier_value: '40004' }]))
++  io.sources.set(activation, ok(true))
++  io.sources.set(routes, ok([]))
++  io.replies.mockResolvedValue({ missing: 0, closed: 0, open: 1, reasons: [], problems: [], unclear: [] })
++  io.replyCount.mockResolvedValue(2)
++})
++
++it('visar rätt avtal och oförändrat mandat utan att utföra någon åtgärd', async () => {
++  const html = await render()
++  expect(html).toContain('Ombud 40004')
++  expect(html).toMatch(/name="mandate_roles" checked="" value="SUPPLIER"/)
++  expect(html).toContain('Spara avtal')
++  expect(io.eq).toHaveBeenCalledWith(table, 'company_id', company)
++  expect(io.eq).toHaveBeenCalledWith(roles, 'company_id', company)
++  expect(io.action).not.toHaveBeenCalled()
++})
++
++it.each([roles, actors, table, activation])('behåller status vid oläst %s och spärrar ändringar', async name => {
++  for (const fault of [new Error('intern detalj'), ok(null), { data: [], error: { message: 'intern detalj' } }, ok([{}])]) {
++    io.sources.set(name, fault)
++    const html = await render()
++    expect(html).toContain('Bolaget är aktivt')
++    expect(html).toContain('role="alert"')
++    expect(html).not.toContain('intern detalj')
++    expect(html).not.toContain('inga marknadsroller')
++    expect(html).not.toMatch(controls)
++    if (name !== table) expect(html).toContain('Start 2026-03-20')
++  }
++})
++
++it('skiljer verkligt tomma roller från ett mandat som saknas i rollistan', async () => {
++  io.sources.set(roles, ok([]))
++  const incomplete = await render()
++  expect(incomplete).toContain('role="alert"')
++  expect(incomplete).not.toContain('Spara avtal')
++  io.sources.set(table, ok([{ ...relation, mandate_roles: [] }]))
++  expect(await render()).toContain('Bolaget har inga marknadsroller')
++})
++
++it('behåller bolagsväljaren när det valda bolaget inte kan läsas', async () => {
++  io.sources.set('companies', ok([{ ...selected, name: 'Annat bolag', id: other }]))
++  io.sources.set('one', new Error('internt'))
++  const html = await render()
++  expect(html).toContain('Annat bolag')
++  expect(html).toContain('role="alert"')
++  expect(html).not.toMatch(controls)
++  expect(io.db.rpc).not.toHaveBeenCalled()
++})
++
++it('byter inte till annat bolag vid felaktigt bolagsval', async () => {
++  expect(await render('fel')).not.toMatch(controls)
++  expect(io.db.rpc).not.toHaveBeenCalled()
++})
++it('avbryter innan någon läsning utan plattformsbehörighet', async () => {
++  io.guard.mockRejectedValueOnce(new Error('nekad'))
++  await expect(render()).rejects.toThrow('nekad')
++  expect(io.db.from).not.toHaveBeenCalled()
++})
++it.each(['companies', table, roles, actors, activation])('låter inte nekad åtkomst till %s bli en varning', async name => {
++  for (const fault of [{ data: null, error: { code: '42501' } }, { data: null, status: 403, error: { message: 'stopp' } },
++    Object.assign(new Error(), { digest: 'NEXT_REDIRECT' })]) {
++    io.sources.set(name, fault)
++    await expect(render()).rejects.toBeTruthy()
++  }
++})
++it.each([table, roles])('stoppar fel bolag på %s', async name => {
++  io.sources.set(name, ok([{ ...(name === table ? relation : role), company_id: other }]))
++  await expect(render()).rejects.toThrow()
++})
++
++it('visar tom ruttöversikt först efter lyckad bolagsavgränsad läsning', async () => {
++  await expect(overview()).resolves.toEqual([])
++  expect(io.eq).toHaveBeenCalledWith(routes, 'company_id', company)
++  expect(io.eq).toHaveBeenCalledWith(routes, 'environment', 'production')
++})
++it('låter aldrig ofullständigt ruttsvar bli en grön nolla', async () => {
++  for (const fault of [ok(null), ok([{}]), ok(''), { data: [], error: { code: '42501' } }, { data: [], status: 403, error: null }]) {
++    io.sources.set(routes, fault)
++    await expect(overview()).rejects.toBeTruthy()
++  }
++})
++it('stoppar felaktig summering för svarsrutterna', async () => {
++  io.replyCount.mockResolvedValueOnce(NaN)
++  await expect(overview()).rejects.toBeTruthy()
++  io.replies.mockResolvedValueOnce({ missing: null, closed: 0, open: 1, unclear: [] })
++  await expect(overview()).rejects.toBeTruthy()
++})
++
++const proof = 'gridex_admin_agent_evidence_v1'
++const current = 'gridex_current_agent_handover_v1'
++const publication = 'gridex_agent_publication_v1'
++const counts = 'gridex_agent_handover_followup_v1'
++const confirmedProof = { gaps: [], svk_approved_on: '2025-01-03', svk_approval_reference: 'C' }
++
++async function section(source: string) {
++  if (source === publication) {
++    const { Publication } = await vi.importActual<typeof import('@/app/admin/ediel/ombud/publication')>('@/app/admin/ediel/ombud/publication')
++    return renderToStaticMarkup(await Publication({ company }))
++  }
++  if (source === counts) {
++    const { HandoverFollowup } = await vi.importActual<typeof import('@/app/admin/ediel/ombud/HandoverFollowup')>('@/app/admin/ediel/ombud/HandoverFollowup')
++    return renderToStaticMarkup(await HandoverFollowup({ company, relation: relation.id, actor: 'admin' }))
++  }
++  const { Evidence } = await vi.importActual<typeof import('@/app/admin/ediel/ombud/evidence')>('@/app/admin/ediel/ombud/evidence')
++  return renderToStaticMarkup(await Evidence({
++    company, relation: relation.id, start: '2020-01-01', enabled: false, allowed: true,
++    mandate: { ...relation, valid_from: '2020-01-01T00:00:00Z', edi_agreement_reference: 'A', edi_agreement_signed_on: '2020-01-01',
++      processing_reference: 'B', mandate_functions: 'Byte' },
++  }))
++}
++
++it.each([proof, current, publication, counts])('visar läsfel i rätt ruta utan att visa åtgärder vid fel i %s', async source => {
++  io.sources.set(proof, ok(confirmedProof))
++  for (const result of [new Error('intern detalj'), ok({}), { data: { can_complete: true, open_case_ids: ['skyddad'] }, error: { message: 'intern detalj' } }]) {
++    io.sources.set(source, result)
++    const html = await section(source)
++    expect(html).toContain('role="alert"')
++    expect(html).not.toMatch(/<button|<form|skyddad|intern detalj|Inga öppna ärenden|dagar kvar/)
++  }
++  io.sources.set(source, { data: null, error: { message: 'stopp' }, status: 403 })
++  await expect(section(source)).rejects.toBeTruthy()
++  expect(io.action).not.toHaveBeenCalled()
++})
++
++it('en lyckad läsning utan överlämning hindrar inte ett giltigt mandat', async () => {
++  io.sources.set(proof, ok(confirmedProof))
++  io.sources.set(current, ok(null))
++  expect(await section(current)).toContain('Aktivera ombudet')
++  io.sources.set(current, ok({ open_case_ids: [], can_complete: true }))
++  expect(await section(current)).toContain('Bekräfta genomförd överlämning')
++})
++
++it('tillåter registrering av publiceringsdag för nytt bolag utan datum', async () => {
++  io.sources.set(publication, ok({ publishedOn: null, deadline: null, daysLeft: null, taskOpen: false, approved: false }))
++  expect(await section(publication)).toContain('Spara publiceringsdag')
++})
++
++it('underkänner produktionsrutt från fel bolag eller miljö', async () => {
++  const valid = { company_id: company, environment: 'production', id: other, message_family: 'PRODAT', is_enabled: true, is_production_ready: true }
++  for (const mismatch of [{ company_id: other }, { environment: 'test' }]) {
++    io.sources.set(routes, ok([{ ...valid, ...mismatch }]))
++    await expect(overview()).rejects.toThrow('TENANT_CONTEXT_MISMATCH')
++  }
++})
++
++it('behåller publiceringsdagen i läsläge utan rättningsformulär när andra underlag saknas', async () => {
++  const { Publication } = await vi.importActual<typeof import('@/app/admin/ediel/ombud/publication')>('@/app/admin/ediel/ombud/publication')
++  io.sources.set(publication, ok({ publishedOn: '2026-03-01', deadline: '2026-05-30', daysLeft: 21, taskOpen: false, approved: false }))
++  const html = renderToStaticMarkup(await Publication({ company, readOnly: true }))
++  expect(html).toContain('Publicerat 2026-03-01')
++  expect(html).not.toMatch(/<form|<button/)
++})
+diff --git a/app/admin/ediel/ombud/HandoverFollowup.tsx b/app/admin/ediel/ombud/HandoverFollowup.tsx
+index c1ff716425f6785652c72c09f0127eca774c886c..9c300837fbf04069eef73b56b4298b985035c075 100644
+--- a/app/admin/ediel/ombud/HandoverFollowup.tsx
++++ b/app/admin/ediel/ombud/HandoverFollowup.tsx
+@@ -1,3 +1,4 @@
++import { readPanel } from '../readPanel'
+ import { supabaseService } from '@/lib/supabase/service'
+ 
+ const labels = {
+@@ -12,19 +13,14 @@ const labels = {
+ type Props = { company: string; relation: string; actor: string }
+ 
+ async function readCounts({ company, relation, actor }: Props): Promise<Record<string, number> | null> {
+-  try {
+-    const { data, error } = await supabaseService.rpc('gridex_agent_handover_followup_v1', {
+-      p_company_id: company,
+-      p_relation_id: relation,
+-      p_actor_user_id: actor,
+-    })
+-    if (error || !data || Object.keys(labels).some(key => !Number.isSafeInteger(data[key]) || data[key] < 0)) {
+-      return null
+-    }
+-    return data
+-  } catch {
+-    return null
+-  }
++  const result = await readPanel(() => supabaseService.rpc('gridex_agent_handover_followup_v1', {
++    p_company_id: company,
++    p_relation_id: relation,
++    p_actor_user_id: actor,
++  }))
++  const data = result?.data
++  if (result?.error || !data || Object.keys(labels).some(key => !Number.isSafeInteger(data[key]) || data[key] < 0)) return null
++  return data
+ }
+ 
+ export async function HandoverFollowup(props: Props) {
+diff --git a/app/admin/ediel/ombud/evidence.tsx b/app/admin/ediel/ombud/evidence.tsx
+index ff6a2db1713230a06ce3f6f6926b5d192eb2f592..61957b634e9c647826182c8c6334b3ff6b52d6e4 100644
+--- a/app/admin/ediel/ombud/evidence.tsx
++++ b/app/admin/ediel/ombud/evidence.tsx
+@@ -1,3 +1,4 @@
++import { readPanel } from '../readPanel'
+ import {supabaseService} from '@/lib/supabase/service'
+ import { agentMandateCurrent, agentMandateGaps, type AgentMandate } from '@/lib/ediel/tenant/transportAgentAgreement'
+ import {completeHandoverAction,saveEvidenceAction,saveStartNoticeAction,setTransportAgentStatusAction} from './actions'
+@@ -21,17 +22,26 @@ type Props = {
+ }
+ 
+ export async function Evidence({company,relation,start,enabled,mandate,allowed}: Props) {
+-  const {data,error} = await supabaseService.rpc('gridex_admin_agent_evidence_v1',{p_company_id:company,p_relation_id:relation})
+-  if (error || !Array.isArray(data?.gaps)) return <p role="alert">Det gick inte att läsa bevisen för uppdraget.</p>
++  const evidence = await readPanel(() => supabaseService.rpc('gridex_admin_agent_evidence_v1',{p_company_id:company,p_relation_id:relation}))
++  const data = evidence?.data
++  if (evidence?.error || !Array.isArray(data?.gaps) || data.gaps.some((gap: unknown) => typeof gap !== 'string')
++    || [...Object.keys(shared), ...Object.keys(local), 'notice_on'].some(key => data[key] != null && typeof data[key] !== 'string')) {
++    return <p role="alert">Det gick inte att läsa bevisen för uppdraget.</p>
++  }
+   // Före aktiveringen finns Svk-beslutet på det gemensamma beviset.
+   const gaps = data.gaps.length ? data.gaps : agentMandateGaps({
+     ...mandate, svk_approved_on: data.svk_approved_on, svk_approval_reference: data.svk_approval_reference,
+   })
+   const valid = agentMandateCurrent(mandate)
+-  const task = await supabaseService.rpc('gridex_current_agent_handover_v1',{p_company_id:company,p_relation_id:relation})
++  const task = await readPanel(() => supabaseService.rpc('gridex_current_agent_handover_v1',{p_company_id:company,p_relation_id:relation}))
++  // Null efter en lyckad läsning betyder att det inte finns någon överlämning.
++  if (!task || task.error || (task.data !== null && (!Array.isArray(task.data?.open_case_ids)
++    || task.data.open_case_ids.some((id: unknown) => typeof id !== 'string' || !id.trim())
++    || typeof task.data.can_complete !== 'boolean'))) {
++    return <p role="alert">Överlämningsuppgiften kunde inte läsas. Kontrollera uppdraget igen innan du gör ändringar.</p>
++  }
+   const keys = <><input type="hidden" name="company_id" value={company}/><input type="hidden" name="relation_id" value={relation}/></>
+   return <>
+-    {task.error && <p role="alert">Överlämningsuppgiften kunde inte läsas.</p>}
+     {task.data && <form action={completeHandoverAction} className="space-y-2 rounded border p-3">
+       {keys}<h3>Överlämning · öppna ärenden</h3>
+       <ul>{task.data.open_case_ids.map((id:string)=><li key={id}><input type="hidden" name="case_id" value={id}/>{id}</li>)}</ul>
+diff --git a/app/admin/ediel/ombud/page.tsx b/app/admin/ediel/ombud/page.tsx
+index 9ccd4fced34446e7d60256f6b10216b8519022eb..5a22405563e6022912cbb33fd4c7d53248c4b8c4 100644
+--- a/app/admin/ediel/ombud/page.tsx
++++ b/app/admin/ediel/ombud/page.tsx
+@@ -1,4 +1,5 @@
+ import Link from 'next/link'
++import { readPanel } from '../readPanel'
+ import { Publication } from './publication'
+ import { Evidence } from './evidence'
+ import { HandoverFollowup } from './HandoverFollowup'
+@@ -16,6 +17,7 @@ import { closeAgentMandateAction, createTransportAgentAction, saveAgentMandateAc
+ export const dynamic = 'force-dynamic'
+ 
+ type Relation = {
++  company_id: string
+   id: string
+   environment: string
+   counterparty_actor_id: string
+@@ -57,39 +59,76 @@ function CompanyDecision({ status }: { status?: string | null }) {
+ 
+ type ScopedSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
+ 
++type Role = { company_id: string; environment: string; role_code: string }
++type Actor = { actor_id: string; identifier_value: string }
++
++function rows<T>(result: { data: T[] | null; error: unknown } | null): T[] | null {
++  return result && !result.error && Array.isArray(result.data)
++    && result.data.every(row => row && typeof row === 'object' && !Array.isArray(row)) ? result.data : null
++}
++
++function present(value: unknown): value is string {
++  return typeof value === 'string' && value.trim().length > 0
++}
++
++function validRelation(row: Relation) {
++  return present(row.id) && present(row.counterparty_actor_id)
++    && ['test', 'production'].includes(row.environment) && typeof row.is_enabled === 'boolean'
++    && present(row.valid_from) && Number.isFinite(Date.parse(row.valid_from))
++    && (row.valid_to === null || (present(row.valid_to) && Number.isFinite(Date.parse(row.valid_to))))
++    && (row.agent_notice_on === null || (present(row.agent_notice_on) && !!row.valid_to))
++    && (row.agent_handover == null || typeof row.agent_handover === 'string')
++}
++
+ export default async function OmbudPage({ searchParams }: { searchParams: Promise<{ company?: string; status?: string; message?: string }> }) {
+   const context = await requirePlatformAdminAccess()
+   const params = await searchParams
+-  const requested = typeof params.company === 'string' && isUuid(params.company) ? params.company : null
+-  const companyId = requested ?? context.companyId ?? null
++  const requested = params.company === undefined ? context.companyId : params.company
++  const companyId = typeof requested === 'string' && isUuid(requested) ? requested.trim().toLowerCase() : null
+ 
+-  const companies = await supabaseService.from('companies').select('id,name,status').order('name', { ascending: true }).limit(500)
+-  const options = [...(companies.data ?? [])]
+-  if (companyId && !companies.error && !options.some(company => company.id === companyId)) {
+-    const selected = await tenantDb(companyId).unscoped().from('companies').select('id,name,status').eq('id', companyId).maybeSingle()
+-    if (selected.data) options.push(selected.data)
++  const companies = rows(await readPanel(() => supabaseService.from('companies').select('id,name,status').order('name', { ascending: true }).limit(500)))
++  const options = companies?.every(c => present(c.id) && (c.name === null || typeof c.name === 'string')) ? [...companies] : null
++  if (companyId && options && !options.some(company => company.id === companyId)) {
++    const selected = await readPanel(() => tenantDb(companyId).unscoped().from('companies').select('id,name,status').eq('id', companyId).maybeSingle())
++    if (selected && !selected.error && selected.data) {
++      if (selected.data.id !== companyId) throw new Error('TENANT_CONTEXT_MISMATCH')
++      if (selected.data.name === null || typeof selected.data.name === 'string') options.push(selected.data)
++    }
+   }
+-  const companyStatus = options.find(company => company.id === companyId)?.status
+-  const [relations, roles, actors, activation] = companyId
++  const companyStatus = options?.find(company => company.id === companyId)?.status
++  const verified = !!companyId && typeof companyStatus === 'string' && Object.hasOwn(COMPANY_LIFECYCLE_TRANSITIONS, companyStatus)
++  const [relations, roles, actors, activation] = verified
+     ? await Promise.all([
+-        supabaseService.from('tenant_counterparty_relations')
+-          .select('id,environment,counterparty_actor_id,is_enabled,valid_from,valid_to,agent_notice_on,agent_handover,processing_reference,mandate_functions,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,mandate_scope,svk_approved_on,svk_approval_reference')
+-          .eq('company_id', companyId).eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION).order('valid_from', { ascending: false }),
+-        tenantDb(companyId).from('tenant_actor_roles').select('environment,role_code') as ScopedSelect,
+-        supabaseService.from('platform_actor_identifiers').select('actor_id,identifier_value').eq('identifier_type', 'EdielId').order('identifier_value').limit(2000),
+-        supabaseService.rpc('gridex_admin_agent_activation_actor_v1', { p_actor_user_id: context.userId }),
++        readPanel(() => supabaseService.from('tenant_counterparty_relations')
++          .select('company_id,id,environment,counterparty_actor_id,is_enabled,valid_from,valid_to,agent_notice_on,agent_handover,processing_reference,mandate_functions,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,mandate_scope,svk_approved_on,svk_approval_reference')
++          .eq('company_id', companyId).eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION).order('valid_from', { ascending: false })),
++        readPanel(() => tenantDb(companyId).from('tenant_actor_roles').select('company_id,environment,role_code') as ScopedSelect),
++        readPanel(() => supabaseService.from('platform_actor_identifiers').select('actor_id,identifier_value').eq('identifier_type', 'EdielId').order('identifier_value').limit(2000)),
++        readPanel(() => supabaseService.rpc('gridex_admin_agent_activation_actor_v1', { p_actor_user_id: context.userId })),
+       ])
+     : [null, null, null, null]
+   const today = currentStockholmCalendarDate()
+-  const rows = (relations?.data ?? []) as Relation[]
++  const agreements = rows(relations) as Relation[] | null
++  const roleRows = rows(roles) as Role[] | null
++  const actorRows = rows(actors) as Actor[] | null
++  for (const row of [...(agreements ?? []), ...(roleRows ?? [])]) {
++    if ('company_id' in row && row.company_id !== companyId) throw new Error('TENANT_CONTEXT_MISMATCH')
++  }
++  const rolesRead = roleRows !== null && roleRows.every(r => r.company_id === companyId && ['test', 'production'].includes(r.environment) && present(r.role_code))
++  const actorsRead = actorRows !== null && actorRows.every(a => present(a.actor_id) && present(a.identifier_value))
++  const allowed = activation && !activation.error && typeof activation.data === 'boolean' ? activation.data : null
++  const canEdit = verified && rolesRead && actorsRead && allowed !== null && agreements !== null
++    && agreements.every(r => r.company_id === companyId && validRelation(r) && Array.isArray(r.mandate_roles)
++      && r.mandate_roles.every(present)
++      && [r.edi_agreement_reference, r.edi_agreement_signed_on, r.mandate_scope, r.processing_reference, r.mandate_functions,
++        r.agent_notice_on, r.agent_handover, r.svk_approval_reference, r.svk_approved_on].every(value => value === null || typeof value === 'string'))
+   const rolesByEnv = new Map<string, string[]>()
+-  for (const row of (roles?.data ?? []) as Array<{ environment: string; role_code: string }>) {
++  for (const row of rolesRead ? roleRows : []) {
+     const list = rolesByEnv.get(row.environment) ?? []
+     if (!list.includes(row.role_code.toUpperCase())) list.push(row.role_code.toUpperCase())
+     rolesByEnv.set(row.environment, list)
+   }
+-  const ediel = new Map(((actors?.data ?? []) as Array<{ actor_id: string; identifier_value: string }>).map((a) => [a.actor_id, a.identifier_value]))
+-  const readError = relations?.error || roles?.error || actors?.error
++  const ediel = new Map((actorsRead ? actorRows : []).map(a => [a.actor_id, a.identifier_value]))
+ 
+   return (
+     <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
+@@ -97,7 +136,7 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
+       {params.message && (
+         <p role={params.status === 'error' ? 'alert' : 'status'} className={params.status === 'error' ? 'rounded bg-red-50 p-3 text-red-800' : 'rounded bg-emerald-50 p-3 text-emerald-800'}>{params.message}</p>
+       )}
+-      <form method="get" action="/admin/ediel/ombud" className="flex flex-wrap items-end gap-3">
++      {options ? <form method="get" action="/admin/ediel/ombud" className="flex flex-wrap items-end gap-3">
+         <label className="min-w-0 grow text-sm">Bolag
+           <select name="company" defaultValue={companyId ?? ''} className={input}>
+             <option value="">Välj bolag</option>
+@@ -105,16 +144,18 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
+           </select>
+         </label>
+         <button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Visa</button>
+-      </form>
++      </form> : <p role="alert">Bolagslistan kunde inte läsas.</p>}
+       {!companyId && <p>Välj ett bolag.</p>}
+       {companyId && <CompanyDecision status={companyStatus} />}
+-      {companyId && <Publication company={companyId}/>}
+-      {readError && <p role="alert">Ombudsuppgifterna kunde inte läsas.</p>}
++      {verified && companyId && <Publication company={companyId} readOnly={!canEdit}/>}
++      {verified && !canEdit && <p role="alert">Ombudsuppgifterna kunde inte läsas. Ändringar är spärrade tills uppgifterna har kontrollerats.</p>}
+ 
+-      {companyId && rows.map((relation) => {
++      {companyId && agreements?.filter(validRelation).map((relation) => {
+         const validTo = relation.valid_to ? stockholmDateForInstant(relation.valid_to) : ''
+         const ended = !!validTo && validTo <= today
+         const envRoles = rolesByEnv.get(relation.environment) ?? []
++        // En ofullständig rollista får inte radera roller vid nästa sparande.
++        const editable = canEdit && relation.mandate_roles?.every(role => envRoles.includes(role.toUpperCase()))
+         return (
+           <article key={relation.id} className="space-y-3 rounded border border-slate-300 p-4">
+             <h2 className="font-semibold">Ombud {ediel.get(relation.counterparty_actor_id) ?? relation.counterparty_actor_id} · {relation.environment === 'production' ? 'produktion' : 'test'} · {ended ? 'avslutat' : !relation.is_enabled ? 'inaktivt' : companyStatus === 'active' ? 'aktivt' : 'registrerat'}</h2>
+@@ -122,33 +163,36 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
+             <Link className="block underline" href={'/admin/ediel/ny-elhandlare?'+new URLSearchParams({
+               company:companyId, environment:relation.environment, step:'Uppdrag och bevis',
+             })}>Tillbaka till anslutningsguiden</Link>
+-            <Evidence company={companyId} relation={relation.id} start={stockholmDateForInstant(relation.valid_from)} enabled={relation.is_enabled}
+-              mandate={relation} allowed={activation?.error ? null : activation?.data === true} />
+-            <form action={saveTransportAgentAgreementAction} className="grid gap-3 sm:grid-cols-2">
+-              <input type="hidden" name="company_id" value={companyId} />
+-              <input type="hidden" name="relation_id" value={relation.id} />
+-              <label className="text-sm">EDI-avtal (referens)<input name="edi_agreement_reference" defaultValue={relation.edi_agreement_reference ?? ''} maxLength={200} className={input} /></label>
+-              <label className="text-sm">EDI-avtal undertecknat<input type="date" name="edi_agreement_signed_on" defaultValue={relation.edi_agreement_signed_on ?? ''} className={input} /></label>
+-              <fieldset className="text-sm sm:col-span-2"><legend>Mandat per roll</legend>
+-                {envRoles.length ? envRoles.map((role) => (
+-                  <label key={role} className="mr-4 inline-flex items-center gap-1"><input type="checkbox" name="mandate_roles" value={role} defaultChecked={(relation.mandate_roles ?? []).includes(role)} />{role}</label>
+-                )) : <span>Bolaget har inga marknadsroller i miljön.</span>}
+-              </fieldset>
+-              <label className="text-sm sm:col-span-2">Mandatets omfattning<textarea name="mandate_scope" defaultValue={relation.mandate_scope ?? ''} maxLength={1000} className={input} /></label>
+-              <div className="sm:col-span-2"><button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Spara avtal</button></div>
+-            </form>
+-            <form action={saveAgentMandateAction} className="grid gap-3 sm:grid-cols-2">
+-              <input type="hidden" name="company_id" value={companyId} />
+-              <input type="hidden" name="relation_id" value={relation.id} />
+-              <label className="text-sm">Biträdesavtal (referens)
+-                <input name="processing_reference" defaultValue={relation.processing_reference ?? ''} className={input} />
+-              </label>
+-              <input type="hidden" name="valid_to" value={validTo} />
+-              <label className="text-sm sm:col-span-2">Funktioner som ingår i uppdraget
+-                <textarea name="mandate_functions" defaultValue={relation.mandate_functions ?? ''} className={input} />
+-              </label>
+-              <div><button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Spara uppdrag</button></div>
+-            </form>
++            {canEdit && !editable && <p role="alert">Mandatets roller kunde inte verifieras. Kontrollera bolagets marknadsroller.</p>}
++            {editable && <>
++              <Evidence company={companyId} relation={relation.id} start={stockholmDateForInstant(relation.valid_from)} enabled={relation.is_enabled}
++                mandate={relation} allowed={allowed} />
++              <form action={saveTransportAgentAgreementAction} className="grid gap-3 sm:grid-cols-2">
++                <input type="hidden" name="company_id" value={companyId} />
++                <input type="hidden" name="relation_id" value={relation.id} />
++                <label className="text-sm">EDI-avtal (referens)<input name="edi_agreement_reference" defaultValue={relation.edi_agreement_reference ?? ''} maxLength={200} className={input} /></label>
++                <label className="text-sm">EDI-avtal undertecknat<input type="date" name="edi_agreement_signed_on" defaultValue={relation.edi_agreement_signed_on ?? ''} className={input} /></label>
++                <fieldset className="text-sm sm:col-span-2"><legend>Mandat per roll</legend>
++                  {envRoles.length ? envRoles.map((role) => (
++                    <label key={role} className="mr-4 inline-flex items-center gap-1"><input type="checkbox" name="mandate_roles" value={role} defaultChecked={relation.mandate_roles?.some(value => value.toUpperCase() === role)} />{role}</label>
++                  )) : <span>Bolaget har inga marknadsroller i miljön.</span>}
++                </fieldset>
++                <label className="text-sm sm:col-span-2">Mandatets omfattning<textarea name="mandate_scope" defaultValue={relation.mandate_scope ?? ''} maxLength={1000} className={input} /></label>
++                <div className="sm:col-span-2"><button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Spara avtal</button></div>
++              </form>
++              <form action={saveAgentMandateAction} className="grid gap-3 sm:grid-cols-2">
++                <input type="hidden" name="company_id" value={companyId} />
++                <input type="hidden" name="relation_id" value={relation.id} />
++                <label className="text-sm">Biträdesavtal (referens)
++                  <input name="processing_reference" defaultValue={relation.processing_reference ?? ''} className={input} />
++                </label>
++                <input type="hidden" name="valid_to" value={validTo} />
++                <label className="text-sm sm:col-span-2">Funktioner som ingår i uppdraget
++                  <textarea name="mandate_functions" defaultValue={relation.mandate_functions ?? ''} className={input} />
++                </label>
++                <div><button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Spara uppdrag</button></div>
++              </form>
++            </>}
+             {relation.agent_notice_on ? (
+               <section className="rounded bg-slate-50 p-3 text-sm">
+                 <h3 className="font-semibold">{ended ? 'Uppdraget har upphört' : `Uppdraget avslutas efter ${addCalendarDays(validTo, -1)}`}</h3>
+@@ -156,7 +200,7 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
+                 <p>Överlämning av öppna ärenden – {relation.agent_handover}</p>
+                 <HandoverFollowup company={companyId} relation={relation.id} actor={context.userId} />
+               </section>
+-            ) : !ended && (
++            ) : canEdit && !ended && (
+               <details className="rounded border border-slate-300 p-3">
+                 <summary className="cursor-pointer font-semibold">Avsluta uppdrag</summary>
+                 <form action={closeAgentMandateAction} className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+@@ -173,7 +217,7 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
+                 </form>
+               </details>
+             )}
+-            {relation.is_enabled && (
++            {canEdit && relation.is_enabled && (
+               <form action={setTransportAgentStatusAction} className="flex flex-wrap items-end gap-3">
+                 <input type="hidden" name="company_id" value={companyId} />
+                 <input type="hidden" name="relation_id" value={relation.id} />
+@@ -186,7 +230,7 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
+         )
+       })}
+ 
+-      {companyId && (
++      {canEdit && companyId && (
+         <section aria-labelledby="nytt" className="space-y-3 rounded border border-dashed border-slate-400 p-4">
+           <h2 id="nytt" className="font-semibold">Registrera ombud</h2>
+           <form action={createTransportAgentAction} className="grid gap-3 sm:grid-cols-3">
+diff --git a/app/admin/ediel/ombud/publication.tsx b/app/admin/ediel/ombud/publication.tsx
+index 0075364f9bfd397d6e8e68b339783871dff41970..7fe4f1c269d1f45d275c1aa9052604c1bc393663 100644
+--- a/app/admin/ediel/ombud/publication.tsx
++++ b/app/admin/ediel/ombud/publication.tsx
+@@ -1,18 +1,26 @@
++import { readPanel } from '../readPanel'
+ import {supabaseService} from '@/lib/supabase/service'
+ import {savePublicationAction} from './actions'
+ 
+-export async function Publication({company}:{company:string}) {
+-  const {data,error} = await supabaseService.rpc('gridex_agent_publication_v1',{p_company_id:company})
+-  if (error || !data) return <p role="alert">Publiceringsdagen kunde inte kontrolleras.</p>
++export async function Publication({company, readOnly = false}:{company:string; readOnly?:boolean}) {
++  const result = await readPanel(() => supabaseService.rpc('gridex_agent_publication_v1',{p_company_id:company}))
++  const data = result?.data
++  if (result?.error || !data || (data.publishedOn === null
++    ? data.deadline !== null || data.daysLeft !== null
++    : typeof data.publishedOn !== 'string' || !data.publishedOn || typeof data.deadline !== 'string' || !data.deadline || !Number.isSafeInteger(data.daysLeft))
++    || (data.approved !== undefined && typeof data.approved !== 'boolean')
++    || (data.taskOpen !== undefined && typeof data.taskOpen !== 'boolean')) {
++    return <p role="alert">Publiceringsdagen kunde inte kontrolleras.</p>
++  }
+   return <section className="space-y-2 rounded border p-4">
+     <h2 className="font-semibold">Nytt bolag · aktörstest i produktion</h2>
+     {data.taskOpen && <p role="alert" className="font-semibold text-amber-900">Följ upp bolagets aktörstest</p>}
+     {data.publishedOn && <p>Publicerat {data.publishedOn} · Sista dag {data.deadline} · {data.approved
+       ? 'Godkänt' : data.daysLeft < 0 ? 'Tiden har gått ut' : data.daysLeft+' dagar kvar'}</p>}
+-    <form key={company + ":" + (data.publishedOn ?? "")} action={savePublicationAction} className="flex flex-wrap gap-3">
++    {!readOnly && <form key={company + ":" + (data.publishedOn ?? "")} action={savePublicationAction} className="flex flex-wrap gap-3">
+       <input type="hidden" name="company_id" value={company}/>
+       <label>Publiceringsdag <input required className="rounded border p-2" name="published_on" type="date" defaultValue={data.publishedOn ?? ''}/></label>
+       <button className="rounded border p-2">{data.publishedOn ? 'Rätta publiceringsdag' : 'Spara publiceringsdag'}</button>
+-    </form>
++    </form>}
+   </section>
+ }
+diff --git a/lib/ediel/productionRouteOverview.ts b/lib/ediel/productionRouteOverview.ts
+index 3985982302f948dec554936fd720bc4fa22736cc..5abc46b63c6988805bdbf5f2443df79e3d495212 100644
+--- a/lib/ediel/productionRouteOverview.ts
++++ b/lib/ediel/productionRouteOverview.ts
+@@ -1,6 +1,8 @@
+ import { UTILTS_ROUTE_QUARANTINE, utiltsRouteBlockerText } from '@/lib/ediel/utiltsRouteQuarantine'
+ import { RECIPIENT_CERTIFICATE_PROBLEMS } from '@/lib/ediel/recipientCertificateProblems'
+ import { countTestSystemReplyRoutes, loadReplyRouteOverview, type ReplyRouteOverview } from '@/lib/ediel/replyRoutes'
++import { throwIfPanelAccessError } from '@/lib/read-models/panelAccess'
++import { InvalidReadModelResponseError } from '@/lib/read-models/readResult'
+ import { tenantDb } from '@/lib/supabase/tenantDb'
+ 
+ export type CompanyProductionRoutes = {
+@@ -18,11 +20,11 @@ export type CompanyProductionRoutes = {
+ }
+ 
+ type Row = {
+-  id: string; message_family: string | null; receiver_ediel_id: string | null; receiver_name: string | null; is_enabled: boolean | null
++  company_id: string; environment: string; id: string; message_family: string | null; receiver_ediel_id: string | null; receiver_name: string | null; is_enabled: boolean | null
+   is_production_ready: boolean | null; production_mode: string | null; quarantine: string | null; blockers: unknown; certificate: string | null; problem: string | null
+ }
+ const PAGE = 1000
+-const COLUMNS = 'id,message_family,receiver_ediel_id,receiver_name,is_enabled,is_production_ready,production_mode,quarantine:metadata->>quarantineReason,blockers:metadata->utiltsRouteBlockers,certificate:metadata->>receiver_certificate_status,problem:metadata->>receiver_certificate_problem'
++const COLUMNS = 'company_id,environment,id,message_family,receiver_ediel_id,receiver_name,is_enabled,is_production_ready,production_mode,quarantine:metadata->>quarantineReason,blockers:metadata->utiltsRouteBlockers,certificate:metadata->>receiver_certificate_status,problem:metadata->>receiver_certificate_problem'
+ 
+ async function companyRows(companyId: string): Promise<Row[]> {
+   const rows: Row[] = []
+@@ -30,9 +32,15 @@ async function companyRows(companyId: string): Promise<Row[]> {
+     let query = tenantDb(companyId).unscoped().from('ediel_route_profiles').select(COLUMNS).eq('company_id', companyId).eq('environment', 'production').in('message_family', ['PRODAT', 'UTILTS'])
+       .or('is_active.is.null,is_active.eq.true').order('id').limit(PAGE)
+     if (after) query = query.gt('id', after)
+-    const { data, error } = await query
+-    if (error) throw error
+-    const page = (data ?? []) as unknown as Row[]
++    const response = await query
++    if (response.error) throw response
++    throwIfPanelAccessError(response)
++    const page = response.data as unknown as Row[]
++    if (!Array.isArray(page) || page.some(row => !row || typeof row.id !== 'string' || !row.id || !['PRODAT', 'UTILTS'].includes(row.message_family ?? '')
++      || typeof row.is_enabled !== 'boolean' || typeof row.is_production_ready !== 'boolean')) {
++      throw new InvalidReadModelResponseError()
++    }
++    if (page.some(row => row.company_id !== companyId || row.environment !== 'production')) throw new Error('TENANT_CONTEXT_MISMATCH')
+     rows.push(...page)
+     if (page.length < PAGE) return rows
+     after = page[page.length - 1].id
+@@ -46,6 +54,9 @@ export async function loadProductionRouteOverview(companies: readonly { id: stri
+   for (const { id, name } of companies) {
+     const company: CompanyProductionRoutes = { companyId: id, name, quarantined: 0, closed: 0, reasons: [], withoutCertificate: [], replies: await loadReplyRouteOverview(id, actorUserId),
+       testSystemMissing: 2 - await countTestSystemReplyRoutes(id, actorUserId) }
++    const { replies, testSystemMissing } = company
++    if (![replies.open, replies.missing, replies.closed, testSystemMissing].every(n => Number.isSafeInteger(n) && n >= 0)
++      || testSystemMissing > 2 || !Array.isArray(replies.unclear)) throw new InvalidReadModelResponseError()
+     for (const row of await companyRows(id)) {
+       const quarantined = row.is_enabled === false && row.quarantine === UTILTS_ROUTE_QUARANTINE
+       // Somebody else's switched-off route is not waiting for anything.

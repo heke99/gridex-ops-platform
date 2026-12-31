@@ -1,0 +1,45 @@
+diff --git a/__tests__/r4456-readiness-feedback.test.ts b/__tests__/r4456-readiness-feedback.test.ts
+index 4688c00cce0fcbcd4a67d103455ee5f5c7c59413..3b9c5ae55509f7220bed79a8a400e172898f7228 100644
+--- a/__tests__/r4456-readiness-feedback.test.ts
++++ b/__tests__/r4456-readiness-feedback.test.ts
+@@ -58,8 +58,14 @@ it('visar svenska val på certifikatsidan med ursprungliga formulärvärden', as
+   }))
+   expect(html).toContain('Certifikaten kunde inte läsas')
+   expect(html).toContain('Kontrollera certifikatets uppgifter')
+-  expect(html).toContain('value="tenant_owned">Bolagets eget')
+-  expect(html).toContain('value="encryption">Kryptering')
++  expect(html).toContain('<option value="platform_shared" selected="">Delat på plattformen</option>')
++  expect(html).toContain('<option value="tenant_owned">Bolagets eget</option>')
++  expect(html).toContain('<option value="route_specific">För en sändningsväg</option>')
++  expect(html).toContain('<option value="inbound_private" selected="">Vårt privata certifikat</option>')
++  const purpose = /<select[^>]* name="certificatePurpose"[^>]*>(.*?)<\/select>/.exec(html)?.[1]
++  expect(purpose).toContain('<option value="encryption" selected="">Kryptering</option>')
++  expect(purpose).toContain('<option value="both">Kryptering och signering</option>')
++  expect(purpose).toContain('<option value="signing">Signering</option>')
+   expect(html).not.toMatch(/permission denied|private_detail|>production<|>platform_shared</)
+ })
+ 
+diff --git a/__tests__/role-contract/contract.ts b/__tests__/role-contract/contract.ts
+index ecac4ee423581309d9b67fccc97a6eb7dd7f22fd..34fe99abd20dae11cc69ae4f330b6a6e41b123a8 100644
+--- a/__tests__/role-contract/contract.ts
++++ b/__tests__/role-contract/contract.ts
+@@ -561,6 +561,7 @@ export const PLATFORM_MENU_ITEMS_ON_PLATFORM_KEYS: Readonly<Record<string, Admin
+   'ediel.route_readiness': 'ediel.routes',
+   'ediel.auto_readiness': 'ediel.routes',
+   'ediel.certificates': 'ediel.routes',
++  'ediel.platform_recipient_certificates': 'ediel.routes',
+   ediel_settings: 'ediel.routes',
+   roles: 'roles.catalog',
+ }
+diff --git a/lib/admin/navigation.ts b/lib/admin/navigation.ts
+index 0099571cc6e9700b99eae508d191941a9efbd731..abd0e7a7b5be9464cb90d0423775d3390e107442 100644
+--- a/lib/admin/navigation.ts
++++ b/lib/admin/navigation.ts
+@@ -254,6 +254,7 @@ const PLATFORM_NAVIGATION: AdminNavigationGroup[] = [
+       { key: 'ediel.route_readiness', label: 'Routeberedskap', href: '/admin/ediel/route-readiness', description: 'Saknade routes, contact-only suppliers och launch-spärrar', pageKey: 'ediel.routes', platformOnly: true },
+       { key: 'ediel.auto_readiness', label: 'Aktörsberedskap', href: '/admin/ediel/auto-readiness', description: 'Backfill, certifikatkontroll och säker auto-send per aktör', pageKey: 'ediel.routes', platformOnly: true },
+       { key: 'ediel.certificates', label: 'Certifikat', href: '/admin/ediel/certificates', description: 'S/MIME-certifikatmetadata och status', pageKey: 'ediel.routes', platformOnly: true },
++      { key: 'ediel.platform_recipient_certificates', label: 'Nätägarnas mottagarcertifikat', href: '/admin/ediel/certificate-trust/platform', description: 'Gemensamma certifikat som granskas av två olika superadministratörer', pageKey: 'ediel.routes', platformOnly: true },
+       { key: 'grid_owner_agreements', label: 'Nätägaravtal', href: '/admin/agreements/grid-owners', description: 'Avtal och referenskrav per nätägare', platformOnly: true },
+       { key: 'ediel_settings', label: 'Application Reference', href: '/admin/ediel/settings', description: 'Aktörsidentitet, subadresser och regler', pageKey: 'ediel.routes', platformOnly: true },
+       { key: 'platform_runtime', label: 'Routebeslut', href: '/admin/platform/ediel/runtime', description: 'Beslutslogg och skyddsregler', pageKey: 'platform.ediel.runtime', platformOnly: true },

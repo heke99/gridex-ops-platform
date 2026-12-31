@@ -1,0 +1,353 @@
+diff --git a/__tests__/ediel-registry-recipient-lookup.test.ts b/__tests__/ediel-registry-recipient-lookup.test.ts
+index 4854ee6814ccfda36f9b8c109bf06ee8fcdaca94..cf3532434d6c07dd66b79f7f369f3205aa8f66e0 100644
+--- a/__tests__/ediel-registry-recipient-lookup.test.ts
++++ b/__tests__/ediel-registry-recipient-lookup.test.ts
+@@ -175,7 +175,8 @@ it('statically requires a reversible projection and a successful full receipt be
+   const sql=readFileSync(new URL('../supabase/migrations/20270120679272_registry_recipient_lookup_binding.sql',import.meta.url),'utf8')
+   for(const clause of ['ediel_registry_recipient_lookup_v1','ediel_registry_recipient_candidates_v1',
+     'c.actor_id=hit.actor_id AND c.ediel_id=p_receiver',"NOT c.metadata ? 'lookupEmail'",
+-    "metadata=c.metadata||jsonb_build_object('lookupEmail',hit.address)","c.metadata->>'routeId'",
++    "metadata=c.metadata||jsonb_build_object('lookupEmail',hit.address)","ARRAY['routeId','route_id']",
++    "c.metadata ? k AND c.metadata->k IS DISTINCT FROM to_jsonb(p_route_id)",
+     "lower(replace(c.fingerprint_sha256,':',''))=encode(sha256(decode(der,'base64')),'hex')",
+     "RAISE EXCEPTION 'directory_projection_complete' USING ERRCODE='GX272'",
+     'registry_recipient_registrations','r.registered_by=p_actor_user_id','v->>\'id\'=k::text',
+@@ -246,6 +247,19 @@ it('pins exact metadata changes, rejects aliases before amendment, and requires
+   for(const field of ['ownerEdielId','owner_ediel_id','lookupMail','lookupEmail','crlStatus','crl_status','routeId',
+     'revoked','invalid','suspended','inactive','validation_failed','archived','deleted','mismatch','not_yet_valid',
+     'LOCK TABLE public.platform_actor_certificates IN SHARE MODE NOWAIT']) expect(inventory).toContain(field)
++  const amendment=sql.slice(sql.indexOf('WITH amended'),sql.indexOf('RETURNING c.id'))
++  for (const fragment of [inventory,amendment]) {
++    for(const keys of ["'routeId','route_id'","'ownerEdielId','owner_ediel_id'","'lookupMail','lookupEmail'","'crlStatus','crl_status'"]) {
++      expect(fragment).toContain('unnest(ARRAY['+keys+'])')
++    }
++    for(const name of ['p_route_id','p_receiver']) {
++      expect(fragment).toContain('c.metadata ? k AND c.metadata->k IS DISTINCT FROM to_jsonb('+name+')')
++    }
++    expect(fragment).toContain("jsonb_typeof(c.metadata->k) IS DISTINCT FROM 'string'")
++    expect(fragment).toContain('lower(c.metadata->>k) IS DISTINCT FROM '+(fragment===inventory?'p_address':'hit.address'))
++  }
++  expect(inventory).toContain("AND (p_allow_missing OR c.metadata ? 'lookupEmail')")
++  expect(inventory).toContain("RAISE EXCEPTION 'directory_actor_route_changed' USING ERRCODE='GX273'")
+   expect(before).toContain('PERFORM gridex_certificate_trust.require_registration_inventory_v1(')
+   expect(before).toContain('hit.actor_id,p_receiver,p_route_id,hit.address,true)')
+   const register=shared.slice(shared.indexOf('CREATE FUNCTION public.ediel_register_recipient_candidates_v1'),
+diff --git a/__tests__/ediel-registry-recipient-registration.test.ts b/__tests__/ediel-registry-recipient-registration.test.ts
+index aa9ed34d0a460d893295a27efa07f84f450817ff..aab0110283cd94ea88ee48785ff6fdfc7639e4fb 100644
+--- a/__tests__/ediel-registry-recipient-registration.test.ts
++++ b/__tests__/ediel-registry-recipient-registration.test.ts
+@@ -211,6 +211,7 @@ beforeAll(async () => {
+     ${readFileSync(new URL('../supabase/migrations/20270120679270_registry_recipient_registration.sql', import.meta.url), 'utf8')}
+     ${readFileSync(new URL('../supabase/migrations/20270120679271_registry_recipient_lookup.sql', import.meta.url), 'utf8')}
+     ${readFileSync(new URL('../supabase/migrations/20270120679272_registry_recipient_lookup_binding.sql', import.meta.url), 'utf8')}
++    ${readFileSync(new URL('../supabase/migrations/20270120679275_registry_recipient_projection_scope.sql', import.meta.url), 'utf8')}
+   `)
+ },30_000)
+ beforeEach(async () => {
+@@ -570,7 +571,20 @@ for(const missing of [true,false]) {
+     })
+ }
+ 
++const badAliases=[
++  {route_id:id(950)},{routeId:route,route_id:id(950)},{route_id:route,routeId:id(950)},
++  {routeId:null},{route_id:null},{routeId:''},{route_id:''},{routeId:42},{route_id:[route]},
++  {routeId:route,route_id:null},{routeId:null,route_id:route},
++  {ownerEdielId:null},{owner_ediel_id:null},{ownerEdielId:70101},{owner_ediel_id:70101},
++  {ownerEdielId:'70101',owner_ediel_id:'70202'},
++  {lookupMail:null},{lookupMail:[mailbox]},{lookupEmail:null},{lookupEmail:[mailbox]},
++  {lookupMail:mailbox,lookupEmail:'other@example.invalid'},
++  {crlStatus:'valid',crl_status:'archived'},{crl_status:'valid',crlStatus:'mismatch'},
++]
++const inventory=async()=> (await db.query('select id,metadata,updated_at from public.platform_actor_certificates order by id')).rows
++const audit=async()=> (await db.query('select * from public.audit_logs order by id')).rows
+ const conflictingInventory=[
++  ...badAliases,
+   {ownerEdielId:'70202'},{owner_ediel_id:'70202'},{lookupMail:'other@example.invalid'},
+   {routeId:id(950)},{crlStatus:'mismatch'},{crl_status:'not_yet_valid'},{crlStatus:'archived'},
+   {crl_status:'deleted'},{crlStatus:'revoked'},{crl_status:'invalid'},{crlStatus:'suspended'},
+@@ -578,12 +592,37 @@ const conflictingInventory=[
+ ]
+ for(const paired of [false,true]) {
+   const operation=paired?'paired':'ordinary'
++  it.each(badAliases)(operation+' refuses ambiguous or malformed evidence before projection: %j',async patch=>{
++    if(paired) await missingAddress(primary)
++    await db.query('update public.platform_actor_certificates set metadata=metadata||$2::jsonb where id=$1',
++      [second,JSON.stringify(patch)])
++    const before=await inventory(), history=await audit()
++    // Prove the final locked guard independently of the earlier projection.
++    await db.exec('savepoint guard_only')
++    await expect(db.query('select gridex_certificate_trust.require_registration_inventory_v1($1,$2,$3,$4,$5)',
++      [actor,query.receiverEdielId,route,mailbox,paired])).rejects.toMatchObject({
++        code:'routeId' in patch || 'route_id' in patch?'GX273':'GX274',
++      })
++    await db.exec('rollback to savepoint guard_only;release savepoint guard_only')
++    const failure=vi.fn()
++    const result=paired?await comparePublishedRecipientLookup(admin,{...query,family:'PRODAT'},{phase:'binding'},undefined,failure)
++      :await preview()
++    expect(result).toMatchObject(held)
++    expect(rpc).toHaveBeenCalledOnce()
++    if ('routeId' in patch || 'route_id' in patch) {
++      expect((await rpc.mock.results[0].value)?.error?.code).toBe('GX273')
++      if (paired) expect(failure).toHaveBeenCalledWith('route_mismatch')
++    }
++    expect(await inventory()).toEqual(before)
++    expect(await totals()).toEqual(empty)
++    expect(await audit()).toEqual(history)
++  })
+   it.each(conflictingInventory)(operation+' checks the final inventory under lock after PKIX: %j',async patch=>{
+     if(paired) await missingAddress(primary)
+     const shown=await (paired?pairedDryRun():preview())
+     if(shown.status!=='compared') throw Error('missing proof before change')
+     const save=paired?registerPublishedRecipientLookup:registerPublishedRecipientCandidates
+-    const inventory=async()=> (await db.query('select id,metadata,updated_at from public.platform_actor_certificates order by id')).rows
++    const history=await audit()
+     let original:unknown
+     rpc.mockImplementation(async(name:string,args:Record<string,unknown>)=>{
+       if(args.p_verified) {
+@@ -598,7 +637,19 @@ for(const paired of [false,true]) {
+     expect(await inventory()).toEqual(original)
+     expect(await totals()).toEqual(empty)
+     expect((await db.query("select * from public.audit_logs where action='registry_recipient_lookup_email_completed'")).rows).toEqual([])
+-    if('routeId' in patch) expect((await rpc.mock.results.at(-1)?.value)?.error?.code).toBe('GX273')
++    expect(await audit()).toEqual(history)
++    if('routeId' in patch || 'route_id' in patch) expect((await rpc.mock.results.at(-1)?.value)?.error?.code).toBe('GX273')
++  })
++  it.each([{route_id:route},{routeId:route,route_id:route}])(operation+' preserves exact route keys %j',async keys=>{
++    if(paired) await missingAddress(primary)
++    await db.query('update public.platform_actor_certificates set metadata=metadata||$1::jsonb',
++      [JSON.stringify({...keys,lookupMail:mailbox.toUpperCase(),ownerEdielId:'70101',owner_ediel_id:'70101'})])
++    const shown=await (paired?pairedDryRun():preview())
++    if(shown.status!=='compared') throw Error('missing proof with route keys')
++    const save=paired?registerPublishedRecipientLookup:registerPublishedRecipientCandidates
++    expect(await save({...query,expectedSha256:shown.evidenceSha256})).toMatchObject({status:'recorded',count:2})
++    expect(await totals()).toEqual({leaves:2,receipts:1})
++    expect(await inventory()).toMatchObject([primary,second].map(id=>({id,metadata:{...keys,lookupEmail:mailbox}})))
+   })
+   it(operation+' accepts the current route and matching explicit aliases',async()=>{
+     await db.query('update public.platform_actor_certificates set metadata=metadata||$1::jsonb',
+diff --git a/scripts/migration-history-manifest.additions.json b/scripts/migration-history-manifest.additions.json
+index f87a02146141ac5b37ec26285dc82a5265820b6a..124c44038cba9cf87ea211e6fe396ec8be9e647e 100644
+--- a/scripts/migration-history-manifest.additions.json
++++ b/scripts/migration-history-manifest.additions.json
+@@ -1034,10 +1034,11 @@
+     "20270120679267_registry_review_actions.sql": "6b04761d198088fea8c0ace4d3a89e417210bea83018f8698fc88ce0173c3283",
+     "20270120679268_registry_recipient_comparison.sql": "2038449da325aad2d2d47310cb8dd681b3c5ce122ec9edec9c53b12cfbbcd9b9",
+     "20270120679269_registry_recipient_candidates.sql": "14f01e759be62ec38453907f39cd9ed1c6a2f5c22377ea5368a5e9007f10a35f",
+-    "20270120679270_registry_recipient_registration.sql": "79fde9ececb71d6fe2d1c2cce3d024b8136520664381f82163a47f81e510b058",
++    "20270120679270_registry_recipient_registration.sql": "d4657fa87d1e76745c58bd767003c1e2b72c9beb8682ad074495bf477cfb3012",
+     "20270120679271_registry_recipient_lookup.sql": "20459dec4cb3f0b79738f1ea20fb996291c1e5d7d686b029051e2ecb84f4220e",
+-    "20270120679272_registry_recipient_lookup_binding.sql": "b2955550d3250b23feb7955ee1f148e2347cb3604f7b05320a1059daf215be4f",
++    "20270120679272_registry_recipient_lookup_binding.sql": "d4fa2e3c52053253db491d215014d9fedcce8d4878c83fb7a7eed761b850bf18",
+     "20270120679273_actor_certificate_date_refresh.sql": "2a1e53023a10e5826e51eb8ca35588dd25c62a9f84d0ffa5e7a1c789c515e10d",
+-    "20270120679274_registry_recipient_preview.sql": "89e6c26aa096ef9d9a8299dd3601de992cc2654a291019f57ff3572a7067315f"
++    "20270120679274_registry_recipient_preview.sql": "89e6c26aa096ef9d9a8299dd3601de992cc2654a291019f57ff3572a7067315f",
++    "20270120679275_registry_recipient_projection_scope.sql": "254f275fe07c4d2fdacfb32eddebe114e0ec964408b06f6dab8e64f150f014ba"
+   }
+ }
+diff --git a/supabase/migrations/20270120679270_registry_recipient_registration.sql b/supabase/migrations/20270120679270_registry_recipient_registration.sql
+index 142ebd28fe3aba489fc07cf9901fc9e8fac4a1d7..240955ceb0239b35628e8e2e6d08f2c30217f4a1 100644
+--- a/supabase/migrations/20270120679270_registry_recipient_registration.sql
++++ b/supabase/migrations/20270120679270_registry_recipient_registration.sql
+@@ -144,18 +144,22 @@ BEGIN
+      AND environment='production' AND purpose='encryption'
+      AND (valid_from IS NULL OR valid_from<=checked_at) AND (valid_to IS NULL OR valid_to>checked_at)
+  LOOP
++   IF EXISTS (SELECT FROM unnest(ARRAY['routeId','route_id']) k
++     WHERE c.metadata ? k AND c.metadata->k IS DISTINCT FROM to_jsonb(p_route_id))
++   THEN RAISE EXCEPTION 'directory_actor_route_changed' USING ERRCODE='GX273'; END IF;
+    IF (c.actor_id=p_actor_id AND c.ediel_id=p_receiver
+        AND jsonb_typeof(c.metadata)='object'
+-       AND coalesce(c.metadata->>'ownerEdielId',p_receiver)=p_receiver
+-       AND coalesce(c.metadata->>'owner_ediel_id',p_receiver)=p_receiver
+-       AND coalesce(lower(c.metadata->>'lookupMail'),p_address)=p_address
+-       AND ((p_allow_missing AND NOT c.metadata ? 'lookupEmail') OR lower(c.metadata->>'lookupEmail')=p_address)
+-       AND NOT EXISTS(SELECT FROM unnest(ARRAY[c.metadata->>'crlStatus',c.metadata->>'crl_status']) state
+-          WHERE lower(btrim(state)) IN ('revoked','invalid','suspended','inactive','validation_failed',
+-            'archived','deleted','mismatch','not_yet_valid')))
++       AND (p_allow_missing OR c.metadata ? 'lookupEmail')
++       AND NOT EXISTS (SELECT FROM unnest(ARRAY['ownerEdielId','owner_ediel_id']) k
++         WHERE c.metadata ? k AND c.metadata->k IS DISTINCT FROM to_jsonb(p_receiver))
++       AND NOT EXISTS (SELECT FROM unnest(ARRAY['lookupMail','lookupEmail']) k
++         WHERE c.metadata ? k AND (jsonb_typeof(c.metadata->k) IS DISTINCT FROM 'string'
++           OR lower(c.metadata->>k) IS DISTINCT FROM p_address))
++       AND NOT EXISTS (SELECT FROM unnest(ARRAY['crlStatus','crl_status']) k
++         WHERE c.metadata ? k AND (jsonb_typeof(c.metadata->k) NOT IN ('string','null')
++           OR lower(btrim(c.metadata->>k,E' \t\n\r\f')) IN ('revoked','invalid','suspended','inactive','validation_failed',
++             'archived','deleted','mismatch','not_yet_valid'))))
+    IS NOT TRUE THEN RAISE EXCEPTION 'directory_actor_evidence_conflict' USING ERRCODE='GX274'; END IF;
+-   IF coalesce(c.metadata->>'routeId',p_route_id::text)<>p_route_id::text
+-   THEN RAISE EXCEPTION 'directory_actor_route_changed' USING ERRCODE='GX273'; END IF;
+  END LOOP;
+ END $$;
+ REVOKE ALL ON FUNCTION gridex_certificate_trust.require_registration_inventory_v1(uuid,text,uuid,text,boolean)
+diff --git a/supabase/migrations/20270120679272_registry_recipient_lookup_binding.sql b/supabase/migrations/20270120679272_registry_recipient_lookup_binding.sql
+index 2054c67db9027bbd85d9042f41622f656ab819c2..c1424042f05c4894de8c538b1c7d043fa527fe2b 100644
+--- a/supabase/migrations/20270120679272_registry_recipient_lookup_binding.sql
++++ b/supabase/migrations/20270120679272_registry_recipient_lookup_binding.sql
+@@ -42,10 +42,18 @@ BEGIN
+      AND c.purpose='encryption' AND c.certificate_type='smime' AND c.source='expisoft_ldap'
+      AND c.status IN ('valid','expires_soon') AND c.valid_from<=clock_timestamp() AND c.valid_to>clock_timestamp()
+      AND jsonb_typeof(c.metadata)='object' AND NOT c.metadata ? 'lookupEmail'
+-     AND coalesce(c.metadata->>'routeId',p_route_id::text)=p_route_id::text
+-     AND coalesce(c.metadata->>'ownerEdielId',p_receiver)=p_receiver
+-     AND coalesce(c.metadata->>'owner_ediel_id',p_receiver)=p_receiver
+-     AND coalesce(lower(c.metadata->>'lookupMail'),hit.address)=hit.address
++     -- Ett blad kan ha börjat gälla sedan den låsta inventeringskontrollen.
++     AND NOT EXISTS (SELECT FROM unnest(ARRAY['routeId','route_id']) k
++       WHERE c.metadata ? k AND c.metadata->k IS DISTINCT FROM to_jsonb(p_route_id))
++     AND NOT EXISTS (SELECT FROM unnest(ARRAY['ownerEdielId','owner_ediel_id']) k
++       WHERE c.metadata ? k AND c.metadata->k IS DISTINCT FROM to_jsonb(p_receiver))
++     AND NOT EXISTS (SELECT FROM unnest(ARRAY['lookupMail','lookupEmail']) k
++       WHERE c.metadata ? k AND (jsonb_typeof(c.metadata->k) IS DISTINCT FROM 'string'
++         OR lower(c.metadata->>k) IS DISTINCT FROM hit.address))
++     AND NOT EXISTS (SELECT FROM unnest(ARRAY['crlStatus','crl_status']) k
++       WHERE c.metadata ? k AND (jsonb_typeof(c.metadata->k) NOT IN ('string','null')
++         OR lower(btrim(c.metadata->>k,E' \t\n\r\f')) IN ('revoked','invalid','suspended','inactive','validation_failed',
++           'archived','deleted','mismatch','not_yet_valid')))
+      AND gridex_certificate_trust.platform_public_pem_v1(c.raw_certificate_pem,false)
+      AND (SELECT count(*) FROM jsonb_array_elements_text(confirmed#>'{answer,certificates}') der
+           WHERE decode(der,'base64')=decode(split_part(split_part(c.raw_certificate_pem,
+diff --git a/supabase/migrations/20270120679275_registry_recipient_projection_scope.sql b/supabase/migrations/20270120679275_registry_recipient_projection_scope.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..51116358b5c4a0b1185ec19792dc684cd01bfaea
+--- /dev/null
++++ b/supabase/migrations/20270120679275_registry_recipient_projection_scope.sql
+@@ -0,0 +1,138 @@
++-- Privat prov av saknad gemensam registrering. Använder endast den
++-- publicerade nätägarens eget underlag och ett färskt offentligt svar.
++-- Sökningen utförs separat genom ordinarie TR.15-flöde. Denna funktion
++-- gör aldrig kataloganrop och hela projektionen återställs före retur.
++BEGIN;
++SET LOCAL lock_timeout='5s';
++SET LOCAL check_function_bodies=on;
++
++CREATE OR REPLACE FUNCTION public.ediel_registry_recipient_candidates_v1(
++ p_actor_user_id uuid,p_company_id uuid,p_route_id uuid,p_receiver text,p_family text,p_snapshot jsonb,p_expected jsonb
++) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET timezone='UTC' SET lock_timeout='2s' AS $$
++DECLARE
++ hit record; answer record; item record; result jsonb; seen text[]:='{}';
++ checked_at timestamptz; projection jsonb; first_read boolean; fp text; certificate_der bytea;
++BEGIN
++ PERFORM gridex_certificate_trust.lock_ca_root_v1(p_actor_user_id);
++ first_read:=p_snapshot IS NULL AND p_expected IS NULL;
++ IF (p_company_id IS NOT NULL AND p_route_id IS NOT NULL AND p_receiver ~ '^[0-9]{5}$'
++     AND p_receiver NOT IN ('91100','91109','91999','65999') AND p_family='PRODAT'
++     AND (first_read OR (jsonb_typeof(p_snapshot)='object' AND jsonb_typeof(p_expected)='object'
++        AND octet_length(p_snapshot::text)<=20971520 AND octet_length(p_expected::text)<=20971520))
++ ) IS NOT TRUE THEN RETURN NULL; END IF;
++ SELECT x.*,s.plan_id INTO STRICT hit
++ FROM gridex_certificate_trust.platform_recipient_routes_v1(p_receiver,p_company_id) x
++ JOIN public.actor_electricity_scope_classification_v a ON a.platform_market_actor_id=x.actor_id
++   AND a.ediel_id=p_receiver AND a.is_electricity_grid_owner_scope AND a.has_grid_owner_role
++   AND NOT a.is_dummy_or_test_actor AND NOT a.is_gas_actor
++ CROSS JOIN gridex_registry_import.electricity_sources s
++ WHERE x.route_id=p_route_id AND x.family=p_family
++   AND s.file_time=(SELECT max(e.file_time) FROM gridex_registry_import.electricity_sources e);
++ IF gridex_registry_import.published_route_hold_v1(p_company_id,p_route_id,hit.owner_id,hit.plan_id) IS NOT NULL
++ THEN RETURN NULL; END IF;
++ LOCK TABLE public.platform_actor_certificates,gridex_certificate_trust.directory_searches,
++   public.ediel_certificates IN SHARE MODE NOWAIT;
++ -- Den gamla posten för ett annat Ediel-id får varken läsas som källa
++ -- eller uppdateras. Gamla spärrar för samma mottagare går till kontroll.
++ IF EXISTS(SELECT FROM public.ediel_certificates c WHERE c.owner_ediel_id=p_receiver
++    AND (c.company_id IS NULL OR c.company_id=p_company_id)
++    AND c.environment='production' AND c.usage='outbound_recipient')
++ THEN RETURN NULL; END IF;
++ checked_at:=clock_timestamp();
++ -- TR.15 gäller per adress för hela plattformen. Kräver ett eget
++ -- plattformskvitto även när söktjänsten återanvände ett offentligt svar.
++ -- Visa endast plattformens kvitto, aldrig den som först frågade.
++ SELECT receipt.id,a.certificates,a.requested_at INTO STRICT answer
++ FROM gridex_certificate_trust.directory_searches a
++ CROSS JOIN LATERAL (
++    SELECT r.id FROM gridex_certificate_trust.directory_searches r
++    WHERE r.company_id IS NULL AND r.address=hit.address
++      AND ((r.id=a.id AND r.answered_by IS NULL AND r.result='found')
++        OR (a.company_id IS NOT NULL AND r.answered_by=a.id AND r.result='reused'
++          AND r.requested_at BETWEEN a.requested_at AND checked_at
++          AND r.completed_at BETWEEN r.requested_at AND checked_at AND r.certificates='[]'::jsonb))
++    ORDER BY r.requested_at,r.id LIMIT 1
++ ) receipt
++ WHERE a.address=hit.address AND a.answered_by IS NULL
++   AND a.requested_at=(SELECT max(b.requested_at) FROM gridex_certificate_trust.directory_searches b
++                       WHERE b.address=hit.address AND b.answered_by IS NULL)
++   AND a.result='found' AND a.requested_at>checked_at-interval '1 hour'
++   AND a.completed_at BETWEEN a.requested_at AND checked_at
++   AND jsonb_array_length(a.certificates) BETWEEN 1 AND 16;
++ -- Ett katalogsvar för en delad adress är bara kontrollmaterial. Säker
++ -- koppling kräver också både nätägarens aktörs-id och dess eget Ediel-id.
++ BEGIN
++   FOR item IN SELECT c.* FROM public.platform_actor_certificates c
++     WHERE (c.actor_id=hit.actor_id OR c.ediel_id=p_receiver)
++       AND c.environment='production' AND c.purpose='encryption'
++       AND (c.valid_to IS NULL OR c.valid_to>checked_at)
++       AND (c.valid_from IS NULL OR c.valid_from<=checked_at)
++     ORDER BY c.id
++   LOOP
++     -- Samma vägkrav på varje aktuellt blad som i rapporten och vid registrering.
++     -- GX273 ska nå anroparen även när en annan väg upptäcks under projektionen.
++     IF EXISTS (SELECT FROM unnest(ARRAY['routeId','route_id']) k
++       WHERE item.metadata ? k AND item.metadata->k IS DISTINCT FROM to_jsonb(p_route_id))
++     THEN RAISE EXCEPTION 'directory_actor_route_changed' USING ERRCODE='GX273'; END IF;
++     IF (item.actor_id=hit.actor_id AND item.ediel_id=p_receiver AND item.certificate_type='smime'
++        AND item.source='expisoft_ldap' AND item.status IN ('valid','expires_soon')
++        AND item.valid_from<=checked_at AND item.valid_to>checked_at
++        AND jsonb_typeof(item.metadata)='object'
++        AND lower(item.metadata->>'lookupEmail')=hit.address
++        AND NOT EXISTS (SELECT FROM unnest(ARRAY['ownerEdielId','owner_ediel_id']) k
++          WHERE item.metadata ? k AND item.metadata->k IS DISTINCT FROM to_jsonb(p_receiver))
++        AND NOT EXISTS (SELECT FROM unnest(ARRAY['lookupMail','lookupEmail']) k
++          WHERE item.metadata ? k AND (jsonb_typeof(item.metadata->k) IS DISTINCT FROM 'string'
++            OR lower(item.metadata->>k) IS DISTINCT FROM hit.address))
++        AND NOT EXISTS (SELECT FROM unnest(ARRAY['crlStatus','crl_status']) k
++          WHERE item.metadata ? k AND (jsonb_typeof(item.metadata->k) NOT IN ('string','null')
++            OR lower(btrim(item.metadata->>k,E' \t\n\r\f')) IN ('revoked','invalid','suspended','inactive','validation_failed',
++              'archived','deleted','mismatch','not_yet_valid')))
++        AND octet_length(item.raw_certificate_pem) BETWEEN 1 AND 1048576
++        AND gridex_certificate_trust.platform_public_pem_v1(item.raw_certificate_pem,false))
++     IS NOT TRUE THEN RAISE EXCEPTION 'registry_candidate_input_mismatch' USING ERRCODE='GX269'; END IF;
++     certificate_der:=decode(regexp_replace(split_part(split_part(item.raw_certificate_pem,
++       '-----BEGIN CERTIFICATE-----',2),'-----END',1),'\s','','g'),'base64');
++     fp:=encode(sha256(certificate_der),'hex');
++     IF fp IS DISTINCT FROM lower(replace(item.fingerprint_sha256,':','')) OR fp=ANY(seen)
++       OR (SELECT count(*) FROM jsonb_array_elements_text(answer.certificates) raw
++           WHERE decode(raw,'base64')=certificate_der)<>1
++     THEN RAISE EXCEPTION 'registry_candidate_evidence_mismatch' USING ERRCODE='GX269'; END IF;
++     seen:=array_append(seen,fp);
++     INSERT INTO public.ediel_certificates(
++       id,company_id,scope,environment,usage,purpose,owner_ediel_id,owner_subaddress,
++       certificate_type,message_family,message_type,source,certificate_fingerprint,fingerprint_sha256,
++       public_certificate_pem,valid_from,valid_to,certificate_valid_from,certificate_valid_to,
++       status,encryption_status,secret_reference,metadata)
++     VALUES(item.id,NULL,'platform_shared','production','outbound_recipient','encryption',p_receiver,hit.subaddress,
++       'smime','PRODAT','PRODAT','expisoft_ldap',upper(fp),upper(fp),item.raw_certificate_pem,
++       item.valid_from,item.valid_to,item.valid_from,item.valid_to,'active','valid','public://ediel-certificates/'||fp,
++       jsonb_build_object('lookupMail',hit.address,'ownerEdielId',p_receiver,'edifactPartyId',p_receiver,
++           'publicCertificateOnly',true,'crlStatus','not_checked'));
++   END LOOP;
++   IF cardinality(seen)=jsonb_array_length(answer.certificates)
++      AND answer.requested_at>clock_timestamp()-interval '1 hour'
++   THEN
++     projection:=jsonb_build_object('searchId',answer.id,'fingerprints',to_jsonb(seen));
++     IF first_read THEN
++        result:=public.ediel_registry_recipient_comparison_v1(
++          p_actor_user_id,p_company_id,p_route_id,p_receiver,p_family,NULL,NULL);
++        IF result IS NOT NULL THEN result:=jsonb_build_object('projection',projection,'snapshot',result); END IF;
++     ELSIF p_snapshot->'projection'=projection AND p_snapshot-ARRAY['projection','snapshot']='{}'::jsonb
++        AND jsonb_typeof(p_snapshot->'snapshot')='object' THEN
++        result:=public.ediel_registry_recipient_comparison_v1(
++          p_actor_user_id,p_company_id,p_route_id,p_receiver,p_family,p_snapshot->'snapshot',p_expected);
++     END IF;
++   END IF;
++   RAISE EXCEPTION 'registry_candidate_projection_complete' USING ERRCODE='GX268';
++ EXCEPTION WHEN SQLSTATE 'GX268' THEN NULL;
++ END;
++ IF answer.requested_at<=clock_timestamp()-interval '1 hour' THEN RETURN NULL; END IF;
++ RETURN result;
++EXCEPTION WHEN no_data_found OR too_many_rows OR data_exception OR lock_not_available OR integrity_constraint_violation
++ OR SQLSTATE 'GX269' THEN RETURN NULL;
++END $$;
++REVOKE ALL ON FUNCTION public.ediel_registry_recipient_candidates_v1(uuid,uuid,uuid,text,text,jsonb,jsonb)
++ FROM PUBLIC,anon,authenticated,service_role;
++GRANT EXECUTE ON FUNCTION public.ediel_registry_recipient_candidates_v1(uuid,uuid,uuid,text,text,jsonb,jsonb) TO service_role;
++COMMIT;

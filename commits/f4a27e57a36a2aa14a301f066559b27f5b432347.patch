@@ -1,0 +1,140 @@
+diff --git a/__tests__/ediel-scheduled-cron-auth.test.ts b/__tests__/ediel-scheduled-cron-auth.test.ts
+index 1c91340c11bc3bbca031d964666bf370be07f5c9..84883748a530b7247395cd01deebbfc5b735a128 100644
+--- a/__tests__/ediel-scheduled-cron-auth.test.ts
++++ b/__tests__/ediel-scheduled-cron-auth.test.ts
+@@ -55,7 +55,8 @@ beforeEach(() => {
+   for (const engine of Object.values(engines)) engine.mockReset().mockResolvedValue({ ok: true, synthetic: true })
+   engines.routes.mockResolvedValue({ checked: 0, ready: 0, blocked: 0, errors: [] })
+   engines.recovery.mockResolvedValue({ ok: true, failed: 0 })
+-  engines.certificates.mockResolvedValue({ ok: true, external_certificate_lookup: { failed: 0 } })
++  engines.apply.mockResolvedValue({ ok: true, run_id: syntheticActorId })
++  engines.certificates.mockResolvedValue({ ok: true, run_id: syntheticActorId, external_certificate_lookup: { failed: 0 } })
+   automationActor.resolve.mockReset().mockResolvedValue(syntheticActorId)
+ })
+ afterEach(() => vi.unstubAllEnvs())
+@@ -69,9 +70,16 @@ it.each(['full', 'certificates'])('avbryter %s när certifikatjobbet har misslyc
+   expect(engines.certificates).not.toHaveBeenCalled()
+ })
+ 
++it.each(['apply','certificates'])('avvisar %s utan kontrollkvitto', async mode => {
++  vi.stubEnv('CRON_SECRET', schedulerSecret)
++  engines.apply.mockResolvedValueOnce({ ok: true })
++  engines.certificates.mockResolvedValueOnce({ ok: true, external_certificate_lookup: { failed: 0 } })
++  expect((await call(routes[1], 'GET', { authorization: `Bearer ${schedulerSecret}` }, `mode=${mode}`)).status).toBe(503)
++})
++
+ it('visar katalogfel även när uppdateringen av lagrade certifikat gick igenom', async () => {
+   vi.stubEnv('CRON_SECRET', schedulerSecret)
+-  engines.certificates.mockResolvedValueOnce({ ok: true, external_certificate_lookup: { failed: 1 } })
++  engines.certificates.mockResolvedValueOnce({ ok: true, run_id: syntheticActorId, external_certificate_lookup: { failed: 1 } })
+   const response = await call(routes[1], 'POST', { authorization: `Bearer ${schedulerSecret}` }, 'mode=certificates')
+   expect(response.status).toBe(503)
+ })
+diff --git a/__tests__/scheduled-certificate-refresh-recovery.test.ts b/__tests__/scheduled-certificate-refresh-recovery.test.ts
+index 70dcef9730b9bd3fcaca6e05d7569ac6d698e48f..8c1724b5168d18540f8df1a4f051ad5bbcc831a8 100644
+--- a/__tests__/scheduled-certificate-refresh-recovery.test.ts
++++ b/__tests__/scheduled-certificate-refresh-recovery.test.ts
+@@ -173,4 +173,20 @@ describe('scheduled certificate refresh recovery', () => {
+       reason: 'schema_missing',
+     })
+   })
+-})
+\ No newline at end of file
++})
++it('avbryter schemalagd återhämtning om lagringen eller båda kandidatvyerna saknas', async () => {
++  const missing = { code:'42P01', message:'missing table' }
++  state.reclaimError = missing
++  await expect(runScheduledCertificateRefreshRecovery()).rejects.toThrow('ediel_certificate_job_schema_missing')
++  state.reclaimError = null
++  state.scopedError = state.fallbackError = missing
++  await expect(runScheduledCertificateRefreshRecovery()).rejects.toEqual(missing)
++  expect(state.refresh).not.toHaveBeenCalled()
++})
++
++it('behandlar inte saknad låskontroll som en ledig resurs', async () => {
++  state.scopedRows = [{ platform_market_actor_id: 'actor-1', grid_owner_id: 'owner-1' }]
++  state.leaseError = { code:'42P01', message:'missing table' }
++  expect(await runScheduledCertificateRefreshRecovery()).toMatchObject({ ok: false, failed: 1 })
++  expect(state.refresh).not.toHaveBeenCalled()
++})
+diff --git a/app/api/cron/ediel/actor-readiness/route.ts b/app/api/cron/ediel/actor-readiness/route.ts
+index c4c6020c61acc657a7a16c3dd44219cfdeed9171..6fe8601058837006d844a61ae28af94719ffc49c 100644
+--- a/app/api/cron/ediel/actor-readiness/route.ts
++++ b/app/api/cron/ediel/actor-readiness/route.ts
+@@ -1,4 +1,5 @@
+ // This cron route triggers actor readiness and the durable certificate refresh recovery path.
++import { isUuid } from '@/lib/validation/uuid'
+ import { timingSafeEqual } from 'node:crypto'
+ import { NextRequest, NextResponse } from 'next/server'
+ import { internalApiError } from '@/lib/http/apiError'
+@@ -73,7 +74,9 @@ export async function POST(request: NextRequest) {
+       : 'ok' in readinessResult && readinessResult.ok === true
+     const lookup = 'external_certificate_lookup' in readinessResult ? readinessResult.external_certificate_lookup : null
+     const lookupOk = mode !== 'certificates' || (lookup && typeof lookup === 'object' && 'failed' in lookup && lookup.failed === 0)
+-    if (!ok || !lookupOk) return NextResponse.json({ ok: false, mode, code: 'actor_readiness_incomplete' }, { status: 503 })
++    const runOk = (mode !== 'apply' && mode !== 'certificates')
++      || ('run_id' in readinessResult && isUuid(readinessResult.run_id))
++    if (!ok || !lookupOk || !runOk) return NextResponse.json({ ok: false, mode, code: 'actor_readiness_incomplete' }, { status: 503 })
+     return NextResponse.json({
+       ok,
+       mode,
+diff --git a/lib/ediel/certificates/scheduledRefreshRecovery.ts b/lib/ediel/certificates/scheduledRefreshRecovery.ts
+index 571cfbcadd3b6822f1ed06b35721a0412eed9310..363d970e26c7c817c8fae15ef1243da877ee8854 100644
+--- a/lib/ediel/certificates/scheduledRefreshRecovery.ts
++++ b/lib/ediel/certificates/scheduledRefreshRecovery.ts
+@@ -50,7 +50,8 @@ export async function reclaimStaleCertificateRefreshJobs() {
+     throw error
+   }
+ 
+-  return { reclaimed: data?.length ?? 0, rows: data ?? [] }
++  if (!Array.isArray(data)) throw new Error('ediel_certificate_job_result_missing')
++  return { reclaimed: data.length, rows: data }
+ }
+ 
+ async function listDueCandidates(limit: number): Promise<Candidate[]> {
+@@ -61,7 +62,8 @@ async function listDueCandidates(limit: number): Promise<Candidate[]> {
+ 
+   let rows: Array<Record<string, unknown>> = []
+   if (!scoped.error) {
+-    rows = (scoped.data ?? []) as Array<Record<string, unknown>>
++    if (!Array.isArray(scoped.data)) throw new Error('ediel_certificate_candidates_missing')
++    rows = scoped.data as Array<Record<string, unknown>>
+   } else if (!missingSchema(scoped.error)) {
+     throw scoped.error
+   } else {
+@@ -69,11 +71,9 @@ async function listDueCandidates(limit: number): Promise<Candidate[]> {
+       .from('ediel_certificate_refresh_candidates_v')
+       .select('platform_market_actor_id,grid_owner_id,company_id,ediel_id')
+       .limit(limit * 4)
+-    if (fallback.error) {
+-      if (missingSchema(fallback.error)) return []
+-      throw fallback.error
+-    }
+-    rows = (fallback.data ?? []) as Array<Record<string, unknown>>
++    if (fallback.error) throw fallback.error
++    if (!Array.isArray(fallback.data)) throw new Error('ediel_certificate_candidates_missing')
++    rows = fallback.data as Array<Record<string, unknown>>
+   }
+ 
+   const deduped = new Map<string, Candidate>()
+@@ -107,16 +107,15 @@ async function hasLiveLease(candidate: Candidate) {
+   if (candidate.gridOwnerId) query = query.eq('grid_owner_id', candidate.gridOwnerId)
+ 
+   const { data, error } = await query
+-  if (error) {
+-    if (missingSchema(error)) return false
+-    throw error
+-  }
+-  return Boolean(data?.length)
++  if (error) throw error
++  if (!Array.isArray(data)) throw new Error('ediel_certificate_lease_result_missing')
++  return data.length > 0
+ }
+ 
+ export async function runScheduledCertificateRefreshRecovery(input: { limit?: number } = {}) {
+   const limit = Math.max(1, Math.min(input.limit ?? DEFAULT_LIMIT, DEFAULT_LIMIT))
+   const reclaimed = await reclaimStaleCertificateRefreshJobs()
++  if (reclaimed.skipped) throw new Error('ediel_certificate_job_schema_missing')
+   const candidates = await listDueCandidates(limit)
+   const results: Array<Record<string, unknown>> = []
+   let processed = 0

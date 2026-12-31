@@ -1,0 +1,1178 @@
+diff --git a/__tests__/admin-controltower-billing-copy.test.ts b/__tests__/admin-controltower-billing-copy.test.ts
+index e179972ebb6a0db364ff37517d7d28dc4b6abc29..f6d5017957b15506878c49f154c7b508b7732dd7 100644
+--- a/__tests__/admin-controltower-billing-copy.test.ts
++++ b/__tests__/admin-controltower-billing-copy.test.ts
+@@ -2,7 +2,7 @@ import React from 'react'
+ import { renderToStaticMarkup } from 'react-dom/server'
+ import { beforeEach, expect, it, vi } from 'vitest'
+ 
+-const io = vi.hoisted(() => ({ tables: {} as Record<string, Array<Record<string, unknown>>>, permissions: [] as string[] }))
++const io = vi.hoisted(() => ({ taskProjection: '', tables: {} as Record<string, Array<Record<string, unknown>>>, permissions: [] as string[] }))
+ vi.mock('server-only', () => ({}))
+ vi.mock('next/navigation', async (importOriginal) => ({
+   ...await importOriginal<typeof import('next/navigation')>(),
+@@ -39,7 +39,10 @@ vi.mock('@/lib/supabase/service', () => ({
+       let start = 0
+       let end = Number.POSITIVE_INFINITY
+       const query = {
+-        select: () => query,
++        select: (columns: string) => {
++          if (table === 'customer_operation_tasks' && columns !== '*') io.taskProjection = columns
++          return query
++        },
+         range: (from: number, to: number) => { start = from; end = to; return query },
+         eq: (key: string, value: unknown) => { filters.push(row => row[key] === value); return query },
+         neq: () => query, is: () => query,
+@@ -142,3 +145,22 @@ it('offers the resolve form per queue row only with that queue type permission (
+     .toEqual(['customer_case', 'external_contract_intake', 'metering_period_gap', 'partner_export'])
+   expect(await forms(['cases.read', 'billing_underlay.export'])).toEqual([])
+ })
++
++it('kontrolltornet visar rätt APERAK-text utan att visa metadata eller ändra egna rubriker', async () => {
++  const task = {
++    company_id: 'synthetic-company', task_type: 'ediel_response_risk', status: 'in_progress', priority: 'high',
++    title: 'Svarstiden har passerat: APERAK är inte sänd', notice_source: 'ediel_ack_deadline', notice_answer: 'APERAK',
++  }
++  io.tables.customer_operation_tasks = [
++    { ...task, id: 'one' },
++    { ...task, id: 'two', title: 'Min egen APERAK-rubrik' },
++    { ...task, id: 'three', notice_source: 'private_source', title: 'Svarstiden hotas: APERAK är inte sänd' },
++  ]
++  const html = renderToStaticMarkup(await ControlTowerPage({ searchParams: Promise.resolve({}) }))
++  expect(io.taskProjection).toBe('id,title,status,priority,created_at,task_type,notice_source:metadata->>source,notice_answer:metadata->>answer')
++  expect(html).toContain('Svarstiden har passerat. Kontrollera APERAK i utkorgen')
++  expect(html).not.toContain(task.title)
++  expect(html).toContain('Min egen APERAK-rubrik')
++  expect(html).toContain('Svarstiden hotas: APERAK är inte sänd')
++  expect(html).not.toMatch(/ediel_ack_deadline|ediel_response_risk|private_source/)
++})
+diff --git a/__tests__/ediel-r443-alarm-mail.test.ts b/__tests__/ediel-r443-alarm-mail.test.ts
+index cf02347a438f6b400b4d8edc499a6b7c0b188eed..4dcddde07941f8c6efb99c74ab25e56a326ee9a5 100644
+--- a/__tests__/ediel-r443-alarm-mail.test.ts
++++ b/__tests__/ediel-r443-alarm-mail.test.ts
+@@ -93,6 +93,10 @@ describe('larm via e-post', () => {
+     expect(mails()).toHaveLength(1)
+     expect(mails()[0]).toMatchObject({ to: 'drift@bolag.test', from: 'Plattformen <larm@plattform.test>', subject: 'Larm i Gridex OPS: åtgärd behövs' })
+     expect(mails()[0].text).toContain('Svarstiden för en APERAK är hotad')
++    for (const body of [mails()[0].text, mails()[0].html]) {
++      expect(body).toContain('Kontrollera originalet och eventuella omsändningar i utkorgen.')
++      expect(body).not.toContain('Svaret är inte sänt')
++    }
+     expect(mails()[0].text).toContain('Bolag: Bolag A.')
+     expect(mails()[0].text).toContain('Frist: 2026-11-18 11:34 svensk tid.')
+     expect(mails()[0].text).toContain(`https://ops.test/admin/ediel/process-watches?environment=production&sourceId=${id(600)}`)
+diff --git a/__tests__/ediel-received-z02-end-user-address-runtime.test.ts b/__tests__/ediel-received-z02-end-user-address-runtime.test.ts
+index 8199ae91369ccb0a8bfa0762581d24c322e70d32..a70d1909ad92ef2cfdd89cd3d81dadd296b44fa0 100644
+--- a/__tests__/ediel-received-z02-end-user-address-runtime.test.ts
++++ b/__tests__/ediel-received-z02-end-user-address-runtime.test.ts
+@@ -25,29 +25,30 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:io.rpc}}))
+ const id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`
+ const hash=(s:string)=>createHash('sha256').update(s).digest('hex')
+ const point='735999000000000001',user='REDACTED_NUMBER',li='OWN:+?'
+-function fixture(omitFields:readonly Z02OmittableField[]=[],originalAddress:readonly string[]=['Original street']){
++function fixture(omitFields:readonly Z02OmittableField[]=[],originalAddress:readonly string[]=['Original street'],subtype:'L'|'LK'='L'){
++ const reason=subtype==='L'?'Z22':'Z23'
+  const body:Parts[]=[['NAD','FR',['12345','160','SVK'],'','','','','','','SE'],['NAD','DO',['54321','160','SVK'],'','','','','','','SE'],
+- line('1',point,undefined,'9'),['DTM',['92','REDACTED_NUMBER','203']],...characteristic('Z13','Z22'),['RFF',['Z05','NET']],['RFF',['LI',li]],
++ line('1',point,undefined,'9'),['DTM',['92','REDACTED_NUMBER','203']],...characteristic('Z13',reason),['RFF',['Z05','NET']],['RFF',['LI',li]],
+  ['NAD','UD',[user,'SE2','260'],'','Synthetic',originalAddress,'Town','','12345','SE']]
+  const segments=tokenizeEdifact(raw(body,'Z01')).segments.filter(s=>!['UNB','UNH','UNT','UNZ'].includes(s.tag)).map(s=>s.raw)
+  const originalRaw=EdifactEnvelopeCodec.encode({sender:'12345',receiver:'54321',senderQualifier:'14',receiverQualifier:'14',interchangeReference:'ORIGINAL',applicationReference:'23-DDQ-PRODAT',environment:'test',acknowledgementRequest:false,createdAt:new Date('2026-10-06T12:00:00Z'),messages:[{messageReference:'ORIGINAL-M',messageTypeToken:'PRODAT:D:97A:UN:E2SE6A',businessSegments:segments}]})
+  const reply=externalZ02Reply({source:{rawPayload:originalRaw},interchangeReference:'REPLY',messageReference:'REPLY-M',documentReference:'REPLY-D',documentMinute:'REDACTED_NUMBER',createdAt:new Date('2026-10-06T12:03:00Z'),measurementMethod:'Z03',customerAddress:{street:'Changed street',city:'Town',postalCode:'12345',country:'SE'},installationAddress:{street:'Installation',city:'Town',postalCode:'12345',country:'SE'},omitFields})
+  const message={...source(reply,'Z02'),id:id(1),company_id:id(2),customer_id:id(3),site_id:id(4),grid_owner_id:id(11),message_received_at:'2026-10-06T12:03:00Z',immutable_payload_hash:hash(reply)}
+  const original={...message,id:id(5),direction:'outbound',message_code:'Z01',raw_payload:originalRaw,immutable_payload_hash:hash(originalRaw),immutable_rendered_at:'2026-10-06T12:00:00Z'}
+- const object={objectId:point,identityAgency:'9',lineReference:li,reason:'Z22',customerId:user,customerQualifier:'SE2',customerAgency:'260'}
++ const object={objectId:point,identityAgency:'9',lineReference:li,reason,customerId:user,customerQualifier:'SE2',customerAgency:'260'}
+  const proof={status:'z02_address_source_basis',version:1,companyId:id(2),environment:'test',sourceMessageId:id(1),sourcePayloadHash:hash(reply),sourceReceivedAt:message.message_received_at,sourceRawPayload:reply,sourceMessage:message,
+  originalMessageId:id(5),originalPayloadHash:hash(originalRaw),originalRenderedAt:original.immutable_rendered_at,originalRawPayload:originalRaw,originalMessage:original,sourceObject:object,originalObject:object,
+  request:{id:id(6),company_id:id(2),customer_id:id(3),site_id:id(4),grid_owner_id:id(11),operation_id:id(7),ediel_message_id:id(5)},requestSnapshot:{id:id(8),company_id:id(2),customer_id:id(3),customer_site_id:id(4),operation_id:id(7),request_kind:'customer_data_request',request_reference:id(6),superseded_at:null,grid_owner_id:id(11),site_address_hash:'installation|12345|town'},
+  customer:{id:id(3),company_id:id(2),personal_number:user,org_number:null},site:{id:id(4),company_id:id(2),customer_id:id(3),facility_id:point,grid_owner_id:id(11),address_hash:'installation|12345|town'},
+  acceptedTransport:{id:id(9),message_id:id(5),company_id:id(2),environment:'test',classification:'accepted',entered_at:'2026-10-06T12:01:00Z',observed_at:'2026-10-06T12:02:00Z',binding:{originalHash:hash(originalRaw)}},acceptedTransportReceipt:{status:'accepted_projection',lane:'generic_journal',companyId:id(2),environment:'test',messageId:id(5),attemptId:id(9),originalHash:hash(originalRaw),observedAt:'2026-10-06T12:02:00Z'}}
+- const registry=ownerRulePack(),profileKey='PRODAT:Z02:L:26.A:r3',profile={...registry.profile,messageCode:'Z02'}
++ const registry=ownerRulePack(),profileKey=`PRODAT:Z02:${subtype}:26.A:r3`,profile={...registry.profile,messageCode:'Z02',transactionSubtype:subtype,reasonForTransaction:reason}
+  Object.assign(registry,{profile_key:profileKey,profile});Object.assign(registry.original_snapshot.messageProfile,{profile_key:profileKey,profile})
+  io.rpc.mockImplementation(async(name:string)=>{
+   if(name==='gridex_ediel_received_z02_address_source_basis_v1')return {data:proof,error:null}
+   if(name==='resolve_canonical_ediel_rule_pack_with_witness_v1')return {data:[registry],error:null}
+   throw Error(`undeclared_runtime_rpc:${name}`)
+  })
+- const policy=resolveCanonicalEdielPolicy({family:'PRODAT',messageCode:'Z02',subtypeOrReasonCode:'Z22',direction:'inbound',referenceDate:'2026-10-06',associationAssignedCode:'E2SE6A',applicationReference:'23-DDQ-PRODAT',mode:'parse'})
++ const policy=resolveCanonicalEdielPolicy({family:'PRODAT',messageCode:'Z02',subtypeOrReasonCode:reason,direction:'inbound',referenceDate:'2026-10-06',associationAssignedCode:'E2SE6A',applicationReference:'23-DDQ-PRODAT',mode:'parse'})
+  return {message,proof,policy,context:()=>fetchReceivedZ02EndUserAddressContext({message,actorUserId:id(10)})}
+ }
+ function fields(f:ReturnType<typeof fixture>,context?:ReceivedZ02EndUserAddressContext,row=f.message,policy=f.policy){const t=tokenizeEdifact(row.raw_payload!);const input={policy,rawPayload:row.raw_payload,rawSegments:t.segments.map(s=>s.raw),una:t.una,sourceMessage:row,receivedZ02EndUserAddressContext:context};return validateCanonicalPolicyFields(input)}
+@@ -60,6 +61,49 @@ it('positive changed reply survives actual source-bound fields, rulebook and asy
+  const facts={actorUserId:id(10)},decision=await resolveCanonicalRuntimeDecisionWithRegistry(f.message,facts)
+  expect(decision.issues).toEqual([]);expect(decision.applicationDecision).toBe('accepted')
+ })
++
++// GR.15, FK-PF-Z02L-258 and FK-PF-Z02LK-258. Keep actual bytes and hashes in both sources.
++function registerFixture(subtype:'L'|'LK',register:string,side:'Z01'|'Z02'='Z02',omitFields:readonly Z02OmittableField[]=[]){
++ const f=fixture(omitFields,undefined,subtype),p=f.proof
++ const source=side==='Z01'?p.originalMessage:f.message
++ const raw=source.raw_payload!.replace(/'LIN[^']+'/,lin=>lin.slice(0,-1)+'+'+register+"'")
++ expect(raw).not.toEqual(source.raw_payload)
++ source.raw_payload=raw;source.immutable_payload_hash=hash(raw)
++ if(side==='Z01'){
++  p.originalRawPayload=raw;p.originalPayloadHash=hash(raw)
++  p.acceptedTransport.binding.originalHash=p.acceptedTransportReceipt.originalHash=hash(raw)
++ }else{p.sourceRawPayload=raw;p.sourcePayloadHash=hash(raw)}
++ return f
++}
++it.each(['L','LK'] as const)('unused 258 in an incoming Z02%s keeps the link to the original Z01',async subtype=>{
++ for(const register of ['1:1','1:BAD']){
++  const f=registerFixture(subtype,register)
++  const decision=await resolveCanonicalRuntimeDecisionWithRegistry(f.message,{actorUserId:id(10)})
++  expect(decision.applicationDecision).toBe('accepted')
++  expect(decision.responsePlan.find(p=>p.family==='APERAK')?.outcome).toBe('positive')
++  expect(await f.context()).toBeDefined()
++  expect(decision.issues.some(i=>i.code==='PRODAT_REGISTER_STRUCTURE_INVALID')).toBe(register==='1:BAD')
++ }
++})
++it('extra 258 on our own Z01 cannot supply the source for Z02',async()=>{
++ const f=registerFixture('L','1:1','Z01')
++ await expect(f.context()).rejects.toThrow('received_z02_end_user_address_source_invalid')
++})
++it('an unused 258 cannot mask an invalid LIN sequence (314)',async()=>{
++ const f=registerFixture('L','1:1'),p=f.proof
++ const raw=p.sourceRawPayload.replace("'LIN+1+","'LIN+2+")
++ expect(raw).not.toEqual(p.sourceRawPayload)
++ f.message.raw_payload=p.sourceRawPayload=raw
++ f.message.immutable_payload_hash=p.sourcePayloadHash=hash(raw)
++ await expect(f.context()).rejects.toThrow('received_z02_end_user_address_source_invalid')
++})
++it('an unused 258 cannot mask a missing required field 260',async()=>{
++ const f=registerFixture('L','1:1','Z02',['260'])
++ const decision=await resolveCanonicalRuntimeDecisionWithRegistry(f.message,{actorUserId:id(10)})
++ expect(decision.applicationDecision).toBe('rejected')
++ const errors=decision.responsePlan.filter(i=>i.family==='APERAK').flatMap(i=>i.applicationErrors??[])
++ expect(errors).toEqual(expect.arrayContaining([expect.objectContaining({fieldCode:'260',ercCode:'41'})]))
++})
+ // r4456 R5.22, GR.06: field 229 is grey. The findings below used to reject Z02; they are now notes.
+ it('available original makes physical missing229 a mapped own-field note',async()=>{
+  const f=fixture(['229']),context=await f.context();expect(context).toBeDefined()
+@@ -178,6 +222,9 @@ it('every country the decision accepts is also accepted by the database, with th
+   }
+   const accepted={application:'accepted',answer:'positive',objects:1,wire:true,answers:true}
+   expect(await stored(fixture())).toEqual(accepted)
++  for(const subtype of ['L','LK'] as const)for(const index of ['1:1','1:BAD']){
++   expect(await stored(registerFixture(subtype,index))).toEqual(accepted)
++  }
+   // Other white space is a value to the database and nothing to the decision; neither may stop the reply.
+   const endings:(readonly [string,string])[]=[...Z02_COUNTRY_ENDINGS,['a no-break space','+\u00a0 '],['right with a vertical tab','+SE\v '],['a form feed','+\f'],['a letter outside A-Z','+Å ']]
+   const seen=[]
+diff --git a/__tests__/ediel-requeue-blocker-feedback.test.ts b/__tests__/ediel-requeue-blocker-feedback.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..26322dcb5b8a444469a85e39047a80fbfe2b20e8
+--- /dev/null
++++ b/__tests__/ediel-requeue-blocker-feedback.test.ts
+@@ -0,0 +1,25 @@
++// r4456: NY.03, NY.43. Ett avslag ändrar varken sändstatus eller sändrätt.
++import { expect, it, vi } from 'vitest'
++import { isRequeued, requeueFeedback, requeueRefusal, requeueText } from '@/lib/ediel/outbox/requeueReadiness'
++
++vi.mock('@/lib/ediel/services/authorization', () => ({}))
++vi.mock('@/lib/ediel/sla/withdrawalWatch', () => ({}))
++
++it.each([
++  ['ediel_permission_termination_date_not_today', 'dagens datum'],
++  ['ediel_permission_correction_date_not_today', 'rättelsen'],
++  ['ediel_permission_origin_basis_stale', 'tillståndet'],
++  ['ediel_service_permission_message_cancelled', 'makulerat'],
++])('förklarar stoppet %s på alla sidor där omsändning begärs', (message, hint) => {
++  const code = requeueRefusal(new Error(message))
++  expect(isRequeued(code)).toBe(false)
++  expect(requeueText(code)).toContain(hint)
++  expect(requeueFeedback(message)).toBe(requeueText(code))
++})
++
++it.each(['ediel_permission_termination_date_not_today med intern detalj', 'okänt', 'toString'])(
++  'visar aldrig okända feltexter eller delar av dem (%s)', message => {
++    expect(requeueRefusal(new Error(message))).toBe('ediel_requeue_failed')
++    expect(requeueFeedback(message)).toBeNull()
++  },
++)
+diff --git a/__tests__/invoice-correction-visibility-sql.test.ts b/__tests__/invoice-correction-visibility-sql.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e9d64128f0daa84da7c02557669c6811b5c2f3b3
+--- /dev/null
++++ b/__tests__/invoice-correction-visibility-sql.test.ts
+@@ -0,0 +1,90 @@
++// R44.5.6 18.7, E37. Journalen ska omfatta precis de rättelser som var synliga vid beslutet.
++// PGlite har en session. Sen synlighet modelleras med en äldre tid på en senare insatt rad.
++import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
++import { applyForwardMigration } from './helpers/forwardMigration'
++import {
++  A, ACTOR, B, LIMIT, bootUnderlayDatabase, closeUnderlayDatabase, db, deliver, manual, one,
++  own, resetUnderlays, rows, seed, service, uuid, whole,
++} from './helpers/billingUnderlayFixture'
++
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
++
++beforeAll(async () => {
++  await bootUnderlayDatabase()
++  await applyForwardMigration(db, '20270120587001_single_credit_completion')
++  await applyForwardMigration(db, '20270120679170_correction_full_credit')
++  await applyForwardMigration(db, '20270120679186_invoice_correction_visibility')
++  await seed('update auth.users set email_confirmed_at = now()')
++  await seed("insert into public.permissions(id,key,name,is_active) values ($1,'billing_underlay.write','test',true)", [uuid(9)])
++  await seed("insert into public.user_profiles(id,user_status) values ($1,'active')", [ACTOR])
++  await seed(`insert into public.company_memberships(company_id,user_id,membership_role,role,role_key,status,is_active)
++    values ($1,$2,'operations','member','operations','active',true)`, [A, ACTOR])
++  await seed(`insert into public.user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active)
++    values ($1,$2,$3,'billing_underlay.write','allow','active',true)`, [ACTOR, A, uuid(9)])
++}, 180_000)
++afterAll(closeUnderlayDatabase)
++beforeEach(resetUnderlays)
++
++let sourceId = 70000
++async function issued(changed = true) {
++  const id = await manual({ billing_period_start: '2026-11-01', billing_period_end: '2026-11-30', readiness_status: 'ready' })
++  await seed(`insert into public.customer_invoices(company_id,customer_id,billing_underlay_id,invoice_reference,partner_invoice_reference,status)
++    values ($1,$2,$3::uuid,$3::uuid::text,$3::uuid::text,'issued')`, [A, own.id, id])
++  if (changed) await deliver(whole(11))
++  const { task } = changed ? await one<{ task: string }>(`select id task from public.customer_operation_tasks where company_id=$1
++    and task_type='billing_underlay_correction_review' and metadata->>'billingUnderlayId'=$2 and status='open'`, [A, id]) : { task: uuid(sourceId++) }
++  const decide = (company = A, kind = 'invoice_stands') => service<Record<string, unknown>>(
++    "select public.gridex_decide_billing_underlay_correction_v1($1,$2,$3,$4,'Fakturan granskad','TEST') r",
++    [company, task, ACTOR, kind])
++  const status = () => one(`select gridex_billing_source.invoice_stands_v1($1,$2) stands,
++    gridex_billing_source.open_correction_reason_v1($1,$2) reason`, [A, id])
++  return { id, task, decide, status }
++}
++
++type Source = 'journal' | 'mixed'
++async function mark(source: Source, company: string, id: string, task: string, micros: number) {
++  // Behåll mikrosekunderna i databasen. Testets syntetiska källnycklar används bara för läskontrollen.
++  const part = source === 'journal'
++    ? 'gridex_billing_source.correction_journal(company_id,underlay_id,previous_normalized_value_id,new_normalized_value_id,created_at,old_source_basis_hash)'
++    : 'gridex_e66_intake.mixed_billing_correction_holds(company_id,underlay_id,previous_normalized_value_id,new_normalized_value_id,recorded_at,underlay_fingerprint,prior_source_id,new_source_id)'
++  await seed(`insert into ${part}
++    select $1,$2,gen_random_uuid(),gen_random_uuid(),decided_at + $4::int * interval '1 microsecond',repeat('a',64)
++    ${source === 'mixed' ? ',gen_random_uuid(),gen_random_uuid()' : ''}
++    from gridex_billing_source.correction_decisions where task_id=$3`, [company, id, task, micros])
++}
++
++it.each(['journal', 'mixed'] as const)('kräver nytt beslut för en sent synlig rättelse i %s', async source => {
++  const { id, task, decide, status } = await issued()
++  await expect(decide(B)).rejects.toThrow('billing_correction_decision_forbidden')
++  await expect(decide(A, 'credited')).rejects.toThrow('billing_correction_full_credit_required')
++  expect(await decide()).toMatchObject({ replayed: false })
++  await mark(source, B, id, task, 1)
++  await mark(source, A, uuid(8080), task, 1)
++  expect(await status()).toEqual({ stands: true, reason: null })
++  await mark(source, A, id, task, -1)
++  expect(await decide()).toMatchObject({ replayed: true })
++  expect(await rows('select task_id from gridex_billing_source.correction_decisions where task_id=$1', [task])).toEqual([{ task_id: task }])
++  expect(await status()).toEqual({ stands: false, reason: 'billing_underlay_correction_review_required' })
++}, LIMIT)
++
++it.each(['journal', 'mixed'] as const)('bevarar äldre beslut men stoppar vid lika mikrosekund i %s', async source => {
++  const { id, task, status } = await issued(false)
++  // Historiskt beslut före 79186, utan efterhandskonstruerat bevis.
++  await seed(`insert into gridex_billing_source.correction_decisions(task_id,company_id,underlay_id,decision,actor_user_id,decided_at)
++    values ($1,$2,$3,'invoice_stands',$4,clock_timestamp())`, [task, A, id, ACTOR])
++  await mark(source, A, id, task, -1)
++  expect(await status()).toEqual({ stands: true, reason: null })
++  await mark(source, A, id, task, 0)
++  expect(await status()).toEqual({ stands: false, reason: 'billing_source_correction_required' })
++}, LIMIT)
++
++it('behåller ett tydligt äldre beslut om en blandad serie även om fakturans lås har släppts', async () => {
++  const id = await manual(), task = uuid(sourceId++)
++  await seed(`insert into gridex_billing_source.correction_decisions(task_id,company_id,underlay_id,decision,actor_user_id,decided_at)
++    values ($1,$2,$3,'invoice_stands',$4,clock_timestamp())`, [task, A, id, ACTOR])
++  const reason = () => one('select gridex_billing_source.open_correction_reason_v1($1,$2) reason', [A, id])
++  await mark('mixed', A, id, task, -1)
++  expect(await reason()).toEqual({ reason: null })
++  await mark('mixed', A, id, task, 0)
++  expect(await reason()).toEqual({ reason: 'billing_source_correction_required' })
++}, LIMIT)
+diff --git a/__tests__/ops-1811c-11-prepared-invoice-correction-gate-sql.test.ts b/__tests__/ops-1811c-11-prepared-invoice-correction-gate-sql.test.ts
+index 0708f40700116d46a2ab15c2da4291abb84a8744..93eea1ce6ad2992dfa4ae2030b07c6ddcb3d194c 100644
+--- a/__tests__/ops-1811c-11-prepared-invoice-correction-gate-sql.test.ts
++++ b/__tests__/ops-1811c-11-prepared-invoice-correction-gate-sql.test.ts
+@@ -98,7 +98,7 @@ beforeAll(async () => {
+     create table gridex_billing_source.correction_journal (id uuid primary key default gen_random_uuid(), company_id uuid not null, underlay_id uuid not null,
+       created_at timestamptz not null default clock_timestamp());
+     create table gridex_billing_source.correction_decisions (task_id uuid primary key default gen_random_uuid(), company_id uuid not null, underlay_id uuid not null,
+-      decision text not null, decided_at timestamptz not null);
++      decision text not null, decided_at timestamptz not null, reviewed_correction_count bigint);
+     create function gridex_billing_source.underlay_finance_hold_v1(uuid, uuid) returns text language sql as $$ select 'invoiced' $$;
+     create table gridex_e66_intake.mixed_billing_correction_holds (underlay_id uuid primary key, company_id uuid not null,
+       recorded_at timestamptz not null default clock_timestamp());
+diff --git a/__tests__/ops-1811c-11-test-approval-correction-gate-sql.test.ts b/__tests__/ops-1811c-11-test-approval-correction-gate-sql.test.ts
+index 55227b6fabd69c6f685afb8fb6d426237de8422f..b0775a7f80d0ac7cb3e1ee4b04f412cb2d9387e9 100644
+--- a/__tests__/ops-1811c-11-test-approval-correction-gate-sql.test.ts
++++ b/__tests__/ops-1811c-11-test-approval-correction-gate-sql.test.ts
+@@ -71,7 +71,7 @@ beforeAll(async () => {
+     create table gridex_billing_source.correction_journal (id uuid primary key default gen_random_uuid(), company_id uuid not null, underlay_id uuid not null,
+       created_at timestamptz not null default clock_timestamp());
+     create table gridex_billing_source.correction_decisions (task_id uuid primary key default gen_random_uuid(), company_id uuid not null, underlay_id uuid not null,
+-      decision text not null, decided_at timestamptz not null);
++      decision text not null, decided_at timestamptz not null, reviewed_correction_count bigint);
+     create function gridex_billing_source.underlay_finance_hold_v1(uuid, uuid) returns text language sql as $$ select 'invoiced' $$;
+     create table gridex_e66_intake.mixed_billing_correction_holds (underlay_id uuid primary key, company_id uuid not null,
+       recorded_at timestamptz not null default clock_timestamp());
+diff --git a/__tests__/r4456-admin-queue-feedback.test.ts b/__tests__/r4456-admin-queue-feedback.test.ts
+index 6516bf6321cd01a9188daeac1aaae8921a9e5af7..cc7d8bff4c872d11b0b9323dca46dbac7e027ec6 100644
+--- a/__tests__/r4456-admin-queue-feedback.test.ts
++++ b/__tests__/r4456-admin-queue-feedback.test.ts
+@@ -2,7 +2,7 @@
+ import { expect, it, vi } from 'vitest'
+ import { renderToStaticMarkup } from 'react-dom/server'
+ 
+-const state = vi.hoisted(() => ({ platform: false }))
++const state = vi.hoisted(() => ({ platform: false, warning: '', companies: [] as string[], selects: [] as string[] }))
+ vi.mock('server-only', () => ({}))
+ vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
+ vi.mock('@/components/admin/companies/ExternalStaffEnrollmentForm', () => ({ default: () => null }))
+@@ -20,10 +20,15 @@ vi.mock('@/lib/admin/guards', () => ({
+   isPlatformAdminContext: () => state.platform,
+ }))
+ vi.mock('@/lib/tenant/adminScope', () => ({
+-  resolveAdminTenantReadScope: async () => ({ companyId: 'test', companyName: 'Bolag', isPlatformAdmin: state.platform }),
++  resolveAdminTenantReadScope: async () => ({ companyId: state.platform && state.warning ? null : 'test', companyName: 'Bolag', isPlatformAdmin: state.platform }),
+ }))
+ vi.mock('@/lib/performance/companySummaries', () => ({
+   listCompanyWorkQueue: async () => [
++    ...(state.warning && state.warning !== 'direct' ? [{
++      id: 'svar', companyId: 'test', customerId: 'kund', customerLabel: 'Provkund', source: 'Ärende',
++      title: 'Svarstiden hotas: APERAK är inte sänd (test)', description: 'Kontrollera utkorgen.', status: state.warning === 'action' ? 'action_required' : 'open', priority: 'high',
++      href: '/admin/customers/kund', actionLabel: 'Öppna kundkort',
++    }] : []),
+     { id: 'fel', companyId: 'test', customerId: 'kund', customerLabel: 'Provkund', source: 'Nätägare', title: 'Kontrollera svar', description: 'Svar från annan nätägare än den begäran skickades till.', status: 'failed', priority: 'high', href: '/admin/customers/kund', actionLabel: 'Öppna kundkort' },
+     {
+       id: 'fraga', companyId: 'test', customerId: 'kund', customerLabel: 'Provkund', source: 'Nätägare',
+@@ -43,12 +48,38 @@ vi.mock('@/lib/supabase/server', () => ({
+     rpc: async () => ({ data: [], error: null }),
+     from(table: string) {
+       const row = { company_id: 'test', created_at: '2027-01-01T10:00:00Z' }
++      let columns = ''
+       const data = table === 'customers' ? [{ ...row, id: 'kund', full_name: 'Provkund', status: 'active' }]
+         : table === 'customer_operation_jobs' ? [{ ...row, id: 'jobb', operation_id: 'op', customer_id: 'kund', job_type: 'supplier_switch', last_error: 'RPC_FAILED', status: 'failed' }] : []
+       const query = {
+-        select: () => query, eq: () => query, in: () => query, not: () => query, or: () => query, order: () => query,
++        select: (fields: string) => {
++          columns = fields
++          if (table === 'customer_operation_tasks' && fields.includes('notice_source')) state.selects.push(fields)
++          return query
++        },
++        eq: (field: string, value: string) => {
++          if (field === 'company_id' && columns.includes('notice_source')) state.companies.push(value)
++          return query
++        }, in: () => query, not: () => query, or: () => query, order: () => query,
+         range: () => query, limit: () => query, maybeSingle: async () => ({ data: null, error: null }),
+-        then: (resolve: (result: unknown) => unknown) => Promise.resolve({ data, count: data.length, error: null }).then(resolve)
++        then: (resolve: (result: unknown) => unknown) => {
++          if (table === 'customer_operation_tasks' && state.warning === 'direct' && columns.includes('description')) {
++            return resolve({ data: [{
++              ...row, id: 'svar', customer_id: 'kund', task_type: 'ediel_response_risk', status: 'open',
++              title: 'Svarstiden hotas: APERAK är inte sänd (test)', description: 'Kontrollera utkorgen.', priority: 'high',
++            }], error: null })
++          }
++          if (table !== 'customer_operation_tasks' || !columns.includes('notice_source')) {
++            return Promise.resolve({ data, count: data.length, error: null }).then(resolve)
++          }
++          if (state.warning === 'failed') return resolve({ data: null, error: { code: 'PRIVATE_FAILURE' } })
++          return resolve({ data: [{
++            ...row, id: 'svar', company_id: state.warning.endsWith('company') ? 'annan' : 'test',
++            customer_id: state.warning === 'customer' ? 'annan' : 'kund', task_type: 'ediel_response_risk',
++            title: 'Svarstiden hotas: APERAK är inte sänd (test)', status: state.warning === 'action' ? 'action_required' : 'open',
++            notice_source: 'ediel_ack_deadline', notice_answer: state.warning === 'other' ? 'CONTRL' : 'APERAK',
++          }], error: null })
++        }
+       }
+       return query
+     },
+@@ -178,3 +209,20 @@ it('översätter bekräftade tekniska orsaker utan att visa okända detaljer', a
+   expect(delivery).toContain('Kontrollera leveransen')
+   expect(delivery).not.toContain('privat')
+ })
++
++it.each(['match', 'direct', 'company', 'customer', 'other', 'failed', 'action', 'platform', 'platform-company'])('arbetskö visar en verifierad APERAK-varning för rätt uppgift (%s)', async mode => {
++  state.platform = mode.startsWith('platform')
++  state.companies = []
++  state.warning = mode
++  state.selects = []
++  try {
++    const html = renderToStaticMarkup(await WorkQueue())
++    expect(html).toContain(['match', 'direct', 'platform', 'action'].includes(mode) ? 'Svarstiden hotas. Kontrollera APERAK i utkorgen (test)' : 'Svarstiden hotas: APERAK är inte sänd (test)')
++    expect(html).not.toMatch(/PRIVATE_FAILURE|ediel_ack_deadline|ediel_response_risk/)
++    expect(state.companies).toEqual(['test'])
++    expect(state.selects).toEqual(['id,company_id,customer_id,title,status,task_type,notice_source:metadata->>source,notice_answer:metadata->>answer'])
++  } finally {
++    state.warning = ''
++    state.platform = false
++  }
++})
+diff --git a/__tests__/r4456-e66-proven-review-recovery.test.ts b/__tests__/r4456-e66-proven-review-recovery.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..17d842c58c1d952ab661988cccc082c8ec201a29
+--- /dev/null
++++ b/__tests__/r4456-e66-proven-review-recovery.test.ts
+@@ -0,0 +1,219 @@
++// r4456: NY.46, PV.08, 25.9. Synthetic data, full schema. Day and authority fixtures from r4456-quarter-after-monthly-z14.
++import { RULE_REVIEW_RESULTS } from '@/lib/ediel/reviews/ruleReviewText'
++import { randomUUID } from 'node:crypto'
++import { beforeAll, expect, it } from 'vitest'
++import {
++  A, B, ACTOR_A, CUSTOMER_A, CUSTOMER_B, DSO, ESCO, PRODUCT, asService, db, hash, openPermission, publish, query, seed, setupApproval, setupLateValueScope,
++} from './helpers/lateValueScope'
++
++setupLateValueScope(['20270120190001_late_grant_set', '20270120190002_late_periodic_reason', '20270120190003_renewed_periodic_reason', '20270120190004_periodic_customer_change',
++  '20270120646001_e66_point_delivery', '20270120652001_e66_request_point_delivery', '20270120653001_e66_stuck_delivery_decisions', '20270120653101_e66_newer_file_other_period',
++  '20270120653201_e66_reply_after_unrequested_file', '20270120654001_e66_series_outcomes', '20270120654101_e66_reply_before_use', '20270120659201_sharing_metering_values',
++  '20270120672001_e66_service_company_series', '20270120672101_e66_older_file_after_decisions', '20270120676401_e66_product_not_assigned',
++  '20270120679187_e66_proven_review_recovery'])
++setupApproval()
++
++// One Stockholm winter day. Give each quarter a distinct quantity, so the
++// stored sequence can be checked for missing, repeated and reordered values.
++function day(point: string, year = 2026) {
++  const instant = (index: number) => new Date(Date.parse(`${year}-12-08T23:00Z`) + index * 900000).toISOString()
++  const observations = Array.from({ length: 96 }, (_, ordinal) => ({
++    ordinal, sourceOrdinal: ordinal, quantity: String(ordinal + 1), periodStart: instant(ordinal), periodEnd: instant(ordinal + 1),
++    readAt: instant(ordinal), resolution: '15', unit: 'kWh', quality: null, readingType: 'consumption', direction: 'consumption',
++    registerCode: null, productCode: PRODUCT, sourceLineReference: null, externalPoint: point, gridArea: null,
++  }))
++  const segments = ['UNH+1+UTILTS:D:02B:UN:E5SE5A', 'BGM+E66::260+DAY+9+AB', `DTM+137:${year}12101200:203`,
++    'DTM+735:?+0100:406', 'MKS+23+E02::260', `NAD+MS+${DSO}:SVK:260`, `NAD+MR+${ESCO[A]}:SVK:260`, 'NAD+DGI',
++    'IDE+24+TX', `LOC+172+${point}::9`, `LIN+++${PRODUCT}:::9`, `DTM+324:${year}12090000${year}12100000:719`,
++    'DTM+354:15:806', 'STS+7++E23::260', 'MEA+AAZ++KWH', 'SEQ++1', ...observations.map(o => 'QTY+136:' + o.quantity)]
++  const raw = `UNB+UNOC:3+${DSO}:ZZ+${ESCO[A]}:ZZ+${year % 100}1210:1200+I++23-DGI-E66-T++++1'${segments.join("'")}'UNT+${segments.length + 1}+1'UNZ+1+I'`
++  const skip = { capability: 'skip', reason: 'series only', customerId: null, siteId: null, customerSiteId: null,
++    meteringPointId: null, gridOwnerId: null, sourceRequestId: null }
++  const item = {
++    transactionId: 'TX', disposition: 'accepted', responseType: 'positive_aperak', issueCodes: [], seriesKind: 'actual',
++    externalMeteringPointId: point, productId: PRODUCT, periodStart: instant(0), periodEnd: instant(96), resolution: '15', unit: 'KWH',
++    quantities: observations.map(o => ({ value: o.quantity, qualifier: '136', raw: o.quantity, readingAt: o.periodStart })),
++    consumptionContract: {
++      version: 2, projectionVersion: 'utilts-consumption-v2', attributionVersion: 'tenant-match-v1', companyId: A,
++      environment: 'test', messageCode: 'E66', transactionId: 'TX', seriesKind: 'actual', profileKey: null, profileVersion: null,
++      rulePackHash: null, guideRevision: 'test', interpretation: { localPeriodStart: `${year}-12-09T00:00:00`,
++        localPeriodEnd: `${year}-12-10T00:00:00`, localRegistration: null, resolutionValue: '15', resolutionFormat: '806',
++        timezoneRaw: '+0100', timezoneFormat: '406', offsetMinutes: 60, timestampPolicy: 'explicit-offset-v1' },
++      observations, metering: skip, billing: { ...skip, requestScope: null, periodStart: null, periodEnd: null,
++        month: null, year: null, status: 'received', sourceSystem: 'ediel_utilts', currency: 'SEK' },
++      billingContributionOrdinals: [], sourceType: 'ediel_utilts',
++    },
++  }
++  return { raw, item }
++}
++
++// Synthetic inbound identity, validated E66 facet and agreement evidence.
++// The real permission, periodic reason, grant, source and decimal checks run
++// inside the storage RPC.
++async function acceptedSource(raw: string, assignment: string) {
++  const source = randomUUID()
++  await seed(`insert into ediel_messages(id,company_id,customer_id,environment,direction,message_family,message_code,application_reference,status,raw_payload)
++    values($1,$2,$4,'test','inbound','UTILTS','E66','23-DGI-E66-T','received',$3)`, [source, A, raw, CUSTOMER_A])
++  await seed(`insert into gridex_ediel_inbound_context.receipts(source_message_id,company_id,environment,direction,payload_sha256,observed_at,status,context)
++    select $1,company_id,environment,'inbound',$2,now(),'ready',jsonb_build_object('companyId',company_id,
++      'environment',environment,'actorRole','energy_service_company','legalActorId',provider_actor_id,'legalEdielId',$3::text,
++      'facts',jsonb_build_object('profile',jsonb_build_object('id',actor_profile_id)),
++      'family','UTILTS','code','E66','applicationReference','23-DGI-E66-T') from ediel_service_assignments where id=$4`,
++    [source, hash(raw), ESCO[A], assignment])
++  await db.exec(`
++    create or replace function gridex_ediel_ack_replay.require_current_source_role_v2(c uuid,env text,source_id uuid)
++    returns jsonb language sql as $$select context from gridex_ediel_inbound_context.receipts
++      where company_id=$1 and environment=$2 and source_message_id=$3 and status='ready'$$;
++    create or replace function gridex_ediel_services.current_periodic_reason_agreement_v1(a public.ediel_service_assignments,app text,sender text,receiver text)
++    returns jsonb language sql as $$select '[{"reasonCode":"E23"}]'::jsonb$$;
++    create or replace function gridex_ediel_source_rules.require_v1(p_company_id uuid,p_message_id uuid)
++    returns jsonb language sql as $$select '{}'::jsonb$$;
++    create or replace function gridex_received_sources.require_utilts_transaction_v1(
++      p_company uuid,p_source uuid,p_transaction text,p_disposition text,p_response text,p_issue_codes jsonb)
++    returns void language plpgsql as $$begin
++      if p_transaction not in ('TX','TX2') or p_disposition<>'accepted' or p_response<>'positive_aperak' then raise exception 'unexpected facet'; end if;
++    end$$;
++  `)
++  return source
++}
++
++beforeAll(async () => {
++  // Synthetic dispatcher for the otherwise private retry queue. No public grants.
++  await db.exec(`create function pg_temp.finish_command(observed uuid, result text) returns void language sql security definer as $$
++    update gridex_e66_request_retry.commands set outcome=jsonb_build_object('status',result,'e66SourceScopeVersion',1), response_patch=null
++      where source_id=observed and outcome is null $$;`)
++})
++
++async function observedCase(source: string, reason: string, index?: number, company = A) {
++  const [segment] = await query<{ n: number }>(`select (t->>'index')::int n from ediel_messages m
++    cross join lateral jsonb_array_elements(gridex_utilts_binding.wire_tokens_v1(m.raw_payload)) t
++    where m.id=$1 and t->>'tag'='IDE'`, [source])
++  await asService('select public.gridex_ediel_rule_review_record_v1($1,null,$2)', [company, {
++    ruleId: 'NY.46', subjectType: 'late_metering', subjectKey: source, environment: 'test',
++    status: 'action_required', ruleEdition: 'R44.5.6', inputRefs: { edielMessageId: source, segmentIndex: index ?? segment.n },
++    outcome: { result: reason },
++  }])
++}
++
++const events = (source: string, company = A) => query(`select e.status,e.outcome->>'result' as result, e.actor_user_id from ediel_rule_reviews r
++  join ediel_rule_review_events e on e.review_id=r.id and e.company_id=r.company_id
++  where r.company_id=$1 and r.subject_key=$2 order by e.event_type`, [company, source])
++
++it.each(['old period', 'wrong segment', 'assigned', 'documented', 'wrong basis', 'wrong customer', 'wrong point', 'handled'])(
++  'NY.46 uses the 96 original stored quantities and keeps separate decisions (%s)', async mode => {
++    const p = await openPermission()
++    const { assignment } = await publish(p)
++    const { raw, item } = day(p.points[0])
++    const source = await acceptedSource(raw, assignment)
++    const reason = mode === 'wrong basis' ? 'sharing_values_review' : 'metering_period_review'
++    if (mode === 'wrong point') await seed('update ediel_messages set metering_point_id=gen_random_uuid() where id=$1', [source])
++    if (mode === 'wrong customer') await seed('update ediel_messages set customer_id=$2 where id=$1', [source, CUSTOMER_B])
++    await observedCase(source, reason, mode === 'wrong segment' ? 100 : undefined)
++    await observedCase(source, reason, undefined, B)
++    if (mode === 'assigned') await seed('update ediel_rule_reviews set responsible_user_id=$2 where subject_key=$1', [source, ACTOR_A])
++    if (mode === 'handled') await seed("update ediel_rule_reviews set status='resolved',resolved_by=$2,resolved_at=now(),resolution='klart' where subject_key=$1", [source, ACTOR_A])
++    if (mode === 'documented') await seed('update ediel_rule_reviews set documentation=$2 where subject_key=$1', [source, { note: 'handlagt' }])
++    const initial = [{ status: 'action_required', result: reason, actor_user_id: null }]
++    expect(await events(source)).toEqual(initial)
++    for (let attempt = 0; attempt < 2; attempt++) {
++      await asService('select public.gridex_persist_utilts_consumption_v1($1,$2,$3,$4,$5,$6,$7)',
++        [A, 'test', source, 'E66', raw, [item], ACTOR_A])
++      expect(await query(`select count(*)::int as n from meter_reading_values v join meter_reading_series s
++        on (s.company_id,s.id)=(v.company_id,v.series_id) where s.company_id=$1 and s.source_ediel_message_id=$2`,
++      [A, source])).toEqual([{ n: 96 }])
++      if (mode === 'handled') expect(await query('select status,resolved_by,resolution from ediel_rule_reviews where company_id=$1 and subject_key=$2',
++        [A, source])).toEqual([{ status: 'resolved', resolved_by: ACTOR_A, resolution: 'klart' }])
++      expect(await events(source, B)).toEqual(initial)
++      expect(await events(source)).toEqual(mode === 'old period'
++        ? [...initial, { status: 'observed', result: 'metering_period_stored', actor_user_id: null }] : initial)
++    }
++  },
++)
++
++it.each(['received', 'partial', 'other source', 'other customer', 'wrong company', 'duplicate', 'assigned', 'manual', 'ambiguous', 'mixed', 'other period', 'cancelled', 'wrong environment'])(
++  'the sealed single-source request resolves its own untouched warning only (%s)', async mode => {
++    const source = randomUUID(), request = randomUUID(), point = randomUUID(), box = randomUUID(), reception = randomUUID()
++    const raw = 'test', digest = hash(raw), company = mode === 'wrong company' ? B : A
++    await seed(`insert into ediel_messages(id,company_id,customer_id,environment,direction,message_family,message_code,status,raw_payload,
++      grid_owner_data_request_id,metering_point_id) values($1,$2,$3,'test','inbound','UTILTS','E66','received',$4,$5,$6)`,
++    [source, A, CUSTOMER_A, raw, request, point])
++    await seed(`insert into ediel_unresolved_items(company_id,source_message_id,issue_type,severity,environment,extracted_identifiers,status,assigned_to)
++      select $1,$2,'business_match_or_authorization','warning','test',$3,$4,$5 from generate_series(1,$6::int)`,
++    [company, source, { reason: 'e66_request_not_matched', cause: mode === 'ambiguous' ? 'ambiguous_reference' : mode === 'other period' ? 'disjoint_period' : 'unknown_reference' },
++      mode === 'manual' ? 'in_review' : 'open', mode === 'assigned' ? ACTOR_A : null, mode === 'duplicate' ? 2 : 1])
++    await seed(`insert into grid_owner_data_requests(id,company_id,customer_id,metering_point_id,request_scope,status,received_at,response_payload)
++      values($1,$2,$3,$4,'meter_values','received',now(),$5)`, [request, A, mode === 'other customer' ? CUSTOMER_B : CUSTOMER_A, point, {
++      edielMessageId: source, completedBySourceId: mode === 'other source' ? randomUUID() : source,
++      e66CoverageState: 'complete', verifiedCoverage: { remainingSeconds: 0 },
++    }])
++    await seed(`insert into gridex_utilts_binding.receipts(source_message_id,company_id,environment,message_code,raw_hash,source_context,membership,contract_version)
++      values($1,$2,$3,'E66',$4,'{}',$5,2)`, [source, A, mode === 'wrong environment' ? 'production' : 'test', digest,
++      JSON.stringify(mode === 'mixed' ? ['TX', 'TX2'] : ['TX'])])
++    await seed(`insert into gridex_e66_intake.work(source_id,reception_id,company_id,environment,mailbox_id,mail_id,payload_sha256,phase)
++      values($1,$2,$3,'test',$4,gen_random_uuid(),$5,'complete')`, [source, reception, A, box, digest])
++    await seed(`insert into gridex_e66_intake.completions(source_id,company_id,environment,source_sha256,transaction_id,contract_hash,
++      observation_count,seal_actor,seal_lease) values($1,$2,'test',$3,'TX',$3,1,$4,gen_random_uuid())`, [source, A, digest, ACTOR_A])
++    await seed(`insert into gridex_e66_intake.matched_request_basis(source_id,company_id,environment,request_id,source_sha256,transaction_id,contract_hash,
++      basis_digest,parsed_digest,actor_id) values($1,$2,'test',$3,$4,'TX',$4,'x','y',$5)`, [source, A, request, digest, ACTOR_A])
++    await seed(`insert into gridex_e66_request_retry.commands(source_id,reception_id,company_id,request_id,actor_id,environment,mailbox_id,meter_ids,response_patch,
++      response_digest,response_shape_digest) values($1,$2,$3,$4,$5,'test',$6,array[gen_random_uuid()],'{}','x','y')`, [source, reception, A, request, ACTOR_A, box])
++    await asService('select pg_temp.finish_command($1,$2)', [source, mode === 'partial' || mode === 'cancelled' ? mode : 'received'])
++    expect(await query('select status,resolved_by,resolution_status from ediel_unresolved_items where source_message_id=$1', [source])).toEqual([{
++      status: mode === 'received' ? 'resolved' : mode === 'manual' ? 'in_review' : 'open', resolved_by: null,
++      resolution_status: mode === 'received' ? 'request_matched' : null,
++    }, ...(mode === 'duplicate' ? [{ status: 'open', resolved_by: null, resolution_status: null }] : [])])
++  },
++)
++
++it('S19 does not leave the action queue on requalification alone, only after the same S19 series has been stored', async () => {
++  const p = await openPermission()
++  const { assignment } = await publish(p)
++  const point = p.points[0]
++  const { raw, item } = day(point, 2027)
++  const source = await acceptedSource(raw, assignment)
++  await seed("update ediel_service_assignments set status='held' where id=$1", [assignment])
++  await seed("delete from ediel_data_access_grants where assignment_id=$1", [assignment])
++  await db.exec(`create or replace function public.gridex_ediel_smode_now_v1() returns timestamptz language sql stable as $$
++    select '2027-12-12Z'::timestamptz $$`)
++  const request = randomUUID()
++  await seed(`insert into ediel_energy_sharing_s_requests(id,company_id,environment,case_id,activation_id,reference,principal,counterpart,customer_id,
++      agreement,requested_start,frequency,product,direction,measurement_method,fields,queue_key,status,prepared_at,prepared_by,request_points,
++      reserved_at,outbox_message_id,outbox_item_id,handed_off_at,sent_at,decided_at)
++    values ($1,$2,'test',gen_random_uuid(),$1,'SHARE',$3,$4,$5,'avtal','REDACTED_NUMBER','D',$6,'E17','Z04','{}',
++      'smode-z13s-'||repeat('a',64),'approved','2027-04-02Z',$7,$8,'2027-04-02Z',gen_random_uuid(),gen_random_uuid(),
++      '2027-04-02Z','2027-04-02Z','2027-04-03Z')`, [request, A, ESCO[A], DSO, CUSTOMER_A, PRODUCT, ACTOR_A, [point]])
++  await seed(`insert into ediel_energy_sharing_s_relations(id,company_id,environment,request_id,permission_ref,metering_point_id,grid_area,
++    relation_start,start_at,decision_time,approved_at) values(gen_random_uuid(),$1,'test',$2,'S19-1',$3,'TES','REDACTED_NUMBER',
++    '2027-04-30T23:00Z','REDACTED_NUMBER','2027-04-03Z')`, [A, request, point])
++  const project = async () => (await asService<{ r: unknown }>('select public.gridex_read_periodic_dgi_e66_reason_v1($1,$2) r', [A, source]))[0].r
++  expect(await project()).toMatchObject({ status: 'held', holdReason: 'ediel_periodic_reason_permission_review' })
++  const held = { status: 'action_required', result: 'sharing_values_review', actor_user_id: null }
++  expect(await events(source)).toEqual([held])
++  await seed(`insert into ediel_energy_sharing_s_activations(company_id,environment,dgi_ediel_id,dgi_role_verification_ref,
++    legal_authority_decision_ref,process_authority_decision_ref,capability_owner_register_ref,individual_test_result_ref,role,purpose,
++    quarter_metering_ref,tested_families,tested_messages,edition,tested_association_code,effective_from,recorded_by)
++    values($1,'test',$2,'x','x','x','x','x','DGI','energy_sharing','x',array['PRODAT','APERAK'],array['Z13','Z14','Z15','Z18'],
++      'P27','E2SE7A','2027-04-01',$3)`, [A, ESCO[A], ACTOR_A])
++  expect(await project()).toMatchObject({ status: 'qualified', expectedReasons: [{ basis: 'energy_sharing_s19' }] })
++  expect(await events(source)).toEqual([held])
++  await asService('select public.gridex_persist_utilts_consumption_v1($1,$2,$3,$4,$5,$6,$7)',
++    [A, 'test', source, 'E66', raw, [item], ACTOR_A])
++  expect(await events(source)).toEqual([held, { status: 'observed', result: 'sharing_values_stored', actor_user_id: null }])
++  expect(RULE_REVIEW_RESULTS.sharing_values_stored).toContain('kvartsvärdena')
++  expect(RULE_REVIEW_RESULTS.metering_period_stored).toContain('Mätperioden')
++})
++
++it('two approved series in one physical file cannot clear a message-level review', async () => {
++  const p = await openPermission({ points: 2 })
++  const { assignment } = await publish(p)
++  const first = day(p.points[0]), second = day(p.points[1])
++  second.item.transactionId = second.item.consumptionContract.transactionId = 'TX2'
++  const extra = second.raw.slice(second.raw.indexOf('IDE+24+TX'), second.raw.indexOf('UNT+')).replace('IDE+24+TX', 'IDE+24+TX2')
++  const raw = first.raw.replace(/UNT\+(\d+)\+/, (_, n) => extra + 'UNT+' + (Number(n) + extra.split("'").length - 1) + '+')
++  const source = await acceptedSource(raw, assignment)
++  await observedCase(source, 'metering_period_review')
++  await asService('select public.gridex_persist_utilts_consumption_v1($1,$2,$3,$4,$5,$6,$7)',
++    [A, 'test', source, 'E66', raw, [first.item, second.item], ACTOR_A])
++  expect(await query('select count(*)::int as n from meter_reading_series where source_ediel_message_id=$1', [source])).toEqual([{ n: 2 }])
++  expect(await events(source)).toEqual([{ status: 'action_required', result: 'metering_period_review', actor_user_id: null }])
++})
+diff --git a/__tests__/r4456-operation-task-guide.test.ts b/__tests__/r4456-operation-task-guide.test.ts
+index 97b6a418da3551470badeba150fcf8795ded1abc..b65aeac72e19dc9d76b75c339c6046922b962963 100644
+--- a/__tests__/r4456-operation-task-guide.test.ts
++++ b/__tests__/r4456-operation-task-guide.test.ts
+@@ -1,5 +1,6 @@
+ // r4456: NY.68, TR.09, PM.14, NY.46
+ import { expect, it, vi } from 'vitest'
++import { operationTaskTitle } from '@/lib/operations/taskGuide'
+ import { operationTypeLabel } from '@/lib/operations/actionableStatus'
+ import { listAllOperationTasks } from '@/lib/operations/db'
+ import { createFakeSupabase } from './helpers/supabaseMock'
+@@ -54,3 +55,28 @@ it('uses the specific switch, production and evidence routes and avoids fabricat
+   expect(guide('production_vat_limit_over',{},[])).toContain('Ingen fastställd frist')
+   expect(guide('ediel_actor_test_watch',{},['communication.read'])).toContain('/admin/ediel/anslutningsstatus')
+ })
++
++const aperak = {
++  title: 'Svarstiden hotas: APERAK är inte sänd',
++  task_type: 'ediel_response_risk',
++  status: 'open' as const,
++  metadata: { source: 'ediel_ack_deadline', answer: 'APERAK' },
++}
++
++it('asks for an APERAK check without turning the deadline into proof of non-delivery', () => {
++  expect(operationTaskTitle(aperak)).toBe('Svarstiden hotas. Kontrollera APERAK i utkorgen')
++  expect(operationTaskTitle({ ...aperak, title: 'Svarstiden har passerat: APERAK är inte sänd (test)' }))
++    .toBe('Svarstiden har passerat. Kontrollera APERAK i utkorgen (test)')
++  expect(operationTaskTitle({ ...aperak, status: 'done' })).toBe('Svarstiden hotades vid kontrollen av APERAK')
++  expect(aperak.title).toBe('Svarstiden hotas: APERAK är inte sänd')
++})
++
++it('preserves other notices and an operator’s own title', () => {
++  for (const task of [
++    { ...aperak, task_type: 'ediel_reply_route' },
++    { ...aperak, metadata: { source: 'ediel_reply_route', answer: 'APERAK' } },
++    { ...aperak, metadata: { source: 'ediel_ack_deadline', answer: 'CONTRL' } },
++    { ...aperak, title: 'Svarstiden hotas: APERAK är inte sänd enligt driftjouren' },
++    { ...aperak, title: 'Svarstiden har passerat: CONTRL är inte sänd' },
++  ]) expect(operationTaskTitle(task)).toBe(task.title)
++})
+diff --git a/app/admin/controltower/page.tsx b/app/admin/controltower/page.tsx
+index 96b644e9be22d0a80360d4ffd122792ce1c544af..72c0e0a0ac77570141dc6257814b4c90d26d98b5 100644
+--- a/app/admin/controltower/page.tsx
++++ b/app/admin/controltower/page.tsx
+@@ -1,3 +1,4 @@
++import { operationTaskTitle } from '@/lib/operations/taskGuide'
+ import { EDIEL_OPERATIONAL_CASE_SOURCES, isEdielOperationalCaseSource } from '@/lib/ediel/operations/operationalCaseSources'
+ import Link from 'next/link'
+ import AdminHeader from '@/components/admin/AdminHeader'
+@@ -30,12 +31,23 @@ type SafeSupabaseQuery = {
+   order: (column: string, options?: { ascending?: boolean }) => SafeSupabaseQuery
+   then: PromiseLike<{ data?: unknown; count?: number | null; error?: unknown }>['then']
+ }
+-type RecentCaseRow = { id: string; title: string | null; status: string | null; priority: string | null; created_at: string | null; customer_id: string | null }
++type RecentTaskRow = {
++  id: string; title: string | null; status: string | null; priority: string | null; created_at: string | null
++  task_type: string; notice_source: string | null; notice_answer: string | null
++}
+ type CustomerCaseRow = { id: string; title: string | null; status: string | null; priority: string | null; created_at: string | null; customer_id: string | null; reason_category: string | null; source: string | null; metadata: Record<string, unknown> | null }
+ type QueueRow = { queue_type: string | null; company_id: string | null; source_id: string | null; title: string | null; severity: string | null; status: string | null; created_at: string | null; payload: Record<string, unknown> | null }
+ 
+ const SEVERITY_LABEL: Record<string, string> = { critical: 'Kritisk', warning: 'Varning', info: 'Info' }
+ 
++function recentTaskTitle(row: RecentTaskRow) {
++  if (!row.title || (row.status !== 'open' && row.status !== 'in_progress' && row.status !== 'blocked')) return row.title ?? 'Driftuppgift'
++  return operationTaskTitle({
++    title: row.title, status: row.status, task_type: row.task_type,
++    metadata: { source: row.notice_source, answer: row.notice_answer },
++  })
++}
++
+ function applyFilter(query: SafeSupabaseQuery, filter: CountFilter): SafeSupabaseQuery {
+   if (filter.op === 'in') return query.in(filter.column, Array.isArray(filter.value) ? filter.value : [])
+   if (filter.op === 'is') return query.is(filter.column, filter.value)
+@@ -117,7 +129,7 @@ export default async function AdminControlTowerPage({ searchParams }: { searchPa
+     safeCount('outbound_requests', companyId, [{ column: 'channel_type', value: 'unresolved' }]),
+     safeCount('gridex_batch_2c_drift_queue_v', companyId, [{ column: 'queue_type', value: 'metering_period_gap' }]),
+     safeCount('billing_underlays', companyId, [{ column: 'readiness_status', op: 'in', value: ['warning', 'blocked', 'requires_correction'] }]),
+-    safeRows<RecentCaseRow>('customer_operation_tasks', companyId, 'id,title,status,priority,created_at,customer_id', [{ column: 'status', op: 'in', value: exceptionTaskStatuses }], 8),
++    safeRows<RecentTaskRow>('customer_operation_tasks', companyId, 'id,title,status,priority,created_at,task_type,notice_source:metadata->>source,notice_answer:metadata->>answer', [{ column: 'status', op: 'in', value: exceptionTaskStatuses }], 8),
+     safeRows<CustomerCaseRow>('customer_cases', companyId, 'id,title,status,priority,created_at,customer_id,reason_category,source,metadata', [{ column: 'status', op: 'in', value: exceptionCaseStatuses }], 8),
+     safeRows<QueueRow>('gridex_batch_2c_drift_queue_v', companyId, 'queue_type,company_id,source_id,title,severity,status,created_at,payload', [], 8),
+   ])
+@@ -175,7 +187,7 @@ export default async function AdminControlTowerPage({ searchParams }: { searchPa
+                 const content = <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="font-semibold text-slate-950">{row.title ?? 'Kundärende'}</p><p className="mt-1 text-xs text-slate-500">{customerCaseTypeLabel(row.reason_category)} · {formatDate(row.created_at)}</p>{isEdielOperationalCaseSource(row.source) && !canReadCases ? <p className="mt-1 text-xs text-slate-600">Ärendedetaljer kräver ärendeläsbehörighet.</p> : null}</div><span className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600">{formatStatusLabel(row.priority ?? 'normal', 'Normal', 'Behöver granskning')} · {formatStatusLabel(row.status ?? 'open', 'Öppen', 'Behöver granskning')}</span></div>
+                 return href ? <Link key={`case-${row.id}`} href={href} className="block rounded-2xl border border-slate-200 p-4 hover:bg-slate-50">{content}</Link> : <article key={`case-${row.id}`} className="rounded-2xl border border-slate-200 p-4">{content}</article>
+               })}
+-              {recentTasks.map((row) => <Link key={`task-${row.id}`} href={canOpenTasks ? '/admin/operations/tasks' : '#'} aria-disabled={!canOpenTasks} className={`block rounded-2xl border border-slate-200 p-4 ${canOpenTasks ? 'hover:bg-slate-50' : 'pointer-events-none'}`}><div className="flex flex-wrap items-center justify-between gap-3"><p className="font-semibold text-slate-950">{row.title ?? 'Driftuppgift'}</p><span className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600">{formatStatusLabel(row.priority ?? 'normal', 'Normal', 'Behöver granskning')} · {formatStatusLabel(row.status ?? 'open', 'Öppen', 'Behöver granskning')}</span></div><p className="mt-2 text-xs text-slate-500">{formatDate(row.created_at)}</p></Link>)}
++              {recentTasks.map((row) => <Link key={`task-${row.id}`} href={canOpenTasks ? '/admin/operations/tasks' : '#'} aria-disabled={!canOpenTasks} className={`block rounded-2xl border border-slate-200 p-4 ${canOpenTasks ? 'hover:bg-slate-50' : 'pointer-events-none'}`}><div className="flex flex-wrap items-center justify-between gap-3"><p className="font-semibold text-slate-950">{recentTaskTitle(row)}</p><span className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600">{formatStatusLabel(row.priority ?? 'normal', 'Normal', 'Behöver granskning')} · {formatStatusLabel(row.status ?? 'open', 'Öppen', 'Behöver granskning')}</span></div><p className="mt-2 text-xs text-slate-500">{formatDate(row.created_at)}</p></Link>)}
+               {queueRows.map((row) => {
+                 const key = `${row.queue_type}-${row.source_id}`
+                 const heading = (
+diff --git a/app/admin/operations/tasks/page.tsx b/app/admin/operations/tasks/page.tsx
+index a4a548ba245d528e07f39d00f8f118dedf5911a8..bf95316d6da2edeba5873ef916575ebf363f35f8 100644
+--- a/app/admin/operations/tasks/page.tsx
++++ b/app/admin/operations/tasks/page.tsx
+@@ -30,7 +30,7 @@ import { needsProductionCreditDecision, PRODUCTION_CREDIT_MESSAGES, PRODUCTION_C
+ import ActorTestCase from './ActorTestCase'
+ import TaskGuide from './TaskGuide'
+ import { readEnergyRemediation } from './EnergyRemediation'
+-import { operationTaskLabel, PORTAL_WITHDRAWAL_TASK } from '@/lib/operations/taskGuide'
++import { operationTaskLabel, operationTaskTitle, PORTAL_WITHDRAWAL_TASK } from '@/lib/operations/taskGuide'
+ import { isUuid } from '@/lib/validation/uuid'
+ import ProductionReceiptButton from './ProductionReceiptButton'
+ import { waitingProduction } from '@/lib/ediel/production/productionReceipt'
+@@ -543,7 +543,7 @@ export default async function AdminOperationsTasksPage({
+  </div>
+ 
+  <div className="mt-3 text-sm font-semibold text-slate-900 ">
+- {reviewCopy?.title ?? task.title}
++ {reviewCopy?.title ?? operationTaskTitle(task)}
+  </div>
+  <div className="mt-1 whitespace-pre-line text-sm text-slate-700 ">
+  {reviewCopy?.description ?? task.description ?? '—'}
+@@ -630,7 +630,7 @@ export default async function AdminOperationsTasksPage({
+  </div>
+ 
+  <div className="mt-3 text-sm font-semibold text-slate-900 ">
+- {task.title}
++ {operationTaskTitle(task)}
+  </div>
+  <div className="mt-1 whitespace-pre-line text-sm text-slate-700 ">
+  {task.description ?? '—'}
+@@ -730,7 +730,7 @@ export default async function AdminOperationsTasksPage({
+  >
+  <td className="px-6 py-4">
+  <div className="font-medium text-slate-900 ">
+- {reviewCopy?.title ?? task.title}
++ {reviewCopy?.title ?? operationTaskTitle(task)}
+  </div>
+  <div className="mt-1 flex flex-wrap items-center gap-2">
+  <span className="text-xs text-slate-700 ">
+diff --git a/app/admin/work-queue/page.tsx b/app/admin/work-queue/page.tsx
+index f80d5ab3729e311e6898519d7bdf8199b1e1cc5b..53d7b4bac7cd2adaaac80c95f162fb6ef0daa232 100644
+--- a/app/admin/work-queue/page.tsx
++++ b/app/admin/work-queue/page.tsx
+@@ -1,3 +1,4 @@
++import { operationTaskTitle } from '@/lib/operations/taskGuide'
+ import { queueAdvice } from '@/lib/admin/operatorReadAdvice'
+ import { isUuid } from '@/lib/validation/uuid'
+ import {
+@@ -779,6 +780,42 @@ export default async function AdminWorkQueuePage() {
+     item.actionLabel = 'Öppna uppgiften'
+   }
+   const actionItems = consolidateActionItems(reviewedItems)
++  // The summary omits the task type and alarm source, and can exceed the direct read's limit.
++  const warningsByCompany = new Map<string, QueueItem[]>()
++  for (const item of actionItems) {
++    if (item.source !== 'Ärende' || !item.companyId || item.taskCompanyId !== item.companyId
++      || (companyId ? item.companyId !== companyId : !isPlatformAdmin) || !item.title.includes('APERAK är inte sänd')) continue
++    const group = warningsByCompany.get(item.companyId) ?? []
++    group.push(item)
++    warningsByCompany.set(item.companyId, group)
++  }
++  for (const [taskCompanyId, warnings] of warningsByCompany) {
++    type Notice = {
++      id: string; company_id: string; customer_id: string; title: string; status: string
++      task_type: string; notice_source: string | null; notice_answer: string | null
++    }
++    const ids = [...new Set(warnings.map(item => item.id))]
++    for (let start = 0; start < ids.length; start += 80) {
++      const rows: Notice[] = await readRows<Notice>(async (): Promise<Notice[]> => {
++        const { data, error } = await supabase.from('customer_operation_tasks')
++          .select('id,company_id,customer_id,title,status,task_type,notice_source:metadata->>source,notice_answer:metadata->>answer')
++          .eq('company_id', taskCompanyId).eq('task_type', 'ediel_response_risk').in('id', ids.slice(start, start + 80))
++        if (error) throw error
++        return operationRows<Notice>(data)
++      }, 'WORK_QUEUE_RESPONSE_RISK_UNAVAILABLE')
++      const byId = new Map(rows.map(row => [row.id, row]))
++      for (const item of warnings) {
++        const row = byId.get(item.id)
++        if (!row || row.company_id !== taskCompanyId || row.customer_id !== item.customerId
++          || row.status !== item.status || row.title !== item.title
++          || (row.status !== 'open' && row.status !== 'blocked' && row.status !== 'action_required')) continue
++        item.title = operationTaskTitle({
++          title: row.title, status: row.status, task_type: row.task_type,
++          metadata: { source: row.notice_source, answer: row.notice_answer },
++        })
++      }
++    }
++  }
+   const sortedItems = actionItems.sort((a, b) => {
+     const byPriority = rankPriority(b.priority) - rankPriority(a.priority)
+     if (byPriority !== 0) return byPriority
+diff --git a/lib/ediel/operations/alarmMail.ts b/lib/ediel/operations/alarmMail.ts
+index c8f318c924baacd24a904d94a97c3a74fbb44884..fd83704147fe9a51da97df6496fe98a2950c253f 100644
+--- a/lib/ediel/operations/alarmMail.ts
++++ b/lib/ediel/operations/alarmMail.ts
+@@ -26,7 +26,7 @@ async function rpc(name: AlarmRpc, args: Record<string, unknown> = {}): Promise<
+ 
+ const TEXT: Readonly<Record<string, string>> = {
+   response_contrl: 'Svarstiden för en CONTRL är hotad eller har passerat. Svaret är inte sänt.',
+-  response_aperak: 'Svarstiden för en APERAK är hotad eller har passerat. Svaret är inte sänt.',
++  response_aperak: 'Svarstiden för en APERAK är hotad eller har passerat. Kontrollera originalet och eventuella omsändningar i utkorgen.',
+   party_unclear: 'Ett mottaget meddelande saknar känt bolag. Svarstiden löper och någon måste avgöra vem det gäller.',
+   wrong_recipient: 'Ett mottaget PRODAT är ställt till en aktör som inte finns hos oss. Det negativa svaret är inte bekräftat sänt och svarstiden löper. Meddelandet ska inte sändas vidare.',
+   mandate_missing: 'Ett mottaget meddelande kan inte fördelas, eftersom ombudets mandat saknas eller är ofullständigt. Svarstiden löper.',
+diff --git a/lib/ediel/outbox/requeueReadiness.ts b/lib/ediel/outbox/requeueReadiness.ts
+index f8a19759a76c54c7eda2e23e9404f8b85325edc5..6640060b2bf4cd1e2fe1670120272637af26f509 100644
+--- a/lib/ediel/outbox/requeueReadiness.ts
++++ b/lib/ediel/outbox/requeueReadiness.ts
+@@ -25,6 +25,10 @@ const TEXT = {
+   ediel_requeue_rule_pack_basis_required: 'Meddelandet saknar det regelunderlag som en omsändning kräver. Skapa ett nytt meddelande i stället.',
+   ediel_requeue_deadline_passed: 'Sändfristen för meddelandet har passerat. Kontrollera datumet och gör ett nytt underlag.',
+   ediel_requeue_deadline_unknown: 'Det gick inte att kontrollera sändfristen just nu. Inget är köat om. Försök igen om en stund.',
++  ediel_permission_termination_date_not_today: 'Uppsägningen har ett äldre datum. Kontrollera tillståndet. Om det fortfarande ska avslutas, begär en ny uppsägning med dagens datum.',
++  ediel_permission_correction_date_not_today: 'Datumet på rättelsen är inte dagens datum. Kontrollera uppgifterna och gör om rättelsen med dagens datum.',
++  ediel_permission_origin_basis_stale: 'Underlaget för tillståndet gäller inte längre. Kontrollera uppdraget, tillståndet och datumen innan du gör en ny begäran.',
++  ediel_service_permission_message_cancelled: 'Meddelandet är makulerat. Kontrollera i utkorgen om ett nyare meddelande redan finns.',
+   ediel_requeue_failed: 'Omsändningen kunde inte bekräftas. Kontrollera utkorgen innan du försöker igen.',
+ } as const
+ export type RequeueCode = keyof typeof TEXT
+diff --git a/lib/ediel/prodat/receivedZ02EndUserAddressContext.ts b/lib/ediel/prodat/receivedZ02EndUserAddressContext.ts
+index c1c64bf46396dae455596852265c6f838db7c91d..062928f42a5771a65b22049c5e33bfe1928e3d54 100644
+--- a/lib/ediel/prodat/receivedZ02EndUserAddressContext.ts
++++ b/lib/ediel/prodat/receivedZ02EndUserAddressContext.ts
+@@ -3,6 +3,7 @@ import {supabaseService} from '@/lib/supabase/service'
+ import type {EdielMessageRow} from '@/lib/ediel/types'
+ import {EdifactEnvelopeCodec} from '@/lib/ediel/core/edifactEnvelopeCodec'
+ import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
++import {blockingRegisterProblems} from './unusedRegisterIndex'
+ import {prodatRegisterGroups} from './prodatRegisterGroups'
+ import {evaluateProdatTransactionReason} from './prodatTransactionReason'
+ import {isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
+@@ -46,7 +47,9 @@ function wire(raw:string,code:'Z01'|'Z02',environment:unknown){
+   ||segmentComposite(unt,1,t.una)[0]!==String(unt.index-unh.index+1)||segmentComposite(unt,2,t.una)[0]!==segmentComposite(unh,1,t.una)[0]
+   ||segmentComposite(unz,1,t.una)[0]!=='1'||segmentComposite(unz,2,t.una)[0]!==segmentComposite(unb,5,t.una)[0])return invalid()
+  const grouped=prodatRegisterGroups(t.segments,t.una,code)
+- if(grouped.problems.length||grouped.groups.length!==1)return invalid()
++ // GR.15: an unused C829 in a received Z02 does not invalidate its link to our own (strict) Z01.
++ const problems=code==='Z02'?blockingRegisterProblems(grouped,code,t.una):grouped.problems
++ if(problems.length||grouped.groups.length!==1)return invalid()
+  const group=grouped.groups[0]
+  if(!group.itemId||!['9','89'].includes(group.identityAgency??'')||group.registerCount!==1||bgm.index>=group.segments[0].index)return invalid()
+  if(evaluateProdatTransactionReason({code,rawSegments:t.segments.map(s=>s.raw),una:t.una}).issues.length)return invalid()
+diff --git a/lib/ediel/reviews/ruleReviewText.ts b/lib/ediel/reviews/ruleReviewText.ts
+index 4689aa8b9f166df8e6b7b62ab9cf9f887c705990..9f6a6d632241674aedd577778e1f387d87b64914 100644
+--- a/lib/ediel/reviews/ruleReviewText.ts
++++ b/lib/ediel/reviews/ruleReviewText.ts
+@@ -20,8 +20,10 @@ export const RULE_REVIEW_SUBJECT_LABELS: Readonly<Record<string, string>> = { ut
+ export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
+   network_contract_start_missing: 'Kontrollera nätavtalets startdatum med nätföretaget. Den här uppgiften stoppar inte begäran om mätvärden.',
+   ...SWITCH_T24_REVIEW_RESULTS,
+-  metering_period_review: 'Kontrollera mätperioden mot kundens återkallelse och nätföretagets slutdatum. Inga mätvärden har sparats från meddelandet.',
+-  sharing_values_review: 'Mätvärdena gäller en energidelning men täcks inte säkert av nätägarens godkännande. Kontrollera start- och slutdag, att bolaget är öppnat för energidelning och att värdena är kvartsvärden. Inga mätvärden har sparats från meddelandet.',
++  metering_period_stored: 'Mätperioden har kontrollerats på nytt och mätvärdena i originalfilen har sparats.',
++  sharing_values_stored: 'Tillståndet för energidelning har kontrollerats på nytt och kvartsvärdena i originalfilen har sparats.',
++  metering_period_review: 'Kontrollera mätperioden mot kundens återkallelse och nätföretagets slutdatum. Kontrollera den berörda serien i originalmeddelandet.',
++  sharing_values_review: 'Mätvärdena gäller en energidelning men täcks inte säkert av nätägarens godkännande. Kontrollera start- och slutdag, att bolaget är öppnat för energidelning och att värdena är kvartsvärden. Kontrollera den berörda serien i originalmeddelandet.',
+   production_response_partial: 'Svaret täcker bara en del av den begärda inmatningen. Kontrollera vilka kvartsvärden som saknas med nätföretaget.',
+   production_day_withdrawn: 'Efter återtaget saknas mätvärden för ett tidigare komplett dygn. Kontrollera inmatningen med nätföretaget.',
+   regulation_recheck_due: 'Enligt Ei gäller föreskriften oförändrad när föreskriftsrätten övergår den 1 januari 2027. Kontrollera hos Ei om den har ändrats och registrera kontrollen. Mätreglerna gäller under tiden.',
+diff --git a/lib/operations/taskGuide.ts b/lib/operations/taskGuide.ts
+index d2d016564f3f1e8a381388ec100c8acedc2961bc..ed6aba074d5db6bc108e79cba22dc4e904388952 100644
+--- a/lib/operations/taskGuide.ts
++++ b/lib/operations/taskGuide.ts
+@@ -2,6 +2,20 @@
+ import type { CustomerOperationTaskRow } from './types'
+ import { isUuid } from '@/lib/validation/uuid'
+ 
++/** En öppen svarsklocka bevisar inte att ett omköat svar saknas i utkorgen. Behåll handskrivna rubriker. */
++export function operationTaskTitle(task: Pick<CustomerOperationTaskRow, 'task_type' | 'metadata' | 'title' | 'status'>) {
++  if (task.task_type !== 'ediel_response_risk' || task.metadata?.source !== 'ediel_ack_deadline'
++    || task.metadata.answer !== 'APERAK') return task.title
++  const label = /^(Svarstiden hotas|Svarstiden har passerat): APERAK är inte sänd( \(test\))?$/.exec(task.title)
++  if (!label) return task.title
++  const suffix = label[2] ?? ''
++  if (['done', 'completed', 'cancelled'].includes(task.status)) {
++    const when = label[1] === 'Svarstiden hotas' ? 'Svarstiden hotades' : 'Svarstiden hade passerat'
++    return when + ' vid kontrollen av APERAK' + suffix
++  }
++  return label[1] + '. Kontrollera APERAK i utkorgen' + suffix
++}
++
+ export const PORTAL_WITHDRAWAL_TASK = 'portal_contract_withdrawal_review'
+ 
+ // Task handling uses masterdata.write unless a dedicated decision owns the outcome.
+diff --git a/scripts/migration-history-manifest.additions.json b/scripts/migration-history-manifest.additions.json
+index 59198c037855ed1868d68b13d4578afecc0fda2b..bc8e4cb5e0b3caabc8018a8f174ab2cae2cddf35 100644
+--- a/scripts/migration-history-manifest.additions.json
++++ b/scripts/migration-history-manifest.additions.json
+@@ -1023,6 +1023,8 @@
+     "20270120679182_route_fallback_guard.sql": "b46d93ebd973c52d54bae77fd28d50926f01d3b3d0a28bcd2cfa7e6613e98b1d",
+     "20270120679183_point_grid_owner_resolution.sql": "c46d7a20ff3f595f877e6fcf5a94d106cb3dde654916136b76cad665a5912264",
+     "20270120679184_readiness_task_insert_guard.sql": "d1a732ebe5849f437eaecd3138ef2bdd2890a0dcca84b4704da14a97f3245e9c",
+-    "20270120679185_verified_energy_repair.sql": "77cd98badeaf2898c6a22b1224d69c7e8709a1622e11f34721e63a80dfba13b2"
++    "20270120679185_verified_energy_repair.sql": "77cd98badeaf2898c6a22b1224d69c7e8709a1622e11f34721e63a80dfba13b2",
++    "20270120679186_invoice_correction_visibility.sql": "6cfa02000cd7956e25692e452ab858b4f5dae0e14f7a751896ff6bfafab4fab8",
++    "20270120679187_e66_proven_review_recovery.sql": "0d8b48dd511b367f6b054c4fcb26413c23d57d3f5ac41b42fa0bfe58a26ae208"
+   }
+ }
+diff --git a/supabase/migrations/20270120679186_invoice_correction_visibility.sql b/supabase/migrations/20270120679186_invoice_correction_visibility.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..df29997a00fa7cb8f6a36ff1406d25a444b04548
+--- /dev/null
++++ b/supabase/migrations/20270120679186_invoice_correction_visibility.sql
+@@ -0,0 +1,86 @@
++-- R44.5.6 18.7. A second correction may commit after the human decision,
++-- even when its clock_timestamp() is earlier. Both evidence tables are
++-- append-only, so a change of cardinality means the decision is out of date.
++BEGIN;
++SET LOCAL lock_timeout='5s';
++
++-- NULL on historical decisions. No claim is made about what was visible then.
++ALTER TABLE gridex_billing_source.correction_decisions
++  ADD COLUMN reviewed_correction_count bigint;
++
++DO $patch$
++DECLARE
++  target regprocedure := 'public.gridex_decide_billing_underlay_correction_v1(uuid,uuid,uuid,text,text,text)'::regprocedure;
++  before_hash constant text := 'e9ed225fb188216e8ec39735833426fe671cec2e7f12cd9e2ffe82dfeb4309f2';
++  declaration constant text := 'v_prior gridex_billing_source.correction_decisions%rowtype; v_at timestamptz;';
++  check_start constant text := ' v_hold:=gridex_billing_source.underlay_finance_hold_v1(p_company_id,u.id);';
++  capture constant text := $a$ IF p_decision='invoice_stands' THEN
++  SELECT (SELECT count(*) FROM gridex_billing_source.correction_journal j
++           WHERE (j.company_id,j.underlay_id)=(p_company_id,u.id))
++       + (SELECT count(*) FROM gridex_e66_intake.mixed_billing_correction_holds h
++           WHERE (h.company_id,h.underlay_id)=(p_company_id,u.id))
++    INTO v_reviewed;
++ END IF;
++$a$;
++  old_insert constant text := 'actor_user_id,decided_at) VALUES(t.id,p_company_id,u.id,p_decision,p_actor_user_id,v_at);';
++  new_insert constant text := 'actor_user_id,decided_at,reviewed_correction_count) VALUES(t.id,p_company_id,u.id,p_decision,p_actor_user_id,v_at,v_reviewed);';
++  body text;
++  changed text;
++BEGIN
++  SELECT prosrc INTO STRICT body FROM pg_catalog.pg_proc WHERE oid=target;
++  IF encode(sha256(convert_to(body,'UTF8')),'hex') IS DISTINCT FROM before_hash
++     OR cardinality(string_to_array(body,declaration))<>2
++     OR cardinality(string_to_array(body,check_start))<>2
++     OR cardinality(string_to_array(body,old_insert))<>2
++     OR (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_catalog.pg_proc
++         WHERE oid='gridex_billing_source.invoice_stands_v1(uuid,uuid)'::regprocedure)
++         IS DISTINCT FROM '06f4b43b82f68569da0c294bc1e32fb41ff294eee4a05e11bb6ae36d65b3a68e'
++     OR (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_catalog.pg_proc
++         WHERE oid='gridex_billing_source.open_correction_reason_v1(uuid,uuid)'::regprocedure)
++         IS DISTINCT FROM 'c832fac92ca25e9e6a4a9878fd6693657879e74fa343894b2a879d2a1fba7693' THEN
++    RAISE EXCEPTION 'correction_visibility_predecessor_changed';
++  END IF;
++  -- Keep the lock order, immutable replay, authorization and 79170 full-credit guard.
++  changed := replace(body,declaration,declaration||' v_reviewed bigint;');
++  changed := replace(changed,check_start,capture||check_start);
++  changed := replace(changed,old_insert,new_insert);
++  EXECUTE replace(pg_get_functiondef(target),body,changed);
++  IF (SELECT prosrc FROM pg_catalog.pg_proc WHERE oid=target) IS DISTINCT FROM changed THEN
++    RAISE EXCEPTION 'correction_visibility_install_failed';
++  END IF;
++END
++$patch$;
++
++-- An equal timestamp is ambiguous, including for decisions made before this migration.
++CREATE OR REPLACE FUNCTION gridex_billing_source.invoice_stands_v1(p_company uuid,p_underlay uuid) RETURNS boolean
++LANGUAGE sql VOLATILE SET search_path TO 'pg_catalog' AS $$
++ SELECT EXISTS(SELECT FROM gridex_billing_source.correction_decisions d
++  WHERE (d.company_id,d.underlay_id)=(p_company,p_underlay) AND d.decision='invoice_stands'
++   AND NOT EXISTS(SELECT FROM gridex_billing_source.correction_journal j
++    WHERE (j.company_id,j.underlay_id)=(p_company,p_underlay) AND j.created_at>=d.decided_at)
++   AND NOT EXISTS(SELECT FROM gridex_e66_intake.mixed_billing_correction_holds h
++    WHERE (h.company_id,h.underlay_id)=(p_company,p_underlay) AND h.recorded_at>=d.decided_at)
++   AND (d.reviewed_correction_count IS NULL OR d.reviewed_correction_count=
++    (SELECT count(*) FROM gridex_billing_source.correction_journal j WHERE (j.company_id,j.underlay_id)=(p_company,p_underlay))
++    + (SELECT count(*) FROM gridex_e66_intake.mixed_billing_correction_holds h WHERE (h.company_id,h.underlay_id)=(p_company,p_underlay))))
++  AND NOT EXISTS(SELECT FROM public.billing_underlays u JOIN public.billing_underlays w ON (w.company_id,w.metering_point_id)=(u.company_id,u.metering_point_id)
++   WHERE (u.company_id,u.id)=(p_company,p_underlay) AND w.status='failed' AND w.billing_block_reason='billing_underlay_awaiting_month'
++    AND w.metadata#>'{billing_replacement,reviewUnderlayIds}' @> to_jsonb(u.id))
++  AND gridex_billing_source.underlay_finance_hold_v1(p_company,p_underlay) IS NOT NULL
++$$;
++
++-- Mixed E66 holds can exist without a correction_journal row. As before, a
++-- recorded decision remains evidence here even after a finance hold ends.
++CREATE OR REPLACE FUNCTION gridex_billing_source.open_correction_reason_v1(p_company uuid,p_underlay uuid) RETURNS text
++LANGUAGE sql VOLATILE SET search_path TO 'pg_catalog' AS $$
++ SELECT coalesce(gridex_billing_source.underlay_correction_block_v1(p_company,p_underlay),
++  (SELECT 'billing_source_correction_required'::text
++   FROM (SELECT count(*) AS n,max(h.recorded_at) AS latest FROM gridex_e66_intake.mixed_billing_correction_holds h
++         WHERE (h.company_id,h.underlay_id)=(p_company,p_underlay)) held
++   WHERE held.n>0 AND NOT EXISTS (
++    SELECT FROM gridex_billing_source.correction_decisions d
++    WHERE (d.company_id,d.underlay_id)=(p_company,p_underlay) AND d.decision='invoice_stands' AND d.decided_at>held.latest
++     AND (d.reviewed_correction_count IS NULL OR d.reviewed_correction_count=held.n+
++      (SELECT count(*) FROM gridex_billing_source.correction_journal j WHERE (j.company_id,j.underlay_id)=(p_company,p_underlay))))))
++$$;
++COMMIT;
+diff --git a/supabase/migrations/20270120679187_e66_proven_review_recovery.sql b/supabase/migrations/20270120679187_e66_proven_review_recovery.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..398939865f74321e7adcfb77453487f1f75c7de5
+--- /dev/null
++++ b/supabase/migrations/20270120679187_e66_proven_review_recovery.sql
+@@ -0,0 +1,156 @@
++-- R44.5.6 NY.46, PV.08. Only new private receipts from the existing writers.
++-- No replay, licence decision, response or change to a previously handled case.
++BEGIN;
++SET LOCAL lock_timeout = '5s';
++
++-- The private contract is written only after persistence of the original series.
++-- A qualification, a read, a similar file, or a later correction is not a receipt.
++CREATE FUNCTION gridex_e66_intake.review_stored_period_v1() RETURNS trigger
++LANGUAGE plpgsql SET search_path TO pg_catalog AS $fn$
++DECLARE
++  review public.ediel_rule_reviews;
++  series public.meter_reading_series;
++  source public.ediel_messages;
++  tokens jsonb;
++  sender text;
++  proof jsonb;
++  accepted_customer text;
++  result text;
++BEGIN
++  IF current_setting('role', true) IS DISTINCT FROM 'service_role'
++    OR NOT EXISTS (SELECT FROM public.ediel_rule_reviews r WHERE r.company_id=NEW.company_id
++      AND r.rule_id='NY.46' AND r.subject_type='late_metering' AND r.subject_key=NEW.source_message_id::text
++      AND r.environment=NEW.environment AND r.status='action_required') THEN RETURN NULL; END IF;
++  SELECT m.* INTO source FROM public.ediel_messages m
++    JOIN gridex_utilts_binding.receipts b ON (b.company_id,b.environment,b.source_message_id)=(m.company_id,m.environment,m.id)
++    JOIN gridex_ediel_inbound_context.receipts ctx ON (ctx.company_id,ctx.environment,ctx.source_message_id,ctx.payload_sha256)
++      =(b.company_id,b.environment,b.source_message_id,b.raw_hash)
++      AND ctx.direction='inbound' AND ctx.status='ready' AND ctx.context->>'actorRole' IN ('energy_service_company','esco')
++    JOIN public.customers c ON (c.company_id,c.id)=(m.company_id,m.customer_id)
++    WHERE (m.company_id,m.environment,m.id)=(NEW.company_id,NEW.environment,NEW.source_message_id)
++      AND m.direction='inbound' AND m.message_family='UTILTS' AND m.message_code='E66'
++      AND m.application_reference IN ('23-DGI-E66-T','23-DGI-E66-S')
++      AND b.raw_hash=encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex') AND b.message_code='E66'
++      AND b.membership=jsonb_build_array(NEW.transaction_id);
++  IF NOT FOUND THEN RETURN NULL; END IF;
++  SELECT s.* INTO series FROM public.meter_reading_series s
++    JOIN public.ediel_ack_transaction_results a ON (a.company_id,a.persisted_series_id)=(s.company_id,s.id)
++    WHERE (s.company_id,s.id,s.source_ediel_message_id,s.source_transaction_reference)
++      =(NEW.company_id,NEW.series_id,source.id,NEW.transaction_id)
++      AND s.is_current AND s.message_code='E66' AND s.series_kind='actual'
++      AND (s.attributed_customer_id IS NULL OR s.attributed_customer_id=source.customer_id)
++      AND (source.metering_point_id IS NULL OR EXISTS (SELECT FROM public.metering_points p
++        WHERE (p.company_id,p.id,p.customer_id)=(source.company_id,source.metering_point_id,source.customer_id)
++          AND coalesce(nullif(p.ediel_metering_point_id,''),nullif(p.meter_point_id,''),p.metering_point_id)=s.external_metering_point_id))
++      AND s.period_start<s.period_end AND s.raw_transaction->'consumptionContract'=NEW.contract
++      AND (a.environment,a.source_message_id,a.source_transaction_id)=(NEW.environment,source.id,NEW.transaction_id)
++      AND a.disposition='accepted' AND a.persistence_status='persisted' AND a.persistence_error IS NULL;
++  IF NOT FOUND THEN RETURN NULL; END IF;
++
++  tokens:=gridex_utilts_binding.wire_tokens_v1(source.raw_payload);
++  IF (SELECT count(*) FROM jsonb_array_elements(tokens) t WHERE t->>'tag'='IDE')<>1 THEN RETURN NULL; END IF;
++  SELECT min(t#>>'{elements,2,0}') INTO sender FROM jsonb_array_elements(tokens) t
++    WHERE t->>'tag'='NAD' AND t#>>'{elements,1,0}'='MS' HAVING count(*)=1;
++  IF sender IS NULL THEN RETURN NULL; END IF;
++  -- Use the same role, grant and physical scope checked by the actual writer.
++  proof:=gridex_ediel_ack_replay.current_service_grant_set_v2(NEW.company_id,NEW.environment,
++    gridex_ediel_ack_replay.require_current_source_role_v2(NEW.company_id,NEW.environment,source.id),
++    sender,series.external_metering_point_id,series.product_id,series.period_start,series.period_end,NEW.contract,NULL);
++  IF jsonb_array_length(proof) IS DISTINCT FROM 1 THEN RETURN NULL; END IF;
++  IF proof#>>'{0,basis}'='energy_sharing_s19' AND series.resolution='15' THEN
++    accepted_customer:=proof#>>'{0,request,customerId}';
++    result:='sharing_values_stored';
++  ELSE
++    accepted_customer:=proof#>>'{0,assignment,customer_id}';
++    result:='metering_period_stored';
++  END IF;
++  IF accepted_customer IS DISTINCT FROM source.customer_id::text THEN RETURN NULL; END IF;
++
++  -- Same ordering as gridex_ediel_rule_review_record_v1. A manual decision wins.
++  IF NOT pg_try_advisory_xact_lock(hashtextextended(concat_ws('|','ediel_rule_review',NEW.company_id,
++    'NY.46','late_metering',source.id),0)) THEN RETURN NULL; END IF;
++  SELECT r.* INTO review FROM public.ediel_rule_reviews r
++    WHERE r.company_id=NEW.company_id AND r.rule_id='NY.46' AND r.subject_type='late_metering'
++      AND r.subject_key=source.id::text AND r.environment=NEW.environment AND r.rule_edition='R44.5.6'
++      AND r.status='action_required' AND r.responsible_user_id IS NULL AND r.documentation='{}' AND r.locked_facts='{}'
++      AND r.resolved_at IS NULL AND r.resolved_by IS NULL AND r.resolution IS NULL AND r.resolution_reference IS NULL
++      AND r.due_at IS NULL AND r.due_on IS NULL AND r.metering_point_id IS NULL
++      AND r.outcome=jsonb_build_object('result',CASE result WHEN 'sharing_values_stored'
++        THEN 'sharing_values_review' ELSE 'metering_period_review' END)
++      AND EXISTS(SELECT FROM jsonb_array_elements(tokens) t WHERE t->>'tag'='IDE' AND t#>>'{elements,2,0}'=NEW.transaction_id
++        AND r.input_refs=jsonb_build_object('edielMessageId',source.id,'segmentIndex',t->'index'))
++      AND NOT EXISTS(SELECT FROM public.ediel_rule_review_events e WHERE e.review_id=r.id AND e.company_id=r.company_id
++        AND (e.actor_user_id IS NOT NULL OR e.event_type NOT IN ('created','reviewed')))
++    FOR UPDATE SKIP LOCKED;
++  IF NOT FOUND THEN RETURN NULL; END IF;
++  -- Observed removes this item from the action queue. Only a person can resolve it.
++  PERFORM public.gridex_ediel_rule_review_record_v1(NEW.company_id,NULL,jsonb_build_object(
++    'environment',NEW.environment,'ruleId',review.rule_id,'subjectType',review.subject_type,'subjectKey',review.subject_key,
++    'status','observed','ruleEdition',review.rule_edition,'evaluatedEdition',review.rule_edition,
++    'inputRefs',review.input_refs||jsonb_build_object('storedSeriesId',NEW.series_id),
++    'outcome',jsonb_build_object('result',result)));
++  RETURN NULL;
++END
++$fn$;
++REVOKE ALL ON FUNCTION gridex_e66_intake.review_stored_period_v1() FROM PUBLIC, anon, authenticated, service_role;
++CREATE TRIGGER review_stored_period AFTER INSERT ON gridex_utilts_binding.contracts
++  FOR EACH ROW WHEN (NEW.contract_version=2 AND NEW.contract->>'messageCode'='E66'
++    AND NEW.contract->>'seriesKind'='actual')
++  EXECUTE FUNCTION gridex_e66_intake.review_stored_period_v1();
++
++-- A valid unsolicited delivery never proves that an earlier request was matched.
++-- Only the completed, sealed retry of this exact source and request counts.
++CREATE FUNCTION gridex_e66_intake.review_matched_request_v1() RETURNS trigger
++LANGUAGE plpgsql SET search_path TO pg_catalog AS $fn$
++DECLARE candidate uuid;
++BEGIN
++  IF current_setting('role',true) IS DISTINCT FROM 'service_role' THEN RETURN NULL; END IF;
++  -- Leave contested or ambiguous warnings for the operator. They must not block receipt.
++  SELECT i.id INTO candidate FROM public.ediel_unresolved_items i
++    WHERE (i.company_id,i.environment,i.source_message_id)=(NEW.company_id,NEW.environment,NEW.source_id)
++      AND i.status='open' AND i.assigned_to IS NULL AND i.extracted_identifiers->>'reason'='e66_request_not_matched'
++      AND NOT EXISTS (
++        SELECT FROM public.ediel_unresolved_items other
++         WHERE (other.company_id,other.environment,other.source_message_id)=(i.company_id,i.environment,i.source_message_id)
++           AND other.id<>i.id AND other.extracted_identifiers->>'reason'='e66_request_not_matched'
++      )
++    FOR UPDATE OF i SKIP LOCKED;
++  IF candidate IS NULL THEN RETURN NULL; END IF;
++  UPDATE public.ediel_unresolved_items i
++     SET status='resolved',resolved_at=clock_timestamp(),updated_at=clock_timestamp(),
++       resolution_status='request_matched',resolution_notes='Mätvärdena i originalfilen har nu kopplats till begäran och hela perioden är mottagen.'
++    FROM gridex_e66_intake.work w
++    JOIN gridex_e66_intake.completions c ON (c.company_id,c.environment,c.source_id,c.source_sha256)
++      =(w.company_id,w.environment,w.source_id,w.payload_sha256)
++    JOIN gridex_e66_intake.matched_request_basis b ON (b.company_id,b.environment,b.source_id,b.source_sha256,b.transaction_id,b.contract_hash)
++      =(c.company_id,c.environment,c.source_id,c.source_sha256,c.transaction_id,c.contract_hash)
++    JOIN gridex_utilts_binding.receipts r ON (r.company_id,r.environment,r.source_message_id,r.raw_hash)
++      =(c.company_id,c.environment,c.source_id,c.source_sha256)
++      AND r.message_code='E66' AND r.membership=jsonb_build_array(c.transaction_id)
++    JOIN public.ediel_messages m ON (m.company_id,m.environment,m.id,m.grid_owner_data_request_id)
++      =(b.company_id,b.environment,b.source_id,b.request_id)
++    JOIN public.grid_owner_data_requests q ON (q.company_id,q.id,q.customer_id,q.metering_point_id)
++      =(m.company_id,b.request_id,m.customer_id,m.metering_point_id)
++    WHERE (w.company_id,w.environment,w.source_id,w.reception_id,w.mailbox_id)
++      =(NEW.company_id,NEW.environment,NEW.source_id,NEW.reception_id,NEW.mailbox_id)
++      AND w.phase='complete' AND NOT c.historical_only AND c.observation_count>0
++      AND c.observation_count=cardinality(NEW.meter_ids) AND b.request_id=NEW.request_id AND b.response_base IS NULL
++      AND m.direction='inbound' AND m.message_family='UTILTS' AND m.message_code='E66'
++      AND w.payload_sha256=encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex')
++      AND q.site_id IS NOT DISTINCT FROM m.site_id AND q.status='received' AND q.received_at IS NOT NULL
++      AND q.response_payload @> jsonb_build_object('completedBySourceId',NEW.source_id,'edielMessageId',NEW.source_id,
++        'e66CoverageState','complete','verifiedCoverage',jsonb_build_object('remainingSeconds',0))
++      AND i.id=candidate AND (i.company_id,i.environment,i.source_message_id)=(w.company_id,w.environment,w.source_id)
++      AND i.status='open' AND i.assigned_to IS NULL AND i.resolution_notes IS NULL AND i.resolution_status IS NULL
++      AND i.resolved_at IS NULL AND i.resolved_by IS NULL AND i.updated_at=i.created_at
++      AND i.issue_type='business_match_or_authorization' AND i.severity='warning'
++      AND i.extracted_identifiers=jsonb_build_object('reason','e66_request_not_matched','cause',i.extracted_identifiers->>'cause')
++      AND i.extracted_identifiers->>'cause' IN ('unknown_reference','inactive_request','unverified_period');
++  RETURN NULL;
++END
++$fn$;
++REVOKE ALL ON FUNCTION gridex_e66_intake.review_matched_request_v1() FROM PUBLIC, anon, authenticated, service_role;
++CREATE TRIGGER review_matched_request AFTER UPDATE OF outcome ON gridex_e66_request_retry.commands
++  FOR EACH ROW WHEN (OLD.outcome IS NULL AND NEW.outcome @> '{"status":"received","e66SourceScopeVersion":1}'::jsonb)
++  EXECUTE FUNCTION gridex_e66_intake.review_matched_request_v1();
++COMMIT;

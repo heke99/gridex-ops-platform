@@ -1,0 +1,81 @@
+diff --git a/__tests__/ediel-cron-secret-trim.test.ts b/__tests__/ediel-cron-secret-trim.test.ts
+index 03b2251d0040b3a795b3fae4dc794435896afdd7..1d0aa48877c746eed7da588a2abf2e0c3d1f03ff 100644
+--- a/__tests__/ediel-cron-secret-trim.test.ts
++++ b/__tests__/ediel-cron-secret-trim.test.ts
+@@ -28,7 +28,7 @@ const readiness = (headers: Record<string, string>) => actorReadinessCron(reques
+ 
+ beforeEach(() => {
+   for (const name of SECRET_ENV) delete process.env[name]
+-  io.apply.mockReset().mockResolvedValue({ applied: 0 })
++  io.apply.mockReset().mockResolvedValue({ ok: true, run_id: 'ba14a349-c964-4696-9aa4-c688bcf2d594', applied: 0 })
+ })
+ afterEach(() => {
+   for (const name of SECRET_ENV) {
+@@ -37,6 +37,15 @@ afterEach(() => {
+   }
+ })
+ 
++it('holds an authorized readiness run that lacks its persisted run id', async () => {
++  process.env.EDIEL_ACTOR_READINESS_CRON_SECRET = 'synthetic-cron-secret'
++  io.apply.mockResolvedValueOnce({ ok: true, applied: 0 })
++  const response = await readiness({ authorization: 'REDACTED synthetic-cron-secret' })
++  expect(io.apply).toHaveBeenCalledOnce()
++  expect(response.status).toBe(503)
++  expect(await response.json()).toMatchObject({ ok: false, code: 'actor_readiness_incomplete' })
++})
++
+ describe.each([
+   ['inbound-mail cron', 'EDIEL_INBOUND_CRON_SECRET', inbound, 400],
+   ['actor-readiness cron', 'EDIEL_ACTOR_READINESS_CRON_SECRET', readiness, 200],
+diff --git a/__tests__/r4456-kundavslut-arenden-sql.test.ts b/__tests__/r4456-kundavslut-arenden-sql.test.ts
+index 90fc1399fbd6d659f23433a9e8ced302d50f4de4..622af368554df42be37ea84b2c730e4670867398 100644
+--- a/__tests__/r4456-kundavslut-arenden-sql.test.ts
++++ b/__tests__/r4456-kundavslut-arenden-sql.test.ts
+@@ -75,6 +75,8 @@ const KEPT: Record<string, string[]> = {
+ }
+ /** Uttryck som inte är en fast typ. Koden skickar vidare en typ som läses där den bestäms, eller skapar typerna som står här. */
+ const PASSED_ON = ['app/admin/customers/[id]/actions.part-1.ts: params.taskType', 'lib/customers/dataTasks.ts: input.taskType', 'lib/inbound-mail/inboundStatusUpdater.ts: input.taskType',
++  // reviewTarget väljer ediel_negative_contrl eller ediel_negative_aperak. Båda läses vid valet och ligger kvar.
++  'lib/inbound-mail/canonicalInboundAckStatusUpdater.ts: taskType',
+   'lib/inbound-mail/inboundTaskFactory.ts: input.taskType', 'lib/operations/db.part-2.ts: issue.taskType',
+   // Ruttärendet får stoppets kod. Alla börjar med route_ och ligger kvar: rutten behövs också för avslut och svar.
+   'lib/routes/routeDecisionEngine.ts: `route_${reason.code}`.slice(0, 80)']
+diff --git a/__tests__/supplier-switch-worker-bound-company.test.ts b/__tests__/supplier-switch-worker-bound-company.test.ts
+index 091f5e89f3b48e415ae5de12bbd907f9e990cf89..c727a6755be0ec069c500a4343cdc398fdd1cdb1 100644
+--- a/__tests__/supplier-switch-worker-bound-company.test.ts
++++ b/__tests__/supplier-switch-worker-bound-company.test.ts
+@@ -22,7 +22,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
+     const q: Record<string, unknown> = {}
+     Object.assign(q, { select: () => q, order: () => q, limit: () => q,
+       or: (filter: string) => {
+-        expect(table).toBe('gridex_verified_grid_owners_v')
++        expect(['gridex_verified_grid_owners_v', 'grid_owners']).toContain(table)
+         expect(filter).toBe(`company_id.is.null,company_id.eq."${id(2)}"`)
+         filters.push(r => r.company_id === null || r.company_id === id(2))
+         return q
+@@ -67,6 +67,7 @@ beforeEach(() => {
+     metering_points: [{ id: id(5), company_id: id(2), customer_id: id(3), site_id: id(4), status: 'active',
+       meter_point_id: '735123456789012345', ediel_metering_point_id: '735123456789012345', grid_owner_id: id(9), grid_area_code: 'TES', price_area_code: 'SE3' }],
+     powers_of_attorney: [{ id: id(10), company_id: id(2), customer_id: id(3), site_id: id(4), scope: 'supplier_switch', signed_scope_snapshot: [], status: 'signed', signed_at: '2026-01-01' }],
++    grid_owners: [{ id: id(9), company_id: null, technical_owner_only: false, platform_market_actor_id: null }],
+     gridex_verified_grid_owners_v: [{ company_id: null, grid_owner_id: id(9), verification_status: 'verified', verified_for_customer_flow: true, can_start_supplier_switch: true }],
+     supplier_switch_requests: [{ id: id(11), company_id: id(2), customer_id: id(3), site_id: id(4), customer_site_id: id(4), metering_point_id: id(5), status: 'draft', request_type: 'move_in', requested_start_date: '2027-01-01' }],
+   }
+@@ -80,6 +81,17 @@ it('executes an eligible claimed LK job without selecting an HTTP cookie tenant'
+   expect(outcome.result?.preflight).toMatchObject({ companyId: id(2), customerId: id(3), siteId: id(4), meteringPointId: id(5) })
+   expect(io.cookies).not.toHaveBeenCalled()
+ })
++it.each([
++  { company_id: id(20), technical_owner_only: false },
++  { company_id: null, technical_owner_only: true },
++])('holds the job when the owner is out of scope or needs registry proof: %o', async owner => {
++  Object.assign(io.tables.grid_owners[0], owner)
++  const outcome = await processSupplierSwitch(job)
++  expect(outcome.status).toBe('needs_review')
++  expect(outcome.result?.blockers).toContain('verifierad nätägare')
++  expect(outcome.result?.preflight).toBeUndefined()
++  expect(io.cookies).not.toHaveBeenCalled()
++})
+ it('preflights the job company even when the actor owns another eligible company', async () => {
+   const result = await actionPreflightForSupplierSwitchWorker({ ...target(), actionType: 'start_supplier_switch' }, await capability())
+   expect(result).toMatchObject({ companyId: id(2), customerId: id(3), siteId: id(4), meteringPointId: id(5) })

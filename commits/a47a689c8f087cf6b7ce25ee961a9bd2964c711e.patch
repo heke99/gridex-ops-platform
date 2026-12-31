@@ -1,0 +1,930 @@
+diff --git a/__tests__/ediel-published-recipient-pkix.test.ts b/__tests__/ediel-published-recipient-pkix.test.ts
+index 0a9e892607bae3ffd7a4c30ad2cdda12cab974cb..ae2ae8fee5053a09e369b494b7137603fc645e9d 100644
+--- a/__tests__/ediel-published-recipient-pkix.test.ts
++++ b/__tests__/ediel-published-recipient-pkix.test.ts
+@@ -329,7 +329,7 @@ it('pins the exact inventory amendment set and lookup method even when no amendm
+ it('combines TR.15 with the actual PKIX proof and returns only a sanitized report',async()=>{
+   const {reviewPublishedRecipientBatch}=await import('../lib/ediel/security/publishedRecipientBatchReview')
+   const {actor,candidate,match,reviewed,source}=pairedFixture()
+-  guard.mockResolvedValue({isAdmin:true,isPlatformAdmin:true,userId:actor})
++  guard.mockResolvedValue({isAdmin:true,isPlatformAdmin:true,userId:actor,companyId:reviewed.companyId})
+   const {family,...binding}=reviewed
+   const response={searchId:randomUUID(),searchedAt:new Date(Date.now()-1000).toISOString(),
+     result:'found',certificates:[certs.v3.first,certs.v3.second].map(c=>c.raw.toString('base64'))}
+@@ -353,7 +353,7 @@ it('combines TR.15 with the actual PKIX proof and returns only a sanitized repor
+ it.each(['inventory','route_mismatch','comparison'] as const)('reports a distinct %s hold without accepting the recipient',async reason=>{
+   const {reviewPublishedRecipientBatch}=await import('../lib/ediel/security/publishedRecipientBatchReview')
+   const {actor,candidate,reviewed,source}=pairedFixture()
+-  guard.mockResolvedValue({isAdmin:true,isPlatformAdmin:true,userId:actor})
++  guard.mockResolvedValue({isAdmin:true,isPlatformAdmin:true,userId:actor,companyId:reviewed.companyId})
+   const {family,...binding}=reviewed
+   const answer={searchId:randomUUID(),searchedAt:new Date(Date.now()-1000).toISOString(),
+     result:'found',certificates:[certs.v3.first,certs.v3.second].map(c=>c.raw.toString('base64'))}
+diff --git a/__tests__/ediel-registry-recipient-execution.test.ts b/__tests__/ediel-registry-recipient-execution.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..6773dece0eda67ff93b0f39d18d5067b4f1a7873
+--- /dev/null
++++ b/__tests__/ediel-registry-recipient-execution.test.ts
+@@ -0,0 +1,191 @@
++import {createHash} from 'node:crypto'
++import {afterEach,beforeEach,expect,it,vi} from 'vitest'
++import {reviewPublishedRecipientBatch} from '../lib/ediel/security/publishedRecipientBatchReview'
++import {executePublishedRecipients} from '../lib/ediel/security/publishedRecipientExecution'
++import {planPublishedLookups,reportPublishedLookups,type Observation,type ReviewedRoute} from '../lib/ediel/security/publishedRecipientBatch'
++
++const {guard,register,after,directory,lookup}=vi.hoisted(()=>({
++  guard:vi.fn(),register:vi.fn(),after:vi.fn(),directory:vi.fn(),lookup:vi.fn(),
++}))
++vi.mock('server-only',()=>({}))
++vi.mock('@/lib/admin/guards',()=>({requirePlatformAdminActionAccess:guard}))
++vi.mock('@/lib/ediel/security/publishedRecipientRegistration',()=>({registerPublishedRecipientLookup:register}))
++vi.mock('@/lib/ediel/security/publishedRecipientComparison',()=>({
++  comparePublishedRecipientRoute:after, comparePublishedRecipientLookup:lookup,
++}))
++vi.mock('@/lib/ediel/security/expisoftCertificateDirectory',()=>({lookupPublishedRecipientDirectory:directory}))
++
++type Source=Parameters<typeof executePublishedRecipients>[1]
++const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
++const hash=(n:number)=>n.toString(16).padStart(64,'0')
++const now=1_800_000_000_000
++const flags={approved:false,sendAuthorized:false} as const
++const admin={userId:id(1),companyId:id(2),isAdmin:true,isPlatformAdmin:true}
++const companyId=id(2),planId=id(3)
++const roots=[{version:'v3',decisionId:id(4),rootSha256:hash(5)}]
++const rootsDigest=createHash('sha256').update('[["'+id(4)+'", "v3", "'+hash(5)+'"]]').digest('hex')
++const route=(n:number):ReviewedRoute=>({
++  companyId,planId,routeId:id(10+n),actorId:id(20+n),ownerId:id(30+n),receiverEdielId:String(70000+n),
++  wire:hash(40+n),address:'shared@example.invalid',subaddress:n===1?'SCH':null,previousAddress:null,
++  family:'PRODAT',market:'EL',role:'Netowner',source:'verified',environment:'production',registration:'absent',
++})
++const compared=(evidenceSha256:string)=>({...flags,previewOnly:true,status:'compared',count:1,evidenceSha256} as const)
++const recorded=(n:number)=>({...flags,status:'recorded',count:1,evidenceSha256:hash(n),registrationId:id(50+n),
++  recordedAt:new Date(now).toISOString()})
++function fixture() {
++  const routes=[route(1),route(2)],batch={companyId,planId,routes}
++  const live=new Map([[hash(1),hash(101)],[hash(2),hash(102)]])
++  const checks=planPublishedLookups(batch).flat().map((request,i)=>{
++    const row=routes[i]
++    const leaf={actorId:row.actorId,receiverEdielId:row.receiverEdielId,lookupEmail:row.address,
++      validFromMs:now-5000,validToMs:now+60_000,fingerprintSha256:hash(99)}
++    return {request,lookup:{...flags,status:'logged' as const,count:1,registered:false as const},evidence:{
++      scope:{...row,roots},leaves:[leaf],checkedAtMs:now-1,searchedAtMs:now-1000,
++      directoryFingerprints:[leaf.fingerprintSha256],comparison:compared(hash(i+1)),
++    }}
++  })
++  const load=vi.fn<Source['load']>(async()=>({batch,rootsDigest}))
++  const review=vi.fn<Source['reviewPublishedRecipientBatch']>(async(input,observe)=>{
++    observe(admin.userId,checks,live)
++    return reportPublishedLookups(input,checks,Date.now())
++  })
++  const source={load,reviewPublishedRecipientBatch:review}
++  return {checks,live,routes,batch,load,review,run:()=>executePublishedRecipients(companyId,source)}
++}
++beforeEach(()=>{
++  vi.resetAllMocks()
++  vi.useFakeTimers({now,toFake:['Date']})
++  guard.mockResolvedValue(admin)
++  register.mockImplementation(async ({receiverEdielId})=>recorded(Number(receiverEdielId)-70000))
++  after.mockImplementation(async (_actor,_route,phase)=>compared(phase.expectedSha256))
++})
++afterEach(()=>vi.useRealTimers())
++
++it('uses distinct paired proofs at a shared address and matches each receipt to a fresh live recheck',async()=>{
++  const {run,load,checks}=fixture(),result=await run()
++  expect(load).toHaveBeenCalledWith(admin.userId,companyId)
++  expect(register.mock.calls).toEqual(checks.map((o,i)=>[{...o.request,expectedSha256:hash(i+1)}]))
++  expect(after.mock.calls).toEqual(checks.map((o,i)=>[admin.userId,{...o.request,family:'PRODAT'},
++    {phase:'recheck',expectedSha256:hash(i+101)}]))
++  expect(after.mock.invocationCallOrder[0]).toBeLessThan(register.mock.invocationCallOrder[1])
++  expect(result).toEqual({...flags,status:'checked',attempted:true,rows:checks.map(o=>({
++    receiverEdielId:o.request.receiverEdielId,status:'checked',
++  }))})
++})
++it.each(['admin','tenant','duplicate','plan','test','no_ca'])('blocks %s before directory review',async problem=>{
++  const {run,batch,review,load}=fixture()
++  if(problem==='admin') guard.mockResolvedValue({...admin,isPlatformAdmin:false})
++  if(problem==='tenant') batch.routes[0]={...route(1),companyId:id(6)}
++  if(problem==='duplicate') batch.routes[1]=route(1)
++  if(problem==='plan') batch.routes[0]={...route(1),planId:id(6)}
++  if(problem==='test') batch.routes[0]={...route(1),receiverEdielId:'91999'}
++  if(problem==='no_ca') load.mockResolvedValue({batch,rootsDigest:''})
++  expect(await run()).toEqual({...flags,status:'unavailable',attempted:false})
++  if(problem==='admin') expect(load).not.toHaveBeenCalled()
++  expect(review).not.toHaveBeenCalled()
++  expect(register).not.toHaveBeenCalled()
++})
++it.each(['missing','actor','multiple','summary','missing_hash','wrong_phase','reused_hash','changed_roots','scope'])(
++  'rejects an incomplete or inconsistent private review (%s)',async flaw=>{
++    const {run,review,live,checks,load,batch}=fixture()
++    if(flaw==='missing_hash') live.delete(hash(2))
++    if(flaw==='wrong_phase') live.set(hash(1),hash(1))
++    if(flaw==='reused_hash') live.set(hash(2),hash(101))
++    if(flaw==='changed_roots') load.mockResolvedValue({batch,rootsDigest:hash(88)})
++    review.mockImplementation(async(input,observe)=>{
++      const report=reportPublishedLookups(input,checks,now)
++      if(flaw==='scope') checks[0].evidence.scope={...checks[0].evidence.scope,wire:hash(100)}
++      if(flaw!=='missing') observe(flaw==='actor'?id(8):admin.userId,checks,live)
++      if(flaw==='multiple') observe(admin.userId,checks,live)
++      return flaw==='summary'?{...report,compared:99}:report
++    })
++    expect(await run()).toMatchObject({...flags,attempted:false})
++    expect(register).not.toHaveBeenCalled()
++    expect(after).not.toHaveBeenCalled()
++  })
++it('keeps a failed observation separate from another actor sharing the mailbox',async()=>{
++  const {run,checks,review,live}=fixture()
++  const pending:Observation={request:checks[0].request,lookup:checks[0].lookup,comparisonHold:'route_mismatch'}
++  review.mockImplementation(async(input,observe)=>{
++    const list=[pending,checks[1]]
++    live.delete(hash(1))
++    observe(admin.userId,list,live)
++    return reportPublishedLookups(input,list,now)
++  })
++  expect(await run()).toMatchObject({status:'review',rows:[{status:'held'},{status:'checked'}]})
++  expect(register.mock.calls).toEqual([[{...checks[1].request,expectedSha256:hash(2)}]])
++})
++it.each([{status:'held'},{count:2},{evidenceSha256:hash(2)},{approved:true},{sendAuthorized:true},{registrationId:''}])(
++  'never assumes success from a bad or missing receipt %j',async patch=>{
++    register.mockResolvedValueOnce({...recorded(1),...patch})
++    expect(await fixture().run()).toMatchObject({status:'review',rows:[{status:'receipt_unknown'},{status:'held'}]})
++    expect(register).toHaveBeenCalledOnce()
++    expect(after).not.toHaveBeenCalled()
++  })
++it.each([{status:'held'},{count:2},{evidenceSha256:hash(1)},{sendAuthorized:true},{previewOnly:false}])(
++  'distinguishes a receipt from a failed live recheck %j',async patch=>{
++    after.mockResolvedValueOnce({...compared(hash(101)),...patch})
++    expect(await fixture().run()).toMatchObject({status:'review',rows:[{status:'recorded_unconfirmed'},{status:'held'}]})
++    expect(register).toHaveBeenCalledOnce()
++  })
++it('stops on permission change after committing, with no retry or leaked evidence',async()=>{
++  register.mockImplementationOnce(async()=>{
++    guard.mockResolvedValue({...admin,userId:id(77)})
++    return recorded(1)
++  })
++  expect(await fixture().run()).toEqual({...flags,status:'unavailable',attempted:true})
++  expect(register).toHaveBeenCalledOnce()
++  expect(after).not.toHaveBeenCalled()
++})
++it('checks dates again before each registration',async()=>{
++  after.mockImplementationOnce(async()=>{vi.setSystemTime(now+60_000);return compared(hash(101))})
++  expect(await fixture().run()).toMatchObject({status:'review',rows:[{status:'checked'},{status:'held'}]})
++  expect(register).toHaveBeenCalledOnce()
++})
++
++it('uses the real review observer and binds both CA decisions in the order used by SQL',async()=>{
++  const {batch,checks}=fixture()
++  const steria={version:'v2',decisionId:id(6),rootSha256:hash(7)}
++  const pgText='[["'+id(6)+'", "v2", "'+hash(7)+'"], ["'+id(4)+'", "v3", "'+hash(5)+'"]]'
++  const both=createHash('sha256').update(pgText).digest('hex')
++  for(const [i,entry] of checks.entries()){
++    const {scope,leaves,comparison,searchedAtMs,directoryFingerprints}=entry.evidence
++    const observed={...scope,roots:[...roots,steria]}
++    directory.mockImplementationOnce(async(_request,observe)=>{
++      observe({scope:observed,searchedAtMs,directoryFingerprints})
++      return entry.lookup
++    })
++    lookup.mockImplementationOnce(async(_actor,_request,_use,observe)=>{
++      observe({scope:observed,leaves,expectedLiveSha256:hash(101+i)})
++      return comparison
++    })
++  }
++  const result=await executePublishedRecipients(companyId,{
++    load:async()=>({batch,rootsDigest:both}),reviewPublishedRecipientBatch,
++  })
++  expect(result).toMatchObject({...flags,status:'checked',attempted:true})
++  expect(directory).toHaveBeenCalledTimes(2)
++  expect(register).toHaveBeenCalledTimes(2)
++  expect(after.mock.calls.map(call=>call[2].expectedSha256)).toEqual([hash(101),hash(102)])
++})
++it('refuses the whole run if only a later observation has changed CA decisions',async()=>{
++  const {checks,run}=fixture()
++  checks[1].evidence.scope.roots=[{...roots[0],decisionId:id(9)}]
++  expect(await run()).toEqual({...flags,status:'unavailable',attempted:false})
++  expect(register).not.toHaveBeenCalled()
++})
++it('never counts the same receipt for a second route',async()=>{
++  register.mockResolvedValueOnce(recorded(1)).mockResolvedValueOnce({...recorded(2),registrationId:id(51)})
++  expect(await fixture().run()).toMatchObject({status:'review',rows:[{status:'checked'},{status:'receipt_unknown'}]})
++  expect(after).toHaveBeenCalledOnce()
++})
++
++it.each([0,1,2,3,4,5])('stops without retry when the same reviewer switches company at guard %i',async step=>{
++  for(let i=0;i<step;i++) guard.mockResolvedValueOnce(admin)
++  guard.mockResolvedValueOnce({...admin,companyId:id(22)})
++  const {run,load}=fixture()
++  expect(await run()).toEqual({...flags,status:'unavailable',attempted:step>=4})
++  expect(load).toHaveBeenCalledTimes(step===0?0:1)
++  expect(register).toHaveBeenCalledTimes(step>=4?1:0)
++  expect(after).toHaveBeenCalledTimes(step>=5?1:0)
++})
+diff --git a/__tests__/ediel-registry-recipient-lookup.test.ts b/__tests__/ediel-registry-recipient-lookup.test.ts
+index cf3532434d6c07dd66b79f7f369f3205aa8f66e0..7171a73ac9bd804ed75a76d9fb6e58b62d8aa622 100644
+--- a/__tests__/ediel-registry-recipient-lookup.test.ts
++++ b/__tests__/ediel-registry-recipient-lookup.test.ts
+@@ -18,7 +18,7 @@ const choose={companyId:randomUUID(),routeId:randomUUID(),receiverEdielId:'70101
+ const scope={...choose,actorId:randomUUID(),ownerId:randomUUID(),planId:randomUUID(),
+   wire:'a'.repeat(64),address,subaddress:'SCH',
+   roots:[{version:'v3',decisionId:randomUUID(),rootSha256:'c'.repeat(64)}]}
+-const login={userId:actor,isAdmin:true,isPlatformAdmin:true}
++const login={companyId:choose.companyId,userId:actor,isAdmin:true,isPlatformAdmin:true}
+ const lookup='ediel_registry_recipient_lookup_v1'
+ const claim='gridex_ediel_directory_search_claim_v1'
+ const complete='gridex_ediel_directory_search_complete_v1'
+@@ -269,3 +269,10 @@ it('pins exact metadata changes, rejects aliases before amendment, and requires
+   for(const field of ["'{projection,metadataRepairs}'=to_jsonb(changed)","'{candidate,projection,metadataRepairs}'=to_jsonb(changed)",
+     "'{candidate,projection,method}'='lookup-v1'",'RETURNING id INTO STRICT audit_id']) expect(sql).toContain(field)
+ })
++
++it.each([undefined,null,randomUUID()])('does not contact the directory for another or absent active company %j',async companyId=>{
++  guard.mockResolvedValueOnce({...login,companyId})
++  expect(await lookupPublishedRecipientDirectory(choose)).toMatchObject(held)
++  expect(rpc).not.toHaveBeenCalled()
++  expect(search).not.toHaveBeenCalled()
++})
+diff --git a/__tests__/ediel-registry-recipient-observer.test.ts b/__tests__/ediel-registry-recipient-observer.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b414bb81faee22a13a61dfe27c5a53d86365f210
+--- /dev/null
++++ b/__tests__/ediel-registry-recipient-observer.test.ts
+@@ -0,0 +1,147 @@
++// Private server handoff. Exercise the real two-read comparison and digest
++// with synthetic boundary values. The separate PKIX suite checks signed data.
++import { createHash } from 'node:crypto'
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++import { reviewPublishedRecipientBatch } from '../lib/ediel/security/publishedRecipientBatchReview'
++import { comparePublishedRecipientRoute } from '../lib/ediel/security/publishedRecipientComparison'
++
++const io=vi.hoisted(()=>({guard:vi.fn(), lookup:vi.fn(), rpc:vi.fn(), pkix:vi.fn(), list:'list'}))
++vi.mock('server-only',()=>({}))
++vi.mock('@/lib/admin/guards',()=>({requirePlatformAdminActionAccess:io.guard}))
++vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:io.rpc}}))
++vi.mock('@/lib/ediel/security/expisoftCertificateDirectory',()=>({lookupPublishedRecipientDirectory:io.lookup}))
++vi.mock('@/lib/ediel/security/certificateTrust',()=>({proposedProductionLeafValid:io.pkix}))
++vi.mock('@/lib/ediel/security/issuerCandidates',()=>({readEdielIssuerEvidence:()=>({
++  candidate:{version:'v3',certificatePem:'root',sha256:sha('root'),crlSha256:sha(io.list),
++    crlThisUpdate:new Date(from).toISOString(),crlNextUpdate:new Date(to).toISOString()},crlPem:io.list,
++})}))
++vi.mock('@/lib/ediel/security/crl/derCrl',()=>({
++  parseCrl:(der:Buffer)=>({der,thisUpdate:new Date(from),nextUpdate:new Date(to)}),
++  crlDerToPem:(der:Buffer)=>der.toString(),verifyCrlSignature:()=>true,
++}))
++vi.mock('node:crypto',async load=>({
++  ...await load<typeof import('node:crypto')>(),
++  X509Certificate:class {
++    constructor(private pem:string) {}
++    get ca(){return this.pem==='root'}
++    get fingerprint256(){return sha(this.pem)}
++    get validFrom(){return new Date(from).toISOString()}
++    get validTo(){return new Date(to).toISOString()}
++    checkEmail(s:string){return s===address}
++    checkIssued(){return true}
++    verify(){return true}
++    toString(){return this.pem}
++  },
++}))
++
++const sha=(v:string)=>createHash('sha256').update(v).digest('hex')
++const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
++const [actor,companyId,planId,routeId,ownerId,actorId,leaf]=[1,2,3,4,5,6,7].map(id)
++const from=Date.parse('2026-01-01Z'),to=Date.parse('2028-01-01Z')
++const receiverEdielId='70101', address='grid@example.invalid', wire=sha('wire'), subaddress=null
++const request={companyId,routeId,receiverEdielId}
++const query={...request,family:'PRODAT' as const}
++const row={...query,planId,ownerId,actorId,address,wire,subaddress,environment:'production',
++  role:'Netowner',market:'EL',source:'verified' as const,registration:'absent' as const,previousAddress:null}
++const batch={companyId,planId,routes:[row]}
++const roots=[{version:'v3',decisionId:id(8),rootSha256:sha('root')}]
++const scope={...request,ownerId,planId,actorId,address,subaddress,wire,roots}
++const snapshot={
++  scope:{...query,planId,ownerId,routeSha256:wire,address,subaddress,environment:'production'},
++  roots,sourceSha256:sha('file'),fileDecisionId:id(9),binding:{
++    ownerId,actorId,recipientCertificateIds:[leaf],routes:[{registryId:routeId,family:'PRODAT',address,subaddress}],
++    recipients:[{id:leaf,fingerprintSha256:sha('leaf'),publicCertificatePem:'leaf',addresses:[address],
++      registryIds:[routeId],family:'PRODAT',kind:'PRODAT',businessCode:null,subaddress,
++      rowProof:[null,receiverEdielId,address,null,null,from/1000,to/1000,from/1000,to/1000]}],
++  },
++}
++const projection={searchId:id(10),fingerprints:[sha('leaf')],method:'lookup-v1',metadataRepairs:[] as string[]}
++const admin={companyId,isAdmin:true,isPlatformAdmin:true,userId:actor}
++const match={previewOnly:true,approved:false,sendAuthorized:false,comparison:'matches'}
++type Observer=NonNullable<Parameters<typeof reviewPublishedRecipientBatch>[1]>
++beforeEach(()=>{
++  vi.resetAllMocks()
++  vi.useFakeTimers({toFake:['Date']})
++  vi.setSystemTime(new Date('2026-12-30T12:00:00Z'))
++  io.list='list'
++  io.guard.mockResolvedValue(admin)
++  io.pkix.mockResolvedValue(true)
++  io.lookup.mockImplementation((_query,capture)=>{
++    capture({scope,searchedAtMs:Date.now()-1_000,directoryFingerprints:[sha('leaf')]})
++    return {status:'logged',count:1,approved:false,sendAuthorized:false,registered:false}
++  })
++  io.rpc.mockImplementation((name,args)=>{
++    const preview=name==='ediel_registry_recipient_lookup_projection_v1'
++    if(!preview&&name!=='ediel_registry_recipient_comparison_v1') throw Error('unexpected write')
++    return {error:null,data:args.p_expected ? match : preview ? {snapshot,projection} : snapshot}
++  })
++})
++afterEach(()=>{vi.useRealTimers()})
++
++async function capture(repairs:string[]) {
++  projection.metadataRepairs=repairs
++  const observe=vi.fn<Observer>()
++  const report=await reviewPublishedRecipientBatch(batch,observe)
++  expect(report).toMatchObject({status:'compared',compared:1,approved:false,registered:false,sendAuthorized:false})
++  expect(observe).toHaveBeenCalledOnce()
++  const [user,checks,map]=observe.mock.calls[0]
++  expect(user).toBe(actor)
++  expect(checks).toHaveLength(1)
++  expect(checks[0].request).toEqual(request)
++  const proof=checks[0].evidence?.comparison
++  if(proof?.status!=='compared') throw Error('missing proof')
++  const candidate=proof.evidenceSha256
++  const live=map.get(candidate)
++  if(!live) throw Error('missing expected live proof')
++  expect(map.size).toBe(1)
++  expect(live).not.toBe(candidate)
++  for(const item of [actor,leaf,wire,address,candidate,live,projection.searchId,sha('leaf'),'evidenceSha256'])
++    expect(JSON.stringify(report)).not.toContain(item)
++  return {candidate,live}
++}
++
++it('keeps lookup repairs in the candidate only and checks the actual route against the same basis',async()=>{
++  const plain=await capture([])
++  const repaired=await capture([leaf])
++  expect(repaired.candidate).not.toBe(plain.candidate)
++  expect(repaired.live).toBe(plain.live)
++  expect(io.rpc).toHaveBeenCalledTimes(6)
++  expect(io.pkix).toHaveBeenCalledTimes(2)
++  const recheck=(expectedSha256:string)=>comparePublishedRecipientRoute(actor,query,{phase:'recheck',expectedSha256})
++  expect(await recheck(repaired.live)).toMatchObject({status:'compared',evidenceSha256:repaired.live})
++  expect(await recheck(repaired.candidate)).toMatchObject({status:'held'})
++  io.rpc.mockResolvedValueOnce({data:{...snapshot,scope:{...snapshot.scope,routeSha256:sha('changed')}}})
++  expect(await recheck(repaired.live)).toMatchObject({status:'held'})
++  io.list='renewed-list'
++  expect(await recheck(repaired.live)).toMatchObject({status:'held'})
++})
++it('passes no data if the final guard changes after the comparison',async()=>{
++  io.guard.mockResolvedValueOnce(admin).mockResolvedValueOnce(admin).mockResolvedValueOnce(admin)
++    .mockResolvedValueOnce({...admin,userId:id(44)})
++  const observe=vi.fn<Observer>()
++  await expect(reviewPublishedRecipientBatch(batch,observe)).rejects.toThrow('registry_reviewer_changed')
++  expect(io.rpc).toHaveBeenCalledTimes(3)
++  expect(observe).not.toHaveBeenCalled()
++})
++it('never emits a pair for a failed certificate check',async()=>{
++  io.pkix.mockResolvedValue(false)
++  const observe=vi.fn<Observer>()
++  expect(await reviewPublishedRecipientBatch(batch,observe)).toMatchObject({held:1,compared:0})
++  expect(observe).toHaveBeenCalledExactlyOnceWith(actor,[expect.objectContaining({comparisonHold:'comparison'})],new Map())
++})
++it('observes an empty batch once after both guards without a database call',async()=>{
++  const observe=vi.fn<Observer>()
++  expect(await reviewPublishedRecipientBatch({...batch,routes:[]},observe)).toMatchObject({status:'empty'})
++  expect(observe).toHaveBeenCalledExactlyOnceWith(actor,[],new Map())
++  expect(io.guard).toHaveBeenCalledTimes(2)
++  expect(io.rpc).not.toHaveBeenCalled()
++  expect(io.lookup).not.toHaveBeenCalled()
++})
++
++it('checks the selected company again before starting a directory lookup',async()=>{
++  io.guard.mockResolvedValueOnce(admin).mockResolvedValueOnce({...admin,companyId:id(73)})
++  const observe=vi.fn<Observer>()
++  await expect(reviewPublishedRecipientBatch(batch,observe)).rejects.toThrow('registry_reviewer_required')
++  expect(io.lookup).not.toHaveBeenCalled()
++  expect(observe).not.toHaveBeenCalled()
++})
+diff --git a/__tests__/ediel-registry-recipient-preview-sql.test.ts b/__tests__/ediel-registry-recipient-preview-sql.test.ts
+index b6b5fe4696690fffa4f3427c9f6018e14cd66de6..46c6fbe9158ee825bfe1bfe2a50dc64a05f6c21e 100644
+--- a/__tests__/ediel-registry-recipient-preview-sql.test.ts
++++ b/__tests__/ediel-registry-recipient-preview-sql.test.ts
+@@ -159,7 +159,7 @@ beforeAll(async()=>{
+ },30_000)
+ const procedure='ediel_registry_recipient_preview_v1'
+ beforeEach(async()=>{
+-  guard.mockResolvedValue({isAdmin:true,isPlatformAdmin:true,userId:admin})
++  guard.mockResolvedValue({isAdmin:true,isPlatformAdmin:true,companyId:company,userId:admin})
+   rpc.mockImplementation(simulate)
+   await db.exec('begin')
+ })
+@@ -183,6 +183,7 @@ async function signature() {
+   return (await db.query('select '+names.map((name,n)=>'(select jsonb_agg(to_jsonb(t) order by to_jsonb(t)::text) from '+name+' t) as v'+n).join(','))).rows
+ }
+ async function first(org=company) {
++  guard.mockResolvedValue({isAdmin:true,isPlatformAdmin:true,companyId:org,userId:admin})
+   rpc.mockClear()
+   const before=await signature()
+   const report=await previewPublishedRecipients(org)
+diff --git a/__tests__/ediel-registry-recipient-preview.test.ts b/__tests__/ediel-registry-recipient-preview.test.ts
+index 0f343bfc2a5d397d6fea96d4276a66da37efce27..a1567c2cc4b9a7b7161cd8167a58d8670c8c0094 100644
+--- a/__tests__/ediel-registry-recipient-preview.test.ts
++++ b/__tests__/ediel-registry-recipient-preview.test.ts
+@@ -9,7 +9,7 @@ vi.mock('../lib/ediel/security/publishedRecipientRegistration',()=>{throw Error(
+ 
+ const uuid=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
+ const companyId=uuid(1), planId=uuid(2), actor=uuid(3)
+-const login = {userId:actor,isAdmin:true,isPlatformAdmin:true}
++const login = {companyId,userId:actor,isAdmin:true,isPlatformAdmin:true}
+ const profile = 'ediel_registry_recipient_preview_v1'
+ const root='a'.repeat(64)
+ const route=(n:number)=>({companyId,planId,receiverEdielId:String(70000+n),actorId:uuid(1000+n),
+@@ -132,3 +132,9 @@ it('never accepts a prior comparison without a preceding publication',async()=>{
+     {hasPriorPublication:false}))
+   await blocked()
+ })
++
++it('returns no inventory if the selected company changes during the last page',async()=>{
++  rpc.mockResolvedValue(response([row(1)]))
++  admin.mockResolvedValueOnce(login).mockResolvedValueOnce({...login,companyId:uuid(900)})
++  await blocked()
++})
+diff --git a/__tests__/ediel-registry-recipient-reader.test.ts b/__tests__/ediel-registry-recipient-reader.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..a990cdb097f3258793a0f18b0a2f67e967852e9e
+--- /dev/null
++++ b/__tests__/ediel-registry-recipient-reader.test.ts
+@@ -0,0 +1,94 @@
++import {beforeEach, expect, it, vi} from 'vitest'
++import {load, previewPublishedRecipients} from '../lib/ediel/security/publishedRecipientPreview'
++
++const {admin,rpc}=vi.hoisted(()=>({admin:vi.fn(),rpc:vi.fn()}))
++vi.mock('server-only',()=>({}))
++vi.mock('@/lib/admin/guards',()=>({requirePlatformAdminActionAccess:admin}))
++vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc}}))
++vi.mock('../lib/ediel/security/publishedRecipientRegistration',()=>{throw Error('no registration')})
++vi.mock('../lib/ediel/security/publishedRecipientBatchReview',()=>{throw Error('no directory calls')})
++
++const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
++const [companyId,planId,userId]=[1,2,3].map(id)
++const who={companyId,userId,isPlatformAdmin:true,isAdmin:true}
++const rootsDigest='b'.repeat(64)
++const route=(n:number)=>({companyId,planId,routeId:id(1000+n),ownerId:id(2000+n),actorId:id(3000+n),
++  receiverEdielId:String(70000+n),wire:n.toString(16).padStart(64,'0'),market:'EL',role:'Netowner',
++  environment:'production',family:'PRODAT',source:'verified',registration:'absent',
++  address:'same@example.invalid',previousAddress:null,subaddress:null})
++const row=(n:number)=>({state:'selected',inventory:'candidate',leaves:1,route:route(n)})
++const page=(rows:unknown[],patch:Record<string,unknown>={})=>({
++  error:null,data:{rows,companyId,planId,rootsDigest,hasPriorPublication:true,
++    offset:0,total:rows.length,startedAtMs:100,finishedAtMs:100,...patch},
++})
++const first=()=>page(Array.from({length:8},(_,n)=>row(n)),{total:9})
++const last=(patch:Record<string,unknown>={})=>page([row(8)],{total:9,offset:8,...patch})
++const read=()=>load(userId,companyId)
++const stopped='registry_recipient_batch_unavailable'
++beforeEach(()=>{
++  vi.resetAllMocks()
++  admin.mockResolvedValue(who)
++})
++
++it('loads only unique current candidates across pages and excludes the private batch from the UI',async()=>{
++  const refresh={...route(2),previousAddress:'prior@example.invalid',subaddress:'SCH'}
++  const source=page([row(1),{...row(2),inventory:'refresh',route:refresh},
++    {state:'held',receiverEdielId:'91100',reason:'source'},
++    {...row(3),inventory:'existing',leaves:0,route:{...route(3),registration:'present'}},
++    ...['absent','inventory','route_mismatch'].map((inventory,n)=>({...row(n+4),inventory,leaves:0})),
++    {...row(7),route:{...route(7),receiverEdielId:'91999'}}],{total:9})
++  rpc.mockResolvedValueOnce(source).mockResolvedValueOnce(last())
++  expect(await read()).toStrictEqual({rootsDigest,batch:{companyId,planId,routes:[route(1),refresh,route(8)]}})
++  expect(rpc.mock.calls).toStrictEqual([0,8].map(offset=>['ediel_registry_recipient_preview_v1',{
++    p_actor_user_id:userId,p_company_id:companyId,p_plan_id:offset?planId:null,p_offset:offset,
++  }]))
++  rpc.mockResolvedValueOnce(source).mockResolvedValueOnce(last())
++  const report=await previewPublishedRecipients(companyId)
++  expect(report).toMatchObject({status:'inventory_only',possible:3,total:9,addressGroups:1,
++    lookupPerformed:false,approved:false,registered:false,sendAuthorized:false,certificateValidationPerformed:false})
++  for(const key of ['@',rootsDigest,'00000000-','batch','rootsDigest','wire','evidenceSha256','SCH']) {
++    expect(JSON.stringify(report)).not.toContain(key)
++  }
++})
++
++it.each(['actorId','ownerId','routeId'] as const)('keeps duplicates out even if one %s is held on the next page',async key=>{
++  rpc.mockResolvedValueOnce(first()).mockResolvedValueOnce(last({rows:[
++    {...row(8),inventory:'inventory',leaves:0,route:{...route(8),[key]:route(0)[key]}},
++  ]}))
++  expect((await read()).batch.routes).toEqual(Array.from({length:7},(_,n)=>route(n+1)))
++})
++
++it.each([{companyId:null},{companyId:id(10)},{companyId:undefined},{userId:id(10)},
++  {isPlatformAdmin:false},{isAdmin:false},{isAdmin:'true'}])('checks the selected company and actor before every page and at return %j',async patch=>{
++  for (const stage of [0,1,2]) {
++    rpc.mockReset().mockResolvedValueOnce(first()).mockResolvedValueOnce(last())
++    admin.mockReset()
++    for (let n=0;n<stage;n++) admin.mockResolvedValueOnce(who)
++    admin.mockResolvedValue({...who,...patch})
++    await expect(read()).rejects.toThrow(stopped)
++    expect(rpc).toHaveBeenCalledTimes(stage)
++  }
++})
++
++it.each([{rootsDigest:null},{rootsDigest:'A'.repeat(64)},{rootsDigest:'a'.repeat(63)},
++  {rows:[{...row(1),inventory:'absent',leaves:0}]},{rows:[{...row(1),leaves:0}]},
++  {rows:[{...row(1),route:{...route(1),companyId:id(70)}}]},{total:4097}])(
++  'refuses a missing issuer, empty candidate set or malformed source %j',async patch=>{
++    rpc.mockResolvedValue(page([row(1)],patch))
++    await expect(read()).rejects.toThrow(stopped)
++  })
++
++it.each([{rootsDigest:null},{rootsDigest:'d'.repeat(64)},{companyId:id(50)},{planId:id(50)},
++  {rows:[row(0)]},{rows:[]},{offset:0},{total:8},{startedAtMs:99}])(
++  'never returns a partial batch after a changed publication %j',async patch=>{
++    rpc.mockResolvedValueOnce(first()).mockResolvedValueOnce(last(patch))
++    await expect(read()).rejects.toThrow(stopped)
++  })
++
++it('rejects invalid input without querying and replaces upstream errors with a constant',async()=>{
++  await expect(load(undefined as unknown as string,companyId)).rejects.toThrow(stopped)
++  await expect(load(userId,{companyId} as unknown as string)).rejects.toThrow(stopped)
++  expect(rpc).not.toHaveBeenCalled()
++  rpc.mockRejectedValue(Error('private@example.invalid'))
++  await expect(read()).rejects.toEqual(Error(stopped))
++})
+diff --git a/__tests__/ediel-registry-recipient-registration.test.ts b/__tests__/ediel-registry-recipient-registration.test.ts
+index aab0110283cd94ea88ee48785ff6fdfc7639e4fb..ca1b0436cd57a4ae0eac50d8d98c61ddb02e9e1b 100644
+--- a/__tests__/ediel-registry-recipient-registration.test.ts
++++ b/__tests__/ediel-registry-recipient-registration.test.ts
+@@ -241,7 +241,7 @@ beforeEach(async () => {
+   await source(certs.v3.second)
+   search.mockReset()
+   directory()
+-  guard.mockReset().mockResolvedValue({isAdmin:true,isPlatformAdmin:true,userId:admin})
++  guard.mockReset().mockResolvedValue({isAdmin:true,isPlatformAdmin:true,userId:admin,companyId:company})
+   rpc.mockReset().mockImplementation(simulate)
+ })
+ afterEach(async () => {await db.exec('rollback')})
+@@ -353,8 +353,8 @@ it('rolls back both leaves when receipt fails after registration',async()=>{
+ })
+ it('checks current authenticated administrator again before attempting to commit',async()=>{
+   const checked=await dryRun()
+-  guard.mockResolvedValueOnce({isAdmin:true,isPlatformAdmin:true,userId:admin})
+-    .mockResolvedValueOnce({isAdmin:true,isPlatformAdmin:false,userId:admin})
++  guard.mockResolvedValueOnce({isAdmin:true,isPlatformAdmin:true,userId:admin,companyId:company})
++    .mockResolvedValueOnce({isAdmin:true,isPlatformAdmin:false,userId:admin,companyId:company})
+   expect(await registerPublishedRecipientCandidates(checked)).toEqual(held)
+   expect(await totals()).toEqual(empty)
+ })
+@@ -661,3 +661,11 @@ for(const paired of [false,true]) {
+     expect(await totals()).toEqual({leaves:2,receipts:1})
+   })
+ }
++
++it('stops before the SQL write if the same administrator changes the selected company',async()=>{
++  const checked=await dryRun()
++  guard.mockResolvedValueOnce({isAdmin:true,isPlatformAdmin:true,userId:admin,companyId:company})
++    .mockResolvedValueOnce({isAdmin:true,isPlatformAdmin:true,userId:admin,companyId:id(72)})
++  expect(await registerPublishedRecipientCandidates(checked)).toEqual(held)
++  expect(await totals()).toEqual(empty)
++})
+diff --git a/lib/ediel/security/publishedRecipientBatchReview.ts b/lib/ediel/security/publishedRecipientBatchReview.ts
+index 18c13c020e66deaa89914a45a64a7a05732e130d..9cb31cce3e135705d464542000208cfcbb4e6d11 100644
+--- a/lib/ediel/security/publishedRecipientBatchReview.ts
++++ b/lib/ediel/security/publishedRecipientBatchReview.ts
+@@ -6,9 +6,9 @@ import { comparePublishedRecipientLookup, type CandidateObservation } from './pu
+ import type { DirectoryObservation } from './publishedRecipientLookup'
+ import { planPublishedLookups, reportPublishedLookups, type PublishedBatch, type Observation } from './publishedRecipientBatch'
+ 
+-async function reviewer() {
++async function reviewer(companyId:string) {
+   const who=await requirePlatformAdminActionAccess()
+-  if(!who.isAdmin||!who.isPlatformAdmin||!who.userId) throw Error('registry_reviewer_required')
++  if(who.isAdmin!==true||who.isPlatformAdmin!==true||!who.userId||who.companyId!==companyId) throw Error('registry_reviewer_required')
+   return who.userId
+ }
+ 
+@@ -18,13 +18,15 @@ const stop=(request:Observation['request']):Observation=>({request,
+ /** Server-only invocation for a batch already loaded from a single approved
+  * publication. Never pass a browser body. Only the TR.15 claim and completion
+  * are persistent. Candidate projections roll back, registration is separate. */
+-export async function reviewPublishedRecipientBatch(source:PublishedBatch) {
++export async function reviewPublishedRecipientBatch(source:PublishedBatch,
++  observe?:(actorUserId:string, checks:readonly Observation[], liveByCandidate:ReadonlyMap<string,string>)=>void) {
+   const batch=structuredClone(source)
+-  const actor=await reviewer()
++  const actor=await reviewer(batch.companyId)
+   const current=async()=>{
+-    if(await reviewer()!==actor) throw Error('registry_reviewer_changed')
++    if(await reviewer(batch.companyId)!==actor) throw Error('registry_reviewer_changed')
+   }
+   const checks:Observation[]=[]
++  const liveByCandidate=new Map<string,string>()
+   for(const group of planPublishedLookups(batch)) {
+     for(const request of group) {
+       await current()
+@@ -47,6 +49,7 @@ export async function reviewPublishedRecipientBatch(source:PublishedBatch) {
+         checks.push(stop(request))
+         continue
+       }
++      liveByCandidate.set(comparison.evidenceSha256,inventory.expectedLiveSha256)
+       checks.push({request,lookup,evidence:{
+         scope:inventory.scope,leaves:inventory.leaves,comparison,checkedAtMs:Date.now(),
+         searchedAtMs:directory.searchedAtMs,directoryFingerprints:directory.directoryFingerprints,
+@@ -56,5 +59,7 @@ export async function reviewPublishedRecipientBatch(source:PublishedBatch) {
+   await current()
+   // Do not return actor IDs, actual addresses, fingerprints, PEM, claim IDs
+   // or evidence hashes. Registration must always repeat the source checks.
+-  return reportPublishedLookups(batch,checks,Date.now())
++  const report=reportPublishedLookups(batch,checks,Date.now())
++  observe?.(actor,checks,liveByCandidate)
++  return report
+ }
+diff --git a/lib/ediel/security/publishedRecipientComparison.ts b/lib/ediel/security/publishedRecipientComparison.ts
+index b218263d102d56a335b3ffcd7fc4cf738edea175..872e2bda9c7e7adaf9dc0032abcae48ff51e5687 100644
+--- a/lib/ediel/security/publishedRecipientComparison.ts
++++ b/lib/ediel/security/publishedRecipientComparison.ts
+@@ -36,6 +36,7 @@ type CandidateFailure=(reason:NonNullable<Observation['comparisonHold']>)=>void
+ export type CandidateObservation={
+   scope:DirectoryObservation['scope']
+   leaves:NonNullable<Observation['evidence']>['leaves']
++  expectedLiveSha256:string
+ }
+ 
+ type Query = z.infer<typeof selection>
+@@ -98,7 +99,9 @@ async function compare(
+     // Keep this snapshot private and ephemeral. A second read and atomic SQL
+     // comparison run after all leaf, issuer and signed-list checks have passed.
+     let reads = 0
++    let expectedLiveSha256:string|undefined
+     const result=await comparePublishedRecipients({
++      collectProjectedLiveProof(value) { expectedLiveSha256=value },
+       async readCurrent(asked) {
+         if (!isDeepStrictEqual(asked,scope) || reads>=2) throw Error()
+         if (++reads===1) return first
+@@ -114,6 +117,7 @@ async function compare(
+       },
+     }, scope, purpose, preview?.projection)
+     if(projection==='lookup' && preview && result.status==='compared') {
++      if(!expectedLiveSha256) return stopped
+       const {receiverEdielId,routeId,companyId,ownerId,planId,routeSha256:wire,address,subaddress}=scope
+       const {actorId,recipients}=first.binding
+       const leaves=recipients.map(row=>{
+@@ -123,7 +127,7 @@ async function compare(
+           !isDeepStrictEqual(row.rowProof.slice(5),[validFromMs/1000,validToMs/1000,validFromMs/1000,validToMs/1000])) throw Error()
+         return {actorId,receiverEdielId,lookupEmail:row.rowProof[2],validFromMs,validToMs,fingerprintSha256:row.fingerprintSha256}
+       })
+-      observe?.({scope:{receiverEdielId,routeId,companyId,ownerId,planId,actorId,wire,address,subaddress,roots:first.roots},leaves})
++      observe?.({scope:{receiverEdielId,routeId,companyId,ownerId,planId,actorId,wire,address,subaddress,roots:first.roots},leaves,expectedLiveSha256})
+     }
+     return result
+   } catch {
+diff --git a/lib/ediel/security/publishedRecipientEvidence.ts b/lib/ediel/security/publishedRecipientEvidence.ts
+index d0c3b395fa0b5b284d869714926f135d7c68ae10..941988548373e9ae67c3b396e5c27a18ceec790c 100644
+--- a/lib/ediel/security/publishedRecipientEvidence.ts
++++ b/lib/ediel/security/publishedRecipientEvidence.ts
+@@ -56,6 +56,7 @@ type Evidence = Pick<Scope, 'companyId'|'ownerId'|'planId'|'routeId'|'environmen
+ // original scope (including family, address and subaddress) and p_expected.
+ export type PublishedEvidencePort = {
+   // Internal use only after the final scope and time checks. Never returned to the browser.
++  collectProjectedLiveProof?(expectedSha256:string):void
+   collectVerifiedLists?(lists:Array<Decision & {crlPem:string;crlSha256:string}>):void
+   readCurrent(scope:Readonly<Scope>):Promise<unknown>
+   compareCurrent(scope:Readonly<Scope>, expected:Evidence):Promise<unknown>
+@@ -149,8 +150,8 @@ export async function comparePublishedRecipients(
+       receiverEdielId:scope.receiverEdielId,environment:scope.environment,routeSha256:scope.routeSha256,
+       binding,leaves,
+     }
+-    const proof=sha(JSON.stringify(['gridex/published-recipient/v1',source,leaves,issuers.map(i=>i.crlSha256),
+-      ...(projection ? ['candidate',projection] : [])]))
++    const basis=['gridex/published-recipient/v1',source,leaves,issuers.map(i=>i.crlSha256)]
++    const proof=sha(JSON.stringify(projection ? [...basis,'candidate',projection] : basis))
+     if (phase.phase==='recheck' && phase.expectedSha256!==proof) return held
+     if (!isDeepStrictEqual(source,publishedRecipientSnapshot.parse(await port.readCurrent(scope)))) return held
+     result.parse(await port.compareCurrent(scope,structuredClone(expected)))
+@@ -158,6 +159,10 @@ export async function comparePublishedRecipients(
+     if (certificates.some((c,i)=>!current(c,now) || !rowCurrent(recipients[i],now)) ||
+         issuers.some(i=>!current(i.ca,now) || !(i.from<=now && now<i.to))) return held
+     port.collectVerifiedLists?.(issuers.map(({decision,crlPem,crlSha256})=>({...decision,crlPem,crlSha256})))
++    // A successful 79270 registration must reproduce the exact snapshot in
++    // 79268. Only the candidate suffix (including any 79272 repairs) drops
++    // out. The caller must still check this digest against a fresh live read.
++    if (projection) port.collectProjectedLiveProof?.(sha(JSON.stringify(basis)))
+     return {...flags,status:'compared',evidenceSha256:proof,count:leaves.length} as const
+   } catch {
+     return held
+diff --git a/lib/ediel/security/publishedRecipientExecution.ts b/lib/ediel/security/publishedRecipientExecution.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..a7928945ba6d9270cf2771e10bf768b80f87ed3b
+--- /dev/null
++++ b/lib/ediel/security/publishedRecipientExecution.ts
+@@ -0,0 +1,117 @@
++import 'server-only'
++import { createHash } from 'node:crypto'
++import { isDeepStrictEqual } from 'node:util'
++import { z } from 'zod'
++import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
++import { planPublishedLookups, reportPublishedLookups, type PublishedBatch, type Observation } from './publishedRecipientBatch'
++import type { reviewPublishedRecipientBatch } from './publishedRecipientBatchReview'
++import { comparePublishedRecipientRoute } from './publishedRecipientComparison'
++import { registerPublishedRecipientLookup } from './publishedRecipientRegistration'
++
++// Server dependencies only. No public action, caller-supplied route, hash or
++// report. The redacted preview and the ordinary review alone cannot supply
++// this port. Neither the loader nor the private observer is wired here.
++type Observer = (actorUserId:string, checks:readonly Observation[], liveByCandidate:ReadonlyMap<string,string>)=>void
++type Source = {
++  // 79274, one approved publication and CA set. Check the entire paged
++  // inventory for collisions before selecting candidate/refresh rows.
++  load(actorUserId:string, companyId:string):Promise<{batch:PublishedBatch; rootsDigest:string}>
++  // Capture the same in-process observations once, after the last guard.
++  // The unprojected digest must use the SAME snapshot, leaves and CRLs.
++  reviewPublishedRecipientBatch(batch:PublishedBatch, observe:Observer):ReturnType<typeof reviewPublishedRecipientBatch>
++}
++
++const id=z.string().uuid().lowercase()
++const digest=z.string().regex(/^[0-9a-f]{64}$/)
++const roots=z.array(z.strictObject({decisionId:id,version:z.enum(['v2','v3']),rootSha256:digest})).min(1).max(2)
++const receipt=z.strictObject({
++  status:z.literal('recorded'),registrationId:id,recordedAt:z.iso.datetime({offset:true}),
++  evidenceSha256:digest,count:z.number().int().min(1).max(16),approved:z.literal(false),sendAuthorized:z.literal(false),
++})
++const flags={approved:false,sendAuthorized:false} as const
++type Row={receiverEdielId:string; status:'held'|'receipt_unknown'|'recorded_unconfirmed'|'checked'}
++
++// Match the jsonb_agg(... ORDER BY version)::text digest from 79274.
++// All three values are restricted ASCII strings without escapes or commas.
++function matchesRoots(scope:unknown,expected:string) {
++  const values=z.object({roots}).parse(scope).roots.sort((a,b)=>a.version<b.version?-1:1)
++  if(new Set(values.map(r=>r.version)).size!==values.length ||
++     new Set(values.map(r=>r.decisionId)).size!==values.length ||
++     new Set(values.map(r=>r.rootSha256)).size!==values.length) return false
++  const text=JSON.stringify(values.map(r=>[r.decisionId,r.version,r.rootSha256])).replaceAll(',',', ')
++  return createHash('sha256').update(text).digest('hex')===expected
++}
++
++async function reviewer(companyId:string) {
++  const ctx=await requirePlatformAdminActionAccess()
++  if(ctx.isAdmin!==true||ctx.isPlatformAdmin!==true||ctx.companyId!==companyId) throw Error()
++  return id.parse(ctx.userId)
++}
++
++export async function executePublishedRecipients(companyId:string, source:Source) {
++  let attempted=false
++  try {
++    const company=id.parse(companyId), actor=await reviewer(company)
++    const guard=async()=>{if(await reviewer(company)!==actor) throw Error()}
++    const {batch,rootsDigest}=structuredClone(await source.load(actor,company))
++    digest.parse(rootsDigest)
++    id.parse(batch.planId)
++    if(batch.companyId!==company||!batch.routes.length||batch.routes.length>4096||
++       planPublishedLookups(batch).flat().length!==batch.routes.length) throw Error()
++    await guard()
++    let captures=0
++    const observations:Observation[]=[]
++    const live=new Map<string,string>()
++    const report=await source.reviewPublishedRecipientBatch(structuredClone(batch),(who,checks,hashes)=>{
++      if(++captures!==1||who!==actor) throw Error()
++      observations.push(...structuredClone(checks))
++      for(const [key,value] of hashes) live.set(digest.parse(key),digest.parse(value))
++    })
++    await guard()
++    if(captures!==1||observations.length!==batch.routes.length||
++       !isDeepStrictEqual(report,reportPublishedLookups(batch,observations,Date.now()))) throw Error()
++    const rows:Row[]=batch.routes.map(r=>({receiverEdielId:r.receiverEdielId,status:'held'}))
++    const receipts=new Set<string>()
++    const requests=observations.map(entry=>entry.request)
++    if(!isDeepStrictEqual(requests,planPublishedLookups(batch).flat())) throw Error()
++    const proofs=observations.flatMap(o=>o.evidence?.comparison.status==='compared'?[o.evidence.comparison.evidenceSha256]:[])
++    if(proofs.length!==live.size||new Set(proofs).size!==proofs.length||new Set(live.values()).size!==live.size||
++       proofs.some(hash=>!live.has(hash))||Array.from(live.values()).some(hash=>live.has(hash))) throw Error()
++    // CA decisions apply to the entire publication. Never mix revisions,
++    // even if the change is first visible on a later row of the batch.
++    if(observations.some(o=>o.evidence&&!matchesRoots(o.evidence.scope,rootsDigest))) throw Error()
++
++    for(const [index,route] of batch.routes.entries()) {
++      if(report.rows[index].status!=='compared') continue
++      const item=observations.find(o=>o.request.routeId===route.routeId)
++      if(!item?.evidence||item.evidence.comparison.status!=='compared') continue
++      const {count,evidenceSha256}=item.evidence.comparison
++      const expected=live.get(evidenceSha256)
++      if(!expected) continue
++      await guard()
++      if(reportPublishedLookups({...batch,routes:[route]},[item],Date.now()).compared!==1) continue
++      // Only the paired projection produced by reviewPublishedRecipientBatch
++      // is eligible. Never retry through the ordinary candidate path.
++      attempted=true
++      rows[index].status='receipt_unknown'
++      const result=receipt.safeParse(await registerPublishedRecipientLookup({...item.request,expectedSha256:evidenceSha256}))
++      await guard()
++      if(!result.success||result.data.evidenceSha256!==evidenceSha256||result.data.count!==count||
++         receipts.has(result.data.registrationId)) break
++      receipts.add(result.data.registrationId)
++      rows[index].status='recorded_unconfirmed'
++      const after=await comparePublishedRecipientRoute(actor,{...item.request,family:'PRODAT'},
++        {phase:'recheck',expectedSha256:expected})
++      await guard()
++      if(after.status!=='compared'||after.previewOnly!==true||after.approved!==false||after.sendAuthorized!==false||
++         after.count!==count||after.evidenceSha256!==expected) break
++      rows[index].status='checked'
++    }
++    await guard()
++    return {...flags,status:rows.every(r=>r.status==='checked')?'checked':'review',attempted,rows} as const
++  } catch {
++    // A lost response or permission change can follow a committed write.
++    // Do not infer rollback, leak identifiers, or retry a different proof.
++    return {...flags,status:'unavailable',attempted} as const
++  }
++}
+diff --git a/lib/ediel/security/publishedRecipientLookup.ts b/lib/ediel/security/publishedRecipientLookup.ts
+index dc94d9efbb43e6f4d27f91555f0d098dfeb5507a..e8549ae51b5c1c6a594f7e8f2c77868932d26259 100644
+--- a/lib/ediel/security/publishedRecipientLookup.ts
++++ b/lib/ediel/security/publishedRecipientLookup.ts
+@@ -45,7 +45,7 @@ export async function runPublishedRecipientLookup(selected:PublishedLookupInput,
+     const {companyId,routeId,receiverEdielId}=input.parse(selected)
+     const guard=async()=>{
+       const ctx=await requirePlatformAdminActionAccess()
+-      if(!ctx.isAdmin||!ctx.isPlatformAdmin) throw Error()
++      if(ctx.isAdmin!==true||ctx.isPlatformAdmin!==true||ctx.companyId!==companyId) throw Error()
+       return uuid.parse(ctx.userId)
+     }
+     const actor=await guard()
+diff --git a/lib/ediel/security/publishedRecipientPreview.ts b/lib/ediel/security/publishedRecipientPreview.ts
+index e11ed7bac89b09e35a1ecd3b877ac8f3248478cb..c7c3fcda6336bb3aa02745a06ab878efff12640b 100644
+--- a/lib/ediel/security/publishedRecipientPreview.ts
++++ b/lib/ediel/security/publishedRecipientPreview.ts
+@@ -48,24 +48,25 @@ const flags = {
+   sendAuthorized:false, certificateValidationPerformed:false,
+ } as const
+ 
+-async function admin() {
++async function admin(selectedCompany:string) {
+   const who = await requirePlatformAdminActionAccess()
+-  if (!who.isAdmin || !who.isPlatformAdmin) throw Error()
++  if (who.isAdmin!==true || who.isPlatformAdmin!==true ||
++      who.companyId!==selectedCompany) throw Error()
+   return id.parse(who.userId)
+ }
+ 
+-// The only callable operation returns a redacted report. It deliberately
+-// cannot supply a PublishedBatch, an address or a lookup token to any caller.
+-export async function previewPublishedRecipients(companyId:string) {
+-  try {
+-    const actor = await admin()
++// Both consumers classify the entire publication, including held duplicates.
++// 79274 independently checks the live superadmin and company on each page.
++async function inventory(companyId:string, expectedActor?:string) {
+     const company = id.parse(companyId)
++    const actor = await admin(company)
++    if (expectedActor!==undefined && actor!==expectedActor) throw Error()
+     let header:Pick<z.infer<typeof page>,'planId'|'rootsDigest'|'total'|'hasPriorPublication'> | undefined
+     const entries:Item[] = []
+     const pages:{firstRow:number;lastRow:number;startedAtMs:number;finishedAtMs:number}[] = []
+     const identities = new Set<string>()
+     do {
+-      if (header && await admin() !== actor) throw Error()
++      if (header && await admin(company) !== actor) throw Error()
+       const {data,error}: {data:unknown;error:unknown} = await supabaseService.rpc(
+         'ediel_registry_recipient_preview_v1',
+         {p_actor_user_id:actor,p_company_id:company,p_plan_id:header?.planId ?? null,p_offset:entries.length},
+@@ -92,7 +93,7 @@ export async function previewPublishedRecipients(companyId:string) {
+         entries.push(row)
+       }
+     } while (entries.length<header.total)
+-    if (await admin()!==actor) throw Error()
++    if (await admin(company)!==actor) throw Error()
+     const batch:PublishedBatch = {companyId:company,planId:header.planId,
+       routes:entries.flatMap(row=>row.state==='selected'?[row.route]:[])}
+     // Classify all routes together before filtering inventory. Otherwise a
+@@ -118,11 +119,31 @@ export async function previewPublishedRecipients(companyId:string) {
+     // establishes identity. Even an active CA decision is not a PKIX result.
+     const groups = planPublishedLookups(batch).map(g=>g.filter(r=>candidates.has(r.receiverEdielId))).filter(g=>g.length)
+     if (groups.flat().length!==candidates.size) throw Error()
+-    return {...flags,status:'inventory_only',total:rows.length,hasIssuerDecision:header.rootsDigest!==null,
++    const report = {...flags,status:'inventory_only',total:rows.length,hasIssuerDecision:header.rootsDigest!==null,
+       hasPriorPublication:header.hasPriorPublication, pages,
+       observation:'per_page',
+       notice:'Varje sida visar uppgifterna vid sin egen läsning. Uppgifterna kan ha ändrats mellan sidorna.',
+       possible:candidates.size,addressGroups:groups.length,rows} as const
++    return {report,header,batch,candidates}
++}
++
++// Private input for a server-side comparison only. Never return this object
++// to an action or a page. An issuer decision does not replace a fresh PKIX check.
++export async function load(actorUserId:string,companyId:string):Promise<{batch:PublishedBatch;rootsDigest:string}> {
++  try {
++    const {header,batch,candidates} = await inventory(companyId,id.parse(actorUserId))
++    if (header.rootsDigest===null || !candidates.size) throw Error()
++    const routes = batch.routes.filter(row=>candidates.has(row.receiverEdielId))
++    return {batch:{...batch,routes},rootsDigest:header.rootsDigest}
++  } catch {
++    throw Error('registry_recipient_batch_unavailable')
++  }
++}
++
++// The UI only receives counts and redacted labels, never addresses or proofs.
++export async function previewPublishedRecipients(companyId:string) {
++  try {
++    return (await inventory(companyId)).report
+   } catch {
+     // Includes interrupted paging or lost permissions. Never return partial
+     // totals, PostgREST errors, malformed input or internal identifiers.
+diff --git a/lib/ediel/security/publishedRecipientRegistration.ts b/lib/ediel/security/publishedRecipientRegistration.ts
+index 0377a3501e46d2351c82e9ed110843ca6f339b73..af22b1f4cd65474b1e0966753265902434fdfbc7 100644
+--- a/lib/ediel/security/publishedRecipientRegistration.ts
++++ b/lib/ediel/security/publishedRecipientRegistration.ts
+@@ -50,7 +50,7 @@ async function register(input:z.infer<typeof selected>,lookup:boolean) {
+     const {companyId,routeId,receiverEdielId,expectedSha256}=selected.parse(input)
+     const guard=async()=>{
+       const ctx=await requirePlatformAdminActionAccess()
+-      if (!ctx.isPlatformAdmin || !ctx.isAdmin) throw Error()
++      if (ctx.isPlatformAdmin!==true || ctx.isAdmin!==true || ctx.companyId!==companyId) throw Error()
+       return uuid.parse(ctx.userId)
+     }
+     const actor=await guard()

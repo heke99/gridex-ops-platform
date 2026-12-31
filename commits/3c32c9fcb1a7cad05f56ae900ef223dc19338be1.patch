@@ -1,0 +1,40 @@
+diff --git a/__tests__/ediel-p12-registration-scope.test.ts b/__tests__/ediel-p12-registration-scope.test.ts
+index 804ac802230b93ad2cb0f46379a26f4da331a624..18e711ad420b7f40d78eb23fa7b32b18682281c0 100644
+--- a/__tests__/ediel-p12-registration-scope.test.ts
++++ b/__tests__/ediel-p12-registration-scope.test.ts
+@@ -33,6 +33,9 @@ it('förklarar kravet för P12 via miljövariabler och visar befintliga bolagsbu
+   }) }))
+   expect(html).toMatch(/<option value="encryption" selected="">Kryptering<\/option>/)
+   expect(html).not.toContain('value="both" selected=""')
++  expect(html.match(/aria-describedby="certificate-purpose-help"/g)).toHaveLength(2)
++  expect(html).toContain('Välj Kryptering för inkommande Ediel-post.')
++  expect(html).toContain('ändra syftet till Signering.')
+   expect(html).toContain('P12 via miljövariabler kan bara registreras för delad användning här.')
+   expect(html).toContain('Ingen registrering gjordes. Den här sidan kan inte verifiera bolagskopplingen.')
+   expect(html).toContain('Testbolaget')
+diff --git a/app/admin/ediel/certificates/page.tsx b/app/admin/ediel/certificates/page.tsx
+index 8df8e709cbf3b3b1a7f8b04cd3865334c14a7396..bc221b5826ea031462e5e59b79b76442e6a87d1e 100644
+--- a/app/admin/ediel/certificates/page.tsx
++++ b/app/admin/ediel/certificates/page.tsx
+@@ -355,7 +355,11 @@ export default async function EdielCertificatesPage({
+               <option value="test">Test</option>
+               <option value="production">Produktion</option>
+             </select>
+-            <select aria-label="Certifikatets användning"
++            <p id="certificate-purpose-help" className="text-sm text-slate-700 md:col-span-2 xl:col-span-4">
++              Välj Kryptering för inkommande Ediel-post. Om du registrerar ett separat
++              signeringscertifikat behöver du ändra syftet till Signering.
++            </p>
++            <select aria-label="Certifikatets användning" aria-describedby="certificate-purpose-help"
+               name="certificateUsage"
+               defaultValue="inbound_private"
+               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+@@ -370,7 +374,7 @@ export default async function EdielCertificatesPage({
+                 Mottagarens publika certifikat
+               </option>
+             </select>
+-            <select aria-label="Certifikatets syfte"
++            <select aria-label="Certifikatets syfte" aria-describedby="certificate-purpose-help"
+               name="certificatePurpose"
+               defaultValue="encryption"
+               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"

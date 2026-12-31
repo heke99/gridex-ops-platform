@@ -1,0 +1,78 @@
+diff --git a/__tests__/r4456-production-route-opening.test.ts b/__tests__/r4456-production-route-opening.test.ts
+index 8a5656513bbdcf80d703a0ddcc9bafba74687875..7e1644aa040eedbf7cc6e259400ddf397e19dfb3 100644
+--- a/__tests__/r4456-production-route-opening.test.ts
++++ b/__tests__/r4456-production-route-opening.test.ts
+@@ -14,7 +14,7 @@ import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
+ import { openCompanyProductionRoutes } from '@/lib/ediel/productionRouteOpening'
+ import { loadProductionRouteOverview } from '@/lib/ediel/productionRouteOverview'
+ import { approveRouteProfileForProduction, evaluateRouteProfileProductionReadiness } from '@/lib/ediel/routeProfileProductionReadiness'
+-import { begin, CLIENT_A, CLIENT_B, EDIEL_ID, GRIDEX, PLATFORM_ADMIN, rollback, seed, uid } from './helpers/newBusinessGateDatabase'
++import { begin, CLIENT_A, CLIENT_B, EDIEL_ID, GRIDEX, PLATFORM_ADMIN, rollback, seed, SHARED_ADDRESS, uid } from './helpers/newBusinessGateDatabase'
+ import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
+ import { CERTIFICATE, createQuarantineDatabase, NETWORK, NETWORK_ADDRESS, PROFILE, profileRow, registerVerifiedNetwork, ROUTE } from './helpers/quarantinedUtiltsRoutes'
+ 
+@@ -182,6 +182,28 @@ it('a route that is ready gets a newly found certificate before the message is p
+ })
+ 
+ describe('a quarantined grid-owner route', () => {
++  beforeEach(() => {
++    for (const [name, value] of Object.entries({
++      EDIEL_SMTP_HOST: 'smtp.example.invalid', EDIEL_SMTP_PORT: '465',
++      EDIEL_SMTP_FROM: SHARED_ADDRESS, EDIEL_SMTP_USER: SHARED_ADDRESS, EDIEL_SMTP_PASS: 'synthetic',
++    })) vi.stubEnv(name, value)
++  })
++  afterEach(() => { vi.unstubAllEnvs() })
++
++  it('refuses to open with another SMTP account even when the sender address matches', async () => {
++    await registerVerifiedNetwork(db, CLIENT_A)
++    await seed(db, `insert into tenant_ediel_profiles(company_id,environment,market,is_enabled,valid_from)
++      values ('${CLIENT_A}','production','electricity',true,'2026-01-01')`)
++    vi.stubEnv('EDIEL_SMTP_USER', 'another@example.invalid')
++    const { results } = await open(CLIENT_A)
++    expect(results).toHaveLength(1)
++    expect(results[0]).toMatchObject({ routeProfileId: PROFILE[CLIENT_A], opened: false,
++      reasons: ['Kontrollera SMTP-kontot för bolagets Ediel-brevlåda.'] })
++    expect((await profileRow(db, CLIENT_A)).is_production_ready).not.toBe(true)
++    expect(io.resolve).not.toHaveBeenCalled()
++    expect(io.search).not.toHaveBeenCalled()
++    expect((await db.query('select from ediel_outbox')).rows).toEqual([])
++  })
+   it('never asks the certificate directory for the network, even without a recipient certificate', async () => {
+     await registerVerifiedNetwork(db, CLIENT_A)
+     await seed(db, `insert into tenant_ediel_profiles(company_id,environment,market,is_enabled,valid_from)
+diff --git a/__tests__/r4456-shared-grid-owner-scope.test.ts b/__tests__/r4456-shared-grid-owner-scope.test.ts
+index fb6b6e7e4bb1b21b0615cc86679db883eec9d76b..eef06ae6fbde9a18caa614a66660e685b7c7bf49 100644
+--- a/__tests__/r4456-shared-grid-owner-scope.test.ts
++++ b/__tests__/r4456-shared-grid-owner-scope.test.ts
+@@ -28,7 +28,14 @@ const platform = [
+   'public.gridex_platform_dashboard_summary_v1',
+   'public.gridex_reconcile_grid_owner_mappings_v1',
+ ]
++// These two callers lock the register. Their reader checks the shared or tenant-specific owner.
++const delegated = [
++  'public.ediel_release_utilts_route_v1',
++  'public.gridex_materialize_company_operational_routes',
++]
+ const scoped = [
++  'gridex_certificate_trust.platform_recipient_routes_v1',
++  'gridex_ediel_readiness.legacy_grid_owner_utilts_source_v1',
+   'gridex_ediel_readiness.verified_grid_owner_switch_targets_v1',
+   'public.ediel_verified_grid_owner_switch_v1',
+   'public.ediel_verified_intake_grid_owners_v1',
+@@ -103,8 +110,15 @@ afterAll(async () => {
+ })
+ it('lists every company-scoped grid owner reader and requires an explicit shared branch', async () => {
+   const rows = await catalog()
+-  expect(rows.map((r) => r.name).filter((n) => !platform.includes(n))).toEqual([...scoped].sort())
++  expect(rows.map((r) => r.name).filter((n) => !platform.includes(n))).toEqual([...scoped, ...delegated].sort())
+   expect(rows.map((r) => r.name).filter((n) => register.includes(n))).toEqual([...register].sort())
++  for (const name of delegated) {
++    const body = rows.find(row => row.name === name)?.body
++    expect(body, name).toMatch(/lock table public\.grid_owners\b/i)
++    expect(body, name).not.toMatch(/\b(?:from|join)\s+(?:public\.)?grid_owners\b/i)
++    const company = name === 'public.ediel_release_utilts_route_v1' ? 'p_company_id' : 'r.company_id'
++    expect(body?.replace(/\s+/g, ''), name).toContain(`gridex_ediel_readiness.legacy_grid_owner_utilts_source_v1(${company},r.grid_owner_id,`)
++  }
+   for (const { name, body } of rows)
+     if (scoped.includes(name) || register.includes(name)) {
+       expect(body, name).toMatch(/\bcompany_id\s+is\s+null\b/i)

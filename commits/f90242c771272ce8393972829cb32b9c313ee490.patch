@@ -1,0 +1,647 @@
+diff --git a/__tests__/go-live-read-panels.test.ts b/__tests__/go-live-read-panels.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c03fdda3515cb35a500e7491b49aa32d4d6219c4
+--- /dev/null
++++ b/__tests__/go-live-read-panels.test.ts
+@@ -0,0 +1,128 @@
++import { createElement } from 'react'
++import { renderToStaticMarkup } from 'react-dom/server'
++import { beforeEach, expect, it, vi } from 'vitest'
++import platform from '@/app/admin/platform/go-live/page'
++import actors from '@/app/admin/platform/actor-testing/page'
++import whiteLabel from '@/app/admin/whitelabel/go-live/page'
++import tenantActors from '@/app/admin/whitelabel/actor-testing/page'
++import wizard from '@/app/admin/platform/go-live/[companyId]/route-wizard/page'
++
++const db = vi.hoisted(() => ({
++  guard: vi.fn(), grants: vi.fn(), actors: vi.fn(), setup: vi.fn(), overview: vi.fn(),
++  company: vi.fn(), runs: vi.fn(),
++}))
++vi.mock('@/lib/admin/guards', () => ({ requireAdminPageAccess: db.guard, requirePlatformAdminAccess: db.guard }))
++vi.mock('@/lib/ediel/actorTesting', () => ({
++  listWhiteLabelPlatformIdsForUser: db.grants, listActorTestingSummaries: db.actors,
++}))
++vi.mock('@/lib/ediel/platformGoLive', () => ({
++  getCompanyGoLiveSetupSummary: db.setup, listPlatformGoLiveSetupSummaries: db.overview,
++}))
++vi.mock('@/lib/supabase/service', () => ({
++  supabaseService: { from: (name: string) => {
++    if (name !== 'companies' && name !== 'production_route_wizard_runs') throw new Error('unexpected_table')
++    return {
++      select: () => ({ eq: (key: string, value: string) => {
++        if (value !== 'a' || key !== (name === 'companies' ? 'id' : 'company_id')) throw new Error('wrong_scope')
++        return { maybeSingle: db.company, order: () => ({ limit: db.runs }) }
++      } }),
++    }
++  } },
++}))
++vi.mock('@/app/admin/platform/go-live/[companyId]/route-wizard/actions', () => ({
++  createProductionRouteFromWizardAction: vi.fn(),
++}))
++vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
++vi.mock('@/components/admin/ediel/GoLiveSetupViews', () => ({ GoLiveSetupOverview: () => 'Driftöversikt' }))
++vi.mock('@/components/admin/ediel/ActorTestingViews', () => ({
++  ActorTestingStats: () => 'Fullständig statistik',
++  ActorTestingCompanyTable: ({ summaries }: { summaries: { company: { name: string } }[] }) =>
++    createElement('table', { title: summaries.map(row => row.company.name).join(' ') }),
++}))
++
++const failed = new Error('internal_query_detail')
++const actor = (id: string) => ({ company: { name: 'Bolag-' + id, white_label_platform_id: id } })
++const route = async () => renderToStaticMarkup(await wizard({ params: Promise.resolve({ companyId: 'a' }) }))
++
++beforeEach(() => {
++  vi.resetAllMocks()
++  db.guard.mockResolvedValue({ userId: 'admin' })
++  db.grants.mockResolvedValue(['a', 'b'])
++  db.actors.mockResolvedValue([actor('a')])
++  db.setup.mockResolvedValue({ companyId: 'a', readErrors: [] })
++  db.overview.mockResolvedValue([])
++  db.company.mockResolvedValue({ data: { id: 'a', name: 'Bolag-a' } })
++  db.runs.mockResolvedValue({ data: [] })
++})
++
++it('visar teststatus även om driftöversikten inte kan läsas', async () => {
++  db.overview.mockRejectedValue(failed)
++  const html = renderToStaticMarkup(await platform())
++  expect(html).toContain('driftstart kunde inte läsas')
++  expect(html).toContain('Bolag-a')
++  expect(html).not.toContain('internal_query_detail')
++})
++
++it('behåller driftöversikten utan att visa olästa testresultat som noll', async () => {
++  db.actors.mockRejectedValue(failed)
++  expect(renderToStaticMarkup(await platform())).toContain('Driftöversikt')
++  for (const page of [platform, actors]) {
++    const html = renderToStaticMarkup(await page())
++    expect(html).toContain('aktörstester kunde inte läsas')
++    expect(html).not.toMatch(/Fullständig statistik|<table|internal_query_detail/)
++  }
++})
++
++for (const page of [whiteLabel, tenantActors]) {
++  it(page.name + ' behåller endast lästa, behöriga bolag utan total vid bortfall', async () => {
++    db.actors.mockResolvedValueOnce([actor('a')]).mockRejectedValueOnce(failed)
++    const html = renderToStaticMarkup(await page())
++    expect(html).toContain('Bolag-a')
++    expect(html).toContain('aktörstester kunde inte läsas')
++    expect(html).not.toMatch(/Fullständig statistik|Bolag-b|internal_query_detail/)
++    expect(db.actors.mock.calls).toEqual(['a', 'b'].map(id => [{ scope: 'whitelabel', whiteLabelPlatformId: id }]))
++  })
++  it(page.name + ' stoppar vid okänt eller felaktigt mandat', async () => {
++    db.grants.mockRejectedValueOnce(failed).mockResolvedValueOnce([''])
++    await expect(page()).rejects.toThrow(failed)
++    await expect(page()).rejects.toThrow('actor_platform_scope_missing')
++    expect(db.actors).not.toHaveBeenCalled()
++    await expect(page()).rejects.toThrow('actor_platform_scope_mismatch')
++  })
++}
++
++it('stoppar varje sida före läsning om behörighet inte kan bekräftas', async () => {
++  db.guard.mockRejectedValue(failed)
++  for (const page of [platform, actors, whiteLabel, tenantActors, route]) await expect(page()).rejects.toThrow(failed)
++  for (const read of [db.actors, db.grants, db.overview, db.company, db.runs, db.setup]) expect(read).not.toHaveBeenCalled()
++})
++
++it('visar historikfel separat från tom historik', async () => {
++  db.runs.mockRejectedValueOnce(failed).mockResolvedValueOnce({ data: [], error: failed }).mockResolvedValueOnce({ data: null })
++  for (let i = 0; i < 3; i++) {
++    const html = await route()
++    expect(html).toContain('Tidigare åtgärder kunde inte läsas')
++    expect(html).not.toMatch(/Ingen production route|internal_query_detail/)
++  }
++  expect(await route()).toContain('Ingen production route har skapats ännu')
++})
++
++it('utan läsbart beslutsunderlag döljs formuläret medan historiken finns kvar', async () => {
++  db.setup.mockRejectedValueOnce(failed).mockResolvedValueOnce(null)
++    .mockResolvedValueOnce({ companyId: 'a', readErrors: ['routes'] })
++  for (let i = 0; i < 3; i++) {
++    const html = await route()
++    expect(html).toContain('Bolagets driftuppgifter kunde inte läsas')
++    expect(html).toContain('Senaste åtgärder')
++    expect(html).not.toMatch(/<form|internal_query_detail/)
++  }
++  expect(await route()).toContain('Skapa valda production routes')
++})
++
++it('stänger hela guiden vid fel bolag eller okänd bolagsidentitet', async () => {
++  db.company.mockResolvedValueOnce({ error: failed }).mockResolvedValueOnce({ data: { id: 'b' } })
++  await expect(route()).rejects.toThrow(failed)
++  await expect(route()).rejects.toThrow('route_wizard_company_mismatch')
++  db.setup.mockResolvedValueOnce({ companyId: 'b' })
++  await expect(route()).rejects.toThrow('route_wizard_company_mismatch')
++})
+diff --git a/app/admin/platform/actor-testing/page.tsx b/app/admin/platform/actor-testing/page.tsx
+index ca6a8b9e0b9def4ae72c2cf08a94c50f6653187d..796fe4d55036f015e9b8ad8b26e0015fdbb53492 100644
+--- a/app/admin/platform/actor-testing/page.tsx
++++ b/app/admin/platform/actor-testing/page.tsx
+@@ -1,14 +1,13 @@
+ import Link from 'next/link'
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+-import { listActorTestingSummaries } from '@/lib/ediel/actorTesting'
+-import { ActorTestingCompanyTable, ActorTestingStats } from '@/components/admin/ediel/ActorTestingViews'
++import { ActorOverview, readActorOverview } from '@/components/admin/ediel/ActorOverview'
+ 
+ export const dynamic = 'force-dynamic'
+ 
+ export default async function PlatformActorTestingPage() {
+   const admin = await requirePlatformAdminAccess()
+-  const summaries = await listActorTestingSummaries({ scope: 'platform' })
++  const summaries = await readActorOverview({ platform: true })
+ 
+   return (
+     <div className="min-h-screen">
+@@ -24,8 +23,7 @@ export default async function PlatformActorTestingPage() {
+           <Link href="/admin/platform/usage" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Usage-statistik</Link>
+           <Link href="/admin/platform/go-live" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Produktionssättning</Link>
+         </div>
+-        <ActorTestingStats summaries={summaries} />
+-        <ActorTestingCompanyTable summaries={summaries} basePath="/admin/platform/actor-testing" />
++        <ActorOverview result={summaries} basePath="/admin/platform/actor-testing" />
+       </div>
+     </div>
+   )
+diff --git a/app/admin/platform/go-live/[companyId]/route-wizard/page.tsx b/app/admin/platform/go-live/[companyId]/route-wizard/page.tsx
+index ecbe2e49e549516cc71918567e87bca4e3a435d6..298aa934d3301344dd9b4d8a48c1d295fb5e6e2c 100644
+--- a/app/admin/platform/go-live/[companyId]/route-wizard/page.tsx
++++ b/app/admin/platform/go-live/[companyId]/route-wizard/page.tsx
+@@ -67,7 +67,7 @@ function InfoCard({
+ }
+ 
+ 
+-async function loadRouteWizardRuns(companyId: string): Promise<RouteRunRow[]> {
++async function loadRouteWizardRuns(companyId: string): Promise<RouteRunRow[] | null> {
+   try {
+     const { data, error } = await supabaseService
+       .from("production_route_wizard_runs")
+@@ -75,14 +75,10 @@ async function loadRouteWizardRuns(companyId: string): Promise<RouteRunRow[]> {
+       .eq("company_id", companyId)
+       .order("created_at", { ascending: false })
+       .limit(8);
+-    if (error) {
+-      console.warn("production route wizard runs could not be loaded", error);
+-      return [];
+-    }
+-    return (Array.isArray(data) ? data : []) as RouteRunRow[];
+-  } catch (error) {
+-    console.warn("production route wizard runs could not be loaded", error);
+-    return [];
++    if (error || !Array.isArray(data)) return null;
++    return data as RouteRunRow[];
++  } catch {
++    return null;
+   }
+ }
+ 
+@@ -125,7 +121,7 @@ export default async function ProductionRouteWizardPage({
+         .select("id,name")
+         .eq("id", companyId)
+         .maybeSingle(),
+-      getCompanyGoLiveSetupSummary(companyId),
++      getCompanyGoLiveSetupSummary(companyId).catch(() => null),
+       loadRouteWizardRuns(companyId),
+     ]);
+ 
+@@ -133,6 +129,10 @@ export default async function ProductionRouteWizardPage({
+   if (!company) return <div className="p-8">Bolaget hittades inte.</div>;
+ 
+   const row = company as CompanyRow;
++  if (row.id !== companyId || (setupSummary && setupSummary.companyId !== companyId)) {
++    throw new Error("route_wizard_company_mismatch");
++  }
++  const setupReadable = setupSummary && !setupSummary.readErrors?.length;
+   const edielId = setupSummary?.edielId ?? "Saknas";
+   const senderSubAddress =
+     setupSummary?.senderSubAddress ?? "Ingen standard-subadress";
+@@ -177,150 +177,158 @@ export default async function ProductionRouteWizardPage({
+         ) : null}
+ 
+         <section className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
+-          <form
+-            action={createProductionRouteFromWizardAction}
+-            className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"
+-          >
+-            <input type="hidden" name="company_id" value={companyId} />
+-            <input
+-              type="hidden"
+-              name="receiver_source"
+-              value="selected_metering_point_grid_owner"
+-            />
+-            <input
+-              type="hidden"
+-              name="dynamic_receiver_strategy"
+-              value="resolve_from_selected_metering_point_grid_owner"
+-            />
+-
+-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-700">
+-              Produktionsflöden
+-            </p>
+-            <h2 className="mt-2 text-2xl font-black text-slate-950">
+-              Skapa PRODAT och UTILTS för production
+-            </h2>
+-            <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-700">
+-              Superadmin ska inte skriva receiver, SMTP, Application Reference
+-              eller EDIFACT-version i normal go-live. Systemet använder bolagets
+-              Ediel-ID, Gridex transport och verifierad nätägare när
+-              kundprocessen startar.
++          {!setupReadable ? (
++            <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
++              Bolagets driftuppgifter kunde inte läsas. Det går inte att skapa rutter just nu.
+             </p>
+-
+-            <div className="mt-6 grid gap-4 md:grid-cols-2">
+-              <CurrentFlowCard
+-                label="Marknadsprocesser"
+-                ready={Boolean(setupSummary?.hasProdatRoute)}
+-                description="PRODAT används för leverantörsbyte, ånger, tillstånd och andra marknadsprocesser."
+-              />
+-              <CurrentFlowCard
+-                label="Mätvärden"
+-                ready={Boolean(setupSummary?.hasUtiltsRoute)}
+-                description="UTILTS används för mätvärden, tidsserier och UTILTS_ERR-flöden."
+-              />
+-              <InfoCard
+-                label="Bolagets Ediel-ID"
+-                value={edielId}
+-                hint="Hämtas från production actor settings. Ändra i bolagskortet, inte i routen."
+-                tone={setupSummary?.edielId ? "green" : "amber"}
++          ) : (
++            <form
++              action={createProductionRouteFromWizardAction}
++              className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"
++            >
++              <input type="hidden" name="company_id" value={companyId} />
++              <input
++                type="hidden"
++                name="receiver_source"
++                value="selected_metering_point_grid_owner"
+               />
+-              <InfoCard
+-                label="BRP"
+-                value={setupSummary?.brpEdielId ?? "Saknas"}
+-                hint="Hämtas från production BRP-inställning."
+-                tone={setupSummary?.hasBrp ? "green" : "amber"}
++              <input
++                type="hidden"
++                name="dynamic_receiver_strategy"
++                value="resolve_from_selected_metering_point_grid_owner"
+               />
+-              <InfoCard
+-                label="Sender subadress"
+-                value={senderSubAddress}
+-                hint="Används bara om den är registrerad eller route kräver den."
+-              />
+-              <InfoCard
+-                label="Transport"
+-                value={transportLabel}
+-                hint="Mailboxen är transportkanal, inte tenant-identitet."
+-                tone={setupSummary?.hasSharedMailbox ? "green" : "amber"}
+-              />
+-            </div>
+-
+-            <div className="mt-6 grid gap-3 md:grid-cols-2">
+-              <label className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
+-                <input
+-                  type="checkbox"
+-                  name="message_family"
+-                  value="PRODAT"
+-                  defaultChecked={!setupSummary?.hasProdatRoute}
+-                  className="mr-2 align-middle"
+-                />
+-                <span className="font-black">PRODAT</span>
+-                <p className="mt-2 text-xs leading-5 text-emerald-900">
+-                  Skapar/ersätter production route för marknadsprocesser. Ska
+-                  normalt finnas innan bolaget går live.
+-                </p>
+-              </label>
+-              <label className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">
+-                <input
+-                  type="checkbox"
+-                  name="message_family"
+-                  value="UTILTS"
+-                  defaultChecked={!setupSummary?.hasUtiltsRoute}
+-                  className="mr-2 align-middle"
+-                />
+-                <span className="font-black">UTILTS</span>
+-                <p className="mt-2 text-xs leading-5 text-sky-900">
+-                  Skapar/ersätter production route för mätvärden. Om den saknas
+-                  ska readiness visa att mätvärdesflöden inte är aktiva.
+-                </p>
+-              </label>
+-            </div>
+ 
+-            <div className="mt-5 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
+-              <div className="font-bold">
+-                Inga fasta receivers i normal production
+-              </div>
+-              <p className="mt-1 leading-6">
+-                Fast receiver, test-BRP och Edielportal-data hör hemma i Tester
+-                & certifiering eller avancerad teknisk override. I live-flödet
+-                löser systemet mottagaren från kundens nätägare och skickar via
+-                Gridex transport.
++              <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-700">
++                Produktionsflöden
++              </p>
++              <h2 className="mt-2 text-2xl font-black text-slate-950">
++                Skapa PRODAT och UTILTS för production
++              </h2>
++              <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-700">
++                Superadmin ska inte skriva receiver, SMTP, Application Reference
++                eller EDIFACT-version i normal go-live. Systemet använder bolagets
++                Ediel-ID, Gridex transport och verifierad nätägare när
++                kundprocessen startar.
+               </p>
+-            </div>
+ 
+-            <details className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+-              <summary className="cursor-pointer font-bold text-slate-950">
+-                Visa tekniska detaljer
+-              </summary>
+-              <div className="mt-4 grid gap-3 md:grid-cols-2">
+-                <InfoCard label="PRODAT Application Reference" value="PRODAT" />
+-                <InfoCard label="UTILTS Application Reference" value="UTILTS" />
++              <div className="mt-6 grid gap-4 md:grid-cols-2">
++                <CurrentFlowCard
++                  label="Marknadsprocesser"
++                  ready={Boolean(setupSummary?.hasProdatRoute)}
++                  description="PRODAT används för leverantörsbyte, ånger, tillstånd och andra marknadsprocesser."
++                />
++                <CurrentFlowCard
++                  label="Mätvärden"
++                  ready={Boolean(setupSummary?.hasUtiltsRoute)}
++                  description="UTILTS används för mätvärden, tidsserier och UTILTS_ERR-flöden."
++                />
++                <InfoCard
++                  label="Bolagets Ediel-ID"
++                  value={edielId}
++                  hint="Hämtas från production actor settings. Ändra i bolagskortet, inte i routen."
++                  tone={setupSummary?.edielId ? "green" : "amber"}
++                />
+                 <InfoCard
+-                  label="Receiver strategy"
+-                  value="resolve_from_selected_metering_point_grid_owner"
++                  label="BRP"
++                  value={setupSummary?.brpEdielId ?? "Saknas"}
++                  hint="Hämtas från production BRP-inställning."
++                  tone={setupSummary?.hasBrp ? "green" : "amber"}
+                 />
+-                <InfoCard label="PRODAT säkerhet" value="S/MIME + TLS" />
+-                <InfoCard label="UTILTS säkerhet" value="TLS" />
+                 <InfoCard
+-                  label="Production send"
+-                  value="Kräver readiness och dry run"
++                  label="Sender subadress"
++                  value={senderSubAddress}
++                  hint="Används bara om den är registrerad eller route kräver den."
+                 />
++                <InfoCard
++                  label="Transport"
++                  value={transportLabel}
++                  hint="Mailboxen är transportkanal, inte tenant-identitet."
++                  tone={setupSummary?.hasSharedMailbox ? "green" : "amber"}
++                />
++              </div>
++
++              <div className="mt-6 grid gap-3 md:grid-cols-2">
++                <label className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
++                  <input
++                    type="checkbox"
++                    name="message_family"
++                    value="PRODAT"
++                    defaultChecked={!setupSummary?.hasProdatRoute}
++                    className="mr-2 align-middle"
++                  />
++                  <span className="font-black">PRODAT</span>
++                  <p className="mt-2 text-xs leading-5 text-emerald-900">
++                    Skapar/ersätter production route för marknadsprocesser. Ska
++                    normalt finnas innan bolaget går live.
++                  </p>
++                </label>
++                <label className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">
++                  <input
++                    type="checkbox"
++                    name="message_family"
++                    value="UTILTS"
++                    defaultChecked={!setupSummary?.hasUtiltsRoute}
++                    className="mr-2 align-middle"
++                  />
++                  <span className="font-black">UTILTS</span>
++                  <p className="mt-2 text-xs leading-5 text-sky-900">
++                    Skapar/ersätter production route för mätvärden. Om den saknas
++                    ska readiness visa att mätvärdesflöden inte är aktiva.
++                  </p>
++                </label>
+               </div>
+-            </details>
+ 
+-            <button className="mt-6 rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-800">
+-              Skapa valda production routes
+-            </button>
+-          </form>
++              <div className="mt-5 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
++                <div className="font-bold">
++                  Inga fasta receivers i normal production
++                </div>
++                <p className="mt-1 leading-6">
++                  Fast receiver, test-BRP och Edielportal-data hör hemma i Tester
++                  & certifiering eller avancerad teknisk override. I live-flödet
++                  löser systemet mottagaren från kundens nätägare och skickar via
++                  Gridex transport.
++                </p>
++              </div>
++
++              <details className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
++                <summary className="cursor-pointer font-bold text-slate-950">
++                  Visa tekniska detaljer
++                </summary>
++                <div className="mt-4 grid gap-3 md:grid-cols-2">
++                  <InfoCard label="PRODAT Application Reference" value="PRODAT" />
++                  <InfoCard label="UTILTS Application Reference" value="UTILTS" />
++                  <InfoCard
++                    label="Receiver strategy"
++                    value="resolve_from_selected_metering_point_grid_owner"
++                  />
++                  <InfoCard label="PRODAT säkerhet" value="S/MIME + TLS" />
++                  <InfoCard label="UTILTS säkerhet" value="TLS" />
++                  <InfoCard
++                    label="Production send"
++                    value="Kräver readiness och dry run"
++                  />
++                </div>
++              </details>
++
++              <button className="mt-6 rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-800">
++                Skapa valda production routes
++              </button>
++            </form>
++          )}
+ 
+           <aside className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+             <h2 className="text-lg font-bold text-slate-950">
+               Senaste åtgärder
+             </h2>
+             <div className="mt-4 space-y-3">
+-              {(routeRuns ?? []).length === 0 ? (
++              {routeRuns === null ? (
++                <p role="alert">Tidigare åtgärder kunde inte läsas.</p>
++              ) : routeRuns.length === 0 ? (
+                 <p className="text-sm text-slate-600">
+                   Ingen production route har skapats ännu.
+                 </p>
+               ) : (
+-                ((routeRuns ?? []) as RouteRunRow[]).map((run) => (
++                routeRuns.map((run) => (
+                   <article
+                     key={run.id}
+                     className="rounded-2xl border border-slate-200 p-4 text-sm"
+diff --git a/app/admin/platform/go-live/page.tsx b/app/admin/platform/go-live/page.tsx
+index a0dac0df83bc8544419157d9b2ec6cb086d86191..ca954b228a012a79749c440bb8447964e9b3339f 100644
+--- a/app/admin/platform/go-live/page.tsx
++++ b/app/admin/platform/go-live/page.tsx
+@@ -1,7 +1,6 @@
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+-import { listActorTestingSummaries } from '@/lib/ediel/actorTesting'
+-import { ActorTestingCompanyTable, ActorTestingStats } from '@/components/admin/ediel/ActorTestingViews'
++import { ActorOverview, readActorOverview } from '@/components/admin/ediel/ActorOverview'
+ import { listPlatformGoLiveSetupSummaries } from '@/lib/ediel/platformGoLive'
+ import { GoLiveSetupOverview } from '@/components/admin/ediel/GoLiveSetupViews'
+ 
+@@ -10,8 +9,8 @@ export const dynamic = 'force-dynamic'
+ export default async function PlatformGoLivePage() {
+   const admin = await requirePlatformAdminAccess()
+   const [summaries, goLiveSummaries] = await Promise.all([
+-    listActorTestingSummaries({ scope: 'platform' }),
+-    listPlatformGoLiveSetupSummaries(),
++    readActorOverview({ platform: true }),
++    listPlatformGoLiveSetupSummaries().catch(() => null),
+   ])
+ 
+   return (
+@@ -23,9 +22,12 @@ export default async function PlatformGoLivePage() {
+         workspaceMode="platform"
+       />
+       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
+-        <GoLiveSetupOverview summaries={goLiveSummaries} />
+-        <ActorTestingStats summaries={summaries} />
+-        <ActorTestingCompanyTable summaries={summaries} basePath="/admin/platform/go-live" />
++        {goLiveSummaries ? <GoLiveSetupOverview summaries={goLiveSummaries} /> : (
++          <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
++            Uppgifterna om driftstart kunde inte läsas. Försök igen innan du fortsätter.
++          </p>
++        )}
++        <ActorOverview result={summaries} basePath="/admin/platform/go-live" />
+       </div>
+     </div>
+   )
+diff --git a/app/admin/whitelabel/actor-testing/page.tsx b/app/admin/whitelabel/actor-testing/page.tsx
+index a6e2804a4799369110632717a5b1c45cd9c9fcdd..cfd1e878f8d5a8acbbe93651740d850697012262 100644
+--- a/app/admin/whitelabel/actor-testing/page.tsx
++++ b/app/admin/whitelabel/actor-testing/page.tsx
+@@ -1,23 +1,20 @@
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requireAdminPageAccess } from '@/lib/admin/guards'
+-import { listActorTestingSummaries, listWhiteLabelPlatformIdsForUser } from '@/lib/ediel/actorTesting'
+-import { ActorTestingCompanyTable, ActorTestingStats } from '@/components/admin/ediel/ActorTestingViews'
++import { listWhiteLabelPlatformIdsForUser } from '@/lib/ediel/actorTesting'
++import { ActorOverview, readActorOverview } from '@/components/admin/ediel/ActorOverview'
+ 
+ export const dynamic = 'force-dynamic'
+ 
+ export default async function WhiteLabelActorTestingPage() {
+   const admin = await requireAdminPageAccess({ anyOf: ['whitelabel.read'] })
+   const platformIds = await listWhiteLabelPlatformIdsForUser(admin.userId)
+-  const summaries = platformIds.length === 0
+-    ? []
+-    : (await Promise.all(platformIds.map((whiteLabelPlatformId) => listActorTestingSummaries({ scope: 'whitelabel', whiteLabelPlatformId })))).flat()
++  const summaries = await readActorOverview({ platformIds })
+ 
+   return (
+     <div className="min-h-screen">
+       <AdminHeader title="Aktörstester" subtitle="White-label-vy. Här visas bara bolag inom din egen white-label-plattform." userEmail={admin.email} workspaceName="Min plattform" />
+       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
+-        <ActorTestingStats summaries={summaries} />
+-        <ActorTestingCompanyTable summaries={summaries} basePath="/admin/whitelabel/actor-testing" />
++        <ActorOverview result={summaries} basePath="/admin/whitelabel/actor-testing" />
+       </div>
+     </div>
+   )
+diff --git a/app/admin/whitelabel/go-live/page.tsx b/app/admin/whitelabel/go-live/page.tsx
+index 68596164c624e4e7abdada92b958c91cbf4a3606..f214b4308cc69ef438bcab3fb2e01e62690bd206 100644
+--- a/app/admin/whitelabel/go-live/page.tsx
++++ b/app/admin/whitelabel/go-live/page.tsx
+@@ -1,23 +1,20 @@
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requireAdminPageAccess } from '@/lib/admin/guards'
+-import { listActorTestingSummaries, listWhiteLabelPlatformIdsForUser } from '@/lib/ediel/actorTesting'
+-import { ActorTestingCompanyTable, ActorTestingStats } from '@/components/admin/ediel/ActorTestingViews'
++import { listWhiteLabelPlatformIdsForUser } from '@/lib/ediel/actorTesting'
++import { ActorOverview, readActorOverview } from '@/components/admin/ediel/ActorOverview'
+ 
+ export const dynamic = 'force-dynamic'
+ 
+ export default async function WhiteLabelGoLivePage() {
+   const admin = await requireAdminPageAccess({ anyOf: ['whitelabel.read'] })
+   const platformIds = await listWhiteLabelPlatformIdsForUser(admin.userId)
+-  const summaries = platformIds.length === 0
+-    ? []
+-    : (await Promise.all(platformIds.map((whiteLabelPlatformId) => listActorTestingSummaries({ scope: 'whitelabel', whiteLabelPlatformId })))).flat()
++  const summaries = await readActorOverview({ platformIds })
+ 
+   return (
+     <div className="min-h-screen">
+       <AdminHeader title="Driftstart" subtitle="White-label-vy för go-live-status. Slutlig live-aktivering görs av superadmin." userEmail={admin.email} workspaceName="Min plattform" />
+       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
+-        <ActorTestingStats summaries={summaries} />
+-        <ActorTestingCompanyTable summaries={summaries} basePath="/admin/whitelabel/actor-testing" />
++        <ActorOverview result={summaries} basePath="/admin/whitelabel/actor-testing" />
+       </div>
+     </div>
+   )
+diff --git a/components/admin/ediel/ActorOverview.tsx b/components/admin/ediel/ActorOverview.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..d8b36db16eed6d734ac8d54174c2902d916f4a48
+--- /dev/null
++++ b/components/admin/ediel/ActorOverview.tsx
+@@ -0,0 +1,39 @@
++import { ActorTestingCompanyTable, ActorTestingStats } from '@/components/admin/ediel/ActorTestingViews'
++import { listActorTestingSummaries, type ActorTestingSummary } from '@/lib/ediel/actorTesting'
++
++// Only called after the page guard and, for white-label users, the membership
++// lookup. Never substitute platform scope for a missing membership.
++export async function readActorOverview(scope: { platformIds: string[] } | { platform: true }) {
++  if ('platform' in scope) {
++    const rows = await listActorTestingSummaries({ scope: 'platform' }).catch(() => null)
++    return { rows: rows ?? [], complete: Array.isArray(rows) }
++  }
++  const ids = [...new Set(scope.platformIds)]
++  if (ids.some(id => !id?.trim())) throw new Error('actor_platform_scope_missing')
++  const groups = await Promise.all(ids.map(async whiteLabelPlatformId => {
++    const rows = await listActorTestingSummaries({ scope: 'whitelabel', whiteLabelPlatformId }).catch(() => null)
++    if (rows?.some(row => row.company.white_label_platform_id !== whiteLabelPlatformId)) {
++      throw new Error('actor_platform_scope_mismatch')
++    }
++    return rows
++  }))
++  return { rows: groups.flatMap(group => group ?? []), complete: groups.every(Array.isArray) }
++}
++
++export function ActorOverview({ result, basePath }: {
++  result: { rows: ActorTestingSummary[]; complete: boolean }
++  basePath: string
++}) {
++  return (
++    <>
++      {result.complete ? <ActorTestingStats summaries={result.rows} /> : (
++        <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
++          Alla aktörstester kunde inte läsas. Totalsiffrorna visas först när alla bolag har kontrollerats.
++        </p>
++      )}
++      {result.complete || result.rows.length > 0
++        ? <ActorTestingCompanyTable summaries={result.rows} basePath={basePath} />
++        : null}
++    </>
++  )
++}

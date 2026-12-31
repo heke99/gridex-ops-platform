@@ -1,0 +1,425 @@
+diff --git a/__tests__/actor-testing-read-failures.test.ts b/__tests__/actor-testing-read-failures.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..15d6f28d7f237b8bf67ba1998d9435826a393347
+--- /dev/null
++++ b/__tests__/actor-testing-read-failures.test.ts
+@@ -0,0 +1,153 @@
++import { createElement } from 'react'
++import { renderToStaticMarkup } from 'react-dom/server'
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++import Status from '@/app/admin/company-actor-status/page'
++import Testing from '@/app/admin/platform/actor-testing/[companyId]/page'
++import Evidence from '@/app/admin/platform/actor-testing/[companyId]/evidence/page'
++import Partner from '@/app/admin/whitelabel/actor-testing/[companyId]/page'
++import Invoice from '@/app/admin/ediel/test-center/invoice-test/page'
++
++const io = vi.hoisted(() => ({
++  guard: vi.fn(), summary: vi.fn(), member: vi.fn(), canWrite: vi.fn(), edifact: vi.fn(),
++  rows: vi.fn(), select: vi.fn(), action: vi.fn(), network: vi.fn(() => { throw Error('network') }),
++}))
++vi.mock('@/lib/admin/guards', () => ({
++  requireAdminPageAccess: io.guard, requirePlatformAdminAccess: io.guard, isPlatformAdminContext: () => true,
++}))
++vi.mock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: async () => ({ companyId: 'a' }) }))
++vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentAdminAction: io.canWrite }))
++vi.mock('@/lib/ediel/actionAccess', () => ({ EDIEL_PERMISSION_KEYS: {} }))
++vi.mock('@/lib/ediel/actorTesting', () => ({
++  getActorTestingSummary: io.summary, userCanManageActorTestingForCompany: io.member, ACTOR_TEST_CASES: [],
++}))
++vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
++vi.mock('@/components/admin/ediel/ActorTestingViews', () => ({
++  ActorCompanyIdentityCard: () => 'Aktörskort', ActorProfileGuide: () => null, ActorTestPackageCards: () => null,
++  GoLiveChecklist: () => 'Beslutsunderlag', EvidencePackage: () => null,
++}))
++vi.mock('@/app/admin/ediel/test-center/invoice-test/InvoiceTestCustomerForm', () => ({
++  default: () => createElement('form', null, 'Testkundsformulär'),
++}))
++vi.mock('@/app/admin/ediel/test-center/invoice-test/actions', () => ({
++  archiveInvoiceTestCustomerAction: io.action, importInvoiceTestEdifactAction: io.action,
++  rerunInvoiceTestMessageAction: io.action, resetInvoiceTestCustomerAction: io.action,
++  sendInvoiceTestToProviderAction: io.action,
++}))
++vi.mock('@/lib/ediel/testing/invoiceTestEdifactMaterialization', () => ({ loadInvoiceTestEdifactSummary: io.edifact }))
++vi.mock('@/lib/supabase/service', () => ({
++  supabaseService: { from(table: string) {
++    const query = Object.assign(Promise.resolve(io.rows(table)), {
++      select: (columns: string, opts?: unknown) => { io.select(table, columns, opts); return query },
++      eq: () => query, in: () => query, is: () => query, order: () => query, limit: () => query,
++    })
++    return query
++  } },
++}))
++
++const price = { id: 'line', company_id: 'a', pricing_run_id: 'run', description: 'Provpris' }
++const owner = { company_id: 'a', customer_id: 'customer' }
++const tables: Record<string, unknown[]> = {
++  companies: [{ id: 'a', name: 'Provbolag' }],
++  customers: [{ id: 'customer', company_id: 'a', source: 'invoice_test_center', is_test_data: true,
++    metadata: { test_center: { kind: 'invoice_test_customer' } } }],
++  billing_provider_connections: [{ company_id: 'a', status: 'active', provider: 'capway_aptic', environment: 'test' }],
++  invoice_export_items: [{ ...owner, id: 'item', status: 'pending', environment: 'test', provider: 'capway_aptic', pricing_run_id: 'run' }],
++  customer_invoices: [{ ...owner, id: 'invoice', invoice_export_item_id: 'item' }],
++  pricing_preview_lines: [price],
++}
++const failure = new Error('internt_läsfel')
++const denied = { status: 403, error: { message: 'internt_läsfel' } }
++const params = Promise.resolve({ companyId: 'a' })
++const pages = [
++  () => Status({}), () => Testing({ params }), () => Evidence({ params }), () => Partner({ params }),
++]
++const invoice = () => Invoice({ searchParams: Promise.resolve({ companyId: 'a', customerId: 'customer' }) })
++const ready = (table: string) => ({ data: tables[table] ?? [], error: null, count: tables[table]?.length ?? 0 })
++const override = (table: string, response: unknown) => io.rows.mockImplementation(key => key === table ? response : ready(key))
++
++beforeEach(() => {
++  vi.resetAllMocks()
++  vi.stubGlobal('fetch', io.network)
++  io.guard.mockResolvedValue({ userId: 'user' })
++  io.member.mockResolvedValue(true)
++  io.summary.mockResolvedValue({ company: { id: 'a', name: 'Provbolag' }, results: [] })
++  io.rows.mockImplementation(ready)
++  io.edifact.mockResolvedValue(null)
++})
++afterEach(() => {
++  vi.unstubAllGlobals()
++  expect(io.network).not.toHaveBeenCalled()
++  expect(io.action).not.toHaveBeenCalled()
++})
++
++it('visar beslut och export först efter strikt läsning av rätt bolag', async () => {
++  for (const page of pages) {
++    expect(renderToStaticMarkup(await page())).toMatch(/Beslutsunderlag|Ladda ner PDF/)
++    expect(io.summary).toHaveBeenLastCalledWith('a', { strict: true })
++  }
++})
++it('skiljer läsfel från tomt svar och döljer besluten', async () => {
++  for (const page of pages) {
++    io.summary.mockRejectedValueOnce(failure).mockResolvedValueOnce(null)
++    const html = renderToStaticMarkup(await page())
++    expect(html).toContain('kunde inte läsas')
++    expect(html).not.toMatch(/internt_läsfel|Beslutsunderlag|Aktörskort|Ladda ner PDF|hittades inte/)
++    expect(renderToStaticMarkup(await page())).toMatch(/hittades inte|saknar aktiv bolagskoppling/)
++  }
++  expect(io.canWrite).not.toHaveBeenCalled()
++})
++it('läser inga uppgifter om behörighet eller plattformsmandat saknas', async () => {
++  io.member.mockResolvedValueOnce(false)
++  expect(renderToStaticMarkup(await Partner({ params }))).toContain('utanför')
++  io.guard.mockRejectedValue(denied)
++  for (const page of [...pages, invoice]) await expect(page()).rejects.toBe(denied)
++  expect(io.summary).not.toHaveBeenCalled()
++  expect(io.rows).not.toHaveBeenCalled()
++})
++it('avbryter även vid sent nekad läsning och vid annat bolag', async () => {
++  for (const page of pages) {
++    io.summary.mockRejectedValueOnce(denied).mockResolvedValueOnce({ company: { id: 'b' } })
++    await expect(page()).rejects.toBe(denied)
++    await expect(page()).rejects.toThrow('actor_company_scope_mismatch')
++    io.summary.mockRejectedValueOnce(new Error('actor_company_scope_mismatch'))
++    await expect(page()).rejects.toThrow('actor_company_scope_mismatch')
++  }
++  expect(io.canWrite).not.toHaveBeenCalled()
++})
++
++it('visar fakturan och testknappen för rätt kund, faktura och kontrollerade priser', async () => {
++  const html = renderToStaticMarkup(await invoice())
++  expect(io.select).toHaveBeenCalledWith('pricing_preview_lines', expect.any(String), { count: 'exact' })
++  expect(html).toContain('Provpris')
++  expect(html).toContain('Skapa testfaktura hos Capway')
++})
++it('skiljer tom prislista från trasigt svar och spärrar testknappen i båda fallen', async () => {
++  override('pricing_preview_lines', { data: [], count: 0, error: null })
++  const html = renderToStaticMarkup(await invoice())
++  expect(html).toContain('Fakturarader saknas')
++  expect(html).toContain('Testkundsformulär')
++  expect(html).not.toContain('Skapa testfaktura hos Capway')
++})
++it.each(['companies', 'customers', 'billing_provider_connections', 'metering_points', 'ediel_messages',
++  'invoice_export_items', 'customer_invoices', 'pricing_preview_lines', 'canonical_internal_contract_offers_v'])(
++  'visar varken interna fel eller aktiva formulär när %s är oläsbar', async table => {
++    override(table, { ...ready(table), error: failure })
++    const html = renderToStaticMarkup(await invoice())
++    expect(html).toContain('kunde inte läsas')
++    expect(html).not.toMatch(/internt_läsfel|<form|<button|Skapa testfaktura|Provpris/)
++  })
++it('stoppar ofullständigt prisunderlag och uteblivet svar från EDIFACT', async () => {
++  for (const data of [{ data: null, count: 0 }, { data: [price], count: 2 }, { data: [price], count: null }]) {
++    override('pricing_preview_lines', { ...data, error: null })
++    expect(renderToStaticMarkup(await invoice())).not.toContain('<form')
++  }
++  io.rows.mockImplementation(ready)
++  io.edifact.mockRejectedValueOnce(failure)
++  expect(renderToStaticMarkup(await invoice())).not.toMatch(/<form|internt_läsfel|Väntar på EDIFACT/)
++})
++it('avbryter vid nekad åtkomst eller främmande bolag i prisunderlaget', async () => {
++  override('pricing_preview_lines', denied)
++  await expect(invoice()).rejects.toBe(denied)
++  override('pricing_preview_lines', { data: [{ ...price, company_id: 'b' }], count: 1, error: null })
++  await expect(invoice()).rejects.toThrow('actor_company_scope_mismatch')
++})
+diff --git a/app/admin/company-actor-status/page.tsx b/app/admin/company-actor-status/page.tsx
+index 608e76fbd2540bd2fc7fed914ebd91c2ce9d6fd3..425806afb368ea3865e4796f91c0864acda1e736 100644
+--- a/app/admin/company-actor-status/page.tsx
++++ b/app/admin/company-actor-status/page.tsx
+@@ -1,3 +1,4 @@
++import { handleOverviewReadError } from '@/components/admin/ediel/ActorOverview'
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { redirect } from 'next/navigation'
+ import { isPlatformAdminContext, requireAdminPageAccess } from '@/lib/admin/guards'
+@@ -20,7 +21,15 @@ export default async function CompanyActorStatusPage({
+     redirect('/admin')
+   }
+   const scope = await getOperationalCompanyScope(admin.userId)
+-  const summary = scope.companyId ? await getActorTestingSummary(scope.companyId) : null
++  const summary = scope.companyId ? await getActorTestingSummary(scope.companyId, { strict: true }).catch(error => {
++    if (error instanceof Error && error.message === 'actor_company_scope_mismatch') throw error
++    handleOverviewReadError(error)
++    return undefined
++  }) : null
++  if (summary === undefined) {
++    return <p role="alert" className="p-8">Aktörstesterna kunde inte läsas. Läs in sidan igen.</p>
++  }
++  if (summary && summary.company.id !== scope.companyId) throw new Error('actor_company_scope_mismatch')
+ 
+   return (
+     <div className="min-h-screen">
+diff --git a/app/admin/ediel/test-center/invoice-test/page.tsx b/app/admin/ediel/test-center/invoice-test/page.tsx
+index 9453e999639b8863ead34777c5d97ae0155d7251..c4afdb24391c7fdd8b16f269cb98a595a7f4eb25 100644
+--- a/app/admin/ediel/test-center/invoice-test/page.tsx
++++ b/app/admin/ediel/test-center/invoice-test/page.tsx
+@@ -1,3 +1,4 @@
++import { handleOverviewReadError } from '@/components/admin/ediel/ActorOverview'
+ import Link from 'next/link'
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+@@ -57,10 +58,21 @@ function json(value: unknown) {
+   }
+ }
+ 
++function workspaceUnavailable(error: unknown) {
++  if (error instanceof Error && error.message === 'actor_company_scope_mismatch') throw error
++  handleOverviewReadError(error)
++  return <p role="alert" className="p-8">Underlaget för fakturatestet kunde inte läsas. Läs in sidan igen innan du fortsätter.</p>
++}
++
+ export default async function InvoiceTestCenterPage({ searchParams }: PageProps) {
+   const context = await requirePlatformAdminAccess()
+   const params = await searchParams
+-  const workspace = await loadInvoiceTestCenterWorkspace()
++  let workspace
++  try {
++    workspace = await loadInvoiceTestCenterWorkspace()
++  } catch (error) {
++    return workspaceUnavailable(error)
++  }
+   const companies = workspace.companies as Row[]
+   const offers = workspace.offers as Row[]
+   const customers = workspace.customers as Row[]
+@@ -101,8 +113,8 @@ export default async function InvoiceTestCenterPage({ searchParams }: PageProps)
+   if (selectedCompanyId && selectedCustomerId) {
+     try {
+       edifactSummary = await loadInvoiceTestEdifactSummary({ companyId: selectedCompanyId, customerId: selectedCustomerId })
+-    } catch {
+-      edifactSummary = null
++    } catch (error) {
++      return workspaceUnavailable(error)
+     }
+   }
+   const imported = objectValue(edifactSummary?.imported)
+@@ -135,12 +147,6 @@ export default async function InvoiceTestCenterPage({ searchParams }: PageProps)
+           </section>
+         ) : null}
+ 
+-        {workspace.error ? (
+-          <section className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-900">
+-            Fakturatest kunde inte läsa hela arbetsytan: {workspace.error}
+-          </section>
+-        ) : null}
+-
+         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+           <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-800">1 · Testkund</p>
+           <h1 className="mt-2 text-2xl font-black text-slate-950">Skapa testkund och välj riktigt internt avtal</h1>
+@@ -269,7 +275,8 @@ export default async function InvoiceTestCenterPage({ searchParams }: PageProps)
+                 const invoice = invoiceByItem.get(itemId)
+                 const lines = linesByPricingRun.get(text(item.pricing_run_id) ?? '') ?? []
+                 const status = text(item.status) ?? '—'
+-                const canSend = providerReady && status === 'pending' && text(item.environment) === 'test' && text(item.provider) === 'capway_aptic'
++                const canSend = providerReady && lines.length > 0 && invoice?.company_id === selectedCompanyId
++                  && invoice.customer_id === selectedCustomerId && status === 'pending' && text(item.environment) === 'test' && text(item.provider) === 'capway_aptic'
+                 return (
+                   <article key={itemId} className="overflow-hidden rounded-2xl border border-slate-200">
+                     <div className="flex flex-wrap items-start justify-between gap-4 bg-slate-50 p-4">
+@@ -294,7 +301,7 @@ export default async function InvoiceTestCenterPage({ searchParams }: PageProps)
+                     </div>
+                     <div className="border-t border-slate-200 p-4">
+                       <div className="font-black text-slate-950">Fakturarader</div>
+-                      {lines.length === 0 ? <p className="mt-2 text-sm text-slate-500">Inga pricing-rader kunde läsas.</p> : (
++                      {lines.length === 0 ? <p className="mt-2 text-sm text-slate-500">Fakturarader saknas. Fakturan kan inte skickas till testleverantören.</p> : (
+                         <div className="mt-3 overflow-x-auto"><table className="min-w-full text-left text-sm"><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="py-2 pr-4">Rad</th><th className="py-2 pr-4">Mängd</th><th className="py-2 pr-4">Enhetspris</th><th className="py-2 pr-4">Exkl.</th><th className="py-2">Inkl.</th></tr></thead><tbody>{lines.map((line) => <tr key={String(line.id)} className="border-b border-slate-100"><td className="py-2 pr-4 font-medium">{text(line.description) ?? text(line.line_type) ?? 'Rad'}</td><td className="py-2 pr-4">{num(line.quantity)?.toFixed(3) ?? '—'} {text(line.unit) ?? ''}</td><td className="py-2 pr-4">{num(line.unit_price_ex_vat)?.toFixed(4) ?? '—'}</td><td className="py-2 pr-4">{money(line.amount_ex_vat)}</td><td className="py-2 font-bold">{money(line.amount_inc_vat)}</td></tr>)}</tbody></table></div>
+                       )}
+                     </div>
+diff --git a/app/admin/platform/actor-testing/[companyId]/evidence/page.tsx b/app/admin/platform/actor-testing/[companyId]/evidence/page.tsx
+index 8e22949663495aea71167affbca9dc67d29756a1..55c16d55c85cd3e1473ade6f576c5c4cf9f8849b 100644
+--- a/app/admin/platform/actor-testing/[companyId]/evidence/page.tsx
++++ b/app/admin/platform/actor-testing/[companyId]/evidence/page.tsx
+@@ -1,3 +1,4 @@
++import { handleOverviewReadError } from '@/components/admin/ediel/ActorOverview'
+ import Link from 'next/link'
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+@@ -15,7 +16,15 @@ function formatDate(value: string | null | undefined) {
+ export default async function EvidencePage({ params }: { params: Promise<{ companyId: string }> }) {
+   const admin = await requirePlatformAdminAccess()
+   const { companyId } = await params
+-  const summary = await getActorTestingSummary(companyId)
++  const summary = await getActorTestingSummary(companyId, { strict: true }).catch(error => {
++    if (error instanceof Error && error.message === 'actor_company_scope_mismatch') throw error
++    handleOverviewReadError(error)
++    return undefined
++  })
++  if (summary === undefined) {
++    return <p role="alert" className="p-8">Bevispaketet kunde inte läsas. Läs in sidan igen.</p>
++  }
++  if (summary && summary.company.id !== companyId) throw new Error('actor_company_scope_mismatch')
+ 
+   if (!summary) {
+     return <div className="p-8">Bolaget hittades inte.</div>
+diff --git a/app/admin/platform/actor-testing/[companyId]/page.tsx b/app/admin/platform/actor-testing/[companyId]/page.tsx
+index 52d1b6213a653deb63d58f05d1a141e0bd0937fa..4566fc48ee8841c0047578eba650e2c767e5d707 100644
+--- a/app/admin/platform/actor-testing/[companyId]/page.tsx
++++ b/app/admin/platform/actor-testing/[companyId]/page.tsx
+@@ -1,3 +1,4 @@
++import { handleOverviewReadError } from '@/components/admin/ediel/ActorOverview'
+ import Link from 'next/link'
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+@@ -15,7 +16,15 @@ export const dynamic = 'force-dynamic'
+ export default async function PlatformActorTestingCompanyPage({ params }: { params: Promise<{ companyId: string }> }) {
+   const admin = await requirePlatformAdminAccess()
+   const { companyId } = await params
+-  const summary = await getActorTestingSummary(companyId)
++  const summary = await getActorTestingSummary(companyId, { strict: true }).catch(error => {
++    if (error instanceof Error && error.message === 'actor_company_scope_mismatch') throw error
++    handleOverviewReadError(error)
++    return undefined
++  })
++  if (summary === undefined) {
++    return <p role="alert" className="p-8">Aktörstesterna kunde inte läsas. Läs in sidan igen.</p>
++  }
++  if (summary && summary.company.id !== companyId) throw new Error('actor_company_scope_mismatch')
+ 
+   if (!summary) {
+     return (
+diff --git a/app/admin/whitelabel/actor-testing/[companyId]/page.tsx b/app/admin/whitelabel/actor-testing/[companyId]/page.tsx
+index c4254355ba80e1e71394e36130709a0c825a556e..62058e974f9a8eec6498ddf0964747e77586a39b 100644
+--- a/app/admin/whitelabel/actor-testing/[companyId]/page.tsx
++++ b/app/admin/whitelabel/actor-testing/[companyId]/page.tsx
+@@ -1,3 +1,4 @@
++import { handleOverviewReadError } from '@/components/admin/ediel/ActorOverview'
+ import Link from 'next/link'
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requireAdminPageAccess } from '@/lib/admin/guards'
+@@ -13,7 +14,15 @@ export default async function WhiteLabelActorTestingCompanyPage({ params }: { pa
+   const admin = await requireAdminPageAccess({ anyOf: ['whitelabel.read'] })
+   const { companyId } = await params
+   const allowed = await userCanManageActorTestingForCompany(admin.userId, companyId, false)
+-  const summary = allowed ? await getActorTestingSummary(companyId) : null
++  const summary = allowed ? await getActorTestingSummary(companyId, { strict: true }).catch(error => {
++    if (error instanceof Error && error.message === 'actor_company_scope_mismatch') throw error
++    handleOverviewReadError(error)
++    return undefined
++  }) : null
++  if (summary === undefined) {
++    return <p role="alert" className="p-8">Aktörstesterna kunde inte läsas. Läs in sidan igen.</p>
++  }
++  if (summary && summary.company.id !== companyId) throw new Error('actor_company_scope_mismatch')
+ 
+   if (!summary) return <div className="p-8">Bolaget hittades inte eller ligger utanför din white-label-plattform.</div>
+ 
+diff --git a/lib/ediel/testing/invoiceTestCenterWorkspace.ts b/lib/ediel/testing/invoiceTestCenterWorkspace.ts
+index 82bc6a3b36e95022fca82fbd7837616d1ca3fe68..f0df88c521700ec682f26206c26b98a144bd1ced 100644
+--- a/lib/ediel/testing/invoiceTestCenterWorkspace.ts
++++ b/lib/ediel/testing/invoiceTestCenterWorkspace.ts
+@@ -344,6 +344,16 @@ export async function archiveInvoiceTestCustomer(input: {
+   return { customerId: input.customerId, archivedAt: now }
+ }
+ 
++// Ett ofullständigt svar är inte samma sak som en tom lista. Bevara även
++// nekad åtkomst som bara finns i HTTP-statusen på själva svaret.
++function requireWorkspaceRows(response: { error: unknown; data: unknown; status?: number }) {
++  if (response.status === 401 || response.status === 403) throw response
++  if (response.error) throw response.error
++  if (!Array.isArray(response.data) || response.data.some(row => !row || typeof row !== 'object' || Array.isArray(row))) {
++    throw new Error('invoice_test_rows_unavailable')
++  }
++}
++
+ export async function loadInvoiceTestCenterWorkspace() {
+   const [companies, offers, customers, providerConnections] = await Promise.all([
+     supabaseService
+@@ -378,9 +388,7 @@ export async function loadInvoiceTestCenterWorkspace() {
+       .eq('provider', 'capway_aptic')
+       .eq('environment', 'test'),
+   ])
+-  const baseErrors = [companies.error, offers.error, customers.error, providerConnections.error]
+-    .filter(Boolean)
+-    .map((error) => error?.message ?? 'Okänt databasfel')
++  for (const result of [companies, offers, customers, providerConnections]) requireWorkspaceRows(result)
+   const testCustomers = ((customers.data ?? []) as Row[]).filter(isInvoiceTestCustomerRow)
+   const customerIds = testCustomers.map((row) => String(row.id))
+   if (customerIds.length === 0) {
+@@ -394,7 +402,6 @@ export async function loadInvoiceTestCenterWorkspace() {
+       invoices: [],
+       pricingLines: [],
+       providerConnections: providerConnections.data ?? [],
+-      error: baseErrors.length ? baseErrors.join(' | ') : null,
+     }
+   }
+   const [meteringPoints, messages, invoiceItems, invoices] = await Promise.all([
+@@ -427,24 +434,29 @@ export async function loadInvoiceTestCenterWorkspace() {
+       .order('created_at', { ascending: false })
+       .limit(200),
+   ])
++  const owners = new Map(testCustomers.map(row => [text(row.id), text(row.company_id)]))
++  for (const result of [meteringPoints, messages, invoiceItems, invoices]) {
++    requireWorkspaceRows(result)
++    if (result.data?.some(row => !row.customer_id || !row.company_id || owners.get(row.customer_id) !== row.company_id)) {
++      throw new Error('actor_company_scope_mismatch')
++    }
++  }
+   const pricingRunIds = ((invoiceItems.data ?? []) as Row[])
+     .map((row) => text(row.pricing_run_id))
+     .filter((value): value is string => Boolean(value))
+   const pricingLines = pricingRunIds.length > 0
+     ? await supabaseService
+         .from('pricing_preview_lines')
+-        .select('id,company_id,pricing_run_id,line_type,description,quantity,unit,unit_price_ex_vat,amount_ex_vat,vat_rate,vat_amount,amount_inc_vat,sort_order')
++        .select('id,company_id,pricing_run_id,line_type,description,quantity,unit,unit_price_ex_vat,amount_ex_vat,vat_rate,vat_amount,amount_inc_vat,sort_order', { count: 'exact' })
+         .in('pricing_run_id', pricingRunIds)
+         .order('sort_order', { ascending: true })
+-    : { data: [], error: null }
+-  const errors = [
+-    ...baseErrors,
+-    meteringPoints.error?.message,
+-    messages.error?.message,
+-    invoiceItems.error?.message,
+-    invoices.error?.message,
+-    pricingLines.error?.message,
+-  ].filter((value): value is string => Boolean(value))
++    : { data: [], error: null, count: 0 }
++  requireWorkspaceRows(pricingLines)
++  if (!pricingLines.data || pricingLines.count !== pricingLines.data.length) throw new Error('invoice_test_prices_incomplete')
++  const runs = new Map(invoiceItems.data?.map(item => [item.pricing_run_id, item.company_id]))
++  if (pricingLines.data.some(line => !line.pricing_run_id || !line.company_id || runs.get(line.pricing_run_id) !== line.company_id)) {
++    throw new Error('actor_company_scope_mismatch')
++  }
+   return {
+     companies: companies.data ?? [],
+     offers: offers.data ?? [],
+@@ -455,6 +467,5 @@ export async function loadInvoiceTestCenterWorkspace() {
+     invoices: invoices.data ?? [],
+     pricingLines: pricingLines.data ?? [],
+     providerConnections: providerConnections.data ?? [],
+-    error: errors.length ? errors.join(' | ') : null,
+   }
+ }

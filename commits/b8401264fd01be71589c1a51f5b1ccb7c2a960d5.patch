@@ -1,0 +1,978 @@
+diff --git a/__tests__/ediel-registry-recipient-actions.test.ts b/__tests__/ediel-registry-recipient-actions.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..2fc346121be20ce71eab25b28d25208fdf4ce605
+--- /dev/null
++++ b/__tests__/ediel-registry-recipient-actions.test.ts
+@@ -0,0 +1,86 @@
++import { beforeEach, expect, it, vi } from 'vitest'
++import { prepareRecipientStepsAction as prepare, runRecipientStepAction as step }
++  from '@/app/admin/ediel/certificate-trust/platform/recipient-actions'
++
++const { guard, plan, run } = vi.hoisted(() => ({ guard: vi.fn(), plan: vi.fn(), run: vi.fn() }))
++vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: guard }))
++vi.mock('@/lib/ediel/security/publishedRecipientSteps', () => ({
++  prepareRecipientSteps: plan, runRecipientStep: run,
++}))
++
++const flags = { approved: false, sendAuthorized: false } as const
++const stop = { ...flags, status: 'review_required' }
++const denied = { ...flags, status: 'unavailable' }
++const who = {
++  userId: '00000000-0000-4000-8000-000000000001',
++  companyId: '00000000-0000-4000-8000-000000000002',
++  isAdmin: true, isPlatformAdmin: true, roles: [],
++}
++const first = { id: '70101', key: 'a'.repeat(64) }
++const second = { id: '70102', key: 'b'.repeat(64) }
++const prepared = { ...flags, status: 'prepared', companyName: 'Provbolaget', items: [first, second] }
++const checked = { ...flags, status: 'checked', id: first.id }
++
++beforeEach(() => {
++  vi.resetAllMocks()
++  guard.mockResolvedValue(who)
++  plan.mockResolvedValue(prepared)
++  run.mockResolvedValue(checked)
++})
++
++it('only prepares the current selection on the first action', async () => {
++  expect(await prepare()).toStrictEqual(prepared)
++  expect(plan.mock.calls).toEqual([[]])
++  expect(run).not.toHaveBeenCalled()
++})
++
++it.each(['checked', 'held', 'receipt_unknown', 'recorded_unconfirmed'])('returns one sanitized %s and never retries', async status => {
++  run.mockResolvedValue({ ...checked, status })
++  expect(await step(first.key)).toStrictEqual({ ...checked, status })
++  expect(run.mock.calls).toEqual([[first.key]])
++})
++
++it.each([{ isAdmin: false }, { isPlatformAdmin: false, roles: ['super_admin'] },
++  { userId: '' }, { companyId: null }, { companyId: 'all' }])('requires a valid selected company and a platform session %j', async patch => {
++  guard.mockResolvedValue({ ...who, ...patch })
++  expect(await prepare()).toStrictEqual(denied)
++  expect(await step(first.key)).toStrictEqual(stop)
++  expect(plan).not.toHaveBeenCalled()
++  expect(run).not.toHaveBeenCalled()
++})
++
++it.each([null, first, { ...first, companyId: who.companyId }, [first.key], 'a'.repeat(65), first.key.toUpperCase(), ''])(
++  'refuses a caller supplied route or malformed selector %j', async value => {
++    expect(await step(value)).toStrictEqual(stop)
++    expect(run).not.toHaveBeenCalled()
++  })
++
++it.each([{ items: [] }, { items: [first, { ...second, key: first.key }] },
++  { items: [first, { ...second, id: first.id }] }, { items: [{ ...first, wire: first.key }] },
++  { companyName: '  ' }, { approved: true }, { sendAuthorized: true }, { actor: who.userId }])(
++  'does not forward unexpected or incomplete plans %j', async patch => {
++    plan.mockResolvedValue({ ...prepared, ...patch })
++    expect(await prepare()).toStrictEqual(denied)
++  })
++
++it.each([{ approved: true }, { sendAuthorized: true }, { status: 'success' }, { id: 'other' },
++  { proof: first.key }])('never presents a changed receipt as checked %j', async patch => {
++    run.mockResolvedValue({ ...checked, ...patch })
++    expect(await step(first.key)).toStrictEqual(stop)
++    expect(run).toHaveBeenCalledOnce()
++  })
++
++it.each([{ companyId: who.userId }, { userId: who.companyId }, { isPlatformAdmin: false }])(
++  'withholds both responses on a context switch %j', async patch => {
++    guard.mockResolvedValueOnce(who).mockResolvedValueOnce({ ...who, ...patch })
++    expect(await prepare()).toStrictEqual(denied)
++    guard.mockResolvedValueOnce(who).mockResolvedValueOnce({ ...who, ...patch })
++    expect(await step(first.key)).toStrictEqual(stop)
++    expect(run).toHaveBeenCalledOnce()
++  })
++
++it('does not expose internal errors or retry an uncertain write', async () => {
++  run.mockRejectedValue(Error('internal'))
++  expect(await step(first.key)).toStrictEqual(stop)
++  expect(run).toHaveBeenCalledOnce()
++})
+diff --git a/__tests__/ediel-registry-recipient-history.test.ts b/__tests__/ediel-registry-recipient-history.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..44074b999eba26afb3c63a6035792830c68a375e
+--- /dev/null
++++ b/__tests__/ediel-registry-recipient-history.test.ts
+@@ -0,0 +1,164 @@
++// Synthetic 84-row publication across all server adapters. No live PKIX,
++// directory or DB. Exercise actual bindings, registration and recheck hashes.
++import {createHash} from 'node:crypto'
++import {afterEach,beforeEach,expect,it,vi} from 'vitest'
++import {load} from '../lib/ediel/security/publishedRecipientPreview'
++import {reviewPublishedRecipientBatch} from '../lib/ediel/security/publishedRecipientBatchReview'
++import {executePublishedRecipients} from '../lib/ediel/security/publishedRecipientExecution'
++import {runPublishedRecipientLookup,type PublishedLookupInput} from '../lib/ediel/security/publishedRecipientLookup'
++
++const io=vi.hoisted(()=>({guard:vi.fn(),rpc:vi.fn(),consume:vi.fn()}))
++vi.mock('server-only',()=>({}))
++vi.mock('@/lib/admin/guards',()=>({requirePlatformAdminActionAccess:io.guard}))
++vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:io.rpc}}))
++vi.mock('@/lib/ediel/security/expisoftCertificateDirectory',()=>({
++  lookupPublishedRecipientDirectory:(request:PublishedLookupInput,observe:Parameters<typeof runPublishedRecipientLookup>[2])=>
++    runPublishedRecipientLookup(request,io.consume,observe),
++}))
++vi.mock('@/lib/ediel/security/certificateTrust',()=>({proposedProductionLeafValid:()=>true}))
++vi.mock('@/lib/ediel/security/issuerCandidates',()=>({readEdielIssuerEvidence:()=>({
++  candidate:{version:'v3',certificatePem:'root',sha256:sha('root'),crlSha256:sha('list'),
++    crlThisUpdate:new Date(from).toISOString(),crlNextUpdate:new Date(to).toISOString()},crlPem:'list',
++})}))
++vi.mock('@/lib/ediel/security/crl/derCrl',()=>({
++  parseCrl:(der:Buffer)=>({der,thisUpdate:new Date(from),nextUpdate:new Date(to)}),
++  crlDerToPem:(der:Buffer)=>der.toString(),verifyCrlSignature:()=>true,
++}))
++vi.mock('node:crypto',async original=>({
++  ...await original<typeof import('node:crypto')>(),
++  X509Certificate:class {
++    constructor(private pem:string|Buffer) {}
++    get raw(){return Buffer.from(this.pem)}
++    get ca(){return String(this.pem)==='root'}
++    get fingerprint256(){return sha(String(this.pem))}
++    get validFrom(){return new Date(from).toISOString()}
++    get validTo(){return new Date(to).toISOString()}
++    checkEmail(s:string){return s===String(this.pem).split('|')[0]}
++    checkIssued(){return true}
++    verify(){return true}
++    toString(){return String(this.pem)}
++  },
++}))
++
++const sha=(v:string)=>createHash('sha256').update(v).digest('hex')
++const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
++const [userId,companyId,planId,decisionId]=[1,2,3,4].map(id)
++const roots=[{version:'v3',decisionId,rootSha256:sha('root')}]
++const rootsDigest=sha(JSON.stringify([[decisionId,'v3',sha('root')]]).replaceAll(',',', '))
++const now=1_800_000_000_000, from=now-86400000, to=now+86400000
++const flags={approved:false,sendAuthorized:false}
++const run=()=>executePublishedRecipients(companyId,{load,reviewPublishedRecipientBatch})
++const rows=Array.from({length:84},(_,n)=>{
++  const changed=n>=5&&n<8
++  const route={companyId,planId,receiverEdielId:String(70000+n),ownerId:id(1000+n),actorId:id(2000+n),
++    routeId:id(3000+n),wire:sha('wire'+n),family:'PRODAT',source:'verified',market:'EL',role:'Netowner',
++    registration:'absent',environment:'production',
++    address:changed?'new'+n+'@example.invalid':n===8?'new5@example.invalid':'shared@example.invalid',
++    previousAddress:changed?'old'+n+'@example.invalid':null,subaddress:n%2?'SCH':null}
++  return {state:'selected',route,inventory:n<5?'route_mismatch':changed?'refresh':'candidate',leaves:n<5?0:1}
++})
++
++function fixture(change='') {
++  const writes:string[]=[], checked:string[]=[], unexpected:string[]=[]
++  io.consume.mockImplementation((_address,answer)=>answer.certificates.map((v:string)=>Buffer.from(v,'base64')))
++  io.rpc.mockImplementation((name,a)=>{
++    if(name==='ediel_registry_recipient_preview_v1') return {error:null,data:{
++      companyId,planId,rootsDigest,total:84,offset:a.p_offset,hasPriorPublication:true,
++      startedAtMs:now,finishedAtMs:now,rows:rows.slice(a.p_offset,a.p_offset+8),
++    }}
++    const n=Number(a.p_receiver)-70000
++    const {receiverEdielId,ownerId,actorId,routeId,address,subaddress,wire,family,environment}=rows[n].route
++    if(a.p_route_id!==routeId||a.p_company_id!==companyId||a.p_actor_user_id!==userId||n<5)
++      unexpected.push(name)
++    const fault=n===5?change:''
++    const scope={companyId,planId,receiverEdielId,ownerId,actorId,routeId,address,subaddress,wire,roots}
++    const pem=address+'|'+receiverEdielId, leaf=id(4000+n),searchId=id(5000+n)
++    if(name==='ediel_registry_recipient_lookup_v1') {
++      const cert=fault==='previous leaf'?'old5@example.invalid|'+receiverEdielId:
++        fault==='shared mailbox' ? address+'|'+rows[8].route.receiverEdielId : pem
++      if(fault==='other Ediel id') scope.receiverEdielId=rows[8].route.receiverEdielId
++      if(fault==='old route') scope.routeId=rows[0].route.routeId
++      if(fault==='old address') scope.address='old5@example.invalid'
++      return {error:null,data:{scope,answer:{...(a.p_existing?{}:{search:false}),searchId,
++        searchedAt:new Date(now-1000).toISOString(),result:'found',certificates:[Buffer.from(cert).toString('base64')]}}}
++    }
++    const snapshot={
++      scope:{companyId,planId,receiverEdielId,ownerId,routeId,routeSha256:wire,address,subaddress,family,environment},
++      roots,sourceSha256:sha('file'),fileDecisionId:id(9),binding:{
++        ownerId,actorId,recipientCertificateIds:[leaf],routes:[{registryId:routeId,family,address,subaddress}],
++        recipients:[{id:leaf,fingerprintSha256:sha(pem),publicCertificatePem:pem,addresses:[address],
++          registryIds:[routeId],family,kind:family,businessCode:null,subaddress,
++          rowProof:[null,receiverEdielId,address,null,null,from/1000,to/1000,from/1000,to/1000]}],
++      },
++    }
++    const projection={searchId,fingerprints:[sha(pem)],method:'lookup-v1',metadataRepairs:n<8?[leaf]:[]}
++    const matches={previewOnly:true,...flags,comparison:'matches'}
++    if(name==='ediel_registry_recipient_lookup_projection_v1') {
++      if(fault==='GX273') return {error:{code:'GX273'},data:null}
++      if(fault==='other actor') snapshot.binding.actorId=rows[8].route.actorId
++      if(fault==='other proof') snapshot.binding.recipients[0].rowProof[1]=rows[8].route.receiverEdielId
++      if(fault==='old lookup') snapshot.binding.recipients[0].rowProof[2]='old5@example.invalid'
++      if(fault==='new wire') snapshot.scope.routeSha256=sha('different')
++      return {error:null,data:a.p_expected?matches:{snapshot,projection}}
++    }
++    if(name==='ediel_register_recipient_lookup_v1') {
++      if(!a.p_verified) return {error:null,data:null}
++      const proof=a.p_verified.expected
++      if(proof.receiverEdielId!==receiverEdielId||proof.binding.actorId!==actorId||proof.routeId!==routeId||
++          proof.binding.recipients[0].rowProof[2]!==address||proof.leaves[0].fingerprintSha256!==sha(pem))
++        unexpected.push('proof')
++      writes.push(receiverEdielId)
++      return {error:null,data:{...flags,registrationId:id(6000+n),recordedAt:new Date(now).toISOString(),
++        evidenceSha256:a.p_evidence_sha256,count:1}}
++    }
++    if(name==='ediel_registry_recipient_comparison_v1') {
++      if(fault==='after receipt') snapshot.scope.receiverEdielId=rows[8].route.receiverEdielId
++      if(a.p_expected) checked.push(receiverEdielId)
++      return {error:null,data:a.p_expected?matches:snapshot}
++    }
++    unexpected.push(name)
++    throw Error('unplanned operation')
++  })
++  return {writes,checked,unexpected}
++}
++
++beforeEach(()=>{
++  vi.resetAllMocks()
++  vi.useFakeTimers({toFake:['Date']})
++  vi.setSystemTime(now)
++  io.guard.mockResolvedValue({isAdmin:true,isPlatformAdmin:true,userId,companyId})
++})
++afterEach(()=>vi.useRealTimers())
++
++it('skips five historical matches and binds the remaining 79 by exact ID, including three changed addresses',async()=>{
++  const ioProof=fixture()
++  const result=await run()
++  const ids=rows.slice(5).map(r=>r.route.receiverEdielId)
++  expect(ioProof).toEqual({writes:ids,checked:ids,unexpected:[]})
++  expect(result).toEqual({...flags,status:'checked',attempted:true,rows:ids.map(receiverEdielId=>({receiverEdielId,status:'checked'}))})
++  const addresses=io.consume.mock.calls.map(([address])=>address)
++  expect(addresses).toHaveLength(79)
++  expect(addresses.slice(0,4)).toEqual(['new5','new5','new6','new7'].map(name=>name+'@example.invalid'))
++  expect(addresses.some(a=>a.startsWith('old'))).toBe(false)
++})
++
++it.each(['other Ediel id','old route','old address','previous leaf','shared mailbox',
++  'GX273','other actor','other proof','old lookup','new wire'])(
++  'never transfers the proof of another route or old address (%s)',async fault=>{
++    const ioProof=fixture(fault)
++    const result=await run()
++    const ids=rows.slice(6).map(r=>r.route.receiverEdielId)
++    expect(ioProof).toEqual({writes:ids,checked:ids,unexpected:[]})
++    expect(result).toMatchObject({...flags,status:'review',attempted:true})
++    if(result.status!=='review') throw Error('review required')
++    expect(result.rows[0]).toEqual({receiverEdielId:rows[5].route.receiverEdielId,status:'held'})
++  })
++
++it('stops at a changed receiver on the live recheck without attempting the next route',async()=>{
++  const ioProof=fixture('after receipt')
++  const result=await run()
++  expect(ioProof).toEqual({writes:['70005'],checked:[],unexpected:[]})
++  if(result.status!=='review') throw Error('review required')
++  expect(result.rows[0]).toEqual({receiverEdielId:'70005',status:'recorded_unconfirmed'})
++  expect(result.rows.slice(1).every(row=>row.status==='held')).toBe(true)
++})
+diff --git a/__tests__/ediel-registry-recipient-panel.test.ts b/__tests__/ediel-registry-recipient-panel.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..ed5d675df0592fe466bfb3480a54e2ed077f9f3c
+--- /dev/null
++++ b/__tests__/ediel-registry-recipient-panel.test.ts
+@@ -0,0 +1,150 @@
++import React, { Children, isValidElement, type ReactNode } from 'react'
++import { renderToStaticMarkup } from 'react-dom/server'
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++import RecipientCheckPanel from '@/app/admin/ediel/certificate-trust/platform/RecipientCheckPanel'
++
++// Synthetic server actions. Render the real panel and invoke its actual buttons.
++const io=vi.hoisted(()=>({
++  prepare:vi.fn(), step:vi.fn(), cursor:0, state:[] as unknown[],
++  cleanup:undefined as undefined|(()=>void),
++}))
++vi.mock('@/app/admin/ediel/certificate-trust/platform/recipient-actions',()=>({
++  prepareRecipientStepsAction:io.prepare,runRecipientStepAction:io.step,
++}))
++vi.mock('react',async original=>({
++  ...await original<typeof import('react')>(),
++  useState(initial:unknown) {
++    const index=io.cursor++
++    if(!(index in io.state)) io.state[index]=initial
++    return [io.state[index],(value:unknown)=>{
++      io.state[index]=typeof value==='function'?value(io.state[index]):value
++    }]
++  },
++  useRef(initial:unknown) {
++    const index=io.cursor++
++    if(!(index in io.state)) io.state[index]={current:initial}
++    return io.state[index]
++  },
++  useEffect(effect:()=>()=>void) {
++    io.cleanup??=effect()
++  },
++}))
++
++const flags={approved:false,sendAuthorized:false}
++const items=['70101','70102','70103'].map((id,i)=>({id,key:String(i+1).repeat(64)}))
++const prepared={...flags,status:'prepared',companyName:'Provbolaget <El>',items}
++const result=(index:number,status='checked')=>({...flags,id:items[index].id,status})
++const panel=()=>{io.cursor=0; return RecipientCheckPanel()}
++const html=()=>renderToStaticMarkup(panel())
++function click() {
++  const button=Children.toArray(panel().props.children).flatMap(node=>
++    isValidElement<{children:ReactNode}>(node)&&node.type===React.Fragment?Children.toArray(node.props.children):[node])
++    .filter(node=>isValidElement(node)&&node.type==='button')
++  if(button.length!==1||!isValidElement<{onClick:()=>Promise<void>}>(button[0])) throw Error('Expected exactly one button')
++  return button[0].props.onClick
++}
++function delay(action:typeof io.step) {
++  let resolve!: (value:unknown)=>void
++  action.mockReturnValueOnce(new Promise(done=>{resolve=done}))
++  return resolve
++}
++beforeEach(()=>{
++  vi.resetAllMocks()
++  io.state=[]
++  io.cleanup=undefined
++  vi.stubGlobal('React',React)
++  vi.stubGlobal('window',new EventTarget())
++  io.prepare.mockResolvedValue(prepared)
++  io.step.mockRejectedValue(Error('unexpected step'))
++})
++afterEach(()=>{io.cleanup?.();vi.unstubAllGlobals()})
++
++it('requires a separate start after explicit preparation and never exposes a selector',async()=>{
++  expect(html()).toContain('Förbered certifikatkontroll')
++  expect(io.prepare).not.toHaveBeenCalled()
++  const finish=delay(io.prepare)
++  const prepare=click()
++  const waiting=prepare()
++  await prepare()
++  expect(io.prepare).toHaveBeenCalledTimes(1)
++  expect(html()).not.toContain('<button')
++  finish(prepared)
++  await waiting
++  const screen=html()
++  expect(screen).toContain('Provbolaget &lt;El&gt;')
++  expect(screen).toContain('3 mottagare')
++  expect(screen).toContain('Starta certifikatkontroll')
++  expect(screen).toContain('skickar inga meddelanden')
++  expect(screen).not.toMatch(/<form|<input|Godkänn/)
++  for(const item of items) expect(screen).not.toContain(item.key)
++  expect(io.step).not.toHaveBeenCalled()
++})
++
++it('consumes once, awaits each answer and continues after a confirmed hold',async()=>{
++  await click()()
++  const first=delay(io.step), second=delay(io.step)
++  io.step.mockResolvedValueOnce(result(2))
++  const start=click()
++  const running=start()
++  await start()
++  expect(io.step.mock.calls).toEqual([[items[0].key]])
++  expect(html()).not.toContain('<button')
++  first(result(0))
++  await Promise.resolve()
++  expect(io.step.mock.calls).toEqual([[items[0].key],[items[1].key]])
++  second(result(1,'held'))
++  await running
++  await start()
++  expect(io.step.mock.calls).toEqual(items.map(item=>[item.key]))
++  const screen=html()
++  expect(screen).toContain('2 kopplingar verifierades')
++  expect(screen).toContain('1 behöver granskas')
++  expect(screen).not.toContain('<button')
++  for(const item of items) {
++    expect(screen).toContain(item.id)
++    expect(screen).not.toContain(item.key)
++  }
++})
++
++it.each([
++  result(0,'receipt_unknown'),result(0,'recorded_unconfirmed'),{...flags,status:'review_required'},
++  result(1),{...result(0),approved:true},{...result(0),sendAuthorized:true},
++  result(0,'unexpected'),null,new Error('private-error'),
++])('stops without retry on uncertain, mismatched or expired session result %#',async reply=>{
++  await click()()
++  if(reply instanceof Error) io.step.mockRejectedValueOnce(reply)
++  else io.step.mockResolvedValueOnce(reply)
++  const start=click()
++  await start()
++  await start()
++  expect(io.step.mock.calls).toEqual([[items[0].key]])
++  const screen=html()
++  expect(screen).toContain('Kontrollen har stoppats')
++  expect(screen).toContain('historiken')
++  expect(screen).not.toMatch(/private-error|70102|70103|<button|verifierades/)
++  if(reply && 'status' in reply && reply.status==='recorded_unconfirmed') {
++    expect(screen).toContain('Kopplingen sparades, men efterkontrollen misslyckades')
++  } else expect(screen).toContain('Utfallet kunde inte bekräftas')
++})
++
++it.each(['unmount','pagehide'])('will not continue a batch after %s',async event=>{
++  await click()()
++  const finish=delay(io.step)
++  const running=click()()
++  if(event==='pagehide') window.dispatchEvent(new Event('pagehide'))
++  else io.cleanup?.()
++  finish(result(0))
++  await running
++  expect(io.step).toHaveBeenCalledTimes(1)
++})
++
++it.each([
++  {status:'unavailable'}, {items:[]}, {items:[items[0],items[0]]},
++  {items:[items[0],{...items[1],key:items[0].key}]}, {items:[{...items[0],key:''}]},
++  {companyName:' '}, {approved:true}, {sendAuthorized:true},
++])('offers no start for an unavailable, ambiguous or empty preparation %#',async patch=>{
++  io.prepare.mockResolvedValue({...prepared,...patch})
++  await click()()
++  expect(html()).not.toContain('<button')
++  expect(io.step).not.toHaveBeenCalled()
++})
+diff --git a/__tests__/ediel-registry-recipient-steps.test.ts b/__tests__/ediel-registry-recipient-steps.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..2f38c3d17462f77eecd6bce37f15bc30e24fd505
+--- /dev/null
++++ b/__tests__/ediel-registry-recipient-steps.test.ts
+@@ -0,0 +1,178 @@
++import {afterEach,beforeEach,expect,it,vi} from 'vitest'
++import type {PublishedBatch,ReviewedRoute} from '../lib/ediel/security/publishedRecipientBatch'
++import {prepareRecipientSteps,runRecipientStep} from '../lib/ediel/security/publishedRecipientSteps'
++
++const io=vi.hoisted(()=>({
++  guard:vi.fn(),from:vi.fn(),single:vi.fn(),load:vi.fn(),review:vi.fn(),register:vi.fn(),after:vi.fn(),
++}))
++vi.mock('server-only',()=>({}))
++vi.mock('@/lib/admin/guards',()=>({requirePlatformAdminActionAccess:io.guard}))
++vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:io.from}}))
++vi.mock('@/lib/ediel/security/publishedRecipientPreview',()=>({load:io.load}))
++vi.mock('@/lib/ediel/security/publishedRecipientBatchReview',()=>({reviewPublishedRecipientBatch:io.review}))
++vi.mock('@/lib/ediel/security/publishedRecipientRegistration',()=>({registerPublishedRecipientLookup:io.register}))
++vi.mock('@/lib/ediel/security/publishedRecipientComparison',()=>({comparePublishedRecipientRoute:io.after}))
++
++const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
++const hash=(n:number)=>n.toString(16).padStart(64,'0')
++const now=1_800_000_000_000
++const flags={approved:false,sendAuthorized:false} as const
++const stop={...flags,status:'review_required'}
++const unavailable={...flags,status:'unavailable'}
++const ctx={isAdmin:true,isPlatformAdmin:true,userId:id(1),companyId:id(2)}
++const company={id:ctx.companyId,name:'Kort namn',legal_name:'  Provbolag AB  '}
++const roots=[{version:'v3',decisionId:id(4),rootSha256:hash(5)}]
++const rootsDigest='8224c0d4cbb6b3961db6b484245ee0f84d82f106c68ffbf6dc42a415cd29a1e7'
++const actor=(n:number):ReviewedRoute=>({
++  companyId:ctx.companyId,planId:id(3),actorId:id(10+n),ownerId:id(20+n),routeId:id(30+n),
++  receiverEdielId:String(70000+n),wire:hash(40+n),address:'shared@example.invalid',
++  subaddress:n===1?'SCH':null,previousAddress:null,family:'PRODAT',environment:'production',
++  market:'EL',role:'Netowner',source:'verified',registration:'absent',
++})
++const source=(...routes:ReviewedRoute[])=>({batch:{companyId:ctx.companyId,planId:id(3),routes},rootsDigest})
++const db={eq:vi.fn(),is:vi.fn(),select:vi.fn(),maybeSingle:io.single}
++const compared=(n:number)=>({...flags,previewOnly:true,count:1,evidenceSha256:hash(n),status:'compared'} as const)
++type Observer=Parameters<typeof import('../lib/ediel/security/publishedRecipientBatchReview').reviewPublishedRecipientBatch>[1]
++async function review(batch:PublishedBatch,observe:NonNullable<Observer>){
++  const {reportPublishedLookups}=await import('../lib/ediel/security/publishedRecipientBatch')
++  if(batch.routes.length!==1) throw Error()
++  const r=batch.routes[0],{companyId,routeId,receiverEdielId,actorId}=r
++  const leaf={actorId,receiverEdielId,lookupEmail:r.address,validFromMs:now-5000,validToMs:now+2_000_000,
++    fingerprintSha256:hash(99)}
++  const checks=[{request:{companyId,routeId,receiverEdielId},
++    lookup:{...flags,status:'logged' as const,count:1,registered:false as const},evidence:{
++      scope:{...r,roots},leaves:[leaf],checkedAtMs:now-1,searchedAtMs:now-1000,
++      directoryFingerprints:[leaf.fingerprintSha256],comparison:compared(88),
++    }}]
++  observe(ctx.userId,checks,new Map([[hash(88),hash(89)]]))
++  return reportPublishedLookups(batch,checks,Date.now())
++}
++const successful={...flags,status:'recorded',count:1,evidenceSha256:hash(88),
++  registrationId:id(90),recordedAt:new Date(now).toISOString()}
++beforeEach(()=>{
++  vi.resetAllMocks()
++  vi.useFakeTimers({now,toFake:['Date']})
++  io.guard.mockResolvedValue(ctx)
++  io.from.mockReturnValue(db)
++  for(const method of [db.select,db.eq,db.is])method.mockReturnValue(db)
++  io.single.mockResolvedValue({data:company,error:null})
++  io.load.mockResolvedValue(source(actor(1),actor(2)))
++  io.review.mockImplementation(review)
++  io.register.mockResolvedValue(successful)
++  io.after.mockResolvedValue(compared(89))
++})
++afterEach(()=>vi.useRealTimers())
++async function first(){
++  const result=await prepareRecipientSteps()
++  if(result.status!=='prepared')throw Error('missing preparation')
++  return result.items[0].key
++}
++it('prepares from active legal identity, returns only short-lived selectors and does no lookups',async()=>{
++  const ready=await prepareRecipientSteps()
++  const key=expect.stringMatching(/^[0-9a-f]{64}$/)
++  expect(ready).toEqual({...flags,status:'prepared',companyName:'Provbolag AB',items:[{id:'70001',key},{id:'70002',key}]})
++  if(ready.status!=='prepared') throw Error()
++  expect(ready.items[0].key).not.toEqual(ready.items[1].key)
++  expect(io.from.mock.calls).toEqual([['companies']])
++  expect(db.eq.mock.calls).toEqual([['status','active'],['lifecycle_status','active'],['is_active',true],
++    ['id',ctx.companyId],['is_paused',false]])
++  expect(db.is.mock.calls).toEqual([['archived_at',null],['closed_at',null],['suspended_at',null]])
++  expect(db.select).toHaveBeenLastCalledWith('id,legal_name,name')
++  expect(io.load.mock.calls).toEqual([[ctx.userId,ctx.companyId]])
++  expect(io.review).not.toHaveBeenCalled()
++  expect(io.register).not.toHaveBeenCalled()
++})
++it('uses the saved company name when the legal name is blank',async()=>{
++  io.single.mockResolvedValue({data:{...company,legal_name:' '}})
++  expect(await prepareRecipientSteps()).toMatchObject({companyName:company.name})
++})
++it.each([{companyId:null},{isAdmin:false},{isPlatformAdmin:false},{userId:''}])('requires full session %j',async patch=>{
++  io.guard.mockResolvedValue({...ctx,...patch})
++  expect(await prepareRecipientSteps()).toEqual(unavailable)
++  expect(await runRecipientStep(hash(1))).toEqual(stop)
++  expect(io.load).not.toHaveBeenCalled()
++  expect(io.from).not.toHaveBeenCalled()
++})
++it.each([{data:null},{data:{...company,id:id(44)}},{error:'private',data:company},
++  {data:{...company,name:null,legal_name:' '}}])('cannot prepare an inactive or ambiguous company %#',async result=>{
++  io.single.mockResolvedValue(result)
++  expect(await prepareRecipientSteps()).toEqual(unavailable)
++})
++it.each([null,42,'',hash(77)+'\n','X'.repeat(64),{companyId:ctx.companyId,key:hash(1)},['a'.repeat(64)]])(
++  'refuses a malformed selector %#',async value=>{
++    expect(await runRecipientStep(value)).toEqual(stop)
++    expect(io.load).not.toHaveBeenCalled()
++  })
++it('processes the original route once despite reordering, and does not fall through after registration',async()=>{
++  const key=await first()
++  io.load.mockResolvedValueOnce(source(actor(2),actor(1))).mockResolvedValue(source(actor(2)))
++  expect(await runRecipientStep(key)).toEqual({...flags,status:'checked',id:'70001'})
++  expect(await runRecipientStep(key)).toEqual(stop)
++  expect(io.review).toHaveBeenCalledOnce()
++  expect(io.review.mock.calls[0][0].routes).toEqual([actor(1)])
++  expect(io.register.mock.calls).toEqual([[{companyId:ctx.companyId,routeId:id(31),receiverEdielId:'70001',expectedSha256:hash(88)}]])
++  expect(io.after.mock.calls[0][2]).toEqual({phase:'recheck',expectedSha256:hash(89)})
++})
++it.each(['changed_user','changed_company','changed_name','ca','plan','address','subaddress','wire','duplicate',
++  'removed','existing','expired','source','unavailable','slow','rollback'])('stops before lookup if %s',async change=>{
++  const key=await first()
++  const r=actor(1)
++  if(change==='changed_user')io.guard.mockResolvedValue({...ctx,userId:id(8)})
++  if(change==='changed_company')io.guard.mockResolvedValue({...ctx,companyId:id(8)})
++  if(change==='changed_name')io.single.mockResolvedValue({data:{...company,legal_name:'Nytt namn'}})
++  if(change==='ca')io.load.mockResolvedValue({...source(r),rootsDigest:hash(7)})
++  if(change==='plan')io.load.mockResolvedValue({batch:{companyId:r.companyId,planId:id(9),routes:[{...r,planId:id(9)}]},rootsDigest})
++  if(change==='address')io.load.mockResolvedValue(source({...r,address:'new@example.invalid'}))
++  if(change==='subaddress')io.load.mockResolvedValue(source({...r,subaddress:null}))
++  if(change==='wire')io.load.mockResolvedValue(source({...r,wire:hash(9)}))
++  if(change==='duplicate')io.load.mockResolvedValue(source(r,r))
++  if(change==='removed')io.load.mockResolvedValue(source(actor(2)))
++  if(change==='existing')io.load.mockResolvedValue(source({...r,registration:'present'}))
++  if(change==='expired')vi.setSystemTime(now+1_200_000)
++  if(change==='source')io.load.mockResolvedValue(source({...r,market:'GAS'}))
++  if(change==='unavailable')io.load.mockRejectedValue(Error('private'))
++  if(change==='slow'||change==='rollback')io.load.mockImplementation(async()=>{
++    vi.setSystemTime(now+(change==='slow'?60_000:-1))
++    return source(r)
++  })
++  expect(await runRecipientStep(key)).toEqual(stop)
++  expect(io.review).not.toHaveBeenCalled()
++  expect(io.register).not.toHaveBeenCalled()
++})
++it('accepts a key from the previous time window',async()=>{
++  const key=await first()
++  vi.setSystemTime(now+600_000)
++  expect(await runRecipientStep(key)).toEqual({...flags,status:'checked',id:'70001'})
++})
++it.each(['slow','switched','inactive'])('rechecks the session and remaining time after a %s review',async change=>{
++  const key=await first()
++  io.review.mockImplementation(async(batch,observe)=>{
++    const report=await review(batch,observe)
++    if(change==='slow')vi.setSystemTime(now+120_000)
++    if(change==='switched')io.guard.mockResolvedValue({...ctx,companyId:id(77)})
++    if(change==='inactive')io.single.mockResolvedValue({data:null})
++    return report
++  })
++  expect(await runRecipientStep(key)).toEqual(stop)
++  expect(io.register).not.toHaveBeenCalled()
++})
++it('redacts a failed comparison and never registers it',async()=>{
++  const key=await first()
++  io.review.mockImplementation(async(batch,observe)=>{
++    const {reportPublishedLookups}=await import('../lib/ediel/security/publishedRecipientBatch')
++    const {companyId,routeId,receiverEdielId}=batch.routes[0]
++    const checks=[{request:{companyId,routeId,receiverEdielId},
++      lookup:{...flags,registered:false as const,status:'held' as const,reason:'unusable_set' as const}}]
++    observe(ctx.userId,checks,new Map())
++    return reportPublishedLookups(batch,checks,now)
++  })
++  expect(await runRecipientStep(key)).toEqual({...flags,status:'held',id:'70001'})
++  expect(io.register).not.toHaveBeenCalled()
++})
++it.each(['receipt_unknown','recorded_unconfirmed'])('reports %s without another attempt',async status=>{
++  const key=await first()
++  if(status==='receipt_unknown')io.register.mockResolvedValue({...flags,status:'held'})
++  if(status==='recorded_unconfirmed')io.after.mockResolvedValue({...flags,status:'held'})
++  expect(await runRecipientStep(key)).toEqual({...flags,status,id:'70001'})
++  expect(io.register).toHaveBeenCalledOnce()
++})
+diff --git a/__tests__/role-contract/contract.ts b/__tests__/role-contract/contract.ts
+index 34fe99abd20dae11cc69ae4f330b6a6e41b123a8..cdbb9b8555608e116a3947289a715869af38525d 100644
+--- a/__tests__/role-contract/contract.ts
++++ b/__tests__/role-contract/contract.ts
+@@ -118,6 +118,7 @@ export const PAGE_GUARDS: Readonly<Record<string, PageGuard>> = {
+   '/admin/data-quality': pageKey('operations.integrity'),
+   '/admin/ediel': platform,
+   '/admin/ediel/actors': platform,
++  '/admin/ediel/actors/review': platform,
+   '/admin/ediel/agt': platform,
+   '/admin/ediel/ai-list': allOf('communication.read', 'customers.read'),
+   '/admin/ediel/ai-purpose-sources': allOf('communication.read', 'customers.read', 'contracts.read'),
+@@ -129,6 +130,7 @@ export const PAGE_GUARDS: Readonly<Record<string, PageGuard>> = {
+   '/admin/ediel/certificate-trust': allOf('communication.write'),
+   '/admin/ediel/certificate-trust/certificates': allOf('communication.write'),
+   '/admin/ediel/certificate-trust/platform': platform,
++  '/admin/ediel/certificate-trust/platform/recipients': platform,
+   '/admin/ediel/certificates': platform,
+   '/admin/ediel/control-tower': platform, // requirePlatformAdminAccess before the page key
+   '/admin/ediel/customer-source-agreements': allOf('communication.read', 'customers.read', 'contracts.read'),
+@@ -334,6 +336,7 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
+   '/admin/data-quality': row('x x x x x x x x . . x x x . . x'), // B10: TI shut out (H26)
+   '/admin/ediel': row('. . . . . . . . . . . . . . . x'),
+   '/admin/ediel/actors': row('. . . . . . . . . . . . . . . x'),
++  '/admin/ediel/actors/review': row('. . . . . . . . . . . . . . . x'),
+   '/admin/ediel/agt': row('. . . . . . . . . . . . . . . x'),
+   '/admin/ediel/ai-list': row('x x x x x x x x . . x . x . . x'), // B4
+   '/admin/ediel/ai-purpose-sources': row('x x . . x x x . . . x . x . . x'), // B4
+@@ -344,6 +347,7 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
+   '/admin/ediel/certificate-trust': row('. . . . . . . . . . . . . . . x'),
+   '/admin/ediel/certificate-trust/certificates': row('. . . . . . . . . . . . . . . x'),
+   '/admin/ediel/certificate-trust/platform': row('. . . . . . . . . . . . . . . x'),
++  '/admin/ediel/certificate-trust/platform/recipients': row('. . . . . . . . . . . . . . . x'),
+   '/admin/ediel/certificates': row('. . . . . . . . . . . . . . . x'),
+   '/admin/ediel/control-tower': row('. . . . . . . . . . . . . . . x'),
+   '/admin/ediel/customer-source-agreements': row('x x . . x x x . . . x . x . . x'), // B4
+diff --git a/app/admin/ediel/certificate-trust/platform/RecipientCheckPanel.tsx b/app/admin/ediel/certificate-trust/platform/RecipientCheckPanel.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..1e17aba75376525d3e58ef42781558f676a32d72
+--- /dev/null
++++ b/app/admin/ediel/certificate-trust/platform/RecipientCheckPanel.tsx
+@@ -0,0 +1,113 @@
++'use client'
++
++import { useEffect, useRef, useState } from 'react'
++import { prepareRecipientStepsAction, runRecipientStepAction } from './recipient-actions'
++
++type Item = { id:string; key:string }
++type Row = { id:string; status:'checked'|'held'|'receipt_unknown'|'recorded_unconfirmed' }
++type Phase = 'idle'|'preparing'|'unavailable'|'ready'|'running'|'stopped'|'done'
++const messages = {
++  checked:'Kopplingen har sparats och kontrollerats på nytt.',
++  held:'Kopplingen kunde inte styrkas. Granska underlaget.',
++  receipt_unknown:'Utfallet kunde inte bekräftas.',
++  recorded_unconfirmed:'Kopplingen sparades, men efterkontrollen misslyckades.',
++}
++const button='rounded-md bg-slate-900 px-4 py-2 font-medium text-white'
++
++function validItems(items:Item[]) {
++  return Array.isArray(items) && items.length<=4096 &&
++    items.every(item=>typeof item.id==='string' && /^[0-9]{5}$/.test(item.id) &&
++      typeof item.key==='string' && /^[0-9a-f]{64}$/.test(item.key)) &&
++    new Set(items.map(item=>item.id)).size===items.length &&
++    new Set(items.map(item=>item.key)).size===items.length
++}
++
++export default function RecipientCheckPanel() {
++  const [phase,setPhase]=useState<Phase>('idle')
++  const [plan,setPlan]=useState({name:'',count:0})
++  const [rows,setRows]=useState<Row[]>([])
++  // Consume the prepared selection synchronously, including on a double click.
++  // Never render selectors, persist them or retry a lost response.
++  const started=useRef(false)
++  const pending=useRef<Item[]>([])
++  const closed=useRef(false)
++  useEffect(()=>{
++    closed.current=false
++    const close=()=>{ closed.current=true; pending.current=[] }
++    const leave=()=>{
++      if(!started.current) return
++      close()
++      setPhase(value=>value==='done'||value==='unavailable'?value:'stopped')
++    }
++    window.addEventListener('pagehide',leave)
++    return ()=>{ close(); window.removeEventListener('pagehide',leave) }
++  },[])
++
++  async function prepare() {
++    if(started.current || closed.current) return
++    started.current=true
++    setPhase('preparing')
++    try {
++      const result=await prepareRecipientStepsAction()
++      if(closed.current) return
++      if(result.status!=='prepared'||result.approved!==false||result.sendAuthorized!==false||
++        !result.companyName.trim()||!validItems(result.items)) throw Error()
++      pending.current=result.items
++      setPlan({name:result.companyName,count:result.items.length})
++      setPhase('ready')
++    } catch {
++      if(!closed.current) setPhase('unavailable')
++    }
++  }
++
++  async function run() {
++    const items=pending.current
++    if(closed.current || !items.length) return
++    pending.current=[]
++    setPhase('running')
++    for(const {id,key} of items) {
++      if(closed.current) return
++      let status:Row['status']='receipt_unknown'
++      try {
++        const result=await runRecipientStepAction(key)
++        if(result.approved===false && result.sendAuthorized===false &&
++          result.status!=='review_required' && result.id===id &&
++          (result.status==='checked'||result.status==='held'||result.status==='recorded_unconfirmed')) {
++          status=result.status
++        }
++      } catch {
++        // The server may have committed even if the response was lost.
++      }
++      if(closed.current) return
++      setRows(previous=>[...previous,{id,status}])
++      if(status!=='checked' && status!=='held') {
++        setPhase('stopped')
++        return
++      }
++    }
++    setPhase('done')
++  }
++
++  return <section className="space-y-3 rounded-lg border p-4">
++    <h2 className="text-xl font-semibold">Kontrollera nätägarnas certifikat</h2>
++    <p>Förbered listan för valt bolag. Katalogen kontaktas först när du startar kontrollen.</p>
++    {phase==='idle' && <button className={button} type="button" onClick={prepare}>Förbered certifikatkontroll</button>}
++    {phase==='preparing' && <p role="status">Hämtar mottagare för valt bolag…</p>}
++    {phase==='unavailable' && <p role="alert">Listan kunde inte förberedas. Kontrollera valt bolag, behörighet, register och utfärdarbeslut.</p>}
++    {plan.name && <p><strong>{plan.name}</strong> · {plan.count} mottagare</p>}
++    {phase==='ready' && (plan.count===0
++      ? <p role="status">Det finns inga nya mottagare att kontrollera i det här urvalet.</p>
++      : <>
++        <p>Systemet söker i certifikatkatalogen, kontrollerar utfärdare och spärrlistor och sparar verifierade kopplingar i det gemensamma registret.
++          En saknad uppslagsadress kan kompletteras. Det här godkänner inget bolag, öppnar ingen sändväg och skickar inga meddelanden.</p>
++        <button className={button} type="button" onClick={run}>Starta certifikatkontroll</button>
++      </>)}
++    {phase==='running' && <p role="status">Kontrollerar mottagare {rows.length+1} av {plan.count}. Låt sidan vara öppen.</p>}
++    {phase==='done' && <p role="status">Kontrollen är avslutad. {rows.filter(r=>r.status==='checked').length} kopplingar verifierades.
++      {' '}{rows.filter(r=>r.status==='held').length} behöver granskas. Ingen sändningsrätt har skapats.</p>}
++    {phase==='stopped' && <p role="alert">Kontrollen har stoppats. Kontrollera valt bolag och historiken innan du går vidare.
++      Ingen ny kontroll startar automatiskt.</p>}
++    {rows.length>0 && <ul className="divide-y text-sm">{rows.map(row=>
++      <li className="py-2" key={row.id}><strong>Ediel-id {row.id}</strong> · {messages[row.status]}</li>)}</ul>}
++  </section>
++}
+diff --git a/app/admin/ediel/certificate-trust/platform/page.tsx b/app/admin/ediel/certificate-trust/platform/page.tsx
+index 2a1157034ac598e325cf835900079bd22d0c4622..4e4b4a7a308b616efee89e796e6ccdbfefdf075c 100644
+--- a/app/admin/ediel/certificate-trust/platform/page.tsx
++++ b/app/admin/ediel/certificate-trust/platform/page.tsx
+@@ -1,12 +1,15 @@
+ import { X509Certificate } from 'node:crypto'
+ import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
+ import IssuerPanel from './IssuerPanel'
++import RecipientCheckPanel from './RecipientCheckPanel'
+ import Link from 'next/link'
+ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+ import { platformTrustOverview, platformTrustReview, sha256, type PlatformReview } from '@/lib/ediel/security/platformTrustAdmin'
+ import PublicationForm from './PublicationForm'
+ 
+ export const dynamic = 'force-dynamic'
++export const runtime = 'nodejs'
++export const maxDuration = 300
+ const field = 'mt-1 block w-full rounded-md border p-2 text-sm'
+ const button = 'rounded-md bg-slate-900 px-4 py-2 font-medium text-white disabled:opacity-50'
+ const heading = 'text-xl font-semibold'
+@@ -113,6 +116,7 @@ export default async function PlatformTrustPage({ searchParams }: { searchParams
+     {isPlatformAdmin === true && <Link href="/admin/ediel/certificate-trust/platform/recipients" prefetch={false} className="block underline">
+       Visa nätägarnas certifikat för valt bolag
+     </Link>}
++    {isPlatformAdmin === true && <RecipientCheckPanel />}
+     <details className="space-y-4">
+       <summary className="cursor-pointer font-semibold">Avancerat · Separata mottagarbeslut och tidigare underlag</summary>
+       <p>Den äldre manuella processen nedan kräver två olika superadministratörer. Varje bolags egna kontroller och spärrar gäller fortfarande.</p>
+diff --git a/app/admin/ediel/certificate-trust/platform/recipient-actions.ts b/app/admin/ediel/certificate-trust/platform/recipient-actions.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..a3ccedc377ec4b65589d55cd4c8a74fb238d8e77
+--- /dev/null
++++ b/app/admin/ediel/certificate-trust/platform/recipient-actions.ts
+@@ -0,0 +1,65 @@
++'use server'
++
++import { z } from 'zod'
++import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
++
++const flags = { approved: false, sendAuthorized: false } as const
++const unavailable = { ...flags, status: 'unavailable' } as const
++const review = { ...flags, status: 'review_required' } as const
++const key = z.string().length(64).regex(/^[0-9a-f]{64}$/)
++const id = z.string().length(5).regex(/^[0-9]{5}$/)
++const prepared = z.strictObject({
++  status: z.literal('prepared'),
++  companyName: z.string().trim().min(1),
++  items: z.array(z.strictObject({ id, key })).min(1).max(4096),
++  approved: z.literal(false),
++  sendAuthorized: z.literal(false),
++})
++const outcome = z.strictObject({
++  status: z.enum(['checked', 'held', 'receipt_unknown', 'recorded_unconfirmed']),
++  id,
++  approved: z.literal(false),
++  sendAuthorized: z.literal(false),
++})
++
++// The request context supplies both identities. Each operation also checks
++// the current superadmin grant and publication in SQL before any lookup.
++async function session() {
++  const who = await requirePlatformAdminActionAccess()
++  if (who.isAdmin !== true || who.isPlatformAdmin !== true) throw Error()
++  return { actor: z.uuid().parse(who.userId), company: z.uuid().parse(who.companyId) }
++}
++
++async function confirm(original: Awaited<ReturnType<typeof session>>) {
++  const current = await session()
++  if (current.actor !== original.actor || current.company !== original.company) throw Error()
++}
++
++export async function prepareRecipientStepsAction() {
++  try {
++    const original = await session()
++    const { prepareRecipientSteps } = await import('@/lib/ediel/security/publishedRecipientSteps')
++    const result = prepared.parse(await prepareRecipientSteps())
++    if (new Set(result.items.map(item => item.id)).size !== result.items.length ||
++        new Set(result.items.map(item => item.key)).size !== result.items.length) return unavailable
++    await confirm(original)
++    return result
++  } catch {
++    return unavailable
++  }
++}
++
++export async function runRecipientStepAction(input: unknown) {
++  try {
++    const original = await session()
++    const selector = key.parse(input)
++    const { runRecipientStep } = await import('@/lib/ediel/security/publishedRecipientSteps')
++    const result = outcome.parse(await runRecipientStep(selector))
++    await confirm(original)
++    return result
++  } catch {
++    // Includes an interrupted response after a possible write. Never retry
++    // or tell the operator that nothing was registered in that case.
++    return review
++  }
++}
+diff --git a/lib/ediel/security/publishedRecipientSteps.ts b/lib/ediel/security/publishedRecipientSteps.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3367ac1a20b9a273ddfe7c497de13e1b0ccf2fdb
+--- /dev/null
++++ b/lib/ediel/security/publishedRecipientSteps.ts
+@@ -0,0 +1,116 @@
++import 'server-only'
++import {createHash} from 'node:crypto'
++import {z} from 'zod'
++import {requirePlatformAdminActionAccess} from '@/lib/admin/guards'
++import {activeCompaniesQuery} from '@/lib/tenant/activeCompanies'
++import {planPublishedLookups,type ReviewedRoute} from './publishedRecipientBatch'
++import {reviewPublishedRecipientBatch} from './publishedRecipientBatchReview'
++import {executePublishedRecipients} from './publishedRecipientExecution'
++import {load} from './publishedRecipientPreview'
++
++const flags={approved:false,sendAuthorized:false} as const
++const stop={...flags,status:'review_required'} as const
++const id=z.uuid().lowercase()
++const digest=z.string().length(64).regex(/^[0-9a-f]{64}$/)
++const slot=()=>Math.floor(Date.now()/600_000)
++
++async function session() {
++  const who=await requirePlatformAdminActionAccess()
++  if(who.isAdmin!==true||who.isPlatformAdmin!==true) throw Error()
++  return {actor:id.parse(who.userId),company:id.parse(who.companyId)}
++}
++type Session=Awaited<ReturnType<typeof session>>
++async function current({actor,company}:Session) {
++  const fresh=await session()
++  if(fresh.actor!==actor||fresh.company!==company) throw Error()
++}
++
++async function selectedName(ctx:Session) {
++  await current(ctx)
++  const {data,error}=await activeCompaniesQuery().eq('id',ctx.company)
++    .eq('is_paused',false).is('closed_at',null).is('suspended_at',null)
++    .select('id,legal_name,name').maybeSingle()
++  if(error||data?.id!==ctx.company) throw Error()
++  const name=data.legal_name?.trim()||data.name?.trim()
++  if(!name) throw Error()
++  return name
++}
++
++// A short-lived selector, never an authorization, a PKIX proof or a receipt.
++// Reconstruct it exclusively from the authenticated server's fresh inventory.
++function selector(ctx:Session,name:string,roots:string,r:ReviewedRoute,t:number) {
++  return createHash('sha256').update(JSON.stringify(['gridex/recipient-step/v1',t,ctx.actor,
++    ctx.company,name,r.planId,roots,r.routeId,r.receiverEdielId,r.ownerId,r.actorId,r.wire,
++    r.address,r.subaddress])).digest('hex')
++}
++
++async function inventory(ctx:Session) {
++  // 79274 must finish every page, including duplicate detection on held rows,
++  // before we choose a single candidate or missing-address refresh.
++  const {batch,rootsDigest}=await load(ctx.actor,ctx.company)
++  id.parse(batch.planId)
++  digest.parse(rootsDigest)
++  if(batch.companyId!==ctx.company||!batch.routes.length||batch.routes.length>4096||
++     planPublishedLookups(batch).flat().length!==batch.routes.length) throw Error()
++  const companyName=await selectedName(ctx)
++  await current(ctx)
++  return {batch,rootsDigest,companyName}
++}
++
++export async function prepareRecipientSteps() {
++  try {
++    const ctx=await session()
++    const {batch,rootsDigest,companyName}=await inventory(ctx)
++    const t=slot()
++    const items=batch.routes.map(r=>({id:r.receiverEdielId,key:selector(ctx,companyName,rootsDigest,r,t)}))
++    return {...flags,status:'prepared',companyName,items} as const
++  } catch {
++    return {...flags,status:'unavailable'} as const
++  }
++}
++
++/** Internal only. At most one immutable selection per invocation. A lost
++ * response never allows a different row or an automatic retry. */
++export async function runRecipientStep(input:unknown) {
++  try {
++    const key=digest.parse(input)
++    const start=Date.now()
++    const ctx=await session()
++    const budget=(limit:number)=>{
++      const elapsed=Date.now()-start
++      if(elapsed<0||elapsed>=limit) throw Error()
++    }
++    let chosen:ReviewedRoute|undefined
++    let companyName:string|undefined
++    const result=await executePublishedRecipients(ctx.company,{
++      async load(actor,company) {
++        if(chosen||actor!==ctx.actor||company!==ctx.company) throw Error()
++        const source=await inventory(ctx)
++        const {batch,rootsDigest}=source
++        companyName=source.companyName
++        const t=slot()
++        const routes=batch.routes.filter(r=>[t,t-1].some(v=>selector(ctx,source.companyName,rootsDigest,r,v)===key))
++        if(routes.length!==1) throw Error()
++        chosen=routes[0]
++        budget(60_000)
++        return {batch:{...batch,routes},rootsDigest}
++      },
++      async reviewPublishedRecipientBatch(batch,observe) {
++        await current(ctx)
++        budget(60_000)
++        const report=await reviewPublishedRecipientBatch(batch,observe)
++        if(await selectedName(ctx)!==companyName) throw Error()
++        budget(120_000)
++        return report
++      },
++    })
++    await current(ctx)
++    if(!chosen||result.status==='unavailable'||result.rows.length!==1||
++       result.approved!==false||result.sendAuthorized!==false) return stop
++    const row=result.rows[0]
++    if(row.receiverEdielId!==chosen.receiverEdielId) return stop
++    return {...flags,status:row.status,id:row.receiverEdielId} as const
++  } catch {
++    return stop
++  }
++}

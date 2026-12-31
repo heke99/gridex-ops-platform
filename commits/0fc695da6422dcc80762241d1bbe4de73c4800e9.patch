@@ -1,0 +1,66 @@
+diff --git a/__tests__/helpers/rpcCompanyExceptions.ts b/__tests__/helpers/rpcCompanyExceptions.ts
+index f5bd10e56dada5a4bb1849a28818c87d2aa2ccf2..98cdb69747cab8af254d7277fb95c2e4c624fb7a 100644
+--- a/__tests__/helpers/rpcCompanyExceptions.ts
++++ b/__tests__/helpers/rpcCompanyExceptions.ts
+@@ -94,6 +94,7 @@ export const CROSS_COMPANY: Record<string, string> = {
+   gridex_claim_inbound_answers_v1: 'Mottagningen hämtar väntande meddelanden för alla bolag i miljön och får bara deras id. Bolaget prövas när varje meddelande besvaras. Bara service_role har körrätt.',
+   gridex_finish_inbound_answers_v1: 'Tar bara bort det som den egna körningen håller och svarar med ett antal. Bara service_role har körrätt.',
+   gridex_ediel_expectation_scopes_v1: 'Bakgrundskörningen frågar vilka av automationens bolag som har något att bevaka. Bara bolag, miljö och slag svaras. Bara service_role har körrätt.',
++  canonical_claim_company_provisioning_jobs: 'Den gemensamma startkön fördelar jobb mellan bolag. Bara service_role får ta jobb. Behörighet och rätt bolags-id kontrolleras separat.',
+   claim_inbound_processing_jobs: 'Jobbkön hämtar nästa jobb oavsett bolag. Bara service_role har körrätt sedan 20270120649001.',
+   gridex_energy_sharing_watch_tasks_v1: 'Bevakningen går igenom alla bolag i miljön och lägger varje uppgift i radens eget bolag. Tar inget bolag eller id och svarar bara med antal. Bara service_role har körrätt.',
+   ediel_erase_wrong_recipient_content_v1: 'Jobbet tömmer bara besvarade brev som saknar bolag, för mottagaren finns inte hos oss. Tar inget bolag eller id. Bara service_role har körrätt.',
+diff --git a/__tests__/r4456-rpc-company-isolation.test.ts b/__tests__/r4456-rpc-company-isolation.test.ts
+index 37a0e85f459ee384d14bbefe4d98f7df243f9023..d910b9846b60ffc9a0bb480b4340f4640ea28141 100644
+--- a/__tests__/r4456-rpc-company-isolation.test.ts
++++ b/__tests__/r4456-rpc-company-isolation.test.ts
+@@ -9,7 +9,7 @@ import type { PGlite } from '@electric-sql/pglite'
+ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+ import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+ import { applyPendingMigrations, createIsolationDatabase } from './helpers/companyIsolationDatabase'
+-import { IsolationProbe, isEmpty, outcomeKey, UNKNOWN_ID, type Outcome, type Role, type Signature } from './helpers/companyIsolationProbe'
++import { IsolationProbe, isEmpty, outcomeKey, SESSION, UNKNOWN_ID, type Outcome, type Role, type Signature } from './helpers/companyIsolationProbe'
+ import { argumentsFor, CASES } from './helpers/rpcCompanyCases'
+ import { CHANGED_IN_PLACE, CROSS_COMPANY, WEAK_CONTROL, WITHOUT_ID } from './helpers/rpcCompanyExceptions'
+ import { COMPANY, MEMBER, PLATFORM_ADMIN, fixedId, type Row, type SeedGraph } from './helpers/twoCompanySeedGraph'
+@@ -89,6 +89,40 @@ describe('bolagsgränsen i databasfunktionerna', () => {
+     expect(everyone.rows, 'PUBLIC ska inte ha körrätt').toEqual([])
+   })
+ 
++  it('nekar båda bolagens handläggare tillgång till startkön och knyter varje tjänstejobb till rätt bolag', async () => {
++    const claim = 'public.canonical_claim_company_provisioning_jobs'
++    const { rows } = await db.query(`select r.rolname as role,
++      has_function_privilege(r.oid,'${claim}(text,integer,integer)','execute') as allowed
++      from pg_roles r where r.rolname in ('anon','authenticated','service_role') order by 1`)
++    expect(rows).toEqual([{ role: 'anon', allowed: false }, { role: 'authenticated', allowed: false }, { role: 'service_role', allowed: true }])
++    const sql = `select id, company_id, lease_token from ${claim}('provisioning-isolation', 20, 300)`
++    for (const side of ['A', 'B'] as const) {
++      await db.exec('begin')
++      try {
++        const claims = { sub: MEMBER[side], role: 'authenticated', aud: 'authenticated', aal: 'aal2', session_id: SESSION[side] }
++        await db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)])
++        await db.exec('set local role authenticated')
++        await expect(db.query(sql)).rejects.toMatchObject({ code: '42501' })
++      } finally { await db.exec('rollback') }
++    }
++    await db.exec('begin')
++    try {
++      await db.exec('set local role service_role')
++      const jobs = (await db.query<{ id: string; company_id: string; lease_token: string }>(sql)).rows
++      await db.exec('reset role')
++      expect(jobs.map(job => job.company_id).sort()).toEqual([COMPANY.A, COMPANY.B].sort())
++      expect(new Set(jobs.map(job => job.lease_token)).size).toBe(jobs.length)
++      for (const job of jobs) {
++        expect(job.lease_token).toBeTruthy()
++        const stored = await db.query(`select id, company_id, lease_token from public.company_provisioning_jobs
++          where id=$1 and status='processing' and locked_by='provisioning-isolation'`, [job.id])
++        expect(stored.rows).toEqual([job])
++      }
++      await db.exec('set local role service_role')
++      expect((await db.query(sql)).rows).toEqual([])
++    } finally { await db.exec('rollback') }
++  }, 120_000)
++
+   it('märker även automatiskt skapade uppdrags-id med rätt bolag', () => {
+     for (const side of ['A', 'B'] as const) {
+       expect(graph.value('customer_operation_jobs', side, 'operation_id')).toBe(fixedId(side, 'public.customer_operation_jobs.operation_id'))

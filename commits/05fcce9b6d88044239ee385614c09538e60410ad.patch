@@ -1,0 +1,107 @@
+diff --git a/__tests__/ediel-r4456-saved-utilts-route-encrypted.test.ts b/__tests__/ediel-r4456-saved-utilts-route-encrypted.test.ts
+index 4aa1cfabe8ad1686c4720eef4579028fe2578124..ea85cb39bbb3fcd7d0ee4219e78e39ff5cdf451c 100644
+--- a/__tests__/ediel-r4456-saved-utilts-route-encrypted.test.ts
++++ b/__tests__/ediel-r4456-saved-utilts-route-encrypted.test.ts
+@@ -290,3 +290,44 @@ describe('UTILTS till en registrerad nätägare', () => {
+     }
+   })
+ })
++
++it('visar avtalet i valt bolag även med en inaktiv profil och stoppar andra läsfel', async () => {
++  const owner = '30000000-0000-4000-8000-000000000001'
++  const cert = '40000000-0000-4000-8000-000000000002'
++  const route = { company_id: COMPANY, route_type: 'ediel_partner', target_system: 'production_ediel',
++    route_scope: 'meter_values', grid_owner_id: owner, is_active: true }
++  const channels = [{ ...route, id: ROUTE, route_name: 'Nät A' }, { ...route, id: 'old', route_name: 'Äldre väg' }]
++  const read = vi.fn(async (id: string, options: { companyId: string }) => {
++    expect(options).toEqual({ companyId: COMPANY })
++    if (id === 'old') throw Object.assign(new Error('inactive'), { code: 'ediel_route_profile_inactive' })
++    return { ...route, environment: 'production', message_family: 'UTILTS', sender_ediel_id: '11001', receiver_ediel_id: '91101',
++      metadata: { bilateral_utilts_smime: { company_id: COMPANY, grid_owner_id: owner, sender_ediel_id: '11001',
++        receiver_ediel_id: '91101', agreement_reference: 'NAT/2026-04' } },
++      encryption_mode: 'smime', transport_security_mode: 'required_encrypted', certificate_id: cert, receiver_certificate_id: cert,
++      signing_mode: 'none', certificate_required: true, tls_required: true, allow_unencrypted_production: false }
++  })
++  vi.doMock('@/lib/ediel/config', () => ({ getEdielRouteRuntimeByCommunicationRouteId: read,
++    explainEdielRouteRuntime: () => ({ issues: [], isReadyForOutbound: false }) }))
++  vi.doMock('@/components/admin/AdminHeader', () => ({ default: () => null }))
++  vi.doMock('@/components/admin/ediel/EdielReceiverPresetPicker', () => ({ default: () => null }))
++  vi.doMock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: async () => ({ userId: 'u' }), isPlatformAdminContext: () => true }))
++  vi.doMock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: async () => ({ companyId: COMPANY }) }))
++  vi.doMock('@/lib/ediel/core/actorRegistry', () => ({ resolveCanonicalActorContext: async () => null }))
++  vi.doMock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({
++    from: (table: string) => {
++      const q = { select: () => q, order: () => q, or: () => q, eq: (key: string, value: string) => {
++        expect([key, value]).toEqual(['company_id', COMPANY])
++        return q
++      }, data: table === 'communication_routes' ? channels : [] }
++      return q
++    },
++  }) }))
++  const { renderToStaticMarkup } = await import('react-dom/server')
++  const { default: Routes } = await import('@/app/admin/ediel/routes/legacy/page')
++  const html = renderToStaticMarkup(await Routes())
++  expect(html).toContain('Profilen är inaktiv')
++  expect(html).toContain('value="NAT/2026-04"')
++  expect(html.match(/name="utiltsAgreement"/g)).toHaveLength(1)
++  read.mockRejectedValueOnce(new Error('profile_read_failed'))
++  await expect(Routes()).rejects.toThrow('profile_read_failed')
++})
+diff --git a/app/admin/ediel/routes/legacy/page.tsx b/app/admin/ediel/routes/legacy/page.tsx
+index 99f819478a02823dae792f3eadd207a4281a7745..03dc7f093f2009945916bed988593d39b344be17 100644
+--- a/app/admin/ediel/routes/legacy/page.tsx
++++ b/app/admin/ediel/routes/legacy/page.tsx
+@@ -57,6 +57,7 @@ type RouteRuntimeViewRow = {
+  ready: boolean
+  issueCount: number
+  errorCount: number
++ profileBlocked: boolean
+ }
+ 
+ function isEdielCandidateRoute(route: CommunicationRouteRow): boolean {
+@@ -151,6 +152,7 @@ function buildReceiverPresets(params: {
+  const gridOwnerById = new Map(params.gridOwners.map((row) => [row.id, row]))
+ 
+  for (const row of params.routeRows) {
++ if (row.profileBlocked) continue
+  const receiverEdielId =
+  row.runtime?.receiver_ediel_id ?? row.gridOwner?.ediel_id ?? null
+  const receiverName =
+@@ -246,7 +248,13 @@ export default async function AdminEdielRoutesPage() {
+ 
+  const runtimeRows: RouteRuntimeViewRow[] = await Promise.all(
+  edielRoutes.map(async (route) => {
+- const runtime = await getEdielRouteRuntimeByCommunicationRouteId(route.id, { companyId: route.company_id })
++ let profileBlocked = false
++ const runtime = await getEdielRouteRuntimeByCommunicationRouteId(route.id, { companyId: route.company_id }).catch((error: unknown) => {
++   if (!(error instanceof Error) || !('code' in error) ||
++     (error.code !== 'ediel_route_profile_inactive' && error.code !== 'ediel_route_profile_ambiguous')) throw error
++   profileBlocked = true
++   return null
++ })
+  const gridOwner = route.grid_owner_id
+  ? gridOwnerById.get(route.grid_owner_id) ?? null
+  : null
+@@ -263,6 +271,7 @@ export default async function AdminEdielRoutesPage() {
+  gridOwner,
+  runtime,
+  explanation,
++ profileBlocked,
+  ready: explanation?.isReadyForOutbound ?? false,
+  issueCount: explanation?.issues.length ?? 1,
+  errorCount:
+@@ -550,7 +559,13 @@ Subadress krävs för denna route
+  <section className="space-y-5">
+  {sortedRoutes.length === 0
+  ? null
+- : sortedRoutes.map(({ route, gridOwner, runtime, explanation }) => {
++ : sortedRoutes.map(({ route, gridOwner, runtime, explanation, profileBlocked }) => {
++ if (profileBlocked) return (
++   <article key={route.id} className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
++     <h2 className="text-lg font-semibold">{route.route_name}</h2>
++     <p>Profilen är inaktiv eller saknar en entydig koppling. Kontrollera profilen innan vägen kan ändras.</p>
++   </article>
++ )
+  const protection = runtime?.message_family === 'UTILTS' && runtime.environment === 'production'
+    ? gridOwnerUtiltsProtection(runtime, route.grid_owner_id) : null
+  const effectiveReceiver =

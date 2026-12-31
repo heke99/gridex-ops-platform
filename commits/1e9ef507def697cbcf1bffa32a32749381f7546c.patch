@@ -1,0 +1,18 @@
+diff --git a/lib/ediel/core/routeRegistry.ts b/lib/ediel/core/routeRegistry.ts
+index e8c37f62610faaae73b75098d0997e51510eaacd..9c947250df488820785d1c0fa489b9e6076d8304 100644
+--- a/lib/ediel/core/routeRegistry.ts
++++ b/lib/ediel/core/routeRegistry.ts
+@@ -159,6 +159,13 @@ export async function resolveCanonicalRouteContext(params: {
+     throw new Error('ediel_ack_route_profile_basis_required')
+   }
+ 
++  // A forbidden reference must never select an actor for a technical AI list.
++  if (params.messageStandard === 'ai_list' && !validateApplicationReferencePolicy({
++    messageFamily: 'AI_LIST', applicationReference: params.applicationReference,
++  }).ok) {
++    throw new Error('ai_list_application_reference_forbidden')
++  }
++
+   // TEN-02/TEN-05: the process (application reference) selects the tenant's role profile.
+   const role = processActorRole(params.applicationReference)
+   const utilts = isUtiltsReference(params.applicationReference)

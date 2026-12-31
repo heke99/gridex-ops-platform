@@ -1,0 +1,838 @@
+diff --git a/__tests__/platform-go-live-admin-flow.test.ts b/__tests__/platform-go-live-admin-flow.test.ts
+index 71d49d8ae21a8fe40912537b863e2ef834fe452e..11dd79304c87d03897b9fad8c297b798fd4da557 100644
+--- a/__tests__/platform-go-live-admin-flow.test.ts
++++ b/__tests__/platform-go-live-admin-flow.test.ts
+@@ -7,7 +7,7 @@ const goLiveActions = readFileSync('app/admin/platform/go-live/actions.ts', 'utf
+ 
+ describe('platform go-live admin flow', () => {
+   it('evaluates production readiness with the authenticated platform-admin actor', () => {
+-    expect(page).toContain('getCompanyProductionReadiness(companyId, { checkedBy: admin.userId })')
++    expect(page).toContain('getCompanyProductionReadiness(companyId, { checkedBy: admin.userId, forApproval: true })')
+     expect(page).not.toContain('getCompanyProductionReadiness(companyId),')
+   })
+ 
+diff --git a/__tests__/r4456-activate-blocked-company.test.ts b/__tests__/r4456-activate-blocked-company.test.ts
+index d3cca00ec2e1536f913efd18b65a470b681f1cfd..bf0cc4763d4fdab0e403296b957df128e9a6e963 100644
+--- a/__tests__/r4456-activate-blocked-company.test.ts
++++ b/__tests__/r4456-activate-blocked-company.test.ts
+@@ -27,7 +27,7 @@ vi.mock('@/lib/ediel/security/expisoftCertificateDirectory', () => ({
+ vi.mock('@/lib/ediel/security/outboundRecipientCertificate', async original => ({
+   ...await original<object>(),
+   resolveOutboundRecipientCertificate: async ({ companyId }: { companyId: string }) => {
+-    if (!transport.trusted) throw Error('certificate_not_trusted')
++    if (!transport.trusted) throw Error('Sändning stoppad: mottagarcertifikatet är inte användbart för S/MIME: certificate_not_trusted')
+     return {
+       raw: {id:CERTIFICATE[companyId], owner_ediel_id:NETWORK, message_family:'PRODAT', environment:'production', status:'active'},
+       fingerprintSha256: 'ab',
+@@ -141,6 +141,26 @@ async function actions() {
+   return {prepare,register,approve,save,common,dry,open,activate}
+ }
+ 
++// Ersätt bara den valda läsningen i den isolerade provdatabasen. Ingen nätförbindelse.
++async function withoutSource(source: string, nth: number, check: () => Promise<void>) {
++  const local = globalThis.fetch
++  let calls = 0
++  globalThis.fetch = async (input, init) => {
++    const url = new URL(input instanceof Request ? input.url : String(input))
++    if (url.pathname.endsWith('/'+source) && (source !== 'ediel_go_live_events' || url.searchParams.get('event_type') === 'eq.configuration_change_blocked')) {
++      calls++
++      if (!nth || calls === nth) {
++        if (source === 'gridex_company_go_live_readiness') return Response.json({ company_id: GRIDEX, status: 'blocked', evidence_ready: false, blockers: [] })
++        if (source === 'ediel_unresolved_items') return new Response(null, {status:200})
++        return Response.json({message:'test_read_error',code:'XX000'}, {status:400})
++      }
++    }
++    return local(input, init)
++  }
++  try { await check(); expect(calls, source).toBeGreaterThanOrEqual(nth || 2) }
++  finally { globalThis.fetch = local }
++}
++
+ it('nekar obehörig användare i varje steg, även med giltigt bolags-id', async () => {
+   stack.signIn(OUTSIDER)
+   const {prepare,register,approve,save,common,dry,open,activate} = await actions()
+@@ -162,6 +182,15 @@ it('superadmins intyg via sidans formulär sparas, visar vad som saknas och kan
+   stack.signIn(PLATFORM_ADMIN)
+   expect(await submit(attest,fields)).toMatchObject({status:'blocked',message:expect.stringContaining('superadmin')})
+   stack.signIn(APPROVER)
++  // Ett fel vid klick måste också stoppa ett tidigare öppnat formulär.
++  for (const source of ['ediel_production_activation_options_v1', 'ediel_production_attestation_view_v1',
++    'ediel_go_live_events', 'gridex_company_go_live_readiness', 'canonical_ediel_production_evidence_readiness']) {
++    await withoutSource(source, 0, async () => {
++      expect(await go(), source).not.toContain('>Godkänn för produktion</button>')
++      expect(await submit(attest, fields), source).toMatchObject({status:'blocked'})
++      expect(await sql('select id from gridex_ediel_readiness.production_attestations')).toEqual([])
++    })
++  }
+   // Tomma systemuppgifter är tillåtna. Gemensamma prov och giltigt certifikat krävs ändå.
+   expect(await submit(attest,fields)).toMatchObject({status:'prepared',message:expect.stringContaining('återstår')})
+   const waiting = (await go()).replaceAll('<!-- -->','')
+@@ -264,9 +293,30 @@ it('går från ändrad konfiguration till egen produktion utan att aktivera uppd
+   expect(await submit(activate,{...command,route_profile_id:''})).toMatchObject({status:'blocked'})
+   expect(await submit(activate,{...command,capability:'esco|PRODAT|Z03'})).toMatchObject({status:'blocked'})
+   await blocked()
++  const {runProductionReadinessAction: check, approveFirstLiveSendAction: firstSend} = await import('@/app/admin/platform/actor-testing/actions')
++  await withoutSource('ediel_production_activation_options_v1', 0, async () => {
++    const interrupted = await go()
++    expect(interrupted).not.toContain('>Häv spärren och aktivera</button>')
++    expect(await submit(check, choice)).toMatchObject({status:'blocked'})
++    expect(await submit(dry, choice)).toMatchObject({status:'blocked'})
++    expect(await submit(firstSend, {...choice, confirmation:'APPROVE FIRST LIVE SEND'})).toMatchObject({status:'blocked'})
++    expect(await submit(activate, command)).toMatchObject({status:'blocked'})
++    await blocked()
++  })
++  // Första räknaren läses i provkörningen, andra efter den. Ingen får tolkas som noll.
++  for (const nth of [1, 2]) {
++    await withoutSource('ediel_unresolved_items', nth, async () => {
++      expect(await submit(activate, command)).toMatchObject({ status:'blocked' })
++      expect(await activated()).toEqual([])
++      await blocked()
++    })
++  }
+   expect(await submit(activate,command)).toMatchObject({status:'live',message:expect.stringContaining('Elhandlare, PRODAT; Elhandlare, UTILTS')})
+   expect(await state()).toMatchObject([{state:'live',live:true,locked:false}])
+   expect(await go()).toContain('Bolaget är i drift.')
++  await withoutSource('ediel_unresolved_items', 1, async () => {
++    expect(inputs(await go(), 'Pausa utskick')).toMatchObject({company_id:GRIDEX})
++  })
+   expect(await submit(activate,command)).toMatchObject({status:'blocked',message:expect.stringContaining('redan i drift')})
+   const {resolveSwitchRuntimeEnvironment} = await import('@/lib/ediel/flows/switchEnvironment')
+   expect(await resolveSwitchRuntimeEnvironment({companyId:GRIDEX})).toBe('production')
+diff --git a/app/admin/platform/actor-testing/actions.ts b/app/admin/platform/actor-testing/actions.ts
+index b75bba7fca5d292415cec6b07872c1a3b0e2b265..ebf9b4dcbfff034c479817ebed1a71652cc7c7cb 100644
+--- a/app/admin/platform/actor-testing/actions.ts
++++ b/app/admin/platform/actor-testing/actions.ts
+@@ -13,6 +13,7 @@ import {
+   requireEdielProfileWriteActionAccess,
+ } from '@/lib/ediel/actionAccess'
+ import { supabaseService } from '@/lib/supabase/service'
++import { approvalReadiness, readApprovalSources } from '@/lib/ediel/productionAttestation'
+ import { readProductionSelection } from '@/lib/ediel/productionActivation'
+ import {
+   buildActorTestResultEvidence,
+@@ -451,11 +452,22 @@ export async function prepareProductionAction(formData: FormData) {
+   )
+ }
+ 
++// Guidade åtgärder använder samma kontroll som godkännandet. Pausen är oberoende.
++async function checkedProductionInput<T>(companyId: string, actor: string, path: string, check: () => Promise<T>) {
++  try {
++    await readApprovalSources(companyId, actor)
++    return await check()
++  } catch {
++    goLiveRedirect(companyId, 'blocked', 'Bolagets driftuppgifter kunde inte kontrolleras. Ladda om sidan.', path)
++  }
++}
++
+ export async function runProductionReadinessAction(formData: FormData) {
+   const companyId = readRequiredString(formData, 'company_id')
+   const admin = await requirePlatformAdminActionAccess()
+   const returnPath = readReturnPath(formData, companyId)
+-  const readiness = await getCompanyProductionReadiness(companyId, { checkedBy: admin.userId, persist: true })
++  const readiness = await checkedProductionInput(companyId, admin.userId, returnPath, () =>
++    approvalReadiness(companyId, admin.userId, true))
+ 
+   await insertGoLiveEvent({
+     companyId,
+@@ -479,7 +491,8 @@ export async function runProductionDryRunAction(formData: FormData) {
+   const returnPath = readReturnPath(formData, companyId)
+   let selection
+   try { selection = readProductionSelection(formData) } catch (error) { goLiveRedirect(companyId, 'error', (error as Error).message, returnPath) }
+-  const result = await runProductionDryRun(companyId, admin.userId, selection)
++  const result = await checkedProductionInput(companyId, admin.userId, returnPath, () =>
++    runProductionDryRun(companyId, admin.userId, selection, { forApproval: true }))
+   revalidateActorTestingViews(companyId)
+   goLiveRedirect(companyId, result.success ? 'prepared' : 'blocked', result.success ? 'Provkörningen är godkänd. Inget skickades.' : `Provkörningen stoppades: ${result.blockingIssues.map((issue) => issue.message).join(' · ')} Inget skickades.`, returnPath)
+ }
+@@ -513,7 +526,8 @@ export async function approveFirstLiveSendAction(formData: FormData) {
+     goLiveRedirect(companyId, 'error', 'Skriv “APPROVE FIRST LIVE SEND” för att godkänna första live-send.', returnPath)
+   }
+ 
+-  const readiness = await getCompanyProductionReadiness(companyId, { checkedBy: admin.userId, persist: true })
++  const readiness = await checkedProductionInput(companyId, admin.userId, returnPath, () =>
++    approvalReadiness(companyId, admin.userId, true))
+   if (!['ready', 'warning', 'live'].includes(readiness.status) || readiness.blockingIssues.length > 0) {
+     goLiveRedirect(companyId, 'blocked', 'Första live-send kan inte godkännas innan readiness saknar blockerare.', returnPath)
+   }
+diff --git a/app/admin/platform/go-live/[companyId]/page.tsx b/app/admin/platform/go-live/[companyId]/page.tsx
+index 95674daff7d7e9a1b35630b8e98e4f919c639066..9742e09a9366e85f14e9b8f87fb1fa3a37cd30f7 100644
+--- a/app/admin/platform/go-live/[companyId]/page.tsx
++++ b/app/admin/platform/go-live/[companyId]/page.tsx
+@@ -11,7 +11,7 @@ import {
+   getCompanyProductionReadiness,
+   type ProductionReadinessResult,
+ } from "@/lib/ediel/productionReadiness";
+-import { ProductionReadinessPanel } from "@/components/admin/ediel/ProductionReadinessViews";
++import { ProductionReadinessPanel, ProductionPauseForm } from "@/components/admin/ediel/ProductionReadinessViews";
+ import {
+   getCompanyGoLiveSetupSummary,
+   type GoLiveSetupSummary,
+@@ -102,7 +102,7 @@ export default async function PlatformGoLiveCompanyPage({
+ 
+   const [readinessLoad, setupLoad, websiteLoad, evidenceLoad, optionsLoad, attestationLoad] = await Promise.all([
+     safeLoad<ProductionReadinessResult>("production readiness", () =>
+-      getCompanyProductionReadiness(companyId, { checkedBy: admin.userId }),
++      getCompanyProductionReadiness(companyId, { checkedBy: admin.userId, forApproval: true }),
+     ),
+     safeLoad<GoLiveSetupSummary | null>("setup summary", () =>
+       getCompanyGoLiveSetupSummary(companyId),
+@@ -126,7 +126,9 @@ export default async function PlatformGoLiveCompanyPage({
+   const options = optionsLoad.ok ? optionsLoad.data : null;
+   const attestation = attestationLoad.ok ? attestationLoad.data : null;
+   const pending = attestation?.attestations.filter((item) => !item.endedAt && !item.settledAt) ?? [];
+-  const gaps = options && readiness ? approvalGaps({ companyId, options, readiness, heldDigest: pending[0]?.heldDigest ?? null,
++  const readable = readiness?.approvalInputsRead === true && readiness.companyId === companyId && readiness.summary.tenantId === companyId
++    && !!options && !!attestation && blockLoad.ok && !!blockLoad.data && !!certificationEvidence;
++  const gaps = readable && options && readiness ? approvalGaps({ companyId, options, readiness, heldDigest: pending[0]?.heldDigest ?? null,
+     selection: pending.map((item) => `${item.actorRole}|${item.messageFamily}`) }) : null;
+ 
+   return (
+@@ -207,8 +209,9 @@ export default async function PlatformGoLiveCompanyPage({
+           </div>
+         ) : null}
+ 
+-        <ProductionAttestationPanel companyId={companyId} view={attestation} options={options} gaps={gaps} live={blockLoad.ok && blockLoad.data.state === "live"} />
+-        <ProductionApprovalPanel companyId={companyId} readiness={readiness} options={options} block={blockLoad.ok ? blockLoad.data : null} />
++        <ProductionAttestationPanel companyId={companyId} view={attestation} options={options} gaps={gaps} live={blockLoad.ok && blockLoad.data?.state === "live"} unavailable={!readable} />
++        {readable ? <ProductionApprovalPanel companyId={companyId} readiness={readiness} options={options} block={blockLoad.data} /> :
++          <p role="alert">Underlaget för bolagets godkännande kunde inte läsas. Ladda om sidan innan du fortsätter.</p>}
+         <AreasReminder company={companyId} />
+         {!readinessLoad.ok ? <LoadFailure title="Kontrollen kunde inte laddas" companyId={companyId} /> : null}
+ 
+@@ -238,9 +241,14 @@ export default async function PlatformGoLiveCompanyPage({
+             activationOptions={options}
+             returnPath={`/admin/platform/go-live/${summary.company.id}`}
+             canManageProduction
++            inputsAvailable={readable}
+           />
+         ) : (
+-          <LoadFailure title="Production readiness kunde inte laddas" companyId={companyId} />
++          <>
++            <LoadFailure title="Production readiness kunde inte laddas" companyId={companyId} />
++            {blockLoad.ok && blockLoad.data?.state === "live" ?
++              <ProductionPauseForm companyId={companyId} returnPath={`/admin/platform/go-live/${companyId}`} canPause /> : null}
++          </>
+         )}
+ 
+         {websiteSummary ? <TenantWebsiteGoLivePanel summary={websiteSummary} /> : null}
+diff --git a/app/admin/platform/go-live/approval-actions.ts b/app/admin/platform/go-live/approval-actions.ts
+index 74819b2c47bd75e550768ac06ceb770207a2ad0a..6b330217fbcee01ec80043e9c4c1b1b2d1365d2d 100644
+--- a/app/admin/platform/go-live/approval-actions.ts
++++ b/app/admin/platform/go-live/approval-actions.ts
+@@ -3,9 +3,9 @@
+ import { revalidatePath } from 'next/cache'
+ import { redirect } from 'next/navigation'
+ import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
+-import { getCompanyProductionReadiness, runProductionDryRun } from '@/lib/ediel/productionReadiness'
+-import { activateCompanyProduction, readProductionActivationOptions, readProductionSelection, readProductionState, selectionProblem, type ProductionActivationOptions } from '@/lib/ediel/productionActivation'
+-import { attestProduction, withdrawProductionAttestation } from '@/lib/ediel/productionAttestation'
++import { runProductionDryRun } from '@/lib/ediel/productionReadiness'
++import { activateCompanyProduction, readProductionSelection, readProductionState, selectionProblem, type ProductionActivationOptions } from '@/lib/ediel/productionActivation'
++import { approvalReadiness, readApprovalSources, attestProduction, withdrawProductionAttestation } from '@/lib/ediel/productionAttestation'
+ 
+ function required(formData: FormData, key: string): string {
+   const value = String(formData.get(key) ?? '').trim()
+@@ -81,18 +81,18 @@ async function activate(formData: FormData, mode: Mode) {
+     if (mode === 'complete' && (before?.state !== 'live' || !before.first_live_send_approved_at)) throw new Refusal('Slutför gäller bara ett tidigare godkänt bolag i drift.')
+     if (mode === 'resume' && before?.state !== 'paused') throw new Refusal('Bolaget är inte pausat.')
+ 
+-    const first = await readProductionActivationOptions(companyId, admin.userId)
++    const { options: first } = await readApprovalSources(companyId, admin.userId, before)
+     if (!first.mayActivate) throw new Refusal('Bara en superadmin får sätta bolaget i drift.')
+     if (mode === 'complete' && !first.completionRequired) throw new Refusal('Inget godkännande väntar på att slutföras. Kontrollera avsändarprofilen och aktörstesterna.')
+     const problem = selectionProblem(first, selection) ?? heldProblem(first, confirmedHeld)
+     if (problem) throw new Refusal(problem)
+ 
+     // Provkörningen gör och sparar en egen kontroll först.
+-    const dryRun = await runProductionDryRun(companyId, admin.userId, selection)
++    const dryRun = await runProductionDryRun(companyId, admin.userId, selection, { forApproval: true })
+     if (!dryRun.success) throw new Refusal(`Bolaget kan inte sättas i drift: ${dryRun.blockingIssues.map((issue) => issue.message).join(' · ')}`)
+ 
+     // Läs en gång till, så att övergången använder den senast sparade kontrollen och provkörningen för samma uppgifter.
+-    const readiness = await getCompanyProductionReadiness(companyId, { checkedBy: admin.userId, persist: true })
++    const readiness = await approvalReadiness(companyId, admin.userId, true)
+     if (readiness.blockingIssues.length > 0) throw new Refusal(`Bolaget kan inte sättas i drift: ${readiness.blockingIssues.map((issue) => issue.message).join(' · ')}`)
+     if (!['allowed', 'warning'].includes(readiness.latestDryRun.status ?? '')) throw new Refusal('En aktuell och godkänd provkörning saknas.')
+     if (!readiness.latestCheck.id || !readiness.latestDryRun.id || !readiness.configurationSnapshot.id) throw new Refusal('Kontrollen är ofullständig.')
+@@ -130,6 +130,7 @@ export async function completeCompanyProductionApprovalAction(formData: FormData
+ }
+ 
+ const ATTESTATION: Readonly<Record<string, string>> = {
++  ediel_production_activation_forbidden: 'Bara en superadmin får godkänna för produktion.',
+   ediel_attestation_requires_super_admin: 'Bara en superadmin får godkänna för produktion.',
+   ediel_attestation_identity_changed: 'Bolagets uppgifter ändrades medan sidan var öppen. Kontrollera dem och godkänn igen.',
+   ediel_attestation_ediel_id_missing: 'Bolaget saknar ett entydigt Ediel-id i produktion. Registrera det först.',
+diff --git a/components/admin/ediel/ProductionReadinessViews.tsx b/components/admin/ediel/ProductionReadinessViews.tsx
+index 35720bbaaf75aec52bb2399f6ec1afe0718554ad..af6620c1d9a1bc455e46e39352b86181be84fbf1 100644
+--- a/components/admin/ediel/ProductionReadinessViews.tsx
++++ b/components/admin/ediel/ProductionReadinessViews.tsx
+@@ -155,12 +155,14 @@ export function ProductionReadinessPanel({
+   readiness,
+   returnPath,
+   canManageProduction,
++  inputsAvailable = true,
+   activationOptions,
+ }: {
+   readiness: ProductionReadinessResult;
+   activationOptions: ProductionActivationOptions | null;
+   returnPath: string;
+   canManageProduction: boolean;
++  inputsAvailable?: boolean;
+ }) {
+   const s = readiness.summary;
+   const canPause =
+@@ -402,7 +404,7 @@ export function ProductionReadinessPanel({
+               Sparar kontrollen i historiken för driftsättning.
+             </p>
+             <button
+-              disabled={!canManageProduction}
++              disabled={!canManageProduction || !inputsAvailable}
+               className="mt-4 rounded-xl bg-slate-950 px-3 py-2 text-xs font-semibold text-white disabled:bg-slate-400"
+             >
+               Kör kontroll
+@@ -430,7 +432,7 @@ export function ProductionReadinessPanel({
+               <ProductionChoiceFields options={activationOptions} />
+             </div>
+             <button
+-              disabled={!canManageProduction}
++              disabled={!canManageProduction || !inputsAvailable}
+               className="mt-4 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-semibold text-white disabled:bg-slate-400"
+             >
+               Provkör
+@@ -458,7 +460,7 @@ export function ProductionReadinessPanel({
+             />
+             <button
+               disabled={
+-                !canManageProduction || readiness.blockingIssues.length > 0
++                !canManageProduction || !inputsAvailable || readiness.blockingIssues.length > 0
+               }
+               className="mt-3 rounded-xl bg-amber-700 px-3 py-2 text-xs font-semibold text-white disabled:bg-slate-400"
+             >
+@@ -466,34 +468,7 @@ export function ProductionReadinessPanel({
+             </button>
+           </form>
+ 
+-          <form
+-            action={pauseProductionEdielAction}
+-            className="rounded-2xl border border-red-200 bg-red-50 p-4"
+-          >
+-            <input
+-              type="hidden"
+-              name="company_id"
+-              value={readiness.companyId}
+-            />
+-            <input type="hidden" name="redirect_to" value={returnPath} />
+-            <h4 className="font-semibold text-red-950">
+-              Pausa utskick i produktion
+-            </h4>
+-            <p className="mt-2 text-sm leading-6 text-red-800">
+-              Stoppar nya utskick i produktion. Inkommande meddelanden loggas fortfarande.
+-            </p>
+-            <input aria-label="Anledning"
+-              name="reason"
+-              placeholder="Anledning (valfri)"
+-              className="mt-3 w-full rounded-xl border border-red-300 bg-white px-3 py-2 text-sm"
+-            />
+-            <button
+-              disabled={!canPause}
+-              className="mt-3 rounded-xl bg-red-700 px-3 py-2 text-xs font-semibold text-white disabled:bg-slate-400"
+-            >
+-              Pausa utskick
+-            </button>
+-          </form>
++          <ProductionPauseForm companyId={readiness.companyId} returnPath={returnPath} canPause={canPause} />
+ 
+           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700">
+             <h4 className="font-semibold text-slate-950">Sätt i drift eller återuppta</h4>
+@@ -550,3 +525,38 @@ export function ProductionReadinessPanel({
+     </section>
+   );
+ }
++
++export function ProductionPauseForm({ companyId, returnPath, canPause }: {
++  companyId: string; returnPath: string; canPause: boolean;
++}) {
++  return (
++    <form
++      action={pauseProductionEdielAction}
++      className="rounded-2xl border border-red-200 bg-red-50 p-4"
++    >
++      <input
++        type="hidden"
++        name="company_id"
++        value={companyId}
++      />
++      <input type="hidden" name="redirect_to" value={returnPath} />
++      <h4 className="font-semibold text-red-950">
++        Pausa utskick i produktion
++      </h4>
++      <p className="mt-2 text-sm leading-6 text-red-800">
++        Stoppar nya utskick i produktion. Inkommande meddelanden loggas fortfarande.
++      </p>
++      <input aria-label="Anledning"
++        name="reason"
++        placeholder="Anledning (valfri)"
++        className="mt-3 w-full rounded-xl border border-red-300 bg-white px-3 py-2 text-sm"
++      />
++      <button
++        disabled={!canPause}
++        className="mt-3 rounded-xl bg-red-700 px-3 py-2 text-xs font-semibold text-white disabled:bg-slate-400"
++      >
++        Pausa utskick
++      </button>
++    </form>
++  )
++}
+diff --git a/components/admin/go-live/ProductionAttestationPanel.tsx b/components/admin/go-live/ProductionAttestationPanel.tsx
+index 5fe19ee923fd65c8bfbca5a3f3282c5c30f298b5..8a5d60de8c64dc06f2a6dc7355c8c4feb01c7d6e 100644
+--- a/components/admin/go-live/ProductionAttestationPanel.tsx
++++ b/components/admin/go-live/ProductionAttestationPanel.tsx
+@@ -40,8 +40,8 @@ function Attestation({ item }: { item: ProductionAttestation }) {
+ }
+ 
+ /** Superadmins godkännande. gaps är null när listan inte kunde läsas. */
+-export function ProductionAttestationPanel({ companyId, view, options, gaps, live }: {
+-  companyId: string; view: ProductionAttestationView | null; options: ProductionActivationOptions | null; gaps: ApprovalGap[] | null; live: boolean
++export function ProductionAttestationPanel({ companyId, view, options, gaps, live, unavailable }: {
++  companyId: string; view: ProductionAttestationView | null; options: ProductionActivationOptions | null; gaps: ApprovalGap[] | null; live: boolean; unavailable?: boolean
+ }) {
+   const active = view?.attestations.filter((item) => !item.endedAt) ?? []
+   const ended = view?.attestations.filter((item) => item.endedAt) ?? []
+@@ -81,7 +81,7 @@ export function ProductionAttestationPanel({ companyId, view, options, gaps, liv
+       {view && !view.mayAttest ? <p className="text-sm font-semibold text-amber-900">Bara en superadmin får godkänna för produktion.</p> : null}
+       {view?.items.length === 0 ? <p className="text-sm font-semibold text-amber-900">Bolaget har ingen roll i produktion. <Link href={`/admin/ediel/ny-elhandlare?company=${companyId}`} className="underline">Registrera rollen</Link></p> : null}
+       {view && view.items.length > 0 && !hasId ? <p className="text-sm font-semibold text-amber-900">Bolaget saknar ett entydigt Ediel-id i produktion. <Link href={`/admin/ediel/ny-elhandlare?company=${companyId}`} className="underline">Registrera det</Link></p> : null}
+-      {view?.mayAttest && open.length > 0 ? (
++      {!unavailable && view?.mayAttest && open.length > 0 ? (
+         <form action={attestCompanyProductionAction} className="space-y-4 rounded-2xl border border-emerald-200 bg-white p-4">
+           <input type="hidden" name="company_id" value={companyId} />
+           <input type="hidden" name="digest" value={`v2:${view.digest}`} />
+diff --git a/lib/ediel/productionActivation.ts b/lib/ediel/productionActivation.ts
+index 0571bfb4427b9175e5becd10d3c70645b3e1e0bf..379bbbd3bb9b3a2c446f6911ebdd966689bd4f90 100644
+--- a/lib/ediel/productionActivation.ts
++++ b/lib/ediel/productionActivation.ts
+@@ -40,7 +40,12 @@ export async function readProductionActivationOptions(companyId: string, actorUs
+   const { data, error } = await rpc('ediel_production_activation_options_v1', { p_actor_user_id: actorUserId, p_company_id: companyId, p_capability_fingerprint: fingerprint })
+   if (error) throw error
+   const options = data as ProductionActivationOptions | null
+-  if (options?.companyId !== companyId || !Array.isArray(options.capabilities) || !Number.isInteger(options.heldMessages) || !Array.isArray(options.ownChanges) || (options.heldMessages > 0) !== Boolean(options.heldDigest)) throw new Error('Uppgifterna om bolagets roller kunde inte läsas.')
++  if (options?.companyId !== companyId || !Array.isArray(options.capabilities)
++    || typeof options.mayActivate !== 'boolean' || !Array.isArray(options.ownChanges)
++    || !Number.isSafeInteger(options.heldMessages) || options.heldMessages < 0
++    || (options.heldMessages === 0 ? options.heldDigest !== null : !options.heldDigest?.trim())
++    || !options.capabilities.every(item => item && typeof item.ready === 'boolean' && typeof item.actorTestApproved === 'boolean'
++      && Array.isArray(item.missing) && Array.isArray(item.codes) && Array.isArray(item.routes))) throw new Error('Uppgifterna om bolagets roller kunde inte läsas.')
+   return options
+ }
+ 
+@@ -101,14 +106,18 @@ export type ProductionState = { state: string; state_version: number; first_live
+ export async function readProductionState(companyId: string): Promise<ProductionState | null> {
+   const { data, error } = await supabaseService.from('ediel_production_state').select('state,state_version,first_live_send_approved_at,blocked_reason,pause_reason').eq('company_id', companyId).maybeSingle()
+   if (error) throw error
++  if (data !== null && (!data || !Number.isSafeInteger(data.state_version)
++    || !['disabled', 'configuring', 'prepared', 'live', 'paused', 'blocked', 'retired'].includes(data.state))) {
++    throw new Error('Bolagets driftläge kunde inte läsas.')
++  }
+   return data as ProductionState | null
+ }
+ export type ProductionBlock = { state: string; text: string }
+ 
+ /** Varför bolaget inte är i drift, i klartext. */
+-export async function readProductionBlock(companyId: string): Promise<ProductionBlock> {
++export async function readProductionBlock(companyId: string, knownState?: ProductionState | null): Promise<ProductionBlock> {
+   const [row, event] = await Promise.all([
+-    readProductionState(companyId),
++    knownState === undefined ? readProductionState(companyId) : knownState,
+     supabaseService.from('ediel_go_live_events').select('metadata,created_at').eq('company_id', companyId).eq('event_type', 'configuration_change_blocked')
+       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
+   ])
+diff --git a/lib/ediel/productionAttestation.ts b/lib/ediel/productionAttestation.ts
+index e9689ea5543ad45982d28942e7525a5a389869b2..0b7908c740056d9439888d374b3084afa4c53c54 100644
+--- a/lib/ediel/productionAttestation.ts
++++ b/lib/ediel/productionAttestation.ts
+@@ -2,7 +2,7 @@
+ // När allt annat är klart provkörs bolaget och aktiveras. Saknas något ligger intyget kvar, och försöket görs om när
+ // en uppgift sparas och i den befintliga bakgrundskörningen. Inget meddelande skapas eller skickas här.
+ import { getCompanyProductionReadiness, runProductionDryRun, type ProductionReadinessResult } from '@/lib/ediel/productionReadiness'
+-import { ROLE_LABEL, activateCompanyProduction, missingText, readProductionActivationOptions, readProductionState, type ProductionActivationOptions } from '@/lib/ediel/productionActivation'
++import { ROLE_LABEL, activateCompanyProduction, missingText, readProductionActivationOptions, readProductionBlock, readProductionState, type ProductionActivationOptions } from '@/lib/ediel/productionActivation'
+ import { verifiedMeteringSmtp } from '@/lib/ediel/gridOwnerMailbox'
+ import { syncVerifiedGridOwnerRoutes } from '@/lib/ediel/verifiedGridOwnerRoutes'
+ import { openCompanyProductionRoutes } from '@/lib/ediel/productionRouteOpening'
+@@ -36,7 +36,11 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
+ 
+ export async function readProductionAttestation(companyId: string, actorUserId: string): Promise<ProductionAttestationView> {
+   const view = await rpc<ProductionAttestationView | null>('ediel_production_attestation_view_v1', { p_actor_user_id: actorUserId, p_company_id: companyId })
+-  if (view?.companyId !== companyId || !Array.isArray(view.items) || !Array.isArray(view.attestations)) throw new Error('Intygen kunde inte läsas.')
++  if (view?.companyId !== companyId || !Array.isArray(view.items) || !Array.isArray(view.attestations)
++    || typeof view.mayAttest !== 'boolean' || !Array.isArray(view.platform)
++    || !view.items.every(row => row?.identity && typeof row.approved === 'boolean')
++    || (view.items.length && (!view.digest?.trim() || !['TGT', 'RESTORE_REPLAY'].every(type =>
++      view.platform.some(item => item?.type === type && typeof item.met === 'boolean'))))) throw new Error('Intygen kunde inte läsas.')
+   return view
+ }
+ 
+@@ -131,12 +135,33 @@ export function pendingMeteringAccess(view: ProductionAttestationView) {
+   })
+ }
+ 
++/** Samma källor som på driftsidan måste kunna läsas även när ett gammalt formulär skickas. */
++export async function readApprovalSources(companyId: string, actorUserId: string, state?: Awaited<ReturnType<typeof readProductionState>>) {
++  const [options, view] = await Promise.all([
++    readProductionActivationOptions(companyId, actorUserId),
++    readProductionAttestation(companyId, actorUserId),
++    readProductionBlock(companyId, state),
++  ])
++  return { options, view }
++}
++
++// Samma krav även när ett tidigare sparat intyg prövas igen. Ett saknat
++// kontrollsvar får aldrig tolkas som noll kvarstående ärenden.
++export async function approvalReadiness(companyId: string, checkedBy: string, persist: boolean) {
++  const result = await getCompanyProductionReadiness(companyId, { checkedBy, persist, forApproval: true })
++  if (result.approvalInputsRead !== true || result.companyId !== companyId || result.summary.tenantId !== companyId) {
++    throw new Error('Underlaget för godkännandet kunde inte kontrolleras.')
++  }
++  return result
++}
++
+ /** Öppnar rutterna, kontrollerar allt, provkör utan utskick och aktiverar. Varje steg prövas igen i databasen. */
+ export async function finishProductionApproval(input: {
+   companyId: string; actorUserId: string; selection: readonly string[]; heldDigest: string | null; routeTimeMs?: number
+ }): Promise<ApprovalOutcome> {
+   const { companyId, actorUserId, selection, heldDigest } = input
+   const state = await readProductionState(companyId)
++  await readProductionBlock(companyId, state)
+   if (state?.state === 'paused') return { status: 'waiting', gaps: [{ text: 'Bolaget är pausat. Avsluta pausen med Återuppta.', href: `/admin/platform/go-live/${companyId}#godkann-bolaget` }] }
+   const live = state?.state === 'live' && Boolean(state.first_live_send_approved_at)
+   // Ett uteblivet svar får inte göra att den äldre rutinkontrollen öppnar en väg
+@@ -161,17 +186,21 @@ export async function finishProductionApproval(input: {
+   const options = await readProductionActivationOptions(companyId, actorUserId)
+   // Bolaget kan vara i drift för en roll medan den nyvalda rollen saknar något. Det ska synas i svaret.
+   if (live && !options.completionRequired) return { status: 'live', included: null, gaps: approvalGaps({ companyId, selection, heldDigest: options.heldDigest, options, readiness: null }) }
+-  let readiness = await getCompanyProductionReadiness(companyId, { checkedBy: actorUserId })
++  let readiness = await approvalReadiness(companyId, actorUserId, false)
+   const gaps = approvalGaps({ companyId, selection, heldDigest, options, readiness })
+   if (gaps.length > 0) return { status: 'waiting', gaps }
+ 
+   const [actorRole, messageFamily] = selection[0].split('|')
+-  const chosen = options.capabilities.find((row) => row.actorRole === actorRole && row.messageFamily === messageFamily)!
+-  const dryRun = await runProductionDryRun(companyId, actorUserId, { actorRole, messageFamily, messageCode: chosen.codes[0], routeProfileId: chosen.routes[0].id })
+-  readiness = await getCompanyProductionReadiness(companyId, { checkedBy: actorUserId, persist: true })
++  const chosen = options.capabilities.find((row) => row.actorRole === actorRole && row.messageFamily === messageFamily)
++  if (!options.mayActivate || !chosen?.ready || !chosen.codes[0] || !chosen.routes[0]?.id) return unavailable
++  const dryRun = await runProductionDryRun(companyId, actorUserId, { actorRole, messageFamily, messageCode: chosen.codes[0], routeProfileId: chosen.routes[0].id }, { forApproval: true })
++  readiness = await approvalReadiness(companyId, actorUserId, true)
+   const late = new Map<string, ApprovalGap>()
+   addIssues(late, [...dryRun.blockingIssues, ...readiness.blockingIssues], companyId)
+   if (late.size > 0) return { status: 'waiting', gaps: [...late.values()] }
++  if (!dryRun.success || readiness.companyId !== companyId || !['allowed', 'warning'].includes(readiness.latestDryRun.status ?? '')) {
++    return { status: 'waiting', gaps: [{ text: 'Provkörningen behöver göras om.', href: `/admin/platform/go-live/${companyId}#godkann-for-produktion` }] }
++  }
+   if (!readiness.latestCheck.id || !readiness.latestDryRun.id || !readiness.configurationSnapshot.id) throw new Error('Kontrollen är ofullständig.')
+   const done = await activateCompanyProduction({
+     mode: live ? 'complete' : 'approve', actorUserId, companyId, expectedStateVersion: state?.state_version ?? null, configurationSnapshotId: readiness.configurationSnapshot.id,
+@@ -185,6 +214,11 @@ export async function attestProduction(input: {
+   companyId: string; actorUserId: string; selection: string[]; shownDigest: string; platform: string[]; heldDigest: string | null
+   reference: string | null; note: string | null; testedOn: string | null
+ }): Promise<ApprovalOutcome> {
++  // Ett känt krav kan vänta på komplettering. Vid läsfel får inte ens ett väntande intyg sparas.
++  const { companyId, actorUserId } = input
++  const { options, view } = await readApprovalSources(companyId, actorUserId)
++  if (!view.mayAttest || !options.mayActivate) throw new Error('ediel_attestation_requires_super_admin')
++  await approvalReadiness(companyId, actorUserId, false)
+   const saved = await rpc<{ companyId?: string } | null>('ediel_attest_production_v1', {
+     p_actor_user_id: input.actorUserId, p_company_id: input.companyId, p_selection: input.selection, p_shown_digest: input.shownDigest,
+     p_details: { reference: input.reference, note: input.note, testedOn: input.testedOn }, p_platform: input.platform, p_held_digest: input.heldDigest,
+diff --git a/lib/ediel/productionReadiness.part-1.ts b/lib/ediel/productionReadiness.part-1.ts
+index 9b01da06cdc53daeeef62023d3dc3260dcb61ebc..6912f4a1298a56939ce3bfc5d3db91de5e8b03b7 100644
+--- a/lib/ediel/productionReadiness.part-1.ts
++++ b/lib/ediel/productionReadiness.part-1.ts
+@@ -37,6 +37,7 @@ export type ProductionReadinessIssue = {
+ };
+ 
+ export type ProductionReadinessResult = {
++  approvalInputsRead?: boolean;
+   companyId: string;
+   status: ProductionReadinessStatus;
+   score: number;
+@@ -246,13 +247,14 @@ export type MailboxRow = Record<string, unknown> & {
+ };
+ 
+ /** Use the same ownership and address uniqueness as dsn_sending_mailbox_v1. */
+-export async function readProductionMailboxes(companyId: string): Promise<MailboxRow[]> {
++export async function readProductionMailboxes(companyId: string, strict = false): Promise<MailboxRow[]> {
+   const { data, error, count } = await selectProductionMailboxes(companyId, "id,company_id,environment,is_active,is_shared_platform_mailbox,email_address,mailbox_name,certificate_id,secret_reference,username,last_successful_poll_at,last_polled_at,last_error,locked_at",
+       { count: "exact" });
+   if (error) {
+-    if (isMissingRelationError(error)) return [];
++    if (!strict && isMissingRelationError(error)) return [];
+     throw error;
+   }
++  if (strict && (!data || data.length !== count)) throw new Error('production_mailboxes_incomplete')
+   // An API row cap can otherwise hide a second matching address.
+   return data && data.length === count ? data : [];
+ }
+@@ -425,18 +427,20 @@ export function pickPrimary<T extends { id: string }>(
+ export async function safeSelect<T>(
+   table: string,
+   build: (query: QueryLike) => unknown,
++  strict = false,
+ ): Promise<T[]> {
+   try {
+     const { data, error } = (await build(
+       supabaseService.from(table) as unknown as QueryLike,
+     )) as { data: T[] | null; error: unknown };
+     if (error) {
+-      if (isMissingRelationError(error)) return [];
++      if (!strict && isMissingRelationError(error)) return [];
+       throw error;
+     }
++    if (strict && !Array.isArray(data)) throw new Error("production_readiness_incomplete");
+     return data ?? [];
+   } catch (error) {
+-    if (isMissingRelationError(error)) return [];
++    if (!strict && isMissingRelationError(error)) return [];
+     throw error;
+   }
+ }
+@@ -444,6 +448,7 @@ export async function safeSelect<T>(
+ export async function safeCount(
+   table: string,
+   build: (query: QueryLike) => unknown,
++  strict = false,
+ ): Promise<number> {
+   try {
+     const { count, error } = (await build(
+@@ -451,9 +456,13 @@ export async function safeCount(
+         .from(table)
+         .select("id", { count: "exact", head: true }) as unknown as QueryLike,
+     )) as { count: number | null; error: unknown };
++    if (strict && (error || count === null || !Number.isSafeInteger(count) || count < 0)) {
++      throw error ?? new Error("production_readiness_count_unavailable");
++    }
+     if (error) return 0;
+     return count ?? 0;
+-  } catch {
++  } catch (error) {
++    if (strict) throw error;
+     return 0;
+   }
+ }
+diff --git a/lib/ediel/productionReadiness.part-2.ts b/lib/ediel/productionReadiness.part-2.ts
+index cccd4db366e5343df4f3d9d308dba0301b0e86e5..5b4986972a308f684ef10e09c077cdf09d1967c0 100644
+--- a/lib/ediel/productionReadiness.part-2.ts
++++ b/lib/ediel/productionReadiness.part-2.ts
+@@ -24,8 +24,11 @@ export async function getCompanyProductionReadiness(
+   options: {
+     checkedBy?: string | null;
+     persist?: boolean;
++    /** Ett godkännande måste skilja ett oläsligt svar från en konstaterad lucka. */
++    forApproval?: boolean;
+   } = {},
+ ): Promise<ProductionReadinessResult> {
++  const strict = options.forApproval === true;
+   const company = await getCompany(companyId);
+   if (!company) {
+     const issue: ProductionReadinessIssue = {
+@@ -111,14 +114,16 @@ export async function getCompanyProductionReadiness(
+         .select("*")
+         .eq("company_id", companyId)
+         .order("updated_at", { ascending: false }),
++      strict,
+     ),
+     safeSelect<RouteProfileRow>("ediel_route_profiles", (query) =>
+       query
+         .select("*")
+         .eq("company_id", companyId)
+         .order("updated_at", { ascending: false }),
++      strict,
+     ),
+-    readProductionMailboxes(companyId),
++    readProductionMailboxes(companyId, strict),
+     safeSelect<BrpSettingRow>("ediel_brp_settings", (query) =>
+       query
+         .select("*")
+@@ -127,6 +132,7 @@ export async function getCompanyProductionReadiness(
+         .order("is_default", { ascending: false })
+         .order("updated_at", { ascending: false })
+         .limit(20),
++      strict,
+     ),
+     safeSelect<SendLockRow>("ediel_send_locks", (query) =>
+       query
+@@ -135,6 +141,7 @@ export async function getCompanyProductionReadiness(
+         .eq("environment", "production")
+         .order("updated_at", { ascending: false })
+         .limit(1),
++      strict,
+     ),
+     safeSelect<Record<string, unknown>>(
+       "ediel_production_readiness_checks",
+@@ -146,6 +153,7 @@ export async function getCompanyProductionReadiness(
+           .eq("is_stale", false)
+           .order("checked_at", { ascending: false })
+           .limit(1),
++      strict,
+     ),
+     safeSelect<Record<string, unknown>>("ediel_go_live_events", (query) =>
+       query
+@@ -157,6 +165,7 @@ export async function getCompanyProductionReadiness(
+         .gt("expires_at", new Date().toISOString())
+         .order("created_at", { ascending: false })
+         .limit(1),
++      strict,
+     ),
+     getLatestGoLiveEvents(companyId),
+   ]);
+@@ -185,7 +194,10 @@ export async function getCompanyProductionReadiness(
+   // Ett uttryckligt val av primärprofil har fortfarande företräde nedan.
+   if (options.checkedBy && activeProductionRoutes.some(row => (row.metadata as { preparedForApproval?: boolean } | null)?.preparedForApproval)) {
+     const { readProductionActivationOptions } = await import('./productionActivation')
+-    const choices = await readProductionActivationOptions(companyId, options.checkedBy).catch(() => null)
++    const choices = await readProductionActivationOptions(companyId, options.checkedBy).catch((error) => {
++      if (strict) throw error
++      return null
++    })
+     const preferred = new Set(choices?.capabilities.flatMap(c => c.routes.filter(r => r.preparedForApproval).map(r => r.id)))
+     if (preferred.size) activeProductionRoutes.sort((a, b) => Number(preferred.has(b.id)) - Number(preferred.has(a.id)))
+   }
+@@ -242,6 +254,7 @@ export async function getCompanyProductionReadiness(
+           "pending",
+           "needs_review",
+         ]),
++      strict,
+     ),
+     safeCount("ediel_messages", (query) =>
+       query
+@@ -249,6 +262,7 @@ export async function getCompanyProductionReadiness(
+         .eq("environment", "production")
+         .eq("direction", "outbound")
+         .eq("status", "failed"),
++      strict,
+     ),
+     safeCount("ediel_messages", (query) =>
+       query
+@@ -256,6 +270,7 @@ export async function getCompanyProductionReadiness(
+         .eq("environment", "production")
+         .eq("message_family", "APERAK")
+         .eq("ack_outcome", "negative"),
++      strict,
+     ),
+     safeCount("ediel_messages", (query) =>
+       query
+@@ -263,6 +278,7 @@ export async function getCompanyProductionReadiness(
+         .eq("environment", "production")
+         .eq("direction", "outbound")
+         .eq("status", "sent"),
++      strict,
+     ),
+   ]);
+ 
+@@ -408,6 +424,7 @@ export async function getCompanyProductionReadiness(
+     ? await tenantSelect(companyId, "communication_routes", "id,company_id,environment_type,is_active,target_email").eq("id", routeId).eq("environment_type", "production").eq("is_active", true)
+         .maybeSingle<Pick<Tables<"communication_routes">, "id" | "company_id" | "environment_type" | "is_active" | "target_email">>()
+     : null;
++  if (strict && channel?.error) throw channel.error;
+   const addresses = new Set([productionProdatRoute?.smtp_to, productionProdatRoute?.receiver_email,
+     channel?.data?.target_email].map(value => text(value)?.toLowerCase()).filter(Boolean));
+   const recipientAddress = addresses.size === 1 && (!channel || (!channel.error && channel.data?.id === routeId &&
+@@ -423,7 +440,11 @@ export async function getCompanyProductionReadiness(
+         environment: "production", certificateEnvironment: "production", messageFamily: "PRODAT",
+         businessCode: text(productionProdatRoute.business_code) ?? text(productionProdatRoute.message_code),
+         smtpTo: recipientAddress,
+-      }).catch(() => null)
++      }).catch((error: unknown) => {
++        // Mottagaren kan sakna ett giltigt certifikat. Ett läsfel är ett annat besked.
++        if (strict && !(error instanceof Error && error.message.startsWith('Sändning stoppad:'))) throw error
++        return null
++      })
+     : null;
+ 
+   if (!productionProdatRoute) {
+@@ -913,19 +934,20 @@ export async function getCompanyProductionReadiness(
+   const requiredTests = ACTOR_TEST_CASES.filter((testCase) => testCase.required);
+   const expectedProdatTests = requiredTests.filter((testCase) => testCase.messageFamily === "PRODAT").length;
+   const expectedUtiltsTests = requiredTests.filter((testCase) => testCase.messageFamily === "UTILTS").length;
+-  if (canonicalGoLiveReadinessError) {
++  const canonical = canonicalGoLiveReadinessData as (CanonicalGoLiveReadinessSnapshot & { company_id?: unknown }) | null
++  const canonicalActorTests = evaluateCanonicalActorTestReadiness(canonical, expectedProdatTests, expectedUtiltsTests)
++  if (canonicalGoLiveReadinessError || (strict && (!canonical || canonical.company_id !== companyId
++    || typeof canonical.evidence_ready !== 'boolean' || !Array.isArray(canonical.blockers)
++    || !['ready', 'blocked'].includes(String(canonical.status))
++    || canonicalActorTests.prodatPassed === null || canonicalActorTests.prodatTotal === null
++    || canonicalActorTests.utiltsPassed === null || canonicalActorTests.utiltsTotal === null))) {
+     block(
+       "tests",
+       "canonical_required_tests_unavailable",
+       "Canonical testreadiness kan inte verifieras",
+-      `Kunde inte läsa canonical go-live readiness: ${canonicalGoLiveReadinessError.message}.`,
++      canonicalGoLiveReadinessError ? `Kunde inte läsa canonical go-live readiness: ${canonicalGoLiveReadinessError.message}.` : 'Kontrollen av bolagets prov gav ett ofullständigt svar.',
+     );
+   } else {
+-    const canonicalActorTests = evaluateCanonicalActorTestReadiness(
+-      canonicalGoLiveReadinessData as CanonicalGoLiveReadinessSnapshot | null,
+-      expectedProdatTests,
+-      expectedUtiltsTests,
+-    );
+     if (canonicalActorTests.ready)
+       pass(
+         "tests",
+@@ -944,6 +966,8 @@ export async function getCompanyProductionReadiness(
+ 
+   try {
+     const evidence = await getEdielCertificationEvidenceReadiness(companyId)
++    if (strict && evidence.items.some(item => !['met', 'missing', 'expired', 'failed', 'revoked'].includes(item.status)
++      || !Array.isArray(item.faults) || item.faults.includes('could_not_run'))) throw new Error('Kontrollen av provresultaten är ofullständig.')
+     if (evidence.missing.length === 0) {
+       pass(
+         "tests",
+@@ -1082,6 +1106,7 @@ export async function getCompanyProductionReadiness(
+   const latestCheck = latestChecks[0];
+   const latestDryRun = dryRuns[0];
+   const result: ProductionReadinessResult = {
++    ...(strict && { approvalInputsRead: !blocking.some(issue => /_(unavailable|unreadable)$/.test(issue.code)) }),
+     companyId,
+     status,
+     score,
+@@ -1152,6 +1177,7 @@ export async function getCompanyProductionReadiness(
+   };
+ 
+   if (options.persist) {
++    if (strict && !result.approvalInputsRead) throw new Error('Underlaget för godkännandet kunde inte läsas.')
+     const { data, error } = await supabaseService
+       .from("ediel_production_readiness_checks")
+       .insert({
+diff --git a/lib/ediel/productionReadiness.part-3.ts b/lib/ediel/productionReadiness.part-3.ts
+index d326b145aac5f7f1b4cfde99072effbd95e0ba8a..e66441d83c0487a3a62093e5f5e6dc4f78061b91 100644
+--- a/lib/ediel/productionReadiness.part-3.ts
++++ b/lib/ediel/productionReadiness.part-3.ts
+@@ -17,11 +17,16 @@ export async function runProductionDryRun(
+   companyId: string,
+   actorUserId: string,
+   selection?: ProductionSelection,
++  check?: { forApproval: true },
+ ): Promise<ProductionDryRunResult> {
+   const readiness = await getCompanyProductionReadiness(companyId, {
+     checkedBy: actorUserId,
+     persist: true,
++    ...(check?.forApproval && { forApproval: true }),
+   });
++  if (check?.forApproval && (readiness.approvalInputsRead !== true || readiness.companyId !== companyId || readiness.summary.tenantId !== companyId)) {
++    throw new Error("Underlaget för provkörningen kunde inte kontrolleras.");
++  }
+   // Valet prövas på nytt mot sparade uppgifter. Inget meddelande behövs, och varje verkligt meddelande prövas för sig vid sändning.
+   let options: ProductionActivationOptions | null = null
+   let problem: string | null = 'Välj roll, meddelandetyp och produktionsrutt.'
+@@ -29,7 +34,10 @@ export async function runProductionDryRun(
+     try {
+       options = await readProductionActivationOptions(companyId, actorUserId)
+       problem = selectionProblem(options, selection)
+-    } catch { problem = 'Bolagets roller och aktörstester kunde inte kontrolleras.' }
++    } catch {
++      problem = 'Bolagets roller och aktörstester kunde inte kontrolleras.'
++      if (check?.forApproval) throw new Error(problem)
++    }
+   }
+   const blockingIssues = problem === null ? readiness.blockingIssues : [...readiness.blockingIssues, {
+     code: 'production_capability_not_approved', label: 'Rollen är inte godkänd', message: problem, severity: 'blocking' as const, area: 'tests' as const }]

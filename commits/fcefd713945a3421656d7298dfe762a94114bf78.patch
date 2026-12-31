@@ -1,0 +1,1044 @@
+diff --git a/__tests__/company-production-approval.test.ts b/__tests__/company-production-approval.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..5f6029264005b9f183f2aa7e33bfe630e48d8d17
+--- /dev/null
++++ b/__tests__/company-production-approval.test.ts
+@@ -0,0 +1,181 @@
++import { renderToStaticMarkup } from 'react-dom/server'
++import { beforeEach, expect, it, vi } from 'vitest'
++import { approvePresentedCompanyProductionAction } from '@/app/admin/platform/go-live/approval-actions'
++import { CompanyProductionApproval } from '@/components/admin/go-live/CompanyProductionApproval'
++import { companyApprovalPlan } from '@/lib/ediel/companyProductionApproval'
++import type { ProductionReadinessResult } from '@/lib/ediel/productionReadiness'
++import type { ProductionActivationOptions, ProductionBlock } from '@/lib/ediel/productionActivation'
++import type { ProductionAttestationView } from '@/lib/ediel/productionAttestation'
++
++const io = vi.hoisted(() => ({
++  dry: vi.fn(), activate: vi.fn(), attest: vi.fn(), block: vi.fn(), options: vi.fn(), state: vi.fn(), view: vi.fn(), readiness: vi.fn(),
++}))
++vi.mock('server-only', () => ({}))
++vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
++vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw Error(decodeURIComponent(url)) } }))
++vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => ({ userId: 'admin' }) }))
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
++vi.mock('@/lib/ediel/productionActivation', async original => ({
++  ...await original<object>(), activateCompanyProduction: io.activate, readProductionActivationOptions: io.options, readProductionState: io.state, readProductionBlock: io.block,
++}))
++vi.mock('@/lib/ediel/productionAttestation', async original => ({
++  ...await original<object>(), attestProduction: io.attest, readProductionAttestation: io.view,
++}))
++vi.mock('@/lib/ediel/productionReadiness', () => ({ runProductionDryRun: io.dry, getCompanyProductionReadiness: io.readiness }))
++
++const companyId = 'provbolag'
++const role = { actorRole: 'supplier', messageFamily: 'PRODAT' } as const
++function fixture() {
++  const block: ProductionBlock = { state: 'blocked', version: 5, text: 'Bolaget är spärrat.' }
++  const options: ProductionActivationOptions = {
++    companyId, ownChanges: ['mailboxes'], heldMessages: 2, heldDigest: 'queue', mayActivate: true,
++    capabilities: [{
++      ...role, ready: true, actorTestApproved: true, actorTestMessage: '', approvedAt: null, evidenceReference: null,
++      codes: ['Z03'], routes: [{ id: 'route', name: 'Provväg', receiverEdielId: null }], missing: [],
++    }],
++  }
++  const view: ProductionAttestationView = {
++    companyId, mayAttest: true, digest: 'identity', platform: [
++      { type: 'TGT', met: true, basis: null }, { type: 'RESTORE_REPLAY', met: true, basis: null },
++    ], attestations: [], items: [{ ...role, approved: true, basis: null, identity: { legalEdielId: '12345' } }],
++  }
++  const readiness = {
++    companyId, summary: { tenantId: companyId, companyName: 'Provbolaget', brpEdielId: '54321', contactEmail: 'syntetisk@example.invalid' },
++    configurationSnapshot: { id: 'snapshot', hash: 'config' }, latestCheck: { id: 'check' }, latestDryRun: { id: 'dry', status: 'allowed' },
++    blockingIssues: [],
++  } as unknown as ProductionReadinessResult
++  return { companyId, options, block, readiness, view }
++}
++type Input = ReturnType<typeof fixture>
++function screen(input: Input) { return renderToStaticMarkup(CompanyProductionApproval(input)) }
++function submit(input: Input) {
++  const data = new FormData()
++  data.set('company_id', companyId)
++  data.set('review', companyApprovalPlan(input)!.review)
++  data.set('confirm_held_messages', 'queue')
++  return data
++}
++let input: Input
++beforeEach(() => {
++  vi.clearAllMocks()
++  input = fixture()
++  io.readiness.mockResolvedValue(input.readiness)
++  io.state.mockResolvedValue({ state: 'blocked', state_version: 5 })
++  io.block.mockResolvedValue(input.block)
++  io.view.mockResolvedValue(input.view)
++  io.options.mockResolvedValue(input.options)
++  io.dry.mockResolvedValue({ success: true })
++  io.activate.mockResolvedValue({ included: 'Elhandlare', requeuedMessages: 2 })
++})
++
++it('visar ändringarna och kräver en separat bekräftelse av den aktuella kön', async () => {
++  const html = screen(input)
++  expect(html).toMatch(/1\. Kontrollera uppgifterna[^]*?12345[^]*?2\. Det här saknas[^]*?3\. Godkänn/)
++  expect(html).toMatch(/brevlådan[^]*?name="confirm_held_messages"/)
++  const confirmation = html.match(/<input[^>]*name="confirm_held_messages"[^>]*>/)?.[0]
++  expect(confirmation).toContain('required=""')
++  expect(confirmation).toContain('value="queue"')
++  expect(html).not.toMatch(/<select|checked=""|name="(capability|route_profile_id)"/)
++  expect(html.match(/>Godkänn för produktion<\/button>/g)).toHaveLength(1)
++  await expect(approvePresentedCompanyProductionAction(submit(input))).rejects.toThrow('status=live')
++  expect(io.dry).toHaveBeenCalledWith(companyId, 'admin', { ...role, messageCode: 'Z03', routeProfileId: 'route' })
++  expect(io.activate).toHaveBeenCalledWith(expect.objectContaining({ companyId, actorUserId: 'admin', expectedStateVersion: 5, heldDigest: 'queue' }))
++  expect(io.attest).not.toHaveBeenCalled()
++})
++
++it('stoppar om bolag, roll, rutt, prov, behörighet, konfiguration eller kö ändrats sedan sidan visades', async () => {
++  const changes: Array<(row: Input) => void> = [
++    row => { row.options.companyId = 'annat' }, row => { row.view.companyId = 'annat' },
++    row => { row.readiness.summary.tenantId = 'annat' }, row => { row.view.digest = 'nytt' },
++    row => { row.view.items[0].actorRole = 'esco' }, row => { row.options.capabilities[0].routes[0].id = 'ny' },
++    row => { row.options.heldDigest = 'ny' }, row => { row.options.mayActivate = false },
++    row => { row.view.mayAttest = false }, row => { row.block.state = 'paused' },
++    row => { row.block.version = 6 }, row => { row.readiness.configurationSnapshot.hash = 'ny' },
++    row => { row.view.platform[0].met = false }, row => { row.options.ownChanges = ['routes'] },
++  ]
++  for (const change of changes) {
++    const changed = fixture()
++    change(changed)
++    io.readiness.mockResolvedValueOnce(changed.readiness)
++    io.view.mockResolvedValueOnce(changed.view)
++    io.options.mockResolvedValueOnce(changed.options)
++    io.block.mockResolvedValueOnce(changed.block)
++    await expect(approvePresentedCompanyProductionAction(submit(input))).rejects.toThrow('status=blocked')
++  }
++  expect(io.dry).not.toHaveBeenCalled()
++  expect(io.activate).not.toHaveBeenCalled()
++  expect(io.attest).not.toHaveBeenCalled()
++})
++
++it('godkänner aldrig utan en entydig bekräftelse och spärrar även en ändring under provkörningen', async () => {
++  const data = submit(input)
++  data.delete('confirm_held_messages')
++  await expect(approvePresentedCompanyProductionAction(data)).rejects.toThrow('status=blocked')
++  data.append('confirm_held_messages', 'queue')
++  data.append('confirm_held_messages', 'old')
++  await expect(approvePresentedCompanyProductionAction(data)).rejects.toThrow('status=blocked')
++  expect(io.dry).not.toHaveBeenCalled()
++  io.readiness.mockResolvedValueOnce(input.readiness).mockResolvedValueOnce({ ...input.readiness, configurationSnapshot: { id: 'new', hash: 'new' } })
++  await expect(approvePresentedCompanyProductionAction(submit(input))).rejects.toThrow('status=blocked')
++  expect(io.dry).toHaveBeenCalledOnce()
++  expect(io.activate).not.toHaveBeenCalled()
++  expect(io.attest).not.toHaveBeenCalled()
++})
++
++it('visar rätt länkar för nya bolag och döljer formuläret när något underlag tillhör någon annan', () => {
++  input.view.items = []
++  input.options.capabilities = []
++  const html = screen(input)
++  expect(html).toContain('/admin/ediel/ny-elhandlare?company=provbolag&amp;environment=production')
++  expect(html).toContain('Lägg till bolagets roller')
++  expect(html).not.toContain('<form')
++  input.view.digest = ''
++  input.view.mayAttest = false
++  input.view.platform = []
++  expect(screen(input)).toContain('Bolaget har ingen roll')
++  expect(screen(input)).not.toContain('redan godkänt')
++  expect(screen(input)).not.toContain('<form')
++  input.readiness.companyId = 'annat'
++  expect(screen(input)).toContain('kunde inte kontrolleras')
++  expect(screen(input)).not.toContain('Provbolaget')
++})
++
++it('tillåter aldrig ett godkännande utan identitetskontroll eller utan underlag för plattformens prov', async () => {
++  const submitted = submit(input)
++  input.view.digest = ''
++  expect(screen(input)).not.toContain('<form')
++  await expect(approvePresentedCompanyProductionAction(submitted)).rejects.toThrow('status=blocked')
++  input.view.digest = 'identity'
++  input.view.platform.pop()
++  expect(screen(input)).not.toContain('<form')
++  await expect(approvePresentedCompanyProductionAction(submitted)).rejects.toThrow('status=blocked')
++  expect(io.dry).not.toHaveBeenCalled()
++  expect(io.activate).not.toHaveBeenCalled()
++  expect(io.attest).not.toHaveBeenCalled()
++})
++
++it('kräver egna rollval, uttryckligt intyg och bekräftad kö också vid första aktörstestet', async () => {
++  input.options.capabilities[0].actorTestApproved = false
++  input.options.capabilities[0].ready = false
++  input.options.capabilities[0].missing = ['actor_test_not_approved']
++  input.view.items[0].approved = false
++  input.view.platform[0].met = false
++  input.block.state = 'disabled'
++  const form = submit(input)
++  form.set('selection', 'supplier|PRODAT')
++  await expect(approvePresentedCompanyProductionAction(form)).rejects.toThrow('status=blocked')
++  form.set('attest', 'yes')
++  form.delete('confirm_held_messages')
++  await expect(approvePresentedCompanyProductionAction(form)).rejects.toThrow('status=blocked')
++  form.set('confirm_held_messages', 'queue')
++  form.set('selection', 'esco|PRODAT')
++  await expect(approvePresentedCompanyProductionAction(form)).rejects.toThrow('status=blocked')
++  expect(io.attest).not.toHaveBeenCalled()
++  form.set('selection', 'supplier|PRODAT')
++  io.attest.mockResolvedValueOnce({ status: 'waiting', gaps: [{ text: 'Systemtest', href: '#bevis' }] })
++  await expect(approvePresentedCompanyProductionAction(form)).rejects.toThrow('status=prepared')
++  expect(io.attest).toHaveBeenCalledWith(expect.objectContaining({
++    companyId, actorUserId: 'admin', selection: ['supplier|PRODAT'], shownDigest: 'v2:identity', platform: [], heldDigest: 'queue',
++  }))
++  expect(io.activate).not.toHaveBeenCalled()
++})
+diff --git a/__tests__/platform-go-live-admin-flow.test.ts b/__tests__/platform-go-live-admin-flow.test.ts
+index 71d49d8ae21a8fe40912537b863e2ef834fe452e..a422588b236956a1e061bc58194229dd9ce881d9 100644
+--- a/__tests__/platform-go-live-admin-flow.test.ts
++++ b/__tests__/platform-go-live-admin-flow.test.ts
+@@ -34,14 +34,14 @@ describe('platform go-live admin flow', () => {
+   })
+ 
+   it('presents the dependency-safe repeatable operator path before advanced controls', () => {
+-    // Step labels were renamed in "Fix tenant sales gating and simplify
+-    // production approval"; the four-step path and both panels are unchanged.
+-    expect(page).toContain('1. Kontrollera bolaget')
+-    expect(page).toContain('2. Kör dry run')
+-    expect(page).toContain('3. Godkänn production')
+-    expect(page).toContain('4. Kundintag är separat')
+-    expect(page).toContain('<CertificationEvidencePanel')
+-    expect(page).toContain('<TenantWebsiteGoLivePanel')
+-    expect(page).toContain('Avancerat: testprofil, äldre actor-data och evidence package')
++    const approval = readFileSync('components/admin/go-live/CompanyProductionApproval.tsx', 'utf8')
++    const form = readFileSync('components/admin/go-live/ProductionAttestationPanel.tsx', 'utf8')
++    expect(approval).toContain('1. Kontrollera uppgifterna')
++    expect(approval).toContain('2. Det här saknas')
++    expect(form).toContain('3. Godkänn')
++    expect(page).toContain('Kundintag på webbplatsen har egna krav')
++    expect(page).toMatch(/<CompanyProductionApproval[^]*?>Avancerat<\/summary>[^]*?<CertificationEvidencePanel[^]*?<TenantWebsiteGoLivePanel/)
++    expect(page).toContain('<ActorProfileGuide')
++    expect(page).toContain('<EvidencePackage')
+   })
+ })
+diff --git a/__tests__/r4456-activate-blocked-company.test.ts b/__tests__/r4456-activate-blocked-company.test.ts
+index d3cca00ec2e1536f913efd18b65a470b681f1cfd..7307be779af3a244cfc2d6c6cb295d7c0eb0996f 100644
+--- a/__tests__/r4456-activate-blocked-company.test.ts
++++ b/__tests__/r4456-activate-blocked-company.test.ts
+@@ -154,7 +154,7 @@ it('nekar obehörig användare i varje steg, även med giltigt bolags-id', async
+ },120000)
+ 
+ it('superadmins intyg via sidans formulär sparas, visar vad som saknas och kan tas tillbaka', async () => {
+-  const {attestCompanyProductionAction: attest, withdrawProductionAttestationAction: withdraw} = await import('@/app/admin/platform/go-live/approval-actions')
++  const {approvePresentedCompanyProductionAction: attest, withdrawProductionAttestationAction: withdraw} = await import('@/app/admin/platform/go-live/approval-actions')
+   stack.signIn(PLATFORM_ADMIN)
+   expect(await go()).not.toContain('>Godkänn för produktion</button>')
+   stack.signIn(APPROVER)
+@@ -257,17 +257,28 @@ it('går från ändrad konfiguration till egen produktion utan att aktivera uppd
+   expect(await opened()).toEqual([{message_family:'PRODAT'},{message_family:'UTILTS'}])
+   await blocked()
+   const last = await go()
+-  const command = inputs(last,'Häv spärren och aktivera',selection)
++  const { approvePresentedCompanyProductionAction: confirm } = await import('@/app/admin/platform/go-live/approval-actions')
++  const command = inputs(last,'Godkänn för produktion')
++  expect(command).toEqual({company_id:GRIDEX,review:expect.stringMatching(/^[a-f0-9]{64}$/)})
++  expect(last).toContain('Bolaget är spärrat')
++  expect(last.indexOf('Bolaget är spärrat')).toBeLessThan(last.indexOf('>Godkänn för produktion</button>'))
+   stack.signIn(PLATFORM_ADMIN)
+-  expect(await submit(activate,command)).toMatchObject({status:'blocked',message:expect.stringContaining('superadmin')})
++  expect(await submit(confirm,command)).toMatchObject({status:'blocked',message:expect.stringContaining('superadmin')})
+   stack.signIn(APPROVER)
+-  expect(await submit(activate,{...command,route_profile_id:''})).toMatchObject({status:'blocked'})
+-  expect(await submit(activate,{...command,capability:'esco|PRODAT|Z03'})).toMatchObject({status:'blocked'})
++  expect(await submit(activate,{...choice,route_profile_id:''})).toMatchObject({status:'blocked'})
++  expect(await submit(activate,{...choice,capability:'esco|PRODAT|Z03'})).toMatchObject({status:'blocked'})
++  const changes: Fields[] = [{route_profile_id:UTILTS_ROUTE},{capability:'esco|PRODAT|Z03'},{review:'old'}]
++  for (const changed of changes) {
++    expect(await submit(confirm,{...command,...changed})).toMatchObject({status:'blocked'})
++  }
+   await blocked()
+-  expect(await submit(activate,command)).toMatchObject({status:'live',message:expect.stringContaining('Elhandlare, PRODAT; Elhandlare, UTILTS')})
++  const dryRuns = () => sql(`select id from ediel_go_live_events where event_type='production_dry_run' and company_id='${GRIDEX}'`)
++  const before = await dryRuns()
++  expect(await submit(confirm,command)).toMatchObject({status:'live',message:expect.stringContaining('Elhandlare, PRODAT; Elhandlare, UTILTS')})
++  expect(await dryRuns()).toHaveLength(before.length + 1)
+   expect(await state()).toMatchObject([{state:'live',live:true,locked:false}])
+   expect(await go()).toContain('Bolaget är i drift.')
+-  expect(await submit(activate,command)).toMatchObject({status:'blocked',message:expect.stringContaining('redan i drift')})
++  expect(await submit(confirm,command)).toMatchObject({status:'blocked',message:expect.stringContaining('redan i drift')})
+   const {resolveSwitchRuntimeEnvironment} = await import('@/lib/ediel/flows/switchEnvironment')
+   expect(await resolveSwitchRuntimeEnvironment({companyId:GRIDEX})).toBe('production')
+   const runs = await sql(`select metadata->'previewMetadata'->'approvedCapabilities' as approved
+diff --git a/__tests__/r4456-new-principal-lifecycle.test.ts b/__tests__/r4456-new-principal-lifecycle.test.ts
+index 5ef3de924ea902ebf042c0cb39560eab62e2f24b..bb0d0d4f4ae2336e29211312e007e757b3a2439e 100644
+--- a/__tests__/r4456-new-principal-lifecycle.test.ts
++++ b/__tests__/r4456-new-principal-lifecycle.test.ts
+@@ -627,16 +627,22 @@ it('prövar rutt och godkänner för det nya bolaget i den isolerade provplattfo
+   const route = initial.match(/<optgroup[^>]*label="[^"]*PRODAT[^"]*">[^]*?<option[^>]*value="([a-f0-9-]+)"/)?.[1]
+   expect(route).toBeTruthy()
+   const choice = { company_id: company, capability, route_profile_id: route! }
+-  const { runProductionDryRunAction } = await import('@/app/admin/platform/actor-testing/actions')
+-  const dry = await submit(runProductionDryRunAction, choice)
+-  expect(dry.status, dry.message).toBe('prepared')
+-  const { approveCompanyProductionAction } = await import('@/app/admin/platform/go-live/approval-actions')
+-  const approve = (await screen()).match(/<button\b[^>]*>Kontrollera och aktivera<\/button>/)?.[0]
++  const { approvePresentedCompanyProductionAction } = await import('@/app/admin/platform/go-live/approval-actions')
++  const approval = initial.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes('>Godkänn för produktion</button>'))
++  expect(approval).toBeTruthy()
++  expect(approval).not.toMatch(/name="(capability|route_profile_id)"/)
++  const approve = approval?.match(/<button\b[^>]*>Godkänn för produktion<\/button>/)?.[0]
+   expect(approve).toBeTruthy()
+   expect(approve).not.toContain('disabled=""')
+-  const live = await submit(approveCompanyProductionAction, choice)
++  const command = { company_id: field(approval!, 'company_id'), review: field(approval!, 'review') }
++  expect(command.company_id).toBe(company)
++  const live = await submit(approvePresentedCompanyProductionAction, command)
+   expect(live.status, live.message).toBe('live')
+   expect((await screen()).includes('Bolaget är i drift.')).toBe(true)
++  // Även den frivilliga felsökningen ska fungera. Den har inte använts för godkännandet.
++  const { runProductionDryRunAction } = await import('@/app/admin/platform/actor-testing/actions')
++  const dry = await submit(runProductionDryRunAction, choice)
++  expect(dry.status, dry.message).toBe('prepared')
+ }, 120000)
+ 
+ it('prövar de fasta rutterna med bolagets godkända avsändarprofil', async () => {
+diff --git a/app/admin/platform/go-live/[companyId]/page.tsx b/app/admin/platform/go-live/[companyId]/page.tsx
+index 95674daff7d7e9a1b35630b8e98e4f919c639066..451a9834cdd12f21839792bf605821d6d1b2e90e 100644
+--- a/app/admin/platform/go-live/[companyId]/page.tsx
++++ b/app/admin/platform/go-live/[companyId]/page.tsx
+@@ -30,8 +30,9 @@ import { CertificationEvidencePanel } from "@/components/admin/go-live/Certifica
+ import { EdielGateAdminForms } from "@/components/admin/go-live/EdielGateAdminForms";
+ import { AreasReminder } from "@/app/admin/ediel/ny-elhandlare/areas";
+ import { ProductionApprovalPanel } from "@/components/admin/go-live/ProductionApprovalPanel";
+-import { ProductionAttestationPanel } from "@/components/admin/go-live/ProductionAttestationPanel";
+-import { approvalGaps, readProductionAttestation, type ProductionAttestationView } from "@/lib/ediel/productionAttestation";
++import { ProductionAttestationHistory } from "@/components/admin/go-live/ProductionAttestationPanel";
++import { CompanyProductionApproval } from "@/components/admin/go-live/CompanyProductionApproval";
++import { readProductionAttestation, type ProductionAttestationView } from "@/lib/ediel/productionAttestation";
+ import { readProductionActivationOptions, readProductionBlock, type ProductionActivationOptions, type ProductionBlock } from "@/lib/ediel/productionActivation";
+ 
+ export const dynamic = "force-dynamic";
+@@ -96,11 +97,11 @@ export default async function PlatformGoLiveCompanyPage({
+   const notice = searchParams ? await searchParams : {};
+   const summary = await getActorTestingSummary(companyId);
+ 
+-  if (!summary) {
++  if (!summary || summary.company.id !== companyId) {
+     return <div className="p-8">Bolaget hittades inte.</div>;
+   }
+ 
+-  const [readinessLoad, setupLoad, websiteLoad, evidenceLoad, optionsLoad, attestationLoad] = await Promise.all([
++  const [readinessLoad, setupLoad, websiteLoad, evidenceLoad] = await Promise.all([
+     safeLoad<ProductionReadinessResult>("production readiness", () =>
+       getCompanyProductionReadiness(companyId, { checkedBy: admin.userId }),
+     ),
+@@ -113,21 +114,19 @@ export default async function PlatformGoLiveCompanyPage({
+     safeLoad<ProductionEvidence>("certification evidence", () =>
+       getEdielCertificationEvidenceReadiness(companyId),
+     ),
++  ]);
++  // Kontrollen kan spärra bolaget och ändra vilka roller som kan godkännas.
++  const [blockLoad, optionsLoad, attestationLoad] = await Promise.all([
++    safeLoad<ProductionBlock>("production state", () => readProductionBlock(companyId)),
+     safeLoad<ProductionActivationOptions>("production roles", () => readProductionActivationOptions(companyId, admin.userId)),
+     safeLoad<ProductionAttestationView>("production attestation", () => readProductionAttestation(companyId, admin.userId)),
+   ]);
+-  // Läses efter kontrollen, som sparar ändrade uppgifter och kan spärra bolaget.
+-  const blockLoad = await safeLoad<ProductionBlock>("production state", () => readProductionBlock(companyId));
+-
+   const readiness = readinessLoad.ok ? readinessLoad.data : null;
+   const setupSummary = setupLoad.ok ? setupLoad.data : null;
+   const websiteSummary = websiteLoad.ok ? websiteLoad.data : null;
+   const certificationEvidence = evidenceLoad.ok ? evidenceLoad.data : null;
+   const options = optionsLoad.ok ? optionsLoad.data : null;
+   const attestation = attestationLoad.ok ? attestationLoad.data : null;
+-  const pending = attestation?.attestations.filter((item) => !item.endedAt && !item.settledAt) ?? [];
+-  const gaps = options && readiness ? approvalGaps({ companyId, options, readiness, heldDigest: pending[0]?.heldDigest ?? null,
+-    selection: pending.map((item) => `${item.actorRole}|${item.messageFamily}`) }) : null;
+ 
+   return (
+     <div className="min-h-screen">
+@@ -138,67 +137,7 @@ export default async function PlatformGoLiveCompanyPage({
+         workspaceMode="platform"
+       />
+       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
+-        <section className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 shadow-sm">
+-          <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-900">
+-            Vägen till produktion
+-          </p>
+-          <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+-            <div className="rounded-2xl border border-emerald-200 bg-white p-4">
+-              <div className="text-sm font-black text-slate-950">1. Kontrollera bolaget</div>
+-              <p className="mt-1 text-sm font-semibold leading-6 text-slate-700">
+-                Kontrollera att bolaget är aktivt och att aktör, balansansvar, sändvägar och brevlåda stämmer. Granska{" "}
+-                <Link prefetch={false} href="/admin/ediel/readiness#nya-affarer" className="underline">
+-                  aktörstesten
+-                </Link>{" "}
+-                och plattformens gemensamma prov.
+-              </p>
+-            </div>
+-            <div className="rounded-2xl border border-emerald-200 bg-white p-4">
+-              <div className="text-sm font-black text-slate-950">2. Kör dry run</div>
+-              <p className="mt-1 text-sm font-semibold leading-6 text-slate-700">
+-                Provkör under Guidade åtgärder. Inget skickas. Kontrollera sedan{" "}
+-                <Link prefetch={false} href="/admin/ediel/route-readiness#produktionsrutter" className="underline">
+-                  produktionsrutterna
+-                </Link>{" "}
+-                för rätt bolag.
+-              </p>
+-            </div>
+-            <div className="rounded-2xl border border-emerald-200 bg-white p-4">
+-              <div className="text-sm font-black text-slate-950">3. Godkänn production</div>
+-              <p className="mt-1 text-sm font-semibold leading-6 text-slate-700">
+-                Kontrollera vilka roller som omfattas. Vid godkännande hävs spärren. Tidigare stoppade meddelanden kräver en egen bekräftelse innan de köas igen.
+-              </p>
+-            </div>
+-            <div className="rounded-2xl border border-emerald-200 bg-white p-4">
+-              <div className="text-sm font-black text-slate-950">4. Kundintag är separat</div>
+-              <p className="mt-1 text-sm font-semibold leading-6 text-slate-700">
+-                Kundintaget på webbplatsen har egna krav på avtal och inställningar. Ett tillfälligt sändstopp i Ediel gäller marknadsmeddelanden.
+-              </p>
+-            </div>
+-          </div>
+-        </section>
+-
+-        <div className="flex flex-wrap gap-2">
+-          <Link
+-            href="/admin/platform/go-live"
+-            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+-          >
+-            Alla bolag
+-          </Link>
+-          <Link
+-            href={`/admin/platform/actor-testing/${summary.company.id}`}
+-            className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+-          >
+-            Tester & certifiering
+-          </Link>
+-          <Link
+-            href={`/admin/platform/go-live/${summary.company.id}/route-wizard`}
+-            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+-          >
+-            Ediel routes
+-          </Link>
+-        </div>
+-
++        <Link href="/admin/platform/go-live" className="text-sm font-bold underline">Alla bolag</Link>
+         {notice?.message ? (
+           <div
+             className={`rounded-3xl border p-5 text-sm font-semibold ${notice.status === "live" || notice.status === "prepared" ? "border-emerald-200 bg-emerald-50 text-emerald-900" : notice.status === "blocked" ? "border-amber-200 bg-amber-50 text-amber-900" : "border-red-200 bg-red-50 text-red-900"}`}
+@@ -207,58 +146,61 @@ export default async function PlatformGoLiveCompanyPage({
+           </div>
+         ) : null}
+ 
+-        <ProductionAttestationPanel companyId={companyId} view={attestation} options={options} gaps={gaps} live={blockLoad.ok && blockLoad.data.state === "live"} />
+-        <ProductionApprovalPanel companyId={companyId} readiness={readiness} options={options} block={blockLoad.ok ? blockLoad.data : null} />
+-        <AreasReminder company={companyId} />
+-        {!readinessLoad.ok ? <LoadFailure title="Kontrollen kunde inte laddas" companyId={companyId} /> : null}
+-
+-        <ActorCompanyIdentityCard summary={summary} />
+-
+-        {setupSummary ? <CompanyGoLiveSetupPanel summary={setupSummary} /> : null}
+-        {!setupLoad.ok ? (
+-          <LoadFailure title="Grundkontrollen kunde inte laddas" companyId={companyId} />
+-        ) : null}
+-
+-        {certificationEvidence ? (
+-          <CertificationEvidencePanel
+-            companyId={companyId}
+-            evidence={certificationEvidence}
+-            mayApprove={options?.mayActivate === true}
+-          />
+-        ) : null}
+-        {!evidenceLoad.ok ? (
+-          <LoadFailure title="Production-evidens kunde inte laddas" companyId={companyId} />
+-        ) : null}
+-
+-        <EdielGateAdminForms companyId={companyId} />
+-
+-        {readiness ? (
+-          <ProductionReadinessPanel
+-            readiness={readiness}
+-            activationOptions={options}
+-            returnPath={`/admin/platform/go-live/${summary.company.id}`}
+-            canManageProduction
+-          />
+-        ) : (
+-          <LoadFailure title="Production readiness kunde inte laddas" companyId={companyId} />
+-        )}
+-
+-        {websiteSummary ? <TenantWebsiteGoLivePanel summary={websiteSummary} /> : null}
+-        {!websiteLoad.ok || (websiteLoad.ok && !websiteSummary) ? (
+-          <LoadFailure title="Webb & Mina sidor kunde inte verifieras" companyId={companyId} />
+-        ) : null}
++        <CompanyProductionApproval companyId={companyId} readiness={readiness} options={options} view={attestation} block={blockLoad.ok ? blockLoad.data : null} />
+ 
+         <details className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+-          <summary className="cursor-pointer text-sm font-black text-slate-950">
+-            Avancerat: testprofil, äldre actor-data och evidence package
+-          </summary>
+-          <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
+-            Den normala go-live-processen ska styras av bolagets production
+-            actor, BRP, Ediel routes, readiness och dry run. Manuella receivers,
+-            testmotparter och evidence-detaljer visas här för felsökning och
+-            revision, inte som primär produktionskonfiguration.
+-          </p>
++          <summary className="cursor-pointer font-black text-slate-950">Avancerat</summary>
+           <div className="mt-6 space-y-6">
++            <p>Kundintag på webbplatsen har egna krav på avtal och inställningar.</p>
++            <nav className="flex flex-wrap gap-4 text-sm font-bold underline">
++              <Link prefetch={false} href="/admin/ediel/readiness#nya-affarer">Godkänn med bevis från Edielportalen</Link>
++              <Link prefetch={false} href="/admin/ediel/route-readiness#produktionsrutter">Produktionsrutter</Link>
++              <Link href={`/admin/platform/actor-testing/${companyId}`}>Tester och certifiering</Link>
++              <Link href={`/admin/platform/go-live/${companyId}/route-wizard`}>Skapa rutt</Link>
++            </nav>
++            {blockLoad.ok && blockLoad.data.state === "paused" ? (
++              <ProductionApprovalPanel companyId={companyId} readiness={readiness} options={options} block={blockLoad.data} />
++            ) : null}
++            <ProductionAttestationHistory companyId={companyId} view={attestation} />
++            <AreasReminder company={companyId} />
++            {!readinessLoad.ok ? <LoadFailure title="Kontrollen kunde inte laddas" companyId={companyId} /> : null}
++
++            <ActorCompanyIdentityCard summary={summary} />
++
++            {setupSummary ? <CompanyGoLiveSetupPanel summary={setupSummary} /> : null}
++            {!setupLoad.ok ? (
++              <LoadFailure title="Grundkontrollen kunde inte laddas" companyId={companyId} />
++            ) : null}
++
++            {certificationEvidence ? (
++              <CertificationEvidencePanel
++                companyId={companyId}
++                evidence={certificationEvidence}
++                mayApprove={options?.mayActivate === true}
++              />
++            ) : null}
++            {!evidenceLoad.ok ? (
++              <LoadFailure title="Production-evidens kunde inte laddas" companyId={companyId} />
++            ) : null}
++
++            <EdielGateAdminForms companyId={companyId} />
++
++            {readiness ? (
++              <ProductionReadinessPanel
++                readiness={readiness}
++                activationOptions={options}
++                returnPath={`/admin/platform/go-live/${summary.company.id}`}
++                canManageProduction
++              />
++            ) : (
++              <LoadFailure title="Production readiness kunde inte laddas" companyId={companyId} />
++            )}
++
++            {websiteSummary ? <TenantWebsiteGoLivePanel summary={websiteSummary} /> : null}
++            {!websiteLoad.ok || (websiteLoad.ok && !websiteSummary) ? (
++              <LoadFailure title="Webb & Mina sidor kunde inte verifieras" companyId={companyId} />
++            ) : null}
++
+             <ActorProfileGuide summary={summary} />
+             <EvidencePackage summary={summary} />
+           </div>
+diff --git a/app/admin/platform/go-live/approval-actions.ts b/app/admin/platform/go-live/approval-actions.ts
+index 74819b2c47bd75e550768ac06ceb770207a2ad0a..ce0e31b74f428cf39670b52ee57ab7e9185ab4a5 100644
+--- a/app/admin/platform/go-live/approval-actions.ts
++++ b/app/admin/platform/go-live/approval-actions.ts
+@@ -4,8 +4,9 @@ import { revalidatePath } from 'next/cache'
+ import { redirect } from 'next/navigation'
+ import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
+ import { getCompanyProductionReadiness, runProductionDryRun } from '@/lib/ediel/productionReadiness'
+-import { activateCompanyProduction, readProductionActivationOptions, readProductionSelection, readProductionState, selectionProblem, type ProductionActivationOptions } from '@/lib/ediel/productionActivation'
+-import { attestProduction, withdrawProductionAttestation } from '@/lib/ediel/productionAttestation'
++import { activateCompanyProduction, readProductionActivationOptions, readProductionSelection, readProductionBlock, readProductionState, selectionProblem, type ProductionActivationOptions } from '@/lib/ediel/productionActivation'
++import { companyApprovalPlan, roleKey } from '@/lib/ediel/companyProductionApproval'
++import { attestProduction, readProductionAttestation, withdrawProductionAttestation } from '@/lib/ediel/productionAttestation'
+ 
+ function required(formData: FormData, key: string): string {
+   const value = String(formData.get(key) ?? '').trim()
+@@ -61,7 +62,9 @@ async function outcomeText(companyId: string, attempted: boolean, version: numbe
+ 
+ type Mode = 'approve' | 'resume' | 'complete'
+ 
+-async function activate(formData: FormData, mode: Mode) {
++const CHANGED = 'Bolagets uppgifter ändrades. Läs om sidan och kontrollera uppgifterna innan du godkänner.'
++
++async function activate(formData: FormData, mode: Mode, shown?: { version: number | null; hash: string }) {
+   const companyId = required(formData, 'company_id')
+   const target = returnPath(formData, companyId)
+   const admin = await requirePlatformAdminActionAccess()
+@@ -76,6 +79,7 @@ async function activate(formData: FormData, mode: Mode) {
+     // Läget läses först. Pausas eller spärras bolaget medan kontrollerna går stämmer versionen inte, och inget aktiveras.
+     const before = await readProductionState(companyId)
+     version = before?.state_version ?? null
++    if (shown && version !== shown.version) throw new Refusal(CHANGED)
+     if (mode === 'approve' && before?.state === 'paused') throw new Refusal('Bolaget är pausat. Använd Återuppta när pausen ska avslutas.')
+     if (mode === 'approve' && before?.state === 'live' && before.first_live_send_approved_at) throw new Refusal('Bolaget är redan i drift.')
+     if (mode === 'complete' && (before?.state !== 'live' || !before.first_live_send_approved_at)) throw new Refusal('Slutför gäller bara ett tidigare godkänt bolag i drift.')
+@@ -93,6 +97,7 @@ async function activate(formData: FormData, mode: Mode) {
+ 
+     // Läs en gång till, så att övergången använder den senast sparade kontrollen och provkörningen för samma uppgifter.
+     const readiness = await getCompanyProductionReadiness(companyId, { checkedBy: admin.userId, persist: true })
++    if (shown && (readiness.companyId !== companyId || readiness.configurationSnapshot.hash !== shown.hash)) throw new Refusal(CHANGED)
+     if (readiness.blockingIssues.length > 0) throw new Refusal(`Bolaget kan inte sättas i drift: ${readiness.blockingIssues.map((issue) => issue.message).join(' · ')}`)
+     if (!['allowed', 'warning'].includes(readiness.latestDryRun.status ?? '')) throw new Refusal('En aktuell och godkänd provkörning saknas.')
+     if (!readiness.latestCheck.id || !readiness.latestDryRun.id || !readiness.configurationSnapshot.id) throw new Refusal('Kontrollen är ofullständig.')
+@@ -114,6 +119,59 @@ async function activate(formData: FormData, mode: Mode) {
+   redirect(`${target}?status=live&message=${encodeURIComponent(`${mode === 'complete' ? 'Godkännandet är slutfört' : mode === 'approve' ? 'Bolaget är godkänt för produktion' : 'Bolaget är i drift igen'}: ${done.included}. ${held}`)}`)
+ }
+ 
++// De befintliga vägarna för intyg och aktivering gör en egen behörighetskontroll och databasprövning.
++export async function approvePresentedCompanyProductionAction(formData: FormData) {
++  const admin = await requirePlatformAdminActionAccess()
++  const companyId = required(formData, 'company_id')
++  const target = `/admin/platform/go-live/${companyId}`
++  let proceed: () => Promise<void>
++  try {
++    if (formData.getAll('company_id').length !== 1 || formData.getAll('review').length !== 1
++      || formData.has('route_profile_id') || formData.has('capability')) throw new Refusal(CHANGED)
++    const readiness = await getCompanyProductionReadiness(companyId, { checkedBy: admin.userId })
++    const [block, options, view] = await Promise.all([
++      readProductionBlock(companyId), readProductionActivationOptions(companyId, admin.userId), readProductionAttestation(companyId, admin.userId),
++    ])
++    if (!options.mayActivate || !view.mayAttest) throw new Refusal('Bara en superadmin får godkänna för produktion.')
++    if (block.state === 'paused') throw new Refusal('Bolaget är pausat. Använd Återuppta för att avsluta pausen.')
++    if (formData.getAll('confirm_held_messages').length > 1 || formData.get('confirm_held_messages') !== options.heldDigest) throw new Refusal(HELD)
++    const plan = companyApprovalPlan({ companyId, readiness, options, view, block })
++    if (!plan?.allowed || plan.review !== formData.get('review')) {
++      if (block.state === 'live') throw new Refusal('Bolaget är redan i drift. Läs om sidan för att kontrollera vilka roller som omfattas.')
++      throw new Refusal(CHANGED)
++    }
++    const confirmed = new FormData()
++    confirmed.set('company_id', companyId)
++    if (options.heldDigest) confirmed.set('confirm_held_messages', options.heldDigest)
++    if (plan.selection) {
++      if (formData.has('selection') || formData.has('attest') || formData.has('platform')) throw new Refusal(CHANGED)
++      const { actorRole, messageFamily, messageCode, routeProfileId } = plan.selection
++      confirmed.set('capability', `${actorRole}|${messageFamily}|${messageCode}`)
++      confirmed.set('route_profile_id', routeProfileId)
++      proceed = () => activate(confirmed, plan.mode, { version: block.version ?? null, hash: readiness.configurationSnapshot.hash })
++    } else {
++      const selection = formData.getAll('selection').map(String)
++      if (!selection.length) throw new Refusal('Välj minst en roll att intyga.')
++      if (formData.get('attest') !== 'yes') throw new Refusal('Kryssa i att aktörstesterna är godkända.')
++      if (selection.some(key => !plan.attestable.some(item => roleKey(item) === key))) throw new Refusal(CHANGED)
++      for (const type of formData.getAll('platform')) {
++        if (!view.platform.some(item => !item.met && item.type === type)) throw new Refusal(CHANGED)
++        confirmed.append('platform', type)
++      }
++      for (const key of selection) confirmed.append('selection', key)
++      for (const key of ['reference', 'tested_on', 'note']) confirmed.set(key, String(formData.get(key) ?? ''))
++      confirmed.set('digest', `v2:${view.digest}`)
++      confirmed.set('attest', 'yes')
++      proceed = () => attestCompanyProductionAction(confirmed)
++    }
++  } catch (error) {
++    revalidate(companyId)
++    const message = error instanceof Refusal ? error.message : 'Kontrollen kunde inte slutföras. Läs om sidan och försök igen.'
++    redirect(`${target}?status=blocked&message=${encodeURIComponent(message)}`)
++  }
++  await proceed()
++}
++
+ /** Häver spärren eller aktiverar bolaget för de roller som har godkända aktörstester. Inget meddelande skapas. */
+ export async function approveCompanyProductionAction(formData: FormData) {
+   await activate(formData, 'approve')
+diff --git a/components/admin/go-live/CompanyProductionApproval.tsx b/components/admin/go-live/CompanyProductionApproval.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..11037d234208a360952662f4fe3670aed7b76622
+--- /dev/null
++++ b/components/admin/go-live/CompanyProductionApproval.tsx
+@@ -0,0 +1,57 @@
++import Link from 'next/link'
++import { companyApprovalPlan, roleKey } from '@/lib/ediel/companyProductionApproval'
++import { capabilityLabel, changedText, type ProductionActivationOptions, type ProductionBlock } from '@/lib/ediel/productionActivation'
++import type { ProductionAttestationView } from '@/lib/ediel/productionAttestation'
++import type { ProductionReadinessResult } from '@/lib/ediel/productionReadiness'
++import { ProductionAttestationPanel } from './ProductionAttestationPanel'
++
++export function CompanyProductionApproval({ companyId, readiness, options, view, block }: {
++  companyId: string
++  readiness: ProductionReadinessResult | null
++  options: ProductionActivationOptions | null
++  view: ProductionAttestationView | null
++  block: ProductionBlock | null
++}) {
++  const plan = readiness && options && view && block && companyApprovalPlan({ companyId, readiness, options, view, block })
++  if (!plan || !readiness || !options || !view || !block) {
++    return <p role="alert" className="rounded-2xl bg-amber-50 p-5 text-amber-950">
++      Alla uppgifter för bolaget kunde inte kontrolleras. <Link href={`/admin/platform/go-live/${companyId}`} className="font-bold underline">Läs in uppgifterna igen</Link>
++    </p>
++  }
++  const here = `/admin/platform/go-live/${companyId}`
++  const gapStyle = 'font-semibold underline underline-offset-2'
++  const { companyName, orgNumber, brpEdielId, contactEmail } = readiness.summary
++  return <>
++    <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 text-slate-950 shadow-sm">
++      <h2 className="text-2xl font-black">1. Kontrollera uppgifterna</h2>
++      <p className="font-semibold">{block.text}</p>
++      {options.ownChanges.length ? <p className="rounded-xl bg-amber-50 p-3 font-semibold text-amber-950">Kontrollera det som har ändrats sedan senaste godkännandet – {changedText(options.ownChanges)}.</p> : null}
++      <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
++        <div><dt>Bolag</dt><dd className="font-bold">{companyName} {orgNumber}</dd></div>
++        <div><dt>Bolagets Ediel-id</dt><dd className="font-bold">{plan.edielId || 'Saknas'}</dd></div>
++        {view.items.some(item => item.actorRole === 'supplier') ? <div><dt>Balansansvarig</dt><dd className="font-bold">{brpEdielId || 'Saknas'}</dd></div> : null}
++        <div><dt>Kontakt</dt><dd className="break-all font-bold">{contactEmail || 'Saknas'}</dd></div>
++      </dl>
++      <ul className="grid gap-3 text-sm sm:grid-cols-2">{view.items.map(item => (
++        <li key={roleKey(item)} className="rounded-xl bg-slate-50 p-4">
++          <strong>{capabilityLabel(item)}</strong> · {plan.ready.some(row => roleKey(row) === roleKey(item)) ? 'Klar' : 'Behöver kontrolleras'}
++          <p className="break-all">Ediel-adress · {item.identity.edielAddresses?.join(', ') || 'Saknas'}</p>
++          {item.identity.transportAgentEdielId ? <p>Ombud · {item.identity.transportAgentEdielId}</p> : null}
++        </li>
++      ))}</ul>
++      <Link prefetch={false} href={`/admin/companies/${companyId}#ediel-actor`} className="inline-block text-sm font-bold underline">Ändra bolagets uppgifter</Link>
++    </section>
++    <section className="space-y-3 rounded-3xl border border-slate-200 bg-white p-6 text-slate-950 shadow-sm">
++      <h2 className="text-2xl font-black">2. Det här saknas</h2>
++      {plan.gaps.length ? <ul className="list-disc space-y-2 pl-5 text-sm">{plan.gaps.map(gap => (
++        <li key={gap.text}>{gap.href.startsWith(here + '#')
++          ? <a className={gapStyle} href={gap.href.slice(here.length)}>{gap.text}</a>
++          : <Link prefetch={false} className={gapStyle} href={gap.href}>{gap.text}</Link>}
++        </li>
++      ))}</ul> : <p>Inga uppgifter saknas.</p>}
++    </section>
++    <div id={block.state === 'paused' ? undefined : 'godkann-bolaget'}>
++      <ProductionAttestationPanel companyId={companyId} options={options} view={view} gaps={plan.gaps} live={plan.live} plan={plan} />
++    </div>
++  </>
++}
+diff --git a/components/admin/go-live/ProductionAttestationPanel.tsx b/components/admin/go-live/ProductionAttestationPanel.tsx
+index 5fe19ee923fd65c8bfbca5a3f3282c5c30f298b5..d24643392b6fd02b1b455504d71f9056ad8a0cf6 100644
+--- a/components/admin/go-live/ProductionAttestationPanel.tsx
++++ b/components/admin/go-live/ProductionAttestationPanel.tsx
+@@ -1,7 +1,8 @@
+ // r4456 25.14
+ import Link from 'next/link'
+ import ProductionApprovalButton from './ProductionApprovalButton'
+-import { attestCompanyProductionAction, withdrawProductionAttestationAction } from '@/app/admin/platform/go-live/approval-actions'
++import type { CompanyApprovalPlan } from '@/lib/ediel/companyProductionApproval'
++import { approvePresentedCompanyProductionAction, attestCompanyProductionAction, withdrawProductionAttestationAction } from '@/app/admin/platform/go-live/approval-actions'
+ import { ROLE_LABEL, type ProductionActivationOptions } from '@/lib/ediel/productionActivation'
+ import type { ApprovalGap, AttestedIdentity, ProductionAttestation, ProductionAttestationView } from '@/lib/ediel/productionAttestation'
+ import { formatAdminDateTime } from '@/lib/ui/format'
+@@ -40,26 +41,92 @@ function Attestation({ item }: { item: ProductionAttestation }) {
+ }
+ 
+ /** Superadmins godkännande. gaps är null när listan inte kunde läsas. */
+-export function ProductionAttestationPanel({ companyId, view, options, gaps, live }: {
+-  companyId: string; view: ProductionAttestationView | null; options: ProductionActivationOptions | null; gaps: ApprovalGap[] | null; live: boolean
++export function ProductionAttestationPanel({ companyId, view, options, gaps, live, plan }: {
++  companyId: string; view: ProductionAttestationView | null; options: ProductionActivationOptions | null; gaps: ApprovalGap[] | null; live: boolean; plan?: CompanyApprovalPlan
+ }) {
+   const active = view?.attestations.filter((item) => !item.endedAt) ?? []
+-  const ended = view?.attestations.filter((item) => item.endedAt) ?? []
+   const waiting = active.some((item) => !item.settledAt)
+-  const waitingForSystem = active.some(item => !item.settledAt && !item.identity.systemName && requiresSystem(item.identity))
+   const held = options?.heldMessages ?? 0
+   const missingProofs = view?.platform.filter((item) => !item.met) ?? []
+-  const open = view?.items.filter((item) => !live || !item.approved) ?? []
++  const open = plan?.attestable ?? view?.items.filter((item) => !live || !item.approved) ?? []
+   const hasId = view?.items.some((item) => item.identity.legalEdielId) ?? false
+   return (
+     <section id="godkann-for-produktion" aria-labelledby="godkann-for-produktion-rubrik" className="space-y-5 rounded-3xl border border-emerald-300 bg-emerald-50 p-6 text-slate-950 shadow-sm">
+       <div className="max-w-3xl">
+-        <h2 id="godkann-for-produktion-rubrik" className="text-2xl font-black">Godkänn för produktion</h2>
+-        <p className="mt-2 text-sm leading-6">En superadmin intygar att bolagets aktörstester är godkända. Skärmbild, resultat och datum behövs inte. System och version är frivilliga här. Kontrollera att proven gäller det system och den version som används i drift.</p>
+-        <p className="mt-2 text-sm leading-6">Är allt annat klart blir bolaget aktivt direkt. Saknas något sparas godkännandet, och bolaget blir aktivt när det sista är ifyllt. Godkännandet skickar inget.</p>
++        <h2 id="godkann-for-produktion-rubrik" className="text-2xl font-black">{plan ? '3. Godkänn' : 'Godkänn för produktion'}</h2>
++        {plan && !plan.allowed ? (
++          <p className="mt-2 text-sm leading-6">{plan.live && !open.length ? 'Bolaget är redan godkänt.' : 'Bolaget kan inte godkännas här just nu. Kontrollera uppgifterna ovan.'}</p>
++        ) : plan?.selection ? (
++          <p className="mt-2 text-sm leading-6">Godkännandet gäller rollerna som är klara ovan. Systemet väljer rutt och provkör utan utskick. En spärr efter ändrade uppgifter hävs först när alla kontroller är godkända.</p>
++        ) : <>
++          <p className="mt-2 text-sm leading-6">En superadmin intygar att bolagets aktörstester är godkända. Skärmbild, resultat och datum behövs inte. System och version är frivilliga här. Kontrollera att proven gäller det system och den version som används i drift.</p>
++          <p className="mt-2 text-sm leading-6">Är allt annat klart blir bolaget aktivt direkt. Saknas något sparas godkännandet, och bolaget blir aktivt när det sista är ifyllt. Godkännandet skickar inget.</p>
++          {plan && !live && active.length ? <p className="mt-2 text-sm font-bold">Ett nytt intyg ersätter bolagets tidigare intyg. Välj alla roller som fortfarande ska omfattas.</p> : null}
++        </>}
+       </div>
+       {view === null ? <p role="alert" className="text-sm font-semibold text-red-800">Godkännandet kunde inte läsas. Ladda om sidan.</p> : null}
+ 
++      {view && (!view.mayAttest || (plan && !options?.mayActivate)) ? <p className="text-sm font-semibold text-amber-900">Bara en superadmin får godkänna för produktion.</p> : null}
++      {!plan && view?.items.length === 0 ? <p className="text-sm font-semibold text-amber-900">Bolaget har ingen roll i produktion. <Link href={`/admin/ediel/ny-elhandlare?company=${companyId}`} className="underline">Registrera rollen</Link></p> : null}
++      {!plan && view && view.items.length > 0 && !hasId ? <p className="text-sm font-semibold text-amber-900">Bolaget saknar ett entydigt Ediel-id i produktion. <Link href={`/admin/ediel/ny-elhandlare?company=${companyId}`} className="underline">Registrera det</Link></p> : null}
++      {view?.mayAttest && (plan ? plan.allowed : open.length > 0) ? (
++        <form action={plan ? approvePresentedCompanyProductionAction : attestCompanyProductionAction} className="space-y-4 rounded-2xl border border-emerald-200 bg-white p-4">
++          <input type="hidden" name="company_id" value={companyId} />
++          {plan ? <input type="hidden" name="review" value={plan.review} /> : <input type="hidden" name="digest" value={`v2:${view.digest}`} />}
++          {plan?.selection ? null : <>
++            <fieldset className="space-y-3">
++              <legend className="font-black">Roller och uppgifter som godkänns</legend>
++              {open.map((item) => (
++                <div key={`${item.actorRole}|${item.messageFamily}`} className="rounded-xl border border-slate-200 p-3 text-sm">
++                  <label className="flex items-start gap-2 font-bold"><input type="checkbox" name="selection" value={`${item.actorRole}|${item.messageFamily}`} defaultChecked className="mt-1" />{label(item)}</label>
++                  {plan ? null : <Identity identity={item.identity} />}
++                </div>
++              ))}
++            </fieldset>
++            {missingProofs.length > 0 ? (
++              <fieldset className="space-y-2 text-sm">
++                <legend className="font-black">Plattformens gemensamma prov</legend>
++                <p>De här proven gäller alla bolag och behöver bara intygas en gång.</p>
++                {missingProofs.map((item) => (
++                  <label key={item.type} className="flex items-start gap-2"><input type="checkbox" name="platform" value={item.type} className="mt-1" />
++                    {item.type === 'TGT' ? 'Jag intygar att systemtestet (TGT) är godkänt.' : 'Jag intygar att återställning från säkerhetskopia (RESTORE_REPLAY) är provad och godkänd.'}</label>
++                ))}
++              </fieldset>
++            ) : null}
++            <details className="text-sm">
++              <summary className="cursor-pointer font-semibold">Frivilliga uppgifter</summary>
++              <div className="mt-3 grid gap-3 sm:grid-cols-2">
++                <label className="font-semibold">Länk eller referens<input name="reference" maxLength={500} className={FIELD} /></label>
++                <label className="font-semibold">Testdatum<input name="tested_on" type="date" className={FIELD} /></label>
++                <label className="font-semibold sm:col-span-2">Anteckning<input name="note" maxLength={500} className={FIELD} /></label>
++              </div>
++            </details>
++            <label className="flex items-start gap-2 text-sm font-semibold"><input type="checkbox" name="attest" value="yes" required className="mt-1" />Jag intygar att alla aktörstester är godkända för rollerna och uppgifterna ovan.</label>
++          </>}
++          {held > 0 ? (
++            <label className="flex items-start gap-2 text-sm font-semibold text-amber-950"><input type="checkbox" name="confirm_held_messages" required value={options?.heldDigest ?? ''} className="mt-1" />
++              Spärren har stoppat {held} meddelanden. Jag har kontrollerat dem och vill att de köas igen när bolaget blir aktivt.</label>
++          ) : null}
++          <ProductionApprovalButton disabled={!hasId} label="Godkänn för produktion" />
++        </form>
++      ) : null}
++      {plan && waiting ? <p className="text-sm font-bold">Ett godkännande väntar. Bolaget kan bli aktivt automatiskt när kraven är uppfyllda.</p> : null}
++      {plan && active.length ? <a className="inline-block text-sm font-semibold underline" href="#bolagsintyg">Se eller ta tillbaka intyg</a> : null}
++      {!plan ? <ProductionAttestationHistory companyId={companyId} view={view} gaps={gaps} /> : null}
++    </section>
++  )
++}
++
++export function ProductionAttestationHistory({ companyId, view, gaps }: {
++  companyId: string; view: ProductionAttestationView | null; gaps?: ApprovalGap[] | null
++}) {
++  if (!view || view.companyId !== companyId || !view.attestations.length) return null
++  const active = view.attestations.filter(item => !item.endedAt)
++  const ended = view.attestations.filter(item => item.endedAt)
++  const waiting = active.some(item => !item.settledAt)
++  const waitingForSystem = active.some(item => !item.settledAt && !item.identity.systemName && requiresSystem(item.identity))
++  return (
++    <section id="bolagsintyg" className="space-y-4 rounded-2xl bg-slate-50 p-4">
+       {active.length > 0 ? (
+         <div className="space-y-3">
+           <h3 className="font-black">Gällande intyg</h3>
+@@ -72,54 +139,12 @@ export function ProductionAttestationPanel({ companyId, view, options, gaps, liv
+           {waitingForSystem ? (
+             <p className="mt-1">Ett äldre intyg väntar på system och version. Godkänn igen som superadmin om du vill fortsätta utan att fylla i dem.</p>
+           ) : null}
+-          {gaps === null ? <p className="mt-1">Listan kunde inte läsas. Ladda om sidan.</p>
++          {gaps === undefined ? <p>Se vad som saknas i steg 2.</p> : gaps === null ? <p className="mt-1">Listan kunde inte läsas. Ladda om sidan.</p>
+             : gaps.length === 0 ? (!waitingForSystem && <p className="mt-1">Allt är ifyllt. Bolaget aktiveras inom en kvart, eller direkt om du godkänner igen.</p>)
+               : <ul className="mt-2 list-disc space-y-1 pl-5">{gaps.map((gap) => <li key={gap.text}>{gap.text} <Link prefetch={false} href={gap.href} className="font-semibold underline">Öppna</Link></li>)}</ul>}
+         </div>
+       ) : null}
+ 
+-      {view && !view.mayAttest ? <p className="text-sm font-semibold text-amber-900">Bara en superadmin får godkänna för produktion.</p> : null}
+-      {view?.items.length === 0 ? <p className="text-sm font-semibold text-amber-900">Bolaget har ingen roll i produktion. <Link href={`/admin/ediel/ny-elhandlare?company=${companyId}`} className="underline">Registrera rollen</Link></p> : null}
+-      {view && view.items.length > 0 && !hasId ? <p className="text-sm font-semibold text-amber-900">Bolaget saknar ett entydigt Ediel-id i produktion. <Link href={`/admin/ediel/ny-elhandlare?company=${companyId}`} className="underline">Registrera det</Link></p> : null}
+-      {view?.mayAttest && open.length > 0 ? (
+-        <form action={attestCompanyProductionAction} className="space-y-4 rounded-2xl border border-emerald-200 bg-white p-4">
+-          <input type="hidden" name="company_id" value={companyId} />
+-          <input type="hidden" name="digest" value={`v2:${view.digest}`} />
+-          <fieldset className="space-y-3">
+-            <legend className="font-black">Roller och uppgifter som godkänns</legend>
+-            {open.map((item) => (
+-              <div key={`${item.actorRole}|${item.messageFamily}`} className="rounded-xl border border-slate-200 p-3 text-sm">
+-                <label className="flex items-start gap-2 font-bold"><input type="checkbox" name="selection" value={`${item.actorRole}|${item.messageFamily}`} defaultChecked className="mt-1" />{label(item)}</label>
+-                <Identity identity={item.identity} />
+-              </div>
+-            ))}
+-          </fieldset>
+-          {missingProofs.length > 0 ? (
+-            <fieldset className="space-y-2 text-sm">
+-              <legend className="font-black">Plattformens gemensamma prov</legend>
+-              <p>De här proven gäller alla bolag och behöver bara intygas en gång.</p>
+-              {missingProofs.map((item) => (
+-                <label key={item.type} className="flex items-start gap-2"><input type="checkbox" name="platform" value={item.type} className="mt-1" />
+-                  {item.type === 'TGT' ? 'Jag intygar att systemtestet (TGT) är godkänt.' : 'Jag intygar att återställning från säkerhetskopia (RESTORE_REPLAY) är provad och godkänd.'}</label>
+-              ))}
+-            </fieldset>
+-          ) : null}
+-          {held > 0 ? (
+-            <label className="flex items-start gap-2 text-sm font-semibold text-amber-950"><input type="checkbox" name="confirm_held_messages" value={options?.heldDigest ?? ''} className="mt-1" />
+-              Spärren har stoppat {held} meddelanden. Jag har kontrollerat dem och vill att de köas igen när bolaget blir aktivt.</label>
+-          ) : null}
+-          <details className="text-sm">
+-            <summary className="cursor-pointer font-semibold">Frivilliga uppgifter</summary>
+-            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+-              <label className="font-semibold">Länk eller referens<input name="reference" maxLength={500} className={FIELD} /></label>
+-              <label className="font-semibold">Testdatum<input name="tested_on" type="date" className={FIELD} /></label>
+-              <label className="font-semibold sm:col-span-2">Anteckning<input name="note" maxLength={500} className={FIELD} /></label>
+-            </div>
+-          </details>
+-          <label className="flex items-start gap-2 text-sm font-semibold"><input type="checkbox" name="attest" value="yes" required className="mt-1" />Jag intygar att alla aktörstester är godkända för rollerna och uppgifterna ovan.</label>
+-          <ProductionApprovalButton disabled={!hasId} label="Godkänn för produktion" />
+-        </form>
+-      ) : null}
+       {view?.mayAttest && active.length > 0 ? (
+         <details className="text-sm">
+           <summary className="cursor-pointer font-semibold">Ta tillbaka godkännandet</summary>
+diff --git a/lib/ediel/companyProductionApproval.ts b/lib/ediel/companyProductionApproval.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..730002ca03e7521ce683032b5c886b3481114abd
+--- /dev/null
++++ b/lib/ediel/companyProductionApproval.ts
+@@ -0,0 +1,61 @@
++import { createHash } from 'node:crypto'
++import { approvalGaps, type ApprovalGap, type ProductionAttestationView } from './productionAttestation'
++import type { ProductionActivationOptions, ProductionBlock, ProductionSelection } from './productionActivation'
++import type { ProductionReadinessResult } from './productionReadiness'
++
++type ApprovalContext = {
++  companyId: string
++  options: ProductionActivationOptions
++  block: ProductionBlock
++  view: ProductionAttestationView
++  readiness: ProductionReadinessResult
++}
++export const roleKey = (item: { actorRole: string; messageFamily: string }) => `${item.actorRole}|${item.messageFamily}`
++
++/** Samma underlag vid visning och vid klick. Endast databasen kan godkänna bolaget. */
++export function companyApprovalPlan({ companyId, options, block, view, readiness }: ApprovalContext) {
++  const snapshot = readiness.configurationSnapshot
++  const hasRoles = view.items.length > 0 || options.capabilities.length > 0
++  if (!companyId || [options.companyId, view.companyId, readiness.companyId, readiness.summary.tenantId].some(id => id !== companyId)
++    || block.version === undefined || !snapshot.hash || !Array.isArray(view.platform)
++    || (hasRoles && (!view.digest?.trim() || !['TGT', 'RESTORE_REPLAY'].every(type => view.platform.some(item => item.type === type))))
++    || !Number.isInteger(options.heldMessages) || options.heldMessages < 0 || (options.heldMessages > 0) !== Boolean(options.heldDigest)) return null
++
++  const identities = view.items.map(item => item.identity.legalEdielId?.trim())
++  const edielId = identities.length && identities[0] && identities.every(id => id === identities[0]) ? identities[0] : null
++  const setup = `/admin/ediel/ny-elhandlare?company=${companyId}&environment=production`
++  const here = `/admin/platform/go-live/${companyId}`
++  const gaps: ApprovalGap[] = []
++  if (!edielId) gaps.push({ text: 'Registrera bolagets eget Ediel-id för produktion.', href: setup })
++  if (!view.items.length) gaps.push({ text: 'Bolaget har ingen roll som elhandlare eller energitjänsteföretag i produktion. Lägg till bolagets roller.', href: setup })
++  for (const proof of view.platform.filter(item => !item.met)) {
++    gaps.push({ text: proof.type === 'TGT' ? 'Plattformens systemtest behöver godkännas.' : 'Återställning från säkerhetskopia behöver godkännas.', href: here + '#bevis' })
++  }
++  const roles = [...new Set([...view.items, ...options.capabilities].map(roleKey))]
++  gaps.push(...approvalGaps({ companyId, options, readiness, selection: roles, heldDigest: null }))
++  if (block.state === 'paused') gaps.push({ text: 'Avsluta den manuella pausen när bolaget ska börja sända igen.', href: here + '#godkann-bolaget' })
++
++  // En provkörning kräver en tillåten kod och en rutt i samma roll och meddelandefamilj.
++  const ready = options.capabilities.filter(item => item.ready && item.actorTestApproved && !item.missing.length
++    && item.codes[0] && item.routes[0]?.id && view.items.some(v => roleKey(v) === roleKey(item) && v.approved))
++  // Databasen öppnar alla klara roller. Ingen av dem får saknas i det som visades.
++  if (ready.length !== options.capabilities.filter(item => item.ready).length) return null
++  const live = block.state === 'live' && block.active === true
++  const direct = (!live || options.completionRequired) && !readiness.blockingIssues.length
++    && view.platform.every(proof => proof.met) ? ready[0] : null
++  const selection: ProductionSelection | null = direct ? {
++    actorRole: direct.actorRole, messageFamily: direct.messageFamily, messageCode: direct.codes[0], routeProfileId: direct.routes[0].id,
++  } : null
++  const attestable = selection ? [] : view.items.filter(item => !live || !item.approved)
++  const allowed = hasRoles && !!view.digest?.trim() && !!edielId && options.mayActivate && view.mayAttest
++    && ['disabled', 'configuring', 'prepared', 'blocked', 'live'].includes(block.state)
++    && (!!selection || !!attestable.length)
++  // Bind även ändringsorsak, intyg, kö och valbara vägar. Tidsstämplar för sidans egna kontroller utelämnas.
++  const review = createHash('sha256').update(JSON.stringify([
++    companyId, block, snapshot.hash, options, view.digest, view.platform, view.items.map(item => [roleKey(item), item.approved, item.identity]),
++    readiness.summary.companyName, readiness.summary.orgNumber, readiness.summary.contactEmail, readiness.summary.brpEdielId,
++    view.attestations.map(item => [item.id, item.endedAt, item.settledAt]), readiness.blockingIssues.map(issue => issue.code), selection,
++  ])).digest('hex')
++  return { allowed, review, selection, edielId, attestable, ready, gaps, live, mode: live ? 'complete' as const : 'approve' as const }
++}
++export type CompanyApprovalPlan = NonNullable<ReturnType<typeof companyApprovalPlan>>
+diff --git a/lib/ediel/productionActivation.ts b/lib/ediel/productionActivation.ts
+index 0571bfb4427b9175e5becd10d3c70645b3e1e0bf..bbaaf4f4f768781115cf175d3c5f2d482a6244da 100644
+--- a/lib/ediel/productionActivation.ts
++++ b/lib/ediel/productionActivation.ts
+@@ -103,7 +103,7 @@ export async function readProductionState(companyId: string): Promise<Production
+   if (error) throw error
+   return data as ProductionState | null
+ }
+-export type ProductionBlock = { state: string; text: string }
++export type ProductionBlock = { state: string; text: string; version?: number | null; active?: boolean }
+ 
+ /** Varför bolaget inte är i drift, i klartext. */
+ export async function readProductionBlock(companyId: string): Promise<ProductionBlock> {
+@@ -113,13 +113,14 @@ export async function readProductionBlock(companyId: string): Promise<Production
+       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
+   ])
+   if (event.error) throw event.error
+-  if (row?.state === 'live') return { state: 'live', text: 'Bolaget är i drift.' }
+-  if (row?.state === 'paused') return { state: 'paused', text: `Bolaget är pausat${row.pause_reason ? `: ${row.pause_reason}` : ''}. Pausen avslutas bara med Återuppta.` }
+-  if (row?.state !== 'blocked') return { state: row?.state ?? 'disabled', text: 'Bolaget är inte aktiverat för produktion än.' }
+-  if (row.blocked_reason !== 'configuration_changed') return { state: 'blocked', text: `Bolaget är spärrat: ${row.blocked_reason ?? 'ingen orsak är sparad'}` }
++  const version = row?.state_version ?? null
++  if (row?.state === 'live') return { version, active: Boolean(row.first_live_send_approved_at), state: 'live', text: 'Bolaget är i drift.' }
++  if (row?.state === 'paused') return { version, state: 'paused', text: `Bolaget är pausat${row.pause_reason ? `: ${row.pause_reason}` : ''}. Pausen avslutas bara med Återuppta.` }
++  if (row?.state !== 'blocked') return { version, state: row?.state ?? 'disabled', text: 'Bolaget är inte aktiverat för produktion än.' }
++  if (row.blocked_reason !== 'configuration_changed') return { version, state: 'blocked', text: `Bolaget är spärrat: ${row.blocked_reason ?? 'ingen orsak är sparad'}` }
+   const changed = (event.data?.metadata as { changed?: unknown } | null)?.changed
+   const names = Array.isArray(changed) ? changedText(changed.map(String)) : ''
+-  return { state: 'blocked', text: names.length > 0
++  return { version, state: 'blocked', text: names.length > 0
+     ? `Bolaget är spärrat för att bolagets egna uppgifter har ändrats: ${names}. Kontrollera ändringen och godkänn bolaget på nytt.`
+     : 'Bolaget är spärrat för att sparade uppgifter ändrades. Spärren sattes innan systemet skilde på bolagets egna ändringar och våra systemuppdateringar. Kontrollera uppgifterna och godkänn bolaget på nytt.' }
+ }
+diff --git a/lib/ediel/productionAttestation.ts b/lib/ediel/productionAttestation.ts
+index e9689ea5543ad45982d28942e7525a5a389869b2..ef612f7ed05cc58e2d54b7678c3c67896587a906 100644
+--- a/lib/ediel/productionAttestation.ts
++++ b/lib/ediel/productionAttestation.ts
+@@ -57,15 +57,35 @@ export function withdrawProductionAttestation(input: { actorUserId: string; comp
+ }
+ 
+ function optionHref(code: string, companyId: string): string {
+-  if (code === 'attested_systemName' || code === 'actor_test_not_approved') return '/admin/ediel/readiness#nya-affarer'
++  if (code === 'actor_test_not_approved') return `/admin/platform/go-live/${companyId}#godkann-for-produktion`
++  if (code === 'attested_systemName') return '/admin/ediel/readiness#nya-affarer'
+   if (code === 'attested_edielAddresses') return `/admin/companies/${companyId}#ediel-actor`
+   if (code === 'attested_transportAgentEdielId' || code === 'attested_unbId' || code === 'transport_agent_agreement_missing') return `/admin/ediel/ombud?company=${companyId}`
+   if (code === 'production_route_missing') return `/admin/platform/go-live/${companyId}/route-wizard`
+   if (code === 'release_not_verified' || code === 'platform_not_ready') return '/admin/system-health'
+-  return `/admin/ediel/ny-elhandlare?company=${companyId}`
++  return `/admin/ediel/ny-elhandlare?company=${companyId}&environment=production`
+ }
+ // Kontrollens texter är skrivna för felsökning. Här räcker det med vad som saknas. Andra hinder visas med kontrollens egen text.
+ const PLAIN: ReadonlyArray<[RegExp, string]> = [
++  [/^company_id_missing/, 'Kontrollera bolagets identitet.'],
++  [/^production_actor_known_test_id/, 'Byt testnumret mot bolagets Ediel-id för produktion.'],
++  [/^actor_role_missing/, 'Välj bolagets roll för produktion.'],
++  [/^test_actor_missing/, 'Lägg till bolagets testprofil.'],
++  [/^test_route_missing/, 'Lägg till en separat väg för provmeddelanden.'],
++  [/^production_tls_not_required/, 'Kräv en säker anslutning för alla meddelanden.'],
++  [/^production_smime_missing/, 'Aktivera kryptering av PRODAT med certifikat.'],
++  [/^production_route_sender_/, 'Kontrollera avsändarens Ediel-id på sändvägen.'],
++  [/^production_route_receiver_/, 'Kontrollera mottagarens Ediel-id på sändvägen.'],
++  [/^production_route_dynamic_receiver_/, 'Ange hur rätt mottagare ska väljas på sändvägen.'],
++  [/^production_transport_missing/, 'Välj hur meddelanden ska skickas.'],
++  [/^routes_not_separated/, 'Använd olika vägar för prov och riktiga meddelanden.'],
++  [/^unresolved_items/, 'Hantera de olösta Ediel-ärendena.'],
++  [/^failed_messages/, 'Kontrollera de meddelanden som inte gick att skicka.'],
++  [/^time_sync_critical/, 'Systemets klocka behöver rättas.'],
++  [/^ediel_rule_edition_/, 'Kontrollera vilken version av Ediel-reglerna som är installerad.'],
++  [/^canonical_required_tests_unavailable|^external_certification_evidence_unavailable/, 'Provresultaten kunde inte läsas. Kontrollera dem igen.'],
++  [/^required_tests_missing/, 'Obligatoriska aktörstester behöver godkännas.'],
++  [/^external_certification_and_pilot_missing/, 'Alla obligatoriska prov är ännu inte godkända. Kontrollera resultaten.'],
+   [/^brp_/, 'Balansansvarig för produktion saknas eller är inte aktiv.'],
+   [/^esett_/, 'eSett är inte klart.'],
+   [/^contact_email/, 'Kontaktperson med e-post saknas.'],
+@@ -77,7 +97,13 @@ const PLAIN: ReadonlyArray<[RegExp, string]> = [
+ ]
+ const issueText = (issue: { code: string; message: string }) => PLAIN.find(([code]) => code.test(issue.code))?.[1] ?? issue.message
+ function issueHref(issue: { code: string; area: string }, companyId: string): string {
+-  if (issue.code.startsWith('brp_')) return `/admin/companies/${companyId}#brp`
++  if (issue.code === 'unresolved_items') return '/admin/ediel/unresolved'
++  if (issue.code === 'failed_messages') return '/admin/ediel/outbox'
++  if (issue.code === 'time_sync_critical' || issue.code.startsWith('ediel_rule_edition_')) return '/admin/system-health'
++  if (/^(production_smime|production_tls|routes_not_separated)/.test(issue.code)) return `/admin/platform/go-live/${companyId}/route-wizard`
++  if (issue.code.startsWith('test_')) return `/admin/platform/actor-testing/${companyId}`
++  if (/^(receipt_|contract_|price_model|self_billing|production_supply_start)/.test(issue.code)) return `/admin/companies/${companyId}#production`
++  if (issue.code.startsWith('brp_') || issue.code.startsWith('production_brp_')) return `/admin/companies/${companyId}#brp`
+   if (issue.code.startsWith('esett_')) return `/admin/platform/actor-testing/${companyId}`
+   if (issue.code.startsWith('contact_') || issue.code.startsWith('operations_contact') || issue.code.startsWith('company_')) return `/admin/companies/${companyId}#company-profile`
+   if (issue.area === 'mailbox') return `/admin/companies/${companyId}#ediel-actor`
+@@ -166,12 +192,16 @@ export async function finishProductionApproval(input: {
+   if (gaps.length > 0) return { status: 'waiting', gaps }
+ 
+   const [actorRole, messageFamily] = selection[0].split('|')
+-  const chosen = options.capabilities.find((row) => row.actorRole === actorRole && row.messageFamily === messageFamily)!
++  const chosen = options.capabilities.find((row) => row.actorRole === actorRole && row.messageFamily === messageFamily)
++  if (!options.mayActivate || !chosen?.ready || !chosen.codes[0] || !chosen.routes[0]?.id) return unavailable
+   const dryRun = await runProductionDryRun(companyId, actorUserId, { actorRole, messageFamily, messageCode: chosen.codes[0], routeProfileId: chosen.routes[0].id })
+   readiness = await getCompanyProductionReadiness(companyId, { checkedBy: actorUserId, persist: true })
+   const late = new Map<string, ApprovalGap>()
+   addIssues(late, [...dryRun.blockingIssues, ...readiness.blockingIssues], companyId)
+   if (late.size > 0) return { status: 'waiting', gaps: [...late.values()] }
++  if (!dryRun.success || readiness.companyId !== companyId || !['allowed', 'warning'].includes(readiness.latestDryRun.status ?? '')) {
++    return { status: 'waiting', gaps: [{ text: 'Provkörningen behöver göras om.', href: `/admin/platform/go-live/${companyId}#godkann-for-produktion` }] }
++  }
+   if (!readiness.latestCheck.id || !readiness.latestDryRun.id || !readiness.configurationSnapshot.id) throw new Error('Kontrollen är ofullständig.')
+   const done = await activateCompanyProduction({
+     mode: live ? 'complete' : 'approve', actorUserId, companyId, expectedStateVersion: state?.state_version ?? null, configurationSnapshotId: readiness.configurationSnapshot.id,

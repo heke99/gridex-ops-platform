@@ -1,0 +1,886 @@
+diff --git a/__tests__/admin-company-read-failures.test.ts b/__tests__/admin-company-read-failures.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..fbb0bc4102bd09394c13f215a235a43a9439363d
+--- /dev/null
++++ b/__tests__/admin-company-read-failures.test.ts
+@@ -0,0 +1,169 @@
++import { renderToReadableStream } from 'react-dom/server'
++import type { ReactNode } from 'react'
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++
++const companyId = '24200000-0000-4000-8000-000000000001'
++const company = { id: companyId, name: 'Provbolag', status: 'active' }
++const admin = { userId: 'admin', email: 'admin@example.invalid', permissions: ['users.write'] }
++const internal = new Error('internt-provläsfel')
++const guard = vi.fn(async () => admin)
++const scope = vi.fn(async () => ({ companyId, isPlatformAdmin: false }))
++const members = vi.fn(async () => [])
++const legal = vi.fn(async () => null)
++const companyById = vi.fn(async () => company)
++const platformIds = vi.fn(async () => ['p1', 'p2'])
++const summaries = vi.fn(async ({ whiteLabelPlatformId }: { whiteLabelPlatformId: string }) => [{
++  company: { ...company, name: 'Bolag ' + whiteLabelPlatformId, id: whiteLabelPlatformId, white_label_platform_id: whiteLabelPlatformId },
++  goLiveBlockers: [], actorTestStatus: 'approved', productionReadiness: 'ready',
++}])
++const summary = vi.fn(async () => ({ company, actorTestStatus: 'approved', productionReadiness: 'ready' }))
++const analytics = {
++  getMonthlyMetric: vi.fn(async () => ({ total_customers: 127 })),
++  getCustomerGrowthSeries: vi.fn(async () => []),
++  getLatestForecastByBiddingZone: vi.fn(async () => []),
++  getLatestForecastByGridOwner: vi.fn(async () => []),
++  getDeviationRows: vi.fn(async () => []),
++}
++const runs = vi.fn(async (): Promise<{ data: unknown[] | null; error: Error | null }> => ({ data: [], error: null }))
++const outside = vi.fn(() => { throw Error('Nätet får inte användas') })
++
++vi.mock('server-only', () => ({}))
++vi.mock('@/lib/admin/guards', () => ({
++  requirePlatformAdminAccess: guard, requireAdminPageAccess: guard, requireAdminPageKeyAccess: guard,
++}))
++vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: scope }))
++vi.mock('@/lib/tenant/usageStats', () => ({ listTenantUsageStats: async () => [{ companyId, companyName: company.name }] }))
++vi.mock('@/lib/tenant/governance', () => ({
++  getCompanyById: companyById, getCompanyGovernanceSummary: async () => company, listCompanyUsersForGovernance: members,
++}))
++vi.mock('@/lib/contracts/canonical', () => ({ getTenantLegalProfile: legal }))
++vi.mock('@/lib/analytics/db', () => analytics)
++vi.mock('@/lib/ediel/actorTesting', () => ({
++  listWhiteLabelPlatformIdsForUser: platformIds, listActorTestingSummaries: summaries, getActorTestingSummary: summary,
++  getActorTestingStatusLabel: () => 'Godkänd testprofil', getProductionReadinessLabel: () => 'Redo',
++}))
++vi.mock('@/lib/supabase/service', () => ({
++  supabaseService: { from: (table: string) => {
++    expect(table).toBe('company_actor_test_runs')
++    const query = {
++      select: () => query, order: () => query, limit: runs,
++      eq: (key: string, value: string) => {
++        expect([key, value]).toEqual(['company_id', companyId])
++        return query
++      },
++    }
++    return query
++  } },
++}))
++const { default: Analytics } = await import('@/app/admin/platform/companies/[companyId]/analytics/page')
++const { default: Testing } = await import('@/app/admin/platform/companies/[companyId]/testing/page')
++const { default: Companies } = await import('@/app/admin/whitelabel/companies/page')
++const { default: Settings } = await import('@/app/admin/company-settings/page')
++const params = Promise.resolve({ companyId })
++
++beforeEach(() => {
++  vi.clearAllMocks()
++  vi.stubGlobal('fetch', outside)
++})
++afterEach(() => {
++  vi.unstubAllGlobals()
++  expect(outside).not.toHaveBeenCalled()
++})
++
++async function render(page: Promise<ReactNode>) {
++  const failures: unknown[] = []
++  const stream = await renderToReadableStream(await page, { onError: error => { failures.push(error) } })
++  await stream.allReady
++  const html = await new Response(stream).text()
++  expect(failures).toEqual([])
++  expect(html).not.toContain(internal.message)
++  return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
++}
++
++it.each([
++  ['getCustomerGrowthSeries', 'Kundtillväxten'],
++  ['getLatestForecastByBiddingZone', 'Områdesprognosen'],
++  ['getLatestForecastByGridOwner', 'Nätägarprognosen'],
++  ['getDeviationRows', 'Avvikelserna'],
++] as const)('behåller månadsmåtten när %s är oläsbar', async (key, label) => {
++  analytics[key].mockRejectedValueOnce(internal)
++  const text = await render(Analytics({ params }))
++  expect(text).toContain(label + ' kunde inte hämtas.')
++  expect(text).toContain('Kunder 127')
++  if (key === 'getDeviationRows') expect(text).not.toContain('Öppna avvikelser 0')
++})
++
++it('visar avvikelser men inga påhittade nollvärden vid fel på månadsmåtten', async () => {
++  analytics.getMonthlyMetric.mockRejectedValueOnce(internal)
++  const text = await render(Analytics({ params }))
++  expect(text).toContain('Månadsstatistiken kunde inte hämtas.')
++  expect(text).toContain('Öppna avvikelser 0')
++  expect(text).not.toMatch(/Kunder 0|0 saknade mätvärden/)
++})
++
++it('skiljer oläsbar körhistorik från inga testkörningar', async () => {
++  runs.mockResolvedValueOnce({ data: null, error: internal })
++  const text = await render(Testing({ params }))
++  expect(text).toContain('Körhistoriken kunde inte hämtas.')
++  expect(text).toContain('Godkänd testprofil')
++  expect(text).not.toContain('Inga separata testkörningar')
++  summary.mockRejectedValueOnce(internal)
++  const other = await render(Testing({ params }))
++  expect(other).toContain('Testprofil och produktionsstatus kunde inte hämtas.')
++  expect(other).toContain('Inga separata testkörningar')
++  expect(other).not.toMatch(/Ej startad|Godkänd testprofil/)
++})
++
++it('visar enbart belagda plattformsrader utan total eller falskt tomt besked', async () => {
++  summaries.mockRejectedValueOnce(internal)
++  const text = await render(Companies())
++  expect(text).toContain('Totalsiffror visas först')
++  expect(text).toContain('Bolag p2')
++  expect(text).not.toContain('Bolag p1')
++  expect(text).not.toContain('Aktörstest godkänt')
++  expect(summaries.mock.calls.map(([arg]) => arg)).toEqual([
++    { scope: 'whitelabel', whiteLabelPlatformId: 'p1' }, { scope: 'whitelabel', whiteLabelPlatformId: 'p2' },
++  ])
++  summaries.mockResolvedValueOnce(await summaries({ whiteLabelPlatformId: 'fel' })).mockRejectedValueOnce(internal)
++  const missing = await render(Companies())
++  expect(missing).toContain('Totalsiffror visas först')
++  expect(missing).not.toMatch(/Bolag fel|Inga bolag hittades/)
++  const complete = await render(Companies())
++  expect(complete).toContain('Aktörstest godkänt 2')
++  expect(complete).toContain('Bolag p1')
++  expect(complete).toContain('Bolag p2')
++})
++
++it('öppnar inte bolagslistor när mandaten inte kan läsas', async () => {
++  platformIds.mockRejectedValueOnce(internal)
++  await expect(Companies()).rejects.toBe(internal)
++  expect(summaries).not.toHaveBeenCalled()
++})
++
++it('döljer inbjudan och roller när användarlistan saknas', async () => {
++  members.mockRejectedValueOnce(internal)
++  const text = await render(Settings())
++  expect(text).toContain('Användarlistan kunde inte hämtas.')
++  expect(text).not.toMatch(/Bjud in användare|Ingen användare är kopplad/)
++  expect(text).toContain('Granskningsuppgifter')
++})
++
++it('spärrar ändring av bolagsuppgifter vid oläst juridisk profil', async () => {
++  legal.mockRejectedValueOnce(internal)
++  const text = await render(Settings())
++  expect(text).toContain('Den juridiska profilen kunde inte hämtas.')
++  expect(text).not.toMatch(/Spara bolagsuppgifter|Granskningsuppgifter/)
++  expect(text).toContain('Bolagets användare och roller')
++  expect(text).toContain('Ingen användare är kopplad')
++})
++
++it('läser inga bolagsuppgifter efter nekad åtkomst eller oklar avgränsning', async () => {
++  guard.mockRejectedValueOnce(internal)
++  await expect(Analytics({ params })).rejects.toBe(internal)
++  expect(analytics.getMonthlyMetric).not.toHaveBeenCalled()
++  scope.mockRejectedValueOnce(internal)
++  await expect(Settings()).rejects.toBe(internal)
++  expect(companyById).not.toHaveBeenCalled()
++  expect(legal).not.toHaveBeenCalled()
++  expect(members).not.toHaveBeenCalled()
++})
+diff --git a/__tests__/admin-display-read-failures.test.ts b/__tests__/admin-display-read-failures.test.ts
+index 2aba523ca3a4921aa010d52037c09c75f07eae71..ff9ddee491170b455b707a338adf5961cb13fecb 100644
+--- a/__tests__/admin-display-read-failures.test.ts
++++ b/__tests__/admin-display-read-failures.test.ts
+@@ -32,6 +32,12 @@ const db = {
+     const reads: Record<string, unknown> = {
+       gridex_admin_operations_contacts_v1: { contacts: [], differentInTest: false },
+       gridex_customer_portfolio_summary: [],
++      ediel_read_customer_vat_statuses_v1: [],
++      ediel_self_billing_card_v1: { statements: [], documents: [], responses: [] },
++      ediel_production_customer_balance_v1: {
++        companyId, customerId, balanceOre: '0', availableOre: '0', history: [], payouts: [], warnings: [],
++      },
++      ediel_production_without_invoice_v1: [],
+       ediel_read_self_billing_v1: { settings: null, agreement: null, series: null },
+       ediel_read_compensation_settings_v1: null,
+       ediel_read_production_settings_v1: {
+@@ -167,3 +173,42 @@ it('håller kvar stoppet när kontaktuppgifterna inte kan läsas', async () => {
+   fail('customer_contacts')
+   await expect(customerCard('communication')).rejects.toMatchObject(failures.customer_contacts)
+ }, 30000)
++
++it.each([
++  ['company_email_templates', 'E-postmallarna', 'Återställ standardmall'],
++  ['company_email_dns_records', 'DNS-posterna', 'Inga DNS-poster'],
++  ['email_event_rules', 'Reglerna för automatiska utskick', '5. Automatiska utskick'],
++])('visar loggen men inga ersättningsvärden för oläst %s', async (table, label, hidden) => {
++  fail(table, 'PGRST205')
++  const text = await companyCard()
++  expect(text).toContain(label + ' kunde inte hämtas.')
++  expect(text).not.toContain(hidden)
++  expect(text).not.toContain('Skicka testmail')
++  expect(text).toContain('Inga utskick loggade ännu.')
++}, 30000)
++
++it('visar övriga avsnitt när webhooks och antal fakturakopplingar saknas', async () => {
++  fail('webhook_subscriptions')
++  fail('billing_partner_customers')
++  const text = await companyCard()
++  expect(text).toContain('Webhook-prenumerationerna kunde inte hämtas.')
++  expect(text).toContain('Antalet fakturakopplingar kunde inte hämtas.')
++  expect(text).toContain('Återställ standardmall')
++  expect(text).toContain('Inga utskick loggade ännu.')
++}, 30000)
++
++it.each(['external_contract_intakes', 'website_customer_applications', 'billing_partner_customers'])(
++  'visar aldrig ofullständiga partnerkopplingar om %s är oläsbar', async table => {
++    fail(table, '42P01')
++    const text = await customerCard('technical-details')
++    expect(text).toContain('API- och partnerkopplingarna kunde inte hämtas.')
++    expect(text).not.toContain('Externa referenser')
++    expect(text).toContain('Ingen kommunikation loggad ännu.')
++  }, 30000)
++
++it('visar kunduppgifterna även om faktureringshistoriken är oläsbar', async () => {
++  fail('customer_billing_profile_revisions')
++  const text = await customerCard('profile')
++  expect(text).toContain('Faktureringshistoriken kunde inte hämtas.')
++  expect(text).toContain('Kunduppgifter')
++}, 30000)
+diff --git a/app/admin/companies/[id]/page.tsx b/app/admin/companies/[id]/page.tsx
+index 54bd2fefb39aa5f4008573c6272cba8b1c50215e..9413a22fba9bf29e20d75b114fa6f084b53fa5af 100644
+--- a/app/admin/companies/[id]/page.tsx
++++ b/app/admin/companies/[id]/page.tsx
+@@ -345,7 +345,8 @@ async function getCompanyBillingPartnerCount(companyId: string): Promise<number>
+     .eq('company_id', companyId)
+ 
+   if (error) throw error
+-  return count ?? 0
++  if (count === null || !Number.isSafeInteger(count) || count < 0) throw new Error('company_billing_count_unavailable')
++  return count
+ }
+ 
+ function ActionBanner({ success, error }: { success?: string; error?: string }) {
+@@ -1128,6 +1129,18 @@ function statusTone(status: string | null | undefined) {
+   return 'border-slate-200 bg-slate-50 text-slate-700'
+ }
+ 
++async function readCompanyDisplay<T>(source: string, load: () => Promise<T>): Promise<T | null> {
++  const result = await readResult(load, {
++    definitionVersion: `company_card_${source}_v1`,
++    errorCode: 'COMPANY_DISPLAY_UNAVAILABLE',
++  })
++  return result.kind === 'ready' ? result.data : null
++}
++
++function CompanyReadError({ label }: { label: string }) {
++  return <p role="alert" className="rounded-2xl bg-amber-50 p-4 text-amber-900">{label} kunde inte hämtas. Läs in sidan igen.</p>
++}
++
+ function CompanyEmailSection({
+   company,
+   settings,
+@@ -1139,15 +1152,16 @@ function CompanyEmailSection({
+ }: {
+   company: GovernanceCompany
+   settings: CompanyEmailSettings | null
+-  dnsRecords: CompanyEmailDnsRecord[]
+-  eventRules: EmailEventRule[]
+-  templates: CompanyEmailTemplate[]
++  dnsRecords: CompanyEmailDnsRecord[] | null
++  eventRules: EmailEventRule[] | null
++  templates: CompanyEmailTemplate[] | null
+   logs: CommunicationLog[] | null
+   effectiveSender: Awaited<ReturnType<typeof getEffectiveSender>> | null
+ }) {
+-  const rulesByEvent = new Map(eventRules.map((rule) => [rule.event_key, rule]))
+-  const templatesByKey = new Map(templates.map((template) => [template.template_key, template]))
+-  const latestDnsCheck = dnsRecords.map((record) => record.last_checked_at).filter(Boolean).sort().at(-1)
++  const emailComplete = dnsRecords !== null && eventRules !== null && templates !== null
++  const rulesByEvent = new Map(eventRules?.map((rule) => [rule.event_key, rule]))
++  const templatesByKey = new Map(templates?.map((template) => [template.template_key, template]))
++  const latestDnsCheck = dnsRecords?.map((record) => record.last_checked_at).filter(Boolean).sort().at(-1)
+   const settingStatus = settings?.verification_status ?? 'not_started'
+   const notes = readinessNotes(settings?.readiness_notes)
+ 
+@@ -1190,6 +1204,7 @@ function CompanyEmailSection({
+         </form>
+       </section>
+ 
++      {dnsRecords === null ? <CompanyReadError label="DNS-posterna" /> : (
+       <section id="email-domänverifiering" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+         <h3 className="text-lg font-black text-slate-950">2. Domänverifiering</h3>
+         <div className="mt-4 grid gap-3 text-sm font-semibold text-slate-700 md:grid-cols-3">
+@@ -1216,10 +1231,12 @@ function CompanyEmailSection({
+         <div className="mt-4 flex flex-wrap gap-3">
+           <form action={startCompanyDomainVerificationAction}><input type="hidden" name="company_id" value={company.id} /><button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white hover:bg-emerald-800">Starta verifiering</button></form>
+           <form action={checkCompanyDomainVerificationAction}><input type="hidden" name="company_id" value={company.id} /><button className="rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-black text-slate-800 hover:bg-slate-50">Kontrollera DNS</button></form>
+-          <form action={seedDefaultCompanyEmailAction}><input type="hidden" name="company_id" value={company.id} /><button className="rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-black text-slate-800 hover:bg-slate-50">Skapa standardmallar</button></form>
++          {emailComplete ? <form action={seedDefaultCompanyEmailAction}><input type="hidden" name="company_id" value={company.id} /><button className="rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-black text-slate-800 hover:bg-slate-50">Skapa standardmallar</button></form> : null}
+         </div>
+       </section>
++      )}
+ 
++      {dnsRecords !== null ? (
+       <section id="email-dns-poster" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+         <div className="flex flex-wrap items-center justify-between gap-3">
+           <h3 className="text-lg font-black text-slate-950">3. DNS-poster</h3>
+@@ -1237,17 +1254,19 @@ function CompanyEmailSection({
+           </table>
+         </div>
+       </section>
++      ) : null}
+ 
+       <section id="email-testmail" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+         <h3 className="text-lg font-black text-slate-950">4. Testmail</h3>
+         {effectiveSender?.mode === 'fallback' ? <p className="mt-2 text-sm font-semibold text-amber-900">Testmail skickas via plattformens fallback-avsändare eftersom bolagets domän inte är verifierad.</p> : null}
+-        <form action={sendCompanyTestEmailAction} className="mt-4 flex flex-wrap gap-3">
++        {emailComplete ? <form action={sendCompanyTestEmailAction} className="mt-4 flex flex-wrap gap-3">
+           <input type="hidden" name="company_id" value={company.id} />
+           <input name="to" type="email" required placeholder="redacted-67fc2cf3@example.invalid" className="min-w-72 rounded-2xl border border-slate-300 px-4 py-3" />
+           <button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white hover:bg-emerald-800">Skicka testmail</button>
+-        </form>
++        </form> : <p className="mt-4 text-amber-900">Testmail är spärrat tills alla e-postuppgifter har lästs.</p>}
+       </section>
+ 
++      {eventRules === null ? <CompanyReadError label="Reglerna för automatiska utskick" /> : (
+       <section id="email-automatiska-utskick" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+         <h3 className="text-lg font-black text-slate-950">5. Automatiska utskick</h3>
+         <div className="mt-4 grid gap-3 md:grid-cols-2">
+@@ -1264,7 +1283,9 @@ function CompanyEmailSection({
+           })}
+         </div>
+       </section>
++      )}
+ 
++      {templates === null ? <CompanyReadError label="E-postmallarna" /> : (
+       <section id="email-mailmallar" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+         <h3 className="text-lg font-black text-slate-950">6. Mailmallar</h3>
+         <p className="mt-2 text-xs font-semibold text-slate-600">Variabler: {EMAIL_TEMPLATE_VARIABLES.map((key) => `{{${key}}}`).join(', ')}</p>
+@@ -1294,6 +1315,7 @@ function CompanyEmailSection({
+           })}
+         </div>
+       </section>
++      )}
+ 
+       <section id="email-senaste-utskick" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+         <h3 className="text-lg font-black text-slate-950">7. Senaste utskick</h3>
+@@ -1379,16 +1401,16 @@ export default async function CompanyDetailPage({
+       definitionVersion: 'company_statistics_v1', errorCode: 'COMPANY_STATISTICS_UNAVAILABLE',
+     }),
+     emailSettings,
+-    getCompanyDnsRecords(row.id),
+-    getEmailEventRules(row.id),
+-    getCompanyEmailTemplates(row.id),
++    readCompanyDisplay('dns', () => getCompanyDnsRecords(row.id, true)),
++    readCompanyDisplay('email_events', () => getEmailEventRules(row.id, true)),
++    readCompanyDisplay('email_templates', () => getCompanyEmailTemplates(row.id, true)),
+     readResult(() => getCompanyCommunicationLogs(row.id, { limit: 12 }), {
+       definitionVersion: 'company_communication_v1', errorCode: 'COMPANY_COMMUNICATION_UNAVAILABLE',
+     }),
+     senderDisabled ? null : getEffectiveSender(row.id),
+     getCompanyApiClients(row.id),
+-    listWebhookSubscriptions({ companyId: row.id, limit: 50 }),
+-    getCompanyBillingPartnerCount(row.id),
++    readCompanyDisplay('webhooks', () => listWebhookSubscriptions({ companyId: row.id, limit: 50, strict: true })),
++    readCompanyDisplay('billing_count', () => getCompanyBillingPartnerCount(row.id)),
+     listCompanyLegalTextVersions(row.id),
+     getTenantWebsiteReadiness(row.id),
+     getTenantLegalDefaultStatus(row.id),
+@@ -1419,7 +1441,8 @@ export default async function CompanyDetailPage({
+ 
+   const status = normalizeCompanyStatus(company.status)
+   const copy = getCompanyStatusCopy(status)
+-  const tenantReadiness = effectiveSender ? computeTenantReadiness({
++  const tenantReadiness = effectiveSender && companyApiClientsResult.ok && companyWebhookSubscriptions
++    && companyDnsRecords && companyEmailTemplates && companyEmailEventRules && billingPartnerCount !== null ? computeTenantReadiness({
+     apiClients: companyApiClients,
+     webhooks: companyWebhookSubscriptions,
+     emailSettings: companyEmailSettings,
+@@ -1648,7 +1671,11 @@ export default async function CompanyDetailPage({
+           ) : (
+             <p className="mt-4 rounded-2xl border border-emerald-200 bg-white/70 px-4 py-3 text-sm font-semibold text-emerald-900">Bolaget ser redo ut för website onboarding.</p>
+           )}
+-          </> : <p className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-900">Samlad website-readiness är inte bedömd: avsändaren är inte konfigurerad för utskick. Separata readinesskontroller visas ovan.</p>}
++          </> : !effectiveSender ? <p className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-900">Samlad website-readiness är inte bedömd: avsändaren är inte konfigurerad för utskick. Separata readinesskontroller visas ovan.</p> : (
++            <p className="mt-4 text-amber-900">Samlad bedömning saknas eftersom alla uppgifter inte kunde hämtas.</p>
++          )}
++          {companyWebhookSubscriptions === null ? <CompanyReadError label="Webhook-prenumerationerna" /> : null}
++          {billingPartnerCount === null ? <CompanyReadError label="Antalet fakturakopplingar" /> : null}
+           <div className="mt-5 flex flex-wrap gap-3">
+             <Link href="/admin/platform/api-clients" className="rounded-2xl border border-emerald-200 bg-white px-4 py-2 text-sm font-black text-emerald-800 hover:bg-emerald-100">API-clients och webhooks</Link>
+             <Link href="/admin/website-applications" className="rounded-2xl border border-emerald-200 bg-white px-4 py-2 text-sm font-black text-emerald-800 hover:bg-emerald-100">Website applications</Link>
+diff --git a/app/admin/company-settings/page.tsx b/app/admin/company-settings/page.tsx
+index c965315a3f3effa935dcfcc7e8e17071dce38379..cbc46ce71e8bd37aafdc38a29f170e9d08b0ef9f 100644
+--- a/app/admin/company-settings/page.tsx
++++ b/app/admin/company-settings/page.tsx
+@@ -57,13 +57,17 @@ function userStatus(status: string | null | undefined) {
+ export default async function CompanySettingsPage() {
+   const context = await requireAdminPageKeyAccess("company.settings");
+   const scope = await resolveAdminSelectedCompanyReadScope(context, { allowMissing: true });
+-  const canManageCompany = scope.isPlatformAdmin || context.permissions.some((permission) => permission === "tenants.invite" || permission === "users.write");
+-  const canManageUsers = scope.isPlatformAdmin || context.permissions.includes("users.write");
+   const companyId = scope.companyId;
+   const company = companyId ? await getCompanyById(companyId) : null;
+-  const legalProfile = companyId ? await getTenantLegalProfile(companyId) : null;
++  const [profile, members] = await Promise.allSettled([
++    company && companyId ? getTenantLegalProfile(companyId) : null,
++    company && companyId ? listCompanyUsersForGovernance(companyId) : [],
++  ]);
++  const legalProfile = profile.status === "fulfilled" ? profile.value : null;
+   const legalState = legalProfileState(legalProfile);
+-  const users = companyId ? await listCompanyUsersForGovernance(companyId) : [];
++  const users = members.status === "fulfilled" ? members.value : null;
++  const canManageCompany = profile.status === "fulfilled" && (scope.isPlatformAdmin || context.permissions.some((permission) => permission === "tenants.invite" || permission === "users.write"));
++  const canManageUsers = users !== null && (scope.isPlatformAdmin || context.permissions.includes("users.write"));
+   const branding =
+     company?.branding && typeof company.branding === "object"
+       ? company.branding
+@@ -97,16 +101,22 @@ export default async function CompanySettingsPage() {
+             </nav>
+               <div id="legal-profile" className="scroll-mt-48 rounded-2xl border border-slate-200 bg-white p-4 lg:scroll-mt-32">
+                 <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-600">Juridisk status</p>
+-                <h2 className="mt-1 text-base font-semibold text-slate-950">
+-                  {LEGAL_PROFILE_HEADING[legalState]}
+-                </h2>
+-                <p className="mt-2 text-sm text-slate-700">Profilen genereras automatiskt från bolagsuppgifterna. Det finns inget separat juridikformulär.</p>
+-                <details className="mt-3 text-sm text-slate-700"><summary className="cursor-pointer font-medium">Granskningsuppgifter</summary><div className="mt-2 grid gap-2 md:grid-cols-3">
+-                  <p><strong>Granskning krävs:</strong> {LEGAL_PROFILE_REVIEW_LABEL[legalState]}</p>
+-                  <p><strong>Senast synkroniserad:</strong> {legalProfile?.last_synced_at ? new Date(legalProfile.last_synced_at).toLocaleString("sv-SE") : "–"}</p>
+-                  <p><strong>Tvistlösning:</strong> OPS-standard</p>
+-                </div></details>
+-                {(legalProfile?.missing_fields ?? []).length > 0 ? <div className="mt-4 space-y-2">{(legalProfile?.missing_fields ?? []).map((code) => { const detail = legalProfileMissingFieldDetail(companyId, code); return <p key={code} className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-900"><strong>{detail.label}:</strong> {detail.message}</p>; })}</div> : null}
++                {profile.status === "rejected" ? (
++                  <p role="alert" className="mt-2 text-amber-900">Den juridiska profilen kunde inte hämtas. Läs in sidan igen innan du ändrar bolagsuppgifter.</p>
++                ) : (
++                  <>
++                    <h2 className="mt-1 text-base font-semibold text-slate-950">
++                      {LEGAL_PROFILE_HEADING[legalState]}
++                    </h2>
++                    <p className="mt-2 text-sm text-slate-700">Profilen genereras automatiskt från bolagsuppgifterna. Det finns inget separat juridikformulär.</p>
++                    <details className="mt-3 text-sm text-slate-700"><summary className="cursor-pointer font-medium">Granskningsuppgifter</summary><div className="mt-2 grid gap-2 md:grid-cols-3">
++                      <p><strong>Granskning krävs:</strong> {LEGAL_PROFILE_REVIEW_LABEL[legalState]}</p>
++                      <p><strong>Senast synkroniserad:</strong> {legalProfile?.last_synced_at ? new Date(legalProfile.last_synced_at).toLocaleString("sv-SE") : "–"}</p>
++                      <p><strong>Tvistlösning:</strong> OPS-standard</p>
++                    </div></details>
++                    {(legalProfile?.missing_fields ?? []).length > 0 ? <div className="mt-4 space-y-2">{(legalProfile?.missing_fields ?? []).map((code) => { const detail = legalProfileMissingFieldDetail(companyId, code); return <p key={code} className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-900"><strong>{detail.label}:</strong> {detail.message}</p>; })}</div> : null}
++                  </>
++                )}
+               </div>
+             <section id="company-details" className="scroll-mt-48 rounded-2xl border border-slate-200 bg-white p-4 lg:scroll-mt-32">
+               <div className="flex flex-wrap items-start justify-between gap-3">
+@@ -528,7 +538,9 @@ export default async function CompanySettingsPage() {
+               </div>
+ 
+               <div className="divide-y divide-slate-100">
+-                {users.length === 0 ? (
++                {users === null ? (
++                  <p role="alert" className="px-6 py-8 text-amber-900">Användarlistan kunde inte hämtas. Läs in sidan igen innan du gör ändringar.</p>
++                ) : users.length === 0 ? (
+                   <p className="px-6 py-8 text-sm text-slate-700">
+                     Ingen användare är kopplad till bolaget ännu.
+                   </p>
+diff --git a/app/admin/customers/[id]/page.part-4.tsx b/app/admin/customers/[id]/page.part-4.tsx
+index e7ba6f0355947777253f46903fe329c58fb28f7b..029dd23f75c2a7264436995b10fa05ea8b24628f 100644
+--- a/app/admin/customers/[id]/page.part-4.tsx
++++ b/app/admin/customers/[id]/page.part-4.tsx
+@@ -295,10 +295,10 @@ export async function CustomerAdminDetailPage({
+       ? readDisplay("communication", () => getCustomerCommunicationLogs(customerCompanyId, id))
+       : Promise.resolve([]),
+     needsWebsiteTraceability && customerCompanyId
+-      ? listWebsiteApplicationsForCustomer(customerCompanyId, id)
++      ? readDisplay("applications", () => listWebsiteApplicationsForCustomer(customerCompanyId, id))
+       : Promise.resolve([]),
+     needsWebsiteTraceability && customerCompanyId
+-      ? listBillingPartnerCustomersForCustomer(customerCompanyId, id)
++      ? readDisplay("partners", () => listBillingPartnerCustomersForCustomer(customerCompanyId, id))
+       : Promise.resolve([]),
+     needsOpsMasterData && customerCompanyId
+       ? listCustomerLegalAcceptances(customerCompanyId, id)
+@@ -761,7 +761,7 @@ export async function CustomerAdminDetailPage({
+   const [identityChanges, billingRevisions] = activeTab === "profile" && customerCompanyId
+     ? await Promise.all([
+         listCustomerIdentityChanges(customerCompanyId, id).catch(() => null),
+-        listBillingProfileRevisions(customerCompanyId, id).catch(() => null),
++        readDisplay("billing", () => listBillingProfileRevisions(customerCompanyId, id)),
+       ])
+     : [null, null];
+ 
+@@ -983,7 +983,7 @@ export async function CustomerAdminDetailPage({
+               ) : (
+                 <p className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Uppgifter om ändringar av personnummer och organisationsnummer kunde inte hämtas. Försök igen.</p>
+               )}
+-              {billingRevisions ? <CustomerBillingProfileHistory revisions={billingRevisions} /> : null}
++              {billingRevisions ? <CustomerBillingProfileHistory revisions={billingRevisions} /> : <DisplayError label="Faktureringshistoriken" />}
+               {customerCompanyId ? <CustomerVatStatusSection customerId={id} companyId={customerCompanyId} actorUserId={access.userId} canWrite={canEditCustomer} /> : null}
+               {customerCompanyId && canReadBilling ? <SelfBillingSection customerId={id} companyId={customerCompanyId} actorUserId={access.userId} privateCustomer={customer.customer_type === 'private'} canWrite={access.permissions.includes("billing_underlay.write")} /> : null}
+               {customerCompanyId && canReadBilling ? <ProductionBalanceSection customerId={id} companyId={customerCompanyId} actorUserId={access.userId} canWrite={access.permissions.includes("billing_underlay.export")} /> : null}
+@@ -1478,14 +1478,18 @@ export async function CustomerAdminDetailPage({
+                 canStartOperations={canStartCustomerOperations}
+                 showTechnicalDiagnostics
+               />
+-              <CustomerWebsiteTraceabilityCard
+-                customer={customer}
+-                applications={websiteApplications as WebsiteApplicationAdminRow[]}
+-                billingPartners={
+-                  billingPartnerCustomers as BillingPartnerCustomerSummary[]
+-                }
+-                isPlatformAdmin={isPlatformAdmin}
+-              />
++              {websiteApplications === null || billingPartnerCustomers === null ? (
++                <DisplayError label="API- och partnerkopplingarna" />
++              ) : (
++                <CustomerWebsiteTraceabilityCard
++                  customer={customer}
++                  applications={websiteApplications as WebsiteApplicationAdminRow[]}
++                  billingPartners={
++                    billingPartnerCustomers as BillingPartnerCustomerSummary[]
++                  }
++                  isPlatformAdmin={isPlatformAdmin}
++                />
++              )}
+               <CustomerFacilityWorkflowCard
+                 customerId={id}
+                 sites={sites}
+diff --git a/app/admin/platform/companies/[companyId]/analytics/page.tsx b/app/admin/platform/companies/[companyId]/analytics/page.tsx
+index d5da2cd2c739b965a7dcc9178bc88acdc7e9047d..f45a19abc4e404c5bebd384215a8816ea5f38fea 100644
+--- a/app/admin/platform/companies/[companyId]/analytics/page.tsx
++++ b/app/admin/platform/companies/[companyId]/analytics/page.tsx
+@@ -19,13 +19,14 @@ export default async function PlatformCompanyAnalyticsPage({ params }: PageProps
+   const tenants = await listTenantUsageStats()
+   const tenant = tenants.find((row) => row.companyId === companyId)
+   const month = monthStart()
+-  const [metric, growth, forecast, gridOwnerForecast, deviations] = await Promise.all([
++  const [monthly, growth, forecast, gridOwnerForecast, deviations] = await Promise.allSettled([
+     getMonthlyMetric(companyId, month),
+     getCustomerGrowthSeries(companyId, month),
+     getLatestForecastByBiddingZone(companyId, { month }),
+     getLatestForecastByGridOwner(companyId, { month }),
+     getDeviationRows(companyId),
+   ])
++  const metric = monthly.status === 'fulfilled' ? monthly.value : null
+ 
+   return (
+     <div className="min-h-screen">
+@@ -43,26 +44,32 @@ export default async function PlatformCompanyAnalyticsPage({ params }: PageProps
+           </form>
+         </div>
+         <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+-          <Card label="Kunder" value={formatNumber(metric?.total_customers ?? tenant?.customers ?? 0)} hint={`${formatNumber(metric?.active_customers ?? tenant?.activeCustomers ?? 0)} aktiva`} />
+-          <Card label="Mätpunkter" value={formatNumber(metric?.total_metering_points ?? tenant?.meteringPoints ?? 0)} hint={`${formatNumber(metric?.active_metering_points ?? 0)} aktiva`} />
+-          <Card label="Prognos" value={formatMwh(metric?.forecast_kwh ?? 0)} hint={`${formatMwh(metric?.actual_kwh ?? 0)} faktiskt`} />
+-          <Card label="Öppna avvikelser" value={formatNumber(deviations.length)} hint={`${formatNumber(metric?.metering_values_missing ?? 0)} saknade mätvärden`} />
++          {monthly.status === 'fulfilled' ? (
++            <>
++              <Card label="Kunder" value={formatNumber(metric?.total_customers ?? tenant?.customers ?? 0)} hint={`${formatNumber(metric?.active_customers ?? tenant?.activeCustomers ?? 0)} aktiva`} />
++              <Card label="Mätpunkter" value={formatNumber(metric?.total_metering_points ?? tenant?.meteringPoints ?? 0)} hint={`${formatNumber(metric?.active_metering_points ?? 0)} aktiva`} />
++              <Card label="Prognos" value={formatMwh(metric?.forecast_kwh ?? 0)} hint={`${formatMwh(metric?.actual_kwh ?? 0)} faktiskt`} />
++            </>
++          ) : <ReadError label="Månadsstatistiken" />}
++          {deviations.status === 'fulfilled' ? (
++            <Card label="Öppna avvikelser" value={formatNumber(deviations.value.length)} hint={monthly.status === 'fulfilled' ? `${formatNumber(metric?.metering_values_missing ?? 0)} saknade mätvärden` : ''} />
++          ) : <ReadError label="Avvikelserna" />}
+         </section>
+         <section className="grid gap-6 xl:grid-cols-2">
+           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+             <h2 className="text-lg font-black text-slate-950">Kundtillväxt</h2>
+-            <div className="mt-5"><SimpleBars rows={growth} valueKey="total_customers" labelKey="month" /></div>
++            <div className="mt-5">{growth.status === 'fulfilled' ? <SimpleBars rows={growth.value} valueKey="total_customers" labelKey="month" /> : <ReadError label="Kundtillväxten" />}</div>
+           </div>
+           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+             <h2 className="text-lg font-black text-slate-950">Prognos per SE-område</h2>
+-            <div className="mt-5"><ForecastTable rows={forecast} /></div>
++            <div className="mt-5">{forecast.status === 'fulfilled' ? <ForecastTable rows={forecast.value} /> : <ReadError label="Områdesprognosen" />}</div>
+           </div>
+         </section>
+         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+           <h2 className="text-lg font-black text-slate-950">Prognos per nätägare</h2>
+-          <div className="mt-5"><GridOwnerForecastTable rows={gridOwnerForecast} /></div>
++          <div className="mt-5">{gridOwnerForecast.status === 'fulfilled' ? <GridOwnerForecastTable rows={gridOwnerForecast.value} /> : <ReadError label="Nätägarprognosen" />}</div>
+         </section>
+-        <DeviationsTable rows={deviations} />
++        {deviations.status === 'fulfilled' ? <DeviationsTable rows={deviations.value} /> : null}
+       </div>
+     </div>
+   )
+@@ -77,3 +84,7 @@ function Card({ label, value, hint }: { label: string; value: string; hint: stri
+     </div>
+   )
+ }
++
++function ReadError({ label }: { label: string }) {
++  return <p role="alert" className="rounded-2xl bg-amber-50 p-4 text-amber-900">{label} kunde inte hämtas. Läs in sidan igen.</p>
++}
+diff --git a/app/admin/platform/companies/[companyId]/testing/page.tsx b/app/admin/platform/companies/[companyId]/testing/page.tsx
+index 430dc3af78dfdb4a94406e386a2730a772c0ea5f..5caa03df05b8688cf241e0937006194c89677584 100644
+--- a/app/admin/platform/companies/[companyId]/testing/page.tsx
++++ b/app/admin/platform/companies/[companyId]/testing/page.tsx
+@@ -36,7 +36,7 @@ function statusBadge(status: string | null | undefined) {
+   return <span className={`rounded-full border px-3 py-1 text-xs font-black ${tone}`}>{status ?? 'not_started'}</span>
+ }
+ 
+-async function listCompanyTestRuns(companyId: string): Promise<TestRun[]> {
++async function listCompanyTestRuns(companyId: string): Promise<TestRun[] | null> {
+   try {
+     const { data, error } = await supabaseService
+       .from('company_actor_test_runs')
+@@ -44,10 +44,10 @@ async function listCompanyTestRuns(companyId: string): Promise<TestRun[]> {
+       .eq('company_id', companyId)
+       .order('updated_at', { ascending: false })
+       .limit(50)
+-    if (error) return []
+-    return (data ?? []) as TestRun[]
++    if (error || !Array.isArray(data)) return null
++    return data as TestRun[]
+   } catch {
+-    return []
++    return null
+   }
+ }
+ 
+@@ -62,7 +62,7 @@ export default async function CompanyTestingPage({ params }: { params: Promise<{
+ 
+   const [company, summary, runs] = await Promise.all([
+     getCompanyGovernanceSummary(row),
+-    getActorTestingSummary(companyId),
++    getActorTestingSummary(companyId).catch(() => null),
+     listCompanyTestRuns(companyId),
+   ])
+ 
+@@ -82,16 +82,20 @@ export default async function CompanyTestingPage({ params }: { params: Promise<{
+         </div>
+ 
+         <section className="grid gap-4 lg:grid-cols-3">
+-          <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6 shadow-sm">
+-            <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-700">Certifiering</p>
+-            <h2 className="mt-2 text-xl font-black text-emerald-950">{summary ? getActorTestingStatusLabel(summary.actorTestStatus) : 'Ej startad'}</h2>
+-            <p className="mt-2 text-sm font-semibold leading-6 text-emerald-800">PRODAT/UTILTS/AGT-teststatus registreras på bolaget och används som underlag inför live.</p>
+-          </div>
+-          <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+-            <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-600">Produktion</p>
+-            <h2 className="mt-2 text-xl font-black text-slate-950">{summary ? getProductionReadinessLabel(summary.productionReadiness) : 'Ej bedömd'}</h2>
+-            <p className="mt-2 text-sm leading-6 text-slate-700">Produktionsrutter, certifikat och BRP kontrolleras i go-live, inte i testytan.</p>
+-          </div>
++          {summary ? (
++            <>
++              <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6 shadow-sm">
++                <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-700">Certifiering</p>
++                <h2 className="mt-2 text-xl font-black text-emerald-950">{getActorTestingStatusLabel(summary.actorTestStatus)}</h2>
++                <p className="mt-2 text-sm font-semibold leading-6 text-emerald-800">PRODAT/UTILTS/AGT-teststatus registreras på bolaget och används som underlag inför live.</p>
++              </div>
++              <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
++                <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-600">Produktion</p>
++                <h2 className="mt-2 text-xl font-black text-slate-950">{getProductionReadinessLabel(summary.productionReadiness)}</h2>
++                <p className="mt-2 text-sm leading-6 text-slate-700">Produktionsrutter, certifikat och BRP kontrolleras i go-live, inte i testytan.</p>
++              </div>
++            </>
++          ) : <p role="alert" className="rounded-2xl bg-amber-50 p-4 text-amber-900">Testprofil och produktionsstatus kunde inte hämtas. Läs in sidan igen.</p>}
+           <div className="rounded-3xl border border-amber-200 bg-amber-50 p-6 shadow-sm">
+             <p className="text-xs font-black uppercase tracking-[0.18em] text-amber-700">Separation</p>
+             <h2 className="mt-2 text-xl font-black text-amber-950">Testdata hålls separat</h2>
+@@ -126,23 +130,27 @@ export default async function CompanyTestingPage({ params }: { params: Promise<{
+ 
+         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+           <h2 className="text-lg font-black text-slate-950">Senaste testkörningar</h2>
+-          <div className="mt-4 overflow-x-auto rounded-2xl border border-slate-200">
+-            <table className="min-w-full text-sm">
+-              <thead className="bg-slate-50 text-left text-xs uppercase tracking-[0.14em] text-slate-600"><tr><th className="px-4 py-3">Test</th><th className="px-4 py-3">Område</th><th className="px-4 py-3">Miljö</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Senast</th></tr></thead>
+-              <tbody className="divide-y divide-slate-100">
+-                {runs.length === 0 ? <tr><td colSpan={5} className="px-4 py-8 text-center font-semibold text-slate-600">Inga separata testkörningar är registrerade ännu. Använd Aktörstester/Testcenter och registrera status på bolaget.</td></tr> : null}
+-                {runs.map((run) => (
+-                  <tr key={run.id}>
+-                    <td className="px-4 py-3 font-black text-slate-900">{run.test_case_code ?? '–'}<div className="text-xs font-semibold text-slate-500">{run.test_case_name ?? ''}</div></td>
+-                    <td className="px-4 py-3 text-slate-700">{run.test_area ?? 'ediel'}</td>
+-                    <td className="px-4 py-3 text-slate-700">{run.environment ?? 'test'}</td>
+-                    <td className="px-4 py-3">{statusBadge(run.status)}</td>
+-                    <td className="px-4 py-3 text-slate-700">{formatDate(run.completed_at ?? run.updated_at)}</td>
+-                  </tr>
+-                ))}
+-              </tbody>
+-            </table>
+-          </div>
++          {runs === null ? (
++            <p role="alert" className="mt-4 text-amber-900">Körhistoriken kunde inte hämtas. Läs in sidan igen.</p>
++          ) : (
++            <div className="mt-4 overflow-x-auto rounded-2xl border border-slate-200">
++              <table className="min-w-full text-sm">
++                <thead className="bg-slate-50 text-left text-xs uppercase tracking-[0.14em] text-slate-600"><tr><th className="px-4 py-3">Test</th><th className="px-4 py-3">Område</th><th className="px-4 py-3">Miljö</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Senast</th></tr></thead>
++                <tbody className="divide-y divide-slate-100">
++                  {runs.length === 0 ? <tr><td colSpan={5} className="px-4 py-8 text-center font-semibold text-slate-600">Inga separata testkörningar är registrerade ännu. Använd Aktörstester/Testcenter och registrera status på bolaget.</td></tr> : null}
++                  {runs.map((run) => (
++                    <tr key={run.id}>
++                      <td className="px-4 py-3 font-black text-slate-900">{run.test_case_code ?? '–'}<div className="text-xs font-semibold text-slate-500">{run.test_case_name ?? ''}</div></td>
++                      <td className="px-4 py-3 text-slate-700">{run.test_area ?? 'ediel'}</td>
++                      <td className="px-4 py-3 text-slate-700">{run.environment ?? 'test'}</td>
++                      <td className="px-4 py-3">{statusBadge(run.status)}</td>
++                      <td className="px-4 py-3 text-slate-700">{formatDate(run.completed_at ?? run.updated_at)}</td>
++                    </tr>
++                  ))}
++                </tbody>
++              </table>
++            </div>
++          )}
+         </section>
+       </div>
+     </div>
+diff --git a/app/admin/whitelabel/companies/page.tsx b/app/admin/whitelabel/companies/page.tsx
+index 25cc24bd6ffcbb2aa901c0560ef682f8cb12e331..64cbb097285a0138e14545880ca91f0771350f34 100644
+--- a/app/admin/whitelabel/companies/page.tsx
++++ b/app/admin/whitelabel/companies/page.tsx
+@@ -9,17 +9,25 @@ export const dynamic = 'force-dynamic'
+ export default async function WhiteLabelCompaniesPage() {
+   const admin = await requireAdminPageAccess({ anyOf: ['whitelabel.read'] })
+   const platformIds = await listWhiteLabelPlatformIdsForUser(admin.userId)
+-  const summaries = platformIds.length === 0
+-    ? []
+-    : (await Promise.all(platformIds.map((whiteLabelPlatformId) => listActorTestingSummaries({ scope: 'whitelabel', whiteLabelPlatformId })))).flat()
++  const results = await Promise.allSettled(platformIds.map(async whiteLabelPlatformId => {
++    const rows = await listActorTestingSummaries({ scope: 'whitelabel', whiteLabelPlatformId })
++    if (rows.some(row => row.company.white_label_platform_id !== whiteLabelPlatformId)) {
++      throw new Error('Plattformen kunde inte bekräftas.')
++    }
++    return rows
++  }))
++  const summaries = results.flatMap(result => result.status === 'fulfilled' ? result.value : [])
++  const incomplete = results.some(result => result.status === 'rejected')
+ 
+   return (
+     <div className="min-h-screen">
+       <AdminHeader title="Mina bolag" subtitle="Endast bolag som tillhör din white-label-plattform visas här." userEmail={admin.email} workspaceName="Min plattform" />
+       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
+         <Link className="inline-flex rounded-xl bg-emerald-800 px-4 py-2 text-sm font-bold text-white" href="/admin/whitelabel/activity">Verksamhetsstatistik</Link>
+-        <ActorTestingStats summaries={summaries} />
+-        <ActorTestingCompanyTable summaries={summaries} basePath="/admin/whitelabel/actor-testing" />
++        {incomplete ? (
++          <p role="alert" className="rounded-2xl bg-amber-50 p-4 text-amber-900">Bolag för en eller flera plattformar kunde inte hämtas. Totalsiffror visas först när alla svar finns. Läs in sidan igen.</p>
++        ) : <ActorTestingStats summaries={summaries} />}
++        {!incomplete || summaries.length > 0 ? <ActorTestingCompanyTable summaries={summaries} basePath="/admin/whitelabel/actor-testing" /> : null}
+       </div>
+     </div>
+   )
+diff --git a/lib/admin/websiteIntegrationOps.ts b/lib/admin/websiteIntegrationOps.ts
+index 50b932ff67c7d2f30f43cab92c79989587f43485..898bf9e828bc01a3b03d65e4e62889f290e078d6 100644
+--- a/lib/admin/websiteIntegrationOps.ts
++++ b/lib/admin/websiteIntegrationOps.ts
+@@ -533,17 +533,14 @@ export async function listWebsiteApplicationsForCustomer(
+     .order("created_at", { ascending: false })
+     .limit(10);
+ 
+-  if (external.error && !missingSchema(external.error)) throw external.error;
+-  if (legacy.error && !missingSchema(legacy.error)) throw legacy.error;
+-
+-  const externalRows = external.error
+-    ? []
+-    : await resolveExternalIntakeReferences(((external.data ?? []) as Array<Record<string, unknown>>).map(mapExternalContractIntakeRow));
+-  const legacyRows = legacy.error
+-    ? []
+-    : ((legacy.data ?? []) as Array<Record<string, unknown>>).map(
+-        mapWebsiteCustomerApplicationRow,
+-      );
++  if (external.error) throw external.error;
++  if (legacy.error) throw legacy.error;
++  if (!Array.isArray(external.data) || !Array.isArray(legacy.data)) throw new Error("customer_applications_unavailable");
++
++  const externalRows = await resolveExternalIntakeReferences(
++    (external.data as Array<Record<string, unknown>>).map(mapExternalContractIntakeRow),
++  );
++  const legacyRows = (legacy.data as Array<Record<string, unknown>>).map(mapWebsiteCustomerApplicationRow);
+   return [...legacyRows, ...externalRows]
+     .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+     .slice(0, 10);
+@@ -596,7 +593,7 @@ export async function getWebsiteApplicationAdminRow(
+ }
+ 
+ export async function listWebhookSubscriptions(
+-  input: { companyId?: string | null; limit?: number; includeDiagnostics?: boolean } = {},
++  input: { companyId?: string | null; limit?: number; includeDiagnostics?: boolean; strict?: boolean } = {},
+ ): QueryResult<WebhookSubscriptionAdminRow> {
+   if (!input.companyId && !input.includeDiagnostics) return [];
+ 
+@@ -614,6 +611,7 @@ export async function listWebhookSubscriptions(
+ 
+   const { data, error } = await query;
+   if (error) throw error;
++  if (input.strict && !Array.isArray(data)) throw new Error("webhook_subscriptions_unavailable");
+   return (data ?? []) as unknown as WebhookSubscriptionAdminRow[];
+ }
+ 
+@@ -690,11 +688,9 @@ export async function listBillingPartnerCustomersForCustomer(
+     .order("created_at", { ascending: false })
+     .limit(20);
+ 
+-  if (error) {
+-    if (missingSchema(error)) return [];
+-    throw error;
+-  }
+-  return (data ?? []) as BillingPartnerCustomerSummary[];
++  if (error) throw error;
++  if (!Array.isArray(data)) throw new Error("customer_billing_partners_unavailable");
++  return data as BillingPartnerCustomerSummary[];
+ }
+ 
+ export function computeTenantReadiness(input: {
+diff --git a/lib/email/dnsRecords.ts b/lib/email/dnsRecords.ts
+index cdbf6d62b2b7c38a7232690228ed3792a049f4bd..9042dc2d3370e7f7a43844e815d3d43c9ce66255 100644
+--- a/lib/email/dnsRecords.ts
++++ b/lib/email/dnsRecords.ts
+@@ -14,7 +14,7 @@ export type CompanyEmailDnsRecord = {
+   created_at: string
+ }
+ 
+-export async function getCompanyDnsRecords(companyId: string): Promise<CompanyEmailDnsRecord[]> {
++export async function getCompanyDnsRecords(companyId: string, strict = false): Promise<CompanyEmailDnsRecord[]> {
+   const { data, error } = await supabaseService
+     .from('company_email_dns_records')
+     .select('*')
+@@ -23,10 +23,11 @@ export async function getCompanyDnsRecords(companyId: string): Promise<CompanyEm
+     .order('name', { ascending: true })
+ 
+   if (error) {
+-    if (['42P01', '42703', 'PGRST205'].includes(error.code ?? '')) return []
++    if (!strict && ['42P01', '42703', 'PGRST205'].includes(error.code ?? '')) return []
+     throw error
+   }
+ 
++  if (strict && !Array.isArray(data)) throw new Error("email_configuration_unavailable")
+   return (data ?? []) as CompanyEmailDnsRecord[]
+ }
+ 
+diff --git a/lib/email/emailEvents.ts b/lib/email/emailEvents.ts
+index 3652145c95d8e9051382882265d0334bb7abaf0f..261b583950f35a4a834a629dd19e8d20cc7c5e08 100644
+--- a/lib/email/emailEvents.ts
++++ b/lib/email/emailEvents.ts
+@@ -115,7 +115,7 @@ function isAllowedRuleForEvent(rule: Pick<EmailEventRule, 'template_key'>, norma
+   return rule.template_key === expectedTemplateKey && !LEGACY_TEMPLATE_KEYS.has(rule.template_key)
+ }
+ 
+-export async function getEmailEventRules(companyId: string): Promise<EmailEventRule[]> {
++export async function getEmailEventRules(companyId: string, strict = false): Promise<EmailEventRule[]> {
+   const { data, error } = await supabaseService
+     .from('email_event_rules')
+     .select('*')
+@@ -123,10 +123,11 @@ export async function getEmailEventRules(companyId: string): Promise<EmailEventR
+     .order('event_key', { ascending: true })
+ 
+   if (error) {
+-    if (['42P01', '42703', 'PGRST205'].includes(error.code ?? '')) return []
++    if (!strict && ['42P01', '42703', 'PGRST205'].includes(error.code ?? '')) return []
+     throw error
+   }
+ 
++  if (strict && !Array.isArray(data)) throw new Error("email_configuration_unavailable")
+   return (data ?? []) as EmailEventRule[]
+ }
+ 
+diff --git a/lib/email/emailTemplates.ts b/lib/email/emailTemplates.ts
+index a767a4c7006e9c4fd7e1bdc40c4040147ff5652c..a026540eab3d6998a303d8397953821db8032a4e 100644
+--- a/lib/email/emailTemplates.ts
++++ b/lib/email/emailTemplates.ts
+@@ -180,7 +180,7 @@ export const DEFAULT_EMAIL_TEMPLATES = [
+ 
+ const DEFAULT_BY_KEY = new Map(DEFAULT_EMAIL_TEMPLATES.map((template) => [template.template_key, template]))
+ 
+-export async function getCompanyEmailTemplates(companyId: string): Promise<CompanyEmailTemplate[]> {
++export async function getCompanyEmailTemplates(companyId: string, strict = false): Promise<CompanyEmailTemplate[]> {
+   const { data, error } = await supabaseService
+     .from('company_email_templates')
+     .select('*')
+@@ -188,10 +188,11 @@ export async function getCompanyEmailTemplates(companyId: string): Promise<Compa
+     .order('template_key', { ascending: true })
+ 
+   if (error) {
+-    if (['42P01', '42703', 'PGRST205'].includes(error.code ?? '')) return []
++    if (!strict && ['42P01', '42703', 'PGRST205'].includes(error.code ?? '')) return []
+     throw error
+   }
+ 
++  if (strict && !Array.isArray(data)) throw new Error("email_configuration_unavailable")
+   return (data ?? []) as CompanyEmailTemplate[]
+ }
+ 

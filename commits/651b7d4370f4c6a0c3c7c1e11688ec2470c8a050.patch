@@ -1,0 +1,87 @@
+diff --git a/__tests__/r4456-outbox-unsent-retry.test.ts b/__tests__/r4456-outbox-unsent-retry.test.ts
+index fda7b5aaada5651052aa91fb332db87464033fca..ed380cf91648fb238649dff8f8a04c59f71aea57 100644
+--- a/__tests__/r4456-outbox-unsent-retry.test.ts
++++ b/__tests__/r4456-outbox-unsent-retry.test.ts
+@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+ import { applyForwardMigration } from './helpers/forwardMigration'
+ import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
+ import { createNativeRestStack } from './helpers/nativeRestStack'
+-import { A, ACTOR, B, file, ID_A, ID_B, MEMBER_A, prepareSharedAddress, prodat, sharedAddress, SMTP_ENV } from './helpers/sharedAddressStack'
++import { A, ACTOR, ADDRESS, B, file, id, ID_A, ID_B, MEMBER_A, prepareSharedAddress, prodat, SENDER, sharedAddress, SMTP_ENV } from './helpers/sharedAddressStack'
+ 
+ type SmtpOptions = { getSocket: (options: object, done: (error: Error | null) => void) => void }
+ const stack = createNativeRestStack()
+@@ -58,6 +58,10 @@ vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-2', async importOriginal =>
+   } }
+ })
+ 
++import { evaluateProductionTransportSecurity, type EdielRouteRuntimeRow } from '@/lib/ediel/config'
++import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
++import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
++import type { EdielMessageRow } from '@/lib/ediel/types'
+ import { POST } from '@/app/api/internal/inbound-mail/cron/route'
+ import { requeueEdielOutboundWithNewInterchange } from '@/lib/ediel/outbox/requeueOutbound'
+ import { stockholmDateForInstant } from '@/lib/time/stockholm'
+@@ -268,12 +272,48 @@ it('e-postservern är nere över dygnsskiftet: Z03L går inte ut dagen efter sis
+   await expect(requeueEdielOutboundWithNewInterchange({ companyId: late.company_id, outboxId: late.id, actorUserId: ACTOR, reason: 'Försöker igen' })).rejects.toThrow('ediel_requeue_deadline_passed')
+ }, 180_000)
+ 
+-it('Z09B efter månadens gräns: väntar när frågan inte kan besvaras, stoppas vid ett vanligt byte och släpps vidare vid en ny leverans', async () => {
++it('Z09B efter månadens gräns: väntar när frågan inte kan besvaras, stoppas vid ett vanligt byte och släpps vidare vid en ny leverans', async ({ onTestFinished }) => {
+   const [row] = await answers(ID_B)
+   const [year, month] = stockholmDateForInstant(new Date()).split('-').map(Number), first = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10).replaceAll('-', '')
+-  const wire = `UNA:+.? 'UNB+UNOC:3+1:ZZ+2:ZZ+261222:0800+SEN'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z09+DOK+9+AB'LIN+1++735999100000000001:::9'DTM+157:${first}0000:203'CCI++Z13'CAV+Z27'UNT+7+1'UNZ+1+SEN'`
++  const wire = `UNA:+.? 'UNB+UNOC:3+${ADDRESS}:ZZ+${SENDER}:ZZ+261222:0800+SEN++23-DDQ-PRODAT'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z09+DOK+9+AB'LIN+1++735999100000000001:::9'DTM+157:${first}0000:203'CCI++Z13'CAV+Z27'UNT+7+1'UNZ+1+SEN'`
+   await s.seed(`update ediel_messages set message_family='PRODAT',message_code='Z09',ack_outcome=null,related_message_id=null,original_message_id=null,rule_profile_version_id=gen_random_uuid(),rule_pack_checksum=repeat('a',64),
+     raw_payload=$w$${wire}$w$,created_at='${new Date(Date.UTC(year, month - 1, 0, 11)).toISOString()}' where id='${row.message}'`)
++  // answers() gav oss en CONTRL på en kvittensväg. Inte ens med TLS får den användas för Z09B.
++  const [notice] = await s.rows<EdielMessageRow>('select * from ediel_messages where company_id=$1 and id=$2', [row.company_id, row.message])
++  expect(notice).toMatchObject({ message_family: 'PRODAT', message_code: 'Z09', receiver_ediel_id: SENDER })
++  expect(isPrescribedEdielResponse(notice)).toBe(false)
++  expect(await evaluateEdielRouteContract(notice)).toMatchObject({ ok: false, blocker: 'grid_owner_receipt_tls_required' })
++
++  // prepareAndQueueBrpChangeZ09 väljer customer_masterdata till samma juridiska mottagare.
++  const owner = id(811), route = id(812), profile = id(813)
++  onTestFinished(async () => {
++    await s.seed(`delete from ediel_route_profiles where id='${profile}'; delete from communication_routes where id='${route}'; delete from grid_owners where id='${owner}'`)
++  })
++  await s.seed(`insert into grid_owners(id,name,owner_code,ediel_id) values ('${owner}','Provnät','PROV-Z09B','${SENDER}');
++    insert into communication_routes(id,company_id,route_name,route_scope,environment_type,grid_owner_id,target_email,target_system)
++      select '${route}',company_id,'Z09B','customer_masterdata','production','${owner}',receiver_email,'production_ediel'
++      from ediel_messages where id='${row.message}' and company_id='${row.company_id}';
++    insert into ediel_route_profiles(id,company_id,communication_route_id,environment,is_active,is_enabled,sender_ediel_id,receiver_ediel_id,
++      application_reference,message_family,business_code,tls_required,encryption_mode,transport_security_mode,mailbox,smtp_host,smtp_port,default_test_flag)
++      values ('${profile}','${row.company_id}','${route}','production',true,true,'${ADDRESS}','${SENDER}',
++        '23-DDQ-PRODAT','PRODAT','Z09',true,'none','unencrypted','${SMTP_ENV.EDIEL_SMTP_FROM}','${SMTP_ENV.EDIEL_SMTP_HOST}',465,0);
++    update ediel_messages set communication_route_id='${route}',route_profile_id='${profile}',grid_owner_id='${owner}',application_reference='23-DDQ-PRODAT'
++      where id='${row.message}' and company_id='${row.company_id}';
++    update ediel_outbox set message_family='PRODAT',message_code='Z09',route_profile_id='${profile}',ack_outcome=null
++      where id='${row.id}' and company_id='${row.company_id}'`)
++  const [runtime] = await s.rows<EdielRouteRuntimeRow>('select * from ediel_route_runtime_v where company_id=$1 and route_profile_id=$2', [row.company_id, profile])
++  expect(runtime).toMatchObject({ route_scope: 'customer_masterdata', message_family: 'PRODAT', business_code: 'Z09', grid_owner_id: owner,
++    receiver_ediel_id: notice.receiver_ediel_id, target_email: notice.receiver_email, tls_required: true, certificate_id: null })
++  const blockers = (overrides: Partial<EdielRouteRuntimeRow>) => {
++    const result = evaluateProductionTransportSecurity({ runtime: { ...runtime, ...overrides } })
++    expect(result.ok).toBe(false)
++    return result.issues.map(issue => issue.key)
++  }
++  expect(blockers({ tls_required: false })).toContain('grid_owner_prodat_tls_required')
++  expect(blockers({ tls_required: false, encryption_mode: 'smime', transport_security_mode: 'required_encrypted', certificate_id: id(814) }))
++    .toEqual(['grid_owner_prodat_tls_required'])
++  expect(blockers({ tls_required: false, encryption_mode: 'smime', transport_security_mode: 'required_encrypted' }))
++    .toEqual(['grid_owner_prodat_tls_required', 'certificate_missing'])
+   await s.seed(`create or replace function public.canonical_ediel_production_evidence_readiness(p_company_id uuid) returns jsonb language sql stable as $f$select '{"ready":true}'::jsonb$f$;
+     insert into company_capabilities(company_id,capability_code,enabled,readiness_status) values ('${row.company_id}','ediel_production',true,'ready')
+       on conflict (company_id,capability_code) do update set enabled=true,readiness_status='ready';
+@@ -289,8 +329,10 @@ it('Z09B efter månadens gräns: väntar när frågan inte kan besvaras, stoppas
+   await s.seed(`create or replace function public.ediel_brp_change_message_exemption_v1(p_company_id uuid,p_message_id uuid) returns text language sql as $f$select 'z04_supply_start'$f$;
+     update ediel_outbox set status='queued',last_error=null,locked_at=null,locked_by=null where id='${row.id}'`)
+   await expect(again()).rejects.not.toThrow(/deadline/); await later(); await run()
+-  // Fristen stoppar inte. Provets påhittade rad saknar certifikat och stannar först vid den kontrollen.
++  // Fristen är uppfylld och TLS krävs. PRODAT utan S/MIME är fortfarande spärrat.
+   expect(await queue()).toMatchObject([{ status: 'blocked', last_error: 'production_prodat_smime_required' }])
++  expect(server.contacts).toBe(0)
++  expect(server.calls).toEqual([])
+ }, 180_000)
+ 
+ it('handläggaren köar om en misslyckad rad: ärendet stängs och filen sänds en gång med ny referens', async () => {

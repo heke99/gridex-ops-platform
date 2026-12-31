@@ -1,0 +1,115 @@
+diff --git a/.github/workflows/ops-hardening.yml b/.github/workflows/ops-hardening.yml
+index 531913c67abb8729fce63a3c69a4586ffd488385..77c60e5099939e9f711c8f956ccc9e15b6b0639a 100644
+--- a/.github/workflows/ops-hardening.yml
++++ b/.github/workflows/ops-hardening.yml
+@@ -111,7 +111,7 @@ jobs:
+       - run: npm run typecheck:scripts
+       - run: npm run typecheck:tests
+         env:
+-          NODE_OPTIONS: --max-old-space-size=8192
++          NODE_OPTIONS: --max-old-space-size=10240
+       - run: bash quality/mechanical/verify.sh
+       - run: NODE_OPTIONS="$NODE_OPTIONS --require=./scripts/lib/unit-loopback-network-boundary.cjs" npx vitest run --config quality/vitest.config.ts
+       - name: Download the ordinary unit parts
+diff --git a/__tests__/ci-suite-parts.test.ts b/__tests__/ci-suite-parts.test.ts
+index 78e2754843cc4c03b3e39909529daf3474889c1f..a8cd8b59cbd8dafa53b70c3697b6ebd4903b0158 100644
+--- a/__tests__/ci-suite-parts.test.ts
++++ b/__tests__/ci-suite-parts.test.ts
+@@ -53,6 +53,9 @@ beforeAll(() => {
+     if (kind === 'node') writeFileSync(at(command), 'console.log("checked")')
+     else scripts[command] = 'echo checked'
+   }
++  for (const command of ['typecheck:scripts', 'typecheck:tests', 'security:audit-production']) {
++    scripts[command] = 'node -e "console.log(process.env.NODE_OPTIONS)"'
++  }
+   for (const stub of ['gridex-tenant-runtime-e2e.mjs', 'gridex-real-customer-e2e.mjs']) {
+     writeFileSync(at('scripts', stub), 'console.log("synthetic staging stand-in")')
+   }
+@@ -139,11 +142,17 @@ describe('delade helprov', () => {
+   }, 120_000)
+   it('kör exakt hela planen med det verifierade provresultatet, utan att köra om npm test', () => {
+     reset()
+-    const result = node([fullRunner, '--mode=full', '--unit-parts'], fullEnv())
++    const options = '--max-old-space-size=8192 --require=./scripts/lib/unit-loopback-network-boundary.cjs'
++    const result = node([fullRunner, '--mode=full', '--unit-parts'], { ...fullEnv(), NODE_OPTIONS: options })
+     expect(result.status, result.stdout + result.stderr).toBe(0)
+     const report = json(at('e2e-artifacts/gridex-e2e-report.json'))
+     expect(report.summary).toEqual({ total: scenarios.length, passed: scenarios.length, failed: 0 })
+     expect(report.results.map((step: Record<string, string>) => [step.id, step.category, step.kind, step.script ?? step.file])).toEqual(scenarios)
++    for (const id of ['typecheck-scripts', 'typecheck-tests', 'production-dependency-audit']) {
++      const step = report.results.find((row: { id: string }) => row.id === id)
++      expect(readFileSync(at(step.log_file), 'utf8')).toContain(id === 'typecheck-tests'
++        ? '--max-old-space-size=10240 --require=./scripts/lib/unit-loopback-network-boundary.cjs' : options)
++    }
+     const unit = report.results.find((step: { id: string }) => step.id === 'unit-integration-tests')
+     expect(unit).toMatchObject({ status: 'passed', exit_code: 0, unit_parts: 4 })
+     expect(readFileSync(at(unit.log_file), 'utf8')).toContain('Verified 4 ordinary parts covering 6 files')
+diff --git a/__tests__/ediel-ops-03-code-release-evidence.test.ts b/__tests__/ediel-ops-03-code-release-evidence.test.ts
+index 5737a4b6325d8f68eeb471f8bc40357373421dff..7e9b198f8e378e7e000d07a536f07290a6005747 100644
+--- a/__tests__/ediel-ops-03-code-release-evidence.test.ts
++++ b/__tests__/ediel-ops-03-code-release-evidence.test.ts
+@@ -128,7 +128,19 @@ const unitPartsWorkflowSteps: [string, string][] = [
+   ["      - name: Download the ordinary unit parts\n        uses: actions/download-artifact@v4\n        with:\n          pattern: gridex-ordinary-unit-part-${{ github.run_id }}-*\n          path: e2e-artifacts/ordinary-unit-parts\n      - name: Require every ordinary unit part and the complete file list\n        id: ordinary-unit-tests\n        env:\n          PARTS_RESULT: ${{ needs.ordinary-unit-part.result }}\n        run: |\n          node scripts/gridex-ci-ordinary-unit-receipt.cjs --merge=e2e-artifacts/ordinary-unit-parts\n          [[ \"$PARTS_RESULT\" == success ]] || { echo \"Ordinary unit parts ended as: $PARTS_RESULT\" >&2; exit 1; }\n",
+     "      - name: Run ordinary unit tests with per-file evidence\n        id: ordinary-unit-tests\n        run: NODE_OPTIONS=\"$NODE_OPTIONS --require=./scripts/lib/unit-loopback-network-boundary.cjs\" node scripts/gridex-ci-ordinary-unit-receipt.cjs\n"],
+ ]
++const testCompilerHeapWorkflowDigest = '8ce2b825dc05ad1bf995207b9377821546c24465ebf5c5cc332eddaee8f08881'
++const testCompilerHeapEnv = '        env:\n          NODE_OPTIONS: --max-old-space-size=10240\n'
++function reviewedTestCompilerHeap10GiB(bytes: Buffer) {
++  if (sha256(bytes) !== testCompilerHeapWorkflowDigest) return bytes
++  const source = bytes.toString('utf8')
++  const scoped = '      - run: npm run typecheck:tests\n' + testCompilerHeapEnv
++  if (source.split(scoped).length !== 2) throw Error('fixture_compiler_10gib_heap_scope')
++  const restored = Buffer.from(source.replace(scoped, scoped.replace('10240', '8192')))
++  if (sha256(restored) !== 'd5b408727f8b17ea7d8a7faac613a4134c5cfdf048abb43a3945515dd815bb18') throw Error('fixture_compiler_10gib_heap_digest')
++  return restored
++}
+ function reviewedFinalErrorReplayWorkflow(bytes: Buffer) {
++  bytes = reviewedTestCompilerHeap10GiB(bytes)
+   if (sha256(bytes) !== 'd5b408727f8b17ea7d8a7faac613a4134c5cfdf048abb43a3945515dd815bb18') return bytes
+   const source = bytes.toString('utf8')
+   if (source.split(finalErrorReplayPin).length !== 3) throw Error('fixture_final_error_replay_pin_count')
+@@ -1223,6 +1235,13 @@ it.each(['foreign_rule_status', 'foreign_at_status', 'foreign_evidence', 'spec',
+ 
+ // Exercise the actual finite port, including its whole-byte admission guards.
+ // The historical DDQ port restores known bytes only; it does not run native cases.
++it('only the exact 10 GiB test compiler workflow is current and the 8 GiB predecessor stays historical', () => {
++  const current = readFileSync('.github/workflows/ops-hardening.yml')
++  expect(sha256(current)).toBe(testCompilerHeapWorkflowDigest)
++  const previous = reviewedTestCompilerHeap10GiB(current)
++  expect(sha256(previous)).toBe('d5b408727f8b17ea7d8a7faac613a4134c5cfdf048abb43a3945515dd815bb18')
++  expect(reviewedTestCompilerHeap10GiB(previous)).toBe(previous)
++})
+ it('historical workflow port restores the exact reviewed producer after bounded key-download retries and bootstrap cache preparation', () => {
+   const file = '.github/workflows/ops-hardening.yml', raw = readFileSync(file)
+   const rawPinned = reviewedOrdinaryReceiptWorkflow(raw)
+@@ -1258,7 +1277,9 @@ it.each([
+   ['changed key anchor', (source: string) => source.replace('media/keys/ACCC4CF8.asc', 'media/keys/unreviewed.asc')],
+   ['missing download', (source: string) => source.replace(source.match(/          # Retry transient DNS\/transfer faults;[^\n]*\n(?:[^\n]*\n){4}/)![0], '')],
+   ['duplicate download', (source: string) => source + source.match(/          # Retry transient DNS\/transfer faults;[^\n]*\n(?:[^\n]*\n){4}/)![0]],
+-  ['unreviewed compiler memory', (source: string) => source.replace('--max-old-space-size=8192', '--max-old-space-size=9000')],
++  ['unreviewed compiler memory', (source: string) => source.replace(testCompilerHeapEnv, testCompilerHeapEnv.replace('10240', '9000'))],
++  ['compiler memory moved to the scripts step', (source: string) => source.replace(testCompilerHeapEnv, '')
++    .replace('      - run: npm run typecheck:scripts\n', '$&' + testCompilerHeapEnv)],
+   ['missing test compiler', (source: string) => source.replace('npm run typecheck:tests', 'true')],
+   ['foreign storage wrapper pin', (source: string) => {
+     const pin = [finalErrorReplayPin, startRetryReplayPin, importedPdfReplayPin, reservedPortsReplayPin, valueConstraintReplayPin, workspaceReplayPin, reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent].find((candidate) => source.includes(candidate))!
+diff --git a/scripts/gridex-full-production-e2e.cjs b/scripts/gridex-full-production-e2e.cjs
+index 41bebe6b88f802bc132e6f27628e7cf3bc08989f..ea7d4a6378aac68dc6ef9863c8531552a5ac25e3 100644
+--- a/scripts/gridex-full-production-e2e.cjs
++++ b/scripts/gridex-full-production-e2e.cjs
+@@ -801,9 +801,14 @@ function runStep(step) {
+     ? ['scripts/gridex-ci-ordinary-unit-receipt.cjs', '--merge-full']
+     : step.kind === 'npm' ? ['run', step.script] : [step.file, ...(step.args || [])]
+   console.log(`\n=== [${step.category}] ${step.id}: ${step.description} ===`)
++  const env = { ...process.env, GRIDEX_E2E_PARENT_MODE: requested }
++  // Match ops-hardening for this compiler only. Preserve the workflow's preload.
++  if (step.kind === 'npm' && step.id === 'typecheck-tests' && step.script === 'typecheck:tests' && env.NODE_OPTIONS) {
++    env.NODE_OPTIONS = env.NODE_OPTIONS.replace(/^--max-old-space-size=8192(?=\s|$)/, '--max-old-space-size=10240')
++  }
+   const result = spawnSync(command, args, {
+     cwd: root,
+-    env: { ...process.env, GRIDEX_E2E_PARENT_MODE: requested },
++    env,
+     encoding: 'utf8',
+     maxBuffer: 64 * 1024 * 1024,
+   })

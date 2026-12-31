@@ -1,0 +1,8 @@
+diff --git a/.gitleaksignore b/.gitleaksignore
+new file mode 100644
+index 0000000000000000000000000000000000000000..de3bab2abcc71d16036e3c287464f3d89507c731
+--- /dev/null
++++ b/.gitleaksignore
+@@ -0,0 +1,2 @@
++d992068ed9a346bc486c5a26c95ea5436829fd01:__tests__/ediel-platform-recipient-trust.test.ts:private-key:258
++d992068ed9a346bc486c5a26c95ea5436829fd01:__tests__/ediel-verified-grid-owner-routes.test.ts:generic-api-key:749

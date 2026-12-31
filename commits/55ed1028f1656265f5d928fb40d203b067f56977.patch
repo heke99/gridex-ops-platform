@@ -1,0 +1,116 @@
+diff --git a/scripts/ediel-prodat-plaintext-no-certificate-native.test.ts b/scripts/ediel-prodat-plaintext-no-certificate-native.test.ts
+index c9898e5629d09daa1489a158fd276a25d7cb257e..96a4a463986065ef1ceb2fb5e0cf044e41901572 100644
+--- a/scripts/ediel-prodat-plaintext-no-certificate-native.test.ts
++++ b/scripts/ediel-prodat-plaintext-no-certificate-native.test.ts
+@@ -1,12 +1,14 @@
+ // ediel-rule: TR-09
+ // Fel-ID: G2-TLS-KLARTEXT (ägarbeslut 2026-12-10; T 24.A r7 Bil. A.3.2.1).
+ // Native: the replayed database carries the exact post-image of
+-// gridex_transport_exception.stage_v1 (20261208830000), and its predicate decides
++// gridex_transport_exception.stage_v1 after 20261208830000 and 20270120679097.
++// The PRODAT predicate decides
+ // over a genuine company, route and route profile from the normal-switch
+ // producer. The probed message is a production PRODAT image of that route; it is
+ // never stored and nothing is sent. Stored-row stage behaviour is proven in
+ // __tests__/ediel-s4-prodat-plaintext-stage-sql.test.ts.
+-import {randomUUID} from 'node:crypto'
++import {createHash,randomUUID} from 'node:crypto'
++import {readFileSync} from 'node:fs'
+ import {expect,it,vi} from 'vitest'
+ vi.mock('server-only',()=>({}))
+ vi.mock('@/lib/customer-notifications/notificationOrchestrator',()=>({enqueueCustomerLifecycleNotification:async()=>null}))
+@@ -17,13 +19,23 @@ const stage="'gridex_transport_exception.stage_v1(jsonb,jsonb)'::regprocedure"
+ const predicate="'gridex_transport_exception.prodat_plaintext_without_certificate_v1(uuid, public.ediel_messages)'::regprocedure"
+ 
+ it('the installed stage is the exact reviewed post-image with unchanged attributes, and the predicate is closed to every API role',()=>{
+- const installed=sql<{sha:string;definer:boolean;config:string[];language:string;returns:string;acl:string;predicate:boolean[]}>(`SELECT jsonb_build_object(
+-  'sha',encode(sha256(convert_to(p.prosrc,'UTF8')),'hex'),'definer',p.prosecdef,'config',to_jsonb(p.proconfig),
++ const installed=sql<{body:string;sha:string;stageAccess:boolean[];definer:boolean;config:string[];language:string;returns:string;acl:string;predicate:boolean[]}>(`SELECT jsonb_build_object(
++  'body',p.prosrc,'sha',encode(sha256(convert_to(p.prosrc,'UTF8')),'hex'),'definer',p.prosecdef,'config',to_jsonb(p.proconfig),
+   'language',(SELECT lanname FROM pg_language l WHERE l.oid=p.prolang),'returns',p.prorettype::regtype::text,'acl',p.proacl::text,
++  'stageAccess',(SELECT jsonb_agg(has_function_privilege(r,${stage},'EXECUTE') ORDER BY r) FROM unnest(ARRAY['anon','authenticated','service_role'])r),
+   'predicate',(SELECT jsonb_agg(has_function_privilege(r,${predicate},'EXECUTE') ORDER BY r) FROM unnest(ARRAY['anon','authenticated','service_role'])r))
+   FROM pg_proc p WHERE p.oid=${stage}`)
+- expect(installed.sha).toBe('0ec5d9a3e219112c90a8e1c3167398c1a86fd251154f7df8326441ee274e8e24')
+- expect(installed).toMatchObject({definer:true,config:['search_path=pg_catalog'],language:'plpgsql',returns:'void',predicate:[false,false,false]})
++ // The grid-owner migration inserts one block after the message lock. Removing
++ // exactly that block must recover every byte of the reviewed PRODAT stage.
++ const migration=readFileSync('supabase/migrations/20270120679097_grid_owner_stage.sql','utf8').split('$checks$')
++ expect(migration).toHaveLength(3)
++ const lock='  SELECT * INTO STRICT m FROM public.ediel_messages WHERE id=mid AND company_id=c FOR SHARE;'
++ const insertion=lock+migration[1]
++ expect(installed.body.split(insertion)).toHaveLength(2)
++ const prodat=installed.body.replace(insertion,lock)
++ expect(createHash('sha256').update(prodat,'utf8').digest('hex')).toBe('0ec5d9a3e219112c90a8e1c3167398c1a86fd251154f7df8326441ee274e8e24')
++ expect(installed.sha).toBe('976c1573cc0053dc1e2ea4c6a822555fa92e491249db2f7deadca370e8e285bc')
++ expect(installed).toMatchObject({definer:true,config:['search_path=pg_catalog'],language:'plpgsql',returns:'void',stageAccess:[false,false,false],predicate:[false,false,false]})
+  for(const role of ['anon','authenticated','service_role'])expect(installed.acl).not.toContain(`${role}=`)
+ },30000)
+ 
+diff --git a/scripts/test-ediel-unb-ack-request.cjs b/scripts/test-ediel-unb-ack-request.cjs
+index d1444fdd5f12aac20d55a6de31b399ff6f427e1e..c4d989fff7f0011b968f426dc78e46c6fc214d88 100644
+--- a/scripts/test-ediel-unb-ack-request.cjs
++++ b/scripts/test-ediel-unb-ack-request.cjs
+@@ -329,7 +329,11 @@ for (const [overrides, expected] of [
+   assert.equal(a.getCanonicalAckState({requires_contrl:false,requires_aperak:false,contrl_status:'not_required',
+     aperak_status:'not_required',utilts_err_status:'not_required',ack_due_at:null,...overrides}),expected)
+ })
+-test('actual outbound route contract still selects ediel_ack for UTILTS_ERR',async()=>{
++for (const [family,code,request] of [
++  ['UTILTS_ERR','ERR','ediel_ack'],
++  ['UTILTS','ERR','ediel_ack'],
++  ['UTILTS','E66','meter_values'],
++]) test(`actual outbound route contract selects ${request} for ${family}/${code}`,async()=>{
+   // Execute the unchanged route consumer with synthetic configuration. Stop at
+   // the application-reference boundary, before transport/certificate/DB work.
+   const captured=[],stop=new Error('route projection captured'),context=createContext({Date,console})
+@@ -337,12 +341,22 @@ test('actual outbound route contract still selects ediel_ack for UTILTS_ERR',asy
+     for(const [key,value] of Object.entries(exports))this.setExport(key,value)
+   },{context})
+   const unavailable=()=>{throw new Error('Unexpected route-side effect')}
++  const source=name=>{
++    const file=path.join(root,'lib/ediel',name+'.ts')
++    return new SourceTextModule(stripTypeScriptTypes(fs.readFileSync(file,'utf8'),{mode:'transform',sourceUrl:file}),{context,identifier:file})
++  }
++  // Execute the actual receipt classifier and its static imports. Unexpected
++  // dependencies, database calls and any transport work remain forbidden.
+   const boundaries=new Map([
++    ['@/lib/ediel/transport/gridOwnerUtilts',source('transport/gridOwnerUtilts')],
++    ['@/lib/ediel/prescribedResponse',source('prescribedResponse')],
++    ['@/lib/ediel/gridOwnerTransport',source('gridOwnerTransport')],
++    ['@/lib/ediel/rulebook/operationalGuideProjection',source('rulebook/operationalGuideProjection')],
+     ['@/lib/ediel/config',synthetic({
+       isBoundEdielAck:message=>{
+         assert.equal(message.company_id,'tenant-A')
+-        assert.equal(message.message_family,'UTILTS_ERR')
+-        assert.equal(message.message_code,'ERR')
++        assert.equal(message.message_family,family)
++        assert.equal(message.message_code,code)
+         assert.equal(message.route_profile_id,undefined)
+         assert.equal(message.source_operation_id,undefined)
+         return false
+@@ -351,7 +365,7 @@ test('actual outbound route contract still selects ediel_ack for UTILTS_ERR',asy
+       getEdielRouteRuntimeByCommunicationRouteId:async(id,options)=>{
+       assert.equal(id,'route-A');assert.equal(options.companyId,'tenant-A')
+       return {is_enabled:true,communication_route_active:true,environment:'test',receiver_ediel_id:'12345',
+-        message_family:'UTILTS_ERR',target_email:'synthetic@example.invalid'}
++        message_family:family,target_email:'synthetic@example.invalid'}
+     },evaluateProductionTransportSecurity:unavailable})],
+     ['@/lib/ediel/systemTestPackages',synthetic({EDIEL_SYSTEM_TEST_PACKAGES:{find:unavailable}})],
+     ['@/lib/ediel/security/outboundRecipientCertificate',synthetic({outboundRecipientCertificateScopeBlocker:unavailable,
+@@ -361,12 +375,11 @@ test('actual outbound route contract still selects ediel_ack for UTILTS_ERR',asy
+     ['@/lib/supabase/tenantDb',synthetic({tenantDb:unavailable})],
+     ['@/lib/routes/routeReadiness',synthetic({expectedApplicationReference:requestType=>{captured.push(requestType);throw stop}})],
+   ])
+-  const file=path.join(root,'lib/ediel/outbox/routeContract.ts')
+-  const module=new SourceTextModule(stripTypeScriptTypes(fs.readFileSync(file,'utf8'),{mode:'transform',sourceUrl:file}),{context,identifier:file})
++  const module=source('outbox/routeContract')
+   await module.link(name=>{assert.ok(boundaries.has(name),`Unexpected route dependency:${name}`);return boundaries.get(name)})
+   await module.evaluate()
+   await assert.rejects(module.namespace.evaluateEdielRouteContract({direction:'outbound',company_id:'tenant-A',
+-    communication_route_id:'route-A',environment:'test',message_family:'UTILTS_ERR',message_code:'ERR',
++    communication_route_id:'route-A',environment:'test',message_family:family,message_code:code,
+     receiver_ediel_id:'12345',receiver_email:'synthetic@example.invalid'}),error=>error===stop)
+-  assert.deepEqual(captured,['ediel_ack'])
++  assert.deepEqual(captured,[request])
+ })

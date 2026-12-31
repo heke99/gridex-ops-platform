@@ -1,0 +1,219 @@
+diff --git a/__tests__/ediel-grid-owner-manual-contact.test.ts b/__tests__/ediel-grid-owner-manual-contact.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..78fa173cdf12aab65be6d57713fa36271147e3fc
+--- /dev/null
++++ b/__tests__/ediel-grid-owner-manual-contact.test.ts
+@@ -0,0 +1,52 @@
++// r4456: verifierad kontakt vid fullmakt och anläggningsförfrågan
++import type { PGlite } from '@electric-sql/pglite'
++import { afterAll, beforeAll, expect, it, vi } from 'vitest'
++import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
++import { applyForwardMigration } from './helpers/forwardMigration'
++import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
++import { seed, uid } from './helpers/newBusinessGateDatabase'
++
++const io = vi.hoisted(() => ({ db: null as unknown as PGlite }))
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(() => io.db) }))
++vi.mock('server-only', () => ({}))
++import { findGridOwnerManualContact } from '@/lib/customer-operations/manualGridOwnerSendGuards'
++
++const a = uid(101), b = uid(102), owner = uid(103)
++const find = (companyId: string, channelType = 'power_of_attorney', gridOwnerId = owner) =>
++  findGridOwnerManualContact({ companyId, gridOwnerId, channelType })
++
++beforeAll(async () => {
++  io.db = await createFullCanonicalDatabase()
++  await prepareServiceRole(io.db)
++  await applyForwardMigration(io.db, '20270120679092_verified_manual_contact')
++  await seed(io.db, `
++    insert into grid_owner_contact_channels(id,grid_owner_id,company_id,channel_type,email,is_enabled,is_verified,verified_at)
++    values ('${uid(110)}','${owner}',null,'power_of_attorney','default@owner.invalid',true,true,now()),
++           ('${uid(111)}','${owner}','${a}','power_of_attorney','direct@owner.invalid',true,true,now()),
++           ('${uid(112)}','${owner}','${a}','facility_information_request','facility@owner.invalid',true,true,now()),
++           ('${uid(113)}','${owner}','${a}','ai_list','missing@owner.invalid',true,true,null),
++           ('${uid(114)}','${owner}','${a}','escalation','unverified@owner.invalid',true,false,null);`)
++}, 180000)
++afterAll(async () => { await io.db?.close() })
++
++it('väljer rätt bolag och ändamål, stoppar en senare teknisk adress utan att falla tillbaka på den gemensamma', async () => {
++  expect(await find(a)).toMatchObject({ email: 'direct@owner.invalid', contactChannelId: uid(111), isVerified: true })
++  expect(await find(b)).toMatchObject({ email: 'default@owner.invalid' })
++  expect(await find(b, 'facility_information_request')).toBeNull()
++  expect(await find(a, 'power_of_attorney', uid(104))).toBeNull()
++  await seed(io.db, `insert into platform_actor_routes(actor_id,message_family,environment,communication_address)
++    values ('${uid(199)}','PRODAT','test','Teknik <DIRECT@owner.invalid>; second@owner.invalid')`)
++  expect(await find(a)).toBeNull()
++  expect(await find(b)).toMatchObject({ email: 'default@owner.invalid' })
++  expect(await find(a, 'facility_information_request')).toMatchObject({ email: 'facility@owner.invalid' })
++})
++
++it('kräver daterad verifiering och tillåter inte kundroller att läsa plattformens kontaktvy', async () => {
++  expect(await find(a, 'ai_list')).toBeNull()
++  expect(await find(a, 'escalation')).toBeNull()
++  expect(await find(a, 'email')).toBeNull()
++  for (const role of ['anon', 'authenticated', 'service_role']) {
++    const { rows } = await io.db.query("select has_table_privilege($1,'public.grid_owner_manual_contact_candidates_v1','select') as allowed", [role])
++    expect(rows).toEqual([{ allowed: role === 'service_role' }])
++  }
++})
+diff --git a/__tests__/helpers/poaMailFakeDb.ts b/__tests__/helpers/poaMailFakeDb.ts
+index c9050ecf4d8b3a006eee3529a1f5728d6960bc62..0da52588553a971eac577223db6d92e14deadeb0 100644
+--- a/__tests__/helpers/poaMailFakeDb.ts
++++ b/__tests__/helpers/poaMailFakeDb.ts
+@@ -89,7 +89,12 @@ export function createFakeDb(seed: Record<string, Row[]> = {}): FakeDb {
+     let limitN: number | null = null
+     let offsetN = 0
+ 
+-    const rows = () => (db.tables[table] ??= [])
++    const rows = (): Row[] => {
++      if (table !== 'grid_owner_manual_contact_candidates_v1' || db.tables[table]) return db.tables[table] ??= []
++      return (db.tables.grid_owner_contact_channels ?? [])
++        .filter(row => row.is_enabled && row.is_verified)
++        .map(row => ({ is_technical_address: false, ...row }))
++    }
+ 
+     const execute = (): { data: Row[] | null; error: DbError | null } => {
+       if (op === 'insert' || op === 'upsert') {
+diff --git a/__tests__/manual-email-site-address-version.test.ts b/__tests__/manual-email-site-address-version.test.ts
+index aa4c40c2eb05f9edeff27faab7a4f4bb5e834887..3e729965df4062b098b9cba242f8100af21904dc 100644
+--- a/__tests__/manual-email-site-address-version.test.ts
++++ b/__tests__/manual-email-site-address-version.test.ts
+@@ -76,7 +76,7 @@ async function fixture(uppercaseSite = false) {
+   }
+   await bind(owner)
+   const contact = { id: randomUUID(), company_id: companyId, grid_owner_id: owner,
+-    channel_type: 'facility_information_request', email: 'owner@example.invalid', is_enabled: true, is_verified: true }
++    channel_type: 'facility_information_request', email: 'owner@example.invalid', is_enabled: true, is_verified: true, verified_at: new Date().toISOString() }
+   const credentials = createFakeDb({
+     companies: [{ id: companyId, legal_name: 'Synthetic', org_number: '559999-9984' }],
+     customers: [{ id: customerId, company_id: companyId, customer_number: 'K1', full_name: 'Synthetic', personal_number: 'REDACTED_NUMBER' }],
+@@ -91,7 +91,7 @@ async function fixture(uppercaseSite = false) {
+     if (interrupted && target === 'grid_owner_information_requests' && kind === 'update') throw new Error('test_interrupt')
+   } })
+   io.client = { storage: credentials.client.storage, rpc: client.rpc,
+-    from: (table: string) => table in credentials.tables ? credentials.client.from(table) : client.from(table) }
++    from: (table: string) => table in credentials.tables || table === 'grid_owner_manual_contact_candidates_v1' ? credentials.client.from(table) : client.from(table) }
+   io.send.mockReset().mockResolvedValue({ providerMessageId: randomUUID() })
+   const auto = () => ensureFacilityLookupAutomation(args)
+   const send = () => processManualEmailOutbox({ companyId })
+diff --git a/__tests__/poa-mail-review-outbox-worker.test.ts b/__tests__/poa-mail-review-outbox-worker.test.ts
+index 901b6d3ae5998f7234c2d3ca127d002717278d62..b676bff4864199fe4aefe7c6bbf5ce9fff88e5b9 100644
+--- a/__tests__/poa-mail-review-outbox-worker.test.ts
++++ b/__tests__/poa-mail-review-outbox-worker.test.ts
+@@ -223,6 +223,16 @@ describe('#14 recipient is re-resolved at send time', () => {
+     expect(request(db)).toMatchObject({ recipient_email: 'ny-adress@owner.example', recipient_contact_channel_id: 'cc-1' })
+   })
+ 
++  it('blocks an address that became an Ediel endpoint after queueing, even when a default exists', async () => {
++    const db = seed()
++    const original = db.tables.grid_owner_contact_channels[0]
++    db.tables.grid_owner_contact_channels.push({ ...original, company_id: CO, id: 'override', is_technical_address: true })
++    port.db = db
++    await processManualEmailOutbox()
++    expect(port.sends).toHaveLength(0)
++    expect(outbox(db)).toMatchObject({ status: 'failed', last_error_code: 'grid_owner_contact_missing' })
++  })
++
+   it('stops the send when the contact was removed', async () => {
+     const db = seed()
+     db.tables.grid_owner_contact_channels[0].is_verified = false
+diff --git a/lib/customer-operations/customerSiteProcessContext.ts b/lib/customer-operations/customerSiteProcessContext.ts
+index ec17f87cfe4d445e0f592ae1897d1b2450cbaa94..3fbffeacf9672ed15dc33bf64f6bcbf9a27534d2 100644
+--- a/lib/customer-operations/customerSiteProcessContext.ts
++++ b/lib/customer-operations/customerSiteProcessContext.ts
+@@ -1,3 +1,4 @@
++import { findGridOwnerManualContact } from './manualGridOwnerSendGuards'
+ import { statedPointId } from '@/lib/ediel/prodat/productDirection'
+ import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
+ import { supabaseService } from '@/lib/supabase/service'
+@@ -564,16 +565,9 @@ export async function resolveCustomerSiteProcessContext(input: {
+       blockers.push({ code: 'grid_owner_not_verified', message: 'Nätägaren är mappad men inte verifierad för kundflöde.', source: 'grid_owner' })
+     }
+ 
+-    const manual = row ? await supabaseService
+-      .from('grid_owner_contact_channels')
+-      .select('id')
+-      .eq('grid_owner_id', gridOwnerId)
+-      .eq('channel_type', 'facility_information_request')
+-      .eq('is_enabled', true)
+-      .eq('is_verified', true)
+-      .limit(1) : { data: [], error: null }
+-    if (manual.error && !missingSchema(manual.error)) throw manual.error
+-    const manualReady = Boolean((manual.data ?? []).length)
++    const manualReady = Boolean(row && await findGridOwnerManualContact({
++      companyId, gridOwnerId, channelType: 'facility_information_request',
++    }))
+     const prodatReady = Boolean(row?.prodat_ready_for_customer_flow === true && row?.supplier_switch_ready === true)
+     routeReady = facilityReady ? prodatReady : manualReady || prodatReady
+     if (!routeReady) {
+diff --git a/lib/customer-operations/manualGridOwnerSendGuards.ts b/lib/customer-operations/manualGridOwnerSendGuards.ts
+index 625d2a5c29be771af9a65d523ac318a1a648159a..ad192e9c5eab1a2f8154b80e413c45ee7a4d7c1e 100644
+--- a/lib/customer-operations/manualGridOwnerSendGuards.ts
++++ b/lib/customer-operations/manualGridOwnerSendGuards.ts
+@@ -7,6 +7,7 @@
+ // the provider is called.
+ 
+ import { supabaseService } from '@/lib/supabase/service'
++import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
+ import { tenantSelect } from '@/lib/supabase/tenantQuery'
+ import { derivePowerOfAttorneyLifecycleStatus } from '@/lib/customers/poaReadiness'
+ import { resolveCurrentInfoRequestScopeAuthorization } from '@/lib/onboarding/infoRequestAuthorization'
+@@ -99,41 +100,30 @@ export async function findGridOwnerManualContact(input: {
+   gridOwnerId: string
+   channelType: ManualContactChannelType | string
+ }): Promise<ManualGridOwnerContact | null> {
++  if (!input.companyId || !input.gridOwnerId || !MANUAL_CONTACT_CHANNEL_TYPES.has(input.channelType)) return null
+   const { data, error } = await supabaseService
+-    .from('grid_owner_contact_channels')
+-    .select('id,email,company_id,source,is_enabled,is_verified,verified_at')
++    .from('grid_owner_manual_contact_candidates_v1')
++    .select('id,grid_owner_id,channel_type,email,company_id,source,is_enabled,is_verified,verified_at,is_technical_address')
+     .eq('grid_owner_id', input.gridOwnerId)
+     .eq('channel_type', input.channelType)
+-    .eq('is_enabled', true)
+-    .eq('is_verified', true)
+-    .or(`company_id.is.null,company_id.eq.${input.companyId}`)
+-    .order('verified_at', { ascending: false, nullsFirst: false })
+-    .order('id', { ascending: true })
++    .or(`company_id.is.null,${postgrestEq('company_id', input.companyId)}`)
+   if (error) {
+     if (missingSchema(error)) return null
+     throw error
+   }
+-  const rows = ((data ?? []) as JsonRecord[]).filter(
+-    (row) => !row.company_id || String(row.company_id) === input.companyId,
+-  )
+-  const sorted = rows
+-    .filter((row) => clean(row.email) && row.is_verified === true)
+-    .sort((a, b) => {
+-      const tenantPriority = (a.company_id ? 0 : 1) - (b.company_id ? 0 : 1)
+-      if (tenantPriority) return tenantPriority
+-      const verifiedPriority = String(b.verified_at ?? '').localeCompare(String(a.verified_at ?? ''))
+-      return verifiedPriority || String(a.id).localeCompare(String(b.id))
+-    })
+-  const chosen = sorted[0]
+-  if (!chosen) return null
+-  const samePriority = sorted.filter((row) => Boolean(row.company_id) === Boolean(chosen.company_id) && String(row.verified_at ?? '') === String(chosen.verified_at ?? ''))
+-  if (samePriority.length > 1) throw new Error('Flera verifierade nätägarkontakter har samma prioritet. Markera en entydig kontaktväg.')
+-  return {
+-    email: String(chosen.email).trim(),
+-    source: String(chosen.source ?? 'manual_admin'),
+-    contactChannelId: clean(chosen.id),
+-    isVerified: chosen.is_verified === true,
+-  }
++  // Choose the scope first. An unusable override must not silently redirect a letter to the default.
++  const rows = (data ?? []).filter(row => row.grid_owner_id === input.gridOwnerId && row.channel_type === input.channelType)
++  const own = rows.filter(row => row.company_id === input.companyId)
++  const candidates = own.length ? own : rows.filter(row => row.company_id === null)
++  if (candidates.length > 1) throw new Error('Flera verifierade nätägarkontakter har samma prioritet. Markera en entydig kontaktväg.')
++  const chosen = candidates[0]
++  if (!chosen || chosen.is_enabled !== true || chosen.is_verified !== true || chosen.is_technical_address !== false) return null
++  const email = clean(chosen.email)
++  const verifiedAt = clean(chosen.verified_at)
++  const contactChannelId = clean(chosen.id)
++  if (!contactChannelId || !verifiedAt || !Number.isFinite(Date.parse(verifiedAt)) ||
++      !email || !/^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/.test(email)) return null
++  return { email, source: String(chosen.source ?? 'manual_admin'), contactChannelId, isVerified: true }
+ }
+ 
+ export async function readPowerOfAttorneyForSend(input: { companyId: string; poaId: string }): Promise<JsonRecord | null> {

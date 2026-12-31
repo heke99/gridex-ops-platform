@@ -1,0 +1,529 @@
+diff --git a/__tests__/first-mail-gate.test.ts b/__tests__/first-mail-gate.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..74e9fe79c291c26252c12cca254e306b46efc1d8
+--- /dev/null
++++ b/__tests__/first-mail-gate.test.ts
+@@ -0,0 +1,134 @@
++import { PGlite } from '@electric-sql/pglite'
++import { readFileSync } from 'node:fs'
++import { afterAll, beforeAll, expect, it, vi } from 'vitest'
++import { mailTransportBlocker, mailTransportDigest, type MailTransportClaim } from '@/lib/email/firstMailGate'
++
++const rpc = vi.hoisted(() => vi.fn())
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc } }))
++const db = new PGlite()
++const uuid = (n: number) => '00000000-0000-4000-8000-'+String(n).padStart(12,'0')
++const company = uuid(1), other = uuid(2), owner = uuid(3), binding = uuid(4)
++const mail = (id: number, manual = false): MailTransportClaim => ({
++  channel: manual ? 'manual_email' : 'customer_email', id: uuid(id), lock: uuid(id + 100),
++  to: 'recipient@example.invalid', from: 'sender@example.invalid',
++  subject: 'Prov åäö', html: '<div>Prov</div>', attachments: [{ filename:'test.csv', content:'YWJj' }],
++})
++const table = (item:MailTransportClaim) => item.channel === 'manual_email' ? 'manual_email_outbox' : 'tenant_email_outbox'
++async function check(item:MailTransportClaim, tenant=company) {
++  await db.exec('set role service_role')
++  try {
++    const { rows } = await db.query<{answer:string}>('select public.gridex_first_mail_transport_v1($1,$2,$3,$4,$5) answer',
++      [tenant,item.channel,item.id,item.lock,mailTransportDigest(item)])
++    return rows[0].answer
++  } finally { await db.exec('reset role') }
++}
++async function confirm(item:MailTransportClaim, actor=owner) {
++  await db.query("select set_config('app.actor',$1,false)", [actor])
++  await db.exec('set role authenticated')
++  try {
++    const { rows } = await db.query<{review:{binding:string,basis:string}}>('select public.gridex_review_first_mail_v1($1,$2,$3) review',
++      [company,item.channel,item.id])
++    expect(rows[0].review.binding).toBe(binding)
++    expect(JSON.stringify(rows)).not.toContain('example.invalid')
++    return (await db.query<{ok:boolean}>('select public.gridex_confirm_first_mail_v1($1,$2,$3,$4,$5,true) ok',
++      [company,item.channel,item.id,binding,rows[0].review.basis])).rows[0].ok
++  } finally { await db.exec('reset role') }
++}
++async function claim(item:MailTransportClaim) {
++  if(item.channel==='manual_email') await db.query("update manual_email_outbox set status='sending',locked_by=$1 where id=$2",[item.lock,item.id])
++  else await db.query("update tenant_email_outbox set status='processing',lock_token=$1 where id=$2",[item.lock,item.id])
++}
++
++beforeAll(async () => {
++  await db.exec(`
++    create role service_role; create role authenticated; create role anon;
++    create schema auth; create schema gridex_first_z03;
++    create function auth.uid() returns uuid language sql as $$select current_setting('app.actor')::uuid$$;
++    create function auth.role() returns text language sql as $$select current_setting('role')$$;
++    create function public.gridex_is_current_session_allowed() returns boolean language sql as $$select true$$;
++    create function gridex_first_z03.current_owner_v1(c uuid) returns table(actor_id uuid,binding_id uuid)
++    language sql as $$select '${owner}'::uuid,'${binding}'::uuid where c='${company}'$$;
++    create table companies(id uuid primary key,is_active boolean,is_paused boolean,status text,operating_environment text,
++      metadata jsonb, outbound_frozen boolean,outbound_frozen_channels text[]);
++    insert into companies values('${company}',true,false,'active','production','{}',false,'{}');
++    create table platform_outbound_state(id boolean primary key,globally_frozen boolean,frozen_channels text[]);
++    insert into platform_outbound_state values(true,false,'{}');
++    create table customers(id uuid primary key,company_id uuid,email text);
++    insert into customers values('${uuid(9)}','${company}','recipient@example.invalid');
++    create table communication_logs(id uuid primary key,company_id uuid,customer_id uuid,metadata jsonb,recipient_email text);
++    create table grid_owner_information_requests(id uuid primary key,company_id uuid,grid_owner_id uuid);
++    insert into grid_owner_information_requests values('${uuid(10)}','${company}','${uuid(11)}');
++    create table tenant_email_outbox(id uuid primary key,company_id uuid,status text,email_type text,to_email text,from_email text,
++      subject text,html_body text,attachments jsonb,lock_token uuid,sent_at timestamptz,provider_message_id text,delivery_uncertain_at timestamptz,
++      customer_id uuid default '${uuid(9)}');
++    create table manual_email_outbox(id uuid primary key,company_id uuid,status text,to_email text,from_email text,subject text,
++      body_html text,attachments jsonb,locked_by text,sent_at timestamptz,provider_message_id text,delivery_uncertain_at timestamptz,
++      actual_recipient_email text,external_delivery boolean,request_id uuid default '${uuid(10)}',
++      recipient_resolution jsonb default '{"resolution_mode":"real_grid_owner_contact"}');
++    grant select,update on tenant_email_outbox,manual_email_outbox to service_role;
++    ${readFileSync('supabase/migrations/20270120679255_first_mail_gate.sql','utf8')}
++  `)
++  for(const item of [mail(5),mail(6),mail(7,true),mail(8,true)]) {
++    const values=[item.id,company,item.to,item.from,item.subject,item.html,JSON.stringify(item.attachments)]
++    if(item.channel==='manual_email') await db.query("insert into manual_email_outbox values($1,$2,'queued',$3,$4,$5,$6,$7,null,null,null,null,$3,true)",values)
++    else await db.query("insert into tenant_email_outbox values($1,$2,'queued','contract.confirmation_sent',$3,$4,$5,$6,$7,null,null,null,null)",values)
++  }
++},30000)
++afterAll(()=>db.close())
++
++it.each([false,true])('requires a separate decision and a matching receipt, manual %s', async manual=>{
++  const first=mail(manual?7:5,manual), later=mail(manual?8:6,manual)
++  await claim(later)
++  expect(await check(later)).toBe('first_mail_owner_consent_required')
++  await expect(confirm(first,other)).rejects.toThrow('first_mail_owner_required')
++  if (manual) {
++    await db.exec(`update manual_email_outbox set recipient_resolution='{"resolution_mode":"real_current_supplier_contact"}'`)
++    await expect(confirm(first)).rejects.toThrow('first_mail_review_changed')
++    await db.exec('update manual_email_outbox set recipient_resolution=default')
++  } else {
++    await db.exec("update tenant_email_outbox set email_type='test_email'")
++    await expect(confirm(first)).rejects.toThrow('first_mail_review_changed')
++    await db.exec("update tenant_email_outbox set email_type='contract.confirmation_sent'")
++  }
++  expect(await confirm(first)).toBe(true)
++  expect(await check(later)).toBe('first_mail_owner_consent_required')
++  await claim(first)
++  expect(await check(first,other)).toBe('mail_delivery_unverified')
++  expect(await check({...first,lock:uuid(999)})).toBe('mail_delivery_unverified')
++  expect(await check({...first,to:'changed@example.invalid'})).toBe('mail_delivery_unverified')
++  expect(await check({...first,attachments:[]})).toBe('mail_delivery_unverified')
++  await db.query('update '+table(first)+' set subject=$1 where id=$2',['changed',first.id])
++  expect(await check({...first,subject:'changed'})).toBe('first_mail_owner_consent_required')
++  await db.query('update '+table(first)+' set subject=$1 where id=$2',[first.subject,first.id])
++  await db.exec('update companies set outbound_frozen=true')
++  expect(await check(first)).toBe('outbound_frozen')
++  await db.exec('update companies set outbound_frozen=false')
++  expect(await check(first)).toBe('allowed')
++  expect(await check(first)).toBe('mail_delivery_unverified')
++  expect(await check(later)).toBe('first_mail_owner_consent_required')
++  await db.exec('set role service_role')
++  try {
++    await db.query("update "+table(first)+" set status='sent',sent_at=now(),provider_message_id='synthetic',attachments='[]' where id=$1",[first.id])
++  } finally { await db.exec('reset role') }
++  expect(await check(later)).toBe('allowed')
++  await db.query('update platform_outbound_state set frozen_channels=array[$1::text]',[first.channel])
++  expect(await check(later)).toBe('outbound_frozen')
++  await db.exec("update platform_outbound_state set frozen_channels='{}'")
++})
++
++it('rejects nonproduction delivery and ambiguous database responses',async()=>{
++  try {
++    vi.stubEnv('VERCEL_ENV','preview')
++    expect(await mailTransportBlocker(company,mail(6))).toBe('mail_delivery_environment_blocked')
++    expect(rpc).not.toHaveBeenCalled()
++    vi.stubEnv('VERCEL_ENV','production')
++    vi.stubEnv('GRIDEX_E2E_TARGET',undefined)
++    vi.stubEnv('GRIDEX_E2E_ALLOW_OUTBOUND',undefined)
++    rpc.mockResolvedValueOnce({data:true,status:200,error:null}).mockRejectedValueOnce(Error('unavailable'))
++       .mockResolvedValueOnce({data:'allowed',status:200,error:null})
++    expect(await mailTransportBlocker(company,mail(6))).toBe('mail_delivery_unverified')
++    expect(await mailTransportBlocker(company,mail(6))).toBe('mail_delivery_unverified')
++    expect(await mailTransportBlocker(company,mail(6))).toBeNull()
++    expect(JSON.stringify(rpc.mock.calls)).not.toContain('example.invalid')
++  } finally { vi.unstubAllEnvs() }
++})
+diff --git a/lib/email/emailOutbox.ts b/lib/email/emailOutbox.ts
+index 0ff8f253e29f531f4c09e4c00acd17d63cfee094..79168ab1786c74ebfb5bf192d0fa1d03e82a15b6 100644
+--- a/lib/email/emailOutbox.ts
++++ b/lib/email/emailOutbox.ts
+@@ -819,6 +819,22 @@ export async function sendTenantEmailOutboxRow(row: TenantEmailOutboxRow) {
+     if (!active.data) throw new AmbiguousEmailDelivery(REVIEW_MESSAGE);
+   }
+ 
++  // The actual claimed copy must still be allowed after recipient and GDPR checks.
++  // Alarms, authentication and statutory withdrawal receipts retain their own paths.
++  const attachments = safeAttachments(row.attachments);
++  if (row.email_type !== OPS_ALARM_EMAIL_TYPE && row.email_type !== WITHDRAWAL_EMAIL_TYPE &&
++      !isSensitiveAuthEmailType(row.email_type)) {
++    const permission = await getTenantOperationDecision(row.company_id, 'email.send', {
++      channel: 'customer_email', id: row.id, lock: row.lock_token ?? null,
++      from: row.from_email!, to: row.to_email, replyTo: row.reply_to_email,
++      subject: row.subject, html: row.html_body, text: row.text_body, attachments,
++    });
++    if (!permission.allowed) {
++      await markOutboxBlockedByTenantState(row, permission.reason_code, permission.company_status);
++      throw new Error('blocked_tenant_state:' + permission.reason_code);
++    }
++  }
++
+   // Resolving the provider happens before this kind of email can enter transport.
+   const withdrawalProvider = row.email_type === WITHDRAWAL_EMAIL_TYPE ? getEmailProvider() : null;
+   let result;
+@@ -831,7 +847,7 @@ export async function sendTenantEmailOutboxRow(row: TenantEmailOutboxRow) {
+     html: row.html_body,
+     text: row.text_body ?? undefined,
+     idempotencyKey: row.provider_idempotency_key ?? `tenant-email:${row.id}`,
+-    attachments: safeAttachments(row.attachments),
++    attachments,
+     });
+     if (withdrawalProvider && (result.status !== 'sent' || typeof result.providerMessageId !== 'string' || !result.providerMessageId.trim())) {
+       throw new Error('Leverantören gav inget giltigt mottagningskvitto.');
+@@ -1134,7 +1150,7 @@ export async function sendTenantEmailNow(outboxId: string, options?: { initialAt
+       return { ok: false, error: error.message };
+     }
+     const message = safeError(error);
+-    await markOutboxFailed(claimed, message);
++    if (!message.startsWith('blocked_tenant_state:')) await markOutboxFailed(claimed, message);
+     return { ok: false, error: message };
+   }
+ }
+diff --git a/lib/email/firstMailGate.ts b/lib/email/firstMailGate.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..9d1767e425de43a9e5a12ca0cac440da304eae55
+--- /dev/null
++++ b/lib/email/firstMailGate.ts
+@@ -0,0 +1,43 @@
++import { createHash } from 'node:crypto'
++import { supabaseService } from '@/lib/supabase/service'
++import type { EmailAttachment } from './providers/types'
++
++export type MailTransportClaim = {
++  channel: 'customer_email' | 'manual_email'
++  id: string
++  lock: string | null
++  to: string
++  from: string
++  replyTo?: string | null
++  subject: string
++  html: string
++  text?: string | null
++  attachments: EmailAttachment[]
++}
++
++// Matches the compact text[] representation in gridex_first_mail.content_v1.
++// Never retransmit message content, personal details or attachments to the RPC.
++export function mailTransportDigest(mail: MailTransportClaim) {
++  const values = [mail.to, mail.from, mail.replyTo ?? null, mail.subject, mail.html, mail.text ?? null,
++    ...mail.attachments.flatMap(a => [a.filename, a.content, a.contentType ?? null])]
++  return createHash('sha256').update(JSON.stringify(values)).digest('hex')
++}
++
++export async function mailTransportBlocker(companyId: string, mail: MailTransportClaim) {
++  if (process.env.VERCEL_ENV !== 'production' || process.env.GRIDEX_E2E_TARGET ||
++      process.env.GRIDEX_E2E_ALLOW_OUTBOUND === 'NO') return 'mail_delivery_environment_blocked'
++  if (!mail.id || !mail.lock || !mail.to || !mail.from) return 'mail_delivery_claim_missing'
++  try {
++    const { error, data, status } = await supabaseService.rpc('gridex_first_mail_transport_v1', {
++      p_company: companyId, p_channel: mail.channel, p_id: mail.id, p_claim: mail.lock,
++      p_content: mailTransportDigest(mail),
++    })
++    if (!error && status === 200) {
++      if (data === 'allowed') return null
++      if (data === 'outbound_frozen' || data === 'first_mail_owner_consent_required') return String(data)
++    }
++  } catch {
++    // A lost decision cannot authorize calling the provider.
++  }
++  return 'mail_delivery_unverified'
++}
+diff --git a/lib/email/manualEmailOutbox.ts b/lib/email/manualEmailOutbox.ts
+index 79f8d2741c3c1d1c695f4fae72be65397a027ec4..73559b5fc269e710b551b1dd01987d9c0f73020f 100644
+--- a/lib/email/manualEmailOutbox.ts
++++ b/lib/email/manualEmailOutbox.ts
+@@ -1044,6 +1044,19 @@ export async function processManualEmailOutbox(input?: {
+       }
+       // A lost response is indistinguishable from acceptance. Only an
+       // explicit pre-request failure can safely return to automatic retry.
++      const permission = await getTenantOperationDecision(companyId, 'email.send', {
++        channel: 'manual_email', id, lock: workerId, ...envelope,
++      })
++      if (!permission.allowed) {
++        const held = await tenantUpdate(companyId, 'manual_email_outbox', {
++          status: 'blocked_tenant_state', delivery_status: 'blocked_tenant_state',
++          blocked_reason: permission.reason_code, blocked_at: new Date().toISOString(),
++          locked_at: null, locked_by: null, updated_at: new Date().toISOString(),
++        }).eq('id', id).eq('status', 'sending').eq('locked_by', workerId).select('id').maybeSingle()
++        result.skipped += 1
++        result.errors.push(held.error || !held.data ? 'manual_mail_hold_unconfirmed' : permission.reason_code)
++        continue
++      }
+       let receiptId: string | null = null
+       try {
+         receiptId = clean((await provider.sendEmail(envelope))?.providerMessageId)
+diff --git a/lib/tenant/operationPolicy.ts b/lib/tenant/operationPolicy.ts
+index f88bf6b58e12ea2a78e42e79353783ed03180121..8a21010219403e9eccf219295ade8e5e0b6af34a 100644
+--- a/lib/tenant/operationPolicy.ts
++++ b/lib/tenant/operationPolicy.ts
+@@ -1,3 +1,4 @@
++import type { MailTransportClaim } from '@/lib/email/firstMailGate'
+ import { supabaseService } from '@/lib/supabase/service'
+ 
+ export type TenantOperation =
+@@ -42,7 +43,8 @@ function normalizedDecision(
+ 
+ export async function getTenantOperationDecision(
+   companyId: string,
+-  operation: TenantOperation
++  operation: TenantOperation,
++  mail?: MailTransportClaim,
+ ): Promise<TenantOperationDecision> {
+   if (!companyId) throw new Error('tenant_operation_company_id_required')
+   const { data, error } = await supabaseService.rpc('canonical_tenant_operation_decision', {
+@@ -52,7 +54,13 @@ export async function getTenantOperationDecision(
+   if (error) throw error
+ 
+   const row = (Array.isArray(data) ? data[0] : data) as Partial<TenantOperationDecision> | null
+-  return normalizedDecision(row)
++  const decision = normalizedDecision(row)
++  if (mail && decision.allowed) {
++    const { mailTransportBlocker } = await import('@/lib/email/firstMailGate')
++    const blocker = operation === 'email.send' ? await mailTransportBlocker(companyId, mail) : 'mail_operation_invalid'
++    if (blocker) return { ...decision, allowed: false, reason_code: blocker }
++  }
++  return decision
+ }
+ 
+ export async function requireTenantOperationAllowed(companyId: string, operation: TenantOperation) {
+diff --git a/scripts/staging-customer-to-draft.config.ts b/scripts/staging-customer-to-draft.config.ts
+index a77ef21bc2ced7966bfea3e8398203b3c9101337..28bd67e968a4e02e66fb424445afad509b2e7f4c 100644
+--- a/scripts/staging-customer-to-draft.config.ts
++++ b/scripts/staging-customer-to-draft.config.ts
+@@ -7,6 +7,7 @@ const env = process.env
+ if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_EVENT_NAME !== 'workflow_dispatch' ||
+     env.GITHUB_REF !== 'refs/heads/main' || env.GITHUB_REPOSITORY !== 'heke99/gridex-ops-platform' ||
+     env.GITHUB_RUN_ATTEMPT !== '1' || env.GRIDEX_C1_TARGET !== 'staging' ||
++    env.RESEND_API_KEY || env.SMTP_HOST || env.EDIEL_SMTP_HOST || env.EDIEL_SMTP_PASSWORD ||
+     env.GRIDEX_E2E_ALLOW_OUTBOUND !== 'NO' || env.GRIDEX_C1_APP_BASE_URL || targetError(env) ||
+     !/^[a-f0-9]{32}$/.test(env.A4_FIXTURE || '') ||
+     !/^[a-f0-9]{40}$/.test(env.A4_APPROVED_SHA || '') || env.A4_APPROVED_SHA !== env.GITHUB_SHA ||
+@@ -17,9 +18,26 @@ if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_EVENT_NAME !== 'workflow_dispatc
+ env.NEXT_PUBLIC_SUPABASE_URL = env.GRIDEX_E2E_SUPABASE_URL
+ env.SUPABASE_SERVICE_ROLE_KEY = env.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY
+ env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anonymous-access-not-used'
+-export default defineConfig({
+-  resolve: { alias: [{ find: '@', replacement: resolve(__dirname, '..') },
+-    { find: /^server-only$/, replacement: resolve(__dirname, '../node_modules/next/dist/compiled/server-only/empty.js') }] },
+-  test: { environment: 'node', include: ['scripts/staging-customer-to-draft.scenario.test.ts'],
+-    fileParallelism: false, testTimeout: 360_000, hookTimeout: 120_000 },
++// The in-memory scenario may not run unless independent workers are also held.
++// Read only the freeze flags of the staging project validated above.
++export default defineConfig(async () => {
++  const key = env.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY
++  if (!key) throw Error('A4_STAGING_REQUIRED')
++  const response = await fetch(new URL('/rest/v1/platform_outbound_state?id=eq.true&select=globally_frozen,frozen_channels',
++    env.GRIDEX_E2E_SUPABASE_URL), {
++    headers: { apikey:key, Authorization: 'REDACTED '+key },
++    redirect:'error', signal:AbortSignal.timeout(10000), cache:'no-store',
++  })
++  const states = response.status === 200 ? await response.json() : null
++  const state = Array.isArray(states) && states.length === 1 ? states[0] : null
++  if (state?.globally_frozen !== true && !(Array.isArray(state?.frozen_channels) &&
++      ['manual_email','customer_email'].every(channel => state.frozen_channels.includes(channel)))) {
++    throw Error('A4_STAGING_MAIL_MUST_BE_ISOLATED')
++  }
++  return {
++    resolve: { alias: [{ find: '@', replacement: resolve(__dirname, '..') },
++      { find: /^server-only$/, replacement: resolve(__dirname, '../node_modules/next/dist/compiled/server-only/empty.js') }] },
++    test: { environment: 'node' as const, include: ['scripts/staging-customer-to-draft.scenario.test.ts'],
++      fileParallelism: false, testTimeout: 360_000, hookTimeout: 120_000 },
++  }
+ })
+diff --git a/supabase/migrations/20270120679255_first_mail_gate.sql b/supabase/migrations/20270120679255_first_mail_gate.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..3fb6a4564f1742a96bdc4060743fa9fb903ba5e0
+--- /dev/null
++++ b/supabase/migrations/20270120679255_first_mail_gate.sql
+@@ -0,0 +1,187 @@
++-- No approvals, queue changes or deliveries at installation. The existing
++-- owner assignment identifies the user only. A Z03 decision cannot open mail.
++begin;
++set local lock_timeout='5s';
++create schema gridex_first_mail;
++revoke all on schema gridex_first_mail from public,anon,authenticated,service_role;
++
++create table gridex_first_mail.decisions (
++ company_id uuid not null,
++ channel text not null check (channel in ('customer_email','manual_email')),
++ outbox_id uuid not null,
++ actor_id uuid not null,
++ binding_id uuid not null,
++ basis bytea not null check(octet_length(basis)=32),
++ approved_at timestamptz not null default clock_timestamp(),
++ reserved_claim text,
++ accepted_at timestamptz,
++ primary key(company_id,channel)
++);
++alter table gridex_first_mail.decisions enable row level security;
++alter table gridex_first_mail.decisions force row level security;
++revoke all on gridex_first_mail.decisions from public,anon,authenticated,service_role;
++
++-- Fields that reach the provider, in the same order as mailTransportDigest.
++create function gridex_first_mail.content_v1(m jsonb) returns text
++language sql immutable set search_path=pg_catalog as $$
++ select encode(sha256(convert_to(array_to_json(array[
++   m->>'to_email',m->>'from_email',coalesce(m->>'reply_to_email',m->>'reply_to'),m->>'subject',
++   coalesce(m->>'html_body',m->>'body_html'),coalesce(m->>'text_body',m->>'body_text')
++ ] || array(
++   select value from jsonb_array_elements(m->'attachments') with ordinality as x(a,n)
++   cross join lateral (values(1,a->>'filename'),(2,a->>'content'),(3,coalesce(a->>'contentType',a->>'content_type'))) as f(pos,value)
++   order by n,pos
++ ))::text,'UTF8')),'hex')
++$$;
++
++-- Bind the message and its business references without keeping a second copy.
++create function gridex_first_mail.basis_v1(m jsonb) returns bytea
++language sql immutable set search_path=pg_catalog as $$
++ select sha256(convert_to(jsonb_build_array(m->'company_id',m->'id',m->'customer_id',m->'request_id',
++   m->'communication_log_id',m->'email_type',m->'provider_idempotency_key',m->'idempotency_key',
++   m->'actual_recipient_email',m->'recipient_resolution'->'resolution_mode',
++   gridex_first_mail.content_v1(m))::text,'UTF8'))
++$$;
++
++create function gridex_first_mail.lock_mail_v1(c uuid,ch text,k uuid) returns jsonb
++language plpgsql set search_path=pg_catalog as $$
++declare m jsonb;
++begin
++ if ch='customer_email' then
++  select to_jsonb(x) into m from public.tenant_email_outbox x
++   where company_id=c and id=k and email_type not in ('ops.alarm','withdrawal_received','password_reset','company_invite')
++     and sent_at is null and provider_message_id is null and delivery_uncertain_at is null for update;
++ elsif ch='manual_email' then
++  select to_jsonb(x) into m from public.manual_email_outbox x
++   where company_id=c and id=k and external_delivery and actual_recipient_email=to_email
++     and sent_at is null and provider_message_id is null and delivery_uncertain_at is null for update;
++ end if;
++ return m;
++end $$;
++
++-- An admin notice, supplier question or test recipient must never release the
++-- first customer or grid-owner message. Check the recipient at review and send.
++create function gridex_first_mail.eligible_v1(ch text,m jsonb) returns boolean
++language sql stable set search_path=pg_catalog as $$
++ select case ch
++ when 'customer_email' then m->>'email_type'<>'test_email' and exists(
++   select from public.customers c where c.company_id=(m->>'company_id')::uuid and c.id=(m->>'customer_id')::uuid
++     and lower(btrim(c.email))=lower(btrim(m->>'to_email')))
++   and (m->>'communication_log_id' is null or exists(
++     select from public.communication_logs l where l.company_id=(m->>'company_id')::uuid
++       and l.id=(m->>'communication_log_id')::uuid and l.customer_id=(m->>'customer_id')::uuid
++       and coalesce(l.metadata->>'recipient_role','customer')='customer'
++       and lower(btrim(l.recipient_email))=lower(btrim(m->>'to_email'))))
++ when 'manual_email' then m->'recipient_resolution'->>'resolution_mode'='real_grid_owner_contact' and exists(
++   select from public.grid_owner_information_requests r where r.company_id=(m->>'company_id')::uuid
++     and r.id=(m->>'request_id')::uuid and r.grid_owner_id is not null)
++ else false end
++$$;
++
++-- The current owner can preview the binding for a selected pending row.
++-- No mailbox address, subject, body, attachment or personal id leaves this RPC.
++create function public.gridex_review_first_mail_v1(p_company uuid,p_channel text,p_id uuid)
++returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
++declare actor uuid:=auth.uid(); m jsonb; binding uuid;
++begin
++ if actor is null or auth.role() is distinct from 'authenticated' or public.gridex_is_current_session_allowed() is not true
++ then raise exception 'first_mail_owner_required' using errcode='42501'; end if;
++ select binding_id into binding from gridex_first_z03.current_owner_v1(p_company) where actor_id=actor;
++ if binding is null then raise exception 'first_mail_owner_required' using errcode='42501'; end if;
++ m:=gridex_first_mail.lock_mail_v1(p_company,p_channel,p_id);
++ if (m->>'status' in ('queued','blocked_tenant_state') and gridex_first_mail.eligible_v1(p_channel,m)) is not true
++ then raise exception 'first_mail_review_changed'; end if;
++ return jsonb_build_object('binding',binding,'basis',encode(gridex_first_mail.basis_v1(m),'hex'));
++end $$;
++
++-- Only the current owner can sign the digest of the indicated unsent row.
++-- Previously stopped messages stay stopped until explicitly retried.
++create function public.gridex_confirm_first_mail_v1(
++ p_company uuid,p_channel text,p_id uuid,p_binding uuid,p_basis text,p_confirm boolean
++) returns boolean language plpgsql security definer set search_path=pg_catalog as $$
++declare actor uuid:=auth.uid(); m jsonb; basis_hash bytea;
++begin
++ if p_confirm is not true or actor is null or auth.role() is distinct from 'authenticated'
++    or public.gridex_is_current_session_allowed() is not true or not exists(
++      select from gridex_first_z03.current_owner_v1(p_company)
++       where binding_id=p_binding and actor_id=actor)
++ then raise exception 'first_mail_owner_required' using errcode='42501'; end if;
++ m:=gridex_first_mail.lock_mail_v1(p_company,p_channel,p_id);
++ basis_hash:=gridex_first_mail.basis_v1(m);
++ if (m->>'status' in ('queued','blocked_tenant_state') and gridex_first_mail.eligible_v1(p_channel,m)
++     and p_basis=encode(basis_hash,'hex')) is not true
++ then raise exception 'first_mail_review_changed'; end if;
++ insert into gridex_first_mail.decisions(company_id,channel,outbox_id,actor_id,binding_id,basis)
++ values(p_company,p_channel,p_id,actor,p_binding,basis_hash) on conflict do nothing;
++ return exists(select from gridex_first_mail.decisions d where d.company_id=p_company and d.channel=p_channel
++    and d.outbox_id=p_id and d.binding_id=p_binding and d.actor_id=actor and d.basis=basis_hash);
++end $$;
++
++-- Only an existing live claim may reach this gate. Both freezes always win,
++-- including on a later retry after a confirmed first provider receipt.
++create function public.gridex_first_mail_transport_v1(
++ p_company uuid,p_channel text,p_id uuid,p_claim text,p_content text
++) returns text language plpgsql security definer set search_path=pg_catalog as $$
++declare m jsonb; d gridex_first_mail.decisions%rowtype;
++begin
++ if (current_setting('role',true) is distinct from 'service_role' and session_user<>'service_role')
++ then raise exception 'mail_service_required' using errcode='42501'; end if;
++ m:=gridex_first_mail.lock_mail_v1(p_company,p_channel,p_id);
++ if (nullif(p_claim,'') is not null and
++     ((p_channel='customer_email' and m->>'status'='processing' and m->>'lock_token'=p_claim)
++      or (p_channel='manual_email' and m->>'status'='sending' and m->>'locked_by'=p_claim))
++     and gridex_first_mail.content_v1(m)=p_content) is not true
++ then return 'mail_delivery_unverified'; end if;
++ if not exists(select from public.companies c cross join public.platform_outbound_state s
++   where c.id=p_company and c.is_active and not c.is_paused and c.status='active'
++     and c.operating_environment='production' and coalesce(c.metadata->>'test_only','false')='false'
++     and coalesce(c.metadata->>'e2e','false')='false'
++     and not c.outbound_frozen and not (c.outbound_frozen_channels && array['*',p_channel])
++     and s.id and not s.globally_frozen and not (s.frozen_channels && array['*',p_channel]))
++ then return 'outbound_frozen'; end if;
++ select * into d from gridex_first_mail.decisions where company_id=p_company and channel=p_channel for update;
++ if not found then return 'first_mail_owner_consent_required'; end if;
++ if d.accepted_at is not null then
++   return case when d.outbox_id=p_id then 'mail_delivery_unverified' else 'allowed' end;
++ end if;
++ if d.outbox_id<>p_id or gridex_first_mail.eligible_v1(p_channel,m) is not true or d.basis is distinct from gridex_first_mail.basis_v1(m)
++   or not exists(select from gridex_first_z03.current_owner_v1(p_company) x
++     where x.binding_id=d.binding_id and x.actor_id=d.actor_id)
++ then return 'first_mail_owner_consent_required'; end if;
++ if d.reserved_claim=p_claim then return 'mail_delivery_unverified'; end if;
++ update gridex_first_mail.decisions set reserved_claim=p_claim where company_id=p_company and channel=p_channel;
++ return 'allowed';
++end $$;
++
++-- Accept only the transition by the matching worker. Inspect the pre-update
++-- copy because normal receipt handling removes attachment content.
++create function gridex_first_mail.accept_v1() returns trigger
++language plpgsql security definer set search_path=pg_catalog as $$
++declare ch text:=tg_argv[0]; m jsonb:=to_jsonb(old);
++begin
++ if new.id=old.id and new.company_id=old.company_id and old.sent_at is null and new.sent_at is not null
++   and nullif(btrim(new.provider_message_id),'') is not null and old.provider_message_id is null
++   and (current_setting('role',true)='service_role' or session_user='service_role')
++ then
++  update gridex_first_mail.decisions set accepted_at=clock_timestamp()
++   where company_id=old.company_id and channel=ch and outbox_id=old.id and accepted_at is null
++    and reserved_claim=case when ch='manual_email' then m->>'locked_by' else m->>'lock_token' end
++    and basis=gridex_first_mail.basis_v1(m);
++ end if;
++ return new;
++end $$;
++create trigger first_mail_customer_receipt after update of status on public.tenant_email_outbox
++ for each row when (old.status='processing' and new.status='sent')
++ execute function gridex_first_mail.accept_v1('customer_email');
++create trigger first_mail_manual_receipt after update of status on public.manual_email_outbox
++ for each row when (old.status='sending' and new.status='sent')
++ execute function gridex_first_mail.accept_v1('manual_email');
++
++revoke all on all functions in schema gridex_first_mail from public,anon,authenticated,service_role;
++revoke all on function public.gridex_review_first_mail_v1(uuid,text,uuid) from public,anon,authenticated,service_role;
++grant execute on function public.gridex_review_first_mail_v1(uuid,text,uuid) to authenticated;
++revoke all on function public.gridex_confirm_first_mail_v1(uuid,text,uuid,uuid,text,boolean) from public,anon,authenticated,service_role;
++grant execute on function public.gridex_confirm_first_mail_v1(uuid,text,uuid,uuid,text,boolean) to authenticated;
++revoke all on function public.gridex_first_mail_transport_v1(uuid,text,uuid,text,text) from public,anon,authenticated,service_role;
++grant execute on function public.gridex_first_mail_transport_v1(uuid,text,uuid,text,text) to service_role;
++commit;

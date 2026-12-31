@@ -1,0 +1,2919 @@
+diff --git a/__tests__/ediel-actor-certificate-date-refresh.test.ts b/__tests__/ediel-actor-certificate-date-refresh.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d976ba508c675185f9e98fc57f7768455818828d
+--- /dev/null
++++ b/__tests__/ediel-actor-certificate-date-refresh.test.ts
+@@ -0,0 +1,169 @@
++// In-memory inventory only. These rows are not certificate validation or permission to send.
++import { readFileSync } from 'node:fs'
++import { PGlite } from '@electric-sql/pglite'
++import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
++
++const db = new PGlite()
++const original = readFileSync(new URL('../supabase/migrations/20260613100000_actor_auto_readiness_certificates.sql', import.meta.url), 'utf8')
++const change = readFileSync(new URL('../supabase/migrations/20270120679273_actor_certificate_date_refresh.sql', import.meta.url), 'utf8')
++const rpc = 'select public.gridex_refresh_actor_certificate_statuses() as result'
++const prior = (start: string, end: string) => {
++  const from = original.indexOf(start)
++  const to = original.indexOf(end, from)
++  if (from < 0 || to < 0) throw new Error('Missing certificate inventory predecessor')
++  return original.slice(from, to)
++}
++
++beforeAll(async () => {
++  await db.exec(`
++    create role anon; create role authenticated; create role service_role;
++    create table public.platform_market_actors(id uuid primary key);
++    create table public.platform_actor_send_readiness_v(
++      actor_id uuid, ediel_id text, environment text, requires_certificate boolean, certificate_id uuid);
++    ${prior('create table if not exists public.platform_actor_certificates', 'create table if not exists public.platform_actor_readiness_checks')}
++    ${prior('create or replace function public.gridex_refresh_actor_certificate_statuses', '-- 6) Actor/route backfill')}
++    revoke all on function public.gridex_refresh_actor_certificate_statuses(text) from public;
++    grant execute on function public.gridex_refresh_actor_certificate_statuses(text) to service_role;
++    insert into public.platform_actor_certificates(status) values ('mismatch');
++  `)
++  const snapshot = 'select to_jsonb(c) from public.platform_actor_certificates c'
++  const before = (await db.query(snapshot)).rows
++  await db.exec(change)
++  expect((await db.query(snapshot)).rows).toEqual(before)
++  expect((await db.query('select * from public.platform_actor_readiness_runs')).rows).toEqual([])
++}, 30_000)
++
++beforeEach(async () => { await db.exec("begin; set local timezone='Europe/Stockholm'; delete from public.platform_actor_certificates") })
++afterEach(async () => { await db.exec('rollback') })
++afterAll(async () => { await db.close() })
++
++it.each(['anon', 'authenticated'])('keeps the refresh unavailable to %s', async role => {
++  await db.exec('set local role ' + role)
++  await expect(db.query(rpc)).rejects.toMatchObject({ code: '42501' })
++})
++
++it('preserves all holds with both near and distant end dates, including after a retry', async () => {
++  await db.exec(`
++    insert into public.platform_actor_certificates(status, subject, fingerprint_sha256, valid_from, valid_to)
++    select state, state, encode(sha256(convert_to(state || days, 'UTF8')), 'hex'), now()-interval '1 day', now()+days*interval '1 day'
++    from unnest(array['missing','mismatch','invalid','unknown','expired']) state cross join unnest(array[15,150]) days;
++    set local role service_role;`)
++  for (let i = 0; i < 2; i++) {
++    await db.query(rpc)
++    await db.exec('reset role')
++    const rows = await db.query<{ status: string; subject: string }>('select status, subject from public.platform_actor_certificates')
++    expect(rows.rows).toHaveLength(10)
++    for (const row of rows.rows) expect(row.status).toBe(row.subject)
++    await db.exec('set local role service_role')
++  }
++})
++
++const ago = "statement_timestamp() - interval '1 day'"
++const later = "statement_timestamp() + interval '2 years'"
++const fingerprint = "repeat('ab', 32)"
++const cases = [
++  ['not yet active', 'valid', "statement_timestamp()+interval '1 microsecond'", later, fingerprint, 'invalid'],
++  ['starts now', 'valid', 'statement_timestamp()', later, fingerprint, 'valid'],
++  ['missing start', 'valid', 'null', later, fingerprint, 'invalid'],
++  ['missing end', 'valid', ago, 'null', fingerprint, 'invalid'],
++  ['unbounded start', 'valid', "'-infinity'", later, fingerprint, 'invalid'],
++  ['unbounded end', 'valid', ago, "'infinity'", fingerprint, 'invalid'],
++  ['empty interval', 'valid', ago, ago, fingerprint, 'invalid'],
++  ['inverted interval', 'valid', later, ago, fingerprint, 'invalid'],
++  ['already expired', 'valid', ago, "statement_timestamp()-interval '1 microsecond'", fingerprint, 'expired'],
++  ['exact end', 'valid', ago, 'statement_timestamp()', fingerprint, 'expired'],
++  ['warning expires now', 'expires_soon', ago, 'statement_timestamp()', fingerprint, 'expired'],
++  ['last microsecond', 'valid', ago, "statement_timestamp()+interval '1 microsecond'", fingerprint, 'expires_soon'],
++  ['45 days', 'valid', ago, "statement_timestamp()+interval '1080 hours'", fingerprint, 'expires_soon'],
++  ['more than 45 days', 'valid', ago, "statement_timestamp()+interval '1080 hours 1 microsecond'", fingerprint, 'valid'],
++  ['existing warning', 'expires_soon', ago, later, fingerprint, 'expires_soon'],
++  ['missing fingerprint', 'valid', ago, later, 'null', 'invalid'],
++  ['blank fingerprint', 'valid', ago, later, "'   '", 'invalid'],
++  ['broken fingerprint', 'valid', ago, later, "repeat('ab', 31)", 'invalid'],
++  ['delimited fingerprint', 'valid', ago, later, "repeat('A1:', 31) || 'A1'", 'valid'],
++]
++it.each(cases)('%s even before the next directory lookup', async (_title, status, from, to, fp, expected) => {
++  // One PostgreSQL statement gives the fixture and the RPC the same instant.
++  await db.exec(`
++    do $test$ begin
++      insert into public.platform_actor_certificates(status, fingerprint_sha256, valid_from, valid_to, last_checked_at, next_check_at)
++        values ('${status}', ${fp}, ${from}, ${to}, now()-interval '2 days', now()+interval '30 days');
++      perform public.gridex_refresh_actor_certificate_statuses();
++    end $test$;`)
++  expect((await db.query('select status from public.platform_actor_certificates')).rows).toEqual([{ status: expected }])
++})
++
++it.each(['crlStatus', 'crl_status'])('preserves negative %s evidence, audit data and the pending lookup', async key => {
++  await db.query(`insert into public.platform_actor_certificates(status, fingerprint_sha256, valid_from, valid_to, metadata, next_check_at)
++    values ('valid', repeat('ab', 32), now()-interval '1 day', now()+interval '2 years', $1::jsonb, now())`,
++    [JSON.stringify({ [key]: ' ReVoKeD ', original: true })])
++  await db.query(rpc)
++  expect((await db.query(`select status, last_checked_at, next_check_at = now() as pending,
++    metadata->>'${key}' as crl, metadata->'original' as original from public.platform_actor_certificates`)).rows)
++    .toEqual([{ status: 'invalid', last_checked_at: null, pending: true, crl: ' ReVoKeD ', original: true }])
++})
++
++it('keeps one placeholder per missing recipient and records each refresh without enabling any route', async () => {
++  await db.exec(`
++    with a as (insert into public.platform_market_actors values(gen_random_uuid()) returning id)
++    insert into public.platform_actor_send_readiness_v select id,'70101','production',required,null
++      from a cross join unnest(array[true,true,false]) required;
++    set local role service_role;`)
++  for (const count of [1, 0]) {
++    const { rows } = await db.query<{ result: unknown }>(rpc)
++    expect(rows[0].result).toMatchObject({ ok: true, missing_certificate_placeholders_created: count })
++  }
++  await db.exec('reset role')
++  expect((await db.query('select ediel_id, status from public.platform_actor_certificates')).rows)
++    .toEqual([{ ediel_id: '70101', status: 'missing' }])
++  const runs = await db.query('select status, auto_enabled_count from public.platform_actor_readiness_runs')
++  expect(runs.rows).toEqual(Array(2).fill({ status: 'completed', auto_enabled_count: 0 }))
++})
++
++it.each(['crlStatus', 'crl_status'])('applies every %s hold to both positive states without rewriting the evidence', async key => {
++  const other = key === 'crlStatus' ? 'crl_status' : 'crlStatus'
++  const holds = ['revoked', 'invalid', 'suspended', 'inactive', 'validation_failed', 'archived', 'deleted', 'mismatch', 'not_yet_valid']
++  await db.query(`
++    insert into public.platform_actor_certificates(subject, status, fingerprint_sha256, valid_from, valid_to, metadata,
++        last_checked_at, next_check_at)
++    select reason, state, encode(sha256(convert_to(reason || state, 'UTF8')), 'hex'), now()-interval '1 day',
++      now()+interval '60 days', jsonb_build_object($2::text, ' ' || upper(reason) || ' ', $3::text, 'checked'),
++      now(), now()+interval '7 days'
++    from unnest($1::text[]) reason cross join unnest(array['valid','expires_soon']) state`, [holds, key, other])
++  await db.query(rpc)
++  const { rows } = await db.query(`select status, metadata->>'${key}' = ' ' || upper(subject) || ' ' as preserved,
++    metadata->>'${other}' as unchanged from public.platform_actor_certificates`)
++  expect(rows).toEqual(Array(2 * holds.length).fill({ status: 'invalid', preserved: true, unchanged: 'checked' }))
++})
++
++it('counts rechecks separately from actual changes and preserves every byte on an unchanged retry', async () => {
++  await db.exec(`
++    insert into public.platform_actor_certificates(status, fingerprint_sha256, valid_from, valid_to, updated_at, metadata)
++    select state, encode(sha256(convert_to(state, 'UTF8')), 'hex'), now()-interval '1 day',
++      now()+interval '60 days', now()-interval '2 days', '{"source":"original"}'
++    from unnest(array['valid','expires_soon','mismatch','invalid','missing','unknown','expired']) state;
++    insert into public.platform_actor_certificates(status, fingerprint_sha256, valid_from, valid_to, metadata)
++      values ('valid',repeat('cd',32),now()-interval '1 day',now()+interval '2 days','{"source":"warning"}');`)
++  const snapshot = 'select to_jsonb(c) from public.platform_actor_certificates c'
++  const originals = snapshot + " where metadata->>'source'='original' order by id"
++  const before = (await db.query(originals)).rows
++  const run = async (changed: number) => {
++    const { rows } = await db.query<{ result: { run_id: string } }>(rpc)
++    const audit = await db.query(`select checked_certificate_count, metadata->'certificate_status_changes' as changes
++      from public.platform_actor_readiness_runs where id=$1`, [rows[0].result.run_id])
++    expect(audit.rows).toEqual([{ checked_certificate_count: 8, changes: changed }])
++  }
++  await run(1)
++  expect((await db.query(originals)).rows).toEqual(before)
++  const first = (await db.query(snapshot + ' order by id')).rows
++  await run(0)
++  expect((await db.query(snapshot + ' order by id')).rows).toEqual(first)
++})
++
++it('holds malformed metadata without replacing the original content', async () => {
++  await db.exec(`insert into public.platform_actor_certificates(status, fingerprint_sha256, valid_from, valid_to, metadata)
++      values ('valid',repeat('ab',32),now()-interval '1 day',now()+interval '2 years','["original"]');`)
++  await db.query(rpc)
++  expect((await db.query('select status, metadata from public.platform_actor_certificates')).rows)
++    .toEqual([{ status: 'invalid', metadata: ['original'] }])
++})
+diff --git a/__tests__/ediel-published-recipient-pkix.test.ts b/__tests__/ediel-published-recipient-pkix.test.ts
+index 83fd32b3931ed0396a7d5e7cc8a50cc3840772e5..0a9e892607bae3ffd7a4c30ad2cdda12cab974cb 100644
+--- a/__tests__/ediel-published-recipient-pkix.test.ts
++++ b/__tests__/ediel-published-recipient-pkix.test.ts
+@@ -7,9 +7,10 @@ import { tmpdir } from 'node:os'
+ import { join } from 'node:path'
+ import { beforeAll, beforeEach, expect, it, vi } from 'vitest'
+ import { comparePublishedRecipients } from '../lib/ediel/security/publishedRecipientEvidence'
+-import { comparePublishedRecipientRoute, comparePublishedRecipientCandidates } from '../lib/ediel/security/publishedRecipientComparison'
++import { comparePublishedRecipientRoute, comparePublishedRecipientCandidates, comparePublishedRecipientLookup } from '../lib/ediel/security/publishedRecipientComparison'
+ 
+-const { search, rpc } = vi.hoisted(() => ({ search: vi.fn(), rpc: vi.fn() }))
++const { search, rpc, guard } = vi.hoisted(() => ({ search: vi.fn(), rpc: vi.fn(), guard: vi.fn() }))
++vi.mock('@/lib/admin/guards',()=>({requirePlatformAdminActionAccess:guard}))
+ vi.mock('server-only', () => ({}))
+ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc } }))
+ vi.mock('ldapts', () => ({
+@@ -293,3 +294,83 @@ it('requires a complete ordered projected set and a PRODAT address before readin
+   expect(search).not.toHaveBeenCalled()
+   expect(rpc).toHaveBeenCalledTimes(4)
+ })
++function pairedFixture() {
++  const {scope,source}=fixture()
++  for(const entry of source.binding.recipients) {
++    entry.rowProof[5]=entry.rowProof[7]
++    entry.rowProof[6]=entry.rowProof[8]
++  }
++  const actor=randomUUID()
++  const {companyId,routeId,family,receiverEdielId,ownerId,planId,address,subaddress,routeSha256:wire}=scope
++  const projection={searchId:randomUUID(),fingerprints:source.binding.recipients.map(r=>r.fingerprintSha256),
++    method:'lookup-v1',metadataRepairs:[] as string[]}
++  const reviewed={companyId,routeId,family,receiverEdielId,ownerId,planId,address,subaddress,wire,actorId:source.binding.actorId}
++  const query={companyId,routeId,family,receiverEdielId}
++  const candidate={data:{projection,snapshot:source},error:null}
++  const match={data:{...flags,comparison:'matches'},error:null}
++  return {actor,query,candidate,match,reviewed,projection,source}
++}
++it('pins the exact inventory amendment set and lookup method even when no amendment was required',async()=>{
++  const {actor,query,candidate,match,projection,source}=pairedFixture()
++  const ordinary={data:{snapshot:source,projection:{searchId:projection.searchId,fingerprints:projection.fingerprints}},error:null}
++  const changed={data:{snapshot:source,projection:{...projection,metadataRepairs:[source.binding.recipients[0].id]}},error:null}
++  const plan=async (record:unknown,normal=false)=>{
++    rpc.mockResolvedValueOnce(record).mockResolvedValueOnce(record).mockResolvedValueOnce(match)
++    const result=await (normal?comparePublishedRecipientCandidates:comparePublishedRecipientLookup)(actor,query,phase)
++    if(result.status!=='compared') throw Error('missing proof')
++    return result.evidenceSha256
++  }
++  const initial=await plan(candidate)
++  expect(await plan(ordinary,true)).not.toBe(initial)
++  expect(await plan(changed)).not.toBe(initial)
++  rpc.mockResolvedValueOnce(changed)
++  expect(await comparePublishedRecipientLookup(actor,query,{phase:'recheck',expectedSha256:initial})).toEqual(held)
++})
++it('combines TR.15 with the actual PKIX proof and returns only a sanitized report',async()=>{
++  const {reviewPublishedRecipientBatch}=await import('../lib/ediel/security/publishedRecipientBatchReview')
++  const {actor,candidate,match,reviewed,source}=pairedFixture()
++  guard.mockResolvedValue({isAdmin:true,isPlatformAdmin:true,userId:actor})
++  const {family,...binding}=reviewed
++  const response={searchId:randomUUID(),searchedAt:new Date(Date.now()-1000).toISOString(),
++    result:'found',certificates:[certs.v3.first,certs.v3.second].map(c=>c.raw.toString('base64'))}
++  const row={...reviewed,family,market:'EL',role:'Netowner',source:'verified' as const,
++    environment:'production',previousAddress:null,registration:'absent' as const}
++  const batch={companyId:row.companyId,planId:row.planId,routes:[row]}
++  const scope={...binding,roots:source.roots}
++  rpc.mockResolvedValueOnce({data:{scope,answer:{...response,search:false}},error:null})
++    .mockResolvedValueOnce({data:{scope,answer:response},error:null})
++    .mockResolvedValueOnce(candidate).mockResolvedValueOnce(candidate).mockResolvedValueOnce(match)
++  const report=await reviewPublishedRecipientBatch(batch)
++  expect(report).toMatchObject({...flags,status:'compared',total:1,held:0,compared:1,registered:false})
++  expect(search).toHaveBeenCalledOnce()
++  expect(rpc.mock.calls.map(([name])=>name)).toEqual([
++    'ediel_registry_recipient_lookup_v1','ediel_registry_recipient_lookup_v1',
++    ...Array(3).fill('ediel_registry_recipient_lookup_projection_v1'),
++  ])
++  for(const value of [mailbox,actor,reviewed.actorId,reviewed.wire,source.roots[0].rootSha256,response.searchId,
++    'BEGIN CERTIFICATE','evidenceSha256',fingerprint(certs.v3.first)]) expect(JSON.stringify(report)).not.toContain(value)
++})
++it.each(['inventory','route_mismatch','comparison'] as const)('reports a distinct %s hold without accepting the recipient',async reason=>{
++  const {reviewPublishedRecipientBatch}=await import('../lib/ediel/security/publishedRecipientBatchReview')
++  const {actor,candidate,reviewed,source}=pairedFixture()
++  guard.mockResolvedValue({isAdmin:true,isPlatformAdmin:true,userId:actor})
++  const {family,...binding}=reviewed
++  const answer={searchId:randomUUID(),searchedAt:new Date(Date.now()-1000).toISOString(),
++    result:'found',certificates:[certs.v3.first,certs.v3.second].map(c=>c.raw.toString('base64'))}
++  const scope={...binding,roots:source.roots}
++  const row={...reviewed,family,market:'EL',role:'Netowner',source:'verified' as const,
++    environment:'production',previousAddress:null,registration:'absent' as const}
++  rpc.mockResolvedValueOnce({data:{scope,answer:{...answer,search:false}},error:null})
++    .mockResolvedValueOnce({data:{scope,answer},error:null})
++  if(reason==='comparison') {
++    directory(certs.v3.revoked)
++    rpc.mockResolvedValueOnce(candidate)
++  } else {
++    rpc.mockResolvedValueOnce({data:null,error:{code:reason==='route_mismatch'?'GX273':'GX274'}})
++  }
++  const report=await reviewPublishedRecipientBatch({companyId:row.companyId,planId:row.planId,routes:[row]})
++  expect(report).toMatchObject({...flags,status:'review',total:1,held:1,compared:0,registered:false})
++  expect(report.rows[0].reason).toBe(reason)
++  expect(rpc).toHaveBeenCalledTimes(3)
++  expect(search).toHaveBeenCalledTimes(reason==='comparison'?1:0)
++})
+diff --git a/__tests__/ediel-r443-directory-scope.test.ts b/__tests__/ediel-r443-directory-scope.test.ts
+index a450b0f90f62d1ba799a05c5410b2e33b15ddc28..6cfc8f0266e35c04c107ac8c709ba339e3159a29 100644
+--- a/__tests__/ediel-r443-directory-scope.test.ts
++++ b/__tests__/ediel-r443-directory-scope.test.ts
+@@ -84,7 +84,7 @@ const hit = {
+   certificate_id: existing.id,
+   status: 'valid',
+ }
+-function setup(certificates: Row[], cache: Row[]) {
++function setup(certificates: Row[], cache: Row[], onInsert?: () => {code:string;message:string}) {
+   const mock = createFakeSupabase({
+     tables: { ediel_certificates: certificates, ediel_certificate_directory_cache: cache },
+   })
+@@ -93,6 +93,10 @@ function setup(certificates: Row[], cache: Row[]) {
+     return Object.assign(db, {
+       upsert(payload: Row, options: { ignoreDuplicates?: boolean }) {
+         if (table === 'ediel_certificates') {
++          if (onInsert) {
++            const error = onInsert()
++            return {select: () => ({maybeSingle: async () => ({data:null,error})})}
++          }
+           // Model INSERT ON CONFLICT DO NOTHING at the primary key. A deferred
+           // insert after this test would make the fake itself racy.
+           const conflict = payload.id && certificates.some((row) => row.id === payload.id)
+@@ -277,3 +281,41 @@ it.each([
+   expect(certificates[0]).toMatchObject({ company_id: companyId, scope, usage: 'outbound_recipient' })
+   expect(result.certificates[0].certificateId).toBe(certificates[0].id)
+ })
++
++const duplicate = { code:'GX270', message:'ca_registration_shared_recipient_exists' }
++const registered = { ...existing, id:'registered-leaf', company_id:null, scope:'platform_shared' }
++
++it('re-reads only an exact concurrent shared registration after a guarded collision', async () => {
++  const certificates: Row[] = [], cache: Row[] = []
++  setup(certificates,cache,()=>{ certificates.push({...registered}); return duplicate })
++  const result = await fetchReceiverCertificatesFromExpisoft({...request,companyId:null})
++  expect(certificates).toEqual([registered])
++  expect(result.certificates).toMatchObject([{certificateId:registered.id}])
++  expect(cache).toMatchObject([{certificate_id:registered.id}])
++})
++
++it.each([
++  {company_id:'company-other'}, {owner_ediel_id:'70105'}, {owner_subaddress:null},
++  {owner_party_id:'other-party'}, {status:'revoked'}, {needs_verification:true},
++  {metadata:{lookupMail:'other@example.invalid'}}, {metadata:{...registered.metadata,crlStatus:'revoked'}},
++  {metadata:{...registered.metadata,crlStatus:'suspended'}}, {metadata:{...registered.metadata,crl_status:'inactive'}},
++  {metadata:{...registered.metadata,crlStatus:'invalid'}}, {metadata:{...registered.metadata,crl_status:'validation_failed'}},
++  {metadata:{...registered.metadata,ownerEdielId:'70102'}}, {metadata:{...registered.metadata,owner_ediel_id:'70102'}},
++  {metadata:{...registered.metadata,lookupEmail:'other@example.invalid'}},
++  {fingerprint_sha256:'F'.repeat(64)},
++])('never adopts a conflicting concurrent registration %j', async changes => {
++  const certificates: Row[] = [], cache: Row[] = []
++  const other = { ...registered, ...changes }
++  setup(certificates,cache,()=>{certificates.push(other);return duplicate})
++  await expect(fetchReceiverCertificatesFromExpisoft({...request,companyId:null})).rejects.toThrow()
++  expect(certificates).toEqual([other])
++  expect(cache).toHaveLength(0)
++})
++
++it.each([{...duplicate,code:'23505'},{...duplicate,message:'another_error'}])(
++  'does not treat unrelated database errors as safe duplication %j', async error => {
++    const certificates: Row[] = [], cache: Row[] = []
++    setup(certificates,cache,()=>{certificates.push({...registered});return error})
++    await expect(fetchReceiverCertificatesFromExpisoft({...request,companyId:null})).rejects.toEqual(error)
++    expect(cache).toHaveLength(0)
++  })
+diff --git a/__tests__/ediel-registry-actor-address.test.ts b/__tests__/ediel-registry-actor-address.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bdd1c1cec5a5348e9593295932cabd106694142f
+--- /dev/null
++++ b/__tests__/ediel-registry-actor-address.test.ts
+@@ -0,0 +1,116 @@
++import { expect, it, vi } from 'vitest'
++import { updateInventoryCertificate, InventoryRun } from '../lib/ediel/certificates/inventoryStatus'
++
++const address='synthetic@example.invalid'
++const row={id:'own',status:'valid',metadata:{lookupEmail:address,routeId:'old'},updated_at:'2026-01-01'}
++const payload={actor_id:'actor',ediel_id:'70101',environment:'production',purpose:'encryption',
++  status:'valid' as const,fingerprint_sha256:'a'.repeat(64),metadata:{routeId:'old'}}
++function fixture(changed=false) {
++  const update=vi.fn().mockReturnThis(),eq=vi.fn().mockReturnThis(),is=vi.fn().mockReturnThis()
++  const db={from:vi.fn().mockReturnThis(),update,eq,is,select:vi.fn().mockReturnThis(),
++    maybeSingle:vi.fn().mockResolvedValue({data:changed?null:{id:row.id},error:null})}
++  return {run:new InventoryRun(),db:db as unknown as Parameters<typeof updateInventoryCertificate>[0],eq,is,update}
++}
++it('preserves the original lookup and checks the exact Ediel id while refreshing inventory',async()=>{
++  const {db,run,eq,update}=fixture()
++  expect(await updateInventoryCertificate(db,run,row,payload)).toBe(true)
++  expect(update).toHaveBeenCalledWith({...payload,metadata:{...payload.metadata,lookupEmail:address}})
++  expect(eq).toHaveBeenCalledWith('ediel_id',payload.ediel_id)
++  expect(eq).toHaveBeenCalledWith('metadata',JSON.stringify(row.metadata))
++})
++it('can record the exact lookup address in an inventory row lacking it',async()=>{
++  const {db,run,update}=fixture()
++  expect(await updateInventoryCertificate(db,run,{...row,metadata:{ownerEdielId:'70101'}},
++    {...payload,metadata:{lookupEmail:address}})).toBe(true)
++  expect(update).toHaveBeenCalledWith({...payload,metadata:{lookupEmail:address,ownerEdielId:'70101'}})
++})
++it.each([null,'different@example.invalid','',{}])('holds a contradictory new address %s',async lookupEmail=>{
++  const {db,run,update}=fixture()
++  expect(await updateInventoryCertificate(db,run,row,{...payload,metadata:{lookupEmail}})).toBe(false)
++  expect(update).not.toHaveBeenCalled()
++})
++it.each(['revoked','invalid','suspended','validation_failed'])('keeps a local %s hold',async crlStatus=>{
++  const {db,run,update}=fixture()
++  expect(await updateInventoryCertificate(db,run,{...row,metadata:{crlStatus}},payload)).toBe(false)
++  expect(update).not.toHaveBeenCalled()
++})
++it('does not reassign the certificate when its Ediel id changes concurrently',async()=>{
++  const {db,run,eq}=fixture(true)
++  expect(await updateInventoryCertificate(db,run,row,payload)).toBe(false)
++  expect(eq).toHaveBeenCalledWith('ediel_id',payload.ediel_id)
++})
++it.each([{lookupMail:'other@example.invalid'},{ownerEdielId:'70102'},{owner_ediel_id:'70102'}])(
++  'does not refresh an actor with contradictory aliases %j',async aliases=>{
++    const {db,run,update}=fixture()
++    expect(await updateInventoryCertificate(db,run,{...row,metadata:{...row.metadata,...aliases}},payload)).toBe(false)
++    expect(update).not.toHaveBeenCalled()
++  })
++it('preserves the prior route when a later observation omits routeId entirely',async()=>{
++  const {db,run,update,eq}=fixture()
++  expect(await updateInventoryCertificate(db,run,row,{...payload,metadata:{source:'directory_cache_sync'}})).toBe(true)
++  expect(update).toHaveBeenCalledWith({...payload,metadata:{...row.metadata,source:'directory_cache_sync'}})
++  expect(eq).toHaveBeenCalledWith('metadata',JSON.stringify(row.metadata))
++})
++it.each(['new',null,undefined,'',' old ',' ',false,0,{},[]])(
++  'refuses a changed or cleared route %j even with the same fingerprint and address',async routeId=>{
++    const {db,run,update}=fixture()
++    const original=structuredClone(row)
++    expect(await updateInventoryCertificate(db,run,row,{...payload,metadata:{routeId,lookupEmail:address}})).toBe(false)
++    expect(run.identityHold(row.id)).toBe('route_conflict')
++    expect(row).toEqual(original)
++    expect(update).not.toHaveBeenCalled()
++  })
++it.each([{route_id:'new'},{route_id:null},{route_id:undefined},{routeId:'old',route_id:'new'}])(
++  'holds conflicting route aliases %j before attempting a write',async metadata=>{
++    const {db,run,update}=fixture()
++    expect(await updateInventoryCertificate(db,run,row,{...payload,metadata})).toBe(false)
++    expect(run.identityHold(row.id)).toBe('route_conflict')
++    expect(update).not.toHaveBeenCalled()
++  })
++it('retains the original row after an earlier conflicting observation in the same run',async()=>{
++  const {db,run,update}=fixture()
++  expect(await updateInventoryCertificate(db,run,row,{...payload,metadata:{routeId:'new'}})).toBe(false)
++  const status=run.observe(payload,payload.fingerprint_sha256,'valid')
++  expect(status).toBe('invalid')
++  expect(await updateInventoryCertificate(db,run,row,{...payload,status})).toBe(false)
++  expect(update).not.toHaveBeenCalled()
++  const fresh=new InventoryRun()
++  expect(await updateInventoryCertificate(db,fresh,row,payload)).toBe(true)
++  expect(update).toHaveBeenCalledOnce()
++  expect(update).toHaveBeenCalledWith({...payload,metadata:row.metadata})
++})
++it.each([null,undefined,[],false,'not-an-object',new Date(0)])(
++  'does not replace a malformed metadata object %j',async invalid=>{
++    const {db,run,update}=fixture()
++    const metadata=invalid as unknown as Record<string,unknown>
++    expect(await updateInventoryCertificate(db,run,{...row,metadata},payload)).toBe(false)
++    expect(await updateInventoryCertificate(db,new InventoryRun(),row,{...payload,metadata})).toBe(false)
++    expect(update).not.toHaveBeenCalled()
++  })
++it.each([{ownerEdielId:null},{certificateId:undefined},{copiedFromEdielCertificateId:'other'},
++  {lookupEmail:undefined},{lookupMail:null}])('cannot overwrite stable identity fields %j',async metadata=>{
++  const {db,run,update}=fixture()
++  const prior={...row,metadata:{...row.metadata,ownerEdielId:payload.ediel_id,certificateId:'leaf',
++    copiedFromEdielCertificateId:'origin',lookupMail:address}}
++  expect(await updateInventoryCertificate(db,run,prior,{...payload,metadata})).toBe(false)
++  expect(run.identityHold(row.id)).toBe('metadata_conflict')
++  expect(update).not.toHaveBeenCalled()
++})
++it('uses the original metadata for compare-and-set even when adding a route for the first time',async()=>{
++  const {db,run,update,eq}=fixture(true)
++  const prior={...row,metadata:{lookupEmail:address}}
++  expect(await updateInventoryCertificate(db,run,prior,payload)).toBe(false)
++  expect(eq).toHaveBeenCalledWith('metadata',JSON.stringify(prior.metadata))
++  expect(update).toHaveBeenCalledWith({...payload,metadata:row.metadata})
++})
++
++it('does not persist a later invalid status after receiving malformed address metadata',async()=>{
++  const {db,run,update}=fixture()
++  const prior={...row,metadata:{routeId:'old'}}
++  expect(await updateInventoryCertificate(db,run,prior,{...payload,metadata:{lookupEmail:{}}})).toBe(false)
++  expect(run.identityHold(row.id)).toBe('metadata_conflict')
++  const status=run.observe(payload,payload.fingerprint_sha256,'valid')
++  expect(status).toBe('invalid')
++  expect(await updateInventoryCertificate(db,run,prior,{...payload,status})).toBe(false)
++  expect(update).not.toHaveBeenCalled()
++})
+diff --git a/__tests__/ediel-registry-recipient-batch.test.ts b/__tests__/ediel-registry-recipient-batch.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c4475c9eb81b723f926d767d8b488bde414c31ff
+--- /dev/null
++++ b/__tests__/ediel-registry-recipient-batch.test.ts
+@@ -0,0 +1,93 @@
++import { it } from 'vitest'
++// Local source-only examples. Node 24, no network, clock, files or database.
++import { deepStrictEqual as same, equal } from 'node:assert/strict'
++import { planPublishedLookups, reportPublishedLookups } from '../lib/ediel/security/publishedRecipientBatch'
++import type { ReviewedRoute, Observation, PublishedBatch } from '../lib/ediel/security/publishedRecipientBatch'
++
++const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
++const digest=(n:number)=>n.toString(16).padStart(64,'0')
++const now=1_800_000_000_000
++const current='shared@example.invalid'
++const row=(n:number):ReviewedRoute=>({
++  receiverEdielId:String(70000+n), companyId:id(1),planId:id(2),
++  actorId:id(1000+n),ownerId:id(2000+n),routeId:id(3000+n),wire:digest(4000+n),
++  market:'EL',role:'Netowner',source:'verified',environment:'production',family:'PRODAT',
++  address:current,subaddress:n%2?'SCH':null,previousAddress:'old@example.invalid',registration:'absent',
++})
++const batch=(...routes:ReviewedRoute[]):PublishedBatch=>({companyId:id(1),planId:id(2),routes})
++const request=(r:ReviewedRoute)=>({companyId:r.companyId,routeId:r.routeId,receiverEdielId:r.receiverEdielId})
++const offline={registered:false,approved:false,sendAuthorized:false} as const
++const observed=(r:ReviewedRoute)=>{
++  const leaves=[1,2].map(n=>({actorId:r.actorId,receiverEdielId:r.receiverEdielId,
++    lookupEmail:current,fingerprintSha256:digest(n),validFromMs:now-6000,validToMs:now+1000}))
++  return {request:request(r),lookup:{...offline,status:'logged' as const,count:2},
++    evidence:{scope:{...r,address:current},searchedAtMs:now-5000,checkedAtMs:now-1000,
++      directoryFingerprints:leaves.map(l=>l.fingerprintSha256),leaves,
++      comparison:{previewOnly:true as const,approved:false as const,sendAuthorized:false as const,
++        status:'compared' as const,count:2,evidenceSha256:digest(Number(r.receiverEdielId))}}}
++}
++const a=row(1), b={...row(2),address:current.toUpperCase()}, c={...row(3),address:'third@example.invalid'}
++const first=observed(a), second=observed(b)
++const reason=(x:Observation,d=now)=>reportPublishedLookups(batch(a),[x],d).rows[0].reason
++const observedWith=(patch:Partial<NonNullable<Observation['evidence']>>)=>({...first,evidence:{...first.evidence,...patch}})
++it('separates all 84 independent reports on one shared address',()=>{
++same(planPublishedLookups(batch(a,b,c)),[[request(a),request(b)],[request(c)]])
++const result=reportPublishedLookups(batch(a,b,c),[first,second],now)
++same(result.rows.map(r=>r.reason),[null,null,'pending'])
++same([result.total,result.held,result.compared,result.approved,result.registered,result.sendAuthorized],[3,1,2,false,false,false])
++equal(result.rows[0].addressChanged,true)
++equal(JSON.stringify(result).includes('@'),false)
++equal(JSON.stringify(result).includes('fingerprint'),false)
++equal(JSON.stringify(result).includes(first.evidence.comparison.evidenceSha256),false)
++// Same public certificate at a shared mailbox is allowed only with two separate proofs.
++same(reportPublishedLookups(batch(a,b),[first],now).rows.map(r=>r.reason),[null,'pending'])
++same(reportPublishedLookups(batch(a,b),[first,{...second,evidence:first.evidence}],now)
++  .rows.map(r=>r.reason),['comparison','source_changed'])
++equal(reason({...first,request:{...first.request,companyId:id(99)}}),'pending')
++equal(reason(observedWith({leaves:second.evidence.leaves})),'inventory')
++equal(reason(observedWith({scope:{...a,subaddress:null}})),'source_changed')
++equal(reason(observedWith({scope:{...a,address:'old@example.invalid'}})),'source_changed')
++equal(reason(observedWith({scope:{...a,planId:id(99)}})),'source_changed')
++equal(reason(observedWith({scope:{...a,wire:digest(100)}})),'source_changed')
++equal(reason(observedWith({searchedAtMs:now-3_600_000})),'stale')
++equal(reason(observedWith({checkedAtMs:now+1})),'stale')
++equal(reason(first,Number.NaN),'stale')
++const [one,two]=first.evidence.leaves
++equal(reason(observedWith({leaves:[one,one]})),'inventory')
++equal(reason(observedWith({leaves:[one]})),'inventory')
++equal(reason(observedWith({directoryFingerprints:[digest(1),digest(1)]})),'inventory')
++equal(reason(observedWith({leaves:[one,{...two,lookupEmail:'old@example.invalid'}]})),'inventory')
++equal(reason(observedWith({leaves:[one,{...two,validToMs:now}]})),'dates')
++equal(reason(observedWith({leaves:[one,{...two,validFromMs:now}]})),'dates')
++equal(reason(observedWith({leaves:[one,{...two,validToMs:Number.NaN}]})),'dates')
++equal(reason(observedWith({comparison:{...first.evidence.comparison,count:1}})),'comparison')
++equal(reason({request:first.request,lookup:first.lookup}),'inventory')
++for(const hold of ['source_changed','not_confirmed','no_directory_answer','unusable_set'] as const) {
++  equal(reason({request:first.request,lookup:{...offline,status:'held',reason:hold}}),hold)
++}
++same(reportPublishedLookups(batch(a),[first,first],now).rows.map(r=>r.reason),['duplicate'])
++for(const patch of [
++  {market:'GAS'},{role:'Supplier'},{source:'ambiguous'},{source:'test'},{receiverEdielId:'91999'},
++  {receiverEdielId:'91100'},{environment:'test'},{family:'UTILTS'},{companyId:id(99)},
++  {registration:'present'},{address:'redacted-676a9bc7@example.invalid'},{address:'bad'},{subaddress:''},
++] as const) {
++  const input=batch({...a,...patch})
++  same(planPublishedLookups(input),[])
++  equal(reportPublishedLookups(input,[first],now).held,1)
++}
++for(const duplicate of [a,{...b,routeId:a.routeId},{...b,actorId:a.actorId},{...b,ownerId:a.ownerId}]) {
++  same(planPublishedLookups(batch(a,duplicate)),[])
++}
++equal(reportPublishedLookups(batch(),[],now).status,'empty')
++equal(reportPublishedLookups(batch(a),[first],now).status,'compared')
++equal(result.status,'review')
++const many=Array.from({length:84},(_,i)=>row(i+1))
++equal(planPublishedLookups(batch(...many)).length,1)
++equal(planPublishedLookups(batch(...many))[0].length,84)
++equal(reportPublishedLookups(batch(...many),many.map(observed),now).compared,84)
++const mixed=many.map(observed)
++mixed[5].evidence.leaves[0].validToMs=now
++mixed[11].evidence.leaves[0].receiverEdielId=many[10].receiverEdielId
++const held=reportPublishedLookups(batch(...many),mixed,now)
++same([held.compared,held.held,held.rows[5].reason,held.rows[11].reason],[82,2,'dates','inventory'])
++})
+diff --git a/__tests__/ediel-registry-recipient-lookup.test.ts b/__tests__/ediel-registry-recipient-lookup.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..4854ee6814ccfda36f9b8c109bf06ee8fcdaca94
+--- /dev/null
++++ b/__tests__/ediel-registry-recipient-lookup.test.ts
+@@ -0,0 +1,257 @@
++// Synthetic, offline TR.15. No repository certificates, service credentials or database.
++import { execFileSync } from 'node:child_process'
++import { randomUUID, X509Certificate } from 'node:crypto'
++import { readFileSync } from 'node:fs'
++import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
++import { lookupPublishedRecipientDirectory, fetchReceiverCertificatesFromExpisoft } from '../lib/ediel/security/expisoftCertificateDirectory'
++
++const {search,unbind,rpc,guard,from}=vi.hoisted(()=>({
++  search:vi.fn(),unbind:vi.fn(),rpc:vi.fn(),guard:vi.fn(),from:vi.fn(),
++}))
++vi.mock('server-only',()=>({}))
++vi.mock('@/lib/admin/guards',()=>({requirePlatformAdminActionAccess:guard}))
++vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc,from}}))
++vi.mock('ldapts',()=>({Client:class {search=search;unbind=unbind}}))
++
++const actor=randomUUID(),searchId=randomUUID(),address='synthetic+ediel@example.invalid'
++const choose={companyId:randomUUID(),routeId:randomUUID(),receiverEdielId:'70101'}
++const scope={...choose,actorId:randomUUID(),ownerId:randomUUID(),planId:randomUUID(),
++  wire:'a'.repeat(64),address,subaddress:'SCH',
++  roots:[{version:'v3',decisionId:randomUUID(),rootSha256:'c'.repeat(64)}]}
++const login={userId:actor,isAdmin:true,isPlatformAdmin:true}
++const lookup='ediel_registry_recipient_lookup_v1'
++const claim='gridex_ediel_directory_search_claim_v1'
++const complete='gridex_ediel_directory_search_complete_v1'
++const read='gridex_ediel_directory_search_answer_v1'
++const flags={approved:false,sendAuthorized:false,registered:false}
++const held={...flags,status:'held'}
++let first:Buffer,second:Buffer,foreign:Buffer
++const leaf=(email:string)=>new X509Certificate(execFileSync('openssl',[
++  'req','-new','-newkey','rsa:2048','-x509','-days','1','-nodes','-keyout','/dev/null',
++  '-subj','/CN=Synthetic','-addext','subjectAltName=email:'+email,'-addext','basicConstraints=critical,CA:FALSE',
++],{stdio:['ignore','pipe','pipe'],timeout:15_000})).raw
++beforeAll(()=>{
++  first=leaf(address)
++  second=leaf(address)
++  foreign=leaf('other@example.invalid')
++},45_000)
++function entry(values:unknown) {
++  return {mail:address,'userCertificate':[],'userSMIMECertificate':[],'userSMIMECertificate;binary':[],
++    'userCertificate;binary':values}
++}
++const result=(data:unknown)=>({data,error:null})
++const found=(certs:Buffer[])=>({searchId,searchedAt:new Date().toISOString(),result:certs.length?'found':'not_found',
++  certificates:certs.map(c=>c.toString('base64'))})
++const opened=()=>({scope,answer:{search:true,searchId}})
++beforeEach(()=>{
++  vi.resetAllMocks()
++  guard.mockResolvedValue(login)
++  from.mockImplementation(()=>{throw Error('unexpected table access')})
++  search.mockResolvedValue({searchEntries:[entry([first,second])],searchReferences:[]})
++  unbind.mockResolvedValue(undefined)
++  rpc.mockImplementation(async(name:string,args:Record<string,unknown>)=>{
++    if(name===lookup) return result(args.p_existing===null?opened():{scope,answer:found([first,second])})
++    if(name===complete) return result(null)
++    throw Error('unexpected RPC')
++  })
++})
++afterEach(()=>{
++  vi.useRealTimers()
++  expect(from).not.toHaveBeenCalled()
++  const permitted=[lookup,claim,complete,read,'ediel_register_recipient_lookup_v1','ediel_registry_recipient_lookup_projection_v1']
++  expect(rpc.mock.calls.every(([name])=>permitted.includes(name))).toBe(true)
++  expect(rpc.mock.calls.every(([,args])=>!args.p_verified)).toBe(true)
++})
++it('derives only the published address, logs both DER leaves, rechecks route and never registers',async()=>{
++  expect(await lookupPublishedRecipientDirectory(choose)).toEqual({...flags,status:'logged',count:2})
++  expect(guard).toHaveBeenCalledTimes(2)
++  expect(search).toHaveBeenCalledOnce()
++  expect(search).toHaveBeenCalledWith(expect.any(String),expect.objectContaining({filter:'(mail='+address+')',scope:'sub'}))
++  expect(unbind).toHaveBeenCalledOnce()
++  const common={p_actor_user_id:actor,p_company_id:choose.companyId,p_route_id:choose.routeId,p_receiver:choose.receiverEdielId}
++  expect(rpc.mock.calls).toEqual([
++    [lookup,{...common,p_existing:null}],
++    [complete,{p_search_id:searchId,p_result:'found',p_certificates:found([first,second]).certificates}],
++    [lookup,{...common,p_existing:searchId}],
++  ])
++})
++it('reuses an address answer without opening LDAP or exposing search details',async()=>{
++  rpc.mockResolvedValueOnce(result({scope,answer:{...found([first,second]),search:false}}))
++  expect(await lookupPublishedRecipientDirectory(choose)).toEqual({...flags,status:'logged',count:2})
++  expect(search).not.toHaveBeenCalled()
++  expect(rpc).toHaveBeenCalledTimes(2)
++})
++it('waits for the existing hourly request instead of issuing a second search',async()=>{
++  vi.useFakeTimers()
++  rpc.mockResolvedValueOnce(result({scope,answer:{...found([]),result:'pending',search:false}}))
++    .mockResolvedValueOnce(result(found([first,second])))
++  const probe=lookupPublishedRecipientDirectory(choose)
++  await vi.advanceTimersByTimeAsync(500)
++  expect(await probe).toEqual({...flags,status:'logged',count:2})
++  expect(search).not.toHaveBeenCalled()
++  expect(rpc.mock.calls[1]).toEqual([read,{p_search_id:searchId}])
++})
++it('does not open a new LDAP session after an ambiguous acknowledgement',async()=>{
++  rpc.mockResolvedValueOnce(result(opened())).mockRejectedValueOnce(Error('lost after completion'))
++    .mockRejectedValueOnce(Error('ediel_directory_search_not_pending'))
++  expect(await lookupPublishedRecipientDirectory(choose)).toEqual({...flags,status:'logged',count:2})
++  expect(search).toHaveBeenCalledOnce()
++  expect(rpc.mock.calls.map(([n])=>n)).toEqual([lookup,complete,complete,lookup])
++})
++it('holds zero entries without generating a negative usable as authority for plaintext',async()=>{
++  search.mockResolvedValue({searchEntries:[],searchReferences:[]})
++  rpc.mockResolvedValueOnce(result(opened())).mockResolvedValueOnce(result(null))
++    .mockResolvedValueOnce(result({scope,answer:found([])}))
++  expect(await lookupPublishedRecipientDirectory(choose)).toEqual({...held,reason:'no_directory_answer'})
++  expect(rpc.mock.calls[1][1]).toEqual({p_search_id:searchId,p_result:'failed',p_certificates:[]})
++  expect(rpc).toHaveBeenCalledTimes(2)
++})
++it.each(['timeout','referral','wrongMail','missingMail','missingValue','nonBinary','partial','empty','overflow'])(
++  'cannot turn %s into a negative or partial answer',async kind=>{
++    const row=entry([first,second])
++    if(kind==='timeout') search.mockRejectedValue(Error('synthetic timeout'))
++    else search.mockResolvedValue({searchEntries:[
++      kind==='wrongMail'?{...row,mail:'other@example.invalid'}:
++      kind==='missingMail'?{...row,mail:[]}:
++      kind==='missingValue'?entry([]):
++      kind==='nonBinary'?entry('opaque'):
++      kind==='partial'?entry([first,null]):
++      kind==='empty'?entry(Buffer.alloc(0)):
++      kind==='overflow'?entry(Array(17).fill(first)):row,
++    ],searchReferences:kind==='referral'?['ldap://example.invalid']:[]})
++    expect(await lookupPublishedRecipientDirectory(choose)).toMatchObject(held)
++    expect(rpc.mock.calls[1][1]).toEqual({p_search_id:searchId,p_result:'failed',p_certificates:[]})
++    expect(unbind).toHaveBeenCalledOnce()
++  })
++it.each(['wrongCertificate','trailingBytes','corrupt','duplicate'])('holds %s from a shared answer',async kind=>{
++  const answer=found([first,kind==='wrongCertificate'?foreign:kind==='trailingBytes'?Buffer.concat([second,first]):
++    kind==='corrupt'?Buffer.from([1]):first])
++  rpc.mockResolvedValueOnce(result({scope,answer:{...answer,search:false}})).mockResolvedValueOnce(result({scope,answer}))
++  expect(await lookupPublishedRecipientDirectory(choose)).toMatchObject(held)
++  expect(search).not.toHaveBeenCalled()
++})
++it.each(['receiverEdielId','companyId','routeId','roots','address','wire','planId','actorId','subaddress','ownerId'])(
++  'does not carry the search result across changed %s',async field=>{
++    const changed={...scope,[field]:field==='roots'?[]:field==='receiverEdielId'?'70102':field==='address'?'other@example.invalid':
++      field==='subaddress'?null:field==='wire'?'f'.repeat(64):randomUUID()}
++    rpc.mockResolvedValueOnce(result(opened())).mockResolvedValueOnce(result(null))
++      .mockResolvedValueOnce(result({scope:changed,answer:found([first,second])}))
++    expect(await lookupPublishedRecipientDirectory(choose)).toMatchObject(held)
++  })
++it.each(['91100','91109','91999','65999','123456','bad'])('rejects invalid receiver %s before lookup',async receiverEdielId=>{
++  expect(await lookupPublishedRecipientDirectory({...choose,receiverEdielId})).toMatchObject(held)
++  expect(rpc).not.toHaveBeenCalled()
++  expect(search).not.toHaveBeenCalled()
++})
++it('prevents a client override of the registered mailbox or search grant',async()=>{
++  const changed={...choose,address,search:true}
++  expect(await lookupPublishedRecipientDirectory(changed)).toMatchObject(held)
++  expect(rpc).not.toHaveBeenCalled()
++  expect(search).not.toHaveBeenCalled()
++})
++it('cannot start a search without both role and database checks',async()=>{
++  guard.mockResolvedValueOnce({...login,isPlatformAdmin:false})
++  expect(await lookupPublishedRecipientDirectory(choose)).toMatchObject(held)
++  expect(rpc).not.toHaveBeenCalled()
++  rpc.mockResolvedValueOnce(result(null))
++  expect(await lookupPublishedRecipientDirectory(choose)).toMatchObject(held)
++  expect(search).not.toHaveBeenCalled()
++})
++it('rejects a changed administrator after the search',async()=>{
++  guard.mockResolvedValueOnce(login).mockResolvedValueOnce({...login,userId:randomUUID()})
++  expect(await lookupPublishedRecipientDirectory(choose)).toMatchObject(held)
++  expect(rpc).toHaveBeenCalledTimes(2)
++})
++it('statically keeps the scoped SQL entry point restricted to an hourly public claim',()=>{
++  const sql=readFileSync(new URL('../supabase/migrations/20270120679271_registry_recipient_lookup.sql',import.meta.url),'utf8')
++  for(const clause of ['lock_ca_root_v1','ca_root_revocations','ca_root_fields_v1','published_route_hold_v1',
++    'platform_recipient_routes_v1','is_electricity_grid_owner_scope','NOT a.is_gas_actor','NOT a.is_dummy_or_test_actor',
++    "r.registry_market='EL'","r.message_family='PRODAT'",'a.ediel_id=p_receiver','r.party_id=p_receiver',
++    "directory_search_claim_v1(hit.address,'missing',NULL)",'r.answered_by=a.id','r.company_id IS NULL',
++    'FROM PUBLIC,anon,authenticated,service_role','TO service_role']) expect(sql).toContain(clause)
++  expect(sql).not.toMatch(/\b(insert|update|delete|truncate|alter|drop)\b/i)
++})
++it('statically requires a reversible projection and a successful full receipt before retaining missing address metadata',()=>{
++  const sql=readFileSync(new URL('../supabase/migrations/20270120679272_registry_recipient_lookup_binding.sql',import.meta.url),'utf8')
++  for(const clause of ['ediel_registry_recipient_lookup_v1','ediel_registry_recipient_candidates_v1',
++    'c.actor_id=hit.actor_id AND c.ediel_id=p_receiver',"NOT c.metadata ? 'lookupEmail'",
++    "metadata=c.metadata||jsonb_build_object('lookupEmail',hit.address)","c.metadata->>'routeId'",
++    "lower(replace(c.fingerprint_sha256,':',''))=encode(sha256(decode(der,'base64')),'hex')",
++    "RAISE EXCEPTION 'directory_projection_complete' USING ERRCODE='GX272'",
++    'registry_recipient_registrations','r.registered_by=p_actor_user_id','v->>\'id\'=k::text',
++    'registry_recipient_lookup_email_completed']) expect(sql).toContain(clause)
++  expect(sql).not.toMatch(/(?:insert into|update) public.ediel_certificates/i)
++  expect(sql).not.toMatch(/insert into public.platform_actor_certificates/i)
++})
++it('uses only the reversible binding RPC for a lookup dry run',async()=>{
++  const {comparePublishedRecipientLookup}=await import('../lib/ediel/security/publishedRecipientComparison')
++  rpc.mockResolvedValue(null)
++  expect(await comparePublishedRecipientLookup(actor,{...choose,family:'PRODAT'},{phase:'binding'}))
++    .toEqual({status:'held',previewOnly:true,approved:false,sendAuthorized:false})
++  expect(rpc.mock.calls.map(([n])=>n)).toEqual(['ediel_registry_recipient_lookup_projection_v1'])
++})
++it('the lookup registration checks only the matching receipt, then holds if the projection is missing',async()=>{
++  const {registerPublishedRecipientLookup}=await import('../lib/ediel/security/publishedRecipientRegistration')
++  rpc.mockResolvedValue(result(null))
++  expect(await registerPublishedRecipientLookup({...choose,expectedSha256:'d'.repeat(64)}))
++    .toEqual({status:'held',approved:false,sendAuthorized:false})
++  expect(rpc.mock.calls.map(([n])=>n)).toEqual(['ediel_register_recipient_lookup_v1','ediel_registry_recipient_lookup_projection_v1'])
++  expect(rpc.mock.calls[0][1].p_verified).toBeNull()
++})
++
++it('keeps the previous directory claim and completion protocol for a manual negative answer',async()=>{
++  rpc.mockResolvedValueOnce(result({search:true,searchId})).mockResolvedValueOnce(result(null))
++  search.mockResolvedValue({searchEntries:[],searchReferences:[]})
++  const observed=await fetchReceiverCertificatesFromExpisoft({smtpEmail:address,forceRefresh:true})
++  expect(observed.certificatesFound).toBe(0)
++  expect(observed.fetchedFromLdap).toBe(true)
++  expect(rpc.mock.calls).toEqual([
++    [claim,{p_address:address,p_reason:'manual',p_company_id:null}],
++    [complete,{p_search_id:searchId,p_result:'not_found',p_certificates:[]}],
++  ])
++})
++it('uses only the prior answer on the manual path when an hourly search is already logged',async()=>{
++  rpc.mockResolvedValueOnce(result({...found([]),search:false}))
++  const observed=await fetchReceiverCertificatesFromExpisoft({smtpEmail:address,forceRefresh:true})
++  expect(observed.answeredFromLog).toBe(true)
++  expect(rpc.mock.calls).toEqual([[claim,{p_address:address,p_reason:'manual',p_company_id:null}]])
++  expect(search).not.toHaveBeenCalled()
++})
++it.each(['wrongCertificate','trailingBytes','corrupt','duplicate'])('logs a failed lookup for mixed fresh %s before any reuse',async kind=>{
++  const rows=[first,kind==='wrongCertificate'?foreign:kind==='trailingBytes'?Buffer.concat([second,first]):
++    kind==='corrupt'?Buffer.from([1]):first]
++  search.mockResolvedValue({searchEntries:rows.map(der=>entry([der])),searchReferences:[]})
++  expect(await lookupPublishedRecipientDirectory(choose)).toMatchObject(held)
++  expect(rpc.mock.calls[1]).toEqual([complete,{p_search_id:searchId,p_result:'failed',p_certificates:[]}])
++  expect(rpc).toHaveBeenCalledTimes(2)
++})
++it('uses the original public answer time even when receipt reuse was just confirmed',async()=>{
++  const answer={...found([first,second]),searchedAt:new Date(Date.now()-3_600_001).toISOString()}
++  rpc.mockResolvedValueOnce(result({scope,answer:{...answer,search:false}})).mockResolvedValueOnce(result({scope,answer}))
++  expect(await lookupPublishedRecipientDirectory(choose)).toEqual({...held,reason:'source_changed'})
++  expect(search).not.toHaveBeenCalled()
++})
++it('pins the publication before rechecking the locked company and resolution',()=>{
++  const sql=readFileSync(new URL('../supabase/migrations/20270120679271_registry_recipient_lookup.sql',import.meta.url),'utf8')
++  const steps=['published_route_hold_v1','public.actor_electricity_scope_classification_v',
++    'NOT c.is_paused','FOR SHARE OF c NOWAIT','directory_search_claim_v1'].map(v=>sql.indexOf(v))
++  expect(steps.every((v,i)=>v>=0&&(!i||v>steps[i-1]))).toBe(true)
++})
++it('pins exact metadata changes, rejects aliases before amendment, and requires an audit row',()=>{
++  const sql=readFileSync(new URL('../supabase/migrations/20270120679272_registry_recipient_lookup_binding.sql',import.meta.url),'utf8')
++  const before=sql.slice(0,sql.indexOf('WITH amended'))
++  const shared=readFileSync(new URL('../supabase/migrations/20270120679270_registry_recipient_registration.sql',import.meta.url),'utf8')
++  const inventory=shared.slice(shared.indexOf('CREATE FUNCTION gridex_certificate_trust.require_registration_inventory_v1'),
++    shared.indexOf('REVOKE ALL ON FUNCTION gridex_certificate_trust.require_registration_inventory_v1'))
++  for(const field of ['ownerEdielId','owner_ediel_id','lookupMail','lookupEmail','crlStatus','crl_status','routeId',
++    'revoked','invalid','suspended','inactive','validation_failed','archived','deleted','mismatch','not_yet_valid',
++    'LOCK TABLE public.platform_actor_certificates IN SHARE MODE NOWAIT']) expect(inventory).toContain(field)
++  expect(before).toContain('PERFORM gridex_certificate_trust.require_registration_inventory_v1(')
++  expect(before).toContain('hit.actor_id,p_receiver,p_route_id,hit.address,true)')
++  const register=shared.slice(shared.indexOf('CREATE FUNCTION public.ediel_register_recipient_candidates_v1'),
++    shared.indexOf('INSERT INTO public.ediel_certificates('))
++  expect(register).toContain('PERFORM gridex_certificate_trust.require_registration_inventory_v1(')
++  expect(register).toContain("p_receiver,p_route_id,scope->>'address',false)")
++  for(const field of ["'{projection,metadataRepairs}'=to_jsonb(changed)","'{candidate,projection,metadataRepairs}'=to_jsonb(changed)",
++    "'{candidate,projection,method}'='lookup-v1'",'RETURNING id INTO STRICT audit_id']) expect(sql).toContain(field)
++})
+diff --git a/__tests__/ediel-registry-recipient-registration.test.ts b/__tests__/ediel-registry-recipient-registration.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..aa9ed34d0a460d893295a27efa07f84f450817ff
+--- /dev/null
++++ b/__tests__/ediel-registry-recipient-registration.test.ts
+@@ -0,0 +1,612 @@
++// Offline. Real SQL binding, DER, PKIX, signed CRLs and transactional RPCs,
++// with synthetic certificates, LDAP, logged-in permissions, prior publishing
++// and routing decisions. No actor, route or transport is activated.
++import { execFileSync } from 'node:child_process'
++import { createHash, X509Certificate } from 'node:crypto'
++import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { beforeAll, beforeEach, afterAll, afterEach, expect, it, vi } from 'vitest'
++import { PGlite } from '@electric-sql/pglite'
++import { registerPublishedRecipientCandidates, registerPublishedRecipientLookup } from '../lib/ediel/security/publishedRecipientRegistration'
++import { comparePublishedRecipientCandidates, comparePublishedRecipientLookup } from '../lib/ediel/security/publishedRecipientComparison'
++
++const { search, rpc, guard } = vi.hoisted(() => ({ search: vi.fn(), rpc: vi.fn(), guard: vi.fn() }))
++vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: guard }))
++vi.mock('server-only', () => ({}))
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc } }))
++vi.mock('ldapts', () => ({
++  Client: class {
++    search = search
++    async unbind() {}
++  },
++}))
++
++const mailbox = 'synthetic-shared@example.invalid'
++const held={approved:false,sendAuthorized:false,status:'held'}
++const version = ['v2','v3'] as const
++type Version = typeof version[number]
++
++// Generate expendable material only inside a new process-private directory.
++// Subject and public profile match the existing verifier. No directory,
++// real issuer, Ediel mailbox or repository certificate is used as input.
++function synthetic(v: Version) {
++  const org = v === 'v2' ? 'Steria AB' : 'Expisoft AB'
++  const dn = 'cn=EDIEL CA '+v+',o='+org+',c=SE'
++  const cwd = mkdtempSync(join(tmpdir(), 'published-pkix-'))
++  const run = (...args: string[]) => execFileSync('openssl',args,{
++    cwd, stdio:['ignore','pipe','pipe'], timeout:30_000, maxBuffer:131072,
++  })
++  const write = (file:string, value:string) => writeFileSync(join(cwd,file),value,{mode:0o600})
++  const read = (file:string) => readFileSync(join(cwd,file))
++  try {
++    run('req','-x509','-newkey',v==='v2'?'rsa:2048':'rsa:4096','-nodes',
++      '-keyout','issuer.key','-out','issuer.pem','-days','30',v==='v2'?'-sha1':'-sha256',
++      '-subj','/C=SE/O='+org+'/CN=EDIEL CA '+v,
++      '-addext','basicConstraints=critical,CA:TRUE','-addext','keyUsage=critical,keyCertSign,cRLSign')
++    write('serial','1000\n')
++    write('index','')
++    write('ca.cnf',[
++      '[ca]', 'default_ca=main', '[main]', 'database=index','new_certs_dir=.',
++      'certificate=issuer.pem','private_key=issuer.key','serial=serial','default_days=10',
++      'default_crl_days=1','default_md=sha256','policy=policy',
++      '[policy]','commonName=supplied','emailAddress=supplied',
++    ].join('\n'))
++    function leaf(name:string, email=mailbox, policy='1.2.752.54.9.2.16.1', usage='keyEncipherment') {
++      run('req','-new','-newkey','rsa:2048','-nodes','-keyout','one.key','-out','request',
++        '-subj','/CN=Synthetic '+name+'/emailAddress='+email)
++      write('extensions',['basicConstraints=critical,CA:FALSE','keyUsage=critical,'+usage,
++        'extendedKeyUsage=emailProtection','certificatePolicies='+policy].join('\n'))
++      run('ca','-config','ca.cnf','-batch','-in','request','-out',name,'-notext','-extfile','extensions')
++      return new X509Certificate(read(name))
++    }
++    const first=leaf('first'), second=leaf('second')
++    const invalid=v==='v3'?{
++      wrongAddress:leaf('wrong-address','different@example.invalid'),
++      wrongPolicy:leaf('wrong-policy',mailbox,'1.2.752.54.9.2.16.2'),
++      signingOnly:leaf('signing',mailbox,undefined,'digitalSignature'),
++    }:null
++    const list=(days:number)=>{
++      run('ca','-config','ca.cnf','-gencrl','-crldays',String(days),'-out','list')
++      return run('crl','-in','list','-outform','DER')
++    }
++    const clean=list(1), renewed=list(2)
++    run('ca','-config','ca.cnf','-revoke','second')
++    const revoked=list(1)
++    return {dn,root:new X509Certificate(read('issuer.pem')),first,second,invalid,clean,renewed,revoked}
++  } finally { rmSync(cwd,{recursive:true,force:true}) }
++}
++let certs:Record<Version,ReturnType<typeof synthetic>>
++beforeAll(()=>{certs={v2:synthetic('v2'),v3:synthetic('v3')}},90_000)
++
++function directory(crl?:Buffer) {
++  search.mockImplementation(async (dn:string)=>{
++    const v=version.find(key=>certs[key].dn===dn)
++    if (!v) throw Error('unexpected synthetic issuer')
++    const ca=certs[v]
++    return {searchEntries:[{dn,cACertificate:ca.root.raw,
++      certificateRevocationList:v==='v3'&&crl?crl:ca.clean}],searchReferences:[]}
++  })
++}
++const db = new PGlite()
++const migration = readFileSync(new URL('../supabase/migrations/20270120679260_registry_ca_guard.sql', import.meta.url), 'utf8')
++const evidence = readFileSync(new URL('../supabase/migrations/20270120679262_registry_ca_evidence.sql', import.meta.url), 'utf8')
++const comparison = readFileSync(new URL('../supabase/migrations/20270120679268_registry_recipient_comparison.sql', import.meta.url), 'utf8')
++const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
++const [company, owner, actor, route, plan, primary, second, root] = Array.from({length: 8}, (_, n) => id(n + 1))
++const address=mailbox
++const wire = 'a'.repeat(64)
++const [admin, previewId, fileDecisionId, proposal, run, ui] = [9,10,11,12,13,14].map(id)
++const sourceSha256 = 'c'.repeat(64)
++const reviewed = { reason:null, families:['PRODAT'], after:[{actor:'70101',edielId:'70101',routes:[wire]}] }
++const legacy = {routeId:id(15),reason:'legacy_market_unverified',after:{autoSend:false}}
++const previous = { priorPlanId:null, previousSha256:null, newSha256:sourceSha256, stops:[], results:[] }
++const effects = {
++  version:4, previousElectricityHolds:previous, legacyAutoHolds:[legacy], actors:{}, ownerResults:{owners:{'70101':reviewed}},
++}
++const commitment = `
++  update gridex_registry_import.write_previews w set binding_sha256=encode(sha256(convert_to(
++    jsonb_build_array('gridex/registry-write/v1',d.actor_user_id,d.preview_id,d.source_sha256,
++      d.snapshot_sha256,d.plan_sha256,w.records_sha256,w.effects)::text,'UTF8')),'hex')
++    from gridex_registry_import.xml_file_decisions d;
++  update public.audit_logs set metadata=jsonb_build_object('previewId',d.preview_id,'decisionId',d.id,
++      'planId','${plan}','bindingSha256',w.binding_sha256,'sourceSha256',d.source_sha256,
++      'recordsSha256',w.records_sha256,'importRunId','${run}')
++    from gridex_registry_import.xml_file_decisions d cross join gridex_registry_import.write_previews w;
++`
++
++function schemaParts() {
++  const base=readFileSync(new URL('../supabase/schema.sql',import.meta.url),'utf8')
++  function extract(kind:'TABLE'|'FUNCTION',name:string) {
++    const start=base.indexOf('CREATE '+kind+' '+name+(kind==='TABLE'?' (':'('))
++    if(start<0) throw Error('Missing fixture '+name)
++    const close=kind==='TABLE'?'\n);':base.slice(start,start+2000).match(/\bAS (\$[\w]*\$)/)?.[1]+';'
++    const end=base.indexOf(close,start)
++    if(end<0) throw Error('Missing fixture body '+name)
++    return base.slice(start,end+close.length)
++  }
++  return [
++    ...['public.ediel_certificates','public.platform_actor_certificates','gridex_certificate_trust.directory_searches']
++      .map(name=>extract('TABLE',name)),
++    extract('FUNCTION','public.ediel_configuration_change_snapshot_trigger'),
++    'create trigger canonical_snapshot_ediel_certificates after insert or update or delete on public.ediel_certificates for each row execute function public.ediel_configuration_change_snapshot_trigger();',
++    extract('FUNCTION','gridex_ediel_readiness.certificate_is_fetched_v1'),
++    extract('FUNCTION','gridex_certificate_trust.directory_search_answer_v1'),
++    extract('FUNCTION','gridex_certificate_trust.directory_search_claim_v1'),
++    ...['der_header','certificate_serial','crl_head','platform_crl_start','crl_issuer','ca_root_fields',
++      'platform_public_pem','immutable','certificate_fingerprint','platform_recipient_binding']
++      .map(name=>extract('FUNCTION','gridex_certificate_trust.'+name+'_v1')),
++  ].join('\n')
++}
++beforeAll(async () => {
++  await db.exec(`
++    create role anon; create role authenticated; create role service_role;
++    create schema gridex_certificate_trust; create schema gridex_registry_import;
++    create table public.companies(id uuid, status text, is_active boolean, is_paused boolean,
++      lifecycle_status text, archived_at timestamptz, closed_at timestamptz, suspended_at timestamptz);
++    create table public.platform_actor_routes(id uuid,actor_id uuid,party_id text,interchange_party_id text,wire text,
++      communication_address text,subaddress text,application_reference text,
++      message_family text default 'PRODAT', environment text default 'production',
++      registry_market text default 'EL', status text default 'active', is_verified boolean default true);
++    create schema gridex_ediel_readiness;
++    create table public.actor_electricity_scope_classification_v(platform_market_actor_id uuid,ediel_id text,
++      is_electricity_grid_owner_scope boolean,has_grid_owner_role boolean,is_dummy_or_test_actor boolean,is_gas_actor boolean);
++    create table gridex_certificate_trust.ca_root_decisions(id uuid,version text,environment text,
++      approved_at timestamptz,valid_from timestamptz,valid_to timestamptz,root_der bytea,root_sha256 text);
++    create table gridex_certificate_trust.ca_root_revocations(decision_id uuid);
++    create table public.proof(hold text);
++    create function gridex_registry_import.published_route_hold_v1(uuid,uuid,uuid,uuid)
++      returns text language sql as $$ select hold from public.proof $$;
++    create function gridex_certificate_trust.platform_recipient_routes_v1(text,uuid)
++      returns table(owner_id uuid,actor_id uuid,route_id uuid,family text,address text,subaddress text)
++      language sql as $$ select '${owner}'::uuid,'${actor}'::uuid,'${route}'::uuid,'PRODAT'::text,'${address}'::text,'SCH'::text $$;
++    create function gridex_certificate_trust.ca_route_digest_v1(text,public.platform_actor_routes)
++      returns text language sql as $$ select ($2).wire $$;
++    ${schemaParts()}
++    alter table public.ediel_certificates add primary key(id);
++    alter table public.platform_actor_certificates add primary key(id);
++    alter table gridex_certificate_trust.directory_searches add primary key(id);
++    create function gridex_certificate_trust.recipient_revocation_known_v1(uuid,public.ediel_certificates)
++      returns boolean language sql as $$ select false $$;
++    create table public.grid_owners(id uuid);
++    create table public.actor_registry_conflicts(id uuid);
++    create table public.grid_owner_verification_reviews(id uuid);
++    create table public.ediel_parties(id uuid,ediel_id text,status text);
++    create table gridex_certificate_trust.recipient_revocations(id uuid);
++    create table gridex_certificate_trust.authority_versions(id uuid,environment text,receiver_ediel_id text,
++      valid_to timestamptz,recipient_fingerprints jsonb);
++    create table gridex_certificate_trust.platform_recipient_editions(receiver_ediel_id text, valid_to timestamptz);
++    create table gridex_certificate_trust.platform_recipient_proposals(id uuid);
++    create table gridex_certificate_trust.platform_recipient_decisions(id uuid);
++    create table gridex_certificate_trust.crl_sources(id uuid);
++    create table gridex_certificate_trust.crl_snapshots(id uuid);
++    create table gridex_certificate_trust.platform_crl_sources(id uuid);
++    create table gridex_certificate_trust.platform_crl_snapshots(id uuid);
++    create table gridex_registry_import.electricity_sources(plan_id uuid, installed_by uuid, installed_at timestamptz,
++      file_time timestamptz default now());
++    create table gridex_registry_import.previous_electricity_stops(prior_plan uuid,route_id uuid,actor_id uuid,
++      previous_sha256 text,incoming_sha256 text,old_wire text,old_address text,reason text);
++    create table gridex_registry_import.publication_plans(id uuid, decision_id uuid);
++    create table gridex_registry_import.xml_file_decisions(id uuid,actor_user_id uuid,preview_id uuid,
++      source_sha256 text, snapshot_sha256 text, plan_sha256 text, approved_at timestamptz);
++    create table gridex_registry_import.write_decisions(decision_id uuid,actor_user_id uuid,proposal_id uuid,confirmed_at timestamptz);
++    create table gridex_registry_import.write_previews(id uuid,preview_id uuid,shown_at timestamptz,
++      records_sha256 text,effects jsonb,binding_sha256 text);
++    create table gridex_registry_import.batches(source_sha256 text,normalized_sha256 text,actor_user_id uuid,
++      source_kind text,ui_run_id uuid,import_run_id uuid,created_at timestamptz,result jsonb);
++    create table public.audit_logs(company_id uuid,actor_user_id uuid,entity_type text,
++      entity_id text,action text,metadata jsonb,id uuid default gen_random_uuid(),actor_type text,request_id text,
++      correlation_id text,resource_type text,resource_id text);
++    create table public.permitted(uid uuid);
++    create function gridex_certificate_trust.lock_ca_root_v1(uuid)
++      returns void language plpgsql as $$
++      begin
++        if current_setting('role') <> 'service_role' or not exists(select from public.permitted where uid=$1)
++          then raise exception 'admin_missing' using errcode='42501'; end if;
++      end $$;
++    ${migration}
++    ${evidence}
++    ${comparison}
++    ${readFileSync(new URL('../supabase/migrations/20270120679269_registry_recipient_candidates.sql', import.meta.url), 'utf8')}
++    ${readFileSync(new URL('../supabase/migrations/20270120679270_registry_recipient_registration.sql', import.meta.url), 'utf8')}
++    ${readFileSync(new URL('../supabase/migrations/20270120679271_registry_recipient_lookup.sql', import.meta.url), 'utf8')}
++    ${readFileSync(new URL('../supabase/migrations/20270120679272_registry_recipient_lookup_binding.sql', import.meta.url), 'utf8')}
++  `)
++},30_000)
++beforeEach(async () => {
++  await db.exec(`begin;
++    insert into public.permitted values ('${admin}');
++    insert into public.companies values ('${company}','active',true,false,'active',null,null,null);
++    insert into public.platform_actor_routes values ('${route}','${actor}','70101','70101','${wire}','${address}','SCH',null);
++
++    insert into public.actor_electricity_scope_classification_v values ('${actor}','70101',true,true,false,false);
++
++    insert into public.proof values (null);
++    insert into gridex_certificate_trust.ca_root_decisions values ('${root}','v3','production',
++      now(),'${new Date(certs.v3.root.validFrom).toISOString()}','${new Date(certs.v3.root.validTo).toISOString()}',
++      decode('${certs.v3.root.raw.toString('base64')}','base64'),'${createHash('sha256').update(certs.v3.root.raw).digest('hex')}');
++    insert into gridex_registry_import.electricity_sources values ('${plan}','${admin}',now());
++    insert into gridex_registry_import.publication_plans values ('${plan}','${fileDecisionId}');
++    insert into gridex_registry_import.xml_file_decisions values ('${fileDecisionId}','${admin}','${previewId}',
++      '${sourceSha256}',repeat('d',64),repeat('e',64),now()-interval '10 minutes');
++    insert into gridex_registry_import.write_decisions values ('${fileDecisionId}','${admin}','${proposal}',now()-interval '2 minutes');
++    insert into gridex_registry_import.write_previews values ('${proposal}','${previewId}',now()-interval '5 minutes',
++      repeat('f',64),'${JSON.stringify([effects])}',null);
++    insert into gridex_registry_import.batches values ('${sourceSha256}',repeat('f',64),'${admin}','companies_xml','${ui}','${run}',now(),
++      '{"errors":0,"conflicts":0,"reusedExistingRun":false,"routeIds":["${route}"]}');
++    insert into public.audit_logs(company_id,actor_user_id,entity_type,entity_id,action,metadata) values (null,'${admin}','platform_actor_import_run','${ui}','registry_electricity_source_committed',null);
++    ${commitment}
++  `)
++  await source(certs.v3.second)
++  search.mockReset()
++  directory()
++  guard.mockReset().mockResolvedValue({isAdmin:true,isPlatformAdmin:true,userId:admin})
++  rpc.mockReset().mockImplementation(simulate)
++})
++afterEach(async () => {await db.exec('rollback')})
++afterAll(async () => {await db.close()})
++
++async function source(other:X509Certificate) {
++  const pair=[certs.v3.first,other]
++  await db.query(`insert into gridex_certificate_trust.directory_searches(id,address,reason,requested_at,completed_at,result,certificates)
++    values ($1,$2,'missing',now()-interval '10 minutes',now(),'found',$3)
++    on conflict(id) do update set certificates=excluded.certificates`,
++    [id(51),address,JSON.stringify(pair.map(c=>c.raw.toString('base64')))])
++  for (const [i,c] of pair.entries()) {
++    await db.query(`insert into public.platform_actor_certificates(id,actor_id,ediel_id,valid_from,valid_to,status,source,metadata,
++      raw_certificate_pem,fingerprint_sha256) values ($1,$2,'70101',$3,$4,'valid','expisoft_ldap',$5,$6,$7)
++      on conflict (id) do update set valid_from=excluded.valid_from,valid_to=excluded.valid_to,
++        raw_certificate_pem=excluded.raw_certificate_pem,fingerprint_sha256=excluded.fingerprint_sha256`,
++      [[primary,second][i],actor,new Date(c.validFrom).toISOString(),new Date(c.validTo).toISOString(),
++        JSON.stringify({lookupEmail:mailbox}),c.toString(),createHash('sha256').update(c.raw).digest('hex')])
++  }
++}
++
++async function simulate(name:string,a:Record<string,unknown>) {
++  const registration=name==='ediel_register_recipient_candidates_v1'||name==='ediel_register_recipient_lookup_v1'
++  if(!registration && name!=='ediel_registry_recipient_candidates_v1' && name!=='ediel_registry_recipient_lookup_projection_v1') throw Error('unapproved RPC')
++  const args=[a.p_actor_user_id,a.p_company_id,a.p_route_id,a.p_receiver,...(registration?
++    [a.p_evidence_sha256,a.p_verified]:[a.p_family,a.p_snapshot,a.p_expected])]
++  await db.exec('savepoint simulated;set local role service_role')
++  try {
++    const {rows}=await db.query<{r:unknown}>(name==='ediel_register_recipient_lookup_v1'?
++      'select public.ediel_register_recipient_lookup_v1($1,$2,$3,$4,$5,$6) r':
++      name==='ediel_registry_recipient_lookup_projection_v1'?
++      'select public.ediel_registry_recipient_lookup_projection_v1($1,$2,$3,$4,$5,$6,$7) r':
++      registration?'select public.ediel_register_recipient_candidates_v1($1,$2,$3,$4,$5,$6) r':
++      'select public.ediel_registry_recipient_candidates_v1($1,$2,$3,$4,$5,$6,$7) r',
++      args.map(v=>v!==null&&typeof v==='object'?JSON.stringify(v):v))
++    await db.exec('reset role;release savepoint simulated')
++    return {data:rows[0].r,error:null}
++  } catch(error) {
++    await db.exec('rollback to savepoint simulated;release savepoint simulated')
++    return {data:null,error}
++  }
++}
++const query={companyId:company,routeId:route,receiverEdielId:'70101'}
++const preview=()=>comparePublishedRecipientCandidates(admin,{...query,family:'PRODAT'},{phase:'binding'})
++async function dryRun() {
++  const shown=await preview()
++  if(shown.status!=='compared') throw Error('dry run failed')
++  return {...query,expectedSha256:shown.evidenceSha256}
++}
++async function totals() {
++  return (await db.query(`select
++    (select count(*)::int from public.ediel_certificates) leaves,
++    (select count(*)::int from gridex_certificate_trust.registry_recipient_registrations) receipts`)).rows[0]
++}
++const empty={leaves:0,receipts:0}
++it('commits exactly the verified complete receiver set and an immutable historical receipt once',async()=>{
++  const checked=await dryRun()
++  expect(await totals()).toEqual(empty)
++  const result=await registerPublishedRecipientCandidates(checked)
++  expect(result).toMatchObject({status:'recorded',count:2,evidenceSha256:checked.expectedSha256,sendAuthorized:false,approved:false})
++  expect(await registerPublishedRecipientCandidates(checked)).toEqual(result)
++  expect(await totals()).toEqual({leaves:2,receipts:1})
++  expect((await db.query(`select id,owner_ediel_id,owner_subaddress,company_id from public.ediel_certificates order by id`)).rows)
++    .toEqual([primary,second].map(id=>({id,owner_ediel_id:'70101',owner_subaddress:'SCH',company_id:null})))
++  expect((await db.query(`select lists::text like '%BEGIN%' contains_pem,registered_by,route_id,receiver_ediel_id
++    from gridex_certificate_trust.registry_recipient_registrations`)).rows)
++    .toEqual([{contains_pem:false,registered_by:admin,route_id:route,receiver_ediel_id:'70101'}])
++  await expect(db.exec("update gridex_certificate_trust.registry_recipient_registrations set registered_by=null")).rejects.toThrow()
++},30_000)
++
++it.each(['revoked','renewed'] as const)('refuses a %s CRL after preview',async kind=>{
++  const checked=await dryRun()
++  directory(certs.v3[kind])
++  expect(await registerPublishedRecipientCandidates(checked)).toEqual(held)
++  expect(await totals()).toEqual(empty)
++})
++it.each(['wrongPolicy','wrongAddress','signingOnly'] as const)('never persists %s',async kind=>{
++  await source(certs.v3.invalid![kind])
++  expect(await preview()).toMatchObject(held)
++  expect(await totals()).toEqual(empty)
++})
++it.each([
++  ['actor',`update public.platform_actor_certificates set actor_id='${id(50)}'`],
++  ['receiver sharing address',"update public.platform_actor_certificates set ediel_id='70202'"],
++  ['address',"update public.platform_actor_routes set communication_address='other@example.invalid'"],
++  ['wire',"update public.platform_actor_routes set wire=repeat('c',64)"],
++  ['publication',"update public.proof set hold='changed'"],
++  ['registration administration','delete from public.permitted'],
++  ['company',"update public.companies set is_paused=true"],
++  ['issuer',`insert into gridex_certificate_trust.ca_root_revocations values ('${root}')`],
++  ['previous edition',"insert into gridex_certificate_trust.platform_recipient_editions values ('70101',now()+interval '1 day')"],
++  ['source freshness',"update gridex_certificate_trust.directory_searches set requested_at=now()-interval '61 minutes'"],
++])('holds on changed %s',async(_label,sql)=>{
++  const checked=await dryRun()
++  await db.exec(sql)
++  expect(await registerPublishedRecipientCandidates(checked)).toEqual(held)
++  expect(await totals()).toEqual(empty)
++})
++it('rolls back both leaves when receipt fails after registration',async()=>{
++  const checked=await dryRun()
++  await db.exec(`create function public.reject_receipt() returns trigger language plpgsql as $$
++    begin raise exception 'test_receipt_error'; end $$;
++    create trigger reject_receipt before insert on gridex_certificate_trust.registry_recipient_registrations
++    for each row execute function public.reject_receipt();`)
++  expect(await registerPublishedRecipientCandidates(checked)).toEqual(held)
++  const last=await rpc.mock.results.at(-1)?.value
++  expect(last?.error?.message).toEqual('test_receipt_error')
++  expect(await totals()).toEqual(empty)
++})
++it('checks current authenticated administrator again before attempting to commit',async()=>{
++  const checked=await dryRun()
++  guard.mockResolvedValueOnce({isAdmin:true,isPlatformAdmin:true,userId:admin})
++    .mockResolvedValueOnce({isAdmin:true,isPlatformAdmin:false,userId:admin})
++  expect(await registerPublishedRecipientCandidates(checked)).toEqual(held)
++  expect(await totals()).toEqual(empty)
++})
++
++it('registers both current issuer versions and records both list fingerprints',async()=>{
++  const older=certs.v2.root
++  await db.query(`insert into gridex_certificate_trust.ca_root_decisions
++    values ($1,'v2','production',now(),$2,$3,$4,$5)`,[id(99),new Date(older.validFrom).toISOString(),
++      new Date(older.validTo).toISOString(),older.raw,createHash('sha256').update(older.raw).digest('hex')])
++  await source(certs.v2.first)
++  const checked=await dryRun()
++  expect(await registerPublishedRecipientCandidates(checked)).toMatchObject({status:'recorded',count:2})
++  const {rows}=await db.query('select lists from gridex_certificate_trust.registry_recipient_registrations')
++  expect(rows).toEqual([{lists:version.map(v=>expect.objectContaining({version:v,
++    crlSha256:createHash('sha256').update(certs[v].clean).digest('hex')}))}])
++})
++it('prevents stale expiry in the actor cache from becoming registration evidence',async()=>{
++  await db.exec("update public.platform_actor_certificates set valid_to=valid_to+interval '1 day'")
++  expect(await registerPublishedRecipientCandidates(await dryRun())).toEqual(held)
++  expect(await totals()).toEqual(empty)
++})
++it.each([
++  ['wire', "update public.platform_actor_routes set wire=repeat('d',64)"],
++  ['subaddress', "update public.platform_actor_routes set subaddress=null"],
++  ['issuer', `insert into gridex_certificate_trust.ca_root_revocations values ('${root}')`],
++  ['source', "update public.platform_actor_certificates set ediel_id='70202'"],
++  ['administrator','delete from public.permitted'],
++])('rejects last-instant %s changes after PKIX in the final transaction',async(_label,sql)=>{
++  const checked=await dryRun()
++  const changed=vi.fn()
++  rpc.mockImplementation(async(name:string,args:Record<string,unknown>)=>{
++    if(args.p_verified) {
++      await db.exec(sql)
++      changed()
++    }
++    return simulate(name,args)
++  })
++  expect(await registerPublishedRecipientCandidates(checked)).toEqual(held)
++  expect(changed).toHaveBeenCalledOnce()
++  expect(await totals()).toEqual(empty)
++})
++it.each(['age','list','receiver','projection'] as const)('rejects an inconsistent %s at the boundary',async field=>{
++  const checked=await dryRun()
++  rpc.mockImplementation(async(name:string,args:Record<string,unknown>)=>{
++    if(args.p_verified) {
++      const data=structuredClone(args.p_verified) as {verifiedAt:string,lists:{crlSha256:string}[],
++        candidate:{projection:{searchId:string}},expected:{receiverEdielId:string}}
++      if(field==='age') data.verifiedAt=new Date(Date.now()-120_000).toISOString()
++      if(field==='list') data.lists[0].crlSha256='0'.repeat(64)
++      if(field==='receiver') data.expected.receiverEdielId='70202'
++      if(field==='projection') data.candidate.projection.searchId=id(77)
++      return simulate(name,{...args,p_verified:data})
++    }
++    return simulate(name,args)
++  })
++  expect(await registerPublishedRecipientCandidates(checked)).toEqual(held)
++  expect(await totals()).toEqual(empty)
++})
++it('recovers the exact receipt when the commit succeeds but its reply is lost',async()=>{
++  const checked=await dryRun()
++  rpc.mockImplementation(async(name:string,args:Record<string,unknown>)=>{
++    const result=await simulate(name,args)
++    if(args.p_verified) throw Error('response lost')
++    return result
++  })
++  expect(await registerPublishedRecipientCandidates(checked)).toEqual(held)
++  expect(await totals()).toEqual({leaves:2,receipts:1})
++  expect(await registerPublishedRecipientCandidates({...checked,receiverEdielId:'70202'})).toEqual(held)
++  expect(await registerPublishedRecipientCandidates({...checked,companyId:id(72)})).toEqual(held)
++  expect(await registerPublishedRecipientCandidates(checked)).toMatchObject({status:'recorded',count:2,approved:false,sendAuthorized:false})
++  expect(await totals()).toEqual({leaves:2,receipts:1})
++})
++it.each(['anon','authenticated'])('never grants %s direct registration or ledger access',async role=>{
++  const {rows}=await db.query(`select
++    has_function_privilege($1,'public.ediel_register_recipient_candidates_v1(uuid,uuid,uuid,text,text,jsonb)','execute') as can_register,
++    has_table_privilege($1,'gridex_certificate_trust.registry_recipient_registrations','select') as can_read`,[role])
++  expect(rows).toEqual([{can_register:false,can_read:false}])
++})
++
++// Append to ediel-registry-recipient-registration.test.ts.
++// Shape mirrors the directory insert, including ordinary ON CONFLICT(id).
++async function alternateInsert(overrides:Record<string,string|null>) {
++  const values = {id:id(301),...overrides}
++  return db.query(`insert into public.ediel_certificates
++   select (jsonb_populate_record(null::public.ediel_certificates,
++      (to_jsonb(c)||jsonb_build_object('metadata',jsonb_build_object('lookupMail',c.metadata->>'lookupMail')))||$2::jsonb)).*
++   from public.ediel_certificates c where c.id=$1
++   on conflict(id) do nothing returning id`,[primary,JSON.stringify(values)])
++}
++it('guards the registered leaf when a delayed shared directory insert carries another id',async()=>{
++  const receipt=await registerPublishedRecipientCandidates(await dryRun())
++  expect(receipt.status).toBe('recorded')
++  await db.exec('savepoint before_duplicate')
++  await expect(alternateInsert({})).rejects.toMatchObject({code:'GX270',message:'ca_registration_shared_recipient_exists'})
++  await db.exec('rollback to savepoint before_duplicate')
++  expect(await totals()).toEqual({leaves:2,receipts:1})
++  expect((await alternateInsert({id:primary})).rows).toEqual([])
++  expect(await totals()).toEqual({leaves:2,receipts:1})
++  const untouched=(await db.query("select id,metadata->>'registrationId' as receipt from public.ediel_certificates order by id")).rows
++  if(receipt.status!=='recorded') throw Error('missing test receipt')
++  expect(untouched).toEqual([primary,second].map(id=>({id,receipt:receipt.registrationId})))
++})
++
++it('preserves a local stop on the existing registered leaf and allows ordinary status changes',async()=>{
++  expect((await registerPublishedRecipientCandidates(await dryRun())).status).toBe('recorded')
++  await db.query("update public.ediel_certificates set status='revoked' where id=$1",[primary])
++  await db.exec('savepoint before_retry')
++  await expect(alternateInsert({})).rejects.toMatchObject({code:'GX270'})
++  await db.exec('rollback to savepoint before_retry')
++  expect((await db.query('select status from public.ediel_certificates where id=$1',[primary])).rows)
++    .toEqual([{status:'revoked'}])
++  expect(await totals()).toEqual({leaves:2,receipts:1})
++})
++
++const independentInserts:Record<string,string|null>[]=[
++  {owner_ediel_id:'70202'}, {owner_subaddress:null}, {owner_subaddress:'OTHER'}, {owner_party_id:id(302)},
++  {environment:'test'}, {source:'manual'}, {message_family:'UTILTS',message_type:'UTILTS'}, {purpose:'signing'},
++]
++it.each(independentInserts)('does not reassign the owner or block an independent insert %j',async changes=>{
++  expect((await registerPublishedRecipientCandidates(await dryRun())).status).toBe('recorded')
++  expect((await alternateInsert(changes)).rows).toEqual([{id:id(301)}])
++  expect(await totals()).toEqual({leaves:3,receipts:1})
++})
++
++it('does not treat a new certificate for the same recipient as a duplicate',async()=>{
++  expect((await registerPublishedRecipientCandidates(await dryRun())).status).toBe('recorded')
++  const rotation=certs.v2.first
++  const hash=createHash('sha256').update(rotation.raw).digest('hex').toUpperCase()
++  expect((await alternateInsert({fingerprint_sha256:hash,certificate_fingerprint:hash,
++    public_certificate_pem:rotation.toString()})).rows).toEqual([{id:id(301)}])
++  expect(await totals()).toEqual({leaves:3,receipts:1})
++})
++
++it.each(['fresh','expired','superseded'] as const)('checks the original company search after receipt insertion (%s)',async mode=>{
++  await db.query('update gridex_certificate_trust.directory_searches set company_id=$1',[id(813)])
++  await db.query(`insert into gridex_certificate_trust.directory_searches
++    (id,address,reason,requested_at,completed_at,result,answered_by)
++    values ($1,$2,'missing',now(),now(),'reused',$3)`,[id(814),address,id(51)])
++  const checked=await dryRun()
++  // Simulate crossing the boundary immediately after the final 79269 call.
++  // This fixture omits the unrelated immutable search-log trigger.
++  if(mode!=='fresh') await db.exec(`create function public.rotate_source() returns trigger language plpgsql as $$
++     begin
++       ${mode==='expired' ? "update gridex_certificate_trust.directory_searches set requested_at=now()-interval '61 minutes' where answered_by is null;" :
++         "insert into gridex_certificate_trust.directory_searches(address,reason,result) values ('"+address+"','missing','pending');"}
++       return new;
++     end $$;
++     create trigger rotate_source after insert on gridex_certificate_trust.registry_recipient_registrations
++     for each row execute function public.rotate_source();`)
++  const result=await registerPublishedRecipientCandidates(checked)
++  if(mode==='fresh') {
++    expect(result).toMatchObject({status:'recorded',count:2})
++    expect((await db.query('select search_id from gridex_certificate_trust.registry_recipient_registrations')).rows)
++      .toEqual([{search_id:id(814)}])
++  } else {
++    expect(result).toEqual(held)
++    expect((await rpc.mock.results.at(-1)?.value)?.error?.message).toBe('ca_registration_original_search_expired')
++    expect(await totals()).toEqual(empty)
++  }
++})
++const pairedDryRun=()=>comparePublishedRecipientLookup(admin,{...query,family:'PRODAT'},{phase:'binding'})
++async function missingAddress(which:string) {
++  await db.query("update public.platform_actor_certificates set metadata=metadata-'lookupEmail' where id=$1",[which])
++}
++async function addressCount() {
++  const {rows}=await db.query<{n:number}>("select count(*)::int as n from public.platform_actor_certificates where metadata ? 'lookupEmail'")
++  return rows[0].n
++}
++it('temporarily supplies an exact missing address, then persists only with full registration and audit',async()=>{
++  await missingAddress(primary)
++  const proof=await pairedDryRun()
++  expect(await totals()).toEqual(empty)
++  expect(await addressCount()).toBe(1)
++  expect(await preview()).toMatchObject(held)
++  if(proof.status!=='compared') throw Error('missing paired proof')
++  const args={...query,expectedSha256:proof.evidenceSha256}
++  const saved=await registerPublishedRecipientLookup(args)
++  expect(saved).toMatchObject({status:'recorded',count:2,approved:false,sendAuthorized:false})
++  expect(await registerPublishedRecipientLookup(args)).toEqual(saved)
++  expect(await addressCount()).toBe(2)
++  expect((await db.query(`select metadata->'actorCertificateIds' as ids from public.audit_logs
++    where action='registry_recipient_lookup_email_completed'`)).rows).toEqual([{ids:[primary]}])
++})
++it('refuses an unreviewed extra address change and rolls back both temporary amendments',async()=>{
++  await missingAddress(primary)
++  const proof=await pairedDryRun()
++  if(proof.status!=='compared') throw Error('missing paired proof')
++  await missingAddress(second)
++  expect(await registerPublishedRecipientLookup({...query,expectedSha256:proof.evidenceSha256})).toEqual(held)
++  expect(await totals()).toEqual(empty)
++  expect(await addressCount()).toBe(0)
++})
++it('rolls back both registration and metadata if audit is skipped by a trigger',async()=>{
++  await missingAddress(primary)
++  const proof=await pairedDryRun()
++  if(proof.status!=='compared') throw Error('missing paired proof')
++  await db.exec(`create function public.reject_amendment_audit() returns trigger language plpgsql as $$
++    begin return null; end $$;
++    create trigger reject_amendment_audit before insert on public.audit_logs for each row
++    execute function public.reject_amendment_audit();`)
++  expect(await registerPublishedRecipientLookup({...query,expectedSha256:proof.evidenceSha256})).toEqual(held)
++  expect(await totals()).toEqual(empty)
++  expect(await addressCount()).toBe(1)
++})
++for(const missing of [true,false]) {
++  it.each([{ownerEdielId:'70202'},{owner_ediel_id:'70202'},{lookupMail:'other@example.invalid'},
++    {crlStatus:'mismatch'},{crl_status:'not_yet_valid'},{crl_status:'archived'},{crlStatus:'deleted'}])(
++    'blocks conflicting metadata %j with or without prior lookup address',async patch=>{
++      if(missing) await missingAddress(primary)
++      await db.query('update public.platform_actor_certificates set metadata=metadata||$2::jsonb where id=$1',[primary,JSON.stringify(patch)])
++      expect(await pairedDryRun()).toMatchObject(held)
++      expect(await totals()).toEqual(empty)
++      expect(await addressCount()).toBe(missing?1:2)
++    })
++}
++
++const conflictingInventory=[
++  {ownerEdielId:'70202'},{owner_ediel_id:'70202'},{lookupMail:'other@example.invalid'},
++  {routeId:id(950)},{crlStatus:'mismatch'},{crl_status:'not_yet_valid'},{crlStatus:'archived'},
++  {crl_status:'deleted'},{crlStatus:'revoked'},{crl_status:'invalid'},{crlStatus:'suspended'},
++  {crl_status:'inactive'},{crlStatus:'validation_failed'},
++]
++for(const paired of [false,true]) {
++  const operation=paired?'paired':'ordinary'
++  it.each(conflictingInventory)(operation+' checks the final inventory under lock after PKIX: %j',async patch=>{
++    if(paired) await missingAddress(primary)
++    const shown=await (paired?pairedDryRun():preview())
++    if(shown.status!=='compared') throw Error('missing proof before change')
++    const save=paired?registerPublishedRecipientLookup:registerPublishedRecipientCandidates
++    const inventory=async()=> (await db.query('select id,metadata,updated_at from public.platform_actor_certificates order by id')).rows
++    let original:unknown
++    rpc.mockImplementation(async(name:string,args:Record<string,unknown>)=>{
++      if(args.p_verified) {
++        await db.query('update public.platform_actor_certificates set metadata=metadata||$2::jsonb where id=$1',
++          [second,JSON.stringify(patch)])
++        original=await inventory()
++      }
++      return simulate(name,args)
++    })
++    expect(await save({...query,expectedSha256:shown.evidenceSha256})).toEqual(held)
++    expect(original).toBeDefined()
++    expect(await inventory()).toEqual(original)
++    expect(await totals()).toEqual(empty)
++    expect((await db.query("select * from public.audit_logs where action='registry_recipient_lookup_email_completed'")).rows).toEqual([])
++    if('routeId' in patch) expect((await rpc.mock.results.at(-1)?.value)?.error?.code).toBe('GX273')
++  })
++  it(operation+' accepts the current route and matching explicit aliases',async()=>{
++    await db.query('update public.platform_actor_certificates set metadata=metadata||$1::jsonb',
++      [JSON.stringify({ownerEdielId:'70101',owner_ediel_id:'70101',lookupMail:mailbox,routeId:route,crlStatus:'not_checked'})])
++    const shown=await (paired?pairedDryRun():preview())
++    if(shown.status!=='compared') throw Error('missing proof for matching route')
++    const save=paired?registerPublishedRecipientLookup:registerPublishedRecipientCandidates
++    expect(await save({...query,expectedSha256:shown.evidenceSha256})).toMatchObject({status:'recorded',count:2})
++    expect(await totals()).toEqual({leaves:2,receipts:1})
++  })
++}
+diff --git a/lib/ediel/certificates/actorCertificateRefresh.ts b/lib/ediel/certificates/actorCertificateRefresh.ts
+index 7e2f4f754298bbc13430e4a3afba56818dcf2eb3..48c6b1669301142c9a331e9c791ae6620c72d229 100644
+--- a/lib/ediel/certificates/actorCertificateRefresh.ts
++++ b/lib/ediel/certificates/actorCertificateRefresh.ts
+@@ -733,7 +733,9 @@ async function syncLiveLookupForRoutes(input: {
+         platformMarketActorId: route.actor_id,
+         forceRefresh: input.triggeredBy === 'manual',
+       })
+-      if (!checkedLookup(lookup)) throw new Error('Katalogsvaret saknar kontrollerad aktörskoppling')
++      if (!checkedLookup(lookup) || lookup.lookupEmail !== route.lookup_address.trim().toLowerCase()) {
++        throw new Error('Katalogsvaret saknar kontrollerad aktörskoppling')
++      }
+       counters.found += lookup.certificatesFound
+       lookupResults.push({
+         route,
+@@ -772,6 +774,7 @@ async function syncLiveLookupForRoutes(input: {
+           sourceUrl: null,
+           metadata: {
+             source: 'manual_or_scheduled_expisoft_lookup',
++            lookupEmail: lookup.lookupEmail,
+             triggeredBy: input.triggeredBy,
+             fetchedFromLdap: lookup.fetchedFromLdap,
+             throttled: lookup.throttled,
+diff --git a/lib/ediel/certificates/inventoryStatus.ts b/lib/ediel/certificates/inventoryStatus.ts
+index bbce13be7a4d069d749c457bdaf1581fe1f1d383..06a94cfc7ae96d1d5758699c5eddc23541199d05 100644
+--- a/lib/ediel/certificates/inventoryStatus.ts
++++ b/lib/ediel/certificates/inventoryStatus.ts
+@@ -44,6 +44,17 @@ export function inventoryStatus(status: unknown, from: string | null | undefined
+ export class InventoryRun {
+   private statuses = new Map<string, Status>()
+   private observations: string[] = []
++  // A later observation in this run must not persist the invalid result
++  // from a different route on top of the original, otherwise usable row.
++  private readonly holds = new Map<string, 'route_conflict' | 'metadata_conflict'>()
++
++  holdIdentity(id: string, reason: 'route_conflict' | 'metadata_conflict') {
++    if (!this.holds.has(id)) this.holds.set(id, reason)
++  }
++
++  identityHold(id: string) {
++    return this.holds.get(id)
++  }
+ 
+   observe(route: Scope, fingerprint: string, value: Status, counted = false): Status {
+     const hash = fingerprint.trim().toUpperCase()
+@@ -130,26 +141,71 @@ export function checkedLookup(lookup: import('../security/expisoftCertificateDir
+     !!cert?.certificateId && !!cert.fingerprintSha256 && !!cert.pem
+ }
+ 
++function metadataRecord(value: unknown): value is Record<string, unknown> {
++  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
++  const prototype = Object.getPrototypeOf(value)
++  return prototype === Object.prototype || prototype === null
++}
++
++function identityConflict(previous: Record<string, unknown>, incoming: Record<string, unknown>) {
++  if (!metadataRecord(previous) || !metadataRecord(incoming)) return 'metadata_conflict'
++  // Distinguish an omitted key from explicit null or undefined, which would
++  // erase the saved route when the merged object is serialized for Postgres.
++  const routes = [previous, incoming].flatMap(record =>
++    ['routeId', 'route_id'].filter(key => Object.hasOwn(record, key)).map(key => record[key]))
++  if (routes.some(id => typeof id !== 'string' || !id || id.trim() !== id) || new Set(routes).size > 1) {
++    return 'route_conflict'
++  }
++  for (const [key, value] of Object.entries(previous)) {
++    if (value == null || !Object.hasOwn(incoming, key)) continue
++    if (/(?:Id|_id)$/.test(key) && incoming[key] !== value) return 'metadata_conflict'
++    if ((key === 'lookupEmail' || key === 'lookupMail') && normalize(incoming[key]) !== normalize(value)) {
++      return 'metadata_conflict'
++    }
++  }
++  return null
++}
++
+ // A directory observation cannot lift an existing restriction. Compare the
+ // snapshot again on write so a concurrent revocation wins even at equal times.
+ export async function updateInventoryCertificate(
+   db: typeof import('@/lib/supabase/service').supabaseService,
+   run: InventoryRun,
+   existing: { id: string; status: string; metadata: Record<string, unknown>; updated_at: string },
+-  payload: { actor_id: string; environment: string; purpose: string; fingerprint_sha256: string; status: Status },
++  payload: { actor_id: string; ediel_id: string | null; environment: string; purpose: string;
++    fingerprint_sha256: string; status: Status; metadata: Record<string, unknown> },
+ ) {
+   const hold = () => {
+     run.observe(payload, payload.fingerprint_sha256, 'invalid')
+     return false
+   }
++  const conflict = run.identityHold(existing.id) ?? identityConflict(existing.metadata, payload.metadata)
++  if (conflict) {
++    run.holdIdentity(existing.id, conflict)
++    return hold()
++  }
+   if (blocked.has(normalize(existing.status)) || [existing.metadata?.crlStatus, existing.metadata?.crl_status]
+-    .some(value => normalize(value) === 'revoked')) return hold()
+-  const result = await db.from('platform_actor_certificates').update(payload)
++    .some(value => blocked.has(normalize(value)))) return hold()
++  // Non-directory refreshes must not drop or change the address against
++  // which this actor's own public certificate was last checked.
++  const keys = [existing.metadata, payload.metadata]
++  const owners = keys.flatMap(m => [m?.ownerEdielId, m?.owner_ediel_id]).filter(v => v != null)
++  const addresses = keys.flatMap(m => [m?.lookupEmail, m?.lookupMail]).filter(v => v != null)
++  if (owners.some(v => typeof v !== 'string' || v !== payload.ediel_id) ||
++      addresses.some(v => typeof v !== 'string' || !normalize(v)) ||
++      new Set(addresses.map(normalize)).size > 1) {
++    run.holdIdentity(existing.id, 'metadata_conflict')
++    return hold()
++  }
++  const metadata = { ...existing.metadata, ...payload.metadata }
++  let update = db.from('platform_actor_certificates').update({ ...payload, metadata })
+     .eq('id', existing.id).eq('actor_id', payload.actor_id)
+     .eq('environment', payload.environment).eq('purpose', payload.purpose)
+     .eq('fingerprint_sha256', payload.fingerprint_sha256)
+     .eq('status', existing.status).eq('updated_at', existing.updated_at)
+-    .eq('metadata', JSON.stringify(existing.metadata)).select('id').maybeSingle()
++    .eq('metadata', JSON.stringify(existing.metadata))
++  update = payload.ediel_id === null ? update.is('ediel_id', null) : update.eq('ediel_id', payload.ediel_id)
++  const result = await update.select('id').maybeSingle()
+   if (result.error) {
+     hold()
+     throw result.error
+diff --git a/lib/ediel/security/expisoftCertificateDirectory.ts b/lib/ediel/security/expisoftCertificateDirectory.ts
+index 4a5bc6532af5f26870fe244210c0f75d96da197c..dc254fb762a6ca2fa225df3a6ea14e72e70a0238 100644
+--- a/lib/ediel/security/expisoftCertificateDirectory.ts
++++ b/lib/ediel/security/expisoftCertificateDirectory.ts
+@@ -349,7 +349,10 @@ async function registeredRecipientId(input: DirectoryScope, smtpEmail: string, f
+     const metadata = row.metadata as Record<string, unknown> | null
+     if (existing.data.length !== 1 || !row.id || row.needs_verification !== false ||
+       !['valid', 'active'].includes(row.status) || row.encryption_status !== 'valid' ||
+-      [metadata?.crl_status, metadata?.crlStatus].some(v => text(v)?.toLowerCase() === 'revoked') ||
++      [metadata?.crl_status, metadata?.crlStatus].some(v =>
++        ['revoked','invalid','suspended','inactive','validation_failed','archived','deleted','mismatch','not_yet_valid'].includes(text(v)?.toLowerCase() ?? '')) ||
++      [metadata?.ownerEdielId, metadata?.owner_ediel_id].some(v => v != null && v !== payload.owner_ediel_id) ||
++      (metadata?.lookupEmail != null && text(metadata.lookupEmail)?.toLowerCase() !== smtpEmail) ||
+       text(metadata?.lookupMail)?.toLowerCase() !== smtpEmail) {
+       throw new RecipientCertificateNeedsReview('Befintligt mottagarcertifikat behöver granskas före återanvändning.')
+     }
+@@ -430,6 +433,15 @@ async function upsertOutboundRecipientCertificate(input: {
+   const { data, error } = await supabaseService.from('ediel_certificates')
+     .upsert(payload, { onConflict: 'id', ignoreDuplicates: true }).select('id').maybeSingle()
+   if (error) {
++    // A reviewed shared registration can commit between lookup and insert with
++    // a different immutable id. Never accept an id from an error or transfer it
++    // across scopes. Reuse only the ordinary exact, active registration.
++    if (error.code === 'GX270' && error.message === 'ca_registration_shared_recipient_exists' &&
++        identity.company_id === null && identity.owner_party_id === null) {
++      const current = await registeredRecipientId(input, input.smtpEmail, fingerprint)
++      if (current) return current
++      throw new RecipientCertificateNeedsReview('Kontrollera den befintliga registreringen innan certifikatet används.')
++    }
+     if (['42P01', '42703', 'PGRST204', 'PGRST205'].includes(error.code ?? '')) return null
+     throw error
+   }
+@@ -517,6 +529,12 @@ async function searchDirectoryOnce(input: { smtpEmail: string; reason: SearchRea
+   search: () => Promise<Buffer[]>): Promise<{ certificates: Buffer[]; searchedAt: string | null }> {
+   const claim = await searchLog<{ search: true; searchId: string } | ({ search: false } & LoggedAnswer)>('claim',
+     { p_address: input.smtpEmail, p_reason: input.reason, p_company_id: input.companyId })
++  return consumeDirectoryClaim(input, claim, search)
++}
++
++async function consumeDirectoryClaim(input: { timeoutMs: number },
++  claim: { search: true; searchId: string } | ({ search: false } & LoggedAnswer),
++  search: () => Promise<Buffer[]>): Promise<{ certificates: Buffer[]; searchedAt: string | null }> {
+   if (claim.search) {
+     // The directory has answered and will not be asked again this hour, so one lost save must not lose the answer.
+     const complete = async (result: string, found: Buffer[]) => {
+@@ -720,3 +738,59 @@ export async function fetchReceiverCertificatesFromExpisoft(input: {
+     },
+   }
+ }
++
++/** TR.15 for the published PRODAT route only. Keep the existing hourly
++ * platform claim and completion protocol, without invoking registration,
++ * cache or revocation writers. Every usable response must be complete. */
++export async function lookupPublishedRecipientDirectory(
++  input: import('./publishedRecipientLookup').PublishedLookupInput,
++  observe?: (record: import('./publishedRecipientLookup').DirectoryObservation) => void,
++) {
++  const { runPublishedRecipientLookup } = await import('./publishedRecipientLookup')
++  return runPublishedRecipientLookup(input, async (email, claim) => {
++    const timeoutMs = ldapTimeoutMs()
++    const answer = await consumeDirectoryClaim({ timeoutMs: timeoutMs + 5000 }, claim, async () => {
++      const attributes = ['userCertificate', 'userCertificate;binary', 'userSMIMECertificate', 'userSMIMECertificate;binary']
++      const client = new Client({ url: `ldap://${ldapHost()}:${ldapPort()}` })
++      try {
++        const response = await withTimeout(client.search(ldapBaseDn(), {
++          scope: 'sub', filter: `(mail=${escapeLdapFilter(email)})`,
++          attributes: [...attributes, 'mail'], explicitBufferAttributes: attributes,
++        }), 'Expisoft recipient directory', timeoutMs)
++        if (!Array.isArray(response.searchReferences) || response.searchReferences.length !== 0 ||
++            !Array.isArray(response.searchEntries) || response.searchEntries.length > 16) throw Error()
++        const entries: Buffer[] = []
++        for (const entry of response.searchEntries) {
++          const mail = getLdapEntryValue(entry, 'mail')
++          const values = Array.isArray(mail) ? mail : [mail]
++          if (!values.some(v => typeof v === 'string' && v.toLowerCase() === email)) throw Error()
++          // ldapts inserts [] for each requested attribute absent from the entry.
++          const fields = Object.entries(entry).filter(([key, value]) =>
++            /^user(?:smime)?certificate/i.test(key) && !(Array.isArray(value) && value.length === 0))
++          if (!fields.length || fields.some(([key, value]) => {
++            const items = Array.isArray(value) ? value : [value]
++            return !attributes.some(a => a.toLowerCase() === key.toLowerCase()) ||
++              !items.length || items.length > 16 || items.some(v => !Buffer.isBuffer(v) || !v.length || v.length > 786432)
++          })) throw Error()
++          entries.push(...extractCertificateValuesFromLdapEntry(entry))
++          if (!entries.length || entries.length > 16) throw Error()
++        }
++        // This lookup cannot establish that plaintext is permitted. An
++        // empty answer fails this confirmation instead of populating the
++        // global not_found signal used by existing transport decisions.
++        if (!entries.length) throw new Error('registry_directory_no_confirmed_answer')
++        const seen = new Set<string>()
++        for (const der of entries) {
++          const cert = new X509Certificate(der)
++          if (!cert.raw.equals(der) || cert.ca || !cert.checkEmail(email, { subject: 'always' }) ||
++              seen.has(cert.fingerprint256)) throw new Error('registry_directory_unusable_set')
++          seen.add(cert.fingerprint256)
++        }
++        return entries
++      } finally {
++        await client.unbind().catch(() => undefined)
++      }
++    })
++    return answer.certificates
++  }, observe)
++}
+diff --git a/lib/ediel/security/publishedRecipientBatch.ts b/lib/ediel/security/publishedRecipientBatch.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..9db3c9a19fffd3f1a85b362c338c436dc30f5f5c
+--- /dev/null
++++ b/lib/ediel/security/publishedRecipientBatch.ts
+@@ -0,0 +1,170 @@
++// Pure, private server-side planning and reporting for ONE published EL file
++// and ONE company. Nothing here may authorize a lookup, a write or a send.
++// Inputs are projections of authenticated server observations, never a form.
++type Query = Readonly<{companyId:string; routeId:string; receiverEdielId:string}>
++type Binding = Query & Readonly<{
++  planId:string; ownerId:string; actorId:string; wire:string
++  address:string; subaddress:string|null
++}>
++export type ReviewedRoute = Binding & Readonly<{
++  market:string; role:string; family:string; environment:string
++  source:'verified'|'test'|'held'|'ambiguous'
++  previousAddress:string|null
++  registration:'absent'|'present'|'unknown'
++}>
++export type PublishedBatch = Readonly<{
++  companyId:string; planId:string; routes:readonly ReviewedRoute[]
++}>
++type Leaf = Readonly<{
++  actorId:string; receiverEdielId:string; lookupEmail:string
++  fingerprintSha256:string; validFromMs:number; validToMs:number
++}>
++type LookupResult = (
++  | {status:'logged'; count:number}
++  | {status:'held'; reason:'not_confirmed'|'no_directory_answer'|'unusable_set'|'source_changed'}
++) & {approved:false; sendAuthorized:false; registered:false}
++
++type Comparison = (
++  | {status:'held'}
++  | {status:'compared'; count:number; evidenceSha256:string}
++) & {previewOnly:true; approved:false; sendAuthorized:false}
++
++// The adapter binds a 79271 result to the original request, then projects this
++// recipient's own fresh 79271 lookup projection, actor inventory and
++// comparePublishedRecipientLookup(..., {...request, family:'PRODAT'}, {phase:'binding'}).
++// Use the server's logged search time and the same private snapshot as that
++// comparison. Map routeSha256 to wire and use projection.fingerprints. Validate
++// the leaf dates against the actual certificates before projecting their times.
++// A shared directory count is never enough to infer where a leaf belongs.
++// Use epoch milliseconds parsed on the server. No DER or PEM is needed here.
++export type Observation = Readonly<{
++  request:Query; lookup:LookupResult
++  comparisonHold?:'inventory'|'comparison'|'route_mismatch'
++  evidence?:Readonly<{
++    scope:Binding; searchedAtMs:number; checkedAtMs:number
++    directoryFingerprints:readonly string[]; leaves:readonly Leaf[]
++    comparison:Comparison
++  }>
++}>
++const labels = {
++  source:'Källfilen eller nätägarrollen för el är inte entydig.',
++  identity:'Kontrollera bolag, nätägare, väg och Ediel-id.',
++  duplicate:'Flera poster avser samma mottagare eller väg.',
++  address:'Kontrollera adressen i den publicerade filen.',
++  existing:'Granska befintlig registrering separat.',
++  pending:'Kontrollen är inte genomförd.',
++  not_confirmed:'Kataloguppslaget kunde inte bekräftas.',
++  no_directory_answer:'Ingen träff kunde styrkas. Kontrollera befintliga certifikat. Ett nytt uppslag kan behöva vänta en timme.',
++  unusable_set:'Katalogsvaret behöver granskas.',
++  source_changed:'Vägen eller dess underlag har ändrats.',
++  stale:'Sökningen behöver göras om.',
++  dates:'Kontrollera certifikatens giltighetstider.',
++  inventory:'Katalogsvaret och mottagarens egna certifikat stämmer inte överens.',
++  route_mismatch:'Certifikatposten hänvisar till en annan väg. Kontrollera aktuell PRODAT-väg.',
++  comparison:'Hela uppsättningen har inte klarat certifikatkontrollen.',
++} as const
++type Hold = keyof typeof labels
++const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
++const hash=/^[a-f0-9]{64}$/
++const testIds=new Set(['91100','91109','91999','65999','123456'])
++const addressOk=(s:string)=>s.length<=320 && /^[^\s@<>;,]+@[^\s@<>;,]+\.[^\s@<>;,]+$/.test(s) &&
++  !s.toLowerCase().endsWith('@ediel.se') && ![...s].some(c=>c.charCodeAt(0)<32 || c.charCodeAt(0)===127)
++const addressKey=(s:string)=>s.toLowerCase()
++const changed=(r:ReviewedRoute)=>r.previousAddress!==null &&
++  addressKey(r.previousAddress)!==addressKey(r.address)
++const flags={previewOnly:true,approved:false,registered:false,sendAuthorized:false} as const
++
++function classify(batch:PublishedBatch) {
++  const keys=['receiverEdielId','routeId','actorId','ownerId'] as const
++  const indices=keys.map(key=>{
++    const counts=new Map<string,number>()
++    for(const row of batch.routes) counts.set(row[key],(counts.get(row[key])??0)+1)
++    return counts
++  })
++  return batch.routes.map((row):{row:ReviewedRoute;hold:Hold|null}=>{
++    const {companyId,planId,actorId,ownerId,routeId,receiverEdielId:id}=row
++    let hold:Hold|null=null
++    if(companyId!==batch.companyId || planId!==batch.planId ||
++       ![companyId,planId,actorId,ownerId,routeId].every(v=>uuid.test(v)) ||
++       !hash.test(row.wire) || !/^[0-9]{5}$/.test(id) || testIds.has(id)) hold='identity'
++    else if(row.source!=='verified' || row.market!=='EL' || row.role!=='Netowner' ||
++        row.family!=='PRODAT' || row.environment!=='production') hold='source'
++    else if(keys.some((key,i)=>indices[i].get(row[key])!==1)) hold='duplicate'
++    else if(!addressOk(row.address) || (row.subaddress!==null &&
++            (!row.subaddress.trim() || row.subaddress!==row.subaddress.trim()))) hold='address'
++    else if(row.registration!=='absent') hold='existing'
++    return {row,hold}
++  })
++}
++
++/** Each inner array is one address in stable order. Never pass an address to
++ * 79271. Run its three-field request for EACH ID, in sequence. TR.15 alone
++ * decides whether the next ID can reuse a previous public directory answer. */
++export function planPublishedLookups(batch:PublishedBatch) {
++  const grouped=new Map<string,Query[]>()
++  for(const {row,hold} of classify(batch)) {
++    if(hold) continue
++    const key=addressKey(row.address)
++    const group=grouped.get(key)??[]
++    const {companyId,routeId,receiverEdielId}=row
++    group.push({companyId,routeId,receiverEdielId})
++    grouped.set(key,group)
++  }
++  return [...grouped.values()]
++}
++const validTime=(n:number)=>Number.isSafeInteger(n) && n>0 && n<=8_640_000_000_000_000
++
++function assess(r:ReviewedRoute, checks:readonly Observation[], now:number): Hold|null {
++  const own=checks.filter(({request:q})=>q.companyId===r.companyId &&
++    (q.receiverEdielId===r.receiverEdielId || q.routeId===r.routeId))
++  if(own.length===0) return 'pending'
++  if(own.length!==1) return 'duplicate'
++  const {request,lookup,evidence}=own[0]
++  if(request.receiverEdielId!==r.receiverEdielId || request.routeId!==r.routeId) return 'identity'
++  if(lookup.approved!==false || lookup.registered!==false || lookup.sendAuthorized!==false) return 'not_confirmed'
++  if(lookup.status==='held') {
++    switch(lookup.reason) {
++      case 'source_changed': case 'no_directory_answer': case 'unusable_set': return lookup.reason
++      default: return 'not_confirmed'
++    }
++  }
++  if(own[0].comparisonHold) return own[0].comparisonHold
++  if(lookup.status!=='logged' || !evidence) return 'inventory'
++  const {scope, searchedAtMs, checkedAtMs, directoryFingerprints:fps, leaves, comparison:c}=evidence
++  if(scope.companyId!==r.companyId || scope.planId!==r.planId || scope.routeId!==r.routeId ||
++     scope.ownerId!==r.ownerId || scope.actorId!==r.actorId || scope.receiverEdielId!==r.receiverEdielId ||
++     scope.wire!==r.wire || scope.address!==addressKey(r.address) || scope.subaddress!==r.subaddress) return 'source_changed'
++  if(![now,searchedAtMs,checkedAtMs].every(validTime) || searchedAtMs>checkedAtMs ||
++     checkedAtMs>now || now-searchedAtMs>=3_600_000) return 'stale'
++  const directory=new Set(fps)
++  if(fps.length<1 || fps.length>16 || lookup.count!==fps.length || fps.length!==leaves.length ||
++     directory.size!==fps.length || !fps.every(fp=>hash.test(fp))) return 'inventory'
++  for(const leaf of leaves) {
++    if(leaf.actorId!==scope.actorId || leaf.receiverEdielId!==scope.receiverEdielId ||
++       addressKey(leaf.lookupEmail)!==scope.address || !directory.delete(leaf.fingerprintSha256)) return 'inventory'
++    if(!validTime(leaf.validFromMs) || !validTime(leaf.validToMs) ||
++       leaf.validFromMs>checkedAtMs || leaf.validToMs<=now) return 'dates'
++  }
++  if(c.status!=='compared' || c.sendAuthorized!==false || c.approved!==false ||
++     c.previewOnly!==true || c.count!==leaves.length || !hash.test(c.evidenceSha256)) return 'comparison'
++  // A digest binds the individual company, actor and wire. A public leaf can
++  // be shared at an address but the proof of its use cannot be copied.
++  const sameProof=checks.filter(other=>other.evidence?.comparison.status==='compared' &&
++    other.evidence.comparison.evidenceSha256===c.evidenceSha256)
++  if(sameProof.length!==1) return 'comparison'
++  return null
++}
++
++/** Report only. A matching row MUST undergo the fresh server recheck in
++ * 79270. In particular this output cannot be used to call the registration RPC. */
++export function reportPublishedLookups(batch:PublishedBatch, checks:readonly Observation[], nowMs:number) {
++  const rows=classify(batch).map(({row,hold})=>{
++    const reason=hold??assess(row,checks,nowMs)
++    return {receiverEdielId:row.receiverEdielId,addressChanged:changed(row),
++      status:reason?'held' as const:'compared' as const,reason,
++      message:reason?labels[reason]:'Jämförelsen stämmer. Ingen registrering har gjorts.'}
++  })
++  const held=rows.filter(r=>r.status==='held').length
++  const status=rows.length===0?'empty' as const:held?'review' as const:'compared' as const
++  return {...flags,status,total:rows.length,held,compared:rows.length-held,rows}
++}
+diff --git a/lib/ediel/security/publishedRecipientBatchReview.ts b/lib/ediel/security/publishedRecipientBatchReview.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..18c13c020e66deaa89914a45a64a7a05732e130d
+--- /dev/null
++++ b/lib/ediel/security/publishedRecipientBatchReview.ts
+@@ -0,0 +1,60 @@
++import 'server-only'
++import { isDeepStrictEqual } from 'node:util'
++import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
++import { lookupPublishedRecipientDirectory } from './expisoftCertificateDirectory'
++import { comparePublishedRecipientLookup, type CandidateObservation } from './publishedRecipientComparison'
++import type { DirectoryObservation } from './publishedRecipientLookup'
++import { planPublishedLookups, reportPublishedLookups, type PublishedBatch, type Observation } from './publishedRecipientBatch'
++
++async function reviewer() {
++  const who=await requirePlatformAdminActionAccess()
++  if(!who.isAdmin||!who.isPlatformAdmin||!who.userId) throw Error('registry_reviewer_required')
++  return who.userId
++}
++
++const stop=(request:Observation['request']):Observation=>({request,
++  lookup:{status:'held',reason:'source_changed',approved:false,registered:false,sendAuthorized:false}})
++
++/** Server-only invocation for a batch already loaded from a single approved
++ * publication. Never pass a browser body. Only the TR.15 claim and completion
++ * are persistent. Candidate projections roll back, registration is separate. */
++export async function reviewPublishedRecipientBatch(source:PublishedBatch) {
++  const batch=structuredClone(source)
++  const actor=await reviewer()
++  const current=async()=>{
++    if(await reviewer()!==actor) throw Error('registry_reviewer_changed')
++  }
++  const checks:Observation[]=[]
++  for(const group of planPublishedLookups(batch)) {
++    for(const request of group) {
++      await current()
++      const seen:{directory?:DirectoryObservation;inventory?:CandidateObservation;failure?:Observation['comparisonHold']}={}
++      const lookup=await lookupPublishedRecipientDirectory(request,value=>{seen.directory=value})
++      await current()
++      const directory=seen.directory
++      if(lookup.status!=='logged'||!directory) {
++        checks.push({request,lookup})
++        continue
++      }
++      const comparison=await comparePublishedRecipientLookup(actor,{...request,family:'PRODAT'},{phase:'binding'},
++        value=>{seen.inventory=value},reason=>{seen.failure=reason})
++      const inventory=seen.inventory
++      if(!inventory||comparison.status!=='compared') {
++        checks.push({request,lookup,comparisonHold:seen.failure??'comparison'})
++        continue
++      }
++      if(!isDeepStrictEqual(directory.scope,inventory.scope)) {
++        checks.push(stop(request))
++        continue
++      }
++      checks.push({request,lookup,evidence:{
++        scope:inventory.scope,leaves:inventory.leaves,comparison,checkedAtMs:Date.now(),
++        searchedAtMs:directory.searchedAtMs,directoryFingerprints:directory.directoryFingerprints,
++      }})
++    }
++  }
++  await current()
++  // Do not return actor IDs, actual addresses, fingerprints, PEM, claim IDs
++  // or evidence hashes. Registration must always repeat the source checks.
++  return reportPublishedLookups(batch,checks,Date.now())
++}
+diff --git a/lib/ediel/security/publishedRecipientComparison.ts b/lib/ediel/security/publishedRecipientComparison.ts
+index df35a840560c81530962556f2a6f2b8359640792..b218263d102d56a335b3ffcd7fc4cf738edea175 100644
+--- a/lib/ediel/security/publishedRecipientComparison.ts
++++ b/lib/ediel/security/publishedRecipientComparison.ts
+@@ -1,4 +1,5 @@
+ import 'server-only'
++import { X509Certificate } from 'node:crypto'
+ import { isDeepStrictEqual } from 'node:util'
+ import { z } from 'zod'
+ import { supabaseService } from '@/lib/supabase/service'
+@@ -21,6 +22,21 @@ const candidate = z.strictObject({
+   }),
+   snapshot:publishedRecipientSnapshot,
+ })
++const paired=candidate.extend({
++  projection:candidate.shape.projection.extend({
++    method:z.literal('lookup-v1'),
++    metadataRepairs:z.array(uuid).max(16).refine(ids=>new Set(ids).size===ids.length),
++  }),
++})
++
++
++import type { DirectoryObservation } from './publishedRecipientLookup'
++import type { Observation } from './publishedRecipientBatch'
++type CandidateFailure=(reason:NonNullable<Observation['comparisonHold']>)=>void
++export type CandidateObservation={
++  scope:DirectoryObservation['scope']
++  leaves:NonNullable<Observation['evidence']>['leaves']
++}
+ 
+ type Query = z.infer<typeof selection>
+ type Purpose = z.infer<typeof phase>
+@@ -39,8 +55,16 @@ export function comparePublishedRecipientCandidates(actorUserId:string, selected
+   return compare(actorUserId,selected,use,true)
+ }
+ 
++/** Published TR.15 lookup, including an atomic dry run of a strictly
++ * missing inventory address. No metadata or certificate is written here. */
++export function comparePublishedRecipientLookup(actorUserId:string, selected:Query, use:Purpose,
++  observe?:(snapshot:CandidateObservation)=>void,failed?:CandidateFailure) {
++  return compare(actorUserId,selected,use,'lookup',observe,failed)
++}
++
+ async function compare(
+-  actorUserId: string, selected: Query, use: Purpose, projection: boolean,
++  actorUserId: string, selected: Query, use: Purpose, projection: boolean|'lookup',
++  observe?:(snapshot:CandidateObservation)=>void,failed?:CandidateFailure,
+ ) {
+   try {
+     const actor = uuid.parse(actorUserId)
+@@ -52,14 +76,20 @@ async function compare(
+         p_actor_user_id: actor, p_company_id: companyId, p_route_id: routeId, p_receiver: receiverEdielId,
+         p_family: family, p_snapshot: snapshot, p_expected: expected,
+       }
+-      const { data, error } = projection
+-        ? await supabaseService.rpc('ediel_registry_recipient_candidates_v1',args)
++      const { data, error } = projection==='lookup'
++        ? await supabaseService.rpc('ediel_registry_recipient_lookup_projection_v1',args)
++        : projection ? await supabaseService.rpc('ediel_registry_recipient_candidates_v1',args)
+         : await supabaseService.rpc('ediel_registry_recipient_comparison_v1',args)
+-      if (error || !data) throw Error()
++      if (error || !data) {
++        if (error?.code==='GX273') failed?.('route_mismatch')
++        else if (error?.code==='GX274'||(!error && snapshot===null)) failed?.('inventory')
++        throw Error()
++      }
+       return data
+     }
+     const raw = await read(null,null)
+-    const preview = projection ? candidate.parse(raw) : null
++    const format = projection==='lookup' ? paired : candidate
++    const preview = projection ? format.parse(raw) : null
+     const first = preview?.snapshot ?? publishedRecipientSnapshot.parse(raw)
+     if (preview && !isDeepStrictEqual(preview.projection.fingerprints,first.binding.recipients.map(r=>r.fingerprintSha256))) return stopped
+     const { scope } = first
+@@ -68,13 +98,13 @@ async function compare(
+     // Keep this snapshot private and ephemeral. A second read and atomic SQL
+     // comparison run after all leaf, issuer and signed-list checks have passed.
+     let reads = 0
+-    return await comparePublishedRecipients({
++    const result=await comparePublishedRecipients({
+       async readCurrent(asked) {
+         if (!isDeepStrictEqual(asked,scope) || reads>=2) throw Error()
+         if (++reads===1) return first
+         const fresh = await read(null,null)
+         if (!preview) return fresh
+-        const repeated = candidate.parse(fresh)
++        const repeated = format.parse(fresh)
+         if (!isDeepStrictEqual(repeated.projection,preview.projection)) throw Error()
+         return repeated.snapshot
+       },
+@@ -83,6 +113,19 @@ async function compare(
+         return read(preview ?? first,expected)
+       },
+     }, scope, purpose, preview?.projection)
++    if(projection==='lookup' && preview && result.status==='compared') {
++      const {receiverEdielId,routeId,companyId,ownerId,planId,routeSha256:wire,address,subaddress}=scope
++      const {actorId,recipients}=first.binding
++      const leaves=recipients.map(row=>{
++        const leaf=new X509Certificate(row.publicCertificatePem)
++        const validFromMs=Date.parse(leaf.validFrom),validToMs=Date.parse(leaf.validTo)
++        if(row.rowProof[2]!==scope.address ||
++          !isDeepStrictEqual(row.rowProof.slice(5),[validFromMs/1000,validToMs/1000,validFromMs/1000,validToMs/1000])) throw Error()
++        return {actorId,receiverEdielId,lookupEmail:row.rowProof[2],validFromMs,validToMs,fingerprintSha256:row.fingerprintSha256}
++      })
++      observe?.({scope:{receiverEdielId,routeId,companyId,ownerId,planId,actorId,wire,address,subaddress,roots:first.roots},leaves})
++    }
++    return result
+   } catch {
+     return stopped
+   }
+diff --git a/lib/ediel/security/publishedRecipientEvidence.ts b/lib/ediel/security/publishedRecipientEvidence.ts
+index 1af62a4f1542edb37b7c993f8ba09e7a60d51e7e..d0c3b395fa0b5b284d869714926f135d7c68ae10 100644
+--- a/lib/ediel/security/publishedRecipientEvidence.ts
++++ b/lib/ediel/security/publishedRecipientEvidence.ts
+@@ -55,6 +55,8 @@ type Evidence = Pick<Scope, 'companyId'|'ownerId'|'planId'|'routeId'|'environmen
+ // the same locks. Compare in a fresh transaction by calling 79260 with the
+ // original scope (including family, address and subaddress) and p_expected.
+ export type PublishedEvidencePort = {
++  // Internal use only after the final scope and time checks. Never returned to the browser.
++  collectVerifiedLists?(lists:Array<Decision & {crlPem:string;crlSha256:string}>):void
+   readCurrent(scope:Readonly<Scope>):Promise<unknown>
+   compareCurrent(scope:Readonly<Scope>, expected:Evidence):Promise<unknown>
+ }
+@@ -155,6 +157,7 @@ export async function comparePublishedRecipients(
+     const now=Date.now()
+     if (certificates.some((c,i)=>!current(c,now) || !rowCurrent(recipients[i],now)) ||
+         issuers.some(i=>!current(i.ca,now) || !(i.from<=now && now<i.to))) return held
++    port.collectVerifiedLists?.(issuers.map(({decision,crlPem,crlSha256})=>({...decision,crlPem,crlSha256})))
+     return {...flags,status:'compared',evidenceSha256:proof,count:leaves.length} as const
+   } catch {
+     return held
+diff --git a/lib/ediel/security/publishedRecipientLookup.ts b/lib/ediel/security/publishedRecipientLookup.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..dc94d9efbb43e6f4d27f91555f0d098dfeb5507a
+--- /dev/null
++++ b/lib/ediel/security/publishedRecipientLookup.ts
+@@ -0,0 +1,89 @@
++import 'server-only'
++import { createHash, X509Certificate } from 'node:crypto'
++import { isDeepStrictEqual } from 'node:util'
++import { z } from 'zod'
++import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
++import { supabaseService } from '@/lib/supabase/service'
++
++const uuid=z.string().uuid()
++const digest=z.string().regex(/^[a-f0-9]{64}$/)
++const input=z.strictObject({
++  companyId:uuid,routeId:uuid,receiverEdielId:z.string().regex(/^[0-9]{5}$/)
++    .refine(id=>!['91100','91109','91999','65999'].includes(id)),
++})
++export type PublishedLookupInput=z.infer<typeof input>
++const scope=input.extend({
++  actorId:uuid,ownerId:uuid,planId:uuid,wire:digest,
++  address:z.string().email().max(320).refine(v=>v===v.toLowerCase()),subaddress:z.string().min(1).nullable(),
++  roots:z.array(z.strictObject({decisionId:uuid,version:z.enum(['v2','v3']),rootSha256:digest})).min(1).max(2),
++})
++const logged=z.strictObject({
++  searchId:uuid,searchedAt:z.iso.datetime({offset:true}),result:z.enum(['found','not_found','failed','pending']),
++  certificates:z.array(z.string().min(1).max(1048576)).max(16),
++})
++const grant=z.discriminatedUnion('search',[
++  z.strictObject({search:z.literal(true),searchId:uuid}),logged.extend({search:z.literal(false)}),
++])
++const opened=z.strictObject({scope,answer:grant})
++const confirmed=z.strictObject({scope,answer:logged})
++export type DirectoryObservation={
++  scope:z.infer<typeof scope>
++  searchedAtMs:number
++  directoryFingerprints:string[]
++}
++const flags={approved:false,sendAuthorized:false,registered:false} as const
++const hold=(reason:'not_confirmed'|'no_directory_answer'|'unusable_set'|'source_changed')=>
++  ({...flags,status:'held',reason} as const)
++
++/** Trusted directory adapter only. The address and permission to search
++ * originate in one transaction on the published route. No leaf is stored
++ * outside the existing TR.15 search log, or returned to the caller. */
++export async function runPublishedRecipientLookup(selected:PublishedLookupInput,
++  consume:(address:string,claim:z.infer<typeof grant>)=>Promise<Buffer[]>,
++  observe?:(record:DirectoryObservation)=>void) {
++  try {
++    const {companyId,routeId,receiverEdielId}=input.parse(selected)
++    const guard=async()=>{
++      const ctx=await requirePlatformAdminActionAccess()
++      if(!ctx.isAdmin||!ctx.isPlatformAdmin) throw Error()
++      return uuid.parse(ctx.userId)
++    }
++    const actor=await guard()
++    const lookup=async (existing:string|null)=>{
++      const {data,error}=await supabaseService.rpc('ediel_registry_recipient_lookup_v1',{
++        p_actor_user_id:actor,p_company_id:companyId,p_route_id:routeId,p_receiver:receiverEdielId,p_existing:existing,
++      })
++      if(error) throw Error()
++      return data
++    }
++    const first=opened.parse(await lookup(null))
++    const {scope,answer}=first
++    if(scope.companyId!==companyId||scope.routeId!==routeId||scope.receiverEdielId!==receiverEdielId||
++       new Set(scope.roots.map(r=>r.version)).size!==scope.roots.length||
++       new Set(scope.roots.map(r=>r.rootSha256)).size!==scope.roots.length) return hold('source_changed')
++    const raw=await consume(scope.address,answer)
++    if(await guard()!==actor) return hold('source_changed')
++    const last=confirmed.parse(await lookup(answer.searchId))
++    if(!isDeepStrictEqual(last.scope,scope)||last.answer.searchId!==answer.searchId||
++      !isDeepStrictEqual(last.answer.certificates,raw.map(b=>b.toString('base64')))) return hold('source_changed')
++    // A negative public result can never authorize plaintext or prove there
++    // are no certificates elsewhere in the actor or recipient inventories.
++    if(last.answer.result==='not_found'&&raw.length===0) return hold('no_directory_answer')
++    if(last.answer.result!=='found'||!raw.length||new Set(last.answer.certificates).size!==raw.length) return hold('unusable_set')
++    for(const der of raw) {
++      const cert=new X509Certificate(der)
++      if(!cert.raw.equals(der)||cert.ca||!cert.checkEmail(scope.address,{subject:'always'})) return hold('unusable_set')
++    }
++    // Candidate evidence still requires 79269, all exact actor rows and
++    // successful PKIX. A search result is never itself an identity binding.
++    const searchedAtMs=Date.parse(last.answer.searchedAt)
++    const age=Date.now()-searchedAtMs
++    if(!Number.isFinite(age)||age<0||age>=3600000) return hold('source_changed')
++    observe?.({scope,searchedAtMs,directoryFingerprints:raw.map(b=>createHash('sha256').update(b).digest('hex'))})
++    return {...flags,status:'logged',count:raw.length} as const
++  } catch(error) {
++    if(error instanceof Error && error.message==='registry_directory_no_confirmed_answer') return hold('no_directory_answer')
++    if(error instanceof Error && error.message==='registry_directory_unusable_set') return hold('unusable_set')
++    return hold('not_confirmed')
++  }
++}
+diff --git a/lib/ediel/security/publishedRecipientRegistration.ts b/lib/ediel/security/publishedRecipientRegistration.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..0377a3501e46d2351c82e9ed110843ca6f339b73
+--- /dev/null
++++ b/lib/ediel/security/publishedRecipientRegistration.ts
+@@ -0,0 +1,123 @@
++import 'server-only'
++import { X509Certificate } from 'node:crypto'
++import { isDeepStrictEqual } from 'node:util'
++import { z } from 'zod'
++import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
++import { supabaseService } from '@/lib/supabase/service'
++import { comparePublishedRecipients, publishedRecipientSnapshot, type PublishedEvidencePort } from './publishedRecipientEvidence'
++
++const uuid=z.string().uuid()
++const digest=z.string().regex(/^[0-9a-f]{64}$/)
++const selected=z.strictObject({
++  companyId:uuid,routeId:uuid,receiverEdielId:z.string().regex(/^[0-9]{5}$/)
++    .refine(v=>!['91100','91109','91999','65999'].includes(v)),
++  expectedSha256:digest,
++})
++const candidate=z.strictObject({
++  projection:z.strictObject({searchId:uuid,fingerprints:z.array(digest).min(1).max(16)}),
++  snapshot:publishedRecipientSnapshot,
++})
++const paired=candidate.extend({
++  projection:candidate.shape.projection.extend({
++    method:z.literal('lookup-v1'),
++    metadataRepairs:z.array(uuid).max(16).refine(ids=>new Set(ids).size===ids.length),
++  }),
++})
++
++const receipt=z.strictObject({
++  registrationId:uuid,recordedAt:z.iso.datetime({offset:true}),count:z.number().int().min(1).max(16),
++  evidenceSha256:digest,sendAuthorized:z.literal(false),approved:z.literal(false),
++})
++const held={status:'held',sendAuthorized:false,approved:false} as const
++
++/** Internal second pass on an already reviewed server-side dry run. No
++ * request handler or scheduled task is enabled. The result is a historical
++ * receipt, never live authorization to use any registered certificate. */
++export async function registerPublishedRecipientCandidates(input:z.infer<typeof selected>) {
++  return register(input,false)
++}
++
++/** The lookup variant only commits missing inventory metadata if the exact
++ * registration succeeds in the same transaction. */
++export async function registerPublishedRecipientLookup(input:z.infer<typeof selected>) {
++  return register(input,true)
++}
++
++async function register(input:z.infer<typeof selected>,lookup:boolean) {
++  const projectionRpc=lookup?'ediel_registry_recipient_lookup_projection_v1':'ediel_registry_recipient_candidates_v1'
++  const registerRpc=lookup?'ediel_register_recipient_lookup_v1':'ediel_register_recipient_candidates_v1'
++  try {
++    const {companyId,routeId,receiverEdielId,expectedSha256}=selected.parse(input)
++    const guard=async()=>{
++      const ctx=await requirePlatformAdminActionAccess()
++      if (!ctx.isPlatformAdmin || !ctx.isAdmin) throw Error()
++      return uuid.parse(ctx.userId)
++    }
++    const actor=await guard()
++    const common={p_actor_user_id:actor,p_company_id:companyId,p_route_id:routeId,p_receiver:receiverEdielId}
++    const record=async (verified:unknown)=>{
++      const {data,error}=await supabaseService.rpc(registerRpc,{
++        ...common,p_evidence_sha256:expectedSha256,p_verified:verified,
++      })
++      if(error) throw Error()
++      if(data===null && verified===null) return null
++      const result=receipt.parse(data)
++      if(result.evidenceSha256!==expectedSha256) throw Error()
++      return {...result,status:'recorded'} as const
++    }
++    const prior=await record(null)
++    if(prior) return prior
++    const fetchCandidate=async()=>{
++      const {data,error}=await supabaseService.rpc(projectionRpc,{
++        ...common,p_family:'PRODAT',p_snapshot:null,p_expected:null,
++      })
++      if(error) throw Error()
++      return (lookup?paired:candidate).parse(data)
++    }
++    const first=await fetchCandidate()
++    const {scope,binding}=first.snapshot
++    if(scope.companyId!==companyId || scope.routeId!==routeId || scope.family!=='PRODAT' ||
++       scope.receiverEdielId!==receiverEdielId ||
++       !isDeepStrictEqual(first.projection.fingerprints,binding.recipients.map(r=>r.fingerprintSha256))) return held
++    // A cached end date later than the real certificate must never be
++    // persisted, even when both happen to be valid at the time of preview.
++    for(const entry of binding.recipients) {
++      const cert=new X509Certificate(entry.publicCertificatePem)
++      const from=Date.parse(cert.validFrom)/1000, to=Date.parse(cert.validTo)/1000
++      if(!isDeepStrictEqual(entry.rowProof.slice(5),[from,to,from,to])) return held
++    }
++    let reads=0
++    const proof:{
++      expected?:Parameters<PublishedEvidencePort['compareCurrent']>[1]
++      lists?:Parameters<NonNullable<PublishedEvidencePort['collectVerifiedLists']>>[0]
++    }={}
++    const started=Date.now()
++    const result=await comparePublishedRecipients({
++      async readCurrent(asked) {
++        if(++reads>2 || !isDeepStrictEqual(asked,scope)) throw Error()
++        if(reads===2 && !isDeepStrictEqual(first,await fetchCandidate())) throw Error()
++        return first.snapshot
++      },
++      async compareCurrent(asked,expected) {
++        if(reads!==2 || proof.expected || !isDeepStrictEqual(asked,scope)) throw Error()
++        const {data,error}=await supabaseService.rpc(projectionRpc,{
++          ...common,p_family:'PRODAT',p_snapshot:first,p_expected:expected,
++        })
++        if(error) throw Error()
++        proof.expected=structuredClone(expected)
++        return data
++      },
++      collectVerifiedLists(lists) { proof.lists=structuredClone(lists) },
++    },scope,{phase:'recheck',expectedSha256},first.projection)
++    if(result.status!=='compared' || result.evidenceSha256!==expectedSha256 ||
++      !proof.expected || !proof.lists || proof.lists.length!==first.snapshot.roots.length ||
++      proof.expected.leaves.length!==result.count || await guard()!==actor) return held
++    const now=Date.now()
++    if(now<started || now-started>=60_000) return held
++    return (await record({candidate:first,expected:proof.expected,lists:proof.lists,
++      verifiedAt:new Date(now).toISOString(),evidenceSha256:result.evidenceSha256})) ?? held
++  } catch {
++    // A lost response must be retried only against the same receipt key.
++    return held
++  }
++}
+diff --git a/scripts/migration-history-manifest.additions.json b/scripts/migration-history-manifest.additions.json
+index 2b1e60a36deb683ee74825f382176f835b164713..b95beed6e813fa6bf3610276577c7c7cf078ba74 100644
+--- a/scripts/migration-history-manifest.additions.json
++++ b/scripts/migration-history-manifest.additions.json
+@@ -1033,6 +1033,10 @@
+     "20270120679266_registry_combined_effects.sql": "a4580f2e9d0b05dfbd1e1ddd9857b5038d49299467aab29e4e63fa2123752231",
+     "20270120679267_registry_review_actions.sql": "6b04761d198088fea8c0ace4d3a89e417210bea83018f8698fc88ce0173c3283",
+     "20270120679268_registry_recipient_comparison.sql": "2038449da325aad2d2d47310cb8dd681b3c5ce122ec9edec9c53b12cfbbcd9b9",
+-    "20270120679269_registry_recipient_candidates.sql": "14f01e759be62ec38453907f39cd9ed1c6a2f5c22377ea5368a5e9007f10a35f"
++    "20270120679269_registry_recipient_candidates.sql": "14f01e759be62ec38453907f39cd9ed1c6a2f5c22377ea5368a5e9007f10a35f",
++    "20270120679270_registry_recipient_registration.sql": "79fde9ececb71d6fe2d1c2cce3d024b8136520664381f82163a47f81e510b058",
++    "20270120679271_registry_recipient_lookup.sql": "20459dec4cb3f0b79738f1ea20fb996291c1e5d7d686b029051e2ecb84f4220e",
++    "20270120679272_registry_recipient_lookup_binding.sql": "b2955550d3250b23feb7955ee1f148e2347cb3604f7b05320a1059daf215be4f",
++    "20270120679273_actor_certificate_date_refresh.sql": "2a1e53023a10e5826e51eb8ca35588dd25c62a9f84d0ffa5e7a1c789c515e10d"
+   }
+ }
+diff --git a/supabase/migrations/20270120679270_registry_recipient_registration.sql b/supabase/migrations/20270120679270_registry_recipient_registration.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..142ebd28fe3aba489fc07cf9901fc9e8fac4a1d7
+--- /dev/null
++++ b/supabase/migrations/20270120679270_registry_recipient_registration.sql
+@@ -0,0 +1,299 @@
++-- Registrera en tidigare saknad hel uppsättning. Ingen routning, inget
++-- bolagsgodkännande och inget nytt tillitsbeslut. Återkallade och avvikande
++-- rader får aldrig repareras av denna funktion.
++BEGIN;
++SET LOCAL lock_timeout='5s';
++SET LOCAL check_function_bodies=on;
++
++CREATE TABLE gridex_certificate_trust.registry_recipient_registrations (
++ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
++ receiver_ediel_id text NOT NULL CHECK(receiver_ediel_id ~ '^[0-9]{5}$'),
++ actor_id uuid NOT NULL, company_id uuid NOT NULL, route_id uuid NOT NULL, plan_id uuid NOT NULL,
++ registered_by uuid NOT NULL, recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
++ checked_at timestamptz NOT NULL, evidence_sha256 text NOT NULL UNIQUE CHECK(evidence_sha256 ~ '^[0-9a-f]{64}$'),
++ source_sha256 text NOT NULL CHECK(source_sha256 ~ '^[0-9a-f]{64}$'),
++ wire_sha256 text NOT NULL CHECK(wire_sha256 ~ '^[0-9a-f]{64}$'),
++ search_id uuid NOT NULL, file_decision_id uuid NOT NULL,
++ leaves jsonb NOT NULL CHECK(jsonb_typeof(leaves)='array' AND jsonb_array_length(leaves) BETWEEN 1 AND 16),
++ lists jsonb NOT NULL CHECK(jsonb_typeof(lists)='array' AND jsonb_array_length(lists) BETWEEN 1 AND 2),
++ binding_sha256 text NOT NULL CHECK(binding_sha256 ~ '^[0-9a-f]{64}$'),
++ CHECK(isfinite(checked_at) AND checked_at<=recorded_at AND checked_at>recorded_at-interval '60 seconds')
++);
++ALTER TABLE gridex_certificate_trust.registry_recipient_registrations ENABLE ROW LEVEL SECURITY;
++ALTER TABLE gridex_certificate_trust.registry_recipient_registrations FORCE ROW LEVEL SECURITY;
++REVOKE ALL ON TABLE gridex_certificate_trust.registry_recipient_registrations FROM PUBLIC,anon,authenticated,service_role;
++CREATE TRIGGER immutable_registration BEFORE UPDATE OR DELETE OR TRUNCATE
++ ON gridex_certificate_trust.registry_recipient_registrations
++ FOR EACH STATEMENT EXECUTE FUNCTION gridex_certificate_trust.immutable_v1();
++DO $guard$
++BEGIN
++ IF EXISTS(SELECT FROM pg_publication_tables WHERE schemaname='gridex_certificate_trust'
++           AND tablename='registry_recipient_registrations')
++ THEN RAISE EXCEPTION 'ca_registration_private_storage_required'; END IF;
++END $guard$;
++
++-- Infoga i den ännu opublicerade 79270 efter kvittotabellen.
++-- 79270 tar SHARE ROW EXCLUSIVE på ediel_certificates före slutkontrollen.
++-- Nuvarande katalogskrivare gör först SELECT och därefter INSERT i en annan
++-- transaktion med ett annat primärnyckel-id. Påbörjas INSERT först, ser
++-- 79270 antingen den nya raden eller en låskonflikt. Börjar 79270 först
++-- väntar INSERT med sitt ROW EXCLUSIVE-lås tills 79270 avslutats. VOLATILE
++-- och read committed gör att nedanstående kontroll då ser det nya kvittot.
++-- Ingen tillit, sammanslagning eller ändring av någon befintlig rad.
++CREATE FUNCTION gridex_certificate_trust.guard_registered_recipient_insert_v1()
++RETURNS trigger LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
++DECLARE
++ fp text;
++BEGIN
++ IF TG_OP<>'INSERT' OR TG_RELID<>'public.ediel_certificates'::regclass
++ THEN RAISE EXCEPTION 'ca_registration_trigger_scope_required'; END IF;
++ IF current_setting('transaction_isolation') NOT IN ('read committed','read uncommitted')
++ THEN RAISE EXCEPTION 'ca_registration_new_snapshot_required'; END IF;
++ fp:=gridex_certificate_trust.certificate_fingerprint_v1(NEW::public.ediel_certificates);
++ IF EXISTS(
++   SELECT FROM public.ediel_certificates c
++   JOIN gridex_certificate_trust.registry_recipient_registrations r
++     ON r.receiver_ediel_id=c.owner_ediel_id
++     AND r.leaves @> jsonb_build_array(jsonb_build_object('id',c.id,'fingerprintSha256',fp))
++   WHERE c.company_id IS NULL AND c.scope='platform_shared' AND c.environment='production'
++     AND c.usage='outbound_recipient' AND c.purpose='encryption' AND c.source='expisoft_ldap'
++     AND c.message_family='PRODAT' AND c.message_type='PRODAT' AND c.certificate_type='smime'
++     AND c.owner_ediel_id=NEW.owner_ediel_id AND c.owner_party_id IS NULL
++     AND nullif(c.owner_subaddress,'') IS NOT DISTINCT FROM nullif(NEW.owner_subaddress,'')
++     AND c.id<>NEW.id
++ ) THEN
++   -- Räkna aldrig ett stoppat nyförsök som en lyckad registrering.
++   RAISE EXCEPTION 'ca_registration_shared_recipient_exists' USING ERRCODE='GX270';
++ END IF;
++ RETURN NEW;
++END $$;
++REVOKE ALL ON FUNCTION gridex_certificate_trust.guard_registered_recipient_insert_v1()
++ FROM PUBLIC,anon,authenticated,service_role;
++
++CREATE TRIGGER registry_recipient_insert_guard BEFORE INSERT ON public.ediel_certificates
++ FOR EACH ROW WHEN (
++   NEW.company_id IS NULL AND NEW.scope='platform_shared' AND NEW.environment='production'
++   AND NEW.usage='outbound_recipient' AND NEW.purpose='encryption' AND NEW.source='expisoft_ldap'
++   AND NEW.message_family='PRODAT' AND NEW.message_type='PRODAT' AND NEW.certificate_type='smime'
++   AND NEW.owner_ediel_id ~ '^[0-9]{5}$' AND NEW.owner_party_id IS NULL
++   AND NOT NEW.is_private_material_available AND NOT NEW.has_private_material
++ )
++ EXECUTE FUNCTION gridex_certificate_trust.guard_registered_recipient_insert_v1();
++
++-- Servern har verifierat listornas signaturer och samtliga blad mot
++-- samma rötter och listor. Verifiera här även att tider och utfärdare
++-- kommer från just dessa registrerade rot- och spärrlisteoriginal.
++CREATE FUNCTION gridex_certificate_trust.registration_list_end_v1(
++ p_item jsonb,p_checked_at timestamptz
++) RETURNS timestamptz LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog SET timezone='UTC' AS $$
++DECLARE
++ ca gridex_certificate_trust.ca_root_decisions%ROWTYPE;
++ pem text:=p_item->>'crlPem'; head record; start_at timestamptz;
++ pos integer:=0; h int[]; tag integer; issuer bytea;
++BEGIN
++ IF (jsonb_typeof(p_item)='object' AND p_item-ARRAY['decisionId','version','rootSha256','crlPem','crlSha256']='{}'::jsonb
++     AND jsonb_typeof(p_item->'crlPem')='string'
++     AND gridex_certificate_trust.platform_public_pem_v1(pem,true)
++     AND p_item->>'crlSha256'=encode(sha256(decode(split_part(split_part(pem,
++         '-----BEGIN X509 CRL-----',2),'-----END',1),'base64')),'hex'))
++ IS NOT TRUE THEN RETURN NULL; END IF;
++ SELECT * INTO STRICT ca FROM gridex_certificate_trust.ca_root_decisions d
++ WHERE d.id::text=p_item->>'decisionId' AND d.version=p_item->>'version'
++   AND d.root_sha256=p_item->>'rootSha256' AND d.environment='production'
++   AND d.approved_at<=p_checked_at AND d.valid_from<=p_checked_at AND d.valid_to>clock_timestamp()
++   AND d.root_sha256=encode(sha256(d.root_der),'hex')
++   AND gridex_certificate_trust.ca_root_fields_v1(d.root_der,d.valid_from,d.valid_to,d.version)
++   AND NOT EXISTS(SELECT FROM gridex_certificate_trust.ca_root_revocations x WHERE x.decision_id=d.id);
++ SELECT * INTO STRICT head FROM gridex_certificate_trust.crl_head_v1(pem);
++ start_at:=gridex_certificate_trust.platform_crl_start_v1(pem);
++ -- Samma namnfält som ca_root_fields_v1 validerar på den självsignerade roten.
++ FOR i IN 1..2 LOOP
++   h:=gridex_certificate_trust.der_header_v1(ca.root_der,pos);
++   IF h[1] IS DISTINCT FROM 48 THEN RETURN NULL; END IF;
++   pos:=pos+h[2];
++ END LOOP;
++ FOREACH tag IN ARRAY ARRAY[160,2,48,48] LOOP
++   h:=gridex_certificate_trust.der_header_v1(ca.root_der,pos);
++   IF h[1] IS DISTINCT FROM tag THEN RETURN NULL; END IF;
++   issuer:=substring(ca.root_der FROM pos+1 FOR h[2]+h[3]);
++   pos:=pos+h[2]+h[3];
++ END LOOP;
++ IF (issuer=head.issuer AND start_at>=ca.valid_from AND start_at<=p_checked_at
++   AND head.next_update>clock_timestamp() AND head.next_update<=ca.valid_to) IS NOT TRUE THEN RETURN NULL; END IF;
++ RETURN head.next_update;
++EXCEPTION WHEN no_data_found OR too_many_rows OR data_exception THEN RETURN NULL;
++END $$;
++REVOKE ALL ON FUNCTION gridex_certificate_trust.registration_list_end_v1(jsonb,timestamptz)
++ FROM PUBLIC,anon,authenticated,service_role;
++
++-- Samma låsta inventeringskontroll före båda sorternas registrering.
++-- Det enda undantaget under förhandsvisningen är en helt saknad
++-- lookupEmail. Efter komplettering gäller exakt samma krav på alla blad.
++CREATE FUNCTION gridex_certificate_trust.require_registration_inventory_v1(
++ p_actor_id uuid,p_receiver text,p_route_id uuid,p_address text,p_allow_missing boolean
++) RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$
++DECLARE c record; checked_at timestamptz;
++BEGIN
++ IF (p_actor_id IS NOT NULL AND p_receiver ~ '^[0-9]{5}$' AND p_route_id IS NOT NULL
++    AND p_address=lower(btrim(p_address)) AND p_address<>'' AND p_allow_missing IS NOT NULL)
++ IS NOT TRUE THEN RAISE EXCEPTION 'directory_actor_scope_required'; END IF;
++ LOCK TABLE public.platform_actor_certificates IN SHARE MODE NOWAIT;
++ checked_at:=clock_timestamp();
++ FOR c IN SELECT actor_id,ediel_id,metadata FROM public.platform_actor_certificates
++   WHERE (actor_id=p_actor_id OR ediel_id=p_receiver)
++     AND environment='production' AND purpose='encryption'
++     AND (valid_from IS NULL OR valid_from<=checked_at) AND (valid_to IS NULL OR valid_to>checked_at)
++ LOOP
++   IF (c.actor_id=p_actor_id AND c.ediel_id=p_receiver
++       AND jsonb_typeof(c.metadata)='object'
++       AND coalesce(c.metadata->>'ownerEdielId',p_receiver)=p_receiver
++       AND coalesce(c.metadata->>'owner_ediel_id',p_receiver)=p_receiver
++       AND coalesce(lower(c.metadata->>'lookupMail'),p_address)=p_address
++       AND ((p_allow_missing AND NOT c.metadata ? 'lookupEmail') OR lower(c.metadata->>'lookupEmail')=p_address)
++       AND NOT EXISTS(SELECT FROM unnest(ARRAY[c.metadata->>'crlStatus',c.metadata->>'crl_status']) state
++          WHERE lower(btrim(state)) IN ('revoked','invalid','suspended','inactive','validation_failed',
++            'archived','deleted','mismatch','not_yet_valid')))
++   IS NOT TRUE THEN RAISE EXCEPTION 'directory_actor_evidence_conflict' USING ERRCODE='GX274'; END IF;
++   IF coalesce(c.metadata->>'routeId',p_route_id::text)<>p_route_id::text
++   THEN RAISE EXCEPTION 'directory_actor_route_changed' USING ERRCODE='GX273'; END IF;
++ END LOOP;
++END $$;
++REVOKE ALL ON FUNCTION gridex_certificate_trust.require_registration_inventory_v1(uuid,text,uuid,text,boolean)
++ FROM PUBLIC,anon,authenticated,service_role;
++
++-- Endast den betrodda servern får lämna resultatet av en ny PKIX-körning.
++-- Ett null-underlag kan bara läsa kvittot för exakt samma tidigare körning.
++CREATE FUNCTION public.ediel_register_recipient_candidates_v1(
++ p_actor_user_id uuid,p_company_id uuid,p_route_id uuid,p_receiver text,p_evidence_sha256 text,p_verified jsonb
++) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET timezone='UTC' SET lock_timeout='2s' AS $$
++DECLARE
++ receipt gridex_certificate_trust.registry_recipient_registrations%ROWTYPE;
++ candidate jsonb:=p_verified->'candidate'; trusted jsonb:=p_verified->'expected';
++ lists jsonb:=p_verified->'lists'; capture jsonb:=candidate->'snapshot'; scope jsonb:=capture->'scope';
++ binding jsonb:=capture->'binding'; checked_at timestamptz; expires timestamptz;
++ result jsonb; reg uuid; n integer;
++ compared constant jsonb:='{"previewOnly":true,"sendAuthorized":false,"approved":false,"comparison":"matches"}';
++BEGIN
++ PERFORM gridex_certificate_trust.lock_ca_root_v1(p_actor_user_id);
++ IF (p_company_id IS NOT NULL AND p_route_id IS NOT NULL AND p_receiver ~ '^[0-9]{5}$'
++     AND p_receiver NOT IN ('91100','91109','91999','65999')
++     AND p_evidence_sha256 ~ '^[0-9a-f]{64}$') IS NOT TRUE
++ THEN RAISE EXCEPTION 'ca_registration_scope_required'; END IF;
++ SELECT * INTO receipt FROM gridex_certificate_trust.registry_recipient_registrations t
++ WHERE t.evidence_sha256=p_evidence_sha256 AND t.company_id=p_company_id AND t.route_id=p_route_id
++    AND t.receiver_ediel_id=p_receiver AND t.registered_by=p_actor_user_id;
++ IF NOT FOUND THEN
++    IF p_verified IS NULL THEN RETURN NULL; END IF;
++    checked_at:=(p_verified->>'verifiedAt')::timestamptz;
++    IF (current_setting('transaction_isolation')='read committed'
++      AND jsonb_typeof(p_verified)='object' AND octet_length(p_verified::text)<=54525952
++      AND p_verified-ARRAY['verifiedAt','candidate','expected','lists','evidenceSha256']='{}'::jsonb
++      AND p_verified->>'evidenceSha256'=p_evidence_sha256
++      AND isfinite(checked_at) AND checked_at BETWEEN clock_timestamp()-interval '60 seconds' AND clock_timestamp()
++      AND jsonb_typeof(lists)='array' AND jsonb_array_length(lists) BETWEEN 1 AND 2
++      AND scope->>'routeId'=p_route_id::text AND scope->>'companyId'=p_company_id::text
++      AND scope->>'receiverEdielId'=p_receiver AND scope->>'environment'='production'
++      AND scope->>'family'='PRODAT' AND jsonb_typeof(trusted)='object'
++      AND jsonb_typeof(trusted->'leaves')='array'
++      AND jsonb_array_length(trusted->'leaves') BETWEEN 1 AND 16
++      AND (SELECT jsonb_agg(x-ARRAY['crlPem','crlSha256'] ORDER BY i)
++             FROM jsonb_array_elements(lists) WITH ORDINALITY AS p(x,i))=capture->'roots')
++    IS NOT TRUE THEN RAISE EXCEPTION 'ca_registration_evidence_invalid'; END IF;
++
++    -- 79269 räknar om hela uppsättningen under lås och återställer sin
++    -- tillfälliga projektion. Den verkliga transaktionen börjar inte skriva
++    -- förrän 79268/62/60 har bekräftat det ursprungliga säkerhetsunderlaget.
++    result:=public.ediel_registry_recipient_candidates_v1(p_actor_user_id,p_company_id,p_route_id,p_receiver,
++       'PRODAT',candidate,trusted);
++    IF result IS DISTINCT FROM compared THEN RAISE EXCEPTION 'ca_registration_projection_changed'; END IF;
++    LOCK TABLE public.ediel_certificates IN SHARE ROW EXCLUSIVE MODE NOWAIT;
++    LOCK TABLE gridex_certificate_trust.authority_versions,gridex_certificate_trust.platform_recipient_proposals,
++      gridex_certificate_trust.platform_recipient_decisions IN SHARE MODE NOWAIT;
++    IF EXISTS(SELECT FROM gridex_certificate_trust.platform_recipient_editions e
++       WHERE e.receiver_ediel_id=p_receiver AND e.valid_to>clock_timestamp())
++      OR EXISTS(SELECT FROM gridex_certificate_trust.authority_versions t
++       WHERE t.environment='production' AND t.receiver_ediel_id=p_receiver AND t.valid_to>clock_timestamp()
++         AND t.recipient_fingerprints ?| ARRAY(SELECT jsonb_array_elements_text(candidate#>'{projection,fingerprints}')))
++    THEN RAISE EXCEPTION 'ca_registration_existing_trust_review_required'; END IF;
++    SELECT min(until_at) INTO expires FROM (
++       SELECT gridex_certificate_trust.registration_list_end_v1(v,checked_at) AS until_at
++       FROM jsonb_array_elements(lists) v
++    ) x HAVING count(until_at)=jsonb_array_length(lists);
++    IF expires IS NULL OR expires<=clock_timestamp()
++    THEN RAISE EXCEPTION 'ca_registration_list_changed'; END IF;
++
++    -- 79269:s innersta simulering har släppt sina lås vid återställning.
++    -- Hämta därför om den exakta ögonblicksbilden innan vi sätter in något.
++    IF public.ediel_registry_recipient_candidates_v1(p_actor_user_id,p_company_id,p_route_id,p_receiver,
++         'PRODAT',NULL,NULL) IS DISTINCT FROM candidate
++    THEN RAISE EXCEPTION 'ca_registration_projection_changed'; END IF;
++    PERFORM gridex_certificate_trust.require_registration_inventory_v1(
++      (binding->>'actorId')::uuid,p_receiver,p_route_id,scope->>'address',false);
++    reg:=gen_random_uuid();
++    INSERT INTO public.ediel_certificates(
++       id,company_id,scope,environment,usage,purpose,owner_ediel_id,owner_subaddress,
++       certificate_type,message_family,message_type,source,certificate_fingerprint,fingerprint_sha256,
++       public_certificate_pem,valid_from,valid_to,certificate_valid_from,certificate_valid_to,
++       status,encryption_status,secret_reference,metadata,created_by,updated_by,last_validation_at,last_verified_at)
++    SELECT item.id,NULL,'platform_shared','production','outbound_recipient','encryption',p_receiver,scope->>'subaddress',
++       'smime','PRODAT','PRODAT','expisoft_ldap',upper(leaf->>'fingerprintSha256'),upper(leaf->>'fingerprintSha256'),
++       item.raw_certificate_pem,item.valid_from,item.valid_to,item.valid_from,item.valid_to,
++       'active','valid','public://ediel-certificates/'||(leaf->>'fingerprintSha256'),
++       jsonb_build_object('lookupMail',scope->>'address','ownerEdielId',p_receiver,'edifactPartyId',p_receiver,
++           'publicCertificateOnly',true,'crlStatus','checked','registrationId',reg),
++       p_actor_user_id,p_actor_user_id,checked_at,checked_at
++    FROM jsonb_array_elements(binding->'recipients') leaf
++    JOIN public.platform_actor_certificates item ON item.id::text=leaf->>'id'
++      AND item.actor_id::text=binding->>'actorId' AND item.ediel_id=p_receiver
++      AND item.environment='production' AND item.purpose='encryption' AND item.source='expisoft_ldap'
++      AND lower(replace(item.fingerprint_sha256,':',''))=leaf->>'fingerprintSha256'
++      AND item.raw_certificate_pem=leaf->>'publicCertificatePem'
++      AND item.valid_from<=clock_timestamp() AND item.valid_to>clock_timestamp();
++    GET DIAGNOSTICS n=ROW_COUNT;
++    IF n<>jsonb_array_length(trusted->'leaves') OR n NOT BETWEEN 1 AND 16
++       OR public.ediel_registry_recipient_comparison_v1(p_actor_user_id,p_company_id,p_route_id,p_receiver,
++         'PRODAT',capture,trusted) IS DISTINCT FROM compared
++    THEN RAISE EXCEPTION 'ca_registration_after_image_invalid'; END IF;
++    PERFORM gridex_certificate_trust.lock_ca_root_v1(p_actor_user_id);
++    INSERT INTO gridex_certificate_trust.registry_recipient_registrations(
++       id,receiver_ediel_id,actor_id,company_id,route_id,plan_id,registered_by,checked_at,evidence_sha256,
++       source_sha256,wire_sha256,search_id,file_decision_id,leaves,lists,binding_sha256)
++    VALUES(reg,p_receiver,(binding->>'actorId')::uuid,p_company_id,p_route_id,(scope->>'planId')::uuid,
++       p_actor_user_id,checked_at,p_evidence_sha256,capture->>'sourceSha256',scope->>'routeSha256',
++       (candidate#>>'{projection,searchId}')::uuid,(capture->>'fileDecisionId')::uuid,trusted->'leaves',
++       (SELECT jsonb_agg(x-'crlPem' ORDER BY i) FROM jsonb_array_elements(lists) WITH ORDINALITY AS t(x,i)),
++       encode(sha256(convert_to(jsonb_build_array('gridex/registered-candidates/v1',p_verified)::text,'UTF8')),'hex'))
++    RETURNING * INTO STRICT receipt;
++    -- Återanvändning ger ett nytt plattformskvitto men inga nya 60 minuter.
++    -- Läs den ursprungliga söktiden efter alla införanden. Även vid delat
++    -- offentligt svar måste det egna kvittot gälla rätt adress.
++    IF NOT EXISTS (
++       SELECT FROM gridex_certificate_trust.directory_searches r
++       JOIN gridex_certificate_trust.directory_searches a ON a.id=coalesce(r.answered_by,r.id)
++       WHERE r.id=receipt.search_id AND r.company_id IS NULL AND r.address=scope->>'address'
++         AND a.address=r.address AND a.answered_by IS NULL AND a.result='found'
++         AND a.requested_at>clock_timestamp()-interval '1 hour'
++         AND a.completed_at BETWEEN a.requested_at AND checked_at
++         AND ((r.answered_by IS NULL AND r.result='found')
++            OR (a.company_id IS NOT NULL AND r.answered_by=a.id AND r.result='reused'
++              AND r.requested_at BETWEEN a.requested_at AND checked_at
++              AND r.completed_at BETWEEN r.requested_at AND checked_at AND r.certificates='[]'::jsonb))
++         AND NOT EXISTS(SELECT FROM gridex_certificate_trust.directory_searches newer
++            WHERE newer.address=a.address AND newer.answered_by IS NULL AND newer.id<>a.id
++              AND newer.requested_at>=a.requested_at)
++    ) THEN RAISE EXCEPTION 'ca_registration_original_search_expired'; END IF;
++    IF expires<=clock_timestamp() OR checked_at<=clock_timestamp()-interval '60 seconds'
++       OR EXISTS(SELECT FROM public.ediel_certificates c JOIN jsonb_array_elements(trusted->'leaves') v
++                 ON c.id::text=v->>'id' WHERE least(c.valid_to,c.certificate_valid_to)<=clock_timestamp())
++    THEN RAISE EXCEPTION 'ca_registration_evidence_expired'; END IF;
++ END IF;
++ -- Ett kvitto intygar bara en redan utförd registrering. Det utgör varken
++ -- en aktuell giltighetskontroll, en godkänd sändväg eller en tillitsutgåva.
++ RETURN jsonb_build_object('registrationId',receipt.id,'recordedAt',receipt.recorded_at,
++    'count',jsonb_array_length(receipt.leaves),'evidenceSha256',receipt.evidence_sha256,
++    'sendAuthorized',false,'approved',false);
++END $$;
++REVOKE ALL ON FUNCTION public.ediel_register_recipient_candidates_v1(uuid,uuid,uuid,text,text,jsonb)
++ FROM PUBLIC,anon,authenticated,service_role;
++GRANT EXECUTE ON FUNCTION public.ediel_register_recipient_candidates_v1(uuid,uuid,uuid,text,text,jsonb) TO service_role;
++COMMIT;
+diff --git a/supabase/migrations/20270120679271_registry_recipient_lookup.sql b/supabase/migrations/20270120679271_registry_recipient_lookup.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..a1d94c4453381f4320b9ca23bbde36e1b9056a3d
+--- /dev/null
++++ b/supabase/migrations/20270120679271_registry_recipient_lookup.sql
+@@ -0,0 +1,87 @@
++-- Privat arbetsnummer. Hämta endast en offentlig sökning till TR.15-loggen.
++-- Ingen registrering eller ändring av tillit, aktör, väg eller sändrätt.
++BEGIN;
++SET LOCAL lock_timeout='5s';
++SET LOCAL check_function_bodies=on;
++
++CREATE FUNCTION public.ediel_registry_recipient_lookup_v1(
++ p_actor_user_id uuid,p_company_id uuid,p_route_id uuid,p_receiver text,p_existing uuid
++) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET timezone='UTC' SET lock_timeout='2s' AS $$
++DECLARE
++ hit record; pinned_owner uuid; pinned_plan uuid; roots jsonb; answer jsonb; checked_at timestamptz;
++BEGIN
++ PERFORM gridex_certificate_trust.lock_ca_root_v1(p_actor_user_id);
++ IF (p_company_id IS NOT NULL AND p_route_id IS NOT NULL AND p_receiver ~ '^[0-9]{5}$'
++     AND p_receiver NOT IN ('91100','91109','91999','65999')) IS NOT TRUE THEN RETURN NULL; END IF;
++ LOCK TABLE gridex_certificate_trust.ca_root_revocations IN SHARE MODE NOWAIT;
++ SELECT x.owner_id,s.plan_id INTO STRICT hit
++ FROM gridex_certificate_trust.platform_recipient_routes_v1(p_receiver,p_company_id) x
++ CROSS JOIN gridex_registry_import.electricity_sources s
++ WHERE x.route_id=p_route_id AND x.family='PRODAT'
++   AND s.file_time=(SELECT max(e.file_time) FROM gridex_registry_import.electricity_sources e);
++ IF gridex_registry_import.published_route_hold_v1(p_company_id,p_route_id,hit.owner_id,hit.plan_id) IS NOT NULL
++ THEN RETURN NULL; END IF;
++ pinned_owner:=hit.owner_id;
++ pinned_plan:=hit.plan_id;
++ LOCK TABLE public.grid_owners,public.actor_registry_conflicts,public.grid_owner_verification_reviews,
++   public.ediel_certificates,public.ediel_parties IN SHARE MODE NOWAIT;
++ SELECT x.*,s.plan_id,gridex_certificate_trust.ca_route_digest_v1(p_receiver,r) AS wire
++ INTO STRICT hit
++ FROM gridex_certificate_trust.platform_recipient_routes_v1(p_receiver,p_company_id) x
++ JOIN public.actor_electricity_scope_classification_v a ON a.platform_market_actor_id=x.actor_id
++   AND a.ediel_id=p_receiver AND a.is_electricity_grid_owner_scope AND a.has_grid_owner_role
++   AND NOT a.is_dummy_or_test_actor AND NOT a.is_gas_actor
++ JOIN public.platform_actor_routes r ON r.id=x.route_id AND r.actor_id=x.actor_id
++ JOIN public.companies c ON c.id=p_company_id AND c.status='active' AND c.is_active AND NOT c.is_paused
++   AND c.lifecycle_status NOT IN ('suspended','closing','closed')
++   AND c.archived_at IS NULL AND c.closed_at IS NULL AND c.suspended_at IS NULL
++ CROSS JOIN gridex_registry_import.electricity_sources s
++ WHERE x.route_id=p_route_id AND x.family='PRODAT'
++   AND r.message_family='PRODAT' AND r.environment='production' AND r.registry_market='EL'
++   AND r.party_id=p_receiver AND r.interchange_party_id=p_receiver AND r.status='active' AND r.is_verified
++   AND x.address=lower(r.communication_address) AND nullif(r.subaddress,'') IS NOT DISTINCT FROM x.subaddress
++   AND s.file_time=(SELECT max(e.file_time) FROM gridex_registry_import.electricity_sources e)
++   AND x.owner_id=pinned_owner AND s.plan_id=pinned_plan FOR SHARE OF c NOWAIT;
++ IF EXISTS(SELECT FROM public.ediel_certificates c WHERE c.owner_ediel_id=p_receiver
++       AND (c.company_id IS NULL OR c.company_id=p_company_id)
++       AND c.environment='production' AND c.usage='outbound_recipient')
++ THEN RETURN NULL; END IF;
++ checked_at:=clock_timestamp();
++ SELECT jsonb_agg(jsonb_build_object('decisionId',d.id,'version',d.version,'rootSha256',d.root_sha256) ORDER BY d.version)
++ INTO roots FROM gridex_certificate_trust.ca_root_decisions d
++ WHERE d.environment='production' AND d.approved_at<=checked_at AND d.valid_from<=checked_at AND d.valid_to>checked_at
++   AND NOT EXISTS(SELECT FROM gridex_certificate_trust.ca_root_revocations t WHERE t.decision_id=d.id)
++ HAVING count(*) BETWEEN 1 AND 2 AND count(*)=count(DISTINCT d.version) AND count(*)=count(DISTINCT d.root_sha256)
++   AND bool_and((d.version IN ('v2','v3') AND d.root_sha256=encode(sha256(d.root_der),'hex')
++     AND gridex_certificate_trust.ca_root_fields_v1(d.root_der,d.valid_from,d.valid_to,d.version)) IS TRUE);
++ IF roots IS NULL THEN RETURN NULL; END IF;
++
++ IF p_existing IS NULL THEN
++    -- Bara den offentliga plattformssökningen. Inget klientvalt sökvillkor.
++    answer:=gridex_certificate_trust.directory_search_claim_v1(hit.address,'missing',NULL);
++ ELSE
++    -- Kontrollera att sökningen fortfarande är den senaste för adressen.
++    -- En annan frågeställares svar kräver alltid plattformens eget kvitto.
++    SELECT gridex_certificate_trust.directory_search_answer_v1(a.id) INTO STRICT answer
++    FROM gridex_certificate_trust.directory_searches a
++    WHERE a.id=p_existing AND a.address=hit.address AND a.answered_by IS NULL
++      AND a.requested_at>checked_at-interval '1 hour' AND a.completed_at BETWEEN a.requested_at AND checked_at
++      AND a.result IN ('found','not_found')
++      AND NOT EXISTS(SELECT FROM gridex_certificate_trust.directory_searches b
++         WHERE b.address=hit.address AND b.answered_by IS NULL AND b.id<>a.id AND b.requested_at>=a.requested_at)
++      AND (a.company_id IS NULL OR EXISTS(
++         SELECT FROM gridex_certificate_trust.directory_searches r
++         WHERE r.company_id IS NULL AND r.address=hit.address AND r.answered_by=a.id AND r.result='reused'
++           AND r.requested_at BETWEEN a.requested_at AND checked_at
++           AND r.completed_at BETWEEN r.requested_at AND checked_at AND r.certificates='[]'::jsonb));
++ END IF;
++ RETURN jsonb_build_object('answer',answer,'scope',jsonb_build_object(
++   'companyId',p_company_id,'actorId',hit.actor_id,'ownerId',hit.owner_id,'receiverEdielId',p_receiver,
++   'routeId',p_route_id,'planId',hit.plan_id,'wire',hit.wire,'roots',roots,
++   'address',hit.address,'subaddress',hit.subaddress));
++EXCEPTION WHEN no_data_found OR too_many_rows OR lock_not_available OR data_exception THEN RETURN NULL;
++END $$;
++REVOKE ALL ON FUNCTION public.ediel_registry_recipient_lookup_v1(uuid,uuid,uuid,text,uuid)
++ FROM PUBLIC,anon,authenticated,service_role;
++GRANT EXECUTE ON FUNCTION public.ediel_registry_recipient_lookup_v1(uuid,uuid,uuid,text,uuid) TO service_role;
++COMMIT;
+diff --git a/supabase/migrations/20270120679272_registry_recipient_lookup_binding.sql b/supabase/migrations/20270120679272_registry_recipient_lookup_binding.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..2054c67db9027bbd85d9042f41622f656ab819c2
+--- /dev/null
++++ b/supabase/migrations/20270120679272_registry_recipient_lookup_binding.sql
+@@ -0,0 +1,126 @@
++-- Privat arbetsnummer. Återställ enbart saknat lookupEmail på befintligt
++-- aktörsblad. Under ett prov återställs hela förändringen. Beständig
++-- komplettering får ske endast i samma transaktion som godkänd PKIX
++-- och den fullständiga, versionsbundna mottagarregistreringen.
++BEGIN;
++SET LOCAL lock_timeout='5s';
++SET LOCAL check_function_bodies=on;
++
++CREATE FUNCTION gridex_certificate_trust.project_recipient_lookup_v1(
++ p_actor_user_id uuid,p_company_id uuid,p_route_id uuid,p_receiver text
++) RETURNS uuid[] LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog SET timezone='UTC' AS $$
++DECLARE
++ hit record; source_id uuid; confirmed jsonb; scope jsonb; changed uuid[];
++BEGIN
++ PERFORM gridex_certificate_trust.lock_ca_root_v1(p_actor_user_id);
++ LOCK TABLE public.platform_actor_certificates IN SHARE ROW EXCLUSIVE MODE NOWAIT;
++ LOCK TABLE gridex_certificate_trust.directory_searches IN SHARE MODE NOWAIT;
++ SELECT x.* INTO STRICT hit FROM gridex_certificate_trust.platform_recipient_routes_v1(p_receiver,p_company_id) x
++ WHERE x.route_id=p_route_id AND x.family='PRODAT';
++ SELECT s.id INTO STRICT source_id FROM gridex_certificate_trust.directory_searches s
++ WHERE s.address=hit.address AND s.answered_by IS NULL
++   AND s.requested_at=(SELECT max(t.requested_at) FROM gridex_certificate_trust.directory_searches t
++                        WHERE t.address=hit.address AND t.answered_by IS NULL);
++ confirmed:=public.ediel_registry_recipient_lookup_v1(p_actor_user_id,p_company_id,p_route_id,p_receiver,source_id);
++ scope:=confirmed->'scope';
++ IF (scope->>'actorId'=hit.actor_id::text AND scope->>'receiverEdielId'=p_receiver
++     AND scope->>'address'=hit.address AND scope->>'ownerId'=hit.owner_id::text
++     AND scope->>'routeId'=p_route_id::text AND scope->>'companyId'=p_company_id::text
++     AND confirmed#>>'{answer,result}'='found'
++     AND jsonb_array_length(confirmed#>'{answer,certificates}') BETWEEN 1 AND 16)
++ IS NOT TRUE THEN RAISE EXCEPTION 'directory_current_proof_required'; END IF;
++
++ -- Samma offentliga DER i aktörens egen post och på exakt denna adress.
++ -- Stoppad post, motstridigt id, annan registrerad adress eller annan
++ -- tidigare väg går till granskning. Inget blad skapas eller återaktiveras.
++ PERFORM gridex_certificate_trust.require_registration_inventory_v1(
++    hit.actor_id,p_receiver,p_route_id,hit.address,true);
++ WITH amended AS (
++   UPDATE public.platform_actor_certificates c
++   SET metadata=c.metadata||jsonb_build_object('lookupEmail',hit.address),updated_at=clock_timestamp()
++   WHERE c.actor_id=hit.actor_id AND c.ediel_id=p_receiver AND c.environment='production'
++     AND c.purpose='encryption' AND c.certificate_type='smime' AND c.source='expisoft_ldap'
++     AND c.status IN ('valid','expires_soon') AND c.valid_from<=clock_timestamp() AND c.valid_to>clock_timestamp()
++     AND jsonb_typeof(c.metadata)='object' AND NOT c.metadata ? 'lookupEmail'
++     AND coalesce(c.metadata->>'routeId',p_route_id::text)=p_route_id::text
++     AND coalesce(c.metadata->>'ownerEdielId',p_receiver)=p_receiver
++     AND coalesce(c.metadata->>'owner_ediel_id',p_receiver)=p_receiver
++     AND coalesce(lower(c.metadata->>'lookupMail'),hit.address)=hit.address
++     AND gridex_certificate_trust.platform_public_pem_v1(c.raw_certificate_pem,false)
++     AND (SELECT count(*) FROM jsonb_array_elements_text(confirmed#>'{answer,certificates}') der
++          WHERE decode(der,'base64')=decode(split_part(split_part(c.raw_certificate_pem,
++              '-----BEGIN CERTIFICATE-----',2),'-----END',1),'base64')
++          AND lower(replace(c.fingerprint_sha256,':',''))=encode(sha256(decode(der,'base64')),'hex'))=1
++   RETURNING c.id
++ )
++ SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO changed FROM amended;
++ RETURN changed;
++END $$;
++REVOKE ALL ON FUNCTION gridex_certificate_trust.project_recipient_lookup_v1(uuid,uuid,uuid,text)
++ FROM PUBLIC,anon,authenticated,service_role;
++
++CREATE FUNCTION public.ediel_registry_recipient_lookup_projection_v1(
++ p_actor_user_id uuid,p_company_id uuid,p_route_id uuid,p_receiver text,p_family text,p_snapshot jsonb,p_expected jsonb
++) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET timezone='UTC' SET lock_timeout='2s' AS $$
++DECLARE result jsonb; changed uuid[];
++BEGIN
++ IF p_family IS DISTINCT FROM 'PRODAT' THEN RETURN NULL; END IF;
++ BEGIN
++   changed:=gridex_certificate_trust.project_recipient_lookup_v1(p_actor_user_id,p_company_id,p_route_id,p_receiver);
++   IF p_snapshot IS NOT NULL AND (
++      p_snapshot#>>'{projection,method}'='lookup-v1' AND p_snapshot#>'{projection,metadataRepairs}'=to_jsonb(changed))
++      IS NOT TRUE THEN RAISE EXCEPTION 'directory_projection_scope_changed'; END IF;
++   result:=public.ediel_registry_recipient_candidates_v1(p_actor_user_id,p_company_id,p_route_id,p_receiver,
++      p_family,p_snapshot#-'{projection,method}'#-'{projection,metadataRepairs}',p_expected);
++   IF p_snapshot IS NULL AND result IS NOT NULL THEN
++     result:=jsonb_set(result,'{projection}',(result->'projection')||jsonb_build_object(
++        'method','lookup-v1','metadataRepairs',changed));
++   END IF;
++   RAISE EXCEPTION 'directory_projection_complete' USING ERRCODE='GX272';
++ EXCEPTION WHEN SQLSTATE 'GX272' THEN NULL;
++ END;
++ RETURN result;
++END $$;
++REVOKE ALL ON FUNCTION public.ediel_registry_recipient_lookup_projection_v1(uuid,uuid,uuid,text,text,jsonb,jsonb)
++ FROM PUBLIC,anon,authenticated,service_role;
++GRANT EXECUTE ON FUNCTION public.ediel_registry_recipient_lookup_projection_v1(uuid,uuid,uuid,text,text,jsonb,jsonb)
++ TO service_role;
++
++CREATE FUNCTION public.ediel_register_recipient_lookup_v1(
++ p_actor_user_id uuid,p_company_id uuid,p_route_id uuid,p_receiver text,p_evidence_sha256 text,p_verified jsonb
++) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET timezone='UTC' SET lock_timeout='2s' AS $$
++DECLARE receipt jsonb; changed uuid[]; audit_id uuid;
++BEGIN
++ -- Ett gammalt kvitto kan läsas igen men ger aldrig rätt att ändra metadata.
++ receipt:=public.ediel_register_recipient_candidates_v1(p_actor_user_id,p_company_id,p_route_id,p_receiver,p_evidence_sha256,NULL);
++ IF receipt IS NOT NULL OR p_verified IS NULL THEN RETURN receipt; END IF;
++ changed:=gridex_certificate_trust.project_recipient_lookup_v1(p_actor_user_id,p_company_id,p_route_id,p_receiver);
++ IF (p_verified#>>'{candidate,projection,method}'='lookup-v1'
++    AND p_verified#>'{candidate,projection,metadataRepairs}'=to_jsonb(changed)) IS NOT TRUE
++ THEN RAISE EXCEPTION 'directory_registration_scope_changed'; END IF;
++ receipt:=public.ediel_register_recipient_candidates_v1(p_actor_user_id,p_company_id,p_route_id,p_receiver,p_evidence_sha256,
++    p_verified#-'{candidate,projection,method}'#-'{candidate,projection,metadataRepairs}');
++ IF (receipt->>'evidenceSha256'=p_evidence_sha256 AND receipt->>'registrationId' IS NOT NULL
++    AND NOT EXISTS(SELECT FROM unnest(changed) k WHERE NOT EXISTS(
++      SELECT FROM gridex_certificate_trust.registry_recipient_registrations r
++      CROSS JOIN LATERAL jsonb_array_elements(r.leaves) v
++      WHERE r.id::text=receipt->>'registrationId' AND r.evidence_sha256=p_evidence_sha256
++        AND r.registered_by=p_actor_user_id AND r.company_id=p_company_id AND r.route_id=p_route_id
++        AND r.receiver_ediel_id=p_receiver AND v->>'id'=k::text)))
++ IS NOT TRUE THEN RAISE EXCEPTION 'directory_registration_receipt_required'; END IF;
++ IF cardinality(changed)>0 THEN
++   INSERT INTO public.audit_logs(company_id,actor_user_id,entity_type,entity_id,action,metadata,
++       actor_type,request_id,correlation_id,resource_type,resource_id)
++   VALUES(NULL,p_actor_user_id,'platform_actor_certificates',receipt->>'registrationId',
++       'registry_recipient_lookup_email_completed',
++       jsonb_build_object('routeId',p_route_id,'receiverEdielId',p_receiver,'actorCertificateIds',changed,
++          'registrationId',receipt->>'registrationId','evidenceSha256',p_evidence_sha256),
++       'user',gen_random_uuid()::text,receipt->>'registrationId','platform_actor_certificates',receipt->>'registrationId')
++   RETURNING id INTO STRICT audit_id;
++ END IF;
++ RETURN receipt;
++END $$;
++REVOKE ALL ON FUNCTION public.ediel_register_recipient_lookup_v1(uuid,uuid,uuid,text,text,jsonb)
++ FROM PUBLIC,anon,authenticated,service_role;
++GRANT EXECUTE ON FUNCTION public.ediel_register_recipient_lookup_v1(uuid,uuid,uuid,text,text,jsonb) TO service_role;
++COMMIT;
+diff --git a/supabase/migrations/20270120679273_actor_certificate_date_refresh.sql b/supabase/migrations/20270120679273_actor_certificate_date_refresh.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..0556d32d0ef4d5857835047870b6dd43521e66ed
+--- /dev/null
++++ b/supabase/migrations/20270120679273_actor_certificate_date_refresh.sql
+@@ -0,0 +1,99 @@
++-- Only a fresh certificate check can remove a hold. This date sweep does
++-- not establish identity, trust, revocation clearance or permission to send.
++begin;
++set local lock_timeout = '5s';
++set local check_function_bodies = on;
++
++create or replace function public.gridex_refresh_actor_certificate_statuses(p_run_type text default 'certificate_refresh')
++returns jsonb
++language plpgsql
++security definer
++set search_path = pg_catalog
++as $$
++declare
++  v_run_id uuid;
++  -- Same elapsed time as inventoryStatus, including across a DST change.
++  v_at constant timestamptz := statement_timestamp();
++  v_warning constant timestamptz := v_at + interval '1080 hours';
++  v_checked int := 0;
++  v_changed int := 0;
++  v_missing int := 0;
++begin
++  insert into public.platform_actor_readiness_runs(run_type, status, metadata)
++  values (coalesce(p_run_type, 'certificate_refresh'), 'running', jsonb_build_object('source', 'gridex_refresh_actor_certificate_statuses'))
++  returning id into v_run_id;
++
++  -- Check even the not-yet-due positive rows for an earlier boundary.
++  -- Lock before computing the transition so a concurrent restriction wins.
++  with evaluated as (
++    select c.id, case
++      when c.status not in ('valid','expires_soon') then c.status
++      when (isfinite(c.valid_from) and isfinite(c.valid_to)
++            and c.valid_from < c.valid_to and c.valid_from <= v_at) is not true
++        or coalesce(c.fingerprint_sha256, '') !~ '^([0-9A-Fa-f]{64}|([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2})$'
++        or jsonb_typeof(c.metadata) is distinct from 'object'
++        or exists (select from unnest(array[c.metadata->>'crlStatus', c.metadata->>'crl_status']) state
++                   where lower(btrim(state)) in ('revoked','invalid','suspended','inactive','validation_failed',
++                                                 'archived','deleted','mismatch','not_yet_valid'))
++        then 'invalid'
++      when c.valid_to <= v_at then 'expired'
++      when c.valid_to <= v_warning then 'expires_soon'
++      else c.status
++    end as new_status
++    from public.platform_actor_certificates c
++    where c.status in ('valid','expires_soon') or c.next_check_at is null
++       or c.next_check_at <= v_at or c.last_checked_at is null
++    order by c.id for no key update
++  ), changed as (
++    -- Count every inspected row but write only a transition. A date sweep
++    -- must not book a directory lookup or delay a pending one.
++    update public.platform_actor_certificates c
++    set status = e.new_status,
++        updated_at = v_at,
++        metadata = case when jsonb_typeof(c.metadata) = 'object'
++          then c.metadata || jsonb_build_object('status_refreshed_at', v_at, 'status_refreshed_by', 'system')
++          else c.metadata end
++    from evaluated e
++    where c.id = e.id and c.status is distinct from e.new_status
++    returning c.id
++  )
++  select (select count(*) from evaluated), (select count(*) from changed) into v_checked, v_changed;
++
++  insert into public.platform_actor_certificates(actor_id, ediel_id, environment, certificate_type, purpose, status, source, metadata, last_checked_at, next_check_at)
++  select distinct v.actor_id, v.ediel_id, v.environment, 'unknown', 'encryption', 'missing', 'auto_readiness_missing_certificate',
++         jsonb_build_object('reason', 'PRODAT production route requires receiver certificate before auto-send', 'created_by', 'gridex_refresh_actor_certificate_statuses'),
++         now(), now() + interval '30 days'
++  from public.platform_actor_send_readiness_v v
++  where v.requires_certificate = true
++    and v.certificate_id is null
++    and not exists (
++      select 1
++      from public.platform_actor_certificates existing
++      where existing.actor_id = v.actor_id
++        and existing.environment = v.environment
++        and existing.purpose = 'encryption'
++        and existing.status in ('missing','unknown')
++    );
++
++  get diagnostics v_missing = row_count;
++
++  update public.platform_actor_readiness_runs
++  set status = 'completed', finished_at = now(), checked_certificate_count = v_checked + v_missing,
++      metadata = metadata || jsonb_build_object('certificates_refreshed', v_checked,
++        'certificate_status_changes', v_changed, 'missing_certificate_placeholders_created', v_missing)
++  where id = v_run_id;
++
++  return jsonb_build_object('ok', true, 'run_id', v_run_id, 'certificates_refreshed', v_checked, 'missing_certificate_placeholders_created', v_missing);
++exception when others then
++  if v_run_id is not null then
++    update public.platform_actor_readiness_runs
++    set status = 'failed', finished_at = now(), failed_count = 1, metadata = metadata || jsonb_build_object('error', sqlerrm)
++    where id = v_run_id;
++  end if;
++  raise;
++end;
++$$;
++
++revoke all on function public.gridex_refresh_actor_certificate_statuses(text) from public, anon, authenticated;
++grant execute on function public.gridex_refresh_actor_certificate_statuses(text) to service_role;
++commit;

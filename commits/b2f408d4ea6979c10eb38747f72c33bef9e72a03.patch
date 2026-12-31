@@ -1,0 +1,443 @@
+diff --git a/__tests__/late-ack-business-response.test.ts b/__tests__/late-ack-business-response.test.ts
+index 87c8a4cb14e1363b94e7a5c86edb2b4168099ea2..4ad3b1085f5cca804c36e5a784c5e301e560fb9b 100644
+--- a/__tests__/late-ack-business-response.test.ts
++++ b/__tests__/late-ack-business-response.test.ts
+@@ -229,9 +229,188 @@ it.each(['later', 'missing', 'changed customer'])('does not infer an interrupted
+   await expect(run('APERAK')).rejects.toThrow('canonical_inbound_ack_request_update_required')
+   if (reason !== 'changed customer') await db.query("update outbound_requests set acknowledged_at=$1", [reason === 'later' ? '2026-03-01 13:00Z' : null])
+   const originals = await sends(), before = await business()
++  const receiptBeforeRetry = await originalReceipts()
+   await run('APERAK', { customerless: reason === 'changed customer' })
++  if (reason === 'changed customer') expect(await originalReceipts()).toEqual(receiptBeforeRetry)
+   expect(await tasks()).toHaveLength(0)
+   expect(await rows('select * from ediel_manual_review_items')).toHaveLength(0)
+   expect(await sends()).toEqual(originals)
+   expect(await business()).toEqual(before)
+ })
++
++const originalReceipts = () => rows("select * from ediel_messages where direction='inbound' and message_family in ('APERAK','CONTRL') order by id")
++const requestState = () => rows('select * from outbound_requests order by id')
++const sourceState = () => rows('select * from supplier_switch_requests order by id')
++const [secondRequest, secondCustomer, secondSend, secondSource] = [30, 31, 32, 33].map(id)
++
++function receipt(overrides: {
++  positive?: boolean; email?: string; target?: string; owner?: string; send?: string | null; evidence?: string
++} = {}): Parameters<typeof applyAck>[0] {
++  const { target = request, owner = customer, email = mail, send = sent } = overrides
++  const body = overrides.positive
++    ? raw('CONTRL').replace("+4'UNT", "+1'UNT").replace('+I++', '+P++').replace("+1+I'", "+1+P'")
++    : raw('APERAK')
++  return {
++    companyId: company, environment: 'test', parsed: parseEdifactPayload(body),
++    receivedAt: '2026-03-01T12:00:00Z', inboundEmailMessageId: email, outboundMessageId: overrides.evidence,
++    outboundMatch: { status: 'matched', entityType: 'outbound_request', entityId: target, confidence: 1, reasons: [],
++      correlatedOutboundMessageId: send, candidates: [{ id: target, company_id: company, customer_id: owner,
++        source_type: 'supplier_switch_request', source_id: target === request ? source : secondSource }] },
++    meteringPointMatch: { status: 'missing', entityType: null, entityId: null, confidence: 0, reasons: [], candidates: [] },
++  }
++}
++
++it.each([false, true])('a rejection after the positive request RPC wins on the original (Z04 %s)', async confirmed => {
++  if (confirmed) await confirm()
++  let rejection: string | null = null
++  port.rpc.mockImplementationOnce(async (name: string, args: Record<string, unknown>) => {
++    expect(name).toBe('gridex_apply_positive_ack_to_latest_send_v1')
++    const result = await service.rpc(name, args)
++    expect(result.data).toBe(confirmed ? 'business_response' : 'applied')
++    const negative = await run('APERAK', { email: other })
++    expect(negative.matchStatus).toBe('negative_aperak')
++    rejection = negative.inboundEdielMessageId
++    return result
++  })
++  const result = await applyAck(receipt({ positive: true }))
++  expect(rejection).toEqual(expect.any(String))
++  expect(await sends()).toEqual([
++    { id: sent, ack_outcome: 'negative', related_message_id: rejection, failed: true },
++    { id: earlier, ack_outcome: null, related_message_id: null, failed: false },
++  ])
++  expect(await requestState()).toMatchObject([{ status: confirmed ? 'confirmed' : 'application_rejected' }])
++  expect(result).toMatchObject({ status: 'manual_review', matchStatus: 'ack_outcome_conflict' })
++  expect(await tasks()).toHaveLength(1)
++  expect(await rows("select * from customer_operation_tasks where task_type='ediel_inbound_ack_conflict'"))
++    .toMatchObject([{ priority: 'urgent', metadata: { inboundEdielMessageId: result.inboundEdielMessageId } }])
++})
++
++it('only the correlated original accepts a positive ACK when a newer send appears after the RPC', async () => {
++  port.rpc.mockImplementationOnce(async (name: string, args: Record<string, unknown>) => {
++    const result = await service.rpc(name, args)
++    expect(result.data).toBe('applied')
++    await db.query(`insert into ediel_messages(id,company_id,customer_id,outbound_request_id,direction,message_family,message_code,status,
++        message_sent_at,environment) values ($1,$2,$3,$4,'outbound','PRODAT','Z03','sent','2026-03-02 09:00Z','test')`,
++    [secondSend, company, customer, request])
++    return result
++  })
++  const result = await applyAck(receipt({ positive: true }))
++  expect(result.status).toBe('processed')
++  expect(await sends()).toEqual([
++    { id: sent, ack_outcome: 'positive', related_message_id: result.inboundEdielMessageId, failed: false },
++    { id: earlier, ack_outcome: null, related_message_id: null, failed: false },
++    { id: secondSend, ack_outcome: null, related_message_id: null, failed: false },
++  ])
++})
++
++it('several sends without a correlated id require review even when the transport guard knows the latest party', async () => {
++  const before = await requestState(), messages = await sends()
++  const result = await applyAck(receipt({ positive: true, send: null, evidence: sent }))
++  expect(await sends()).toEqual(messages)
++  expect(await requestState()).toEqual(before)
++  expect(result).toMatchObject({ status: 'manual_review', matchStatus: 'ack_ambiguous_send' })
++  expect(await rows("select * from customer_operation_tasks where task_type='ediel_inbound_ack_conflict'"))
++    .toMatchObject([{ priority: 'urgent', metadata: { inboundEdielMessageId: result.inboundEdielMessageId } }])
++})
++
++it('protects the single original even when only the request reference was matched', async () => {
++  await db.query('delete from ediel_messages where id=$1', [earlier])
++  // Make the conflicting outcome visible after the request write, before the next statement.
++  await db.exec(`create function public.mark_negative() returns trigger language plpgsql as $$
++    begin update ediel_messages set ack_outcome='negative', related_message_id='${other}', failed_at=now() where id='${sent}'; return new; end $$;
++    create trigger mark_negative after update of status on outbound_requests for each row execute function public.mark_negative();`)
++  try {
++    const result = await applyAck(receipt({ positive: true, send: null }))
++    expect(await sends()).toEqual([{ id: sent, ack_outcome: 'negative', related_message_id: other, failed: true }])
++    expect(result).toMatchObject({ status: 'manual_review', matchStatus: 'ack_outcome_conflict' })
++  } finally {
++    await db.exec('drop trigger mark_negative on outbound_requests; drop function public.mark_negative();')
++  }
++})
++
++it.each([mail, other])('keeps the first rejected original and both business requests intact on rematch via email %s', async email => {
++  await confirm()
++  await run('APERAK')
++  await db.exec(`insert into outbound_requests (id,company_id,customer_id,request_type,message_family,message_code,status,sent_at,source_type,source_id)
++      values ('${secondRequest}','${company}','${secondCustomer}','supplier_switch','PRODAT','Z03','sent','2026-03-01 09:00Z','supplier_switch_request','${secondSource}');
++    insert into supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,incoming_supplier_name,status)
++      values ('${secondSource}','${company}','${secondCustomer}','${id(41)}','${id(42)}','Test','submitted');
++    insert into ediel_messages (id,company_id,customer_id,outbound_request_id,direction,message_family,message_code,status,
++        sender_ediel_id,receiver_ediel_id,external_reference,message_sent_at,environment)
++      values ('${secondSend}','${company}','${secondCustomer}','${secondRequest}','outbound','PRODAT','Z03','sent','10001','10002','ORD-1','2026-03-01 09:00Z','test');`)
++  const originals = await originalReceipts(), requests = await requestState(), switches = await sourceState()
++  const messages = await sends(), reviews = await tasks()
++  expect(requests).toMatchObject([{ status: 'confirmed' }, { status: 'sent' }])
++  port.rpc.mockClear()
++  for (const change of [
++    { target: secondRequest, owner: secondCustomer, send: secondSend },
++    { target: secondRequest, owner: customer, send: secondSend },
++    { owner: secondCustomer }, { send: earlier }, { send: null },
++  ]) {
++    const result = await applyAck(receipt({ email, ...change }))
++    expect(await originalReceipts()).toEqual(originals)
++    expect(await requestState()).toEqual(requests)
++    expect(await sourceState()).toEqual(switches)
++    expect(await sends()).toEqual(messages)
++    expect(await tasks()).toEqual(reviews)
++    expect(result).toMatchObject({ status: 'manual_review', matchStatus: 'ack_target_conflict', inboundEdielMessageId: null })
++  }
++  expect(port.rpc).not.toHaveBeenCalled()
++})
++
++it('compares the frozen target of the winner when a concurrent ACK insert returns 23505', async () => {
++  await confirm()
++  await run('APERAK')
++  const originals = await originalReceipts(), messages = await sends()
++  const [index] = tableIndexes('public.ediel_messages').filter(ddl => ddl.includes('ux_ediel_inbound_interchange_message'))
++  await db.exec(index)
++  try {
++    // The competing original is invisible to the first two reads but visible at INSERT.
++    port.from.mockImplementationOnce(() => service.from('ediel_messages').eq('id', id(99)))
++      .mockImplementationOnce(() => service.from('ediel_messages').eq('id', id(99)))
++    port.rpc.mockClear()
++    const result = await applyAck(receipt({ owner: secondCustomer, email: other }))
++    expect(result).toMatchObject({ status: 'manual_review', matchStatus: 'ack_target_conflict', inboundEdielMessageId: null })
++    expect(port.rpc).not.toHaveBeenCalled()
++    expect(await originalReceipts()).toEqual(originals)
++    expect(await sends()).toEqual(messages)
++  } finally {
++    await db.exec('drop index public.ux_ediel_inbound_interchange_message')
++  }
++})
++
++it.each([
++  { correlated: true, previous: null },
++  { correlated: false, previous: null },
++  { correlated: false, previous: 'positive' },
++])('guards the final message write after the last read (correlated $correlated, prior $previous)', async ({ correlated, previous }) => {
++  if (!correlated) await db.query('delete from ediel_messages where id=$1', [earlier])
++  if (previous) await db.query("update ediel_messages set ack_outcome='positive', contrl_status='accepted' where id=$1", [sent])
++  let rejection: string | null = null
++  port.from.mockImplementation((table: string) => {
++    const query = service.from(table)
++    if (table !== 'ediel_messages') return query
++    const update = query.update.bind(query)
++    query.update = values => {
++      const statement = update(values)
++      if (!('ack_outcome' in values) || values.ack_outcome !== 'positive') return statement
++      // Let the real rejecting handler commit before the pending UPDATE runs.
++      const submit = statement.then.bind(statement)
++      statement.then = (resolve, reject) => {
++        statement.then = submit
++        if (rejection) return submit(resolve, reject)
++        return run('APERAK', { email: other }).then(negative => {
++          rejection = negative.inboundEdielMessageId
++          return submit(resolve, reject)
++        }, reject)
++      }
++      return statement
++    }
++    return query
++  })
++  const result = await applyAck(receipt({ positive: true, send: correlated ? sent : null }))
++  expect(rejection).toEqual(expect.any(String))
++  expect(result).toMatchObject({ status: 'manual_review', matchStatus: 'ack_outcome_conflict' })
++  expect(await requestState()).toMatchObject([{ status: 'application_rejected' }])
++  expect((await sends())[0]).toEqual({ id: sent, ack_outcome: 'negative', related_message_id: rejection, failed: true })
++})
+diff --git a/lib/inbound-mail/canonicalInboundAckStatusUpdater.ts b/lib/inbound-mail/canonicalInboundAckStatusUpdater.ts
+index df453548c1b9c52f29b3ab49dfaec22620a23582..b202ed42de4cc9b64b736a20c8bc9c7343e1f04a 100644
+--- a/lib/inbound-mail/canonicalInboundAckStatusUpdater.ts
++++ b/lib/inbound-mail/canonicalInboundAckStatusUpdater.ts
+@@ -74,6 +74,9 @@ type ExistingInboundAck = {
+   message_code: string | null
+   inbound_email_message_id: string | null
+   raw_payload: string | null
++  customer_id: string | null
++  outbound_request_id: string | null
++  related_message_id: string | null
+   validation_report?: { negativeReviewTarget?: unknown } | null
+   message_received_at?: string | null
+ }
+@@ -81,20 +84,44 @@ type ExistingInboundAck = {
+ type ExistingAckDisposition =
+   | { status: 'exact_replay'; id: string; receivedAt: string | null }
+   | { status: 'identity_conflict'; id: null }
++  | { status: 'target_conflict'; id: null }
+ 
+ type InboundAckPersistence = { status: 'persisted'; id: string; receivedAt: string; replay: boolean }
+   | { status: 'held_after_resend'; id: string } | ExistingAckDisposition
+ 
++// Never move a saved rejection to a different business target, even on a
++// new envelope or when another worker won the first INSERT.
++function sameNegativeTarget(prior: ExistingInboundAck, match: InboundEntityMatch, family: 'APERAK' | 'CONTRL') {
++  const saved = prior.validation_report?.negativeReviewTarget
++  const outbound = candidate(match)
++  if (prior.customer_id !== (outbound.customer_id ?? null)) return false
++  if (saved !== undefined) {
++    if (!saved || typeof saved !== 'object' || match.status !== 'matched' || match.entityType !== 'outbound_request'
++        || !match.entityId || prior.outbound_request_id !== match.entityId) return false
++    const target = reviewTarget(match, family)
++    return Object.entries(target).every(([key, value]) => (saved as Record<string, unknown>)[key] === value)
++  }
++  // An old request row without the original send binding cannot authorize
++  // a new business update. Direct matches carry the original message id.
++  if (match.status !== 'matched') return !prior.outbound_request_id && !prior.related_message_id
++  return match.entityType === 'ediel_message' && Boolean(match.entityId) && match.entityId === prior.related_message_id
++    && prior.outbound_request_id === (outbound.outbound_request_id ?? null)
++}
++
+ function priorAckDisposition(
+   prior: ExistingInboundAck,
+   parsed: ParsedEdifactEnvelope,
+   environment: string | null,
+   inboundEmailMessageId: string,
++  match: InboundEntityMatch,
+ ): ExistingAckDisposition | null {
+   if (prior.environment !== environment || prior.message_family !== parsed.messageFamily
+     || prior.message_code !== parsed.messageCode || prior.raw_payload !== parsed.rawPayload) {
+     return { status: 'identity_conflict', id: null }
+   }
++  if (classifyAckForPersistence(parsed).outcome === 'negative' && !sameNegativeTarget(prior, match, ackLabel(parsed))) {
++    return { status: 'target_conflict', id: null }
++  }
+   return prior.inbound_email_message_id === inboundEmailMessageId
+     ? null
+     : { status: 'exact_replay', id: prior.id, receivedAt: prior.message_received_at ?? null }
+@@ -105,7 +132,7 @@ async function findExistingInboundAck(input: {
+   inboundEmailMessageId: string
+   parsed: ParsedEdifactEnvelope
+ }): Promise<ExistingInboundAck | null> {
+-  const fields = 'id,environment,message_family,message_code,inbound_email_message_id,raw_payload,message_received_at,validation_report'
++  const fields = 'id,environment,message_family,message_code,inbound_email_message_id,raw_payload,message_received_at,validation_report,customer_id,outbound_request_id,related_message_id'
+   const byEmail = await supabaseService
+     .from('ediel_messages')
+     .select(fields)
+@@ -168,7 +195,7 @@ async function persistInboundAck(input: {
+   const existing = await findExistingInboundAck(identity)
+   const environment = input.environment === 'test' || input.environment === 'production' ? input.environment : null
+   if (existing) {
+-    const disposition = priorAckDisposition(existing, input.parsed, environment, input.inboundEmailMessageId)
++    const disposition = priorAckDisposition(existing, input.parsed, environment, input.inboundEmailMessageId, input.outboundMatch)
+     // En ny matchning av samma mejl får inte flytta kvittensens länk från det bedömda originalet.
+     if (disposition?.status !== 'identity_conflict' && classification.family === 'CONTRL' && classification.outcome === 'negative'
+         && await hasContrlAfterResend(input.companyId, existing.id)) return { status: 'held_after_resend', id: existing.id }
+@@ -259,7 +286,7 @@ async function persistInboundAck(input: {
+     // Re-read only the same physical or interchange identity and never rewrite it.
+     const winner = await findExistingInboundAck(identity)
+     if (winner) {
+-      return priorAckDisposition(winner, input.parsed, insertPayload.environment, input.inboundEmailMessageId)
++      return priorAckDisposition(winner, input.parsed, insertPayload.environment, input.inboundEmailMessageId, input.outboundMatch)
+         ?? { status: 'exact_replay', id: winner.id, receivedAt: winner.message_received_at ?? null }
+     }
+   }
+@@ -301,7 +328,7 @@ const outboundRejectedStatuses = OUTBOUND_REJECTED_ACK_STATUSES
+ export const OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES =
+   `(${[...outboundBusinessResponseStatuses, ...outboundRejectedStatuses].map((status) => JSON.stringify(status)).join(',')})`
+ 
+-type OutboundAckUpdate = 'applied' | 'outcome_conflict' | 'superseded_send' | 'stale_replay' | 'switch_unchanged' | 'business_unchanged'
++type OutboundAckUpdate = 'applied' | 'ambiguous_send' | 'outcome_conflict' | 'superseded_send' | 'stale_replay' | 'switch_unchanged' | 'business_unchanged'
+ 
+ // Generated types are captured by GEN after the forward migration; until then the
+ // RPC is called through a narrow, explicitly typed port.
+@@ -369,6 +396,8 @@ async function updateOutboundAck(input: {
+   const outbound = candidate(input.outboundMatch)
+ 
+   const correlatedSendId = input.outboundMatch.correlatedOutboundMessageId ?? null
++  let positiveSendId = input.outboundMatch.entityType === 'ediel_message' ? input.outboundMatch.entityId : correlatedSendId
++  let singleOutcome: 'positive' | null | undefined
+   if (input.decidedContrl && (!negativeReplay || !correlatedSendId || classification.family !== 'CONTRL')) return 'stale_replay'
+   const decidedMessage = input.decidedContrl && input.outboundMatch.entityType === 'ediel_message'
+   if (input.outboundMatch.entityType === 'outbound_request' || decidedMessage) {
+@@ -381,6 +410,21 @@ async function updateOutboundAck(input: {
+         .eq('ack_outcome', 'negative').limit(1).maybeSingle()
+       if (rejected.error) throw new Error('canonical_inbound_ack_outbound_state_required', { cause: rejected.error })
+       if (rejected.data) return 'outcome_conflict'
++      if (!correlatedSendId) {
++        // The transport guard can report the latest party even when the
++        // reference does not identify a send. Never guess between originals.
++        const originals = await supabaseService.from('ediel_messages').select('id,ack_outcome', { count: 'exact' })
++          .eq('company_id', input.companyId).eq('direction', 'outbound').eq('outbound_request_id', outboundRequestId)
++          .not('message_family', 'in', '("CONTRL","APERAK","UTILTS_ERR")').limit(2)
++        if (originals.error) throw new Error('canonical_inbound_ack_outbound_state_required', { cause: originals.error })
++        const rows = originals.data ?? []
++        if (rows.length > 1 || (originals.count != null && originals.count !== rows.length)) return 'ambiguous_send'
++        const original = rows[0]
++        if (original?.ack_outcome === 'negative') return 'outcome_conflict'
++        positiveSendId = original?.id ?? null
++        singleOutcome = original?.ack_outcome ?? null
++      }
++      if (input.outboundMessageId && input.outboundMessageId !== positiveSendId) return 'ambiguous_send'
+     }
+     if (negative && correlatedSendId) {
+       // Atomic: the request row is locked and rejected only while the correlated send is
+@@ -489,11 +533,10 @@ async function updateOutboundAck(input: {
+     outboundRequestId = typeof outbound.outbound_request_id === 'string' ? outbound.outbound_request_id : null
+   }
+ 
+-  if (!negative && input.outboundMatch.entityType === 'ediel_message') {
+-    // Direct outbound-message match: the UPDATE itself is null-safely conditioned so a
+-    // concurrent negative outcome is never overwritten (atomic guard). The pre-read is
+-    // kept only for the request scope so sibling rows are not partially accepted when a
+-    // negative outcome is already recorded.
++  if (!negative) {
++    if (!positiveSendId) return 'applied'
++    // The request RPC lock has already been released. Guard the message
++    // independently and never write a sibling added before or after the RPC.
+     const scopeColumn = outboundRequestId ? 'outbound_request_id' : 'id'
+     const scopeValue = outboundRequestId ?? input.outboundMatch.entityId
+     const negativeInScope = async () => {
+@@ -511,17 +554,19 @@ async function updateOutboundAck(input: {
+       if (status && outboundRejectedStatuses.includes(status)) return 'outcome_conflict'
+       if (await negativeInScope()) return 'outcome_conflict'
+     }
+-    const written = await supabaseService.from('ediel_messages').update({
++    const message = supabaseService.from('ediel_messages').update({
+       ...columns,
+       related_message_id: input.inboundEdielMessageId,
+       updated_at: nowIso(),
+-    }).eq('company_id', input.companyId).eq('direction', 'outbound').eq(scopeColumn, scopeValue)
+-      .or('ack_outcome.is.null,ack_outcome.neq.negative').select('id')
++    }).eq('company_id', input.companyId).eq('direction', 'outbound').eq('id', positiveSendId)
++    if (outboundRequestId) message.eq('outbound_request_id', outboundRequestId)
++    const written = await (singleOutcome === undefined
++      ? message.or('ack_outcome.is.null,ack_outcome.neq.negative')
++      : singleOutcome === null ? message.is('ack_outcome', null) : message.eq('ack_outcome', singleOutcome))
++      .select('id').maybeSingle()
+     if (written.error) throw written.error
+-    const rows = Array.isArray(written.data) ? written.data : written.data ? [written.data] : []
+-    if (rows.length === 0 || outboundRequestId) {
+-      if (await negativeInScope()) return 'outcome_conflict'
+-    }
++    if ((!written.data || outboundRequestId) && await negativeInScope()) return 'outcome_conflict'
++    if (written.data?.id !== positiveSendId) throw new Error('canonical_inbound_ack_outbound_state_required')
+     return 'applied'
+   }
+ 
+@@ -536,7 +581,7 @@ async function updateOutboundAck(input: {
+     }).eq('company_id', input.companyId).eq('direction', 'outbound')
+       .eq(outboundRequestId ? 'outbound_request_id' : 'id', outboundRequestId ?? input.outboundMatch.entityId)
+     // A newer send may have been inserted since the request row lock was released.
+-    if (negative && correlatedSendId && outboundRequestId) outboundMessages.eq('id', correlatedSendId)
++    if (correlatedSendId && outboundRequestId) outboundMessages.eq('id', correlatedSendId)
+     if (businessUnchanged) {
+       const updated = await outboundMessages.select('id').maybeSingle()
+       if (updated.error || updated.data?.id !== correlatedSendId) {
+@@ -549,7 +594,7 @@ async function updateOutboundAck(input: {
+     if (error) throw error
+   }
+ 
+-  if (!negative || input.outboundMatch.entityType !== 'outbound_request') return 'applied'
++  if (input.outboundMatch.entityType !== 'outbound_request') return 'applied'
+   const sourceType = typeof outbound.source_type === 'string' ? outbound.source_type : null
+   const sourceId = typeof outbound.source_id === 'string' ? outbound.source_id : null
+   if (!sourceId) return 'applied'
+@@ -616,6 +661,7 @@ async function recordSupersededSendAck(input: {
+ 
+ async function createAckOutcomeConflictTask(input: {
+   companyId: string
++  ambiguousSend: boolean
+   parsed: ParsedEdifactEnvelope
+   outboundMatch: InboundEntityMatch
+   inboundEmailMessageId: string
+@@ -625,8 +671,12 @@ async function createAckOutcomeConflictTask(input: {
+ }) {
+   await createInboundMailTask({
+     companyId: input.companyId,
+-    title: `Positiv ${ackLabel(input.parsed)} efter avvisning kräver manuell granskning`,
+-    description: 'Utgående meddelande är redan avvisat; en senare positiv kvittens ändrar inte utfallet.',
++    title: input.ambiguousSend
++      ? `Positiv ${ackLabel(input.parsed)} saknar entydig sändning`
++      : `Positiv ${ackLabel(input.parsed)} efter avvisning kräver manuell granskning`,
++    description: input.ambiguousSend
++      ? 'Kontrollera vilken sändning kvittensen gäller innan ärendet avslutas.'
++      : 'Utgående meddelande är redan avvisat; en senare positiv kvittens ändrar inte utfallet.',
+     priority: 'urgent',
+     taskType: 'ediel_inbound_ack_conflict',
+     customerId: candidate(input.outboundMatch).customer_id as string | undefined,
+@@ -782,6 +832,11 @@ export async function applyCanonicalInboundAckStatusUpdate(input: {
+     return { status: 'processed', matchStatus: TEST_ENVIRONMENT_MATCH_STATUS, inboundEdielMessageId }
+   }
+ 
++  if (persistence?.status === 'target_conflict') {
++    // Surface the mismatch on this mail, never hand the old ACK to a new business flow.
++    return { status: 'manual_review', matchStatus: 'ack_target_conflict', inboundEdielMessageId: null }
++  }
++
+   if (persistence?.status === 'identity_conflict') {
+     await createInboundMailTask({
+       companyId: input.companyId,
+@@ -822,9 +877,10 @@ export async function applyCanonicalInboundAckStatusUpdate(input: {
+         replay: true,
+       })
+       if (replayed === 'stale_replay') await reviewLateNegative(input, inboundEdielMessageId, true)
+-      if (replayed === 'outcome_conflict') {
+-        await createAckOutcomeConflictTask({ ...input, inboundEdielMessageId })
+-        return { status: 'manual_review', matchStatus: 'ack_outcome_conflict', inboundEdielMessageId }
++      if (replayed === 'outcome_conflict' || replayed === 'ambiguous_send') {
++        const ambiguousSend = replayed === 'ambiguous_send'
++        await createAckOutcomeConflictTask({ ...input, inboundEdielMessageId, ambiguousSend })
++        return { status: 'manual_review', matchStatus: ambiguousSend ? 'ack_ambiguous_send' : 'ack_outcome_conflict', inboundEdielMessageId }
+       }
+     }
+     return {
+@@ -888,9 +944,10 @@ export async function applyCanonicalInboundAckStatusUpdate(input: {
+     await recordSupersededSendAck({ companyId: input.companyId, inboundEdielMessageId, parsed: input.parsed, outboundMatch: input.outboundMatch })
+     return { status: 'manual_review', matchStatus: 'ack_superseded_send', inboundEdielMessageId }
+   }
+-  if (applied === 'outcome_conflict') {
+-    await createAckOutcomeConflictTask({ ...input, inboundEdielMessageId })
+-    return { status: 'manual_review', matchStatus: 'ack_outcome_conflict', inboundEdielMessageId }
++  if (applied === 'outcome_conflict' || applied === 'ambiguous_send') {
++    const ambiguousSend = applied === 'ambiguous_send'
++    await createAckOutcomeConflictTask({ ...input, inboundEdielMessageId, ambiguousSend })
++    return { status: 'manual_review', matchStatus: ambiguousSend ? 'ack_ambiguous_send' : 'ack_outcome_conflict', inboundEdielMessageId }
+   }
+ 
+   if (classification.outcome === 'negative') {

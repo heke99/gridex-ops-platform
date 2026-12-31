@@ -1,0 +1,740 @@
+diff --git a/__tests__/ediel-grid-owner-transport.test.ts b/__tests__/ediel-grid-owner-transport.test.ts
+index c18436bc5bc1b78f794cf49d18739a88d760be3a..494322f549489b5f3822361a5fc93283a49bf68a 100644
+--- a/__tests__/ediel-grid-owner-transport.test.ts
++++ b/__tests__/ediel-grid-owner-transport.test.ts
+@@ -139,3 +139,53 @@ describe('Svenska kraftnät 24.A §3.1, produktionsväg till nätägare utan bil
+     }
+   })
+ })
++
++describe('Bilateralt S/MIME-avtal för nätägarens E73', () => {
++  const company_id = '98100000-0000-4000-8000-000000000001'
++  const grid_owner_id = '98100000-0000-4000-8000-000000000002'
++  const certificate = '98100000-0000-4000-8000-000000000003'
++  const agreement = { company_id, grid_owner_id, sender_ediel_id: route.sender_ediel_id,
++    receiver_ediel_id: route.receiver_ediel_id, agreement_reference: 'D/2026-01.v2' }
++  const encrypted = { ...route, company_id, grid_owner_id,
++    metadata: { bilateral_utilts_smime: agreement }, encryption_mode: 'smime' as const,
++    transport_security_mode: 'required_encrypted', certificate_required: true,
++    certificate_id: certificate, receiver_certificate_id: certificate }
++  const selected = { ...profile, ...encrypted }
++  const sender = { ...own, companyId: company_id }
++  const request = { ...message, company_id, grid_owner_id }
++
++  it('kräver TLS även med avtal och lämnar kvittenser utanför E73', () => {
++    expect(evaluateProductionTransportSecurity({ runtime: encrypted }).ok).toBe(true)
++    expect(gridOwnerUtiltsMatches(encrypted, selected, request, sender)).toBe(true)
++    for (const messageFamily of ['UTILTS_ERR', 'CONTRL', 'APERAK']) {
++      expect(evaluateProductionTransportSecurity({ runtime: encrypted, messageFamily }).ok).toBe(false)
++    }
++    for (const changed of [{ tls_required: false }, { certificate_required: false }, { certificate_id: null },
++      { receiver_certificate_id: null }, { certificate_id: company_id }, { signing_mode: 'smime' },
++      { metadata: {} }, { metadata: { bilateralSmimeException: true } }, { metadata: { allowNonProdatSmime: true } },
++      { metadata: { ...encrypted.metadata, encryptionMode: 'none' } },
++      { metadata: { ...encrypted.metadata, bilateralUtiltsSmime: agreement } }]) {
++      expect(evaluateProductionTransportSecurity({ runtime: { ...encrypted, ...changed } }).ok).toBe(false)
++    }
++  })
++
++  it.each([null, true, [], {}, { ...agreement, other: true }, { ...agreement, company_id: grid_owner_id },
++    { ...agreement, grid_owner_id: company_id }, { ...agreement, sender_ediel_id: '99003' },
++    { ...agreement, receiver_ediel_id: '99004' }, { ...agreement, agreement_reference: '' },
++    { ...agreement, agreement_reference: ' A ' }, { ...agreement, agreement_reference: 'x'.repeat(81) },
++    { ...agreement, agreement_reference: 'a@b' }])('håller ogiltigt avtal i båda lägen %j', invalid => {
++    for (const settings of [route, encrypted]) {
++      const runtime = { ...settings, company_id, grid_owner_id, metadata: { bilateral_utilts_smime: invalid } }
++      expect(evaluateProductionTransportSecurity({ runtime }).ok).toBe(false)
++    }
++  })
++
++  it('stoppar byte av avtal eller certifikat mellan två i övrigt giltiga läsningar', () => {
++    const next = { ...encrypted, metadata: { bilateral_utilts_smime: { ...agreement, agreement_reference: 'NEW' } } }
++    expect(gridOwnerUtiltsTlsAllowed(next)).toBe(true)
++    expect(gridOwnerUtiltsMatches(next, selected, request, sender)).toBe(false)
++    expect(gridOwnerUtiltsMatches({ ...encrypted, certificate_id: company_id, receiver_certificate_id: company_id },
++      selected, request, sender)).toBe(false)
++    expect(gridOwnerUtiltsMatches({ ...route, company_id, grid_owner_id }, selected, request, sender)).toBe(false)
++  })
++})
+diff --git a/__tests__/ediel-grid-owner-utilts-profile.test.ts b/__tests__/ediel-grid-owner-utilts-profile.test.ts
+index 6432a56c8680471726eb8f2a1ef01cda6b7ed42e..36e6f50ce13681ddf34e660f524e3099a485dabf 100644
+--- a/__tests__/ediel-grid-owner-utilts-profile.test.ts
++++ b/__tests__/ediel-grid-owner-utilts-profile.test.ts
+@@ -322,3 +322,31 @@ describe('Nätägarens UTILTS-profil i produktion', () => {
+     expect(writes).toEqual([])
+   })
+ })
++
++it('kräver angivet certifikat vid godkännande och ny läsning av avtalad E73', async () => {
++  const id = uid(21)
++  const agreement = { company_id: company, grid_owner_id: owner, sender_ediel_id: '99001',
++    receiver_ediel_id: '99002', agreement_reference: 'E73-A' }
++  const stored = tables.ediel_route_profiles
++  Object.assign(stored, { metadata: { ...(stored.metadata as Row), bilateral_utilts_smime: agreement },
++    signing_mode: 'none', allow_unencrypted_production: false, transport_security_mode: 'required_encrypted',
++    encryption_mode: 'smime', certificate_required: true, certificate_id: id, receiver_certificate_id: id })
++  const select = vi.spyOn(await import('@/lib/ediel/security/outboundRecipientCertificate'), 'resolveOutboundRecipientCertificate')
++  try {
++    select.mockRejectedValueOnce(new Error('receiver_certificate_missing'))
++      .mockResolvedValueOnce({ raw: { id: uid(22) } } as never)
++      .mockResolvedValueOnce({ raw: { id }, fingerprintSha256: 'a'.repeat(64) } as never)
++      .mockRejectedValueOnce(new Error('receiver_certificate_revoked'))
++    expect((await open()).ready).toBe(false)
++    expect((await open()).ready).toBe(false)
++    expect(writes).toEqual([])
++    expect(await open()).toMatchObject({ ready: true, evidence: { encryptionMode: 'smime', certificate: { id } } })
++    expect(select).toHaveBeenCalledWith(expect.objectContaining({ companyId: company, routeProfileId: profile,
++      receiverEdielId: '99002', messageFamily: 'UTILTS', businessCode: 'E73', environment: 'production',
++      certificateId: id, smtpTo: smtp }))
++    expect((await check()).ready).toBe(false)
++    expect(writes).toHaveLength(1)
++    expect(stored).toMatchObject({ encryption_mode: 'smime', certificate_id: id, receiver_certificate_id: id,
++      metadata: { bilateral_utilts_smime: agreement } })
++  } finally { select.mockRestore() }
++})
+diff --git a/__tests__/ediel-grid-owner-utilts-send.test.ts b/__tests__/ediel-grid-owner-utilts-send.test.ts
+index b558665a756c3df45da7087ba4f6371cda06abe8..19d57199bda8dab3cb7a21b20e9657c6069af3fb 100644
+--- a/__tests__/ediel-grid-owner-utilts-send.test.ts
++++ b/__tests__/ediel-grid-owner-utilts-send.test.ts
+@@ -109,3 +109,29 @@ describe('Nätägarens identitet och aktuellt ombud', () => {
+     expect(db.runtime).not.toHaveBeenCalled()
+   })
+ })
++
++it('prövar avtalet för den juridiska avsändaren oberoende av aktuellt ombud', async () => {
++  const company_id = '98200000-0000-4000-8000-000000000001'
++  const grid_owner_id = '98200000-0000-4000-8000-000000000002'
++  const id = '98200000-0000-4000-8000-000000000003'
++  const agreement = { company_id, grid_owner_id, sender_ediel_id: route.sender_ediel_id,
++    receiver_ediel_id: route.receiver_ediel_id, agreement_reference: 'E73-A' }
++  const current = { ...route, company_id, grid_owner_id, metadata: { bilateral_utilts_smime: agreement },
++    transport_security_mode: 'required_encrypted', encryption_mode: 'smime' as const,
++    certificate_required: true, certificate_id: id, receiver_certificate_id: id }
++  const outbound = { ...represented, company_id, grid_owner_id }
++  const read = () => resolveGridOwnerUtiltsTransport(outbound, { ...profile, ...current })
++  await expect(resolveGridOwnerUtiltsTransport({ ...outbound, grid_owner_id: null }, { ...profile, ...current }))
++    .rejects.toThrow('grid_owner_utilts_tls_required')
++  db.runtime.mockResolvedValue(current)
++  await expect(read()).resolves.toMatchObject({ protection: {
++    mode: 'smime', mime: 'ediel-smime-enveloped', certificateId: id, reference: 'E73-A',
++  } })
++  expect(db.actors).toHaveBeenCalledWith({ companyId: company_id, legalSender: '99001', transportSender: '99003', role: 'DDQ' })
++  db.runtime.mockResolvedValueOnce({ ...current, metadata: { bilateral_utilts_smime: {
++    ...agreement, sender_ediel_id: outbound.sender_ediel_id,
++  } } })
++  await expect(read()).rejects.toThrow('grid_owner_utilts_tls_required')
++  db.actors.mockRejectedValueOnce(new Error('utilts_e73_agreement_required'))
++  await expect(read()).rejects.toThrow('utilts_e73_agreement_required')
++})
+diff --git a/__tests__/ediel-r443-av07-smtp.test.ts b/__tests__/ediel-r443-av07-smtp.test.ts
+index 127fbeaf4a6338160ef41011308e67699a688a6c..ff7a91753561797e673d30f10902e8c859abd457 100644
+--- a/__tests__/ediel-r443-av07-smtp.test.ts
++++ b/__tests__/ediel-r443-av07-smtp.test.ts
+@@ -5,8 +5,8 @@ const registrations = vi.hoisted(() => [] as Array<{company_id: string | null, e
+ vi.mock('@/lib/supabase/service', () => {
+   const originals = new Map<string, Blob>()
+   return { supabaseService: {
+-    rpc: async (name:string) => name === 'gridex_ediel_ops04_controlled_flow_probe_v1'
+-      ? {data:{companyId:'a',environment:'test',messageId:'m',controlled:false},error:null} : {error:null},
++    rpc: async (name:string, scope: { p_company_id: string; p_environment: string }) => name === 'gridex_ediel_ops04_controlled_flow_probe_v1'
++      ? {data:{companyId:scope.p_company_id,environment:scope.p_environment,messageId:'m',controlled:false},error:null} : {error:null},
+     storage: { from: () => ({
+       upload: async (path: string, data: Buffer) => {
+         if (originals.has(path)) throw new Error('duplicate storage key')
+@@ -128,6 +128,80 @@ describe('AV07 at E73 SMTP entry', () => {
+     expect(av07.fence).not.toHaveBeenCalled()
+   })
+ 
++  it.each(['required', 'downgrade', 'missing', 'changed', 'revoked', 'denied'])(
++    'forces the saved bilateral S/MIME choice up to the E73 provider boundary (%s)', async mode => {
++      const company_id = '98300000-0000-4000-8000-000000000001'
++      const grid_owner_id = '98300000-0000-4000-8000-000000000002'
++      const id = '98300000-0000-4000-8000-000000000003'
++      const mailbox = 'sender@example.invalid', target_email = 'one@example.invalid'
++      const agreement = { company_id, grid_owner_id, sender_ediel_id: '99001', receiver_ediel_id: '99002',
++        agreement_reference: 'D/2026-01.v2' }
++      const current = {
++        environment: 'production', message_standard: 'edifact', message_family: 'UTILTS', payload_format: 'edifact',
++        company_id, grid_owner_id, communication_route_id: 'route', route_profile_id: 'profile',
++        sender_ediel_id: '99001', receiver_ediel_id: '99002', target_email, endpoint: target_email,
++        route_type: 'ediel_partner', route_scope: 'meter_values', target_system: 'production_ediel',
++        is_enabled: true, communication_route_active: true, default_test_flag: 0, security_policy_status: 'approved',
++        tls_required: true, transport_security_mode: 'required_encrypted', encryption_mode: 'smime', signing_mode: 'none',
++        certificate_required: true, receiver_certificate_id: id, certificate_id: id,
++        application_reference: '23-DDQ-E66-S', allow_unencrypted_production: false, metadata: { bilateral_utilts_smime: agreement },
++      } as const
++      const profile = { ...current, id: 'profile', mailbox, transport_type: 'smtp', is_active: true, smtp_to: target_email,
++        production_mode: 'live', is_production_ready: true, receiver_email: target_email }
++      const row = { ...message('E73', raw), ...current, sender_email: mailbox, test_flag: 0 as const }
++      const fingerprintSha256 = 'a'.repeat(64)
++      const recipient = { id, fingerprintSha256, publicCertificatePem: 'synthetic', serialNumber: '01' }
++      const actors = { legalActorId: 'company', transportActorId: 'company', transportRelationId: null }
++      const capability = vi.spyOn(await import('@/lib/ediel/scopedCapabilityReadiness'), 'assertScopedEdielProductionCapability')
++      const routes = vi.spyOn(await import('@/lib/ediel/config'), 'getEdielRouteRuntimeByCommunicationRouteId')
++      const sender = vi.spyOn(await import('@/lib/ediel/utilts/e73LocationReview'), 'verifyE73TransportSender')
++      const mail = vi.spyOn(await import('@/lib/ediel/mailReadiness'), 'assertEdielSmtpReadiness')
++      const crl = vi.spyOn(await import('@/lib/ediel/security/crl/crlSendGate'), 'assertCrlAllowsEncryptedSend')
++      const delivered = vi.fn(), stillCurrent = vi.fn()
++      try {
++        if (mode === 'denied') capability.mockRejectedValue(new Error('ediel_scoped_capability_evidence_required'))
++        else capability.mockResolvedValue(undefined)
++        mail.mockReturnValue({ ...mail(), from: mailbox, user: mailbox })
++        crl.mockResolvedValue({ assertStillCurrent: stillCurrent } as never)
++        sender.mockResolvedValue(actors)
++        routes.mockResolvedValue(current as EdielRouteRuntimeRow)
++        registrations.push({ company_id, email_address: mailbox, is_shared_platform_mailbox: false })
++        av07.profile.mockResolvedValue(profile)
++        av07.check.mockResolvedValue({ profileId: 'profile', certificateId: id, fingerprints: [id + ':' + fingerprintSha256],
++          authority: { ...authority, ...actors, legalSender: '99001', transportSender: '99001',
++            transportAgreementReference: agreement.agreement_reference } })
++        selectRecipient.mockResolvedValue({ ...recipient, raw: recipient, recipientCertificates: [recipient], skippedCertificates: [] })
++        if (mode === 'missing') selectRecipient.mockRejectedValueOnce(new Error('receiver_certificate_missing'))
++        av07.fence.mockImplementationOnce(async input => {
++          expect(input.raw.toString('ascii')).toContain('application/pkcs7-mime')
++          if (mode === 'changed') routes.mockResolvedValue({ ...current, metadata: {
++            bilateral_utilts_smime: { ...agreement, agreement_reference: 'changed' },
++          } } as EdielRouteRuntimeRow)
++          if (mode === 'revoked') sender.mockRejectedValue(new Error('utilts_e73_agreement_required'))
++          await input.finalProviderGate(binding(input))
++          delivered()
++          throw new Error('synthetic provider boundary')
++        })
++        const attempt = sendEdielMessageViaSmtp(row, { actorUserId: 'staff',
++          ...(mode === 'downgrade' ? { smtpMimeMode: 'ediel-singlepart-base64' as const } : {}) })
++        const reason = mode === 'denied' ? 'ediel_scoped_capability_evidence_required' : mode === 'required' ? 'synthetic provider boundary' : mode === 'missing' ? 'receiver_certificate_missing'
++          : mode === 'revoked' ? 'utilts_e73_agreement_required' : 'grid_owner_utilts_tls_required'
++        await expect(attempt).rejects.toThrow(reason)
++        expect(capability).toHaveBeenCalledWith(row)
++        expect(delivered).toHaveBeenCalledTimes(mode === 'required' ? 1 : 0)
++        expect(av07.fence).toHaveBeenCalledTimes(mode === 'missing' || mode === 'downgrade' || mode === 'denied' ? 0 : 1)
++        if (mode === 'required') expect(stillCurrent).toHaveBeenCalledOnce()
++      } finally {
++        capability.mockRestore()
++        routes.mockRestore()
++        sender.mockRestore()
++        mail.mockRestore()
++        crl.mockRestore()
++        selectRecipient.mockReset()
++        registrations.length = 0
++      }
++    })
++
+   it.each(['own', 'shared', 'fallback', 'changed', 'revoked', 'different'])('binds E73 SMTP to the approved mailbox: %s', async mode => {
+     const own = 'own@example.invalid'
+     const shared = 'shared@example.invalid'
+@@ -142,7 +216,8 @@ describe('AV07 at E73 SMTP entry', () => {
+     let user = mode === 'fallback' ? shared : mailbox
+     const delivered = vi.fn()
+     try {
+-      grid.mockResolvedValue({ runtime: {} as EdielRouteRuntimeRow, sender })
++      grid.mockResolvedValue({ runtime: {} as EdielRouteRuntimeRow, sender,
++        protection: {mode:'none',mime:'ediel-singlepart-base64',reference:null,certificateId:null} })
+       mail.mockImplementation(() => ({ ...config, from: shared, user }))
+       registrations.push({ company_id: mode === 'shared' ? null : 'a', email_address: mailbox, is_shared_platform_mailbox: mode === 'shared' })
+       av07.profile.mockResolvedValue({ id: 'profile', mailbox, encryption_mode: 'none' })
+diff --git a/lib/ediel/config.ts b/lib/ediel/config.ts
+index eeb1c3a723da5335b0e0ac78b186cf4cd220ac8d..25eb7c30f10ac89e6013a8de3814049e7aa29726 100644
+--- a/lib/ediel/config.ts
++++ b/lib/ediel/config.ts
+@@ -49,6 +49,7 @@ export type {
+ export type EdielRouteRuntimeRow = {
+   company_id?: string | null
+   route_profile_id: string
++  metadata?: unknown
+   communication_route_id: string
+   environment: EdielEnvironment
+   message_standard: EdielMessageStandard
+@@ -237,7 +238,7 @@ export function evaluateProductionTransportSecurity(params: {
+         key: 'grid_owner_utilts_tls_required',
+         severity: 'error',
+         label: 'Nätägarens UTILTS-väg kräver en godkänd TLS-profil',
+-        resolution: 'Kontrollera nätägare, adress och obligatorisk TLS utan S/MIME. Granska en avvikande profil innan den används.',
++        resolution: 'Kontrollera nätägare, adress och obligatorisk TLS. S/MIME kräver avtal med motparten och ett giltigt certifikat.',
+       })
+     }
+   } else if (encryptionMode !== 'smime' && isEdielAckPlaintextTlsFamily(family)) {
+@@ -398,6 +399,17 @@ function routeProfileConfigError(code: 'ediel_route_profile_ambiguous' | 'ediel_
+   return Object.assign(new Error(code), { code })
+ }
+ 
++// The runtime view coalesces the two certificate columns and omits the
++// bilateral agreement. Recover both from the same company-bound profile.
++function withGridOwnerProtection(route: EdielRouteRuntimeRow, saved: Record<string, unknown>) {
++  if (!gridOwnerUtiltsRoute(route, route.message_family) || route.business_code === 'ERR') return route
++  if ((saved.receiver_certificate_id ?? null) !== (route.receiver_certificate_id ?? null) ||
++    (saved.certificate_id ?? null) !== (route.certificate_id ?? null)) {
++    throw routeProfileConfigError('ediel_route_profile_inactive')
++  }
++  return { ...route, metadata: saved.metadata }
++}
++
+ // A route may retain historical/inactive profiles. Without an ACK selection the
+ // unscoped runtime lookup must resolve exactly one active profile (explicit
+ // true or legacy NULL); it never falls back to an inactive profile and refuses
+@@ -408,7 +420,7 @@ async function resolveActiveRouteRuntime(
+ ): Promise<EdielRouteRuntimeRow> {
+   const profileQuery = supabaseService
+     .from('ediel_route_profiles')
+-    .select('id,company_id,communication_route_id,is_active')
++    .select('id,company_id,communication_route_id,is_active,metadata,certificate_id,receiver_certificate_id')
+     .eq('communication_route_id', communicationRouteId)
+     .eq('company_id', scopedCompanyId)
+   const { data: profiles, error: profileError } = await profileQuery
+@@ -433,7 +445,7 @@ async function resolveActiveRouteRuntime(
+     || data.company_id !== scopedCompanyId) {
+     throw routeProfileConfigError('ediel_route_profile_inactive')
+   }
+-  return data as EdielRouteRuntimeRow
++  return withGridOwnerProtection(data as EdielRouteRuntimeRow, profile)
+ }
+ 
+ export type EdielAckRouteProfileSelection = {
+@@ -717,7 +729,7 @@ export async function getEdielRouteRuntimeByCommunicationRouteId(
+     // Never route through an inactive profile, even when it is the only row.
+     const activeQuery = supabaseService
+       .from('ediel_route_profiles')
+-      .select('id,company_id,communication_route_id,is_active')
++      .select('id,company_id,communication_route_id,is_active,metadata,certificate_id,receiver_certificate_id')
+       .eq('id', data.route_profile_id)
+       .eq('communication_route_id', communicationRouteId)
+       .eq('company_id', scopedCompanyId)
+@@ -727,6 +739,7 @@ export async function getEdielRouteRuntimeByCommunicationRouteId(
+       || owner.company_id !== data.company_id || !(owner.is_active === true || owner.is_active === null)) {
+       throw routeProfileConfigError('ediel_route_profile_inactive')
+     }
++    return withGridOwnerProtection(data as EdielRouteRuntimeRow, owner)
+   }
+   return (data as EdielRouteRuntimeRow | null) ?? null
+ }
+diff --git a/lib/ediel/gridOwnerTransport.ts b/lib/ediel/gridOwnerTransport.ts
+index bf0b94cc4530b4c68e6090e560cecd4e8e0b56e9..b7240ab8f98a1ef8f860c873ef8f6407f1f3698a 100644
+--- a/lib/ediel/gridOwnerTransport.ts
++++ b/lib/ediel/gridOwnerTransport.ts
+@@ -1,9 +1,10 @@
++import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
+ import { UTILTS_25_A_3_STATIC_APPLICATION_REFERENCES as references } from '@/lib/ediel/rulebook/operationalGuideProjection'
+ import type { EdielRouteRuntimeRow } from '@/lib/ediel/config'
+ import type { EdielMessageRow, EdielRouteProfileRow } from '@/lib/ediel/types'
+ 
+ // Svenska kraftnät, Generella tekniska regler 24.A rev 7, §3.1 and A.2.
+-// Standard grid-owner exchange without a bilateral S/MIME agreement.
++// TLS is mandatory. An explicit agreement adds S/MIME for this E73 pair.
+ // This is not an exception to the PRODAT certificate policy.
+ type Route = Partial<EdielRouteRuntimeRow>
+ type Profile = Partial<Pick<EdielRouteProfileRow,
+@@ -13,7 +14,7 @@ type Profile = Partial<Pick<EdielRouteProfileRow,
+   'default_test_flag' | 'security_policy_status' | 'receiver_subaddress' | 'receiver_sub_address' |
+   'receiver_message_subaddress' | 'sender_subaddress' | 'sender_sub_address' | 'subaddress_required' |
+   'own_subaddress' | 'counterparty_subaddress' | 'own_ediel_id' | 'sender_ediel_id' |
+-  'counterparty_ediel_id' | 'receiver_ediel_id'>>
++  'counterparty_ediel_id' | 'receiver_ediel_id' | 'company_id'>> & { metadata?: unknown }
+ 
+ type Sender = {
+   companyId: string
+@@ -49,13 +50,59 @@ export function gridOwnerReceiptTlsAllowed(profile: Profile): boolean {
+     && profile.receiver_certificate_id == null && profile.certificate_id == null
+ }
+ 
+-function tlsProfile(profile: Profile): boolean {
++const agreementKey = 'bilateral_utilts_smime'
++const normalKey = (name: string) => name.replaceAll('_', '').toLowerCase()
++
++// The metering capability and the public registry do not confer an agreement.
++// Use only the saved company profile. Malformed declarations must hold the
++// route, including when a stale TLS-only setting would otherwise be valid.
++export function gridOwnerUtiltsProtection(profile: Partial<Record<keyof Profile, unknown>>, ownerId: unknown) {
++  const saved = profile.metadata ?? {}
++  if (!present(ownerId) || !present(profile.company_id) || profile.tls_required !== true ||
++      typeof saved !== 'object' || Array.isArray(saved) || profile.allow_unencrypted_production === true) return null
++  const agreed = Object.hasOwn(saved, agreementKey)
++  const certificate = profile.receiver_certificate_id
++  const mode = agreed ? 'smime' : 'none'
++  const security = agreed ? 'required_encrypted' : 'unencrypted'
++  if (profile.encryption_mode !== mode || profile.transport_security_mode !== security ||
++      profile.certificate_required !== agreed || (profile.signing_mode ?? 'none') !== 'none') return null
++
++  // Keep the historical metadata spellings from overriding the actual columns.
++  const expected = new Map<string, unknown>([
++    ['tlsrequired', true], ['bilateralsmimeexception', false], ['allownonprodatsmime', false],
++    ['encryptionmode', mode], ['signingmode', 'none'], ['transportsecuritymode', security],
++    ['certificaterequired', agreed], ['requirescertificate', agreed],
++    ['receivercertificateid', certificate ?? null], ['certificateid', certificate ?? null],
++  ])
++  for (const [key, value] of Object.entries(saved)) {
++    const field = normalKey(key)
++    if ((field === 'bilateralutiltssmime' && key !== agreementKey) ||
++      (expected.has(field) && expected.get(field) !== value)) return null
++  }
++  if (!agreed) {
++    return certificate == null && profile.certificate_id == null
++      ? { mode: 'none', certificateId: null, reference: null, mime: 'ediel-singlepart-base64' } as const : null
++  }
++  const value = (saved as Record<string, unknown>)[agreementKey]
++  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 5 ||
++    !UUID_PATTERN.test(profile.company_id) || !UUID_PATTERN.test(ownerId) ||
++    !present(certificate) || !UUID_PATTERN.test(certificate) || profile.certificate_id !== certificate ||
++    profile.signing_mode !== 'none' || profile.allow_unencrypted_production !== false ||
++    !present(profile.sender_ediel_id) || !/^\d{5}$/.test(profile.sender_ediel_id) ||
++    !present(profile.receiver_ediel_id) || !/^\d{5}$/.test(profile.receiver_ediel_id) ||
++    profile.sender_ediel_id === profile.receiver_ediel_id) return null
++  const contract = value as Record<string, unknown>
++  const reference = contract.agreement_reference
++  if (contract.company_id !== profile.company_id || contract.grid_owner_id !== ownerId ||
++    contract.sender_ediel_id !== profile.sender_ediel_id || contract.receiver_ediel_id !== profile.receiver_ediel_id ||
++    !present(reference) || reference.trim() !== reference || !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,79}$/.test(reference)) return null
++  return { mode: 'smime', certificateId: certificate, reference, mime: 'ediel-smime-enveloped' } as const
++}
++
++function tlsProfile(profile: Profile, ownerId: unknown): boolean {
+   return profile.environment === 'production' && profile.message_family === 'UTILTS'
+     && profile.message_standard === 'edifact' && profile.payload_format === 'edifact'
+-    && profile.tls_required === true && profile.transport_security_mode === 'unencrypted'
+-    && profile.encryption_mode === 'none' && (profile.signing_mode ?? 'none') === 'none'
+-    && profile.certificate_required === false && profile.receiver_certificate_id == null
+-    && profile.certificate_id == null && profile.allow_unencrypted_production !== true
++    && !!gridOwnerUtiltsProtection(profile, ownerId)
+     && profile.is_enabled === true && profile.default_test_flag === 0
+     && profile.security_policy_status === 'approved'
+     && !present(profile.receiver_subaddress) && !present(profile.receiver_sub_address)
+@@ -70,7 +117,7 @@ function tlsProfile(profile: Profile): boolean {
+  * missing route, conflicting mode or certificate reference cannot select TLS
+  * by default. Approval, source and business rights are also checked in SQL. */
+ export function gridOwnerUtiltsTlsAllowed(route: Route): boolean {
+-  return gridOwnerUtiltsRoute(route, route.message_family) && tlsProfile(route)
++  return gridOwnerUtiltsRoute(route, route.message_family) && tlsProfile(route, route.grid_owner_id)
+     && present(route.company_id) && present(route.route_profile_id) && present(route.communication_route_id)
+     && route.communication_route_active === true && route.route_type === 'ediel_partner'
+     && route.route_scope === 'meter_values' && route.target_system === 'production_ediel'
+@@ -97,9 +144,15 @@ function senderMatches(route: Route, message: EdielMessageRow, sender: Sender):
+ /** Compare the message with both reads. Never infer the recipient or company
+  * from the sender's shared mailbox. */
+ export function gridOwnerUtiltsMatches(
+-  route: Route, profile: EdielRouteProfileRow, message: EdielMessageRow, sender: Sender,
++  route: Route, profile: EdielRouteProfileRow & { valid_from?: string | null; valid_to?: string | null },
++  message: EdielMessageRow, sender: Sender,
+ ): boolean {
+-  return gridOwnerUtiltsTlsAllowed(route) && tlsProfile(profile)
++  const actual = gridOwnerUtiltsProtection(profile, route.grid_owner_id)
++  const current = gridOwnerUtiltsProtection(route, route.grid_owner_id)
++  return !!actual && !!current && current.mode === actual.mode && actual.certificateId === current.certificateId
++    && actual.reference === current.reference && gridOwnerUtiltsTlsAllowed(route) && tlsProfile(profile, route.grid_owner_id)
++    && (profile.valid_from == null || Date.parse(profile.valid_from) <= Date.now())
++    && (profile.valid_to == null || Date.parse(profile.valid_to) > Date.now())
+     && profile.is_active === true && profile.transport_type === 'smtp'
+     && 'production_mode' in profile && profile.production_mode === 'live'
+     && 'is_production_ready' in profile && profile.is_production_ready === true
+diff --git a/lib/ediel/outbox/routeContract.ts b/lib/ediel/outbox/routeContract.ts
+index 652dd0587709549d99147a79b7c2c7ac1924cc4b..7838b223c7c45789de51240aabd3379663e0852a 100644
+--- a/lib/ediel/outbox/routeContract.ts
++++ b/lib/ediel/outbox/routeContract.ts
+@@ -1,3 +1,4 @@
++import { gridOwnerUtiltsProtection, gridOwnerUtiltsRoute } from '@/lib/ediel/gridOwnerTransport'
+ import { receiptTransportFamily } from '@/lib/ediel/transport/gridOwnerUtilts'
+ import { EDIEL_SYSTEM_TEST_PACKAGES } from '@/lib/ediel/systemTestPackages'
+ import type { EdielMessageRow } from '@/lib/ediel/types'
+@@ -257,6 +258,8 @@ export async function evaluateEdielRouteContract(message: EdielMessageRow): Prom
+   }
+ 
+   const transport = evaluateProductionTransportSecurity({ runtime, messageFamily: receiptTransportFamily(message) })
++  const agreement = gridOwnerUtiltsRoute(runtime, receiptTransportFamily(message))
++    ? gridOwnerUtiltsProtection(runtime, runtime.grid_owner_id)?.reference : null
+   const certId = clean(runtime.receiver_certificate_id) ?? clean(runtime.certificate_id)
+   let plaintext = false
+   const otherFailure = transport.issues.find((issue) => issue.severity === 'error' && (certId || issue.key !== 'certificate_missing'))
+@@ -280,7 +283,8 @@ export async function evaluateEdielRouteContract(message: EdielMessageRow): Prom
+     const cert = await loadCertificate(certId, clean(message.company_id))
+     if (!cert) return { ok: false, blocker: 'receiver_certificate_not_found', fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: certId, certificateFingerprint: null, checks: [] }
+     const certificateBlocker = certificateUsable(cert, message, runtime, certificateEnvironment)
+-    const held = certificateBlocker !== null && !(await anotherCertificateUsable(cert, message, runtime, certificateEnvironment))
++    const held = certificateBlocker !== null &&
++      (agreement != null || !(await anotherCertificateUsable(cert, message, runtime, certificateEnvironment)))
+     if (held) plaintext = await certificatePlaintext(message, runtime, certId) === 'plaintext'
+     if (held && !plaintext) return { ok: false, blocker: certificateBlocker, fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: certId, certificateFingerprint: null, checks: [] }
+     certificateFingerprint = clean(cert.fingerprint_sha256) ?? clean(cert.certificate_fingerprint)
+@@ -289,6 +293,7 @@ export async function evaluateEdielRouteContract(message: EdielMessageRow): Prom
+   const fingerprint = [
+     message.company_id ?? 'platform', routeId, message.environment, message.message_family, message.message_code,
+     receiverEdielId, receiverSubaddress ?? '-', `smtp:${encodeURIComponent(receiverEmail.toLowerCase())}`, expectedReference ?? clean(runtime.application_reference) ?? '-', certId ?? '-', certificateFingerprint ?? '-',
++    ...(agreement ? ['utilts-smime:' + agreement] : []),
+   ].join('|')
+   return { ok: true, blocker: null, fingerprint, routeId, receiverEdielId, receiverSubaddress, receiverEmail, certificateId: certId, certificateFingerprint, checks: ['route', 'environment', 'receiver', 'subaddress', 'smtp_destination', 'message', 'application_reference', 'transport', 'certificate'], ...(plaintext ? { certificatePlaintext: true as const } : {}) }
+ }
+diff --git a/lib/ediel/productionRouteOpening.ts b/lib/ediel/productionRouteOpening.ts
+index bd2dbf9515ede1090c25e0afeeddb36185c5ebcf..78441eb7f81dafc7bd974bf9821c3915fc3a9fff 100644
+--- a/lib/ediel/productionRouteOpening.ts
++++ b/lib/ediel/productionRouteOpening.ts
+@@ -1,3 +1,4 @@
++import { gridOwnerUtiltsProtection } from '@/lib/ediel/gridOwnerTransport'
+ import { approveRouteProfileForProduction, findRecipientCertificate } from '@/lib/ediel/routeProfileProductionReadiness'
+ import { openCompanyReplyRoutes, openTestSystemReplyRoutes, type ReplyRouteOpening, type TestSystemRouteOpening } from '@/lib/ediel/replyRoutes'
+ import { UTILTS_ROUTE_QUARANTINE, utiltsRouteBlockerText } from '@/lib/ediel/utiltsRouteQuarantine'
+@@ -33,7 +34,7 @@ async function closedRoutes(companyId: string, managedFamilies: readonly string[
+   })
+ }
+ 
+-/** The database verifies the registry and the company. Only other recipients use a certificate for UTILTS. */
++/** The database locks and verifies the registry, company and transport policy again before release. */
+ async function releaseQuarantined(input: { companyId: string; actorUserId: string; row: Row }): Promise<string[]> {
+   const db = tenantDb(input.companyId).unscoped()
+   const { data: profile, error } = await db.from('ediel_route_profiles').select('*').eq('company_id', input.companyId).eq('id', input.row.id).maybeSingle()
+@@ -48,9 +49,19 @@ async function releaseQuarantined(input: { companyId: string; actorUserId: strin
+   if (!channel) return [utiltsRouteBlockerText('route_settings_wrong')]
+   // A hint only. The locked rows and the verified EL source decide in the RPC.
+   const owner = channel.grid_owner_id != null || channel.market_party_role === 'grid_owner' || channel.route_group === 'grid_owner'
+-  const found = owner ? { certificate: null, problem: null, message: null }
++  // Legacy quarantined routes can have a NULL transport mode. Match the
++  // release RPC's intended TLS-only profile. This never updates the row or
++  // relaxes any of the agreement, certificate or encryption checks.
++  const protection = owner ? gridOwnerUtiltsProtection({
++    ...profile, transport_security_mode: profile.transport_security_mode ?? 'unencrypted',
++  }, channel.grid_owner_id) : null
++  if (owner && !protection) return [utiltsRouteBlockerText('transport_security_unverified')]
++  const found = protection?.mode === 'none' ? { certificate: null, problem: null, message: null }
+     : await findRecipientCertificate({ profile: { ...current, company_id: input.companyId } as never, receiverEdielId: text(current.receiver_ediel_id),
+-      receiverEmail: text(channel.target_email), environment: 'production', messageFamily: 'UTILTS', search: true })
++      receiverEmail: text(channel.target_email), environment: 'production', messageFamily: 'UTILTS', search: !owner })
++  if (protection?.mode === 'smime' && found.certificate?.id !== protection.certificateId) {
++    return [found.message ?? utiltsRouteBlockerText('receiver_certificate_missing')]
++  }
+   const rpc = db.rpc.bind(db) as unknown as (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
+   const released = await rpc('ediel_release_utilts_route_v1', { p_actor_user_id: input.actorUserId, p_company_id: input.companyId, p_route_profile_id: current.id,
+     p_route_version: current.route_version, p_certificate_id: found.certificate?.id ?? null, p_certificate_problem: found.problem })
+diff --git a/lib/ediel/routeProfileProductionReadiness.ts b/lib/ediel/routeProfileProductionReadiness.ts
+index cef631498fa8734258ceb33422ad50ddb82549ef..5fbe54e1a992b1eed775bdf3d67405eb3f190a57 100644
+--- a/lib/ediel/routeProfileProductionReadiness.ts
++++ b/lib/ediel/routeProfileProductionReadiness.ts
+@@ -5,7 +5,7 @@ import { evaluateProductionTransportSecurity, type EdielRouteRuntimeRow } from '
+ import { readRegistryRouteSource, requireRegistryDispatchSource } from '@/lib/actor-registry/registryMarketSource'
+ import { resolveCanonicalActorContext } from '@/lib/ediel/core/actorRegistry'
+ import { operationalProfileRole, processActorRole } from '@/lib/ediel/core/marketRole'
+-import { gridOwnerReceiptTlsAllowed, gridOwnerUtiltsTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
++import { gridOwnerReceiptTlsAllowed, gridOwnerUtiltsProtection, gridOwnerUtiltsTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
+ import { isEdielAckPlaintextTlsFamily, resolveRouteTransportSecurityMode } from '@/lib/ediel/partyRegistry'
+ import { RECIPIENT_CERTIFICATE_PROBLEMS, type RecipientCertificateProblem } from '@/lib/ediel/recipientCertificateProblems'
+ import { REPLY_ROUTE_FAMILY } from '@/lib/ediel/replyRoutes'
+@@ -405,7 +405,7 @@ async function evaluateNetworkRequest(
+     route.target_email !== route.endpoint || profile.smtp_to !== route.target_email || profile.receiver_email !== route.target_email ||
+     route.counterparty_ediel_id !== profile.receiver_ediel_id || (saved.blank_subaddress_requires_review ?? false) !== false ||
+     (saved.receiver_subaddress_status != null && saved.receiver_subaddress_status !== 'not_required_confirmed')) {
+-    return held('grid_owner_utilts_tls_required', 'Kontrollera nätägarens adress och obligatorisk TLS utan S/MIME.')
++    return held('grid_owner_utilts_tls_required', 'Kontrollera nätägarens adress, obligatorisk TLS och eventuellt S/MIME-avtal.')
+   }
+ 
+   const role = processActorRole(profile.application_reference)
+@@ -504,6 +504,17 @@ async function evaluateNetworkRequest(
+     link.message_family !== 'UTILTS' || link.environment !== 'production' ||
+     (link.message_code != null && link.message_code !== 'E73')) return problem()
+ 
++  const protection = gridOwnerUtiltsProtection(profile, ownerId)
++  if (!protection) return held('grid_owner_utilts_tls_required', 'Kontrollera nätägarens transportavtal.')
++  let certificate: CertificateRow | null = null
++  if (protection.mode === 'smime') {
++    const found = await findBestRecipientCertificate({ profile: { ...profile, business_code: 'E73' },
++      receiverEdielId: source.legalEdielId, receiverEmail: route.target_email, environment: 'production', messageFamily: 'UTILTS' })
++    if (!found.certificate || found.certificate.id !== protection.certificateId) {
++      return held('receiver_certificate_missing', 'Kontrollera mottagarcertifikatet för avtalad S/MIME till nätägaren.')
++    }
++    certificate = found.certificate
++  }
+   const updates: JsonRecord = {}
+   if (approval) {
+     let verified = false
+@@ -518,7 +529,8 @@ async function evaluateNetworkRequest(
+     evidence: { routeProfileId: profile.id, communicationRouteId: route.id, companyMarketPartyRouteId: link.id,
+       platformActorRouteId: source.routeId, sourceSha256: source.sourceSha256, messageFamily: 'UTILTS',
+       receiverEdielId: profile.receiver_ediel_id, senderEdielId: actor.legalActorEdielId, receiverEmail: route.target_email,
+-      environment: 'production', productionSendLockStatus: 'approved', encryptionMode: 'none', certificate: {} } }
++      environment: 'production', productionSendLockStatus: 'approved', encryptionMode: protection.mode,
++      certificate: certificateEvidence(certificate) } }
+ }
+ 
+ async function evaluateOnce(
+diff --git a/lib/ediel/sendContextConsistency.ts b/lib/ediel/sendContextConsistency.ts
+index abc00865af808d6a6e2240b18de8f4c249787fc9..7e584ed740b6284186e662a01a6646b37ecea73b 100644
+--- a/lib/ediel/sendContextConsistency.ts
++++ b/lib/ediel/sendContextConsistency.ts
+@@ -257,10 +257,11 @@ export async function validateEdielSendContext(params: {
+       'Kvittensen kräver en verifierad väg med obligatorisk TLS utan S/MIME.')
+   } else if (params.message.environment === 'production' && receiptFamily === 'UTILTS' && params.message.grid_owner_id) {
+     const gridOwnerUtilts = await resolveGridOwnerUtiltsTransport(params.message, routeProfile).catch(() => null)
+-    if (!gridOwnerUtilts || finalEncryptionMode !== 'none' ||
+-      (params.smtpMimeModeOverride != null && params.smtpMimeModeOverride !== 'ediel-singlepart-base64')) {
++    if (!gridOwnerUtilts || finalEncryptionMode !== gridOwnerUtilts.protection.mode ||
++      finalSmtpMimeMode !== gridOwnerUtilts.protection.mime ||
++      (params.smtpMimeModeOverride != null && params.smtpMimeModeOverride !== gridOwnerUtilts.protection.mime)) {
+       addIssue(blockingIssues, 'grid_owner_utilts_tls_required',
+-        'Nätägarens UTILTS-väg kräver en verifierad mottagare och obligatorisk TLS utan S/MIME.')
++        'Kontrollera TLS, nätägaren och eventuellt S/MIME-avtal för denna mottagare.')
+     }
+   } else if (
+     params.message.environment === 'production' &&
+diff --git a/lib/ediel/transport/gridOwnerUtilts.ts b/lib/ediel/transport/gridOwnerUtilts.ts
+index 2f077e39198d5d76a4053bd1e9904c89b88429e2..3f0ba1fe810084ea75161fde6e14fff644655c10 100644
+--- a/lib/ediel/transport/gridOwnerUtilts.ts
++++ b/lib/ediel/transport/gridOwnerUtilts.ts
+@@ -1,6 +1,6 @@
+ import { getEdielRouteRuntimeByCommunicationRouteId } from '@/lib/ediel/config'
+ import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
+-import { gridOwnerReceiptTlsAllowed, gridOwnerUtiltsMatches } from '@/lib/ediel/gridOwnerTransport'
++import { gridOwnerReceiptTlsAllowed, gridOwnerUtiltsMatches, gridOwnerUtiltsProtection } from '@/lib/ediel/gridOwnerTransport'
+ import type { EdielMessageRow, EdielRouteProfileRow } from '@/lib/ediel/types'
+ 
+ // A persisted ERR reply can also be represented as UTILTS with code ERR.
+@@ -24,7 +24,13 @@ export function gridOwnerReceiptBlocked(
+ export async function resolveGridOwnerUtiltsTransport(
+   message: EdielMessageRow, profile: EdielRouteProfileRow | null,
+ ) {
+-  if (message.environment !== 'production' || receiptTransportFamily(message) !== 'UTILTS' || !message.grid_owner_id) return null
++  if (message.environment !== 'production' || receiptTransportFamily(message) !== 'UTILTS') return null
++  if (!message.grid_owner_id) {
++    if (profile?.metadata && Object.hasOwn(profile.metadata, 'bilateral_utilts_smime')) {
++      throw new Error('grid_owner_utilts_tls_required')
++    }
++    return null
++  }
+   if (!message.company_id || !message.communication_route_id || !profile) throw new Error('grid_owner_utilts_tls_required')
+   const runtime = await getEdielRouteRuntimeByCommunicationRouteId(message.communication_route_id, {
+     companyId: message.company_id,
+@@ -41,5 +47,7 @@ export async function resolveGridOwnerUtiltsTransport(
+   })
+   const sender = { ...identity, companyId: message.company_id, legal, transport }
+   if (!gridOwnerUtiltsMatches(runtime, profile, message, sender)) throw new Error('grid_owner_utilts_tls_required')
+-  return { runtime, sender }
++  const protection = gridOwnerUtiltsProtection(runtime, runtime.grid_owner_id)
++  if (!protection) throw new Error('grid_owner_utilts_tls_required')
++  return { runtime, sender, protection }
+ }
+diff --git a/lib/ediel/transport/index.part-1.ts b/lib/ediel/transport/index.part-1.ts
+index aaf5ea95fa9182e9a38b55ac76186035ad5c24b2..515da197fc12f7dc17ac763a0749d83ddd0ab167 100644
+--- a/lib/ediel/transport/index.part-1.ts
++++ b/lib/ediel/transport/index.part-1.ts
+@@ -649,7 +649,8 @@ export async function assertRouteTransportSecurity(params: {
+     throw new Error('ediel_ack_plaintext_verified_tls_route_required')
+   }
+   const gridOwnerUtilts = await resolveGridOwnerUtiltsTransport(message, routeProfile)
+-  if (gridOwnerUtilts && (effectiveEncryptionMode !== 'none' || effectiveCertificateId != null)) {
++  if (gridOwnerUtilts && (effectiveEncryptionMode !== gridOwnerUtilts.protection.mode ||
++    effectiveCertificateId !== gridOwnerUtilts.protection.certificateId)) {
+     throw new Error('grid_owner_utilts_tls_required')
+   }
+   // TR-09: receipts and the separately verified grid-owner request require TLS.
+diff --git a/lib/ediel/transport/index.part-2.ts b/lib/ediel/transport/index.part-2.ts
+index 4215d4b5cc4d8b662d651a1155c7e0ea27542836..ee28e2dc1a2e68e9760cad82a9196aebad7ed885 100644
+--- a/lib/ediel/transport/index.part-2.ts
++++ b/lib/ediel/transport/index.part-2.ts
+@@ -522,7 +522,7 @@ export async function sendEdielMessageViaSmtp(
+   const ackProfile = boundAck ? JSON.stringify(routeProfile) : null
+   const gridOwnerUtilts = await resolveGridOwnerUtiltsTransport(message, routeProfile)
+   if (gridOwnerUtilts && (!checkE73 || transportException || controlledBinding ||
+-    (params?.smtpMimeMode != null && params.smtpMimeMode !== 'ediel-singlepart-base64'))) {
++    (params?.smtpMimeMode != null && params.smtpMimeMode !== gridOwnerUtilts.protection.mime))) {
+     throw new Error('grid_owner_utilts_tls_required')
+   }
+   assertGasApplicabilitySendBoundary({...message,routeApplicationReference:routeProfile?.application_reference})
+@@ -579,7 +579,8 @@ export async function sendEdielMessageViaSmtp(
+     throw new Error('ediel_ack_plaintext_verified_tls_route_required')
+   // Legacy route-level "allow unencrypted production" is never an incident
+   // source. Only an exact private current capability can reserve plaintext.
+-  if (gridOwnerUtilts && (effectiveEncryptionMode !== 'none' || effectiveCertificateId != null)) {
++  if (gridOwnerUtilts && (effectiveEncryptionMode !== gridOwnerUtilts.protection.mode ||
++    effectiveCertificateId !== gridOwnerUtilts.protection.certificateId)) {
+     throw new Error('grid_owner_utilts_tls_required')
+   }
+   if(message.environment==='production'&&effectiveEncryptionMode!=='smime'&&!plaintextException&&!ackPlaintext&&!gridOwnerUtilts)
+@@ -617,7 +618,7 @@ export async function sendEdielMessageViaSmtp(
+   const fileName = attachmentNameForAttempt(message, extension)
+   const routeEncryptionMode = effectiveEncryptionMode
+   const mimeMode = resolveSmtpMimeMode(plaintextException?'ediel-singlepart-base64':params?.smtpMimeMode, routeEncryptionMode)
+-  if (gridOwnerUtilts && mimeMode !== 'ediel-singlepart-base64') throw new Error('grid_owner_utilts_tls_required')
++  if (gridOwnerUtilts && mimeMode !== gridOwnerUtilts.protection.mime) throw new Error('grid_owner_utilts_tls_required')
+   if(message.environment==='production'&&mimeMode!=='ediel-smime-enveloped'&&!plaintextException&&!ackPlaintext&&!gridOwnerUtilts)
+     throw new Error('transport_exception_actual_approved_plaintext_source_required')
+   const transportIdentity = () => ({
+@@ -726,7 +727,10 @@ export async function sendEdielMessageViaSmtp(
+     if (!isDeepStrictEqual(message, e73Original) || !e73Evidence?.authority || !fresh ||
+       !isDeepStrictEqual(fresh.authority, e73Evidence.authority) || fresh.profileId !== routeProfile?.id ||
+       fresh.certificateId !== effectiveCertificateId || fresh.certificateId !== e73Evidence.certificateId ||
+-      (gridOwnerUtilts && (fresh.certificateId !== null || fresh.fingerprints.length !== 0 ||
++      (gridOwnerUtilts && (fresh.certificateId !== gridOwnerUtilts.protection.certificateId ||
++        (gridOwnerUtilts.protection.mode === 'none' ? fresh.fingerprints.length !== 0 :
++          usedReceiverCertificateId !== gridOwnerUtilts.protection.certificateId || fresh.fingerprints.length === 0) ||
++        (fresh.authority.transportAgreementReference ?? null) !== gridOwnerUtilts.protection.reference ||
+         fresh.authority.legalActorId !== gridOwnerUtilts.sender.legalActorId ||
+         fresh.authority.transportActorId !== gridOwnerUtilts.sender.transportActorId ||
+         fresh.authority.transportRelationId !== gridOwnerUtilts.sender.transportRelationId ||
+@@ -888,6 +892,9 @@ export async function sendEdielMessageViaSmtp(
+       recipients: selection.recipientCertificates.map(leaf =>
+         leaf.id + ':' + normalizeCertificateFingerprint(leaf.fingerprintSha256 ?? '')).sort(),
+     })
++    if (gridOwnerUtilts && outboundRecipientCertificate.id !== gridOwnerUtilts.protection.certificateId) {
++      throw new Error('grid_owner_utilts_tls_required')
++    }
+     const encryptedFor = selectionKey(outboundRecipientCertificate)
+     if (boundAck) verifyAckRecipients = async () => {
+       const current = await withTransportExceptionCertificateScope(transportException,
+diff --git a/lib/ediel/utilts/e73LocationReview.ts b/lib/ediel/utilts/e73LocationReview.ts
+index 09af75d5399d6e8fbebdd4b160298358b1fd218c..85c37407754c294804776872ca8c66328eaba69e 100644
+--- a/lib/ediel/utilts/e73LocationReview.ts
++++ b/lib/ediel/utilts/e73LocationReview.ts
+@@ -1,4 +1,4 @@
+-import { gridOwnerUtiltsTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
++import { gridOwnerUtiltsProtection, gridOwnerUtiltsTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
+ import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
+ import { resolveVerifiedUtiltsApplicationReference } from '@/lib/ediel/rulebook/utiltsApplicationReference'
+ import { segmentComposite, segmentUntrimmedRaw, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+@@ -405,16 +405,18 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
+   const receiver = owner.data.ediel_id
+   const p = profile.data
+   let transport: TransportBinding
++  let transportAgreementReference: string | null = null
+   if (environment === 'production') {
+-    // The metering agreement authorizes a request, never S/MIME. Bind this
+-    // request to the selected network's verified TLS profile instead.
++    // The metering right never authorizes S/MIME. Verify the separate
++    // transport agreement against this company's saved E73 profile.
++    const protection = gridOwnerUtiltsProtection(p, ownerId)
+     if (route.data.market_party_role !== 'grid_owner' || route.data.counterparty_ediel_id !== receiver ||
+       p.environment_type !== 'production' || p.is_test_route === true || p.transport_type !== 'smtp' ||
+       p.sender_ediel_id === receiver || p.smtp_to !== p.receiver_email ||
+       (p.own_ediel_id?.trim() && p.own_ediel_id !== p.sender_ediel_id) ||
+       (p.counterparty_ediel_id?.trim() && p.counterparty_ediel_id !== receiver) ||
+       p.own_subaddress?.trim() || p.counterparty_subaddress?.trim() || p.subaddress_required === true ||
+-      p.receiver_certificate_id !== null || p.certificate_id !== null ||
++      !protection || (protection.mode === 'none' && (p.receiver_certificate_id !== null || p.certificate_id !== null)) ||
+       (m && (m.test_flag !== 0 || m.sender_sub_address?.trim() || m.receiver_sub_address?.trim())) ||
+       m?.expected_receiver_certificate_id != null || m?.was_smime_encrypted === true || m?.cms_expected_receiver_present === true ||
+       !gridOwnerUtiltsTlsAllowed({
+@@ -422,7 +424,9 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
+         route_profile_id: p.id, target_system: route.data.target_system, target_email: route.data.target_email,
+         communication_route_active: route.data.is_active,
+       })) throw denied
+-    transport = { certificateId: null, tlsProfileId: profileId }
++    transportAgreementReference = protection.reference
++    transport = protection.mode === 'smime' ? { certificateId: protection.certificateId }
++      : { certificateId: null, tlsProfileId: profileId }
+   } else {
+     if (!isEvidenceUuid(p.receiver_certificate_id)) throw denied
+     transport = { certificateId: p.receiver_certificate_id }
+@@ -574,10 +578,11 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
+   if (transport.certificateId !== null) {
+     const certificate = await resolveOutboundRecipientCertificate({ companyId, environment, certificateId:transport.certificateId,
+       receiverEdielId:receiver, receiverSubaddress, messageFamily:'UTILTS', businessCode:'E73', routeProfileId:profileId,
+-      smtpTo:p.receiver_email, ownEdielId:sender })
+-    // TR.14: another valid certificate may lead only when the one on the route was skipped.
++      smtpTo:p.receiver_email, ownEdielId:environment === 'production' ? legalSender : sender })
++    // The production agreement pins the primary certificate. Keep the
++    // existing recipient-set checks for every certificate used by CMS.
+     if (certificate?.id !== transport.certificateId &&
+-      !certificate?.skippedCertificates?.some(skipped => skipped.id === transport.certificateId)) throw denied
++      (environment === 'production' || !certificate?.skippedCertificates?.some(skipped => skipped.id === transport.certificateId))) throw denied
+     fingerprints = certificate.recipientCertificates.map(leaf => {
+       const value = leaf.fingerprintSha256?.replace(/[:\s]/g,'').toLowerCase()
+       if (!value || !/^[a-f0-9]{64}$/.test(value) || !leaf.id) throw denied
+@@ -588,6 +593,7 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
+   // Two independently valid approvals need not authorize the same dispatch.
+   const authority = {
+     ...(environment === 'production' ? { ...actors, legalSender, transportSender: sender } : {}),
++    ...(transportAgreementReference ? { transportAgreementReference } : {}),
+     receiverSubaddress, agreementId:a.id, sourceReference:a.source_reference, actorId, actorUserId, networkActorId, mandateId, role,
+     documentId:role === 'DDQ' ? q.authorization_document_id : null, dgiSource:dgi?.source ?? null,
+   }

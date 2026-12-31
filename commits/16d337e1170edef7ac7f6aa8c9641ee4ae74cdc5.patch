@@ -1,0 +1,15 @@
+diff --git a/scripts/ediel-at-z02-supplier-native.test.ts b/scripts/ediel-at-z02-supplier-native.test.ts
+index e3b2510f09bf88a77b85ae145f16b4f814b465c3..c7b52b1f322642feae9b2f700da62d253a6bf1fe 100644
+--- a/scripts/ediel-at-z02-supplier-native.test.ts
++++ b/scripts/ediel-at-z02-supplier-native.test.ts
+@@ -41,8 +41,8 @@ import * as networkSourceOwners from '@/lib/ediel/production/networkRegistrySour
+ import * as requestedMethodOwner from '@/lib/ediel/production/contractRequestedMethodSource'
+ import * as z02DiagnosticRuntime from '@/lib/onboarding/z02EnqueueFailureClassification'
+ import { createNativeZ02JobInsertProbe, nativeZ02JobInsertSdkCode, nativeZ02JobInsertSqlState, observeZ02PositiveProjection, observeZ02SdkEnqueueProjection } from './helpers/ediel-z02-supplier-native-diagnostics'
+-import { withZ01SupplierCurrentNetworkPrefix, createZ01SupplierNativeFixture, originateZ01SupplierRequest, receiveZ01SupplierReply,
+-  ensureZ01SupplierKnownWrongGridArea } from './helpers/ediel-z02-supplier-native-fixture'
++import { withZ01SupplierCurrentNetworkPrefix, originateZ01SupplierRequest, receiveZ01SupplierReply } from './helpers/ediel-z02-supplier-native-fixture'
++import { createZ01SupplierNativeFixture, ensureZ01SupplierKnownWrongGridArea } from './helpers/ediel-z01-info-request-native-fixture'
+ import { fetchReceivedZ02EndUserAddressContext, redeemReceivedZ02EndUserAddressContext } from '@/lib/ediel/prodat/receivedZ02EndUserAddressContext'
+ import { externalZ02Reply, type ExternalZ02Overrides, type Z02OmittableField } from './helpers/ediel-z02-supplier-native-wire'
+ 

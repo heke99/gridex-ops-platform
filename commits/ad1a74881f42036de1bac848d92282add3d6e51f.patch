@@ -1,0 +1,1205 @@
+diff --git a/__tests__/ediel-operational-read-panels.test.ts b/__tests__/ediel-operational-read-panels.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..ded01311ed8d8f783e1439ed9f1038694bcb911a
+--- /dev/null
++++ b/__tests__/ediel-operational-read-panels.test.ts
+@@ -0,0 +1,229 @@
++import { renderToStaticMarkup } from 'react-dom/server'
++import { beforeEach, expect, it, vi } from 'vitest'
++import Mailboxes from '@/app/admin/ediel/mailboxes/page'
++import Agt from '@/app/admin/ediel/agt/page'
++import Certificates from '@/app/admin/ediel/certificates/page'
++import Contact from '@/app/admin/ediel/kontaktprofil/page'
++import Tower from '@/app/admin/ediel/control-tower/page'
++import { buildEdielControlTowerOperationsSummary } from '@/lib/ediel/operations/controlTower'
++import { readPanel, readRows } from '@/app/admin/ediel/readPanel'
++
++const io = vi.hoisted(() => ({
++  guard: vi.fn(), load: vi.fn(), action: vi.fn(), gate: vi.fn(), scope: vi.fn(),
++}))
++vi.mock('server-only', () => ({}))
++vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
++vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: io.guard, requireAdminPageKeyAccess: io.guard }))
++vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminTenantReadScope: io.scope }))
++vi.mock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: io.scope }))
++vi.mock('@/lib/ediel/operations/unattributedNotices', () => ({ countUnattributedItems: async () => 0 }))
++vi.mock('@/lib/ediel/testing/agtRuntime', () => ({
++  getEdielAgtSupplierRuntime: async () => ({ actor: { actor_name: 'Provaktör' }, isReady: true, issues: [],
++    prodat: { route: null, profile: null }, utilts: { route: null, profile: null } }),
++}))
++vi.mock('@/lib/ediel/testing/environmentGate', () => ({ evaluateEdielEnvironmentGate: io.gate }))
++vi.mock('@/lib/ediel/systemTestSettings', () => ({ getEdielSystemTestSettings: async () => null }))
++vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-1', () => ({ isMailboxPollPartialNotice: () => false, MAILBOX_POLL_PARTIAL: 'Ofullständig' }))
++vi.mock('@/app/admin/ediel/kontaktprofil/actions', () => ({ saveContact: io.action }))
++vi.mock('@/app/admin/ediel/agt/actions', () => ({
++  createAgtSupplierTestRunAction: io.action, createAgtSupplierOutboundCommandAction: io.action, saveAgtSupplierRuntimeAction: io.action,
++}))
++vi.mock('@/app/admin/ediel/certificates/actions', () => ({
++  archiveEdielCertificateAction: io.action, deleteEdielCertificateAction: io.action,
++  importEdielP12CertificateAction: io.action, validateEdielP12EnvCertificateAction: io.action,
++}))
++vi.mock('@/lib/supabase/service', () => {
++  function from(table: string) {
++    const filters = new URLSearchParams()
++    let count = false
++    return {
++      select(_: string, options?: { head?: boolean }) { count = !!options?.head; return this },
++      order() { return this }, in() { return this }, is() { return this }, not() { return this },
++      or() { return this }, limit() { return this }, ilike() { return this }, neq() { return this },
++      gte() { return this }, lte() { return this }, single() { return this }, maybeSingle() { return this },
++      eq(key: string, value: string) { filters.set(key, value); return this },
++      then(resolve: (result: unknown) => void) { resolve(io.load(table, count, filters)) },
++    }
++  }
++  return { supabaseService: { from, rpc: from } }
++})
++
++const company = '10000000-0000-4000-8000-000000000001'
++const contact = { searchParams: Promise.resolve({ company, environment: 'test' }) }
++const agt = { searchParams: Promise.resolve({ companyId: company }) }
++const tower = { searchParams: Promise.resolve({}) }
++const detail = new Error('intern-diagnos')
++const summary = () => buildEdielControlTowerOperationsSummary({ scope: 'tenant', companyId: company })
++
++function fixture(table: string, count: boolean, filters: URLSearchParams) {
++  if (count) return { count: table === 'ediel_actor_settings' ? 3 : 0, error: null }
++  if (table === 'companies') {
++    const row = { id: company, name: 'Provbolag' }
++    return { data: filters.get('id') ? row : [row], error: null }
++  }
++  if (table === 'gridex_platform_agent_v1') return { data: { actor_id: 'p', ediel_id: '99999' }, error: null }
++  if (table === 'gridex_network_contact_v1') return { data: { actor_id: 'p', contact_name: 'Provkontakt' }, error: null }
++  if (table === 'ediel_certificates') return { data: [{ id: 'c', company_id: company, display_name: 'Provpost' }], error: null }
++  return { data: [], count: 0, error: null }
++}
++function override(table: string, replacement: unknown) {
++  io.load.mockImplementation((name: string, count: boolean, filters: URLSearchParams) => {
++    if (name !== table) return fixture(name, count, filters)
++    if (replacement instanceof Error) throw replacement
++    return replacement
++  })
++}
++beforeEach(() => {
++  vi.clearAllMocks()
++  io.guard.mockResolvedValue({ roles: ['super_admin'], userId: 'admin' })
++  io.scope.mockResolvedValue({ isPlatformAdmin: false, companyId: company })
++  io.gate.mockResolvedValue({ ok: true, environmentType: 'agt_test', blockingIssues: [], warnings: [] })
++  io.load.mockImplementation(fixture)
++})
++
++it('avbryter före läsning på samtliga fem sidor när rollen inte räcker', async () => {
++  io.guard.mockRejectedValue(detail)
++  for (const load of [() => Mailboxes(), () => Agt(agt), () => Certificates({}), () => Contact(contact), () => Tower(tower)]) {
++    await expect(load()).rejects.toBe(detail)
++  }
++  expect(io.load).not.toHaveBeenCalled()
++  expect(io.action).not.toHaveBeenCalled()
++})
++
++it.each([{ status: 401 }, { status: 403 }, { code: '42501' }, { code: 'PGRST301' }, { code: 'PGRST302' }, { code: 'PGRST303' },
++  { digest: 'NEXT_REDIRECT;replace;/login;307;' }, { digest: 'NEXT_HTTP_ERROR_FALLBACK;404' },
++])('sväljer inte behörighetsfel eller Next-signaler %j', async error => {
++  await expect(readPanel(async () => { throw error })).rejects.toBe(error)
++  await expect(readRows(async () => ({ error, data: [] }))).rejects.toBe(error)
++  await expect(readPanel(async () => ({ error, data: null }))).rejects.toBe(error)
++})
++
++it.each([detail, { data: null, error: null }, { data: [], error: detail }])('skiljer oläst brevlåda från tomt register', async result => {
++  override('ediel_mailboxes', result)
++  const html = renderToStaticMarkup(await Mailboxes())
++  expect(html).toContain('Ediel-brevlådorna kunde inte läsas')
++  expect(html).not.toMatch(/Inga mailboxes|intern-diagnos/)
++})
++
++it('antar inte att okänt TLS-krav är bekräftat', async () => {
++  override('ediel_mailboxes', { data: [{ id: 'm', tls_required: null }], error: null })
++  expect(renderToStaticMarkup(await Mailboxes())).toContain('TLS-krav okänt')
++})
++
++it('visar certifikatet men ingen ändring om bolagsnamn inte kan kontrolleras', async () => {
++  override('companies', detail)
++  const html = renderToStaticMarkup(await Certificates({}))
++  expect(html).toContain('Provpost')
++  expect(html).toContain('Ändringar är spärrade')
++  expect(html).not.toMatch(/Radera permanent|Arkivera|intern-diagnos/)
++  expect(io.action).not.toHaveBeenCalled()
++})
++
++it('ger inga ändringsmöjligheter vid läsfel eller fel bolag för certifikat', async () => {
++  override('ediel_certificates', { error: detail, data: [{ display_name: 'Läcka' }] })
++  const html = renderToStaticMarkup(await Certificates({}))
++  expect(html).toContain('Certifikaten kunde inte läsas')
++  expect(html).toContain('<fieldset disabled=""')
++  expect(html).not.toMatch(/Läcka|intern-diagnos/)
++  override('ediel_certificates', { data: [{ id: 'c', company_id: 'annat' }], error: null })
++  await expect(Certificates({})).rejects.toThrow('certificate_company_mismatch')
++})
++
++it('behåller gemensam kontakt när bolagets egna profiler är olästa', async () => {
++  override('ediel_contact_profiles', detail)
++  const html = renderToStaticMarkup(await Contact(contact))
++  expect(html).toContain('Provkontakt')
++  expect(html).toContain('Bolagets kontaktprofiler kunde inte läsas')
++})
++
++it.each(['gridex_platform_agent_v1', 'gridex_network_contact_v1'])('stoppar ändring och utkast när %s är oläsbar', async name => {
++  override(name, { data: { actor_id: 'p', contact_name: 'Läcka' }, error: detail })
++  const html = renderToStaticMarkup(await Contact(contact))
++  expect(html).toContain('Provbolag')
++  expect(html).not.toMatch(/Läcka|Spara för alla bolag|Visa utkast|intern-diagnos/)
++})
++
++it('skiljer tomt kontaktregister från en annan företrädare', async () => {
++  override('gridex_network_contact_v1', { data: null, error: null })
++  expect(renderToStaticMarkup(await Contact(contact))).toContain('Spara för alla bolag')
++  override('gridex_network_contact_v1', { data: { actor_id: 'annan', contact_name: 'Läcka' }, error: null })
++  expect(renderToStaticMarkup(await Contact(contact))).not.toMatch(/Läcka|Spara för alla bolag/)
++})
++
++it('behåller testfallen men stoppar nya försök och utkast om körningshistoriken saknas', async () => {
++  override('ediel_test_runs', { data: null, error: null })
++  const html = renderToStaticMarkup(await Agt(agt))
++  expect(html).toContain('Tidigare testkörningar kunde inte läsas')
++  expect(html).not.toMatch(/ej skapad|Generera draft/)
++  expect(html.match(/<button[^>]*>Skapa run [^<]+/g)?.every(tag => tag.includes('disabled'))).toBe(true)
++  expect(io.action).not.toHaveBeenCalled()
++})
++
++it('avbryter helt för annan testkund och vid fel i styrande kontroll', async () => {
++  override('ediel_test_runs', { data: [{ company_id: 'annan' }], error: null })
++  await expect(Agt(agt)).rejects.toThrow('agt_run_company_mismatch')
++  io.gate.mockRejectedValue(detail)
++  await expect(Agt(agt)).rejects.toBe(detail)
++})
++
++it.each([null, -1, 0.3])('visar okänt för ogiltig räknare %j utan att dölja övriga kontroller', async count => {
++  io.load.mockImplementation((table: string, head: boolean, filters: URLSearchParams) =>
++    head && table === 'ediel_messages' && filters.get('status') === 'failed' ? { count, error: null } : fixture(table, head, filters))
++  const result = await summary()
++  expect(result.metrics.find(item => item.key === 'failed')).toMatchObject({ value: 'Okänt', tone: 'warning' })
++  expect(result.monitors.find(item => item.key === 'smtp_health')?.status).not.toBe('healthy')
++  expect(result.sendLock.blockers.map(item => item.key)).toContain('counts_unavailable')
++  expect(result.readiness.find(item => item.key === 'actor_settings')?.description).toContain('3 aktiva')
++  const html = renderToStaticMarkup(await Tower(tower))
++  expect(html).toContain('Alla räknare kunde inte läsas')
++  expect(html).toMatch(/Misslyckade<\/p><p[^>]*>Okänt/)
++})
++
++it('ignorerar inga händelsefel och påstår inte att historiken är tom', async () => {
++  override('ediel_message_events', detail)
++  const result = await summary()
++  for (const key of ['duplicate', 'ack_conflicts']) expect(result.monitors.find(item => item.key === key)?.value).toBe('Okänt')
++  override('audit_logs', { data: null, error: detail })
++  expect((await summary()).auditIncomplete).toBe(true)
++})
++
++it('stoppar hela sidan vid nekad åtkomst från databasen', async () => {
++  const error = { code: '42501' }
++  for (const [table, load] of [
++    ['ediel_mailboxes', () => Mailboxes()], ['ediel_certificates', () => Certificates({})],
++    ['ediel_test_runs', () => Agt(agt)], ['ediel_messages', () => Tower(tower)],
++    ['gridex_network_contact_v1', () => Contact(contact)],
++  ] as const) {
++    override(table, { error, data: [] })
++    await expect(load()).rejects.toBe(error)
++  }
++})
++
++it('kräver rätt meddelande och bolag före strikt läsning av händelser', async () => {
++  const { listEdielMessageEvents } = await import('@/lib/ediel/db')
++  for (const data of [null, { id: 'm', company_id: null }, { id: 'annan', company_id: company }, { id: 'm', company_id: 'annat' }]) {
++    override('ediel_messages', { data, error: null })
++    await expect(listEdielMessageEvents('m', company, { strict: true })).rejects.toThrow('ediel_message_parent_mismatch')
++    await expect(listEdielMessageEvents('m', company)).resolves.toEqual([])
++  }
++  expect(io.load.mock.calls.every(([name]) => name === 'ediel_messages')).toBe(true)
++})
++
++it('avvisar ett felaktigt delsvar helt och behåller den äldre läsarens filtrering', async () => {
++  const { listEdielMessageEvents } = await import('@/lib/ediel/db')
++  const event = { id: 'e', company_id: company, ediel_message_id: 'm' }
++  const load = (data: unknown) => io.load.mockImplementation((table: string) =>
++    ({ data: table === 'ediel_messages' ? { id: 'm', company_id: company } : data, error: null }))
++  load(null)
++  await expect(listEdielMessageEvents('m', null, { strict: true })).rejects.toThrow('ediel_message_events_unavailable')
++  for (const bad of [{ ...event, company_id: 'annat' }, { ...event, ediel_message_id: 'annan' }, { ...event, id: '' }, null]) {
++    load([event, bad])
++    await expect(listEdielMessageEvents('m', null, { strict: true })).rejects.toThrow('ediel_message_event_mismatch')
++  }
++  load([event, { ...event, company_id: 'annat' }])
++  await expect(listEdielMessageEvents('m', null)).resolves.toEqual([event])
++  load([event])
++  await expect(listEdielMessageEvents('m', company, { strict: true })).resolves.toEqual([event])
++  load([])
++  await expect(listEdielMessageEvents('m', company, { strict: true })).resolves.toEqual([])
++})
+diff --git a/app/admin/ediel/agt/page.tsx b/app/admin/ediel/agt/page.tsx
+index cc13ba000cd1d000abe0a46a5609b9a1c735a2a0..ccf92284f86ee74a71e086f3aac59c806041f094 100644
+--- a/app/admin/ediel/agt/page.tsx
++++ b/app/admin/ediel/agt/page.tsx
+@@ -1,3 +1,4 @@
++import { readPanel } from '@/app/admin/ediel/readPanel'
+ import Link from "next/link";
+ import type { ReactNode } from "react";
+ import AdminHeader from "@/components/admin/AdminHeader";
+@@ -179,7 +180,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
+       : null;
+   const [runtime, testRuns, systemTestSettings] = await Promise.all([
+     getEdielAgtSupplierRuntime(companyId),
+-    companyId ? listEdielTestRuns({ scope: 'tenant', companyId }) : Promise.resolve([]),
++    companyId ? readPanel(() => listEdielTestRuns({ scope: 'tenant', companyId })) : Promise.resolve([]),
+     getEdielSystemTestSettings({
+       companyId,
+       testSuite: "AGT",
+@@ -199,7 +200,8 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
+   );
+   const familyGates = { PRODAT: prodatGate, UTILTS: utiltsGate };
+ 
+-  const supplierAgtRuns = testRuns.filter(
++  if (testRuns?.some(run => run.company_id !== companyId)) throw new Error("agt_run_company_mismatch");
++  const supplierAgtRuns = testRuns?.filter(
+     (run) =>
+       run.role_code === "supplier" &&
+       run.approval_version === "2026A" &&
+@@ -579,8 +581,9 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
+         </div>
+ 
+         <div className="grid gap-3 lg:grid-cols-2">
++          {!supplierAgtRuns ? <p role="alert">Tidigare testkörningar kunde inte läsas. Nya körningar och utkast är spärrade.</p> : null}
+           {EDIEL_AGT_SUPPLIER_2026A_CASES.map((testCase) => {
+-            const activeRun = supplierAgtRuns.find(
++            const activeRun = supplierAgtRuns?.find(
+               (run) =>
+                 run.test_suite === testCase.suite &&
+                 run.test_case_code === testCase.testCaseCode,
+@@ -603,7 +606,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
+                     </div>
+                   </div>
+                   <Badge tone={caseTone(hasRun)}>
+-                    {hasRun ? `run ${activeRun?.status}` : "ej skapad"}
++                    {!supplierAgtRuns ? "Körning okänd" : hasRun ? `run ${activeRun?.status}` : "ej skapad"}
+                   </Badge>
+                 </div>
+                 <p className="mt-3 text-sm leading-6 text-slate-700">
+@@ -662,7 +665,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
+                       <option value="none">Okrypterat test</option>
+                       <option value="smime">Krypterat test</option>
+                     </select>
+-                    <button disabled={!companyId || !runtime.isReady || !familyGates[testCase.messageFamily]?.ok} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-200">
++                    <button disabled={!supplierAgtRuns || !companyId || !runtime.isReady || !familyGates[testCase.messageFamily]?.ok} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-200">
+                       Skapa run {testCase.testCaseCode}
+                     </button>
+                   </form>
+@@ -691,7 +694,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
+                       >
+                         {hasRun
+                           ? "Generera draft / öppna payload"
+-                          : "Skapa run först"}
++                          : !supplierAgtRuns ? "Historiken saknas" : "Skapa run först"}
+                       </button>
+                     </form>
+                   ) : (
+diff --git a/app/admin/ediel/certificates/page.tsx b/app/admin/ediel/certificates/page.tsx
+index bc221b5826ea031462e5e59b79b76442e6a87d1e..748a5a0a7ac927c79c9bb0a106b196b2b631fc21 100644
+--- a/app/admin/ediel/certificates/page.tsx
++++ b/app/admin/ediel/certificates/page.tsx
+@@ -1,3 +1,4 @@
++import { readRows } from '@/app/admin/ediel/readPanel'
+ import { mailEnvironment } from '@/lib/ui/mailLabels'
+ import AdminHeader from "@/components/admin/AdminHeader";
+ import { requirePlatformAdminAccess } from "@/lib/admin/guards";
+@@ -109,46 +110,31 @@ function maskedEnvReference(value: string | null): string {
+ }
+ 
+ 
+-async function listCertificateRows(companyId: string | null): Promise<{
+-  rows: CertificateDisplayRow[];
+-  companyNames: Map<string, string>;
+-  warning: string | null;
+-}> {
+-  let query = supabaseService
+-    .from("ediel_certificates")
+-    .select(
+-      "id, company_id, scope, environment, display_name, subject, issuer, serial_number, fingerprint_sha256, certificate_fingerprint, valid_from, valid_to, certificate_valid_from, certificate_valid_to, encryption_status, last_validation_at, status, renewal_window_days, warning_days_before_expiry, critical_days_before_expiry, owner_ediel_id, owner_subaddress, message_type, purpose, usage, p12_secret_reference, p12_secret_ref, p12_password_secret_ref, secret_reference, is_private_material_available, needs_verification, metadata",
+-    )
+-    .not("status", "in", "(archived,deleted)")
+-    .order("updated_at", { ascending: false })
+-    .limit(100);
+-  // With a selected company: its own certificates plus platform-wide ones.
+-  if (companyId) query = query.or(`company_id.eq.${companyId},company_id.is.null`);
+-
++async function listCertificateRows(companyId: string | null) {
+   const [certificates, companies] = await Promise.all([
+-    query,
+-    supabaseService.from("companies").select("id, name"),
++    readRows<CertificateDisplayRow>(() => {
++      let query = supabaseService
++        .from("ediel_certificates")
++        .select(
++          "id, company_id, scope, environment, display_name, subject, issuer, serial_number, fingerprint_sha256, certificate_fingerprint, valid_from, valid_to, certificate_valid_from, certificate_valid_to, encryption_status, last_validation_at, status, renewal_window_days, warning_days_before_expiry, critical_days_before_expiry, owner_ediel_id, owner_subaddress, message_type, purpose, usage, p12_secret_reference, p12_secret_ref, p12_password_secret_ref, secret_reference, is_private_material_available, needs_verification, metadata",
++        )
++        .not("status", "in", "(archived,deleted)")
++        .order("updated_at", { ascending: false })
++        .limit(100);
++      // With a selected company: its own certificates plus platform-wide ones.
++      if (companyId) query = query.or(`company_id.eq.${companyId},company_id.is.null`);
++      return query;
++    }),
++    readRows<{ id: string; name: string | null }>(() => supabaseService.from("companies").select("id, name")),
+   ]);
+-
+-  const companyNames = new Map(
+-    ((companies.data ?? []) as Array<{ id: string; name: string | null }>).map(
+-      (company) => [company.id, company.name ?? company.id],
+-    ),
+-  );
+-
+-  if (certificates.error) {
+-    return {
+-      rows: [],
+-      companyNames,
+-      warning: "Certifikaten kunde inte läsas. Läs in sidan på nytt innan du registrerar ett certifikat.",
+-    };
++  if (companyId && certificates?.some(row => row.company_id !== companyId && row.company_id !== null)) {
++    throw new Error("certificate_company_mismatch");
+   }
+-
+-  return {
+-    rows: (certificates.data ?? []) as CertificateDisplayRow[],
+-    companyNames,
+-    warning: null,
+-  };
++  const companyNames = new Map(companies?.map(company => [company.id, company.name ?? company.id]));
++  const ownersRead = companies !== null && certificates?.every(row => row.company_id === null || !!row.company_id && companyNames.has(row.company_id));
++  const warning = certificates === null ? "Certifikaten kunde inte läsas. Läs in sidan på nytt innan du registrerar ett certifikat."
++    : !ownersRead ? "Certifikatens bolag kunde inte kontrolleras. Ändringar är spärrade." : null;
++  return { rows: certificates ?? [], companyNames, warning };
+ }
+ 
+ const certificateLabels: Record<string, string> = {
+@@ -262,7 +248,7 @@ export default async function EdielCertificatesPage({
+           </section>
+         ) : null}
+         {warning ? (
+-          <section className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">
++          <section role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">
+             {warning}
+           </section>
+         ) : null}
+@@ -317,9 +303,10 @@ export default async function EdielCertificatesPage({
+           </div>
+ 
+           <form
+-            action={importEdielP12CertificateAction}
++            action={warning ? undefined : importEdielP12CertificateAction}
+             className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4"
+           >
++            <fieldset disabled={!!warning} className="contents">
+             <p id="p12-scope" className="text-sm text-slate-700 md:col-span-2 xl:col-span-4">
+               P12 via miljövariabler kan bara registreras för delad användning här.
+               Bolagets egna certifikat och certifikat för en viss sändningsväg kräver en verifierad bolagskoppling.
+@@ -447,9 +434,10 @@ export default async function EdielCertificatesPage({
+               och sparar bara hänvisningar till miljövariablerna. För utgående meddelanden väljer du
+               Mottagarens publika certifikat och anger ett enda PEM-certifikat. Klistra aldrig in P12-data eller lösenord här.
+             </p>
+-            <button className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white">
++            {!warning ? <button className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white">
+               Spara certifikat
+-            </button>
++            </button> : null}
++            </fieldset>
+           </form>
+         </section>
+ 
+@@ -583,6 +571,7 @@ export default async function EdielCertificatesPage({
+                       </div>
+                     </td>
+                     <td className="space-y-2 p-4">
++                      {warning ? <p>Ändringar är spärrade.</p> : <>
+                       {inboundEnvReference ? (
+                         <form action={validateEdielP12EnvCertificateAction}>
+                           <input
+@@ -626,6 +615,7 @@ export default async function EdielCertificatesPage({
+                           </button>
+                         </form>
+                       </details>
++                      </>}
+                     </td>
+                   </tr>
+                 );
+diff --git a/app/admin/ediel/control-tower/page.tsx b/app/admin/ediel/control-tower/page.tsx
+index c7e553c182b4122974a572e8cb294b00205818b0..163582190840aa23c92244e596b8962d153806cb 100644
+--- a/app/admin/ediel/control-tower/page.tsx
++++ b/app/admin/ediel/control-tower/page.tsx
+@@ -1,3 +1,5 @@
++import { panelReadError, throwIfPanelAccessError } from '@/lib/read-models/panelAccess'
++import { readPanel } from '@/app/admin/ediel/readPanel'
+ import Link from 'next/link'
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requireAdminPageKeyAccess, requirePlatformAdminAccess } from '@/lib/admin/guards'
+@@ -69,17 +71,17 @@ function applyFilter(query: SafeSupabaseQuery, filter: CountFilter): SafeSupabas
+   return query.eq(filter.column, filter.value)
+ }
+ 
+-async function safeCount(table: string, companyId: string | null, filters: CountFilter[] = []): Promise<number> {
++async function safeCount(table: string, companyId: string | null, filters: CountFilter[] = []): Promise<number | null> {
+   try {
+     let query = supabaseService.from(table).select('*', { count: 'exact', head: true }) as unknown as SafeSupabaseQuery
+     if (companyId) query = query.eq('company_id', companyId)
+     for (const filter of filters) query = applyFilter(query, filter)
+-    const { count, error } = await query
+-    if (error) throw error
+-    return count ?? 0
++    const response = await query
++    throwIfPanelAccessError(response)
++    const { count, error } = response
++    return !error && typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : null
+   } catch (error) {
+-    console.warn(`[ediel-control-tower] Kunde inte räkna ${table}`, error)
+-    return 0
++    return panelReadError(error)
+   }
+ }
+ 
+@@ -90,18 +92,18 @@ async function safeRows<T>(
+   filters: CountFilter[] = [],
+   limit = 12,
+   orderColumn = 'created_at'
+-): Promise<T[]> {
++): Promise<T[] | null> {
+   try {
+     let query = supabaseService.from(table).select(select).limit(limit) as unknown as SafeSupabaseQuery
+     if (companyId) query = query.eq('company_id', companyId)
+     for (const filter of filters) query = applyFilter(query, filter)
+     query = query.order(orderColumn, { ascending: false })
+-    const { data, error } = await query
+-    if (error) throw error
+-    return (data ?? []) as T[]
++    const response = await query
++    throwIfPanelAccessError(response)
++    const { data, error } = response
++    return !error && Array.isArray(data) ? data as T[] : null
+   } catch (error) {
+-    console.warn(`[ediel-control-tower] Kunde inte hämta rader från ${table}`, error)
+-    return []
++    return panelReadError(error)
+   }
+ }
+ 
+@@ -126,11 +128,12 @@ function statusClass(status: string) {
+   return 'border-slate-200 bg-slate-50 text-slate-700'
+ }
+ 
+-function StatCard({ label, value, href, tone = 'info' }: { label: string; value: number | string; href?: string; tone?: 'danger' | 'warning' | 'success' | 'info' }) {
++function StatCard({ label, value, href, tone = 'info' }: { label: string; value: number | string | null; href?: string; tone?: 'danger' | 'warning' | 'success' | 'info' }) {
++  if (value === null) tone = 'warning'
+   const content = (
+     <>
+       <p className="text-xs font-semibold uppercase tracking-[0.18em] opacity-75">{label}</p>
+-      <p className="mt-3 text-3xl font-semibold">{value}</p>
++      <p className="mt-3 text-3xl font-semibold">{value ?? 'Okänt'}</p>
+     </>
+   )
+ 
+@@ -301,7 +304,7 @@ export default async function EdielControlTowerPage({ searchParams }: {
+     safeCount('ediel_messages', companyId, [{ column: 'ack_outcome', op: 'in', value: ['negative', 'rejected'] }]),
+     safeCount('ediel_messages', companyId, [{ column: 'dedupe_status', op: 'in', value: ['duplicate', 'blocked'] }]),
+     safeCount('ediel_unresolved_items', companyId, [{ column: 'status', op: 'in', value: ['open', 'manual_review'] }]),
+-    countUnattributedItems().catch(() => null),
++    countUnattributedItems().catch(panelReadError),
+     safeCount('ediel_messages', companyId, [{ column: 'direction', value: 'outbound' }, { column: 'status', op: 'in', value: ['queued', 'prepared'] }]),
+     safeCount('outbound_requests', companyId, [{ column: 'channel_type', value: 'unresolved' }]),
+     safeRows<EdielMessageRow>(
+@@ -329,10 +332,12 @@ export default async function EdielControlTowerPage({ searchParams }: {
+     }),
+   ])
+ 
++  const countsIncomplete = [totalMessages, failedMessages, overdueAcks, negativeAperaks, duplicateBlocked, unresolvedEdielItems,
++    unattributedItems, outboundQueued, unresolvedRoutes, disabledRoutes].includes(null)
+   const reviews = operations.reportStarts
+   const pages = { reportStartPage, warningPage: operations.warnings.page, failedPage: operations.failedMessages.page }
+   const reviewPageHref = (page: number) => pageHref(pages, 'reportStartPage', page, 'rapportstart')
+-  const engineStatus = getEdielOperationsEngineStatus()
++  const engineStatus = await readPanel(async () => getEdielOperationsEngineStatus())
+   const workspaceName = tenantScope.isPlatformAdmin
+     ? 'Gridex Platform'
+     : companyScope.companyName ?? 'Bolag saknas'
+@@ -356,29 +361,31 @@ export default async function EdielControlTowerPage({ searchParams }: {
+                 Mailbox och SMTP, kvittensövervakning, kontroll före skick, routes och sändspärr för bolaget.
+               </p>
+             </div>
+-            <div className={`rounded-3xl border p-4 text-sm ${statusClass(operations.sendLock.status)}`}>
++            {countsIncomplete ? <p role="alert" className="rounded-3xl border border-red-200 bg-red-50 p-4 text-red-800">
++              Alla räknare kunde inte läsas. Kontrollera uppgifterna före sändning.
++            </p> : <div className={`rounded-3xl border p-4 text-sm ${statusClass(operations.sendLock.status)}`}>
+               <p className="text-xs font-semibold uppercase tracking-[0.16em] opacity-75">Send-lock</p>
+               <p className="mt-2 font-semibold">{operations.sendLock.title}</p>
+               <p className="mt-1 leading-6 opacity-85">{operations.sendLock.description}</p>
+-            </div>
++            </div>}
+           </div>
+         </section>
+ 
+         <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+           <StatCard label="Ediel-meddelanden" value={totalMessages} href="/admin/ediel/messages" tone="info" />
+-          <StatCard label="Misslyckade" value={failedMessages} href="/admin/ediel/messages?status=failed" tone={failedMessages > 0 ? 'danger' : 'success'} />
+-          <StatCard label="Försenade kvittenser" value={overdueAcks} tone={overdueAcks > 0 ? 'danger' : 'success'} />
+-          <StatCard label="Negativa APERAK" value={negativeAperaks} tone={negativeAperaks > 0 ? 'warning' : 'success'} />
+-          <StatCard label="Dubblett/blockerat" value={duplicateBlocked} tone={duplicateBlocked > 0 ? 'warning' : 'success'} />
+-          <StatCard label="Oupplösta Ediel" value={unresolvedEdielItems} href="/admin/ediel/unresolved" tone={unresolvedEdielItems > 0 ? 'danger' : 'success'} />
++          <StatCard label="Misslyckade" value={failedMessages} href="/admin/ediel/messages?status=failed" tone={failedMessages !== null && failedMessages > 0 ? 'danger' : 'success'} />
++          <StatCard label="Försenade kvittenser" value={overdueAcks} tone={overdueAcks !== null && overdueAcks > 0 ? 'danger' : 'success'} />
++          <StatCard label="Negativa APERAK" value={negativeAperaks} tone={negativeAperaks !== null && negativeAperaks > 0 ? 'warning' : 'success'} />
++          <StatCard label="Dubblett/blockerat" value={duplicateBlocked} tone={duplicateBlocked !== null && duplicateBlocked > 0 ? 'warning' : 'success'} />
++          <StatCard label="Oupplösta Ediel" value={unresolvedEdielItems} href="/admin/ediel/unresolved" tone={unresolvedEdielItems !== null && unresolvedEdielItems > 0 ? 'danger' : 'success'} />
+           <StatCard label="Ärenden utan bolag" value={unattributedItems ?? 'Okänt'} href="/admin/ediel/unresolved" tone={unattributedItems === null ? 'info' : unattributedItems > 0 ? 'danger' : 'success'} />
+-          <StatCard label="Outbound köad" value={outboundQueued} href="/admin/ediel/messages?direction=outbound" tone={outboundQueued > 0 ? 'warning' : 'success'} />
+-          <StatCard label="Outbound saknar route" value={unresolvedRoutes} href="/admin/outbound/unresolved" tone={unresolvedRoutes > 0 ? 'danger' : 'success'} />
++          <StatCard label="Outbound köad" value={outboundQueued} href="/admin/ediel/messages?direction=outbound" tone={outboundQueued !== null && outboundQueued > 0 ? 'warning' : 'success'} />
++          <StatCard label="Outbound saknar route" value={unresolvedRoutes} href="/admin/outbound/unresolved" tone={unresolvedRoutes !== null && unresolvedRoutes > 0 ? 'danger' : 'success'} />
+           <StatCard
+             label="Inaktiva route-profiler"
+             value={disabledRoutes}
+             href={tenantScope.isPlatformAdmin ? '/admin/ediel/routes' : '/admin'}
+-            tone={disabledRoutes > 0 ? 'warning' : 'success'}
++            tone={disabledRoutes !== null && disabledRoutes > 0 ? 'warning' : 'success'}
+           />
+         </section>
+ 
+@@ -413,12 +420,12 @@ export default async function EdielControlTowerPage({ searchParams }: {
+                     </tr>
+                   </thead>
+                   <tbody className="divide-y divide-slate-100 bg-white">
+-                    {recentMessages.length === 0 ? (
++                    {recentMessages === null ? <tr><td colSpan={6}><p role="alert">Meddelandena kunde inte läsas.</p></td></tr> : recentMessages.length === 0 ? (
+                       <tr>
+                         <td colSpan={5} className="px-4 py-6 text-center text-slate-500">Inga Ediel-meddelanden hittades.</td>
+                       </tr>
+                     ) : null}
+-                    {recentMessages.map((message) => (
++                    {recentMessages?.map((message) => (
+                       <tr key={message.id} className="hover:bg-slate-50">
+                         <td className="px-4 py-3 font-semibold text-slate-900">
+                           <Link href={`/admin/ediel/messages/${message.id}`} className="hover:underline">
+@@ -456,6 +463,7 @@ export default async function EdielControlTowerPage({ searchParams }: {
+             <Link href="/admin" className="block rounded-2xl border border-slate-200 p-4 text-sm font-semibold text-slate-800 hover:bg-slate-50">Översikt & godkännandestatus</Link>
+ 
+             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
++              {!engineStatus ? <p role="alert">Driftmotorns status kunde inte läsas.</p> : <>
+               <p className="font-semibold text-slate-950">{engineStatus.title}</p>
+               <p className="mt-2 leading-6">{engineStatus.description}</p>
+               <div className="mt-3 space-y-2">
+@@ -466,9 +474,10 @@ export default async function EdielControlTowerPage({ searchParams }: {
+                   </div>
+                 ))}
+               </div>
++              </>}
+             </div>
+ 
+-            {disabledRouteRows.length > 0 ? (
++            {disabledRouteRows === null ? <p role="alert">Ruttprofilerna kunde inte läsas.</p> : disabledRouteRows.length > 0 ? (
+               <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                 <p className="font-semibold">Inaktiva route-profiler</p>
+                 <ul className="mt-2 space-y-1">
+@@ -502,7 +511,7 @@ export default async function EdielControlTowerPage({ searchParams }: {
+           <IncidentPages title="Varningar och fel" data={operations.warnings} pages={pages} pageKey="warningPage" anchor="varningar" />
+           <IncidentPages title="Misslyckade meddelanden" data={operations.failedMessages} pages={pages} pageKey="failedPage" anchor="misslyckade-meddelanden" />
+         </div>
+-        <IncidentList title="Audit timeline" items={operations.auditTimeline} />
++        <IncidentList title="Audit timeline" items={operations.auditTimeline} incomplete={operations.auditIncomplete} />
+       </main>
+     </div>
+   )
+diff --git a/app/admin/ediel/kontaktprofil/page.tsx b/app/admin/ediel/kontaktprofil/page.tsx
+index c11b2917e49187496bc71326204f2b7b0c87617b..cbe06bd33f2a8e1d31d8e955c4435d722aceae5e 100644
+--- a/app/admin/ediel/kontaktprofil/page.tsx
++++ b/app/admin/ediel/kontaktprofil/page.tsx
+@@ -1,3 +1,4 @@
++import { readPanel, readRows, throwIfPanelAccessError } from '@/app/admin/ediel/readPanel'
+ import Link from 'next/link'
+ import {requirePlatformAdminAccess} from '@/lib/admin/guards'
+ import {isPlatformSuperAdminRole} from '@/lib/rbac/roleKeys'
+@@ -30,32 +31,40 @@ export default async function Contacts({searchParams}:{searchParams:Promise<Reco
+   const network = recipient==='Nätföretag'
+   const [company,contacts,platform,shared] = await Promise.all([
+     db.from('companies').select('id,name,org_number,production_ediel_id,test_ediel_id').eq('id',id).single(),
+-    db.from('ediel_contact_profiles').select('company_id,recipient_type,contact_name,contact_email,contact_phone,return_email')
+-      .eq('company_id',id).neq('recipient_type','Nätföretag'),
+-    network?db.rpc('gridex_platform_agent_v1',{p_environment:env,p_on:currentStockholmCalendarDate()}).single<Platform>():null,
+-    network?db.rpc('gridex_network_contact_v1',{p_environment:env}).maybeSingle<Shared>():null,
++    readRows(() => db.from('ediel_contact_profiles').select('company_id,recipient_type,contact_name,contact_email,contact_phone,return_email')
++      .eq('company_id',id).neq('recipient_type','Nätföretag')),
++    network?readPanel(() => db.rpc('gridex_platform_agent_v1',{p_environment:env,p_on:currentStockholmCalendarDate()}).single<Platform>()):null,
++    network?readPanel(() => db.rpc('gridex_network_contact_v1',{p_environment:env}).maybeSingle<Shared>()):null,
+   ])
+-  if (!company.data || contacts.error) return <Notice><p role="alert">Kunde inte läsa kontaktuppgifterna.</p></Notice>
+-  const profile = network ? shared?.data : contacts.data?.find(row=>row.recipient_type===recipient)
++  throwIfPanelAccessError(company)
++  if (company.error || company.data?.id !== id || contacts?.some(row => row.company_id !== id)) {
++    return <Notice><p role="alert">Bolaget kunde inte kontrolleras.</p></Notice>
++  }
++  const agent = platform && !platform.error && platform.data?.actor_id && platform.data.ediel_id ? platform.data : null
++  const sharedRead = agent && shared && !shared.error && (shared.data === null || shared.data?.actor_id === agent.actor_id)
++  const readable = network ? !!sharedRead : contacts !== null
++  const profile = network ? (sharedRead ? shared.data : null) : contacts?.find(row=>row.recipient_type===recipient)
+   const base = '/admin/ediel/kontaktprofil?company='+id+'&environment='+env
+   const url = base+'&recipient='
+-  const canEdit = !network || (!!platform?.data && roles.some(isPlatformSuperAdminRole))
++  const canEdit = readable && (!network || roles.some(isPlatformSuperAdminRole))
+   const ediel = env==='production'?company.data.production_ediel_id:company.data.test_ediel_id
+   return <section className="mx-auto max-w-3xl space-y-5 p-6">
+     <Link href={'/admin/ediel/ny-elhandlare?company='+id+'&environment='+env}>Till anslutningen</Link>
+     <h1 className="text-xl font-semibold">Kontaktprofil · {company.data.name} · {env==='production'?'produktion':'test'}</h1>
+     <nav className="flex flex-wrap gap-3">
+-      {[...new Set(['Nätföretag','Kund',...(contacts.data??[]).map(p=>String(p.recipient_type))])].map(t=>
++      {[...new Set(['Nätföretag','Kund',...(contacts??[]).map(p=>String(p.recipient_type))])].map(t=>
+         <Link key={t} className="underline" href={url+encodeURIComponent(t)}>{t}</Link>)}
+       <Link href={base+'&new=1'}>Ny mottagartyp</Link>
+     </nav>
++    {contacts === null && <p role="alert">Bolagets kontaktprofiler kunde inte läsas.</p>}
++    {network && agent && !sharedRead && <p role="alert">Den gemensamma kontakten kunde inte kontrolleras. Ändringar och utkast är spärrade.</p>}
+     {params.error && <p role="alert">Ändringen kunde inte sparas. Kontrollera kontaktuppgifterna och att du har rätt att ändra profilen.</p>}
+-    {params.saved && <p role="status">Profilen är sparad.</p>}
+-    {network && <p>{platform?.data?'Gemensam kontakt för alla bolag i miljön. Bara en superadministratör kan ändra den.':'Ombud saknas för miljön.'}</p>}
+-    <form key={base+recipient} action={saveContact}>
++    {params.saved && readable && <p role="status">Profilen är sparad.</p>}
++    {network && <p>{agent?'Gemensam kontakt för alla bolag i miljön. Bara en superadministratör kan ändra den.':'Ombudet kunde inte kontrolleras för miljön.'}</p>}
++    {readable && <form key={base+recipient} action={canEdit ? saveContact : undefined}>
+       <input type="hidden" name="company" value={id}/>
+       <input type="hidden" name="environment" value={env}/>
+-      <input type="hidden" name="actor" value={platform?.data?.actor_id??''}/>
++      <input type="hidden" name="actor" value={agent?.actor_id??''}/>
+       <fieldset className="grid gap-3" disabled={!canEdit}>
+         <label>Mottagartyp <input className={input} required name="recipient" readOnly={!params.new} defaultValue={recipient}/></label>
+         <label>Kontaktperson <input className={input} required name="name" defaultValue={profile?.contact_name}/></label>
+@@ -64,21 +73,26 @@ export default async function Contacts({searchParams}:{searchParams:Promise<Reco
+         {recipient==='Kund' && <label>Returadress <input className={input} required type="email" name="return_email" defaultValue={profile?.return_email}/></label>}
+         {canEdit && <button className="rounded bg-slate-900 p-2 text-white">{network?'Spara för alla bolag i miljön':'Spara för bolaget'}</button>}
+       </fieldset>
+-    </form>
++    </form>}
+     {recipient==='Kund' && <CustomerPreview company={id}/>}
+-    {network && platform?.data && <section className="space-y-3">
++    {network && agent && sharedRead && <section className="space-y-3">
+       <h2 className="font-semibold">Utkast till nätföretag · inget skickas</h2>
+       <form className="flex flex-wrap gap-2">
+         <input type="hidden" name="company" value={id}/><input type="hidden" name="environment" value={env}/>
+         <label>Ärendereferens <input className={input} name="reference" required defaultValue={params.reference}/></label>
+         <button className={input}>Visa utkast</button>
+       </form>
+-      {params.reference && <Draft company={{...company.data,ediel}} env={env} agent={platform.data} reference={params.reference} contact={shared?.data??null}/>}
++      {params.reference && <Draft company={{...company.data,ediel}} env={env} agent={agent} reference={params.reference} contact={shared?.data??null}/>}
+     </section>}
+   </section>
+ }
+ 
+-async function Draft({company,env,agent,reference,contact}:{
++async function Draft(input: Parameters<typeof loadDraft>[0]) {
++  const preview = await readPanel(() => loadDraft(input))
++  return preview ?? <p role="alert">Underlaget för utkastet kunde inte läsas.</p>
++}
++
++async function loadDraft({company,env,agent,reference,contact}:{
+   company:{id:string;name:string;org_number:string|null;ediel:string|null};env:string;agent:Platform;reference:string
+   contact:{actor_id:string;contact_name:string;contact_email:string;contact_phone:string}|null
+ }) {
+@@ -92,7 +106,9 @@ async function Draft({company,env,agent,reference,contact}:{
+       .or('valid_to.is.null,valid_to.gt.'+now.toISOString()).order('valid_from'),
+     db.from('platform_market_actors').select('name').eq('id',agent.actor_id).single(),
+   ])
+-  if (relations.error || !actor.data) return <p>Kan inte kontrollera ombudet.</p>
++  for (const response of [request, relations, actor]) throwIfPanelAccessError(response)
++  if (request.error || actor.error || relations.error || !actor.data || !Array.isArray(relations.data)
++      || relations.data.some(row => row.company_id !== company.id || row.environment !== env)) return <p>Kan inte kontrollera ombudet.</p>
+   const current = relations.data.filter(r=>Date.parse(r.valid_from)<=now.getTime())
+   const future = relations.data.find(r=>r.counterparty_actor_id===agent.actor_id && Date.parse(r.valid_from)>now.getTime())
+   if (future && !current.some(r=>r.counterparty_actor_id===agent.actor_id)) return <p>Uppdraget börjar {stockholmDateForInstant(future.valid_from)}. Inget utkast kan visas ännu.</p>
+@@ -100,7 +116,8 @@ async function Draft({company,env,agent,reference,contact}:{
+   if (!request.data?.grid_owner_id) return <p>Referensen måste höra till ett öppet ärende för bolaget.</p>
+   const owner = await db.from('grid_owners').select('environment').eq('id',request.data.grid_owner_id)
+     .eq('environment',env).or('company_id.is.null,company_id.eq.'+company.id).maybeSingle()
+-  if (!owner.data) return <p>Ärendet saknar en verifierbar koppling till miljön.</p>
++  throwIfPanelAccessError(owner)
++  if (owner.error || owner.data?.environment !== env) return <p>Ärendet saknar en verifierbar koppling till miljön.</p>
+   const draft = networkDraft({company,platform:{...agent,name:actor.data.name,ediel:agent.ediel_id,environment:env},
+     contact:{...contact,environment:env},relation:current[0],request:{...request.data,environment:owner.data.environment},now:now.getTime()})
+   return draft?<pre className="whitespace-pre-wrap">{draft}</pre>:<p>Kontrollera bolagets uppgifter, ombud, kontakt och ärendereferens.</p>
+diff --git a/app/admin/ediel/mailboxes/page.tsx b/app/admin/ediel/mailboxes/page.tsx
+index f689673da779eb6cdb56c10251c1a5bead95a52b..992023638ef117186e2411fd82dc7fd3b6727684 100644
+--- a/app/admin/ediel/mailboxes/page.tsx
++++ b/app/admin/ediel/mailboxes/page.tsx
+@@ -1,3 +1,4 @@
++import { readRows } from '@/app/admin/ediel/readPanel'
+ import Link from 'next/link'
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+@@ -118,13 +119,11 @@ function pollStatus(mailbox: MailboxRow, attempt: number | null, success: number
+ 
+ export default async function EdielMailboxesPage() {
+   const context = await requirePlatformAdminAccess()
+-  const { data, error } = await supabaseService
++  const mailboxes = await readRows<MailboxRow>(() => supabaseService
+     .from('ediel_mailboxes')
+     .select('*')
+     .order('email_address', { ascending: true })
+-    .limit(100)
+-
+-  const mailboxes = error ? [] : (data ?? []) as MailboxRow[]
++    .limit(100))
+ 
+   return (
+     <div className="min-h-screen bg-slate-50">
+@@ -147,19 +146,19 @@ export default async function EdielMailboxesPage() {
+         <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+             <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">Mailboxes</p>
+-            <p className="mt-3 text-3xl font-black text-slate-950">{error ? '—' : mailboxes.length}</p>
++            <p className="mt-3 text-3xl font-black text-slate-950">{mailboxes === null ? '—' : mailboxes.length}</p>
+           </div>
+           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+             <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">Aktiva</p>
+-            <p className="mt-3 text-3xl font-black text-slate-950">{error ? '—' : mailboxes.filter((m) => m.is_active === true).length}</p>
++            <p className="mt-3 text-3xl font-black text-slate-950">{mailboxes === null ? '—' : mailboxes.filter((m) => m.is_active === true).length}</p>
+           </div>
+           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+             <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">S/MIME</p>
+-            <p className="mt-3 text-3xl font-black text-slate-950">{error ? '—' : mailboxes.filter((m) => m.encryption_mode === 'smime' || m.signing_mode === 'smime').length}</p>
++            <p className="mt-3 text-3xl font-black text-slate-950">{mailboxes === null ? '—' : mailboxes.filter((m) => m.encryption_mode === 'smime' || m.signing_mode === 'smime').length}</p>
+           </div>
+           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+             <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">TLS required</p>
+-            <p className="mt-3 text-3xl font-black text-slate-950">{error ? '—' : mailboxes.filter((m) => m.tls_required !== false).length}</p>
++            <p className="mt-3 text-3xl font-black text-slate-950">{mailboxes === null ? '—' : mailboxes.some(m => typeof m.tls_required !== 'boolean') ? '—' : mailboxes.filter(m => m.tls_required === true).length}</p>
+           </div>
+         </section>
+ 
+@@ -183,14 +182,14 @@ export default async function EdielMailboxesPage() {
+                 </tr>
+               </thead>
+               <tbody>
+-                {mailboxes.length === 0 ? (
++                {!mailboxes?.length ? (
+                   <tr><td colSpan={5} className="p-6 text-center text-slate-500">
+-                    {error ? (
++                    {mailboxes === null ? (
+                       <p role="alert">Ediel-brevlådorna kunde inte läsas. Ladda om sidan för att försöka igen.</p>
+                     ) : 'Inga mailboxes hittades.'}
+                   </td></tr>
+                 ) : null}
+-                {mailboxes.map((mailbox) => {
++                {mailboxes?.map((mailbox) => {
+                   const attempt = latestPollAttempt(mailbox)
+                   const success = readPollTime(mailbox.last_successful_poll_at)
+                   const activation = mailbox.is_active == null ? null : mailbox.is_active ? 'active' : 'inactive'
+@@ -210,8 +209,8 @@ export default async function EdielMailboxesPage() {
+                         <StatusBadge {...securityStatus(mailbox)} />
+                         <div className="mt-2">
+                           <StatusBadge
+-                            label={mailbox.tls_required === false ? 'TLS ej krav' : 'TLS krävs'}
+-                            tone={mailbox.tls_required === false ? 'warning' : 'neutral'}
++                            label={mailbox.tls_required == null ? 'TLS-krav okänt' : mailbox.tls_required ? 'TLS krävs' : 'TLS ej krav'}
++                            tone={mailbox.tls_required === true ? 'neutral' : 'warning'}
+                           />
+                         </div>
+                         <div className="text-xs text-slate-600">S/MIME: {mailbox.encryption_mode ?? 'none'} / {mailbox.signing_mode ?? 'none'}</div>
+diff --git a/app/admin/ediel/readPanel.ts b/app/admin/ediel/readPanel.ts
+index d6f2407c9bacd5fa2d4c6d948a385c7780bed528..95eaf9da540343d7dfff906b2457e8ab939d14a6 100644
+--- a/app/admin/ediel/readPanel.ts
++++ b/app/admin/ediel/readPanel.ts
+@@ -1,17 +1,34 @@
++import { throwIfPanelAccessError } from '@/lib/read-models/panelAccess'
++export { throwIfPanelAccessError, panelReadError } from '@/lib/read-models/panelAccess'
+ import { InvalidReadModelResponseError, readResult } from '@/lib/read-models/readResult'
+ 
+ // Endast för visningsdata efter behörighets- och bolagskontroll. Ett oläst
+ // underlag får varken bli en tom lista eller ge tillstånd till en åtgärd.
+ export async function readPanel<T>(load: () => PromiseLike<T>): Promise<T | null> {
+-  const result = await readResult(async () => await load(), {
++  let failure: unknown
++  const result = await readResult(async () => {
++    try {
++      return await load()
++    } catch (error) {
++      failure = error
++      throw error
++    }
++  }, {
+     definitionVersion: 'ediel_admin_panel_v1', errorCode: 'EDIEL_PANEL_UNAVAILABLE',
+   })
+-  return result.kind === 'ready' ? result.data ?? null : null
++  if (result.kind !== 'ready') {
++    throwIfPanelAccessError(failure)
++    return null
++  }
++  throwIfPanelAccessError(result.data)
++  return result.data ?? null
+ }
+ 
+ export function readRows<T>(load: () => PromiseLike<{ data: T[] | null; error: unknown }>) {
+   return readPanel(async () => {
+-    const { error, data } = await load()
++    const response = await load()
++    throwIfPanelAccessError(response)
++    const { error, data } = response
+     if (error || !Array.isArray(data) || data.some(row => !row || typeof row !== 'object' || Array.isArray(row))) {
+       throw new InvalidReadModelResponseError()
+     }
+diff --git a/lib/ediel/db.ts b/lib/ediel/db.ts
+index 30cafce7bce634f003141c5ef2afdc190429056e..aa10bdc2710893799daae9ac229584f98a0e44c1 100644
+--- a/lib/ediel/db.ts
++++ b/lib/ediel/db.ts
+@@ -323,7 +323,8 @@ async function listRecentManualIssueEvents(limit = 200): Promise<CanonicalIssueE
+ 
+   if (error) throw error
+ 
+-  const rows = (data ?? []) as EdielMessageEventRow[]
++  if (!Array.isArray(data)) throw new Error('ediel_event_list_unavailable')
++  const rows = data as EdielMessageEventRow[]
+   return rows
+     .map(mapCanonicalIssueEvent)
+     .filter((row): row is CanonicalIssueEventRow => row !== null)
+@@ -951,13 +952,18 @@ export async function listRecentInvalidCodeUsageMessages(params?: {
+ 
+ export async function listEdielMessageEvents(
+   edielMessageId: string,
+-  companyId: string | null
++  companyId: string | null,
++  options: { strict?: boolean } = {},
+ ): Promise<EdielMessageEventRow[]> {
+   // A platform reader can select any parent. Its events must still belong to that parent and tenant.
+   const requestedCompanyId = companyId === null ? null : requireCompanyId(companyId, 'ediel_message_events')
++  if (options.strict && !edielMessageId?.trim()) throw new Error('ediel_message_parent_mismatch')
+   const parent = await getEdielMessageById(edielMessageId, { companyId: requestedCompanyId })
+-  if (!parent || parent.id !== edielMessageId || !parent.company_id?.trim()) return []
+-  if (requestedCompanyId !== null && parent.company_id !== requestedCompanyId) return []
++  if (!parent || parent.id !== edielMessageId || !parent.company_id?.trim() ||
++    (requestedCompanyId !== null && parent.company_id !== requestedCompanyId)) {
++    if (options.strict) throw new Error('ediel_message_parent_mismatch')
++    return []
++  }
+ 
+   const { data, error } = await supabaseService
+     .from('ediel_message_events')
+@@ -967,6 +973,13 @@ export async function listEdielMessageEvents(
+     .order('created_at', { ascending: false })
+ 
+   if (error) throw error
++  if (options.strict) {
++    if (!Array.isArray(data)) throw new Error('ediel_message_events_unavailable')
++    if (data.some(row => typeof row?.id !== 'string' || !row.id.trim()
++      || row.ediel_message_id !== edielMessageId || row.company_id !== parent.company_id)) {
++      throw new Error('ediel_message_event_mismatch')
++    }
++  }
+   return ((data ?? []) as EdielMessageEventRow[]).filter(
+     event => event.ediel_message_id === edielMessageId && event.company_id === parent.company_id,
+   )
+@@ -1266,7 +1279,8 @@ export async function listEdielTestRuns(scope: EdielQueryScope): Promise<EdielTe
+     .order('created_at', { ascending: false })
+ 
+   if (error) throw error
+-  return (data ?? []) as EdielTestRunRow[]
++  if (!Array.isArray(data)) throw new Error('ediel_test_runs_unavailable')
++  return data as EdielTestRunRow[]
+ }
+ 
+ 
+diff --git a/lib/ediel/operations/controlTower.ts b/lib/ediel/operations/controlTower.ts
+index 5b6184cc18699959589a41e0196d55634f0b9f4a..2bdf39f1ef512c741c9a6ee667ab2f7def9ca425 100644
+--- a/lib/ediel/operations/controlTower.ts
++++ b/lib/ediel/operations/controlTower.ts
+@@ -1,3 +1,4 @@
++import { panelReadError, throwIfPanelAccessError } from '@/lib/read-models/panelAccess'
+ // lib/ediel/operations/controlTower.ts
+ 
+ import { REPORT_START_ACTION, REPORT_START_ISSUE, REPORT_START_TITLE } from '../permissions/reportStartReview'
+@@ -59,6 +60,7 @@ export type EdielControlTowerOperationsSummary = {
+   failedMessages: EdielIncidentPage
+   incidents: EdielOpsIncident[]
+   auditTimeline: EdielOpsIncident[]
++  auditIncomplete?: boolean
+   sendLock: {
+     status: 'ready' | 'warning' | 'blocked'
+     title: string
+@@ -160,19 +162,19 @@ async function safeCount(
+   table: string,
+   companyId: string | null,
+   filters: QueryFilter[] = []
+-): Promise<number> {
++): Promise<number | null> {
+   try {
+     let query = asSupabaseQueryBuilder(
+       supabaseService.from(table).select('*', { count: 'exact', head: true })
+     )
+     query = applyCompanyScope(query, companyId)
+     query = applyFilters(query, filters)
+-    const { count, error } = await query
+-    if (error) throw error
+-    return count ?? 0
++    const response = await query
++    throwIfPanelAccessError(response)
++    const { count, error } = response
++    return !error && typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : null
+   } catch (error) {
+-    console.warn(`[ediel-ops] Kunde inte räkna ${table}`, error)
+-    return 0
++    return panelReadError(error)
+   }
+ }
+ 
+@@ -199,7 +201,9 @@ async function safeRows<T>(params: {
+     query = applyCompanyScope(query, params.companyId)
+     query = applyFilters(query, params.filters)
+     query = query.order('created_at', { ascending: false }).order('id', { ascending: false })
+-    const { data, error, count } = await (start ? query.range(start, start + params.limit - 1) : query.limit(params.limit))
++    const response = await (start ? query.range(start, start + params.limit - 1) : query.limit(params.limit))
++    throwIfPanelAccessError(response)
++    const { data, error, count } = response
+     // A bookmarked page can disappear when the selection shrinks.
+     if (start && ((error as { code?: string } | null)?.code === 'PGRST103' ||
+       (!error && data?.length === 0 && count != null && count <= start))) {
+@@ -209,7 +213,8 @@ async function safeRows<T>(params: {
+     const total = typeof count === 'number' && Number.isSafeInteger(count) && count >= start + data.length ? count : null
+     const incomplete = paged && (total === null || data.length !== Math.min(params.limit, total - start))
+     return { items: data as T[], total, page, hasMore: total !== null && start + params.limit < total, incomplete }
+-  } catch {
++  } catch (error) {
++    throwIfPanelAccessError(error)
+     console.warn(`[ediel-ops] Kunde inte hämta ${params.table}`)
+     return { items: [], total: null, page, hasMore: false, incomplete: true }
+   }
+@@ -219,20 +224,25 @@ function hasEnv(name: string): boolean {
+   return Boolean((process.env[name] ?? '').trim())
+ }
+ 
+-function toneFromCount(value: number, dangerAt = 1): EdielOpsTone {
++function toneFromCount(value: number | null, dangerAt = 1): EdielOpsTone {
++  if (value === null) return 'warning'
+   return value >= dangerAt ? 'danger' : 'success'
+ }
+ 
+ function monitorFromCount(params: {
+   key: string
+   title: string
+-  count: number
++  count: number | null
+   healthyText: string
+   issueText: string
+   issueStatus?: 'attention' | 'blocked'
+   actionHref?: string
+   actionLabel?: string
+ }): EdielOpsMonitor {
++  if (params.count === null) return {
++    key: params.key, title: params.title, status: 'attention', value: 'Okänt',
++    description: 'Uppgifterna kunde inte läsas.', actionHref: params.actionHref, actionLabel: params.actionLabel,
++  }
+   return {
+     key: params.key,
+     title: params.title,
+@@ -247,11 +257,12 @@ function monitorFromCount(params: {
+ function readinessCheck(
+   key: string,
+   label: string,
+-  ok: boolean,
++  ok: boolean | null,
+   okDescription: string,
+   failDescription: string,
+   severity: 'warning' | 'blocked' = 'blocked'
+ ): EdielOpsReadinessCheck {
++  if (ok === null) return { key, label, status: 'blocked', description: 'Uppgifterna kunde inte läsas.' }
+   return {
+     key,
+     label,
+@@ -361,6 +372,7 @@ async function listReportStarts(companyId: string | null, requestedPage = 1): Pr
+       .eq('issue_type', REPORT_START_ISSUE).in('status', ['open', 'in_review'])
+       .order('created_at', { ascending:true }).order('id', { ascending:true }).range(start, start + size - 1)
+     const { data, error, count } = await queue
++    throwIfPanelAccessError(error)
+     if (error || !data || count == null) throw Error('review_count_unavailable')
+     const result: EdielIncidentPage = { items:[], page, total:count, hasMore:start + size < count, incomplete:false }
+     if (!data.length) return result
+@@ -374,6 +386,7 @@ async function listReportStarts(companyId: string | null, requestedPage = 1): Pr
+     const sources = selectReportRows('ediel_messages', 'id,company_id,environment')
+       .in('id', ids).eq('direction','inbound').eq('message_family','PRODAT').eq('message_code','Z14')
+     const messages = await sources
++    throwIfPanelAccessError(messages)
+     if (messages.error || !messages.data) return { ...result, incomplete:true }
+     for (const row of rows) {
+       const payload = row.payload
+@@ -394,7 +407,8 @@ async function listReportStarts(companyId: string | null, requestedPage = 1): Pr
+       })
+     }
+     return result
+-  } catch {
++  } catch (error) {
++    throwIfPanelAccessError(error)
+     return { items:[], page, total:null, hasMore:false, incomplete:true }
+   }
+ }
+@@ -465,8 +479,8 @@ export async function buildEdielControlTowerOperationsSummary(params: {
+       { column: 'message_family', op: 'in', value: ['PRODAT', 'UTILTS', 'UTILTS_ERR'] },
+       { column: 'aperak_status', op: 'in', value: ['pending', 'failed', 'rejected'] },
+     ]),
+-    listCanonicalDuplicateBlockEvents({ companyId, limit: 25 }).catch(() => []),
+-    listCanonicalAckConflictEvents({ companyId, limit: 25 }).catch(() => []),
++    listCanonicalDuplicateBlockEvents({ companyId, limit: 25 }).catch(panelReadError),
++    listCanonicalAckConflictEvents({ companyId, limit: 25 }).catch(panelReadError),
+     safeCount('outbound_requests', companyId, [{ column: 'channel_type', value: 'unresolved' }]),
+     safeCount('ediel_messages', companyId, [
+       { column: 'direction', value: 'outbound' },
+@@ -518,26 +532,32 @@ export async function buildEdielControlTowerOperationsSummary(params: {
+   ])
+ 
+   const ackOverdue = overdueViewCount
+-  const duplicateBlocked = duplicateEvents.length
+-  const ackConflicts = ackConflictEvents.length
+-  const routeFailures = unresolvedOutbound + routeLessOutbound
+-  const transportFailures = failedEvents + failedMessages
++  const duplicateBlocked = duplicateEvents?.length ?? null
++  const ackConflicts = ackConflictEvents?.length ?? null
++  const routeFailures = unresolvedOutbound === null || routeLessOutbound === null ? null : unresolvedOutbound + routeLessOutbound
++  const transportFailures = failedEvents === null || failedMessages === null ? null : failedEvents + failedMessages
+   const smtpConfigured = hasEnv('EDIEL_SMTP_HOST') && hasEnv('EDIEL_SMTP_USER') && hasEnv('EDIEL_SMTP_PASS')
+-  const activeMailboxConfigured = activeMailboxes > 0
++  const activeMailboxConfigured = activeMailboxes === null ? null : activeMailboxes > 0
++  const incompleteCounts = [totalMessages, failedMessages, inbound24h, sent24h, queuedOutbound, ackOverdue, missingContrl,
++    missingAperak, duplicateBlocked, ackConflicts, routeFailures, failedPreflight, failedEvents, activeActorSettings,
++    enabledRouteProfiles, disabledRouteProfiles, activeRules, productionQueued, activeMailboxes].includes(null)
+ 
+   const metrics: EdielOpsMetric[] = [
+-    { key: 'messages', label: 'Ediel-meddelanden', value: totalMessages, tone: 'info', href: '/admin/ediel/messages' },
+-    { key: 'failed', label: 'Misslyckade', value: failedMessages, tone: toneFromCount(failedMessages), href: '/admin/ediel/messages?status=failed' },
+-    { key: 'inbound24h', label: 'Inbound 24h', value: inbound24h, tone: inbound24h > 0 ? 'success' : 'warning', href: '/admin/ediel/messages?direction=inbound' },
+-    { key: 'sent24h', label: 'Skickade 24h', value: sent24h, tone: sent24h > 0 ? 'success' : 'info', href: '/admin/ediel/messages?direction=outbound' },
+-    { key: 'overdue', label: 'ACK overdue', value: ackOverdue, tone: toneFromCount(ackOverdue), href: '/admin/ediel/messages' },
+-    { key: 'missingContrl', label: 'Saknar CONTRL', value: missingContrl, tone: toneFromCount(missingContrl), href: '/admin/ediel/messages' },
+-    { key: 'missingAperak', label: 'Saknar APERAK', value: missingAperak, tone: toneFromCount(missingAperak), href: '/admin/ediel/messages' },
+-    { key: 'sendLock', label: 'Live-kö', value: productionQueued, tone: productionQueued > 0 ? 'warning' : 'success', href: '/admin/ediel/messages?direction=outbound' },
++    { key: 'messages', label: 'Ediel-meddelanden', value: totalMessages ?? 'Okänt', tone: totalMessages === null ? 'warning' : 'info', href: '/admin/ediel/messages' },
++    { key: 'failed', label: 'Misslyckade', value: failedMessages ?? 'Okänt', tone: toneFromCount(failedMessages), href: '/admin/ediel/messages?status=failed' },
++    { key: 'inbound24h', label: 'Inbound 24h', value: inbound24h ?? 'Okänt', tone: inbound24h === null ? 'warning' : inbound24h > 0 ? 'success' : 'warning', href: '/admin/ediel/messages?direction=inbound' },
++    { key: 'sent24h', label: 'Skickade 24h', value: sent24h ?? 'Okänt', tone: sent24h === null ? 'warning' : sent24h > 0 ? 'success' : 'info', href: '/admin/ediel/messages?direction=outbound' },
++    { key: 'overdue', label: 'ACK overdue', value: ackOverdue ?? 'Okänt', tone: toneFromCount(ackOverdue), href: '/admin/ediel/messages' },
++    { key: 'missingContrl', label: 'Saknar CONTRL', value: missingContrl ?? 'Okänt', tone: toneFromCount(missingContrl), href: '/admin/ediel/messages' },
++    { key: 'missingAperak', label: 'Saknar APERAK', value: missingAperak ?? 'Okänt', tone: toneFromCount(missingAperak), href: '/admin/ediel/messages' },
++    { key: 'sendLock', label: 'Live-kö', value: productionQueued ?? 'Okänt', tone: productionQueued === null ? 'warning' : productionQueued > 0 ? 'warning' : 'success', href: '/admin/ediel/messages?direction=outbound' },
+   ]
+ 
+   const monitors: EdielOpsMonitor[] = [
+-    {
++    activeMailboxes === null || inbound24h === null ? {
++      key: 'imap_health', title: 'Inbound mailbox health', status: 'attention', value: 'Okänt',
++      description: 'Uppgifterna om brevlådan eller inkommande trafik kunde inte läsas.',
++    } : {
+       key: 'imap_health',
+       title: 'Inbound mailbox health',
+       status: activeMailboxConfigured ? (inbound24h > 0 ? 'healthy' : 'attention') : 'blocked',
+@@ -550,7 +570,10 @@ export async function buildEdielControlTowerOperationsSummary(params: {
+       actionHref: '/admin/inbound-mail/diagnostics',
+       actionLabel: 'Kontrollera mailboxar',
+     },
+-    {
++    failedMessages === null || sent24h === null ? {
++      key: 'smtp_health', title: 'Outbound SMTP health', status: smtpConfigured ? 'attention' : 'blocked', value: 'Okänt',
++      description: 'Uppgifterna om utgående trafik kunde inte läsas.',
++    } : {
+       key: 'smtp_health',
+       title: 'Outbound SMTP health',
+       status: smtpConfigured ? (failedMessages > 0 ? 'attention' : 'healthy') : 'blocked',
+@@ -646,21 +669,21 @@ export async function buildEdielControlTowerOperationsSummary(params: {
+     readinessCheck(
+       'actor_settings',
+       'Aktörsprofil finns',
+-      activeActorSettings > 0,
++      activeActorSettings === null ? null : activeActorSettings > 0,
+       `${activeActorSettings} aktiva Ediel-aktörsprofiler hittades.`,
+       'Ingen aktiv Ediel-aktörsprofil hittades. Liveflöden ska blockeras tills tenant/aktör är komplett.'
+     ),
+     readinessCheck(
+       'route_profiles',
+       'Route-profiler aktiva',
+-      enabledRouteProfiles > 0,
++      enabledRouteProfiles === null ? null : enabledRouteProfiles > 0,
+       `${enabledRouteProfiles} aktiva route-profiler hittades.`,
+       'Ingen aktiv route-profil hittades. Systemet kan inte säkert välja mottagare/transport.'
+     ),
+     readinessCheck(
+       'message_rules',
+       'Runtime-regler aktiva',
+-      activeRules > 0,
++      activeRules === null ? null : activeRules > 0,
+       `${activeRules} aktiva Ediel message rules hittades.`,
+       'Inga aktiva Ediel message rules hittades. Version/ACK-policy kan inte styras säkert.'
+     ),
+@@ -689,9 +712,13 @@ export async function buildEdielControlTowerOperationsSummary(params: {
+     },
+   ]
+ 
++  if (incompleteCounts) readiness.push({
++    key: 'counts_unavailable', label: 'Driftkontrollen är ofullständig', status: 'blocked',
++    description: 'Alla värden kunde inte kontrolleras. Avvakta med sändning tills uppgifterna är kontrollerade.',
++  })
+   const blockers = readiness.filter((check) => check.status === 'blocked')
+   const warnings = readiness.filter((check) => check.status === 'warning')
+-  if (failedPreflight > 0) {
++  if (failedPreflight !== null && failedPreflight > 0) {
+     blockers.push({
+       key: 'payload_preflight_failures',
+       label: 'Payload preflight-fel finns',
+@@ -699,7 +726,7 @@ export async function buildEdielControlTowerOperationsSummary(params: {
+       description: `${failedPreflight} meddelanden har blockerats av payload preflight. Lös dessa innan live-send tillåts.`,
+     })
+   }
+-  if (routeFailures > 0) {
++  if (routeFailures !== null && routeFailures > 0) {
+     blockers.push({
+       key: 'route_failures',
+       label: 'Route-resolution-fel finns',
+@@ -707,7 +734,7 @@ export async function buildEdielControlTowerOperationsSummary(params: {
+       description: `${routeFailures} route-/outboundproblem hittades. Live-send ska blockeras tills de är lösta.`,
+     })
+   }
+-  if (ackOverdue > 0) {
++  if (ackOverdue !== null && ackOverdue > 0) {
+     warnings.push({
+       key: 'ack_overdue_warning',
+       label: 'Försenade kvittenser finns',
+@@ -732,6 +759,7 @@ export async function buildEdielControlTowerOperationsSummary(params: {
+     warnings: warningsPage,
+     failedMessages: failedPage,
+     incidents: [...failedPage.items, ...warningsPage.items],
++    auditIncomplete: recentAudit.incomplete,
+     auditTimeline: recentAudit.items.map(row => auditIncident(row, incidentCounts)),
+     sendLock: {
+       status: sendLockStatus,
+diff --git a/lib/read-models/panelAccess.ts b/lib/read-models/panelAccess.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..0c65b9a7a27d2d0308172c810a2bcf9c4798c517
+--- /dev/null
++++ b/lib/read-models/panelAccess.ts
+@@ -0,0 +1,25 @@
++// Åtkomstbeslut och Nexts avbrott måste passera felhanteringen även när en
++// klient returnerar { error } i stället för att avvisa en Promise.
++const accessCodes = new Set(['42501', 'PGRST301', 'PGRST302', 'PGRST303'])
++const scopeErrors = new Set([
++  'actor_company_scope_mismatch', 'actor_platform_scope_missing', 'actor_platform_scope_mismatch',
++  'ediel_message_parent_mismatch', 'ediel_message_event_mismatch',
++])
++
++export function throwIfPanelAccessError(value: unknown): void {
++  const seen = new Set<object>()
++  while (value && typeof value === 'object' && !seen.has(value)) {
++    seen.add(value)
++    const { status, code, digest, message, error } = value as Record<string, unknown>
++    if (typeof digest === 'string' && digest.startsWith('NEXT_')
++      || typeof code === 'string' && accessCodes.has(code)
++      || typeof message === 'string' && scopeErrors.has(message)) throw value
++    if (status === 401 || status === 403 || status === '401' || status === '403') throw error ?? value
++    value = error
++  }
++}
++
++export function panelReadError(error: unknown): null {
++  throwIfPanelAccessError(error)
++  return null
++}

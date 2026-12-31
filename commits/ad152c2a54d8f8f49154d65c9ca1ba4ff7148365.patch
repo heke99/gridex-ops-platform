@@ -1,0 +1,109 @@
+diff --git a/__tests__/ediel-p12-registration-scope.test.ts b/__tests__/ediel-p12-registration-scope.test.ts
+index 6892b0c93b1f216fa503ddb474ae497cc81238ea..804ac802230b93ad2cb0f46379a26f4da331a624 100644
+--- a/__tests__/ediel-p12-registration-scope.test.ts
++++ b/__tests__/ediel-p12-registration-scope.test.ts
+@@ -31,6 +31,8 @@ it('förklarar kravet för P12 via miljövariabler och visar befintliga bolagsbu
+   const html = renderToStaticMarkup(await Certificates({ searchParams: Promise.resolve({
+     certStatus:'error', certMessage:'Bolagsbundna P12-certifikat kräver en verifierad bolagskoppling.',
+   }) }))
++  expect(html).toMatch(/<option value="encryption" selected="">Kryptering<\/option>/)
++  expect(html).not.toContain('value="both" selected=""')
+   expect(html).toContain('P12 via miljövariabler kan bara registreras för delad användning här.')
+   expect(html).toContain('Ingen registrering gjordes. Den här sidan kan inte verifiera bolagskopplingen.')
+   expect(html).toContain('Testbolaget')
+diff --git a/__tests__/helpers/adminWorkflowBrowser.ts b/__tests__/helpers/adminWorkflowBrowser.ts
+index 9c637f8d02b2cd12d857535917cb563d55fd0921..3b7f3d3eadaba2d455f8a1670bb592cde531a72d 100644
+--- a/__tests__/helpers/adminWorkflowBrowser.ts
++++ b/__tests__/helpers/adminWorkflowBrowser.ts
+@@ -55,6 +55,11 @@ export async function clientScript(panel: 'proposal' | 'approval') {
+       export const resumeCompanyProductionAction=()=>{throw Error('unexpected_resume')}`,
+     '@/lib/supabase/service': 'export const supabaseService={}',
+     '@/lib/ediel/capabilityFingerprint': 'export const currentEdielCapabilityFingerprint=()=>{throw Error("server_only")}',
++    // The real approval action runs on the server through the binding above.
++    // Its lazy attestation reader must never run in the browser bundle.
++    './productionAttestation': `
++      export const pendingMeteringAccess=()=>{throw Error('server_only')}
++      export const readProductionAttestation=()=>{throw Error('server_only')}`,
+     '@/lib/ediel/verifiedGridOwnerRoutes': 'export const syncVerifiedGridOwnerRoutes=()=>{throw Error("server_only")}',
+   }
+   const build = await rolldown({
+diff --git a/__tests__/helpers/companyIsolationProbe.ts b/__tests__/helpers/companyIsolationProbe.ts
+index 0952a858750ed56b351d83930d308f9a8f20dad3..8e7261493c0a08b10136c3d61830e7aba6514ab9 100644
+--- a/__tests__/helpers/companyIsolationProbe.ts
++++ b/__tests__/helpers/companyIsolationProbe.ts
+@@ -73,6 +73,7 @@ export class IsolationProbe {
+     }
+     const values = keys.map(key => {
+       const value = args[key]
++      if (type(key) === 'bytea' && value instanceof Uint8Array) return value
+       return value !== null && typeof value === 'object' && !type(key).endsWith('[]') ? JSON.stringify(value) : value ?? null
+     })
+     const expression = keys.map((key, index) => /^[a-z_]+$/.test(type(key)) && this.graph.rows.has(`public.${type(key)}`)
+diff --git a/__tests__/helpers/rpcCompanyCases.ts b/__tests__/helpers/rpcCompanyCases.ts
+index 5bed9ce94d30f5b74257906fd1715bc04d76ef24..68bad6dc2803f5e46fea477a1f6d6429af015ce9 100644
+--- a/__tests__/helpers/rpcCompanyCases.ts
++++ b/__tests__/helpers/rpcCompanyCases.ts
+@@ -282,9 +282,15 @@ export const CASES: Record<string, Case | Case[]> = {
+   ediel_requeue_bound_outbound_v1: { args: pick => ({ p_outbox_id: pick('ediel_outbox') }) },
+   ediel_requeue_outbound_new_interchange_v1: { args: pick => ({ p_outbox_id: pick('ediel_outbox'), p_owner_witness_id: null }) },
+   ediel_open_test_system_reply_routes_v1: platform(), ediel_production_activation_options_v1: platform(), ediel_save_compensation_settings_v1: platform(),
+-  gridex_ediel_platform_recipient_trust_propose_v1: { args: () => ({ p_scope: {}, p_original_register: 'prov', p_materials: {} }) },
++  gridex_ediel_platform_recipient_trust_propose_v1: { args: () => ({ p_scope: {}, p_original_register: new TextEncoder().encode('prov'), p_materials: {} }) },
+   gridex_ediel_platform_recipient_trust_review_v1: { args: () => ({ p_proposal_id: LOCK }) },
+   gridex_ediel_platform_recipient_trust_decide_v1: { args: () => ({ p_proposal_id: LOCK, p_decision: 'approve', p_review_sha256: '0'.repeat(64) }) },
++  ediel_release_utilts_route_v1: platform({
++    prepare: () => both('public.ediel_route_profiles', `environment='production',message_family='UTILTS',is_enabled=false,
++      route_version=2,metadata='{"quarantineReason":"legacy_utilts_route_contains_prodat_application_reference"}'`),
++    // A changed version distinguishes the company's own quarantined route from an unknown one without releasing it.
++    args: pick => ({ p_route_profile_id: pick('ediel_route_profiles'), p_route_version: 1, p_certificate_id: null, p_certificate_problem: null }),
++  }),
+   ediel_verified_grid_owner_routes_v1: platform(),
+   ediel_verify_registry_el_actor_v1: {
+     args: () => ({ p_actor_id: '80000000-0000-4000-8000-000000000002', p_route_id: null }),
+diff --git a/__tests__/r4456-admin-browser-approval.test.ts b/__tests__/r4456-admin-browser-approval.test.ts
+index 73a1c370633667234069ef18e3d28de3f5cd87c2..843ab24d23c9923b27809f91891afb54a03ed73b 100644
+--- a/__tests__/r4456-admin-browser-approval.test.ts
++++ b/__tests__/r4456-admin-browser-approval.test.ts
+@@ -80,12 +80,15 @@ it.skipIf(!localChromium)('checks a wrong route, double-click and Back against t
+       expect(await approvals()).toEqual([])
+       expect(await button.isEnabled()).toBe(true)
+       await select(PRODAT_ROUTE)
++      const refused = page.url()
+       await button.dblclick()
+       try {
+         expect(await page.getByRole('button', { name: 'Kontrollerar bolaget…' }).isDisabled()).toBe(true)
+         expect(await button.getAttribute('aria-busy')).toBe('true')
+       } finally { release() }
+-      await page.waitForURL(/status=live/)
++      await page.waitForURL(url => url.href !== refused && url.pathname === path && url.searchParams.has('status'))
++      const completed = new URL(page.url())
++      expect(completed.searchParams.get('status'), completed.searchParams.get('message') ?? 'approval').toBe('live')
+       expect(submissions).toBe(2)
+       expect(await page.getByRole('status').textContent()).toContain('Inget skickades.')
+       await page.goBack()
+diff --git a/__tests__/r4456-rpc-company-isolation.test.ts b/__tests__/r4456-rpc-company-isolation.test.ts
+index 754f8bb245e58e7345b7cc0cff99dc41662b6a01..37a0e85f459ee384d14bbefe4d98f7df243f9023 100644
+--- a/__tests__/r4456-rpc-company-isolation.test.ts
++++ b/__tests__/r4456-rpc-company-isolation.test.ts
+@@ -190,7 +190,7 @@ describe('bolagsprövningen i tjänstens egna funktioner', () => {
+     for (const actor of [MEMBER.A, MEMBER.B]) {
+       const by = { p_actor_user_id: actor }
+       expect(await call(prefix + 'overview_v1', by)).toContain(denied)
+-      expect(await call(prefix + 'propose_v1', { ...by, p_scope: {}, p_original_register: 'prov', p_materials: {} })).toContain(denied)
++      expect(await call(prefix + 'propose_v1', { ...by, p_scope: {}, p_original_register: new TextEncoder().encode('prov'), p_materials: {} })).toContain(denied)
+       for (const proposal of [COMPANY.A, COMPANY.B, '80000000-0000-4000-8000-000000000033']) {
+         const target = { ...by, p_proposal_id: proposal }
+         expect(await call(prefix + 'review_v1', target)).toContain(denied)
+diff --git a/app/admin/ediel/certificates/page.tsx b/app/admin/ediel/certificates/page.tsx
+index 3a97c04c1c4660be12f90ca5673fca5a6d0b2037..8df8e709cbf3b3b1a7f8b04cd3865334c14a7396 100644
+--- a/app/admin/ediel/certificates/page.tsx
++++ b/app/admin/ediel/certificates/page.tsx
+@@ -372,7 +372,7 @@ export default async function EdielCertificatesPage({
+             </select>
+             <select aria-label="Certifikatets syfte"
+               name="certificatePurpose"
+-              defaultValue="both"
++              defaultValue="encryption"
+               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+             >
+               <option value="both">Kryptering och signering</option>

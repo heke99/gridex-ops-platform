@@ -1,0 +1,571 @@
+diff --git a/__tests__/ediel-platform-recipient-admin.test.ts b/__tests__/ediel-platform-recipient-admin.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..655a11f0cb8bccd492cc6f82de55baad253a1eed
+--- /dev/null
++++ b/__tests__/ediel-platform-recipient-admin.test.ts
+@@ -0,0 +1,115 @@
++import { readFileSync } from 'node:fs'
++import { PGlite } from '@electric-sql/pglite'
++import { renderToStaticMarkup } from 'react-dom/server'
++import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
++import { createSyntheticEdielRecipientFixture } from './helpers/syntheticEdielRecipientFixture'
++
++const io = vi.hoisted(() => ({ guard: vi.fn(), rpc: vi.fn() }))
++vi.mock('server-only', () => ({}))
++vi.mock('@/lib/admin/guards', () => ({ requireAdminPageAccess: io.guard }))
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
++
++const uid = (n: number) => '56000000-0000-4000-8000-' + String(n).padStart(12, '0')
++const company = uid(1), other = uid(2), actor = uid(3), member = uid(4)
++const target = 'recipient@example.invalid'
++const migration = (name: string) => readFileSync('supabase/migrations/' + name + '.sql', 'utf8')
++let db: PGlite, fixture: ReturnType<typeof createSyntheticEdielRecipientFixture>
++
++const read = (user = actor, tenant = company, role = 'service_role') => db.transaction(async tx => {
++  await tx.exec('SET LOCAL ROLE ' + role)
++  return (await tx.query<{ value: Record<string, unknown>[] }>(
++    'SELECT public.gridex_ediel_platform_recipient_trust_v1($1,$2) AS value', [user, tenant])).rows[0].value
++})
++
++beforeAll(async () => {
++  db = new PGlite()
++  fixture = createSyntheticEdielRecipientFixture({ subjectEmail: target })
++  const schema = readFileSync('supabase/schema.sql', 'utf8')
++  await db.exec(`
++    CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
++    CREATE TABLE public.companies(id uuid PRIMARY KEY);
++    CREATE TABLE public.company_memberships(company_id uuid,user_id uuid,status text,is_active boolean,accepted_at timestamptz);
++    CREATE TABLE public.user_profiles(id uuid PRIMARY KEY,user_status text);
++    CREATE FUNCTION public.gridex_actor_has_company_permission(uuid,uuid,text) RETURNS boolean LANGUAGE sql AS $$ SELECT $3='communication.write' $$;
++    CREATE FUNCTION public.canonical_actor_is_platform_admin(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT $1='${actor}'::uuid $$;
++    INSERT INTO public.companies VALUES('${company}'),('${other}');
++    INSERT INTO public.user_profiles VALUES('${actor}','active'),('${member}','active');
++    INSERT INTO public.company_memberships VALUES('${company}','${actor}','active',true,now()),('${company}','${member}','active',true,now());
++    ${schema.match(/CREATE TABLE public\.ediel_certificates \([\s\S]*?\n\);/)![0]}
++  `)
++  await db.exec(migration('20260930163734_ediel_versioned_certificate_trust_authority_v1'))
++  await db.exec(migration('20261208810000_ediel_trust_four_eyes_and_crl_snapshots'))
++  await db.exec(schema.match(/CREATE FUNCTION gridex_certificate_trust\.certificate_fingerprint_v1\([\s\S]*?\nEND \$\$;/)![0])
++  await db.exec(migration('20270120679093_platform_recipient_trust'))
++  await db.query(`INSERT INTO gridex_certificate_trust.authority_versions
++    (company_id,environment,receiver_ediel_id,register_version,original_reference,original_sha256,
++     legal_authority_reference,process_authority_reference,owner_register_reference,valid_from,valid_to,
++     recipient_fingerprints,anchors,intermediates,crls,publisher_role)
++    VALUES($1,'production','12345','v1','unit',repeat('a',64),'unit','unit','unit',now()-interval '1 day',now()+interval '1 day',
++      $2::jsonb,'["unit"]','[]','["unit"]','unit')`, [company, JSON.stringify([fixture.fingerprint])])
++}, 30_000)
++
++beforeEach(async () => {
++  vi.clearAllMocks()
++  io.guard.mockResolvedValue({ companyId: company, userId: actor, isPlatformAdmin: true })
++  io.rpc.mockImplementation(async (name: string, args: Record<string, string>) => {
++    if (name !== 'gridex_ediel_platform_recipient_trust_v1') throw Error(name)
++    return { data: await read(args.p_actor_user_id, args.p_company_id), error: null }
++  })
++  await db.exec('TRUNCATE public.ediel_certificates')
++  await db.query(`INSERT INTO public.ediel_certificates (certificate_fingerprint, secret_reference, environment, owner_ediel_id,
++    owner_subaddress, usage, purpose, message_family, message_type, public_certificate_pem, metadata)
++    VALUES ('deliberately-wrong','public://must-not-leak','production','12345','PRODAT','outbound_recipient','encryption','PRODAT','PRODAT',$1,$2)`,
++  [fixture.leafPem, JSON.stringify({ messageType: 'PRODAT', business_code: ' z03 ', lookupMail: target, note: 'must-not-leak' })])
++})
++afterAll(async () => { fixture?.dispose(); await db?.close() })
++
++const render = async () => renderToStaticMarkup(await (await import('@/app/admin/ediel/certificate-trust/platform/page')).default())
++
++describe('read-only platform recipient review', () => {
++  it('requires both platform and selected-company authority, and excludes client roles', async () => {
++    await expect(read(member)).rejects.toMatchObject({ code: '42501' })
++    await expect(read(actor, other)).rejects.toMatchObject({ code: '42501' })
++    for (const role of ['anon', 'authenticated']) await expect(read(actor, company, role)).rejects.toMatchObject({ code: '42501' })
++  })
++  it('returns only public shared encryption registrations and only the selected company’s edition', async () => {
++    const rows = await read()
++    expect(rows).toMatchObject([{ registered: true }])
++    expect(JSON.stringify(rows)).not.toContain('must-not-leak')
++    await db.exec("UPDATE public.ediel_certificates SET environment='test'")
++    expect(await read()).toMatchObject([{ registered: false }])
++  })
++  it.each(["scope='tenant_owned'", "company_id='" + other + "'", "usage='inbound_private'", "purpose='signing'",
++    "p12_secret_ref='fixture'", 'is_private_material_available=true', 'has_private_material=true', "secret_reference='env:FIXTURE'",
++    "metadata='[]'", "metadata='{\"private_key_secret_ref\":\"hidden\"}'", "metadata='{\"has_private_material\":true}'",
++  ])('excludes %s', async field => {
++    await db.exec('UPDATE public.ediel_certificates SET ' + field)
++    expect(await read()).toEqual([])
++  })
++  it('shows the specific code beside the family and withholds PEM and reference data', async () => {
++    const html = await render()
++    expect(io.rpc).toHaveBeenCalledWith('gridex_ediel_platform_recipient_trust_v1', { p_company_id: company, p_actor_user_id: actor })
++    expect(html).toContain('Z03')
++    expect(html).toContain(target)
++    expect(html).toContain('Ingår i bolagets utgåva')
++    expect(html).not.toMatch(/BEGIN CERTIFICATE|must-not-leak|secret_reference/)
++    await db.exec("UPDATE public.ediel_certificates SET message_type='Z01'")
++    expect(await render()).toContain('Motstridiga meddelandekoder')
++  })
++  it('uses the signed dates at both boundaries independently of rendering', async () => {
++    const { readPlatformRecipientTrust } = await import('@/lib/ediel/security/platformRecipientTrust')
++    const at = async (ms: number) => (await readPlatformRecipientTrust({ companyId: company, actorUserId: actor }, new Date(ms)))[0]
++    expect((await at(Date.parse(fixture.leaf.validFrom) - 1)).validity).toBe('not_yet_valid')
++    expect((await at(Date.parse(fixture.leaf.validFrom))).validity).toBe('valid')
++    expect((await at(Date.parse(fixture.leaf.validTo))).validity).toBe('expired')
++  })
++  it('avoids the RPC for unauthorized users and distinguishes read errors from empty results', async () => {
++    io.guard.mockResolvedValueOnce({ companyId: company, userId: member, isPlatformAdmin: false })
++    expect(await render()).toContain('superadmin')
++    expect(io.rpc).not.toHaveBeenCalled()
++    io.rpc.mockResolvedValueOnce({ data: null, error: Error('must-not-leak') })
++    const html = await render()
++    expect(html).toContain('role="alert"')
++    expect(html).not.toContain('must-not-leak')
++  })
++})
+diff --git a/__tests__/ediel-platform-recipient-trust.test.ts b/__tests__/ediel-platform-recipient-trust.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..fb6323ba0deaa34fc35d9b13eb1c6f8df7f58b26
+--- /dev/null
++++ b/__tests__/ediel-platform-recipient-trust.test.ts
+@@ -0,0 +1,77 @@
++import { describe, expect, it } from 'vitest'
++import { certificateMessageScopeBlocker, platformRecipientScopeBlocker } from '@/lib/ediel/certificateScope'
++
++const row = {
++  company_id: null, scope: 'platform_shared', environment: 'production',
++  owner_ediel_id: '12345', owner_subaddress: 'PRODAT', message_family: 'PRODAT', message_type: 'PRODAT',
++  usage: 'outbound_recipient', purpose: 'encryption', has_private_material: false, is_private_material_available: false,
++  needs_verification: false, secret_reference: 'public://fixture',
++}
++const target = {
++  receiverEdielId: '12345', receiverSubaddress: 'PRODAT', certificateEnvironment: 'production',
++  messageFamily: 'PRODAT', businessCode: 'Z03', smtpTo: 'recipient@example.invalid',
++}
++const fields = ['message_type', 'messageType', 'message_type (metadata)', 'businessCode', 'business_code']
++function scoped(...entries: [number, unknown][]) {
++  const values = { ...row, metadata: {} as Record<string, unknown> }
++  for (const [index, code] of entries) {
++    if (index === 0) values.message_type = String(code)
++    else values.metadata[fields[index].split(' ')[0]] = code
++  }
++  return values
++}
++
++describe('all certificate restrictions apply together', () => {
++  const check = (certificate: typeof row, message_code?: string) =>
++    certificateMessageScopeBlocker(certificate, { message_family: 'PRODAT', message_code })
++  it.each(fields.map((field, index) => ({ field, index })))('honours $field beside the family marker', ({ index }) => {
++    const certificate = scoped([index, ' z03 '])
++    expect(check(certificate, 'Z03')).toBeNull()
++    for (const code of ['Z01', undefined]) expect(check(certificate, code)).toBe('receiver_certificate_message_code_mismatch')
++    expect(platformRecipientScopeBlocker(certificate, target)).toBeNull()
++    expect(platformRecipientScopeBlocker(certificate, { ...target, businessCode: 'Z01' })).toBeTruthy()
++  })
++  it('refuses every conflicting pair, no matter which code the caller requests', () => {
++    for (let a = 0; a < fields.length; a++) for (let b = a + 1; b < fields.length; b++) {
++      const row = scoped([a, 'Z03'], [b, 'Z01'])
++      for (const code of ['Z01', 'Z03']) {
++        expect(check(row, code)).toBe('receiver_certificate_message_code_mismatch')
++        expect(platformRecipientScopeBlocker(row, { ...target, businessCode: code })).toBeTruthy()
++      }
++    }
++  })
++  it('keeps repeated family aliases, matching codes and legacy wildcard business codes compatible', () => {
++    expect(check(scoped([1, 'PRODAT'], [2, 'prodat'], [3, '*']), 'Z01')).toBeNull()
++    const limited = scoped([0, 'Z03'], [1, 'PRODAT'], [2, 'Z03'], [3, '*'], [4, ' Z03 '])
++    expect(check(limited, 'Z03')).toBeNull()
++    expect(check(limited, 'Z01')).toBeTruthy()
++  })
++  it.each([[], true, 1, { code: 'Z03' }].map(value => ({ value })))('refuses a malformed restriction $value', ({ value }) => {
++    expect(check(scoped([4, value]), 'Z01')).toBeTruthy()
++  })
++})
++
++describe('public platform recipient registration', () => {
++  it('binds the address and accepts only public encryption material in the addressed scope', () => {
++    const metadata = { lookupMail: ' RECIPIENT@example.invalid ', ownerEdielId: '12345', owner_subaddress: 'PRODAT' }
++    expect(platformRecipientScopeBlocker({ ...row, metadata }, target)).toBeNull()
++  })
++  it.each([
++    { company_id: 'another-company' }, { scope: 'tenant_owned' }, { needs_verification: true },
++    { usage: 'inbound_private' }, { purpose: 'signing' }, { has_private_material: true },
++    { is_private_material_available: true }, { secret_reference: 'env:SYNTHETIC' },
++    { p12_secret_ref: 'synthetic' }, { private_key_secret_reference: 'synthetic' },
++    { metadata: { isPrivateMaterialAvailable: true } }, { metadata: { p12SecretReference: 'synthetic' } },
++    { owner_ediel_id: '23456' }, { owner_subaddress: 'OTHER' }, { environment: 'test' },
++    { metadata: { ownerSubaddress: 'OTHER' } }, { metadata: { owner_ediel_id: '23456' } },
++    { metadata: { lookupMail: 'other@example.invalid' } }, { metadata: { lookup_mail: 'other@example.invalid' } },
++    { metadata: { message_family: 'UTILTS' } }, { metadata: { messageFamily: 'UTILTS' } },
++    { metadata: { has_private_material: true } }, { metadata: { private_key_secret_ref: 'synthetic' } },
++    { metadata: ['malformed'] }, { metadata: { secret_reference: 'env:SYNTHETIC' } },
++  ])('blocks a different scope or private material %j', change => {
++    expect(platformRecipientScopeBlocker({ ...row, ...change }, target)).toBeTruthy()
++  })
++  it.each(['UTILTS', 'APERAK', 'CONTRL'])('never selects shared PRODAT material for %s', messageFamily => {
++    expect(platformRecipientScopeBlocker(row, { ...target, messageFamily })).toBeTruthy()
++  })
++})
+diff --git a/app/admin/ediel/certificate-trust/page.tsx b/app/admin/ediel/certificate-trust/page.tsx
+index a0de9378c88139256ced48359af1ef5809ed0369..c7419984399005f4e716e751e497b19a0469cd05 100644
+--- a/app/admin/ediel/certificate-trust/page.tsx
++++ b/app/admin/ediel/certificate-trust/page.tsx
+@@ -21,7 +21,12 @@ export default async function CertificateTrustPage() {
+   return (
+     <main className="mx-auto max-w-4xl space-y-8 p-4 sm:p-6">
+       <h1 className="text-2xl font-semibold">{title}</h1>
+-      {guard.isPlatformAdmin ? <p><a className="underline" href="/admin/ediel/certificate-trust/certificates">Lagrade certifikat och CRL-källor</a></p> : null}
++      {guard.isPlatformAdmin ? (
++        <nav className="flex flex-wrap gap-4" aria-label="Certifikat">
++          <a className="underline" href="/admin/ediel/certificate-trust/certificates">Lagrade certifikat och CRL-källor</a>
++          <a className="underline" href="/admin/ediel/certificate-trust/platform">Delade mottagarcertifikat</a>
++        </nav>
++      ) : null}
+ 
+       <section className="space-y-2" aria-labelledby="proposals">
+         <h2 id="proposals" className="text-xl font-semibold">Förslag som väntar på godkännande</h2>
+diff --git a/app/admin/ediel/certificate-trust/platform/page.tsx b/app/admin/ediel/certificate-trust/platform/page.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..07056cf42401e165e8ca553696dd54df9d853a28
+--- /dev/null
++++ b/app/admin/ediel/certificate-trust/platform/page.tsx
+@@ -0,0 +1,49 @@
++import Link from 'next/link'
++import { requireAdminPageAccess } from '@/lib/admin/guards'
++import { readPlatformRecipientTrust } from '@/lib/ediel/security/platformRecipientTrust'
++import { formatAdminDateTime } from '@/lib/ui/format'
++
++export const dynamic = 'force-dynamic'
++
++const validity = {
++  valid: 'Giltigt', expires_soon: 'Går snart ut', expired: 'Utgånget',
++  not_yet_valid: 'Ännu inte giltigt', unreadable: 'Certifikatet kan inte läsas',
++}
++
++export default async function PlatformRecipientTrustPage() {
++  const guard = await requireAdminPageAccess({ allOf: ['communication.write'] })
++  if (!guard.isPlatformAdmin) {
++    return <main className="p-6"><p>Endast plattformens superadmin kan granska delade mottagarcertifikat.</p></main>
++  }
++  if (!guard.companyId) {
++    return <main className="p-6"><p>Välj ett bolag för att granska dess förtroendeutgåva.</p></main>
++  }
++  const rows = await readPlatformRecipientTrust({ companyId: guard.companyId, actorUserId: guard.userId }).catch(() => null)
++  return (
++    <main className="mx-auto max-w-4xl space-y-4 p-4 sm:p-6">
++      <Link href="/admin/ediel/certificate-trust" className="underline">Förtroendeutgåvor och CRL-larm</Link>
++      <h1 className="text-2xl font-semibold">Delade mottagarcertifikat</h1>
++      <p>Här visas plattformens publika krypteringscertifikat och om de ingår i det valda bolagets aktuella förtroendeutgåva.
++        Före sändning kontrolleras mottagaradress, meddelandekod, giltighet och spärrlistor på nytt.</p>
++      {!rows ? <p role="alert">Certifikaten kunde inte läsas med aktuell bolagsbehörighet.</p>
++        : rows.length === 0 ? <p>Inga delade mottagarcertifikat.</p>
++        : <ul className="divide-y rounded border" aria-label="Delade mottagarcertifikat">
++          {rows.map(row => (
++            <li key={row.id} className="space-y-1 break-words p-4 text-sm">
++              <h2 className="font-semibold">Ediel-id {row.owner} · {row.subaddress ?? 'Ingen subadress'} · {row.environment === 'production' ? 'Produktion' : 'Test'}</h2>
++              <p>{row.address ?? 'Katalogadress saknas'}</p>
++              <p>{row.scope.familyConflict ? 'Motstridiga meddelandefamiljer' : row.scope.family ?? 'Familj saknas'} · {' '}
++                {row.scope.codeConflict ? 'Motstridiga meddelandekoder' : row.scope.code ?? 'Ingen särskild kod'}</p>
++              <p>{row.registered ? 'Ingår i bolagets utgåva' : 'Saknas i bolagets utgåva'}</p>
++              <p>Giltighetstid · {validity[row.validity]} {row.validFrom && row.validTo ? <>
++                <time dateTime={row.validFrom}>{formatAdminDateTime(row.validFrom)}</time> – <time dateTime={row.validTo}>{formatAdminDateTime(row.validTo)}</time> (svensk tid)
++              </> : null}</p>
++              <p>Lagrad status · {row.status} · Kryptering · {row.encryptionStatus}</p>
++              {row.blocked ? <p className="font-semibold">Spärrat för PRODAT. Kontrollera certifikatet och registreringen.</p> : null}
++              {row.fingerprint ? <p className="break-all">SHA-256 · {row.fingerprint}</p> : null}
++            </li>
++          ))}
++        </ul>}
++    </main>
++  )
++}
+diff --git a/lib/ediel/certificateScope.ts b/lib/ediel/certificateScope.ts
+index 60fdc5e51576bc8a1d2069e3b672017b6e56e185..bfca583ff3cf9fead23efe2400bf2b4dd040d7f2 100644
+--- a/lib/ediel/certificateScope.ts
++++ b/lib/ediel/certificateScope.ts
+@@ -7,46 +7,57 @@ function upper(value: unknown): string | null {
+   return output ? output.toUpperCase() : null
+ }
+ 
+-type CertificateMessage = { message_family?: unknown; message_type?: unknown }
++type CertificateMessage = { message_family?: unknown; message_type?: unknown; business_code?: unknown; metadata?: unknown }
+ type Message = { message_family?: unknown; message_code?: unknown }
++type Row = Record<string, unknown>
+ 
+-/** TR.11: a party has one receiver certificate. The directory registers it as PRODAT, and UTILTS to the same
+- * Ediel-id is encrypted with it, E73 too (TR.07, NY.55). It must be for the address the message goes to, which is
+- * checked against the certificate itself when it is chosen. A certificate limited to one message code still serves only that code. */
++function metadata(row: CertificateMessage): Row {
++  return row.metadata && typeof row.metadata === 'object' && !Array.isArray(row.metadata) ? row.metadata as Row : {}
++}
++
++const malformed = (value: unknown) => value != null && typeof value !== 'string'
++const tokens = (values: unknown[]) => values.map(upper).filter((value): value is string => value !== null)
++
++/** The directory duplicates PRODAT into message_type. A family label cannot
++ * hide a narrower restriction, and no alias has precedence over another. */
++export function certificateMessageScope(certificate: CertificateMessage) {
++  const meta = metadata(certificate)
++  const families = [certificate.message_family, meta.messageFamily, meta.message_family]
++  const types = [certificate.message_type, meta.messageType, meta.message_type]
++  const business = [certificate.business_code, meta.businessCode, meta.business_code]
++  const registered = new Set(tokens(families))
++  const codes = new Set(tokens(business).filter(code => code !== '*'))
++  for (const type of tokens(types)) {
++    if (['PRODAT', 'UTILTS', 'APERAK', 'CONTRL'].includes(type) || registered.has(type)) registered.add(type)
++    else codes.add(type)
++  }
++  const familyConflict = registered.size > 1 || families.some(malformed)
++  const codeConflict = codes.size > 1 || codes.has('*') || types.some(malformed) || business.some(malformed)
++  return {
++    family: familyConflict ? null : [...registered][0] ?? null,
++    code: codeConflict ? null : [...codes][0] ?? null,
++    familyConflict, codeConflict,
++  }
++}
++
++/** Existing bilateral profiles can use an unrestricted PRODAT family certificate.
++ * This rule does not select a transport mode or grant a shared registration. */
+ function prodatCertificateServes(certificate: CertificateMessage, message: Message): boolean {
+-  const family = upper(certificate.message_family), type = upper(certificate.message_type)
+-  return (family ?? type) === 'PRODAT' && (type ?? 'PRODAT') === 'PRODAT' && upper(message.message_family) === 'UTILTS'
++  const scope = certificateMessageScope(certificate)
++  return scope.family === 'PRODAT' && !scope.code && !scope.codeConflict && upper(message.message_family) === 'UTILTS'
+ }
+ 
+ export function certificateMessageScopeBlocker(
+   certificate: CertificateMessage,
+   message: Message,
+ ): 'receiver_certificate_message_family_mismatch' | 'receiver_certificate_message_code_mismatch' | null {
+-  const certificateFamily = upper(certificate.message_family)
+-  const certificateType = upper(certificate.message_type)
+-  const messageFamily = upper(message.message_family)
+-  const messageCode = upper(message.message_code)
+-
+-  if (prodatCertificateServes(certificate, message)) return null
+-
+-  if (certificateFamily && certificateFamily !== messageFamily) {
++  const scope = certificateMessageScope(certificate)
++  if (scope.familyConflict) return 'receiver_certificate_message_family_mismatch'
++  if (scope.codeConflict) return 'receiver_certificate_message_code_mismatch'
++  if (scope.family && scope.family !== upper(message.message_family) && !prodatCertificateServes(certificate, message)) {
+     return 'receiver_certificate_message_family_mismatch'
+   }
+-
+-  if (!certificateType) return null
+-
+-  // Production recipient certificates are historically materialized with the
+-  // message family duplicated into message_type (for example PRODAT/PRODAT).
+-  // Treat that shape as family scope. A genuinely specific message_type such
+-  // as Z01 remains code-scoped and must match the actual message code.
+-  if (certificateType === messageFamily || (certificateFamily && certificateType === certificateFamily)) {
+-    return null
+-  }
+-
+-  if (certificateType !== messageCode) {
+-    return 'receiver_certificate_message_code_mismatch'
+-  }
+-
++  if (scope.code && scope.code !== upper(message.message_code)) return 'receiver_certificate_message_code_mismatch'
+   return null
+ }
+ 
+@@ -70,3 +81,54 @@ export function certificateSubaddressScopeBlocker(
+   }
+   return null
+ }
++
++type PlatformTarget = {
++  receiverEdielId: string; receiverSubaddress?: string | null; certificateEnvironment?: string | null
++  messageFamily?: string | null; businessCode?: string | null; smtpTo?: string | null
++}
++
++const privateReferences = [
++  'p12_secret_reference', 'p12_secret_ref', 'p12_password_secret_ref', 'private_key_secret_reference', 'private_key_secret_ref',
++  'p12SecretReference', 'p12SecretRef', 'p12PasswordSecretRef', 'privateKeySecretReference', 'privateKeySecretRef',
++]
++const privateFlags = [
++  'has_private_material', 'is_private_material_available', 'hasPrivateMaterial', 'isPrivateMaterialAvailable',
++  'privateMaterialStoredAsSecretReferenceOnly',
++]
++
++function privateMaterial(row: Row): boolean {
++  return privateReferences.some(key => row[key] != null)
++    || privateFlags.some(key => row[key] != null && row[key] !== false)
++    || [row.secret_reference, row.secretReference].some(value => value != null && !clean(value)?.startsWith('public://'))
++}
++
++function contradicts(values: unknown[], target: unknown): boolean {
++  return values.some(malformed) || tokens(values).some(value => value !== upper(target))
++}
++
++/** Additional restrictions for a shared recipient. The signed SMTP identity,
++ * tenant's approved edition, dates and CRLs are still checked for every leaf. */
++export function platformRecipientScopeBlocker(row: Row, target: PlatformTarget): string | null {
++  if (row.company_id !== null || row.scope !== 'platform_shared') return 'receiver_certificate_tenant_scope_mismatch'
++  if (row.usage !== 'outbound_recipient') return 'receiver_certificate_usage_mismatch'
++  if (row.purpose !== 'encryption' && row.purpose !== 'both') return 'receiver_certificate_purpose_mismatch'
++  const meta = metadata(row)
++  if (row.needs_verification || (row.metadata != null && row.metadata !== meta) || privateMaterial(row) || privateMaterial(meta)
++    || (typeof row.public_certificate_pem === 'string' && /PRIVATE KEY|BEGIN PKCS/.test(row.public_certificate_pem))) {
++    return 'receiver_certificate_public_material_required'
++  }
++  if (!target.certificateEnvironment || row.environment !== target.certificateEnvironment) return 'receiver_certificate_environment_mismatch'
++  if (!clean(row.owner_ediel_id) || contradicts([row.owner_ediel_id, meta.ownerEdielId, meta.owner_ediel_id], target.receiverEdielId)) {
++    return 'receiver_certificate_owner_mismatch'
++  }
++  if (contradicts([row.owner_subaddress, meta.ownerSubaddress, meta.owner_subaddress], target.receiverSubaddress)) {
++    return 'receiver_certificate_subaddress_mismatch'
++  }
++  // Earlier route checks may not have an SMTP target yet. A registered
++  // directory address can narrow the signed identity but never replace it.
++  if (target.smtpTo !== undefined && contradicts([meta.lookupMail, meta.lookup_mail], target.smtpTo)) {
++    return 'receiver_certificate_smtp_identity_unqualified'
++  }
++  if (upper(target.messageFamily) !== 'PRODAT') return 'receiver_certificate_message_family_mismatch'
++  return certificateMessageScopeBlocker(row, { message_family: target.messageFamily, message_code: target.businessCode })
++}
+diff --git a/lib/ediel/security/platformRecipientTrust.ts b/lib/ediel/security/platformRecipientTrust.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..2d9de59af0158f75cdef83a4bdbdc45bf9e98f57
+--- /dev/null
++++ b/lib/ediel/security/platformRecipientTrust.ts
+@@ -0,0 +1,62 @@
++import 'server-only'
++import { X509Certificate } from 'node:crypto'
++import { z } from 'zod'
++import { supabaseService } from '@/lib/supabase/service'
++import { certificateMessageScope, platformRecipientScopeBlocker } from '@/lib/ediel/certificateScope'
++import { parsePublicCertificate } from '@/lib/ediel/security/certificateCdp'
++
++const uuid = z.string().uuid()
++const registration = z.object({
++  id: uuid, environment: z.enum(['test', 'production']), owner_ediel_id: z.string().trim().min(1),
++  owner_subaddress: z.string().nullable(), message_family: z.string().nullable(), message_type: z.string().nullable(),
++  metadata: z.record(z.string(), z.unknown()), pem: z.string().max(1_048_576).nullable(),
++  status: z.string(), encryption_status: z.string(), registered: z.boolean(), needs_verification: z.boolean(),
++})
++
++function text(value: unknown) {
++  return typeof value === 'string' && value.trim() ? value.trim() : null
++}
++
++function review(row: z.infer<typeof registration>, now: Date) {
++  const scope = certificateMessageScope(row)
++  const subaddress = text(row.owner_subaddress) ?? text(row.metadata.ownerSubaddress) ?? text(row.metadata.owner_subaddress)
++  const address = text(row.metadata.lookupMail) ?? text(row.metadata.lookup_mail)
++  const base = {
++    id: row.id, environment: row.environment, owner: row.owner_ediel_id, subaddress, address,
++    scope, status: row.status, encryptionStatus: row.encryption_status,
++  }
++  // Check agreement between the registration fields here. The actual route
++  // and its signed identity are always checked again by the outbound resolver.
++  const blocker = platformRecipientScopeBlocker({
++    ...row, company_id: null, scope: 'platform_shared', usage: 'outbound_recipient', purpose: 'encryption',
++  }, {
++    certificateEnvironment: row.environment, receiverEdielId: row.owner_ediel_id, receiverSubaddress: subaddress,
++    smtpTo: address, messageFamily: 'PRODAT', businessCode: scope.code,
++  })
++  const revoked = [row.metadata.crlStatus, row.metadata.crl_status, row.status, row.encryption_status]
++    .some(value => text(value)?.toLowerCase() === 'revoked')
++  try {
++    const cert = parsePublicCertificate(row.pem ?? '', now)
++    const addressMismatch = !!address && !new X509Certificate(row.pem ?? '').checkEmail(address.toLowerCase(), { subject: 'always' })
++    return {
++      ...base, registered: row.registered, blocked: !!blocker || addressMismatch || revoked,
++      fingerprint: cert.fingerprintSha256, validity: cert.validity, validFrom: cert.notBefore, validTo: cert.notAfter,
++    }
++  } catch {
++    return { ...base, registered: false, blocked: true, fingerprint: null, validity: 'unreadable' as const, validFrom: null, validTo: null }
++  }
++}
++
++type Rpc = (name: 'gridex_ediel_platform_recipient_trust_v1', args: { p_actor_user_id: string; p_company_id: string }) =>
++  PromiseLike<{ data: unknown; error: unknown }>
++
++/** No certificate bytes or arbitrary metadata leave the server layer. */
++export async function readPlatformRecipientTrust(input: { companyId: string; actorUserId: string }, now?: Date) {
++  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as Rpc
++  const { data, error } = await rpc('gridex_ediel_platform_recipient_trust_v1', {
++    p_actor_user_id: uuid.parse(input.actorUserId), p_company_id: uuid.parse(input.companyId),
++  })
++  if (error) throw error
++  const checkedAt = now ?? new Date()
++  return z.array(registration).parse(data).map(row => review(row, checkedAt))
++}
+diff --git a/supabase/migrations/20270120679093_platform_recipient_trust.sql b/supabase/migrations/20270120679093_platform_recipient_trust.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..37e4b6b552bcbf0e04e04997d325ce3115393093
+--- /dev/null
++++ b/supabase/migrations/20270120679093_platform_recipient_trust.sql
+@@ -0,0 +1,74 @@
++-- Read-only review of public shared recipients. Sharing a certificate never
++-- publishes a trust edition or grants the right to use another company's CA.
++BEGIN;
++
++CREATE FUNCTION gridex_certificate_trust.platform_recipient_trust_v1(p_actor_user_id uuid, p_company_id uuid)
++RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
++BEGIN
++ IF public.canonical_actor_is_platform_admin(p_actor_user_id) IS NOT TRUE
++    OR gridex_certificate_trust.actor_authorized_v2(p_actor_user_id,p_company_id) IS NOT TRUE THEN
++  RAISE EXCEPTION 'ediel_platform_recipient_trust_not_authorized' USING ERRCODE = '42501';
++ END IF;
++
++ RETURN (
++  SELECT coalesce(jsonb_agg(jsonb_build_object(
++   'id', c.id, 'environment', c.environment, 'owner_ediel_id', c.owner_ediel_id,
++   'owner_subaddress', c.owner_subaddress, 'message_family', c.message_family, 'message_type', c.message_type,
++   'status', c.status, 'encryption_status', c.encryption_status, 'needs_verification', c.needs_verification,
++   -- Only the public PEM block is passed to the server for X.509 date and mailbox checks.
++   'pem', substring(c.public_certificate_pem FROM '-----BEGIN CERTIFICATE-----[[:space:]A-Za-z0-9+/=]+-----END CERTIFICATE-----'),
++   'metadata', (
++    SELECT coalesce(jsonb_object_agg(k, CASE WHEN jsonb_typeof(c.metadata->k) = 'string' THEN c.metadata->k
++      ELSE 'false'::jsonb END), '{}'::jsonb)
++    FROM unnest(ARRAY['messageFamily','message_family','messageType','message_type','businessCode','business_code',
++      'ownerEdielId','owner_ediel_id','ownerSubaddress','owner_subaddress','lookupMail','lookup_mail','crlStatus','crl_status']) k
++    WHERE c.metadata->k IS NOT NULL AND c.metadata->k <> 'null'::jsonb
++   ),
++   'registered', (
++    SELECT count(*) = 1 AND bool_and(a.recipient_fingerprints ? gridex_certificate_trust.certificate_fingerprint_v1(c))
++    FROM gridex_certificate_trust.authority_versions a
++    WHERE a.company_id = p_company_id AND a.environment = c.environment AND a.receiver_ediel_id = c.owner_ediel_id
++      AND a.valid_from <= now() AND now() < a.valid_to
++   )
++  ) ORDER BY c.owner_ediel_id, c.environment, c.owner_subaddress, c.id), '[]'::jsonb)
++  FROM public.ediel_certificates c
++  WHERE c.company_id IS NULL AND c.scope = 'platform_shared'
++    AND c.usage = 'outbound_recipient' AND c.purpose IN ('encryption','both')
++    AND c.environment IN ('test','production') AND nullif(btrim(c.owner_ediel_id),'') IS NOT NULL
++    AND c.status NOT IN ('archived','deleted') AND c.secret_reference LIKE 'public://%'
++    AND NOT c.has_private_material AND NOT c.is_private_material_available
++    AND c.p12_secret_reference IS NULL AND c.p12_secret_ref IS NULL AND c.p12_password_secret_ref IS NULL
++    AND c.private_key_secret_reference IS NULL AND c.private_key_secret_ref IS NULL
++    AND jsonb_typeof(c.metadata) = 'object'
++    AND NOT EXISTS (
++     SELECT FROM unnest(ARRAY['hasPrivateMaterial','has_private_material','isPrivateMaterialAvailable',
++       'is_private_material_available','privateMaterialStoredAsSecretReferenceOnly']) k
++     WHERE c.metadata->k NOT IN ('false'::jsonb,'null'::jsonb)
++    )
++    AND NOT EXISTS (
++     SELECT FROM unnest(ARRAY['p12SecretReference','p12SecretRef','p12PasswordSecretRef','privateKeySecretReference',
++       'privateKeySecretRef','p12_secret_reference','p12_secret_ref','p12_password_secret_ref',
++       'private_key_secret_reference','private_key_secret_ref']) k
++     WHERE c.metadata->>k IS NOT NULL
++    )
++    AND (c.metadata->>'secretReference' IS NULL OR c.metadata->>'secretReference' LIKE 'public://%')
++    AND (c.metadata->>'secret_reference' IS NULL OR c.metadata->>'secret_reference' LIKE 'public://%')
++    AND octet_length(c.public_certificate_pem) BETWEEN 1 AND 1048576
++    AND c.public_certificate_pem !~ 'PRIVATE KEY|BEGIN PKCS'
++ );
++END $$;
++
++CREATE FUNCTION public.gridex_ediel_platform_recipient_trust_v1(p_actor_user_id uuid, p_company_id uuid)
++RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = pg_catalog AS $$
++BEGIN
++ IF current_user <> 'service_role' THEN
++  RAISE EXCEPTION 'ediel_certificate_trust_service_required' USING ERRCODE = '42501';
++ END IF;
++ RETURN gridex_certificate_trust.platform_recipient_trust_v1(p_actor_user_id,p_company_id);
++END $$;
++
++REVOKE ALL ON FUNCTION gridex_certificate_trust.platform_recipient_trust_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role,gridex_ediel_certificate_authority_owner;
++REVOKE ALL ON FUNCTION public.gridex_ediel_platform_recipient_trust_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role,gridex_ediel_certificate_authority_owner;
++GRANT EXECUTE ON FUNCTION gridex_certificate_trust.platform_recipient_trust_v1(uuid,uuid) TO service_role;
++GRANT EXECUTE ON FUNCTION public.gridex_ediel_platform_recipient_trust_v1(uuid,uuid) TO service_role;
++COMMIT;

@@ -1,0 +1,2140 @@
+diff --git a/__tests__/ediel-grid-owner-manual-contact.test.ts b/__tests__/ediel-grid-owner-manual-contact.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..78fa173cdf12aab65be6d57713fa36271147e3fc
+--- /dev/null
++++ b/__tests__/ediel-grid-owner-manual-contact.test.ts
+@@ -0,0 +1,52 @@
++// r4456: verifierad kontakt vid fullmakt och anläggningsförfrågan
++import type { PGlite } from '@electric-sql/pglite'
++import { afterAll, beforeAll, expect, it, vi } from 'vitest'
++import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
++import { applyForwardMigration } from './helpers/forwardMigration'
++import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
++import { seed, uid } from './helpers/newBusinessGateDatabase'
++
++const io = vi.hoisted(() => ({ db: null as unknown as PGlite }))
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(() => io.db) }))
++vi.mock('server-only', () => ({}))
++import { findGridOwnerManualContact } from '@/lib/customer-operations/manualGridOwnerSendGuards'
++
++const a = uid(101), b = uid(102), owner = uid(103)
++const find = (companyId: string, channelType = 'power_of_attorney', gridOwnerId = owner) =>
++  findGridOwnerManualContact({ companyId, gridOwnerId, channelType })
++
++beforeAll(async () => {
++  io.db = await createFullCanonicalDatabase()
++  await prepareServiceRole(io.db)
++  await applyForwardMigration(io.db, '20270120679092_verified_manual_contact')
++  await seed(io.db, `
++    insert into grid_owner_contact_channels(id,grid_owner_id,company_id,channel_type,email,is_enabled,is_verified,verified_at)
++    values ('${uid(110)}','${owner}',null,'power_of_attorney','default@owner.invalid',true,true,now()),
++           ('${uid(111)}','${owner}','${a}','power_of_attorney','direct@owner.invalid',true,true,now()),
++           ('${uid(112)}','${owner}','${a}','facility_information_request','facility@owner.invalid',true,true,now()),
++           ('${uid(113)}','${owner}','${a}','ai_list','missing@owner.invalid',true,true,null),
++           ('${uid(114)}','${owner}','${a}','escalation','unverified@owner.invalid',true,false,null);`)
++}, 180000)
++afterAll(async () => { await io.db?.close() })
++
++it('väljer rätt bolag och ändamål, stoppar en senare teknisk adress utan att falla tillbaka på den gemensamma', async () => {
++  expect(await find(a)).toMatchObject({ email: 'direct@owner.invalid', contactChannelId: uid(111), isVerified: true })
++  expect(await find(b)).toMatchObject({ email: 'default@owner.invalid' })
++  expect(await find(b, 'facility_information_request')).toBeNull()
++  expect(await find(a, 'power_of_attorney', uid(104))).toBeNull()
++  await seed(io.db, `insert into platform_actor_routes(actor_id,message_family,environment,communication_address)
++    values ('${uid(199)}','PRODAT','test','Teknik <DIRECT@owner.invalid>; second@owner.invalid')`)
++  expect(await find(a)).toBeNull()
++  expect(await find(b)).toMatchObject({ email: 'default@owner.invalid' })
++  expect(await find(a, 'facility_information_request')).toMatchObject({ email: 'facility@owner.invalid' })
++})
++
++it('kräver daterad verifiering och tillåter inte kundroller att läsa plattformens kontaktvy', async () => {
++  expect(await find(a, 'ai_list')).toBeNull()
++  expect(await find(a, 'escalation')).toBeNull()
++  expect(await find(a, 'email')).toBeNull()
++  for (const role of ['anon', 'authenticated', 'service_role']) {
++    const { rows } = await io.db.query("select has_table_privilege($1,'public.grid_owner_manual_contact_candidates_v1','select') as allowed", [role])
++    expect(rows).toEqual([{ allowed: role === 'service_role' }])
++  }
++})
+diff --git a/__tests__/ediel-inbound-shared-certificates.test.ts b/__tests__/ediel-inbound-shared-certificates.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..47d59385706414b99c72ff4d60c87cd14e989665
+--- /dev/null
++++ b/__tests__/ediel-inbound-shared-certificates.test.ts
+@@ -0,0 +1,244 @@
++import { createHash } from 'node:crypto'
++import type { PGlite } from '@electric-sql/pglite'
++import forge from 'node-forge'
++import { afterAll, beforeAll, expect, it, vi } from 'vitest'
++import { A, B, C, id, seed } from './helpers/alarmMailDatabase'
++import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
++import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
++
++const io = vi.hoisted(() => ({ db: null as unknown as PGlite }))
++vi.mock('server-only', () => ({}))
++vi.mock('@/lib/supabase/service', () => {
++  const client = pgliteServiceClient(() => io.db)
++  return { supabaseService: { ...client, rpc: (...args: Parameters<typeof client.rpc>) => {
++    const call = client.rpc(...args)
++    return Object.assign(call, { abortSignal: () => call })
++  } } }
++})
++
++import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
++import { verifyInboundCertificateRecipient } from '@/lib/ediel/security/inboundCertificateAccess'
++import { clearInboundPrivateKeyCache, loadInboundPrivateCertificates } from '@/lib/ediel/security/privateCertificateStore'
++
++const day = 86_400_000
++const pw = 'synthetic-inbound'
++const agent = id(50)
++const old = '4101', current = '4102', own = '4103'
++const certificates = new Map<string, forge.pki.Certificate>()
++const request = (companyId: string, serial: string) => ({
++  companyId, environment: 'production', recipientSerials: [serial], verifyRecipient: true as const,
++})
++async function candidates(companyId: string, serial = current) {
++  const { profiles } = await loadInboundPrivateCertificates(request(companyId, serial))
++  return profiles.map(profile => ({ id: profile.id, owner: profile.companyId }))
++}
++
++async function register(serial: string, company: string | null) {
++  const pair = forge.pki.rsa.generateKeyPair(2048)
++  const cert = forge.pki.createCertificate()
++  cert.publicKey = pair.publicKey
++  cert.serialNumber = serial
++  cert.validity.notBefore = new Date(Date.now() - 10 * day)
++  cert.validity.notAfter = new Date(Date.now() + 10 * day)
++  cert.setIssuer([{ name: 'commonName', value: 'Synthetic inbound' }])
++  cert.setSubject(cert.issuer.attributes)
++  cert.setExtensions([
++    { name: 'keyUsage', critical: true, keyEncipherment: true },
++    { name: 'subjectAltName', altNames: (company ? [2] : [0, 1]).map(i => ({ type: 1, value: 'box' + i + '@example.invalid' })) },
++  ])
++  cert.sign(pair.privateKey, forge.md.sha256.create())
++  certificates.set(serial, cert)
++  const der = forge.asn1.toDer(forge.pki.certificateToAsn1(cert)).getBytes()
++  const fp = createHash('sha256').update(der, 'binary').digest('hex')
++  const bag = forge.pkcs12.toPkcs12Asn1(pair.privateKey, [cert], pw)
++  vi.stubEnv('SYNTHETIC_INBOUND_' + serial, forge.util.encode64(forge.asn1.toDer(bag).getBytes()))
++  await seed(io.db, `insert into ediel_certificates(id,company_id,scope,owner_ediel_id,owner_subaddress,
++    certificate_fingerprint,fingerprint_sha256,serial_number,secret_reference,p12_secret_reference,p12_password_secret_ref,
++    usage,purpose,is_private_material_available,environment,status,encryption_status,valid_from,valid_to)
++    values('${id(Number(serial))}',${company ? "'"+company+"'" : 'null'},'${company ? 'tenant_owned' : 'platform_shared'}',
++    '${company ? '33333' : '44444'}','IN','${fp}','${fp}','${serial}','env:SYNTHETIC_INBOUND_${serial}',
++    'env:SYNTHETIC_INBOUND_${serial}','env:SYNTHETIC_INBOUND_PASSWORD','inbound_private','encryption',true,
++    'production','active','valid',now()-interval '10 days',now()+interval '10 days')`)
++}
++
++beforeAll(async () => {
++  vi.stubEnv('SYNTHETIC_INBOUND_PASSWORD', pw)
++  vi.stubEnv('EDIEL_PRODUCTION_SMIME_P12_BASE64', '')
++  io.db = await createFullCanonicalDatabase()
++  await prepareServiceRole(io.db)
++  await seed(io.db, `insert into platform_actor_identifiers(actor_id,identifier_type,identifier_value,is_verified)
++    values('${agent}','EdielId','44444',true);
++    ${[A,B,C].map((company, i) => `
++      insert into companies(id,name,lifecycle_status) values('${company}','Prov ${i}','active');
++      insert into tenant_ediel_profiles(company_id,environment,is_enabled) values('${company}','production',true);
++      insert into tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value)
++        values('${company}','production','${id(100+i)}','EdielId','${11111 * (i+1)}');
++      insert into tenant_actor_roles(company_id,environment,actor_id,role_code)
++        values('${company}','production','${id(100+i)}','electricity_supplier');
++      insert into ediel_mailboxes(id,company_id,environment,mailbox_name,email_address)
++        values('${id(200+i)}','${company}','production','box ${i}','box${i}@example.invalid');
++    `).join('')}
++    ${[A,B].map(company => `
++      insert into tenant_counterparty_relations(company_id,environment,counterparty_actor_id,relation_type,is_enabled,
++        valid_from,edi_agreement_reference,edi_agreement_signed_on,svk_approved_on,svk_approval_reference,mandate_roles,
++        processing_reference,mandate_functions)
++        values('${company}','production','${agent}','ediel_transport_agent',true,now()-interval '30 days','EDI',current_date-30,
++          current_date-30,'Svk',array['electricity_supplier'],'processing','inbound');
++    `).join('')}`)
++  await register(old, null)
++  await register(current, null)
++  await register(own, C)
++}, 180_000)
++
++afterAll(async () => {
++  vi.unstubAllEnvs()
++  clearInboundPrivateKeyCache()
++  await io.db?.close()
++})
++
++it('selects only the addressed key for either represented company or the company using its own key', async () => {
++  for (const serial of [old, current]) {
++    for (const company of [A, B]) expect(await candidates(company, serial)).toEqual([{ id: id(Number(serial)), owner: null }])
++    expect(await candidates(C, serial)).toEqual([])
++  }
++  expect(await candidates(C, own)).toEqual([{ id: id(Number(own)), owner: C }])
++  expect(await candidates(A, own)).toEqual([])
++  expect((await loadInboundPrivateCertificates({ ...request(A, current), environment: 'test' })).profiles.length).toBe(0)
++})
++
++it('rechecks the active agent, role, delegation and owner on cache hits', async () => {
++  for (const [table, column, changed, original] of [
++    ['tenant_counterparty_relations','valid_to',"now()-interval '1 day'",'null'],
++    ['tenant_counterparty_relations','is_enabled','false','true'],
++    ['tenant_counterparty_relations','mandate_roles',"array['grid_owner']","array['electricity_supplier']"],
++    ['tenant_counterparty_relations','processing_reference','null',"'processing'"],
++    ['platform_actor_identifiers','is_verified','false','true'],
++    ['ediel_certificates','owner_ediel_id',"'55555'","'44444'"],
++    ['ediel_certificates','encryption_status',"'revoked'","'valid'"],
++    ['ediel_certificates','status',"'revoked'","'active'"],
++    ['ediel_certificates','metadata',`'{"crlStatus":"revoked"}'`,"'{}'"],
++    ['ediel_certificates','usage',"'sender_signing'","'inbound_private'"],
++    ['ediel_certificates','purpose',"'signing'","'encryption'"],
++    ['ediel_certificates','needs_verification','true','false'],
++    ['ediel_certificates','valid_to',"now()-interval '1 day'","now()+interval '10 days'"],
++    ['ediel_certificates','p12_secret_reference',"'env:SYNTHETIC_INBOUND_4101'","'env:SYNTHETIC_INBOUND_4102'"],
++  ]) {
++    const scope = table === 'ediel_certificates' ? "serial_number='4102'" :
++      table === 'platform_actor_identifiers' ? `actor_id='${agent}'` : `company_id='${A}'`
++    const update = (value: string) => seed(io.db, `update ${table} set ${column}=${value} where ${scope}`)
++    expect(await candidates(A), column).toHaveLength(1)
++    await update(changed)
++    try { expect(await candidates(A), column).toEqual([]) } finally { await update(original) }
++  }
++})
++
++it('does not re-admit a revoked row through the fallback environment', async () => {
++  vi.stubEnv('EDIEL_PRODUCTION_SMIME_P12_BASE64', process.env.SYNTHETIC_INBOUND_4102!)
++  vi.stubEnv('EDIEL_PRODUCTION_SMIME_P12_PASSWORD', pw)
++  vi.stubEnv('EDIEL_SMIME_CERT_COMPANY_ID', A)
++  await seed(io.db, "update ediel_certificates set status='revoked' where serial_number='4102'")
++  try { expect(await candidates(A)).toEqual([]) } finally {
++    vi.stubEnv('EDIEL_PRODUCTION_SMIME_P12_BASE64', '')
++    await seed(io.db, "update ediel_certificates set status='active' where serial_number='4102'")
++  }
++})
++
++function mail(serial: string, text: string) {
++  const envelope = forge.pkcs7.createEnvelopedData()
++  envelope.addRecipient(certificates.get(serial)!)
++  envelope.content = forge.util.createBuffer(text)
++  envelope.encrypt()
++  const der = forge.asn1.toDer(envelope.toAsn1()).getBytes()
++  return 'Content-Type: application/pkcs7-mime; smime-type=enveloped-data\r\nContent-Transfer-Encoding: base64\r\n\r\n' +
++    forge.util.encode64(der)
++}
++
++const post = (legal: string, index = 1) =>
++  `UNH+${index}+PRODAT:D:97A:UN:E2SE6A'BGM+Z04+M${index}+9'NAD+DO+${legal}:160:SVK'UNT+4+${index}'`
++const wire = (legal: string, address = '44444:ZZ:IN') =>
++  `UNB+UNOC:3+99999:ZZ+${address}+261210:1000+I1++23-DDQ-PRODAT'${post(legal)}UNZ+1+I1'`
++const first = wire('11111')
++const second = wire('22222')
++const mixed = first.replace("UNZ+1+", post('22222', 2) + "UNZ+2+")
++
++it('opens each CMS envelope with the addressed key, then verifies the beneficiary', async () => {
++  for (const [companyId, text] of [[A, first], [B, second]]) {
++    for (const serial of [old, current]) {
++      const message = mail(serial, text)
++      const der = forge.util.decode64(message.split('\r\n\r\n')[1])
++      const cms = forge.pkcs7.messageFromAsn1(forge.asn1.fromDer(der))
++      const { identity, profiles: [profile] } = await loadInboundPrivateCertificates(request(companyId, serial))
++      if (!('recipients' in cms) || !('decrypt' in profile.privateKey)) throw Error('expected enveloped RSA fixture')
++      const recipient = cms.findRecipient(profile.certificate)
++      if (!recipient) throw Error('recipient missing')
++      cms.decrypt(recipient, profile.privateKey)
++      if (!cms.content || typeof cms.content === 'string') throw Error('decrypted bytes missing')
++      const plaintext = cms.content.getBytes()
++      expect(plaintext).toBe(text)
++      expect(await verifyInboundCertificateRecipient({ identity, profile, plaintext })).toBe(true)
++    }
++  }
++})
++
++it('keeps transport separate from legal identity, checks every UNH and rejects a different mailbox', async () => {
++  const mailboxId = id(200)
++  const { identity, profiles } = await loadInboundPrivateCertificates({ ...request(A, current), mailboxId })
++  expect(identity).toMatchObject({ companyId: A, legalEdielId: '11111', transportEdielId: '44444' })
++  const accepts = (plaintext: string) => verifyInboundCertificateRecipient({ profile: profiles[0], identity, plaintext, mailboxId })
++  expect(await accepts(first)).toBe(true)
++  expect(await accepts(first.replace("UNZ+1+", post('11111', 2) + "UNZ+2+"))).toBe(true)
++  for (const text of [second, mixed, first + second, wire('11111', '44444:ZZ:OUT'), wire('11111', '44444:ZZ'),
++    wire('11111', '55555:ZZ:IN'), first.replace('Z04', 'Z03'), first.replace("PRODAT'", "PRODAT++++1'")]) {
++    expect(await accepts(text)).toBe(false)
++  }
++  expect((await loadInboundPrivateCertificates({ ...request(B, current), mailboxId })).profiles.length).toBe(0)
++  await seed(io.db, `update ediel_mailboxes set email_address='wrong@example.invalid' where id='${mailboxId}'`)
++  try {
++    expect((await loadInboundPrivateCertificates({ ...request(A, current), mailboxId })).profiles.length).toBe(0)
++  } finally { await seed(io.db, `update ediel_mailboxes set email_address='box0@example.invalid' where id='${mailboxId}'`) }
++})
++
++it('checks validity at protected receipt for retained mail only and still refuses revoked keys', async () => {
++  const receipt = { ...request(A, old), retainedReceivedAt: new Date(Date.now() - 2 * day).toISOString() }
++  await seed(io.db, "update ediel_certificates set status='expired',encryption_status='expired',valid_to=now()-interval '1 day' where serial_number='4101'")
++  try {
++    expect(await candidates(A, old)).toEqual([])
++    expect((await loadInboundPrivateCertificates(receipt)).profiles.length).toBe(1)
++    await seed(io.db, "update ediel_certificates set status='revoked' where serial_number='4101'")
++    expect((await loadInboundPrivateCertificates(receipt)).profiles.length).toBe(0)
++  } finally {
++    await seed(io.db, "update ediel_certificates set status='active',encryption_status='valid',valid_to=now()+interval '10 days' where serial_number='4101'")
++  }
++})
++
++it('binds a technical ACK to the sent original and its recorded role, never just the agent address', async () => {
++  const base = { environment: 'production' as const, applicationReference: '23-DDQ-PRODAT' }
++  const original = EdifactEnvelopeCodec.encode({ ...base, sender: '44444', senderSubAddress: 'IN', receiver: '99999',
++    interchangeReference: 'OUT1', acknowledgementRequest: true, messages: [{
++      messageReference: '1', messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A',
++      businessSegments: ['BGM+Z03+DOC1+9+AB', 'NAD+FR+11111:160:SVK', 'NAD+DO+99999:160:SVK', 'LIN+1', 'RFF+LI:LINE1'],
++    }] })
++  const ack = EdifactEnvelopeCodec.encode({ ...base, sender: '99999', receiver: '44444', receiverSubAddress: 'IN',
++    interchangeReference: 'IN1', acknowledgementRequest: false, messages: [{
++      messageReference: '1', messageTypeToken: 'CONTRL:2:2:UN', businessSegments: ['UCI+OUT1+44444:ZZ:IN+99999:ZZ+1'],
++    }] })
++  const digest = createHash('sha256').update(original).digest('hex')
++  const context = { companyId: A, environment: 'production', direction: 'outbound', legalActorId: id(100),
++    legalEdielId: '11111', actorRole: 'electricity_supplier', transportActorId: agent, transportEdielId: '44444',
++    observedAt: new Date().toISOString(), applicationReference: base.applicationReference }
++  await seed(io.db, `
++    insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,message_sent_at,
++      sender_ediel_id,receiver_ediel_id,interchange_reference,bgm_reference)
++    values('${id(700)}','${A}','production','outbound','PRODAT','Z03',$wire$${original}$wire$,now(),'44444','99999','OUT1','DOC1');
++    insert into gridex_ediel_wire_namespace.reservations values('production','44444','','UNB','OUT1','${id(700)}','${A}','${digest}',now());
++    insert into gridex_ediel_inbound_context.receipts values('${id(700)}','${A}','production','outbound','${digest}',null,
++      now(),'ready',null,'${JSON.stringify(context)}')`)
++  async function accepts(companyId: string) {
++    const { identity, profiles: [profile] } = await loadInboundPrivateCertificates(request(companyId, current))
++    return verifyInboundCertificateRecipient({ identity, profile, plaintext: ack })
++  }
++  expect(await accepts(A)).toBe(true)
++  expect(await accepts(B)).toBe(false)
++  await seed(io.db, `update gridex_ediel_inbound_context.receipts set context=context||'{"actorRole":"grid_owner"}' where source_message_id='${id(700)}'`)
++  expect(await accepts(A)).toBe(false)
++})
+diff --git a/__tests__/ediel-platform-recipient-admin.test.ts b/__tests__/ediel-platform-recipient-admin.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..655a11f0cb8bccd492cc6f82de55baad253a1eed
+--- /dev/null
++++ b/__tests__/ediel-platform-recipient-admin.test.ts
+@@ -0,0 +1,115 @@
++import { readFileSync } from 'node:fs'
++import { PGlite } from '@electric-sql/pglite'
++import { renderToStaticMarkup } from 'react-dom/server'
++import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
++import { createSyntheticEdielRecipientFixture } from './helpers/syntheticEdielRecipientFixture'
++
++const io = vi.hoisted(() => ({ guard: vi.fn(), rpc: vi.fn() }))
++vi.mock('server-only', () => ({}))
++vi.mock('@/lib/admin/guards', () => ({ requireAdminPageAccess: io.guard }))
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
++
++const uid = (n: number) => '56000000-0000-4000-8000-' + String(n).padStart(12, '0')
++const company = uid(1), other = uid(2), actor = uid(3), member = uid(4)
++const target = 'recipient@example.invalid'
++const migration = (name: string) => readFileSync('supabase/migrations/' + name + '.sql', 'utf8')
++let db: PGlite, fixture: ReturnType<typeof createSyntheticEdielRecipientFixture>
++
++const read = (user = actor, tenant = company, role = 'service_role') => db.transaction(async tx => {
++  await tx.exec('SET LOCAL ROLE ' + role)
++  return (await tx.query<{ value: Record<string, unknown>[] }>(
++    'SELECT public.gridex_ediel_platform_recipient_trust_v1($1,$2) AS value', [user, tenant])).rows[0].value
++})
++
++beforeAll(async () => {
++  db = new PGlite()
++  fixture = createSyntheticEdielRecipientFixture({ subjectEmail: target })
++  const schema = readFileSync('supabase/schema.sql', 'utf8')
++  await db.exec(`
++    CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
++    CREATE TABLE public.companies(id uuid PRIMARY KEY);
++    CREATE TABLE public.company_memberships(company_id uuid,user_id uuid,status text,is_active boolean,accepted_at timestamptz);
++    CREATE TABLE public.user_profiles(id uuid PRIMARY KEY,user_status text);
++    CREATE FUNCTION public.gridex_actor_has_company_permission(uuid,uuid,text) RETURNS boolean LANGUAGE sql AS $$ SELECT $3='communication.write' $$;
++    CREATE FUNCTION public.canonical_actor_is_platform_admin(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT $1='${actor}'::uuid $$;
++    INSERT INTO public.companies VALUES('${company}'),('${other}');
++    INSERT INTO public.user_profiles VALUES('${actor}','active'),('${member}','active');
++    INSERT INTO public.company_memberships VALUES('${company}','${actor}','active',true,now()),('${company}','${member}','active',true,now());
++    ${schema.match(/CREATE TABLE public\.ediel_certificates \([\s\S]*?\n\);/)![0]}
++  `)
++  await db.exec(migration('20260930163734_ediel_versioned_certificate_trust_authority_v1'))
++  await db.exec(migration('20261208810000_ediel_trust_four_eyes_and_crl_snapshots'))
++  await db.exec(schema.match(/CREATE FUNCTION gridex_certificate_trust\.certificate_fingerprint_v1\([\s\S]*?\nEND \$\$;/)![0])
++  await db.exec(migration('20270120679093_platform_recipient_trust'))
++  await db.query(`INSERT INTO gridex_certificate_trust.authority_versions
++    (company_id,environment,receiver_ediel_id,register_version,original_reference,original_sha256,
++     legal_authority_reference,process_authority_reference,owner_register_reference,valid_from,valid_to,
++     recipient_fingerprints,anchors,intermediates,crls,publisher_role)
++    VALUES($1,'production','12345','v1','unit',repeat('a',64),'unit','unit','unit',now()-interval '1 day',now()+interval '1 day',
++      $2::jsonb,'["unit"]','[]','["unit"]','unit')`, [company, JSON.stringify([fixture.fingerprint])])
++}, 30_000)
++
++beforeEach(async () => {
++  vi.clearAllMocks()
++  io.guard.mockResolvedValue({ companyId: company, userId: actor, isPlatformAdmin: true })
++  io.rpc.mockImplementation(async (name: string, args: Record<string, string>) => {
++    if (name !== 'gridex_ediel_platform_recipient_trust_v1') throw Error(name)
++    return { data: await read(args.p_actor_user_id, args.p_company_id), error: null }
++  })
++  await db.exec('TRUNCATE public.ediel_certificates')
++  await db.query(`INSERT INTO public.ediel_certificates (certificate_fingerprint, secret_reference, environment, owner_ediel_id,
++    owner_subaddress, usage, purpose, message_family, message_type, public_certificate_pem, metadata)
++    VALUES ('deliberately-wrong','public://must-not-leak','production','12345','PRODAT','outbound_recipient','encryption','PRODAT','PRODAT',$1,$2)`,
++  [fixture.leafPem, JSON.stringify({ messageType: 'PRODAT', business_code: ' z03 ', lookupMail: target, note: 'must-not-leak' })])
++})
++afterAll(async () => { fixture?.dispose(); await db?.close() })
++
++const render = async () => renderToStaticMarkup(await (await import('@/app/admin/ediel/certificate-trust/platform/page')).default())
++
++describe('read-only platform recipient review', () => {
++  it('requires both platform and selected-company authority, and excludes client roles', async () => {
++    await expect(read(member)).rejects.toMatchObject({ code: '42501' })
++    await expect(read(actor, other)).rejects.toMatchObject({ code: '42501' })
++    for (const role of ['anon', 'authenticated']) await expect(read(actor, company, role)).rejects.toMatchObject({ code: '42501' })
++  })
++  it('returns only public shared encryption registrations and only the selected company’s edition', async () => {
++    const rows = await read()
++    expect(rows).toMatchObject([{ registered: true }])
++    expect(JSON.stringify(rows)).not.toContain('must-not-leak')
++    await db.exec("UPDATE public.ediel_certificates SET environment='test'")
++    expect(await read()).toMatchObject([{ registered: false }])
++  })
++  it.each(["scope='tenant_owned'", "company_id='" + other + "'", "usage='inbound_private'", "purpose='signing'",
++    "p12_secret_ref='fixture'", 'is_private_material_available=true', 'has_private_material=true', "secret_reference='env:FIXTURE'",
++    "metadata='[]'", "metadata='{\"private_key_secret_ref\":\"hidden\"}'", "metadata='{\"has_private_material\":true}'",
++  ])('excludes %s', async field => {
++    await db.exec('UPDATE public.ediel_certificates SET ' + field)
++    expect(await read()).toEqual([])
++  })
++  it('shows the specific code beside the family and withholds PEM and reference data', async () => {
++    const html = await render()
++    expect(io.rpc).toHaveBeenCalledWith('gridex_ediel_platform_recipient_trust_v1', { p_company_id: company, p_actor_user_id: actor })
++    expect(html).toContain('Z03')
++    expect(html).toContain(target)
++    expect(html).toContain('Ingår i bolagets utgåva')
++    expect(html).not.toMatch(/BEGIN CERTIFICATE|must-not-leak|secret_reference/)
++    await db.exec("UPDATE public.ediel_certificates SET message_type='Z01'")
++    expect(await render()).toContain('Motstridiga meddelandekoder')
++  })
++  it('uses the signed dates at both boundaries independently of rendering', async () => {
++    const { readPlatformRecipientTrust } = await import('@/lib/ediel/security/platformRecipientTrust')
++    const at = async (ms: number) => (await readPlatformRecipientTrust({ companyId: company, actorUserId: actor }, new Date(ms)))[0]
++    expect((await at(Date.parse(fixture.leaf.validFrom) - 1)).validity).toBe('not_yet_valid')
++    expect((await at(Date.parse(fixture.leaf.validFrom))).validity).toBe('valid')
++    expect((await at(Date.parse(fixture.leaf.validTo))).validity).toBe('expired')
++  })
++  it('avoids the RPC for unauthorized users and distinguishes read errors from empty results', async () => {
++    io.guard.mockResolvedValueOnce({ companyId: company, userId: member, isPlatformAdmin: false })
++    expect(await render()).toContain('superadmin')
++    expect(io.rpc).not.toHaveBeenCalled()
++    io.rpc.mockResolvedValueOnce({ data: null, error: Error('must-not-leak') })
++    const html = await render()
++    expect(html).toContain('role="alert"')
++    expect(html).not.toContain('must-not-leak')
++  })
++})
+diff --git a/__tests__/ediel-platform-recipient-trust.test.ts b/__tests__/ediel-platform-recipient-trust.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..fb6323ba0deaa34fc35d9b13eb1c6f8df7f58b26
+--- /dev/null
++++ b/__tests__/ediel-platform-recipient-trust.test.ts
+@@ -0,0 +1,77 @@
++import { describe, expect, it } from 'vitest'
++import { certificateMessageScopeBlocker, platformRecipientScopeBlocker } from '@/lib/ediel/certificateScope'
++
++const row = {
++  company_id: null, scope: 'platform_shared', environment: 'production',
++  owner_ediel_id: '12345', owner_subaddress: 'PRODAT', message_family: 'PRODAT', message_type: 'PRODAT',
++  usage: 'outbound_recipient', purpose: 'encryption', has_private_material: false, is_private_material_available: false,
++  needs_verification: false, secret_reference: 'public://fixture',
++}
++const target = {
++  receiverEdielId: '12345', receiverSubaddress: 'PRODAT', certificateEnvironment: 'production',
++  messageFamily: 'PRODAT', businessCode: 'Z03', smtpTo: 'recipient@example.invalid',
++}
++const fields = ['message_type', 'messageType', 'message_type (metadata)', 'businessCode', 'business_code']
++function scoped(...entries: [number, unknown][]) {
++  const values = { ...row, metadata: {} as Record<string, unknown> }
++  for (const [index, code] of entries) {
++    if (index === 0) values.message_type = String(code)
++    else values.metadata[fields[index].split(' ')[0]] = code
++  }
++  return values
++}
++
++describe('all certificate restrictions apply together', () => {
++  const check = (certificate: typeof row, message_code?: string) =>
++    certificateMessageScopeBlocker(certificate, { message_family: 'PRODAT', message_code })
++  it.each(fields.map((field, index) => ({ field, index })))('honours $field beside the family marker', ({ index }) => {
++    const certificate = scoped([index, ' z03 '])
++    expect(check(certificate, 'Z03')).toBeNull()
++    for (const code of ['Z01', undefined]) expect(check(certificate, code)).toBe('receiver_certificate_message_code_mismatch')
++    expect(platformRecipientScopeBlocker(certificate, target)).toBeNull()
++    expect(platformRecipientScopeBlocker(certificate, { ...target, businessCode: 'Z01' })).toBeTruthy()
++  })
++  it('refuses every conflicting pair, no matter which code the caller requests', () => {
++    for (let a = 0; a < fields.length; a++) for (let b = a + 1; b < fields.length; b++) {
++      const row = scoped([a, 'Z03'], [b, 'Z01'])
++      for (const code of ['Z01', 'Z03']) {
++        expect(check(row, code)).toBe('receiver_certificate_message_code_mismatch')
++        expect(platformRecipientScopeBlocker(row, { ...target, businessCode: code })).toBeTruthy()
++      }
++    }
++  })
++  it('keeps repeated family aliases, matching codes and legacy wildcard business codes compatible', () => {
++    expect(check(scoped([1, 'PRODAT'], [2, 'prodat'], [3, '*']), 'Z01')).toBeNull()
++    const limited = scoped([0, 'Z03'], [1, 'PRODAT'], [2, 'Z03'], [3, '*'], [4, ' Z03 '])
++    expect(check(limited, 'Z03')).toBeNull()
++    expect(check(limited, 'Z01')).toBeTruthy()
++  })
++  it.each([[], true, 1, { code: 'Z03' }].map(value => ({ value })))('refuses a malformed restriction $value', ({ value }) => {
++    expect(check(scoped([4, value]), 'Z01')).toBeTruthy()
++  })
++})
++
++describe('public platform recipient registration', () => {
++  it('binds the address and accepts only public encryption material in the addressed scope', () => {
++    const metadata = { lookupMail: ' RECIPIENT@example.invalid ', ownerEdielId: '12345', owner_subaddress: 'PRODAT' }
++    expect(platformRecipientScopeBlocker({ ...row, metadata }, target)).toBeNull()
++  })
++  it.each([
++    { company_id: 'another-company' }, { scope: 'tenant_owned' }, { needs_verification: true },
++    { usage: 'inbound_private' }, { purpose: 'signing' }, { has_private_material: true },
++    { is_private_material_available: true }, { secret_reference: 'env:SYNTHETIC' },
++    { p12_secret_ref: 'synthetic' }, { private_key_secret_reference: 'synthetic' },
++    { metadata: { isPrivateMaterialAvailable: true } }, { metadata: { p12SecretReference: 'synthetic' } },
++    { owner_ediel_id: '23456' }, { owner_subaddress: 'OTHER' }, { environment: 'test' },
++    { metadata: { ownerSubaddress: 'OTHER' } }, { metadata: { owner_ediel_id: '23456' } },
++    { metadata: { lookupMail: 'other@example.invalid' } }, { metadata: { lookup_mail: 'other@example.invalid' } },
++    { metadata: { message_family: 'UTILTS' } }, { metadata: { messageFamily: 'UTILTS' } },
++    { metadata: { has_private_material: true } }, { metadata: { private_key_secret_ref: 'synthetic' } },
++    { metadata: ['malformed'] }, { metadata: { secret_reference: 'env:SYNTHETIC' } },
++  ])('blocks a different scope or private material %j', change => {
++    expect(platformRecipientScopeBlocker({ ...row, ...change }, target)).toBeTruthy()
++  })
++  it.each(['UTILTS', 'APERAK', 'CONTRL'])('never selects shared PRODAT material for %s', messageFamily => {
++    expect(platformRecipientScopeBlocker(row, { ...target, messageFamily })).toBeTruthy()
++  })
++})
+diff --git a/__tests__/ediel-verified-grid-owner-flow.test.ts b/__tests__/ediel-verified-grid-owner-flow.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bdead1c9860c8e301d9b20fc9cefb33c38263370
+--- /dev/null
++++ b/__tests__/ediel-verified-grid-owner-flow.test.ts
+@@ -0,0 +1,158 @@
++// Riktiga XML-, verifierings- och öppningsfunktioner i hela det lokala schemat.
++// Två påhittade elhandlare delar ombud. Inga kataloganrop eller utskick.
++import type { PGlite } from '@electric-sql/pglite'
++import { afterAll, beforeAll, expect, it, vi } from 'vitest'
++import { readdirSync } from 'node:fs'
++import { applyForwardMigration } from './helpers/forwardMigration'
++import { AGENT_CLIENTS, BUILD, createProductionActivationDatabase, prepareAgentClients } from './helpers/productionActivationDatabase'
++import { APPROVER, OUTSIDER, PLATFORM_ADMIN, SHARED_ADDRESS, saveSystem, seed } from './helpers/newBusinessGateDatabase'
++import { pgliteServiceClient } from './helpers/pgliteServiceClient'
++
++const io = vi.hoisted(() => ({ db: null as unknown as PGlite, calls: [] as string[], user: '' }))
++vi.mock('server-only', () => ({}))
++vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw Object.assign(Error('redirect'), { url }) } }))
++vi.mock('@/lib/supabase/server', async () => ({ createSupabaseServerClient: async () => (await import('@/lib/supabase/service')).supabaseService }))
++vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(() => io.db, {
++  fault({ kind, target }) { if (kind === 'rpc') io.calls.push(target) },
++}) }))
++vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => ({ userId: io.user }) }))
++vi.mock('@/lib/ediel/security/expisoftCertificateDirectory', () => ({ fetchReceiverCertificatesFromExpisoft: vi.fn() }))
++vi.mock('@/lib/ediel/mailReadiness', async actual => ({
++  ...await actual<object>(), assertEdielSmtpReadiness: () => ({ from: SHARED_ADDRESS, host: 'smtp.example.invalid', port: 587 }),
++}))
++vi.mock('@/lib/ediel/ruleEditionReadiness', async actual => ({
++  ...await actual<object>(), readEdielRuleEditionReadiness: async () => ({ status: 'match', message: 'ok' }),
++}))
++
++let db: PGlite
++beforeAll(async () => {
++  for (const [key, value] of Object.entries(BUILD)) vi.stubEnv(key, value)
++  db = io.db = await createProductionActivationDatabase()
++  await prepareAgentClients(db)
++  await saveSystem(db, 'UTILTS')
++  for (const file of readdirSync('supabase/migrations').filter(name => /^REDACTED_NUMBER(8[3-9]|9[0-7])_/.test(name)).sort()) {
++    await applyForwardMigration(db, file)
++  }
++  await seed(db, 'delete from ediel_agt_readiness; delete from ediel_retest_invalidations')
++  await seed(db, AGENT_CLIENTS.map(c => `
++    update companies set ediel_shared_transport_mode='shared_platform_mailbox' where id='${c.company}';
++    insert into tenant_message_capabilities(company_id,environment,message_family,message_code,direction,is_enabled,valid_from)
++    values ('${c.company}','production','UTILTS','E73','outbound',true,'2026-01-01');
++    insert into communication_routes(id,company_id,route_name,route_scope,route_type,target_system,is_active,environment_type)
++      values ('${c.route.replace(/^0{8}/, '00000002')}','${c.company}','Befintlig','meter_values','ediel_partner','ediel',true,'production');
++    insert into ediel_route_profiles(company_id,actor_setting_id,communication_route_id,route_name,environment,message_family,
++      sender_ediel_id,is_enabled,is_active,is_production_route,is_test_route,production_mode,encryption_mode,tls_required,
++      mailbox_id,receiver_source,dynamic_receiver_strategy,transport_type,metadata)
++      select company_id,actor_setting_id,'${c.route.replace(/^0{8}/, '00000002')}','Befintlig','production','UTILTS',
++        sender_ediel_id,true,true,true,false,'shadow','none',true,mailbox_id,receiver_source,dynamic_receiver_strategy,transport_type,'{}'
++      from ediel_route_profiles where id='${c.route}';`).join('\n'))
++}, 300_000)
++afterAll(async () => { vi.unstubAllEnvs(); await db?.close() })
++
++const xml = `<CompanyListMessage><Market Code="EL" Country="SE">
++  <Company><Name>Vinterbergets Elnät</Name><Role>Netowner</Role>
++    <Identifiers><Key Type="EdielId">32681</Key><Key Type="OrgNo">5560011234</Key></Identifiers>
++    <EDIFACTDetails Type="UTILTS"><PartyId>32681</PartyId><InterchangePartyId>32681</InterchangePartyId>
++      <CommunicationAddress Type="SMTP">matning@example.invalid</CommunicationAddress>
++    </EDIFACTDetails>
++  </Company></Market></CompanyListMessage>`
++
++it('från importerad nätägare till två bolags egna TLS-vägar i den första fullständiga körningen', async () => {
++  const { importActorRegistryXml } = await import('@/lib/actor-registry/importActorRegistry')
++  const result = await importActorRegistryXml({ xml, uploadedBy: APPROVER })
++  expect(result).toMatchObject({ errors: 0, created: 1 })
++  const { rows: [{ id }] } = await db.query<{ id: string }>('select ui_run_id id from gridex_registry_import.batches where import_run_id=$1', [result.importRunId])
++  const { verifyImportedGridOwners } = await import('@/app/admin/ediel/actors/verifyImportedGridOwners')
++  const form = new FormData()
++  form.set('run', id)
++  form.set('operation', 'preview')
++  io.user = OUTSIDER
++  expect(await verifyImportedGridOwners(null, form)).toHaveProperty('error')
++  io.user = APPROVER
++  const preview = await verifyImportedGridOwners(null, form)
++  expect(preview).toMatchObject({ applied: false, eligible: 1, blocked: 0 })
++  expect((await db.query('select 1 from grid_owners')).rows).toEqual([])
++  form.set('operation', 'apply')
++  if ('error' in preview) throw Error(preview.error)
++  form.set('digest', preview.previewDigest)
++  form.set('confirm', 'yes')
++  io.user = PLATFORM_ADMIN
++  expect(await verifyImportedGridOwners(null, form)).toHaveProperty('error')
++  expect((await db.query('select 1 from grid_owners')).rows).toEqual([])
++  io.user = APPROVER
++  expect(await verifyImportedGridOwners(null, form)).toMatchObject({ applied: true, eligible: 1 })
++  expect(await verifyImportedGridOwners(null, form)).toHaveProperty('error')
++  expect((await db.query("select actor_user_id from audit_logs where action='imported_grid_owners_verified'")).rows)
++    .toEqual([{ actor_user_id: APPROVER }])
++  expect((await db.query('select is_verified,auto_send_allowed from platform_actor_routes')).rows)
++    .toEqual([{ is_verified: true, auto_send_allowed: false }])
++  const { readProductionAttestation } = await import('@/lib/ediel/productionAttestation')
++  const { attestCompanyProductionAction } = await import('@/app/admin/platform/go-live/approval-actions')
++  for (const { company } of AGENT_CLIENTS) {
++    const view = await readProductionAttestation(company, APPROVER)
++    const approval = new FormData()
++    approval.set('company_id', company)
++    approval.set('digest', view.digest)
++    approval.set('attest', 'yes')
++    approval.set('approval_form_version', '2')
++    approval.set('selection', 'supplier|UTILTS')
++    await expect(attestCompanyProductionAction(approval)).rejects.toMatchObject({ url: expect.stringContaining('status=live') })
++  }
++  expect((await db.query("select 1 from ediel_route_profiles where message_family='UTILTS' and receiver_ediel_id='32681'")).rows).toEqual([])
++  io.calls.length = 0
++  const { runFullActorAutoReadiness } = await import('@/lib/ediel/operations/actorAutoReadiness')
++  const { finishVerifiedGridOwnerReadiness } = await import('@/lib/ediel/verifiedGridOwnerRoutes')
++  const full = async () => finishVerifiedGridOwnerReadiness(await runFullActorAutoReadiness())
++  const run = await full()
++  expect(io.calls).toContain('gridex_refresh_actor_certificate_statuses')
++  expect(io.calls.indexOf('gridex_refresh_actor_certificate_statuses')).toBeLessThan(io.calls.indexOf('gridex_apply_actor_auto_send_readiness'))
++  expect(io.calls.indexOf('gridex_apply_actor_auto_send_readiness')).toBeLessThan(io.calls.indexOf('ediel_verified_grid_owner_routes_v1'))
++  expect(run).toMatchObject({ ok: true, gridOwnerRoutes: { opened: 2 } })
++  expect((await db.query(`select company_id,sender_ediel_id,production_mode,tls_required,encryption_mode,receiver_certificate_id
++    from ediel_route_profiles where message_family='UTILTS' and receiver_ediel_id='32681' order by company_id`)).rows)
++    .toEqual(AGENT_CLIENTS.map(c => ({ company_id: c.company, sender_ediel_id: c.ediel, production_mode: 'live',
++      tls_required: true, encryption_mode: 'none', receiver_certificate_id: null })))
++  expect((await db.query(`select company_id from ediel_route_profiles where message_family='EDIEL_ACK'
++    and receiver_ediel_id='32681' and is_enabled and is_production_ready order by company_id`)).rows)
++    .toEqual(AGENT_CLIENTS.map(c => ({ company_id: c.company })))
++
++  // Ett nytt nät kräver inget nytt bolagsintyg. En lokal spärr i B gäller bara B.
++  const [a, b] = AGENT_CLIENTS
++  const second = xml.replaceAll('32681', '32682').replace('5560011234', '5560011235')
++    .replace('Vinterbergets', 'Höstbergets').replace('matning@', 'mattal@')
++  const next = await importActorRegistryXml({ xml: second, uploadedBy: APPROVER })
++  const { rows: [newRun] } = await db.query<{ id: string }>('select ui_run_id id from gridex_registry_import.batches where import_run_id=$1', [next.importRunId])
++  form.set('operation', 'preview')
++  form.set('run', newRun.id)
++  const fresh = await verifyImportedGridOwners(null, form)
++  if ('error' in fresh) throw Error(fresh.error)
++  form.set('operation', 'apply')
++  form.set('digest', fresh.previewDigest)
++  expect(await verifyImportedGridOwners(null, form)).toMatchObject({ applied: true, eligible: 1 })
++  await db.query(`insert into actor_registry_conflicts(company_id,actor_id,conflict_type,severity,status,title,message)
++    select $1,platform_market_actor_id,'contact','blocking','acknowledged','Manuell spärr','Ej kontrollerad adress'
++    from grid_owners where ediel_id='32682'`, [b.company])
++  expect(await full()).toMatchObject({ gridOwnerRoutes: { opened: 1 } })
++  expect((await db.query("select company_id from ediel_route_profiles where message_family='UTILTS' and receiver_ediel_id='32682'")).rows)
++    .toEqual([{ company_id: a.company }])
++  await db.query("update communication_routes set is_active=false where company_id=$1 and counterparty_ediel_id='32682' and route_scope='meter_values'", [a.company])
++  expect(await full()).toMatchObject({ gridOwnerRoutes: { opened: 0 } })
++  expect((await db.query("select company_id,is_active from communication_routes where counterparty_ediel_id='32682' and route_scope='meter_values'")).rows)
++    .toEqual([{ company_id: a.company, is_active: false }])
++  // Ett nät med PRODAT utan mottagarcertifikat ligger kvar för granskning.
++  const unsigned = xml.replaceAll('32681', '32683').replace('5560011234', '5560011236')
++    .replace('Vinterbergets', 'Sommarbergets').replace('UTILTS', 'PRODAT').replace('matning@', 'avtal@')
++  const noCert = await importActorRegistryXml({ xml: unsigned, uploadedBy: APPROVER })
++  const { rows: [last] } = await db.query<{ id: string }>('select ui_run_id id from gridex_registry_import.batches where import_run_id=$1', [noCert.importRunId])
++  form.set('operation', 'preview')
++  form.set('run', last.id)
++  expect(await verifyImportedGridOwners(null, form)).toMatchObject({
++    applied: false, eligible: 0, blocked: 1, items: [{ edielId: '32683', reason: 'certificate' }],
++  })
++  expect((await db.query("select 1 from grid_owners where ediel_id='32683'")).rows).toEqual([])
++  expect((await import('@/lib/ediel/security/expisoftCertificateDirectory')).fetchReceiverCertificatesFromExpisoft).not.toHaveBeenCalled()
++  for (const table of ['ediel_messages', 'ediel_message_intents', 'ediel_outbox', 'outbound_requests']) {
++    expect((await db.query('select 1 from ' + table)).rows, table).toEqual([])
++  }
++}, 300_000)
+diff --git a/__tests__/ediel-verified-grid-owner-routes.test.ts b/__tests__/ediel-verified-grid-owner-routes.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e06203b3013494a9337a076a8595346bad2b59d5
+--- /dev/null
++++ b/__tests__/ediel-verified-grid-owner-routes.test.ts
+@@ -0,0 +1,128 @@
++import { beforeEach, expect, it, vi } from 'vitest'
++import { finishVerifiedGridOwnerReadiness, syncVerifiedGridOwnerRoutes } from '@/lib/ediel/verifiedGridOwnerRoutes'
++
++const io = vi.hoisted(() => ({ rpc: vi.fn(), smtp: vi.fn(), retry: vi.fn(), certificate: vi.fn() }))
++vi.mock('@/lib/ediel/productionAttestation', () => ({ retryPendingProductionApprovals: io.retry }))
++vi.mock('server-only', () => ({}))
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
++vi.mock('@/lib/ediel/mailReadiness', () => ({ assertEdielSmtpReadiness: io.smtp }))
++vi.mock('@/lib/ediel/security/outboundRecipientCertificate', () => ({ resolveOutboundRecipientCertificate: io.certificate }))
++vi.mock('@/lib/ediel/capabilityFingerprint', () => ({ currentEdielCapabilityFingerprint: () => 'f'.repeat(64) }))
++
++const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
++const company = id(1), other = id(2), approver = id(3), cert = id(4)
++const smtp = { from: 'sender@example.invalid', host: 'smtp.example.invalid', port: 587 }
++const prodat = {
++  company, approver, live: true, registry: id(5), owner: id(6), actor: id(7), setting: id(8),
++  sender: '12345', receiver: '54321', address: 'receiver@example.invalid', subaddress: 'E', mailbox: smtp.from,
++  role: 'supplier', family: 'PRODAT', code: null, codes: ['Z01', 'Z03'], application: null, prepared: null,
++  receiverScopes: { [cert]: 'a'.repeat(64) }, source: 'b'.repeat(64), senderProof: { legal: id(9) },
++}
++const meter = { ...prodat, registry: id(10), family: 'UTILTS', codes: ['E73'], subaddress: null, receiverScopes: {} }
++let targets: unknown[]
++const live = () => syncVerifiedGridOwnerRoutes({ companyId: null, actorUserId: null })
++const prepare = () => syncVerifiedGridOwnerRoutes({ companyId: company, actorUserId: approver })
++const writes = () => io.rpc.mock.calls.filter(([name]) => name === 'ediel_open_verified_grid_owner_route_v1').map(([, args]) => args)
++
++beforeEach(() => {
++  vi.resetAllMocks()
++  targets = [prodat]
++  io.smtp.mockReturnValue({ ...smtp, password: 'REDACTED', user: 'excluded' })
++  io.certificate.mockResolvedValue({ id: cert, fingerprintSha256: 'c'.repeat(64), ownerEdielId: '54321' })
++  io.rpc.mockImplementation(async (name, args) => {
++    if (name === 'ediel_verified_grid_owner_routes_v1') return { data: { targets, total: targets.length }, error: null }
++    if (name !== 'ediel_open_verified_grid_owner_route_v1') throw Error('unexpected RPC')
++    return { data: { status: args.p_actor_user_id ? 'prepared' : 'opened', routeProfileId: id(11), companyId: args.p_company_id }, error: null }
++  })
++})
++
++it('binder godkänd Z03, mottagarcertifikat och kvittens till rätt bolag utan SMTP-hemligheter', async () => {
++  expect(await live()).toMatchObject({ opened: 1, prepared: 0, held: 0 })
++  expect(io.certificate).toHaveBeenCalledWith(expect.objectContaining({
++    companyId: company, environment: 'production', ownEdielId: '12345', receiverEdielId: '54321',
++    smtpTo: prodat.address, receiverSubaddress: 'E', businessCode: 'Z03', messageFamily: 'PRODAT',
++  }))
++  expect(writes()).toEqual([{
++    p_company_id: company, p_actor_user_id: null, p_capability_fingerprint: 'f'.repeat(64), p_candidate: prodat,
++    p_certificate_id: cert, p_certificate_fingerprint: 'c'.repeat(64),
++    p_projection: { scope: 'supplier_switch', ack: 'contrl_and_aperak', application: '23-DDQ-PRODAT', smtp },
++  }])
++})
++
++it('låter inte Z01 låna Z03-kvittensen och byter inte ut en deklarerad referens', async () => {
++  targets = [{ ...prodat, code: 'Z01' }, { ...prodat, company: other, code: 'Z03', application: '23-DGI-PRODAT' }]
++  await live()
++  expect(writes()).toHaveLength(1)
++  expect(writes()[0].p_projection).toMatchObject({ ack: 'contrl_only', application: '23-DDQ-PRODAT' })
++})
++
++it('förbereder enbart intygsgivarens bolag och tar aldrig ett mottagarcertifikat för nätägarens UTILTS', async () => {
++  targets = [{ ...meter, live: false }, { ...meter, live: false, company: other }, prodat]
++  expect(await prepare()).toMatchObject({ prepared: 1, opened: 0 })
++  expect(io.rpc.mock.calls[0][1]).toMatchObject({ p_actor_user_id: approver, p_company_id: company })
++  expect(io.certificate).not.toHaveBeenCalled()
++  expect(io.smtp).not.toHaveBeenCalled()
++  expect(writes()).toHaveLength(1)
++  expect(writes()[0]).toMatchObject({
++    p_actor_user_id: approver, p_company_id: company, p_certificate_id: null, p_certificate_fingerprint: null,
++    p_projection: { scope: 'meter_values', application: null },
++  })
++})
++
++it('isolerar ett certifikatfel och ett ändrat underlag från nästa bolag', async () => {
++  targets = [prodat, { ...meter, company: other }]
++  io.certificate.mockRejectedValue(Error('held'))
++  expect(await live()).toMatchObject({ opened: 1, held: 1 })
++  expect(writes().map(row => row.p_company_id)).toEqual([other])
++  io.certificate.mockResolvedValue({ id: id(12), fingerprintSha256: 'a'.repeat(64), ownerEdielId: '54321' })
++  expect(await live()).toMatchObject({ opened: 1, held: 1 })
++  expect(writes().map(row => row.p_company_id)).toEqual([other, other])
++})
++
++it('väljer aldrig godtyckligt mellan alternativ eller skriver vid motsägande transport', async () => {
++  targets = [prodat, { ...prodat, registry: id(13) }, { ...meter, receiverScopes: prodat.receiverScopes }]
++  await live()
++  expect(writes()).toEqual([])
++})
++
++it('håller en äldre generisk väg med motstridiga kodkrav och behåller den befintliga profilen', async () => {
++  targets = [{ ...prodat, prepared: id(15) }]
++  expect(await live()).toMatchObject({ held: 1 })
++  expect(writes()).toHaveLength(0)
++})
++
++it('räknar inte en spärr eller ett svar från ett annat bolag som en öppnad väg', async () => {
++  targets = [meter, prodat]
++  io.rpc.mockResolvedValueOnce({ data: { targets, total: 3 } })
++    .mockResolvedValueOnce({ data: { status: 'held' } })
++    .mockResolvedValueOnce({ data: { status: 'opened', companyId: other, routeProfileId: id(14) } })
++  expect(await live()).toMatchObject({ opened: 0, held: 1, failed: 1, remaining: 1 })
++})
++
++const checked = { ok: true, run_id: id(42) }
++const full = {
++  ok: true, blankSubaddresses: { ok: true }, backfill: checked,
++  certificates: { ...checked, external_certificate_lookup: { failed: 0 } },
++  routeProfiles: { checked: 1, ready: 1, blocked: 0, errors: [] }, autoSend: checked,
++}
++
++it('kör inget öppnande eller godkännande efter ett misslyckat eller ofullständigt förarbete', async () => {
++  for (const change of [
++    { backfill: { ...checked, ok: false } },
++    { certificates: { ...full.certificates, ok: false } },
++    { certificates: { ...checked, external_certificate_lookup: { failed: 1 } } },
++    { routeProfiles: { ...full.routeProfiles, errors: [{ routeProfileId: id(1), error: 'prov' }] } },
++    { autoSend: { ...checked, ok: false } },
++    { autoSend: { ok: true } },
++  ]) {
++    expect(await finishVerifiedGridOwnerReadiness({ ...full, ...change })).toMatchObject({ ok: false, gridOwnerRoutes: null })
++  }
++  expect(io.retry).not.toHaveBeenCalled()
++  expect(io.rpc).not.toHaveBeenCalled()
++})
++
++it('redovisar fel vid öppning även när alla förkontroller lyckades', async () => {
++  io.retry.mockResolvedValue({ activated: 0, failed: 0, waiting: 0, remaining: 0 })
++  io.rpc.mockResolvedValueOnce({ data: { targets: [meter], total: 1 } }).mockResolvedValueOnce({ error: Error('fel') })
++  expect(await finishVerifiedGridOwnerReadiness(full)).toMatchObject({ ok: false, gridOwnerRoutes: { failed: 1 } })
++})
+diff --git a/__tests__/ediel-verify-imported-grid-owners.test.ts b/__tests__/ediel-verify-imported-grid-owners.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b089fc40caced32e3b901516ad37357f54a229b4
+--- /dev/null
++++ b/__tests__/ediel-verify-imported-grid-owners.test.ts
+@@ -0,0 +1,67 @@
++import { beforeEach, expect, it, vi } from 'vitest'
++import { verifyImportedGridOwners } from '@/app/admin/ediel/actors/verifyImportedGridOwners'
++
++const io = vi.hoisted(() => ({ rpc: vi.fn(), guard: vi.fn(), revalidate: vi.fn() }))
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
++vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: io.guard }))
++vi.mock('next/cache', () => ({ revalidatePath: io.revalidate }))
++
++const actor = '00000000-0000-4000-8000-000000000001'
++const run = '00000000-0000-4000-8000-000000000002'
++const digest = 'b'.repeat(64)
++const preview = {
++  uiRunId: run, previewDigest: digest, sourceSha256: 'a'.repeat(64), receiptId: null, applied: false, eligible: 1, blocked: 1,
++  items: [
++    { name: 'Nät', edielId: '51234', reason: null, families: ['UTILTS'], newOwner: true, prodatAddress: null, prodatSubaddress: null, orgNumber: '5560011234' },
++    { name: 'Annat nät', edielId: '51235', reason: 'ambiguous', families: [], newOwner: false, prodatAddress: null, prodatSubaddress: null, orgNumber: null },
++  ],
++}
++
++function form(change: Record<string, string> = {}) {
++  const values = new FormData()
++  for (const [k, v] of Object.entries({ run, operation: 'apply', confirm: 'yes', digest, actor: run, ...change })) values.set(k, v)
++  return values
++}
++
++beforeEach(() => {
++  vi.resetAllMocks()
++  io.guard.mockResolvedValue({ userId: actor })
++  io.rpc.mockResolvedValue({ data: preview, error: null })
++})
++
++it('visar beslut och omprövar den faktiska administratören och importen vid bekräftelsen', async () => {
++  const first = new FormData()
++  first.set('run', run)
++  first.set('operation', 'preview')
++  expect(await verifyImportedGridOwners(null, first)).toEqual(preview)
++  expect(io.revalidate).not.toHaveBeenCalled()
++  const receipt = { ...preview, receiptId: '00000000-0000-4000-8000-000000000003', applied: true }
++  io.rpc.mockResolvedValue({ data: receipt, error: null })
++  expect(await verifyImportedGridOwners(null, form())).toEqual(receipt)
++  expect(io.guard).toHaveBeenCalledTimes(2)
++  expect(io.rpc.mock.calls).toEqual([false, true].map(apply => ['ediel_verify_imported_grid_owners_v1', {
++    p_actor_user_id: actor, p_ui_run_id: run, p_apply: apply, p_preview_digest: apply ? digest : null,
++  }]))
++  expect(io.revalidate).toHaveBeenCalledWith('/admin/ediel/actors')
++})
++
++it.each<Record<string, string>>([{ run: '' }, { digest: 'x' }, { confirm: '' }, { operation: 'submit' }])('kräver rätt fält, %o', async change => {
++  expect(await verifyImportedGridOwners(null, form(change))).toHaveProperty('error')
++  expect(io.rpc).not.toHaveBeenCalled()
++})
++
++it('nekar före databasåtkomst om behörighet saknas', async () => {
++  io.guard.mockRejectedValue(Error('nekad'))
++  await expect(verifyImportedGridOwners(null, form())).rejects.toThrow('nekad')
++  expect(io.rpc).not.toHaveBeenCalled()
++})
++
++it('visar inget godkännande för en ny version, en annan import eller ett ofullständigt kvitto', async () => {
++  for (const change of [{ uiRunId: actor }, { previewDigest: 'a'.repeat(64) }, { receiptId: null }, { eligible: 2 }]) {
++    io.rpc.mockResolvedValue({ data: { ...preview, applied: true, receiptId: actor, ...change }, error: null })
++    expect(await verifyImportedGridOwners(null, form())).toHaveProperty('error')
++  }
++  io.rpc.mockResolvedValue({ data: null, error: { message: 'ediel_registry_preview_changed' } })
++  expect(await verifyImportedGridOwners(null, form())).toMatchObject({ error: expect.stringMatching(/granska/i) })
++  expect(io.revalidate).not.toHaveBeenCalled()
++})
+diff --git a/__tests__/helpers/poaMailFakeDb.ts b/__tests__/helpers/poaMailFakeDb.ts
+index c9050ecf4d8b3a006eee3529a1f5728d6960bc62..0da52588553a971eac577223db6d92e14deadeb0 100644
+--- a/__tests__/helpers/poaMailFakeDb.ts
++++ b/__tests__/helpers/poaMailFakeDb.ts
+@@ -89,7 +89,12 @@ export function createFakeDb(seed: Record<string, Row[]> = {}): FakeDb {
+     let limitN: number | null = null
+     let offsetN = 0
+ 
+-    const rows = () => (db.tables[table] ??= [])
++    const rows = (): Row[] => {
++      if (table !== 'grid_owner_manual_contact_candidates_v1' || db.tables[table]) return db.tables[table] ??= []
++      return (db.tables.grid_owner_contact_channels ?? [])
++        .filter(row => row.is_enabled && row.is_verified)
++        .map(row => ({ is_technical_address: false, ...row }))
++    }
+ 
+     const execute = (): { data: Row[] | null; error: DbError | null } => {
+       if (op === 'insert' || op === 'upsert') {
+diff --git a/__tests__/manual-email-site-address-version.test.ts b/__tests__/manual-email-site-address-version.test.ts
+index aa4c40c2eb05f9edeff27faab7a4f4bb5e834887..3e729965df4062b098b9cba242f8100af21904dc 100644
+--- a/__tests__/manual-email-site-address-version.test.ts
++++ b/__tests__/manual-email-site-address-version.test.ts
+@@ -76,7 +76,7 @@ async function fixture(uppercaseSite = false) {
+   }
+   await bind(owner)
+   const contact = { id: randomUUID(), company_id: companyId, grid_owner_id: owner,
+-    channel_type: 'facility_information_request', email: 'owner@example.invalid', is_enabled: true, is_verified: true }
++    channel_type: 'facility_information_request', email: 'owner@example.invalid', is_enabled: true, is_verified: true, verified_at: new Date().toISOString() }
+   const credentials = createFakeDb({
+     companies: [{ id: companyId, legal_name: 'Synthetic', org_number: '559999-9984' }],
+     customers: [{ id: customerId, company_id: companyId, customer_number: 'K1', full_name: 'Synthetic', personal_number: 'REDACTED_NUMBER' }],
+@@ -91,7 +91,7 @@ async function fixture(uppercaseSite = false) {
+     if (interrupted && target === 'grid_owner_information_requests' && kind === 'update') throw new Error('test_interrupt')
+   } })
+   io.client = { storage: credentials.client.storage, rpc: client.rpc,
+-    from: (table: string) => table in credentials.tables ? credentials.client.from(table) : client.from(table) }
++    from: (table: string) => table in credentials.tables || table === 'grid_owner_manual_contact_candidates_v1' ? credentials.client.from(table) : client.from(table) }
+   io.send.mockReset().mockResolvedValue({ providerMessageId: randomUUID() })
+   const auto = () => ensureFacilityLookupAutomation(args)
+   const send = () => processManualEmailOutbox({ companyId })
+diff --git a/__tests__/poa-mail-review-outbox-worker.test.ts b/__tests__/poa-mail-review-outbox-worker.test.ts
+index 901b6d3ae5998f7234c2d3ca127d002717278d62..b676bff4864199fe4aefe7c6bbf5ce9fff88e5b9 100644
+--- a/__tests__/poa-mail-review-outbox-worker.test.ts
++++ b/__tests__/poa-mail-review-outbox-worker.test.ts
+@@ -223,6 +223,16 @@ describe('#14 recipient is re-resolved at send time', () => {
+     expect(request(db)).toMatchObject({ recipient_email: 'ny-adress@owner.example', recipient_contact_channel_id: 'cc-1' })
+   })
+ 
++  it('blocks an address that became an Ediel endpoint after queueing, even when a default exists', async () => {
++    const db = seed()
++    const original = db.tables.grid_owner_contact_channels[0]
++    db.tables.grid_owner_contact_channels.push({ ...original, company_id: CO, id: 'override', is_technical_address: true })
++    port.db = db
++    await processManualEmailOutbox()
++    expect(port.sends).toHaveLength(0)
++    expect(outbox(db)).toMatchObject({ status: 'failed', last_error_code: 'grid_owner_contact_missing' })
++  })
++
+   it('stops the send when the contact was removed', async () => {
+     const db = seed()
+     db.tables.grid_owner_contact_channels[0].is_verified = false
+diff --git a/app/admin/ediel/actors/ImportedGridOwners.tsx b/app/admin/ediel/actors/ImportedGridOwners.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..1e5a8d1672ce351eb56aa289e9a2e80ce747b23a
+--- /dev/null
++++ b/app/admin/ediel/actors/ImportedGridOwners.tsx
+@@ -0,0 +1,53 @@
++'use client'
++
++import { useActionState } from 'react'
++import { verifyImportedGridOwners } from './verifyImportedGridOwners'
++
++const reasons: Record<string, string> = {
++  identity: 'Kontrollera identiteten', own_actor: 'Eget Ediel-id', scope: 'Utanför elmarknadens nätägarregister',
++  multiple_roles: 'Flera roller eller registerposter', manual_review: 'Kräver manuell granskning',
++  ambiguous: 'Flera möjliga nätägare', binding: 'Uppgifterna stämmer inte med registret',
++  certificate: 'Giltigt mottagarcertifikat saknas', route: 'Kontrollera sändningsvägen',
++  contact: 'Kontrollera kontaktuppgifterna', readiness: 'Beredskapskraven är inte uppfyllda',
++}
++
++export default function ImportedGridOwners({ runId }: { runId: string }) {
++  const [result, action, pending] = useActionState(verifyImportedGridOwners, null)
++  const review = result && 'items' in result && result.uiRunId === runId ? result : null
++  return (
++    <section className="mt-6 space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800">
++      <h3 className="font-bold">Verifiera nätägare från senaste importen av companies.xml</h3>
++      <p>Kontrollen gäller nätägare på den svenska elmarknaden. Nya sändningsvägar prövas automatiskt för varje godkänt bolag vid nästa fullständiga beredskapskontroll. Inget skickas här.</p>
++      <form action={action}>
++        <input type="hidden" name="run" value={runId} />
++        <button disabled={pending} name="operation" value="preview" className="rounded-lg border border-slate-400 bg-white px-3 py-2 font-semibold disabled:opacity-60">Granska nätägare</button>
++      </form>
++      {pending && <p role="status">Kontrollerar nätägarna…</p>}
++      {!pending && result && 'error' in result && <p role="alert">{result.error}</p>}
++      {!pending && review && <>
++        <p role="status" className="font-semibold">{review.eligible} {review.applied ? 'verifierade' : 'kan verifieras'}. {review.blocked} lämnas oförändrade.</p>
++        <p className="break-all text-xs">Källfilens SHA-256 <code>{review.sourceSha256}</code></p>
++        <ul className="max-h-80 divide-y divide-slate-200 overflow-auto rounded-lg bg-white px-3">
++          {review.items.map((item, index) => (
++            <li key={index} className="break-words py-2">
++              <strong>{item.name} · {item.edielId || 'Ediel-id saknas'}</strong>
++              {item.reason ? <p>{reasons[item.reason] ?? 'Kräver granskning'}</p> : <>
++                <p>{item.families.join(' och ')}{item.newOwner && ` · Ny nätägare · ${item.orgNumber}`}</p>
++                {item.prodatAddress && <p>PRODAT · {item.prodatAddress} · {item.prodatSubaddress ?? 'Ingen subadress'}</p>}
++              </>}
++            </li>
++          ))}
++        </ul>
++        {review.receiptId && <p className="break-all text-xs">Kvitto {review.receiptId}</p>}
++        {!review.applied && review.eligible > 0 && (
++          <form action={action} className="space-y-3">
++            <input type="hidden" name="run" value={runId} />
++            <input type="hidden" name="digest" value={review.previewDigest} />
++            <label className="flex items-center gap-2"><input type="checkbox" name="confirm" value="yes" required /> Jag har granskat uppgifterna och godkänner de {review.eligible} nätägare som kan verifieras.</label>
++            <button disabled={pending} name="operation" value="apply" className="rounded-lg bg-slate-950 px-3 py-2 font-semibold text-white">Verifiera {review.eligible} nätägare</button>
++          </form>
++        )}
++      </>}
++    </section>
++  )
++}
+diff --git a/app/admin/ediel/actors/page.tsx b/app/admin/ediel/actors/page.tsx
+index b7a96af9613bb83e590fa90b8e0b25393c7b9a27..ceacd1872f29e613a429f24e23c21850fc7a4182 100644
+--- a/app/admin/ediel/actors/page.tsx
++++ b/app/admin/ediel/actors/page.tsx
+@@ -1,3 +1,4 @@
++import ImportedGridOwners from './ImportedGridOwners'
+ import PreviewConflicts from './PreviewConflicts'
+ import ImportRoleScopeSummary from './ImportRoleScopeSummary'
+ import { readRegistryRouteSource } from '@/lib/actor-registry/registryMarketSource'
+@@ -127,7 +128,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+   const roleFilter = params.role ?? 'all'
+   const statusFilter = params.status ?? 'all'
+   const queryFilter = String(params.q ?? '').trim().toLowerCase()
+-  const [actorsResult, partiesResult, marketActorsResult, actorRolesResult, actorRoutesResult, importIssuesResult, semanticsResult, importRunsResult] = await Promise.all([
++  const [actorsResult, partiesResult, marketActorsResult, actorRolesResult, actorRoutesResult, importIssuesResult, semanticsResult, importRunsResult, latestXml] = await Promise.all([
+     supabaseService
+     .from('ediel_actor_settings')
+     .select('id, company_id, ediel_id, actor_ediel_id, actor_role, role, environment, is_active, updated_at')
+@@ -165,6 +166,15 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+       .select('id,source,import_type,status,records_seen,records_upserted,records_failed,metadata,started_at,completed_at')
+       .order('started_at', { ascending: false })
+       .limit(6),
++    supabaseService
++      .from('platform_actor_import_runs')
++      .select('id')
++      .eq('import_type', 'companies_xml')
++      .eq('metadata->>atomicApplyVersion', '1')
++      .in('status', ['completed', 'completed_with_warnings'])
++      .order('completed_at', { ascending: false, nullsFirst: false })
++      .limit(1)
++      .maybeSingle(),
+   ])
+   const actors = actorsResult.data ?? []
+   const parties = partiesResult.error ? [] : partiesResult.data ?? []
+@@ -277,6 +287,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+             <div className="rounded-3xl border border-violet-200 bg-violet-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-violet-700">Regler</p><div className="mt-2 text-2xl font-black text-violet-950">{messageRegler.length}</div></div>
+             <div className="rounded-3xl border border-red-200 bg-red-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-red-700">Granskningspunkter</p><div className="mt-2 text-2xl font-black text-red-950">{openImportIssues}</div></div>
+           </div>
++          {latestXml.data && <ImportedGridOwners key={latestXml.data.id} runId={latestXml.data.id} />}
+           {importRuns.length > 0 ? (
+             <div className="mt-6 rounded-2xl border border-sky-200 bg-sky-50 p-4">
+               <p className="font-black text-sky-950">Senaste importkörningar och förhandsgranskningar</p>
+diff --git a/app/admin/ediel/actors/verifyImportedGridOwners.ts b/app/admin/ediel/actors/verifyImportedGridOwners.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..6beb95298856528160ca5a4d512bd51e8f4e86a4
+--- /dev/null
++++ b/app/admin/ediel/actors/verifyImportedGridOwners.ts
+@@ -0,0 +1,48 @@
++'use server'
++
++import { revalidatePath } from 'next/cache'
++import { z } from 'zod'
++import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
++import { supabaseService } from '@/lib/supabase/service'
++
++const digest = z.string().regex(/^[0-9a-f]{64}$/)
++const decisions = z.object({
++  uiRunId: z.uuid(), previewDigest: digest, sourceSha256: digest, receiptId: z.uuid().nullable(),
++  applied: z.boolean(), eligible: z.int().nonnegative(), blocked: z.int().nonnegative(),
++  items: z.array(z.object({
++    name: z.string().nullable(), edielId: z.string().nullable(), reason: z.string().nullable(),
++    families: z.array(z.enum(['PRODAT', 'UTILTS'])), newOwner: z.boolean(),
++    prodatAddress: z.string().nullable(), prodatSubaddress: z.string().nullable(), orgNumber: z.string().nullable(),
++  })),
++})
++type Result = z.infer<typeof decisions> | { error: string }
++const changed = { error: 'Uppgifterna har ändrats eller kunde inte kontrolleras. Granska den senaste XML-importen igen.' }
++
++// SQL kör samma kontroll i båda stegen. Endast bekräftelsen sparas, med
++// kvitto för just den visade versionen, källfilen och administratören.
++export async function verifyImportedGridOwners(_previous: Result | null, form: FormData): Promise<Result> {
++  const { userId } = await requirePlatformAdminActionAccess()
++  const run = form.get('run')
++  const operation = form.get('operation')
++  const apply = operation === 'apply'
++  const shown = form.get('digest')
++  if (!z.uuid().safeParse(run).success || (operation !== 'preview' && !apply) ||
++    (apply && (form.get('confirm') !== 'yes' || !digest.safeParse(shown).success))) {
++    return { error: 'Granska uppgifterna och bekräfta vilka nätägare som ska verifieras.' }
++  }
++
++  const { data, error } = await supabaseService.rpc('ediel_verify_imported_grid_owners_v1', {
++    p_actor_user_id: userId, p_ui_run_id: run, p_apply: apply, p_preview_digest: apply ? shown : null,
++  })
++  if (error) return changed
++  const parsed = decisions.safeParse(data)
++  if (!parsed.success) return changed
++  const result = parsed.data
++  if (result.uiRunId !== run || result.applied !== apply || Boolean(result.receiptId) !== apply ||
++    result.items.length !== result.eligible + result.blocked ||
++    result.items.filter(item => item.reason === null).length !== result.eligible ||
++    (apply && (result.previewDigest !== shown || !result.eligible))) return changed
++
++  if (apply) revalidatePath('/admin/ediel/actors')
++  return result
++}
+diff --git a/app/admin/ediel/certificate-trust/page.tsx b/app/admin/ediel/certificate-trust/page.tsx
+index a0de9378c88139256ced48359af1ef5809ed0369..c7419984399005f4e716e751e497b19a0469cd05 100644
+--- a/app/admin/ediel/certificate-trust/page.tsx
++++ b/app/admin/ediel/certificate-trust/page.tsx
+@@ -21,7 +21,12 @@ export default async function CertificateTrustPage() {
+   return (
+     <main className="mx-auto max-w-4xl space-y-8 p-4 sm:p-6">
+       <h1 className="text-2xl font-semibold">{title}</h1>
+-      {guard.isPlatformAdmin ? <p><a className="underline" href="/admin/ediel/certificate-trust/certificates">Lagrade certifikat och CRL-källor</a></p> : null}
++      {guard.isPlatformAdmin ? (
++        <nav className="flex flex-wrap gap-4" aria-label="Certifikat">
++          <a className="underline" href="/admin/ediel/certificate-trust/certificates">Lagrade certifikat och CRL-källor</a>
++          <a className="underline" href="/admin/ediel/certificate-trust/platform">Delade mottagarcertifikat</a>
++        </nav>
++      ) : null}
+ 
+       <section className="space-y-2" aria-labelledby="proposals">
+         <h2 id="proposals" className="text-xl font-semibold">Förslag som väntar på godkännande</h2>
+diff --git a/app/admin/ediel/certificate-trust/platform/page.tsx b/app/admin/ediel/certificate-trust/platform/page.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..07056cf42401e165e8ca553696dd54df9d853a28
+--- /dev/null
++++ b/app/admin/ediel/certificate-trust/platform/page.tsx
+@@ -0,0 +1,49 @@
++import Link from 'next/link'
++import { requireAdminPageAccess } from '@/lib/admin/guards'
++import { readPlatformRecipientTrust } from '@/lib/ediel/security/platformRecipientTrust'
++import { formatAdminDateTime } from '@/lib/ui/format'
++
++export const dynamic = 'force-dynamic'
++
++const validity = {
++  valid: 'Giltigt', expires_soon: 'Går snart ut', expired: 'Utgånget',
++  not_yet_valid: 'Ännu inte giltigt', unreadable: 'Certifikatet kan inte läsas',
++}
++
++export default async function PlatformRecipientTrustPage() {
++  const guard = await requireAdminPageAccess({ allOf: ['communication.write'] })
++  if (!guard.isPlatformAdmin) {
++    return <main className="p-6"><p>Endast plattformens superadmin kan granska delade mottagarcertifikat.</p></main>
++  }
++  if (!guard.companyId) {
++    return <main className="p-6"><p>Välj ett bolag för att granska dess förtroendeutgåva.</p></main>
++  }
++  const rows = await readPlatformRecipientTrust({ companyId: guard.companyId, actorUserId: guard.userId }).catch(() => null)
++  return (
++    <main className="mx-auto max-w-4xl space-y-4 p-4 sm:p-6">
++      <Link href="/admin/ediel/certificate-trust" className="underline">Förtroendeutgåvor och CRL-larm</Link>
++      <h1 className="text-2xl font-semibold">Delade mottagarcertifikat</h1>
++      <p>Här visas plattformens publika krypteringscertifikat och om de ingår i det valda bolagets aktuella förtroendeutgåva.
++        Före sändning kontrolleras mottagaradress, meddelandekod, giltighet och spärrlistor på nytt.</p>
++      {!rows ? <p role="alert">Certifikaten kunde inte läsas med aktuell bolagsbehörighet.</p>
++        : rows.length === 0 ? <p>Inga delade mottagarcertifikat.</p>
++        : <ul className="divide-y rounded border" aria-label="Delade mottagarcertifikat">
++          {rows.map(row => (
++            <li key={row.id} className="space-y-1 break-words p-4 text-sm">
++              <h2 className="font-semibold">Ediel-id {row.owner} · {row.subaddress ?? 'Ingen subadress'} · {row.environment === 'production' ? 'Produktion' : 'Test'}</h2>
++              <p>{row.address ?? 'Katalogadress saknas'}</p>
++              <p>{row.scope.familyConflict ? 'Motstridiga meddelandefamiljer' : row.scope.family ?? 'Familj saknas'} · {' '}
++                {row.scope.codeConflict ? 'Motstridiga meddelandekoder' : row.scope.code ?? 'Ingen särskild kod'}</p>
++              <p>{row.registered ? 'Ingår i bolagets utgåva' : 'Saknas i bolagets utgåva'}</p>
++              <p>Giltighetstid · {validity[row.validity]} {row.validFrom && row.validTo ? <>
++                <time dateTime={row.validFrom}>{formatAdminDateTime(row.validFrom)}</time> – <time dateTime={row.validTo}>{formatAdminDateTime(row.validTo)}</time> (svensk tid)
++              </> : null}</p>
++              <p>Lagrad status · {row.status} · Kryptering · {row.encryptionStatus}</p>
++              {row.blocked ? <p className="font-semibold">Spärrat för PRODAT. Kontrollera certifikatet och registreringen.</p> : null}
++              {row.fingerprint ? <p className="break-all">SHA-256 · {row.fingerprint}</p> : null}
++            </li>
++          ))}
++        </ul>}
++    </main>
++  )
++}
+diff --git a/lib/customer-operations/customerSiteProcessContext.ts b/lib/customer-operations/customerSiteProcessContext.ts
+index ec17f87cfe4d445e0f592ae1897d1b2450cbaa94..3fbffeacf9672ed15dc33bf64f6bcbf9a27534d2 100644
+--- a/lib/customer-operations/customerSiteProcessContext.ts
++++ b/lib/customer-operations/customerSiteProcessContext.ts
+@@ -1,3 +1,4 @@
++import { findGridOwnerManualContact } from './manualGridOwnerSendGuards'
+ import { statedPointId } from '@/lib/ediel/prodat/productDirection'
+ import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
+ import { supabaseService } from '@/lib/supabase/service'
+@@ -564,16 +565,9 @@ export async function resolveCustomerSiteProcessContext(input: {
+       blockers.push({ code: 'grid_owner_not_verified', message: 'Nätägaren är mappad men inte verifierad för kundflöde.', source: 'grid_owner' })
+     }
+ 
+-    const manual = row ? await supabaseService
+-      .from('grid_owner_contact_channels')
+-      .select('id')
+-      .eq('grid_owner_id', gridOwnerId)
+-      .eq('channel_type', 'facility_information_request')
+-      .eq('is_enabled', true)
+-      .eq('is_verified', true)
+-      .limit(1) : { data: [], error: null }
+-    if (manual.error && !missingSchema(manual.error)) throw manual.error
+-    const manualReady = Boolean((manual.data ?? []).length)
++    const manualReady = Boolean(row && await findGridOwnerManualContact({
++      companyId, gridOwnerId, channelType: 'facility_information_request',
++    }))
+     const prodatReady = Boolean(row?.prodat_ready_for_customer_flow === true && row?.supplier_switch_ready === true)
+     routeReady = facilityReady ? prodatReady : manualReady || prodatReady
+     if (!routeReady) {
+diff --git a/lib/customer-operations/manualGridOwnerSendGuards.ts b/lib/customer-operations/manualGridOwnerSendGuards.ts
+index 625d2a5c29be771af9a65d523ac318a1a648159a..ad192e9c5eab1a2f8154b80e413c45ee7a4d7c1e 100644
+--- a/lib/customer-operations/manualGridOwnerSendGuards.ts
++++ b/lib/customer-operations/manualGridOwnerSendGuards.ts
+@@ -7,6 +7,7 @@
+ // the provider is called.
+ 
+ import { supabaseService } from '@/lib/supabase/service'
++import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
+ import { tenantSelect } from '@/lib/supabase/tenantQuery'
+ import { derivePowerOfAttorneyLifecycleStatus } from '@/lib/customers/poaReadiness'
+ import { resolveCurrentInfoRequestScopeAuthorization } from '@/lib/onboarding/infoRequestAuthorization'
+@@ -99,41 +100,30 @@ export async function findGridOwnerManualContact(input: {
+   gridOwnerId: string
+   channelType: ManualContactChannelType | string
+ }): Promise<ManualGridOwnerContact | null> {
++  if (!input.companyId || !input.gridOwnerId || !MANUAL_CONTACT_CHANNEL_TYPES.has(input.channelType)) return null
+   const { data, error } = await supabaseService
+-    .from('grid_owner_contact_channels')
+-    .select('id,email,company_id,source,is_enabled,is_verified,verified_at')
++    .from('grid_owner_manual_contact_candidates_v1')
++    .select('id,grid_owner_id,channel_type,email,company_id,source,is_enabled,is_verified,verified_at,is_technical_address')
+     .eq('grid_owner_id', input.gridOwnerId)
+     .eq('channel_type', input.channelType)
+-    .eq('is_enabled', true)
+-    .eq('is_verified', true)
+-    .or(`company_id.is.null,company_id.eq.${input.companyId}`)
+-    .order('verified_at', { ascending: false, nullsFirst: false })
+-    .order('id', { ascending: true })
++    .or(`company_id.is.null,${postgrestEq('company_id', input.companyId)}`)
+   if (error) {
+     if (missingSchema(error)) return null
+     throw error
+   }
+-  const rows = ((data ?? []) as JsonRecord[]).filter(
+-    (row) => !row.company_id || String(row.company_id) === input.companyId,
+-  )
+-  const sorted = rows
+-    .filter((row) => clean(row.email) && row.is_verified === true)
+-    .sort((a, b) => {
+-      const tenantPriority = (a.company_id ? 0 : 1) - (b.company_id ? 0 : 1)
+-      if (tenantPriority) return tenantPriority
+-      const verifiedPriority = String(b.verified_at ?? '').localeCompare(String(a.verified_at ?? ''))
+-      return verifiedPriority || String(a.id).localeCompare(String(b.id))
+-    })
+-  const chosen = sorted[0]
+-  if (!chosen) return null
+-  const samePriority = sorted.filter((row) => Boolean(row.company_id) === Boolean(chosen.company_id) && String(row.verified_at ?? '') === String(chosen.verified_at ?? ''))
+-  if (samePriority.length > 1) throw new Error('Flera verifierade nätägarkontakter har samma prioritet. Markera en entydig kontaktväg.')
+-  return {
+-    email: String(chosen.email).trim(),
+-    source: String(chosen.source ?? 'manual_admin'),
+-    contactChannelId: clean(chosen.id),
+-    isVerified: chosen.is_verified === true,
+-  }
++  // Choose the scope first. An unusable override must not silently redirect a letter to the default.
++  const rows = (data ?? []).filter(row => row.grid_owner_id === input.gridOwnerId && row.channel_type === input.channelType)
++  const own = rows.filter(row => row.company_id === input.companyId)
++  const candidates = own.length ? own : rows.filter(row => row.company_id === null)
++  if (candidates.length > 1) throw new Error('Flera verifierade nätägarkontakter har samma prioritet. Markera en entydig kontaktväg.')
++  const chosen = candidates[0]
++  if (!chosen || chosen.is_enabled !== true || chosen.is_verified !== true || chosen.is_technical_address !== false) return null
++  const email = clean(chosen.email)
++  const verifiedAt = clean(chosen.verified_at)
++  const contactChannelId = clean(chosen.id)
++  if (!contactChannelId || !verifiedAt || !Number.isFinite(Date.parse(verifiedAt)) ||
++      !email || !/^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/.test(email)) return null
++  return { email, source: String(chosen.source ?? 'manual_admin'), contactChannelId, isVerified: true }
+ }
+ 
+ export async function readPowerOfAttorneyForSend(input: { companyId: string; poaId: string }): Promise<JsonRecord | null> {
+diff --git a/lib/ediel/certificateScope.ts b/lib/ediel/certificateScope.ts
+index 60fdc5e51576bc8a1d2069e3b672017b6e56e185..bfca583ff3cf9fead23efe2400bf2b4dd040d7f2 100644
+--- a/lib/ediel/certificateScope.ts
++++ b/lib/ediel/certificateScope.ts
+@@ -7,46 +7,57 @@ function upper(value: unknown): string | null {
+   return output ? output.toUpperCase() : null
+ }
+ 
+-type CertificateMessage = { message_family?: unknown; message_type?: unknown }
++type CertificateMessage = { message_family?: unknown; message_type?: unknown; business_code?: unknown; metadata?: unknown }
+ type Message = { message_family?: unknown; message_code?: unknown }
++type Row = Record<string, unknown>
+ 
+-/** TR.11: a party has one receiver certificate. The directory registers it as PRODAT, and UTILTS to the same
+- * Ediel-id is encrypted with it, E73 too (TR.07, NY.55). It must be for the address the message goes to, which is
+- * checked against the certificate itself when it is chosen. A certificate limited to one message code still serves only that code. */
++function metadata(row: CertificateMessage): Row {
++  return row.metadata && typeof row.metadata === 'object' && !Array.isArray(row.metadata) ? row.metadata as Row : {}
++}
++
++const malformed = (value: unknown) => value != null && typeof value !== 'string'
++const tokens = (values: unknown[]) => values.map(upper).filter((value): value is string => value !== null)
++
++/** The directory duplicates PRODAT into message_type. A family label cannot
++ * hide a narrower restriction, and no alias has precedence over another. */
++export function certificateMessageScope(certificate: CertificateMessage) {
++  const meta = metadata(certificate)
++  const families = [certificate.message_family, meta.messageFamily, meta.message_family]
++  const types = [certificate.message_type, meta.messageType, meta.message_type]
++  const business = [certificate.business_code, meta.businessCode, meta.business_code]
++  const registered = new Set(tokens(families))
++  const codes = new Set(tokens(business).filter(code => code !== '*'))
++  for (const type of tokens(types)) {
++    if (['PRODAT', 'UTILTS', 'APERAK', 'CONTRL'].includes(type) || registered.has(type)) registered.add(type)
++    else codes.add(type)
++  }
++  const familyConflict = registered.size > 1 || families.some(malformed)
++  const codeConflict = codes.size > 1 || codes.has('*') || types.some(malformed) || business.some(malformed)
++  return {
++    family: familyConflict ? null : [...registered][0] ?? null,
++    code: codeConflict ? null : [...codes][0] ?? null,
++    familyConflict, codeConflict,
++  }
++}
++
++/** Existing bilateral profiles can use an unrestricted PRODAT family certificate.
++ * This rule does not select a transport mode or grant a shared registration. */
+ function prodatCertificateServes(certificate: CertificateMessage, message: Message): boolean {
+-  const family = upper(certificate.message_family), type = upper(certificate.message_type)
+-  return (family ?? type) === 'PRODAT' && (type ?? 'PRODAT') === 'PRODAT' && upper(message.message_family) === 'UTILTS'
++  const scope = certificateMessageScope(certificate)
++  return scope.family === 'PRODAT' && !scope.code && !scope.codeConflict && upper(message.message_family) === 'UTILTS'
+ }
+ 
+ export function certificateMessageScopeBlocker(
+   certificate: CertificateMessage,
+   message: Message,
+ ): 'receiver_certificate_message_family_mismatch' | 'receiver_certificate_message_code_mismatch' | null {
+-  const certificateFamily = upper(certificate.message_family)
+-  const certificateType = upper(certificate.message_type)
+-  const messageFamily = upper(message.message_family)
+-  const messageCode = upper(message.message_code)
+-
+-  if (prodatCertificateServes(certificate, message)) return null
+-
+-  if (certificateFamily && certificateFamily !== messageFamily) {
++  const scope = certificateMessageScope(certificate)
++  if (scope.familyConflict) return 'receiver_certificate_message_family_mismatch'
++  if (scope.codeConflict) return 'receiver_certificate_message_code_mismatch'
++  if (scope.family && scope.family !== upper(message.message_family) && !prodatCertificateServes(certificate, message)) {
+     return 'receiver_certificate_message_family_mismatch'
+   }
+-
+-  if (!certificateType) return null
+-
+-  // Production recipient certificates are historically materialized with the
+-  // message family duplicated into message_type (for example PRODAT/PRODAT).
+-  // Treat that shape as family scope. A genuinely specific message_type such
+-  // as Z01 remains code-scoped and must match the actual message code.
+-  if (certificateType === messageFamily || (certificateFamily && certificateType === certificateFamily)) {
+-    return null
+-  }
+-
+-  if (certificateType !== messageCode) {
+-    return 'receiver_certificate_message_code_mismatch'
+-  }
+-
++  if (scope.code && scope.code !== upper(message.message_code)) return 'receiver_certificate_message_code_mismatch'
+   return null
+ }
+ 
+@@ -70,3 +81,54 @@ export function certificateSubaddressScopeBlocker(
+   }
+   return null
+ }
++
++type PlatformTarget = {
++  receiverEdielId: string; receiverSubaddress?: string | null; certificateEnvironment?: string | null
++  messageFamily?: string | null; businessCode?: string | null; smtpTo?: string | null
++}
++
++const privateReferences = [
++  'p12_secret_reference', 'p12_secret_ref', 'p12_password_secret_ref', 'private_key_secret_reference', 'private_key_secret_ref',
++  'p12SecretReference', 'p12SecretRef', 'p12PasswordSecretRef', 'privateKeySecretReference', 'privateKeySecretRef',
++]
++const privateFlags = [
++  'has_private_material', 'is_private_material_available', 'hasPrivateMaterial', 'isPrivateMaterialAvailable',
++  'privateMaterialStoredAsSecretReferenceOnly',
++]
++
++function privateMaterial(row: Row): boolean {
++  return privateReferences.some(key => row[key] != null)
++    || privateFlags.some(key => row[key] != null && row[key] !== false)
++    || [row.secret_reference, row.secretReference].some(value => value != null && !clean(value)?.startsWith('public://'))
++}
++
++function contradicts(values: unknown[], target: unknown): boolean {
++  return values.some(malformed) || tokens(values).some(value => value !== upper(target))
++}
++
++/** Additional restrictions for a shared recipient. The signed SMTP identity,
++ * tenant's approved edition, dates and CRLs are still checked for every leaf. */
++export function platformRecipientScopeBlocker(row: Row, target: PlatformTarget): string | null {
++  if (row.company_id !== null || row.scope !== 'platform_shared') return 'receiver_certificate_tenant_scope_mismatch'
++  if (row.usage !== 'outbound_recipient') return 'receiver_certificate_usage_mismatch'
++  if (row.purpose !== 'encryption' && row.purpose !== 'both') return 'receiver_certificate_purpose_mismatch'
++  const meta = metadata(row)
++  if (row.needs_verification || (row.metadata != null && row.metadata !== meta) || privateMaterial(row) || privateMaterial(meta)
++    || (typeof row.public_certificate_pem === 'string' && /PRIVATE KEY|BEGIN PKCS/.test(row.public_certificate_pem))) {
++    return 'receiver_certificate_public_material_required'
++  }
++  if (!target.certificateEnvironment || row.environment !== target.certificateEnvironment) return 'receiver_certificate_environment_mismatch'
++  if (!clean(row.owner_ediel_id) || contradicts([row.owner_ediel_id, meta.ownerEdielId, meta.owner_ediel_id], target.receiverEdielId)) {
++    return 'receiver_certificate_owner_mismatch'
++  }
++  if (contradicts([row.owner_subaddress, meta.ownerSubaddress, meta.owner_subaddress], target.receiverSubaddress)) {
++    return 'receiver_certificate_subaddress_mismatch'
++  }
++  // Earlier route checks may not have an SMTP target yet. A registered
++  // directory address can narrow the signed identity but never replace it.
++  if (target.smtpTo !== undefined && contradicts([meta.lookupMail, meta.lookup_mail], target.smtpTo)) {
++    return 'receiver_certificate_smtp_identity_unqualified'
++  }
++  if (upper(target.messageFamily) !== 'PRODAT') return 'receiver_certificate_message_family_mismatch'
++  return certificateMessageScopeBlocker(row, { message_family: target.messageFamily, message_code: target.businessCode })
++}
+diff --git a/lib/ediel/security/inboundCertificateAccess.ts b/lib/ediel/security/inboundCertificateAccess.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f527b00e67348e35db5ce93f3b0eb248ddd008bd
+--- /dev/null
++++ b/lib/ediel/security/inboundCertificateAccess.ts
+@@ -0,0 +1,107 @@
++import { certificateMessageScopeBlocker, certificateSubaddressScopeBlocker } from '@/lib/ediel/certificateScope'
++import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
++import { parseInterchange, splitInterchangePerMessage } from '@/lib/ediel/core/parsedInterchange'
++import { isReferenceRoutableAckFamily } from '@/lib/ediel/core/tenantResolver'
++import { canonicalBusinessSemanticsProjection, canonicalProdatProfileForMessage } from '@/lib/ediel/rulebook/canonicalEdielFacade'
++import { requireEdielInboundLegalContext } from '@/lib/ediel/tenant/sourceLegalContext'
++import { resolveCanonicalTenantEdielIdentity, type CanonicalTenantEdielIdentity } from '@/lib/ediel/tenant/tenantEdielIdentity'
++import { agentMandateCurrent, agentMandateGaps, type AgentMandate } from '@/lib/ediel/tenant/transportAgentAgreement'
++import { parseEdifactPayload, type ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
++import { splitMimeParts } from '@/lib/inbound-mail/edielMailboxPoller.part-1'
++import { resolveTenantForInboundEdiel } from '@/lib/inbound-mail/inboundTenantResolver'
++import { tenantDb, unattributedDb } from '@/lib/supabase/tenantDb'
++import { getActiveCompany } from '@/lib/tenant/activeCompanies'
++import type { InboundPrivateCertificateProfile } from './privateCertificateStore'
++
++type ScopedSelect = ReturnType<ReturnType<typeof import('@/lib/supabase/service').supabaseService.from>['select']>
++type Mailbox = Pick<import('@/supabase/database.types').Database['public']['Tables']['ediel_mailboxes']['Row'],
++  'id' | 'company_id' | 'is_shared_platform_mailbox' | 'email_address'>
++
++/** Only this request's current authority. Never put this in the P12 cache. */
++export async function inboundCertificateIdentity(companyId: string, environment: 'test' | 'production') {
++  if ((await getActiveCompany(companyId))?.id !== companyId) return null
++
++  // Checks the legal actor, the company's roles, the enabled agent, effective
++  // EDI agreement, Svk approval dates, mandated roles and verified endpoint.
++  const identity = await resolveCanonicalTenantEdielIdentity({ companyId, environment, requireVerifiedTransport: true })
++  if (identity.transportRelationId) {
++    const { data, error } = await (tenantDb(companyId).from('tenant_counterparty_relations')
++      .select('valid_from,valid_to,edi_agreement_reference,edi_agreement_signed_on,svk_approved_on,svk_approval_reference,mandate_roles,processing_reference,mandate_functions') as ScopedSelect)
++      .eq('environment', environment).eq('is_enabled', true)
++      .eq('relation_type', 'ediel_transport_agent').eq('id', identity.transportRelationId)
++      .eq('counterparty_actor_id', identity.transportActorId)
++      .maybeSingle<AgentMandate & { valid_from: string; valid_to: string | null }>()
++    if (error || !data || !agentMandateCurrent(data) || agentMandateGaps(data).length ||
++        !identity.roleCodes.every(role => data.mandate_roles?.some(value => value.trim().toLowerCase() === role.toLowerCase()))) return null
++  }
++  return identity
++}
++
++export async function inboundMailboxAddress(mailboxId: string, companyId: string | null, environment: string) {
++  const db = companyId ? tenantDb(companyId) : unattributedDb()
++  const { data, error } = await (db.from('ediel_mailboxes')
++    .select('id,company_id,is_shared_platform_mailbox,email_address') as ScopedSelect)
++    .eq('id', mailboxId).eq('is_active', true).eq('environment', environment).maybeSingle<Mailbox>()
++  if (error || data?.id !== mailboxId || data.company_id !== companyId ||
++      data.is_shared_platform_mailbox !== (companyId === null)) return null
++  return data.email_address?.trim().toLowerCase() || null
++}
++
++async function authorizedPost(parsed: ParsedEdifactEnvelope, identity: CanonicalTenantEdielIdentity, mailboxId?: string | null) {
++  const { companyId, environment, roleCodes } = identity
++  // Never use the historic agent fallback for a private-key authorization.
++  const tenant = await resolveTenantForInboundEdiel({ parsed, environment, mailboxId, mailboxCompanyId: companyId })
++  if (tenant.status !== 'resolved' || tenant.companyId !== companyId ||
++      tenant.marketActorEdielId !== identity.legalEdielId || tenant.transportEdielId !== identity.transportEdielId) return false
++  if (isReferenceRoutableAckFamily(parsed.messageFamily, parsed.messageCode)) {
++    // An ACK has no independent market role. Bind the qualified sent original's
++    // recorded role and transport actor to the current mandate.
++    const sourceId = tenant.evidence.find(row => row.source === 'ediel_business_references')?.details.sourceMessageId
++    if (typeof sourceId !== 'string') return false
++    const basis = await requireEdielInboundLegalContext(companyId, sourceId)
++    return basis.direction === 'outbound' && basis.environment === environment &&
++      basis.legalActorId === identity.legalActorId && basis.transportActorId === identity.transportActorId &&
++      roleCodes.includes(basis.actorRole)
++  }
++  const roles: readonly (string | undefined)[] = parsed.messageFamily === 'PRODAT'
++    ? [canonicalProdatProfileForMessage(parsed.messageCode)?.receiverRole]
++    : canonicalBusinessSemanticsProjection({ family: parsed.messageFamily, code: parsed.messageCode ?? '' })?.receiverRoles ?? []
++  return roleCodes.some(code => roles.includes(code === 'electricity_supplier' ? 'supplier' :
++    code === 'energy_service_company' && parsed.messageFamily === 'PRODAT' ? 'esco' : code))
++}
++
++/** A matching CMS recipient proves only the key. Authorize the complete
++ * physical interchange before releasing any of it to a company. */
++export async function verifyInboundCertificateRecipient(input: {
++  profile: InboundPrivateCertificateProfile
++  identity: CanonicalTenantEdielIdentity | null
++  plaintext: string
++  mailboxId?: string | null
++}): Promise<boolean> {
++  const { profile, identity, plaintext, mailboxId } = input
++  const parts = splitMimeParts(plaintext)
++  if (parts.physicalEdifactCandidateCount !== 1 || !parts.rawEdifactPayload) return false
++  const envelope = EdifactEnvelopeCodec.decode(parts.rawEdifactPayload)
++  if (!profile.ownerEdielId || envelope.receiver !== profile.ownerEdielId || envelope.environment !== profile.environment ||
++      ![null, '0', '1'].includes(envelope.testIndicator) ||
++      certificateSubaddressScopeBlocker(profile.ownerSubaddress, envelope.receiverSubAddress)) return false
++  const wire = parseInterchange(parts.rawEdifactPayload)
++  if (wire.segments.filter(segment => segment.tag === 'UNB').length !== 1 ||
++      wire.segments.filter(segment => segment.tag === 'UNZ').length !== 1) return false
++  // The unassigned platform inbox is a transport boundary only. It cannot
++  // choose a tenant or reveal a company-owned key. Routing still runs per UNH.
++  if (!identity) return profile.companyId === null
++  if (identity.environment !== envelope.environment || identity.transportEdielId !== envelope.receiver ||
++      (profile.companyId !== null && profile.companyId !== identity.companyId) ||
++      !wire.messages.length || wire.messages.some(message => !message.unt) ||
++      wire.messages.length !== envelope.messageCount) return false
++  const posts = wire.messages.length === 1 ? [parts.rawEdifactPayload] : splitInterchangePerMessage(wire)
++  if (posts.length !== wire.messages.length) return false
++  for (const raw of posts) {
++    const parsed = parseEdifactPayload(raw)
++    if (certificateMessageScopeBlocker({ message_family: profile.messageFamily, message_type: profile.messageType },
++      { message_family: parsed.messageFamily, message_code: parsed.messageCode })) return false
++    if (!await authorizedPost(parsed, identity, mailboxId)) return false
++  }
++  return true
++}
+diff --git a/lib/ediel/security/platformRecipientTrust.ts b/lib/ediel/security/platformRecipientTrust.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..2d9de59af0158f75cdef83a4bdbdc45bf9e98f57
+--- /dev/null
++++ b/lib/ediel/security/platformRecipientTrust.ts
+@@ -0,0 +1,62 @@
++import 'server-only'
++import { X509Certificate } from 'node:crypto'
++import { z } from 'zod'
++import { supabaseService } from '@/lib/supabase/service'
++import { certificateMessageScope, platformRecipientScopeBlocker } from '@/lib/ediel/certificateScope'
++import { parsePublicCertificate } from '@/lib/ediel/security/certificateCdp'
++
++const uuid = z.string().uuid()
++const registration = z.object({
++  id: uuid, environment: z.enum(['test', 'production']), owner_ediel_id: z.string().trim().min(1),
++  owner_subaddress: z.string().nullable(), message_family: z.string().nullable(), message_type: z.string().nullable(),
++  metadata: z.record(z.string(), z.unknown()), pem: z.string().max(1_048_576).nullable(),
++  status: z.string(), encryption_status: z.string(), registered: z.boolean(), needs_verification: z.boolean(),
++})
++
++function text(value: unknown) {
++  return typeof value === 'string' && value.trim() ? value.trim() : null
++}
++
++function review(row: z.infer<typeof registration>, now: Date) {
++  const scope = certificateMessageScope(row)
++  const subaddress = text(row.owner_subaddress) ?? text(row.metadata.ownerSubaddress) ?? text(row.metadata.owner_subaddress)
++  const address = text(row.metadata.lookupMail) ?? text(row.metadata.lookup_mail)
++  const base = {
++    id: row.id, environment: row.environment, owner: row.owner_ediel_id, subaddress, address,
++    scope, status: row.status, encryptionStatus: row.encryption_status,
++  }
++  // Check agreement between the registration fields here. The actual route
++  // and its signed identity are always checked again by the outbound resolver.
++  const blocker = platformRecipientScopeBlocker({
++    ...row, company_id: null, scope: 'platform_shared', usage: 'outbound_recipient', purpose: 'encryption',
++  }, {
++    certificateEnvironment: row.environment, receiverEdielId: row.owner_ediel_id, receiverSubaddress: subaddress,
++    smtpTo: address, messageFamily: 'PRODAT', businessCode: scope.code,
++  })
++  const revoked = [row.metadata.crlStatus, row.metadata.crl_status, row.status, row.encryption_status]
++    .some(value => text(value)?.toLowerCase() === 'revoked')
++  try {
++    const cert = parsePublicCertificate(row.pem ?? '', now)
++    const addressMismatch = !!address && !new X509Certificate(row.pem ?? '').checkEmail(address.toLowerCase(), { subject: 'always' })
++    return {
++      ...base, registered: row.registered, blocked: !!blocker || addressMismatch || revoked,
++      fingerprint: cert.fingerprintSha256, validity: cert.validity, validFrom: cert.notBefore, validTo: cert.notAfter,
++    }
++  } catch {
++    return { ...base, registered: false, blocked: true, fingerprint: null, validity: 'unreadable' as const, validFrom: null, validTo: null }
++  }
++}
++
++type Rpc = (name: 'gridex_ediel_platform_recipient_trust_v1', args: { p_actor_user_id: string; p_company_id: string }) =>
++  PromiseLike<{ data: unknown; error: unknown }>
++
++/** No certificate bytes or arbitrary metadata leave the server layer. */
++export async function readPlatformRecipientTrust(input: { companyId: string; actorUserId: string }, now?: Date) {
++  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as Rpc
++  const { data, error } = await rpc('gridex_ediel_platform_recipient_trust_v1', {
++    p_actor_user_id: uuid.parse(input.actorUserId), p_company_id: uuid.parse(input.companyId),
++  })
++  if (error) throw error
++  const checkedAt = now ?? new Date()
++  return z.array(registration).parse(data).map(row => review(row, checkedAt))
++}
+diff --git a/lib/ediel/security/privateCertificateStore.ts b/lib/ediel/security/privateCertificateStore.ts
+index 15cc4e558f991f75839d5ca80a3da340daa36db2..fa4b035c48873aaa93e007ebfb06e72e335195bc 100644
+--- a/lib/ediel/security/privateCertificateStore.ts
++++ b/lib/ediel/security/privateCertificateStore.ts
+@@ -1,7 +1,8 @@
+-import { createHash } from 'node:crypto'
++import { createHash, X509Certificate } from 'node:crypto'
+ import forge from 'node-forge'
+ import { supabaseService } from '@/lib/supabase/service'
+-import { formatErrorMessage } from '@/lib/errors'
++import { inboundCertificateIdentity, inboundMailboxAddress } from './inboundCertificateAccess'
++import type { CanonicalTenantEdielIdentity } from '@/lib/ediel/tenant/tenantEdielIdentity'
+ 
+ type CertificateRow = Record<string, unknown>
+ 
+@@ -11,6 +12,8 @@ export type InboundPrivateCertificateProfile = {
+   environment: string | null
+   ownerEdielId: string | null
+   ownerSubaddress: string | null
++  messageFamily: string | null
++  messageType: string | null
+   displayName: string | null
+   fingerprintSha256: string | null
+   serialNumber: string | null
+@@ -18,12 +21,13 @@ export type InboundPrivateCertificateProfile = {
+   subject: string | null
+   certificate: forge.pki.Certificate
+   privateKey: forge.pki.PrivateKey
+-  source: 'database_secret_reference' | 'env_fallback'
++  source: 'database_secret_reference'
+   sourceReference: string | null
+   warnings: string[]
+ }
+ 
+ export type PrivateCertificateLoadResult = {
++  identity: CanonicalTenantEdielIdentity | null
+   profiles: InboundPrivateCertificateProfile[]
+   warnings: string[]
+ }
+@@ -109,10 +113,13 @@ function certificateFromP12(input: {
+     ...(p12.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag })[forge.pki.oids.pkcs8ShroudedKeyBag] ?? []),
+     ...(p12.getBags({ bagType: forge.pki.oids.keyBag })[forge.pki.oids.keyBag] ?? []),
+   ]
+-  const certificate = certBags.find((bag) => bag.cert)?.cert
+   const privateKey = keyBags.find((bag) => bag.key)?.key
+-  if (!certificate) throw new Error('PFX/P12 saknar publikt certifikat.')
+-  if (!privateKey) throw new Error('PFX/P12 saknar privat nyckel.')
++  if (!privateKey || !('decrypt' in privateKey)) throw new Error('PFX/P12 saknar privat RSA-nyckel.')
++  const certificate = certBags.find(({ cert }) => {
++    const key = cert?.publicKey
++    return key && 'n' in key && key.n.equals(privateKey.n) && key.e.equals(privateKey.e)
++  })?.cert
++  if (!certificate) throw new Error('PFX/P12 saknar matchande publikt certifikat.')
+   return { certificate, privateKey }
+ }
+ 
+@@ -129,7 +136,7 @@ function profileFromP12(params: {
+     password: params.password,
+   })
+   const row = params.row ?? {}
+-  const fingerprint = upper(row.fingerprint_sha256) ?? upper(row.certificate_fingerprint) ?? fingerprintSha256(certificate)
++  const fingerprint = fingerprintSha256(certificate)
+   return {
+     id: clean(row.id),
+     companyId: clean(row.company_id),
+@@ -138,7 +145,9 @@ function profileFromP12(params: {
+     ownerSubaddress: clean(row.owner_subaddress) ?? metadataText(row, 'ownerSubaddress', 'owner_subaddress'),
+     displayName: clean(row.display_name) ?? metadataText(row, 'displayName'),
+     fingerprintSha256: fingerprint,
+-    serialNumber: upper(row.serial_number) ?? upper(certificate.serialNumber),
++    serialNumber: upper(certificate.serialNumber),
++    messageFamily: clean(row.message_family),
++    messageType: clean(row.message_type),
+     issuer: clean(row.issuer) ?? distinguishedName(certificate.issuer.attributes),
+     subject: clean(row.subject) ?? distinguishedName(certificate.subject.attributes),
+     certificate,
+@@ -165,40 +174,6 @@ function rowPasswordSecretReference(row: CertificateRow): string | null {
+   )
+ }
+ 
+-function envFallbackProfile(environment?: string | null): InboundPrivateCertificateProfile | null {
+-  const envKey = String(environment ?? '').trim().toUpperCase()
+-  const p12Base64 =
+-    (envKey ? process.env[`EDIEL_${envKey}_SMIME_P12_BASE64`] : null) ??
+-    process.env.EDIEL_SMIME_P12_BASE64 ??
+-    process.env.EDIEL_SMIME_PFX_BASE64 ??
+-    process.env.EDIEL_SMIME_DECRYPT_P12_BASE64 ??
+-    null
+-  const password =
+-    (envKey ? process.env[`EDIEL_${envKey}_SMIME_P12_PASSWORD`] : null) ??
+-    process.env.EDIEL_SMIME_P12_PASSWORD ??
+-    process.env.EDIEL_SMIME_PRIVATE_KEY_PASSWORD ??
+-    process.env.EDIEL_SMIME_DECRYPT_P12_PASSWORD ??
+-    null
+-  const p12Bytes = maybeBase64ToBuffer(p12Base64)
+-  if (!p12Bytes || !password) return null
+-
+-  return profileFromP12({
+-    p12Bytes,
+-    password,
+-    source: 'env_fallback',
+-    sourceReference: envKey ? `EDIEL_${envKey}_SMIME_P12_BASE64` : 'EDIEL_SMIME_P12_BASE64',
+-    row: {
+-      id: null,
+-      company_id: process.env.EDIEL_SMIME_CERT_COMPANY_ID ?? null,
+-      environment: environment ?? null,
+-      owner_ediel_id: process.env.EDIEL_SMIME_CERT_OWNER_EDIEL_ID ?? process.env.EDIEL_ACTOR_EDIEL_ID ?? null,
+-      owner_subaddress: process.env.EDIEL_SMIME_CERT_OWNER_SUBADDRESS ?? null,
+-      display_name: 'Env fallback inbound private S/MIME certificate',
+-    },
+-    warnings: ['Certifikatet lästes från env-fallback. Koppla helst PFX via ediel_certificates med env: secret_reference.'],
+-  })
+-}
+-
+ /** Decoded-key cache: decoding a P12 is costly, so a decoded profile is reused
+  * while its row id, secret reference and exact P12/password bytes are unchanged.
+  * The key binds the row (and so its tenant); a rotated secret is a new key. */
+@@ -216,77 +191,124 @@ function cachedProfile(key: string, decode: () => InboundPrivateCertificateProfi
+ }
+ const normalizeSerial = (value: string) => value.trim().toUpperCase().replace(/^0+/, '')
+ 
+-export async function loadInboundPrivateCertificates(input: {
++type InboundCertificateRequest = {
+   environment?: string | null
+   companyId?: string | null
+-  /** CMS recipientInfo serial numbers. Rows with a stored, non-matching serial
+-   * are not decoded; issuer+serial is enforced again at decryption. */
++  mailboxId?: string | null
++  /** Shared keys are only available to callers checking the inner recipient. */
++  verifyRecipient?: true
++  /** Only the immutable IMAP timestamp from a protected recovery. */
++  retainedReceivedAt?: string
+   recipientSerials?: readonly string[]
+-} = {}): Promise<PrivateCertificateLoadResult> {
+-  const warnings: string[] = []
+-  const profiles: InboundPrivateCertificateProfile[] = []
++}
+ 
+-  let query = supabaseService
+-    .from('ediel_certificates')
+-    .select('id,company_id,environment,display_name,subject,issuer,serial_number,fingerprint_sha256,certificate_fingerprint,owner_ediel_id,owner_subaddress,usage,purpose,status,p12_secret_reference,p12_secret_ref,p12_password_secret_ref,private_key_secret_reference,secret_reference,metadata')
+-    .in('usage', ['inbound_private', 'sender_signing'])
++const currentStatuses = ['active', 'expiring', 'critical', 'renewal_available']
+ 
+-  if (input.environment) query = query.eq('environment', input.environment)
+-  if (input.companyId) query = query.eq('company_id', input.companyId)
++function usableRow(row: CertificateRow, at: number, retained: boolean) {
++  const meta = metadata(row)
++  const statuses = retained ? [...currentStatuses, 'expired'] : currentStatuses
++  return row.usage === 'inbound_private' && row.certificate_type === 'smime' &&
++    (row.purpose === 'encryption' || row.purpose === 'both') &&
++    statuses.includes(String(row.status)) &&
++    (row.encryption_status === 'valid' || (retained && row.encryption_status === 'expired')) &&
++    row.is_private_material_available === true && row.needs_verification === false &&
++    ![meta.crlStatus, meta.crl_status].some(value => upper(value) === 'REVOKED') &&
++    !['FAILED', 'RUNTIME_VALIDATION_REQUIRED'].includes(upper(meta.envP12ValidationStatus) ?? '') &&
++    Date.parse(String(row.valid_from)) <= at && at < Date.parse(String(row.valid_to)) &&
++    !!clean(row.owner_ediel_id) && /^[a-f0-9]{64}$/i.test(String(row.fingerprint_sha256))
++}
+ 
+-  const { data, error } = await query.limit(50)
+-  if (error) {
+-    warnings.push(`Kunde inte läsa ediel_certificates för inbound-dekryptering: ${error.message}`)
++export async function loadInboundPrivateCertificates(input: InboundCertificateRequest = {}): Promise<PrivateCertificateLoadResult> {
++  const warnings: string[] = []
++  const profiles: InboundPrivateCertificateProfile[] = []
++  const denied: PrivateCertificateLoadResult = { profiles: [], warnings, identity: null }
++  const companyId = input.companyId ?? null
++  if (companyId !== null && (!clean(companyId) || companyId !== clean(companyId))) return denied
++  const environment = input.environment ?? 'test'
++  if (environment !== 'production' && environment !== 'test') return denied
++  const retained = input.retainedReceivedAt !== undefined
++  const now = Date.now()
++  const at = input.retainedReceivedAt === undefined ? now : Date.parse(input.retainedReceivedAt)
++  if (!Number.isFinite(at) || at > now || (retained && (!companyId || !input.verifyRecipient))) return denied
++  if (input.verifyRecipient && !input.environment) return denied
++  const unassigned = !companyId && !input.mailboxId
++  let identity: CanonicalTenantEdielIdentity | null = null
++  let address: string | null = null
++  try {
++    if (input.mailboxId != null) {
++      address = await inboundMailboxAddress(input.mailboxId, companyId, environment)
++      if (!address) return denied
++    }
++    if (companyId && input.verifyRecipient) {
++      identity = await inboundCertificateIdentity(companyId, environment)
++      if (!identity) return denied
++    }
++  } catch {
++    return denied
+   }
+ 
+-  for (const row of (data ?? []) as CertificateRow[]) {
+-    const rowStatus = clean(row.status)?.toLowerCase() ?? null
+-    if (rowStatus === 'archived' || rowStatus === 'deleted' || rowStatus === 'inactive') {
+-      continue
++  let query = supabaseService.from('ediel_certificates')
++    .select('id,company_id,scope,environment,display_name,subject,issuer,serial_number,fingerprint_sha256,owner_ediel_id,owner_party_id,owner_subaddress,message_family,message_type,usage,purpose,status,encryption_status,certificate_type,is_private_material_available,needs_verification,valid_from,valid_to,p12_secret_reference,p12_secret_ref,p12_password_secret_ref,secret_reference,metadata', { count: 'exact' })
++    .eq('environment', environment).eq('usage', 'inbound_private')
++  if (identity) {
++    query = query.eq('owner_ediel_id', identity.transportEdielId)
++      .or(`and(company_id.eq.${identity.companyId},scope.eq.tenant_owned),and(company_id.is.null,scope.eq.platform_shared)`)
++  } else if (companyId) {
++    query = query.eq('company_id', companyId).eq('scope', 'tenant_owned')
++  } else {
++    query = query.is('company_id', null).eq('scope', 'platform_shared')
++  }
++  const { data, error, count } = await query.limit(1000)
++  if (error || !data || (input.verifyRecipient && count !== data.length)) return denied
++
++  for (const row of data as CertificateRow[]) {
++    const shared = row.company_id === null && row.scope === 'platform_shared'
++    if (shared && companyId && !identity) continue
++    if (!shared && (!companyId || row.company_id !== companyId)) continue
++    if (row.usage !== 'inbound_private' || (row.environment != null && row.environment !== environment)) continue
++    if (identity && (row.owner_ediel_id !== identity.transportEdielId ||
++      (row.owner_party_id != null && row.owner_party_id !== identity.transportActorId))) continue
++    if (!unassigned && row.environment != null) {
++      if ((!shared && row.scope !== 'tenant_owned') || !usableRow(row, at, retained)) continue
++    } else {
++      // Unassigned transport intake retains old, expired keys for legacy
++      // originals. It has no company and cannot select a tenant key.
++      const legacyStatus = unassigned ? [...currentStatuses, 'expired'] : currentStatuses
++      if (!legacyStatus.includes(String(row.status)) || row.encryption_status === 'revoked' ||
++        row.needs_verification || row.purpose === 'signing' ||
++        [metadata(row).crlStatus, metadata(row).crl_status].some(value => upper(value) === 'REVOKED')) continue
+     }
+-
+     const storedSerial = upper(row.serial_number)
+-    if (input.recipientSerials?.length && storedSerial
+-      && !input.recipientSerials.some((serial) => normalizeSerial(serial) === normalizeSerial(storedSerial))) continue
+-
++    const addressed = (serial: string) => !input.recipientSerials ||
++      input.recipientSerials.some(value => normalizeSerial(value) === normalizeSerial(serial))
++    if (storedSerial && !addressed(storedSerial)) continue
+     const ref = rowP12SecretReference(row) ?? clean(row.secret_reference)
+-    const p12Base64 = resolveSecretReference(ref)
+-    const password =
+-      resolveSecretReference(rowPasswordSecretReference(row)) ??
+-      process.env.EDIEL_SMIME_P12_PASSWORD ??
+-      process.env.EDIEL_SMIME_PRIVATE_KEY_PASSWORD ??
+-      null
+-    const p12Bytes = maybeBase64ToBuffer(p12Base64)
+-
+-    if (!p12Bytes || !password) {
+-      warnings.push(
+-        `Privat certifikat ${clean(row.id) ?? clean(row.display_name) ?? 'utan id'} saknar läsbar P12-env eller lösenord. Använd p12_secret_reference=env:VAR och passwordSecretReference=env:VAR i metadata.`,
+-      )
+-      continue
+-    }
+-
++    const p12Bytes = maybeBase64ToBuffer(resolveSecretReference(ref))
++    const password = resolveSecretReference(rowPasswordSecretReference(row))
++    if (!p12Bytes || !password) continue
+     try {
+-      const cacheKey = createHash('sha256').update(JSON.stringify([clean(row.id), clean(row.company_id), ref, upper(row.fingerprint_sha256)]))
++      // Bind all returned profile fields. Reevaluate the live row and authority
++      // before every cache hit, including rotation and revocation.
++      const cacheKey = createHash('sha256').update(JSON.stringify([row, ref]))
+         .update(p12Bytes).update(password, 'utf8').digest('hex')
+-      profiles.push(cachedProfile(cacheKey, () => profileFromP12({
+-        p12Bytes,
+-        password,
+-        row,
+-        source: 'database_secret_reference',
+-        sourceReference: ref,
+-      })))
+-    } catch (error) {
+-      warnings.push(formatErrorMessage(error, `Privat certifikat ${clean(row.id) ?? ''} kunde inte läsas.`))
++      const profile = cachedProfile(cacheKey, () => profileFromP12({
++        p12Bytes, password, row, source: 'database_secret_reference', sourceReference: ref,
++      }))
++      if (!profile.serialNumber || !addressed(profile.serialNumber) ||
++          (storedSerial && normalizeSerial(profile.serialNumber) !== normalizeSerial(storedSerial)) ||
++          (row.fingerprint_sha256 && upper(row.fingerprint_sha256) !== profile.fingerprintSha256)) continue
++      const { notBefore, notAfter } = profile.certificate.validity
++      if (notBefore.getTime() > at || (!unassigned && notAfter.getTime() <= at)) continue
++      if (input.verifyRecipient && !unassigned) {
++        const usage = profile.certificate.getExtension('keyUsage') as { keyEncipherment?: boolean } | undefined
++        if (!usage?.keyEncipherment) continue
++        const leaf = new X509Certificate(forge.pki.certificateToPem(profile.certificate))
++        if (leaf.ca || (address && !leaf.checkEmail(address, { subject: 'always' }))) continue
++      }
++      profiles.push(profile)
++    } catch {
++      warnings.push('Privat S/MIME-certifikat kunde inte läsas.')
+     }
+   }
+-
+-  const fallback = envFallbackProfile(input.environment)
+-  const fallbackMatchesTenant = !input.companyId || fallback?.companyId === input.companyId
+-  if (fallback && fallbackMatchesTenant && !profiles.some((profile) => profile.fingerprintSha256 === fallback.fingerprintSha256)) {
+-    profiles.push(fallback)
+-  } else if (fallback && input.companyId && !fallbackMatchesTenant) {
+-    warnings.push('Env-fallback för S/MIME ignorerades eftersom EDIEL_SMIME_CERT_COMPANY_ID inte matchar aktuell tenant.')
+-  }
+-
+-  return { profiles, warnings }
++  return { profiles, warnings, identity }
+ }
+diff --git a/lib/ediel/verifiedGridOwnerRoutes.ts b/lib/ediel/verifiedGridOwnerRoutes.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d24a8ce67632dbc598b5929dd937da0ccb2bc1b7
+--- /dev/null
++++ b/lib/ediel/verifiedGridOwnerRoutes.ts
+@@ -0,0 +1,137 @@
++import 'server-only'
++import { z } from 'zod'
++import { supabaseService } from '@/lib/supabase/service'
++import { projectCanonicalAckMode } from './ack/routeAckModeProjection'
++import { currentEdielCapabilityFingerprint } from './capabilityFingerprint'
++import { validateRouteDeclaredApplicationReference } from './core/applicationReferenceResolver'
++import { processActorRole } from './core/marketRole'
++import { assertEdielSmtpReadiness } from './mailReadiness'
++import { routeScopeForProcess } from './routeMatrix'
++import { resolveOutboundRecipientCertificate } from './security/outboundRecipientCertificate'
++
++const hash = z.string().regex(/^[a-f0-9]{64}$/)
++const edielId = z.string().regex(/^\d{5}$/)
++const target = z.object({
++  company: z.uuid(), actor: z.uuid(), owner: z.uuid(), registry: z.uuid(), setting: z.uuid(), approver: z.uuid(),
++  sender: edielId, receiver: edielId, address: z.string().min(1), subaddress: z.string().nullable(),
++  family: z.enum(['PRODAT', 'UTILTS']), role: z.enum(['supplier', 'esco']),
++  application: z.string().nullable(), code: z.string().nullable(), codes: z.array(z.string()).min(1),
++  receiverScopes: z.record(z.uuid(), hash).nullable(), prepared: z.uuid().nullable(), source: hash, live: z.boolean(),
++})
++type Target = z.infer<typeof target>
++type Scope = { actorUserId: string; companyId: string } | { actorUserId: null; companyId: string | null }
++
++function projection(row: Target) {
++  // Bara nya, generiska leverantörsvägar får en uttrycklig Z03-profil.
++  // Ändra aldrig en befintlig kod, eller nätägarens fält 311 för UTILTS.
++  const meter = row.family === 'UTILTS'
++  const firstSwitch = !row.prepared && row.role === 'supplier' && row.codes.includes('Z03')
++  if (!meter && !firstSwitch && row.code === null && row.codes.length !== 1) return null
++  const code = row.code ?? (meter ? 'E73' : firstSwitch ? 'Z03' : row.codes[0])
++  if (!row.codes.includes(code)) return null
++  let application = row.application
++  if (meter) {
++    if (code !== 'E73' || row.subaddress || !row.receiverScopes || Object.keys(row.receiverScopes).length) return null
++  } else {
++    const policy = validateRouteDeclaredApplicationReference({
++      messageFamily: row.family, businessCode: code, routeProfile: { applicationReference: application },
++    })
++    if (!policy.ok) return null
++    application = policy.policyApplicationReference
++  }
++  if (application && processActorRole(application) !== (row.role === 'supplier' ? 'supplier' : 'energy_service_company')) return null
++  const process = { messageFamily: row.family, messageCode: code }
++  const scope = routeScopeForProcess(process)
++  const ack = projectCanonicalAckMode(process)
++  if (!row.live) return { code, projection: { scope, ack, application } }
++  const { from, host, port } = assertEdielSmtpReadiness()
++  return { code, projection: { scope, ack, application, smtp: { from, host, port } } }
++}
++
++async function recipient(row: Target, code: string) {
++  // Använd samma kontroll av mottagare, giltighet, förtroende och
++  // reservcertifikat som vid sändning. Ingen klartextreserv för PRODAT.
++  if (!row.receiverScopes || !Object.keys(row.receiverScopes).length) return null
++  const found = await resolveOutboundRecipientCertificate({
++    companyId: row.company, environment: 'production', certificateEnvironment: 'production',
++    ownEdielId: row.sender, receiverEdielId: row.receiver, receiverSubaddress: row.subaddress, smtpTo: row.address,
++    messageFamily: row.family, businessCode: code, routeProfileId: row.prepared,
++  }).catch(() => null)
++  if (!found?.fingerprintSha256 || !row.receiverScopes[found.id] || found.ownerEdielId !== row.receiver) return null
++  return { id: found.id, fingerprint: found.fingerprintSha256 }
++}
++
++/** En superadmin kan förbereda sitt bolag. Bakgrundsjobbet får bara öppna
++ * vägar i drift. Databasen låser och omprövar hela originalet per väg. */
++export async function syncVerifiedGridOwnerRoutes(input: Scope & { timeMs?: number }) {
++  const deadline = Date.now() + (input.timeMs ?? 30_000)
++  const base = { p_actor_user_id: input.actorUserId, p_capability_fingerprint: currentEdielCapabilityFingerprint() }
++  const { data, error } = await supabaseService.rpc('ediel_verified_grid_owner_routes_v1', {
++    ...base, p_company_id: input.companyId, p_limit: 100,
++  })
++  if (error) throw error
++  const page = z.object({ targets: z.array(z.unknown()).max(100), total: z.int().nonnegative() }).parse(data)
++  if (page.total < page.targets.length) throw Error('ediel_verified_grid_owner_results_invalid')
++  const candidates = page.targets.map(item => target.safeParse(item).data)
++  const result = { opened: 0, prepared: 0, held: 0, failed: 0, remaining: page.total }
++  for (const [index, row] of candidates.entries()) {
++    if (Date.now() >= deadline) break
++    result.remaining--
++    if (!row || (input.companyId !== null && row.company !== input.companyId) ||
++      row.live !== (input.actorUserId === null) || (input.actorUserId && row.approver !== input.actorUserId)) {
++      result.failed++
++      continue
++    }
++    if (candidates.some(other => other !== row && other?.company === row.company &&
++      other.family === row.family && other.receiver === row.receiver)) {
++      result.held++
++      continue
++    }
++    try {
++      const plan = projection(row)
++      if (!plan) { result.held++; continue }
++      const cert = row.family === 'PRODAT' ? await recipient(row, plan.code) : null
++      if (row.family === 'PRODAT' && !cert) { result.held++; continue }
++      const checked = await supabaseService.rpc('ediel_open_verified_grid_owner_route_v1', {
++        ...base, p_company_id: row.company, p_candidate: page.targets[index], p_projection: plan.projection,
++        p_certificate_id: cert?.id ?? null, p_certificate_fingerprint: cert?.fingerprint ?? null,
++      })
++      const expected = row.live ? 'opened' : 'prepared'
++      if (checked.error) result.failed++
++      else if (checked.data?.status === 'held') result.held++
++      else if (checked.data?.status === expected && checked.data.companyId === row.company &&
++        z.uuid().safeParse(checked.data.routeProfileId).success) result[expected]++
++      else result.failed++
++    } catch {
++      // Ett fel hos en motpart ska inte hindra nästa bolag. Lämna aldrig
++      // certifikat, adresser eller kandidatens intyg i jobbets svar.
++      result.failed++
++    }
++  }
++  return result
++}
++
++type ReadinessStep = { ok: boolean; run_id?: string }
++type ReadinessChecks = {
++  ok: boolean
++  blankSubaddresses: { ok: boolean }
++  backfill: ReadinessStep
++  certificates: ReadinessStep & { external_certificate_lookup: { failed: number } }
++  routeProfiles: { errors: unknown[] }
++  autoSend: ReadinessStep
++}
++
++/** Sista steget i full körning. En spärrad profil är ett beslut för just den
++ * vägen. Fel i själva kontrollen gör däremot att hela körningen får vänta. */
++export async function finishVerifiedGridOwnerReadiness<T extends ReadinessChecks>(checks: T) {
++  const complete = [checks.backfill, checks.certificates, checks.autoSend]
++    .every(step => step.ok === true && z.uuid().safeParse(step.run_id).success)
++  if (!complete || checks.ok !== true || checks.blankSubaddresses.ok !== true ||
++    checks.certificates.external_certificate_lookup.failed !== 0 || checks.routeProfiles.errors.length !== 0) {
++    return { ...checks, ok: false, approvals: null, gridOwnerRoutes: null }
++  }
++  const { retryPendingProductionApprovals } = await import('./productionAttestation')
++  const approvals = await retryPendingProductionApprovals({ timeMs: 30_000 })
++  const gridOwnerRoutes = await syncVerifiedGridOwnerRoutes({ companyId: null, actorUserId: null })
++  return { ...checks, ok: approvals.failed === 0 && gridOwnerRoutes.failed === 0, approvals, gridOwnerRoutes }
++}
+diff --git a/lib/inbound-mail/retainedSmimeRecovery.ts b/lib/inbound-mail/retainedSmimeRecovery.ts
+index 941c4a079c47b05a5430a7c517db86f1ba9ef6f5..24a0bc5671921e1ffd7e731584a05571d5c18ac1 100644
+--- a/lib/inbound-mail/retainedSmimeRecovery.ts
++++ b/lib/inbound-mail/retainedSmimeRecovery.ts
+@@ -111,7 +111,12 @@ export async function recoverRetainedSmimeAck(input: {
+ 
+   let receipt = await project(null, null)
+   if (receipt.status === 'needs_recovery') {
+-    const smime = await unpackInboundSmimeIfNeeded({ rawEmail: source, environment: row.environment, companyId: row.company_id })
++    // The failed intake receipt and immutable original have been checked above.
++    // Only the certificate's validity window may use this original IMAP time.
++    if (typeof row.received_at !== 'string' || typeof row.mailbox_id !== 'string') return null
++    const retained = { rawEmail: source, environment: row.environment, companyId: row.company_id,
++      mailboxId: row.mailbox_id, retainedReceivedAt: row.received_at }
++    const smime = await unpackInboundSmimeIfNeeded(retained)
+     if (smime.securityStatus !== 'decrypted' || !smime.decryptedText || smime.matchedCompanyId !== row.company_id ||
+         !smime.matchedCertificateId || smime.encryptedPayloadRef !== failure.encrypted_payload_ref ||
+         !parseOriginalAck(smime.decryptedText)) return null
+diff --git a/supabase/migrations/20270120679093_platform_recipient_trust.sql b/supabase/migrations/20270120679093_platform_recipient_trust.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..37e4b6b552bcbf0e04e04997d325ce3115393093
+--- /dev/null
++++ b/supabase/migrations/20270120679093_platform_recipient_trust.sql
+@@ -0,0 +1,74 @@
++-- Read-only review of public shared recipients. Sharing a certificate never
++-- publishes a trust edition or grants the right to use another company's CA.
++BEGIN;
++
++CREATE FUNCTION gridex_certificate_trust.platform_recipient_trust_v1(p_actor_user_id uuid, p_company_id uuid)
++RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
++BEGIN
++ IF public.canonical_actor_is_platform_admin(p_actor_user_id) IS NOT TRUE
++    OR gridex_certificate_trust.actor_authorized_v2(p_actor_user_id,p_company_id) IS NOT TRUE THEN
++  RAISE EXCEPTION 'ediel_platform_recipient_trust_not_authorized' USING ERRCODE = '42501';
++ END IF;
++
++ RETURN (
++  SELECT coalesce(jsonb_agg(jsonb_build_object(
++   'id', c.id, 'environment', c.environment, 'owner_ediel_id', c.owner_ediel_id,
++   'owner_subaddress', c.owner_subaddress, 'message_family', c.message_family, 'message_type', c.message_type,
++   'status', c.status, 'encryption_status', c.encryption_status, 'needs_verification', c.needs_verification,
++   -- Only the public PEM block is passed to the server for X.509 date and mailbox checks.
++   'pem', substring(c.public_certificate_pem FROM '-----BEGIN CERTIFICATE-----[[:space:]A-Za-z0-9+/=]+-----END CERTIFICATE-----'),
++   'metadata', (
++    SELECT coalesce(jsonb_object_agg(k, CASE WHEN jsonb_typeof(c.metadata->k) = 'string' THEN c.metadata->k
++      ELSE 'false'::jsonb END), '{}'::jsonb)
++    FROM unnest(ARRAY['messageFamily','message_family','messageType','message_type','businessCode','business_code',
++      'ownerEdielId','owner_ediel_id','ownerSubaddress','owner_subaddress','lookupMail','lookup_mail','crlStatus','crl_status']) k
++    WHERE c.metadata->k IS NOT NULL AND c.metadata->k <> 'null'::jsonb
++   ),
++   'registered', (
++    SELECT count(*) = 1 AND bool_and(a.recipient_fingerprints ? gridex_certificate_trust.certificate_fingerprint_v1(c))
++    FROM gridex_certificate_trust.authority_versions a
++    WHERE a.company_id = p_company_id AND a.environment = c.environment AND a.receiver_ediel_id = c.owner_ediel_id
++      AND a.valid_from <= now() AND now() < a.valid_to
++   )
++  ) ORDER BY c.owner_ediel_id, c.environment, c.owner_subaddress, c.id), '[]'::jsonb)
++  FROM public.ediel_certificates c
++  WHERE c.company_id IS NULL AND c.scope = 'platform_shared'
++    AND c.usage = 'outbound_recipient' AND c.purpose IN ('encryption','both')
++    AND c.environment IN ('test','production') AND nullif(btrim(c.owner_ediel_id),'') IS NOT NULL
++    AND c.status NOT IN ('archived','deleted') AND c.secret_reference LIKE 'public://%'
++    AND NOT c.has_private_material AND NOT c.is_private_material_available
++    AND c.p12_secret_reference IS NULL AND c.p12_secret_ref IS NULL AND c.p12_password_secret_ref IS NULL
++    AND c.private_key_secret_reference IS NULL AND c.private_key_secret_ref IS NULL
++    AND jsonb_typeof(c.metadata) = 'object'
++    AND NOT EXISTS (
++     SELECT FROM unnest(ARRAY['hasPrivateMaterial','has_private_material','isPrivateMaterialAvailable',
++       'is_private_material_available','privateMaterialStoredAsSecretReferenceOnly']) k
++     WHERE c.metadata->k NOT IN ('false'::jsonb,'null'::jsonb)
++    )
++    AND NOT EXISTS (
++     SELECT FROM unnest(ARRAY['p12SecretReference','p12SecretRef','p12PasswordSecretRef','privateKeySecretReference',
++       'privateKeySecretRef','p12_secret_reference','p12_secret_ref','p12_password_secret_ref',
++       'private_key_secret_reference','private_key_secret_ref']) k
++     WHERE c.metadata->>k IS NOT NULL
++    )
++    AND (c.metadata->>'secretReference' IS NULL OR c.metadata->>'secretReference' LIKE 'public://%')
++    AND (c.metadata->>'secret_reference' IS NULL OR c.metadata->>'secret_reference' LIKE 'public://%')
++    AND octet_length(c.public_certificate_pem) BETWEEN 1 AND 1048576
++    AND c.public_certificate_pem !~ 'PRIVATE KEY|BEGIN PKCS'
++ );
++END $$;
++
++CREATE FUNCTION public.gridex_ediel_platform_recipient_trust_v1(p_actor_user_id uuid, p_company_id uuid)
++RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = pg_catalog AS $$
++BEGIN
++ IF current_user <> 'service_role' THEN
++  RAISE EXCEPTION 'ediel_certificate_trust_service_required' USING ERRCODE = '42501';
++ END IF;
++ RETURN gridex_certificate_trust.platform_recipient_trust_v1(p_actor_user_id,p_company_id);
++END $$;
++
++REVOKE ALL ON FUNCTION gridex_certificate_trust.platform_recipient_trust_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role,gridex_ediel_certificate_authority_owner;
++REVOKE ALL ON FUNCTION public.gridex_ediel_platform_recipient_trust_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role,gridex_ediel_certificate_authority_owner;
++GRANT EXECUTE ON FUNCTION gridex_certificate_trust.platform_recipient_trust_v1(uuid,uuid) TO service_role;
++GRANT EXECUTE ON FUNCTION public.gridex_ediel_platform_recipient_trust_v1(uuid,uuid) TO service_role;
++COMMIT;

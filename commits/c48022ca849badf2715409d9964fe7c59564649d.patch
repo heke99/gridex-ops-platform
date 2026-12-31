@@ -1,0 +1,64 @@
+diff --git a/__tests__/r4456-production-route-opening.test.ts b/__tests__/r4456-production-route-opening.test.ts
+index 8a5656513bbdcf80d703a0ddcc9bafba74687875..4b391dcb2b14e3c74ab3a2736decb26ccbb22cfe 100644
+--- a/__tests__/r4456-production-route-opening.test.ts
++++ b/__tests__/r4456-production-route-opening.test.ts
+@@ -54,6 +54,14 @@ const noCertificates = () => seed(db, 'delete from ediel_certificates')
+ const refused = () => io.resolve.mockRejectedValue(new Error('certificate_not_trusted'))
+ 
+ describe('a company with approved tests', () => {
++  it('leaves a prepared PRODAT route unchanged until the recorded approval is completed', async () => {
++    await seed(db, `update ediel_route_profiles set is_production_ready=false,production_mode='shadow',
++      metadata=metadata||'{"preparedForApproval":true}' where id='${PRODAT}'`)
++    const before = await row(PRODAT)
++    expect((await open(GRIDEX)).results.map(item => item.routeProfileId)).not.toContain(PRODAT)
++    expect(await row(PRODAT)).toEqual(before)
++  })
++
+   it('gets its UTILTS and PRODAT routes opened, and nothing is sent', async () => {
+     const outcome = await open(GRIDEX)
+     expect(outcome.remaining).toBe(0); expect(outcome.results.map(result => [result.messageFamily, result.opened, result.reasons])).toEqual([['UTILTS', true, []], ['PRODAT', true, []]])
+diff --git a/lib/ediel/productionAttestation.ts b/lib/ediel/productionAttestation.ts
+index 915feb7095f9a67b8a9407676e92cc3d158601ae..c37690eb4572af3047dc575cbd933d23aa7b7d88 100644
+--- a/lib/ediel/productionAttestation.ts
++++ b/lib/ediel/productionAttestation.ts
+@@ -4,6 +4,7 @@
+ import { getCompanyProductionReadiness, runProductionDryRun, type ProductionReadinessResult } from '@/lib/ediel/productionReadiness'
+ import { ROLE_LABEL, activateCompanyProduction, missingText, readProductionActivationOptions, readProductionState, type ProductionActivationOptions } from '@/lib/ediel/productionActivation'
+ import { openCompanyProductionRoutes } from '@/lib/ediel/productionRouteOpening'
++import { syncVerifiedGridOwnerRoutes } from '@/lib/ediel/verifiedGridOwnerRoutes'
+ import { supabaseService } from '@/lib/supabase/service'
+ 
+ export type AttestedIdentity = {
+@@ -125,8 +126,15 @@ export async function finishProductionApproval(input: {
+   if (state?.state === 'paused') return { status: 'waiting', gaps: [{ text: 'Bolaget är pausat. Avsluta pausen med Återuppta.', href: `/admin/platform/go-live/${companyId}#godkann-bolaget` }] }
+   const live = state?.state === 'live' && Boolean(state.first_live_send_approved_at)
+   // Rutterna öppnas före aktiveringen, för en ändrad rutt spärrar ett bolag i drift.
+-  if (!live) await openCompanyProductionRoutes({ companyId, actorUserId, limit: 50, timeMs: input.routeTimeMs ?? 20_000 })
+-    .catch((error: unknown) => console.error('[production-attestation] routes could not be opened', { companyId, error }))
++  if (!live) {
++    const timeMs = input.routeTimeMs ?? 20_000
++    const deadline = Date.now() + timeMs
++    // Databasen kräver ett väntande v2-intyg från samma superadmin innan en ny väg får förberedas.
++    await syncVerifiedGridOwnerRoutes({ companyId, actorUserId, timeMs: timeMs / 2 })
++      .catch(() => console.error('[production-attestation] grid owner routes could not be prepared', { companyId }))
++    await openCompanyProductionRoutes({ companyId, actorUserId, limit: 50, timeMs: Math.max(0, deadline - Date.now()) })
++      .catch((error: unknown) => console.error('[production-attestation] routes could not be opened', { companyId, error }))
++  }
+   const options = await readProductionActivationOptions(companyId, actorUserId)
+   // Bolaget kan vara i drift för en roll medan den nyvalda rollen saknar något. Det ska synas i svaret.
+   if (live && !options.completionRequired) return { status: 'live', included: null, gaps: approvalGaps({ companyId, selection, heldDigest: options.heldDigest, options, readiness: null }) }
+diff --git a/lib/ediel/productionRouteOpening.ts b/lib/ediel/productionRouteOpening.ts
+index 3cd27c8f5be223081bce429a88f347e88e6a87c1..15857f4164b2957e13990f45c43dbcc72c80fbbd 100644
+--- a/lib/ediel/productionRouteOpening.ts
++++ b/lib/ediel/productionRouteOpening.ts
+@@ -22,7 +22,9 @@ async function closedRoutes(companyId: string): Promise<Row[]> {
+   ])
+   if (quarantined.error) throw quarantined.error
+   if (closed.error) throw closed.error
+-  return [...(quarantined.data ?? []), ...(closed.data ?? [])] as unknown as Row[]
++  const rows = [...(quarantined.data ?? []), ...(closed.data ?? [])] as unknown as Row[]
++  // Only the recorded approval can release a route prepared for a specific actor.
++  return rows.filter(row => !(row.metadata && typeof row.metadata === 'object' && 'preparedForApproval' in row.metadata))
+ }
+ 
+ /** The database verifies the registry and the company. Only other recipients use a certificate for UTILTS. */

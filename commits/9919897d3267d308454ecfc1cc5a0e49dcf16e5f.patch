@@ -1,0 +1,233 @@
+diff --git a/__tests__/go-live-read-panels.test.ts b/__tests__/go-live-read-panels.test.ts
+index 1a8ccdbdc6e689891fcfed60a4140cede4b1c806..f14b8d0fd110c2f3a9f101733d7c2c2bca481796 100644
+--- a/__tests__/go-live-read-panels.test.ts
++++ b/__tests__/go-live-read-panels.test.ts
+@@ -5,14 +5,17 @@ import platform from '@/app/admin/platform/go-live/page'
+ import actors from '@/app/admin/platform/actor-testing/page'
+ import whiteLabel from '@/app/admin/whitelabel/go-live/page'
+ import tenantActors from '@/app/admin/whitelabel/actor-testing/page'
++import goLive from '@/app/admin/platform/go-live/[companyId]/page'
+ import wizard from '@/app/admin/platform/go-live/[companyId]/route-wizard/page'
+ 
+ const db = vi.hoisted(() => ({
+   guard: vi.fn(), grants: vi.fn(), actors: vi.fn(), setup: vi.fn(), overview: vi.fn(),
+-  company: vi.fn(), runs: vi.fn(),
++  company: vi.fn(), runs: vi.fn(), profile: vi.fn(), decision: vi.fn(),
+ }))
+ vi.mock('@/lib/admin/guards', () => ({ requireAdminPageAccess: db.guard, requirePlatformAdminAccess: db.guard }))
+-vi.mock('@/lib/ediel/actorTesting', () => ({
++vi.mock('@/lib/ediel/productionReadiness', () => ({ getCompanyProductionReadiness: db.decision }))
++vi.mock('@/lib/ediel/actorTesting', async importOriginal => ({
++  ...await importOriginal<typeof import('@/lib/ediel/actorTesting')>(),
+   listWhiteLabelPlatformIdsForUser: db.grants, listActorTestingSummaries: db.actors,
+ }))
+ vi.mock('@/lib/ediel/platformGoLive', () => ({
+@@ -20,6 +23,7 @@ vi.mock('@/lib/ediel/platformGoLive', () => ({
+ }))
+ vi.mock('@/lib/supabase/service', () => ({
+   supabaseService: { from: (name: string) => {
++    if (db.profile.getMockImplementation()) return db.profile(name)
+     if (name !== 'companies' && name !== 'production_route_wizard_runs') throw new Error('unexpected_table')
+     return {
+       select: () => ({ eq: (key: string, value: string) => {
+@@ -134,3 +138,85 @@ it('propagerar nekat mandat även efter sidans första behörighetskontroll', as
+   db.overview.mockRejectedValueOnce(denial)
+   await expect(platform()).rejects.toEqual(denial)
+ })
++
++// Använd den riktiga sammanställningen med avgränsade svar för dess enskilda läsningar.
++const companyPage = async () => {
++  return renderToStaticMarkup(await goLive({ params: Promise.resolve({ companyId: 'a' }) }))
++}
++const unavailable = { status: 500, error: { message: 'internal_query_detail' } }
++const denied = { status: 403, error: { message: 'internal_denial' } }
++function failRouteRead(test: unknown, production?: unknown, deep = false) {
++  db.profile.mockImplementation((table: string) => {
++    const filters = new Map<string, string>()
++    let head = false
++    const result = async () => {
++      if (table === 'companies') {
++        expect(filters.get('id')).toBe('a')
++        return db.company()
++      }
++      expect(filters.get('company_id')).toBe('a')
++      if (table === 'ediel_route_profiles' && head !== deep) {
++        if (filters.get('environment') === 'test') return test
++        if (production) {
++          await new Promise(resolve => setTimeout(resolve, 5))
++          return production
++        }
++      }
++      return { data: [], count: 0, error: null }
++    }
++    const query = {
++      select(_: string, opts?: { head?: boolean }) { head = opts?.head === true; return this },
++      eq(key: string, value: string) { filters.set(key, value); return this },
++      in(key: string, values: string[]) { filters.set(key, values.join(',')); return this },
++      order() { return this }, limit() { return this }, maybeSingle: result,
++      then(resolve: (value: unknown) => void, reject: (error: unknown) => void) { return result().then(resolve, reject) },
++    }
++    return query
++  })
++}
++
++it.each([unavailable, { status: 500, error: null, count: 0 }])('visar endast verifierad bolagsidentitet vid misslyckad räkning av testrutter %j', async response => {
++  failRouteRead(response)
++  const html = await companyPage()
++  expect(html).toContain('Bolag-a')
++  expect(html).toContain('Aktörstesterna kunde inte läsas')
++  expect(html).toContain('Bolaget kan inte godkännas.')
++  expect(html).toContain('/admin/companies/a')
++  expect(html).not.toMatch(/<form|<button|internal_query_detail|>0<|Godkänn|Provkör/)
++  expect(db.decision).not.toHaveBeenCalled()
++  expect(db.setup).not.toHaveBeenCalled()
++})
++
++it('avbryter vid nekad åtkomst till testrutternas antal även utan felkod', async () => {
++  failRouteRead(denied)
++  await expect(companyPage()).rejects.toMatchObject({ status: 403 })
++  expect(db.company).toHaveBeenCalledOnce()
++  expect(db.decision).not.toHaveBeenCalled()
++})
++
++it.each([false, true])('låter ett senare 403 stoppa sidan trots samtidigt 500, detaljläsning %s', async deep => {
++  failRouteRead(unavailable, denied, deep)
++  await expect(companyPage()).rejects.toMatchObject({ status: 403 })
++  expect(db.company).toHaveBeenCalledOnce()
++  expect(db.decision).not.toHaveBeenCalled()
++})
++
++it('visar ingen bolagsinformation när identiteten inte kan bekräftas efter ruttsvaret', async () => {
++  failRouteRead(unavailable)
++  db.company.mockResolvedValueOnce({ data: { id: 'a', name: 'Bolag-a' } }).mockResolvedValueOnce(unavailable)
++  const html = await companyPage()
++  expect(html).toContain('Aktörstesterna kunde inte läsas')
++  expect(html).toContain('Bolaget kan inte godkännas.')
++  expect(html).not.toMatch(/Bolag-a|internal_query_detail|<form|<button|\/admin\/companies\//)
++  expect(db.decision).not.toHaveBeenCalled()
++})
++
++it('avbryter vid annan identitet eller nekad behörighet vid omläsning', async () => {
++  failRouteRead(unavailable)
++  const own = { data: { id: 'a', name: 'Bolag-a' } }
++  db.company.mockResolvedValueOnce(own).mockResolvedValueOnce({ data: { id: 'b', name: 'Bolag-b' } })
++  await expect(companyPage()).rejects.toThrow('actor_company_scope_mismatch')
++  db.company.mockResolvedValueOnce(own).mockResolvedValueOnce(denied)
++  await expect(companyPage()).rejects.toMatchObject({ status: 403 })
++  expect(db.decision).not.toHaveBeenCalled()
++})
+diff --git a/app/admin/platform/go-live/[companyId]/page.tsx b/app/admin/platform/go-live/[companyId]/page.tsx
+index f0078e74e5da1edb68d5f346770a8cb3de090bad..1502a6467f19872114a7cb8e17260410c8d52b0e 100644
+--- a/app/admin/platform/go-live/[companyId]/page.tsx
++++ b/app/admin/platform/go-live/[companyId]/page.tsx
+@@ -1,4 +1,5 @@
+ import { throwIfPanelAccessError } from "@/lib/read-models/panelAccess";
++import { supabaseService } from "@/lib/supabase/service";
+ import Link from "next/link";
+ import AdminHeader from "@/components/admin/AdminHeader";
+ import { requirePlatformAdminAccess } from "@/lib/admin/guards";
+@@ -44,7 +45,6 @@ type SafeLoad<T> =
+ function loadErrorCode(error: unknown): string {
+   const value = error as { code?: unknown; message?: unknown } | null;
+   if (typeof value?.code === "string" && value.code.trim()) return value.code;
+-  if (typeof value?.message === "string" && value.message.trim()) return value.message;
+   return "go_live_load_failed";
+ }
+ 
+@@ -98,7 +98,29 @@ export default async function PlatformGoLiveCompanyPage({
+   const admin = await requirePlatformAdminAccess();
+   const { companyId } = await params;
+   const notice = searchParams ? await searchParams : {};
+-  const summary = await getActorTestingSummary(companyId, { strict: true });
++  const actorLoad = await safeLoad("actor testing", () => getActorTestingSummary(companyId, { strict: true }));
++  if (!actorLoad.ok) {
++    // Läs endast identiteten för avbrottsrutan. Ingen del av beslutsunderlaget är komplett.
++    const identity = await safeLoad("company identity", async () => {
++      const result = await supabaseService.from("companies").select("id,name").eq("id", companyId).maybeSingle();
++      throwIfPanelAccessError(result);
++      if (result.data && result.data.id !== companyId) throw new Error("actor_company_scope_mismatch");
++      if (result.error || result.status >= 400) throw new Error("company_identity_unavailable");
++      return result.data;
++    });
++    const name = identity.ok ? identity.data?.name?.trim() : null;
++    return (
++      <main className="space-y-4 p-8">
++        {name ? <Link prefetch={false} href={`/admin/companies/${companyId}`} className="font-bold underline">{name}</Link> : null}
++        <section role="alert" className="rounded-3xl border border-red-200 bg-red-50 p-6 text-red-950">
++          <h1 className="text-lg font-black">Aktörstesterna kunde inte läsas</h1>
++          <p>Bolaget kan inte godkännas. Ladda om sidan för att försöka igen.</p>
++        </section>
++      </main>
++    );
++  }
++  const summary = actorLoad.data;
++  if (summary && summary.company.id !== companyId) throw new Error("actor_company_scope_mismatch");
+ 
+   if (!summary) {
+     return <div className="p-8">Bolaget hittades inte.</div>;
+diff --git a/lib/ediel/actorTesting.ts b/lib/ediel/actorTesting.ts
+index 7ebed3ec469254f4b0d7a75f2997f48deb1c59e7..614bb339d6cff7715e12e98ec3bb0257b689487f 100644
+--- a/lib/ediel/actorTesting.ts
++++ b/lib/ediel/actorTesting.ts
+@@ -360,6 +360,25 @@ function latestDate(values: Array<string | null | undefined>): string | null {
+ 
+ type ActorReadOptions = { strict?: boolean }
+ 
++function checkActorResponse(response: unknown) {
++  throwIfPanelAccessError(response)
++  const { status, error } = (response ?? {}) as { status?: number; error?: unknown }
++  if (!error && typeof status === 'number' && (status < 200 || status >= 300)) throw new Error('actor_summary_read_failed')
++}
++
++// Ett snabbt läsfel får inte dölja ett behörighetsstopp från en annan parallell läsning.
++async function readActorSources<T>(strict: boolean, reads: Promise<T>[]): Promise<T[]> {
++  if (!strict) return Promise.all(reads)
++  const results = await Promise.allSettled(reads)
++  for (const result of results) {
++    if (result.status === 'rejected') throwIfPanelAccessError(result.reason)
++  }
++  return results.map(result => {
++    if (result.status === 'rejected') throw result.reason
++    return result.value
++  })
++}
++
+ // Overview and approval views must distinguish zero from an unreadable source.
+ // Older callers retain their existing handling of optional schema.
+ async function safeCount(table: string, filters: Array<{ column: string; value: string | boolean | string[]; op?: 'eq' | 'in' }> = [], strict = false): Promise<number> {
+@@ -371,7 +390,7 @@ async function safeCount(table: string, filters: Array<{ column: string; value:
+       else query = builder.eq(filter.column, Array.isArray(filter.value) ? filter.value.join(',') : filter.value)
+     }
+     const response = await query
+-    if (strict) throwIfPanelAccessError(response)
++    if (strict) checkActorResponse(response)
+     const { count, error } = response as { count: number | null; error: unknown }
+     if (error) throw error
+     if (count == null || !Number.isSafeInteger(count) || count < 0) {
+@@ -471,7 +490,7 @@ async function listRouteProfilesForCompany(companyId: string, environment: 'test
+       .eq('environment', environment)
+       .order('updated_at', { ascending: false })
+ 
+-    if (strict) throwIfPanelAccessError(response)
++    if (strict) checkActorResponse(response)
+     const { data, error } = response
+     if (strict && error) throw error
+     if (strict && !Array.isArray(data)) throw new Error('actor_summary_read_failed')
+@@ -555,7 +574,7 @@ function normalizeToken(value: string | null | undefined): string {
+ 
+ async function getDeepRouteValidationIssues(company: ActorTestingCompanyRow, strict = false): Promise<string[]> {
+   const issues: string[] = []
+-  const [testProfiles, productionProfiles] = await Promise.all([
++  const [testProfiles, productionProfiles] = await readActorSources(strict, [
+     listRouteProfilesForCompany(company.id, 'test', strict),
+     listRouteProfilesForCompany(company.id, 'production', strict),
+   ])
+@@ -695,7 +714,7 @@ async function buildSummary(company: ActorTestingCompanyRow, results: ActorTestR
+   const hasRunning = REQUIRED_TEST_CASES.some((testCase) => normalizeStatus(resultsByKey.get(testCase.key)?.status) === 'running')
+   const latestRunAt = latestDate(results.map((result) => result.latest_run_at ?? result.updated_at ?? result.created_at))
+ 
+-  const [actorProfiles, productionActorProfiles, testRoutes, productionRoutes] = await Promise.all([
++  const [actorProfiles, productionActorProfiles, testRoutes, productionRoutes] = await readActorSources(strict, [
+     countActiveActorProfiles(companyForSummary.id, undefined, strict),
+     countActiveActorProfiles(companyForSummary.id, 'production', strict),
+     countEnabledRoutes(companyForSummary.id, 'test', strict),

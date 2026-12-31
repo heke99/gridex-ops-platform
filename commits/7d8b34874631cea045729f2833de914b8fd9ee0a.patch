@@ -1,0 +1,1189 @@
+diff --git a/__tests__/ediel-admin-read-panels.test.ts b/__tests__/ediel-admin-read-panels.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..1193c8bc41f93a4994c4cbcf66a162a87769765a
+--- /dev/null
++++ b/__tests__/ediel-admin-read-panels.test.ts
+@@ -0,0 +1,209 @@
++import { renderToStaticMarkup } from 'react-dom/server'
++import { beforeEach, expect, it, vi } from 'vitest'
++import Actors from '@/app/admin/ediel/actors/page'
++import Routes from '@/app/admin/ediel/routes/page'
++import Readiness from '@/app/admin/ediel/readiness/page'
++import Messages from '@/app/admin/platform/ediel/messages/page'
++import Unresolved from '@/app/admin/ediel/unresolved/page'
++
++const io = vi.hoisted(() => ({
++  guard: vi.fn(), query: vi.fn(), scope: vi.fn(), overview: vi.fn(), tests: vi.fn(),
++  responses: vi.fn(), source: vi.fn(), dashboard: vi.fn(), alarm: vi.fn(), write: vi.fn(),
++}))
++vi.mock('server-only', () => ({}))
++vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
++vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: io.guard, isPlatformAdminContext: () => true }))
++vi.mock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: io.scope }))
++vi.mock('@/lib/ediel/operations/manualResponses', () => ({ listManualResponses: io.responses }))
++vi.mock('@/lib/ediel/operations/stuckE66', () => ({ listStuckE66: async () => [], countOldE66Replies: async () => 0, stuckE66Notice: () => null }))
++vi.mock('@/lib/ediel/operations/automationDashboard', () => ({ getEdielAutomationDashboard: io.dashboard }))
++vi.mock('@/lib/ediel/operations/alarmMail', () => ({ readAlarmMailStatus: io.alarm }))
++vi.mock('@/lib/ediel/operations/unattributedNotices', () => ({
++  listUnattributedNotices: async () => [], listUnattributedCases: async () => ({ items: [], total: 0 }),
++}))
++vi.mock('@/lib/ediel/ack/heldPackagingContrl', () => ({ listHeldPackagingContrls: async () => [], heldPackagingFeedback: () => null }))
++vi.mock('@/app/admin/ediel/unresolved/actions', () => ({ releaseHeldPackagingContrlAction: io.write, resolveWrongRecipientNoticeAction: io.write }))
++vi.mock('@/app/admin/ediel/unresolved/manualActions', () => ({ closeWrongRecipientContrl: io.write }))
++vi.mock('@/app/admin/ediel/unresolved/ManualResponses', () => ({ default: () => null }))
++vi.mock('@/app/admin/ediel/unresolved/StuckE66', () => ({ default: () => null }))
++vi.mock('@/lib/actor-registry/registryMarketSource', () => ({ readRegistryRouteSource: io.source }))
++vi.mock('@/app/admin/ediel/actors/ImportedGridOwners', () => ({ default: () => null }))
++vi.mock('@/app/admin/ediel/actors/actions', () => ({
++  importPlatformActorsAction: io.write, resolvePlatformActorImportIssueAction: io.write,
++  saveEdielPartyRegistryEntryAction: io.write, verifyPlatformActorForCustomerFlowAction: io.write,
++}))
++vi.mock('@/app/admin/ediel/route-readiness/actions', () => ({ verifyActorRouteForManualSendAction: io.write }))
++vi.mock('@/app/admin/ediel/readiness/actions', () => ({ saveAgtReadinessAction: io.write, runEdielClockHealthCheckAction: io.write }))
++vi.mock('@/app/admin/ediel/readiness/newBusinessActions', () => ({
++  markTestCompanyAction: io.write, unmarkTestCompanyAction: io.write, setNewBusinessGateAction: io.write,
++  registerPortalStatusAction: io.write, savePortalSystemAction: io.write, approvePortalStatusAction: io.write,
++}))
++vi.mock('@/lib/tenant/edielPortalStatus', () => ({ readNewBusinessOverview: io.overview, readTestCompanies: io.tests }))
++vi.mock('@/lib/supabase/service', () => ({
++  supabaseService: { from(table: string) {
++    const filters = new URLSearchParams()
++    const builder = {
++      select() { return this }, order() { return this }, limit() { return this }, in() { return this }, is() { return this },
++      maybeSingle() { return this },
++      eq(key: string, value: string) { filters.set(key, value); return this },
++      then(resolve: (result: unknown) => void) { resolve(io.query(table, filters)) },
++    }
++    return builder
++  } },
++}))
++
++const actor = '10000000-0000-4000-8000-000000000001'
++const rows: Record<string, unknown[]> = {
++  platform_market_actors: [{ id: actor, name: 'Provaktör' }],
++  platform_actor_routes: [{ id: 'r', actor_id: actor, message_family: 'PRODAT', platform_market_actors: { name: 'Provaktör' } }],
++  platform_actor_roles: [{ actor_id: actor, actor_role: 'grid_owner', is_active: true }],
++  gridex_route_readiness_v: [{ actor_id: actor, actor_role: 'grid_owner', message_family: 'PRODAT', actor_name: 'Provaktör' }],
++  ediel_messages: [{ id: 'm', company_id: actor, message_family: 'UTILTS', application_reference: 'SE-PROVRAD' }],
++  companies: [{ id: actor, name: 'Provbolag' }],
++}
++const fail = new Error('intern-diagnos')
++const params = { searchParams: Promise.resolve({}) }
++const request = { searchParams: Promise.resolve({ requirementActor: actor, requirementFamily: 'PRODAT' }) }
++function unreadable(table: string, mode: 'error' | 'throw' | 'missing' = 'error') {
++  io.query.mockImplementation((name: string) => {
++    if (name !== table) return { data: rows[name] ?? [], error: null }
++    if (mode === 'throw') throw fail
++    if (mode === 'missing') return { data: null, error: null }
++    return { data: rows[name] ?? [], error: fail }
++  })
++}
++beforeEach(() => {
++  vi.clearAllMocks()
++  unreadable('')
++  io.guard.mockResolvedValue({ userId: 'admin' })
++  io.scope.mockResolvedValue({ companyId: null })
++  io.source.mockResolvedValue({ status: 'source_qualified', market: 'EL', actorId: actor, routeId: 'r' })
++  io.overview.mockResolvedValue({ companies: [], mayApprove: true, settings: { enforcementEnabled: true, systems: { PRODAT: {}, UTILTS: {} } } })
++  io.tests.mockResolvedValue({ mayMark: true, marks: [], candidates: [{ companyId: actor, companyName: 'Provbolag' }] })
++  io.alarm.mockResolvedValue({ recipientEmail: 'syntetisk', sendingCompanyId: actor })
++  io.dashboard.mockResolvedValue({ warnings: [], unresolvedItems: [], decisionTraces: [], metrics: { unresolvedOpen: 0, outboxFailed: 2, slaCritical: 1 } })
++})
++
++it('avbryter före alla läsningar när behörighetskontrollen nekar åtkomst', async () => {
++  io.guard.mockRejectedValue(fail)
++  for (const load of [Actors, Routes, Readiness, Messages, Unresolved]) await expect(load(params)).rejects.toBe(fail)
++  for (const fn of [io.query, io.scope, io.overview, io.tests, io.dashboard, io.write]) expect(fn).not.toHaveBeenCalled()
++})
++
++it.each(['error', 'throw', 'missing'] as const)('skiljer olästa testlås från läst tom lista (%s)', async mode => {
++  unreadable('ediel_test_run_locks', mode)
++  const html = renderToStaticMarkup(await Readiness(params))
++  expect(html).toContain('Testlåsen kunde inte läsas')
++  expect(html).toContain('Ingen AGT-readiness registrerad')
++  expect(html).not.toMatch(/Inga aktiva lås|Spara readiness|intern-diagnos/)
++})
++
++it('visar testbolag men hindrar ändringar när uppgifterna för nya affärer saknas', async () => {
++  io.overview.mockRejectedValue(fail)
++  const html = renderToStaticMarkup(await Readiness(params))
++  expect(html).toContain('Inget bolag är markerat som testbolag')
++  expect(html).toContain('Inga aktiva lås')
++  expect(html).not.toMatch(/Markera som testbolag|Slå av spärren|intern-diagnos/)
++})
++
++it('visar läsbar status men tillåter inga beslut utan uppgifter om testbolag', async () => {
++  io.tests.mockRejectedValue(fail)
++  const html = renderToStaticMarkup(await Readiness(params))
++  expect(html).toContain('Spärren är på.')
++  expect(html).not.toMatch(/Slå av spärren|Registrera portalens status|Godkänn beviset|Spara PRODAT/)
++})
++
++it('bevarar bolagsfiltret och visar meddelanden när bolagslistan faller', async () => {
++  unreadable('companies')
++  const html = renderToStaticMarkup(await Messages({ searchParams: Promise.resolve({ companyId: actor }) }))
++  expect(html).toContain('SE-PROVRAD')
++  expect(html).toContain('Bolagslistan kunde inte läsas')
++  expect(html).toContain('value="' + actor + '"')
++  expect(html).not.toMatch(/Provbolag|intern-diagnos/)
++  expect(io.query.mock.calls.find(([name]) => name === 'ediel_messages')?.[1].get('company_id')).toBe(actor)
++})
++
++it('visar inte tom meddelandelista vid fel med data', async () => {
++  unreadable('ediel_messages')
++  const html = renderToStaticMarkup(await Messages(params))
++  expect(html).toContain('Meddelandena kunde inte läsas')
++  expect(html).toContain('Provbolag')
++  expect(html).not.toMatch(/Inga meddelanden|SE-PROVRAD|intern-diagnos/)
++})
++
++it.each(['platform_actor_roles', 'platform_actor_import_issues', 'gridex_route_readiness_v'])('stoppar ruttbeslut vid fel i %s', async table => {
++  unreadable(table)
++  const html = renderToStaticMarkup(await Routes(request))
++  expect(html).toContain('Provaktör')
++  expect(html).toContain('kunde inte läsas')
++  expect(html).not.toMatch(/Skapa granskning|Verifiera manuell|intern-diagnos/)
++})
++
++it('visar aktören men stoppar verifiering när källmarknaden inte går att läsa', async () => {
++  io.source.mockRejectedValue(fail)
++  const html = renderToStaticMarkup(await Actors(params))
++  expect(html).toContain('Provaktör')
++  expect(html).toContain('Källmarknaden kunde inte läsas')
++  expect(html).not.toMatch(/Verifiera för kundflöde|intern-diagnos/)
++})
++
++it('visar övriga rutor men ingen påhittad tom roll vid läsfel', async () => {
++  unreadable('platform_actor_roles')
++  const html = renderToStaticMarkup(await Actors(params))
++  expect(html).toContain('Provaktör')
++  expect(html).toContain('Rollerna kunde inte läsas')
++  expect(html).not.toMatch(/Roll saknas|Verifiera för kundflöde|intern-diagnos/)
++})
++
++it('behåller hållna utbyten när översikten faller, utan falskt klartecken', async () => {
++  io.dashboard.mockRejectedValue(fail)
++  const html = renderToStaticMarkup(await Unresolved())
++  expect(html).toContain('Inga hållna utbyten')
++  expect(html).toContain('Okänt')
++  expect(html).not.toMatch(/Inga osäkra matchningar|intern-diagnos/)
++})
++
++it('skiljer oläst beslutshistorik från noll beslut och visar larmfel', async () => {
++  const overview = await io.dashboard()
++  io.dashboard.mockResolvedValue({ ...overview, warnings: ['Beslutshistoriken kunde inte läsas.'] })
++  io.alarm.mockRejectedValue(fail)
++  const html = renderToStaticMarkup(await Unresolved())
++  expect(html).toMatch(/Manuella beslut<\/p><p[^>]*>Okänt/)
++  expect(html).toContain('Larmuppgifterna kunde inte läsas')
++  expect(html).not.toContain('intern-diagnos')
++})
++
++it('stoppar helt om bolagsurvalet inte går att kontrollera', async () => {
++  io.scope.mockRejectedValue(fail)
++  await expect(Unresolved()).rejects.toBe(fail)
++  expect(io.dashboard).not.toHaveBeenCalled()
++  expect(io.write).not.toHaveBeenCalled()
++})
++
++it('stoppar hela sidan vid en sen nekad behörighetskontroll men isolerar läsfel i svarsrutan', async () => {
++  io.guard.mockResolvedValue({ userId: 'admin', companyId: actor })
++  io.scope.mockResolvedValue({ companyId: actor })
++  io.responses.mockRejectedValueOnce(fail)
++  await expect(Unresolved()).rejects.toBe(fail)
++  io.responses.mockRejectedValueOnce(new Error('Uppgifterna är inte tillgängliga.'))
++  expect(renderToStaticMarkup(await Unresolved())).toContain('Inga hållna utbyten')
++})
++
++it('visar beslut med fullständigt underlag utan att själv spara eller skicka', async () => {
++  const html = renderToStaticMarkup(await Readiness(params))
++  expect(html).toContain('Spara readiness')
++  expect(html).toContain('Slå av spärren')
++  expect(html).toContain('Markera som testbolag')
++  expect(renderToStaticMarkup(await Actors(params))).toContain('Verifiera för kundflöde')
++  expect(renderToStaticMarkup(await Routes(request))).toContain('Skapa granskning')
++  expect(io.write).not.toHaveBeenCalled()
++})
++
++it('behandlar ett ofullständigt portalsvar som oläst och lämnar andra rutor synliga', async () => {
++  const overview = await io.overview()
++  io.overview.mockResolvedValue({ ...overview, companies: [{ companyId: actor, current: {}, families: [] }] })
++  const html = renderToStaticMarkup(await Readiness(params))
++  expect(html).toContain('Uppgifterna kunde inte läsas.')
++  expect(html).toContain('Inga aktiva lås')
++  expect(html).not.toMatch(/Godkänn beviset|Slå av spärren/)
++})
+diff --git a/app/admin/ediel/actors/page.tsx b/app/admin/ediel/actors/page.tsx
+index d4b1a0f170d6480a2aa2fa630c7530837f8e0a9d..eb15ce02dff70d26354bdcbdf3681e5ce262909e 100644
+--- a/app/admin/ediel/actors/page.tsx
++++ b/app/admin/ediel/actors/page.tsx
+@@ -1,3 +1,4 @@
++import { readPanel, readRows } from '@/app/admin/ediel/readPanel'
+ import ImportedGridOwners from './ImportedGridOwners'
+ import PreviewConflicts from './PreviewConflicts'
+ import ImportRoleScopeSummary from './ImportRoleScopeSummary'
+@@ -129,44 +130,44 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+   const statusFilter = params.status ?? 'all'
+   const queryFilter = String(params.q ?? '').trim().toLowerCase()
+   const [actorsResult, partiesResult, marketActorsResult, actorRolesResult, actorRoutesResult, importIssuesResult, semanticsResult, importRunsResult, latestXml] = await Promise.all([
+-    supabaseService
++    readRows(() => supabaseService
+     .from('ediel_actor_settings')
+     .select('id, company_id, ediel_id, actor_ediel_id, actor_role, role, environment, is_active, updated_at')
+     .order('updated_at', { ascending: false })
+-      .limit(100),
+-    supabaseService
++      .limit(100)),
++    readRows(() => supabaseService
+       .from('ediel_parties')
+       .select('id, name, ediel_id, roles, status, visible_to_customer_flow, source, updated_at')
+       .order('updated_at', { ascending: false })
+-      .limit(100),
+-    supabaseService
++      .limit(100)),
++    readRows(() => supabaseService
+       .from('platform_market_actors')
+       .select('id,name,org_number,status,source,updated_at')
+       .order('updated_at', { ascending: false })
+-      .limit(500),
+-    supabaseService
++      .limit(500)),
++    readRows(() => supabaseService
+       .from('platform_actor_roles')
+-      .select('actor_id,actor_role,is_active'),
+-    supabaseService
++      .select('actor_id,actor_role,is_active')),
++    readRows(() => supabaseService
+       .from('platform_actor_routes')
+       .select('id,actor_id,message_family,subaddress,communication_address,environment,is_verified,status')
+-      .limit(300),
+-    supabaseService
++      .limit(300)),
++    readRows(() => supabaseService
+       .from('platform_actor_import_issues')
+       .select('id,actor_id,issue_type,severity,status,message,created_at')
+       .order('created_at', { ascending: false })
+-      .limit(50),
+-    supabaseService
++      .limit(50)),
++    readRows(() => supabaseService
+       .from('ediel_message_semantics')
+       .select('message_family,message_code,subtype,business_process,request_type,is_active')
+       .eq('is_active', true)
+-      .limit(100),
+-    supabaseService
++      .limit(100)),
++    readRows(() => supabaseService
+       .from('platform_actor_import_runs')
+       .select('id,source,import_type,status,records_seen,records_upserted,records_failed,metadata,started_at,completed_at')
+       .order('started_at', { ascending: false })
+-      .limit(6),
+-    supabaseService
++      .limit(6)),
++    readPanel(() => supabaseService
+       .from('platform_actor_import_runs')
+       .select('id,source,completed_at')
+       .eq('import_type', 'companies_xml')
+@@ -174,19 +175,26 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+       .in('status', ['completed', 'completed_with_warnings'])
+       .order('completed_at', { ascending: false })
+       .limit(1)
+-      .maybeSingle(),
++      .maybeSingle()),
+   ])
+-  const actors = actorsResult.data ?? []
+-  const parties = partiesResult.error ? [] : partiesResult.data ?? []
+-  const marketActors = marketActorsResult.error ? [] : marketActorsResult.data ?? []
+-  const actorRoles = actorRolesResult.error ? [] : actorRolesResult.data ?? []
+-  const actorRoutes = actorRoutesResult.error ? [] : actorRoutesResult.data ?? []
+-  const sourceEntries = await Promise.all(actorRoutes.map(async route => [route.id, await readRegistryRouteSource(route.id)] as const))
++  const actorRoutes = actorRoutesResult ?? []
++  const sourceEntries = await Promise.all(actorRoutes.map(async route => {
++    const source = await readPanel(() => readRegistryRouteSource(route.id))
++    const valid = source && source.routeId === route.id && (source.status === 'held' || source.actorId === route.actor_id)
++    return [route.id, valid ? source : null] as const
++  }))
+   const routeSources = new Map(sourceEntries)
+   const sourceMarket = (routeId: string) => { const source = routeSources.get(routeId); return source?.status === 'source_qualified' ? source.market : null }
+-  const importIssues = importIssuesResult.error ? [] : importIssuesResult.data ?? []
+-  const messageRegler = semanticsResult.error ? [] : semanticsResult.data ?? []
+-  const importRuns = importRunsResult.error ? [] : importRunsResult.data ?? []
++  const unreadableActors = new Set(actorRoutes.filter(route => !routeSources.get(route.id)).map(route => route.actor_id))
++  const sourcesRead = actorRoutesResult !== null && unreadableActors.size === 0
++  const canVerify = !!marketActorsResult && !!partiesResult && !!actorRolesResult && !!actorRoutesResult && !!importIssuesResult
++  const canImport = canVerify && sourcesRead && !!importRunsResult && !!latestXml && !latestXml.error
++  const canFilter = marketActorsResult !== null && (roleFilter === 'all' || !!actorRolesResult)
++    && (!params.market || params.market === 'all' || sourcesRead) && (!queryFilter || !!actorRoutesResult)
++  const parties = partiesResult ?? []
++  const actorRoles = actorRolesResult ?? []
++  const importRuns = importRunsResult ?? []
++  const importIssues = importIssuesResult ?? []
+   const rolesByActor = new Map<string, string[]>()
+   for (const role of actorRoles) {
+     const actorId = String(role.actor_id ?? '')
+@@ -207,7 +215,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+     routesByActor.set(actorId, existing)
+   }
+ 
+-  const filteredMarketActors = marketActors.filter((actor) => {
++  const filteredMarketActors = canFilter ? marketActorsResult.filter((actor) => {
+     const roles = rolesByActor.get(actor.id) ?? []
+     const routeCount = routesByActor.get(actor.id)?.length ?? 0
+     const matchesRole = actorMatchesRoleFilter(roles, roleFilter)
+@@ -216,7 +224,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+       .filter(Boolean)
+       .some((item) => String(item).toLowerCase().includes(queryFilter))
+     return matchesRole && matchesStatus && matchesQuery && (!params.market || params.market === 'all' || routeCount > 0)
+-  })
++  }) : null
+ 
+   const verifiedGridOwners = parties.filter((party) => Array.isArray(party.roles) && party.roles.includes('grid_owner') && party.status === 'verified').length
+   const verifiedSuppliers = parties.filter((party) => Array.isArray(party.roles) && (party.roles.includes('electricity_supplier') || party.roles.includes('supplier')) && party.status === 'verified').length
+@@ -230,21 +238,30 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+     <div className="min-h-screen bg-slate-50">
+       <AdminHeader title="Ediel-aktörsregister" subtitle="Superadmin-register för nätägare, elleverantörer, Ediel-ID, subadresser, SMTP och transportskydd." userEmail={context.email} workspaceName="Plattform" workspaceMode="platform" />
+       <main className="space-y-8 p-8">
++        {partiesResult === null ? <p role="alert">Motparterna kunde inte läsas.</p> : null}
++        {marketActorsResult === null ? <p role="alert">Marknadsaktörerna kunde inte läsas.</p> : null}
++        {actorRolesResult === null ? <p role="alert">Rollerna kunde inte läsas.</p> : null}
++        {actorRoutesResult === null ? <p role="alert">Rutterna kunde inte läsas.</p> :
++          !sourcesRead ? <p role="alert">Källmarknaden kunde inte läsas för alla rutter.</p> : null}
++        {importIssuesResult === null ? <p role="alert">Granskningspunkterna kunde inte läsas.</p> : null}
++        {importRunsResult === null ? <p role="alert">Importhistoriken kunde inte läsas.</p> : null}
++        {semanticsResult === null ? <p role="alert">Reglerna kunde inte läsas.</p> : null}
++        {!canImport ? <p role="alert">Import och beslut som saknar underlag är spärrade. Ladda om sidan.</p> : null}
+ 
+         <section className="grid gap-4 md:grid-cols-3">
+           <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 shadow-sm">
+             <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-700">Verifierade nätägare</p>
+-            <div className="mt-2 text-3xl font-black text-emerald-950">{verifiedGridOwners}</div>
++            <div className="mt-2 text-3xl font-black text-emerald-950">{partiesResult ? verifiedGridOwners : 'Okänt'}</div>
+             <p className="mt-2 text-xs leading-5 text-emerald-900">Globala nätägare som kan visas i kund-/anläggningsflöden.</p>
+           </div>
+           <div className="rounded-3xl border border-blue-200 bg-blue-50 p-5 shadow-sm">
+             <p className="text-xs font-black uppercase tracking-[0.18em] text-blue-700">Verifierade elleverantörer</p>
+-            <div className="mt-2 text-3xl font-black text-blue-950">{verifiedSuppliers}</div>
++            <div className="mt-2 text-3xl font-black text-blue-950">{partiesResult ? verifiedSuppliers : 'Okänt'}</div>
+             <p className="mt-2 text-xs leading-5 text-blue-900">Globala motparter och leverantörer som kan användas i marknadsflöden.</p>
+           </div>
+           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+             <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-600">Dolda portalparter</p>
+-            <div className="mt-2 text-3xl font-black text-slate-950">{hiddenOrTestParties}</div>
++            <div className="mt-2 text-3xl font-black text-slate-950">{partiesResult ? hiddenOrTestParties : 'Okänt'}</div>
+             <p className="mt-2 text-xs leading-5 text-slate-700">Edielportalen och kontrollmotparter ska inte visas i normala kundflöden.</p>
+           </div>
+         </section>
+@@ -258,7 +275,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+                 Denna vy visar det globala registret som används av adressmatchning, route-resolver och kundintaget. Bolagsadmin ska bara kunna välja verifierade aktörer. Superadmin importerar och godkänner Ediel-ID, subadresser, PRODAT-/UTILTS-routes och osäkra matchningar.
+               </p>
+             </div>
+-            <form action={importPlatformActorsAction} encType="multipart/form-data" className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs leading-5 text-slate-700">
++            {canImport ? (<form action={importPlatformActorsAction} encType="multipart/form-data" className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs leading-5 text-slate-700">
+               <div className="font-black text-slate-950">Importera aktörsdata</div>
+               <p className="mt-1">Ladda upp companies.xml (rekommenderas), companies.txt eller kompletterande CSV. Importen lägger nya och ändrade aktörer i granskning. Automatisk sändning är alltid av tills superadmin verifierar aktör och route.</p>
+               <p className="mt-1">Importen tar bara med nätägare, elleverantörer och balansansvariga. Övriga rader visas som ”utanför importens omfattning” och ändrar inget som redan finns i registret.</p>
+@@ -277,18 +294,18 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+                 <button name="importMode" value="apply" className="rounded-xl bg-slate-950 px-3 py-2 text-xs font-bold text-white">Godkänn och importera</button>
+               </div>
+               <p className="mt-2 text-[11px] text-slate-600">Förhandsgranskning uppdaterar inte masterdata. Godkänd import uppdaterar bara säkra fält; verifieringsstatus, auto-sändning och certifikat skyddas och kräver separat verifiering.</p>
+-            </form>
++            </form>) : null}
+           </div>
+           <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-6">
+-            <div className="rounded-3xl border border-slate-200 bg-slate-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-slate-600">Aktörer</p><div className="mt-2 text-2xl font-black text-slate-950">{filteredMarketActors.length}</div><p className="mt-1 text-[11px] text-slate-500">av {marketActors.length} totalt</p></div>
+-            <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-emerald-700">Nätägare</p><div className="mt-2 text-2xl font-black text-emerald-950">{registryGridOwners}</div></div>
+-            <div className="rounded-3xl border border-blue-200 bg-blue-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-blue-700">Elleverantörer</p><div className="mt-2 text-2xl font-black text-blue-950">{registrySuppliers}</div></div>
+-            <div className="rounded-3xl border border-sky-200 bg-sky-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-sky-700">Verifierade routes</p><div className="mt-2 text-2xl font-black text-sky-950">{verifiedRegistryRoutes}</div></div>
+-            <div className="rounded-3xl border border-violet-200 bg-violet-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-violet-700">Regler</p><div className="mt-2 text-2xl font-black text-violet-950">{messageRegler.length}</div></div>
+-            <div className="rounded-3xl border border-red-200 bg-red-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-red-700">Granskningspunkter</p><div className="mt-2 text-2xl font-black text-red-950">{openImportIssues}</div></div>
++            <div className="rounded-3xl border border-slate-200 bg-slate-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-slate-600">Aktörer</p><div className="mt-2 text-2xl font-black text-slate-950">{filteredMarketActors?.length ?? 'Okänt'}</div><p className="mt-1 text-[11px] text-slate-500">{marketActorsResult ? 'av ' + marketActorsResult.length + ' totalt' : null}</p></div>
++            <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-emerald-700">Nätägare</p><div className="mt-2 text-2xl font-black text-emerald-950">{actorRolesResult ? registryGridOwners : 'Okänt'}</div></div>
++            <div className="rounded-3xl border border-blue-200 bg-blue-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-blue-700">Elleverantörer</p><div className="mt-2 text-2xl font-black text-blue-950">{actorRolesResult ? registrySuppliers : 'Okänt'}</div></div>
++            <div className="rounded-3xl border border-sky-200 bg-sky-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-sky-700">Verifierade routes</p><div className="mt-2 text-2xl font-black text-sky-950">{sourcesRead ? verifiedRegistryRoutes : 'Okänt'}</div></div>
++            <div className="rounded-3xl border border-violet-200 bg-violet-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-violet-700">Regler</p><div className="mt-2 text-2xl font-black text-violet-950">{semanticsResult?.length ?? 'Okänt'}</div></div>
++            <div className="rounded-3xl border border-red-200 bg-red-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-red-700">Granskningspunkter</p><div className="mt-2 text-2xl font-black text-red-950">{importIssuesResult ? openImportIssues : 'Okänt'}</div></div>
+           </div>
+-          {latestXml.error ? <p role="alert" className="mt-4 text-sm text-red-800">Den senaste XML-importen kunde inte läsas. Ladda om sidan.</p>
+-            : latestXml.data?.completed_at && <ImportedGridOwners key={latestXml.data.id} uiRunId={latestXml.data.id} filename={latestXml.data.source}
++          {!latestXml || latestXml.error ? <p role="alert" className="mt-4 text-sm text-red-800">Den senaste XML-importen kunde inte läsas. Ladda om sidan.</p>
++            : canImport && latestXml.data?.completed_at && <ImportedGridOwners key={latestXml.data.id} uiRunId={latestXml.data.id} filename={latestXml.data.source}
+               date={new Date(latestXml.data.completed_at).toLocaleString('sv-SE', { timeZone: 'Europe/Stockholm' })} />}
+           {importRuns.length > 0 ? (
+             <div className="mt-6 rounded-2xl border border-sky-200 bg-sky-50 p-4">
+@@ -346,11 +363,11 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+                   <div key={issue.id} className="rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs text-amber-950">
+                     <div className="font-black">{issue.issue_type} · {issue.actor_id ?? 'okänd aktör'}</div>
+                     <div>{issue.message}</div>
+-                    <form action={resolvePlatformActorImportIssueAction} className="mt-2 flex flex-wrap gap-2">
++                    {canImport ? (<form action={resolvePlatformActorImportIssueAction} className="mt-2 flex flex-wrap gap-2">
+                       <input type="hidden" name="issueId" value={issue.id} />
+                       <button name="status" value="acknowledged" className="rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 font-semibold text-amber-900">Markera granskad</button>
+                       <button name="status" value="resolved" className="rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-1 font-semibold text-emerald-900">Lös</button>
+-                    </form>
++                    </form>) : null}
+                   </div>
+                 ))}
+               </div>
+@@ -398,13 +415,14 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+                 <option value="all">Alla</option><option value="EL">EL</option><option value="GAS">GAS (spärrad)</option><option value="unknown">Källmarknad saknas</option>
+               </select>
+             </label>
+-            <div className="md:col-span-4 text-xs text-slate-600">Visar {filteredMarketActors.length} aktörer · filter: {roleFilterLabel(roleFilter)}</div>
++            <div className="md:col-span-4 text-xs text-slate-600">{filteredMarketActors ? 'Visar ' + filteredMarketActors.length + ' aktörer' : 'Urvalet kan inte visas'} · filter: {roleFilterLabel(roleFilter)}</div>
+           </form>
+ 
+           <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+-            {filteredMarketActors.slice(0, 48).map((actor) => {
++            {filteredMarketActors?.slice(0, 48).map((actor) => {
+               const roles = rolesByActor.get(actor.id) ?? []
+               const routes = routesByActor.get(actor.id) ?? []
++              const sourcesAvailable = !unreadableActors.has(actor.id)
+               const canBeCustomerActor = roles.some((role) => ['grid_owner', 'electricity_supplier'].includes(role))
+               return (
+                 <div key={actor.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm">
+@@ -416,22 +434,22 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+                     <span className={`rounded-full px-2 py-1 text-[11px] font-black ${actor.status === 'active' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{actorStatusLabel(actor.status)}</span>
+                   </div>
+                   <div className="mt-3 flex flex-wrap gap-1 text-xs">
+-                    {roles.length ? roles.map((role) => <span key={role} className="rounded-full bg-white px-2 py-1 font-semibold text-slate-700">{actorRoleLabel(role)}</span>) : <span className="text-slate-500">Roll saknas</span>}
++                    {!actorRolesResult ? 'Roller okända' : roles.length ? roles.map((role) => <span key={role} className="rounded-full bg-white px-2 py-1 font-semibold text-slate-700">{actorRoleLabel(role)}</span>) : <span className="text-slate-500">Roll saknas</span>}
+                   </div>
+                   <div className="mt-3 space-y-1 text-xs text-slate-700">
+                     {routes.slice(0, 3).map((route) => (
+                       <div key={route.id} className="rounded-xl border border-slate-200 bg-white px-2 py-1">
+-                        {sourceMarket(route.id) ?? 'Källmarknad saknas'} · {route.message_family} · {route.environment} · {route.subaddress ?? 'ingen subadress'} · {routeStatusLabel(route.status, route.is_verified)}
++                        {routeSources.get(route.id) === null ? 'Källmarknaden kunde inte läsas' : sourceMarket(route.id) ?? 'Källmarknad saknas'} · {route.message_family} · {route.environment} · {route.subaddress ?? 'ingen subadress'} · {routeStatusLabel(route.status, route.is_verified)}
+                       </div>
+                     ))}
+-                    {routes.length === 0 ? <div className="rounded-xl border border-amber-200 bg-amber-50 px-2 py-1 text-amber-900">Route saknas</div> : null}
++                    {!actorRoutesResult ? <p>Rutter okända</p> : routes.length === 0 ? <div className="rounded-xl border border-amber-200 bg-amber-50 px-2 py-1 text-amber-900">Route saknas</div> : null}
+                   </div>
+-                  <form action={verifyPlatformActorForCustomerFlowAction} className="mt-4">
++                  {canVerify && sourcesAvailable ? (<form action={verifyPlatformActorForCustomerFlowAction} className="mt-4">
+                     <input type="hidden" name="actorId" value={actor.id} />
+                     <button disabled={!canBeCustomerActor} className="rounded-xl bg-emerald-700 px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:bg-slate-300">
+                       Verifiera för kundflöde
+                     </button>
+-                  </form>
++                  </form>) : null}
+                 </div>
+               )
+             })}
+@@ -456,7 +474,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+           </div>
+ 
+           <div className="mt-6 grid gap-4 xl:grid-cols-2">
+-            <form action={saveEdielPartyRegistryEntryAction} className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 shadow-sm">
++            {partiesResult ? (<form action={saveEdielPartyRegistryEntryAction} className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 shadow-sm">
+               <input type="hidden" name="partyType" value="grid_owner" />
+               <input type="hidden" name="roles" value="grid_owner" />
+               <input type="hidden" name="status" value="verified" />
+@@ -479,9 +497,9 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+                 Efter sparning: status verified och synlig i kundflöde. Expisoft-certifikatet kopplas globalt om sökningen lyckas. Rutter sparas inte här.
+               </div>
+               <button className="mt-4 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white">Spara nätägare och sök certifikat</button>
+-            </form>
++            </form>) : null}
+ 
+-            <form action={saveEdielPartyRegistryEntryAction} className="rounded-3xl border border-blue-200 bg-blue-50 p-5 shadow-sm">
++            {partiesResult ? (<form action={saveEdielPartyRegistryEntryAction} className="rounded-3xl border border-blue-200 bg-blue-50 p-5 shadow-sm">
+               <input type="hidden" name="partyType" value="electricity_supplier" />
+               <input type="hidden" name="roles" value="electricity_supplier" />
+               <input type="hidden" name="roles" value="supplier" />
+@@ -505,7 +523,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+                 Sparas som global motpart. Publikt certifikat återanvänds av alla bolag, men varje bolag skickar fortsatt med sin egen Ediel-identitet. Rutten registreras under Ediel-rutter.
+               </div>
+               <button className="mt-4 rounded-xl bg-blue-700 px-4 py-2 text-sm font-bold text-white">Spara elleverantör och sök certifikat</button>
+-            </form>
++            </form>) : null}
+           </div>
+         </section>
+         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+@@ -513,7 +531,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+           <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">
+             Riktiga nätägare kan markeras synliga i kundflödet. Edielportalen och kontrollmotparter ska inte vara synliga vid normal kundskapning. Rutter (familj, affärskod, miljö, SMTP och kryptering) registreras under <a href="/admin/ediel/routes" className="font-bold underline">Ediel-rutter</a>, som är den enda ruttauktoriteten.
+           </p>
+-          <form action={saveEdielPartyRegistryEntryAction} className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
++          {partiesResult ? (<form action={saveEdielPartyRegistryEntryAction} className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+             <input aria-label="Namn" name="name" placeholder="Namn" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+             <input aria-label="Org.nr (valfritt)" name="organizationNumber" placeholder="Org.nr (valfritt)" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+             <input aria-label="Ediel ID, t.ex. 11900" name="edielId" placeholder="Ediel ID, t.ex. 11900" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+@@ -552,7 +570,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+             </label>
+             <textarea aria-label="Anteckningar / verifieringskälla" name="notes" rows={3} placeholder="Anteckningar / verifieringskälla" className="rounded-xl border border-slate-300 px-3 py-2 text-sm md:col-span-2 xl:col-span-4" />
+             <button className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white">Spara Ediel-part</button>
+-          </form>
++          </form>) : null}
+         </section>
+ 
+         <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+@@ -572,7 +590,8 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
+         </section>
+ 
+         <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+-        {actors.map((row) => (
++        {actorsResult === null ? <p role="alert">Aktörsinställningarna kunde inte läsas.</p> : null}
++        {actorsResult?.map((row) => (
+           <section key={row.id} className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+             <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-600">{row.environment ?? 'miljö saknas'}</p>
+             <h2 className="mt-2 text-xl font-black text-slate-950">{row.ediel_id ?? row.actor_ediel_id ?? 'Ediel-id saknas'}</h2>
+diff --git a/app/admin/ediel/readPanel.ts b/app/admin/ediel/readPanel.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d6f2407c9bacd5fa2d4c6d948a385c7780bed528
+--- /dev/null
++++ b/app/admin/ediel/readPanel.ts
+@@ -0,0 +1,20 @@
++import { InvalidReadModelResponseError, readResult } from '@/lib/read-models/readResult'
++
++// Endast för visningsdata efter behörighets- och bolagskontroll. Ett oläst
++// underlag får varken bli en tom lista eller ge tillstånd till en åtgärd.
++export async function readPanel<T>(load: () => PromiseLike<T>): Promise<T | null> {
++  const result = await readResult(async () => await load(), {
++    definitionVersion: 'ediel_admin_panel_v1', errorCode: 'EDIEL_PANEL_UNAVAILABLE',
++  })
++  return result.kind === 'ready' ? result.data ?? null : null
++}
++
++export function readRows<T>(load: () => PromiseLike<{ data: T[] | null; error: unknown }>) {
++  return readPanel(async () => {
++    const { error, data } = await load()
++    if (error || !Array.isArray(data) || data.some(row => !row || typeof row !== 'object' || Array.isArray(row))) {
++      throw new InvalidReadModelResponseError()
++    }
++    return data
++  })
++}
+diff --git a/app/admin/ediel/readiness/NewBusinessSection.tsx b/app/admin/ediel/readiness/NewBusinessSection.tsx
+index 279009e39db28e097de99cf19d62683775a4ed69..52430719f439946bbb591bafb902c5b36287df75 100644
+--- a/app/admin/ediel/readiness/NewBusinessSection.tsx
++++ b/app/admin/ediel/readiness/NewBusinessSection.tsx
+@@ -151,7 +151,18 @@ function TestCompaniesBlock({ test }: { test: TestCompanies | null }) {
+ }
+ 
+ /** NY.68: om bolagen får göra nya affärer, vad som saknas, och spärren som administratören slår på. */
+-export default function NewBusinessSection({ overview, testCompanies, feedback }: { overview: NewBusinessOverview | null; testCompanies: TestCompanies | null; feedback: string | null }) {
++export default function NewBusinessSection({ overview: input, testCompanies: tests, feedback }: { overview: NewBusinessOverview | null; testCompanies: TestCompanies | null; feedback: string | null }) {
++  // Spärren och portalbeslut kräver både översikten och undantagen för testbolag.
++  const overview = input && typeof input.mayApprove === 'boolean' && typeof input.settings?.enforcementEnabled === 'boolean'
++    && FAMILIES.every(name => input.settings.systems?.[name]) && Array.isArray(input.companies)
++    && input.companies.every(company => company?.companyId && company.current
++      && [company.current.edielAddresses, company.current.unbEdielIds].every(list => list == null || Array.isArray(list))
++      && FAMILIES.every((_, index) => {
++        const decision = company.families?.[index]?.decision
++        return decision?.outcome && [decision.missing, decision.differs, decision.unresolved].every(Array.isArray)
++      })) ? input : null
++  const testCompanies = tests && typeof tests.mayMark === 'boolean' && Array.isArray(tests.candidates) && Array.isArray(tests.marks)
++    && tests.candidates.every(row => row?.companyId) && tests.marks.every(mark => mark?.id && mark.companyId) ? tests : null
+   const message = feedback && Object.hasOwn(PORTAL_FEEDBACK, feedback) ? PORTAL_FEEDBACK[feedback] : null
+   const enabled = overview?.settings.enforcementEnabled === true
+   const stopped = (overview?.companies ?? []).filter((company) => company.families[0].decision.outcome !== 'tillåt')
+@@ -165,13 +176,16 @@ export default function NewBusinessSection({ overview, testCompanies, feedback }
+         </p>
+       </div>
+       {message ? <p role="status" className="text-sm font-semibold text-slate-900">{message}</p> : null}
+-      {overview === null ? <p role="alert" className="text-sm font-semibold text-red-800">Uppgifterna kunde inte läsas.</p> : (
++      {overview === null ? <>
++        <p role="alert" className="text-sm font-semibold text-red-800">Uppgifterna kunde inte läsas.</p>
++        <TestCompaniesBlock test={testCompanies && { ...testCompanies, mayMark: false }} />
++      </> : (
+         <>
+           <div className={`rounded-2xl border p-4 text-sm ${enabled ? TONE.approved : TONE.not_approved}`}>
+             <p role={enabled ? undefined : 'alert'} className="font-bold">{enabled ? 'Spärren är på.' : 'Spärren är av. Nya affärer stoppas inte, även om bolaget inte är godkänt.'}</p>
+             {overview.settings.changedAt ? <p className="mt-1">Ändrad {formatAdminDateTime(overview.settings.changedAt)}: {overview.settings.reason}</p> : null}
+             <p className="mt-1">Spärren gäller Z03, Z08, Z09, Z13 och Z18 i drift. Kvittenser, UTILTS-ERR och trafik till testsystemet 91100 stoppas aldrig. Ett stoppat meddelande ligger kvar i utkorgen med orsaken.</p>
+-            <form action={setNewBusinessGateAction} className="mt-4 space-y-3">
++            {testCompanies ? (<form action={setNewBusinessGateAction} className="mt-4 space-y-3">
+               <input type="hidden" name="enabled" value={enabled ? 'false' : 'true'} />
+               {!enabled && stoppedCompanies.length > 0 ? (
+                 <fieldset className="space-y-2">
+@@ -188,57 +202,59 @@ export default function NewBusinessSection({ overview, testCompanies, feedback }
+               {!enabled ? <p className="font-semibold">Jämför först adressen som mejlen verkligen sänds från med Ediel-adressen i Edielportalen. Är de olika stoppas alla nya affärer när spärren är på.</p> : null}
+               <label className={`block ${LABEL}`}>Varför<input name="reason" required minLength={5} maxLength={500} className={FIELD} /></label>
+               <button className={BUTTON}>{enabled ? 'Slå av spärren' : 'Slå på spärren'}</button>
+-            </form>
++            </form>) : null}
+           </div>
+ 
+           <TestCompaniesBlock test={testCompanies} />
+ 
+-          <div>
+-            <h3 className="text-lg font-black text-slate-950">System och version i Edielportalen</h3>
+-            <p className="mt-1 text-sm text-slate-700">Ange det som är registrerat i portalen. En driftsättning ändrar det inte. En ändring här sätter Under test för alla bolag som har ett bevis för meddelandetypen. Byter du system krävs både ett nytt systemtest (TGT) och ett nytt aktörstest (AGT).</p>
+-            <div className="mt-3 grid gap-4 lg:grid-cols-2">
+-              {FAMILIES.map((name) => (
+-                <form key={name} action={savePortalSystemAction} className="grid gap-3 rounded-2xl border border-slate-200 p-4 sm:grid-cols-2">
+-                  <input type="hidden" name="messageFamily" value={name} />
+-                  <label className={LABEL}>System, {name}<input name="systemName" required maxLength={200} defaultValue={overview.settings.systems[name].name ?? ''} className={FIELD} /></label>
+-                  <label className={LABEL}>Version, {name}<input name="systemVersion" required maxLength={100} defaultValue={overview.settings.systems[name].version ?? ''} className={FIELD} /></label>
+-                  {(overview.settings.attested?.[name] ?? 0) > 0 ? (
+-                    <p className="text-sm font-semibold text-amber-900 sm:col-span-2">
+-                      {overview.settings.attested![name] === 1 ? 'Ett intyg från superadmin gäller' : `${overview.settings.attested![name]} intyg från superadmin gäller`} det här systemet och den här versionen. Ändrar du något av dem avslutas {overview.settings.attested![name] === 1 ? 'det' : 'alla'}, och varje bolag måste godkännas igen.
+-                    </p>
+-                  ) : null}
+-                  <div><button className={BUTTON}>Spara {name}</button></div>
+-                </form>
+-              ))}
++          {testCompanies ? <>
++            <div>
++              <h3 className="text-lg font-black text-slate-950">System och version i Edielportalen</h3>
++              <p className="mt-1 text-sm text-slate-700">Ange det som är registrerat i portalen. En driftsättning ändrar det inte. En ändring här sätter Under test för alla bolag som har ett bevis för meddelandetypen. Byter du system krävs både ett nytt systemtest (TGT) och ett nytt aktörstest (AGT).</p>
++              <div className="mt-3 grid gap-4 lg:grid-cols-2">
++                {FAMILIES.map((name) => (
++                  <form key={name} action={savePortalSystemAction} className="grid gap-3 rounded-2xl border border-slate-200 p-4 sm:grid-cols-2">
++                    <input type="hidden" name="messageFamily" value={name} />
++                    <label className={LABEL}>System, {name}<input name="systemName" required maxLength={200} defaultValue={overview.settings.systems[name].name ?? ''} className={FIELD} /></label>
++                    <label className={LABEL}>Version, {name}<input name="systemVersion" required maxLength={100} defaultValue={overview.settings.systems[name].version ?? ''} className={FIELD} /></label>
++                    {(overview.settings.attested?.[name] ?? 0) > 0 ? (
++                      <p className="text-sm font-semibold text-amber-900 sm:col-span-2">
++                        {overview.settings.attested![name] === 1 ? 'Ett intyg från superadmin gäller' : `${overview.settings.attested![name]} intyg från superadmin gäller`} det här systemet och den här versionen. Ändrar du något av dem avslutas {overview.settings.attested![name] === 1 ? 'det' : 'alla'}, och varje bolag måste godkännas igen.
++                      </p>
++                    ) : null}
++                    <div><button className={BUTTON}>Spara {name}</button></div>
++                  </form>
++                ))}
++              </div>
+             </div>
+-          </div>
+ 
+-          <div>
+-            <h3 className="text-lg font-black text-slate-950">Registrera portalens status</h3>
+-            <p className="mt-1 text-sm text-slate-700">Skriv av det som Edielportalen visar. Vid Godkänd krävs alla uppgifter, och de jämförs med driften. Under test och Ej godkänd gäller direkt.</p>
+-            <form action={registerPortalStatusAction} className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+-              <label className={LABEL}>Bolag och roll<select name="company" required defaultValue="" className={FIELD}>
+-                <option value="" disabled>Välj bolag</option>
+-                {overview.companies.map((company) => <option key={`${company.companyId}|${company.actorRole}`} value={`${company.companyId}|${company.actorRole}`}>{companyLabel(company)}</option>)}
+-              </select></label>
+-              <label className={LABEL}>Meddelandetyp<select name="messageFamily" required className={FIELD}>{FAMILIES.map((name) => <option key={name} value={name}>{FAMILY[name]}</option>)}</select></label>
+-              <label className={LABEL}>Portalens status<select name="portalStatus" required defaultValue="" className={FIELD}>
+-                <option value="" disabled>Välj status</option>
+-                {Object.entries(STATUS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+-              </select></label>
+-              <label className={LABEL}>När portalen visade det (svensk tid)<input name="portalStatusAt" type="datetime-local" required className={FIELD} /></label>
+-              <label className={LABEL}>Länk till skärmbild eller fil<input name="evidenceReference" maxLength={500} className={FIELD} /></label>
+-              {IDENTITY.map(([key, label]) => (
+-                <label key={key} className={LABEL}>{label}{key === 'transportAgentEdielId' ? ' (tomt utan ombud)' : ''}<input name={key} maxLength={200} className={FIELD} /></label>
+-              ))}
+-              <div className="self-end"><button className={BUTTON}>Registrera</button></div>
+-            </form>
+-          </div>
++            <div>
++              <h3 className="text-lg font-black text-slate-950">Registrera portalens status</h3>
++              <p className="mt-1 text-sm text-slate-700">Skriv av det som Edielportalen visar. Vid Godkänd krävs alla uppgifter, och de jämförs med driften. Under test och Ej godkänd gäller direkt.</p>
++              <form action={registerPortalStatusAction} className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
++                <label className={LABEL}>Bolag och roll<select name="company" required defaultValue="" className={FIELD}>
++                  <option value="" disabled>Välj bolag</option>
++                  {overview.companies.map((company) => <option key={`${company.companyId}|${company.actorRole}`} value={`${company.companyId}|${company.actorRole}`}>{companyLabel(company)}</option>)}
++                </select></label>
++                <label className={LABEL}>Meddelandetyp<select name="messageFamily" required className={FIELD}>{FAMILIES.map((name) => <option key={name} value={name}>{FAMILY[name]}</option>)}</select></label>
++                <label className={LABEL}>Portalens status<select name="portalStatus" required defaultValue="" className={FIELD}>
++                  <option value="" disabled>Välj status</option>
++                  {Object.entries(STATUS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
++                </select></label>
++                <label className={LABEL}>När portalen visade det (svensk tid)<input name="portalStatusAt" type="datetime-local" required className={FIELD} /></label>
++                <label className={LABEL}>Länk till skärmbild eller fil<input name="evidenceReference" maxLength={500} className={FIELD} /></label>
++                {IDENTITY.map(([key, label]) => (
++                  <label key={key} className={LABEL}>{label}{key === 'transportAgentEdielId' ? ' (tomt utan ombud)' : ''}<input name={key} maxLength={200} className={FIELD} /></label>
++                ))}
++                <div className="self-end"><button className={BUTTON}>Registrera</button></div>
++              </form>
++            </div>
++          </> : null}
+ 
+           <div className="space-y-4">
+             <h3 className="text-lg font-black text-slate-950">Status per bolag, roll och meddelandetyp</h3>
+             <p className="text-sm text-slate-700">{SUPPLIER_ROW}</p>
+-            {overview.companies.length === 0 ? <p className="text-sm text-slate-700">Det finns bara testbolag.</p> : null}
++            {testCompanies && overview.companies.length === 0 ? <p className="text-sm text-slate-700">Det finns bara testbolag.</p> : null}
+             {overview.companies.map((company) => (
+               <article key={`${company.companyId}|${company.actorRole}`} className="rounded-2xl border border-slate-200 p-4">
+                 <h4 className="font-bold text-slate-950">{companyLabel(company)}</h4>
+@@ -246,7 +262,7 @@ export default function NewBusinessSection({ overview, testCompanies, feedback }
+                   I drift nu: Ediel-id {company.current.legalEdielId ?? 'okänt'}, id i UNB för PRODAT {company.current.unbEdielIds?.join(', ') ?? 'okänt'}, ombud {company.current.transportAgentEdielId ?? ('transportAgentEdielId' in company.current ? 'inget' : 'okänt')}, Ediel-adress {company.current.edielAddresses?.join(', ') ?? 'okänd'}.
+                 </p>
+                 <div className="mt-3 grid gap-3 lg:grid-cols-2">
+-                  {FAMILIES.map((name, index) => <Family key={name} name={name} company={company} family={company.families[index]} mayApprove={overview.mayApprove} />)}
++                  {FAMILIES.map((name, index) => <Family key={name} name={name} company={company} family={company.families[index]} mayApprove={testCompanies !== null && overview.mayApprove} />)}
+                 </div>
+               </article>
+             ))}
+diff --git a/app/admin/ediel/readiness/page.tsx b/app/admin/ediel/readiness/page.tsx
+index a40cf420ac27604b1b8a0d2e8961ee68962880f2..9edc3be4fc2105dd489084474f0a4ddcd08c97ee 100644
+--- a/app/admin/ediel/readiness/page.tsx
++++ b/app/admin/ediel/readiness/page.tsx
+@@ -1,3 +1,4 @@
++import { readPanel, readRows } from '@/app/admin/ediel/readPanel'
+ import Link from 'next/link'
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+@@ -56,32 +57,28 @@ const ACTOR_ROLE: Readonly<Record<string, string>> = {
+ function tone(status: string): string {
+   if (status === 'critical' || status === 'blocked' || status === 'not_ready') return 'border-red-200 bg-red-50 text-red-800'
+   if (status === 'warning' || status === 'needs_retest') return 'border-amber-200 bg-amber-50 text-amber-800'
+-  return 'border-emerald-200 bg-emerald-50 text-emerald-800'
++  return status === 'portal_ready' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-slate-50 text-slate-800'
+ }
+ 
+-async function safeRows<T>(table: string, select: string, limit = 50): Promise<T[]> {
+-  const { data, error } = await supabaseService
+-    .from(table)
+-    .select(select)
+-    .order('created_at', { ascending: false })
+-    .limit(limit)
+-  if (error) return []
+-  return (data ?? []) as T[]
++function panelRows<T>(table: string, select: string, limit: number) {
++  return readRows(() => supabaseService.from(table).select(select)
++    .order('created_at', { ascending: false }).limit(limit)) as Promise<T[] | null>
+ }
+ 
+ export default async function EdielReadinessPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+   const context = await requirePlatformAdminAccess()
+   const feedback = (await searchParams).nyaAffarer
+-  const [companiesResult, readiness, locks, health, newBusiness, testCompanies] = await Promise.all([
+-    supabaseService.from('companies').select('id,name').eq('status', 'active').eq('lifecycle_status', 'active').eq('is_active', true).is('archived_at', null).order('name', { ascending: true }).limit(200),
+-    safeRows<ReadinessRow>('ediel_agt_readiness', 'id,company_id,actor_role,message_family,readiness_status,needs_retest,retest_reason,test_resource_name,test_resource_email,updated_at', 100),
+-    safeRows<LockRow>('ediel_test_run_locks', 'id,company_id,actor_role,message_family,environment_type,locked_at,expires_at,released_at', 50),
+-    safeRows<HealthRow>('ediel_runtime_health_checks', 'id,status,measured_offset_ms,checked_at', 10),
+-    readNewBusinessOverview(context.userId),
+-    readTestCompanies(context.userId),
++  const [companies, readiness, locks, health, newBusiness, testCompanies] = await Promise.all([
++    readRows<CompanyRow>(() => supabaseService.from('companies').select('id,name').eq('status', 'active').eq('lifecycle_status', 'active').eq('is_active', true).is('archived_at', null).order('name', { ascending: true }).limit(200)),
++    panelRows<ReadinessRow>('ediel_agt_readiness', 'id,company_id,actor_role,message_family,readiness_status,needs_retest,retest_reason,test_resource_name,test_resource_email,updated_at', 100),
++    panelRows<LockRow>('ediel_test_run_locks', 'id,company_id,actor_role,message_family,environment_type,locked_at,expires_at,released_at', 50),
++    panelRows<HealthRow>('ediel_runtime_health_checks', 'id,status,measured_offset_ms,checked_at', 10),
++    readPanel(() => readNewBusinessOverview(context.userId)),
++    readPanel(() => readTestCompanies(context.userId)),
+   ])
+-  const companies = (companiesResult.data ?? []) as CompanyRow[]
+-  const latestHealth = health[0] ?? null
++  const latestHealth = health?.[0]
++  const activeLocks = locks?.filter(lock => !lock.released_at)
++  const agtAvailable = companies !== null && locks !== null && readiness !== null
+ 
+   return (
+     <div className="min-h-screen bg-slate-50">
+@@ -115,7 +112,10 @@ export default async function EdielReadinessPage({ searchParams }: { searchParam
+           <p className="mt-2 text-sm leading-6 text-slate-700">
+             AGT startar bara när readiness är komplett, TGT är godkänd och ingen aktiv AGT-lock finns. Formuläret ändrar inte Under test.
+           </p>
+-          <form action={saveAgtReadinessAction} className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
++          {!agtAvailable ? <p role="alert" className="mt-4 text-red-800">
++            {companies === null ? 'Bolagslistan kunde inte läsas. ' : null}
++            Kontrollera bolag, AGT-status och testlås innan du sparar.
++          </p> : <form action={saveAgtReadinessAction} className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+             <select aria-label="Bolag" name="companyId" required className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
+               <option value="">Välj bolag</option>
+               {companies.map((company) => <option key={company.id} value={company.id}>{company.name ?? company.id}</option>)}
+@@ -144,15 +144,15 @@ export default async function EdielReadinessPage({ searchParams }: { searchParam
+               </label>
+             ))}
+             <button className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white">Spara readiness</button>
+-          </form>
++          </form>}
+         </section>
+ 
+         <section className="grid gap-6 xl:grid-cols-2">
+           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+             <h2 className="text-lg font-black text-slate-950">Aktuell AGT-status</h2>
+             <div className="mt-4 space-y-3">
+-              {readiness.length === 0 ? <p className="text-sm text-slate-500">Ingen AGT-readiness registrerad ännu.</p> : null}
+-              {readiness.map((row) => {
++              {readiness === null ? <p role="alert">AGT-status kunde inte läsas.</p> : readiness.length === 0 ? <p className="text-sm text-slate-500">Ingen AGT-readiness registrerad ännu.</p> : null}
++              {readiness?.map((row) => {
+                 const status = row.needs_retest ? 'needs_retest' : row.readiness_status
+                 return (
+                   <div key={row.id} className={`rounded-2xl border p-4 ${tone(status)}`}>
+@@ -168,8 +168,8 @@ export default async function EdielReadinessPage({ searchParams }: { searchParam
+           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+             <h2 className="text-lg font-black text-slate-950">Aktiva testlås</h2>
+             <div className="mt-4 space-y-3">
+-              {locks.filter((lock) => !lock.released_at).length === 0 ? <p className="text-sm text-slate-500">Inga aktiva lås.</p> : null}
+-              {locks.filter((lock) => !lock.released_at).map((lock) => (
++              {!activeLocks ? <p role="alert">Testlåsen kunde inte läsas.</p> : activeLocks.length === 0 ? <p className="text-sm text-slate-500">Inga aktiva lås.</p> : null}
++              {activeLocks?.map((lock) => (
+                 <div key={lock.id} className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                   <div className="font-bold">{lock.environment_type} · {lock.actor_role} · {lock.message_family}</div>
+                   <div>Låst: {formatDate(lock.locked_at)} · Går ut: {formatDate(lock.expires_at)}</div>
+@@ -183,7 +183,8 @@ export default async function EdielReadinessPage({ searchParams }: { searchParam
+           <div className="flex flex-wrap items-start justify-between gap-4">
+             <div>
+               <h2 className="text-lg font-black text-slate-950">System clock health</h2>
+-              <p className="mt-2 text-sm text-slate-700">Senaste kontroll: {latestHealth ? `${latestHealth.status} · ${latestHealth.measured_offset_ms ?? 'okänd'} ms · ${formatDate(latestHealth.checked_at)}` : 'saknas'}</p>
++              {health === null ? <p role="alert">Klockkontrollen kunde inte läsas.</p> :
++                <p className="mt-2 text-sm text-slate-700">Senaste kontroll: {latestHealth ? `${latestHealth.status} · ${latestHealth.measured_offset_ms ?? 'okänd'} ms · ${formatDate(latestHealth.checked_at)}` : 'saknas'}</p>}
+             </div>
+             <form action={runEdielClockHealthCheckAction} className="flex flex-wrap gap-2">
+               <select aria-label="Miljötyp" name="environmentType" defaultValue="production" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
+diff --git a/app/admin/ediel/routes/page.tsx b/app/admin/ediel/routes/page.tsx
+index ddaead7e17bffa04fa54cf0974a846732ba9a223..9be6d9fb023d71a925ef732310ef3b87c7836ff6 100644
+--- a/app/admin/ediel/routes/page.tsx
++++ b/app/admin/ediel/routes/page.tsx
+@@ -1,8 +1,8 @@
++import { readRows } from '@/app/admin/ediel/readPanel'
+ import Link from 'next/link'
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requirePlatformAdminAccess, requirePlatformAdminActionAccess } from '@/lib/admin/guards'
+ import { supabaseService } from '@/lib/supabase/service'
+-import { isMissingSchemaError } from '@/lib/launch/readiness'
+ import { createRouteManualReviewAction, markRouteNotRelevantAction, verifyActorRouteForManualSendAction } from '@/app/admin/ediel/route-readiness/actions'
+ 
+ export const dynamic = 'force-dynamic'
+@@ -95,32 +95,24 @@ function routeTone(row: ActorRouteRow) {
+ }
+ 
+ async function loadRoutes() {
+-  const [routesResult, rolesResult, issuesResult] = await Promise.all([
+-    supabaseService
++  const [routes, roles, issues] = await Promise.all([
++    readRows<ActorRouteRow>(() => supabaseService
+       .from('platform_actor_routes')
+       .select('*,platform_market_actors(name,legal_name,org_number,match_status,visible_to_tenants)')
+       .order('updated_at', { ascending: false })
+-      .limit(500),
+-    supabaseService
++      .limit(500)),
++    readRows<ActorRoleRow>(() => supabaseService
+       .from('platform_actor_roles')
+       .select('actor_id,actor_role,is_active')
+-      .eq('is_active', true),
+-    supabaseService
++      .eq('is_active', true)),
++    readRows<IssueRow>(() => supabaseService
+       .from('platform_actor_import_issues')
+       .select('id,actor_id,issue_type,severity,status,message')
+       .in('status', ['open', 'acknowledged'])
+-      .limit(500),
++      .limit(500)),
+   ])
+ 
+-  if (routesResult.error && !isMissingSchemaError(routesResult.error)) throw routesResult.error
+-  if (rolesResult.error && !isMissingSchemaError(rolesResult.error)) throw rolesResult.error
+-  if (issuesResult.error && !isMissingSchemaError(issuesResult.error)) throw issuesResult.error
+-
+-  return {
+-    routes: routesResult.error ? [] : (routesResult.data ?? []) as ActorRouteRow[],
+-    roles: rolesResult.error ? [] : (rolesResult.data ?? []) as ActorRoleRow[],
+-    issues: issuesResult.error ? [] : (issuesResult.data ?? []) as IssueRow[],
+-  }
++  return { routes, roles, issues }
+ }
+ 
+ export default async function AdminEdielRoutesPage({ searchParams }: {
+@@ -132,25 +124,27 @@ export default async function AdminEdielRoutesPage({ searchParams }: {
+   const requirementRequested = params?.requirementActor !== undefined || params?.requirementFamily !== undefined
+   const [{ routes, roles, issues }, requirements] = await Promise.all([
+     loadRoutes(),
+-    scope ? selectRequirements(scope).order('actor_role', { ascending: true }) : null,
++    scope ? readRows(() => selectRequirements(scope).order('actor_role', { ascending: true })) : null,
+   ])
+-  const verifiedRequirements = scope ? (requirements?.data ?? []).filter(row =>
++  const verifiedRequirements = scope ? (requirements ?? []).filter(row =>
+     row.actor_id === scope.actorId
+     && row.message_family === scope.family
+     && typeof row.actor_role === 'string'
+     && ROLE.test(row.actor_role),
+   ) : []
+   const requirementMessage = !scope ? 'Välj en giltig aktör och meddelandefamilj i ruttlistan.'
+-    : requirements?.error ? 'Beredskapskraven kunde inte läsas.'
++    : requirements === null ? 'Beredskapskraven kunde inte läsas.'
+       : !verifiedRequirements.length ? 'Inga beredskapskrav hittades för aktören och meddelandefamiljen.' : null
++  const canDecide = !!routes && !!roles && !!issues && (!requirementRequested ||
++    (!!requirements && verifiedRequirements.length > 0 && verifiedRequirements.length === requirements.length))
+   const rolesByActor = new Map<string, string[]>()
+-  for (const role of roles) {
++  for (const role of roles ?? []) {
+     const list = rolesByActor.get(role.actor_id) ?? []
+     list.push(role.actor_role)
+     rolesByActor.set(role.actor_id, list)
+   }
+   const issuesByActor = new Map<string, IssueRow[]>()
+-  for (const issue of issues) {
++  for (const issue of issues ?? []) {
+     if (!issue.actor_id) continue
+     const list = issuesByActor.get(issue.actor_id) ?? []
+     list.push(issue)
+@@ -178,6 +172,10 @@ export default async function AdminEdielRoutesPage({ searchParams }: {
+         </div>
+       </section>
+ 
++      {roles === null ? <p role="alert">Rollerna kunde inte läsas.</p> : null}
++      {issues === null ? <p role="alert">Granskningspunkterna kunde inte läsas.</p> : null}
++      {!canDecide ? <p role="alert">Verifiering och beslut kräver fullständiga uppgifter. Ladda om sidan.</p> : null}
++
+       {requirementRequested && (
+         <section id="beredskapskrav" aria-labelledby="beredskapskrav-heading" className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+           <h2 id="beredskapskrav-heading" className="text-lg font-semibold text-slate-950">Beredskapskrav</h2>
+@@ -185,7 +183,7 @@ export default async function AdminEdielRoutesPage({ searchParams }: {
+             <>
+               <p className="text-sm text-slate-600">{verifiedRequirements[0].actor_name} · {verifiedRequirements[0].message_family}</p>
+               <p className="text-sm text-slate-600">Beslutet gäller rollen och meddelandefamiljen i både test och produktion.</p>
+-              {verifiedRequirements.map(row => (
++              {verifiedRequirements.map(row => !canDecide ? <p key={row.actor_role}>{row.actor_role}</p> : (
+                 <form key={row.actor_role} action={decideRequirement} className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 p-3">
+                   <input type="hidden" name="actorId" value={row.actor_id} />
+                   <input type="hidden" name="actorRole" value={row.actor_role} />
+@@ -215,7 +213,7 @@ export default async function AdminEdielRoutesPage({ searchParams }: {
+               </tr>
+             </thead>
+             <tbody className="divide-y divide-slate-100">
+-              {routes.map((route) => {
++              {routes?.map((route) => {
+                 const actor = route.platform_market_actors
+                 const actorRoles = rolesByActor.get(route.actor_id) ?? []
+                 const actorIssues = issuesByActor.get(route.actor_id) ?? []
+@@ -230,7 +228,7 @@ export default async function AdminEdielRoutesPage({ searchParams }: {
+                       <div className="font-medium text-slate-950">{field(actor?.name)}</div>
+                       <div className="text-xs text-slate-500">Org: {field(actor?.org_number)} · Match: {field(actor?.match_status)}</div>
+                     </td>
+-                    <td className="px-3 py-4 text-slate-700">{actorRoles.length ? actorRoles.join(', ') : '—'}</td>
++                    <td className="px-3 py-4 text-slate-700">{roles === null ? 'Okänt' : actorRoles.length ? actorRoles.join(', ') : '—'}</td>
+                     <td className="px-3 py-4 text-slate-700">
+                       <div>{route.message_family}</div>
+                       <div className="text-xs text-slate-500">{field(route.application_reference)} · {route.environment}</div>
+@@ -248,7 +246,7 @@ export default async function AdminEdielRoutesPage({ searchParams }: {
+                       <div className="mt-2 text-xs text-slate-500">POA: {bool(route.requires_poa)} · Källa: {field(route.source)}</div>
+                     </td>
+                     <td className="px-3 py-4 text-xs text-slate-700">
+-                      {actorIssues.length === 0 ? '—' : actorIssues.map((issue) => (
++                      {issues === null ? 'Okänt' : actorIssues.length === 0 ? '—' : actorIssues.map((issue) => (
+                         <div key={issue.id} className="mb-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-amber-900">
+                           {issue.severity}: {issue.issue_type} {issue.message ? `– ${issue.message}` : ''}
+                         </div>
+@@ -256,11 +254,11 @@ export default async function AdminEdielRoutesPage({ searchParams }: {
+                     </td>
+                     <td className="px-3 py-4">
+                       <div className="flex flex-col gap-2">
+-                        <form action={verifyActorRouteForManualSendAction}>
++                        {canDecide ? (<form action={verifyActorRouteForManualSendAction}>
+                           <input type="hidden" name="actorId" value={route.actor_id} />
+                           <input type="hidden" name="routeId" value={route.id} />
+                           <button className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-700">Verifiera manuell</button>
+-                        </form>
++                        </form>) : null}
+                         <Link href={`/admin/ediel/routes?${requirementParams}#beredskapskrav`} prefetch={false} className="text-xs font-medium text-slate-700 underline hover:text-slate-950">
+                           Visa aktörens beredskapskrav
+                         </Link>
+@@ -269,7 +267,7 @@ export default async function AdminEdielRoutesPage({ searchParams }: {
+                   </tr>
+                 )
+               })}
+-              {routes.length === 0 ? <tr><td colSpan={7} className="px-3 py-8 text-center text-slate-500">Inga platform actor routes hittades. Importera actors/routes eller kör senaste migration.</td></tr> : null}
++              {routes === null ? <tr><td colSpan={7}><p role="alert">Rutterna kunde inte läsas.</p></td></tr> : routes.length === 0 ? <tr><td colSpan={7} className="px-3 py-8 text-center text-slate-500">Inga platform actor routes hittades. Importera actors/routes eller kör senaste migration.</td></tr> : null}
+             </tbody>
+           </table>
+         </div>
+diff --git a/app/admin/ediel/unresolved/page.tsx b/app/admin/ediel/unresolved/page.tsx
+index 58ef232ba169855fa9845660f220e8c407dc3aad..6be77d757a564262293092d850fd86f20764f243 100644
+--- a/app/admin/ediel/unresolved/page.tsx
++++ b/app/admin/ediel/unresolved/page.tsx
+@@ -1,3 +1,4 @@
++import { readPanel } from '@/app/admin/ediel/readPanel'
+ import { DiagnosticDetails, operatorLabel, operatorNotice } from '@/components/admin/ediel/OperatorFeedback'
+ import Link from 'next/link'
+ import { closeWrongRecipientContrl } from './manualActions'
+@@ -120,32 +121,47 @@ function HeldPackaging({ items, feedback, ok }: { items: HeldPackagingContrl[] |
+   )
+ }
+ 
++// Dessa läsare kontrollerar behörighet och bolag igen. Låt även ett sent
++// avslag avbryta sidan. Endast läsarens uttryckliga datafel hör till rutan.
++async function scopedPanel<T>(load: () => Promise<T>, unavailable: string) {
++  try {
++    return await load()
++  } catch (error) {
++    if (error instanceof Error && error.message === unavailable) return null
++    throw error
++  }
++}
++
+ export default async function EdielUnresolvedPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
+   const context = await requirePlatformAdminAccess()
+   const query = await searchParams
+-  const [notices, cases, held, alarmMail] = await Promise.all([
+-    listUnattributedNotices().catch(() => null), listUnattributedCases().catch(() => null), listHeldPackagingContrls().catch(() => null), readAlarmMailStatus().catch(() => null)])
+   const isPlatformAdmin = isPlatformAdminContext(context)
+   const companyScope = await getOperationalCompanyScope(context.userId)
+   const selected = isPlatformAdmin && context.companyId && context.companyId === companyScope.companyId ? context.companyId : null
+   const responsePage = typeof query?.responses === 'string' && /^[1-9]\d{0,6}$/.test(query.responses) ? Number(query.responses) : 1
+-  const responses = selected ? await listManualResponses(selected,responsePage).catch(() => null) : null
+-  const [stuck, oldReplies] = selected ? await Promise.all([
+-    listStuckE66(selected).catch(() => null), countOldE66Replies(selected).catch(() => null),
+-  ]) : [null, 0]
+-  const dashboard = await getEdielAutomationDashboard({ companyId: companyScope.companyId, limit: 100 })
++  const [notices, cases, held, alarmMail, responses, stuck, oldReplies, dashboard] = await Promise.all([
++    readPanel(() => listUnattributedNotices()),
++    readPanel(() => listUnattributedCases()),
++    readPanel(() => listHeldPackagingContrls()),
++    readPanel(() => readAlarmMailStatus()),
++    selected ? scopedPanel(() => listManualResponses(selected, responsePage), 'Uppgifterna är inte tillgängliga.') : null,
++    selected ? scopedPanel(() => listStuckE66(selected), 'Stannade mätvärdesfiler är inte tillgängliga.') : null,
++    selected ? scopedPanel(() => countOldE66Replies(selected), 'Äldre svar kunde inte räknas.') : 0,
++    readPanel(() => getEdielAutomationDashboard({ companyId: companyScope.companyId, limit: 100 })),
++  ])
+ 
+   // Utan valt bolag innehåller listan även raderna i avsnitten ovanför. Visa varje ärende en gång.
+   const shownAbove = new Set([...(notices ?? []), ...(cases?.items ?? [])].map((item) => item.id))
+-  const unresolved = dashboard.unresolvedItems.filter((item) => !shownAbove.has(String(item.id)))
+-  const unresolvedOpen = dashboard.metrics.unresolvedOpen
+-  const traceManualReviews = dashboard.decisionTraces.filter((row) => {
++  const unresolved = dashboard?.unresolvedItems?.filter((item) => !shownAbove.has(String(item.id)))
++  const unresolvedOpen = dashboard?.metrics?.unresolvedOpen
++  const warnings = dashboard?.warnings
++  const traceManualReviews = !warnings || warnings.includes('Beslutshistoriken kunde inte läsas.') ? null : dashboard.decisionTraces?.filter((row) => {
+     const decision = String(row.decision ?? '').toLowerCase()
+     return decision.includes('manual') || row.can_auto_send === false
+   })
+   // Exact failed/blocked total in the selected company (OPS-1711-26), never a row sample.
+-  const outboxStops = dashboard.metrics.outboxFailed
+-  const criticalSlaCount = dashboard.metrics.slaCritical
++  const outboxStops = dashboard?.metrics?.outboxFailed
++  const criticalSlaCount = dashboard?.metrics?.slaCritical
+ 
+   return (
+     <div className="min-h-screen bg-slate-50">
+@@ -159,7 +175,7 @@ export default async function EdielUnresolvedPage({ searchParams }: { searchPara
+       <main className="space-y-6 p-8">
+         <section className="grid gap-4 md:grid-cols-4">
+           <div className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-amber-950"><p className="text-xs font-black uppercase tracking-[0.18em]">Osäkra matchningar</p><p className="mt-2 text-3xl font-black">{unresolvedOpen ?? 'Okänt'}</p></div>
+-          <div className="rounded-3xl border border-amber-200 bg-white p-5 text-slate-950"><p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">Manuella beslut</p><p className="mt-2 text-3xl font-black">{traceManualReviews.length}</p></div>
++          <div className="rounded-3xl border border-amber-200 bg-white p-5 text-slate-950"><p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">Manuella beslut</p><p className="mt-2 text-3xl font-black">{traceManualReviews?.length ?? 'Okänt'}</p></div>
+           <Link href="/admin/ediel/outbox" className="rounded-3xl border border-red-200 bg-red-50 p-5 text-red-950"><p className="text-xs font-black uppercase tracking-[0.18em]">Stopp i utkorgen</p><p className="mt-2 text-3xl font-black">{outboxStops ?? 'Okänt'}</p></Link>
+           <Link href="/admin/ediel/automation" className={`rounded-3xl border bg-white p-5 text-slate-950 ${criticalSlaCount ? 'border-red-200' : 'border-slate-200'}`}>
+             <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">SLA kritisk</p>
+@@ -167,7 +183,7 @@ export default async function EdielUnresolvedPage({ searchParams }: { searchPara
+           </Link>
+         </section>
+ 
+-        {dashboard.warnings.length > 0 ? <section role="status" className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-950">{dashboard.warnings.join(' · ')}</section> : null}
++        {!warnings ? <p role="alert">Översikten kunde inte läsas.</p> : warnings.length > 0 ? <section role="status" className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-950">{warnings.join(' · ')}</section> : null}
+ 
+         <div className="flex flex-wrap gap-2 text-sm font-bold">
+           <Link className="rounded-full border border-slate-200 bg-white px-3 py-1 text-slate-700 hover:bg-slate-50" href="/admin/ediel/portal-feedback">Portalfeedback</Link>
+@@ -176,7 +192,7 @@ export default async function EdielUnresolvedPage({ searchParams }: { searchPara
+           ) : null}
+         </div>
+ 
+-        {alarmMail && (!alarmMail.recipientEmail || !alarmMail.sendingCompanyId) ? (
++        {alarmMail === null ? <p role="alert">Larmuppgifterna kunde inte läsas.</p> : (!alarmMail.recipientEmail || !alarmMail.sendingCompanyId) ? (
+           <p role="alert" className="rounded-3xl border border-red-200 bg-red-50 p-5 text-sm font-semibold text-red-950">
+             Larm om original utan bolag har ingen e-postmottagare och visas bara här. <Link className="underline" href="/admin/ediel/settings#larm-via-epost">Ange en larmadress</Link>
+           </p>
+@@ -188,8 +204,8 @@ export default async function EdielUnresolvedPage({ searchParams }: { searchPara
+         <HeldPackaging items={held} feedback={heldPackagingFeedback(typeof query?.message === 'string' ? query.message : null)} ok={query?.status === 'ok'} />
+ 
+         <section className="space-y-4">
+-          {unresolvedOpen === 0 && cases?.items.length === 0 ? <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6 text-emerald-950"><h2 className="font-black">Inga osäkra matchningar just nu.</h2></div> : null}
+-          {unresolved.map((item) => {
++          {unresolvedOpen === 0 && unresolved?.length === 0 && notices?.length === 0 && cases?.total === 0 ? <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6 text-emerald-950"><h2 className="font-black">Inga osäkra matchningar just nu.</h2></div> : null}
++          {unresolved?.map((item) => {
+             const messageId = item.source_message_id ?? item.ediel_message_id
+             return (
+               <article key={text(item.id)} className="rounded-3xl border border-amber-200 bg-white p-5 shadow-sm">
+diff --git a/app/admin/platform/ediel/messages/page.tsx b/app/admin/platform/ediel/messages/page.tsx
+index b4b2f9d0a6578e900db3192e8f8ee93320627a30..4b491726ef078df155cf6ca0691dc91d7aeaa5bc 100644
+--- a/app/admin/platform/ediel/messages/page.tsx
++++ b/app/admin/platform/ediel/messages/page.tsx
+@@ -1,3 +1,4 @@
++import { readRows } from '@/app/admin/ediel/readPanel'
+ import Link from 'next/link'
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+@@ -61,13 +62,8 @@ function Pill({ value }: { value: string | null | undefined }) {
+   return <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-bold ${statusTone(raw)}`}>{formatStatusLabel(value, '–')}</span>
+ }
+ 
+-async function listCompanies(): Promise<CompanyRow[]> {
+-  const { data, error } = await supabaseService.from('companies').select('id,name').eq('status', 'active').eq('lifecycle_status', 'active').eq('is_active', true).is('archived_at', null).order('name', { ascending: true }).limit(300)
+-  if (error) {
+-    console.warn('[platform-ediel-messages] companies could not be loaded', error)
+-    return []
+-  }
+-  return (data ?? []) as CompanyRow[]
++function listCompanies() {
++  return readRows<CompanyRow>(() => supabaseService.from('companies').select('id,name').eq('status', 'active').eq('lifecycle_status', 'active').eq('is_active', true).is('archived_at', null).order('name', { ascending: true }).limit(300))
+ }
+ 
+ async function listMessages(filters: {
+@@ -76,22 +72,22 @@ async function listMessages(filters: {
+   direction: string | null
+   status: string | null
+   environment: string | null
+-}): Promise<MessageRow[]> {
+-  let query = supabaseService
+-    .from('ediel_messages')
+-    .select('id,company_id,direction,message_family,message_code,message_version,environment,status,sender_ediel_id,receiver_ediel_id,sender_sub_address,receiver_sub_address,application_reference,customer_id,metering_point_id,grid_owner_id,tenant_resolution_status,business_match_status,failure_reason,created_at')
+-    .order('created_at', { ascending: false })
+-    .limit(250)
+-
+-  if (filters.companyId) query = query.eq('company_id', filters.companyId)
+-  if (filters.family) query = query.eq('message_family', filters.family)
+-  if (filters.direction === 'inbound' || filters.direction === 'outbound') query = query.eq('direction', filters.direction)
+-  if (filters.status) query = query.eq('status', filters.status)
+-  if (filters.environment) query = query.eq('environment', filters.environment)
+-
+-  const { data, error } = await query
+-  if (error) throw error
+-  return (data ?? []) as MessageRow[]
++}): Promise<MessageRow[] | null> {
++  return readRows<MessageRow>(() => {
++    let query = supabaseService
++      .from('ediel_messages')
++      .select('id,company_id,direction,message_family,message_code,message_version,environment,status,sender_ediel_id,receiver_ediel_id,sender_sub_address,receiver_sub_address,application_reference,customer_id,metering_point_id,grid_owner_id,tenant_resolution_status,business_match_status,failure_reason,created_at')
++      .order('created_at', { ascending: false })
++      .limit(250)
++
++    if (filters.companyId) query = query.eq('company_id', filters.companyId)
++    if (filters.family) query = query.eq('message_family', filters.family)
++    if (filters.direction === 'inbound' || filters.direction === 'outbound') query = query.eq('direction', filters.direction)
++    if (filters.status) query = query.eq('status', filters.status)
++    if (filters.environment) query = query.eq('environment', filters.environment)
++
++    return query
++  })
+ }
+ 
+ function buildHref(filters: Record<string, string | null>) {
+@@ -115,7 +111,7 @@ export default async function PlatformEdielMessagesPage({ searchParams }: { sear
+   }
+ 
+   const [companies, messages] = await Promise.all([listCompanies(), listMessages(filters)])
+-  const companyNameById = new Map(companies.map((company) => [company.id, company.name ?? company.id]))
++  const companyNameById = new Map(companies?.map((company) => [company.id, company.name ?? company.id]))
+ 
+   return (
+     <div className="min-h-screen bg-slate-50">
+@@ -141,12 +137,15 @@ export default async function PlatformEdielMessagesPage({ searchParams }: { sear
+             </Link>
+           </div>
+ 
++          {companies === null ? <p role="alert">Bolagslistan kunde inte läsas. Det valda filtret gäller fortfarande.</p> : null}
+           <form className="mt-6 grid gap-3 md:grid-cols-5" action="/admin/platform/ediel/messages">
+             <label className="text-sm font-bold text-slate-700">
+               Tenant
+               <select name="companyId" defaultValue={filters.companyId ?? 'all'} className="mt-1 h-11 w-full rounded-2xl border border-slate-300 bg-white px-3 text-sm">
+                 <option value="all">Alla tenants</option>
+-                {companies.map((company) => <option key={company.id} value={company.id}>{company.name ?? company.id}</option>)}
++                {filters.companyId && !companyNameById.has(filters.companyId) ?
++                  <option value={filters.companyId}>Valt bolag ({filters.companyId})</option> : null}
++                {companies?.map((company) => <option key={company.id} value={company.id}>{company.name ?? company.id}</option>)}
+               </select>
+             </label>
+             <label className="text-sm font-bold text-slate-700">
+@@ -202,7 +201,7 @@ export default async function PlatformEdielMessagesPage({ searchParams }: { sear
+                 </tr>
+               </thead>
+               <tbody className="divide-y divide-slate-100">
+-                {messages.map((message) => (
++                {messages?.map((message) => (
+                   <tr key={message.id} className="align-top">
+                     <td className="px-4 py-4 text-xs text-slate-500">{formatDate(message.created_at)}</td>
+                     <td className="px-4 py-4 text-sm font-bold text-slate-900">{message.company_id ? companyNameById.get(message.company_id) ?? message.company_id : 'Ej tenant-matchad'}</td>
+@@ -225,7 +224,7 @@ export default async function PlatformEdielMessagesPage({ searchParams }: { sear
+                     </td>
+                   </tr>
+                 ))}
+-                {messages.length === 0 ? <tr><td colSpan={6} className="px-4 py-8 text-center text-sm text-slate-500">Inga meddelanden matchar filtret.</td></tr> : null}
++                {messages === null ? <tr><td colSpan={6} className="p-4"><p role="alert">Meddelandena kunde inte läsas.</p></td></tr> : messages.length === 0 ? <tr><td colSpan={6} className="px-4 py-8 text-center text-sm text-slate-500">Inga meddelanden matchar filtret.</td></tr> : null}
+               </tbody>
+             </table>
+           </div>

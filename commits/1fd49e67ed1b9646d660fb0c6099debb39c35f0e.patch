@@ -1,0 +1,256 @@
+diff --git a/__tests__/admin-company-read-failures.test.ts b/__tests__/admin-company-read-failures.test.ts
+index ebe54e16a7616fa9707cfc64e1c7c20c69482303..c07c5e109dc4c9abbfc71cd6e52c67d61778a523 100644
+--- a/__tests__/admin-company-read-failures.test.ts
++++ b/__tests__/admin-company-read-failures.test.ts
+@@ -17,9 +17,15 @@ const summaries = vi.fn(async ({ whiteLabelPlatformId }: { whiteLabelPlatformId:
+   goLiveBlockers: [], actorTestStatus: 'approved', productionReadiness: 'ready',
+ }])
+ const summary = vi.fn(async () => ({ company, actorTestStatus: 'approved', productionReadiness: 'ready' }))
++const identity = vi.fn(async (): Promise<{ data: unknown; error: Error | null }> => ({ data: company, error: null }))
++const active = { company_id: companyId, active_customers: 112, active_metering_points: 113 }
++const portfolio = vi.fn(async (): Promise<{ data: unknown; error: Error | null; status: number }> => ({ data: [active], error: null, status: 200 }))
++const totals = vi.fn(async (table: string): Promise<{ count: number | null; status: number; error: Error | null }> => ({
++  count: table === 'customers' ? 139 : 152, status: 200, error: null,
++}))
+ const analytics = {
+-  getMonthlyMetric: vi.fn(async () => ({ total_customers: 127 })),
+-  getCustomerGrowthSeries: vi.fn(async () => []),
++  getMonthlyMetric: vi.fn(async (): Promise<{ total_customers: number; company_id?: string } | null> => ({ total_customers: 127 })),
++  getCustomerGrowthSeries: vi.fn(async () => [{ month: '2026-03-01', total_customers: 108 }]),
+   getLatestForecastByBiddingZone: vi.fn(async () => []),
+   getLatestForecastByGridOwner: vi.fn(async () => []),
+   getDeviationRows: vi.fn(async () => []),
+@@ -32,7 +38,6 @@ vi.mock('@/lib/admin/guards', () => ({
+   requirePlatformAdminAccess: guard, requireAdminPageAccess: guard, requireAdminPageKeyAccess: guard,
+ }))
+ vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: scope }))
+-vi.mock('@/lib/tenant/usageStats', () => ({ listTenantUsageStats: async () => [{ companyId, companyName: company.name }] }))
+ vi.mock('@/lib/tenant/governance', () => ({
+   getCompanyById: companyById, getCompanyGovernanceSummary: async () => company, listCompanyUsersForGovernance: members,
+ }))
+@@ -43,7 +48,19 @@ vi.mock('@/lib/ediel/actorTesting', () => ({
+   getActorTestingStatusLabel: () => 'Godkänd testprofil', getProductionReadinessLabel: () => 'Redo',
+ }))
+ vi.mock('@/lib/supabase/service', () => ({
+-  supabaseService: { from: (table: string) => {
++  supabaseService: { rpc: portfolio, from: (table: string) => {
++    if (table === 'companies') return {
++      select: () => ({ eq: (key: string, value: string) => {
++        expect([key, value]).toEqual(['id', companyId])
++        return { single: identity }
++      } }),
++    }
++    if (table === 'customers' || table === 'metering_points') return {
++      select: (column: string, options: unknown) => ({ eq: (key: string, value: string) => {
++        expect([column, options, key, value]).toEqual(['id', { count: 'exact', head: true }, 'company_id', companyId])
++        return totals(table)
++      } }),
++    }
+     expect(table).toBe('company_actor_test_runs')
+     const query = {
+       select: () => query, order: () => query, limit: runs,
+@@ -101,6 +118,77 @@ it('visar avvikelser men inga påhittade nollvärden vid fel på månadsmåtten'
+   expect(text).not.toMatch(/Kunder 0|0 saknade mätvärden/)
+ })
+ 
++it('behåller verifierat bolag, diagram och läsbara mått vid 500 för aktiva kunder', async () => {
++  portfolio.mockResolvedValueOnce({ data: null, status: 500, error: internal })
++  const text = await render(Analytics({ params }))
++  expect(portfolio).toHaveBeenCalledWith('gridex_customer_portfolio_active_counts', {
++    p_company_ids: [companyId], p_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
++  })
++  expect(text).toContain('Analytics: Provbolag')
++  expect(text).toContain('Kunder 127')
++  expect(text).toContain('Mätpunkter 152')
++  expect(text).toContain('Antalet aktiva kunder kunde inte hämtas.')
++  expect(text).toContain('Kundtillväxt 2026-03 108')
++  expect(text).toContain('Ingen prognos finns för vald period.')
++  expect(text).toContain('Ingen nätägarprognos finns för vald period.')
++  expect(text).toContain('Öppna avvikelser 0')
++  expect(text).not.toMatch(/0 aktiva|0 saknade mätvärden|0 MWh/)
++})
++
++it('skiljer verkliga nollor från saknade antal när månadsvärden ännu inte finns', async () => {
++  analytics.getMonthlyMetric.mockResolvedValueOnce(null)
++  portfolio.mockResolvedValueOnce({ data: [{ ...active, active_customers: 0 }], status: 200, error: null })
++  totals.mockResolvedValueOnce({ count: null, status: 500, error: internal })
++  const text = await render(Analytics({ params }))
++  expect(text).toContain('Antalet kunder kunde inte hämtas.')
++  expect(text).toContain('0 aktiva')
++  expect(text).toContain('Mätpunkter 152 113 aktiva')
++  expect(text).not.toMatch(/Kunder 0|0 saknade mätvärden|0 MWh/)
++})
++
++it('stoppar vid 403 för aktiva kunder även när en annan statistikläsning ger 500', async () => {
++  const denied = { data: null, status: 403, error: new Error('Access denied') }
++  analytics.getMonthlyMetric.mockRejectedValueOnce(internal)
++  portfolio.mockResolvedValueOnce(denied)
++  await expect(Analytics({ params })).rejects.toBe(denied)
++  portfolio.mockResolvedValueOnce({ data: null, status: 500, error: internal })
++  analytics.getDeviationRows.mockRejectedValueOnce(denied)
++  await expect(Analytics({ params })).rejects.toBe(denied)
++  totals.mockResolvedValueOnce({ count: null, status: 500, error: internal })
++  const deniedCount = { ...denied, count: null }
++  totals.mockResolvedValueOnce(deniedCount)
++  await expect(Analytics({ params })).rejects.toBe(deniedCount)
++})
++
++it('visar ingen påhittad nolla om svaret saknar aktiva antal eller innehåller ogiltiga värden', async () => {
++  for (const data of [[], [{ ...active, active_customers: null, active_metering_points: -1 }]]) {
++    portfolio.mockResolvedValueOnce({ data, status: 200, error: null })
++    const text = await render(Analytics({ params }))
++    expect(text).toContain('Antalet aktiva kunder kunde inte hämtas.')
++    expect(text).toContain('Antalet aktiva mätpunkter kunde inte hämtas.')
++    expect(text).not.toMatch(/0 aktiva|-1 aktiva/)
++  }
++})
++
++it.each([null, { ...company, id: 'fel' }, [company, company]])('avbryter före statistikfrågorna vid oklar bolagsidentitet %o', async data => {
++  identity.mockResolvedValueOnce({ data, error: null })
++  await expect(Analytics({ params })).rejects.toThrow('TENANT_CONTEXT_MISMATCH')
++  expect(analytics.getMonthlyMetric).not.toHaveBeenCalled()
++  expect(portfolio).not.toHaveBeenCalled()
++  expect(totals).not.toHaveBeenCalled()
++})
++
++it('avbryter vid sammanblandade bolag även när annan statistik är oläsbar', async () => {
++  for (const data of [[{ ...active, company_id: 'fel' }], [active, active]]) {
++    portfolio.mockResolvedValueOnce({ data, status: 200, error: null })
++    analytics.getMonthlyMetric.mockRejectedValueOnce(internal)
++    await expect(Analytics({ params })).rejects.toThrow('TENANT_CONTEXT_MISMATCH')
++  }
++  portfolio.mockResolvedValueOnce({ data: null, status: 500, error: internal })
++  analytics.getMonthlyMetric.mockResolvedValueOnce({ total_customers: 127, company_id: 'fel' })
++  await expect(Analytics({ params })).rejects.toThrow('TENANT_CONTEXT_MISMATCH')
++})
++
+ it('skiljer oläsbar körhistorik från inga testkörningar', async () => {
+   runs.mockResolvedValueOnce({ data: null, error: internal })
+   const text = await render(Testing({ params }))
+diff --git a/app/admin/platform/companies/[companyId]/analytics/page.tsx b/app/admin/platform/companies/[companyId]/analytics/page.tsx
+index 51bece288e4e45423516dbf0bdbc504c47abad0d..fcfb580e56ba749f568480f8faac9f5b437cf7dd 100644
+--- a/app/admin/platform/companies/[companyId]/analytics/page.tsx
++++ b/app/admin/platform/companies/[companyId]/analytics/page.tsx
+@@ -2,7 +2,10 @@ import { throwIfPanelAccessError } from '@/lib/read-models/panelAccess'
+ import Link from 'next/link'
+ import AdminHeader from '@/components/admin/AdminHeader'
+ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+-import { listTenantUsageStats } from '@/lib/tenant/usageStats'
++import { tenantDb } from '@/lib/supabase/tenantDb'
++import { tenantSelect } from '@/lib/supabase/tenantQuery'
++import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
++import { requireUuid } from '@/lib/validation/uuid'
+ import { getCustomerGrowthSeries, getDeviationRows, getLatestForecastByBiddingZone, getLatestForecastByGridOwner, getMonthlyMetric } from '@/lib/analytics/db'
+ import { formatMwh, formatNumber, monthStart } from '@/lib/analytics/utils'
+ import { DeviationsTable, ForecastTable, GridOwnerForecastTable, SimpleBars } from '../../../../analytics/_components'
+@@ -14,27 +17,59 @@ type PageProps = {
+   params: Promise<{ companyId: string }>
+ }
+ 
++function validCount(value: unknown): number | null {
++  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
++}
++
++async function loadTotal(companyId: string, table: 'customers' | 'metering_points') {
++  const response = await tenantSelect(companyId, table, 'id', { count: 'exact', head: true })
++  throwIfPanelAccessError(response)
++  return response.error || response.status >= 400 ? null : validCount(response.count)
++}
++
+ export default async function PlatformCompanyAnalyticsPage({ params }: PageProps) {
+   const admin = await requirePlatformAdminAccess()
+-  const { companyId } = await params
+-  const tenants = await listTenantUsageStats()
+-  const tenant = tenants.find((row) => row.companyId === companyId)
++  const companyId = requireUuid((await params).companyId, 'companyId')
++  // Bolagsregistret har id som nyckel. Bekräfta exakt ett bolag innan vi läser statistik.
++  const platform = tenantDb(companyId).unscoped()
++  const identity = await platform.from('companies').select('id,name').eq('id', companyId).single()
++  throwIfPanelAccessError(identity)
++  if (identity.error) throw identity.error
++  if (identity.status >= 400 || identity.data?.id !== companyId) throw new Error('TENANT_CONTEXT_MISMATCH')
++
+   const month = monthStart()
+-  const [monthly, growth, forecast, gridOwnerForecast, deviations] = await Promise.allSettled([
++  const results = await Promise.allSettled([
+     getMonthlyMetric(companyId, month),
+     getCustomerGrowthSeries(companyId, month),
+     getLatestForecastByBiddingZone(companyId, { month }),
+     getLatestForecastByGridOwner(companyId, { month }),
+     getDeviationRows(companyId),
++    loadTotal(companyId, 'customers'),
++    loadTotal(companyId, 'metering_points'),
++    // Behåll HTTP-status och bolags-id även när portföljens RPC returnerar ett fel.
++    platform.rpc('gridex_customer_portfolio_active_counts', {
++      p_company_ids: [companyId], p_at: currentStockholmCalendarDate(),
++    }),
+   ])
+-  for (const result of [monthly, growth, forecast, gridOwnerForecast, deviations]) {
++  for (const result of results) {
+     throwIfPanelAccessError(result.status === 'rejected' ? result.reason : result.value)
+   }
++  const [monthly, growth, forecast, gridOwnerForecast, deviations, customers, points, portfolio] = results
+   const metric = monthly.status === 'fulfilled' ? monthly.value : null
++  if (metric && 'company_id' in metric && metric.company_id !== companyId) throw new Error('TENANT_CONTEXT_MISMATCH')
++  const rows = portfolio.status === 'fulfilled' && !portfolio.value.error && portfolio.value.status < 400
++    ? portfolio.value.data : null
++  if (rows != null && (!Array.isArray(rows) || rows.length > 1 || (rows.length === 1 && rows[0]?.company_id !== companyId))) {
++    throw new Error('TENANT_CONTEXT_MISMATCH')
++  }
++  const totalCustomers = validCount(metric?.total_customers) ?? (customers.status === 'fulfilled' ? customers.value : null)
++  const totalPoints = validCount(metric?.total_metering_points) ?? (points.status === 'fulfilled' ? points.value : null)
++  const activeCustomers = validCount(metric?.active_customers) ?? validCount(rows?.[0]?.active_customers)
++  const activePoints = validCount(metric?.active_metering_points) ?? validCount(rows?.[0]?.active_metering_points)
+ 
+   return (
+     <div className="min-h-screen">
+-      <AdminHeader title={`Analytics: ${tenant?.companyName ?? 'Bolag'}`} subtitle="Superadminvy för valt bolags statistik, prognos och avvikelser." userEmail={admin.email} workspaceMode="platform" />
++      <AdminHeader title={`Analytics: ${identity.data.name}`} subtitle="Superadminvy för valt bolags statistik, prognos och avvikelser." userEmail={admin.email} workspaceMode="platform" />
+       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
+         <div className="flex flex-wrap gap-3">
+           <Link href="/admin/platform/analytics" className="inline-flex rounded-2xl border border-emerald-200 bg-white px-4 py-2 text-sm font-black text-emerald-800 hover:bg-emerald-50">Till platform analytics</Link>
+@@ -50,13 +85,13 @@ export default async function PlatformCompanyAnalyticsPage({ params }: PageProps
+         <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+           {monthly.status === 'fulfilled' ? (
+             <>
+-              <Card label="Kunder" value={formatNumber(metric?.total_customers ?? tenant?.customers ?? 0)} hint={`${formatNumber(metric?.active_customers ?? tenant?.activeCustomers ?? 0)} aktiva`} />
+-              <Card label="Mätpunkter" value={formatNumber(metric?.total_metering_points ?? tenant?.meteringPoints ?? 0)} hint={`${formatNumber(metric?.active_metering_points ?? 0)} aktiva`} />
+-              <Card label="Prognos" value={formatMwh(metric?.forecast_kwh ?? 0)} hint={`${formatMwh(metric?.actual_kwh ?? 0)} faktiskt`} />
++              <CountCard label="Kunder" total={totalCustomers} active={activeCustomers} />
++              <CountCard label="Mätpunkter" total={totalPoints} active={activePoints} />
++              <Card label="Prognos" value={formatMwh(metric?.forecast_kwh)} hint={metric?.actual_kwh == null ? '' : `${formatMwh(metric.actual_kwh)} faktiskt`} />
+             </>
+           ) : <ReadError label="Månadsstatistiken" />}
+           {deviations.status === 'fulfilled' ? (
+-            <Card label="Öppna avvikelser" value={formatNumber(deviations.value.length)} hint={monthly.status === 'fulfilled' ? `${formatNumber(metric?.metering_values_missing ?? 0)} saknade mätvärden` : ''} />
++            <Card label="Öppna avvikelser" value={formatNumber(deviations.value.length)} hint={metric?.metering_values_missing == null ? '' : `${formatNumber(metric.metering_values_missing)} saknade mätvärden`} />
+           ) : <ReadError label="Avvikelserna" />}
+         </section>
+         <section className="grid gap-6 xl:grid-cols-2">
+@@ -79,12 +114,24 @@ export default async function PlatformCompanyAnalyticsPage({ params }: PageProps
+   )
+ }
+ 
+-function Card({ label, value, hint }: { label: string; value: string; hint: string }) {
++function CountCard({ label, total, active }: { label: 'Kunder' | 'Mätpunkter'; total: number | null; active: number | null }) {
++  const noun = label.toLowerCase()
++  const unavailable = total == null || active == null
++  const hint = [
++    total == null ? `Antalet ${noun} kunde inte hämtas.` : '',
++    active == null ? `Antalet aktiva ${noun} kunde inte hämtas.` : `${formatNumber(active)} aktiva`,
++  ].filter(Boolean).join(' ')
++  return <Card label={label} value={formatNumber(total)} hint={hint} unavailable={unavailable} />
++}
++
++function Card({ label, value, hint, unavailable }: { label: string; value: string; hint: string; unavailable?: boolean }) {
+   return (
+     <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+       <p className="text-sm font-black text-slate-700">{label}</p>
+       <p className="mt-2 text-3xl font-black tracking-tight text-slate-950">{value}</p>
+-      <p className="mt-2 text-xs font-bold text-slate-500">{hint}</p>
++      {unavailable
++        ? <p role="alert" className="mt-2 text-sm font-bold text-amber-900">{hint}</p>
++        : <p className="mt-2 text-xs font-bold text-slate-500">{hint}</p>}
+     </div>
+   )
+ }

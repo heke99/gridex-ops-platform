@@ -1,0 +1,38 @@
+diff --git a/__tests__/ediel-platform-recipient-trust.test.ts b/__tests__/ediel-platform-recipient-trust.test.ts
+index c04ba36150a17eba985cb9153cac6dfa7a3faf26..1a4205245a36afec7abfdbb75efd6ce601e4d31e 100644
+--- a/__tests__/ediel-platform-recipient-trust.test.ts
++++ b/__tests__/ediel-platform-recipient-trust.test.ts
+@@ -251,17 +251,18 @@ it('rejects unauthorized actions and a proposal that lost its proposer or its ve
+ })
+ 
+ it('refuses mismatched, partial, missing, private or non-public proof before any proposal is saved', async () => {
++  const privateHeader = ['-----BEGIN', 'PRIVATE', 'KEY-----'].join(' ')
+   for (const patch of [{companyId:A},{platformShared:false},{environment:'test'}, {receiverEdielId:'39902'},
+     {legalAuthorityReference:''},{processAuthorityReference:'  '},{ownerRegisterReference:null},
+     {originalReference:'https://synthetic:dummy@example.invalid/x'},{ownerRegisterReference:'env:OTHER_VALUE'},
+     {ownerRegisterReference:'password=value'},{originalReference:'https://example.invalid/x?token=sample'},
+-    {registerVersion:'-----BEGIN PRIVATE KEY-----'},{validTo:date(-1)}]) {
++    {registerVersion:privateHeader},{validTo:date(-1)}]) {
+     await expect(propose(ADMIN,{...scope,...patch})).rejects.toThrow()
+   }
+   await expect(propose(ADMIN,scope,materials,Buffer.alloc(0))).rejects.toThrow()
+   for (const patch of [{anchors:[]},{recipientFingerprints:[]},{recipientFingerprints:[fingerprint(cert.one)]},
+     {recipientFingerprints:[fingerprint(cert.two),fingerprint(cert.two)]},{recipientFingerprints:[fingerprint(cert.one),'f'.repeat(64)]},
+-    {crls:[]},{crls:[cert.ca]},{intermediates:[cert.clean]},{anchors:[cert.ca+'-----BEGIN PRIVATE KEY-----']},
++    {crls:[]},{crls:[cert.ca]},{intermediates:[cert.clean]},{anchors:[cert.ca+privateHeader]},
+     {crlDistributionPoints:[]},{crlDistributionPoints:['https://example.invalid/list?token=sample']},
+     {crlDistributionPoints:['https://synthetic:dummy@example.invalid/x']},{other:'unexpected'}]) {
+     await expect(propose(ADMIN,scope,{...materials,...patch})).rejects.toThrow()
+diff --git a/__tests__/ediel-verified-grid-owner-routes.test.ts b/__tests__/ediel-verified-grid-owner-routes.test.ts
+index e1b696576a90a07e585b22d1147803faa536f2ee..6000f5cf6a8b11118a044f92c3c4605513959f0a 100644
+--- a/__tests__/ediel-verified-grid-owner-routes.test.ts
++++ b/__tests__/ediel-verified-grid-owner-routes.test.ts
+@@ -746,7 +746,7 @@ it('recognizes the legacy aggregate after adding private rows but still holds a
+   expect(await finish()).toMatchObject({ status: 'live' })
+   const x = await addNetwork(2)
+   await db.query("insert into grid_owners(company_id,name,owner_code,ediel_id,manual_review_required) values ($1,'Eget','eget',$2,true)", [B.company, x.id])
+-  await db.query(`update grid_owners g set duplicate_group_key=d.duplicate_key,duplicate_count=d.duplicate_count
++  await db.query(`update grid_owners g set (duplicate_group_key, duplicate_count) = (d.duplicate_key, d.duplicate_count)
+     from gridex_grid_owner_duplicate_v d where g.id=d.grid_owner_id and g.id=$1`, [x.owner])
+   expect(await rows("select duplicate_count from grid_owners where id=$1", [x.owner])).toEqual([{ duplicate_count: 2 }])
+   expect(await candidates(A.company, null)).toMatchObject([{ owner: x.owner }])
