@@ -9,6 +9,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: async () => s
 } } }))
 vi.mock('@/lib/ediel/rulebook/canonicalRulePackRegistry', () => ({ resolveCanonicalRulePack: async () => ({ profileKey: 'p', sourceHash: 's', messageProfileId: 'm', rulePackId: 'r' }) }))
 import { resolveCanonicalRuntimeDecisionWithRegistry } from '@/lib/ediel/core/runtimeDecision'
+import { buildAckDraftForSource } from '@/lib/ediel/ack'
 import { raw } from './fixtures/prodat-register'
 import { source, z10 } from './fixtures/prodat-identity'
 
@@ -37,4 +38,45 @@ describe('egna fakta', () => {
     expect(await decide(own)).toMatchObject({ outcome: 'negative', errors: ['40/105'] })
   })
   it('databasen svarar inte: behandlingen avbryts och görs om', async () => { state.down = 'ediel_messages'; await expect(decide(own)).rejects.toThrow('prodat_own_facts_unavailable') })
+})
+
+// Handboken 30 rad 49, 111, 131 och 138: okänd avsändare (40/110) och dubblett (40/103) avvisar hela meddelandet med BGM 27 och utan SG4.
+describe('hela meddelandet avvisas utan uppgifter om anläggning eller kund', () => {
+  const [, , ...lines] = z10(), second = lines.map(part => JSON.parse(JSON.stringify(part).replaceAll('735123456789012345', '735123456789012352')) as typeof part)
+  const two = (sequence: string) => raw([...z10(), ...second.map(part => part[0] === 'LIN' ? [part[0], sequence, ...part.slice(2)] as typeof part : JSON.parse(JSON.stringify(part).replace(/("LI",")/, '$1B')) as typeof part)], 'Z10').replace('+S+R+', '+88001:ZZ+54321:ZZ+')
+  const answer = async (value: string) => {
+    const { decision } = await decide(value), plan = decision.responsePlan.find(item => item.family === 'APERAK')!
+    const wire = String(buildAckDraftForSource({ sourceMessage: message(value), ackFamily: 'APERAK', outcome: 'negative', applicationErrors: plan.applicationErrors }).rawPayload)
+    return { wire, erc: [...wire.matchAll(/ERC\+(\d+)[^']*'FTX\+AAO\+\+(\d+)/g)].map(own => `${own[1]}/${own[2]}`), objects: decision.prodatApplicationValidation?.objects.map(own => own.applicationDecision) }
+  }
+  const whole = async (value: string, code: string) => {
+    const { wire, erc, objects } = await answer(value)
+    expect(erc).toEqual([code])
+    expect(wire).toContain('BGM+++27\'')
+    expect(wire).not.toMatch(/RFF\+(Z07|LI)|kundid|7351234567890123/)
+    expect(objects?.length).toBeGreaterThan(0)
+    expect(objects).not.toContain('accepted')
+  }
+  it('okänd avsändare: en anläggning', () => whole(agent, '40/110'))
+  it('okänd avsändare: två anläggningar ger ändå ett svar', () => whole(two('2'), '40/110'))
+  it('okänd avsändare: ett eget fel på en anläggning lämnas inte ut', () => whole(two('2').replace("RFF+LI:B", "RFF+XX:B"), '40/110'))
+  it('okänd avsändare: fel radnummer lämnar inte heller ut anläggningen', () => whole(two('5'), '40/110'))
+  it('okänd avsändare och okänd transaktionstyp: inget svar som nämner anläggningen, en människa avgör', async () => {
+    const unknown = agent.replace(/(CCI\+\+Z13'CAV\+)E58/, '$1Q99')
+    expect(unknown).not.toBe(agent)
+    expect(await decide(unknown)).toMatchObject({ answers: ['CONTRL'], decision: { applicationDecision: 'manual_review' } })
+    state.sender = { relation: 'registered', known: true }
+    expect(await decide(unknown)).toMatchObject({ outcome: 'negative', errors: ['42/223'] })
+  })
+  it('dubblett av meddelandet från en känd avsändare', () => {
+    state.tables = { ...state.tables, ediel_messages: [{ id: 'first', raw_payload: own.replace(/(UNB\+(?:[^+]*\+){4})[^+']*/, '$1EARLIER'), created_at: '2026-01-01T00:00:00Z', syntax_check_status: 'passed', contrl_status: 'positive' }] }
+    return whole(own, '40/103')
+  })
+  it('motprov: okänd anläggning från en känd avsändare är fortfarande ett svar per anläggning', async () => {
+    state.tables = {}
+    const { wire, erc } = await answer(own)
+    expect(erc).toEqual(['40/105'])
+    expect(wire).toContain('BGM+++34\'')
+    expect(wire).toContain('RFF+Z07:735123456789012345\'')
+  })
 })

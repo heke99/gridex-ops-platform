@@ -25,15 +25,16 @@ export async function receivedOwnFactIssues(message: EdielMessageRow): Promise<S
   if (firstLine < 0 || segments.filter(token => token.tag === 'UNH').length !== 1) return []
   const groups = prodatRegisterGroups(segments, una, code).groups.filter(group => group.registerPosition === 1)
   const input = { code, rawSegments: segments.map(token => token.raw), una }
-  const issue = (group: Group, name: string, fieldPath: string, title: string, prodatDiagnostic: ProdatDiagnostic): SenderTransportIssue =>
+  const issue = (group: Pick<Group, 'lineIndex'>, name: string, fieldPath: string, title: string, prodatDiagnostic: ProdatDiagnostic): SenderTransportIssue =>
     ({ code: name, severity: 'error', blocking: true, fieldPath, title, description: title, lineIndex: group.lineIndex, prodatDiagnostic })
   const reference = (group: Group, qualifier: string) => {
     const found = group.segments.filter(token => token.tag === 'RFF').map(token => segmentComposite(token, 1, una)).filter(parts => parts[0] === qualifier)
     return found.length === 1 ? found[0][1] ?? '' : ''
   }
 
-  if (await receivedBefore(message, raw)) return groups.map(group => issue(group, 'PRODAT_DOCUMENT_RECEIVED_BEFORE', 'BGM/C106/1004',
-    'Samma meddelande har redan tagits emot.', prodatApplicationDiagnostic('103', input, group.segments.map(token => token.raw), 'PRODAT26A:§3.3:40/103', group.lineIndex)))
+  // En dubblett avvisar hela meddelandet (BGM 27) med ett enda fel (P 26.A §3.5 s. 100).
+  if (await receivedBefore(message, raw)) return [issue({ lineIndex: -1 }, 'PRODAT_DOCUMENT_RECEIVED_BEFORE', 'BGM/C106/1004',
+    'Samma meddelande har redan tagits emot.', prodatApplicationDiagnostic('103', input, [], 'PRODAT26A:§3.3:40/103', undefined, 'header'))]
 
   const issues: SenderTransportIssue[] = []
   for (const group of groups) {

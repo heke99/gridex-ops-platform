@@ -49,7 +49,7 @@ import {readReceivedProdatFinalResponsePlan} from '@/lib/ediel/core/receivedProd
 // lib/ediel/flows/inboundProcessing.ts
 import {hasReceivedProdatHeaderRejection,isStoredWithSubtypeProblem} from '@/lib/ediel/prodat/receivedProdatHeaderRejection';
 import {isQualifiedProdatApplicationError} from "@/lib/ediel/prodat/prodatDiagnosticProjection";
-import {prodatSequenceRejection} from '@/lib/ediel/prodat/prodatAckMessageFunction';
+import {prodatSequenceRejection,prodatWholeMessageRejection} from '@/lib/ediel/prodat/prodatAckMessageFunction';
 import {prodatHeaderFieldRejection} from "@/lib/ediel/prodat/prodatHeaderDateRejection";
 import {tokenizeEdifact,segmentComposite} from "@/lib/ediel/core/edifactTokenizer";
 import {prodatCharacteristicValues} from "@/lib/ediel/prodat/prodatCharacteristicFields";
@@ -1414,7 +1414,8 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
   const sequence = headerWire ? prodatSequenceRejection({sourceWire:headerWire,messageCode:runtimeMessage.message_code,
     errors:headerPlan?.applicationErrors}) : null;
   if (runtimeMessage.message_family === "PRODAT" &&
-      (header202?.defect || header313?.defect || header205?.defect || header206?.defect || sequence?.defect)) {
+      (header202?.defect || header313?.defect || header205?.defect || header206?.defect || sequence?.defect ||
+        prodatWholeMessageRejection({sourceWire:headerWire,errors:headerPlan?.applicationErrors}))) {
     try {
       const negative = canonicalRuntime.decision.responsePlan.some(item =>
         item.family === "APERAK" && item.outcome === "negative" && Boolean(item.applicationErrors?.length));

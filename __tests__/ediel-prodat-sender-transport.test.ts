@@ -25,11 +25,10 @@ beforeEach(() => { state.relation = 'missing'; state.known = false; state.error 
 const UNDECIDED = 'PRODAT_SENDER_TRANSPORT_UNDECIDED', MISSING = 'PRODAT_SENDER_TRANSPORT_MANDATE_MISSING'
 
 describe('ombud i UNB och juridisk avsändare i NAD', () => {
-  it('avsändare som inte finns i registret: ERC 40 med A903 110 för varje anläggning', async () => {
+  it('avsändare som inte finns i registret: ett enda ERC 40 med A903 110 för hela meddelandet', async () => {
     const issues = await receivedSenderTransportIssues(message('88001', '80001', {}, 2))
     expect(issues.map(item => item.prodatDiagnostic)).toMatchObject([
-      { kind: 'application', ercCode: '40', applicationCode: '110', occurrence: { objectId: '735999260731000000' } },
-      { kind: 'application', ercCode: '40', applicationCode: '110', occurrence: { objectId: '735999260731000001' } }])
+      { kind: 'application', ercCode: '40', applicationCode: '110', occurrence: { scope: 'header', objectId: null, lineItemReference: null } }])
     expect(state.calls).toEqual([['ediel_received_sender_transport_v1', { p_company_id: 'c', p_message_id: 'm' }]])
   })
   it('känd nätägare utan godkänt ombud: inget svar, bara ett ärende', async () => {
@@ -85,8 +84,11 @@ describe('ombud i UNB och juridisk avsändare i NAD', () => {
     state.error = { message: 'nere' }
     await expect(receivedSenderTransportIssues(message('88001', '80001'))).rejects.toThrow('prodat_sender_transport_unavailable')
   })
-  it('en anläggning med eget fel får inget andra fel', async () => {
-    const issues = await receivedSenderTransportIssues(message('88001', '80001', {}, 2))
-    expect(senderIssuesToAnswer([issues[0]], issues)).toHaveLength(1)
+  it('en anläggning med eget fel får inget andra fel, men en okänd avsändare får alltid veta det', async () => {
+    const unknown = await receivedSenderTransportIssues(message('88001', '80001', {}, 2)), occurrence = { scope: 'object', lineIndex: 0 }
+    const found = [{ blocking: true, severity: 'error', prodatDiagnostic: { kind: 'field', fieldNumber: '209', occurrence } }] as unknown as Parameters<typeof senderIssuesToAnswer>[0]
+    expect(senderIssuesToAnswer(found, unknown).map(item => item.code)).toEqual([MISSING])
+    const own = (lineIndex: number) => ({ code: `EGET${lineIndex}`, severity: 'error', blocking: true, title: '', description: '', lineIndex }) as Parameters<typeof senderIssuesToAnswer>[1][number]
+    expect(senderIssuesToAnswer(found, [own(0), own(1)]).map(item => item.code)).toEqual(['EGET1'])
   })
 })
