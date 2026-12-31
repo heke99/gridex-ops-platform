@@ -219,6 +219,9 @@ beforeAll(async () => {
     ${readFileSync(new URL('../supabase/migrations/20270120679274_registry_recipient_preview.sql', import.meta.url), 'utf8')}
     ${readFileSync(new URL('../supabase/migrations/20270120679801_registry_recipient_row.sql', import.meta.url), 'utf8')}
     ${readFileSync(new URL('../supabase/migrations/20270120679803_empty_certificate_rows.sql', import.meta.url), 'utf8')}
+    ${readFileSync(new URL('../supabase/migrations/20270120680220_issuer_crl_lists.sql', import.meta.url), 'utf8')
+      .match(/CREATE FUNCTION gridex_certificate_trust\.current_issuers_v1\(\)[\s\S]*?\$\$;/)![0]}
+    ${readFileSync(new URL('../supabase/migrations/20270120680222_existing_recipient_receipts.sql', import.meta.url), 'utf8')}
   `)
 },30_000)
 beforeEach(async () => {
@@ -784,4 +787,84 @@ it.each(['anon','authenticated','service_role'])('gives %s no direct access to t
   expect((await db.query(`select has_function_privilege($1,
     'gridex_certificate_trust.empty_certificate_row_v1(public.platform_actor_certificates)','execute') allowed`,[role])).rows)
     .toEqual([{allowed:false}])
+})
+
+// Nätägare som redan har certifikat får kvitto genom samma knapp, utan nya rader.
+const oldAddress='70101@ediel.se'
+const existingColumns=`id,company_id,scope,environment,usage,purpose,owner_ediel_id,owner_subaddress,certificate_type,message_family,message_type,source,
+  certificate_fingerprint,fingerprint_sha256,public_certificate_pem,valid_from,valid_to,certificate_valid_from,certificate_valid_to,
+  status,encryption_status,secret_reference,needs_verification,metadata,created_at,updated_at`
+async function existing(lookupMail:string|null,patch:Record<string,unknown>={}) {
+  // Raderna fanns före provet. Bolagets egna ändringslogg hör till ett annat prov.
+  await db.exec('set local session_replication_role=replica')
+  for(const [i,c] of [certs.v3.first,certs.v3.second].entries()) await db.query(`insert into public.ediel_certificates
+    (${existingColumns}) select ${existingColumns} from jsonb_populate_record(null::public.ediel_certificates,$1::jsonb)`,[JSON.stringify({
+      id:id(500+i),scope:'platform_shared',environment:'production',usage:'outbound_recipient',purpose:'encryption',
+      owner_ediel_id:'70101',owner_subaddress:'SCH',certificate_type:'smime',message_family:'PRODAT',message_type:'PRODAT',source:'expisoft_ldap',
+      certificate_fingerprint:createHash('sha256').update(c.raw).digest('hex').toUpperCase(),
+      fingerprint_sha256:createHash('sha256').update(c.raw).digest('hex').toUpperCase(),public_certificate_pem:c.toString(),
+      valid_from:new Date(c.validFrom).toISOString(),valid_to:new Date(c.validTo).toISOString(),
+      certificate_valid_from:new Date(c.validFrom).toISOString(),certificate_valid_to:new Date(c.validTo).toISOString(),
+      status:'active',encryption_status:'valid',secret_reference:'public://ediel-certificates/'+i,needs_verification:false,
+      metadata:{lookupMail,crlStatus:'not_checked'},created_at:'2026-06-14T00:00:00Z',updated_at:'2026-06-14T00:00:00Z',...(i?{}:patch)})])
+  await db.exec('set local session_replication_role=origin')
+}
+const shared=async()=>(await db.query<{id:string;metadata:Record<string,unknown>}>('select id,metadata from public.ediel_certificates order by id')).rows
+async function lookupRegister() {
+  const proof=await pairedDryRun()
+  if(proof.status!=='compared') return proof
+  return registerPublishedRecipientLookup({...query,expectedSha256:proof.evidenceSha256})
+}
+it('gives existing certificates a receipt without adding or changing a row',async()=>{
+  await publish(); await existing(mailbox)
+  const before=await shared()
+  expect(await report()).toEqual({inventory:'unchecked',leaves:2})
+  expect(await lookupRegister()).toMatchObject({status:'recorded',count:2,sendAuthorized:false})
+  expect(await totals()).toEqual({leaves:2,receipts:1})
+  expect(await shared()).toEqual(before)
+  expect((await db.query<{ids:string[]}>(`select array(select v->>'id' from jsonb_array_elements(leaves) v order by 1) ids
+    from gridex_certificate_trust.registry_recipient_registrations`)).rows).toEqual([{ids:[id(500),id(501)]}])
+  expect(await report()).toEqual({inventory:'existing',leaves:0})
+})
+it('corrects the old search address only for the same certificate and owner and keeps the old value',async()=>{
+  await publish(); await existing(oldAddress)
+  expect(await report()).toEqual({inventory:'refresh',leaves:2})
+  expect(await lookupRegister()).toMatchObject({status:'recorded',count:2})
+  expect((await shared()).map(r=>r.metadata)).toEqual([0,1].map(()=>({lookupMail:mailbox,previousLookupMail:oldAddress,crlStatus:'not_checked'})))
+  expect((await db.query(`select entity_type,metadata->'previousAddresses' old from public.audit_logs
+    where action='registry_recipient_lookup_address_corrected'`)).rows).toEqual([{entity_type:'ediel_certificates',
+      old:{[id(500)]:{from:oldAddress,to:mailbox},[id(501)]:{from:oldAddress,to:mailbox}}}])
+  expect(await report()).toEqual({inventory:'existing',leaves:0})
+})
+it.each<[string,string|null,Record<string,unknown>,string]>([
+  ['another old address','annan@example.invalid',{},''],
+  ['a missing address',null,{},''],
+  ['a revoked certificate',mailbox,{status:'revoked'},''],
+  ['a suspended certificate',mailbox,{encryption_status:'suspended'},''],
+  ['a certificate awaiting verification',mailbox,{needs_verification:true},''],
+  ['a certificate owned by the company',mailbox,{company_id:company,scope:'company_specific'},''],
+  ['another owner of the same certificate',oldAddress,{},`update public.platform_actor_certificates set actor_id='${id(952)}'`],
+  ['an old address without the same certificate at the owner',oldAddress,{},`delete from public.platform_actor_certificates where id='${primary}'`],
+])('never records or corrects %s',async(_label,mail,patch,sql)=>{
+  await publish(); await existing(mail,patch)
+  if(sql) await db.exec(sql)
+  const before=await shared()
+  expect((await report()).inventory).toBe('inventory')
+  expect(await lookupRegister()).toMatchObject(held)
+  expect(await totals()).toEqual({leaves:2,receipts:0})
+  expect(await shared()).toEqual(before)
+})
+it('holds an existing set that differs from the directory answer',async()=>{
+  await publish(); await existing(oldAddress)
+  await db.query('update gridex_certificate_trust.directory_searches set certificates=$1',[JSON.stringify([certs.v3.first.raw.toString('base64')])])
+  const before=await shared()
+  expect(await lookupRegister()).toMatchObject(held)
+  expect(await totals()).toEqual({leaves:2,receipts:0})
+  expect(await shared()).toEqual(before)
+})
+it('asks for a new check when the receipt no longer fits',async()=>{
+  await publish(); await existing(mailbox)
+  expect(await lookupRegister()).toMatchObject({status:'recorded'})
+  await db.query('update public.ediel_certificates set status=$1 where id=$2',['expired',id(500)])
+  expect((await report()).inventory).not.toBe('existing')
 })
