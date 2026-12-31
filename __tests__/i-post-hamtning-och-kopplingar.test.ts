@@ -94,6 +94,18 @@ describe('OPS-048: ett brev i taget', () => {
     expect(mailbox().last_error).toBeNull()
     expect(mailbox().last_successful_poll_at).toBe(new Date().toISOString())
   })
+  it('sparar datum och avsändare medan brevet saknas och tar bort dem när det är inläst', async () => {
+    await round()
+    io.letters = [letter(10)]
+    const real = io.db.client.from
+    io.db.client.from = table => { if (table === 'manual_inbound_messages') throw new Error('synthetic storage failure'); return real(table) }
+    expect((await round()).errors).toHaveLength(1)
+    expect(Object.values((mailbox().metadata as { message_attempts: Record<string, unknown> }).message_attempts)).toEqual([
+      expect.objectContaining({ uid: 10, sender: 'svar@natbolag.example', received_at: start.toISOString() })])
+    io.db.client.from = real
+    await round()
+    expect(JSON.stringify(mailbox().metadata)).not.toContain('svar@natbolag.example')
+  })
   it('ger upp de täta omtagen efter fem försök men behåller brevet, visar det och prövar igen nästa dygn', async () => {
     await round()
     io.letters = [letter(10)]; io.broken.add(10)

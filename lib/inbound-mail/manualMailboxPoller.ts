@@ -11,6 +11,7 @@
 //   * retains RFC reply headers so normal "Reply" mail can be correlated,
 //   * reuses the env-only secret-reference + stale-lock patterns from Ediel.
 
+import { attemptInScan, readMessageAttempts, SLOW_RETRY_MS, UNREAD_NOTICE, validUid, type MailboxScan, type MessageAttempt } from '@/lib/inbound-mail/unreadManualLetters'
 import { ImapFlow } from 'imapflow'
 import { resolveImapTls } from '@/lib/inbound-mail/imapTls'
 import { createHash, randomUUID } from 'node:crypto'
@@ -209,15 +210,7 @@ async function claimMailbox(mailbox: JsonRecord, workerId: string): Promise<Json
   return readback.data as JsonRecord | null
 }
 
-type MessageAttempt = {
-  attempts: number; last_attempt_at: string; dead_lettered_at?: string; uid?: number | null
-  uid_validity?: string; mailbox_fingerprint?: string
-}
-type MailboxScan = { version: 1; uid_validity: string; mailbox_fingerprint: string; last_scanned_uid: number }
-
 const MAX_TRACKED_MESSAGE_ATTEMPTS = 500
-/** Efter de täta omtagen prövas ett brev en gång per dygn, tills det går att läsa eller har tagits bort ur brevlådan. */
-const SLOW_RETRY_MS = 24 * 60 * 60_000
 /** Faller så här många brev i rad är felet troligen vårt eget. Varvet avslutas så att resten behåller sina försök. */
 const MAX_FAILURES_IN_A_ROW = 3
 const RUN_BUDGET_MS = 150_000
@@ -225,26 +218,6 @@ const RUN_BUDGET_MS = 150_000
 const MAILBOXES_AT_ONCE = 5
 /** Så länge får en brevlåda tiga. Tillsammans ryms de inom körningens budget, så att andra alltid får sin tur. */
 const IMAP_TIME_LIMITS = { connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 45_000 }
-
-function validUid(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 0xffff_ffff
-}
-
-function attemptInScan(attempt: MessageAttempt, scan: MailboxScan): boolean {
-  return attempt.uid_validity === scan.uid_validity && attempt.mailbox_fingerprint === scan.mailbox_fingerprint
-}
-
-function readMessageAttempts(metadata: unknown): Record<string, MessageAttempt> {
-  const root = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? (metadata as JsonRecord) : {}
-  const stored = root.message_attempts
-  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
-  const attempts: Record<string, MessageAttempt> = {}
-  for (const [key, value] of Object.entries(stored as JsonRecord)) {
-    const count = Number((value as JsonRecord | null)?.attempts)
-    if (Number.isFinite(count) && count > 0) attempts[key] = { ...(value as MessageAttempt), attempts: Math.floor(count) }
-  }
-  return attempts
-}
 
 function withMessageAttempts(metadata: unknown, attempts: Record<string, MessageAttempt>, scan?: MailboxScan): JsonRecord {
   const root = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? (metadata as JsonRecord) : {}
@@ -254,13 +227,21 @@ function withMessageAttempts(metadata: unknown, attempts: Record<string, Message
     .sort(([, a], [, b]) => priority(a) - priority(b)
       || String(b.last_attempt_at).localeCompare(String(a.last_attempt_at)))
     .slice(0, MAX_TRACKED_MESSAGE_ATTEMPTS)
+    // Avsändare och datum behövs bara för brev som saknas i den nuvarande brevlådan.
+    .map(([key, attempt]) => {
+      if (scan && attemptInScan(attempt, scan)) return [key, attempt] as const
+      const rest = { ...attempt }
+      delete rest.sender
+      delete rest.received_at
+      return [key, rest] as const
+    })
   return { ...root, message_attempts: Object.fromEntries(newestFirst), ...(scan ? { manual_imap_scan: scan } : {}) }
 }
 
 /** Visas för personalen så länge ett brev i den aktuella brevlådan saknas i OPS. */
 function unreadNotice(attempts: Record<string, MessageAttempt>, scan?: MailboxScan): string | null {
   const uids = scan ? Object.values(attempts).filter(attempt => attemptInScan(attempt, scan) && validUid(attempt.uid)).map(attempt => attempt.uid as number).sort((a, b) => a - b) : []
-  return uids.length ? `Brev som inte kunde läsas in: ${uids.length}. Nummer i brevlådan: ${uids.slice(0, 20).join(', ')}${uids.length > 20 ? ' med flera' : ''}.` : null
+  return uids.length ? `${UNREAD_NOTICE}: ${uids.length}. Nummer i brevlådan: ${uids.slice(0, 20).join(', ')}${uids.length > 20 ? ' med flera' : ''}.` : null
 }
 
 // Stable per-message dedup key: the RFC Message-ID, else the SHA-256 of the
@@ -414,6 +395,7 @@ async function pollOneMailbox(listed: JsonRecord, workerId: string, result: Manu
             if (inCurrentScan(attempt) && attempt.uid === messageUid) delete attempts[key]
           }
         }
+        let letter: Pick<MessageAttempt, 'received_at' | 'sender'> = {}
         try {
           const message = await client.fetchOne(String(messageUid), { uid: true, envelope: true, source: true, internalDate: true }, { uid: true })
           if (!message) {
@@ -424,6 +406,8 @@ async function pollOneMailbox(listed: JsonRecord, workerId: string, result: Manu
           result.fetched += 1
           const envelope = (message as { envelope?: JsonRecord }).envelope ?? {}
           const from = envelopeAddress(envelope.from)
+          const received = new Date((message.internalDate ?? envelope.date ?? '') as string | Date)
+          letter = { ...(from.address ? { sender: from.address.slice(0, 320) } : {}), ...(Number.isNaN(received.getTime()) ? {} : { received_at: received.toISOString() }) }
           const to = envelopeAddress(envelope.to)
           const source = (message as { source?: unknown }).source
           const senderVerification = await verifyManualMailSender(source)
@@ -467,6 +451,7 @@ async function pollOneMailbox(listed: JsonRecord, workerId: string, result: Manu
           clearUidAttempts()
           attempts[`uid:${scan.mailbox_fingerprint}:${scan.uid_validity}:${messageUid}`] = {
             attempts: count, last_attempt_at: nowIso(), uid: messageUid,
+            ...(previous?.sender ? { sender: previous.sender } : {}), ...(previous?.received_at ? { received_at: previous.received_at } : {}), ...letter,
             uid_validity: scan.uid_validity, mailbox_fingerprint: scan.mailbox_fingerprint,
             ...(deadLetter ? { dead_lettered_at: nowIso() } : {}),
           }

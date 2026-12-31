@@ -29,11 +29,11 @@ Schemafil, databastyper och manifest är inte ändrade. De tas om vid nästa sam
 - `manual-mail-document-evidence`: ett för långt stycke med radbrytning skulle nekas. Det delas nu som i textvägen. Stycken utan säker delning nekas fortfarande.
 - `manual-mail-document-parser`: provet av den gemensamma gränsen för uppackade filer använde samma fil två gånger. Det använder nu två olika filer. Samma fil räknas en gång.
 - `manual-inbound-retired-source-retry`: ordningen i ett varv är nya brev först och omtag sedan. Båda breven krävs fortfarande.
-- Fem prov för originalbilagor läser nu bilagan via den nya databasfunktionen. Kraven är oförändrade.
+- Sex prov för originalbilagor läser nu bilagan via den nya databasfunktionen. Kraven är oförändrade.
 
 ## Att känna till
 
-- Sidan med brevlådor visar en allmän feltext. Antal och nummer på breven finns i `last_error`. VÄNTAR V, som äger `app/admin/manual-mailboxes/page.tsx`. Förslag: visa `row.last_error` när texten börjar med "Brev som inte kunde läsas in".
+- Sidan med brevlådor visar hur många brev som inte gick att läsa, datum, avsändare och när nästa försök sker. Finns det kunder med skyddade uppgifter i bolaget visas inte avsändaren. För brev utan känt innehåll står det okänt. Prov: `i-post-olasta-brev-sidan`.
 - Avbryts processen mitt i en körning, eller svarar inte databasen på tre försök, står kvittot kvar som startat. Då är svaret okänt. Modellen körs inte om automatiskt.
 - Ett långt brev som lästes före ändringen kan få en annan styckedelning. Då används inte det sparade svaret, och brevet går till granskning.
 - Flera kopior av en lång fil räknas var för sig mot gränsen för text i ett brev. Över gränsen blir det granskning.
