@@ -1,9 +1,9 @@
 # Domar för spår S: avtal, fullmakt och signering
 
 Underlag: 64 fall. 61 rättade, 1 finns inte, 2 väntar.
-Två frågor till ägaren står längst ner. Proven ligger i `__tests__/`.
+Inga frågor till ägaren är öppna. Proven ligger i `__tests__/`.
 
-Migreringarna 20270120679700–679704 måste köras före koden. Annars nekar databasen
+Migreringarna 20270120679700–679705 måste köras före koden. Annars nekar databasen
 de nya uppgifterna i samtycken och villkorsändringar.
 
 ## Provläge
@@ -23,7 +23,7 @@ Typkontrollens fel ligger i `app/admin/manual-requests/page.tsx` och
 | Fall | Allvar | Dom | Bevis eller förslag |
 | --- | --- | --- | --- |
 | AVT-037 | hög | RÄTTAD | Migrering 679702 tar bindningstid och uppsägningstid från det valda priset och nekar avvikande värden. API:t svarar 422 `contract_terms_differ_from_offer` innan kunden skapas. PDF:en läser tiderna från avtalet. Prov: `s-legal-versions-and-website-terms-sql`, `s-website-application-terms`. |
-| PROD-152 | hög | RÄTTAD | Stoppen gäller vald anläggning eller mätpunkt, inte hela kunden. Ärendet utan val stoppar som förut. Prov: `customer-case-contract-scoped-stops`. Väljs en anläggning följer också rader med annan mätpunkt på den, och väljs en mätpunkt följer anläggningens rader utan mätpunkt. Händelsen visar vad som stoppades. Prov: `s-case-site-scope-and-retry`. |
+| PROD-152 | hög | RÄTTAD | Stoppen gäller vald anläggning eller mätpunkt, inte hela kunden. Ärendet utan val stoppar hela kunden. Samma regel gäller ånger: vald anläggning eller mätpunkt stoppar bara den, valt avtal bara det, och inget val stoppar hela kunden. Formuläret visar före sparandet om beslutet gäller hela kunden eller bara det valda. Prov: `s-decision-scope-form`, `customer-case-contract-scoped-stops`. Väljs en anläggning följer också rader med annan mätpunkt på den, och väljs en mätpunkt följer anläggningens rader utan mätpunkt. Händelsen visar vad som stoppades. Prov: `s-case-site-scope-and-retry`. |
 | AVT-096 | hög | RÄTTAD | Bytets slag bestäms på ett ställe (`siteStartKind.ts`). Uppgifter som säger emot varandra går till granskning i stället för att bli inflytt eller byte på gissning. Prov: `normal-switch-explicit-start`, `ediel-verified-grid-owner-switch`. |
 | PROD-90 | hög | RÄTTAD | Migrering 679700: varje startad leverans uppdaterar anläggning, mätpunkt och kundkort, oavsett jobb. Stängd anläggning öppnas inte. Prov: `s-supply-start-updates-card-sql`. |
 | PROD-02 | hög | FINNS EJ | Knappen finns: `ContractForms.tsx` rad 947–965 har valet `supplier_termination_withdrawal`, och `logContractEventAction` leder till `registerSupplierTerminationWithdrawal`. Proven `ediel-t26-supplier-termination-action` och `r4456-supplier-termination-z08h-ui` täcker vägen. Bara den gamla funktionen `addCustomerContractEvent` saknar anropare. |
@@ -33,9 +33,9 @@ Typkontrollens fel ligger i `app/admin/manual-requests/page.tsx` och
 | PROD-154 | hög | RÄTTAD | Godkännandet gäller bara den juridikprofil som visades. Ändras den däremellan nekas godkännandet. Prov: `s-legal-versions-and-website-terms-sql`, `platform-company-legal-profile-review`. |
 | AVT-065 | hög | RÄTTAD | Fullmaktens PDF har ett inbäddat typsnitt som klarar till exempel Ł, Š och ı. Tecken som saknas i typsnittet stoppar med ett tydligt fel. Prov: `s-pdf-unicode-names`. |
 | PROD-252 | hög | RÄTTAD | Signeringssidan visar bindningstid och uppsägningstid under priset, och säger till när uppgiften saknas. Prov: `s-sign-page-behaviour`. |
-| AVT-043 | hög | RÄTTAD | Ett företag eller en förening får ingen länk som inte går att signera när fullmakt krävs. Personalen och kunden får veta att en behörig firmatecknare måste skriva under. Databasens spärr är oförändrad. Prov: `s-sign-page-behaviour`, `signature-poa-archive-recovery`, `s-customer-agreement-behaviour`. Se ägarbeslut 1. |
+| AVT-043 | hög | RÄTTAD | Ett företag eller en förening får ingen länk som inte går att signera när fullmakt krävs. Personalen och kunden får veta att en behörig firmatecknare måste skriva under. Databasens spärr är oförändrad. Prov: `s-sign-page-behaviour`, `signature-poa-archive-recovery`, `s-customer-agreement-behaviour`. Ägaren har beslutat att företag ska kunna lämna fullmakt på nätet; det byggs på en egen gren efter spår S. |
 | PROD-119 | hög | RÄTTAD | Samma orsak som AVT-043. |
-| AVT-094 | hög | RÄTTAD | Tim- och kvartspris på webben kräver ett eget ja till risktexten, `consents.dynamic_price_consent`. Samtycket sparas före signeringen. Utan det svarar API:t 422 innan kunden skapas. Prov: `s-website-application-terms`, `r4456-website-early-start`. **Kvar utanför grenen:** ny API-version i dokumentationen och en ruta på bolagens webb. Tills dess nekas köpet tydligt i stället för att fastna. Se ägarbeslut 2. |
+| AVT-094 | hög | RÄTTAD | Tim- och kvartspris på webben kräver ett eget ja till risktexten, `consents.dynamic_price_consent`. Samtycket sparas före signeringen. Utan det svarar API:t 422 innan kunden skapas. Prov: `s-website-application-terms`, `r4456-website-early-start`. **Kvar utanför grenen:** ny API-version i dokumentationen och en ruta på bolagens webb. Tills dess nekas köpet tydligt i stället för att fastna. |
 | PROD-153 | medel | RÄTTAD | Samma beslut som skickas två gånger ger ett ärende. Ett andra klick under pågående sparande får vänta och ser det på kundkortet. Avbryts sparandet står det i ärendet vad som återstår, och samma beslut kan göras klart utan dubbla händelser. Det är alltså ett omtag, inte en enda databastransaktion. Prov: `s-case-site-scope-and-retry`, `s-retry-and-review-sql`. |
 | PROD-150 | medel | RÄTTAD | Beskedet om att bytet är stoppat skickas inte när ångern inte längre är möjlig. Prov: `customer-case-contract-scoped-stops`, `ediel-eu2026-855-z03c-customer-notice`. |
 | PROD-237 | medel | RÄTTAD | Kan mätpunkterna inte läsas svarar kontrollen att den inte kunde göras. Bytena räknas inte som kritiska. Prov: `complete-lists`. |
@@ -102,7 +102,7 @@ båda funktionerna.
 - `20270120679702_website_contract_terms_from_offer.sql`: `8a313c803d38a2a2a3155942d3bd2cc23ed14774ac26ba3a12ffd1df41654e06`
 - `20270120679703_signing_evidence_and_legal_records.sql`: `c7d66b132d82bbcece33154c6dec22478fa97899fad52acea1b25d7944e865f2`
 - `20270120679704_retry_and_review_evidence.sql`: `b00c7a0bce3457512bd017620c8f18cee759d250ee8f139a79b05361223dd592`
-- `20270120679705_mixed_dynamic_price_consent.sql`: `0d958201d8e0f4137547dbd48820a1b7b89d3071f0dca8de50d07d03d8bd7485`
+- `20270120679705_mixed_dynamic_price_consent.sql`: `06f70d7de32728fe64758470abd89a6e99759724a16a7a24cda989749f76e5f6`
 
 ## Krockar med paket A
 
@@ -114,13 +114,17 @@ Databasproven kör spår S migreringar ovanpå paket A:s.
 Flera prov föll redan på basen, eftersom `signatureContact.ts` kräver `server-only`. De har fått
 samma ersättning som övriga prov. Den ändrar ingen kontroll.
 
-## ÄGARBESLUT
+## Mixavtal och samtycke
 
-Ägaren har beslutat båda frågorna 2026-12-31.
+Mixavtal kräver samma samtycke som timpris när den rörliga delen följer timme eller kvart.
+Saknas uppgiften krävs samtycke, för mätningen hämtar då kvartsvärden. Ett manuellt mixavtal
+måste därför ange månad, timme eller kvart, och valet sparas i avtalets prisbild. Regeln gäller
+på webben, i signeringslänken, vid import, i personalens formulär och i databasen
+(`20270120679705`). Prov: `s-mixed-price-consent-sql`, `s-website-application-terms`,
+`s-sign-page-behaviour`, `s-dynamic-price-consent-collision`,
+`signed-agreement-import-reconciliation`.
 
-1. **Företag får lämna fullmakt på nätet.** Varje bolag väljer hur undertecknarens behörighet
-   hanteras. Det byggs på en egen gren efter spår S.
-2. **Mixavtal kräver samma samtycke som timpris** när den rörliga delen följer tim eller kvart.
-   Infört på webben, i signeringslänken, vid import, i personalens formulär och i databasen
-   (`20270120679705`). Prov: `s-mixed-price-consent-sql`, `s-website-application-terms`,
-   `s-sign-page-behaviour`, `s-dynamic-price-consent-collision`.
+## Dubbelklick på ett kundbeslut
+
+Sparas ett beslut utan mottagningstid två gånger samma dag blir det ett ärende, inte två.
+Prov: `admin-customer-lifecycle-explicit-scope`.

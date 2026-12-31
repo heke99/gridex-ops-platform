@@ -151,3 +151,32 @@ it('requires an impact preview before sending a contract withdrawal to its write
   expect(io.rpc).not.toHaveBeenCalled()
   expect(io.case).not.toHaveBeenCalled()
 })
+
+const keys = () => io.case.mock.calls.map(([input]) => input.operationKey)
+
+it('ett dubbelklick utan mottagningstid ger samma ärende, men ett annat val eller en annan dag ger ett nytt', async () => {
+  switchesAhead([])
+  vi.useFakeTimers()
+  try {
+    const save = (at: string, target = `site:${siteId}`) => {
+      vi.setSystemTime(new Date(at))
+      return registerCustomerLifecycleDecisionAction(form({ decision_type: 'withdrawal', scope_target: target, received_at: undefined }))
+    }
+    await save('2026-12-31T10:00:00.000Z')
+    await save('2026-12-31T10:00:00.400Z')
+    await save('2026-12-31T10:00:01.000Z', `metering_point:${pointId}`)
+    // 23.30 UTC är nästa dag i Sverige.
+    await save('2026-12-31T23:30:00.000Z')
+  } finally { vi.useRealTimers() }
+  expect(keys()[0]).toBe(keys()[1])
+  expect(new Set(keys()).size).toBe(3)
+})
+
+it('två angivna tider är två beslut, och en omsparning behåller ärendets tid', async () => {
+  switchesAhead([])
+  io.case.mockResolvedValue({ id: 'synthetic-case', metadata: { receivedAt: now } })
+  await registerCustomerLifecycleDecisionAction(form({ decision_type: 'withdrawal', scope_target: 'customer:' }))
+  await registerCustomerLifecycleDecisionAction(form({ decision_type: 'withdrawal', scope_target: 'customer:', received_at: '2026-11-22T11:16:00.000Z' }))
+  expect(new Set(keys()).size).toBe(2)
+  expect(io.rpc.mock.calls.filter(([name]) => name === 'gridex_register_customer_lifecycle_decision_v1').map(([, args]) => args.p_received_at)).toEqual([now, now])
+})
