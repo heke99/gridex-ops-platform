@@ -133,3 +133,51 @@ it('startar inga nya värden när tiden är slut men sparar de påbörjade tills
   }, () => now >= 30)
   expect([saved, sent]).toEqual([[0, 1, 2], [3]])
 })
+
+it('tiden prövas också medan värdena läser: högst en omgång på åtta blir klar efter gränsen', async () => {
+  const sent: number[] = []
+  let now = 0, started = 0, reading = 0, most = 0
+  const saved = await evaluateGatesTogether(Array.from({ length: 32 }, (_, nr) => nr), async (nr, commit: (command: number) => Promise<unknown>) => {
+    started += 1
+    most = Math.max(most, reading += 1)
+    // Klockan går bara medan värdet väntar på sina svar, som i drift.
+    await new Promise(resolve => setTimeout(resolve, 1))
+    now += 1
+    reading -= 1
+    return commit(nr)
+  }, async decisions => {
+    sent.push(decisions.length)
+    for (const { command, done } of decisions) done(command)
+  }, () => now >= 10)
+  expect([started, sent, most]).toEqual([16, [16], 8])
+  expect(saved).toEqual(Array.from({ length: 16 }, (_, nr) => nr))
+})
+
+it('räcker tiden sparas hela gruppen fortfarande i ett anrop, även när ett värde faller tidigt', async () => {
+  const sent: number[] = []
+  const all = (fails: number | null) => evaluateGatesTogether(Array.from({ length: 32 }, (_, nr) => nr), async (nr, commit: (command: number) => Promise<unknown>) => {
+    await new Promise(resolve => setTimeout(resolve, nr % 3))
+    if (nr === fails) throw new Error('saknas')
+    return commit(nr)
+  }, async decisions => {
+    sent.push(decisions.length)
+    for (const { command, done } of decisions) done(command)
+  })
+  expect(await all(null)).toHaveLength(32)
+  await expect(all(2)).rejects.toThrow('saknas')
+  expect(sent).toEqual([32, 31])
+})
+
+it('en ensam serie slutar också vid tidsgränsen och fortsätter där den var', async () => {
+  const evaluate = io.evaluate.getMockImplementation()!
+  let late = 0
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => late)
+  try {
+    io.evaluate.mockImplementation(async input => { const status = evaluate(input); await new Promise(resolve => setTimeout(resolve, 1)); late += 1_000; return status })
+    expect(await readyNextDurableE66(scope, { maxValues: 1024, budgetMs: 5_000 })).toMatchObject({ state: 'progress', nextOrdinal: 8 })
+    expect(saved).toEqual(meters.slice(0, 8))
+    late = 0
+    io.evaluate.mockImplementation(evaluate)
+    expect(await readyNextDurableE66(scope, { maxValues: 1024, budgetMs: 12_000 })).toMatchObject({ state: 'sealed', nextOrdinal: 150 })
+  } finally { clock.mockRestore() }
+})

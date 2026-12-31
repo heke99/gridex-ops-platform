@@ -1,5 +1,7 @@
 import type { MeterValueBillingGateCommand } from '@/lib/billing/meterValueBillingMatcher'
 
+const START_TOGETHER = 8
+
 /**
  * Evaluates several values at once and hands their decisions over together.
  * Each value waits in `commit` until every value that is still being evaluated
@@ -8,8 +10,10 @@ import type { MeterValueBillingGateCommand } from '@/lib/billing/meterValueBilli
  * whose decision was refused can decide again, exactly as when it is alone.
  * After its answer a value goes on alone until it is finished or decides again,
  * because what follows may look for something the value before it has saved.
+ * Values start `START_TOGETHER` at a time, and the next ones wait until those have a decision.
  * No new value is started when `timeIsUp`, and the ones already started are saved.
- * The results are then fewer than the values. All started values are finished the first failure, in value order, is thrown.
+ * The time limit is therefore exceeded by one such start and the saving of the group, never by more.
+ * The results are then fewer than the values. All started values are finished before the first failure, in value order, is thrown.
  */
 export type GateDecision<Command> = { index: number; command: Command; done: (receipt?: unknown) => void; refused: (reason: unknown) => void }
 
@@ -30,7 +34,10 @@ export async function evaluateGatesTogether<Row, Command, Result>(
       answer()
     }))
   }
+  let startMore: (() => void) | undefined
   const handOver = () => {
+    // Only the start itself is left: every started value has a decision or is finished.
+    if (evaluating === 1) startMore?.()
     if (evaluating > 0 || waiting.length === 0) return
     const decisions = waiting.sort((a, b) => a.index - b.index)
     waiting = []
@@ -64,9 +71,14 @@ export async function evaluateGatesTogether<Row, Command, Result>(
   }
   const started: Promise<Result>[] = []
   for (const [index, row] of rows.entries()) {
+    if (index > 0 && index % START_TOGETHER === 0 && evaluating > 1) await new Promise<void>(resolve => { startMore = resolve })
+    startMore = undefined
     if (index > 0 && timeIsUp()) break
     evaluating += 1
-    started.push(start(row, index))
+    const value = start(row, index)
+    // A failure is thrown below, when all started values are finished.
+    value.catch(() => undefined)
+    started.push(value)
   }
   evaluating -= 1
   handOver()

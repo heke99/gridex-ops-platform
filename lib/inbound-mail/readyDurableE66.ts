@@ -158,9 +158,9 @@ export async function readyNextDurableE66(
           else decision.refused(new Error('e66_readiness_unavailable'))
         }
       }
-    })
+    }, () => performance.now() - started >= limits.budgetMs)
     if (statuses.some(status => status !== 'billable')) throw new Error('e66_readiness_unavailable')
-    handled += values.length
+    handled += statuses.length
   } while (next < observationCount && handled < limits.maxValues && performance.now() - started < limits.budgetMs)
   if (next === observationCount &&
       Math.min(phaseDeadline, leaseDeadline) - performance.now() >= SEAL_HEADROOM_MS) {
