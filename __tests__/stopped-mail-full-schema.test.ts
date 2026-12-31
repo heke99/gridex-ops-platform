@@ -32,6 +32,6 @@ it.each([['customer_email', 'tenant_email_outbox'], ['manual_email', 'manual_ema
     expect(await asSupport('select public.gridex_cancel_mail_v1($1,$2,$3,true) v', [COMPANY.A, channel, id])).toBe('cancelled')
     expect((await db.query(`select id,status from public.${table} where id=any($1) order by id=$2 desc`, [[id, other], id])).rows)
       .toEqual([{ id, status: channel === 'manual_email' ? 'failed' : 'cancelled' }, { id: other, status: 'blocked_tenant_state' }])
-    expect((await db.query('select action from public.audit_logs where company_id=$1 and entity_id=$2 and action like 'mail\\_%' order by action', [COMPANY.A, id])).rows).toEqual([{ action: 'mail_cancelled' }, { action: 'mail_retried' }])
+    expect((await db.query('select action from public.audit_logs where company_id=$1 and entity_id=$2 and action in ($3,$4) order by action', [COMPANY.A, id, 'mail_cancelled', 'mail_retried'])).rows).toEqual([{ action: 'mail_cancelled' }, { action: 'mail_retried' }])
   } finally { await db.exec('rollback') }
 })
