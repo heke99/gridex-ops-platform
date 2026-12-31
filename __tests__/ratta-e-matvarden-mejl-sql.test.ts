@@ -106,7 +106,7 @@ beforeAll(async () => {
     insert into public.platform_market_actors(id, name, status, match_status, verified_at) values ('${id(29)}', 'Exempelnät', 'active', 'verified', now());
     insert into public.platform_actor_roles(actor_id, actor_role) values ('${id(29)}', 'grid_owner');
     update public.grid_owners set platform_market_actor_id = '${id(29)}', is_active = true where id = '${owner}';
-    insert into public.customer_sites(id, company_id, customer_id, grid_owner_id) values ('${site}', '${A}', '${customer}', '${owner}');
+    insert into public.customer_sites(id, company_id, customer_id, grid_owner_id, facility_id) values ('${site}', '${A}', '${customer}', '${owner}', '${FACILITY}');
     insert into public.metering_points(id, company_id, customer_id, site_id, customer_site_id, grid_owner_id, metering_point_id, meter_point_id, grid_area_code) values ('${point}', '${A}', '${customer}', '${site}', '${site}', '${owner}', '${FACILITY}', '${FACILITY}', 'NÄT');
     insert into public.customer_contracts(id, company_id, customer_id, status) values ('${contract}', '${A}', '${customer}', 'active');
     insert into public.customer_supply_periods(id, company_id, customer_id, metering_point_id, contract_id, customer_contract_id, start_date, status) values ('${supply}', '${A}', '${customer}', '${point}', '${contract}', '${contract}', '2026-01-01', 'active');
@@ -405,6 +405,27 @@ describe('hela kedjan genom de riktiga rutterna', () => {
     process.env.MANUAL_EMAIL_OUTBOX_CRON_SECRET = 'hemlig-i-prov'
     expect((await outboxRoute(call('/api/internal/manual-email/outbox/process', 'POST'))).status).toBe(200)
   }
+  const answer = async (file: Buffer) => {
+    const from = 'matvarden@example.test'
+    return ingestManualInboundEmail({ mailbox: 'svar@example.test', mailboxCompanyId: A, fromEmail: from, toEmail: 'svar@example.test', subject: `Re: ${state.sent[0].subject}`, bodyText: 'Hej! Värdena finns i filen.', providerMessageId: `<${createHash('sha256').update(file).digest('hex').slice(0, 12)}@example.test>`,
+      attachments: [{ mimePart: 2, filename: 'svar.csv', contentType: 'text/csv', sizeBytes: file.length, sourceRole: 'attachment', sha256: createHash('sha256').update(file).digest('hex'), contentBase64: file.toString('base64') }],
+      senderVerification: { version: 1, status: 'verified', method: 'dkim', from_email: from, signing_domain: 'example.test', raw_sha256: 'a'.repeat(64), signed_headers: ['from', 'subject', 'content-type', 'content-transfer-encoding', 'mime-version'] } as never })
+  }
+  it('en stor fil med timvärden från nätägaren blir ett förslag genom den riktiga mejlmottagningen', async () => {
+    await seed(`update public.grid_owner_data_requests set request_payload = request_payload || '{"requested_resolution":"hour"}'`)
+    await turnOn(); await refuse(TECHNICAL); await cron(); await outbox(); await cron(); expect(state.sent).toHaveLength(1)
+    const stamp = (at: number) => new Date(at + 3_600_000).toISOString().slice(0, 16).replace('T', ' ')
+    const first = Date.parse(START), hours = Array.from({ length: 720 }, (_, hour) => `@;${stamp(first + hour * 3_600_000)};${stamp(first + (hour + 1) * 3_600_000)};1,5\r\n`).join('')
+    await answer(csv(hours)); await cron()
+    expect(await theCase(), JSON.stringify(await rows('select processing_state, correlation_evidence from public.manual_inbound_messages')).slice(0, 1500)).toMatchObject({ step: 'granska', action_code: 'granska_varden' })
+    expect((await proposal()).value_rows).toHaveLength(720)
+  })
+  it('en fil om en annan anläggning ger inget förslag', async () => {
+    await turnOn(); await refuse(TECHNICAL); await cron(); await outbox(); await cron()
+    await answer(csv(MONTH, '735999888888888881')); await cron()
+    expect((await theCase()).action_code).toBe('svar_hos_plattform')
+    expect(await rows(`select 1 from public.metering_mail_proposals where status = 'forslag'`)).toEqual([])
+  })
   it('nekad → ärende → mejl förberett → avstängt → på → påminnelse → svar → granskat → sparat → arkiverat', async () => {
     await refuse(TECHNICAL); await cron(); await outbox()
     expect(await theCase()).toMatchObject({ status: 'behover_atgard', step: 'nekat', action_code: 'utskick_avstangt' })
@@ -415,10 +436,7 @@ describe('hela kedjan genom de riktiga rutterna', () => {
     await cron(); await outbox(); await cron(); await outbox()
     expect(state.sent).toHaveLength(2); expect(state.sent[1].subject).toMatch(/påminnelse/i)
 
-    const file = csv(MONTH), from = 'matvarden@example.test', subject = `Re: ${state.sent[0].subject}`
-    const received = await ingestManualInboundEmail({ mailbox: 'svar@example.test', mailboxCompanyId: A, fromEmail: from, toEmail: 'svar@example.test', subject, bodyText: 'Hej! Värdena finns i filen.', providerMessageId: '<svar-1@example.test>',
-      attachments: [{ mimePart: 2, filename: 'svar.csv', contentType: 'text/csv', sizeBytes: file.length, sourceRole: 'attachment', sha256: createHash('sha256').update(file).digest('hex'), contentBase64: file.toString('base64') }],
-      senderVerification: { version: 1, status: 'verified', method: 'dkim', from_email: from, signing_domain: 'example.test', raw_sha256: 'a'.repeat(64), signed_headers: ['from', 'subject', 'content-type', 'content-transfer-encoding', 'mime-version'] } as never })
+    const received = await answer(csv(MONTH))
     expect(received, JSON.stringify(await rows('select processing_state, correlation_evidence from public.manual_inbound_messages'))).toMatchObject({ resolutionStatus: 'matched', requestId: (await theCase()).information_request_id })
     await cron(); expect(await rows('select 1 from public.metering_values')).toEqual([])
     expect(await theCase()).toMatchObject({ step: 'granska', action_code: 'granska_varden' })
