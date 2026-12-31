@@ -15,10 +15,12 @@ const io = vi.hoisted(() => {
   process.env.PLATFORM_FALLBACK_FROM_EMAIL = 'larm@plattform.test'
   process.env.NEXT_PUBLIC_APP_URL = 'https://ops.test'
   process.env.CRON_SECRET = 'secret'
-  return { db: null as unknown as PGlite, send: vi.fn(), actor: '' }
+  return { db: null as unknown as PGlite, send: vi.fn(), gate: vi.fn(), actor: '' }
 })
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(() => io.db) }))
 vi.mock('@/lib/email/providers', () => ({ EmailProviderBeforeRequestError: class extends Error {}, getEmailProvider: () => ({ sendEmail: io.send }) }))
+// Spärren för kundpost har egna prov. Här svarar den nej om inte provet säger annat; larm får aldrig fråga den.
+vi.mock('@/lib/email/firstMailGate', () => ({ mailTransportBlocker: io.gate }))
 vi.mock('@/lib/email/withdrawalConfirmation', () => ({ preparePendingWithdrawalConfirmations: async () => ({ deferred: 0 }) }))
 vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => ({ userId: io.actor }) }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
@@ -76,6 +78,7 @@ beforeAll(async () => {
 }, 300_000)
 
 beforeEach(async () => {
+  io.gate.mockReset().mockResolvedValue('first_mail_owner_consent_required')
   io.send.mockReset().mockResolvedValue({ status: 'sent', providerMessageId: 'fake' })
   await seed(`delete from ops_alarm_mails; delete from tenant_email_outbox; delete from customer_operation_tasks; delete from ediel_unresolved_items; delete from inbound_email_messages; delete from ediel_outbox;
     delete from ediel_drift_alarms; delete from ediel_certificate_renewal_cases; delete from ediel_certificates; delete from ops_alarm_mail_settings; update companies set status='active'`)
@@ -375,7 +378,23 @@ describe('16.4b omprövar hela larmmejlet vid hämtningen', () => {
     expect(await rows('select * from tenant_email_outbox')).toEqual(before)
   })
 
+  const customerMail = () => seed(`insert into tenant_email_outbox(company_id,customer_id,email_type,to_email,from_email,subject,html_body,status)
+      values ('${OTHER}','${id(22)}','customer.contact','kund@annan.test','info@annan.test','Kundpost','<p>Prov</p>','queued')`)
+  const askedOnlyForCustomerMail = () => expect(io.gate.mock.calls).toEqual([[OTHER, expect.objectContaining({
+    channel: 'customer_email', to: 'kund@annan.test', from: 'info@annan.test', lock: expect.any(String) })]])
+
+  it('håller kundpost utan ägarens ja men skickar larmet i samma körning', async () => {
+    await queueAlarm(194)
+    await customerMail()
+    await deliver()
+    expect(mails().map(m=>m.to)).toEqual(['drift@bolag.test'])
+    askedOnlyForCustomerMail()
+    expect(await rows('select status,blocked_reason from tenant_email_outbox where customer_id is not null'))
+      .toEqual([{status:'blocked_tenant_state',blocked_reason:'first_mail_owner_consent_required'}])
+  },60_000)
+
   it('låter kundpost passera även när äldre omförsök med bytt mottagare fyller hela partiet', async () => {
+    io.gate.mockResolvedValue(null)
     const old = await queueAlarm(192)
     await assign(192)
     await seed(`update tenant_email_outbox set attempts=1,created_at=now()-interval '10 minutes' where id='${old}';
@@ -390,6 +409,7 @@ describe('16.4b omprövar hela larmmejlet vid hämtningen', () => {
       [COMPANY,['task:'+id(193)]])
     await outboxCron(request('/api/internal/email/outbox/process?limit=1'))
     expect(mails().map(m=>m.to)).toEqual(['kund@annan.test'])
+    askedOnlyForCustomerMail()
     await processTenantEmailOutbox({emailType:'ops.alarm',limit:1})
     expect(mails().map(m=>m.to)).toEqual(['kund@annan.test','cert@bolag.test'])
     expect(await rows(`select * from tenant_email_outbox where id='${old}'`)).toEqual(before)
@@ -434,6 +454,7 @@ describe('16.4b omprövar hela larmmejlet vid hämtningen', () => {
   },60_000)
 
   it('omprövar också manuell hämtning och låter annan kundpost fortsätta i samma körning', async () => {
+    io.gate.mockResolvedValue(null)
     const old = await queueAlarm(182)
     await assign(182)
     await seed(`insert into tenant_email_outbox(company_id,customer_id,email_type,to_email,from_email,subject,html_body,status)

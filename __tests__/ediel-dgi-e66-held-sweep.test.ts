@@ -34,6 +34,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       if (io.readError === table && (!io.readErrorCompany || ops.some(([op, k, v]) => op === 'eq' && k === 'company_id' && v === io.readErrorCompany)))
         return { data: null, error: { message: 'declared read failure' } }
       let data = (io.tables[table] ?? []).filter((row) => ops.every(([op, k, v]) => op === 'eq' ? row[String(k)] === v
+        : op === 'gt' ? String(row[String(k)]) > String(v)
         : op === 'is' ? row[String(k)] === v
         : op === 'in' ? (v as unknown[]).includes(row[String(k)])
         : op === 'contains' ? JSON.stringify(row[String(k)] ?? null).includes('UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL') : true))
@@ -50,7 +51,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       return { data: structuredClone(data), error: null }
     }
     const q: Record<string, unknown> = { then: (done: (v: unknown) => unknown) => Promise.resolve(done(run())) }
-    for (const op of ['select', 'eq', 'is', 'in', 'contains', 'or', 'order', 'limit']) q[op] = (...v: unknown[]) => { ops.push([op, ...v]); return q }
+    for (const op of ['select', 'eq', 'gt', 'is', 'in', 'contains', 'or', 'order', 'limit']) q[op] = (...v: unknown[]) => { ops.push([op, ...v]); return q }
     q.maybeSingle = () => ({ then: (done: (v: unknown) => unknown) => { const r = run(); return Promise.resolve(done({ ...r, data: (r.data as Row[] | null)?.[0] ?? null })) } })
     return q
   },

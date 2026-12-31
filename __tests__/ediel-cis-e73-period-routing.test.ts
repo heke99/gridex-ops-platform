@@ -11,6 +11,7 @@ const io = vi.hoisted(() => {
     capabilities: [] as { message_family?: string; message_code?: string; id: string; valid_from: string; valid_to: string | null }[],
     omitCount: false,
     start: '2026-03-01', end: '2026-04-01',
+    meteringCases: [] as { id: string; status: string }[],
     monthlyEnvironment: false, bilateral: true, legalCompany: companyId, sending: true as boolean | null, operating: 'test',
     existing: null as { id: string; company_id: string; communication_route_id: string } | null,
   }
@@ -113,6 +114,21 @@ vi.mock('@/lib/supabase/service', () => ({
         }
         return capabilities
       }
+      if (table === 'metering_request_cases') {
+        const filters: unknown[][] = []
+        const cases = {
+          select: () => cases,
+          eq: (field: string, value: unknown) => { filters.push(['eq', field, value]); return cases },
+          lt: (field: string, value: unknown) => { filters.push(['lt', field, value]); return cases },
+          gt: (field: string, value: unknown) => { filters.push(['gt', field, value]); return cases },
+          limit: async () => {
+            expect(filters).toEqual([['eq', 'company_id', companyId], ['eq', 'metering_point_id', 'meter'],
+              ['lt', 'period_start', '2026-03-31T22:00:00.000Z'], ['gt', 'period_end', '2026-02-28T23:00:00.000Z']])
+            return { data: io.state.meteringCases, error: null }
+          },
+        }
+        return cases
+      }
       const query = {
         select: () => query, eq: () => query, in: () => query, order: () => query,
         or: (filter: string) => {
@@ -193,7 +209,7 @@ beforeEach(() => {
   io.agreement.mockReset().mockResolvedValue(undefined)
   Object.assign(state, { start: '2026-03-01', end: '2026-04-01', monthlyEnvironment: false,
     capabilities: [{ id: 'bilateral-e73', valid_from: '2026-11-18T00:00:00Z', valid_to: null }], omitCount: false,
-    bilateral: true, legalCompany: companyId, existing: null, sending: true, operating: 'test' })
+    bilateral: true, legalCompany: companyId, existing: null, meteringCases: [], sending: true, operating: 'test' })
   io.document.mockReset().mockResolvedValue('document')
   vi.stubGlobal('fetch', async () => { throw new Error('Network access is outside this synthetic fixture') })
 })
@@ -257,6 +273,15 @@ it.each([false, null])('makes a task instead of a request while automatic sendin
   expectNoOutbound()
   // Personalens egen begäran påverkas inte av inställningen.
   await expect(direct()).resolves.toMatchObject({ id: 'e73-message' })
+})
+
+it('makes no new request while a metering case is open for the same month', async () => {
+  state.monthlyEnvironment = true
+  state.meteringCases = [{ id: 'case', status: 'open' }]
+  expect((await monthly()).decisions).toMatchObject([{ decision: 'REVIEW' }])
+  expect(io.document).not.toHaveBeenCalled()
+  expect(io.createRequest).not.toHaveBeenCalled()
+  expectNoOutbound()
 })
 
 it('saves no request when the agreement or power of attorney is missing', async () => {

@@ -31,7 +31,7 @@ const io = vi.hoisted(()=>({
 // too, so both the database filters and the in-process scope checks are exercised.
 vi.mock('@/lib/supabase/service',async()=>{
   const {createClient} = await import('@supabase/supabase-js')
-  return {supabaseService:createClient('https://unit.invalid','synthetic',{
+  const client = createClient('https://unit.invalid','synthetic',{
     auth:{persistSession:false,autoRefreshToken:false},
     global:{fetch:async(url,init)=>{
       const u = new URL(String(url))
@@ -75,9 +75,10 @@ vi.mock('@/lib/supabase/service',async()=>{
       }
       throw Error('Unexpected database call '+table)
     }},
-  })}
+  })
+  // tenantDb är den riktiga, så bolagsfiltret når databasanropet.
+  return {supabaseService:Object.assign(client,{rpc:io.rpc})}
 })
-vi.mock('@/lib/supabase/tenantDb',()=>({tenantDb:(companyId:string)=>({companyId,unscoped:()=>({rpc:io.rpc})})}))
 vi.mock('@/lib/energy/resolver',()=>({normaliseGridAreaCode:(v?:string)=>v?.trim().toUpperCase() ?? null}))
 vi.mock('@/lib/ediel/gridOwnerBusinessApproval',()=>({evaluateGridOwnerBusinessApproval:io.approved}))
 vi.mock('@/lib/ediel/prodat/z01OriginalReplay',()=>({readZ01OriginalForRequest:io.original}))
