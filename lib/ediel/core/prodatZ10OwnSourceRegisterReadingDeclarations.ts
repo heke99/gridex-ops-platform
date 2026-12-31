@@ -12,7 +12,7 @@ import { readInboundReceptionRequest, type InboundReception } from '@/lib/ediel/
 import { evidenceHash, isEvidenceRecord, isEvidenceUuid } from '@/lib/ediel/utilts/durableSourceDiscovery'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import { prodatRegisterGroups } from '@/lib/ediel/prodat/prodatRegisterGroups'
-import { prodatRegisterReadingMarket, prodatRegisterReadingState, prodatRegisterReadingSubtype } from '@/lib/ediel/prodat/prodatRegisterReadings'
+import { prodatRegisterReadingMarket, declaresNoReadings, prodatRegisterReadingState, prodatRegisterReadingSubtype } from '@/lib/ediel/prodat/prodatRegisterReadings'
 import { resolveCanonicalEdielPolicy, type CanonicalEdielPolicy, type ProdatDependentConditionFacts } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import type { RulebookFieldRule } from '@/lib/ediel/rulebook/fieldMatrix'
 import { stockholmBusinessDate } from '@/lib/ediel/core/executionContext'
@@ -297,7 +297,8 @@ export function sourceProdatZ10OwnRegisterReadingDeclarations(input: {
     return Object.freeze({
       meteringPointId: own.itemId!, identityAgency,
       meterReadingsSentInUtilts: !physical.header259 && !malformed && state.present
-        && !state.malformed && state.value !== null && allowed ? true : null,
+        && !state.malformed && state.value !== null && allowed ? true
+        : !physical.header259 && !malformed && declaresNoReadings(siblings, physical.wire.una) ? false : null,
     })
   })
 }

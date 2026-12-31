@@ -128,15 +128,22 @@ export async function withZ01SupplierCurrentNetworkPrefix<T extends {source: {ac
   const protectedBefore = sql<string>(snapshotQuery)
   const registry = await importRegistry()
   expect(registry.source).toMatchObject({actorId: f.marketActorId, legalEdielId: f.receiver})
-  expect(await readNetworkRegistrySourceArtifact(oldScope)).toMatchObject({...prior.artifact, status: 'held', missing: ['current_network_registry_authority_missing_or_revoked']})
-  expect(await readContractRequestedMethodSource(methodScope)).toEqual({status: 'held', missing: ['ai_bi_network_registry_current_source_unqualified']})
+  const afterImport = {artifact: await readNetworkRegistrySourceArtifact(oldScope), method: await readContractRequestedMethodSource(methodScope)}
   const submission = issuer.submission('SYNTHETIC prospective Z01 same-cohort network original', issuer.pdf('prospective Z01 same-cohort network'))
   expect(submission.source.version).toBe('2')
   const next = await archiveNetworkRegistrySource({...submission, companyId: f.companyId, actorUserId: issuer.uploader.id})
   expect(next.missing).toEqual([])
   expect(next.artifactId).not.toBe(prior.artifact.artifactId)
   expect(next.sourceHash).not.toBe(prior.artifact.sourceHash)
-  expect(next.claimsHash).not.toBe(prior.artifact.claimsHash)
+  // SIM-13: the claims cover the reviewed content. The import normally adds the organisation number, which is a real
+  // change and holds the source. Only a grid owner with exactly the reviewed content keeps it.
+  if (next.claimsHash === prior.artifact.claimsHash) {
+    expect(afterImport.artifact).toMatchObject({...prior.artifact, status: 'authorized'})
+    expect(afterImport.method).toEqual(method)
+  } else {
+    expect(afterImport.artifact).toMatchObject({...prior.artifact, status: 'held', missing: ['current_network_registry_authority_missing_or_revoked']})
+    expect(afterImport.method).toEqual({status: 'held', missing: ['ai_bi_network_registry_current_source_unqualified']})
+  }
   expect(await reviewNetworkRegistrySource({companyId: f.companyId, actorUserId: issuer.reviewer.id,
     artifactId: next.artifactId, sourceHash: next.sourceHash, claimsHash: next.claimsHash,
     decision: 'approve', reason: 'SYNTHETIC independent review after same-cohort Z01 registry import', clause: issuer.clause}))

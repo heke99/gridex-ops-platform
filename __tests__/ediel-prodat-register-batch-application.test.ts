@@ -12,6 +12,8 @@ import {prodatOwnSourceReadingAdapter} from './helpers/prodatOwnSourceReadingAda
 import {resolveCanonicalRuntimeDecisionWithRegistry} from '@/lib/ediel/core/runtimeDecision'
 import {recordReceivedSourceValidation} from '@/lib/ediel/core/receivedSourceValidationLedger'
 import { approveEdielInboundCaseAction } from '@/app/admin/ediel/actions.part-5'
+// Bolagets egna fakta (SIM-12) hör inte till det här provet. De prövas i ediel-prodat-sender-runtime.test.ts och ediel-prodat-received-own-facts.test.ts.
+vi.mock('@/lib/ediel/prodat/receivedOwnFacts',()=>({receivedOwnFactIssues:async()=>[]}))
 vi.mock('@/lib/admin/guards',()=>({requireAdminActionAccess:vi.fn(async()=>({userId:'00000000-0000-4000-8000-000000000002'})),requireCompanyScopedActionAccess:vi.fn(async()=>({userId:'00000000-0000-4000-8000-000000000002'}))}))
 vi.mock('next/cache',()=>({revalidatePath:vi.fn()}))
 vi.mock('@/app/admin/ediel/actions.part-1',()=>({formString:(v:unknown)=>typeof v==='string'?v.trim()||null:null,revalidateEdiel:vi.fn()}))

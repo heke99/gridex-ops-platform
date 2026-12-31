@@ -27,6 +27,8 @@ import { source as actualSource } from './fixtures/prodat-identity'
 
 type Row = Record<string, unknown>
 const io = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }))
+// Bolagets egna uppgifter har egna prov (ediel-prodat-received-own-facts).
+vi.mock('@/lib/ediel/prodat/receivedOwnFacts', () => ({ receivedOwnFactIssues: async () => [] }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: io }))
 vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: () => ({ from: io.from }) }))
 vi.mock('@/lib/ediel/db', () => ({ createEdielMessageEvent: async () => undefined }))
@@ -208,6 +210,8 @@ function coordinator() {
     withAnswerReview: async (input: object, work: (params: object) => unknown) => work({ ...input, message: structuredClone(tables.ediel_messages.find(row => row.id === own.source)) }),
     noteFailedAnswer: () => undefined, noCaseWhenAllAreRejected: () => (error: unknown) => { throw error },
     // Z04A and Z04D notices do not concern a Z02, and this Z02 has its own rule profile.
+    // Ombudet i UNB är registrerat här. Kravet prövas i ediel-prodat-sender-transport.test.ts.
+    reviewMissingSenderTransport: async () => undefined,
     settleSupplyNotice: async () => undefined, isStoredWithSubtypeProblem: () => false,
     createEdielMessageEvent: async () => undefined, ACTIVE_EDIEL_MESSAGE_FAMILIES: ['PRODAT'], isActiveEdielMessageFamily: () => true,
   })

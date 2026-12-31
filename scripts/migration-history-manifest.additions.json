@@ -1120,6 +1120,15 @@
     "20270120679659_spot_import_alarm.sql": "eec164da632569671d3cf8b27424450487b7c4298357582d0f45a5fdfebc4769",
     "20270120679952_manual_mail_event_source.sql": "79c50d1023c56fcd0dc8cd7ac1863c4c378a3d171d9e06ccb66973d36e9087df",
     "20270120680050_first_mail_approval_page.sql": "85c480818588a9805088a2dd898d43498099ee022748446706348f88c34dcbc4",
-    "20270120679507_registry_route_closure_keeps_company_live.sql": "286caa79a694d680e27a9d2106770aa77ff3c1b13e3eaa3a729e6d33c34eebf0"
+    "20270120679507_registry_route_closure_keeps_company_live.sql": "286caa79a694d680e27a9d2106770aa77ff3c1b13e3eaa3a729e6d33c34eebf0",
+    "20270120679340_prodat_missing_bgm_negative_contrl.sql": "85767ac6074c49fc6c5f7b3c736775ff752a811c974b2b82ce49ab31ee9a9e27",
+    "20270120679341_imap_intake_one_order_per_reference.sql": "80364be770e3dbe1da4be807bf0935c5e0a9f0dd39a4e2227177b49780c70dc1",
+    "20270120679360_prodat_sender_transport_mandate.sql": "a3a941ea313958974afa732074d22657f4ae2c51736215b93feac22a1ed83d87",
+    "20270120679361_network_registry_reimport_keeps_source.sql": "c5362e5e11fe938d27cea4926c72ea93d00c5d26130cda394f19afc4bf126779",
+    "20270120679362_z15_permission_identity.sql": "3c7849803431939de378f6d8f8eb1d26659f6cdc1e7c3c120cdc11f69d4a5b7b",
+    "20270120679363_brp_loss_restored_receipt_journaled_late.sql": "9a9639c12142bf622bae313403344561db1b112c07c4510e6b9fcb6e58dc0eb2",
+    "20270120679364_prodat_sender_kind_and_closed_permission.sql": "9f7da40f0b32ebf702f9d4e2ae15f46970d03d1b58b6c805ec48852bac368351",
+    "20270120679365_prodat_sender_transport_reader.sql": "45ffa3ea24608549bd341e954a85dd6d9d19c62f58e176e93a2ae6d42d50606c",
+    "20270120679380_ediel_prodat_lock_order.sql": "7b8fd7b80376adefecd89676fa78632c00927a5b45906406d15d15e0807e9e76"
   }
 }
