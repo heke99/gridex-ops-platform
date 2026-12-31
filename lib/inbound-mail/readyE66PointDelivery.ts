@@ -82,7 +82,7 @@ export async function readyE66PointDelivery(
               throw new Error('e66_point_delivery_meter_changed')
             }
             // The database receipt goes back to the evaluation.
-            return await commit(command) as void
+            return await commit(command)
           },
         })
       }, decisions => saveE66PointGates(companyId, decisions), () => Date.now() >= until)

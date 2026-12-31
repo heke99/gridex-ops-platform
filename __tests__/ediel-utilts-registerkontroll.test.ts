@@ -25,10 +25,10 @@ import { describe, expect, it } from 'vitest'
 import { renderAperakEdiel } from '@/lib/ediel/aperakEngine'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { resolveVerifiedUtiltsApplicationReference } from '@/lib/ediel/rulebook/utiltsApplicationReference'
-import { editionHash, getRule, rulesForStage } from '@/lib/ediel/rules/registry'
+import { editionHash, getRule, periodAt, rulesForStage } from '@/lib/ediel/rules/registry'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { runUtiltsRuntimeForMessage, type UtiltsRuntimeResult } from '@/lib/ediel/utiltsEngine'
-import { utiltsRegisterKontroll } from '@/lib/ediel/utilts/registerKontroll'
+import { utiltsRegelTidpunkt, utiltsRegisterKontroll } from '@/lib/ediel/utilts/registerKontroll'
 import { energyHandoffMessage as handoff } from './helpers/utiltsObservationHandoff'
 // G2-206-OFFSET: den delade fixturen har +0200 från svensk avsändare; här används källans +0100
 // så att baslinjen inte har några mätta regelutfall.
@@ -152,7 +152,8 @@ describe('nya avvisningar ur registret körs i läge logg: mäts men styr inte k
   for (const [namn, ruleId, andringar, varde] of fall) {
     it(`${namn}: ${ruleId} mäts med regel-id och utgåva`, () => {
       const runtime = runUtiltsRuntimeForMessage(med(energyHandoffMessage(), ...andringar))
-      expect(getRule(ruleId).perioder.at(-1)?.lage).toBe('logg')
+      // Fixturen är mottagen före 2026-12-31, då 311-ROLL blir aktiv (SIM-11, eget prov i r4456-e66-series-basis).
+      expect(periodAt(ruleId, utiltsRegelTidpunkt(energyHandoffMessage())).lage).toBe('logg')
       expect(matt(runtime, ruleId)).toEqual([expect.objectContaining({ ruleId, editionHash: editionHash(), varde, erc: getRule(ruleId).vidFel.kod })])
       expect(runtime.validation.issues.filter((i) => i.code === `UTILTS_REGEL_${ruleId}`)).toEqual([])
     })

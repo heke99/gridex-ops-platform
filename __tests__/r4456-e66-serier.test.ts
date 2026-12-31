@@ -111,6 +111,14 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120673101_e66_checks_before_lock')
   await applyForwardMigration(stack.db(), '20270120676401_e66_product_not_assigned')
   await applyForwardMigration(stack.db(), '20270120678001_e66_answers_per_series')
+  await applyForwardMigration(stack.db(), '20270120679300_e66_single_series_rejection')
+  await applyForwardMigration(stack.db(), '20270120679301_e66_sender_and_supply_time')
+  await applyForwardMigration(stack.db(), '20270120679320_e66_review_saved_with_decision')
+  await applyForwardMigration(stack.db(), '20270120679321_e66_mail_closed_when_finished')
+  await applyForwardMigration(stack.db(), '20270120679322_e66_changed_quality_is_a_correction')
+  await applyForwardMigration(stack.db(), '20270120679323_e66_correction_after_customer_change')
+  await applyForwardMigration(stack.db(), '20270120679324_e66_receipts_after_period_known')
+  await applyForwardMigration(stack.db(), '20270120679325_e66_mail_closed_when_rejected')
   await applyForwardMigration(stack.db(), '20270120679381_ediel_e66_readiness_batches')
   await applyForwardMigration(stack.db(), '20270120679382_ediel_e66_point_gate_batches')
   await applyForwardMigration(stack.db(), '20270120679383_ediel_e66_reply_between_turns')
@@ -415,6 +423,25 @@ it('en serie, godkänd: CONTRL och positivt APERAK köas en gång, CONTRL först
     where m.raw_payload=$1 order by o.created_at`, [payload])).toEqual([CONTRL, APERAK].map(message_family => ({ message_family, status: 'queued', company_id: c.id })))
   expect(await cases(payload)).toEqual([])
   await again(payload)
+}, 300000)
+
+it('en ensam serie med fel får sitt svar: registrerad före slutet, fel nätägare och utanför leveranstiden', async () => {
+  const [foreign, later] = await points(2), owner = randomUUID()
+  const wrongOnes: Array<[string, string]> = [[early(single()), 'E50'], [wire(foreign.external), 'E55'], [wire(later.external, 5), 'E50']]
+  await stack.db().exec(`set session_replication_role=replica;
+    insert into grid_owners(id,company_id,name,owner_code,ediel_id) values ('${owner}','${c.id}','Annan nätägare','ANNAN','77777');
+    update metering_points set grid_owner_id='${owner}' where id='${foreign.id}';
+    insert into customer_supply_periods(company_id,customer_id,metering_point_id,start_date,status)
+      values ('${c.id}','${account.customer}','${later.id}','2026-11-16','active');
+    set session_replication_role=origin`)
+  for (const [payload, code] of wrongOnes) {
+    send(payload)
+    expect(await run(4), code).toBe('[]')
+    await expectAnswers(payload, functional(payload, code))
+    expect(await cases(payload), code).toEqual([])
+    await again(payload)
+  }
+  for (const point of [foreign, later]) expect(await values(point.id)).toEqual([])
 }, 300000)
 
 it('en godkänd och en avvisad enligt anvisningen (42)', async () => {
