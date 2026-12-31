@@ -584,7 +584,7 @@ async function checkRetainedReplay(contrl: string, keys: string[]) {
     const local = await recoverViaService(contrl, true)
     const { default: Detail } = await import('@/app/admin/inbound-mail/[id]/page')
     const html = renderToStaticMarkup(await Detail({ params: Promise.resolve({ id: String(shared.id) }) }))
-    expect(html.includes('Raw email')).toBe(true)
+    expect(html.includes('E-postmeddelandet som det togs emot')).toBe(true)
     expect(html.includes('retained-smime-recovery.edi') || html.includes('UCI+FROM1')).toBe(false)
     await seed(io.db, `update ediel_certificates set status='revoked' where id='${keys[0]}'`)
     await expect(read(shared)).rejects.toThrow('retained_smime_projection_required')

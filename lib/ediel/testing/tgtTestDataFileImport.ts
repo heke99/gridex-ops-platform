@@ -12,10 +12,18 @@ function normalizeFileName(value?: string | null): string {
   return String(value ?? '').trim().toLowerCase()
 }
 
-function decodeText(buffer: Buffer): string {
-  const utf8 = buffer.toString('utf8')
-  if (!utf8.includes('\u0000')) return utf8
-  return buffer.toString('latin1')
+/** Läser UTF-8 strikt och annars Windows-1252. Text som inte går att läsa säkert avvisas. */
+export function decodeEdielTestDataText(buffer: Buffer): string {
+  let text: string
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(buffer)
+  } catch {
+    text = new TextDecoder('windows-1252').decode(buffer)
+  }
+  if (/[\u0000-\u0008\u000e-\u001f\u007f-\u009f\ufffd]/.test(text)) {
+    throw new Error('Filens text kunde inte läsas säkert. Spara filen som UTF-8 och försök igen.')
+  }
+  return text
 }
 
 function xmlUnescape(value: string): string {
@@ -120,14 +128,37 @@ function parseSharedStrings(xml: string | null): string[] {
   return values
 }
 
-function parseSheetRows(xml: string, sharedStrings: string[]): string[][] {
+/** Numren på de cellformat som visar ett datum. */
+function dateStyles(xml: string | null): Set<number> {
+  const styles = new Set<number>()
+  if (!xml) return styles
+  const formats = new Map([...xml.matchAll(/<numFmt\b[^>]*>/g)].map(([tag]) =>
+    [Number(tag.match(/\bnumFmtId="(\d+)"/)?.[1]), xmlUnescape(tag.match(/\bformatCode="([^"]*)"/)?.[1] ?? '')] as const))
+  const cells = xml.match(/<cellXfs\b[\s\S]*?<\/cellXfs>/)?.[0] ?? ''
+  Array.from(cells.matchAll(/<xf\b[^>]*>/g)).forEach(([tag], index) => {
+    const id = Number(tag.match(/\bnumFmtId="(\d+)"/)?.[1] ?? 0)
+    const format = (formats.get(id) ?? '').replace(/"[^"]*"|\\.|\[[^\]]*\]/g, '')
+    if ((id >= 14 && id <= 17) || id === 22 || /[dy]/i.test(format)) styles.add(index)
+  })
+  return styles
+}
+
+/** Excel sparar ett datum som antal dagar. Före den 1 mars 1900 räknar Excel fel, så de värdena lämnas orörda. */
+function serialToDate(value: string, date1904: boolean): string {
+  const serial = Number(value)
+  if (!Number.isFinite(serial) || serial < (date1904 ? 0 : 61) || serial >= 2_958_466) return value
+  const instant = new Date(Math.round((serial - (date1904 ? 24_107 : 25_569)) * 86_400) * 1000).toISOString()
+  return serial % 1 ? `${instant.slice(0, 10)} ${instant.slice(11, 16)}` : instant.slice(0, 10)
+}
+
+function parseSheetRows(xml: string, sharedStrings: string[], dates: Set<number>, date1904: boolean): string[][] {
   const rows: string[][] = []
   const rowRegex = /<row\b[^>]*>[\s\S]*?<\/row>/g
 
   for (const rowMatch of xml.matchAll(rowRegex)) {
     const rowXml = rowMatch[0]
     const row: string[] = []
-    const cellRegex = /<c\b([^>]*)>([\s\S]*?)<\/c>/g
+    const cellRegex = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g
 
     for (const cellMatch of rowXml.matchAll(cellRegex)) {
       const attrs = cellMatch[1] ?? ''
@@ -144,6 +175,8 @@ function parseSheetRows(xml: string, sharedStrings: string[]): string[][] {
         value = stripXmlTags(body)
       } else {
         value = xmlUnescape(body.match(/<v>([\s\S]*?)<\/v>/)?.[1] ?? stripXmlTags(body))
+        const style = Number(attrs.match(/\bs="(\d+)"/i)?.[1] ?? -1)
+        if (value && (!type || type === 'n') && dates.has(style)) value = serialToDate(value, date1904)
       }
 
       row[index] = value.replace(/\s+/g, ' ').trim()
@@ -160,12 +193,14 @@ function xlsxToText(buffer: Buffer): string {
   const entries = readZipEntries(buffer)
   const files = new Map<string, Buffer>()
   for (const entry of entries) {
-    if (entry.name.startsWith('xl/sharedStrings.xml') || entry.name.startsWith('xl/worksheets/sheet')) {
+    if (['xl/sharedStrings.xml', 'xl/styles.xml', 'xl/workbook.xml'].includes(entry.name) || entry.name.startsWith('xl/worksheets/sheet')) {
       files.set(entry.name, readZipEntry(buffer, entry))
     }
   }
 
   const sharedStrings = parseSharedStrings(getZipText(files, 'xl/sharedStrings.xml'))
+  const dates = dateStyles(getZipText(files, 'xl/styles.xml'))
+  const date1904 = /\bdate1904="(?:1|true)"/.test(getZipText(files, 'xl/workbook.xml') ?? '')
   const sheetNames = Array.from(files.keys())
     .filter((name) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(name))
     .sort((a, b) => a.localeCompare(b, 'sv-SE', { numeric: true }))
@@ -174,11 +209,11 @@ function xlsxToText(buffer: Buffer): string {
   for (const sheetName of sheetNames) {
     const xml = getZipText(files, sheetName)
     if (!xml) continue
-    const rows = parseSheetRows(xml, sharedStrings)
+    const rows = parseSheetRows(xml, sharedStrings, dates, date1904)
     if (rows.length > 0) {
       lines.push(`# ${sheetName}`)
       for (const row of rows) {
-        lines.push(row.join('\t'))
+        lines.push(Array.from(row, (cell) => cell ?? '').join('\t'))
       }
     }
   }
@@ -209,7 +244,7 @@ export function parseEdielTgtUploadedTestDataFile(input: {
   }
 
   return {
-    text: decodeText(buffer),
+    text: decodeEdielTestDataText(buffer),
     fileName,
     source: 'text',
   }

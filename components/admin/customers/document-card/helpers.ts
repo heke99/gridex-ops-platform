@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import type { GridOwnerDataRequestRow, OutboundRequestRow } from '@/lib/cis/types'
 import type { AuditLogRow } from '@/lib/masterdata/types'
 import type {
@@ -14,7 +15,7 @@ import type {
 
 export function formatDateTime(value: string | null): string {
   if (!value) return '—'
-  return new Date(value).toLocaleString('sv-SE')
+  return formatSwedishTime(value)
 }
 
 export function documentTypeLabel(value: CustomerAuthorizationDocumentRow['document_type']) {

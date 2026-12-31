@@ -31,6 +31,15 @@ function optionalEmail(value: FormDataEntryValue | null, label: string): string 
   return normalizeEmail(text(value), label) || null
 }
 
+/** Tomt fält är tillåtet. En ifylld text utan siffror får inte radera det sparade numret. */
+function organizationNumber(value: FormDataEntryValue | null): string | null {
+  const raw = text(value)
+  if (!raw) return null
+  const number = normalizeSwedishOrganizationNumber(raw)
+  if (!number) throw new Error('Organisationsnummer måste vara ett giltigt svenskt organisationsnummer.')
+  return number
+}
+
 function optionalWebsite(value: FormDataEntryValue | null): string | null {
   return normalizeUrl(text(value), 'Webbplats') || null
 }
@@ -120,7 +129,7 @@ export async function saveCompanyProfileAction(formData: FormData) {
       values: {
         name,
         legal_name: optionalText(formData.get('legal_name')),
-        org_number: normalizeSwedishOrganizationNumber(text(formData.get('org_number'))) || null,
+        org_number: organizationNumber(formData.get('org_number')),
         vat_number: optionalText(formData.get('vat_number')),
         website: optionalWebsite(formData.get('website')),
         customer_number_prefix: customerNumberPrefix,

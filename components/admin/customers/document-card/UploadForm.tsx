@@ -344,7 +344,7 @@ export default function UploadForm({
  Automatiska begäran efter fullmakt
  </div>
  <p className="mt-1 text-xs leading-5 text-slate-700 ">
- Systemet försöker hitta rätt nätägare via anläggning, nätområde, mätpunkt och route profile. Saknas mottagare stoppas utskicket och visas i Control Tower.
+ Systemet försöker hitta rätt nätägare via anläggning, nätområde, mätpunkt och koppling. Saknas mottagare stoppas utskicket och visas i Control Tower.
  </p>
  </div>
 

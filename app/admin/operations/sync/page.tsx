@@ -161,7 +161,7 @@ export default async function OperationsSyncPage() {
  />
  <SyncGuideCard
  title="SaaS-scope"
- body="Alla nya operationsobjekt ska ligga i samma company/tenant-scope. Superadmin får överblick, men ett elbolag ska bara se och hantera sina egna kunder, avtal, mätpunkter och Ediel-kedjor."
+ body="Superadmin får överblick, men ett elbolag ska bara se och hantera sina egna kunder, avtal, mätpunkter och Ediel-kedjor."
  />
  <SyncGuideCard
  title="Nästa automation"

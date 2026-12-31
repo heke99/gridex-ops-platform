@@ -185,3 +185,13 @@ describe('company invitation and user role control labels', () => {
     expect(fixture.getCompany).not.toHaveBeenCalled()
   })
 })
+
+it('PROD-165: en avstängd ägare får ingen knapp som databasen nekar', async () => {
+  const original = fixture.users
+  try {
+    fixture.users = [{ ...original[0], status: 'disabled', membershipRole: 'owner' }]
+    expect(await renderUsers()).not.toContain('Återaktivera personal')
+    fixture.users = [{ ...original[0], status: 'disabled', membershipRole: 'admin' }]
+    expect(await renderUsers()).toContain('Återaktivera personal')
+  } finally { fixture.users = original }
+})

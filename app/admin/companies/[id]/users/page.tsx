@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { companyActionAdvice } from '@/lib/admin/operatorReadAdvice'
 import Link from 'next/link'
 import { randomUUID } from 'node:crypto'
@@ -87,7 +88,7 @@ function formatDate(value: string | null | undefined) {
   if (!value) return '–'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString('sv-SE')
+  return formatSwedishTime(date)
 }
 
 function membershipStatusTone(status: string) {
@@ -365,7 +366,7 @@ export default async function CompanyUsersPage({
                           </button>
                         </form>
 
-                        {user.status === 'disabled' ? (
+                        {user.status === 'disabled' && user.membershipRole !== 'owner' ? (
                           <form action={reactivateCompanyUserFormAction}>
                             <input type="hidden" name="company_id" value={company.id} />
                             <input type="hidden" name="user_id" value={user.userId} />

@@ -350,7 +350,7 @@ export default async function InboundMailDetailPage({ params, searchParams }: Pr
           <div className="rounded-3xl border border-emerald-100 bg-white p-5 shadow-sm shadow-emerald-950/5">
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">Rader</p>
             <p className="mt-2 text-2xl font-semibold text-slate-950">{parseRows.length}</p>
-            <p className="mt-1 text-sm text-slate-700">Parserresultat</p>
+            <p className="mt-1 text-sm text-slate-700">Resultat av läsningen</p>
           </div>
         </section>
 
@@ -377,21 +377,24 @@ export default async function InboundMailDetailPage({ params, searchParams }: Pr
           </section>
         ) : null}
 
-        <section id="inbound-original" className="grid gap-6 xl:grid-cols-2">
+        <details id="inbound-original" className="rounded-3xl border border-emerald-100 bg-white p-5">
+          <summary className="cursor-pointer font-semibold text-slate-950">Teknisk detalj</summary>
+          <div className="mt-4 grid gap-6 xl:grid-cols-2">
           <div className="rounded-3xl border border-emerald-100 bg-white p-5 shadow-sm shadow-emerald-950/5">
-            <h2 className="text-lg font-semibold text-slate-950">Raw EDIFACT payload</h2>
+            <h2 className="text-lg font-semibold text-slate-950">Meddelandet som det togs emot</h2>
             <pre className="mt-4 max-h-[560px] overflow-auto rounded-2xl bg-slate-950 p-4 text-xs leading-5 text-slate-100">{codeBlock(message.raw_edifact_payload)}</pre>
           </div>
 
           <div className="rounded-3xl border border-emerald-100 bg-white p-5 shadow-sm shadow-emerald-950/5">
-            <h2 className="text-lg font-semibold text-slate-950">Raw email</h2>
+            <h2 className="text-lg font-semibold text-slate-950">E-postmeddelandet som det togs emot</h2>
             <pre className="mt-4 max-h-[560px] overflow-auto rounded-2xl bg-slate-950 p-4 text-xs leading-5 text-slate-100">{codeBlock(message.raw_email)}</pre>
           </div>
-        </section>
+          </div>
+        </details>
 
         <section className="grid gap-6 xl:grid-cols-3">
           <div className="rounded-3xl border border-emerald-100 bg-white p-5 shadow-sm shadow-emerald-950/5">
-            <h2 className="text-lg font-semibold text-slate-950">Parserresultat</h2>
+            <h2 className="text-lg font-semibold text-slate-950">Resultat av läsningen</h2>
             <pre className="mt-4 max-h-[420px] overflow-auto rounded-2xl bg-slate-50 p-4 text-xs leading-5 text-slate-700">{codeBlock(parseRows)}</pre>
           </div>
           <div className="rounded-3xl border border-emerald-100 bg-white p-5 shadow-sm shadow-emerald-950/5">

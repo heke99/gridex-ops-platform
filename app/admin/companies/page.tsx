@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import CompanyCreateForm from './CompanyCreateForm'
 import { redirect } from 'next/navigation'
@@ -81,7 +82,7 @@ function formatDate(value: string | null | undefined) {
   if (!value) return '–'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString('sv-SE')
+  return formatSwedishTime(date)
 }
 
 function StatusBadge({ status }: { status: CompanyOperationalStatus }) {

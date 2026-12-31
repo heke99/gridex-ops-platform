@@ -269,8 +269,8 @@ async function ensureOutboundForSwitch(params: {
       event_type: "queued",
       event_status: route ? "queued" : "missing_route",
       message: route
-        ? `Outbound köad automatiskt via route ${route.route_name ?? route.id}.`
-        : "Outbound skapad utan route. Kräver manuell route-resolution.",
+        ? "Utskicket ligger i kö till nätägaren."
+        : "Kopplingen till nätägaren saknas. Utskicket behöver kontrolleras.",
       payload: {
         routeResolved: Boolean(route),
         communicationRouteId: route?.id ?? null,
@@ -286,8 +286,8 @@ async function ensureOutboundForSwitch(params: {
     eventType: route ? "outbound_queued" : "outbound_unresolved",
     eventStatus: route ? "queued" : "missing_route",
     message: route
-      ? "Outbound skapades automatiskt efter switchskapande."
-      : "Switch skapades men saknar communication route mot nätägare.",
+      ? "Utskicket skapades när bytet registrerades."
+      : "Bytet skapades men kopplingen till nätägaren saknas.",
     payload: {
       outboundRequestId: outboundRow.id,
       communicationRouteId: route?.id ?? null,

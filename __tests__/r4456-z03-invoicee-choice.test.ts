@@ -97,7 +97,7 @@ describe('spara valet', () => {
     const [event] = await events()
     expect(event).toMatchObject({ company_id: A.company, switch_request_id: MINE, created_by: A.registrar })
     // Texten som visas i tidslinjen har inga personuppgifter.
-    expect(event.message).toBe('Fakturamottagare i Z03: en annan person eller ett annat företag än kunden.')
+    expect(event.message).toBe('Fakturamottagare i anmälan: en annan person eller ett annat företag än kunden.')
     expect((await db.query<{ n: number }>(`select count(*)::int n from public.audit_logs where entity_id = $1::text`, [event.id])).rows[0].n).toBeGreaterThan(0)
     // Avtalet är orört.
     expect((await db.query(`select to_jsonb(c) c from public.customer_contracts c where id = $1`, [A.contract])).rows).toEqual(contract)
@@ -246,7 +246,7 @@ describe('sidan', () => {
     expect(JSON.stringify(rows)).not.toContain('5560362138')
   })
   it('säger att mottagaren inte skickas när adressen är samma som kundens', async () => {
-    const text = 'Är adressen samma som kundens skickas ingen fakturamottagare i Z03'
+    const text = 'Är adressen samma som kundens skickas ingen fakturamottagare i anmälan'
     await save()
     expect(await show('queued', true)).toContain(text)
     await db.exec(`update public.supplier_switch_events set created_at = created_at - interval '1 minute'`)

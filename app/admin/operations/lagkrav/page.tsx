@@ -1,3 +1,4 @@
+import { readAllRows, readByIds } from '@/lib/db/completeRead'
 import Link from 'next/link'
 import { readFeedback } from './feedback'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -45,7 +46,7 @@ function z08hState(metadata: Record<string, unknown> | null): string {
   if (!sentAt) return 'Inte sänd'
   const sent = `Sänd ${formatAdminDateTime(sentAt, 'tid saknas')}`
   if (textOf(metadata, 'aperakOutcome') === 'negative') return `${sent} · avvisad av nätföretaget. Rätta felet i dag.`
-  return `${sent} · inget positivt APERAK ännu`
+  return `${sent} · inte godkänd av nätföretaget ännu`
 }
 
 export default async function LagkravPage({ searchParams }: { searchParams: Promise<{ status?: string; message?: string }> }) {
@@ -65,16 +66,20 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
     canCreateVersion: await canPresentAdminAction(['contracts.create_version']),
     canOpenSettings: await canPresentAdminAction({ anyOf: ['billing_underlay.read', 'billing.settings.manage'] }),
   })
-  const { data, error } = await db.from('customer_operation_tasks')
+  // Varje uppgiftstyp läses helt och för sig. Den ena kan aldrig tränga undan den andra.
+  const companyId = access.companyId
+  const readTasks = (taskType: string) => readAllRows<Task>((from, to) => db.from('customer_operation_tasks')
     .select('id,customer_id,task_type,status,priority,title,due_at,metadata')
-    .eq('company_id', access.companyId)
-    .in('task_type', [GRID_TERMINATION_NOTICE_TASK_TYPE, ASSIGNED_SUPPLY_INFO_TASK_TYPE])
-    .in('status', OPEN)
-    .order('due_at', { ascending: true })
-    .limit(200)
-  const tasks = (data ?? []) as Task[]
-  const terminations = tasks.filter((task) => task.task_type === GRID_TERMINATION_NOTICE_TASK_TYPE)
-  const assigned = tasks.filter((task) => task.task_type === ASSIGNED_SUPPLY_INFO_TASK_TYPE)
+    .eq('company_id', companyId).eq('task_type', taskType).in('status', OPEN)
+    .order('due_at', { ascending: true }).order('id', { ascending: true }).range(from, to))
+  let terminations: Task[] = []
+  let assigned: Task[] = []
+  let error = false
+  try {
+    [terminations, assigned] = await Promise.all([readTasks(GRID_TERMINATION_NOTICE_TASK_TYPE), readTasks(ASSIGNED_SUPPLY_INFO_TASK_TYPE)])
+  } catch {
+    error = true
+  }
   // Godkända kontaktvägar läses bara för nätföretag som bolagets egna uppgifter pekar på.
   const ownerIds = terminations.filter(hasTerminationTime).map((task) => textOf(task.metadata, 'gridOwnerId')).filter((id): id is string => !!id)
   const channelRead: TerminationNoticeChannel[] | null = canWrite
@@ -88,9 +93,8 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
 
   // PM.11, NY.15: Z08H gäller bara förbrukning. Kundens produktionsavtal måste avslutas för sig.
   const rescinded = [...new Set(terminations.filter((task) => textOf(task.metadata, 'termination_kind') === 'rescission').map((task) => task.customer_id).filter((id): id is string => !!id))]
-  const { data: productionRows } = rescinded.length ? await db.from('customer_contracts').select('id,customer_id').eq('company_id', access.companyId)
-    .eq('energy_direction', 'production').in('status', ['signed', 'active']).in('customer_id', rescinded) : { data: [] }
-  const production = (productionRows ?? []) as Array<{ id: string; customer_id: string }>
+  const production = await readByIds<{ id: string; customer_id: string }>(rescinded, (ids, from, to) => db.from('customer_contracts').select('id,customer_id')
+    .eq('company_id', companyId).eq('energy_direction', 'production').in('status', ['signed', 'active']).in('customer_id', ids).order('id').range(from, to))
 
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
@@ -109,7 +113,7 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
           (12 kap. 12 § elmarknadslagen). Kundens egen uppsägning hanteras inte här.
         </p>
         <ul className="list-disc space-y-1 pl-5 text-sm">
-          <li><strong>Hävning:</strong> från den 1 januari 2027 sänds Z08H samma dag. En annan person än den som registrerade hävningen och den som laddade upp underlaget granskar det. Uppgiften stängs när nätföretaget har svarat med positivt APERAK.</li>
+          <li><strong>Hävning:</strong> från den 1 januari 2027 anmäls hävningen till nätföretaget samma dag. En annan person än den som registrerade hävningen och den som laddade upp underlaget granskar det. Uppgiften stängs när nätföretaget har godkänt anmälan.</li>
           <li><strong>Annan uppsägning:</strong> från den 1 januari 2027 anmäls den skriftligt till nätföretaget samma dag. Spara tid, mottagare och innehåll. Ett internt köbesked räcker inte.</li>
           <li>Uppgiften ska ha en ansvarig. Systemet utser handläggaren i kundens öppna ärende eller bolagets driftkontakt och skickar ett larm. Vid hävning utses bara den som får godkänna underlaget. Finns ingen sådan går larmet till både bolagets driftkontakt och larmadressen. Vid annan uppsägning går det till driftkontakten, annars till larmadressen.</li>
           <li>Är mottagaren eller kontaktvägen oklar: ta upp det genast. Vänta inte till nästa dag.</li>
@@ -118,7 +122,7 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
           Fristen räknas från den faktiska uppsägningstiden, inte från registreringen. En kontaktväg kan väljas när plattformsadministratören
           har godkänt den för just det nätföretaget, och godkännandet måste ha gällt vid anmälningstiden.
         </p>
-        {!error && !terminations.length && <p className="text-sm text-slate-600">Inga öppna uppsägningar i det visade urvalet.</p>}
+        {!error && !terminations.length && <p className="text-sm text-slate-600">Inga öppna uppsägningar.</p>}
         {terminations.map((task) => {
           const metadata = task.metadata
           const withTime = hasTerminationTime(task)
@@ -131,7 +135,7 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
           return (
           <article key={task.id} className="rounded border border-slate-300 p-4">
             <h3 className="font-medium">
-              {kind === 'rescission' ? 'Hävning: sänd Z08H till nätföretaget' : kind === 'other' ? 'Anmäl uppsägningen skriftligt till nätföretaget' : 'Anmäl uppsägningen till nätföretaget'}
+              {kind === 'rescission' ? 'Hävning: anmäl till nätföretaget' : kind === 'other' ? 'Anmäl uppsägningen skriftligt till nätföretaget' : 'Anmäl uppsägningen till nätföretaget'}
               {metadata?.overdue === true ? ' · fristen har passerat' : task.priority === 'urgent' ? ' · brådskande' : ''}
             </h3>
             <dl className="mt-1 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
@@ -153,7 +157,7 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
               <dt className="font-medium">Mätpunkt</dt>
               <dd>{textOf(metadata, 'meteringPointReference') ?? textOf(metadata, 'meteringPointId') ?? 'saknas'}</dd>
               {kind === 'rescission' && <>
-                <dt className="font-medium">Z08H</dt>
+                <dt className="font-medium">Anmälan om hävning</dt>
                 <dd>{z08hState(metadata)}</dd>
               </>}
               {kind === 'other' && !channelsUnavailable && !ownerChannels.length && <>
@@ -172,15 +176,15 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
                 </label>
                 <button type="submit" className="rounded border border-slate-900 px-4 py-2">Spara ansvarig</button>
               </form>
-            ) : <p className="mt-2 text-sm text-slate-700">{kind === 'rescission' ? 'Ingen i bolaget får godkänna underlaget till Z08H. Ge en annan person än den som registrerade hävningen eller laddade upp underlaget den behörigheten.' : 'Ingen i bolaget kan väljas som ansvarig. Ge en person rätt behörighet först.'}</p> : null}
+            ) : <p className="mt-2 text-sm text-slate-700">{kind === 'rescission' ? 'Ingen i bolaget får godkänna underlaget till hävningen. Ge en annan person än den som registrerade hävningen eller laddade upp underlaget den behörigheten.' : 'Ingen i bolaget kan väljas som ansvarig. Ge en person rätt behörighet först.'}</p> : null}
             {kind === 'rescission' && (
               <p className="mt-2 text-sm">
-                <Link href="/admin/ediel/supply-rescission-sources" className="font-semibold text-emerald-800 underline">Granska underlaget och sänd Z08H</Link>
+                <Link href="/admin/ediel/supply-rescission-sources" className="font-semibold text-emerald-800 underline">Granska underlaget och anmäl hävningen</Link>
               </p>
             )}
             {kind === 'rescission' && production.filter((contract) => contract.customer_id === task.customer_id).map((contract) => (
               <p key={contract.id} className="mt-2 text-sm">
-                Kunden har också ett produktionsavtal. Z08H avslutar inte det. {canOpenCustomer ? <Link href={`/admin/customers/${contract.customer_id}#contract-${contract.id}`} className="font-semibold text-emerald-800 underline">Öppna produktionsavtalet</Link> : 'Be någon med rätt till kundkortet att hantera det.'}
+                Kunden har också ett produktionsavtal. Hävningen avslutar inte det. {canOpenCustomer ? <Link href={`/admin/customers/${contract.customer_id}#contract-${contract.id}`} className="font-semibold text-emerald-800 underline">Öppna produktionsavtalet</Link> : 'Be någon med rätt till kundkortet att hantera det.'}
               </p>
             ))}
             {canWrite && !withTime && (

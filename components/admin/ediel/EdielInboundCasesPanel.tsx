@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { DiagnosticDetails, operatorLabel, operatorNotice } from '@/components/admin/ediel/OperatorFeedback'
 // components/admin/ediel/EdielInboundCasesPanel.tsx
 
@@ -26,7 +27,7 @@ function formatDateTime(value?: string | null): string {
  if (!value) return '—'
  const date = new Date(value)
  if (Number.isNaN(date.getTime())) return value
- return date.toLocaleString('sv-SE')
+ return formatSwedishTime(date)
 }
 
 function Detail({ label, value }: { label: string; value: unknown }) {

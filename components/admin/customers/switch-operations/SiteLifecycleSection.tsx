@@ -94,7 +94,7 @@ export default function SiteLifecycleSection({
  >
  utskick:{' '}
  {summary.outbound.channel_type === 'unresolved'
- ? 'route saknas'
+ ? 'kopplingen till nätägaren saknas'
  : summary.outbound.status}
  </span>
  ) : null}

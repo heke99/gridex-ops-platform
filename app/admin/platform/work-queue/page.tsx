@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
@@ -48,7 +49,7 @@ function formatDate(value: string | null): string {
   if (!value) return '–'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString('sv-SE')
+  return formatSwedishTime(date)
 }
 
 function countByStatus(items: PlatformWorkQueueItem[], status: PlatformWorkQueueItem['status']): number {

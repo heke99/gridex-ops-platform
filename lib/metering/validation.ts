@@ -131,6 +131,26 @@ function invalidProductionRow(row: NormalizedValueRow): boolean {
     || !Number.isFinite(Number(row.quantity_kwh)) || Number(row.quantity_kwh) < 0
 }
 
+/**
+ * Tid som varje register täcker när flera register mäter samtidigt, så att det ena inte gömmer
+ * en lucka i det andra. Register som avlöser varandra, till exempel vid mätarbyte, räknas ihop.
+ */
+function parallelRegisterCoverage(intervals: Array<{ register: string | null; start: number; end: number }>, from: number): number[] {
+  const registers = new Map<string, typeof intervals>()
+  for (const interval of intervals) {
+    if (interval.register === null) return []
+    registers.set(interval.register, [...registers.get(interval.register) ?? [], interval])
+  }
+  const parallel = [...registers.values()].map(rows => ({ rows, first: rows[0].start, last: Math.max(...rows.map(row => row.end)) }))
+    .filter((own, _index, all) => all.some(other => other !== own && other.first < own.last && own.first < other.last))
+  return parallel.map(({ rows }) => {
+    let covered = 0
+    let cursor = from
+    for (const { start, end } of rows) if (end > cursor) { covered += end - Math.max(start, cursor); cursor = end }
+    return covered
+  })
+}
+
 export async function evaluateMeteringCompletenessForMonth(input: {
   companyId: string
   billingMonth: string
@@ -187,17 +207,20 @@ export async function evaluateMeteringCompletenessForMonth(input: {
     if (entry.meterCannotDeliver && entry.requiredResolution) {
       report({ code: 'metering_point_resolution_mismatch', message: `Avtalet kräver ${RESOLUTION_LABEL[entry.requiredResolution]} men mätpunkten rapporteras bara per månad. Kontrollera avtalet eller be nätägaren byta till intervallavläsning.`, severity: 'blocked', meteringPointId: entry.meteringPointId, details: { required_resolution: entry.requiredResolution } })
     }
-    const pointRows = (byMeteringPoint.get(entry.meteringPointId) ?? [])
+    const allPointRows = (byMeteringPoint.get(entry.meteringPointId) ?? [])
       .filter(row => !entry.billingScope || eligibleForUnderlay(row, entry.billingScope))
       .filter(row => toMicros(row.period_start) < window.endMicros && toMicros(row.period_end) > window.startMicros)
-    if (pointRows.some(row => row.status === 'quarantined')) {
+    if (allPointRows.some(row => row.status === 'quarantined')) {
       report({ code: 'unsafe_metering_scope', message: 'Mätperioden innehåller mätvärden i karantän.', severity: 'blocked', meteringPointId: entry.meteringPointId })
       continue
     }
-    if (entry.expectedCustomerId !== undefined && pointRows.some(row => row.customer_id !== entry.expectedCustomerId)) {
+    if (entry.expectedCustomerId !== undefined && allPointRows.some(row => row.customer_id !== entry.expectedCustomerId)) {
       report({ code: 'unsafe_metering_scope', message: 'Mätperioden innehåller värden utan säker koppling till aktuell kund.', severity: 'blocked', meteringPointId: entry.meteringPointId })
       continue
     }
+    // Inmatade kvartar visar inte att förbrukningen är mätt.
+    const pointRows = entry.productionPoint || entry.billingScope ? allPointRows
+      : allPointRows.filter(row => row.direction !== 'production' && row.direction !== 'net_production')
     if (entry.productionPoint && pointRows.some(invalidProductionRow)) {
       report({ code: 'unsafe_metering_scope', message: 'Kontrollera riktning och kvartsvärden för inmatningen.', severity: 'blocked', meteringPointId: entry.meteringPointId })
       continue
@@ -212,6 +235,7 @@ export async function evaluateMeteringCompletenessForMonth(input: {
       start: Math.max(toMicros(row.period_start), window.startMicros),
       end: Math.min(toMicros(row.period_end), window.endMicros),
       estimateKind: normalizedEstimateKind(row),
+      register: row.register_code || row.product_code ? `${row.register_code ?? ''}|${row.product_code ?? ''}` : null,
       quantity: typeof row.quantity_kwh === 'string' ? Number(row.quantity_kwh) : row.quantity_kwh,
     })).filter((interval) => Number.isFinite(interval.start) && Number.isFinite(interval.end) && interval.end > interval.start).sort((a, b) => a.start - b.start)
 
@@ -224,6 +248,7 @@ export async function evaluateMeteringCompletenessForMonth(input: {
       const effectiveStart = Math.max(interval.start, cursor)
       if (interval.end > effectiveStart) { coveredMicros += interval.end - effectiveStart; cursor = interval.end }
     }
+    coveredMicros = Math.min(coveredMicros, ...parallelRegisterCoverage(intervals, window.startMicros))
     const windowMicros = window.endMicros - window.startMicros
     const coverage = coveredMicros / windowMicros
     if (overlapMicros > 0) report({ code: 'metering_overlap', message: `Mätvärden överlappar varandra (${Math.round(overlapMicros / 3_600_000_000)} h dubbeltäckning) och riskerar dubbelfakturering.`, severity: 'blocked', meteringPointId: entry.meteringPointId, details: { overlap_hours: overlapMicros / 3_600_000_000 } })

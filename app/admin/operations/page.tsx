@@ -1,4 +1,5 @@
 // app/admin/operations/page.tsx
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import type { ReactNode } from 'react'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -179,10 +180,7 @@ function eventTypeLabel(value: string): string {
 function formatDateTime(value: string | null | undefined): string {
  if (!value) return '—'
 
- return new Intl.DateTimeFormat('sv-SE', {
- dateStyle: 'medium',
- timeStyle: 'short',
- }).format(new Date(value))
+ return formatSwedishTime(value, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 function formatRequestScope(scope: GridOwnerDataRequestRow['request_scope']): string {
@@ -938,7 +936,7 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  Läge
  </th>
  <th className="px-6 py-3 text-left font-medium text-slate-700 ">
- Readiness
+ Beredskap
  </th>
  <th className="px-6 py-3 text-right font-medium text-slate-700 ">
  Åtgärd

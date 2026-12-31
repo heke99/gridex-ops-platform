@@ -491,7 +491,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
 
         if (edielResult.blocked) {
           automationDecision.warnings.push(
-            `Ediel Z03 väntar: ${edielResult.blockers[0]?.message ?? 'sändfönster/readiness blockerar utskicket.'}`
+            `Anmälan om leverantörsbyte väntar: ${edielResult.blockers[0]?.message ?? 'anmälan kan inte skickas ännu.'}`
           )
         }
         switchEdielMessageId = edielResult.message?.id ?? null
@@ -501,14 +501,14 @@ export async function uploadCustomerAuthorizationDocumentAction(
       } catch (error) {
         switchEdielAutomationError = error instanceof Error ? error.message : String(error)
         automationDecision.warnings.push(
-          `Ediel Z03 skapades inte automatiskt efter fullmakt/avtal: ${switchEdielAutomationError}`
+          `Anmälan om leverantörsbyte skapades inte automatiskt efter fullmakt/avtal: ${switchEdielAutomationError}`
         )
       }
     }
 
     if (!switchResult.switchRequestId && switchResult.readinessIssues?.length) {
       automationDecision.blockedReasons.push(
-        `Supplier switch skapades inte eftersom readiness blockerade: ${switchResult.readinessIssues
+        `Leverantörsbytet skapades inte. Det här saknas: ${switchResult.readinessIssues
           .map((issue) => String(issue.title ?? issue.code ?? 'okänd blockerare'))
           .join(', ')}`
       )
@@ -590,7 +590,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
       : null,
     switchRequestId ? `Switch request: ${switchRequestId}.` : null,
     switchOutboundId ? `Switch outbound: ${switchOutboundId}.` : null,
-    switchEdielMessageId ? `Ediel Z03 skapades automatiskt: ${switchEdielMessageId}.` : null,
+    switchEdielMessageId ? `Anmälan om leverantörsbyte skapades automatiskt: ${switchEdielMessageId}.` : null,
     automationDecision.warnings.length
       ? `Begränsningar: ${automationDecision.warnings.join(' ')}`
       : null,
@@ -891,7 +891,7 @@ Verifierad manuellt från kundkortet.`
 
         if (edielResult.blocked) {
           automationDecision.warnings.push(
-            `Ediel Z03 väntar: ${edielResult.blockers[0]?.message ?? 'sändfönster/readiness blockerar utskicket.'}`
+            `Anmälan om leverantörsbyte väntar: ${edielResult.blockers[0]?.message ?? 'anmälan kan inte skickas ännu.'}`
           )
         }
         switchEdielMessageId = edielResult.message?.id ?? null
@@ -901,14 +901,14 @@ Verifierad manuellt från kundkortet.`
       } catch (error) {
         switchEdielAutomationError = error instanceof Error ? error.message : String(error)
         automationDecision.warnings.push(
-          `Ediel Z03 skapades inte automatiskt efter verifierad fullmakt: ${switchEdielAutomationError}`
+          `Anmälan om leverantörsbyte skapades inte automatiskt efter verifierad fullmakt: ${switchEdielAutomationError}`
         )
       }
     }
 
     if (!switchResult.switchRequestId && switchResult.readinessIssues?.length) {
       automationDecision.blockedReasons.push(
-        `Supplier switch skapades inte eftersom readiness blockerade: ${switchResult.readinessIssues
+        `Leverantörsbytet skapades inte. Det här saknas: ${switchResult.readinessIssues
           .map((issue) => String(issue.title ?? issue.code ?? 'okänd blockerare'))
           .join(', ')}`
       )

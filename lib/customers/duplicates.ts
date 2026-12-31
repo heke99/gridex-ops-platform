@@ -1,5 +1,6 @@
 import { RESTRICTED_CUSTOMER_LABEL, withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import { protectedCustomerAccess, protectedCustomerIds } from '@/lib/customers/protectedIdentity'
+import { readAllRows, readByIds } from '@/lib/db/completeRead'
 import { supabaseService } from '@/lib/supabase/service'
 import {
   normalizeIdentityDigits,
@@ -54,38 +55,34 @@ function pushGroup(
   groups.push({ groupKey: key, reason, candidates: unique })
 }
 
-const CANDIDATE_LIMIT = 1200
-
 // Keep any permission to read protected cards local to this list.
 const readCandidates = withProtectedCustomerMask(async (companyId: string | null, actorUserId: string) => {
   const protectedIds = await protectedCustomerIds(companyId)
   const opened = new Map<string, string>()
   if (actorUserId && protectedIds.size) {
-    // Limit checks to the cards in the list. A platform list can span several companies.
-    let scope = supabaseService.from('customers').select('id, company_id')
-      .order('created_at', { ascending: false }).order('id').limit(CANDIDATE_LIMIT)
-    if (companyId) scope = scope.eq('company_id', companyId)
-    const { data, error } = await scope
-    if (error) throw error
-    for (const row of data ?? []) {
+    const cards = await readByIds<{ id: string; company_id: string | null }>(protectedIds, (ids, from, to) => {
+      const cardPage = supabaseService.from('customers').select('id, company_id').in('id', ids).order('id').range(from, to)
+      return companyId ? cardPage.eq('company_id', companyId) : cardPage
+    })
+    for (const row of cards) {
       if (!row.company_id || (companyId && row.company_id !== companyId) || !protectedIds.has(row.id)) continue
       const access = await protectedCustomerAccess({ companyId: row.company_id, actorUserId, customerId: row.id })
       if (access === 'allowed') opened.set(row.id, row.company_id)
     }
   }
 
-  let query = supabaseService
-    .from('customers')
-    .select('id, company_id, customer_number, full_name, first_name, last_name, company_name, email, personal_number, org_number, created_at')
-    .order('created_at', { ascending: false }).order('id').limit(CANDIDATE_LIMIT)
-
-  if (companyId) query = query.eq('company_id', companyId)
-
-  const { data, error } = await query
-  if (error) throw error
+  // Ett kort som redan är sammanslaget är inget nytt förslag.
+  const rows = await readAllRows<DuplicateCustomerCandidate>((from, to) => {
+    const page = supabaseService
+      .from('customers')
+      .select('id, company_id, customer_number, full_name, first_name, last_name, company_name, email, personal_number, org_number, created_at')
+      .is('merged_into_customer_id', null)
+      .order('created_at', { ascending: false }).order('id').range(from, to)
+    return companyId ? page.eq('company_id', companyId) : page
+  }, { pageSize: 1000, maxRows: 200_000 })
 
   // Masked rows all carry the same neutral text; they are not duplicates of each other.
-  return ((data ?? []) as DuplicateCustomerCandidate[]).filter(row =>
+  return rows.filter(row =>
     (!companyId || row.company_id === companyId) && row.full_name !== RESTRICTED_CUSTOMER_LABEL &&
     (!protectedIds.has(row.id) || opened.get(row.id) === row.company_id))
 })
@@ -97,6 +94,12 @@ export async function listDuplicateCustomerGroups(companyId: string | null, acto
   const byOrg = new Map<string, DuplicateCustomerCandidate[]>()
   const byName = new Map<string, DuplicateCustomerCandidate[]>()
 
+  const add = (index: Map<string, DuplicateCustomerCandidate[]>, key: string, row: DuplicateCustomerCandidate) => {
+    const members = index.get(key)
+    if (members) members.push(row)
+    else index.set(key, [row])
+  }
+
   for (const row of rows) {
     // Duplicates are only meaningful (and mergeable) inside one tenant.
     const tenant = row.company_id ?? 'none'
@@ -106,10 +109,10 @@ export async function listDuplicateCustomerGroups(companyId: string | null, acto
     const org = scoped(normalizeIdentityDigits(row.org_number))
     const rawName = normalizeName(displayName(row))
     const name = rawName && rawName.length > 6 ? scoped(rawName) : null
-    if (email) byEmail.set(email, [...(byEmail.get(email) ?? []), row])
-    if (personal) byPersonal.set(personal, [...(byPersonal.get(personal) ?? []), row])
-    if (org) byOrg.set(org, [...(byOrg.get(org) ?? []), row])
-    if (name) byName.set(name, [...(byName.get(name) ?? []), row])
+    if (email) add(byEmail, email, row)
+    if (personal) add(byPersonal, personal, row)
+    if (org) add(byOrg, org, row)
+    if (name) add(byName, name, row)
   }
 
   const groups: DuplicateCustomerGroup[] = []
@@ -119,5 +122,5 @@ export async function listDuplicateCustomerGroups(companyId: string | null, acto
   for (const [key, candidates] of byOrg) pushGroup(groups, seen, key, 'Samma organisationsnummer', candidates)
   for (const [key, candidates] of byName) pushGroup(groups, seen, key, 'Samma namn', candidates)
 
-  return groups.slice(0, 100)
+  return groups
 }

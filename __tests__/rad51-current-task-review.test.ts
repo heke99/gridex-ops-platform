@@ -103,11 +103,13 @@ function sdk(lane: 'session' | 'service'): SupabaseClient {
         }
         expect(init?.method).toBe('GET')
         if (port === 'customers') {
-          expect(query.getAll('company_id')).toEqual(io.company ? ['not.is.null', 'eq.' + io.company] : ['not.is.null'])
-          return Response.json([
+          const ids = query.get('id')?.slice(4, -1).split(',')
+          expect(query.getAll('company_id')).toEqual([...(ids ? [] : ['not.is.null']), ...(io.company ? ['eq.' + io.company] : [])])
+          const customers = [
             { id: CUSTOMER, company_id: COMPANY, full_name: 'Kund A', status: 'active' },
             { id: OTHER_CUSTOMER, company_id: OTHER_COMPANY, full_name: 'Kund B', status: 'active' },
-          ].filter(row => io.platform || row.company_id === io.company))
+          ].filter(row => (io.platform || row.company_id === io.company) && (!ids || ids.includes(row.id)))
+          return Response.json(customers, { headers: { 'Content-Range': '*/' + customers.length } })
         }
         if (port === 'customer_operation_tasks') {
           const statusFilter = query.get('status')

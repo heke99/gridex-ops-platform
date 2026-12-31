@@ -21,12 +21,12 @@ export default function BilateralAgreements({ gridOwners, agreements, canWrite, 
   const [withdrawn, withdraw, withdrawing] = useActionState(withdrawBilateralAgreementAction, null)
   const active = agreements.filter(a => a.status === 'active'), waiting = agreements.filter(a => a.status === 'waiting'), open = agreements.filter(a => a.status !== 'withdrawn')
   return <div className="mb-8 space-y-8">
-    <section aria-labelledby="z03h-title" className="rounded border border-gray-300 p-4"><h2 id="z03h-title" className="text-xl font-semibold">{active.length ? 'Z03H är påslaget för vissa nätföretag' : 'Z03H är avstängt'}</h2>
-      <p>{active.length ? `Det gäller bara ${active.map(a => `${a.gridCompany ?? 'okänt nätföretag'} (${place(a.environment).toLowerCase()})`).join(', ')}. För alla andra är det avstängt.` : 'Bolaget kan inte sända Z03 med H (orsak Z25). Vanliga byten påverkas inte.'}</p>
+    <section aria-labelledby="z03h-title" className="rounded border border-gray-300 p-4"><h2 id="z03h-title" className="text-xl font-semibold">{active.length ? 'Överenskommen anmälan är påslagen för vissa nätföretag' : 'Överenskommen anmälan är avstängd'}</h2>
+      <p>{active.length ? `Det gäller bara ${active.map(a => `${a.gridCompany ?? 'okänt nätföretag'} (${place(a.environment).toLowerCase()})`).join(', ')}. För alla andra är den avstängd.` : 'Bolaget kan inte anmäla byten på det överenskomna sättet. Vanliga byten påverkas inte.'}</p>
       <p className="mt-2">Det här krävs för att slå på det, för ett nätföretag och en miljö i taget:</p>
       <ol className="ml-6 list-decimal"><li>Ni har ett avtal med nätföretaget om H.</li><li>Avtalet registreras här med första dag, eventuell sista dag och beteckning.</li><li>En superadmin läser avtalet och godkänner det.</li><li>H väljs på det enskilda bytet. Startdagen måste ligga inom avtalets dagar.</li></ol>
-      <p className="mt-2">Alla andra kontroller gäller som vanligt: godkänd produktion, roll, route och certifikat. När nätföretaget svarar ja startar leveransen som vid ett vanligt byte.</p>
-      {agreements.length ? <table className="mt-4 w-full text-left"><caption className="sr-only">Bolagets avtal om Z03H</caption><thead><tr><th scope="col">Nätföretag</th><th scope="col">Miljö</th><th scope="col">Avtal</th><th scope="col">Dagar</th><th scope="col">Läge</th></tr></thead>
+      <p className="mt-2">Alla andra kontroller gäller som vanligt: godkänd drift, roll, koppling och certifikat. När nätföretaget svarar ja startar leveransen som vid ett vanligt byte.</p>
+      {agreements.length ? <table className="mt-4 w-full text-left"><caption className="sr-only">Bolagets avtal om överenskommen anmälan</caption><thead><tr><th scope="col">Nätföretag</th><th scope="col">Miljö</th><th scope="col">Avtal</th><th scope="col">Dagar</th><th scope="col">Läge</th></tr></thead>
         <tbody>{agreements.map(a => <tr key={a.id}><td>{a.gridCompany ?? 'Okänt'}</td><td>{place(a.environment)}</td><td>{a.sourceReference}</td><td>{a.firstDay} – {a.lastDay ?? 'tills vidare'}</td><td>{STATUS[a.status]}</td></tr>)}</tbody></table>
         : <p className="mt-2">Inget avtal är registrerat.</p>}</section>
     {canWrite ? <section aria-labelledby="register-title"><h2 id="register-title" className="text-xl font-semibold">Registrera avtal</h2>
@@ -39,13 +39,13 @@ export default function BilateralAgreements({ gridOwners, agreements, canWrite, 
         <button className={button} disabled={registering}>Registrera avtalet</button></form></section> : null}
     <Result result={registered} />
     {canApprove && waiting.length ? <section aria-labelledby="approve-title"><h2 id="approve-title" className="text-xl font-semibold">Godkänn avtal (superadmin)</h2>
-      <p>Läs själva avtalet först. Kontrollera parterna, miljön, dagarna och att det gäller Z03 med H. Godkännandet slår på Z03H för just det nätföretaget.</p>
+      <p>Läs själva avtalet först. Kontrollera parterna, miljön, dagarna och att det gäller anmälan av leverantörsbyte. Godkännandet slår på anmälan för just det nätföretaget.</p>
       <form action={approve} className="mt-3 space-y-4"><Choice agreements={waiting} />
         <label className="block">Vad har du kontrollerat?<input name="reason" required maxLength={500} autoComplete="off" className={control} /></label>
         <button className={button} disabled={approving}>Godkänn och slå på</button></form></section> : null}
     <Result result={approved} />
     {canWrite && open.length ? <section aria-labelledby="withdraw-title"><h2 id="withdraw-title" className="text-xl font-semibold">Återkalla avtal</h2>
-      <p>Z03H stängs av direkt för nätföretaget. Ett Z03 med H som väntar i kö skickas inte. Svar på redan sända Z03H tas emot som vanligt.</p>
+      <p>Överenskommen anmälan stängs av direkt för nätföretaget. En anmälan som väntar i kö skickas inte. Svar på redan skickade anmälningar tas emot som vanligt.</p>
       <form action={withdraw} className="mt-3 space-y-4"><Choice agreements={open} />
         <label className="block">Varför återkallas det?<input name="reason" required maxLength={500} autoComplete="off" className={control} /></label>
         <button className={button} disabled={withdrawing}>Återkalla avtalet</button></form></section> : null}

@@ -18,7 +18,7 @@ function nextStep(item: ProtectedIdentityCase): string {
   if (!item.points.length) return 'Kunden saknar anläggning. Lägg till anläggningen och koppla sedan nätföretagets kund-id.'
   const missing = item.points.filter(point => !point.binding).length
   if (missing) return `Nätföretagets kund-id saknas för ${missing} av ${item.points.length} anläggningar. Hämta det direkt från kunden.`
-  return 'Kund-id är kopplat för alla anläggningar. Z03L är ändå spärrad: källorna anger inte vilket namn som ska stå i NAD+UD (fält 228).'
+  return 'Kund-id är kopplat för alla anläggningar. Anmälan om leverantörsbyte är ändå spärrad. Reglerna säger inte vilket namn som ska anges.'
 }
 
 function Evidence() {

@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import type {
   CommunicationRouteRow,
   GridOwnerDataRequestRow,
@@ -36,10 +37,7 @@ export function tone(status: string): string {
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) return '—'
 
-  return new Intl.DateTimeFormat('sv-SE', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(value))
+  return formatSwedishTime(value, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 export function siteLabel(siteId: string | null, sites: CustomerSiteRow[]): string {
@@ -90,11 +88,11 @@ export function buildResolutionSummary(params: {
 
   if (!request.grid_owner_id && !globalActiveRoute && inactiveRouteMatches.length === 0) {
     return {
-      reasonTitle: 'Saknar grid owner + ingen global route',
+      reasonTitle: 'Nätägare och koppling saknas',
       reasonText:
-        'Requesten saknar grid_owner_id och systemet hittar inte heller någon global aktiv route för detta scope.',
+        'Utskicket saknar nätägare och det finns ingen gemensam koppling att använda.',
       recommendation:
-        'Gå till kund/site eller källdata och säkra grid owner. Alternativt skapa en global route om processen ska gå utan nätägarspecifik routning.',
+        'Öppna kundkortet och välj rätt nätägare på anläggningen.',
       routeMatches,
       inactiveRouteMatches,
       globalActiveRoute,
@@ -105,11 +103,11 @@ export function buildResolutionSummary(params: {
 
   if (!request.grid_owner_id && inactiveRouteMatches.length > 0 && !globalActiveRoute) {
     return {
-      reasonTitle: 'Global route finns men är inaktiv',
+      reasonTitle: 'Den gemensamma kopplingen är avstängd',
       reasonText:
-        'Systemet hittar routes för detta scope, men ingen aktiv global route som kan användas när grid_owner_id saknas.',
+        'Utskicket saknar nätägare och den gemensamma kopplingen är avstängd.',
       recommendation:
-        'Aktivera global route i communication routes eller komplettera requesten med korrekt grid owner.',
+        'Välj rätt nätägare på anläggningen eller slå på den gemensamma kopplingen.',
       routeMatches,
       inactiveRouteMatches,
       globalActiveRoute,
@@ -124,11 +122,11 @@ export function buildResolutionSummary(params: {
     inactiveRouteMatches.some((route) => route.grid_owner_id === request.grid_owner_id)
   ) {
     return {
-      reasonTitle: 'Nätägarspecifik route finns men är inaktiv',
+      reasonTitle: 'Kopplingen till nätägaren är avstängd',
       reasonText:
-        'Det finns en route för rätt grid owner och scope, men den är inte aktiv och kan därför inte väljas.',
+        'Det finns en koppling till nätägaren men den är avstängd och kan inte väljas.',
       recommendation:
-        'Öppna communication routes och aktivera den specifika routen eller skapa en aktiv ersättare.',
+        'Öppna kopplingarna och slå på kopplingen till nätägaren.',
       routeMatches,
       inactiveRouteMatches,
       globalActiveRoute,
@@ -139,11 +137,11 @@ export function buildResolutionSummary(params: {
 
   if (routeMatches.length === 0) {
     return {
-      reasonTitle: 'Ingen route konfigurerad för scopet',
+      reasonTitle: 'Kopplingen till nätägaren saknas',
       reasonText:
-        'Systemet hittar inga communication routes alls för den här requesttypen.',
+        'Det finns ingen koppling för den här sortens utskick.',
       recommendation:
-        'Skapa en ny communication route för detta scope innan requesten kan lämna unresolved.',
+        'Lägg till en koppling. Därefter kan utskicket skickas.',
       routeMatches,
       inactiveRouteMatches,
       globalActiveRoute,
@@ -154,11 +152,11 @@ export function buildResolutionSummary(params: {
 
   if (!scopedActiveRoute && !globalActiveRoute) {
     return {
-      reasonTitle: 'Ingen aktiv route matchar requesten',
+      reasonTitle: 'Ingen koppling passar utskicket',
       reasonText:
-        'Det finns routes för scopet, men ingen aktiv route matchar grid owner eller global fallback.',
+        'Det finns kopplingar, men ingen som är påslagen för den här nätägaren.',
       recommendation:
-        'Skapa eller aktivera en aktiv route för rätt grid owner, eller lägg upp en global fallback-route om det är tillåtet.',
+        'Lägg till eller slå på en koppling för rätt nätägare.',
       routeMatches,
       inactiveRouteMatches,
       globalActiveRoute,
@@ -168,11 +166,11 @@ export function buildResolutionSummary(params: {
   }
 
   return {
-    reasonTitle: 'Route bör gå att lösa om',
+    reasonTitle: 'En koppling finns att välja',
     reasonText:
-      'Det finns minst en möjlig route. Kör ny route-upplösning eller välj route manuellt för att få requesten ur unresolved.',
+      'Det finns minst en koppling som passar. Kontrollera igen eller välj koppling själv.',
     recommendation:
-      'Använd “Välj route nu” nedan om du redan vet vilken route som ska användas. Annars klicka på “Kör route-upplösning igen”.',
+      'Välj koppling nedan om du vet vilken som ska användas. Klicka annars på ”Kontrollera kopplingen igen”.',
     routeMatches,
     inactiveRouteMatches,
     globalActiveRoute,

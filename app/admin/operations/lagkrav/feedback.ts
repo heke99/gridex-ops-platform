@@ -11,13 +11,13 @@ export const NOTICE_BEFORE_TERMINATION = 'Anmälningstiden ligger före uppsägn
 export const NOTICE_CHANNEL_NOT_APPROVED = 'Kontaktvägen är inte godkänd för nätföretaget vid anmälningstiden. Välj en kontaktväg som plattformsadministratören har godkänt för just det nätföretaget.'
 export const NOTICE_CHANNEL_REQUIRED = 'Välj en godkänd kontaktväg för nätföretaget.'
 export const NOTICE_FIELDS_REQUIRED = 'Ange mottagare, kontaktväg, kvittoreferens och vad anmälan innehöll.'
-export const NOTICE_NEEDS_Z08H = 'Uppsägningen är en hävning. Den anmäls med Z08H och uppgiften stängs av positivt APERAK.'
+export const NOTICE_NEEDS_Z08H = 'Uppsägningen är en hävning. Den anmäls till nätföretaget, och uppgiften stängs när nätföretaget har godkänt anmälan.'
 export const NOTICE_KIND_MISSING = 'Uppsägningen saknar uppgift om den är en hävning eller en annan uppsägning. Rätta den registrerade uppsägningen på avtalet.'
 export const NOTICE_WITHOUT_TERMINATION = 'Uppgiften saknar uppsägningstid och kan inte stängas här. Registrera leverantörens uppsägning på avtalet.'
 
 export const ASSIGN_FAILURE = 'Ansvarig kunde inte sparas. Läs sidan på nytt innan du försöker igen.'
 export const ASSIGN_CHOOSE = 'Välj en person.'
-const ASSIGN_NOT_ALLOWED = 'Personen kan inte väljas. Ansvarig måste vara aktiv i bolaget och få ändra uppgifterna. Vid hävning måste personen få godkänna underlaget till Z08H, och kan inte vara den som registrerade eller rättade hävningen eller laddade upp underlaget. För en skyddad kund krävs också rätten till skyddade kunder.'
+const ASSIGN_NOT_ALLOWED = 'Personen kan inte väljas. Ansvarig måste vara aktiv i bolaget och få ändra uppgifterna. Vid hävning måste personen få godkänna underlaget till hävningen, och kan inte vara den som registrerade eller rättade hävningen eller laddade upp underlaget. För en skyddad kund krävs också rätten till skyddade kunder.'
 const ASSIGN_CLOSED = 'Uppgiften är redan stängd.'
 
 const ASSIGN_REFUSALS: ReadonlyArray<readonly [string, string]> = [

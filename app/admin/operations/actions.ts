@@ -538,7 +538,7 @@ export async function bulkFinalizeReadySupplierSwitchesAction(): Promise<void> {
           requestId: request.id,
           actorUserId: access.userId,
           executionSource: 'bulk_admin_ready_queue',
-          executionNotes: 'Bulk-aktivering efter inbound PRODAT Z04 och uppnått bekräftat startdatum.',
+          executionNotes: 'Leveransen startades när nätägaren hade bekräftat bytet och startdagen var nådd.',
           authorizeTargetCompany: async (companyId) => {
             if (companyId !== requestCompanyId) throw new Error('Ärendets bolag ändrades sedan urvalet. Läs in kön på nytt.')
           },
@@ -605,7 +605,7 @@ export async function bulkFinalizeReadySupplierSwitchesAction(): Promise<void> {
         switchRequestId: result.request.id,
         eventType: 'bulk_execution_completed',
         eventStatus: 'completed',
-        message: 'Leveransen aktiverades från ready-to-execute-kön efter Z04 och uppnått startdatum.',
+        message: 'Leveransen startades när nätägaren hade bekräftat bytet och startdagen var nådd.',
         payload: {
           inboundZ04MessageId: request.inbound_z04_message_id ?? null,
           effectiveStartDate: readiness.effectiveStartDate,

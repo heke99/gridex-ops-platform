@@ -178,7 +178,7 @@ beforeEach(() => {
 it('mounts the operator form on ordinary Staff Mätvärden with both current permissions', async () => {
   const markup = renderToStaticMarkup(await AdminMeteringPage({ searchParams: Promise.resolve({}) }))
   expect(markup).toContain('Senaste mätvärden')
-  expect(markup).toContain('Ompröva ett E66-mätvärde')
+  expect(markup).toContain('Pröva ett mätvärde igen')
   expect(markup).toContain('name="environment"')
   expect(markup).toContain('name="from"')
   expect(markup).toContain('name="until"')
@@ -191,12 +191,12 @@ it('keeps the ordinary page but hides the action for read-only, partial or stale
     port.pagePermissions = ['metering.read', ...permissions.filter(permission => permission !== missing)]
     const markup = renderToStaticMarkup(await AdminMeteringPage({ searchParams: Promise.resolve({}) }))
     expect(markup).toContain('Senaste mätvärden')
-    expect(markup).not.toContain('Ompröva ett E66-mätvärde')
+    expect(markup).not.toContain('Pröva ett mätvärde igen')
   }
   port.pagePermissions = ['metering.read', ...permissions]
   port.contexts = [authContext({ denied_permissions: [permissions[1]] })]
   const markup = renderToStaticMarkup(await AdminMeteringPage({ searchParams: Promise.resolve({}) }))
-  expect(markup).not.toContain('Ompröva ett E66-mätvärde')
+  expect(markup).not.toContain('Pröva ett mätvärde igen')
   expect(port.calls).toEqual([])
 })
 

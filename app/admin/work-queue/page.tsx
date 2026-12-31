@@ -1,3 +1,5 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
+import { readAllRows, readByIds } from '@/lib/db/completeRead'
 import { queueAdvice } from '@/lib/admin/operatorReadAdvice'
 import { isUuid } from '@/lib/validation/uuid'
 import {
@@ -95,18 +97,12 @@ type QueueItem = {
   actionLabel: string
 }
 
-type CountFilter = {
-  column: string
-  value: string | string[] | null
-  op?: 'eq' | 'in' | 'is' | 'or'
-}
-
 const HIDDEN_CUSTOMER_STATUSES = ['archived', 'deleted', 'deleted_test_only', 'pending_deletion']
 
 function formatDate(value: string | null | undefined) {
   if (!value) return '—'
   try {
-    return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+    return formatSwedishTime(value, { dateStyle: 'medium', timeStyle: 'short' })
   } catch {
     return '—'
   }
@@ -155,16 +151,14 @@ type OperationEventActionRow = {
 }
 
 async function loadOperationEventActions(supabase: SupabaseClient, companyId: string | null): Promise<OperationEventActionRow[]> {
-  let query = supabase
-    .from('customer_operation_events')
-    .select('id, company_id, customer_id, operation_id, title, message, status, action_required, severity, action_url, occurred_at')
-    .eq('action_required', true)
-    .order('occurred_at', { ascending: false })
-    .limit(100)
-  if (companyId) query = query.eq('company_id', companyId)
-  const { data, error } = await query
-  if (error) throw error
-  return operationRows<OperationEventActionRow>(data)
+  return operationRows<OperationEventActionRow>(await readAllRows((from, to) => {
+    let query = supabase
+      .from('customer_operation_events')
+      .select('id, company_id, customer_id, operation_id, title, message, status, action_required, severity, action_url, occurred_at')
+      .eq('action_required', true)
+    if (companyId) query = query.eq('company_id', companyId)
+    return query.order('occurred_at', { ascending: false }).order('id', { ascending: true }).range(from, to)
+  }))
 }
 
 type OperationJobActionRow = {
@@ -179,16 +173,14 @@ type OperationJobActionRow = {
 }
 
 async function loadOperationJobActions(supabase: SupabaseClient, companyId: string | null): Promise<OperationJobActionRow[]> {
-  let query = supabase
-    .from('customer_operation_jobs')
-    .select('id, company_id, customer_id, operation_id, job_type, status, last_error, created_at')
-    .or(OPERATION_NON_TERMINAL_STATUS_FILTER)
-    .order('created_at', { ascending: false })
-    .limit(100)
-  if (companyId) query = query.eq('company_id', companyId)
-  const { data, error } = await query
-  if (error) throw error
-  return operationRows<OperationJobActionRow>(data)
+  return operationRows<OperationJobActionRow>(await readAllRows((from, to) => {
+    let query = supabase
+      .from('customer_operation_jobs')
+      .select('id, company_id, customer_id, operation_id, job_type, status, last_error, created_at')
+      .or(OPERATION_NON_TERMINAL_STATUS_FILTER)
+    if (companyId) query = query.eq('company_id', companyId)
+    return query.order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to)
+  }))
 }
 
 async function loadCustomersByIds(supabase: SupabaseClient, companyId: string | null, customerIds: string[]): Promise<ActiveCustomer[]> {
@@ -292,61 +284,50 @@ function requestQueueDescription(status: string, fallback: string): string {
   }
 }
 
-async function loadActiveCustomers(supabase: SupabaseClient, companyId: string | null, isPlatformAdmin: boolean): Promise<ActiveCustomer[]> {
+async function countVisibleCustomers(supabase: SupabaseClient, companyId: string | null): Promise<number> {
   let query = supabase
     .from('customers')
-    .select('id, company_id, customer_number, full_name, first_name, last_name, company_name, email, status, source, created_at')
+    .select('id, company_id', { count: 'exact' })
     .not('company_id', 'is', null)
     .or('source.is.null,source.neq.ediel_portal_test')
     .or(`status.is.null,status.not.in.(${HIDDEN_CUSTOMER_STATUSES.join(',')})`)
-    .order('created_at', { ascending: false })
-    .limit(isPlatformAdmin ? 1000 : 500)
-
-  if (companyId && !isPlatformAdmin) query = query.eq('company_id', companyId)
-
-  const { data, error } = await query
+    .limit(1)
+  if (companyId) query = query.eq('company_id', companyId)
+  const { data, error, count } = await query
   if (error) throw error
-  return customerRows(data, companyId)
+  customerRows(data, companyId)
+  if (typeof count !== 'number') throw new InvalidReadModelResponseError()
+  return count
 }
 
-async function safeRows<T extends Record<string, unknown>>(
+function isHiddenCustomer(customer: ActiveCustomer): boolean {
+  return customer.source === 'ediel_portal_test' || HIDDEN_CUSTOMER_STATUSES.includes(customer.status ?? '')
+}
+
+/** Alla öppna rader i bolaget. Kunderna läses efteråt, så antalet kunder kan aldrig dölja ett ärende. */
+async function companyRows(
   supabase: SupabaseClient,
   table: string,
   companyId: string | null,
   select: string,
-  filters: CountFilter[],
-  customersById: ReadonlyMap<string, ActiveCustomer>,
-  limit = 50,
-): Promise<T[]> {
-  if (!customersById.size) return []
-  const customerIds = [...customersById.keys()]
-  let query = supabase
-    .from(table)
-    .select(select)
-    .in('customer_id', customerIds)
-    .order('created_at', { ascending: false })
-    .limit(limit)
-
-  if (companyId) query = query.eq('company_id', companyId)
-  for (const filter of filters) {
-    if (filter.op === 'in') {
-      query = query.in(filter.column, Array.isArray(filter.value) ? filter.value : [])
-    } else if (filter.op === 'or' && typeof filter.value === 'string') {
-      query = query.or(filter.value)
-    } else if (filter.op === 'is') {
-      query = query.is(filter.column, filter.value)
-    } else {
-      query = query.eq(filter.column, filter.value)
-    }
+  filter: { op: 'in'; value: string[] } | { op: 'or'; value: string },
+): Promise<Array<Record<string, unknown>>> {
+  const rows = operationRows<Record<string, unknown>>(await readAllRows((from, to) => {
+    let query = supabase.from(table).select(select)
+    query = filter.op === 'in' ? query.in('status', filter.value) : query.or(filter.value)
+    if (companyId) query = query.eq('company_id', companyId)
+    return query.order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to)
+  }))
+  if (rows.some(row => typeof row.company_id !== 'string' || (companyId !== null && row.company_id !== companyId))) {
+    throw new InvalidReadModelResponseError()
   }
-
-  const { data, error } = await query
-  if (error) throw error
-  return operationRows<T>(data, customerIds)
-    .filter(row => customersById.get(String(row.customer_id))?.company_id === row.company_id)
+  return rows
 }
 
-export default async function AdminWorkQueuePage() {
+const ROWS_PER_PAGE = 100
+
+export default async function AdminWorkQueuePage({ searchParams }: { searchParams?: Promise<{ sida?: string }> } = {}) {
+  const requestedPage = Number((await searchParams)?.sida ?? 1)
   const context = await requireAdminPageKeyAccess('operations.tasks')
   const companyScope = await resolveAdminTenantReadScope(context)
   const { companyId, isPlatformAdmin } = companyScope
@@ -383,17 +364,48 @@ export default async function AdminWorkQueuePage() {
     ...operationJobRows.map((row) => row.customer_id),
   ])]), 'WORK_QUEUE_ACTION_CUSTOMERS_UNAVAILABLE')
   const operationCustomersById = new Map(operationEventCustomers.map((customer) => [customer.id, customer]))
-  const activeCustomers = await readRows(() => loadActiveCustomers(supabase, companyId, isPlatformAdmin), 'WORK_QUEUE_CUSTOMERS_UNAVAILABLE')
-  const customersById = new Map(activeCustomers.map((customer) => [customer.id, customer]))
+  const [visibleCustomers] = await readRows(async () => [{ count: await countVisibleCustomers(supabase, companyId) }], 'WORK_QUEUE_CUSTOMERS_UNAVAILABLE')
+  const [blockerRows, infoRequestRows, gridOwnerRequestRows, facilityRequestRows, operationTaskRows, switchRequestRows] = await Promise.all([
+    companyRows(supabase, 'customer_blockers', companyId,
+      'id, company_id, customer_id, blocker_type, severity, status, title, description, created_at',
+      { op: 'in', value: ['open', 'pending_review', 'action_required'] }),
+    companyRows(supabase, 'customer_info_requests', companyId,
+      `id, company_id, customer_id, operation_id, request_type, target_party_type, target_party_name, status, ediel_message_id, created_at${isPlatformAdmin ? ', blocker_reason, notes' : ''}`,
+      { op: 'or', value: OPERATION_NON_TERMINAL_STATUS_FILTER }),
+    companyRows(supabase, 'grid_owner_data_requests', companyId,
+      `id, company_id, customer_id, operation_id, request_scope, status, created_at${isPlatformAdmin ? ', failure_reason, notes' : ''}`,
+      { op: 'in', value: ['pending', 'sent', 'failed'] }),
+    companyRows(supabase, 'grid_owner_information_requests', companyId,
+      'id, company_id, customer_id, customer_site_id, operation_id, request_type, status, dispatch_status, dispatch_error_code, channel, outbound_request_id, ediel_message_id, created_at, updated_at',
+      { op: 'or', value: OPERATION_NON_TERMINAL_STATUS_FILTER }),
+    companyRows(supabase, 'customer_operation_tasks', companyId,
+      'id, company_id, customer_id, task_type, status, priority, title, description, created_at, due_at',
+      { op: 'or', value: `status.in.(${WORK_QUEUE_TASK_STATUSES.join(',')}),and(task_type.eq.${SUPPLY_END_TASK_TYPE},status.in.(${ACTIVE_SUPPLY_END_TASK_STATUSES.join(',')}))` }),
+    companyRows(supabase, 'supplier_switch_requests', companyId,
+      'id, company_id, customer_id, operation_id, status, request_type, created_at',
+      { op: 'in', value: ['draft', 'ready', 'queued', 'submitted', 'accepted', 'pending', 'open'] }),
+  ].map(promise => readRows(() => promise, 'WORK_QUEUE_DETAILS_UNAVAILABLE')))
+  const detailCustomers = await readRows(() => loadCustomersByIds(supabase, companyId,
+    [blockerRows, infoRequestRows, gridOwnerRequestRows, facilityRequestRows, operationTaskRows, switchRequestRows]
+      .flatMap(rows => rows.map(row => String(row.customer_id)))), 'WORK_QUEUE_CUSTOMERS_UNAVAILABLE')
+  const customersById = new Map(detailCustomers.filter(customer => !isHiddenCustomer(customer)).map((customer) => [customer.id, customer]))
+  const ofVisibleCustomers = (rows: Array<Record<string, unknown>>) =>
+    rows.filter(row => customersById.get(String(row.customer_id))?.company_id === row.company_id)
+  const blockers = ofVisibleCustomers(blockerRows)
+  const infoRequests = ofVisibleCustomers(infoRequestRows)
+  const gridOwnerRequests = ofVisibleCustomers(gridOwnerRequestRows)
+  const facilityRequests = ofVisibleCustomers(facilityRequestRows)
+  const operationTasks = ofVisibleCustomers(operationTaskRows)
+  const switchRequests = ofVisibleCustomers(switchRequestRows)
   const items: QueueItem[] = dbQueueRows.filter(row => {
-    // The summary can include customers outside the limited direct read.
     const customer = customersById.get(row.customerId) ?? operationCustomersById.get(row.customerId)
     return !customer || customer.company_id === row.companyId
   }).map((row) => ({
     id: row.id,
     companyId: row.companyId,
     taskCompanyId: row.source === 'Ärende' ? row.companyId : undefined,
-    source: row.source,
+    // Samma blockering finns också i den direkta läsningen och ska bara visas en gång.
+    source: row.source === 'Blockerare' ? 'Saknas' : row.source,
     customerId: row.customerId,
     customerLabel: row.customerLabel,
     title: queueLabel(row.title),
@@ -460,64 +472,6 @@ export default async function AdminWorkQueuePage() {
       actionLabel: 'Öppna kundkort',
     })
   }
-
-  const [blockers, infoRequests, gridOwnerRequests, facilityRequests, operationTasks, switchRequests] = await Promise.all([
-    safeRows<Record<string, unknown>>(
-      supabase,
-      'customer_blockers',
-      companyId,
-      'id, company_id, customer_id, blocker_type, severity, status, title, description, created_at',
-      [{ column: 'status', op: 'in', value: ['open', 'pending_review', 'action_required'] }],
-      customersById,
-      80,
-    ),
-    safeRows<Record<string, unknown>>(
-      supabase,
-      'customer_info_requests',
-      companyId,
-      `id, company_id, customer_id, operation_id, request_type, target_party_type, target_party_name, status, ediel_message_id, created_at${isPlatformAdmin ? ', blocker_reason, notes' : ''}`,
-      [{ column: 'status', op: 'or', value: OPERATION_NON_TERMINAL_STATUS_FILTER }],
-      customersById,
-      80,
-    ),
-    safeRows<Record<string, unknown>>(
-      supabase,
-      'grid_owner_data_requests',
-      companyId,
-      `id, company_id, customer_id, operation_id, request_scope, status, created_at${isPlatformAdmin ? ', failure_reason, notes' : ''}`,
-      [{ column: 'status', op: 'in', value: ['pending', 'sent', 'failed'] }],
-      customersById,
-      50,
-    ),
-    safeRows<Record<string, unknown>>(
-      supabase,
-      'grid_owner_information_requests',
-      companyId,
-      `id, company_id, customer_id, customer_site_id, operation_id, request_type, status, dispatch_status, dispatch_error_code, channel, outbound_request_id, ediel_message_id, created_at, updated_at`,
-      [{ column: 'status', op: 'or', value: OPERATION_NON_TERMINAL_STATUS_FILTER }],
-      customersById,
-      80,
-    ),
-    safeRows<Record<string, unknown>>(
-      supabase,
-      'customer_operation_tasks',
-      companyId,
-      'id, company_id, customer_id, task_type, status, priority, title, description, created_at, due_at',
-      [{ column: 'status', op: 'or', value: `status.in.(${WORK_QUEUE_TASK_STATUSES.join(',')}),and(task_type.eq.${SUPPLY_END_TASK_TYPE},status.in.(${ACTIVE_SUPPLY_END_TASK_STATUSES.join(',')}))` }],
-      customersById,
-      80,
-    ),
-    safeRows<Record<string, unknown>>(
-      supabase,
-      'supplier_switch_requests',
-      companyId,
-      'id, company_id, customer_id, operation_id, status, request_type, created_at',
-      [{ column: 'status', op: 'in', value: ['draft', 'ready', 'queued', 'submitted', 'accepted', 'pending', 'open'] }],
-      customersById,
-      50,
-    ),
-  ].map(promise => readRows(() => promise, 'WORK_QUEUE_DETAILS_UNAVAILABLE')))
-
 
   for (const row of blockers) {
     const customer = customersById.get(String(row.customer_id ?? ''))
@@ -688,11 +642,10 @@ export default async function AdminWorkQueuePage() {
   if (companyId && candidateTasks.length > 0) {
     const ids = [...new Set(candidateTasks.map((item) => item.id))]
     await readRows(async () => {
-      const { data, error } = await supabase.from('gridex_ediel_ack_deadline_task_context_v1')
+      const data = await readByIds<unknown>(ids, chunk => supabase.from('gridex_ediel_ack_deadline_task_context_v1')
         .select('id, customer_id, request_id, answered')
         .eq('company_id', companyId)
-        .in('id', ids)
-      if (error) throw error
+        .in('id', chunk))
       for (const row of operationRows<{ id: string; customer_id: string; request_id: string; answered: boolean }>(data)) {
         if (!ids.includes(row.id) || typeof row.request_id !== 'string' || typeof row.answered !== 'boolean') {
           throw new InvalidReadModelResponseError()
@@ -719,11 +672,10 @@ export default async function AdminWorkQueuePage() {
     context.permissions, getAdminPageRequirement('operations.grid_owner_request_detail'))
   if (companyId && canOpenMeterRequest && taskIds.length > 0) {
     const links = await readRows(async () => {
-      const { data, error } = await supabase.from('gridex_operator_meter_request_links_v1')
-        .select('id, customer_id, request_id').eq('source', 'operation_task')
-        .eq('company_id', companyId).in('id', taskIds)
-      if (error) throw error
-      return operationRows<{ id: string; customer_id: string; request_id: string }>(data)
+      return operationRows<{ id: string; customer_id: string; request_id: string }>(
+        await readByIds(taskIds, chunk => supabase.from('gridex_operator_meter_request_links_v1')
+          .select('id, customer_id, request_id').eq('source', 'operation_task')
+          .eq('company_id', companyId).in('id', chunk)))
     }, 'WORK_QUEUE_METER_REQUEST_LINKS_UNAVAILABLE')
     const byTaskId = new Map(links.map((row) => [row.id, row]))
     for (const item of currentItems) {
@@ -785,12 +737,7 @@ export default async function AdminWorkQueuePage() {
     return new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime()
   })
 
-  const visibleCustomerCount = new Set([
-    ...dbQueueRows.map((row) => row.customerId),
-    ...operationEventRows.map((row) => row.customer_id),
-    ...operationJobRows.map((row) => row.customer_id),
-    ...activeCustomers.map((customer) => customer.id),
-  ].filter(Boolean)).size
+  const visibleCustomerCount = visibleCustomers?.count ?? 0
   const queueRead: ReadResult<QueueItem[]> = readFailures.length === 0
     ? {
       kind: 'ready', data: sortedItems, coverage: 'complete',
@@ -803,6 +750,9 @@ export default async function AdminWorkQueuePage() {
       }
       : readFailures[0]
   const countsKnown = queueRead.kind === 'ready'
+  const pageCount = Math.max(1, Math.ceil(sortedItems.length / ROWS_PER_PAGE))
+  const page = Number.isSafeInteger(requestedPage) ? Math.min(Math.max(requestedPage, 1), pageCount) : 1
+  const pageItems = sortedItems.slice((page - 1) * ROWS_PER_PAGE, page * ROWS_PER_PAGE)
   const staleHint = dbQueueRows.length > 0
     ? `Arbetskön visar endast åtgärder som behöver en handläggare. Pågående och klara steg finns under Händelser.`
     : visibleCustomerCount === 0
@@ -897,7 +847,7 @@ export default async function AdminWorkQueuePage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
-                  {sortedItems.map((item) => (
+                  {pageItems.map((item) => (
                     <tr key={`${item.automationSource ?? item.source}-${item.id}`} className="hover:bg-slate-50">
                       <td className="px-4 py-3">
                         <div className="font-bold text-slate-950">{item.customerLabel}</div>
@@ -933,6 +883,13 @@ export default async function AdminWorkQueuePage() {
                   ))}
                 </tbody>
               </table>
+              {pageCount > 1 ? (
+                <nav aria-label="Sidor i arbetskön" className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-sm">
+                  {page > 1 ? <Link href={`/admin/work-queue?sida=${page - 1}`} className="font-semibold text-emerald-800 underline">Föregående</Link> : <span />}
+                  <span>Sida {page} av {pageCount}</span>
+                  {page < pageCount ? <Link href={`/admin/work-queue?sida=${page + 1}`} className="font-semibold text-emerald-800 underline">Nästa</Link> : <span />}
+                </nav>
+              ) : null}
             </div>
           )}
         </section>

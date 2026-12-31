@@ -109,7 +109,35 @@ function readHealthResult(result: { data: unknown; error: unknown }, version: Op
   throw result.error
 }
 
+// Databasens version av hälsan räknar inte de här köerna. Ett läsfel får aldrig se friskt ut.
+async function uncertainWebhooks(): Promise<OpsHealthRow> {
+  const check_key = 'queue:webhook_delivery_uncertain'
+  const { count, error } = await supabaseService
+    .from('webhook_deliveries')
+    .select('id', { count: 'exact', head: true })
+    .eq('status', 'delivery_uncertain')
+  if (error || count === null) return { check_key, status: 'blocking', issue_count: 1, details: { reason: 'read_failed' } }
+  return { check_key, status: count > 0 ? 'warning' : 'ok', issue_count: count }
+}
+
+async function overdueInboundReviews(): Promise<OpsHealthRow> {
+  const check_key = 'queue:inbound_manual_review_overdue'
+  const { count, error } = await supabaseService
+    .from('inbound_processing_jobs')
+    .select('id', { count: 'exact', head: true })
+    .eq('status', 'manual_review')
+    .is('review_resolved_at', null)
+    .lt('review_sla_due_at', new Date().toISOString())
+  if (error || count === null) return { check_key, status: 'blocking', issue_count: 1, details: { reason: 'read_failed' } }
+  return { check_key, status: count > 0 ? 'warning' : 'ok', issue_count: count }
+}
+
 export async function getOpsHealth(): Promise<OpsHealthSnapshot> {
+  const [snapshot, ...queues] = await Promise.all([databaseHealth(), overdueInboundReviews(), uncertainWebhooks()])
+  return { ...snapshot, rows: [...snapshot.rows, ...queues] }
+}
+
+async function databaseHealth(): Promise<OpsHealthSnapshot> {
   // Only an absent RPC permits diagnostics from an older version during rollout.
   const v5 = readHealthResult(await supabaseService.rpc('gridex_ops_health_checks_v5'), 'v5')
   if (v5) return v5

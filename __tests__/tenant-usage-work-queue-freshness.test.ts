@@ -46,6 +46,8 @@ vi.mock('@/lib/supabase/service', async () => {
           try {
             await io.gate?.(request)
             if (io.failures[request.table]) return new Response(JSON.stringify(io.failures[request.table]), { status: 500 })
+            // Provet gäller läsningen bolag för bolag. Den samlade räkningen prövas i platform-company-counts-sql.
+            if (request.table === 'gridex_platform_company_counts_v1') return new Response(JSON.stringify({ code: 'PGRST202', message: 'function not found' }), { status: 404, headers: { 'content-type': 'application/json' } })
             if (request.table === 'gridex_customer_portfolio_active_counts') {
               const { p_company_ids: companyIds } = JSON.parse(String(init?.body)) as { p_company_ids: string[] }
               const rows = companyIds.map(companyId => ({
@@ -60,7 +62,7 @@ vi.mock('@/lib/supabase/service', async () => {
             }
             let rows = [...(io.tables[request.table] ?? [])]
             for (const [field, value] of url.searchParams) {
-              if (['select', 'order', 'limit'].includes(field)) continue
+              if (['select', 'order', 'limit', 'offset'].includes(field)) continue
               const dot = value.indexOf('.')
               const operator = value.slice(0, dot)
               const argument = value.slice(dot + 1)
@@ -86,7 +88,8 @@ vi.mock('@/lib/supabase/service', async () => {
               })
             }
             const limit = url.searchParams.get('limit')
-            if (limit) rows = rows.slice(0, Number(limit))
+            const offset = Number(url.searchParams.get('offset') ?? 0)
+            if (limit) rows = rows.slice(offset, offset + Number(limit))
             return new Response(JSON.stringify(rows), { headers: { 'content-type': 'application/json' } })
           } finally { io.inFlight-- }
         },
@@ -168,7 +171,7 @@ describe('fresh platform operations with warm tenant statistics', () => {
     expect(await freshRows()).toMatchObject([{ companyId: companyA, customerBlockers: 0, waitingInfoRequests: 0, blockedBillingRows: 0 }])
     const counts = io.requests.filter(request => request.method === 'HEAD')
     expect(counts.map(request => request.table).sort()).toEqual(['billing_export_run_items', 'customer_blockers', 'customer_info_requests'])
-    expect(io.requests.some(request => request.table.startsWith('gridex_'))).toBe(false)
+    expect(io.requests.some(request => request.table.startsWith('gridex_customer_portfolio'))).toBe(false)
   })
   it('reuses the identical authorization scope count once but preserves both statistical fields and supplied-customer definition', async () => {
     io.tables.companies.push(company(companyB))
@@ -248,9 +251,9 @@ describe('operational unavailability and bounded company inventory', () => {
     io.tables.companies = [company(companyA, null)]
     expect(await freshRows()).toMatchObject([{ companyName: 'Bolag utan namn' }])
   })
-  it('keeps the existing 250-company discovery bound without claiming all-company completeness', async () => {
+  it('reads every company, also beyond the former bound of 250', async () => {
     io.tables.companies = Array.from({ length: 251 }, (_, i) => company('00000000-0000-4000-8000-' + String(i).padStart(12, '0')))
-    expect(await freshRows()).toHaveLength(250)
+    expect(await freshRows()).toHaveLength(251)
   })
   it('limits simultaneous per-company reads while processing more than one company batch', async () => {
     io.tables.companies = Array.from({ length: 11 }, (_, i) => company('00000000-0000-4000-8000-' + String(i).padStart(12, '0')))

@@ -27,7 +27,7 @@ function VerificationBadge({ status }: { status?: string | null }) {
   const normalized = status ?? "needs_review";
   const labels: Record<string, string> = {
     verified: "Verifierad",
-    needs_route: "Saknar route",
+    needs_route: "Kopplingen saknas",
     needs_certificate: "Saknar certifikat",
     needs_ediel_id: "Saknar EDIEL-id",
     needs_subaddress: "Saknar subadress",
@@ -130,7 +130,7 @@ export default function GridOwnersTable({ gridOwners }: GridOwnersTableProps) {
       <div className="border-b border-slate-200 px-6 py-4 ">
         <h2 className="text-lg font-semibold text-slate-900 ">Registrerade nätägare</h2>
         <p className="mt-1 text-sm text-slate-600">
-          Tabellen visar om aktören kan användas i elhandelns kundintag, PRODAT, UTILTS och leverantörsbyte. Gas, test och rena systemaktörer visas som exkluderade och blockerar inte elflödet.
+          Tabellen visar om aktören kan användas i elhandelns kundintag, mätvärden och leverantörsbyte. Gas, test och rena systemaktörer visas som exkluderade och blockerar inte elflödet.
         </p>
       </div>
 
@@ -140,9 +140,9 @@ export default function GridOwnersTable({ gridOwners }: GridOwnersTableProps) {
             <tr className="text-left text-slate-700 ">
               <th className="px-6 py-3 font-medium">Namn</th>
               <th className="px-6 py-3 font-medium">EDIEL/org</th>
-              <th className="px-6 py-3 font-medium">Route och subadress</th>
+              <th className="px-6 py-3 font-medium">Koppling och adress</th>
               <th className="px-6 py-3 font-medium">Certifikat</th>
-              <th className="px-6 py-3 font-medium">Readiness</th>
+              <th className="px-6 py-3 font-medium">Beredskap</th>
               <th className="px-6 py-3 font-medium">Verifiering</th>
               <th className="px-6 py-3 font-medium">Status</th>
               <th className="px-6 py-3 font-medium text-right">Åtgärd</th>
@@ -167,10 +167,10 @@ export default function GridOwnersTable({ gridOwners }: GridOwnersTableProps) {
                   <div className="mt-1 text-xs text-slate-600">{owner.org_number ?? "Org.nr saknas"}</div>
                 </td>
                 <td className="px-6 py-4">
-                  <div>{owner.route_status === "verified" ? "Verifierad route" : "Route behöver kontroll"}</div>
-                  <div className="mt-1 text-xs text-slate-600">PRODAT {owner.prodat_route_count ?? 0} • UTILTS {owner.utilts_route_count ?? 0}</div>
-                  <SubaddressLine label="PRODAT" value={owner.default_prodat_subaddress} status={owner.prodat_subaddress_status} source={owner.prodat_subaddress_source} />
-                  <SubaddressLine label="UTILTS" value={owner.default_utilts_subaddress} status={owner.utilts_subaddress_status} source={owner.utilts_subaddress_source} />
+                  <div>{owner.route_status === "verified" ? "Kontrollerad koppling" : "Kopplingen behöver kontroll"}</div>
+                  <div className="mt-1 text-xs text-slate-600">Kund och byte {owner.prodat_route_count ?? 0} • Mätvärden {owner.utilts_route_count ?? 0}</div>
+                  <SubaddressLine label="Kund och byte" value={owner.default_prodat_subaddress} status={owner.prodat_subaddress_status} source={owner.prodat_subaddress_source} />
+                  <SubaddressLine label="Mätvärden" value={owner.default_utilts_subaddress} status={owner.utilts_subaddress_status} source={owner.utilts_subaddress_source} />
                   {(owner.prodat_route_count ?? 0) > 0 && owner.prodat_subaddress_status === "missing" ? <EmptySubaddressAction owner={owner} family="PRODAT" /> : null}
                   {(owner.utilts_route_count ?? 0) > 0 && owner.utilts_subaddress_status === "missing" ? <EmptySubaddressAction owner={owner} family="UTILTS" /> : null}
                 </td>
@@ -184,8 +184,8 @@ export default function GridOwnersTable({ gridOwners }: GridOwnersTableProps) {
                 </td>
                 <td className="px-6 py-4">
                   <div className="flex max-w-[220px] flex-wrap gap-1.5">
-                    <ReadinessPill ready={owner.can_use_for_prodat} label="PRODAT" />
-                    <ReadinessPill ready={owner.can_use_for_utilts} label="UTILTS" />
+                    <ReadinessPill ready={owner.can_use_for_prodat} label="Kund och byte" />
+                    <ReadinessPill ready={owner.can_use_for_utilts} label="Mätvärden" />
                     <ReadinessPill ready={owner.can_start_supplier_switch} label="Leverantörsbyte" />
                   </div>
                   <div className="mt-2 text-xs text-slate-600">{owner.communication_email ?? owner.email ?? owner.phone ?? "Ingen kontaktinfo"}</div>

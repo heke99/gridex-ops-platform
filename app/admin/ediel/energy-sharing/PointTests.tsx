@@ -69,7 +69,7 @@ export function PointTests({ companyId, caseId, points, tests, today }: {
               <label>Rapportreferens<input className={field} name="reference" maxLength={256}/></label>
               <label>Besked enligt rapporten<input className={field} name="decision" maxLength={256}/></label>
               <label className="sm:col-span-2"><input type="checkbox" name="pointFunction" value={type === 'uttag' ? 'consumption' : 'production'}/>{' '}
-                Jag har kontrollerat att provet gäller {type === 'uttag' ? 'uttag' : 'inmatning'} vid denna punkt, mätåtkomst för DGI med S19 och 15 minuter, PRODAT {registeredAssociation('PRODAT','27-A')} och APERAK {registeredAssociation('APERAK','27-A')} (27.A).
+                Jag har kontrollerat att provet gäller {type === 'uttag' ? 'uttag' : 'inmatning'} vid denna punkt, åtkomst till mätvärden per kvart för energidelning och versionerna {registeredAssociation('PRODAT','27-A')} och {registeredAssociation('APERAK','27-A')}.
               </label>
             </fieldset>
             <button type="submit" className="rounded border px-3 py-1 sm:col-span-2">Spara provunderlag</button>

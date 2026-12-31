@@ -1,3 +1,4 @@
+import { formatSwedishTime } from "@/lib/time/swedishTime"
 import { canPresentAdminLink, canPresentCompanyOperationalAction } from '@/lib/admin/actionPresentation'
 import AdminActionsMenu from "@/components/admin/ui/AdminActionsMenu";
 import Link from "next/link";
@@ -33,10 +34,7 @@ function formatDate(value: string | null | undefined) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("sv-SE", {
-    dateStyle: "short",
-    timeStyle: "short",
-  }).format(date);
+  return formatSwedishTime(date, { dateStyle: "short", timeStyle: "short" });
 }
 
 const CONTROLLED_FACILITY_STATUSES = new Set([
@@ -221,8 +219,8 @@ function safeOperationalMessage(value: string | null | undefined, code?: string 
     case 'facility_data_invalid': return 'Kontrollera anläggnings-ID, mätpunkt och nätägarens svar.'
     case 'customer_information_mismatch': return 'Kontrollera kundens personnummer eller organisationsnummer.'
     case 'grid_owner_rejected_request': return 'Nätägaren avvisade begäran. Läs svaret och kontrollera nätområdet.'
-    case 'negative_aperak_received': return 'Begäran fick en negativ APERAK. Granska kvittensen och rätta underlaget.'
-    case 'z02_rejected': return 'Begäran avvisades i Z02. Kontrollera kundens anläggningsuppgifter.'
+    case 'negative_aperak_received': return 'Nätägaren nekade begäran. Läs orsaken och rätta uppgifterna.'
+    case 'z02_rejected': return 'Nätägaren nekade begäran. Kontrollera kundens anläggningsuppgifter.'
     case 'needs_customer_correction': return 'Be kunden komplettera uppgifterna i ansökan.'
     case 'needs_grid_owner_followup': return 'Följ upp begäran hos nätägaren innan du fortsätter.'
     case 'duplicate_facility_id': return 'Anläggningen finns redan. Kontrollera befintligt kundkort.'
@@ -497,7 +495,7 @@ function ReviewForm({ item, showTechnicalDetails, canWrite }: { item: WebsiteApp
                 "site.grid_owner_id",
               ]) ?? ""
             }
-            placeholder="Välj verifierad aktör eller klistra in verifierat UUID"
+            placeholder="Välj verifierad aktör eller klistra in aktörens id"
             className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900"
           />
         </label> : <input type="hidden" name="grid_owner_id" value={firstPayloadValue(payload, ["grid_owner_id", "network_owner_id", "site.grid_owner_id"]) ?? item.grid_owner_id ?? ""} />}

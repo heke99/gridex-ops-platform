@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import type { ContractOfferRow } from '@/lib/customer-contracts/types'
 
@@ -26,9 +27,7 @@ function customerTypeLabel(value: string | null): string {
 
 function formatDate(value: string | null): string {
  if (!value) return '—'
- return new Intl.DateTimeFormat('sv-SE', {
- dateStyle: 'medium',
- }).format(new Date(value))
+ return formatSwedishTime(value, { dateStyle: 'medium' })
 }
 
 function formatNumber(value: number | null | undefined): string {

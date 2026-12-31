@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import type { SwitchActivationByRequest } from '@/lib/operations/switchActivationPresentation'
 import type { SupplierSwitchActivationReadiness } from '@/lib/operations/supplierSwitchActivation'
 import type { OutboundRequestRow } from '@/lib/cis/types'
@@ -26,10 +27,7 @@ import type {
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) return '—'
 
-  return new Intl.DateTimeFormat('sv-SE', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(value))
+  return formatSwedishTime(value, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 export function statusTone(status: string | null | undefined): string {
@@ -174,11 +172,11 @@ export function nextActionLabel(params: {
   }
 
   if (!outboundRequest && ['queued', 'submitted', 'accepted'].includes(request.status)) {
-    return 'Utskick saknas. Kontrollera route-koppling eller förbered utskick manuellt.'
+    return 'Utskick saknas. Kontrollera kopplingen till nätägaren.'
   }
 
   if (outboundRequest?.channel_type === 'unresolved') {
-    return 'Route saknas. Gå till ej matchade meddelanden och koppla rätt route mot nätägaren.'
+    return 'Kopplingen till nätägaren saknas. Be Gridex att lägga till den.'
   }
 
   if (outboundRequest && ['queued', 'prepared'].includes(outboundRequest.status)) {

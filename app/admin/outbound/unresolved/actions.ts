@@ -29,13 +29,13 @@ function assertOutboundTenantAccess(params: {
   if (isPlatformAdminContext(params.access)) return
   const companyId = params.companyId ?? null
   if (!companyId) {
-    throw new Error('Outbound-raden saknar company_id och kan inte hanteras av tenant-användare.')
+    throw new Error('Utskicket saknar bolag. Kontakta Gridex.')
   }
 }
 
 function cannotResolveOutboundRoute(reason: string): Error {
   if (reason === 'stale') return new Error('Utskicket har ändrats. Ladda om sidan innan du försöker igen.')
-  if (reason === 'route_unavailable') return new Error('Vald route är inte tillgänglig för utskicket.')
+  if (reason === 'route_unavailable') return new Error('Den valda kopplingen kan inte användas för utskicket.')
   return new Error('Kontrollera utskickets transporthistorik innan du ändrar routen.')
 }
 

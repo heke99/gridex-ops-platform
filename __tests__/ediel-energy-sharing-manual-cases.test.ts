@@ -218,7 +218,7 @@ describe('koppling av tjänsteuppdrag', () => {
 
 it('aktiveringens text säger vad P26 och P27 öppnar, och att begäran kan sändas automatiskt', () => {
   const html = renderToStaticMarkup(createElement(SModeActivationForm))
-  expect(html).toMatch(/P26-bevis öppnar.*Z13V från den 1 januari till och med den 31 mars 2027.*sändas automatiskt på startdagen.*P27-bevis öppnar Z13S från den 1 april 2027/)
+  expect(html).toMatch(/P26-bevis öppnar.*från den 1 januari till och med den 31 mars 2027.*sändas automatiskt på startdagen.*P27-bevis öppnar begäran om energidelning från den 1 april 2027/)
   expect(html).not.toContain('öppnas tidigast 2027-04-01')
 })
 
