@@ -58,7 +58,10 @@ describe('svar som reglerna låser', () => {
     it('samma överföring hör till CONTRL och prövas inte här', async () => { earlier({ interchange: 'REF2' }); expect(await koder(message('Z06'))).toEqual([]) })
     it('det första togs aldrig emot (inget positivt CONTRL): inget', async () => { earlier(); state.tables.contrl = []; expect(await koder(message('Z06'))).toEqual([]) })
   })
-  it('oläsbart register: inget svar, ärendet finns kvar', async () => { state.fail = true; expect(await koder(message('Z06'))).toEqual([]) })
+  it.each(['Z06', 'Z10', 'Z14', 'Z04'])('%s och databasen svarar inte: behandlingen avbryts och görs om, inget tyst godkännande', async code => {
+    state.fail = true; await expect(koder(message(code))).rejects.toThrow('prodat_own_facts_unavailable')
+    state.fail = false; await expect(koder(message(code))).resolves.toBeDefined()
+  })
   it('testsystemet och testmiljöns spärrade original ändras inte', async () => {
     expect(await koder(message('Z06', { sender: '91100' }))).toEqual([])
     expect(await koder(message('Z06', {}, { validation_report: { inboundEnvironmentGate: { businessEffects: 'suppressed' } } }))).toEqual([])

@@ -16,12 +16,8 @@ const NEEDS_OWN_POINT = ['Z06', 'Z10']
 const PLAIN = /^[A-Za-z0-9 ./-]{3,35}$/
 type Group = ReturnType<typeof prodatRegisterGroups>['groups'][number]
 
-/** Går underlaget inte att läsa väljs inget svar här. Då gäller den vanliga vägen med ärende till handläggare. */
+/** Svarar inte databasen avbryts behandlingen, så att meddelandet prövas igen. Ett läsfel får aldrig bli ett godkännande. */
 export async function receivedOwnFactIssues(message: EdielMessageRow): Promise<SenderTransportIssue[]> {
-  try { return await assess(message) } catch { return [] }
-}
-
-async function assess(message: EdielMessageRow): Promise<SenderTransportIssue[]> {
   const raw = message.raw_payload, companyId = message.company_id, code = message.message_code
   if (!raw || !companyId || message.direction !== 'inbound' || message.message_family !== 'PRODAT'
     || isFromTestSystem(raw) || inboundBusinessEffectsSuppressed(message)) return []

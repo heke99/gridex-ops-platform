@@ -14,6 +14,8 @@ import {installProdatOwnSourceReadingFixture,resetProdatOwnSourceReadingSdk,prod
  type ProdatOwnSourceReadingSdk} from './helpers/prodatOwnSourceReadingFixture'
 
 const fixtureSdk=vi.hoisted(()=>({value:null as ProdatOwnSourceReadingSdk|null}))
+// Bolagets egna fakta (SIM-12) hör inte till det här provet. De prövas i ediel-prodat-sender-runtime.test.ts och ediel-prodat-received-own-facts.test.ts.
+vi.mock('@/lib/ediel/prodat/receivedOwnFacts',()=>({receivedOwnFactIssues:async()=>[]}))
 vi.mock('@/lib/supabase/service',async()=>{
  const {createProdatOwnSourceReadingSdk}=await import('./helpers/prodatOwnSourceReadingFixture')
  fixtureSdk.value=createProdatOwnSourceReadingSdk()

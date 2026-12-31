@@ -2,7 +2,7 @@ import {decideZ04DReferences} from '@/lib/ediel/prodat/receivedZ04DReferenceLook
 import type {EdielRulebookIssue} from '@/lib/ediel/rulebook/rulebook'
 import { receivedAreaAnswerIssues } from '@/lib/ediel/lastResort/receivedArea'
 import { receivedOwnFactIssues } from '@/lib/ediel/prodat/receivedOwnFacts'
-import { receivedSenderTransportIssues, type SenderTransportIssue } from '@/lib/ediel/prodat/receivedSenderTransport'
+import { receivedSenderTransportIssues, SENDER_TRANSPORT_UNDECIDED, type SenderTransportIssue } from '@/lib/ediel/prodat/receivedSenderTransport'
 type AreaIssues = Awaited<ReturnType<typeof receivedAreaAnswerIssues>>
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
 import {fetchReceivedZ02EndUserAddressContext,type ReceivedZ02EndUserAddressContext} from '@/lib/ediel/prodat/receivedZ02EndUserAddressContext'
@@ -926,9 +926,12 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
   const syntaxOk=validateEdifactSyntax({...message,status:'received',syntax_check_status:'not_checked',validation_report:{},failure_reason:null}).ok
   // ID-03: an agent in UNB needs a registered relation to the legal sender, whatever the message is about.
   if(receivedProdat&&syntaxOk)senderIssues=await receivedSenderTransportIssues(message)
+  // A known sender whose agent is not approved yet gets no answer and no effect until a person has decided (REV4-P-14).
+  const undecidedSender=senderIssues?.find(own=>own.code===SENDER_TRANSPORT_UNDECIDED)
+  if(undecidedSender)senderIssues=undefined
   // An unknown agent answers every object already. Otherwise only facts that lock one answer (SIM-12).
-  if(receivedProdat&&syntaxOk&&!senderIssues?.length)senderIssues=await receivedOwnFactIssues(message)
-  if(!(receivedProdat&&message.message_code==='Z02')&&syntaxOk){
+  if(receivedProdat&&syntaxOk&&!undecidedSender&&!senderIssues?.length)senderIssues=await receivedOwnFactIssues(message)
+  if(!(receivedProdat&&message.message_code==='Z02')&&syntaxOk&&!undecidedSender){
     // Resolve PM.13 only for the original inbound D notice. A failed read
     // must stop the assessment before an application response can be chosen.
     // A repeated assessment keeps the saved decision and never looks again.
@@ -962,6 +965,11 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
     ownSourceReadingContext,ownSourceReadingActorUserId,ownZ10SourceReadingContext,ownZ10SourceReadingActorUserId,
     receivedZ04HAddressContext:null as ReceivedZ04HAddressContext|null,receivedZ04HAddressActorUserId:receivedReportingActorUserId}
   let base=resolveCanonicalRuntimeDecisionCore(message,facts,options)
+  if(undecidedSender&&base.syntaxDecision==='accepted')
+    base=buildResult({canonical:base.canonical,policy:null,utiltsBusinessOutcome:null,syntaxDecision:'accepted',applicationDecision:'manual_review',
+      functionalDecision:'not_applicable',responsePlan:base.responsePlan.filter(plan=>plan.family==='CONTRL'),issues:[issue({layer:'application',severity:'error',code:undecidedSender.code,
+       title:undecidedSender.title,description:undecidedSender.description,source:'receivedSenderTransportIssues'})],sourceRules:base.sourceRules,
+      decisionTrace:[...base.decisionTrace,'Ombudet är inte godkänt för den juridiska avsändaren; inget svar och ingen affärsverkan före granskning.'],syntax:base.validationReport.syntax})
   // The policy above follows the first readable subtype. Without one subtype for the message there is no policy.
   if(base.policy&&base.syntaxDecision==='accepted'&&isStoredWithSubtypeProblem(message))
     base=buildResult({canonical:base.canonical,policy:null,utiltsBusinessOutcome:null,syntaxDecision:'accepted',applicationDecision:'manual_review',
