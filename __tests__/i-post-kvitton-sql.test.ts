@@ -143,6 +143,20 @@ describe('bolagsgräns och händelser', () => {
     expect(await breaches()).toContain('manual_mail_model_runs is not classified')
     await db.exec('rollback')
   })
+  it('spärren hittar brevet med primärnyckeln i stället för att läsa hela tabellen, och ett ogiltigt id nekas som förut', async () => {
+    const scans = async () => (await rows<{ seq: number; idx: number }>(`select seq_scan::int as seq, idx_scan::int as idx from pg_stat_xact_all_tables where relid = 'public.manual_inbound_messages'::regclass`))[0]
+    const add = (source: string) => rows(`insert into public.inbound_operation_events(source_transport, source_id, tenant_resolution_status, evidence, idempotency_key)
+      values ('email', $1, 'unmatched', $2, 'plan:' || $1)`, [source, JSON.stringify({ source_fingerprint: FINGER })])
+    await db.exec('begin; set local enable_seqscan = off')
+    try {
+      const before = await scans()
+      await add(brev)
+      const after = await scans()
+      expect(after.seq - before.seq).toBe(0)
+      expect(after.idx - before.idx).toBeGreaterThan(0)
+    } finally { await db.exec('rollback') }
+    await expect(add('inte-ett-id')).rejects.toMatchObject({ code: '22P02' })
+  })
   it('en händelse från ett underlag som raden inte längre har nekas, och det aktuella går igenom', async () => {
     const event = (source: string | null) => asRole('service_role', `insert into public.inbound_operation_events(source_transport, source_id, tenant_resolution_status, evidence, idempotency_key)
       values ('email', $1, 'unmatched', $2, 'email:' || $1) on conflict (idempotency_key) do update set evidence = excluded.evidence`, [brev, JSON.stringify(source ? { source_fingerprint: source } : {})])
