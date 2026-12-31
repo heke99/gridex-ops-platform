@@ -71,6 +71,7 @@ import { listCustomerPortalAccountsByCustomerId, listCustomerPortalClaimsByCusto
 import { getCustomerAnalytics } from "@/lib/analytics/db"
 import { formatMwh } from "@/lib/analytics/utils"
 import CustomerCases from "@/components/admin/cases/CustomerCases"
+import CustomerMeteringDays from "@/components/admin/cases/CustomerMeteringDays"
 import { getCustomerCommunicationLogs, type CommunicationLog } from "@/lib/email/communicationLogs"
 import { listBillingPartnerCustomersForCustomer, listWebsiteApplicationsForCustomer, type BillingPartnerCustomerSummary, type WebsiteApplicationAdminRow } from "@/lib/admin/websiteIntegrationOps"
 
@@ -1404,7 +1405,8 @@ export async function CustomerAdminDetailPage({
 
       {activeTab === "cases" ? (
         <SectionAnchor id="cases" title="Ärenden" description="Det som pågår för kunden och det som är löst.">
-          <CustomerCases companyId={customerCompanyId} customerId={id} customerNumber={customer.customer_number ?? null}
+          {canReadMetering ? <CustomerMeteringDays companyId={customerCompanyId} customerId={id} /> : null}
+          <CustomerCases companyId={customerCompanyId} customerId={id}
             actorUserId={access.userId} isPlatformAdmin={isPlatformAdmin} permissions={access.permissions} />
         </SectionAnchor>
       ) : null}

@@ -29,10 +29,10 @@ export default async function CasesPage({ searchParams }: { searchParams?: Promi
   const address = readCaseAddress((await searchParams) ?? {})
   // Bolaget i adressen gäller bara superadmin. Bolagets personal läser alltid sitt eget bolag.
   if (!isPlatformAdmin) address.companyId = null
-  const { companyId: chosenCompany, page, ...filter } = address
+  const { companyId: chosenCompany, customerId, page, ...filter } = address
   const [result, companies] = await Promise.all([
     readResult(() => readCaseOverview({
-      scope: { companyId: isPlatformAdmin ? chosenCompany : tenant.companyId, customerId: null, actorUserId: context.userId, isPlatformAdmin, permissions: context.permissions },
+      scope: { companyId: isPlatformAdmin ? chosenCompany : tenant.companyId, customerId, actorUserId: context.userId, isPlatformAdmin, permissions: context.permissions },
       filter, page,
     }), { definitionVersion: 'case_overview_v1', errorCode: 'CASE_OVERVIEW_UNAVAILABLE' }),
     isPlatformAdmin ? listPlatformCompanies() : [],
@@ -40,7 +40,7 @@ export default async function CasesPage({ searchParams }: { searchParams?: Promi
   const list = result.kind === 'unavailable' ? null : result.data
   const link = { permissions: context.permissions, isPlatformAdmin }
   const views = [...WORK_VIEWS.filter(view => canOpenAdminHref(link, view.href)), ...(isPlatformAdmin ? [{ href: '/admin/platform/work-queue', label: 'Att göra per bolag' }] : [])]
-  const filtered = Boolean(filter.type || filter.search || filter.gridOwnerId || filter.from || filter.to || address.companyId)
+  const filtered = Boolean(filter.type || filter.search || filter.gridOwnerId || filter.from || filter.to || address.companyId || customerId)
 
   return (
     <div className="space-y-6">
@@ -50,13 +50,19 @@ export default async function CasesPage({ searchParams }: { searchParams?: Promi
           {CASE_TABS.map(tab => (
             <Link key={tab.id} href={caseAddressHref(PATH, address, { tab: tab.id })} aria-current={tab.id === filter.tab ? 'page' : undefined}
               className={`inline-flex min-h-11 items-center rounded-xl border px-4 text-sm font-semibold ${tab.id === filter.tab ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}`}>
-              {tab.label}{list ? ` (${list.counts[tab.id]})` : ''}
+              {tab.label}{list && list.counts[tab.id] !== null ? ` (${list.counts[tab.id]})` : ''}
             </Link>
           ))}
         </nav>
 
         <form method="get" action={PATH} aria-label="Filtrera ärenden" className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-4">
           {filter.tab !== 'atgard' ? <input type="hidden" name="flik" value={filter.tab} /> : null}
+          {customerId ? (
+            <p className="text-sm text-slate-800 sm:col-span-2 lg:col-span-4">
+              <input type="hidden" name="kund" value={customerId} />
+              Visar bara {list?.items[0]?.customerName ?? 'en vald kund'}. <Link href={caseAddressHref(PATH, address, { customerId: null })} className="font-semibold text-emerald-800 underline">Visa alla kunder</Link>
+            </p>
+          ) : null}
           <label className="text-sm font-medium text-slate-800">Typ
             <select name="typ" defaultValue={filter.type ?? ''} className={field}>
               <option value="">Alla typer</option>
@@ -107,6 +113,9 @@ export default async function CasesPage({ searchParams }: { searchParams?: Promi
           </>
         ) : <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-800">Ärendena kunde inte läsas. Ladda om sidan om en stund.</p>}
 
+        <p className="text-sm text-slate-600">
+          Visas inte här: automatiska steg som gått bra, ärenden för borttagna kunder{isPlatformAdmin ? ' och utskick som väntar på att skickas' : ', utskick som väntar på att skickas och inkommande meddelanden som Gridex granskar'}.
+        </p>
         {views.length > 0 ? (
           <nav aria-label="Fler arbetsvyer" className="flex flex-wrap items-center gap-3 text-sm">
             <span className="font-medium text-slate-700">Fler arbetsvyer:</span>

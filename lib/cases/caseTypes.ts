@@ -39,14 +39,19 @@ export type CaseItem = {
   tab: CaseTab
   type: CaseType
   title: string
-  companyId: string
+  /** null bara för ett inkommande meddelande som inte är kopplat till något bolag än. Ses bara av superadmin. */
+  companyId: string | null
   companyName: string | null
   customerId: string | null
   customerName: string | null
   customerNumber: string | null
+  /** Kunden är arkiverad, men ärendet är inte klart. */
+  customerArchived: boolean
   gridOwnerName: string | null
   status: string
   step: string
+  /** Varför det blev så, i klartext. */
+  reason: string | null
   who: CaseActor
   dueAt: string | null
   updatedAt: string | null
@@ -60,7 +65,8 @@ export type CaseItem = {
 
 export type CaseList = {
   items: CaseItem[]
-  counts: Record<CaseTab, number>
+  /** null när antalet inte kunde läsas. */
+  counts: Record<CaseTab, number | null>
   page: number
   pages: number
   gridOwners: Array<{ id: string; name: string }>

@@ -1114,7 +1114,7 @@
     "20270120679301_e66_sender_and_supply_time.sql": "f15b40f4f7e456ea081fc9e2bcc2b955baa5c5035f5b3f014037abe359f7e39e",
     "20270120679302_ediel_rule_edition_utilts_header.sql": "3c9a148d8f67e21385646dc51969a1d81095eb5ee5aa1459809e0de93032f045",
     "20270120679850_metering_mail_cases.sql": "61d2af0aec8ace0ff18ccc1b812a632aeb3697e26e28390d03db58131e3937ff",
-    "20270120679900_case_overview.sql": "7e5c19a42746a3788f5b0227025a1b44f4dbb236a9d3cd9c4e9ee815f8418114",
+    "20270120679900_case_overview.sql": "3788fb046179baee4736fcb3718fd95d239238ab01c0bb5d439586034aeeeb9c",
     "20270120679657_metering_months_rebuild.sql": "ece8f507a5819dcaaee54bea1d6d6791f78c417fc5c4a2fa7e2431de611cf88f",
     "20270120679658_metering_request_sending.sql": "63105a994c59eae89e4000a296ac2c9ad55c98a582e9ead99b65d864ead3e92c",
     "20270120679659_spot_import_alarm.sql": "eec164da632569671d3cf8b27424450487b7c4298357582d0f45a5fdfebc4769",
@@ -1129,6 +1129,8 @@
     "20270120679363_brp_loss_restored_receipt_journaled_late.sql": "9a9639c12142bf622bae313403344561db1b112c07c4510e6b9fcb6e58dc0eb2",
     "20270120679364_prodat_sender_kind_and_closed_permission.sql": "9f7da40f0b32ebf702f9d4e2ae15f46970d03d1b58b6c805ec48852bac368351",
     "20270120679365_prodat_sender_transport_reader.sql": "45ffa3ea24608549bd341e954a85dd6d9d19c62f58e176e93a2ae6d42d50606c",
-    "20270120679380_ediel_prodat_lock_order.sql": "7b8fd7b80376adefecd89676fa78632c00927a5b45906406d15d15e0807e9e76"
+    "20270120679380_ediel_prodat_lock_order.sql": "7b8fd7b80376adefecd89676fa78632c00927a5b45906406d15d15e0807e9e76",
+    "20270120679901_case_read_policies_once_per_query.sql": "a6e4f27dddad55a2fa77f1cd6881d2267c39de727c9601c48c1b2a47cbbaa8c2",
+    "20270120679902_customer_metering_days.sql": "17183ffd0d23a8fc89a06c02a1dbeda4b25e8f8611e4b923617ca22be74e81a9"
   }
 }
