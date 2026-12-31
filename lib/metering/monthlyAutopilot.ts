@@ -224,12 +224,13 @@ export async function runMeteringMarketDataAutopilot(input: {
 
     if (missing) {
       const automationKey = `meter-values:${input.companyId}:${point.id}:${input.billingMonth}`
-      // Bolaget har inte slagit på automatisk utsändning. Personalen begär värdena själv.
-      if (!await (sendingEnabled ??= automaticMeteringRequestsEnabled(input.companyId))) {
+      // Interna utkast skickar aldrig något, även när bolaget har slagit på automatisk utsändning.
+      // Annars skickas bara när bolaget har slagit på den. Personalen begär värdena själv.
+      if (input.internalDrafts || !await (sendingEnabled ??= automaticMeteringRequestsEnabled(input.companyId))) {
         await createCustomerDataTask({
           companyId: input.companyId, customerId, customerSiteId: siteId, meteringPointId: point.id, actorUserId: input.actorUserId,
           taskType: 'contact_grid_owner', matchDescription: true, requirePersisted: true, priority: 'high',
-          description: `Begär mätvärden för ${input.billingMonth}. Värden saknas från nätägaren. Automatisk begäran är avstängd för bolaget.`,
+          description: `Begär mätvärden för ${input.billingMonth}. Värden saknas från nätägaren. ${input.internalDrafts ? 'Månadens interna utkast skickar ingen begäran.' : 'Automatisk begäran är avstängd för bolaget.'}`,
         })
         decisions.push({ meteringPointId: point.id, customerId, decision: 'REVIEW', issueCodes })
         return
