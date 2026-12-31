@@ -4,6 +4,10 @@
 
 Inga verkliga aktörsintyg eller godkännanden är ändrade och ingen startspärr är borttagen. Superadmin räcker ensam som beslutsfattare. Migreringarna 20270120679500 till 20270120679504 är inte körda mot någon fjärrdatabas. Schemafil och databastyper är inte uppdaterade; det görs i det ordinarie exportflödet.
 
+Före och efter: de nio provfiler som hör till certifikat, bevispaket, behörighet, testcentret och kopplingar gav 22 fel mot grenens startpunkt och inga fel efter rättningen. Siffror för databasproven står i tabellen. AGT-03, PROD-41, PROD-44, PROD-99, PROD-170 och PROD-221 har prov efter rättningen men ingen egen körning mot den gamla koden är sparad.
+
+Kvar för samordnaren: registrera de fem migreringarnas kontrollsummor i migration-history-manifest.json och kör den ordinarie schemaexporten.
+
 | Fall | Dom | Vad | Bevis |
 |---|---|---|---|
 | PROD-57 | RÄTTAD | Databasens testfall läses ur kodens lista och maskinbevis sparas även för systemtest och energitjänsteföretag. | ediel-test-case-register-sql.test.ts, ediel-r4456-actor-test-watch-sql.test.ts, ediel-tgt-run-evidence.test.ts |
