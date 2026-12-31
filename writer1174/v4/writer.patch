@@ -1,0 +1,96 @@
+--- original
++++ local
+@@ -1,4 +1,4 @@
+-CREATE FUNCTION public.ediel_open_verified_grid_owner_route_v1(p_company_id uuid, p_actor_user_id uuid, p_capability_fingerprint text, p_candidate jsonb, p_certificate_id uuid, p_certificate_fingerprint text, p_projection jsonb) RETURNS jsonb
++CREATE OR REPLACE FUNCTION public.ediel_open_verified_grid_owner_route_v1(p_company_id uuid, p_actor_user_id uuid, p_capability_fingerprint text, p_candidate jsonb, p_certificate_id uuid, p_certificate_fingerprint text, p_projection jsonb) RETURNS jsonb
+     LANGUAGE plpgsql SECURITY DEFINER
+     SET search_path TO 'pg_catalog'
+     AS $$
+@@ -11,6 +11,8 @@
+  v_meter boolean:=v_family='UTILTS';
+  v_scope text:=p_projection->>'scope'; v_ack text:=p_projection->>'ack'; v_app text:=p_projection->>'application';
+  v_meta jsonb; v_source jsonb; v_previous jsonb; v_mapping uuid; v_version integer; v_related text; v_name text; v_owner_name text;
++ v_split boolean:=p_candidate ?| ARRAY['siblingZ01','siblingDGI'];
++ v_switch jsonb; v_locked integer;
+  held constant jsonb:='{"status":"held"}';
+ BEGIN
+  IF NOT v_live AND (p_company_id IS NULL OR gridex_ediel_readiness.actor_is_super_admin_v1(p_actor_user_id) IS NOT TRUE)
+@@ -32,6 +34,13 @@
+      AND (v_code IS NULL OR v_code IN ('Z13','Z18'))
+    WHEN 'supplier' THEN v_scope IN ('supplier_switch','customer_masterdata') AND v_app='23-DDQ-PRODAT'
+    END) IS NOT TRUE THEN RETURN held; END IF;
++ IF v_split AND (v_live AND v_family='PRODAT' AND p_candidate->>'role'='supplier'
++   AND v_profile IS NULL AND p_candidate->>'code'='Z03' AND v_code='Z03'
++   AND p_candidate->'codes' ?& ARRAY['Z01','Z03']
++   AND jsonb_typeof(p_candidate->'siblingZ01')='object' AND jsonb_typeof(p_candidate->'siblingDGI')='object'
++   AND p_candidate->'application'='null'::jsonb AND v_app='23-DDQ-PRODAT'
++   AND p_candidate->'materialized'='false'::jsonb AND p_candidate->'version'='null'::jsonb) IS NOT TRUE
++ THEN RETURN held; END IF;
+  v_source:=gridex_registry_import.route_source_v1(v_registry);
+  -- Lås även möjligheten att lägga till en ny spärr eller lokal dubblett
+  -- mellan sista kontrollen och skrivningen, i registerimportens låsordning.
+@@ -62,6 +71,17 @@
+    AND c.id IN (SELECT * FROM gridex_certificate_trust.valid_recipient_certificates_v1(p_company_id,'production',v_receiver))
+    AND gridex_certificate_trust.certificate_fingerprint_v1(c)=lower(replace(p_certificate_fingerprint,':',''))
+    AND gridex_ediel_readiness.certificate_is_fetched_v1(c)
++   AND (NOT v_split OR (
++    c.owner_ediel_id=v_receiver
++    AND NOT EXISTS(SELECT FROM unnest(ARRAY[c.owner_subaddress,c.metadata->>'owner_subaddress',c.metadata->>'ownerSubaddress']) sub
++      WHERE nullif(btrim(sub),'') IS NOT NULL AND upper(btrim(sub)) IS DISTINCT FROM upper(v_sub))
++    AND NOT EXISTS(SELECT FROM unnest(ARRAY[c.message_family,c.metadata->>'messageFamily',c.metadata->>'message_family']) fam
++      WHERE nullif(btrim(fam),'') IS NOT NULL AND upper(btrim(fam))<>'PRODAT')
++    AND NOT EXISTS(SELECT FROM unnest(ARRAY[c.message_type,c.metadata->>'messageType',c.metadata->>'message_type']) typ
++      WHERE nullif(btrim(typ),'') IS NOT NULL AND upper(btrim(typ)) NOT IN ('PRODAT','Z03'))
++    AND NOT EXISTS(SELECT FROM unnest(ARRAY[c.metadata->>'businessCode',c.metadata->>'business_code']) restrict_code
++      WHERE nullif(btrim(restrict_code),'') IS NOT NULL AND upper(btrim(restrict_code)) NOT IN ('*','Z03'))
++   ))
+    FOR SHARE;
+   IF NOT FOUND THEN RETURN held; END IF;
+ 
+@@ -75,8 +95,15 @@
+    JOIN public.company_market_party_routes m ON m.company_id=p.company_id AND m.route_profile_id=p.id
+    JOIN public.ediel_certificates c ON c.id=p.receiver_certificate_id
+    WHERE p.company_id=p_company_id AND p.environment='production' AND p.message_family='PRODAT'
+-    AND p.metadata->>'platform_actor_route_id'=v_registry::text AND p.actor_setting_id<>v_setting
++    AND p.metadata->>'platform_actor_route_id'=v_registry::text AND (p.actor_setting_id<>v_setting OR v_split)
++    AND (NOT v_split OR (
++     m.communication_route_id=cr.id AND m.platform_actor_route_id=v_registry AND m.market_party_id=v_actor AND m.active
++     AND jsonb_build_object('profile',p.id,'channel',cr.id,'mapping',m.id,'version',p.route_version)
++       =CASE WHEN st.id=v_setting THEN p_candidate->'siblingZ01' ELSE p_candidate->'siblingDGI' END
++    ))
+    ORDER BY p.id FOR SHARE OF p,st,cr,m,c;
++  GET DIAGNOSTICS v_locked=ROW_COUNT;
++  IF v_split AND v_locked<>2 THEN RETURN held; END IF;
+  END IF;
+  IF NOT EXISTS(SELECT FROM gridex_ediel_readiness.verified_grid_owner_targets_v1(p_company_id,p_actor_user_id,p_capability_fingerprint,v_registry) x
+    WHERE x=p_candidate) THEN RETURN held; END IF;
+@@ -88,6 +115,9 @@
+  v_meta:=jsonb_build_object('platform_actor_route_id',v_registry,'platform_market_actor_id',v_actor,'sender_settings_id',v_setting,
+    'materialized_from','platform_actor_routes','environment','production','message_code',v_code,'sourceSha256',v_source->>'sourceSha256',
+    'blank_subaddress_requires_review',false,'receiver_subaddress_status',CASE WHEN v_sub IS NULL THEN 'not_required_confirmed' ELSE 'known' END);
++ IF v_split THEN
++  v_meta:=v_meta||jsonb_build_object('siblingZ01',p_candidate->'siblingZ01','siblingDGI',p_candidate->'siblingDGI');
++ END IF;
+  IF NOT v_live OR p_candidate->>'prepared' IS NOT NULL THEN
+   v_meta:=v_meta||jsonb_build_object('senderProof',p_candidate->'senderProof','attestation',p_candidate->'attestation',
+     'receiverFingerprint',lower(replace(p_certificate_fingerprint,':','')),'owner',v_owner,'scope',v_scope,
+@@ -250,6 +280,19 @@
+   VALUES(p_company_id,p_actor_user_id,'ediel_route_profile',v_profile,CASE WHEN v_live THEN 'verified_grid_owner_route_opened' ELSE 'verified_grid_owner_route_prepared' END,
+     jsonb_build_object('platformActorRouteId',v_registry,'communicationRouteId',v_channel,'receiverCertificateId',p_certificate_id,'stateVersion',p_candidate->'stateVersion',
+       'mappingId',v_mapping,'preparedVersion',v_version,'relatedEvidence',v_related,'preparation',CASE WHEN NOT v_live THEN v_meta END));
++ -- A separate switch profile must pass the ordinary operational decision.
++ -- A late failure must roll back the channel, mapping, profile and audit row together.
++ IF v_split THEN
++  v_switch:=public.ediel_verified_grid_owner_switch_v1(p_company_id,v_owner);
++  IF (v_switch @> jsonb_build_object('companyId',p_company_id,'gridOwnerId',v_owner,'registryRouteId',v_registry,
++      'routeProfileId',v_profile,'communicationRouteId',v_channel,'applicationReference',v_app,'ackMode',v_ack,
++      'sourceSha256',v_source->>'sourceSha256','capabilityFingerprint',p_capability_fingerprint,
++      'routeReadiness',jsonb_build_object('message_code','Z03','environment','production','send_ready',true,
++        'company_market_party_route_id',v_mapping,'sender_settings_id',v_setting,'grid_owner_ediel_id',v_receiver,
++        'platform_market_actor_id',v_actor,'ediel_route_profile_id',v_profile,'communication_route_id',v_channel))
++   AND v_switch->>'capabilityFingerprint' IS NOT NULL AND v_switch->>'sourceSha256' IS NOT NULL) IS NOT TRUE
++   THEN RAISE EXCEPTION 'verified_route_state_changed' USING ERRCODE='GX084'; END IF;
++ END IF;
+  RETURN jsonb_build_object('status',CASE WHEN v_live THEN 'opened' ELSE 'prepared' END,'companyId',p_company_id,'routeProfileId',v_profile);
+ -- Återställ även huvudvägen när den nya kvittensen inte godkänns.
+ EXCEPTION WHEN SQLSTATE 'GX084' THEN RETURN held;

@@ -1,0 +1,145 @@
+--- a/lib/customer-contracts/receiptSwitchStart.ts
++++ b/lib/customer-contracts/receiptSwitchStart.ts
+@@ -2,7 +2,7 @@
+ import { createHash } from 'node:crypto'
+ import { strictIsoDate } from '@/lib/time/stockholm'
+ 
+-type SwitchStart = {mode: 'specific_date' | 'earliest_possible'; day: string; basis: string}
++type SwitchStart = {mode: 'specific_date' | 'earliest_possible'; day: string; basis: string; review: string}
+ 
+ // Bind the display to the current receipt. No new customer authorization.
+ // This is deliberately separate from the optional early delivery request.
+@@ -11,6 +11,9 @@
+   const fail = (): never => { throw new Error('signature_switch_date_unconfirmed') }
+   if (typeof row.switch_start !== 'object' || Array.isArray(row.switch_start)) return fail()
+   const s = row.switch_start as Record<string,unknown>
++  // The SQL digest also covers the exact documents, order, version IDs and source.
++  const review = s.review
++  if (typeof review !== 'string' || !/^[0-9a-f]{64}$/.test(review)) return fail()
+   const mode = s.mode
+   const day = strictIsoDate(row.starts_at)
+   if (s.source !== 'internal_offer_switch' || s.direction !== 'consumption' ||
+@@ -20,9 +23,9 @@
+   const scope = [row.company_id,row.customer_id,row.contract_id,row.request_id,row.pricing_snapshot_sha256]
+   if (!scope.every(v=>typeof v==='string' && v.trim()) ||
+       !/^[0-9a-f]{64}$/.test(String(row.pricing_snapshot_sha256))) return fail()
+-  const basis = createHash('sha256').update(JSON.stringify(['offer-switch-day/1',...scope,
++  const basis = createHash('sha256').update(JSON.stringify(['offer-switch-day/2',...scope,review,
+     s.source,mode,day,s.calculated,s.expected])).digest('hex')
+-  return {mode,day,basis}
++  return {mode,day,basis,review}
+ }
+ 
+ export function readSwitchStartBasis(form: FormData): string | undefined {
+--- a/lib/customer-contracts/onlineSigning.ts
++++ b/lib/customer-contracts/onlineSigning.ts
+@@ -1,3 +1,4 @@
++import { calculateEarliestSwitchStartDate } from '@/lib/operations/switchStartDate';
+ import { requireSignatureContact } from './signatureContact';
+ import { receiptSwitchStart } from "@/lib/customer-contracts/receiptSwitchStart";
+ import { confirmOrder, orderTerms, type OrderTerms } from "./productionReceiptTerms";
+@@ -819,6 +820,11 @@
+   if (!pending?.signed_at && pending?.switchStart?.basis !== input.switchStartBasis) {
+     throw new Error("signature_switch_date_unconfirmed");
+   }
++  if (pending.switchStart && calculateEarliestSwitchStartDate({
++    requestType: 'switch', requestedStartDate: pending.switchStart.day,
++  }).effectiveStartDate !== pending.switchStart.day) {
++    throw new Error("signature_switch_date_unconfirmed");
++  }
+   const confirmed = pending?.order_terms ? confirmOrder(pending.order_terms, input.orderConfirmation) : null;
+   if (pending?.order_terms && !confirmed) throw new Error("order_confirmation_invalid");
+   if (pending && !pending.signed_at) {
+@@ -840,9 +846,14 @@
+       p_poa_terms_version: input.powerOfAttorneyTermsVersion ?? null,
+   };
+   const method = input.requestedMeteringMethod;
+-  const { data, error } = confirmed
++  // An internal offer always takes v4. The server contributes the exact reviewed
++  // source only after the submitted display digest matched this receipt.
++  const order = pending.switchStart ? {
++    ...confirmed, switch_review: { review: pending.switchStart.review, early_version: earlyStart?.version ?? null },
++  } : confirmed;
++  const { data, error } = order
+     ? await supabaseService.rpc("gridex_finalize_customer_contract_signature_v4", {
+-        ...args, p_requested_method: method ?? null, p_order_confirmation: confirmed,
++        ...args, p_requested_method: method ?? null, p_order_confirmation: order,
+       })
+     : method === 'Z03' || method === 'Z04'
+     ? await supabaseService.rpc("gridex_finalize_customer_contract_signature_v3", { ...args, p_requested_method: method })
+--- a/__tests__/r4456-contract-early-start.test.ts
++++ b/__tests__/r4456-contract-early-start.test.ts
+@@ -27,9 +27,10 @@
+ vi.mock('@/lib/email/sendCompanyEmail', () => ({ sendCompanyEmail: vi.fn() }))
+ vi.mock('@/lib/email/emailOutbox', () => ({ sendContractSignatureEmailNow: vi.fn() }))
+ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
+-  rpc(name: string) {
++  rpc(name: string, args: Record<string, unknown>) {
+     if (name === 'gridex_get_customer_contract_signature_receipt_v1') return io.read()
+     if (name === 'gridex_finalize_customer_contract_signature_v2') return io.finalize()
++    if (name === 'gridex_finalize_customer_contract_signature_v4') return io.finalize(args)
+     throw new Error('unexpected port')
+   },
+ } }))
+@@ -155,7 +156,7 @@
+ 
+ const newStart = (specific:boolean, day='2031-02-01') => ({
+   ...pending('own'), starts_at:day,
+-  switch_start:{source:'internal_offer_switch',direction:'consumption',
++  switch_start:{review:'f'.repeat(64),source:'internal_offer_switch',direction:'consumption',
+     mode:specific?'specific_date':'earliest_possible',day,expected:day,calculated:specific?null:day},
+ })
+ function basis(html:string) {
+@@ -216,3 +217,52 @@
+  io.read.mockResolvedValue({data:pending('own')})
+  expect(await render()).not.toContain('switch_start_basis')
+ })
++
++it('binds the reviewed document and order to the first write and refuses a changed digest', async () => {
++  const row = newStart(true)
++  io.read.mockResolvedValue({ data: row })
++  const proof = basis(await render())
++  const changed = { ...row, switch_start: { ...row.switch_start, review: 'a'.repeat(64) } }
++  io.read.mockResolvedValue({ data: changed })
++  await submitStart([proof], '1')
++  expect(io.consent).not.toHaveBeenCalled()
++  expect(io.finalize).not.toHaveBeenCalled()
++  expect(io.save).not.toHaveBeenCalled()
++  await submitStart([basis(await render())], '1')
++  expect(io.finalize).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
++    p_order_confirmation: { switch_review: { review: 'a'.repeat(64), early_version: 1 } },
++  }))
++})
++
++it.each([null, 'b'.repeat(63), 'C'.repeat(64), 1])('rejects a missing or malformed source digest %s', async review => {
++  const row = newStart(true)
++  io.read.mockResolvedValue({ data: { ...row, switch_start: { ...row.switch_start, review } } })
++  expect(await render()).not.toContain('name="token"')
++  expect(io.finalize).not.toHaveBeenCalled()
++})
++
++it('preserves the independent payment requirement and leaves the early request unselected', async () => {
++  const row = { ...newStart(false), order_terms: { payment_obligation: {
++    version: 'payment_obligation_v1', text: 'Betalningsskyldighet', button: 'Beställ el med betalningsskyldighet',
++  } } }
++  io.read.mockResolvedValue({ data: row })
++  const proof = basis(await render())
++  await submitStart([proof])
++  expect(io.finalize).not.toHaveBeenCalled()
++  const payment = { accepted: true, version: 'payment_obligation_v1' }
++  await finalizeOnlineContractSignature({
++    token, switchStartBasis: proof, orderConfirmation: { payment_obligation: payment }, requestedMeteringMethod: 'Z03',
++  })
++  expect(io.finalize).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
++    p_order_confirmation: { payment_obligation: payment, switch_review: { review: 'f'.repeat(64), early_version: null } },
++    p_requested_method: 'Z03',
++  }))
++  expect(io.save).not.toHaveBeenCalled()
++})
++
++it('does not silently move a start that is no longer available', async () => {
++  io.read.mockResolvedValue({ data: newStart(false, '2020-01-02') })
++  await submitStart([basis(await render())])
++  expect(io.finalize).not.toHaveBeenCalled()
++  expect(io.consent).not.toHaveBeenCalled()
++})

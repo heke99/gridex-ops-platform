@@ -1,0 +1,51 @@
+--- a/lib/customer-contracts/onlineSigning.ts
++++ b/lib/customer-contracts/onlineSigning.ts
+@@ -1,3 +1,4 @@
++import { requireSignatureContact } from './signatureContact';
+ import { confirmOrder, orderTerms, type OrderTerms } from "./productionReceiptTerms";
+ import { getEarlyStartOffer, hasWithdrawalInformation, recordEarlyStartRequest } from "@/lib/customer-legal/earlyStartRequest";
+ import { getNewBusinessWait } from "./waitingNewBusiness";
+@@ -309,6 +310,7 @@
+   command?: { id: string; expectedRequestId: string | null };
+ }) {
+   await requireContractRecordsAvailable({ companyId: input.companyId, contractId: input.contractId });
++  const contact = await requireSignatureContact(input);
+   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
+     name: 'gridex_queue_customer_contract_signature_command_v1',
+     args: Record<string, unknown>,
+@@ -318,7 +320,7 @@
+     p_customer_id: input.customerId,
+     p_contract_id: input.contractId,
+     p_actor_user_id: input.actorUserId,
+-    p_recipient_email: input.recipientEmail.trim().toLowerCase(),
++    p_recipient_email: contact,
+     p_channel: input.channel ?? 'internal',
+     p_expires_in_hours: Math.min(Math.max(input.expiresInHours ?? 72, 1), 336),
+     p_command_id: input.command?.id ?? null,
+--- a/mail901/20270120679255_first_mail_gate.sql
++++ b/mail901/20270120679255_first_mail_gate.sql
+@@ -268,6 +268,9 @@
+      and not c.outbound_frozen and not (c.outbound_frozen_channels && array['*',p_channel])
+      and s.id and not s.globally_frozen and not (s.frozen_channels && array['*',p_channel]))
+  then return 'outbound_frozen'; end if;
++ if p_channel='customer_email' and m->>'email_type'='contract.signature_requested'
++    and gridex_first_mail.signature_contact_v1(p_company,(m->>'customer_id')::uuid,m->>'to_email') is not true
++ then return 'mail_delivery_unverified'; end if;
+  -- Customer consent does not authorize an invoice. A supplier is not the grid owner.
+  if m->>'email_type' in ('invoice_settled_by_production','production_specification') then return 'invoice_mail_approval_required'; end if;
+  if p_channel='manual_email' and m->'recipient_resolution'->>'resolution_mode' is distinct from 'real_grid_owner_contact'
+--- a/owner905/owner-mail-preview.sql
++++ b/owner905/owner-mail-preview.sql
+@@ -44,7 +44,12 @@
+    if v_purpose not in ('contract.signature_requested','contract.confirmation_sent')
+       or m->>'customer_id' is distinct from p_customer::text or p_site is not null or p_grid_owner is not null
+      then return null; end if;
++   if v_purpose='contract.signature_requested' then
++     if gridex_first_mail.signature_contact_v1(p_company,p_customer,m->>'to_email') is not true then return null; end if;
++     select c.normalized_email into v_address from public.customers c where c.id=p_customer and c.company_id=p_company for share nowait;
++   else
+    select c.email into v_address from public.customers c where c.id=p_customer and c.company_id=p_company for share nowait;
++   end if;
+    if m->>'communication_log_id' is not null then
+      perform 1 from public.communication_logs l where l.id::text=m->>'communication_log_id'
+        and l.company_id=p_company and l.customer_id=p_customer and l.recipient_email=v_address

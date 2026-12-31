@@ -1,0 +1,216 @@
+"""Local-only command. No source other than fake1003. Never connect to an existing cluster."""
+import os,sys,hashlib,subprocess as sp,socket,fcntl,tempfile,json,time,re,shutil,base64,datetime
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from collections import Counter
+assert os.getuid()!=0 and __debug__ and not any(k.startswith('PG') for k in os.environ)
+os.umask(0o077)
+area=Path(__file__).parent.resolve()
+j=area.parent
+assert area==Path('/workspace/gridex-kontroll/las337/commit1007')
+repo=Path('/tmp/gridex-maintenance870')
+pg=Path('/workspace/gridex-kontroll/pg/root/usr/lib/postgresql/17/bin')
+for fam in [socket.AF_INET,socket.AF_INET6]:
+    try:socket.socket(fam)
+    except PermissionError:pass
+    else:raise SystemExit('IP socket access must be disabled')
+sha=lambda data:hashlib.sha256(data).hexdigest()
+def log(*a):print(*a,flush=True)
+def pin(f,h):
+    b=f.read_bytes()
+    assert sha(b)==h, f.name
+    return b
+def literal(x):return "'"+x.replace("'","''")+"'"
+def doc(x):return literal(json.dumps(x,separators=(',',':'),ensure_ascii=False))
+raw=pin(j/'fake1003/companies.xml','f197c0e624dd73762aea344279a436e45f26a6757878a569769f7a0d5f61320c')
+data=json.loads(pin(j/'fake1003/data.json','2f6eb84ae9bc533632a1715ad7b2ca7d2b87ab6f9cebd90fb99a064e8e87cff5'))
+pin(j/'registry982/load.cjs','eee5d2e5aaa924e85f5235c43961c444d552f466475025c8da8ffc53b24f7714')
+pin(repo/'supabase/schema.sql','e43a5f62630e37d7212d71ade8717a9db0216a690a0b7a9930c0a946a4d25e88')
+root=ET.fromstring(raw)
+generated=root.find('Header').attrib['GeneratedAt']
+assert datetime.timedelta(0)<datetime.datetime.now(datetime.timezone.utc)-datetime.datetime.fromisoformat(generated.replace('Z','+00:00'))<datetime.timedelta(days=1)
+assert len(data)==374==len(root.findall('Market/Company'))
+expected={}
+for row,c in zip(data,root.findall('Market/Company'),strict=True):
+    assert row['name']==c.findtext('Name') and row['org']==c.findtext('Identifiers/Key[@Type="OrgNo"]')
+    assert row['id']==c.findtext('Identifiers/Key[@Type="EdielId"]')
+    assert row['roles']==[r.text for r in c.findall('Roles/Role')]
+    assert row['email'].endswith('.invalid') and row['org'].startswith('999991')
+    if 'Netowner' in row['roles']: expected[row['id']]=[k for k in ('PRODAT','UTILTS') if row[k.lower()]]
+assert len(expected)==173 and sum(map(len,expected.values()))==339
+log('Only synthetic fake1003',sha(raw),generated,'374 parties 173 owners 339 expected paths')
+opts=sys.argv[1:] or [
+ 'baseline1000/patch.sql@20b98f513f21f3cef6d9b85eb6c45b3cd7cf52562a001bc7bb13e5f5f864333b',
+ 'owner1001/forward.sql@be087642d8757e3fbf0771682af2bc7e2205913b9255a940b5a7fc43d38ef93f',
+ 'fast1000/qualified.sql@41780e908425ba2b11c10d25481648ba78bdf36044b1ceb98098a68419654a57',
+ 'readiness1000/model.sql@8e06c39fa954c37b01630c8f163edf4edd2a9fa5a41e5f208f46711df24a9a8b']
+patches=[]
+for opt in opts:
+    assert re.fullmatch(r'[A-Za-z0-9_-]+/[A-Za-z0-9._-]+\.sql@[0-9a-f]{64}',opt)
+    name,h=opt.split('@')
+    path=j/name
+    assert path.resolve()==path and path.is_file()
+    text=pin(path,h).decode()
+    assert not re.search(r'(?m)^\s*\\',text)
+    patches.append((name,text))
+    log('Pinned local SQL',name,h)
+def js(name,inp=''):
+    p=sp.run(['node',name],cwd=repo,input=inp.encode(),capture_output=True,timeout=60,env=dict(os.environ,NODE_PATH=str(repo/'node_modules')))
+    if p.returncode:
+        log(name.name,'error',p.stderr.decode()[:500]);raise RuntimeError('local JS check failed')
+    return p.stdout.decode()
+def seed():
+    return """BEGIN;
+    CREATE TEMP TABLE synthetic_input ON COMMIT DROP AS
+      SELECT gen_random_uuid() aid,x->>'id' eid,x->>'org' org,x->>'name' label,x->'roles' roles,x->>'email' mail,x->>'sub' sub,
+      (x->>'prodat')::boolean is_prodat,(x->>'utilts')::boolean is_utilts,gen_random_uuid() history_id,
+      """+literal(generated)+"""::timestamptz file_time FROM jsonb_array_elements("""+doc(data)+"""::jsonb) x;
+    INSERT INTO public.platform_actor_import_runs(id,source,import_type,status,safe,records_seen,records_upserted,started_at,completed_at)
+      SELECT history_id,'previous-'||eid||'.invalid','companies_xml','completed',true,1,1,file_time-interval '4 days',file_time-interval '1 day' FROM synthetic_input;
+    INSERT INTO public.platform_market_actors(id,name,legal_name,org_number,country_code,match_status,metadata,created_at,updated_at)
+      SELECT aid,label,label,org,'SE','verified','{"market":"EL"}',file_time-interval '3 days',file_time-interval '2 days' FROM synthetic_input;
+    INSERT INTO public.platform_actor_identifiers(actor_id,identifier_type,identifier_value,is_verified)
+      SELECT aid,'EdielId',eid,true FROM synthetic_input;
+    INSERT INTO public.platform_actor_roles(actor_id,actor_role,role_source,metadata,created_at,updated_at)
+      SELECT aid,r,CASE WHEN r IN ('ESP','ASP') THEN 'actor_registry_ui' ELSE 'xml_import' END,
+             CASE WHEN r='other' THEN '{"source":"xml_import"}'::jsonb WHEN r IN ('ESP','ASP') THEN jsonb_build_object('importRunId',history_id)
+                  ELSE jsonb_build_object('market','EL','importRunId',history_id) END,
+             file_time-interval '3 days',file_time-interval '2 days'
+      FROM synthetic_input s CROSS JOIN LATERAL (
+          SELECT CASE WHEN s.roles?'Netowner' THEN 'grid_owner' ELSE 'electricity_supplier' END AS r
+          UNION ALL SELECT 'other' WHERE s.roles?'Netowner'
+          UNION ALL SELECT 'ASP' WHERE s.roles?'ASP'
+          UNION ALL SELECT 'ESP' WHERE s.roles?'ESP'
+      ) x;
+    INSERT INTO public.grid_owners(platform_market_actor_id,name,owner_code,ediel_id,org_number,organization_number,communication_email,default_prodat_subaddress,created_at,updated_at)
+      SELECT aid,label,eid,eid,org,org,CASE WHEN is_prodat THEN mail END,CASE WHEN is_prodat THEN sub END,
+             file_time-interval '3 days',file_time-interval '2 days'
+      FROM synthetic_input WHERE roles?'Netowner';
+    INSERT INTO public.platform_actor_certificates(actor_id,ediel_id,purpose,status,fingerprint_sha256,valid_from,valid_to,raw_certificate_pem)
+      SELECT aid,eid,'encryption','valid',encode(sha256(convert_to('offline-synthetic-'||eid,'UTF8')),'hex'),
+             now()-interval '2 days',now()+interval '2 days','synthetic marker only, not PEM'
+        FROM synthetic_input WHERE roles?'Netowner';
+    SELECT count(*),count(*) filter(where g.id IS NOT NULL),count(*) filter(where t.actor_id IS NOT NULL)
+      FROM synthetic_input s JOIN public.platform_market_actors a ON a.id=s.aid AND a.org_number=s.org AND a.name=s.label
+      JOIN public.platform_actor_identifiers i ON i.actor_id=s.aid AND i.identifier_value=s.eid AND i.identifier_type='EdielId'
+      JOIN public.platform_actor_import_runs h ON h.id=s.history_id
+      LEFT JOIN public.grid_owners g ON g.platform_market_actor_id=s.aid AND g.ediel_id=s.eid AND g.name=s.label AND g.org_number=s.org
+      LEFT JOIN public.platform_actor_roles t ON t.actor_id=s.aid AND t.actor_role='other'
+     WHERE NOT EXISTS (SELECT FROM public.platform_actor_roles r WHERE r.actor_id=s.aid
+       AND (NOT (h.started_at<r.created_at AND r.created_at<=r.updated_at AND r.updated_at<s.file_time)
+         OR (r.actor_role IN ('ESP','ASP') AND r.metadata->>'importRunId' IS DISTINCT FROM h.id::text)));
+    COMMIT; ANALYZE;"""
+def image(tables):
+    return 'select '+','.join("(select encode(sha256(convert_to(coalesce(string_agg(h,',' order by h),''),'UTF8')),'hex') from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') h from "+t+" t) z)" for t in tables)+';'
+def counts(tables):return 'select '+','.join('(select count(*) from '+t+')' for t in tables)+';'
+register=['public.'+t for t in 'platform_market_actors platform_actor_identifiers platform_actor_roles platform_actor_routes platform_actor_certificates grid_owners platform_actor_import_runs'.split()]
+queues=['public.'+t for t in 'ediel_outbox ediel_messages manual_email_outbox tenant_email_outbox canonical_event_outbox event_outbox'.split()]
+proofs=['gridex_registry_import.'+t for t in 'xml_previews write_previews xml_file_decisions write_decisions batches electricity_sources'.split()]
+lock=open('/tmp/gridex-heavy820.lock','a');fcntl.flock(lock,fcntl.LOCK_EX)
+stat=dict(z.split() for z in Path('/sys/fs/cgroup/memory.stat').read_text().splitlines())
+assert int(Path('/sys/fs/cgroup/memory.max').read_text())-sum(int(stat[k]) for k in ['anon','kernel','shmem'])>1750*1024**2
+assert shutil.disk_usage('/dev/shm').free>500*1024**2
+with tempfile.TemporaryDirectory(prefix='c1007-',dir='/dev/shm') as tmp:
+    def ctl(*a):sp.run([pg/a[0],*a[1:]],cwd=tmp,check=True,stdout=sp.DEVNULL,timeout=20)
+    ctl('initdb','-D','data','--no-sync','--wal-segsize=1','--auth-local=trust','--auth-host=reject','--locale=C','--encoding=UTF8','-U','postgres')
+    def query(label,sql):
+        cmd=[pg/'psql','-X','-qAt','-w','-v','ON_ERROR_STOP=1','-h',tmp,'-p','55007','-U','postgres','-d','postgres']
+        started=time.monotonic()
+        work=sp.run(cmd,cwd=tmp,capture_output=True,input=("SET client_min_messages=error;SET statement_timeout='240s';\n"+sql).encode(),timeout=300)
+        log(label,round(time.monotonic()-started,3),'seconds')
+        if work.returncode:
+            err=work.stderr.decode(errors='replace')
+            first=next((x for x in err.splitlines() if 'ERROR:' in x),'')
+            log('failed',label,first[:170],re.findall(r'function ([a-z0-9_.]+)\([^\n]*?\) line ([0-9]+)',err)[:10])
+            raise RuntimeError(label)
+        return work.stdout.decode().strip()
+    def invariant(label,expected='0|0|0|0|0|0'):
+        queue=query(label+' queues and auto',counts(queues+['public.platform_actor_routes where auto_send_allowed']))
+        assert queue=='0|0|0|0|0|0|0',queue
+        result=query(label+' registry receipts',counts(proofs))
+        log(label,'counts',result,'queues and auto zero')
+        assert result==expected,(result,expected)
+    try:
+        ctl('pg_ctl','-D','data','-l','server.log','-w','-o',"-h '' -p 55007 -k "+tmp+" -F -c shared_buffers=16MB -c max_connections=6 -c log_min_error_statement=panic -c log_min_messages=panic -c jit=off",'start')
+        assert query('local',"SELECT current_setting('server_version_num')::int/10000=17 AND current_setting('listen_addresses')='' AND inet_server_addr() IS NULL AND current_setting('data_directory')="+literal(tmp+'/data')+";")=='t'
+        query('schema',js(j/'registry982/load.cjs'))
+        uid=query('synthetic superadmin',"""WITH u AS (insert into auth.users(id) values(gen_random_uuid()) returning id),
+            p AS (insert into public.user_profiles(id) select id from u returning id)
+            insert into public.admin_users(user_id,role) select id,'super_admin' from p returning user_id;""")
+        assert re.fullmatch('[0-9a-f-]{36}',uid)
+        actor=literal(uid)
+        for label,text in patches:query('install '+label,text)
+        assert query('existing synthetic EL actors',seed())=='374|173|173'
+        invariant('initial')
+        before=query('initial register',image(register))
+        roles="""select encode(sha256(convert_to(jsonb_agg(to_jsonb(t) order by t.id)::text,'UTF8')),'hex') from public.platform_actor_roles t where actor_role in ('other','ESP','ASP');"""
+        oldroles=query('historic role hashes',roles)
+        def rpc(name,args):
+            return json.loads(query('RPC '+name,'SET ROLE service_role;select public.'+name+'('+args+');'))
+        snap=rpc('ediel_registry_review_snapshot_v1',actor)
+        rec=json.loads(js(area/'app.cjs',json.dumps(snap,ensure_ascii=False)))
+        log('review files SHA256',sha(doc(rec['files']).encode()))
+        plan=doc(rec['plan']);records=doc(rec['records'])
+        source=rpc('ediel_archive_registry_preview_v1',','.join([actor,literal(base64.b64encode(raw).decode()),literal(sha(raw)),literal(snap['snapshotHash']),plan]))
+        assert source['sourceSha256']==sha(raw)
+        ref=literal(source['previewId'])
+        args=','.join([actor,ref,plan,records])
+        preview=rpc('ediel_preview_registry_changes_v1',args)
+        assert preview['previewId']==source['previewId'] and not preview['published'] and preview['decisionId'] is None
+        binding=preview['bindingSha256']
+        assert re.fullmatch('[0-9a-f]{64}',binding)
+        effect,=preview['effects']
+        assert effect['version']==4 and not effect['legacyAutoHolds']
+        owners=effect['ownerResults']['owners']
+        assert set(owners)==set(expected)
+        log('preview owner outcomes',Counter(v['reason'] for v in owners.values()))
+        log('by family and subaddress',Counter(('+'.join(expected[r['id']]),bool(r['sub']),owners[r['id']]['reason']) for r in data if r['id'] in expected))
+        assert query('unchanged after preview',image(register))==before
+        invariant('preview','1|1|0|0|0|0')
+        follow=args+','+literal(binding)
+        decision=rpc('ediel_confirm_registry_changes_v1',follow)
+        assert decision['published'] is False and decision['bindingSha256']==binding and decision['previewId']==source['previewId'] and decision['decisionId']
+        assert query('unchanged after confirm',image(register))==before
+        invariant('confirm','1|1|1|1|0|0')
+        saved=rpc('ediel_commit_registry_changes_v1',follow)
+        assert saved['published'] is True and saved['decisionId']==decision['decisionId'] and saved['bindingSha256']==binding
+        invariant('commit','1|1|1|1|1|1')
+        assert query('historic roles unchanged',roles)==oldroles
+        audit="""SELECT count(*) FROM public.audit_logs l
+         JOIN gridex_registry_import.batches b ON b.source_sha256=l.metadata->>'sourceSha256'
+         JOIN gridex_registry_import.xml_file_decisions d ON d.id::text=l.metadata->>'decisionId'
+         JOIN gridex_registry_import.write_decisions a ON a.decision_id=d.id
+         JOIN gridex_registry_import.write_previews w ON w.id=a.proposal_id AND w.preview_id=d.preview_id
+         JOIN gridex_registry_import.electricity_sources s ON s.plan_id::text=l.metadata->>'planId'
+         WHERE l.action='registry_electricity_source_committed' AND l.actor_user_id=d.actor_user_id
+          AND b.ui_run_id::text=l.entity_id AND b.actor_user_id=d.actor_user_id AND b.actor_user_id="""+actor+"""
+          AND d.source_sha256=b.source_sha256 AND d.preview_id="""+ref+"""
+          AND b.source_sha256="""+literal(sha(raw))+""" AND w.binding_sha256=l.metadata->>'bindingSha256'
+          AND w.binding_sha256="""+literal(binding)+""" AND l.id="""+literal(saved['receiptId'])+"""
+          AND b.ui_run_id="""+literal(saved['uiRunId'])+""" AND s.plan_id="""+literal(saved['planId'])+"""
+          AND d.id="""+literal(decision['decisionId'])+""" AND b.result->>'errors'='0'
+          AND a.confirmed_at>=greatest(w.shown_at,d.approved_at);"""
+        assert query('connected receipt',audit)=='1'
+        state=json.loads(query('saved owners',"""select jsonb_object_agg_unique(g.ediel_id,jsonb_build_array(g.supplier_switch_ready,g.utilts_ready_for_metering_flow,g.verified_for_customer_flow,a.name,a.org_number)) from public.grid_owners g join public.platform_market_actors a on a.id=g.platform_market_actor_id;"""))
+        assert set(state)==set(owners)
+        for row in data:
+            eid=row['id']
+            if eid not in owners:continue
+            summary=owners[eid]
+            ok=summary['reason'] is None
+            assert summary['families']==(expected[eid] if ok else []),(eid,summary['reason'],summary['families'])
+            assert state[eid]==[ok and row['prodat'],ok and row['utilts'],ok and row['prodat'],row['name'],row['org']],(eid,summary['reason'],state[eid][:3])
+        actual=json.loads(query('saved paths',"""select jsonb_agg(jsonb_build_array(t.party_id,t.message_family,t.interchange_party_id,t.communication_address,t.subaddress,t.auto_send_allowed,i.identifier_value))
+           from public.platform_actor_routes t join public.platform_actor_identifiers i on i.actor_id=t.actor_id and i.identifier_type='EdielId'
+           where t.registry_market='EL' and t.environment='production';"""))
+        assert len(actual)==339
+        assert sorted(actual)==sorted([[r['id'],family,r['id'],r['email'],r['sub'],False,r['id']] for r in data for family in expected.get(r['id'],[])])
+        assert query('all paths',counts(['public.platform_actor_routes']))=='339'
+        assert any(o['reason'] is None and 'PRODAT' in o['families'] for o in owners.values())
+        assert any(o['reason'] is None and 'UTILTS' in o['families'] for o in owners.values())
+        log('PASS synthetic only. Preview, confirm and commit separate transactions. 339 exact EL paths, unchanged historical roles, verified audit, no auto or queued messages.')
+    finally:
+        if (Path(tmp)/'data/postmaster.pid').exists():ctl('pg_ctl','-D','data','-m','fast','-w','stop')
+assert not Path(tmp).exists()
+log('isolated PG17 cluster disposed')
+

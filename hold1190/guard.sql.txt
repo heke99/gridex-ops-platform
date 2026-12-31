@@ -1,0 +1,54 @@
+-- Private review fragment only, not a migration. No grant, no owner decision,
+-- no activation, no UPDATE or replay. Every production E73 remains on hold.
+-- All existing checks must run. This veto can never authorize a send.
+CREATE FUNCTION gridex_ediel_readiness.hold_first_e73_v1() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE
+ mid uuid;
+ m record;
+BEGIN
+ IF TG_RELID='public.ediel_outbox'::regclass THEN
+   mid:=NEW.ediel_message_id;
+ ELSIF TG_RELID='gridex_ediel_transport.attempts'::regclass THEN
+   IF TG_OP='UPDATE' THEN
+     IF OLD.entered_at IS NOT NULL OR NEW.entered_at IS NULL THEN RETURN NEW; END IF;
+   END IF;
+   mid:=NEW.message_id;
+ ELSE
+   RAISE EXCEPTION 'first_e73_unexpected_event' USING ERRCODE='42501';
+ END IF;
+ -- Lock only an actual outbound E73. Never inspect a source message,
+ -- request reference, reply-to, ACK, attached content or subaddress as a code.
+ SELECT x.company_id,x.environment,x.route_profile_id,x.communication_route_id
+ INTO m FROM public.ediel_messages x WHERE x.id=mid AND x.direction='outbound'
+   AND upper(btrim(x.message_family))='UTILTS' AND upper(btrim(x.message_code))='E73'
+ FOR SHARE;
+ IF NOT FOUND THEN RETURN NEW; END IF;
+ IF m.company_id IS NULL OR NEW.company_id IS DISTINCT FROM m.company_id
+    OR NEW.environment IS DISTINCT FROM m.environment THEN
+   RAISE EXCEPTION 'first_e73_scope_mismatch' USING ERRCODE='42501';
+ END IF;
+ IF m.environment='test' THEN
+   -- Keep tests with a real test connection. A test flag alone proves nothing.
+   IF m.communication_route_id IS NOT NULL AND m.route_profile_id IS NOT NULL
+      AND EXISTS (
+       SELECT FROM public.ediel_route_profiles p JOIN public.communication_routes r
+         ON r.company_id=p.company_id AND r.id=p.communication_route_id
+       WHERE p.company_id=m.company_id AND p.id=m.route_profile_id
+         AND r.id=m.communication_route_id AND p.environment='test'
+         AND r.environment_type::text IN ('tgt_test','agt_test','bilateral_test')
+       FOR SHARE OF p,r
+      ) THEN RETURN NEW; END IF;
+   RAISE EXCEPTION 'first_e73_scope_mismatch' USING ERRCODE='42501';
+ END IF;
+ RAISE EXCEPTION 'first_e73_owner_consent_required' USING ERRCODE='42501';
+END $$;
+REVOKE ALL ON FUNCTION gridex_ediel_readiness.hold_first_e73_v1() FROM PUBLIC,anon,authenticated,service_role;
+
+-- New queue rows only. Never fail a mixed claim, requeue or reconciliation UPDATE.
+CREATE TRIGGER first_e73_before_queue BEFORE INSERT ON public.ediel_outbox
+ FOR EACH ROW EXECUTE FUNCTION gridex_ediel_readiness.hold_first_e73_v1();
+
+-- Generic journal, direct and worker, including a reservation prepared earlier.
+CREATE TRIGGER first_e73_before_transport BEFORE INSERT OR UPDATE OF entered_at ON gridex_ediel_transport.attempts
+ FOR EACH ROW EXECUTE FUNCTION gridex_ediel_readiness.hold_first_e73_v1();

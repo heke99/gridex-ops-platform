@@ -1,0 +1,55 @@
+--- a/__tests__/helpers/rpcCompanyExceptions.ts
++++ b/__tests__/helpers/rpcCompanyExceptions.ts
+@@ -163,6 +163,7 @@
+ 
+ /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
+ export const WITHOUT_ID: Record<string, string> = {
++  gridex_grid_owner_name_key: 'Enda argumentet är namntext. Exakt funktionskropp, båda bolagens värden och avsaknad av skrivningar prövas separat.',
+   gridex_resolve_ediel_route_for_process: 'Endast tjänsten anger bolags-id. Motpartens Ediel-id är ett adressfält, inte en radnyckel. Båda bolagens vägval och nekad direktåtkomst provas i ediel-production-actor-role-coexistence.',
+   gridex_z03_automation_enabled_v1: 'Tjänsten läser ett booleskt val med enbart bolags-id. Separata bolagsval och återkallade uppdrag prövas i first-z03-owner-consent.',
+   gridex_poa_validity_end_v1: 'Ren kalenderberäkning för två datum utan bolag eller rad-id. Sommar- och vintertid samt öppet slut prövas separat.',
+--- a/__tests__/r4456-rpc-company-isolation.test.ts
++++ b/__tests__/r4456-rpc-company-isolation.test.ts
+@@ -129,6 +129,42 @@
+     expect(rows.map(row => row.name)).toEqual([...new Set(surface.map(item => item.name))].sort())
+   })
+ 
++  it('normaliserar bara den angivna namntexten oavsett bolag, utan uppslag eller skrivningar', async () => {
++    const name = 'gridex_grid_owner_name_key'
++    const signatures = surface.filter(item => item.name === name)
++    expect(signatures).toHaveLength(1)
++    expect(signatures[0]).toMatchObject({ names: ['p_name'], types: ['text'], returnsSet: false, service: true })
++    // Samma rena SQL-uttryck som granskas innan registret installeras.
++    const { rows } = await db.query(`select p.provolatile, p.prosecdef, l.lanname, p.prorettype::regtype::text as result,
++      encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') as digest
++      from pg_proc p join pg_language l on l.oid = p.prolang
++      where p.oid = 'public.gridex_grid_owner_name_key(text)'::regprocedure`)
++    expect(rows).toEqual([{ provolatile: 'i', prosecdef: false, lanname: 'sql', result: 'text',
++      digest: 'b4597732d33dd066a4c6883db44b62948e56769c894a4ea9b2cf99c23c9118ef' }])
++    const runs = await run(name)
++    expect(runs.map(r => r.role).sort()).toEqual(signatures[0].authenticated ? ['authenticated', 'service_role'] : ['service_role'])
++    for (const { result: { own } } of runs) {
++      expect(own.error).toBeNull()
++      expect(own.writes).toEqual([])
++      nothingFromB(own)
++    }
++    const names = [null, ' Test-EL AB ', 'Test EL Aktiebolag', COMPANY.A, COMPANY.B, UNKNOWN_ID]
++    const expected = ['', 'testel', 'testel', ...[COMPANY.A, COMPANY.B, UNKNOWN_ID].map(id => id.replaceAll('-', ''))]
++    for (const side of ['A', 'B'] as const) {
++      for (const { role } of runs) {
++        await db.exec('begin read only')
++        try {
++          const claims = { role, sub: MEMBER[side], aud: 'authenticated', aal: 'aal2', session_id: SESSION[side] }
++          await db.query("select set_config('request.jwt.claims', $1, true), set_config('row_security', 'on', true)", [JSON.stringify(claims)])
++          await db.exec(`set local role ${role}`)
++          const res = await db.query<{ key: string }>(`select public.gridex_grid_owner_name_key(x) as key
++            from unnest($1::text[]) with ordinality as n(x, ord) order by ord`, [names])
++          expect(res.rows.map(r => r.key)).toEqual(expected)
++        } finally { await db.exec('rollback') }
++      }
++    }
++  })
++
+   it('låter bara service_role hämta ur kön för inkommande post', async () => {
+     const claim = 'public.claim_inbound_processing_jobs(text,integer,text,interval)'
+     const { rows } = await db.query(`select r.rolname as role, has_function_privilege(r.oid,'${claim}','execute') as allowed

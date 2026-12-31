@@ -1,0 +1,14 @@
+--- reload1150/body.sql
++++ read1154/body.sql
+@@ -37,7 +37,10 @@
+     AND b.normalized_sha256=w.records_sha256 AND b.source_bytes=x.source_bytes AND x.source_sha256=encode(sha256(x.source_bytes),'hex')
+     AND b.result @> jsonb_build_object('uiRunId',b.ui_run_id,'importRunId',b.import_run_id,
+       'errors',0,'conflicts',0,'reusedExistingRun',false)
+-    AND a.confirmed_at>=greatest(w.shown_at,d.approved_at) AND s.installed_at>=a.confirmed_at
++    AND x.plan_sha256=encode(sha256(convert_to(x.review_plan::text,'UTF8')),'hex')
++    AND a.confirmed_at>=greatest(w.shown_at,d.approved_at) AND a.confirmed_at<b.created_at
++    AND b.created_at<=s.installed_at
++    AND jsonb_array_length(w.effects)=1 AND w.effects#>'{0,version}'='4'::jsonb
+     AND w.binding_sha256=encode(sha256(convert_to(jsonb_build_array('gridex/registry-write/v1',p_actor_user_id,x.id,
+       x.source_sha256,x.snapshot_sha256,x.plan_sha256,w.records_sha256,w.effects)::text,'UTF8')),'hex')
+     AND NOT EXISTS (SELECT FROM gridex_registry_import.electricity_sources n WHERE n.file_time>s.file_time);

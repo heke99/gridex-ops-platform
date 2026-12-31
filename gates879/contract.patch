@@ -1,0 +1,18 @@
+--- a/__tests__/role-contract/contract.ts
++++ b/__tests__/role-contract/contract.ts
+@@ -129,6 +129,7 @@
+   '/admin/ediel/certificate-trust': allOf('communication.write'),
+   '/admin/ediel/certificate-trust/certificates': allOf('communication.write'),
+   '/admin/ediel/certificate-trust/platform': platform,
++  '/admin/ediel/certificate-trust/platform/recipients': platform,
+   '/admin/ediel/certificates': platform,
+   '/admin/ediel/control-tower': platform, // requirePlatformAdminAccess before the page key
+   '/admin/ediel/customer-source-agreements': allOf('communication.read', 'customers.read', 'contracts.read'),
+@@ -344,6 +345,7 @@
+   '/admin/ediel/certificate-trust': row('. . . . . . . . . . . . . . . x'),
+   '/admin/ediel/certificate-trust/certificates': row('. . . . . . . . . . . . . . . x'),
+   '/admin/ediel/certificate-trust/platform': row('. . . . . . . . . . . . . . . x'),
++  '/admin/ediel/certificate-trust/platform/recipients': row('. . . . . . . . . . . . . . . x'),
+   '/admin/ediel/certificates': row('. . . . . . . . . . . . . . . x'),
+   '/admin/ediel/control-tower': row('. . . . . . . . . . . . . . . x'),
+   '/admin/ediel/customer-source-agreements': row('x x . . x x x . . . x . x . . x'), // B4

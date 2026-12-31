@@ -1,0 +1,85 @@
+--- lock1056/forward.sql
++++ order1063/forward.sql
+@@ -133,6 +133,8 @@
+        OR (p_order_confirmation ? 'switch_review') IS NOT TRUE THEN
+        RAISE EXCEPTION 'signature_switch_date_unconfirmed' USING ERRCODE='40001';
+      END IF;
++     -- All paths acquire the terms lock before the customer and the legal bundle.
++     PERFORM pg_advisory_xact_lock(gridex_production_settings.lock_key_v1(ct.company_id));
+      PERFORM 1 FROM public.customers u WHERE u.company_id=ct.company_id AND u.id=ct.customer_id FOR UPDATE;
+      current_proof:=public.gridex_get_customer_contract_signature_receipt_v1(p_token_hash)#>'{switch_start,review}';
+      submitted:=p_order_confirmation->'switch_review';
+@@ -163,7 +165,7 @@
+   EXECUTE d;
+   IF NOT EXISTS(SELECT FROM pg_proc WHERE oid=target AND prosecdef AND proowner=owner_before
+     AND proacl IS NOT DISTINCT FROM grants_before AND proconfig=ARRAY['search_path=pg_catalog']
+-    AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='3b6a70a8a3eb3e2ad24b350548f428caa2d5e7996c47b44c0b5c6338699987f5') THEN
++    AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='d4ecefc936978af241665b212eec51f90ed88090999cafb0122b4eb1dcf7da54') THEN
+    RAISE EXCEPTION 'switch_result_changed';
+   END IF;
+ END $lock_offer$;
+@@ -189,7 +191,9 @@
+     END IF;
+     -- The FK to the customer prevents a new address from entering the set.
+     -- Lock existing inactive rows as well so none can become active mid-write.
+-    PERFORM 1 FROM public.customers u WHERE u.company_id=v_contract.company_id AND u.id=v_contract.customer_id FOR UPDATE;
++    -- Match v4 and v3 before locking the address set and the document bundle.
++    -- The final evidence checks below still re-read the locked source rows.
++    PERFORM gridex_contract_source_intake.bound_v1(v_contract,NULL::text);
+     PERFORM 1 FROM public.customer_addresses a WHERE a.company_id=v_contract.company_id AND a.customer_id=v_contract.customer_id
+       ORDER BY a.id FOR SHARE;
+     PERFORM 1 FROM public.contract_publication_versions cpv
+@@ -235,10 +239,20 @@
+     END IF;
+   END IF;
+   -- Capture one actual acceptance instant after all blocking locks and validations.$new$);
+-  EXECUTE d;
+-  IF NOT EXISTS(SELECT FROM pg_proc WHERE oid=target AND prosecdef AND proowner=owner_before
+-    AND proacl IS NOT DISTINCT FROM grants_before AND proconfig=ARRAY['search_path=pg_catalog']
+-    AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='c11fd29b110e21c7e9becfcbfaeab25da34413eea5609a857b457e3f5bc6fd4c') THEN
++  IF cardinality(string_to_array(d,$old$  select * into v_customer from public.customers where id=v_contract.customer_id and company_id=v_contract.company_id for share;$old$))<>2 THEN RAISE EXCEPTION 'switch_anchor_changed'; END IF;
++  d:=replace(d,$old$  select * into v_customer from public.customers where id=v_contract.customer_id and company_id=v_contract.company_id for share;$old$,$new$  IF v_contract.start_date_source='internal_offer_switch' THEN
++    -- Waiting releases and v2 enter here directly. Take the same locks as v4
++    -- before reading the customer, without upgrading a previous shared lock.
++    PERFORM pg_advisory_xact_lock(gridex_production_settings.lock_key_v1(v_contract.company_id));
++    SELECT * INTO v_customer FROM public.customers
++      WHERE id=v_contract.customer_id AND company_id=v_contract.company_id FOR UPDATE;
++  ELSE
++    select * into v_customer from public.customers where id=v_contract.customer_id and company_id=v_contract.company_id for share;
++  END IF;$new$);
++  EXECUTE d;
++  IF NOT EXISTS(SELECT FROM pg_proc WHERE oid=target AND prosecdef AND proowner=owner_before
++    AND proacl IS NOT DISTINCT FROM grants_before AND proconfig=ARRAY['search_path=pg_catalog']
++    AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='9fc3d3886e9fdd591efe97e49eaff3d143def4603150e9266b77d165464c4bef') THEN
+    RAISE EXCEPTION 'switch_result_changed';
+   END IF;
+ END $lock_offer$;
+@@ -291,4 +305,28 @@
+    RAISE EXCEPTION 'switch_result_changed';
+   END IF;
+ END $lock_offer$;
++
++DO $lock_offer$
++DECLARE
++ target constant regprocedure:='public.gridex_finalize_customer_contract_signature_v3(text,text,text,text,boolean,text[],text,text)'::regprocedure;
++ d text; owner_before oid; grants_before aclitem[];
++BEGIN
++  SELECT pg_get_functiondef(oid),proowner,proacl INTO STRICT d,owner_before,grants_before
++   FROM pg_proc WHERE oid=target AND prosecdef AND prorettype='jsonb'::regtype
++    AND proconfig=ARRAY['search_path=pg_catalog'] AND prolang=(SELECT oid FROM pg_language WHERE lanname='plpgsql')
++    AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='83d7b04fee46c3f30799bca3ba7fa5062a8587f151164e416f930a48b810aa5b';
++  IF cardinality(string_to_array(d,$old$   binding:=gridex_contract_source_intake.bound_v1(ct,p_requested_method);$old$))<>2 THEN RAISE EXCEPTION 'switch_anchor_changed'; END IF;
++  d:=replace(d,$old$   binding:=gridex_contract_source_intake.bound_v1(ct,p_requested_method);$old$,$new$   IF ct.start_date_source='internal_offer_switch' THEN
++     -- A standalone v3 call must not take SHARE via bound_v1 before the writer.
++     PERFORM pg_advisory_xact_lock(gridex_production_settings.lock_key_v1(ct.company_id));
++     PERFORM 1 FROM public.customers u WHERE u.company_id=ct.company_id AND u.id=ct.customer_id FOR UPDATE;
++   END IF;
++   binding:=gridex_contract_source_intake.bound_v1(ct,p_requested_method);$new$);
++  EXECUTE d;
++  IF NOT EXISTS(SELECT FROM pg_proc WHERE oid=target AND prosecdef AND proowner=owner_before
++    AND proacl IS NOT DISTINCT FROM grants_before AND proconfig=ARRAY['search_path=pg_catalog']
++    AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='3efa71b5052db2fe045f76746c23402c547afc2cb5f0e02756945b68c1e4edcc') THEN
++   RAISE EXCEPTION 'switch_result_changed';
++  END IF;
++END $lock_offer$;
+ COMMIT;

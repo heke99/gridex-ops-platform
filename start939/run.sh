@@ -1,0 +1,7 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+
+cd work
+env -i HOME="$PWD" TMPDIR="$PWD" LANG=C.UTF-8 TZ=UTC PATH=/workspace/gridex-kontroll/runtime/node_modules/node/bin:/usr/bin:/bin   python3 -IB ../../pilot701/offline.py python3 -IB ../rules.py node --max-old-space-size=440 /tmp/gridex-bild536/node_modules/vitest/vitest.mjs run --config ../vitest.config.mjs

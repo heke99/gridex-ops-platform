@@ -1,0 +1,5 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+env -i HOME="$PWD" TMPDIR="$PWD" NODE_DISABLE_COMPILE_CACHE=1 LANG=C.UTF-8 TZ=UTC PATH=/workspace/gridex-kontroll/runtime/node_modules/node/bin:/usr/bin:/bin python3 -IB ../pilot701/offline.py node --max-old-space-size=380 node_modules/vitest/vitest.mjs run --config vitest.config.mjs --reporter=verbose

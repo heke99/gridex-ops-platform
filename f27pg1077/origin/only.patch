@@ -1,0 +1,83 @@
+--- a/__tests__/email-outbox-late-result.test.ts
++++ b/__tests__/email-outbox-late-result.test.ts
+@@ -1,4 +1,6 @@
+-import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
++import { createHash, randomBytes } from 'node:crypto'
++import { makeSigningUrl, queueProof, serverPolicy } from '@/lib/customer-contracts/signingOrigin'
++import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+ import { applyForwardMigration } from './helpers/forwardMigration'
+ import type { PGlite } from '@electric-sql/pglite'
+ import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+@@ -17,7 +19,8 @@
+ vi.mock('@/lib/email/emailEvents', () => ({}))
+ vi.mock('@/lib/email/domainVerification', () => ({}))
+ vi.mock('@/lib/email/companyEmailSettings', () => ({ getEffectiveSender: io.sender }))
+-vi.mock('@/lib/email/emailTemplates', () => ({ getCompanyEmailTemplate: async () => ({ template_key: 'test_email' }) }))
++vi.mock('@/lib/email/emailTemplates', () => ({ getCompanyEmailTemplate: async (company: string, key: string) =>
++  key === 'contract.signature_requested' ? (company === scope.companyId ? invitation : null) : { template_key: 'test_email' } }))
+ vi.mock('@/lib/email/templateRenderer', () => ({ renderEmailTemplate: () => ({ subject: 'Test', html: 'Test', text: 'Test' }) }))
+ vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(() => io.db, {
+   fault: ({ kind, target }) => {
+@@ -50,6 +53,22 @@
+ const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
+ const scope = { companyId: id(1), customerId: id(2), contractId: id(3), signatureRequestId: id(4), communicationLogId: id(5) }
+ const mail = id(6)
++const token = randomBytes(32).toString('hex')
++const invitation = {
++  id: id(70), company_id: scope.companyId, template_key: 'contract.signature_requested', language: 'sv', is_active: true,
++  subject: 'Test', body_html: '<p><a href="{{signing_url}}">Signera</a></p>', body_text: 'Signera {{signing_url}}',
++  updated_at: '2026-10-01T10:00:00.000Z',
++}
++function signingFixture() {
++  const snapshot = { ...invitation, template_id: invitation.id }
++  const policy = serverPolicy(scope.companyId, snapshot, invitation.updated_at)
++  const url = makeSigningUrl(scope, policy, token)
++  const body = { subject: invitation.subject, html: invitation.body_html.replace('{{signing_url}}', url),
++    text: invitation.body_text.replace('{{signing_url}}', url) }
++  const metadata = { contract_id: scope.contractId, signature_request_id: scope.signatureRequestId,
++    template_snapshot: { ...snapshot, signing_origin: queueProof(scope, policy, body, url) } }
++  return { body, metadata }
++}
+ const read = async () => (await io.db.query(`select * from tenant_email_outbox where id = '${mail}'`)).rows[0]
+ const tick = () => processTenantEmailOutbox({ companyId: scope.companyId })
+ const requeue = () => review(mail)
+@@ -65,15 +84,19 @@
+   await insertMigrationReferenceRows(io.db, ['gridex_correction_process.epochs'])
+   await io.db.exec(`set session_replication_role = replica;
+     insert into companies(id,name,status) values('${id(1)}','A','active');
+-    insert into customers(id,company_id,status) values('${id(2)}','${id(1)}','active');
++    insert into customers(id,company_id,status,email) values('${id(2)}','${id(1)}','active','recipient@example.invalid');
+     insert into customer_contracts(id,company_id,customer_id,status) values('${id(3)}','${id(1)}','${id(2)}','pending_signature');
+-    insert into customer_contract_signature_requests(id,company_id,customer_id,customer_contract_id,token_hash,expires_at,recipient_email)
+-      values('${id(4)}','${id(1)}','${id(2)}','${id(3)}',repeat('a',64),now()+interval '1 day','recipient@example.invalid');
++    insert into customer_contract_signature_requests(id,company_id,customer_id,customer_contract_id,token_hash,expires_at,recipient_email,metadata)
++      values('${id(4)}','${id(1)}','${id(2)}','${id(3)}','${createHash('sha256').update(token).digest('hex')}',now()+interval '1 day',
++        'recipient@example.invalid','{"signature_command_log_id":"${id(5)}","signature_command_outbox_id":"${mail}"}');
+     set session_replication_role = origin;`)
+ }, 300_000)
+ afterAll(async () => { await io.db?.close() })
+ 
++afterEach(() => { vi.unstubAllEnvs() })
+ beforeEach(async () => {
++  vi.stubEnv('PUBLIC_SIGNING_BASE_URL', 'https://sign.example.invalid')
++  const { body, metadata } = signingFixture()
+   io.event.mockReset().mockResolvedValue(undefined)
+   io.replay.mockReset().mockResolvedValue(undefined)
+   io.sender.mockReset().mockResolvedValue(sender)
+@@ -87,10 +110,12 @@
+   await io.db.exec(`set session_replication_role = replica;
+     delete from tenant_email_outbox where id = '${mail}' or email_type='test_email';
+     delete from communication_logs where id = '${id(5)}' or event_key='test_email';
+-    insert into communication_logs(id,company_id,customer_id,contract_id,event_key,recipient_email,provider,metadata)
+-      values('${id(5)}','${id(1)}','${id(2)}','${id(3)}','contract.signature_requested','recipient@example.invalid','resend','{"signature_request_id":"${id(4)}"}');
+-    insert into tenant_email_outbox(id,company_id,customer_id,communication_log_id,email_type,to_email,from_email,subject,html_body)
+-      values('${mail}','${id(1)}','${id(2)}','${id(5)}','contract.signature_requested','recipient@example.invalid','sender@example.invalid','Test','Test');
++    insert into communication_logs(id,company_id,customer_id,contract_id,event_key,recipient_email,provider,metadata,template_key,template_version,subject)
++      values('${id(5)}','${id(1)}','${id(2)}','${id(3)}','contract.signature_requested','recipient@example.invalid','resend',
++        '${JSON.stringify(metadata)}','${invitation.template_key}','${invitation.updated_at}','Test');
++    insert into tenant_email_outbox(id,company_id,customer_id,communication_log_id,email_type,to_email,from_email,subject,html_body,text_body)
++      values('${mail}','${id(1)}','${id(2)}','${id(5)}','contract.signature_requested','recipient@example.invalid','sender@example.invalid',
++        'Test','${body.html}','${body.text}');
+     set session_replication_role = origin;`)
+ })
+ 

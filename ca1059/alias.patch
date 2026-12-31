@@ -1,0 +1,78 @@
+diff --git a/__tests__/ediel-r4456-recipient-presence.test.ts b/__tests__/ediel-r4456-recipient-presence.test.ts
+index 80f679998..3f98b6c31 100644
+--- a/__tests__/ediel-r4456-recipient-presence.test.ts
++++ b/__tests__/ediel-r4456-recipient-presence.test.ts
+@@ -134,3 +134,19 @@ it('preserves directory errors and stops on a failed secondary read', async () =
+   try { expect(await decide()).toBe('held') }
+   finally { await db.exec('GRANT SELECT ON platform_actor_certificates TO service_role') }
+ })
++
++it.each(['EdIeL', 'EdIeL_Id', 'EDIELID'])('holds actor-only certificates for %s without granting trust', async type => {
++  await platform(null)
++  await db.query('INSERT INTO platform_actor_identifiers(actor_id,identifier_type,identifier_value) VALUES ($1,$2,$3)', [actor, type, receiver])
++  expect(await decide()).toBe('held')
++  expect(io.lookup).toHaveBeenCalledTimes(1)
++})
++
++it.each([a, null])('holds a certificate linked by Ediel at an earlier address for cache scope %s', async company => {
++  await cache(company, null, 'earlier@example.invalid')
++  await db.query('UPDATE ediel_certificate_directory_cache SET platform_market_actor_id=$1', [actor])
++  await db.query("INSERT INTO platform_actor_identifiers(actor_id,identifier_type,identifier_value) VALUES ($1,'eDiEL',$2)", [actor, receiver])
++  expect(await decide()).toBe('held')
++  expect(await decide(b)).toBe(company ? 'plaintext' : 'held')
++  expect(io.lookup).toHaveBeenCalledTimes(2)
++})
+diff --git a/lib/ediel/security/recipientCertificatePlaintext.ts b/lib/ediel/security/recipientCertificatePlaintext.ts
+index 647596a65..8d5f9fc1b 100644
+--- a/lib/ediel/security/recipientCertificatePlaintext.ts
++++ b/lib/ediel/security/recipientCertificatePlaintext.ts
+@@ -160,6 +160,7 @@ async function otherCertificateObserved(input: { companyId: string; receiverEdie
+   const id = input.receiverEdielId.trim()
+   if (!id || !smtp) return true
+   const exact = { count: 'exact' } as const
++  // service-role-undantag PLATTFORMSTABELL_UTAN_COMPANY_ID: Publika certifikat i aktörsregistret saknar bolagskolumn och kan bara stoppa klartext.
+   const actors = () => db.from('platform_actor_certificates')
+     .select('status,purpose,metadata,valid_to,fingerprint_sha256,raw_certificate_pem', exact).limit(evidenceLimit)
+   const cache = (company: string | null) => {
+@@ -171,6 +172,7 @@ async function otherCertificateObserved(input: { companyId: string; receiverEdie
+   const now = input.now?.getTime() ?? Date.now()
+   try {
+     const [identifiers, direct, ...cached] = await Promise.all([
++      // service-role-undantag PLATTFORMSTABELL_UTAN_COMPANY_ID: Gemensamma Ediel-id saknar bolagskolumn och kopplar enbart tidigare observationer till spärren.
+       evidence(db.from('platform_actor_identifiers').select('actor_id,identifier_type', exact).eq('identifier_value', id).limit(evidenceLimit)),
+       evidence(actors().eq('ediel_id', id)),
+       ...[input.companyId, null].flatMap(company => [
+@@ -179,7 +181,7 @@ async function otherCertificateObserved(input: { companyId: string; receiverEdie
+       ]),
+     ])
+     if ([direct, ...cached].some(rows => rows.some(row => preventsAbsence(row, now)))) return true
+-    const linked = identifiers.filter(item => ['edielid','ediel_id'].includes(item.identifier_type.toLowerCase()))
++    const linked = identifiers.filter(item => ['edielid','ediel_id','ediel'].includes(item.identifier_type.toLowerCase()))
+       .map(item => item.actor_id)
+     if (!linked.length) return false
+     const related = await Promise.all([
+diff --git a/scripts/ediel-service-role-company-filter-baseline.json b/scripts/ediel-service-role-company-filter-baseline.json
+index 94ad07d32..46c634ee8 100644
+--- a/scripts/ediel-service-role-company-filter-baseline.json
++++ b/scripts/ediel-service-role-company-filter-baseline.json
+@@ -1017,6 +1017,20 @@
+       "kommenterade": 1,
+       "reason": "COMPANY_ID_NULL_UTTRYCKLIGT",
+       "note": "Endast plattformens delade produktionscertifikat med company_id IS NULL för det egna Ediel-id:t."
++    },
++    {
++      "file": "lib/ediel/security/recipientCertificatePlaintext.ts",
++      "table": "platform_actor_certificates",
++      "kommenterade": 1,
++      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID",
++      "note": "Publika certifikat i aktörsregistret saknar bolagskolumn och kan bara stoppa klartext."
++    },
++    {
++      "file": "lib/ediel/security/recipientCertificatePlaintext.ts",
++      "table": "platform_actor_identifiers",
++      "kommenterade": 1,
++      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID",
++      "note": "Gemensamma Ediel-id saknar bolagskolumn och kopplar enbart tidigare observationer till spärren."
+     }
+   ]
+ }

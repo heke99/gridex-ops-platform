@@ -1,0 +1,176 @@
+--- a/lib/ediel/productionAttestation.ts
++++ b/lib/ediel/productionAttestation.ts
+@@ -1,6 +1,11 @@
+ // r4456 25.14: superadmins intyg att aktörstesterna är godkända, utan bilaga. Databasen äger reglerna (20270120655001).
+ // När allt annat är klart provkörs bolaget och aktiveras. Saknas något ligger intyget kvar, och försöket görs om när
+ // en uppgift sparas och i den befintliga bakgrundskörningen. Inget meddelande skapas eller skickas här.
++import { randomUUID } from 'node:crypto'
++import { resolveCanonicalActorContext } from '@/lib/ediel/core/actorRegistry'
++import { processActorRole, routeActorBinding } from '@/lib/ediel/core/marketRole'
++import { validateRouteDeclaredApplicationReference } from '@/lib/ediel/core/applicationReferenceResolver'
++import { tenantSelect } from '@/lib/supabase/tenantQuery'
+ import { getCompanyProductionReadiness, runProductionDryRun, type ProductionReadinessResult } from '@/lib/ediel/productionReadiness'
+ import { ROLE_LABEL, activateCompanyProduction, missingText, readProductionActivationOptions, readProductionState, type ProductionActivationOptions } from '@/lib/ediel/productionActivation'
+ import { verifiedMeteringSmtp } from '@/lib/ediel/gridOwnerMailbox'
+@@ -147,6 +152,14 @@
+   if (!live && !view) return unavailable
+   const managed = (view?.attestations ?? []).filter(a => !a.endedAt && !a.settledAt && a.identity.approvalFormVersion === 2)
+   const managedFamilies = managed.map(a => a.messageFamily)
++  // Två väntande intyg kräver ett gemensamt beslut. Databasen kan annars ta med en roll som inte valdes.
++  const pending = managed.filter(a => a.messageFamily === 'PRODAT')
++  const joint = !live && ['supplier', 'esco'].every(role => pending.some(a => a.actorRole === role))
++  const paired = selection.filter(key => key === 'supplier|PRODAT' || key === 'esco|PRODAT')
++  if (joint && (pending.length !== 2 || paired.length !== 2 || new Set(paired).size !== 2)) {
++    return { status: 'waiting', gaps: [{ text: 'Två PRODAT-intyg väntar. Kontrollera och välj båda rollerna tillsammans.',
++      href: '/admin/platform/go-live/' + companyId + '#godkann-bolaget' }] }
++  }
+   if (view && !pendingMeteringAccess(view)) {
+     return { status: 'waiting', gaps: [{ text: 'Kontrollera Ediel-brevlådan och SMTP-kontot för mätvärden.',
+       href: `/admin/companies/${companyId}#ediel-actor` }] }
+@@ -165,13 +178,58 @@
+   const gaps = approvalGaps({ companyId, selection, heldDigest, options, readiness })
+   if (gaps.length > 0) return { status: 'waiting', gaps }
+ 
+-  const [actorRole, messageFamily] = selection[0].split('|')
+-  const chosen = options.capabilities.find((row) => row.actorRole === actorRole && row.messageFamily === messageFamily)!
+-  const dryRun = await runProductionDryRun(companyId, actorUserId, { actorRole, messageFamily, messageCode: chosen.codes[0], routeProfileId: chosen.routes[0].id })
+-  readiness = await getCompanyProductionReadiness(companyId, { checkedBy: actorUserId, persist: true })
+-  const late = new Map<string, ApprovalGap>()
+-  addIssues(late, [...dryRun.blockingIssues, ...readiness.blockingIssues], companyId)
+-  if (late.size > 0) return { status: 'waiting', gaps: [...late.values()] }
++  const trialGroupId = joint ? randomUUID() : null
++  const trials = joint ? paired : selection.slice(0, 1)
++  const snapshot = readiness.configurationSnapshot
++  const receipts = new Set([readiness.latestDryRun.id])
++  if (!trials.length) return unavailable
++  for (const key of trials) {
++    const chosen = options.capabilities.find(row => row.actorRole + '|' + row.messageFamily === key)
++    if (!chosen?.ready || !chosen.actorTestApproved || !chosen.codes.length) return unavailable
++    const { actorRole, messageFamily } = chosen
++    const route = joint ? chosen.routes.find(r => r.preparedForApproval && r.receiverEdielId) : chosen.routes[0]
++    if (!route) return { status: 'waiting', gaps: [{ text: 'Verifierad mottagarväg saknas för ' + ROLE_LABEL[actorRole] + ', ' + messageFamily + '.',
++      href: '/admin/platform/go-live/' + companyId + '#godkann-bolaget' }] }
++    let messageCode = chosen.codes[0]
++    let proof: { trialGroupId: string; trialId: string; routeVersion: string } | undefined
++    if (trialGroupId) {
++      const role = actorRole === 'esco' ? 'energy_service_company' : 'supplier'
++      const actor = await resolveCanonicalActorContext('production', companyId, role, messageFamily)
++      const { data: row, error } = await tenantSelect(companyId, 'ediel_route_profiles',
++        'actor_setting_id,metadata,receiver_ediel_id,application_reference,message_code,route_version')
++        .eq('environment','production').eq('id',route.id).eq('message_family',messageFamily)
++        .eq('production_mode','shadow').eq('is_active',true).eq('is_enabled',true).maybeSingle<{
++          actor_setting_id: string | null; metadata: unknown; receiver_ediel_id: string | null; application_reference: string | null
++          message_code: string | null; route_version: number
++        }>()
++      if (error || !row || actor.actorRole !== role || routeActorBinding(row) !== actor.actor.id ||
++          row.receiver_ediel_id !== route.receiverEdielId || !Number.isSafeInteger(row.route_version) ||
++          (role === 'supplier' && !row.message_code && chosen.codes.length > 1)) return unavailable
++      messageCode = row.message_code ?? messageCode
++      if (!chosen.codes.includes(messageCode) || processActorRole(row.application_reference) !== role ||
++          !validateRouteDeclaredApplicationReference({ messageFamily, businessCode: messageCode,
++            routeProfile: { applicationReference: row.application_reference } }).ok) return unavailable
++      proof = { trialGroupId, trialId: randomUUID(), routeVersion: String(row.route_version) }
++    }
++    const trial = { actorRole, messageFamily, messageCode, routeProfileId: route.id, ...proof }
++    const dryRun = await runProductionDryRun(companyId, actorUserId, trial)
++    readiness = await getCompanyProductionReadiness(companyId, { checkedBy: actorUserId, persist: true, ...(proof && { prodatTrial: trial }) })
++    const late = new Map<string, ApprovalGap>()
++    addIssues(late, [...dryRun.blockingIssues, ...readiness.blockingIssues], companyId)
++    if (late.size > 0) return { status: 'waiting', gaps: [...late.values()] }
++    if (!proof) continue
++    const { id, metadata } = readiness.latestDryRun
++    const preview = metadata?.previewMetadata as Record<string, unknown> | undefined
++    const saved = preview?.selection as Record<string, unknown> | undefined
++    if (!dryRun.success || !id || receipts.has(id) || metadata?.success !== true ||
++        readiness.configurationSnapshot.id !== snapshot.id || readiness.configurationSnapshot.hash !== snapshot.hash ||
++        preview?.productionRouteProfileId !== route.id || preview.productionProdatRouteProfileId !== route.id ||
++        readiness.summary.activeProductionProdatRouteProfileId !== route.id || preview.receiverSubAddress !== readiness.summary.receiverSubAddress ||
++        saved?.actorRole !== actorRole || saved.messageFamily !== messageFamily ||
++        saved.messageCode !== messageCode || saved.routeProfileId !== route.id || saved.trialGroupId !== proof.trialGroupId ||
++        saved.trialId !== proof.trialId || saved.routeVersion !== proof.routeVersion) return unavailable
++    receipts.add(id)
++  }
+   if (!readiness.latestCheck.id || !readiness.latestDryRun.id || !readiness.configurationSnapshot.id) throw new Error('Kontrollen är ofullständig.')
+   const done = await activateCompanyProduction({
+     mode: live ? 'complete' : 'approve', actorUserId, companyId, expectedStateVersion: state?.state_version ?? null, configurationSnapshotId: readiness.configurationSnapshot.id,
+--- a/lib/ediel/productionReadiness.part-2.ts
++++ b/lib/ediel/productionReadiness.part-2.ts
+@@ -1,3 +1,4 @@
++import type { ProductionSelection } from './productionActivation'
+ import { registeredSenderMatches } from "./core/registeredSenderSubaddress";
+ import { isUtiltsReference, operationalProfileRole, pairedProductionProfile, processActorRole, routeActorBinding } from "@/lib/ediel/core/marketRole";
+ // Extracted from productionReadiness.ts; keep public imports on the facade module.
+@@ -26,6 +27,7 @@
+   options: {
+     checkedBy?: string | null;
+     persist?: boolean;
++    prodatTrial?: ProductionSelection & { routeVersion?: string };
+   } = {},
+ ): Promise<ProductionReadinessResult> {
+   const company = await getCompany(companyId);
+@@ -181,14 +183,29 @@
+   );
+   // En tidsstämpel på en äldre profil får inte gå före den nyss prövade
+   // vägen. Databasen kräver ett eget förberedelsekvitto på samma version.
+-  // Ett uttryckligt val av primärprofil har fortfarande företräde nedan.
++  // Den vanliga översikten behåller primärvalet. Ett gemensamt PRODAT-prov
++  // kräver den aktuella rollens eget kvitto. Ingen reservprofil får användas.
++  const trial = options.prodatTrial
++  let boundProdat: RouteProfileRow | null = null
+   if (options.checkedBy && activeProductionRoutes.some(row => (row.metadata as { preparedForApproval?: boolean } | null)?.preparedForApproval)) {
+     const { readProductionActivationOptions } = await import('./productionActivation')
+     const choices = await readProductionActivationOptions(companyId, options.checkedBy).catch(() => null)
++    if (trial && trial.messageFamily === 'PRODAT') {
++      const role = trial.actorRole === 'esco' ? 'energy_service_company' : 'supplier'
++      const cap = choices?.capabilities.find(c => c.actorRole === trial.actorRole && c.messageFamily === 'PRODAT')
++      const receipt = cap?.routes.find(r => r.preparedForApproval && r.id === trial.routeProfileId)
++      const route = activeProductionRoutes.find(r => r.id === trial.routeProfileId)
++      if (cap?.ready && cap.actorTestApproved && cap.codes.includes(trial.messageCode) && receipt?.receiverEdielId &&
++          route?.message_family === 'PRODAT' && route.production_mode === 'shadow' && route.receiver_source === 'fixed_counterparty' &&
++          route.receiver_ediel_id === receipt.receiverEdielId && route.route_version != null && trial.routeVersion === String(route.route_version) &&
++          (!route.message_code || route.message_code === trial.messageCode) && processActorRole(text(route.application_reference)) === role &&
++          routeReceiverSubaddress(route) === text(route.receiver_subaddress) &&
++          routeReceiverSubaddress(route) === text(route.receiver_sub_address)) boundProdat = route
++    }
+     const preferred = new Set(choices?.capabilities.flatMap(c => c.routes.filter(r => r.preparedForApproval).map(r => r.id)))
+     if (preferred.size) activeProductionRoutes.sort((a, b) => Number(preferred.has(b.id)) - Number(preferred.has(a.id)))
+   }
+-  const productionProdatRoute = pickPrimary(
++  const productionProdatRoute = trial ? boundProdat : pickPrimary(
+     activeProductionRoutes.filter((row) =>
+       routeMatchesMessageFamily(row, "PRODAT"),
+     ),
+@@ -199,7 +216,7 @@
+       routeMatchesMessageFamily(row, "UTILTS"),
+     ),
+   );
+-  const productionRoute =
++  const productionRoute = trial ? boundProdat :
+     productionProdatRoute ??
+     pickPrimary(
+       activeProductionRoutes,
+@@ -319,7 +336,7 @@
+     text(productionRoute && productionRoute === productionUtiltsRoute ? productionActor?.sender_subaddress_utilts : productionActor?.sender_subaddress_prodat) ??
+     text(productionActor?.sender_sub_address) ??
+     text(productionActor?.sender_subaddress);
+-  const receiverSubAddress =
++  const receiverSubAddress = trial ? routeReceiverSubaddress(productionRoute) :
+     text(productionRoute?.receiver_sub_address) ??
+     text(productionRoute?.receiver_subaddress) ??
+     text(productionActor?.receiver_sub_address) ??
+--- a/lib/ediel/productionReadiness.part-3.ts
++++ b/lib/ediel/productionReadiness.part-3.ts
+@@ -16,11 +16,12 @@
+ export async function runProductionDryRun(
+   companyId: string,
+   actorUserId: string,
+-  selection?: ProductionSelection,
++  selection?: ProductionSelection & { trialGroupId?: string; routeVersion?: string },
+ ): Promise<ProductionDryRunResult> {
+   const readiness = await getCompanyProductionReadiness(companyId, {
+     checkedBy: actorUserId,
+     persist: true,
++    ...(selection?.trialGroupId && { prodatTrial: selection }),
+   });
+   // Valet prövas på nytt mot sparade uppgifter. Inget meddelande behövs, och varje verkligt meddelande prövas för sig vid sändning.
+   let options: ProductionActivationOptions | null = null

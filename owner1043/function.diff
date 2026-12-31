@@ -1,0 +1,42 @@
+--- 79254/function.sql
++++ 1043/function.sql
+@@ -1,8 +1,9 @@
+-CREATE FUNCTION gridex_registry_import.owner_effects_v1(p_before jsonb, p_after jsonb, p_items jsonb) RETURNS jsonb
++CREATE OR REPLACE FUNCTION gridex_registry_import.owner_effects_v1(p_before jsonb, p_after jsonb, p_items jsonb) RETURNS jsonb
+     LANGUAGE plpgsql IMMUTABLE
+     SET search_path TO 'pg_catalog'
+     AS $_$
+ DECLARE result jsonb;
++ old_owner_rows jsonb; new_owner_rows jsonb; old_owner_hashes jsonb; new_owner_hashes jsonb;
+ BEGIN
+  IF (p_before->>'baseline' ~ '^[0-9a-f]{64}$' AND p_before->>'outside' ~ '^[0-9a-f]{64}$'
+      AND p_before->'outside'=p_after->'outside'
+@@ -13,12 +14,16 @@
+      AND jsonb_typeof(p_before->'rowHashes')='object' AND jsonb_typeof(p_after->'rowHashes')='object'
+      AND jsonb_typeof(p_items)='array') IS NOT TRUE
+  THEN RAISE EXCEPTION 'ediel_registry_protected_owner_changed'; END IF;
+- IF EXISTS(SELECT FROM jsonb_object_keys((p_before->'owners')||(p_after->'owners')) eid
++ old_owner_rows:=p_before->'owners';
++ new_owner_rows:=p_after->'owners';
++ old_owner_hashes:=p_before->'rowHashes';
++ new_owner_hashes:=p_after->'rowHashes';
++ IF EXISTS(SELECT FROM jsonb_object_keys((old_owner_rows)||(new_owner_rows)) eid
+     WHERE NOT EXISTS(SELECT FROM jsonb_array_elements(p_items) i WHERE i->>'edielId'=eid))
+  THEN RAISE EXCEPTION 'ediel_registry_owner_not_reviewed'; END IF;
+  WITH outcomes AS (
+-   SELECT i,i->>'edielId' AS eid,coalesce(p_before->'owners'->(i->>'edielId'),'[]'::jsonb) AS old_rows,
+-     coalesce(p_after->'owners'->(i->>'edielId'),'[]'::jsonb) AS new_rows
++   SELECT i,i->>'edielId' AS eid,coalesce(old_owner_rows->(i->>'edielId'),'[]'::jsonb) AS old_rows,
++     coalesce(new_owner_rows->(i->>'edielId'),'[]'::jsonb) AS new_rows
+    FROM jsonb_array_elements(p_items) i
+  )
+  SELECT jsonb_object_agg_unique(eid,jsonb_build_object('before',old_rows,'after',new_rows,
+@@ -28,7 +33,7 @@
+     -- En spärrad nätägarrad ska vara byte för byte oförändrad. En
+     -- omprövad väg kan samtidigt ha ändrats och redovisas då före/efter.
+     (e.value->>'reason' IS NOT NULL
+-       AND (p_before->'rowHashes'->e.key) IS NOT DISTINCT FROM (p_after->'rowHashes'->e.key)
++       AND (old_owner_hashes->e.key) IS NOT DISTINCT FROM (new_owner_hashes->e.key)
+        AND jsonb_array_length(e.value->'before')=jsonb_array_length(e.value->'after'))
+     OR (e.value->'reason'='null'::jsonb AND jsonb_array_length(e.value->'after')=1
+         AND jsonb_array_length(e.value->'before')=CASE WHEN (e.value->>'newOwner')::boolean THEN 0 ELSE 1 END

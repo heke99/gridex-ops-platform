@@ -1,0 +1,190 @@
+--- a/app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx
++++ b/app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx
+@@ -25,14 +25,20 @@
+ 
+ const signatureEvent = 'contract.signature_requested'
+ type SignatureHistoryScope = { companyId: string; customerId: string; contractId: string }
+-type TransportStatus = { status: string | null; provider_message_id: string | null }
++type TransportStatus = { status: string | null; provider_message_id: string | null; sent_at: string | null; delivered_at?: string | null }
++
++function hasReceipt(row: TransportStatus, at = row.sent_at) {
++  return Boolean(row.provider_message_id?.trim() && at && Number.isFinite(Date.parse(at)))
++}
+ 
+ function communicationOutcome(log: TransportStatus): SignatureRequestDelivery {
+   switch (log.status) {
+     case 'sent':
++      return hasReceipt(log) ? 'sent' : 'unknown'
+     case 'delivered':
++      return hasReceipt(log, log.delivered_at ?? null) ? 'delivered' : 'unknown'
+     case 'complained':
+-      return log.provider_message_id ? log.status : 'unknown'
++      return log.provider_message_id?.trim() ? log.status : 'unknown'
+     case 'failed':
+     case 'bounced':
+       return 'failed'
+@@ -47,20 +53,23 @@
+ 
+ function deliveryOutcome(log: TransportStatus, queue: TransportStatus | undefined): SignatureRequestDelivery {
+   if (!queue) return communicationOutcome(log)
++  if (queue.status === 'blocked_tenant_state' && (log.provider_message_id || queue.provider_message_id || log.sent_at || queue.sent_at)) return 'unknown'
+   // A provider callback can finish a send whose queue write was interrupted.
+-  if (log.provider_message_id && log.provider_message_id === queue.provider_message_id) {
+-    if (log.status === 'delivered') return 'delivered'
++  if (log.provider_message_id && queue.provider_message_id && log.provider_message_id !== queue.provider_message_id) return 'unknown'
++  if (log.provider_message_id?.trim() && log.provider_message_id === queue.provider_message_id) {
++    if (log.status === 'delivered') return communicationOutcome(log)
+     if (log.status === 'bounced' || log.status === 'failed') return 'failed'
+     if (log.status === 'complained') return 'complained'
+   }
+   switch (queue.status) {
+     case 'queued':
+     case 'processing':
+-    case 'sent':
+     case 'failed':
+     case 'delivery_uncertain':
+     case 'cancelled':
+       return queue.status
++    case 'sent':
++      return hasReceipt(queue) ? 'sent' : 'unknown'
+     case 'blocked_tenant_state':
+       return 'blocked'
+     default:
+@@ -74,7 +83,7 @@
+   if (requestIds.length === 0) return status
+   const limit = 2 * requestIds.length + 1
+   const logResult = await supabaseService.from('communication_logs')
+-    .select('id,status,provider_message_id,signature_request_id:metadata->>signature_request_id', { count: 'exact' })
++    .select('id,status,provider_message_id,sent_at,delivered_at,signature_request_id:metadata->>signature_request_id', { count: 'exact' })
+     .eq('company_id', scope.companyId)
+     .eq('customer_id', scope.customerId)
+     .eq('contract_id', scope.contractId)
+@@ -96,7 +105,7 @@
+ 
+   const logIds = singleLogs.map(log => log.id)
+   const queueResult = await supabaseService.from('tenant_email_outbox')
+-    .select('communication_log_id,status,provider_message_id', { count: 'exact' })
++    .select('communication_log_id,status,provider_message_id,sent_at', { count: 'exact' })
+     .eq('company_id', scope.companyId)
+     .eq('customer_id', scope.customerId)
+     .eq('email_type', signatureEvent)
+@@ -349,7 +358,7 @@
+                         ? `Återkallad ${formatDateTime(request.revoked_at)}`
+                         : request.sent_at
+                           ? `Utskick begärt ${formatDateTime(request.sent_at)}`
+-                          : 'Skapad men ännu inte markerad som skickad'}
++                          : 'Begäran skapad'}
+                   </div>
+                   <div className="mt-2 font-medium text-slate-800">Mejl: {copy.label}</div>
+                   {copy.next ? <p className="mt-1 text-xs text-slate-600">{copy.next}</p> : null}
+--- a/__tests__/proof-ops-signature-history-delivery.test.ts
++++ b/__tests__/proof-ops-signature-history-delivery.test.ts
+@@ -56,7 +56,7 @@
+       { id: 'log-2', ...scope, status: 'queued', provider_message_id: null, signature_request_id: 'req-failed' },
+     ],
+     tenant_email_outbox: [
+-      { communication_log_id: 'log-1', company_id: 'co', customer_id: 'cu', email_type: 'contract.signature_requested', status: 'sent', provider_message_id: 'pm-1' },
++      { communication_log_id: 'log-1', company_id: 'co', customer_id: 'cu', email_type: 'contract.signature_requested', status: 'sent', provider_message_id: 'pm-1', sent_at: '2026-11-02T10:01:00Z' },
+       { communication_log_id: 'log-2', company_id: 'co', customer_id: 'cu', email_type: 'contract.signature_requested', status: 'failed', provider_message_id: null },
+     ],
+   }
+@@ -92,3 +92,99 @@
+   for (const name of ['requested_on','reference','version','customer_contract_id']) expect(html).toContain('name="'+name+'"')
+   expect(html).toContain('Registrera begäran')
+ })
++
++it.each([
++  ['blocked_tenant_state','Blockerat'],['queued','Köat'],['processing','Bearbetas'],
++  ['delivery_uncertain','Osäker leverans'],['failed','Misslyckat'],['cancelled','Avbrutet'],
++] as const)('does not present request.sent_at as proof of delivery when the queue is %s', async (status, label) => {
++  db.tables.customer_contract_signature_requests[0].sent_at='2026-11-02T10:00:00Z'
++  Object.assign(db.tables.tenant_email_outbox[0],{ status,provider_message_id:null,sent_at:null })
++  const html=await render()
++  expect(html).toContain('Utskick begärt')
++  expect(html).toContain(label)
++  expect(html).not.toContain('Skickat')
++  expect(html).not.toContain('Levererat')
++})
++
++it.each([
++  [null,'2026-11-02T10:01:00Z'], ['  ','2026-11-02T10:01:00Z'], ['pm-1',null], ['pm-1','invalid'],
++])('holds a sent state without a stored provider receipt %s, %s', async (provider_message_id,sent_at) => {
++  Object.assign(db.tables.tenant_email_outbox[0],{provider_message_id,sent_at})
++  const html=await render()
++  expect(html).toContain('Obekräftad leveransstatus')
++  expect(html).not.toContain('Skickat')
++})
++
++it('does not connect different provider receipts or different customers and companies', async () => {
++  Object.assign(db.tables.communication_logs[0],{status:'delivered',provider_message_id:'pm-other'})
++  const html=await render()
++  expect(html).toContain('Obekräftad leveransstatus')
++  expect(html).not.toContain('Skickat')
++  expect(html).not.toContain('Levererat')
++  for (const patch of [{company_id:'other'},{customer_id:'other'},{contract_id:'other'},{event_key:'other'}]) {
++    const row=db.tables.communication_logs[0]
++    db.tables.communication_logs[0]={...row,...patch}
++    const shown=await render()
++    expect(shown).toContain('Obekräftad leveransstatus')
++    expect(shown).not.toContain('Skickat')
++    expect(shown).not.toContain('Levererat')
++    db.tables.communication_logs[0]=row
++  }
++})
++
++it('continues to show a matching provider delivery after an interrupted queue update', async () => {
++  Object.assign(db.tables.communication_logs[0],{status:'delivered',provider_message_id:'pm-1',delivered_at:'2026-11-02T10:01:00Z'})
++  Object.assign(db.tables.tenant_email_outbox[0],{status:'delivery_uncertain'})
++  expect(await render()).toContain('Levererat')
++})
++
++it('requires a receipt for a sent communication without a queue row', async () => {
++  db.tables.tenant_email_outbox.shift()
++  Object.assign(db.tables.communication_logs[0],{status:'sent',provider_message_id:'pm-1'})
++  const html=await render()
++  expect(html).toContain('Obekräftad leveransstatus')
++  expect(html).not.toContain('Skickat')
++  db.tables.communication_logs[0].sent_at='2026-11-02T10:01:00Z'
++  expect(await render()).toContain('Skickat')
++})
++
++it('does not use a foreign queue receipt or duplicate log and queue records', async () => {
++  const queue=db.tables.tenant_email_outbox
++  for(const field of ['company_id','customer_id','email_type','communication_log_id']){
++    const row=queue[0]
++    queue[0]={...row,[field]:'other'}
++    expect(await render()).not.toContain('Skickat')
++    queue[0]=row
++  }
++  for(const rows of [db.tables.communication_logs,queue]){
++    rows.push({...rows[0]})
++    expect(await render()).not.toContain('Skickat')
++    rows.pop()
++  }
++})
++
++it('requires a delivery timestamp for a positive provider callback',async()=>{
++  Object.assign(db.tables.communication_logs[0],{status:'delivered',provider_message_id:'pm-1',delivered_at:null})
++  const html=await render()
++  expect(html).toContain('Obekräftad leveransstatus')
++  expect(html).not.toContain('Levererat')
++})
++
++it('does not turn a contradictory blocked row into a delivered mail',async()=>{
++  Object.assign(db.tables.communication_logs[0],{status:'delivered',provider_message_id:'pm-1',delivered_at:'2026-11-02T10:01:00Z'})
++  Object.assign(db.tables.tenant_email_outbox[0],{status:'blocked_tenant_state'})
++  const html=await render()
++  expect(html).toContain('Obekräftad leveransstatus')
++  expect(html).not.toContain('Levererat')
++})
++
++it('uses the blocked queue when the request time and return banner are present',async()=>{
++  Object.assign(db.tables.customer_contract_signature_requests[0],{sent_at:'2026-11-02T10:00:00Z'})
++  Object.assign(db.tables.tenant_email_outbox[0],{status:'blocked_tenant_state',sent_at:null,provider_message_id:null})
++  vi.stubGlobal('React',React)
++  const html=renderToStaticMarkup(await Page({params:Promise.resolve({id:'cu',contractId:'ct'}),searchParams:Promise.resolve({sent:'1'})}))
++  expect(html).toContain('Blockerat')
++  expect(html).toContain('Utskick begärt')
++  expect(html).not.toContain('Skickat')
++  expect(html).not.toContain('Levererat')
++})

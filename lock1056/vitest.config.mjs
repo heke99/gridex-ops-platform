@@ -1,0 +1,12 @@
+import fs from 'node:fs'
+const root=process.cwd(), original='/tmp/gridex-bild536'
+const app=JSON.parse(fs.readFileSync(root+'/../../sign1054/manifest.json','utf8')).files.filter(f=>f.deliver).map(f=>f.path.replace(/\.tsx?$/,''))
+export default {
+  cacheDir:root+'/../cache',
+  resolve:{alias:[...app.map(p=>({find:'@/'+p,replacement:root+'/'+p})),{find:'@',replacement:original}]},
+  plugins:[{name:'fallback',enforce:'pre',resolveId(id,importer){if(importer?.startsWith(root+'/')&&id.startsWith('./')&&/\.tsx?$/.test(importer)){
+    const local=importer.slice(0,importer.lastIndexOf('/')+1)+id.slice(2)
+    if(!['.ts','.tsx'].some(ext=>fs.existsSync(local+ext)))return this.resolve(id,importer.replace(root,original),{skipSelf:true})
+  }}}],
+  test:{pool:'threads',environment:'node',cache:false,maxWorkers:1,setupFiles:[original+'/__tests__/setup.ts']}
+}

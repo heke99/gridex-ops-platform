@@ -1,0 +1,224 @@
+--- a/lib/metering/missingValues/escalation.ts
++++ b/lib/metering/missingValues/escalation.ts
+@@ -7,7 +7,10 @@
+ import { instantMicros } from '../../time/instantMicros'
+ 
+ type Scope = { environment: 'production' | 'test'; companyId: string; gridOwnerId: string }
+-type Question = Scope & { customerId: string; facilityId: string; periodStart: string; periodEnd: string }
++type Question = Scope & {
++  direction: 'consumption' | 'production'
++  meteringPointId: string; supplyPeriodId: string; resolution: 'hour' | 'quarter_hour'
++  contractId: string; contractVersion: string; signedVersion: string; customerId: string; facilityId: string; periodStart: string; periodEnd: string }
+ type Channel = 'e73' | 'email'
+ type Step = Channel | 'reminder'
+ type Authority = Scope & { verified: boolean }
+@@ -16,8 +19,8 @@
+ })
+ type Approval = Pick<Scope, 'companyId' | 'environment'> & {
+   channel: Channel; decisionId: string; verified: boolean
+-} & ({ kind: 'first'; operationKey: string } | { kind: 'established'; firstReceiptId: string })
+-type Receipt = { operationKey: string } & (
++} & ({ kind: 'first'; operationKey: string; bindingSha256: string } | { kind: 'established'; firstReceiptId: string })
++type Receipt = { operationKey: string; bindingSha256: string } & (
+   | { status: 'reserved' | 'uncertain'; step: Step }
+   | ({ status: 'sent'; sentAt: string; receiptId: string } & (
+     | { step: 'e73'; agreementId: string; agreedReplyDeadline: string | null }
+@@ -34,13 +37,15 @@
+   companyName: string
+   missing: 'consumption' | 'production' | 'none' | 'partial'
+   authorized: boolean
+-  ownerDeadline: { caseNumber: string; verified: boolean; at: string } | null
++  ownerDeadline: { bindingSha256: string; caseNumber: string; verified: boolean; at: string } | null
+   agreement: Agreement | null
+   e73Allowed: boolean
+   contact: (Authority & { email: string }) | null
+   approvals: readonly Approval[]
+   history: {
+     complete: boolean
++    pins: readonly InquiryBinding[]
++    legacyClear: boolean
+     caseNumber: string
+     receipts: readonly Receipt[]
+     e73Reply: Reply | null
+@@ -72,12 +77,53 @@
+   return typeof value === 'string' && value.length > 0 && value === value.trim()
+ }
+ 
+-/** Kanonisk tid även om tidszon eller precision ändras mellan anrop. Inga kunddata i ärendenumret. */
++/** Lock on the physical service and direction, before looking up current data or the first receipt.
++ * It survives a change of customer, point UUID, supplier agreement or billing-month overlap.
++ * An existing record, including a closed one, cannot be relabelled to a different contract. */
++export type InquiryBinding = {
++  scopeKey: string
++  caseNumber: string
++  bindingSha256: string
++  startMicros: string
++  endMicros: string
++}
++const key = (domain: string, values: readonly string[]) =>
++  createHash('sha256').update(JSON.stringify([domain, ...values])).digest('hex')
++
++function validId(value:string) {
++  return present(value) && value.length<=128 && !/[\x00-\x1f\x7f]/.test(value)
++}
++
++export function missingValuesBinding(q: Question): InquiryBinding {
++  const versions = [q.meteringPointId,q.supplyPeriodId,q.contractId,q.contractVersion,q.signedVersion]
++  if (!['production','test'].includes(q.environment) || !['consumption','production'].includes(q.direction) ||
++      !['hour','quarter_hour'].includes(q.resolution) ||
++      ![q.companyId,q.gridOwnerId,q.customerId,...versions].every(validId) ||
++      typeof q.facilityId!=='string' || !/^\d{18}$/.test(q.facilityId) ||
++      !isValidSwedishFacilityId(q.facilityId) ||
++      typeof q.periodStart !== 'string' || typeof q.periodEnd !== 'string') throw Error('missing_values_identity_invalid')
++  const start = time(q.periodStart), end = time(q.periodEnd)
++  if (start >= end) throw Error('missing_values_period_invalid')
++  const startMicros = String(start), endMicros = String(end)
++  const scopeKey = key('missing-values/scope/2',[q.environment,q.companyId,q.facilityId,q.direction])
++  const digest = key('missing-values/case/2',[scopeKey,q.gridOwnerId,q.customerId,startMicros,endMicros])
++  const caseNumber = 'GX-MV-' + digest.slice(0, 32).replace(/\d/g, digit => 'ghijklmnop'[Number(digit)]).toUpperCase()
++  const bindingSha256 = key('missing-values/basis/2',[digest,...versions,q.resolution])
++  return {scopeKey,caseNumber,bindingSha256,startMicros,endMicros}
++}
+ export function missingValuesCaseNumber(q: Question): string {
+-  const identity = [q.environment, q.companyId, q.gridOwnerId, q.customerId, q.facilityId,
+-    time(q.periodStart).toString(), time(q.periodEnd).toString()]
+-  const digest = createHash('sha256').update(JSON.stringify(identity)).digest('hex')
+-  return 'GX-MV-' + digest.slice(0, 32).replace(/\d/g, digit => 'ghijklmnop'[Number(digit)]).toUpperCase()
++  return missingValuesBinding(q).caseNumber
++}
++
++// Snapshot supplied by the internal server *under the same scope lock*. Include the current
++// immutable pin even for a first preview. Search overlaps, not just this exact case number,
++// latest contract or open jobs. A missing legacy direction must hold both directions.
++function exactPin(current: InquiryBinding, history: MissingValuesEscalation['history']) {
++  if (history.legacyClear!==true || !Array.isArray(history.pins) || history.pins.length!==1) return false
++  const p = history.pins[0]
++  return !!p && p.scopeKey===current.scopeKey && p.caseNumber===current.caseNumber &&
++    p.startMicros===current.startMicros && p.endMicros===current.endMicros &&
++    p.bindingSha256===current.bindingSha256
+ }
+ 
+ function trusted(q: Question, evidence: Authority | null) {
+@@ -115,9 +161,11 @@
+     !isValidSwedishFacilityId(q.facilityId)) return review('scope')
+ 
+   const now = time(q.now)
+-  const caseNumber = missingValuesCaseNumber(q)
++  const basis = missingValuesBinding(q)
++  if (q.direction !== q.missing || !exactPin(basis, history)) return review('check_original_request')
++  const {caseNumber,bindingSha256} = basis
+   const operation = (step: Step | 'task') => ({ caseNumber, operationKey: caseNumber + '/' + step })
+-  if (!ownerDeadline || ownerDeadline.verified !== true || ownerDeadline.caseNumber !== caseNumber ||
++  if (!ownerDeadline || ownerDeadline.bindingSha256 !== bindingSha256 || ownerDeadline.verified !== true || ownerDeadline.caseNumber !== caseNumber ||
+     time(q.periodStart) >= time(q.periodEnd) || time(ownerDeadline.at) < time(q.periodEnd)) return review('deadline')
+   if (now <= time(ownerDeadline.at)) return wait('grid_owner_deadline')
+   if (history.complete !== true || history.caseNumber !== caseNumber || !Array.isArray(history.receipts) ||
+@@ -128,7 +176,7 @@
+   const seen = new Set<string>()
+   for (const receipt of history.receipts) {
+     if (!['e73', 'email', 'reminder'].includes(receipt.step) || seen.has(receipt.step) ||
+-      receipt.operationKey !== operation(receipt.step).operationKey) return review('history')
++      receipt.bindingSha256 !== bindingSha256 || receipt.operationKey !== operation(receipt.step).operationKey) return review('history')
+     seen.add(receipt.step)
+     if (receipt.status === 'reserved') return wait('already_reserved')
+     if (receipt.status !== 'sent' || !present(receipt.receiptId) || time(receipt.sentAt) > now ||
+@@ -187,7 +235,7 @@
+   const op = operation(step)
+   const decisions = q.approvals.filter(a => a.companyId === q.companyId && a.environment === q.environment &&
+     a.channel === channel && a.verified === true && present(a.decisionId) &&
+-    ((a.kind === 'first' && a.operationKey === op.operationKey && step !== 'reminder') ||
++    ((a.kind === 'first' && a.bindingSha256 === bindingSha256 && a.operationKey === op.operationKey && step !== 'reminder') ||
+       (a.kind === 'established' && present(a.firstReceiptId))))
+   if (decisions.length > 1) return review('ambiguous_decision')
+   const decisionId = decisions[0]?.decisionId
+--- a/__tests__/missing-values-escalation.test.ts
++++ b/__tests__/missing-values-escalation.test.ts
+@@ -1,30 +1,33 @@
+ import { describe, expect, it } from 'vitest'
+ import {
+-  missingValuesCaseNumber,
++  missingValuesCaseNumber, missingValuesBinding,
+   planMissingValuesEscalation as plan,
+   type MissingValuesEscalation as Input,
+ } from '../lib/metering/missingValues/escalation'
+ 
+ const scope = { companyId: 'company-a', environment: 'production' as const, gridOwnerId: 'grid-a' }
+ const trusted = { ...scope, verified: true }
+-const question = { ...scope, customerId: 'customer-private', facilityId: '735999000000000006',
++const question = { ...scope, direction: 'consumption' as const, meteringPointId:'m1', supplyPeriodId:'s1',
++  contractId:'c1', contractVersion:'v1', signedVersion:'sv1', resolution:'hour' as const, customerId: 'customer-private', facilityId: '735999000000000006',
+   periodStart: '2026-10-31T23:00:00Z', periodEnd: '2026-11-30T23:00:00Z' }
++const pin=missingValuesBinding(question)
++const {bindingSha256}=pin
+ const caseNumber = missingValuesCaseNumber(question)
+ const active = { ...trusted, status: 'active' as const, agreementId: 'signed',
+   validFrom: '2026-10-01T00:00:00Z', validToExclusive: '2027-01-01T00:00:00Z' }
+ const address = 'matning@grid.example'
+-const e73 = { step: 'e73' as const, operationKey: caseNumber + '/e73', status: 'sent' as const,
++const e73 = { bindingSha256, step: 'e73' as const, operationKey: caseNumber + '/e73', status: 'sent' as const,
+   sentAt: '2026-12-07T09:00:00Z', receiptId: 'sent-request', agreementId: 'signed', agreedReplyDeadline: null }
+-const email = { step: 'email' as const, operationKey: caseNumber + '/email', status: 'sent' as const,
++const email = { bindingSha256, step: 'email' as const, operationKey: caseNumber + '/email', status: 'sent' as const,
+   sentAt: '2026-12-07T12:00:00Z', receiptId: 'sent-mail', recipient: address }
+ const reply = { kind: 'E16' as const, receivedAt: '2026-12-07T09:01:00Z', receiptId: e73.receiptId, verified: true }
+-const history: Input['history'] = { caseNumber, complete: true, receipts: [], e73Reply: null,
++const history: Input['history'] = { pins:[pin], legacyClear:true, caseNumber, complete: true, receipts: [], e73Reply: null,
+   emailReply: 'none', taskExists: false }
+ const permission = { ...trusted, decisionId: 'owner', channel: 'email' as const, kind: 'established' as const,
+   firstReceiptId: 'sent-first' }
+ function input(x: Partial<Input> = {}): Input {
+   return { ...question, now: '2026-12-07T10:00:00Z', companyName: 'Testbolag AB',
+-    authorized: true, missing: 'consumption', ownerDeadline: { caseNumber, verified: true, at: '2026-12-03T08:00:00Z' },
++    authorized: true, missing: 'consumption', ownerDeadline: { bindingSha256, caseNumber, verified: true, at: '2026-12-03T08:00:00Z' },
+     agreement: { ...trusted, status: 'none' }, e73Allowed: true, contact: { ...trusted, email: address },
+     approvals: [permission, { ...permission, channel: 'e73' }], history, ...x }
+ }
+@@ -32,7 +35,7 @@
+ describe('Tidsfrister, identitet och aktuellt bilateralt avtal', () => {
+   it.each([null, active])('väntar till efter nätägarens tidsfrist även när E73 vore möjlig', agreement => {
+     const at = '2026-12-08T10:00:00.123456Z'
+-    const q = input({ agreement: agreement ?? input().agreement, ownerDeadline: { caseNumber, verified: true, at }, now: at })
++    const q = input({ agreement: agreement ?? input().agreement, ownerDeadline: { bindingSha256, caseNumber, verified: true, at }, now: at })
+     expect(plan(q)).toEqual({ action: 'wait', reason: 'grid_owner_deadline' })
+     expect(plan({ ...q, now: '2026-12-08T10:00:00.123457Z' }).action).toBe(agreement ? 'propose_e73' : 'draft_email')
+   })
+@@ -51,7 +54,7 @@
+     { agreement: { ...active, gridOwnerId: 'grid-b' } }, { agreement: { ...active, environment: 'test' } },
+     { agreement: { ...active, verified: false } }, { agreement: { ...active, validToExclusive: input().now } },
+     { agreement: { ...active, validFrom: '2027-01-01T00:00:00Z' } }, { agreement: active, e73Allowed: false },
+-    { ownerDeadline: null }, { ownerDeadline: { caseNumber: 'other', at: e73.sentAt, verified: true } },
++    { ownerDeadline: null }, { ownerDeadline: { bindingSha256, caseNumber: 'other', at: e73.sentAt, verified: true } },
+     { authorized: false }, { facilityId: '735999000000000005' }, { periodEnd: '2026-11-31T23:00:00Z' },
+     { history: { ...history, complete: false } }, { history: { ...history, caseNumber: 'other' } },
+     { missing: 'partial' },
+@@ -69,7 +72,7 @@
+ 
+ describe('Första beslutet är separat för E73 och mejl', () => {
+   it('kräver rätt kanal och ett verifierat beslut för just den första frågan', () => {
+-    const first = { ...trusted, channel: 'e73' as const, kind: 'first' as const, operationKey: e73.operationKey, decisionId: 'first' }
++    const first = { bindingSha256, ...trusted, channel: 'e73' as const, kind: 'first' as const, operationKey: e73.operationKey, decisionId: 'first' }
+     expect(plan(input({ approvals: [first] }))).toMatchObject({ action: 'approval_required', channel: 'email' })
+     expect(plan(input({ approvals: [permission], agreement: active }))).toMatchObject({ action: 'approval_required', channel: 'e73' })
+     expect(plan(input({ approvals: [first], agreement: active }))).toMatchObject({ action: 'propose_e73', decisionId: 'first' })
+@@ -111,7 +114,11 @@
+ 
+ describe('Rätt nätägare, minimalt innehåll och högst en påminnelse', () => {
+   it('tar bara med efterfrågade uppgifter', () => {
+-    const q = input({ missing: 'production' })
++    const production = missingValuesBinding({...question,direction:'production'})
++    const caseNumber = production.caseNumber
++    const q = input({ missing: 'production', direction:'production',
++      history:{...history,caseNumber,pins:[production]},
++      ownerDeadline: {...input().ownerDeadline!,caseNumber,bindingSha256:production.bindingSha256} })
+     const p = plan(q)
+     expect(p).toMatchObject({ action: 'draft_email', reason: 'no_agreement', caseNumber, to: address, replyToReceiptId: null })
+     if (p.action !== 'draft_email') throw new Error('expected draft')
+@@ -158,7 +165,7 @@
+   })
+ 
+   it.each(['e73', 'email', 'reminder'] as const)('inget nytt förslag vid reserverad eller oklar %s', step => {
+-    const pending = { step, operationKey: caseNumber + '/' + step }
++    const pending = { bindingSha256, step, operationKey: caseNumber + '/' + step }
+     const receipts = step === 'reminder' ? [email] : []
+     expect(plan({ ...q, history: { ...history, receipts: [...receipts, { ...pending, status: 'reserved' }] } }))
+       .toEqual({ action: 'wait', reason: 'already_reserved' })

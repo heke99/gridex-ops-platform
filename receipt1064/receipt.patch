@@ -1,0 +1,298 @@
+--- /dev/null
++++ b/lib/customer-contracts/receiptPayment.ts
+@@ -0,0 +1,49 @@
++import 'server-only'
++import { tenantSelect } from '@/lib/supabase/tenantQuery'
++import type { OnlineSignatureReceipt } from './onlineSigning'
++
++function stop(): never {
++  throw new Error('order_terms_unavailable')
++}
++
++/** Called for both display and submission after the contract retention check.
++ * A missing payment object is never evidence that a private sale is exempt.
++ * The SQL writer independently re-checks the order on every new acceptance. */
++export async function requireReceiptPayment(receipt: OnlineSignatureReceipt, source: Record<string, unknown>): Promise<void> {
++  if (receipt.signed_at) return
++  if (source.used_at !== null || source.signed_at !== null || receipt.already_signed ||
++      receipt.status !== 'pending_signature' || source.order_terms === undefined) stop()
++  const payment = receipt.order_terms?.payment_obligation
++  if (payment) {
++    if (payment.version !== 'payment_obligation_v1' ||
++        payment.text !== 'Jag godkänner att beställningen av el innebär att jag blir betalningsskyldig enligt avtalet.' ||
++        payment.button !== 'Beställ el med betalningsskyldighet') stop()
++    return
++  }
++
++  // Only reviews without payment terms need a second source. Do not infer
++  // customer type or direction from the price, the link or the channel.
++  const { company_id: company, customer_id: customer, contract_id: contract,
++    contract_publication_version_id: publication } = receipt
++  const sale = await tenantSelect(company, 'customer_contracts',
++    'id,company_id,customer_id,contract_publication_version_id,energy_direction,status,signed_at')
++    .eq('company_id', company).eq('customer_id', customer).eq('id', contract)
++    .eq('contract_publication_version_id', publication).maybeSingle()
++  const row: unknown = sale.data
++  if (sale.error || !row || typeof row !== 'object' ||
++      !('id' in row) || row.id !== contract || !('company_id' in row) || row.company_id !== company ||
++      !('customer_id' in row) || row.customer_id !== customer ||
++      !('contract_publication_version_id' in row) || row.contract_publication_version_id !== publication ||
++      !('signed_at' in row) || row.signed_at !== null || !('status' in row) || row.status !== 'pending_signature' ||
++      !('energy_direction' in row)) stop()
++  if (row.energy_direction === 'production' && !receipt.switchStart) return
++  if (row.energy_direction !== 'consumption') stop()
++
++  const customerRead = await tenantSelect(company, 'customers', 'id,company_id,customer_type')
++    .eq('company_id', company).eq('id', customer)
++    .is('archived_at', null).is('anonymized_at', null).is('merged_into_customer_id', null).maybeSingle()
++  const person: unknown = customerRead.data
++  if (customerRead.error || !person || typeof person !== 'object' ||
++      !('id' in person) || person.id !== customer || !('company_id' in person) || person.company_id !== company ||
++      !('customer_type' in person) || (person.customer_type !== 'business' && person.customer_type !== 'association')) stop()
++}
+--- a/lib/customer-contracts/onlineSigning.ts
++++ b/lib/customer-contracts/onlineSigning.ts
+@@ -1,3 +1,4 @@
++import { requireReceiptPayment } from './receiptPayment';
+ import { queueProof, serverPolicy } from './signingOrigin';
+ import { calculateEarliestSwitchStartDate } from '@/lib/operations/switchStartDate';
+ import { requireSignatureContact } from './signatureContact';
+@@ -302,6 +303,7 @@
+   if (error) throw error;
+   const receipt = parseReceipt(data);
+   await requireContractRecordsAvailable({ companyId: receipt.company_id, contractId: receipt.contract_id });
++  await requireReceiptPayment(receipt, asObject(data));
+   return receipt;
+ }
+ 
+--- a/app/sign/contract/[token]/page.tsx
++++ b/app/sign/contract/[token]/page.tsx
+@@ -144,7 +144,7 @@
+             {signed
+               ? `Signeringen registrerades ${dateTime(receipt.signed_at)}.`
+               : approved ? 'Avtalet är inte tecknat ännu.'
+-              : 'Här ser du avtalet, priset och villkoren som gäller när du trycker på Signera avtal.'}
++              : 'Granska avtalet, priset och villkoren innan du bekräftar din beställning.'}
+           </p>
+         </header>
+ 
+--- a/__tests__/r4456-contract-early-start.test.ts
++++ b/__tests__/r4456-contract-early-start.test.ts
+@@ -4,7 +4,7 @@
+ 
+ const io = vi.hoisted(() => ({
+   offer: vi.fn(), save: vi.fn(), read: vi.fn(), finalize: vi.fn(), wait: vi.fn(),
+-  consent: vi.fn(), confirmation: vi.fn(),
++  consent: vi.fn(), confirmation: vi.fn(), scope: vi.fn(),
+ }))
+ vi.mock('server-only', () => ({}))
+ vi.mock('next/headers', () => ({ headers: async () => new Headers() }))
+@@ -23,7 +23,6 @@
+   ensureDynamicPriceConsentForSigning: io.consent, DYNAMIC_PRICE_RISK_VERSION: 'test', DYNAMIC_PRICE_RISK_INFORMATION: [],
+ }))
+ vi.mock('@/lib/ediel/retention/customerRecordClasses', () => ({ requireContractRecordsAvailable: vi.fn() }))
+-vi.mock('@/app/sign/contract/[token]/SignSubmitButton', () => ({ default: () => null }))
+ vi.mock('@/lib/email/sendCompanyEmail', () => ({ sendCompanyEmail: vi.fn() }))
+ vi.mock('@/lib/email/emailOutbox', () => ({ sendContractSignatureEmailNow: vi.fn() }))
+ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
+@@ -34,8 +33,15 @@
+     throw new Error('unexpected port')
+   },
+ } }))
+-vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: () => {
+-  const q = { eq: () => q, maybeSingle: async () => ({ data: { contract_product_version_id: 'p' } }) }
++vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: (company:string, table:string, columns:string) => {
++  const filters: Record<string,unknown> = {}
++  const q = {
++    eq: (k:string,v:string) => { filters[k] = v; return q },
++    is: (k:string,v:null) => { filters[k] = v; return q },
++    maybeSingle: async () => columns === 'contract_product_version_id,customer_site_id,site_id'
++      ? { data: { contract_product_version_id: 'p' } }
++      : io.scope(company, table, columns, filters),
++  }
+   return q
+ } }))
+ vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: () => {
+@@ -50,16 +56,23 @@
+ 
+ const token = 'a'.repeat(64)
+ const text = 'Testtext från den godkända versionen.'
++const obligation = {
++  version: 'payment_obligation_v1',
++  text: 'Jag godkänner att beställningen av el innebär att jag blir betalningsskyldig enligt avtalet.',
++  button: 'Beställ el med betalningsskyldighet',
++}
++const orderConfirmation = { payment_obligation: { version: obligation.version, accepted: true } }
+ const pending = (company: string) => ({
++  order_terms: { payment_obligation: obligation }, used_at: null, signed_at: null,
+   company_id: company, customer_id: 'customer', contract_id: 'contract', request_id: 'request',
+-  company_name: 'Test', customer_name: 'Test', contract_name: 'Test', contract_type: 'fixed', status: 'pending',
++  company_name: 'Test', customer_name: 'Test', contract_name: 'Test', contract_type: 'fixed', status: 'pending_signature',
+   expires_at: '2031-02-01T10:00:00Z', channel: 'internal', offer_reference: 'offer',
+   legal_versions: [{ module_key: 'withdrawal_right' }], pricing_snapshot: {}, pricing_snapshot_sha256: 'b'.repeat(64),
+   legal_bundle_version_id: 'bundle', contract_publication_version_id: 'pub', price_plan_version_id: 'plan',
+ })
+ const accepted = '2031-01-02T10:00:00Z'
+ const signed = (company: string) => ({
+-  ...pending(company), status: 'signed', signed_at: accepted, used_at: accepted, already_signed: false,
++  ...pending(company), status: 'signed', order_terms: null, signed_at: accepted, used_at: accepted, already_signed: false,
+ })
+ const waiting = (company: string) => ({
+   ...pending(company), waiting: true, waiting_id: 'wait', action: 'contract_sign', requested_at: accepted,
+@@ -68,6 +81,7 @@
+ async function submit(...values: string[]) {
+   const form = new FormData()
+   form.set('token', token)
++  form.set('payment_obligation', obligation.version)
+   form.set('company_id', 'untrusted')
+   form.set('contract_id', 'untrusted')
+   form.set('request_id', 'untrusted')
+@@ -139,10 +153,10 @@
+ })
+ it('preserves existing consent and signing failures without saving the optional request', async () => {
+   io.consent.mockRejectedValueOnce(new Error('consent'))
+-  await expect(finalizeOnlineContractSignature({ token, earlyStartVersion: 1 })).rejects.toThrow('consent')
++  await expect(finalizeOnlineContractSignature({ token, earlyStartVersion: 1, orderConfirmation })).rejects.toThrow('consent')
+   expect(io.finalize).not.toHaveBeenCalled()
+   io.finalize.mockResolvedValue({ error: new Error('refused') })
+-  await expect(finalizeOnlineContractSignature({ token, earlyStartVersion: 1 })).rejects.toThrow('refused')
++  await expect(finalizeOnlineContractSignature({ token, earlyStartVersion: 1, orderConfirmation })).rejects.toThrow('refused')
+   expect(io.save).not.toHaveBeenCalled()
+ })
+ it('continues confirmation if an optional port fails', async () => {
+@@ -164,10 +178,11 @@
+   expect(match).toBeTruthy()
+   return match![1]
+ }
+-async function submitStart(bases:string[],early?:string){
++async function submitStart(bases:string[],early?:string,paid = true){
+   const form=new FormData()
+   form.set('token',token)
+   for(const proof of bases)form.append('switch_start_basis',proof)
++  if(paid)form.set('payment_obligation', obligation.version)
+   if(early)form.append('early_start_request',early)
+   await expect(signContractAction(form)).rejects.toThrow('redirect')
+ }
+@@ -230,7 +245,7 @@
+   expect(io.save).not.toHaveBeenCalled()
+   await submitStart([basis(await render())], '1')
+   expect(io.finalize).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+-    p_order_confirmation: { switch_review: { review: 'a'.repeat(64), early_version: 1 } },
++    p_order_confirmation: { ...orderConfirmation, switch_review: { review: 'a'.repeat(64), early_version: 1 } },
+   }))
+ })
+ 
+@@ -243,11 +258,11 @@
+ 
+ it('preserves the independent payment requirement and leaves the early request unselected', async () => {
+   const row = { ...newStart(false), order_terms: { payment_obligation: {
+-    version: 'payment_obligation_v1', text: 'Betalningsskyldighet', button: 'Beställ el med betalningsskyldighet',
++    version: 'payment_obligation_v1', text: obligation.text, button: 'Beställ el med betalningsskyldighet',
+   } } }
+   io.read.mockResolvedValue({ data: row })
+   const proof = basis(await render())
+-  await submitStart([proof])
++  await submitStart([proof], undefined, false)
+   expect(io.finalize).not.toHaveBeenCalled()
+   const payment = { accepted: true, version: 'payment_obligation_v1' }
+   await finalizeOnlineContractSignature({
+@@ -266,3 +281,99 @@
+   expect(io.finalize).not.toHaveBeenCalled()
+   expect(io.consent).not.toHaveBeenCalled()
+ })
++
++const sale = {
++  id: 'contract', company_id: 'own', customer_id: 'customer', contract_publication_version_id: 'pub',
++  signed_at: null, status: 'pending_signature', energy_direction: 'consumption',
++}
++const person = { id: 'customer', company_id: 'own', customer_type: 'private' }
++const exempt = { ...person, customer_type: 'business' }
++function source(contract: unknown, customer: unknown, errorAt?: string) {
++  io.scope.mockImplementation((_company, table) => ({
++    data: table === 'customer_contracts' ? contract : customer, error: table === errorAt ? Error('offline') : null,
++  }))
++}
++async function deny(data: unknown) {
++  io.read.mockResolvedValue({ data })
++  const html = await render()
++  expect(html).toContain('Avtalet kunde inte hämtas just nu')
++  expect(html).not.toContain('name="token"')
++  expect(html).not.toContain('type="submit"')
++  expect(html).not.toContain('Signera avtal')
++  await expect(finalizeOnlineContractSignature({ token, orderConfirmation })).rejects.toThrow()
++  expect(io.consent).not.toHaveBeenCalled()
++  expect(io.finalize).not.toHaveBeenCalled()
++  expect(io.save).not.toHaveBeenCalled()
++  expect(io.confirmation).not.toHaveBeenCalled()
++}
++
++it('requires a separate explicit payment action even without a solar module', async () => {
++  const html = await render()
++  expect(html).toContain(obligation.text)
++  expect(html).toContain('>'+obligation.button+'</button>')
++  expect(html).not.toContain('Signera avtal')
++  const box = html.match(/<input[^>]*name="payment_obligation"[^>]*>/)?.[0]
++  expect(box).toContain('required')
++  expect(box).not.toMatch(/checked/i)
++  expect(io.scope).not.toHaveBeenCalled()
++  await expect(finalizeOnlineContractSignature({ token })).rejects.toThrow('order_confirmation_invalid')
++  expect(io.finalize).not.toHaveBeenCalled()
++})
++it.each([null, undefined, {}, '', {payment_obligation:{...obligation, button:'Signera avtal'}},
++  {payment_obligation:{...obligation, text:'OK'}}, {payment_obligation:{...obligation, version:'old'}}])(
++  'hides the form on partial private purchase terms %j', async terms => {
++    source(sale, person)
++    await deny({ ...pending('own'), order_terms: terms })
++    await deny({ ...newStart(false), order_terms: terms })
++  },
++)
++it.each([
++  [null, exempt], [sale, null], [{...sale,id:'other'}, exempt], [{...sale,company_id:'other'},exempt],
++  [{...sale,customer_id:'other'},exempt], [{...sale,contract_publication_version_id:'other'},exempt],
++  [{...sale,energy_direction:null},exempt], [{...sale,status:'signed'},exempt], [{...sale,signed_at:accepted},exempt],
++  [sale, {...exempt,id:'other'}], [sale, {...exempt,company_id:'other'}], [sale, {...exempt,customer_type:null}],
++  [sale, {...exempt,customer_type:'unknown'}], [sale,exempt,'customers'], [sale,exempt,'customer_contracts'],
++] as Array<[unknown,unknown,string?]>)('does not infer an exemption from incomplete scope %#', async (contract,customer,err) => {
++  source(contract, customer, err)
++  await deny({...pending('own'), order_terms:null})
++})
++it.each(['business','association'])('permits a verified %s without private payment terms', async customer_type => {
++  source(sale, {...person,customer_type})
++  io.read.mockResolvedValue({data:{...pending('own'),order_terms:null}})
++  expect(await render()).toContain('>Signera avtal</button>')
++  expect(io.scope).toHaveBeenNthCalledWith(1,'own','customer_contracts',
++    'id,company_id,customer_id,contract_publication_version_id,energy_direction,status,signed_at',
++    {company_id:'own',customer_id:'customer',id:'contract',contract_publication_version_id:'pub'})
++  expect(io.scope).toHaveBeenNthCalledWith(2,'own','customers','id,company_id,customer_type',
++    {company_id:'own',id:'customer',archived_at:null,anonymized_at:null,merged_into_customer_id:null})
++  await finalizeOnlineContractSignature({token})
++  expect(io.finalize).toHaveBeenCalledExactlyOnceWith()
++})
++it('requires explicit null before reading any exception and keeps internal business switch review mandatory', async () => {
++  source(sale, exempt)
++  await deny({...newStart(false),order_terms:undefined})
++  expect(io.scope).not.toHaveBeenCalled()
++  io.read.mockResolvedValue({data:{...newStart(false), order_terms:null}})
++  const html = await render()
++  expect(html).toContain('>Signera avtal</button>')
++  await finalizeOnlineContractSignature({token,switchStartBasis:basis(html)})
++  expect(io.finalize).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
++    p_order_confirmation: {switch_review: {review:'f'.repeat(64),early_version:null}},
++  }))
++})
++it('keeps production separate from consumption switches', async () => {
++  source({...sale,energy_direction:'production'},person)
++  io.read.mockResolvedValue({data:{...pending('own'), order_terms:null}})
++  expect(await render()).toContain('>Signera avtal</button>')
++  await deny({...newStart(false),order_terms:null})
++})
++it('refuses inconsistent unsigned receipts while keeping the original signed view', async () => {
++  for (const change of [{used_at:accepted},{used_at:undefined},{signed_at:false},{already_signed:true},{status:'draft'}]) {
++    await deny({...pending('own'),...change})
++  }
++  io.read.mockResolvedValue({data:signed('own')})
++  const html = await render()
++  expect(html).toContain('Avtalet är signerat')
++  expect(html).not.toContain('type="submit"')
++  expect(io.scope).not.toHaveBeenCalled()
++})

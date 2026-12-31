@@ -1,0 +1,93 @@
+--- a/lib/billing/monthlyMeteringWindows.ts
++++ b/lib/billing/monthlyMeteringWindows.ts
+@@ -21,7 +21,7 @@
+   reading_frequency?: string | null
+ }
+ type Window = { start: string; end: string }
+-type Check = { expectedPeriod: Window; requirement: MeteringResolutionRequirement }
++type Check = { supplyPeriodId: string | null; contractId: string; expectedPeriod: Window; requirement: MeteringResolutionRequirement }
+ type Candidate = { period: JsonRecord; window: Window; point: Point }
+ 
+ async function bindContracts(companyId: string, batch: Candidate[], result: Map<string, Check | null>) {
+@@ -55,7 +55,7 @@
+         price_snapshot: interval || text(locked.contract_type) ? locked : contract.price_snapshot,
+       },
+     })
+-    result.set(point.id, { expectedPeriod: window, requirement })
++    result.set(point.id, { supplyPeriodId: text(period.id), contractId: contract.id, expectedPeriod: window, requirement })
+   }
+ }
+ 
+@@ -114,3 +114,57 @@
+   }
+   return result
+ }
++
++// Kundkortets mätpunkt kan fortfarande vara ett utkast efter en bekräftad
++// leveransstart. Ett historikärende täcker inte månadens faktureringsspärr.
++// Läs bara spärrade underlag från denna körning. Ändra aldrig punktens status.
++export async function reviewDraftPointGaps(companyId: string, month: string, actorUserId: string, ids: string[]) {
++  const [year, number] = month.split('-').map(Number)
++  const { createCustomerDataTask } = await import('@/lib/customers/dataTasks')
++  const seen = new Set<string>()
++  for (let offset = 0; offset < ids.length; offset += 100) {
++    const batch = ids.slice(offset, offset + 100)
++    const result = await tenantSelect(companyId, 'billing_underlays',
++      'id,company_id,customer_id,site_id,customer_site_id,metering_point_id,supply_period_id,contract_id,customer_contract_id,missing_values_count')
++      .in('id', batch).eq('underlay_year', year).eq('underlay_month', number)
++      .eq('energy_direction', 'consumption').eq('status', 'pending').eq('readiness_status', 'blocked')
++      .eq('source_system', 'normalized_metering_values').gt('missing_values_count', 0)
++    if (result.error) throw result.error
++    const gaps = (result.data ?? []) as JsonRecord[]
++    if (!gaps.length) continue
++    const pointIds = [...new Set(gaps.flatMap(row => text(row.metering_point_id) ? [String(row.metering_point_id)] : []))]
++    if (!pointIds.length) continue
++    const listed = await tenantSelect(companyId, 'metering_points',
++      'id,company_id,customer_id,site_id,customer_site_id,grid_owner_id,status,measurement_type,product_direction,reading_frequency')
++      .in('id', pointIds).eq('status', 'draft')
++    if (listed.error) throw listed.error
++    const points = (listed.data ?? []) as (Point & { company_id: string; site_id: string; customer_site_id: string | null; grid_owner_id: string | null })[]
++    const siteIds = [...new Set(points.map(point => point.customer_site_id ?? point.site_id).filter(Boolean))]
++    if (!siteIds.length) continue
++    const sites = await tenantSelect(companyId, 'customer_sites', 'id,company_id,customer_id,grid_owner_id').in('id', siteIds)
++    if (sites.error) throw sites.error
++    const byId = new Map(((sites.data ?? []) as JsonRecord[]).map(row => [row.id, row]))
++    const windows = await internalMeteringWindows(companyId, month, points)
++    for (const point of points) {
++      const window = windows.get(point.id)
++      const site = point.customer_site_id ?? point.site_id
++      if (!window?.supplyPeriodId || seen.has(point.id) || point.company_id !== companyId ||
++        !point.customer_id || !site || (point.site_id && site !== point.site_id) || !point.grid_owner_id) continue
++      const owner = byId.get(site)
++      if (!owner || owner.company_id !== companyId || owner.customer_id !== point.customer_id ||
++        owner.grid_owner_id !== point.grid_owner_id) continue
++      if (!gaps.some(row => row.company_id === companyId && batch.includes(String(row.id)) &&
++        row.metering_point_id === point.id && row.customer_id === point.customer_id &&
++        (row.customer_site_id ?? row.site_id) === site && (!row.site_id || row.site_id === site) &&
++        row.supply_period_id === window.supplyPeriodId && row.contract_id === window.contractId &&
++        (row.customer_contract_id === null || row.customer_contract_id === window.contractId))) continue
++      await createCustomerDataTask({
++        companyId, customerId: point.customer_id, customerSiteId: site, meteringPointId: point.id,
++        taskType: 'invoice_review_required', priority: 'high', matchDescription: true, requirePersisted: true, onWriteError: 'stop',
++        description: `Mätvärden saknas för leveransperioden för ${month}. Kontrollera mätvärden och avtal på kundkortet innan fakturering.`,
++        actorUserId,
++      })
++      seen.add(point.id)
++    }
++  }
++}
+--- a/lib/billing/monthlyAutomation.ts
++++ b/lib/billing/monthlyAutomation.ts
+@@ -202,6 +202,12 @@
+           const pending = metering.review + metering.stopped + metering.requested + production.blocked +
+             (olderProduction?.blocked ?? 0) + brp.blocked + failedCustomers.size +
+             (underlayResult.priceTimelineReviewContractIds?.length ?? 0) + (underlayResult.heldPoints?.length ?? 0) + underlayResult.results.filter(row => row.status !== 'ready_for_pricing').length
++          const blockedIds = underlayResult.results.flatMap(row =>
++            row.status === 'needs_review' && row.underlayId ? [row.underlayId] : [])
++          if (blockedIds.length) {
++            const { reviewDraftPointGaps } = await import('./monthlyMeteringWindows')
++            await reviewDraftPointGaps(input.companyId, periodMonth, actorUserId, blockedIds)
++          }
+           const drafts = pending ? [] : await prepareInternalMonthlyDrafts(lease, environment, underlayResult.results.map(row => row.underlayId))
+           const status = pending ? 'completed_with_blockers' : 'completed'
+           return {

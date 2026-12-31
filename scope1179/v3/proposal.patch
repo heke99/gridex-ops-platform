@@ -1,0 +1,44 @@
+--- a/lib/ediel/flows/routeDecisionContext.ts
++++ b/lib/ediel/flows/routeDecisionContext.ts
+@@ -1,3 +1,4 @@
++import { routeScopeForProcess } from '@/lib/ediel/routeMatrix'
+ // Bridges outbound EDIFACT builders to the hardened route decision engine.
+ 
+ import { canonicalEdielActorRole } from '@/lib/ediel/actorRole'
+@@ -191,6 +192,17 @@
+     ...(selected ? { applicationReference: selected.applicationReference } : {}),
+   })
+ 
++  if (params.environment === 'production' && family === 'PRODAT' && standard === 'edifact' &&
++      code && ['Z01','Z03'].includes(code.toUpperCase()) && (canonical.route?.grid_owner_id || canonical.routeRuntime?.grid_owner_id)) {
++    const expectedScope = routeScopeForProcess({ messageFamily: family, messageCode: code })
++    if (!expectedScope || canonical.route?.route_scope !== expectedScope || canonical.routeRuntime?.route_scope !== expectedScope ||
++        canonical.route.grid_owner_id !== canonical.routeRuntime.grid_owner_id ||
++        (params.gridOwner?.id && params.gridOwner.id !== canonical.route.grid_owner_id) ||
++        (params.preferredRouteId && params.preferredRouteId !== canonical.route.id)) {
++      throw new Error('Nätägarens väg stämmer inte med meddelandet. Kontrollera vald väg.')
++    }
++  }
++
+   let authoritativeApplicationReference: string | null = null
+   let authoritativeVersion: string | null = null
+ 
+--- a/lib/ediel/outbox/routeContract.ts
++++ b/lib/ediel/outbox/routeContract.ts
+@@ -1,3 +1,4 @@
++import { routeScopeForProcess } from '@/lib/ediel/routeMatrix'
+ import { activeSenderMatches } from '@/lib/ediel/outbox/outboundSenderSubaddress'
+ import { gridOwnerUtiltsProtection, gridOwnerUtiltsRoute } from '@/lib/ediel/gridOwnerTransport'
+ import { receiptTransportFamily } from '@/lib/ediel/transport/gridOwnerUtilts'
+@@ -234,6 +235,11 @@
+   if (clean(runtime.message_family) && !same(runtime.message_family, message.message_family)) {
+     return { ok: false, blocker: 'route_message_family_mismatch', fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: null, certificateFingerprint: null, checks: [] }
+   }
++  if (!boundAck && message.environment === 'production' && runtime.grid_owner_id && upper(message.message_family) === 'PRODAT' &&
++      ['Z01','Z03'].includes(upper(message.message_code) ?? '') &&
++      runtime.route_scope !== routeScopeForProcess({ messageFamily: 'PRODAT', messageCode: message.message_code })) {
++    return { ok: false, blocker: 'route_message_code_mismatch', fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: null, certificateFingerprint: null, checks: [] }
++  }
+   if (clean(runtime.business_code) && !same(runtime.business_code, message.message_code)
+     && !(boundAck && matchesAckBusinessCode(message.message_family, message.message_code, runtime.business_code))) {
+     return { ok: false, blocker: 'route_message_code_mismatch', fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: null, certificateFingerprint: null, checks: [] }

@@ -1,0 +1,67 @@
+--- a/lib/metering/monthlyAutopilot.ts
++++ b/lib/metering/monthlyAutopilot.ts
+@@ -49,14 +49,14 @@
+   return typeof value === 'string' && value.trim() ? value.trim() : null
+ }
+ 
+-async function listTenantMeteringPoints(companyId: string): Promise<MeteringPointRow[]> {
++async function listTenantMeteringPoints(companyId: string, internalDrafts: boolean): Promise<MeteringPointRow[]> {
+   const rows: MeteringPointRow[] = []
+   for (let from = 0; ; from += 500) {
+     const result = await supabaseService
+       .from('metering_points')
+       .select('id,customer_id,site_id,customer_site_id,grid_owner_id,status,product_direction,measurement_type,reading_frequency')
+       .eq('company_id', companyId)
+-      .in('status', ['active', 'connected'])
++      .in('status', internalDrafts ? ['active', 'connected', 'draft'] : ['active', 'connected'])
+       .order('id', { ascending: true })
+       .range(from, from + 499)
+     if (result.error) throw result.error
+@@ -79,10 +79,14 @@
+     throw new Error('Interna utkast får inte ange en sändningsväg.')
+   }
+   const bounds = stockholmMonthBounds(input.billingMonth)
+-  const points = await listTenantMeteringPoints(input.companyId)
+-  const windows = input.internalDrafts && points.length
+-    ? await (await import('@/lib/billing/monthlyMeteringWindows')).internalMeteringWindows(input.companyId, input.billingMonth, points)
++  const listed = await listTenantMeteringPoints(input.companyId, input.internalDrafts === true)
++  const windows = input.internalDrafts && listed.length
++    ? await (await import('@/lib/billing/monthlyMeteringWindows')).internalMeteringWindows(input.companyId, input.billingMonth, listed)
+     : undefined
++  // En bekräftad leverans kan börja medan kundkortets mätpunkt ännu är ett utkast.
++  // Kontrollera bara sådana utkast i den interna körningen. Ett osäkert
++  // leveransfönster (null) ska fortfarande ge stopp och får aldrig bli en begäran.
++  const points = listed.filter(point => point.status !== 'draft' || windows?.has(point.id))
+   const remaining = points.filter(point => !windows?.has(point.id))
+   const requirements = await loadMeteringResolutionRequirements({
+     companyId: input.companyId,
+--- a/__tests__/monthly-metering-windows.test.ts
++++ b/__tests__/monthly-metering-windows.test.ts
+@@ -118,3 +118,27 @@
+     .rejects.toThrow('sändningsväg')
+   expect(io.request).not.toHaveBeenCalled()
+ })
++
++it.each(['lucka', 'komplett', 'osäkert avtal', 'ingen bekräftelse', 'externt flöde', 'annat bolag', 'produktion', 'vilande'])(
++  'utkast till mätpunkt efter leveransstart, %s', async mode => {
++    io.rows.metering_points = [{ ...point, status: mode === 'vilande' ? 'inactive' : 'draft',
++      company_id: mode === 'annat bolag' ? 'other' : 'our',
++      measurement_type: mode === 'produktion' ? 'production' : 'consumption' }]
++    if (mode === 'osäkert avtal') io.rows.contract_price_snapshots = []
++    if (mode === 'ingen bekräftelse') io.periods.mockResolvedValue([{ ...period, source_message_id: null }])
++    if (mode !== 'komplett') io.rows.normalized_metering_values_readable_v1 = readings.slice(1)
++    const result = await runMeteringMarketDataAutopilot({ ...options, internalDrafts: mode !== 'externt flöde',
++      now: new Date('2026-12-17T11:00:00Z') })
++    const review = mode === 'lucka', stopped = mode === 'osäkert avtal', complete = mode === 'komplett'
++    expect(result).toMatchObject({ checked: Number(review || stopped || complete), requested: 0,
++      review: Number(review), stopped: Number(stopped), complete: Number(complete) })
++    if (review || stopped) {
++      expect(io.task).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
++        companyId: 'our', customerId: 'buyer', customerSiteId: 'home', meteringPointId: 'meter',
++        taskType: 'invoice_review_required', requirePersisted: true, matchDescription: true,
++        description: expect.stringContaining(review ? 'Mätvärden saknas för leveransperioden för 2026-11.' : 'Kontrollera kund, avtal och leveransperiod'),
++      }))
++    } else expect(io.task).not.toHaveBeenCalled()
++    expect(io.request).not.toHaveBeenCalled()
++    expect(io.prepare).not.toHaveBeenCalled()
++  })

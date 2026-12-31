@@ -1,0 +1,116 @@
+--- a/lib/ediel/config.ts
++++ b/lib/ediel/config.ts
+@@ -49,6 +49,7 @@
+ export type EdielRouteRuntimeRow = {
+   company_id?: string | null
+   route_profile_id: string
++  managedDisableRef?: string
+   own_subaddress?: string | null
+   actor_setting_id?: string | null
+   metadata?: unknown
+@@ -715,7 +716,7 @@
+ 
+ export async function getEdielRouteRuntimeByCommunicationRouteId(
+   communicationRouteId: string,
+-  options?: { companyId?: string | null; ackProfile?: EdielAckRouteProfileSelection; actorSettingId?: string }
++  options?: { forRouteEdit?: boolean; companyId?: string | null; ackProfile?: EdielAckRouteProfileSelection; actorSettingId?: string }
+ ): Promise<EdielRouteRuntimeRow | null> {
+   const scopedCompanyId = sanitize(options?.companyId)
+   const selection = options?.ackProfile
+@@ -746,7 +747,7 @@
+     // Never route through an inactive profile, even when it is the only row.
+     const activeQuery = supabaseService
+       .from('ediel_route_profiles')
+-      .select('id,company_id,communication_route_id,is_active,metadata,certificate_id,receiver_certificate_id,actor_setting_id,own_subaddress')
++      .select('id,company_id,communication_route_id,is_active,metadata,certificate_id,receiver_certificate_id,actor_setting_id,own_subaddress,route_version')
+       .eq('id', data.route_profile_id)
+       .eq('communication_route_id', communicationRouteId)
+       .eq('company_id', scopedCompanyId)
+@@ -756,7 +757,13 @@
+       || owner.company_id !== data.company_id || !(owner.is_active === true || owner.is_active === null)) {
+       throw routeProfileConfigError('ediel_route_profile_inactive')
+     }
+-    return withGridOwnerProtection(data as EdielRouteRuntimeRow, owner, options?.actorSettingId)
++    const route = withGridOwnerProtection(data as EdielRouteRuntimeRow, owner, options?.actorSettingId)
++    if (options?.forRouteEdit && route.environment === 'production' && route.message_family === 'PRODAT' &&
++      route.grid_owner_id && route.is_enabled && owner.is_active === true && Number.isSafeInteger(owner.route_version) &&
++      owner.route_version > 0 && (owner.metadata as Record<string, unknown> | null)?.platform_actor_route_id) {
++      return { ...route, managedDisableRef: [scopedCompanyId, communicationRouteId, owner.id, owner.route_version].join(':') }
++    }
++    return route
+   }
+   return (data as EdielRouteRuntimeRow | null) ?? null
+ }
+--- a/app/admin/ediel/routes/legacy/page.tsx
++++ b/app/admin/ediel/routes/legacy/page.tsx
+@@ -249,7 +249,7 @@
+  const runtimeRows: RouteRuntimeViewRow[] = await Promise.all(
+  edielRoutes.map(async (route) => {
+  let profileBlocked = false
+- const runtime = await getEdielRouteRuntimeByCommunicationRouteId(route.id, { companyId: route.company_id }).catch((error: unknown) => {
++ const runtime = await getEdielRouteRuntimeByCommunicationRouteId(route.id, { companyId: route.company_id, forRouteEdit: true }).catch((error: unknown) => {
+    if (!(error instanceof Error) || !('code' in error) ||
+      (error.code !== 'ediel_route_profile_inactive' && error.code !== 'ediel_route_profile_ambiguous')) throw error
+    profileBlocked = true
+@@ -828,6 +828,12 @@
+  <input type="checkbox" name="isEnabled" value="true" defaultChecked={runtime?.is_enabled ?? false} className="h-4 w-4 rounded border-slate-300" />
+  Ediel-profil aktiv
+  </label>
++ {runtime?.managedDisableRef && (
++   <div>
++     <input type="hidden" name="managedDisableRef" value={runtime.managedDisableRef} />
++     <p>Avmarkera och spara för att stänga av enbart den här profilen. Andra ändringar sparas inte samtidigt.</p>
++   </div>
++ )}
+ <label className="mt-3 ml-4 inline-flex items-center gap-2 text-sm text-slate-700">
+ <input type="checkbox" name="subaddressRequired" value="true" defaultChecked={runtime?.subaddress_required === true} className="h-4 w-4 rounded border-slate-300" />
+ Subadress krävs
+--- a/app/admin/ediel/routes/actions.ts
++++ b/app/admin/ediel/routes/actions.ts
+@@ -191,6 +191,7 @@
+   companyId: string
+   communicationRouteId: string
+   isEnabled: boolean
++  managedDisableRef?: string | null
+   messageFamily?: string | null
+   businessCode?: string | null
+   senderEdielId: string | null
+@@ -462,6 +463,30 @@
+     throw new Error('Ogiltigt S/MIME-avtal för nätägaren. Kontrollera parter, referens och certifikat.')
+   }
+ 
++  const managed = ownerChannel && current?.environment === 'production' && current.message_family === 'PRODAT' &&
++    current.is_enabled && !!previous.platform_actor_route_id
++  if (input.managedDisableRef || (!input.isEnabled && managed)) {
++    if (!managed || !current || current.company_id !== input.companyId || current.communication_route_id !== input.communicationRouteId ||
++        current.is_active !== true || !current.route_version || !Number.isSafeInteger(current.route_version) || current.route_version < 1 ||
++        input.managedDisableRef !== [input.companyId, input.communicationRouteId, current.id, current.route_version].join(':')) {
++      throw new Error('Profilen har ändrats. Ladda om sidan innan du fortsätter.')
++    }
++    if (!input.isEnabled) {
++      if (input.environment !== current.environment || family !== current.message_family || input.allowUnencryptedProduction) {
++        throw new Error('Stäng av profilen utan att ändra miljö, meddelandetyp eller krypteringskrav.')
++      }
++      // Avstängning får inte skriva tillbaka vydata som egna certifikat eller ändra kvittenskrav.
++      const { data, error } = await supabase.from('ediel_route_profiles')
++        .update({ is_enabled: false, updated_by: input.actorUserId, updated_at: payload.updated_at })
++        .eq('company_id', input.companyId).eq('communication_route_id', input.communicationRouteId)
++        .eq('id', current.id).eq('route_version', current.route_version).eq('is_enabled', true).eq('is_active', true)
++        .eq('environment', 'production').eq('message_family', 'PRODAT').select('id').single()
++      if (error) throw error
++      if (data?.id !== current.id) throw new Error('Avstängningen kunde inte bekräftas. Kontrollera profilen igen.')
++      return
++    }
++  }
++
+   if (existing?.id) {
+     const update = supabase.from('ediel_route_profiles').update(payload)
+       .eq('id', existing.id).eq('company_id', input.companyId).eq('communication_route_id', input.communicationRouteId)
+@@ -530,6 +555,7 @@
+     companyId,
+     communicationRouteId,
+     isEnabled: boolValue(formData, 'isEnabled'),
++    managedDisableRef: stringValue(formData, 'managedDisableRef'),
+     messageFamily: stringValue(formData, 'messageFamily'),
+     businessCode: stringValue(formData, 'businessCode'),
+     senderEdielId: stringValue(formData, 'senderEdielId'),

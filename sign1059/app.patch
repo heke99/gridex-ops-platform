@@ -1,0 +1,914 @@
+--- a/app/sign/contract/[token]/actions.ts
++++ b/app/sign/contract/[token]/actions.ts
+@@ -1,5 +1,6 @@
+ 'use server'
+ 
++import { readSwitchStartBasis } from '@/lib/customer-contracts/receiptSwitchStart'
+ import { readPaymentOrder } from '@/components/website/WebsitePaymentOrder'
+ import { headers } from 'next/headers'
+ import { redirect, unstable_rethrow } from 'next/navigation'
+@@ -32,6 +33,7 @@
+   try {
+     const result = await finalizeOnlineContractSignature({
+       token,
++      switchStartBasis: readSwitchStartBasis(formData),
+       orderConfirmation: readPaymentOrder(formData),
+       ipAddress,
+       userAgent,
+@@ -70,7 +72,7 @@
+           console.error('[contract-signing] failure_record_unavailable')
+         }
+       }
+-      redirect(`/sign/contract/${token}?error=${!receipt.read ? 'outcome_unknown' : code === PRODUCTION_OFFERS_CLOSED ? 'offer_closed' : code === INVOICE_FEE_REFUSAL_CODE ? 'new_agreement_needed' : 'not_signed'}`)
++      redirect(`/sign/contract/${token}?error=${!receipt.read ? 'outcome_unknown' : code === 'signature_switch_date_unconfirmed' ? 'review_start' : code === PRODUCTION_OFFERS_CLOSED ? 'offer_closed' : code === INVOICE_FEE_REFUSAL_CODE ? 'new_agreement_needed' : 'not_signed'}`)
+     }
+   }
+ 
+--- a/app/sign/contract/[token]/page.tsx
++++ b/app/sign/contract/[token]/page.tsx
+@@ -177,6 +177,12 @@
+             </div>
+             <div>
+               <dt className="text-slate-500">Planerad leveransstart</dt>
++              {receipt.switchStart && (
++                <dd className="mt-1">
++                  {receipt.switchStart.mode === 'specific_date' ? 'Du har valt ett bestämt datum.' : 'Du har valt snarast möjligt. Datumet är beräknat.'}
++                  {' '}Nätägaren bekräftar startdagen. Om valet är fel, kontakta din elhandlare innan du signerar.
++                </dd>
++              )}
+               <dd className="mt-1 font-medium">{dateOnly(receipt.starts_at)}</dd>
+             </div>
+             <div>
+@@ -271,6 +277,11 @@
+                 {receipt.company_name} väntar på ett godkännande och kan inte teckna avtalet direkt. Ditt godkännande sparas, och avtalet tecknas när bolagets godkännande är klart. Du får en bekräftelse då.
+               </p>
+             ) : null}
++            {errorParam === 'review_start' ? (
++              <p role="alert" className="mt-4 rounded-2xl bg-amber-100 p-3 text-sm text-amber-950">
++                Startvalet kunde inte bekräftas. Kontrollera startdatum och villkor på nytt innan du signerar.
++              </p>
++            ) : null}
+             {signError ? (
+               <p role="alert" className="mt-4 rounded-2xl bg-red-100 p-3 text-sm text-red-900">
+                 Avtalet kunde inte signeras. Försök igen, eller kontakta din elhandlare om felet kvarstår. Du behöver inte begära en ny länk för ett tillfälligt fel.
+@@ -296,6 +307,7 @@
+             ) : null}
+             <form action={signContractAction} className="mt-5">
+               <input type="hidden" name="token" value={token} />
++              {receipt.switchStart && <input type="hidden" name="switch_start_basis" value={receipt.switchStart.basis} />}
+               <input type="hidden" name="power_of_attorney_terms_version" value={ONLINE_POA_TERMS_VERSION} />
+               {isDynamicPriceContract(receipt.contract_type) ? (
+                 <fieldset className="mb-5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
+@@ -314,7 +326,7 @@
+                 <label className="mb-5 flex items-start gap-3 text-sm leading-6">
+                   <input type="checkbox" name="early_start_request" value={earlyStart.version}
+                     className="mt-1 size-4 shrink-0" />
+-                  <span>{earlyStart.text}</span>
++                  <span>{earlyStart.text}{receipt.switchStart && ' Det här valet är frivilligt. Ditt val av startdatum innebär inte i sig att du begär leverans under ångerfristen.'}</span>
+                 </label>
+               ) : null}
+               <label className="mb-5 block text-sm leading-6">
+--- a/components/admin/customers/contracts/ContractForms.tsx
++++ b/components/admin/customers/contracts/ContractForms.tsx
+@@ -1232,12 +1232,21 @@
+               </select>
+             </Field>
+ 
+-            <Field label="Startdatum">
+-              <input
+-                type="date"
+-                name="starts_at"
+-                className={inputClassName()}
+-              />
++            {offer.energy_direction === "consumption" && (
++              <Field label="Önskad start för leverantörsbytet">
++                <select name="requested_start_mode" defaultValue="" required className={inputClassName()}>
++                  <option value="" disabled>Välj enligt kundens önskemål</option>
++                  <option value="earliest_possible">Snarast möjligt</option>
++                  <option value="specific_date">Valt datum</option>
++                </select>
++                <span className="text-xs text-slate-600">
++                  Vid ett vanligt byte beräknas snarast när du sparar. Lämna då datumet tomt.
++                  Vid inflyttning använder du flödet för inflyttning.
++                </span>
++              </Field>
++            )}
++            <Field label={offer.energy_direction === "consumption" ? "Startdatum vid Valt datum" : "Startdatum"}>
++              <input type="date" name="starts_at" className={inputClassName()} />
+             </Field>
+ 
+             <Field label="Slutdatum">
+--- a/components/admin/customers/contracts/actions.ts
++++ b/components/admin/customers/contracts/actions.ts
+@@ -7,6 +7,7 @@
+ import { requireAdminActionAccess } from '@/lib/admin/guards'
+ import { archiveImportedContractPdf } from '@/lib/customer-contracts/importedContractArchive'
+ import { redirect } from 'next/navigation'
++import { readOfferStart } from '@/lib/customer-contracts/offerStart'
+ import { toInternalContractCreateError } from '@/lib/customer-contracts/internalPublicationRpcError'
+ import { autoSendSigningLinkAfterCreate } from '@/lib/customer-contracts/autoSendSigningLink'
+ import { SIGNED_AGREEMENT_WAITING_MESSAGE, SupplierTerminationWaitingError, companyEndingRefusal, getNewBusinessWait } from '@/lib/customer-contracts/waitingNewBusiness'
+@@ -654,7 +655,9 @@
+   await assertCustomerSiteTenant({ companyId, customerId, siteId })
+   await assertMeteringPointTenant({ companyId, customerId, siteId, meteringPointId })
+ 
+-  const startsAt = parseStringOrNull(formData.get('starts_at'))
++  const selectionStart = readOfferStart(formData, offer.energy_direction, signingChoice.importSignedAgreement)
++  if ('status' in selectionStart && offer.energy_direction === 'consumption') return selectionStart
++  const startsAt = ('start' in selectionStart && selectionStart.start?.requested_start_date) || parseStringOrNull(formData.get('starts_at'))
+   const signedAt: string | null = null
+   const endsAt = parseStringOrNull(formData.get('ends_at'))
+   const terminationNoticeDate = parseStringOrNull(formData.get('termination_notice_date'))
+@@ -869,6 +872,8 @@
+     offer,
+   })
+ 
++  if ('status' in selectionStart) return selectionStart
++  const offerStart = selectionStart.start
+   const canonicalCommand = resolvedSelection
+     ? await supabaseService.rpc('gridex_create_internal_customer_contract_v1', {
+         p_company_id: companyId,
+@@ -881,6 +886,7 @@
+           status,
+           contract_name: offer.name,
+           starts_at: startsAt,
++          ...offerStart,
+           ends_at: endsAt,
+           signed_at: null,
+           termination_notice_date: terminationNoticeDate,
+@@ -897,7 +903,9 @@
+     ? ((canonicalCommand.data as Record<string, unknown>)
+         .contract as CustomerContractRow | undefined)
+     : undefined
++  if (resolvedSelection && !canonicalContract?.id) throw new Error('Avtalet kunde inte bekräftas.')
+   const contract = canonicalContract ?? await createCustomerContract({
++    offerStart,
+     companyId,
+     customerId,
+     siteId,
+@@ -951,6 +959,13 @@
+     actorUserId: user.id,
+   })
+ 
++  if (offerStart) {
++    const saved = contract as CustomerContractRow & Partial<typeof offerStart>
++    if (saved.company_id !== companyId || saved.customer_id !== customerId || saved.starts_at !== startsAt ||
++        saved.requested_start_mode !== offerStart.requested_start_mode || saved.requested_start_date !== startsAt ||
++        saved.calculated_earliest_start_date !== offerStart.calculated_earliest_start_date || saved.expected_start_at !== startsAt ||
++        saved.start_date_source !== offerStart.start_date_source) throw new Error('Kontrollera startvalet på kundkortet innan signering.')
++  }
+   await addCustomerContractEvent({
+     companyId,
+     customerContractId: contract.id,
+--- /dev/null
++++ b/lib/auth/signingOrigin.ts
+@@ -0,0 +1,28 @@
++// Shared only by the public signing URL resolver and the server-side binding.
++// No request headers, browser state, form inputs or URL parameters are trusted here.
++export function cleanSigningOrigin(input: string | null | undefined): string {
++  const fail = () => { throw new Error('public_signing_origin_invalid') }
++  if (typeof input !== 'string' || input.length > 270 ||
++      !/^https:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?\/?$/i.test(input)) return fail()
++  try {
++    const url = new URL(input)
++    const host = url.hostname
++    if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' ||
++        url.search || url.hash || !host.includes('.') || host.length > 253 ||
++        host.split('.').some(s => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(s)) ||
++        !/[a-z]/i.test(host.split('.').at(-1)!) || host.endsWith('.localhost') || url.port === '0') return fail()
++    return url.origin
++  } catch {
++    return fail()
++  }
++}
++
++export function configuredSigningOrigin(): string {
++  const explicit = process.env.PUBLIC_SIGNING_BASE_URL
++  if (explicit) return cleanSigningOrigin(explicit)
++  // Same priority as getBaseAppUrl. Validate the original bytes before any
++  // normalization, including for the app fallback. No implicit localhost.
++  return cleanSigningOrigin(process.env.NEXT_PUBLIC_APP_URL ?? process.env.NEXT_PUBLIC_SITE_URL ??
++    process.env.NEXT_PUBLIC_BASE_URL ?? process.env.SITE_URL ??
++    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null))
++}
+--- a/lib/auth/urls.ts
++++ b/lib/auth/urls.ts
+@@ -1,3 +1,4 @@
++import { configuredSigningOrigin } from './signingOrigin'
+ import { LOGIN_EMAIL_CONFIRMED_MESSAGE } from '@/lib/auth/loginError'
+ 
+ export function getBaseAppUrl(purpose: 'app' | 'signing' = 'app'): string {
+@@ -21,17 +22,7 @@
+ 
+ /** Dedicated customer-facing origin; never change staff authentication URLs. */
+ export function getPublicSigningBaseUrl(): string {
+-  const configured = process.env.PUBLIC_SIGNING_BASE_URL?.trim()
+-  if (!configured) return getBaseAppUrl()
+-  try {
+-    const url = new URL(configured)
+-    if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+-      throw new Error('invalid origin')
+-    }
+-    return url.origin
+-  } catch {
+-    throw new Error('public_signing_origin_invalid')
+-  }
++  return configuredSigningOrigin()
+ }
+ 
+ const NEXT_PATH_PROBE_ORIGIN = 'https://next-path.invalid'
+--- a/lib/customer-contracts/agreementPdf.ts
++++ b/lib/customer-contracts/agreementPdf.ts
+@@ -352,10 +352,14 @@
+   return Buffer.concat(chunks)
+ }
+ 
++export function confirmationFilename(contractNumber: string): string {
++  const safeContractNumber = contractNumber.replace(/[^a-zA-Z0-9_-]+/g, '-') || 'avtal'
++  return `avtalsbekraftelse-${safeContractNumber}.pdf`
++}
++
+ export function buildAgreementPdfAttachment(input: AgreementPdfInput): EmailAttachment {
+-  const safeContractNumber = input.contractNumber.replace(/[^a-zA-Z0-9_-]+/g, '-') || 'avtal'
+   return {
+-    filename: `avtalsbekraftelse-${safeContractNumber}.pdf`,
++    filename: confirmationFilename(input.contractNumber),
+     content: buildAgreementPdfBuffer(input).toString('base64'),
+     contentType: 'application/pdf',
+   }
+--- /dev/null
++++ b/lib/customer-contracts/confirmationArchive.ts
+@@ -0,0 +1,151 @@
++import 'server-only'
++import { isDeepStrictEqual } from 'node:util'
++import { createHash } from 'node:crypto'
++import { inspectPdfStructure } from '@/lib/documents/pdfStructure'
++import { instantMicros } from '@/lib/time/instantMicros'
++import { readConfirmationPoaPdf } from '@/lib/customers/poaDocuments'
++import { poaMailEvidenceIssues } from '@/lib/email/poaMailEvidence'
++import { tenantSelect } from '@/lib/supabase/tenantQuery'
++import { confirmationFilename } from './agreementPdf'
++import { CUSTOMER_CONTRACT_DOCUMENT_BUCKET, downloadAndVerifyCustomerContractDocument, signedContractPath, type CustomerContractDocumentRow } from './documents'
++
++type Row = Record<string, unknown>
++type Scope = {
++  companyId: string; customerId: string; contractId: string; requestId: string; outboxId: string
++  logId: string; recipient: string; documentSha256: string; signatureSha256: string
++}
++function check(ok: unknown): asserts ok {
++  if (!ok) throw new Error('confirmation_archive_unverified')
++}
++function text(value: unknown): string {
++  check(typeof value === 'string' && value !== '' && value === value.trim())
++  return value
++}
++function digest(value: unknown): string {
++  check(/^[a-f0-9]{64}$/.test(text(value)))
++  return value as string
++}
++function row(value: unknown): Row {
++  check(value && typeof value === 'object' && !Array.isArray(value))
++  return value as Row
++}
++function timestamp(value: unknown) {
++    const ts = text(value)
++    check(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/.test(ts))
++    const result = instantMicros(ts)
++    check(result !== null)
++    return result
++}
++function sameTime(when: unknown, original: unknown) {
++  check(timestamp(when) === timestamp(original))
++}
++function file(item: unknown, filename: string, hash: string): Buffer {
++  const attachment = row(item)
++  check(attachment.filename === filename && !/[/\\\u0000-\u001f\u007f]/.test(filename) &&
++    attachment.contentType === 'application/pdf' &&
++    Object.keys(attachment).every(key => ['filename','contentType','content'].includes(key)))
++  const content = text(attachment.content)
++  check(content.length <= 13981016)
++  const bytes = Buffer.from(content, 'base64')
++  check(bytes.length <= 10485760 && bytes.toString('base64') === content &&
++    createHash('sha256').update(bytes).digest('hex') === hash && inspectPdfStructure(bytes).ok)
++  return bytes
++}
++
++// Server-only observation after the locked owner preview. Its inputs must come
++// from that verified server context, never a form. No grant, repair or delivery.
++export async function inspectOnlineConfirmationArchive(scope: Scope) {
++  try {
++    const {companyId, customerId, contractId, requestId, outboxId, recipient} = scope
++    for (const id of [companyId,customerId,contractId,requestId,outboxId]) check(/^[a-zA-Z0-9_-]+$/.test(text(id)))
++    const documentSha256 = digest(scope.documentSha256), signatureSha256 = digest(scope.signatureSha256)
++    async function read(table: string, where: Record<string,string>) {
++      const match = { company_id:companyId, ...where }
++      let lookup = tenantSelect(companyId, table)
++      for (const [k,v] of Object.entries(match)) lookup = lookup.eq(k,v)
++      const found = await lookup.maybeSingle()
++      check(!found.error)
++      const data = row(found.data)
++      check(Object.entries(match).every(([k,v]) => data[k] === v))
++      return data
++    }
++    const contract = await read('customer_contracts', {id:contractId, customer_id:customerId, energy_direction:'consumption',
++      signature_snapshot_sha256:signatureSha256, document_sha256:documentSha256})
++    check(['signed','active'].includes(text(contract.status)) && text(contract.signed_version) === contract.contract_version)
++    const signed = row(contract.signature_snapshot)
++    check(signed.schema === 'gridex_online_contract_signature_v2' && signed.company_id === companyId &&
++      signed.contract_id === contractId && signed.customer_id === customerId && signed.signature_request_id === requestId &&
++      signed.recipient_email === text(recipient) && signed.contract_number === contract.contract_number &&
++      signed.offer_reference === text(contract.offer_reference) && signed.pricing_snapshot_sha256 === digest(contract.snapshot_hash) &&
++      signed.tenant_communication_snapshot_sha256 === digest(contract.tenant_communication_snapshot_sha256))
++    sameTime(signed.accepted_at, contract.signed_at)
++    const ids = ['contract_publication_version_id','price_plan_version_id','legal_bundle_version_id',
++      'contract_product_version_id','contract_price_snapshot_id']
++    for (const k of ids) check(text(contract[k]) === signed[k])
++    const outbox = await read('tenant_email_outbox', {id:outboxId, customer_id:customerId, status:'queued', communication_log_id:text(scope.logId), email_type:'contract.confirmation_sent',
++      to_email:recipient, provider_idempotency_key:`tenant-email:${companyId}:${outboxId}`})
++    check(outbox.attempts === 0 && outbox.dead_letter_at === null)
++    const log = await read('communication_logs',{id:scope.logId,customer_id:customerId,contract_id:contractId,
++      event_key:'contract.confirmation_sent',template_key:'contract.confirmation_sent',recipient_email:recipient,status:'queued'})
++    const message = row(log.metadata)
++    check(message.company_email_revision === outboxId && message.source === 'canonical_online_signature' &&
++      message.signature_request_id === requestId && message.contract_id === contractId &&
++      message.signature_snapshot_sha256 === signatureSha256 && message.document_sha256 === documentSha256 &&
++      message.pricing_snapshot_sha256 === contract.snapshot_hash && log.sent_at === null && log.delivered_at === null &&
++      log.failed_at === null && log.bounced_at === null && log.complained_at === null && log.provider_message_id === null)
++    const link = {customer_id:customerId, customer_contract_id:contractId}
++    const doc = await read('customer_contract_documents', {customer_contract_id:contractId,
++      document_type:'signed_contract_pdf', document_sha256:documentSha256,
++      storage_bucket:CUSTOMER_CONTRACT_DOCUMENT_BUCKET, mime_type:'application/pdf',
++      storage_path:signedContractPath({companyId, customerContractId:contractId, documentSha256})})
++    text(doc.id)
++    check(timestamp(doc.verified_at) >= timestamp(doc.archived_at) && timestamp(doc.archived_at) >= timestamp(contract.signed_at))
++    sameTime(doc.generated_at, contract.signed_at)
++    const gen = row(doc.generation_snapshot), number = text(contract.contract_number ?? contractId)
++    check(gen.schema === 'gridex_signed_contract_document_v1' && gen.signature_request_id === requestId &&
++      gen.contract_id === contractId && gen.contract_number === number && gen.signature_snapshot_sha256 === signatureSha256)
++    sameTime(gen.signed_at,contract.signed_at)
++    for (const k of ['contract_publication_version_id','price_plan_version_id','legal_bundle_version_id',
++      'offer_reference','pricing_snapshot_sha256','tenant_communication_snapshot_sha256']) check(gen[k] === signed[k])
++    check(Array.isArray(signed.legal_versions) && signed.legal_versions.length > 0)
++    const legal = signed.legal_versions.map(value => text(row(value).id ?? row(value).legal_bundle_version_document_id))
++    check(new Set(legal).size === legal.length && isDeepStrictEqual(gen.legal_document_ids,legal))
++
++    const mandate = row(signed.power_of_attorney_snapshot)
++    const attachments = outbox.attachments, hasPoa = Object.keys(mandate).length !== 0
++    check(Array.isArray(attachments) && attachments.length === (hasPoa ? 2 : 1))
++    const agreement = file(attachments[0],confirmationFilename(number),documentSha256)
++    const original = await downloadAndVerifyCustomerContractDocument(doc as CustomerContractDocumentRow)
++    check(original.equals(agreement))
++    if (hasPoa) {
++      const id = text(mandate.power_of_attorney_id)
++      check(mandate.schema === 'ops_online_poa_v1' && mandate.company_id === companyId && mandate.customer_id === customerId &&
++        mandate.customer_contract_id === contractId && mandate.signature_request_id === requestId &&
++        mandate.legal_bundle_version_id === signed.legal_bundle_version_id && legal.includes(text(mandate.legal_bundle_version_document_id)))
++      sameTime(mandate.accepted_at,contract.signed_at)
++      const poa = await read('powers_of_attorney', {...link, id, status:'signed', source:'ops_online_signature'})
++      check(poa.revoked_at === null && isDeepStrictEqual(poa.fullmakt_snapshot,mandate) && !poaMailEvidenceIssues(poa).length)
++      sameTime(poa.accepted_at,contract.signed_at)
++      const meta = row(poa.metadata), archive = row(meta.document_archive), path = text(poa.document_path)
++      const sha = digest(archive.sha256)
++      check(sha !== documentSha256 && !archive.original_upload && !meta.pending_pdf_archive)
++      const filename = `fullmakt-${text(poa.reference)}.pdf`
++      const proof = await read('customer_authorization_documents', {...link, id:text(poa.document_id), status:'active',
++        power_of_attorney_id:id, file_name:filename, reference:text(poa.reference), upload_idempotency_key:'online-poa:'+id,
++        document_type:'power_of_attorney', storage_bucket:'customer-documents', file_path:path,
++        mime_type:'application/pdf', file_checksum:sha})
++      for (const evidence of [row(poa.evidence_payload),row(proof.metadata)]) {
++        check(evidence.signature_request_id === requestId && evidence.signature_snapshot_sha256 === signatureSha256)
++      }
++      check(row(proof.metadata).source === 'ops_online_signature' && row(proof.metadata).evidence_sha256 === archive.evidence_sha256)
++      const copy = file(attachments[1],filename,sha)
++      check(proof.file_size_bytes === copy.length)
++      check(copy.length + agreement.length <= 10485760)
++      const saved = await readConfirmationPoaPdf({companyId,customerId,powerOfAttorneyId:id},path,sha)
++      check(saved.equals(copy))
++    }
++    return {status:'observed', count:attachments.length, sendAuthorized:false} as const
++  } catch {
++    return {status:'held', count:0, sendAuthorized:false} as const
++  }
++}
+--- a/lib/customer-contracts/db.ts
++++ b/lib/customer-contracts/db.ts
+@@ -738,6 +738,7 @@
+ }
+ 
+ export async function createCustomerContract(input: {
++  offerStart?: import("./offerStart").OfferSwitchStart | null;
+   customerId: string;
+   siteId?: string | null;
+   meteringPointId?: string | null;
+@@ -937,10 +938,15 @@
+       notice_months: input.noticeMonths ?? null,
+       optional_fee_lines: input.optionalFeeLines ?? [],
+       starts_at: input.startsAt ?? null,
+-      expected_start_at: input.expectedStartAt ?? null,
++      expected_start_at: input.offerStart?.requested_start_date ?? input.expectedStartAt ?? null,
+       confirmed_start_at: input.confirmedStartAt ?? null,
+       actual_start_at: input.actualStartAt ?? null,
+-      start_date_source: input.startDateSource ?? null,
++      start_date_source: input.offerStart?.start_date_source ?? input.startDateSource ?? null,
++      ...(input.offerStart ? {
++        requested_start_date: input.offerStart.requested_start_date,
++        requested_start_mode: input.offerStart.requested_start_mode,
++        calculated_earliest_start_date: input.offerStart.calculated_earliest_start_date,
++      } : {}),
+       invoice_recipient: input.invoiceRecipient ?? null,
+       invoice_email: input.invoiceEmail ?? null,
+       invoice_reference: input.invoiceReference ?? null,
+--- /dev/null
++++ b/lib/customer-contracts/offerStart.ts
+@@ -0,0 +1,53 @@
++import { calculateEarliestSwitchStartDate } from '@/lib/operations/switchStartDate'
++import { strictIsoDate } from '@/lib/time/stockholm'
++
++export type OfferSwitchStart = {
++  requested_start_mode: 'earliest_possible' | 'specific_date'
++  requested_start_date: string
++  calculated_earliest_start_date: string | null
++  start_date_source: 'internal_offer_switch'
++}
++type Result = { start: OfferSwitchStart | null } | {
++  status: 'invalid'
++  field: 'starts_at' | 'requested_start_mode'
++  message: string
++}
++
++// Only the customer's choice comes from the form. Never accept a caller's
++// calculation, or infer a switch instruction from a proposed calendar date.
++export function readOfferStart(form: FormData, direction: string, imported: boolean): Result {
++  const modes = form.getAll('requested_start_mode')
++  const dates = form.getAll('starts_at')
++  const invalid = (message: string, field: 'starts_at' | 'requested_start_mode' = 'requested_start_mode'): Result =>
++    ({status:'invalid', field, message})
++  if (modes.length > 1 || dates.length > 1 ||
++      ['requested_start_date','calculated_earliest_start_date','expected_start_at','start_date_source',
++        'requestedStartMode','requestedStartDate','startsAt'].some(key => form.has(key))) {
++    return invalid('Startuppgifterna är motstridiga. Ladda om sidan och välj på nytt.')
++  }
++  if (direction === 'production' && modes.length === 0) return {start:null}
++  const mode = modes[0]
++  if (direction !== 'consumption' || (mode !== 'earliest_possible' && mode !== 'specific_date')) {
++    return invalid('Välj kundens önskade start för leverantörsbytet.')
++  }
++  const value = dates[0] ?? ''
++  if (mode === 'earliest_possible' && value !== '') {
++    return invalid('Töm datumfältet för Snarast möjligt eller välj Valt datum.', 'starts_at')
++  }
++  if (mode === 'earliest_possible' && imported) {
++    return invalid('Kontrollera det signerade originalet. En tidigare snarastdag kan inte räknas fram i efterhand.')
++  }
++  try {
++    const day = strictIsoDate(mode === 'specific_date' ? value :
++      calculateEarliestSwitchStartDate({requestType:'switch'}).earliestValidStartDate)
++    return {start:{
++      requested_start_mode:mode, requested_start_date:day,
++      calculated_earliest_start_date:mode === 'earliest_possible' ? day : null,
++      start_date_source:'internal_offer_switch',
++    }}
++  } catch {
++    return mode === 'specific_date'
++      ? invalid('Ange ett giltigt datum enligt kundens val.', 'starts_at')
++      : invalid('Tidigaste möjliga dag kunde inte beräknas. Avtalet har inte sparats.')
++  }
++}
+--- a/lib/customer-contracts/onlineSigning.ts
++++ b/lib/customer-contracts/onlineSigning.ts
+@@ -1,3 +1,7 @@
++import { queueProof, serverPolicy } from './signingOrigin';
++import { calculateEarliestSwitchStartDate } from '@/lib/operations/switchStartDate';
++import { requireSignatureContact } from './signatureContact';
++import { receiptSwitchStart } from "@/lib/customer-contracts/receiptSwitchStart";
+ import { confirmOrder, orderTerms, type OrderTerms } from "./productionReceiptTerms";
+ import { getEarlyStartOffer, hasWithdrawalInformation, recordEarlyStartRequest } from "@/lib/customer-legal/earlyStartRequest";
+ import { getNewBusinessWait } from "./waitingNewBusiness";
+@@ -11,7 +15,7 @@
+ import { attemptContractConfirmationDelivery, listDueContractConfirmations, recordContractConfirmationFailure } from "./confirmationDelivery";
+ import { createHash, createHmac, randomBytes } from "node:crypto";
+ import { getBaseAppUrl } from "@/lib/auth/urls";
+-import { buildAgreementPdfAttachment } from "@/lib/customer-contracts/agreementPdf";
++import { buildAgreementPdfAttachment, confirmationFilename } from "@/lib/customer-contracts/agreementPdf";
+ import { archiveSignedCustomerContractPdf, downloadAndVerifyCustomerContractDocument, CUSTOMER_CONTRACT_DOCUMENT_BUCKET, type CustomerContractDocumentRow } from "@/lib/customer-contracts/documents";
+ import { sendCompanyEmail } from "@/lib/email/sendCompanyEmail";
+ import { getEffectiveSender } from "@/lib/email/companyEmailSettings";
+@@ -41,6 +45,7 @@
+   | "customer_portal";
+ 
+ export type OnlineSignatureReceipt = {
++  switchStart?: NonNullable<ReturnType<typeof receiptSwitchStart>>;
+   order_terms?: OrderTerms;
+   request_id: string;
+   company_id: string;
+@@ -169,7 +174,7 @@
+ export function onlineSignatureFailureCode(error: unknown): string {
+   const message = error instanceof Error ? error.message : asObject(error).message;
+   if (message === 'starts_at is required when status is signed, active, or terminated') return 'delivery_start_date_required';
+-  const known = ['signature_link_expired', 'signature_link_revoked', 'signature_exact_locked_chain_invalid', PRODUCTION_OFFERS_CLOSED, INVOICE_FEE_REFUSAL_CODE];
++  const known = ['signature_switch_date_unconfirmed', 'signature_link_expired', 'signature_link_revoked', 'signature_exact_locked_chain_invalid', PRODUCTION_OFFERS_CLOSED, INVOICE_FEE_REFUSAL_CODE];
+   return typeof message === 'string' && known.includes(message) ? message : 'signature_finalization_failed';
+ }
+ 
+@@ -239,7 +244,9 @@
+   const legalVersions = Array.isArray(row.legal_versions)
+     ? row.legal_versions.map((value) => asObject(value))
+     : [];
++  const switchStart = receiptSwitchStart(row);
+   return {
++    ...(switchStart ? { switchStart } : {}),
+     ...(row.order_terms != null ? { order_terms: orderTerms.parse(row.order_terms) } : {}),
+     request_id: requiredString(row.request_id, "signature_receipt_request_id_missing"),
+     company_id: requiredString(row.company_id, "signature_receipt_company_id_missing"),
+@@ -309,6 +316,7 @@
+   command?: { id: string; expectedRequestId: string | null };
+ }) {
+   await requireContractRecordsAvailable({ companyId: input.companyId, contractId: input.contractId });
++  const contact = await requireSignatureContact(input);
+   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
+     name: 'gridex_queue_customer_contract_signature_command_v1',
+     args: Record<string, unknown>,
+@@ -318,7 +326,7 @@
+     p_customer_id: input.customerId,
+     p_contract_id: input.contractId,
+     p_actor_user_id: input.actorUserId,
+-    p_recipient_email: input.recipientEmail.trim().toLowerCase(),
++    p_recipient_email: contact,
+     p_channel: input.channel ?? 'internal',
+     p_expires_in_hours: Math.min(Math.max(input.expiresInHours ?? 72, 1), 336),
+     p_command_id: input.command?.id ?? null,
+@@ -364,6 +372,19 @@
+       portal_url: url,
+       support_email: company.supportEmail ?? company.replyTo ?? args.p_recipient_email,
+     }, { eventKey: SIGNATURE_EVENT_KEY });
++    const version = template.updated_at || template.created_at;
++    if (template.company_id !== input.companyId || template.is_active !== true || !version?.trim()) {
++      throw new Error('signature_origin_unconfirmed');
++    }
++    const snapshot = { template_id: template.id, template_key: template.template_key, template_name: template.name,
++      subject: template.subject, body_html: template.body_html, body_text: template.body_text,
++      language: template.language, updated_at: template.updated_at };
++    // These are the exact bytes stored by the existing queue command.
++    const message = { subject: rendered.subject, html: rendered.html, text: rendered.text?.trim() || '' };
++    if (message.subject !== message.subject.trim() || message.html !== message.html.trim()) {
++      throw new Error('signature_origin_unconfirmed');
++    }
++    const originProof = queueProof(input, serverPolicy(input.companyId, snapshot, version), message, url);
+     const branding = {
+       sender_mode: sender.mode,
+       sender_email: sender.senderEmail,
+@@ -383,16 +404,14 @@
+       text: rendered.text?.trim() || null,
+       template_id: template.id,
+       template_updated_at: template.updated_at ?? null,
+-      template_version: String(template.updated_at ?? template.created_at ?? ''),
++      template_version: version,
+       contract_name: contract.contract_name,
+       contract_number: contract.contract_number,
+       customer_number: customer.customer_number,
+       branding_snapshot: branding,
+       sender_snapshot: { from: sender.from, sender_email: sender.senderEmail, reply_to: sender.replyTo ?? null,
+         mode: sender.mode, domain_verified_at: sender.domainVerifiedAt ?? null },
+-      template_snapshot: { template_id: template.id, template_key: template.template_key, template_name: template.name,
+-        subject: template.subject, body_html: template.body_html, body_text: template.body_text,
+-        language: template.language, updated_at: template.updated_at },
++      template_snapshot: { ...snapshot, signing_origin: originProof },
+     });
+   }
+ 
+@@ -592,7 +611,7 @@
+   const withdrawalDeadline = contractState.withdrawal_deadline_at ?? receipt.withdrawal_deadline_at;
+   const cancellationDeadline = withdrawalLastDayForDisplay(withdrawalDeadline);
+   const attachment = contractState.document_sha256 ? {
+-    filename: `avtalsbekraftelse-${contractNumber}.pdf`,
++    filename: confirmationFilename(contractNumber),
+     content: "",
+     contentType: "application/pdf",
+   } : buildAgreementPdfAttachment({
+@@ -802,6 +821,7 @@
+   powerOfAttorneyTermsVersion?: string | null;
+   dynamicPriceConsentAccepted?: boolean;
+   dynamicPriceRiskVersion?: string | null;
++  switchStartBasis?: string;
+   earlyStartVersion?: number | null;
+   orderConfirmation?: unknown;
+   requestedMeteringMethod?: 'Z03' | 'Z04' | null;
+@@ -809,6 +829,14 @@
+   // G2-DYNPRIS-SAMTYCKE: avtal med dynamiskt pris signeras bara efter särskilt
+   // samtycke; samtycket sparas före signaturen.
+   const pending = await loadOnlineSignatureReceipt(input.token);
++  if (!pending?.signed_at && pending?.switchStart?.basis !== input.switchStartBasis) {
++    throw new Error("signature_switch_date_unconfirmed");
++  }
++  if (pending.switchStart && calculateEarliestSwitchStartDate({
++    requestType: 'switch', requestedStartDate: pending.switchStart.day,
++  }).effectiveStartDate !== pending.switchStart.day) {
++    throw new Error("signature_switch_date_unconfirmed");
++  }
+   const confirmed = pending?.order_terms ? confirmOrder(pending.order_terms, input.orderConfirmation) : null;
+   if (pending?.order_terms && !confirmed) throw new Error("order_confirmation_invalid");
+   if (pending && !pending.signed_at) {
+@@ -830,9 +858,14 @@
+       p_poa_terms_version: input.powerOfAttorneyTermsVersion ?? null,
+   };
+   const method = input.requestedMeteringMethod;
+-  const { data, error } = confirmed
++  // An internal offer always takes v4. The server contributes the exact reviewed
++  // source only after the submitted display digest matched this receipt.
++  const order = pending.switchStart ? {
++    ...confirmed, switch_review: { review: pending.switchStart.review, early_version: earlyStart?.version ?? null },
++  } : confirmed;
++  const { data, error } = order
+     ? await supabaseService.rpc("gridex_finalize_customer_contract_signature_v4", {
+-        ...args, p_requested_method: method ?? null, p_order_confirmation: confirmed,
++        ...args, p_requested_method: method ?? null, p_order_confirmation: order,
+       })
+     : method === 'Z03' || method === 'Z04'
+     ? await supabaseService.rpc("gridex_finalize_customer_contract_signature_v3", { ...args, p_requested_method: method })
+--- /dev/null
++++ b/lib/customer-contracts/receiptSwitchStart.ts
+@@ -0,0 +1,39 @@
++import 'server-only'
++import { createHash } from 'node:crypto'
++import { strictIsoDate } from '@/lib/time/stockholm'
++
++type SwitchStart = {mode: 'specific_date' | 'earliest_possible'; day: string; basis: string; review: string}
++
++// Bind the display to the current receipt. No new customer authorization.
++// This is deliberately separate from the optional early delivery request.
++export function receiptSwitchStart(row: Record<string, unknown>): SwitchStart | undefined {
++  if (row.signed_at || row.switch_start == null) return undefined
++  const fail = (): never => { throw new Error('signature_switch_date_unconfirmed') }
++  if (typeof row.switch_start !== 'object' || Array.isArray(row.switch_start)) return fail()
++  const s = row.switch_start as Record<string,unknown>
++  // The SQL digest also covers the exact documents, order, version IDs and source.
++  const review = s.review
++  if (typeof review !== 'string' || !/^[0-9a-f]{64}$/.test(review)) return fail()
++  const mode = s.mode
++  const day = strictIsoDate(row.starts_at)
++  if (s.source !== 'internal_offer_switch' || s.direction !== 'consumption' ||
++      (mode !== 'specific_date' && mode !== 'earliest_possible') ||
++      day !== row.starts_at || s.day !== day || s.expected !== day ||
++      s.calculated !== (mode === 'specific_date' ? null : day)) return fail()
++  const scope = [row.company_id,row.customer_id,row.contract_id,row.request_id,row.pricing_snapshot_sha256]
++  if (!scope.every(v=>typeof v==='string' && v.trim()) ||
++      !/^[0-9a-f]{64}$/.test(String(row.pricing_snapshot_sha256))) return fail()
++  const basis = createHash('sha256').update(JSON.stringify(['offer-switch-day/2',...scope,review,
++    s.source,mode,day,s.calculated,s.expected])).digest('hex')
++  return {mode,day,basis,review}
++}
++
++export function readSwitchStartBasis(form: FormData): string | undefined {
++  const values = form.getAll('switch_start_basis')
++  if (!values.length) return undefined
++  const value = values[0]
++  if (values.length !== 1 || typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value)) {
++    throw new Error('signature_switch_date_unconfirmed')
++  }
++  return value
++}
+--- /dev/null
++++ b/lib/customer-contracts/signatureContact.ts
+@@ -0,0 +1,29 @@
++import 'server-only'
++import { tenantSelect } from '@/lib/supabase/tenantQuery'
++
++const problem = 'Kontrollera e-postadressen på rätt kundkort innan du skapar en signeringslänk.'
++
++/** Server preflight only. The queue checks the same customer under a lock. */
++export async function requireSignatureContact(input: {
++  companyId: string
++  customerId: string
++  recipientEmail: string
++}): Promise<string> {
++  const {companyId,customerId,recipientEmail}=input
++  if (!companyId || !customerId || typeof recipientEmail !== 'string') throw new Error(problem)
++  const requested=recipientEmail.trim().toLowerCase()
++  if (requested.length>254 || !/^[^\s@<>;,]+@[^\s@<>;,]+\.[^\s@<>;,]+$/.test(requested)) {
++    throw new Error(problem)
++  }
++  // The generated column uses gridex_normalize_email. Never resolve a person
++  // by address, and never fall back to an invoice address or another record.
++  const result=await tenantSelect(companyId,'customers','id,company_id,normalized_email')
++    .eq('company_id',companyId).eq('id',customerId)
++    .is('archived_at',null).is('anonymized_at',null).is('merged_into_customer_id',null)
++    .maybeSingle()
++  const row:unknown=result.data
++  if (result.error || !row || typeof row !== 'object' ||
++      !('id' in row) || row.id!==customerId || !('company_id' in row) || row.company_id!==companyId ||
++      !('normalized_email' in row) || row.normalized_email!==requested) throw new Error(problem)
++  return requested
++}
+--- /dev/null
++++ b/lib/customer-contracts/signatureEvidence.ts
+@@ -0,0 +1,45 @@
++import 'server-only'
++import { getCompanyEmailTemplate } from '@/lib/email/emailTemplates'
++import { requireSignatureContact } from './signatureContact'
++import { originMatches, serverPolicy } from './signingOrigin'
++
++type Log = {id:string; company_id:string; customer_id:string; contract_id:string|null;
++  subject:string; recipient_email:string; metadata:Record<string,unknown>|null; template_version:string; template_key:string}
++type Mail = {id:string; company_id:string; customer_id?:string|null; communication_log_id?:string|null;
++  to_email:string; subject:string; html_body:string; text_body:string|null; attachments?:unknown[]|null}
++type Request = {id:string; token_hash:string; metadata:unknown}
++function requireValue(value: unknown): asserts value {
++  if (!value) throw new Error('signature_origin_unconfirmed')
++}
++function object(value:unknown): Record<string, unknown> {
++  requireValue(value && typeof value === 'object' && !Array.isArray(value))
++  return value as Record<string, unknown>
++}
++
++// Additional hold only. The existing tenant, request, first mail and lock
++// checks remain mandatory. Never derive authority from the snapshot itself.
++export async function requireSignatureEvidence(mail:Mail, log:Log, request:Request) {
++  const purpose = 'contract.signature_requested'
++  const snapshot = object(log.metadata?.template_snapshot)
++  const proof = object(snapshot.signing_origin)
++  const command = object(request.metadata)
++  requireValue(mail.customer_id && mail.company_id === log.company_id && mail.customer_id === log.customer_id &&
++    mail.id === command.signature_command_outbox_id && mail.communication_log_id === log.id &&
++    command.signature_command_log_id === log.id && log.contract_id && log.metadata?.contract_id === log.contract_id &&
++    log.metadata.signature_request_id === request.id && mail.to_email === log.recipient_email &&
++    log.template_key === purpose && mail.subject === log.subject && mail.text_body && !mail.attachments?.length)
++  const key = { companyId: mail.company_id, customerId: mail.customer_id, contractId: log.contract_id }
++  const contact = await requireSignatureContact({...key,recipientEmail:mail.to_email})
++  requireValue(mail.to_email === contact)
++  const current = await getCompanyEmailTemplate(key.companyId,purpose)
++  requireValue(current && current.company_id === key.companyId && current.is_active === true &&
++    log.template_version?.trim() && log.template_version === (current.updated_at || current.created_at) &&
++    snapshot.template_id === current.id && snapshot.template_key === current.template_key &&
++    snapshot.language === current.language && snapshot.updated_at === current.updated_at &&
++    snapshot.subject === current.subject && snapshot.body_html === current.body_html &&
++    (snapshot.body_text ?? null) === (current.body_text ?? null))
++  const policy = serverPolicy(key.companyId,{ ...current, template_id:current.id }, log.template_version)
++  requireValue(typeof proof.origin === 'string' && typeof proof.revision === 'string' && typeof proof.digest === 'string')
++  requireValue(originMatches(key,policy,{origin:proof.origin,revision:proof.revision,digest:proof.digest},
++    {subject:mail.subject,html:mail.html_body,text:mail.text_body},request.token_hash))
++}
+--- /dev/null
++++ b/lib/customer-contracts/signingOrigin.ts
+@@ -0,0 +1,104 @@
++import 'server-only'
++import { createHash } from 'node:crypto'
++import { cleanSigningOrigin, configuredSigningOrigin } from '../auth/signingOrigin'
++
++type Subject = Readonly<{companyId: string; customerId: string; contractId: string}>
++type ApprovedOrigin = Readonly<{companyId: string; origin: string; revision: string; active: true; derived?: boolean}>
++type Template = Readonly<{template_id: string; template_key: string; language: string;
++  subject: string; body_html: string; body_text?: string | null; updated_at?: string | null}>
++type Message = Readonly<{subject: string; html: string; text: string}>
++type Proof = Readonly<{origin: string; revision: string; digest: string}>
++
++function required(value: unknown): asserts value {
++  if (!value) throw new Error('signature_origin_unconfirmed')
++}
++const hash = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex')
++const hex = (v: string) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v)
++const valid = (s: string) => typeof s === 'string' && s.length <= 1048576 && s.trim().length > 0
++
++// Use the original signing configuration and the versioned template snapshot
++// already stored by the command. No new approval, domain setting or DB table.
++// Caller must obtain the template from the server for this company and revision.
++export function serverPolicy(companyId: string, template: Template, templateVersion: string): ApprovedOrigin {
++  required(valid(companyId) && template && valid(template.template_id) &&
++    template.template_key === 'contract.signature_requested' && template.language === 'sv' &&
++    valid(template.subject) && valid(template.body_html) &&
++    (template.body_text == null || typeof template.body_text === 'string') &&
++    typeof templateVersion === 'string' && (!template.updated_at || templateVersion === template.updated_at))
++  const origin = configuredSigningOrigin()
++  const revision = hash(JSON.stringify(['signature-template/1', companyId, origin, template.template_id,
++    templateVersion, template.subject, template.body_html, template.body_text ?? null]))
++  return { companyId, origin, revision, active: true, derived: !template.body_text }
++}
++
++// Never derive policy from the candidate link or a form.
++function current(key: Subject, policy: ApprovedOrigin) {
++  required(key && policy && valid(key.companyId) && valid(key.customerId) && valid(key.contractId))
++  required(policy.active === true && valid(policy.revision) && key.companyId === policy.companyId)
++  const origin = configuredSigningOrigin()
++  required(origin === cleanSigningOrigin(policy.origin))
++  return origin
++}
++
++export function makeSigningUrl(key: Subject, policy: ApprovedOrigin, token: string) {
++  required(hex(token))
++  return current(key, policy) + '/sign/contract/' + token
++}
++
++// Narrow, auditable template subset. Hold any unsupported HTML for review.
++// No regex inference from arbitrary HTML. Require the same exact signing link across both
++// formats and allow no other attributes, active tags, escaped URLs or links.
++function checkBodies(mail: Message, url: string, token: string, derived: boolean) {
++  required(mail && valid(mail.subject) && valid(mail.html) && valid(mail.text))
++  const marker = '<a href="' + url + '">'
++  const [before, tail, extra] = mail.html.split(marker)
++  required(extra === undefined && tail !== undefined)
++  const [label, after, more] = tail.split('</a>')
++  required(more === undefined && after !== undefined && valid(label) && !/[<>]/.test(label))
++  // The actual renderer derives plain text by stripping HTML if body_text
++  // is absent. In this case only, require its exact link-free projection.
++  const plain = mail.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
++  if (derived) required(mail.text === plain)
++  const [left, right, repeated] = derived ? [plain, ''] : mail.text.split(url)
++  required(repeated === undefined && right !== undefined && (derived || !left || /\s$/u.test(left)) &&
++    (!right || /^\s/u.test(right)))
++  for (const value of [mail.subject, before, label, after, left, right]) {
++    const text = value.replace(/<\/?(?:p|strong|em)>|<br\s*\/?>/g, '')
++      .replace(/&(?:amp|lt|gt|quot|#39);/g, '')
++    required(!/[<>\\\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(text))
++    required(!/(?:&(?:#|\w+;)|:\/|\/\/|www\.|\/sign\/contract\/|[0-9a-f]{64})/i.test(text))
++    required(!text.includes(token))
++  }
++}
++
++function inspect(key: Subject, policy: ApprovedOrigin, mail: Message, tokenHash: string): Proof {
++  const origin = current(key, policy)
++  required(hex(tokenHash) && mail && valid(mail.html))
++  const token = mail.html.match(/<a href="https:\/\/[a-z0-9.:-]+\/sign\/contract\/([0-9a-f]{64})">/)?.[1]
++  required(token && hash(token) === tokenHash)
++  checkBodies(mail, origin + '/sign/contract/' + token, token, policy.derived === true)
++  // No token, address or message text in the stored proof.
++  const digest = hash(JSON.stringify(['signature-origin/1', key.companyId, key.customerId,
++    key.contractId, origin, policy.revision, tokenHash, mail.subject, mail.html, mail.text]))
++  return { origin, revision: policy.revision, digest }
++}
++
++// Save next to the exact request and its log/outbox ids in the queue transaction.
++// Use the final persisted bytes. If the transaction changes them, fail the insert.
++export function queueProof(key: Subject, policy: ApprovedOrigin, mail: Message, signingUrl: string): Proof {
++  const token = typeof signingUrl === 'string' && signingUrl.slice(-64)
++  required(token && signingUrl === makeSigningUrl(key, policy, token))
++  return inspect(key, policy, mail, hash(token))
++}
++
++// Only an additional hold. A match cannot approve a message. The caller must
++// already have re-bound request, outbox, actor, purpose, recipient and expiry.
++export function originMatches(key: Subject, policy: ApprovedOrigin, stored: Proof | null,
++  mail: Message, requestTokenHash: string): boolean {
++  try {
++    if (!stored || !hex(stored.digest)) return false
++    const checked = inspect(key, policy, mail, requestTokenHash)
++    return checked.origin === stored.origin && checked.revision === stored.revision &&
++      checked.digest === stored.digest
++  } catch { return false }
++}
+--- a/lib/customers/poaDocuments.ts
++++ b/lib/customers/poaDocuments.ts
+@@ -121,6 +121,15 @@
+   return pdf
+ }
+ 
++/** Read only the original. Never regenerate, reserve or accept a customer-level fallback. */
++export async function readConfirmationPoaPdf(scope: PoaDocumentScope, path: string, hash: string): Promise<Buffer> {
++  const expected = `companies/${scope.companyId}/customers/${scope.customerId}/powers-of-attorney/${scope.powerOfAttorneyId}/fullmakt-${hash}.pdf`
++  if (path !== expected || !/^[a-f0-9]{64}$/.test(hash) || !Object.values(scope).every(x => /^[A-Za-z0-9_-]+$/.test(x))) {
++    throw new Error('confirmation_poa_archive_invalid')
++  }
++  return downloadVerifiedArchive(path, scope, hash)
++}
++
+ // A lost pointer is not a first capture. Rebuilding from current company or
+ // site data would replace the record of what was originally archived.
+ function assertArchivePointer(path: string | null, archive: Row) {
+--- a/lib/email/emailOutbox.ts
++++ b/lib/email/emailOutbox.ts
+@@ -1,3 +1,4 @@
++import { requireSignatureEvidence } from '@/lib/customer-contracts/signatureEvidence';
+ import { tenantInsert, tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery';
+ import { randomUUID } from "node:crypto";
+ import { supabaseService } from "@/lib/supabase/service";
+@@ -147,11 +148,11 @@
+ 
+ async function signatureEmailLog(row: TenantEmailOutboxRow) {
+   if (!row.communication_log_id || !row.customer_id) return null;
+-  const { data, error } = await tenantSelect(row.company_id, 'communication_logs', 'id,company_id,customer_id,contract_id,metadata')
++  const { data, error } = await tenantSelect(row.company_id, 'communication_logs', 'id,company_id,customer_id,contract_id,metadata,recipient_email,template_version,template_key,subject')
+     .eq('id', row.communication_log_id).eq('company_id', row.company_id)
+     .eq('customer_id', row.customer_id).eq('event_key', SIGNATURE_EMAIL_TYPE).maybeSingle();
+   if (error) throw error;
+-  return data as { id: string; company_id: string; customer_id: string; contract_id: string | null; metadata: Record<string, unknown> | null } | null;
++  return data as { id: string; company_id: string; customer_id: string; contract_id: string | null; metadata: Record<string, unknown> | null; recipient_email: string; template_version: string; template_key: string; subject: string } | null;
+ }
+ 
+ async function requireCurrentSignatureEmail(row: TenantEmailOutboxRow) {
+@@ -160,7 +161,7 @@
+     ? log.metadata.signature_request_id : null;
+   let current = false;
+   if (requestId && log?.contract_id) {
+-    const { data: request, error } = await tenantSelect(row.company_id, 'customer_contract_signature_requests', 'id').eq('id', requestId).eq('company_id', row.company_id)
++    const { data: request, error } = await tenantSelect(row.company_id, 'customer_contract_signature_requests', 'id,metadata,token_hash').eq('id', requestId).eq('company_id', row.company_id)
+       .eq('customer_id', row.customer_id!).eq('customer_contract_id', log.contract_id)
+       .eq('recipient_email', row.to_email).is('revoked_at', null).is('used_at', null)
+       .gt('expires_at', new Date().toISOString()).maybeSingle();
+@@ -171,6 +172,9 @@
+         .eq('status', 'pending_signature').is('signed_at', null).maybeSingle();
+       if (contract.error) throw contract.error;
+       current = Boolean(contract.data);
++      if (current) {
++        await requireSignatureEvidence(row, log, request as { id: string; token_hash: string; metadata: unknown });
++      }
+     }
+   }
+   if (current) return;

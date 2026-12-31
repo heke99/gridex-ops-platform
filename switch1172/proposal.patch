@@ -1,0 +1,55 @@
+--- a/lib/ediel/verifiedGridOwnerRoutes.ts
++++ b/lib/ediel/verifiedGridOwnerRoutes.ts
+@@ -12,7 +12,12 @@
+ import { assertEdielSmtpReadiness } from './mailReadiness'
+ import { listedUtiltsReference } from './rulebook/operationalGuideProjection'
+ 
++const siblingRoute = z.strictObject({
++  profile: z.uuid(), channel: z.uuid(), mapping: z.uuid(), version: z.int().positive(),
++})
++
+ type Target = {
++  siblingZ01?: unknown; siblingDGI?: unknown; materialized?: boolean; version?: number | null; stateVersion?: number
+   company: string; registry: string; source: string; actor: string; family: 'PRODAT' | 'UTILTS'
+   receiverScopes: Record<string, string> | null; approver: string
+   role: 'supplier' | 'esco'; mailbox: string; sender: string; setting: string; receiver: string; subaddress: string | null
+@@ -82,7 +87,25 @@
+   return matches
+ }
+ 
++// Endast en separat ny bytesväg. SQL låser och omprövar båda befintliga
++// profilerna och deras versioner. Kvittona får aldrig ge egen sändrätt.
++function switchPeers(target: Target): Set<string> | false | null {
++  if (!('siblingZ01' in target) && !('siblingDGI' in target)) return null
++  if (target.live !== true || target.role !== 'supplier' || target.family !== 'PRODAT' ||
++      target.code !== 'Z03' || !Array.isArray(target.codes) || !target.codes.includes(target.code) ||
++      target.application !== null || target.prepared !== null || target.materialized !== false ||
++      target.version !== null || !z.int().positive().safeParse(target.stateVersion).success) return false
++  const master = siblingRoute.safeParse(target.siblingZ01)
++  const permission = siblingRoute.safeParse(target.siblingDGI)
++  if (!master.success || !permission.success) return false
++  const ids = new Set([master.data, permission.data].flatMap(({ profile, channel, mapping }) =>
++    [profile, channel, mapping].map(id => id.toLowerCase())))
++  return ids.size === 6 ? ids : false
++}
++
+ async function provision(target: Target, actor: string | null, fingerprint: string, senders: Set<string>) {
++  const peers = switchPeers(target)
++  if (peers === false) return false
+   const projection = project(target)
+   if (!projection) return false
+   const source = await requireElRegistryRouteSource(target.registry)
+@@ -121,10 +144,12 @@
+   if (typeof id !== 'string' || !certificate?.fingerprintSha256 || result.updates.security_policy_status !== 'approved') return false
+   // Skicka aldrig inloggningsuppgifter till databasen.
+   const { host, from, port } = assertEdielSmtpReadiness()
+-  const saved = await rpc<{ status: string; companyId?: string }>('ediel_open_verified_grid_owner_route_v1', {
++  const saved = await rpc<{ status: string; companyId?: string; routeProfileId?: string }>('ediel_open_verified_grid_owner_route_v1', {
+     p_company_id: target.company, p_actor_user_id: actor, p_capability_fingerprint: fingerprint, p_candidate: target,
+     p_certificate_id: id, p_certificate_fingerprint: certificate.fingerprintSha256, p_projection: { ...projection, smtp: { host, from, port } },
+   })
++  if (peers && (!saved.routeProfileId || !z.uuid().safeParse(saved.routeProfileId).success ||
++      peers.has(saved.routeProfileId.toLowerCase()))) return false
+   return saved.companyId === target.company && saved.status === (target.live ? 'opened' : 'prepared')
+ }
+ 

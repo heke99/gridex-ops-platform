@@ -1,0 +1,359 @@
+diff --git a/__tests__/ediel-r4456-certificate-search-and-plaintext.test.ts b/__tests__/ediel-r4456-certificate-search-and-plaintext.test.ts
+index 22b507601..e9115bb57 100644
+--- a/__tests__/ediel-r4456-certificate-search-and-plaintext.test.ts
++++ b/__tests__/ediel-r4456-certificate-search-and-plaintext.test.ts
+@@ -56,7 +56,10 @@ function from(name: string) {
+   const run = async () => {
+     const filter = where.length ? ` WHERE ${where.join(' AND ')}` : ''
+     try {
+-      if (!write) return { data: json(await q(`SELECT * FROM public.${name}${filter}${limit}`, values)), error: null }
++      if (!write) {
++        const data = json(await q(`SELECT * FROM public.${name}${filter}${limit}`, values))
++        return { data, count: data.length, error: null }
++      }
+       const keys = Object.keys(write.row).filter(key => write!.row[key] !== undefined)
+       const slots = keys.map(key => bind(write!.row[key]))
+       return { error: null, data: await q(write.kind === 'update'
+@@ -69,6 +72,7 @@ function from(name: string) {
+     limit: (n: number) => { limit = ` LIMIT ${n}`; return query },
+     // Pages of two rows, so that a reader that stops at the first page is seen.
+     range: (first: number) => { limit = ` ORDER BY id LIMIT 2 OFFSET ${first}`; return query },
++    ilike: (key: string, value: string) => { where.push(`${key} ILIKE ${bind(value)}`); return query },
+     eq: (key: string, value: unknown) => { where.push(`${key}=${bind(value)}`); return query },
+     is: (key: string, value: null) => { where.push(`${key} IS ${value}`); return query },
+     in: (key: string, list: unknown[]) => { where.push(`${key} IN (${list.map(bind).join(',')})`); return query },
+@@ -116,6 +120,8 @@ beforeAll(async () => {
+       transport_security_mode text,encryption_mode text DEFAULT 'none',receiver_ediel_id text,receiver_certificate_id uuid,certificate_id uuid);
+     CREATE TABLE public.ediel_outbox(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_id uuid,ediel_message_id uuid,status text,locked_at timestamptz,current_send_attempt_id uuid);
+     ${table('ediel_certificates')} ALTER TABLE public.ediel_certificates ADD PRIMARY KEY(id);
++    ${table('platform_actor_certificates')}
++    ${table('platform_actor_identifiers')}
+     ${table('ediel_certificate_directory_cache')}
+     GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
+     INSERT INTO auth.users VALUES('${actor}'),('${outsider}'); INSERT INTO public.companies VALUES('${A}'),('${B}'); INSERT INTO public.user_profiles VALUES('${actor}','active'),('${outsider}','active');
+@@ -286,7 +292,7 @@ describe('TR.12 the outbox check before the transport', () => {
+     const runtime = { ...profile, route_profile_id: profile.id, communication_route_active: true, receiver_ediel_id: RECEIVER, target_email: EMAIL, encryption_mode: 'smime', transport_security_mode: 'required_encrypted',
+       certificate_required: true, tls_required: true, receiver_certificate_id: certificateId, certificate_id: certificateId, ...changes }
+     io.from.mockImplementation((name: string) => {
+-      if (name === 'ediel_certificates' || name === 'ediel_certificate_directory_cache') return from(name)
++      if (['ediel_certificates', 'ediel_certificate_directory_cache', 'platform_actor_certificates', 'platform_actor_identifiers'].includes(name)) return from(name)
+       const rows = name === 'ediel_route_profiles' ? [profile] : name === 'ediel_route_runtime_v' ? [runtime] : name === 'actor_readiness_status' ? readiness : []
+       const query: Row = { maybeSingle: async () => ({ data: rows[0] ?? null, error: null }), then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(resolve) }
+       for (const method of ['select', 'eq', 'is', 'in', 'or', 'order', 'limit', 'not']) query[method] = () => query
+diff --git a/__tests__/ediel-r4456-recipient-presence.test.ts b/__tests__/ediel-r4456-recipient-presence.test.ts
+new file mode 100644
+index 000000000..80f679998
+--- /dev/null
++++ b/__tests__/ediel-r4456-recipient-presence.test.ts
+@@ -0,0 +1,136 @@
++// r4456: TR.12, TR.15. A public observation may stop a downgrade. It grants no trust.
++import { execFileSync } from 'node:child_process'
++import { X509Certificate } from 'node:crypto'
++import { PGlite } from '@electric-sql/pglite'
++import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
++import { tableDdl } from './helpers/canonicalPgliteSchema'
++import { pgliteServiceClient } from './helpers/pgliteServiceClient'
++
++const io = vi.hoisted(() => ({ from: vi.fn(), lookup: vi.fn(), revoked: vi.fn() }))
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from } }))
++vi.mock('@/lib/ediel/security/expisoftCertificateDirectory', () => ({ fetchReceiverCertificatesFromExpisoft: io.lookup }))
++vi.mock('@/lib/ediel/security/recipientRevocations', () => ({ recipientRevocationRemembered: io.revoked }))
++import { recipientPlaintextDecision } from '@/lib/ediel/security/recipientCertificatePlaintext'
++
++const db = new PGlite()
++const a = '00000000-0000-4000-8000-000000000003'
++const b = '00000000-0000-4000-8000-000000000004'
++const actor = '00000000-0000-4000-8000-000000000005'
++const receiver = '73737', email = 'pro_v@example.invalid'
++const decide = (companyId = a, now = new Date()) => recipientPlaintextDecision({
++  companyId, receiverEdielId: receiver, receiverSubaddress: null, routeCertificateId: null, smtpEmail: email, now,
++})
++let cert: X509Certificate
++beforeAll(async () => {
++  cert = new X509Certificate(execFileSync('openssl', ['req','-new','-x509','-newkey','rsa:2048','-nodes',
++    '-keyout','/dev/null','-days','4','-subj','/CN=Synthetic'], { stdio: ['ignore','pipe','ignore'] }))
++  await db.exec(`CREATE ROLE service_role;
++    ${tableDdl('public.ediel_certificates')}
++    ${tableDdl('public.platform_actor_identifiers')}
++    ${tableDdl('public.platform_actor_certificates')}
++    ${tableDdl('public.ediel_certificate_directory_cache')}
++    GRANT SELECT ON ALL TABLES IN SCHEMA public TO service_role;`)
++}, 60000)
++beforeEach(async () => {
++  await db.exec('TRUNCATE ediel_certificates,platform_actor_identifiers,platform_actor_certificates,ediel_certificate_directory_cache')
++  io.from.mockImplementation(pgliteServiceClient(() => db).from)
++  io.lookup.mockReset().mockResolvedValue({ certificatesFound: 0 })
++  io.revoked.mockReset().mockResolvedValue(false)
++})
++afterAll(() => db.close())
++
++async function platform(id: string | null, status = 'valid', raw: string | null = cert.toString()) {
++  await db.query(`INSERT INTO platform_actor_certificates
++    (ediel_id,actor_id,status,raw_certificate_pem,valid_to,fingerprint_sha256) VALUES ($1,$2,$3,$4,$5,$6)`,
++    [id,actor,status,raw,raw ? cert.validTo : null,raw ? cert.fingerprint256 : null])
++}
++async function cache(company: string | null, id: string | null, smtp: string, status = 'valid') {
++  await db.query(`INSERT INTO ediel_certificate_directory_cache
++    (company_id,ediel_id,smtp_email,status,public_certificate_pem,not_after,sha256_fingerprint,purpose,environment)
++    VALUES ($1,$2,$3,$4,$5,$6,$7,'encryption','production')`,
++    [company,id,smtp,status,cert.toString(),cert.validTo,cert.fingerprint256])
++}
++
++it('holds a missing receiver and an ended receiver while another public certificate exists', async () => {
++  await platform(receiver)
++  expect(await decide()).toBe('held')
++  await db.query(`INSERT INTO ediel_certificates
++    (company_id,scope,owner_ediel_id,certificate_fingerprint,secret_reference,usage,purpose,environment,status,valid_to)
++    VALUES ($1,'tenant_owned',$2,'synthetic','public://synthetic','outbound_recipient','encryption','production','expired',now()-interval '1 day')`, [a,receiver])
++  expect(await decide()).toBe('held')
++  expect(io.lookup).toHaveBeenCalledTimes(1)
++  io.revoked.mockResolvedValue(true)
++  expect(await decide()).toBe('revoked')
++})
++
++it('binds an actor-only observation by Ediel identifier, never by another identifier type', async () => {
++  await platform(null)
++  await db.query("INSERT INTO platform_actor_identifiers(actor_id,identifier_type,identifier_value) VALUES ($1,'OrgNo',$2)",[actor,receiver])
++  expect(await decide()).toBe('plaintext')
++  await db.exec("UPDATE platform_actor_identifiers SET identifier_type='EdielId'")
++  expect(await decide()).toBe('held')
++})
++
++it('preserves the empty search result when the only observation is an empty missing marker', async () => {
++  await platform(receiver,'missing',null)
++  expect(await decide()).toBe('plaintext')
++  await db.exec("UPDATE platform_actor_certificates SET fingerprint_sha256='partial'")
++  expect(await decide()).toBe('held')
++})
++
++it('does not trust an expired label, stale dates or damaged evidence', async () => {
++  await platform(receiver,'expired')
++  await db.exec("UPDATE platform_actor_certificates SET valid_to=now()-interval '1 day'")
++  expect(await decide()).toBe('held')
++  await db.exec("UPDATE platform_actor_certificates SET raw_certificate_pem='unreadable'")
++  expect(await decide()).toBe('held')
++})
++
++it('retains the exception after all corroborating X.509 expiry times have passed', async () => {
++  await platform(receiver,'expired')
++  await cache(null, receiver, email, 'expired')
++  const after = new Date(Date.parse(cert.validTo) + 1000)
++  expect(await decide(a,after)).toBe('plaintext')
++  await db.exec("UPDATE ediel_certificate_directory_cache SET status='revoked'")
++  expect(await decide(a,after)).toBe('held')
++})
++
++it('checks shared and own cache rows by id and exact mailbox, without crossing companies', async () => {
++  await cache(b, '84848', email.toUpperCase())
++  expect(await decide(a)).toBe('plaintext')
++  expect(await decide(b)).toBe('held')
++  await cache(null, '95959', email.replace('_','X'))
++  expect(await decide(a)).toBe('plaintext')
++  await cache(null, receiver, 'different@example.invalid')
++  expect(await decide(a)).toBe('held')
++})
++
++it('holds a shared cache entry on the same mailbox even if its owner is another actor', async () => {
++  await cache(null, '84848', email.toUpperCase())
++  expect(await decide()).toBe('held')
++})
++
++it('links cached certificates to the actor even after a mailbox change', async () => {
++  await cache(null, null, 'former@example.invalid')
++  await db.query('UPDATE ediel_certificate_directory_cache SET platform_market_actor_id=$1',[actor])
++  await db.query("INSERT INTO platform_actor_identifiers(actor_id,identifier_type,identifier_value) VALUES ($1,'ediel_id',$2)",[actor,receiver])
++  expect(await decide()).toBe('held')
++})
++
++it('does not discard a bundle or unreadable data after the first certificate expired', async () => {
++  const after = new Date(Date.parse(cert.validTo) + 1000)
++  await platform(receiver,'expired',cert.toString() + cert.toString())
++  expect(await decide(a,after)).toBe('held')
++  await db.exec('TRUNCATE platform_actor_certificates')
++  await cache(null, receiver, email, 'expired')
++  await db.query('UPDATE ediel_certificate_directory_cache SET raw_der_base64=$1', [cert.raw.toString('base64') + '!'])
++  expect(await decide(a,after)).toBe('held')
++})
++
++it('preserves directory errors and stops on a failed secondary read', async () => {
++  io.lookup.mockRejectedValueOnce(new Error('offline'))
++  expect(await decide()).toBe('directory_unavailable')
++  await db.exec('REVOKE SELECT ON platform_actor_certificates FROM service_role')
++  try { expect(await decide()).toBe('held') }
++  finally { await db.exec('GRANT SELECT ON platform_actor_certificates TO service_role') }
++})
+diff --git a/__tests__/ediel-s4-train-crl-gate-and-plaintext-send.test.ts b/__tests__/ediel-s4-train-crl-gate-and-plaintext-send.test.ts
+index 1931d7f8b..fed6c6c25 100644
+--- a/__tests__/ediel-s4-train-crl-gate-and-plaintext-send.test.ts
++++ b/__tests__/ediel-s4-train-crl-gate-and-plaintext-send.test.ts
+@@ -44,7 +44,9 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
+     const identity = ['ediel_actor_settings', 'tenant_ediel_profiles', 'tenant_actor_identifiers',
+       'tenant_actor_roles', 'tenant_counterparty_relations'].includes(table)
+     let actorRoles: string[] | undefined
++    const observations = ['platform_actor_identifiers', 'platform_actor_certificates', 'ediel_certificate_directory_cache'].includes(table)
+     const rows = (): Record<string, unknown>[] => {
++      if (observations) return []
+       if (identity) {
+         expect(filters).toContainEqual(['company_id', io.message!.company_id])
+         expect(filters).toContainEqual(['environment', 'production'])
+@@ -74,14 +76,14 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
+       if (table === 'supplier_switch_requests') return [{...scope,id:uid(45),grid_owner_id:uid(46),customer_contract_id:uid(44),status:'queued',lifecycle_blocked:false,outbound_z03_message_id:uid(1),request_type:'switch',prodat_variant:'L',prodat_reason:'Z22'}]
+       if (table === 'ediel_route_profiles') return io.route ? [io.route as unknown as Record<string, unknown>] : []
+       if (table === 'ediel_certificates') return io.certificates
+-      if (['ediel_test_run_messages', 'ediel_counterparties', 'ediel_mailboxes', 'ediel_certificate_directory_cache'].includes(table)) return []
++      if (['ediel_test_run_messages', 'ediel_counterparties', 'ediel_mailboxes'].includes(table)) return []
+       if (table === 'ediel_messages') return []
+       throw Error(`UNDECLARED_TABLE:${table}`)
+     }
+     const result = () => {
+       const scoped = identity || ['customers', 'customer_contracts', 'supplier_switch_requests'].includes(table)
+       const data = rows().filter(row => !scoped || filters.every(([key, value]) => row[key] === value))
+-      return { data, error: null, ...(identity ? { count: data.length } : {}) }
++      return { data, error: null, ...(identity || observations ? { count: data.length } : {}) }
+     }
+     const q: Record<string, unknown> = {}
+     for (const method of ['select', 'or', 'in', 'not', 'is', 'order', 'limit']) q[method] = () => q
+@@ -89,6 +91,11 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
+       q.select = (_columns: string, options: unknown) => { expect(options).toEqual({ count: 'exact' }); return q }
+       q.in = (key: string, values: string[]) => { expect(key).toBe('actor_role'); actorRoles = values; return q }
+     }
++    if (table === 'ediel_certificate_directory_cache') q.ilike = (key: string, value: string) => {
++      expect(key).toBe('smtp_email')
++      expect(value).toBeTruthy()
++      return q
++    }
+     q.eq = (key: string, value: unknown) => { filters.push([key, value]); return q }
+     q.update = () => { if (table !== 'ediel_messages') throw Error(`UNEXPECTED_DATABASE_WRITE:${table}`); io.order.push('update:ediel_messages'); return q }
+     q.insert = () => { throw Error(`UNEXPECTED_DATABASE_WRITE:${table}`) }
+diff --git a/lib/ediel/security/recipientCertificatePlaintext.ts b/lib/ediel/security/recipientCertificatePlaintext.ts
+index 33393aa7c..647596a65 100644
+--- a/lib/ediel/security/recipientCertificatePlaintext.ts
++++ b/lib/ediel/security/recipientCertificatePlaintext.ts
+@@ -86,12 +86,124 @@ async function directoryCertificateAnswer(input: { companyId: string; receiverEd
+   } catch { return 'unavailable' }
+ }
+ 
++// A certificate observed outside the sending register is evidence against
++// absence only. It never authenticates a recipient or grants permission to send.
++type Observation = {
++  status: string
++  purpose: string | null
++  metadata: unknown
++  valid_to: string | null
++  fingerprint_sha256: string | null
++  raw_certificate_pem?: string | null
++  lookup_status?: string
++  not_after?: string | null
++  sha256_fingerprint?: string | null
++  public_certificate_pem?: string | null
++  certificate_pem?: string | null
++  raw_der_base64?: string | null
++  certificate_der?: string | null
++  certificate_id?: string | null
++}
++
++function preventsAbsence(row: Observation, now: number): boolean {
++  if (row.purpose === 'signing' || row.purpose === 'transport') return false
++  const meta = row.metadata as Record<string, unknown> | null
++  if ([row.status, meta?.crl_status, meta?.crlStatus].some(v => HOLDING_STATUSES.includes(String(v).trim().toLowerCase()))) return true
++  const pem = [row.raw_certificate_pem, row.public_certificate_pem, row.certificate_pem].filter((v): v is string => !!v)
++  const digests = [row.fingerprint_sha256, row.sha256_fingerprint].filter((v): v is string => !!v)
++  const ends = [row.valid_to, row.not_after].filter((v): v is string => !!v)
++  if (row.status === 'missing' || row.lookup_status === 'not_found') {
++    return !!(pem.length || digests.length || ends.length || row.raw_der_base64 || row.certificate_der || row.certificate_id)
++  }
++  if (!['expired', 'valid', 'expires_soon'].includes(row.status) || !ends.length ||
++      ends.some(date => !(Date.parse(date) <= now))) return true
++  // Only an ended original with matching recorded evidence may be disregarded.
++  const originals: Buffer[] = []
++  for (const text of pem) {
++    const body = /^-----BEGIN CERTIFICATE-----([a-zA-Z0-9+/=\s]+)-----END CERTIFICATE-----$/.exec(text.trim())?.[1]
++    if (!body) return true
++    const encoded = body.replace(/\s/g, '')
++    const bytes = Buffer.from(encoded, 'base64')
++    if (bytes.toString('base64') !== encoded) return true
++    originals.push(bytes)
++  }
++  if (row.raw_der_base64) {
++    const bytes = Buffer.from(row.raw_der_base64, 'base64')
++    if (bytes.toString('base64') !== row.raw_der_base64) return true
++    originals.push(bytes)
++  }
++  if (row.certificate_der) {
++    if (!/^\\x(?:[\da-f]{2})+$/i.test(row.certificate_der)) return true
++    originals.push(Buffer.from(row.certificate_der.slice(2), 'hex'))
++  }
++  if (!originals.length || !digests.length) return true
++  return originals.some(original => {
++    const cert = new X509Certificate(original)
++    const fingerprint = cert.fingerprint256.replaceAll(':', '').toLowerCase()
++    return !cert.raw.equals(original) || !(Date.parse(cert.validTo) <= now) ||
++      digests.some(d => d.replaceAll(':', '').toLowerCase() !== fingerprint)
++  })
++}
++
++const evidenceLimit = 100
++async function evidence<T>(query: PromiseLike<{ data: T[] | null; error: unknown; count: number | null }>) {
++  const { data, error, count } = await query
++  if (error || !Array.isArray(data) || count !== data.length || count >= evidenceLimit) {
++    throw Error('recipient_certificate_observation_incomplete')
++  }
++  return data
++}
++
++async function otherCertificateObserved(input: { companyId: string; receiverEdielId: string; smtpEmail: string; now?: Date }) {
++  const db = tenantDb(input.companyId).unscoped()
++  const smtp = input.smtpEmail.trim()
++  const id = input.receiverEdielId.trim()
++  if (!id || !smtp) return true
++  const exact = { count: 'exact' } as const
++  const actors = () => db.from('platform_actor_certificates')
++    .select('status,purpose,metadata,valid_to,fingerprint_sha256,raw_certificate_pem', exact).limit(evidenceLimit)
++  const cache = (company: string | null) => {
++    const query = db.from('ediel_certificate_directory_cache')
++      .select('status,purpose,metadata,valid_to,not_after,fingerprint_sha256,sha256_fingerprint,public_certificate_pem,certificate_pem,raw_der_base64,certificate_der,certificate_id,lookup_status', exact)
++      .limit(evidenceLimit)
++    return company ? query.eq('company_id', company) : query.is('company_id', null)
++  }
++  const now = input.now?.getTime() ?? Date.now()
++  try {
++    const [identifiers, direct, ...cached] = await Promise.all([
++      evidence(db.from('platform_actor_identifiers').select('actor_id,identifier_type', exact).eq('identifier_value', id).limit(evidenceLimit)),
++      evidence(actors().eq('ediel_id', id)),
++      ...[input.companyId, null].flatMap(company => [
++        evidence(cache(company).eq('ediel_id', id)),
++        evidence(cache(company).ilike('smtp_email', smtp.replace(/[\\%_]/g, '\\$&'))),
++      ]),
++    ])
++    if ([direct, ...cached].some(rows => rows.some(row => preventsAbsence(row, now)))) return true
++    const linked = identifiers.filter(item => ['edielid','ediel_id'].includes(item.identifier_type.toLowerCase()))
++      .map(item => item.actor_id)
++    if (!linked.length) return false
++    const related = await Promise.all([
++      evidence(actors().in('actor_id', linked)),
++      ...[input.companyId, null].map(company => evidence(cache(company).in('platform_market_actor_id', linked))),
++    ])
++    return related.some(rows => rows.some(row => preventsAbsence(row, now)))
++  } catch {
++    // Includes unreadable originals and incomplete reads from any source.
++    return true
++  }
++}
++
+ /** The one decision before plaintext, for the outbox and for the transport itself. */
+ export async function recipientPlaintextDecision(input: RecipientCertificateScope & { receiverSubaddress: string | null; smtpEmail: string }): Promise<'plaintext' | 'held' | 'revoked' | 'directory_unavailable'> {
+   const state = await recipientCertificateState(input)
+-  if (state !== 'missing' || !input.receiverEdielId) return state === 'expired' ? 'plaintext' : state === 'revoked' ? 'revoked' : 'held'
+-  const answer = await directoryCertificateAnswer({ companyId: input.companyId, receiverEdielId: input.receiverEdielId, receiverSubaddress: input.receiverSubaddress, smtpEmail: input.smtpEmail })
+-  return answer === 'unavailable' ? 'directory_unavailable' : answer === 'none' ? 'plaintext' : 'held'
++  if (state === 'revoked') return 'revoked'
++  if (state === 'present' || !input.receiverEdielId) return 'held'
++  const receiver = { ...input, receiverEdielId: input.receiverEdielId }
++  if (state === 'missing') {
++    const answer = await directoryCertificateAnswer(receiver)
++    if (answer !== 'none') return answer === 'unavailable' ? 'directory_unavailable' : 'held'
++  }
++  return await otherCertificateObserved(receiver) ? 'held' : 'plaintext'
+ }
+ 
+ export async function recordPlaintextNoCertificateAlarm(input: { companyId: string; environment: string; messageId: string; receiverEdielId: string }): Promise<string> {

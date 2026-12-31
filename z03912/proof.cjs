@@ -1,0 +1,303 @@
+'use strict'
+const fs=require('node:fs'),crypto=require('node:crypto'),assert=require('node:assert/strict')
+const expected=fs.readFileSync('../z03907/files.sha256','utf8')
+const sha=s=>crypto.createHash('sha256').update(s).digest('hex')
+assert.equal(sha(expected),'9bf77da3950437885a25d017a83eb36e04ee1dd2df842813e971303ff89b9f6a')
+for(const n of ['proof2.cjs','base.sql','subject.sql','compare.sql','attempts.sql'])
+ assert.ok(expected.includes(sha(fs.readFileSync(n==='proof2.cjs'?'../z03907/'+n:n))+'  '+n+'\n'))
+const {PGlite}=require('../mail889/node_modules/@electric-sql/pglite')
+const file=(path,hash)=>{
+ const data=fs.readFileSync(path,'utf8')
+ assert.equal(sha(data),hash)
+ return data
+}
+const base='/tmp/gridex-bild536/supabase/'
+const schema=file(base+'schema.sql','92465a10206da8e96cbac840bad2147c34be515a3ec1b5bf021e68e9fceeafbd')
+const z03=file(base+'migrations/20270120679209_first_z03_owner_consent.sql','129968c6fb2006bddaf1086614c3d6c7a94277082ed8b6dd8e7f70ddf688da34')
+const mail=file('../mail901/supabase/migrations/20270120679255_first_mail_gate.sql','c94102dbb9bedaa003393bbbbac22a09552b9bb14d4ccd9d29ee8a0df885e5b9')
+const prior=file('/tmp/gridex-maintenance870/supabase/migrations/20270120679264_registry_previous_recipients.sql','714d5210652caa8c6875c741272f8a338219bc88b91190f065c316fea9e40227')
+const db=new PGlite()
+const exec=s=>db.exec(s)
+const value=async s=> (await db.query('select '+s+' as v')).rows[0].v
+const count=t=>value('(select count(*)::int from '+t+')')
+const role=async(r,action)=>{
+ await exec('set role '+r)
+ try{return await action()}finally{await exec('reset role')}
+}
+const auth=fn=>role('authenticated',fn)
+const service=fn=>role('service_role',fn)
+const uid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
+const id=n=>"'"+uid(n)+"'"
+const declarations=(start,end)=>{
+ const pos=schema.indexOf(start),finish=schema.indexOf(end,pos+start.length)
+ assert.ok(pos>0&&finish>pos,start)
+ return schema.slice(pos,finish+end.length)
+}
+const extract=(name)=>{
+ const start='CREATE FUNCTION '+name+'('
+ const d=schema.slice(schema.indexOf(start),schema.indexOf(start)+420).match(/AS (\$[a-zA-Z0-9_]*\$)/)
+ assert.ok(d,name)
+ return declarations(start,d[1]+';')
+}
+const helpers=['public.gridex_staff_normalize_role_v1','public.gridex_staff_role_profile_v1',
+ 'public.gridex_normalize_platform_role','public.canonical_actor_is_platform_admin','gridex_ediel_readiness.actor_is_super_admin_v1',
+ 'gridex_ediel_ack_replay.archive_member_v1','public.gridex_is_current_session_allowed',
+ 'public.gridex_get_user_permissions_in_company','public.gridex_actor_has_company_permission',
+ 'gridex_protected_customers.person_v1','gridex_protected_customers.is_protected_v1',
+ 'public.gridex_require_signature_tenant_email_readiness_v1','public.gridex_assign_withdrawal_uncertain_attempt_v1',
+ 'public.gridex_email_review_attempt_v1']
+const triggers=['customer_contract_signature_requests_email_readiness_tg','assign_withdrawal_uncertain_attempt_before_write',
+ 'manual_email_review_attempt_before_write','tenant_email_review_attempt_before_write']
+const from="'sender@example.invalid'",to="'same@example.invalid'"
+function queue(t,n,type='contract.signature_requested'){
+ return 'insert into public.tenant_email_outbox(id,company_id,customer_id,email_type,to_email,from_email,subject,html_body) values('+
+ [id(t+n),id(t),id(t+3),"'"+type+"'",to,from,"'Example'","'<p>Fixture</p>'"].join(',')+');'
+}
+const msgDigest=sha(JSON.stringify(['same@example.invalid','sender@example.invalid',null,'Example','<p>Fixture</p>',null]))
+function seed(t){
+ return [
+  "insert into companies values("+id(t)+",true,false,'active','production','{}',false,'{}',now()-interval '1 day',true,true,'live');",
+  "insert into company_memberships(id,company_id,user_id,accepted_at,status,is_active,membership_role) values("+[id(t+1),id(t),id(1)].join(',')+",now()-interval '1 hour','active',true,'owner');",
+  "insert into ediel_production_state values("+id(t)+",'live',"+id(t+7)+','+id(t+8)+",now()-interval '10 minutes',"+id(1)+");",
+  "insert into customers(id,company_id,email,identity_number) values("+[id(t+3),id(t),to,"'synthetic-only'"].join(',')+");",
+  "insert into customer_contracts(id,company_id,customer_id,customer_contract_reference,contract_version,energy_direction) values("+
+   [id(t+4),id(t),id(t+3),"'A-1'",'1',"'consumption'"].join(',')+"),("+[id(t+5),id(t),id(t+3),"'A-2'",'1',"'consumption'"].join(',')+");",
+  "insert into gridex_tenant_email_dispatch_readiness_v values("+id(t)+",'contract.confirmation_sent',true,true,true,'verified',"+from+");",
+  queue(t,11)
+ ].join('\n')
+}
+function bind(t){
+ return 'insert into gridex_first_z03.owner_bindings(id,company_id,membership_id,owner_user_id,membership_accepted_at,live_approved_at,snapshot_id,readiness_id) select '+
+ id(t+2)+',m.company_id,m.id,m.user_id,m.accepted_at,s.first_live_send_approved_at,s.configuration_snapshot_id,s.readiness_check_id from company_memberships m join ediel_production_state s using(company_id) where m.company_id='+id(t)+';'
+}
+const consent=(t,bind=t+2)=>auth(()=>value('public.gridex_confirm_first_z03_v1('+[id(t),id(bind),id(t+3),id(t+4),'true'].join(',')+')'))
+const invite=(t,k=4)=>exec('insert into customer_contract_signature_requests values('+[id(t),id(t+3),id(t+k)].join(',')+');')
+const sign=t=>exec("update customer_contracts set status='signed',signed_at=clock_timestamp() where id="+id(t+4))
+const point=(t,n)=>[id(t),"'customer_email'",id(t+n)].join(',')
+const review=(t,n=12)=>auth(()=>value('public.gridex_review_first_mail_v1('+point(t,n)+')'))
+const confirm=(t,proof,n=12)=>auth(()=>value("public.gridex_confirm_first_mail_v1("+point(t,n)+",'"+proof.binding+"','"+proof.basis+"',true)"))
+const gate=(t,n)=>service(()=>value("public.gridex_first_mail_transport_v1("+point(t,n)+","+id(t+n+20)+",'"+msgDigest+"',null)"))
+const claim=(t,n)=>service(()=>exec("update tenant_email_outbox set status='processing',lock_token="+id(t+n+20)+" where id="+id(t+n)))
+const status=t=>auth(()=>value('public.gridex_first_z03_status_v1('+id(t)+')'))
+async function triggersInOrder(table,names){
+ const {rows}=await db.query("select tgname from pg_trigger where tgrelid=$1::regclass and not tgisinternal and tgenabled='O' and (tgtype&2)=2 and (tgtype&4)=4 order by tgname",[table])
+ assert.deepEqual(rows.map(r=>r.tgname),names)
+ console.log('before insert',table,names.join(' -> '))
+}
+async function install(){
+ await exec(fs.readFileSync('base.sql','utf8'))
+ for(const t of ['tenant_email_outbox','manual_email_outbox'])await exec(declarations('CREATE TABLE public.'+t+' (','\n);'))
+ for(const h of helpers)await exec(extract(h))
+ for(const t of triggers)await exec(declarations('CREATE TRIGGER '+t+' ',';'))
+ await exec('grant select,update on tenant_email_outbox,manual_email_outbox to service_role;')
+ await exec("set fixture.uid="+id(1)+";set fixture.session="+id(2)+";")
+ for(const actor of [1,3]){
+  await exec("insert into auth.users(id,email_confirmed_at) values("+id(actor)+",now());insert into auth.sessions values("+id(actor+1)+","+id(actor)+",null);insert into user_profiles values("+id(actor)+",'active',false,null);insert into admin_users values("+id(actor)+",'super_admin',true);")
+ }
+ await exec("insert into platform_outbound_state values(true,false,'{}');"+seed(100)+seed(200))
+ await exec(fs.readFileSync('attempts.sql','utf8'))
+ await exec(extract('gridex_ediel_technical_ack.refuse_test_to_real_party_v1'))
+ await exec(extract('public.gridex_guard_manual_supplier_transport_entry_v1'))
+ const existing=schema.match(/^CREATE TRIGGER ediel_refuse_test_to_real_party .+;$/gm)
+ assert.equal(existing.length,2)
+ await exec(existing.join('\n'))
+ await exec(declarations('CREATE TRIGGER gridex_manual_supplier_transport_first_entry ',';'))
+ await exec(prior)
+ await exec(z03)
+ await exec(mail)
+ assert.equal(await count('gridex_first_z03.owner_bindings'),0)
+ assert.equal(await count('gridex_first_z03.decisions'),0)
+ assert.equal(await count('gridex_first_mail.decisions'),0)
+ assert.equal(await count("tenant_email_outbox where status='queued' and first_mail_receipt_stamp is null"),2)
+ console.log('79264 -> 79209 -> 79255 SHA-256 verified, synthetic tables and two existing mail rows, helpers',helpers.length,'neither designation nor approval')
+ await triggersInOrder('tenant_email_outbox',['assign_withdrawal_uncertain_attempt_before_write','first_mail_customer_insert','tenant_email_review_attempt_before_write'])
+ await triggersInOrder('manual_email_outbox',['first_mail_manual_insert','manual_email_review_attempt_before_write'])
+ await triggersInOrder('customer_contract_signature_requests',['customer_contract_signature_requests_email_readiness_tg','first_z03_before_signature_request'])
+}
+async function main(){
+ await install()
+ await exec(extract('public.gridex_normalize_facility_id'))
+ await exec("alter table public.customer_sites add column normalized_facility_id text generated always as (public.gridex_normalize_facility_id(facility_id)) stored;alter table public.customer_contracts add column requested_start_date date; create table public.metering_points(id uuid primary key,site_id uuid,customer_site_id uuid,company_id uuid,customer_id uuid,grid_owner_id uuid,normalized_metering_point_id text,product_direction text default 'consumption',is_test_data boolean default false);")
+ await exec(fs.readFileSync('subject.sql','utf8'))
+ for(const role of ['authenticated','service_role','anon'])
+  assert.equal(await value("has_function_privilege('"+role+"','gridex_first_z03.review_subject_v1(uuid,uuid,uuid,uuid)','execute')"),false)
+ // This test-only shim calls the private reader, never a production grant or role.
+ await exec('create function public.fixture_review(c uuid,b uuid,u uuid,k uuid) returns text language sql security definer set search_path=pg_catalog as $$ select gridex_first_z03.review_subject_v1(c,b,u,k) $$;revoke all on function public.fixture_review(uuid,uuid,uuid,uuid) from public;grant execute on function public.fixture_review(uuid,uuid,uuid,uuid) to authenticated;')
+ const args=(t=100,b=t+2,u=t+3,k=t+4)=>[t,b,u,k].map(id).join(',')
+ const read=(...a)=>auth(()=>value("public.fixture_review("+args(...a)+")"))
+ const rejected=/first_z03_review_unavailable/
+ for(const t of [100,200]){
+   await assert.rejects(read(t),rejected)
+   await exec(bind(t))
+   await assert.rejects(read(t),rejected)
+   await exec("insert into customer_sites(id,company_id,customer_id,grid_owner_id,protected_identity,facility_id) values("+[id(t+23),id(t),id(t+3),id(709),'false',"'735999888000000017'"].join(',')+");insert into metering_points(id,site_id,company_id,customer_id,grid_owner_id,normalized_metering_point_id) values("+[id(t+22),id(t+23),id(t),id(t+3),id(709),"'735999888000000017'"].join(',')+"); update customer_contracts set site_id="+id(t+23)+",metering_point_id="+id(t+22)+",requested_start_date='2026-11-01' where company_id="+id(t))
+ }
+ const a=await read(),b=await read(200)
+ assert.match(a,/^[0-9a-f]{64}$/)
+ assert.notEqual(a,b);assert.equal(await read(),a)
+ assert.notEqual(a,await read(100,102,103,105))
+ for(const wrong of [[100,202],[100,102,203],[100,102,103,204],[200,102],[200,202,103]]) await assert.rejects(read(...wrong),rejected)
+ for(const [sql,deny] of [
+  ["update customer_contracts set requested_start_date='2026-11-15'",false],
+  ['update customer_contracts set contract_version=2',false],
+  ["update customers set identity_number='different-fixture'",false],
+  ["update metering_points set normalized_metering_point_id='735999888000000024'",true],
+  ["update metering_points set normalized_metering_point_id='735999888000000024';update customer_sites set facility_id='735999888000000024'",false],
+  ["update gridex_first_z03.owner_bindings set require_platform_owner=false",true],
+  ["update customer_sites set facility_id=null",true],
+  ["update metering_points set product_direction='production'",true],
+  ["update customer_sites set facility_id='other'",true],
+  ["update customer_contracts set customer_contract_reference='A-3'",false],
+  ["update customer_contracts set energy_direction='production'",true],
+  ["update metering_points set customer_id="+id(203),true],
+  ["update metering_points set grid_owner_id="+id(700),true],
+  ["update customer_sites set protected_identity=true",true],
+  ["update customers set merged_into_customer_id="+id(203),true],
+  ["update metering_points set is_test_data=true",true],
+  ["update company_memberships set is_active=false",true],
+  ["update companies set is_paused=true",true],
+  ["update gridex_first_z03.owner_bindings set revoked_at=now()",true],
+  ["set fixture.uid="+id(3)+";set fixture.session="+id(4),true],
+ ]){
+  await exec('begin;'+sql)
+  if(deny){await exec("set local role authenticated");await assert.rejects(value("public.fixture_review("+args()+")"),rejected)}else{assert.notEqual(await read(),a)}
+  await exec('rollback')
+  assert.equal(await read(),a)
+ }
+
+ await exec(fs.readFileSync('compare.sql','utf8'))
+ for(const role of ['authenticated','service_role','anon'])
+  assert.equal(await value("has_function_privilege('"+role+"','gridex_first_z03.confirm_reviewed_v1(uuid,uuid,uuid,uuid,text,boolean)','execute')"),false)
+ await exec('create function public.fixture_compare(c uuid,b uuid,u uuid,k uuid,h text,yes boolean) returns boolean language sql security definer set search_path=pg_catalog as $$ select gridex_first_z03.confirm_reviewed_v1(c,b,u,k,h,yes) $$;revoke all on function public.fixture_compare(uuid,uuid,uuid,uuid,text,boolean) from public;grant execute on function public.fixture_compare(uuid,uuid,uuid,uuid,text,boolean) to authenticated;')
+ const approval=(proof,yes=true,t=100)=>"public.fixture_compare("+args(t)+",'"+proof+"',"+yes+")"
+ await assert.rejects(auth(()=>value(approval(a,false))),/review_required/)
+ await assert.rejects(auth(()=>value(approval(''))),/review_required/)
+ await assert.rejects(auth(()=>value(approval(a,true,200))),/review_changed/)
+ await assert.rejects(auth(()=>value(approval(b))),/review_changed/)
+ await exec("begin;update customer_contracts set requested_start_date='2026-11-03';set local role authenticated;")
+ await assert.rejects(value(approval(a)),/review_changed/)
+ await exec('rollback')
+ await exec('begin')
+ assert.equal(await auth(()=>value(approval(a))),true)
+ assert.equal(await count('gridex_first_z03.decisions'),1)
+ assert.equal(await count('gridex_first_mail.decisions'),0)
+ await exec('set local role authenticated')
+ await assert.rejects(value(approval(a)),rejected)
+ await exec('rollback')
+ console.log("PASS stale, cross-company, no click, empty proof, changed date, double click, one synthetic Z03 decision rolled back")
+ for(const table of ['gridex_first_z03.decisions','gridex_first_z03.receipts','gridex_first_mail.decisions','ediel_outbox','ediel_messages'])assert.equal(await count(table),0)
+ console.log('PASS isolated reads, two companies, 5 cross-subject rejections, 5 changed digests and 15 holds; no decisions or sends')
+}
+async function chain(){
+ await main()
+ const add=file('../join904/sql/20270120679286_signed_contract_source_check.sql','579eef51f970ab2115c5ba8e36fbdcf7271bc5964e1e513fc0229acd1f3f98a4')
+ await exec(fs.readFileSync('fixtures.sql','utf8'))
+ await exec(extract('public.gridex_luhn_valid'))
+ await exec(extract('public.gridex_normalize_swedish_identity'))
+ const functions=add.slice(add.indexOf('CREATE FUNCTION gridex_contract_source_intake.facts_v1('),add.indexOf('CREATE FUNCTION gridex_contract_source_intake.check_v1('))
+ assert.equal(functions.match(/^CREATE FUNCTION /gm).length,2)
+ await exec(functions)
+ await exec(fs.readFileSync('chain.sql','utf8'))
+ for(const role of ['authenticated','service_role','anon']){
+   assert.equal(await value("has_schema_privilege('"+role+"','proof912','usage')"),false)
+ }
+ // Only fixture-role wrappers can reach this private model.
+ await exec(`create function public.fixture_choose(c uuid,b uuid,u uuid,k uuid,h text,yes boolean) returns boolean language sql security definer set search_path=pg_catalog as $$ select proof912.choose(c,b,u,k,h,yes) $$;
+ create function public.fixture_see(c uuid,b uuid,u uuid,k uuid) returns text language sql security definer set search_path=pg_catalog as $$ select proof912.review(c,b,u,k) $$;
+ revoke all on function public.fixture_choose(uuid,uuid,uuid,uuid,text,boolean),public.fixture_see(uuid,uuid,uuid,uuid) from public;
+ grant execute on function public.fixture_choose(uuid,uuid,uuid,uuid,text,boolean),public.fixture_see(uuid,uuid,uuid,uuid) to authenticated;`)
+ const baseline=async()=>{
+  for(const name of ['proof912.chosen','proof912.signed','proof912.rendered','gridex_first_z03.receipts','gridex_first_z03.origins','gridex_first_z03.first_messages','gridex_first_z03.decisions','gridex_first_mail.decisions','ediel_messages','ediel_outbox','gridex_ediel_transport.attempts','gridex_outbound_dispatch.attempts'])assert.equal(await count(name),0,name)
+ }
+ await baseline()
+ const args=t=>[t,t+2,t+3,t+4].map(id).join(',')
+ const target=' where id='+id(104)
+ const approve=(subject,yes=true,t=100)=>"set local role authenticated;select public.fixture_choose("+args(t)+",'"+subject+"',"+yes+");reset role"
+ const read=t=>auth(()=>value("public.fixture_see("+args(t)+")"))
+ const signSQL=(version='contract_version',custom=null)=>`update customer_contracts r set status='signed',signed_at=clock_timestamp(),signed_version=${version},signature_snapshot=${custom||'v.sig'},signature_snapshot_sha256=encode(sha256(convert_to(v.sig::text,'UTF8')),'hex') from (select jsonb_build_object('schema','fixture-only','company_id',x.company_id,'customer_id',x.customer_id,'contract_id',x.id,'switch_basis',gridex_contract_source_intake.bound_v1(x,'Z03')) sig from customer_contracts x where x.id=${id(104)}) v where r.id=${id(104)}`
+ const fixture=fs.readFileSync('origin.sql','utf8')
+ const queue="insert into ediel_outbox(company_id,ediel_message_id,status,environment) values("+id(100)+","+id(503)+",'queued','production')"
+ const attempt=table=>"insert into "+table+"(id,company_id,message_id,environment,binding) values("+[id(505),id(100),id(503),"'production'",`'{"to":"offline@example.invalid"}'`].join(',')+")"
+ const attempts=['gridex_ediel_transport.attempts','gridex_outbound_dispatch.attempts']
+ let stopped=0
+ async function trial(change,sql,reason){
+   await exec('savepoint stage')
+   try{
+    if(change)await exec(change)
+    if(reason){await assert.rejects(exec(sql),reason);stopped++}
+    else await exec(sql)
+   }catch(e){console.error('stage',change.slice(0,51),sql.slice(0,29));throw e}
+   finally{await exec('rollback to stage;release stage')}
+ }
+ const states=[
+ "update customer_contracts set requested_start_date=starts_at+1,starts_at=starts_at+1"+target,
+ "update customer_contracts set requested_start_mode='earliest_possible',requested_start_date=null"+target,
+ "update customer_contracts set ends_at=starts_at+30"+target,
+ "update customer_contracts set contract_version='v2'"+target,
+ "update customer_contracts set customer_contract_reference='new'"+target,
+ "update metering_points set grid_area_code='TST2';update customer_sites set grid_area_code='TST2'",
+ "update metering_points set grid_owner_ediel_id='99989';update customer_sites set grid_owner_ediel_id='99989';update grid_owners set ediel_id='99989'",
+ "update grid_owners set id="+id(717)+";update customer_sites set grid_owner_id="+id(717)+";update metering_points set grid_owner_id="+id(717),
+ "update grid_owners set is_active=false",
+ "update grid_owners set company_id="+id(200),
+ "update customer_addresses set city='Annat'",
+ "update customer_sites set facility_id='735999888000000024';update metering_points set normalized_metering_point_id='735999888000000024',ediel_metering_point_id='735999888000000024',metering_point_id='735999888000000024'",
+ "update customer_sites set facility_id=null",
+ "update metering_points set grid_owner_id=null",
+ "update metering_points set product_direction='production'",
+ "update metering_points set normalized_metering_point_id=null",
+ "update metering_points set id="+id(177)+" where id="+id(122)+";update customer_contracts set metering_point_id="+id(177)+target,
+ "update gridex_first_z03.owner_bindings set require_platform_owner=false",
+ "update company_memberships set is_active=false",
+ "update ediel_production_state set configuration_snapshot_id=gen_random_uuid()"
+ ]
+ const observed=await read(100)
+ assert.match(observed,/^[0-9a-f]{64}$/)
+ assert.notEqual(observed,await read(200))
+ await exec('begin')
+ try{
+  // A synthetic direct v1 decision without the stable proof must still fail at signing.
+  await trial("set local role authenticated;select public.gridex_confirm_first_z03_v1("+args(100)+",true);reset role",signSQL(),/proof_signature_changed/)
+  await trial('',approve(observed,false),/proof_changed/)
+  await trial('',approve(observed,true,200),/proof_changed/)
+  for(const change of states)await trial(change,approve(observed),/proof_(changed|basis_missing)|first_z03_review_unavailable/)
+  await exec(approve(observed))
+  await trial('',approve(observed),/first_z03_review_unavailable/)
+  assert.equal(await count('proof912.chosen'),1)
+  await trial('',signSQL("'different'"),/proof_signature_changed/)
+  await trial('',signSQL('contract_version',"'{}'::jsonb"),/proof_signature_changed/)
+  await trial('',signSQL().replace("status='signed'","status='signed',starts_at=starts_at+1,requested_start_date=starts_at+1"),/proof_signature_changed/)
+  const denial=/proof_(signature_changed|owner_missing|envelope_changed|render_changed)|first_z03_owner_consent_required|z03_automation_paused/
+  for(const change of states)await trial(change,signSQL(),denial)
+  await exec(signSQL())
+  assert.equal(await count('proof912.signed'),1)
+  await exec(fixture)
+  assert.equal(await count('gridex_first_z03.origins'),1)
+  // The actual 79209 contract trigger stops these two changes even earlier.
+  const refusedOnUpdate=states.filter(x=>/^update customer_contracts set (contract_version|customer_contract_reference)=/.test(x))
+  assert.equal(refusedOnUpdate.length,2)
+  for(const sql of refusedOnUpdate)await trial('',sql,/first_z03_owner_consent_required/)
+  const mutations=[...states.filter(x=>!refusedOnUpdate.includes(x)),
+   "update supplier_switch_requests set requested_start_date=requested_start_date+1",
+   "update supplier_switch_requests set grid_owner_id="+id(710),
+   "update ediel_messages set receiver_ediel_id='99989'",
+   "update ediel_messages set raw_payload='different'",
+   "update customer_contracts set signed_at=signed_at+interval '1 second'"+target,
+   "update customer_contracts set signed_version='changed'"+target,
+   "update customer_contracts set signature_snapshot='{}'::jsonb,signature_snapshot_sha256=encode(sha256(convert_to('{}','UTF8')),'hex')"+target
+  ]
+  for(const change of mutations)await trial(change,queue,denial)
+  await exec(queue)
+  assert.equal(await count('proof912.rendered'),1)
+  for(const table of attempts){
+   await trial('',attempt(table))
+   for(const change of [...mutations,"update ediel_messages set raw_payload='modified',immutable_payload_hash=encode(sha256(convert_to('modified','UTF8')),'hex')"])await trial(change,attempt(table),denial)
+  }
+  for(const name of [...attempts,'gridex_first_z03.receipts','gridex_first_mail.decisions'])assert.equal(await count(name),0,name)
+  assert.equal(await count('gridex_first_z03.decisions'),1)
+  console.log('Private chain: '+states.length+' changes at review and signing, '+mutations.length+' before queue, '+(mutations.length+1)+' per attempt table. '+stopped+' expected denials.')
+ }finally{await exec('rollback')}
+ await baseline()
+ console.log('PASS synthetic owner to two attempt gates, all decisions and entries rolled back. No sender, no receipt.')
+}
+chain().catch(e=>{console.error(e.message,e.where||'',e.stack?.split('\n').slice(1,4).join('\n'));process.exitCode=1}).finally(()=>db.close())

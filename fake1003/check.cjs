@@ -1,0 +1,61 @@
+const fs=require('node:fs'),crypto=require('node:crypto'),ts=require('typescript'),assert=require('node:assert/strict')
+const hash=x=>crypto.createHash("sha256").update(x).digest("hex")
+const cached=new Map(),files={}
+function load(name) {
+ if(name==="server-only")return {}
+ if(name==="@/lib/supabase/service")return {supabaseService:{rpc(){throw Error("outside")}}};if(name.endsWith("/registrySnapshotDiff"))return {};
+ if(!name.startsWith('.')&&!name.startsWith('@/'))return require(name)
+ const key=name.split('/').pop()
+ if(cached.has(key))return cached.get(key)
+ const source=fs.readFileSync("lib/actor-registry/"+key+".ts","utf8");files[key]=hash(source);const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}})
+ const exports={};new Function('exports','require',outputText)(exports,load);cached.set(key,exports)
+ return exports
+}
+const {buildRegistryFileReview,registryReviewSnapshot}=load('./registryFileReview')
+ 
+const file=fs.readFileSync(__dirname+'/companies.xml')
+const fixture=JSON.parse(fs.readFileSync(__dirname+'/data.json','utf8'))
+const actors=load('./parseActorRegistryXml').parseActorRegistryXml(file.toString('utf8'))
+const snapshot=registryReviewSnapshot.parse({snapshotHash:hash('offline synthetic empty'),actors:[],unidentified:[],gridOwners:[]})
+const plan=buildRegistryFileReview(actors,snapshot)
+const verified=load('./registryFileReview').registryReviewPlan.parse(JSON.parse(JSON.stringify(plan)))
+const proposal=load('./registryPublicationRecords').reviewedElectricityRecords({bytes:file,sourceSha256:hash(file),snapshotSha256:snapshot.snapshotHash,plan:verified},snapshot)
+const records=proposal.records, routes=records.flatMap(a=>a.routes), owners=records.filter(a=>a.roles.includes('grid_owner'))
+assert.equal(actors.length,374)
+assert.equal(records.length,374)
+assert.equal(owners.length,173)
+assert.equal(records.filter(a=>a.roles.includes('electricity_supplier')).length,201)
+assert.equal(routes.length,339)
+assert.equal(routes.filter(r=>r.messageFamily==='PRODAT').length,167)
+assert.equal(routes.filter(r=>r.messageFamily==='UTILTS').length,172)
+assert.equal(verified.publication.entries.filter(a=>a.status==='candidate').length,374)
+assert.equal(verified.publication.routes.filter(a=>a.status==='candidate').length,339)
+assert.equal(new Set(records.map(a=>a.edielId)).size,374)
+const dt=Date.parse(file.toString('utf8').match(/GeneratedAt="([^"]+)"/)[1])
+assert(dt<Date.now()&&dt>Date.now()-86400000)
+for(const row of fixture){
+ const r=records.find(item=>item.edielId===row.id)
+ assert(r)
+ assert.equal(r.name,row.name)
+ assert.equal(r.orgNumber,row.org)
+ assert.equal(r.market,'EL')
+ assert.equal(r.countryCode,'SE')
+ assert.equal(r.certificates.length,0)
+ assert.deepEqual(r.raw.originalRoles,row.roles)
+ assert.deepEqual(r.roles,[row.roles.includes('Netowner')?'grid_owner':'electricity_supplier'])
+ assert.equal(r.routes.length,Number(row.prodat)+Number(row.utilts))
+ for(const v of r.routes){
+  assert(row[v.messageFamily.toLowerCase()])
+  assert.equal(v.partyId,row.id)
+  assert.equal(v.interchangePartyId,row.id)
+  assert.equal(v.communicationAddress,row.email)
+  assert(v.communicationAddress.endsWith('.invalid'))
+  assert.equal(v.subaddress,row.sub)
+  assert.equal(v.environment,'production')
+  assert.equal(v.isVerified,true)
+  assert.equal(v.status,'active')
+ }
+}
+console.log('PASS',hash(file),file.length,'bytes',records.length,'EL',owners.length,'Netowner',records.length-owners.length,'PowerSupplier',routes.length,'routes',167,'PRODAT',172,'UTILTS')
+console.log('sub',routes.filter(r=>r.subaddress).length,'no sub',routes.filter(r=>!r.subaddress).length,'roles',Object.keys(Object.groupBy(owners,r=>r.raw.originalRoles.join('+'))))
+for(const key of Object.keys(files).sort()) console.log(files[key],'lib/actor-registry/'+key+'.ts')

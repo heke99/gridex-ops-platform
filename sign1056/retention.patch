@@ -1,0 +1,28 @@
+--- a/__tests__/ops-api-contract-retention-guard-forward.test.ts
++++ b/__tests__/ops-api-contract-retention-guard-forward.test.ts
+@@ -17,7 +17,7 @@
+ vi.mock('@/lib/email/emailOutbox', () => ({ sendContractSignatureEmailNow: io.email }))
+ vi.mock('@/lib/email/companyEmailSettings', () => ({ getEffectiveSender: async () => ({ from: 'synthetic@example.invalid', senderEmail: 'synthetic@example.invalid', mode: 'platform' }) }))
+ vi.mock('@/lib/email/emailTemplates', () => ({ getCompanyEmailTemplate: async () => ({
+-  id: own.request, template_key: 'contract.signature_requested', subject: 'Synthetic signature', body_html: '<p><a href="{{portal_url}}">Signera</a></p>', language: 'sv',
++  company_id: own.company, is_active:true, updated_at:'synthetic-1', body_text:null, id: own.request, template_key: 'contract.signature_requested', subject: 'Synthetic signature', body_html: '<p><a href="{{portal_url}}">Signera</a></p>', language: 'sv',
+ }) }))
+ vi.mock('@/lib/website/customerApplicationCommunication', () => ({ companyEmailContext: io.company }))
+ vi.mock('@/lib/auth/urls', () => ({ getBaseAppUrl: () => 'https://synthetic.invalid' }))
+@@ -136,6 +136,7 @@
+ beforeAll(async () => { db = await fixture() }, 30_000)
+ afterAll(async () => { await db.close() })
+ beforeEach(async () => {
++  vi.stubEnv('PUBLIC_SIGNING_BASE_URL','https://synthetic.invalid')
+   vi.clearAllMocks(); effects = { preparations: [], marks: [], emails: [], uploads: [], documents: [] }
+   vi.stubGlobal('fetch', () => { throw Error('network_forbidden_finite_guard_component') })
+   await db.exec('begin')
+@@ -162,7 +163,7 @@
+     throw Error(`undeclared_rpc:${rpc}`)
+   })
+ })
+-afterEach(async () => { await db.exec('rollback'); vi.unstubAllGlobals(); vi.restoreAllMocks() })
++afterEach(async () => { await db.exec('rollback'); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks() })
+ 
+ it('installed canonical availability permits the actual signing consumer before its existing preparation/email ports', async () => {
+   const before = await dataSnapshot(); await send()

@@ -1,0 +1,143 @@
+--- a/__tests__/email-outbox-late-result.test.ts
++++ b/__tests__/email-outbox-late-result.test.ts
+@@ -1,4 +1,6 @@
+-import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
++import { createHash, randomBytes } from 'node:crypto'
++import { makeSigningUrl, queueProof, serverPolicy } from '@/lib/customer-contracts/signingOrigin'
++import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+ import { applyForwardMigration } from './helpers/forwardMigration'
+ import type { PGlite } from '@electric-sql/pglite'
+ import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+@@ -17,7 +19,8 @@
+ vi.mock('@/lib/email/emailEvents', () => ({}))
+ vi.mock('@/lib/email/domainVerification', () => ({}))
+ vi.mock('@/lib/email/companyEmailSettings', () => ({ getEffectiveSender: io.sender }))
+-vi.mock('@/lib/email/emailTemplates', () => ({ getCompanyEmailTemplate: async () => ({ template_key: 'test_email' }) }))
++vi.mock('@/lib/email/emailTemplates', () => ({ getCompanyEmailTemplate: async (company: string, key: string) =>
++  key === 'contract.signature_requested' ? (company === scope.companyId ? invitation : null) : { template_key: 'test_email' } }))
+ vi.mock('@/lib/email/templateRenderer', () => ({ renderEmailTemplate: () => ({ subject: 'Test', html: 'Test', text: 'Test' }) }))
+ vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(() => io.db, {
+   fault: ({ kind, target }) => {
+@@ -50,6 +53,22 @@
+ const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
+ const scope = { companyId: id(1), customerId: id(2), contractId: id(3), signatureRequestId: id(4), communicationLogId: id(5) }
+ const mail = id(6)
++const token = randomBytes(32).toString('hex')
++const invitation = {
++  id: id(70), company_id: scope.companyId, template_key: 'contract.signature_requested', language: 'sv', is_active: true,
++  subject: 'Test', body_html: '<p><a href="{{signing_url}}">Signera</a></p>', body_text: 'Signera {{signing_url}}',
++  updated_at: '2026-10-01T10:00:00.000Z',
++}
++function signingFixture() {
++  const snapshot = { ...invitation, template_id: invitation.id }
++  const policy = serverPolicy(scope.companyId, snapshot, invitation.updated_at)
++  const url = makeSigningUrl(scope, policy, token)
++  const body = { subject: invitation.subject, html: invitation.body_html.replace('{{signing_url}}', url),
++    text: invitation.body_text.replace('{{signing_url}}', url) }
++  const metadata = { contract_id: scope.contractId, signature_request_id: scope.signatureRequestId,
++    template_snapshot: { ...snapshot, signing_origin: queueProof(scope, policy, body, url) } }
++  return { body, metadata }
++}
+ const read = async () => (await io.db.query(`select * from tenant_email_outbox where id = '${mail}'`)).rows[0]
+ const tick = () => processTenantEmailOutbox({ companyId: scope.companyId })
+ const requeue = () => review(mail)
+@@ -60,19 +79,24 @@
+   io.db = await createFullCanonicalDatabase()
+   await applyForwardMigration(io.db, '20270120679051_company_email_receipt')
+   await applyForwardMigration(io.db, '20270120679071_email_review_attempt')
++  await applyForwardMigration(io.db, '20270120679297_hold_signed_contract_mail_revision')
+   await prepareServiceRole(io.db)
+   await insertMigrationReferenceRows(io.db, ['gridex_correction_process.epochs'])
+   await io.db.exec(`set session_replication_role = replica;
+     insert into companies(id,name,status) values('${id(1)}','A','active');
+-    insert into customers(id,company_id,status) values('${id(2)}','${id(1)}','active');
++    insert into customers(id,company_id,status,email) values('${id(2)}','${id(1)}','active','recipient@example.invalid');
+     insert into customer_contracts(id,company_id,customer_id,status) values('${id(3)}','${id(1)}','${id(2)}','pending_signature');
+-    insert into customer_contract_signature_requests(id,company_id,customer_id,customer_contract_id,token_hash,expires_at,recipient_email)
+-      values('${id(4)}','${id(1)}','${id(2)}','${id(3)}',repeat('a',64),now()+interval '1 day','recipient@example.invalid');
++    insert into customer_contract_signature_requests(id,company_id,customer_id,customer_contract_id,token_hash,expires_at,recipient_email,metadata)
++      values('${id(4)}','${id(1)}','${id(2)}','${id(3)}','${createHash('sha256').update(token).digest('hex')}',now()+interval '1 day',
++        'recipient@example.invalid','{"signature_command_log_id":"${id(5)}","signature_command_outbox_id":"${mail}"}');
+     set session_replication_role = origin;`)
+ }, 300_000)
+ afterAll(async () => { await io.db?.close() })
+ 
++afterEach(() => { vi.unstubAllEnvs() })
+ beforeEach(async () => {
++  vi.stubEnv('PUBLIC_SIGNING_BASE_URL', 'https://sign.example.invalid')
++  const { body, metadata } = signingFixture()
+   io.event.mockReset().mockResolvedValue(undefined)
+   io.replay.mockReset().mockResolvedValue(undefined)
+   io.sender.mockReset().mockResolvedValue(sender)
+@@ -86,10 +110,12 @@
+   await io.db.exec(`set session_replication_role = replica;
+     delete from tenant_email_outbox where id = '${mail}' or email_type='test_email';
+     delete from communication_logs where id = '${id(5)}' or event_key='test_email';
+-    insert into communication_logs(id,company_id,customer_id,contract_id,event_key,recipient_email,provider,metadata)
+-      values('${id(5)}','${id(1)}','${id(2)}','${id(3)}','contract.signature_requested','recipient@example.invalid','resend','{"signature_request_id":"${id(4)}"}');
+-    insert into tenant_email_outbox(id,company_id,customer_id,communication_log_id,email_type,to_email,from_email,subject,html_body)
+-      values('${mail}','${id(1)}','${id(2)}','${id(5)}','contract.signature_requested','recipient@example.invalid','sender@example.invalid','Test','Test');
++    insert into communication_logs(id,company_id,customer_id,contract_id,event_key,recipient_email,provider,metadata,template_key,template_version,subject)
++      values('${id(5)}','${id(1)}','${id(2)}','${id(3)}','contract.signature_requested','recipient@example.invalid','resend',
++        '${JSON.stringify(metadata)}','${invitation.template_key}','${invitation.updated_at}','Test');
++    insert into tenant_email_outbox(id,company_id,customer_id,communication_log_id,email_type,to_email,from_email,subject,html_body,text_body)
++      values('${mail}','${id(1)}','${id(2)}','${id(5)}','contract.signature_requested','recipient@example.invalid','sender@example.invalid',
++        'Test','${body.html}','${body.text}');
+     set session_replication_role = origin;`)
+ })
+ 
+@@ -947,3 +973,54 @@
+   expect((await io.db.query('select provider_message_id from tenant_email_outbox where id=$1', [oldId])).rows)
+     .toEqual([{ provider_message_id: 'prior' }])
+ })
++
++it.each([
++  ['contract.confirmation_sent', 'contract.cooling_off_sent', 'first_mail_owner_consent_required'],
++  ['contract.cooling_off_sent', 'contract.confirmation_sent', 'email_delivery_blocked'],
++])('behåller spärrad %s när bara %s behöver köas om', async (held, missing, reason) => {
++  const request = (eventKey: string) => ({
++    ...testInput, eventKey, templateKey: eventKey, customerId: scope.customerId,
++    idempotencyKey: `signed:${scope.signatureRequestId}:${eventKey}`, legalOrCritical: true,
++    metadata: { signature_request_id: scope.signatureRequestId, contract_id: scope.contractId },
++  })
++  const first = await sendCompanyEmail(request(held))
++  expect(first.ok).toBe(true)
++  io.onInsert.mockImplementationOnce(() => { throw new Error('synthetic_queue_error') })
++  const failed = await sendCompanyEmail(request(missing))
++  expect(failed).toMatchObject({ ok: false, log: { status: 'failed' } })
++  const ids = [first.log.id, failed.log.id]
++  try {
++    await io.db.query(`update tenant_email_outbox set status='blocked_tenant_state',blocked_at=now(),blocked_reason=$2
++      where communication_log_id=$1 and status='queued' and attempts=0 and sent_at is null`, [first.log.id, reason])
++    const snapshot = async () => (await io.db.query<{ mail: { id: string }, log: { id: string } }>(
++      `select to_jsonb(t) mail, to_jsonb(l) log from communication_logs l join tenant_email_outbox t on t.communication_log_id=l.id
++       where l.id in ($1,$2) order by l.id=$1 desc`, ids)).rows
++    const before = await snapshot()
++    expect(before).toMatchObject([{ mail: { status: 'blocked_tenant_state', blocked_reason: reason } }])
++    const { mail: original, log } = before[0]
++    for (const withMail of [true, false]) {
++      const result = await supabaseService.rpc('gridex_queue_company_email_v1', {
++        p_company_id: scope.companyId, p_expected_status: 'queued',
++        p_log: { ...log, expected_revision: original.id, status: withMail ? 'queued' : 'failed' },
++        p_outbox: withMail ? { ...original, status: 'queued', id: id(93) } : null,
++      })
++      expect(result).toMatchObject({ error: null, data: null })
++      expect(await snapshot()).toEqual(before)
++    }
++    let previous: typeof before | undefined
++    for (let attempt = 0; attempt < 2; attempt++) {
++      expect(await sendCompanyEmail(request(held))).toMatchObject({ ok: false, error: reason, log: { id: first.log.id } })
++      expect(await sendCompanyEmail(request(missing))).toMatchObject({ ok: true, log: { id: failed.log.id, status: 'queued' } })
++      const rows = await snapshot()
++      expect(rows).toHaveLength(2)
++      expect(rows[0]).toEqual(before[0])
++      expect(rows[1]).toMatchObject({ mail: { status: 'queued', attempts: 0, email_type: missing, provider_message_id: null } })
++      if (previous) expect(rows).toEqual(previous)
++      previous = rows
++    }
++    expect(io.send).not.toHaveBeenCalled()
++  } finally {
++    await io.db.query('delete from tenant_email_outbox where communication_log_id in ($1,$2)', ids)
++    await io.db.query('delete from communication_logs where id in ($1,$2)', ids)
++  }
++})

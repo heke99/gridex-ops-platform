@@ -1,0 +1,174 @@
+--- a/__tests__/signature-email-dispatch.test.ts
++++ b/__tests__/signature-email-dispatch.test.ts
+@@ -1,7 +1,7 @@
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+ 
+ type Row = Record<string, unknown>
+-const io = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, sent: [] as Row[], mail: [] as Row[], markedSent: [] as Row[], failTable: '', providerError: false, tenantAllowed: true, resendTransport: 'current', resendChecks: [] as Row[], completeBeforeProviderError: false, commandCommitted: false, loseCommandReply: false }))
++const io = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, sent: [] as Row[], mail: [] as Row[], commands: [] as Row[], markedSent: [] as Row[], failTable: '', providerError: false, tenantAllowed: true, resendTransport: 'current', resendChecks: [] as Row[], completeBeforeProviderError: false, commandCommitted: false, loseCommandReply: false }))
+ 
+ function query(table: string) {
+   const filters: Array<(row: Row) => boolean> = []
+@@ -38,6 +38,7 @@
+     return { data: io.resendTransport, error: null }
+   }
+   if (name !== 'gridex_queue_customer_contract_signature_command_v1') throw new Error('unexpected RPC')
++  io.commands.push(args)
+   const mail = args.p_mail as Row | null
+   if (!mail && !io.commandCommitted) return { data: null, error: null }
+   if (mail) {
+@@ -79,7 +80,7 @@
+ const row = () => io.tables.tenant_email_outbox[0]
+ 
+ beforeEach(() => {
+-  io.sent = []; io.mail = []; io.markedSent = []; io.failTable = ''; io.providerError = false;io.tenantAllowed=true
++  io.commands = []; io.sent = []; io.mail = []; io.markedSent = []; io.failTable = ''; io.providerError = false;io.tenantAllowed=true
+   io.resendTransport = 'current'; io.resendChecks = []; io.completeBeforeProviderError = false
+   io.commandCommitted = false; io.loseCommandReply = false
+   vi.stubGlobal('fetch', () => { throw Error('network_forbidden_signature_dispatch_fixture') })
+@@ -93,7 +94,8 @@
+       metadata: { signature_request_id: 'request-a', contract_id: 'contract-a' } }],
+     customer_contract_signature_requests: [{ id: 'request-a', company_id: 'company-a', customer_id: 'customer-a', customer_contract_id: 'contract-a',
+       recipient_email: 'signer@example.invalid', revoked_at: null, used_at: null, expires_at: '2035-01-01T00:00:00.000Z' }],
+-    customers: [{ id: 'customer-a', company_id: 'company-a', full_name: 'Synthetic signer', customer_number: 'S1' }],
++    customers: [{ id: 'customer-a', company_id: 'company-a', full_name: 'Synthetic signer', customer_number: 'S1',
++      normalized_email: 'signer@example.invalid', archived_at: null, anonymized_at: null, merged_into_customer_id: null }],
+     company_email_templates: [{ id: 'template-a', company_id: 'company-a', template_key: 'contract.signature_requested', language: 'sv' }],
+   }
+ })
+@@ -266,3 +268,60 @@
+     expect(row().provider_message_id).toBe('later-owner-receipt')
+   })
+ })
++
++describe('signature contact before the first command or replay', () => {
++  const request = () => sendOnlineContractSignatureRequest({
++    companyId: 'company-a', customerId: 'customer-a', contractId: 'contract-a',
++    recipientEmail: '  SIGNER@Example.Invalid ', actorUserId: 'staff-a',
++  })
++
++  it('uses the normalized contact on both command calls and rechecks on concurrent retries', async () => {
++    io.loseCommandReply = true
++    await expect(request()).rejects.toThrow(/kunde inte bekräftas/)
++    expect(io.mail).toHaveLength(1)
++    expect(io.markedSent).toHaveLength(1)
++    expect(io.sent).toHaveLength(0)
++    const replays = await Promise.all([request(), request()])
++    expect(replays.map(r => [r.request.request_id, r.deliveryStatus]))
++      .toEqual([['request-a', 'queued'], ['request-a', 'queued']])
++    expect(io.commands.map(c => [c.p_company_id, c.p_customer_id, c.p_recipient_email, c.p_mail === null]))
++      .toEqual([true, false, true, true].map(empty => ['company-a', 'customer-a', 'signer@example.invalid', empty]))
++    io.tables.customers[0].normalized_email = 'changed@example.invalid'
++    await expect(request()).rejects.toThrow(/rätt kundkort/)
++    expect(io.commands).toHaveLength(4)
++    expect(io.mail).toHaveLength(1)
++    expect(io.markedSent).toHaveLength(1)
++    expect(io.sent).toHaveLength(0)
++  })
++
++  it.each([
++    { label: 'missing', change: null },
++    { label: 'other tenant', change: { company_id: 'company-b' } },
++    { label: 'other customer', change: { id: 'customer-b' } },
++    { label: 'missing contact', change: { normalized_email: null } },
++    { label: 'changed contact', change: { normalized_email: 'other@example.invalid' } },
++    { label: 'archived', change: { archived_at: '2026-01-02T00:00:00Z' } },
++    { label: 'anonymized', change: { anonymized_at: '2026-01-02T00:00:00Z' } },
++    { label: 'merged', change: { merged_into_customer_id: 'customer-z' } },
++    { label: 'lookup failed', change: {}, lookupError: true },
++  ])('stops both clicks before the command when the contact is $label', async entry => {
++    const current = io.tables.customers[0]
++    io.tables.customers = [
++      ...(entry.change ? [{ ...current, ...entry.change }] : []),
++      { ...current, id: 'customer-z' },
++      { ...current, id: 'other-tenant-customer', company_id: 'company-b' },
++    ]
++    if (entry.lookupError) io.failTable = 'customers'
++    const before = structuredClone(row())
++    const attempts = await Promise.allSettled([request(), request()])
++    for (const attempt of attempts) {
++      expect(attempt.status).toBe('rejected')
++      if (attempt.status === 'rejected') expect(attempt.reason.message).toMatch(/rätt kundkort/)
++    }
++    expect(io.commands).toEqual([])
++    expect(io.mail).toEqual([])
++    expect(io.markedSent).toEqual([])
++    expect(io.sent).toEqual([])
++    expect(row()).toEqual(before)
++  })
++})
+--- a/__tests__/ops-api-contract-retention-guard-forward.test.ts
++++ b/__tests__/ops-api-contract-retention-guard-forward.test.ts
+@@ -88,9 +88,17 @@
+   return { contracts: (await db.query('select * from public.customer_contracts order by id')).rows,
+     tombstones: (await db.query('select * from gridex_ediel_retention.record_tombstones order by company_id,contract_id')).rows }
+ }
++const ownContact = { id: own.customer, company_id: own.company, normalized_email: 'synthetic@example.invalid' }
++let contactResult: { data: Row | null; error: Error | null }
+ function sdkTable(table: string) {
+   let inserted: Row | null = null
+-  const q = { select: () => q, eq: () => q,
++  let projection = ''
++  const equals: Array<[string, unknown]> = []
++  const nulls: Array<[string, unknown]> = []
++  const q = {
++    select: (columns: string) => { projection = columns; return q },
++    eq: (field: string, value: unknown) => { equals.push([field, value]); return q },
++    is: (field: string, value: unknown) => { nulls.push([field, value]); return q },
+     insert: (row: Row) => { if (table !== 'customer_contract_documents') throw Error('undeclared_insert'); inserted = row; return q },
+     single: async () => {
+       if (table === 'customer_contracts') return { data: { contract_name: 'Synthetic contract', contract_number: 'C73' }, error: null }
+@@ -98,7 +106,18 @@
+       if (inserted) { const row = { id: id(30), ...inserted }; effects.documents.push(row); return { data: row, error: null } }
+       throw Error(`undeclared_single:${table}`)
+     },
+-    maybeSingle: async () => ({ data: table === 'company_email_templates' ? { id: id(20) } : null, error: null }) }
++    maybeSingle: async () => {
++      if (table === 'customers') {
++        expect(projection).toBe('id,company_id,normalized_email')
++        expect(equals).toContainEqual(['company_id', own.company])
++        expect(equals).toContainEqual(['id', own.customer])
++        expect(equals.every(([field, value]) => (field === 'company_id' && value === own.company) ||
++          (field === 'id' && value === own.customer))).toBe(true)
++        expect(nulls).toEqual([['archived_at', null], ['anonymized_at', null], ['merged_into_customer_id', null]])
++        return contactResult
++      }
++      return { data: table === 'company_email_templates' ? { id: id(20) } : null, error: null }
++    } }
+   if (!['customers', 'customer_contracts', 'customer_contract_documents', 'company_email_templates'].includes(table)) throw Error(`undeclared_table:${table}`)
+   return q
+ }
+@@ -121,6 +140,7 @@
+   vi.stubGlobal('fetch', () => { throw Error('network_forbidden_finite_guard_component') })
+   await db.exec('begin')
+   await db.query('insert into public.customer_contracts values($1,$2),($3,$4)', [own.contract, own.company, own.otherContract, own.foreign])
++  contactResult = { data: { ...ownContact }, error: null }
+   io.from.mockImplementation(sdkTable)
+   io.company.mockResolvedValue({ name: 'Synthetic', supportEmail: 'synthetic@example.invalid' })
+   io.email.mockImplementation(async (input: unknown) => { effects.emails.push(input); return { status: 'queued' } })
+@@ -304,3 +324,25 @@
+     expect(await snapshot(pg)).toEqual(before)
+   } finally { await pg.close() }
+ }, 30_000)
++
++it.each([
++  { label: 'absent contact', response: null },
++  { label: 'cross-company response', response: { company_id: own.foreign } },
++  { label: 'other customer', response: { id: id(80) } },
++  { label: 'missing normalized email', response: { normalized_email: null } },
++  { label: 'changed email', response: { normalized_email: 'new@example.invalid' } },
++  { label: 'failed lookup with a stale matching row', response: {}, failed: true },
++])('checks retention first, then refuses $label before the command or any effect', async entry => {
++  const before = await dataSnapshot()
++  contactResult = {
++    data: entry.response ? { ...ownContact, ...entry.response } : null,
++    error: entry.failed ? Error('customer_lookup_failed') : null,
++  }
++  await expect(send()).rejects.toThrow(/rätt kundkort/)
++  expect(io.rpc.mock.calls.map(([rpc]) => rpc)).toEqual(['ediel_require_contract_records_available_v1'])
++  expect(io.from.mock.calls.map(([table]) => table)).toEqual(['customers'])
++  expect(io.random).not.toHaveBeenCalled()
++  expect(io.company).not.toHaveBeenCalled()
++  expect(effects).toEqual({ preparations: [], marks: [], emails: [], uploads: [], documents: [] })
++  expect(await dataSnapshot()).toEqual(before)
++})

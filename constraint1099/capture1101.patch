@@ -1,0 +1,14 @@
+--- capture1101/verify.py
++++ private-variant/verify.py
+@@ -105,6 +105,11 @@
+  assert b'ALTER TABLE '+table+b' DISABLE ROW LEVEL SECURITY;' not in schema
+  assert b'ALTER TABLE ONLY '+table+b' NO FORCE ROW LEVEL SECURITY;' not in schema
+ check_forced(files['schema.sql'],b'registry_recipient_registrations')
++extra=(D.parent/'constraint1099/predicates.py').read_bytes()
++assert sha(extra)=='86a16740c497d6668da09c7fcec2a9cdbf717d86f82d0ad59507d0b525eb724a'
++checks={}
++exec(compile(extra,'constraint1099/predicates.py','exec'),checks)
++checks['check_authenticated'](files['schema.sql'],tree,o['raw_output_sha256']['schema.sql'])
+ for name,data in sorted(after.items()):
+  print(name,len(data),sha(data))
+  if sys.argv[1]=='archive': (D/('verified-'+Path(name).name)).open('xb').write(data)

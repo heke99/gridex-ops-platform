@@ -1,0 +1,1 @@
+select p.oid, p.proowner, p.prosecdef, p.proconfig, coalesce(p.proacl::text,''), encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') from pg_proc p where p.oid='public.gridex_queue_company_email_v1(uuid,jsonb,jsonb,text)'::regprocedure;

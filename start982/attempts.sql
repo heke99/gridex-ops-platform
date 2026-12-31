@@ -1,0 +1,20 @@
+-- Only compact support columns read by test-recipient and manual-entry guards.
+create schema gridex_registry_import;
+create schema gridex_ediel_technical_ack;
+alter table ediel_messages add column route_profile_id uuid,add column communication_route_id uuid, add column related_message_id uuid;
+create table ediel_route_profiles(id uuid,environment text,communication_route_id uuid);
+create table communication_routes(id uuid,environment_type text);
+alter table gridex_ediel_transport.attempts add column binding jsonb;
+alter table gridex_outbound_dispatch.attempts add column id uuid,add column binding jsonb;
+create table gridex_outbound_dispatch.events(kind text,attempt_id uuid,message_id uuid,company_id uuid,environment text);
+create table public.platform_actor_routes(environment text,status text,is_verified boolean,communication_address text);
+create table gridex_registry_import.electricity_sources(plan_id uuid,installed_by uuid,file_time timestamptz,installed_at timestamptz);
+create table gridex_registry_import.publication_plans(id uuid,decision_id uuid);
+create table gridex_registry_import.xml_file_decisions(id uuid,actor_user_id uuid, generated_at timestamptz,approved_at timestamptz,preview_id uuid,source_sha256 text,snapshot_sha256 text,plan_sha256 text);
+create table gridex_registry_import.write_decisions(decision_id uuid,actor_user_id uuid,proposal_id uuid,confirmed_at timestamptz);
+create table gridex_registry_import.write_previews(id uuid,preview_id uuid,records_sha256 text,effects jsonb,binding_sha256 text,shown_at timestamptz);
+create table gridex_registry_import.batches(source_sha256 text,normalized_sha256 text,actor_user_id uuid,source_kind text,created_at timestamptz,ui_run_id uuid,import_run_id uuid);
+create table public.audit_logs(company_id uuid,actor_user_id uuid,entity_type text,entity_id text,action text,metadata jsonb);
+alter table public.supplier_switch_requests add column outbound_z03_message_id uuid, add column request_type text;
+alter table public.customer_sites add column is_active boolean, add column current_supplier_response_status text,add column metadata jsonb;
+alter table public.customers add column status text;

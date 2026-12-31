@@ -1,0 +1,319 @@
+import { isSharedBillingFailure } from '@/lib/billing/monthlyReview'
+import { supabaseService } from '@/lib/supabase/service'
+import { createGridOwnerDataRequest } from '@/lib/cis/db'
+import { ensureAndPrepareUtiltsFromDataRequest } from '@/lib/cis/edielAutomation'
+import { createCustomerDataTask } from '@/lib/customers/dataTasks'
+import { evaluateMeteringCompletenessForMonth } from '@/lib/metering/validation'
+import { loadMeteringResolutionRequirements } from '@/lib/metering/contractMeteringResolution'
+import { stockholmMonthBounds } from '@/lib/time/stockholm'
+import { e73RequestAllowed } from '@/lib/metering/e73Timing'
+
+// WAIT: värden saknas men perioden är för nära; E73 köas tidigast fem vardagar efter perioden (G2-E73-TIDPUNKT).
+export type MeteringAutopilotDecision = 'AUTO' | 'RETRY' | 'REVIEW' | 'STOP' | 'WAIT'
+
+type MeteringPointRow = {
+  product_direction: string | null
+  measurement_type: string | null
+  reading_frequency: string | null
+  id: string
+  customer_id: string | null
+  site_id: string | null
+  customer_site_id: string | null
+  grid_owner_id: string | null
+  status: string | null
+}
+
+export type MeteringAutopilotResult = {
+  companyId: string
+  billingMonth: string
+  checked: number
+  complete: number
+  requested: number
+  review: number
+  stopped: number
+  failedCustomerIds?: readonly string[]
+  decisions: Array<{
+    meteringPointId: string
+    customerId: string | null
+    decision: MeteringAutopilotDecision
+    issueCodes: string[]
+    dataRequestId?: string | null
+    error?: string | null
+  }>
+}
+
+// Bara våra egna fasta förklaringar får sparas i kunduppgiften och månadskörningen.
+class RequestReviewError extends Error {}
+
+function text(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
+async function listTenantMeteringPoints(companyId: string): Promise<MeteringPointRow[]> {
+  const rows: MeteringPointRow[] = []
+  for (let from = 0; ; from += 500) {
+    const result = await supabaseService
+      .from('metering_points')
+      .select('id,customer_id,site_id,customer_site_id,grid_owner_id,status,product_direction,measurement_type,reading_frequency')
+      .eq('company_id', companyId)
+      .in('status', ['active', 'connected'])
+      .order('id', { ascending: true })
+      .range(from, from + 499)
+    if (result.error) throw result.error
+    const page = (result.data ?? []) as MeteringPointRow[]
+    rows.push(...page)
+    if (page.length < 500) return rows
+  }
+}
+
+export async function runMeteringMarketDataAutopilot(input: {
+  companyId: string
+  billingMonth: string
+  actorUserId: string
+  // Trusted point-specific routes only. Billing-provider settings cannot select an Ediel lane.
+  communicationRouteByPoint?: ReadonlyMap<string, string>
+  internalDrafts?: boolean
+  now?: Date
+}): Promise<MeteringAutopilotResult> {
+  if (input.internalDrafts && input.communicationRouteByPoint) {
+    throw new Error('Interna utkast får inte ange en sändningsväg.')
+  }
+  const bounds = stockholmMonthBounds(input.billingMonth)
+  const points = await listTenantMeteringPoints(input.companyId)
+  const windows = input.internalDrafts && points.length
+    ? await (await import('@/lib/billing/monthlyMeteringWindows')).internalMeteringWindows(input.companyId, input.billingMonth, points)
+    : undefined
+  const remaining = points.filter(point => !windows?.has(point.id))
+  const requirements = await loadMeteringResolutionRequirements({
+    companyId: input.companyId,
+    meteringPointIds: remaining.map((point) => point.id),
+    customerByPoint: new Map(remaining.map((point) => [point.id, text(point.customer_id)])),
+    onDate: `${input.billingMonth}-01`,
+  })
+  const decisions: MeteringAutopilotResult['decisions'] = []
+
+  const checkPoint = async (point: MeteringPointRow) => {
+    const customerId = text(point.customer_id)
+    const siteId = text(point.customer_site_id) ?? text(point.site_id)
+    const gridOwnerId = text(point.grid_owner_id)
+
+    if (!customerId || !siteId || !gridOwnerId) {
+      if (customerId) {
+        await createCustomerDataTask({
+          companyId: input.companyId,
+          customerId,
+          customerSiteId: siteId,
+          meteringPointId: point.id,
+          taskType: gridOwnerId ? 'missing_metering_point' : 'missing_grid_owner',
+          priority: 'high',
+          description: 'Mätvärdesautopiloten kan inte fortsätta eftersom tenant-, anläggnings- eller nätägarkopplingen är ofullständig.',
+          actorUserId: input.actorUserId,
+        })
+      }
+      decisions.push({ meteringPointId: point.id, customerId, decision: 'STOP', issueCodes: ['unsafe_metering_scope'] })
+      return
+    }
+
+    const window = windows?.get(point.id)
+    if (window === null) {
+      await createCustomerDataTask({
+        companyId: input.companyId, customerId, customerSiteId: siteId, meteringPointId: point.id,
+        taskType: 'invoice_review_required', priority: 'high', matchDescription: true, requirePersisted: true,
+        description: `Kontrollera kund, avtal och leveransperiod för ${input.billingMonth} innan fakturaunderlaget används.`,
+        actorUserId: input.actorUserId,
+      })
+      decisions.push({ meteringPointId: point.id, customerId, decision: 'STOP', issueCodes: ['unsafe_metering_scope'] })
+      return
+    }
+    const requirement = window?.requirement ?? requirements.get(point.id)
+    const completeness = await evaluateMeteringCompletenessForMonth({
+      companyId: input.companyId,
+      billingMonth: input.billingMonth,
+      meteringPoints: [{
+        meteringPointId: point.id,
+        expectedCustomerId: customerId,
+        ...(window ? { expectedPeriod: window.expectedPeriod } : {}),
+        productionPoint: (point.product_direction ?? point.measurement_type) === 'production',
+        requiredResolution: requirement?.contractResolution ?? null,
+        meterCannotDeliver: requirement?.meterCannotDeliver ?? false,
+      }],
+      allowEstimatedValues: false,
+    })
+    const issueCodes = [...new Set(completeness.issues.map((issue) => issue.code))]
+    if (window && completeness.status !== 'complete') {
+      // A review can block an internal draft even before the earliest E73 date.
+      // No request is made. Historical data for estimates is a separate task.
+      const reason = issueCodes.includes('unsafe_metering_scope') ? 'Mätvärdena kan inte kopplas säkert till kunden'
+        : issueCodes.includes('metering_resolution_insufficient') || issueCodes.includes('metering_point_resolution_mismatch')
+          ? 'Mätvärdenas upplösning stämmer inte med avtalet'
+          : issueCodes.includes('metering_overlap') ? 'Mätvärden överlappar'
+          : issueCodes.includes('metering_estimated') ? 'Mätvärden behöver verifieras'
+          : 'Mätvärden saknas för leveransperioden'
+      await createCustomerDataTask({
+        companyId: input.companyId, customerId, customerSiteId: siteId, meteringPointId: point.id,
+        taskType: 'invoice_review_required', priority: 'high', matchDescription: true, requirePersisted: true,
+        description: `${reason} för ${input.billingMonth}. Kontrollera mätvärden och avtal på kundkortet innan fakturering.`,
+        actorUserId: input.actorUserId,
+      })
+      decisions.push({ meteringPointId: point.id, customerId, decision: issueCodes.includes('unsafe_metering_scope') ? 'STOP' : 'REVIEW', issueCodes })
+      return
+    }
+    if (issueCodes.includes('unsafe_metering_scope')) {
+      decisions.push({ meteringPointId: point.id, customerId, decision: 'STOP', issueCodes })
+      return
+    }
+    // Values too coarse for the contract are requested again at the contract's resolution.
+    const missing = issueCodes.some((code) =>
+      code === 'metering_values_missing' || code === 'metering_gap' || code === 'metering_resolution_insufficient')
+    const unsafeForBilling = issueCodes.some((code) => code === 'metering_overlap' || code === 'metering_estimated')
+
+    if (!missing && !unsafeForBilling) {
+      decisions.push({ meteringPointId: point.id, customerId, decision: 'AUTO', issueCodes })
+      return
+    }
+
+    if (requirement?.meterCannotDeliver) {
+      // Asking the grid owner again cannot help: the meter only reports monthly.
+      await createCustomerDataTask({
+        companyId: input.companyId,
+        customerId,
+        customerSiteId: siteId,
+        meteringPointId: point.id,
+        taskType: 'contact_grid_owner',
+        priority: 'high',
+        description: `Avtalet kräver ${requirement.contractResolution === 'hour' ? 'timvärden' : 'kvartsvärden'} men mätpunkten rapporteras per månad. Kontrollera avtalstypen eller begär intervallavläsning hos nätägaren.`,
+        actorUserId: input.actorUserId,
+      })
+      decisions.push({ meteringPointId: point.id, customerId, decision: 'REVIEW', issueCodes })
+      return
+    }
+
+    if (missing && !e73RequestAllowed(bounds.end, input.now ?? new Date())) {
+      decisions.push({ meteringPointId: point.id, customerId, decision: 'WAIT', issueCodes })
+      return
+    }
+
+    if (missing) {
+      const automationKey = `meter-values:${input.companyId}:${point.id}:${input.billingMonth}`
+      try {
+        // Staff bulk and the autopilot share this month's key. Do not reserve
+        // it if preparation would immediately stop for lack of an Ediel lane.
+        const communicationRouteId = text(input.communicationRouteByPoint?.get(point.id))
+        if (!communicationRouteId) {
+          throw new RequestReviewError('environment_not_resolved: Välj Ediel-miljö och kommunikationsväg för mätpunkten innan begäran skapas.')
+        }
+        const { resolveOutboundRuntimeEnvironment } = await import('@/lib/ediel/flows/shared')
+        const environment = await resolveOutboundRuntimeEnvironment({
+          companyId: input.companyId, preferredRouteId: communicationRouteId,
+        })
+        const request = await createGridOwnerDataRequest({
+          actorUserId: input.actorUserId,
+          customerId,
+          siteId,
+          meteringPointId: point.id,
+          gridOwnerId,
+          requestScope: 'meter_values',
+          requestedPeriodStart: bounds.start,
+          requestedPeriodEnd: bounds.end,
+          automationOrigin: 'metering_market_data_autopilot_v1',
+          automationKey,
+          notes: `Automatisk begäran om saknade validerade mätvärden för ${input.billingMonth}.`,
+          requestPayload: {
+            billing_month: input.billingMonth,
+            ediel_environment: environment,
+            communication_route_id: communicationRouteId,
+            issue_codes: issueCodes,
+            time_zone: bounds.timeZone,
+            requested_resolution: requirement?.requestResolution ?? null,
+            requested_resolution_source: requirement?.source ?? null,
+          },
+        })
+        if (request.automation_origin !== 'metering_market_data_autopilot_v1' ||
+          request.automation_key !== automationKey ||
+          request.request_payload?.ediel_environment !== environment ||
+          request.request_payload?.communication_route_id !== communicationRouteId) {
+          throw new RequestReviewError('Den befintliga mätvärdesbegäran har ett annat ursprung, annan miljö eller annan kommunikationsväg.')
+        }
+        await ensureAndPrepareUtiltsFromDataRequest({
+          communicationRouteId,
+          actorUserId: input.actorUserId,
+          dataRequestId: request.id,
+          utiltsCode: 'E73',
+          periodStart: bounds.start,
+          periodEnd: bounds.end,
+        })
+        decisions.push({ meteringPointId: point.id, customerId, decision: 'RETRY', issueCodes, dataRequestId: request.id })
+      } catch (error) {
+        if (isSharedBillingFailure(error)) throw error
+        const message = error instanceof RequestReviewError ? error.message
+          : error instanceof Error && error.message === 'utilts_e73_delivery_period_invalid' ? 'utilts_e73_delivery_period_invalid'
+          : 'Kontrollera begäran och kommunikationsvägen innan du försöker igen.'
+        await createCustomerDataTask({
+          companyId: input.companyId,
+          customerId,
+          customerSiteId: siteId,
+          meteringPointId: point.id,
+          taskType: 'contact_grid_owner',
+          priority: 'high',
+          description: `Automatisk begäran om saknade mätvärden kunde inte köas: ${message}`,
+          actorUserId: input.actorUserId,
+        })
+        decisions.push({ meteringPointId: point.id, customerId, decision: 'REVIEW', issueCodes, error: message })
+      }
+      return
+    }
+
+    await createCustomerDataTask({
+      companyId: input.companyId,
+      customerId,
+      customerSiteId: siteId,
+      meteringPointId: point.id,
+      taskType: 'invoice_review_required',
+      // An open review of a different month must not hide this period.
+      matchDescription: true,
+      requirePersisted: true,
+      priority: 'high',
+      description: `Mätvärden för ${input.billingMonth} kräver granskning innan fakturering: ${issueCodes.join(', ')}.`,
+      actorUserId: input.actorUserId,
+    })
+    decisions.push({ meteringPointId: point.id, customerId, decision: 'REVIEW', issueCodes })
+  }
+
+  let taskFailure: Error | undefined
+  const failedCustomers = new Set<string>()
+  for (const point of points) {
+    try {
+      await checkPoint(point)
+    } catch (error) {
+      // A broken page cursor, schema or permission is a shared failure. Never
+      // decide on partial pages, nor substitute a market request for a review.
+      const customerId = text(point.customer_id)
+      if (!customerId || isSharedBillingFailure(error)) throw error
+      failedCustomers.add(customerId)
+      const description = `Kontrollera mätvärden för ${input.billingMonth}. Månadskontrollen kunde inte slutföras för mätpunkten.`
+      try {
+        await createCustomerDataTask({
+          companyId: input.companyId, customerId, customerSiteId: text(point.customer_site_id) ?? text(point.site_id),
+          meteringPointId: point.id, actorUserId: input.actorUserId, taskType: 'invoice_review_required',
+          description, matchDescription: true, requirePersisted: true, priority: 'high',
+        })
+      } catch {
+        taskFailure = new Error('Handläggningsuppgiften kunde inte sparas.')
+      }
+      decisions.push({ meteringPointId: point.id, customerId, decision: 'REVIEW', issueCodes: [], error: description })
+    }
+  }
+  if (taskFailure) throw taskFailure
+
+  return {
+    companyId: input.companyId,
+    billingMonth: input.billingMonth,
+    ...(failedCustomers.size ? { failedCustomerIds: [...failedCustomers] } : {}),
+    checked: decisions.length,
+    complete: decisions.filter((row) => row.decision === 'AUTO').length,
+    requested: decisions.filter((row) => row.decision === 'RETRY').length,
+    review: decisions.filter((row) => row.decision === 'REVIEW').length,
+    stopped: decisions.filter((row) => row.decision === 'STOP').length,
+    decisions,
+  }
+}

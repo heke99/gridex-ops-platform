@@ -1,0 +1,82 @@
+--- /dev/null
++++ b/__tests__/ediel-first-e73-hold.test.ts
+@@ -0,0 +1,27 @@
++import { describe, expect, it } from 'vitest'
++import { FIRST_E73_HOLD, firstE73Held } from '@/lib/ediel/production/firstE73Hold'
++
++const question = {
++  environment: 'production', direction: 'outbound', message_family: 'UTILTS', message_code: 'E73',
++  original_message_code: 'E73', related_message_id: 'E73', raw_payload: "RFF+ACW:E73'",
++}
++describe('första egna E73 i produktion', () => {
++  it.each(['queued','sending','retry','confirmed_missing'])('håller varje nytt försök, även %s', status => {
++    const row = { ...question, status }
++    expect(FIRST_E73_HOLD).toBe('first_e73_owner_consent_required')
++    expect(firstE73Held(row)).toBe(true)
++    expect(firstE73Held(row)).toBe(true)
++  })
++  it('skiljer på riktning, miljö och egen meddelandetyp', () => {
++    expect(firstE73Held({ ...question, message_family: ' utilts ', message_code: ' e73 ' })).toBe(true)
++    expect(firstE73Held({ ...question, direction: 'inbound' })).toBe(false)
++    expect(firstE73Held({ ...question, environment: 'test' })).toBe(false)
++  })
++  it.each([
++    ['APERAK','E73'], ['CONTRL','E73'], ['UTILTS_ERR','E73'], ['UTILTS','ERR'],
++    ['UTILTS','E66'], ['UTILTS','S02'], ['UTILTS','S03'], ['UTILTS','E31'],
++    ['PRODAT','Z03'], ['PRODAT','Z04'], ['PRODAT','Z13'],
++  ])('lämnar %s %s med E73-referens till de vanliga kontrollerna', (message_family,message_code) => {
++    expect(firstE73Held({ ...question, message_family, message_code })).toBe(false)
++  })
++})
+--- a/lib/ediel/outbox/sendOutboxItem.ts
++++ b/lib/ediel/outbox/sendOutboxItem.ts
+@@ -5,6 +5,7 @@
+ import { getEdielMessageById } from '@/lib/ediel/db'
+ import { sendEdielMessageViaSmtp } from '@/lib/ediel/transport'
+ import { takeEdielSmtpToken } from '@/lib/ediel/transport/smtpThrottle'
++import { FIRST_E73_HOLD, firstE73Held } from '@/lib/ediel/production/firstE73Hold'
+ import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
+ import { supabaseService } from '@/lib/supabase/service'
+ import { getEdielOutboundReadinessBlocker } from '@/lib/ediel/outbox/readinessGuard'
+@@ -319,6 +320,8 @@
+           updated_by: params.actorUserId, updated_at: new Date().toISOString() } })
+       return { status: 'blocked', messageId: null, error: stop.reason }
+     }
++    // Ett gammalt kvitto har redan behandlats ovan. Denna spärr köar aldrig om.
++    if (firstE73Held(message)) return holdForReview(FIRST_E73_HOLD)
+     // Steg 4: per-counterparty SMTP throttle. Receipts are exempt (30-minute
+     // deadline). A throttled row is only delayed: it goes back to queued, the
+     // database holds it for a short wait (5–120 s) and the ordinary queue takes
+--- /dev/null
++++ b/lib/ediel/production/firstE73Hold.ts
+@@ -0,0 +1,13 @@
++import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
++
++export const FIRST_E73_HOLD = 'first_e73_owner_consent_required'
++
++// Temporärt absolut stopp för nya sändningsförsök, även om avtal och väg är klara.
++// Bara meddelandets egen identitet. Referenser i t.ex. APERAK eller UTILTS-ERR är inte frågor.
++export function firstE73Held(message: {
++  environment: string; direction: string; message_family: string; message_code: string
++}): boolean {
++  return message.environment === 'production' && message.direction === 'outbound' &&
++    !isPrescribedEdielResponse(message) && message.message_family?.trim().toUpperCase() === 'UTILTS' &&
++    message.message_code?.trim().toUpperCase() === 'E73'
++}
+--- a/lib/ediel/sources/correctionOutboundDispatch.ts
++++ b/lib/ediel/sources/correctionOutboundDispatch.ts
+@@ -1,4 +1,5 @@
+ // masterplan: GOV-04, AT-GOV-04
++import { FIRST_E73_HOLD, firstE73Held } from '@/lib/ediel/production/firstE73Hold'
+ import { isCancelledProdatTransport } from '@/lib/ediel/transport/cancelledProdat'
+ import {createHash,randomUUID} from 'node:crypto'
+ import {supabaseService} from '@/lib/supabase/service'
+@@ -39,6 +40,8 @@
+ }
+ export async function sendCorrectionFencedEmail(input:SendEdielEmailInput,context:{message:EdielMessageRow;actorUserId:string;owner?:OutboundDispatchOwner;mimeMode:string;payload:Buffer;encoding:string;admissionDecision?:Readonly<Record<string,unknown>>|null;businessExpectationPlan?:EdielBusinessExpectationPlan|null;technicalExpectationPlan?:EdielTechnicalExpectationPlan|null;meteringMethodExpectationPlan?:EdielMeteringMethodExpectationPlan|null;recoveryAuthorization?:ProdatTransportRetryBasis|null;sourceRulePackEvidence?:EdielSourceRulePackEvidence|null;technicalSyntaxAckEvidence?:TechnicalSyntaxAckEvidence|null;prodatCommonHeaderRejectionEvidence?:ProdatCommonHeaderRejectionEvidence|null;transportException?:TransportExceptionAuthorization|null}){
+  const {message}=context
++ // Omfattar även direkta försök. Innan en transportjournal får öppnas.
++ if(firstE73Held(message))throw new Error(FIRST_E73_HOLD)
+  // The source owner selects the Z08 closure lane. All other families use
+  // the shared transport journal; inspect the sealed wire as well as row code.
+  let potential=message.message_code==='Z08'

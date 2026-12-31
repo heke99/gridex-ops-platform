@@ -1,0 +1,10 @@
+-- Isolated synthetic PG17 only. Use one session across pre.sql, forward.sql, post.sql.
+CREATE TEMP TABLE lock1056_old ON COMMIT PRESERVE ROWS AS
+SELECT spec.*,p.proowner,p.proacl,p.proconfig,p.prorettype,
+ encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') AS original
+FROM (VALUES ('public.gridex_create_internal_customer_contract_v1(uuid,uuid,uuid,uuid,uuid,jsonb,jsonb,uuid)'::regprocedure,'f02e5a0ca869a7b6a7f266e1e1c9bf72faee72a55ce9f8c76386d064f75c5e14','dafe0a15ebb8f5860cef51a2e282899d605647003ed55b1c2ed004a9e2fd4d8f'),('public.gridex_get_customer_contract_signature_receipt_v1(text)'::regprocedure,'fc21f0cac2ba4f51f1d9a14c454505b7350ba6e109e0d0fbda9ce5709803573c','1838b1488feaf9ce3332bdf77aafb262d5bdd9dde77926da1d1d6215caec46ce'),('public.gridex_finalize_customer_contract_signature_v4(text,text,text,text,boolean,text[],text,text,jsonb)'::regprocedure,'bfb65ea9a56894b5ec64dc9215a28e39f60fe5ac6c9cfe674e1be02ea046df1a','3b6a70a8a3eb3e2ad24b350548f428caa2d5e7996c47b44c0b5c6338699987f5'),('public.gridex_finalize_signature_before_new_business_v1(text,text,text,text,boolean,text[],text)'::regprocedure,'adf9526cd16985e938d59ca54fb9b7e3cc561b2c8504d078dbdaf8cdf40da90d','c11fd29b110e21c7e9becfcbfaeab25da34413eea5609a857b457e3f5bc6fd4c'),('public.gridex_finalize_customer_contract_signature_v1(text,text,text)'::regprocedure,'781d8eaf41dc87ebdc45d07e3c4235c2b0fa2fdb990e63cb65f4773b726a2e42','77fd0a2e810d2ee6a045931aef514b8ff58f8687867adb1564b4bf58c48b873a'),('public.gridex_record_early_start_v1(uuid,uuid,uuid,text,integer,text,uuid,date)'::regprocedure,'2064e066ec25262766653cd577abfb79e7d932239e9b1dbac22dcee0a1e8645b','9ffeac76cb48796a39947a1a9d5d53b779b125580773577b45d1b6efff271a4c')) AS spec(routine,was,want)
+JOIN pg_proc p ON p.oid=spec.routine AND p.prosecdef;
+DO $$BEGIN
+ IF (SELECT count(*) FROM pg_temp.lock1056_old)<>6 OR EXISTS(SELECT FROM pg_temp.lock1056_old WHERE original IS DISTINCT FROM was)
+ THEN RAISE EXCEPTION 'lock1056_unexpected_prerequisites'; END IF;
+END $$;

@@ -1,0 +1,59 @@
+--- a/lib/actor-registry/registryReviewArchive.ts
++++ b/lib/actor-registry/registryReviewArchive.ts
+@@ -80,7 +80,13 @@
+   const saved=checkedDecision(data,item)
+   if (Date.parse(saved.generatedAt)!==Date.parse(item.generatedAt) ||
+       Date.parse(saved.approvedAt)<Date.parse(item.receivedAt)) throw Error('registry_file_decision_time_mismatch')
+-  return saved
++  // The approval is for the file alone. Only an independently checked write receipt proves publication.
++  const {registerReadback:r}=z.object({registerReadback:z.strictObject({
++    previewId:z.uuid(),decisionId:z.uuid(),sourceSha256:digest,receiptId:z.uuid().nullable(),
++  }).optional()}).parse(data)
++  if (r && (r.previewId!==item.previewId || r.decisionId!==saved.decisionId || r.sourceSha256!==item.sourceSha256))
++    throw Error('registry_write_readback_mismatch')
++  return {...saved,...(r ? {registerReceiptId:r.receiptId} : {})}
+ }
+ 
+ export async function approveReviewedFile(userId:string,request:unknown) {
+--- a/app/admin/ediel/actors/review/page.tsx
++++ b/app/admin/ediel/actors/review/page.tsx
+@@ -116,7 +116,7 @@
+       <p>Sparad {date(item.receivedAt)}</p>
+       <p className="break-all font-mono text-xs">SHA-256 {item.sourceSha256}</p>
+       {age.warn && <p role="alert">Filen är minst en vecka gammal. Kontrollera om det finns en nyare fil i Edielportalen.</p>}
+-      {drift && <p role="alert">Registret har ändrats. Ladda upp filen igen för att jämföra med dagens uppgifter.</p>}
++      {drift && <p role="alert">Registret har ändrats sedan jämförelsen. Kontrollera kvittona innan du gör något mer.</p>}
+       <p>{plan.electricity} elposter · {plan.gas} gasposter utanför elurvalet · {plan.unknownMarket} med oklar marknad</p>
+       {scope && <div className="space-y-1">
+         <h3 className="font-bold">Rollurval före kontroll av uppgifterna</h3>
+@@ -156,6 +156,12 @@
+     <h2 className={heading}>Filen godkändes som underlag {date(saved.approvedAt)}</h2>
+     <p>Det här kvittot gäller bara filen. Genomförda registerändringar har ett separat kvitto.</p>
+     <p className="break-all text-sm">Kvitto {saved.decisionId}</p>
++    {saved.registerReceiptId ? <div role="status">
++      <h2 className={heading}>Registerändringarna är sparade.</h2>
++      <p className="break-all text-sm">Registerkvitto {saved.registerReceiptId}</p>
++      <p>Kvittot gäller den här importen. Det visar inte vilka vägar som kan användas i dag.</p>
++    </div> : (saved.registerReceiptId===null || drift) &&
++      <p role="alert">Registerändringen kan inte bekräftas här. Kontrollera journalen innan du gör något mer.</p>}
+   </section>
+   if (drift) return null
+   if (!item.reviewPlan.roleScope) return <p role="alert">Den här kopian saknar rollurval. Ladda upp filen igen före beslut.</p>
+@@ -197,7 +203,7 @@
+       </label>
+       <button className="rounded-lg bg-teal-900 px-4 py-3 font-semibold text-white">Spara och jämför</button>
+     </form>
+-    {(error || (preview && !review)) && <p role="alert" className="rounded-lg bg-amber-100 p-4">
++    {((error && !saved?.registerReceiptId) || (preview && !review)) && <p role="alert" className="rounded-lg bg-amber-100 p-4">
+       {error==='decision'?'Det gick inte att bekräfta beslutet. Öppna den sparade jämförelsen igen. Om registret eller filen har ändrats behöver du jämföra på nytt.':
+         error==='file'?'Välj en XML-fil på högst 16 MiB.':preview?'Granskningen kan inte visas. Kontrollera behörigheten och länken.':
+         'Det gick inte att bekräfta granskningen. Kontrollera originalfilens datum och format och försök igen.'}
+@@ -205,7 +211,7 @@
+     {review && <Result review={review}/> }
+     {review && Date.parse(review.item.generatedAt)>=Date.parse('2026-12-27T15:52:55Z') &&
+       (!review.drift || !review.item.reviewPlan.publication) &&
+-      saved!==undefined &&
++      saved!==undefined && saved?.registerReceiptId===undefined &&
+       <ElectricityChangesPreview key={review.item.previewId} previewId={review.item.previewId}
+         sourceSha256={review.item.sourceSha256}/>}
+     {review && fileDecisionPanel(review.item,review.drift,saved)}

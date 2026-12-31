@@ -1,0 +1,42 @@
+--- writer.v4
++++ writer.guarded
+@@ -130,18 +130,37 @@
+     'production','grid_owner',v_receiver,'grid_owner',jsonb_build_array(v_family),CASE WHEN v_code IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(v_code) END)
+    RETURNING id INTO v_channel;
+ 
+-  INSERT INTO public.ediel_route_profiles(company_id,actor_setting_id,communication_route_id,environment,environment_type,route_name,route_type,
++  -- Samma standardvärde som id-kolumnen. Bind även id:t före INSERT.
++  v_profile:=gen_random_uuid();
++  IF v_split THEN
++   INSERT INTO gridex_ediel_readiness.split_profile_write_v1(operation,profile,expected)
++    VALUES(pg_current_xact_id(),v_profile,jsonb_build_object(
++     'company_id',p_company_id,'actor_setting_id',v_setting,'communication_route_id',v_channel,
++     'environment','production','environment_type','production','route_type','email','message_family',v_family,
++     'message_code',v_code,'application_reference',v_app,'ack_mode',v_ack,'ack_policy',v_ack,'default_test_flag',0,
++     'sender_ediel_id',v_sender,'own_ediel_id',v_sender,'sender_sub_address',v_sender_sub,'sender_subaddress',v_sender_sub,
++     'own_subaddress',v_sender_sub,'receiver_ediel_id',v_receiver,'counterparty_ediel_id',v_receiver,
++     'receiver_sub_address',v_sub,'receiver_subaddress',v_sub,'counterparty_subaddress',v_sub,'receiver_source','fixed_counterparty',
++     'receiver_email',v_address,'smtp_to',v_address,'mailbox_id',NULL,'mailbox',v_mailbox,'encryption_mode','smime',
++     'transport_type','smtp','transport_security_mode','required_encrypted','tls_required',true,'certificate_required',true,
++     'receiver_certificate_id',p_certificate_id,'security_policy_status','approved','is_active',true,'is_enabled',true,
++     'is_test_route',false,'is_production_route',NULL,'production_mode','live','is_production_ready',true,'metadata',v_meta));
++  END IF;
++  INSERT INTO public.ediel_route_profiles(id,company_id,actor_setting_id,communication_route_id,environment,environment_type,route_name,route_type,
+    ack_mode,ack_policy,default_test_flag,sender_ediel_id,own_ediel_id,sender_sub_address,sender_subaddress,own_subaddress,receiver_ediel_id,counterparty_ediel_id,
+    receiver_sub_address,receiver_subaddress,counterparty_subaddress,receiver_name,receiver_source,receiver_email,smtp_to,application_reference,message_family,message_code,
+    mailbox_id,mailbox,encryption_mode,transport_type,transport_security_mode,tls_required,certificate_required,receiver_certificate_id,security_policy_status,is_active,is_enabled,
+    is_test_route,is_production_route,production_mode,is_production_ready,metadata)
+-  VALUES(p_company_id,v_setting,v_channel,'production','production',v_name,'email',v_ack,v_ack,0,v_sender,v_sender,v_sender_sub,v_sender_sub,v_sender_sub,
++  VALUES(v_profile,p_company_id,v_setting,v_channel,'production','production',v_name,'email',v_ack,v_ack,0,v_sender,v_sender,v_sender_sub,v_sender_sub,v_sender_sub,
+    v_receiver,v_receiver,v_sub,v_sub,v_sub,v_owner_name,'fixed_counterparty',v_address,v_address,v_app,v_family,v_code,
+    CASE WHEN NOT v_live THEN v_mailbox_id END,v_mailbox,CASE WHEN v_meter THEN 'none' ELSE 'smime' END,'smtp',
+    CASE WHEN v_meter THEN 'unencrypted' ELSE 'required_encrypted' END,true,NOT v_meter,p_certificate_id,
+    'approved',true,true,false,CASE WHEN NOT v_live THEN true END,
+    CASE WHEN v_live THEN 'live' ELSE 'shadow' END,v_live,CASE WHEN v_live THEN v_meta ELSE v_meta||'{"preparedForApproval":true}' END)
+   RETURNING id,route_version INTO v_profile,v_version;
++  IF v_split AND (v_profile IS NULL OR EXISTS(
++   SELECT FROM gridex_ediel_readiness.split_profile_write_v1 w WHERE w.operation=pg_current_xact_id()
++  )) THEN RAISE EXCEPTION 'verified_route_state_changed' USING ERRCODE='GX084'; END IF;
+ 
+   INSERT INTO public.company_market_party_routes(company_id,market_party_id,message_family,message_code,environment,platform_actor_route_id,
+    communication_route_id,route_profile_id,active,metadata)

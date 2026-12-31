@@ -1,0 +1,176 @@
+--- /dev/null
++++ b/__tests__/ediel-first-e73-hold.test.ts
+@@ -0,0 +1,27 @@
++import { describe, expect, it } from 'vitest'
++import { FIRST_E73_HOLD, firstE73Held } from '@/lib/ediel/production/firstE73Hold'
++
++const question = {
++  environment: 'production', direction: 'outbound', message_family: 'UTILTS', message_code: 'E73',
++  original_message_code: 'E73', related_message_id: 'E73', raw_payload: "RFF+ACW:E73'",
++}
++describe('första egna E73 i produktion', () => {
++  it.each(['queued','sending','retry','confirmed_missing'])('håller varje nytt försök, även %s', status => {
++    const row = { ...question, status }
++    expect(FIRST_E73_HOLD).toBe('first_e73_owner_consent_required')
++    expect(firstE73Held(row)).toBe(true)
++    expect(firstE73Held(row)).toBe(true)
++  })
++  it('skiljer på riktning, miljö och egen meddelandetyp', () => {
++    expect(firstE73Held({ ...question, message_family: ' utilts ', message_code: ' e73 ' })).toBe(true)
++    expect(firstE73Held({ ...question, direction: 'inbound' })).toBe(false)
++    expect(firstE73Held({ ...question, environment: 'test' })).toBe(false)
++  })
++  it.each([
++    ['APERAK','E73'], ['CONTRL','E73'], ['UTILTS_ERR','E73'], ['UTILTS','ERR'],
++    ['UTILTS','E66'], ['UTILTS','S02'], ['UTILTS','S03'], ['UTILTS','E31'],
++    ['PRODAT','Z03'], ['PRODAT','Z04'], ['PRODAT','Z13'],
++  ])('lämnar %s %s med E73-referens till de vanliga kontrollerna', (message_family,message_code) => {
++    expect(firstE73Held({ ...question, message_family, message_code })).toBe(false)
++  })
++})
+--- /dev/null
++++ b/__tests__/ediel-first-e73-journal.test.ts
+@@ -0,0 +1,62 @@
++import { beforeEach, expect, it, vi } from 'vitest'
++import type { EdielMessageRow } from '@/lib/ediel/types'
++import { sendGenericFencedEdielEmail } from '@/lib/ediel/transport/outboundAttempt'
++import { SmtpDeliveryUncertainError } from '@/lib/ediel/transport/smtpOutcome'
++
++const io = vi.hoisted(() => ({ rpc: vi.fn(), provider: vi.fn() }))
++vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
++vi.mock('@/lib/email/sendEdielEmail', () => ({
++  sendEdielEmail: async (_input: unknown, entry: { beforeProviderCall: (binding: object) => Promise<void> }) => {
++    await entry.beforeProviderCall({ to: 'recipient@example.invalid' })
++    io.provider()
++  },
++}))
++beforeEach(() => { vi.clearAllMocks() })
++const denied = { status: 403, data: null, error: { code: '42501', message: 'first_e73_owner_consent_required' } }
++type Options = { changed?: Partial<EdielMessageRow>; enter?: object; lost?: 'enter' | 'release'; badRelease?: boolean }
++function run(options: Options = {}) {
++  io.rpc.mockImplementation(async (_name, { p_input: input }) => {
++    if (input.action === options.lost) throw denied.error
++    if (input.action === 'enter') return options.enter ?? denied
++    if (input.action === 'release') return { data: { proceed: true, state: options.badRelease ? 'entered' : 'released' }, error: null }
++    return { data: { proceed: true }, error: null }
++  })
++  const message = {
++    id: 'm', company_id: 'c', raw_payload: 'fixture', direction: 'outbound',
++    message_family: 'UTILTS', message_code: 'E73', environment: 'production', ...options.changed,
++  } as EdielMessageRow
++  return sendGenericFencedEdielEmail({ to: 'recipient@example.invalid', subject: 'fixture' }, {
++    message, actorUserId: 'actor', mimeMode: 'attachment', payload: Buffer.from('fixture'), encoding: 'latin1',
++  })
++}
++function expectJournal(last: 'observe' | 'release') {
++  expect(io.provider).not.toHaveBeenCalled()
++  const entries = io.rpc.mock.calls.map(([name, { p_input: entry }]) => {
++    expect(name).toBe('gridex_ediel_transport_attempt_v1')
++    return entry
++  })
++  expect(new Set(entries.map(row => row.attemptId)).size).toBe(1)
++  expect(entries.map(row => row.action)).toEqual(['prepare', 'enter', last])
++}
++it('requires a confirmed release on a definitive first E73 denial', async () => {
++  await expect(run()).rejects.toBe(denied.error)
++  expectJournal('release')
++})
++const held: Options[] = [
++  { changed: { environment: 'test' } }, { changed: { direction: 'inbound' } },
++  { changed: { message_family: 'APERAK' } }, { changed: { message_code: 'ERR' } },
++  { enter: { ...denied, status: 500 } }, { enter: { ...denied, data: {} } },
++  { enter: { ...denied, error: { ...denied.error, code: 'P0001' } } },
++  { enter: { ...denied, error: { ...denied.error, message: 'other' } } }, { lost: 'enter' },
++]
++it.each(held)('keeps an ambiguous or unrelated refusal under review %#', async options => {
++  await expect(run(options)).rejects.toBeInstanceOf(SmtpDeliveryUncertainError)
++  expectJournal('observe')
++})
++it('never treats a lost or malformed release as conclusive', async () => {
++  for (const options of [{ lost: 'release' } as const, { badRelease: true }]) {
++    vi.clearAllMocks()
++    await expect(run(options)).rejects.toBeInstanceOf(SmtpDeliveryUncertainError)
++    expectJournal('release')
++  }
++})
+--- a/lib/ediel/flows/utiltsSupplierRequest.ts
++++ b/lib/ediel/flows/utiltsSupplierRequest.ts
+@@ -1,3 +1,4 @@
++import { FIRST_E73_HOLD, firstE73Held } from '@/lib/ediel/production/firstE73Hold'
+ import { hasConflictingMonthlyOrigin } from '@/lib/billing/meterRequestBillingPeriod'
+ import { assertE73RequestAgreement } from '@/lib/ediel/utilts/e73LocationReview'
+ import {requireDataRequestStructure} from '@/lib/ediel/sources/dataRequestStructure'
+@@ -544,9 +545,13 @@
+   if (message.message_family !== 'UTILTS' || message.message_code !== 'E73' || message.direction !== 'outbound'
+     || !message.company_id || !message.grid_owner_data_request_id || !message.communication_route_id
+     || !message.raw_payload || !message.id) throw new Error('utilts_e73_agreement_required')
+-  return assertE73RequestAgreement({
++  // Ett giltigt bilateralt avtal är inte ägarens medgivande till första utskicket.
++  const held = firstE73Held(message)
++  const agreement = await assertE73RequestAgreement({
+     stage: 'send', companyId: message.company_id, environment: message.environment, actorUserId,
+     requestId: message.grid_owner_data_request_id, routeId: message.communication_route_id,
+     messageId: message.id, raw: message.raw_payload, sending: message,
+   })
+-}
++  if (held || firstE73Held(message)) throw new Error(FIRST_E73_HOLD)
++  return agreement
++}
+--- a/lib/ediel/outbox/sendOutboxItem.ts
++++ b/lib/ediel/outbox/sendOutboxItem.ts
+@@ -5,6 +5,7 @@
+ import { getEdielMessageById } from '@/lib/ediel/db'
+ import { sendEdielMessageViaSmtp } from '@/lib/ediel/transport'
+ import { takeEdielSmtpToken } from '@/lib/ediel/transport/smtpThrottle'
++import { FIRST_E73_HOLD, firstE73Held } from '@/lib/ediel/production/firstE73Hold'
+ import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
+ import { supabaseService } from '@/lib/supabase/service'
+ import { getEdielOutboundReadinessBlocker } from '@/lib/ediel/outbox/readinessGuard'
+@@ -319,6 +320,8 @@
+           updated_by: params.actorUserId, updated_at: new Date().toISOString() } })
+       return { status: 'blocked', messageId: null, error: stop.reason }
+     }
++    // Ett gammalt kvitto har redan behandlats ovan. Denna spärr köar aldrig om.
++    if (firstE73Held(message)) return holdForReview(FIRST_E73_HOLD)
+     // Steg 4: per-counterparty SMTP throttle. Receipts are exempt (30-minute
+     // deadline). A throttled row is only delayed: it goes back to queued, the
+     // database holds it for a short wait (5–120 s) and the ordinary queue takes
+--- /dev/null
++++ b/lib/ediel/production/firstE73Hold.ts
+@@ -0,0 +1,13 @@
++import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
++
++export const FIRST_E73_HOLD = 'first_e73_owner_consent_required'
++
++// Temporärt absolut stopp för nya sändningsförsök, även om avtal och väg är klara.
++// Bara meddelandets egen identitet. Referenser i t.ex. APERAK eller UTILTS-ERR är inte frågor.
++export function firstE73Held(message: {
++  environment: string; direction: string; message_family: string; message_code: string
++}): boolean {
++  return message.environment === 'production' && message.direction === 'outbound' &&
++    !isPrescribedEdielResponse(message) && message.message_family?.trim().toUpperCase() === 'UTILTS' &&
++    message.message_code?.trim().toUpperCase() === 'E73'
++}
+--- a/lib/ediel/transport/outboundAttempt.ts
++++ b/lib/ediel/transport/outboundAttempt.ts
+@@ -1,4 +1,5 @@
+ // masterplan: GOV-04, AT-GOV-04
++import { FIRST_E73_HOLD, firstE73Held } from '@/lib/ediel/production/firstE73Hold'
+ import { isCancelledProdatTransport } from '@/lib/ediel/transport/cancelledProdat'
+ import {stockholmBusinessDate} from '@/lib/ediel/core/executionContext'
+ import { createHash, randomUUID } from 'node:crypto'
+@@ -166,6 +167,14 @@
+       p_input: { ...identity, action, ...extra, ...localBinding },
+     })
+     if (error) {
++      // Endast ett entydigt avslag före transport får släppa reservationen.
++      if (action === 'enter' && status === 403 && data === null &&
++          error.code === '42501' && error.message === FIRST_E73_HOLD && !isTemporaryFault(error) &&
++          identity.companyId === message.company_id && identity.messageId === message.id &&
++          identity.environment === 'production' && firstE73Held(message)) {
++        requireReleaseReceipt = true
++        entered = false
++      }
+       if (action === 'enter' && registryEntryRolledBack(message, status, data, error)) {
+         requireReleaseReceipt = true
+         entered = false

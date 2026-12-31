@@ -1,0 +1,21 @@
+--- a/__tests__/first-z03-owner-ui.test.ts
++++ b/__tests__/first-z03-owner-ui.test.ts
+@@ -165,3 +165,18 @@
+   await expect(approveFirstZ03Action(companyId,bindingId,form())).rejects.toThrow('first_z03_access_denied')
+   expect(io.session).not.toHaveBeenCalled()
+ })
++
++for (const choice of ['approve', 'on', 'off']) {
++  it.each([null, id(7)])('nekar ' + choice + ' från äldre plattformsflik vid aktuellt bolag %s', async selected => {
++    io.scope.mockResolvedValueOnce({ companyId: selected, isPlatformAdmin: true })
++    const values = choice === 'approve' ? form() : new FormData()
++    if (choice !== 'approve') values.append('automation', choice)
++    const result = choice === 'approve' ? approveFirstZ03Action(companyId, bindingId, values)
++      : changeZ03AutomationAction(companyId, bindingId, id(6), choice === 'on', values)
++    await expect(result).rejects.toThrow('first_z03_access_denied')
++    expect(io.scope).toHaveBeenCalledExactlyOnceWith(companyId, { allOf: ['switching.read','switching.write'] })
++    expect(io.session).not.toHaveBeenCalled()
++    expect(io.service).not.toHaveBeenCalled()
++    expect(io.path).not.toHaveBeenCalled()
++  })
++}

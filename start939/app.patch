@@ -1,0 +1,231 @@
+--- a/__tests__/r4456-contract-early-start.test.ts
++++ b/__tests__/r4456-contract-early-start.test.ts
+@@ -152,3 +152,67 @@
+   expect(io.save).toHaveBeenCalledTimes(1)
+   expect(io.confirmation).toHaveBeenCalledTimes(2)
+ })
++
++const newStart = (specific:boolean, day='2031-02-01') => ({
++  ...pending('own'), starts_at:day,
++  switch_start:{source:'internal_offer_switch',direction:'consumption',
++    mode:specific?'specific_date':'earliest_possible',day,expected:day,calculated:specific?null:day},
++})
++function basis(html:string) {
++  const match=html.match(/<input[^>]*name="switch_start_basis"[^>]*value="([a-f0-9]{64})"/)
++  expect(match).toBeTruthy()
++  return match![1]
++}
++async function submitStart(bases:string[],early?:string){
++  const form=new FormData()
++  form.set('token',token)
++  for(const proof of bases)form.append('switch_start_basis',proof)
++  if(early)form.append('early_start_request',early)
++  await expect(signContractAction(form)).rejects.toThrow('redirect')
++}
++it.each([true,false])('displays the exact start and does not infer a separate early-start request, specific=%s',async fixed=>{
++ io.read.mockResolvedValue({data:newStart(fixed)})
++ const html=await render()
++ expect(html).toContain(fixed?'bestämt datum':'snarast möjligt')
++ expect(html).toContain('1 februari 2031')
++ expect(html.match(/<input[^>]+name="early_start_request"[^>]*>/)?.[0]).not.toMatch(/checked|required/i)
++ await submitStart([basis(html)])
++ expect(io.finalize).toHaveBeenCalledTimes(1)
++ expect(io.save).not.toHaveBeenCalled()
++})
++it('keeps the voluntary early request tied to the exact accepted receipt',async()=>{
++ io.read.mockResolvedValue({data:newStart(false)})
++ const proof=basis(await render())
++ await submitStart([proof],'1')
++ expect(io.save).toHaveBeenCalledExactlyOnceWith({companyId:'own',customerId:'customer',contractId:'contract',reference:'request',source:'signing',version:1})
++})
++it('refuses stale, missing or double display proofs before consent or acceptance',async()=>{
++ const original=newStart(false)
++ io.read.mockResolvedValue({data:original})
++ const proof=basis(await render())
++ await submitStart([],'1')
++ await submitStart([proof,proof],'1')
++ for(const row of [newStart(true),newStart(false,'2031-02-02'),pending('own'),{...original,company_id:'other'},
++  {...original,contract_id:'other'},{...original,customer_id:'other'},{...original,request_id:'other'},
++  {...original,pricing_snapshot_sha256:'e'.repeat(64)}]){
++   io.read.mockResolvedValue({data:row})
++   await submitStart([proof],'1')
++ }
++ expect(io.consent).not.toHaveBeenCalled()
++ expect(io.finalize).not.toHaveBeenCalled()
++ expect(io.save).not.toHaveBeenCalled()
++})
++it('holds conflicting or incomplete data without rendering the form',async()=>{
++ const row=newStart(false)
++ for(const change of [{source:'other'},{mode:'other'},{day:null},{direction:'production'},{expected:null},{calculated:null},{calculated:'2031-02-02'}]){
++  io.read.mockResolvedValue({data:{...row,switch_start:{...row.switch_start,...change}}})
++  expect(await render()).not.toContain('name="token"')
++ }
++ expect(io.offer).not.toHaveBeenCalled()
++})
++it('signed or older receipts do not inherit an unverified mode',async()=>{
++ io.read.mockResolvedValue({data:{...newStart(true),...signed('own')}})
++ expect(await render()).not.toContain('bestämt datum')
++ io.read.mockResolvedValue({data:pending('own')})
++ expect(await render()).not.toContain('switch_start_basis')
++})
+--- a/app/sign/contract/[token]/actions.ts
++++ b/app/sign/contract/[token]/actions.ts
+@@ -1,5 +1,6 @@
+ 'use server'
+ 
++import { readSwitchStartBasis } from '@/lib/customer-contracts/receiptSwitchStart'
+ import { readPaymentOrder } from '@/components/website/WebsitePaymentOrder'
+ import { headers } from 'next/headers'
+ import { redirect, unstable_rethrow } from 'next/navigation'
+@@ -32,6 +33,7 @@
+   try {
+     const result = await finalizeOnlineContractSignature({
+       token,
++      switchStartBasis: readSwitchStartBasis(formData),
+       orderConfirmation: readPaymentOrder(formData),
+       ipAddress,
+       userAgent,
+@@ -70,7 +72,7 @@
+           console.error('[contract-signing] failure_record_unavailable')
+         }
+       }
+-      redirect(`/sign/contract/${token}?error=${!receipt.read ? 'outcome_unknown' : code === PRODUCTION_OFFERS_CLOSED ? 'offer_closed' : code === INVOICE_FEE_REFUSAL_CODE ? 'new_agreement_needed' : 'not_signed'}`)
++      redirect(`/sign/contract/${token}?error=${!receipt.read ? 'outcome_unknown' : code === 'signature_switch_date_unconfirmed' ? 'review_start' : code === PRODUCTION_OFFERS_CLOSED ? 'offer_closed' : code === INVOICE_FEE_REFUSAL_CODE ? 'new_agreement_needed' : 'not_signed'}`)
+     }
+   }
+ 
+--- a/app/sign/contract/[token]/page.tsx
++++ b/app/sign/contract/[token]/page.tsx
+@@ -177,6 +177,12 @@
+             </div>
+             <div>
+               <dt className="text-slate-500">Planerad leveransstart</dt>
++              {receipt.switchStart && (
++                <dd className="mt-1">
++                  {receipt.switchStart.mode === 'specific_date' ? 'Du har valt ett bestämt datum.' : 'Du har valt snarast möjligt. Datumet är beräknat.'}
++                  {' '}Nätägaren bekräftar startdagen. Om valet är fel, kontakta din elhandlare innan du signerar.
++                </dd>
++              )}
+               <dd className="mt-1 font-medium">{dateOnly(receipt.starts_at)}</dd>
+             </div>
+             <div>
+@@ -271,6 +277,11 @@
+                 {receipt.company_name} väntar på ett godkännande och kan inte teckna avtalet direkt. Ditt godkännande sparas, och avtalet tecknas när bolagets godkännande är klart. Du får en bekräftelse då.
+               </p>
+             ) : null}
++            {errorParam === 'review_start' ? (
++              <p role="alert" className="mt-4 rounded-2xl bg-amber-100 p-3 text-sm text-amber-950">
++                Startvalet kunde inte bekräftas. Kontrollera startdatum och villkor på nytt innan du signerar.
++              </p>
++            ) : null}
+             {signError ? (
+               <p role="alert" className="mt-4 rounded-2xl bg-red-100 p-3 text-sm text-red-900">
+                 Avtalet kunde inte signeras. Försök igen, eller kontakta din elhandlare om felet kvarstår. Du behöver inte begära en ny länk för ett tillfälligt fel.
+@@ -296,6 +307,7 @@
+             ) : null}
+             <form action={signContractAction} className="mt-5">
+               <input type="hidden" name="token" value={token} />
++              {receipt.switchStart && <input type="hidden" name="switch_start_basis" value={receipt.switchStart.basis} />}
+               <input type="hidden" name="power_of_attorney_terms_version" value={ONLINE_POA_TERMS_VERSION} />
+               {isDynamicPriceContract(receipt.contract_type) ? (
+                 <fieldset className="mb-5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
+@@ -314,7 +326,7 @@
+                 <label className="mb-5 flex items-start gap-3 text-sm leading-6">
+                   <input type="checkbox" name="early_start_request" value={earlyStart.version}
+                     className="mt-1 size-4 shrink-0" />
+-                  <span>{earlyStart.text}</span>
++                  <span>{earlyStart.text}{receipt.switchStart && ' Det här valet är frivilligt. Ditt val av startdatum innebär inte i sig att du begär leverans under ångerfristen.'}</span>
+                 </label>
+               ) : null}
+               <label className="mb-5 block text-sm leading-6">
+--- a/lib/customer-contracts/onlineSigning.ts
++++ b/lib/customer-contracts/onlineSigning.ts
+@@ -1,3 +1,4 @@
++import { receiptSwitchStart } from "@/lib/customer-contracts/receiptSwitchStart";
+ import { confirmOrder, orderTerms, type OrderTerms } from "./productionReceiptTerms";
+ import { getEarlyStartOffer, hasWithdrawalInformation, recordEarlyStartRequest } from "@/lib/customer-legal/earlyStartRequest";
+ import { getNewBusinessWait } from "./waitingNewBusiness";
+@@ -41,6 +42,7 @@
+   | "customer_portal";
+ 
+ export type OnlineSignatureReceipt = {
++  switchStart?: NonNullable<ReturnType<typeof receiptSwitchStart>>;
+   order_terms?: OrderTerms;
+   request_id: string;
+   company_id: string;
+@@ -169,7 +171,7 @@
+ export function onlineSignatureFailureCode(error: unknown): string {
+   const message = error instanceof Error ? error.message : asObject(error).message;
+   if (message === 'starts_at is required when status is signed, active, or terminated') return 'delivery_start_date_required';
+-  const known = ['signature_link_expired', 'signature_link_revoked', 'signature_exact_locked_chain_invalid', PRODUCTION_OFFERS_CLOSED, INVOICE_FEE_REFUSAL_CODE];
++  const known = ['signature_switch_date_unconfirmed', 'signature_link_expired', 'signature_link_revoked', 'signature_exact_locked_chain_invalid', PRODUCTION_OFFERS_CLOSED, INVOICE_FEE_REFUSAL_CODE];
+   return typeof message === 'string' && known.includes(message) ? message : 'signature_finalization_failed';
+ }
+ 
+@@ -239,7 +241,9 @@
+   const legalVersions = Array.isArray(row.legal_versions)
+     ? row.legal_versions.map((value) => asObject(value))
+     : [];
++  const switchStart = receiptSwitchStart(row);
+   return {
++    ...(switchStart ? { switchStart } : {}),
+     ...(row.order_terms != null ? { order_terms: orderTerms.parse(row.order_terms) } : {}),
+     request_id: requiredString(row.request_id, "signature_receipt_request_id_missing"),
+     company_id: requiredString(row.company_id, "signature_receipt_company_id_missing"),
+@@ -802,6 +806,7 @@
+   powerOfAttorneyTermsVersion?: string | null;
+   dynamicPriceConsentAccepted?: boolean;
+   dynamicPriceRiskVersion?: string | null;
++  switchStartBasis?: string;
+   earlyStartVersion?: number | null;
+   orderConfirmation?: unknown;
+   requestedMeteringMethod?: 'Z03' | 'Z04' | null;
+@@ -809,6 +814,9 @@
+   // G2-DYNPRIS-SAMTYCKE: avtal med dynamiskt pris signeras bara efter särskilt
+   // samtycke; samtycket sparas före signaturen.
+   const pending = await loadOnlineSignatureReceipt(input.token);
++  if (!pending?.signed_at && pending?.switchStart?.basis !== input.switchStartBasis) {
++    throw new Error("signature_switch_date_unconfirmed");
++  }
+   const confirmed = pending?.order_terms ? confirmOrder(pending.order_terms, input.orderConfirmation) : null;
+   if (pending?.order_terms && !confirmed) throw new Error("order_confirmation_invalid");
+   if (pending && !pending.signed_at) {
+--- /dev/null
++++ b/lib/customer-contracts/receiptSwitchStart.ts
+@@ -0,0 +1,36 @@
++import 'server-only'
++import { createHash } from 'node:crypto'
++import { strictIsoDate } from '@/lib/time/stockholm'
++
++type SwitchStart = {mode: 'specific_date' | 'earliest_possible'; day: string; basis: string}
++
++// Bind the display to the current receipt. No new customer authorization.
++// This is deliberately separate from the optional early delivery request.
++export function receiptSwitchStart(row: Record<string, unknown>): SwitchStart | undefined {
++  if (row.signed_at || row.switch_start == null) return undefined
++  const fail = (): never => { throw new Error('signature_switch_date_unconfirmed') }
++  if (typeof row.switch_start !== 'object' || Array.isArray(row.switch_start)) return fail()
++  const s = row.switch_start as Record<string,unknown>
++  const mode = s.mode
++  const day = strictIsoDate(row.starts_at)
++  if (s.source !== 'internal_offer_switch' || s.direction !== 'consumption' ||
++      (mode !== 'specific_date' && mode !== 'earliest_possible') ||
++      day !== row.starts_at || s.day !== day || s.expected !== day ||
++      s.calculated !== (mode === 'specific_date' ? null : day)) return fail()
++  const scope = [row.company_id,row.customer_id,row.contract_id,row.request_id,row.pricing_snapshot_sha256]
++  if (!scope.every(v=>typeof v==='string' && v.trim()) ||
++      !/^[0-9a-f]{64}$/.test(String(row.pricing_snapshot_sha256))) return fail()
++  const basis = createHash('sha256').update(JSON.stringify(['offer-switch-day/1',...scope,
++    s.source,mode,day,s.calculated,s.expected])).digest('hex')
++  return {mode,day,basis}
++}
++
++export function readSwitchStartBasis(form: FormData): string | undefined {
++  const values = form.getAll('switch_start_basis')
++  if (!values.length) return undefined
++  const value = values[0]
++  if (values.length !== 1 || typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value)) {
++    throw new Error('signature_switch_date_unconfirmed')
++  }
++  return value
++}

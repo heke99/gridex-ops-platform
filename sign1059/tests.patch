@@ -1,0 +1,549 @@
+--- /dev/null
++++ b/__tests__/contract-contact-order.test.ts
+@@ -0,0 +1,64 @@
++import {beforeEach, expect, it, vi} from 'vitest'
++
++const m=vi.hoisted(()=>({guard:vi.fn(),rpc:vi.fn(),source:vi.fn(),delivery:vi.fn()}))
++vi.mock('server-only',()=>({}))
++vi.mock('@/lib/ediel/retention/customerRecordClasses',()=>({requireContractRecordsAvailable:m.guard}))
++vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:m.source,rpc:m.rpc}}))
++vi.mock('@/lib/email/sendCompanyEmail',()=>({sendCompanyEmail:m.delivery}))
++vi.mock('@/lib/email/emailOutbox',()=>({sendContractSignatureEmailNow:m.delivery}))
++
++import {sendOnlineContractSignatureRequest} from '@/lib/customer-contracts/onlineSigning'
++const target={id:'customer-a',company_id:'company-a',normalized_email:'buyer@example.invalid'}
++const request={companyId:'company-a',customerId:'customer-a',contractId:'contract-a',actorUserId:'staff-a',recipientEmail:'  Buyer@Example.invalid '}
++const reset=(row:unknown,error:unknown=null)=>{
++  const filters: [string,unknown][]=[]
++  const q={
++    select:(columns:string)=>{expect(columns).toBe('id,company_id,normalized_email');return q},
++    eq:(key:string,value:string)=>{filters.push([key,value]);return q},
++    is:(key:string,value:null)=>{filters.push([key,value]);return q},
++    maybeSingle:async()=>({data:row,error}),
++  }
++  m.source.mockImplementation((table:string)=>{expect(table).toBe('customers');return q})
++  return filters
++}
++beforeEach(()=>{
++  vi.resetAllMocks()
++  m.guard.mockResolvedValue(undefined)
++  m.rpc.mockRejectedValue(new Error('synthetic queue boundary'))
++})
++it('kontrollerar avtalsåtkomst före kontakt och behåller vald avsändare, mottagare och rent kökommando',async()=>{
++  const filters=reset(target)
++  const command={id:'command-a',expectedRequestId:'old-request-a'}
++  await expect(sendOnlineContractSignatureRequest({...request,command})).rejects.toThrow('synthetic queue boundary')
++  expect(m.guard).toHaveBeenCalledWith({companyId:request.companyId,contractId:request.contractId})
++  expect(m.guard.mock.invocationCallOrder[0]).toBeLessThan(m.source.mock.invocationCallOrder[0])
++  expect(m.source.mock.invocationCallOrder[0]).toBeLessThan(m.rpc.mock.invocationCallOrder[0])
++  expect(filters).toEqual([['company_id','company-a'],['company_id','company-a'],['id','customer-a'],['archived_at',null],['anonymized_at',null],['merged_into_customer_id',null]])
++  expect(m.rpc).toHaveBeenCalledTimes(1)
++  expect(m.rpc).toHaveBeenCalledWith('gridex_queue_customer_contract_signature_command_v1',{
++    p_company_id:'company-a',p_customer_id:'customer-a',p_contract_id:'contract-a',p_actor_user_id:'staff-a',
++    p_recipient_email:target.normalized_email,p_channel:'internal',p_expires_in_hours:72,
++    p_command_id:'command-a',p_expected_request_id:'old-request-a',p_mail:null,
++  })
++  expect(m.delivery).not.toHaveBeenCalled()
++})
++it('nekar före kunduppslag om avtalskontrollen stoppar',async()=>{
++  m.guard.mockRejectedValue(new Error('not available'))
++  await expect(sendOnlineContractSignatureRequest(request)).rejects.toThrow('not available')
++  expect(m.source).not.toHaveBeenCalled()
++  expect(m.rpc).not.toHaveBeenCalled()
++  expect(m.delivery).not.toHaveBeenCalled()
++})
++it.each([
++  ['annan kund',{...target,id:'customer-b'},null],
++  ['annat bolag',{...target,company_id:'company-b'},null],
++  ['tom kontakt',{...target,normalized_email:null},null],
++  ['annan adress',{...target,normalized_email:'other@example.invalid'},null],
++  ['saknad post',null,null],
++  ['läsfel',target,{message:'failure'}],
++] as const)('stoppar %s före första kökommandot',async(_name,row,error)=>{
++  reset(row,error)
++  await expect(sendOnlineContractSignatureRequest(request)).rejects.toThrow('Kontrollera e-postadressen')
++  expect(m.rpc).not.toHaveBeenCalled()
++  expect(m.delivery).not.toHaveBeenCalled()
++})
+--- /dev/null
++++ b/__tests__/offer-switch-start.test.ts
+@@ -0,0 +1,88 @@
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++import { readOfferStart } from '@/lib/customer-contracts/offerStart'
++import { calculateEarliestSwitchStartDate } from '@/lib/operations/switchStartDate'
++import { createContractFromOfferAction } from '@/components/admin/customers/contracts/actions'
++const mock=vi.hoisted(()=>({rpc:vi.fn(), event:vi.fn(), send:vi.fn(), selection:vi.fn(), fallback:vi.fn(), legacy:false,insert:vi.fn()}))
++vi.mock('server-only',()=>({}))
++vi.mock('next/cache',()=>({revalidatePath:vi.fn()}))
++vi.mock('next/navigation',()=>({redirect:(url:string)=>{throw Error('REDIRECT:'+url)}}))
++vi.mock('@/lib/admin/guards',()=>({requireAdminActionAccess:async()=>({userId:'actor',permissions:['contracts.write']})}))
++vi.mock('@/lib/supabase/server',()=>({createSupabaseServerClient:async()=>({auth:{getUser:async()=>({data:{user:{id:'actor'}}})}})}))
++vi.mock('@/lib/tenant/entityGuards',()=>({loadCustomerTenantContext:async()=>({companyId:'company'}),assertCustomerSiteTenant:vi.fn(),assertMeteringPointTenant:vi.fn()}))
++vi.mock('@/lib/customer-contracts/autoSendSigningLink',()=>({autoSendSigningLinkAfterCreate:mock.send}))
++vi.mock('@/lib/customer-contracts/db',()=>({
++ getContractOfferById:async()=>({id:'offer',name:'Prov',is_active:true,status:'active',contract_type:'variable_monthly',energy_direction:'consumption',commercial_snapshot:{}}),
++ addCustomerContractEvent:mock.event,createCustomerContract:mock.fallback,
++}))
++vi.mock('@/lib/pricing/commercialModel',async orig=>({
++ ...await orig<typeof import('@/lib/pricing/commercialModel')>(),
++ commercialModelFromSnapshot:()=>mock.legacy?null:{components:[]}, resolveCommercialSelection:mock.selection,
++ mergeFrozenPriceComponentsWithCommercialSelection:()=>[],
++}))
++vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:mock.rpc,from(table:string){
++ if(table==='customer_contracts')return {insert:mock.insert}
++ const query={select:()=>query,eq:()=>query,maybeSingle:async()=>({data:table==='customers'?{customer_type:'private'}:{price_area_code:'SE3',annual_consumption_kwh:1234}})}
++ return query
++}}}))
++function form(mode?:string,date=''){
++ const f=new FormData()
++ for(const [k,v] of Object.entries({customer_id:'customer',contract_offer_id:'offer',site_id:'site',metering_point_id:'meter',signing_method:'draft',starts_at:date}))f.set(k,v)
++ if(mode)f.set('requested_start_mode',mode)
++ return f
++}
++beforeEach(()=>{
++ vi.useFakeTimers({now:new Date('2026-11-30T23:30:00Z'),toFake:['Date']})
++ vi.clearAllMocks();mock.legacy=false
++ mock.selection.mockReturnValue({priceOption:{price_option_reference:'choice'},selectedComponentReferences:[],mandatoryComponentReferences:[],conditionalComponentReferences:[]})
++ mock.rpc.mockImplementation(async (_name,p)=>({data:{contract:{id:'draft',company_id:'company',customer_id:'customer',expected_start_at:p.p_contract.starts_at,...p.p_contract}}}))
++})
++afterEach(()=>vi.useRealTimers())
++it.each(['earliest_possible','specific_date'])('keeps %s in pricing and the only canonical insert',async mode=>{
++ const fixed=mode==='specific_date'
++ const day=fixed?'2027-01-21':calculateEarliestSwitchStartDate({requestType:'switch',today:'2026-12-01'}).earliestValidStartDate
++ await expect(createContractFromOfferAction(form(mode,fixed?day:''))).rejects.toThrow('REDIRECT:/admin/customers/customer/contracts/draft/signature')
++ expect(mock.selection).toHaveBeenCalledWith(expect.objectContaining({startDate:day}))
++ expect(mock.rpc).toHaveBeenCalledTimes(1)
++ expect(mock.rpc).toHaveBeenCalledWith('gridex_create_internal_customer_contract_v1',expect.objectContaining({
++   p_company_id:'company',p_customer_id:'customer',p_metering_point_id:'meter',p_site_id:'site',p_actor_user_id:'actor',
++   p_contract:expect.objectContaining({status:'draft',signed_at:null,starts_at:day,requested_start_mode:mode,requested_start_date:day,
++     calculated_earliest_start_date:fixed?null:day,start_date_source:'internal_offer_switch'})}))
++ expect(mock.send).not.toHaveBeenCalled();expect(mock.fallback).not.toHaveBeenCalled()
++})
++it.each([['',''],['','2027-01-01'],['specific_date',''],['specific_date','2027-02-29'],['earliest_possible','2027-01-01'],['move_in','2027-01-01']])('refuses %s %s before insert',async(mode,date)=>{
++ await expect(createContractFromOfferAction(form(mode,date))).resolves.toMatchObject({status:'invalid'})
++ expect(mock.rpc).not.toHaveBeenCalled();expect(mock.send).not.toHaveBeenCalled();expect(mock.fallback).not.toHaveBeenCalled()
++})
++it.each(['requested_start_mode','requested_start_date','calculated_earliest_start_date','starts_at','expected_start_at','start_date_source'])('refuses conflicting %s',key=>{
++ const f=form('specific_date','2027-02-01');f.append(key,'2027-02-01')
++ expect(readOfferStart(f,'consumption',false)).toMatchObject({status:'invalid'})
++})
++it('avoids recalculation for a signed original, keeps a specific date and leaves generation alone',()=>{
++ expect(readOfferStart(form('earliest_possible'),'consumption',true)).toMatchObject({status:'invalid'})
++ expect(readOfferStart(form('specific_date','2026-12-01'),'consumption',true)).toMatchObject({start:{requested_start_date:'2026-12-01'}})
++ expect(readOfferStart(form(),'production',false)).toEqual({start:null})
++ expect(readOfferStart(form('earliest_possible'),'production',false)).toMatchObject({status:'invalid'})
++})
++it('does not request signing if a legacy RPC response drops the mode',async()=>{
++ mock.rpc.mockResolvedValueOnce({data:{contract:{id:'draft',company_id:'company',customer_id:'customer',starts_at:'2027-01-01'}}})
++ const f=form('specific_date','2027-01-01');f.set('signing_method','send_for_signing')
++ await expect(createContractFromOfferAction(f)).rejects.toThrow('Kontrollera startvalet')
++ expect(mock.send).not.toHaveBeenCalled();expect(mock.event).not.toHaveBeenCalled()
++})
++it('no second insert after an inconclusive command',async()=>{
++ mock.rpc.mockResolvedValueOnce({data:null,error:null})
++ await expect(createContractFromOfferAction(form('specific_date','2027-01-01'))).rejects.toThrow('kunde inte bekräftas')
++ expect(mock.fallback).not.toHaveBeenCalled();expect(mock.send).not.toHaveBeenCalled()
++})
++it('writes an older offer start with the actual fallback writer and no second update',async()=>{
++ const real=await vi.importActual<typeof import('@/lib/customer-contracts/db')>('@/lib/customer-contracts/db')
++ mock.legacy=true
++ mock.fallback.mockImplementation(real.createCustomerContract)
++ mock.insert.mockImplementation(data=>({select:()=>({single:async()=>({data})})}))
++ const day='2027-01-21'
++ await expect(createContractFromOfferAction(form('specific_date',day))).rejects.toThrow('REDIRECT:/admin/customers/customer/contracts/')
++ expect(mock.insert).toHaveBeenCalledTimes(1)
++ expect(mock.insert).toHaveBeenCalledWith(expect.objectContaining({company_id:'company',customer_id:'customer',contract_offer_id:'offer',
++  starts_at:day,expected_start_at:day,requested_start_date:day,requested_start_mode:'specific_date',calculated_earliest_start_date:null,start_date_source:'internal_offer_switch'}))
++ expect(mock.rpc).not.toHaveBeenCalled();expect(mock.send).not.toHaveBeenCalled()
++})
+--- a/__tests__/ops-api-contract-retention-guard-forward.test.ts
++++ b/__tests__/ops-api-contract-retention-guard-forward.test.ts
+@@ -17,7 +17,7 @@
+ vi.mock('@/lib/email/emailOutbox', () => ({ sendContractSignatureEmailNow: io.email }))
+ vi.mock('@/lib/email/companyEmailSettings', () => ({ getEffectiveSender: async () => ({ from: 'synthetic@example.invalid', senderEmail: 'synthetic@example.invalid', mode: 'platform' }) }))
+ vi.mock('@/lib/email/emailTemplates', () => ({ getCompanyEmailTemplate: async () => ({
+-  id: own.request, template_key: 'contract.signature_requested', subject: 'Synthetic signature', body_html: '<p><a href="{{portal_url}}">Signera</a></p>', language: 'sv',
++  company_id: own.company, is_active:true, updated_at:'synthetic-1', body_text:null, id: own.request, template_key: 'contract.signature_requested', subject: 'Synthetic signature', body_html: '<p><a href="{{portal_url}}">Signera</a></p>', language: 'sv',
+ }) }))
+ vi.mock('@/lib/website/customerApplicationCommunication', () => ({ companyEmailContext: io.company }))
+ vi.mock('@/lib/auth/urls', () => ({ getBaseAppUrl: () => 'https://synthetic.invalid' }))
+@@ -88,9 +88,17 @@
+   return { contracts: (await db.query('select * from public.customer_contracts order by id')).rows,
+     tombstones: (await db.query('select * from gridex_ediel_retention.record_tombstones order by company_id,contract_id')).rows }
+ }
++const ownContact = { id: own.customer, company_id: own.company, normalized_email: 'synthetic@example.invalid' }
++let contactResult: { data: Row | null; error: Error | null }
+ function sdkTable(table: string) {
+   let inserted: Row | null = null
+-  const q = { select: () => q, eq: () => q,
++  let projection = ''
++  const equals: Array<[string, unknown]> = []
++  const nulls: Array<[string, unknown]> = []
++  const q = {
++    select: (columns: string) => { projection = columns; return q },
++    eq: (field: string, value: unknown) => { equals.push([field, value]); return q },
++    is: (field: string, value: unknown) => { nulls.push([field, value]); return q },
+     insert: (row: Row) => { if (table !== 'customer_contract_documents') throw Error('undeclared_insert'); inserted = row; return q },
+     single: async () => {
+       if (table === 'customer_contracts') return { data: { contract_name: 'Synthetic contract', contract_number: 'C73' }, error: null }
+@@ -98,7 +106,18 @@
+       if (inserted) { const row = { id: id(30), ...inserted }; effects.documents.push(row); return { data: row, error: null } }
+       throw Error(`undeclared_single:${table}`)
+     },
+-    maybeSingle: async () => ({ data: table === 'company_email_templates' ? { id: id(20) } : null, error: null }) }
++    maybeSingle: async () => {
++      if (table === 'customers') {
++        expect(projection).toBe('id,company_id,normalized_email')
++        expect(equals).toContainEqual(['company_id', own.company])
++        expect(equals).toContainEqual(['id', own.customer])
++        expect(equals.every(([field, value]) => (field === 'company_id' && value === own.company) ||
++          (field === 'id' && value === own.customer))).toBe(true)
++        expect(nulls).toEqual([['archived_at', null], ['anonymized_at', null], ['merged_into_customer_id', null]])
++        return contactResult
++      }
++      return { data: table === 'company_email_templates' ? { id: id(20) } : null, error: null }
++    } }
+   if (!['customers', 'customer_contracts', 'customer_contract_documents', 'company_email_templates'].includes(table)) throw Error(`undeclared_table:${table}`)
+   return q
+ }
+@@ -117,10 +136,12 @@
+ beforeAll(async () => { db = await fixture() }, 30_000)
+ afterAll(async () => { await db.close() })
+ beforeEach(async () => {
++  vi.stubEnv('PUBLIC_SIGNING_BASE_URL','https://synthetic.invalid')
+   vi.clearAllMocks(); effects = { preparations: [], marks: [], emails: [], uploads: [], documents: [] }
+   vi.stubGlobal('fetch', () => { throw Error('network_forbidden_finite_guard_component') })
+   await db.exec('begin')
+   await db.query('insert into public.customer_contracts values($1,$2),($3,$4)', [own.contract, own.company, own.otherContract, own.foreign])
++  contactResult = { data: { ...ownContact }, error: null }
+   io.from.mockImplementation(sdkTable)
+   io.company.mockResolvedValue({ name: 'Synthetic', supportEmail: 'synthetic@example.invalid' })
+   io.email.mockImplementation(async (input: unknown) => { effects.emails.push(input); return { status: 'queued' } })
+@@ -142,7 +163,7 @@
+     throw Error(`undeclared_rpc:${rpc}`)
+   })
+ })
+-afterEach(async () => { await db.exec('rollback'); vi.unstubAllGlobals(); vi.restoreAllMocks() })
++afterEach(async () => { await db.exec('rollback'); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks() })
+ 
+ it('installed canonical availability permits the actual signing consumer before its existing preparation/email ports', async () => {
+   const before = await dataSnapshot(); await send()
+@@ -304,3 +325,25 @@
+     expect(await snapshot(pg)).toEqual(before)
+   } finally { await pg.close() }
+ }, 30_000)
++
++it.each([
++  { label: 'absent contact', response: null },
++  { label: 'cross-company response', response: { company_id: own.foreign } },
++  { label: 'other customer', response: { id: id(80) } },
++  { label: 'missing normalized email', response: { normalized_email: null } },
++  { label: 'changed email', response: { normalized_email: 'new@example.invalid' } },
++  { label: 'failed lookup with a stale matching row', response: {}, failed: true },
++])('checks retention first, then refuses $label before the command or any effect', async entry => {
++  const before = await dataSnapshot()
++  contactResult = {
++    data: entry.response ? { ...ownContact, ...entry.response } : null,
++    error: entry.failed ? Error('customer_lookup_failed') : null,
++  }
++  await expect(send()).rejects.toThrow(/rätt kundkort/)
++  expect(io.rpc.mock.calls.map(([rpc]) => rpc)).toEqual(['ediel_require_contract_records_available_v1'])
++  expect(io.from.mock.calls.map(([table]) => table)).toEqual(['customers'])
++  expect(io.random).not.toHaveBeenCalled()
++  expect(io.company).not.toHaveBeenCalled()
++  expect(effects).toEqual({ preparations: [], marks: [], emails: [], uploads: [], documents: [] })
++  expect(await dataSnapshot()).toEqual(before)
++})
+--- a/__tests__/r4456-contract-early-start.test.ts
++++ b/__tests__/r4456-contract-early-start.test.ts
+@@ -27,9 +27,10 @@
+ vi.mock('@/lib/email/sendCompanyEmail', () => ({ sendCompanyEmail: vi.fn() }))
+ vi.mock('@/lib/email/emailOutbox', () => ({ sendContractSignatureEmailNow: vi.fn() }))
+ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
+-  rpc(name: string) {
++  rpc(name: string, args: Record<string, unknown>) {
+     if (name === 'gridex_get_customer_contract_signature_receipt_v1') return io.read()
+     if (name === 'gridex_finalize_customer_contract_signature_v2') return io.finalize()
++    if (name === 'gridex_finalize_customer_contract_signature_v4') return io.finalize(args)
+     throw new Error('unexpected port')
+   },
+ } }))
+@@ -152,3 +153,116 @@
+   expect(io.save).toHaveBeenCalledTimes(1)
+   expect(io.confirmation).toHaveBeenCalledTimes(2)
+ })
++
++const newStart = (specific:boolean, day='2031-02-01') => ({
++  ...pending('own'), starts_at:day,
++  switch_start:{review:'f'.repeat(64),source:'internal_offer_switch',direction:'consumption',
++    mode:specific?'specific_date':'earliest_possible',day,expected:day,calculated:specific?null:day},
++})
++function basis(html:string) {
++  const match=html.match(/<input[^>]*name="switch_start_basis"[^>]*value="([a-f0-9]{64})"/)
++  expect(match).toBeTruthy()
++  return match![1]
++}
++async function submitStart(bases:string[],early?:string){
++  const form=new FormData()
++  form.set('token',token)
++  for(const proof of bases)form.append('switch_start_basis',proof)
++  if(early)form.append('early_start_request',early)
++  await expect(signContractAction(form)).rejects.toThrow('redirect')
++}
++it.each([true,false])('displays the exact start and does not infer a separate early-start request, specific=%s',async fixed=>{
++ io.read.mockResolvedValue({data:newStart(fixed)})
++ const html=await render()
++ expect(html).toContain(fixed?'bestämt datum':'snarast möjligt')
++ expect(html).toContain('1 februari 2031')
++ expect(html.match(/<input[^>]+name="early_start_request"[^>]*>/)?.[0]).not.toMatch(/checked|required/i)
++ await submitStart([basis(html)])
++ expect(io.finalize).toHaveBeenCalledTimes(1)
++ expect(io.save).not.toHaveBeenCalled()
++})
++it('keeps the voluntary early request tied to the exact accepted receipt',async()=>{
++ io.read.mockResolvedValue({data:newStart(false)})
++ const proof=basis(await render())
++ await submitStart([proof],'1')
++ expect(io.save).toHaveBeenCalledExactlyOnceWith({companyId:'own',customerId:'customer',contractId:'contract',reference:'request',source:'signing',version:1})
++})
++it('refuses stale, missing or double display proofs before consent or acceptance',async()=>{
++ const original=newStart(false)
++ io.read.mockResolvedValue({data:original})
++ const proof=basis(await render())
++ await submitStart([],'1')
++ await submitStart([proof,proof],'1')
++ for(const row of [newStart(true),newStart(false,'2031-02-02'),pending('own'),{...original,company_id:'other'},
++  {...original,contract_id:'other'},{...original,customer_id:'other'},{...original,request_id:'other'},
++  {...original,pricing_snapshot_sha256:'e'.repeat(64)}]){
++   io.read.mockResolvedValue({data:row})
++   await submitStart([proof],'1')
++ }
++ expect(io.consent).not.toHaveBeenCalled()
++ expect(io.finalize).not.toHaveBeenCalled()
++ expect(io.save).not.toHaveBeenCalled()
++})
++it('holds conflicting or incomplete data without rendering the form',async()=>{
++ const row=newStart(false)
++ for(const change of [{source:'other'},{mode:'other'},{day:null},{direction:'production'},{expected:null},{calculated:null},{calculated:'2031-02-02'}]){
++  io.read.mockResolvedValue({data:{...row,switch_start:{...row.switch_start,...change}}})
++  expect(await render()).not.toContain('name="token"')
++ }
++ expect(io.offer).not.toHaveBeenCalled()
++})
++it('signed or older receipts do not inherit an unverified mode',async()=>{
++ io.read.mockResolvedValue({data:{...newStart(true),...signed('own')}})
++ expect(await render()).not.toContain('bestämt datum')
++ io.read.mockResolvedValue({data:pending('own')})
++ expect(await render()).not.toContain('switch_start_basis')
++})
++
++it('binds the reviewed document and order to the first write and refuses a changed digest', async () => {
++  const row = newStart(true)
++  io.read.mockResolvedValue({ data: row })
++  const proof = basis(await render())
++  const changed = { ...row, switch_start: { ...row.switch_start, review: 'a'.repeat(64) } }
++  io.read.mockResolvedValue({ data: changed })
++  await submitStart([proof], '1')
++  expect(io.consent).not.toHaveBeenCalled()
++  expect(io.finalize).not.toHaveBeenCalled()
++  expect(io.save).not.toHaveBeenCalled()
++  await submitStart([basis(await render())], '1')
++  expect(io.finalize).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
++    p_order_confirmation: { switch_review: { review: 'a'.repeat(64), early_version: 1 } },
++  }))
++})
++
++it.each([null, 'b'.repeat(63), 'C'.repeat(64), 1])('rejects a missing or malformed source digest %s', async review => {
++  const row = newStart(true)
++  io.read.mockResolvedValue({ data: { ...row, switch_start: { ...row.switch_start, review } } })
++  expect(await render()).not.toContain('name="token"')
++  expect(io.finalize).not.toHaveBeenCalled()
++})
++
++it('preserves the independent payment requirement and leaves the early request unselected', async () => {
++  const row = { ...newStart(false), order_terms: { payment_obligation: {
++    version: 'payment_obligation_v1', text: 'Betalningsskyldighet', button: 'Beställ el med betalningsskyldighet',
++  } } }
++  io.read.mockResolvedValue({ data: row })
++  const proof = basis(await render())
++  await submitStart([proof])
++  expect(io.finalize).not.toHaveBeenCalled()
++  const payment = { accepted: true, version: 'payment_obligation_v1' }
++  await finalizeOnlineContractSignature({
++    token, switchStartBasis: proof, orderConfirmation: { payment_obligation: payment }, requestedMeteringMethod: 'Z03',
++  })
++  expect(io.finalize).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
++    p_order_confirmation: { payment_obligation: payment, switch_review: { review: 'f'.repeat(64), early_version: null } },
++    p_requested_method: 'Z03',
++  }))
++  expect(io.save).not.toHaveBeenCalled()
++})
++
++it('does not silently move a start that is no longer available', async () => {
++  io.read.mockResolvedValue({ data: newStart(false, '2020-01-02') })
++  await submitStart([basis(await render())])
++  expect(io.finalize).not.toHaveBeenCalled()
++  expect(io.consent).not.toHaveBeenCalled()
++})
+--- a/__tests__/signature-email-dispatch.test.ts
++++ b/__tests__/signature-email-dispatch.test.ts
+@@ -1,7 +1,7 @@
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+ 
+ type Row = Record<string, unknown>
+-const io = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, sent: [] as Row[], mail: [] as Row[], markedSent: [] as Row[], failTable: '', providerError: false, tenantAllowed: true, resendTransport: 'current', resendChecks: [] as Row[], completeBeforeProviderError: false, commandCommitted: false, loseCommandReply: false }))
++const io = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, sent: [] as Row[], mail: [] as Row[], commands: [] as Row[], markedSent: [] as Row[], failTable: '', providerError: false, tenantAllowed: true, resendTransport: 'current', resendChecks: [] as Row[], completeBeforeProviderError: false, commandCommitted: false, loseCommandReply: false }))
+ 
+ function query(table: string) {
+   const filters: Array<(row: Row) => boolean> = []
+@@ -38,11 +38,13 @@
+     return { data: io.resendTransport, error: null }
+   }
+   if (name !== 'gridex_queue_customer_contract_signature_command_v1') throw new Error('unexpected RPC')
++  io.commands.push(args)
+   const mail = args.p_mail as Row | null
+   if (!mail && !io.commandCommitted) return { data: null, error: null }
+   if (mail) {
+     io.mail.push(mail)
+     Object.assign(io.tables.tenant_email_outbox[0], { html_body: mail.html, subject: mail.subject })
++    rememberProof(mail)
+     io.markedSent.push({ p_request_id: 'request-a', p_company_id: 'company-a' })
+     io.commandCommitted = true
+     if (io.loseCommandReply) return { data: null, error: { message: 'synthetic_lost_command_reply' } }
+@@ -58,7 +60,7 @@
+ // durable dispatcher run while provider transport stays in memory.
+ vi.mock('@/lib/email/companyEmailSettings', () => ({ getEffectiveSender: async () => ({ from: 'supplier@example.invalid', senderEmail: 'supplier@example.invalid', mode: 'platform' }) }))
+ vi.mock('@/lib/email/emailTemplates', () => ({ getCompanyEmailTemplate: async () => ({
+-  id: 'template-a', template_key: 'contract.signature_requested', subject: 'Agreement', body_html: '<p><a href="{{portal_url}}">Signera</a></p>', language: 'sv',
++  company_id:'company-a', is_active:true, updated_at:'synthetic-1', body_text:null, id: 'template-a', template_key: 'contract.signature_requested', subject: 'Agreement', body_html: '<p><a href="{{portal_url}}">Signera</a></p>', language: 'sv',
+ }) }))
+ vi.mock('@/lib/tenant/operationPolicy', () => ({ getTenantOperationDecision: async () => ({ allowed: io.tenantAllowed, reason_code:'tenant_suspended',company_status:'suspended' }) }))
+ vi.mock('@/lib/email/communicationLogs', () => ({ markCommunicationFailed: async () => null, markCommunicationSent: async () => null }))
+@@ -78,8 +80,19 @@
+ const scope = { companyId: 'company-a', customerId: 'customer-a', contractId: 'contract-a', signatureRequestId: 'request-a', communicationLogId: 'log-a' }
+ const row = () => io.tables.tenant_email_outbox[0]
+ 
++import { createHash } from 'node:crypto'
++import { queueProof, serverPolicy } from '@/lib/customer-contracts/signingOrigin'
++function rememberProof(mail:Row){
++  const token=String(mail.signing_url).slice(-64)
++  Object.assign(row(),{text_body:mail.text,subject:mail.subject,html_body:mail.html})
++  Object.assign(io.tables.communication_logs[0],{subject:mail.subject,recipient_email:'signer@example.invalid',template_key:'contract.signature_requested',
++    template_version:mail.template_version,metadata:{signature_request_id:'request-a',contract_id:'contract-a',template_snapshot:mail.template_snapshot}})
++  Object.assign(io.tables.customer_contract_signature_requests[0],{token_hash:createHash('sha256').update(token).digest('hex'),
++    metadata:{signature_command_log_id:'log-a',signature_command_outbox_id:'outbox-a'}})
++}
+ beforeEach(() => {
+-  io.sent = []; io.mail = []; io.markedSent = []; io.failTable = ''; io.providerError = false;io.tenantAllowed=true
++  vi.stubEnv('PUBLIC_SIGNING_BASE_URL','https://fixture.example.invalid')
++  io.commands = []; io.sent = []; io.mail = []; io.markedSent = []; io.failTable = ''; io.providerError = false;io.tenantAllowed=true
+   io.resendTransport = 'current'; io.resendChecks = []; io.completeBeforeProviderError = false
+   io.commandCommitted = false; io.loseCommandReply = false
+   vi.stubGlobal('fetch', () => { throw Error('network_forbidden_signature_dispatch_fixture') })
+@@ -93,9 +106,15 @@
+       metadata: { signature_request_id: 'request-a', contract_id: 'contract-a' } }],
+     customer_contract_signature_requests: [{ id: 'request-a', company_id: 'company-a', customer_id: 'customer-a', customer_contract_id: 'contract-a',
+       recipient_email: 'signer@example.invalid', revoked_at: null, used_at: null, expires_at: '2035-01-01T00:00:00.000Z' }],
+-    customers: [{ id: 'customer-a', company_id: 'company-a', full_name: 'Synthetic signer', customer_number: 'S1' }],
++    customers: [{ id: 'customer-a', company_id: 'company-a', full_name: 'Synthetic signer', customer_number: 'S1',
++      normalized_email: 'signer@example.invalid', archived_at: null, anonymized_at: null, merged_into_customer_id: null }],
+     company_email_templates: [{ id: 'template-a', company_id: 'company-a', template_key: 'contract.signature_requested', language: 'sv' }],
+   }
++  const url='https://fixture.example.invalid/sign/contract/'+'a'.repeat(64)
++  const template={template_id:'template-a',template_key:'contract.signature_requested',language:'sv',updated_at:'synthetic-1',subject:'Agreement',body_html:'<p><a href="{{portal_url}}">Signera</a></p>',body_text:null}
++  const mail={subject:'Agreement',html:'<p><a href="'+url+'">Signera</a></p>',text:'Signera'}
++  const signing_origin=queueProof(scope,serverPolicy('company-a',template,template.updated_at),mail,url)
++  rememberProof({...mail,signing_url:url,template_version:template.updated_at,template_snapshot:{...template,signing_origin}})
+ })
+ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
+ 
+@@ -266,3 +285,89 @@
+     expect(row().provider_message_id).toBe('later-owner-receipt')
+   })
+ })
++
++describe('signature contact before the first command or replay', () => {
++  const request = () => sendOnlineContractSignatureRequest({
++    companyId: 'company-a', customerId: 'customer-a', contractId: 'contract-a',
++    recipientEmail: '  SIGNER@Example.Invalid ', actorUserId: 'staff-a',
++  })
++
++  it('uses the normalized contact on both command calls and rechecks on concurrent retries', async () => {
++    io.loseCommandReply = true
++    await expect(request()).rejects.toThrow(/kunde inte bekräftas/)
++    expect(io.mail).toHaveLength(1)
++    expect(io.markedSent).toHaveLength(1)
++    expect(io.sent).toHaveLength(0)
++    const replays = await Promise.all([request(), request()])
++    expect(replays.map(r => [r.request.request_id, r.deliveryStatus]))
++      .toEqual([['request-a', 'queued'], ['request-a', 'queued']])
++    expect(io.commands.map(c => [c.p_company_id, c.p_customer_id, c.p_recipient_email, c.p_mail === null]))
++      .toEqual([true, false, true, true].map(empty => ['company-a', 'customer-a', 'signer@example.invalid', empty]))
++    io.tables.customers[0].normalized_email = 'changed@example.invalid'
++    await expect(request()).rejects.toThrow(/rätt kundkort/)
++    expect(io.commands).toHaveLength(4)
++    expect(io.mail).toHaveLength(1)
++    expect(io.markedSent).toHaveLength(1)
++    expect(io.sent).toHaveLength(0)
++  })
++
++  it.each([
++    { label: 'missing', change: null },
++    { label: 'other tenant', change: { company_id: 'company-b' } },
++    { label: 'other customer', change: { id: 'customer-b' } },
++    { label: 'missing contact', change: { normalized_email: null } },
++    { label: 'changed contact', change: { normalized_email: 'other@example.invalid' } },
++    { label: 'archived', change: { archived_at: '2026-01-02T00:00:00Z' } },
++    { label: 'anonymized', change: { anonymized_at: '2026-01-02T00:00:00Z' } },
++    { label: 'merged', change: { merged_into_customer_id: 'customer-z' } },
++    { label: 'lookup failed', change: {}, lookupError: true },
++  ])('stops both clicks before the command when the contact is $label', async entry => {
++    const current = io.tables.customers[0]
++    io.tables.customers = [
++      ...(entry.change ? [{ ...current, ...entry.change }] : []),
++      { ...current, id: 'customer-z' },
++      { ...current, id: 'other-tenant-customer', company_id: 'company-b' },
++    ]
++    if (entry.lookupError) io.failTable = 'customers'
++    const before = structuredClone(row())
++    const attempts = await Promise.allSettled([request(), request()])
++    for (const attempt of attempts) {
++      expect(attempt.status).toBe('rejected')
++      if (attempt.status === 'rejected') expect(attempt.reason.message).toMatch(/rätt kundkort/)
++    }
++    expect(io.commands).toEqual([])
++    expect(io.mail).toEqual([])
++    expect(io.markedSent).toEqual([])
++    expect(io.sent).toEqual([])
++    expect(row()).toEqual(before)
++  })
++})
++
++describe('signing link proof at dispatch',()=>{
++  it.each([
++    ['missing snapshot',()=>{delete (io.tables.communication_logs[0].metadata as Row).template_snapshot}],
++    ['changed template version',()=>{io.tables.communication_logs[0].template_version='old'}],
++    ['changed snapshot',()=>{((io.tables.communication_logs[0].metadata as Row).template_snapshot as Row).subject='changed'}],
++    ['changed origin',()=>{vi.stubEnv('PUBLIC_SIGNING_BASE_URL','https://changed.example.invalid')}],
++    ['changed customer contact',()=>{io.tables.customers[0].normalized_email='other@example.invalid'}],
++    ['wrong log',()=>{(io.tables.customer_contract_signature_requests[0].metadata as Row).signature_command_log_id='other'}],
++    ['wrong queue id',()=>{(io.tables.customer_contract_signature_requests[0].metadata as Row).signature_command_outbox_id='other'}],
++    ['changed token hash',()=>{io.tables.customer_contract_signature_requests[0].token_hash='b'.repeat(64)}],
++    ['changed recipient',()=>{io.tables.communication_logs[0].recipient_email='other@example.invalid'}],
++    ['changed content',()=>{row().html_body+=' revised'}],
++    ['added link',()=>{row().html_body+='<a href="https://other.invalid">Link</a>'}],
++    ['added attachment',()=>{row().attachments=[{filename:'extra.csv',content:'Zg=='}]}]
++  ] as const)('holds immediate and scheduled delivery on %s',async(_name,modify)=>{
++    modify()
++    await Promise.allSettled([sendContractSignatureEmailNow(scope),processTenantEmailOutbox()])
++    expect(io.sent).toHaveLength(0)
++    expect(row().status).not.toBe('sent')
++  })
++  it('refuses insecure fallback before saving template bytes',async()=>{
++    vi.stubEnv('PUBLIC_SIGNING_BASE_URL','')
++    vi.stubEnv('NEXT_PUBLIC_APP_URL','http://example.invalid')
++    await expect(sendOnlineContractSignatureRequest({...scope,recipientEmail:'signer@example.invalid',actorUserId:'staff-a'})).rejects.toThrow('public_signing_origin_invalid')
++    expect(io.mail).toHaveLength(0)
++    expect(io.sent).toHaveLength(0)
++  })
++})

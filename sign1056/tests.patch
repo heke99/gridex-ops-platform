@@ -1,0 +1,83 @@
+--- a/__tests__/signature-email-dispatch.test.ts
++++ b/__tests__/signature-email-dispatch.test.ts
+@@ -44,6 +44,7 @@
+   if (mail) {
+     io.mail.push(mail)
+     Object.assign(io.tables.tenant_email_outbox[0], { html_body: mail.html, subject: mail.subject })
++    rememberProof(mail)
+     io.markedSent.push({ p_request_id: 'request-a', p_company_id: 'company-a' })
+     io.commandCommitted = true
+     if (io.loseCommandReply) return { data: null, error: { message: 'synthetic_lost_command_reply' } }
+@@ -59,7 +60,7 @@
+ // durable dispatcher run while provider transport stays in memory.
+ vi.mock('@/lib/email/companyEmailSettings', () => ({ getEffectiveSender: async () => ({ from: 'supplier@example.invalid', senderEmail: 'supplier@example.invalid', mode: 'platform' }) }))
+ vi.mock('@/lib/email/emailTemplates', () => ({ getCompanyEmailTemplate: async () => ({
+-  id: 'template-a', template_key: 'contract.signature_requested', subject: 'Agreement', body_html: '<p><a href="{{portal_url}}">Signera</a></p>', language: 'sv',
++  company_id:'company-a', is_active:true, updated_at:'synthetic-1', body_text:null, id: 'template-a', template_key: 'contract.signature_requested', subject: 'Agreement', body_html: '<p><a href="{{portal_url}}">Signera</a></p>', language: 'sv',
+ }) }))
+ vi.mock('@/lib/tenant/operationPolicy', () => ({ getTenantOperationDecision: async () => ({ allowed: io.tenantAllowed, reason_code:'tenant_suspended',company_status:'suspended' }) }))
+ vi.mock('@/lib/email/communicationLogs', () => ({ markCommunicationFailed: async () => null, markCommunicationSent: async () => null }))
+@@ -79,7 +80,18 @@
+ const scope = { companyId: 'company-a', customerId: 'customer-a', contractId: 'contract-a', signatureRequestId: 'request-a', communicationLogId: 'log-a' }
+ const row = () => io.tables.tenant_email_outbox[0]
+ 
++import { createHash } from 'node:crypto'
++import { queueProof, serverPolicy } from '@/lib/customer-contracts/signingOrigin'
++function rememberProof(mail:Row){
++  const token=String(mail.signing_url).slice(-64)
++  Object.assign(row(),{text_body:mail.text,subject:mail.subject,html_body:mail.html})
++  Object.assign(io.tables.communication_logs[0],{subject:mail.subject,recipient_email:'signer@example.invalid',template_key:'contract.signature_requested',
++    template_version:mail.template_version,metadata:{signature_request_id:'request-a',contract_id:'contract-a',template_snapshot:mail.template_snapshot}})
++  Object.assign(io.tables.customer_contract_signature_requests[0],{token_hash:createHash('sha256').update(token).digest('hex'),
++    metadata:{signature_command_log_id:'log-a',signature_command_outbox_id:'outbox-a'}})
++}
+ beforeEach(() => {
++  vi.stubEnv('PUBLIC_SIGNING_BASE_URL','https://fixture.example.invalid')
+   io.commands = []; io.sent = []; io.mail = []; io.markedSent = []; io.failTable = ''; io.providerError = false;io.tenantAllowed=true
+   io.resendTransport = 'current'; io.resendChecks = []; io.completeBeforeProviderError = false
+   io.commandCommitted = false; io.loseCommandReply = false
+@@ -98,6 +110,11 @@
+       normalized_email: 'signer@example.invalid', archived_at: null, anonymized_at: null, merged_into_customer_id: null }],
+     company_email_templates: [{ id: 'template-a', company_id: 'company-a', template_key: 'contract.signature_requested', language: 'sv' }],
+   }
++  const url='https://fixture.example.invalid/sign/contract/'+'a'.repeat(64)
++  const template={template_id:'template-a',template_key:'contract.signature_requested',language:'sv',updated_at:'synthetic-1',subject:'Agreement',body_html:'<p><a href="{{portal_url}}">Signera</a></p>',body_text:null}
++  const mail={subject:'Agreement',html:'<p><a href="'+url+'">Signera</a></p>',text:'Signera'}
++  const signing_origin=queueProof(scope,serverPolicy('company-a',template,template.updated_at),mail,url)
++  rememberProof({...mail,signing_url:url,template_version:template.updated_at,template_snapshot:{...template,signing_origin}})
+ })
+ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
+ 
+@@ -325,3 +342,32 @@
+     expect(row()).toEqual(before)
+   })
+ })
++
++describe('signing link proof at dispatch',()=>{
++  it.each([
++    ['missing snapshot',()=>{delete (io.tables.communication_logs[0].metadata as Row).template_snapshot}],
++    ['changed template version',()=>{io.tables.communication_logs[0].template_version='old'}],
++    ['changed snapshot',()=>{((io.tables.communication_logs[0].metadata as Row).template_snapshot as Row).subject='changed'}],
++    ['changed origin',()=>{vi.stubEnv('PUBLIC_SIGNING_BASE_URL','https://changed.example.invalid')}],
++    ['changed customer contact',()=>{io.tables.customers[0].normalized_email='other@example.invalid'}],
++    ['wrong log',()=>{(io.tables.customer_contract_signature_requests[0].metadata as Row).signature_command_log_id='other'}],
++    ['wrong queue id',()=>{(io.tables.customer_contract_signature_requests[0].metadata as Row).signature_command_outbox_id='other'}],
++    ['changed token hash',()=>{io.tables.customer_contract_signature_requests[0].token_hash='b'.repeat(64)}],
++    ['changed recipient',()=>{io.tables.communication_logs[0].recipient_email='other@example.invalid'}],
++    ['changed content',()=>{row().html_body+=' revised'}],
++    ['added link',()=>{row().html_body+='<a href="https://other.invalid">Link</a>'}],
++    ['added attachment',()=>{row().attachments=[{filename:'extra.csv',content:'Zg=='}]}]
++  ] as const)('holds immediate and scheduled delivery on %s',async(_name,modify)=>{
++    modify()
++    await Promise.allSettled([sendContractSignatureEmailNow(scope),processTenantEmailOutbox()])
++    expect(io.sent).toHaveLength(0)
++    expect(row().status).not.toBe('sent')
++  })
++  it('refuses insecure fallback before saving template bytes',async()=>{
++    vi.stubEnv('PUBLIC_SIGNING_BASE_URL','')
++    vi.stubEnv('NEXT_PUBLIC_APP_URL','http://example.invalid')
++    await expect(sendOnlineContractSignatureRequest({...scope,recipientEmail:'signer@example.invalid',actorUserId:'staff-a'})).rejects.toThrow('public_signing_origin_invalid')
++    expect(io.mail).toHaveLength(0)
++    expect(io.sent).toHaveLength(0)
++  })
++})

@@ -1,0 +1,6 @@
+ await refused('Z03 with E73 guard',queue('23'),zhold,'P0001')
+ await refused('Z03 direct with E73 guard',attempt('23','direct'),zhold,'P0001')
+ await refused('Z03 dispatch with E73 guard',attempt('23','direct').replace('gridex_ediel_transport.attempts','gridex_outbound_dispatch.attempts'),zhold,'P0001')
+ await refused('Z03 worker with E73 guard',attempt('23'),zhold,'P0001')
+ await refused('Z03 old reservation with E73 guard',entry('22'),zhold,'P0001')
+ await clean();pass('zero owner, decision, origin, preference and receipt rows after Z03 checks')

@@ -1,0 +1,84 @@
+--- a/__tests__/signed-contract-blocked-mail.test.ts
++++ b/__tests__/signed-contract-blocked-mail.test.ts
+@@ -194,3 +194,81 @@
+     expect(io.rpc.mock.calls.map(call=>call[0])).toEqual(['gridex_queue_company_email_v1'])
+   })
+ }
++
++// Both notices share the same request and address. A complaint is tied to
++// its exact log. It must never be treated as a missing owner confirmation.
++for (const held of [confirmation, cooling]) {
++  const missing = held === confirmation ? cooling : confirmation
++  for (const timing of ['after recovery', 'before recovery']) {
++    it.each(['timestamp', 'status', 'both'])(
++      'F27 holds ' + held + ' with %s complaint and sibling complaint ' + timing,
++      async signal => {
++        setup(held)
++        const complain = (item: Row) => {
++          if (signal !== 'status') item.complained_at = '2026-01-02T00:00:00Z'
++          if (signal !== 'timestamp') item.status = 'complained'
++        }
++        const siblingId = id(31), failedRevision = id(32)
++        const sibling: Row = {
++          ...log, id: siblingId, event_key: missing, template_key: missing, status: 'failed',
++          metadata: { ...input(missing).metadata, company_email_revision: failedRevision },
++        }
++        complain(log)
++        const late = timing === 'after recovery'
++        if (!late) complain(sibling)
++        const original = structuredClone([row, log])
++        const key = (event: string) => [company, event, event, customer,
++          input(event).idempotencyKey.replace(/:/g, '_')].join(':')
++        io.find.mockImplementation(async (tenant: string, value: string) => {
++          expect(tenant).toBe(company)
++          expect([key(held), key(missing)]).toContain(value)
++          return structuredClone(value === key(held) ? log : sibling)
++        })
++        io.rpc.mockImplementation(async (name: string, args: Row) => {
++          expect(name).toBe('gridex_queue_company_email_v1')
++          expect(late).toBe(true)
++          expect(others).toEqual([])
++          expect(args).toMatchObject({
++            p_company_id: company, p_expected_status: 'failed', p_outbox: { id: next },
++            p_log: { id: siblingId, customerId: customer, contractId: id(7), eventKey: missing,
++              templateKey: missing, recipientEmail: recipient, idempotencyKey: key(missing),
++              status: 'queued', expected_revision: failedRevision,
++              metadata: { signature_request_id: id(6), contract_id: id(7) } },
++          })
++          sibling.status = 'queued'
++          sibling.metadata = { ...input(missing).metadata, company_email_revision: next }
++          others.push({ ...row, id: next, communication_log_id: siblingId, email_type: missing,
++            status: 'queued', blocked_reason: null })
++          return { data: structuredClone(sibling), error: null }
++        })
++        // Reproduce the app's fixed order, including when the held item is second.
++        for (let attempt = 0; attempt < 3; attempt++) {
++          if (late && attempt === 2) complain(sibling)
++          const before = structuredClone([sibling, others])
++          for (const event of [confirmation, cooling]) {
++            const result = await sendCompanyEmail({ ...input(event), legalOrCritical: true })
++            if (event === held || !late || attempt === 2) {
++              expect(result).toMatchObject({
++                ok: false, error: 'Det finns ett leveransbesked för utskicket. Se kommunikationsloggen.',
++                log: { id: event === held ? logId : siblingId },
++              })
++            } else {
++              expect(result).toMatchObject({ ok: true, log: { id: siblingId, status: 'queued' } })
++              if (attempt === 1) expect(result).toMatchObject({ duplicate: true })
++            }
++          }
++          expect([row, log]).toEqual(original)
++          if (!late || attempt > 0) expect([sibling, others]).toEqual(before)
++          expect(others).toHaveLength(late ? 1 : 0)
++          expect(io.rpc).toHaveBeenCalledTimes(late ? 1 : 0)
++          expect(io.prepare).toHaveBeenCalledTimes(late ? 1 : 0)
++          expect(io.reconcile).not.toHaveBeenCalled()
++        }
++        if (late) expect(io.prepare).toHaveBeenCalledWith(expect.objectContaining({
++          companyId: company, customerId: customer, emailType: missing, communicationLogId: siblingId, to: recipient,
++        }))
++        expect(io.find.mock.calls).toEqual(Array.from({ length: 3 }, () =>
++          [[company, key(confirmation)], [company, key(cooling)]]).flat())
++      })
++  }
++}

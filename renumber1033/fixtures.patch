@@ -1,0 +1,250 @@
+--- a/__tests__/company-brp-national-sql.test.ts
++++ b/__tests__/company-brp-national-sql.test.ts
+@@ -22,5 +22,5 @@
+ beforeAll(async()=>{
+   db=await createRegisteredSupplyDatabase()
+-  await applyForwardMigration(db,'20270120679207_company_brp_national.sql')
++  await applyForwardMigration(db,'20270120679286_company_brp_national.sql')
+ },180000)
+ beforeEach(async()=>{ await db.exec('begin') })
+--- a/__tests__/ediel-r443-protected-message-guards.test.ts
++++ b/__tests__/ediel-r443-protected-message-guards.test.ts
+@@ -50,5 +50,5 @@
+   const db = io.db
+   for (const file of fs.readdirSync('supabase/migrations').filter(name => /^(202612235[0-8]|20261226600000)/.test(name)).sort()) await applyForwardMigration(db, file)
+-  await applyForwardMigration(db, '20270120679198_manual_mail_controlled_open.sql')
++  await applyForwardMigration(db, '20270120679277_manual_mail_controlled_open.sql')
+   await db.exec('alter role service_role with bypassrls; grant usage on schema extensions to service_role; grant usage on schema auth to authenticated; grant execute on all functions in schema extensions to service_role')
+   // Journal and custody triggers need seed rows that are not part of the schema export.
+--- a/__tests__/ediel-r443-protected-review-followup.test.ts
++++ b/__tests__/ediel-r443-protected-review-followup.test.ts
+@@ -59,5 +59,5 @@
+     // The new ones can be run again.
+     for (const version of REPEATED) await db.exec(file(version))
+-    await applyForwardMigration(db, '20270120679198_manual_mail_controlled_open.sql')
++    await applyForwardMigration(db, '20270120679277_manual_mail_controlled_open.sql')
+     // Journal triggers that also run in replica mode need seed rows outside the schema export.
+     for (const table of ['customer_sites', 'metering_points', 'customer_contracts', ...GUARDED.map(([name]) => name)]) await db.exec(`alter table public.${table} disable trigger user`)
+--- a/__tests__/ediel-signed-contract-check.test.ts
++++ b/__tests__/ediel-signed-contract-check.test.ts
+@@ -8,5 +8,5 @@
+ import { applyForwardMigration, isCaptured } from './helpers/forwardMigration'
+ 
+-const capturedOrder = isCaptured('20270120679211_production_receipt_terms_evidence.sql')
++const capturedOrder = isCaptured('20270120679290_production_receipt_terms_evidence.sql')
+ const confirmation = { payment_obligation: { version: 'payment_obligation_v1', accepted: true } }
+ let db: PGlite
+@@ -15,5 +15,5 @@
+ beforeAll(async () => {
+   db = await createRegisteredSupplyDatabase()
+-  await applyForwardMigration(db,'20270120679208_signed_contract_source_check.sql')
++  await applyForwardMigration(db,'20270120679287_signed_contract_source_check.sql')
+ }, 180000)
+ afterAll(async () => { await db?.close() })
+--- a/__tests__/first-mail-gate.test.ts
++++ b/__tests__/first-mail-gate.test.ts
+@@ -80,5 +80,5 @@
+       readiness_check_id uuid,first_live_send_approved_at timestamptz,first_live_send_approved_by uuid);
+     insert into ediel_production_state values('${company}','live','${uuid(101)}','${uuid(102)}',now(),'${owner}');
+-    ${readFileSync('supabase/migrations/20270120679209_first_z03_owner_consent.sql','utf8').split('-- Keep automation preferences')[0]}
++    ${readFileSync('supabase/migrations/20270120679288_first_z03_owner_consent.sql','utf8').split('-- Keep automation preferences')[0]}
+     insert into gridex_first_z03.owner_bindings(id,company_id,membership_id,owner_user_id,membership_accepted_at,
+         live_approved_at,snapshot_id,readiness_id)
+@@ -107,5 +107,5 @@
+     grant update,select on grid_owner_information_requests to authenticated;
+     grant select,update on tenant_email_outbox,manual_email_outbox to service_role;
+-    ${readFileSync('supabase/migrations/20270120679255_first_mail_gate.sql','utf8')}
++    ${readFileSync('supabase/migrations/20270120679293_first_mail_gate.sql','utf8')}
+   `)
+   for(const item of [mail(5),mail(6),mail(7,true),mail(8,true),mail(15),mail(16,true)]) {
+--- a/__tests__/first-z03-owner-consent.test.ts
++++ b/__tests__/first-z03-owner-consent.test.ts
+@@ -85,5 +85,5 @@
+   db = await createFullCanonicalDatabase()
+   if (!await value("to_regnamespace('gridex_first_z03') is not null")) {
+-    await exec(readFileSync('supabase/migrations/20270120679209_first_z03_owner_consent.sql', 'utf8'))
++    await exec(readFileSync('supabase/migrations/20270120679288_first_z03_owner_consent.sql', 'utf8'))
+   }
+   expect(await count('gridex_first_z03.owner_bindings')).toBe(0)
+--- a/__tests__/portal-withdrawal-hold-sql.test.ts
++++ b/__tests__/portal-withdrawal-hold-sql.test.ts
+@@ -77,5 +77,5 @@
+   await submit(old)
+   await submit(closed, a, owner, true)
+-  const migration = readFileSync('supabase/migrations/20270120679203_portal_withdrawal_hold.sql', 'utf8')
++  const migration = readFileSync('supabase/migrations/20270120679282_portal_withdrawal_hold.sql', 'utf8')
+   const stopped = async (reason: string) => {
+     await expect(db.exec(migration)).rejects.toThrow(reason)
+--- a/__tests__/production-negative-spot-only.test.ts
++++ b/__tests__/production-negative-spot-only.test.ts
+@@ -88,6 +88,6 @@
+   const [company, customer, site, point, demand, supply, retail, contract, version] = Array.from({ length: 9 }, (_, i) => key(i + 1))
+   try {
+-    for (const migration of ['20270120679208_signed_contract_source_check',
+-      '20270120679211_production_receipt_terms_evidence', '20270120679212_production_negative_spot_proof']) {
++    for (const migration of ['20270120679287_signed_contract_source_check',
++      '20270120679290_production_receipt_terms_evidence', '20270120679291_production_negative_spot_proof']) {
+       await applyForwardMigration(db, migration)
+     }
+--- a/__tests__/production-price-model-admin.test.ts
++++ b/__tests__/production-price-model-admin.test.ts
+@@ -225,5 +225,5 @@
+     expect(statements).toHaveLength(3)
+     for (const sql of statements) await db.exec(sql)
+-    await applyForwardMigration(db, '20270120679206_production_offer_price_at_save')
++    await applyForwardMigration(db, '20270120679285_production_offer_price_at_save')
+     const asService = () => db.exec(`select set_config('request.jwt.claims','{"role":"service_role"}',false); set role service_role`)
+     const write = (company: string, snapshot = selected) => db.query<{ result: { ok: boolean; offer: { id: string } } }>(
+--- a/__tests__/production-receipt-terms-evidence.test.ts
++++ b/__tests__/production-receipt-terms-evidence.test.ts
+@@ -12,6 +12,6 @@
+ beforeAll(async () => {
+   db = await createRegisteredSupplyDatabase()
+-  await applyForwardMigration(db,'20270120679208_signed_contract_source_check.sql')
+-  await applyForwardMigration(db,'20270120679211_production_receipt_terms_evidence.sql')
++  await applyForwardMigration(db,'20270120679287_signed_contract_source_check.sql')
++  await applyForwardMigration(db,'20270120679290_production_receipt_terms_evidence.sql')
+ }, 180000)
+ afterAll(async () => { await db?.close() })
+--- a/__tests__/r443-bilagor-beslut-per-handling.test.ts
++++ b/__tests__/r443-bilagor-beslut-per-handling.test.ts
+@@ -47,5 +47,5 @@
+     // R19: en bilaga är begränsad tills kunden är kopplad. Samma läsfunktioner som i drift.
+     await applyProtectedCustomerRegister(db, ['20261223400100'])
+-    await applyForwardMigration(db, '20270120679198_manual_mail_controlled_open.sql')
++    await applyForwardMigration(db, '20270120679277_manual_mail_controlled_open.sql')
+     await db.exec(`set session_replication_role = replica;
+ insert into public.companies(id, name, status, lifecycle_status, is_active) values ('${companyA}', 'Bolag Alfa', 'active', 'active', true), ('${companyB}', 'Bolag Beta', 'active', 'active', true), ('${closed}', 'Stängt bolag', 'closed', 'closed', false);
+--- a/__tests__/r443-billing-underlay-changed-values-sql.test.ts
++++ b/__tests__/r443-billing-underlay-changed-values-sql.test.ts
+@@ -15,5 +15,5 @@
+   await bootUnderlayDatabase()
+   await applyForwardMigration(db,'20270120587001_single_credit_completion')
+-  await applyForwardMigration(db,'20270120679205_correction_full_credit')
++  await applyForwardMigration(db,'20270120679284_correction_full_credit')
+   await seed(`insert into auth.users(id, email) values ($1, 'other@example.test')`, [OUTSIDER])
+   await seed(`insert into public.permissions(id, key, name, is_active) values ($1, 'billing_underlay.write', 'x', true)`, [PERMISSION])
+--- a/__tests__/r443-corrected-underlay-exits-sql.test.ts
++++ b/__tests__/r443-corrected-underlay-exits-sql.test.ts
+@@ -72,5 +72,5 @@
+   await applyForwardMigration(db, EXITS)
+   await applyForwardMigration(db,'20270120587001_single_credit_completion')
+-  await applyForwardMigration(db,'20270120679205_correction_full_credit')
++  await applyForwardMigration(db,'20270120679284_correction_full_credit')
+   await applyForwardMigration(db, '20270120657001_production_invoice_offset')
+   await applyForwardMigration(db, '20270120676301_void_any_unsent_invoice_draft')
+--- a/__tests__/r443-nekad-atkomst-och-okand-agare.test.ts
++++ b/__tests__/r443-nekad-atkomst-och-okand-agare.test.ts
+@@ -31,5 +31,5 @@
+     // Svaren maskeras för skyddade kunder (R19), så registret måste finnas.
+     await applyProtectedCustomerRegister(db)
+-    await applyForwardMigration(db, '20270120679198_manual_mail_controlled_open.sql')
++    await applyForwardMigration(db, '20270120679277_manual_mail_controlled_open.sql')
+     await db.exec(`set session_replication_role = replica;
+ insert into public.companies(id, name, status) values ('${companyA}', 'Bolag A', 'active'), ('${companyB}', 'Bolag B', 'active');
+--- a/__tests__/r4456-dependency-outages-contracts.test.ts
++++ b/__tests__/r4456-dependency-outages-contracts.test.ts
+@@ -88,6 +88,6 @@
+   io.db=await createNewBusinessDatabase()
+   await applyForwardMigration(io.db, '20270101100000_new_business_waits_for_actor_test')
+-  await applyForwardMigration(io.db, '20270120679208_signed_contract_source_check.sql')
+-  await applyForwardMigration(io.db, '20270120679211_production_receipt_terms_evidence.sql')
++  await applyForwardMigration(io.db, '20270120679287_signed_contract_source_check.sql')
++  await applyForwardMigration(io.db, '20270120679290_production_receipt_terms_evidence.sql')
+   await prepareSigning(io.db)
+   await io.db.exec(`set request.jwt.claims='{"role":"service_role"}'`)
+--- a/__tests__/r4456-internal-monthly-brp-review.test.ts
++++ b/__tests__/r4456-internal-monthly-brp-review.test.ts
+@@ -16,5 +16,5 @@
+ beforeAll(async () => {
+   db = await createRegisteredSupplyDatabase()
+-  await applyForwardMigration(db, '20270120679213_internal_monthly_brp_review')
++  await applyForwardMigration(db, '20270120679292_internal_monthly_brp_review')
+   await prepareServiceRole(db)
+   // Ett helt mätdygn utan styrkt balansansvar måste kvarstå för granskning.
+@@ -109,5 +109,5 @@
+ 
+ it('bevarar båda exakta förlagorna utanför urvalet och avvisar alla andra avtryck', async () => {
+-  const change = readFileSync('supabase/migrations/20270120679213_internal_monthly_brp_review.sql', 'utf8')
++  const change = readFileSync('supabase/migrations/20270120679292_internal_monthly_brp_review.sql', 'utf8')
+   const digest = (body: string) => createHash('sha256').update(body).digest('hex')
+   const read = async () => (await db.query<{ body: string; ddl: string }>(
+--- a/__tests__/r4456-invoice-correction-chain.test.ts
++++ b/__tests__/r4456-invoice-correction-chain.test.ts
+@@ -26,5 +26,5 @@
+   await applyForwardMigration(db,'20261226500000_corrected_underlay_exits')
+   await applyForwardMigration(db,'20270120587001_single_credit_completion')
+-  await applyForwardMigration(db,'20270120679205_correction_full_credit')
++  await applyForwardMigration(db,'20270120679284_correction_full_credit')
+   await db.exec("select set_config('request.jwt.claims','{\"role\":\"service_role\"}',false)")
+   for (const file of ['20261001012305_ediel_customer_record_class_retention.sql','20261001071000_ediel_invoice_file_copy_class_retention.sql']) {
+--- a/__tests__/r4456-new-business-waiting-channels.test.ts
++++ b/__tests__/r4456-new-business-waiting-channels.test.ts
+@@ -57,6 +57,6 @@
+   io.db = await createNewBusinessDatabase()
+   await applyForwardMigration(io.db, '20270101100000_new_business_waits_for_actor_test')
+-  await applyForwardMigration(io.db, '20270120679208_signed_contract_source_check.sql')
+-  await applyForwardMigration(io.db, '20270120679211_production_receipt_terms_evidence.sql')
++  await applyForwardMigration(io.db, '20270120679287_signed_contract_source_check.sql')
++  await applyForwardMigration(io.db, '20270120679290_production_receipt_terms_evidence.sql')
+   // Produktionens egna nycklar och villkor saknas i schemafilen. Här gäller de för allt som skrivs.
+   await io.db.exec(addProductionConstraints(false))
+--- a/__tests__/r4456-new-principal-lifecycle.test.ts
++++ b/__tests__/r4456-new-principal-lifecycle.test.ts
+@@ -107,8 +107,8 @@
+     await platform(db)
+     if (!useNativeTransportProof) {
+-      await applyForwardMigration(db, '20270120679208_signed_contract_source_check.sql')
+-      await applyForwardMigration(db, '20270120679209_first_z03_owner_consent.sql')
+-      await applyForwardMigration(db, '20270120679210_immediate_signed_switch.sql')
+-      await applyForwardMigration(db, '20270120679211_production_receipt_terms_evidence.sql')
++      await applyForwardMigration(db, '20270120679287_signed_contract_source_check.sql')
++      await applyForwardMigration(db, '20270120679288_first_z03_owner_consent.sql')
++      await applyForwardMigration(db, '20270120679289_immediate_signed_switch.sql')
++      await applyForwardMigration(db, '20270120679290_production_receipt_terms_evidence.sql')
+     }
+   })
+--- a/__tests__/signed-switch-dispatch.test.ts
++++ b/__tests__/signed-switch-dispatch.test.ts
+@@ -10,6 +10,6 @@
+   db = await createRegisteredSupplyDatabase()
+   await db.exec('set check_function_bodies=on')
+-  await applyForwardMigration(db,'20270120679209_first_z03_owner_consent.sql')
+-  await applyForwardMigration(db,'20270120679210_immediate_signed_switch.sql')
++  await applyForwardMigration(db,'20270120679288_first_z03_owner_consent.sql')
++  await applyForwardMigration(db,'20270120679289_immediate_signed_switch.sql')
+ },180000)
+ afterAll(async () => { await db?.close() })
+--- a/__tests__/website-quote-match-review-sql.test.ts
++++ b/__tests__/website-quote-match-review-sql.test.ts
+@@ -13,5 +13,5 @@
+   other = randomUUID()
+ const db = new PGlite()
+-const migration = 'supabase/migrations/20270120679202_website_quote_match_review.sql'
++const migration = 'supabase/migrations/20270120679281_website_quote_match_review.sql'
+ const read = (file: string) => readFileSync(file, 'utf8')
+ const query = async (sql: string, args: unknown[] = []) => (await db.query<Row>(sql, args)).rows
+--- a/scripts/helpers/poa-ended-state-fixture.ts
++++ b/scripts/helpers/poa-ended-state-fixture.ts
+@@ -78,5 +78,5 @@
+     ${rename[0]}
+     ${archive[0]}
+-    ${readFileSync('supabase/migrations/20270120679201_poa_validity_and_signature_dates.sql', 'utf8')}
++    ${readFileSync('supabase/migrations/20270120679280_poa_validity_and_signature_dates.sql', 'utf8')}
+     ${functionSql('gridex_authorization_scope_awaits_poa_verification_v1')}
+     ${triggerSql('authorization_scopes_await_poa_verification_tg')}
+@@ -100,4 +100,4 @@
+               (98,90,9,98,'active','{"power_of_attorney_id":"91"}');
+     ` : ''}
+-    ${readFileSync('supabase/migrations/20270120679204_poa_ended_state.sql', 'utf8')}`
++    ${readFileSync('supabase/migrations/20270120679283_poa_ended_state.sql', 'utf8')}`
+ }
+--- a/scripts/production-price-save-concurrency.test.ts
++++ b/scripts/production-price-save-concurrency.test.ts
+@@ -27,5 +27,5 @@
+   const db = await createNewBusinessDatabase()
+   await prepareSigning(db)
+-  await applyForwardMigration(db, '20270120679206_production_offer_price_at_save')
++  await applyForwardMigration(db, '20270120679285_production_offer_price_at_save')
+   await seed(db, `insert into gridex_production_settings.offer_decisions(company_id,enabled,valid_from,reason,decided_by)
+     values ('${CLIENT_A}',true,current_date-1,'Lokalt test','${REGISTRAR}'), ('${CLIENT_B}',true,current_date-1,'Lokalt test','${REGISTRAR}');`)

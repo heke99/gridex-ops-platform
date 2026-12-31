@@ -1,0 +1,200 @@
+--- a/__tests__/first-mail-gate.test.ts
++++ b/__tests__/first-mail-gate.test.ts
+@@ -48,9 +48,12 @@
+   if(item.channel==='manual_email') await db.query(`insert into manual_email_outbox
+     (id,company_id,status,to_email,from_email,subject,body_html,attachments,actual_recipient_email,external_delivery,request_id)
+     values($1,$2,'queued',$3,$4,$5,$6,$7,$3,true,$8)`,[...values,item.request!.id])
+-  else await db.query(`insert into tenant_email_outbox
+-    (id,company_id,status,email_type,to_email,from_email,subject,html_body,attachments,customer_id)
+-    values($1,$2,'queued',$8,$3,$4,$5,$6,$7,$9)`,[...values,type,customer])
++  else await db.query(`with logged as (
++      insert into communication_logs(id,company_id,customer_id,event_key,template_key,recipient_email)
++        values(gen_random_uuid(),$2,$9,$8,$8,$3) returning id)
++    insert into tenant_email_outbox
++    (id,company_id,status,email_type,to_email,from_email,subject,html_body,attachments,customer_id,communication_log_id)
++    values($1,$2,'queued',$8,$3,$4,$5,$6,$7,$9,(select id from logged))`,[...values,type,customer])
+ }
+ async function receipt(item:MailTransportClaim) {
+   await db.exec('set role service_role')
+@@ -86,9 +89,20 @@
+       from company_memberships m join ediel_production_state s using(company_id);
+     create table platform_outbound_state(id boolean primary key,globally_frozen boolean,frozen_channels text[]);
+     insert into platform_outbound_state values(true,false,'{}');
+-    create table customers(id uuid primary key,company_id uuid,email text);
++CREATE FUNCTION public.gridex_normalize_email(p_email text) RETURNS text
++    LANGUAGE sql IMMUTABLE
++    SET search_path TO 'public', 'auth', 'extensions'
++    AS $$
++  select nullif(lower(btrim(coalesce(p_email, ''))), '')
++$$;
++    create table customers(id uuid primary key,company_id uuid,email text,
++      normalized_email text GENERATED ALWAYS AS (public.gridex_normalize_email(email)) STORED,
++      merged_into_customer_id uuid,
++      archived_at timestamp with time zone,
++      anonymized_at timestamp with time zone);
+     insert into customers values('${uuid(9)}','${company}','recipient@example.invalid');
+-    create table communication_logs(id uuid primary key,company_id uuid,customer_id uuid,metadata jsonb,recipient_email text);
++    create table communication_logs(id uuid primary key,company_id uuid,customer_id uuid,metadata jsonb default '{}',recipient_email text,
++      event_key text, template_key text, status text not null default 'queued', complained_at timestamptz);
+     create table customer_sites(id uuid primary key, company_id uuid, customer_id uuid, facility_id text, grid_owner_ediel_id text,
+       grid_owner_id uuid, selected_grid_owner_id uuid);
+     insert into customer_sites values('${uuid(12)}','${company}','${uuid(9)}','site-a',null,null,null);
+@@ -99,7 +113,7 @@
+     insert into grid_owner_information_requests values('${uuid(10)}','${company}','${uuid(11)}');
+     create table tenant_email_outbox(id uuid primary key,company_id uuid,status text,email_type text,to_email text,from_email text,
+       subject text,html_body text,attachments jsonb,lock_token uuid,sent_at timestamptz,provider_message_id text,delivery_uncertain_at timestamptz,
+-      customer_id uuid default '${uuid(9)}', attempts integer default 0);
++      communication_log_id uuid, customer_id uuid default '${uuid(9)}', attempts integer default 0);
+     create table manual_email_outbox(id uuid primary key,company_id uuid,status text,to_email text,from_email text,subject text,
+       body_html text,attachments jsonb,locked_by text,sent_at timestamptz,provider_message_id text,delivery_uncertain_at timestamptz,
+       actual_recipient_email text,external_delivery boolean,request_id uuid default '${uuid(10)}',
+@@ -107,12 +121,149 @@
+     grant update,select on grid_owner_information_requests to authenticated;
+     grant select,update on tenant_email_outbox,manual_email_outbox to service_role;
+     ${readFileSync('supabase/migrations/20270120679293_first_mail_gate.sql','utf8')}
++    ${readFileSync('supabase/migrations/20270120679298_contract_mail_complaint_guard.sql','utf8')}
+   `)
+   for(const item of [mail(5),mail(6),mail(7,true),mail(8,true),mail(15),mail(16,true)]) {
+     await enqueue(item)
+   }
+ },30000)
+ afterAll(()=>db.close())
++
++const invitation = 'contract.signature_requested'
++const recipient = 'recipient@example.invalid'
++const wrong = 'different@example.invalid'
++
++it('binds a normalized invitation to the exact customer and keeps the separate first-mail gate', async () => {
++  await db.exec('begin')
++  try {
++    const item = mail(50)
++    await db.query('update customers set email=$1 where id=$2', ['  RECIPIENT@EXAMPLE.INVALID  ', uuid(9)])
++    expect((await db.query('select normalized_email from customers where id=$1', [uuid(9)])).rows)
++      .toEqual([{ normalized_email: recipient }])
++    await enqueue(item, company, invitation)
++    expect((await db.query('select customer_id, company_id, to_email from tenant_email_outbox where id=$1', [item.id])).rows)
++      .toEqual([{ customer_id: uuid(9), company_id: company, to_email: recipient }])
++    expect((await db.query('select 1 from gridex_first_mail.decisions where outbox_id=$1', [item.id])).rows).toEqual([])
++    await db.exec('savepoint before_claim')
++    await claim(item)
++    expect(await check(item)).toBe('first_mail_owner_consent_required')
++    await db.exec('rollback to before_claim')
++    expect(await confirm(item, owner, undefined, true)).toBe(true)
++    await claim(item)
++    expect(await check(item)).toBe('allowed')
++    expect(await check(item)).toBe('mail_delivery_unverified')
++  } finally { await db.exec('rollback') }
++})
++
++const invalidInvitations = [
++  { label: 'missing customer', customer: uuid(66) },
++  { label: 'customer from another company sharing the mailbox', customer: uuid(62) },
++  { label: 'wrong company for an otherwise valid customer', tenant: other },
++  { label: 'another customer in this company has the requested address', customer: uuid(61) },
++  { label: 'address belongs to another customer', to: wrong },
++  { label: 'changed contact', email: wrong },
++  { label: 'null contact', email: null },
++  { label: 'blank contact', email: '  ' },
++  { label: 'unnormalized outbox case', to: 'RECIPIENT@EXAMPLE.INVALID' },
++  { label: 'unnormalized outbox padding', to: ' recipient@example.invalid ' },
++  { label: 'multiple recipients', email: recipient + ';' + wrong, to: recipient + ';' + wrong },
++  { label: 'malformed contact', email: 'not-an-address', to: 'not-an-address' },
++  { label: 'archived customer', change: 'archived_at=now()' },
++  { label: 'anonymized customer', change: 'anonymized_at=now()' },
++  { label: 'merged customer', change: `merged_into_customer_id='${uuid(61)}'` },
++]
++
++it.each(invalidInvitations)('rejects a signature invitation before queuing for $label', async entry => {
++  await db.exec('begin')
++  try {
++    const item = { ...mail(51), to: entry.to ?? recipient }
++    await db.query('insert into customers(id,company_id,email) values ($1,$2,$3), ($4,$5,$6)',
++      [uuid(61), company, wrong, uuid(62), other, recipient])
++    if (entry.email !== undefined) await db.query('update customers set email=$1 where id=$2', [entry.email, uuid(9)])
++    if (entry.change) await db.query('update customers set ' + entry.change + ' where id=$1', [uuid(9)])
++    await db.exec('savepoint before_invitation')
++    await expect(enqueue(item, entry.tenant ?? company, invitation, entry.customer ?? uuid(9)))
++      .rejects.toMatchObject({ code: '23514', message: 'signature_contact_unavailable' })
++    await db.exec('rollback to before_invitation')
++    expect((await db.query('select 1 from tenant_email_outbox where id=$1', [item.id])).rows).toEqual([])
++    expect((await db.query('select 1 from gridex_first_mail.decisions where outbox_id=$1', [item.id])).rows).toEqual([])
++  } finally { await db.exec('rollback') }
++})
++
++it.each([
++  { label: 'changed address', change: "email='changed@example.invalid'" },
++  { label: 'archived', change: 'archived_at=now()' },
++  { label: 'anonymized', change: 'anonymized_at=now()' },
++  { label: 'merged', change: `merged_into_customer_id='${uuid(61)}'` },
++])('holds a reviewed invitation when the customer is $label before transport', async ({ change }) => {
++  await db.exec('begin')
++  try {
++    const item = mail(52)
++    await db.query('insert into customers(id,company_id,email) values ($1,$2,$3)', [uuid(61), company, wrong])
++    await enqueue(item, company, invitation)
++    expect(await confirm(item)).toBe(true)
++    await claim(item)
++    await db.query('update customers set ' + change + ' where id=$1', [uuid(9)])
++    expect(await check(item)).toBe('mail_delivery_unverified')
++    expect((await db.query('select reserved_claim, accepted_at from gridex_first_mail.decisions where outbox_id=$1',
++      [item.id])).rows).toEqual([{ reserved_claim: null, accepted_at: null }])
++  } finally { await db.exec('rollback') }
++})
++
++it.each(['contract.signature_requested','contract.confirmation_sent','contract.cooling_off_sent'])(
++  'checks the linked log at review, owner confirmation and both transport gates for %s', async purpose => {
++    await db.exec('begin')
++    try {
++      const item=mail(801), next=mail(802)
++      await enqueue(item, company, purpose)
++      const args=[company,item.channel,item.id]
++      const review='select public.gridex_review_first_mail_v1($1,$2,$3) as review'
++      const click='select public.gridex_confirm_first_mail_v1($1,$2,$3,$4,$5,true)'
++      await db.exec(`set local app.actor='${owner}'; set local role authenticated`)
++      const {rows}=await db.query<{review:{basis:string}}>(review,args)
++      expect(rows[0].review.basis).toMatch(/^[a-f0-9]{64}$/)
++      await db.exec('reset role')
++      const changes=[
++        'complained_at=now()', "status='complained'", "event_key='contract.other'",
++        'company_id=gen_random_uuid()', 'customer_id=gen_random_uuid()', 'id=gen_random_uuid()', 'no_log',
++      ]
++      const change=(id:string,expr:string)=>expr==='no_log'
++        ? db.query('update tenant_email_outbox set communication_log_id=null where id=$1',[id])
++        : db.query(`update communication_logs set ${expr}
++        where id=(select communication_log_id from tenant_email_outbox where id=$1)`,[id])
++      for(const expr of changes){
++        await db.exec('savepoint original')
++        await change(item.id,expr)
++        for(const beforeClick of [false,true]){
++          await db.exec('savepoint refused; set local role authenticated')
++          await expect(db.query(beforeClick ? click : review, beforeClick ? [...args,binding,rows[0].review.basis] : args))
++            .rejects.toThrow('first_mail_review_changed')
++          await db.exec('rollback to refused; release refused')
++        }
++        expect((await db.query('select 1 from gridex_first_mail.decisions where outbox_id=$1',[item.id])).rows).toEqual([])
++        await db.exec('rollback to original; release original')
++      }
++      expect(await confirm(item)).toBe(true)
++      await claim(item)
++      for(const expr of changes){
++        await db.exec('savepoint before_transport')
++        await change(item.id,expr)
++        expect(await check(item)).toBe('mail_delivery_unverified')
++        expect((await db.query('select reserved_claim,accepted_at from gridex_first_mail.decisions where outbox_id=$1',[item.id])).rows)
++          .toEqual([{reserved_claim:null,accepted_at:null}])
++        await db.exec('rollback to before_transport; release before_transport')
++      }
++      expect(await check(item)).toBe('allowed')
++      await receipt(item)
++      await enqueue(next,company,purpose)
++      await claim(next)
++      await db.exec('savepoint after_receipt')
++      await change(next.id,'complained_at=now()')
++      expect(await check(next)).toBe('mail_delivery_unverified')
++      await db.exec('rollback to after_receipt')
++      expect(await check(next)).toBe('allowed')
++    } finally { await db.exec('rollback') }
++  })
+ 
+ it.each([false,true])('rejects a changed owner or live cutover between review and click, manual %s', async manual=>{
+   const item=mail(manual?7:5,manual)

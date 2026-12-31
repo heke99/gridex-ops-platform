@@ -1,0 +1,57 @@
+--- a/lib/customer-contracts/agreementPdf.ts
++++ b/lib/customer-contracts/agreementPdf.ts
+@@ -352,10 +352,14 @@
+   return Buffer.concat(chunks)
+ }
+ 
++export function confirmationFilename(contractNumber: string): string {
++  const safeContractNumber = contractNumber.replace(/[^a-zA-Z0-9_-]+/g, '-') || 'avtal'
++  return `avtalsbekraftelse-${safeContractNumber}.pdf`
++}
++
+ export function buildAgreementPdfAttachment(input: AgreementPdfInput): EmailAttachment {
+-  const safeContractNumber = input.contractNumber.replace(/[^a-zA-Z0-9_-]+/g, '-') || 'avtal'
+   return {
+-    filename: `avtalsbekraftelse-${safeContractNumber}.pdf`,
++    filename: confirmationFilename(input.contractNumber),
+     content: buildAgreementPdfBuffer(input).toString('base64'),
+     contentType: 'application/pdf',
+   }
+--- a/lib/customer-contracts/onlineSigning.ts
++++ b/lib/customer-contracts/onlineSigning.ts
+@@ -11,7 +11,7 @@
+ import { attemptContractConfirmationDelivery, listDueContractConfirmations, recordContractConfirmationFailure } from "./confirmationDelivery";
+ import { createHash, createHmac, randomBytes } from "node:crypto";
+ import { getBaseAppUrl } from "@/lib/auth/urls";
+-import { buildAgreementPdfAttachment } from "@/lib/customer-contracts/agreementPdf";
++import { buildAgreementPdfAttachment, confirmationFilename } from "@/lib/customer-contracts/agreementPdf";
+ import { archiveSignedCustomerContractPdf, downloadAndVerifyCustomerContractDocument, CUSTOMER_CONTRACT_DOCUMENT_BUCKET, type CustomerContractDocumentRow } from "@/lib/customer-contracts/documents";
+ import { sendCompanyEmail } from "@/lib/email/sendCompanyEmail";
+ import { getEffectiveSender } from "@/lib/email/companyEmailSettings";
+@@ -592,7 +592,7 @@
+   const withdrawalDeadline = contractState.withdrawal_deadline_at ?? receipt.withdrawal_deadline_at;
+   const cancellationDeadline = withdrawalLastDayForDisplay(withdrawalDeadline);
+   const attachment = contractState.document_sha256 ? {
+-    filename: `avtalsbekraftelse-${contractNumber}.pdf`,
++    filename: confirmationFilename(contractNumber),
+     content: "",
+     contentType: "application/pdf",
+   } : buildAgreementPdfAttachment({
+--- a/lib/customers/poaDocuments.ts
++++ b/lib/customers/poaDocuments.ts
+@@ -121,6 +121,15 @@
+   return pdf
+ }
+ 
++/** Read only the original. Never regenerate, reserve or accept a customer-level fallback. */
++export async function readConfirmationPoaPdf(scope: PoaDocumentScope, path: string, hash: string): Promise<Buffer> {
++  const expected = `companies/${scope.companyId}/customers/${scope.customerId}/powers-of-attorney/${scope.powerOfAttorneyId}/fullmakt-${hash}.pdf`
++  if (path !== expected || !/^[a-f0-9]{64}$/.test(hash) || !Object.values(scope).every(x => /^[A-Za-z0-9_-]+$/.test(x))) {
++    throw new Error('confirmation_poa_archive_invalid')
++  }
++  return downloadVerifiedArchive(path, scope, hash)
++}
++
+ // A lost pointer is not a first capture. Rebuilding from current company or
+ // site data would replace the record of what was originally archived.
+ function assertArchivePointer(path: string | null, archive: Row) {
