@@ -9,7 +9,7 @@ const CUSTOMER = '33333333-3333-4333-8333-333333333333', USER = '44444444-4444-4
 type Row = Record<string, unknown>
 const io = vi.hoisted(() => ({
   admin: { userId: '', permissions: [] as string[], roles: [] as string[], companyId: null as string | null, isPlatformAdmin: false },
-  guard: vi.fn(), rpc: vi.fn(), protected: vi.fn(), tables: {} as Record<string, Array<Record<string, unknown>>>, decisions: vi.fn(),
+  guard: vi.fn(), rpc: vi.fn(), protected: vi.fn(), tables: {} as Record<string, Array<Record<string, unknown>>>, decisions: vi.fn(), imports: [] as unknown[],
 }))
 vi.mock('@/lib/admin/guards', () => ({
   requireAdminPageKeyAccess: async (key: string) => { io.guard(key); return io.admin },
@@ -22,7 +22,8 @@ vi.mock('@/lib/customers/protectedIdentity', async importOriginal => ({ ...await
 vi.mock('@/lib/ediel/operations/processNextAction', () => ({ EDIEL_PROCESS_PROJECTION_LIMIT: 100, readEdielProcessNextActions: io.decisions }))
 const client = vi.hoisted(() => () => ({
   // Listan över bolag med mejlärenden är tom här. Alla andra anrop gäller ärendelistan.
-  rpc: (name: string, args: Record<string, unknown>) => name === 'gridex_metering_mail_case_companies_v1' ? Promise.resolve({ data: [], error: null }) : io.rpc(name, args),
+  rpc: (name: string, args: Record<string, unknown>) => name === 'gridex_metering_mail_case_companies_v1' ? Promise.resolve({ data: [], error: null })
+    : name === 'gridex_read_staff_e66_import_progress_v1' ? Promise.resolve({ data: io.imports, error: null }) : io.rpc(name, args),
   from: (table: string) => {
     let rows = io.tables[table] ?? []
     const query = {
@@ -65,6 +66,7 @@ beforeEach(() => {
   io.protected.mockResolvedValue(new Set())
   io.decisions.mockResolvedValue(new Map())
   io.tables = { grid_owners: [{ id: B, name: 'Provnät' }] }
+  io.imports = []
 })
 
 describe('roller', () => {
@@ -126,7 +128,7 @@ describe('filter, flikar och sidor', () => {
     io.rpc.mockResolvedValue(answer([], { atgard: 60 }))
     const html = await page({ flik: 'x', typ: 'y', natagare: 'z', fran: '2026-02-31', sida: '99' })
     expect(asked().p_filter).toMatchObject({ tab: 'atgard', type: null, gridOwnerId: null, from: null })
-    expect(asked(1).p_offset).toBe(50)
+    expect(asked(2).p_offset).toBe(50)
     expect(html).toContain('Sida 2 av 2')
   })
   it('länkar till de gamla arbetsvyerna som rollen får öppna', async () => {
@@ -215,6 +217,57 @@ describe('ärendekällor', () => {
   })
 })
 
+describe('fler källor', () => {
+  const echo = () => io.rpc.mockImplementation(async (_name, args) => answer(args.p_extra.map((extra: Row) => row({ source: extra.source, id: extra.id, title: extra.title, kind: extra.kind, tab: extra.tab, status: extra.status, extra })), { atgard: 1 }))
+  it('mätvärden som läses in visas i stället för begäran, och säger till när inläsningen avbröts', async () => {
+    io.imports = [{ company_id: A, request_id: ID, customer_id: CUSTOMER, customer_label: 'Anna', started_at: '2026-12-01T00:00:00Z', environment: 'production', retry_required: true }]
+    echo()
+    const html = await page()
+    expect(asked().p_extra).toMatchObject([{ tab: 'atgard', replaces: [`grid_owner_data_requests:${ID}`] }])
+    for (const text of ['Inläsning av mätvärden', 'Inläsningen avbröts', `/admin/operations/grid-owner-requests/${ID}`]) expect(html).toContain(text)
+  })
+  it('säger vad som inte ingår', async () => {
+    expect(await page()).toContain('inkommande meddelanden som Gridex granskar')
+    signIn('super_admin', null)
+    expect(await page()).not.toContain('inkommande meddelanden som Gridex granskar')
+  })
+  it('bolagets roll frågar aldrig efter inkommande meddelanden, och ett sådant utan bolag godtas bara för superadmin', async () => {
+    const inbound = row({ source: 'ediel_inbound_cases', company_id: null, bolag: null, customer_id: null, customer_name: null, customer_number: null, kind: 'supplier_switch_confirmation', type: 'byte', status: 'pending_review', ref: B })
+    io.rpc.mockResolvedValue(answer([inbound], { atgard: 1 }))
+    expect(await page()).toContain('Ärendena kunde inte läsas')
+    expect(asked().p_sources).not.toContain('ediel_inbound_cases')
+    signIn('super_admin', null)
+    const html = await page()
+    for (const text of ['Inkommande meddelande: leverantörsbyte', 'Inget bolag kopplat', 'Granska meddelandet', `/admin/ediel/messages/${B}`]) expect(html).toContain(text)
+  })
+})
+
+describe('arkivet läses för sig', () => {
+  it('hämtar inga lösta rader på de andra flikarna, men visar antalet', async () => {
+    io.rpc.mockImplementation(async (_name, args) => args.p_filter.part === 'arkiv' ? answer([], { arkiv: 1201 }) : answer([row()], { atgard: 1 }))
+    const html = await page()
+    expect(io.rpc.mock.calls.map(([, args]) => [args.p_filter.part, args.p_limit]).sort()).toEqual([['arkiv', 0], ['oppna', 50]])
+    for (const text of ['Behöver åtgärd (1)', 'Arkiv (lösta) (1201)']) expect(html).toContain(text)
+  })
+  it('säger till när antalet lösta inte gick att räkna, och visar de öppna ändå', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    io.rpc.mockImplementation(async (_name, args) => args.p_filter.part === 'arkiv' ? { data: null, error: { message: 'nere' } } : answer([row()], { atgard: 1 }))
+    const html = await page()
+    for (const text of ['kunde inte läsas: antalet lösta ärenden', 'Begäran av mätvärden', 'Behöver åtgärd (1)']) expect(html).toContain(text)
+    expect(html).not.toContain('Arkiv (lösta) (')
+  })
+})
+
+describe('exakt kund i adressen', () => {
+  it('skickar kundens id till databasen och behåller valet i flikar och filter', async () => {
+    const html = await page({ kund: CUSTOMER })
+    expect(asked().p_customer_id).toBe(CUSTOMER)
+    for (const text of ['Visar bara Anna Prov', `flik=arkiv&amp;kund=${CUSTOMER}`, `name="kund" value="${CUSTOMER}"`]) expect(html).toContain(text)
+    await page({ kund: 'K-101' })
+    expect(io.rpc.mock.calls.at(-1)![1].p_customer_id).toBeNull()
+  })
+})
+
 describe('fel och bolagsärenden', () => {
   it('visar övriga ärenden och namnger tabellen som inte går att läsa', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -300,12 +353,12 @@ describe('mätvärdenas läge på kundkortet', () => {
 })
 
 describe('kundkortet', () => {
-  const card = async (more: object = {}) => renderToStaticMarkup(await CustomerCases({ companyId: A, customerId: CUSTOMER, customerNumber: 'A-1', actorUserId: USER, isPlatformAdmin: false, permissions: io.admin.permissions, ...more }))
+  const card = async (more: object = {}) => renderToStaticMarkup(await CustomerCases({ companyId: A, customerId: CUSTOMER, actorUserId: USER, isPlatformAdmin: false, permissions: io.admin.permissions, ...more }))
   it('visar pågående och lösta ärenden för bara den kunden', async () => {
     io.rpc.mockImplementation(async (_name, args) => answer(args.p_filter.tab === 'vantar' ? [row({ tab: 'vantar', status: 'sent' })] : [], { vantar: 21, arkiv: 0 }))
     const html = await card()
     expect(io.rpc.mock.calls.map(([, args]) => [args.p_company_id, args.p_customer_id, args.p_filter.tab])).toEqual(['atgard', 'pagar', 'vantar', 'arkiv'].map(tab => [A, CUSTOMER, tab]))
-    for (const text of ['Behöver åtgärd (0)', 'Väntar på svar (21)', 'Lösta (0)', '/admin/arenden?flik=vantar&amp;sok=A-1']) expect(html).toContain(text)
+    for (const text of ['Behöver åtgärd (0)', 'Väntar på svar (21)', 'Lösta (0)', `/admin/arenden?flik=vantar&amp;kund=${CUSTOMER}`]) expect(html).toContain(text)
   })
   it('läser inget utan behörighet och visar aldrig en annan kunds rad', async () => {
     expect(await card({ permissions: [] })).toContain('Du har inte behörighet')

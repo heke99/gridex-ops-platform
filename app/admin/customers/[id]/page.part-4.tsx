@@ -1406,7 +1406,7 @@ export async function CustomerAdminDetailPage({
       {activeTab === "cases" ? (
         <SectionAnchor id="cases" title="Ärenden" description="Det som pågår för kunden och det som är löst.">
           {canReadMetering ? <CustomerMeteringDays companyId={customerCompanyId} customerId={id} /> : null}
-          <CustomerCases companyId={customerCompanyId} customerId={id} customerNumber={customer.customer_number ?? null}
+          <CustomerCases companyId={customerCompanyId} customerId={id}
             actorUserId={access.userId} isPlatformAdmin={isPlatformAdmin} permissions={access.permissions} />
         </SectionAnchor>
       ) : null}

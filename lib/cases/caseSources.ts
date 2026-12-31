@@ -1,6 +1,8 @@
 import 'server-only'
 import { getAdminPageRequirement, hasPermissionRequirement, type AdminPageKey } from '@/lib/admin/accessModel'
+import { customerBlockerCases } from './blockerCases'
 import { processDecisionCases, supplyEndCases } from './builtInCaseSources'
+import { meteringImportCases } from './meteringImportCases'
 import { meteringMailCases } from './meteringMailCases'
 import type { CaseActor, CaseTab, CaseType } from './caseTypes'
 
@@ -17,6 +19,8 @@ export type CaseSourceScope = {
 export type CaseSourceRow = {
   id: string
   type: CaseType
+  /** Källans egen typ. Visas bara för superadmin. */
+  kind?: string | null
   customerId: string | null
   companyId: string
   gridOwnerId: string | null
@@ -62,4 +66,7 @@ export const CASE_SOURCES: CaseSource[] = [
   { key: 'processbeslut', label: 'svar på uppgiftsbegäran', allowed: scope => readsInfoRequests(scope) && (scope.isPlatformAdmin || scope.permissions.includes('communication.read')), read: processDecisionCases },
   { key: 'slutfaktura', label: 'kontroll av slutfakturor', allowed: mayOpen('operations.tasks'), read: supplyEndCases },
   { key: 'matvarden_mejl', label: 'mätvärden via mejl', allowed: scope => scope.isPlatformAdmin || hasPermissionRequirement([...scope.permissions], { anyOf: ['metering.read', 'metering.write'] }), read: meteringMailCases },
+  { key: 'matvarden_inlasning', label: 'inläsning av mätvärden', allowed: scope => scope.isPlatformAdmin || hasPermissionRequirement([...scope.permissions], { anyOf: ['metering.read', 'switching.read', 'billing_underlay.read'] }), read: meteringImportCases },
+  // Samma nyckel som tabellen, så att databasens kvitto på vem som löste ärendet hittas.
+  { key: 'customer_blockers', label: 'saknade uppgifter', allowed: mayOpen('operations.tasks'), read: customerBlockerCases },
 ]

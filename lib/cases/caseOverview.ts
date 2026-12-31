@@ -16,14 +16,14 @@ import { CASE_TABS, isCaseTab, isCaseType, type CaseActor, type CaseFilter, type
 export const CASES_PER_PAGE = 50
 const SOURCE_LABELS: Record<string, string> = {
   customer_operation_tasks: 'uppgifter', customer_info_requests: 'uppgiftsbegäran', grid_owner_data_requests: 'begäran till nätägare',
-  grid_owner_information_requests: 'anläggningsuppgifter', supplier_switch_requests: 'leverantörsbyten', customer_blockers: 'saknade uppgifter',
+  grid_owner_information_requests: 'anläggningsuppgifter', supplier_switch_requests: 'leverantörsbyten', ediel_inbound_cases: 'inkommande meddelanden',
   customer_operation_events: 'händelser', customer_operation_jobs: 'automatiska steg', outbound_requests: 'utskick', customer_cases: 'kundärenden',
 }
 const QUEUE_SOURCES = ['customer_operation_tasks', 'grid_owner_data_requests', 'grid_owner_information_requests',
-  'supplier_switch_requests', 'customer_blockers', 'customer_operation_events', 'customer_operation_jobs', 'outbound_requests']
+  'supplier_switch_requests', 'customer_operation_events', 'customer_operation_jobs', 'outbound_requests']
 
 type Row = {
-  source: string; id: string; company_id: string; bolag: string | null; customer_id: string | null; customer_name: string | null; customer_number: string | null
+  source: string; id: string; company_id: string | null; bolag: string | null; customer_id: string | null; customer_name: string | null; customer_number: string | null; customer_status?: string | null; ref?: string | null
   type: string; tab: string; kind: string | null; party: string | null; title: string | null; status: string | null; grid_owner_id: string | null
   updated_at: string | null; due_at: string | null; resolved_at: string | null; resolved_by: string | null; last_editor: string | null
   recorded: boolean; message: string | null; extra: (CaseSourceRow & { sourceKey: string }) | null
@@ -36,26 +36,27 @@ type Reader = Pick<CaseSourceScope, 'isPlatformAdmin'> & { permissions: string[]
 export function readableCaseSources(reader: Reader): string[] {
   const may = (key: 'operations.tasks' | 'support.cases' | 'customer.info_requests') => reader.isPlatformAdmin || hasPermissionRequirement(reader.permissions, getAdminPageRequirement(key))
   return [...(may('operations.tasks') ? QUEUE_SOURCES : []), ...(may('customer.info_requests') ? ['customer_info_requests'] : []),
-    ...(may('support.cases') ? ['customer_cases'] : [])]
+    ...(may('support.cases') ? ['customer_cases'] : []), ...(reader.isPlatformAdmin ? ['ediel_inbound_cases'] : [])]
 }
 
 function answerOf(data: unknown, scope: CaseSourceScope): Answer {
   const answer = data as Answer | null
   if (!answer || !Array.isArray(answer.rows) || !Array.isArray(answer.gridOwners)
     || CASE_TABS.some(tab => !Number.isSafeInteger(answer.counts?.[tab.id]))
-    || answer.rows.some(row => !isCaseTab(row.tab) || !isCaseType(row.type) || typeof row.company_id !== 'string'
+    || answer.rows.some(row => !isCaseTab(row.tab) || !isCaseType(row.type) || (typeof row.company_id !== 'string' && !(scope.isPlatformAdmin && row.source === 'ediel_inbound_cases'))
       || (scope.companyId !== null && row.company_id !== scope.companyId)
       || (scope.customerId !== null && row.customer_id !== scope.customerId))) throw new InvalidReadModelResponseError()
   return answer
 }
 
 /** Länken till ärendet, eller till kundkortet när läsaren inte får öppna ärendets egen sida. */
-export function caseHref(row: Pick<Row, 'source' | 'id' | 'customer_id' | 'kind' | 'extra'>, reader: Reader): string | null {
+export function caseHref(row: Pick<Row, 'source' | 'id' | 'customer_id' | 'kind' | 'extra' | 'ref'>, reader: Reader): string | null {
   const id = encodeURIComponent(row.id)
   const own = row.extra ? row.extra.href
     : row.source === 'customer_operation_tasks' ? `/admin/operations/tasks?taskId=${id}`
     : row.source === 'grid_owner_data_requests' ? `/admin/operations/grid-owner-requests/${id}`
     : row.source === 'supplier_switch_requests' ? `/admin/operations/switches/${id}`
+    : row.source === 'ediel_inbound_cases' ? row.ref ? `/admin/ediel/messages/${encodeURIComponent(row.ref)}` : null
     : row.source === 'outbound_requests' ? `/admin/outbound?requestId=${id}`
     : row.source === 'customer_cases' && row.kind === 'support'
       ? reader.isPlatformAdmin ? row.customer_id && `/admin/customer-cases?customer=${row.customer_id}` : `/admin/customer-cases/${id}`
@@ -74,11 +75,14 @@ async function resolverNames(rows: Row[], isPlatformAdmin: boolean): Promise<(ro
   const ids = [...new Set(rows.flatMap(row => [row.resolved_by, row.last_editor].filter((id): id is string => Boolean(id))))]
   if (ids.length === 0) return () => ''
   // Superadmin ser alla namn. För bolagets personal läses medlemmarna i radernas bolag, som alltid är läsarens eget.
-  const companies = isPlatformAdmin ? [] : [...new Set(rows.map(row => row.company_id))]
+  const companies = isPlatformAdmin ? [] : [...new Set(rows.flatMap(row => row.company_id ?? []))]
+  // Kontot har inget bolag. Något av radernas bolag behövs bara för att öppna läsningen.
+  const anyCompany = rows.find(row => row.company_id)?.company_id
+  if (!anyCompany) return () => 'Gridex'
   const [profiles, members] = await Promise.all([
-    // Kontot har inget bolag. Vem som får se namnet avgörs av medlemskapet nedan.
+    // Vem som får se namnet avgörs av medlemskapet nedan.
     readByIds<{ id: string; full_name: string | null; email: string | null }>(ids, (chunk, from, to) =>
-      tenantDb(rows[0].company_id).unscoped().from('user_profiles').select('id,full_name,email').in('id', chunk).order('id').range(from, to)),
+      tenantDb(anyCompany).unscoped().from('user_profiles').select('id,full_name,email').in('id', chunk).order('id').range(from, to)),
     Promise.all(companies.map(companyId => readByIds<{ id: string; company_id: string; user_id: string }>(ids, (chunk, from, to) =>
       tenantSelect(companyId, 'company_memberships', 'id,company_id,user_id').in('user_id', chunk).order('id').range(from, to)))).then(lists => lists.flat()),
   ])
@@ -111,6 +115,7 @@ function item(row: Row, reader: Reader, owners: Map<string, string>, refusals: M
   return {
     key: `${row.source}:${row.id}`, tab: facts.tab, type: facts.type, title: caseTitle(facts),
     companyId: row.company_id, companyName: row.bolag, customerId: row.customer_id, customerName: row.customer_name, customerNumber: row.customer_number,
+    customerArchived: facts.tab !== 'arkiv' && row.customer_status === 'archived',
     gridOwnerName: (row.grid_owner_id && owners.get(row.grid_owner_id)) || row.extra?.gridOwnerName || null, status: (row.extra && plainText(row.extra.status)) ?? caseStatus({ ...facts, status: row.extra ? null : row.status }), step: next.step, who: next.who,
     reason: row.extra ? facts.tab === 'atgard' ? plainText(row.extra.detail as string | null) : null : refusals.get(row.id) ?? caseReason(facts),
     dueAt: facts.tab === 'arkiv' ? null : row.due_at, updatedAt: row.updated_at, resolvedAt: row.resolved_at,
@@ -140,6 +145,8 @@ export async function readExtraCases(scope: CaseSourceScope): Promise<{ rows: Ar
 /** Anropas först när sidan har kontrollerat behörigheten och bestämt bolaget. Databasen prövar bolagsgränsen en gång till. */
 export async function readCaseOverview(input: {
   scope: CaseSourceScope; filter: CaseFilter; page: number; perPage?: number; extra?: ExtraRows
+  /** Räkna bara den egna fliken. Kundkortet läser alla flikar var för sig. */
+  ownCount?: boolean
 }): Promise<CaseList> {
   const { scope, filter } = input
   const reader = { isPlatformAdmin: scope.isPlatformAdmin, permissions: [...scope.permissions] }
@@ -149,10 +156,15 @@ export async function readCaseOverview(input: {
     createSupabaseServerClient(), input.extra ?? readExtraCases(scope), search ? protectedCustomerIds(scope.companyId) : new Set<string>(),
   ])
   const rpc = supabase.rpc.bind(supabase) as unknown as Rpc
-  const ask = async (page: number, sources: string[], extras: unknown[], limit: number) => {
+  // Det lösta läses bara i arkivet. På de andra flikarna räknas det för sig, utan rader.
+  const own = filter.tab === 'arkiv' ? 'arkiv' : 'oppna', other = own === 'arkiv' ? 'oppna' : 'arkiv'
+  // Av den andra delens rader från källorna skickas bara vilka rader i arbetskön de ersätter.
+  const extrasFor = (part: string) => extra.rows.flatMap(row => (row.tab === 'arkiv') === (part === 'arkiv') ? [row]
+    : row.replaces?.length ? [{ source: row.source, id: row.id, companyId: row.companyId, customerId: row.customerId, tab: row.tab, replaces: row.replaces }] : [])
+  const ask = async (page: number, sources: string[], extras: unknown[], limit: number, part = own) => {
     const { data, error } = await rpc('gridex_case_overview_v1', {
       p_company_id: scope.companyId, p_customer_id: scope.customerId, p_sources: sources,
-      p_filter: { tab: filter.tab, type: filter.type, search, gridOwnerId: filter.gridOwnerId, from: filter.from, to: filter.to, protectedIds: [...hidden] },
+      p_filter: { part, tab: filter.tab, type: filter.type, search, gridOwnerId: filter.gridOwnerId, from: filter.from, to: filter.to, protectedIds: [...hidden] },
       p_extra: extras, p_limit: limit, p_offset: (page - 1) * perPage,
     })
     if (error) throw error
@@ -160,9 +172,12 @@ export async function readCaseOverview(input: {
   }
   let sources = readableCaseSources(reader)
   const missing = [...extra.missing]
-  const read = (page: number) => ask(page, sources, extra.rows, perPage)
+  const names = { definitionVersion: 'case_overview_v1', errorCode: 'CASE_NAMES_UNAVAILABLE' }
+  const countOther = () => input.ownCount ? null : readResult(() => ask(1, sources, extrasFor(other), 0, other), names)
+  const read = (page: number) => ask(page, sources, extrasFor(own), perPage)
   let page = Math.max(1, input.page)
-  const first = await readResult(() => read(page), { definitionVersion: 'case_overview_v1', errorCode: 'CASE_OVERVIEW_UNAVAILABLE' })
+  const [first, firstCount] = await Promise.all([readResult(() => read(page), { definitionVersion: 'case_overview_v1', errorCode: 'CASE_OVERVIEW_UNAVAILABLE' }), countOther()])
+  let counted = firstCount
   let answer: Answer
   if (first.kind === 'ready') answer = first.data
   else {
@@ -173,13 +188,16 @@ export async function readCaseOverview(input: {
     if (!checks.some(check => check.ok)) throw new Error('case_overview_unavailable')
     sources = checks.filter(check => check.ok).map(check => check.source)
     missing.push(...checks.filter(check => !check.ok).map(check => SOURCE_LABELS[check.source]))
-    answer = await read(page)
+    ;[answer, counted] = await Promise.all([read(page), countOther()])
   }
   const pages = Math.max(1, Math.ceil(answer.counts[filter.tab] / perPage))
   if (page > pages) { page = pages; answer = await read(page) }
-  const names = { definitionVersion: 'case_overview_v1', errorCode: 'CASE_NAMES_UNAVAILABLE' }
+  if (counted && counted.kind !== 'ready') missing.push(own === 'arkiv' ? 'antalet öppna ärenden' : 'antalet lösta ärenden')
+  const counts = counted?.kind === 'ready' ? Object.fromEntries(CASE_TABS.map(({ id }) => [id, ((id === 'arkiv') === (own === 'arkiv') ? answer : counted.data).counts[id]])) as Record<CaseTab, number>
+    : { ...answer.counts, ...(counted ? Object.fromEntries(CASE_TABS.flatMap(({ id }) => (id === 'arkiv') === (own === 'arkiv') ? [] : [[id, null]])) : {}) }
+  const ownerIds = [...new Set([...answer.gridOwners, ...(counted?.kind === 'ready' ? counted.data.gridOwners : [])])]
   const [people, ownerNames, refused] = await Promise.all([
-    readResult(() => resolverNames(answer.rows, scope.isPlatformAdmin), names), readResult(() => gridOwnerNames(answer.gridOwners, scope.companyId ?? answer.companyId ?? undefined), names),
+    readResult(() => resolverNames(answer.rows, scope.isPlatformAdmin), names), readResult(() => gridOwnerNames(ownerIds, scope.companyId ?? answer.companyId ?? undefined), names),
     readResult(() => readSwitchRefusals(supabase, answer.rows.filter(row => row.source === 'supplier_switch_requests' && row.tab === 'atgard' && isRefused(row))), names),
   ])
   if (people.kind !== 'ready') missing.push('namn på handläggare')
@@ -188,7 +206,7 @@ export async function readCaseOverview(input: {
   const nameOf = people.kind === 'ready' ? people.data : () => 'namnet kunde inte läsas'
   const owners = ownerNames.kind === 'ready' ? ownerNames.data : new Map<string, string>()
   return {
-    items: answer.rows.map(row => item(row, reader, owners, refused.kind === 'ready' ? refused.data : new Map(), nameOf)), counts: answer.counts, page, pages,
+    items: answer.rows.map(row => item(row, reader, owners, refused.kind === 'ready' ? refused.data : new Map(), nameOf)), counts, page, pages,
     gridOwners: [...owners].map(([id, name]) => ({ id, name })).sort((left, right) => left.name.localeCompare(right.name, 'sv')), missing,
   }
 }

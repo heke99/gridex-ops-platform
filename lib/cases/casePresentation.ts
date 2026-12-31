@@ -16,20 +16,28 @@ export type CaseRowFacts = {
   message?: string | null
 }
 
+// Ord och koder som plainStaffText inte tar: engelska systemord, meddelandedelar och id. "Ediel-id" och "Edielportalen" är vanliga ord i branschen.
+const SYSTEM_WORDS = /(?<![\p{L}\p{N}])(?:in-?bound|ack|api|webhooks?|mscons|nad|unh|unt|erc|ftx|rff|cta|https?|url|xml|csv|sql|cron|jobb-?id|korrelation|correlation|källkoppling\p{L}*|källbund\p{L}*|domän-?process\p{L}*|masterdata\p{L}*|consumption|supplier-switch|match(?:ing|ed|as|ning)\p{L}*|parsa\p{L}*|payloads?|retry|timeout|null|undefined|ediel(?!-id\b)[-\p{L}]*(?<!edielportalen))(?![\p{L}\p{N}])/iu
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-/i
+// En förkortning i versaler mitt i vanlig text är nästan alltid en kod. Ett helt fritextsvar i versaler släpps igenom.
+const CAPITALS = /(?<![\p{L}\p{N}])(?!(?:GDPR|SFS|MWH|KWH|SEK|EAN|PDF|BRF|AB|HB|KB|ID)(?![\p{L}\p{N}]))[A-ZÅÄÖ]{3,}(?![\p{L}\p{N}])/u
 const TECHNICAL = /\b(?:[ZESU]\d{2}[A-Z]{0,2}|UL?\d|PRODAT|UTILTS|APERAK|CONTRL|EDIFACT|SMTP|tenant\w*|outbox|payload|route\w*)\b|[a-z0-9]+_[a-z0-9_]+/i
 
 /** Text som personalen får se. Koder skrivs om till vanliga ord. Går det inte ersätts hela texten. */
 export function plainText(value: string | null | undefined): string | null {
   const text = plainStaffText(value?.replace(/\bswitchen\b/gi, 'bytet'), '')
-  return text && !TECHNICAL.test(text) ? text : null
+  if (!text || TECHNICAL.test(text) || SYSTEM_WORDS.test(text) || UUID.test(text)) return null
+  return CAPITALS.test(text) && /[a-zåäö]/.test(text) ? null : text
 }
 
+const REFUSED_STATUS = new Set(['negative_aperak', 'negative_aperak_received', 'grid_owner_rejected_request', 'z02_rejected'])
+const GRID_OWNER_SOURCES = new Set(['supplier_switch_requests', 'grid_owner_data_requests', 'grid_owner_information_requests', 'outbound_requests'])
 const REFUSED = /^(?:CONTRL|APERAK|UTILTS[_-]ERR) avvisade /
 /** Nätägaren sade nej. Ett byte får läget av svaret, en begäran av den sparade orsaken. */
-export const isRefused = (row: Pick<CaseRowFacts, 'source' | 'status' | 'message'>) =>
-  (row.source === 'supplier_switch_requests' && row.status === 'rejected')
+export const isRefused = (row: Pick<CaseRowFacts, 'source' | 'status' | 'message' | 'party'>) =>
+  (row.status === 'rejected' && (GRID_OWNER_SOURCES.has(row.source) || row.party === 'grid_owner'))
   || (['supplier_switch_requests', 'grid_owner_data_requests'].includes(row.source) && row.status === 'failed' && REFUSED.test(row.message ?? ''))
-  || row.status === 'negative_aperak'
+  || REFUSED_STATUS.has(row.status ?? '')
 
 /** Skälet i klartext. Att svaret var ett nej står redan i läget och upprepas inte. */
 export function caseReason(row: CaseRowFacts): string | null {
@@ -47,6 +55,10 @@ const TYPE_TITLES: Record<CaseType, string> = {
   ovrigt: 'Uppgift att följa upp',
 }
 
+const INBOUND_TITLES: Record<CaseType, string> = {
+  matvarden: 'mätvärden', byte: 'leverantörsbyte', anger: 'ånger', anlaggning: 'uppgifter om anläggning', faktura: 'faktura', kundkontakt: 'fråga från kund', ovrigt: 'övrigt',
+}
+
 const KIND_TITLES: Record<string, string> = {
   billing_underlay: 'Begäran av fakturaunderlag',
   customer_masterdata: 'Begäran av kund- och anläggningsuppgifter',
@@ -58,7 +70,8 @@ const KIND_TITLES: Record<string, string> = {
 }
 
 export function caseTitle(row: CaseRowFacts): string {
-  if (row.source === 'outbound_requests') return `${TYPE_TITLES[row.type]}: utskicket kom inte iväg`
+  if (row.source === 'outbound_requests') return `${TYPE_TITLES[row.type]}: ${row.status === 'rejected' ? 'utskicket nekades' : 'utskicket kom inte iväg'}`
+  if (row.source === 'ediel_inbound_cases') return row.type === 'ovrigt' ? 'Inkommande meddelande' : `Inkommande meddelande: ${INBOUND_TITLES[row.type]}`
   const kind = row.kind ?? ''
   return plainText(row.title)
     ?? (Object.hasOwn(KIND_TITLES, kind) ? KIND_TITLES[kind] : null)
@@ -71,10 +84,11 @@ const STATUS: Record<string, string> = {
   done: 'Klar', answered: 'Svar har kommit', replaced: 'Ersatt av ett nytt byte', dismissed: 'Avskriven',
   cancelled_before_start: 'Avbrutet före start', manual_followup_required: 'Behöver följas upp',
   cancellation_requested: 'Avbryts', cancellation_sent: 'Väntar på svar om avbrott', partially_received: 'En del uppgifter har kommit',
+  rejected: 'Nekad', approved: 'Godkänt, behandlas', applied: 'Behandlat', timeout: 'Inget svar i tid',
   waiting_attention: 'Behöver åtgärd', process_waiting: 'Väntar på svar',
 }
 
-export function caseStatus(row: Pick<CaseRowFacts, 'source' | 'status' | 'tab' | 'message'>): string {
+export function caseStatus(row: Pick<CaseRowFacts, 'source' | 'status' | 'tab' | 'message' | 'party'>): string {
   const status = row.status ?? ''
   if (isRefused(row)) return 'Nätägaren nekade'
   if (Object.hasOwn(STATUS, status)) return STATUS[status]
@@ -153,6 +167,7 @@ function actionStep(row: CaseRowFacts): string {
   if (isRefused(row)) return REFUSED_STEPS[row.type] ?? 'Rätta uppgiften och skicka igen.'
   // Handläggaren har själv skrivit nästa åtgärd på kundärendet.
   if (row.source === 'customer_cases' && plainText(row.message)) return plainText(row.message)!
+  if (row.source === 'ediel_inbound_cases') return status === 'pending_review' ? 'Granska meddelandet och godkänn eller avfärda det.' : 'Se vad som gick fel och behandla meddelandet igen.'
   const kind = own(KIND_STEPS, row.kind)
   if (row.source === 'customer_operation_tasks' && kind) return kind
   if (row.source === 'supplier_switch_requests' && own(SWITCH_STEPS, status)) return own(SWITCH_STEPS, status)!
