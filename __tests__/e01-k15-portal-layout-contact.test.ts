@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({ context: null as Record<string, unknown> | null }))
-vi.mock('@/lib/customer-portal/db', () => ({ getCustomerPortalContext: async () => io.context }))
+vi.mock('@/lib/customer-portal/db', () => ({ listPortalCompanyChoices: async () => [], getCustomerPortalContext: async () => io.context }))
 vi.mock('@/lib/auth/logoutAction', () => ({ logoutAction: vi.fn(), portalLogoutAction: vi.fn() }))
 vi.mock('@/app/portal/supportContact', () => ({
   PortalSupportContact: ({ href, children }: { href: string | null; children: React.ReactNode }) =>

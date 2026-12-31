@@ -517,36 +517,26 @@ export async function listWebsiteApplicationsForCustomer(
   companyId: string,
   customerId: string,
 ): QueryResult<WebsiteApplicationAdminRow> {
-  const external = await supabaseService
-    .from("external_contract_intakes")
-    .select("*,companies(name)")
-    .eq("company_id", companyId)
-    .eq("created_customer_id", customerId)
-    .order("created_at", { ascending: false })
-    .limit(10);
-
-  const legacy = await supabaseService
-    .from("website_customer_applications")
-    .select("*,integration_api_clients!website_customer_applications_company_api_client_fkey(name,key_prefix)")
-    .eq("company_id", companyId)
-    .eq("customer_id", customerId)
-    .order("created_at", { ascending: false })
-    .limit(10);
-
+  // OPS-121: en webbansökan och dess spegelpost är samma ärende. Läs bara id här och låt den
+  // ordinarie arbetsvyn avgöra vilka ärenden som finns och vilket läge de har. Varje ansökan har
+  // högst en spegel, så 20 externa poster räcker för tio skilda ärenden.
+  const [external, website] = await Promise.all([
+    supabaseService.from("external_contract_intakes").select("id")
+      .eq("company_id", companyId).eq("created_customer_id", customerId)
+      .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(20),
+    supabaseService.from("website_customer_applications").select("id")
+      .eq("company_id", companyId).eq("customer_id", customerId)
+      .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(10),
+  ]);
   if (external.error && !missingSchema(external.error)) throw external.error;
-  if (legacy.error && !missingSchema(legacy.error)) throw legacy.error;
-
-  const externalRows = external.error
-    ? []
-    : await resolveExternalIntakeReferences(((external.data ?? []) as Array<Record<string, unknown>>).map(mapExternalContractIntakeRow));
-  const legacyRows = legacy.error
-    ? []
-    : ((legacy.data ?? []) as Array<Record<string, unknown>>).map(
-        mapWebsiteCustomerApplicationRow,
-      );
-  return [...legacyRows, ...externalRows]
-    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
-    .slice(0, 10);
+  if (website.error && !missingSchema(website.error)) throw website.error;
+  const ids = [...new Set([...(external.data ?? []), ...(website.data ?? [])].map((row) => String(row.id)))];
+  if (!ids.length) return [];
+  const { data, error } = await supabaseService.from("gridex_website_application_work_items_v")
+    .select(WORK_ITEM_FIELDS).eq("company_id", companyId).in("application_id", ids)
+    .order("created_at", { ascending: false }).order("application_id", { ascending: false }).limit(10);
+  if (error) throw error;
+  return hydrateApplicationWorkRows((data ?? []) as WebsiteApplicationWorkRow[], companyId);
 }
 
 export async function getWebsiteApplicationAdminRow(

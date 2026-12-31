@@ -58,6 +58,9 @@ function meteringDateBound(params: URLSearchParams, field: 'from' | 'to') {
   return { value, microseconds, localDate: null }
 }
 
+// Upper bound of pages read in one request while every row is outside the customer's deliveries.
+const EMPTY_PAGE_SCAN_LIMIT = 20
+
 // API-172: the stored series direction (normalized_metering_values_direction_check).
 const METERING_DIRECTIONS = ['consumption', 'production', 'net_consumption', 'net_production'] as const
 
@@ -109,73 +112,86 @@ async function profiledGET(request: NextRequest) {
       resource,
     })
 
-    let query = supabaseService
-      .from('normalized_metering_values')
-      .select('id,company_id,customer_id,customer_site_id,site_id,metering_point_id,facility_id,price_area,period_start,period_end,resolution,quantity_kwh,quality_status,source_type,status,direction,created_at')
-      .eq('company_id', context.client.company_id)
-      .eq('customer_id', context.identity.customer_id)
-      .eq('revision_status', 'current')
-      // period_start is NOT NULL: the default DESC order matches the keyset indexes.
-      .order('period_start', { ascending: false })
-      .order('id', { ascending: false })
-      .limit(limit + 1)
-
-    if (from) query = query.gte('period_start', from.value)
-    if (to) query = query.lte('period_end', to.value)
-    if (normalizedFacilityId) query = query.eq('facility_id', normalizedFacilityId)
-    if (direction) query = query.eq('direction', direction)
     // Values are stored under the point's owner; the customer sees only its own deliveries.
     // The windows bound the query first, so the page is spent on the customer's own candidates.
     const scope = { companyId: context.client.company_id, customerId: context.identity.customer_id }
     const windows = await readCustomerSupplyWindows(scope)
     const bounds = supplyWindowBounds(windows)
-    if (bounds) {
+    const readPage = async (after: { orderValue: string; id: string } | null) => {
+      if (!bounds) return []
+      let query = supabaseService
+        .from('normalized_metering_values')
+        .select('id,company_id,customer_id,customer_site_id,site_id,metering_point_id,facility_id,price_area,period_start,period_end,resolution,quantity_kwh,quality_status,source_type,status,direction,created_at')
+        .eq('company_id', context.client.company_id)
+        .eq('customer_id', context.identity.customer_id)
+        .eq('revision_status', 'current')
+        // period_start is NOT NULL: the default DESC order matches the keyset indexes.
+        .order('period_start', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(limit + 1)
+
+      if (from) query = query.gte('period_start', from.value)
+      if (to) query = query.lte('period_end', to.value)
+      if (normalizedFacilityId) query = query.eq('facility_id', normalizedFacilityId)
+      if (direction) query = query.eq('direction', direction)
       query = query.gte('period_start', bounds.from)
       if (bounds.to) query = query.lt('period_start', bounds.to)
-    }
-    if (cursor) {
-      // The redundant upper bound lets Postgres start the index range at the cursor.
-      query = query.lte('period_start', cursor.orderValue).or(`period_start.lt.${cursor.orderValue},and(period_start.eq.${cursor.orderValue},id.lt.${cursor.id})`)
-    }
-
-    const { data, error } = bounds ? await query : { data: [], error: null }
-    if (error) {
-      if (isMissingSchemaError(error)) {
-        throw new PlatformSchemaNotReadyError('Canonical metering pagination is unavailable.', portalQueryErrorMetadata(error))
+      if (after) {
+        // The redundant upper bound lets Postgres start the index range at the cursor.
+        query = query.lte('period_start', after.orderValue).or(`period_start.lt.${after.orderValue},and(period_start.eq.${after.orderValue},id.lt.${after.id})`)
       }
-      throw error
+      const { data, error } = await query
+      if (error) {
+        if (isMissingSchemaError(error)) {
+          throw new PlatformSchemaNotReadyError('Canonical metering pagination is unavailable.', portalQueryErrorMetadata(error))
+        }
+        throw error
+      }
+      return (data ?? []) as unknown as Array<Record<string, unknown>>
     }
 
-    const page = buildPortalDatabasePage((data ?? []) as unknown as Array<Record<string, unknown>>, {
-      limit,
-      companyId: context.client.company_id,
-      customerId: context.identity.customer_id,
-      resource,
-      orderColumn: 'period_start',
-    })
-    // The cursor stays on the scanned page, even when every row on it is outside supply.
-    const items = page.items.filter(row => meterValueWithinSupply(scope, row, windows))
-    await logCustomerPortalSuccess({
-      request,
-      client: context.client,
-      startedAt: context.startedAt,
-      resultCount: items.length,
-      metadata: {
-        source_table: 'normalized_metering_values',
-        fetched_count: data?.length ?? 0,
-        external_customer_id: context.identity.external_customer_id,
-        customer_id: context.identity.customer_id,
-        from: from?.value ?? null,
-        to: to?.value ?? null,
-        facility_id: normalizedFacilityId,
-        direction,
-      },
-    })
+    let after: { orderValue: string; id: string } | null = cursor
+    let fetchedCount = 0
+    // OPS-113: a page without any value of the customer's own is not returned while more rows
+    // remain. The scan is bounded; the cursor always stays on the last scanned page.
+    for (let scanned = 1; ; scanned += 1) {
+      const rows = await readPage(after)
+      fetchedCount += rows.length
+      const page = buildPortalDatabasePage(rows, {
+        limit,
+        companyId: context.client.company_id,
+        customerId: context.identity.customer_id,
+        resource,
+        orderColumn: 'period_start',
+      })
+      const items = page.items.filter(row => meterValueWithinSupply(scope, row, windows))
+      const last = page.items.at(-1)
+      if (!items.length && page.page.has_more && last && scanned < EMPTY_PAGE_SCAN_LIMIT) {
+        after = { orderValue: String(last.period_start), id: String(last.id) }
+        continue
+      }
+      await logCustomerPortalSuccess({
+        request,
+        client: context.client,
+        startedAt: context.startedAt,
+        resultCount: items.length,
+        metadata: {
+          source_table: 'normalized_metering_values',
+          fetched_count: fetchedCount,
+          external_customer_id: context.identity.external_customer_id,
+          customer_id: context.identity.customer_id,
+          from: from?.value ?? null,
+          to: to?.value ?? null,
+          facility_id: normalizedFacilityId,
+          direction,
+        },
+      })
 
-    return customerPortalJson({
-      data: items.map((row) => publicPortalMeteringValue(context.client.company_id, row)),
-      page: { ...page.page, returned: items.length },
-    })
+      return customerPortalJson({
+        data: items.map((row) => publicPortalMeteringValue(context.client.company_id, row)),
+        page: { ...page.page, returned: items.length },
+      })
+    }
   } catch (error) {
     // A foreign or re-scoped cursor is a client error, as on the documents and events lists.
     const mapped = error instanceof PortalCursorError

@@ -670,16 +670,37 @@ async function storeManualOutcome(input: {
   throw new Error(failure)
 }
 
+// OPS-047: så många gånger får urvalet göras om när bara stoppade bolag låg först i kön.
+const MAX_STOPPED_COMPANY_ROUNDS = 20
+
 export async function processManualEmailOutbox(input?: {
   companyId?: string | null
   limit?: number
 }): Promise<ProcessManualEmailOutboxResult> {
   await assertPlatformSchemaReady()
+  await recoverStaleManualSendingRows(clean(input?.companyId))
+  const stopped = new Set<string>()
+  let total: ProcessManualEmailOutboxResult | null = null
+  for (let round = 0; round < MAX_STOPPED_COMPANY_ROUNDS; round += 1) {
+    const known = stopped.size
+    const { result, full } = await processManualBatch(input, stopped)
+    total = total ? {
+      scanned: total.scanned + result.scanned, claimed: total.claimed + result.claimed, sent: total.sent + result.sent,
+      failed: total.failed + result.failed, deliveryUncertain: total.deliveryUncertain + result.deliveryUncertain,
+      skipped: total.skipped + result.skipped, errors: [...total.errors, ...result.errors],
+    } : result
+    // Inget skickades och urvalet var fullt av stoppade bolag. Raderna ligger kvar orörda; nästa bolag får sin tur.
+    if (!full || result.claimed > 0 || result.failed > 0 || stopped.size === known) break
+  }
+  return total!
+}
+
+async function processManualBatch(input: { companyId?: string | null; limit?: number } | undefined, stopped: Set<string>):
+  Promise<{ result: ProcessManualEmailOutboxResult; full: boolean }> {
   const companyFilter = clean(input?.companyId)
   const limit = Math.min(Math.max(Number(input?.limit ?? 25) || 25, 1), 100)
   const result: ProcessManualEmailOutboxResult = { scanned: 0, claimed: 0, sent: 0, failed: 0, deliveryUncertain: 0, skipped: 0, errors: [] }
   const workerId = `manual-email:${randomUUID()}`
-  await recoverStaleManualSendingRows(companyFilter)
 
   // 25.31: urvalet hämtar inte brev och bilagor. Tio gånger fler rader läses än de som skickas, för rättvisan
   // mellan bolagen, och bilagorna gjorde det till tiotals megabyte. Hela raden kommer med låset nedan.
@@ -692,11 +713,13 @@ export async function processManualEmailOutbox(input?: {
     .order('queued_at', { ascending: true })
     .limit(companyFilter ? limit : Math.min(limit * 10, 1000))
   if (companyFilter) query = query.eq('company_id', companyFilter)
+  else if (stopped.size) query = query.not('company_id', 'in', `(${[...stopped].join(',')})`)
   const { data, error } = await query
   if (error) throw error
   const rows = companyFilter ? (data ?? []) as JsonRecord[] : fairRows((data ?? []) as JsonRecord[], limit)
+  const full = !companyFilter && (data ?? []).length >= Math.min(limit * 10, 1000)
   result.scanned = rows.length
-  if (!rows.length) return result
+  if (!rows.length) return { result, full }
   const provider = getEmailProvider()
   const environment = resolveManualMailboxEnvironment()
 
@@ -725,11 +748,13 @@ export async function processManualEmailOutbox(input?: {
       if (!claimDecision.allowed) {
         result.skipped += 1
         result.errors.push(`claim ${id}: ${claimDecision.reason_code}`)
+        stopped.add(companyId)
         continue
       }
     } catch (decisionError) {
       result.skipped += 1
       result.errors.push(`claim ${id}: ${errorMessage(decisionError)}`)
+      stopped.add(companyId)
       continue
     }
 
@@ -740,6 +765,8 @@ export async function processManualEmailOutbox(input?: {
       .eq('id', id)
       .eq('status', 'queued')
       .eq('external_delivery', true)
+      // OPS-046: another worker can have failed and rescheduled the row since the selection.
+      .lte('next_attempt_at', new Date().toISOString())
     // A changed route must not get past the environment check above.
     const mode = recipientResolution.resolution_mode
     reservationQuery = mode == null ? reservationQuery.is('recipient_resolution->>resolution_mode', null)
@@ -1173,5 +1200,5 @@ export async function processManualEmailOutbox(input?: {
       result.errors.push(`send ${id}: ${message}`)
     }
   }
-  return result
+  return { result, full }
 }

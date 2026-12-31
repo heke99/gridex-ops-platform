@@ -34,7 +34,16 @@ vi.mock('@/lib/supabase/service', () => {
       resolve({ data: companyRows.filter(r => after === undefined || r.id > after), error: null })
     return q
   }
-  return { supabaseService: { from: (t: string) => query(t), rpc: (fn: string, args: Record<string, unknown>) => rpcMock(fn, args) } }
+  return { supabaseService: { from: (t: string) => query(t), rpc: (fn: string, args: Record<string, unknown>) => {
+    // Som klienten: svaret kan sorteras och läsas i sidor.
+    const result = Promise.resolve(rpcMock(fn, args)) as Promise<unknown> & { order: () => typeof result; range: (from: number, to: number) => Promise<unknown> }
+    result.order = () => result
+    result.range = async (from, to) => {
+      const answer = await result as { data: unknown }
+      return Array.isArray(answer.data) ? { ...answer, data: answer.data.slice(from, to + 1) } : answer
+    }
+    return result
+  } } }
 })
 
 import { GET } from '@/app/api/cron/gdpr/portal-retention/route'

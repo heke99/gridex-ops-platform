@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
-const state = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, identities: [] as Row[] }))
+const state = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, identities: [] as Row[], reads: [] as string[] }))
 const COMPANY_A = '00000000-0000-4000-8000-00000000000a'
 const COMPANY_B = '00000000-0000-4000-8000-00000000000b'
 const USER = '20000000-0000-4000-8000-000000000001'
@@ -10,6 +10,7 @@ const USER = '20000000-0000-4000-8000-000000000001'
 // The real route, schema, factor comparisons, transition guard and response projection run.
 // Only the external database transport, API-key auth and idempotency persistence are replaced.
 function builder(table: string) {
+  state.reads.push(table)
   const filters: Array<(row: Row) => boolean> = []
   let limit: number | null = null
   let written: Row | null = null
@@ -142,5 +143,15 @@ describe('portal sync requires a unique strong customer match', () => {
     expect(payload.data).toMatchObject({ status: 'linked', access_granted: true, external_customer_id: USER })
     expect(payload.data.customer_reference).toMatch(/^customer_[A-Za-z0-9_-]{32}$/)
     expect(payload.data.customer_reference).not.toBe(USER)
+  })
+
+  it('OPS-064: reads the facility once and still matches on it', async () => {
+    state.tables.customers = [customer('own', COMPANY_A, { email: 'other@example.test' })]
+    state.tables.customer_sites = [{ company_id: COMPANY_A, customer_id: 'own', facility_id: '735999000000000017' }]
+    state.reads = []
+    const response = await sync({ facility_id: '735999000000000017' })
+    expect(response.status).toBe(200)
+    expect((await response.json()).data).toMatchObject({ status: 'linked', customer_number: 'own' })
+    expect(state.reads.filter(table => table === 'customer_sites')).toHaveLength(1)
   })
 })

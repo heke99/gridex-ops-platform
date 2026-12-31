@@ -26,6 +26,18 @@ function readString(source: Record<string, unknown> | null, key: string) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+/** Bara en ren https-adress får stå i ett kundmejl. */
+function companyPortalUrl(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "https:" || url.username || url.password || url.hash) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
 function isValidHex(value: string | null) {
   return Boolean(value && /^#[0-9a-fA-F]{6}$/.test(value));
 }
@@ -57,7 +69,7 @@ export async function getTenantEmailBranding(
     supabaseService
       .from("companies")
       .select(
-        "id, name, support_email, billing_contact_email, primary_contact_email, website, branding",
+        "id, name, support_email, billing_contact_email, primary_contact_email, website, branding, customer_portal_url",
       )
       .eq("id", companyId)
       .maybeSingle(),
@@ -102,7 +114,11 @@ export async function getTenantEmailBranding(
     billingEmail,
     senderEmail,
     customerPortalName,
-    customerPortalUrl: `${getBaseAppUrl()}/login`,
+    // Bolagets egen adress till Mina sidor. Plattformens inloggning används bara när den saknas.
+    customerPortalUrl:
+      companyPortalUrl(data.customer_portal_url) ??
+      companyPortalUrl(branding.customer_portal_url) ??
+      `${getBaseAppUrl()}/login`,
     primaryColor: isValidHex(primaryColorCandidate)
       ? primaryColorCandidate!
       : "#047857",

@@ -95,6 +95,8 @@ function payloadHash(payload: unknown): string {
 const RETRYABLE_AFTER_FAILURE_OPERATIONS = new Set([
   '/api/v1/customer/move-out',
   '/api/v1/customer/support/cases',
+  // gridex_add_customer_support_message_v2 sparar meddelande och kvitto i samma transaktion.
+  '/api/v1/customer/support/cases/[reference]/messages',
   // API-43: gridex_record_website_customer_event_v1 is atomic and keyed.
   '/api/v1/events',
   '/api/v1/website/customer-events',
@@ -102,6 +104,8 @@ const RETRYABLE_AFTER_FAILURE_OPERATIONS = new Set([
   '/api/v1/customer/notifications/read',
   // API-56: the profile receipt is keyed and re-read before any write is repeated.
   '/api/v1/customer/profile-update',
+  // Kundsynken är en upsert på bolag och extern kund. Samma nyckel ger samma koppling.
+  '/api/v1/customer-portal/sync',
 ])
 
 type LegacyPortalWritePayload = {

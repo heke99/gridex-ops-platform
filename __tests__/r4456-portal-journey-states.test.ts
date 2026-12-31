@@ -8,7 +8,7 @@ import { readPortalFirstInvoicePeriod } from '@/lib/customer-portal/firstInvoice
 const io = vi.hoisted(() => ({ brandingCompany: 'a', period: {} as Record<string, unknown> }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/auth/logoutAction', () => ({ portalLogoutAction: async () => undefined }))
-vi.mock('@/lib/customer-portal/db', () => ({
+vi.mock('@/lib/customer-portal/db', () => ({ listPortalCompanyChoices: async () => [],
   getCustomerPortalContext: async () => ({
     companyId: 'a', customerIds: ['one'],
     branding: { companyId: io.brandingCompany, portalName: 'Provportal', supportEmail: 'kontakt@example.invalid' },

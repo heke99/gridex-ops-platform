@@ -193,20 +193,21 @@ async function loadCandidates(companyId: string, payload: Required<Pick<SyncPayl
     addRows(result.data as CustomerCandidate[], 20)
   }
 
+  // Anläggningen läses en gång. Samma svar används i jämförelsen efteråt.
+  const facilityMatches = payload.facility_id ? await facilityCustomerIds(companyId, payload.facility_id) : new Set<string>()
   if (payload.facility_id) {
-    const siteCustomerIds = await facilityCustomerIds(companyId, payload.facility_id)
-    if (siteCustomerIds.size > 0) {
+    if (facilityMatches.size > 0) {
       const { data, error } = await supabaseService
         .from('customers')
         .select('id,company_id,customer_number,email,personal_number,org_number,status,merged_into_customer_id')
         .eq('company_id', companyId)
-        .in('id', Array.from(siteCustomerIds))
+        .in('id', Array.from(facilityMatches))
       if (error) throw error
       addRows(data as CustomerCandidate[])
     }
   }
 
-  return candidates
+  return { candidates, facilityMatches }
 }
 
 async function upsertIdentity(input: {
@@ -380,14 +381,12 @@ async function upsertIdentity(input: {
       return customerPortalJson(responseBody, { headers: { 'Idempotency-Replayed': 'false' } })
     }
 
-    const candidates = await loadCandidates(auth.context.companyId, {
+    const { candidates, facilityMatches } = await loadCandidates(auth.context.companyId, {
       email,
       customer_number: customerNumber,
       facility_id: facilityId,
       identifier,
     })
-
-    const facilityMatches = facilityId ? await facilityCustomerIds(auth.context.companyId, facilityId) : new Set<string>()
 
     let best: { customer: CustomerCandidate; flags: Record<string, boolean>; isStrong: boolean } | null = null
     let strongMatches = 0

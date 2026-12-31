@@ -118,7 +118,28 @@ export async function loadContractConfirmationState(input: {
     .maybeSingle();
   if (error) throw error;
   const state = data?.state;
-  return state === "pending" || state === "queued" || state === "failed" ? state : null;
+  if (state === "queued") return readQueuedConfirmationOutcome(input);
+  return state === "pending" || state === "failed" ? state : null;
+}
+
+const UNDELIVERED = new Set(["failed", "dead_letter", "cancelled", "bounced", "complained"]);
+
+// PROD-104: "queued" säger bara att mejlet lades i kön. Köposten och loggen visar hur det gick.
+async function readQueuedConfirmationOutcome(input: { companyId: string; signatureRequestId: string }): Promise<ContractConfirmationState | null> {
+  const log = await supabaseService.from("communication_logs").select("id,status")
+    .eq("company_id", input.companyId).eq("event_key", "contract.confirmation_sent")
+    .eq("metadata->>signature_request_id", input.signatureRequestId)
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (log.error) throw log.error;
+  if (!log.data) return "queued";
+  const mail = await supabaseService.from("tenant_email_outbox").select("status")
+    .eq("company_id", input.companyId).eq("communication_log_id", String(log.data.id))
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (mail.error) throw mail.error;
+  const outcomes = [String(log.data.status ?? ""), String(mail.data?.status ?? "")];
+  if (outcomes.some((status) => UNDELIVERED.has(status))) return "failed";
+  // Osäker leverans är varken köad eller misslyckad: sidan säger att status saknas just nu.
+  return outcomes.includes("delivery_uncertain") ? null : "queued";
 }
 
 export async function listDueContractConfirmations(limit: number) {

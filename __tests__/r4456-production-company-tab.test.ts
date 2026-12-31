@@ -33,7 +33,7 @@ vi.mock('@/app/admin/customers/[id]/profile-actions.part-1', () => {
 // Statisk visning väntar inte på formulär som laddas vid behov.
 vi.mock('@/components/admin/customers/lazyCustomerForms', () => import('@/components/admin/customers/ProductionBalanceForms'))
 vi.mock('@/lib/auth/logoutAction', () => ({ portalLogoutAction: async () => undefined }))
-vi.mock('@/lib/customer-portal/db', () => ({ getCustomerPortalContext: async () => ({ userEmail: null, companyId: io.company, customerIds: [CUSTOMER], customers: [], branding: { portalName: 'Mina sidor', companyId: io.company, supportEmail: null } }) }))
+vi.mock('@/lib/customer-portal/db', () => ({ listPortalCompanyChoices: async () => [], getCustomerPortalContext: async () => ({ userEmail: null, companyId: io.company, customerIds: [CUSTOMER], customers: [], branding: { portalName: 'Mina sidor', companyId: io.company, supportEmail: null } }) }))
 
 import ProductionPage from '@/app/admin/billing/production/page'
 import { proposePayoutsAction, saveCompanySelfBillingAction, saveCompanyTermsAction, saveSettlementSettingsAction, sendSpecificationAction } from '@/app/admin/billing/production/actions'

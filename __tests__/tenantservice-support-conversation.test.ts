@@ -157,7 +157,7 @@ beforeEach(() => {
       }
       return { data: { case: row, reused: created.reused }, error: null }
     }
-    if (name === 'gridex_add_customer_support_message_v1') {
+    if (name === 'gridex_add_customer_support_message_v2') {
       const query = builder('customer_case_events')
       ;(query.insert as (row: Row) => unknown)({ company_id: args.p_company_id, customer_id: args.p_customer_id,
         customer_case_id: args.p_case_id, event_type: 'support_customer_message', event_status: 'info', message: args.p_message,
