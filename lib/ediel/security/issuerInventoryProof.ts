@@ -1,6 +1,7 @@
 import 'server-only'
 import { createHash, X509Certificate } from 'node:crypto'
 import { z } from 'zod'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { supabaseService } from '@/lib/supabase/service'
 import type { EdielIssuerCandidate } from './issuerCandidates'
 
@@ -12,10 +13,11 @@ const owner = z.object({
 }).strict()
 const identifier = z.object({
   id: uuid, actor_id: uuid, identifier_type: z.string().regex(/^(edielid|ediel_id|ediel)$/i), identifier_value: z.string(),
+  is_verified: z.boolean().optional(), valid_from: text.optional(), valid_to: text.optional(),
 }).strict()
 const entry = z.object({
   id: uuid, actor_id: uuid.nullable(), ediel_id: text, environment: z.literal('production'), purpose: z.literal('encryption'),
-  certificate_type: z.string(), status: z.string(), valid_from: text, valid_to: text,
+  certificate_type: z.string(), updated_at: text.optional(), serial_number: text.optional(), source: text.optional(), status: z.string(), valid_from: text, valid_to: text,
   fingerprint_sha256: text, raw_certificate_pem: text, issuer: text,
 }).strict()
 
@@ -59,15 +61,19 @@ async function inventory() {
   // service-role-undantag PLATTFORMSTABELL_UTAN_COMPANY_ID: Kopplingen mellan aktör och Ediel-id är gemensam och saknar bolagskolumn.
   const identifiers = await all(identifier, row => row.id, (from, to) =>
     supabaseService.from('platform_actor_identifiers')
-      .select('id,actor_id,identifier_type,identifier_value', { count: 'exact' })
+      .select('id,actor_id,identifier_type,identifier_value,is_verified,valid_from,valid_to', { count: 'exact' })
       .or('identifier_type.ilike.edielid,identifier_type.ilike.ediel_id,identifier_type.ilike.ediel')
       .order('id').range(from, to))
-  // service-role-undantag PLATTFORMSTABELL_UTAN_COMPANY_ID: Publika mottagarcertifikat ligger i aktörskatalogen utan bolagskolumn.
+
   const certificates = await all(entry, row => row.id, (from, to) =>
-    supabaseService.from('platform_actor_certificates')
-      .select('id,actor_id,ediel_id,environment,purpose,certificate_type,status,valid_from,valid_to,fingerprint_sha256,raw_certificate_pem,issuer', { count: 'exact' })
+    actorInventory('id,actor_id,ediel_id,environment,purpose,certificate_type,status,valid_from,valid_to,updated_at,serial_number,source,fingerprint_sha256,raw_certificate_pem,issuer')
       .eq('environment', 'production').eq('purpose', 'encryption').order('id').range(from, to))
   return { owners, identifiers, certificates }
+}
+
+function actorInventory(columns: string) {
+  // service-role-undantag PLATTFORMSTABELL_UTAN_COMPANY_ID: Publika mottagarcertifikat ligger i aktörskatalogen utan bolagskolumn.
+  return supabaseService.from('platform_actor_certificates').select(columns, { count: 'exact' })
 }
 
 const v3 = 'C=SE\nO=Expisoft AB\nCN=EDIEL CA v3'
@@ -92,12 +98,103 @@ function checkCandidate(candidate: EdielIssuerCandidate, now: number) {
   return root
 }
 
+// Corroboration of the public CA only. Neither association is changed.
+// A stale directory-cache copy is never counted or used for dispatch.
+type Entry = z.infer<typeof entry>
+type Id = z.infer<typeof identifier>
+type Copy = { row: Entry; owner: Entry; party: string; hash: string }
+const partyId = z.string().regex(/^[0-9]{5}$/).refine(id => !['91100','91109','91999','65999'].includes(id))
+function confirmedIdentity(actor: string, ids: Id[], now: number) {
+  const local = ids.filter(x => x.actor_id === actor)
+  if (local.length !== 1) throw Error()
+  const [{ is_verified, valid_from, valid_to }] = local
+  const today = currentStockholmCalendarDate(new Date(now))
+  if (is_verified !== true || (valid_from !== null && z.iso.date().parse(valid_from) > today) ||
+      (valid_to !== null && z.iso.date().parse(valid_to) < today)) throw Error()
+  const party = partyId.parse(local[0].identifier_value)
+  if (ids.filter(x => x.identifier_value.trim() === party).length !== 1) throw Error()
+  return party
+}
+function corroborateCopy(row: Entry, certificates: Entry[], actors: Map<string, string | null>,
+                         ids: Id[], now: number, root: X509Certificate): Copy {
+  const target = partyId.parse(row.ediel_id)
+  if (!row.actor_id || actors.has(row.actor_id)) throw Error()
+  const party = confirmedIdentity(row.actor_id, ids, now)
+  if (party === target || [...actors.values()].includes(party)) throw Error()
+  const leaf = publicCertificate(row.raw_certificate_pem ?? '')
+  const hash = sha(leaf.raw)
+  const originals = certificates.filter(c => c.actor_id && actors.get(c.actor_id) === target &&
+    c.ediel_id === target && (c.fingerprint_sha256?.replaceAll(':','').toLowerCase() === hash ||
+      c.serial_number?.toUpperCase() === leaf.serialNumber && c.issuer === leaf.issuer ||
+      !!c.raw_certificate_pem && publicCertificate(c.raw_certificate_pem).raw.equals(leaf.raw)))
+  const owner = originals[0]
+  if (originals.length !== 1 || !owner.actor_id || confirmedIdentity(owner.actor_id, ids, now) !== target ||
+      !leaf.raw.equals(publicCertificate(owner.raw_certificate_pem ?? '').raw) || leaf.ca ||
+      !/^[0-9A-F]+$/.test(leaf.serialNumber)) throw Error()
+  // The legacy issuer is not being approved here. Accept only historical,
+  // already expired v2 copies. Every current v3 copy must independently verify.
+  if (leaf.issuer === v2) {
+    if (!(Date.parse(leaf.validTo) <= now && owner.status === 'expired')) throw Error()
+  } else if (leaf.issuer !== v3 || !current(leaf, now) || !leaf.checkIssued(root) || !leaf.verify(root.publicKey)
+      || !['valid','expires_soon'].includes(owner.status)) throw Error()
+  for (const c of [row, owner]) {
+    if (c.certificate_type !== 'smime' || c.issuer !== leaf.issuer || c.status !== owner.status ||
+        c.serial_number?.toUpperCase() !== leaf.serialNumber || c.source !== 'expisoft_ldap' ||
+        c.fingerprint_sha256?.toLowerCase() !== hash ||
+        Date.parse(c.valid_from ?? '') !== Date.parse(leaf.validFrom) ||
+        Date.parse(c.valid_to ?? '') !== Date.parse(leaf.validTo)) throw Error()
+  }
+  return { row, owner, party, hash }
+}
+
+// Use typed JSONB conditions on the database. Only the matching UUID
+// returns. A redacted, unversioned or incomplete record cannot be relied on.
+async function confirmCacheOrigin(copies: Copy[]) {
+  const pairs = new Set<string>()
+  const rows = new Map<string,{ record: Entry; party: string; copy: boolean }>()
+  for (const { row, owner, party, hash } of copies) {
+    const pair = row.actor_id + '/' + hash
+    if (pairs.has(pair)) throw Error()
+    pairs.add(pair)
+    rows.set(row.id, {record:row, party, copy:true})
+    rows.set(owner.id, {record:owner, party:partyId.parse(owner.ediel_id), copy:false})
+  }
+  async function check(item: {record:Entry; party:string; copy:boolean}) {
+    const { record:r, party, copy } = item
+    const actor = uuid.parse(r.actor_id), target = partyId.parse(r.ediel_id)
+    const version = z.iso.datetime({offset:true}).parse(r.updated_at)
+    async function exact(mode:'directory_cache_sync'|'manual_or_scheduled_expisoft_lookup') {
+      const match = actorInventory('id')
+        .eq('id',r.id).eq('actor_id',actor).eq('ediel_id',target)
+        .eq('environment','production').eq('purpose','encryption').eq('source','expisoft_ldap')
+        .eq('updated_at',version).eq('fingerprint_sha256',z.string().regex(/^[A-Fa-f0-9]{64}$/).parse(r.fingerprint_sha256))
+        .is('metadata->ownerEdielId',null).is('metadata->routeId',null)
+        .contains('metadata',{source:mode,route:{actor_id:actor, ediel_id:party, environment:'production',company_id:null}})
+      const { data,error,count } = await (mode==='directory_cache_sync'
+        ? match.contains('metadata',{cacheDiagnostics:{edifactPartyId:target}})
+        : match.is('metadata->cacheDiagnostics',null))
+      if (error || count === null || !Array.isArray(data) || count !== data.length) throw Error()
+      if (count === 0) return false
+      if (count !== 1 || z.tuple([z.strictObject({id:uuid})]).parse(data)[0].id !== r.id) throw Error()
+      return true
+    }
+    if (!copy && await exact('manual_or_scheduled_expisoft_lookup')) return 'manual'
+    if (await exact('directory_cache_sync')) return 'cache'
+    throw Error()
+  }
+  const entries = Array.from(rows.values())
+  const origins: string[] = []
+  for (let i=0; i<entries.length; i+=6) origins.push(...await Promise.all(entries.slice(i,i+6).map(check)))
+  return origins
+}
+
 async function evidence(candidate: EdielIssuerCandidate) {
   const { owners, identifiers, certificates } = await inventory()
   const now = Date.now()
   const root = checkCandidate(candidate, now)
   const actors = new Map(owners.map(o => [o.platform_market_actor_id, o.ediel_id]))
   const ownerIds = new Set(actors.values())
+  const copies: Copy[] = []
   const proof: string[][] = []
   const seen = new Set<string>()
   for (const row of certificates) {
@@ -107,7 +204,7 @@ async function evidence(candidate: EdielIssuerCandidate) {
         row.fingerprint_sha256 === null && row.valid_from === null && row.valid_to === null && row.issuer === null)
       continue
     if (!row.actor_id || !actors.has(row.actor_id)) {
-      if (row.ediel_id && ownerIds.has(row.ediel_id)) throw Error()
+      if (row.ediel_id && ownerIds.has(row.ediel_id)) copies.push(corroborateCopy(row, certificates, actors, identifiers, now, root))
       continue
     }
     if (row.status === 'missing') throw Error()
@@ -129,6 +226,16 @@ async function evidence(candidate: EdielIssuerCandidate) {
     proof.push([row.id, row.actor_id, id, hash])
   }
   if (!proof.length) throw Error()
+  if (copies.length) {
+    const origins = await confirmCacheOrigin(copies)
+    const associations = new Set(copies.flatMap(x => [x.row.actor_id,x.owner.actor_id]))
+    const identities = identifiers.filter(i => associations.has(i.actor_id)).map(i =>
+      [i.id, i.actor_id, i.identifier_type, i.identifier_value, i.is_verified, i.valid_from, i.valid_to])
+    const disputed = copies.map(({row, owner, party, hash}) =>
+      [row.id, row.actor_id, party, owner.id, owner.actor_id, owner.ediel_id, hash, row.status, row.updated_at, owner.updated_at])
+    return { count: proof.length, heldCopies: copies.length,
+      digest: sha(JSON.stringify(['gridex/issuer-inventory/v2', candidate.sha256, proof, disputed, origins, identities])) }
+  }
   return { count: proof.length, digest: sha(JSON.stringify(['gridex/issuer-inventory/v1', candidate.sha256, proof])) }
 }
 
@@ -137,7 +244,7 @@ async function evidence(candidate: EdielIssuerCandidate) {
  * across a shared address. This is corroboration, not PKIX, revocation status,
  * verified electricity role, independent root verification, a trust decision
  * or permission to send. */
-export async function readV3InventoryProof(candidate: EdielIssuerCandidate): Promise<{ count: number; digest: string } | null> {
+export async function readV3InventoryProof(candidate: EdielIssuerCandidate): Promise<{ count: number; digest: string; heldCopies?: number } | null> {
   try {
     checkCandidate(candidate, Date.now())
     const first = await evidence(candidate)

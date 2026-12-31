@@ -42,7 +42,7 @@ async function history(actor:string) {
 
 // Includes the server-selected source and CRL. An old open tab must not
 // authorize a different issuance or changed evidence, even for the same CA.
-type OriginalProof={source:string,sha256:string,count:number,digest:string}
+type OriginalProof={source:string,sha256:string,count:number,digest:string,heldCopies?:number}
 async function originalProof(actor:string,c:EdielIssuerCandidate):Promise<OriginalProof|null> {
   if(c.version!=='v3') return null
   try {
@@ -53,8 +53,10 @@ async function originalProof(actor:string,c:EdielIssuerCandidate):Promise<Origin
     const inventory=await readV3InventoryProof(c)
     if(!inventory || !Number.isSafeInteger(inventory.count) || inventory.count<1 ||
       !hash.safeParse(inventory.digest).success) return null
+    const heldCopies='heldCopies' in inventory ? inventory.heldCopies : undefined
+    if(heldCopies!==undefined && (typeof heldCopies!=='number' || !Number.isSafeInteger(heldCopies) || heldCopies<0)) return null
     return {source:'Expisoft AB, offentlig rot i validerad P12 för 21660, Ediel 24.A rev 7 A.4.2',
-      sha256:proof.sha256,count:inventory.count,digest:inventory.digest}
+      sha256:proof.sha256,count:inventory.count,digest:inventory.digest,heldCopies}
   } catch { return null }
 }
 function reviewId(c:EdielIssuerCandidate,original:OriginalProof|null) {
@@ -84,7 +86,7 @@ export async function platformIssuerOverview(actor:string) {
     const original=receipt?null:await originalProof(actor,c)
     return {name,previous,issuer:{
       name,reviewId:reviewId(c,original),
-      original:original?{source:original.source,sha256:original.sha256,count:original.count}:null,
+      original:original?{source:original.source,sha256:original.sha256,count:original.count,heldCopies:original.heldCopies}:null,
       root:{subject:c.subject,issuer:c.issuer,sha256:c.sha256,validFrom:c.validFrom,validTo:c.validTo,source:c.source},
       intermediates:[],crlSources:[c.crlUrl],
       blockedReason:conflict?'En annan rot har ett giltigt beslut för den här versionen. Kontrollera tidigare beslut.':

@@ -19,7 +19,7 @@ export type IssuerReviewData = {
   root: Certificate
   intermediates: Certificate[]
   crlSources: string[]
-  original?: {source:string,sha256:string,count:number} | null
+  original?: {source:string,sha256:string,count:number,heldCopies?:number} | null
   blockedReason: string | null
   decision: {
     id: string
@@ -142,6 +142,13 @@ function Review({ issuer, approveAction, revokeAction }: Props) {
         <p>{original.source}</p>
         <p>SHA-256 från den offentliga roten i P12-filen <code className="block break-all">{original.sha256}</code></p>
         <p>Fingeravtrycken stämmer. Samma rot verifierar spärrlistans signatur och {original.count} certifikatkopplingar för nätägare.</p>
+        {issuer.reviewId.startsWith('v3:') && original.heldCopies !== undefined && original.heldCopies > 0 &&
+          <p className="rounded border border-amber-300 bg-amber-50 p-3 text-amber-950">
+            {original.heldCopies === 1
+              ? 'En äldre kopia är kopplad till fel aktör. Den ingår inte i antalet ovan.'
+              : `${original.heldCopies} äldre kopior är kopplade till fel aktör. De ingår inte i antalet ovan.`}
+            {' '}Godkännandet gäller bara utfärdaren. Felkopplingen kvarstår.
+          </p>}
       </div> : <>
       <p>Hämta hela rotens fingeravtryck från utfärdaren via en separat källa. Ange 64 hexadecimala tecken med eller utan kolon.</p>
       <label>Rotens SHA-256 från den oberoende källan

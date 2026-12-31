@@ -16,7 +16,7 @@ const day = 86_400_000
 type Row = Record<string, unknown>
 let rows: Record<string, Row[]>, columns: string[], passes: number
 let candidate: EdielIssuerCandidate
-let first: X509Certificate, second: X509Certificate, wrong: X509Certificate, old: X509Certificate
+let third: X509Certificate, first: X509Certificate, second: X509Certificate, wrong: X509Certificate, old: X509Certificate
 let expired: X509Certificate, future: X509Certificate
 
 beforeAll(() => {
@@ -41,6 +41,8 @@ beforeAll(() => {
   const root = signed('01', keys, false, -365, 3650)
   first = signed('02')
   second = signed('03')
+  third = signed('08')
+  oldExpired = signed('09',other,true,-8,-1)
   wrong = signed('04', other)
   old = signed('05', other, true)
   expired = signed('06', keys, false, -10, -1)
@@ -216,4 +218,199 @@ it.each([actors, ids, inventory])('holds missing, truncated, conflicting or unre
 it('holds a new relation observed on re-read even with unchanged count', async () => {
   page = (t, start, result) => { if (t === inventory && start === 1 && passes === 2) result.data = [item(22, 2, first)] }
   expect(await proof()).toBeNull()
+})
+
+const outsider = () => ({
+ id:id(13), actor_id:id(3), identifier_type:'EdielId', identifier_value:'98003'
+})
+it.each(['expired v3','active v2','active v3'] as const)('checks a non-owner mismatch before eligibility for %s',async generation=>{
+ const leaf=generation==='expired v3'?expired:generation==='active v2'?old:third
+ const actor=outsider()
+ rows[ids].push(actor)
+ expect(rows[actors].some(x=>x.platform_market_actor_id===actor.actor_id)).toBe(false)
+ expect(rows[ids].filter(x=>x.actor_id===actor.actor_id)).toEqual([actor])
+ expect(rows[ids].filter(x=>x.identifier_value===actor.identifier_value)).toEqual([actor])
+ const base=await proof()
+ expect(base?.count).toBe(2)
+ const other=item(23,3,leaf)
+ expect(other.ediel_id).toBe(actor.identifier_value)
+ expect(Date.parse(other.valid_to)>Date.now()).toBe(generation!=='expired v3')
+ expect(other.issuer.endsWith(generation==='active v2'?'EDIEL CA v2':'EDIEL CA v3')).toBe(true)
+ rows[inventory].push(other)
+ expect(await proof()).toEqual(base)
+ const bad={...other,ediel_id:'98002'}
+ rows[inventory][2]=bad
+ const before=passes
+ expect(await proof()).toBeNull()
+ expect(passes-before).toBe(1)
+ rows[inventory][2]=other
+ expect(await proof()).toEqual(base)
+ // If a non-owner is the only row, matching the non-owner id still cannot contribute.
+ rows[inventory]=[other]
+ expect(await proof()).toBeNull()
+})
+it('a second actor claiming the same identifier holds the otherwise independently valid grid owner',async()=>{
+ rows[ids].push(outsider())
+ expect((await proof())?.count).toBe(2)
+ rows[ids][2].identifier_value='98002'
+ expect(await proof()).toBeNull()
+ rows[ids][2].identifier_value=' 98002 '
+ expect(await proof()).toBeNull()
+ rows[ids][2]=outsider()
+ expect((await proof())?.count).toBe(2)
+})
+it('neither a shared public key nor another owner gives permission to borrow an id',async()=>{
+ rows[ids].push(outsider())
+ const before=await proof()
+ rows[inventory].push(item(23,3,second))
+ expect(await proof()).toEqual(before)
+ rows[inventory][2].ediel_id='98002'
+ expect(await proof()).toBeNull()
+ rows[inventory][2]=item(23,1,second)
+ expect((await proof())?.count).toBe(3)
+ rows[inventory][2].ediel_id='98002'
+ expect(await proof()).toBeNull()
+})
+it('an identity conflict introduced only on the second read fails closed',async()=>{
+ rows[ids].push(outsider());rows[inventory].push(item(23,3,third))
+ page=(table,offset,result)=>{
+  if(table===inventory && offset===2 && passes===2)result.data=[{...item(23,3,third),ediel_id:'98001'}]
+ }
+ expect(await proof()).toBeNull()
+ expect(passes).toBe(2)
+})
+let oldExpired:X509Certificate
+function cached(leaf=second,status='valid', n=3, receiver=2) {
+  const basis = { updated_at:'2026-12-21T00:00:00Z',serial_number:leaf.serialNumber,source:'expisoft_ldap',status }
+  if(leaf===second)Object.assign(rows[inventory][1],basis)
+  else if (!rows[inventory].some(x=>x.serial_number===leaf.serialNumber))rows[inventory].push({...item(20+receiver+50,receiver,leaf),...basis})
+  const copy = { ...item(100+n,n,leaf),...basis,ediel_id:String(98000+receiver) }
+  rows[ids].push({...outsider(),id:id(1000+n),actor_id:id(n),identifier_value:String(98000+n)})
+  for (const identifier of rows[ids]) Object.assign(identifier, {is_verified:true,valid_from:null,valid_to:null})
+  rows[inventory].push(copy)
+  rows[inventory].sort((a,b)=>String(a.id).localeCompare(String(b.id)))
+  return copy
+}
+function origin(mode='ok'){
+ const base=from.getMockImplementation()!
+ from.mockImplementation((t:string)=>{
+   const q=base(t)
+   const select=q.select
+   q.select=(fields:string,params:unknown)=>{
+    if(fields!=='id')return select(fields,params)
+    expect(t).toBe(inventory)
+    expect(params).toEqual({count:'exact'})
+    const conditions=new Map<string,unknown>()
+    const requirements:Record<string,unknown>[]=[]
+    const absent:string[]=[]
+    const chain={eq(k:string,v:string){conditions.set(k,v);return chain},
+      contains(field:string,v:Record<string,unknown>){expect(field).toBe('metadata');requirements.push(v);return chain},
+      is(key:string, value:null){ expect(value).toBeNull();absent.push(key);return chain},
+      then(done:(result:unknown)=>void,reject:(err:unknown)=>void){
+        try {
+          const key=conditions.get('id')
+          const row=rows[inventory].find(v=>v.id===key)!
+          expect(row).toMatchObject(Object.fromEntries(conditions))
+          const party=rows[ids].find(r=>r.actor_id===row.actor_id)?.identifier_value
+          const path = requirements[0].source
+          const route = {actor_id:row.actor_id,ediel_id:party,company_id:null,environment:'production'}
+          expect(requirements[0]).toEqual({source:path,route})
+          if (path==='directory_cache_sync') {
+            expect(requirements[1]).toEqual({cacheDiagnostics:{edifactPartyId:row.ediel_id}})
+            expect(absent).toEqual(['metadata->ownerEdielId','metadata->routeId'])
+          } else {
+            expect(path).toBe('manual_or_scheduled_expisoft_lookup')
+            expect(party).toBe(row.ediel_id)
+            expect(absent).toEqual(['metadata->ownerEdielId','metadata->routeId','metadata->cacheDiagnostics'])
+          }
+          if (party===row.ediel_id && (mode==='directory'||(mode==='swapped'&&passes>1)) && path!=='directory_cache_sync') {
+            done({count:0,data:[],error:null});return
+          }
+          const data=[{id:key}]
+          if(mode==='missing'||(mode==='second'&&passes>1))data.pop()
+          if(mode==='duplicate')data.push(data[0])
+          if(mode==='substitution')data[0]={id:id(999)}
+          if(mode==='extra')Object.assign(data[0],{detail:'unexpected'})
+          done({count:mode==='incomplete'?null:1,data,error:mode==='failed'?{}:null})
+        } catch(e) {reject(e)}
+      }}
+    return chain
+   }
+   return q
+ })
+}
+it('corroborates only exact known copies and binds them to both reads',async()=>{
+ const original=await proof()
+ const copy=cached()
+ origin()
+ const one=await proof()
+ expect(one).toEqual({count:2,heldCopies:1,digest:expect.stringMatching(/^[a-f0-9]{64}$/)})
+ expect(one?.digest).not.toBe(original?.digest)
+ copy.raw_certificate_pem=second.toString().replaceAll('\n','\r\n')
+ expect(await proof()).toEqual(one)
+ for(let n=4;n<=24;n++)cached(oldExpired,'expired',n)
+ const many=await proof()
+ expect(many).toMatchObject({count:2,heldCopies:22})
+ expect(many?.digest).not.toBe(one?.digest)
+ rows[inventory].pop()
+ expect((await proof())?.digest).not.toBe(many?.digest)
+})
+it.each(['swapped','second','failed','duplicate','substitution','incomplete','missing','extra'])('holds unconfirmed cache origin %s',async mode=>{
+ cached();origin(mode);expect(await proof()).toBeNull()
+})
+it.each([{actor_id:null},{serial_number:'88'},{source:'manual'},{valid_to:null},{issuer:'wrong'},
+ {fingerprint_sha256:'a'.repeat(64)},{raw_certificate_pem:null},{status:'invalid'},{status:'expires_soon'}])('holds non-identical copies %#',async delta=>{
+ const row=cached();Object.assign(row,delta);origin();expect(await proof()).toBeNull()
+})
+it('never counts a copy with no independently verified owner or wrong issuer signature',async()=>{
+ cached();origin()
+ rows[inventory].splice(1,1)
+ expect(await proof()).toBeNull()
+})
+it('stops both matching rows when signed by a different key',async()=>{
+ cached(wrong);origin();expect(await proof()).toBeNull()
+})
+it('rejects duplicate cache origins and parsed identifiers assigned to a second actor',async()=>{
+ const row=cached();origin()
+ rows[inventory].push({...row,id:id(401)})
+ expect(await proof()).toBeNull()
+ rows[inventory].pop();rows[ids].push({...outsider(),actor_id:id(819),id:id(1020)})
+ expect(await proof()).toBeNull()
+})
+it.each([[false,'expired'],[true,'valid']] as const)('rejects ambiguous legacy status %s',async (older,status)=>{
+ cached(older?oldExpired:old,status);origin();expect(await proof()).toBeNull()
+})
+it('binds changes in the independent and duplicate rows to both reads',async()=>{
+ cached();origin()
+ expect(await proof()).toMatchObject({count:2,heldCopies:1})
+ for (const n of [1,2]) {
+   passes=0
+   page=(table,offset,result)=>{
+     if(table===inventory && offset===n && passes===2)result.data=[{...rows[inventory][n],updated_at:'2026-12-24T11:00:00Z'}]
+   }
+   expect(await proof()).toBeNull()
+ }
+})
+it('recognizes independent cache evidence but rejects extra historical owner rows even with a colon digest',async()=>{
+ cached(oldExpired,'expired');origin('directory')
+ expect(await proof()).toMatchObject({count:2,heldCopies:1})
+ const row=rows[inventory].find(x=>x.serial_number===oldExpired.serialNumber)!
+ rows[inventory].push({...row,id:id(201),fingerprint_sha256:sha(oldExpired).match(/../g)!.join(':')})
+ expect(await proof()).toBeNull()
+})
+it.each([1,2])('requires verified current identities for both parties, row %i',async index=>{
+ cached();origin()
+ const row=rows[ids][index]
+ expect(await proof()).toMatchObject({count:2,heldCopies:1})
+ for (const change of [{is_verified:false},{is_verified:undefined},{valid_from:'2999-02-01'},{valid_to:'1900-08-22'},
+   {valid_to:'2026-02-30'},{valid_from:undefined}]) {
+   rows[ids][index]={...row,...change}
+   expect(await proof()).toBeNull()
+ }
+ rows[ids][index]=row
+ const original=await proof()
+ rows[ids][index]={...row,valid_from:'2000-01-01',valid_to:'2999-01-01'}
+ const revised=await proof()
+ expect(revised?.count).toBe(2)
+ expect(revised?.digest).not.toBe(original?.digest)
 })
