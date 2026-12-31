@@ -306,7 +306,7 @@ describe('svaret', () => {
   it('mejlvärden skriver aldrig över Ediel-värden som redan finns', async () => {
     await mailed(); await reply(62, csv('@;2026-11-01;2026-11-30;812,4\r\n')); await sweep(); await edielValue(52, START, END, 800)
     expect(await approve(handler)).toMatchObject({ saved: 0, skipped: 1 })
-    expect(await rows(`select source_system from public.metering_values where is_current`)).toEqual([{ source_system: 'ediel' }])
+    expect(await rows(`select source_system from public.metering_values where is_current`)).toEqual([{ source_system: 'ediel_utilts' }])
   })
   it('fel anläggning i filen kan inte godkännas', async () => {
     await mailed(); await reply(63, csv(MONTH, '735999000000000024')); await sweep()

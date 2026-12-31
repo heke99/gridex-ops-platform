@@ -35,6 +35,16 @@ Begärt → Nekat med orsak → Mejlat → Svar → Granska värden → Klart. E
 - Ett mejlvärde med samma nyckel som ett Ediel-värde hade stoppat det senare Ediel-värdet. Mejlvärden har därför egen nyckel.
 - Stora filer från rätt avsändare fastnade i plattformens granskning. De läses nu om filen själv namnger vår anläggning.
 
+## Rättat efter granskningen
+
+- En köad påminnelse stoppas när ett svar har kommit, även innan svaret har lästs och när ett pausat mejl läggs i kö igen. Spärren sitter i databasen och i bakgrundskörningen.
+- En fil med komma både mellan kolumnerna och som decimaltecken stoppas. Tidigare blev 812,4 till 812.
+- Granskaren varnas för `1.234`, för nivåer som avviker från tidigare värden eller årsförbrukning, och för ovanligt höga enskilda värden var de än ligger i filen.
+- Inmatning blir aldrig förbrukning.
+- Efter avvisade eller ofullständiga värden finns knappen "Be om det som saknas". Bara det som saknas begärs, personen registreras som granskare av svaret och påminnelserna börjar om.
+- En begäran utan tydlig period eller med återkommande fel väntar och ger en uppgift. Bolagen turas om i kön, så att ingen stängs ute.
+- Provet för nätägarens värden använder den vanliga lagringen med alla tabellens regler påslagna.
+
 ## Inkopplat
 
 Allt i spåret är inkopplat i grenen. Samordnaren gav spår E inkopplingen även i filer som andra spår har haft.
