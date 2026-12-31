@@ -187,7 +187,12 @@ function playwrightExpect(value: unknown, message?: string) {
   return expect(value, message)
 }
 
-function loadSpec(relative: string) {
+const deployed = 'a'.repeat(40)
+const receipts: Record<string, unknown> = {
+  'gridex-production-tenant-bootstrap.json': { status: 'waiting_external', run_id: 'synthetic-bootstrap', synthetic_tenant: { company_id: companyId } },
+  'gridex-production-release.json': { build_commit: deployed, ops_origin: new URL(baseUrl).origin },
+}
+function loadSpec(relative: string, currentCommit = deployed) {
   const callbacks: Array<(args: { page: FixturePage }, info: { attach: (name: string, options: { body: Buffer }) => Promise<void> }) => Promise<void>> = []
   const artifacts: unknown[] = []
   const attachments = new Map<string, unknown>()
@@ -197,10 +202,16 @@ function loadSpec(relative: string) {
   const env: Record<string, string> = {
     GRIDEX_E2E_BROWSER_BASE_URL: baseUrl, GRIDEX_E2E_BROWSER_EMAIL: email, GRIDEX_E2E_BROWSER_PASSWORD: 'synthetic-password-only',
     GRIDEX_E2E_PROD_BASE_URL: baseUrl, GRIDEX_E2E_TENANT_ADMIN_EMAIL: email, GRIDEX_E2E_TENANT_ADMIN_PASSWORD: 'synthetic-password-only',
+    GRIDEX_E2E_PREVIOUS_RECEIPT_DIR: '/synthetic-receipts',
   }
   function load(file: string): Record<string, unknown> {
     const exports = {}
-    const context: Record<string, unknown> = { exports, module: { exports }, process: { env }, URL, Buffer, console, setTimeout, clearTimeout }
+    const context: Record<string, unknown> = { exports, module: { exports }, process: { env }, URL, Buffer, console, setTimeout, clearTimeout,
+      // Versionsbeskedet är öppet och läses utan webbläsaren.
+      fetch: async (url: string) => {
+        expect(url).toBe(`${baseUrl}/api/v1/openapi/release-manifest.json`)
+        return Response.json({ build_commit: currentCommit })
+      } }
     context.require = (name: string) => {
       if (name === '@playwright/test') return { test, expect: playwrightExpect }
       if (name === '@axe-core/playwright') return class { withTags() { return this } async analyze() { return { violations: [] } } }
@@ -209,6 +220,12 @@ function loadSpec(relative: string) {
         fingerprint: () => 'synthetic-fingerprint', safeUrlOrigin: (url: string) => new URL(url).origin,
         writeEvidence: (_file: string, artifact: unknown) => artifacts.push(artifact),
       }
+      // Den riktiga kedjekontrollen körs mot syntetiska kvitton från föregående steg.
+      if (name === './helpers/chain.mjs') return load(path.resolve(path.dirname(file), name)).exports
+      if (name === 'node:fs' && file.endsWith('/chain.mjs')) return { readFileSync: (receipt: string) => {
+        expect(path.dirname(receipt)).toBe('/synthetic-receipts')
+        return JSON.stringify(receipts[path.basename(receipt)])
+      } }
       if (name.startsWith('node:')) return require(name)
       if (name.endsWith('/authenticated-page-contract.mjs')) return load(path.resolve(path.dirname(file), name)).exports
       if (name.endsWith('/browser-failure-signals.mjs')) return load(path.resolve(path.dirname(file), name)).exports
@@ -358,6 +375,13 @@ describe('actual tenant-admin spec scope', () => {
     expect(page.visits).toContain('/admin/companies')
     expect(page.visits).toContain('/admin/platform/go-live')
     expect(spec.artifacts).toEqual([expect.objectContaining({ status: 'passed', mutation_attempted: false, tenant: { company_id: companyId } })])
+    expect(spec.artifacts).toEqual([expect.objectContaining({ release: { build_commit: deployed, bootstrap_run_id: 'synthetic-bootstrap' } })])
+  })
+
+  it('rejects another release than the one the previous step verified', async () => {
+    const spec = loadSpec('e2e/production/tenant-admin-verify.spec.mjs', 'b'.repeat(40))
+    await expect(spec.run(new FixturePage())).rejects.toThrow('release differs')
+    expect(spec.artifacts).toEqual([expect.objectContaining({ status: 'failed' })])
   })
 
   it.each([`/admin/companies/${companyId}/users`, '/admin/companies', '/admin/platform/go-live'])('rejects an unexpectedly allowed platform destination %s', async route => {
