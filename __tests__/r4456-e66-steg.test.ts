@@ -49,6 +49,19 @@ vi.mock('@/lib/ediel/ack/prepareSourceAckDraft', async (importOriginal) => {
     },
   }
 })
+// Underlaget till värdena saknar godkännande när provet begär det.
+const basis = vi.hoisted(() => ({ unqualified: false }))
+vi.mock('@/lib/billing/sourceBasis', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/billing/sourceBasis')>()
+  return {
+    ...actual,
+    loadQualifiedBillingValues: async (...input: Parameters<typeof actual.loadQualifiedBillingValues>) => {
+      const values = await actual.loadQualifiedBillingValues(...input)
+      if (basis.unqualified) for (const [id, row] of values) values.set(id, { ...row, billing_source_basis: { ...row.billing_source_basis as object, qualified: false } })
+      return values
+    },
+  }
+})
 // Filen är kopplad till bolagets egen begäran (E73) när provet begär det.
 const linked = vi.hoisted(() => ({ request: null as null | Record<string, unknown> }))
 vi.mock('@/lib/ediel/flows/utiltsDataRequest.part-1', async (importOriginal) => {
@@ -2030,6 +2043,40 @@ it('E01: bedömningen och ärendet sparas tillsammans, även när körningen dö
   expect(await reviews(last.point)).toEqual([{ status: 'resolved' }, { status: 'open' }])
   expect(await evaluated()).toBe(48)
   expect(await state(payload)).toMatchObject(complete([APERAK, APERAK, CONTRL]))
+}, 300000)
+
+// SIM-65: värdena bedöms i grupp. Går ärendet inte att spara får inget värde i gruppen vara bedömt.
+it.each([
+  ['utan leveransperiod', false, 'billing_period_missing', 1],
+  ['utan godkänt underlag', true, 'billing_period_missing', 24],
+] as const)('E01: 24 timmar i en grupp blir aldrig bedömda utan ärende, %s', async (_name, unqualified, type, cases) => {
+  const a = await register(newId()), payload = file(wire(a.external), wire(newId()))
+  const evaluated = async () => (await rows<{ n: number }>(`select count(billing_gate_evaluated_at)::int n from normalized_metering_values
+    where company_id=$1 and metering_point_id=$2`, [c.id, a.id]))[0].n
+  const reviews = async () => (await rows<{ n: number; own: number }>(`select count(*)::int n,count(distinct extracted_identifiers->>'normalizedValueId')::int own
+    from ediel_unresolved_items where company_id=$1 and issue_type=$3 and status='open' and extracted_identifiers->>'meteringPointId'=$2`, [c.id, a.id, type]))[0]
+  basis.unqualified = unqualified
+  const resume = await interruptAt('public.ediel_unresolved_items', `new.issue_type='${type}'`)
+  try {
+    send(payload)
+    await run()
+    expect(slow.values).toBeGreaterThanOrEqual(24)
+    expect([await evaluated(), (await reviews()).n]).toEqual([0, 0])
+    expect((await state(payload)).phase).not.toBe('points_complete')
+    await resume()
+    await expire(payload)
+    await run()
+    expect(await evaluated()).toBe(24)
+    // Samma hinder delar ett ärende. Saknas underlaget får varje värde sitt eget.
+    expect(await reviews()).toEqual({ n: cases, own: unqualified ? 24 : 0 })
+    await expire(payload)
+    await run()
+    expect((await state(payload)).phase).toBe('points_complete')
+    expect((await reviews()).n).toBe(cases)
+  } finally {
+    basis.unqualified = false
+    await stack.db().exec('drop trigger if exists prov_avbrott on public.ediel_unresolved_items')
+  }
 }, 300000)
 
 it('E01: ett äldre bedömt värde utan ärende prövas om innan filen blir klar', async () => {
