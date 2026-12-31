@@ -109,16 +109,17 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
   const resolvedSearchParams = await searchParams
   const runStatus = resolvedSearchParams?.runStatus === 'success' ? 'success' : resolvedSearchParams?.runStatus === 'error' ? 'error' : null
   const runMessage = resolvedSearchParams?.runMessage ?? null
-  const [{ data: companies }, recentRunsResult, activeLocksResult] = await Promise.all([
+  const [{ data: companies, error: companiesError }, recentRunsResult, activeLocksResult] = await Promise.all([
     supabaseService
       .from('companies')
-      .select('id,name')
-      .eq('status', 'active')
-      .eq('lifecycle_status', 'active')
-      .eq('is_active', true)
+      .select('id,name,status')
+      // Aktörstestet görs innan bolaget blir aktivt. Produktionen har egna spärrar.
+      .in('status', ['active', 'onboarding'])
+      .not('lifecycle_status', 'in', '(suspended,closing,closed)')
+      .or('is_active.eq.true,status.eq.onboarding')
       .is('archived_at', null)
       .order('name', { ascending: true })
-      .limit(100),
+      .limit(1000),
     listRecentRuns(),
     listActiveLocks(),
   ])
@@ -126,7 +127,8 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
   const activeLocks = activeLocksResult.locks
   const companyName = (id: string | null | undefined) =>
     id ? ((companies ?? []).find((company) => company.id === id)?.name ?? 'Okänt bolag') : 'Plattform'
-  const loadWarnings = [recentRunsResult.warning, activeLocksResult.warning].filter(Boolean)
+  const loadWarnings = [recentRunsResult.warning, activeLocksResult.warning,
+    companiesError ? 'Bolagen kunde inte läsas. Försök igen.' : (companies?.length ?? 0) >= 1000 ? 'Bara de första 1000 bolagen visas.' : null].filter(Boolean)
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -190,7 +192,7 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
             <select aria-label="Bolag" name="companyId" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" required>
               <option value="">Välj bolag</option>
               {(companies ?? []).map((company) => (
-                <option key={company.id} value={company.id}>{company.name ?? company.id}</option>
+                <option key={company.id} value={company.id}>{company.name ?? company.id}{company.status === 'onboarding' ? ' (under uppstart)' : ''}</option>
               ))}
             </select>
             <select aria-label="Rollkod" name="roleCode" required defaultValue="" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">

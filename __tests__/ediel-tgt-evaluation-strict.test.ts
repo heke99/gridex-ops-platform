@@ -9,7 +9,7 @@ const permission = (code: string, variant: string) => `UNA:+.? 'UNB+UNOC:3+1:ZZ+
 function exchange(suite: 'PRODAT' | 'UTILTS', role: 'supplier' | 'esco', code: string) {
   const definition = getEdielTgtTestCaseByCode(suite, role, code)!
   const run = { id: 'run', company_id: 'a', test_suite: suite, role_code: role, test_case_code: code, status: 'running', environment: 'test', environment_type: 'tgt_test',
-    approval_version: definition.approvalVersion, created_at: '2026-09-01T00:00:00Z' } as EdielTestRunRow
+    approval_version: definition.approvalVersion, created_at: '2026-09-01T00:00:00Z' } as unknown as EdielTestRunRow
   let business = '', error = ''
   const rows = definition.expectedSteps.map((step) => {
     const own = step.family === suite, id = `m${step.stepNo}`

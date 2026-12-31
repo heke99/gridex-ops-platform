@@ -3,7 +3,7 @@ import {
   getEdielSystemTestSettings, requireEdielSystemTestRuntimeContext, saveEdielSystemTestSettings,
 } from "@/lib/ediel/systemTestSettings";
 
-const from = vi.hoisted(() => vi.fn()), rpc = vi.hoisted(() => vi.fn());
+const { from, rpc } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
 vi.mock("@/lib/supabase/service", () => ({ supabaseService: { from, rpc } }));
 
 type Row = Record<string, unknown>;
@@ -46,6 +46,7 @@ beforeEach(() => {
         if (table === "ediel_counterparties" && changedAfterRead && filters.counterparty_role === changeRole) Object.assign(rows[filters.counterparty_role === "brp" ? 1 : 0], changedAfterRead);
         return { data, error: null };
       },
+      insert: async () => ({ error: null }),
       update(payload: Row) { change = payload; return query; },
       maybeSingle: async () => one(),
       then(resolve: (result: ReturnType<typeof one>) => void) { resolve(one()); },

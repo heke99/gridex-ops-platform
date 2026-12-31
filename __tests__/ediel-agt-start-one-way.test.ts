@@ -17,7 +17,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
 } } }))
 import { getEdielAgtSupplierRuntime } from '@/lib/ediel/testing/agtRuntime'
 import { runActorTestAutomation } from '@/lib/ediel/actorTestingEngine'
-import { startEdielTestRun } from '@/lib/ediel/testing/startTestRun'
+import { startEdielTestRun, startThroughGate } from '@/lib/ediel/testing/startTestRun'
 
 const start = { actorUserId: 'handlaggare', companyId: 'A', testSuite: 'PRODAT', roleCode: 'supplier', testCaseCode: 'L1', status: 'running' } as const
 beforeEach(() => {
@@ -32,6 +32,13 @@ it('en nekad spärr stoppar start innan något sparas', async () => {
   await expect(runActorTestAutomation({ actorUserId: 'handlaggare', companyId: 'A', testKey: 'L1' })).rejects.toThrow('Testresurs')
   expect(io.insert).not.toHaveBeenCalled()
   expect(io.gate).toHaveBeenCalledWith({ companyId: 'A', actorRole: 'supplier', messageFamily: 'PRODAT', environmentType: 'agt_test' })
+})
+it('samma spärr gäller när körningen skapas av testmotorn', async () => {
+  const create = vi.fn(async () => ({ id: 'run', status: 'running' }) as never)
+  io.gate.mockRejectedValueOnce(new Error('Testresurs är inte bekräftad.'))
+  await expect(startThroughGate({ companyId: 'A', roleCode: 'supplier', testSuite: 'PRODAT' }, create)).rejects.toThrow('Testresurs')
+  expect(create).not.toHaveBeenCalled()
+  await expect(startThroughGate({ companyId: 'A', roleCode: 'supplier', testSuite: 'PRODAT' }, create)).resolves.toMatchObject({ id: 'run' })
 })
 it('en öppen spärr släpper fram körningen', async () => {
   await expect(startEdielTestRun(start)).resolves.toMatchObject({ id: 'run' })

@@ -47,7 +47,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
         if (operation) {
           external.mutations.push({ table, operation, payload: { ...payload } })
           if (operation === 'insert') {
-            const row = { id: `${table}-${external.tables[table].length + 1}`, released_at: null, ...payload }
+            const row: Row = { id: `${table}-${external.tables[table].length + 1}`, released_at: null, ...payload }
             external.tables[table].push(row)
             affected = [row]
             // Databasen tar låset i samma transaktion som körningen (prövas i ediel-agt-run-lock-sql).

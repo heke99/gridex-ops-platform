@@ -14,7 +14,7 @@ import { requireCompanyScopedActionAccess } from '@/lib/admin/guards'
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 import { isPlatformAdminContext, requirePlatformAdminActionAccess } from "@/lib/admin/guards"
-import { requireEdielCompanyWriteActionAccess, requireEdielSendActionAccess, requireEdielWriteActionAccess } from "@/lib/ediel/actionAccess"
+import { requireEdielCompanyWriteActionAccess, requireEdielCompanySendActionAccess, requireEdielSendActionAccess, requireEdielWriteActionAccess } from "@/lib/ediel/actionAccess"
 import { getOperationalCompanyScope } from "@/lib/tenant/scope"
 import { pollAndIngestEdielMailbox, sendQueuedEdielMessage } from "@/lib/ediel/orchestrator"
 
@@ -62,7 +62,7 @@ import { assertCompanyLiveEdielForOutbound } from "@/lib/tenant/liveAccess"
 import { createEdielSupplierAgtOutboundCommand, createEdielSupplierAgtRun } from "@/lib/ediel/testing/agtEngine"
 
 import { agtImportProfile } from "./agt/importProfile"
-import { startEdielTestRun } from "@/lib/ediel/testing/startTestRun"
+import { startEdielTestRun, startThroughGate } from "@/lib/ediel/testing/startTestRun"
 import { getEdielSystemTestSettings, getEdielSystemTestRuntimeContext, requireEdielSystemTestRuntimeContext } from "@/lib/ediel/systemTestSettings"
 import { isAgtSystemTestCase } from "@/lib/ediel/systemTestPackages"
 import { syncActorTestingForMessage } from "@/lib/ediel/actorTestingEngine"
@@ -426,14 +426,15 @@ export async function createEdielAgtRunAction(formData: FormData) {
 
   if (!companyId) throw new Error("Välj bolag innan AGT-körningen skapas");
 
-  await createEdielSupplierAgtRun({
+  const testSuite = suite === "PRODAT" || suite === "UTILTS" ? suite : /^UL/i.test(testCaseCode) ? "UTILTS" : "PRODAT";
+  await startThroughGate({ companyId, roleCode: "supplier", testSuite }, () => createEdielSupplierAgtRun({
     actorUserId: context.userId,
     companyId,
     testCaseCode,
     suite: suite === "PRODAT" || suite === "UTILTS" ? suite : null,
     actorName,
     actorEdielId,
-  });
+  }));
 
   revalidateEdiel();
 }
@@ -461,6 +462,8 @@ export async function createEdielAgtOutboundCommandAction(formData: FormData) {
     if (!data) throw new Error("Testkörningen hittades inte i valt bolag.");
   }
   if (!companyId) throw new Error("Välj bolag innan AGT-meddelandet skapas");
+  // Åtgärden skickar direkt. Då krävs sändbehörighet innan något skapas.
+  await requireEdielCompanySendActionAccess(companyId);
 
   const message = await createEdielSupplierAgtOutboundCommand({
     actorUserId: context.userId,

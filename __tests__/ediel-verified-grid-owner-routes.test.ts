@@ -7,6 +7,7 @@ import { AGENT_CLIENTS, BUILD, FINGERPRINT, PACK, createProductionActivationData
 import { APPROVER, GRIDEX, SHARED_ADDRESS, approveFully, seed, uid } from './helpers/newBusinessGateDatabase'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 import { applyForwardMigration } from './helpers/forwardMigration'
+import { applyActorTestMigrations } from './helpers/pendingMigrations'
 
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite, resolve: vi.fn(), lookup: vi.fn() }))
 vi.mock('server-only', () => ({}))
@@ -124,6 +125,7 @@ beforeAll(async () => {
   await applyForwardMigration(db, '20270120679195_production_route_role_binding')
   await applyForwardMigration(db, '20270120679196_role_bound_verified_prodat_routes')
   await applyForwardMigration(db, '20270120679197_verified_permission_route_selection')
+  await applyActorTestMigrations(db)
 }, 300_000)
 beforeEach(async () => {
   await db.exec('begin')

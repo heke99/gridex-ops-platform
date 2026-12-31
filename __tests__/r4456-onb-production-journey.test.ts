@@ -5,6 +5,7 @@ import type { EdielMessageRow } from '@/lib/ediel/types'
 import { queue } from './helpers/responseStatusDatabase'
 import { outboundMessage } from './helpers/productionActivationDatabase'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { applyActorTestMigrations } from './helpers/pendingMigrations'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 import { APPROVER, GRIDEX, PLATFORM_ADMIN, REGISTRAR, approve, register, saveSystem, seed, uid } from './helpers/newBusinessGateDatabase'
 import { A, B, BRP, GRID, OTHER_BRP, registerBrp, reviewBrp, must } from './helpers/registeredSupplyBasisFixture'
@@ -173,6 +174,7 @@ async function portal(db:PGlite) {
 it('följer ONB från tom databas och prövar ett nytt uppdragsbolag fram till godkännandet', async () => {
   io.user = REGISTRAR
   const db = io.db = await createFullCanonicalDatabase()
+  await applyActorTestMigrations(db)
   try {
     await setup(db)
     const { saveAgentSetting, onboardSupplierAction } = await import('@/app/admin/ediel/ny-elhandlare/actions')

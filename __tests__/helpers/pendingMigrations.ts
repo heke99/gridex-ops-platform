@@ -19,3 +19,8 @@ export async function applyPendingMigrations(db: PGlite, before: string): Promis
   await db.exec('set check_function_bodies = on')
   for (const file of readdirSync('supabase/migrations').filter(name => /^\d{14}_.*\.sql$/.test(name) && !isCaptured(name) && name < before).sort()) await applyForwardMigration(db, file)
 }
+
+/** Aktörstestets lås, testinställningar, rutter och bolagskontroll. Sidorna använder dessa funktioner. */
+export async function applyActorTestMigrations(db: PGlite): Promise<void> {
+  for (const file of readdirSync('supabase/migrations').filter(name => /^202701206795\d{2}_.*\.sql$/.test(name)).sort()) await applyForwardMigration(db, file)
+}

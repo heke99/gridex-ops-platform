@@ -70,6 +70,7 @@ vi.mock('@/lib/ediel/testing/agtEngine', async importOriginal => ({
     return { id: id(input.companyId === company('A') ? 'A' : 'B', 'c5') }
   },
 }))
+vi.mock('@/lib/ediel/testing/startTestRun', () => ({ startThroughGate: async (_: unknown, create: () => Promise<unknown>) => create() }))
 vi.mock('@/lib/ediel/orchestrator', async importOriginal => ({
   ...(await importOriginal<Row>()),
   sendQueuedEdielMessage: async (input: { edielMessageId: string }) => { io.calls.push(`sändning ${input.edielMessageId}`); return { id: input.edielMessageId } },
@@ -262,6 +263,26 @@ describe('handläggaren i bolag A skickar bolag B:s bolag och id', () => {
       expect((await using(id('A', kind))).calls.some(call => call.startsWith(effect))).toBe(true)
     }, 60_000)
   })
+
+  it('aktörstestets knappar kräver testbehörighet, som databasen', async () => {
+    const actions = await import('@/lib/ediel/actionAccess')
+    const others = io.permissions.filter(permission => permission !== 'ediel_testing.write')
+    io.permissions = [...new Set([...others, 'communication.write'])]
+    const start = await import('@/app/admin/platform/actor-testing/actions')
+    expect((await attempt(() => start.syncActorTestsAction(form({ company_id: company('A') })), 'A'))).toEqual({ outcome: 'Forbidden', calls: [] })
+    await expect(actions.requireEdielWriteActionAccess()).resolves.toBeTruthy()
+    io.permissions = [...io.permissions, 'ediel_testing.write']
+    await expect(actions.requireEdielTestingWriteActionAccess()).resolves.toBeTruthy()
+  }, 60_000)
+
+  it('ett utskick kräver sändbehörighet, inte bara skrivbehörighet', async () => {
+    const { run } = TESTING.createEdielAgtOutboundCommandAction
+    const others = io.permissions.filter(permission => !['communication.send', 'ediel.send'].includes(permission))
+    io.permissions = [...new Set([...others, 'communication.write', 'ediel_testing.write'])]
+    expect((await attempt(side => run(testing(side)), 'A')).calls).toEqual([])
+    io.permissions = [...io.permissions, 'ediel.send']
+    expect((await attempt(side => run(testing(side)), 'A')).calls.some(call => call.startsWith('agt-utskick'))).toBe(true)
+  }, 60_000)
 
   it('plattformens administratör kan låta testkörningen avgöra bolaget, men inte blanda två bolag', async () => {
     io.platform = true

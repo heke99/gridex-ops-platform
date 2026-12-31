@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { EdielMessageRow } from '@/lib/ediel/types'
-import { runActorTestAutomation, syncActorTestingForMessage, syncActorTestResultFromExistingMessages } from '@/lib/ediel/actorTestingEngine'
+import { ACTOR_TEST_CASES } from '@/lib/ediel/actorTesting'
+import { buildActorTestingEvidencePackage, renderActorTestingEvidenceCsv, renderActorTestingEvidencePdf, runActorTestAutomation, syncActorTestingForMessage, syncActorTestResultFromExistingMessages, syncAllActorTestsForCompany } from '@/lib/ediel/actorTestingEngine'
 const port = vi.hoisted(() => ({
   create: vi.fn(),
   respond: vi.fn(),
@@ -467,4 +468,45 @@ it.each([false, true])('keeps explicit S03 admin sync separate from a younger ac
   expect(port.attach).toHaveBeenCalledOnce()
   expect(port.attach).toHaveBeenCalledWith(expect.objectContaining({ testRunId: 'run', edielMessageId: 'source' }))
   expect(port.create).not.toHaveBeenCalled()
+})
+
+it('skriver att meddelandet är förberett tills det är skickat', async () => {
+  caseCode = 'L1'
+  const draft = { ...base, id: 'source', message_family: 'PRODAT', message_code: 'Z03', status: 'draft', related_message_id: null }
+  given([draft])
+  const waiting = await syncActorTestResultFromExistingMessages({ ...input, testKey: 'L1' })
+  expect(waiting.portalStatus).toMatch(/^Förberedd, inte skickad/)
+  given([{ ...draft, status: 'sent' }])
+  expect((await syncActorTestResultFromExistingMessages({ ...input, testKey: 'L1' })).portalStatus).toMatch(/^Skickad\. Väntar/)
+})
+
+it('fortsätter med övriga fall när ett fall inte går att läsa', async () => {
+  given([])
+  const from = port.from.getMockImplementation()!
+  let reads = 0
+  port.from.mockImplementation((table: string) => {
+    if (table === 'ediel_test_runs' && ++reads === 2) throw new Error('läsfel')
+    return from(table)
+  })
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const outcome = await syncAllActorTestsForCompany({ actorUserId: 'operator', companyId: 'A', autoRespond: false })
+  expect(outcome).toHaveLength(ACTOR_TEST_CASES.length)
+  expect(outcome.filter(item => item.status === 'sync_failed')).toHaveLength(1)
+})
+
+it('visar i alla tre underlagen att ett godkännande är inaktuellt och vilken version det gäller', async () => {
+  given([])
+  results = [
+    { company_id: 'A', test_key: 'L1', status: 'passed', is_stale: true, stale_reason: 'Rutten ändrades', configuration_snapshot_id: 'version-1', configuration_hash: 'summa-1' },
+    { company_id: 'A', test_key: 'L2', status: 'passed', is_stale: false, configuration_snapshot_id: 'version-2', configuration_hash: 'summa-2' },
+  ]
+  const evidence = await buildActorTestingEvidencePackage('A')
+  expect(evidence.tests.find(test => test.testKey === 'L1')).toMatchObject({ isStale: true, staleReason: 'Rutten ändrades', configurationSnapshotId: 'version-1', configurationHash: 'summa-1' })
+  expect(evidence.tests.find(test => test.testKey === 'L2')).toMatchObject({ isStale: false })
+  const [, first, second] = renderActorTestingEvidenceCsv(evidence).split('\n')
+  expect(first).toContain('"Ja","Rutten ändrades","version-1","summa-1"')
+  expect(second).toContain('"Nej","","version-2","summa-2"')
+  const pdf = Buffer.from(renderActorTestingEvidencePdf(evidence)).toString('utf8')
+  expect(pdf).toContain('INAKTUELLA RESULTAT: L1)')
+  expect(pdf).toContain('Version: version-1')
 })

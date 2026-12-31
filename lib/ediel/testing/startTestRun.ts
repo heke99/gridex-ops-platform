@@ -18,6 +18,14 @@ const REFUSALS: Record<string, string> = {
  */
 export async function startEdielTestRun(input: StartInput): Promise<EdielTestRunRow> {
   const environmentType = input.environmentType ?? 'agt_test'
+  return startThroughGate({ ...input, environmentType }, () => createEdielTestRun({ ...input, environmentType }))
+}
+
+type GateInput = Pick<StartInput, 'companyId' | 'roleCode' | 'testSuite'> & Partial<Pick<StartInput, 'messageFamily' | 'environmentType'>>
+
+/** Same gate, refusals and lock check for a caller that creates the run itself. */
+export async function startThroughGate(input: GateInput, create: () => Promise<EdielTestRunRow>): Promise<EdielTestRunRow> {
+  const environmentType = input.environmentType ?? 'agt_test'
   if (environmentType === 'agt_test') {
     await assertEdielEnvironmentGate({
       companyId: input.companyId,
@@ -29,7 +37,7 @@ export async function startEdielTestRun(input: StartInput): Promise<EdielTestRun
 
   let run: EdielTestRunRow
   try {
-    run = await createEdielTestRun({ ...input, environmentType })
+    run = await create()
   } catch (error) {
     const code = String((error as { message?: unknown } | null)?.message ?? '')
     if (REFUSALS[code]) throw new Error(REFUSALS[code], { cause: error })

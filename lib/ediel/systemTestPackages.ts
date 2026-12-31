@@ -245,11 +245,6 @@ export function getSupplierAgtUtiltsSetupPackage(
   }
 }
 
-/** A supplier UTILTS run needs the settings of its own package. */
-export const SUPPLIER_AGT_UTILTS_PACKAGES = EDIEL_SYSTEM_TEST_PACKAGES
-  .map((item) => item.value)
-  .filter((value) => value.startsWith("agt_ddq_utilts_"));
-
 // Only supplier UTILTS has several AGT packages within one suite and role.
 export function matchesSupplierAgtSetupPackage(
   definition: { messageFamily: string; messageCode: string },

@@ -274,6 +274,12 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
               konfigurationsvarningar {warningCount}
             </Badge>
             <Link
+              href="/admin/ediel/system-tests"
+              className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Aktörstest för energitjänsteföretag
+            </Link>
+            <Link
               href="/admin/ediel"
               className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >

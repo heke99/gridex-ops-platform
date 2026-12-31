@@ -6,8 +6,13 @@ import {
   EDIEL_AGT_TGT_SYSTEM_SUPPLIER_ID,
   getEdielAgtRouteName,
 } from '@/lib/ediel/testing/agtRegistry'
-import { SUPPLIER_AGT_UTILTS_PACKAGES } from '@/lib/ediel/systemTestPackages'
+import { EDIEL_SYSTEM_TEST_PACKAGES } from '@/lib/ediel/systemTestPackages'
 import { getEdielSystemTestSettings, type EdielSystemTestSettings } from '@/lib/ediel/systemTestSettings'
+
+/** A supplier UTILTS run needs the settings of its own package. */
+export const SUPPLIER_AGT_UTILTS_PACKAGES = EDIEL_SYSTEM_TEST_PACKAGES
+  .map((item) => item.value)
+  .filter((value) => value.startsWith('agt_ddq_utilts_'))
 
 type CommunicationRouteLite = {
   id: string

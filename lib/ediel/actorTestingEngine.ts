@@ -88,7 +88,20 @@ export type ActorTestingEvidencePackage = {
     edielTestRunId: string | null
     messages: ActorTestingEvidenceMessage[]
     evidence: Record<string, unknown> | null
+    /** Sant när inställningarna har ändrats efter provet. Resultatet gäller då inte längre. */
+    isStale: boolean
+    staleReason: string | null
+    configurationSnapshotId: string | null
+    configurationHash: string | null
   }>
+}
+
+/** Underlagets fält finns i tabellen men inte i den äldre radtypen. */
+type EvidenceResultRow = ActorTestResultRow & {
+  is_stale?: boolean | null
+  stale_reason?: string | null
+  configuration_snapshot_id?: string | null
+  configuration_hash?: string | null
 }
 
 function trimOrNull(value: MaybeString): string | null {
@@ -536,7 +549,9 @@ async function resolveEvidenceStatus(params: {
     }
     return {
       status: 'running',
-      portalStatus: `Skickad. Väntar på ${contrl ? '' : 'positiv CONTRL'}${!contrl && !aperak ? ' och ' : ''}${aperak ? '' : 'negativ APERAK'} från Edielportalen.`,
+      portalStatus: isSentLike(outbound)
+        ? `Skickad. Väntar på ${contrl ? '' : 'positiv CONTRL'}${!contrl && !aperak ? ' och ' : ''}${aperak ? '' : 'negativ APERAK'} från Edielportalen.`
+        : 'Förberedd, inte skickad. Skicka meddelandet till Edielportalen för att gå vidare.',
       failureReason: null,
       messages,
       contrl,
@@ -846,22 +861,30 @@ export async function syncActorTestResultFromExistingMessages(params: {
   return { result: saved, status: resolved.status, portalStatus: resolved.portalStatus, createdAckMessages }
 }
 
+export type ActorTestSyncOutcome = { testKey: string; status: ActorTestStatus | 'sync_failed'; portalStatus: string }
+
+/** Ett fall som inte går att läsa stoppar inte de andra. Utfallet visar vilka som föll. */
 export async function syncAllActorTestsForCompany(params: {
   actorUserId: string
   companyId: string
   autoRespond?: boolean
   autoSend?: boolean
-}): Promise<Array<{ testKey: string; status: ActorTestStatus; portalStatus: string }>> {
-  const synced: Array<{ testKey: string; status: ActorTestStatus; portalStatus: string }> = []
+}): Promise<ActorTestSyncOutcome[]> {
+  const synced: ActorTestSyncOutcome[] = []
   for (const testCase of ACTOR_TEST_CASES) {
-    const result = await syncActorTestResultFromExistingMessages({
-      actorUserId: params.actorUserId,
-      companyId: params.companyId,
-      testKey: testCase.key,
-      autoRespond: params.autoRespond,
-      autoSend: params.autoSend,
-    })
-    synced.push({ testKey: testCase.key, status: result.status, portalStatus: result.portalStatus })
+    try {
+      const result = await syncActorTestResultFromExistingMessages({
+        actorUserId: params.actorUserId,
+        companyId: params.companyId,
+        testKey: testCase.key,
+        autoRespond: params.autoRespond,
+        autoSend: params.autoSend,
+      })
+      synced.push({ testKey: testCase.key, status: result.status, portalStatus: result.portalStatus })
+    } catch (error) {
+      console.error('Actor test sync failed for one case', { testKey: testCase.key, error })
+      synced.push({ testKey: testCase.key, status: 'sync_failed', portalStatus: 'Resultatet kunde inte läsas. Tidigare sparat resultat ligger kvar.' })
+    }
   }
   return synced
 }
@@ -875,7 +898,7 @@ export async function buildActorTestingEvidencePackage(companyId: string): Promi
     .order('test_key', { ascending: true })
 
   if (error) throw error
-  const results = (data ?? []) as unknown as ActorTestResultRow[]
+  const results = (data ?? []) as unknown as EvidenceResultRow[]
 
   const tests = []
   for (const definition of ACTOR_TEST_CASES) {
@@ -912,6 +935,10 @@ export async function buildActorTestingEvidencePackage(companyId: string): Promi
         rawPayload: message.raw_payload,
       })),
       evidence: result?.evidence ?? null,
+      isStale: result?.is_stale === true,
+      staleReason: result?.stale_reason ?? null,
+      configurationSnapshotId: result?.configuration_snapshot_id ?? null,
+      configurationHash: result?.configuration_hash ?? null,
     })
   }
 
@@ -948,6 +975,10 @@ export function renderActorTestingEvidenceCsv(pkg: ActorTestingEvidencePackage):
     'UNB receiver',
     'Interchange reference',
     'Transaction reference',
+    'Inaktuellt',
+    'Orsak till inaktuellt',
+    'Inställningarnas version',
+    'Inställningarnas kontrollsumma',
   ]
   const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`
   const rows = pkg.tests.flatMap((test) => {
@@ -969,6 +1000,10 @@ export function renderActorTestingEvidenceCsv(pkg: ActorTestingEvidencePackage):
       message?.receiverEdielId ?? '',
       message?.interchangeReference ?? '',
       message?.transactionReference ?? '',
+      test.isStale ? 'Ja' : 'Nej',
+      test.staleReason,
+      test.configurationSnapshotId,
+      test.configurationHash,
     ].map(escape).join(','))
   })
   return [header.map(escape).join(','), ...rows].join('\n')
@@ -979,18 +1014,22 @@ function pdfEscape(value: string): string {
 }
 
 export function renderActorTestingEvidencePdf(pkg: ActorTestingEvidencePackage): Uint8Array {
+  const stale = pkg.tests.filter((test) => test.isStale)
   const lines = [
     `Bevispaket - ${pkg.company.name}`,
     `Orgnummer: ${pkg.company.orgNumber ?? '-'}`,
     `Ediel-id: ${pkg.company.edielId ?? '-'}`,
     `BRP: ${pkg.company.brpName ?? '-'} ${pkg.company.brpEdielId ?? ''}`.trim(),
     `Skapad: ${pkg.generatedAt}`,
+    // Står först eftersom långa underlag kapas.
+    stale.length ? `INAKTUELLA RESULTAT: ${stale.map((test) => test.testKey).join(', ')}` : 'Inga inaktuella resultat.',
     '',
     ...pkg.tests.flatMap((test) => [
       `${test.testKey} ${test.testName} (${test.testId ?? '-'})`,
-      `Status: ${test.status ?? 'not_started'} · ${test.messageFamily ?? ''} ${test.messageCode ?? ''}`,
+      `Status: ${test.status ?? 'not_started'}${test.isStale ? ` (INAKTUELLT: ${test.staleReason ?? 'orsak saknas'})` : ''} · ${test.messageFamily ?? ''} ${test.messageCode ?? ''}`,
       `Portal: ${test.portalStatus ?? '-'}`,
       `Fel: ${test.failureReason ?? '-'}`,
+      `Version: ${test.configurationSnapshotId ?? '-'} · Kontrollsumma: ${test.configurationHash ?? '-'}`,
       `Meddelanden: ${test.messages.map((m) => `${m.family}/${m.code}/${m.status}`).join(', ') || '-'}`,
       '',
     ]),
