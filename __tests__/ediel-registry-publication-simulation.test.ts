@@ -56,7 +56,7 @@ beforeAll(async()=>{
 afterAll(()=>db.close())
 
 async function simulate(task:string,version=1,user=admin) {
-  const result=await db.query('SELECT gridex_registry_import.simulate_registry_write_v1($1,$2,$3,$4) AS changes',
+  const result=await db.query<{ changes: unknown }>('SELECT gridex_registry_import.simulate_registry_write_v1($1,$2,$3,$4) AS changes',
     [user,preview,JSON.stringify({publication:{version}}),JSON.stringify([{task}])])
   return result.rows[0].changes
 }

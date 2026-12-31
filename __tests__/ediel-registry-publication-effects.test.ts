@@ -39,7 +39,7 @@ beforeAll(async()=>{
 },30000)
 afterAll(()=>db.close())
 async function state() {
-  const result=await db.query('SELECT gridex_registry_import.electricity_state_v1() AS value')
+  const result=await db.query<{ value: unknown }>('SELECT gridex_registry_import.electricity_state_v1() AS value')
   return JSON.stringify(result.rows[0].value)
 }
 async function differences(changes:string) {
@@ -49,7 +49,7 @@ async function differences(changes:string) {
     await db.exec(changes)
     const after=await state()
     expect(after).not.toMatch(/hidden|confidential/)
-    const result=await db.query('SELECT gridex_registry_import.electricity_effects_v1($1,$2) AS value',[before,after])
+    const result=await db.query<{ value: unknown }>('SELECT gridex_registry_import.electricity_effects_v1($1,$2) AS value',[before,after])
     return result.rows[0].value
   } finally { await db.exec('ROLLBACK') }
 }

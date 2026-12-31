@@ -32,7 +32,7 @@ afterAll(()=>db.close())
 async function asRole(role:'authenticated'|'anon'|'service_role',query:string,args:string[]) {
   await db.exec('BEGIN; SET LOCAL ROLE '+role)
   try {
-    const rows=await db.query(query,args)
+    const rows=await db.query<{ receipt: unknown }>(query,args)
     await db.exec('COMMIT')
     return rows
   } catch (error) {
