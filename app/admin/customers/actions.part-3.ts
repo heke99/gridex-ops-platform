@@ -1,4 +1,5 @@
 // Extracted from actions.ts; keep public imports on the facade module.
+import { parseMixedInterval } from '@/lib/customer-contracts/mixedInterval'
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { revalidatePath } from "next/cache"
 import { createHash } from "node:crypto"
@@ -69,6 +70,7 @@ export function buildAdminIntakeIdempotencyKey(
     // Pricing/contract terms: a corrected special price must not be treated
     // as a replay of the earlier submission.
     params.contractTypeOverride ?? "",
+    ...(params.mixedIntervalResolution ? [params.mixedIntervalResolution] : []),
     params.contractStatus ?? "",
     params.contractSigningMethod ?? "",
     params.contractSignedDate ?? "",
@@ -593,6 +595,7 @@ export async function buildCustomerParamsFromImportRow(params: {
     contractTypeOverride: row.contract_type_override
       ? parseContractType(row.contract_type_override)
       : null,
+    mixedIntervalResolution: parseMixedInterval(row.mixed_interval_resolution),
     fixedPriceOrePerKwh: parseNumber(row.fixed_price_ore_per_kwh || ""),
     spotMarkupOrePerKwh: parseNumber(row.spot_markup_ore_per_kwh || ""),
     variableFeeOrePerKwh: parseNumber(row.variable_fee_ore_per_kwh || ""),

@@ -1,4 +1,4 @@
-import type { E66BasisIssue } from '@/lib/ediel/utilts/e66SeriesBasis'
+import type { E66BasisIssue, E66BasisUnclear } from '@/lib/ediel/utilts/e66SeriesBasis'
 import { settlementRecipientReview } from '@/lib/ediel/utilts/settlementRecipientReview'
 import { matchesSentE73Reply } from '@/lib/ediel/utilts/e73ReplyBinding'
 import {prepareSourceAckDraft, readRetainedE66FileAck} from '@/lib/ediel/ack/prepareSourceAckDraft'
@@ -120,6 +120,7 @@ export type UtiltsTransactionMatch = {
   matchStatus: 'matched' | 'unmatched' | 'not_applicable'
   /** Why the series is refused although the point is known. */
   basisIssue?: E66BasisIssue
+  basisUnclear?: E66BasisUnclear
 }
 
 export function arrayFromCandidate(value: unknown): unknown[] {

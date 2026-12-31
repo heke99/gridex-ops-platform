@@ -269,6 +269,9 @@ class FiniteQuery {
     // R19: the merged customer cards of one company, in both directions.
     const merged = this.table === 'customers' ? /^id\.in\.\(([a-f0-9,-]+)\),merged_into_customer_id\.in\.\(\1\)$/.exec(expression) : null
     if (merged) { this.filters.push({ kind: 'mergedCards', column: '', value: merged[1].split(',') }); return this }
+    // Fullmakten väljs i databasen: samma avtal i någon av kolumnerna, eller inget avtal alls.
+    const agreement = this.table === 'powers_of_attorney' ? /^customer_contract_id\.eq\."([a-f0-9-]+)",contract_id\.eq\."\1",and\(customer_contract_id\.is\.null,contract_id\.is\.null\)$/i.exec(expression) : null
+    if (agreement) { this.filters.push({ kind: 'agreementOrUnbound', column: '', value: agreement[1] }); return this }
     const customerWide = this.table === 'powers_of_attorney' && /^site_id\.eq\.([a-f0-9-]+),customer_site_id\.eq\.\1,and\(site_id\.is\.null,customer_site_id\.is\.null\)$/i.test(expression)
     if (!customerWide && !/^(customer_site_id|site_id)\.eq\.[a-f0-9-]+,(customer_site_id|site_id)\.eq\.[a-f0-9-]+$/i.test(expression)) this.boundary.deny(`or:${expression}`)
     this.filters.push({ kind: 'or', column: '', value: expression }); return this
@@ -287,6 +290,7 @@ class FiniteQuery {
       if (filter.kind === 'is') return (row[filter.column] ?? null) === filter.value
       if (filter.kind === 'notNull') return row[filter.column] != null
       if (filter.kind === 'sharedOrOwn') return row.company_id == null || row.company_id === filter.value
+      if (filter.kind === 'agreementOrUnbound') return row.customer_contract_id === filter.value || row.contract_id === filter.value || (row.customer_contract_id == null && row.contract_id == null)
       if (filter.kind === 'in') return (filter.value as unknown[]).includes(row[filter.column])
       if (filter.kind === 'mergedCards') return [row.id, row.merged_into_customer_id].some(value => (filter.value as unknown[]).includes(value))
       if (filter.kind === 'or') {

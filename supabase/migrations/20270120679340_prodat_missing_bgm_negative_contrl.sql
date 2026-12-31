@@ -62,4 +62,7 @@ SELECT pg_temp.replace_once('gridex_ediel_header_negative_birth.is_bound_v1(publ
 SELECT pg_temp.replace_once('gridex_ediel_common_header.capture_source()',ARRAY[
  $f$IF TG_OP='INSERT' AND NEW.message_family='PRODAT' AND gridex_ediel_header_negative_birth.is_bound_v1(NEW,true) IS TRUE THEN$f$,
  $f$IF TG_OP='INSERT' AND NEW.message_family='PRODAT' AND gridex_ediel_header_negative_birth.classify_utilts_missing_bgm_v1(NEW.raw_payload) IS NULL AND gridex_ediel_header_negative_birth.is_bound_v1(NEW,true) IS TRUE THEN$f$]);
+
+-- Only functions that read the keys are changed. The ledger is rebuilt as the guard for the keys requires.
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
 COMMIT;

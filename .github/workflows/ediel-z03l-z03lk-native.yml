@@ -308,7 +308,7 @@ jobs:
           cases = list(junit.iter('testcase'))
           names = [(case.get('classname'), case.get('name')) for case in cases]
           fixed = [
-              'holds a genuine Z04 with unknown UTILTS declaration when own field 259 is omitted',
+              'accepts a genuine Z04 without own field 259 as no readings in UTILTS and confirms the switch once',
               'queues the signed own original and keeps physical ACKs distinct from the causal business confirmation',
               'refuses each of the 23 required fields and the UD parent before public persistence',
               'qualifies active IV and selected IT/address facts through the ordinary producer, then refuses each applicable D omission',

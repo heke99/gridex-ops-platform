@@ -68,7 +68,8 @@ export function futureNativeSupplyDate(days=14){
 /** Ett historiskt byte anmäldes i tid, inte i dag. Underlag med passerad startdag köar därför sin
  * anmälan med klockan i god tid före starten. Produktens regel om startdagen gäller som vanligt. */
 export async function atNativeNotificationTime<T>(startDate:string,queue:()=>Promise<T>):Promise<T>{
- if(startDate>=futureNativeSupplyDate())return queue()
+ // Före 2026-04-01 finns ingen PRODAT-anvisning att skriva efter. En sådan anmälan skrivs med dagens klocka.
+ if(startDate>=futureNativeSupplyDate()||startDate<'2026-04-21')return queue()
  vi.useFakeTimers({toFake:['Date'],now:new Date(Date.parse(`${startDate}T12:00:00Z`)-20*86400000)})
  try{return await queue()}finally{vi.useRealTimers()}
 }
@@ -91,6 +92,8 @@ export async function seedNormalSwitchNativeFixture(input:NormalSwitchFixtureInp
  if(input.initialSubtype!==undefined&&!['L','H'].includes(input.initialSubtype))throw Error('native_switch_initial_subtype_unsupported')
  const companyId=randomUUID(),actorUserId=randomUUID(),customerId=randomUUID(),siteId=randomUUID(),pointId=randomUUID(),contractId=randomUUID(),gridId=randomUUID(),switchId=randomUUID(),routeId=randomUUID(),routeProfileId=randomUUID(),marketActor=input.gridOwner?.marketActorId??randomUUID()
  const external=input.external??fixtureGsrn(),requestedStartDate=input.requestedStartDate??futureNativeSupplyDate()
+ // Bolaget är registrerat före ett historiskt bytes anmälan (atNativeNotificationTime).
+ const registeredSince=`LEAST(clock_timestamp()-interval '1 day',${literal(requestedStartDate)}::timestamptz-interval '30 days')`
  const customerIdentity='198112189876',brpEdielId='99876',marker={test_center:{kind:'invoice_test_customer'}}
  sql(`INSERT INTO public.companies(id,name,status) VALUES(${literal(companyId)},'Synthetic normal switch native','active');
  INSERT INTO auth.users(instance_id,confirmation_token,recovery_token,email_change_token_new,email_change,id,aud,role,email,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at,is_sso_user,is_anonymous) VALUES('00000000-0000-0000-0000-000000000000','','','','',${literal(actorUserId)},'authenticated','authenticated',${literal(`${actorUserId}@example.invalid`)},now(),'{}','{}',now(),now(),false,false);
@@ -106,11 +109,11 @@ export async function seedNormalSwitchNativeFixture(input:NormalSwitchFixtureInp
  INSERT INTO public.admin_users(user_id,role,is_active) VALUES(${literal(actorUserId)},'platform_admin',true);
  UPDATE public.company_capabilities SET enabled=true,readiness_status='ready' WHERE company_id=${literal(companyId)} AND capability_code='ediel_test';`)
  const sender=sql<string>(`BEGIN; SELECT pg_advisory_xact_lock(hashtextextended('native_outbound_legal_actor_identifier',0));
- WITH available AS (SELECT candidate::text value FROM generate_series(40000,49999) candidate WHERE NOT EXISTS(SELECT FROM public.tenant_actor_identifiers WHERE identifier_type='EdielId' AND identifier_value=candidate::text) AND NOT EXISTS(SELECT FROM public.platform_actor_identifiers WHERE identifier_type='EdielId' AND identifier_value=candidate::text) ORDER BY candidate LIMIT 1), allocated AS (INSERT INTO public.tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from) SELECT ${literal(companyId)},'test',${literal(actorUserId)},'EdielId',value,clock_timestamp()-interval '1 day' FROM available RETURNING identifier_value) SELECT to_jsonb(identifier_value) FROM allocated;COMMIT;`)
+ WITH available AS (SELECT candidate::text value FROM generate_series(40000,49999) candidate WHERE NOT EXISTS(SELECT FROM public.tenant_actor_identifiers WHERE identifier_type='EdielId' AND identifier_value=candidate::text) AND NOT EXISTS(SELECT FROM public.platform_actor_identifiers WHERE identifier_type='EdielId' AND identifier_value=candidate::text) ORDER BY candidate LIMIT 1), allocated AS (INSERT INTO public.tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from) SELECT ${literal(companyId)},'test',${literal(actorUserId)},'EdielId',value,${registeredSince} FROM available RETURNING identifier_value) SELECT to_jsonb(identifier_value) FROM allocated;COMMIT;`)
  const receiver=input.gridOwner?input.gridOwner.receiver:sql<string>(`BEGIN;SELECT pg_advisory_xact_lock(hashtextextended('native_outbound_dispatch_actor_identifier',0));WITH actor AS (INSERT INTO public.platform_market_actors(id,name,status,match_status,visible_to_tenants) VALUES(${literal(marketActor)},${literal(`Synthetic normal grid ${marketActor}`)},'active','verified',true) RETURNING id),available AS (SELECT candidate::text value FROM generate_series(60000,89999) candidate WHERE NOT EXISTS(SELECT FROM public.platform_actor_identifiers WHERE identifier_type='EdielId' AND identifier_value=candidate::text) ORDER BY candidate LIMIT 1),allocated AS (INSERT INTO public.platform_actor_identifiers(actor_id,identifier_type,identifier_value,is_verified) SELECT actor.id,'EdielId',available.value,true FROM actor CROSS JOIN available RETURNING identifier_value) SELECT to_jsonb(identifier_value) FROM allocated;COMMIT;`)
  const supplierEdielId=sender
- sql(`INSERT INTO public.tenant_ediel_profiles(company_id,environment,market,is_enabled,valid_from) VALUES(${literal(companyId)},'test','electricity',true,clock_timestamp()-interval '1 day');
- INSERT INTO public.tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from) VALUES(${literal(companyId)},'test',${literal(actorUserId)},'electricity_supplier',clock_timestamp()-interval '1 day');
+ sql(`INSERT INTO public.tenant_ediel_profiles(company_id,environment,market,is_enabled,valid_from) VALUES(${literal(companyId)},'test','electricity',true,${registeredSince});
+ INSERT INTO public.tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from) VALUES(${literal(companyId)},'test',${literal(actorUserId)},'electricity_supplier',${registeredSince});
  INSERT INTO public.ediel_actor_settings(company_id,environment,actor_name,actor_ediel_id,ediel_id) VALUES(${literal(companyId)},'test','Synthetic normal supplier',${literal(sender)},${literal(sender)});
  INSERT INTO public.ediel_brp_settings(company_id,environment,brp_ediel_id,brp_name) VALUES(${literal(companyId)},'test',${literal(brpEdielId)},'Synthetic native BRP');
  INSERT INTO public.grid_owners(id,company_id,name,ediel_id,environment,is_active,lifecycle_status,owner_code) VALUES(${literal(gridId)},${literal(companyId)},'Synthetic normal grid',${literal(receiver)},'test',true,'active','TES');

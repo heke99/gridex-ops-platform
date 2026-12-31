@@ -108,6 +108,8 @@ const HEADER_ALIASES: Record<string, string> = {
   start_date_source: 'start_date_source',
   avtalsform: 'contract_offer_name',
   avtalstyp: 'contract_type_override',
+  mixad_del: 'mixed_interval_resolution',
+  mixed_interval_resolution: 'mixed_interval_resolution',
   bindningstid: 'binding_months',
   uppsagningstid: 'notice_months',
   'uppsägningstid': 'notice_months',

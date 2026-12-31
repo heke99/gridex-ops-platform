@@ -99,6 +99,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/supabase/server') return { createSupabaseServerClient: async () => client }
     if (name === '@/lib/supabase/service') return {
       supabaseService: {
+        from: query,
         rpc: async (rpc: string, input: { p_company_id: string; p_targets?: {id: string; company_id: string}[] }) => {
           if (rpc === 'gridex_list_webhook_admin_commands_v1') {
             return { data: (input.p_targets ?? []).flatMap(target => {
@@ -118,6 +119,11 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
         },
       },
     }
+    if (name === '@/lib/supabase/tenantDb') return load('lib/supabase/tenantDb.ts')
+    if (name === '@/lib/supabase/tenantQuery') return load('lib/supabase/tenantQuery.ts')
+    if (name === '@/components/admin/StaffText') return load('components/admin/StaffText.tsx')
+    if (name === './format') return load('lib/ui/format.ts')
+    if (name === '@/lib/ui/plainStaffText') return load('lib/ui/plainStaffText.ts')
     if (name === 'next/link') return { default: ({ href, children }: { href: string; children: React.ReactNode }) => React.createElement('a', { href }, children) }
     if (name === '@/components/admin/OperationFailure') return { OperationFailure }
     if (name === '@/components/admin/AdminHeader') return { default: ({ title }: { title: string }) => React.createElement('h1', null, title) }

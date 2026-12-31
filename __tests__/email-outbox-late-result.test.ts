@@ -81,7 +81,8 @@ beforeAll(async () => {
   await applyForwardMigration(io.db, '20270120679071_email_review_attempt')
   await applyForwardMigration(io.db, '20270120679297_hold_signed_contract_mail_revision')
   await prepareServiceRole(io.db)
-  await insertMigrationReferenceRows(io.db, ['gridex_correction_process.epochs'])
+  // Ett stoppat första utskick blir ett ärende, och ärendets spår behöver katalograderna från migreringarna.
+  await insertMigrationReferenceRows(io.db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
   await io.db.exec(`set session_replication_role = replica;
     insert into companies(id,name,status) values('${id(1)}','A','active');
     insert into customers(id,company_id,status,email) values('${id(2)}','${id(1)}','active','recipient@example.invalid');

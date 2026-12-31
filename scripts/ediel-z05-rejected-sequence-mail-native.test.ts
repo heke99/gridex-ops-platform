@@ -69,6 +69,15 @@ const state=(company:string)=>sql<State>(`SELECT jsonb_build_object(
  'answers',(SELECT coalesce(jsonb_agg(jsonb_build_object('family',a.message_family,'outcome',a.ack_outcome,'raw',a.raw_payload) ORDER BY a.message_family,a.created_at),'[]') FROM public.ediel_messages a JOIN public.ediel_messages s ON s.id=a.related_message_id AND s.company_id=a.company_id
   WHERE a.company_id=${lit(company)} AND a.direction='outbound' AND s.message_code='Z05'),
  'outbox',(SELECT count(*) FROM public.ediel_outbox o JOIN public.ediel_messages s ON s.id=o.source_message_id WHERE o.company_id=${lit(company)} AND s.message_code='Z05'))`)
+/** Every outbound message of the company, also the receipt for a repeated file, which has no message of its own. */
+const outbound=(company:string)=>sql<{id:string;family:string;outcome:string|null;raw:string}[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'family',message_family,'outcome',ack_outcome,'raw',raw_payload) ORDER BY created_at,id),'[]') FROM public.ediel_messages WHERE company_id=${lit(company)} AND direction='outbound'`)
+/** T 24.A r7 p. 13 and 24: the repeated file gets exactly one negative CONTRL and no APERAK. */
+function expectOneNegativeContrl(before:ReturnType<typeof outbound>,after:ReturnType<typeof outbound>){
+ expect(after.filter(row=>before.some(old=>old.id===row.id))).toEqual(before)
+ const added=after.filter(row=>!before.some(old=>old.id===row.id))
+ expect(added.map(row=>[row.family,row.outcome])).toEqual([['CONTRL','negative']])
+ expect(added[0].raw).toMatch(/'UCI\+[^']*\+4(\+[^']*)?'/)
+}
 const trail=(company:string)=>JSON.stringify(sql(`SELECT jsonb_build_object(
  'jobs',(SELECT jsonb_agg(jsonb_build_object('status',status,'error',error_message)) FROM public.inbound_processing_jobs WHERE company_id=${lit(company)}),
  'events',(SELECT jsonb_agg(jsonb_build_object('message',e.message,'reason',e.payload->'reason') ORDER BY e.created_at) FROM public.ediel_message_events e JOIN public.ediel_messages m ON m.id=e.ediel_message_id WHERE m.company_id=${lit(company)} AND m.direction='inbound'))`))
@@ -86,9 +95,11 @@ it.each([['skips a number',['1','3'],'42'],['starts at two',['2'],'42'],['is mis
  expect([...answered.answers[0].raw.matchAll(/ERC\+(\d+)::260'FTX\+AAO\+\+(\d+)::260/g)].map(match=>`${match[1]}/${match[2]}`)).toEqual([`${erc}/314`])
  expect(answered.outbox).toBe(2)
  expect(business(f.companyId)).toEqual(before)
- // The same EDIFACT in a second mail gives no second answer.
+ // The same EDIFACT in a second mail is not treated again. It gets one negative CONTRL and nothing else.
+ const sent=outbound(f.companyId)
  await mail(f,raw)
- expect(state(f.companyId)).toEqual(answered)
+ expect(state(f.companyId)).toEqual({...answered,outbox:3})
+ expectOneNegativeContrl(sent,outbound(f.companyId))
  expect(business(f.companyId)).toEqual(before)
  expect([business(other.companyId),messages(other.companyId)]).toEqual(otherBefore)
 })

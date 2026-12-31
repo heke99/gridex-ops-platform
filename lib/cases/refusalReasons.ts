@@ -2,6 +2,7 @@ import 'server-only'
 import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { readByIds } from '@/lib/db/completeRead'
 import type { createSupabaseServerClient } from '@/lib/supabase/server'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { plainText } from './casePresentation'
 
 // Bara betydelser som regelregistret anger för en anmälan (lib/ediel/rules, process.prodat.04).
@@ -26,23 +27,36 @@ export function switchRefusalReason(raw: string | null): string | null {
 }
 
 type Client = Awaited<ReturnType<typeof createSupabaseServerClient>>
-type Message = { id: string; company_id: string; related_message_id: string | null; raw_payload: string | null; ack_outcome: string | null; message_family: string; direction: string }
+type Message = { id: string; company_id: string; related_message_id: string | null; ack_outcome: string | null; message_family: string; direction: string }
 
-/** Skälen för de nekade bytena på sidan, lästa samlat med läsarens egna rättigheter. */
+/**
+ * Skälen för de nekade bytena på sidan, lästa samlat. Läsarens egna rättigheter avgör vilka svar som får läsas.
+ * Själva meddelandet är stängt för inloggade. Servern läser det bara för de svaren, inom ärendets bolag.
+ */
 export async function readSwitchRefusals(client: Client, rows: ReadonlyArray<{ id: string; company_id: string }>): Promise<Map<string, string>> {
   if (rows.length === 0) return new Map()
   const company = new Map(rows.map(row => [row.id, row.company_id]))
   const switches = await readByIds<{ id: string; company_id: string; outbound_z03_message_id: string | null }>([...company.keys()], (ids, from, to) =>
     client.from('supplier_switch_requests').select('id,company_id,outbound_z03_message_id').in('id', ids).order('id').range(from, to))
   const messages = async (ids: Array<string | null>) => new Map((await readByIds<Message>([...new Set(ids.filter((id): id is string => Boolean(id)))], (chunk, from, to) =>
-    client.from('ediel_messages').select('id,company_id,related_message_id,raw_payload,ack_outcome,message_family,direction').in('id', chunk).order('id').range(from, to)))
+    client.from('ediel_messages').select('id,company_id,related_message_id,ack_outcome,message_family,direction').in('id', chunk).order('id').range(from, to)))
     .map(message => [message.id, message]))
   const sent = await messages(switches.map(row => row.outbound_z03_message_id))
   const answers = await messages([...sent.values()].filter(message => message.ack_outcome === 'negative').map(message => message.related_message_id))
-  return new Map(switches.flatMap(row => {
+  const refusals = switches.flatMap(row => {
     const answer = answers.get(sent.get(row.outbound_z03_message_id ?? '')?.related_message_id ?? '')
     if (!answer || answer.company_id !== company.get(row.id) || answer.direction !== 'inbound' || answer.message_family !== 'APERAK') return []
-    const reason = switchRefusalReason(answer.raw_payload)
-    return reason ? [[row.id, reason] as const] : []
+    return [{ switchId: row.id, companyId: answer.company_id, answerId: answer.id }]
+  })
+  const originals = new Map<string, string | null>()
+  for (const companyId of new Set(refusals.map(row => row.companyId))) {
+    const ids = [...new Set(refusals.flatMap(row => row.companyId === companyId ? [row.answerId] : []))]
+    const own = await readByIds<{ id: string; raw_payload: string | null }>(ids, (chunk, from, to) =>
+      tenantSelect(companyId, 'ediel_messages', 'id,raw_payload').in('id', chunk).order('id').range(from, to))
+    for (const row of own) originals.set(row.id, row.raw_payload)
+  }
+  return new Map(refusals.flatMap(row => {
+    const reason = switchRefusalReason(originals.get(row.answerId) ?? null)
+    return reason ? [[row.switchId, reason] as const] : []
   }))
 }

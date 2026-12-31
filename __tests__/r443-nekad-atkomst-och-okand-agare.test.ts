@@ -1,4 +1,3 @@
-import { applyForwardMigration } from './helpers/forwardMigration'
 // r443: IN.16
 // Rad 166: nekad åtkomst loggas minimerat, och databasens RLS håller uppgifter utan
 // känd ägare borta från bolagen. Riktiga rutter, riktiga vakter, riktiga klienter och

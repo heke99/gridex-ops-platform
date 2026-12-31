@@ -34,7 +34,7 @@ import {ensureZ04DReferenceTask} from '@/lib/ediel/prodat/receivedZ04DReferenceL
 import {isReceivedProduction,noteWaitingProduction} from '@/lib/ediel/production/productionReceipt';
 import { applicationReview } from '@/lib/ediel/lastResort/applicationReview';
 import {readSupplyReceptionNotice,type SupplyAnswer,type SupplyReceptionState} from '@/lib/ediel/lastResort/supplyReception';
-import {tenantSelect} from '@/lib/supabase/tenantQuery';
+import {readSupplyAnswer} from '@/lib/ediel/lastResort/supplyAnswer';
 import {recordHeldAreaReplies,recordHeldSupplyReplies} from '@/lib/ediel/flows/heldSupplyReplyReview';
 import { reviewMissingSenderTransport, SENDER_TRANSPORT_UNDECIDED } from '@/lib/ediel/prodat/receivedSenderTransport';
 import { holdMissingPartyCountry } from '@/lib/ediel/flows/heldPartyCountry';
@@ -49,7 +49,7 @@ import {readReceivedProdatFinalResponsePlan} from '@/lib/ediel/core/receivedProd
 // lib/ediel/flows/inboundProcessing.ts
 import {hasReceivedProdatHeaderRejection,isStoredWithSubtypeProblem} from '@/lib/ediel/prodat/receivedProdatHeaderRejection';
 import {isQualifiedProdatApplicationError} from "@/lib/ediel/prodat/prodatDiagnosticProjection";
-import {prodatSequenceRejection} from '@/lib/ediel/prodat/prodatAckMessageFunction';
+import {prodatSequenceRejection,prodatWholeMessageRejection} from '@/lib/ediel/prodat/prodatAckMessageFunction';
 import {prodatHeaderFieldRejection} from "@/lib/ediel/prodat/prodatHeaderDateRejection";
 import {tokenizeEdifact,segmentComposite} from "@/lib/ediel/core/edifactTokenizer";
 import {prodatCharacteristicValues} from "@/lib/ediel/prodat/prodatCharacteristicFields";
@@ -638,29 +638,6 @@ async function receiveSupplyNotice(message:EdielMessageRow,state:SupplyReception
   if(message.message_family!=='PRODAT'||message.message_code!=='Z04'||message.direction!=='inbound'||!message.company_id||!message.raw_payload)return null;
   return recordSupplyReception({companyId:message.company_id,messageId:message.id,rawPayload:message.raw_payload,
     receivedAt:message.message_received_at??message.created_at,state,answer,refresh});
-}
-
-/** The APERAK that actually exists for the source. It counts as answered when it is
- * sent or in a status that the outbox sends by itself, 'prepared' included. An uncertain
- * delivery may already have arrived. 'rejected' is a complete negative answer. */
-async function readSupplyAnswer(companyId:string,messageId:string):Promise<SupplyAnswer|'rejected'>{
-  // The stored rows themselves: the source may have failed before it got the
-  // confirmed rule basis that the ordinary status read requires.
-  const stored=await tenantSelect(companyId,'ediel_messages','id,ack_outcome,raw_payload')
-    .eq('related_message_id',messageId).eq('direction','outbound').eq('message_family','APERAK');
-  if(stored.error)throw stored.error;
-  const answers=(stored.data??[]) as unknown as Pick<EdielMessageRow,'id'|'ack_outcome'|'raw_payload'>[];
-  if(!answers.length)return 'missing';
-  const accepts=(answer:{raw_payload:string|null})=>{const {segments,una}=tokenizeEdifact(answer.raw_payload??'');
-    return segments.some(token=>token.tag==='ERC'&&segmentComposite(token,1,una)[0]==='100')};
-  if(!answers.some(accepts))return 'rejected';
-  const {data,error}=await tenantSelect(companyId,'ediel_outbox','ediel_message_id,status').in('ediel_message_id',answers.map(answer=>answer.id));
-  if(error)throw error;
-  const outbox=(data??[]) as unknown as {ediel_message_id:string;status:string}[];
-  if(outbox.some(row=>row.status==='delivery_uncertain'))return 'uncertain';
-  const underway=new Set(outbox.filter(row=>['prepared','queued','sending','sent'].includes(row.status)).map(row=>row.ediel_message_id));
-  if(answers.some(answer=>!underway.has(answer.id)))return 'unsent';
-  return answers.every(answer=>answer.ack_outcome==='positive')?'positive':'partial';
 }
 
 /** Brings the task in line with the stored answer. A path that did not execute the
@@ -1414,7 +1391,8 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
   const sequence = headerWire ? prodatSequenceRejection({sourceWire:headerWire,messageCode:runtimeMessage.message_code,
     errors:headerPlan?.applicationErrors}) : null;
   if (runtimeMessage.message_family === "PRODAT" &&
-      (header202?.defect || header313?.defect || header205?.defect || header206?.defect || sequence?.defect)) {
+      (header202?.defect || header313?.defect || header205?.defect || header206?.defect || sequence?.defect ||
+        prodatWholeMessageRejection({sourceWire:headerWire,errors:headerPlan?.applicationErrors}))) {
     try {
       const negative = canonicalRuntime.decision.responsePlan.some(item =>
         item.family === "APERAK" && item.outcome === "negative" && Boolean(item.applicationErrors?.length));

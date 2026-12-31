@@ -6,6 +6,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addBusinessDays } from '@/lib/ediel/rules/calendar/sfs1930_173'
 import { addCalendarDays, stockholmDateForInstant } from '@/lib/time/stockholm'
+import { captureBefore } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
@@ -94,7 +95,7 @@ const age = async (businessDays: number, from: 'min' | 'max' = 'min') => {
 
 beforeAll(async () => {
   process.env.GRIDEX_MANUAL_OPS_ENVIRONMENT = 'production'
-  db = await createFullCanonicalDatabase()
+  db = await createFullCanonicalDatabase(captureBefore('20270120679850_metering_mail_cases'))
   await prepareServiceRole(db)
   await db.exec(`select set_config('request.jwt.claims', '{"role":"service_role"}', false), set_config('request.jwt.claim.role', 'service_role', false)`)
   await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])

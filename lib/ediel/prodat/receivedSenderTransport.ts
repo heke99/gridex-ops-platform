@@ -1,14 +1,15 @@
 // ID-03, D7, AT-12: ombudet står i UNB och den juridiska avsändaren i NAD+FR. Relationen är en uttrycklig
 // post i aktörsregistret: party_id är den juridiska parten, interchange_party_id den som sänder i UNB.
 // Bara en avsändare som inte finns i registret får svaret ERC 40 med A903 110 (R-PRODAT-X-009-SVAR, P 26.A §3.3).
+// Svaret gäller hela meddelandet (BGM 27) och nämner ingen anläggning eller kund (P 26.A §3.5 s. 100, REV4-P-14).
 // En känd avsändare vars ombud saknas eller väntar på granskning får inget svar: det kan vara ett riktigt ombud som
 // bara inte är godkänt än, och utan styrkt ombud finns inget stöd för ett nekande svar (REV4-P-14). Det blir ett ärende.
 // Databasen prövar uppdraget, både här och igen före effekten (gridex_received_sources.prodat_sender_transport_v1).
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { isFromTestSystem } from '@/lib/ediel/core/testSystem'
 import { inboundBusinessEffectsSuppressed } from '@/lib/ediel/inbound/environmentGate'
+import { rejectsWholeProdat } from '@/lib/ediel/prodat/prodatDiagnosticProjection'
 import { prodatApplicationDiagnostic } from '@/lib/ediel/prodat/prodatFieldDiagnostic'
-import { prodatRegisterGroups } from '@/lib/ediel/prodat/prodatRegisterGroups'
 import type { EdielRulebookIssue } from '@/lib/ediel/rulebook/rulebook'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 
@@ -51,12 +52,12 @@ export async function receivedSenderTransportIssues(message: EdielMessageRow): P
   if (data.relation !== 'missing' || data.known || kind !== 'ZZ' || !/^\d{5}$/.test(legal) || legalList?.trim() !== '160' || legalAgency?.trim() !== 'SVK') return undecided
 
   const input = { code: message.message_code, rawSegments: segments.map(token => token.raw), una }
-  return prodatRegisterGroups(segments, una, message.message_code).groups.filter(group => group.registerPosition === 1).map(group => ({
-    code: SENDER_TRANSPORT_MANDATE_MISSING, severity: 'error', blocking: true, fieldPath: 'UNB/S002/0004', lineIndex: group.lineIndex,
+  return [{
+    code: SENDER_TRANSPORT_MANDATE_MISSING, severity: 'error', blocking: true, fieldPath: 'UNB/S002/0004', lineIndex: -1,
     title: 'Avsändaren finns inte i aktörsregistret',
     description: 'Den part som meddelandet gäller är inte en registrerad aktör, och den som sände filen är inte ett godkänt ombud för den.',
-    prodatDiagnostic: prodatApplicationDiagnostic('110', input, group.segments.map(token => token.raw), 'PRODAT26A:§3.3:40/110;ID-03', group.lineIndex),
-  }))
+    prodatDiagnostic: prodatApplicationDiagnostic('110', input, [], 'PRODAT26A:§3.3:40/110;ID-03', undefined, 'header'),
+  }]
 }
 
 const REVIEWS = {
@@ -94,8 +95,10 @@ function sentByAnother(raw: string | null): boolean {
   return transport?.trim() !== segmentComposite(party, 2, una)[0]?.trim()
 }
 
-/** En anläggning som redan avvisas för ett eget fel, eller ett meddelande som avvisas helt, får inget andra fel. */
+/** En anläggning som redan avvisas för ett eget fel, eller ett meddelande som avvisas helt, får inget andra fel.
+ * En okänd avsändare ska däremot alltid få veta just det: då lämnas inga fel om enskilda anläggningar ut. */
 export function senderIssuesToAnswer(found: readonly EdielRulebookIssue[], sender: readonly SenderTransportIssue[]): EdielRulebookIssue[] {
+  if (sender.some(item => item.code === SENDER_TRANSPORT_MANDATE_MISSING && rejectsWholeProdat(item.prodatDiagnostic))) return sender.map(({ lineIndex: _, ...item }) => item)
   const rejected = found.filter(item => item.blocking || item.severity === 'error').flatMap(item =>
     item.prodatDiagnostic?.kind === 'field' || item.prodatDiagnostic?.kind === 'application' ? [item.prodatDiagnostic] : [])
   if (rejected.some(item => item.occurrence.scope === 'header' || (item.kind === 'field' && item.fieldNumber === '314'))) return []

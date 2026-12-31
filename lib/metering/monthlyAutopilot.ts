@@ -86,7 +86,11 @@ export async function runMeteringMarketDataAutopilot(input: {
   const windows = input.internalDrafts && points.length
     ? await (await import('@/lib/billing/monthlyMeteringWindows')).internalMeteringWindows(input.companyId, input.billingMonth, points)
     : undefined
-  const remaining = points.filter(point => !windows?.has(point.id))
+  // Ett bolag med fakturafil kontrolleras för samma leveransperioder som fakturaunderlaget.
+  const deliveries = !input.internalDrafts && points.length
+    ? await (await import('@/lib/billing/deliveryMeteringPeriods')).deliveryMeteringPeriods(input.companyId, input.billingMonth, points)
+    : undefined
+  const remaining = points.filter(point => !windows?.has(point.id) && !deliveries?.get(point.id)?.every(delivery => delivery.requirement))
   const requirements = await loadMeteringResolutionRequirements({
     companyId: input.companyId,
     meteringPointIds: remaining.map((point) => point.id),
@@ -146,18 +150,24 @@ export async function runMeteringMarketDataAutopilot(input: {
       decisions.push({ meteringPointId: point.id, customerId, decision: 'STOP', issueCodes: ['unsafe_metering_scope'] })
       return
     }
-    const requirement = window?.requirement ?? requirements.get(point.id)
+    const periods = window ? [{ ...window, customerId }] : deliveries?.get(point.id)
+    const requirement = periods?.find(period => period.customerId === customerId)?.requirement
+      ?? periods?.find(period => period.requirement)?.requirement ?? requirements.get(point.id)
+    const productionPoint = (point.product_direction ?? point.measurement_type) === 'production'
     const completeness = await evaluateMeteringCompletenessForMonth({
       companyId: input.companyId,
       billingMonth: input.billingMonth,
-      meteringPoints: [{
-        meteringPointId: point.id,
-        expectedCustomerId: customerId,
-        ...(window ? { expectedPeriod: window.expectedPeriod } : {}),
-        productionPoint: (point.product_direction ?? point.measurement_type) === 'production',
-        requiredResolution: requirement?.contractResolution ?? null,
-        meterCannotDeliver: requirement?.meterCannotDeliver ?? false,
-      }],
+      meteringPoints: (periods ?? [{ customerId, expectedPeriod: undefined, requirement: undefined }]).map(period => {
+        const needed = period.requirement ?? requirements.get(point.id)
+        return {
+          meteringPointId: point.id,
+          expectedCustomerId: period.customerId,
+          ...(period.expectedPeriod ? { expectedPeriod: period.expectedPeriod } : {}),
+          productionPoint,
+          requiredResolution: needed?.contractResolution ?? null,
+          meterCannotDeliver: needed?.meterCannotDeliver ?? false,
+        }
+      }),
       allowEstimatedValues: false,
     })
     const issueCodes = [...new Set(completeness.issues.map((issue) => issue.code))]

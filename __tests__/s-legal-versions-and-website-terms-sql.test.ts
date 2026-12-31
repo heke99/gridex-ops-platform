@@ -22,7 +22,7 @@ const effective = () => one<string>('select tenant_override_id from gridex_tenan
 beforeAll(async () => {
   db = await createDatabaseBefore('20270120679701')
   for (const id of [company, other]) await seed(`insert into companies(id,name,status,is_active) values($1,'Prov','active',true)`, [id])
-  for (const module of ['terms', 'privacy']) await seed(`insert into legal_templates(module_key,name,status) values($1,$1,'active') on conflict (module_key) do nothing`, [module])
+  for (const key of ['terms', 'privacy']) await seed(`insert into legal_templates(module_key,name,status) values($1,$1,'active') on conflict (module_key) do nothing`, [key])
   await seed(`insert into customers(id,company_id,email) values($1,$2,'prov@example.invalid')`, [customer, company])
 }, 180000)
 afterAll(async () => { await db?.close() })

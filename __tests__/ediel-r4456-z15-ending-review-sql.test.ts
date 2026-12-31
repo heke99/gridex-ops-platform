@@ -346,7 +346,12 @@ describe('NY.44: nytt avslut efter ett återtagande (Z15C)', () => {
     await terminate(permission)
     step(1); await ends(permission)
     step(2); expect((await withdraws(permission, 'B80', 'A75')).result).toMatchObject({ applied: false })
-    step(3); expect(await closedWith(permission, await ends(permission))).toEqual([])
+    // ES-24: avslutet gäller fortfarande, så ett nytt Z15 ändrar inte det avslutade tillståndet.
+    step(3)
+    const again = await ends(permission)
+    expect(again.result).toMatchObject({ applied: false, manifest: [{ status: 'held', reason: 'z15_permission_already_ended' }] })
+    expect(await status(permission)).toEqual({ status: 'ended', sites: permission.points.map(() => 'ended') })
+    expect(await alarms(again.message)).toEqual([])
   })
   it('ett återtaget avslut av annat skäl ändrar inte vår uppsägning: svaret på den larmar inte', async () => {
     const permission = await openPermission()

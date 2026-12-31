@@ -14,7 +14,7 @@ const targets = [
   { file: 'tenant-isolation-invariants.yml', job: 'tenant-isolation-invariants', name: 'Require explicit manual confirmation when dispatched', inputs: { confirm_gate: 'GRIDEX_OPS_TENANT_INVARIANTS' } },
   { file: 'production-certification-e2e.yml', job: 'preflight', name: 'Confirm production and target configuration', inputs: { confirm_production: 'PRODUCTION' } },
   { file: 'production-certification-e2e.yml', job: 'tenant-bootstrap', name: 'Confirm explicit synthetic production mutation', inputs: { confirm_production: 'PRODUCTION', confirm_synthetic_tenant: 'CREATE_SYNTHETIC_TENANT' } },
-  { file: 'production-certification-e2e.yml', job: 'tenant-admin-verify', name: 'Confirm manual Strato verification checkpoint', inputs: { confirm_production: 'PRODUCTION', confirm_tenant_admin: 'VERIFIED_TENANT_ADMIN_MANUALLY' } },
+  { file: 'production-certification-e2e.yml', job: 'tenant-admin-verify', name: 'Confirm manual Strato verification checkpoint', inputs: { confirm_production: 'PRODUCTION', confirm_tenant_admin: 'VERIFIED_TENANT_ADMIN_MANUALLY', bootstrap_run_id: '123456' } },
   { file: 'production-certification-e2e.yml', job: 'live-customer-preflight', name: 'Confirm authorized live customer quote', inputs: { confirm_production: 'PRODUCTION', confirm_live_customer: 'AUTHORIZED_LIVE_CUSTOMER' } },
 ]
 const syntheticSecrets: Record<string, string> = {

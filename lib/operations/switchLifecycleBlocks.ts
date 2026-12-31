@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { CustomerCaseRow, CustomerCaseType } from '@/lib/customer-cases/types'
 import type { SupplierSwitchRequestRow, SupplierSwitchRequestStatus } from '@/lib/operations/types'
 import { isUuid } from '@/lib/validation/uuid'
+import { withVerifiedWithdrawalScope } from '@/lib/operations/withdrawalScope'
 
 type LifecycleDecisionType = 'withdrawal' | 'cancelled' | 'rejected'
 
@@ -184,18 +185,18 @@ async function hasLaterAgreement(supabase: SupabaseClient, companyId: string, cu
 function withdrawalScope(caseRow: CustomerCaseRow) {
   if (caseRow.case_type !== 'withdrawal' || caseRow.customer_contract_id) return null
   const { scopeType, scopeId } = (caseRow.metadata ?? {}) as Record<string, unknown>
-  // Databasen (withdrawal_at_place_v1) läser också ärendets egen plats när valet saknar id.
+  // Ett val utan giltigt id är inget val: då gäller ångern hela kunden (withdrawalScope.ts och databasens withdrawal_place_v1).
   const id = exactScopeId(typeof scopeId === 'string' ? scopeId : null)
-    ?? exactScopeId(scopeType === 'site' ? caseRow.site_id : scopeType === 'metering_point' ? caseRow.metering_point_id : null)
   if ((scopeType === 'site' || scopeType === 'metering_point') && id) return { type: scopeType, id } as const
   return { type: 'customer', id: null } as const
 }
 
 export async function createLifecycleDecisionFromCase(
   supabase: SupabaseClient,
-  caseRow: CustomerCaseRow,
+  registeredCase: CustomerCaseRow,
   actorUserId: string | null
 ): Promise<string | null> {
+  const caseRow = await withVerifiedWithdrawalScope(supabase, registeredCase)
   const decisionType = lifecycleDecisionTypeForCase(caseRow.case_type)
   if (!decisionType) return null
 

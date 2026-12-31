@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest'
-import { applyForwardMigration } from './helpers/forwardMigration'
+import { applyForwardMigration, captureBefore } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
 const company = '00000000-0000-4000-8000-00000000000a'
@@ -27,7 +27,9 @@ const values = (from: string, to: string, step: string, kwh: number, extra = '')
   from generate_series('${from}'::timestamptz,'${to}'::timestamptz-interval '1 second',interval '${step}') t`)
 
 beforeAll(async () => {
-  db = await createFullCanonicalDatabase()
+  // Ett gammalt månadsvärde ska flyttas när filerna körs. Då måste databasen vara den före filerna.
+  const earlier = captureBefore(`${migrations[0]}.sql`)
+  db = await createFullCanonicalDatabase(earlier)
   await db.exec(`set session_replication_role=replica;
     -- Värdena läggs in direkt. Importens källprov har egna tester.
     create or replace function gridex_correction_process.capture_v1() returns trigger language plpgsql as $$ begin return coalesce(new,old); end $$;
@@ -48,7 +50,10 @@ beforeAll(async () => {
       select '${third}','${former}','${moved}',t,t,t+interval '1 hour',1 from generate_series('2025-01-31 23:00Z'::timestamptz,'2025-04-30 21:00Z',interval '1 hour') t`)
   await db.query(`select gridex_rebuild_company_analytics_month($1,'2025-03-01')`, [third])
   await db.exec(`update metering_points set customer_id='${later}' where id='${moved}'`)
-  if (!process.env.FORE) for (const migration of migrations) await applyForwardMigration(db, migration)
+  if (!process.env.FORE) for (const migration of migrations) {
+    if (earlier) await db.exec(readFileSync(`supabase/migrations/${migration}.sql`, 'utf8'))
+    else await applyForwardMigration(db, migration)
+  }
 }, 120_000)
 afterAll(async () => { await db.close() })
 beforeEach(async () => { await db.exec('begin; set local session_replication_role=replica') })

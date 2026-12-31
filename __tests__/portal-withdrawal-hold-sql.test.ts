@@ -4,6 +4,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { beforeAll, afterAll, expect, it } from 'vitest'
+import { PREVIOUS_CAPTURE, schemaBefore } from './helpers/forwardMigration'
 
 const db = new PGlite()
 const a = randomUUID(),
@@ -28,7 +29,7 @@ const submit = (contract: string, company = a, customer = owner, done = false) =
   )
 
 beforeAll(async () => {
-  const schema = readFileSync('supabase/schema.sql', 'utf8')
+  const schema = schemaBefore('20270120679283_portal_withdrawal_hold.sql', PREVIOUS_CAPTURE.ref)
   await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE SCHEMA auth; CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql AS $$SELECT 'service_role'::text$$;
     CREATE SCHEMA gridex_correction_process;

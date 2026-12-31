@@ -54,8 +54,18 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120672001_e66_service_company_series')
   await applyForwardMigration(stack.db(), '20270120672101_e66_older_file_after_decisions')
   await applyForwardMigration(stack.db(), '20270120676401_e66_product_not_assigned')
+  await applyForwardMigration(stack.db(), '20270120678001_e66_answers_per_series')
   await applyForwardMigration(stack.db(), '20270120679300_e66_single_series_rejection')
   await applyForwardMigration(stack.db(), '20270120679301_e66_sender_and_supply_time')
+  await applyForwardMigration(stack.db(), '20270120679320_e66_review_saved_with_decision')
+  await applyForwardMigration(stack.db(), '20270120679321_e66_mail_closed_when_finished')
+  await applyForwardMigration(stack.db(), '20270120679322_e66_changed_quality_is_a_correction')
+  await applyForwardMigration(stack.db(), '20270120679323_e66_correction_after_customer_change')
+  await applyForwardMigration(stack.db(), '20270120679324_e66_receipts_after_period_known')
+  await applyForwardMigration(stack.db(), '20270120679325_e66_mail_closed_when_rejected')
+  await applyForwardMigration(stack.db(), '20270120679326_e66_rejected_reply_to_own_request')
+  await applyForwardMigration(stack.db(), '20270120679327_e66_one_case_for_rejected_reply')
+  await applyForwardMigration(stack.db(), '20270120679384_e66_newer_period_plan')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-12-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
@@ -349,3 +359,83 @@ it.each(['approved', 'denied'] as const)('energidelning som väntar hålls med �
   expect(await quarters(point)).toBe(decision === 'approved' ? 96 : 0)
   for (const payload of [single, several]) expect((await cases(payload)).map(row => row.status)).toEqual(['resolved'])
 }, 180000)
+
+// Bara nätägarens mottagningsbevis för det skickade E73-meddelandet är ersatt i databasen.
+beforeAll(async () => {
+  await stack.db().exec(`create table public.prov_e73(id uuid primary key);
+    alter function gridex_ediel_outbound_owner.require_v1(uuid,uuid) rename to require_original_v1;
+    create function gridex_ediel_outbound_owner.require_v1(p_company_id uuid,p_message_id uuid) returns jsonb
+      language plpgsql security definer set search_path=pg_catalog as $$ begin
+      if exists(select from public.prov_e73 p where p.id=p_message_id) then return '{}'::jsonb; end if;
+      return gridex_ediel_outbound_owner.require_original_v1(p_company_id,p_message_id); end $$;
+    alter function gridex_ediel_transport.accepted_source_basis_v1(public.ediel_messages) rename to accepted_original_v1;
+    create function gridex_ediel_transport.accepted_source_basis_v1(p_message public.ediel_messages) returns jsonb
+      language plpgsql security definer set search_path=pg_catalog as $$ begin
+      if exists(select from public.prov_e73 p where p.id=p_message.id) then return '{}'::jsonb; end if;
+      return gridex_ediel_transport.accepted_original_v1(p_message); end $$`)
+})
+/** Vår skickade begäran (E73) om dygnet i filen. */
+const ownRequest = async (point: Point) => {
+  const message = randomUUID(), request = randomUUID(), reference = 'E73' + message.replaceAll('-', '').slice(0, 16)
+  const raw = ["UNA:+.? '", `UNB+UNOC:3+${gridex.ediel}:ZZ+${NETWORK}:ZZ+261210:0900+${message.slice(0, 8)}++23-DGI-E66-T+++1+1'`,
+    "UNH+1+UTILTS:D:02B:UN:E5SE5A'", `BGM+E73::260+${reference}+9+AB'`, "DTM+137:202612100900:203'", "DTM+735:?+0100:406'",
+    "MKS+23+E02::260'", `NAD+MS+${c.ediel}:SVK:260'`, `NAD+MR+${NETWORK}:SVK:260'`, "NAD+DGI'", `IDE+24+${reference}'`,
+    `LOC+172+${point.external}::9'`, "LOC+239+TES:SVK:260'", `LIN+++${PRODUCT}:::9'`, "DTM+324:202611140000202611150000:719'",
+    "DTM+597:202612100900:203'", "STS+7++E73::260'", "FTX+AAO+++Request missing E66'", "FTX+ZZZ+++Consumption'", "RFF+E66'",
+    "UNT+19+1'", `UNZ+1+${message.slice(0, 8)}'`].join('')
+  await quietly(`insert into grid_owner_data_requests(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,request_scope,status,external_reference)
+    values ($1,$2,$3,$4,$5,$6,'meter_values','sent',$7)`, [request, c.id, customer, site, point.id, c.grid, reference])
+  await quietly(`insert into ediel_messages(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,grid_owner_data_request_id,environment,
+      direction,message_standard,message_family,message_code,status,raw_payload,immutable_payload_hash,immutable_rendered_at,message_sent_at,
+      application_reference,sender_ediel_id,receiver_ediel_id,transaction_reference,external_reference)
+    values ($1,$2,$3,$4,$5,$6,$7,'test','outbound','edifact','UTILTS','E73','sent',$8,encode(sha256(convert_to($8,'UTF8')),'hex'),'2026-12-10T09:00+01','2026-12-10T09:00+01',
+      '23-DGI-E66-T',$9,$10,$11,$11)`, [message, c.id, customer, site, point.id, c.grid, request, raw, gridex.ediel, NETWORK, reference])
+  await quietly('insert into prov_e73 values ($1)', [message])
+  return { id: request, reference }
+}
+const reply = (reference: string, raw: string) => recountEdifactUnt(raw.replace('NAD+MS+', `RFF+ACW:${reference}'NAD+MS+`))
+const requestStatus = async (id: string) => (await rows<{ status: string }>('select status from grid_owner_data_requests where id=$1', [id]))[0].status
+const items = (payload: string) => rows(`select i.status,i.extracted_identifiers->>'reason' reason,i.extracted_identifiers->>'dataRequestId' request
+  from ediel_unresolved_items i join ediel_messages m on m.id=i.source_message_id where m.raw_payload=$1 order by i.created_at`, [payload])
+const mail = async (payload: string) => (await rows(`select j.status job,i.processing_status mail from ediel_messages m
+  join inbound_email_messages i on i.id=m.inbound_email_message_id join inbound_processing_jobs j on j.inbound_email_message_id=i.id where m.raw_payload=$1`, [payload]))[0]
+const close = async (payload: string) => {
+  const [{ source }] = await rows<{ source: string }>('select id source from ediel_messages where raw_payload=$1', [payload])
+  await stack.db().exec('set role service_role')
+  try {
+    return (await rows<{ answer: string }>("select gridex_decide_stuck_e66_v1($1,$2,null,$3,'close','Hanteras för hand') answer", [c.id, source, c.actor]))[0].answer
+  } finally { await stack.db().exec('reset role') }
+}
+
+it.each(['E10', 'E50'] as const)('SIM-33: en nekad ensam serie (%s) som svarar på egen begäran ger ett ärende och begäran står kvar', async code => {
+  const point = await register(), request = await ownRequest(point)
+  if (code === 'E50') await sharing(point, 'approved', '2026-11-20T23:00:00Z')
+  const payload = reply(request.reference, wire(point))
+  send(payload)
+  expect(await run(3)).toBe('[]')
+  expect(await work(payload)).toEqual({ phase: 'registration_rejected', waits: false })
+  await expectAnswers(payload, refused(payload, code))
+  const one = [{ status: 'open', reason: 'e66_request_series_rejected', request: request.id }]
+  expect(await items(payload)).toEqual(one)
+  expect(await mail(payload)).toEqual({ job: 'done', mail: 'processed' })
+  expect(await requestStatus(request.id)).toBe('sent')
+  // Filen är redan besvarad och går inte att avsluta en gång till. Ärendet om begäran står kvar.
+  expect(await close(payload)).toBe('not_found')
+  expect(await items(payload)).toEqual(one)
+})
+
+it('SIM-33: handläggaren avslutar ett svar på egen begäran som väntar: inget svar skickas och begäran står kvar', async () => {
+  const point = await register(), request = await ownRequest(point)
+  await sharing(point, 'sent')
+  const payload = reply(request.reference, wire(point))
+  send(payload)
+  expect(await run(3)).toBe('[]')
+  expect(await work(payload)).toEqual({ phase: 'qualification', waits: true })
+  expect(await close(payload)).toBe('ok')
+  expect(await run(2)).toBe('[]')
+  expect(await work(payload)).toMatchObject({ phase: 'closed' })
+  await expectAnswers(payload)
+  expect(await items(payload)).toEqual([{ status: 'resolved', reason: 'e66_delivery_failed', request: request.id }])
+  expect(await mail(payload)).toEqual({ job: 'done', mail: 'processed' })
+  expect(await requestStatus(request.id)).toBe('sent')
+})

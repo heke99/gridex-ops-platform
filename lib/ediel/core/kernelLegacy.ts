@@ -65,6 +65,7 @@ export async function resolveCanonicalOutboundContext(params: {
   applicationReference?: string | null
   ackSourceQualification?: import('./ackSourceRulePackEvidence').SourceQualifiedOutboundAck
   ackProfile?: Pick<EdielAckRouteProfileSelection, 'family' | 'code'>
+  refusedHeaderRole?: import('./marketRole').EdielActorRole | null
 }) {
   if (!params.environment) {
     throw new Error('ediel_outbound_environment_required')
@@ -81,6 +82,7 @@ export async function resolveCanonicalOutboundContext(params: {
     ...(params.receiverSubAddress !== undefined ? {receiverSubAddress: params.receiverSubAddress} : {}),
     ...(params.ackSourceQualification ? {ackSourceQualification:params.ackSourceQualification} : {}),
     ...(params.ackProfile !== undefined ? {ackProfile: params.ackProfile} : {}),
+    ...(params.refusedHeaderRole ? {refusedHeaderRole: params.refusedHeaderRole} : {}),
   })
 }
 

@@ -3,7 +3,7 @@
 Underlag: 64 fall. 61 rättade, 1 finns inte, 2 väntar.
 Inga frågor till ägaren är öppna. Proven ligger i `__tests__/`.
 
-Migreringarna 20270120679700–679705 måste köras före koden. Annars nekar databasen
+Migreringarna 20270120679700–679705 och 679708 måste köras före koden, 679708 efter paket A:s 679299. Annars nekar databasen
 de nya uppgifterna i samtycken och villkorsändringar.
 
 ## Provläge
@@ -106,7 +106,8 @@ prövar vem som gör det. En kontroll även i databasen läggs i följdgrenen S2
 - `20270120679702_website_contract_terms_from_offer.sql`: `8a313c803d38a2a2a3155942d3bd2cc23ed14774ac26ba3a12ffd1df41654e06`
 - `20270120679703_signing_evidence_and_legal_records.sql`: `c7d66b132d82bbcece33154c6dec22478fa97899fad52acea1b25d7944e865f2`
 - `20270120679704_retry_and_review_evidence.sql`: `b00c7a0bce3457512bd017620c8f18cee759d250ee8f139a79b05361223dd592`
-- `20270120679705_mixed_dynamic_price_consent.sql`: `06f70d7de32728fe64758470abd89a6e99759724a16a7a24cda989749f76e5f6`
+- `20270120679705_mixed_dynamic_price_consent.sql`: `8ea26c0f77149e1b5c6ab0397b96cc3e2c1e628bf797029d80039344555f954e`
+- `20270120679708_withdrawal_verified_scope.sql`: `05c8cdfd74d7865635aee65ffa3eb274119d90b082c5fb4b210d5e2b030563b1`
 
 ## Krockar med paket A
 
@@ -132,3 +133,14 @@ på webben, i signeringslänken, vid import, i personalens formulär och i datab
 
 Sparas ett beslut utan mottagningstid två gånger samma dag blir det ett ärende, inte två.
 Prov: `admin-customer-lifecycle-explicit-scope`.
+
+### Rättat efter granskningen av c04365668
+
+- Mixavtal från kundintaget sparar om den rörliga delen räknas per månad, timme eller kvart. Ett kundspecifikt
+  mixavtal utan avtalsmall kräver ett eget val (kolumnen `mixad_del` i filimporten). Appen, signeringssidan och
+  databasen läser avtalets prisbild, det låsta priset och avtalets kommersiella underlag. Finns timme eller kvart
+  på något ställe, eller saknas uppgiften överallt, krävs samtycke. Prov: `s-intake-mixed-signing-sql`.
+- Ångerns omfattning är lika i appen och databasen (`20270120679708`). Ett giltigt val som hör till kunden gäller
+  bara den platsen, mätpunkten eller det avtalet. Saknat, ogiltigt eller främmande id gäller hela kunden.
+  Prov: `s-withdrawal-verified-scope-sql`, `s-case-site-scope-and-retry`.
+- `20270120679708` bygger på spår A:s `20270120679299` och körs efter den.

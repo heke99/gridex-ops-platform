@@ -59,6 +59,19 @@ export function isCaptured(file: string): boolean {
   return file.slice(0, 14) <= captured.slice(0, 14)
 }
 
+/** Den förra schemafångsten, som slutar med 20270120679277. */
+export const PREVIOUS_CAPTURE = { ref: 'dbd75bcc93d86151f03a0cd11f4d8f1e603d46e6', latest: '20270120679277' }
+
+/**
+ * Den fångst ett prov ska utgå från när det kör migreringens fil oförändrad och jämför före och efter.
+ * Ingår filen redan i den nuvarande fångsten är det den förra. Annars den nuvarande (undefined).
+ */
+export function captureBefore(file: string): string | undefined {
+  if (!isCaptured(`${file.replace(/\.sql$/, '')}_`)) return undefined
+  if (file.slice(0, 14) <= PREVIOUS_CAPTURE.latest) throw Error(`${file} finns redan i den förra fångsten`)
+  return PREVIOUS_CAPTURE.ref
+}
+
 /** supabase/schema.sql som den såg ut före filen: den tidigare bilden ur git när den nuvarande redan innehåller filen. */
 export function schemaBefore(file: string, captureRef: string): string {
   return isCaptured(file)
@@ -71,6 +84,11 @@ function droppedLater(file: string, routine: string): boolean {
   const drop = new RegExp(`^DROP FUNCTION\\s+(?:IF EXISTS\\s+)?${routine.replaceAll('.', '\\.')}\\s*\\(`, 'i')
   return readdirSync('supabase/migrations').some((later) => later.endsWith('.sql') && later > file && isCaptured(later) &&
     topLevelStatements(readFileSync(`supabase/migrations/${later}`, 'utf8')).some((statement) => drop.test(statement)))
+}
+
+/** Schemat private exporteras aldrig till schema.sql. Dess funktioner och rättigheter måste därför alltid komma från filen. */
+function touchesPrivate(statement: string): boolean {
+  return /^(?:CREATE (?:OR REPLACE )?|ALTER |(?:REVOKE|GRANT) [\w, ]+ ON )FUNCTION\s+private\./i.test(statement)
 }
 
 export async function applyForwardMigration(db: PGlite, name: string): Promise<void> {
@@ -96,7 +114,7 @@ export async function applyForwardMigration(db: PGlite, name: string): Promise<v
     }
     const relation = /^CREATE (?:UNIQUE )?(?:TABLE|INDEX)\s+(?:IF NOT EXISTS\s+)?([\w.]+)/i.exec(statement)?.[1]
     const routine = /^CREATE (?:OR REPLACE )?FUNCTION\s+([\w.]+)/i.exec(statement)?.[1]
-    if ((!relation && !routine) || (relation ?? routine)!.startsWith('pg_temp.')) continue
+    if ((!relation && !routine) || (relation ?? routine)!.startsWith('pg_temp.') || touchesPrivate(statement)) continue
     const [schema, object] = (relation ?? routine)!.toLowerCase().includes('.') ? (relation ?? routine)!.toLowerCase().split('.') : [null, (relation ?? routine)!.toLowerCase()]
     const found = await db.query(relation
       ? `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND ($2::text IS NULL OR n.nspname = $2)`
@@ -104,8 +122,31 @@ export async function applyForwardMigration(db: PGlite, name: string): Promise<v
     if (found.rows.length === 0 && routine && droppedLater(file, routine)) continue
     if (found.rows.length === 0) throw Error(`${file}: ${relation ?? routine} saknas i schema.sql fast fångsten går till ${captured}`)
   }
-  for (const statement of statements) {
-    const target = /^(?:INSERT INTO|UPDATE)\s+([\w.]+)/i.exec(statement)?.[1].toLowerCase()
-    if (target && !temporary.has(target)) await db.exec(statement)
+  const rows = statements.map((statement) => {
+    const target = /^(?:INSERT INTO|UPDATE|DELETE FROM)\s+([\w.]+)/i.exec(statement)?.[1].toLowerCase()
+    const readsTemporary = [...statement.matchAll(/\bpg_temp\.(\w+)/gi)].some(([, table]) => temporary.has(table.toLowerCase()))
+    return { statement, target, readsTemporary, own: target !== undefined && temporary.has(target.replace(/^pg_temp\./, '')) }
+  })
+  // Läser filen in rader i riktiga tabeller från sina egna hjälptabeller måste hjälptabellerna finnas och
+  // fyllas först. De försvinner vid COMMIT, så hela delen körs i en transaktion som i migreringen.
+  const throughTemporary = rows.some(({ target, own, readsTemporary }) => target && !own && readsTemporary)
+  if (throughTemporary) await db.exec('BEGIN')
+  try {
+    for (const { statement, target, own, readsTemporary } of rows) {
+      if (touchesPrivate(statement)) { await db.exec(statement); continue }
+      const createsTemporary = /^CREATE (?:TEMP|TEMPORARY) TABLE\s/i.test(statement)
+      const deletes = /^DELETE\s/i.test(statement)
+      if (throughTemporary && (createsTemporary || own || (target && readsTemporary))) await db.exec(statement)
+      else if (target && !own && !deletes) await db.exec(statement)
+    }
+    if (throughTemporary) await db.exec('COMMIT')
+  } catch (error) {
+    if (throughTemporary) await db.exec('ROLLBACK')
+    throw error
   }
+}
+
+/** Hela databasen som i drift: varje migrering efter schemafångsten, i ordning. Efter nästa fångst finns de redan i schema.sql. */
+export async function applyMigrationsAfterCapture(db: PGlite): Promise<void> {
+  for (const file of readdirSync('supabase/migrations').sort()) if (/^\d{14}_.*\.sql$/.test(file) && !isCaptured(file)) await applyForwardMigration(db, file)
 }

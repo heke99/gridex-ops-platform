@@ -4,7 +4,7 @@ vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: (company: string) =
   db.companies.push(company)
   return { in: async (_column: string, ids: string[]) => ({ data: db.error ? null : db.rows.filter(row => ids.includes(row.id)), error: db.error }) }
 } }))
-import { countStoppedCustomers } from '@/lib/billing/stoppedCustomers'
+import { countMeteringStops, countStoppedCustomers } from '@/lib/billing/stoppedCustomers'
 
 const metering = (...decisions: Array<[string, string | null, string]>) => ({
   review: decisions.filter(row => row[2] === 'REVIEW').length, stopped: decisions.filter(row => row[2] === 'STOP').length,
@@ -36,4 +36,29 @@ it('ger noll utan stopp och slår inte upp något', async () => {
 it('gissar inte när kunden inte kan läsas', async () => {
   db.error = Error('läsfel')
   await expect(countStoppedCustomers('b', metering(), { results: [review('u1')] }, [])).rejects.toThrow('läsfel')
+})
+
+// Bolag med fakturafil: fakturaförberedelsen räknar de sparade underlagen, här räknas bara resten.
+const stops = (decisions: Array<[string, string | null, string]>, underlays: Array<ReturnType<typeof review> | { underlayId: string; status: string }>, failed: string[] = []) =>
+  countMeteringStops('b', metering(...decisions), { results: underlays }, new Set(failed))
+it('fakturafil: kunden på ett stoppat underlag räknas inte en gång till', async () => {
+  expect(await stops([['p1', 'k1', 'REVIEW']], [review('u1')])).toBe(0)
+  expect(db.companies).toEqual(['b'])
+})
+it('fakturafil: två kunder på samma mätpunkt räknas som två', async () => {
+  // Underlaget för k1 räknas av förberedelsen. Mätvärdesstoppet gäller k2.
+  expect(1 + await stops([['p1', 'k2', 'REVIEW']], [review('u1')])).toBe(2)
+  expect(await stops([['p1', 'k1', 'REVIEW'], ['p1', 'k2', 'STOP']], [])).toBe(2)
+})
+it('fakturafil: ett stopp utan känd kund försvinner aldrig', async () => {
+  expect(await stops([['p1', null, 'STOP'], ['p2', 'k1', 'REVIEW']], [review('u1'), review('okänt'), review(null)])).toBe(1)
+  expect(await countMeteringStops('b', { review: 2, stopped: 0, requested: 0, decisions: [] }, { results: [review('u1')] }, new Set())).toBe(2)
+})
+it('fakturafil: en kund som föll ur körningen eller har klart underlag räknas här', async () => {
+  expect(await stops([['p1', 'k1', 'REVIEW']], [review('u1')], ['k1'])).toBe(1)
+  expect(await stops([['p1', 'k1', 'RETRY']], [{ underlayId: 'u1', status: 'ready_for_pricing' }])).toBe(1)
+})
+it('fakturafil: ett läsfel ger inget antal', async () => {
+  db.error = Error('läsfel')
+  await expect(stops([['p1', 'k1', 'STOP']], [review('u1')])).rejects.toThrow('läsfel')
 })

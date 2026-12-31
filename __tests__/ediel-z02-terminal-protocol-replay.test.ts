@@ -9,6 +9,7 @@ import type { EdielMessageRow } from '@/lib/ediel/types'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { tokenizeEdifact, segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { prodatRegisterGroups } from '@/lib/ediel/prodat/prodatRegisterGroups'
+import { prodatWholeMessageRejection } from '@/lib/ediel/prodat/prodatAckMessageFunction'
 import { validateEdifactSyntax } from '@/lib/ediel/core/syntaxValidator'
 import { readOutboundAckOriginals } from '@/lib/ediel/core/outboundAckOriginals'
 import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
@@ -191,7 +192,7 @@ function coordinator() {
     decision: { syntaxDecision: 'accepted', applicationDecision: 'accepted', functionalDecision: 'accepted', responsePlan: [], issues: [], policy: {}, prodatApplicationValidation: { objects: [] } },
     sourceOwnerSession: { finish: async () => undefined } })
   const context = vm.createContext({ Error, Set, Map, Object, Array, String, Boolean, Promise, Date, JSON, createHash,
-    supabaseService: io, validateEdifactSyntax, tokenizeEdifact, segmentComposite, prodatRegisterGroups, readOutboundAckOriginals,
+    supabaseService: io, validateEdifactSyntax, tokenizeEdifact, segmentComposite, prodatRegisterGroups, prodatWholeMessageRejection, readOutboundAckOriginals,
     assertEdielTenantActor, EdielExecutionFailure, holdInboundSModeTransactions, holdMissingPartyCountry, inboundBusinessEffectsSuppressed, withActiveInboundServiceRejections, inboundServiceModesForSource, ensureActorUserId: (actor: string) => actor,
     findInboundInterchangeReuseForMessage: async () => [],
     getEdielMessageById: async () => structuredClone(tables.ediel_messages.find(row => row.id === own.source)),

@@ -187,6 +187,36 @@ describe('en nätägare vars registerrad har spärrats eller ersatts', () => {
     await db.exec(change('is_enabled=true')); expect(await state()).toEqual(BLOCKED)
   })
 
+  describe('när vägen ingår i den godkända bilden', () => {
+    beforeEach(async () => {
+      await quiet(`update platform_actor_routes set is_verified=true,status='active' where id='${REGISTRY}'`)
+      await capture(); await approved(); await quiet(HELD)
+      await db.exec(change('is_enabled=false')); expect((await state()).state).toBe('live')
+    })
+    it('spärras bolaget när vägen öppnas igen utan verifiering, även vid nästa bild', async () => {
+      await db.exec(change('is_enabled=true'))
+      expect(await state()).toMatchObject({ state: 'blocked', locked: true }); expect(await changed()).toEqual(['routes'])
+      await db.exec(NEW_PACK); expect(await changed()).toEqual(['routes'])
+      expect(await state(CLIENT_A)).toMatchObject({ state: 'live', locked: false })
+      // Stängs den igen, eller verifieras den, finns inget kvar att godkänna.
+      await db.exec(change('is_enabled=false')); expect(await changed()).toEqual([])
+    })
+    it('spärras bolaget också när vägen öppnas i två steg', async () => {
+      await db.exec(change('is_active=false')); await db.exec(change('is_enabled=true')); expect((await state()).state).toBe('live')
+      await db.exec(change('is_active=true')); expect((await state()).state).toBe('blocked')
+    })
+    it('är bolaget kvar i drift när registret har verifierat vägen före öppningen, och när raden senare spärras igen', async () => {
+      await quiet(`update platform_actor_routes set is_verified=true,status='active' where id='${REGISTRY}'`)
+      await db.exec(change('is_enabled=true')); expect((await state()).state).toBe('live')
+      await quiet(HELD); await db.exec(NEW_PACK); expect((await state()).state).toBe('live'); expect(await changed()).toEqual([])
+    })
+  })
+
+  it('en väg till en annan mottagare än registerradens räknas inte som registrets när den stängs', async () => {
+    await quiet(`update ediel_route_profiles set receiver_ediel_id='77777' where id='${NEW_ROUTE}'`); await capture(); await approved()
+    await db.exec(change('is_enabled=false')); expect((await state()).state).toBe('blocked')
+  })
+
   it('vägen öppnas igen när registret har verifierat den', async () => {
     await db.exec(change('is_enabled=false'))
     await quiet(`update platform_actor_routes set is_verified=true,status='active' where id='${REGISTRY}'`)
@@ -203,7 +233,7 @@ describe('mottagarens certifikat förnyas', () => {
   const OLD = uid(313)
   const old = certificate('manual', false).replace(CERTIFICATE, OLD)
   beforeEach(async () => {
-    await quiet(`${old}; ${registryRoute()}; update ediel_route_profiles set receiver_certificate_id='${OLD}' where id in ('${NEW_ROUTE}','${PRODAT_ROUTE}'); ${certificate('expisoft_ldap', false)}`)
+    await quiet(`${old}; ${registryRoute()}; update ediel_route_profiles set receiver_certificate_id='${OLD}' where id in ('${NEW_ROUTE}','${PRODAT_ROUTE}'); ${certificate('expisoft_ldap', false)}; update ediel_certificates set owner_ediel_id='61234' where id='${CERTIFICATE}'`)
     await capture(); await approved()
   })
   const link = (route: string, id: string) => db.exec(`update ediel_route_profiles set receiver_certificate_id='${id}' where id='${route}'`)
@@ -214,6 +244,8 @@ describe('mottagarens certifikat förnyas', () => {
   })
   it.each([
     ['ett annat handregistrerat certifikat läggs in på registervägen', async () => { await quiet(old.replace(OLD, uid(314))); await link(NEW_ROUTE, uid(314)) }],
+    ['ett hämtat certifikat som är utfärdat till någon annan läggs in', async () => { await quiet(`update ediel_certificates set owner_ediel_id='77777' where id='${CERTIFICATE}'`); await link(NEW_ROUTE, CERTIFICATE) }],
+    ['ett hämtat certifikat utan känd ägare läggs in', async () => { await quiet(`update ediel_certificates set owner_ediel_id=null where id='${CERTIFICATE}'`); await link(NEW_ROUTE, CERTIFICATE) }],
     ['en egen väg byter certifikat', () => link(PRODAT_ROUTE, CERTIFICATE)],
     ['bolagets eget certifikat byts på registervägen', () => db.exec(`update ediel_route_profiles set receiver_certificate_id='${CERTIFICATE}',certificate_id='${CERTIFICATE}' where id='${NEW_ROUTE}'`)],
   ])('%s spärrar', async (_, act) => {
@@ -269,7 +301,7 @@ it('uppgifter som går tillbaka till ett tidigare läge ger en ny gällande bild
 describe('migreringen över de kända formerna av bildfunktionen', () => {
   const NAME = 'public.canonical_capture_ediel_configuration_snapshot_v1_unchecked'
   const migration = readFileSync('supabase/migrations/20261231880000_ediel_own_changes_block_production.sql', 'utf8')
-  const body = (file: string) => readFileSync(`supabase/migrations/${file}.sql`, 'utf8').match(/^create or replace function public\.canonical_capture_ediel_configuration_snapshot_v1_unchecked\([\s\S]*?^\$\$;/m)![0]
+  const body = (file: string) => readFileSync(`supabase/migrations/${file}.sql`, 'utf8').match(/^create or replace function public\.canonical_capture_ediel_configuration_snapshot_v1_unchecked\([\s\S]*?^\$\$;/im)![0]
   /** Databasen som den ser ut före migreringen: bilden saknar de nya fälten och bolaget är i drift med den. */
   async function before() {
     await quiet(`delete from ediel_configuration_snapshots; drop trigger canonical_snapshot_communication_routes on communication_routes; update ediel_production_state set state='blocked' where company_id='${GRIDEX}'`)
@@ -296,6 +328,8 @@ describe('migreringen över de kända formerna av bildfunktionen', () => {
   const form = async () => (await read<{ h: string }>(`select md5(prosrc) as h from pg_proc where oid='${NAME}(uuid,uuid,text)'::regprocedure`))[0].h
 
   it.each(['20260903162000_ediel_tenant_readiness_revalidation', '20260930145202_ediel_scoped_capability_readiness'])('ersätter formen från %s', async (file) => {
+    // Senare migreringar (20270120679503 och 20270120679505) ändrar funktionen igen. Här jämförs filens egen form.
+    await db.exec(body('20261231880000_ediel_own_changes_block_production'))
     const wanted = await form()
     await db.exec(body(file)); expect(await form()).not.toBe(wanted)
     await db.exec(migration)

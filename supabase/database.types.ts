@@ -11708,6 +11708,9 @@ export type Database = {
           completed_at: string | null
           created_at: string
           dead_letter_at: string | null
+          evaluated_snapshot_hash: string | null
+          evaluated_snapshot_id: string | null
+          evaluated_snapshot_superseded: boolean | null
           id: string
           idempotency_key: string
           job_key: string
@@ -11733,6 +11736,9 @@ export type Database = {
           completed_at?: string | null
           created_at?: string
           dead_letter_at?: string | null
+          evaluated_snapshot_hash?: string | null
+          evaluated_snapshot_id?: string | null
+          evaluated_snapshot_superseded?: boolean | null
           id?: string
           idempotency_key: string
           job_key: string
@@ -11758,6 +11764,9 @@ export type Database = {
           completed_at?: string | null
           created_at?: string
           dead_letter_at?: string | null
+          evaluated_snapshot_hash?: string | null
+          evaluated_snapshot_id?: string | null
+          evaluated_snapshot_superseded?: boolean | null
           id?: string
           idempotency_key?: string
           job_key?: string
@@ -30656,6 +30665,7 @@ export type Database = {
           month: string
           month_index: number
           points_with_history: number
+          zone_forecast_kwh: Json | null
         }
         Insert: {
           as_of_month: string
@@ -30669,6 +30679,7 @@ export type Database = {
           month: string
           month_index: number
           points_with_history?: number
+          zone_forecast_kwh?: Json | null
         }
         Update: {
           as_of_month?: string
@@ -30682,6 +30693,7 @@ export type Database = {
           month?: string
           month_index?: number
           points_with_history?: number
+          zone_forecast_kwh?: Json | null
         }
         Relationships: [
           {
@@ -61959,13 +61971,17 @@ export type Database = {
           confidence_score: number | null
           created_at: string | null
           customer_id: string | null
+          customer_type: string | null
           diff_kwh: number | null
           diff_percent: number | null
+          filter_basis_recorded: boolean
           forecast_kwh: number | null
           forecast_run_id: string
           grid_owner_id: string | null
           id: string
+          metering_method: string | null
           metering_point_id: string | null
+          metering_point_status: string | null
           method: string | null
           notes: string | null
           period_end: string
@@ -61980,13 +61996,17 @@ export type Database = {
           confidence_score?: number | null
           created_at?: string | null
           customer_id?: string | null
+          customer_type?: string | null
           diff_kwh?: number | null
           diff_percent?: number | null
+          filter_basis_recorded?: boolean
           forecast_kwh?: number | null
           forecast_run_id: string
           grid_owner_id?: string | null
           id?: string
+          metering_method?: string | null
           metering_point_id?: string | null
+          metering_point_status?: string | null
           method?: string | null
           notes?: string | null
           period_end: string
@@ -62001,13 +62021,17 @@ export type Database = {
           confidence_score?: number | null
           created_at?: string | null
           customer_id?: string | null
+          customer_type?: string | null
           diff_kwh?: number | null
           diff_percent?: number | null
+          filter_basis_recorded?: boolean
           forecast_kwh?: number | null
           forecast_run_id?: string
           grid_owner_id?: string | null
           id?: string
+          metering_method?: string | null
           metering_point_id?: string | null
+          metering_point_status?: string | null
           method?: string | null
           notes?: string | null
           period_end?: string
@@ -65967,8 +65991,36 @@ export type Database = {
             foreignKeyName: "inbound_operation_events_manual_source_company_fk"
             columns: ["company_id", "manual_inbound_message_id"]
             isOneToOne: false
+            referencedRelation: "gridex_manual_mail_diagnostics_v1"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "inbound_operation_events_manual_source_company_fk"
+            columns: ["company_id", "manual_inbound_message_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_manual_mail_review_v1"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "inbound_operation_events_manual_source_company_fk"
+            columns: ["company_id", "manual_inbound_message_id"]
+            isOneToOne: false
             referencedRelation: "manual_inbound_messages"
             referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "inbound_operation_events_manual_source_fk"
+            columns: ["manual_inbound_message_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_manual_mail_diagnostics_v1"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "inbound_operation_events_manual_source_fk"
+            columns: ["manual_inbound_message_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_manual_mail_review_v1"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "inbound_operation_events_manual_source_fk"
@@ -70811,10 +70863,12 @@ export type Database = {
           created_at: string
           delivered_at: string | null
           delivery_review_id: string | null
+          delivery_reviewed_by: string | null
           delivery_status: string | null
           delivery_uncertain_at: string | null
           external_delivery: boolean
           failed_at: string | null
+          first_mail_receipt_stamp: string | null
           from_email: string | null
           id: string
           idempotency_key: string
@@ -70853,10 +70907,12 @@ export type Database = {
           created_at?: string
           delivered_at?: string | null
           delivery_review_id?: string | null
+          delivery_reviewed_by?: string | null
           delivery_status?: string | null
           delivery_uncertain_at?: string | null
           external_delivery?: boolean
           failed_at?: string | null
+          first_mail_receipt_stamp?: string | null
           from_email?: string | null
           id?: string
           idempotency_key: string
@@ -70895,10 +70951,12 @@ export type Database = {
           created_at?: string
           delivered_at?: string | null
           delivery_review_id?: string | null
+          delivery_reviewed_by?: string | null
           delivery_status?: string | null
           delivery_uncertain_at?: string | null
           external_delivery?: boolean
           failed_at?: string | null
+          first_mail_receipt_stamp?: string | null
           from_email?: string | null
           id?: string
           idempotency_key?: string
@@ -71108,6 +71166,20 @@ export type Database = {
           superseded_by?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "manual_inbound_attachment_decisi_manual_inbound_message_id_fkey"
+            columns: ["manual_inbound_message_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_manual_mail_diagnostics_v1"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_attachment_decisi_manual_inbound_message_id_fkey"
+            columns: ["manual_inbound_message_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_manual_mail_review_v1"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "manual_inbound_attachment_decisi_manual_inbound_message_id_fkey"
             columns: ["manual_inbound_message_id"]
@@ -71773,6 +71845,201 @@ export type Database = {
             columns: ["request_id"]
             isOneToOne: false
             referencedRelation: "grid_owner_information_requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      manual_mail_model_runs: {
+        Row: {
+          company_id: string | null
+          estimated_cost_usd: number | null
+          finished_at: string | null
+          id: string
+          inbound_message_id: string | null
+          input_tokens: number | null
+          model: string | null
+          output_tokens: number | null
+          purpose: string
+          reader_version: string | null
+          reason: string | null
+          result_saved: boolean
+          source_hash: string | null
+          started_at: string
+          status: string
+        }
+        Insert: {
+          company_id?: string | null
+          estimated_cost_usd?: number | null
+          finished_at?: string | null
+          id: string
+          inbound_message_id?: string | null
+          input_tokens?: number | null
+          model?: string | null
+          output_tokens?: number | null
+          purpose: string
+          reader_version?: string | null
+          reason?: string | null
+          result_saved?: boolean
+          source_hash?: string | null
+          started_at?: string
+          status?: string
+        }
+        Update: {
+          company_id?: string | null
+          estimated_cost_usd?: number | null
+          finished_at?: string | null
+          id?: string
+          inbound_message_id?: string | null
+          input_tokens?: number | null
+          model?: string | null
+          output_tokens?: number | null
+          purpose?: string
+          reader_version?: string | null
+          reason?: string | null
+          result_saved?: boolean
+          source_hash?: string | null
+          started_at?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "manual_mail_model_runs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "canonical_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_mail_model_runs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "manual_mail_model_runs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_actor_testing_status_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_mail_model_runs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_dashboard_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_mail_model_runs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_automation_control_center_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_mail_model_runs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2b_live_control_tower_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_mail_model_runs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2c_control_tower_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_mail_model_runs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_company_operations_statistics_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_mail_model_runs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_contract_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_mail_model_runs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_mail_model_runs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_email_dispatch_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_mail_model_runs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "platform_go_live_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_mail_model_runs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_contract_offer_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_mail_model_runs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_customer_intake_tracking_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_mail_model_runs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_event_mail_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_mail_model_runs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_integrity_company_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_mail_model_runs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_website_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_mail_model_runs_inbound_message_id_fkey"
+            columns: ["inbound_message_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_manual_mail_diagnostics_v1"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "manual_mail_model_runs_inbound_message_id_fkey"
+            columns: ["inbound_message_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_manual_mail_review_v1"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "manual_mail_model_runs_inbound_message_id_fkey"
+            columns: ["inbound_message_id"]
+            isOneToOne: false
+            referencedRelation: "manual_inbound_messages"
             referencedColumns: ["id"]
           },
         ]
@@ -72462,6 +72729,635 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "meter_reading_series"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      metering_mail_deferrals: {
+        Row: {
+          attempts: number
+          company_id: string
+          request_id: string
+          retry_at: string
+          source_key: string
+        }
+        Insert: {
+          attempts?: number
+          company_id: string
+          request_id: string
+          retry_at: string
+          source_key: string
+        }
+        Update: {
+          attempts?: number
+          company_id?: string
+          request_id?: string
+          retry_at?: string
+          source_key?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "metering_mail_deferrals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "canonical_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_deferrals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "metering_mail_deferrals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_actor_testing_status_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_deferrals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_dashboard_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_deferrals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_automation_control_center_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_deferrals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2b_live_control_tower_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_deferrals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2c_control_tower_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_deferrals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_company_operations_statistics_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_deferrals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_contract_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_deferrals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_deferrals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_email_dispatch_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_deferrals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "platform_go_live_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_deferrals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_contract_offer_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_deferrals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_customer_intake_tracking_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_deferrals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_event_mail_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_deferrals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_integrity_company_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_deferrals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_website_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_deferrals_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "grid_owner_data_requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      metering_mail_proposals: {
+        Row: {
+          case_id: string
+          company_id: string
+          created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          decision_note: string | null
+          file_name: string | null
+          file_sha256: string
+          id: string
+          inbound_message_id: string
+          issues: Json
+          mime_part: number | null
+          rows_hash: string
+          status: string
+          value_rows: Json
+        }
+        Insert: {
+          case_id: string
+          company_id: string
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_note?: string | null
+          file_name?: string | null
+          file_sha256: string
+          id?: string
+          inbound_message_id: string
+          issues?: Json
+          mime_part?: number | null
+          rows_hash: string
+          status?: string
+          value_rows?: Json
+        }
+        Update: {
+          case_id?: string
+          company_id?: string
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_note?: string | null
+          file_name?: string | null
+          file_sha256?: string
+          id?: string
+          inbound_message_id?: string
+          issues?: Json
+          mime_part?: number | null
+          rows_hash?: string
+          status?: string
+          value_rows?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "metering_mail_proposals_case_id_fkey"
+            columns: ["case_id"]
+            isOneToOne: false
+            referencedRelation: "metering_request_cases"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "metering_mail_proposals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "canonical_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_proposals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "metering_mail_proposals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_actor_testing_status_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_proposals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_dashboard_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_proposals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_automation_control_center_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_proposals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2b_live_control_tower_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_proposals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2c_control_tower_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_proposals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_company_operations_statistics_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_proposals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_contract_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_proposals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_proposals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_email_dispatch_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_proposals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "platform_go_live_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_proposals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_contract_offer_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_proposals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_customer_intake_tracking_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_proposals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_event_mail_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_proposals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_integrity_company_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_proposals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_website_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+        ]
+      }
+      metering_mail_settings: {
+        Row: {
+          changed_at: string
+          changed_by: string | null
+          company_id: string
+          sending_enabled: boolean
+        }
+        Insert: {
+          changed_at?: string
+          changed_by?: string | null
+          company_id: string
+          sending_enabled?: boolean
+        }
+        Update: {
+          changed_at?: string
+          changed_by?: string | null
+          company_id?: string
+          sending_enabled?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "metering_mail_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "canonical_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "metering_mail_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "company_actor_testing_status_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "company_dashboard_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "gridex_automation_control_center_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "gridex_batch_2b_live_control_tower_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "gridex_batch_2c_control_tower_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "gridex_company_operations_statistics_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "gridex_tenant_contract_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "gridex_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "gridex_tenant_email_dispatch_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "platform_go_live_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "tenant_contract_offer_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "tenant_customer_intake_tracking_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "tenant_event_mail_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "tenant_integrity_company_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "tenant_website_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+        ]
+      }
+      metering_mail_value_differences: {
+        Row: {
+          company_id: string
+          created_at: string
+          ediel_kwh: number
+          id: string
+          mail_kwh: number
+          mail_value_id: string
+          metering_point_id: string
+          period_end: string
+          period_start: string
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          ediel_kwh: number
+          id?: string
+          mail_kwh: number
+          mail_value_id: string
+          metering_point_id: string
+          period_end: string
+          period_start: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          ediel_kwh?: number
+          id?: string
+          mail_kwh?: number
+          mail_value_id?: string
+          metering_point_id?: string
+          period_end?: string
+          period_start?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "metering_mail_value_differences_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "canonical_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_value_differences_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "metering_mail_value_differences_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_actor_testing_status_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_value_differences_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_dashboard_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_value_differences_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_automation_control_center_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_value_differences_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2b_live_control_tower_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_value_differences_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2c_control_tower_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_value_differences_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_company_operations_statistics_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_value_differences_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_contract_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_value_differences_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_value_differences_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_email_dispatch_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_value_differences_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "platform_go_live_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_value_differences_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_contract_offer_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_value_differences_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_customer_intake_tracking_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_value_differences_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_event_mail_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_value_differences_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_integrity_company_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_mail_value_differences_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_website_readiness_v"
+            referencedColumns: ["company_id"]
           },
         ]
       }
@@ -74093,6 +74989,548 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "gridex_facility_work_queue_v"
             referencedColumns: ["site_id"]
+          },
+        ]
+      }
+      metering_request_case_events: {
+        Row: {
+          actor_user_id: string | null
+          case_id: string
+          company_id: string
+          id: string
+          message: string
+          occurred_at: string
+          source_key: string
+          step: string
+        }
+        Insert: {
+          actor_user_id?: string | null
+          case_id: string
+          company_id: string
+          id?: string
+          message: string
+          occurred_at?: string
+          source_key: string
+          step: string
+        }
+        Update: {
+          actor_user_id?: string | null
+          case_id?: string
+          company_id?: string
+          id?: string
+          message?: string
+          occurred_at?: string
+          source_key?: string
+          step?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "metering_request_case_events_case_id_fkey"
+            columns: ["case_id"]
+            isOneToOne: false
+            referencedRelation: "metering_request_cases"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "metering_request_case_events_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "canonical_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_case_events_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "metering_request_case_events_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_actor_testing_status_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_case_events_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_dashboard_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_case_events_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_automation_control_center_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_case_events_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2b_live_control_tower_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_case_events_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2c_control_tower_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_case_events_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_company_operations_statistics_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_case_events_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_contract_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_case_events_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_case_events_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_email_dispatch_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_case_events_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "platform_go_live_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_case_events_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_contract_offer_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_case_events_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_customer_intake_tracking_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_case_events_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_event_mail_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_case_events_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_integrity_company_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_case_events_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_website_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+        ]
+      }
+      metering_request_cases: {
+        Row: {
+          action_code: string | null
+          action_text: string | null
+          checked_at: string | null
+          company_id: string
+          created_at: string
+          customer_id: string
+          customer_site_id: string | null
+          data_request_id: string
+          decision: string
+          environment: string
+          grid_owner_id: string | null
+          id: string
+          information_request_id: string | null
+          mail_requested_at: string | null
+          mail_requested_by: string | null
+          metering_point_id: string
+          period_end: string
+          period_start: string
+          reason_text: string | null
+          reopened_at: string | null
+          resolution: string
+          resolution_note: string | null
+          resolved_at: string | null
+          resolved_by: string | null
+          status: string
+          step: string
+          supplement_requested_at: string | null
+          updated_at: string
+        }
+        Insert: {
+          action_code?: string | null
+          action_text?: string | null
+          checked_at?: string | null
+          company_id: string
+          created_at?: string
+          customer_id: string
+          customer_site_id?: string | null
+          data_request_id: string
+          decision?: string
+          environment?: string
+          grid_owner_id?: string | null
+          id?: string
+          information_request_id?: string | null
+          mail_requested_at?: string | null
+          mail_requested_by?: string | null
+          metering_point_id: string
+          period_end: string
+          period_start: string
+          reason_text?: string | null
+          reopened_at?: string | null
+          resolution: string
+          resolution_note?: string | null
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status?: string
+          step?: string
+          supplement_requested_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          action_code?: string | null
+          action_text?: string | null
+          checked_at?: string | null
+          company_id?: string
+          created_at?: string
+          customer_id?: string
+          customer_site_id?: string | null
+          data_request_id?: string
+          decision?: string
+          environment?: string
+          grid_owner_id?: string | null
+          id?: string
+          information_request_id?: string | null
+          mail_requested_at?: string | null
+          mail_requested_by?: string | null
+          metering_point_id?: string
+          period_end?: string
+          period_start?: string
+          reason_text?: string | null
+          reopened_at?: string | null
+          resolution?: string
+          resolution_note?: string | null
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status?: string
+          step?: string
+          supplement_requested_at?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "metering_request_cases_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "canonical_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_cases_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "metering_request_cases_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_actor_testing_status_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_cases_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_dashboard_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_cases_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_automation_control_center_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_cases_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2b_live_control_tower_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_cases_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2c_control_tower_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_cases_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_company_operations_statistics_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_cases_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_contract_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_cases_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_cases_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_email_dispatch_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_cases_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "platform_go_live_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_cases_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_contract_offer_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_cases_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_customer_intake_tracking_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_cases_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_event_mail_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_cases_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_integrity_company_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_cases_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_website_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_cases_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "company_customer_list_summary_v"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "metering_request_cases_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customer_ops_master_readiness_v"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "metering_request_cases_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "metering_request_cases_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_data_cleanup_customer_candidates_v"
+            referencedColumns: ["customer_id"]
+          },
+        ]
+      }
+      metering_request_settings: {
+        Row: {
+          changed_at: string
+          changed_by: string | null
+          company_id: string
+          sending_enabled: boolean
+        }
+        Insert: {
+          changed_at?: string
+          changed_by?: string | null
+          company_id: string
+          sending_enabled?: boolean
+        }
+        Update: {
+          changed_at?: string
+          changed_by?: string | null
+          company_id?: string
+          sending_enabled?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "metering_request_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "canonical_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "metering_request_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "company_actor_testing_status_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "company_dashboard_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "gridex_automation_control_center_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "gridex_batch_2b_live_control_tower_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "gridex_batch_2c_control_tower_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "gridex_company_operations_statistics_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "gridex_tenant_contract_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "gridex_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "gridex_tenant_email_dispatch_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "platform_go_live_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "tenant_contract_offer_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "tenant_customer_intake_tracking_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "tenant_event_mail_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "tenant_integrity_company_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "metering_request_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "tenant_website_readiness_v"
+            referencedColumns: ["company_id"]
           },
         ]
       }
@@ -90314,6 +91752,7 @@ export type Database = {
           email_type: string
           failed_at: string | null
           failure_reason: string | null
+          first_mail_receipt_stamp: string | null
           from_email: string | null
           html_body: string
           id: string
@@ -90356,6 +91795,7 @@ export type Database = {
           email_type: string
           failed_at?: string | null
           failure_reason?: string | null
+          first_mail_receipt_stamp?: string | null
           from_email?: string | null
           html_body: string
           id?: string
@@ -90398,6 +91838,7 @@ export type Database = {
           email_type?: string
           failed_at?: string | null
           failure_reason?: string | null
+          first_mail_receipt_stamp?: string | null
           from_email?: string | null
           html_body?: string
           id?: string
@@ -95821,6 +97262,163 @@ export type Database = {
           upstream_count?: number
         }
         Relationships: []
+      }
+      white_label_company_periods: {
+        Row: {
+          company_id: string
+          company_name: string | null
+          company_status: string | null
+          id: string
+          valid_from: string
+          valid_to: string | null
+          white_label_platform_id: string
+        }
+        Insert: {
+          company_id: string
+          company_name?: string | null
+          company_status?: string | null
+          id?: string
+          valid_from: string
+          valid_to?: string | null
+          white_label_platform_id: string
+        }
+        Update: {
+          company_id?: string
+          company_name?: string | null
+          company_status?: string | null
+          id?: string
+          valid_from?: string
+          valid_to?: string | null
+          white_label_platform_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "white_label_company_periods_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "canonical_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "white_label_company_periods_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "white_label_company_periods_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_actor_testing_status_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "white_label_company_periods_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_dashboard_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "white_label_company_periods_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_automation_control_center_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "white_label_company_periods_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2b_live_control_tower_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "white_label_company_periods_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2c_control_tower_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "white_label_company_periods_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_company_operations_statistics_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "white_label_company_periods_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_contract_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "white_label_company_periods_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "white_label_company_periods_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_email_dispatch_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "white_label_company_periods_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "platform_go_live_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "white_label_company_periods_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_contract_offer_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "white_label_company_periods_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_customer_intake_tracking_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "white_label_company_periods_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_event_mail_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "white_label_company_periods_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_integrity_company_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "white_label_company_periods_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_website_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "white_label_company_periods_white_label_platform_id_fkey"
+            columns: ["white_label_platform_id"]
+            isOneToOne: false
+            referencedRelation: "white_label_platforms"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       white_label_platform_memberships: {
         Row: {
@@ -106105,6 +107703,579 @@ export type Database = {
         }
         Relationships: []
       }
+      gridex_manual_mail_diagnostics_v1: {
+        Row: {
+          business_process: string | null
+          company_id: string | null
+          confidence_score: number | null
+          customer_id: string | null
+          customer_site_id: string | null
+          entity_resolution_method: string | null
+          extracted_payload: Json | null
+          from_email: string | null
+          grid_owner_id: string | null
+          id: string | null
+          in_reply_to: string | null
+          intent: string | null
+          metering_point_id: string | null
+          processing_state: string | null
+          provider_message_id: string | null
+          received_at: string | null
+          request_id: string | null
+          resolution_status: string | null
+          subject: string | null
+          tenant_resolution_method: string | null
+          to_email: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "canonical_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_actor_testing_status_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_dashboard_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_automation_control_center_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2b_live_control_tower_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2c_control_tower_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_company_operations_statistics_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_contract_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_email_dispatch_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "platform_go_live_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_contract_offer_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_customer_intake_tracking_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_event_mail_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_integrity_company_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_website_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_request_fkey"
+            columns: ["company_id", "request_id"]
+            isOneToOne: false
+            referencedRelation: "grid_owner_information_requests"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_company_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "company_customer_list_summary_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_company_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customer_ops_master_readiness_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_company_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_company_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_data_cleanup_customer_candidates_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "company_customer_list_summary_v"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customer_ops_master_readiness_v"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_data_cleanup_customer_candidates_v"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_site_id_fkey"
+            columns: ["customer_site_id"]
+            isOneToOne: false
+            referencedRelation: "customer_sites"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_site_id_fkey"
+            columns: ["customer_site_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_facility_work_queue_v"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_site_id_fkey"
+            columns: ["customer_site_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_facility_work_queue_v"
+            referencedColumns: ["site_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_grid_owner_id_fkey"
+            columns: ["grid_owner_id"]
+            isOneToOne: false
+            referencedRelation: "ediel_blocked_grid_owner_certificate_refresh_candidates_v"
+            referencedColumns: ["grid_owner_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_grid_owner_id_fkey"
+            columns: ["grid_owner_id"]
+            isOneToOne: false
+            referencedRelation: "ediel_certificate_refresh_candidates_v"
+            referencedColumns: ["grid_owner_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_grid_owner_id_fkey"
+            columns: ["grid_owner_id"]
+            isOneToOne: false
+            referencedRelation: "grid_owner_supplier_switch_readiness_v"
+            referencedColumns: ["grid_owner_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_grid_owner_id_fkey"
+            columns: ["grid_owner_id"]
+            isOneToOne: false
+            referencedRelation: "grid_owners"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_grid_owner_id_fkey"
+            columns: ["grid_owner_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_company_route_readiness_v"
+            referencedColumns: ["grid_owner_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_grid_owner_id_fkey"
+            columns: ["grid_owner_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_grid_owner_business_readiness_v"
+            referencedColumns: ["grid_owner_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_grid_owner_id_fkey"
+            columns: ["grid_owner_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_grid_owner_duplicate_v"
+            referencedColumns: ["grid_owner_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_grid_owner_id_fkey"
+            columns: ["grid_owner_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_route_materialization_readiness_v"
+            referencedColumns: ["grid_owner_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_grid_owner_id_fkey"
+            columns: ["grid_owner_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_verified_grid_owners_v"
+            referencedColumns: ["grid_owner_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_metering_point_id_fkey"
+            columns: ["metering_point_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_metering_points_incomplete_area_context_v"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_metering_point_id_fkey"
+            columns: ["metering_point_id"]
+            isOneToOne: false
+            referencedRelation: "metering_points"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "grid_owner_information_requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      gridex_manual_mail_review_v1: {
+        Row: {
+          company_id: string | null
+          customer_id: string | null
+          customer_site_id: string | null
+          extracted_payload: Json | null
+          from_email: string | null
+          gridex_manual_mail_has_pending_partial_v1: boolean | null
+          id: string | null
+          processing_state: string | null
+          received_at: string | null
+          request_id: string | null
+          resolution_status: string | null
+          subject: string | null
+          to_email: string | null
+        }
+        Insert: {
+          company_id?: string | null
+          customer_id?: string | null
+          customer_site_id?: string | null
+          extracted_payload?: never
+          from_email?: string | null
+          gridex_manual_mail_has_pending_partial_v1?: never
+          id?: string | null
+          processing_state?: string | null
+          received_at?: string | null
+          request_id?: string | null
+          resolution_status?: string | null
+          subject?: string | null
+          to_email?: string | null
+        }
+        Update: {
+          company_id?: string | null
+          customer_id?: string | null
+          customer_site_id?: string | null
+          extracted_payload?: never
+          from_email?: string | null
+          gridex_manual_mail_has_pending_partial_v1?: never
+          id?: string | null
+          processing_state?: string | null
+          received_at?: string | null
+          request_id?: string | null
+          resolution_status?: string | null
+          subject?: string | null
+          to_email?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "canonical_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_actor_testing_status_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_dashboard_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_automation_control_center_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2b_live_control_tower_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2c_control_tower_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_company_operations_statistics_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_contract_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_email_dispatch_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "platform_go_live_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_contract_offer_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_customer_intake_tracking_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_event_mail_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_integrity_company_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_website_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_company_request_fkey"
+            columns: ["company_id", "request_id"]
+            isOneToOne: false
+            referencedRelation: "grid_owner_information_requests"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_company_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "company_customer_list_summary_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_company_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customer_ops_master_readiness_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_company_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_company_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_data_cleanup_customer_candidates_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "company_customer_list_summary_v"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customer_ops_master_readiness_v"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_data_cleanup_customer_candidates_v"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_site_id_fkey"
+            columns: ["customer_site_id"]
+            isOneToOne: false
+            referencedRelation: "customer_sites"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_site_id_fkey"
+            columns: ["customer_site_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_facility_work_queue_v"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_customer_site_id_fkey"
+            columns: ["customer_site_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_facility_work_queue_v"
+            referencedColumns: ["site_id"]
+          },
+          {
+            foreignKeyName: "manual_inbound_messages_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "grid_owner_information_requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       gridex_market_preview_coverage_v: {
         Row: {
           fallback_reason: string | null
@@ -111353,6 +113524,16 @@ export type Database = {
         }
         Returns: string
       }
+      canonical_cancel_and_clear_system_test_run: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_reason: string
+          p_test_case_code?: string
+          p_test_run_id: string
+        }
+        Returns: Json
+      }
       canonical_capture_ediel_configuration_snapshot: {
         Args: {
           p_actor_user_id: string
@@ -111534,6 +113715,10 @@ export type Database = {
         }
         Returns: Json
       }
+      canonical_complete_company_readiness_job: {
+        Args: { p_job_id: string; p_lease_token: string; p_snapshot_id: string }
+        Returns: Json
+      }
       canonical_create_tenant_invitation: {
         Args: { p_command: Json }
         Returns: Json
@@ -111610,6 +113795,75 @@ export type Database = {
         }
         Returns: string
       }
+      canonical_replace_agt_test_run: {
+        Args: { p_reason: string; p_replaced: Json; p_run: Json }
+        Returns: {
+          actor_profile_id: string | null
+          actor_role: string | null
+          actual_flow: Json
+          approval_version: string | null
+          business_code: string | null
+          certificate_fingerprint_sha256: string | null
+          certificate_id: string | null
+          company_id: string
+          completed_at: string | null
+          configuration_hash: string | null
+          configuration_snapshot_id: string | null
+          created_at: string
+          created_by: string | null
+          customer_id: string | null
+          encrypted_payload_ref: string | null
+          encryption_mode: string
+          engine_version: string | null
+          environment: string | null
+          environment_type: Database["public"]["Enums"]["ediel_environment_type"]
+          expected_flow: Json
+          failure_reason: string | null
+          grid_owner_id: string | null
+          id: string
+          is_stale: boolean
+          message_family: string | null
+          message_variant: string | null
+          metering_point_id: string | null
+          notes: string | null
+          production_like: boolean
+          raw_edifact: string | null
+          role_code: string
+          route_profile_id: string | null
+          rule_version_id: string | null
+          rulebook_version: string | null
+          setup_package: string | null
+          site_id: string | null
+          stale_at: string | null
+          stale_reason: string | null
+          started_at: string | null
+          status: string
+          test_case_code: string
+          test_suite: string
+          timeline: Json
+          title: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "ediel_test_runs"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      canonical_replace_wizard_routes: {
+        Args: {
+          p_actor_setting_id: string
+          p_actor_user_id: string
+          p_company_id: string
+          p_profile_ids: string[]
+          p_route_ids: string[]
+          p_rows: Json
+          p_scopes: string[]
+        }
+        Returns: Json
+      }
       canonical_request_actor_test_attestation: {
         Args: { p_command: Json }
         Returns: Json
@@ -111653,6 +113907,10 @@ export type Database = {
         Args: { p_command: Json }
         Returns: Json
       }
+      canonical_save_ediel_brp_setting: {
+        Args: { p_actor_user_id: string; p_company_id: string; p_setting: Json }
+        Returns: string
+      }
       canonical_seed_company_capabilities: {
         Args: { p_company_id: string }
         Returns: undefined
@@ -111670,6 +113928,18 @@ export type Database = {
           p_title: string
         }
         Returns: undefined
+      }
+      canonical_switch_ediel_test_settings: {
+        Args: {
+          p_configuration_role: string
+          p_reason: string
+          p_settings: Json
+        }
+        Returns: Json
+      }
+      canonical_switch_ediel_test_settings_batch: {
+        Args: { p_items: Json }
+        Returns: Json
       }
       canonical_tenant_operation_decision: {
         Args: { p_company_id: string; p_operation: string }
@@ -112907,6 +115177,21 @@ export type Database = {
           p_message_id: string
         }
         Returns: string
+      }
+      ediel_ensure_signed_contract_sources_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_agreement_base64: string
+          p_at: string
+          p_check_only: boolean
+          p_company_id: string
+          p_contract_id: string
+          p_customer_id: string
+          p_environment: string
+          p_point_id: string
+          p_site_id: string
+        }
+        Returns: Json
       }
       ediel_erase_wrong_recipient_content_v1: {
         Args: { p_limit?: number }
@@ -114351,6 +116636,10 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_received_sender_transport_v1: {
+        Args: { p_company_id: string; p_message_id: string }
+        Returns: Json
+      }
       ediel_record_ca_root_decision_v1: {
         Args: {
           p_actor_user_id: string
@@ -114673,6 +116962,22 @@ export type Database = {
           p_company_id: string
           p_offset: number
           p_plan_id: string
+        }
+        Returns: Json
+      }
+      ediel_registry_recipient_receipt_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_receiver: string
+        }
+        Returns: Json
+      }
+      ediel_registry_recipient_row_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_receiver: string
         }
         Returns: Json
       }
@@ -116002,6 +118307,18 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_add_customer_support_message_v2: {
+        Args: {
+          p_api_client_id: string
+          p_case_id: string
+          p_company_id: string
+          p_customer_id: string
+          p_idempotency_key: string
+          p_message: string
+          p_portal_identity_id: string
+        }
+        Returns: Json
+      }
       gridex_add_months_timestamptz: {
         Args: { base_value: string; months_int: number }
         Returns: string
@@ -116347,6 +118664,10 @@ export type Database = {
         Args: { p_company: string; p_preview: boolean }
         Returns: Json
       }
+      gridex_analytics_filter_options_v1: {
+        Args: { p_company_id: string }
+        Returns: Json
+      }
       gridex_analytics_point_month_internal: {
         Args: { p_company_id: string; p_month: string }
         Returns: {
@@ -116602,6 +118923,17 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_approve_first_mail_v1: {
+        Args: {
+          p_basis: string
+          p_binding: string
+          p_channel: string
+          p_company: string
+          p_confirm: boolean
+          p_id: string
+        }
+        Returns: string
+      }
       gridex_approve_first_production_send: {
         Args: {
           p_actor_setting_id?: string
@@ -116636,6 +118968,15 @@ export type Database = {
           p_approval: Json
           p_company_id: string
           p_invoice_export_item_id: string
+        }
+        Returns: Json
+      }
+      gridex_approve_metering_mail_proposal_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_proposal_id: string
+          p_rows_hash: string
         }
         Returns: Json
       }
@@ -116913,6 +119254,168 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      gridex_assign_company_to_whitelabel_checked_v1: {
+        Args: {
+          p_company_id: string
+          p_expected_white_label_platform_id: string
+          p_white_label_platform_id: string
+        }
+        Returns: {
+          actor_role: string | null
+          address_line_1: string | null
+          address_line_2: string | null
+          application_number_prefix: string | null
+          archived_at: string | null
+          archived_by: string | null
+          billing_address_line_1: string | null
+          billing_address_line_2: string | null
+          billing_automation_enabled: boolean
+          billing_city: string | null
+          billing_contact: Json
+          billing_contact_email: string | null
+          billing_contact_phone: string | null
+          billing_country_code: string | null
+          billing_postal_code: string | null
+          billing_provider_environment: string | null
+          billing_settings: Json
+          billing_terms_summary: string | null
+          branding: Json
+          brp_ediel_id: string | null
+          brp_name: string | null
+          brp_status: string | null
+          city: string | null
+          closed_at: string | null
+          closed_by: string | null
+          closure_reason: string | null
+          company_slug: string | null
+          complaints_address_line_1: string | null
+          complaints_address_line_2: string | null
+          complaints_city: string | null
+          complaints_contact_name: string | null
+          complaints_country_code: string | null
+          complaints_description: string | null
+          complaints_email: string | null
+          complaints_phone: string | null
+          complaints_postal_code: string | null
+          contact_person: Json
+          contract_number_prefix: string | null
+          country_code: string | null
+          created_at: string
+          created_by: string | null
+          customer_number_prefix: string | null
+          customer_portal_url: string | null
+          customer_service_hours: string | null
+          data_protection_address_line_1: string | null
+          data_protection_address_line_2: string | null
+          data_protection_city: string | null
+          data_protection_contact_name: string | null
+          data_protection_country_code: string | null
+          data_protection_email: string | null
+          data_protection_phone: string | null
+          data_protection_postal_code: string | null
+          default_environment: string
+          deletion_requested_at: string | null
+          deletion_requested_by: string | null
+          dispute_resolution_override: Json
+          ediel_customer_intake_edifact_mode: string
+          ediel_first_live_send_approved_at: string | null
+          ediel_first_live_send_approved_by: string | null
+          ediel_go_live_notes: string | null
+          ediel_id: string | null
+          ediel_mailbox: string | null
+          ediel_manual_receiver_locked: boolean
+          ediel_primary_actor_setting_id: string | null
+          ediel_primary_production_route_profile_id: string | null
+          ediel_primary_test_route_profile_id: string | null
+          ediel_production_enabled: boolean
+          ediel_production_enabled_at: string | null
+          ediel_production_enabled_by: string | null
+          ediel_production_pause_reason: string | null
+          ediel_production_paused_at: string | null
+          ediel_production_paused_by: string | null
+          ediel_production_shadow_enabled_at: string | null
+          ediel_production_shadow_enabled_by: string | null
+          ediel_production_shadow_mode: boolean
+          ediel_production_status: string
+          ediel_route_resolution_mode: string
+          ediel_shared_transport_mode: string
+          esett_status: string | null
+          external_tenant_reference: string
+          id: string
+          industry: string
+          invoice_export_enabled: boolean
+          invoice_export_format: string
+          invoice_export_target_system: string | null
+          is_active: boolean
+          is_paused: boolean
+          legal_company_id: string | null
+          legal_name: string | null
+          lifecycle_last_idempotency_key: string | null
+          lifecycle_last_transition_at: string | null
+          lifecycle_last_transition_by: string | null
+          lifecycle_state_version: number
+          lifecycle_status: string
+          live_approved_at: string | null
+          live_approved_by: string | null
+          live_blocked_reason: string | null
+          live_ediel_enabled: boolean
+          market_role: string | null
+          metadata: Json
+          name: string
+          normalized_org_number: string | null
+          operating_environment: string | null
+          operations_contact: Json
+          org_number: string | null
+          organization_number: string | null
+          outbound_freeze_reason: string | null
+          outbound_frozen: boolean
+          outbound_frozen_at: string | null
+          outbound_frozen_channels: string[]
+          pause_reason: string | null
+          paused_at: string | null
+          paused_by: string | null
+          phone: string | null
+          postal_code: string | null
+          primary_contact_email: string | null
+          primary_contact_name: string | null
+          production_application_reference: string | null
+          production_counterparty_ediel_id: string | null
+          production_ediel_id: string | null
+          production_mailbox: string | null
+          production_readiness_status: string | null
+          production_sender_sub_address: string | null
+          production_status: string | null
+          reactivated_at: string | null
+          reactivated_by: string | null
+          sender_sub_address: string | null
+          slug: string | null
+          status: string
+          status_reason: string | null
+          support_email: string | null
+          suspended_at: string | null
+          suspended_by: string | null
+          technical_contact: Json
+          technical_contact_email: string | null
+          technical_contact_name: string | null
+          test_application_reference: string | null
+          test_counterparty_ediel_id: string | null
+          test_ediel_id: string | null
+          test_mailbox: string | null
+          test_readiness_status: string | null
+          test_sender_sub_address: string | null
+          updated_at: string
+          updated_by: string | null
+          vat_number: string | null
+          website: string | null
+          white_label_platform_id: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "companies"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       gridex_assign_customer_case: {
         Args: {
           p_actor_user_id: string
@@ -116923,6 +119426,10 @@ export type Database = {
           p_expected_source?: string
         }
         Returns: Json
+      }
+      gridex_assign_first_send_owner_v1: {
+        Args: { p_company: string; p_confirm: boolean; p_membership: string }
+        Returns: string
       }
       gridex_assign_termination_notice_v1: {
         Args: {
@@ -117150,6 +119657,18 @@ export type Database = {
         Args: { p_task_type: string }
         Returns: boolean
       }
+      gridex_case_overview_v1: {
+        Args: {
+          p_company_id: string
+          p_customer_id: string
+          p_extra: Json
+          p_filter: Json
+          p_limit: number
+          p_offset: number
+          p_sources: string[]
+        }
+        Returns: Json
+      }
       gridex_case_possible_bookkeeping_link_v1: {
         Args: { p_case_id: string; p_company_id: string }
         Returns: boolean
@@ -117256,6 +119775,56 @@ export type Database = {
         SetofOptions: {
           from: "*"
           to: "billing_automation_jobs"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      gridex_claim_customer_operation_job_v1: {
+        Args: { p_company_id: string; p_job_id: string; p_worker_id: string }
+        Returns: {
+          attempts: number
+          company_id: string
+          completed_at: string | null
+          created_at: string
+          created_by: string | null
+          customer_id: string
+          customer_site_id: string | null
+          heartbeat_at: string | null
+          id: string
+          idempotency_key: string
+          job_type: string
+          last_error: string | null
+          last_error_code: string | null
+          last_error_message: string | null
+          lifecycle_blocked_by_tenant: boolean
+          lifecycle_previous_status: string | null
+          lock_token: string | null
+          locked_at: string | null
+          locked_by: string | null
+          max_attempts: number
+          metering_point_id: string | null
+          operation_id: string
+          payload: Json
+          payload_version: number
+          priority: number
+          request_snapshot: Json
+          result: Json
+          review_environment: string
+          review_owner: string | null
+          review_owner_user_id: string | null
+          review_reason_code: string | null
+          review_resolved_at: string | null
+          review_sla_due_at: string | null
+          run_after: string
+          stale_reason: string | null
+          status: string
+          trace_id: string | null
+          updated_at: string
+          workflow_id: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "customer_operation_jobs"
           isOneToOne: false
           isSetofReturn: true
         }
@@ -117454,6 +120023,127 @@ export type Database = {
           p_outbox_id: string
         }
         Returns: Json
+      }
+      gridex_claim_signed_switch_job_v1: {
+        Args: {
+          p_application_id: string
+          p_company_id: string
+          p_contract_id: string
+          p_customer_id: string
+          p_request_id: string
+          p_worker_id: string
+        }
+        Returns: {
+          attempts: number
+          company_id: string
+          completed_at: string | null
+          created_at: string
+          created_by: string | null
+          customer_id: string
+          customer_site_id: string | null
+          heartbeat_at: string | null
+          id: string
+          idempotency_key: string
+          job_type: string
+          last_error: string | null
+          last_error_code: string | null
+          last_error_message: string | null
+          lifecycle_blocked_by_tenant: boolean
+          lifecycle_previous_status: string | null
+          lock_token: string | null
+          locked_at: string | null
+          locked_by: string | null
+          max_attempts: number
+          metering_point_id: string | null
+          operation_id: string
+          payload: Json
+          payload_version: number
+          priority: number
+          request_snapshot: Json
+          result: Json
+          review_environment: string
+          review_owner: string | null
+          review_owner_user_id: string | null
+          review_reason_code: string | null
+          review_resolved_at: string | null
+          review_sla_due_at: string | null
+          run_after: string
+          stale_reason: string | null
+          status: string
+          trace_id: string | null
+          updated_at: string
+          workflow_id: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "customer_operation_jobs"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      gridex_claim_signed_z03_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_job_id: string
+          p_lock_token: string
+          p_outbox_item_id: string
+          p_worker_id: string
+        }
+        Returns: {
+          ack_outcome: string | null
+          attempts: number
+          blocked_at: string | null
+          blocked_reason: string | null
+          certificate_fingerprint: string | null
+          company_id: string | null
+          company_status_snapshot: string | null
+          created_at: string
+          created_by: string | null
+          current_send_attempt_id: string | null
+          ediel_message_id: string
+          environment: string
+          generation: number
+          id: string
+          immutable_payload_hash: string | null
+          intent_id: string | null
+          last_error: string | null
+          lock_key: string
+          locked_at: string | null
+          locked_by: string | null
+          message_code: string | null
+          message_family: string | null
+          operation_decision_snapshot: Json | null
+          payload: Json
+          priority: number
+          queued_at: string | null
+          receiver_ediel_id: string | null
+          receiver_subaddress: string | null
+          route_contract_fingerprint: string | null
+          route_contract_snapshot: Json
+          route_profile_id: string | null
+          rule_pack_checksum: string | null
+          rule_pack_snapshot: Json
+          rule_profile_key: string | null
+          rule_profile_version: string | null
+          rule_profile_version_id: string | null
+          send_attempt_count: number
+          sent_at: string | null
+          source_message_id: string | null
+          status: string
+          updated_at: string
+          updated_by: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "ediel_outbox"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      gridex_claim_spot_import_alarm_v1: {
+        Args: { p_failures: Json; p_keys: string[]; p_source: string }
+        Returns: boolean
       }
       gridex_claim_spot_price_import_job: {
         Args: {
@@ -117657,6 +120347,18 @@ export type Database = {
         Returns: Json
       }
       gridex_commit_e66_registration_rejection_v1: {
+        Args: {
+          p_actor: string
+          p_company: string
+          p_environment: string
+          p_lease: string
+          p_mailbox: string
+          p_source: string
+          p_transactions: Json
+        }
+        Returns: Json
+      }
+      gridex_commit_e66_series_rejection_v1: {
         Args: {
           p_actor: string
           p_company: string
@@ -117889,6 +120591,31 @@ export type Database = {
       gridex_confirm_customer_test_wipe_storage_v1: {
         Args: { p_results: Json }
         Returns: Json
+      }
+      gridex_confirm_first_mail_v1: {
+        Args: {
+          p_basis: string
+          p_binding: string
+          p_channel: string
+          p_company: string
+          p_confirm: boolean
+          p_id: string
+        }
+        Returns: boolean
+      }
+      gridex_confirm_first_z03_resend_v1: {
+        Args: { p_company_id: string; p_confirm: boolean; p_switch_id: string }
+        Returns: boolean
+      }
+      gridex_confirm_first_z03_v1: {
+        Args: {
+          p_binding_id: string
+          p_company_id: string
+          p_confirm: boolean
+          p_contract_id: string
+          p_customer_id: string
+        }
+        Returns: boolean
       }
       gridex_confirm_grid_owner_empty_subaddress: {
         Args: {
@@ -118135,6 +120862,20 @@ export type Database = {
         }
         Returns: boolean
       }
+      gridex_contract_company_snapshot_v1: {
+        Args: {
+          p_company_id: string
+          p_legal_id: string
+          p_locked_at: string
+          p_price_id: string
+          p_publication_id: string
+        }
+        Returns: {
+          communication: Json
+          communication_sha256: string
+          party: Json
+        }[]
+      }
       gridex_contract_delete_blocker_details_v1: {
         Args: {
           p_business: Json
@@ -118195,6 +120936,10 @@ export type Database = {
           p_resource_type?: string
         }
         Returns: Json
+      }
+      gridex_contract_signing_chain_valid_v1: {
+        Args: { p_contract_id: string }
+        Returns: boolean
       }
       gridex_contract_slugify: { Args: { p_value: string }; Returns: string }
       gridex_contract_system_dependency_counts: {
@@ -118777,6 +121522,18 @@ export type Database = {
           isOneToOne: false
           isSetofReturn: true
         }
+      }
+      gridex_customer_metering_days_v1: {
+        Args: { p_company_id: string; p_customer_id: string }
+        Returns: {
+          complete_days: number
+          days: number
+          facility: string
+          kwh: number
+          metering_point_id: string
+          month: string
+          month_done: boolean
+        }[]
       }
       gridex_customer_number_candidate_v1: {
         Args: { p_company_id: string; p_floor: number; p_prefix: string }
@@ -120514,6 +123271,17 @@ export type Database = {
         }
         Returns: undefined
       }
+      gridex_failed_portal_access_closure_notices_v1: {
+        Args: { p_company_id: string }
+        Returns: {
+          attempts: number
+          communication_log_id: string
+          customer_id: string
+          grace_anchor_at: string
+          pending_communication_log_id: string
+          retry_due: boolean
+        }[]
+      }
       gridex_finalize_automatic_invoice_purchase_ack_v1: {
         Args: {
           p_attempt_no: number
@@ -120556,6 +123324,33 @@ export type Database = {
           p_signed_ip_hash?: string
           p_signed_user_agent?: string
           p_signer_ip?: string
+          p_token_hash: string
+        }
+        Returns: Json
+      }
+      gridex_finalize_customer_contract_signature_v3: {
+        Args: {
+          p_poa_accepted: boolean
+          p_poa_scopes: string[]
+          p_poa_terms_version: string
+          p_requested_method: string
+          p_signed_ip_hash: string
+          p_signed_user_agent: string
+          p_signer_ip: string
+          p_token_hash: string
+        }
+        Returns: Json
+      }
+      gridex_finalize_customer_contract_signature_v4: {
+        Args: {
+          p_order_confirmation: Json
+          p_poa_accepted: boolean
+          p_poa_scopes: string[]
+          p_poa_terms_version: string
+          p_requested_method: string
+          p_signed_ip_hash: string
+          p_signed_user_agent: string
+          p_signer_ip: string
           p_token_hash: string
         }
         Returns: Json
@@ -120800,6 +123595,17 @@ export type Database = {
         }
         Returns: string
       }
+      gridex_finish_e66_series_rejection_v1: {
+        Args: {
+          p_actor: string
+          p_company: string
+          p_environment: string
+          p_lease: string
+          p_mailbox: string
+          p_source: string
+        }
+        Returns: string
+      }
       gridex_finish_e66_technical_rejection_v1: {
         Args: {
           p_ack: string
@@ -120826,6 +123632,16 @@ export type Database = {
       gridex_finish_inbound_answers_v1: {
         Args: { p_done: string[]; p_token: string }
         Returns: number
+      }
+      gridex_finish_manual_mail_model_run_v1: {
+        Args: {
+          p_attempt_id: string
+          p_company_id: string
+          p_message_id: string
+          p_purpose: string
+          p_result: Json
+        }
+        Returns: string
       }
       gridex_finish_monthly_billing_run_v1: {
         Args: {
@@ -120858,6 +123674,41 @@ export type Database = {
         Args: { p_company_id: string; p_error?: string; p_waiting_id: string }
         Returns: undefined
       }
+      gridex_first_mail_overview_v1: {
+        Args: { p_company: string }
+        Returns: Json
+      }
+      gridex_first_mail_transport_v1: {
+        Args: {
+          p_channel: string
+          p_claim: string
+          p_company: string
+          p_content: string
+          p_id: string
+          p_scope: string
+        }
+        Returns: string
+      }
+      gridex_first_send_owner_view_v1: {
+        Args: { p_company: string }
+        Returns: Json
+      }
+      gridex_first_z03_allowed_v1: {
+        Args: {
+          p_company_id: string
+          p_contract_id: string
+          p_message_id: string
+        }
+        Returns: boolean
+      }
+      gridex_first_z03_resend_state_v1: {
+        Args: { p_company_id: string; p_switch_id: string }
+        Returns: string
+      }
+      gridex_first_z03_status_v1: {
+        Args: { p_company_id: string }
+        Returns: Json
+      }
       gridex_fk_reference_blockers: {
         Args: {
           p_ignored_relations?: string[]
@@ -120865,6 +123716,20 @@ export type Database = {
           p_target_ids: string[]
         }
         Returns: Json
+      }
+      gridex_forecast_metering_history_v1: {
+        Args: {
+          p_company_id: string
+          p_from: string
+          p_metering_point_id: string
+          p_to: string
+        }
+        Returns: {
+          coverage: number
+          month: string
+          total_kwh: number
+          value_count: number
+        }[]
       }
       gridex_forecast_metering_period_totals_v1: {
         Args: {
@@ -121079,6 +123944,18 @@ export type Database = {
           p_export_run_id: string
         }
         Returns: Json
+      }
+      gridex_hold_e66_basis_review_v1: {
+        Args: {
+          p_actor: string
+          p_cause: string
+          p_company: string
+          p_environment: string
+          p_lease: string
+          p_mailbox: string
+          p_source: string
+        }
+        Returns: string
       }
       gridex_hold_e66_outside_steps_v1: {
         Args: { p_actor: string; p_company: string; p_source: string }
@@ -122021,6 +124898,14 @@ export type Database = {
           error: true
         } & "the function public.gridex_manual_mail_has_pending_partial_v1 with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
       }
+      gridex_manual_mail_original_part_v1: {
+        Args: {
+          p_company_id: string
+          p_message_id: string
+          p_mime_part: number
+        }
+        Returns: Json
+      }
       gridex_manual_reply_application_v2: {
         Args: { p_request: Json; p_source: Json }
         Returns: Json
@@ -122298,6 +125183,93 @@ export type Database = {
         }
         Returns: string
       }
+      gridex_metering_mail_block_v1: {
+        Args: { p_case_id: string; p_company_id: string }
+        Returns: string
+      }
+      gridex_metering_mail_can_handle_v1: {
+        Args: { p_actor_user_id: string; p_company_id: string }
+        Returns: boolean
+      }
+      gridex_metering_mail_candidates_v1: {
+        Args: { p_limit: number }
+        Returns: Json
+      }
+      gridex_metering_mail_case_companies_v1: { Args: never; Returns: Json }
+      gridex_metering_mail_close_rejected_files_v1: {
+        Args: never
+        Returns: number
+      }
+      gridex_metering_mail_coverage_v1: {
+        Args: { p_case_id: string; p_company_id: string }
+        Returns: Json
+      }
+      gridex_metering_mail_decide_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_case_id: string
+          p_company_id: string
+          p_decision: string
+          p_note: string
+          p_proposal_id?: string
+        }
+        Returns: undefined
+      }
+      gridex_metering_mail_defer_v1: {
+        Args: {
+          p_company_id: string
+          p_data_request_id: string
+          p_source_key: string
+          p_unreadable: boolean
+        }
+        Returns: number
+      }
+      gridex_metering_mail_internal_drafts_v1: {
+        Args: { p_company_id: string }
+        Returns: boolean
+      }
+      gridex_metering_mail_mark_refused_v1: {
+        Args: {
+          p_case_id: string
+          p_company_id: string
+          p_data_request_id: string
+          p_reason: string
+        }
+        Returns: undefined
+      }
+      gridex_metering_mail_open_case_v1: {
+        Args: {
+          p_company_id: string
+          p_data_request_id: string
+          p_decision: string
+          p_end: string
+          p_environment: string
+          p_reason: string
+          p_resolution: string
+          p_start: string
+        }
+        Returns: Json
+      }
+      gridex_metering_mail_open_cases_v1: {
+        Args: { p_limit: number }
+        Returns: Json
+      }
+      gridex_metering_mail_set_sending_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_enabled: boolean
+        }
+        Returns: boolean
+      }
+      gridex_metering_mail_superadmin_v1: {
+        Args: { p_actor_user_id: string; p_company_id: string }
+        Returns: boolean
+      }
+      gridex_metering_mail_value_sources_v1: {
+        Args: { p_company_id: string; p_customer_id: string }
+        Returns: Json
+      }
       gridex_metering_month_candidates_v1: {
         Args: {
           p_company_id?: string
@@ -122329,6 +125301,14 @@ export type Database = {
       }
       gridex_metering_report_message_v1: {
         Args: { p_company_id: string; p_message_id: string }
+        Returns: boolean
+      }
+      gridex_metering_request_set_sending_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_enabled: boolean
+        }
         Returns: boolean
       }
       gridex_metering_retention_list_v1: {
@@ -122821,6 +125801,14 @@ export type Database = {
           actor_id: string
           ediel_id: string
         }[]
+      }
+      gridex_platform_company_counts_v1: {
+        Args: {
+          p_company_ids: string[]
+          p_excluded_user_ids?: string[]
+          p_view: string
+        }
+        Returns: Json
       }
       gridex_platform_dashboard_summary_v1: { Args: never; Returns: Json }
       gridex_poa_validity_end_v1: {
@@ -123846,6 +126834,18 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_read_e66_series_basis_v1: {
+        Args: {
+          p_actor: string
+          p_company: string
+          p_environment: string
+          p_lease: string
+          p_mailbox: string
+          p_series: Json
+          p_source: string
+        }
+        Returns: Json
+      }
       gridex_read_e66_work_progress_v1: {
         Args: {
           p_actor: string
@@ -123975,6 +126975,10 @@ export type Database = {
       }
       gridex_read_invoice_production_offsets_v1: {
         Args: { p_company_id: string; p_invoice_ids: string[] }
+        Returns: Json
+      }
+      gridex_read_manual_mail_v1: {
+        Args: { p_company_id: string; p_message_id: string; p_part: number }
         Returns: Json
       }
       gridex_read_metering_archive_v1: {
@@ -124966,6 +127970,10 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_refresh_metering_actuals_v1: {
+        Args: { p_company_id: string; p_from_month: string; p_to_month: string }
+        Returns: string[]
+      }
       gridex_refresh_metering_permission_locks_v1: {
         Args: { p_company_id: string }
         Returns: Json
@@ -125132,6 +128140,17 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_register_z03_origin_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_contract_id: string
+          p_intent_id: string
+          p_manual: boolean
+          p_switch_id: string
+        }
+        Returns: boolean
+      }
       gridex_reject_stuck_e66_v1: {
         Args: {
           p_actor: string
@@ -125293,6 +128312,16 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_replace_failed_portal_access_closure_notice_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_communication_log_id: string
+          p_company_id: string
+          p_customer_id: string
+          p_failed_communication_log_id: string
+        }
+        Returns: Json
+      }
       gridex_republish_active_public_contract_v1: {
         Args: {
           p_actor_user_id?: string
@@ -125325,6 +128354,15 @@ export type Database = {
           p_original_document_sha256: string
           p_original_invoice_id: string
           p_original_review_hash: string
+          p_reason: string
+        }
+        Returns: Json
+      }
+      gridex_requeue_company_provisioning_job_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_job_id: string
           p_reason: string
         }
         Returns: Json
@@ -125625,6 +128663,15 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_retry_contract_confirmation_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_contract_id: string
+          p_request_id: string
+        }
+        Returns: boolean
+      }
       gridex_retry_supplier_switch_outbound_v1: {
         Args: {
           p_company_id: string
@@ -125710,6 +128757,14 @@ export type Database = {
         Args: { p_actor_user_id: string; p_company_id: string }
         Returns: Json
       }
+      gridex_review_company_legal_profile_v2: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_seen_sha256: string
+        }
+        Returns: Json
+      }
       gridex_review_consumption_days_v1: {
         Args: {
           p_company: string
@@ -125732,6 +128787,10 @@ export type Database = {
           p_source: string
         }
         Returns: boolean
+      }
+      gridex_review_first_mail_v1: {
+        Args: { p_channel: string; p_company: string; p_id: string }
+        Returns: Json
       }
       gridex_review_test_contract_price_addendum_v1: {
         Args: {
@@ -126157,6 +129216,15 @@ export type Database = {
       gridex_set_termination_notice_responsible_v1: {
         Args: { p_company_id: string; p_task_id: string }
         Returns: undefined
+      }
+      gridex_set_z03_automation_v1: {
+        Args: {
+          p_binding_id: string
+          p_company_id: string
+          p_enable: boolean
+          p_version: string
+        }
+        Returns: boolean
       }
       gridex_settle_ediel_requeue_v1: {
         Args: {
@@ -127186,6 +130254,10 @@ export type Database = {
         Args: { p_status: string }
         Returns: string
       }
+      gridex_website_order_terms_v1: {
+        Args: { p_company_id: string; p_offer_id: string }
+        Returns: Json
+      }
       gridex_whitelabel_portfolio_overview: {
         Args: { p_month?: string; p_white_label_platform_id: string }
         Returns: {
@@ -127281,6 +130353,15 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_write_manual_mail_model_run_v1: {
+        Args: {
+          p_message_id: string
+          p_purpose: string
+          p_result_saved: boolean
+          p_stage: Json
+        }
+        Returns: undefined
+      }
       gridex_yield_e66_normalization_v1: {
         Args: {
           p_actor: string
@@ -127314,6 +130395,18 @@ export type Database = {
           p_next: number
           p_source: string
         }
+        Returns: boolean
+      }
+      gridex_z03_automation_contract_v1: {
+        Args: { p_company_id: string; p_contract_id: string }
+        Returns: boolean
+      }
+      gridex_z03_automation_enabled_v1: {
+        Args: { p_company_id: string }
+        Returns: boolean
+      }
+      gridex_z03_automation_paused_v1: {
+        Args: { p_company_id: string; p_message_id: string }
         Returns: boolean
       }
       gridex_z03l_deadline_candidates_v1: {

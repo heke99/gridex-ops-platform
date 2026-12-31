@@ -61,7 +61,9 @@ it('reads only confirmed cases, keeping both environments and the latest report 
   expect(html).toContain('besked-Y')
   expect(html).toContain('Provrapport saknas')
   expect(html).toContain('E2SE7A')
-  expect(html).toContain('S19')
+  // Tjänsten beskrivs med vanliga ord. Koderna sparas i underlaget men visas inte för personalen.
+  expect(html).toContain('åtkomst till mätvärden per kvart för energidelning')
+  expect(html).not.toMatch(/S19|DGI/)
   expect(html).not.toContain('Registrera bevis')
 })
 it('distinguishes unknown participation, non-participation and the Swedish transition', async () => {
