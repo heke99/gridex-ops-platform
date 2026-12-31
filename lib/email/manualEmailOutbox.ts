@@ -1,3 +1,4 @@
+import { mailReplyThread } from '@/lib/email/mailReplyThread'
 import { createHash, randomUUID } from 'node:crypto'
 import { getEmailProvider } from '@/lib/email/providers'
 import { EmailProviderBeforeRequestError } from '@/lib/email/providers/resendProvider'
@@ -1094,6 +1095,7 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
         continue
       }
       const rfcMessageId = manualOutboxRfcMessageId({ outboxId: id, requestId, fromEmail })
+      const reply = mailReplyThread(recipientResolution.mail_reply)
       const envelope = {
         from: fromEmail,
         to: toEmail,
@@ -1111,7 +1113,7 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
             ? `${base}:to:${createHash('sha256').update(toEmail.toLowerCase()).digest('hex').slice(0, 16)}`
             : base
         })(),
-        headers: { 'Message-ID': rfcMessageId },
+        headers: { 'Message-ID': rfcMessageId, ...reply.headers },
       }
       // A lost response is indistinguishable from acceptance. Only an
       // explicit pre-request failure can safely return to automatic retry.
@@ -1132,7 +1134,7 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
       }
       let receiptId: string | null = null
       try {
-        receiptId = clean((await provider.sendEmail(envelope))?.providerMessageId)
+        receiptId = clean((await provider.sendEmail(reply.fromName ? { ...envelope, from: `"${reply.fromName}" <${fromEmail}>` } : envelope))?.providerMessageId)
       } catch (error) {
         if (error instanceof EmailProviderBeforeRequestError) throw error
       }
