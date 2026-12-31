@@ -1,6 +1,9 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { requestsFor } from '@/components/admin/CustomerPointPicker'
 import { searchCustomersAndPoints, type PickMode } from '@/lib/customers/pointSearch'
 import { memoryClient, memoryDatabase, type MemoryDatabase } from './fixtures/postgrest-memory'
+
+vi.mock('@/app/admin/customer-point-search', () => ({ searchCustomerPointsAction: vi.fn() }))
 
 const COMPANY = 'bolag-a', OTHER = 'bolag-b'
 let db: MemoryDatabase
@@ -66,5 +69,13 @@ describe('SIM-73: sök och välj i stället för interna id', () => {
     const result = await search('Prov', 'customer')
     expect(result.options).toHaveLength(25)
     expect(result.more).toBe(true)
+  })
+})
+
+describe('ett manuellt mätvärde kan kopplas till en begäran', () => {
+  const request = (id: string, customerId: string, siteId: string | null, meteringPointId: string | null) => ({ id, customerId, siteId, meteringPointId, label: id })
+  it('visar begäran för vald anläggning men inte för en annan anläggning eller kund', () => {
+    const options = [request('rätt', 'k1', 's1', 'm1'), request('hela kunden', 'k1', null, null), request('annan anläggning', 'k1', 's2', 'm2'), request('annan kund', 'k2', null, null)]
+    expect(requestsFor({ customerId: 'k1', siteId: 's1', meteringPointId: 'm1' }, options).map((item) => item.id)).toEqual(['rätt', 'hela kunden'])
   })
 })

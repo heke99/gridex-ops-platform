@@ -1,6 +1,7 @@
-import { readByIds } from '@/lib/db/completeRead'
+import { readAllRows, readByIds } from '@/lib/db/completeRead'
 import { readCompanyCounts, type CompanyCounts } from '@/lib/platform/companyCounts'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { isMissingRelationError } from '@/lib/tenant/scope'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import type { EdielTestRunStatus, EdielTestSuite } from '@/lib/ediel/types'
@@ -660,10 +661,11 @@ async function readSharedSetup(companyIds: string[]): Promise<Map<string, Compan
   const counts = await readCompanyCounts(companyIds, 'actors')
   if (!counts) return null
   const [brpRows, routes] = await Promise.all([
-    readByIds<Record<string, unknown>>(companyIds, (ids, from, to) => supabaseService.from('ediel_brp_settings').select('*')
+    // Listan läser avsiktligt flera bolag på en gång, men bara de som anroparen får se.
+    readByIds<Record<string, unknown>>(companyIds, (ids, from, to) => tenantDb(ids[0]).unscoped().from('ediel_brp_settings').select('*')
       .in('company_id', ids).eq('environment', 'production')
       .order('is_default', { ascending: false }).order('updated_at', { ascending: false }).order('id').range(from, to)),
-    readByIds<RouteProfileLite & { company_id: string }>(companyIds, (ids, from, to) => supabaseService.from('ediel_route_profiles')
+    readByIds<RouteProfileLite & { company_id: string }>(companyIds, (ids, from, to) => tenantDb(ids[0]).unscoped().from('ediel_route_profiles')
       .select(`company_id,${ROUTE_PROFILE_COLUMNS}`).in('company_id', ids).in('environment', ['test', 'production'])
       .order('updated_at', { ascending: false }).order('id').range(from, to)),
   ])

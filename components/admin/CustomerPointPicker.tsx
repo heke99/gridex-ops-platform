@@ -9,6 +9,13 @@ const LABELS: Record<PickMode, string> = { customer: 'Sök kund', customer_or_po
 
 export type PickRequest = { id: string; customerId: string; siteId: string | null; meteringPointId: string | null; label: string }
 
+/** Bara begäran som hör till vald kund och anläggning. */
+export function requestsFor(option: Pick<CustomerPointOption, 'customerId' | 'siteId' | 'meteringPointId'>, requests: PickRequest[]): PickRequest[] {
+  return requests.filter((item) => item.customerId === option.customerId
+    && (!item.siteId || !option.siteId || item.siteId === option.siteId)
+    && (!item.meteringPointId || !option.meteringPointId || item.meteringPointId === option.meteringPointId))
+}
+
 /** Sök och välj. Formuläret får de id som behövs i dolda fält. */
 export default function CustomerPointPicker({ mode, fields, requests }: {
   mode: PickMode
@@ -24,9 +31,7 @@ export default function CustomerPointPicker({ mode, fields, requests }: {
   const [pending, start] = useTransition()
   const option = options.find((item) => item.key === selected)
 
-  const matching = option ? (requests?.options ?? []).filter((item) => item.customerId === option.customerId
-    && (!item.siteId || !option.siteId || item.siteId === option.siteId)
-    && (!item.meteringPointId || !option.meteringPointId || item.meteringPointId === option.meteringPointId)) : []
+  const matching = option ? requestsFor(option, requests?.options ?? []) : []
 
   const search = () => start(async () => {
     setSelected('')

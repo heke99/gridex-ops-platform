@@ -1,6 +1,6 @@
 import { readByIds } from '@/lib/db/completeRead'
 import { readCompanyCounts } from '@/lib/platform/companyCounts'
-import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { platformCompanyPage } from '@/lib/tenant/activeCompanies'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
@@ -52,8 +52,9 @@ async function platformAnalyticsCount(
 
 type MonthlyMetric = { company_id: string; metering_values_missing: number | null; forecast_kwh: number | null; actual_kwh: number | null }
 
+// Plattformens översikt läser avsiktligt flera bolag på en gång.
 async function readMonthlyMetrics(companyIds: string[], month: string): Promise<Map<string, MonthlyMetric>> {
-  const rows = await readByIds<MonthlyMetric>(companyIds, ids => supabaseService.from('company_monthly_metrics')
+  const rows = await readByIds<MonthlyMetric>(companyIds, ids => tenantDb(ids[0]).unscoped().from('company_monthly_metrics')
     .select('company_id,metering_values_missing,forecast_kwh,actual_kwh').eq('month', monthStart(month)).in('company_id', ids),
   { key: row => row.company_id })
   return new Map(rows.map(row => [row.company_id, row]))
