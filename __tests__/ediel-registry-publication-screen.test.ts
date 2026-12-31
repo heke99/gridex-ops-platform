@@ -170,3 +170,6 @@ it('shows the code when only the source of a network owner changes between equal
   expect(field?.before[0]).toContain('Fil från Edielportalen (companies_xml)')
   expect(field?.after[0]).toContain('Fil från Edielportalen (xml_import)')
 })
+it('still stops when nothing stored has changed',async()=>{
+  await expect(compare(row({}),row({}))).rejects.toThrow('registry_effects_unconfirmed')
+})
