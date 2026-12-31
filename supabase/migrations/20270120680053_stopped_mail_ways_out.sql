@@ -247,7 +247,8 @@ begin
   )
   select jsonb_build_object('total',(select count(*) from stopped),'mails',coalesce((select jsonb_agg(jsonb_build_object(
      'id',f.id,'channel',f.channel,'companyId',f.company_id,'companyName',c.name,'purpose',f.purpose,'since',f.since,
-     'reason',case when not f.unsent then 'unclear' when f.status='queued' then 'queued'
+     'reason',case when f.status='queued' and not f.unsent then 'retry_pending'
+       when not f.unsent then 'unclear' when f.status='queued' then 'queued'
        when f.blocked_reason in ('first_mail_owner_consent_required','mail_delivery_unverified')
          or gridex_first_mail.refusal_v1(f.blocked_reason) is not null then f.blocked_reason else 'held' end,
      'canRetry',f.unsent and f.status='blocked_tenant_state' and

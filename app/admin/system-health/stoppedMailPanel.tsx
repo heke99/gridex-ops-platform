@@ -4,6 +4,7 @@ import { StoppedMailForm } from './StoppedMailForm'
 
 const reasons: Record<string, string> = {
   queued: 'Mejlet väntar i kön.',
+  retry_pending: 'Leveransen är oklar. Kön försöker automatiskt igen med samma mejl. Skapa inte ett nytt mejl.',
   first_mail_owner_consent_required: 'Mejlet väntar på ägarens godkännande.',
   held: 'Utskicket är stoppat. Kontrollera bolagets inställningar och ärendet.',
   mail_delivery_unverified: 'Mejlet är inte skickat. Kontrollen före utskicket kunde inte slutföras. Skicka det igen.',

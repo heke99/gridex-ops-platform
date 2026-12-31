@@ -479,3 +479,11 @@ isolated('sida två nås även efter 50 oklara mejl, kön får aldrig en extra s
   expect(next).toMatchObject({ total: 51, mails: [{ id: last.id, reason: 'queued', canCancel: true, canRetry: false }] })
   expect(await press('cancel_mail', last)).toBe('cancelled')
 })
+isolated('ett vanligt kundmejl efter första utskicket visar att kön själv försöker igen efter ett avbrott', async () => {
+  const first = mail(411), next = mail(412)
+  await enqueue(first); await work(first); await yes(first); await work(first); await sent(first)
+  await enqueue(next); expect(await work(next)).toBe('allowed')
+  await failed(next)
+  expect((await stopped()).mails.find(m => m.id === next.id)).toMatchObject({ reason: 'retry_pending', canRetry: false, canCancel: true })
+  expect(await press('retry_stopped_mail', next)).toBe('unchanged')
+})

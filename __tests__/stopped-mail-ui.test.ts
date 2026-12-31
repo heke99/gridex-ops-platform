@@ -68,3 +68,9 @@ it('ett avbrott kan inte ta tillbaka ett tidigare utskick', async () => {
   io.session.mockResolvedValue({ data: 'cancelled' })
   expect((await press('cancel')).message).toContain('kan ha kommit fram')
 })
+it('säger när utkorgen själv försöker igen, utan extra knapp för utskick', async () => {
+  const text = await html({ ...mail, reason: 'retry_pending', canRetry: false })
+  expect(text).toContain('Kön försöker automatiskt igen')
+  expect(text).toContain('Skapa inte ett nytt mejl')
+  expect(text).not.toContain('Skicka igen')
+})
