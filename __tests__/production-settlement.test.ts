@@ -59,6 +59,21 @@ describe("production settlement", () => {
     );
   });
 
+  // SIM-21: 0 öre är en giltig ersättning (spot minus 2 öre, lägst 0). Saknat eller negativt värde är det inte.
+  it("settles zero compensation as 0 kr and still rejects a missing or negative value", () => {
+    const build = (production: Record<string, unknown>) => buildProductionSettlement({
+      quantityKwh: 100,
+      pricingSnapshot: { production: { enabled: true, vat_rate: 25, settlement_mode: "credit_invoice", ...production } },
+    });
+    for (const zero of [{ compensation_ore_per_kwh: 0 }, { compensation_sek_per_kwh: "0" }]) {
+      const { line } = build(zero);
+      expect([line.quantity, line.unitPriceExVat, line.amountExVat, line.vatAmount, line.amountIncVat]).toEqual([100, 0, 0, 0, 0]);
+    }
+    for (const bad of [{}, { compensation_ore_per_kwh: null }, { compensation_ore_per_kwh: "" }, { compensation_ore_per_kwh: -1 }]) {
+      expect(() => build(bad)).toThrow("Giltig ersättning");
+    }
+  });
+
   it("supports self-billing with an explicit VAT rate", () => {
     const settlement = buildProductionSettlement({
       quantityKwh: 40,

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { processDueApprovedInvoiceRetries } from '@/lib/billing/invoiceApprovedDispatch'
 import { OutboundFrozenError } from '@/lib/platform/outboundFreeze'
 
-const ports = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>(), withLock: vi.fn() }))
+const ports = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>(), withLock: vi.fn(), paused: new Set<string>() }))
 
 vi.mock('@/lib/supabase/service', async () => {
   const { createClient } = await import('@supabase/supabase-js')
@@ -12,7 +12,7 @@ vi.mock('@/lib/supabase/service', async () => {
     global: { fetch: ports.fetch },
   }) }
 })
-vi.mock('@/lib/tenant/governance', () => ({ requireCompanyOperationalForWrites: async () => undefined }))
+vi.mock('@/lib/tenant/governance', () => ({ requireCompanyOperationalForWrites: async (id: string) => { if (ports.paused.has(id)) throw new Error('Pausat') } }))
 vi.mock('@/lib/platform/outboundFreeze', async (original) => ({
   ...await original<typeof import('@/lib/platform/outboundFreeze')>(),
   assertOutboundAllowed: async () => undefined,
@@ -36,7 +36,8 @@ async function queryPort(input: RequestInfo | URL, init?: RequestInit) {
   const url = new URL(String(input))
   const query = url.searchParams
   const cutoff = query.get('next_retry_at')?.slice('lte.'.length)
-  const companyId = query.get('company_id')?.slice('eq.'.length) ?? null
+  const excluded = query.get('company_id')?.match(/^not\.in\.\((.*)\)$/)?.[1].split(',') ?? []
+  const companyId = excluded.length ? null : query.get('company_id')?.slice('eq.'.length) ?? null
   expect(url.pathname).toBe('/rest/v1/invoice_export_items')
   expect(query.get('status')).toBe('eq.failed_retryable')
   if (init?.method === 'PATCH') {
@@ -54,6 +55,7 @@ async function queryPort(input: RequestInfo | URL, init?: RequestInit) {
   const args = [cutoff!]
   const predicates = ["status = 'failed_retryable'", 'next_retry_at <= $1']
   if (companyId) predicates.push(`company_id = $${args.push(companyId)}`)
+  for (const id of excluded) predicates.push(`company_id <> $${args.push(id)}`)
 
   if (init?.method === 'HEAD') {
     reads.push({ cutoff: cutoff!, companyId, kind: 'diagnostic' })
@@ -108,12 +110,26 @@ async function addItem(id: string, metadata: object, attributes?: { company_id?:
 beforeEach(async () => {
   reads.length = 0
   updateCounts.length = 0
+  ports.paused.clear()
   ports.fetch.mockReset().mockImplementation(queryPort)
   ports.withLock.mockReset().mockResolvedValue({ status: 'sent' })
   await db.exec('truncate invoice_export_items')
 })
 
 describe('approved invoice retry queue selection', () => {
+  it('reaches the next company behind 50 invoices of a paused company, and the paused one after it resumes (OPS-097)', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    for (let n = 1; n <= 50; n += 1) await addItem(uuid(n), approved, { company_id: otherCompany })
+    await addItem(uuid(60), approved, { next_retry_at: '2000-01-02T00:00:00Z' })
+    ports.paused.add(otherCompany)
+    expect(await processDueApprovedInvoiceRetries({ limit: 50 })).toMatchObject({ sent: 1, failed: 0, companiesStopped: 1 })
+    expect(ports.withLock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ lockKey: `approved-invoice:${company}:${uuid(60)}` }))
+    expect(updateCounts).toEqual([])
+    ports.paused.clear()
+    expect(await processDueApprovedInvoiceRetries({ limit: 50 })).toMatchObject({ sent: 50, failed: 0 })
+    expect(new Set(ports.withLock.mock.calls.slice(1).map(([call]) => call.lockKey)).size).toBe(50)
+  })
+
   it('picks eligible work behind 50 older items without a usable approval and reports the gap', async () => {
     const invalid = [{}, { approval: { status: 'pending', approved_by: actor } },
       ...[null, 123, { id: actor }, '  '].map(approved_by => ({ approval: { status: 'approved', approved_by } }))]

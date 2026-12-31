@@ -1,3 +1,4 @@
+import { invoicePeriodLastDay } from '@/lib/billing/invoicePeriodDisplay'
 import Link from 'next/link'
 import { consolidatedInvoiceStatuses, readConsolidatedInvoiceReviewsForAdmin } from '@/lib/billing/consolidatedInvoiceAdmin'
 import { applyRequiredPaymentPeriodAction, approveConsolidatedInvoiceDraftAction, issueConsolidatedInvoiceAction, voidInvoiceFeeGroupDraftAction } from './actions'
@@ -59,7 +60,7 @@ export default async function ConsolidatedInvoiceReview(props: Props) {
                 <tbody>{row.sources.map(source => (
                   <tr key={source.underlayId}>
                     <td><span>{source.facilityReference ?? source.siteId}</span><small className="block text-slate-500">Underlag {source.underlayId}</small></td>
-                    <td>{source.periodStart} – {source.periodEnd}{priceSeries ? ' (exklusiv)' : null}</td>
+                    <td>{source.periodStart} – {invoicePeriodLastDay(source.periodEnd)}</td>
                     <td>{source.priceArea}</td>
                     <td>{quantity.format(source.quantityKwh)} kWh</td>
                     <td>{money.format(source.totalAmount)}</td>
@@ -73,7 +74,7 @@ export default async function ConsolidatedInvoiceReview(props: Props) {
                 invoiceId={row.invoiceId}
                 members={row.sources.map(source => ({
                   underlayId: source.underlayId,
-                  label: `${source.facilityReference || source.siteId} · ${source.periodStart} – ${source.periodEnd}`,
+                  label: `${source.facilityReference || source.siteId} · ${source.periodStart} – ${invoicePeriodLastDay(source.periodEnd)}`,
                 }))}
               />
             ) : null}

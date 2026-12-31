@@ -109,7 +109,14 @@ describe('frist och intervall ur regelregistret', () => {
 
   it('månadstillägget stannar på månadens sista dag', () => {
     expect(addMonths('2026-11-30T12:00:00Z', 3).toISOString()).toBe('2027-02-28T12:00:00.000Z')
-    expect(addMonths('2027-01-31T12:00:00Z', 3).toISOString()).toBe('2027-04-30T12:00:00.000Z')
+    expect(addMonths('2027-01-31T12:00:00Z', 3).toISOString()).toBe('2027-04-30T11:00:00.000Z') // 13.00 svensk tid båda dagarna
+  })
+
+  // SIM-20: 1 mars 00.00 svensk tid är 28 februari i UTC.
+  it('räknar i svensk kalender', () => {
+    expect(addMonths('2027-02-28T23:00:00Z', 3).toISOString()).toBe('2027-05-31T22:00:00.000Z')
+    expect(addMonths('2026-12-31T23:00:00Z', 3).toISOString()).toBe('2027-03-31T22:00:00.000Z')
+    expect(addMonths('2026-12-28T01:30:00Z', 3).toISOString()).toBe('2027-03-28T01:30:00.000Z') // 02.30 finns inte den dagen
   })
 })
 

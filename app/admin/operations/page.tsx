@@ -22,6 +22,7 @@ import {
  listAllGridOwnerDataRequests,
  listAllMeteringValues,
  listAllPartnerExports,
+ listPartnerExportsForUnderlays,
  listOutboundRequests,
 } from '@/lib/cis/db'
 import {
@@ -440,6 +441,7 @@ export default async function AdminOperationsPage() {
  partnerExports,
  meteringPoints,
  edielSummary,
+ failedDataRequests,
  ] = await Promise.all([
  listAllOperationTasks(supabase, { companyId, limit: 200, page: 1 }),
  listAllSupplierSwitchRequests(supabase, { companyId, limit: 200 }),
@@ -461,6 +463,7 @@ export default async function AdminOperationsPage() {
  { companyId }
  ),
  getEdielSummary(supabase, companyId),
+ listAllGridOwnerDataRequests({ status: 'failed', scope: 'all', query: '', companyId, limit: 200 }),
  ])
 
  const scopedEvents = await listSupplierSwitchEventsByRequestIds(
@@ -552,8 +555,9 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  (row) => row.request.status === 'draft'
  )
 
+ const underlayExports = await listPartnerExportsForUnderlays(companyId, underlays.map((row) => row.id))
  const exportMap = new Map(
- partnerExports
+ underlayExports
  .filter((row) => row.billing_underlay_id)
  .map((row) => [row.billing_underlay_id as string, row])
  )
@@ -567,9 +571,6 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
 
  const openDataRequests = dataRequests.filter((request) =>
  ['pending', 'sent'].includes(request.status)
- )
- const failedDataRequests = dataRequests.filter(
- (request) => request.status === 'failed'
  )
 
  const priorityDataRequests = dataRequests

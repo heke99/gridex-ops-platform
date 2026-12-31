@@ -21,6 +21,7 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { addCalendarDays } from '@/lib/time/stockholm'
+import { invoicePeriodLastDay } from '@/lib/billing/invoicePeriodDisplay'
 import { isConsumerInvoiceCustomer, requiredInvoiceDueDate } from '@/lib/billing/invoicePaymentPeriod'
 import { recordInvoiceDueDateAtSend } from '@/lib/billing/invoiceDueDateRecord'
 
@@ -1156,7 +1157,9 @@ export function renderInvoiceFile(
     : CSV_COLUMNS
   // Kolumnerna finns bara i en fil där någon faktura har ett avdrag. Inget krav på en faktura utan något att betala.
   const columns: Array<[string, (row: InvoiceFileRow) => unknown]> = [
-    ...baseColumns.map(([key, label]): [string, (row: InvoiceFileRow) => unknown] => [label, row => key === 'due_date' && row.production?.amount_to_pay === 0 ? null : row[key]]),
+    ...baseColumns.map(([key, label]): [string, (row: InvoiceFileRow) => unknown] => [label, row => key === 'due_date' && row.production?.amount_to_pay === 0 ? null
+      // JSON behåller den sparade raden; läsbara filer visar periodens sista dag. En äldre fil återskapas oförändrad.
+      : key === 'period_end' && !options.legacyReplay ? invoicePeriodLastDay(row.period_end) : row[key]]),
     ...(file.rows.some(row => row.production) ? PRODUCTION_COLUMNS : []),
   ]
   if (format === 'xlsx') {

@@ -50,7 +50,7 @@ export function buildProductionSettlement(input: {
   const directSek = finiteNumber(production.compensation_sek_per_kwh);
   const compensationSek =
     directSek ?? (compensationOre === null ? null : compensationOre / 100);
-  if (compensationSek === null || compensationSek <= 0) {
+  if (compensationSek === null || compensationSek < 0) {
     throw new Error(
       "Giltig ersättning per producerad kWh saknas i det låsta prissnapshotet.",
     );
@@ -77,10 +77,11 @@ export function buildProductionSettlement(input: {
       invoiceSourceDecimal(production.compensation_ore_per_kwh, compensationOre as number),
       invoiceDecimal(100),
     );
-  const amountExVat = roundInvoiceMoney(negateInvoiceDecimal(
+  // 0 öre är en giltig ersättning; summan med 0 tar bort JavaScripts minusnoll.
+  const amountExVat = 0 + roundInvoiceMoney(negateInvoiceDecimal(
     multiplyInvoiceDecimals(invoiceDecimal(input.quantityKwh), exactCompensation),
   ));
-  const vatAmount = roundInvoiceMoney(
+  const vatAmount = 0 + roundInvoiceMoney(
     multiplyInvoiceDecimals(invoiceDecimal(amountExVat), invoiceDecimal(vatRate)),
   );
 
@@ -96,7 +97,7 @@ export function buildProductionSettlement(input: {
           : "Ersättning för producerad el – kredit",
       quantity: input.quantityKwh,
       unit: "kWh",
-      unitPriceExVat: -compensationSek,
+      unitPriceExVat: 0 - compensationSek,
       amountExVat,
       vatRate,
       vatAmount,

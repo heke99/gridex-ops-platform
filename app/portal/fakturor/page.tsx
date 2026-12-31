@@ -9,7 +9,7 @@ import { PortalCursorError } from '@/lib/customer-portal/keysetPagination'
 import {
   formatDate,
   formatKwh,
-  formatPeriod,
+  formatInvoicePeriod,
   formatInvoiceMoney,
   portalInvoiceListAmount,
   portalInvoiceStatusLabel,
@@ -82,7 +82,7 @@ export default async function PortalInvoicesPage({
                   ) : null}
                 </div>
 
-                <div className="text-sm text-slate-600">{formatPeriod(invoice.period_start, invoice.period_end)}</div>
+                <div className="text-sm text-slate-600">{formatInvoicePeriod(invoice.period_start, invoice.period_end)}</div>
                 <div className="text-sm text-slate-600">
                   {isClosedInvoice(invoice) || isSettledByProduction(invoice) ? null : <>{portalInvoiceDueDateLabel(invoice.source_system)} {formatDate(invoice.due_date)}</>}
                 </div>

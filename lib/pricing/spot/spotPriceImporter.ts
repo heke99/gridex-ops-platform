@@ -233,11 +233,37 @@ export async function importSpotPricesForDayArea(input: {
       return { imported: 0, status: 'verified', error: message }
     }
 
+    // Nya priser skrivs före dygnets kvitto. Kvittot tas därför bort först, så att ett avbrott mellan skrivningarna
+    // lämnar dygnet ofullständigt och omläses, i stället för verifierat med ett gammalt snitt.
+    if ((existing?.status === 'verified' || existing?.status === 'complete') && existing.source_checksum !== sourceChecksum) {
+      const { error: receiptError } = await supabaseService
+        .from('spot_price_daily_summaries')
+        .update({ status: 'incomplete', verified_at: null, quality_issues: [{ code: 'refresh_in_progress' }], updated_at: fetchedAt })
+        .eq('source', PROVIDER)
+        .eq('price_area', input.priceArea)
+        .eq('price_date', input.calendarDate)
+        .in('status', ['verified', 'complete'])
+      if (receiptError) throw receiptError
+    }
+
     if (intervals.length > 0) {
       const { error: intervalError } = await supabaseService
         .from('spot_price_intervals')
         .upsert(intervals.map((row) => toIntervalRow(row, fetchedAt)), { onConflict: 'source,price_area,time_start,time_end' })
       if (intervalError) throw intervalError
+      // Bytte källan mellan kvart och timme ligger de gamla intervallen kvar, eftersom sluttiden ingår i nyckeln.
+      // Bara ett komplett dygn med en upplösning får ersätta samma källas gamla upplösning.
+      if (coverage.status === 'complete' && coverage.resolution) {
+        const { error: staleError } = await supabaseService
+          .from('spot_price_intervals')
+          .delete()
+          .eq('source', PROVIDER)
+          .eq('price_area', input.priceArea)
+          .gte('time_start', coverage.periodStart)
+          .lt('time_start', coverage.periodEnd)
+          .neq('resolution', coverage.resolution)
+        if (staleError) throw staleError
+      }
     }
 
     const dailyStatus = coverage.status === 'complete' ? 'verified' : 'incomplete'

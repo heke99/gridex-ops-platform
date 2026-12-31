@@ -9,7 +9,7 @@ import { switchPortalAccountAction } from './actions'
 import {
   formatDate,
   formatKwh,
-  formatPeriod,
+  formatInvoicePeriod,
   formatInvoiceMoney,
   portalInvoiceListAmount,
   portalInvoiceStatusLabel,
@@ -193,7 +193,7 @@ export default async function CustomerPortalPage({
             {formatInvoiceMoney(latestInvoice ? portalInvoiceListAmount(latestInvoice) : null, latestInvoice?.currency)}
           </p>
           <p className="mt-2 text-sm text-slate-600">
-            {latestInvoice ? formatPeriod(latestInvoice.period_start, latestInvoice.period_end) : 'Ingen faktura ännu'}
+            {latestInvoice ? formatInvoicePeriod(latestInvoice.period_start, latestInvoice.period_end) : 'Ingen faktura ännu'}
           </p>
         </article>
 
@@ -248,7 +248,7 @@ export default async function CustomerPortalPage({
                       {portalInvoiceTitle(invoice)}
                     </div>
                     <div className="mt-1 text-sm text-slate-500">
-                      {formatPeriod(invoice.period_start, invoice.period_end)}
+                      {formatInvoicePeriod(invoice.period_start, invoice.period_end)}
                       {isClosedInvoice(invoice) || isSettledByProduction(invoice) ? null : <> · {portalInvoiceDueDateLabel(invoice.source_system)} {formatDate(invoice.due_date)}</>}
                     </div>
                   </div>

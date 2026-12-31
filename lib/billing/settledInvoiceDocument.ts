@@ -1,3 +1,4 @@
+import { invoicePeriodLastDay } from '@/lib/billing/invoicePeriodDisplay'
 import type { InvoiceFileRow } from '@/lib/billing/invoiceFileExport'
 
 export type SettledInvoiceIssuer = { name: string; orgNumber: string | null; vatNumber: string | null; address: string[]; email: string | null; phone: string | null }
@@ -14,7 +15,7 @@ export function renderSettledInvoice(row: InvoiceFileRow, issuer: SettledInvoice
   const contract = row.electricity?.contract, facilities = row.electricity?.facilities ?? []
   const all = (key: 'facility_id' | 'grid_area' | 'grid_owner') => [...new Set(facilities.map(f => f[key]).filter(Boolean))].join(', ')
   const facts: Array<[string, string]> = [
-    ['Fakturanummer', row.invoice_number], ['Fakturadatum', invoiceDate], ['Kundnummer', row.customer_number ?? ''], ['Period', [row.period_start, row.period_end].filter(Boolean).join(' – ')],
+    ['Fakturanummer', row.invoice_number], ['Fakturadatum', invoiceDate], ['Kundnummer', row.customer_number ?? ''], ['Period', [row.period_start, invoicePeriodLastDay(row.period_end)].filter(Boolean).join(' – ')],
     ['Elområde', row.price_area ?? ''], ['Förbrukning', `${number(row.kwh, 3)} kWh`], ['Anläggning', all('facility_id')], ['Områdes-id', all('grid_area')], ['Nätföretag', all('grid_owner')], ['Er referens', row.reference ?? ''],
     ['Avtal', [contract?.name, contract?.number].filter(Boolean).join(', ')], ['Avtalet gäller från', contract?.start_date ?? ''], ['Bindningstiden slutar', contract?.binding_end_date ?? ''],
     ['Uppsägningstid', contract?.notice_months == null ? '' : `${contract.notice_months} ${contract.notice_months === 1 ? 'månad' : 'månader'}`],

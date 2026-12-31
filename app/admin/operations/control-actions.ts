@@ -9,6 +9,7 @@ import type { CustomerSiteRow } from '@/lib/masterdata/types'
 import { listOutboundRequests, queueReadyBillingUnderlayExports, resolveLegacyOutboundRoute } from '@/lib/cis/db'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
+import { loadUnderlayMeterValues } from '@/lib/cis/underlayMeterValues'
 import { parseBillingMonth } from '@/lib/time/stockholm'
 import {
   listPowersOfAttorneyByCustomerIds,
@@ -17,7 +18,6 @@ import {
 import { evaluateSiteSwitchReadiness } from '@/lib/operations/readiness'
 import type {
   BillingUnderlayRow,
-  MeteringValueRow,
   PartnerExportRow,
 } from '@/lib/cis/types'
 
@@ -232,20 +232,13 @@ export async function bulkQueueReadyBillingExportsAction(
     existingExports = (exportsData ?? []) as PartnerExportRow[]
   }
 
-  const { data: meteringData, error: meteringError } = await supabaseService
-    .from('metering_values_list_readable_v1')
-    .select('*')
-    .eq('company_id', companyId)
-    .order('read_at', { ascending: false })
-    .limit(5000)
-
-  if (meteringError) throw meteringError
+  const meterValues = await loadUnderlayMeterValues({ companyId, billingMonth: period.value, underlays: typedUnderlays })
 
   const batchKey = `billing-export:${companyId}:${period.year}-${String(period.month).padStart(2, '0')}`
   const result = await queueReadyBillingUnderlayExports({
     actorUserId: actor.id,
     underlays: typedUnderlays,
-    meterValues: (meteringData ?? []) as MeteringValueRow[],
+    meterValues,
     partnerExports: existingExports,
     targetSystem,
     batchKey,

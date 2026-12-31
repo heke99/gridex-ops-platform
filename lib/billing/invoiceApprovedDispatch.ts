@@ -939,17 +939,38 @@ export async function processDueApprovedInvoiceRetries(input: { companyId?: stri
       .lte('next_retry_at', cutoff)
     return input.companyId ? query.eq('company_id', input.companyId) : query
   }
-  const result = await dueQuery()
-    .eq(approvalStatus, 'approved')
-    .regexMatch(approvedBy, actorPattern)
-    .order('next_retry_at', { ascending: true })
-    .order('id', { ascending: true })
-    .limit(limit)
-  if (result.error) throw result.error
+  // Ett pausat bolags fakturor ligger kvar orörda i kön. De får inte ta plats i urvalet, för då når aldrig
+  // nästa bolags fakturor fram. Bolaget prövas på nytt vid varje körning.
+  const stopped = new Set<string>(), operational = new Set<string>()
+  let due: Row[] = []
+  for (;;) {
+    let query = dueQuery()
+      .eq(approvalStatus, 'approved')
+      .regexMatch(approvedBy, actorPattern)
+    if (stopped.size > 0) query = query.not('company_id', 'in', `(${[...stopped].join(',')})`)
+    const result = await query
+      .order('next_retry_at', { ascending: true })
+      .order('id', { ascending: true })
+      .limit(limit)
+    if (result.error) throw result.error
+    due = (result.data ?? []) as Row[]
+    const before = stopped.size
+    for (const companyId of new Set(due.map((item) => text(item.company_id)))) {
+      if (!companyId || operational.has(companyId)) continue
+      try {
+        await requireCompanyOperationalForWrites(companyId)
+        operational.add(companyId)
+      } catch {
+        stopped.add(companyId)
+      }
+    }
+    if (stopped.size === before) break
+  }
+  if (stopped.size > 0) console.warn('[invoice-approved-retries] companies skipped', { count: stopped.size })
   let sent = 0
   let failed = 0
   let restrictedReview = 0
-  for (const item of (result.data ?? []) as Row[]) {
+  for (const item of due) {
     const companyId = text(item.company_id)
     const itemId = text(item.id)
     if (!companyId || !itemId || approval(item.metadata).status !== 'approved') continue
@@ -1020,5 +1041,6 @@ export async function processDueApprovedInvoiceRetries(input: { companyId?: stri
   } catch {
     console.warn('[invoice-approved-retries] approval diagnostics unavailable')
   }
-  return { processed: sent + failed + restrictedReview, sent, failed, needsApproval, ...(restrictedReview > 0 ? { restrictedReview } : {}) }
+  return { processed: sent + failed + restrictedReview, sent, failed, needsApproval, ...(restrictedReview > 0 ? { restrictedReview } : {}),
+    ...(stopped.size > 0 ? { companiesStopped: stopped.size } : {}) }
 }

@@ -10,7 +10,7 @@ import { readConsolidatedInvoiceDocument, readPriceSeriesInvoiceDocument } from 
 import {
   formatDate,
   formatKwh,
-  formatPeriod,
+  formatInvoicePeriod,
   formatInvoiceMoney,
   portalInvoiceStatusLabel,
   portalInvoiceAmount,
@@ -88,7 +88,7 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
               <p className="mt-2 text-sm text-slate-500">Fakturareferens {invoice.invoice_reference}</p>
             ) : null}
             <p className="mt-3 text-sm text-slate-500">
-              Period {formatPeriod(invoice.period_start, invoice.period_end)}
+              Period {formatInvoicePeriod(invoice.period_start, invoice.period_end)}
               {paymentClosed || settled ? null : <> · {portalInvoiceDueDateLabel(invoice.source_system)} {formatDate(invoice.due_date)}</>}
             </p>
           </div>
@@ -111,7 +111,7 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
                 {groupedDocument.document.sites.map(site => (
                   <article key={site.sourceReference} className="space-y-2 py-4">
                     <h3 className="font-semibold">Anläggning {site.facilityReference}</h3>
-                    <p className="text-sm text-slate-600">{formatPeriod(site.periodStart, site.periodEnd)} · {site.priceArea} · {formatKwh(Number(site.quantityKwh))}</p>
+                    <p className="text-sm text-slate-600">{formatInvoicePeriod(site.periodStart, site.periodEnd)} · {site.priceArea} · {formatKwh(Number(site.quantityKwh))}</p>
                     <ul className="text-sm text-slate-700">
                       {site.pricing.map((price, index) => (
                         <li key={index}>{price.description}{price.unitPriceExVat === null ? '' :

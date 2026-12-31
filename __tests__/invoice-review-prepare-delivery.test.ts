@@ -62,6 +62,7 @@ const fixtureSchema: Record<string, string[]> = {
         "customer_site_id",
         "energy_direction",
         "id",
+        "invoice_readiness_issues",
         "metering_point_id",
         "missing_values_count",
         "portfolio_id",
@@ -1031,6 +1032,25 @@ describe('single invoice preparation freezes the company billing terms and profi
         expect(result.errors[0].error).toContain('Faktureringsinställningar');
         expect(state.freezes).toHaveLength(1);
         expect(state.calls).toEqual([]);
+    });
+    it('says what the customer lacks instead of blaming the payment terms, and only for that customer (SIM-30)', async () => {
+        unfreeze();
+        const block = (code: string, message: string) => { state.freezeEffect = () => {
+            state.tables.billing_underlays[0].invoice_readiness_issues = [{ code, severity: 'blocked', message: `${message} (underlag underlay-A)` }];
+        } };
+        block('invoice_recipient_missing', 'Fakturamottagare saknas');
+        const result = await run();
+        expect(result).toMatchObject({ created: 0, failed: 1 });
+        expect(result.errors[0].error).toContain('Kunden saknar fakturamottagare, e-post eller fakturaadress');
+        expect(result.errors[0].error).toContain('/admin/customers/customer-A');
+        expect(result.errors[0].error).not.toMatch(/betalvillkor|Faktureringsinställningar/i);
+        block('price_missing', 'Pris saknas');
+        expect((await run()).errors[0].error).toBe('Fakturan kan inte beredas: Pris saknas');
+        expect(state.calls).toEqual([]);
+        // Utan sparad spärr gäller den tidigare texten.
+        state.freezeEffect = null;
+        state.tables.billing_underlays[0].invoice_readiness_issues = [];
+        expect((await run()).errors[0].error).not.toContain('Kunden saknar');
     });
     it('never uses another company frozen configuration for the same underlay id', async () => {
         unfreeze();

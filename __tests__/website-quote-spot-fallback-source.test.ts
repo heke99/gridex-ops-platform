@@ -251,4 +251,15 @@ describe('mounted spot quote daily fallback', () => {
     expect(io.reads.some(url => url.pathname.endsWith('/spot_price_monthly_summaries'))).toBe(true)
     expect(dailyReads()).toHaveLength(0)
   })
+
+  it('a stale spot price does not stop a quote that has no spot share, but still stops one that has (OPS-141)', async () => {
+    io.rows.company_market_price_sources = [policy('preferred', 1, true)]
+    io.rows.spot_price_daily_summaries = [day('preferred', '2026-11-01', 0.2, { provider_fetched_at: stale, verified_at: stale })]
+    const read = (unusedSources?: ReadonlyArray<'spot' | 'portfolio'>) => resolveBasePriceSourceValues({
+      companyId: client.company_id, priceArea: 'SE3', billingMonth: '2026-12', purpose: 'quote_preview', fixedSekPerKwh: 1.1, unusedSources,
+    })
+    await expect(read()).rejects.toMatchObject({ message: expect.stringMatching(/stale/i) })
+    await expect(read(['portfolio'])).rejects.toThrow()
+    await expect(read(['spot'])).resolves.toMatchObject({ spotSekPerKwh: null, fixedSekPerKwh: 1.1 })
+  })
 })

@@ -1,4 +1,5 @@
 import type { CustomerConsumptionReviewReason } from '@/lib/customer-portal/types'
+import { invoicePeriodLastDay } from '@/lib/billing/invoicePeriodDisplay'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 
 /** Established customer-visible invoice statuses shared by web and API readers. */
@@ -60,6 +61,11 @@ export function formatDate(value: string | null | undefined): string {
 export function formatPeriod(start?: string | null, end?: string | null): string {
   if (!start && !end) return '—'
   return `${formatDate(start)} – ${formatDate(end)}`
+}
+
+/** Fakturans period. Databasens slutdatum är dagen efter den sista dagen. */
+export function formatInvoicePeriod(start?: string | null, end?: string | null): string {
+  return formatPeriod(start, invoicePeriodLastDay(end))
 }
 
 export function isCancelledOrCreditedInvoice(status: string): boolean {
