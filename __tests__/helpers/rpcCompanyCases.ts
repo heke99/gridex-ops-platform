@@ -54,7 +54,7 @@ function plain(name: string, type: string): unknown {
 }
 const ACTORS = { member: MEMBER.A, colleague: COLLEAGUE.A, platform: PLATFORM_ADMIN }
 /** Tillfälliga lås som inte pekar ut någon rad. */
-const TOKEN_ARGUMENT = /^(p_lock_token|p_lease|p_token|p_worker_lease|p_draft_lease)$/
+const TOKEN_ARGUMENT = /^(p_lock_token|p_lease|p_token|p_worker_lease|p_draft_lease|p_processing_token)$/
 
 /** Alla argument för ett fall. Ett okänt id-argument är ett fel, aldrig ett tyst null. */
 export function argumentsFor(signature: Signature, entry: Case) {
@@ -593,4 +593,17 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_whitelabel_portfolio_overview: { as: 'authenticated', args: pick => ({ p_white_label_platform_id: pick('white_label_platforms') }),
     prepare: () => both('public.white_label_company_periods', "valid_from='2026-01-01T00:00:00Z',valid_to=null") },
   gridex_assign_company_to_whitelabel_checked_v1: { args: pick => ({ p_white_label_platform_id: pick('white_label_platforms'), p_expected_white_label_platform_id: pick('white_label_platforms') }) },
+  // Spår F och V. Tjänsten är bunden till bolaget, och raden hos bolag B har samma läge.
+  gridex_claim_invoice_provider_events: { args: () => ({ p_statuses: ['received'], p_max_age_days: 3650 }),
+    prepare: () => both('public.invoice_provider_events', "status='received',received_at=now()") },
+  gridex_claim_invoice_provider_events_for_operator_v1: { args: () => ({ p_max_age_days: 3650 }),
+    prepare: () => both('public.invoice_provider_events', "status='needs_review',received_at=now()") },
+  gridex_mirror_invoice_provider_portal_status: { args: pick => ({ p_export_item_id: pick('invoice_export_items'), p_provider_event_id: 'prov-1',
+    p_row: { customer_id: pick('customers'), partner_invoice_reference: 'PROV-FAKTURA', status: 'sent', invoice_reference: 'PROV-FAKTURA' } }),
+    prepare: () => `${invoiceItem}; ${both('public.invoice_export_items', `status_payload='{"last_provider_event_id":"prov-1"}'`)}` },
+  gridex_create_portfolio_settlement_correction: { args: pick => ({ p_settlement_id: pick('portfolio_monthly_settlements') }),
+    prepare: () => `${both('public.portfolio_monthly_settlements', "status='final',is_current=true,delivery_month='2026-11-01',superseded_by_settlement_id=null")};
+      insert into public.portfolio_settlement_permission_grants(user_id,permission,company_id,granted_by,reason,valid_from)
+        values ('${MEMBER.A}','portfolio_settlement.correct','${COMPANY.A}','${PLATFORM_ADMIN}','Prov','2026-01-01')` },
+  gridex_platform_company_counts_v1: { args: () => ({ p_view: 'usage', p_excluded_user_ids: [] }) },
 }
