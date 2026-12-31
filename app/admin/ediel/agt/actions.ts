@@ -47,7 +47,7 @@ import { startEdielTestRun } from "@/lib/ediel/testing/startTestRun";
 import { getBoundEdielAgtSupplierRuntime } from "@/lib/ediel/testing/agtBoundRuntime";
 import { SUPPLIER_AGT_UTILTS_PACKAGES } from "@/lib/ediel/supplierAgtPackages";
 import { agtImportProfile, mailboxProfile } from "./importProfile";
-import { saveEdielSystemTestSettings } from "@/lib/ediel/systemTestSettings";
+import { saveEdielSystemTestSettingsTogether } from "@/lib/ediel/systemTestSettings";
 import { syncActorTestingForMessage } from "@/lib/ediel/actorTestingEngine";
 
 function value(formData: FormData, key: string): string | null {
@@ -705,24 +705,22 @@ export async function saveAgtSupplierRuntimeAction(formData: FormData) {
     environmentType: "agt_test",
     isActive: true,
   };
-  await saveEdielSystemTestSettings({
+  // All packages are switched together, so a refused one leaves every setting as it was.
+  await saveEdielSystemTestSettingsTogether([{
     ...shared,
     routeProfileId: prodatRouteProfileId,
     defaultReceiverSubaddress: receiverSubAddress,
     defaultSenderSubaddress: prodatSenderSubAddress,
     messageFamily: "PRODAT",
     setupPackage: "agt_ddq_prodat_l",
-  });
-  for (const setupPackage of SUPPLIER_AGT_UTILTS_PACKAGES) {
-    await saveEdielSystemTestSettings({
-      ...shared,
-      routeProfileId: utiltsRouteProfileId,
-      defaultReceiverSubaddress: null,
-      defaultSenderSubaddress: null,
-      messageFamily: "UTILTS",
-      setupPackage,
-    });
-  }
+  }, ...SUPPLIER_AGT_UTILTS_PACKAGES.map((setupPackage) => ({
+    ...shared,
+    routeProfileId: utiltsRouteProfileId,
+    defaultReceiverSubaddress: null,
+    defaultSenderSubaddress: null,
+    messageFamily: "UTILTS",
+    setupPackage,
+  }))]);
 
   revalidateAgt();
 }

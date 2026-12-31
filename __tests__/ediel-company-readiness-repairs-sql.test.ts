@@ -2,7 +2,7 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { applyForwardMigration } from './helpers/forwardMigration'
-import { begin, CLIENT_A, CLIENT_B, createEdielTestDatabase, nextId, refusal, REGISTRAR, rollback, seed } from './helpers/edielTestRunDatabase'
+import { begin, CLIENT_A, CLIENT_B, createEdielTestDatabase, nextId, OUTSIDER, refusal, REGISTRAR, rollback, seed } from './helpers/edielTestRunDatabase'
 
 let db: PGlite
 const rows = async <T>(sql: string, params: unknown[] = []) => (await db.query<T>(sql, params)).rows
@@ -10,7 +10,7 @@ const value = async <T>(sql: string, params: unknown[] = []) => (await rows<{ v:
 
 beforeAll(async () => {
   db = await createEdielTestDatabase()
-  for (const name of ['20270120679503_ediel_company_readiness_repairs', '20270120679504_ediel_wizard_and_brp_single_switch']) await applyForwardMigration(db, name)
+  for (const name of ['20270120679503_ediel_company_readiness_repairs', '20270120679504_ediel_wizard_and_brp_single_switch', '20270120679505_ediel_test_and_route_references']) await applyForwardMigration(db, name)
 }, 300_000)
 afterAll(async () => { await db.close() })
 beforeEach(() => begin(db))
@@ -116,12 +116,17 @@ describe('kontrolljobbets kvitto', () => {
     await seed(db, `delete from company_provisioning_jobs where company_id='${CLIENT_A}'; insert into company_provisioning_jobs(id,company_id,job_key,status,idempotency_key,lease_token,attempt_count) values ('${job}','${CLIENT_A}','ediel_readiness_revalidate','processing','${key ?? snapshot}','${lease}',1)`)
     return { snapshot, job }
   }
-  const complete = (job: string, snapshot: string) => db.query('select canonical_complete_company_readiness_job($1,$2,$3)', [job, lease, snapshot])
+  const complete = (job: string, snapshot: string, token = lease) => db.query('select canonical_complete_company_readiness_job($1,$2,$3)', [job, token, snapshot])
   it.each([[undefined, false], [nextId(), true]])('sparar vilken version som bedömdes och om den ersatt den beställda', async (key, superseded) => {
     const { snapshot, job } = await arrange(key)
     await complete(job, snapshot)
     const [row] = await rows<Record<string, unknown>>('select status,evaluated_snapshot_id,evaluated_snapshot_hash is not null as hashed,evaluated_snapshot_superseded from company_provisioning_jobs where id=$1', [job])
     expect(row).toEqual({ status: 'completed', evaluated_snapshot_id: snapshot, hashed: true, evaluated_snapshot_superseded: superseded })
+  })
+  it('hittar inget jobb med någon annans arbetslås', async () => {
+    const { job, snapshot } = await arrange()
+    for (const id of [job, nextId()]) expect((await refusal(db, () => complete(id, snapshot, nextId())))?.message).toBe('readiness_job_not_found')
+    expect(await value('select status as v from company_provisioning_jobs where id=$1', [job])).toBe('processing')
   })
   it('nekar en version från ett annat bolag', async () => {
     const { job } = await arrange()
@@ -134,7 +139,7 @@ describe('kontrolljobbets kvitto', () => {
 
 describe('förvald balansansvarig', () => {
   const setting = (change: Record<string, unknown> = {}) => JSON.stringify({ environment: 'production', brp_ediel_id: '30003', brp_name: 'Ny', is_default: true, ...change })
-  const saveBrp = (company: string, input: string) => db.query('select canonical_save_ediel_brp_setting($1,$2,$3)', [company, REGISTRAR, input])
+  const saveBrp = (company: string, input: string, actor = REGISTRAR) => db.query('select canonical_save_ediel_brp_setting($1,$2,$3)', [company, actor, input])
   const defaults = (company = CLIENT_A) => rows('select brp_ediel_id as id from ediel_brp_settings where company_id=$1 and is_default', [company])
   beforeEach(() => seed(db, [CLIENT_A, CLIENT_B].map((c) => `insert into ediel_brp_settings(company_id,environment,brp_ediel_id,brp_name,is_default) values ('${c}','production','30001','Gammal',true)`).join(';')))
   it('byts i ett steg, bara i det egna bolaget', async () => {
@@ -143,6 +148,10 @@ describe('förvald balansansvarig', () => {
     expect(await defaults(CLIENT_B)).toEqual([{ id: '30001' }])
     await saveBrp(CLIENT_A, setting({ brp_name: 'Nyare' }))
     expect(await rows(`select brp_name from ediel_brp_settings where company_id=$1 and brp_ediel_id='30003'`, [CLIENT_A])).toEqual([{ brp_name: 'Nyare' }])
+  })
+  it('nekar den som saknar rätt i bolaget', async () => {
+    expect((await refusal(db, () => saveBrp(CLIENT_A, setting(), OUTSIDER)))?.message).toBe('brp_actor_not_authorized')
+    expect(await defaults()).toEqual([{ id: '30001' }])
   })
   it.each([{ brp_name: '' }, { valid_from: '2027-02-01', valid_to: '2027-01-01' }, { valid_from: 'inte ett datum' }])('vid fel ligger det gamla valet kvar (%o)', async (change) => {
     expect(await refusal(db, () => saveBrp(CLIENT_A, setting(change)))).not.toBeNull()
@@ -155,8 +164,8 @@ describe('ruttguidens byte', () => {
   const replacement = (change: Record<string, unknown> = {}) => [{ family: 'PRODAT',
     route: { route_name: 'Ny', route_scope: 'supplier_switch', is_active: true, auth_config: {}, company_id: CLIENT_B },
     profile: { message_family: 'PRODAT', sender_ediel_id: '11001', is_active: true, is_enabled: true, environment: 'test', metadata: { source: 'platform_go_live_route_wizard' }, ...change } }]
-  const replace = (profiles: string[], routes: string[], input: unknown) => db.query<{ v: Array<{ routeId: string; profileId: string }> }>(
-    'select canonical_replace_wizard_routes($1,$2,$3,$4,$5,$6,$7) as v', [CLIENT_A, actor, REGISTRAR, profiles, routes, ['supplier_switch'], JSON.stringify(input)])
+  const replace = (profiles: string[], routes: string[], input: unknown, by = REGISTRAR) => db.query<{ v: Array<{ routeId: string; profileId: string }> }>(
+    'select canonical_replace_wizard_routes($1,$2,$3,$4,$5,$6,$7) as v', [CLIENT_A, actor, by, profiles, routes, ['supplier_switch'], JSON.stringify(input)])
   const old = async (mode = 'shadow') => {
     const route = nextId(), profileId = nextId()
     await seed(db, `insert into communication_routes(id,company_id,route_name,route_scope,target_system) values ('${route}','${CLIENT_A}','Gammal','supplier_switch','production_ediel');
@@ -178,6 +187,19 @@ describe('ruttguidens byte', () => {
     expect(await refusal(db, () => replace([before.profile], [before.route], replacement({ default_timezone: 'fel' })))).not.toBeNull()
     expect(await active()).toEqual([{ id: before.route }])
     expect(await rows('select is_active from ediel_route_profiles where id=$1', [before.profile])).toEqual([{ is_active: true }])
+  })
+  it('nekar den som saknar rätt i bolaget', async () => {
+    const before = await old()
+    expect((await refusal(db, () => replace([before.profile], [before.route], replacement(), OUTSIDER)))?.message).toBe('wizard_actor_not_authorized')
+    expect(await active()).toEqual([{ id: before.route }])
+  })
+  it('en brevlåda måste vara bolagets egen eller gemensam', async () => {
+    const before = await old(), [foreign, shared] = [nextId(), nextId()]
+    for (const [id, company] of [[foreign, CLIENT_B], [shared, null]]) await seed(db, `insert into ediel_mailboxes(id,company_id,mailbox_name,email_address) values ('${id}',${company ? `'${company}'` : 'null'},'Prov','prov@prov.example.invalid')`)
+    for (const id of [foreign, nextId()]) expect((await refusal(db, () => replace([before.profile], [before.route], replacement({ mailbox_id: id }))))?.message).toBe('wizard_row_scope_mismatch')
+    expect(await active()).toEqual([{ id: before.route }])
+    await replace([before.profile], [before.route], replacement({ mailbox_id: shared }))
+    expect(await active()).toHaveLength(1)
   })
   it('rör aldrig en rutt i drift', async () => {
     const before = await old('live')

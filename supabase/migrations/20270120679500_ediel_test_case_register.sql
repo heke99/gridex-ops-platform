@@ -1237,10 +1237,10 @@ begin
       and lower(c.actor_role)=v_actor_role
       and upper(c.message_family)=upper(v_run.message_family)
   ) then raise exception 'manual_attestation_requires_current_active_test_configuration'; end if;
+  -- Regelversionen jämförs inte: en körning från före registret bär sin egen beteckning och ska kunna beslutas.
   if (select count(*) from public.ediel_test_cases tc
       where tc.is_active and upper(tc.test_case_code)=upper(v_run.test_case_code)
         and lower(tc.actor_role)=v_actor_role and upper(tc.message_family)=upper(v_run.message_family)
-        and tc.rule_version=v_run.rulebook_version
         and (v_run.environment_type='bilateral_test'::public.ediel_environment_type
           or upper(tc.suite_key) like case v_run.environment_type when 'agt_test'::public.ediel_environment_type then 'AGT\_%' else 'TGT\_%' end))<>1 then
     raise exception 'canonical_test_definition_missing_or_ambiguous';
