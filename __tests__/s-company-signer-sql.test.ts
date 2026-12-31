@@ -17,10 +17,11 @@ async function seed(sql: string, args: unknown[] = []) {
 const hex = () => (randomUUID() + randomUUID()).replaceAll('-', '')
 const claims = (value: object) => db.exec(`select set_config('request.jwt.claims','${JSON.stringify(value)}',false),set_config('request.jwt.claim.role','${(value as { role: string }).role}',false),set_config('request.jwt.claim.sub','${(value as { sub?: string }).sub ?? ''}',false)`)
 
+let orgSequence = 1000
 async function agreement(type: 'private' | 'business' = 'business') {
-  const customer = randomUUID(), site = randomUUID(), contract = randomUUID(), request = randomUUID(), price = randomUUID(), token = hex()
+  const customer = randomUUID(), site = randomUUID(), contract = randomUUID(), request = randomUUID(), price = randomUUID(), token = hex(), org = `556000${++orgSequence}`
   await seed(`insert into customers(id,company_id,customer_type,full_name,company_name,personal_number,org_number,email) values($1,$2,$3,'Prov Person',$4,$5,$6,'prov@example.invalid')`,
-    [customer, company, type, type === 'business' ? 'Provkunden AB' : null, type === 'private' ? `prov-${customer}` : null, type === 'business' ? '5560000002' : null])
+    [customer, company, type, type === 'business' ? 'Provkunden AB' : null, type === 'private' ? `prov-${customer}` : null, type === 'business' ? org : null])
   await seed(`insert into customer_sites(id,company_id,customer_id,site_name,status,street,postal_code,city) values($1,$2,$3,'Prov','draft','Gatan 1','11122','Provstad')`, [site, company, customer])
   await seed(`insert into contract_price_snapshots(id,company_id,contract_id,snapshot_json,snapshot_hash) values($1,$2,$3,'{}',repeat('a',64))`, [price, company, contract])
   await seed(`insert into customer_contracts(id,company_id,customer_id,customer_site_id,site_id,status,source_type,contract_name,contract_type,contract_price_snapshot_id,
@@ -30,7 +31,7 @@ async function agreement(type: 'private' | 'business' = 'business') {
     values($1,$2,$3,$4,$5,now()+interval '1 day','internal','prov@example.invalid')`, [request, company, customer, contract, token])
   await seed(`insert into customer_operation_jobs(company_id,customer_id,customer_site_id,job_type,status,idempotency_key,payload) values($1,$2,$3,'start_supplier_switch','queued',$4,$5)`,
     [company, customer, site, `contract-signed:${contract}`, { contract_id: contract }])
-  return { customer, site, contract, request, token }
+  return { customer, site, contract, request, token, org }
 }
 type Agreement = Awaited<ReturnType<typeof agreement>>
 const sign = (a: Agreement) => ask(`select gridex_finalize_signature_before_new_business_v1($1,$2,'prov','192.0.2.8',true,array['supplier_switch'],'ops_online_poa_v1')`, [a.token, hex()])
@@ -70,8 +71,8 @@ it('intyget räcker som förval och fryses i det signerade paketet', async () =>
   await state(a)
   await sign(a)
   const poa = await poaOf(a)
-  expect(poa).toMatchObject({ status: 'signed', signer_name: 'Provkunden AB', signer_identity_number: '5560000002' })
-  expect(poa.fullmakt_snapshot).toMatchObject({ customer: { name: 'Provkunden AB', identity: '5560000002' },
+  expect(poa).toMatchObject({ status: 'signed', signer_name: 'Provkunden AB', signer_identity_number: a.org })
+  expect(poa.fullmakt_snapshot).toMatchObject({ customer: { name: 'Provkunden AB', identity: a.org },
     company_signer: { name: 'Prov Tecknare', role: 'Vd', statement: STATEMENT, authority_mode: 'accept_statement' } })
   expect(await one(`select signature_snapshot->'power_of_attorney_snapshot' from customer_contracts where id=$1`, [a.contract])).toEqual(poa.fullmakt_snapshot)
   expect(await scope(a)).toEqual({ status: 'active', is_active: true })
@@ -155,6 +156,7 @@ it('bara behörig personal i bolaget ändrar valet, och ändringen loggas', asyn
   await expect(set('company_checks_first')).rejects.toThrow('signer_authority_forbidden')
   await seed(`create or replace function public.gridex_actor_has_company_permission(${await one<string>(`select pg_get_function_arguments(p.oid) from pg_proc p where p.proname='gridex_actor_has_company_permission' limit 1`)})
     returns boolean language sql stable as 'select $1=''${actor}''::uuid and $2=''${company}''::uuid and $3=''contracts.write'''`)
+  await mode('accept_statement')
   await expect(set('fel')).rejects.toThrow('signer_authority_mode_invalid')
   await expect(set('company_checks_first', randomUUID())).rejects.toThrow('signer_authority_forbidden')
   expect(await set('company_checks_first')).toBe(true)
