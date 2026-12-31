@@ -23,7 +23,8 @@ type AckHistoryFailure = {
 export type AckDeadlineReadFailure = {
   timerId: string
   companyId: string
-  stage: 'source' | 'acknowledgements' | 'transaction_results'
+  /** 'status': the reads succeeded but the new status could not be stored. */
+  stage: 'source' | 'acknowledgements' | 'transaction_results' | 'status'
   reason: string
   /** The timer keeps its status and is re-read on the next bounded sweep. */
   retry: 'next_sweep'
@@ -275,7 +276,8 @@ export async function checkAckDeadlines(params: {
       .eq('ediel_message_id', row.ediel_message_id)
       .eq('due_at', row.due_at)
       .select('id, status, payload, updated_at')
-    if (updateError) throw updateError
+    // PROD-227: a single row that cannot be stored must not stop the later deadlines in every sweep.
+    if (updateError) { reportReadFailure(row, 'status', updateError); await rotate(row); continue }
     if (!changed?.length) continue
 
     if (row.status === 'expired') await finishExpiry({ ...row, ...changed[0] })

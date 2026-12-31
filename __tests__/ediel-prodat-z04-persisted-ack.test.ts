@@ -85,6 +85,8 @@ function physicalReceipt(requested:string,ack:Record<string,unknown>){
   requestedScopesHash:payloadHash(JSON.stringify(requestedScopes)),ackScopesHash:payloadHash(JSON.stringify(ackScopes))}
 }
 // The task for lines without an answer has its own tests against the whole database (r4456-prodat-blandat).
+// Exemplens ombud i UNB är registrerat för den juridiska avsändaren. Kravet prövas i ediel-prodat-sender-transport.test.ts.
+vi.mock('@/lib/ediel/prodat/receivedSenderTransport',async original=>({...await original<typeof import('@/lib/ediel/prodat/receivedSenderTransport')>(),receivedSenderTransportIssues:async()=>[]}))
 vi.mock('@/lib/ediel/flows/prodatAnswerReview',()=>({recordAnswerReview:async()=>undefined}))
 vi.mock('@/lib/ediel/mailReadiness',()=>({assertEdielSmtpReadiness:()=>({from:'configured@example.invalid',host:'smtp.example.invalid',port:465})}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:(name:string,args:Record<string,unknown>)=>{

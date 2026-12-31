@@ -99,12 +99,12 @@ it('explicit reading opt-in supplies each physical register before birth while k
  expect(Number(segmentComposite(tokens.segments[unt],1,tokens.una)[0])).toBe(unt-unh+1)
  expect(segmentComposite(tokens.segments[unt],2,tokens.una)).toEqual(segmentComposite(tokens.segments[unh],1,tokens.una))
 })
-it('the unchanged default lacks private own readings even with the real actor and poisoned public false',async()=>{
+it('without own field 259 no readings follow, so each object keeps its own outcome',async()=>{
  const wire=mixedProdatNativeWire(nativeFixtureInput),m=prodatOwnSourceReadingMessage(wire)
  m.parsed_payload={subtype:'L',prodatDependentFacts:{market:'electricity',meterReadingsSentInUtilts:false}}
  installProdatOwnSourceReadingFixture(reads,m,'L',{actorUserId:prodatOwnSourceReadingActor,receivedAt:m.message_received_at!,mailId:m.inbound_email_message_id!,parseId:'00000000-0000-4000-8000-000000000005',receptionId:'00000000-0000-4000-8000-000000000006',legalActorId:'00000000-0000-4000-8000-000000000008'})
  const d=await resolveCanonicalRuntimeDecisionWithRegistry(m,{actorUserId:prodatOwnSourceReadingActor})
- expect(projectReceivedProdatObjectValidation(wire,d)?.objects.map(o=>o.disposition)).toEqual(['unavailable','unavailable'])
+ expect(projectReceivedProdatObjectValidation(wire,d)?.objects.map(o=>o.disposition)).toEqual(['rejected','accepted'])
 })
 it('native source oracle is full-guide mixed with every own field actual, without wholesale dependent overrides',async()=>{
  const wire=mixedProdatNativeWire({...nativeFixtureInput,ownReadingDeclarations:true}),m=prodatOwnSourceReadingMessage(wire)

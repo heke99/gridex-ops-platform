@@ -7,6 +7,8 @@ import {buildAperakDraft} from '@/lib/ediel/ack'
 import {renderProdatAperakDiagnosticRaw} from './helpers/prodatAperakDiagnosticRenderFixture'
 import {raw,line,characteristic,type Parts} from '@/__tests__/fixtures/prodat-register'
 import {head,own,source} from '@/__tests__/fixtures/prodat-identity'
+// Exemplens ombud i UNB är registrerat för den juridiska avsändaren. Kravet prövas i ediel-prodat-sender-transport.test.ts.
+vi.mock('@/lib/ediel/prodat/receivedSenderTransport',async original=>({...await original<typeof import('@/lib/ediel/prodat/receivedSenderTransport')>(),receivedSenderTransportIssues:async()=>[]}))
 vi.mock('@/lib/ediel/rulebook/canonicalRulePackRegistry',()=>({resolveCanonicalRulePack:async()=>({profileKey:'synthetic',sourceHash:'evidence',messageProfileId:'profile',rulePackId:'pack'})}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:()=>{throw Error('UNEXPECTED_DB')}}}))
 // r4456 R5.22, GR.11–GR.14: the invoicee fields are grey. They used to give 41/251 here.
