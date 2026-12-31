@@ -31,9 +31,27 @@ $r$            and greatest(sp.actual_start_date::timestamp at time zone 'Europe
         ) end as received_period,
 $r$,
 $r$        -- A supply can end in the hour between the two midnights. That hour belongs to its last month.
-        coalesce(edge.starts_at, case when basis.fixed or (b.received_period is not null and b.ends_at > cal.starts_at
-            and b.ends_at <= cal.local_start at time zone interval '+01:00')
-          then cal.local_start at time zone interval '+01:00' else cal.starts_at end) as starts_at,
+        coalesce(edge.starts_at, case
+          when b.received_period is not null and b.ends_at > cal.starts_at
+            and b.ends_at <= cal.local_start at time zone interval '+01:00'
+            then cal.local_start at time zone interval '+01:00'
+          -- Före första underlaget använder vi föregående månads slut, även
+          -- när bara den senare månaden efterfrågas. Vid ny leverans gäller
+          -- fortfarande dess egen klocka. Först sparat underlag har företräde.
+          when b.received_period is not null and b.starts_at < cal.starts_at
+            and cal.starts_at <> cal.local_start at time zone interval '+01:00'
+            and cal.local_start::date between date '2000-02-01' and date '2201-01-01'
+            then case when exists (select from public.grid_owner_data_requests r
+              where r.company_id=p_company_id and r.metering_point_id=b.metering_point_id
+              and r.automation_key='meter-values:'||p_company_id::text||':'||b.metering_point_id::text||':'||to_char(cal.local_start-interval '1 month','YYYY-MM')
+              and r.status in ('sent','received')) then
+              case when exists (select from public.gridex_read_billing_civil_month_authority_v1(
+                 p_company_id,(cal.local_start-interval '1 month')::date,array[b.received_period]) proof
+                 where proof.period_id=b.received_period)
+              then cal.starts_at else cal.local_start at time zone interval '+01:00' end
+            else cal.local_start at time zone interval '+01:00' end
+          when basis.fixed then cal.local_start at time zone interval '+01:00'
+          else cal.starts_at end) as starts_at,
         coalesce(edge.ends_at, case when basis.fixed or (b.received_period is not null and b.ends_at > cal.ends_at
             and b.ends_at <= (cal.local_start + interval '1 month') at time zone interval '+01:00')
           then (cal.local_start + interval '1 month') at time zone interval '+01:00' else cal.ends_at end) as ends_at

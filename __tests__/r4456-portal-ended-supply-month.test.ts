@@ -93,3 +93,30 @@ it('sparad juni i svensk kalender styr båda gränserna även när maj och juli 
     expect(rows.map(row => row.kwh)).toEqual(totals)
   } finally { await db.exec('reset role') }
 })
+
+it('utan sparat underlag används samma skarv även när bara juni är styrkt som kalendermånad', async () => {
+  const who = await supply('2027-07-10', company)
+  await db.exec('begin')
+  try {
+    // Avgränsa till klockvalet. Bevisläsningen har egna prov. Begäran och
+    // mätvärdena går genom de riktiga tabellerna och båda läsningarna.
+    await db.exec(`set local session_replication_role=replica;
+      insert into grid_owner_data_requests(company_id,customer_id,metering_point_id,request_scope,status,automation_origin,automation_key,
+        requested_period_start,requested_period_end,request_payload)
+      select company_id,customer_id,metering_point_id,'meter_values','sent','metering_market_data_autopilot_v1',
+        'meter-values:'||company_id||':'||metering_point_id||':2027-06','2027-05-31','2027-06-30',
+        '{"billing_month":"2027-06","time_zone":"Europe/Stockholm","requested_period_start":"2027-05-31T22:00:00.000Z","requested_period_end":"2027-06-30T22:00:00.000Z"}'
+      from customer_supply_periods where customer_id='${who}' and company_id='${company}';
+      set local session_replication_role=origin;
+      create or replace function public.gridex_read_billing_civil_month_authority_v1(p_company_id uuid,p_month date,p_period_ids uuid[])
+        returns table(period_id uuid,source_message_id uuid,market_start_at timestamptz) language sql security definer set search_path='pg_catalog' as $$
+        select id,source_message_id,market_start_at from public.customer_supply_periods
+        where company_id=p_company_id and id=any(p_period_ids) and p_month='2027-06-01'::date $$`)
+    const totals = (await months(who)).map(row => row.total_kwh)
+    expect(totals).toEqual([744, 719, 217])
+    await db.exec('set local role service_role')
+    const { rows } = await db.query<{ kwh: number }>(`select (r->>'total_kwh')::float8 kwh from jsonb_array_elements(
+      public.gridex_portal_consumption_page_v1($1,array[$2::uuid],'2027-07-01','2027-07-01')->'site_months') r`, [company, who])
+    expect(rows).toEqual([{ kwh: totals[2] }])
+  } finally { await db.exec('rollback') }
+})

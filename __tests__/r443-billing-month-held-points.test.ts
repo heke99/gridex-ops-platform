@@ -212,6 +212,15 @@ it.each([['utan mätvärden', 0, 5000 * 0.1], ['med fem dygn som saknas', 25, 25
 
 const automate = async (billingMonth = '2026-11') => {
   await seed(`update public.normalized_metering_values set billing_gate_snapshot = '{"status":"eligible"}'`)
+  // Ett avslutat avtal kräver ett sparat bevis som binder mätvärdet till just detta leveransslut.
+  await seed(`update public.normalized_metering_values v set billing_gate_snapshot=jsonb_build_object(
+    'status','eligible','contract_id',s.contract_id,'normalized_metering_value_id',v.id,'source_message_id',v.source_message_id,
+    'supply_source_basis',jsonb_build_object('qualified',true,'activated',true,'companyId',s.company_id,'customerId',s.customer_id,
+      'meteringPointId',s.metering_point_id,'periodId',s.id,'currentSourceMessageId',s.source_end_message_id,
+      'marketStateVersion',s.market_state_version,'marketEndAt',s.market_end_at))
+    from public.customer_supply_periods s join public.customer_contracts c on c.id=s.contract_id and c.company_id=s.company_id
+    where v.supply_period_id=s.id and v.company_id=s.company_id and v.customer_id=s.customer_id and v.metering_point_id=s.metering_point_id
+      and s.status='ended' and c.termination_reason='supply_end'`)
   const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
   return generateBillingUnderlaysForMonth({ companyId: A, billingMonth, createdBy: fixture.ACTOR, automationRun: { id: uuid(911), lockToken: uuid(912) } })
 }
@@ -338,7 +347,7 @@ it('kundbyte 10 juli på samma mätpunkt: nekad första kund hindrar inte den an
   try {
     await summer(end)
     await seed('update public.customer_supply_periods set start_date=$2 where id=$1', [other.supply, '2027-08-01'])
-    await seed("update public.customer_contracts set status='terminated' where id=$1", [own.contract])
+    await seed("update public.customer_contracts set status='terminated',termination_reason='supply_end' where id=$1", [own.contract])
     await seed('update public.customer_contracts set status=$2 where id=$1', [next.contract, 'active'])
     await seed(`insert into public.customer_supply_periods(id,company_id,customer_id,metering_point_id,contract_id,status,start_date,
       actual_start_date,market_start_at,source,source_process,source_message_id)
@@ -351,10 +360,12 @@ it('kundbyte 10 juli på samma mätpunkt: nekad första kund hindrar inte den an
     expect(io.tasks).toMatchObject([{ customerId: own.id, meteringPointId: own.point }])
     expect(await rows("select customer_id,total_kwh::int kwh from public.billing_underlays where status='validated'"))
       .toEqual([{ customer_id: next.id, kwh: 528 }])
-    expect(await automate('2027-07')).toMatchObject({ readyForPricing: 2, needsReview: 0 })
+    const retry = await automate('2027-07')
+    expect(retry, JSON.stringify(retry.results)).toMatchObject({ readyForPricing: 2, needsReview: 0 })
     expect(await billed()).toBe(744)
   } finally {
     await seed('delete from public.customer_supply_periods where id=$1', [next.supply])
+    await seed('update public.customer_contracts set termination_reason=null where id=$1', [own.contract])
     await fixture.supplyTo(own, next)
     await restore()
   }

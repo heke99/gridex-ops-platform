@@ -821,6 +821,13 @@ export const CASES: Record<string, Case | Case[]> = {
   ediel_archive_contract_original_source_v1: { args: () => ({ p_kind: 'contract_requested_method' }), prepare: () => kinds },
   gridex_store_billing_underlay: { prepare: () => FINANCE_CATALOG, args: pick => ({ p_underlay: { customer_id: pick('customers'), metering_point_id: pick('metering_points'), billing_period_start: '2026-11-30T23:00:00Z', billing_period_end: '2026-12-31T23:00:00Z', underlay_year: 2026, underlay_month: 12, energy_direction: 'consumption', status: 'pending', readiness_status: 'blocked' }, p_items: [] }) },
   gridex_edit_unsigned_customer_contract_v1: { args: () => ({ p_edit_id: LOCK }) },
+  gridex_read_billing_month_edges_v1: {
+    args: pick => ({ p_month: '2027-06-01', p_period_ids: [pick('customer_supply_periods')] }),
+    prepare: () => `update public.billing_underlays u set supply_period_id=s.id,underlay_year=2027,underlay_month=6,
+      status='validated',energy_direction='consumption',billing_block_reason=null,
+      payload='{"billing_period_start_instant":"2027-05-31T22:00:00Z","billing_period_end_instant":"2027-06-30T22:00:00Z"}'
+      from public.customer_supply_periods s where u.company_id=s.company_id`,
+  },
   gridex_save_estimate_settings_v1: { prepare: () => 'delete from gridex_billing_source.estimate_settings', args: () => ({ p_expected_revision: 0, p_settings: { privateAnnualKwh: 6000, privateApartmentAnnualKwh: 2000, businessAnnualKwh: 20000, maxConsecutiveMonths: 2, waitDays: 10 } }) },
   gridex_save_annual_consumption_v1: { prepare: () => estimatePoint, args: pick => ({ p_source: 'grid_owner', p_annual_kwh: 9600, p_source_message_id: pick('ediel_messages') }) },
   gridex_read_estimate_basis_v1: { prepare: () => estimatePoint, args: () => estimateMonth },
