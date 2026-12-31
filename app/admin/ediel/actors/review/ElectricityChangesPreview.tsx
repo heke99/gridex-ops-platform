@@ -32,8 +32,11 @@ function ApplyChanges({previewId,sourceSha256,reference}:Props & {reference:stri
     <label className="block"><input type="checkbox" required name="reviewed" value="yes" disabled={pending}/>{' '}
       Jag har granskat filen, ändringarna och vägarna som spärras.</label>
     <button type="submit" disabled={pending} className="rounded-lg bg-teal-900 px-4 py-3 font-semibold text-white disabled:opacity-70">
-      {pending?'Sparar beslutet…':'Godkänn filen och genomför registerändringarna'}
+      {pending?'Sparar beslutet, vänta…':'Godkänn filen och genomför registerändringarna'}
     </button>
+    {pending ? <p role="status">Beslutet sparas och registret uppdateras. Det tar oftast upp till en minut.
+      Vänta och låt sidan vara öppen. Extra klick på knappen gör ingen skada.</p> :
+      <p className="text-sm text-slate-600">Det tar oftast upp till en minut.</p>}
   </form>
 }
 
@@ -87,10 +90,11 @@ export function ElectricityChangesPreview({ previewId, sourceSha256 }:Props) {
       <input type="hidden" name="previewId" value={previewId}/>
       <button type="submit" disabled={pending}
         className="rounded-lg bg-teal-900 px-4 py-3 font-semibold text-white disabled:opacity-70">
-        {pending ? 'Jämför med registret…' : 'Visa simulerade registerändringar'}
+        {pending ? 'Jämför med registret, vänta…' : 'Visa simulerade registerändringar'}
       </button>
     </form>
-    {pending ? <p role="status">Beräknar ändringarna för den sparade filen.</p> :
+    {pending ? <p role="status">Filen jämförs med hela registret. Det tar oftast upp till en minut.
+      Vänta och låt sidan vara öppen. Extra klick på knappen gör ingen skada.</p> :
       state && <Comparison state={state} previewId={previewId} sourceSha256={sourceSha256}/>}
   </section>
 }

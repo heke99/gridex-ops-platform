@@ -1040,6 +1040,7 @@
     "20270120679273_actor_certificate_date_refresh.sql": "2a1e53023a10e5826e51eb8ca35588dd25c62a9f84d0ffa5e7a1c789c515e10d",
     "20270120679274_registry_recipient_preview.sql": "89e6c26aa096ef9d9a8299dd3601de992cc2654a291019f57ff3572a7067315f",
     "20270120679275_registry_recipient_projection_scope.sql": "254f275fe07c4d2fdacfb32eddebe114e0ec964408b06f6dab8e64f150f014ba",
-    "20270120679276_registry_review_owner_history.sql": "f4fc2e90130c044f0f07430c15c3eff232d2c158cd4c55141f6ba52c84c77fc8"
+    "20270120679276_registry_review_owner_history.sql": "f4fc2e90130c044f0f07430c15c3eff232d2c158cd4c55141f6ba52c84c77fc8",
+    "20270120679277_registry_change_timeout.sql": "788b2c58b5234985e25669bccd29afaacba25a376510d12eb657de6684443c43"
   }
 }
