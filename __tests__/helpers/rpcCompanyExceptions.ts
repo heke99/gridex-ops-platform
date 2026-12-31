@@ -168,6 +168,7 @@ export const WITHOUT_ID: Record<string, string> = {
   ediel_verified_grid_owner_routes_v1: 'Tar bara bolag, ansvarig användare, plattformens kontrollsumma och antal. En vanlig bolagsanvändare får inte läsa andra bolags vägar.',
   gridex_release_decided_e66_v1: 'Tar bara bolag och handläggare. Varje fil som släpps prövas mot handläggarens rätt i filens eget bolag.',
   ...each('Läser eller räknar bara för det angivna bolaget.',
+    'gridex_failed_portal_access_closure_notices_v1',
     'ediel_production_payout_overview_v1', 'ediel_production_approved_payouts_v1', 'ediel_production_settlement_history_v1', 'ediel_production_month_report_v1', 'ediel_production_retention_v1', 'ediel_run_production_final_payouts_v1', 'ediel_run_production_specifications_v1',
     'canonical_tenant_operation_decision', 'ediel_list_company_brp_v1', 'ediel_production_activation_options_v1',
     'ediel_production_compensation_periods_v1', 'ediel_production_offer_open_v1', 'ediel_production_supply_start_gaps_v1',

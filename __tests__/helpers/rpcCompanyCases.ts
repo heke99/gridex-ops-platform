@@ -193,6 +193,25 @@ const m08 = (admin: boolean): Case['prepare'] => () => `
     select '${MEMBER.A}','${COMPANY.B}',id,key,'deny','active',true from public.permissions where key='metering.write';` : ''}`
 
 export const CASES: Record<string, Case | Case[]> = {
+  gridex_add_customer_support_message_v2: {
+    args: pick => ({ p_case_id: pick('customer_cases'), p_api_client_id: pick('integration_api_clients'), p_portal_identity_id: null, p_message: 'Prov' }),
+    prepare: () => `${both('public.customers', 'merged_into_customer_id=null')}; ${both('public.customer_cases', `status='open',source='tenant_support_customer_portal',metadata='{"support_case":true}'`)}`,
+  },
+  gridex_replace_failed_portal_access_closure_notice_v1: {
+    args: pick => ({ p_failed_communication_log_id: pick('communication_logs'), p_communication_log_id: '70000000-0000-4000-8000-000000000096' }),
+    prepare: () => `delete from public.customer_contracts; delete from public.customer_supply_periods; delete from public.website_customer_applications;
+      delete from public.customer_onboarding_applications; delete from public.customer_invoices; delete from public.customer_cases;
+      delete from public.customer_portal_access_closures; delete from public.customer_portal_access_closure_notices; delete from public.tenant_email_outbox;
+      ${both('public.customers', "merged_into_customer_id=null,status='terminated',ended_at='2026-01-01',lifecycle_closed_at=null,moved_out_at=null,email='kund@example.invalid'")};
+      ${both('public.customer_portal_accounts', "is_active=true,status='active'")};
+      insert into public.communication_logs select n.* from public.communication_logs l
+        cross join lateral jsonb_populate_record(l, '{"id":"70000000-0000-4000-8000-000000000096","idempotency_key":"prov-ny-avisering","provider_message_id":null}') n where l.company_id='${COMPANY.A}';
+      insert into public.customer_portal_access_closure_notices(company_id,customer_id,grace_anchor_at,communication_log_id,recorded_by)
+        select l.company_id,c.id,'2026-01-01',l.id,'${PLATFORM_ADMIN}' from public.communication_logs l join public.customers c on c.company_id=l.company_id where l.id<>'70000000-0000-4000-8000-000000000096';
+      insert into public.tenant_email_outbox(company_id,customer_id,email_type,to_email,subject,html_body,status,communication_log_id)
+        select l.company_id,c.id,'portal.access_closure_notice','kund@example.invalid','Prov','Prov',case when l.id='70000000-0000-4000-8000-000000000096' then 'queued' else 'failed' end,l.id
+        from public.communication_logs l join public.customers c on c.company_id=l.company_id`,
+  },
   gridex_queue_company_email_v1: {
     args: pick => {
       const id = pick('communication_logs')
