@@ -291,6 +291,13 @@ const actorTest = `${both('public.ediel_actor_settings', "environment='test',is_
 
 export const CASES: Record<string, Case | Case[]> = {
   ...ARENDEN_CASES,
+  // Brev och modellkörningar. Raderna görs lika i båda bolagen, så att B:s brev hade gett ett svar om gränsen brast.
+  gridex_manual_mail_original_part_v1: { args: pick => ({ p_message_id: pick('manual_inbound_messages'), p_mime_part: 1 }),
+    prepare: () => both('public.manual_inbound_messages', `attachments='[{"mimePart":1,"filename":"prov.pdf"}]'`) },
+  gridex_finish_manual_mail_model_run_v1: { args: pick => ({ p_message_id: pick('manual_inbound_messages'), p_attempt_id: pick('manual_mail_model_runs'), p_purpose: 'tolkning', p_result: { status: 'completed' } }),
+    prepare: () => `update public.manual_mail_model_runs r set inbound_message_id=m.id,purpose='tolkning',status='startad',finished_at=null from public.manual_inbound_messages m where m.company_id=r.company_id;
+      update public.manual_inbound_messages m set resolution_status='matched',extracted_payload=jsonb_build_object('sender_credible',true,'ai_read_only',jsonb_build_object('attempt_id',r.id,'status','processing',
+        'context',jsonb_build_object('company_id',m.company_id,'customer_id',m.customer_id,'request_id',m.request_id))) from public.manual_mail_model_runs r where r.inbound_message_id=m.id` },
   // Aktörstest, testinställningar och bolagets startkontroll. Raderna görs lika i båda bolagen, så att B:s rad hade gått att använda om gränsen brast.
   activate_customer_supply_v1: { args: pick => ({ p_supplier_switch_request_id: pick('supplier_switch_requests') }),
     prepare: () => 'update gridex_received_sources.normal_switch_confirmations n set switch_id=s.id,source_message_id=m.id from public.supplier_switch_requests s,public.ediel_messages m where s.company_id=n.company_id and m.company_id=n.company_id' },
