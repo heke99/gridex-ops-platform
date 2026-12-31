@@ -77,6 +77,10 @@ Båda är av från början och slås på av superadmin. De styr inte varandra.
 
 Ett bolag i läget "gör bara ett utkast" får aldrig ett mejl till nätägaren, även om bolagets mejl är på. Spärren sitter i databasen: nekade begäranden ger inget ärende, ett mejl kan inte köas och ett redan köat mejl stoppas när det ska skickas. Stängs läget av följs begäranden från de senaste 120 dagarna upp som vanligt.
 
+## Rättat i mejlmottagningen
+
+Kedjeprovet visade att nätägarens fil aldrig parades ihop med ärendet i den riktiga mottagningen. Nu känns en mätvärdestabell igen på rubrikerna, stora filer med timvärden läses, och ett svar om en annan anläggning visas i ärendet utan att innehållet används.
+
 ## Ägarbeslut
 
 1. Ska godkända mejlvärden få faktureras? I dag krävs Ediel-värden.
