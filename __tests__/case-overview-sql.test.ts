@@ -1,4 +1,5 @@
 // Sidan Ärenden: databasens lista över pågående och lösta ärenden, prövad mot hela schemat och de riktiga radreglerna.
+import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { blockerType } from '@/lib/cases/blockerCases'
@@ -315,6 +316,58 @@ describe('mätvärdenas läge', () => {
     expect(await read(SUPER)).toEqual(rows)
     expect(await read(OWNER_B)).toEqual([])
     expect(await read(OWNER_B, B)).toEqual([])
+  })
+  describe('första och sista leveransdagen', () => {
+    // Samma funktion med en fast klocka, så att månader med tidsskifte kan provas.
+    const SQL = readFileSync('supabase/migrations/20270120679902_customer_metering_days.sql', 'utf8')
+    beforeAll(async () => { await db.exec(SQL.replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION').replaceAll('now()', `current_setting('prov.nu')::timestamptz`)) })
+    afterAll(async () => { await db.exec(SQL.replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION')) })
+    /** Leveransperiod och timvärden för hela tiden mars till oktober. Svaret: månad, leveransdagar, hela dagar, kWh. */
+    async function month(now: string, columns: string, values: string) {
+      onTestFinished(async () => { await raw(`delete from public.metering_values; delete from public.customer_supply_periods; delete from public.metering_points`) })
+      const first = `(date_trunc('month', '${now}'::timestamptz at time zone 'Europe/Stockholm') - interval '1 month') at time zone 'Europe/Stockholm'`
+      await raw(`insert into public.metering_points(id,company_id,customer_id,site_id,metering_point_id) values ('${POINT}','${A}','${ANNA}','${SITE}','735999000000000101');
+        insert into public.customer_supply_periods(company_id,customer_id,metering_point_id,${columns}) values ('${A}','${ANNA}','${POINT}',${values});
+        insert into public.metering_values(company_id,customer_id,site_id,metering_point_id,value_kwh,read_at,period_start,period_end)
+          select '${A}','${ANNA}','${SITE}','${POINT}',1,q,q,q + interval '1 hour' from generate_series(${first}, '${now}'::timestamptz, interval '1 hour') q`)
+      await db.query(`select set_config('prov.nu',$1,false)`, [now])
+      return (await read(OWNER_A)).map(row => [row.month, row.days, row.complete_days, Number(row.kwh)])
+    }
+    const MAY = '2026-05-20T10:00:00Z'
+    it('utflytt mitt i månaden: sista dagen räknas med', async () => {
+      expect(await month(MAY, 'start_date,end_date,status', `'2026-01-01','2026-04-15','ended'`)).toEqual([['2026-04', 15, 15, 360]])
+    })
+    it('verkligt slutdatum går före planerat', async () => {
+      expect(await month(MAY, 'start_date,end_date,actual_end_date,status', `'2026-01-01','2026-04-30','2026-04-10','ending'`)).toEqual([['2026-04', 10, 10, 240]])
+    })
+    it('market_end_at vid midnatt är första dagen utan leverans, och går före slutdatumen', async () => {
+      expect(await month(MAY, 'start_date,actual_end_date,market_end_at,status', `'2026-01-01','2026-04-20','2026-04-16 00:00 Europe/Stockholm','ended'`)).toEqual([['2026-04', 15, 15, 360]])
+    })
+    it('market_start_at styr första dagen', async () => {
+      expect(await month(MAY, 'start_date,actual_start_date,market_start_at,end_date,status', `'2026-04-01','2026-04-05','2026-04-10 00:00 Europe/Stockholm','2026-04-15','confirmed_by_grid_owner'`)).toEqual([['2026-04', 6, 6, 144]])
+    })
+    it('ett slut i dag eller senare räknas högst till i går', async () => {
+      for (const end of ['2026-05-20', '2026-06-30']) {
+        expect(await month(MAY, 'start_date,end_date,status', `'2026-05-01','${end}','active'`)).toEqual([['2026-05', 19, 19, 456]])
+        await raw(`delete from public.metering_values; delete from public.customer_supply_periods; delete from public.metering_points`)
+      }
+    })
+    // Mars har en timme mindre och oktober en timme mer.
+    it.each([
+      ['mars, hela månaden', '2026-04-10T10:00:00Z', `'2026-01-01','2026-03-31'`, ['2026-03', 31, 31, 31 * 24 - 1]],
+      ['mars, slut på dagen för tidsskiftet', '2026-04-10T10:00:00Z', `'2026-01-01','2026-03-29'`, ['2026-03', 29, 29, 29 * 24 - 1]],
+      ['oktober, hela månaden', '2026-11-10T10:00:00Z', `'2026-01-01','2026-10-31'`, ['2026-10', 31, 31, 31 * 24 + 1]],
+      ['oktober, slut på dagen för tidsskiftet', '2026-11-10T10:00:00Z', `'2026-01-01','2026-10-25'`, ['2026-10', 25, 25, 25 * 24 + 1]],
+    ])('%s', async (_name, now, dates, expected) => {
+      expect(await month(now, 'start_date,end_date,status', `${dates},'ended'`)).toEqual([expected])
+    })
+    it.each([['market_end_at i mars', '2026-04-10T10:00:00Z', '2026-03-30 00:00 Europe/Stockholm', ['2026-03', 29, 29, 29 * 24 - 1]],
+      ['market_end_at i oktober', '2026-11-10T10:00:00Z', '2026-10-26 00:00 Europe/Stockholm', ['2026-10', 25, 25, 25 * 24 + 1]]])('%s', async (_name, now, end, expected) => {
+      expect(await month(now, 'start_date,market_end_at,status', `'2026-01-01','${end}','ended'`)).toEqual([expected])
+    })
+    it.each(['cancelled', 'pending', 'draft'])('en period med läget %s är ingen leverans', async status => {
+      expect(await month(MAY, 'start_date,status', `'2026-04-01','${status}'`)).toEqual([])
+    })
   })
 })
 

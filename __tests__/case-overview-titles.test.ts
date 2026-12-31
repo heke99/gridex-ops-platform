@@ -41,6 +41,9 @@ describe('verkliga rubriker', () => {
     'Uppgift 3f2a91bc-1d2e-4f3a-8b4c-000000000001', 'Inkommande Ediel-mail kräver manuell matchning', 'ERC-fel i svaret', 'XYZQ saknas i filen'])('"%s" visas inte', title => {
     expect(show(title)).toBe('Uppgift att följa upp')
   })
+  it('böjer kvittens rätt', () => {
+    for (const name of ['APERAK', 'CONTRL']) expect(plainText(`Motstridigt ${name} kräver manuell granskning`)).toBe('Motstridig kvittens kräver manuell granskning')
+  })
   it('behåller nätägarens egna ord och vanliga förkortningar', () => {
     for (const text of ['KUNDEN HAR REDAN ETT BYTE', 'Ompröva begränsning av behandling (GDPR art. 18)', 'Kontrollera Ediel-id i Edielportalen', 'Provnät AB har svarat']) expect(plainText(text)).toBe(text)
   })

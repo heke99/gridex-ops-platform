@@ -10,6 +10,7 @@ const RULES: readonly Rule[] = [
   [/\bPRODAT Z03[A-Z]? stoppades:/g, 'Anmälan stoppades:'],
   [/\bInget Z03\b/g, 'Ingen anmälan'],
   [/\bden valda rutten\b/gi, 'den valda kopplingen till nätägaren'],
+  [/\bMotstridigt (?:APERAK|CONTRL)\b/g, 'Motstridig kvittens'],
   [/\bnegativ(?:t|a)? (?:APERAK|UTILTS[-_ ]?ERR)\b/gi, 'besked om fel från mottagaren'],
   [/\b(?:PRODAT|EDIFACT)[- ]?(?:meddelande)/gi, 'meddelande'],
   [/\bUTILTS[- ]?meddelandet\b/gi, 'meddelandet med mätvärden'],

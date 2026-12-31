@@ -7,12 +7,14 @@ CREATE FUNCTION public.gridex_customer_metering_days_v1(p_company_id uuid, p_cus
     SELECT (now() AT TIME ZONE 'Europe/Stockholm')::date AS today,
       (date_trunc('month', now() AT TIME ZONE 'Europe/Stockholm') - interval '1 month')::date AS first_day
   ), days AS (
-    -- Bara dagar då vi levererade, till och med i går. Slutdagen hör till nästa leverantör.
+    -- Bara dagar då vi levererade, till och med i går. Sista leveransdagen räknas med:
+    -- slutdatum är inklusiva, bara market_end_at är första ögonblicket efter leveransen.
     SELECT DISTINCT s.metering_point_id AS point_id, d::date AS day
     FROM public.customer_supply_periods s CROSS JOIN bounds b
-    CROSS JOIN LATERAL generate_series(greatest(coalesce(s.actual_start_date, s.start_date), b.first_day)::timestamp,
-      (least(coalesce(s.actual_end_date, s.end_date, b.today), b.today) - 1)::timestamp, interval '1 day') d
-    WHERE s.company_id = p_company_id AND s.customer_id = p_customer_id AND s.status <> 'cancelled'
+    CROSS JOIN LATERAL generate_series(
+      greatest(coalesce((s.market_start_at AT TIME ZONE 'Europe/Stockholm')::date, s.actual_start_date, s.start_date), b.first_day)::timestamp,
+      least(coalesce(((s.market_end_at - interval '1 microsecond') AT TIME ZONE 'Europe/Stockholm')::date, s.actual_end_date, s.end_date), b.today - 1)::timestamp, interval '1 day') d
+    WHERE s.company_id = p_company_id AND s.customer_id = p_customer_id AND s.status IN ('active', 'ending', 'ended', 'confirmed_by_grid_owner')
   ), points AS (
     SELECT p.id, coalesce(p.site_facility_id, p.metering_point_id) AS facility,
       CASE WHEN p.measurement_type = 'production' THEN 'production' ELSE 'consumption' END AS reading_type

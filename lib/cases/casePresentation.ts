@@ -82,7 +82,7 @@ export function caseTitle(row: CaseRowFacts): string {
 
 const TAB_STATUS: Record<CaseTab, string> = { atgard: 'Behöver åtgärd', pagar: 'Pågår', vantar: 'Väntar på svar', arkiv: 'Löst' }
 const STATUS: Record<string, string> = {
-  done: 'Klar', answered: 'Svar har kommit', replaced: 'Ersatt av ett nytt byte', dismissed: 'Avskriven',
+  done: 'Klar', answered: 'Svar har kommit', replaced: 'Ersatt av ett nytt ärende', dismissed: 'Avskriven',
   cancelled_before_start: 'Avbrutet före start', manual_followup_required: 'Behöver följas upp',
   cancellation_requested: 'Avbryts', cancellation_sent: 'Väntar på svar om avbrott', partially_received: 'En del uppgifter har kommit',
   rejected: 'Nekad', approved: 'Godkänt, behandlas', applied: 'Behandlat', timeout: 'Inget svar i tid',
@@ -92,6 +92,7 @@ const STATUS: Record<string, string> = {
 export function caseStatus(row: Pick<CaseRowFacts, 'source' | 'status' | 'tab' | 'message' | 'party'>): string {
   const status = row.status ?? ''
   if (isRefused(row)) return 'Nätägaren nekade'
+  if (status === 'replaced' && row.source === 'supplier_switch_requests') return 'Ersatt av ett nytt byte'
   if (Object.hasOwn(STATUS, status)) return STATUS[status]
   return plainText(formatStatusLabel(status, TAB_STATUS[row.tab], TAB_STATUS[row.tab])) ?? TAB_STATUS[row.tab]
 }
