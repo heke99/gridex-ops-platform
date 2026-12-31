@@ -1,3 +1,4 @@
+import { readAllRows } from '@/lib/db/completeRead'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -73,15 +74,14 @@ async function safeRows<T>(table: string, select: string, limit = 50): Promise<T
 export default async function EdielReadinessPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const context = await requirePlatformAdminAccess()
   const feedback = (await searchParams).nyaAffarer
-  const [companiesResult, readiness, locks, health, newBusiness, testCompanies] = await Promise.all([
-    supabaseService.from('companies').select('id,name').eq('status', 'active').eq('lifecycle_status', 'active').eq('is_active', true).is('archived_at', null).order('name', { ascending: true }).limit(200),
+  const [companies, readiness, locks, health, newBusiness, testCompanies] = await Promise.all([
+    readAllRows<CompanyRow>((from, to) => supabaseService.from('companies').select('id,name').eq('status', 'active').eq('lifecycle_status', 'active').eq('is_active', true).is('archived_at', null).order('name', { ascending: true }).order('id').range(from, to)),
     safeRows<ReadinessRow>('ediel_agt_readiness', 'id,company_id,actor_role,message_family,readiness_status,needs_retest,retest_reason,test_resource_name,test_resource_email,updated_at', 100),
     safeRows<LockRow>('ediel_test_run_locks', 'id,company_id,actor_role,message_family,environment_type,locked_at,expires_at,released_at', 50),
     safeRows<HealthRow>('ediel_runtime_health_checks', 'id,status,measured_offset_ms,checked_at', 10),
     readNewBusinessOverview(context.userId),
     readTestCompanies(context.userId),
   ])
-  const companies = (companiesResult.data ?? []) as CompanyRow[]
   const latestHealth = health[0] ?? null
 
   return (

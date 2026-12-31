@@ -1,6 +1,6 @@
 # Dom för paket V: handläggare, listor och texter
 
-Utgångspunkt: main afa164973. Id utan "PROD". Historiska fall (PROD) utreds av andra och står inte här.
+Utgångspunkt: main afa164973. Fallen ur historiken står i ett eget avsnitt.
 
 ## Gemensamt mönster för listor
 
@@ -39,6 +39,26 @@ Utgångspunkt: main afa164973. Id utan "PROD". Historiska fall (PROD) utreds av 
 | SIM-72 | RÄTTAD | Se mätningen nedan | complete-lists, platform-company-counts-sql |
 | SIM-74 | RÄTTAD i filer vi får röra, sex filer VÄNTAR PAKET A | Koder och tekniska ord är borta ur leverantörens vyer och menyn. Ett prov stoppar nya | supplier-plain-words |
 | SIM-75 | FÖRSLAG | Se nedan | |
+
+## Fall ur historiken
+
+Proven ligger i `history-cases-v` om inget annat står.
+
+| Id | Dom | Vad som ändrats | Bevis |
+|---|---|---|---|
+| PROD-11 | RÄTTAD, migreringen ska köras | Hälsan och den dagliga avstämningen räknar inkommande meddelanden vars frist har passerat. Ett läsfel visas som fel | history-cases-v, inbound-review-and-prefix-sql |
+| PROD-86 | RÄTTAD | Avtal läses och visas bara med rätt att läsa avtal. Det gäller även filter och antal | ui0105-company-view-customer-registry |
+| PROD-87 | RÄTTAD | Kundsökningen hittar anläggning, mätpunkt och gatuadress i det egna bolaget. Sökordet ska innehålla en siffra. En skyddad kund hittas inte så | history-cases-v |
+| PROD-110 | RÄTTAD | Text som inte är ett organisationsnummer ger fel och raderar inte det sparade numret | history-cases-v |
+| PROD-155 | RÄTTAD, migreringen ska köras | Databasen kontrollerar kunder efter att bolaget har låsts | inbound-review-and-prefix-sql |
+| PROD-207 | RÄTTAD | Inmatning räknas inte som mätt förbrukning. En lucka i ett av flera samtidiga register syns. Kontrollen av dubbla värden är oförändrad | history-cases-v |
+| PROD-296 | RÄTTAD | Bara gällande regler åt samma håll räknas som konkurrerande | history-cases-v |
+| PROD-303 | RÄTTAD | Testdata med en kolumn per testobjekt ger ett objekt per kolumn. En tom cell flyttar inget värde | history-cases-v |
+| PROD-304 | RÄTTAD | Datum från Excel läses som ÅÅÅÅ-MM-DD | history-cases-v |
+| PROD-305 | RÄTTAD | Filer i UTF-8 och Windows-1252 läses rätt. Text som inte går att läsa säkert avvisas | history-cases-v |
+| ONB-14 | RÄTTAD | Alla aktiva bolag går att välja | history-cases-v |
+
+`app/admin/operations/page.tsx` och `lib/cis/db-data.ts` låstes av spår F efter att ändringarna här redan var sparade. Ändringarna ligger på andra rader, men slå ihop dem med eftertanke.
 
 ### SIM-72: antal databasanrop
 

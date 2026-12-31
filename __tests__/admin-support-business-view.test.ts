@@ -62,8 +62,8 @@ vi.mock('@/lib/supabase/service', async () => {
           && ((row.metadata as { support_case?: unknown } | undefined)?.support_case === true
             || (typeof row.source === 'string' && row.source.startsWith('tenant_support_'))))
       }
-      expect(url.searchParams.get('order')).toBe('created_at.desc')
-      return Response.json(rows.slice(0, Number(url.searchParams.get('limit'))))
+      expect(url.searchParams.get('order')).toBe('created_at.desc,id.desc')
+      return Response.json(rows.slice(Number(url.searchParams.get('offset')), Number(url.searchParams.get('offset')) + Number(url.searchParams.get('limit'))))
     } },
   })
   return { supabaseService: {
@@ -131,7 +131,7 @@ const detail = async () => renderToStaticMarkup(await DetailPage({ params: Promi
 
 function expectScopedQueueReads(customerId?: string) {
   expect(io.list.mock.calls).toEqual([openStatuses, closedStatuses].map(statuses => [{
-    companyId: 'company-a', ...(customerId ? { customerId } : {}), supportOnly: true, limit: 200, statuses,
+    companyId: 'company-a', ...(customerId ? { customerId } : {}), supportOnly: true, limit: 200, offset: 0, statuses,
   }]))
 }
 

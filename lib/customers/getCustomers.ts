@@ -1,4 +1,4 @@
-import { databaseSearch, readByIds } from '@/lib/db/completeRead'
+import { databaseSearch, ID_CHUNK_SIZE, readAllRows, readByIds } from '@/lib/db/completeRead'
 import { supabaseService } from '@/lib/supabase/service'
 import type { LatestContractBucketFilter } from '@/lib/customer-contracts/db'
 import { tenantDb } from '@/lib/supabase/tenantDb'
@@ -129,6 +129,7 @@ type CustomerQuery = PromiseLike<CustomerQueryResult> & {
   not: (column: string, operator: string, value: unknown) => CustomerQuery
   or: (filters: string) => CustomerQuery
   is: (column: string, value: boolean | null) => CustomerQuery
+  in: (column: string, values: string[]) => CustomerQuery
   order: (column: string, options?: { ascending?: boolean }) => CustomerQuery
   range: (from: number, to: number) => CustomerQuery
 }
@@ -414,29 +415,65 @@ function customerSearchFilter(query: string): string | null {
   ] })
 }
 
+/** Kunder i bolaget vars anläggning, mätpunkt eller gatuadress matchar. Bara sökord med en siffra slås upp här. */
+async function customerIdsByFacility(companyId: string | null, query: string): Promise<Set<string>> {
+  const found = new Set<string>()
+  if (query.length < 3 || !/\d/.test(query)) return found
+  const read = <Row>(table: 'customer_sites' | 'metering_points', columns: string, select: (query: CustomerQuery) => CustomerQuery, from: number, to: number) => {
+    const all = supabaseService.from(table).select(columns) as unknown as CustomerQuery
+    return select(companyId ? all.eq('company_id', companyId) : all).order('id').range(from, to) as PromiseLike<{ data: Row[] | null; error: unknown }>
+  }
+  const matching = (texts: string[]) => {
+    const filter = databaseSearch(query, { texts })
+    return (rows: CustomerQuery) => filter ? rows.or(filter) : rows
+  }
+  type Site = { id: string; customer_id: string | null }
+  const [sites, points] = await Promise.all([
+    readAllRows<Site>((from, to) => read<Site>('customer_sites', 'id,customer_id', matching(['facility_id', 'site_name', 'street']), from, to)),
+    readAllRows<{ id: string; site_id: string }>((from, to) => read('metering_points', 'id,site_id', matching(['meter_point_id', 'ediel_metering_point_id']), from, to)),
+  ])
+  const pointSites = await readByIds<Site>(points.map((point) => point.site_id),
+    (ids, from, to) => read<Site>('customer_sites', 'id,customer_id', (rows) => rows.in('id', ids), from, to))
+  for (const site of [...sites, ...pointSites]) if (site.customer_id) found.add(site.customer_id)
+  return found
+}
+
 async function loadCustomerRows(
   companyId: string | null,
-  options: { includeHidden: boolean; excludeTestData: boolean; customerType: CustomerTypeFilter; query: string; possibleDuplicate: boolean }
+  options: { includeHidden: boolean; excludeTestData: boolean; customerType: CustomerTypeFilter; query: string; facilityCustomerIds?: ReadonlySet<string>; possibleDuplicate: boolean }
 ): Promise<CustomerListRow[]> {
   const search = customerSearchFilter(options.query)
-  const read = await readCompletePages<RawCustomerRow & { id: string }>(async (from, to) => {
+  const readSelection = (select: (query: CustomerQuery) => CustomerQuery) => readCompletePages<RawCustomerRow & { id: string }>(async (from, to) => {
     let filtered = applyCustomerTypeQueryFilter(applyBaseCustomerFilters(
       supabaseService.from('customers').select(CUSTOMER_LIST_SELECT, { count: 'exact' }) as unknown as CustomerQuery,
       companyId, options.includeHidden, options.excludeTestData
     ), options.customerType)
-    if (search) filtered = filtered.or(search)
+    filtered = select(filtered)
     if (options.possibleDuplicate) filtered = filtered.is('possible_duplicate', true)
     const query = filtered.order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to)
     const result = await query
     return { data: result.data as Array<RawCustomerRow & { id: string }> | null, error: result.error, count: result.count ?? null }
   }, { pageSize: 1000, maxRows: 200_000, maxPages: 400 })
-  if (read.kind !== 'complete') throw new Error(`customer_list_complete_read_required:${read.reason}`)
-  if (read.rows.some(row => !row.company_id || (companyId && row.company_id !== companyId))) {
+  const found = new Map<string, RawCustomerRow & { id: string }>()
+  const facilityIds = [...options.facilityCustomerIds ?? []]
+  const selections: Array<(query: CustomerQuery) => CustomerQuery> = [(query) => search ? query.or(search) : query]
+  for (let from = 0; from < facilityIds.length; from += ID_CHUNK_SIZE) {
+    const ids = facilityIds.slice(from, from + ID_CHUNK_SIZE)
+    selections.push((query) => query.in('id', ids))
+  }
+  for (const selection of selections) {
+    const read = await readSelection(selection)
+    if (read.kind !== 'complete') throw new Error(`customer_list_complete_read_required:${read.reason}`)
+    for (const row of read.rows) found.set(row.id, row)
+  }
+  const rows = [...found.values()]
+  if (selections.length > 1) rows.sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')) || a.id.localeCompare(b.id))
+  if (rows.some(row => !row.company_id || (companyId && row.company_id !== companyId))) {
     throw new Error('customer_list_company_scope_mismatch')
   }
   // R19. Restricted before the text search, so a name or number cannot find the customer.
   const restricted = await protectedCustomerIds(companyId)
-  return read.rows.map((row) => maskProtectedCustomers(normalizeCustomerRow(row), restricted, { table: 'customers' }))
+  return rows.map((row) => maskProtectedCustomers(normalizeCustomerRow(row), restricted, { table: 'customers' }))
 }
 
 async function loadContractBillingSummaries(rows: CustomerListRow[], companyId: string | null): Promise<Map<string, ContractBillingSummary>> {
@@ -667,14 +704,20 @@ export async function listCustomersPage(options: {
   }
 
   const includeHiddenRows = status === 'archived'
+  const facilityCustomerIds = await customerIdsByFacility(companyId, query)
+  if (facilityCustomerIds.size) {
+    // En skyddad kund får inte hittas via adress eller anläggning.
+    for (const id of await protectedCustomerIds(companyId)) facilityCustomerIds.delete(id)
+  }
   const baseRows = await loadCustomerRows(companyId, {
+    facilityCustomerIds,
     includeHidden: includeHiddenRows, excludeTestData, customerType, query, possibleDuplicate: flag === 'possible_duplicate',
   })
   const visibleRows = excludeTestData
     ? baseRows.filter((row) => !matchesFlag(row, 'test_customers'))
     : baseRows
   const hydrationCandidates = visibleRows.filter(
-    (row) => matchesText(row, query) && matchesCustomerType(row, customerType)
+    (row) => (matchesText(row, query) || facilityCustomerIds.has(row.id)) && matchesCustomerType(row, customerType)
   )
   const hydratedRows = await hydrateDerivedCustomerData(hydrationCandidates, companyId)
   if (contractFilter !== 'all' || ['multi_contract', 'consolidated_invoice', 'billing_ready'].includes(flag)) {

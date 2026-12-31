@@ -9,6 +9,7 @@ import type { EdielMessageRuleRow } from '@/lib/ediel/types'
 type SourceFamily = 'PRODAT' | 'UTILTS'
 type VersionRow = Pick<EdielMessageRuleRow,
   'id' | 'message_family' | 'message_code' | 'message_standard' | 'version_code' | 'is_active'>
+  & Partial<Pick<EdielMessageRuleRow, 'direction' | 'valid_from' | 'valid_to'>>
 type RuleGroup<T extends VersionRow> = {
   key: string
   source: SourceFamily | null
@@ -22,6 +23,13 @@ function sourceFor(row: VersionRow, date: string): SourceFamily | null {
   } catch {
     return null
   }
+}
+
+// En regel in och en regel ut konkurrerar inte. Bara regler som gäller i dag räknas.
+function competingRules(rows: VersionRow[], date: string): number {
+  const valid = rows.filter(row => row.is_active && (!row.valid_from || row.valid_from <= date) && (!row.valid_to || row.valid_to >= date))
+  return Math.max(...(['inbound', 'outbound'] as const).map(direction =>
+    valid.filter(row => row.direction !== (direction === 'inbound' ? 'outbound' : 'inbound')).length))
 }
 
 // A stored APERAK rule has no original message. Only a registered association
@@ -43,7 +51,7 @@ export async function settingsRuleVersions<T extends VersionRow>(
 
   return Promise.all([...groups.values()].map(async ({ key, source, rows }) => {
     const { message_family: family, message_code: code, message_standard: standard } = rows[0]
-    const group = { key, family, code, standard, source, rows, activeCount: rows.filter(row => row.is_active).length }
+    const group = { key, family, code, standard, source, rows, activeCount: competingRules(rows, date) }
     const failed = (error: string) => ({ ...group, error, outbound: null, inbound: null })
     try {
       if (family.trim().toUpperCase() === 'APERAK') {
