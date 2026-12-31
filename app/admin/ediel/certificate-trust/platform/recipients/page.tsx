@@ -6,7 +6,9 @@ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { previewPublishedRecipients } from '@/lib/ediel/security/publishedRecipientPreview'
 import { supabaseService } from '@/lib/supabase/service'
 import { readIssuerLists } from '@/lib/ediel/security/crl/issuerLists'
+import { readRouteReviews } from '@/lib/ediel/security/certificateRouteMoves'
 import IssuerLists from './IssuerLists'
+import RouteMoves from './RouteMoves'
 import ReportForm from './ReportForm'
 
 export const dynamic='force-dynamic'
@@ -113,6 +115,7 @@ export default async function RecipientPreviewPage({searchParams}:Props) {
   const params=await searchParams
   const requested=Object.keys(params).length===1 && params.visa==='rapport'
   const lists=await readIssuerLists(user.userId).catch(()=>null)
+  const moves=requested ? await readRouteReviews(user.userId,company).catch(()=>null) : null
   const result=requested ? await previewPublishedRecipients(company).catch(()=>null) : null
   return <main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
     <Link href={platform} prefetch={false} className="underline">Tillbaka till utfärdare och certifikat</Link>
@@ -125,7 +128,7 @@ export default async function RecipientPreviewPage({searchParams}:Props) {
     <IssuerLists view={lists}/>
     <ReportForm action={platform+'/recipients'} label={requested?'Läs om rapporten':'Visa rapport'}/>
     {requested && (result?.status==='inventory_only'
-      ? <InventoryReport report={result}/>
+      ? <><RouteMoves view={moves}/><InventoryReport report={result}/></>
       : <p role="alert">Det gick inte att läsa hela rapporten. Kontrollera att elregistret är publicerat och att bolaget är aktivt.</p>)}
   </main>
 }
