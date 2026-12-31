@@ -44,6 +44,7 @@ const ACTIONS: Record<string, string> = {
   inget_mejlsvar: 'Nätägaren har inte svarat på mejlen. Ring nätägaren.',
 }
 const BLOCKS: Record<string, string> = {
+  interna_utkast: 'Bolaget gör bara interna utkast till fakturor. Inget mejl skickas till nätägaren.',
   skyddad_kund: 'Kunden har skyddade uppgifter. Begär värdena via er rutin för skyddade kunder. Inget mejl skickas.',
   leverans_saknas: 'Vi har ingen pågående leverans till kunden för hela perioden. Kontrollera leveransen. Inget mejl skickas.',
   kunden_angrat: 'Kunden har ångrat avtalet. Inget mejl skickas. Lös ärendet om inget mer ska göras.',
@@ -142,23 +143,29 @@ const LIMIT_REASONS = new Set(['document_text_limit', 'document_unit_limit', 'do
 async function readReplies(row: CaseRow): Promise<CaseRow> {
   if (!row.information_request_id) return row
   const columns = 'id,company_id,received_at,attachments,extracted_payload,correlation_evidence'
-  const [matched, held, seen] = await Promise.all([
+  const [matched, held, unplaced, seen] = await Promise.all([
     tenantSelect(row.company_id, 'manual_inbound_messages', columns).eq('request_id', row.information_request_id).order('received_at', { ascending: true }).limit(20),
     tenantDb(row.company_id).unscoped().from('manual_inbound_messages').select(columns).is('company_id', null).eq('correlation_evidence->unverified_candidate->>requestId', row.information_request_id)
       .eq('correlation_evidence->unverified_candidate->>companyId', row.company_id).order('received_at', { ascending: true }).limit(20),
+    // Svaret nämner vårt ärende men filen gick inte att para ihop, till exempel för att den gäller en annan anläggning. Innehållet läses aldrig här.
+    tenantDb(row.company_id).unscoped().from('manual_inbound_messages').select(columns).is('company_id', null).eq('mailbox_company_id', row.company_id)
+      .contains('correlation_evidence', { header_request_ids: [row.information_request_id] }).order('received_at', { ascending: true }).limit(20),
     tenantSelect(row.company_id, 'metering_request_case_events', 'source_key').eq('case_id', row.id),
   ])
-  for (const result of [matched, held, seen]) if (result.error) throw result.error
+  for (const result of [matched, held, unplaced, seen]) if (result.error) throw result.error
   const done = new Set(((seen.data ?? []) as unknown as Array<{ source_key: string }>).map(event => event.source_key))
   let current = row
-  for (const message of [...(matched.data ?? []), ...(held.data ?? [])] as unknown as Row[]) {
+  const heldIds = new Set((held.data ?? []).map(message => message.id))
+  for (const message of [...(matched.data ?? []), ...(held.data ?? []), ...(unplaced.data ?? []).filter(item => !heldIds.has(item.id))] as unknown as Row[]) {
     const id = String(message.id)
     if (done.has(`svar:${id}`)) continue
     const own = message.company_id === row.company_id
     if (!own && done.has(`hos_plattform:${id}`)) continue
     const reasons = record(message.correlation_evidence).source_review_reasons
     // Ett stort svar från rätt avsändare får läsas om filen själv namnger vår anläggning. Övriga svar granskas av plattformen.
-    const tooLarge = !own && Array.isArray(reasons) && reasons.length > 0 && reasons.every(reason => LIMIT_REASONS.has(String(reason)))
+    // Mottagningen märker alltid ett brev med en för stor fil som ofullständigt; det är samma orsak, inte en till.
+    const tooLarge = !own && heldIds.has(id) && Array.isArray(reasons) && reasons.some(reason => LIMIT_REASONS.has(String(reason)))
+      && reasons.every(reason => LIMIT_REASONS.has(String(reason)) || reason === 'manual_reply_structure_incomplete') && record(message.extracted_payload).mime_requires_review !== true
     const credible = own ? record(message.extracted_payload).sender_credible === true : tooLarge
     const outcome = credible ? await storeProposals(current, message, !own) : 0
     if (!own && !outcome) {
@@ -384,6 +391,7 @@ async function sentEnvironment(companyId: string, dataRequestId: string): Promis
 
 /** Handläggarens val "Begär via mejl", för ett ärende eller direkt för en begäran. Behörigheten har prövats av anroparen. */
 export async function requestMeteringValuesByMail(input: { companyId: string; actorUserId: string; caseId?: string; dataRequestId?: string }): Promise<{ caseId: string; message: string }> {
+  if (await meteringMailRpc<boolean>('gridex_metering_mail_internal_drafts_v1', { p_company_id: input.companyId })) throw new Error('metering_mail_internal_drafts')
   let row = input.caseId ? await readCase(input.companyId, input.caseId) : null
   if (!row && input.dataRequestId) {
     const found = await tenantSelect(input.companyId, 'grid_owner_data_requests', '*').eq('id', input.dataRequestId).eq('request_scope', 'meter_values').maybeSingle()
