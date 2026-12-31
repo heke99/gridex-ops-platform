@@ -144,11 +144,11 @@ type SavedFile = { id: string; raw_edifact_payload: string | null }
  * Brevlådans tid har hela sekunder. Är alla filer från samma sekund lika byte för byte är de samma fil sänd flera
  * gånger, och den först sparade är originalet. Skiljer innehållet, eller går det inte att läsa, avgörs inget här.
  */
-async function firstSavedAtSameInstant(receipts: () => ReturnType<ReturnType<typeof receivedMail>['eq']>, ownId: string, receivedAt: string,
-  checkTime?: () => void): Promise<string> {
+async function firstSavedAtSameInstant(read: (first: number, last: number) => PromiseLike<{ data: SavedFile[] | null; error: unknown }>,
+  ownId: string, checkTime?: () => void): Promise<string> {
   let first: SavedFile | undefined, sawOwn = false
-  for await (const page of pages(10, (start, end) => receipts().eq('received_at', receivedAt).order('created_at').order('id').range(start, end), checkTime)) {
-    for (const row of page as unknown as SavedFile[]) {
+  for await (const page of pages(10, read, checkTime)) {
+    for (const row of page) {
       first ??= row
       if (!row.raw_edifact_payload || row.raw_edifact_payload !== first.raw_edifact_payload) throw new InterchangeOrderUnprovenError()
       sawOwn ||= row.id === ownId
@@ -258,8 +258,9 @@ export async function findInterchangeReferenceReuse(input: {
     if (at < first) throw new Error('interchange_reception_unproven')
     // Two earlier files at the same instant hide which of them was first, but not that this one is later than both.
     if (at === first) {
-      const firstSaved = await firstSavedAtSameInstant(() => receivedMail(input.environment, 'id,raw_edifact_payload')
-        .eq('sender_ediel_id', sender).eq('interchange_reference', reference), own.id, String(own.received_at), input.checkTime)
+      const firstSaved = await firstSavedAtSameInstant((start, end) => receivedMail(input.environment, 'id,raw_edifact_payload')
+        .eq('sender_ediel_id', sender).eq('interchange_reference', reference).eq('received_at', String(own.received_at))
+        .order('created_at').order('id').range(start, end), own.id, input.checkTime)
         .catch((cause: unknown) => {
           if (cause === SAME_MAIL_DEADLINE || cause instanceof InterchangeOrderUnprovenError) throw cause
           throw new InterchangeOrderUnprovenError(cause)

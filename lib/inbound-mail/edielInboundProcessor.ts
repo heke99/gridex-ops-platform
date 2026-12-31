@@ -183,13 +183,14 @@ async function auditClearedTenantAttribution(input: {
 async function releaseMailboxAttribution(input: { inboundEmailMessageId: string; companyId: string; version: string | null; actorUserId: string | null }): Promise<string | null> {
   const { inboundEmailMessageId, companyId, version, actorUserId } = input
   if (!version) throw new Error('inbound_packaging_source_changed')
-  const db = tenantDb(companyId)
-  const stored = await db.from('ediel_messages').select('id').eq('inbound_email_message_id', inboundEmailMessageId).eq('direction', 'inbound').limit(1)
+  const db = tenantDb(companyId).unscoped()
+  const stored = await db.from('ediel_messages').select('id').eq('company_id', companyId)
+    .eq('inbound_email_message_id', inboundEmailMessageId).eq('direction', 'inbound').limit(1)
   if (stored.error) throw stored.error
   if (stored.data?.length) return null
   const updatedAt = new Date().toISOString()
   const released = await db.from('inbound_email_messages').update({ company_id: null, updated_at: updatedAt } as never)
-    .eq('id', inboundEmailMessageId).eq('updated_at', version).select('id,updated_at').maybeSingle()
+    .eq('company_id', companyId).eq('id', inboundEmailMessageId).eq('updated_at', version).select('id,updated_at').maybeSingle()
   if (released.error) throw released.error
   const saved = released.data as { id?: unknown; updated_at?: unknown } | null
   if (saved?.id !== inboundEmailMessageId || typeof saved.updated_at !== 'string') throw new Error('inbound_packaging_source_changed')
