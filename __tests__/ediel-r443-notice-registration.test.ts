@@ -29,6 +29,7 @@ vi.mock('@/lib/customer-notifications/assignedSupplyInformation', () => ({
 }))
 // Rutan om fakturaavgift och fakturans hänvisningar har egna prov (r4456-fakturaavgift-och-hanvisningar).
 vi.mock('@/app/admin/operations/lagkrav/invoiceLawPanel', () => ({ invoiceLawPanel: async () => null }))
+vi.mock('@/app/admin/operations/lagkrav/confirmationPanel', () => ({ confirmationPanel: async () => null }))
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminTenantReadScope: (scope: unknown) => scope }))
 vi.mock('@/lib/operations/db', () => ({ canWriteOperationTaskCompany: io.writable }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
@@ -237,8 +238,8 @@ it('återger inte gamla påståenden om rätt tid från en länk', async () => {
 })
 
 it.each([
-  ['yes', 'quarterly-next', 'nästa kvartal är schemalagt'],
-  ['no', 'quarterly-end', 'Ingen ny påminnelse schemalades'],
+  ['yes', 'quarterly-next', 'nästa kvartal schemaläggs'],
+  ['no', 'quarterly-end', 'Ingen ny påminnelse schemaläggs'],
 ])('behåller separat återkoppling för kvartalsinformation (%s)', async (answer, code, result) => {
   io.task.mockResolvedValueOnce({ data: { id: taskId, company_id: companyId, customer_id: 'customer' }, error: null })
   io.send.mockResolvedValueOnce({ nextTaskId: answer === 'yes' ? 'next' : null, onTime: true })

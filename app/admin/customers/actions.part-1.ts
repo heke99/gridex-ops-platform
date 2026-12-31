@@ -135,7 +135,8 @@ export type CreateCustomerGraphParams = {
   greenFeeValue: number | null;
   bindingMonths: number | null;
   noticeMonths: number | null;
-  optionalFeeLines: Array<Record<string, unknown>>;
+  /** Null när inget besked om tillval lämnades. En tom lista betyder att alla är borttagna. */
+  optionalFeeLines: Array<Record<string, unknown>> | null;
   duplicateResolution: DuplicateResolution;
   existingCustomerId: string | null;
   duplicateOverrideReason: string | null;
@@ -701,7 +702,7 @@ export function validateContractSigningChoice(
     errors.invoiceFeeSek = "Ange fakturaavgiften i det undertecknade avtalet. Skriv 0 om det saknar fakturaavgift.";
   }
   if (choice?.ok && invoiceFeeRefused({
-    energyDirection: params.siteType, invoiceFeeSek: params.invoiceFeeSek, components: params.optionalFeeLines, agreedOn: choice.signedDate,
+    energyDirection: params.siteType, invoiceFeeSek: params.invoiceFeeSek, components: params.optionalFeeLines ?? [], agreedOn: choice.signedDate,
   })) {
     errors.invoiceFeeSek = INVOICE_FEE_REFUSED_MESSAGE;
   }
@@ -1018,9 +1019,9 @@ export function buildCreateCustomerParams(
     greenFeeValue: parseNumber(getString(formData, "greenFeeValue")),
     bindingMonths: parseIntOrNull(getString(formData, "bindingMonths")),
     noticeMonths: parseIntOrNull(getString(formData, "noticeMonths")),
-    optionalFeeLines: parseOptionalFeeLines(
-      getString(formData, "optionalFeeLines"),
-    ),
+    optionalFeeLines: formData.has("optionalFeeLines")
+      ? parseOptionalFeeLines(getString(formData, "optionalFeeLines"))
+      : null,
     duplicateResolution: normalizeDuplicateResolution(
       getNullableString(formData, "duplicateResolution"),
     ),

@@ -196,7 +196,8 @@ async function requireCurrentSignatureEmail(row: TenantEmailOutboxRow) {
         .eq('status', 'pending_signature').is('signed_at', null).maybeSingle();
       if (contract.error) throw contract.error;
       current = Boolean(contract.data);
-      if (current) {
+      // En länk till en gammal adress skickas aldrig, så den behöver ingen prövning. Den avbryts nedan med en uppgift.
+      if (current && usesCurrentSigningAddress(row.html_body)) {
         await requireSignatureEvidence(row, log, request as { id: string; token_hash: string; metadata: unknown });
       }
     }

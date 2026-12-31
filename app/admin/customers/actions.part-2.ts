@@ -4,7 +4,7 @@ import { registeredCareOf } from '@/lib/ediel/prodat/addressSlots'
 
 
 import { protectedCustomerAccess, protectedCustomerIds } from "@/lib/customers/protectedIdentity";
-import { catalogPricesOverridden, validateContractPricing } from "@/lib/customer-contracts/pricingValidation"
+import { catalogPricesOverridden, chosenFeeLines, validateContractPricing } from "@/lib/customer-contracts/pricingValidation"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 
 import { supabaseService } from "@/lib/supabase/service"
@@ -38,7 +38,7 @@ import { calculatedEarliestStartDate } from '@/lib/website/customerApplicationSh
 import { intakeAreaPrices } from '@/lib/customers/intakeAreaPrices'
 import { buildIntakePriceSnapshot } from '@/lib/customers/intakePriceSnapshot'
 import { confirmStaffDynamicPriceConsentForImport, STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
-import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
+import { dynamicPriceContractType, isDynamicPriceContract } from '@/lib/customer-legal/obligations'
 import { PRODUCTION_OFFERS_CLOSED_MESSAGE, productionOffersOpen } from '@/lib/production/offerGate'
 
 export async function uploadCustomerIntakeDocuments(params: {
@@ -831,7 +831,7 @@ export async function createCustomerGraph(
   const agreedChoice = resolveIntakeSigningChoice(params);
   if (offer && invoiceFeeRefused({
     energyDirection: offer.energy_direction, invoiceFeeSek: params.invoiceFeeSek ?? offer.invoice_fee_sek,
-    components: offerFeeRows(params.optionalFeeLines?.length ? { ...offer, optional_fee_lines: params.optionalFeeLines } : offer), agreedOn: agreedChoice?.ok ? agreedChoice.signedDate : null,
+    components: offerFeeRows({ ...offer, optional_fee_lines: chosenFeeLines(params.optionalFeeLines, offer.optional_fee_lines) }), agreedOn: agreedChoice?.ok ? agreedChoice.signedDate : null,
   })) {
     throw createValidationErrorFromFieldErrors({ contractOfferId: OFFER_INVOICE_FEE_REFUSED_MESSAGE });
   }
@@ -852,12 +852,19 @@ export async function createCustomerGraph(
       contractType: params.contractTypeOverride ?? offer?.contract_type ?? "variable_hourly",
       // Without a catalog offer every price is entered manually.
       customPricing: !offer,
-      catalogOverridden: catalogPricesOverridden(offer, {
+      catalogOverridden: catalogPricesOverridden(offer && { ...offer, notice_months: offer.default_notice_months }, {
         fixedPriceOrePerKwh: params.fixedPriceOrePerKwh,
         spotMarkupOrePerKwh: params.spotMarkupOrePerKwh,
         variableFeeOrePerKwh: params.variableFeeOrePerKwh,
         monthlyFeeSek: params.monthlyFeeSek,
         invoiceFeeSek: params.invoiceFeeSek,
+        startFeeSek: params.startFeeSek,
+        adminFeeSek: params.adminFeeSek,
+        breakFeeSek: params.breakFeeSek,
+        greenFeeMode: params.greenFeeMode,
+        greenFeeValue: params.greenFeeValue,
+        noticeMonths: params.noticeMonths,
+        optionalFeeLines: params.optionalFeeLines,
       }) || Boolean(offer && params.contractTypeOverride && params.contractTypeOverride !== offer.contract_type),
       fixedPriceOrePerKwh: params.fixedPriceOrePerKwh,
       spotMarkupOrePerKwh: params.spotMarkupOrePerKwh,
@@ -885,7 +892,7 @@ export async function createCustomerGraph(
   const contractType = params.contractTypeOverride ?? offer?.contract_type ?? "variable_hourly";
   // G2-DYNPRIS-SAMTYCKE: an uploaded signed hourly/quarter agreement needs the
   // staff confirmation before anything is created.
-  if (hasSignedAgreement && hasContract && isDynamicPriceContract(contractType) && params.dynamicPriceConsentConfirmed !== true) {
+  if (hasSignedAgreement && hasContract && isDynamicPriceContract(dynamicPriceContractType(contractType, offer?.version_snapshot, offer?.commercial_snapshot)) && params.dynamicPriceConsentConfirmed !== true) {
     throw createValidationErrorFromFieldErrors({ dynamicPriceConsent: STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE });
   }
   const signedScopes = params.signedPowerOfAttorneyFile
@@ -926,7 +933,7 @@ export async function createCustomerGraph(
   // Keep its exact prices on the unsigned contract; the real import creates its
   // first immutable receipt. Catalog/complex selections are never inferred.
   const deferManualPdfReceipt = hasContract && hasSignedAgreement && !offer
-    && params.optionalFeeLines.length === 0
+    && !params.optionalFeeLines?.length
     && ['fixed','variable_monthly','variable_hourly','variable_quarterly'].includes(contractType);
 
   const result = await onboardCustomerGraph({
@@ -1071,7 +1078,7 @@ export async function createCustomerGraph(
           green_fee_value: params.greenFeeValue ?? offer?.green_fee_value ?? null,
           binding_months: params.bindingMonths ?? offer?.default_binding_months ?? null,
           notice_months: params.noticeMonths ?? offer?.default_notice_months ?? null,
-          optional_fee_lines: params.optionalFeeLines.length > 0 ? params.optionalFeeLines : (offer?.optional_fee_lines ?? []),
+          optional_fee_lines: chosenFeeLines(params.optionalFeeLines, offer?.optional_fee_lines),
           ...(switchMode ? {
             requested_start_mode: switchMode,
             requested_start_date: contractStartDate,

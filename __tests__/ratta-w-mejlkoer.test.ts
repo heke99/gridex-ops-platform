@@ -18,6 +18,10 @@ vi.mock('@/lib/platform/schemaReadiness', async original => ({ ...await original
 vi.mock('@/lib/tenant/operationPolicy', async original => ({ ...await original<object>(), getTenantOperationDecision: async (company: string) => io.decide(company) }))
 vi.mock('@/lib/gdpr/restriction', async original => ({ ...await original<object>(), isCustomerProcessingRestricted: async () => false, isOutboundItemProcessingRestricted: async () => false }))
 vi.mock('@/lib/email/companyEmailSettings', async original => ({ ...await original<object>(), getEffectiveSender: async () => { if (io.senderError) throw io.senderError; return io.sender } }))
+// Länkens bevis prövas i signature-email-dispatch. Här nekas en gammal adress, som i den riktiga kontrollen.
+vi.mock('@/lib/customer-contracts/signatureEvidence', () => ({ requireSignatureEvidence: async (mail: { html_body: string }) => {
+  if (mail.html_body.includes('gammal.example.invalid')) throw new Error('signature_origin_unconfirmed')
+} }))
 vi.mock('@/lib/email/communicationLogs', async original => ({ ...await original<object>(), markCommunicationSent: async () => null, markCommunicationFailed: async () => null }))
 vi.mock('@/lib/email/emailDomainEvents', () => ({ emitCommunicationSentDomainEvents: vi.fn() }))
 vi.mock('@/lib/email/providers', async original => ({ ...await original<object>(), getEmailProvider: () => ({

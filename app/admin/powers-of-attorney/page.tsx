@@ -12,6 +12,12 @@ import AssignedMailDocuments from './AssignedMailDocuments'
 export const dynamic = 'force-dynamic'
 const text = (value: unknown) => typeof value === 'string' ? value : ''
 const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' ? value as Record<string, unknown> : {}
+const pdfNotices: Record<string, string> = {
+  created: 'PDF:en är skapad och sparad.',
+  missing: 'Fullmakten hittades inte. Läs om sidan och försök igen.',
+  failed: 'PDF:en kunde inte skapas. Kontrollera att kundens namn, anläggning och godkännande är kompletta och försök igen. Hjälper det inte, kontakta driften.',
+  not_logged: 'PDF:en är sparad, men åtgärden kunde inte loggas. Meddela driften.',
+}
 const labels: Record<string, string> = { valid: 'Giltig', signed: 'Signerad, ännu inte giltig', expired: 'Utgången', revoked: 'Återkallad', replaced: 'Ersatt', awaiting_signature: 'Inväntar godkännande', missing: 'Saknas' }
 function date(value: unknown) {
   const parsed = new Date(text(value))
@@ -35,6 +41,7 @@ export default async function PowersOfAttorneyPage({ searchParams }: { searchPar
   return <div className="min-h-screen bg-slate-50">
     <AdminHeader title="Fullmakter" subtitle={admin.isPlatformAdmin ? 'Sök fullmakter och originaldokument per bolag och kund.' : 'Era kunders fullmakter, godkännanden och originaldokument.'} userEmail={admin.email} />
     <main className="space-y-6 p-6 lg:p-8">
+      {pdfNotices[text(params.pdf)] ? <p role={params.pdf === 'created' ? 'status' : 'alert'} className={`rounded-2xl border p-4 text-sm ${params.pdf === 'created' ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>{pdfNotices[text(params.pdf)]}</p> : null}
       <form method="get" className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 md:grid-cols-4">
         {admin.isPlatformAdmin && <label className="text-sm font-semibold text-slate-700">Bolag
           <select name="company" defaultValue={filters.company ?? ''} className="mt-2 block w-full rounded-xl border border-slate-300 p-3">

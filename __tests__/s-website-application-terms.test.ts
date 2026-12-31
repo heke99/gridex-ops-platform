@@ -17,8 +17,8 @@ import { websiteSettlementForContract } from '@/lib/pricing/websiteSettlement'
 import type { IntegrationApiClient } from '@/lib/integrations/apiAuth'
 
 const consent = { accepted: true, risk_information_version: DYNAMIC_PRICE_RISK_VERSION }
-async function apply(contract_type: string, contract: object = {}, consents: object = {}) {
-  io.offer = { id: 'o', offer_reference: 'ref', contract_type, energy_direction: 'consumption', binding_months: 0, notice_months: 1,
+async function apply(contract_type: string, contract: object = {}, consents: object = {}, pricing_snapshot?: object) {
+  io.offer = { id: 'o', offer_reference: 'ref', contract_type, pricing_snapshot, energy_direction: 'consumption', binding_months: 0, notice_months: 1,
     price_options: [{ price_option_reference: 'p12', binding_months: 12, notice_months: 1 }] }
   const result = await processWebsiteCustomerApplication({ client: { company_id: 'c', id: 'i' } as unknown as IntegrationApiClient, idempotencyKey: 'nyckel-0001', portalIdentitySubmissionMode: 'post_auth_allowed', rawBody: {
     offer_reference: 'ref', price_option_reference: 'p12', quote_reference: 'q', invoice_delivery_method: 'email', selected_component_references: [], site_count: 1, annual_consumption_kwh: 5000, external_customer_id: 'e', settlement: websiteSettlementForContract({ contractType: contract_type }), contract, consents,
@@ -41,5 +41,14 @@ it('AVT-094 kräver samtycke för timpris men inte för fast pris', async () => 
   expect(io.next).not.toHaveBeenCalled()
   await apply('variable_hourly', {}, { dynamic_price_consent: consent })
   await apply('fixed')
+  expect(io.next).toHaveBeenCalledTimes(2)
+})
+it('mixavtal kräver samtycke när den rörliga delen följer tim eller kvart, inte vid månadspris', async () => {
+  for (const interval_resolution of ['hourly', 'quarterly']) {
+    expect(await apply('mixed', {}, {}, { interval_resolution })).toMatchObject({ status: 422, code: 'dynamic_price_consent_required' })
+  }
+  expect(io.next).not.toHaveBeenCalled()
+  await apply('mixed', {}, { dynamic_price_consent: consent }, { interval_resolution: 'hourly' })
+  await apply('mixed', {}, {}, { interval_resolution: 'monthly' })
   expect(io.next).toHaveBeenCalledTimes(2)
 })

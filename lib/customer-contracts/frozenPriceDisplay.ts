@@ -96,7 +96,9 @@ function vatLabel(row: PriceComponent): string {
 function periodLabel(row: PriceComponent): string {
   const months = number(row.metadata?.duration_months)
   if (months !== null && months > 0) return ` i ${months === 1 ? '1 månad' : `${formatted(months)} månader`}`
-  return row.validTo ? ` till och med ${row.validTo.slice(0, 10)}` : ''
+  // Äldre erbjudanden sparade sista säljdagen som slutdatum (componentPeriods.withoutLastSaleDay). Bara en rad med egen
+  // valpolicy har ett slutdatum som gäller priset. Hellre inget datum i avtalet än ett som är fel.
+  return row.validTo && row.selectionPolicy ? ` till och med ${row.validTo.slice(0, 10)}` : ''
 }
 
 export function frozenPriceLines(snapshot: Record<string, unknown>): string[] {

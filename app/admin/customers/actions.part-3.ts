@@ -607,7 +607,7 @@ export async function buildCustomerParamsFromImportRow(params: {
     greenFeeValue: parseNumber(row.green_fee_value || ""),
     bindingMonths: parseIntOrNull(row.binding_months || ""),
     noticeMonths: parseIntOrNull(row.notice_months || ""),
-    optionalFeeLines: parseOptionalFeeLines(row.optional_fee_lines || ""),
+    optionalFeeLines: row.optional_fee_lines ? parseOptionalFeeLines(row.optional_fee_lines) : null,
     duplicateResolution: normalizeDuplicateResolution(
       row.duplicate_resolution || null,
     ),

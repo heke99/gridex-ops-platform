@@ -20,7 +20,7 @@ import {
 } from '@/lib/customer-contracts/invoiceFeeRule'
 import { importSignedAgreementForContract } from '@/lib/customer-contracts/importSignedAgreement'
 import { STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
-import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
+import { dynamicPriceContractType, isDynamicPriceContract } from '@/lib/customer-legal/obligations'
 import {
   SIGNED_AGREEMENT_IMPORTED_MESSAGE,
   SIGNED_AGREEMENT_IMPORT_FAILED_MESSAGE,
@@ -644,7 +644,7 @@ export async function createContractFromOfferAction(formData: FormData) {
     return {status:'invalid' as const, message: entry?.[1] ?? 'Välj hur avtalet ska signeras.',
       field: entry ? fields[entry[0] as keyof typeof fields] : 'signing_method'}
   }
-  const consentError = staffDynamicPriceConsentError(formData, signingChoice, offer.contract_type)
+  const consentError = staffDynamicPriceConsentError(formData, signingChoice, dynamicPriceContractType(offer.contract_type, offer.version_snapshot, offer.commercial_snapshot))
   if (consentError) return consentError
   if (invoiceFeeRefused({ energyDirection: offer.energy_direction, invoiceFeeSek: offer.invoice_fee_sek, components: offerFeeRows(offer), agreedOn: signingChoice.signedDate })) {
     return { status: 'invalid' as const, message: OFFER_INVOICE_FEE_REFUSED_MESSAGE, field: 'contract_offer_id' }

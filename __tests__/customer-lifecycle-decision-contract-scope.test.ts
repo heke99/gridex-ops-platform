@@ -12,6 +12,7 @@ const port = vi.hoisted(() => ({
   assertMeter: vi.fn(),
   audit: vi.fn(),
   usage: vi.fn(),
+  logged: [] as unknown[],
   revalidate: vi.fn(),
 }))
 vi.mock('next/cache', () => ({ revalidatePath: port.revalidate }))
@@ -29,7 +30,7 @@ vi.mock('@/lib/operations/db', () => ({}))
 vi.mock('@/lib/cis/db', () => ({}))
 vi.mock('@/lib/audit/actionLogger', () => ({ logUsageEvent: port.usage }))
 vi.mock('@/lib/customers/customerOperationEvents', () => ({}))
-vi.mock('@/lib/customer-cases/db', () => ({ createCustomerCase: port.createCase }))
+vi.mock('@/lib/customer-cases/db', () => ({ createCustomerCase: port.createCase, CUSTOMER_CASE_IN_PROGRESS_MESSAGE: 'pågår' }))
 vi.mock('@/app/admin/customers/[id]/actions.part-1', () => ({
   formValue: (form: FormData, key: string) => form.get(key),
   normalizeDateOrNull: (value: string | null) => value,
@@ -82,6 +83,7 @@ function mockDecisionDatabase(switches: Row[], selectedAgreement: Row = agreemen
       // NY.68: spärren för nya affärer är av i de här proven.
       if (url.pathname.endsWith('/rpc/gridex_new_business_wait_v1')) return Response.json({ hold: null, waiting: null })
       const table = url.pathname.split('/').at(-1)
+      if (table === 'audit_logs') return Response.json(port.logged)
       expect(['customer_contracts', 'supplier_switch_requests']).toContain(table)
       const rows = table === 'customer_contracts' ? [selectedAgreement] : switches
       if (table === 'supplier_switch_requests') port.switchRead(url)
@@ -106,12 +108,36 @@ function form(scopeTarget = `contract:${contractA}`, decisionType = 'cancelled')
 
 beforeEach(() => {
   vi.resetAllMocks()
+  port.logged = []
   port.authorize.mockResolvedValue({ userId: actor, permissions: ['masterdata.write', 'contracts.read'] })
   port.assertContract.mockResolvedValue(agreement)
   port.createCase.mockResolvedValue({ id: id(20) })
 })
 
 describe('registering a customer lifecycle decision', () => {
+  it('PROD-153: samma beslut får samma nyckel och loggas en gång, ett annat beslut får en egen', async () => {
+    mockDecisionDatabase([ownSwitch])
+    await registerCustomerLifecycleDecisionAction(form())
+    expect(port.audit).toHaveBeenCalledOnce()
+    port.logged = [{ id: id(30) }]
+    await registerCustomerLifecycleDecisionAction(form())
+    expect(port.audit).toHaveBeenCalledOnce()
+    expect(port.usage).toHaveBeenCalledOnce()
+    await registerCustomerLifecycleDecisionAction(form(`contract:${contractA}`, 'rejected'))
+    const [first, second, other] = port.createCase.mock.calls.map(([input]) => input.operationKey)
+    expect(first).toMatch(/^[0-9a-f]{64}$/)
+    expect(second).toBe(first)
+    expect(other).not.toBe(first)
+  })
+  it('PROD-153: ett beslut som redan sparas visas på kundkortet, andra fel går vidare', async () => {
+    mockDecisionDatabase([ownSwitch])
+    port.createCase.mockRejectedValueOnce(new Error('pågår'))
+    await expect(registerCustomerLifecycleDecisionAction(form())).rejects.toMatchObject({ digest: expect.stringContaining('decision=in-progress') })
+    port.createCase.mockRejectedValueOnce(new Error('avbrott'))
+    await expect(registerCustomerLifecycleDecisionAction(form())).rejects.toThrow('avbrott')
+    expect(port.decision).not.toHaveBeenCalled()
+  })
+
   it.each(['current', 'legacy', 'both'] as const)('uses the latest compatible switch for the selected contract (%s link)', async link => {
     const matching = { ...ownSwitch, contract_id: link === 'legacy' ? null : contractA,
       customer_contract_id: link === 'current' ? null : contractA }

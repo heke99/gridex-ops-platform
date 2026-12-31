@@ -11,6 +11,7 @@ import { runZ01ResponseSlaWatchdog } from '@/lib/ediel/operations/z01ResponseSla
 import { expireOverduePowersOfAttorney } from '@/lib/operations/powerOfAttorneyExpiry'
 import { processReadySupplierSwitchActivations } from '@/lib/operations/supplierSwitchActivationSweep'
 import { reconcileCustomerApplicationContinuationJobs } from '@/lib/website/customerApplicationReconciliation'
+import { reconcileAssignedSupplyDeliveries } from '@/lib/customer-notifications/assignedSupplyDelivery'
 import { processPendingContractConfirmations } from '@/lib/customer-contracts/onlineSigning'
 import { reconcileLegacyFacilityRequestLinks } from '@/lib/website/legacyFacilityRequestReconciliation'
 import { processPendingExactAddressResolutions } from '@/lib/energy/pendingExactAddressResolution'
@@ -140,6 +141,8 @@ async function run(request: NextRequest) {
     workerId: `customer-operations-cron:${new Date().toISOString()}`,
     limit: requestedLimit,
   }))
+  // Information till kunder med anvisat avtal: stängs när mejlet har skickats, öppnas igen annars (FL-03, PROD-03).
+  const assignedSupplyDeliveries = await step('assignedSupplyDeliveries', () => reconcileAssignedSupplyDeliveries())
   // PRODAT Z01 has two independent 30-minute watches from the actual
   // message_sent_at: technical CONTRL and business Z02/negative APERAK.
   // The watchdog only escalates; it never creates or resends a Z01.
@@ -236,6 +239,7 @@ async function run(request: NextRequest) {
     waitingNewBusiness,
     contractConfirmations,
     customerOperations,
+    assignedSupplyDeliveries,
     z01ResponseSla,
     inboundAckSla,
     permissionMarketDeadlines,
