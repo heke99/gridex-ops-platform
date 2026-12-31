@@ -1100,6 +1100,7 @@
     "20270120679296_internal_offer_signature_lock.sql": "2a5f7581fcfba55c467d5066f6ca1262fc174f258aaffc5c9d0b3b6aa688b206",
     "20270120679297_hold_signed_contract_mail_revision.sql": "ce904d98e968b2a3232ba766b944a67bc754ed10e76ee2b5f992aa70780678b9",
     "20270120679298_contract_mail_complaint_guard.sql": "b3fadc2999dac83a057b2d2ae7fdbd72b4d8d380a6f72944e194a66f0a64fd3b",
-    "20270120679299_withdrawal_stops_switch.sql": "a4eac2017359ddb5092a8383c3935b84dc8452afdda2a3f4c4aa3fd698018f5e"
+    "20270120679299_withdrawal_stops_switch.sql": "a4eac2017359ddb5092a8383c3935b84dc8452afdda2a3f4c4aa3fd698018f5e",
+    "20270120679800_registry_recipient_receipt.sql": "175597c892a2bc46b14fb7af56d5ae7350fd3b32c479b65181737b9c4244d3ac"
   }
 }
