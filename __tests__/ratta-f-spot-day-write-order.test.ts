@@ -94,3 +94,14 @@ it('en låst månad behåller sina priser vid omläsning, men en annan låst må
   expect(await load(60, 0.9)).toMatchObject({ imported: 0, status: 'completed' })
   expect({ days: store.days, intervals: store.intervals }).toEqual(before)
 })
+
+it('en månad som låses medan priserna hämtas behåller sina priser och sitt dygnskvitto', async () => {
+  await load(15, 0.5)
+  const before = structuredClone({ days: store.days, intervals: store.intervals })
+  const result = await importSpotPricesForDayArea({ calendarDate: DAY, priceArea: 'SE3', force: true, fetchImpl: (async () => {
+    store.months = [{ source: 'elprisetjustnu', price_area: 'SE3', billing_month: '2026-12', status: 'locked' }]
+    return new Response(JSON.stringify(rows(15, 0.9)), { headers: { 'content-type': 'application/json' } })
+  }) as typeof fetch })
+  expect(result).toMatchObject({ imported: 0, status: 'completed' })
+  expect({ days: store.days, intervals: store.intervals }).toEqual(before)
+})

@@ -290,6 +290,16 @@ export async function importSpotPricesForDayArea(input: {
     const changed = intervals.length > 0
       ? await changedIntervals(intervals, input.priceArea, coverage.periodStart, coverage.periodEnd) : []
 
+    // Månaden kan ha låsts medan priserna hämtades. Då får inget i dygnet ändras.
+    if (await spotMonthLocked(input.priceArea, input.calendarDate)) {
+      await completeSpotImportJob({
+        jobId: job.id,
+        checksum: String(existing?.source_checksum ?? ''),
+        resultSummary: { skipped: true, reason: 'locked_month_immutable' },
+      })
+      return { imported: 0, status: 'completed' }
+    }
+
     // Nya priser skrivs före dygnets kvitto. Kvittot tas därför bort först, så att ett avbrott mellan skrivningarna
     // lämnar dygnet ofullständigt och omläses, i stället för verifierat med ett gammalt snitt.
     if ((existing?.status === 'verified' || existing?.status === 'complete') && existing.source_checksum !== sourceChecksum) {
