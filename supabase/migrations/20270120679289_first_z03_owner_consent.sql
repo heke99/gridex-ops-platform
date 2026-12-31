@@ -235,6 +235,23 @@ begin
   return true;
 end $$;
 
+-- Nätägaren nekade första anmälan. En superadmin kan då uttryckligen godkänna en ny anmälan för samma
+-- avtal: en ny anmälan per nekat svar, aldrig automatiskt. Raden sparas för gott som bevis på beslutet.
+create table gridex_first_z03.resends(
+  rejected_message_id uuid primary key,
+  company_id uuid not null,
+  binding_id uuid not null references gridex_first_z03.decisions(binding_id),
+  contract_id uuid not null,
+  switch_id uuid not null,
+  actor_user_id uuid not null,
+  source_hash bytea not null,
+  confirmed_at timestamptz not null default clock_timestamp(),
+  message_id uuid unique
+);
+alter table gridex_first_z03.resends enable row level security;
+alter table gridex_first_z03.resends force row level security;
+revoke all on table gridex_first_z03.resends from public,anon,authenticated,service_role;
+
 -- A live contract outside the selected pair is blocked until an actual transport success.
 create function gridex_first_z03.allows_v1(r public.customer_contracts, mid uuid)
 returns boolean language sql security definer set search_path=pg_catalog as $$
@@ -249,6 +266,10 @@ returns boolean language sql security definer set search_path=pg_catalog as $$
         and (r.signed_at is null or r.signed_at>=d.decided_at)
         and (k.message_id is null or mid is null or k.message_id=mid)
         and d.source_hash=gridex_first_z03.source_v1(r,b.binding_id))
+      or (ok.binding_id is not null and d.contract_id=r.id and d.customer_id=r.customer_id and exists (
+        select from gridex_first_z03.resends x where x.binding_id=d.binding_id and x.company_id=r.company_id and x.contract_id=r.id
+          and (x.message_id is null or x.message_id=mid) and x.rejected_message_id is distinct from mid
+          and x.source_hash=gridex_first_z03.source_v1(r,b.binding_id)))
     )
   )
 $$;
@@ -262,6 +283,8 @@ language sql security definer set search_path=pg_catalog as $$
     where p.approved and p.enabled and ct.status in ('signed','active')
       and ct.signed_at>=p.enabled_since and ct.signed_at<=clock_timestamp()
       and gridex_first_z03.allows_v1(ct,null)
+      -- Ett nekat avtal skickas aldrig om av automatiken.
+      and not exists(select from gridex_first_z03.resends x where x.company_id=p_company_id and x.contract_id=ct.id)
  )
 $$;
 
@@ -289,7 +312,7 @@ begin
  where i.company_id=p_company_id and i.id=p_intent_id and i.supplier_switch_request_id=p_switch_id
   and coalesce(w.customer_contract_id,w.contract_id)=ct.id and (w.customer_contract_id is null or w.contract_id is null or w.contract_id=w.customer_contract_id)
   and i.environment='production' and i.direction='outbound' and i.message_family='PRODAT' and i.message_code='Z03'
-  and not w.lifecycle_blocked
+  and not w.lifecycle_blocked and w.status not in ('cancelled_before_start','cancellation_requested','cancellation_sent')
   and i.business_process='supplier_switch' and i.customer_id=ct.customer_id and i.customer_site_id=w.site_id
   and i.validation_status='validated' and i.created_by=p_actor_user_id and i.created_at>=
     (select d.decided_at from gridex_first_z03.decisions d where d.binding_id=pref.binding_id)
@@ -396,7 +419,9 @@ returns public.customer_contracts language sql security definer set search_path=
   where m.company_id=c and m.id=mid and m.direction='outbound' and m.environment='production'
     and m.message_family='PRODAT' and m.message_code='Z03'
     and (w.customer_contract_id is null or w.contract_id is null or w.customer_contract_id=w.contract_id)
-    and not w.lifecycle_blocked and m.customer_id=r.customer_id and m.site_id=w.site_id and m.metering_point_id=w.metering_point_id
+    -- Ett byte som väntar på återtag är stoppat även när lifecycle_blocked är falskt.
+    and not w.lifecycle_blocked and w.status not in ('cancelled_before_start','cancellation_requested','cancellation_sent')
+    and m.customer_id=r.customer_id and m.site_id=w.site_id and m.metering_point_id=w.metering_point_id
     and (r.site_id is null or r.site_id=w.site_id) and (r.customer_site_id is null or r.customer_site_id=w.site_id)
     and (r.metering_point_id is null or r.metering_point_id=w.metering_point_id)
     and not exists (
@@ -429,6 +454,72 @@ begin
   return r.id is not null and r.company_id=p_company_id and r.signed_at is not null
      and gridex_first_z03.allows_v1(r,p_message_id)
      and (p_message_id is null or gridex_first_z03.origin_current_v1(p_company_id,r.id,p_message_id));
+end $$;
+
+-- 'free': inget extra beslut behövs. 'confirm': en superadmin måste godkänna. 'confirmed': godkänt och inte använt.
+create function gridex_first_z03.resend_state_v1(c uuid,sw uuid) returns text
+language sql security definer set search_path=pg_catalog as $$
+ select case when d.binding_id is null then 'free'
+   when exists(select from gridex_first_z03.resends x where x.rejected_message_id=w.outbound_z03_message_id and x.message_id is null
+     and x.source_hash=gridex_first_z03.source_v1(r,d.binding_id)) then 'confirmed'
+   when exists(select from gridex_first_z03.resends x where x.rejected_message_id=w.outbound_z03_message_id and x.message_id is not null) then 'used'
+   else 'confirm' end
+ from public.supplier_switch_requests w
+ join public.customer_contracts r on r.company_id=c and r.customer_id=w.customer_id and r.id=coalesce(w.customer_contract_id,w.contract_id)
+ left join gridex_first_z03.current_owner_v1(c) b on true
+ left join gridex_first_z03.decisions d on d.binding_id=b.binding_id and d.contract_id=r.id
+   and exists(select from gridex_first_z03.receipts k where k.binding_id=d.binding_id)
+ where w.company_id=c and w.id=sw
+$$;
+
+create function public.gridex_first_z03_resend_state_v1(p_company_id uuid,p_switch_id uuid) returns text
+language plpgsql security definer set search_path=pg_catalog as $$
+declare actor uuid:=auth.uid();
+begin
+ if actor is null or auth.role() is distinct from 'authenticated' or public.gridex_is_current_session_allowed() is not true
+   or (gridex_ediel_readiness.actor_is_super_admin_v1(actor) is not true
+     and public.gridex_actor_has_company_permission(actor,p_company_id,'switching.read') is not true) then
+   raise exception 'first_z03_access_denied' using errcode='42501';
+ end if;
+ return gridex_first_z03.resend_state_v1(p_company_id,p_switch_id);
+end $$;
+
+create function public.gridex_confirm_first_z03_resend_v1(p_company_id uuid,p_switch_id uuid,p_confirm boolean) returns boolean
+language plpgsql security definer set search_path=pg_catalog as $$
+declare actor uuid:=auth.uid(); w public.supplier_switch_requests; r public.customer_contracts; b uuid; fingerprint bytea;
+begin
+ if p_confirm is not true or actor is null or auth.role() is distinct from 'authenticated'
+   or public.gridex_is_current_session_allowed() is not true
+   or gridex_ediel_readiness.actor_is_super_admin_v1(actor) is not true then
+   raise exception 'first_z03_resend_confirmation_required' using errcode='42501';
+ end if;
+ select o.binding_id into b from gridex_first_z03.current_owner_v1(p_company_id) o where o.approved;
+ perform 1 from gridex_first_z03.owner_bindings x where x.id=b and x.revoked_at is null for update;
+ if not found then raise exception 'first_z03_resend_not_available' using errcode='23514'; end if;
+ select * into w from public.supplier_switch_requests x where x.company_id=p_company_id and x.id=p_switch_id for share;
+ select * into r from public.customer_contracts x where x.company_id=p_company_id and x.customer_id=w.customer_id
+   and x.id=coalesce(w.customer_contract_id,w.contract_id) and x.status in ('signed','active') and x.signed_at is not null for share;
+ -- Bara ett byte som nätägaren har nekat, för det först godkända avtalet, och som inte är stoppat.
+ if w.id is null or r.id is null or w.status<>'rejected' or w.lifecycle_blocked or w.paused_at is not null
+   or not exists(select from public.ediel_messages m where m.company_id=p_company_id and m.id=w.outbound_z03_message_id
+     and m.switch_request_id=w.id and m.environment='production' and m.direction='outbound' and m.message_family='PRODAT'
+     and m.message_code='Z03' and 'rejected' in (m.aperak_status,m.contrl_status))
+   or gridex_first_z03.resend_state_v1(p_company_id,p_switch_id)<>'confirm' then
+   raise exception 'first_z03_resend_not_available' using errcode='23514';
+ end if;
+ fingerprint:=gridex_first_z03.source_v1(r,b);
+ if fingerprint is null then raise exception 'first_z03_resend_not_available' using errcode='23514'; end if;
+ -- Rättas kundens uppgifter efter godkännandet måste de rättade uppgifterna godkännas. Svaret används ändå bara en gång.
+ insert into gridex_first_z03.resends(rejected_message_id,company_id,binding_id,contract_id,switch_id,actor_user_id,source_hash)
+   values(w.outbound_z03_message_id,p_company_id,b,r.id,w.id,actor,fingerprint)
+   on conflict(rejected_message_id) do update set source_hash=excluded.source_hash,actor_user_id=excluded.actor_user_id,
+     confirmed_at=clock_timestamp() where resends.message_id is null;
+ if not found then raise exception 'first_z03_resend_not_available' using errcode='23514'; end if;
+ insert into public.audit_logs(actor_type,actor_user_id,company_id,entity_type,entity_id,action,new_values,metadata)
+   values('user',actor,p_company_id,'supplier_switch_request',w.id::text,'first_switch_resend_confirmed',
+     jsonb_build_object('contractId',r.id,'customerId',r.customer_id,'rejectedMessageId',w.outbound_z03_message_id),
+     jsonb_build_object('label','Godkände en ny anmälan för bolagets första kund efter nätägarens nej'));
+ return true;
 end $$;
 
 -- Claim in the queue transaction, verify again on actual transport entry. The primary key
@@ -483,6 +574,15 @@ begin
     insert into gridex_first_z03.first_messages(binding_id,message_id) values(b,mid) on conflict(binding_id) do nothing;
     if not exists(select from gridex_first_z03.first_messages k where k.binding_id=b and k.message_id=mid)
       then raise exception 'first_z03_message_already_reserved'; end if;
+  elsif exists(select from gridex_first_z03.origins o join gridex_first_z03.decisions d on d.binding_id=o.binding_id and d.contract_id=o.contract_id
+      where o.company_id=new.company_id and o.message_id=mid) then
+    -- Ett godkännande räcker till ett meddelande. Den som kommer först tar det.
+    if not exists(select from gridex_first_z03.resends x where x.company_id=new.company_id and x.message_id=mid) then
+      update gridex_first_z03.resends x set message_id=mid from gridex_first_z03.origins o
+        where o.company_id=new.company_id and o.message_id=mid and x.company_id=o.company_id and x.binding_id=o.binding_id
+          and x.contract_id=o.contract_id and x.message_id is null and x.rejected_message_id<>mid;
+      if not found then raise exception 'first_z03_message_already_reserved'; end if;
+    end if;
   end if;
   return new;
 end $$;
@@ -542,3 +642,7 @@ grant execute on function public.gridex_z03_automation_enabled_v1(uuid) to servi
 grant execute on function public.gridex_z03_automation_contract_v1(uuid,uuid) to service_role;
 grant execute on function public.gridex_set_z03_automation_v1(uuid,uuid,uuid,boolean) to authenticated;
 grant execute on function public.gridex_register_z03_origin_v1(uuid,uuid,uuid,uuid,uuid,boolean) to authenticated,service_role;
+revoke all on function public.gridex_first_z03_resend_state_v1(uuid,uuid) from public,anon,authenticated,service_role;
+revoke all on function public.gridex_confirm_first_z03_resend_v1(uuid,uuid,boolean) from public,anon,authenticated,service_role;
+grant execute on function public.gridex_first_z03_resend_state_v1(uuid,uuid) to authenticated;
+grant execute on function public.gridex_confirm_first_z03_resend_v1(uuid,uuid,boolean) to authenticated;

@@ -138,6 +138,15 @@ export function lifecycleDecisionTypeForCase(caseType: string | null | undefined
   return null
 }
 
+/** Ett ångerärende utan avtal sparar plats från kundens senaste byte. Omfattningen är den som handläggaren valde. */
+function withdrawalScope(caseRow: CustomerCaseRow) {
+  if (caseRow.case_type !== 'withdrawal' || caseRow.customer_contract_id) return null
+  const { scopeType, scopeId } = (caseRow.metadata ?? {}) as Record<string, unknown>
+  const id = exactScopeId(typeof scopeId === 'string' ? scopeId : null)
+  if ((scopeType === 'site' || scopeType === 'metering_point') && id) return { type: scopeType, id } as const
+  return { type: 'customer', id: null } as const
+}
+
 export async function createLifecycleDecisionFromCase(
   supabase: SupabaseClient,
   caseRow: CustomerCaseRow,
@@ -148,14 +157,15 @@ export async function createLifecycleDecisionFromCase(
 
   // Kundens ånger gäller bara det berörda avtalet, även när flera avtal delar mätpunkt.
   const agreementOnly = caseRow.case_type === 'withdrawal' ? caseRow.customer_contract_id : null
-  const scopeType = agreementOnly ? 'contract' : caseRow.metering_point_id
+  const chosen = withdrawalScope(caseRow)
+  const scopeType = chosen ? chosen.type : agreementOnly ? 'contract' : caseRow.metering_point_id
     ? 'metering_point'
     : caseRow.site_id
       ? 'site'
       : caseRow.customer_contract_id
         ? 'contract'
         : 'customer'
-  const scopeId =
+  const scopeId = chosen ? chosen.id :
     agreementOnly ??
     caseRow.metering_point_id ??
     caseRow.site_id ??
@@ -398,9 +408,9 @@ export async function pauseOpenSupplierSwitchesForLifecycleBlock(
     customerCaseId?: string | null
   }
 ): Promise<{ paused: number; requestIds: string[] }> {
-  // Databasen stoppar avtalets osända byten när ångerärendet sparas och öppnar ett ärende om återtag
-  // för sända. Pausas ett sänt byte här går det inte att återta.
-  if (params.block.decisionType === 'withdrawal' && params.block.contractId) return { paused: 0, requestIds: [] }
+  // Databasen stoppar alla berörda osända byten när ångerärendet sparas och öppnar ett ärende om återtag
+  // för varje sänt byte. Ett sänt byte ändras aldrig här, annars går det inte att återta.
+  if (params.block.decisionType === 'withdrawal') return { paused: 0, requestIds: [] }
 
   let query = supabase
     .from('supplier_switch_requests')
@@ -436,8 +446,7 @@ export async function pauseOpenSupplierSwitchesForLifecycleBlock(
       paused_by: params.actorUserId,
       lifecycle_block_source: params.block.source,
       lifecycle_block_id: params.block.id,
-      // Ett sänt byte som kunden har ångrat måste gå att återta.
-      lifecycle_blocked: !(params.block.decisionType === 'withdrawal' && nextStatus === 'cancellation_requested'),
+      lifecycle_blocked: true,
       updated_by: params.actorUserId,
       updated_at: now,
     }
@@ -482,6 +491,7 @@ export async function pauseOpenSupplierSwitchesForLifecycleBlock(
 export function switchLifecycleBlockFromCase(caseRow: CustomerCaseRow): SwitchLifecycleBlock | null {
   const decisionType = lifecycleDecisionTypeForCase(caseRow.case_type)
   if (!decisionType) return null
+  const chosen = withdrawalScope(caseRow)
 
   return {
     source: 'customer_case',
@@ -489,8 +499,8 @@ export function switchLifecycleBlockFromCase(caseRow: CustomerCaseRow): SwitchLi
     companyId: caseRow.company_id,
     customerId: caseRow.customer_id,
     contractId: caseRow.case_type === 'withdrawal' ? caseRow.customer_contract_id : null,
-    siteId: caseRow.site_id,
-    meteringPointId: caseRow.metering_point_id,
+    siteId: chosen ? (chosen.type === 'site' ? chosen.id : null) : caseRow.site_id,
+    meteringPointId: chosen ? (chosen.type === 'metering_point' ? chosen.id : null) : caseRow.metering_point_id,
     decisionType,
     title: caseRow.case_type === 'withdrawal' ? 'Ånger registrerad' : caseRow.case_type === 'onboarding_aborted' || caseRow.case_type === 'supplier_switch_aborted' ? 'Process avbruten' : caseRow.case_type === 'contract_validity_disputed' ? 'Tvist om avtalets giltighet' : 'Kund nekad/blockerad',
     reason: caseRow.reason_category ?? caseRow.description ?? caseRow.title,
