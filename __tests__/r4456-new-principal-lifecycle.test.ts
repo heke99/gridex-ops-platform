@@ -1198,7 +1198,7 @@ it('visar varför handläggaren ännu inte kan förbereda Z03', async () => {
     expect((await request())?.error).toContain('aktivt medlemskap och rätt behörighet')
     stack.signIn(users[2].id, company)
     const missing = await request()
-    expect(missing?.error).toBe('En avvikelse behöver utredas. Kontrollera underlaget innan du försöker igen.')
+    expect(missing?.error).toContain('Kontrollen av avtalet kunde inte slutföras. Inget har skickats.')
     stack.signIn(REGISTRAR, company)
     expect((await summary()).includes('Kontrollera uppgifterna i ärendet innan du gör anmälan.')).toBe(true)
   } finally { storage.mockRestore() }

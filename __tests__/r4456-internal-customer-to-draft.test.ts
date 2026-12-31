@@ -217,8 +217,8 @@ async function monthly(a: Account, path: Path) {
     if (path !== 'ready') {
       expect(result).toMatchObject({
         status: path === 'missing' ? 'completed_with_blockers' : 'completed',
-        // Mätpunkten blir aktiv när leveransen startar (79700). Då stoppar både mätvärdeskontrollen och underlaget.
-        failed: 0, blocked: path === 'missing' ? 2 : 0, prepared: 0, internalDrafts: [],
+        // Både mätvärdeskontrollen och underlaget stoppar samma kund. Kunden räknas en gång.
+        failed: 0, blocked: path === 'missing' ? 1 : 0, prepared: 0, internalDrafts: [],
       })
       expect(await rows(`select 1 from billing_underlays where company_id=$1 and customer_id=$2
         and readiness_status='ready_for_pricing'`, [companyId, a.customer])).toEqual([])
