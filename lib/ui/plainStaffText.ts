@@ -55,6 +55,7 @@ const RULES: readonly Rule[] = [
   [/\b(inget|ett|något) (?:PRODAT |UTILTS )?(?:Z\d{2}[A-Z]{0,2}|E\d{2}|PRODAT|UTILTS)(?![\p{L}\p{N}_-])/giu, '$1 meddelande'],
   [/\bnegativa? (?:APERAK|UTILTS[-_ ]?ERR)\b/gi, 'besked om fel från mottagaren'],
   [/\bden valda rutten\b/gi, 'den valda kopplingen till nätägaren'],
+  [/\bMotstridigt (?:APERAK|CONTRL)\b/g, 'Motstridig kvittens'],
   [/\b(?:PRODAT|EDIFACT)[- ]?(?:meddelande)/gi, 'meddelande'],
   [/\bUTILTS[- ]?meddelandet\b/gi, 'meddelandet med mätvärden'],
   [/\bUTILTS[- ]?meddelanden\b/gi, 'meddelanden med mätvärden'],

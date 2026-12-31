@@ -336,6 +336,13 @@ describe('läge, skäl och nästa steg i vanliga ord', () => {
   ])('nästa steg för %o', async (more, step) => { expect(await show(more)).toContain(`Nästa steg: ${step}`) })
 })
 
+describe('ersatt ärende', () => {
+  it.each([['supplier_switch_requests', 'Ersatt av ett nytt byte'], ['grid_owner_data_requests', 'Ersatt av ett nytt ärende']])('%s', async (source, text) => {
+    io.rpc.mockResolvedValue(answer([row({ source, tab: 'arkiv', status: 'replaced' })], { arkiv: 1 }))
+    expect(await page({ flik: 'arkiv' })).toContain(text)
+  })
+})
+
 describe('mätvärdenas läge på kundkortet', () => {
   const card = async () => renderToStaticMarkup(await CustomerMeteringDays({ companyId: A, customerId: CUSTOMER }))
   const days = (more: Row = {}) => ({ metering_point_id: ID, facility: '735999', month: '2026-11', days: 30, complete_days: 28, kwh: '412.5', month_done: true, ...more })

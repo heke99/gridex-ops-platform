@@ -1,6 +1,9 @@
 -- Fem läsregler prövade bolaget med en funktion för varje rad. Nu prövas bolaget en gång per fråga.
 -- Samma personer ser exakt samma rader: gridex_user_company_ids() ger samma bolag som gridex_can_read_company() godkänner.
 -- Migreringen avbryts om en regel inte har den text som provats, så att en annan ändring aldrig skrivs över.
+BEGIN;
+SET LOCAL lock_timeout='5s';
+
 DO $migration$
 DECLARE
   v_path text := current_setting('search_path');
@@ -46,3 +49,5 @@ ALTER POLICY customer_operation_events_tenant_read ON public.customer_operation_
   USING ((SELECT public.gridex_user_is_platform_admin()) OR (visibility = 'tenant' AND company_id IN (SELECT public.gridex_user_company_ids())));
 ALTER POLICY customer_operation_jobs_tenant_read ON public.customer_operation_jobs
   USING ((SELECT public.gridex_user_is_platform_admin()) OR company_id IN (SELECT public.gridex_user_company_ids()));
+
+COMMIT;
