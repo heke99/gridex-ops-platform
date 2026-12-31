@@ -99,7 +99,7 @@ beforeAll(async () => {
   let installed = Date.parse('2026-11-20T08:00:00Z')
   const clock = vi.spyOn(Date, 'now').mockImplementation(() => ++installed)
   try {
-    await chain.start()
+    await chain.start({ journey: true })
     await installJourneyMigrations(stack.db())
   } finally { clock.mockRestore() }
   await stack.db().exec(`grant usage on schema extensions to anon,authenticated,service_role;
