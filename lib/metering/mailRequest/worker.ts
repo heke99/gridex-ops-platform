@@ -121,14 +121,46 @@ async function stopQueuedMail(row: CaseRow): Promise<number> {
     .eq('request_id', row.information_request_id).in('status', ['queued', 'blocked_tenant_state']).select('id')
   if (error) throw error
   const stopped = ((data ?? []) as unknown as Array<{ id: string }>).map(mail => mail.id)
-  if (stopped.length) {
-    // Mejlet skickas aldrig. Då finns inget kvar för ägaren att godkänna, och uppgiften får inte ligga kvar.
-    const now = new Date().toISOString()
-    const tasks = await tenantUpdate(row.company_id, 'customer_operation_tasks', { status: 'cancelled', resolved_at: now, updated_at: now })
-      .eq('task_type', 'first_mail_approval').in('metadata->>outboxId', stopped).not('status', 'in', '(completed,done,cancelled)')
-    if (tasks.error) throw tasks.error
-  }
+  await closeApprovalTasks(row.company_id, stopped)
   return stopped.length
+}
+
+/** Mejlet skickas aldrig. Då finns inget kvar för ägaren att godkänna, och uppgiften får inte ligga kvar. */
+async function closeApprovalTasks(companyId: string, outboxIds: string[]): Promise<void> {
+  if (!outboxIds.length) return
+  const now = new Date().toISOString()
+  const { error } = await tenantUpdate(companyId, 'customer_operation_tasks', { status: 'cancelled', resolved_at: now, updated_at: now })
+    .eq('task_type', 'first_mail_approval').in('metadata->>outboxId', outboxIds).not('status', 'in', '(completed,done,cancelled)')
+  if (error) throw error
+}
+
+/** Mejlet kan ha stoppats i databasen när värden godkändes, eller i ett svep som avbröts innan uppgiften stängdes. */
+async function closeLeftoverApprovalTasks(companyId: string): Promise<void> {
+  for (let after: string | null = null; ;) {
+    let query = tenantSelect(companyId, 'customer_operation_tasks', 'id,metadata').eq('task_type', 'first_mail_approval').not('status', 'in', '(completed,done,cancelled)')
+    if (after) query = query.gt('id', after)
+    const { data, error } = await query.order('id', { ascending: true }).limit(100)
+    if (error) throw error
+    const tasks = (data ?? []) as unknown as Array<{ id: string; metadata: unknown }>
+    if (!tasks.length) return
+    const outboxIds = tasks.map(task => text(record(task.metadata).outboxId)).filter((id): id is string => id !== null)
+    if (outboxIds.length) {
+      const stopped = await tenantSelect(companyId, 'manual_email_outbox', 'id').in('id', outboxIds).eq('status', 'failed').eq('last_error_code', 'metering_case_stopped')
+      if (stopped.error) throw stopped.error
+      await closeApprovalTasks(companyId, ((stopped.data ?? []) as unknown as Array<{ id: string }>).map(mail => mail.id))
+    }
+    after = tasks[tasks.length - 1].id
+  }
+}
+
+/** Stoppar just det mejl som väntade när läget lästes. Har ägaren hunnit släppa det svarar funktionen nej. */
+async function stopHeldMail(row: CaseRow, outboxId: string): Promise<boolean> {
+  const { data, error } = await tenantUpdate(row.company_id, 'manual_email_outbox', { status: 'failed', last_error_code: 'metering_case_stopped', next_attempt_at: null, updated_at: new Date().toISOString() })
+    .eq('id', outboxId).eq('request_id', row.information_request_id!).eq('status', 'blocked_tenant_state').in('blocked_reason', [...FIRST_MAIL_STOPS]).select('id')
+  if (error) throw error
+  if (data?.length !== 1) return false
+  await closeApprovalTasks(row.company_id, [outboxId])
+  return true
 }
 
 async function closeInformationRequest(row: CaseRow, status: 'completed' | 'cancelled') {
@@ -157,7 +189,7 @@ async function readReplies(row: CaseRow): Promise<CaseRow> {
     tenantDb(row.company_id).unscoped().from('manual_inbound_messages').select(columns).is('company_id', null).eq('correlation_evidence->unverified_candidate->>requestId', row.information_request_id)
       .eq('correlation_evidence->unverified_candidate->>companyId', row.company_id).order('received_at', { ascending: true }).limit(20),
     // Svaret nämner vårt ärende men filen gick inte att para ihop, till exempel för att den gäller en annan anläggning. Innehållet läses aldrig här.
-    tenantDb(row.company_id).unscoped().from('manual_inbound_messages').select(columns).is('company_id', null).eq('mailbox_company_id', row.company_id)
+    tenantDb(row.company_id).unscoped().from('manual_inbound_messages').select('id,company_id,received_at').is('company_id', null).eq('mailbox_company_id', row.company_id)
       .contains('correlation_evidence', { header_request_ids: [row.information_request_id] }).order('received_at', { ascending: true }).limit(20),
     tenantSelect(row.company_id, 'metering_request_case_events', 'source_key').eq('case_id', row.id),
   ])
@@ -299,8 +331,10 @@ async function dispatch(input: CaseRow, kind: 'request' | 'supplement' | 'remind
     let ready = tenantUpdate(row.company_id, 'grid_owner_information_requests', { status: 'manual_email_queued', dispatch_status: 'queued', last_error_code: null, last_error_message: null, dispatch_error_code: null, dispatch_error_message: null,
       recipient_email: contact.email, recipient_contact_channel_id: contact.contactChannelId, updated_at: now, ...(kind === 'supplement' ? { completed_at: null } : {}) }).eq('id', row.information_request_id!)
     if (kind === 'request') ready = ready.is('sent_at', null)
-    const saved = await ready
+    const saved = await ready.select('id')
     if (saved.error) throw saved.error
+    // Begäran har redan gått. Då får inget nytt mejl läggas i kön. Nästa svep läser läget på nytt.
+    if (saved.data?.length !== 1) return row
   }
   const queued = await tenantInsert(row.company_id, 'manual_email_outbox', { company_id: row.company_id, request_id: row.information_request_id, to_email: to, actual_recipient_email: to, from_email: mailbox.fromEmail, reply_to: replyTo,
     subject: mail.subject, body_text: mail.bodyText, body_html: mail.bodyHtml, attachments: [], status: 'queued', provider: 'resend', idempotency_key: key, provider_idempotency_key: key, external_delivery: true, next_attempt_at: now, queued_at: now,
@@ -368,7 +402,9 @@ export async function advanceCase(input: CaseRow, now = new Date()): Promise<Cas
     if (last.status !== 'sending' && !await meteringMailSendingEnabled(row.company_id)) { await stopQueuedMail(row); return wait(row, 'utskick_avstangt') }
     if (last.status === 'blocked_tenant_state') {
       // Ja:et gäller ett bestämt mejl. Mejl som låg i kön innan det skickades släpps inte, så de görs om.
-      if (FIRST_MAIL_STOPS.has(String(last.blocked_reason)) && await firstMailSentAfter(row, String(last.created_at))) { await stopQueuedMail(row); return dispatch(row, next, `${base}:${requests.length}`) }
+      if (FIRST_MAIL_STOPS.has(String(last.blocked_reason)) && await firstMailSentAfter(row, String(last.created_at))) {
+        return await stopHeldMail(row, String(last.id)) ? dispatch(row, next, `${base}:${requests.length}`) : row
+      }
       return wait(row, last.blocked_reason === FIRST_MAIL_HOLD ? 'forsta_mejlet' : 'utskick_pausat')
     }
     return updateCase(row, { status: 'pagar', action_code: null, action_text: null })
@@ -441,6 +477,11 @@ export async function runMeteringMailSweep(input: { limit?: number; now?: Date }
     const checked = await tenantUpdate(company_id, 'metering_request_cases', { checked_at: new Date().toISOString() }).eq('id', id)
     if (checked.error) result.errors.push(`ärende ${id}: ${checked.error.message}`)
   }
+  try {
+    for (const { company_id } of await meteringMailRpc<Array<{ company_id: string }>>('gridex_metering_mail_case_companies_v1', {})) {
+      try { await closeLeftoverApprovalTasks(company_id) } catch (error) { result.errors.push(`uppgifter för stoppade mejl ${company_id}: ${error instanceof Error ? error.message : 'okänt fel'}`) }
+    }
+  } catch (error) { result.errors.push(`uppgifter för stoppade mejl: ${error instanceof Error ? error.message : 'okänt fel'}`) }
   try { await meteringMailRpc<number>('gridex_metering_mail_close_rejected_files_v1', {}) } catch (error) { result.errors.push(`avvisade filer: ${error instanceof Error ? error.message : 'okänt fel'}`) }
   if (result.errors.length) console.error('[metering-cases] sweep had failures', { count: result.errors.length, first: result.errors.slice(0, 5) })
   return result

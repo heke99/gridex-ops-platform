@@ -381,5 +381,61 @@ it.each(['inget', 'första', 'andra', 'fel kund'] as const)('fakturafil: kundbyt
   io.rows.normalized_metering_values_readable_v1 = [...first, ...second]
   expect((await deliveryMeteringPeriods('our', '2026-11', [point])).get('meter')).toHaveLength(2)
   const result = await runMeteringMarketDataAutopilot(exported)
-  expect(result).toMatchObject({ checked: 1, complete: fault === 'inget' ? 1 : 0, review: fault === 'första' || fault === 'andra' ? 1 : 0, stopped: fault === 'fel kund' ? 1 : 0 })
+  expect(result).toMatchObject({ checked: 2, complete: fault === 'inget' ? 2 : 1, review: fault === 'första' || fault === 'andra' ? 1 : 0, stopped: fault === 'fel kund' ? 1 : 0 })
+  // Bara kunden vars period har felet får beslutet och uppgiften.
+  const affected = fault === 'inget' ? [] : [fault === 'andra' ? 'buyer' : 'before']
+  expect(result.decisions.filter(row => row.decision !== 'AUTO').map(row => row.customerId)).toEqual(affected)
+  expect(io.task.mock.calls.map(([task]) => task.customerId)).toEqual(fault === 'fel kund' ? [] : affected)
+})
+
+const swap = (missing: { before?: boolean; buyer?: boolean }, resolution = 'monthly') => {
+  io.periods.mockResolvedValue([{ ...ended, id: 'first', customer_id: 'before', contract_id: 'earlier' }, { ...period, market_start_at: END }])
+  io.rows.customer_contracts = [{ ...contract, starts_at: '2026-11-20' }, { ...contract, id: 'earlier', customer_id: 'before', status: 'terminated', contract_price_snapshot_id: 'older' }]
+  io.rows.contract_price_snapshots = [snapshot, { ...snapshot, id: 'older', customer_id: 'before', contract_id: 'earlier', snapshot_json: { interval_resolution: resolution } }]
+  io.rows.normalized_metering_values_readable_v1 = [
+    ...hoursBetween(MONTH[0], END).map(row => ({ ...row, id: 'a' + row.id, customer_id: 'before' })).slice(missing.before ? 1 : 0),
+    ...hoursBetween(END, MONTH[1]).map(row => ({ ...row, id: 'b' + row.id })).slice(missing.buyer ? 1 : 0)]
+}
+
+it('fakturafil: vid kundbyte begärs inget i den nya kundens namn när bara den utflyttades värden saknas', async () => {
+  swap({ before: true })
+  const result = await runMeteringMarketDataAutopilot(exported)
+  expect(result.decisions.map(row => [row.customerId, row.decision])).toEqual([['buyer', 'AUTO'], ['before', 'REVIEW']])
+  for (const send of [io.route, io.document, io.request, io.prepare]) expect(send).not.toHaveBeenCalled()
+  // Anläggningen hör nu till den nya kunden och följer inte med till den utflyttades uppgift.
+  expect(io.task).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ companyId: 'our', customerId: 'before', customerSiteId: null, meteringPointId: 'meter',
+    taskType: 'contact_grid_owner', requirePersisted: true, description: expect.stringContaining('Begär mätvärden för 2026-11') }))
+})
+
+it('fakturafil: båda kunderna får beslut vid kundbyte men bara en begäran skapas', async () => {
+  swap({ before: true, buyer: true })
+  io.request.mockImplementation(async input => ({ id: 'request', automation_origin: input.automationOrigin, automation_key: input.automationKey,
+    authorization_document_id: input.authorizationDocumentId, request_payload: input.requestPayload }))
+  const result = await runMeteringMarketDataAutopilot(exported)
+  expect(result).toMatchObject({ requested: 1, review: 1, complete: 0 })
+  expect(result.decisions.map(row => [row.customerId, row.decision, row.dataRequestId])).toEqual([['buyer', 'RETRY', 'request'], ['before', 'REVIEW', 'request']])
+  expect(io.request).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ customerId: 'buyer' }))
+  expect(io.prepare).toHaveBeenCalledOnce()
+  expect(io.task).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ customerId: 'before', description: expect.stringContaining('Begär inte värdena igen') }))
+})
+
+it('fakturafil: den utflyttades eget avtal avgör upplösningen för den perioden', async () => {
+  io.enabled.mockResolvedValue(false)
+  swap({}, 'quarter_hour')
+  expect((await runMeteringMarketDataAutopilot(exported)).decisions).toMatchObject([
+    { customerId: 'buyer', decision: 'AUTO', issueCodes: [] }, { customerId: 'before', decision: 'REVIEW', issueCodes: ['metering_resolution_insufficient'] }])
+  // Kan avtalet inte läsas lånas aldrig den nya kundens lägre krav.
+  io.rows.customer_contracts = io.rows.customer_contracts.filter(row => row.id !== 'earlier')
+  expect((await runMeteringMarketDataAutopilot(exported)).decisions[1]).toMatchObject({ customerId: 'before', decision: 'REVIEW' })
+})
+
+it('fakturafil: ett läsfel för den ena kunden hindrar inte den andra', async () => {
+  io.enabled.mockResolvedValue(false)
+  swap({ before: true, buyer: true })
+  io.task.mockRejectedValueOnce(new Error('avbrott'))
+  const result = await runMeteringMarketDataAutopilot(exported)
+  expect(result.failedCustomerIds).toEqual(['buyer'])
+  // Den nya kundens uppgift säger redan att värdena ska begäras. Den andra ska inte leda till en begäran till.
+  expect(io.task).toHaveBeenLastCalledWith(expect.objectContaining({ customerId: 'before', description: expect.stringContaining('Begär inte värdena igen') }))
+  expect(result.decisions.map(row => row.customerId)).toEqual(['buyer', 'before'])
 })

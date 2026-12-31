@@ -6,7 +6,7 @@ import { ensureAndPrepareUtiltsFromDataRequest } from '@/lib/cis/edielAutomation
 import { findBestCommunicationRoute } from '@/lib/cis/db-routes'
 import { createCustomerDataTask } from '@/lib/customers/dataTasks'
 import { evaluateMeteringCompletenessForMonth } from '@/lib/metering/validation'
-import { loadMeteringResolutionRequirements } from '@/lib/metering/contractMeteringResolution'
+import { evaluateMeteringResolutionRequirement, loadMeteringResolutionRequirements } from '@/lib/metering/contractMeteringResolution'
 import { stockholmMonthBounds } from '@/lib/time/stockholm'
 import { e73RequestAllowed } from '@/lib/metering/e73Timing'
 import { automaticMeteringRequestsEnabled, meteringRequestEnvironment } from '@/lib/metering/requestSettings'
@@ -117,17 +117,28 @@ export async function runMeteringMarketDataAutopilot(input: {
     return route
   }
 
-  const checkPoint = async (point: MeteringPointRow) => {
-    const customerId = text(point.customer_id)
+  // Vid kundbyte prövas varje kunds leverans för sig. Den nuvarande kunden prövas först, eftersom bara den kan begära värden.
+  const customersOf = (point: MeteringPointRow): (string | null)[] => {
+    const current = text(point.customer_id)
+    const customers = [...new Set(deliveries?.get(point.id)?.map(delivery => delivery.customerId) ?? [current])]
+    return customers.sort((a, b) => Number(b === current) - Number(a === current))
+  }
+  // Mätpunkter där den nuvarande kunden redan har en begäran, eller en uppgift om att göra den.
+  const requestByPoint = new Map<string, string | null>()
+
+  const checkPoint = async (point: MeteringPointRow, customerId: string | null) => {
+    const former = customerId !== text(point.customer_id)
     const siteId = text(point.customer_site_id) ?? text(point.site_id)
     const gridOwnerId = text(point.grid_owner_id)
+    // Anläggningen hör till den nuvarande kunden och får inte stå på en tidigare kunds uppgift.
+    const taskSiteId = former ? null : siteId
 
     if (!customerId || !siteId || !gridOwnerId) {
       if (customerId) {
         await createCustomerDataTask({
           companyId: input.companyId,
           customerId,
-          customerSiteId: siteId,
+          customerSiteId: taskSiteId,
           meteringPointId: point.id,
           taskType: gridOwnerId ? 'missing_metering_point' : 'missing_grid_owner',
           priority: 'high',
@@ -150,15 +161,17 @@ export async function runMeteringMarketDataAutopilot(input: {
       decisions.push({ meteringPointId: point.id, customerId, decision: 'STOP', issueCodes: ['unsafe_metering_scope'] })
       return
     }
-    const periods = window ? [{ ...window, customerId }] : deliveries?.get(point.id)
-    const requirement = periods?.find(period => period.customerId === customerId)?.requirement
-      ?? periods?.find(period => period.requirement)?.requirement ?? requirements.get(point.id)
+    const periods = window ? [{ ...window, customerId }] : deliveries?.get(point.id)?.filter(period => period.customerId === customerId)
+    // En tidigare kunds krav får aldrig läsas ur den nya kundens avtal. Är avtalet okänt gäller den finaste upplösning mätaren ger.
+    const fallback = former ? evaluateMeteringResolutionRequirement({ meteringPointId: point.id, readingFrequency: point.reading_frequency, contract: null })
+      : requirements.get(point.id)
+    const requirement = periods?.find(period => period.requirement)?.requirement ?? fallback
     const productionPoint = (point.product_direction ?? point.measurement_type) === 'production'
     const completeness = await evaluateMeteringCompletenessForMonth({
       companyId: input.companyId,
       billingMonth: input.billingMonth,
       meteringPoints: (periods ?? [{ customerId, expectedPeriod: undefined, requirement: undefined }]).map(period => {
-        const needed = period.requirement ?? requirements.get(point.id)
+        const needed = period.requirement ?? fallback
         return {
           meteringPointId: point.id,
           expectedCustomerId: period.customerId,
@@ -210,7 +223,7 @@ export async function runMeteringMarketDataAutopilot(input: {
       await createCustomerDataTask({
         companyId: input.companyId,
         customerId,
-        customerSiteId: siteId,
+        customerSiteId: taskSiteId,
         meteringPointId: point.id,
         taskType: 'contact_grid_owner',
         priority: 'high',
@@ -226,6 +239,21 @@ export async function runMeteringMarketDataAutopilot(input: {
       return
     }
 
+    if (missing && former) {
+      // Nätägaren får högst en begäran för mätpunkten och månaden, och aldrig i den nya kundens namn för den tidigare kundens värden.
+      const dataRequestId = requestByPoint.get(point.id) ?? null
+      const asked = requestByPoint.has(point.id) || await hasOpenMeteringCase(input.companyId, point.id, bounds)
+      await createCustomerDataTask({
+        companyId: input.companyId, customerId, customerSiteId: null, meteringPointId: point.id, actorUserId: input.actorUserId,
+        taskType: 'contact_grid_owner', matchDescription: true, requirePersisted: true, priority: 'high',
+        description: asked
+          ? `Mätvärden för ${input.billingMonth} saknas för kundens leveransperiod. Begäran görs en gång för mätpunkten och månaden. Begär inte värdena igen.`
+          : `Begär mätvärden för ${input.billingMonth}. Värden saknas för kundens leveransperiod. Mätpunkten har bytt kund, så begäran görs inte automatiskt.`,
+      })
+      decisions.push({ meteringPointId: point.id, customerId, decision: 'REVIEW', issueCodes, ...(dataRequestId ? { dataRequestId } : {}) })
+      return
+    }
+
     // Ett öppet ärende betyder att nätägaren har nekat eller att värdena begärs via mejl. En ny likadan begäran skulle nekas igen.
     if (missing && await hasOpenMeteringCase(input.companyId, point.id, bounds)) {
       decisions.push({ meteringPointId: point.id, customerId, decision: 'REVIEW', issueCodes })
@@ -233,6 +261,7 @@ export async function runMeteringMarketDataAutopilot(input: {
     }
 
     if (missing) {
+      requestByPoint.set(point.id, null)
       const automationKey = `meter-values:${input.companyId}:${point.id}:${input.billingMonth}`
       // Interna utkast skickar aldrig något, även när bolaget har slagit på automatisk utsändning.
       // Annars skickas bara när bolaget har slagit på den. Personalen begär värdena själv.
@@ -306,6 +335,7 @@ export async function runMeteringMarketDataAutopilot(input: {
           periodStart: bounds.start,
           periodEnd: bounds.end,
         })
+        requestByPoint.set(point.id, request.id)
         decisions.push({ meteringPointId: point.id, customerId, decision: 'RETRY', issueCodes, dataRequestId: request.id })
       } catch (error) {
         if (isSharedBillingFailure(error)) throw error
@@ -330,7 +360,7 @@ export async function runMeteringMarketDataAutopilot(input: {
     await createCustomerDataTask({
       companyId: input.companyId,
       customerId,
-      customerSiteId: siteId,
+      customerSiteId: taskSiteId,
       meteringPointId: point.id,
       taskType: 'invoice_review_required',
       // An open review of a different month must not hide this period.
@@ -345,19 +375,19 @@ export async function runMeteringMarketDataAutopilot(input: {
 
   let taskFailure: Error | undefined
   const failedCustomers = new Set<string>()
-  for (const point of points) {
+  for (const { point, customerId } of points.flatMap(point => customersOf(point).map(customerId => ({ point, customerId })))) {
     try {
-      await checkPoint(point)
+      await checkPoint(point, customerId)
     } catch (error) {
       // A broken page cursor, schema or permission is a shared failure. Never
       // decide on partial pages, nor substitute a market request for a review.
-      const customerId = text(point.customer_id)
       if (!customerId || isSharedBillingFailure(error)) throw error
       failedCustomers.add(customerId)
       const description = `Kontrollera mätvärden för ${input.billingMonth}. Månadskontrollen kunde inte slutföras för mätpunkten.`
       try {
         await createCustomerDataTask({
-          companyId: input.companyId, customerId, customerSiteId: text(point.customer_site_id) ?? text(point.site_id),
+          companyId: input.companyId, customerId,
+          customerSiteId: customerId === text(point.customer_id) ? text(point.customer_site_id) ?? text(point.site_id) : null,
           meteringPointId: point.id, actorUserId: input.actorUserId, taskType: 'invoice_review_required',
           description, matchDescription: true, requirePersisted: true, priority: 'high',
         })

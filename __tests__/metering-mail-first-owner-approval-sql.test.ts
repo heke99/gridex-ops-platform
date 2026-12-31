@@ -140,3 +140,70 @@ it('nej, mejl, stopp, ägarens ja, utskick och påminnelse', async () => {
   expect(io.sent).toHaveLength(4)
   expect(io.sent.slice(2).every(mail => /påminnelse/i.test(mail.subject))).toBe(true)
 }, 120_000)
+
+type Update = { update: (values: Record<string, unknown>) => unknown }
+/** Kör en ändring precis före en viss skrivning, som när en annan körning hinner emellan. */
+const between = (table: string, match: (values: Record<string, unknown>) => boolean, act: () => unknown, always = false) => {
+  const real = io.service as { from: (t: string) => Update; rpc: unknown }; let done = false
+  io.service = { rpc: real.rpc, from: (name: string) => {
+    const builder = real.from(name)
+    if (name !== table) return builder
+    const update = builder.update.bind(builder)
+    builder.update = values => { if ((always || !done) && match(values)) { done = true; act() } return update(values) }
+    return builder
+  } }
+  return () => { io.service = real; return done }
+}
+const mailsOf = async (n: number) => (await mails()).filter(mail => mail.customer_id === id(n))
+/** Ett mejl som spärren stoppade före ja:et, med uppgiften som hör till. Bolaget har sedan skickat ett mejl av samma slag. */
+const heldBeforeApproval = async (n: number) => {
+  await refusedCustomer(n); await sweep()
+  const [mail] = await mailsOf(n)
+  await seed(`update public.manual_email_outbox set status = 'blocked_tenant_state', blocked_reason = '${HOLD}', created_at = now() - interval '1 hour' where id = '${mail.id}';
+    insert into public.customer_operation_tasks(company_id, customer_id, task_type, status, title, metadata) values ('${A}', '${id(n)}', 'first_mail_approval', 'open', 'Godkänn', '{"outboxId":"${mail.id}"}')`)
+  return mail.id
+}
+
+it('släpper ägaren mejlet medan svepet läser skapas inget andra mejl', async () => {
+  const held = await heldBeforeApproval(300)
+  const restore = between('manual_email_outbox', values => values.last_error_code === 'metering_case_stopped',
+    () => { void seed(`update public.manual_email_outbox set status = 'sending', blocked_reason = null where id = '${held}'`) })
+  try { await sweep() } finally { expect(restore()).toBe(true) }
+  expect(await mailsOf(300)).toMatchObject([{ id: held, status: 'sending' }])
+  await sweep()
+  expect(await mailsOf(300)).toHaveLength(1)
+}, 60_000)
+
+it('har begäran redan skickats skapas inget nytt mejl', async () => {
+  const held = await heldBeforeApproval(400)
+  const restore = between('grid_owner_information_requests', values => values.dispatch_status === 'queued',
+    () => { void seed(`update public.grid_owner_information_requests set sent_at = now() where customer_id = '${id(400)}'`) })
+  try { await sweep() } finally { expect(restore()).toBe(true) }
+  expect(await mailsOf(400)).toMatchObject([{ id: held, status: 'failed' }])
+}, 60_000)
+
+it('uppgiften stängs när databasen stoppade mejlet och ärendet redan är löst', async () => {
+  const held = await heldBeforeApproval(600), waiting = await heldBeforeApproval(700)
+  // Samma skrivningar som när mejlets värden godkänns.
+  await seed(`update public.manual_email_outbox set status = 'failed', last_error_code = 'metering_case_stopped' where id = '${held}';
+    update public.metering_request_cases set status = 'lost', step = 'klart', resolved_at = now() where customer_id in ('${id(600)}', '${id(700)}')`)
+  await sweep()
+  const task = (n: number) => rows(`select status from public.customer_operation_tasks where task_type = 'first_mail_approval' and customer_id = '${id(n)}'`)
+  expect(await task(600)).toEqual([{ status: 'cancelled' }])
+  // Ett mejl som fortfarande väntar behåller sin uppgift.
+  expect(await task(700)).toEqual([{ status: 'open' }])
+  expect(await mailsOf(700)).toMatchObject([{ id: waiting, status: 'blocked_tenant_state' }])
+}, 60_000)
+
+it('uppgiften stängs i nästa svep när skrivningen föll efter att mejlet stoppades', async () => {
+  const held = await heldBeforeApproval(500)
+  const restore = between('customer_operation_tasks', values => values.status === 'cancelled', () => { throw new Error('avbrott') }, true)
+  try { expect((await runMeteringMailSweep()).errors).toEqual([expect.stringContaining('avbrott'), expect.stringContaining('avbrott')]) } finally { expect(restore()).toBe(true) }
+  const task = () => rows(`select status from public.customer_operation_tasks where task_type = 'first_mail_approval' and customer_id = '${id(500)}'`)
+  expect(await task()).toEqual([{ status: 'open' }])
+  expect(await mailsOf(500)).toMatchObject([{ id: held, status: 'failed' }])
+  await sweep(); await sweep()
+  expect(await task()).toEqual([{ status: 'cancelled' }])
+  expect((await mailsOf(500)).map(mail => mail.status)).toEqual(expect.arrayContaining(['failed', 'queued']))
+  expect(await mailsOf(500)).toHaveLength(2)
+}, 60_000)
