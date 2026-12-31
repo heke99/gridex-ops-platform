@@ -11,8 +11,8 @@ export type Setup = { role: 'supplier' | 'energy_service_company'; family: 'PROD
 let serial = 7000
 export const nextId = () => uid(++serial)
 
-export async function createEdielTestDatabase(): Promise<PGlite> {
-  const db = await createNewBusinessDatabase()
+export async function createEdielTestDatabase(captureRef?: string): Promise<PGlite> {
+  const db = await createNewBusinessDatabase(captureRef)
   // Schemafilen saknar rader. Gallringens klass behövs för att händelserna ska kunna sparas.
   await db.exec(`insert into gridex_ediel_retention.record_class_catalog values ('portal_domain_event_history','domain_events','ediel.retention.portal_history','redact_portal_domain_event_personal','{}') on conflict do nothing`)
   return db
