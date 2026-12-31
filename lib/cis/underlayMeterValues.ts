@@ -1,5 +1,5 @@
 import type { BillingUnderlayRow, MeteringValueRow } from '@/lib/cis/types'
-import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { stockholmMonthBounds } from '@/lib/time/stockholm'
 
 const PAGE = 1000
@@ -33,8 +33,8 @@ export async function loadUnderlayMeterValues(input: {
     for (let index = 0; index < all.length; index += GROUP) {
       let after: string | null = null
       for (;;) {
-        let query = supabaseService.from('metering_values_list_readable_v1').select(COLUMNS)
-          .eq('company_id', input.companyId).in(column, all.slice(index, index + GROUP))
+        let query = tenantSelect(input.companyId, 'metering_values_list_readable_v1', COLUMNS)
+          .in(column, all.slice(index, index + GROUP))
         if (scoped) query = query.or(inMonth)
         if (after) query = query.gt('id', after)
         const { data, error } = await query.order('id', { ascending: true }).limit(PAGE)

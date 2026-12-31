@@ -1,7 +1,8 @@
+import { listSelfBillingInvoiceHolds } from '@/lib/billing/selfBillingInvoiceHolds'
 import { supabaseService } from '@/lib/supabase/service'
 
-/** En godkänd faktura som hålls utanför nästa fakturafil för att mätvärdena är rättade. */
-export type CorrectedInvoiceHold = { invoiceExportItemId: string | null; groupInvoiceId: string | null; invoiceReference: string | null; customerId: string | null; customerNumber: string | null }
+/** En godkänd faktura som hålls utanför nästa fakturafil: mätvärdena är rättade, eller så är den en självfaktura. */
+export type CorrectedInvoiceHold = { invoiceExportItemId: string | null; groupInvoiceId: string | null; invoiceReference: string | null; customerId: string | null; customerNumber: string | null; reason?: 'self_billing' }
 /** Vad som måste makuleras eller avbrytas innan månaden kan räknas om. */
 export type CorrectedUnderlayExit = { drafts: number; exports: number; uncertainExports: number; lockedPrices: number }
 
@@ -15,7 +16,12 @@ export async function listCorrectedInvoiceHolds(input: {
     p_provider: input.provider, p_environment: input.environment, p_actor_user_id: input.actorUserId })
   if (error) throw error
   if (!Array.isArray(data)) throw new Error('corrected_invoice_holds_unavailable')
-  return data as CorrectedInvoiceHold[]
+  const corrected = data as CorrectedInvoiceHold[]
+  const listed = new Set(corrected.map((hold) => hold.invoiceExportItemId))
+  const selfBilled = await listSelfBillingInvoiceHolds(input)
+  return [...corrected, ...selfBilled.filter((hold) => !listed.has(hold.invoiceExportItemId)).map((hold) => ({
+    invoiceExportItemId: hold.invoiceExportItemId, groupInvoiceId: null, invoiceReference: hold.invoiceNumber,
+    customerId: hold.customerId, customerNumber: hold.customerNumber, reason: 'self_billing' as const }))]
 }
 
 type CorrectionTask = { id: string; company_id?: string | null; metadata?: Record<string, unknown> | null }
