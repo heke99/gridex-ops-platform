@@ -43,6 +43,7 @@ import {prepareCustomerLifeEventCertificationDraftContext,prepareCustomerEventTe
 import {isQualifiedDeathStatusContext} from '@/lib/ediel/prodat/prodatDeathStatusAuthority'
 import {validateEdifactEnvelope} from '@/lib/ediel/core/edifactValidation'
 import {assertFreshBusinessRegistryRouteSource} from '@/lib/ediel/core/routeRegistry'
+import { utiltsSubordinateRole } from '@/lib/ediel/tenant/resolveInboundTenant'
 import {
   createCanonicalOutboundMessage as createLegacyCanonicalOutboundMessage,
   resolveCanonicalOutboundContext,
@@ -518,6 +519,8 @@ export async function createCanonicalAckMessage(params: {
     applicationReference: sourceMessage.application_reference ?? null,
     receiverSubAddress: params.draft.receiverSubAddress ?? sourceMessage.sender_sub_address ?? null,
     ...(params.ackFamily==='APERAK' && ackSourceQualification.responseIdentityAt ? {ackSourceQualification} : {}),
+    ...(params.ackFamily==='APERAK' && params.outcome==='negative' && sourceMessage.message_family==='UTILTS'
+      ? {refusedHeaderRole: utiltsSubordinateRole(sourceMessage.raw_payload)} : {}),
     ackProfile: {family: params.ackFamily, code: params.draft.messageCode}})
     .catch(error => holdAmbiguousAck(error, companyId, sourceMessage.id))
   const routeProfileId = routeContext.routeRuntime?.route_profile_id ?? null
