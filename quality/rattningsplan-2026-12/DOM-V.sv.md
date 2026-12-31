@@ -33,11 +33,11 @@ Utgångspunkt: main afa164973. Fallen ur historiken står i ett eget avsnitt.
 
 | Id | Dom | Vad som ändrats | Bevis |
 |---|---|---|---|
-| SIM-60 | RÄTTAD, fem filer VÄNTAR PAKET A | 71 ställen använder `formatSwedishTime`. Ett prov stoppar ny tid utan tidszon | swedish-time |
+| SIM-60 | RÄTTAD | Även de fem sista vyerna använder `formatSwedishTime`. Provet har inga filundantag. | swedish-time |
 | SIM-73 | RÄTTAD | Mätvärden, uppgiftsbegäran och bortfall av balansansvarig har sök och välj. Bara valt bolag. En skyddad kund hittas inte på namn. En borttagen kund visas inte. Utan läsrätt till kunder visas bara anläggnings-id. Ett manuellt mätvärde kan kopplas till kundens begäran, vald i klartext | customer-point-search |
 | SIM-24 | RÄTTAD | Ett pågående anrop svarar att det går att försöka igen om två sekunder | staff-api-retryable-completion |
 | SIM-72 | RÄTTAD | Se mätningen nedan | complete-lists, platform-company-counts-sql |
-| SIM-74 | RÄTTAD i filer vi får röra, elva filer VÄNTAR sin ägare | Koder och tekniska ord är borta ur leverantörens vyer och menyn. Ett prov stoppar nya | supplier-plain-words |
+| SIM-74 | RÄTTAD | De elva tidigare undantagna filerna ingår i språkprovet. Leverantören ser ett nej med förklaring. Endast plattformsadministratören kan fälla ut kvittensens koder. | supplier-plain-words, supplier-plain-words-rendered, plain-staff-text |
 | SIM-75 | FÖRSLAG | Se nedan | |
 
 ## Fall ur historiken
@@ -100,25 +100,15 @@ Spåret ligger på 2 335 direkta frågor, taket är 2 336. Nya frågor går geno
 
 Funktionen som sparar bolagets uppgifter tog emot vilken person som helst. Migrering 79451 nekar nu alla utom en medlem i bolaget med rätt att hantera användare och inställningar, och plattformens administratör. Tomt svar nekas. Båda sidåtgärderna krävde redan rätt behörighet: bolagssidan plattformens administratör, bolagets inställningar en administratör i bolaget med samma rätt. Bevis: inbound-review-and-prefix-sql.
 
-### SIM-74: kvar
+### SIM-60 och SIM-74 i kö 6
 
-Provet läser nu också startsidan, gemensamma delar i `components/admin`, leverantörssidor som ligger under en plattformssida och ord i villkor. Ordlistan har fått fler ord. Färdiga rättningar för filerna nedan är lämnade till samordnaren som patchar, en per ägare.
+Utgångspunkt för kö 6 är följdvågen `811ae1adf`.
 
-| Ägare | Fil | Texter kvar |
-|---|---|---|
-| A | app/admin/billing/page.tsx | 1 |
-| A | app/admin/contracts/actions.ts | 1 |
-| A | app/admin/customers/[id]/switch-actions.ts | 5 |
-| A | app/admin/operations/grid-owner-requests/[id]/page.tsx | 7 |
-| A | app/admin/operations/switches/[id]/page.tsx | 18 |
-| A | app/admin/operations/switches/prepare-outbound-action.ts | 1 |
-| A | components/admin/contracts/ContractOfferAdminForm.tsx | 2 |
-| T | app/admin/customers/[id]/actions.part-2.ts | 1 |
-| F | app/admin/operations/page.tsx | 3 |
-| S | components/admin/customers/document-card/DocumentHistoryList.tsx | 3 |
-| Samordnaren (ingen ägare) | components/admin/customers/CustomerEdielOperationsCard.tsx | 61 |
+**Svensk tid.** När undantagen togs bort hittade provet fem tidsvisningar utan tidszon. AI-listan, nätägarärendet, bytet, uppgiftslistan och kundkortet använder nu svensk tid även på en server i UTC. Provet täcker både midnatt och omställningarna mellan sommartid och normaltid.
 
-Texter som skapas i `lib` och i databasen omfattas inte av provet och kan fortfarande visa koder.
+**Klarspråk.** De elva filer som tidigare väntade på sina ägare var redan rättade i följdvågen. Provet kräver nu att alla elva ingår i kontrollen. Den hittade också en kodtext för plattformsadministratörer i det tillkomna svarsformuläret. Ett separat prov ritar upp bekräftelsen av ett nej för båda rollerna. Leverantören får en svensk förklaring och plattformsadministratören kan även se de tekniska uppgifterna. Själva svaret till nätägaren är oförändrat.
+
+Textprovet granskar synlig text i källkoden och menyn. De prov som ritar upp vyer prövar utvalda meddelanden och statusar. De täcker inte varje text som kan skapas i databasen eller i ett bakgrundsjobb.
 
 ### SIM-75: förslag till kortare meny
 

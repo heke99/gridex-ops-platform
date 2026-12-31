@@ -3,15 +3,6 @@ import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 
-/** Filer som rättas i ett annat paket. Talet får bara minska. */
-const REMAINING: Record<string, number> = {
-  'app/admin/ediel/ai-list/page.tsx': 1,
-  'app/admin/operations/grid-owner-requests/[id]/page.tsx': 1,
-  'app/admin/operations/switches/[id]/page.tsx': 1,
-  'app/admin/operations/tasks/page.tsx': 1,
-  'components/admin/customers/CustomerEdielOperationsCard.tsx': 1,
-}
-
 function withoutTimeZone(path: string, source: string): string[] {
   const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
   const found: string[] = []
@@ -33,6 +24,13 @@ describe('SIM-60: svensk tid', () => {
     expect(formatSwedishTime('2026-12-31T23:30:00Z')).toBe('2027-01-01 00:30:00')
     expect(formatSwedishTime(new Date('2026-07-01T22:30:00Z'), { dateStyle: 'short' })).toBe('2026-07-02')
   })
+  it('byter klockslag vid svenska övergångar mellan sommartid och normaltid', () => {
+    const short = { dateStyle: 'medium', timeStyle: 'short' } as const
+    expect(formatSwedishTime('2026-03-29T00:59:00Z', short)).toMatch(/01:59$/)
+    expect(formatSwedishTime('2026-03-29T01:00:00Z', short)).toMatch(/03:00$/)
+    expect(formatSwedishTime('2026-10-25T00:59:00Z')).toBe('2026-10-25 02:59:00')
+    expect(formatSwedishTime('2026-10-25T01:00:00Z')).toBe('2026-10-25 02:00:00')
+  })
   it('ändrar inte dagen mitt på dagen', () => {
     expect(formatSwedishTime('2026-07-01T10:00:00Z')).toBe('2026-07-01 12:00:00')
   })
@@ -44,13 +42,12 @@ describe('SIM-60: svensk tid', () => {
     expect(withoutTimeZone('x.ts', "new Date(a).toLocaleString('sv-SE'); new Intl.DateTimeFormat('sv-SE')")).toHaveLength(2)
     expect(withoutTimeZone('x.ts', "price.toLocaleString('sv-SE'); d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Stockholm' })")).toHaveLength(0)
   })
-  it('ingen vy visar tid utan tidszon utöver den krympande listan', () => {
+  it.each(['app', 'components', 'lib'])('ingen vy visar tid utan tidszon i %s', root => {
     const wrong: string[] = []
-    for (const path of ['app', 'components', 'lib'].flatMap((root) => globSync(`${root}/**/*.{ts,tsx}`))) {
+    for (const path of globSync(`${root}/**/*.{ts,tsx}`)) {
       const source = readFileSync(path, 'utf8')
       if (!/toLocale|DateTimeFormat/.test(source)) continue
-      const found = withoutTimeZone(path, source), allowed = REMAINING[path] ?? 0
-      if (found.length > allowed) wrong.push(...found)
+      wrong.push(...withoutTimeZone(path, source))
     }
     expect(wrong, 'Använd formatSwedishTime').toEqual([])
   })
