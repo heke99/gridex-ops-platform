@@ -265,9 +265,10 @@ beforeAll(async () => {
     [SNAP, C, CT, PV, JSON.stringify(snapshotJson), '2026-09-01', 'signature_prepare'],
   )
   await db.query('insert into public.price_plan_versions values($1,$2,$3,now(),$4)', [PV, C, 'active', 'a'.repeat(64)])
-  // Ladda månadsflödet innan provens egna klockor startar.
-  await import('@/lib/billing/underlayEngine')
 })
+
+// Läs in månadsflödet en gång före de tidsbegränsade beteendeproven.
+beforeAll(async () => { await import('@/lib/billing/underlayEngine') }, 180_000)
 
 afterAll(async () => { await db?.close() })
 
