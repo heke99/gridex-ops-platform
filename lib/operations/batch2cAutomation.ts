@@ -1,6 +1,7 @@
 import { scanMeteringPeriodPoints } from '@/lib/operations/meteringPeriodScan'
 import { ensureBillingExportBlockerTask } from '@/lib/billing/exportBlockerTasks'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { updatePartnerExportStatus } from '@/lib/cis/db-data'
 
@@ -261,10 +262,7 @@ async function readKnownGaps(companyId: string, pointIds: string[], months: stri
   const known = new Map<string, string>()
   // At most 36 months, so a group of 25 points always fits in one answer.
   for (let offset = 0; offset < pointIds.length; offset += 25) {
-    const { data, error } = await supabaseService
-      .from('metering_period_gaps')
-      .select('id,metering_point_id,period_month')
-      .eq('company_id', companyId)
+    const { data, error } = await tenantSelect(companyId, 'metering_period_gaps', 'id,metering_point_id,period_month')
       .in('metering_point_id', pointIds.slice(offset, offset + 25))
       .in('period_month', months)
     if (error) throw error
