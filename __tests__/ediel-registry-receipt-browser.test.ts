@@ -22,7 +22,7 @@ async function clicks(finish:(settle:{ done:(value:unknown)=>void; lost:(error:E
     await page.exposeFunction('compare',() => { compares += 1; return compared })
     await page.exposeFunction('confirmChanges',(form:unknown) => { saves.push(form); return reply })
     await page.goto(origin)
-    const compare = page.getByRole('button',{ name:/simulerade registerändringar/ })
+    const compare = page.getByRole('button',{ name:'Visa vad som ändras' })
     await compare.click()
     const save = page.getByRole('button',{ name:/Godkänn filen och genomför/ })
     // An unconfirmed form is not sent and must not lock the comparison.

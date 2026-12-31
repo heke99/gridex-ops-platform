@@ -45,7 +45,7 @@ beforeEach(() => {
 
 it('only starts from an explicit submit and uses the signed-in identity and private preview id', async () => {
   const first = screen()
-  expect(first).toContain('Visa simulerade registerändringar')
+  expect(first).toContain('Visa vad som ändras')
   expect(first).not.toContain('70101')
   expect(mocks.access).not.toHaveBeenCalled()
   expect(mocks.preview).not.toHaveBeenCalled()
@@ -59,10 +59,18 @@ it('only starts from an explicit submit and uses the signed-in identity and priv
   expect(html).toContain('70102')
   expect(html).toContain('Sjö &lt;script&gt;')
   expect(html.split('</section>')[0]).not.toContain('<script>')
-  for (const text of ['Före','Efter','Föregående','Nuvarande','Andra','Ingen uppgift']) expect(html).toContain(text)
+  for (const text of ['Nu','Efter ändringen','Föregående','Nuvarande','Andra','Ingen uppgift']) expect(html).toContain(text)
   expect(html).toContain('/admin/ediel/actors/review?preview='+replacement)
   expect(html).not.toMatch(/Godkänn|Publicera/)
   expect(mocks.preview).toHaveBeenCalledTimes(1)
+})
+
+it('keeps checksums in a folded detail',async()=>{
+  mocks.preview.mockResolvedValueOnce({...result,effects:[{id:'70101',change:'changed',fields:[
+    {label:'Namn',before:['A'],after:['B']},{label:'Kontrollsummor',before:['x'],after:['y']}]}]})
+  mocks.state = await previewChangesAction(form(previewId))
+  expect(screen()).toMatch(/<details[^>]*><summary[^>]*>Kontrollsummor<\/summary><dl/)
+  expect(screen()).not.toContain('<h3 class="mb-2 font-semibold">Kontrollsummor')
 })
 
 it.each([[],['wrong'],[previewId,replacement]])('rejects missing, invalid or repeated ids %#', async (...values) => {

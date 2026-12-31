@@ -26,7 +26,7 @@ const approval=z.strictObject({
     .transform(s=>s.replaceAll(':','').toLowerCase()),
   source:z.string().max(500).refine(s=>isIndependentIssuerSource(s,[])).transform(s=>s.trim()),
 })
-const revoke=z.strictObject({decisionId:z.uuid()})
+const revoke=z.strictObject({decisionId:z.uuid(),confirmed:z.literal(true)})
 const environment='production'
 const failure=()=>Error('ediel_issuer_review_unavailable')
 type Rpc=(name:string,args:Record<string,unknown>)=>PromiseLike<{data:unknown;error:unknown}>
