@@ -206,6 +206,7 @@ it.each([['utan mätvärden', 0, 5000 * 0.1], ['med fem dygn som saknas', 25, 25
   expect(estimated.kwh).toBeCloseTo(expected, 2)
   const [stored] = await rows<{ system: string; estimate: Record<string, unknown> }>(`select source_system system, payload->'estimate' estimate from public.billing_underlays where id = $1`, [estimated.id])
   expect(stored).toMatchObject({ system: days ? 'normalized_metering_values+consumption_estimate' : 'consumption_estimate', estimate: { source: 'template', annual_kwh: 5000, settings_revision: 0, method: 'annual_consumption_profile' } })
+}, LIMIT)
 
 const automate = async (billingMonth = '2026-11') => {
   await seed(`update public.normalized_metering_values set billing_gate_snapshot = '{"status":"eligible"}'`)

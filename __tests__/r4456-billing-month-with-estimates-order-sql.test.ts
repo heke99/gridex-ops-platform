@@ -3,7 +3,7 @@
 // De läggs in i nummerordning ovanpå schemafångsten, som i drift, och båda ändringarna ska finnas kvar.
 import { readdirSync } from 'node:fs'
 import { expect, it } from 'vitest'
-import { createFullCanonicalDatabase } from './helpers/fullCanonicalDatabase'
+import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { applyForwardMigration } from './helpers/forwardMigration'
 
 it('lägger in alla sex i nummerordning och behåller båda ändringarna', async () => {
