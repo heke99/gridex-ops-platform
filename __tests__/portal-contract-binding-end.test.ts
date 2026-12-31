@@ -35,3 +35,12 @@ it('shows no binding end for a contract without binding', async () => {
   rows.list = [{ ...base, binding_months: 0 }]
   expect(await render()).not.toContain('Bindning till')
 })
+
+it('AVT-038: shows the spot surcharge and the variable fee on their own rows, each excluding VAT', async () => {
+  rows.list = [{ ...base, binding_months: 0, spot_markup_ore_per_kwh: 0, variable_fee_ore_per_kwh: 3 }]
+  const html = (await render()).replaceAll('<!-- -->', '')
+  expect(html).toMatch(/Påslag på spotpris: <strong>0 öre\/kWh exkl\. moms<\/strong>/)
+  expect(html).toMatch(/Rörlig avgift: <strong>3 öre\/kWh exkl\. moms<\/strong>/)
+  rows.list = [{ ...base, binding_months: 0, spot_markup_ore_per_kwh: null, variable_fee_ore_per_kwh: null }]
+  expect((await render()).replaceAll('<!-- -->', '')).toMatch(/Påslag på spotpris: <strong>—<\/strong>/)
+})

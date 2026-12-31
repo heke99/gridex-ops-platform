@@ -11,6 +11,7 @@ const io = vi.hoisted(() => ({
   multiSite: vi.fn(),
   continueMultiSite: vi.fn(),
 }))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/inbound-mail/manualMultiSiteReply', () => ({
   applyManualMultiSiteReply: (...args: unknown[]) => io.multiSite(...args),
   continueManualMultiSiteReply: (...args: unknown[]) => io.continueMultiSite(...args),

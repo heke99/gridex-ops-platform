@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, expect, it } from 'vitest'
-import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { createDatabaseBefore } from './helpers/signingChainDatabase'
 
-let db: Awaited<ReturnType<typeof createFullCanonicalDatabase>>
+let db: Awaited<ReturnType<typeof createDatabaseBefore>>
 const company = randomUUID(), customer = randomUUID(), actor = randomUUID()
-const ask = async (sql: string, args: unknown[] = []) => (await db.query<Record<string, unknown>>(sql, args)).rows
+const ask = async (sql: string, args: unknown[] = []) => (await db.query<Record<string, unknown>>(sql, args).catch((e) => { e.message += ' ## ' + e.where; throw e })).rows
 async function seed(sql: string, args: unknown[] = []) {
   await db.exec('set session_replication_role=replica')
   try { await ask(sql, args) } finally { await db.exec('set session_replication_role=origin') }
@@ -27,9 +27,7 @@ const card = async (f: { site: string; meter: string }) => ({
 })
 
 beforeAll(async () => {
-  db = await createFullCanonicalDatabase()
-  await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid
-    join pg_proc p on p.oid=t.tgfoid join pg_namespace n on n.oid=p.pronamespace where n.nspname='gridex_correction_process' on conflict do nothing`)
+  db = await createDatabaseBefore('20270120679700')
   await seed(`insert into companies(id,name,status,is_active) values($1,'Prov','active',true)`, [company])
   await seed(`insert into customers(id,company_id,email) values($1,$2,'prov@example.invalid')`, [customer, company])
   await db.exec('alter table gridex_received_sources.normal_supply_activations disable trigger all')

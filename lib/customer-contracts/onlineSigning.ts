@@ -343,8 +343,8 @@ export async function sendOnlineContractSignatureRequest(input: {
   command?: { id: string; expectedRequestId: string | null };
 }) {
   await requireContractRecordsAvailable({ companyId: input.companyId, contractId: input.contractId });
-  await requireOnlineSigningPossible(input);
   const contact = await requireSignatureContact(input);
+  await requireOnlineSigningPossible(input);
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
     name: 'gridex_queue_customer_contract_signature_command_v1',
     args: Record<string, unknown>,

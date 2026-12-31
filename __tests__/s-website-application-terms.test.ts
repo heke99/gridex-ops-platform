@@ -20,9 +20,10 @@ const consent = { accepted: true, risk_information_version: DYNAMIC_PRICE_RISK_V
 async function apply(contract_type: string, contract: object = {}, consents: object = {}) {
   io.offer = { id: 'o', offer_reference: 'ref', contract_type, energy_direction: 'consumption', binding_months: 0, notice_months: 1,
     price_options: [{ price_option_reference: 'p12', binding_months: 12, notice_months: 1 }] }
-  const result = await processWebsiteCustomerApplication({ client: { company_id: 'c', id: 'i' } as unknown as IntegrationApiClient, idempotencyKey: 'nyckel-0001', rawBody: {
-    offer_reference: 'ref', price_option_reference: 'p12', quote_reference: 'q', invoice_delivery_method: 'email', external_customer_id: 'e', settlement: websiteSettlementForContract({ contractType: contract_type }), contract, consents,
+  const result = await processWebsiteCustomerApplication({ client: { company_id: 'c', id: 'i' } as unknown as IntegrationApiClient, idempotencyKey: 'nyckel-0001', portalIdentitySubmissionMode: 'post_auth_allowed', rawBody: {
+    offer_reference: 'ref', price_option_reference: 'p12', quote_reference: 'q', invoice_delivery_method: 'email', selected_component_references: [], site_count: 1, annual_consumption_kwh: 5000, external_customer_id: 'e', settlement: websiteSettlementForContract({ contractType: contract_type }), contract, consents,
     customer: { customer_type: 'business', company_name: 'Prov AB', org_number: '556036-0793', email: 'prov@example.invalid' } } })
+  if ((result.body as { code?: string }).code === 'validation_error') throw new Error(JSON.stringify(result.body))
   return { status: result.status, code: (result.body as { code?: string }).code, field: (result.body as { field?: string }).field }
 }
 beforeEach(() => { io.next.mockReset().mockRejectedValue(new Error('nästa steg')); vi.spyOn(console, 'error').mockImplementation(() => {}) })

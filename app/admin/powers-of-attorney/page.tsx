@@ -5,7 +5,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { readPoaRegister, type PoaRegisterFilters } from '@/lib/customers/poaRegister'
 import { derivePowerOfAttorneyLifecycleStatus, hasLegalPoaAcceptance } from '@/lib/customers/poaReadiness'
 import { poaMailEvidence } from '@/lib/email/poaMailEvidence'
-import { poaPdfNeedsArchive } from '@/lib/customers/poaDocuments'
+import { poaIdsNeedingPdf } from '@/lib/customers/poaDocuments'
 import { createPoaDocumentAction, resolvePoaReplyAction } from './actions'
 import AssignedMailDocuments from './AssignedMailDocuments'
 
@@ -24,6 +24,7 @@ export default async function PowersOfAttorneyPage({ searchParams }: { searchPar
   const filters: PoaRegisterFilters = Object.fromEntries(['company', 'customer', 'verification', 'page'].map((key) => [key, typeof params[key] === 'string' ? params[key] : undefined]))
   const client = await createSupabaseServerClient()
   const result = await readPoaRegister(client, admin, filters)
+  const needsPdf = await poaIdsNeedingPdf(client, result.powers.map((row) => text((row as Record<string, unknown>).id)))
   const canReview = admin.isPlatformAdmin || admin.permissions.some((permission) => ['poa.write', 'customers.write'].includes(permission))
   const pageHref = (page: number) => {
     const next = new URLSearchParams()
@@ -74,7 +75,7 @@ export default async function PowersOfAttorneyPage({ searchParams }: { searchPar
                   })}
                 </td>
                 <td className="px-5 py-4"><div className="font-semibold">{labels[status] ?? status}</div><div className="mt-1 text-slate-600">{date(poa.accepted_at || poa.signed_at)}</div>{hasLegalPoaAcceptance(poa) ? <div className="mt-1 text-slate-600">{proof.bankidVerified ? 'BankID verifierat' : 'Registrerat godkännande'}</div> : null}</td>
-                <td className="space-y-2 px-5 py-4">{status !== 'awaiting_signature' && poaPdfNeedsArchive(poa) ? canReview ? <form action={createPoaDocumentAction}><input type="hidden" name="poa_id" value={id} /><button type="submit" className="font-semibold underline">Skapa PDF</button><span className="block text-xs text-slate-600">Godkännandet är sparat, men PDF:en saknas eller behöver uppdateras.</span></form> : <span className="text-slate-600">PDF saknas. En kollega som får ändra fullmakter kan skapa den.</span> : text(poa.document_path) ? <><a href={documentUrl} target="_blank" rel="noreferrer" className="block font-semibold underline">Öppna PDF</a><a href={`${documentUrl}?download=1`} className="block underline">Ladda ner</a><span className="block text-xs text-slate-600">PDF sparad</span></> : <span className="text-slate-600">Inväntar komplett underlag</span>}</td>
+                <td className="space-y-2 px-5 py-4">{status !== 'awaiting_signature' && needsPdf.has(id) ? canReview ? <form action={createPoaDocumentAction}><input type="hidden" name="poa_id" value={id} /><button type="submit" className="font-semibold underline">Skapa PDF</button><span className="block text-xs text-slate-600">Godkännandet är sparat, men PDF:en saknas eller behöver uppdateras.</span></form> : <span className="text-slate-600">PDF saknas. En kollega som får ändra fullmakter kan skapa den.</span> : text(poa.document_path) ? <><a href={documentUrl} target="_blank" rel="noreferrer" className="block font-semibold underline">Öppna PDF</a><a href={`${documentUrl}?download=1`} className="block underline">Ladda ner</a><span className="block text-xs text-slate-600">PDF sparad</span></> : <span className="text-slate-600">Inväntar komplett underlag</span>}</td>
               </tr>
             })}
           </tbody>

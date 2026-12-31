@@ -8,6 +8,7 @@ const fixture = vi.hoisted(() => ({
   monthlyEnabled: false,
   changed: false,
   profile: null as Record<string, unknown> | null,
+  legalVersions: [] as Record<string, unknown>[],
   pageGuard: vi.fn(),
   actionGuard: vi.fn(),
   companyRead: vi.fn(),
@@ -81,7 +82,7 @@ vi.mock('@/lib/admin/websiteIntegrationOps', () => ({
 }))
 vi.mock('@/lib/opsMaster/readiness', () => ({
   getTenantWebsiteReadiness: async () => ({ missing: [] }),
-  listCompanyLegalTextVersions: async () => [],
+  listCompanyLegalTextVersions: async () => fixture.legalVersions,
 }))
 vi.mock('@/lib/tenant/legalDefaults', () => ({
   getTenantLegalDefaultStatus: async () => ({ missingTypes: [], effectiveSources: [] }),
@@ -130,6 +131,7 @@ function reviewForm() {
 
 beforeEach(() => {
   fixture.profile = null
+  fixture.legalVersions = []
   fixture.changed = false
   fixture.monthlyAccess = false
   fixture.monthlyEnabled = false
@@ -258,4 +260,21 @@ it.each([
     expect(html).not.toMatch(/(Slå på|Stäng av) månadsfakturering/)
   }
   expect(html.includes('Inställningen för månadsfakturering kunde inte läsas')).toBe(access === 'unavailable')
+})
+
+it('AVT-050, AVT-052 och AVT-005: publicering bara för utkast, länk bara för hela villkor och inget förvalt läge', async () => {
+  fixture.companyRead.mockResolvedValue({ ...company, slug: 'provbolaget' })
+  const version = (id: string, status: string, legal_mode: string) => ({ id: `2026a001-0000-4000-8000-00000000001${id}`, company_id: companyId, type: 'general_consumer_terms', version: id, title: `Text ${id}`, status, published_at: null, metadata: { legal_mode } })
+  fixture.legalVersions = [version('1', 'draft', 'replacement'), version('2', 'archived', 'replacement'), version('3', 'published', 'addendum'), version('4', 'published', 'replacement')]
+  const html = (await renderCompany()).replaceAll('<!-- -->', '')
+  const line = (id: string) => html.split('<tr').find(part => part.includes(`Text ${id}</td>`))!
+  expect(line('1')).toContain('Publicera</button>')
+  for (const id of ['2', '3', '4']) expect(line(id)).not.toContain('Publicera</button>')
+  expect(line('3')).not.toContain('provbolaget')
+  expect(line('4')).toContain('provbolaget')
+  expect(html).toContain('href="#legal-master"')
+  expect(html).not.toContain('#tenant-legal-master')
+  const mode = html.match(/<select[^>]*name="legal_mode".*?<\/select>/)![0]
+  expect(mode).toMatch(/<option value=""[^>]*selected/)
+  expect(mode).not.toMatch(/value="(replacement|addendum)"[^>]*selected/)
 })

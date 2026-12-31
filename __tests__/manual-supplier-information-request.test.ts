@@ -148,6 +148,9 @@ describe('supplier inquiry queue', () => {
     expect(db.tables.manual_email_outbox).toHaveLength(1)
     const mail = db.tables.manual_email_outbox[0]
     expect(mail.to_email).toBe('fullmakt@supplier.example')
+    // AVT-083: the disclosure is recorded on the power of attorney.
+    expect(db.tables.power_of_attorney_events).toEqual([expect.objectContaining({ company_id: CO, power_of_attorney_id: 'poa-1', event_type: 'attached_to_email',
+      payload: expect.objectContaining({ request_id: request.id, email_outbox_id: mail.id, to_email: 'fullmakt@supplier.example' }) })])
     expect(String(mail.subject)).toContain('Handelsuppgifter')
     expect(String(mail.subject)).toContain(String(request.case_reference))
     expect(String(mail.body_text)).toContain('Verifikatsnummer: synthetic-verification-1')

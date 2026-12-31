@@ -122,9 +122,7 @@ SELECT pg_temp.patch_function('public.gridex_finalize_signature_before_new_busin
 ]);
 
 SELECT pg_temp.patch_function('public.gridex_get_customer_contract_signature_receipt_v1(text)',ARRAY[
-  ARRAY[$a$  return jsonb_build_object(
-    'request_id',v_request.id,$a$,$b$  return jsonb_build_object(
-    'can_be_signed',v_contract.status='pending_signature' and v_contract.signed_at is null
+  ARRAY[$a$    'request_id',v_request.id,$a$,$b$    'can_be_signed',v_contract.status='pending_signature' and v_contract.signed_at is null
       and coalesce(v_company.is_active,false) and coalesce(v_company.lifecycle_status,'')='active' and v_company.suspended_at is null
       and public.gridex_contract_signing_chain_valid_v1(v_contract.id),
     'request_id',v_request.id,$b$]

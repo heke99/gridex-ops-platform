@@ -2,11 +2,11 @@
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, expect, it } from 'vitest'
-import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { createDatabaseBefore } from './helpers/signingChainDatabase'
 
-let db: Awaited<ReturnType<typeof createFullCanonicalDatabase>>
+let db: Awaited<ReturnType<typeof createDatabaseBefore>>
 const company = randomUUID(), publication = randomUUID(), version = randomUUID(), plan = randomUUID(), bundle = randomUUID(), assignment = randomUUID(), catalog = randomUUID()
-const ask = async (sql: string, args: unknown[] = []) => (await db.query<Record<string, unknown>>(sql, args)).rows
+const ask = async (sql: string, args: unknown[] = []) => (await db.query<Record<string, unknown>>(sql, args).catch((e) => { e.message += ' ## ' + e.where; throw e })).rows
 const one = async <T>(sql: string, args: unknown[] = []) => Object.values((await ask(sql, args))[0] ?? {})[0] as T
 async function seed(sql: string, args: unknown[] = []) {
   await db.exec('set session_replication_role=replica')
@@ -34,21 +34,19 @@ const evidence = async (contract: string) => (await ask(`select signature_snapsh
   signature_snapshot->'power_of_attorney_snapshot' fullmakt from customer_contracts where id=$1`, [contract]))[0]
 
 beforeAll(async () => {
-  db = await createFullCanonicalDatabase()
-  await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid
-    join pg_proc p on p.oid=t.tgfoid join pg_namespace n on n.oid=p.pronamespace where n.nspname='gridex_correction_process' on conflict do nothing`)
+  db = await createDatabaseBefore('20270120679703')
   await db.exec(`select set_config('request.jwt.claims','{"role":"service_role"}',false),set_config('request.jwt.claim.role','service_role',false)`)
   await seed(`insert into companies(id,name,legal_name,org_number,status,is_active,lifecycle_status) values($1,'Prov','Prov El AB','5560000001','active',true,'active')`, [company])
-  await seed(`insert into tenant_contract_assignments(id,company_id,contract_product_id) values($1,$2,gen_random_uuid())`, [assignment, company])
-  await seed(`insert into contract_publications(id,company_id,assignment_id) values($1,$2,$3)`, [catalog, company, assignment])
+  await seed(`insert into tenant_contract_assignments(id,company_id,contract_product_version_id) values($1,$2,gen_random_uuid())`, [assignment, company])
+  await seed(`insert into contract_publications(id,assignment_id,channel) values($1,$2,'internal')`, [catalog, assignment])
   await seed(`insert into contract_product_versions(id,contract_product_id,version_number,customer_type,contract_type,pricing_model,status,locked_at,content_sha256,energy_direction)
     values($1,gen_random_uuid(),1,'private','fixed','fixed','approved',now(),'a','consumption')`, [version])
-  await seed(`insert into price_plan_versions(id,company_id,price_plan_id,version_number,status,locked_at,snapshot_json) values($1,$2,gen_random_uuid(),1,'published',now(),'{"a":1}')`, [plan, company])
-  await seed(`insert into legal_bundle_versions(id,company_id,status,locked_at,unresolved_variables,rendered_snapshot,version_number,content_sha256) values($1,$2,'published',now(),'{}','{"schema":"gridex_legal_bundle_v5"}',1,'a')`, [bundle, company])
+  await seed(`insert into price_plan_versions(id,company_id,price_plan_id,version_number,status,locked_at,snapshot_json,content_sha256) values($1,$2,gen_random_uuid(),1,'published',now(),'{"a":1}','a')`, [plan, company])
+  await seed(`insert into legal_bundle_versions(id,company_id,contract_product_version_id,legal_mode,status,locked_at,unresolved_variables,rendered_snapshot,version_number,content_sha256) values($1,$2,$3,'ops_standard','published',now(),'{}','{"schema":"gridex_legal_bundle_v5"}',1,'a')`, [bundle, company, version])
   await seed(`insert into legal_bundle_version_documents(legal_bundle_version_id,module_key,title,rendered_body,content_sha256,template_version,unresolved_variables)
     values($1,'power_of_attorney','Fullmakt','Provtext',encode(sha256(convert_to('Fullmakt'||chr(10)||'Provtext','UTF8')),'hex'),'1','{}')`, [bundle])
-  await seed(`insert into contract_publication_versions(id,company_id,contract_publication_id,contract_product_version_id,price_plan_version_id,legal_bundle_version_id,offer_reference,status,locked_at,publication_snapshot,content_sha256,version_number)
-    values($1,$2,$3,$4,$5,$6,'prov','published',now(),'{}','a',1)`, [publication, company, catalog, version, plan, bundle])
+  await seed(`insert into contract_publication_versions(customer_type,channel,energy_direction,id,contract_publication_id,contract_product_version_id,price_plan_version_id,legal_bundle_version_id,offer_reference,status,locked_at,publication_snapshot,content_sha256,version_number)
+    values('private','internal','consumption',$1,$2,$3,$4,$5,'prov','published',now(),'{}','a',1)`, [publication, catalog, version, plan, bundle])
   // Provet gäller signeringens bevis. Övriga kopplingar (jobb, händelser) har egna prov.
   await db.exec(`do $$ declare t record; begin for t in select tgname from pg_trigger where tgrelid='public.customer_contracts'::regclass and not tgisinternal
     and tgname<>'customer_contracts_lock_tenant_snapshot' loop execute format('alter table public.customer_contracts disable trigger %I',t.tgname); end loop; end $$`)

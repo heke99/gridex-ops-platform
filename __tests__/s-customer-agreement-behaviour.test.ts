@@ -1,5 +1,7 @@
 // AVT-060, AVT-010, AVT-048, AVT-012, AVT-032, AVT-094, AVT-099, PROD-219, PROD-178, AVT-043, AVT-061, AVT-062,
 // AVT-020, AVT-076, AVT-007, AVT-008, AVT-005, AVT-052, AVT-068, AVT-069.
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFakeDb } from './helpers/poaMailFakeDb'
 
@@ -29,6 +31,8 @@ import { manualFacilityIssue } from '@/lib/customer-operations/manualFacilityAdd
 import { createLegalTextVersionAction } from '@/app/admin/companies/[id]/legal-actions'
 import { completePoaCaptureEvidence } from '@/lib/customers/poaEvidenceCompletion'
 import { poaPdfNeedsArchive, readStoredPoaPdf } from '@/lib/customers/poaDocuments'
+import DocumentHistoryList from '@/components/admin/customers/document-card/DocumentHistoryList'
+import { loadPublishedLegalVersion } from '@/lib/legal/publicLegalDocuments'
 import { poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
 
 const C = '00000000-0000-4000-8000-000000000001', K = '00000000-0000-4000-8000-000000000002', A = '00000000-0000-4000-8000-000000000003'
@@ -184,4 +188,28 @@ describe('fullmaktens arkiv', () => {
     expect(poaPdfNeedsArchive(poa({ original_upload: true, evidence_sha256: 'äldre' }))).toBe(false)
     expect(poaPdfNeedsArchive(poa({ evidence_sha256: 'äldre' }))).toBe(true)
   })
+})
+
+it('AVT-052: ett tillägg visas aldrig ensamt på den publika sidan', async () => {
+  const load = (legal_mode: string) => {
+    io.db = createFakeDb({ companies: [{ id: C, slug: 'provbolaget', name: 'Prov', status: 'active', is_active: true }], customer_legal_bundle_documents: [], legal_bundle_version_documents: [], company_legal_text_versions: [],
+      canonical_tenant_legal_overrides_v: [{ id: A, company_id: C, type: 'general_consumer_terms', version: '1', title: 'Text', body: 'Tilläggstext', status: 'published', published_at: '2027-01-01T00:00:00Z', metadata: { legal_mode } }] })
+    return loadPublishedLegalVersion('provbolaget', 'general-consumer-terms', A)
+  }
+  expect((await load('replacement'))?.version.body).toBe('Tilläggstext')
+  expect(await load('addendum')).toBeNull()
+})
+
+it('AVT-085: kundkortet visar mejlen med just den här fullmakten och säger när historiken är avkortad', () => {
+  const mail = (id: string, poa: string, status: string, delivery_status: string | null) => ({ id, power_of_attorney_id: poa, to_email: `${id}@example.invalid`, case_reference: 'GRX-1', status, delivery_status, queued_at: '2027-01-02T10:00:00Z', sent_at: null })
+  const render = (documentAuditLogsHasMore: boolean) => renderToStaticMarkup(createElement(DocumentHistoryList, { customerId: K, sites: [], powersOfAttorney: [],
+    documentsForRender: [{ id: 'd', company_id: C, customer_id: K, power_of_attorney_id: A, document_type: 'power_of_attorney', status: 'active', title: 'Fullmakt', uploaded_at: '2027-01-01T10:00:00Z' }] as never,
+    relations: { gridOwnerDataRequests: [], outboundRequests: [], switchRequests: [], documentAuditLogs: [], documentAuditLogsHasMore, manualMailings: [mail('levererat', A, 'sent', 'delivered'), mail('annan', 'annan-fullmakt', 'sent', 'delivered'), mail('okand', A, 'new_technical_state', null)] } as never })).replaceAll('<!-- -->', '')
+  const html = render(true)
+  expect(html).toContain('Levererat till levererat@example.invalid')
+  expect(html).not.toContain('annan@example.invalid')
+  expect(html).toContain('Okänt läge till okand@')
+  expect(html).not.toContain('new_technical_state')
+  expect(html).toContain('Bara de 200 senaste händelserna visas')
+  expect(render(false)).not.toContain('Bara de 200 senaste')
 })

@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { normalizedStorageObjectName } from '@/lib/tenant/storageObjectScope'
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
@@ -235,6 +236,14 @@ export function poaPdfNeedsArchive(poa: Row): boolean {
   const path = clean(poa.document_path), archive = record(record(poa.metadata).document_archive)
   if (!path || !/\.pdf$/i.test(path)) return true
   return Boolean(clean(archive.sha256)) && archive.original_upload !== true && archive.evidence_sha256 !== evidenceFingerprint(poa)
+}
+
+/** Vilka fullmakter på sidan som saknar en aktuell PDF. Klienten är den inloggades, så bolagsgränsen gäller. */
+export async function poaIdsNeedingPdf(client: Pick<SupabaseClient, 'from'>, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set()
+  const result = await client.from('powers_of_attorney').select('id,reference,document_path,metadata,evidence_payload,fullmakt_snapshot,signed_scope_snapshot,scope_summary,scope,accepted_at,signed_at,signer_name,signer_identity_number,method').in('id', ids)
+  if (result.error) throw result.error
+  return new Set(((result.data ?? []) as Row[]).filter(poaPdfNeedsArchive).map((row) => String(row.id)))
 }
 
 /** Läser bara den sparade filen. Skapar, kompletterar och skriver ingenting. */

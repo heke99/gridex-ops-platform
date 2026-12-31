@@ -110,6 +110,7 @@ beforeAll(async () => {
       await applyForwardMigration(db, '20270120679288_first_z03_owner_consent.sql')
       await applyForwardMigration(db, '20270120679289_immediate_signed_switch.sql')
       await applyForwardMigration(db, '20270120679290_production_receipt_terms_evidence.sql')
+      await applyForwardMigration(db, '20270120679701_legal_version_publication_identity.sql')
     }
   })
   // Supabase Auth lägger inbjudans adress i minnets inkorg.
@@ -330,7 +331,8 @@ it('registrerar plattformens gemensamma prov i driftprövningen', async () => {
 
 it('sparar och granskar bolagets egna avtals- och kontaktuppgifter', async () => {
   stack.signIn(REGISTRAR, company)
-  const { saveCompanyProfileAction, reviewCompanyLegalProfileAction } = await import('@/app/admin/companies/[id]/company-profile-actions')
+  const { saveCompanyProfileAction } = await import('@/app/admin/companies/[id]/company-profile-actions')
+  const { reviewShownLegalProfileAction } = await import('@/app/admin/companies/[id]/legal-profile-review-action')
   const profile: Fields = {
     company_id: company, name, legal_name: name, org_number: '999993-1232', vat_number: 'SE999993123201', website: 'https://prov.example.invalid',
     customer_number_prefix: 'NYA', primary_contact_name: 'Provansvarig', primary_contact_email: 'kontakt@prov.example.invalid',
@@ -346,7 +348,8 @@ it('sparar och granskar bolagets egna avtals- och kontaktuppgifter', async () =>
   const saved = await submit(saveCompanyProfileAction, profile)
   expect(saved.success, saved.error).toContain('komplett')
   stack.signIn(APPROVER, company)
-  expect(await submit(reviewCompanyLegalProfileAction, { company_id: company })).toMatchObject({ success: expect.stringContaining('granskades') })
+  const seen_profile = (await stack.db().query<{ sha: string }>('select source_company_snapshot_sha256 as sha from tenant_legal_profiles where company_id=$1', [company])).rows[0].sha
+  expect(await submit(reviewShownLegalProfileAction, { company_id: company, seen_profile })).toMatchObject({ success: expect.stringContaining('granskad') })
   expect((await guide('Bolagets inställningar')).includes('Betala inom 30 dagar.')).toBe(true)
 })
 

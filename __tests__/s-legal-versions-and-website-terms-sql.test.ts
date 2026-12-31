@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { createDatabaseBefore } from './helpers/signingChainDatabase'
 
-let db: Awaited<ReturnType<typeof createFullCanonicalDatabase>>
+let db: Awaited<ReturnType<typeof createDatabaseBefore>>
 const company = randomUUID(), other = randomUUID(), customer = randomUUID(), actor = randomUUID()
 const offer = randomUUID(), publication = randomUUID(), version = randomUUID(), plan = randomUUID(), planVersion = randomUUID()
-const ask = async (sql: string, args: unknown[] = []) => (await db.query<Record<string, unknown>>(sql, args)).rows
+const ask = async (sql: string, args: unknown[] = []) => (await db.query<Record<string, unknown>>(sql, args).catch((e) => { e.message += ' ## ' + e.where; throw e })).rows
 const one = async <T>(sql: string, args: unknown[] = []) => Object.values((await ask(sql, args))[0] ?? {})[0] as T
 async function seed(sql: string, args: unknown[] = []) {
   await db.exec('set session_replication_role=replica')
@@ -20,9 +20,7 @@ const row = async (table: string, id: string) => (await ask(`select * from ${tab
 const effective = () => one<string>('select tenant_override_id from gridex_tenant_effective_legal_sources_v where company_id=$1 and module_key=$2', [company, 'terms'])
 
 beforeAll(async () => {
-  db = await createFullCanonicalDatabase()
-  await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid
-    join pg_proc p on p.oid=t.tgfoid join pg_namespace n on n.oid=p.pronamespace where n.nspname='gridex_correction_process' on conflict do nothing`)
+  db = await createDatabaseBefore('20270120679701')
   for (const id of [company, other]) await seed(`insert into companies(id,name,status,is_active) values($1,'Prov','active',true)`, [id])
   for (const module of ['terms', 'privacy']) await seed(`insert into legal_templates(module_key,name,status) values($1,$1,'active') on conflict (module_key) do nothing`, [module])
   await seed(`insert into customers(id,company_id,email) values($1,$2,'prov@example.invalid')`, [customer, company])
@@ -102,11 +100,11 @@ describe('webbavtalets tider', () => {
     await db.exec('set session_replication_role=replica')
     await ask(`insert into contract_product_versions(id,contract_product_id,version_number,customer_type,contract_type,pricing_model,status,locked_at,commercial_snapshot,content_sha256,energy_direction)
       values($1,gen_random_uuid(),1,'private','fixed','fixed','approved',now(),'{}','a','consumption')`, [version])
-    await ask(`insert into price_plan_versions(id,company_id,price_plan_id,version_number,status,locked_at,snapshot_json) values($1,$2,$3,1,'published',now(),'{"a":1}')`, [planVersion, company, plan])
-    await ask(`insert into public_contract_offers(id,company_id,publication_status,website_enabled,is_archived,public_name,product_code,contract_type,billing_model,customer_type,contract_publication_version_id,binding_months,notice_months)
-      values($1,$2,'published',true,false,'Prov','prov','fixed','fixed','private',$3,12,1)`, [offer, company, publication])
-    await ask(`insert into contract_publication_versions(id,company_id,contract_product_version_id,price_plan_id,price_plan_version_id,legacy_public_contract_offer_id,offer_reference,status,locked_at,publication_snapshot,content_sha256,version_number)
-      values($1,$2,$3,$4,$5,$6,'prov-offer','published',now(),'{}','a',1)`, [publication, company, version, plan, planVersion, offer])
+    await ask(`insert into price_plan_versions(id,company_id,price_plan_id,version_number,status,locked_at,snapshot_json,content_sha256) values($1,$2,$3,1,'published',now(),'{"a":1}','a')`, [planVersion, company, plan])
+    await ask(`insert into public_contract_offers(id,company_id,publication_status,website_enabled,is_archived,public_name,product_code,contract_type,billing_model,customer_type,contract_publication_version_id,binding_months,notice_months,energy_direction)
+      values($1,$2,'published',true,false,'Prov','prov','fixed','fixed','private',$3,12,1,'consumption')`, [offer, company, publication])
+    await ask(`insert into contract_publication_versions(id,contract_publication_id,legal_bundle_version_id,customer_type,channel,energy_direction,contract_product_version_id,price_plan_id,price_plan_version_id,legacy_public_contract_offer_id,offer_reference,status,locked_at,publication_snapshot,content_sha256,version_number)
+      values($1,gen_random_uuid(),gen_random_uuid(),'private','website','consumption',$2,$3,$4,$5,'prov-offer','published',now(),'{}','a',1)`, [publication, version, plan, planVersion, offer])
     await ask(`insert into contract_price_options(company_id,contract_product_version_id,price_plan_version_id,contract_publication_version_id,option_reference,option_code,customer_name,contract_type,binding_months,notice_months,auto_renew_enabled,status)
       values($1,$2,$3,$4,'prov-option','prov-option','Prov','fixed',24,3,false,'active')`, [company, version, planVersion, publication])
     await db.exec('set session_replication_role=origin')

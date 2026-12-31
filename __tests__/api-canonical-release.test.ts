@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('server-only', () => ({}))
 import customerPortalOpenApi from '@/docs/openapi/customer-portal-v1.json'
 import websiteOpenApi from '@/docs/openapi/website-integration-v1.json'
 import { parseCustomerEventPayload } from '@/lib/customer-portal/customerEvents'

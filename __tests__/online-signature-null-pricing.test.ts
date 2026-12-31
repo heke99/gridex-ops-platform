@@ -11,6 +11,6 @@ describe('frozen signed-agreement prices', () => {
     expect(frozenPriceSummary({ monthly_fee_sek: null, price_components_snapshot: [{ component_code: 'monthly_fee', component_type: 'fixed_monthly_fee', calculation_type: 'fixed_monthly', amount: 49, unit: 'sek_month', name: 'Månadsavgift' }] })).toBe('Månadsavgift: 49 kr/mån exkl. moms')
   })
   it('preserves an explicitly frozen zero fee', () => {
-    expect(frozenPriceSummary({ monthly_fee_sek: 0, invoice_fee_sek: '0' })).toBe('0 kr/mån, 0 kr/faktura')
+    expect(frozenPriceSummary({ monthly_fee_sek: 0, invoice_fee_sek: '0' })).toBe('0 kr/mån exkl. moms, 0 kr/faktura exkl. moms')
   })
 })
