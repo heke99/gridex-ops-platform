@@ -6,6 +6,7 @@ import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDataba
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
 import { createFakeDb } from './helpers/poaMailFakeDb'
+import { prepareManualMailReview } from './helpers/manualMailReview'
 
 const io = vi.hoisted(() => ({ client: null as unknown, send: vi.fn(), resolution: vi.fn() }))
 vi.mock('server-only', () => ({}))
@@ -42,6 +43,7 @@ beforeAll(async () => {
   expect(start).toBeGreaterThan(0)
   await db.exec(source.slice(start, source.indexOf('$$;', start) + 3))
   await prepareServiceRole(db)
+  await prepareManualMailReview(db)
   await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
   await insertMigrationReferenceRows(db, ['gridex_ediel_retention.record_class_catalog'], file => file.startsWith('20261001012305_'))
 }, 180_000)

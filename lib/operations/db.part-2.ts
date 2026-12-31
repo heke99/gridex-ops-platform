@@ -1,4 +1,5 @@
 // Extracted from db.ts; keep public imports on the facade module.
+import { formatStatusLabel } from "@/lib/ui/format";
 import { protectedCustomerIds } from '@/lib/customers/protectedIdentity'
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { CustomerSiteRow, MeteringPointRow } from "@/lib/masterdata/types"
@@ -795,8 +796,8 @@ export async function createSupplierSwitchRequest(
       event_type: "created",
       event_status: "success",
       message: [plan.change, primaryBusinessBlocker
-      ? `Switchärende skapat men väntar på komplettering: ${primaryBusinessBlocker.message}.`
-      : "Switchärende skapat och köat för vidare handläggning."].filter(Boolean).join(" "),
+      ? `Ärendet är skapat men behöver kompletteras: ${primaryBusinessBlocker.message}.`
+      : "Ärendet är skapat och väntar på handläggning."].filter(Boolean).join(" "),
       payload: {
       requestType: params.requestType,
       requestedStartDate: plan.requested,
@@ -905,8 +906,8 @@ export async function updateSupplierSwitchRequestStatus(
     eventStatus: params.status,
     message:
       params.status === "failed" || params.status === "rejected"
-        ? (params.failureReason ?? "Status uppdaterad med felorsak.")
-        : `Switchärende uppdaterat till status ${params.status}.`,
+        ? (params.failureReason ?? "Ärendet har stoppats. Skälet är inte angivet.")
+        : `Ärendet är uppdaterat. Ny status: ${formatStatusLabel(params.status)}.`,
     payload: {
       status: params.status,
       externalReference: params.externalReference ?? null,
@@ -1058,7 +1059,7 @@ export async function finalizeSupplierSwitchExecution(
 
   if (requestBefore.status !== "accepted") {
     throw new Error(
-      "Switchärendet måste vara accepted efter inbound PRODAT Z04 innan det kan slutföras",
+      "Bytet kan slutföras först när nätägaren har godkänt det.",
     );
   }
 
@@ -1079,10 +1080,10 @@ export async function finalizeSupplierSwitchExecution(
         event_status: "completed",
         message:
           params.executionSource === "automation_sweep"
-            ? "Leveransen aktiverades automatiskt efter inbound PRODAT Z04 och uppnått startdatum."
+            ? "Leveransen startade automatiskt på startdagen, efter nätägarens svar."
             : params.executionSource === "bulk_admin_ready_queue"
-              ? "Switchen slutfördes från bulk-kön för ready-to-execute."
-              : "Switchen slutfördes manuellt från operations.",
+              ? "Bytet är slutfört."
+              : "Bytet är slutfört.",
         payload: {
           executionSource: params.executionSource,
           executionNotes: params.executionNotes ?? null,

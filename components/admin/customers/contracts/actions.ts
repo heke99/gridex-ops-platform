@@ -1,5 +1,6 @@
 'use server'
 
+import { MIXED_INTERVALS, MIXED_INTERVAL_FIELD, MIXED_INTERVAL_REQUIRED_MESSAGE, type MixedInterval } from '@/lib/customer-contracts/mixedInterval'
 import { catalogPricesOverridden, firstContractPricingError, validateContractPricing } from '@/lib/customer-contracts/pricingValidation'
 import { revalidatePath } from 'next/cache'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -20,7 +21,7 @@ import {
 } from '@/lib/customer-contracts/invoiceFeeRule'
 import { importSignedAgreementForContract } from '@/lib/customer-contracts/importSignedAgreement'
 import { STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
-import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
+import { dynamicPriceContractType, isDynamicPriceContract } from '@/lib/customer-legal/obligations'
 import {
   SIGNED_AGREEMENT_IMPORTED_MESSAGE,
   SIGNED_AGREEMENT_IMPORT_FAILED_MESSAGE,
@@ -58,6 +59,7 @@ import {
   parseStringOrNull,
   parseTerminationReason,
 } from './helpers'
+import { parseNoticePeriod } from '@/lib/customer-contracts/noticePeriod'
 import {
   commercialModelFromSnapshot,
   mergeFrozenPriceComponentsWithCommercialSelection,
@@ -135,8 +137,11 @@ function buildPriceSnapshot(input: {
   adminFeeSek?: number | null
   breakFeeSek?: number | null
   vatRate?: number | null
+  intervalResolution?: string | null
 }) {
   return {
+    // Bara mixavtal behöver uppgiften. Övriga avtalstyper säger själva hur priset räknas.
+    ...(input.intervalResolution ? { interval_resolution: input.intervalResolution } : {}),
     fixedPriceOrePerKwh: input.fixedPriceOrePerKwh ?? null,
     spotMarkupOrePerKwh: input.spotMarkupOrePerKwh ?? null,
     variableFeeOrePerKwh: input.variableFeeOrePerKwh ?? null,
@@ -321,6 +326,14 @@ function parseCreateSigningChoice(
 }
 
 type ResolvedCreateSigningChoice = Extract<ResolvedSigningChoice, { ok: true }>
+
+/** Mixavtalets rörliga del: per månad, timme eller kvart. Null för övriga avtalstyper. */
+function mixedIntervalResolution(formData: FormData, saved?: CustomerContractRow['price_snapshot']): MixedInterval | null | 'missing' {
+  if (parseContractType(formData.get('contract_type')) !== 'mixed') return null
+  const isInterval = (value: unknown): value is MixedInterval => MIXED_INTERVALS.some((interval) => interval.value === value)
+  const chosen = formData.has(MIXED_INTERVAL_FIELD) ? formData.get(MIXED_INTERVAL_FIELD) : saved?.interval_resolution
+  return isInterval(chosen) ? chosen : 'missing'
+}
 
 // G2-DYNPRIS-SAMTYCKE: importing an already signed hourly/quarter agreement
 // requires the staff confirmation; validated before the contract is created.
@@ -644,7 +657,7 @@ export async function createContractFromOfferAction(formData: FormData) {
     return {status:'invalid' as const, message: entry?.[1] ?? 'Välj hur avtalet ska signeras.',
       field: entry ? fields[entry[0] as keyof typeof fields] : 'signing_method'}
   }
-  const consentError = staffDynamicPriceConsentError(formData, signingChoice, offer.contract_type)
+  const consentError = staffDynamicPriceConsentError(formData, signingChoice, dynamicPriceContractType(offer.contract_type, offer.version_snapshot, offer.commercial_snapshot))
   if (consentError) return consentError
   if (invoiceFeeRefused({ energyDirection: offer.energy_direction, invoiceFeeSek: offer.invoice_fee_sek, components: offerFeeRows(offer), agreedOn: signingChoice.signedDate })) {
     return { status: 'invalid' as const, message: OFFER_INVOICE_FEE_REFUSED_MESSAGE, field: 'contract_offer_id' }
@@ -1048,8 +1061,13 @@ export async function createContractAction(formData: FormData) {
     return {status:'invalid' as const, message: entry?.[1] ?? 'Välj hur avtalet ska signeras.',
       field: entry ? fields[entry[0] as keyof typeof fields] : 'signing_method'}
   }
-  const consentError = staffDynamicPriceConsentError(formData, signingChoice, parseContractType(formData.get('contract_type')))
+  const mixedInterval = mixedIntervalResolution(formData)
+  if (mixedInterval === 'missing') return { status: 'invalid' as const, message: MIXED_INTERVAL_REQUIRED_MESSAGE, field: MIXED_INTERVAL_FIELD }
+  const consentError = staffDynamicPriceConsentError(formData, signingChoice,
+    dynamicPriceContractType(parseContractType(formData.get('contract_type')), { interval_resolution: mixedInterval }))
   if (consentError) return consentError
+  const notice = parseNoticePeriod(formData.get('notice_months'), formData.get('notice_days'))
+  if (!notice.ok) return { status: 'invalid' as const, message: notice.message, field: notice.field }
   const status: CustomerContractRow['status'] = signingChoice.createStatus
   const siteId = parseStringOrNull(formData.get('site_id'))
   const meteringPointId = parseStringOrNull(formData.get('metering_point_id'))
@@ -1125,6 +1143,7 @@ export async function createContractAction(formData: FormData) {
     breakFeeSek,
     vatRate,
     priceSnapshot: buildPriceSnapshot({
+      intervalResolution: mixedInterval,
       fixedPriceOrePerKwh,
       spotMarkupOrePerKwh,
       variableFeeOrePerKwh,
@@ -1155,7 +1174,8 @@ export async function createContractAction(formData: FormData) {
     greenFeeMode,
     greenFeeValue,
     bindingMonths: parseIntOrNull(formData.get('binding_months')),
-    noticeMonths: parseIntOrNull(formData.get('notice_months')),
+    noticeMonths: notice.noticeMonths,
+    ...(notice.noticeDays === null ? {} : { noticeDays: notice.noticeDays }),
     optionalFeeLines: [],
     startsAt,
     endsAt,
@@ -1247,7 +1267,7 @@ function controlledContractUpdateError(error: unknown): unknown {
 }
 
 const SEALED_TEXT_FIELDS = ['site_id', 'metering_point_id', 'contract_name', 'contract_type', 'green_fee_mode', 'discount_unit', 'terms_version'] as const
-const SEALED_NUMBER_FIELDS = ['fixed_price_ore_per_kwh', 'spot_markup_ore_per_kwh', 'variable_fee_ore_per_kwh', 'monthly_fee_sek', 'invoice_fee_sek', 'green_fee_value', 'discount_value', 'start_fee_sek', 'admin_fee_sek', 'break_fee_sek', 'binding_months', 'notice_months', 'auto_renew_term_months'] as const
+const SEALED_NUMBER_FIELDS = ['fixed_price_ore_per_kwh', 'spot_markup_ore_per_kwh', 'variable_fee_ore_per_kwh', 'monthly_fee_sek', 'invoice_fee_sek', 'green_fee_value', 'discount_value', 'start_fee_sek', 'admin_fee_sek', 'break_fee_sek', 'binding_months', 'notice_months', 'notice_days', 'auto_renew_term_months'] as const
 const SEALED_DATE_FIELDS = ['starts_at', 'ends_at', 'signed_at'] as const
 
 /** True when a submitted value differs from a column the database seals once
@@ -1426,6 +1446,8 @@ export async function updateContractAction(formData: FormData) {
   await assertCustomerSiteTenant({ companyId, customerId, siteId })
   await assertMeteringPointTenant({ companyId, customerId, siteId, meteringPointId })
 
+  const notice = parseNoticePeriod(formData.get('notice_months'), formData.get('notice_days'))
+  if (!notice.ok) throw new Error(notice.message)
   const signedAt = parseStringOrNull(formData.get('signed_at'))
   const startsAt = parseStringOrNull(formData.get('starts_at'))
   const endsAt = parseStringOrNull(formData.get('ends_at'))
@@ -1465,6 +1487,9 @@ export async function updateContractAction(formData: FormData) {
     endsAt,
   }))
   if (updatePricingError) throw new Error(updatePricingError)
+  const mixedInterval = mixedIntervalResolution(formData, before.price_snapshot)
+  // Ett förslag som avbryts behöver inte kompletteras först.
+  if (mixedInterval === 'missing' && !['cancelled', 'expired', 'terminated'].includes(nextStatus)) throw new Error(MIXED_INTERVAL_REQUIRED_MESSAGE)
   const endedBy = nextStatus === 'terminated' && before.status !== 'terminated'
     ? await requireContractEndedBy(formData, { companyId, customerContractId: contractId })
     : null
@@ -1495,6 +1520,7 @@ export async function updateContractAction(formData: FormData) {
       priceSnapshot: {
         ...manualProductionConfiguration(before),
         ...buildPriceSnapshot({
+          intervalResolution: mixedInterval === 'missing' ? null : mixedInterval,
           fixedPriceOrePerKwh,
           spotMarkupOrePerKwh,
           variableFeeOrePerKwh,
@@ -1526,7 +1552,8 @@ export async function updateContractAction(formData: FormData) {
       greenFeeMode,
       greenFeeValue,
       bindingMonths: parseIntOrNull(formData.get('binding_months')),
-      noticeMonths: parseIntOrNull(formData.get('notice_months')),
+      noticeMonths: notice.noticeMonths,
+      noticeDays: notice.noticeDays,
       startsAt,
       endsAt,
       signedAt,

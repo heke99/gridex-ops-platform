@@ -251,6 +251,8 @@ export async function recordGaveUpInboundMail(input: { mailId: string; companyId
 
 /** Mottagningens slutsats när ett fel i en fil med flera meddelanden stoppade hela filen. */
 export const INTERCHANGE_FILE_REJECTED = 'interchange_file_rejected'
+/** Mottagningens slutsats när det inte går att avgöra vilken fil som använde referensen först. */
+export const INTERCHANGE_REUSE_REVIEW = 'interchange_reuse_review'
 
 /**
  * NY.54, R5.20: en fil med flera meddelanden stoppades som helhet. Ärendet sparas innan mejlet hålls, så att en
@@ -269,7 +271,7 @@ export async function recordRejectedInterchangeCase(input: {
   receivedAt: string | null
   dueAt: string | null
   /** Filen är behandlad men dess CONTRL kunde inte skapas, eller felfri men med ett innehåll som en person avgör. */
-  cause?: 'interchange_file_contrl_held' | 'interchange_file_content_held'
+  cause?: 'interchange_file_contrl_held' | 'interchange_file_content_held' | 'interchange_order_unproven'
 }): Promise<void> {
   await openReview(await readReview(input.mailId, input.storedCompanyId), { id: input.mailId, companyId: input.companyId, mailboxId: input.mailboxId })
   const now = new Date().toISOString()
@@ -280,7 +282,8 @@ export async function recordRejectedInterchangeCase(input: {
     inbound_email_message_id: input.mailId, source_message_id: null, environment: input.environment, reason: input.reason,
     issue_type: UNREADABLE_MAIL_ISSUE_TYPE, severity: 'critical', status: 'open', updated_at: now,
     extracted_identifiers: { inboundEmailMessageId: input.mailId, responseRisk: { eventKey, cause: input.cause ?? INTERCHANGE_FILE_REJECTED,
-      matchStatus: input.cause === 'interchange_file_content_held' ? 'utilts_packaging_review' : INTERCHANGE_FILE_REJECTED, receivedAt: input.receivedAt, dueAt: input.dueAt, notifiedAt: now } },
+      matchStatus: input.cause === 'interchange_file_content_held' ? 'utilts_packaging_review'
+        : input.cause === 'interchange_order_unproven' ? INTERCHANGE_REUSE_REVIEW : INTERCHANGE_FILE_REJECTED, receivedAt: input.receivedAt, dueAt: input.dueAt, notifiedAt: now } },
   }
   const read = await (cases().select('id') as ScopedQuery).eq('extracted_identifiers->responseRisk->>eventKey', eventKey)
   if (read.error || !read.data) throw new UnreadableMailCaseError('interchange_file_case_read_failed', read.error)
@@ -306,7 +309,7 @@ export async function hasOpenFileCase(mailId: string): Promise<boolean> {
 
 /** Granskningen gäller hela filen. Avslutas den av en operatör är även filens ärende avgjort. */
 export const concludedFileReview = (matchStatus: unknown): boolean =>
-  typeof matchStatus === 'string' && [INTERCHANGE_FILE_REJECTED, 'utilts_packaging_review', 'multiple_messages_partial_review'].includes(matchStatus)
+  typeof matchStatus === 'string' && [INTERCHANGE_FILE_REJECTED, INTERCHANGE_REUSE_REVIEW, 'utilts_packaging_review', 'multiple_messages_partial_review'].includes(matchStatus)
 
 /** Filens original finns nu, så svaret skapas av kvittensmotorn. Bara ärendet om att svaret saknades avslutas. */
 export async function closeMissingFileReplyCase(mailId: string): Promise<void> {

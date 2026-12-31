@@ -11,8 +11,8 @@ const SECTIONS: Array<{ tab: CaseTab; title: string }> = [
 ]
 
 /** Kundens ärenden på kundkortet: samma lista som sidan Ärenden, bara den här kunden. Kortet har redan prövat rätten till kunden. */
-export default async function CustomerCases({ companyId, customerId, customerNumber, actorUserId, isPlatformAdmin, permissions }: {
-  companyId: string; customerId: string; customerNumber: string | null; actorUserId: string; isPlatformAdmin: boolean; permissions: string[]
+export default async function CustomerCases({ companyId, customerId, actorUserId, isPlatformAdmin, permissions }: {
+  companyId: string; customerId: string; actorUserId: string; isPlatformAdmin: boolean; permissions: string[]
 }) {
   if (!isPlatformAdmin && !hasPermissionRequirement(permissions, getAdminPageRequirement('cases.overview'))) {
     return <p className="text-sm text-slate-700">Du har inte behörighet att se kundens ärenden.</p>
@@ -21,12 +21,12 @@ export default async function CustomerCases({ companyId, customerId, customerNum
   const result = await readResult(async () => {
     const extra = await readExtraCases(scope)
     return Promise.all(SECTIONS.map(({ tab }) => readCaseOverview({
-    scope, extra, page: 1, perPage: PER_TAB, filter: { tab, type: null, search: '', gridOwnerId: null, from: null, to: null },
+    scope, extra, page: 1, ownCount: true, perPage: PER_TAB, filter: { tab, type: null, search: '', gridOwnerId: null, from: null, to: null },
     })))
   }, { definitionVersion: 'case_overview_v1', errorCode: 'CUSTOMER_CASES_UNAVAILABLE' })
   if (result.kind === 'unavailable') return <p role="alert" className="text-sm text-red-800">Ärendena kunde inte läsas. Ladda om sidan om en stund.</p>
   const all = (tab: CaseTab) => {
-    const params = new URLSearchParams({ flik: tab, ...(customerNumber ? { sok: customerNumber } : {}), ...(isPlatformAdmin ? { bolag: companyId } : {}) })
+    const params = new URLSearchParams({ flik: tab, kund: customerId, ...(isPlatformAdmin ? { bolag: companyId } : {}) })
     return `/admin/arenden?${params}`
   }
   return (
@@ -36,9 +36,9 @@ export default async function CustomerCases({ companyId, customerId, customerNum
         const { items, counts } = result.data[index]
         return (
           <section key={tab} aria-label={title} className="space-y-3">
-            <h3 className="text-base font-semibold text-slate-950">{title} ({counts[tab]})</h3>
+            <h3 className="text-base font-semibold text-slate-950">{title} ({counts[tab] ?? 'antal saknas'})</h3>
             <CaseItems items={items} showCustomer={false} showCompany={false} empty={tab === 'arkiv' ? 'Inga lösta ärenden.' : 'Inga ärenden här.'} />
-            {counts[tab] > items.length ? <Link href={all(tab)} className="text-sm font-semibold text-emerald-800 underline">Visa alla {counts[tab]} i Ärenden</Link> : null}
+            {(counts[tab] ?? 0) > items.length ? <Link href={all(tab)} className="text-sm font-semibold text-emerald-800 underline">Visa alla {counts[tab]} i Ärenden</Link> : null}
           </section>
         )
       })}

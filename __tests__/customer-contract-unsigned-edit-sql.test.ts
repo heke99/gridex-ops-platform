@@ -141,6 +141,24 @@ describe('actual atomic unsigned agreement edit transaction',()=>{
    and c.actual_start_at='2026-10-01' coherent from customer_contracts c join contract_price_snapshots s on s.id=c.contract_price_snapshot_id where c.id='${id(3)}'`)
   expect(rows[0].coherent).toBe(true)
  })
+ it('sparar uppsägningstid i dagar i avtal och prisbild och nekar dagar tillsammans med månader',async()=>{
+  // Bara den del av migreringen som rör funktioner i den här databasen. Hela filen provas i ratta-u-notice-days.
+  const sql=fs.readFileSync('supabase/migrations/20270120680001_contract_notice_days.sql','utf8')
+  const loop=' ) v(target,anchor,replacement) LOOP'
+  expect(sql.split(loop)).toHaveLength(2)
+  await db.exec('begin')
+  try{
+   await db.exec(sql.replace(loop,' ) v(target,anchor,replacement) WHERE to_regprocedure(target) IS NOT NULL LOOP'))
+   await db.exec('savepoint before_edit')
+   expect(await edit({notice_months:1,notice_days:14,override_reason:'Båda'})).toMatchObject({error:'22023',message:'unsigned_contract_edit_terms_invalid'})
+   await db.exec('rollback to savepoint before_edit')
+   expect(await edit({notice_months:null,notice_days:400,override_reason:'För många'})).toMatchObject({error:'22023'})
+   await db.exec('rollback to savepoint before_edit')
+   expect(await edit({notice_months:null,notice_days:14,override_reason:'Fjorton dagar'})).toMatchObject({ok:true,pricing_revised:true,links_revoked:1})
+   const {rows}=await db.query(`select c.notice_days,c.notice_months,c.price_snapshot->'notice_days' frozen,s.snapshot_json->'notice_days' ledger from customer_contracts c join contract_price_snapshots s on s.id=c.contract_price_snapshot_id where c.id='${id(3)}'`)
+   expect(rows[0]).toEqual({notice_days:14,notice_months:null,frozen:14,ledger:14})
+  }finally{await db.exec('rollback')}
+ })
  it('holds campaign/version changes instead of leaving parallel metadata inconsistent',async()=>{
   const before=await counts();expect(await edit({terms_version:'forged-label',override_reason:'Cannot relabel terms'})).toMatchObject({error:'22023',message:'unsigned_contract_edit_campaign_version_requires_template'});expect(await counts()).toEqual(before)
  })

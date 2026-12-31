@@ -118,6 +118,9 @@ beforeAll(async () => {
       await applyForwardMigration(db, '20270120679296_internal_offer_signature_lock.sql')
       await applyForwardMigration(db, '20270120679302_ediel_rule_edition_utilts_header.sql')
       await applyForwardMigration(db, '20270120679701_legal_version_publication_identity.sql')
+      await applyForwardMigration(db, '20270120680050_first_mail_approval_page.sql')
+      await applyForwardMigration(db, '20270120680051_first_send_owner_assignment.sql')
+      await applyForwardMigration(db, '20270120680052_first_mail_never_stuck.sql')
     }
   })
   // Supabase Auth lägger inbjudans adress i minnets inkorg.
@@ -689,8 +692,8 @@ it('kräver ägarens kundbundna beslut före signering och ett separat transport
   expect(pending).toMatchObject({ allowed: false, pending: false, bindingId: expect.any(String) })
   const subject = { contractId: draft.contract_id }
   expect(await firstZ03Allowed(company, subject)).toBe(false)
-  const result = await submit(approveFirstZ03Action.bind(null, company, pending.bindingId!), { ...draft, first_z03: 'approve' })
-  expect(result.status, result.message).toBe('ok')
+  const result = await submit(approveFirstZ03Action.bind(null, company, pending.bindingId!), { contract_choice: draft.customer_id + '/' + draft.contract_id, first_z03: 'approve' })
+  expect(result.beslut).toBe('anmalan-godkand')
   expect(await readFirstZ03Status(company)).toMatchObject({ allowed: false, pending: true })
   expect(await firstZ03Allowed(company, subject)).toBe(false)
   expect(boundary.sent).not.toHaveBeenCalled()
@@ -1184,7 +1187,7 @@ it('visar varför handläggaren ännu inte kan förbereda Z03', async () => {
     const details = await summary()
     expect(details.includes(customerId)).toBe(true)
     expect(details.includes(pointId)).toBe(true)
-    const prepare = details.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes('Anmäl leverantörsbyte'))
+    const prepare = details.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes('Anmäl leverantörsbyte') && r.includes('name="forceRegenerate"'))
     expect(prepare).toBeTruthy()
     const { prepareZ03WithReasonAction } = await import('@/app/admin/operations/switches/prepare-outbound-action')
     expect(field(prepare!, 'switchRequestId')).toBe(id)
@@ -1197,7 +1200,7 @@ it('visar varför handläggaren ännu inte kan förbereda Z03', async () => {
     expect((await request())?.error).toContain('aktivt medlemskap och rätt behörighet')
     stack.signIn(users[2].id, company)
     const missing = await request()
-    expect(missing?.error).toBe('En avvikelse behöver utredas. Kontrollera underlaget innan du försöker igen.')
+    expect(missing?.error).toContain('Kontrollen av avtalet kunde inte slutföras. Inget har skickats.')
     stack.signIn(REGISTRAR, company)
     expect((await summary()).includes('Kontrollera uppgifterna i ärendet innan du gör anmälan.')).toBe(true)
   } finally { storage.mockRestore() }

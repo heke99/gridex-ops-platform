@@ -1,6 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { assertCompanyAccessForGuard } from '@/lib/tenant/entityGuards'
@@ -35,21 +36,30 @@ export async function resolvePoaReplyAction(form: FormData) {
 export async function createPoaDocumentAction(form: FormData) {
   const guard = await requireAdminActionAccess(['poa.write', 'customers.write'])
   const powerOfAttorneyId = String(form.get('poa_id') ?? '')
-  if (!isUuid(powerOfAttorneyId)) throw new Error('Ogiltig fullmaktsreferens.')
-  if (!guard.isPlatformAdmin && !guard.companyId) throw new Error('Bolagskoppling saknas.')
-  const client = await createSupabaseServerClient()
-  let query = client.from('powers_of_attorney').select('company_id,customer_id').eq('id', powerOfAttorneyId)
-  if (!guard.isPlatformAdmin) query = query.eq('company_id', guard.companyId!)
-  const { data, error } = await query.maybeSingle()
-  if (error) throw error
-  if (!data?.company_id || !data.customer_id) throw new Error('Fullmakten hittades inte.')
-  await assertCompanyAccessForGuard(data.company_id, guard)
-  await assertUserCanOperateCompany(guard.userId, data.company_id)
-  const document = await ensurePoaPdfArchive({ companyId: data.company_id, customerId: data.customer_id, powerOfAttorneyId })
-  const logged = await tenantInsert(data.company_id, 'audit_logs', { actor_user_id: guard.userId,
-    action: 'POWER_OF_ATTORNEY_PDF_CREATED', entity_type: 'powers_of_attorney', entity_id: powerOfAttorneyId, new_values: { document_path: document.path } })
-  if (logged.error) throw new Error('PDF:en är sparad, men åtgärden kunde inte loggas. Läs om sidan och meddela driften.')
-  revalidatePath('/admin/powers-of-attorney')
+  // Sidan visar beskedet. Ett fel här får inte ge en tom felsida.
+  redirect(`/admin/powers-of-attorney?pdf=${await savePoaDocument(guard, powerOfAttorneyId)}`)
+}
+
+async function savePoaDocument(guard: Awaited<ReturnType<typeof requireAdminActionAccess>>, powerOfAttorneyId: string): Promise<'created' | 'missing' | 'failed' | 'not_logged'> {
+  if (!isUuid(powerOfAttorneyId) || (!guard.isPlatformAdmin && !guard.companyId)) return 'missing'
+  try {
+    const client = await createSupabaseServerClient()
+    let query = client.from('powers_of_attorney').select('company_id,customer_id').eq('id', powerOfAttorneyId)
+    if (!guard.isPlatformAdmin) query = query.eq('company_id', guard.companyId!)
+    const { data, error } = await query.maybeSingle()
+    if (error) throw error
+    if (!data?.company_id || !data.customer_id) return 'missing'
+    await assertCompanyAccessForGuard(data.company_id, guard)
+    await assertUserCanOperateCompany(guard.userId, data.company_id)
+    const document = await ensurePoaPdfArchive({ companyId: data.company_id, customerId: data.customer_id, powerOfAttorneyId })
+    revalidatePath('/admin/powers-of-attorney')
+    const logged = await tenantInsert(data.company_id, 'audit_logs', { actor_user_id: guard.userId,
+      action: 'POWER_OF_ATTORNEY_PDF_CREATED', entity_type: 'powers_of_attorney', entity_id: powerOfAttorneyId, new_values: { document_path: document.path } })
+    return logged.error ? 'not_logged' : 'created'
+  } catch (error) {
+    console.error('[powers-of-attorney] pdf_not_created', { powerOfAttorneyId, code: (error as { code?: unknown } | null)?.code ?? null })
+    return 'failed'
+  }
 }
 
 /** PROV.A05 / R19: the database checks that the person holds customers.protected_identity.manage in the attachment's company. */

@@ -88,7 +88,7 @@ describe('det som paketet inte ger svar på går till en person i tid', () => {
     const { id, answer, tasks: own } = await receive({ code: 'Z04', objects: objects('Z26', 'Z70') })
     expect(answer).toEqual(['CONTRL positive'])
     expect(own).toEqual([])
-    expect(await rows(`select task_type "type",title from customer_operation_tasks where metadata->>'lastResortMessageId'=$1`, [id])).toMatchObject([{ title: 'Avgör en anmälan med både Z04A och Z04D' }])
+    expect(await rows(`select task_type "type",title from customer_operation_tasks where metadata->>'lastResortMessageId'=$1`, [id])).toMatchObject([{ title: 'Avgör en anmälan om både leverans och mottagning av el' }])
   }, T)
   it.each<[string, (wire: string) => string]>([
     ['två undertyper i samma uppgift', wire => recount(wire.replace("CAV+Z99'", "CAV+Z22'CAV+Z23'"))],

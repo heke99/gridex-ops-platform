@@ -5,7 +5,7 @@ const notificationsPath = '/api/v1/customer/notifications'
 
 function runCompatibilityCheck(
   scenario: 'current' | 'additive' | 'removed-operation' | 'missing-predecessor'
-    | 'legacy' | 'open-choices' | 'optional-documents' | 'optional-payment' | 'open-order' | 'automatic-opt-in',
+    | 'legacy' | 'open-choices' | 'optional-documents' | 'optional-payment' | 'open-order' | 'missing-price-consent' | 'open-price-consent' | 'automatic-opt-in',
 ) {
   const preload = String.raw`
     import fs from 'node:fs'
@@ -43,6 +43,8 @@ function runCompatibilityCheck(
           choices.properties.order_confirmation.properties.production_receipt_terms.properties.accepted.default = true
         }
         if (scenario === 'open-order') choices.properties.order_confirmation.additionalProperties = true
+        if (scenario === 'missing-price-consent') delete choices.properties.dynamic_price_consent
+        if (scenario === 'open-price-consent') choices.properties.dynamic_price_consent.required = ['accepted']
         return JSON.stringify(document)
       }
       if (absolute !== portalPath || scenario === 'current' || scenario === 'missing-predecessor') {
@@ -86,6 +88,8 @@ describe('published API operation compatibility', () => {
     ['optional-documents', 'document-bound legal acceptances'],
     ['optional-payment', 'invalid or open checkout choices'],
     ['open-order', 'invalid or open checkout choices'],
+    ['missing-price-consent', 'legacy consent fallback'],
+    ['open-price-consent', 'invalid or open checkout choices'],
     ['automatic-opt-in', 'invalid or open checkout choices'],
   ] as const)('rejects an invalid checkout contract (%s)', (scenario, reason) => {
     const result = runCompatibilityCheck(scenario)

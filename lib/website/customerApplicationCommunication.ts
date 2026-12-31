@@ -1,4 +1,5 @@
 import { DYNAMIC_PRICE_RISK_VERSION, ensureDynamicPriceConsentForSigning, websiteDynamicPriceConsent } from "@/lib/customer-legal/dynamicPriceConsent";
+import { dynamicPriceContractType } from "@/lib/customer-legal/obligations";
 import { hasWithdrawalInformation } from '@/lib/customer-legal/earlyStartRequest'
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
 //lib/website/customerApplications.ts
@@ -1012,7 +1013,7 @@ export async function finalizeWebsiteContractSignature(input: {
   // Databasen signerar inte tim- eller kvartspris utan sparat samtycke.
   await ensureDynamicPriceConsentForSigning({
     companyId: input.companyId, customerId: input.customerId, contractId: input.contract.id,
-    contractType: input.publicOffer.contract_type, accepted: websiteDynamicPriceConsent(input.consents),
+    contractType: dynamicPriceContractType(input.publicOffer.contract_type, input.publicOffer.pricing_snapshot), accepted: websiteDynamicPriceConsent(input.consents),
     riskInformationVersion: DYNAMIC_PRICE_RISK_VERSION, channel: "website_application",
     today: new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date(input.acceptedAt)),
   });

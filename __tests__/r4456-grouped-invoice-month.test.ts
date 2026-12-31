@@ -16,7 +16,7 @@ vi.mock('@/lib/tenant/scope', () => ({ requireOperationalCompanyId: async () => 
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: async () => ({ companyId: port.company }) }))
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
 // Månadens underlag och produktionens beräkning har egna prov.
-vi.mock('@/lib/metering/monthlyAutopilot', () => ({ runMeteringMarketDataAutopilot: async () => ({ review: 0, stopped: 0, requested: 0 }) }))
+vi.mock('@/lib/metering/monthlyAutopilot', () => ({ runMeteringMarketDataAutopilot: async () => ({ review: 0, stopped: 0, requested: 0, decisions: [] }) }))
 vi.mock('@/lib/billing/underlayEngine', () => ({ generateBillingUnderlaysForMonth: async () => ({ results: [], priceTimelineReviewContractIds: [] }) }))
 vi.mock('@/lib/production/compensationMonth', async original => ({ ...await original<object>(), prepareProductionMonth: async () => ({ receipts: [], blocked: 0 }) }))
 vi.mock('@/lib/billing/brpDayReview', () => ({ reviewBrpDays: async () => ({ receipts: [], blocked: 0, missingReviewTasks: [] }) }))

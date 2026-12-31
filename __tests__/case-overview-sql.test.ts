@@ -1,19 +1,23 @@
 // Sidan Ärenden: databasens lista över pågående och lösta ärenden, prövad mot hela schemat och de riktiga radreglerna.
+import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { blockerType } from '@/lib/cases/blockerCases'
 import { isOperationActionRequired, OPERATION_ACTION_STATUSES, OPERATION_TERMINAL_STATUSES } from '@/lib/operations/actionableStatus'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { applyForwardMigration } from './helpers/forwardMigration'
 
+vi.mock('server-only', () => ({}))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 const uid = (group: string, number: number) => `${group.padEnd(8, '0')}-0000-4000-8000-${String(number).padStart(12, '0')}`
 const A = uid('aa', 1), B = uid('bb', 1)
 const OWNER_A = uid('aa', 10), OWNER_B = uid('bb', 10), SUPER = uid('cc', 10)
 const ANNA = uid('aa', 20), BO = uid('bb', 20), HIDDEN = uid('aa', 21), GONE = uid('aa', 22)
 const SITE = uid('aa', 30), POINT = uid('aa', 40), GRID = uid('dd', 1)
 const ALL = ['customer_operation_tasks', 'customer_info_requests', 'grid_owner_data_requests', 'grid_owner_information_requests',
-  'supplier_switch_requests', 'customer_cases', 'customer_blockers', 'customer_operation_events', 'customer_operation_jobs', 'outbound_requests']
-type Row = { source: string; id: string; company_id: string; customer_name: string | null; type: string; tab: string; status: string; title: string | null
+  'supplier_switch_requests', 'customer_cases', 'ediel_inbound_cases', 'customer_operation_events', 'customer_operation_jobs', 'outbound_requests']
+type Row = { source: string; id: string; company_id: string; customer_name: string | null; type: string; tab: string; status: string; title: string | null; customer_status: string | null; ref: string | null
   bolag: string; grid_owner_id: string | null; resolved_at: string | null; resolved_by: string | null; last_editor: string | null; recorded: boolean; message: string | null }
 type Answer = { counts: Record<'atgard' | 'pagar' | 'vantar' | 'arkiv', number>; rows: Row[]; gridOwners: string[] }
 let db: PGlite
@@ -29,6 +33,10 @@ async function as<T>(user: string | null, work: () => Promise<T>): Promise<T> {
     return result
   } catch (error) { await db.exec('rollback'); throw error }
 }
+/** Lägger in rader utan tabellernas egna händelser. Bolagsgräns och lägen prövas ändå. */
+async function raw(sql: string) {
+  try { await db.exec(`begin; set local session_replication_role = replica; ${sql}; commit`) } catch (error) { await db.exec('rollback'); throw error }
+}
 type Ask = { company?: string | null; customer?: string; sources?: string[]; extra?: unknown[]; limit?: number; offset?: number; [filter: string]: unknown }
 const list = (user: string, { company = A, customer, sources = ALL, extra = [], limit = 50, offset = 0, ...filter }: Ask = {}) => as(user, async () =>
   (await db.query<{ value: Answer }>('select public.gridex_case_overview_v1($1,$2,$3,$4,$5,$6,$7) as value',
@@ -39,6 +47,8 @@ const task = (id: number, company: string, customer: string | null, status: stri
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   await applyForwardMigration(db, '20270120679900_case_overview')
+  await applyForwardMigration(db, '20270120679901_case_read_policies_once_per_query')
+  await applyForwardMigration(db, '20270120679902_customer_metering_days')
   // Registren som händelselagringen kräver fylls av migreringar och finns inte i schemafilen.
   await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
   await db.exec('set row_security = on')
@@ -76,10 +86,12 @@ afterAll(async () => { await db?.close() })
 describe('flikar, antal och filter', () => {
   it('delar upp bolagets ärenden i fyra flikar med rätt antal', async () => {
     const answer = await list(OWNER_A)
-    // Uppgift 1, nekade mätvärden, ånger och kundfråga. Den arkiverade kundens öppna uppgift är dold som i dag.
-    expect(answer.rows.map(row => row.id).sort()).toEqual([uid('70', 1), uid('71', 2), uid('73', 1), uid('73', 2)].sort())
-    expect(answer.counts).toEqual({ atgard: 4, pagar: 1, vantar: 2, arkiv: 5 })
-    expect(answer.rows.every(row => row.message === null)).toBe(true)
+    // Uppgift 1, nekade mätvärden, ånger och kundfråga. Den arkiverade kundens öppna uppgift syns också: den kan gälla slutfakturan.
+    expect(answer.rows.map(row => row.id).sort()).toEqual([uid('70', 1), uid('70', 6), uid('71', 2), uid('73', 1), uid('73', 2)].sort())
+    expect(answer.rows.find(row => row.id === uid('70', 6))).toMatchObject({ customer_status: 'archived' })
+    expect(answer.counts).toEqual({ atgard: 5, pagar: 1, vantar: 2, arkiv: 5 })
+    // Orsaken lämnas till appen, som skriver om den till vanliga ord. Utskick och automatiska steg lämnar inget råfel till bolaget.
+    expect(answer.rows.find(row => row.id === uid('71', 2))!.message).toBe('E73 nekad')
   })
   it('filtrerar begäran av mätvärden i varje flik', async () => {
     for (const [tab, id] of [['vantar', 1], ['atgard', 2]] as const) {
@@ -103,21 +115,18 @@ describe('flikar, antal och filter', () => {
     expect((await list(OWNER_A)).gridOwners).toEqual([GRID])
   })
   it('räknar och bläddrar rätt över 1 000 rader', async () => {
-    await db.exec(`begin; set local session_replication_role = replica;
+    await raw(`
       insert into public.customer_operation_tasks(company_id,customer_id,task_type,status,title,created_at,updated_at)
-      select '${B}','${BO}','invoice_lines_mismatch','open','Rad '||n,'2026-01-01','2026-01-01'::timestamptz + n * interval '1 minute' from generate_series(1,2505) n; commit`)
+      select '${B}','${BO}','invoice_lines_mismatch','open','Rad '||n,'2026-01-01','2026-01-01'::timestamptz + n * interval '1 minute' from generate_series(1,2505) n`)
     onTestFinished(async () => { await db.exec(`delete from public.customer_operation_tasks where task_type='invoice_lines_mismatch'`) })
     const started = performance.now()
     const last = await list(OWNER_B, { company: B, type: 'faktura', limit: 50, offset: 2500 })
     expect(last.counts.atgard).toBe(2505)
     expect(last.rows.map(row => row.title)).toEqual(['Rad 5', 'Rad 4', 'Rad 3', 'Rad 2', 'Rad 1'])
     const elapsed = performance.now() - started
-    // Tabellens befintliga radregel prövar bolaget för varje rad och står för nästan hela tiden. Listan får inte lägga till mycket.
-    const plain = performance.now()
-    await as(OWNER_B, () => db.query('select count(*) from public.customer_operation_tasks'))
-    const baseline = performance.now() - plain
-    if (process.env.CASE_TIMING) console.log('ms', Math.round(elapsed), 'varav radregeln', Math.round(baseline))
-    expect(elapsed).toBeLessThan(baseline * 2 + 1_500)
+    if (process.env.CASE_TIMING) console.log('ms', Math.round(elapsed))
+    // Bolaget prövas en gång per fråga. Med en prövning per rad tog samma fråga flera sekunder.
+    expect(elapsed).toBeLessThan(2_500)
   }, 60_000)
 })
 
@@ -171,6 +180,240 @@ describe('bolagsärenden utan kund', () => {
   })
 })
 
+describe('nekat byte', () => {
+  it('ligger kvar som åtgärd tills bytet har anmälts igen', async () => {
+    const add = (id: number, status: string, day: string) => raw(`
+      insert into public.supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,incoming_supplier_name,status,failure_reason,created_at,updated_at)
+      values ('${uid('72', id)}','${B}','${BO}','${SITE}','${uid('bb', 40)}','Prov','${status}','APERAK avvisade Ediel-meddelandet.','${day}','${day}')`)
+    onTestFinished(async () => { await raw(`delete from public.supplier_switch_requests where company_id='${B}'`) })
+    await add(20, 'rejected', '2026-12-01')
+    expect((await list(OWNER_B, { company: B, type: 'byte' })).rows).toMatchObject([{ id: uid('72', 20), tab: 'atgard', status: 'rejected', message: 'APERAK avvisade Ediel-meddelandet.' }])
+    await add(21, 'submitted', '2026-12-02')
+    expect((await list(OWNER_B, { company: B, type: 'byte' })).counts).toEqual({ atgard: 0, pagar: 0, vantar: 1, arkiv: 1 })
+  })
+})
+
+describe('nekat eller misslyckat är aldrig löst utan uppföljare', () => {
+  // Varje slags begäran i alla nekade och misslyckade lägen som tabellen tillåter.
+  const CASES: Array<[string, string, string, string[]]> = [
+    ['supplier_switch_requests', 'incoming_supplier_name,site_id,metering_point_id', `'Prov','${SITE}','${POINT}'`, ['rejected', 'failed']],
+    ['customer_info_requests', 'request_type,target_party_type,site_id', `'z01_customer_masterdata','grid_owner','${SITE}'`, ['rejected', 'failed', 'negative_aperak']],
+    ['grid_owner_data_requests', 'request_scope,site_id,requested_period_start,requested_period_end', `'meter_values','${SITE}','2026-10-31','2026-11-29'`, ['failed']],
+    ['grid_owner_information_requests', 'request_type,customer_site_id', `'facility_lookup','${SITE}'`, ['failed', 'timeout', 'grid_owner_rejected_request', 'negative_aperak_received', 'z02_rejected']],
+  ]
+  it.each(CASES.flatMap(([table, columns, values, statuses]) => statuses.map(status => [table, status, columns, values] as const)))('%s med läget %s', async (table, status, columns, values) => {
+    const insert = (id: number, state: string, day: string) => raw(`
+      insert into public.${table}(id,company_id,customer_id,status,created_at,updated_at,${columns}) values ('${uid('77', id)}','${B}','${BO}','${state}','${day}','${day}',${values})`)
+    onTestFinished(async () => { await raw(`delete from public.${table} where company_id='${B}'`) })
+    const where = async () => {
+      const both = await list(OWNER_B, { company: B, sources: [table] })
+      const open = await list(OWNER_B, { company: B, sources: [table], part: 'oppna' }), closed = await list(OWNER_B, { company: B, sources: [table], part: 'arkiv', tab: 'arkiv' })
+      // Delad läsning ger samma svar som hela.
+      expect({ ...open.counts, arkiv: closed.counts.arkiv }).toEqual(both.counts)
+      return { open: open.rows.map(row => row.id), closed: closed.rows.map(row => [row.id, row.status]) }
+    }
+    await insert(1, status, '2026-12-01')
+    expect(await where()).toEqual({ open: [uid('77', 1)], closed: [] })
+    // Ett avbrutet nytt försök är ingen uppföljare.
+    await insert(2, table === 'supplier_switch_requests' ? 'cancelled_before_start' : 'cancelled', '2026-12-02')
+    expect((await where()).open).toEqual([uid('77', 1)])
+    await insert(3, table === 'supplier_switch_requests' ? 'submitted' : 'sent', '2026-12-03')
+    expect((await where())).toEqual({ open: [], closed: expect.arrayContaining([[uid('77', 1), 'replaced']]) })
+  })
+  // Granskarens prov: ett nytt ärende för en annan eller okänd anläggning döljer aldrig det nekade.
+  const [S1, S2, P1, P2] = [uid('bb', 30), uid('bb', 31), uid('bb', 41), uid('bb', 42)]
+  const PLACES: Array<[string, [string | null, string | null], [string | null, string | null], boolean]> = [
+    ['annan plats och mätpunkt', [S1, P1], [S2, P2], true], ['samma plats, annan mätpunkt', [S1, P1], [S1, P2], true],
+    ['gammal utan mätpunkt, ny på annan plats', [S1, null], [S2, P2], true], ['ny utan mätpunkt på annan plats', [S1, P1], [S2, null], true],
+    ['ingen anläggning ifylld', [null, null], [null, null], true], ['samma plats', [S1, null], [S1, null], false], ['samma plats och mätpunkt', [S1, P1], [S1, P1], false],
+  ]
+  it.each([
+    ['supplier_switch_requests', 'incoming_supplier_name,site_id,metering_point_id', `'P'`, 'rejected', 'submitted'],
+    ['supplier_switch_requests', 'incoming_supplier_name,site_id,metering_point_id', `'P'`, 'failed', 'submitted'],
+    ['customer_info_requests', 'request_type,site_id,metering_point_id', `'z01_customer_masterdata'`, 'negative_aperak', 'sent'],
+    ['grid_owner_data_requests', 'request_scope,site_id,metering_point_id', `'meter_values'`, 'failed', 'sent'],
+    ['grid_owner_information_requests', 'request_type,customer_site_id,metering_point_id', `'facility_lookup'`, 'z02_rejected', 'sent'],
+  ])('annan anläggning: %s', async (table, columns, first, denied, next) => {
+    onTestFinished(async () => { await raw(`delete from public.${table} where company_id='${B}'`) })
+    const place = (values: Array<string | null>) => values.map(value => value ? `'${value}'` : 'null').join()
+    for (const [name, old, fresh, stays] of PLACES) {
+      // Ett byte har alltid både plats och mätpunkt.
+      if (table === 'supplier_switch_requests' && [...old, ...fresh].includes(null)) continue
+      await raw(`delete from public.${table} where company_id='${B}'; insert into public.${table}(id,company_id,customer_id,status,created_at,updated_at,${columns}) values
+        ('${uid('77', 1)}','${B}','${BO}','${denied}','2026-12-01','2026-12-01',${first},${place(old)}),('${uid('77', 2)}','${B}','${BO}','${next}','2026-12-02','2026-12-02',${first},${place(fresh)})`)
+      expect([name, (await list(OWNER_B, { company: B, sources: [table], part: 'oppna' })).rows.some(row => row.id === uid('77', 1))]).toEqual([name, stays])
+    }
+  }, 60_000)
+  it.each(['failed', 'waiting_attention', 'syntax_rejected', 'application_rejected', 'functional_rejected'])('utskick med läget %s', async status => {
+    const insert = (id: number, state: string, day: string) => raw(`
+      insert into public.outbound_requests(id,company_id,customer_id,request_type,source_id,status,created_at,updated_at) values ('${uid('78', id)}','${B}','${BO}','supplier_switch','${uid('79', 1)}','${state}','${day}','${day}')`)
+    onTestFinished(async () => { await raw(`delete from public.outbound_requests where company_id='${B}'`) })
+    await insert(1, status, '2026-12-01')
+    const read = async () => (await list(OWNER_B, { company: B, sources: ['outbound_requests'] })).rows.map(row => [row.id, row.status])
+    expect(await read()).toEqual([[uid('78', 1), status.endsWith('rejected') ? 'rejected' : 'failed']])
+    await insert(2, 'acknowledged', '2026-12-02')
+    expect(await read()).toEqual([])
+  })
+  it('ett utskick som gick fel visas inte när begäran redan är löst, även när bara öppna läses', async () => {
+    await raw(`
+      insert into public.outbound_requests(id,company_id,customer_id,request_type,source_id,status,created_at,updated_at) values ('${uid('78', 9)}','${A}','${ANNA}','meter_values','${uid('71', 3)}','failed','2026-12-01','2026-12-01')`)
+    onTestFinished(async () => { await raw(`delete from public.outbound_requests`) })
+    expect((await list(OWNER_A, { part: 'oppna' })).rows.map(row => row.id)).not.toContain(uid('78', 9))
+  })
+  it('automatiskt steg och kundärende', async () => {
+    await raw(`
+      insert into public.customer_operation_jobs(id,company_id,customer_id,job_type,status,idempotency_key) values ('${uid('7a', 1)}','${B}','${BO}','supplier_switch','failed','prov');
+      insert into public.customer_cases(id,company_id,customer_id,case_type,status,cancellation_status,title,source,tenant_visible) values ('${uid('7a', 2)}','${B}','${BO}','withdrawal','manual_follow_up','rejected','Ånger','admin',true)`)
+    onTestFinished(async () => { await raw(`delete from public.customer_operation_jobs; delete from public.customer_cases where company_id='${B}'`) })
+    expect((await list(OWNER_B, { company: B, sources: ['customer_operation_jobs', 'customer_cases'], part: 'oppna' })).counts.atgard).toBe(2)
+  })
+})
+
+describe('delad läsning', () => {
+  it('öppna och lösta läses var för sig med samma antal och rader som tillsammans', async () => {
+    for (const user of [OWNER_A, SUPER]) for (const ask of [{}, { type: 'matvarden' }, { search: 'anna' }, { gridOwnerId: GRID }, { customer: ANNA }]) {
+      const company = user === SUPER ? null : A
+      const both = await list(user, { company, ...ask }), open = await list(user, { company, ...ask, part: 'oppna' })
+      const archive = await list(user, { company, ...ask, part: 'arkiv', limit: 0 })
+      expect(open.rows).toEqual(both.rows)
+      expect(open.counts.arkiv).toBe(0)
+      expect({ ...open.counts, arkiv: archive.counts.arkiv }).toEqual(both.counts)
+      expect(archive.rows).toEqual([])
+      expect((await list(user, { company, ...ask, tab: 'arkiv', part: 'arkiv' })).rows).toEqual((await list(user, { company, ...ask, tab: 'arkiv' })).rows)
+    }
+  }, 60_000)
+})
+
+describe('inkommande meddelanden', () => {
+  it('visas bara för superadmin, och löses när någon har beslutat', async () => {
+    const add = (id: number, company: string | null, status: string, reviewed = false) => `insert into public.ediel_inbound_cases(id,company_id,ediel_message_id,case_type,status,message_family,message_code,reviewed_by,reviewed_at)
+      values ('${uid('7b', id)}',${company ? `'${company}'` : 'null'},'${uid('7c', id)}','supplier_switch_confirmation','${status}','PRODAT','Z04',${reviewed ? `'${SUPER}','2026-12-07T10:00:00Z'` : 'null,null'});`
+    await raw(`${add(1, A, 'pending_review')} ${add(2, null, 'failed')} ${add(3, A, 'rejected', true)} ${add(4, A, 'rejected')} ${add(5, A, 'applied', true)} ${add(6, A, 'approved', true)}`)
+    onTestFinished(async () => { await raw(`delete from public.ediel_inbound_cases`) })
+    const sources = ['ediel_inbound_cases']
+    for (const part of [undefined, 'oppna']) {
+      const seen = await list(SUPER, { company: null, sources, part })
+      expect(seen.rows.map(row => row.id).sort()).toEqual([uid('7b', 1), uid('7b', 2), uid('7b', 4)])
+      expect(seen.rows.find(row => row.id === uid('7b', 1))).toMatchObject({ type: 'byte', ref: uid('7c', 1) })
+      expect(seen.counts.pagar).toBe(1)
+    }
+    const solved = await list(SUPER, { company: null, sources, tab: 'arkiv', part: 'arkiv' })
+    expect(solved.rows.map(row => [row.id, row.resolved_by, row.resolved_at])).toEqual(expect.arrayContaining([[uid('7b', 3), SUPER, '2026-12-07T10:00:00+00:00'], [uid('7b', 5), SUPER, '2026-12-07T10:00:00+00:00']]))
+    expect((await list(OWNER_A, { sources })).counts).toEqual({ atgard: 0, pagar: 0, vantar: 0, arkiv: 0 })
+  })
+})
+
+describe('exakt kund', () => {
+  it('K-101 ger inte K-1010', async () => {
+    const [one, ten] = [uid('bb', 101), uid('bb', 1010)]
+    await raw(`
+      insert into public.customers(id,company_id,customer_number,first_name,status) values ('${one}','${B}','K-101','Ett','active'),('${ten}','${B}','K-1010','Tio','active');
+      ${task(101, B, one, 'open')} ${task(1010, B, ten, 'open')}`)
+    onTestFinished(async () => { await raw(`delete from public.customer_operation_tasks where customer_id in ('${one}','${ten}'); delete from public.customers where id in ('${one}','${ten}')`) })
+    expect((await list(OWNER_B, { company: B, customer: one })).rows.map(row => row.id)).toEqual([uid('70', 101)])
+  })
+})
+
+describe('mätvärdenas läge', () => {
+  type Days = { month: string; days: number; complete_days: number; kwh: string | null; month_done: boolean }
+  const read = (user: string, company = A, customer = ANNA) => as(user, async () => (await db.query<Days>('select * from public.gridex_customer_metering_days_v1($1,$2)', [company, customer])).rows)
+  it('räknar hela dagar med värden i leveransen, bara för det egna bolaget', async () => {
+    const S = `at time zone 'Europe/Stockholm'`, previous = `date_trunc('month', now() ${S}) - interval '1 month'`
+    onTestFinished(async () => { await raw(`delete from public.metering_values; delete from public.customer_supply_periods; delete from public.metering_points`) })
+    // Leverans från den 3:e. Kvartsvärden för de fem första dagarna, men ett kvart saknas den 5:e och hela den 6:e har ett dygnsvärde.
+    await raw(`
+      insert into public.metering_points(id,company_id,customer_id,site_id,metering_point_id) values ('${POINT}','${A}','${ANNA}','${SITE}','735999000000000101');
+      insert into public.customer_supply_periods(company_id,customer_id,metering_point_id,start_date) select '${A}','${ANNA}','${POINT}',(${previous} + interval '2 days')::date;
+      insert into public.metering_values(company_id,customer_id,site_id,metering_point_id,value_kwh,read_at,period_start,period_end)
+        select '${A}','${ANNA}','${SITE}','${POINT}',0.25,q,q,q + interval '15 minutes'
+        from generate_series((${previous}) ${S}, (${previous} + interval '5 days') ${S} - interval '15 minutes', interval '15 minutes') q
+        where q <> (${previous} + interval '4 days 12 hours') ${S};
+      insert into public.metering_values(company_id,customer_id,site_id,metering_point_id,value_kwh,read_at,period_start,period_end)
+        select '${A}','${ANNA}','${SITE}','${POINT}',10,q,q,(${previous} + interval '6 days') ${S} from (select (${previous} + interval '5 days') ${S} q) x`)
+    const started = performance.now(), rows = await read(OWNER_A), elapsed = performance.now() - started
+    const { rows: [month] } = await db.query<{ days: number; quarters: number }>(`select extract(day from date_trunc('month', now() ${S}) - interval '1 day')::int as days,
+      (extract(epoch from (${previous} + interval '5 days') ${S} - (${previous} + interval '2 days') ${S}) / 900)::int as quarters`)
+    const last = rows.find(row => row.month_done)!
+    expect(last).toMatchObject({ days: month.days - 2, complete_days: 3 })
+    expect(Number(last.kwh)).toBeCloseTo((month.quarters - 1) * 0.25 + 10)
+    if (process.env.CASE_TIMING) console.log('ms dagar', Math.round(elapsed))
+    expect(await read(SUPER)).toEqual(rows)
+    expect(await read(OWNER_B)).toEqual([])
+    expect(await read(OWNER_B, B)).toEqual([])
+  })
+  describe('första och sista leveransdagen', () => {
+    // Samma funktion med en fast klocka, så att månader med tidsskifte kan provas.
+    const SQL = readFileSync('supabase/migrations/20270120679902_customer_metering_days.sql', 'utf8')
+    beforeAll(async () => { await db.exec(SQL.replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION').replaceAll('now()', `current_setting('prov.nu')::timestamptz`)) })
+    afterAll(async () => { await db.exec(SQL.replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION')) })
+    /** Leveransperiod och timvärden för hela tiden mars till oktober. Svaret: månad, leveransdagar, hela dagar, kWh. */
+    async function month(now: string, columns: string, values: string) {
+      onTestFinished(async () => { await raw(`delete from public.metering_values; delete from public.customer_supply_periods; delete from public.metering_points`) })
+      const first = `(date_trunc('month', '${now}'::timestamptz at time zone 'Europe/Stockholm') - interval '1 month') at time zone 'Europe/Stockholm'`
+      await raw(`insert into public.metering_points(id,company_id,customer_id,site_id,metering_point_id) values ('${POINT}','${A}','${ANNA}','${SITE}','735999000000000101');
+        insert into public.customer_supply_periods(company_id,customer_id,metering_point_id,${columns}) values ('${A}','${ANNA}','${POINT}',${values});
+        insert into public.metering_values(company_id,customer_id,site_id,metering_point_id,value_kwh,read_at,period_start,period_end)
+          select '${A}','${ANNA}','${SITE}','${POINT}',1,q,q,q + interval '1 hour' from generate_series(${first}, '${now}'::timestamptz, interval '1 hour') q`)
+      await db.query(`select set_config('prov.nu',$1,false)`, [now])
+      return (await read(OWNER_A)).map(row => [row.month, row.days, row.complete_days, Number(row.kwh)])
+    }
+    const MAY = '2026-05-20T10:00:00Z'
+    it('utflytt mitt i månaden: sista dagen räknas med', async () => {
+      expect(await month(MAY, 'start_date,end_date,status', `'2026-01-01','2026-04-15','ended'`)).toEqual([['2026-04', 15, 15, 360]])
+    })
+    it('verkligt slutdatum går före planerat', async () => {
+      expect(await month(MAY, 'start_date,end_date,actual_end_date,status', `'2026-01-01','2026-04-30','2026-04-10','ending'`)).toEqual([['2026-04', 10, 10, 240]])
+    })
+    it('market_end_at vid midnatt är första dagen utan leverans, och går före slutdatumen', async () => {
+      expect(await month(MAY, 'start_date,actual_end_date,market_end_at,status', `'2026-01-01','2026-04-20','2026-04-16 00:00+01','ended'`)).toEqual([['2026-04', 15, 15, 360]])
+    })
+    it('market_start_at styr första dagen', async () => {
+      expect(await month(MAY, 'start_date,actual_start_date,market_start_at,end_date,status', `'2026-04-01','2026-04-05','2026-04-10 00:00+01','2026-04-15','confirmed_by_grid_owner'`)).toEqual([['2026-04', 6, 6, 6 * 24 - 1]])
+    })
+    it('ett slut i dag eller senare räknas högst till i går', async () => {
+      for (const end of ['2026-05-20', '2026-06-30']) {
+        expect(await month(MAY, 'start_date,end_date,status', `'2026-05-01','${end}','active'`)).toEqual([['2026-05', 19, 19, 456]])
+        await raw(`delete from public.metering_values; delete from public.customer_supply_periods; delete from public.metering_points`)
+      }
+    })
+    // Mars har en timme mindre och oktober en timme mer.
+    it.each([
+      ['mars, hela månaden', '2026-04-10T10:00:00Z', `'2026-01-01','2026-03-31'`, ['2026-03', 31, 31, 31 * 24 - 1]],
+      ['mars, slut på dagen för tidsskiftet', '2026-04-10T10:00:00Z', `'2026-01-01','2026-03-29'`, ['2026-03', 29, 29, 29 * 24 - 1]],
+      ['oktober, hela månaden', '2026-11-10T10:00:00Z', `'2026-01-01','2026-10-31'`, ['2026-10', 31, 31, 31 * 24 + 1]],
+      ['oktober, slut på dagen för tidsskiftet', '2026-11-10T10:00:00Z', `'2026-01-01','2026-10-25'`, ['2026-10', 25, 25, 25 * 24 + 1]],
+    ])('%s', async (_name, now, dates, expected) => {
+      expect(await month(now, 'start_date,end_date,status', `${dates},'ended'`)).toEqual([expected])
+    })
+    it.each([['market_end_at i mars', '2026-04-10T10:00:00Z', '2026-03-30 00:00+01', ['2026-03', 29, 29, 29 * 24 - 1]],
+      ['market_end_at i oktober', '2026-11-10T10:00:00Z', '2026-10-26 00:00+01', ['2026-10', 25, 25, 25 * 24 + 1]]])('%s', async (_name, now, end, expected) => {
+      expect(await month(now, 'start_date,market_end_at,status', `'2026-01-01','${end}','ended'`)).toEqual([expected])
+    })
+    it('marknadstid vid midnatt normaltid på sommaren: start den 1 juli ger hela juli', async () => {
+      // 00:00+01 är klockan 01 svensk sommartid. Timmen före hör till förra leverantören.
+      const july = await month('2026-08-10T10:00:00Z', 'start_date,market_start_at,end_date,status', `'2026-07-01','2026-07-01 00:00+01','2026-07-31','active'`)
+      expect(july).toEqual([['2026-07', 31, 31, 31 * 24 - 1]])
+      // Samma svar när det bara finns värden från leveransens första ögonblick.
+      await raw(`delete from public.metering_values where period_start < '2026-07-01 00:00+01'`)
+      expect((await read(OWNER_A)).map(row => [row.month, row.days, row.complete_days])).toEqual([['2026-07', 31, 31]])
+      await raw(`delete from public.metering_values where period_start = '2026-07-01 00:00+01'`)
+      expect((await read(OWNER_A)).map(row => [row.month, row.days, row.complete_days])).toEqual([['2026-07', 31, 30]])
+    })
+    it.each([
+      ['2026-08-10T10:00:00Z', `'2026-07-01','2026-06-30 22:00Z','2026-07-31','active'`, ['2026-07', 31, 31, 31 * 24]],
+      ['2026-07-10T10:00:00Z', `'2026-06-11','2026-06-10 22:00Z','2026-06-30','active'`, ['2026-06', 20, 20, 20 * 24]],
+    ])('start vid svensk midnatt på sommaren (22:00 UTC) ger dagen efter som första dag', async (now, values, expected) => {
+      expect(await month(now, 'start_date,market_start_at,end_date,status', values)).toEqual([expected])
+    })
+    it('slut den 1 juli vid midnatt normaltid ger hela juni och ingen rad för juli', async () => {
+      expect(await month('2026-07-10T10:00:00Z', 'start_date,market_end_at,status', `'2026-01-01','2026-07-01 00:00+01','ended'`)).toEqual([['2026-06', 30, 30, 720]])
+    })
+    it.each(['cancelled', 'pending', 'draft'])('en period med läget %s är ingen leverans', async status => {
+      expect(await month(MAY, 'start_date,status', `'2026-04-01','${status}'`)).toEqual([])
+    })
+  })
+})
+
 describe('arkivet', () => {
   it('hittar inte på tid eller person för gamla lösta ärenden', async () => {
     const { rows } = await list(OWNER_A, { tab: 'arkiv' })
@@ -198,6 +441,16 @@ describe('arkivet', () => {
     await as(null, () => db.query(`update public.customer_operation_tasks set status='open' where id=$1`, [uid('70', 31)]))
     expect((await list(OWNER_A)).rows.find(row => row.id === uid('70', 31))).toMatchObject({ tab: 'atgard', resolved_at: null, resolved_by: null })
   })
+  it('använder inte ett gammalt namn när ärendet öppnas och löses igen', async () => {
+    await raw(`insert into public.customer_blockers(id,company_id,customer_id,blocker_type,status,title) values ('${uid('b0', 1)}','${A}','${ANNA}','x','open','x')`)
+    const set = (status: string, by: string | null) => as(null, () => db.query('update public.customer_blockers set status=$2, resolved_by=coalesce($3,resolved_by) where id=$1', [uid('b0', 1), status, by]))
+    const receipt = async () => (await db.query<{ resolved_by: string | null }>('select resolved_by from gridex_case_overview.resolutions where source_id=$1', [uid('b0', 1)])).rows[0].resolved_by
+    await set('resolved', OWNER_A)
+    expect(await receipt()).toBe(OWNER_A)
+    await set('open', null)
+    await set('resolved', null)
+    expect(await receipt()).toBeNull()
+  })
   it('kvittot kan inte skrivas eller läsas över bolagsgränsen', async () => {
     await expect(as(OWNER_A, () => db.query('delete from gridex_case_overview.resolutions'))).rejects.toMatchObject({ code: '42501' })
     expect(await as(OWNER_B, async () => (await db.query('select * from gridex_case_overview.resolutions')).rows)).toEqual([])
@@ -218,11 +471,19 @@ describe('registrerade ärendekällor', () => {
   })
 })
 
+describe('typen', () => {
+  it.each([['route_missing_contact', 'ovrigt'], ['contact_customer', 'kundkontakt'], ['contact_grid_owner', 'anlaggning'], ['invoice_lines_mismatch', 'faktura'], ['missing_facility_id', 'anlaggning']])('%s är %s, lika i databasen och i appen', async (kind, type) => {
+    expect((await db.query<{ type: string }>('select gridex_case_overview.type_v1($1) as type', [kind])).rows[0].type).toBe(type)
+    expect(blockerType(kind)).toBe(type)
+  })
+})
+
 describe('indelningen följer arbetskön', () => {
   const tab = async (status: string | null, source = '') => (await db.query<{ tab: string }>('select gridex_case_overview.tab_v1($1,$2) as tab', [source, status])).rows[0].tab
   it('visar allt som arbetskön kräver åtgärd för, och ett okänt läge', async () => {
     for (const status of [...OPERATION_ACTION_STATUSES, 'framtida_lage', null]) expect([status, await tab(status)]).toEqual([status, 'atgard'])
-    for (const status of OPERATION_TERMINAL_STATUSES) expect([status, await tab(status)]).toEqual([status, 'arkiv'])
+    // Arbetskön slutar visa ett nekat ärende. Sidan Ärenden arkiverar det inte: ett nej är inte löst.
+    for (const status of OPERATION_TERMINAL_STATUSES) expect([status, await tab(status)]).toEqual([status, status === 'rejected' ? 'atgard' : 'arkiv'])
   })
   it('väntar eller pågår bara när arbetskön säger att ingen åtgärd behövs', async () => {
     const { rows } = await db.query<{ status: string }>(`select distinct m[1] as status from pg_constraint k, regexp_matches(pg_get_constraintdef(k.oid), '''([a-z0-9_]+)''::text', 'g') m
@@ -234,6 +495,6 @@ describe('indelningen följer arbetskön', () => {
       if ((value === 'atgard') !== isOperationActionRequired({ status })) known.push(status)
     }
     // Arbetskön läser aldrig dessa lägen: uppgiften är klar, eller bytet avbryts just nu.
-    expect(known.sort()).toEqual(['cancellation_requested', 'cancellation_sent', 'cancelled_before_start', 'done'])
+    expect(known.sort()).toEqual(['cancellation_requested', 'cancellation_sent', 'cancelled_before_start', 'done', 'rejected'])
   })
 })

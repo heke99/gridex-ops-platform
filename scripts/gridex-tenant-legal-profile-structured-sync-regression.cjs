@@ -12,6 +12,7 @@ const migrationPath = 'supabase/migrations/20260717190000_company_legal_profile_
 const migration = read(migrationPath)
 const companyPage = read('app/admin/companies/[id]/page.tsx')
 const companyAction = read('app/admin/companies/[id]/company-profile-actions.ts')
+const reviewAction = read('app/admin/companies/[id]/legal-profile-review-action.ts')
 const tenantPage = read('app/admin/company-settings/page.tsx')
 const tenantAction = read('app/admin/company-settings/actions.ts')
 const contractAction = read('app/admin/contracts/actions.ts')
@@ -45,11 +46,11 @@ for (const source of [companyAction, tenantAction]) {
   assert(source.includes('updateCompanyAndRebuildLegalProfile'), 'A company write path does not use the atomic RPC helper')
 }
 assert(!companyAction.includes('markReviewed: true'), 'Normal superadmin save must not approve legal review')
-assert(companyAction.includes('reviewCompanyLegalProfile'), 'Superadmin page lacks a dedicated legal review operation')
+assert(reviewAction.includes('reviewCompanyLegalProfile({') && companyPage.includes('reviewShownLegalProfileAction'), 'Superadmin page lacks a dedicated legal review operation')
 assert(!tenantAction.includes('markReviewed: true'), 'Tenant edits must never approve legal review')
 assert(helper.includes("rpc('gridex_update_company_and_rebuild_legal_profile'"), 'Shared helper does not call the canonical RPC')
 assert(helper.includes('p_mark_reviewed: false'), 'Normal company writes do not force fresh review state')
-assert(helper.includes("rpc('gridex_review_company_legal_profile'"), 'Dedicated review RPC helper is missing')
+assert(helper.includes("rpc('gridex_review_company_legal_profile_v2'"), 'Dedicated review RPC helper is missing')
 
 const fields = [
   'legal_name', 'org_number', 'vat_number', 'address_line_1', 'address_line_2', 'postal_code', 'city', 'country_code',

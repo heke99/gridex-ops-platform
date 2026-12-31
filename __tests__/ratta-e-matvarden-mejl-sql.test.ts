@@ -34,6 +34,7 @@ vi.mock('@/lib/website/legacyFacilityRequestReconciliation', () => ({ reconcileL
 vi.mock('@/lib/energy/pendingExactAddressResolution', () => ({ processPendingExactAddressResolutions: idle }))
 vi.mock('@/lib/ediel/sla/checkAckDeadlines', () => ({ checkAckDeadlines: idle }))
 vi.mock('@/lib/ediel/operations/businessExpectationSweep', () => ({ sweepEdielBusinessExpectations: idle }))
+vi.mock('@/lib/customer-notifications/assignedSupplyDelivery', () => ({ reconcileAssignedSupplyDeliveries: idle, startAssignedSupplyInformationDurably: idle }))
 vi.mock('@/lib/customer-legal/contractEndNotices', () => ({ runContractEndNotices: idle }))
 vi.mock('@/lib/ediel/reviews/ruleReviewSweep', () => ({ runRuleReviewSweep: idle }))
 vi.mock('@/lib/production/finalPayouts', () => ({ runProductionFinalPayouts: idle, runProductionSpecifications: idle }))

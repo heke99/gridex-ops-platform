@@ -58,6 +58,7 @@ import type { CustomerSiteRow, MeteringPointRow, GridOwnerRow } from '@/lib/mast
 import { switchMessageColumns, type TimelineMessage } from '@/lib/ediel/sessionMessageColumns'
 import { formatStatusLabel } from '@/lib/ui/format'
 import { readFirstZ03ResendState } from '@/lib/ediel/production/firstZ03Consent'
+import { currentUserIsSuperadmin } from '@/lib/email/firstSendOwner'
 import RejectedSwitchPanel from '@/components/admin/operations/RejectedSwitchPanel'
 import { readSwitchRejection } from '@/lib/operations/rejectionReasons'
 import { switchRejectedByAck } from '@/lib/operations/types'
@@ -423,13 +424,15 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
    timeline={hasOwnZ03 ? await readSwitchT24Timeline(requestCompanyId, request.id) : null} />
  </>
 
+ const firstCustomer = Boolean(requestCompanyId) && switchRejectedByAck(request)
+   && await readFirstZ03ResendState(requestCompanyId!, request.id).catch(() => null) === 'confirm'
  const rejectedPanel = requestCompanyId && switchRejectedByAck(request) ? <RejectedSwitchPanel switchRequestId={request.id}
    reasons={await readSwitchRejection(requestCompanyId, request.id, request.outbound_z03_message_id ?? null)}
    customerHref={customerHref} startDate={request.requested_start_date}
    canResend={access.permissions.includes(MASTERDATA_PERMISSIONS.WRITE) && !request.paused_at && !request.lifecycle_blocked
      && (await readWritableSwitchCompanyIds(supabase, [requestCompanyId])).has(requestCompanyId)}
-   superadmin={tenantScope.isPlatformAdmin}
-   firstCustomer={await readFirstZ03ResendState(requestCompanyId, request.id).catch(() => null) === 'confirm'} /> : null
+   superadmin={firstCustomer && tenantScope.isPlatformAdmin && await currentUserIsSuperadmin(requestCompanyId!)}
+   firstCustomer={firstCustomer} /> : null
 
  const [warningRequest] = await withEarlyStartEvidence([request])
  const invoiceePanel = <Z03InvoiceePanel request={request} saved={await readZ03InvoiceeForSwitch(requestCompanyId, request)} canSave={access.permissions.includes('switching.write')} />
@@ -497,6 +500,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  const validationSummary = readValidationSnapshot(request.validation_snapshot)
 
  const noticeLabel = switchNoticeLabel(request.request_type)
+ // Anmälan görs i rutan "Skicka till nätägaren". Knappen visas inte också bland utskicken.
  const canGiveNotice = canGiveSwitchNotice(request, edielMessages)
  const hasNotice = edielMessages.some((row) => row.direction === 'outbound' && row.message_code === 'Z03' && row.status !== 'cancelled')
 
@@ -858,7 +862,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  <div className="mt-5 rounded-2xl border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-700 ">
  Inget utskick finns ännu för det här leverantörsbytet.
  <div className="mt-4">
- {canPrepareInitial || (!preparation.normal && !preparation.hasMessage) ? (
+ {!canGiveNotice && (canPrepareInitial || (!preparation.normal && !preparation.hasMessage)) ? (
  <PrepareSwitchOutboundForm requestId={request.id} initial={preparation.initial} label={noticeLabel} className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white" />
  ) : null}
  </div>
@@ -889,7 +893,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  </div>
 
  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
- {canPrepareInitial ? (
+ {canPrepareInitial && !canGiveNotice ? (
  <PrepareSwitchOutboundForm requestId={request.id} initial label={noticeLabel} className="w-full rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white" />
  ) : outboundRequest.status === 'queued' && !preparation.queuedOnly ? (
  <form action={updateOutboundRequestStatusAction}>

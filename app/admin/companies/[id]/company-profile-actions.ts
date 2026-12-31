@@ -13,7 +13,6 @@ import {
 } from '@/lib/legal/tenantLegalProfile'
 import { supabaseService } from '@/lib/supabase/service'
 import {
-  reviewCompanyLegalProfile,
   updateCompanyAndRebuildLegalProfile,
 } from '@/lib/tenant/companyLegalProfile'
 import { toSafeCompanyProfileError } from '@/lib/errors/safeActionErrors'
@@ -185,29 +184,4 @@ export async function saveCompanyProfileAction(formData: FormData) {
   }
 
   redirectBack(companyId, 'success', successMessage)
-}
-
-export async function reviewCompanyLegalProfileAction(formData: FormData) {
-  const admin = await requirePlatformAdminActionAccess()
-  const companyId = text(formData.get('company_id'))
-  if (!companyId) redirectBack('', 'error', 'Bolag saknas.')
-
-  try {
-    const result = await reviewCompanyLegalProfile({
-      companyId,
-      actorUserId: admin.userId,
-    })
-    if (result.missing_field_details.length > 0) {
-      throw new Error(`tenant_legal_profile_incomplete:${result.missing_fields.join(',')}`)
-    }
-    revalidateCompanyProfile(companyId)
-  } catch (error) {
-    redirectBack(companyId, 'error', toSafeCompanyProfileError(error, {
-      action: 'review_company_legal_profile',
-      companyId,
-      userId: admin.userId,
-    }))
-  }
-
-  redirectBack(companyId, 'success', 'Juridikprofilen granskades och readiness uppdaterades.')
 }

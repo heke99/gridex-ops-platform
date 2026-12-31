@@ -12,6 +12,7 @@ import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
 
 
 import { supabaseService } from "@/lib/supabase/service"
+import { tenantSelect } from "@/lib/supabase/tenantQuery"
 import { companyEndingRefusal } from "@/lib/customer-contracts/waitingNewBusiness"
 import { hasConfirmedSwitchAhead } from "@/lib/customer-contracts/confirmedSwitchEnding"
 import { syncCustomerOperationsForCustomer } from "@/lib/operations/db"
@@ -34,8 +35,10 @@ import { emitCustomerOperationEvent } from "@/lib/customers/customerOperationEve
 
 import { normalizeUuidOrNull } from "@/lib/validation/uuid"
 
-import { createCustomerCase } from "@/lib/customer-cases/db"
+import { createHash } from 'node:crypto'
+import { createCustomerCase, CUSTOMER_CASE_IN_PROGRESS_MESSAGE } from "@/lib/customer-cases/db"
 import { assessWithdrawal } from "@/lib/customer-cases/engine"
+import { stockholmDayOf } from "@/lib/customers/poaReadiness"
 import { stockholmDateTimeInputToUtc } from "@/lib/time/stockholm"
 import type { ContractWithdrawalPreview } from "./withdrawal-decision-form"
 import { formValue, insertAuditLog, normalizeDateOrNull, normalizePartnerExportKind, normalizePriceAreaOrNull, toBoolean } from './actions.part-1'
@@ -420,7 +423,9 @@ export async function registerCustomerLifecycleDecisionAction(
   if (stockholmReceivedAt !== null && legacyReceivedAt !== null) {
     throw new ContractWithdrawalReviewError("Ange mottagningstiden en gång.");
   }
-  let receivedAt = normalizeDateOrNull(legacyReceivedAt) ?? new Date().toISOString();
+  const legacyTime = normalizeDateOrNull(legacyReceivedAt);
+  const receivedTimeGiven = Boolean(stockholmReceivedAt || legacyTime);
+  let receivedAt = legacyTime ?? new Date().toISOString();
   if (stockholmReceivedAt) {
     try {
       receivedAt = stockholmDateTimeInputToUtc(stockholmReceivedAt, formValue(formData, "received_at_offset"));
@@ -460,14 +465,16 @@ export async function registerCustomerLifecycleDecisionAction(
 
   let contractContext: Record<string, unknown> | null = null;
   let selectedContractId: string | null = null;
+  let chosenPointSite: string | null = null;
   if (scopeType === "site") {
     await assertCustomerSiteTenant({ companyId, customerId, siteId: scopeId });
   } else if (scopeType === "metering_point") {
-    await assertMeteringPointTenant({
+    const point = await assertMeteringPointTenant({
       companyId,
       customerId,
       meteringPointId: scopeId,
     });
+    chosenPointSite = point?.site_id ?? null;
   } else if (scopeType === "contract") {
     const contract = await assertContractTenant({ companyId, customerId, contractId: scopeId });
     if (!contract) throw new Error("Avtalet tillhör inte kunden eller bolaget.");
@@ -609,7 +616,7 @@ export async function registerCustomerLifecycleDecisionAction(
   const siteId =
     scopeType === "site"
       ? scopeId
-      : selectedContractId ? contractSite : stringField(switchContext, "site_id");
+      : selectedContractId ? contractSite : chosenPointSite ?? stringField(switchContext, "site_id");
   const meteringPointId =
     scopeType === "metering_point"
       ? scopeId
@@ -686,8 +693,14 @@ export async function registerCustomerLifecycleDecisionAction(
       blockBilling,
     },
     actorUserId: actor.id,
+    // Utan angiven tid är samma beslut samma dag ett och samma ärende, så att ett dubbelklick inte ger två.
+    operationKey: createHash("sha256").update(JSON.stringify([companyId, customerId, decisionType, scopeType, scopeId, receivedTimeGiven ? receivedAt : stockholmDayOf(receivedAt)])).digest("hex"),
+  }).catch((error: unknown) => {
+    if (!(error instanceof Error) || error.message !== CUSTOMER_CASE_IN_PROGRESS_MESSAGE) throw error;
+    redirect(`/admin/customers/${encodeURIComponent(customer.id)}?tab=lifecycle-decisions&decision=in-progress#lifecycle-decisions`);
   });
 
+  const savedReceivedAt = customerCase.metadata?.receivedAt;
   // The decision's effect for the chosen scope is one transaction.
   const { error: decisionError } = await supabaseService.rpc(
     "gridex_register_customer_lifecycle_decision_v1",
@@ -698,11 +711,19 @@ export async function registerCustomerLifecycleDecisionAction(
       p_decision_type: decisionType,
       p_scope_type: scopeType,
       p_scope_id: scopeType === "customer" ? null : selectedContractId ?? scopeId,
-      p_received_at: receivedAt,
+      p_received_at: typeof savedReceivedAt === "string" ? savedReceivedAt : receivedAt,
       p_reason: reason,
     },
   );
   if (decisionError) throw decisionError;
+
+  // Ett beslut som sparas igen räknas och loggas en gång.
+  const logged = await tenantSelect(companyId, "audit_logs", "id").eq("entity_type", "customer_lifecycle_decision").eq("entity_id", customerCase.id).limit(1);
+  if (logged.error) throw logged.error;
+  if (logged.data?.length) {
+    revalidatePath(`/admin/customers/${customerId}`);
+    return;
+  }
 
   const entityLabel =
     scopeType === "customer"

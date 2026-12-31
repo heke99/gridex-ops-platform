@@ -30,6 +30,7 @@ it('visar bindningstid och uppsägningstid före signeringen', async () => {
   expect(html).toMatch(/Uppsägningstid<\/dt><dd[^>]*>1 månad</)
   expect(await render({ pricing_snapshot: { binding_months: 0, notice_months: 0 } })).toMatch(/Ingen bindningstid.*Ingen uppsägningstid/)
   expect(await render({ pricing_snapshot: {} })).toContain('Uppgift saknas')
+  expect(await render({ pricing_snapshot: { notice_days: 14 } })).toMatch(/Uppsägningstid<\/dt><dd[^>]*>14 dagar</)
 })
 it('ger ingen signeringsknapp till ett företag när fullmakt krävs', async () => {
   const blocked = await render({}, { organization: true })
@@ -59,4 +60,9 @@ it('lämnar bara ut den arkiverade PDF:en för ett signerat avtal', async () => 
   io.receipt.mockRejectedValue(new Error('x'))
   expect((await pdf()).status).toBe(404)
   expect(await render({ signed_at: '2026-12-31T00:00:00Z' })).toContain(`/sign/contract/${token}/pdf`)
+})
+it('visar riskinformation och samtycke för ett mixavtal per timme men inte per månad', async () => {
+  const mixed = (interval_resolution: string) => render({ contract_type: 'mixed', pricing_snapshot: { interval_resolution } })
+  expect(await mixed('hourly')).toMatch(/name="dynamic_price_consent"[^>]*required|required[^>]*name="dynamic_price_consent"/)
+  expect(await mixed('monthly')).not.toContain('dynamic_price_consent')
 })

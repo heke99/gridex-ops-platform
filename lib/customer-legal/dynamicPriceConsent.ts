@@ -4,7 +4,7 @@
 // särskilt samtyckt efter information om riskerna. Samtycket sparas i
 // customer_legal_records före signaturen; databasen spärrar att ett sådant
 // avtal blir signerat utan samtycke (20261212530000).
-import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
+import { dynamicPriceContractType, isDynamicPriceContract } from '@/lib/customer-legal/obligations'
 import { scopedSelect } from '@/lib/customer-legal/db'
 import { recordCustomerLegalEvent } from '@/lib/customer-legal/records'
 
@@ -25,7 +25,7 @@ export function websiteDynamicPriceConsent(consents: Record<string, unknown> | n
   return consent?.accepted === true && consent.risk_information_version === DYNAMIC_PRICE_RISK_VERSION
 }
 
-export const STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE = 'Avtal med tim- eller kvartspris: bekräfta att kunden har samtyckt till dynamiskt pris i det signerade avtalet.'
+export const STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE = 'Avtal där hela eller en del av priset följer tim eller kvart: bekräfta att kunden har samtyckt till dynamiskt pris i det signerade avtalet.'
 
 export class DynamicPriceConsentRequiredError extends Error {
   constructor() { super('dynamic_price_consent_required') }
@@ -48,18 +48,26 @@ export async function ensureDynamicPriceConsentForSigning(input: {
 }): Promise<'not_required' | 'recorded' | 'existing'> {
   if (!isDynamicPriceContract(input.contractType)) return 'not_required'
   if (!input.accepted || input.riskInformationVersion !== DYNAMIC_PRICE_RISK_VERSION) throw new DynamicPriceConsentRequiredError()
-  const { data, error } = await scopedSelect(input.companyId, 'customer_legal_records', 'id,details')
-    .eq('kind', 'dynamic_price_consent').eq('contract_id', input.contractId).is('closed_at', null).limit(100)
-  if (error) throw error
-  // Ett äldre samtycke är inget bevis för en ny risktext, en ny begäran eller ett nytt pris.
-  const same = (data as Array<{ details?: Record<string, unknown> | null }> | null ?? []).some(({ details }) =>
-    details?.riskInformationVersion === DYNAMIC_PRICE_RISK_VERSION && (!input.basis ||
-      (details.signatureRequestId === input.basis.signatureRequestId && details.pricingSnapshotSha256 === input.basis.pricingSnapshotSha256)))
-  if (same) return 'existing'
-  await recordCustomerLegalEvent({
-    companyId: input.companyId, kind: 'dynamic_price_consent', customerId: input.customerId, contractId: input.contractId,
-    occurredOn: input.today, details: { riskInformationVersion: DYNAMIC_PRICE_RISK_VERSION, channel: input.channel ?? 'online_signing', ...input.basis }, actorUserId: input.actorUserId ?? null,
-  })
+  const alreadySaved = async () => {
+    const { data, error } = await scopedSelect(input.companyId, 'customer_legal_records', 'id,details')
+      .eq('kind', 'dynamic_price_consent').eq('contract_id', input.contractId).is('closed_at', null).limit(100)
+    if (error) throw error
+    // Ett äldre samtycke är inget bevis för en ny risktext, en ny begäran eller ett nytt pris.
+    return (data as Array<{ details?: Record<string, unknown> | null }> | null ?? []).some(({ details }) =>
+      details?.riskInformationVersion === DYNAMIC_PRICE_RISK_VERSION && (!input.basis ||
+        (details.signatureRequestId === input.basis.signatureRequestId && details.pricingSnapshotSha256 === input.basis.pricingSnapshotSha256)))
+  }
+  if (await alreadySaved()) return 'existing'
+  try {
+    await recordCustomerLegalEvent({
+      companyId: input.companyId, kind: 'dynamic_price_consent', customerId: input.customerId, contractId: input.contractId,
+      occurredOn: input.today, details: { riskInformationVersion: DYNAMIC_PRICE_RISK_VERSION, channel: input.channel ?? 'online_signing', ...input.basis }, actorUserId: input.actorUserId ?? null,
+    })
+  } catch (error) {
+    // Två klick samtidigt: det andra finner samma samtycke. Andra fel förs vidare.
+    if (await alreadySaved()) return 'existing'
+    throw error
+  }
   return 'recorded'
 }
 
@@ -79,13 +87,25 @@ export async function confirmStaffDynamicPriceConsentForImport(input: {
   today: string
 }): Promise<'not_required' | 'recorded' | 'existing'> {
   if (!input.actorUserId) throw new Error('dynamic_price_consent_actor_required')
-  const { data, error } = await scopedSelect(input.companyId, 'customer_contracts', 'id,customer_id,contract_type')
+  const { data, error } = await scopedSelect(input.companyId, 'customer_contracts', 'id,customer_id,contract_type,price_snapshot,contract_price_snapshot_id,contract_offer_id')
     .eq('id', input.contractId).eq('customer_id', input.customerId).maybeSingle()
   if (error) throw error
-  const contract = data as { id?: string; customer_id?: string; contract_type?: string | null } | null
+  const contract = data as { id?: string; customer_id?: string; contract_type?: string | null; price_snapshot?: unknown; contract_price_snapshot_id?: string | null; contract_offer_id?: string | null } | null
   if (!contract || contract.id !== input.contractId || contract.customer_id !== input.customerId) throw new Error('dynamic_price_consent_contract_not_in_company')
+  const prices: unknown[] = [contract.price_snapshot]
+  if (contract.contract_type === 'mixed') {
+    for (const [table, columns, id] of [['contract_price_snapshots', 'id,snapshot_json', contract.contract_price_snapshot_id],
+      ['contract_offers', 'id,version_snapshot,commercial_snapshot', contract.contract_offer_id]] as const) {
+      if (!id) continue
+      const saved = await scopedSelect(input.companyId, table, columns).eq('id', id).maybeSingle()
+      if (saved.error) throw saved.error
+      const row = (saved.data ?? {}) as unknown as Record<string, unknown>
+      prices.push(row.snapshot_json, row.version_snapshot, row.commercial_snapshot)
+    }
+  }
   return ensureDynamicPriceConsentForSigning({
-    companyId: input.companyId, customerId: input.customerId, contractId: input.contractId, contractType: contract.contract_type ?? null,
+    companyId: input.companyId, customerId: input.customerId, contractId: input.contractId,
+    contractType: dynamicPriceContractType(contract.contract_type, ...prices),
     accepted: input.confirmed === true, riskInformationVersion: DYNAMIC_PRICE_RISK_VERSION, today: input.today,
     actorUserId: input.actorUserId, channel: 'staff_confirmed_signed_agreement',
   })

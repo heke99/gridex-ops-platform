@@ -1,5 +1,6 @@
 // The first immutable price snapshot an admin customer intake writes for its contract (extracted unchanged from
 // app/admin/customers/actions.part-2.ts), plus OPS-1811B-16: the explicit invoice delivery method for a consolidated choice.
+import { chosenFeeLines } from '@/lib/customer-contracts/pricingValidation'
 import { SWEDISH_STANDARD_VAT_RATE } from '@/lib/pricing/vat'
 import { consolidatedIntakePriceSnapshotFields } from '@/lib/customers/consolidatedInvoiceDelivery'
 
@@ -10,7 +11,7 @@ export type IntakePriceSnapshotParams = {
   fixedPriceOrePerKwh?: Amount; spotMarkupOrePerKwh?: Amount; variableFeeOrePerKwh?: Amount
   monthlyFeeSek?: Amount; invoiceFeeSek?: Amount; startFeeSek?: Amount; adminFeeSek?: Amount; breakFeeSek?: Amount
   greenFeeMode?: string | null; greenFeeValue?: Amount
-  optionalFeeLines: unknown[]
+  optionalFeeLines: unknown[] | null
   contractStartDate?: string | null; confirmedStartDate?: string | null; expectedStartDate?: string | null
 }
 export type IntakePriceSnapshotOffer = {
@@ -49,7 +50,7 @@ export function buildIntakePriceSnapshot(params: IntakePriceSnapshotParams, offe
       greenFeeMode: params.greenFeeMode ?? offer?.green_fee_mode ?? 'none',
       greenFeeValue: params.greenFeeValue ?? offer?.green_fee_value ?? null,
       vatRate: offer?.vat_rate ?? SWEDISH_STANDARD_VAT_RATE,
-      optionalFeeLines: params.optionalFeeLines.length > 0 ? params.optionalFeeLines : (offer?.optional_fee_lines ?? []),
+      optionalFeeLines: chosenFeeLines(params.optionalFeeLines, offer?.optional_fee_lines),
     },
     valid_from: optional(params.contractStartDate) ?? optional(params.confirmedStartDate) ?? optional(params.expectedStartDate),
   }

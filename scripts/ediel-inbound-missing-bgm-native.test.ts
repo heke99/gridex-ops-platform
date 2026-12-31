@@ -31,12 +31,12 @@ function wire(input:{sender:string;receiver:string;reference:string;bgm?:string;
 
 // Public prospective ACK route configuration for the technical reply only; no
 // source, receipt or effect fact is seeded.
-function ackRoute(t:{companyId:string;receiver:string;sender:string}){
+function ackRoute(t:{companyId:string;receiver:string;sender:string},applicationReference='23-DDQ-E66-T'){
  const smtp=assertEdielSmtpReadiness(),route=randomUUID(),profile=randomUUID()
  sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,target_system,is_active,target_email)
   VALUES(${literal(route)},${literal(t.companyId)},'Synthetic missing-BGM ACK route','ediel_ack','bilateral_test','ediel',true,'recipient@example.invalid');
   INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,sender_ediel_id,receiver_ediel_id,sender_sub_address,receiver_sub_address,application_reference,is_enabled,is_active,transport_security_mode,smtp_to,receiver_email,message_family,business_code,mailbox,smtp_host,smtp_port)
-  VALUES(${literal(profile)},${literal(t.companyId)},${literal(route)},'Synthetic missing-BGM ACK profile','test','edifact','edifact',${literal(t.receiver)},${literal(t.sender)},NULL,NULL,'23-DDQ-E66-T',true,true,'unencrypted','recipient@example.invalid','recipient@example.invalid',NULL,NULL,${literal(smtp.from)},${literal(smtp.host)},${literal(smtp.port)})`)
+  VALUES(${literal(profile)},${literal(t.companyId)},${literal(route)},'Synthetic missing-BGM ACK profile','test','edifact','edifact',${literal(t.receiver)},${literal(t.sender)},NULL,NULL,${literal(applicationReference)},true,true,'unencrypted','recipient@example.invalid','recipient@example.invalid',NULL,NULL,${literal(smtp.from)},${literal(smtp.host)},${literal(smtp.port)})`)
 }
 
 async function tenant(){
@@ -120,4 +120,36 @@ it('rule pack carried on a bound BGM-less original is refused (no wildcard bindi
  const {error}=await supabaseService.from('ediel_messages').update({rule_profile_key:'UTILTS:E66'} as never).eq('id',id!)
  expect(error).toMatchObject({code:'23514'})
  expect(sql(`SELECT jsonb_build_object('bound',gridex_ediel_header_negative_birth.is_bound_v1(jsonb_populate_record(m,jsonb_build_object('rule_profile_key','UTILTS:E66')),false),'actual',gridex_ediel_header_negative_birth.is_bound_v1(m,false)) FROM public.ediel_messages m WHERE id=${literal(id)}`)).toEqual({bound:false,actual:true})
+},120000)
+
+// SIM-10: PRODAT utan BGM, eller med trasigt namn på BGM-segmentet, gav tidigare varken original eller svar.
+function prodatWire(input:{sender:string;receiver:string;reference:string;bgm?:string}){
+ const body=['UNH+1+PRODAT:D:97A:UN:E2SE6A',...(input.bgm?[input.bgm]:[]),'DTM+137:202610301508:203','DTM+ZZZ:1:805',`NAD+FR+${input.sender}:160:SVK+++++++SE`,`NAD+DO+${input.receiver}:160:SVK+++++++SE`,
+  'LIN+1++735999260756511878:::9','CCI+++Z13','CAV+Z22',`RFF+LI:${input.reference}`]
+ return [`UNB+UNOC:3+${input.sender}:ZZ+${input.receiver}:ZZ+261030:1508+${input.reference}++23-DDQ-PRODAT++1++1`,...body,`UNT+${body.length+1}+1`,`UNZ+1+${input.reference}`].join("'")+"'"
+}
+it.each([['BGM saknas',undefined],['trasigt segmentnamn','BGMZ04+DOC1+9+AB']] as const)('PRODAT, %s: en enda negativ CONTRL och ingen affär, också vid omkörning',async(_name,bgm)=>{
+ for(const[k,v]of Object.entries(SMTP_ENV))vi.stubEnv(k,v)
+ delivery.smtp.mockResolvedValue({accepted:['synthetic@example.invalid'],rejected:[],messageId:randomUUID(),response:'250 synthetic accepted'})
+ const t=await tenant(),other=await tenant(),ref=reference(),raw=prodatWire({sender:t.sender,receiver:t.receiver,reference:ref,bgm})
+ ackRoute(t,'23-DDQ-PRODAT')
+ const mail=await seedOriginalMailboxNative(sql,literal,{companyId:t.companyId,environment:'test',raw,smtpFrom:assertEdielSmtpReadiness().from})
+ expect(mail.parsed).toMatchObject({messageFamily:'PRODAT',messageCode:'PRODAT_UNKNOWN'})
+ const args={p_environment:'test',p_inbound_email_message_id:mail.inboundEmailMessageId,p_parse_result_id:mail.parseResultId,p_expected_raw_payload:raw,p_expected_payload_hash:createHash('sha256').update(raw).digest('hex')}
+ expect((await supabaseService.rpc('ediel_create_utilts_syntax_negative_v1' as never,{...args,p_company_id:other.companyId,p_actor_user_id:other.actorUserId} as never)).error).toMatchObject({code:'23514'})
+ const birth={companyId:t.companyId,actorUserId:t.actorUserId,environment:'test',inboundEmailMessageId:mail.inboundEmailMessageId,parseResultId:mail.parseResultId,parsed:mail.parsed}
+ const id=await createInboundEdielMessage(birth)
+ expect(id).toEqual(expect.any(String));if(!id)throw Error('prodat_missing_bgm_birth_required')
+ expect(await createInboundEdielMessage(birth)).toBe(id)
+ for(let attempt=0;attempt<2;attempt++)await processInboundEdielMessage({actorUserId:t.actorUserId,edielMessageId:id})
+ const after=effects(t.companyId,id) as {acks:Array<{family:string;outcome:string;raw:string;company:string}>}&Record<string,unknown>
+ expect(after).toMatchObject({aperak:0,commonHeader:0,assessments:0,ruleBasis:0,meterValues:0,
+  original:{family:'PRODAT',code:'PRODAT_UNKNOWN',pack:null,profile:null,customer:null,point:null,related:null,outbound:null},
+  receipt:{status:'consumed',kind:'prodat_syntax_missing_bgm',business:false}})
+ expect(after.acks).toHaveLength(1)
+ expect(after.acks[0]).toMatchObject({family:'CONTRL',outcome:'negative',company:t.companyId})
+ const ack=tokenizeEdifact(after.acks[0].raw),uci=ack.segments.filter(row=>row.tag==='UCI')
+ expect(uci).toHaveLength(1)
+ expect(segmentComposite(uci[0],1,ack.una)).toEqual([ref])
+ expect(segmentComposite(uci[0],4,ack.una)).toEqual(['4'])
 },120000)

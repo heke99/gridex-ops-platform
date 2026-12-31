@@ -742,6 +742,8 @@ export function readRetainedImapMime(row: Record<string, unknown>, includePhysic
   return { kind: 'verified', mime: splitMimeParts(original, { includePhysicalParts }) }
 }
 
+type PollOwner = PollAccount & Pick<EdielMailboxRow, "id" | "environment" | "email_address" | "imap_port">;
+
 export async function listConfiguredEdielMailboxes(
   options: {
     companyId?: string | null;
@@ -774,9 +776,18 @@ export async function listConfiguredEdielMailboxes(
   if (!candidates.length) return [];
 
   // A scoped or manual replay must see conflicts with inactive owners too.
-  const owners = await mailboxQuery(projection);
-  if (owners.error) throw owners.error;
-  if (!owners.data || owners.count !== owners.data.length) return [];
+  // PostgREST returns at most 1 000 rows per answer. Read every page in a fixed
+  // order; an incomplete list still allows no mailbox.
+  const owners: PollOwner[] = [];
+  for (;;) {
+    const page = await mailboxQuery(projection).order("id", { ascending: true }).range(owners.length, owners.length + 999);
+    if (page.error) throw page.error;
+    if (!page.data || page.count === null) return [];
+    owners.push(...page.data as unknown as PollOwner[]);
+    if (owners.length === page.count) break;
+    if (page.data.length < 1000 || owners.length > page.count) return [];
+  }
+  if (new Set(owners.map(owner => owner.id)).size !== owners.length) return [];
 
   const identities = new Map<string, string | null>();
   const accounts = new Map<string, string | null>();
@@ -788,7 +799,7 @@ export async function listConfiguredEdielMailboxes(
     const user = account.user;
     return host && user ? JSON.stringify([host, row.imap_port ?? 993, user.toLowerCase()]) : null;
   };
-  for (const owner of owners.data) {
+  for (const owner of owners) {
     const account = accountKey(owner);
     if (account) accounts.set(account, accounts.has(account) ? null : owner.id);
     const address = stringOrNull(owner.email_address)?.toLowerCase();

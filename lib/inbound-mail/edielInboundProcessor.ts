@@ -32,7 +32,7 @@ import {
   createUnresolvedInboundEdielMessage,
   updateInboundEmailProcessingStatus,
 } from '@/lib/inbound-mail/inboundStatusUpdater'
-import { closeMissingFileReplyCase, closeUnreadableMailCase, concludedUnreadable, INTERCHANGE_FILE_REJECTED, recordRejectedInterchangeCase, recordUnreadableInboundMail } from '@/lib/inbound-mail/unreadableMailCase'
+import { closeMissingFileReplyCase, closeUnreadableMailCase, concludedUnreadable, INTERCHANGE_FILE_REJECTED, INTERCHANGE_REUSE_REVIEW, recordRejectedInterchangeCase, recordUnreadableInboundMail } from '@/lib/inbound-mail/unreadableMailCase'
 import type { EdielEnvironment } from '@/lib/ediel/types'
 import { supabaseService } from '@/lib/supabase/service'
 import { unattributedDb } from '@/lib/supabase/tenantDb'
@@ -43,11 +43,11 @@ import { decideInboundEnvironmentGate, decideTestSystemGate, inboundEnvironmentG
 import { applyInboundServiceCheckModes, checkInboundInterchangeService } from '@/lib/ediel/core/inboundServiceChecks'
 import { checkInterchangeFile, planOmbudContrl, type InterchangeFileCheck } from '@/lib/ediel/ack/ombudContrl'
 import { answeredFileIdentity, HeldPackagingContrlError, queueHeldFileContrl } from '@/lib/ediel/ack/heldPackagingContrl'
-import { conflictingFileReason, missingFileReplyReason, rejectedFileReason, type FileReply } from './interchangeFileCase'
+import { conflictingFileReason, missingFileReplyReason, rejectedFileReason, unprovenOrderReason, type FileReply } from './interchangeFileCase'
 import { addEdielAckDeadline } from '@/lib/ediel/ackDeadline'
 import { recordHeldFileCase } from './heldFileCase'
 import { persistProdatParse } from './duplicateContrlPlan'
-import { findInterchangeReferenceReuse, originalOfSameMail } from '@/lib/inbound-mail/interchangeReferenceReuse'
+import { findInterchangeReferenceReuse, InterchangeOrderUnprovenError, originalOfSameMail } from '@/lib/inbound-mail/interchangeReferenceReuse'
 import { parseInterchange, splitInterchangePerMessage, splitMessageSegments } from '@/lib/ediel/core/parsedInterchange'
 
 type TestCenterTenantBinding = {
@@ -174,6 +174,38 @@ async function auditClearedTenantAttribution(input: {
   if (error) throw new Error('inbound_email_tenant_attribution_audit_failed', { cause: error })
 }
 
+/**
+ * Bolagets egen brevlåda ger mejlet bolag redan vid hämtningen. En fil som ska besvaras eller delas som fil hör
+ * ändå till adressens ägare, inte till ett enskilt meddelande, och tar därför samma väg som i den gemensamma
+ * brevlådan: mejlet släpps, och varje meddelande får sitt bolag för sig. Mejlet pekar fortfarande på brevlådan.
+ * Null: ett meddelande ur mejlet är redan sparat hos bolaget. Då ändras ingenting.
+ */
+async function releaseMailboxAttribution(input: { inboundEmailMessageId: string; companyId: string; version: string | null; actorUserId: string | null }): Promise<string | null> {
+  const { inboundEmailMessageId, companyId, version, actorUserId } = input
+  if (!version) throw new Error('inbound_packaging_source_changed')
+  const db = tenantDb(companyId).unscoped()
+  const stored = await db.from('ediel_messages').select('id').eq('company_id', companyId)
+    .eq('inbound_email_message_id', inboundEmailMessageId).eq('direction', 'inbound').limit(1)
+  if (stored.error) throw stored.error
+  if (stored.data?.length) return null
+  // Raden skrivs före släppet, som i auditClearedTenantAttribution: utan rad ligger bolaget kvar och jobbet körs igen.
+  const reason = 'interchange_file_answered_by_address_owner'
+  // Raden har inget bolag, precis som mejlet efter släppet, och kan bara läsas av plattformens administratörer.
+  const { error } = await (unattributedDb().from('audit_logs').insert({
+    actor_user_id: actorUserId, entity_type: 'inbound_email_message', entity_id: inboundEmailMessageId,
+    action: 'inbound_email_tenant_attribution_cleared', old_values: { company_id: companyId }, new_values: { company_id: null },
+    metadata: { ...(actorUserId ? {} : { system_actor: 'inbound_mail_processor' }), reason, storedCompanyId: companyId },
+  }) as PromiseLike<{ error: unknown }>)
+  if (error) throw new Error('inbound_email_tenant_attribution_audit_failed', { cause: error })
+  const updatedAt = new Date().toISOString()
+  const released = await db.from('inbound_email_messages').update({ company_id: null, updated_at: updatedAt } as never)
+    .eq('company_id', companyId).eq('id', inboundEmailMessageId).eq('updated_at', version).select('id,updated_at').maybeSingle()
+  if (released.error) throw released.error
+  const saved = released.data as { id?: unknown; updated_at?: unknown } | null
+  if (saved?.id !== inboundEmailMessageId || typeof saved.updated_at !== 'string') throw new Error('inbound_packaging_source_changed')
+  return saved.updated_at
+}
+
 async function readVerifiedSmimeAcknowledgement(row: Record<string, unknown>, raw: string) {
   // All ASCII bytes survive the mailbox text projection unchanged. For any
   // other encoding, keep the original transport review until byte proof exists.
@@ -221,9 +253,9 @@ async function observeInterchangeService(input: {
     requireSuccessfulRead: true, requireStoredMatch: Boolean(stored), allowUnindexedSource: !stored,
     inboundEmailMessageId: input.inboundEmailMessageId,
     environment: input.environment, senderEdielId: input.parsed.senderEdielId,
-    interchangeReference: input.parsed.interchangeReference }).catch(() => null)
-  if (reuse === null) return {
-    version: 1, findings: [], reuseUnavailable: true,
+    interchangeReference: input.parsed.interchangeReference }).catch((error: unknown) => error instanceof InterchangeOrderUnprovenError ? 'order_unproven' as const : null)
+  if (reuse === null || reuse === 'order_unproven') return {
+    version: 1, findings: [], reuseUnavailable: true, ...(reuse ? { orderUnproven: true } : {}),
     ombudContrl: { status: 'held', sent: false, reason: 'interchange_reception_unproven' },
   }
   const checks = applyInboundServiceCheckModes([...checkInboundInterchangeService(input.parsed.rawPayload), ...reuse])
@@ -704,32 +736,6 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
   const recordHeldFile = (reply: FileReply, cause?: 'interchange_file_content_held') => recordHeldFileCase({ mailId: input.inboundEmailMessageId,
     mailboxId: text(row.mailbox_id), environment, receivedAt, messageCount: file?.messageCount ?? 0, interchangeService, reply, cause })
 
-  // B.Q3 / PROV.A14. Keep the technical result on the physical mail.
-  // A packaging conflict cannot authorize a child, a tenant or a business effect.
-  const reuseUnavailable = 'reuseUnavailable' in interchangeService && interchangeService.reuseUnavailable === true
-  if (reuseUnavailable || packagingReview) {
-    if (trustedExistingCompanyId) throw new Error('Test Center-underlaget väntar på granskning och kan inte köras om.')
-    // An attributed original stays under its existing custody. For an
-    // unassigned original compare the version read before planning the ACK.
-    if (row.company_id === null) {
-      const version = text(row.updated_at)
-      if (!version) throw new Error(reuseUnavailable ? 'inbound_reuse_source_changed' : 'inbound_packaging_source_changed')
-      // Ärendet sparas före beslutet och säger vad filen är. Svaret köas först när planen är sparad.
-      const answer = file && wholeFile && !reuseUnavailable
-        ? (reply: FileReply) => recordHeldFile(reply, 'interchange_file_content_held') : null
-      await answer?.({ state: 'missing', code: 'pending' })
-      await holdUnattributedPackaging({
-        inboundEmailMessageId: input.inboundEmailMessageId,
-        version,
-        reuseUnavailable,
-        matchPayload: objectValue(row.match_payload),
-        interchangeService,
-      })
-      await answer?.(await answerHeldFile({ inboundEmailMessageId: input.inboundEmailMessageId, actorUserId: text(input.actorUserId), interchangeService }))
-    }
-    return { status: 'manual_review', companyId: null, parseResultId: null }
-  }
-
   // Steg 8: ett original per UNH. The ombud-level service checks and CONTRL
   // plan above belong to the whole interchange; everything below is per UNH.
   const mailboxId =
@@ -754,6 +760,63 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
     parsed,
   })
 
+  /** Mejlet får stanna hos bolaget bara när varje meddelande är dess eget. */
+  const fileCompany = async (storedCompanyId: string): Promise<string | null> => {
+    for (const post of splitReceivedInterchange(parsed)) {
+      const owner = await resolvePostTenant(post)
+      if (owner.status !== 'resolved' || owner.companyId !== storedCompanyId) return null
+    }
+    return storedCompanyId
+  }
+
+  // B.Q3 / PROV.A14. Keep the technical result on the physical mail.
+  // A packaging conflict cannot authorize a child, a tenant or a business effect.
+  const reuseUnavailable = 'reuseUnavailable' in interchangeService && interchangeService.reuseUnavailable === true
+  // Samma svar oavsett brevlåda: en fil i bolagets egen brevlåda behandlas som i den gemensamma.
+  const mailboxOwner = text(mailbox?.company_id)
+  if (mailboxOwner && row.company_id === mailboxOwner && file && !reuseUnavailable && (packagingReview || wholeFile)) {
+    const version = await releaseMailboxAttribution({ inboundEmailMessageId: input.inboundEmailMessageId, companyId: mailboxOwner,
+      version: text(row.updated_at), actorUserId: text(input.actorUserId) })
+    if (version) Object.assign(row, { company_id: null, updated_at: version })
+  }
+  if (reuseUnavailable && 'orderUnproven' in interchangeService && !trustedExistingCompanyId) {
+    // Två olika filer med samma referens kom samma sekund. Båda hålls, och ärendet säger vad som ska göras.
+    const storedCompanyId = text(row.company_id), companyId = storedCompanyId ? await fileCompany(storedCompanyId) : null
+    const reason = unprovenOrderReason(received ?? new Date())
+    await recordRejectedInterchangeCase({ mailId: input.inboundEmailMessageId, companyId, storedCompanyId, mailboxId: text(row.mailbox_id),
+      environment, reason, receivedAt, dueAt: fileDueAt, cause: 'interchange_order_unproven' })
+    if (storedCompanyId) {
+      if (!companyId) await auditClearedTenantAttribution({ inboundEmailMessageId: input.inboundEmailMessageId, storedCompanyId,
+        verifiedCompanyId: null, actorUserId: text(input.actorUserId) })
+      await updateInboundEmailProcessingStatus({ inboundEmailMessageId: input.inboundEmailMessageId, companyId, status: 'manual_review',
+        matchStatus: INTERCHANGE_REUSE_REVIEW, errorMessage: reason,
+        matchPayload: { ...objectValue(row.match_payload), authorizesBusinessEffect: false, interchangeService } })
+      return { status: 'manual_review', companyId, parseResultId: null }
+    }
+  }
+  if (reuseUnavailable || packagingReview) {
+    if (trustedExistingCompanyId) throw new Error('Test Center-underlaget väntar på granskning och kan inte köras om.')
+    // An attributed original stays under its existing custody. For an
+    // unassigned original compare the version read before planning the ACK.
+    if (row.company_id === null) {
+      const version = text(row.updated_at)
+      if (!version) throw new Error(reuseUnavailable ? 'inbound_reuse_source_changed' : 'inbound_packaging_source_changed')
+      // Ärendet sparas före beslutet och säger vad filen är. Svaret köas först när planen är sparad.
+      const answer = file && wholeFile && !reuseUnavailable
+        ? (reply: FileReply) => recordHeldFile(reply, 'interchange_file_content_held') : null
+      await answer?.({ state: 'missing', code: 'pending' })
+      await holdUnattributedPackaging({
+        inboundEmailMessageId: input.inboundEmailMessageId,
+        version,
+        reuseUnavailable,
+        matchPayload: objectValue(row.match_payload),
+        interchangeService,
+      })
+      await answer?.(await answerHeldFile({ inboundEmailMessageId: input.inboundEmailMessageId, actorUserId: text(input.actorUserId), interchangeService }))
+    }
+    return { status: 'manual_review', companyId: null, parseResultId: null }
+  }
+
   // NY.54, R5.20: hela filen prövas före delningen. Bara en fil med planerad positiv CONTRL delas. Annars
   // skapas ingen del, inget original och ingen affär. Filens svar är planerat här och köas när mejlet är sparat som hållet.
   const filePlan = objectValue(interchangeService.ombudContrl)
@@ -764,14 +827,7 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
     : { state: 'admitted' as const }
   if (file && wholeFile && file.answered && (!filePassed || fileOriginal.state === 'already_received')) {
     const storedCompanyId = text(row.company_id)
-    let companyId = storedCompanyId
-    if (storedCompanyId) {
-      // Mejlet får stanna hos bolaget bara när varje meddelande är dess eget.
-      for (const post of splitReceivedInterchange(parsed)) {
-        const owner = await resolvePostTenant(post)
-        if (owner.status !== 'resolved' || owner.companyId !== storedCompanyId) companyId = null
-      }
-    }
+    const companyId = storedCompanyId ? await fileCompany(storedCompanyId) : null
     const planned = filePlan.status === 'planned'
     const reason = filePassed ? conflictingFileReason(file.messageCount, received ?? new Date())
       : rejectedFileReason(file.messageCount, interchangeService.fileCheck as InterchangeFileCheck, planned ? { state: 'missing', code: 'pending' } : { state: 'unplanned' }, received ?? new Date())

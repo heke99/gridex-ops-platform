@@ -11,8 +11,9 @@ import {
 } from '@/lib/customer-contracts/terminationGridNotice'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { formatAdminDateTime } from '@/lib/ui/format'
+import { confirmationPanel } from './confirmationPanel'
 import { invoiceLawPanel } from './invoiceLawPanel'
-import { ASSIGNED_SUPPLY_INFO_TASK_TYPE } from '@/lib/customer-notifications/assignedSupplyInformation'
+import { ASSIGNED_SUPPLY_INFO_TASK_TYPE, type AssignedSupplyDelivery } from '@/lib/customer-notifications/assignedSupplyInformation'
 import { assignGridTerminationNoticeAction, registerGridTerminationNoticeReceiptAction, sendAssignedSupplyQuarterlyInformationAction } from './actions'
 
 export const dynamic = 'force-dynamic'
@@ -28,6 +29,7 @@ type Task = {
   metadata: Record<string, unknown> | null
 }
 
+const deliveryOf = (task: { metadata?: Record<string, unknown> | null }) => task.metadata?.delivery as AssignedSupplyDelivery | undefined
 const OPEN = ['open', 'in_progress', 'blocked']
 
 const textOf = (metadata: Record<string, unknown> | null, key: string): string | null => {
@@ -60,6 +62,7 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
     return <main className="p-6"><h1 className="text-xl font-semibold">Lagkrav mot kund och nät</h1><p>Välj ett bolag för att se och utföra uppgifterna.</p></main>
   }
   const db = await createSupabaseServerClient()
+  const confirmations = await confirmationPanel({ companyId: access.companyId, canOpenCustomer, canRetry: await canPresentAdminAction(['contracts.write']) })
   const invoiceLaw = await invoiceLawPanel({
     db, companyId: access.companyId, canOpenCustomer,
     canReadContracts: await canPresentAdminAction(['contracts.read']),
@@ -244,7 +247,9 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
           <article key={task.id} className="rounded border border-slate-300 p-4">
             <h3 className="font-medium">{task.title}</h3>
             <p className="text-sm">Anvisad {formatAdminDateTime(String(task.metadata?.assignedAt ?? ''))} · senast {task.due_at ? formatAdminDateTime(task.due_at) : 'saknas'}</p>
-            {canWrite ? <form action={sendAssignedSupplyQuarterlyInformationAction} className="mt-3 flex flex-wrap items-end gap-3">
+            {deliveryOf(task)?.state === 'queued' ? <p role="status" className="mt-2 text-sm text-slate-700">Informationen är köad. Uppgiften stängs när mejlet har skickats.</p> : null}
+            {deliveryOf(task)?.state === 'failed' ? <p role="alert" className="mt-2 text-sm text-amber-900">Förra utskicket misslyckades. {deliveryOf(task)?.failure} Rätta felet och skicka igen.</p> : null}
+            {canWrite && deliveryOf(task)?.state !== 'queued' ? <form action={sendAssignedSupplyQuarterlyInformationAction} className="mt-3 flex flex-wrap items-end gap-3">
               <input type="hidden" name="task_id" value={task.id} />
               <label className="text-sm">Har kunden fortfarande anvisat avtal?
                 <select name="still_assigned" defaultValue="yes" className="mt-1 block rounded border border-slate-400 p-2">
@@ -258,6 +263,7 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
           </article>
         ))}
       </section>
+      {confirmations}
       {invoiceLaw}
     </main>
   )

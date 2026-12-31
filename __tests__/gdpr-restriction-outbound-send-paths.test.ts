@@ -18,6 +18,7 @@ const port = vi.hoisted(() => ({
   unclassified: new Set<string>(),
 }))
 
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ get supabaseService() { return port.client } }))
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
 vi.mock('@/lib/tenant/operationPolicy', () => ({
@@ -292,6 +293,7 @@ describe('E-post till nätägare: hålls omedelbart före providern', () => {
       customer_sites: [{ id: 'site-1', company_id: CO }],
       customers: [{ id: 'cu-1', company_id: CO }],
       powers_of_attorney: [],
+      manual_communication_mailboxes: [{ id: 'mbx', company_id: null, environment: 'production', from_email: 'ops@gridex.example', reply_to_email: null, is_active: true, is_verified: true }],
       ediel_mailboxes: [],
     })
     const client = db.client as { from: (table: string) => unknown }

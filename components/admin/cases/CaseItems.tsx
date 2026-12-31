@@ -18,10 +18,10 @@ export default function CaseItems({ items, showCustomer, showCompany, empty }: {
             <p className="mt-1 text-sm text-slate-600">{caseTypeLabel(item.type)}{item.gridOwnerName ? ` · ${item.gridOwnerName}` : ''}</p>
             {showCustomer ? (
               <p className="mt-1 text-sm text-slate-700">
-                {item.customerId ? [item.customerName ?? 'Kund utan namn', item.customerNumber].filter(Boolean).join(' · ') : 'Gäller bolaget, ingen kund'}
+                {item.customerId ? [item.customerName ?? 'Kund utan namn', item.customerNumber].filter(Boolean).join(' · ') : item.companyId ? 'Gäller bolaget, ingen kund' : 'Ingen kund kopplad'}{item.customerArchived ? ' · arkiverad kund' : ''}
               </p>
             ) : null}
-            {showCompany ? <p className="mt-1 text-sm text-slate-600">{item.companyName ?? 'Bolaget kunde inte läsas'}</p> : null}
+            {showCompany ? <p className="mt-1 text-sm text-slate-600">{item.companyName ?? (item.companyId ? 'Bolaget kunde inte läsas' : 'Inget bolag kopplat')}</p> : null}
           </div>
           <div className="min-w-0 text-sm">
             <p className="font-semibold text-slate-900">{item.status}</p>
@@ -31,6 +31,7 @@ export default function CaseItems({ items, showCustomer, showCompany, empty }: {
               </p>
             ) : (
               <>
+                {item.reason ? <p className="mt-1 text-slate-700">Skäl: {item.reason}</p> : null}
                 <p className="mt-1 text-slate-700">Nästa steg: {item.step}</p>
                 {item.who !== 'Ingen' ? <p className="mt-1 text-slate-600">Görs av: {item.who}</p> : null}
                 {item.dueAt ? <p className="mt-1 text-slate-600">Senast: {formatAdminDate(item.dueAt)}</p> : null}

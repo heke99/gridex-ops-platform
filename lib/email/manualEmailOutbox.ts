@@ -18,6 +18,7 @@ import {
 import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect, tenantUpdate, type TenantUpdateQuery } from '@/lib/supabase/tenantQuery'
 import { CUSTOMER_PROCESSING_RESTRICTED, isOutboundItemProcessingRestricted } from '@/lib/gdpr/restriction'
 import { poaMailEvidenceIssues, poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
@@ -390,6 +391,7 @@ export async function requeueUncertainManualEmail(input: {
     .update({
       status: 'queued',
       delivery_status: 'queued',
+      delivery_reviewed_by: input.actorUserId,
       last_error: null,
       last_error_code: null,
       delivery_uncertain_at: null,
@@ -419,6 +421,29 @@ export class PermanentManualSendError extends Error {
     this.name = 'PermanentManualSendError'
     this.code = code
   }
+}
+
+/** AVT-078: avsändaren ska vara godkänd för bolaget även när mejlet skickas, inte bara när det köades. */
+async function senderStillApproved(companyId: string, fromEmail: string, replyTo: string | null): Promise<boolean> {
+  // unscoped: plattformens gemensamma brevlåda saknar bolag. Filtret nedan tar bara den och bolagets egna.
+  const { data, error } = await tenantDb(companyId).unscoped().from('manual_communication_mailboxes').select('from_email,reply_to_email')
+    .eq('is_active', true).eq('is_verified', true).eq('environment', resolveManualMailboxEnvironment())
+    .or(`company_id.is.null,company_id.eq.${companyId}`)
+  if (error) throw error
+  const same = (left: unknown, right: string) => clean(left)?.toLowerCase() === right.toLowerCase()
+  return ((data ?? []) as JsonRecord[]).some((mailbox) => same(mailbox.from_email, fromEmail)
+    && (!replyTo || same(mailbox.reply_to_email ?? mailbox.from_email, replyTo)))
+}
+
+/** AVT-077, AVT-081: ett första utskick har exakt en fullmakt, och den är samma fil som arkivet. En uppföljning har ingen. */
+function poaAttachmentIssue(attachments: JsonRecord[], poa: JsonRecord, followUp: boolean): string | null {
+  if (followUp) return attachments.length ? 'En uppföljning ska skickas utan fullmakt. Skapa om uppföljningen.' : null
+  if (attachments.length !== 1) return attachments.length
+    ? 'Mejlet har mer än en fullmakt bifogad. Skapa om utskicket.' : 'Fullmakten saknas i mejlet. Skapa om utskicket.'
+  const archived = clean(jsonObject(jsonObject(poa.metadata)?.document_archive)?.sha256)
+    ?? /\/fullmakt-([a-f0-9]{64})\.pdf$/.exec(clean(poa.document_path) ?? '')?.[1]
+  const content = createHash('sha256').update(Buffer.from(clean(attachments[0].content) ?? '', 'base64')).digest('hex')
+  return archived === content ? null : 'Den bifogade fullmakten är inte samma fil som den arkiverade. Skapa om utskicket.'
 }
 
 function isCheckViolation(error: unknown): boolean {
@@ -1035,6 +1060,12 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
           || (apiPoa && !attachment.poa_evidence_fingerprint))) {
           throw new PermanentManualSendError('poa_attachment_mismatch', 'Bilagan hör till ett annat eller äldre fullmaktsunderlag. Skapa om utskicket med den aktuella fullmakten.')
         }
+        const attachmentIssue = poaAttachmentIssue(poaAttachments, validatedPoa, isManualFacilityFollowUp(row))
+        if (attachmentIssue) throw new PermanentManualSendError('poa_attachment_mismatch', attachmentIssue)
+      }
+      const replyTo = clean(row.reply_to)
+      if (!await senderStillApproved(companyId, fromEmail, replyTo)) {
+        throw new PermanentManualSendError('manual_sender_not_approved', 'Avsändaradressen är inte längre godkänd för bolaget. Kontrollera brevlådan och skapa om utskicket.')
       }
       const siteAtSend = await readProjectionVersion(companyId, 'customer_sites', request?.customer_site_id)
       const customerAtSend = await readProjectionVersion(companyId, 'customers', request?.customer_id)
@@ -1066,7 +1097,7 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
       const envelope = {
         from: fromEmail,
         to: toEmail,
-        replyTo: clean(row.reply_to) ?? undefined,
+        replyTo: replyTo ?? undefined,
         subject: String(row.subject ?? ''),
         html: String(row.body_html ?? ''),
         text: clean(row.body_text) ?? undefined,

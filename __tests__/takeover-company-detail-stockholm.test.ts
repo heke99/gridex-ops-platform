@@ -36,7 +36,7 @@ vi.mock('@/lib/tenant/legalDefaults', () => ({ getTenantLegalDefaultStatus: asyn
 vi.mock('@/lib/contracts/canonical', () => ({ getCanonicalTenantContractReadiness: async () => null, getTenantLegalProfile: async () => null }))
 vi.mock('@/app/admin/companies/[id]/TenantPlatformControls', () => ({ default: () => null }))
 vi.mock('@/app/admin/companies/[id]/ediel-actions', () => ({ saveCompanyBrpAction: vi.fn(), saveCompanyEdielActorAction: vi.fn() }))
-vi.mock('@/app/admin/companies/[id]/company-profile-actions', () => ({ reviewCompanyLegalProfileAction: vi.fn(), saveCompanyProfileAction: vi.fn() }))
+vi.mock('@/app/admin/companies/[id]/company-profile-actions', () => ({ saveCompanyProfileAction: vi.fn() }))
 vi.mock('@/app/admin/companies/[id]/email-actions', () => ({ checkCompanyDomainVerificationAction: vi.fn(), resetEmailTemplateAction: vi.fn(), saveCompanyEmailSettingsAction: vi.fn(), seedDefaultCompanyEmailAction: vi.fn(), sendCompanyTestEmailAction: vi.fn(), startCompanyDomainVerificationAction: vi.fn(), updateEmailEventRuleAction: vi.fn(), updateEmailTemplateAction: vi.fn() }))
 vi.mock('@/app/admin/companies/[id]/legal-actions', () => ({ archiveLegalTextVersionAction: vi.fn(), createLegalTextVersionAction: vi.fn(), publishLegalTextVersionAction: vi.fn(), seedDefaultLegalPackageAction: vi.fn() }))
 import Page from '@/app/admin/companies/[id]/page'

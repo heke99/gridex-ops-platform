@@ -9,9 +9,11 @@ const h = vi.hoisted(() => ({
   deliveries: new Map<string, Record<string, unknown>>(),
   requests: new Map<string, Record<string, unknown>>(),
   contracts: new Map<string, Record<string, unknown>>(),
+  tasks: new Map<string, Record<string, unknown>>(), wake: vi.fn(),
   signCount: 0,
 }))
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/customer-operations/signedSwitchDispatch', () => ({ dispatchSignedSwitch: h.wake }))
 vi.mock('@/lib/ediel/retention/customerRecordClasses', () => ({ requireContractRecordsAvailable: vi.fn() }))
 vi.mock('@/lib/customer-contracts/documents', () => ({ archiveSignedCustomerContractPdf: h.archive }))
 vi.mock('@/lib/customer-contracts/agreementPdf', () => ({ buildAgreementPdfAttachment: (input: unknown) => (h.pdf(input), { content: Buffer.from('synthetic-pdf').toString('base64'), contentType: 'application/pdf', filename: 'agreement.pdf' }) }))
@@ -22,14 +24,15 @@ vi.mock('@/lib/supabase/service', () => ({
     rpc: h.rpc,
     from: (table: string) => {
       const eq: Record<string, unknown> = {}
+      const inside: Record<string, unknown[]> = {}
       let lte: [string, string] | null = null
       let patch: Record<string, unknown> | null = null
       let upsert: Record<string, unknown> | null = null
       let ignoreDuplicates = false
-      const store = table === 'customer_contract_confirmation_deliveries' ? h.deliveries : table === 'customer_contract_signature_requests' ? h.requests : table === 'customer_contracts' ? h.contracts : table === 'powers_of_attorney' ? h.powers : null
+      const store = table === 'customer_contract_confirmation_deliveries' ? h.deliveries : table === 'customer_contract_signature_requests' ? h.requests : table === 'customer_contracts' ? h.contracts : table === 'powers_of_attorney' ? h.powers : table === 'customer_operation_tasks' ? h.tasks : null
       if (!store) throw new Error(`Unexpected table: ${table}`)
       const matches = (row: Record<string, unknown>) =>
-        Object.entries(eq).every(([k, v]) => row[k] === v) && (!lte || String(row[lte[0]] ?? '') <= lte[1])
+        Object.entries(eq).every(([k, v]) => (k.includes('->>') ? (row.metadata as any)?.[k.split('->>')[1]] : row[k]) === v) && Object.entries(inside).every(([k, v]) => v.includes(row[k])) && (!lte || String(row[lte[0]] ?? '') <= lte[1])
       const rows = () => [...store.values()].filter(matches)
       const run = () => {
         if (upsert) {
@@ -50,6 +53,8 @@ vi.mock('@/lib/supabase/service', () => ({
         select: () => q, order: () => q, limit: () => q,
         eq: (k: string, v: unknown) => { eq[k] = v; return q },
         is: (k: string, v: unknown) => { eq[k] = v; return q },
+        in: (k: string, v: unknown[]) => { inside[k] = v; return q },
+        insert: (row: Record<string, unknown>) => { store.set(String(store.size + 1), { ...row }); return Promise.resolve({ error: null }) },
         lte: (k: string, v: string) => { lte = [k, v]; return q },
         update: (row: Record<string, unknown>) => { patch = row; return q },
         upsert: (row: Record<string, unknown>, options?: { ignoreDuplicates?: boolean }) => { upsert = row; ignoreDuplicates = Boolean(options?.ignoreDuplicates); return q },
@@ -92,7 +97,7 @@ function advancePort(args:Record<string,unknown>){
 
 beforeEach(() => {
   vi.clearAllMocks()
-  h.deliveries.clear(); h.requests.clear(); h.contracts.clear(); h.powers.clear(); h.signCount = 0
+  h.deliveries.clear(); h.requests.clear(); h.contracts.clear(); h.powers.clear(); h.tasks.clear(); h.signCount = 0
   h.contracts.set('contract-1', {
     id: 'contract-1', company_id: 'tenant-a', document_sha256: null,
     withdrawal_deadline_at: null, tenant_communication_snapshot_sha256: 'c'.repeat(64),
@@ -309,5 +314,37 @@ describe('kvittot efter signeringen', () => {
     await deliver()
     expect(h.send.mock.calls[0][0].attachments).toHaveLength(1)
     expect(h.pdf.mock.calls[0][0]).toMatchObject({ powerOfAttorneyDeclined: false })
+  })
+})
+
+describe('PROD-183: ett kvitto som slutat försöka lämnar inte avtalet utan PDF', () => {
+  beforeEach(() => {
+    Object.assign(h.contracts.get('contract-1')!, { customer_id: 'customer-1', status: 'signed' })
+    h.deliveries.set('request-1', { id: 'd', company_id: 'tenant-a', customer_contract_id: 'contract-1', signature_request_id: 'request-1', state: 'failed', attempts: 8, next_attempt_at: '1970-01-01T00:00:00.000Z' })
+  })
+  it('skapar och binder PDF:en och väcker bytet, utan nytt mejl till kunden', async () => {
+    const run = await processPendingContractConfirmations(10)
+    expect(run.documentRecovery).toMatchObject({ results: [{ contractId: 'contract-1', state: 'archived' }] })
+    expect(h.contracts.get('contract-1')?.document_sha256).toMatch(/^[a-f0-9]{64}$/)
+    expect(h.wake).toHaveBeenCalledOnce()
+    expect(h.send).not.toHaveBeenCalled()
+    expect(h.deliveries.get('request-1')).toMatchObject({ state: 'failed' })
+    expect((await processPendingContractConfirmations(10)).documentRecovery.processed).toBe(0)
+  })
+  it('ger personalen en enda uppgift när PDF:en inte går att skapa och stänger den när det lyckas', async () => {
+    h.archive.mockRejectedValueOnce(new Error('lagret svarar inte')).mockRejectedValueOnce(new Error('lagret svarar inte'))
+    await processPendingContractConfirmations(10)
+    await processPendingContractConfirmations(10)
+    expect([...h.tasks.values()]).toMatchObject([{ company_id: 'tenant-a', customer_id: 'customer-1', status: 'open', title: 'Avtalets PDF saknas' }])
+    expect(h.wake).not.toHaveBeenCalled()
+    await processPendingContractConfirmations(10)
+    expect([...h.tasks.values()]).toMatchObject([{ status: 'done' }])
+    expect(h.wake).toHaveBeenCalledOnce()
+  })
+  it('rör inte ett avtal som redan har sin PDF eller inte är signerat', async () => {
+    h.contracts.get('contract-1')!.status = 'cancelled'
+    expect((await processPendingContractConfirmations(10)).documentRecovery.processed).toBe(0)
+    Object.assign(h.contracts.get('contract-1')!, { status: 'signed', document_sha256: 'e'.repeat(64) })
+    expect((await processPendingContractConfirmations(10)).documentRecovery.processed).toBe(0)
   })
 })

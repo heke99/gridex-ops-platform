@@ -1,11 +1,11 @@
 // r4456: 6.3, NY.54, TR.08
 // PRODAT, APERAK och övriga UTILTS besvaras före arbetet med E66-filerna, för alla bolag. Det som tiden inte
 // räcker till står först i nästa körning. PRODAT 27-A s. 15 och UTILTS 25-A-5 s. 101.
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const ports = vi.hoisted(() => ({
   insertFailure: vi.fn(),
-  rpc: vi.fn(), qualify: vi.fn(), mailboxes: vi.fn(),
+  rpc: vi.fn(), qualify: vi.fn(), mailboxes: vi.fn(), queue: vi.fn(),
   processMessage: vi.fn(),
   diagnosticMessageIds: vi.fn(),
   poll: vi.fn(),
@@ -58,7 +58,7 @@ vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-1', async original => ({
 }))
 vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-2', async original => ({
   ...await original<typeof import('@/lib/inbound-mail/edielMailboxPoller.part-2')>(),
-  processQueuedInboundProcessingJobs: async () => ({ processed: 0, failed: 0 }),
+  processQueuedInboundProcessingJobs: ports.queue,
   pollEdielMailbox: ports.poll,
   ensureDiagnosticEdielMessagesForInboundEmails: ports.diagnosticMessageIds,
   listSplitPartEdielMessageIds: async () => [],
@@ -82,6 +82,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse('2027-04-01T06:00:00Z'), toFake: ['Date'] })
   ports.history.length = 0; ports.selected.length = 0; waiting = []; finished = []; claimFailures = 0
   ports.overdue.mockReset().mockResolvedValue(0)
+  ports.queue.mockReset().mockResolvedValue({ processed: 0, failed: 0 })
   for (const port of [ports.customerWork, ports.updateJob, ports.jobEvent]) port.mockReset()
   for (const port of [ports.poll, ports.recent, ports.originalMail, ports.insertFailure, ports.rpc, ports.qualify, ports.processMessage, ports.diagnosticMessageIds]) port.mockReset()
   ports.mailboxes.mockReset().mockResolvedValue([{ id: mailboxId, environment: 'production' }])
@@ -313,4 +314,66 @@ it.each([
     expect(list).toHaveBeenCalledTimes(spent < 200_000 ? 1 : 0)
     expect(original).not.toHaveBeenCalled()
   } finally { list.mockRestore(); original.mockRestore(); vi.unstubAllEnvs() }
+})
+
+// E02, OPS-082: databasen tar högst 100 brevlådor per anrop.
+describe('fler brevlådor än databasen tar per anrop', () => {
+  it.each([[100, 1], [101, 2], [250, 3]])('%i brevlådor behandlas alla, i %i delar', async (count, parts) => {
+    const all = Array.from({ length: count }, (_, n) => id(1000 + n)), last = all[count - 1]
+    ports.mailboxes.mockResolvedValue(all.map(own => ({ id: own, environment: 'production' })))
+    const base = ports.rpc.getMockImplementation()!, seen = new Map<string, string[]>(), calls = new Map<string, number>()
+    let open = true
+    ports.rpc.mockImplementation(async (name: string, args: { p_mailboxes?: string[] }) => {
+      if (!args.p_mailboxes) return base(name, args)
+      if (args.p_mailboxes.length > 100) return { data: null, error: { message: 'e66_scheduler_scope_required' } }
+      seen.set(name, [...new Set([...(seen.get(name) ?? []), ...args.p_mailboxes])]); calls.set(name, (calls.get(name) ?? 0) + 1)
+      if (name !== 'gridex_prepare_e66_scheduler_v1') return base(name, args)
+      return { data: { scopes: open && args.p_mailboxes.includes(last) ? [{ companyId: A, mailboxId: last }] : [], ownedSources: [] }, error: null }
+    })
+    ports.diagnosticMessageIds.mockResolvedValue([])
+    ports.qualify.mockImplementation(async () => { open = false; return { state: 'idle' } })
+    const result = await runInboundEdielMailEngine({ actorUserId, environment: 'production', allowMissingMailboxConfig: true, createDiagnosticMessagesForUnresolved: true, resumeDurableE66: true })
+    expect(result.debug.autoProcessErrors).toEqual([])
+    expect(ports.qualify).toHaveBeenCalledWith(expect.objectContaining({ mailboxId: last }), expect.anything(), false, expect.anything())
+    expect(seen.size).toBeGreaterThanOrEqual(5)
+    for (const [name, mailboxes] of seen) expect([name, mailboxes.length]).toEqual([name, count])
+    expect(calls.get('gridex_set_e66_stop_v1')).toBe(parts)
+  })
+})
+
+// E02, OPS-032: ett reserverat jobb har redan förbrukat ett försök.
+describe('reserverade mottagningsjobb', () => {
+  const queue = (total: number, ms: number) => {
+    const start = Date.now(), reserved: { at: number; count: number }[] = []
+    let left = total, worst = 0
+    ports.queue.mockImplementation(async ({ limit }: { limit: number }) => {
+      const count = Math.min(limit, left)
+      left -= count; reserved.push({ at: Date.now() - start, count }); worst = Math.max(worst, count)
+      vi.setSystemTime(Date.now() + count * ms)
+      return { processed: count, failed: 0 }
+    })
+    return { reserved, left: () => left, worst: () => worst, used: () => Date.now() - start }
+  }
+  it('långsamma jobb reserveras få åt gången och inget reserveras efter 130 s', async () => {
+    const own = queue(200, 6_000)
+    await round([], { turn: 70_000, answer: 0 })
+    expect(own.worst()).toBeLessThanOrEqual(10)
+    expect(own.reserved.every(row => row.at < 130_000)).toBe(true)
+    // Det som inte hann påbörjas är aldrig reserverat och kan tas direkt av nästa körning.
+    expect(own.left()).toBe(200 - own.reserved.reduce((sum, row) => sum + row.count, 0))
+    expect(own.used()).toBeLessThan(300_000)
+  })
+  it('snabba jobb hinns alla med i samma körning', async () => {
+    const own = queue(120, 100)
+    const { result } = await round([], { turn: 70_000, answer: 0 })
+    expect(own.left()).toBe(0)
+    expect(result.processedJobs).toBe(120)
+  })
+  it('körhistoriken visar också kundjobben', async () => {
+    customerQueue()
+    ports.diagnosticMessageIds.mockResolvedValue([])
+    ports.qualify.mockResolvedValue({ state: 'idle' })
+    await runInboundEdielMailEngine({ actorUserId, environment: 'production', allowMissingMailboxConfig: true, createDiagnosticMessagesForUnresolved: true, resumeDurableE66: true })
+    expect(ports.history.at(-1)).toMatchObject({ metadata: { customerOperationJobs: { claimed: 20, completed: 20, errors: [] } } })
+  })
 })

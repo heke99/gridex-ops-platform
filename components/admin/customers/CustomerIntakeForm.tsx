@@ -40,6 +40,8 @@ type ContractOfferOption = {
     | "variable_quarterly"
     | "portfolio"
     | "mixed";
+  /** Avtalstypen som kundens samtycke till tim- eller kvartspris prövas mot. */
+  consent_contract_type?: string | null;
   fixed_price_ore_per_kwh: number | null;
   spot_markup_ore_per_kwh: number | null;
   variable_fee_ore_per_kwh: number | null;
@@ -1161,7 +1163,7 @@ export default function CustomerIntakeForm({
                 state={state}
                 customerEmail={customerEmail}
                 canUploadSigned={nextStepAccess.canUploadSignedContract === true}
-                offerTypes={Object.fromEntries(contractOffers.map((offer) => [offer.id, offer.contract_type]))}
+                offerTypes={Object.fromEntries(contractOffers.map((offer) => [offer.id, offer.consent_contract_type ?? offer.contract_type]))}
               />
             </>
           ) : null}

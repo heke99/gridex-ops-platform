@@ -39,16 +39,17 @@ import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInve
 /** UTILTS whose actual wire lacks the mandatory BGM segment (parsed code
  * UTILTS_UNKNOWN). Observation only selects the SQL-owned syntax-negative birth;
  * it grants no rule pack, business attribution, APERAK or repair of the wire. */
-export function observeUtiltsMissingBgmSyntaxNegative(parsed: Pick<ParsedEdifactEnvelope, 'messageFamily' | 'messageCode' | 'rawPayload'>): boolean {
+export function observeMissingBgmSyntaxNegative(parsed: Pick<ParsedEdifactEnvelope, 'messageFamily' | 'messageCode' | 'rawPayload'>): boolean {
   const raw = parsed.rawPayload
-  if (parsed.messageFamily !== 'UTILTS' || parsedMessageCode(parsed as ParsedEdifactEnvelope) !== 'UTILTS_UNKNOWN') return false
+  const family = parsed.messageFamily
+  if ((family !== 'UTILTS' && family !== 'PRODAT') || parsedMessageCode(parsed as ParsedEdifactEnvelope) !== `${family}_UNKNOWN`) return false
   if (typeof raw !== 'string' || Buffer.byteLength(raw, 'utf8') > PRODAT_MAX_BYTES) return false
   try {
     const { segments, una } = tokenizeEdifact(raw)
     const count = (tag: string) => segments.filter(row => row.tag === tag).length
     if (['UNB', 'UNH', 'UNT', 'UNZ'].some(tag => count(tag) !== 1) || count('BGM') !== 0) return false
     const unh = segments.find(row => row.tag === 'UNH')!
-    return segments.indexOf(unh) === 1 && segmentComposite(unh, 2, una)[0] === 'UTILTS'
+    return segments.indexOf(unh) === 1 && segmentComposite(unh, 2, una)[0] === family
   } catch {
     return false
   }
@@ -78,8 +79,8 @@ function logInboundBirthCheckRefusal(input: { error: unknown; stage: string; mes
 
 /** SQL owns retained mail/parse custody, current actor, source UUID and the
  * one-use receipt. Caller fields cannot add a BGM, rule pack or business link. */
-export async function createUtiltsMissingBgmSyntaxNegativeSource(input: { companyId: string; environment: 'test' | 'production'; actorUserId: string
-  inboundEmailMessageId: string; parseResultId: string; rawPayload: string; interchangeReference: string | null }): Promise<string> {
+export async function createMissingBgmSyntaxNegativeSource(input: { companyId: string; environment: 'test' | 'production'; actorUserId: string
+  inboundEmailMessageId: string; parseResultId: string; rawPayload: string; interchangeReference: string | null; messageFamily: 'UTILTS' | 'PRODAT' }): Promise<string> {
   const { companyId, environment, actorUserId, inboundEmailMessageId, parseResultId, rawPayload } = input
   if (!isEvidenceUuid(companyId) || !isEvidenceUuid(actorUserId) || !isEvidenceUuid(inboundEmailMessageId) || !isEvidenceUuid(parseResultId)
     || !['test', 'production'].includes(environment)) throw new Error('ediel_utilts_syntax_negative_scope_required')
@@ -89,11 +90,11 @@ export async function createUtiltsMissingBgmSyntaxNegativeSource(input: { compan
     p_actor_user_id: actorUserId, p_inbound_email_message_id: inboundEmailMessageId, p_parse_result_id: parseResultId,
     p_expected_raw_payload: rawPayload, p_expected_payload_hash: hash })
   if (error) {
-    logInboundBirthCheckRefusal({ error, stage: 'utilts_syntax_negative_birth', messageFamily: 'UTILTS', messageCode: 'UTILTS_UNKNOWN',
+    logInboundBirthCheckRefusal({ error, stage: 'syntax_negative_birth', messageFamily: input.messageFamily, messageCode: `${input.messageFamily}_UNKNOWN`,
       inboundEmailMessageId, interchangeReference: input.interchangeReference })
     throw error
   }
-  if (!isEvidenceRecord(data) || data.version !== 1 || data.disposition !== 'utilts_syntax_negative' || data.permanentNegative !== true
+  if (!isEvidenceRecord(data) || data.version !== 1 || data.disposition !== `${input.messageFamily.toLowerCase()}_syntax_negative` || data.permanentNegative !== true
     || data.authorizesBusinessEffect !== false || data.missingSegment !== 'BGM' || data.companyId !== companyId || data.environment !== environment
     || !isEvidenceUuid(data.sourceMessageId) || data.sourcePayloadHash !== hash || data.inboundEmailMessageId !== inboundEmailMessageId
     || data.parseResultId !== parseResultId || parseSourceReceiptInstant(data.sourceReceivedAt) === null) throw new Error('ediel_utilts_syntax_negative_birth_required')
@@ -424,10 +425,11 @@ async function persistInboundEdielMessage(input: InboundEdielMessageInput, answe
       return edielMessageId
     }
   }
-  if(observeUtiltsMissingBgmSyntaxNegative(input.parsed)){
+  if(observeMissingBgmSyntaxNegative(input.parsed)){
     if(environment!=='test'&&environment!=='production')throw new Error('ediel_inbound_duplicate_scope_required')
-    return createUtiltsMissingBgmSyntaxNegativeSource({companyId,actorUserId,environment,inboundEmailMessageId,
-      parseResultId,rawPayload:input.parsed.rawPayload,interchangeReference:input.parsed.interchangeReference??null})
+    return createMissingBgmSyntaxNegativeSource({companyId,actorUserId,environment,inboundEmailMessageId,
+      parseResultId,rawPayload:input.parsed.rawPayload,interchangeReference:input.parsed.interchangeReference??null,
+      messageFamily:input.parsed.messageFamily==='PRODAT'?'PRODAT':'UTILTS'})
   }
   const matchedOutboundRequestId =
     input.outboundMatch?.status === 'matched' && input.outboundMatch.entityType === 'outbound_request'

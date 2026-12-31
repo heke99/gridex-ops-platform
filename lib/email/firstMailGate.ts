@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { getEmailProvider } from './providers'
 import type { EmailAttachment } from './providers/types'
 
 export type MailTransportClaim = {
@@ -39,11 +40,20 @@ export async function mailTransportBlocker(companyId: string, mail: MailTranspor
   if (process.env.VERCEL_ENV !== 'production' || process.env.GRIDEX_E2E_TARGET ||
       process.env.GRIDEX_E2E_ALLOW_OUTBOUND === 'NO') return 'mail_delivery_environment_blocked'
   if (!mail.id || !mail.lock || !mail.to || !mail.from) return 'mail_delivery_claim_missing'
+  // Saknas nyckeln till leverantören ska det märkas här, innan ägarens ja reserveras. Mejlet försöker då igen senare.
+  getEmailProvider().requireReady?.()
   try {
-    const { error, data, status } = await supabaseService.rpc('gridex_first_mail_transport_v1', {
-      p_company: companyId, p_channel: mail.channel, p_id: mail.id, p_claim: mail.lock,
-      p_content: mailTransportDigest(mail), p_scope: manualRequestDigest(mail),
+    const ask = () => supabaseService.rpc('gridex_first_mail_transport_v1', {
+      p_company: companyId, p_channel: mail.channel, p_id: mail.id, p_claim: mail.lock!,
+      p_content: mailTransportDigest(mail), p_scope: manualRequestDigest(mail)!,
     })
+    let answer = await ask()
+    // Ägaren kan läsa mejlet just nu. Då är raden låst en kort stund och inget har beslutats.
+    for (let wait = 0; wait < 3 && answer.error?.code === '55P03'; wait += 1) {
+      await new Promise(resolve => setTimeout(resolve, 200))
+      answer = await ask()
+    }
+    const { error, data, status } = answer
     if (!error && status === 200) {
       if (data === 'allowed') return null
       if (data === 'outbound_frozen' || data === 'first_mail_owner_consent_required' ||

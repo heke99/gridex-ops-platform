@@ -13,6 +13,7 @@ const { calls, stepFn } = vi.hoisted(() => {
   return { calls, stepFn }
 })
 
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/ediel/flows/supplyMarketTransition', () => ({ advanceSupplyMarketDeadlines: stepFn('supplyMarketDeadlines') }))
 vi.mock('@/lib/ediel/permissions/permissionMarketTransition', () => ({ advancePermissionMarketDeadlines: stepFn('permissionMarketDeadlines') }))
 vi.mock('@/lib/customer-operations/automation', () => ({ processCustomerOperationJobs: stepFn('customerOperations') }))
@@ -33,6 +34,7 @@ vi.mock('@/lib/ediel/sla/checkAckDeadlines', () => ({ checkAckDeadlines: stepFn(
 vi.mock('@/lib/ediel/operations/businessExpectationSweep', () => ({ sweepEdielBusinessExpectations: stepFn('businessExpectations') }))
 vi.mock('@/lib/customer-operations/manualGridOwnerFollowUps', () => ({ runManualGridOwnerFollowUpWatchdog: stepFn('manualGridOwnerFollowUps') }))
 vi.mock('@/lib/metering/mailRequest/worker', () => ({ runMeteringMailSweep: stepFn('meteringMailCases') }))
+vi.mock('@/lib/customer-notifications/assignedSupplyDelivery', () => ({ reconcileAssignedSupplyDeliveries: stepFn('assignedSupplyDeliveries') }))
 vi.mock('@/lib/customer-legal/contractEndNotices', () => ({ runContractEndNotices: stepFn('contractEndNotices') }))
 vi.mock('@/lib/ediel/reviews/ruleReviewSweep', () => ({ runRuleReviewSweep: stepFn('ruleReviews') }))
 vi.mock('@/lib/production/finalPayouts', () => ({ runProductionFinalPayouts: stepFn('productionFinalPayouts'), runProductionSpecifications: stepFn('productionSpecifications') }))
@@ -43,7 +45,7 @@ import { POST } from '@/app/api/internal/customer-operations/cron/route'
 
 const ALL = [
   'exactAddressResolution', 'legacyFacilityRequestReconciliation', 'customerApplicationReconciliation', 'waitingNewBusiness', 'contractConfirmations',
-  'customerOperations', 'z01ResponseSla', 'inboundAckSla', 'permissionMarketDeadlines', 'supplyMarketDeadlines',
+  'customerOperations', 'assignedSupplyDeliveries', 'z01ResponseSla', 'inboundAckSla', 'permissionMarketDeadlines', 'supplyMarketDeadlines',
   'businessExpectations', 'facilityLookupDispatch', 'resumedIntents', 'poaExpiry', 'contractEndNotices', 'ruleReviews', 'productionFinalPayouts', 'productionSpecifications', 'manualGridOwnerFollowUps', 'meteringMailCases', 'supplierSwitchActivations', 'completedWitnessDisposition', 'completedParentDisposition',
 ]
 

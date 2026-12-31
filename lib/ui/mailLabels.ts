@@ -42,6 +42,7 @@ export function mailFailure(value: unknown) {
     case 'poa_missing':
     case 'power_of_attorney_required': return 'Fullmakt saknas. Kontrollera kundkortet.'
     case 'poa_not_valid': return 'Fullmakten är ogiltig. Kontrollera datum och omfattning.'
+    case 'manual_sender_not_approved': return 'Kontrollera att bolagets brevlåda är verifierad och aktiv.'
     case 'poa_document_archive_required': return 'Kontrollera att den undertecknade fullmakten har arkiverats.'
     case 'poa_not_externally_sendable': return 'Kontrollera om fullmakten får skickas till mottagaren.'
     case 'poa_attachment_in_flight':

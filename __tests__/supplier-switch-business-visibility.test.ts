@@ -89,6 +89,16 @@ it('retains technical preparation for platform administrators', async () => {
   expect(confirmed).not.toContain('Skicka ändrade uppgifter')
   expect(confirmed).not.toContain('Anmäl leverantörsbyte</button>')
 })
+it.each([
+  ['switch', 'Anmäl leverantörsbyte', null], ['switch', 'Anmäl leverantörsbyte', 'queued'],
+  ['move_in', 'Anmäl inflyttning', null], ['move_in', 'Anmäl inflyttning', 'queued'],
+] as const)('visar exakt en knapp för anmälan i ärendet, %s %s %s', async (type, label, outbound) => {
+  io.platform = true; io.permissions = ['switching.write', 'masterdata.write']; io.requestType = type; io.status = 'queued'
+  io.stage = 'queued_for_outbound'; io.confirmation = false; io.confirmedDate = null; io.requestedDate = '2099-12-01'; io.exactOutboundStatus = outbound
+  const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: 'synthetic-request' }) }))
+  expect(html.split(label + '</button>')).toHaveLength(2)
+  expect(html.slice(html.indexOf('aria-label="Skicka till nätägaren"'))).toContain(label + '</button>')
+})
 it('denies another company even through the direct URL', async () => {
   io.companyId = 'another-company'
   await expect(Page({ params: Promise.resolve({ id: 'synthetic-request' }) })).rejects.toThrow('not-found')

@@ -73,12 +73,24 @@ describe('contract-scoped operational stops', () => {
     }
   })
 
+  it('ånger med vald anläggning stoppar bara den', async () => {
+    const result = await applyCustomerCaseOperationalStops(caseRow({ site_id: SITE_A, metering_point_id: METER_A, metadata: { scopeType: 'site', scopeId: SITE_A } }), 'actor-1')
+    expect(result.scope).toBe('site')
+    for (const table of REGISTERS) for (const call of scoped(table)) expect(eqValue(call, 'site_id') ?? eqValue(call, 'customer_site_id'), table).toBe(SITE_A)
+  })
+
+  it('ånger utan val stoppar hela kunden fast ärendet fick anläggningen från senaste bytet', async () => {
+    const result = await applyCustomerCaseOperationalStops(caseRow({ site_id: SITE_A, metering_point_id: METER_A, metadata: {} }), 'actor-1')
+    expect(result.scope).toBe('customer')
+    for (const table of REGISTERS) expect(scoped(table).map(call => [eqValue(call, 'site_id'), eqValue(call, 'metering_point_id')])).toEqual([[undefined, undefined]])
+  })
+
   it.each([
     ['site', { site_id: SITE_A }, 'site_id', SITE_A],
     ['metering point', { site_id: SITE_A, metering_point_id: METER_A }, 'metering_point_id', METER_A],
   ])('a case on one %s without a contract stops nothing for the customer\'s other sites', async (_name, scope, column, value) => {
-    const result = await applyCustomerCaseOperationalStops(caseRow(scope), 'actor-1')
-    expect(result.scope).toBe('site')
+    const result = await applyCustomerCaseOperationalStops(caseRow({ case_type: 'onboarding_aborted', ...scope }), 'actor-1')
+    expect(result.scope).toBe(_name === 'site' ? 'site' : 'metering_point')
     for (const table of REGISTERS) {
       const calls = scoped(table)
       expect(calls.some(call => eqValue(call, column) === value), table).toBe(true)
@@ -87,7 +99,7 @@ describe('contract-scoped operational stops', () => {
   })
 
   it('a handler\'s decision for the whole customer stays customer-wide although the latest switch names a site', async () => {
-    const result = await applyCustomerCaseOperationalStops(caseRow({ site_id: SITE_A, metadata: { scopeType: 'customer' } }), 'actor-1')
+    const result = await applyCustomerCaseOperationalStops(caseRow({ case_type: 'onboarding_aborted', site_id: SITE_A, metadata: { scopeType: 'customer' } }), 'actor-1')
     expect(result.scope).toBe('customer')
     for (const table of REGISTERS) expect(scoped(table).map(call => eqValue(call, 'site_id'))).toEqual([undefined])
   })

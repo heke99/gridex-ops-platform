@@ -237,3 +237,21 @@ it('aktörstesten läser fler än tusen bolag', async () => {
   db.rpc.gridex_platform_company_counts_v1 = () => ({})
   expect(await listActorTestingSummaries({ scope: 'platform' })).toHaveLength(1101)
 }, 60_000)
+
+describe('PROD-237: läsfel för mätpunkter vid avstämning av leverantörsbyten', () => {
+  const check = async () => (await runProductionConsistencyChecks({ companyId: COMPANY })).checks.find(row => row.key === 'open_switches_missing_prerequisites')!
+  beforeEach(() => {
+    db.tables.supplier_switch_requests = [{ id: id(20, 1), company_id: COMPANY, customer_site_id: id(9, 1), status: 'draft' }]
+    db.tables.customer_sites = [{ id: id(9, 1), company_id: COMPANY, grid_owner_id: 'g' }]
+    db.tables.metering_points = [{ id: id(10, 1), site_id: id(9, 1) }]
+  })
+  it('visas som fel i kontrollen och inte som ett trasigt byte', async () => {
+    db.errors.metering_points = { code: '57014', message: 'timeout' }
+    expect(await check()).toMatchObject({ count: 0, sampleIds: [], error: expect.any(String) })
+  })
+  it('en mätpunkt som verkligen saknas räknas', async () => {
+    expect(await check()).toMatchObject({ count: 0 })
+    db.tables.metering_points = []
+    expect(await check()).toMatchObject({ count: 1, sampleIds: [id(20, 1)] })
+  })
+})

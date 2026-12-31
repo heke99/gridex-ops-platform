@@ -56,6 +56,12 @@ function reader(rows: Record<SourceTable, SourceRow[]>, scope: Scope, decisionEr
       fetch: async (input) => {
         const url = new URL(input instanceof Request ? input.url : String(input))
         const table = url.pathname.split('/').at(-1) as SourceTable
+        if (url.pathname.endsWith('/customer_contracts')) {
+          // Uppföljningen av en ånger frågar om kunden har ett senare avtal. Här har kunden inget.
+          expect(url.searchParams.get('company_id')).toBe(`eq.${companyId}`)
+          expect(url.searchParams.get('customer_id')).toBe(`eq.${customerId}`)
+          return Response.json([])
+        }
         expect([decisionsTable, tasksTable]).toContain(table)
         reads.push(table)
         expect(url.searchParams.get('company_id')).toBe(`eq.${companyId}`)

@@ -1,4 +1,5 @@
 export const NOTICE_FAILURE = 'Registreringen kunde inte bekräftas. Kontrollera uppgiftens status innan du försöker igen.'
+export const CONFIRMATION_RETRY_FAILURE = 'Bekräftelsen kunde inte startas om. Ladda om sidan och försök igen.'
 export const QUARTERLY_FAILURE = 'Utskicket kunde inte bekräftas. Kontrollera uppgiften och kön innan du försöker igen.'
 export const NOTICE_LOG_FAILURE = 'Kvittot har registrerats men loggningen kunde inte bekräftas. Registrera inte igen. Kontakta driftansvarig.'
 export const QUARTERLY_LOG_FAILURE = 'Informationen är köad men loggningen kunde inte bekräftas. Skicka inte igen. Kontakta driftansvarig.'
@@ -74,13 +75,15 @@ export function safeMessage(error: unknown, fallback: string): string {
 const results = new Map([
   ['notice-within', 'Kvittot har registrerats. Anmälan gjordes samma svenska kalenderdag som uppsägningen.'],
   ['notice-after', 'Kvittot har registrerats. Anmälan gjordes efter uppsägningsdagen och är markerad som sen.'],
+  ['confirmation-retry', 'Bekräftelsen skickas inom några minuter.'],
+  ['confirmation-running', 'Bekräftelsen är redan på väg. Ladda om sidan om en stund.'],
   ['notice-assigned', 'Ansvarig är sparad.'],
-  ['quarterly-next', 'Informationen är köad och nästa kvartal är schemalagt.'],
-  ['quarterly-end', 'Informationen är köad. Ingen ny påminnelse schemalades.'],
+  ['quarterly-next', 'Informationen är köad. När mejlet har skickats stängs uppgiften och nästa kvartal schemaläggs.'],
+  ['quarterly-end', 'Informationen är köad. När mejlet har skickats stängs uppgiften. Ingen ny påminnelse schemaläggs.'],
 ])
 
 const errors = new Set([
-  ...DISPLAYABLE_MESSAGES, NOTICE_FAILURE, QUARTERLY_FAILURE, ASSIGN_FAILURE, NOTICE_LOG_FAILURE, QUARTERLY_LOG_FAILURE,
+  ...DISPLAYABLE_MESSAGES, NOTICE_FAILURE, QUARTERLY_FAILURE, ASSIGN_FAILURE, NOTICE_LOG_FAILURE, QUARTERLY_LOG_FAILURE, CONFIRMATION_RETRY_FAILURE,
 ])
 
 // A link may carry a hint for the operator. It cannot certify delivery.
