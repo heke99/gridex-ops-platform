@@ -66,6 +66,7 @@ const RULES: readonly Rule[] = [
     [new RegExp(`\\b${FAMILY}${code}-(\\p{Ll}{3,})${END}`, 'gu'), `$1 för ${words}`],
     [new RegExp(`\\b${FAMILY}${code}${END}`, 'gu'), words],
   ]),
+  [/\b(nätägarens) nätägarens\b/gi, '$1'], [/\b(positivt|negativt) nätägarens svar\b/gi, '$1 svar från nätägaren'],
   [/\bUTILTS[-_ ]?ERR\b/g, 'besked om fel i mätvärden'],
   [/\b(?:APERAK|CONTRL)-(\p{Ll}{3,})(?![\p{L}\p{N}_])/gu, '$1 för kvittensen'],
   [/\b(?:APERAK|CONTRL)\b/g, 'kvittens'],
