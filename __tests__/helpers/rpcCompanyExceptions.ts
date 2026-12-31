@@ -117,6 +117,7 @@ export const CROSS_COMPANY: Record<string, string> = {
   ediel_admit_unattributed_technical_source_v1: 'Brevet saknar bolag tills den tekniska mottagaren är läst. Anropas bara av mejlhämtningen.',
   gridex_can_acknowledge_verified_imap_source_v1: 'Mejlhämtningen frågar om ett brev i den brevlåda som den själv har låst, även en delad. Svaret är bara ja eller nej.',
   ediel_list_file_part_mails_v1: 'Mejlhämtningen läser delarna av ett brev som den själv har sparat. Id kommer aldrig från en användare.',
+  gridex_confirm_first_z03_resend_v1: 'Bara en superadministratör får godkänna en ny anmälan efter nätägarens nej, i vilket bolag som helst. Provet visar att bolagets egen handläggare nekas i båda bolagen. Bytet hämtas alltid i det angivna bolaget, vilket prövas i first-z03-owner-consent.',
   gridex_customer_retention_until_v1: 'Tar bara ett kund-id och svarar med ett datum. Anropas av gallringen efter att bolaget är prövat. Bara service_role har körrätt.',
   gridex_admin_internal_job_status_v1: 'Superadministratörens driftöversikt namnger alla bolag. En vanlig handläggare i bolag A nekas, vilket provas för sig.',
   gridex_read_held_packaging_originals_v1: 'Översikten över hållna utbyten är till för plattformens administratör, och sidan prövar den rollen.',

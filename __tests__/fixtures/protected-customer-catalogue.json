@@ -52,6 +52,8 @@
    "names": ["gridex_retry_supplier_switch_outbound_v1(uuid,uuid,uuid,uuid,text,timestamp with time zone,text,timestamp with time zone)", "gridex_update_manual_supplier_switch_status_v1(uuid,uuid,text,timestamp with time zone,text,text,text)"] },
   { "reason": "Bara superadmin. Svaret är namn på bolagets ägare, vem som är utsedd och om beslutet är ändrat. Inga kunduppgifter. Prövas i first-mail-approval-sql.",
    "names": ["gridex_first_send_owner_view_v1(uuid)", "gridex_assign_first_send_owner_v1(uuid,uuid,boolean)"] },
+  { "reason": "Godkännandet svarar bara att mejlet ligger i kö. Ny anmälan svarar bara med ett av fyra lägen. Inga kunduppgifter. Prövas i first-mail-approval-sql och first-z03-owner-consent.",
+   "names": ["gridex_approve_first_mail_v1(uuid,text,uuid,uuid,text,boolean)", "gridex_first_z03_resend_state_v1(uuid,uuid)"] },
   { "reason": "Granskning av det första mejlet. Bara bolagets utsedda ägare får läsa. Svaret innehåller mejlets bindnings-id och kontrollsummor, aldrig adress, text, bilaga eller kunduppgift. Prövas i first-mail-gate.",
    "names": ["gridex_review_first_mail_v1(uuid,text,uuid)"] }
  ],
@@ -76,6 +78,8 @@
    "names": ["claim_ediel_outbox_items(text,uuid,integer,text,interval)", "gridex_company_retained_history_v1(uuid)", "gridex_ediel_outbox_claim.claim_v1(text,uuid,integer,text,interval)"] },
   { "reason": "Räknar eller formar värden som skickas in, eller läser regler. Ingen kundtabell. Kundsegmenten läses med den inloggades rättigheter.",
    "names": ["gridex_company_legal_profile_defaults(jsonb)", "gridex_customer_segments_page_v1(uuid,text,text,integer,integer)", "gridex_json_text(jsonb,text[])", "gridex_make_idempotency_key(text[])", "gridex_make_source_hash(jsonb)", "gridex_normalize_country_code(text,text)", "gridex_normalize_postal_code(text)", "gridex_normalize_postal_code(text,text)", "gridex_require_outbound_reply_basis_v1(ediel_messages)", "gridex_required_legal_modules(text,text,text,boolean,boolean)", "gridex_required_legal_modules(text,text,text,boolean,boolean,boolean)", "make_idempotency_key(jsonb)", "make_idempotency_key(text[])"] },
+  { "reason": "En vanlig medarbetare är inte superadmin och nekas. first-z03-owner-consent provar godkännandet av en ny anmälan. Svaret är bara ja.",
+   "names": ["gridex_confirm_first_z03_resend_v1(uuid,uuid,boolean)"] },
   { "reason": "En vanlig medarbetare är inte superadmin och nekas. first-mail-approval-sql provar båda anropen med rätt och fel person.",
    "names": ["gridex_first_send_owner_view_v1(uuid)", "gridex_assign_first_send_owner_v1(uuid,uuid,boolean)"] },
   { "reason": "En vanlig medarbetare saknar personligt ägaruppdrag och nekas. first-mail-gate provar båda anropen med rätt ägare, utan uppdrag och efter ändrat mejl. Inget av dem lämnar kunduppgifter.",
