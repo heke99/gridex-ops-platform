@@ -55,6 +55,7 @@ async function setup(db: PGlite) {
   for (const migration of ['20261226400000_company_new_business_gate','20261226410000_ediel_rule_edition_agt_retest_window',
     '20261231870000_ediel_portal_proof_super_admin_approval']) await applyForwardMigration(db, migration)
   await applyForwardMigration(db,'20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient')
+  await applyForwardMigration(db,'20270120679302_ediel_rule_edition_utilts_header')
   await applyForwardMigration(db,'20270120543000_brp_onboarding_register')
   await applyForwardMigration(db,'20270120543100_agent_activation')
   await applyForwardMigration(db,'20270120543200_onboarding_routes')

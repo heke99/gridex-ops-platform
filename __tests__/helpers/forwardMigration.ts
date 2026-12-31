@@ -104,9 +104,26 @@ export async function applyForwardMigration(db: PGlite, name: string): Promise<v
     if (found.rows.length === 0 && routine && droppedLater(file, routine)) continue
     if (found.rows.length === 0) throw Error(`${file}: ${relation ?? routine} saknas i schema.sql fast fångsten går till ${captured}`)
   }
-  for (const statement of statements) {
-    const target = /^(?:INSERT INTO|UPDATE)\s+([\w.]+)/i.exec(statement)?.[1].toLowerCase()
-    if (target && !temporary.has(target)) await db.exec(statement)
+  const rows = statements.map((statement) => {
+    const target = /^(?:INSERT INTO|UPDATE|DELETE FROM)\s+([\w.]+)/i.exec(statement)?.[1].toLowerCase()
+    const readsTemporary = [...statement.matchAll(/\bpg_temp\.(\w+)/gi)].some(([, table]) => temporary.has(table.toLowerCase()))
+    return { statement, target, readsTemporary, own: target !== undefined && temporary.has(target.replace(/^pg_temp\./, '')) }
+  })
+  // Läser filen in rader i riktiga tabeller från sina egna hjälptabeller måste hjälptabellerna finnas och
+  // fyllas först. De försvinner vid COMMIT, så hela delen körs i en transaktion som i migreringen.
+  const throughTemporary = rows.some(({ target, own, readsTemporary }) => target && !own && readsTemporary)
+  if (throughTemporary) await db.exec('BEGIN')
+  try {
+    for (const { statement, target, own, readsTemporary } of rows) {
+      const createsTemporary = /^CREATE (?:TEMP|TEMPORARY) TABLE\s/i.test(statement)
+      const deletes = /^DELETE\s/i.test(statement)
+      if (throughTemporary && (createsTemporary || own || (target && readsTemporary))) await db.exec(statement)
+      else if (target && !own && !deletes) await db.exec(statement)
+    }
+    if (throughTemporary) await db.exec('COMMIT')
+  } catch (error) {
+    if (throughTemporary) await db.exec('ROLLBACK')
+    throw error
   }
 }
 
