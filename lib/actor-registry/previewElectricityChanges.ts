@@ -88,11 +88,13 @@ function ownerFields(id:string,value:z.infer<typeof outcome>,candidates:string[]
         !families.length || after.length!==1 || after[0].actor!==id || before.length!==(newOwner?0:1))) {
     throw Error('registry_effects_unconfirmed')
   }
-  const lines=(rows:typeof before)=>rows.map(row=>ownerKeys.filter(k=>k!=='routes').map(k=>{
+  const read=(rows:typeof before,text:Show)=>rows.map(row=>ownerKeys.filter(k=>k!=='routes').map(k=>{
     const value=row[k]
-    const show=(v:z.infer<typeof scalar>)=>display(v,ownerCodes.has(k))
+    const show=(v:Scalar)=>text(k,v,ownerCodes.has(k))
     return ownerLabels[k]+' '+(Array.isArray(value)?value.map(show).join(', ')||'Inga':show(value))
   }).join(' · '))
+  const words=inWords(show=>read([...before,...after],show))
+  const lines=(rows:typeof before)=>read(rows,words)
   const sums=(rows:typeof before)=>rows.flatMap(({routes})=>Array.isArray(routes)?routes.map(v=>'Nätägarens väg '+v):[])
   const checksums=[sums(before),sums(after)]
   const result=reason?reasons[reason]:[
@@ -113,26 +115,47 @@ const source=z.object({sourceBase64:z.string().min(1).max(23_000_000),sourceSha2
 const labels=['Namn','Juridiskt namn','Organisationsnummer','Land','Status','Matchning','Källa',
   'Synlig för bolag','Saknas i senaste filen','Importstatus','Marknad','Roller i källan']
 
-function display(value:z.infer<typeof scalar>,code=false) {
+type Scalar=z.infer<typeof scalar>
+function display(value:Scalar) {
   if (value===null) return 'Ej angivet'
   if (value==='') return 'Tomt fält'
   if (typeof value==='boolean') return value?'Ja':'Nej'
-  return code ? registryValueLabel(String(value)) : String(value)
+  return String(value)
 }
-function project(value:z.infer<typeof actor>) {
+// Turns one stored value into text. The group is the field it is shown in.
+type Show=(group:string,value:Scalar,code:boolean)=>string
+const stored:Show=(_group,value)=>display(value)
+/** Plain words for the codes in the given rows. If two different codes in the same
+ * field have the same words, the code is shown too, so that no change is hidden. */
+function inWords(read:(show:Show)=>unknown):Show {
+  const used=new Map<string,Set<string>>()
+  read((group,value,code)=>{
+    if (code && typeof value==='string' && value) used.set(group,(used.get(group)??new Set<string>()).add(value))
+    return ''
+  })
+  return (group,value,code)=>{
+    if (!code || typeof value!=='string' || !value) return display(value)
+    const words=registryValueLabel(value)
+    const alike=[...used.get(group)??[]].some(other=>other!==value && registryValueLabel(other)===words)
+    return alike ? words+' ('+value+')' : words
+  }
+}
+function project(value:z.infer<typeof actor>,show:Show) {
   const values:Record<string,string[]>={}
-  value.actor.forEach((v,i)=>{values[labels[i]]=
-    Array.isArray(v)?v.map(text=>display(text,true)):[display(v,actorCodes.has(labels[i]))]})
+  value.actor.forEach((v,i)=>{
+    const label=labels[i]
+    values[label]=Array.isArray(v)?v.map(text=>show(label,text,true)):[show(label,v,actorCodes.has(label))]
+  })
   for (const [label,rows,columns] of [
     ['Identifierare',value.identifiers,['Typ','Värde','Kvalificerare','Kodansvarig','Källa','Verifierad','Giltig från','Giltig till']],
     ['Roller',value.roles,['Roll','Källa','Aktiv','Marknad']],
     ['Alternativa namn',value.aliases,['Namn','Källa','Säkerhet','Verifierat']],
     ['Marknader',value.markets.map(row=>row.slice(0,1)),['Marknad']],
-  ] as const) values[label]=rows.map(r=>r.map((v,i)=>columns[i]+' '+display(v,columnCodes.has(columns[i]))).join(' · '))
+  ] as const) values[label]=rows.map(r=>r.map((v,i)=>columns[i]+' '+show(label,v,columnCodes.has(columns[i]))).join(' · '))
   values['Meddelandevägar']=value.routes.map(r=>routeKeys.filter(k=>k!=='wire'&&k!=='sourceSha256')
-    .map(k=>routeLabels[k]+' '+display(r[k],routeCodes.has(k))).join(' · '))
+    .map(k=>routeLabels[k]+' '+show('Meddelandevägar',r[k],routeCodes.has(k))).join(' · '))
   values[checksumLabel]=[
-    ...value.markets.map(([market,sum])=>'Källfil för '+display(market,true)+' '+display(sum)),
+    ...value.markets.map(([market,sum])=>'Källfil för '+show(checksumLabel,market,true)+' '+display(sum)),
     ...value.routes.map(r=>[display(r.family),display(r.address),routeLabels.wire,display(r.wire),routeLabels.sourceSha256,display(r.sourceSha256)].join(' ')),
   ]
   return values
@@ -174,11 +197,13 @@ export async function prepareElectricityChanges(userId:string,previewId:string) 
     throw Error('registry_effects_unconfirmed')
   }
   const rows:ElectricityPreview['effects']=effects.map(e=>{
-    const before:Record<string,string[]>=e.before?project(e.before):{}
-    const fields=Object.entries(project(e.after)).flatMap(([label,after])=>{
-      const prior=before[label]??[]
-      return JSON.stringify(prior)===JSON.stringify(after)?[]:[{label,before:prior,after}]
-    })
+    // Compare what is stored. Plain words are only for showing the difference.
+    const both=(show:Show):Record<string,string[]>[]=>[e.before?project(e.before,show):{},project(e.after,show)]
+    const [storedBefore,storedAfter]=both(stored)
+    const [before,after]=both(inWords(both))
+    const fields=Object.keys(storedAfter).flatMap(label=>
+      JSON.stringify(storedBefore[label]??[])===JSON.stringify(storedAfter[label])?[]:
+        [{label,before:before[label]??[],after:after[label]}])
     if (!fields.length) throw Error('registry_effects_unconfirmed')
     return {id:e.id,change:e.change,fields}
   })
