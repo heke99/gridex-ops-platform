@@ -86,7 +86,7 @@ export async function getEdielOutboundReadinessBlocker(message: EdielMessageRow)
   if (message.message_family === 'PRODAT' && routeContract.certificatePlaintext && row.blocking_reasons?.length === 1 && row.blocking_reasons[0] === 'missing_or_invalid_certificate') return null
 
   // Vyn räknar bara produktionens vägar och certifikat. Ett meddelande i testmiljön prövas mot testmiljöns väg.
-  if (message.environment === 'test' && row.platform_market_actor_id
+  if (message.environment === 'test' && message.company_id && row.platform_market_actor_id
     && (row.blocking_reasons ?? []).every(reason => PRODUCTION_ROUTE_REASONS.has(reason))
     && await hasTestRoute(message.company_id, row.platform_market_actor_id, message.message_family)) return null
 

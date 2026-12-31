@@ -1,3 +1,4 @@
+import type { Tables } from '@/supabase/database.types'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
@@ -35,7 +36,7 @@ export async function gridOwnerMatchesFacility(
   if (input.customerSiteId) {
     const { data: site, error } = await tenantSelect(input.companyId, 'customer_sites', 'id,company_id,customer_id,grid_owner_id,grid_owner_ediel_id,grid_area_code')
       .eq('id', input.customerSiteId)
-      .maybeSingle()
+      .maybeSingle<Pick<Tables<'customer_sites'>, 'id' | 'company_id' | 'customer_id' | 'grid_owner_id' | 'grid_owner_ediel_id' | 'grid_area_code'>>()
     if (error || !site || site.company_id !== input.companyId || site.id !== input.customerSiteId ||
       (input.customerId && site.customer_id !== input.customerId) ||
       site.grid_owner_id !== ownerId ||
