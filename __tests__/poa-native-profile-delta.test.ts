@@ -117,7 +117,7 @@ const firstZ03 = {
 it('keeps the original profile exact and includes the extra current guard only when validated',()=>{
  const b=baseline()
  expect(()=>helper.planPoaProfileDelta(b,true)).toThrow('poa_profile_protected_trigger_changed')
- b.triggers.push(firstZ03)
+ b.triggers.push(firstZ03,helper.signedPdf)
  expect(()=>plan(b)).toThrow('poa_profile_unrecognized_baseline_trigger')
  const delta=helper.planPoaProfileDelta(b,true)
  expect(delta.functions).toEqual([])
@@ -143,10 +143,10 @@ it('checks the private first-Z03 trigger before, during and after the current ov
    return trusted
   }
   const value=ordinary(q)
-  if(q.startsWith("SELECT jsonb_build_object('functions'"))value.triggers.push(firstZ03)
+  if(q.startsWith("SELECT jsonb_build_object('functions'"))value.triggers.push(firstZ03,helper.signedPdf)
   if(q.startsWith("SELECT jsonb_agg(jsonb_build_object('name'"))return [...value,
-   {name:firstZ03.name,enabled:firstZ03.enabled,bodyMD5:'ad7e62e99a77cb0453e1901f21586b4b'}].sort((a,b)=>a.name.localeCompare(b.name))
-  if(q.startsWith('SELECT to_jsonb(count(*))'))return value+1
+   {name:firstZ03.name,enabled:firstZ03.enabled,bodyMD5:'ad7e62e99a77cb0453e1901f21586b4b'},helper.signedPdf].sort((a,b)=>a.name.localeCompare(b.name))
+  if(q.startsWith('SELECT to_jsonb(count(*))'))return value+2
   return value
  })
  trusted=false

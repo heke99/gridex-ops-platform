@@ -1,4 +1,5 @@
-// masterplan: ACK-05, ACK-08, ACK-T25
+// masterplan: ACK-05, ACK-08
+// Provfall ACK-T25 i kravspecifikationen för PRODAT, okänd anläggning.
 // Ägarbeslut 2026-12-31: Svara nätägaren. Hela databasen, det riktiga mejlintaget och den riktiga kvittensvägen. Inget lämnar provet.
 import type { PGlite } from '@electric-sql/pglite'
 import React from 'react'

@@ -2,7 +2,7 @@
 // Samtliga familjer, även historiska APERAK-rader, når den riktiga versionsmotorn.
 import { renderToReadableStream } from 'react-dom/server'
 import type { ReactNode } from 'react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { EDIEL_RULE_EDITION_PUBLISHED } from '@/lib/ediel/ruleEditionPublished.generated'
 import { createFakeSupabase } from './helpers/supabaseMock'
 
@@ -198,6 +198,18 @@ vi.mock('@/lib/ediel/operations/alarmMail', () => ({ readAlarmMailStatus: async 
 vi.mock('@/lib/ediel/operations/wrongRecipientErasure', () => ({ readWrongRecipientErasureSetting: async () => null }))
 
 const outside = vi.fn(() => { throw Error('Externa anrop är inte tillåtna') })
+// Ladda sidans beroenden före första APERAK-fallet. Alla fall har samma
+// tidsgräns för själva läsningen och renderingen, även vid kall start.
+beforeAll(async () => {
+  vi.stubGlobal('fetch', outside)
+  try {
+    await import('@/app/admin/ediel/messages/[id]/page')
+    expect(outside).not.toHaveBeenCalled()
+    expect(calls).toEqual([])
+    expect(rpc).not.toHaveBeenCalled()
+  } finally { vi.unstubAllGlobals() }
+}, 120_000)
+
 beforeEach(() => {
   messages.length = 0
   calls.length = 0

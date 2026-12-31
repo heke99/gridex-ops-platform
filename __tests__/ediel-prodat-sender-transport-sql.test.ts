@@ -1,4 +1,4 @@
-// masterplan: ID-03, AT-12
+// krav utanför masterplanens register: ID-03, AT-12
 // SIM-02: registerposten för ombudet prövas i databasen, på samma sätt som i receivedSenderTransport.ts.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, expect, it } from 'vitest'

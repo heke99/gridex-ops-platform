@@ -370,7 +370,7 @@ it('Förbered Z03 med stoppat underlag lämnar det köade orört, och ett godkä
 
   // Ett skickat Z03 ersätts aldrig.
   const sent = switchState(c)
-  expect(await press(c)).toEqual({ error: 'Ärendets Z03 är redan skickat eller håller på att skickas. Inget nytt har skapats.' })
+  expect(await press(c)).toEqual({ error: 'Ärendets anmälan är redan skickad eller håller på att skickas. Ingen ny har skapats.' })
   expect(switchState(c)).toEqual(sent)
 })
 

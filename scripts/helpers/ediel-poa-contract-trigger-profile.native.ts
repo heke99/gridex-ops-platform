@@ -20,15 +20,23 @@ const firstZ03:TriggerImage={
  ddl:'CREATE TRIGGER first_z03_before_contract BEFORE INSERT OR UPDATE ON customer_contracts FOR EACH ROW EXECUTE FUNCTION gridex_first_z03.before_contract_v1()',
  bodyMD5:'ad7e62e99a77cb0453e1901f21586b4b',
 }
-function verifyFirstZ03(){
+// 20270120679703 releases a signed switch once the contract PDF is stored.
+export const signedPdf:TriggerImage={
+ name:'release_signed_switch_after_contract_pdf',enabled:'O',function:'public.gridex_release_signed_switch_after_contract_pdf_v1()',
+ ddl:"CREATE TRIGGER release_signed_switch_after_contract_pdf AFTER UPDATE OF document_sha256 ON customer_contracts FOR EACH ROW WHEN (new.status = 'signed'::text AND new.document_sha256 IS NOT NULL AND old.document_sha256 IS DISTINCT FROM new.document_sha256) EXECUTE FUNCTION gridex_release_signed_switch_after_contract_pdf_v1()",
+ bodyMD5:'02928984a74a65e719ef4d31e3148ed5',
+}
+const laterGuards=[firstZ03,signedPdf]
+function verifyFirstZ03(){for(const guard of laterGuards)verifyGuard(guard)}
+function verifyGuard(guard:TriggerImage){
  const ok=sql<boolean>(`SELECT to_jsonb(count(*)=1 AND bool_and(
-   t.tgenabled='O' AND pg_get_triggerdef(t.oid,true)=${literal(firstZ03.ddl)}
+   t.tgenabled='O' AND pg_get_triggerdef(t.oid,true)=${literal(guard.ddl)}
    AND p.prosecdef AND p.proconfig=ARRAY['search_path=pg_catalog']::text[]
-   AND pg_get_userbyid(p.proowner)='postgres' AND md5(p.prosrc)=${literal(firstZ03.bodyMD5)}
+   AND pg_get_userbyid(p.proowner)='postgres' AND md5(p.prosrc)=${literal(guard.bodyMD5)}
  )) FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid
  WHERE t.tgrelid='public.customer_contracts'::regclass AND NOT t.tgisinternal
- AND t.tgname=${literal(firstZ03.name)} AND p.oid=${literal(firstZ03.function)}::regprocedure`)
- if(ok!==true)throw Error('poa_profile_first_z03_guard_changed')
+ AND t.tgname=${literal(guard.name)} AND p.oid=${literal(guard.function)}::regprocedure`)
+ if(ok!==true)throw Error(guard===firstZ03?'poa_profile_first_z03_guard_changed':'poa_profile_signed_pdf_guard_changed')
 }
 const ident=(v:string)=>'"'+v.replaceAll('"','""')+'"'
 const functionNames=[...profile.functions.map(f=>f.identity),'public.gridex_customer_contracts_auto_renew_guard()']
@@ -58,7 +66,7 @@ const dropTriggers=(ts:Baseline['triggers'])=>ts.map(t=>`DROP TRIGGER ${ident(t.
 /** Retain existing private objects under their real owners. This disposable
  * overlay may change only public objects owned by its existing postgres role. */
 export function planPoaProfileDelta(baseline:Baseline,requireFirstZ03=false) {
- const triggersRequired=requireFirstZ03?[...profile.triggers,firstZ03]:profile.triggers
+ const triggersRequired=requireFirstZ03?[...profile.triggers,...laterGuards]:profile.triggers
  if(baseline.triggers.some(t=>t.enabled!=='O'&&t.enabled!=='A'))throw Error('poa_profile_unsupported_baseline_trigger_mode')
  const functions=profile.functions.filter(f=>{
   const before=baseline.functions.find(b=>b.identity===f.identity)
@@ -102,7 +110,7 @@ export function installPoaContractTriggerProfile(requireFirstZ03=false) {
  if(process.env.NEXT_PUBLIC_SUPABASE_URL!=='http://127.0.0.1:54321')throw Error('owned_local_only')
  readPoaCandidateMigration()
  if(profile.triggers.length!==36||profile.triggers.filter(t=>t.enabled==='A').length!==3||profile.functions.some(f=>!f.owner))throw Error('actual_profile_metadata_incomplete')
- const targets=requireFirstZ03?[...profile.triggers,firstZ03]:profile.triggers
+ const targets=requireFirstZ03?[...profile.triggers,...laterGuards]:profile.triggers
  if(requireFirstZ03)verifyFirstZ03()
  const baseline=snapshot()
  const candidateBefore=sql<string>(`SELECT to_jsonb(md5(prosrc)) FROM pg_proc WHERE oid='public.gridex_customer_contracts_auto_renew_guard()'::regprocedure`)

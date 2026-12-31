@@ -18,6 +18,8 @@ vi.mock('@/lib/production/compensationMonth',()=>({prepareProductionMonth:async(
 vi.mock('@/lib/cis/db',()=>({}))
 vi.mock('@/lib/cis/edielAutomation',()=>({}))
 vi.mock('@/lib/metering/validation',()=>({evaluateMeteringCompletenessForMonth:io.check}))
+// Provets databas saknar leveranser. Leveransperioderna prövas i monthly-metering-windows.
+vi.mock('@/lib/billing/deliveryMeteringPeriods',()=>({deliveryMeteringPeriods:async()=>new Map()}))
 vi.mock('@/lib/metering/contractMeteringResolution',()=>({loadMeteringResolutionRequirements:async()=>new Map()}))
 
 const id=(n:number)=>'21020000-0000-4000-8000-'+String(n).padStart(12,'0')

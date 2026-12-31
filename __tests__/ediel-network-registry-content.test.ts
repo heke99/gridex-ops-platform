@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-// masterplan: EL-06
+// krav utanför masterplanens register: EL-06
 // AT-60 (SIM-13): en granskad nätägarkälla gäller så länge nätägarens innehåll är oförändrat, inte bara märkningen.
 import type { PGlite } from '@electric-sql/pglite'
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
