@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest'
 import { createDatabaseBefore } from './helpers/signingChainDatabase'
 
 let db: Awaited<ReturnType<typeof createDatabaseBefore>>
-const MIGRATION = '20270120679707_legal_override_actor_check.sql'
+const MIGRATION = '20270120680201_legal_override_actor_check.sql'
 const company = randomUUID(), other = randomUUID(), admin = randomUUID(), staff = randomUUID()
 async function seed(sql: string, args: unknown[] = []) {
   await db.exec('set session_replication_role=replica')
@@ -14,8 +14,8 @@ async function seed(sql: string, args: unknown[] = []) {
 let version = 0
 async function draft() {
   const id = randomUUID()
-  await db.query(`insert into tenant_legal_overrides(id,company_id,module_key,legal_mode,version_number,version_label,title,body,content_sha256,status)
-    values($1,$2,'terms','replacement',$3::int,$3::text,'Villkor','Text '||$3::text,$4,'draft')`, [id, company, ++version, (randomUUID() + randomUUID()).replaceAll('-', '')])
+  await db.query(`insert into tenant_legal_overrides(id,company_id,module_key,legal_mode,version_label,title,body,content_sha256,status)
+    values($1,$2,'terms','replacement',$3::text,'Villkor','Text '||$3::text,$4,'draft')`, [id, company, String(++version), (randomUUID() + randomUUID()).replaceAll('-', '')])
   return id
 }
 const status = async (id: string) => (await db.query<{ status: string }>('select status from tenant_legal_overrides where id=$1', [id])).rows[0].status

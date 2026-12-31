@@ -24,6 +24,8 @@ vi.mock('@/lib/customer-contracts/db', async original => ({ ...await original<Re
 import { createCustomerGraph } from '@/app/admin/customers/actions.part-2'
 import { loadOnlineSignatureReceipt } from '@/lib/customer-contracts/onlineSigning'
 import { confirmStaffDynamicPriceConsentForImport, DYNAMIC_PRICE_RISK_VERSION, ensureDynamicPriceConsentForSigning } from '@/lib/customer-legal/dynamicPriceConsent'
+import { parseMixedInterval } from '@/lib/customer-contracts/mixedInterval'
+import { parseDelimitedCustomerRows } from '@/lib/customers/importParser'
 import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
 
 let db: PGlite, serie = 5000
@@ -105,7 +107,7 @@ it('intaget nekar en signerad PDF med timpris utan bekräftat samtycke, men inte
   await expect(intake({ ...own('monthly'), ...pdf })).rejects.toThrow('kommandot är sparat')
 })
 it('ett kundspecifikt mixavtal utan val nekas, och ett eget val ändrar aldrig avtalsmallens uppgift', async () => {
-  await expect(intake(own(null))).rejects.toThrow()
+  await expect(intake(own(null))).rejects.toMatchObject({ fieldErrors: { contractTypeOverride: expect.stringContaining('kolumnen mixad_del') } })
   expect(io.commands).toHaveLength(0)
   io.offer = template('hourly')
   await expect(intake({ contractOfferId: 'mall', mixedIntervalResolution: 'monthly' })).rejects.toThrow('kommandot är sparat')
@@ -124,4 +126,18 @@ it('uppgiften i avtalets kommersiella underlag räcker, och saknas den överallt
   expect(await staff(t, false)).toBe('not_required')
   await signOnline(db, t)
   expect(await status(t)).toBe('signed')
+})
+
+it('databasens kundregistrering sparar månaden på både avtalet och den låsta prisraden', async () => {
+  await expect(intake(own('monthly'))).rejects.toThrow('kommandot är sparat')
+  const { rows } = await db.query<{ result: { contract_id: string } }>('select canonical_onboard_customer_graph($1::jsonb) result', [JSON.stringify(io.commands[0])])
+  expect((await db.query(`select c.contract_type,c.price_snapshot->>'interval_resolution' avtal,s.snapshot_json->>'interval_resolution' låst
+    from customer_contracts c join contract_price_snapshots s on s.id=c.contract_price_snapshot_id where c.id=$1`, [rows[0].result.contract_id])).rows)
+    .toEqual([{ contract_type: 'mixed', avtal: 'monthly', låst: 'monthly' }])
+})
+it.each([['månad', 'monthly'], ['Timme', 'hourly'], [' per kvart ', 'quarterly'], ['monthly', 'monthly'], ['vecka', null], ['', null]])('filimportens mixad_del: %j', (word, expected) => {
+  expect(parseMixedInterval(word)).toBe(expected)
+})
+it('filens kolumn mixad_del läses in', () => {
+  expect(parseDelimitedCustomerRows('förnamn;efternamn;mixad_del\nPåhittad;Kund;månad').rows[0]).toMatchObject({ mixed_interval_resolution: 'månad' })
 })

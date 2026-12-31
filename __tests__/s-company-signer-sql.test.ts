@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest'
 import { createDatabaseBefore } from './helpers/signingChainDatabase'
 
 let db: Awaited<ReturnType<typeof createDatabaseBefore>>
-const MIGRATION = '20270120679706_company_power_of_attorney_signer.sql'
+const MIGRATION = '20270120680200_company_power_of_attorney_signer.sql'
 const STATEMENT = 'Jag har rätt att skriva under för företaget'
 const company = randomUUID(), publication = randomUUID(), version = randomUUID(), plan = randomUUID(), bundle = randomUUID(), assignment = randomUUID(), catalog = randomUUID(), actor = randomUUID()
 const ask = async (sql: string, args: unknown[] = []) => (await db.query<Record<string, unknown>>(sql, args).catch((e) => { e.message += ' ## ' + e.where; throw e })).rows
