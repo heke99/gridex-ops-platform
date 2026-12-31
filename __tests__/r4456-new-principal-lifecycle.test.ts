@@ -116,6 +116,7 @@ beforeAll(async () => {
       await applyForwardMigration(db, '20270120679294_first_mail_gate.sql')
       await applyForwardMigration(db, '20270120679295_acceptance_version.sql')
       await applyForwardMigration(db, '20270120679296_internal_offer_signature_lock.sql')
+      await applyForwardMigration(db, '20270120679302_ediel_rule_edition_utilts_header.sql')
       await applyForwardMigration(db, '20270120679701_legal_version_publication_identity.sql')
     }
   })
