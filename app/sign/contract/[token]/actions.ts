@@ -1,5 +1,6 @@
 'use server'
 
+import { readSwitchStartBasis } from '@/lib/customer-contracts/receiptSwitchStart'
 import { readPaymentOrder } from '@/components/website/WebsitePaymentOrder'
 import { headers } from 'next/headers'
 import { redirect, unstable_rethrow } from 'next/navigation'
@@ -32,6 +33,7 @@ export async function signContractAction(formData: FormData) {
   try {
     const result = await finalizeOnlineContractSignature({
       token,
+      switchStartBasis: readSwitchStartBasis(formData),
       orderConfirmation: readPaymentOrder(formData),
       ipAddress,
       userAgent,
@@ -70,7 +72,7 @@ export async function signContractAction(formData: FormData) {
           console.error('[contract-signing] failure_record_unavailable')
         }
       }
-      redirect(`/sign/contract/${token}?error=${!receipt.read ? 'outcome_unknown' : code === PRODUCTION_OFFERS_CLOSED ? 'offer_closed' : code === INVOICE_FEE_REFUSAL_CODE ? 'new_agreement_needed' : 'not_signed'}`)
+      redirect(`/sign/contract/${token}?error=${!receipt.read ? 'outcome_unknown' : code === 'signature_switch_date_unconfirmed' ? 'review_start' : code === PRODUCTION_OFFERS_CLOSED ? 'offer_closed' : code === INVOICE_FEE_REFUSAL_CODE ? 'new_agreement_needed' : 'not_signed'}`)
     }
   }
 

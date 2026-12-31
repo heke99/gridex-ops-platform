@@ -20,15 +20,28 @@ const payout = async (amount: number) => {
   await value('select public.ediel_approve_production_payout_v1($1,$2,$3,$4)', [id(1), admin(1), id(750), '1234'])
 }
 const adds = (r: Report) => BigInt(r.openingOre) + BigInt(r.compensationOre) - BigInt(r.feeOre) + BigInt(r.otherOre) - BigInt(r.usedOre) - BigInt(r.paidOutOre)
+// Subtracting a month in UTC can leave a late booking in the same Swedish month.
+const previousMonthBooking = "(date_trunc('month', created_at at time zone 'Europe/Stockholm') - interval '1 month') at time zone 'Europe/Stockholm'"
 /** Ett helt flöde: 1 000 öre från förra månaden, 75 kr ersättning med moms, 40 kr avdrag och 10 kr utbetalning. */
 async function wholeFlow() {
   await openInvoiceGates(); await book(1000, 1, 1, 'opening')
-  await raw("update gridex_production_settings.credit_ledger set created_at=created_at-interval '1 month' where kind='opening'")
+  await raw(`update gridex_production_settings.credit_ledger set created_at=${previousMonthBooking} where kind='opening'`)
   await db.query("update public.customers set customer_type='private'"); await vat(1, true); await agreement(1)
   await statement(); await invoiceDraft({ amount: 40 }); await plan(); await approveInvoice(); await payout(1000)
 }
 
 describe('the month report', () => {
+  it('places the opening in the preceding Swedish month across short months and New Year', async () => {
+    for (const [instant, expected] of [
+      ['2026-12-30 23:30+00', '2026-11'],
+      ['2026-12-31 23:00+00', '2026-12'],
+      ['2028-03-30 22:30+00', '2028-02'],
+      ['2026-07-31 22:00+00', '2026-07'],
+    ]) {
+      expect(await value(`select to_char((${previousMonthBooking}) at time zone 'Europe/Stockholm', 'YYYY-MM')
+        from (select $1::timestamptz as created_at) as booking`, [instant])).toBe(expected)
+    }
+  })
   it('adds up to the balance and shows the VAT, in öre', async () => {
     await wholeFlow()
     const now = await report()

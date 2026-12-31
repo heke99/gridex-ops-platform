@@ -1,3 +1,4 @@
+import type { MailTransportClaim } from '@/lib/email/firstMailGate'
 import { supabaseService } from '@/lib/supabase/service'
 
 export type TenantOperation =
@@ -42,7 +43,8 @@ function normalizedDecision(
 
 export async function getTenantOperationDecision(
   companyId: string,
-  operation: TenantOperation
+  operation: TenantOperation,
+  mail?: MailTransportClaim,
 ): Promise<TenantOperationDecision> {
   if (!companyId) throw new Error('tenant_operation_company_id_required')
   const { data, error } = await supabaseService.rpc('canonical_tenant_operation_decision', {
@@ -52,7 +54,13 @@ export async function getTenantOperationDecision(
   if (error) throw error
 
   const row = (Array.isArray(data) ? data[0] : data) as Partial<TenantOperationDecision> | null
-  return normalizedDecision(row)
+  const decision = normalizedDecision(row)
+  if (mail && decision.allowed) {
+    const { mailTransportBlocker } = await import('@/lib/email/firstMailGate')
+    const blocker = operation === 'email.send' ? await mailTransportBlocker(companyId, mail) : 'mail_operation_invalid'
+    if (blocker) return { ...decision, allowed: false, reason_code: blocker }
+  }
+  return decision
 }
 
 export async function requireTenantOperationAllowed(companyId: string, operation: TenantOperation) {

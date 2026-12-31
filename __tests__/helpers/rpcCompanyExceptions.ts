@@ -80,6 +80,20 @@ export const CROSS_COMPANY: Record<string, string> = {
   gridex_ediel_platform_recipient_trust_review_v1: 'En superadmin läser ett gemensamt förslag. Id avser aldrig bolagets eget register.',
   gridex_ediel_platform_recipient_trust_decide_v1: 'Beslut av en annan superadmin avser endast plattformens förslag.',
   ediel_verify_imported_grid_owners_v1: 'Förhandsgranskning och beslut om nätägare i gemensamt register. Endast plattformsadministratör via tjänsten.',
+  // Aktörsregistret delas av plattformen. Separata anropsprov kräver nekad åtkomst för båda bolagen.
+  ediel_registry_review_snapshot_v1: 'Plattformens interna jämförelse av hela registret kräver aktiv superadmin.',
+  ediel_archive_registry_preview_v1: 'Aktiv superadmin sparar en privat filkopia inför ett gemensamt beslut.',
+  ediel_read_registry_preview_v1: 'Enbart aktiv superadmin får läsa sin egen jämförelse.',
+  ediel_registry_review_source_v1: 'Enbart aktiv superadmin får läsa sin egen originalfil.',
+  ediel_registry_file_decision_v1: 'Superadmin läser det gemensamma beslutet via sin egen filkopia.',
+  ediel_approve_registry_preview_v1: 'Superadmin måste äga den privata jämförelsen för att fatta ett gemensamt filbeslut.',
+  ediel_confirm_registry_changes_v1: 'Superadmin bekräftar effekten för den egna arkivfilen i det gemensamma aktörsregistret.',
+  ediel_commit_registry_changes_v1: 'Gemensam registerimport efter superadministratörens beslut. Saknar bolagsargument.',
+  ediel_preview_registry_changes_v1: 'Superadmin jämför hela registret från sin egen fil utan att tillämpa ändringarna.',
+  ediel_list_ca_root_decisions_v1: 'Superadmin läser beslut om gemensamma Ediel-utfärdare per miljö.',
+  ediel_record_ca_root_decision_v1: 'Superadmin styrker rotens fingeravtryck innan ett gemensamt beslut får sparas.',
+  ediel_revoke_ca_root_decision_v1: 'Superadmin återkallar ett specifikt gemensamt rotbeslut för aktuell miljö.',
+  ediel_ca_recipient_review_v1: 'Superadmin prövar mottagarunderlaget utan att tilldela någon sändrätt.',
   ediel_apply_actor_registry_v1: 'Importen gäller det gemensamma aktörsregistret. Saknar bolagsargument och kräver både service_role och aktiv plattformsadministratör.',
   ediel_verify_registry_el_actor_v1: 'Verifierar ett gemensamt aktörs-id och en registerväg. Kräver service_role och aktiv plattformsadministratör.',
   ediel_verify_registry_grid_owner_v1: 'Verifierar en nätägare i det gemensamma registret. Egen och annans bolagsrad ska förbli orörda i ediel-verified-grid-owner-link.',
@@ -149,6 +163,7 @@ export const WEAK_CONTROL: Record<string, string> = {
 
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
+  gridex_grid_owner_name_key: 'Enda argumentet är namntext. Exakt funktionskropp, båda bolagens värden och avsaknad av skrivningar prövas separat.',
   gridex_resolve_ediel_route_for_process: 'Endast tjänsten anger bolags-id. Motpartens Ediel-id är ett adressfält, inte en radnyckel. Båda bolagens vägval och nekad direktåtkomst provas i ediel-production-actor-role-coexistence.',
   gridex_z03_automation_enabled_v1: 'Tjänsten läser ett booleskt val med enbart bolags-id. Separata bolagsval och återkallade uppdrag prövas i first-z03-owner-consent.',
   gridex_poa_validity_end_v1: 'Ren kalenderberäkning för två datum utan bolag eller rad-id. Sommar- och vintertid samt öppet slut prövas separat.',
@@ -188,6 +203,7 @@ export const WITHOUT_ID: Record<string, string> = {
     'gridex_platform_agent_v1', 'gridex_queue_ops_alarm_mail_v1', 'resolve_canonical_ediel_rule_pack'),
   ...each('!Bara plattformens administratör får använda funktionen. En handläggare i bolaget nekas, även för det egna bolaget.',
     'ediel_attest_production_v1', 'ediel_withdraw_attestation_v1', 'ediel_production_attestation_view_v1', 'ediel_register_portal_status_v1',
+    'ediel_registry_recipient_comparison_v1', 'ediel_registry_recipient_candidates_v1',
     'ediel_save_portal_system_v1', 'ediel_new_business_overview_v1'),
   ...each('Tjänstens egen läsning av godkännanden för de angivna bolagen.',
     'ediel_pending_production_attestations_v1', 'ediel_attested_actor_tests_v1'),

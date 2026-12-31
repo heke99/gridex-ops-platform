@@ -352,10 +352,14 @@ export function buildLinesPdfBuffer(lines: PdfLine[]): Buffer {
   return Buffer.concat(chunks)
 }
 
+export function confirmationFilename(contractNumber: string): string {
+  const safeContractNumber = contractNumber.replace(/[^a-zA-Z0-9_-]+/g, '-') || 'avtal'
+  return `avtalsbekraftelse-${safeContractNumber}.pdf`
+}
+
 export function buildAgreementPdfAttachment(input: AgreementPdfInput): EmailAttachment {
-  const safeContractNumber = input.contractNumber.replace(/[^a-zA-Z0-9_-]+/g, '-') || 'avtal'
   return {
-    filename: `avtalsbekraftelse-${safeContractNumber}.pdf`,
+    filename: confirmationFilename(input.contractNumber),
     content: buildAgreementPdfBuffer(input).toString('base64'),
     contentType: 'application/pdf',
   }

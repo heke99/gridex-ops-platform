@@ -144,7 +144,7 @@ export default async function ContractSigningPage({
             {signed
               ? `Signeringen registrerades ${dateTime(receipt.signed_at)}.`
               : approved ? 'Avtalet är inte tecknat ännu.'
-              : 'Här ser du avtalet, priset och villkoren som gäller när du trycker på Signera avtal.'}
+              : 'Granska avtalet, priset och villkoren innan du bekräftar din beställning.'}
           </p>
         </header>
 
@@ -177,6 +177,12 @@ export default async function ContractSigningPage({
             </div>
             <div>
               <dt className="text-slate-500">Planerad leveransstart</dt>
+              {receipt.switchStart && (
+                <dd className="mt-1">
+                  {receipt.switchStart.mode === 'specific_date' ? 'Du har valt ett bestämt datum.' : 'Du har valt snarast möjligt. Datumet är beräknat.'}
+                  {' '}Nätägaren bekräftar startdagen. Om valet är fel, kontakta din elhandlare innan du signerar.
+                </dd>
+              )}
               <dd className="mt-1 font-medium">{dateOnly(receipt.starts_at)}</dd>
             </div>
             <div>
@@ -271,6 +277,11 @@ export default async function ContractSigningPage({
                 {receipt.company_name} väntar på ett godkännande och kan inte teckna avtalet direkt. Ditt godkännande sparas, och avtalet tecknas när bolagets godkännande är klart. Du får en bekräftelse då.
               </p>
             ) : null}
+            {errorParam === 'review_start' ? (
+              <p role="alert" className="mt-4 rounded-2xl bg-amber-100 p-3 text-sm text-amber-950">
+                Startvalet kunde inte bekräftas. Kontrollera startdatum och villkor på nytt innan du signerar.
+              </p>
+            ) : null}
             {signError ? (
               <p role="alert" className="mt-4 rounded-2xl bg-red-100 p-3 text-sm text-red-900">
                 Avtalet kunde inte signeras. Försök igen, eller kontakta din elhandlare om felet kvarstår. Du behöver inte begära en ny länk för ett tillfälligt fel.
@@ -296,6 +307,7 @@ export default async function ContractSigningPage({
             ) : null}
             <form action={signContractAction} className="mt-5">
               <input type="hidden" name="token" value={token} />
+              {receipt.switchStart && <input type="hidden" name="switch_start_basis" value={receipt.switchStart.basis} />}
               <input type="hidden" name="power_of_attorney_terms_version" value={ONLINE_POA_TERMS_VERSION} />
               {isDynamicPriceContract(receipt.contract_type) ? (
                 <fieldset className="mb-5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
@@ -314,7 +326,7 @@ export default async function ContractSigningPage({
                 <label className="mb-5 flex items-start gap-3 text-sm leading-6">
                   <input type="checkbox" name="early_start_request" value={earlyStart.version}
                     className="mt-1 size-4 shrink-0" />
-                  <span>{earlyStart.text}</span>
+                  <span>{earlyStart.text}{receipt.switchStart && ' Det här valet är frivilligt. Ditt val av startdatum innebär inte i sig att du begär leverans under ångerfristen.'}</span>
                 </label>
               ) : null}
               <label className="mb-5 block text-sm leading-6">

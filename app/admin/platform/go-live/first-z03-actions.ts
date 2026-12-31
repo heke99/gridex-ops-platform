@@ -9,11 +9,11 @@ import { isUuid } from '@/lib/validation/uuid'
 async function ownerPage(companyId: string) {
   if (!isUuid(companyId)) throw Error('first_z03_company_required')
   const scope = await requireCompanyScopedActionAccess(companyId, { allOf: ['switching.read','switching.write'] })
+  if (scope.companyId !== companyId) throw Error('first_z03_access_denied')
   if (scope.isPlatformAdmin) {
     await requirePlatformAdminActionAccess()
     return '/admin/platform/go-live/' + companyId
   }
-  if (scope.companyId !== companyId) throw Error('first_z03_access_denied')
   return '/admin/operations/switches'
 }
 

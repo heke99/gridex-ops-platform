@@ -30,6 +30,22 @@ function assertAny(rel, needles, message) {
   if (!needles.some((needle) => text.includes(needle))) failures.push(message || `${rel} saknar något av ${needles.join(', ')}`)
 }
 
+// Check the active SQL function in the schema export, not unrelated functions
+// or an earlier migration that may have been superseded.
+const schema = read('supabase/schema.sql')
+function assertRpc(name, needles) {
+  const start = schema.indexOf(`\nCREATE FUNCTION public.${name}(`)
+  const end = schema.indexOf('\n--\n-- Name:', start)
+  if (start < 0 || end < 0) {
+    failures.push(`Kunde inte läsa public.${name} i schemaexporten`)
+    return
+  }
+  const sql = schema.slice(start, end).replace(/--[^\n]*/g, '').replace(/\s+/g, ' ')
+  for (const needle of needles) {
+    if (!sql.includes(needle)) failures.push(`public.${name} saknar ${needle}`)
+  }
+}
+
 // Punkt 1: RBAC-scriptet ska granska service-client ytor utan att använda den
 // gamla support-koden som service-client workaround.
 assertContains('scripts/security-audit-rbac.mjs', 'app/admin/ediel/actors/actions.ts', 'RBAC-listan ska omfatta aktörsactions med service-client')
@@ -54,7 +70,16 @@ assertNotContains('lib/customer-cases/support.ts', "from('support_cases')", 'Par
 // Punkt 3–4: audit och usage för kundintag/website applications.
 assertContains('app/admin/website-applications/actions.ts', 'logAdminActionAndUsage', 'Website applications actions ska logga audit/usage')
 assertContains('app/admin/website-applications/actions.ts', 'contract.created', 'Nya avtal från ansökan ska skapa usage-event')
-assertContains('app/admin/website-applications/actions.ts', 'facility_data_requested', 'Begärda anläggningsuppgifter ska skapa audit/usage-event')
+assertContains('app/admin/website-applications/actions.ts', "rpc('gridex_record_website_facility_request_v1', {", 'Anläggningsbegäran ska registreras atomiskt')
+assertContains('app/admin/website-applications/actions.ts', 'effect.data !== request.requestId', 'Kontrollera kvittot mot anläggningsbegäran')
+assertRpc('gridex_record_website_facility_request_v1', [
+  "action_key constant text := 'facility_data_requested'",
+  'INSERT INTO public.audit_logs(company_id,actor_user_id,entity_type,entity_id,action,metadata)',
+  'VALUES(p_company_id,p_actor_user_id,entity_kind,request.id::text,action_key,effect_metadata)',
+  'IF NOT EXISTS(SELECT FROM public.platform_usage_events u WHERE u.company_id=p_company_id',
+  'INSERT INTO public.platform_usage_events(company_id,actor_user_id,customer_id,entity_type,entity_id, event_key',
+  'application.customer_id,entity_kind,request.id::text, action_key,action_label,action_source',
+])
 assertContains('app/admin/website-applications/actions.ts', 'facility_data_received', 'Mottagna anläggningsuppgifter ska audit-loggas')
 assertContains('lib/audit/actionLogger.ts', 'platform_usage_events', 'Usage-events ska lagras i platform_usage_events')
 
@@ -63,18 +88,65 @@ assertContains('app/admin/ediel/actors/actions.ts', 'buildActorImportPreview', '
 assertContains('app/admin/ediel/actors/actions.ts', 'actor_import.previewed', 'Förhandsgranskning ska audit-/usage-loggas')
 assertContains('app/admin/ediel/actors/actions.ts', "confirmApply !== 'IMPORTERA'", 'Import till masterdata ska kräva explicit bekräftelse')
 assertContains('app/admin/ediel/actors/actions.ts', 'protectedManualFields', 'Import ska dokumentera skyddade manuella fält')
-assertContains('app/admin/ediel/actors/actions.ts', 'auto_send_allowed: false', 'Importerade/verifierade routes får inte autosändas utan separat readiness')
+assertContains('app/admin/ediel/actors/actions.ts', 'await applyActorRegistryRecords(')
+assertContains('lib/actor-registry/importActorRegistry.ts', "rpc('ediel_apply_actor_registry_v1'")
+assertRpc('ediel_apply_actor_registry_v1', [
+  'INSERT INTO public.platform_actor_routes(',
+  'is_verified,status,source,auto_send_allowed,metadata)',
+  "false,CASE WHEN market='GAS' THEN 'blocked' ELSE 'needs_review' END,'xml_import',false,",
+  "auto_send_allowed=false,is_verified=false,status='needs_review',metadata=metadata",
+  "IF market='GAS' THEN UPDATE public.platform_actor_routes SET status='blocked',is_verified=false,auto_send_allowed=false",
+])
+assertContains('app/admin/ediel/actors/actions.ts', 'await verifyElRegistryActor(')
+assertContains('lib/actor-registry/registryMarketSource.ts', "rpc('ediel_verify_registry_el_actor_v1'")
+assertRpc('ediel_verify_registry_el_actor_v1', ["SET status='active',is_verified=true,auto_send_allowed=false"])
+assertContains('app/admin/ediel/actors/actions.ts', "rpc('ediel_verify_registry_grid_owner_v1'")
+assertRpc('ediel_verify_registry_grid_owner_v1', [
+  "NOT r.auto_send_allowed OR (r.is_verified AND a.match_status='verified')",
+  'IF r.auto_send_allowed THEN retained:=array_append(retained,r.id)',
+  'PERFORM public.ediel_verify_registry_el_actor_v1(p_actor_user_id,a.id,id) FROM unnest(routes) id WHERE NOT id=ANY(retained)',
+])
 assertContains('app/admin/ediel/actors/actions.ts', 'grid_owner_verified', 'Verifierad nätägare ska skapa usage-event')
 assertContains('app/admin/ediel/actors/page.tsx', 'Förhandsgranska diff', 'Aktörsregister UI ska erbjuda förhandsgranskning')
 assertContains('app/admin/ediel/actors/page.tsx', 'Godkänn och importera', 'Aktörsregister UI ska ha separat godkännande/import')
 assertContains('app/admin/ediel/actors/page.tsx', 'platform_actor_import_runs', 'Aktörsregister UI ska visa importkörningar/förhandsgranskningar')
 
 // Punkt 7–8: kundintag/kundkort måste ha begriplig status, arkivering och säkra farliga actions.
-assertContains('app/admin/customers/[id]/profile-actions.ts', 'customer.archived', 'Arkivering ska audit/usage-loggas')
-assertContains('app/admin/customers/[id]/profile-actions.ts', 'customer.deleted_test', 'Testkundsradering ska audit/usage-loggas')
-assertContains('app/admin/customers/[id]/profile-actions.ts', 'switch.cancelled', 'Ånger/arkivering ska stoppa leverantörsbyte')
-assertContains('app/admin/customers/[id]/profile-actions.ts', 'confirmText !== "ARKIVERA"', 'Arkivering ska kräva bekräftelsetext')
-assertContains('app/admin/customers/[id]/profile-actions.ts', 'confirmText !== "RADERA"', 'Testkundsradering ska kräva bekräftelsetext')
+const profile = 'app/admin/customers/[id]/profile-actions'
+const lifecycle = profile + '.part-1.ts'
+const archive = profile + '.part-2.ts'
+assertContains(profile + '.ts', 'return implementation1.closeCustomerLifecycleAction(...args)')
+assertContains(profile + '.ts', 'return implementation2.archiveCustomerAction(...args)')
+assertContains(profile + '.ts', 'return implementation2.deleteCustomerForRecreateAction(...args)')
+assertContains(archive, 'confirmText !== "ARKIVERA"', 'Arkivering ska kräva bekräftelsetext')
+assertContains(archive, 'confirmText !== "RADERA"', 'Testkundsradering ska kräva bekräftelsetext')
+assertContains(archive, 'await requirePlatformAdminActionAccess()')
+assertContains(archive, 'eventKey: "customer.archived"', 'Arkivering ska usage-loggas')
+assertContains(archive, 'eventKey: "customer.deleted_test"', 'Testkundsradering ska usage-loggas')
+const cancelSwitch = [
+  "update public.supplier_switch_requests set status = 'failed'",
+  "where company_id = p_company_id and customer_id = p_customer_id and status in ('draft', 'queued', 'submitted'",
+  'perform public.gridex_open_confirmed_switch_case_v1(p_company_id, p_customer_id, p_actor_user_id, v_kept)',
+  "'failed_switch_request_ids', to_jsonb(v_switch_ids)",
+]
+for (const part of [lifecycle, archive]) {
+  assertContains(part, 'eventKey: "switch.cancelled"', 'Stoppat leverantörsbyte ska usage-loggas')
+}
+assertContains(lifecycle, 'rpc("gridex_close_customer_lifecycle_v1"')
+assertRpc('gridex_close_customer_lifecycle_v1', cancelSwitch)
+assertContains(archive, 'rpc("gridex_archive_customer_v1"')
+assertRpc('gridex_archive_customer_v1', [
+  ...cancelSwitch,
+  "and not (status in ('cancellation_requested', 'cancellation_sent') and confirmed_start_date is not null)",
+  'insert into public.audit_logs (',
+  "p_actor_user_id, p_company_id, 'customer', p_customer_id::text, 'customer.archived'",
+])
+assertContains(archive, 'rpc("gridex_delete_test_customer_v1"')
+assertRpc('gridex_delete_test_customer_v1', [
+  'customer_delete_requires_test_data', 'customer_delete_protected_history',
+  'insert into public.audit_logs (',
+  "p_actor_user_id, p_company_id, 'customer', p_customer_id::text, 'customer.deleted_test'",
+])
 assertContains('lib/customers/statusLabels.ts', 'Anläggningsuppgifter saknas', 'Råstatus needs_facility_data ska vara kundvänlig')
 assertContains('lib/customers/statusLabels.ts', 'Uppgifter begärda från nätägare', 'Råstatus facility_data_requested ska vara kundvänlig')
 assertContains('components/admin/customers/CustomerIntakeForm.tsx', 'Nästa steg', 'Kundintag ska visa nästa åtgärd')

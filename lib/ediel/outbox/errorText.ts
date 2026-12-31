@@ -50,6 +50,7 @@ const advice: Record<string, string> = {
   route_receiver_ediel_id_missing: 'Ange mottagarens Ediel-ID på sändningsvägen.',
   route_receiver_ediel_id_mismatch: 'Jämför mottagarens Ediel-ID med sändningsvägen.',
   route_receiver_subaddress_missing: 'Ange mottagarens underadress på sändningsvägen.',
+  route_sender_subaddress_mismatch: 'Jämför avsändarens underadress i meddelandet med den registrerade sändningsvägen.',
   route_receiver_subaddress_mismatch: 'Jämför mottagarens underadress med sändningsvägen.',
   route_message_family_mismatch: 'Kontrollera meddelandefamiljen på sändningsvägen.',
   route_message_code_mismatch: 'Kontrollera meddelandekoden på sändningsvägen.',

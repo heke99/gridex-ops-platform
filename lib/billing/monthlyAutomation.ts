@@ -202,6 +202,12 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
           const pending = metering.review + metering.stopped + metering.requested + production.blocked +
             (olderProduction?.blocked ?? 0) + brp.blocked + failedCustomers.size +
             (underlayResult.priceTimelineReviewContractIds?.length ?? 0) + (underlayResult.heldPoints?.length ?? 0) + underlayResult.results.filter(row => row.status !== 'ready_for_pricing').length
+          const blockedIds = underlayResult.results.flatMap(row =>
+            row.status === 'needs_review' && row.underlayId ? [row.underlayId] : [])
+          if (blockedIds.length) {
+            const { reviewDraftPointGaps } = await import('./monthlyMeteringWindows')
+            await reviewDraftPointGaps(input.companyId, periodMonth, actorUserId, blockedIds)
+          }
           const drafts = pending ? [] : await prepareInternalMonthlyDrafts(lease, environment, underlayResult.results.map(row => row.underlayId))
           const status = pending ? 'completed_with_blockers' : 'completed'
           return {

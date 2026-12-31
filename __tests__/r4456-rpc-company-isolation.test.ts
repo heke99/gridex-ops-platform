@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { applyPendingMigrations, createIsolationDatabase } from './helpers/companyIsolationDatabase'
 import { IsolationProbe, isEmpty, outcomeKey, SESSION, UNKNOWN_ID, type Outcome, type Role, type Signature } from './helpers/companyIsolationProbe'
+import { registryRpcs, checkRegistryRpc } from './helpers/registryRpcIsolation'
 import { argumentsFor, CASES } from './helpers/rpcCompanyCases'
 import { CHANGED_IN_PLACE, CROSS_COMPANY, WEAK_CONTROL, WITHOUT_ID } from './helpers/rpcCompanyExceptions'
 import { COMPANY, MEMBER, PLATFORM_ADMIN, fixedId, type Row, type SeedGraph } from './helpers/twoCompanySeedGraph'
@@ -40,6 +41,7 @@ beforeAll(async () => {
   probe = await IsolationProbe.create(db, graph)
   await probe.captureBaseline()
   surface = await probe.signatures(NAMES)
+  for (const name of registryRpcs) expect(surface.filter(item => item.name === name), name).toHaveLength(1)
 }, 600_000)
 afterAll(async () => { await db?.close() })
 
@@ -48,6 +50,10 @@ function run(name: string): Promise<Run[]> {
   if (known) return known
   const started = (async () => {
     const runs: Run[] = []
+    if (registryRpcs.includes(name)) {
+      const signatures = surface.filter(item => item.name === name)
+      return [{role:'service_role' as const, result:await checkRegistryRpc(db, probe, signatures, name)}]
+    }
     for (const signature of surface.filter(item => item.name === name)) {
       const roles: Role[] = [...(signature.service ? ['service_role' as const] : []), ...(signature.authenticated ? ['authenticated' as const] : [])]
       for (const entry of [CASES[name] ?? {}].flat()) for (const role of entry.as ? [entry.as] : roles) {
@@ -121,6 +127,42 @@ describe('bolagsgränsen i databasfunktionerna', () => {
     const { rows } = await db.query<{ name: string }>(`select distinct proname as name from pg_proc where pronamespace='public'::regnamespace and proname=any($1::text[])
       and prorettype not in ('trigger'::regtype,'event_trigger'::regtype) and (has_function_privilege('authenticated',oid,'execute') or has_function_privilege('service_role',oid,'execute')) order by 1`, [NAMES])
     expect(rows.map(row => row.name)).toEqual([...new Set(surface.map(item => item.name))].sort())
+  })
+
+  it('normaliserar bara den angivna namntexten oavsett bolag, utan uppslag eller skrivningar', async () => {
+    const name = 'gridex_grid_owner_name_key'
+    const signatures = surface.filter(item => item.name === name)
+    expect(signatures).toHaveLength(1)
+    expect(signatures[0]).toMatchObject({ names: ['p_name'], types: ['text'], returnsSet: false, service: true })
+    // Samma rena SQL-uttryck som granskas innan registret installeras.
+    const { rows } = await db.query(`select p.provolatile, p.prosecdef, l.lanname, p.prorettype::regtype::text as result,
+      encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') as digest
+      from pg_proc p join pg_language l on l.oid = p.prolang
+      where p.oid = 'public.gridex_grid_owner_name_key(text)'::regprocedure`)
+    expect(rows).toEqual([{ provolatile: 'i', prosecdef: false, lanname: 'sql', result: 'text',
+      digest: 'b4597732d33dd066a4c6883db44b62948e56769c894a4ea9b2cf99c23c9118ef' }])
+    const runs = await run(name)
+    expect(runs.map(r => r.role).sort()).toEqual(signatures[0].authenticated ? ['authenticated', 'service_role'] : ['service_role'])
+    for (const { result: { own } } of runs) {
+      expect(own.error).toBeNull()
+      expect(own.writes).toEqual([])
+      nothingFromB(own)
+    }
+    const names = [null, ' Test-EL AB ', 'Test EL Aktiebolag', COMPANY.A, COMPANY.B, UNKNOWN_ID]
+    const expected = ['', 'testel', 'testel', ...[COMPANY.A, COMPANY.B, UNKNOWN_ID].map(id => id.replaceAll('-', ''))]
+    for (const side of ['A', 'B'] as const) {
+      for (const { role } of runs) {
+        await db.exec('begin read only')
+        try {
+          const claims = { role, sub: MEMBER[side], aud: 'authenticated', aal: 'aal2', session_id: SESSION[side] }
+          await db.query("select set_config('request.jwt.claims', $1, true), set_config('row_security', 'on', true)", [JSON.stringify(claims)])
+          await db.exec(`set local role ${role}`)
+          const res = await db.query<{ key: string }>(`select public.gridex_grid_owner_name_key(x) as key
+            from unnest($1::text[]) with ordinality as n(x, ord) order by ord`, [names])
+          expect(res.rows.map(r => r.key)).toEqual(expected)
+        } finally { await db.exec('rollback') }
+      }
+    }
   })
 
   it('låter bara service_role hämta ur kön för inkommande post', async () => {
@@ -331,10 +373,67 @@ describe('bolagsprövningen i tjänstens egna funktioner', () => {
       values ('${messageOf('B')}','${COMPANY.B}','test',encode(sha256(convert_to('PROV','UTF8')),'hex'),now(),'ready','{}')`
   const syntax = { p_company_id: COMPANY.A, p_actor_user_id: MEMBER.A, p_phase: 'prepare' }
 
+  const recipientChecks = ['ediel_registry_recipient_comparison_v1','ediel_registry_recipient_candidates_v1']
+  const issuerReview = [
+    ...recipientChecks,
+    'ediel_record_ca_root_decision_v1', 'ediel_list_ca_root_decisions_v1',
+    'ediel_revoke_ca_root_decision_v1', 'ediel_ca_recipient_review_v1',
+  ]
+  const registryReview = [
+    'ediel_preview_registry_changes_v1','ediel_confirm_registry_changes_v1','ediel_commit_registry_changes_v1',
+    'ediel_registry_review_snapshot_v1', 'ediel_archive_registry_preview_v1',
+    'ediel_read_registry_preview_v1', 'ediel_registry_review_source_v1',
+    'ediel_registry_file_decision_v1', 'ediel_approve_registry_preview_v1',
+  ]
+  it.each([...registryReview, ...issuerReview])('%s nekar båda bolagens handläggare även via tjänsten', async name => {
+    const signatures = surface.filter(item => item.name === name)
+    expect(signatures).toHaveLength(1)
+    const signature = signatures[0]
+    const denied = issuerReview.includes(name)
+      ? '42501 ca_root_super_admin_required'
+      : '42501 ediel_registry_preview_super_admin_required'
+    const byId = signature.names.includes('p_preview_id')
+    await db.exec('begin')
+    try {
+      for (const actor of [MEMBER.A, MEMBER.B]) {
+        const byDecision = signature.names.includes('p_decision_id')
+        for (const id of byId || byDecision || recipientChecks.includes(name) ? [COMPANY.A, COMPANY.B, UNKNOWN_ID] : [null]) {
+          const hashes = { p_source_sha256: '0'.repeat(64), p_snapshot_sha256: '1'.repeat(64) }
+          const args: Row = { p_actor_user_id: actor }
+          if (byId) args.p_preview_id = id
+          if (signature.names.includes('p_records')) Object.assign(args, { p_recomputed_plan: {}, p_records: [] })
+          if (signature.names.includes('p_binding')) args.p_binding = 'a'.repeat(64)
+          if (recipientChecks.includes(name)) Object.assign(args, {
+            p_company_id:id, p_route_id:UNKNOWN_ID, p_receiver:'70101', p_family:'PRODAT', p_snapshot:null, p_expected:null,
+          })
+          if (signature.names.includes('p_environment')) args.p_environment = 'test'
+          if (name === 'ediel_ca_recipient_review_v1') args.p_receiver = '70101'
+          if (name === 'ediel_record_ca_root_decision_v1') Object.assign(args, {
+            p_version: 'v3', p_verified_sha256: '1'.repeat(64), p_source_reference: 'Prov',
+            p_verified_at: '2026-12-27T00:00:00Z', p_independent: true, p_candidates: [],
+          })
+          if (byDecision) Object.assign(args, {
+            p_decision_id: id, p_version: 'v3', p_root_sha256: '1'.repeat(64), p_reason: 'Prov',
+          })
+          if (name === 'ediel_archive_registry_preview_v1') Object.assign(args, hashes, { p_source_base64: 'QQ==', p_review_plan: {} })
+          if (name === 'ediel_approve_registry_preview_v1') Object.assign(args, hashes, { p_plan_sha256: '2'.repeat(64), p_recomputed_plan: {} })
+          for (const role of ['authenticated', 'service_role'] as const) {
+            const result = await probe.call(signature, role, args, [])
+            nothingFromB(result)
+            expect(result.error).toMatch(role === 'service_role' ? new RegExp('^' + denied + ' *$') : /^42501 /)
+            expect(result.writes).toEqual([])
+            expect(result.result).toBe('null')
+          }
+        }
+      }
+    } finally { await db.exec('rollback') }
+  }, 120_000)
+
   it('reserverar aktörsregistret och vägkontrollen för tjänsten', async () => {
     const names = [
       'gridex_ediel_platform_recipient_trust_propose_v1', 'gridex_ediel_platform_recipient_trust_overview_v1',
       'gridex_ediel_platform_recipient_trust_review_v1', 'gridex_ediel_platform_recipient_trust_decide_v1',
+      ...registryReview, ...issuerReview,
       'ediel_apply_actor_registry_v1', 'ediel_verify_registry_el_actor_v1', 'ediel_verify_registry_grid_owner_v1',
       'gridex_confirm_safe_blank_route_subaddresses', 'gridex_recalculate_actor_readiness',
       'gridex_actor_readiness_backfill', 'gridex_apply_actor_auto_send_readiness',

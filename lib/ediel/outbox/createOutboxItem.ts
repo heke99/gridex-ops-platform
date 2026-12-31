@@ -108,9 +108,16 @@ export async function createOutboxItem(input: CreateEdielOutboxItemInput): Promi
   if (!saved) {
     // A first response's unique ACK-id key arbitrates concurrent origination.
     // ignoreDuplicates never overwrites an existing transport/retry state.
-    const { data, error } = await outbox
+    const insertOnce = () => outbox
       .upsert(row, { onConflict: 'lock_key', ignoreDuplicates: true })
       .select('*').maybeSingle()
+    const first = await insertOnce()
+    // The FK check can deadlock with replay of the same inbound message.
+    // Retry an explicitly rolled-back ACK insert once, with the same key.
+    // Unknown outcomes, proxy errors and business messages never retry here.
+    const rolledBackAck = isAcknowledgement(input.message) && first.data === null &&
+      first.error?.code === '40P01' && (first.status === 400 || first.status === 500)
+    const { data, error } = rolledBackAck ? await insertOnce() : first
     if (error) throw error
     saved = data as Record<string, unknown> | null
     newlyQueued = Boolean(saved)

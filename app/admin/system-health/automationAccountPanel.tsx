@@ -1,3 +1,4 @@
+import type { GuardResult } from '@/lib/admin/guards'
 import { readAutomationAccountAccess, type AutomationAccountAccess } from '@/lib/customer-operations/automationAccountAccess'
 
 const issueText = (issue: NonNullable<AutomationAccountAccess['issue']>, account: string, setting: string) => ({
@@ -11,7 +12,10 @@ const issueText = (issue: NonNullable<AutomationAccountAccess['issue']>, account
 })[issue]
 
 /** Visas bara för plattformsadministratörer. Kontots id och e-post visas aldrig. */
-export async function automationAccountPanel() {
+export async function automationAccountPanel(admin?: GuardResult) {
+  const check = admin
+    ? await (await import('@/lib/customer-operations/switchAccountCheck')).checkSelectedSwitchAccount(admin)
+    : null
   const { issue, edielIssue, platformAdmin, missingCompanies } = await readAutomationAccountAccess()
   const ready = !issue && (platformAdmin === true || missingCompanies?.length === 0)
   return <section aria-labelledby="automation-account-heading" className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 text-sm">
@@ -28,7 +32,21 @@ export async function automationAccountPanel() {
       </ul>
       <p className="mt-1">Gör kontot till plattformsadministratör eller lägg till det som aktiv medlem i bolagen.</p>
     </div>}
-    {ready && <p className="font-semibold text-emerald-900">Kontot får köra för alla aktiva bolag.</p>}
+    {ready && <p className="font-semibold text-emerald-900">Månadskörning. Kontot får köra för alla aktiva bolag.</p>}
+    {check && <div>
+      <h3 className="font-semibold">Leverantörsbyte i valt bolag</h3>
+      <p>Kontrollen gäller jobb utan angiven utförare. Den ger ingen rätt att skicka meddelanden.</p>
+      <p role="status" className={check === 'account_verified' ? 'text-emerald-900' : 'text-amber-900'}>{{
+        select_company: 'Välj ett bolag för att kontrollera behörigheten.',
+        account_invalid: 'Kontrollera automationskontot ovan.',
+        membership_required: 'Kontrollera att kontot har en aktiv profil och ett accepterat medlemskap i bolaget.',
+        communication_denied: 'Kontot saknar skrivbehörighet för kommunikation.',
+        operations_denied: 'Kontot saknar skrivbehörighet för drift.',
+        company_inactive: 'Bolaget är inte öppet för ändringar.',
+        unverified: 'Behörigheten kunde inte verifieras. Försök igen.',
+        account_verified: 'Automationskontot har behörighet för drift och kommunikation i valt bolag.',
+      }[check]}</p>
+    </div>}
     <h3 className="font-semibold">Kontot för Ediel-automatiken</h3>
     <p>Kontot står för automatiska Ediel-åtgärder, till exempel hämtning av inkommande meddelanden och utskick från kön.</p>
     {edielIssue ? <p role="alert" className="font-semibold text-red-900">{issueText(edielIssue, 'Ediel-kontot', 'EDIEL_AUTOMATION_ACTOR_USER_ID')}</p>

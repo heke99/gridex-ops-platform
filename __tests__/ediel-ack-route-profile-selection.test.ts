@@ -553,3 +553,15 @@ it.each([['DDQ','Z03'],['DGI','Z13']])('uses the registered AGT PRODAT route for
   io.views=[{...runtime,target_system:'other'}]
   expect(await evaluateEdielRouteContract(message)).toMatchObject({ok:false,blocker:'receiver_certificate_environment_mismatch'})
 })
+
+it.each([
+  ['CONTRL','23-DDQ-PRODAT'],['APERAK','23-DGI-PRODAT'],['UTILTS_ERR','23-DDQ-E66-T'],['CONTRL','23-DGI-E66-T'],
+])('keeps an empty technical address on a queued %s for %s without wildcard matching',async(family,ref)=>{
+  const selected={...profile('selected',family,ref,family),sender_sub_address:' ',sender_subaddress:null}
+  const message={...queued(family,ref,family),sender_sub_address:null}
+  configure([selected])
+  await expect(evaluateEdielRouteContract(message)).resolves.toMatchObject({ok:true})
+  await expect(resolveSmtpRouteProfile({...message,sender_sub_address:'OTHER'})).rejects.toThrow('ediel_ack_route_profile_scope_mismatch')
+  configure([{...selected,sender_subaddress:'OTHER'}])
+  await expect(resolveSmtpRouteProfile(message)).rejects.toThrow('ediel_ack_route_profile_scope_mismatch')
+})

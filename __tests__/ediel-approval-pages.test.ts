@@ -97,6 +97,7 @@ const rpc = vi.fn((name: string, input: Record<string, unknown>) => {
       currentDataHash: EDIEL_RULE_EDITION_PUBLISHED.dataHash, currentOrdinal: 1, codeOrdinal: 1,
     },
     gridex_ediel_platform_recipient_trust_overview_v1: { proposals: [], editions: [], crlAlarms: [] },
+    ediel_list_ca_root_decisions_v1: [],
     gridex_ediel_certificate_trust_admin_overview_v1: { proposals: [], plaintextAlarms: [], crlAlarms: [] },
     ediel_new_business_overview_v1: {
       mayApprove: true, companies: [],
@@ -139,6 +140,13 @@ const db = {
   rpc,
 }
 vi.mock('server-only', () => ({}))
+// Prova hela utfärdarpanelen utan att kontakta katalogen eller läsa någon P12.
+vi.mock('@/lib/ediel/security/issuerCandidates', () => ({
+  readEdielIssuerCandidates: async () => [
+    { version: 'v2', ok: false, code: 'ediel_issuer_candidate_unavailable' },
+    { version: 'v3', ok: false, code: 'ediel_issuer_candidate_unavailable' },
+  ] satisfies import('@/lib/ediel/security/issuerCandidates').EdielIssuerRead[],
+}))
 vi.mock('@/lib/admin/guards', () => ({
   requirePlatformAdminAccess: async () => admin,
   requireAdminPageAccess: async () => admin,
@@ -382,6 +390,17 @@ it.each(pages)('öppnar %s', async (heading, load) => {
     expect(text).not.toMatch(/Inställningen för månadsfakturering kunde inte läsas|Slå på månadsfakturering|Stäng av månadsfakturering/)
   }
   if (heading === 'Anslut elhandlare') expect(text).toContain('Godkännande för drift')
+  if (heading === 'Nätägarnas gemensamma mottagarcertifikat') {
+    const read = 'ediel_list_ca_root_decisions_v1'
+    expect(rpc.mock.calls.filter(([name]) => name === read)).toStrictEqual([
+      [read, { p_actor_user_id: admin.userId, p_environment: 'production' }],
+    ])
+    expect(text).toContain('Utfärdare för Ediel')
+    expect(text).not.toContain('Det gick inte att läsa utfärdarbesluten')
+    for (const issuer of ['Steria AB · EDIEL CA v2', 'Expisoft AB · EDIEL CA v3']) {
+      expect(text).toContain(issuer + ' · Roten eller spärrlistan kunde inte kontrolleras. Inget nytt beslut kan fattas.')
+    }
+  }
   if (heading === 'Produktionssättning · Provbolag') {
     expect(rpc).toHaveBeenCalledWith('gridex_first_z03_status_v1', { p_company_id: companyId })
     expect(text).toContain('Första Z03 är spärrat.')

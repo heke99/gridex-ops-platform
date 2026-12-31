@@ -348,6 +348,11 @@ for (const [family,code,request] of [
   // Execute the actual receipt classifier and its static imports. Unexpected
   // dependencies, database calls and any transport work remain forbidden.
   const boundaries=new Map([
+    ['@/lib/ediel/outbox/outboundSenderSubaddress',source('outbox/outboundSenderSubaddress')],
+    ['@/lib/ediel/core/registeredSenderSubaddress',source('core/registeredSenderSubaddress')],
+    ['@/lib/ediel/core/marketRole',source('core/marketRole')],
+    ['@/lib/ediel/core/edifactTokenizer',source('core/edifactTokenizer')],
+    ['@/lib/ediel/core/una',source('core/una')],
     ['@/lib/ediel/transport/gridOwnerUtilts',source('transport/gridOwnerUtilts')],
     ['@/lib/ediel/prescribedResponse',source('prescribedResponse')],
     ['@/lib/ediel/gridOwnerTransport',source('gridOwnerTransport')],

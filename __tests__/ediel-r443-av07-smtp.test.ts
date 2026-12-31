@@ -2,7 +2,19 @@ import type { EdielRouteRuntimeRow } from '@/lib/ediel/config'
 import { sendEdielMessageViaSmtp } from '@/lib/ediel/transport/index.part-2'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const registrations = vi.hoisted(() => [] as Array<{company_id: string | null, email_address: string, is_shared_platform_mailbox: boolean}>)
-vi.mock('@/lib/supabase/service', () => {
+vi.mock('@/lib/supabase/service', async () => {
+  const { createFakeSupabase } = await import('./helpers/supabaseMock')
+  // Only synthetic directory rows. The role and transport are resolved by production code.
+  const scope = { company_id: '98300000-0000-4000-8000-000000000001', environment: 'production',
+    valid_from: '2026-01-01', valid_to: null }
+  const actorTables = {
+    ediel_actor_settings: [{ ...scope, id: 'settings', is_active: true, actor_role: 'supplier', ediel_id: '99001', actor_ediel_id: '99001' }],
+    tenant_ediel_profiles: [{ ...scope, id: 'tenant', is_enabled: true, market: 'electricity' }],
+    tenant_actor_identifiers: [{ ...scope, id: 'identifier', actor_id: 'company', identifier_type: 'EdielId', identifier_value: '99001' }],
+    tenant_actor_roles: [{ ...scope, id: 'role', actor_id: 'company', role_code: 'electricity_supplier' }],
+    tenant_counterparty_relations: [],
+  }
+  const actors = createFakeSupabase({ tables: actorTables })
   const originals = new Map<string, Blob>()
   return { supabaseService: {
     rpc: async (name:string, scope: { p_company_id: string; p_environment: string }) => name === 'gridex_ediel_ops04_controlled_flow_probe_v1'
@@ -16,6 +28,10 @@ vi.mock('@/lib/supabase/service', () => {
       download: async (path: string) => ({ data: originals.get(path) }),
     }) },
     from: (table: string) => {
+      if (Object.hasOwn(actorTables, table)) {
+        const query = actors.client.from(table)
+        return { select: query.select.bind(query) }
+      }
       if (table === 'ediel_mailboxes') return {
         select() { return this }, eq() { return this }, ilike() { return this }, limit() { return this },
         or: async () => ({ data: registrations, error: null }),
@@ -148,7 +164,8 @@ describe('AV07 at E73 SMTP entry', () => {
       } as const
       const profile = { ...current, id: 'profile', mailbox, transport_type: 'smtp', is_active: true, smtp_to: target_email,
         production_mode: 'live', is_production_ready: true, receiver_email: target_email }
-      const row = { ...message('E73', raw), ...current, sender_email: mailbox, test_flag: 0 as const }
+      const productionRaw = "UNB+UNOC:3+99001:ZZ+99002:ZZ+261214:1200+I++23-DDQ-E66-S'" + request + "UNZ+1+I'"
+      const row = { ...message('E73', productionRaw), ...current, sender_email: mailbox, test_flag: 0 as const }
       const fingerprintSha256 = 'a'.repeat(64)
       const recipient = { id, fingerprintSha256, publicCertificatePem: 'synthetic', serialNumber: '01' }
       const actors = { legalActorId: 'company', transportActorId: 'company', transportRelationId: null }

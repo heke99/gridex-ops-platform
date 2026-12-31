@@ -1,0 +1,491 @@
+{
+ "changed": [
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION ca_recipient_preview_v1(p_receiver text, p_snapshot text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION ca_root_fields_v1(b bytea, starts timestamp with time zone, ends timestamp with time zone, ver text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION ca_root_receipt_v1(p_id uuid)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION ca_route_digest_v1(p_receiver text, r public.platform_actor_routes)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION lock_ca_root_v1(p_actor uuid)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION record_ca_root_v1(p_actor uuid, p_environment text, p_version text, p_verified_sha256 text, p_source_reference text, p_verified_at timestamp with time zone, p_independent boolean, p_candidates jsonb)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION revoke_ca_root_v1(p_actor uuid, p_environment text, p_version text, p_decision_id uuid, p_root_sha256 text, p_reason text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "CONSTRAINT",
+   "ca_root_decisions ca_root_decisions_environment_root_sha256_key"
+  ],
+  [
+   "gridex_certificate_trust",
+   "CONSTRAINT",
+   "ca_root_decisions ca_root_decisions_pkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "CONSTRAINT",
+   "ca_root_revocations ca_root_revocations_pkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FK CONSTRAINT",
+   "ca_root_revocations ca_root_revocations_decision_id_fkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "ca_recipient_preview_v1(text, text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "ca_root_fields_v1(bytea, timestamp with time zone, timestamp with time zone, text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "ca_root_receipt_v1(uuid)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "ca_route_digest_v1(text, public.platform_actor_routes)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "lock_ca_root_v1(uuid)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "record_ca_root_v1(uuid, text, text, text, text, timestamp with time zone, boolean, jsonb)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "revoke_ca_root_v1(uuid, text, text, uuid, text, text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ROW SECURITY",
+   "ca_root_decisions"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ROW SECURITY",
+   "ca_root_revocations"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TABLE",
+   "ca_root_decisions"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TABLE",
+   "ca_root_revocations"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TRIGGER",
+   "ca_root_decisions ca_root_immutable"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TRIGGER",
+   "ca_root_revocations ca_root_immutable"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION electricity_effects_v1(p_before jsonb, p_after jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION electricity_source_hold_v1(p_plan uuid, p_receiver text, p_role text, p_family text, p_route_sha256 text)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION electricity_state_v1()"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION install_electricity_source_v1(p_actor uuid, p_decision uuid, p_recomputed jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION keep_owner_stops_v1(p_prior jsonb, p_imported jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION owner_effects_v1(p_before jsonb, p_after jsonb, p_items jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION owner_state_v1(p_records jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION published_route_hold_v1(p_company_id uuid, p_route_id uuid, p_owner_id uuid, p_plan_id uuid)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION record_publication_plan_v1(p_actor_user_id uuid, p_decision_id uuid, p_publication jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION require_owner_routes_v1(p_changes jsonb, p_publication jsonb, p_state jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION require_write_binding_v1(p_source bytea, p_plan jsonb, p_records jsonb, p_expected_sha256 text)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION review_effects_v1(p_actor uuid, p_preview uuid, p_plan jsonb, p_records jsonb, p_mode text, p_binding text)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION simulate_registry_write_v1(p_actor uuid, p_preview uuid, p_plan jsonb, p_records jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION simulate_registry_write_v2(p_actor uuid, p_preview uuid, p_plan jsonb, p_records jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION validate_publication_plan_v1(p_plan jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION verify_owner_outcomes_v1(p_actor uuid, p_run uuid, p_source text, p_records jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION write_preview_v1(p_actor uuid, p_preview uuid, p_recomputed_plan jsonb, p_records jsonb, p_effects jsonb, p_mode text, p_binding text)"
+  ],
+  [
+   "gridex_registry_import",
+   "CONSTRAINT",
+   "electricity_sources electricity_sources_file_time_key"
+  ],
+  [
+   "gridex_registry_import",
+   "CONSTRAINT",
+   "electricity_sources electricity_sources_pkey"
+  ],
+  [
+   "gridex_registry_import",
+   "CONSTRAINT",
+   "publication_plans publication_plans_decision_id_key"
+  ],
+  [
+   "gridex_registry_import",
+   "CONSTRAINT",
+   "publication_plans publication_plans_pkey"
+  ],
+  [
+   "gridex_registry_import",
+   "CONSTRAINT",
+   "write_decisions write_decisions_pkey"
+  ],
+  [
+   "gridex_registry_import",
+   "CONSTRAINT",
+   "write_decisions write_decisions_proposal_id_key"
+  ],
+  [
+   "gridex_registry_import",
+   "CONSTRAINT",
+   "write_previews write_previews_binding_sha256_key"
+  ],
+  [
+   "gridex_registry_import",
+   "CONSTRAINT",
+   "write_previews write_previews_pkey"
+  ],
+  [
+   "gridex_registry_import",
+   "FK CONSTRAINT",
+   "electricity_sources electricity_sources_plan_id_fkey"
+  ],
+  [
+   "gridex_registry_import",
+   "FK CONSTRAINT",
+   "publication_plans publication_plans_decision_id_fkey"
+  ],
+  [
+   "gridex_registry_import",
+   "FK CONSTRAINT",
+   "write_decisions write_decisions_decision_id_fkey"
+  ],
+  [
+   "gridex_registry_import",
+   "FK CONSTRAINT",
+   "write_decisions write_decisions_proposal_id_fkey"
+  ],
+  [
+   "gridex_registry_import",
+   "FK CONSTRAINT",
+   "write_previews write_previews_preview_id_fkey"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "electricity_effects_v1(jsonb, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "electricity_source_hold_v1(uuid, text, text, text, text)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "electricity_state_v1()"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "install_electricity_source_v1(uuid, uuid, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "keep_owner_stops_v1(jsonb, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "owner_effects_v1(jsonb, jsonb, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "owner_state_v1(jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "published_route_hold_v1(uuid, uuid, uuid, uuid)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "record_publication_plan_v1(uuid, uuid, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "require_owner_routes_v1(jsonb, jsonb, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "require_write_binding_v1(bytea, jsonb, jsonb, text)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "review_effects_v1(uuid, uuid, jsonb, jsonb, text, text)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "simulate_registry_write_v1(uuid, uuid, jsonb, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "simulate_registry_write_v2(uuid, uuid, jsonb, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "validate_publication_plan_v1(jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "verify_owner_outcomes_v1(uuid, uuid, text, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "write_preview_v1(uuid, uuid, jsonb, jsonb, jsonb, text, text)"
+  ],
+  [
+   "gridex_registry_import",
+   "ROW SECURITY",
+   "electricity_sources"
+  ],
+  [
+   "gridex_registry_import",
+   "ROW SECURITY",
+   "publication_plans"
+  ],
+  [
+   "gridex_registry_import",
+   "ROW SECURITY",
+   "write_decisions"
+  ],
+  [
+   "gridex_registry_import",
+   "ROW SECURITY",
+   "write_previews"
+  ],
+  [
+   "gridex_registry_import",
+   "TABLE",
+   "electricity_sources"
+  ],
+  [
+   "gridex_registry_import",
+   "TABLE",
+   "publication_plans"
+  ],
+  [
+   "gridex_registry_import",
+   "TABLE",
+   "write_decisions"
+  ],
+  [
+   "gridex_registry_import",
+   "TABLE",
+   "write_previews"
+  ],
+  [
+   "gridex_registry_import",
+   "TRIGGER",
+   "electricity_sources electricity_source_immutable"
+  ],
+  [
+   "gridex_registry_import",
+   "TRIGGER",
+   "electricity_sources electricity_source_no_truncate"
+  ],
+  [
+   "gridex_registry_import",
+   "TRIGGER",
+   "publication_plans publication_plan_immutable"
+  ],
+  [
+   "gridex_registry_import",
+   "TRIGGER",
+   "publication_plans publication_plan_no_truncate"
+  ],
+  [
+   "gridex_registry_import",
+   "TRIGGER",
+   "write_decisions write_decisions_immutable"
+  ],
+  [
+   "gridex_registry_import",
+   "TRIGGER",
+   "write_decisions write_decisions_no_truncate"
+  ],
+  [
+   "gridex_registry_import",
+   "TRIGGER",
+   "write_previews write_previews_immutable"
+  ],
+  [
+   "gridex_registry_import",
+   "TRIGGER",
+   "write_previews write_previews_no_truncate"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_ca_recipient_review_v1(p_actor_user_id uuid, p_receiver text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_list_ca_root_decisions_v1(p_actor_user_id uuid, p_environment text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_preview_registry_changes_v1(p_actor_user_id uuid, p_preview_id uuid, p_recomputed_plan jsonb, p_records jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_record_ca_root_decision_v1(p_actor_user_id uuid, p_environment text, p_version text, p_verified_sha256 text, p_source_reference text, p_verified_at timestamp with time zone, p_independent boolean, p_candidates jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_revoke_ca_root_decision_v1(p_actor_user_id uuid, p_environment text, p_version text, p_decision_id uuid, p_root_sha256 text, p_reason text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_ca_recipient_review_v1(uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_list_ca_root_decisions_v1(uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_preview_registry_changes_v1(uuid, uuid, jsonb, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_record_ca_root_decision_v1(uuid, text, text, text, text, timestamp with time zone, boolean, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_revoke_ca_root_decision_v1(uuid, text, text, uuid, text, text)"
+  ]
+ ],
+ "modified": [],
+ "removed": []
+}

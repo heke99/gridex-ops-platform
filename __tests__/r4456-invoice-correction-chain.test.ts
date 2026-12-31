@@ -25,7 +25,7 @@ beforeAll(async () => {
   await applyForwardMigration(db,'20270120000001_billing_month_preparation_guard')
   await applyForwardMigration(db,'20261226500000_corrected_underlay_exits')
   await applyForwardMigration(db,'20270120587001_single_credit_completion')
-  await applyForwardMigration(db,'20270120679205_correction_full_credit')
+  await applyForwardMigration(db,'20270120679284_correction_full_credit')
   await db.exec("select set_config('request.jwt.claims','{\"role\":\"service_role\"}',false)")
   for (const file of ['20261001012305_ediel_customer_record_class_retention.sql','20261001071000_ediel_invoice_file_copy_class_retention.sql']) {
     await db.exec(readMigration(file).match(/^INSERT INTO gridex_ediel_retention\.\w+_catalog[\s\S]*?;$/m)![0])

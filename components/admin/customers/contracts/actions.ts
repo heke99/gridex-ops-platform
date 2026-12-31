@@ -7,6 +7,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { archiveImportedContractPdf } from '@/lib/customer-contracts/importedContractArchive'
 import { redirect } from 'next/navigation'
+import { readOfferStart } from '@/lib/customer-contracts/offerStart'
 import { toInternalContractCreateError } from '@/lib/customer-contracts/internalPublicationRpcError'
 import { autoSendSigningLinkAfterCreate } from '@/lib/customer-contracts/autoSendSigningLink'
 import { SIGNED_AGREEMENT_WAITING_MESSAGE, SupplierTerminationWaitingError, companyEndingRefusal, getNewBusinessWait } from '@/lib/customer-contracts/waitingNewBusiness'
@@ -654,7 +655,9 @@ export async function createContractFromOfferAction(formData: FormData) {
   await assertCustomerSiteTenant({ companyId, customerId, siteId })
   await assertMeteringPointTenant({ companyId, customerId, siteId, meteringPointId })
 
-  const startsAt = parseStringOrNull(formData.get('starts_at'))
+  const selectionStart = readOfferStart(formData, offer.energy_direction, signingChoice.importSignedAgreement)
+  if ('status' in selectionStart && offer.energy_direction === 'consumption') return selectionStart
+  const startsAt = ('start' in selectionStart && selectionStart.start?.requested_start_date) || parseStringOrNull(formData.get('starts_at'))
   const signedAt: string | null = null
   const endsAt = parseStringOrNull(formData.get('ends_at'))
   const terminationNoticeDate = parseStringOrNull(formData.get('termination_notice_date'))
@@ -869,6 +872,8 @@ export async function createContractFromOfferAction(formData: FormData) {
     offer,
   })
 
+  if ('status' in selectionStart) return selectionStart
+  const offerStart = selectionStart.start
   const canonicalCommand = resolvedSelection
     ? await supabaseService.rpc('gridex_create_internal_customer_contract_v1', {
         p_company_id: companyId,
@@ -881,6 +886,7 @@ export async function createContractFromOfferAction(formData: FormData) {
           status,
           contract_name: offer.name,
           starts_at: startsAt,
+          ...offerStart,
           ends_at: endsAt,
           signed_at: null,
           termination_notice_date: terminationNoticeDate,
@@ -897,7 +903,9 @@ export async function createContractFromOfferAction(formData: FormData) {
     ? ((canonicalCommand.data as Record<string, unknown>)
         .contract as CustomerContractRow | undefined)
     : undefined
+  if (resolvedSelection && !canonicalContract?.id) throw new Error('Avtalet kunde inte bekräftas.')
   const contract = canonicalContract ?? await createCustomerContract({
+    offerStart,
     companyId,
     customerId,
     siteId,
@@ -951,6 +959,13 @@ export async function createContractFromOfferAction(formData: FormData) {
     actorUserId: user.id,
   })
 
+  if (offerStart) {
+    const saved = contract as CustomerContractRow & Partial<typeof offerStart>
+    if (saved.company_id !== companyId || saved.customer_id !== customerId || saved.starts_at !== startsAt ||
+        saved.requested_start_mode !== offerStart.requested_start_mode || saved.requested_start_date !== startsAt ||
+        saved.calculated_earliest_start_date !== offerStart.calculated_earliest_start_date || saved.expected_start_at !== startsAt ||
+        saved.start_date_source !== offerStart.start_date_source) throw new Error('Kontrollera startvalet på kundkortet innan signering.')
+  }
   await addCustomerContractEvent({
     companyId,
     customerContractId: contract.id,

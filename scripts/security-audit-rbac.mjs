@@ -181,6 +181,11 @@ mustContain(
 );
 
 const reviewedServiceClientFiles = new Set([
+  // Reviewed 2026-12-30. The page checks platform access and the signed-in
+  // superadmin through ediel_list_ca_root_decisions_v1 before reading the
+  // session-selected active company. Each inventory page checks access again.
+  // No company identifier from the URL, registration, approval or send action.
+  "app/admin/ediel/certificate-trust/platform/recipients/page.tsx",
   // Reviewed 2026-12-24 (R44.5.6, agent onboarding and last resort):
   //  - kontaktprofil, ny-elhandlare: every page and action starts with requirePlatformAdminAccess or
   //    requirePlatformAdminActionAccess. customer.tsx and areas.tsx are rendered only by those pages

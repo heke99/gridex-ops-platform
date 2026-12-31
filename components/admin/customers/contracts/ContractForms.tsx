@@ -1232,12 +1232,21 @@ export function CreateFromOfferForm({
               </select>
             </Field>
 
-            <Field label="Startdatum">
-              <input
-                type="date"
-                name="starts_at"
-                className={inputClassName()}
-              />
+            {offer.energy_direction === "consumption" && (
+              <Field label="Önskad start för leverantörsbytet">
+                <select name="requested_start_mode" defaultValue="" required className={inputClassName()}>
+                  <option value="" disabled>Välj enligt kundens önskemål</option>
+                  <option value="earliest_possible">Snarast möjligt</option>
+                  <option value="specific_date">Valt datum</option>
+                </select>
+                <span className="text-xs text-slate-600">
+                  Vid ett vanligt byte beräknas snarast när du sparar. Lämna då datumet tomt.
+                  Vid inflyttning använder du flödet för inflyttning.
+                </span>
+              </Field>
+            )}
+            <Field label={offer.energy_direction === "consumption" ? "Startdatum vid Valt datum" : "Startdatum"}>
+              <input type="date" name="starts_at" className={inputClassName()} />
             </Field>
 
             <Field label="Slutdatum">

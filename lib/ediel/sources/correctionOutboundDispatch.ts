@@ -4,7 +4,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import {supabaseService} from '@/lib/supabase/service'
 import {sendEdielEmail,type SendEdielEmailInput} from '@/lib/email/sendEdielEmail'
 import {tokenizeEdifact,segmentComposite} from '@/lib/ediel/core/edifactTokenizer'
-import {assertEdielAdmissionDateCurrent,createGenericEdielAttemptGate,sendGenericFencedEdielEmail,SmtpMailboxRefusedError} from '@/lib/ediel/transport/outboundAttempt'
+import {assertEdielAdmissionDateCurrent,createGenericEdielAttemptGate,registryEntryRolledBack,sendGenericFencedEdielEmail,SmtpMailboxRefusedError} from '@/lib/ediel/transport/outboundAttempt'
 import type {EdielBusinessExpectationPlan,EdielTechnicalExpectationPlan} from '@/lib/ediel/businessExpectations'
 import type {EdielMeteringMethodExpectationPlan} from '@/lib/ediel/meteringMethodExpectationPolicy'
 import type {ProdatTransportRetryBasis} from '@/lib/ediel/recovery/transportRetry'
@@ -21,7 +21,7 @@ import {edielNewBusinessRefusal} from '@/lib/tenant/newBusinessGate'
 import {isKnownZ08LkProfileKey,prodatEditionExpired} from '@/lib/ediel/rulebook/prodatRulePackEdition'
 
 export type OutboundDispatchOwner={kind:'direct'}|{kind:'worker';outboxId:string;sendAttemptId:string;workerId:string}
-type Receipt={scoped:boolean;unscopedReason?:string;proceed?:boolean;eventId?:string;witnessed?:boolean;facts?:{classification?:string};acceptedReceipt?:unknown;observedAt?:string;observationClock?:string}
+type Receipt={scoped:boolean;attemptId?:string;kind?:string;unscopedReason?:string;proceed?:boolean;eventId?:string;witnessed?:boolean;facts?:{classification?:string;proof?:string};acceptedReceipt?:unknown;observedAt?:string;observationClock?:string}
 type ProviderResult=Awaited<ReturnType<typeof sendEdielEmail>> & {dispatchReplay?:boolean;dispatchObservedAt?:string}
 class ReplayAccepted extends Error {constructor(readonly result:ProviderResult){super('outbound_dispatch_projection_repair')}}
 function acceptedReceipt(value:unknown):ProviderResult|null{
@@ -50,16 +50,23 @@ export async function sendCorrectionFencedEmail(input:SendEdielEmailInput,contex
  const identity={companyId:message.company_id,environment:message.environment,messageId:message.id,actorUserId:context.actorUserId,
   attemptId:randomUUID()}
  let callbackUsed=false,entryAttempted=false,prepared=false,scoped=false,resultCaptured=false
+ let requireReleaseReceipt=false
  const generic:{gate:ReturnType<typeof createGenericEdielAttemptGate>|null}={gate:null}
  const call=async(action:string,extra:Record<string,unknown>={})=>{
-  const {data,error}=await supabaseService.rpc('gridex_outbound_dispatch_v1',{p_input:{...identity,action,...extra}})
-  if(error)throw error
+  const {data,error,status}=await supabaseService.rpc('gridex_outbound_dispatch_v1',{p_input:{...identity,action,...extra}})
+  if(error){
+   if(action==='enter'&&registryEntryRolledBack(message,status,data,error)){
+    requireReleaseReceipt=true
+    entryAttempted=false
+   }
+   throw error
+  }
   return receipt(data)
  }
  const witness=async(r:Receipt)=>{
   if(!r.eventId)throw Error('outbound_dispatch_event_missing')
   const w=await call('witness',{eventId:r.eventId})
-  if(w.eventId!==r.eventId||w.witnessed!==true)throw Error('outbound_dispatch_witness_missing')
+  if((requireReleaseReceipt&&!w.scoped)||w.eventId!==r.eventId||w.witnessed!==true)throw Error('outbound_dispatch_witness_missing')
  }
  try{
   const entry={archiveContext:{companyId:message.company_id!,messageId:message.id},beforeProviderCall:async (actual:Record<string,unknown>)=>{
@@ -140,7 +147,19 @@ export async function sendCorrectionFencedEmail(input:SendEdielEmailInput,contex
    uncertain.smtpNeverCalled=error instanceof SmtpUnsentError&&error.phase==='before_provider_call'
    throw uncertain
   }
-  if(scoped&&prepared){try{const released=await call('release');await witness(released)}catch{/* stale/ambiguous owner cannot release */}}
+  if(scoped&&prepared){
+   try{
+    const released=await call('release')
+    if(requireReleaseReceipt&&(!released.scoped||released.proceed!==true||released.kind!=='released'
+      ||released.attemptId!==identity.attemptId||released.facts?.proof!=='entry_never_committed')){
+     throw Error('outbound_dispatch_release_unconfirmed')
+    }
+    await witness(released)
+   }catch(cause){
+    if(requireReleaseReceipt)throw new SmtpDeliveryUncertainError(cause)
+    // A stale or ambiguous owner cannot release the reservation.
+   }
+  }
   throw error
  }
 }

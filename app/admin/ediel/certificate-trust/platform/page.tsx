@@ -1,10 +1,15 @@
 import { X509Certificate } from 'node:crypto'
+import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
+import IssuerPanel from './IssuerPanel'
+import RecipientCheckPanel from './RecipientCheckPanel'
 import Link from 'next/link'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { platformTrustOverview, platformTrustReview, sha256, type PlatformReview } from '@/lib/ediel/security/platformTrustAdmin'
 import PublicationForm from './PublicationForm'
 
 export const dynamic = 'force-dynamic'
+export const runtime = 'nodejs'
+export const maxDuration = 300
 const field = 'mt-1 block w-full rounded-md border p-2 text-sm'
 const button = 'rounded-md bg-slate-900 px-4 py-2 font-medium text-white disabled:opacity-50'
 const heading = 'text-xl font-semibold'
@@ -98,7 +103,7 @@ function NewProposal({ editions }: { editions: Awaited<ReturnType<typeof platfor
 }
 
 export default async function PlatformTrustPage({ searchParams }: { searchParams: Promise<{ proposal?: string }> }) {
-  const { userId } = await requirePlatformAdminAccess()
+  const { userId, roles, isPlatformAdmin } = await requirePlatformAdminAccess()
   const { proposal } = await searchParams
   const overview = await platformTrustOverview(userId).catch(() => null)
   const review = proposal && overview?.proposals.some(p => p.id === proposal)
@@ -106,7 +111,15 @@ export default async function PlatformTrustPage({ searchParams }: { searchParams
   return <main className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
     <Link className="underline" href="/admin/ediel/certificate-trust">Förtroende och CRL</Link>
     <h1 className="text-2xl font-semibold">Nätägarnas gemensamma mottagarcertifikat</h1>
-    <p>Två olika personer med rollen superadmin granskar underlaget för produktion. Beslutet gäller nuvarande och nya bolag. Bolagets egna kontroller och spärrar gäller fortfarande.</p>
+    {/* admin_users-only grants may have no user_roles. SQL must verify superadmin before any lookup. */}
+    {(isPlatformAdmin === true || roles?.some(isPlatformSuperAdminRole)) && <IssuerPanel />}
+    {isPlatformAdmin === true && <Link href="/admin/ediel/certificate-trust/platform/recipients" prefetch={false} className="block underline">
+      Visa nätägarnas certifikat för valt bolag
+    </Link>}
+    {isPlatformAdmin === true && <RecipientCheckPanel />}
+    <details className="space-y-4">
+      <summary className="cursor-pointer font-semibold">Avancerat · Separata mottagarbeslut och tidigare underlag</summary>
+      <p>Den äldre manuella processen nedan kräver två olika superadministratörer. Varje bolags egna kontroller och spärrar gäller fortfarande.</p>
     <p className="rounded-lg bg-amber-50 p-4">Endast offentligt underlag. Ladda aldrig upp eget certifikat, privat nyckel, p12-fil eller lösenord här.</p>
     {!overview ? <p role="alert">Uppgifterna kunde inte läsas. Kontrollera din behörighet som superadmin.</p> : <>
       {overview.crlAlarms.length > 0 && <section className={panel}>
@@ -132,5 +145,6 @@ export default async function PlatformTrustPage({ searchParams }: { searchParams
         </details>)}
       </section>
     </>}
+    </details>
   </main>
 }

@@ -39,7 +39,34 @@ vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from: (table: string) => {
     const filters: Array<[string, unknown]> = []
+    // Två separata aktörer med samma provavsändare så att bara bolagets
+    // förtroendeutgåva skiljer i SV.03 och R28. Kör verklig avsändarkontroll.
+    const identity = ['ediel_actor_settings', 'tenant_ediel_profiles', 'tenant_actor_identifiers',
+      'tenant_actor_roles', 'tenant_counterparty_relations'].includes(table)
+    let actorRoles: string[] | undefined
+    const observations = ['platform_actor_identifiers', 'platform_actor_certificates', 'ediel_certificate_directory_cache'].includes(table)
     const rows = (): Record<string, unknown>[] => {
+      if (observations) return []
+      if (identity) {
+        expect(filters).toContainEqual(['company_id', io.message!.company_id])
+        expect(filters).toContainEqual(['environment', 'production'])
+        const companies = [2, 12].map(n => ({
+          n, base: { company_id: uid(n), environment: 'production' }, actor_id: uid(100 + n),
+        }))
+        if (table === 'ediel_actor_settings') {
+          expect(filters).toContainEqual(['is_active', true])
+          expect(actorRoles?.slice().sort()).toEqual(['electricity_supplier', 'supplier'])
+          return companies.map(({ n, base }) =>
+            ({ ...base, id: uid(200 + n), is_active: true, actor_role: 'supplier', ediel_id: '11111' }))
+        }
+        if (table === 'tenant_ediel_profiles') return companies.map(({ n, base }) =>
+          ({ ...base, id: uid(300 + n), market: 'electricity', is_enabled: true }))
+        if (table === 'tenant_actor_identifiers') return companies.map(({ n, base, actor_id }) =>
+          ({ ...base, id: uid(400 + n), actor_id, identifier_type: 'EdielId', identifier_value: '11111' }))
+        if (table === 'tenant_actor_roles') return companies.map(({ n, base, actor_id }) =>
+          ({ ...base, id: uid(500 + n), actor_id, role_code: 'electricity_supplier' }))
+        if (table === 'tenant_counterparty_relations') return []
+      }
       if (['customers', 'customer_contracts', 'supplier_switch_requests'].includes(table)) {
         expect(filters).toContainEqual(['company_id', uid(2)])
       }
@@ -49,17 +76,26 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       if (table === 'supplier_switch_requests') return [{...scope,id:uid(45),grid_owner_id:uid(46),customer_contract_id:uid(44),status:'queued',lifecycle_blocked:false,outbound_z03_message_id:uid(1),request_type:'switch',prodat_variant:'L',prodat_reason:'Z22'}]
       if (table === 'ediel_route_profiles') return io.route ? [io.route as unknown as Record<string, unknown>] : []
       if (table === 'ediel_certificates') return io.certificates
-      if (['ediel_test_run_messages', 'ediel_counterparties', 'ediel_mailboxes', 'ediel_certificate_directory_cache'].includes(table)) return []
+      if (['ediel_test_run_messages', 'ediel_counterparties', 'ediel_mailboxes'].includes(table)) return []
       if (table === 'ediel_messages') return []
       throw Error(`UNDECLARED_TABLE:${table}`)
     }
     const result = () => {
-      const scoped = ['customers', 'customer_contracts', 'supplier_switch_requests'].includes(table)
+      const scoped = identity || ['customers', 'customer_contracts', 'supplier_switch_requests'].includes(table)
       const data = rows().filter(row => !scoped || filters.every(([key, value]) => row[key] === value))
-      return { data, error: null }
+      return { data, error: null, ...(identity || observations ? { count: data.length } : {}) }
     }
     const q: Record<string, unknown> = {}
     for (const method of ['select', 'or', 'in', 'not', 'is', 'order', 'limit']) q[method] = () => q
+    if (table === 'ediel_actor_settings') {
+      q.select = (_columns: string, options: unknown) => { expect(options).toEqual({ count: 'exact' }); return q }
+      q.in = (key: string, values: string[]) => { expect(key).toBe('actor_role'); actorRoles = values; return q }
+    }
+    if (table === 'ediel_certificate_directory_cache') q.ilike = (key: string, value: string) => {
+      expect(key).toBe('smtp_email')
+      expect(value).toBeTruthy()
+      return q
+    }
     q.eq = (key: string, value: unknown) => { filters.push([key, value]); return q }
     q.update = () => { if (table !== 'ediel_messages') throw Error(`UNEXPECTED_DATABASE_WRITE:${table}`); io.order.push('update:ediel_messages'); return q }
     q.insert = () => { throw Error(`UNEXPECTED_DATABASE_WRITE:${table}`) }

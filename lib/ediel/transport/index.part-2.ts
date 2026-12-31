@@ -1,3 +1,4 @@
+import { activeSenderMatches, checksBusinessSender } from '@/lib/ediel/outbox/outboundSenderSubaddress'
 import { cancelledOutboundProdat, CANCELLED_PRODAT_TRANSPORT } from '@/lib/ediel/transport/cancelledProdat'
 import { z03StartAuthority } from '@/lib/ediel/production/z03StartAuthority'
 import { z01SendAuthority } from '@/lib/ediel/production/z01SendAuthority'
@@ -299,9 +300,16 @@ export async function resolveSmtpRouteProfile(message: EdielMessageRow) {
   if (isBoundEdielAck(message)) {
     return (await resolveQueuedEdielAckRoute(message)).profile
   }
-  return message.communication_route_id
-    ? getEdielRouteProfileByCommunicationRouteId(message.communication_route_id, { companyId: message.company_id })
+  const profile = message.communication_route_id
+    ? await getEdielRouteProfileByCommunicationRouteId(message.communication_route_id, { companyId: message.company_id })
     : null
+  if (!await activeSenderMatches(message, profile)) throw new Error(profile ? 'route_sender_subaddress_mismatch' : 'route_profile_missing')
+  return profile
+}
+
+export async function assertCurrentProdatSender(message: EdielMessageRow,
+  original: NonNullable<Awaited<ReturnType<typeof resolveSmtpRouteProfile>>>) {
+  if (!isDeepStrictEqual(await resolveSmtpRouteProfile(message), original)) throw new Error('route_sender_subaddress_mismatch')
 }
 
 // A bound ACK cannot be moved to another mailbox by ordinary SMTP fallback.
@@ -483,6 +491,8 @@ export async function sendEdielMessageViaSmtp(
   }
 
   const routeProfile = await resolveSmtpRouteProfile(message)
+  const prodatSenderProfile = checksBusinessSender(message) && message.message_family === 'PRODAT'
+    ? structuredClone(routeProfile) : null
   if (message.receiver_email !== recipient) throw new Error('ediel_single_recipient_required')
   const ackProfile = boundAck ? JSON.stringify(routeProfile) : null
   const gridOwnerUtilts = await resolveGridOwnerUtiltsTransport(message, routeProfile)
@@ -734,7 +744,7 @@ export async function sendEdielMessageViaSmtp(
       : null
     if (boundAck) await recheckAck()
     if (checkE73) await recheckE73()
-    return sendCorrectionFencedEmail(checkZ03 || checkZ01 || checkZ08H || controlledBinding || protectedCustomer || checkE73 || boundAck || recheck ? {
+    return sendCorrectionFencedEmail(prodatSenderProfile || checkZ03 || checkZ01 || checkZ08H || controlledBinding || protectedCustomer || checkE73 || boundAck || recheck ? {
       ...input,
       // Revalidate after the generic callback, immediately before SMTP.
       finalProviderGate: async actual => {
@@ -775,6 +785,11 @@ export async function sendEdielMessageViaSmtp(
         await checkZ03?.()
         // Z08H: avbrottsprövningen och efterhandskontrollen läses om omedelbart före leverantören.
         await checkZ08H?.()
+        if (prodatSenderProfile) {
+          if (!isDeepStrictEqual(transportIdentity(), original)) throw new Error('route_sender_subaddress_mismatch')
+          await assertCurrentProdatSender(message, prodatSenderProfile)
+          if (!isDeepStrictEqual(transportIdentity(), original)) throw new Error('route_sender_subaddress_mismatch')
+        }
         await assertStillCurrent?.()
         // The unchanged profile can expire while the last mailbox, certificate or guard read is pending.
         if (boundAck && (!routeProfile || ackIdentity() !== boundAck || !currentAckProfile(routeProfile))) {

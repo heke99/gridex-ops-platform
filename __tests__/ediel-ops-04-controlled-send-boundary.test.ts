@@ -1,3 +1,4 @@
+import { createFakeSupabase } from './helpers/supabaseMock'
 // masterplan: OPS-04, AT-OPS-04
 // Declared finite UNIT session/SDK/email-I/O and AV07 decision ports; no real backend or mail.
 // Real controller, readiness, lexical sender, registry/route and journal guards.
@@ -61,7 +62,9 @@ function fixture(){
   ediel_transport_profiles:[{id:TPROF,company_id:COMPANY,environment:'test',is_active:true}],
   company_memberships:[membership],user_profiles:[{id:ACTOR,user_status:'active'}],
   ediel_test_run_messages:[{id:OTHER,ediel_message_id:OTHER,test_run_id:OTHER}],ediel_test_runs:[{id:OTHER,company_id:COMPANY,environment_type:'bilateral_test'}],
-  ediel_outbox:[{id:MESSAGE,ediel_message_id:MESSAGE,status:'queued'},{id:OTHER,ediel_message_id:OTHER,status:'queued'}],
+  ediel_outbox:[{id:MESSAGE,company_id:COMPANY,ediel_message_id:MESSAGE,status:'queued'},
+   {id:OTHER,company_id:COMPANY,ediel_message_id:OTHER,status:'queued'},
+   {id:FOREIGN,company_id:FOREIGN,ediel_message_id:FOREIGN,status:'queued'}],
   ediel_message_events:[{id:OTHER,ediel_message_id:OTHER,payload:{SYNTHETIC_HISTORY:true}}],
   ediel_message_payloads:[{id:OTHER,ediel_message_id:OTHER,raw_payload:'SYNTHETIC RETAINED PAYLOAD'}],
   ediel_exchange_logs:[{id:OTHER,ediel_message_id:OTHER,metadata:{SYNTHETIC_HISTORY:true}}],
@@ -73,11 +76,29 @@ function fixture(){
  const consumptions:Row[]=[]
  const allowed:Record<string,string[]>={ediel_messages:['id','company_id','environment'],ediel_route_profiles:['id','company_id','communication_route_id','environment','is_enabled','is_active'],ediel_route_runtime_v:['company_id','communication_route_id','route_profile_id','environment'],ediel_certificates:['id','company_id','environment','usage','owner_ediel_id','purpose','status'],ediel_transport_profiles:['id','company_id'],company_memberships:['company_id','user_id','status','is_active','accepted_at'],user_profiles:['id','user_status'],ediel_test_run_messages:['ediel_message_id'],ediel_test_runs:['id'],ediel_outbox:['ediel_message_id','status'],ediel_message_events:[],ediel_message_payloads:[],ediel_exchange_logs:[]}
  const writes:Record<string,string[]>={ediel_messages:['transport_security_mode','route_transport_security_mode','was_smime_encrypted','expected_receiver_certificate_id','cms_expected_receiver_present','updated_by','updated_at','status','sent_at','failed_at','failure_reason','validation_report'],ediel_outbox:['status','last_error','updated_at','updated_by']}
+ // The simulated production route uses the original fixture's own transport
+ // sender. These read-only tables leave the permission and OPS-04 checks intact.
+ const actorScope={company_id:COMPANY,environment:'production',valid_from:before.toISOString().slice(0,10),valid_to:null}
+ const actorTables={
+  ediel_actor_settings:[{...actorScope,id:'settings',is_active:true,actor_role:'supplier',ediel_id:'91100',actor_ediel_id:'91100'}],
+  tenant_ediel_profiles:[{...actorScope,id:'tenant',is_enabled:true,market:'electricity'}],
+  tenant_actor_identifiers:[{...actorScope,id:'identifier',actor_id:'legal',identifier_type:'EdielId',identifier_value:'91100'}],
+  tenant_actor_roles:[{...actorScope,id:'role',actor_id:'legal',role_code:'electricity_supplier'}],
+  tenant_counterparty_relations:[],
+ }
+ const actors=createFakeSupabase({tables:actorTables})
  function from(table:string){
+  if(Object.hasOwn(actorTables,table)){
+   const query=actors.client.from(table)
+   return {select:query.select.bind(query)}
+  }
   if(!Object.hasOwn(store,table))throw Error('UNDECLARED_TABLE:'+table)
   let verb='read',value:Row|Row[]|null=null,single=false,limit=Infinity,done:Promise<unknown>|null=null
   const filters:Array<(row:Row)=>boolean>=[],shape:unknown[]=[]
-  function column(key:string){if(!allowed[table].includes(key))throw Error('UNDECLARED_FILTER:'+table+':'+key)}
+  function column(key:string,eqValue?:unknown){
+   if(table==='ediel_outbox'&&verb==='update'&&key==='company_id'&&eqValue===COMPANY)return
+   if(!allowed[table].includes(key))throw Error('UNDECLARED_FILTER:'+table+':'+key)
+  }
   async function finish(){
    // Config/route-contract/context may read earlier. Target the actual send-path
    // profile read only after its real preflight and wire reservation completed.
@@ -98,7 +119,7 @@ function fixture(){
    if(single&&rows.length>1)throw Error('AMBIGUOUS_FIXTURE_QUERY:'+table)
    return {data:clone(single?rows[0]??null:rows),error:null}
   }
-  const q={select:(columns:string)=>{shape.push(['select',columns]);return q},eq:(key:string,val:unknown)=>{column(key);shape.push(['eq',key,val]);filters.push(row=>row[key]===val);return q},in:(key:string,vals:unknown[])=>{column(key);shape.push(['in',key,vals]);filters.push(row=>vals.includes(row[key]));return q},not:(key:string,op:string,val:unknown)=>{column(key);if(op!=='is'||val!==null)throw Error('UNDECLARED_NOT');shape.push(['not',key,op,val]);filters.push(row=>row[key]!=null);return q},order:(key:string,options:unknown)=>{if(key!==(table==='ediel_certificates'?'valid_to':'created_at'))throw Error('UNDECLARED_ORDER');shape.push(['order',key,options]);return q},limit:(n:number)=>{if(!Number.isInteger(n)||n<1||n>100)throw Error('UNDECLARED_LIMIT');limit=n;return q},update:(v:Row)=>{verb='update';value=v;return q},insert:(v:Row|Row[])=>{verb='insert';value=v;return q},or:(expression:string)=>{
+  const q={select:(columns:string)=>{shape.push(['select',columns]);return q},eq:(key:string,val:unknown)=>{column(key,val);shape.push(['eq',key,val]);filters.push(row=>row[key]===val);return q},in:(key:string,vals:unknown[])=>{column(key);shape.push(['in',key,vals]);filters.push(row=>vals.includes(row[key]));return q},not:(key:string,op:string,val:unknown)=>{column(key);if(op!=='is'||val!==null)throw Error('UNDECLARED_NOT');shape.push(['not',key,op,val]);filters.push(row=>row[key]!=null);return q},order:(key:string,options:unknown)=>{if(key!==(table==='ediel_certificates'?'valid_to':'created_at'))throw Error('UNDECLARED_ORDER');shape.push(['order',key,options]);return q},limit:(n:number)=>{if(!Number.isInteger(n)||n<1||n>100)throw Error('UNDECLARED_LIMIT');limit=n;return q},update:(v:Row)=>{verb='update';value=v;return q},insert:(v:Row|Row[])=>{verb='insert';value=v;return q},or:(expression:string)=>{
    // r4456 TR.14: the search for another certificate of the receiver, own company or platform-shared only.
    if(table!=='ediel_certificates'||expression!==`company_id.eq.${COMPANY},and(company_id.is.null,scope.eq.platform_shared)`)throw Error('UNDECLARED_OR:'+table)
    shape.push(['or',expression]);filters.push(row=>row.company_id===COMPANY||row.company_id===null&&row.scope==='platform_shared');return q
@@ -255,6 +276,12 @@ function fixture(){
  }
  function rebaseSelectedFixture(){immutable.message=clone(message)}
  function protectedUnchanged(){
+  for(const query of queries.filter(q=>q.table==='ediel_outbox')){
+   expect(query).toMatchObject({verb:'update',value:{status:'superseded',updated_by:ACTOR}})
+   expect(query.shape).toEqual([['eq','company_id',COMPANY],['eq','ediel_message_id',MESSAGE],
+    ['in','status',['draft','prepared','queued','sending']],['select','id']])
+  }
+  expect(store.ediel_outbox[2]).toEqual({id:FOREIGN,company_id:FOREIGN,ediel_message_id:FOREIGN,status:'queued'})
   expect(store.ediel_messages.slice(1)).toEqual(immutable.siblings)
   for(const key of ['id','company_id','direction','environment','communication_route_id','raw_payload','sender_ediel_id','receiver_ediel_id','receiver_email','application_reference','parsed_payload'])expect(message[key]).toEqual(immutable.message[key])
   expect(store.ediel_outbox[1]).toEqual(immutable.outbox);expect(store.ediel_message_events[0]).toEqual(immutable.events);expect(store.ediel_message_payloads[0]).toEqual(immutable.payload);expect(store.ediel_exchange_logs[0]).toEqual(immutable.exchange)
@@ -284,6 +311,9 @@ it('holds the historical unbound request with the real AV07 decision before any 
 
 it('one actual guarded send consumes the server evidence once and reads the same accepted observation; protected siblings survive',async()=>{
  const result=await send()
+ expect(f.store.ediel_outbox[0]).toMatchObject({company_id:COMPANY,ediel_message_id:MESSAGE,status:'superseded'})
+ expect(f.store.ediel_message_events).toContainEqual(expect.objectContaining({
+  payload:expect.objectContaining({phase:'direct_send_outbox_bridge',supersededOutboxIds:[MESSAGE]})}))
  expect(av07).toHaveBeenCalledTimes(3)
  expect(result).toMatchObject({status:'transport_observed',messageId:MESSAGE,productionApproved:false,reasons:[]})
  expect(f.providerCalls).toHaveLength(1);expect(result.observedAt).toBe(f.projection()!.observedAt)

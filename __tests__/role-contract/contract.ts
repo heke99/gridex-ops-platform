@@ -586,3 +586,10 @@ export const MENU_VISIBLE_DATABASE_DECIDES: Readonly<Record<string, string>> = {
   'ediel.process_journal_retention': '/retention/process-journals',
   'ediel.finance_copy_retention': '/retention/finance-copies',
 }
+
+// These links open from an existing admin page. They are outside the menu
+// covered by PAGE_GUARDS, whose exact match to the two menus is mandatory.
+export const EDIEL_DETAIL_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
+  '/admin/ediel/actors/review': row('. . . . . . . . . . . . . . . x'),
+  '/admin/ediel/certificate-trust/platform/recipients': row('. . . . . . . . . . . . . . . x'),
+}
