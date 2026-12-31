@@ -155,7 +155,15 @@ describe('stängning av portalen efter avslutat kundförhållande', () => {
     const { outcome, sendNotice, calls } = await run({ stages: [pending], failed: [{ ...failed, retry_due: true }] })
     expect(outcome.notices).toMatchObject({ undelivered: 1, resent: 1 })
     expect(sendNotice.mock.calls[0][0].idempotencyKey).toMatch(/:after:log-1$/)
+    expect(sendNotice.mock.calls[0][0]).toMatchObject({ replacesCommunicationLogId: 'log-1' })
     expect(calls.find(([name]) => name === 'gridex_replace_failed_portal_access_closure_notice_v1')?.[1]).toMatchObject({ p_failed_communication_log_id: 'log-1', p_communication_log_id: 'log-ny' })
+    expect(io.tasks).toEqual([])
+  })
+  it('PROD-96: ett redan köat nytt mejl kopplas utan att skickas igen', async () => {
+    const { outcome, sendNotice, calls } = await run({ stages: [pending], failed: [{ ...failed, attempts: 3, pending_communication_log_id: 'log-köad' }] })
+    expect(outcome).toMatchObject({ ok: true, notices: { undelivered: 1, resent: 1 } })
+    expect(sendNotice).not.toHaveBeenCalled()
+    expect(calls.find(([name]) => name === 'gridex_replace_failed_portal_access_closure_notice_v1')?.[1]).toMatchObject({ p_failed_communication_log_id: 'log-1', p_communication_log_id: 'log-köad' })
     expect(io.tasks).toEqual([])
   })
   it('PROD-96 motprov: en provkörning skickar inget och skapar ingen uppgift', async () => {

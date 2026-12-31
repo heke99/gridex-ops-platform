@@ -65,6 +65,8 @@ export type SendClosureNotice = (input: {
   customerId: string
   accessClosureDate: string
   idempotencyKey: string
+  /** Det misslyckade mejlet som det nya ersätter. Sparas i loggen så att ett avbrott kan återupptas. */
+  replacesCommunicationLogId?: string
 }) => Promise<{ ok: true; communicationLogId: string } | { ok: false; errorCode: string }>
 
 export type CompanyPortalRetentionOutcome = {
@@ -82,7 +84,7 @@ function errorCodeOf(error: unknown, fallback: string): string {
   return (match?.[0] ?? fallback).slice(0, 80)
 }
 
-type FailedNotice = { customer_id: string; communication_log_id: string; grace_anchor_at: string; retry_due: boolean; attempts: number }
+type FailedNotice = { customer_id: string; communication_log_id: string; grace_anchor_at: string; retry_due: boolean; attempts: number; pending_communication_log_id?: string | null }
 
 const STATUS_PAGE_SIZE = 1000
 
@@ -189,10 +191,13 @@ export async function runPortalRetentionForCompanies(input: {
         undelivered = list.length
         for (const notice of input.dryRun ? [] : list) {
           try {
-            if (notice.retry_due) {
-              const sent = await input.sendNotice({
+            if (notice.pending_communication_log_id || notice.retry_due) {
+              const sent = notice.pending_communication_log_id
+                ? { ok: true as const, communicationLogId: notice.pending_communication_log_id }
+                : await input.sendNotice({
                 companyId, customerId: notice.customer_id, accessClosureDate: accessClosureDate(now()),
                 idempotencyKey: `portal-access-closure-notice:${notice.customer_id}:${notice.grace_anchor_at}:after:${notice.communication_log_id}`,
+                replacesCommunicationLogId: notice.communication_log_id,
               })
               if (sent.ok) {
                 const replaced = await input.rpc('gridex_replace_failed_portal_access_closure_notice_v1', {

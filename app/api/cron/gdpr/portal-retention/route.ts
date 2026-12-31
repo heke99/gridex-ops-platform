@@ -35,7 +35,7 @@ type CustomerLookup = {
 }
 
 // Aviseringsmejl via befintlig tenant-mejlkedja (mall, avsändarprofil, outbox).
-const sendNotice: SendClosureNotice = async ({ companyId, customerId, accessClosureDate, idempotencyKey }) => {
+const sendNotice: SendClosureNotice = async ({ companyId, customerId, accessClosureDate, idempotencyKey, replacesCommunicationLogId }) => {
   const db = tenantDb(companyId)
   const [{ data: customer, error: customerError }, { data: company, error: companyError }] = await Promise.all([
     (db.from('customers').select('id,email,first_name,full_name,name,customer_number') as CustomerLookup).eq('id', customerId).maybeSingle(),
@@ -61,7 +61,8 @@ const sendNotice: SendClosureNotice = async ({ companyId, customerId, accessClos
       support_email: String(company.support_email ?? ''),
       portal_url: customerPortalUrlOf(company),
     },
-    metadata: { source: 'portal_retention_cron', customer_number: customer.customer_number ?? null },
+    metadata: { source: 'portal_retention_cron', customer_number: customer.customer_number ?? null,
+      ...(replacesCommunicationLogId ? { replaces_communication_log_id: replacesCommunicationLogId } : {}) },
   })
   const logId = result.log && typeof result.log === 'object' ? (result.log as { id?: unknown }).id : null
   if (!result.ok || typeof logId !== 'string') return { ok: false, errorCode: 'portal_retention_notice_queue_failed' }

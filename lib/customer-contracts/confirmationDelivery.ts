@@ -1,5 +1,6 @@
 import "server-only";
 import { supabaseService } from "@/lib/supabase/service";
+import { tenantSelect } from "@/lib/supabase/tenantQuery";
 import type { OnlineSignatureReceipt } from "./onlineSigning";
 
 // Durable signed-contract confirmation continuation (OPS API review F27).
@@ -126,17 +127,18 @@ const UNDELIVERED = new Set(["failed", "dead_letter", "cancelled", "bounced", "c
 
 // PROD-104: "queued" säger bara att mejlet lades i kön. Köposten och loggen visar hur det gick.
 async function readQueuedConfirmationOutcome(input: { companyId: string; signatureRequestId: string }): Promise<ContractConfirmationState | null> {
-  const log = await supabaseService.from("communication_logs").select("id,status")
-    .eq("company_id", input.companyId).eq("event_key", "contract.confirmation_sent")
+  const log = await tenantSelect(input.companyId, "communication_logs", "id,status")
+    .eq("event_key", "contract.confirmation_sent")
     .eq("metadata->>signature_request_id", input.signatureRequestId)
     .order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (log.error) throw log.error;
-  if (!log.data) return "queued";
-  const mail = await supabaseService.from("tenant_email_outbox").select("status")
-    .eq("company_id", input.companyId).eq("communication_log_id", String(log.data.id))
+  const entry = log.data as { id?: string; status?: string } | null;
+  if (!entry) return "queued";
+  const mail = await tenantSelect(input.companyId, "tenant_email_outbox", "status")
+    .eq("communication_log_id", String(entry.id))
     .order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (mail.error) throw mail.error;
-  const outcomes = [String(log.data.status ?? ""), String(mail.data?.status ?? "")];
+  const outcomes = [String(entry.status ?? ""), String((mail.data as { status?: string } | null)?.status ?? "")];
   if (outcomes.some((status) => UNDELIVERED.has(status))) return "failed";
   // Osäker leverans är varken köad eller misslyckad: sidan säger att status saknas just nu.
   return outcomes.includes("delivery_uncertain") ? null : "queued";

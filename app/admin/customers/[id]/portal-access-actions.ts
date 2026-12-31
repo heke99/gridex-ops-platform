@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
-import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { assertUserCanOperateCompany } from '@/lib/tenant/scope'
 import { isUuid } from '@/lib/validation/uuid'
@@ -32,7 +32,8 @@ export async function reopenPortalAccessAction(_previous: CustomerActionState, f
     if (readError) throw readError
     if (!data) throw new CustomerActionError('closure_not_found', FAILURES.portal_retention_closure_not_found)
 
-    const { error } = await supabaseService.rpc('gridex_reopen_portal_access_v1', {
+    // Skrivrätten (getActorUserId), bolaget och kunden är prövade ovan. Funktionen tar bolagets id och prövar medlemskapet igen.
+    const { error } = await tenantDb(companyId).unscoped().rpc('gridex_reopen_portal_access_v1', {
       p_company_id: companyId, p_actor_user_id: actorUserId, p_closure_id: closureId, p_reason: reason,
     })
     if (error) {
