@@ -186,6 +186,8 @@ it('PROD-251: en rotation som inte kunde sparas syns i svaret och i driftloggen'
   const log=vi.spyOn(console,'error').mockImplementation(()=>{})
   io.failArchive=true
   expect((await recoverPendingOnlineSignaturePoas()).results[0]).not.toHaveProperty('rotationFailed')
+  // Nästa försök väntar. Provet gäller raden när tiden har gått.
+  delete (poa().metadata as Row).online_signature_archive_next_attempt_at
   io.failUpdate=true
   expect((await recoverPendingOnlineSignaturePoas()).results[0]).toMatchObject({state:'pending',rotationFailed:true})
   expect(log).toHaveBeenCalledWith('[online signature] poa archive rotation failed',{powerOfAttorneyId:'poa-a'})
