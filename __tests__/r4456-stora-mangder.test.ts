@@ -67,6 +67,36 @@ describe('F03: många mätpunkter och luckor', () => {
     expect(answers.size).toBe(1)
   })
 
+  // En mätpunkt kan ha många avtal bakåt i tiden. Det gällande ligger här sist i en grupp med fler än 1 000.
+  const manyContracts = (failOnPage: number | null) => {
+    const points = Array.from({ length: 100 }, (_, i) => `p${String(i).padStart(3, '0')}`)
+    const rows = points.flatMap((id, i) => Array.from({ length: 12 }, (_, nr) => ({
+      id: `a${String(nr).padStart(2, '0')}-${id}`, customer_id: 'k', metering_point_id: id, contract_type: nr === 11 && i === 99 ? 'variable_quarter' : 'fixed', price_snapshot: null, status: 'active',
+      starts_at: `${2015 + nr}-01-01`, ends_at: null, created_at: `${2015 + nr}-01-01`,
+    }))).sort((a, b) => a.id.localeCompare(b.id))
+    let pages = 0
+    io.handle.mockImplementation((query: Query) => {
+      if (query.table === 'metering_points') return { data: points.map(id => ({ id, reading_frequency: null })), error: null }
+      pages += 1
+      if (pages === failOnPage) return { data: null, error: { message: 'sida två saknas' } }
+      const [first, last] = query.range ?? [0, 999]
+      return { data: rows.slice(first, Math.min(last + 1, first + 1000)), error: null }
+    })
+    return { load: () => loadMeteringResolutionRequirements({ companyId: 'bolag', meteringPointIds: points, onDate: '2026-06-01' }), pages: () => pages }
+  }
+  it('läser alla sidor när en enda grupp har fler än 1 000 avtal', async () => {
+    const { load, pages } = manyContracts(null)
+    const found = await load()
+    expect([found.size, pages()]).toEqual([100, 2])
+    expect(found.get('p099')).toMatchObject({ contractResolution: 'quarter_hour' })
+    expect(found.get('p098')?.contractResolution).not.toBe('quarter_hour')
+  })
+  it('fel på sida två stoppar läsningen i stället för att avtalen saknas', async () => {
+    const { load, pages } = manyContracts(2)
+    await expect(load()).rejects.toMatchObject({ message: 'sida två saknas' })
+    expect(pages()).toBe(2)
+  })
+
   const months = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}`)
   const gaps = (known: boolean, outcome: 'held' | 'linked') => {
     io.scan.mockResolvedValue({ meteringPointsScanned: 100, pointsWithGaps: Array.from({ length: 100 }, (_, i) => ({
