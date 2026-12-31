@@ -2,6 +2,7 @@ import { verifiedMeteringSmtp } from '@/lib/ediel/gridOwnerMailbox'
 import { isDeepStrictEqual } from 'node:util'
 import { certificateMessageScopeBlocker } from '@/lib/ediel/certificateScope'
 import { evaluateProductionTransportSecurity, type EdielRouteRuntimeRow } from '@/lib/ediel/config'
+import { failureText } from '@/lib/failureText'
 import { readRegistryRouteSource, requireRegistryDispatchSource } from '@/lib/actor-registry/registryMarketSource'
 import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import { resolveCanonicalActorContext } from '@/lib/ediel/core/actorRegistry'
@@ -441,11 +442,18 @@ async function evaluateNetworkRequest(
     return held('sender_mismatch', 'Kontrollera bolagets eget Ediel-id och eventuellt ombud.')
   }
 
+  const problem = () => held('registry_route_not_verified', 'Kontrollera den aktuella EL-källan, nätägaren och bolagets koppling till den.')
+  // Registret svarar med ett eget fel när vägen inte längre gäller, till exempel när nätägaren har bytt adress.
+  // Det är ett besked om just den här vägen och får inte avbryta kontrollen av alla andra.
   const source = await requireRegistryDispatchSource({
     companyId, communicationRouteId: route.id, routeProfileId: profile.id, environment: 'production',
     messageFamily: 'UTILTS', applicationReference: profile.application_reference ?? null,
+  }).catch((error: { code?: unknown; message?: unknown }) => {
+    if (error?.message === 'ediel_registry_current_el_dispatch_source_required' ||
+      (error?.code === 'P0001' && String(error.message).startsWith('ediel_registry_'))) return null
+    throw error
   })
-  const problem = () => held('registry_route_not_verified', 'Kontrollera den aktuella EL-källan, nätägaren och bolagets koppling till den.')
+  if (!source) return problem()
   if (source.routeId !== channel.platform_actor_route_id || source.routeId !== saved.platform_actor_route_id ||
     source.market !== 'EL' || !source.roles.includes('grid_owner') || source.legalEdielId !== profile.receiver_ediel_id ||
     source.actorId !== source.wire.actorId || source.wire.interchangePartyId !== profile.receiver_ediel_id ||
@@ -829,7 +837,7 @@ export async function refreshProductionRouteProfileReadiness(input?: {
       if (result.ready) ready += 1
       else blocked += 1
     } catch (err) {
-      errors.push({ routeProfileId: row.id, error: err instanceof Error ? err.message : String(err) })
+      errors.push({ routeProfileId: row.id, error: failureText(err) })
     }
   }
   return { checked, ready, blocked, errors }

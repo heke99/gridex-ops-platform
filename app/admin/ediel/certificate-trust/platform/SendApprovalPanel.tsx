@@ -2,6 +2,7 @@ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
 import { readAdminNames } from '@/lib/admin/adminNames'
 import { readSendReview, type SendReview } from '@/lib/ediel/registrySendApproval'
+import { readUnmovedGridOwnerRoutes } from '@/lib/ediel/verifiedGridOwnerRoutes'
 import SendApproval from './SendApproval'
 
 type Item=SendReview['items'][number]
@@ -15,6 +16,7 @@ const missing:Record<string,string>={
   register_changed:'Uppgifterna stämmer inte längre med den senaste registerfilen. Publicera eller granska filen igen.',
   details_missing:'Någon uppgift om nätägaren eller adressen saknas. Kontrollera nätägaren i registret.',
   registration_missing:'Certifikatet är inte kopplat ännu. Kör certifikatkontrollen ovan.',
+  certificate_address_changed:'Nätägaren har bytt adress. Certifikatet hör till den gamla adressen och måste granskas för den nya. Inget skickas till den gamla adressen.',
   certificate_missing:'Nätägaren har inget certifikat. Kör certifikatkontrollen ovan.',
   certificate_expired:'Nätägarens certifikat har gått ut. Vänta på ett nytt certifikat och kör kontrollen ovan.',
   certificate_revoked:'Nätägarens certifikat är spärrat. Kontakta nätägaren.',
@@ -22,6 +24,16 @@ const missing:Record<string,string>={
   crl_missing:'Det finns ingen aktuell spärrlista för certifikatet. Vänta på nästa hämtning.',
   issuer_lists_missing:'Spärrlistorna från båda utfärdarna är inte hämtade och kontrollerade ännu. Godkännandet öppnas när de är klara.',
   route_changed:'Adressen har ändrats sedan certifikatet kopplades. Kör certifikatkontrollen ovan igen.',
+}
+const unmovedReason:Record<string,string>={
+  new_address_missing:'Den gamla adressen gäller inte längre och registret har ingen ny. Kontrollera nätägaren i registret.',
+  new_address_ambiguous:'Registret har flera nya adresser. Kontrollera vilken som gäller.',
+  new_address_not_approved_for_sending:'Den nya adressen är inte godkänd för sändning ännu.',
+  reply_route_closed:'Vägen för kvittenser är stängd. Öppna den på bolagets sida för att bytet ska kunna göras.',
+  closed_by_hand:'Någon har stängt vägen för hand. Den öppnas inte automatiskt.',
+  old_address_stopped:'Den gamla adressen är stoppad i registret. Kontrollera nätägaren.',
+  closed_by_check:'Kontrollen stängde vägen när uppgifterna inte stämde. Öppna den på bolagets sida när allt är klart.',
+  waiting_for_check:'Väntar på nästa automatiska kontroll.',
 }
 const unknown='Uppgifterna kunde inte bekräftas. Kontrollera nätägaren i registret.'
 
@@ -38,6 +50,8 @@ export default async function SendApprovalPanel() {
   const review=await readSendReview(userId).catch(()=>undefined)
   if(review===undefined) return <p role="alert">Det gick inte att läsa vilka nätägare som är klara för sändning. Läs in sidan igen.</p>
   if(!review) return <p>Ingen registerfil är publicerad ännu. När den är publicerad visas nätägarna som är klara för sändning här.</p>
+  const unmoved=await readUnmovedGridOwnerRoutes().catch(()=>null)
+  const nameOf=new Map(review.items.map(item=>[item.receiver,item.name]))
   const of=(state:Item['state'])=>review.items.filter(item=>item.state===state)
   const ready=of('ready'), approved=of('approved'), held=of('held')
   const last=review.last
@@ -56,6 +70,12 @@ export default async function SendApprovalPanel() {
     </> : <p>Det finns inga nya vägar att godkänna just nu.</p>}
     {held.length>0 && <details><summary className="cursor-pointer font-semibold">Visa vad som saknas ({held.length})</summary><Rows items={held}/></details>}
     {approved.length>0 && <details><summary className="cursor-pointer font-semibold">Visa redan godkända ({approved.length})</summary><Rows items={approved}/></details>}
+    {unmoved===null && <p role="alert">Det gick inte att läsa vilka vägar som är stängda eller väntar på en ny adress. Läs in sidan igen.</p>}
+    {!!unmoved?.length && <details><summary className="cursor-pointer font-semibold">Visa vägar som är stängda eller väntar på en ny adress ({unmoved.length})</summary>
+      <ul className="mt-2 space-y-1">{unmoved.map((item,index)=><li key={index} className="break-words">
+        {nameOf.get(item.receiver) ?? 'Namn saknas'} · Ediel-id {item.receiver} · {family[item.family]} · {item.companies} bolag
+        <span className="block text-sm">{unmovedReason[item.reason] ?? unknown}</span>
+      </li>)}</ul></details>}
     {last && <p className="text-sm">Senaste godkännandet gjordes av {name} {date.format(new Date(last.approvedAt))} och gällde {last.count} vägar.</p>}
   </section>
 }

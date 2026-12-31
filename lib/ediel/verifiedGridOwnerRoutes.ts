@@ -181,13 +181,28 @@ export async function syncVerifiedGridOwnerRoutes(input: Input = {}) {
   // En väg till en ersatt registerrad får inte passera tyst. En väg som redan räknats ovan räknas inte två gånger.
   if (batch.unmoved?.length && (result.opened || result.prepared)) batch = await read()
   for (const item of batch.unmoved ?? []) {
-    const reason = checked.has(path(item)) ? 'check_not_passed'
-      : item.reason === 'waiting_for_check' && result.remaining > 0 ? 'next_run' : item.reason
+    const counted = checked.has(path(item))
+    const reason = item.reason !== 'waiting_for_check' ? item.reason : counted ? 'check_not_passed' : result.remaining > 0 ? 'next_run' : item.reason
     result.heldReasons[reason] = (result.heldReasons[reason] ?? 0) + 1
-    if (reason !== 'check_not_passed' && reason !== 'next_run') result.held++
+    if (!counted && reason !== 'next_run') result.held++
   }
   if (batch.unmoved?.length) console.warn('[verified-grid-owner-routes] routes not moved', result.heldReasons)
   return result
+}
+
+const unmoved = z.object({ unmoved: z.array(z.object({ company: z.uuid(), family: z.enum(['PRODAT', 'UTILTS']), receiver: z.string(), reason: z.string() })) })
+
+/** Nätägarna vars vägar ligger kvar på en adress som inte längre gäller, med skäl och antal bolag. Läser bara. */
+export async function readUnmovedGridOwnerRoutes() {
+  const { unmoved: items } = unmoved.parse(await rpc('ediel_verified_grid_owner_routes_v1', {
+    p_company_id: null, p_actor_user_id: null, p_capability_fingerprint: currentEdielCapabilityFingerprint(), p_limit: 1,
+  }))
+  const groups = new Map<string, { receiver: string; family: 'PRODAT' | 'UTILTS'; reason: string; companies: Set<string> }>()
+  for (const { company, family, receiver, reason } of items) {
+    const key = [receiver, family, reason].join('|'), group = groups.get(key) ?? { receiver, family, reason, companies: new Set<string>() }
+    groups.set(key, { ...group, companies: group.companies.add(company) })
+  }
+  return [...groups.values()].map(({ companies, ...group }) => ({ ...group, companies: companies.size }))
 }
 
 // Ett överhoppat anrop kan ge ok: true vid en äldre schemaversion.

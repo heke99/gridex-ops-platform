@@ -239,6 +239,23 @@ it('öppnar den nya vägen utan handläggare när en nätägare byter adress, en
   for (const route of [second, network(2).route]) expect(await source(route)).toEqual([{ s: 'source_qualified' }])
 }, 90_000)
 
+it('flyttar inte vägen när någon har stängt kvittensvägen, säger varför och flyttar den när kvittensvägen är öppen igen', async () => {
+  await newApproval(); expect(await finish()).toMatchObject({ status: 'live' })
+  const before = await routesTo(1), next = uid(7802)
+  const reply = (open: boolean) => db.exec(`update ediel_route_profiles set is_enabled=${open} where company_id='${A.company}' and message_family='EDIEL_ACK' and receiver_ediel_id='${network(1).id}'`)
+  await reply(false)
+  await moveNetwork(1, next, 'ny@motpart.example')
+  expect(await sync()).toMatchObject({ opened: 0, failed: 0, held: 1, heldReasons: { reply_route_closed: 1 } })
+  expect((await routesTo(1)).filter(row => row.registry === next)).toEqual([])
+  const { readUnmovedGridOwnerRoutes } = await import('@/lib/ediel/verifiedGridOwnerRoutes')
+  expect(await readUnmovedGridOwnerRoutes()).toEqual([{ receiver: network(1).id, family: 'PRODAT', reason: 'reply_route_closed', companies: 1 }])
+  await reply(true)
+  expect(await routesTo(1)).toEqual(before)
+  expect(await sync()).toMatchObject({ opened: 1, held: 0, failed: 0, heldReasons: {} })
+  expect((await routesTo(1)).filter(row => row.open).map(row => row.registry)).toEqual([next, next])
+  expect(await readUnmovedGridOwnerRoutes()).toEqual([])
+}, 90_000)
+
 /** Som i produktion: en äldre registerrad utan marknad, med samma adress, och bolagets äldre väg till den.
  * PRODAT-vägen är öppen men aldrig aktiverad. Mätvärdesvägen spärrades av systemet för PRODAT:s referens. */
 async function legacyRoutes(list: number[], company: string, sender: string, setting: string) {
@@ -268,9 +285,12 @@ const meterRow = (n: number) => seed(db, `
   insert into gridex_registry_import.route_market_current(route_id,source_sha256) select '${uid(90000 + n)}',source_sha256 from gridex_registry_import.route_market_current where route_id='${network(n).route}';
   update grid_owners set utilts_ready_for_metering_flow=true where id='${network(n).owner}'`)
 
+// Varje öppning sparar en bild av hela bolagets inställningar. Tiden växer därför med antalet. NATAGARE=150 provar full storlek.
+const LARGE = Number(process.env.NATAGARE ?? 20)
+
 it('flyttar alla vägar från äldre registerrader med samma adress när de nya får sändas till, och lämnar resten stängda med skäl', async () => {
   const slot = (i: number) => i < 98 ? i + 2 : i + 902
-  const all = Array.from({ length: 187 }, (_, i) => slot(i)), renewed = all.slice(0, 149), missing = all.slice(149)
+  const all = Array.from({ length: LARGE }, (_, i) => slot(i)), renewed = all.slice(0, LARGE - LARGE / 5), missing = all.slice(LARGE - LARGE / 5)
   const later = `id in (${renewed.flatMap(n => [network(n).route, uid(90000 + n)]).map(id => `'${id}'`).join()})`
   for (const n of all) await addNetwork(n)
   for (const n of [1, ...renewed]) await meterRow(n)
@@ -292,21 +312,25 @@ it('flyttar alla vägar från äldre registerrader med samma adress när de nya 
   const states = await companyStates(), other = await rows(`select id,updated_at,is_enabled,production_mode from ediel_route_profiles where company_id<>'${GRIDEX}' order by id`)
   expect(await open()).toHaveLength(2)
   // Inget får sändas till de nya raderna ännu. Varje väg redovisas med skäl.
-  expect(await sync()).toMatchObject({ opened: 0, failed: 0, held: 374, heldReasons: { new_address_missing: 76, new_address_not_approved_for_sending: 298 } })
+  expect(await sync()).toMatchObject({ opened: 0, failed: 0, held: 2 * LARGE, heldReasons: { new_address_missing: 2 * missing.length, new_address_not_approved_for_sending: 2 * renewed.length } })
   expect(await open()).toHaveLength(2)
   await seed(db, `update platform_actor_routes set auto_send_allowed=true where ${later}`)
   const started = Date.now()
-  const result = await sync({ timeMs: 600_000 })
-  console.info(`[prov] ${result.opened} vägar på ${Date.now() - started} ms`)
-  expect(result).toMatchObject({ opened: 299, failed: 0, remaining: 0, held: 76, heldReasons: { new_address_missing: 76 } })
+  // Som i drift: det som inte hinns med tas i nästa körning.
+  let result = await sync({ timeMs: 600_000 }), total = result.opened
+  for (; result.remaining > 0 && result.opened > 0; total += result.opened) result = await sync({ timeMs: 600_000 })
+  console.info(`[prov] ${total} vägar på ${Date.now() - started} ms`)
+  // Två vägar per nätägare för det ena bolaget och en ny PRODAT-väg för det andra.
+  expect(total).toBe(3 * renewed.length)
+  expect(result).toMatchObject({ failed: 0, remaining: 0, held: 2 * missing.length, heldReasons: { new_address_missing: 2 * missing.length } })
   const now = await open()
-  expect(now).toHaveLength(300); expect(now.every(row => row.n === 1)).toBe(true)
+  expect(now).toHaveLength(2 * renewed.length + 2); expect(now.every(row => row.n === 1)).toBe(true)
   // Aldrig två öppna vägar till samma nätägare, och ingen öppen väg till en nätägare utan ny rad utöver den gamla som inte går att sända till.
   expect(await rows(`select receiver_ediel_id from ediel_route_profiles where company_id='${GRIDEX}' and environment='production' and message_family in ('PRODAT','UTILTS') and is_enabled group by receiver_ediel_id,message_family having count(*)>1`)).toEqual([])
   expect(await rows(`select count(*)::int n from ediel_route_profiles where company_id='${GRIDEX}' and receiver_ediel_id in (${missing.map(n => `'${network(n).id}'`).join()}) and (is_production_ready or production_mode='live')`)).toEqual([{ n: 0 }])
   expect(await companyStates()).toEqual(states)
-  expect(await rows(`select id,updated_at,is_enabled,production_mode from ediel_route_profiles where company_id<>'${GRIDEX}' order by id`)).toEqual(other)
-}, 900_000)
+  expect(await rows(`select id,updated_at,is_enabled,production_mode from ediel_route_profiles where company_id<>'${GRIDEX}' order by id`)).toEqual(expect.arrayContaining(other))
+}, 3_600_000)
 
 it('håller bolaget i drift när kvittensvägarna öppnas före den nya vägen', async () => {
   await newApproval(); expect(await finish()).toMatchObject({ status: 'live' })

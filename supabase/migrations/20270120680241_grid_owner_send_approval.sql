@@ -59,7 +59,7 @@ BEGIN
    SELECT e->>'edielId' AS receiver,e->>'family' AS family,e->>'status'='candidate' AS usable
    FROM jsonb_array_elements(plan.publication->'routes') e WHERE e->>'family' IN ('PRODAT','UTILTS')
   ), found AS MATERIALIZED (
-   SELECT d.*,r.id AS route_id,r.actor_id,count(r.id) OVER (PARTITION BY d.receiver,d.family) AS n,
+   SELECT d.*,r.communication_address AS address,r.id AS route_id,r.actor_id,count(r.id) OVER (PARTITION BY d.receiver,d.family) AS n,
     (r.is_verified AND r.status='active') IS TRUE AS verified,
     CASE WHEN r.id IS NOT NULL THEN gridex_certificate_trust.ca_route_digest_v1(d.receiver,r) END AS route_sha256,
     CASE WHEN r.is_verified AND r.status='active' THEN gridex_registry_import.nightly_auto_hold_v1(r.id) END AS hold,
@@ -78,7 +78,11 @@ BEGIN
     CASE WHEN NOT f.usable THEN 'register_entry_unclear' WHEN f.route_id IS NULL THEN 'address_not_published'
      WHEN f.n>1 THEN 'address_ambiguous' WHEN NOT f.verified OR v.match_status IS DISTINCT FROM 'verified' THEN 'owner_not_verified'
      WHEN f.hold IS NOT NULL OR v.gas THEN 'register_changed'
-     WHEN f.family='PRODAT' AND f.evidence->>'status' IS DISTINCT FROM 'ready' THEN coalesce(f.evidence->>'reason','registration_missing')
+     WHEN f.family='PRODAT' AND f.evidence->>'status' IS DISTINCT FROM 'ready' THEN coalesce(nullif(f.evidence->>'reason','registration_missing'),
+      -- Ett registrerat certifikat gäller den adress det hämtades för. Efter ett adressbyte måste det granskas.
+      CASE WHEN EXISTS(SELECT FROM gridex_certificate_trust.existing_leaves_v1(f.receiver) c
+        WHERE lower(btrim(c.metadata->>'lookupMail')) NOT IN (lower(btrim(f.address)),f.receiver||'@ediel.se')) THEN 'certificate_address_changed'
+       ELSE 'registration_missing' END)
      WHEN f.family='PRODAT' AND (f.evidence->>'digest' ~ '^[0-9a-f]{64}$') IS NOT TRUE THEN 'registration_missing'
      WHEN v.readiness_status IS DISTINCT FROM 'ready_for_auto_send' THEN 'details_missing' END AS reason
    FROM found f LEFT JOIN ready v ON v.route_id=f.route_id LEFT JOIN public.platform_market_actors a ON a.id=f.actor_id

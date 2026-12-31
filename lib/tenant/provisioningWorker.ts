@@ -1,3 +1,4 @@
+import { failureText } from '@/lib/failureText'
 import { deliverCompanyInvitationIntent } from '@/lib/auth/companyInvitationFlow'
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -47,13 +48,6 @@ type ReadinessEvaluator = (
   companyId: string,
   options: { checkedBy: null; persist: true },
 ) => Promise<{ status: string; configurationSnapshot: { id: string } }>
-
-/** Databasens fel är inte alltid ett Error. Detaljerna kan innehålla uppgifter ur raden och sparas därför inte. */
-function failureText(error: unknown): string {
-  const { message, code } = (error && typeof error === 'object' ? error : { message: error }) as { message?: unknown; code?: unknown }
-  const parts = [message, code].filter((part): part is string => typeof part === 'string' && part.trim() !== '')
-  return error instanceof Error && error.message ? error.message : parts.join(' · ') || 'Okänt fel'
-}
 
 async function processEdielReadinessRevalidation(
   job: ClaimedProvisioningJob,
