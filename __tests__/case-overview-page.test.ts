@@ -48,7 +48,7 @@ const row = (more: Row = {}): Row => ({
   type: 'matvarden', tab: 'atgard', kind: 'meter_values', party: 'grid_owner', title: null, status: 'failed', grid_owner_id: B,
   updated_at: '2026-12-02T10:00:00Z', due_at: null, resolved_at: null, resolved_by: null, last_editor: null, recorded: false, message: null, extra: null, ...more,
 })
-const answer = (rows: Row[], counts: Row = {}) => ({ data: { rows, counts: { atgard: 0, pagar: 0, vantar: 0, arkiv: 0, ...counts }, gridOwners: [B] }, error: null })
+const answer = (rows: Row[], counts: Row = {}) => ({ data: { rows, counts: { atgard: 0, pagar: 0, vantar: 0, arkiv: 0, ...counts }, gridOwners: [B], companyId: A }, error: null })
 const page = async (query: Record<string, string> = {}) => renderToStaticMarkup(await CasesPage({ searchParams: Promise.resolve(query) }))
 const asked = (call = 0) => io.rpc.mock.calls[call][1]
 const signIn = (role: string, company: string | null = A) => {
@@ -173,7 +173,7 @@ describe('ärendekällor', () => {
   const source: CaseSourceRow = { id: 'mejl-1', type: 'matvarden', customerId: CUSTOMER, companyId: A, gridOwnerId: null, title: 'Mejl till nätägaren', tab: 'vantar',
     status: 'Väntar på svar', step: 'Nätägaren ska svara på mejlet.', who: 'Nätägaren', reason: 'E73 nekad', createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-02T00:00:00Z', resolvedAt: null, href: '/admin/messages' }
   const register = async (read: () => Promise<CaseSourceRow[]>, work: () => Promise<void>) => {
-    CASE_SOURCES.push({ key: 'prov', allowed: () => true, read })
+    CASE_SOURCES.push({ key: 'prov', label: 'provkällan', allowed: () => true, read })
     try { await work() } finally { CASE_SOURCES.pop() }
   }
   it('en registrerad källa räknas och visas som övriga ärenden, men bara för rätt bolag', async () => {
@@ -185,11 +185,21 @@ describe('ärendekällor', () => {
       expect(html).not.toContain('E73')
     })
   })
+  it('begäran av mätvärden via mejl visas en gång, med vad som ska göras och vem som löste', async () => {
+    io.tables.metering_request_cases = [{ id: ID, company_id: A, customer_id: CUSTOMER, customer_site_id: null, grid_owner_id: B, data_request_id: 'req', information_request_id: 'info',
+      status: 'behover_atgard', step: 'nekat', reason_text: 'E73 nekad', action_text: 'Rätta anläggningen och begär igen.', created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-02T00:00:00Z', resolved_at: null, resolved_by: USER },
+      { id: 'annan', company_id: B, customer_id: CUSTOMER, status: 'pagar', step: 'begart' }]
+    io.rpc.mockImplementation(async (_name, args) => answer(args.p_extra.map((extra: Row) => row({ source: extra.source, id: extra.id, title: extra.title, status: extra.status, extra })), { atgard: 1 }))
+    const html = await page()
+    expect(asked().p_extra).toMatchObject([{ id: ID, companyId: A, resolvedBy: USER, replaces: ['grid_owner_data_requests:req', 'grid_owner_information_requests:info'] }])
+    for (const text of ['Begäran av mätvärden', 'Nekat', 'Rätta anläggningen och begär igen.', `?tab=billing-metering#arende-${ID}`]) expect(html).toContain(text)
+    expect(html).not.toContain('E73')
+  })
   it('säger att listan är ofullständig när en källa inte går att läsa', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     await register(async () => { throw new Error('nere') }, async () => {
       const html = await page()
-      expect(html).toContain('Listan är ofullständig')
+      expect(html).toContain('Det här kunde inte läsas: provkällan.')
       expect(html).toContain('Begäran av mätvärden')
     })
   })
@@ -198,8 +208,32 @@ describe('ärendekällor', () => {
     io.tables.customer_info_requests = ['a', 'b', 'c'].map(id => ({ id, company_id: A, customer_id: CUSTOMER, grid_owner_id: null, status: 'waiting_for_z02', ediel_message_id: `m-${id}`, created_at: 'x', updated_at: 'x' }))
     io.decisions.mockImplementation(async ({ environment }) => new Map(environment === 'production' ? [['m-a', { cause: 'business_response_pending', responsibility: 'counterparty', blockers: [], summary: '' }]] : []))
     await page()
-    expect(asked().p_extra.map((extra: Row) => [extra.replaces, extra.tab])).toEqual([['customer_info_requests:b', 'atgard'], ['customer_info_requests:c', 'atgard']])
+    expect(asked().p_extra.map((extra: Row) => [extra.replaces, extra.tab])).toEqual([[['customer_info_requests:b'], 'atgard'], [['customer_info_requests:c'], 'atgard']])
     expect(io.decisions).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('fel och bolagsärenden', () => {
+  it('visar övriga ärenden och namnger tabellen som inte går att läsa', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    io.rpc.mockImplementation(async (_name, args) => args.p_sources.includes('customer_info_requests') ? { data: null, error: { message: 'nere' } } : answer([row()], { atgard: 1 }))
+    const html = await page()
+    expect(html).toContain('Det här kunde inte läsas: uppgiftsbegäran.')
+    expect(html).toContain('Begäran av mätvärden')
+    expect(io.rpc.mock.calls.at(-1)![1].p_sources).toEqual(expect.arrayContaining(['customer_operation_tasks', 'customer_cases']))
+  })
+  it('säger att inget kunde läsas när alla källor är nere, i stället för en tom lista', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    io.rpc.mockResolvedValue({ data: null, error: { message: 'nere' } })
+    const html = await page()
+    expect(html).toContain('Ärendena kunde inte läsas')
+    expect(html).not.toContain('Inga ärenden här')
+  })
+  it.each(['ediel_outbox_unsent', 'brp_daily_review'])('visar bolagets ärende utan kund: %s', async kind => {
+    io.rpc.mockResolvedValue(answer([row({ source: 'customer_operation_tasks', kind, status: 'open', type: 'ovrigt', customer_id: null, customer_name: null, customer_number: null, grid_owner_id: null })], { atgard: 1 }))
+    const html = await page()
+    for (const text of ['Gäller bolaget, ingen kund', `/admin/operations/tasks?taskId=${ID}`]) expect(html).toContain(text)
+    expect(html).not.toContain(kind)
   })
 })
 

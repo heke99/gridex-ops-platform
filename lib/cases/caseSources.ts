@@ -1,6 +1,7 @@
 import 'server-only'
 import { getAdminPageRequirement, hasPermissionRequirement, type AdminPageKey } from '@/lib/admin/accessModel'
 import { processDecisionCases, supplyEndCases } from './builtInCaseSources'
+import { meteringMailCases } from './meteringMailCases'
 import type { CaseActor, CaseTab, CaseType } from './caseTypes'
 
 /** Vems ärenden som läses. companyId är null bara för superadmin som läser alla bolag. */
@@ -36,12 +37,14 @@ export type CaseSourceRow = {
   resolvedAt: string | null
   resolvedBy?: string | null
   href: string | null
-  /** "<tabell>:<id>" när raden visar samma ärende som en rad i arbetskön. */
-  replaces?: string
+  /** "<tabell>:<id>" för de rader i arbetskön som är samma ärende och därför inte ska visas en gång till. */
+  replaces?: string[]
 }
 
 export type CaseSource = {
   key: string
+  /** Namnet som visas när källan inte går att läsa. */
+  label: string
   /** Behörighet som krävs, utöver att sidan själv är öppen. */
   allowed: (scope: CaseSourceScope) => boolean
   read: (scope: CaseSourceScope) => Promise<CaseSourceRow[]>
@@ -56,6 +59,7 @@ const readsInfoRequests = mayOpen('customer.info_requests')
  * Ärenden och på kundkortet. Källan läser bara det bolag och den kund som scope anger.
  */
 export const CASE_SOURCES: CaseSource[] = [
-  { key: 'processbeslut', allowed: scope => readsInfoRequests(scope) && (scope.isPlatformAdmin || scope.permissions.includes('communication.read')), read: processDecisionCases },
-  { key: 'slutfaktura', allowed: mayOpen('operations.tasks'), read: supplyEndCases },
+  { key: 'processbeslut', label: 'svar på uppgiftsbegäran', allowed: scope => readsInfoRequests(scope) && (scope.isPlatformAdmin || scope.permissions.includes('communication.read')), read: processDecisionCases },
+  { key: 'slutfaktura', label: 'kontroll av slutfakturor', allowed: mayOpen('operations.tasks'), read: supplyEndCases },
+  { key: 'matvarden_mejl', label: 'mätvärden via mejl', allowed: scope => scope.isPlatformAdmin || hasPermissionRequirement([...scope.permissions], { anyOf: ['metering.read', 'metering.write'] }), read: meteringMailCases },
 ]

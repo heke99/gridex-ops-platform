@@ -57,7 +57,7 @@ export async function processDecisionCases(scope: CaseSourceScope): Promise<Case
         step: answered ? 'Granska svaret och gå vidare.' : 'Kontrollera om begäran har kommit fram och om svar saknas.',
         who: 'Handläggare', priority: state.priority ?? 'normal', reason: state.description,
         createdAt: request.created_at, updatedAt: request.updated_at, resolvedAt: null,
-        href: `/admin/customers/${request.customer_id}?tab=data-requests`, replaces: `customer_info_requests:${request.id}`,
+        href: `/admin/customers/${request.customer_id}?tab=data-requests`, replaces: [`customer_info_requests:${request.id}`],
       }]
     })
   })
@@ -83,7 +83,7 @@ export async function supplyEndCases(scope: CaseSourceScope): Promise<CaseSource
       id: task.id, type: 'faktura', companyId: task.company_id, customerId: task.customer_id, gridOwnerId: null, title: copy.title, tab: 'atgard',
       status: 'Behöver åtgärd', step: 'Kontrollera leveransen och underlaget innan slutfaktureringen fortsätter.', who: 'Handläggare', priority: 'high',
       reason: null, createdAt: task.created_at, updatedAt: task.updated_at, resolvedAt: null,
-      href: `/admin/operations/tasks?taskId=${task.id}`, replaces: `customer_operation_tasks:${task.id}`,
+      href: `/admin/operations/tasks?taskId=${task.id}`, replaces: [`customer_operation_tasks:${task.id}`],
     }]
   })
 }

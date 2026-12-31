@@ -89,7 +89,7 @@ END
 $migration$;
 
 -- p_filter: tab, type, search, gridOwnerId, from, to (svenska datum), protectedIds (kunder som bara får hittas på helt kundnummer).
--- p_extra: rader från registrerade ärendekällor i appen (lib/cases/caseSources.ts). "replaces" = "<tabell>:<id>" byter ut en rad.
+-- p_extra: rader från registrerade ärendekällor i appen (lib/cases/caseSources.ts). "replaces" är en lista med "<tabell>:<id>" som byts ut.
 CREATE FUNCTION public.gridex_case_overview_v1(
   p_company_id uuid, p_customer_id uuid, p_sources text[], p_filter jsonb, p_extra jsonb, p_limit integer, p_offset integer
 ) RETURNS jsonb
@@ -214,7 +214,7 @@ BEGIN
       x.value->>'title' AS title, x.value->>'status' AS status, coalesce(x.value->>'priority', 'normal') AS priority, x.value->>'type' AS type,
       (x.value->>'createdAt')::timestamptz AS created_at, (x.value->>'updatedAt')::timestamptz AS updated_at,
       (x.value->>'resolvedAt')::timestamptz AS resolved_at, (x.value->>'resolvedBy')::uuid AS resolved_by, (x.value->>'dueAt')::timestamptz AS due_at,
-      x.value->>'detail' AS detail, x.value AS extra, x.value->>'tab' AS tab, x.value->>'replaces' AS replaces
+      x.value->>'detail' AS detail, x.value AS extra, x.value->>'tab' AS tab, coalesce(x.value->'replaces', '[]') AS replaces
     FROM jsonb_array_elements(coalesce(p_extra, '[]')) x
     WHERE (p_company_id IS NULL OR (x.value->>'companyId')::uuid = p_company_id)
       AND (p_customer_id IS NULL OR (x.value->>'customerId')::uuid = p_customer_id)
@@ -225,7 +225,7 @@ BEGIN
       NULL::jsonb AS extra, gridex_case_overview.tab_v1(o.source, o.status) AS tab
     FROM (SELECT * FROM own UNION ALL SELECT * FROM stuck) o
     LEFT JOIN gridex_case_overview.resolutions l ON l.source = o.source AND l.source_id = o.source_id
-    WHERE NOT EXISTS (SELECT FROM added a WHERE a.replaces = o.source || ':' || o.source_id::text)
+    WHERE NOT EXISTS (SELECT FROM added a WHERE a.company_id = o.company_id AND a.replaces ? (o.source || ':' || o.source_id::text))
     UNION ALL
     SELECT a.source, a.row_key, a.company_id, a.customer_id, a.site_id, a.grid_owner_id, a.operation_id, a.kind, a.party, a.title, a.status,
       a.priority, a.type, a.created_at, a.updated_at, a.resolved_at, a.resolved_by, NULL, false, a.due_at, a.detail, a.extra, a.tab
@@ -277,7 +277,8 @@ BEGIN
       'message', CASE WHEN v_platform THEN p.detail END) ORDER BY p.position)
       FROM page p LEFT JOIN public.companies company ON company.id = p.company_id), '[]'),
     -- Bara id. Gemensamma nätägare syns inte för bolagets roll, så appen slår upp namnen för just dessa id.
-    'gridOwners', coalesce((SELECT jsonb_agg(DISTINCT b.owner_id) FROM base b WHERE b.owner_id IS NOT NULL), '[]')
+    'gridOwners', coalesce((SELECT jsonb_agg(DISTINCT b.owner_id) FROM base b WHERE b.owner_id IS NOT NULL), '[]'),
+    'companyId', (SELECT b.company_id FROM base b LIMIT 1)
   ) INTO v_result;
   RETURN v_result;
 END

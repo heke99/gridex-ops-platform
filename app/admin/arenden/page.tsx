@@ -95,7 +95,7 @@ export default async function CasesPage({ searchParams }: { searchParams?: Promi
 
         {list ? (
           <>
-            <CaseListNotice incomplete={list.incomplete} />
+            <CaseListNotice missing={list.missing} />
             <CaseItems items={list.items} showCustomer showCompany={isPlatformAdmin} empty={filtered ? 'Inga ärenden passar filtret.' : 'Inga ärenden här.'} />
             {list.pages > 1 ? (
               <nav aria-label="Sidor" className="flex items-center gap-3 text-sm text-slate-700">

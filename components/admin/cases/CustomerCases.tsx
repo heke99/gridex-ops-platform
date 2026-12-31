@@ -31,7 +31,7 @@ export default async function CustomerCases({ companyId, customerId, customerNum
   }
   return (
     <div className="space-y-6">
-      <CaseListNotice incomplete={result.data.some(list => list.incomplete)} />
+      <CaseListNotice missing={result.data.flatMap(list => list.missing)} />
       {SECTIONS.map(({ tab, title }, index) => {
         const { items, counts } = result.data[index]
         return (

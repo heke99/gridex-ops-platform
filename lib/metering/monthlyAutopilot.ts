@@ -7,6 +7,7 @@ import { evaluateMeteringCompletenessForMonth } from '@/lib/metering/validation'
 import { loadMeteringResolutionRequirements } from '@/lib/metering/contractMeteringResolution'
 import { stockholmMonthBounds } from '@/lib/time/stockholm'
 import { e73RequestAllowed } from '@/lib/metering/e73Timing'
+import { hasOpenMeteringCase } from '@/lib/metering/mailRequest/store'
 
 // WAIT: värden saknas men perioden är för nära; E73 köas tidigast fem vardagar efter perioden (G2-E73-TIDPUNKT).
 export type MeteringAutopilotDecision = 'AUTO' | 'RETRY' | 'REVIEW' | 'STOP' | 'WAIT'
@@ -152,6 +153,12 @@ export async function runMeteringMarketDataAutopilot(input: {
 
     if (missing && !e73RequestAllowed(bounds.end, input.now ?? new Date())) {
       decisions.push({ meteringPointId: point.id, customerId, decision: 'WAIT', issueCodes })
+      return
+    }
+
+    // Ett öppet ärende betyder att nätägaren har nekat eller att värdena begärs via mejl. En ny likadan begäran skulle nekas igen.
+    if (missing && await hasOpenMeteringCase(input.companyId, point.id, bounds)) {
+      decisions.push({ meteringPointId: point.id, customerId, decision: 'REVIEW', issueCodes })
       return
     }
 

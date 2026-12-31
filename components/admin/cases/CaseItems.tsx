@@ -55,10 +55,10 @@ export default function CaseItems({ items, showCustomer, showCompany, empty }: {
   )
 }
 
-export function CaseListNotice({ incomplete }: { incomplete: boolean }) {
-  return incomplete ? (
+export function CaseListNotice({ missing }: { missing: string[] }) {
+  return missing.length > 0 ? (
     <p role="status" className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-      Listan är ofullständig. En del uppgifter kunde inte läsas. Ladda om sidan om en stund.
+      Listan är ofullständig. Det här kunde inte läsas: {[...new Set(missing)].join(', ')}. Ladda om sidan om en stund.
     </p>
   ) : null
 }

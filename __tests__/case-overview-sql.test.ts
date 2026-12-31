@@ -1,6 +1,6 @@
 // Sidan Ärenden: databasens lista över pågående och lösta ärenden, prövad mot hela schemat och de riktiga radreglerna.
 import type { PGlite } from '@electric-sql/pglite'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import { isOperationActionRequired, OPERATION_ACTION_STATUSES, OPERATION_TERMINAL_STATUSES } from '@/lib/operations/actionableStatus'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
@@ -106,14 +106,18 @@ describe('flikar, antal och filter', () => {
     await db.exec(`begin; set local session_replication_role = replica;
       insert into public.customer_operation_tasks(company_id,customer_id,task_type,status,title,created_at,updated_at)
       select '${B}','${BO}','invoice_lines_mismatch','open','Rad '||n,'2026-01-01','2026-01-01'::timestamptz + n * interval '1 minute' from generate_series(1,2505) n; commit`)
+    onTestFinished(async () => { await db.exec(`delete from public.customer_operation_tasks where task_type='invoice_lines_mismatch'`) })
     const started = performance.now()
     const last = await list(OWNER_B, { company: B, type: 'faktura', limit: 50, offset: 2500 })
     expect(last.counts.atgard).toBe(2505)
     expect(last.rows.map(row => row.title)).toEqual(['Rad 5', 'Rad 4', 'Rad 3', 'Rad 2', 'Rad 1'])
     const elapsed = performance.now() - started
-    if (process.env.CASE_TIMING) console.log('ms', Math.round(elapsed))
-    expect(elapsed).toBeLessThan(5_000)
-    await db.exec(`delete from public.customer_operation_tasks where task_type='invoice_lines_mismatch'`)
+    // Tabellens befintliga radregel prövar bolaget för varje rad och står för nästan hela tiden. Listan får inte lägga till mycket.
+    const plain = performance.now()
+    await as(OWNER_B, () => db.query('select count(*) from public.customer_operation_tasks'))
+    const baseline = performance.now() - plain
+    if (process.env.CASE_TIMING) console.log('ms', Math.round(elapsed), 'varav radregeln', Math.round(baseline))
+    expect(elapsed).toBeLessThan(baseline * 2 + 1_500)
   }, 60_000)
 })
 
@@ -122,7 +126,7 @@ describe('bolagsgräns, roller och skyddade kunder', () => {
     expect((await list(OWNER_A, { company: null })).rows.every(row => row.company_id === A)).toBe(true)
     for (const ask of [{ company: B }, { company: B, customer: BO, tab: 'arkiv' }]) expect(await list(OWNER_A, ask)).toBeNull()
     for (const ask of [{ company: null, customer: BO }, { customer: BO }]) {
-      expect(await list(OWNER_A, ask)).toEqual({ counts: { atgard: 0, pagar: 0, vantar: 0, arkiv: 0 }, rows: [], gridOwners: [] })
+      expect(await list(OWNER_A, ask)).toEqual({ counts: { atgard: 0, pagar: 0, vantar: 0, arkiv: 0 }, rows: [], gridOwners: [], companyId: null })
     }
   })
   it('ger superadmin alla bolag, val av bolag och den tekniska orsaken', async () => {
@@ -149,6 +153,21 @@ describe('bolagsgräns, roller och skyddade kunder', () => {
   })
   it('visar bara kundens ärenden på kundkortet, lösta och öppna', async () => {
     expect((await list(OWNER_A, { customer: GONE })).counts).toEqual({ atgard: 1, pagar: 0, vantar: 0, arkiv: 1 })
+  })
+})
+
+describe('bolagsärenden utan kund', () => {
+  it('visas för bolaget och superadmin, men inte för ett annat bolag eller på ett kundkort', async () => {
+    for (const [id, status] of [[40, 'open'], [41, 'done']] as const) {
+      await db.query(`insert into public.customer_operation_tasks(id,company_id,task_type,status,title,metadata) values ($1,$2,'route_missing_contact',$3,'Bolagets uppgift','{"source":"routeDecisionEngine"}')`, [uid('70', id), A, status])
+    }
+    onTestFinished(async () => { await db.exec(`delete from public.customer_operation_tasks where customer_id is null`) })
+    const ids = async (user: string, ask: Ask) => (await list(user, ask)).rows.map(row => row.id)
+    expect(await ids(OWNER_A, {})).toContain(uid('70', 40))
+    expect(await ids(OWNER_A, { tab: 'arkiv' })).toContain(uid('70', 41))
+    expect(await ids(SUPER, { company: null })).toContain(uid('70', 40))
+    expect(await ids(OWNER_A, { customer: ANNA })).not.toContain(uid('70', 40))
+    expect(await ids(OWNER_B, { company: null })).not.toContain(uid('70', 40))
   })
 })
 
@@ -189,7 +208,7 @@ describe('registrerade ärendekällor', () => {
   const extra = (more: object) => ({ source: 'natagarmejl', id: 'm-1', companyId: A, customerId: ANNA, type: 'matvarden', tab: 'vantar', status: 'sent',
     title: 'Mejl till nätägaren', createdAt: '2026-12-06T08:00:00Z', updatedAt: '2026-12-06T08:00:00Z', ...more })
   it('räknar, filtrerar och ersätter raden som ärendet handlar om', async () => {
-    const answer = await list(OWNER_A, { tab: 'vantar', type: 'matvarden', extra: [extra({ replaces: `grid_owner_data_requests:${uid('71', 2)}` })] })
+    const answer = await list(OWNER_A, { tab: 'vantar', type: 'matvarden', extra: [extra({ replaces: [`grid_owner_data_requests:${uid('71', 2)}`] })] })
     expect(answer.rows.map(row => row.id)).toEqual(['m-1', uid('71', 1)])
     expect(answer.counts).toMatchObject({ atgard: 0, vantar: 2 })
   })

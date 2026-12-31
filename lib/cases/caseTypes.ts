@@ -64,6 +64,6 @@ export type CaseList = {
   page: number
   pages: number
   gridOwners: Array<{ id: string; name: string }>
-  /** Källor som inte kunde läsas. Då är listan och antalen inte kompletta. */
-  incomplete: boolean
+  /** Namnen på det som inte kunde läsas. Då är listan och antalen inte kompletta. */
+  missing: string[]
 }

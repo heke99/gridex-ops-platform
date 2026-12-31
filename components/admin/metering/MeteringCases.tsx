@@ -1,0 +1,99 @@
+import Link from 'next/link'
+import type { CaseView, CustomerMetering, SharedCase } from '@/lib/metering/mailRequest/cases'
+import { ApproveForm, DecideForm, MailCaseForm, MailRequestForm, SendingForm } from './MeteringCaseForms'
+
+const STEPS = [['begart', 'Begärt'], ['nekat', 'Nekat'], ['mejlat', 'Mejlat'], ['svar', 'Svar'], ['granska', 'Granska värden'], ['klart', 'Klart']] as const
+const SOURCES = { mejl: 'Mejl', ediel: 'Ediel', annan: 'Annan källa' }
+const PROPOSAL = { forslag: 'Väntar på granskning', kan_inte_anvandas: 'Kan inte läsas in', godkant: 'Godkänt', avvisat: 'Avvisat' }
+const tone = (status: SharedCase['status']) => status === 'löst' ? 'bg-emerald-100 text-emerald-800' : status === 'behöver åtgärd' ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-800'
+const time = (value: string) => new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Stockholm' }).format(new Date(value))
+const kwh = (value: number | string) => `${Number(value).toLocaleString('sv-SE', { maximumFractionDigits: 3 })} kWh`
+
+/** Kort lista i gemensam form. Används i kundens historik och kan användas på andra sidor. */
+export function MeteringCaseList({ cases }: { cases: SharedCase[] }) {
+  return (
+    <ul className="grid gap-2">
+      {cases.map(item => (
+        <li key={item.id} className="rounded-2xl border border-slate-200 bg-white p-4 text-sm">
+          <p className="flex flex-wrap items-center gap-2"><Link href={item.lank} className="font-semibold text-slate-950 underline">{item.typText}</Link>
+            <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${tone(item.status)}`}>{item.status}</span></p>
+          <p className="mt-1 text-slate-700">{item.natagare?.namn ?? 'Nätägare saknas'} · {item.steg}{item.orsak ? ` · ${item.orsak}` : ''}</p>
+          <p className="mt-1 text-slate-600">Skapad {time(item.skapad)}. {item.lostTid ? `Löst ${time(item.lostTid)}.` : `Ändrad ${time(item.senastAndrad)}.`}</p>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** Hela kedjan för ett ärende. Utan canHandle visas samma uppgifter men inga knappar. */
+export function MeteringCaseChain({ item, companyId, customerId, canHandle }: { item: CaseView; companyId: string; customerId: string; canHandle: boolean }) {
+  const scope = { companyId, customerId }, happened = new Set(item.historik.map(event => event.steg)), open = item.status !== 'löst'
+  return (
+    <article id={`arende-${item.id}`} className="scroll-mt-36 rounded-2xl border border-slate-200 bg-white p-5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div><h4 className="font-semibold text-slate-950">Mätvärden {item.period}</h4>
+          <p className="text-sm text-slate-600">{item.natagare?.namn ?? 'Nätägare saknas'}{item.anlaggning ? ` · Anläggning ${item.anlaggning}` : ''}</p></div>
+        <span className={`rounded-full px-3 py-1 text-xs font-semibold ${tone(item.status)}`}>{item.status}</span>
+      </div>
+      <ol className="mt-4 flex flex-wrap gap-2 text-sm">
+        {STEPS.map(([key, label]) => (
+          <li key={key} aria-current={item.stegNyckel === key ? 'step' : undefined} className={`rounded-full border px-3 py-1 ${item.stegNyckel === key ? 'border-slate-900 bg-slate-900 font-semibold text-white' : happened.has(label) ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-slate-200 text-slate-500'}`}>{label}</li>
+        ))}
+      </ol>
+      {item.orsak ? <p className="mt-3 text-sm text-slate-800">{item.orsak}</p> : null}
+      {item.atgard ? <p className="mt-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">{item.atgard}</p> : null}
+      {item.losning ? <p className="mt-2 text-sm text-slate-700">{item.losning}</p> : null}
+
+      {item.svar.map(reply => (
+        <details key={reply.id} className="mt-3 rounded-xl bg-slate-50 p-3 text-sm"><summary className="cursor-pointer font-semibold">Svar {time(reply.tid)}</summary><p className="mt-2 whitespace-pre-wrap break-words">{reply.text || 'Mejlet har ingen text.'}</p></details>
+      ))}
+      {item.forslag.map(proposal => (
+        <section key={proposal.id} className="mt-3 rounded-xl border border-slate-200 p-4 text-sm">
+          <p className="flex flex-wrap items-center gap-2"><strong>{PROPOSAL[proposal.status]}</strong><a className="underline" href={`/api/admin/metering-proposals/${proposal.id}/file`}>Hämta originalfilen {proposal.fil}</a></p>
+          {proposal.antal ? <p className="mt-1">{proposal.antal} värden, totalt {kwh(proposal.summaKwh)}.</p> : null}
+          {proposal.anmarkningar.length ? <ul className="mt-2 list-disc pl-5">{proposal.anmarkningar.map(issue => <li key={issue.text} className={issue.severity === 'stopp' ? 'text-red-700' : ''}>{issue.text}</li>)}</ul> : null}
+          {proposal.rader.length ? <details className="mt-2"><summary className="cursor-pointer">Visa värden{proposal.antal > proposal.rader.length ? ` (de första ${proposal.rader.length})` : ''}</summary>
+            <table className="mt-2 w-full text-left"><thead><tr><th scope="col">Tid</th><th scope="col">Värde</th></tr></thead><tbody>{proposal.rader.map(row => <tr key={row.period}><td>{row.period}</td><td>{kwh(row.kwh)}</td></tr>)}</tbody></table></details> : null}
+          {proposal.beslut ? <p className="mt-2">{proposal.beslut}</p> : null}
+          {canHandle && proposal.status === 'forslag' ? <><p className="mt-3">Godkända värden visas som mätvärden med källan mejl. De används inte för fakturering.</p>
+            <div className="mt-3 grid gap-4 md:grid-cols-2"><ApproveForm {...scope} caseId={item.id} proposalId={proposal.id} rowsHash={proposal.hash} /><DecideForm {...scope} caseId={item.id} proposalId={proposal.id} decision="avvisa" /></div></> : null}
+        </section>
+      ))}
+
+      <details className="mt-3 text-sm"><summary className="cursor-pointer font-semibold">Vad har hänt</summary>
+        <ol className="mt-2 grid gap-1">{item.historik.map(event => <li key={event.id}>{time(event.tid)}: {event.text}</li>)}</ol>
+        <Link className="mt-2 inline-block underline" href={`/admin/operations/grid-owner-requests/${item.begaranId}`}>Öppna begäran</Link></details>
+      {canHandle ? <div className="mt-4 grid gap-4 border-t border-slate-200 pt-4 md:grid-cols-2">
+        {open && item.kanMejla ? <MailCaseForm {...scope} caseId={item.id} /> : null}
+        <DecideForm {...scope} caseId={item.id} decision={open ? 'los' : 'oppna'} />
+      </div> : null}
+    </article>
+  )
+}
+
+/** Kundkortets del: värden med källa och period, öppna ärenden och arkivet. */
+export function MeteringCases({ metering, companyId, customerId, canHandle, canChangeSending, requests }: {
+  metering: CustomerMetering; companyId: string; customerId: string; canHandle: boolean; canChangeSending: boolean
+  requests: Array<{ id: string; status: string; request_scope: string; requested_period_start: string | null; requested_period_end: string | null }>
+}) {
+  if (!metering.available) return null
+  const scope = { companyId, customerId }, open = metering.cases.filter(item => item.status !== 'löst'), archive = metering.cases.filter(item => item.status === 'löst')
+  const known = new Set(metering.cases.map(item => item.begaranId))
+  const choices = requests.filter(request => request.request_scope === 'meter_values' && ['sent', 'failed'].includes(request.status) && !known.has(request.id))
+    .map(request => ({ id: request.id, label: `${request.requested_period_start ?? 'okänd start'} till ${request.requested_period_end ?? 'okänt slut'}` }))
+  return (
+    <section aria-labelledby="matvarden-rubrik" className="mt-6 grid gap-4">
+      <h3 id="matvarden-rubrik" className="text-lg font-semibold text-slate-950">Mätvärden och begäran</h3>
+      {metering.values.length ? (
+        <table className="w-full rounded-2xl bg-white text-left text-sm"><thead><tr><th scope="col" className="p-2">Månad</th><th scope="col" className="p-2">Källa</th><th scope="col" className="p-2">Period med värden</th><th scope="col" className="p-2">Summa</th></tr></thead>
+          <tbody>{metering.values.map(row => <tr key={`${row.meteringPointId}:${row.month}:${row.source}`} className="border-t border-slate-100"><td className="p-2">{row.month}</td><td className="p-2">{SOURCES[row.source]}</td><td className="p-2">{time(row.from)} till {time(row.to)}</td><td className="p-2">{kwh(row.kwh)}</td></tr>)}</tbody></table>
+      ) : <p className="text-sm text-slate-600">Inga mätvärden är sparade för de senaste månaderna.</p>}
+      {metering.differences.length ? <details className="text-sm"><summary className="cursor-pointer font-semibold">Värden från mejl som har ersatts av Ediel</summary>
+        <ul className="mt-2 grid gap-1">{metering.differences.map(row => <li key={row.period}>{row.period}: mejl {kwh(row.mejlKwh)}, Ediel {kwh(row.edielKwh)}, skillnad {kwh(Math.round((row.edielKwh - row.mejlKwh) * 1000) / 1000)}</li>)}</ul></details> : null}
+      {open.map(item => <MeteringCaseChain key={item.id} item={item} {...scope} canHandle={canHandle} />)}
+      {canHandle && choices.length ? <MailRequestForm {...scope} requests={choices} /> : null}
+      {archive.length ? <details><summary className="cursor-pointer text-sm font-semibold">Lösta ärenden ({archive.length})</summary><div className="mt-3 grid gap-4">{archive.map(item => <MeteringCaseChain key={item.id} item={item} {...scope} canHandle={canHandle} />)}</div></details> : null}
+      {canChangeSending ? <div className="rounded-2xl border border-slate-200 p-4 text-sm"><p>Mejl till nätägare om mätvärden är {metering.sendingEnabled ? 'på' : 'avstängt'} för bolaget.</p><div className="mt-2"><SendingForm {...scope} enabled={metering.sendingEnabled} /></div></div> : null}
+    </section>
+  )
+}

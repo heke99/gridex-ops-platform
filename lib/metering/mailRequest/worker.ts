@@ -1,0 +1,392 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { createCustomerDataTask } from '@/lib/customers/dataTasks'
+import { findGridOwnerManualContact } from '@/lib/customer-operations/manualGridOwnerSendGuards'
+import { resolveManualRecipient } from '@/lib/customer-operations/requestMissingFacilityInformationCore'
+import { resolveManualOperationsMailbox } from '@/lib/email/manualOperationsMailbox'
+import { addBusinessDays } from '@/lib/ediel/rules/calendar/sfs1930_173'
+import { e73InternSvarsfrist } from '@/lib/ediel/sla/bevakning'
+import { assertOutboundAllowed, OutboundFrozenError } from '@/lib/platform/outboundFreeze'
+import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
+import { tenantInsert, tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
+import { addCalendarDays, stockholmDateForInstant, stockholmLocalToUtc } from '@/lib/time/stockholm'
+import { buildProposal } from './fileProposal'
+import { renderMeteringValuesMail, type Resolution, type Span } from './mailText'
+import { readMeteringFile, type MailAttachment } from './readFile'
+import { classifyRejection } from './rejection'
+import { addCaseEvent, meteringMailRpc, meteringMailSendingEnabled, readCase, updateCase, type CaseRow } from './store'
+
+type Row = Record<string, unknown>
+type Candidate = { company_id: string; request_id: string; environment: string | null; answer_id: string | null; answer_family: string | null
+  answer_raw: string | null; at: string | null; sent_at: string; request: Row }
+type Coverage = { complete: boolean; edielComplete: boolean; missing: Array<[string, string]> }
+
+const record = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {}
+const text = (value: unknown): string | null => typeof value === 'string' && value.trim() ? value.trim() : null
+const CHANNEL = 'facility_information_request'
+const REMINDER_DAYS = [5, 10] as const
+const FINAL_DAYS = 15
+
+const ACTIONS: Record<string, string> = {
+  ratta_uppgift: 'Rätta uppgiften hos oss och markera ärendet som löst. Då begärs värdena igen. Inget mejl har skickats.',
+  las_nej: 'Läs nätägarens svar. Avgör sedan om våra uppgifter ska rättas eller om värdena ska begäras via mejl.',
+  foresla_mejl: 'Nätägaren har inte svarat i tid. Begär värdena via mejl.',
+  adress_saknas: 'Nätägaren har ingen kontrollerad mejladress. Fyll i och kontrollera adressen, så skickas begäran.',
+  brevlada_saknas: 'Bolaget har ingen kontrollerad brevlåda att skicka från. Lägg in den, så skickas begäran.',
+  utskick_avstangt: 'Utskick av mejl är avstängt för bolaget. Mejlet är förberett och skickas när en superadmin slår på utskick.',
+  utskick_pausat: 'Utskick är pausat för bolaget. Mejlet skickas när pausen är över.',
+  testmiljo: 'Begäran hör till testmiljön. Inget mejl skickas till nätägaren.',
+  uppgift_saknas: 'Anläggnings-id eller nätägare saknas på anläggningen. Fyll i det först.',
+  leveransfel: 'Mejlet kunde inte levereras. Kontrollera nätägarens adress och välj sedan Begär via mejl igen.',
+  oklar_leverans: 'Det går inte att se om mejlet kom fram. Kontrollera med nätägaren innan något skickas igen.',
+  granska_varden: 'Granska värdena från nätägarens mejl och godkänn eller avvisa dem.',
+  las_svar: 'Nätägaren har svarat, men svaret har inga värden som kan läsas in. Läs svaret.',
+  svar_hos_plattform: 'Ett svar har kommit men avsändaren eller filen måste först kontrolleras av plattformens personal.',
+  inget_mejlsvar: 'Nätägaren har inte svarat på mejlen. Ring nätägaren.',
+}
+const BLOCKS: Record<string, string> = {
+  skyddad_kund: 'Kunden har skyddade uppgifter. Begär värdena via er rutin för skyddade kunder. Inget mejl skickas.',
+  leverans_saknas: 'Vi har ingen pågående leverans till kunden för hela perioden. Kontrollera leveransen. Inget mejl skickas.',
+  kunden_angrat: 'Kunden har ångrat avtalet. Inget mejl skickas. Lös ärendet om inget mer ska göras.',
+  natagare_andrad: 'Nätägaren eller kunden för anläggningen har ändrats. Kontrollera uppgifterna. Inget mejl skickas.',
+  behandling_begransad: 'Kundens uppgifter får inte användas för utskick just nu. Inget mejl skickas.',
+}
+
+/** Den exakta perioden för begäran: ögonblick från månadsflödet, annars hela svenska dygn till och med slutdatum. */
+export function requestPeriod(request: Row): { start: string; end: string; resolution: Resolution } | null {
+  const payload = record(request.request_payload)
+  const resolution = (['month', 'day', 'hour', 'quarter_hour'] as const).find(value => value === payload.requested_resolution) ?? 'month'
+  const exact = [text(payload.requested_period_start), text(payload.requested_period_end)]
+  if (exact.every(value => value?.includes('T') && Number.isFinite(Date.parse(value)))) {
+    const [start, end] = exact.map(value => new Date(value!).toISOString())
+    return end > start ? { start, end, resolution } : null
+  }
+  const from = text(request.requested_period_start), to = text(request.requested_period_end)
+  if (!from || !to || !/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) return null
+  const midnight = (date: string) => { const [year, month, day] = date.split('-').map(Number); return stockholmLocalToUtc({ year, month, day }).toISOString() }
+  return { start: midnight(from), end: midnight(addCalendarDays(to, 1)), resolution }
+}
+
+async function openCase(input: { companyId: string; requestId: string; request: Row; environment: string | null; decision: CaseRow['decision']; reason: string }): Promise<CaseRow | null> {
+  const period = requestPeriod(input.request)
+  if (!period) return null
+  return meteringMailRpc<CaseRow>('gridex_metering_mail_open_case_v1', { p_company_id: input.companyId, p_data_request_id: input.requestId, p_start: period.start, p_end: period.end,
+    p_resolution: period.resolution, p_environment: input.environment === 'production' ? 'production' : 'test', p_decision: input.decision, p_reason: input.reason })
+}
+
+async function registerCandidate(candidate: Candidate, now: Date): Promise<'case' | 'waiting' | 'no_period'> {
+  const base = { companyId: candidate.company_id, requestId: candidate.request_id, request: candidate.request, environment: candidate.environment }
+  if (!candidate.answer_id) {
+    const due = e73InternSvarsfrist({ sentAt: candidate.sent_at, svarAt: null, kontrolleradAt: now.toISOString() })
+    const passed = stockholmDateForInstant(now) > addBusinessDays(stockholmDateForInstant(candidate.sent_at), 5)
+    if (due.status === 'OK' || !passed) return 'waiting'
+    const row = await openCase({ ...base, decision: 'inget_svar', reason: 'Nätägaren har inte svarat på begäran.' })
+    if (!row) return 'no_period'
+    await addCaseEvent(row, `tyst:${candidate.request_id}`, 'begart', 'Nätägaren svarade inte inom fem arbetsdagar.')
+    if (row.decision === 'inget_svar' && !row.action_code) await updateCase(row, { action_code: 'foresla_mejl', action_text: ACTIONS.foresla_mejl })
+    return 'case'
+  }
+  const rejection = classifyRejection({ family: candidate.answer_family, raw: candidate.answer_raw })
+  let row = await openCase({ ...base, decision: rejection.decision, reason: `Nätägaren nekade. ${rejection.reason}` })
+  if (!row) return 'no_period'
+  // Statusen på begäran och ärendet sparas före händelsen. Avbryts körningen görs samma steg om.
+  await meteringMailRpc('gridex_metering_mail_mark_refused_v1', { p_company_id: row.company_id, p_case_id: row.id, p_data_request_id: candidate.request_id, p_reason: `Nätägaren nekade. ${rejection.reason}` })
+  const mailed = row.mail_requested_at !== null || await hasDeliveredMail(row)
+  const coverage = row.status === 'lost' ? await readCoverage(row) : null
+  if (!mailed && !coverage?.complete) {
+    const action = rejection.decision === 'ratta_forst' ? 'ratta_uppgift' : rejection.decision === 'oklart' ? 'las_nej' : null
+    row = await updateCase(row, { data_request_id: candidate.request_id, status: action ? 'behover_atgard' : 'pagar', step: 'nekat', decision: rejection.decision,
+      reason_text: `Nätägaren nekade. ${rejection.reason}`, action_code: action, action_text: action ? ACTIONS[action] : null, resolved_at: null, resolved_by: null, resolution_note: null })
+  }
+  await addCaseEvent(row, `nej:${candidate.answer_id}`, 'nekat', `Nätägaren nekade. ${rejection.reason}`, candidate.at)
+  return 'case'
+}
+
+const readCoverage = (row: CaseRow) => meteringMailRpc<Coverage>('gridex_metering_mail_coverage_v1', { p_company_id: row.company_id, p_case_id: row.id })
+
+async function outboxRows(row: CaseRow): Promise<Row[]> {
+  if (!row.information_request_id) return []
+  const { data, error } = await tenantSelect(row.company_id, 'manual_email_outbox', 'id,status,delivery_status,sent_at,updated_at,last_error_code,idempotency_key').eq('request_id', row.information_request_id).order('created_at', { ascending: true })
+  if (error) throw error
+  return (data ?? []) as unknown as Row[]
+}
+const hasDeliveredMail = async (row: CaseRow) => (await outboxRows(row)).some(mail => ['queued', 'sending', 'sent', 'delivery_uncertain'].includes(String(mail.status)))
+
+async function stopQueuedMail(row: CaseRow): Promise<number> {
+  if (!row.information_request_id) return 0
+  const { data, error } = await tenantUpdate(row.company_id, 'manual_email_outbox', { status: 'failed', last_error_code: 'metering_case_stopped', next_attempt_at: null, updated_at: new Date().toISOString() })
+    .eq('request_id', row.information_request_id).in('status', ['queued', 'blocked_tenant_state']).select('id')
+  if (error) throw error
+  return data?.length ?? 0
+}
+
+async function closeInformationRequest(row: CaseRow, status: 'completed' | 'cancelled') {
+  if (!row.information_request_id) return
+  const now = new Date().toISOString()
+  const { error } = await tenantUpdate(row.company_id, 'grid_owner_information_requests', { status, dispatch_status: status === 'completed' ? 'completed' : 'skipped', next_follow_up_at: null, updated_at: now, ...(status === 'completed' ? { completed_at: now } : {}) })
+    .eq('id', row.information_request_id).not('status', 'in', '(completed,cancelled)')
+  if (error) throw error
+}
+
+/** Ärendet är klart eller har stoppats: inget köat mejl får ligga kvar. Tål att köras flera gånger. */
+export async function closeCaseMail(row: CaseRow, status: 'completed' | 'cancelled'): Promise<void> {
+  const stopped = await stopQueuedMail(row)
+  await closeInformationRequest(row, status)
+  if (stopped) await addCaseEvent(row, `stoppat:${randomUUID()}`, 'klart', 'Ett mejl som väntade på att skickas stoppades.')
+}
+
+const LIMIT_REASONS = new Set(['document_text_limit', 'document_unit_limit', 'document_unit_text_limit', 'document_cell_limit', 'document_numeric_precision', 'document_numeric_display_ambiguous', 'document_archive_expansion_limit', 'document_worker_timeout'])
+
+/** Svar läses från den befintliga mejlmottagningen. Filen blir ett förslag, aldrig mätvärden. */
+async function readReplies(row: CaseRow): Promise<CaseRow> {
+  if (!row.information_request_id) return row
+  const columns = 'id,company_id,received_at,attachments,extracted_payload,correlation_evidence'
+  const [matched, held, seen] = await Promise.all([
+    tenantSelect(row.company_id, 'manual_inbound_messages', columns).eq('request_id', row.information_request_id).order('received_at', { ascending: true }).limit(20),
+    tenantDb(row.company_id).unscoped().from('manual_inbound_messages').select(columns).is('company_id', null).eq('correlation_evidence->unverified_candidate->>requestId', row.information_request_id)
+      .eq('correlation_evidence->unverified_candidate->>companyId', row.company_id).order('received_at', { ascending: true }).limit(20),
+    tenantSelect(row.company_id, 'metering_request_case_events', 'source_key').eq('case_id', row.id),
+  ])
+  for (const result of [matched, held, seen]) if (result.error) throw result.error
+  const done = new Set(((seen.data ?? []) as unknown as Array<{ source_key: string }>).map(event => event.source_key))
+  let current = row
+  for (const message of [...(matched.data ?? []), ...(held.data ?? [])] as unknown as Row[]) {
+    const id = String(message.id)
+    if (done.has(`svar:${id}`)) continue
+    const own = message.company_id === row.company_id
+    if (!own && done.has(`hos_plattform:${id}`)) continue
+    const reasons = record(message.correlation_evidence).source_review_reasons
+    // Ett stort svar från rätt avsändare får läsas om filen själv namnger vår anläggning. Övriga svar granskas av plattformen.
+    const tooLarge = !own && Array.isArray(reasons) && reasons.length > 0 && reasons.every(reason => LIMIT_REASONS.has(String(reason)))
+    const credible = own ? record(message.extracted_payload).sender_credible === true : tooLarge
+    const outcome = credible ? await storeProposals(current, message, !own) : 0
+    if (!own && !outcome) {
+      current = await updateCase(current, { status: 'behover_atgard', step: 'svar', action_code: 'svar_hos_plattform', action_text: ACTIONS.svar_hos_plattform })
+      await addCaseEvent(current, `hos_plattform:${id}`, 'svar', 'Ett svar har kommit och kontrolleras av plattformens personal.', text(message.received_at))
+      continue
+    }
+    const action = outcome ? 'granska_varden' : 'las_svar'
+    current = await updateCase(current, { status: 'behover_atgard', step: outcome ? 'granska' : 'svar', action_code: action, action_text: ACTIONS[action], resolved_at: null })
+    await addCaseEvent(current, `svar:${id}`, 'svar', outcome ? 'Nätägaren svarade med värden i en fil.' : 'Nätägaren svarade på mejlet.', text(message.received_at))
+  }
+  return current
+}
+
+async function facilityIds(row: CaseRow): Promise<{ ids: string[]; gridArea: string | null }> {
+  const { data, error } = await tenantSelect(row.company_id, 'metering_points', 'metering_point_id,meter_point_id,ediel_metering_point_id,grid_area_code').eq('id', row.metering_point_id).maybeSingle()
+  if (error) throw error
+  const point = record(data)
+  return { ids: [...new Set([point.ediel_metering_point_id, point.meter_point_id, point.metering_point_id].map(text).filter((id): id is string => Boolean(id)))], gridArea: text(point.grid_area_code) }
+}
+
+/** Antal filer som gav ett förslag. Med mustName krävs att filen själv namnger anläggningen. */
+async function storeProposals(row: CaseRow, message: Row, mustName: boolean): Promise<number> {
+  const { ids } = await facilityIds(row)
+  let proposals = 0
+  for (const raw of Array.isArray(message.attachments) ? message.attachments : []) {
+    const item = record(raw)
+    if (item.sourceRole !== 'attachment' || typeof item.contentBase64 !== 'string' || typeof item.sha256 !== 'string') continue
+    const file: MailAttachment = { mimePart: typeof item.mimePart === 'number' ? item.mimePart : null, filename: text(item.filename) ?? 'bilaga', contentType: text(item.contentType) ?? '', sha256: item.sha256, contentBase64: item.contentBase64 }
+    const read = await readMeteringFile(file)
+    const proposal = read.kind === 'table' ? buildProposal({ tables: read.tables, facilityIds: ids, periodStart: row.period_start, periodEnd: row.period_end, resolution: row.resolution })
+      : { rows: [], issues: [{ severity: 'stopp' as const, text: read.reason }] }
+    if (mustName && (!proposal.rows.length || proposal.issues.some(issue => /vilken anläggning|andra anläggningar|saknar anläggnings-id/.test(issue.text)))) continue
+    const usable = proposal.rows.length > 0 && !proposal.issues.some(issue => issue.severity === 'stopp')
+    const stored = await tenantInsert(row.company_id, 'metering_mail_proposals', { company_id: row.company_id, case_id: row.id, inbound_message_id: message.id, mime_part: file.mimePart,
+      file_name: file.filename.slice(0, 200), file_sha256: file.sha256, status: usable ? 'forslag' : 'kan_inte_anvandas', value_rows: usable ? proposal.rows : [],
+      rows_hash: createHash('sha256').update(JSON.stringify(proposal.rows)).digest('hex'), issues: proposal.issues })
+    if (stored.error && stored.error.code !== '23505') throw stored.error
+    if (usable) proposals += 1
+  }
+  return proposals
+}
+
+async function wait(row: CaseRow, action: string, step?: CaseRow['step'], description = ACTIONS[action]): Promise<CaseRow> {
+  return updateCase(row, { status: 'behover_atgard', ...(step ? { step } : {}), action_code: action, action_text: description })
+}
+
+
+async function ensureInformationRequest(row: CaseRow, values: { from: string; replyTo: string; email: string; contactId: string | null }): Promise<{ row: CaseRow; caseReference: string }> {
+  const find = () => tenantSelect(row.company_id, 'grid_owner_information_requests', 'id,case_reference').eq('request_type', 'metering_values_request').eq('metadata->>metering_case_id', row.id).maybeSingle()
+  let existing = await find()
+  if (existing.error) throw existing.error
+  if (!existing.data) {
+    const id = randomUUID()
+    const created = await tenantInsert(row.company_id, 'grid_owner_information_requests', { id, company_id: row.company_id, customer_id: row.customer_id, customer_site_id: row.customer_site_id, grid_owner_id: row.grid_owner_id,
+      request_type: 'metering_values_request', channel: 'manual_email', status: 'ready_to_send_manual_email', case_reference: `GX-FIR-${id.replaceAll('-', '').toUpperCase()}`, requires_poa: false,
+      requested_fields: ['metering_values'], recipient_email: values.email, recipient_contact_channel_id: values.contactId, from_email: values.from, reply_to: values.replyTo,
+      metadata: { metering_case_id: row.id, data_request_id: row.data_request_id, channel_type: CHANNEL }, created_by: row.mail_requested_by })
+    if (created.error && created.error.code !== '23505') throw created.error
+    existing = await find()
+    if (existing.error) throw existing.error
+  }
+  const stored = record(existing.data)
+  if (!text(stored.id) || !text(stored.case_reference)) throw new Error('metering_mail_information_request_missing')
+  return { row: await updateCase(row, { information_request_id: String(stored.id) }), caseReference: String(stored.case_reference) }
+}
+
+async function dispatch(input: CaseRow, kind: 'request' | 'reminder' | 'last_reminder', key: string): Promise<CaseRow> {
+  let row = input
+  const step = kind === 'request' ? undefined : 'mejlat' as const
+  if (!row.grid_owner_id || !row.customer_site_id) return wait(row, 'uppgift_saknas', step)
+  const { ids, gridArea } = await facilityIds(row)
+  if (!ids.length) return wait(row, 'uppgift_saknas', step)
+  const contact = await findGridOwnerManualContact({ companyId: row.company_id, gridOwnerId: row.grid_owner_id, channelType: CHANNEL })
+  if (!contact) {
+    await createCustomerDataTask({ companyId: row.company_id, customerId: row.customer_id, customerSiteId: row.customer_site_id, meteringPointId: row.metering_point_id, taskType: 'grid_owner_review_required', priority: 'high',
+      description: 'Fyll i och kontrollera nätägarens mejladress. En begäran om mätvärden väntar på den.', matchDescription: true, requirePersisted: true })
+    return wait(row, 'adress_saknas', step)
+  }
+  const mailbox = await resolveManualOperationsMailbox({ companyId: row.company_id, channelType: CHANNEL })
+  if (!mailbox) return wait(row, 'brevlada_saknas', step)
+  const replyTo = mailbox.replyToEmail ?? mailbox.fromEmail
+  const prepared = await ensureInformationRequest(row, { from: mailbox.fromEmail, replyTo, email: contact.email, contactId: contact.contactChannelId })
+  row = prepared.row
+  if (!await meteringMailSendingEnabled(row.company_id)) return wait(row, 'utskick_avstangt', step)
+  const recipient = resolveManualRecipient(contact)
+  const to = recipient.selected_to_email
+  if (!to || row.environment !== 'production' && recipient.resolution_mode !== 'safe_recipient_override') return wait(row, 'testmiljo', step)
+  try { await assertOutboundAllowed({ companyId: row.company_id, channel: 'manual_email' }) } catch (error) { if (!(error instanceof OutboundFrozenError)) throw error; return wait(row, 'utskick_pausat', step) }
+  const company = await tenantDb(row.company_id).unscoped().from('companies').select('name,legal_name,org_number').eq('id', row.company_id).maybeSingle()
+  if (company.error) throw company.error
+  const mail = renderMeteringValuesMail({ kind, caseReference: prepared.caseReference, companyName: text(company.data?.legal_name) ?? text(company.data?.name) ?? 'Elleverantören', organizationNumber: text(company.data?.org_number),
+    facilityId: ids[0], gridArea, period: [row.period_start, row.period_end], resolution: row.resolution, missing: (await readCoverage(row)).missing as Span[], replyTo })
+  const now = new Date().toISOString()
+  if (kind === 'request') {
+    // Mejlkedjan flyttar ärendet till väntar på svar när mejlet har gått. Efter ett stoppat försök behövs samma utgångsläge.
+    const ready = await tenantUpdate(row.company_id, 'grid_owner_information_requests', { status: 'manual_email_queued', dispatch_status: 'queued', last_error_code: null, last_error_message: null, dispatch_error_code: null, dispatch_error_message: null,
+      recipient_email: contact.email, recipient_contact_channel_id: contact.contactChannelId, updated_at: now }).eq('id', row.information_request_id!).is('sent_at', null)
+    if (ready.error) throw ready.error
+  }
+  const queued = await tenantInsert(row.company_id, 'manual_email_outbox', { company_id: row.company_id, request_id: row.information_request_id, to_email: to, actual_recipient_email: to, from_email: mailbox.fromEmail, reply_to: replyTo,
+    subject: mail.subject, body_text: mail.bodyText, body_html: mail.bodyHtml, attachments: [], status: 'queued', provider: 'resend', idempotency_key: key, provider_idempotency_key: key, external_delivery: true, next_attempt_at: now, queued_at: now,
+    recipient_resolution: { ...recipient, contact_channel_type: CHANNEL, metering_case_id: row.id, ...(kind === 'request' ? {} : { follow_up_kind: 'reminder' }) } })
+  if (queued.error && queued.error.code !== '23505') {
+    if (queued.error.code === '23514') return wait(row, 'uppgift_saknas', step, 'Nätägaren för anläggningen är inte kontrollerad. Kontrollera nätägaren, så skickas begäran.')
+    throw queued.error
+  }
+  return updateCase(row, { status: kind === 'request' ? 'pagar' : 'vantar_pa_svar', action_code: null, action_text: null })
+}
+
+const STOPPED_BEFORE_SENDING = new Set(['metering_case_stopped', 'outbox_guard_rejected', 'grid_owner_contact_missing', 'manual_follow_up_no_longer_waiting'])
+
+/** Nästa steg för ett öppet ärende. Varje steg läser läget på nytt, så en omkörning skickar aldrig dubbelt. */
+export async function advanceCase(input: CaseRow, now = new Date()): Promise<CaseRow> {
+  let row = input
+  if (row.status === 'lost') return row
+  const block = await meteringMailRpc<string | null>('gridex_metering_mail_block_v1', { p_company_id: row.company_id, p_case_id: row.id })
+  if (block === 'varden_finns' && !row.reopened_at) {
+    const coverage = await readCoverage(row)
+    await closeCaseMail(row, 'completed')
+    const note = coverage.edielComplete ? 'Värdena kom från nätägaren på vanligt sätt.' : 'Alla värden finns.'
+    await addCaseEvent(row, `klart:${row.updated_at}`, 'klart', note)
+    return updateCase(row, { status: 'lost', step: 'klart', resolved_at: now.toISOString(), resolution_note: note, action_code: null, action_text: null })
+  }
+  if (block === 'begaran_stoppad' && !row.mail_requested_at && !row.reopened_at) {
+    await closeCaseMail(row, 'cancelled')
+    await addCaseEvent(row, `klart:${row.updated_at}`, 'klart', 'Begäran har stoppats.')
+    return updateCase(row, { status: 'lost', step: 'klart', resolved_at: now.toISOString(), resolution_note: 'Begäran har stoppats.', action_code: null, action_text: null })
+  }
+  row = await readReplies(row)
+  if (block) {
+    await stopQueuedMail(row)
+    return BLOCKS[block] && row.step !== 'granska' ? updateCase(row, { status: 'behover_atgard', action_code: block, action_text: BLOCKS[block] }) : row
+  }
+  if (row.step === 'svar' || row.step === 'granska') return row
+  if (row.reopened_at && (!row.mail_requested_at || row.mail_requested_at < row.reopened_at)) return row
+  if (row.decision !== 'mejla' && !row.mail_requested_at) {
+    // Ett hinder som har försvunnit får inte ligga kvar som uppgift.
+    const action = row.decision === 'ratta_forst' ? 'ratta_uppgift' : row.decision === 'inget_svar' ? 'foresla_mejl' : 'las_nej'
+    return updateCase(row, { status: 'behover_atgard', action_code: action, action_text: ACTIONS[action] })
+  }
+
+  const mails = await outboxRows(row)
+  const base = `metering-values:${row.id}`
+  const requests = mails.filter(mail => !String(mail.idempotency_key).includes(':paminnelse:')), reminders = mails.filter(mail => String(mail.idempotency_key).includes(':paminnelse:'))
+  const last = requests.at(-1)
+  if (!last) return dispatch(row, 'request', base)
+  if (['queued', 'sending', 'blocked_tenant_state'].includes(String(last.status))) {
+    if (last.status !== 'sending' && !await meteringMailSendingEnabled(row.company_id)) { await stopQueuedMail(row); return wait(row, 'utskick_avstangt') }
+    return last.status === 'blocked_tenant_state' ? wait(row, 'utskick_pausat') : updateCase(row, { status: 'pagar', action_code: null, action_text: null })
+  }
+  if (last.status === 'delivery_uncertain') return wait(row, 'oklar_leverans', 'mejlat')
+  const failed = last.status === 'failed' || ['bounced', 'suppressed', 'complained', 'failed'].includes(String(last.delivery_status))
+  if (failed) {
+    const retry = STOPPED_BEFORE_SENDING.has(String(last.last_error_code)) || Boolean(row.mail_requested_at && row.mail_requested_at > String(last.updated_at))
+    return retry ? dispatch(row, 'request', `${base}:${requests.length}`) : wait(row, 'leveransfel', 'mejlat')
+  }
+
+  const sentAt = text(last.sent_at)
+  if (!sentAt) return row
+  await addCaseEvent(row, `mejlat:${String(last.id)}`, 'mejlat', 'Begäran skickades till nätägaren via mejl.', sentAt)
+  for (const mail of reminders) if (mail.status === 'sent') await addCaseEvent(row, `mejlat:${String(mail.id)}`, 'mejlat', 'En påminnelse skickades till nätägaren.', text(mail.sent_at))
+  const today = stockholmDateForInstant(now), due = (days: number) => today >= addBusinessDays(stockholmDateForInstant(sentAt), days)
+  if (due(FINAL_DAYS)) {
+    if (row.action_code !== 'inget_mejlsvar') {
+      await stopQueuedMail(row)
+      await createCustomerDataTask({ companyId: row.company_id, customerId: row.customer_id, customerSiteId: row.customer_site_id, meteringPointId: row.metering_point_id, taskType: 'contact_grid_owner', priority: 'high',
+        description: 'Nätägaren har inte svarat på våra mejl om mätvärden. Ring nätägaren.', matchDescription: true, requirePersisted: true })
+      await addCaseEvent(row, `inget_mejlsvar:${String(last.id)}`, 'mejlat', 'Nätägaren har inte svarat trots påminnelser.')
+    }
+    return wait(row, 'inget_mejlsvar', 'mejlat')
+  }
+  const live = reminders.filter(mail => !(mail.status === 'failed' && STOPPED_BEFORE_SENDING.has(String(mail.last_error_code))))
+  const wanted = REMINDER_DAYS.filter(due).length
+  // En i taget: har körningen stått still skickas inte två påminnelser samma dag.
+  const newest = live.at(-1), spaced = !newest || newest.status === 'sent' && today >= addBusinessDays(stockholmDateForInstant(String(newest.sent_at)), 3)
+  if (live.length < wanted && spaced) return dispatch({ ...row, step: 'mejlat' }, live.length ? 'last_reminder' : 'reminder', `${base}:paminnelse:${reminders.length + 1}`)
+  return updateCase(row, { status: 'vantar_pa_svar', step: 'mejlat', action_code: null, action_text: null })
+}
+
+export type MeteringMailSweepResult = { found: number; cases: number; advanced: number; unreadablePeriods: number; errors: string[] }
+
+export async function runMeteringMailSweep(input: { limit?: number; now?: Date } = {}): Promise<MeteringMailSweepResult> {
+  const limit = Math.min(Math.max(input.limit ?? 25, 1), 100), now = input.now ?? new Date()
+  const result: MeteringMailSweepResult = { found: 0, cases: 0, advanced: 0, unreadablePeriods: 0, errors: [] }
+  const candidates = await meteringMailRpc<Candidate[]>('gridex_metering_mail_candidates_v1', { p_limit: limit })
+  result.found = candidates.length
+  for (const candidate of candidates) {
+    try {
+      const outcome = await registerCandidate(candidate, now)
+      if (outcome === 'case') result.cases += 1
+      if (outcome === 'no_period') result.unreadablePeriods += 1
+    } catch (error) { result.errors.push(`begäran ${candidate.request_id}: ${error instanceof Error ? error.message : 'okänt fel'}`) }
+  }
+  // Äldst kontrollerade först, så att alla bolag och ärenden får sin tur.
+  const open = await supabaseService.from('metering_request_cases' as never).select('id,company_id').neq('status' as never, 'lost' as never).order('checked_at' as never, { ascending: true, nullsFirst: true }).limit(limit * 4)
+  if (open.error) throw open.error
+  for (const { id, company_id } of (open.data ?? []) as unknown as Array<{ id: string; company_id: string }>) {
+    try {
+      const row = await readCase(company_id, id)
+      if (row) { await advanceCase(row, now); result.advanced += 1 }
+    } catch (error) { result.errors.push(`ärende ${id}: ${error instanceof Error ? error.message : 'okänt fel'}`) }
+    const checked = await tenantUpdate(company_id, 'metering_request_cases', { checked_at: new Date().toISOString() }).eq('id', id)
+    if (checked.error) result.errors.push(`ärende ${id}: ${checked.error.message}`)
+  }
+  return result
+}
+
+/** Handläggarens val "Begär via mejl", för ett ärende eller direkt för en begäran. Behörigheten har prövats av anroparen. */
+export async function requestMeteringValuesByMail(input: { companyId: string; actorUserId: string; caseId?: string; dataRequestId?: string }): Promise<{ caseId: string; message: string }> {
+  let row = input.caseId ? await readCase(input.companyId, input.caseId) : null
+  if (!row && input.dataRequestId) {
+    const found = await tenantSelect(input.companyId, 'grid_owner_data_requests', '*').eq('id', input.dataRequestId).eq('request_scope', 'meter_values').maybeSingle()
+    if (found.error) throw found.error
+    if (found.data) {
+      const request = record(found.data)
+      row = await openCase({ companyId: input.companyId, requestId: input.dataRequestId, request, environment: text(record(request.request_payload).ediel_environment), decision: 'handlaggare', reason: 'En medarbetare valde att begära värdena via mejl.' })
+      if (!row) throw new Error('Begäran saknar en tydlig period.')
+    }
+  }
+  if (!row) throw new Error('Ärendet hittades inte.')
+  if (row.status === 'lost') throw new Error('Ärendet är löst. Öppna det igen först.')
+  const mails = await outboxRows(row)
+  const active = mails.find(mail => ['queued', 'sending', 'sent', 'delivery_uncertain', 'blocked_tenant_state'].includes(String(mail.status)) && !['bounced', 'suppressed', 'complained', 'failed'].includes(String(mail.delivery_status)))
+  if (active) return { caseId: row.id, message: active.status === 'sent' ? 'Ett mejl är redan skickat för perioden. Inget nytt mejl skickas.' : 'Ett mejl för perioden väntar redan.' }
+  const at = new Date().toISOString()
+  row = await updateCase(row, { mail_requested_at: at, mail_requested_by: input.actorUserId, step: row.step === 'svar' || row.step === 'granska' || row.step === 'klart' ? 'begart' : row.step })
+  await addCaseEvent(row, `valt_mejl:${at}`, row.step, 'En medarbetare valde att begära värdena via mejl.', at, input.actorUserId)
+  row = await advanceCase(row)
+  return { caseId: row.id, message: row.action_text ?? 'Begäran är klar att skickas till nätägaren.' }
+}
+
