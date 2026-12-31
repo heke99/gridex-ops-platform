@@ -42,7 +42,7 @@ export function EstimateSettingsForm({ companyId, settings, canWrite }: { compan
           </label>
         ))}
       </fieldset>
-      {canWrite ? <button type="submit" disabled={pending} className={button}>{pending ? 'Sparar…' : (state.revision ?? settings.revision) === 0 ? 'Godkänn schablonvärdena' : 'Spara inställningar'}</button> : null}
+      {canWrite ? <button type="submit" disabled={pending} className={button}>{pending ? 'Sparar…' : 'Spara inställningar'}</button> : null}
     </form>
   )
 }

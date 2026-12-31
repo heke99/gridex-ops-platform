@@ -28,10 +28,9 @@ export default async function EstimateSection({ companyId, canWrite }: { company
                     <Link href={`/admin/customers/${task.customerId}`} className="underline">{task.customerName ?? 'Kund'}</Link> · anläggning {task.meteringPoint}{task.billingMonth ? ` · ${task.billingMonth}` : ''}
                   </p>
                   <p className="mt-1 text-amber-950">{task.description}</p>
-                  {task.type === 'annual_consumption_missing' || task.type === 'estimate_templates_unapproved' ? (
+                  {task.type === 'annual_consumption_missing' ? (
                     <AnnualConsumptionForm companyId={companyId} customerId={task.customerId} meteringPointId={task.meteringPointId} templateKwh={overview.settings.templatesApproved ? task.templateKwh : null} unconfirmedKwh={task.unconfirmedKwh ?? null} canWrite={canEnter} />
                   ) : <Link href={`/admin/customers/${task.customerId}?tab=billing-metering`} className="mt-3 inline-block font-semibold underline">Öppna kundens mätvärden</Link>}
-                  {task.type === 'estimate_templates_unapproved' ? <a href="#schabloner" className="mt-3 inline-block font-semibold underline">Gå till schablonvärdena</a> : null}
                 </article>
               ))}
             </div>
@@ -58,12 +57,11 @@ export default async function EstimateSection({ companyId, canWrite }: { company
           ) : <p className="mt-1 text-slate-600">Ingen kund faktureras på uppskattad förbrukning.</p>}
           <h3 id="schabloner" className="mt-5 font-semibold text-slate-950">Schabloner och frister</h3>
           <p className="mt-1 text-slate-600">
-            Schablonen används först när kunden saknar tidigare förbrukning och det inte finns någon årsförbrukning från nätägaren, avtalet eller kunden.
+            Värdena är plattformens godkända förval tills bolaget sparar egna. De är antaganden, inte officiella uppgifter. Schablonen används först när kunden saknar tidigare förbrukning och det inte finns någon årsförbrukning från nätägaren, avtalet eller kunden.
           </p>
           {!overview.settings.templatesApproved ? (
             <p role="status" className="mt-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950">
-              Schablonvärdena är inte godkända och används därför inte. Kunder med tidigare förbrukning eller känd årsförbrukning uppskattas ändå.
-              Värdena nedan är försiktiga antaganden, inte officiella uppgifter. Kontrollera dem, ändra vid behov och välj Godkänn schablonvärdena.
+              Det finns ingen godkänd schablon, så ingen används. Kunder med tidigare förbrukning eller känd årsförbrukning uppskattas ändå. Spara egna värden för att använda schablon.
             </p>
           ) : null}
           <div className="mt-3"><EstimateSettingsForm companyId={companyId} settings={overview.settings} canWrite={canWrite} /></div>

@@ -11,7 +11,7 @@ export type AnnualSource = 'grid_owner' | 'contract' | 'customer' | 'template'
 export type EstimateSource = 'history' | AnnualSource
 export type EstimateSettings = {
   revision: number
-  /** Schablonvärdena används först när bolaget har godkänt dem. */
+  /** Schablonvärdena används bara från plattformens godkända version eller från bolagets egna sparade värden. */
   templatesApproved: boolean
   privateAnnualKwh: number
   privateApartmentAnnualKwh: number
@@ -156,11 +156,7 @@ async function prepare(input: PrepareInput): Promise<EstimateOutcome> {
     return { kind: 'wait', message: 'estimate_limit_reached: Förbrukningen har redan uppskattats i så många månader som bolaget tillåter utan riktiga mätvärden. Kontakta nätägaren.' }
   }
   if (!estimate && basis.customerType === 'private') {
-    await estimateRpc('gridex_request_estimate_template_approval_v1', {
-      p_company_id: input.companyId, p_customer_id: input.customerId, p_metering_point_id: input.meteringPointId,
-      p_billing_month: input.billingMonth, p_actor_user_id: input.actorUserId,
-    })
-    return { kind: 'wait', message: 'estimate_templates_unapproved: Kunden saknar tidigare förbrukning och årsförbrukning, och schablonvärdena är inte godkända. Godkänn dem under Fakturainställningar → Uppskattad förbrukning.' }
+    return { kind: 'wait', review: true, message: 'estimate_templates_unapproved: Kunden saknar tidigare förbrukning och årsförbrukning, och det finns ingen godkänd schablon. Ange kundens årsförbrukning eller spara egna schablonvärden under Fakturainställningar → Uppskattad förbrukning.' }
   }
   if (!estimate) {
     await estimateRpc('gridex_request_annual_consumption_v1', {

@@ -47,7 +47,7 @@ export async function saveEstimateSettingsAction(_previous: EstimateActionState,
     const saved = await saveEstimateSettings({ ...allowed, expectedRevision,
       settings: { privateAnnualKwh, privateApartmentAnnualKwh, businessAnnualKwh, maxConsecutiveMonths, waitDays } })
     revalidatePath('/admin/billing/settings')
-    return { status: 'saved', message: expectedRevision === 0 ? 'Schablonvärdena är godkända och används nästa gång fakturorna förbereds.' : 'Inställningarna är sparade. De gäller uppskattningar som görs efteråt.', revision: saved.revision }
+    return { status: 'saved', message: 'Inställningarna är sparade. De gäller uppskattningar som görs efteråt.', revision: saved.revision }
   } catch (error) {
     const message = (error as { message?: unknown } | null)?.message
     return { status: 'error', message: message === 'estimate_settings_revision_conflict'
@@ -71,6 +71,6 @@ export async function saveAnnualConsumptionAction(_previous: EstimateActionState
     revalidatePath('/admin/billing/settings')
     return { status: 'saved', message: 'Årsförbrukningen är sparad och används nästa gång fakturorna förbereds.' }
   } catch (error) {
-    return { status: 'error', message: (error as { message?: unknown } | null)?.message === 'estimate_templates_unapproved' ? 'Godkänn schablonvärdena innan en schablon bekräftas för kunden.' : FAILED }
+    return { status: 'error', message: (error as { message?: unknown } | null)?.message === 'estimate_templates_unapproved' ? 'Det finns ingen godkänd schablon att bekräfta. Spara egna schablonvärden först.' : FAILED }
   }
 }

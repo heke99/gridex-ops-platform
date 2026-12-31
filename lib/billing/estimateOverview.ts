@@ -11,7 +11,7 @@ export type EstimateListRow = {
 export type EstimateTaskRow = {
   taskId: string; customerId: string; customerName: string | null; meteringPointId: string; meteringPoint: string
   billingMonth: string | null; templateKwh: number | null; unconfirmedKwh?: number | null
-  type: 'estimate_templates_unapproved' | 'annual_consumption_missing' | 'metering_reminder_required' | 'metering_estimate_limit_reached'; description: string
+  type: 'annual_consumption_missing' | 'metering_reminder_required' | 'metering_estimate_limit_reached'; description: string
 }
 export type EstimateOverview = { settings: EstimateSettings; log: EstimateSettingsLog[]; estimates: EstimateListRow[]; missing: EstimateTaskRow[] }
 

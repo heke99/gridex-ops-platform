@@ -109,15 +109,47 @@ BEGIN
   RAISE EXCEPTION 'service_role_required' USING ERRCODE='42501'; END IF;
 END $$;
 
--- Förvalen är antaganden, inte officiella uppgifter. Schablonvärdena används inte förrän bolaget har sparat dem, alltså
--- från revision 1. Högst två månader i rad uppskattas, även om ett äldre värde skulle säga mer.
+-- Plattformens förval för alla bolag. Värdena är antaganden, inte officiella uppgifter. En ny version används först när den
+-- har ett eget godkännande för exakt samma innehåll. Till dess gäller den senaste godkända versionen.
+CREATE TABLE gridex_billing_source.estimate_template_versions (
+ version integer PRIMARY KEY CHECK (version>0),
+ settings jsonb NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TABLE gridex_billing_source.estimate_template_approvals (
+ version integer PRIMARY KEY REFERENCES gridex_billing_source.estimate_template_versions(version),
+ content_sha256 text NOT NULL CHECK (content_sha256~'^[0-9a-f]{64}$'),
+ approved_on date NOT NULL,
+ approved_by_role text NOT NULL CHECK (approved_by_role='platform_owner'),
+ recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+INSERT INTO gridex_billing_source.estimate_template_versions(version,settings)
+ VALUES(1,'{"privateAnnualKwh":5000,"privateApartmentAnnualKwh":2000,"businessAnnualKwh":20000,"maxConsecutiveMonths":2,"waitDays":10}');
+-- Plattformens ägare godkände version 1 den 31 december 2026. Företag kräver ändå att en medarbetare bekräftar värdet för kunden.
+INSERT INTO gridex_billing_source.estimate_template_approvals(version,content_sha256,approved_on,approved_by_role)
+ SELECT v.version,encode(sha256(convert_to(v.settings::text,'UTF8')),'hex'),DATE '2026-12-31','platform_owner' FROM gridex_billing_source.estimate_template_versions v WHERE v.version=1;
+DO $$ DECLARE t text; BEGIN
+ FOREACH t IN ARRAY ARRAY['estimate_template_versions','estimate_template_approvals'] LOOP
+  EXECUTE format('ALTER TABLE gridex_billing_source.%I ENABLE ROW LEVEL SECURITY',t);
+  EXECUTE format('ALTER TABLE gridex_billing_source.%I FORCE ROW LEVEL SECURITY',t);
+  EXECUTE format('REVOKE ALL ON gridex_billing_source.%I FROM PUBLIC,anon,authenticated,service_role',t);
+  EXECUTE format('CREATE TRIGGER immutable_update_delete BEFORE UPDATE OR DELETE ON gridex_billing_source.%I FOR EACH ROW EXECUTE FUNCTION gridex_billing_source.reject_estimate_mutation_v1()',t);
+  EXECUTE format('CREATE TRIGGER immutable_truncate BEFORE TRUNCATE ON gridex_billing_source.%I FOR EACH STATEMENT EXECUTE FUNCTION gridex_billing_source.reject_estimate_mutation_v1()',t);
+ END LOOP;
+END $$;
+
+-- Bolagets egna sparade värden gäller före plattformens godkända förval. Saknas båda används ingen schablon.
+-- Högst två månader i rad uppskattas, även om ett äldre värde skulle säga mer.
 CREATE FUNCTION gridex_billing_source.estimate_settings_v1(p_company uuid) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path TO 'pg_catalog' AS $$
- SELECT jsonb_build_object('privateAnnualKwh',5000,'privateApartmentAnnualKwh',2000,'businessAnnualKwh',20000,'maxConsecutiveMonths',2,'waitDays',10)
-  ||coalesce(s.settings,'{}'::jsonb)||jsonb_build_object('revision',coalesce(s.revision,0),'templatesApproved',s.revision IS NOT NULL,
-   'maxConsecutiveMonths',least(coalesce((s.settings->>'maxConsecutiveMonths')::integer,2),2))
+ SELECT '{"privateAnnualKwh":5000,"privateApartmentAnnualKwh":2000,"businessAnnualKwh":20000,"maxConsecutiveMonths":2,"waitDays":10}'::jsonb
+  ||coalesce(p.settings,'{}'::jsonb)||coalesce(s.settings,'{}'::jsonb)
+  ||jsonb_build_object('revision',coalesce(s.revision,0),'templatesApproved',s.revision IS NOT NULL OR p.version IS NOT NULL,'templateVersion',CASE WHEN s.revision IS NULL THEN p.version END,
+   'maxConsecutiveMonths',least(coalesce((coalesce(s.settings,p.settings)->>'maxConsecutiveMonths')::integer,2),2))
  FROM (SELECT 1) one LEFT JOIN LATERAL (SELECT x.settings,x.revision FROM gridex_billing_source.estimate_settings x
   WHERE x.company_id=p_company ORDER BY x.revision DESC LIMIT 1) s ON true
+ LEFT JOIN LATERAL (SELECT v.version,v.settings FROM gridex_billing_source.estimate_template_versions v JOIN gridex_billing_source.estimate_template_approvals a ON a.version=v.version
+  AND a.content_sha256=encode(sha256(convert_to(v.settings::text,'UTF8')),'hex') ORDER BY v.version DESC LIMIT 1) p ON true
 $$;
 
 CREATE FUNCTION public.gridex_read_estimate_settings_v1(p_company_id uuid) RETURNS jsonb
@@ -149,13 +181,10 @@ BEGIN
  PERFORM pg_advisory_xact_lock(hashtextextended(p_company_id::text||':estimate-settings',0));
  v_now:=gridex_billing_source.estimate_settings_v1(p_company_id);
  IF (v_now->>'revision')::integer IS DISTINCT FROM p_expected_revision THEN RAISE EXCEPTION 'estimate_settings_revision_conflict' USING ERRCODE='40001'; END IF;
- -- Det första sparandet är godkännandet och får alltid en egen rad med vem och när, även när värdena är oförändrade.
- IF v_now-ARRAY['revision','templatesApproved']=v_clean AND p_expected_revision>0 THEN RETURN v_now; END IF;
+ IF v_now-ARRAY['revision','templatesApproved','templateVersion']=v_clean THEN RETURN v_now; END IF;
  INSERT INTO gridex_billing_source.estimate_settings(company_id,revision,settings,changed_by) VALUES(p_company_id,p_expected_revision+1,v_clean,p_actor_user_id);
  INSERT INTO public.audit_logs(company_id,actor_user_id,entity_type,entity_id,action,old_values,new_values)
  VALUES(p_company_id,p_actor_user_id,'company',p_company_id::text,'billing.estimate_settings_saved',v_now,v_clean||jsonb_build_object('revision',p_expected_revision+1));
- UPDATE public.customer_operation_tasks t SET status='done',resolved_at=now(),updated_at=now(),updated_by=p_actor_user_id
- WHERE t.company_id=p_company_id AND t.task_type='estimate_templates_unapproved' AND t.status IN ('open','in_progress','blocked','action_required');
  RETURN gridex_billing_source.estimate_settings_v1(p_company_id);
 END $$;
 
@@ -301,23 +330,6 @@ BEGIN
     WHEN p_template_kwh IS NOT NULL THEN format('Finns ingen uppgift kan schablonen %s kWh per år bekräftas eller ändras där. ',trim_scale(p_template_kwh)) ELSE '' END
    ||format('Fakturan för %s väntar.',p_billing_month),
   jsonb_build_object('billingMonth',p_billing_month,'templateKwh',p_template_kwh,'unconfirmedKwh',p_unconfirmed_kwh),p_actor_user_id);
-END $$;
-
--- Privatkund utan historik och årsförbrukning, och schablonen är inte godkänd: en öppen uppgift per bolag.
-CREATE FUNCTION public.gridex_request_estimate_template_approval_v1(p_company_id uuid,p_customer_id uuid,p_metering_point_id uuid,p_billing_month text,p_actor_user_id uuid DEFAULT NULL) RETURNS uuid
-LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
-DECLARE v_id uuid;
-BEGIN
- PERFORM gridex_billing_source.require_estimate_service_v1();
- PERFORM gridex_billing_source.require_estimate_point_v1(p_company_id,p_customer_id,p_metering_point_id);
- IF p_billing_month IS NULL OR p_billing_month!~'^\d{4}-(0[1-9]|1[0-2])$' THEN RAISE EXCEPTION 'estimate_period_invalid' USING ERRCODE='22023'; END IF;
- PERFORM pg_advisory_xact_lock(hashtextextended(p_company_id::text||':estimate-settings',0));
- IF (gridex_billing_source.estimate_settings_v1(p_company_id)->>'templatesApproved')::boolean THEN RETURN NULL; END IF;
- SELECT t.id INTO v_id FROM public.customer_operation_tasks t WHERE t.company_id=p_company_id AND t.task_type='estimate_templates_unapproved' AND t.status IN ('open','in_progress','blocked','action_required') LIMIT 1;
- IF FOUND THEN RETURN v_id; END IF;
- RETURN gridex_billing_source.open_estimate_task_v1(p_company_id,p_customer_id,p_metering_point_id,'estimate_templates_unapproved',p_billing_month,'Godkänn schablonvärdena',
-  format('Minst en privatkund saknar mätvärden, tidigare förbrukning och årsförbrukning. Kundens faktura för %s väntar tills schablonvärdena är godkända under Fakturainställningar → Uppskattad förbrukning. Uppgiften gäller hela bolaget. Kundens årsförbrukning kan också anges där.',p_billing_month),
-  jsonb_build_object('billingMonth',p_billing_month),p_actor_user_id);
 END $$;
 
 CREATE FUNCTION public.gridex_save_consumption_estimate_v1(p_company_id uuid,p_estimate jsonb,p_actor_user_id uuid DEFAULT NULL) RETURNS uuid
@@ -670,14 +682,14 @@ BEGIN
   'missing',(SELECT coalesce(jsonb_agg(jsonb_build_object('taskId',t.id,'customerId',t.customer_id,'meteringPointId',t.metering_point_id,'customerName',coalesce(nullif(k.company_name,''),nullif(k.full_name,''),k.customer_number),
     'meteringPoint',p.metering_point_id,'billingMonth',t.metadata->>'billingMonth','templateKwh',t.metadata->'templateKwh','unconfirmedKwh',t.metadata->'unconfirmedKwh','type',t.task_type,'description',t.description) ORDER BY t.created_at,t.id),'[]'::jsonb)
    FROM public.customer_operation_tasks t JOIN public.customers k ON k.id=t.customer_id AND k.company_id=t.company_id JOIN public.metering_points p ON p.id=t.metering_point_id AND p.company_id=t.company_id
-   WHERE t.company_id=p_company_id AND (p_customer_id IS NULL OR t.customer_id=p_customer_id) AND t.task_type IN ('estimate_templates_unapproved','annual_consumption_missing','metering_reminder_required','metering_estimate_limit_reached')
+   WHERE t.company_id=p_company_id AND (p_customer_id IS NULL OR t.customer_id=p_customer_id) AND t.task_type IN ('annual_consumption_missing','metering_reminder_required','metering_estimate_limit_reached')
     AND t.status IN ('open','in_progress','blocked','action_required')));
 END $$;
 
 DO $$ DECLARE f regprocedure; BEGIN
  FOR f IN SELECT p.oid FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE (n.nspname='gridex_billing_source' AND p.proname IN (
    'require_underlay_actor_v1','underlay_credited_v1','reject_estimate_mutation_v1','estimate_correction_target_v1','require_estimate_service_v1','estimate_settings_v1','require_estimate_point_v1','open_estimate_task_v1','underlay_estimate_basis_v1','estimate_correction_applied_v1','correctable_estimate_v1','claim_estimate_corrections_v1'))
-  OR (n.nspname='public' AND p.proname IN ('gridex_read_estimate_settings_v1','gridex_save_estimate_settings_v1','gridex_save_annual_consumption_v1','gridex_read_estimate_basis_v1','gridex_request_annual_consumption_v1','gridex_request_estimate_template_approval_v1',
+  OR (n.nspname='public' AND p.proname IN ('gridex_read_estimate_settings_v1','gridex_save_estimate_settings_v1','gridex_save_annual_consumption_v1','gridex_read_estimate_basis_v1','gridex_request_annual_consumption_v1',
    'gridex_save_consumption_estimate_v1','gridex_read_correctable_estimates_v1','gridex_save_estimate_correction_v1','gridex_open_final_estimate_corrections_v1','gridex_read_estimate_corrections_for_underlay_v1','gridex_list_consumption_estimates_v1')) LOOP
   EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC,anon,authenticated,service_role',f);
   IF f::text NOT LIKE 'gridex_billing_source.%' THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role',f); END IF;

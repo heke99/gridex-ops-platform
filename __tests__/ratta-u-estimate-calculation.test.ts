@@ -102,10 +102,9 @@ describe('kund utan historik', () => {
     expect(ports.request).toHaveBeenCalledOnce()
   })
 
-  it('schablonen är av tills bolaget har godkänt den, men en känd årsförbrukning används ändå', async () => {
+  it('utan godkänd schablon används ingen, men en känd årsförbrukning används ändå', async () => {
     Object.assign(basis, { templateKwh: null, settings: { revision: 0, templatesApproved: false } })
-    expect(await prepareConsumptionEstimate(input)).toMatchObject({ kind: 'wait', message: expect.stringContaining('estimate_templates_unapproved') })
-    expect(calls()).toContain('gridex_request_estimate_template_approval_v1')
+    expect(await prepareConsumptionEstimate(input)).toMatchObject({ kind: 'wait', review: true, message: expect.stringContaining('estimate_templates_unapproved') })
     expect(calls()).not.toContain('gridex_save_consumption_estimate_v1')
     // Skulle databasen ändå lämna ut ett schablonvärde används det inte.
     basis.templateKwh = 5000

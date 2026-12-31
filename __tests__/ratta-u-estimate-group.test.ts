@@ -81,13 +81,12 @@ async function correctedDecember(k: number) {
 /** Anläggningens januari saknar mätvärden och uppskattas till 150 kWh. */
 async function estimatedJanuary(k: number) {
   const s = site(1, k), from = '2025-12-31T23:00:00Z', until = '2026-01-31T23:00:00Z', flow = { energy_direction: 'consumption', settlement_type: 'invoice' }
-  await outside(`insert into gridex_billing_source.estimate_settings(company_id, revision, settings, changed_by) values ($1, 1, '{}', $2)`, [id(1), id(11)])
   await outside(`insert into public.customer_operation_tasks(company_id, customer_id, metering_point_id, task_type, status, title, metadata) values ($1, $2, $3, 'metering_reminder_required', 'done', 'x', '{"estimateKey":"2026-01"}')`, [id(1), id(21), s.point])
   const [{ type }] = await rows<{ type: string | null }>('select customer_type type from public.customers where id = $1', [id(21)])
   await outside(`update public.customers set customer_type = 'private' where id = $1`, [id(21)])
   const intervals = [{ period_start: from, period_end: until, quantity_kwh: 150 }]
   const estimate = await asService<string>('select public.gridex_save_consumption_estimate_v1($1, $2, $3) r', [id(1), JSON.stringify({ customerId: id(21), meteringPointId: s.point, supplyPeriodId: s.supply, contractId: s.contract,
-    periodStart: from, periodEnd: until, method: 'annual_consumption_profile', source: 'template', settingsRevision: 1, basis: { annualKwh: 5000 }, intervals }), id(11)])
+    periodStart: from, periodEnd: until, method: 'annual_consumption_profile', source: 'template', settingsRevision: 0, basis: { annualKwh: 5000 }, intervals }), id(11)])
   const stored = await asService<string>('select public.gridex_store_billing_underlay($1, $2, $3, $4) r', [id(1), JSON.stringify({ customer_id: id(21), site_id: s.site, customer_site_id: s.site, metering_point_id: s.point, supply_period_id: s.supply,
     contract_id: s.contract, customer_contract_id: s.contract, pricing_snapshot_id: s.snapshot, contract_price_snapshot_id: s.snapshot, price_plan_version_id: id(1500), pricing_snapshot: { price_area: 'SE3', vat_rate: 25, contract_type: 'fixed' },
     price_area: 'SE3', ...flow, currency: 'SEK', underlay_year: 2026, underlay_month: 1, billing_period_start: from, billing_period_end: until, status: 'validated', readiness_status: 'ready', missing_values_count: 0, total_kwh: 150,

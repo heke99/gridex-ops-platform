@@ -31,6 +31,9 @@ it('dagar och månader anges inte samtidigt, dagarna ingår i kontrollsumman och
   await set(30, null)
   expect(new Set([none, two, await fingerprint(), before]).size).toBe(4)
   // Över bytet till vintertid: 30 dagar från den 1 oktober är den 31 oktober, svensk tid.
+  // Bara avtalets egen datumtrigger körs. Övriga triggrar kräver uppgifter som inte hör till provet.
+  const [{ name }] = (await db.query<{ name: string }>(`select tgname as name from pg_trigger where tgrelid = 'public.customer_contracts'::regclass and tgfoid = 'public.gridex_customer_contracts_auto_renew_guard()'::regprocedure`)).rows
+  await db.exec(`alter table public.customer_contracts disable trigger user; alter table public.customer_contracts enable trigger "${name}"`)
   await db.query(`update public.customer_contracts set ends_at = null, binding_months = null, termination_notice_date = '2026-09-30T22:00:00Z' where id = $1`, [own.contract])
   expect(await one(`select (ends_at at time zone 'Europe/Stockholm')::text at from public.customer_contracts where id = $1`, [own.contract])).toEqual({ at: '2026-10-31 00:00:00' })
 }, LIMIT)
