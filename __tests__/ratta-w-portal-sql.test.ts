@@ -34,6 +34,7 @@ beforeAll(async () => {
   await db.exec('alter role service_role bypassrls; grant usage on schema public, extensions, auth to service_role;')
   await seed(`${usage(101, company, 'A1')}; ${usage(102, company, 'A1')}; ${usage(103, other, 'A1')}; ${usage(104, company, 'A2')}`)
   await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
+  await insertMigrationReferenceRows(db, ['gridex_ediel_retention.record_class_catalog'], file => file.startsWith('20261001012305_'))
   for (const file of files) await db.exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))
   await seed(`
     insert into public.companies(id, name) values ('${company}', 'Bolag A'), ('${other}', 'Bolag B');
@@ -123,6 +124,15 @@ describe('PROD-245 och PROD-256: supportmeddelanden', () => {
     expect((await send('k3')).id).not.toBe(first.id)
     expect((await rows('select id from public.customer_case_events')).length).toBe(2)
     await expect(send('k2', 'Annat')).rejects.toThrow(/support_message_idempotency_conflict/)
+  })
+  it('motprov: en anslutning som inte hör till bolaget kan inte spara meddelanden', async () => {
+    await seed(`insert into public.companies(id, name) values ('${id(50)}', 'Bolag B') on conflict do nothing;
+      insert into public.integration_api_clients(id, company_id, name, key_prefix, secret_hash) values ('${id(51)}', '${id(50)}', 'B', 'prov-b', 'prov') on conflict do nothing`)
+    for (const [index, other] of [id(51), id(52)].entries()) {
+      await expect(asService('select public.gridex_add_customer_support_message_v2($1,$2,$3,$4,null,$5,$6) r', [company, customer, caseId, other, 'Hej', `b${index}`]))
+        .rejects.toThrow(/customer_support_message_receipts_client_fkey/)
+    }
+    expect(await rows('select id from public.customer_case_events')).toEqual([])
   })
 })
 

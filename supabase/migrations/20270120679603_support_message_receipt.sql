@@ -18,7 +18,9 @@ CREATE TABLE gridex_private.customer_support_message_receipts (
   request_key_hash text NOT NULL,
   event_id uuid NOT NULL REFERENCES public.customer_case_events(id) ON DELETE CASCADE,
   created_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (company_id, api_client_id, request_key_hash)
+  PRIMARY KEY (company_id, api_client_id, request_key_hash),
+  CONSTRAINT customer_support_message_receipts_client_fkey FOREIGN KEY (company_id, api_client_id)
+    REFERENCES public.integration_api_clients(company_id, id) ON DELETE CASCADE
 );
 CREATE INDEX customer_support_message_receipts_event_idx ON gridex_private.customer_support_message_receipts (event_id);
 REVOKE ALL ON TABLE gridex_private.customer_support_message_receipts FROM PUBLIC, anon, authenticated;
