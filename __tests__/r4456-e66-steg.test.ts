@@ -98,6 +98,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120678001_e66_answers_per_series')
   await applyForwardMigration(stack.db(), '20270120679320_e66_review_saved_with_decision')
   await applyForwardMigration(stack.db(), '20270120679321_e66_mail_closed_when_finished')
+  await applyForwardMigration(stack.db(), '20270120679322_e66_changed_quality_is_a_correction')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-01-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
@@ -2039,4 +2040,53 @@ it('SIM-33: mejlet stängs när alla serier är klara, men inte medan en serie v
   expect((await stored(a))[0]).toMatchObject({ hours: 24 })
   expect(await status(payload)).toMatchObject({ phase: 'points_complete', replies: [APERAK, APERAK, CONTRL] })
   expect(await mailState(payload)).toEqual(finishedMail)
+}, 300000)
+
+// E05/OPS-039: kvalitet 21 är ett tillfälligt värde. Nätägaren sänder om samma period utan koden när värdet är säkert (UTILTS-anvisningen s. 37–38 och exempel 2c–2e).
+const temporary = (raw: string) => recountEdifactUnt(raw.replace(/STS\+7\+\+21::260'/g, "STS+8+21'"))
+// Kod 21 gäller bara kvartar.
+const quarters = (external: string, kwh = 3, day = 14) => hourlyDayWire({
+  companyId: c.id, actorUserId: c.actor, pointId: account.pointId, external, customerId: account.customer,
+  siteId: account.site, gridId: c.grid, sender: c.ediel, agent: gridex.ediel, receiver: NETWORK,
+}, 2026, 11, day, () => String(kwh), true, true).raw
+const quality = (id: string) => rows(`select v.quality_code quality,v.is_current "current",count(*)::int hours,sum(v.value_kwh)::int kwh from metering_values v
+  where v.metering_point_id=$1 group by 1,2 order by 2`, [id])
+it.each([['samma mängd', 3], ['ny mängd', 4]] as const)('E05: ett tillfälligt värde ersätts av det säkra värdet, %s', async (_name, kwh) => {
+  const a = await register(newId()), b = await register(newId())
+  const first = temporary(file(quarters(a.external), quarters(b.external)))
+  later()
+  const final = unique(file(quarters(a.external, kwh), quarters(b.external, kwh)))
+  send(first)
+  expect(await run(3)).toBe('[]')
+  expect(await quality(a.id)).toEqual([{ quality: '21', current: true, hours: 96, kwh: 288 }])
+  send(final)
+  expect(await run(3)).toBe('[]')
+  expect(await quality(a.id)).toEqual([{ quality: '21', current: false, hours: 96, kwh: 288 }, { quality: null, current: true, hours: 96, kwh: 96 * kwh }])
+  expect(await openCases(final)).toEqual([])
+  // En äldre fil som kommer sent gör aldrig värdet tillfälligt igen.
+  expect(await state(final)).toMatchObject(complete([APERAK, APERAK, CONTRL]))
+}, 300000)
+
+it('E05: en äldre fil med sämre kvalitet som kommer sent ändrar inte det säkra värdet', async () => {
+  const a = await register(newId()), b = await register(newId())
+  const older = temporary(file(quarters(a.external), quarters(b.external)))
+  later()
+  const newer = unique(file(quarters(a.external), quarters(b.external)))
+  for (const payload of [newer, older]) { send(payload); expect(await run(3)).toBe('[]') }
+  expect((await quality(a.id)).filter(row => row.current)).toEqual([{ quality: null, current: true, hours: 96, kwh: 288 }])
+  expect(await openCases(older)).toEqual([])
+}, 300000)
+
+it('E05: en serie, det säkra värdet går att fakturera när det tillfälliga är ersatt', async () => {
+  const day = single(), first = temporary(unique(file(quarters(day.external, 3, day.day))))
+  later()
+  const final = unique(file(quarters(day.external, 3, day.day)))
+  send(first)
+  await run(3)
+  send(final)
+  for (let i = 0; i < 6; i++) { await run(1); await release(final) }
+  await run(2)
+  expect(await rows(`select to_jsonb(r) r from gridex_e66_intake.registration_rejections r where source_id=$1`, [await sourceOf(final)])).toEqual([])
+  expect(await status(final)).toMatchObject({ phase: 'complete' })
+  expect(await rows(`select count(*)::int hours from normalized_metering_values where source_message_id=$1 and revision_status='current' and billing_status='billable'`, [await sourceOf(final)])).toEqual([{ hours: 96 }])
 }, 300000)
