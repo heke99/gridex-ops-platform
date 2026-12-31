@@ -15,6 +15,7 @@ import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { resolveAdminSelectedCompanyReadScope, resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import { readWritableSwitchCompanyIds as readWritableCompanyIds } from '@/lib/operations/switchCompanyWriteScope'
 import { listMeteringPointsBySiteIds } from '@/lib/masterdata/db'
+import { withRejectionReasons } from '@/lib/operations/rejectionReasons'
 import { canWriteOperationTaskCompany, listAllOperationTasks } from '@/lib/operations/db'
 import {
  runOperationsTaskAutoResolutionSweepAction,
@@ -255,7 +256,8 @@ export default async function AdminOperationsTasksPage({
  companyId,
  })
 
- const { tasks, page, pages } = result
+ const { page, pages } = result
+ const tasks = await withRejectionReasons(result.tasks)
  // Bolaget hämtas alltid från den behörighetskontrollerade sessionen.
  function pageLink(destination: number) {
    const params = new URLSearchParams({ status, priority, page: String(destination) })
