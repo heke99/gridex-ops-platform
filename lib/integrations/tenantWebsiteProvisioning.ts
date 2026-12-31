@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import type { Json } from '@/supabase/database.types'
 import { tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { generateIntegrationApiToken } from '@/lib/integrations/apiClientSecrets'
 import { API_CLIENT_PROFILES } from '@/lib/integrations/apiClientProfiles'
@@ -182,18 +183,36 @@ async function markCredentialPending(client: IntegrationApiClient): Promise<Inte
   return { ...client, metadata } as IntegrationApiClient
 }
 
+type PreviousPortal = { customer_portal_url: string | null; branding: Json }
+
+const PORTAL_SCHEMA_CODES = ['42703', 'PGRST204']
+const portalSchemaError = () => new TenantWebsiteProvisioningError(
+  'TENANT_WEBSITE_SCHEMA_NOT_READY',
+  'Databasen saknar companies.customer_portal_url. Kör den senaste migrationen innan tenantintegrationen provisioneras.',
+)
+
+/** Lägger tillbaka den tidigare portaladressen, om ingen annan hunnit ändra den. */
+async function restoreTenantPortalUrl(input: { companyId: string; portalUrl: string; previous: PreviousPortal }): Promise<void> {
+  const { error } = await supabaseService
+    .from('companies')
+    .update({ ...input.previous, updated_at: new Date().toISOString() })
+    .eq('id', input.companyId)
+    .eq('customer_portal_url', input.portalUrl)
+  if (error) console.error('[tenant-website] portal address could not be restored', { code: error.code })
+}
+
 async function storeTenantPortalUrl(input: {
   companyId: string
   portalUrl: string
   actorUserId: string
-}) {
+}): Promise<PreviousPortal> {
   const now = new Date().toISOString()
   const { data: company, error: loadError } = await supabaseService
     .from('companies')
-    .select('branding')
+    .select('branding,customer_portal_url')
     .eq('id', input.companyId)
     .maybeSingle()
-  if (loadError) throw loadError
+  if (loadError) throw PORTAL_SCHEMA_CODES.includes(loadError.code ?? '') ? portalSchemaError() : loadError
   const branding = company?.branding && typeof company.branding === 'object' && !Array.isArray(company.branding)
     ? company.branding as Record<string, unknown>
     : {}
@@ -206,13 +225,8 @@ async function storeTenantPortalUrl(input: {
       updated_at: now,
     })
     .eq('id', input.companyId)
-  if (!primary.error) return
-  if (['42703', 'PGRST204'].includes(primary.error.code ?? '')) {
-    throw new TenantWebsiteProvisioningError(
-      'TENANT_WEBSITE_SCHEMA_NOT_READY',
-      'Databasen saknar companies.customer_portal_url. Kör den senaste migrationen innan tenantintegrationen provisioneras.',
-    )
-  }
+  if (!primary.error) return { customer_portal_url: company?.customer_portal_url ?? null, branding: company?.branding ?? {} }
+  if (PORTAL_SCHEMA_CODES.includes(primary.error.code ?? '')) throw portalSchemaError()
   throw primary.error
 }
 
@@ -378,9 +392,14 @@ export async function provisionTenantWebsiteIntegration(
     )
   }
 
-  // Check the public legal address before generating a one-time credential or
-  // opening a new provisioning receipt. Nothing is written before the RPC approves the company.
+  // Check the public legal address and portal schema before generating a
+  // one-time credential or opening a new provisioning receipt.
   await assertPublicCompanySlug(input.companyId)
+  const previousPortal = await storeTenantPortalUrl({
+    companyId: input.companyId,
+    portalUrl,
+    actorUserId: input.actorUserId,
+  })
 
   const generated = generateIntegrationApiToken()
   const profile = API_CLIENT_PROFILES.tenant_website
@@ -403,6 +422,8 @@ export async function provisionTenantWebsiteIntegration(
     },
   )
   if (error) {
+    // Bolaget nekades. Då ska inte heller portaladressen vara ändrad.
+    await restoreTenantPortalUrl({ companyId: input.companyId, portalUrl, previous: previousPortal })
     throw new TenantWebsiteProvisioningError(
       String(error.code ?? 'TENANT_WEBSITE_PROVISIONING_FAILED'),
       error.message,
@@ -426,12 +447,13 @@ export async function provisionTenantWebsiteIntegration(
     // The one-time secret was never handed over when the first run failed or was
     // cut off. Only then may a retry replace it. A key that was delivered, or that
     // predates the marker, is in use and is never replaced here.
-    const undelivered = (client.metadata as Record<string, unknown> | null)?.credential_delivery === 'pending'
+    const delivery = (client.metadata as Record<string, unknown> | null)?.credential_delivery
+    const undelivered = delivery === 'pending' || (!delivery && row.installation_state === 'failed')
     if (row.client_created) {
       client = await markCredentialPending(client)
     } else if (undelivered) {
       // Ett samtidigt försök kan ha bytt eller lämnat ut nyckeln. Då rörs den inte.
-      const rotateResult = await tenantUpdate(input.companyId, 'integration_api_clients', {
+      const rotation = tenantUpdate(input.companyId, 'integration_api_clients', {
           key_prefix: generated.keyPrefix,
           secret_hash: generated.secretHash,
           launch_ready: false,
@@ -440,18 +462,13 @@ export async function provisionTenantWebsiteIntegration(
         })
         .eq('id', row.api_client_id)
         .eq('key_prefix', client.key_prefix)
-        .eq('metadata->>credential_delivery', 'pending')
-        .select('id')
+      const rotateResult = await (delivery === 'pending'
+        ? rotation.eq('metadata->>credential_delivery', 'pending')
+        : rotation.is('metadata->>credential_delivery', null)).select('id')
       if (rotateResult.error) throw rotateResult.error
       if (rotateResult.data?.length) credential = { token: generated.token, keyPrefix: generated.keyPrefix }
       client = await loadClient(row.api_client_id)
     }
-
-    await storeTenantPortalUrl({
-      companyId: input.companyId,
-      portalUrl,
-      actorUserId: input.actorUserId,
-    })
 
     const webhookSubscriptionId = await ensureTenantWebhook({
       companyId: input.companyId,

@@ -48,7 +48,7 @@ Två fall saknar eget beteendeprov och är bara typkontrollerade: PROD-49 (ett b
 | PROD-246 | Verifieringen nollställs bara när domän eller adress ändras. | logik |
 | PROD-247 | DNS-listan byts när posterna skiljer sig. | logik |
 | PROD-224 | En nyckel som aldrig visades ersätts vid nästa försök. En visad eller äldre nyckel rörs aldrig. Vid samtidiga försök lämnas bara den gällande nyckeln ut. | logik |
-| PROD-225 | Portaladressen sparas först när bolaget godkänts. | logik, `tenant-website-go-live-selection` |
+| PROD-225 | Nekas bolaget läggs den tidigare portaladressen tillbaka. Adressen kontrolleras fortfarande innan en nyckel skapas. | logik, `tenant-website-go-live-selection` |
 | PROD-320 | Avtal utan signeringsdag eller underlag gäller som förut men ger en tydlig varning. Registret visar en lista att fylla i. | logik, `grid-owner-agreements-page.test.ts` |
 | PROD-317 | Nyckeln släpps vid nekande. Samma fel fanns i `requestMeteringAccess.ts` och är rättat. | logik |
 | PROD-35 | Bara vald meddelandetyp märks klar. Båda märks när båda vägarna skapas. | `ratta-t-testforberedelse` |

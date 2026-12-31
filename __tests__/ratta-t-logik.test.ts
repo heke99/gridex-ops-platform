@@ -284,7 +284,15 @@ describe('webbplatsens nyckel', () => {
   it('PROD-225: portaladressen ändras inte när bolaget nekas', async () => {
     h.rpc.mockResolvedValue({ data: null, error: { code: '23514', message: 'TENANT_NOT_OPERATIONALLY_READY' } })
     await expect(run()).rejects.toThrow('TENANT_NOT_OPERATIONALLY_READY')
-    expect(h.tables.companies[0].customer_portal_url).toBe('https://gammal.test')
+    expect(h.tables.companies[0]).toMatchObject({ customer_portal_url: 'https://gammal.test', branding: {} })
+    expect(h.tables.companies[0].branding).toEqual({})
+    expect(h.tables.integration_api_clients).toEqual([])
+  })
+  it('PROD-225: ingen nyckel skapas när portaladressen inte kan sparas', async () => {
+    h.errors.companies = { code: '42703', message: 'column does not exist' }
+    await expect(run()).rejects.toBeDefined()
+    expect(h.tables.integration_api_clients).toEqual([])
+    expect(h.rpc).not.toHaveBeenCalledWith('gridex_provision_tenant_website_client_v1', expect.anything())
   })
   it('PROD-225: portaladressen sparas när bolaget godkänns', async () => {
     await run()
@@ -296,6 +304,8 @@ describe('driftsidans paneler', () => {
   it('PROD-55: jobb som gett upp visas med omstart, läsfel sägs ut och tom lista visar inget', async () => {
     const { renderToStaticMarkup } = await import('react-dom/server')
     const { provisioningJobPanel } = await import('@/app/admin/system-health/provisioningJobPanel')
+    await expect(provisioningJobPanel()).rejects.toThrow('redirect:')
+    h.context = { ...h.context, is_platform_admin: true }
     expect(await provisioningJobPanel()).toBeNull()
     h.tables.company_provisioning_jobs = [{ id: 'j', company_id: 'c', status: 'dead_letter', attempt_count: 5, dead_letter_at: null, companies: { name: 'Bolaget' } }, { id: 'x', company_id: 'c', status: 'completed', attempt_count: 1, companies: { name: 'Klart' } }]
     const html = renderToStaticMarkup(await provisioningJobPanel() as never)
