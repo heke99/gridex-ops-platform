@@ -46,6 +46,13 @@ Sex av sex kundprov gick igenom i den lokala kombinationen med kedjan. Samma syn
 
 Ett separat motprov med administrativ utflytt före Z05 gav stopp för sista underlaget. Avslutsorsaken var `move_out` i stället för `supply_end`. Den äldre exportfunktionen `createBillingExportRun` nekade också avslutat avtal. Den ingår inte i det provade ordinarie filflödet. Frågan är lyft i [samordningen](https://github.com/heke99/gridex-ops-platform/issues/1655#issuecomment-8266959183).
 
+## Riktade omprov
+
+- 238 av 238 prov i de sju filer som kompletterades vid avstämningen. Bland dem finns elva nya prov för sex fall. En kall modulimport fick ett eget förberedelsesteg efter det första omprovet.
+- 12 av 12 valda prov för kundresan och bolagsgränser i den lokala samlingen. Övriga 732 i de två filerna ingick inte i urvalet.
+- 25 av 25 för stora filer, flera värden och upplösning vid omprov. En bredare E66-körning avbröts när två provprocesser stannade. 89 av 257 prov hade då godkänts. Ett utvalt prov i vardera av tre stora E66-sviter gick igenom efteråt. Hela körningen återstår.
+- Prov med lokala ersättare täcker övergången till PRODAT 27.A för ändrings- och fakturakedjans nätpost. Det är ingen verifiering av den verkliga transporten.
+
 ## Vid samling och driftsättning
 
 - I `lib/tenant/provisioningWorker.ts` krockade två feltexter vid den lokala samlingen. Behåll följdvågens `provisioningError` på båda ställena och ta bort den oanvända importen av `failureText`. I kedjans prov `__tests__/immediate-company-invite.test.ts` ska ett tomt svar ge den exakta reservtexten ”Kontrollen av bolagets inställningar kunde inte slutföras.” i stället för ”Okänt fel”. Den ändringen gäller först när grenarna samlas. Behåll provet av databaskoden 55P03 och att inga raddetaljer sparas. Före var två prov röda, efter var 31 av 31 gröna i den lokala samlingen.
