@@ -20,10 +20,18 @@ export async function runAnalyticsCompanyBatch<T extends Record<string, unknown>
 ): Promise<{ results: Array<{ companyId: string } & T>; failed: AnalyticsCronFailure[] }> {
   const results: Array<{ companyId: string } & T> = []
   const failed: AnalyticsCronFailure[] = []
-  for (const companyId of companyIds) {
-    try {
-      results.push({ companyId, ...(await step(companyId)) })
-    } catch (error) {
+  // The daily scan uses at most four concurrent requests per company.
+  // Limit each group to four companies and retain roster order in the receipt.
+  for (let offset = 0; offset < companyIds.length; offset += 4) {
+    const group = companyIds.slice(offset, offset + 4)
+    const outcomes = await Promise.allSettled(group.map(async companyId => step(companyId)))
+    for (const [index, outcome] of outcomes.entries()) {
+      const companyId = group[index]
+      if (outcome.status === 'fulfilled') {
+        results.push({ companyId, ...outcome.value })
+        continue
+      }
+      const error: unknown = outcome.reason
       const failure = { companyId, code: errorCode(error), trace_id: randomUUID() }
       console.error('[analytics-cron] company step failed', {
         event: 'analytics_cron_company_failed',

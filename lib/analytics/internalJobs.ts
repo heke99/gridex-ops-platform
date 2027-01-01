@@ -26,8 +26,9 @@ async function work(companyId: string, job: InternalJob, month: string, at: Date
       await buildCompanyMonthlyMetrics(companyId, month)
       // Sena värden och bakdaterade ändringar påverkar även förra månaden.
       await buildCompanyMonthlyMetrics(companyId, addMonths(month, -1))
+      // gridex_scan_data_quality_v1 already reconciles both findings and
+      // dashboard alerts in its transaction. A second scan is redundant.
       const quality = await scanCompanyDataQuality(companyId, month)
-      await refreshDashboardAlerts(companyId)
       return { issues: quality.issues }
     }
     case 'analytics/monthly':
