@@ -7,6 +7,9 @@ import { readFirstSwitchContracts } from "@/lib/ediel/production/firstSwitchCont
 import { readFirstMailView } from "@/lib/email/firstMailApproval";
 import { readFirstSendOwner } from "@/lib/email/firstSendOwner";
 import { FirstSendOwner } from "@/components/admin/go-live/FirstSendOwner";
+import { readOperationsContact } from "@/lib/ediel/operations/operationsContactStatus";
+import { readGridOwnerRouteStatus } from "@/lib/ediel/gridOwnerRouteStatus";
+import { GridOwnerRoutes } from "@/components/admin/go-live/GridOwnerRoutes";
 import { readAnswerAlarmRecipient } from "@/lib/ediel/operations/answerAlarm";
 import { AnswerAlarmRecipient } from "@/components/admin/go-live/AnswerAlarmRecipient";
 import { CompanyStartSettings } from "@/components/admin/go-live/CompanyStartSettings";
@@ -130,7 +133,7 @@ export default async function PlatformGoLiveCompanyPage({
     safeLoad<ProductionActivationOptions>("production roles", () => readProductionActivationOptions(companyId, admin.userId)),
     safeLoad<ProductionAttestationView>("production attestation", () => readProductionAttestation(companyId, admin.userId)),
   ]);
-  const [blockLoad, firstZ03Load, firstMailLoad, ownerLoad, answerAlarmLoad, brpLoad, meteringMailLoad] = await Promise.all([
+  const [blockLoad, firstZ03Load, firstMailLoad, ownerLoad, answerAlarmLoad, brpLoad, meteringMailLoad, contactLoad, routesLoad] = await Promise.all([
     safeLoad<ProductionBlock>("production state", () => readProductionBlock(companyId)),
     safeLoad("first Z03", () => readFirstZ03Status(companyId)),
     safeLoad("first mail", () => readFirstMailView(companyId, admin.userId)),
@@ -138,6 +141,8 @@ export default async function PlatformGoLiveCompanyPage({
     safeLoad("answer alarm recipient", () => readAnswerAlarmRecipient(companyId)),
     safeLoad("balance responsible", () => readCompanyBrpStatus(companyId)),
     safeLoad("metering mail", () => meteringMailSendingEnabled(companyId)),
+    safeLoad("operations contact", () => readOperationsContact(companyId, admin.userId)),
+    safeLoad("grid owner routes", () => readGridOwnerRouteStatus(companyId)),
   ]);
 
   // Avtalen läses bara när ägaren har ett beslut att fatta.
@@ -154,6 +159,8 @@ export default async function PlatformGoLiveCompanyPage({
   const pending = attestation?.attestations.filter((item) => !item.endedAt && !item.settledAt) ?? [];
   const gaps = options && readiness ? approvalGaps({ companyId, options, readiness, heldDigest: pending[0]?.heldDigest ?? null,
     selection: pending.map((item) => `${item.actorRole}|${item.messageFamily}`) }) : null;
+
+  const live = blockLoad.ok && blockLoad.data.state === "live";
 
   return (
     <div className="min-h-screen">
@@ -235,15 +242,17 @@ export default async function PlatformGoLiveCompanyPage({
 
         <OwnerDecisionNotice code={notice.beslut} />
 
-        <ProductionAttestationPanel companyId={companyId} view={attestation} options={options} gaps={gaps} live={blockLoad.ok && blockLoad.data.state === "live"} />
+        <ProductionAttestationPanel companyId={companyId} view={attestation} options={options} gaps={gaps} live={live}
+          approver={ownerLoad.ok ? ownerLoad.data.currentName : undefined} contact={contactLoad.ok ? contactLoad.data : undefined} />
         <ProductionApprovalPanel companyId={companyId} readiness={readiness} options={options} block={blockLoad.ok ? blockLoad.data : null}
           serviceWaits={options && serviceMeteringWaits(options, ["esco|UTILTS", "supplier|UTILTS"]) ? SERVICE_METERING_WAITS : null} />
         <FirstSendOwner companyId={companyId} view={ownerLoad.ok ? ownerLoad.data : null} />
+        <GridOwnerRoutes owners={routesLoad.ok ? routesLoad.data : null} live={live} />
         <AnswerAlarmRecipient companyId={companyId} view={answerAlarmLoad.ok ? answerAlarmLoad.data : null} />
         {needsFirstCheck && firstZ03Load.ok && blockLoad.ok && summary.company.id === companyId
           ? <p>Den första anmälan kan inte godkännas här. Kör driftkontrollen för bolaget först.</p>
           : <FirstZ03Consent companyId={companyId} status={firstZ03Load.ok && blockLoad.ok && readinessLoad.ok && summary.company.id === companyId ? firstZ03Load.data : null} contracts={firstContracts?.ok ? firstContracts.data : null} />}
-        <FirstMailConsent companyId={companyId} view={firstMailLoad.ok ? firstMailLoad.data : null} />
+        <FirstMailConsent mailStopHref="/admin/platform/go-live#mejlstopp" companyId={companyId} view={firstMailLoad.ok ? firstMailLoad.data : null} />
         <CompanyStartSettings companyId={companyId} brp={brpLoad.ok ? brpLoad.data : null} meteringMail={meteringMailLoad.ok ? meteringMailLoad.data : null} />
         <AreasReminder company={companyId} />
         {!readinessLoad.ok && !needsFirstCheck ? <LoadFailure title="Kontrollen kunde inte laddas" companyId={companyId} /> : null}

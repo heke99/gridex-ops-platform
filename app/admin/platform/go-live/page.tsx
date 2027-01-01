@@ -1,4 +1,5 @@
 import { platformMailPanel } from './PlatformMailPanel'
+import { MailStopViewHint } from './MailStopViewHint'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { listActorTestingSummaries } from '@/lib/ediel/actorTesting'
@@ -24,7 +25,7 @@ export default async function PlatformGoLivePage() {
         workspaceMode="platform"
       />
       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
-        {await platformMailPanel()}
+        {await platformMailPanel() ?? <MailStopViewHint />}
         <GoLiveSetupOverview summaries={goLiveSummaries} />
         <ActorTestingStats summaries={summaries} />
         <ActorTestingCompanyTable summaries={summaries} basePath="/admin/platform/go-live" />

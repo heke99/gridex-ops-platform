@@ -54,8 +54,10 @@ function initialReference(companyId: string, view: ProductionAttestationView | n
 }
 
 /** Superadmins godkännande. gaps är null när listan inte kunde läsas. */
-export function ProductionAttestationPanel({ companyId, view, options, gaps: found, live }: {
+export function ProductionAttestationPanel({ companyId, view, options, gaps: found, live, approver, contact }: {
   companyId: string; view: ProductionAttestationView | null; options: ProductionActivationOptions | null; gaps: ApprovalGap[] | null; live: boolean
+  /** Namn respektive e-post. null betyder att ingen är vald, undefined att valet inte kunde läsas. */
+  approver?: string | null; contact?: string | null
 }) {
   // Ett fel i kontot stoppar godkännandet före alla andra kontroller och ska därför stå i listan.
   const gaps = found && view && !live && !pendingMeteringAccess(view) ? [meteringMailGap(companyId), ...found] : found
@@ -137,9 +139,15 @@ export function ProductionAttestationPanel({ companyId, view, options, gaps: fou
             </div>
           </details>
           <label className="flex items-start gap-2 text-sm font-semibold"><input type="checkbox" name="attest" value="yes" required className="mt-1" />Jag intygar att alla aktörstester är godkända för rollerna och uppgifterna ovan.</label>
-          {!live && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
-            Vänta med att godkänna tills bolaget får gå i drift. <a className="font-semibold underline" href="#godkannare">Utse den som godkänner</a> längre ned på sidan och välj driftkontakt i bolagsöversikten först.
-          </p>}
+          {!live && (approver && contact ? <p className="rounded-lg bg-slate-50 p-3 text-sm">
+            <strong>{approver}</strong> godkänner de första utskicken. Driftkontakt är <strong>{contact}</strong>. <a className="font-semibold underline" href="#godkannare">Byt godkännare</a> eller <Link prefetch={false} className="font-semibold underline" href={`/admin/companies/${companyId}`}>byt driftkontakt</Link>.
+          </p> : <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+            <p>Gör det här innan du godkänner:</p>
+            <ul className="mt-1 list-disc pl-5">
+              {approver ? null : <li><a className="font-semibold underline" href="#godkannare">Utse den som godkänner</a> längre ned på sidan.</li>}
+              {contact ? null : <li><Link prefetch={false} className="font-semibold underline" href={`/admin/companies/${companyId}`}>Välj driftkontakt</Link> på bolagets sida.</li>}
+            </ul>
+          </div>)}
           <ProductionApprovalButton disabled={!hasId} label="Godkänn för produktion" />
         </form>
       ) : null}
