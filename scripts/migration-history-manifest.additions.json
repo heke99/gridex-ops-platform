@@ -1234,7 +1234,11 @@
     "20270120680680_metering_overview_requires_binding.sql": "22ceeba1c31cd98a84ccab719608b6685e68b7ea4364a92c027fa80701074586",
     "20270120680681_metering_overview_sender_id.sql": "568768fa11aa353e00e44e4e55c570accd8bb557fdeda92f2b15ab6f7f016555",
     "20270120680682_registry_owner_queue_failures.sql": "7c367811253f8aea5ec7c9caf1154ae112baa6ba97a1b573ec164c9cd106272b",
+    "20270120680684_cron_reuse_read_plans.sql": "ff462885433c1868612a3e178455140983ce84a92533eef84299a8d50904c428",
     "20270120680687_unsigned_manual_draft_basis.sql": "5dc2d5bbbbbdfc86b20b7e94e06348e975db7264e6730842474e7557a419e5d3",
-    "20270120680690_customer_requested_end_after_z05.sql": "c79db7f31578426d9c67b3ba19b536ba8e2c1879896b8882adc9b6256155da47"
+    "20270120680688_forecast_missing_basis_batch.sql": "fab263d6956f0a400c7baddbd8a62d9fc5ae970af4978e94beb417727faddcc5",
+    "20270120680689_quality_alert_single_snapshot.sql": "eb8a0af5f9ebb9d4df6843c0d3bcdfb97953f9b0cfff9012317dc72980b7c04b",
+    "20270120680690_customer_requested_end_after_z05.sql": "c79db7f31578426d9c67b3ba19b536ba8e2c1879896b8882adc9b6256155da47",
+    "20270120680691_quality_source_plan.sql": "2323bffc69c09c7c2c392b813826beff9d3c5f3821e82fe6b4aba5780d6c2dae"
   }
 }
