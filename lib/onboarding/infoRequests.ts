@@ -16,10 +16,7 @@ import { prepareAndQueueProdatZ01FromDataRequest } from "@/lib/ediel/flows/proda
 import { resolveCustomerInfoOperationEnvironment } from "@/lib/ediel/customerInfoEnvironmentResolver";
 import { evaluateSiteFacilityIdentity } from "@/lib/customer-operations/customerIntakeOrchestrator";
 import { normalizeUuidOrNull, requireUuid } from "@/lib/validation/uuid";
-import {
-  makeCustomerOperationBlocker,
-  type CustomerOperationBlocker,
-} from "@/lib/customer-operations/blockers";
+import { makeCustomerOperationBlocker, type CustomerOperationBlocker } from "@/lib/customer-operations/blockers";
 import { Z01_FACILITY_IDENTIFIER_BLOCKER_CODE, Z01_FACILITY_IDENTIFIER_ROUTE_STATUS } from "@/lib/customer-operations/z01Prerequisites";
 
 export type CustomerOption = {
