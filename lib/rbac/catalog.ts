@@ -285,7 +285,7 @@ const PERMISSION_CATALOG: BehörighetCatalogItem[] = [
   {
     key: 'contracts.create_version',
     label: 'Skapa avtalsversion',
-    description: 'Kan skapa en ny immutable version i en befintlig produktserie.',
+    description: 'Kan skapa en ny version i en produktserie. Den tidigare versionen ändras inte.',
     area: 'Avtal',
     risk: 'high',
   },

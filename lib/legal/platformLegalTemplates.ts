@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { supabaseService } from "@/lib/supabase/service";
 import {
   CANONICAL_LEGAL_MODULES,
+  canonicalLegalModuleLabel,
   type CanonicalLegalModule,
 } from "@/lib/legal/canonicalModules";
 
@@ -316,7 +317,7 @@ export async function copyPublishedTemplatesToCompany(input: {
   source?: string;
 }): Promise<CopyTemplateResult> {
   const company = await loadLegalTemplateCompany(input.companyId);
-  if (!company) throw new Error("Company not found.");
+  if (!company) throw new Error("Bolaget hittades inte.");
   const requested = input.templateTypes?.length
     ? input.templateTypes
     : [...CANONICAL_LEGAL_MODULES];
@@ -354,11 +355,11 @@ export function summarizeCopyResults(results: CopyTemplateResult[]): string {
     new Set(results.flatMap((row) => row.missingTemplates)),
   );
   const parts = [
-    `${results.length} tenant(s) validated`,
-    `${available} canonical module binding(s) available`,
+    results.length === 1 ? "1 bolag kontrollerat" : `${results.length} bolag kontrollerade`,
+    available === 1 ? "1 tillgänglig mall" : `${available} tillgängliga mallar totalt`,
   ];
   if (missing.length > 0) {
-    parts.push(`missing master templates: ${missing.join(", ")}`);
+    parts.push(`${missing.map(canonicalLegalModuleLabel).join(", ")} saknas`);
   }
   return parts.join(" · ");
 }
