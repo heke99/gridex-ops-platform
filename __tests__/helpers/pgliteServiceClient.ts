@@ -218,7 +218,9 @@ export function pgliteServiceClient(database: () => PGlite, options: { fault?: S
         if (!fn) return failure(Object.assign(new Error(`Could not find the function public.${name}`), { code: 'PGRST202' }))
         const keys = Object.keys(args)
         const call = `public.${ident(name)}(${keys.map((key, index) => `${ident(key)} => $${index + 1}::${fn.types[fn.names.indexOf(key)]}`).join(', ')})`
-        const params = keys.map(key => args[key] !== null && typeof args[key] === 'object' && !Array.isArray(args[key]) ? JSON.stringify(args[key]) : args[key])
+        // En lista till jsonb skickas som JSON, som PostgREST gör. Drivrutinen pg gör annars om den till en SQL-array.
+        const json = (key: string) => /^jsonb?$/.test(fn.types[fn.names.indexOf(key)])
+        const params = keys.map(key => args[key] !== null && typeof args[key] === 'object' && (!Array.isArray(args[key]) || json(key)) ? JSON.stringify(args[key]) : args[key])
         const result = fn.set
           ? await asService<{ value: unknown }>(db, `select to_jsonb(q) as value from ${call} q`, params)
           : await asService<{ value: unknown }>(db, `select to_jsonb(${call}) as value`, params)

@@ -77,12 +77,16 @@ export function committedValueMeteringBody(revision: string, scoped: string, pre
 const laterMigrations = ['20270120679320_e66_review_saved_with_decision.sql', '20270120679322_e66_changed_quality_is_a_correction.sql',
   '20270120679323_e66_correction_after_customer_change.sql', '20270120680262_ediel_e66_reply_between_turns.sql',
   '20270120680263_e66_value_lookup_by_key.sql']
+// This migration states the whole body again after the exact replacements above.
+const rewrittenOwners = [
+  ['gridex_e66_intake.open_delivery_case_v1(gridex_e66_intake.work,text)', '20270120680623_e66_quality_reply_due.sql'],
+] as const
 const quoted = (text: string | undefined) => text?.replaceAll("''", "'")
 
 /** The expected body after the migrations above. Every other function is returned unchanged. */
 export function committedLaterE66Body(revision: string, signature: string, baseBody: string) {
   const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
-  return laterMigrations.reduce((body, file) => {
+  const later = laterMigrations.reduce((body, file) => {
     const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${file}`], { encoding: 'utf8' })
     expect(createHash('sha256').update(source).digest('hex'), file).toBe(manifest.files[file])
     const blocks = source.split(`'${signature}'`).slice(1)
@@ -95,4 +99,14 @@ export function committedLaterE66Body(revision: string, signature: string, baseB
       return text.replace(before, () => after)
     }, body)
   }, baseBody)
+  return rewrittenOwners.reduce((body, [owner, file]) => {
+    if (owner !== signature) return body
+    const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${file}`], { encoding: 'utf8' })
+    expect(createHash('sha256').update(source).digest('hex'), file).toBe(manifest.files[file])
+    // The migration itself accepts only reviewed predecessors. The body from the chain above must be one of them.
+    expect(source, `${file}:${signature}:predecessor`).toContain(`'${createHash('sha256').update(body).digest('hex')}'`)
+    const next = source.match(new RegExp(`^CREATE OR REPLACE FUNCTION ${literal(signature.split('(')[0])}\\([\\s\\S]*?AS \\$\\$([\\s\\S]*?)\\$\\$;`, 'm'))?.[1]
+    if (!next) throw Error(`native_e66_rewritten_source_chain_conflict:${file}:${signature}`)
+    return next
+  }, later)
 }

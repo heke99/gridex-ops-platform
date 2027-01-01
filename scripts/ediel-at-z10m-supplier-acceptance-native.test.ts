@@ -192,7 +192,10 @@ it('first genuine two-register Z10 is staged, reviewed, applied and physically a
   expect(version?.wire).toMatchObject({meterNumber:'NEW-METER',oldMeterNumber:'METER-1',registers:[{registerId:'201'},{registerId:'202'}]})
   await processInboundEdielMessage({actorUserId:f.reviewer.id,edielMessageId:source.sourceId})
   expect(effects(f,source.sourceId)).toEqual(committed)
-  expect(await readReceivedProdatFinalResponsePlan({companyId:f.companyId,sourceMessageId:source.sourceId,rawPayload:change.wire})).toEqual(final)
+  // En omkörning prövar originalet igen och sätter nya kontrolltider på raden. Svaret och originalet är desamma.
+  const again=await readReceivedProdatFinalResponsePlan({companyId:f.companyId,sourceMessageId:source.sourceId,rawPayload:change.wire})
+  expect({...again,sourceMessage:null}).toEqual({...final,sourceMessage:null})
+  expect(again?.sourceMessage).toMatchObject({id:source.sourceId,company_id:f.companyId,raw_payload:change.wire})
   expect(createHash('sha256').update(source.wire).digest('hex')).toBe(source.mail.sourcePayloadHash)
 })
 

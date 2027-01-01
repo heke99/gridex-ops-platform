@@ -44,7 +44,7 @@ const hourQuantity = (hour: number) => String((200 + hour * 10) / 1000)
 const edifactOffset = (minutes: number) => `${minutes < 0 ? '-' : '+'}${pad2(Math.floor(Math.abs(minutes) / 60))}${pad2(Math.abs(minutes) % 60)}`
 
 /** One synthetic UTILTS E66 with one hourly value (DTM+354:1:805) per hour of the local civil day (23/24/25), issued by the fixture's grid owner. */
-export function hourlyDayWire(f: Ground, year: number, month: number, day: number, custom?: (hour: number) => string, lateDelivery = false, quarter = false, followingDayKwh?: number) {
+export function hourlyDayWire(f: Ground, year: number, month: number, day: number, custom?: (hour: number) => string, lateDelivery = false, quarter = false, followingDayKwh?: number, marketDay = false) {
   const quantity = custom ?? hourQuantity
   // En svensk avsändare anger +0100 hela året (SIM-11). Tidpunkterna är desamma, bara skrivsättet räknas om.
   const offset = 60, localOffset = offsetAtLocalNoon(year, month, day)
@@ -52,7 +52,9 @@ export function hourlyDayWire(f: Ground, year: number, month: number, day: numbe
   const lines = base.raw_payload!.split('\n')
   const at = lines.findIndex(entry => entry.startsWith('SEQ+'))
   // The local civil day in UTC (23, 24 or 25 hours), written in the single fixed offset of local noon.
-  const civilStart = localMidnightUtc(year, month, day), civilEnd = localMidnightUtc(year, month, day + (followingDayKwh === undefined ? 1 : 2))
+  // Marknadsdygnet börjar 00:00 i normaltid hela året, på sommaren 01:00 svensk tid.
+  const midnight = marketDay ? (y: number, m: number, d: number) => Date.UTC(y, m - 1, d) - 3600_000 : localMidnightUtc
+  const civilStart = midnight(year, month, day), civilEnd = midnight(year, month, day + (followingDayKwh === undefined ? 1 : 2))
   if (lateDelivery) must(civilEnd <= Date.now(), 'E66 delivery requested before the end of the measured day')
   const step = quarter ? 900_000 : 3600_000
   const intervals = Math.round((civilEnd - civilStart) / step)
