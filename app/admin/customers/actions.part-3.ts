@@ -29,7 +29,7 @@ import type { CustomerImportPreviewRowStatus, IntakeActionState } from "./action
 
 
 import type { ContractStatus, CreateCustomerGraphParams, PriceAreaCode, SiteType } from './actions.part-1'
-import { buildCreateCustomerParams, getFormValues, getString, insertAuditLog, normalizeBillingLevel, normalizeCustomerType, normalizeDuplicateResolution, normalizeIntakeFlowType, parseContractType, parseGreenFeeMode, parseIntOrNull, parseNumber, parseOptionalFeeLines, resolveOrCreateCurrentSupplierForIntake, resolveOrCreateGridOwnerForIntake } from './actions.part-1'
+import { IntakeValidationError, buildCreateCustomerParams, getFormValues, getString, insertAuditLog, normalizeBillingLevel, normalizeCustomerType, normalizeDuplicateResolution, normalizeIntakeFlowType, parseContractType, parseGreenFeeMode, parseIntOrNull, parseNumber, parseOptionalFeeLines, resolveOrCreateCurrentSupplierForIntake, resolveOrCreateGridOwnerForIntake } from './actions.part-1'
 import type { CustomerGraphResult } from './actions.part-2'
 import { CustomerGraphCommittedReviewError, ADMIN_INTAKE_IN_PROGRESS_STALE_MS, ADMIN_INTAKE_ROUTE, createCustomerGraph, databaseObjectMissing, mapUnknownErrorToIntakeState } from './actions.part-2'
 import { rowValue } from './actions.part-4'
@@ -99,7 +99,7 @@ export async function createCustomerAction(
     const canRequestData = isPlatformAdminContext(guard)
       || hasPermissionRequirement(guard.permissions, { allOf: [MASTERDATA_PERMISSIONS.WRITE] });
     if (params.postCreateAction === "request_data" && !canRequestData) {
-      throw new Error("Direkt uppgiftsbegäran kräver behörighet att ändra masterdata. Välj ett annat nästa steg.");
+      throw new IntakeValidationError("Du får inte begära uppgifter direkt. Välj ett annat nästa steg.", {});
     }
 
     const idempotencyKey = buildAdminIntakeIdempotencyKey(params);
