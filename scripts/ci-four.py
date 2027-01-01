@@ -41,6 +41,7 @@ def validate(names, ids, part):
     check(len(ids) == len(set(ids)) == sum(len(names[f]) for f in files), 'missing or repeated ID')
 
 
+CATALOG = 'scripts/ediel-requested-change-native.test.ts'
 INCIDENT = 'scripts/ediel-fresh-business-incident-native.test.ts'
 POST = 'post-browser genuine native receipt retains exactly two incidents, immutable accepted ACK, held plans and zero market/outbox mutations'
 
@@ -53,7 +54,8 @@ def junit(path, phase='normal'):
     for suite in report:
         f = suite.attrib['name']
         check(suite.tag == 'testsuite' and f not in names, 'duplicate suite')
-        check((f == INCIDENT) == (phase != 'normal'), 'incident phase')
+        check((f == INCIDENT) == (phase in ('before', 'after')), 'incident phase')
+        check((f == CATALOG) == (phase == 'catalog'), 'catalog phase')
         names[f] = []
         cases = suite.findall('testcase')
         for case in cases:
@@ -66,7 +68,7 @@ def junit(path, phase='normal'):
         check(len(cases) == int(suite.attrib['tests']), 'suite count')
         check(int(suite.attrib['skipped']) == len(cases)-len(names[f]), 'skipped count')
         check(all(suite.get(k) == '0' for k in ('errors','failures')), 'suite status')
-        if phase != 'normal':
+        if f == INCIDENT:
             check(sorted(digest(c.attrib['name']) for c in cases) == sorted(NAMES[f]), 'incident catalog')
         total += len(cases)
     check(int(report.attrib['tests']) == total, 'xml count')
@@ -75,7 +77,11 @@ def junit(path, phase='normal'):
 
 def read_part(part):
     ids, names = [], {}
-    for phase in (['normal','before','after'] if INCIDENT in groups()[part-1] else ['normal']):
+    files = groups()[part-1]
+    phases = (['catalog'] if CATALOG in files else []) + ['normal']
+    if INCIDENT in files:
+        phases.extend(['before', 'after'])
+    for phase in phases:
         base = Path(os.environ['RUNNER_TEMP']) / phase
         current = junit(base.with_suffix('.xml'), phase)
         passed = json.loads(base.with_suffix('.json').read_text())
@@ -89,7 +95,7 @@ def read_part(part):
 def run():
     mode, arg = sys.argv[1:]
     if mode == 'files':
-        print(*(f for f in groups()[int(arg)-1] if f != INCIDENT), sep='\n')
+        print(*(f for f in groups()[int(arg)-1] if f not in (INCIDENT, CATALOG)), sep='\n')
         return
     key = [os.environ[k] for k in ['PROOF_SHA','GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT']]
     if mode == 'save':

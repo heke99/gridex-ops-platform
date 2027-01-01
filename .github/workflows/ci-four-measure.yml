@@ -68,6 +68,22 @@ jobs:
                 exit 1
               }
           }
+          if [[ "$PART" == 3 ]]; then
+            # Inspect only the five expected role labels and aggregate counts,
+            # before any business fixture creates disposable roles.
+            psql 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -XAtq -v ON_ERROR_STOP=1 <<'SQL'
+          select case when r.key in ('admin','company_admin','operations_manager','owner','super_admin')
+                      then r.key else 'other' end,
+                 count(distinct r.id),
+                 count(distinct r.id) filter (where p.key='ediel.source.review' and rp.effect='allow'),
+                 count(distinct r.id) filter (where p.key='ediel.source.review' and rp.effect='deny')
+          from public.roles r
+          left join public.role_permissions rp on r.id=rp.role_id or (rp.role_id is null and r.key=rp.role_key)
+          left join public.permissions p on p.id=rp.permission_id or (rp.permission_id is null and p.key=rp.permission_key)
+          group by 1 order by 1;
+          SQL
+            run_cases catalog scripts/ediel-requested-change-native.test.ts
+          fi
           run_cases normal "${selection[@]}"
           if [[ "$PART" == 2 ]]; then
             export GRIDEX_EDIEL_CASE_LOCAL_E2E=1

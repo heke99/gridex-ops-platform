@@ -25,7 +25,7 @@ it('installed custody tables and issuer secrets are inaccessible to every applic
    join public.roles r on r.id=rp.role_id or (rp.role_id is null and r.key=rp.role_key)
    join public.permissions p on p.id=rp.permission_id or (rp.permission_id is null and p.key=rp.permission_key)
    where p.key='ediel.source.review' and rp.effect='allow'
-     and not (r.is_system_role is false and r.scope='company'
+     and not (${process.env.CASE_PHASE==='catalog'?'false':'true'} and r.is_system_role is false and r.scope='company'
        and r.key='bilateral_'||r.id::text and r.name='Disposable bilateral source role')`)
  expect(grants).toEqual(installed)
  expect(grants.filter(key=>!approved.includes(key))).toEqual([])
