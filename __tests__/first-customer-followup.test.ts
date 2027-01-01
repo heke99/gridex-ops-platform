@@ -5,6 +5,7 @@ import { createNativeRestStack } from './helpers/nativeRestStack'
 import { agentChain, configureSupplyFixture, principals } from './helpers/agentSupplyChain'
 import { id, quietly, smtpEnvironment } from './helpers/supplyReceptionStack'
 import { newCompany, registrar } from './helpers/customerStartCatalog'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { installJourneyMigrations } from './helpers/collection13Journey'
 import { sendContractSignatureLinkAction } from '@/app/admin/customers/[id]/contracts/[contractId]/signature/actions'
 import { tokenHash } from './helpers/signableContractFixture'
@@ -25,6 +26,9 @@ vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: as
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/headers', () => ({ cookies: async () => stack.cookieStore, headers: async () => new Headers() }))
 const stack = createNativeRestStack(process.env.GRIDEX_CUSTOMER_TEST_DIR ? disposableCustomerDatabase : undefined)
+// PGlite runs the planned move. PostgreSQL also handles an unannounced end
+// without exhausting the embedded database's stack.
+const plannedMove = !process.env.GRIDEX_CUSTOMER_TEST_DIR
 const company = {
   id: id(4500), actor: id(4504), key: 'Provel', n: 1, brp: '52005', ediel: '42005',
   grid: id(4501), route: id(4502), profile: id(4503)
@@ -46,6 +50,10 @@ async function register() {
   // Spela inte om äldre rollistor efter att nya rättigheter har tillkommit.
   await db.exec(path('20260522_customer_flow_access_repair'))
   await db.exec(path('20260924003708_communication_permission_registry_completion'))
+  if (plannedMove) {
+    await applyForwardMigration(db, '20261202170100_customer_move_out_self_service_and_handler_permission.sql')
+    await applyForwardMigration(db, '20261202190000_staff_role_profile_move_out_admins.sql')
+  }
   await installJourneyMigrations(db)
   await db.query("insert into auth.users(id,email,email_confirmed_at) values ($1,'registrering@example.invalid',now())", [registrar])
   await db.query("insert into user_profiles(id,email,user_status,must_change_password) values ($1,'registrering@example.invalid','active',false)", [registrar])
@@ -75,6 +83,10 @@ async function register() {
   expect(actor.permissions).toContain('contracts.request_signature')
   expect(actor.permissions).toContain('communication.send')
   expect(actor.permissions).toContain('communication.read')
+  if (plannedMove) {
+    expect(actor.permissions).toContain('customers.move_out.register')
+    expect(actor.permissions).toContain('masterdata.write')
+  }
   expect((await db.query(`select public.gridex_actor_has_company_permission($1,$2,'communication.send')
       and public.gridex_actor_has_company_permission($1,$2,'communication.read') as allowed`,
     [company.actor, company.id])).rows).toEqual([{ allowed:true }])
@@ -164,6 +176,8 @@ it('följer första kunden med den första bolagsansvariga i ett nytt bolag', as
     const result = await stack.db().query(`select sum(quantity_kwh)::int as kwh,count(*)::int as n
       from normalized_metering_values where company_id=$1 and customer_id=$2 and revision_status='current'`, [company.id, a.customer])
     expect(result.rows).toEqual([{ kwh: 48, n: 24 }])
+    if (plannedMove) await chain.planMove(a, '2026-12-01')
+    // Both paths must end the very same period with the network's Z05 receipt.
     await chain.moveOut(a, period)
   } finally {
     storage.mockRestore()

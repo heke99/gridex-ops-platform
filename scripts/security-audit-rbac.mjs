@@ -181,6 +181,18 @@ mustContain(
 );
 
 const reviewedServiceClientFiles = new Set([
+  // Reviewed 2027-01-01. The narrow signing check reads membership status
+  // only for the signed-in actor and matching selected company.
+  "app/admin/customers/[id]/contracts/[contractId]/signature/policy.ts",
+  // Platform superadmin only. The message lookup is company-scoped and the RPC
+  // rechecks the actor, company, trial evidence and production message.
+  "app/admin/platform/go-live/ai-list-trial-actions.ts",
+  // Contracts read + write in the selected company. The RPC checks the
+  // member's authority and the agreement's company and revision again.
+  "app/admin/contracts/grid-owners/actions.ts",
+  // Session-selected company, operational write guard, export or pricing
+  // permission. The RPC binds the connection, environment and current actor.
+  "app/admin/billing/integrations/capway/actions.ts",
   // Reviewed 2026-12-30. The page checks platform access and the signed-in
   // superadmin through ediel_list_ca_root_decisions_v1 before reading the
   // session-selected active company. Each inventory page checks access again.
