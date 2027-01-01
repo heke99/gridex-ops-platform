@@ -106,7 +106,10 @@ beforeAll(async () => {
     EDIEL_SMTP_USER: 'synthetic-user', EDIEL_SMTP_PASS: 'synthetic-only', EDIEL_EMAIL_PROVIDER: 'strato', VERCEL_ENV: 'production',
   })) vi.stubEnv(key, value)
   await stack.start(async db => {
-    await platform(db)
+    if (useCompanyScreens) {
+      await platform(db, false, (await import('./helpers/companyScreenFlow')).companyStartMigrations)
+      expect((await db.query('select 1 from companies')).rows).toEqual([])
+    } else await platform(db)
     if (!useNativeTransportProof) {
       await applyForwardMigration(db, '20270120679281_poa_validity_and_signature_dates.sql')
       await applyForwardMigration(db, '20270120679288_signed_contract_source_check.sql')
@@ -717,6 +720,23 @@ it('prövar de fasta rutterna med bolagets godkända avsändarprofil', async () 
   // The list contains only missing or blocked routes after the recheck.
   expect(summary.includes('Provnät · PRODAT/Z03 · production Ediel-ID ' + GRID.ediel)).toBe(false)
   expect(summary.includes('production lock locked')).toBe(false)
+  if (useCompanyScreens) {
+    // Alla aktuella nätägare i provkatalogen, även om en väg saknas.
+    // Ett godkännande av Z03 får inte öppna mätvärden av sig självt.
+    const { rows } = await stack.db().query(`select r.message_family as family,
+      count(distinct r.id)::int as expected, count(distinct p.id)::int as prepared
+      from gridex_registry_import.route_market_current c
+      join platform_actor_routes r on r.id=c.route_id
+      join platform_actor_roles a on a.actor_id=r.actor_id and a.actor_role='grid_owner' and a.is_active
+      left join ediel_route_profiles p on p.company_id=$1 and p.environment=r.environment
+        and p.message_family=r.message_family and p.metadata->>'platform_actor_route_id'=r.id::text
+      where r.environment='production' and r.status='active' and r.is_verified
+      group by r.message_family order by r.message_family`, [company])
+    expect(rows).toEqual([
+      { family: 'PRODAT', expected: 1, prepared: 1 },
+      { family: 'UTILTS', expected: 1, prepared: 1 },
+    ])
+  }
   expect(boundary.sent).not.toHaveBeenCalled()
 }, 120000)
 

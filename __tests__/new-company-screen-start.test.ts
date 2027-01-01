@@ -1,4 +1,4 @@
-import { creation } from './helpers/companyScreenFlow'
+import { creation, companyStartMigrations } from './helpers/companyScreenFlow'
 // Punkt 66. Bara plattformen, kontona och provregistret finns vid start.
 // Alla ändringar av bolaget kommer från skärmens formulär eller dess efterarbete.
 import { renderToReadableStream } from 'react-dom/server'
@@ -52,10 +52,7 @@ it.runIf(localChromium)('skapar ett helt nytt bolag via skärmen, godtar inbjuda
   for (const [key, value] of Object.entries({ ...BUILD, NEXT_PUBLIC_APP_URL: origin, VERCEL_ENV: 'production' })) vi.stubEnv(key, value)
   try {
     await stack.start(async db => {
-      await platform(db, false, ['20270120680646_company_start_defaults', '20270120680651_request_saved_contract_signature',
-        '20270120680652_initial_company_contact', '20270120680658_shared_outbound_pause',
-        '20270120680661_saved_signature_membership_dates', '20270120680663_company_admin_reception',
-        '20270120680665_mail_pause_reason', '20270120680680_metering_overview_requires_binding'])
+      await platform(db, false, companyStartMigrations)
     })
     expect((await stack.db().query('select id from companies')).rows).toEqual([])
     let invitation: URL | undefined

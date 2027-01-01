@@ -4,6 +4,11 @@ import { rolldown } from 'rolldown'
 import { expect } from 'vitest'
 import { offlineAdmin, origin } from './adminWorkflowBrowser'
 
+export const companyStartMigrations = ['20270120680646_company_start_defaults', '20270120680651_request_saved_contract_signature',
+  '20270120680652_initial_company_contact', '20270120680658_shared_outbound_pause',
+  '20270120680661_saved_signature_membership_dates', '20270120680663_company_admin_reception',
+  '20270120680665_mail_pause_reason', '20270120680680_metering_overview_requires_binding']
+
 // Samma formulär och serveråtgärd som på bolagslistan. Ersätt bara länken
 // till Nexts server med en lokal koppling från Chromium till provprocessen.
 export async function creation(key = randomUUID() as string) {
