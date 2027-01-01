@@ -12,6 +12,9 @@ const target={id:'customer-a',company_id:'company-a',normalized_email:'buyer@exa
 const request={companyId:'company-a',customerId:'customer-a',contractId:'contract-a',actorUserId:'staff-a',recipientEmail:'  Buyer@Example.invalid '}
 // The customer type is read after the contact and decides whether an online fullmakt is possible.
 const customerType={eq:()=>customerType,maybeSingle:async()=>({data:{customer_type:'private'},error:null})}
+// Avtalet kommer från prislistan. Läsningen avgör bara om ett handskrivet pris behöver kompletteras, och gäller alltid bolagets och kundens avtal.
+const contractFilters: [string,unknown][]=[]
+const contract={select:()=>contract,eq:(key:string,value:string)=>{contractFilters.push([key,value]);return contract},maybeSingle:async()=>({data:{status:'pending_signature',signed_at:null,contract_offer_id:'offer-a'},error:null})}
 const reset=(row:unknown,error:unknown=null)=>{
   const filters: [string,unknown][]=[]
   const q={
@@ -20,7 +23,7 @@ const reset=(row:unknown,error:unknown=null)=>{
     is:(key:string,value:null)=>{filters.push([key,value]);return q},
     maybeSingle:async()=>({data:row,error}),
   }
-  m.source.mockImplementation((table:string)=>{expect(table).toBe('customers');return q})
+  m.source.mockImplementation((table:string)=>{if(table==='customer_contracts')return contract;expect(table).toBe('customers');return q})
   return filters
 }
 beforeEach(()=>{
@@ -36,6 +39,7 @@ it('kontrollerar avtalsåtkomst före kontakt och behåller vald avsändare, mot
   expect(m.guard.mock.invocationCallOrder[0]).toBeLessThan(m.source.mock.invocationCallOrder[0])
   expect(m.source.mock.invocationCallOrder[0]).toBeLessThan(m.rpc.mock.invocationCallOrder[0])
   expect(filters).toEqual([['company_id','company-a'],['company_id','company-a'],['id','customer-a'],['archived_at',null],['anonymized_at',null],['merged_into_customer_id',null]])
+  expect(contractFilters).toEqual([['company_id','company-a'],['id','contract-a'],['customer_id','customer-a']])
   expect(m.rpc).toHaveBeenCalledTimes(1)
   expect(m.rpc).toHaveBeenCalledWith('gridex_queue_customer_contract_signature_command_v1',{
     p_company_id:'company-a',p_customer_id:'customer-a',p_contract_id:'contract-a',p_actor_user_id:'staff-a',

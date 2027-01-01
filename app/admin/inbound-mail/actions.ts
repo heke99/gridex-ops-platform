@@ -223,9 +223,9 @@ export async function saveSharedMailboxProfileAction(formData: FormData) {
     : supabaseService.from("ediel_mailboxes").insert({
         ...payload,
         created_by: admin.userId,
-      });
+      }).select("id").single();
 
-  const { error } = await query;
+  const { data: saved, error } = await query;
   if (error) throw error;
 
   await supabaseService
@@ -235,7 +235,7 @@ export async function saveSharedMailboxProfileAction(formData: FormData) {
       actor_user_id: admin.userId,
       action: "SUPERADMIN_SHARED_EDIEL_MAILBOX_SAVED",
       entity_type: "ediel_mailboxes",
-      entity_id: existing.data?.id ?? null,
+      entity_id: saved.id,
       new_values: {
         environment,
         mailbox_name: mailboxName,

@@ -72,17 +72,19 @@ async function audit(input: {
   actorUserId: string
   action: string
   entityType: string
-  entityId: string | null
+  entityId: string
   payload: Record<string, unknown>
 }) {
-  await supabaseService.from('audit_logs').insert({
+  const { error } = await supabaseService.from('audit_logs').insert({
     company_id: input.companyId,
     actor_user_id: input.actorUserId,
     action: input.action,
     entity_type: input.entityType,
     entity_id: input.entityId,
     new_values: input.payload,
-  }).then(() => null)
+  })
+  // Uppgiften är redan sparad. En logg som inte gick att skriva får ändå synas i driftloggen.
+  if (error) console.error('[ediel-settings] audit_row_not_written', { action: input.action, code: error.code ?? null })
 }
 
 export async function saveCompanyEdielActorAction(formData: FormData) {
@@ -153,7 +155,7 @@ export async function saveCompanyEdielActorAction(formData: FormData) {
       actorUserId: admin.userId,
       action: 'SUPERADMIN_EDIEL_ACTOR_SETTINGS_SAVED',
       entityType: 'ediel_actor_settings',
-      entityId: null,
+      entityId: companyId,
       payload: { command, result: data },
     })
 
@@ -214,7 +216,7 @@ export async function saveCompanyBrpAction(formData: FormData) {
       actorUserId: admin.userId,
       action: 'SUPERADMIN_EDIEL_BRP_SETTINGS_SAVED',
       entityType: 'ediel_brp_settings',
-      entityId: data,
+      entityId: data ?? companyId,
       payload,
     })
 
@@ -360,7 +362,7 @@ async function setProductionSendLock(formData: FormData, locked: boolean) {
     actorUserId: admin.userId,
     action: locked ? 'SUPERADMIN_EDIEL_PRODUCTION_SEND_LOCKED' : 'SUPERADMIN_EDIEL_PRODUCTION_SEND_UNLOCKED',
     entityType: 'ediel_actor_settings',
-    entityId: null,
+    entityId: companyId,
     payload: { locked, reason },
   })
 
