@@ -9,6 +9,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { applyPendingMigrations, createIsolationDatabase } from './helpers/companyIsolationDatabase'
+import { checkCollectionFunctions, checkCollectionTables } from './helpers/collectionAccess'
 import { IsolationProbe, isEmpty, outcomeKey, SESSION, UNKNOWN_ID, type Outcome, type Role, type Signature } from './helpers/companyIsolationProbe'
 import { registryRpcs, checkRegistryRpc } from './helpers/registryRpcIsolation'
 import { argumentsFor, CASES, estimatedInvoice } from './helpers/rpcCompanyCases'
@@ -72,6 +73,9 @@ const nothingFromB = (outcome: Outcome) => {
 }
 
 describe('bolagsgränsen i databasfunktionerna', () => {
+  it('kontrollerar samlingens 125 nya funktioner och utlösare för tre roller', () => checkCollectionFunctions(db))
+  it('kontrollerar samlingens 19 nya tabeller i båda riktningarna för tre roller', () => checkCollectionTables(db, graph), 60_000)
+
   it('reserverar fullmaktsjobbet för tjänsten och journalför bara det utgångna bolagets fullmakt', async () => {
     const { rows } = await db.query(`select rolname, has_function_privilege(oid,
       'public.gridex_expire_overdue_powers_of_attorney_v1(integer)', 'execute') as job,

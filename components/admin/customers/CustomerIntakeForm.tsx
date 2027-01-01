@@ -931,7 +931,7 @@ export default function CustomerIntakeForm({
               ))}
             </select>
             {!gridOwners.length && <span className="text-sm text-amber-900">
-              Ingen verifierad nätägare kan väljas för bolaget. Be en plattformsadministratör kontrollera nätägarregistret, Ediel-id och rutten.
+              Ingen verifierad nätägare kan väljas för bolaget. Be Gridex kontrollera att nätägaren kan ta emot meddelanden.
             </span>}
             <FieldError state={state} name="gridOwnerId" />
           </label>

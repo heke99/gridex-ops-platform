@@ -20,8 +20,8 @@ const REASON_LABELS: Record<string, string> = {
 
 export function SModeInboundList({ rows, failed }: { rows: SModeInboundRow[], failed: boolean }) {
   return (
-    <section className="space-y-3 rounded border p-4" aria-label="Mottagna S-svar">
-      <h2 className="text-lg font-medium">S-läge: mottagna svar som väntar på beslut</h2>
+    <section className="space-y-3 rounded border p-4" aria-label="Mottagna svar om energidelning">
+      <h2 className="text-lg font-medium">Svar som väntar på beslut</h2>
       <p>Ange vilket underlag du har prövat (part och fullmakt, kommunikation och tillståndsgrund). Tillämpa jämför svaret med bolagets egen skickade begäran; Avsluta lämnar svaret utan verkan. Meddelandet sparas i båda fallen.</p>
       {failed ? <p role="alert">Svaren kunde inte läsas med aktuell bolagsbehörighet.</p> : rows.length === 0 ? <p>Inga svar väntar.</p> : (
         <ul className="divide-y">

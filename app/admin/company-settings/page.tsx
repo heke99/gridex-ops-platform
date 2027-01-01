@@ -468,7 +468,7 @@ export default async function CompanySettingsPage() {
                     </label>
                     <label className="grid gap-2 text-sm">
                       <span className="font-medium text-slate-700">
-                        Ediel-mailbox
+                        Brevlåda för elmarknadens meddelanden
                       </span>
                       <input
                         name="ediel_mailbox"
@@ -495,8 +495,7 @@ export default async function CompanySettingsPage() {
                       </select>
                       {!isLiveApproved ? (
                         <span className="text-xs leading-5 text-amber-700">
-                          Produktion visas först när superadmin har godkänt
-                          go-live. Bolaget kan inte själv slå på live.
+                          Gridex behöver godkänna driftstarten innan du kan välja Produktion.
                         </span>
                       ) : null}
                     </label>
