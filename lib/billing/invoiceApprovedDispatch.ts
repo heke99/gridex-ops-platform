@@ -1,3 +1,4 @@
+import { capwayRetryCandidate, closeCapwayReviews, resumeCapwayReview, type CapwayRetry } from './capwayReviewRetry'
 import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
 import { InvoiceApprovalSelectionChangedError, invoiceExportItemHasCompetingDraft, readInvoiceApprovalSelection, type InvoiceApprovalSelectionEntry } from '@/lib/billing/invoiceApprovalSelection'
 import {
@@ -462,15 +463,28 @@ async function holdCapwayInvoice(input: { companyId: string; actorUserId: string
   if (created.error) throw created.error
 }
 
-async function sendApprovedItem(input: { companyId: string; itemId: string; actorUserId: string }) {
-  const outcome = await dispatchApprovedItem(input)
+type ApprovedItem = { companyId: string; itemId: string; actorUserId: string }
+
+export async function retryCapwayInvoice(input: ApprovedItem, retry: CapwayRetry) {
+  const result = await sendApprovedItem(input, retry)
+  if (result.status === 'sent') {
+    try { await closeCapwayReviews(input.companyId, input.itemId, retry.invoiceId, input.actorUserId) }
+    catch { return 'sent_task_open' }
+    return 'sent'
+  }
+  if ('errorCode' in result && (result.errorCode === 'capway_vat_review' || result.errorCode === 'capway_codes_review')) return result.errorCode
+  return 'check'
+}
+
+async function sendApprovedItem(input: ApprovedItem, retry?: CapwayRetry) {
+  const outcome = await dispatchApprovedItem(input, retry)
   if (outcome.status === 'needs_review' && outcome.errorCode !== 'capway_vat_review' && outcome.errorCode !== 'capway_codes_review') {
     await flagRefusedProductionInvoice(input)
   }
   return outcome
 }
 
-async function dispatchApprovedItem(input: { companyId: string; itemId: string; actorUserId: string }) {
+async function dispatchApprovedItem(input: ApprovedItem, retry?: CapwayRetry) {
   await requireCompanyOperationalForWrites(input.companyId)
   return withAutomationLock({
     lockKey: `approved-invoice:${input.companyId}:${input.itemId}`,
@@ -482,19 +496,24 @@ async function dispatchApprovedItem(input: { companyId: string; itemId: string; 
       const itemApproval = approval(context.item.metadata)
       const invoiceApproval = approval(context.invoice.metadata)
       if (itemApproval.status !== 'approved' || invoiceApproval.status !== 'approved') throw new Error('Fakturaexport blockerad: explicit godkännande saknas.')
+      if (retry && (!capwayRetryCandidate(context.item, context.invoice, input.companyId) ||
+        context.item.updated_at !== retry.updatedAt || context.invoice.id !== retry.invoiceId ||
+        nothingToPay(context.invoice) || Object.keys(objectValue(context.item.response_payload)).length)) {
+        throw new Error('Fakturan har ändrats. Läs om sidan.')
+      }
       const previousResponse = objectValue(context.item.response_payload)
       const direct = context.item.provider === 'capway_aptic' && !Object.hasOwn(previousResponse, PURCHASE_RECONCILIATION_KEY)
         && !shouldRequestPurchaseAfterCreate(text(context.run.financing_mode))
       const existingRunId = text(context.run.id)
       const existingMonth = text(context.run.billing_month)
       const existingEnvironment = text(context.run.environment)
-      if (direct && existingRunId && existingMonth && (existingEnvironment === 'test' || existingEnvironment === 'production')) {
+      if (!retry && direct && existingRunId && existingMonth && (existingEnvironment === 'test' || existingEnvironment === 'production')) {
         const projected = await projectDirectCapwayAcknowledgement({ ...input, runId: existingRunId,
           environment: existingEnvironment, billingMonth: existingMonth })
         if (projected) return projected
       }
       await assertOutboundAllowed({ companyId: input.companyId, channel: 'invoice_export' })
-      if (!['pending', 'failed', 'failed_retryable'].includes(String(context.item.status))) throw new Error('Fakturan är inte i ett skick som får skickas.')
+      if (!retry && !['pending', 'failed', 'failed_retryable'].includes(String(context.item.status))) throw new Error('Fakturan är inte i ett skick som får skickas.')
       await assertItemStillReady(context)
       if (nothingToPay(context.invoice)) {
         return { itemId: input.itemId, runId: existingRunId, status: await settleApprovedItem(input) }
@@ -583,6 +602,10 @@ async function dispatchApprovedItem(input: { companyId: string; itemId: string; 
           throw new CapwayRetryReviewUnavailable('Fakturan kunde inte läggas åt sidan för kontroll.', { cause: error })
         }
         return { itemId: input.itemId, runId, status: 'needs_review' as const, errorCode: issue.code, error: issue.message }
+      }
+      if (retry) {
+        context.item.updated_at = await resumeCapwayReview(input, retry, lockToken)
+        context.item.status = 'pending'
       }
       const dueDay = await recordInvoiceDueDateAtSend({ companyId: input.companyId, invoiceId, sendDate,
         paymentDays: agreedPaymentDays, consumer: isConsumerInvoiceCustomer(customer) })

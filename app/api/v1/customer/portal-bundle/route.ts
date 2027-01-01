@@ -73,7 +73,8 @@ function parseLimitParam(value: string | null): number | null {
 
 function parseBundleOptions(request: NextRequest): BundleOptions {
   const params = request.nextUrl.searchParams
-  const summary = parseBooleanFlag(params.get('summary'))
+  const compact = request.nextUrl.pathname.replace(/\/$/, '') === '/api/v2/customer/portal-bundle'
+  const summary = compact && !params.has('summary') ? true : parseBooleanFlag(params.get('summary'))
 
   const includeRaw = params.get('include')
   let includedOptionalSections: Set<OptionalSection>
@@ -86,7 +87,7 @@ function parseBundleOptions(request: NextRequest): BundleOptions {
     )
     includedOptionalSections = new Set(OPTIONAL_SECTIONS.filter((section) => requested.has(section)))
   } else {
-    includedOptionalSections = new Set(OPTIONAL_SECTIONS)
+    includedOptionalSections = new Set(compact ? [] : OPTIONAL_SECTIONS)
   }
 
   const summaryLimit = summary ? SUMMARY_HEAVY_LIMIT : null
@@ -180,7 +181,7 @@ async function buildBundleResponse(input: {
   accessMode: 'headers_or_query' | 'json_payload'
   options: BundleOptions
 }) {
-  const timer = startRouteTimer('/api/v1/customer/portal-bundle')
+  const timer = startRouteTimer(input.request.nextUrl.pathname)
   try {
     const portalContext = portalBundleContextFromResolved({
       companyId: input.client.company_id,

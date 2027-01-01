@@ -89,27 +89,27 @@ export function classifyRouteReadiness(input: {
 
 export function routeReadinessLabel(status: RouteReadinessStatus): string {
   switch (status) {
-    case 'critical_missing_route': return 'Kritisk route saknas'
-    case 'recommended_missing_route': return 'Rekommenderad route saknas'
-    case 'optional_missing_route': return 'Valfri route/kontakt saknas'
-    case 'not_required': return 'Route krävs inte'
-    case 'needs_review': return 'Behöver verifieras'
-    case 'not_sendable': return 'Ej sändbar'
-    case 'ready_verified_manual_send': return 'Verifierad – manuell sändning'
-    case 'ready_auto_send_allowed': return 'Verifierad – autosändning tillåten'
+    case 'critical_missing_route': return 'Nödvändig meddelandeväg saknas'
+    case 'recommended_missing_route': return 'Rekommenderad meddelandeväg saknas'
+    case 'optional_missing_route': return 'Kontaktuppgifter saknas'
+    case 'not_required': return 'Ingen meddelandeväg behövs'
+    case 'needs_review': return 'Behöver kontrolleras'
+    case 'not_sendable': return 'Går inte att skicka'
+    case 'ready_verified_manual_send': return 'Klar för manuella utskick'
+    case 'ready_auto_send_allowed': return 'Automatiska utskick tillåtna'
   }
 }
 
 export function routeReadinessNextStep(status: RouteReadinessStatus): string {
   switch (status) {
-    case 'critical_missing_route': return 'Lägg in och verifiera PRODAT-route innan leverantörsbyte/anläggningsdata skickas.'
-    case 'recommended_missing_route': return 'Komplettera UTILTS-route innan automatiserade mätvärdesflöden används.'
-    case 'optional_missing_route': return 'Skapa kontaktväg eller markera aktören som contact-only/not required.'
-    case 'not_required': return 'Ingen teknisk route krävs för aktören just nu.'
-    case 'needs_review': return 'Verifiera actor och route. Autosändning ska fortfarande vara av tills separat readiness är klar.'
-    case 'not_sendable': return 'Komplettera kommunikationsadress, subadress och transportinställningar.'
-    case 'ready_verified_manual_send': return 'Route är verifierad men autosändning är av. Detta är rätt läge före full produktionsreadiness.'
-    case 'ready_auto_send_allowed': return 'Autosändning är tillåten. Kontrollera att detta är avsiktligt och audit-loggat.'
+    case 'critical_missing_route': return 'Lägg till och kontrollera vägen för avtalsärenden innan du skickar uppgifter om leverantörsbyte eller anläggning.'
+    case 'recommended_missing_route': return 'Lägg till en väg för mätvärden innan de skickas automatiskt.'
+    case 'optional_missing_route': return 'Lägg till kontaktuppgifter eller ange att mottagaren bara ska finnas i kontaktlistan.'
+    case 'not_required': return 'Du behöver inte lägga till en meddelandeväg för den här mottagaren.'
+    case 'needs_review': return 'Kontrollera mottagaren och meddelandevägen. Låt automatiska utskick vara av tills kontrollen är klar.'
+    case 'not_sendable': return 'Kontrollera mottagarens adress, tilläggsadress och hur meddelandet ska skickas.'
+    case 'ready_verified_manual_send': return 'Vägen är kontrollerad. Du kan skicka manuellt. Automatiska utskick är av.'
+    case 'ready_auto_send_allowed': return 'Kontrollera att beslutet om automatiska utskick är avsiktligt och sparat i historiken.'
   }
 }
 

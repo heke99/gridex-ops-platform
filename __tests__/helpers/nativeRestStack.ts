@@ -78,7 +78,7 @@ function logicSql(alias: string, expression: string): string {
   return filterSql(alias, expression.slice(0, dot), expression.slice(dot + 1))
 }
 
-export function createNativeRestStack() {
+export function createNativeRestStack(openDatabase: () => Promise<PGlite> = () => createFullCanonicalDatabase()) {
   const calls: RestCall[] = [], unsupported: string[] = []
   const cookies = new Map<string, string>()
   const signatures = new Map<string, Signature[]>()
@@ -88,7 +88,7 @@ export function createNativeRestStack() {
   const db = () => { if (!database) throw new Error('Provdatabasen är inte startad.'); return database }
 
   async function start(prepare?: (db: PGlite) => Promise<void>) {
-    database = await createFullCanonicalDatabase()
+    database = await openDatabase()
     // Så är Supabase uppsatt, men plattformsstubben saknar det: service_role har
     // BYPASSRLS och policyernas auth.role()/auth.uid() får anropas av sessionen.
     await database.exec('alter role service_role with bypassrls; grant usage on schema auth to anon, authenticated, service_role')

@@ -32,6 +32,7 @@ import { GET as alarmCron } from '@/app/api/cron/ediel/alarm-mail/route'
 import { GET as outboxCron } from '@/app/api/internal/email/outbox/process/route'
 import { updateInboundEmailProcessingStatus } from '@/lib/inbound-mail/inboundStatusUpdater'
 import { processTenantEmailOutbox, sendTenantEmailNow, sendTenantEmailOutboxRow } from '@/lib/email/emailOutbox'
+import * as policy from '@/lib/tenant/operationPolicy'
 import { readAlarmMailStatus } from '@/lib/ediel/operations/alarmMail'
 import { applyForwardMigration } from './helpers/forwardMigration'
 
@@ -63,6 +64,7 @@ beforeAll(async () => {
   await applyForwardMigration(io.db, '20270120541400_supply_reception_alarm')
   await applyForwardMigration(io.db, '20270120545000_actor_test_alarm_recipients')
   await applyForwardMigration(io.db, '20270120545100_alarm_delivery_recipient')
+  await applyForwardMigration(io.db, '20270120680658_shared_outbound_pause.sql')
   // Reference data that migrations insert and the schema export leaves out.
   await io.db.exec(`insert into gridex_correction_process.epochs(table_name) values ('customer_operation_tasks');
     insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body', 'facts', 'fixture')`)
@@ -394,6 +396,56 @@ describe('16.4b omprövar hela larmmejlet vid hämtningen', () => {
     expect(mails()).toEqual([])
     expect(await rows('select * from tenant_email_outbox')).toEqual(before)
   })
+
+  const sharedPause = (stopped: boolean) => io.db.query('update gridex_outbound_pause.state set stopped=$1', [stopped])
+
+  it('gemensamt stopp låter ett påbörjat larm behålla sitt lås när en äldre kopia har samma nyckel', async () => {
+    const old = await queueAlarm(195)
+    const first = await claim(old,'queued') as Parameters<typeof sendTenantEmailOutboxRow>[0]
+    expect(first).toMatchObject({locked_by:'ops-alarm-claim', lock_token:id(930)})
+    expect(await claim(old,'processing')).toMatchObject({locked_by:'tenant-email-outbox', lock_token:id(930)})
+    const before = await rows('select * from tenant_email_outbox')
+    const linked = await rows('select * from ops_alarm_mails')
+    expect(linked).toMatchObject([{outbox_id:old,provider_attempt_started_at:expect.any(Date)}])
+    await sharedPause(true)
+    try {
+      await expect(sendTenantEmailOutboxRow(first)).rejects.toThrow('Det gick inte att bekräfta att mejlet ligger kvar i kön.')
+      expect(await rows('select * from tenant_email_outbox')).toEqual(before)
+      expect(await rows('select * from ops_alarm_mails')).toEqual(linked)
+    } finally { await sharedPause(false) }
+    await deliver()
+    expect(mails()).toEqual([])
+    expect(await rows('select * from tenant_email_outbox')).toEqual(before)
+  },60_000)
+
+  it('gemensamt stopp mellan kontrollerna låter larmet vänta och sedan gå exakt en gång', async () => {
+    const old = await queueAlarm(196)
+    const first = await claim(old,'queued') as Parameters<typeof sendTenantEmailOutboxRow>[0]
+    // Ändra bara tidpunkten för stoppet. Båda besluten fattas av databasen.
+    const decide = policy.getTenantOperationDecision
+    const check = vi.spyOn(policy,'getTenantOperationDecision').mockImplementationOnce(async (...args) => {
+      const initial = await decide(...args)
+      expect(initial.allowed).toBe(true)
+      await sharedPause(true)
+      return initial
+    })
+    try {
+      await expect(sendTenantEmailOutboxRow(first)).rejects.toThrow('Mejlet väntar tills det gemensamma stoppet hävs.')
+      await deliver()
+      expect(mails()).toEqual([])
+      expect(await rows('select id,status,locked_by,locked_at,lock_token,attempts from tenant_email_outbox'))
+        .toEqual([{id:old,status:'queued',locked_by:null,locked_at:null,lock_token:null,attempts:0}])
+      expect(await rows('select outbox_id,provider_attempt_started_at from ops_alarm_mails'))
+        .toEqual([{outbox_id:old,provider_attempt_started_at:null}])
+    } finally {
+      check.mockRestore()
+      await sharedPause(false)
+    }
+    await deliver()
+    await deliver()
+    expect(mails().map(mail => mail.to)).toEqual(['drift@bolag.test'])
+    expect(await rows('select id,status from tenant_email_outbox')).toEqual([{id:old,status:'sent'}])
+  },60_000)
 
   const customerMail = () => seed(`insert into tenant_email_outbox(company_id,customer_id,email_type,to_email,from_email,subject,html_body,status)
       values ('${OTHER}','${id(22)}','customer.contact','kund@annan.test','info@annan.test','Kundpost','<p>Prov</p>','queued')`)

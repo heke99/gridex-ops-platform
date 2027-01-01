@@ -6,6 +6,7 @@ import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
 
 const port = vi.hoisted(() => ({
   db: null as unknown as { client: unknown },
+  policy: vi.fn(async () => ({ allowed: true, reason_code: "ok", company_status: "active" })),
   sends: [] as Array<Record<string, unknown>>,
   sendImpl: null as null | ((input: Record<string, unknown>) => Promise<{ providerMessageId: string; status: 'sent' }>),
 }))
@@ -20,7 +21,7 @@ vi.mock('@/lib/supabase/service', () => ({
 }))
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
 vi.mock('@/lib/tenant/operationPolicy', () => ({
-  getTenantOperationDecision: async () => ({ allowed: true, reason_code: 'ok', company_status: 'active' }),
+  getTenantOperationDecision: port.policy,
 }))
 vi.mock('@/lib/email/providers', () => ({
   getEmailProvider: () => ({
@@ -361,4 +362,23 @@ it('leverantörens nej stoppar mejlet till nätägaren med skäl, medan ett avbr
     expect(port.sends).toHaveLength(1)
     expect(outbox(db)).toMatchObject(expected)
   }
+})
+
+it.each([1, 2, 3])('behåller nätägarens mejl i kön om det gemensamma stoppet kommer vid kontroll %i', async check => {
+  const db = seed()
+  port.db = db
+  const allowed = { allowed:true, reason_code:'ok', company_status:'active' }
+  try {
+    for (let n=1; n<check; n++) port.policy.mockResolvedValueOnce(allowed)
+    port.policy.mockResolvedValue({ ...allowed, allowed:false, reason_code:'platform_outbound_paused' })
+    await processManualEmailOutbox()
+    await processManualEmailOutbox()
+    expect(outbox(db)).toMatchObject({ status:'queued', attempts:0 })
+    expect(port.sends).toHaveLength(0)
+    port.policy.mockResolvedValue(allowed)
+    await processManualEmailOutbox()
+    await processManualEmailOutbox()
+    expect(port.sends).toHaveLength(1)
+    expect(outbox(db)).toMatchObject({ status:'sent' })
+  } finally { port.policy.mockReset() }
 })

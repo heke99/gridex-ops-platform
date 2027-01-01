@@ -1,7 +1,7 @@
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect, tenantUpdate, tenantInsert } from '@/lib/supabase/tenantQuery'
 import { createHash, randomUUID } from 'node:crypto'
-import { assertOutboundAllowed } from '@/lib/platform/outboundFreeze'
+import { assertManualEmailQueueAllowed } from '@/lib/platform/outboundFreeze'
 import { resolveCurrentInfoRequestScopeAuthorization } from '@/lib/onboarding/infoRequestAuthorization'
 import { findCurrentSupplierManualContact, readManualSupplierSendContext, MANUAL_SUPPLIER_INFORMATION_REQUEST_TYPE } from './manualGridOwnerSendGuards'
 import { hasExternallySendablePoa } from '@/lib/customers/poaReadiness'
@@ -90,7 +90,7 @@ export async function queueManualSupplierInformationRequest(input: {
   }
   const mailbox = await resolveManualOperationsMailbox({ companyId: input.companyId, channelType: 'supplier_switch_manual' })
   if (!mailbox) return fail('manual_mailbox_required', 'Verifierad avsändarbrevlåda för manuella handelsförfrågningar saknas.')
-  await assertOutboundAllowed({ companyId: input.companyId, channel: 'manual_email' })
+  await assertManualEmailQueueAllowed(input.companyId)
   const recipient = { ...resolveManualRecipient(contact), contact_source_table: 'platform_actor_contacts', actual_supplier_contact_email: contact.email, resolution_mode: 'real_current_supplier_contact' }
   if (!recipient.externally_sendable) return fail('supplier_environment_not_sendable', 'Miljön eller säker mottagarinställning tillåter inte extern handelsförfrågan.')
   if (!clean(company?.org_number)) return fail('tenant_organization_number_missing', 'Ombudets organisationsnummer saknas.')

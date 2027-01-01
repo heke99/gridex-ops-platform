@@ -277,7 +277,7 @@ export default async function InboundMailDetailPage({ params, searchParams }: Pr
         ) : null}
         <div className="flex flex-wrap items-center gap-3">
           <Link href="/admin/inbound-mail" className="inline-flex rounded-2xl border border-emerald-100 bg-white px-4 py-2 text-sm font-semibold text-emerald-800 shadow-sm shadow-emerald-950/5 hover:bg-emerald-50">
-            Tillbaka till Inbound Mail Engine
+            Tillbaka till inkommande post
           </Link>
           <form action={reprocessInboundEmailAction}>
             <input type="hidden" name="id" value={id} />
@@ -344,7 +344,7 @@ export default async function InboundMailDetailPage({ params, searchParams }: Pr
               <p className="mt-2 text-sm text-amber-800">Verifiera originalets Ediel-miljö mot brevlådan före fortsatt behandling.</p>
             ) : null}
             {message.match_status === IMAP_ORIGINAL_CUSTODY_UNVERIFIED ? (
-              <p className="mt-2 text-sm text-amber-800">Det sparade mejlet kunde inte verifieras mot det mottagna IMAP-originalet.</p>
+              <p className="mt-2 text-sm text-amber-800">Vi kunde inte bekräfta att det sparade mejlet stämmer med det som kom in.</p>
             ) : null}
           </div>
           <div className="rounded-3xl border border-emerald-100 bg-white p-5 shadow-sm shadow-emerald-950/5">

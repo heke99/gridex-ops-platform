@@ -490,7 +490,7 @@ export async function setCompanyOperationalStatusAction(
       return {
         ok: false,
         message:
-          'Terminal test-radering måste gå via Radera test-/felregistrering så att historikblockerare kontrolleras.',
+          'Välj Stäng felregistrerat testbolag så att bolagets historik kontrolleras.',
       }
     }
     if (!canTransitionCompanyStatus(currentStatus, nextStatus)) {
@@ -541,10 +541,14 @@ export async function deleteTestCompanyAction(
   formData: FormData
 ): Promise<CompanyActionState> {
   try {
-    await requirePlatformAdminActionAccess()
-    const actorUserId = await getCurrentUserId()
+    const { userId: actorUserId } = await requirePlatformAdminActionAccess()
     const companyId = normalizeText(formData.get('company_id'))
-    const reason = normalizeText(formData.get('reason')) || 'Radering av test-/felregistrerat bolag'
+    const reason = normalizeText(formData.get('reason'))
+    const mark = normalizeText(formData.get('test_mark'))
+    const version = normalizeText(formData.get('expected_version'))
+    if (!reason || !mark || !/^\d+$/.test(version) || !Number.isSafeInteger(Number(version))) {
+      return { ok: false, message: 'Markera först bolaget som testbolag. Läs sedan om sidan och ange en anledning.' }
+    }
 
     if (!companyId) return { ok: false, message: 'Bolag saknas.' }
 
@@ -553,7 +557,7 @@ export async function deleteTestCompanyAction(
 
     const currentStatus = normalizeCompanyStatus(company.status)
     if (currentStatus === 'closed' || currentStatus === 'deleted_test_only') {
-      return { ok: false, message: 'Bolaget är redan i ett terminalt lifecycle-läge.' }
+      return { ok: false, message: 'Bolaget har redan stängts.' }
     }
 
     const blockers = await getCompanyDeleteBlockers(companyId)
@@ -567,28 +571,22 @@ export async function deleteTestCompanyAction(
       })
       return {
         ok: false,
-        message: `Testbolaget kan inte raderas eftersom historik finns: ${blockers.map((blocker) => `${blocker.label} ${blocker.count}`).join(' · ')}. Arkivera eller använd ordinarie raderingsflöde i stället.`,
+        message: `Testbolaget har historik och får därför vara kvar. ${blockers.map((blocker) => `${blocker.label} ${blocker.count}`).join(' · ')}.`,
       }
     }
 
-    if (currentStatus !== 'pending_deletion') {
-      if (!canTransitionCompanyStatus(currentStatus, 'pending_deletion')) {
-        return { ok: false, message: `Bolaget kan inte gå från ${currentStatus} till raderingsläge.` }
-      }
-      await setCompanyStatus({
-        companyId,
-        status: 'pending_deletion',
-        actorUserId,
-        reason,
-      })
+    if (currentStatus !== 'pending_deletion' && !canTransitionCompanyStatus(currentStatus, 'pending_deletion')) {
+      return { ok: false, message: 'Bolaget kan inte stängas i nuvarande läge.' }
     }
-
-    await setCompanyStatus({
-      companyId,
-      status: 'deleted_test_only',
-      actorUserId,
-      reason,
+    const closeTestCompany = supabaseService.rpc.bind(supabaseService) as unknown as
+      (name: string, args: Record<string, unknown>) => PromiseLike<{data: unknown; error: unknown}>
+    const {data, error} = await closeTestCompany('gridex_close_marked_test_company_v1', {
+      p_company_id: companyId, p_actor_user_id: actorUserId, p_mark_id: mark,
+      p_expected_version: Number(version), p_reason: reason,
     })
+    if (error || data !== true) return {
+      ok: false, message: 'Testbolaget kunde inte stängas. Kontrollera testmarkering, kunder, avtal och affärer och läs om bolagslistan.',
+    }
 
     await logTenantGovernanceEvent({
       action: 'SUPERADMIN_COMPANY_DELETED_TEST_ONLY',
@@ -596,7 +594,7 @@ export async function deleteTestCompanyAction(
       companyId,
       reason,
       metadata: {
-        blockers: [],
+        testMark: mark, blockers: [],
         companyName: company.name,
         deletionMode: 'terminal_tombstone',
         hardDeletePerformed: false,
@@ -607,10 +605,10 @@ export async function deleteTestCompanyAction(
 
     return {
       ok: true,
-      message: 'Test-/felregistrerat bolag markerades som raderat och togs ur all normal drift. Ingen operativ historik raderades fysiskt.',
+      message: 'Testbolaget har stängts. Historiken finns kvar.',
     }
-  } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : 'Testbolaget kunde inte raderas säkert.' }
+  } catch {
+    return { ok: false, message: 'Testbolaget kunde inte stängas. Läs om bolagslistan.' }
   }
 }
 

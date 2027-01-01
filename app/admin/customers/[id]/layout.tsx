@@ -11,7 +11,7 @@ import { guardIsPlatformAdmin, loadCustomerTenantContext } from '@/lib/tenant/en
 import { resolveCustomerCardLookup } from './customer-lookup-outcome'
 import { isUuid } from '@/lib/validation/uuid'
 import { canSendSignatureForCompany } from '@/lib/tenant/governance'
-import { SEND_CONTRACT_SIGNATURE_REQUIREMENT } from './contracts/[contractId]/signature/policy'
+import { SEND_CONTRACT_SIGNATURE_REQUIREMENT, hasCurrentSignatureMembership } from './contracts/[contractId]/signature/policy'
 
 export const dynamic = 'force-dynamic'
 
@@ -47,6 +47,7 @@ export default async function CustomerWorkspaceLayout({
     !canPresentAdminLink(access, SEND_CONTRACT_SIGNATURE_REQUIREMENT)
     || !await canPresentAdminAction(SEND_CONTRACT_SIGNATURE_REQUIREMENT)
     || !await canSendSignatureForCompany(companyId)
+    || !await hasCurrentSignatureMembership(access, companyId)
   ) return card
 
   const { data: signableContracts, error } = await supabaseService

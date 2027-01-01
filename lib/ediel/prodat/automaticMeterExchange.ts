@@ -4,16 +4,17 @@ import { approveEdielInboundCase, type EdielInboundCaseRow } from '@/lib/ediel/i
 import { readStructuralSourceWire } from '@/lib/ediel/sources/structuralSourceWire'
 import { reviewReceivedStructuralSource } from '@/lib/ediel/sources/reviewReceivedStructuralSource'
 import type { EdielMessageRow } from '@/lib/ediel/types'
+import { recordInitialMeterExchange } from './initialMeterExchange'
 import type { ProdatApplicationObjectValidation } from './prodatApplicationObjectValidation'
 
 /** EL-T20. Bara ett entydigt original får gå igenom den ordinarie skrivaren.
  * En rättelse, flera objekt eller en påbörjad handläggning lämnas för granskning. */
-export async function applyAutomaticMeterExchange(message: EdielMessageRow, row: EdielInboundCaseRow,
+export async function applyAutomaticMeterExchange(message: EdielMessageRow, row: EdielInboundCaseRow & { assigned_to?: string | null },
   application: ProdatApplicationObjectValidation | null | undefined, actorUserId: string): Promise<boolean> {
   const companyId = message.company_id
   if (!companyId || message.message_code !== 'Z10' || message.message_family !== 'PRODAT' || message.direction !== 'inbound'
     || !message.raw_payload || companyId !== row.company_id || message.id !== row.ediel_message_id
-    || row.status !== 'pending_review' || row.reviewed_by || row.failure_reason
+    || row.assigned_to || row.proposed_action?.directionConflicts || row.status !== 'pending_review' || row.reviewed_by || row.failure_reason
     || Object.keys(row.review_decision ?? {}).length || application?.headerDecision !== 'accepted'
     || application.objects.length !== 1 || application.objects[0].applicationDecision !== 'accepted') return false
   const wire = readStructuralSourceWire(message.raw_payload, application.objects[0])
@@ -24,7 +25,11 @@ export async function applyAutomaticMeterExchange(message: EdielMessageRow, row:
   // den enda styrkta leveransperioden. Samma aktör och behörigheter i båda stegen.
   const source = await reviewReceivedStructuralSource({ companyId, environment: message.environment, sourceMessageId: message.id,
     reviewerUserId: actorUserId, confirmedOriginal: true, replacesSourceMessageId: null, verifyMeterBaseline: true })
-  if (source.status !== 'recorded' || source.sourceDisposition !== 'accepted') return false
+  if (source.status !== 'recorded') return false
+  if (source.sourceDisposition !== 'accepted') {
+    if (source.missingMeterBaseline !== true) return false
+    return recordInitialMeterExchange(message, row, actorUserId)
+  }
 
   // Kontrollerar också föregående mätare vid bytestiden. APERAK kräver skrivkvitto.
   const saved = await approveEdielInboundCase({ companyId, actorUserId, caseId: row.id,

@@ -71,7 +71,7 @@ it('visar förslag för rätt bolag från sparade nätområden, utan att förvä
   const params = { companyId: 'A', environment: 'production', gridAreaCode: 'AAA' }
   const defaults = companyBrpDefaults('A', params)
   const register = renderToStaticMarkup(CompanyBrpRegister({
-    companyId: 'A', rows: [], userId: 'registrar', canWrite: true, canReview: false, feedback: null, defaults,
+    companyId: 'A', rows: [], canWrite: true, canReview: false, feedback: null, defaults,
   }))
   expect(register).toContain('>AAA</textarea>')
   expect(register).toMatch(/value="production" selected=""/)

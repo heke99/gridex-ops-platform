@@ -1,3 +1,4 @@
+import { readTestCompanies } from '@/lib/tenant/edielPortalStatus'
 import { randomUUID } from 'node:crypto'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
@@ -154,10 +155,12 @@ export default async function CompaniesPage({
 
   const admin = await requirePlatformAdminAccess()
   const supabase = await createSupabaseServerClient()
-  const [companies, { data: auth }] = await Promise.all([
+  const [companies, { data: auth }, testCompanies] = await Promise.all([
     listCompanyGovernanceSummaries(),
     supabase.auth.getUser(),
+    readTestCompanies(admin.userId).catch(() => null),
   ])
+  const activeMarks = new Map((testCompanies?.marks ?? []).filter(mark => mark.exempt && !mark.removedAt).map(mark => [mark.companyId, mark.id]))
 
   const pausedCount = companies.filter((company) => company.status === 'paused').length
   const blockedCount = companies.filter((company) => !company.canHardDelete || company.missingEdielProfile || (company.blockedBillingUnderlays ?? 0) > 0).length
@@ -206,7 +209,7 @@ export default async function CompaniesPage({
           <div className="min-w-0 space-y-4">
             <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
               <h2 className="text-lg font-semibold text-slate-950">Registrerade bolag</h2>
-              <p className="mt-1 text-sm text-slate-700">Lifecycle-knappar visas bara när övergången faktiskt är tillåten. Terminalt stängda bolag kan inte återaktiveras av misstag.</p>
+              <p className="mt-1 text-sm text-slate-700">Här visas bara de ändringar som är möjliga. Ett stängt bolag kan inte öppnas igen.</p>
             </div>
 
             {companies.length === 0 ? (
@@ -218,7 +221,8 @@ export default async function CompaniesPage({
                   const hasOperationalBlockers = company.missingEdielProfile || (company.blockedBillingUnderlays ?? 0) > 0
                   const terminal = company.status === 'closed' || company.status === 'deleted_test_only'
                   const canRequestDeletion = canTransitionCompanyStatus(company.status, 'pending_deletion') && company.status !== 'pending_deletion'
-                  const canDeleteTestOnly = company.canHardDelete && (
+                  const mark = activeMarks.get(company.id)
+                  const canDeleteTestOnly = mark && company.lifecycle_state_version != null && company.canHardDelete && (
                     company.status === 'pending_deletion'
                     || canTransitionCompanyStatus(company.status, 'pending_deletion')
                   )
@@ -297,10 +301,10 @@ export default async function CompaniesPage({
                       </div>
 
                       <details className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                        <summary className="cursor-pointer text-sm font-semibold text-slate-900">Lifecycle-åtgärder</summary>
+                        <summary className="cursor-pointer text-sm font-semibold text-slate-900">Ändra bolagets status</summary>
                         {terminal ? (
                           <p className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 text-sm font-semibold text-slate-700">
-                            Bolaget är terminalt stängt. Inga fler lifecycle-åtgärder är tillåtna.
+                            Bolaget är stängt och kan inte ändras.
                           </p>
                         ) : (
                           <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -319,12 +323,14 @@ export default async function CompaniesPage({
                             {canDeleteTestOnly ? (
                               <form action={deleteTestCompanyFormAction} className="grid gap-2 rounded-2xl border border-red-200 bg-red-50 p-3">
                                 <input type="hidden" name="company_id" value={company.id} />
-                                <input aria-label="Bekräfta test/felregistrering" name="reason" required placeholder="Bekräfta test/felregistrering" className="min-w-0 rounded-xl border border-red-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-red-500" />
-                                <button className="rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-100">Radera test-/felregistrering</button>
+                                <input type="hidden" name="test_mark" value={mark} />
+                                <input type="hidden" name="expected_version" value={company.lifecycle_state_version} />
+                                <input aria-label="Varför ska testbolaget stängas?" name="reason" required placeholder="Varför ska testbolaget stängas?" className="min-w-0 rounded-xl border border-red-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-red-500" />
+                                <button className="rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-100">Stäng felregistrerat testbolag</button>
                               </form>
                             ) : company.deleteBlockers.length > 0 ? (
                               <div className="rounded-2xl border border-slate-200 bg-white p-3 text-xs font-semibold leading-5 text-slate-700">
-                                Test-radering är spärrad eftersom historik finns. Använd arkivering eller ordinarie raderingsflöde så att historiken behålls.
+                                Bolaget har historik och kan inte stängas som en felregistrering.
                               </div>
                             ) : null}
                           </div>

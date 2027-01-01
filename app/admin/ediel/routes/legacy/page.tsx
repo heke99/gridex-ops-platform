@@ -45,6 +45,7 @@ type CommunicationRouteRow = {
 }
 
 type GridOwnerRow = {
+ is_active: boolean
  id: string
  name: string
  ediel_id: string | null
@@ -231,7 +232,7 @@ export default async function AdminEdielRoutesPage() {
  routesQuery = routesQuery.eq('company_id', '00000000-0000-0000-0000-000000000000')
  }
 
- const owners = supabase.from('grid_owners').select('id,name,ediel_id,owner_code').order('name')
+ const owners = supabase.from('grid_owners').select('id,name,ediel_id,owner_code,is_active').order('name')
  const [routesResult, gridOwnersResult, testActor, prodActor] = await Promise.all([
  routesQuery
  .order('updated_at', { ascending: false }),
@@ -245,6 +246,7 @@ export default async function AdminEdielRoutesPage() {
 
  const allRoutes = (routesResult.data ?? []) as CommunicationRouteRow[]
  const gridOwners = (gridOwnersResult.data ?? []) as GridOwnerRow[]
+ const activeOwners = gridOwners.filter(owner => owner.is_active === true)
  const edielRoutes = allRoutes.filter(isEdielCandidateRoute)
  const gridOwnerById = new Map(gridOwners.map((row) => [row.id, row]))
 
@@ -282,8 +284,8 @@ export default async function AdminEdielRoutesPage() {
 
  const sortedRoutes = sortRoutesForOps(runtimeRows)
  const receiverPresets = buildReceiverPresets({
- routeRows: sortedRoutes,
- gridOwners,
+ routeRows: sortedRoutes.filter(row => !row.route.grid_owner_id || row.gridOwner?.is_active === true),
+ gridOwners: activeOwners,
  })
 
  const readyCount = sortedRoutes.filter((row) => row.ready).length
@@ -304,8 +306,8 @@ export default async function AdminEdielRoutesPage() {
  return (
  <div className="space-y-6">
  <AdminHeader
- title="Ediel-adressering & aktörsregister"
- subtitle={isPlatformAdmin ? 'Global route-governance och runtimekontroll för plattformen. Tenant-vyer visar bara bolagets egna routes.' : `Spara route-profiler för ${companyScope.companyName ?? 'ditt bolag'}: rätt Ediel-id, rätt motpart, rätt process och rätt kvittenspolicy.`}
+ title="Adresser och aktörer i Ediel"
+ subtitle={isPlatformAdmin ? 'Här ser du hur meddelanden skickas för alla bolag. Varje bolag ser bara sina egna meddelandevägar.' : `Spara meddelandevägar för ${companyScope.companyName ?? 'ditt bolag'}. Kontrollera nummer i Ediel, motpart, ärende och vilka kvitton som krävs.`}
  userEmail={context.email}
  workspaceName={isPlatformAdmin ? 'Gridex Platform' : companyScope.companyName}
  workspaceMode={isPlatformAdmin ? 'platform' : 'tenant'}
@@ -314,10 +316,10 @@ export default async function AdminEdielRoutesPage() {
  <section className="rounded-[2rem] border border-emerald-100 bg-white p-6 shadow-sm shadow-emerald-950/5">
  <div className="flex flex-wrap items-start justify-between gap-5">
  <div>
- <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700">Ediel Live setup</p>
- <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">Aktör, motpart och meddelandeväg måste vara tydligt separerade</h2>
+ <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700">Inställningar för Ediel i drift</p>
+ <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">Kontrollera avsändare, mottagare och meddelandeväg var för sig</h2>
  <p className="mt-2 max-w-5xl text-sm leading-6 text-slate-700">
- Den här sidan ska användas för livekonfiguration: eget bolags Ediel-identitet, nätägares mottagning, leverantörers/BRP-uppgifter och route-profiler för PRODAT, UTILTS, APERAK och CONTRL. Godkännandemiljö får finnas för behöriga administratörer, men produktion får aldrig bygga på hårdkodade portalvärden.
+ Ange bolagets uppgifter i Ediel, hur nätägaren tar emot meddelanden och vem som är leverantör och balansansvarig. Välj vägar för avtalsärenden, mätvärden, svar och kvitton. Använd aldrig testportalens uppgifter i drift.
  </p>
  </div>
  <div className="flex flex-wrap gap-2">
@@ -330,19 +332,19 @@ export default async function AdminEdielRoutesPage() {
  <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
  <div className="rounded-2xl border border-emerald-100 bg-emerald-50/70 p-4">
  <div className="text-sm font-semibold text-slate-950">Eget bolag</div>
- <p className="mt-2 text-sm leading-6 text-slate-700">Bolagsnamn, organisationsnummer, Ediel-id, miljö, mailbox, Application Reference och roll ska komma från tenant-konfiguration.</p>
+ <p className="mt-2 text-sm leading-6 text-slate-700">Hämta namn, organisationsnummer, nummer i Ediel, miljö, brevlåda, meddelandereferens och roll från bolagets inställningar.</p>
  </div>
  <div className="rounded-2xl border border-slate-200 bg-white p-4">
 <div className="text-sm font-semibold text-slate-950">Nätägare</div>
-<p className="mt-2 text-sm leading-6 text-slate-700">Spara Ediel-id, nätområde, optional subaddress, processer och teknisk mottagning så Z03/Z09/UTILTS-flöden hamnar rätt.</p>
+<p className="mt-2 text-sm leading-6 text-slate-700">Ange nätägarens nummer i Ediel, nätområde och vilka meddelanden nätägaren tar emot. Lägg till en extra adress vid behov.</p>
  </div>
  <div className="rounded-2xl border border-slate-200 bg-white p-4">
  <div className="text-sm font-semibold text-slate-950">Leverantörer och balansansvarig</div>
- <p className="mt-2 text-sm leading-6 text-slate-700">Motparter och balansansvarig ska vara masterdata, inte fria textfält i generatorer.</p>
+ <p className="mt-2 text-sm leading-6 text-slate-700">Välj motpart och balansansvarig i registret så att samma uppgifter används i alla meddelanden.</p>
  </div>
  <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
- <div className="text-sm font-semibold text-amber-950">Preflight före aktivering</div>
-<p className="mt-2 text-sm leading-6 text-amber-800">Route får inte vara aktiv om Ediel-id, mottagare, version, transport, ack-policy eller company/tenant-koppling saknas. Subadress krävs bara när routeprofilen uttryckligen säger det.</p>
+ <div className="text-sm font-semibold text-amber-950">Kontroll före start</div>
+<p className="mt-2 text-sm leading-6 text-amber-800">Ange bolag, nummer i Ediel, mottagare, meddelandeversion, sändsätt och krav på kvitton före start. Extra adress behövs bara när meddelandevägen kräver den.</p>
  </div>
  </div>
  </section>
@@ -350,7 +352,7 @@ export default async function AdminEdielRoutesPage() {
  <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
  <h2 className="text-lg font-semibold text-slate-950">Så fungerar driftläget</h2>
  <p className="mt-1 text-sm text-slate-700">
- Route profile styr transport, mottagare, version och kvittenspolicy. Aktörskortet styr bolagets Ediel-identitet per miljö. Lämna sender/application reference/mailbox tomt bara när aktiv aktörsprofil uttryckligen ska vara default.
+ Meddelandevägen avgör hur meddelandet skickas, vem som får det och vilka kvitton som krävs. Lämna avsändare, referens och brevlåda tomma om bolagets uppgifter för den valda miljön ska användas.
  </p>
  <div className="mt-3 grid gap-3 md:grid-cols-3">
  <div className="rounded-xl border border-white/70 bg-white p-4">
@@ -383,7 +385,7 @@ export default async function AdminEdielRoutesPage() {
  <div className="mt-2 text-3xl font-semibold text-slate-950">{sortedRoutes.length}</div>
  </div>
  <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
- <div className="text-sm text-emerald-700">Redo för live</div>
+ <div className="text-sm text-emerald-700">Klara för drift</div>
  <div className="mt-2 text-3xl font-semibold text-emerald-900">{readyCount}</div>
  </div>
  <div className="rounded-2xl border border-red-200 bg-red-50 p-4">
@@ -408,7 +410,7 @@ export default async function AdminEdielRoutesPage() {
  <section data-receiver-scope className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
  <h2 className="text-lg font-semibold text-slate-950">Den första meddelandevägen saknas</h2>
  <p className="mt-1 text-sm text-slate-700">
- Skapa första live-routen här. Välj process, motpart och miljö. Systemet ska kunna härleda rätt avsändare, mottagare, mailbox, Application Reference, version och ack-policy innan route aktiveras.
+ Välj ärende, motpart och miljö. Kontrollera avsändare, mottagare, brevlåda, referens, meddelandeversion och krav på kvitton innan du aktiverar vägen.
  </p>
 
  <div className="mt-4">
@@ -417,7 +419,7 @@ export default async function AdminEdielRoutesPage() {
 
  <form action={createEdielBootstrapRouteAction} className="mt-4 grid gap-4 lg:grid-cols-2">
  <div className="rounded-2xl border border-white/70 bg-white p-4">
- <div className="mb-3 text-sm font-semibold text-slate-900">Kommunikationsroute</div>
+ <div className="mb-3 text-sm font-semibold text-slate-900">Meddelandeväg</div>
  <div className="grid gap-3 md:grid-cols-2">
  <input aria-label="Namn på meddelandevägen"
  name="route_name"
@@ -460,10 +462,10 @@ export default async function AdminEdielRoutesPage() {
  className={textInputClassName()}
  placeholder="Mottagande e-post"
  />
- <input aria-label="Endpoint / URL"
+ <input aria-label="Mottagarens webbadress"
  name="endpoint"
  className={textInputClassName()}
- placeholder="Endpoint / URL"
+ placeholder="Mottagarens webbadress"
  />
  <select aria-label="Nätägare"
  name="grid_owner_id"
@@ -471,7 +473,7 @@ export default async function AdminEdielRoutesPage() {
  className={selectClassName()}
  >
  <option value="">Ingen specifik nätägare</option>
- {gridOwners.map((row) => (
+ {activeOwners.map((row) => (
  <option key={row.id} value={row.id}>
  {row.name}
  </option>
@@ -488,20 +490,20 @@ export default async function AdminEdielRoutesPage() {
  <div className="rounded-2xl border border-white/70 bg-white p-4">
  <div className="mb-3 text-sm font-semibold text-slate-900">Inställningar för meddelanden</div>
  <div className="grid gap-3 md:grid-cols-2">
- <input aria-label="Mottagare Ediel-id"
+ <input aria-label="Mottagarens nummer i Ediel"
  name="receiverEdielId"
  className={textInputClassName()}
- placeholder="Mottagare Ediel-id"
+ placeholder="Mottagarens nummer i Ediel"
  />
  <input aria-label="Mottagarens namn"
  name="receiverName"
  className={textInputClassName()}
  placeholder="Mottagarens namn"
  />
- <input aria-label="Mottagarens subadress (optional)"
+ <input aria-label="Extra mottagaradress (valfritt)"
  name="receiverSubAddress"
  className={textInputClassName()}
-placeholder="Mottagarens subadress (optional)"
+placeholder="Extra mottagaradress (valfritt)"
  />
 <input aria-label="Extra adress för meddelandet"
 name="receiverMessageSubAddress"
@@ -513,23 +515,23 @@ placeholder="Extra adress för meddelandet"
  className={textInputClassName()}
  placeholder="Brevlåda (tomt = aktörens standard)"
  />
- <input aria-label="Application Reference (tomt = aktörens standard)"
+ <input aria-label="Meddelandereferens (tomt = aktörens standard)"
  name="applicationReference"
  className={textInputClassName()}
- placeholder="Application Reference (tomt = aktörens standard)"
+ placeholder="Meddelandereferens (tomt = aktörens standard)"
  />
  <input aria-label="Standardversion"
  name="defaultMessageVersion"
  className={textInputClassName()}
  placeholder="Standardversion"
  />
- <select aria-label="Kvittensläge"
+ <select aria-label="Krav på kvitton"
  name="ackMode"
  defaultValue="default"
  className={selectClassName()}
  >
- <option value="default">default</option>
- <option value="none">none</option>
+ <option value="default">Standard</option>
+ <option value="none">Inget kvitto</option>
  <option value="contrl_only">Bara mottagningskvitto</option>
  <option value="contrl_and_aperak">Mottagningskvitto och svar</option>
  </select>
@@ -538,13 +540,13 @@ placeholder="Extra adress för meddelandet"
  defaultValue="edifact"
  className={selectClassName()}
  >
- <option value="edifact">edifact</option>
- <option value="xml">xml</option>
+ <option value="edifact">EDIFACT</option>
+ <option value="xml">XML</option>
  <option value="ai_list">Enligt meddelandets regler</option>
  </select>
 <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
 <input type="checkbox" name="subaddressRequired" value="true" className="h-4 w-4 rounded border-slate-300" />
-Subadress krävs för denna meddelandeväg
+Extra adress krävs för den här meddelandevägen
 </label>
  </div>
 
@@ -589,13 +591,13 @@ Subadress krävs för denna meddelandeväg
  </div>
 
  <div className="flex flex-wrap gap-2">
- <Pill text={route.is_active ? 'route aktiv' : 'route inaktiv'} tone={boolTone(route.is_active)} />
+ <Pill text={route.is_active ? 'Vägen är aktiv' : 'Vägen är avstängd'} tone={boolTone(route.is_active)} />
  <Pill
- text={runtime?.is_enabled ? 'profil aktiv' : 'profil saknas/av'}
+ text={runtime?.is_enabled ? 'Inställningarna är aktiva' : 'Inställningarna saknas eller är avstängda'}
  tone={runtime?.is_enabled ? 'emerald' : 'red'}
  />
  <Pill
- text={explanation?.isReadyForOutbound ? 'runtime redo' : 'runtime blockerad'}
+ text={explanation?.isReadyForOutbound ? 'Redo att skicka' : 'Sändning stoppad'}
  tone={explanation?.isReadyForOutbound ? 'emerald' : 'red'}
  />
  </div>
@@ -605,7 +607,7 @@ Subadress krävs för denna meddelandeväg
  <EdielReceiverPresetPicker
  presets={receiverPresets}
  title="Tidigare mottagare"
- description="Välj en tidigare sparad mottagare för att fylla i receiver-fälten för den här routen."
+ description="Välj en sparad mottagare för att fylla i uppgifterna."
  />
  </div>
 
@@ -613,23 +615,23 @@ Subadress krävs för denna meddelandeväg
  <div className="text-sm font-semibold text-slate-900">Kontroll före sändning</div>
  <p className="mt-2 text-sm text-slate-700">
  {explanation?.summary ??
- 'Ingen runtime-profil hittades för routen ännu. Det betyder att communication route finns, men Ediel-runtime kan inte förklara eller använda den fullt ut.'}
+ 'Meddelandevägen är sparad men saknar inställningar för att skicka via Ediel.'}
  </p>
  </div>
 
  <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
  <Field label="Nätägare" value={gridOwner?.name ?? null} />
  <Field label="Nätägarens Ediel-id" value={gridOwner?.ediel_id ?? null} />
- <Field label="Aktiv mottagare Ediel-id" value={effectiveReceiver} />
+ <Field label="Mottagarens nummer i Ediel" value={effectiveReceiver} />
  <Field label="Mottagande e-post" value={route.target_email} />
  <Field label="Brevlåda" value={runtime?.mailbox ?? null} />
  <Field label="Avsändarens nummer i Ediel" value={runtime?.sender_ediel_id ?? null} />
- <Field label="Mottagare Ediel-id (profil)" value={runtime?.receiver_ediel_id ?? null} />
- <Field label="Application Reference" value={runtime?.application_reference ?? null} />
-<Field label="Subadress krävs" value={runtime?.subaddress_required ? 'Ja' : 'Nej'} />
+ <Field label="Mottagarens nummer i Ediel" value={runtime?.receiver_ediel_id ?? null} />
+ <Field label="Meddelandereferens" value={runtime?.application_reference ?? null} />
+<Field label="Extra adress krävs" value={runtime?.subaddress_required ? 'Ja' : 'Nej'} />
 <Field label="Extra mottagaradress" value={runtime?.receiver_subaddress ?? runtime?.receiver_sub_address ?? null} />
 <Field label="Extra mottagaradress för meddelandet" value={runtime?.receiver_message_subaddress ?? null} />
- <Field label="Ack-mode" value={runtime?.ack_mode ?? null} />
+ <Field label="Krav på kvitton" value={runtime?.ack_mode ?? null} />
  <Field label="Meddelandestandard" value={runtime?.message_standard ?? null} />
  <Field label="Meddelandets format" value={runtime?.payload_format ?? null} />
  <Field label="Kryptering" value={runtime?.encryption_mode ?? null} />
@@ -638,12 +640,12 @@ Subadress krävs för denna meddelandeväg
 <Field label="Okrypterad produktion" value={runtime?.allow_unencrypted_production ? `Ja till ${runtime.allow_unencrypted_production_expires_at ?? 'utgångstid saknas'}` : 'Nej'} />
  <Field label="Versionsstyrning" value={runtime?.default_message_version ?? null} />
  <Field label="Mottagande system" value={route.target_system} />
- <Field label="Endpoint" value={route.endpoint} />
+ <Field label="Mottagarens webbadress" value={route.endpoint} />
  <Field label="Version av meddelandet" value={route.supported_payload_version} />
  </div>
 
  <div className="mt-4">
- <div className="mb-2 text-sm font-semibold text-slate-900">Preflight-problem</div>
+ <div className="mb-2 text-sm font-semibold text-slate-900">Att åtgärda före sändning</div>
  {explanation?.issues.length ? (
  <div className="space-y-2">
  {explanation.issues.map((issue) => (
@@ -665,7 +667,7 @@ Subadress krävs för denna meddelandeväg
  </div>
  ) : (
  <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-3 text-sm text-emerald-800">
- Inga blockerande eller varnande preflight-problem just nu.
+ Inga hinder eller varningar just nu.
  </div>
  )}
  </div>
@@ -677,18 +679,18 @@ Subadress krävs för denna meddelandeväg
  >
  <input type="hidden" name="id" value={route.id} />
  <div className="mb-3 text-sm font-semibold text-slate-900">
- Kommunikationsroute
+ Meddelandeväg
  </div>
 
  <div className="grid gap-3 md:grid-cols-2">
- <input aria-label="Routens namn" name="route_name" defaultValue={route.route_name} className={textInputClassName()} />
+ <input aria-label="Namn på meddelandevägen" name="route_name" defaultValue={route.route_name} className={textInputClassName()} />
  <select aria-label="Omfattning" name="route_scope" defaultValue={route.route_scope} className={selectClassName()}>
  <option value="supplier_switch">Leverantörsbyte</option>
  <option value="customer_masterdata">Kund- och anläggningskontroll</option>
  <option value="meter_values">Mätvärden</option>
  <option value="billing_underlay">Faktureringsunderlag</option>
  </select>
- <select aria-label="Routtyp" name="route_type" defaultValue={route.route_type} className={selectClassName()}>
+ <select aria-label="Sändsätt" name="route_type" defaultValue={route.route_type} className={selectClassName()}>
  <option value="ediel_partner">Marknadspartner</option>
  <option value="partner_api">Anslutning till partner</option>
  <option value="file_export">Fil</option>
@@ -696,7 +698,7 @@ Subadress krävs för denna meddelandeväg
  </select>
  <select aria-label="Nätägare" name="grid_owner_id" defaultValue={route.grid_owner_id ?? ''} className={selectClassName()}>
  <option value="">—</option>
- {gridOwners.map((row) => (
+ {gridOwners.filter(row => row.is_active === true || row.id === route.grid_owner_id).map((row) => (
  <option key={row.id} value={row.id}>
  {row.name}
  </option>
@@ -704,9 +706,9 @@ Subadress krävs för denna meddelandeväg
  </select>
  <input aria-label="Mottagarsystem" name="target_system" defaultValue={route.target_system} className={textInputClassName()} />
  <input aria-label="Mottagarens e-post" name="target_email" defaultValue={route.target_email ?? ''} className={textInputClassName()} />
- <input aria-label="Adress (endpoint)" name="endpoint" defaultValue={route.endpoint ?? ''} className={textInputClassName()} />
+ <input aria-label="Mottagarens webbadress" name="endpoint" defaultValue={route.endpoint ?? ''} className={textInputClassName()} />
  <input aria-label="Stödd innehållsversion" name="supported_payload_version" defaultValue={route.supported_payload_version ?? ''} className={textInputClassName()} />
- <input aria-label="Anteckning om routen" name="route_notes" defaultValue={route.notes ?? ''} className={`${textInputClassName()} md:col-span-2`} />
+ <input aria-label="Anteckning om meddelandevägen" name="route_notes" defaultValue={route.notes ?? ''} className={`${textInputClassName()} md:col-span-2`} />
  </div>
 
  <label className="mt-3 inline-flex items-center gap-2 text-sm text-slate-700">
@@ -730,68 +732,68 @@ Subadress krävs för denna meddelandeväg
  Inställningar för meddelanden
  </div>
  <p className="mb-3 text-xs text-slate-700">
-Lämna sender/application reference/mailbox tomt endast om aktiv aktörsidentitet ska vara default i vald miljö. Subadress är optional och används inte för tenant-resolve om routen inte kräver den.
+Lämna avsändare, referens och brevlåda tomma om bolagets uppgifter för den valda miljön ska användas. Extra adress används för att hitta rätt bolag bara när meddelandevägen kräver den.
  </p>
 
  <div className="grid gap-3 md:grid-cols-2">
  <input aria-label="Typ av meddelande" name="messageFamily" defaultValue={runtime?.message_family ?? 'PRODAT'} placeholder="Typ av meddelande" className={textInputClassName()} />
- <input aria-label="Business code, tomt/* = hela familjen" name="businessCode" defaultValue={runtime?.business_code ?? ''} placeholder="Business code, tomt/* = hela familjen" className={textInputClassName()} />
+ <input aria-label="Ärendekod (tomt eller * för alla)" name="businessCode" defaultValue={runtime?.business_code ?? ''} placeholder="Ärendekod (tomt eller * för alla)" className={textInputClassName()} />
  <input aria-label="Avsändarens nummer i Ediel" name="senderEdielId" defaultValue={runtime?.sender_ediel_id ?? ''} placeholder="Avsändarens nummer i Ediel" className={textInputClassName()} />
- <input aria-label="Mottagare Ediel-id" name="receiverEdielId" defaultValue={runtime?.receiver_ediel_id ?? ''} placeholder="Mottagare Ediel-id" className={textInputClassName()} />
+ <input aria-label="Mottagarens nummer i Ediel" name="receiverEdielId" defaultValue={runtime?.receiver_ediel_id ?? ''} placeholder="Mottagarens nummer i Ediel" className={textInputClassName()} />
  <input aria-label="Avsändarnamn" name="senderName" defaultValue={runtime?.sender_name ?? ''} placeholder="Avsändarnamn" className={textInputClassName()} />
  <input aria-label="Mottagarens namn" name="receiverName" defaultValue={runtime?.receiver_name ?? ''} placeholder="Mottagarens namn" className={textInputClassName()} />
  <input aria-label="Extra avsändaradress" name="senderSubAddress" defaultValue={runtime?.sender_sub_address ?? ''} placeholder="Extra avsändaradress" className={textInputClassName()} />
-<input aria-label="Mottagarens subadress (optional)" name="receiverSubAddress" defaultValue={runtime?.receiver_subaddress ?? runtime?.receiver_sub_address ?? ''} placeholder="Mottagarens subadress (optional)" className={textInputClassName()} />
+<input aria-label="Extra mottagaradress (valfritt)" name="receiverSubAddress" defaultValue={runtime?.receiver_subaddress ?? runtime?.receiver_sub_address ?? ''} placeholder="Extra mottagaradress (valfritt)" className={textInputClassName()} />
 <input aria-label="Extra adress för meddelandet" name="receiverMessageSubAddress" defaultValue={runtime?.receiver_message_subaddress ?? ''} placeholder="Extra adress för meddelandet" className={textInputClassName()} />
  <input aria-label="Brevlåda" name="mailbox" defaultValue={runtime?.mailbox ?? ''} placeholder="Brevlåda" className={textInputClassName()} />
- <input aria-label="Application reference" name="applicationReference" defaultValue={runtime?.application_reference ?? ''} placeholder="Application reference" className={textInputClassName()} />
+ <input aria-label="Meddelandereferens" name="applicationReference" defaultValue={runtime?.application_reference ?? ''} placeholder="Meddelandereferens" className={textInputClassName()} />
  <input aria-label="Standardversion" name="defaultMessageVersion" defaultValue={runtime?.default_message_version ?? ''} placeholder="Standardversion" className={textInputClassName()} />
- <select aria-label="Kvittensläge" name="ackMode" defaultValue={runtime?.ack_mode ?? 'default'} className={selectClassName()}>
- <option value="default">default</option>
- <option value="none">none</option>
+ <select aria-label="Krav på kvitton" name="ackMode" defaultValue={runtime?.ack_mode ?? 'default'} className={selectClassName()}>
+ <option value="default">Standard</option>
+ <option value="none">Inget kvitto</option>
  <option value="contrl_only">Bara mottagningskvitto</option>
  <option value="contrl_and_aperak">Mottagningskvitto och svar</option>
  </select>
  <select aria-label="Meddelandestandard" name="messageStandard" defaultValue={runtime?.message_standard ?? 'edifact'} className={selectClassName()}>
- <option value="edifact">edifact</option>
- <option value="xml">xml</option>
+ <option value="edifact">EDIFACT</option>
+ <option value="xml">XML</option>
  <option value="ai_list">Enligt meddelandets regler</option>
  </select>
  <select aria-label="Innehållsformat" name="payloadFormat" defaultValue={runtime?.payload_format ?? 'edifact'} className={selectClassName()}>
- <option value="edifact">edifact</option>
- <option value="xml">xml</option>
- <option value="raw">raw</option>
+ <option value="edifact">EDIFACT</option>
+ <option value="xml">XML</option>
+ <option value="raw">Ursprungligt innehåll</option>
  </select>
  {isPlatformAdmin && protection && route.grid_owner_id && route.company_id === companyScope.companyId &&
    route.route_scope === 'meter_values' && route.target_system === 'production_ediel' && (
    <fieldset className="space-y-2 rounded-lg border border-slate-200 p-3 md:col-span-2">
      <legend className="px-1 text-sm font-semibold">Mätvärden till nätägare</legend>
-     <p className="text-sm">TLS krävs alltid. Avtal registreras på en förberedd, stängd profil. Utan avtal lämnar du båda fälten tomma. Ett befintligt avtal tas aldrig bort genom att fälten lämnas tomma.</p>
+     <p className="text-sm">En säker anslutning krävs alltid. Registrera avtalet innan du aktiverar vägen. Lämna båda fälten tomma om avtal saknas. Tomma fält tar aldrig bort ett sparat avtal.</p>
      <label className="flex items-start gap-2 text-sm">
        <input type="checkbox" name="utiltsAgreement" value="true" defaultChecked={protection.mode === 'smime'} />
-       Jag bekräftar att bolaget och nätägaren har avtalat om S/MIME för UTILTS.
+       Jag bekräftar att bolaget och nätägaren har avtalat om kryptering med S/MIME för mätvärden.
      </label>
      <label className="block text-sm">Avtalsreferens
        <input name="utiltsAgreementReference" defaultValue={protection.reference ?? ''} maxLength={80} autoComplete="off" className={textInputClassName()} />
      </label>
-     <p className="text-sm">Ange bara referensen. Välj smime och required_encrypted, ange mottagarens publika certifikat-id och markera att mottagarcertifikat krävs. Spara sedan profilen för separat godkännande. Inget skickas när du sparar.</p>
+     <p className="text-sm">Ange avtalsreferensen. Välj S/MIME och Krav på kryptering, ange mottagarens offentliga certifikat och markera att det krävs. Spara sedan för separat godkännande. Inget skickas när du sparar.</p>
    </fieldset>
  )}
  <select aria-label="Kryptering" name="encryptionMode" defaultValue={runtime?.encryption_mode ?? ''} className={selectClassName()}>
  <option value="">—</option>
- <option value="none">none</option>
- <option value="smime">smime</option>
- <option value="pgp">pgp</option>
+ <option value="none">Ingen kryptering</option>
+ <option value="smime">S/MIME</option>
+ <option value="pgp">PGP</option>
  </select>
 <select aria-label="Signering" name="signingMode" defaultValue={runtime?.signing_mode ?? 'none'} className={selectClassName()}>
-<option value="none">signering: none</option>
-<option value="smime">signering: smime</option>
+<option value="none">Ingen signering</option>
+<option value="smime">Signera med S/MIME</option>
 </select>
-<select aria-label="Transportsäkerhet" name="transportSecurityMode" defaultValue={runtime?.transport_security_mode ?? ''} className={selectClassName()}>
-<option value="">Transport security: auto</option>
-<option value="required_encrypted">Kryptering krävs</option>
-<option value="encrypted">encrypted</option>
-<option value="unencrypted">unencrypted</option>
+<select aria-label="Säker anslutning" name="transportSecurityMode" defaultValue={runtime?.transport_security_mode ?? ''} className={selectClassName()}>
+<option value="">Välj automatiskt</option>
+<option value="required_encrypted">Krav på kryptering</option>
+<option value="encrypted">Krypterat</option>
+<option value="unencrypted">Okrypterat</option>
 <option value="needs_verification">Behöver verifieras</option>
 </select>
 <input aria-label="Mottagarens offentliga certifikat" name="receiverCertificateId" defaultValue={runtime?.receiver_certificate_id ?? runtime?.certificate_id ?? ''} placeholder="Mottagarens offentliga certifikat" className={textInputClassName()} />
@@ -800,8 +802,8 @@ Lämna sender/application reference/mailbox tomt endast om aktiv aktörsidentite
 <input type="checkbox" name="allowUnencryptedProduction" value="true" defaultChecked={runtime?.allow_unencrypted_production === true} className="h-4 w-4 rounded border-red-300" />
 Nödläge. Tillåt okrypterade avtalsärenden i drift
 </label>
-<input aria-label="Override expires" name="allowUnencryptedProductionExpiresAt" type="datetime-local" defaultValue={runtime?.allow_unencrypted_production_expires_at ? runtime.allow_unencrypted_production_expires_at.slice(0, 16) : ''} placeholder="Override expires" className={textInputClassName()} />
-<input aria-label="Orsak krävs för nöd-override" name="allowUnencryptedProductionReason" defaultValue={runtime?.allow_unencrypted_production_reason ?? ''} placeholder="Orsak krävs för nöd-override" className={`${textInputClassName()} md:col-span-2`} />
+<input aria-label="Undantaget gäller till" name="allowUnencryptedProductionExpiresAt" type="datetime-local" defaultValue={runtime?.allow_unencrypted_production_expires_at ? runtime.allow_unencrypted_production_expires_at.slice(0, 16) : ''} placeholder="Undantaget gäller till" className={textInputClassName()} />
+<input aria-label="Ange varför undantaget behövs" name="allowUnencryptedProductionReason" defaultValue={runtime?.allow_unencrypted_production_reason ?? ''} placeholder="Ange varför undantaget behövs" className={`${textInputClassName()} md:col-span-2`} />
  <select aria-label="Miljö" name="environment" defaultValue={runtime?.environment ?? 'test'} className={selectClassName()}>
  <option value="test">test</option>
  <option value="production">drift</option>
@@ -819,18 +821,18 @@ Nödläge. Tillåt okrypterade avtalsärenden i drift
  <input aria-label="Standardtidszon" name="defaultTimezone" type="number" defaultValue={runtime?.default_timezone ?? 1} className={textInputClassName()} />
  <input aria-label="Server för utgående mejl" name="smtpHost" defaultValue={runtime?.smtp_host ?? ''} placeholder="Server för utgående mejl" className={textInputClassName()} />
  <input aria-label="Port för utgående mejl" name="smtpPort" type="number" defaultValue={runtime?.smtp_port ?? ''} placeholder="Port för utgående mejl" className={textInputClassName()} />
- <input aria-label="IMAP host" name="imapHost" defaultValue={runtime?.imap_host ?? ''} placeholder="IMAP host" className={textInputClassName()} />
- <input aria-label="IMAP port" name="imapPort" type="number" defaultValue={runtime?.imap_port ?? ''} placeholder="IMAP port" className={textInputClassName()} />
- <input aria-label="Notes" name="notes" defaultValue={runtime?.route_profile_notes ?? ''} placeholder="Notes" className={`${textInputClassName()} md:col-span-2`} />
+ <input aria-label="Server för inkommande mejl" name="imapHost" defaultValue={runtime?.imap_host ?? ''} placeholder="Server för inkommande mejl" className={textInputClassName()} />
+ <input aria-label="Port för inkommande mejl" name="imapPort" type="number" defaultValue={runtime?.imap_port ?? ''} placeholder="Port för inkommande mejl" className={textInputClassName()} />
+ <input aria-label="Anteckningar" name="notes" defaultValue={runtime?.route_profile_notes ?? ''} placeholder="Anteckningar" className={`${textInputClassName()} md:col-span-2`} />
  </div>
 
  <label className="mt-3 inline-flex items-center gap-2 text-sm text-slate-700">
  <input type="checkbox" name="isEnabled" value="true" defaultChecked={runtime?.is_enabled ?? false} className="h-4 w-4 rounded border-slate-300" />
- Ediel-profil aktiv
+ Inställningarna för Ediel är aktiva
  </label>
 <label className="mt-3 ml-4 inline-flex items-center gap-2 text-sm text-slate-700">
 <input type="checkbox" name="subaddressRequired" value="true" defaultChecked={runtime?.subaddress_required === true} className="h-4 w-4 rounded border-slate-300" />
-Subadress krävs
+Extra adress krävs
 </label>
 <label className="mt-3 ml-4 inline-flex items-center gap-2 text-sm text-slate-700">
 <input type="checkbox" name="certificateRequired" value="true" defaultChecked={runtime?.certificate_required === true} className="h-4 w-4 rounded border-slate-300" />
@@ -849,29 +851,29 @@ Mottagarcertifikat krävs
  <form action={quickFixEdielTargetEmailAction} className="rounded-2xl border border-slate-200 p-4">
  <input type="hidden" name="routeId" value={route.id} />
  <div className="mb-2 text-sm font-semibold text-slate-900">Snabb komplettering: mottagaradress</div>
- <input aria-label="target_email"
+ <input aria-label="Mottagarens e-postadress"
  name="targetEmail"
  defaultValue={route.target_email ?? ''}
- placeholder="target_email"
+ placeholder="Mottagarens e-postadress"
  className={textInputClassName()}
  />
  <button className="mt-3 rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700">
- Spara email
+ Spara e-postadress
  </button>
  </form>
 
  <form action={quickFixEdielProfileBasicsAction} className="rounded-2xl border border-slate-200 p-4">
  <input type="hidden" name="routeId" value={route.id} />
- <div className="mb-2 text-sm font-semibold text-slate-900">Snabb komplettering: profilbas</div>
- <input aria-label="senderEdielId" name="senderEdielId" defaultValue={runtime?.sender_ediel_id ?? ''} placeholder="senderEdielId" className={`${textInputClassName()} mb-2`} />
- <input aria-label="receiverEdielId" name="receiverEdielId" defaultValue={runtime?.receiver_ediel_id ?? ''} placeholder="receiverEdielId" className={`${textInputClassName()} mb-2`} />
+ <div className="mb-2 text-sm font-semibold text-slate-900">Fyll i avsändare och mottagare</div>
+ <input aria-label="Avsändarens nummer i Ediel" name="senderEdielId" defaultValue={runtime?.sender_ediel_id ?? ''} placeholder="Avsändarens nummer i Ediel" className={`${textInputClassName()} mb-2`} />
+ <input aria-label="Mottagarens nummer i Ediel" name="receiverEdielId" defaultValue={runtime?.receiver_ediel_id ?? ''} placeholder="Mottagarens nummer i Ediel" className={`${textInputClassName()} mb-2`} />
  <input aria-label="brevlåda" name="mailbox" defaultValue={runtime?.mailbox ?? ''} placeholder="brevlåda" className={textInputClassName()} />
  <label className="mt-3 inline-flex items-center gap-2 text-sm text-slate-700">
  <input type="checkbox" name="enableEdiel" value="true" defaultChecked={runtime?.is_enabled ?? false} className="h-4 w-4 rounded border-slate-300" />
  Aktivera profil
  </label>
  <button className="mt-3 rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700">
- Spara profilbas
+ Spara uppgifterna
  </button>
  </form>
 

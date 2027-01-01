@@ -47,7 +47,7 @@ const company = id(1), registrar = id(2), reviewer = id(3), registration = id(4)
 const source = Buffer.from('Syntetisk bekräftelse'), sha = createHash('sha256').update(source).digest('hex')
 const write = ['communication.write', 'customers.write', 'contracts.write']
 const row: CompanyBrpRow = {
-  registrationId: registration, environment: 'test', gridAreaCode: 'TES', direction: 'consumption', dsoEdielId: '54321', dsoName: 'Syntetiskt nät', brpEdielId: '11111', brpName: 'Syntetisk balans',
+  registrationId: registration, basis: 'document', environment: 'test', gridAreaCode: 'TES', direction: 'consumption', dsoEdielId: '54321', dsoName: 'Syntetiskt nät', brpEdielId: '11111', brpName: 'Syntetisk balans',
   validFrom: '2026-01-01', validThrough: null, sourceReference: 'Avtal 1', sourceVersion: '1', sourceSha256: sha, registeredBy: registrar, registeredByName: 'Person ett', registeredAt: '2026-12-01T00:00:00Z',
   reviewedByName: null, reviewedAt: null, reviewReason: null, revokedReason: null, status: 'registered',
 }

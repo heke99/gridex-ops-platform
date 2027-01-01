@@ -92,7 +92,7 @@ assert(
 const companyPage = read('app/admin/companies/[id]/page.tsx')
 assert(
   /config\.duplicateActiveActorSettings\.length > 0/.test(companyPage) &&
-    /ambiguous_sender_settings/.test(companyPage),
+    /Det finns flera avsändare för samma miljö och roll. Välj en avsändare innan bolaget kan skicka meddelanden./.test(companyPage),
   'companies/[id]/page.tsx: surfaces duplicate active actor settings as a route-blocking warning',
 )
 

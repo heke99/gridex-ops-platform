@@ -1,0 +1,79 @@
+name: Isolerade omprov för första kunden och bolagsgränser
+on:
+  push:
+    branches: ['codex/vaga-20270109']
+    paths:
+      - '.github/workflows/vaga09-followup.yml'
+      - '__tests__/first-customer-followup.test.ts'
+      - '__tests__/helpers/agentSupplyChain.ts'
+permissions:
+  contents: read
+
+jobs:
+  local-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Förbered en tom lokal databas i minnet
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d /dev/shm/gridex-test-XXXXXXXX)"
+          npm install --prefix "$dir" --no-audit --no-fund --ignore-scripts pg@8.16.3
+          echo "GRIDEX_CUSTOMER_TEST_DIR=$dir" >> "$GITHUB_ENV"
+          echo "$(pg_config --bindir)" >> "$GITHUB_PATH"
+      - name: Kontrollera lokala prov utan uppkoppling till externa tjänster
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144 --require=${{ github.workspace }}/scripts/lib/unit-loopback-network-boundary.cjs
+        run: |
+          set -euo pipefail
+          dir="$GRIDEX_CUSTOMER_TEST_DIR"
+          initdb -D "$dir/data" --no-sync --auth-local=trust --auth-host=reject --username=postgres --encoding=UTF8 --locale=C
+          pg_ctl -D "$dir/data" -l "$dir/server.log" -o "-h '' -p 54892 -k $dir -F -c max_locks_per_transaction=1024" -w start
+          trap 'pg_ctl -D "$dir/data" -m immediate -w stop' EXIT
+          export GRIDEX_LOCAL_CHROMIUM="$(command -v google-chrome)"
+          test -x "$GRIDEX_LOCAL_CHROMIUM"
+          node_modules/.bin/vitest run --maxWorkers=1 \
+            __tests__/capway-codes-page.test.ts \
+            __tests__/capway-review-retry-sql.test.ts \
+            __tests__/capway-workspace-issuer.test.ts \
+            __tests__/invoice-correction-staff-detail.test.ts \
+            __tests__/admin-ediel-mailbox-health-presentation.test.ts \
+            __tests__/admin-ediel-mailboxes-read-state.test.ts \
+            __tests__/invoice-test-center-contract.test.ts \
+            __tests__/ediel-case-payload-company-context.test.ts \
+            __tests__/ediel-z01-test-grid-owner.test.ts \
+            __tests__/r4456-activate-blocked-company.test.ts \
+            __tests__/r4456-production-attestation.test.ts \
+            __tests__/company-admin-reception-catalog.test.ts \
+            __tests__/first-customer-followup.test.ts \
+            __tests__/saved-contract-signature-sql.test.ts \
+            __tests__/customer-card-signature-presentation.test.ts \
+            __tests__/owner-first-customer-browser.test.ts \
+            __tests__/customer-onboarding-final-audit-regression.test.ts \
+            __tests__/contract-signing-site-readiness.test.ts \
+            __tests__/outbound-pause-schema-capture.test.ts \
+            __tests__/shared-outbound-pause.test.ts \
+            __tests__/shared-pause-form.test.ts \
+            __tests__/grid-owner-contract-party-ui.test.ts \
+            __tests__/ai-list-approved-trial.test.ts \
+            __tests__/ediel-r4456-closed-routes-page.test.ts \
+            __tests__/ediel-approval-pages.test.ts \
+            __tests__/two-tenant-p3-admin-companies-page.test.ts \
+            __tests__/website-application-status-webhook.test.ts \
+            __tests__/website-api-operation-contracts.test.ts
+      - name: Kontrollera nya bolagsgränser i lokala provbolag
+        if: always() && !cancelled()
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144 --require=${{ github.workspace }}/scripts/lib/unit-loopback-network-boundary.cjs
+        run: |
+          node_modules/.bin/vitest run --maxWorkers=1 __tests__/r4456-rpc-company-isolation.test.ts \
+            -t 'gridex_(confirm_grid_owner_party|staff_customer_visible_addresses|close_marked_test_company|portal_retention_preview_batch|outbound_pause|set_outbound_pause|first_mail_transport|reserve_manual_capway_purchase|reserve_capway_dispatch_entry|resume_capway_review|save_capway_codes)|ediel_record_initial_meter_exchange_v1|ediel_register_ai_list_trial|omfattar de ändrade'

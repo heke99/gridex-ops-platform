@@ -7,7 +7,6 @@ const port = vi.hoisted(() => ({ db: null as unknown as { client: unknown } }))
 vi.mock('@/lib/supabase/service', () => ({
   get supabaseService() { return port.db.client },
 }))
-vi.mock('@/lib/platform/outboundFreeze', () => ({ assertOutboundAllowed: async () => undefined }))
 vi.mock('@/lib/customers/customerOperationEvents', () => ({ emitCustomerOperationEvent: async () => undefined }))
 vi.mock('@/lib/email/manualOperationsMailbox', async (orig) => ({
   ...(await orig<object>()),

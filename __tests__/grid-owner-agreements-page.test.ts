@@ -37,7 +37,7 @@ vi.mock('@/lib/supabase/service', async () => {
       global: {
         fetch: async (input, init) => {
           const url = new URL(String(input))
-          if (!url.pathname.endsWith('/grid_owner_access_agreements')) return Response.json([])
+          if (!url.pathname.endsWith('/grid_owner_access_agreements') && !url.pathname.endsWith('/gridex_grid_owner_party_register_v1')) return Response.json([])
           fixture.reads.push(url)
           const status = url.searchParams.get('status')?.replace(/^eq\./, '')
           let rows = fixture.agreements.filter((row) => !status || row.status === status)

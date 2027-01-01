@@ -14,6 +14,9 @@ vi.mock('@/lib/supabase/service', async () => {
 vi.mock('@/lib/staff-api/context', () => ({ requireStaffApiContext: vi.fn() }))
 vi.mock('@/lib/integrations/apiAuth', () => ({ logIntegrationApiRequest: vi.fn(), currentIntegrationApiResponseContext: () => null }))
 
+import { GET as contacts } from '@/app/api/v2/staff/customers/[ref]/contacts/route'
+import { GET as addresses } from '@/app/api/v2/staff/customers/[ref]/addresses/route'
+import { GET as sites } from '@/app/api/v2/staff/customers/[ref]/sites/route'
 import { GET } from '@/app/api/v1/staff/customers/[ref]/route'
 import { requireStaffApiContext } from '@/lib/staff-api/context'
 import { publicReference } from '@/lib/integrations/publicReferences'
@@ -27,6 +30,7 @@ const visibleAddress = '55555555-5555-4555-8555-555555555555'
 const reference = publicReference('customer', company, customer)!
 // API-117, API-118: the detail reads one visible address page through this read model.
 const rpcName = 'gridex_staff_customer_visible_addresses_v1'
+const pageRpc = 'gridex_staff_customer_visible_addresses_v2'
 const source = readFileSync('supabase/schema.sql', 'utf8')
 const migration = readFileSync('supabase/migrations/20261201180300_staff_customer_visible_addresses_page.sql', 'utf8')
 const start = migration.indexOf(`create function public.${rpcName}(`)
@@ -34,6 +38,7 @@ const end = migration.indexOf('$$;', migration.indexOf('as $$', start) + 5)
 if (start < 0 || end < 0) throw new Error('Visible address RPC declaration missing')
 const actualRpc = migration.slice(start, end + '$$;'.length)
 let db: PGlite
+let restricted = false
 let missingRpc = false
 let rpcError: Record<string, unknown> | null = null
 let rpcArguments: Record<string, unknown>[]
@@ -91,6 +96,7 @@ beforeAll(async () => {
 afterAll(async () => { await db.close() })
 afterEach(() => { vi.restoreAllMocks() })
 beforeEach(() => {
+  restricted = false
   missingRpc = process.env.GRIDEX_STAFF_CUSTOMER_RETENTION_SOURCE === 'absent'
   rpcError = null
   rpcArguments = []
@@ -105,6 +111,14 @@ beforeEach(() => {
       expect(await request.json()).toEqual({ p_company_id: company, p_reference: reference })
       return json(customer)
     }
+    if (endpoint === pageRpc) {
+      const args = await request.json() as Record<string, unknown>
+      rpcArguments.push(args)
+      if (rpcError) return json(rpcError, 503)
+      const result = await db.query<{ result: unknown }>(`select public.${pageRpc}($1,$2,$3,$4) as result`,
+        [args.p_company_id, args.p_customer_id, args.p_offset, args.p_limit])
+      return json(result.rows[0].result)
+    }
     if (url.pathname === `/rest/v1/rpc/${rpcName}`) {
       const args = await request.json() as Record<string, unknown>
       rpcArguments.push(args)
@@ -117,7 +131,15 @@ beforeEach(() => {
     if (endpoint === 'customer_protected_identities') {
       expect(url.searchParams.get('company_id')).toBe(`eq.${company}`)
       expect(url.searchParams.get('select')).toBe('customer_id')
-      return json([])
+      return json(restricted ? [{ customer_id: customer }] : [])
+    }
+    if (endpoint === 'gridex_protected_customer_ids_v1') {
+      expect(await request.json()).toEqual({ p_company_id: company })
+      return json([customer])
+    }
+    if (endpoint === 'gridex_staff_protected_customer_denied_v1') {
+      expect(await request.json()).toMatchObject({ p_company_id: company, p_customer_id: customer, p_subject: 'card' })
+      return json(true)
     }
     const columns = tables[endpoint]
     if (request.method !== 'GET' || !columns) throw new Error(`Unexpected SDK request: ${request.method} ${url.pathname}`)
@@ -132,6 +154,15 @@ beforeEach(() => {
     expect(url.searchParams.get('company_id')).toBe(`eq.${company}`)
     if (endpoint !== 'customers') {
       expect(url.searchParams.get('customer_id')).toBe(`eq.${customer}`)
+      if (url.searchParams.has('offset')) {
+        const primary = endpoint === 'customer_contacts'
+        expect(url.searchParams.get('order')).toBe((primary ? 'is_primary.desc,' : '') + 'created_at.desc,id.desc')
+        const order = primary ? 'is_primary desc, created_at desc, id desc' : 'created_at desc, id desc'
+        expect(Number(url.searchParams.get('limit'))).toBeLessThanOrEqual(101)
+        return json((await db.query(`select ${projection.join(',')} from public.${endpoint}
+          where ${filters.join(' AND ')} order by ${order} limit $3 offset $4`,
+          [...values, url.searchParams.get('limit'), url.searchParams.get('offset')])).rows)
+      }
       expect(url.searchParams.get('limit')).toBe('101')
     }
     return json((await db.query(`SELECT ${projection.join(',')} FROM public.${endpoint} WHERE ${filters.join(' AND ')}`, values)).rows)
@@ -189,5 +220,75 @@ describe('staff customer detail retention prerequisite', () => {
       has_function_privilege('service_role', oid, 'EXECUTE') AS service, has_function_privilege('anon', oid, 'EXECUTE') AS anon
       FROM pg_proc WHERE proname = $1`, [rpcName])
     expect(owner.rows).toEqual([{ owner: 'gridex_ediel_retention_owner', service: true, anon: false }])
+  })
+})
+
+describe('PROD-88 staff V2 customer pages', () => {
+  const handlers = { contacts, addresses, sites }
+  function page(list: keyof typeof handlers, query = '') {
+    return handlers[list](new NextRequest(`https://app.example.invalid/api/v2/staff/customers/${reference}/${list}${query}`),
+      { params: Promise.resolve({ ref: reference }) })
+  }
+  beforeAll(async () => {
+    await db.exec(readFileSync('supabase/migrations/20270120680659_staff_address_page.sql', 'utf8'))
+    await db.query(`insert into customer_addresses(company_id,customer_id,street_1,created_at)
+      select $1,$2,'Äldre adress','2026-01-01' from generate_series(1,104)`, [company, customer])
+    await db.query(`insert into customer_contacts(company_id,customer_id,name,is_primary)
+      select $1,$2,'Kontakt ' || n,n=1 from generate_series(1,205) n`, [company, customer])
+    await db.query(`insert into customer_sites(company_id,customer_id,site_name)
+      select $1,$2,'Plats ' || n from generate_series(1,205) n`, [company, customer])
+  })
+  it.each([['contacts', 'contact'], ['addresses', 'address'], ['sites', 'facility']] as const)(
+    'reads 205 distinct visible %s in three pages', async (list, kind) => {
+      const refs = new Set<string>()
+      for (const n of [1, 2, 3]) {
+        const response = await page(list, n === 1 ? '' : '?page=' + n)
+        expect(response.status).toBe(200)
+        const { data } = await response.json()
+        expect(Object.keys(data).sort()).toEqual([list, 'pagination'].sort())
+        expect(data.pagination).toEqual({ page: n, page_size: 100, has_more: n < 3 })
+        expect(data[list]).toHaveLength(n === 3 ? 5 : 100)
+        expect(JSON.stringify(data)).not.toContain(customer)
+        for (const item of data[list]) {
+          expect(item.id).toBeUndefined()
+          refs.add(item[kind + '_reference'])
+        }
+      }
+      expect(refs.size).toBe(205)
+      expect(refs.has(publicReference('address', company, erasedAddress)!)).toBe(false)
+      expect(rpcArguments).toEqual(list === 'addresses' ? [0, 100, 200].map(p_offset =>
+        ({ p_company_id: company, p_customer_id: customer, p_offset, p_limit: 101 })) : [])
+    })
+  it.each(['contacts', 'addresses', 'sites'] as const)('rejects protected %s before reading the list', async list => {
+    restricted = true
+    expect((await page(list)).status).toBe(403)
+    expect(sdkFetch.mock.calls.map(([url, init]) => new URL(new Request(url, init).url).pathname))
+      .toEqual(['/rest/v1/rpc/gridex_staff_customer_id_for_reference_v1', '/rest/v1/customer_protected_identities',
+        '/rest/v1/rpc/gridex_protected_customer_ids_v1', '/rest/v1/rpc/gridex_staff_protected_customer_denied_v1'])
+  })
+  it('accepts a smaller page and an empty final page', async () => {
+    expect((await (await page('contacts', '?page_size=2')).json()).data.contacts[0].name).toBe('Kontakt 1')
+    expect((await (await page('sites', '?page_size=5&page=42')).json()).data)
+      .toEqual({ sites: [], pagination: { page: 42, page_size: 5, has_more: false } })
+  })
+  it.each(['page=0', 'page=1&page=2', 'page_size=101', 'page_size=-1', 'page=1e2', 'company_id=other'])(
+    'rejects %s before reading', async query => {
+      expect((await page('sites', '?' + query)).status).toBe(422)
+      expect(sdkFetch).not.toHaveBeenCalled()
+    })
+  it('stops on a retention failure and enforces the database owner, scope and bounds', async () => {
+    rpcError = { code: 'XX000', message: 'Synthetic retention failure' }
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const response = await page('addresses', '?page=2')
+    expect(response.status).toBe(500)
+    expect((await response.json()).data).toBeUndefined()
+    const sql = `select public.${pageRpc}($1,$2,$3,$4)`
+    await expect(db.query(sql, [foreignCompany, customer, 0, 101])).rejects.toThrow('customer_record_customer_scope_required')
+    await expect(db.query(sql, [company, customer, -1, 101])).rejects.toThrow('staff_customer_address_page_invalid')
+    await expect(db.query(sql, [company, customer, 0, 102])).rejects.toThrow('staff_customer_address_page_invalid')
+    expect((await db.query(`select pg_get_userbyid(proowner) as owner,
+      has_function_privilege('service_role',oid,'EXECUTE') as service, has_function_privilege('anon',oid,'EXECUTE') as anon,
+      has_function_privilege('authenticated',oid,'EXECUTE') as authenticated from pg_proc where proname=$1`, [pageRpc])).rows)
+      .toEqual([{ owner: 'gridex_ediel_retention_owner', service: true, anon: false, authenticated: false }])
   })
 })

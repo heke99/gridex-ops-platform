@@ -49,7 +49,7 @@ export default async function CompanyStatusLayout({
             Produktion · {company.productionApproved ? 'Godkänd' : 'Ej godkänd'}
           </span>
           <span className="text-xs font-semibold text-slate-500">
-            Tenantstatus styr åtkomst och arbete i OPS. Produktionsgodkännande styr live Ediel och externa produktionsflöden.
+            Bolagets status avgör vem som får arbeta i systemet. Ett separat godkännande krävs för att skicka riktiga meddelanden och använda externa tjänster i drift.
           </span>
         </div>
       </div>

@@ -278,3 +278,15 @@ it.each([false, true])('OPS-068: läsfel i historiken lämnar ansökan synlig ut
   expect(html).toContain(platform ? 'Teknisk historik kunde inte hämtas' : 'Kundens historik kunde inte hämtas')
   expect(html).not.toContain('DOLDA_UPPGIFTER')
 })
+
+it.each([false, true])('behåller vald nätägare även när ansökan har en äldre uppgift (plattform %s)', async platform => {
+  io.platform = platform
+  for (const [saved, original, expected] of [['vald', 'gammal', 'vald'], ['vald', null, 'vald'], [null, 'ursprung', 'ursprung']] as const) {
+    io.rows = [application({ grid_owner_id: saved, payload: { site: { grid_owner_id: original } } })]
+    const html = renderToStaticMarkup(await ApplicationsPage({ searchParams: Promise.resolve({}) }))
+    const fields = html.match(/<input\b[^>]*name="grid_owner_id"[^>]*>/g) ?? []
+    expect(fields).toHaveLength(1)
+    expect(fields[0]).toContain('value="' + expected + '"')
+    expect(fields[0]?.includes('type="hidden"')).toBe(!platform)
+  }
+})

@@ -3,7 +3,7 @@ import { resolveCapwayIssuer } from '@/lib/integrations/billing/capway/workspace
 import { buildCapwayInvoicePayload } from '@/lib/integrations/billing/capway/payloadBuilder'
 import type { CapwayConnectionConfig } from '@/lib/integrations/billing/capway/types'
 
-import { sendApprovedInvoiceExportRun } from '@/lib/billing/invoiceApprovedDispatch'
+import { retryCapwayInvoice, sendApprovedInvoiceExportRun } from '@/lib/billing/invoiceApprovedDispatch'
 import { invoiceApprovalSnapshotSha256, INVOICE_APPROVAL_SNAPSHOT_SCHEMA } from '@/lib/billing/invoiceApprovalSnapshot'
 
 const { eq, from, due, send, rpc, otherIds, numberFilter } = vi.hoisted(() => ({
@@ -119,7 +119,9 @@ vi.mock('@/lib/integrations/billing/capway/client', () => ({
   CapwayApticClient: class { createInvoices = send },
 }))
 
-it('dispatch verifies the frozen customer and owner before recording a due date or contacting Capway', async () => {
+it.each(['ordinary','pending','needs_review'])('dispatch verifies the frozen customer and owner before recording a due date or contacting Capway (%s)', async mode => {
+  due.mockReset()
+  send.mockReset()
   const snapshot = {
     schema: INVOICE_APPROVAL_SNAPSHOT_SCHEMA, customer, site: null, metering_point: null, contract: null,
     distribution: null, payment_terms: { payment_days: 30, basis: 'provider_config' },
@@ -141,6 +143,7 @@ it('dispatch verifies the frozen customer and owner before recording a due date 
       billing_provider_environment: 'test', invoice_export_enabled: true },
     customer_invoices: { id: 'invoice', customer_id: customer.id, metadata, ...totals, calculation_snapshot_sha256: 'a'.repeat(64) },
   }
+  const closed = vi.fn()
   let vatRate = 0.25
   const cases: Record<string, unknown>[] = []
   from.mockImplementation((table: string) => {
@@ -149,6 +152,8 @@ it('dispatch verifies the frozen customer and owner before recording a due date 
       select: (_fields: string, options?: { head: boolean }) => options?.head ? { eq: numberFilter } : query,
       eq: (field: string, value: string) => field === 'normalized_org_number' ? eq(field, value) : query,
       in: () => query,
+      update: (values: unknown) => { expect(table).toBe('customer_operation_tasks'); closed(values); return query },
+      is: () => ({error:null}),
       insert: (row: Record<string, unknown>) => {
         expect(table).toBe('customer_operation_tasks')
         cases.push(row)
@@ -176,6 +181,48 @@ it('dispatch verifies the frozen customer and owner before recording a due date 
     task_type: 'capway_vat_review', status: 'action_required', metadata: { invoiceId: 'invoice', invoiceExportItemId: 'item' } })])
   expect(due).not.toHaveBeenCalled()
   expect(send).not.toHaveBeenCalled()
+  if (mode !== 'ordinary') {
+    const item = rows.invoice_export_items as Record<string,unknown>
+    Object.assign(item, { status: mode, updated_at: 'before', attempt_count: 0, error_code: 'capway_vat_review' })
+    Object.assign(rows.customer_invoices as object, { invoice_export_item_id: 'item', status: 'draft', company_id: workspace.id })
+    Object.assign(rows.invoice_export_runs as object, { provider: config.provider, financing_mode: 'invoice_service' })
+    const retry = () => retryCapwayInvoice({ companyId: workspace.id, itemId:'item', actorUserId:'actor' },
+      { taskId:'task', invoiceId:'invoice', updatedAt:'before' })
+    await expect(retry()).resolves.toBe('capway_vat_review')
+    expect(rpc).not.toHaveBeenCalled()
+    vatRate = 0.25
+    const service = config.defaultService
+    try {
+      config.defaultService = ''
+      await expect(retry()).resolves.toBe('capway_codes_review')
+    } finally { config.defaultService = service }
+    expect(send).not.toHaveBeenCalled()
+    expect(due).not.toHaveBeenCalled()
+    expect(closed).not.toHaveBeenCalled()
+    rpc.mockResolvedValueOnce({data:null,error:{message:'stale'}})
+    await expect(retry()).rejects.toThrow('Läs om fakturan')
+    expect(send).not.toHaveBeenCalled()
+    rpc.mockResolvedValueOnce({data:'after'})
+      .mockResolvedValueOnce({data:'entry'})
+      .mockResolvedValueOnce({data:'entry'})
+      .mockResolvedValueOnce({data:{id:'item',status:'sent',invoiceGuid:'ack'}})
+    send.mockImplementationOnce(async (_payload, _key, reserve, ack) => {
+      await reserve('test')
+      ack(201)
+      return { invoiceGuids:['ack'] }
+    })
+    await expect(retry()).resolves.toBe('sent')
+    expect(rpc).toHaveBeenCalledWith('gridex_resume_capway_review_v1', expect.objectContaining({
+      p_company_id:workspace.id,p_item_id:'item',p_invoice_id:'invoice',p_task_id:'task',p_lease:'lease',p_expected_at:'before',
+    }))
+    expect(rpc).toHaveBeenCalledWith('gridex_reserve_direct_capway_invoice_v1',expect.objectContaining({
+      p_updated_at:'after',p_item:'item',p_provider_key:'invoice:workspace:item',
+    }))
+    expect(closed).toHaveBeenCalledWith(expect.objectContaining({status:'done'}))
+    await expect(retry()).rejects.toThrow('ändrats')
+    expect(send).toHaveBeenCalledTimes(1)
+    return
+  }
   vatRate = 0.25
   await dispatch()
   expect(due).toHaveBeenCalledWith(expect.objectContaining({ companyId: workspace.id }))

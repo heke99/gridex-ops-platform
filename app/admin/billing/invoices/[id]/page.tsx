@@ -1,3 +1,5 @@
+import { capwayRetryCandidate, readCapwayReview } from '@/lib/billing/capwayReviewRetry'
+import { retryCapwayInvoiceAction } from './capway-actions'
 import RetryDispute from './RetryDispute'
 import { invoicePeriodLastDay } from '@/lib/billing/invoicePaymentPeriod'
 import { customerFileAccess } from '@/lib/customers/protectedIdentity'
@@ -25,7 +27,7 @@ import VoidInvoiceDraftPanel from './VoidInvoiceDraftPanel'
 
 export const dynamic = 'force-dynamic'
 
-type Props = { params: Promise<{ id: string }>; searchParams?: Promise<{ draft_void?: string | string[] }> }
+type Props = { params: Promise<{ id: string }>; searchParams?: Promise<{ draft_void?: string | string[]; capway?: string }> }
 type Row = Record<string, unknown>
 
 function text(value: unknown): string | null {
@@ -153,6 +155,17 @@ export default async function InvoiceReviewDetailPage({ params, searchParams }: 
   const retryRequest = typeof previous === 'string' && previous && detail.item.provider === 'capway_aptic' &&
     detail.item.provider_invoice_guid && !['credited', 'cancelled', 'disputed'].includes(String(detail.item.provider_status)) &&
     user?.id === admin.userId && await canPresentOperationalAction(['billing_underlay.export'], companyId) ? previous : null
+  let capwayTask = null
+  let capwayUnavailable = false
+  if (invoiceId && detail.item.id === id && !fileExport && !reservation && !detail.reservationReadFailed &&
+      user?.id === admin.userId && capwayRetryCandidate(detail.item, invoice, companyId)) {
+    try {
+      if (await canPresentOperationalAction(['billing_underlay.export'], companyId)) {
+        capwayTask = await readCapwayReview(companyId, detail.item, invoice)
+      }
+    } catch (error) { unstable_rethrow(error); capwayUnavailable = true }
+  }
+  const capway = (await searchParams)?.capway
   const voidCode = (await searchParams)?.draft_void
   const voidError = typeof voidCode === 'string' && Object.hasOwn(INVOICE_DRAFT_VOID_MESSAGES, voidCode) ? INVOICE_DRAFT_VOID_MESSAGES[voidCode] : null
 
@@ -164,6 +177,24 @@ export default async function InvoiceReviewDetailPage({ params, searchParams }: 
         userEmail={user?.email ?? null}
       />
       <main className="space-y-6 p-6 lg:p-8">
+        {capway === 'sent' && detail.item.status === 'sent' && <p role="status">Capway har tagit emot fakturan.</p>}
+        {capway === 'sent_task_open' && detail.item.status === 'sent' &&
+          <p role="status">Capway har tagit emot fakturan. Avsluta kontrolluppgiften separat.</p>}
+        {(capway === 'check' || capwayUnavailable) &&
+          <p role="alert">Kontrollera fakturans status och kvitto hos Capway innan du försöker igen.</p>}
+        {capwayTask && invoiceId && <form action={retryCapwayInvoiceAction} className="space-y-3 rounded-2xl border border-amber-300 bg-amber-50 p-5">
+          <h2 className="font-bold">Fakturan väntar på kontroll</h2>
+          <p>{(capway === 'capway_vat_review' || capway === 'capway_codes_review' ? capway : capwayTask.task_type) === 'capway_vat_review'
+            ? 'Kontrollera att momssatsen och momsbeloppet stämmer.' : 'Kontrollera att bolagets koder hos Capway är rätt.'}</p>
+          <Link className="block underline" href="/admin/billing/integrations/capway">Bolagets koder hos Capway</Link>
+          <p>När du försöker igen kontrolleras fakturan på nytt. Om allt stämmer skickas bara den här fakturan till Capway.</p>
+          <input type="hidden" name="company" value={companyId} />
+          <input type="hidden" name="invoice" value={invoiceId} />
+          <input type="hidden" name="item" value={id} />
+          <input type="hidden" name="version" value={String(detail.item.updated_at)} />
+          <input type="hidden" name="task" value={capwayTask.id} />
+          <button className="rounded-xl bg-slate-950 px-4 py-2 font-semibold text-white">Försök igen</button>
+        </form>}
         {retryRequest && <RetryDispute key={retryRequest} companyId={companyId} itemId={id} requestId={retryRequest} />}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link href={`/admin/billing${billingMonth ? `?month=${billingMonth}` : ''}`} className="text-sm font-semibold text-slate-600 hover:text-slate-950">

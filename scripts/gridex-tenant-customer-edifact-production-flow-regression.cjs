@@ -60,7 +60,10 @@ assert(/loadCompanyRouteReadiness/.test(page), 'route-readiness admin loads comp
 // Admin UI surfaces a specific reason + next action, not only generic copy (Error E).
 assert(/communication_route_insert_failed:/.test(page), 'admin UI maps communication_route_insert_failed to a specific message')
 assert(/const NEXT_ACTIONS/.test(page) && /Nästa steg:/.test(page), 'admin UI shows a controlled next action for materialization errors')
-assert(/Orsakskod:/.test(page), 'admin UI shows the reason code while keeping raw SQL in audit')
+assert(page.includes('context.isPlatformAdmin && context.roles?.some(isPlatformSuperAdminRole)') &&
+  page.includes("technical && banner.kind === 'error' && banner.code") &&
+  page.includes('<summary>Tekniska uppgifter</summary>{banner.code}'),
+  'only superadmins see the reason code in technical details while raw SQL stays in audit')
 
 // Materializer never throws raw errors and runs a 3-ID postcheck (Error D).
 assert(/route_materialization_postcheck_failed/.test(materializer), 'materializer returns route_materialization_postcheck_failed instead of throwing')

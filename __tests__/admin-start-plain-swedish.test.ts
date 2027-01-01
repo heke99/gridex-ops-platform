@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { createElement } from 'react'
+import { jsx } from 'react/jsx-runtime'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { DiagnosticDetails } from '@/components/admin/ediel/OperatorFeedback'
@@ -28,7 +28,7 @@ describe('Enkel svenska för administratörer och bolag', () => {
 
   it('utelämnar koder utan behörighet och fäller ihop dem för den som får se dem', () => {
     const view = (allowed: boolean) => renderToStaticMarkup(
-      createElement(DiagnosticDetails, { allowed, children: 'test_code' }),
+      jsx(DiagnosticDetails, { allowed, children: 'test_code' } satisfies Parameters<typeof DiagnosticDetails>[0]),
     )
     expect(view(false)).toBe('')
     expect(view(true)).toContain('test_code')

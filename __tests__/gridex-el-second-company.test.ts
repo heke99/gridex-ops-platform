@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 import { companyContext, customerStartCatalog, newCompany, registrar } from './helpers/customerStartCatalog'
 import { getCompanyOnboardingReadiness, recalculateCompanyOnboardingReadiness } from '@/lib/onboarding/companyReadiness'
@@ -27,6 +28,7 @@ it('låter Gridex El 2 välja balansansvarig utan dokument och lämnar första b
   db = await createFullCanonicalDatabase()
   try {
     await customerStartCatalog(db)
+    await applyForwardMigration(db, '20270120680652_initial_company_contact.sql')
     await newCompany(db, first, admin1, 1)
     expect(await startup(first)).toEqual([])
     await newCompany(db, second, admin2, 2)
@@ -37,9 +39,16 @@ it('låter Gridex El 2 välja balansansvarig utan dokument och lämnar första b
     expect(await companyContext(db, admin1, second)).not.toMatchObject({ selected_company_id: second })
     expect((await db.query('select user_id,membership_role from public.company_memberships where company_id=$1', [second])).rows)
       .toEqual([{ user_id: admin2, membership_role: 'company_admin' }])
-    expect((await db.query('select owner_user_id from gridex_first_z03.owner_bindings where company_id=$1', [second])).rows).toEqual([])
-    expect((await db.query("select public.gridex_company_operations_contact_user_v1($1,'test') who", [second])).rows).toEqual([{ who: null }])
-    expect(await signatureEmailBlocker(second)).toContain('Signeringslänken kan inte skickas')
+    expect((await db.query('select owner_user_id from gridex_first_z03.owner_bindings where company_id=$1', [second])).rows).toEqual([{ owner_user_id: admin2 }])
+    expect((await db.query("select public.gridex_company_operations_contact_user_v1($1,'test') who", [second])).rows).toEqual([{ who: admin2 }])
+    for (const [company, admin] of [[first, admin1], [second, admin2]]) {
+      expect((await db.query('select actor_id from gridex_first_z03.assigned_owner_v1($1)', [company])).rows)
+        .toEqual([{ actor_id: admin }])
+      expect((await db.query('select 1 from gridex_first_z03.decisions where company_id=$1', [company])).rows).toEqual([])
+    }
+    expect((await db.query('select sender_email,domain,verification_status from public.company_email_settings where company_id=$1', [second])).rows)
+      .toEqual([{ sender_email: 'bolag2@example.invalid', domain: 'example.invalid', verification_status: 'not_started' }])
+    expect(await signatureEmailBlocker(second)).toContain('en verifierad domän')
     // Syntetisk registerpost. Inga beslut eller befogenheter läggs till för bolagen.
     const actor = '00000000-0000-4000-8000-000000004205'
     await db.query("insert into public.platform_market_actors(id,name,status,match_status) values ($1,'Provbalans','active','verified')", [actor])

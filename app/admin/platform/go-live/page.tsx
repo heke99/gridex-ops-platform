@@ -1,3 +1,5 @@
+import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
+import { sharedPausePanel } from './SharedPausePanel'
 import { platformMailPanel } from './PlatformMailPanel'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
@@ -24,6 +26,7 @@ export default async function PlatformGoLivePage() {
         workspaceMode="platform"
       />
       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
+        {admin.roles?.some(isPlatformSuperAdminRole) ? await sharedPausePanel() : null}
         {await platformMailPanel()}
         <GoLiveSetupOverview summaries={goLiveSummaries} />
         <ActorTestingStats summaries={summaries} />

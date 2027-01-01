@@ -1,3 +1,5 @@
+import { isSharedOutboundPause } from '@/lib/platform/sharedOutboundPause'
+import { releasePausedEdielClaim } from './sharedPause'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
@@ -12,6 +14,8 @@ export type ClaimedEdielOutboxItem = {
   environment: string | null
   locked_by?: string | null
   current_send_attempt_id?: string | null
+  attempts?: number
+  send_attempt_count?: number
 }
 
 function clean(value: unknown): string | null {
@@ -92,6 +96,7 @@ export async function claimEdielOutboxItemsWithProgress(params: {
   }
   const claimed = data.items as ClaimedEdielOutboxItem[]
   const allowed: ClaimedEdielOutboxItem[] = []
+  let released = 0
   for (const item of claimed) {
     const attemptId = clean(item.current_send_attempt_id)
     if (params.batchRunId && !attemptId) throw new Error('ediel_outbox_batch_attempt_missing')
@@ -107,7 +112,13 @@ export async function claimEdielOutboxItemsWithProgress(params: {
     }
     const operation = item.environment === 'production' ? 'ediel.production.send' : 'ediel.test.process'
     let decision = await getTenantOperationDecision(item.company_id, operation)
-    if (!decision.allowed && await isStoredEdielResponse(item)) decision = await getTenantOperationDecision(item.company_id, 'ediel.response.send')
+    if (!decision.allowed && !isSharedOutboundPause(decision.reason_code) && await isStoredEdielResponse(item)) decision = await getTenantOperationDecision(item.company_id, 'ediel.response.send')
+    if (!decision.allowed && isSharedOutboundPause(decision.reason_code)) {
+      await releasePausedEdielClaim({ companyId: item.company_id, outboxId: item.id, workerId, runId: params.batchRunId,
+        attemptId: clean(item.current_send_attempt_id), attempts: item.attempts, sendAttemptCount: item.send_attempt_count })
+      released += 1
+      continue
+    }
     if (!decision.allowed) {
       await blockClaimedOutboxItem({
         outboxItemId: item.id,
@@ -127,7 +138,7 @@ export async function claimEdielOutboxItemsWithProgress(params: {
     }
     allowed.push(item)
   }
-  return { items: allowed, claimed: claimed.length, blocked: claimed.length - allowed.length, staleTransitionCount: data.staleTransitionCount }
+  return { items: allowed, claimed: claimed.length - released, blocked: claimed.length - released - allowed.length, staleTransitionCount: data.staleTransitionCount }
 }
 
 // Keep the existing array API for callers that do not need raw queue progress.
@@ -186,7 +197,12 @@ export async function claimEdielOutboxItem(params: {
   }
   const operation = claimed.environment === 'production' ? 'ediel.production.send' : 'ediel.test.process'
   let decision = await getTenantOperationDecision(claimed.company_id, operation)
-  if (!decision.allowed && await isStoredEdielResponse(claimed)) decision = await getTenantOperationDecision(claimed.company_id, 'ediel.response.send')
+  if (!decision.allowed && !isSharedOutboundPause(decision.reason_code) && await isStoredEdielResponse(claimed)) decision = await getTenantOperationDecision(claimed.company_id, 'ediel.response.send')
+  if (!decision.allowed && isSharedOutboundPause(decision.reason_code)) {
+    await releasePausedEdielClaim({ companyId: claimed.company_id, outboxId: claimed.id, workerId: args.p_worker_id,
+      attemptId: clean(claimed.current_send_attempt_id), attempts: claimed.attempts, sendAttemptCount: claimed.send_attempt_count })
+    return null
+  }
   if (!decision.allowed) {
     await blockClaimedOutboxItem({
       outboxItemId: claimed.id,

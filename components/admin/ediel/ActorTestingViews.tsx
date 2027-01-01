@@ -57,8 +57,8 @@ export function ActorTestingStats({ summaries }: { summaries: ActorTestingSummar
     <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <Stat label="Bolag" value={summaries.length} />
       <Stat label="Aktörstest godkänt" value={approved} />
-      <Stat label="Redo för live-kontroll" value={readyForLive} />
-      <Stat label="Live / blockerade" value={`${live} / ${blocked}`} />
+      <Stat label="Redo för kontroll inför drift" value={readyForLive} />
+      <Stat label="I drift eller stoppade" value={`${live} / ${blocked}`} />
     </section>
   )
 }
@@ -104,8 +104,8 @@ export function ActorTestingCompanyTable({
                 <td className="px-6 py-4 font-mono text-xs text-slate-700">{summary.company.ediel_id ?? summary.company.test_ediel_id ?? '–'}</td>
                 <td className="px-6 py-4">
                   <div>{summary.company.brp_name ?? '–'}</div>
-                  <div className="mt-1 text-xs text-slate-500">{summary.company.brp_ediel_id ?? 'BRP Ediel-id saknas'}</div>
-                  <div className="mt-2"><Badge tone={String(summary.company.brp_status).toLowerCase() === 'active' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800'}>{summary.company.brp_status ?? 'BRP ej aktiv'}</Badge></div>
+                  <div className="mt-1 text-xs text-slate-500">{summary.company.brp_ediel_id ?? 'Den balansansvarigas nummer i Ediel saknas'}</div>
+                  <div className="mt-2"><Badge tone={String(summary.company.brp_status).toLowerCase() === 'active' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800'}>{summary.company.brp_status ?? 'Balansansvarig är inte aktiv'}</Badge></div>
                 </td>
                 <td className="px-6 py-4 font-semibold text-slate-900">{summary.prodatPassed}/{summary.prodatTotal}</td>
                 <td className="px-6 py-4 font-semibold text-slate-900">{summary.utiltsPassed}/{summary.utiltsTotal}</td>
@@ -132,7 +132,7 @@ export function ActorCompanyIdentityCard({ summary }: { summary: ActorTestingSum
         <div>
           <div className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">Bolagets ID-kort</div>
           <h2 className="mt-2 text-2xl font-black text-slate-950">{c.name}</h2>
-          <p className="mt-2 text-sm leading-6 text-slate-700">Company ID: <span className="font-mono">{c.id}</span></p>
+          <p className="mt-2 text-sm leading-6 text-slate-700">Bolagets nummer <span className="font-mono">{c.id}</span></p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Badge tone={statusTone(summary.actorTestStatus)}>{getActorTestingStatusLabel(summary.actorTestStatus)}</Badge>
@@ -142,7 +142,7 @@ export function ActorCompanyIdentityCard({ summary }: { summary: ActorTestingSum
 
       <div className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <Info label="Orgnummer" value={c.org_number} />
-        <Info label="White-label plattform" value={c.white_label_platform_id} />
+        <Info label="Plattform för eget varumärke" value={c.white_label_platform_id} />
         <Info label="Ediel-id" value={c.ediel_id ?? c.test_ediel_id} />
         <Info label="Roll" value={c.market_role ?? c.actor_role} />
         <Info label="Balansansvarig" value={c.brp_name} />
@@ -160,7 +160,7 @@ export function ActorCompanyIdentityCard({ summary }: { summary: ActorTestingSum
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5">
           <h3 className="font-semibold text-slate-950">Produktionssättning</h3>
           <p className="mt-2 text-sm text-slate-700">Balansansvarig: {c.brp_status ?? '–'} · Produktionsaktör: {summary.hasProductionActorProfile ? 'Aktiv' : 'Saknas'} · meddelandevägar: {summary.hasProductionRoute ? 'Klara' : 'Saknas'} · brevlåda: {summary.hasVerifiedMailbox ? 'Verifierad' : 'Saknas'}</p>
-          <p className="mt-1 text-sm text-slate-700">Live-status: {c.live_ediel_enabled ? 'Aktiverad' : 'Ej aktiverad'}</p>
+          <p className="mt-1 text-sm text-slate-700">Drift {c.live_ediel_enabled ? 'Aktiverad' : 'Ej aktiverad'}</p>
         </div>
       </div>
     </section>
@@ -187,8 +187,8 @@ export function ActorTestPackageCards({ summary, readonly = false }: { summary: 
           <input type="hidden" name="company_id" value={summary.company.id} />
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="font-semibold text-emerald-950">Synka från verkliga Ediel-meddelanden</h2>
-              <p className="mt-1 text-sm leading-6 text-emerald-800">Läser inbound/outbound, kopplar CONTRL, APERAK och UTILTS_ERR till rätt testfall och uppdaterar bevispaketet. Skick görs inte blint här; öppna testflödet för att förhandsgranska payload innan du skickar.</p>
+              <h2 className="font-semibold text-emerald-950">Uppdatera från Ediel-meddelanden</h2>
+              <p className="mt-1 text-sm leading-6 text-emerald-800">Systemet läser skickade och mottagna meddelanden, kopplar kvitton och svar till rätt prov och uppdaterar underlaget. Öppna provet för att granska innehållet före sändning.</p>
             </div>
             <button className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800">Synka testmotor</button>
           </div>
@@ -199,7 +199,7 @@ export function ActorTestPackageCards({ summary, readonly = false }: { summary: 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold text-slate-950">{group.label}</h2>
-              <p className="mt-1 text-sm text-slate-700">Testpaketets status sparas per bolag och får inte ärvas från annan tenant.</p>
+              <p className="mt-1 text-sm text-slate-700">Varje bolag har egna provresultat. De kan inte föras över från ett annat bolag.</p>
             </div>
             <Badge tone="border-slate-200 bg-slate-50 text-slate-700">{group.tests.length} tester</Badge>
           </div>
@@ -240,7 +240,7 @@ export function ActorTestPackageCards({ summary, readonly = false }: { summary: 
 
                       {result?.status === 'passed' ? (
                         <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-900">
-                          Godkänd av evidensmotorn. Statusen är skrivskyddad; starta eller synka en ny körning för ny maskinell verifiering.
+                          Systemet har godkänt provet. Starta eller uppdatera en körning för att göra en ny kontroll. Du kan inte ändra resultatet här.
                         </div>
                       ) : (
                         <form action={saveActorTestResultAction} className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-3">
@@ -292,21 +292,21 @@ export function ActorProfileGuide({ summary, readonly = false }: { summary: Acto
     <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
       <div>
         <h2 className="text-lg font-semibold text-slate-950">Aktörsprofil och test-/produktionsmiljö</h2>
-        <p className="mt-1 text-sm leading-6 text-slate-700">Fyll i tenantens egna identiteter. BRP Ediel-id sparas både på bolaget och aktörsprofilen och används som NAD+Z02 i relevanta PRODAT-flöden. Dessa värden används av AGT-motorn och go-live-spärrarna, inte Div3rsa eller global testdata.</p>
+        <p className="mt-1 text-sm leading-6 text-slate-700">Ange bolagets egna uppgifter. Den balansansvarigas nummer i Ediel sparas för bolaget och aktören. Det används i avtalsärenden, i aktörsproven och vid kontroll inför drift.</p>
       </div>
       <div className="mt-5 grid gap-3 md:grid-cols-3">
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold leading-6 text-slate-700">
-          Testmiljö: {summary.hasActiveActorProfile ? 'aktörsprofil finns' : 'saknar aktörsprofil'} · {summary.hasTestRoute ? 'test-route finns' : 'test-route saknas'}
+          Testmiljö: {summary.hasActiveActorProfile ? 'aktörsprofil finns' : 'saknar aktörsprofil'} · {summary.hasTestRoute ? 'sändningsväg för prov finns' : 'sändningsväg för prov saknas'}
         </div>
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold leading-6 text-slate-700">
-          Produktion: {summary.hasProductionActorProfile ? 'aktörsprofil finns' : 'saknar aktörsprofil'} · {summary.hasProductionRoute ? 'route finns' : 'route saknas'}
+          Produktion: {summary.hasProductionActorProfile ? 'aktörsprofil finns' : 'saknar aktörsprofil'} · {summary.hasProductionRoute ? 'sändningsväg finns' : 'sändningsväg saknas'}
         </div>
         <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4 text-sm font-semibold leading-6 text-emerald-900">
-          Nästa steg: spara profil, synka testmotor och kontrollera go-live-spärrar per bolag.
+          Spara uppgifterna, uppdatera provresultaten och kontrollera vad som återstår före drift.
         </div>
       </div>
       {readonly ? (
-        <p className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700">Aktörsprofilen ändras av bolagets administratör eller plattformens superadmin.</p>
+        <p className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700">Bolagets administratör eller en plattformsadministratör kan ändra aktörsuppgifterna.</p>
       ) : (
       <form action={saveActorProfileAction} className="mt-5 grid gap-4">
         <input type="hidden" name="company_id" value={c.id} />
@@ -317,9 +317,9 @@ export function ActorProfileGuide({ summary, readonly = false }: { summary: Acto
           <TextInput label="Roll på elmarknaden" name="actor_role" value={c.actor_role ?? c.market_role} />
         </div>
         <div className="grid gap-3 md:grid-cols-3">
-          <TextInput label="Ediel-id bas" name="ediel_id" value={c.ediel_id} />
-          <TextInput label="Test Ediel-id" name="test_ediel_id" value={c.test_ediel_id ?? c.ediel_id} />
-          <TextInput label="Produktions Ediel-id" name="production_ediel_id" value={c.production_ediel_id ?? c.ediel_id} />
+          <TextInput label="Ordinarie nummer i Ediel" name="ediel_id" value={c.ediel_id} />
+          <TextInput label="Nummer i Ediel för prov" name="test_ediel_id" value={c.test_ediel_id ?? c.ediel_id} />
+          <TextInput label="Nummer i Ediel för drift" name="production_ediel_id" value={c.production_ediel_id ?? c.ediel_id} />
         </div>
         <div className="grid gap-3 md:grid-cols-2">
           <TextInput label="Extra avsändaradress för prov" name="test_sender_sub_address" value={c.test_sender_sub_address ?? c.sender_sub_address} />
@@ -330,12 +330,12 @@ export function ActorProfileGuide({ summary, readonly = false }: { summary: Acto
           <TextInput label="Brevlåda i drift" name="production_mailbox" value={c.production_mailbox ?? c.ediel_mailbox} />
         </div>
         <div className="grid gap-3 md:grid-cols-2">
-          <TextInput label="Test Application Reference" name="test_application_reference" value={c.test_application_reference} />
-          <TextInput label="Produktions Application Reference" name="production_application_reference" value={c.production_application_reference} />
+          <TextInput label="Meddelandereferens för prov" name="test_application_reference" value={c.test_application_reference} />
+          <TextInput label="Meddelandereferens för drift" name="production_application_reference" value={c.production_application_reference} />
         </div>
         <div className="grid gap-3 md:grid-cols-2">
-          <TextInput label="Test motpart Ediel-id" name="test_counterparty_ediel_id" value={c.test_counterparty_ediel_id} />
-          <TextInput label="Produktionsmotpart Ediel-id" name="production_counterparty_ediel_id" value={c.production_counterparty_ediel_id} />
+          <TextInput label="Motpartens nummer i Ediel för prov" name="test_counterparty_ediel_id" value={c.test_counterparty_ediel_id} />
+          <TextInput label="Motpartens nummer i Ediel för drift" name="production_counterparty_ediel_id" value={c.production_counterparty_ediel_id} />
         </div>
         <div className="grid gap-3 md:grid-cols-2">
           <TextInput label="Mejlavsändare" name="smtp_from_email" value={c.support_email ?? c.technical_contact_email ?? c.primary_contact_email} />
@@ -348,12 +348,12 @@ export function ActorProfileGuide({ summary, readonly = false }: { summary: Acto
           <SelectInput label="eSett-status" name="esett_status" value={c.esett_status} options={[['missing', 'Saknas'], ['pending', 'Väntar'], ['ready', 'Klar']]} />
         </div>
         <div className="grid gap-3 md:grid-cols-2">
-          <TextInput label="Teknisk kontakt namn" name="technical_contact_name" value={c.technical_contact_name} />
-          <TextInput label="Teknisk kontakt email" name="technical_contact_email" value={c.technical_contact_email ?? c.primary_contact_email} />
+          <TextInput label="Driftkontaktens namn" name="technical_contact_name" value={c.technical_contact_name} />
+          <TextInput label="Driftkontaktens e-postadress" name="technical_contact_email" value={c.technical_contact_email ?? c.primary_contact_email} />
         </div>
         <div className="grid gap-3 md:grid-cols-2">
-          <TextInput label="Kontaktmail" name="support_email" value={c.support_email} />
-          <TextInput label="Fakturamail" name="billing_contact_email" value={c.billing_contact_email} />
+          <TextInput label="E-postadress för kontakt" name="support_email" value={c.support_email} />
+          <TextInput label="E-postadress för fakturor" name="billing_contact_email" value={c.billing_contact_email} />
         </div>
         <button className="w-fit rounded-xl bg-slate-950 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800">Spara aktörsprofil</button>
       </form>
@@ -415,7 +415,7 @@ export function GoLiveChecklist({
     { label: 'Aktiv balansansvarig', ok: String(c.brp_status ?? '').toLowerCase() === 'active' },
     { label: 'eSett-status klar', ok: String(c.esett_status ?? '').toLowerCase() === 'ready' },
     { label: 'Produktionsaktör aktiv', ok: summary.hasProductionActorProfile },
-    { label: 'Produktionsroutes skapade', ok: summary.hasProductionRoute },
+    { label: 'Sändningsvägar för drift finns', ok: summary.hasProductionRoute },
     { label: 'Prov hålls åtskilda från drift', ok: routesAreSeparated },
     { label: 'Brevlådan och utskicken är kontrollerade', ok: summary.hasVerifiedMailbox },
     { label: 'Godkända prov för avtalsärenden', ok: summary.prodatPassed === summary.prodatTotal },
@@ -423,7 +423,7 @@ export function GoLiveChecklist({
     { label: 'Inga blockerade Ediel-flöden', ok: summary.blockedTests === 0 },
     { label: 'Inga blockerade faktureringsflöden', ok: true },
     { label: 'Ändringar loggas', ok: true },
-    { label: 'Superadmin-godkännande krävs', ok: Boolean(c.live_approved_at || canActivateLive) },
+    { label: 'En plattformsadministratör behöver godkänna', ok: Boolean(c.live_approved_at || canActivateLive) },
   ]
 
   return (
@@ -431,9 +431,9 @@ export function GoLiveChecklist({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="text-lg font-semibold text-slate-950">Checklista inför start</h2>
-          <p className="mt-1 text-sm leading-6 text-slate-700">Live aktiveras aldrig automatiskt. Superadmin måste göra sista bekräftelsen.</p>
-          <p className="mt-2 text-sm leading-6 text-slate-700">Historiska externa godkännanden är endast evidens. Bolaget måste vara verifierat i aktuell Gridex-runtime via actor_test_results innan live kan aktiveras.</p>
-          <p className="mt-2 text-sm leading-6 text-slate-700">“Test/AGT-routes separerade från production route” betyder att testflöden mot Edielportalen/TGT, exempelvis 91100, 23-DDQ och testmailbox, inte får återanvändas när live aktiveras. Production route ska ha egen motpart, egen Application Reference, egen mailbox och miljö production.</p>
+          <p className="mt-1 text-sm leading-6 text-slate-700">En plattformsadministratör måste godkänna starten. Bolaget sätts aldrig i drift automatiskt.</p>
+          <p className="mt-2 text-sm leading-6 text-slate-700">Tidigare godkännanden från andra system sparas som underlag. Bolaget behöver också klara de aktuella proven i Gridex före start.</p>
+          <p className="mt-2 text-sm leading-6 text-slate-700">Håll proven åtskilda från drift. Använd en egen motpart, meddelandereferens och brevlåda för drift. Återanvänd aldrig testportalens uppgifter.</p>
         </div>
         <Badge tone={statusTone(summary.productionReadiness)}>{getProductionReadinessLabel(summary.productionReadiness)}</Badge>
       </div>
@@ -448,7 +448,7 @@ export function GoLiveChecklist({
 
       {summary.goLiveBlockers.length > 0 ? (
         <div className="mt-5 rounded-2xl border border-red-200 bg-red-50 p-5">
-          <h3 className="font-semibold text-red-950">Live-spärrar</h3>
+          <h3 className="font-semibold text-red-950">Hinder för drift</h3>
           <ul className="mt-2 space-y-1 text-sm leading-6 text-red-800">
             {summary.goLiveBlockers.map((blocker) => <li key={blocker}>{blocker}</li>)}
           </ul>
@@ -470,12 +470,12 @@ export function GoLiveChecklist({
             <input type="hidden" name="company_id" value={summary.company.id} />
             <input type="hidden" name="redirect_to" value={redirectPath} />
             <h3 className="font-semibold text-slate-950">Förbered produktion</h3>
-            <p className="mt-2 text-sm leading-6 text-slate-700">Superadmin eller bolagets administratör med behörighet för produktion kan förbereda status. Om något saknas sätts bolaget som blockerat med tydlig orsak.</p>
+            <p className="mt-2 text-sm leading-6 text-slate-700">En plattformsadministratör eller en behörig administratör i bolaget kan förbereda starten. Om något saknas visas orsaken här.</p>
             <button className="mt-4 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Kontrollera och förbered</button>
           </form>
         ) : (
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700">
-            Produktionsförberedelse görs av superadmin eller bolagets administratör med behörighet för produktion. Bolaget kan följa status, komplettera aktörsprofilen och köra aktörstester tills live godkänns.
+            En plattformsadministratör eller en behörig administratör i bolaget förbereder starten. Fram till godkännandet kan bolaget följa läget, fylla i uppgifter och köra aktörsprov.
           </div>
         )}
 
@@ -487,7 +487,7 @@ export function GoLiveChecklist({
           </div>
         ) : (
           <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
-            Slutlig live-aktivering kräver superadmin. Den här ytan kan användas för att följa status och förbereda kontroller.
+            En plattformsadministratör behöver godkänna starten. Här kan du följa läget och förbereda kontrollerna.
           </div>
         )}
       </div>
@@ -511,7 +511,7 @@ export function EvidencePackage({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-slate-950">Bevispaket</h2>
-          <p className="mt-1 text-sm text-slate-700">Audit-underlag per testfall med payload, portalstatus och kvittensreferenser där de finns.</p>
+          <p className="mt-1 text-sm text-slate-700">Här finns varje provs meddelanden, portalens svar och uppgifter om kvitton när de finns.</p>
         </div>
         {showEvidenceLink ? (
           <div className="flex flex-wrap gap-2">

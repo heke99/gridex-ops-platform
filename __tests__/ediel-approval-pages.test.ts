@@ -61,6 +61,7 @@ const messages: Record<string, unknown>[] = []
 const tables = { companies: [company], ediel_message_rules: rules, ediel_messages: messages }
 const { client, calls } = createFakeSupabase({ tables })
 const rpc = vi.fn((name: string, input: Record<string, unknown>) => {
+  if (name === 'gridex_outbound_pause_view_v1') return { data: { stopped: false, revision: 0, history: [] }, error: null }
   if (name === 'gridex_platform_mail_freeze_v1') {
     expect(input).toStrictEqual({})
     return { data: { globallyFrozen: true, frozenChannels: [], updatedAt: '2027-01-01T10:00:00Z' }, status: 200, error: null }
@@ -392,7 +393,7 @@ const pages: [string, () => Promise<ReactNode>][] = [
   ['Förtroendeutgåvor och CRL-larm', async () => (await import('@/app/admin/ediel/certificate-trust/page')).default()],
   ['Nätägarnas gemensamma mottagarcertifikat', async () => (await import('@/app/admin/ediel/certificate-trust/platform/page')).default({ searchParams: Promise.resolve({}) })],
   ['Kontrollera mejl för Ediel', async () => (await import('@/app/admin/ediel/mail-readiness/page')).default()],
-  ['Ediel mailboxes', async () => (await import('@/app/admin/ediel/mailboxes/page')).default()],
+  ['Brevlådor för Ediel', async () => (await import('@/app/admin/ediel/mailboxes/page')).default()],
   ['Ediel Systemtest', async () => (await import('@/app/admin/ediel/system-tests/page')).default({ searchParams })],
   ['Ediel-aktörsregister', async () => (await import('@/app/admin/ediel/actors/page')).default({})],
   ['Meddelandevägar', async () => (await import('@/app/admin/ediel/routes/page')).default({})],
@@ -464,6 +465,7 @@ it.each([
     Object.assign(admin, { isPlatformAdmin, roles })
     const html = await renderHtml(page({ params }))
     expect(html).toContain('Prova meddelandevägen')
+    expect(html.includes('Registrera godkänt prov för anläggningslistan')).toBe(visible)
     expect(html.includes('supplier_switch_or_facility_data')).toBe(visible)
     expect(html.includes('selected_metering_point_grid_owner')).toBe(visible)
     const details = html.match(/<details(?![^>]*\bopen\b)[^>]*><summary[^>]*>Visa tekniska detaljer<\/summary>[^]*?<\/details>/g) ?? []

@@ -1,0 +1,351 @@
+openapi: 3.1.0
+info:
+  title: Gridex – kundsammanfattning och kundlistor
+  version: 2.0.0-rc.1
+  description: Underlag för nästa version. Använd samma inloggning och rättigheter som i första versionen.
+paths:
+  /api/v2/customer/portal-bundle:
+    get:
+      security:
+      - bearerAuth:
+        - customer_profile.read
+        - customer_sites.read
+        - customer_contracts.read
+        - customer_invoices.read
+        - customer_metering.read
+        - customer_legal.read
+        - customer_events.read
+        - customer_documents.read
+        - customer_notifications.read
+        - customer_power_of_attorney.read
+      - legacyApiKeyAuth: []
+      parameters:
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/components/parameters/RequestId
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/components/parameters/ExternalCustomerId
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/components/parameters/CustomerNumber
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/components/parameters/CustomerEmail
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/get/parameters/4
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/get/parameters/5
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/get/parameters/6
+      - in: query
+        name: summary
+        schema:
+          type: string
+          default: '1'
+        description: Normalt högst 30 rader per vald lista med mätvärden, dokument eller händelser. Ange 0 för tidigare gränser.
+      - in: query
+        name: include
+        schema:
+          type: string
+          default: ''
+        description: Välj listor med komma mellan namnen. Välj bland metering_values, documents, events, invoices och notifications. Utan val
+          hämtas inga av dessa listor.
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/get/parameters/9
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/get/parameters/10
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/get/parameters/11
+      x-required-scopes:
+      - customer_profile.read
+      - customer_sites.read
+      - customer_contracts.read
+      - customer_invoices.read
+      - customer_metering.read
+      - customer_legal.read
+      - customer_events.read
+      - customer_documents.read
+      - customer_notifications.read
+      - customer_power_of_attorney.read
+      operationId: getCustomerPortalBundleV2
+      summary: Hämta kundsammanfattning
+      responses:
+        '200':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/get/responses/200
+        '400':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/get/responses/400
+        '401':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/get/responses/401
+        '403':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/get/responses/403
+        '409':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/get/responses/409
+        '410':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/get/responses/410
+        '422':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/get/responses/422
+        '423':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/get/responses/423
+        '429':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/get/responses/429
+        '500':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/get/responses/500
+        '503':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/get/responses/503
+    post:
+      security:
+      - bearerAuth:
+        - customer_profile.read
+        - customer_sites.read
+        - customer_contracts.read
+        - customer_invoices.read
+        - customer_metering.read
+        - customer_legal.read
+        - customer_events.read
+        - customer_documents.read
+        - customer_notifications.read
+        - customer_power_of_attorney.read
+      - legacyApiKeyAuth: []
+      parameters:
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/components/parameters/RequestId
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/components/parameters/ExternalCustomerId
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/components/parameters/CustomerNumber
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/components/parameters/CustomerEmail
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/post/parameters/4
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/post/parameters/5
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/post/parameters/6
+      - in: query
+        name: summary
+        schema:
+          type: string
+          default: '1'
+        description: Normalt högst 30 rader per vald lista med mätvärden, dokument eller händelser. Ange 0 för tidigare gränser.
+      - in: query
+        name: include
+        schema:
+          type: string
+          default: ''
+        description: Välj listor med komma mellan namnen. Välj bland metering_values, documents, events, invoices och notifications. Utan val
+          hämtas inga av dessa listor.
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/post/parameters/9
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/post/parameters/10
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/post/parameters/11
+      x-required-scopes:
+      - customer_profile.read
+      - customer_sites.read
+      - customer_contracts.read
+      - customer_invoices.read
+      - customer_metering.read
+      - customer_legal.read
+      - customer_events.read
+      - customer_documents.read
+      - customer_notifications.read
+      - customer_power_of_attorney.read
+      operationId: postCustomerPortalBundleV2
+      summary: Hämta kundsammanfattning
+      responses:
+        '200':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/post/responses/200
+        '400':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/post/responses/400
+        '401':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/post/responses/401
+        '403':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/post/responses/403
+        '409':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/post/responses/409
+        '410':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/post/responses/410
+        '422':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/post/responses/422
+        '423':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/post/responses/423
+        '429':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/post/responses/429
+        '500':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/post/responses/500
+        '503':
+          $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/post/responses/503
+      requestBody:
+        $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/paths/~1api~1v1~1customer~1portal-bundle/post/requestBody
+  /api/v2/staff/customers/{ref}/contacts:
+    get:
+      security: &id001
+      - bearerAuth: []
+        staffAssertion: []
+      parameters: &id002
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/components/parameters/RequestId
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/paths/~1api~1v1~1staff~1customers~1%7Bref%7D/get/parameters/1
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/paths/~1api~1v1~1staff~1customers~1%7Bref%7D/get/parameters/2
+      - $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/components/parameters/ExpectedProjectRef
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+          default: 1
+      - name: page_size
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 100
+      x-required-scopes: &id003
+      - staff_customers.read
+      x-required-permission: customers.read
+      operationId: getStaffCustomerContactsV2
+      summary: Hämta kundens kontaktpersoner
+      responses:
+        '200':
+          description: En sida med kontaktpersoner.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - data
+                - request_id
+                - contract_schema_version
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - contacts
+                    - pagination
+                    properties:
+                      contacts:
+                        type: array
+                        maxItems: 100
+                        items:
+                          $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/components/schemas/StaffCustomerContact
+                      pagination:
+                        $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/components/schemas/StaffCustomerLightPagination
+                  request_id:
+                    type: string
+                  contract_schema_version:
+                    type: string
+        '400': &id004
+          $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/paths/~1api~1v1~1staff~1customers~1%7Bref%7D/get/responses/400
+        '401': &id005
+          $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/paths/~1api~1v1~1staff~1customers~1%7Bref%7D/get/responses/401
+        '403': &id006
+          $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/paths/~1api~1v1~1staff~1customers~1%7Bref%7D/get/responses/403
+        '404': &id007
+          $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/paths/~1api~1v1~1staff~1customers~1%7Bref%7D/get/responses/404
+        '409': &id008
+          $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/paths/~1api~1v1~1staff~1customers~1%7Bref%7D/get/responses/409
+        '410': &id009
+          $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/paths/~1api~1v1~1staff~1customers~1%7Bref%7D/get/responses/410
+        '412': &id010
+          $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/paths/~1api~1v1~1staff~1customers~1%7Bref%7D/get/responses/412
+        '422': &id011
+          $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/paths/~1api~1v1~1staff~1customers~1%7Bref%7D/get/responses/422
+        '423': &id012
+          $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/paths/~1api~1v1~1staff~1customers~1%7Bref%7D/get/responses/423
+        '429': &id013
+          $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/paths/~1api~1v1~1staff~1customers~1%7Bref%7D/get/responses/429
+        '500': &id014
+          $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/paths/~1api~1v1~1staff~1customers~1%7Bref%7D/get/responses/500
+        '503': &id015
+          $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/paths/~1api~1v1~1staff~1customers~1%7Bref%7D/get/responses/503
+  /api/v2/staff/customers/{ref}/addresses:
+    get:
+      security: *id001
+      parameters: *id002
+      x-required-scopes: *id003
+      x-required-permission: customers.read
+      operationId: getStaffCustomerAddressesV2
+      summary: Hämta kundens adresser
+      responses:
+        '200':
+          description: En sida med adresser.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - data
+                - request_id
+                - contract_schema_version
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - addresses
+                    - pagination
+                    properties:
+                      addresses:
+                        type: array
+                        maxItems: 100
+                        items:
+                          $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/components/schemas/StaffCustomerAddress
+                      pagination:
+                        $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/components/schemas/StaffCustomerLightPagination
+                  request_id:
+                    type: string
+                  contract_schema_version:
+                    type: string
+        '400': *id004
+        '401': *id005
+        '403': *id006
+        '404': *id007
+        '409': *id008
+        '410': *id009
+        '412': *id010
+        '422': *id011
+        '423': *id012
+        '429': *id013
+        '500': *id014
+        '503': *id015
+  /api/v2/staff/customers/{ref}/sites:
+    get:
+      security: *id001
+      parameters: *id002
+      x-required-scopes: *id003
+      x-required-permission: customers.read
+      operationId: getStaffCustomerSitesV2
+      summary: Hämta kundens anläggningar
+      responses:
+        '200':
+          description: En sida med anläggningar.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - data
+                - request_id
+                - contract_schema_version
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - sites
+                    - pagination
+                    properties:
+                      sites:
+                        type: array
+                        maxItems: 100
+                        items:
+                          $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/components/schemas/StaffCustomerSite
+                      pagination:
+                        $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/components/schemas/StaffCustomerLightPagination
+                  request_id:
+                    type: string
+                  contract_schema_version:
+                    type: string
+        '400': *id004
+        '401': *id005
+        '403': *id006
+        '404': *id007
+        '409': *id008
+        '410': *id009
+        '412': *id010
+        '422': *id011
+        '423': *id012
+        '429': *id013
+        '500': *id014
+        '503': *id015
+components:
+  securitySchemes:
+    staffAssertion:
+      $ref: ../../docs/openapi/releases/2027-01-01.2/staff-v1.json#/components/securitySchemes/staffAssertion
+    bearerAuth:
+      $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/components/securitySchemes/bearerAuth
+    legacyApiKeyAuth:
+      $ref: ../../docs/openapi/releases/2027-01-01.2/customer-portal-v1.json#/components/securitySchemes/legacyApiKeyAuth

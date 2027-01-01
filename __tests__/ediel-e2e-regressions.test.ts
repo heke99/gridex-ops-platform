@@ -24,7 +24,9 @@ describe('Ediel E2E regression guards', () => {
 
   it('does not offer machine-authoritative passed as a manual status', () => {
     expect(actorUi).not.toContain('<option value="passed">Godkänd</option>')
-    expect(actorUi).toContain('Godkänd av evidensmotorn. Statusen är skrivskyddad')
+    expect(actorUi).not.toMatch(/<option\b[^>]*value=["']passed["']/)
+    expect(actorUi).toContain('Systemet har godkänt provet.')
+    expect(actorUi).toContain('Du kan inte ändra resultatet här.')
     expect(actorUi).toContain("result?.status ?? 'manual_verified'")
   })
 

@@ -206,6 +206,23 @@ const exportCompany = (provider: string) => both('public.companies', `invoice_ex
 const invoiceItem = `update public.invoice_export_items i set status='pending',environment='test',provider='capway_aptic',export_file_id=null,metadata='{}',export_run_id=(select r.id from public.invoice_export_runs r where r.company_id=i.company_id limit 1),
     billing_underlay_id=(select u.id from public.billing_underlays u where u.company_id=i.company_id limit 1);
   update public.invoice_export_runs set environment='test',provider='capway_aptic'; update public.customer_invoices v set status='draft',metadata='{}',partner_invoice_reference=v.id::text,invoice_export_item_id=(select i.id from public.invoice_export_items i where i.company_id=v.company_id limit 1)`
+const capwayStamp = '2027-01-01T10:00:00Z'
+const capwayCompany = `${exportCompany('capway_aptic')};
+  update public.companies set is_active=true,status='active',outbound_frozen=false,outbound_frozen_channels='{}'`
+/** Båda bolagen har ett godkänt men oskickat utkast med ett öppet ärende och ett giltigt lås. */
+const capwayRetry = `${FINANCE_CATALOG}; ${capwayCompany}; ${invoiceItem};
+  delete from gridex_invoice_groups.sources; delete from gridex_billing_source.price_series_reservation_members;
+  delete from public.invoice_export_attempts; delete from gridex_capway_dispatch.entries;
+  update public.invoice_export_items i set customer_id=(select c.id from public.customers c where c.company_id=i.company_id limit 1),
+    status='needs_review',error_code='capway_codes_review',metadata='{"approval":{"status":"approved"}}',attempt_count=0,last_attempt_at=null,
+    provider_delivery_uncertain=false,provider_request_id=null,provider_confirmed_at=null,provider_invoice_guid=null,provider_invoice_number=null,
+    provider_invoice_id=null,provider_purchase_confirmed_at=null,response_payload='{}',sent_at=null,updated_at='${capwayStamp}';
+  update public.customer_invoices v set customer_id=i.customer_id,metadata=i.metadata,invoice_number=null,issued_at=null,paid_at=null,
+    partner_invoice_reference='pending:'||i.id::text,amount_to_pay=null from public.invoice_export_items i where v.company_id=i.company_id;
+  update public.customer_operation_tasks t set task_type='capway_codes_review',status='action_required',resolved_at=null,customer_id=v.customer_id,
+    metadata=jsonb_build_object('invoiceId',v.id,'invoiceExportItemId',v.invoice_export_item_id) from public.customer_invoices v where v.company_id=t.company_id;
+  insert into public.automation_locks(company_id,lock_key,lock_token,expires_at)
+    select company_id,'approved-invoice:'||company_id::text||':'||id::text,'${LOCK}',now()+interval '1 hour' from public.invoice_export_items`
 const specification = `delete from public.customer_operation_tasks where task_type='production_specification';
   insert into public.customer_operation_tasks(company_id,customer_id,task_type,title,metadata) select distinct on (i.company_id) i.company_id,i.customer_id,'production_specification','Prov',jsonb_build_object('itemId',i.id,'invoiceId',i.id,'documentIds','[]'::jsonb,'billingMonth','2026-12') from public.customer_invoices i where i.customer_id is not null order by i.company_id,i.id`
 /** Partnern har krediterat en faktura som produktionen hade höjt. Alla uppgifter i bolaget gäller den fakturan. */
@@ -350,6 +367,47 @@ const websiteOffer = (graph: SeedGraph) => (['A', 'B'] as const).map(side => {
 }).join(';')
 
 export const CASES: Record<string, Case | Case[]> = {
+  ediel_record_initial_meter_exchange_v1: {
+    args: pick => ({ p_message_id: pick('ediel_messages'), p_case_id: pick('ediel_inbound_cases'), p_expected_hash: 'a'.repeat(64) }),
+    prepare: () => `${message('PRODAT', 'Z10')};
+      update public.ediel_inbound_cases c set ediel_message_id=m.id, message_family='PRODAT',message_code='Z10',status='pending_review',reviewed_at=null,reviewed_by=null
+       from public.ediel_messages m where c.company_id=m.company_id`,
+  },
+  gridex_staff_customer_visible_addresses_v2: { args: () => ({ p_offset: 0, p_limit: 101 }) },
+  ediel_register_ai_list_trial_v1: { args: pick => ({ p_legal_actor_id: pick('companies') }) },
+  gridex_reserve_manual_capway_purchase_v1: {
+    args: pick => ({
+      p_invoice_export_item_id: pick('invoice_export_items'), p_export_run_id: pick('invoice_export_runs'),
+      p_environment: 'test', p_invoice_guid: 'prov-123', p_financing_mode: 'factoring_with_recourse',
+      p_expected_updated_at: capwayStamp, p_expected_provider_status: 'sent', p_expected_purchase_status: 'service',
+    }),
+    prepare: () => `${FINANCE_CATALOG}; ${capwayCompany}; ${invoiceItem};
+      update public.invoice_export_items set status='sent',provider_invoice_guid='prov-123',provider_status='sent',
+        purchase_status='service',provider_purchase_confirmed_at=null,response_payload='{}',updated_at='${capwayStamp}'`,
+  },
+  gridex_resume_capway_review_v1: {
+    args: pick => ({ p_item_id: pick('invoice_export_items'), p_expected_at: capwayStamp }),
+    prepare: () => capwayRetry,
+  },
+  gridex_save_capway_codes_v1: {
+    args: pick => ({
+      p_connection_id: pick('billing_provider_connections'), p_environment: 'test', p_expected_at: capwayStamp,
+      p_codes: { default_service: 'F', default_preferred_channel: 'Email', default_payment_product_code: 'I',
+        default_payment_code: null, default_form_code: null, default_print_code: null },
+    }),
+    prepare: () => `${capwayCompany};
+      update public.billing_provider_connections set provider='capway_aptic',environment='test',settings='{}',updated_at='${capwayStamp}'`,
+  },
+  // Här är p_run_id ett eget kvittonummer, inte en rad i billing_automation_runs. Bolagen i listan styr åtkomsten.
+  gridex_portal_retention_preview_batch_v1: {
+    args: pick => ({ p_run_id: '54000000-0000-4000-8000-000000000001', p_company_ids: [pick('companies')] }),
+  },
+  gridex_close_marked_test_company_v1: { args: pick => ({ p_mark_id: pick('companies') }) },
+  gridex_confirm_grid_owner_party_v1: {
+    args: pick => ({ p_agreement_id: pick('grid_owners'), p_original_checked:true, p_kind:'party', p_name:'Provnät', p_revision:0 }),
+    prepare: () => `insert into public.grid_owner_access_agreements(id,company_id,grid_owner_id,status,signed_at,external_agreement_number)
+      select id,company_id,id,'active',now()-interval '1 day','Avtal' from public.grid_owners where company_id is not null`,
+  },
   gridex_last_resort_read_v1: {
     args: pick => ({ p_case_id: pick('customer_cases'), p_point_reference: null }),
     prepare: () => `update public.customer_cases c set source_business_process='last_resort_supply',metering_point_id=p.id

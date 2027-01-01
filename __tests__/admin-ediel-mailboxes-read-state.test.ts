@@ -56,7 +56,7 @@ it('shows zero active mailboxes only after a successful empty read', async () =>
   state.result = 'empty'
   const html = renderToStaticMarkup(await EdielMailboxesPage())
   expect(html).toMatch(/Aktiva<\/p><p[^>]+>0<\/p>/)
-  expect(html).toContain('Inga mailboxes hittades.')
+  expect(html).toContain('Inga brevlådor hittades.')
   expect(html).not.toContain('role="alert"')
 })
 
@@ -65,10 +65,10 @@ it('reports the mailbox inventory unavailable without rendering zero counts', as
   const html = renderToStaticMarkup(await EdielMailboxesPage())
   expect(html).toContain('Ediel-brevlådorna kunde inte läsas.')
   expect(html).toContain('role="alert"')
-  for (const label of ['Mailboxes', 'Aktiva', 'S/MIME', 'TLS required']) {
+  for (const label of ['Brevlådor', 'Aktiva', 'S/MIME', 'Säker anslutning krävs']) {
     expect(html).toMatch(new RegExp(label + '</p><p[^>]+>—</p>'))
   }
-  expect(html).not.toContain('Inga mailboxes hittades.')
+  expect(html).not.toContain('Inga brevlådor hittades.')
   expect(html).not.toContain('Synthetic database detail')
   expect(html).toContain('/admin/inbound-mail/diagnostics')
 })
@@ -76,6 +76,6 @@ it('reports the mailbox inventory unavailable without rendering zero counts', as
 it('keeps the partial poll notice instead of reporting a failed poll', async () => {
   state.lastError = 'partial-notice'
   const html = renderToStaticMarkup(await EdielMailboxesPage())
-  expect(html).toContain('Delvis pollad')
-  expect(html).not.toContain('Pollning misslyckades')
+  expect(html).toContain('Mejlen hämtades men minst ett brev kunde inte sparas.')
+  expect(html).not.toContain('Det gick inte att hämta mejl')
 })

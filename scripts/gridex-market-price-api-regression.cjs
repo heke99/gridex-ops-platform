@@ -49,7 +49,7 @@ check(!portal.paths['/api/v1/website/market-price/current'], 'Customer portal Op
 check(website.components.schemas.MarketReference.required.includes('price_sek_per_kwh'), 'MarketReference direct price is not required.')
 check(website.components.schemas.MarketReference.properties.reference_type.const === 'preview', 'Website MarketReference must not document internal settlement values.')
 check(website.components.schemas.CurrentMarketPriceResponse.required.includes('contract_schema_version'), 'Current market response must expose contract_schema_version.')
-includes('app/admin/system-health/page.tsx', ['Marknadspris och tenant-API', "startsWith('spot_')"], 'System Health must surface canonical market-price readiness.')
+includes('app/admin/system-health/page.tsx', ['Marknadspris och bolagets anslutning', "startsWith('spot_')"], 'System Health must surface canonical market-price readiness.')
 includes('scripts/backfill-spot-price-coverage.ts', ['validateStoredDay', "action: 'skipped' | 'promoted' | 'imported' | 'busy'", 'gridex_claim_spot_price_import_job'], 'Backfill must validate local evidence first and claim canonical import jobs.')
 const openApiResponse = source('lib/integrations/openApiResponse.ts')
 const conditionalHeaderRead = "headers.get('if-none-match')"

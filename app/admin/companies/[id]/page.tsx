@@ -415,8 +415,8 @@ function blockerCopy(code: string): string {
   switch (code) {
     case 'contract_missing': return 'Skapa minst ett avtal.'
     case 'internal_active_contract_missing': return 'Aktivera ett avtal internt för manuell kundregistrering.'
-    case 'price_version_missing': return 'Sätt prisversion/snapshot på avtalet.'
-    case 'terms_version_missing': return 'Sätt villkorsversion på avtalet.'
+    case 'price_version_missing': return 'Välj vilka priser som gäller för avtalet.'
+    case 'terms_version_missing': return 'Välj vilka villkor som gäller för avtalet.'
     case 'website_contract_publication_missing': return 'Välj ett avtal att visa på hemsidan.'
     default: return companyBlockerAdvice(code)
   }
@@ -861,14 +861,14 @@ function CompanyLegalMasterSection({
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold text-slate-700">
           <p className="font-black text-slate-950">Juridiska källor</p>
           <p className="mt-2">Gridex standardmallar: {defaultStatus.platformPublishedCount}/{CANONICAL_LEGAL_MODULES.length}</p>
-          <p>Egna publicerade overrides: {defaultStatus.tenantOverrideCount}</p>
-          <p>Effektiva moduler: {defaultStatus.effectiveModuleCount}/{CANONICAL_LEGAL_MODULES.length}</p>
-          {missingLegalSourceTypes.length > 0 ? <p className="mt-2 text-amber-800">Saknade effektiva moduler: {missingLegalSourceTypes.map(canonicalLegalModuleLabel).join(', ')}</p> : <p className="mt-2 text-emerald-800">Alla canonical moduler har en effektiv källa.</p>}
+          <p>Egna publicerade texter {defaultStatus.tenantOverrideCount}</p>
+          <p>Texter som gäller {defaultStatus.effectiveModuleCount}/{CANONICAL_LEGAL_MODULES.length}</p>
+          {missingLegalSourceTypes.length > 0 ? <p className="mt-2 text-amber-800">Texter som saknas {missingLegalSourceTypes.map(canonicalLegalModuleLabel).join(', ')}</p> : <p className="mt-2 text-emerald-800">Alla delar har en gällande text.</p>}
         </div>
       </div>
 
       <details className="rounded-3xl border border-slate-200 bg-white p-5">
-        <summary className="cursor-pointer text-sm font-black text-slate-950">Visa effektiva juridiska källor per modul</summary>
+        <summary className="cursor-pointer text-sm font-black text-slate-950">Visa var varje avtalstext kommer från</summary>
         <p className="mt-2 text-xs font-semibold leading-5 text-slate-600">Standardtexten används automatiskt. Bolagets publicerade text kan ersätta standarden eller läggas till som ett låst tillägg för bara detta bolag.</p>
         <div className="mt-4 grid gap-2 md:grid-cols-2">
           {defaultStatus.effectiveSources.map((source) => {
@@ -1691,7 +1691,7 @@ export default async function CompanyDetailPage({
           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <h2 className="text-lg font-semibold text-slate-950">Raderingskontroll</h2>
             {company.canHardDelete ? (
-              <p className="mt-3 text-sm leading-6 text-slate-700">Bolaget saknar historiska kopplingar och kan raderas som test-/felregistrering.</p>
+              <p className="mt-3 text-sm leading-6 text-slate-700">Bara ett märkt testbolag utan kunder eller affärer kan tas bort som en felregistrering. Det kontrolleras på nytt när du sparar.</p>
             ) : (
               <ul className="mt-3 space-y-2 text-sm leading-6 text-slate-700">
                 {company.deleteBlockers.map((blocker) => (

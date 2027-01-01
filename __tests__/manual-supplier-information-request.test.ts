@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
 
 type Row = Record<string, unknown>
-const port = vi.hoisted(() => ({ db: null as unknown as { client: unknown }, sends: [] as Row[] }))
+const port = vi.hoisted(() => ({ paused: false, db: null as unknown as { client: unknown }, sends: [] as Row[] }))
 // GDPR art. 18 port (20261203020080): no customer in this fixture is restricted.
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/gdpr/restriction', async (importOriginal) => ({
@@ -11,7 +11,9 @@ vi.mock('@/lib/gdpr/restriction', async (importOriginal) => ({
 }))
 vi.mock('@/lib/supabase/service', () => ({ get supabaseService() { return port.db.client } }))
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
-vi.mock('@/lib/tenant/operationPolicy', () => ({ getTenantOperationDecision: async () => ({ allowed: true }) }))
+vi.mock('@/lib/tenant/operationPolicy', () => ({ getTenantOperationDecision: async () => port.paused
+  ? { allowed: false, reason_code: 'platform_outbound_paused' }
+  : { allowed: true } }))
 // Timeline/notification effects are external to the review transition asserted here.
 vi.mock('@/lib/customers/customerOperationEvents', () => ({ emitCustomerOperationEvent: async () => undefined }))
 vi.mock('@/lib/email/providers', () => ({ getEmailProvider: () => ({ sendEmail: async (mail: Row) => {
@@ -65,6 +67,7 @@ beforeAll(async () => {
   } finally { vi.useRealTimers(); vi.unstubAllEnvs() }
 }, 180_000)
 beforeEach(() => {
+  port.paused = false
   installPorts()
   // Finite external RPC port for these outbox/review tests. The real SQL
   // authentication, locking and ordering are exercised by the hold SQL suite.
@@ -133,6 +136,31 @@ async function recordSupplierReview(request: Row, inboundId: string, text: strin
 }
 
 describe('supplier inquiry queue', () => {
+  it('köar handelsfrågan under gemensamt stopp och skickar den en gång efter hävning', async () => {
+    port.paused = true
+    const tick = () => processManualEmailOutbox({ companyId: CO })
+    expect(await queueManualSupplierInformationRequest(input)).toMatchObject({ status: 'queued' })
+    expect(db.tables.manual_email_outbox).toHaveLength(1)
+    const row = db.tables.manual_email_outbox[0]
+    const attempts = row.attempts
+    expect(await tick()).toMatchObject({ scanned: 1, claimed: 0, sent: 0, failed: 0 })
+    expect(row.status).toBe('queued')
+    expect(row.attempts).toBe(attempts)
+    expect(port.sends).toHaveLength(0)
+    port.paused = false
+    expect(await tick()).toMatchObject({ sent: 1, errors: [] })
+    expect(await tick()).toMatchObject({ sent: 0 })
+    expect(port.sends).toHaveLength(1)
+  })
+
+  it('respekterar bolagets eget stopp vid köläggning även under gemensamt stopp', async () => {
+    port.paused = true
+    db.tables.companies[0].outbound_frozen = true
+    await expect(queueManualSupplierInformationRequest(input)).rejects.toMatchObject({ code: 'outbound_frozen', sharedPause: false })
+    expect(db.tables.manual_email_outbox).toHaveLength(0)
+    expect(port.sends).toHaveLength(0)
+  })
+
   it('AVT-083: fel i händelseloggen lämnar handelsförfrågan i kön och loggar bara bolags- och ärende-id', async () => {
     db.hooks.push(({ table, op }) => table === 'power_of_attorney_events' && op === 'insert'
       ? { code: '23514', message: 'fullmakt@supplier.example' } : null)

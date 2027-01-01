@@ -12,7 +12,8 @@ export const PLATFORM_STUBS_EXPORT = `
 do $$ begin
   create role anon; create role authenticated; create role service_role; create role supabase_admin;
   create role gridex_ediel_certificate_authority_owner; create role gridex_ediel_fixture_authority_owner;
-  create role gridex_ediel_retention_owner; create role gridex_ediel_transport_exception_owner;
+  -- Match the dedicated no-login owner from 20261001000459. No application role changes.
+  create role gridex_ediel_retention_owner nologin noinherit bypassrls; create role gridex_ediel_transport_exception_owner;
   create role gridex_price_series_inspection_reader;
 exception when duplicate_object then null; end $$;
 -- Supabase platform roles named by captured policies (e.g. white_label_platform_memberships_select_v2).
@@ -104,6 +105,18 @@ export function canonicalSchemaForPglite(captureRef?: string) {
     .replace(/^CREATE INDEX platform_grid_area_geometries_geom_gix .*$/m, '')
 }
 
+// En schemafångst innehåller inga rader. Före 680658 finns inte tabellen.
+// Återställ startläget från migreringen bara när raden saknas. Ett fattat
+// beslut i en sparad provbild får aldrig skrivas över.
+const capturedOutboundPause = `
+  do $seed$
+  begin
+    if to_regclass('gridex_outbound_pause.state') is not null then
+      insert into gridex_outbound_pause.state(singleton,stopped,revision)
+        values(true,false,0) on conflict (singleton) do nothing;
+    end if;
+  end $seed$;`
+
 export async function createFullCanonicalDatabase(captureRef?: string): Promise<PGlite> {
   const image = process.env.GRIDEX_VITEST_BASE_IMAGE
   if (!captureRef && image) {
@@ -115,7 +128,10 @@ export async function createFullCanonicalDatabase(captureRef?: string): Promise<
     await db.exec(`SET statement_timeout = 0; SET lock_timeout = 0; SET idle_in_transaction_session_timeout = 0;
       SET client_encoding = 'UTF8'; SET standard_conforming_strings = on; SET check_function_bodies = false;
       SET xmloption = content; SET client_min_messages = warning; SET row_security = off;
-      SET default_table_access_method = heap; SET search_path = public, extensions;`)
+      SET default_table_access_method = heap; SET search_path = public, extensions;
+      ALTER ROLE gridex_ediel_retention_owner NOLOGIN NOINHERIT BYPASSRLS;
+      ALTER TABLE gridex_ediel_retention.record_tombstones OWNER TO gridex_ediel_retention_owner;
+      ${capturedOutboundPause}`)
     return db
   }
   const db = new PGlite({ extensions: { btree_gist } })
@@ -139,6 +155,8 @@ export async function loadFullCanonicalSchema(db: Pick<PGlite, 'exec'>, captureR
   // Exporten är gjord utan ägare. Gravstenstabellen ägs av retentionsrollen i databasen, och
   // migreringar som skapar triggers på den byter till rollen.
   await db.exec(`grant usage on schema gridex_ediel_retention, public to gridex_ediel_retention_owner;
-    alter table gridex_ediel_retention.blob_tombstones owner to gridex_ediel_retention_owner`)
-  await db.exec(`select pg_catalog.set_config('search_path', 'public, extensions', false)`)
+    alter table gridex_ediel_retention.blob_tombstones owner to gridex_ediel_retention_owner;
+    alter table if exists gridex_ediel_retention.record_tombstones owner to gridex_ediel_retention_owner`)
+  await db.exec(`select pg_catalog.set_config('search_path', 'public, extensions', false);
+    ${capturedOutboundPause}`)
 }

@@ -19,6 +19,7 @@ const allowedApiNamespaces = new Set([
   'platform',
   'public',
   'v1',
+  'v2',
   'webhooks',
 ])
 

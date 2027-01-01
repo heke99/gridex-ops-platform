@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 import { companyContext, customerStartCatalog, newCompany } from './helpers/customerStartCatalog'
@@ -78,6 +79,12 @@ it('provar kundintaget med produktens rollkatalog och enbart den accepterade inb
     sign.set('recipient_email', 'kund@example.invalid')
     sign.set('signature_command_id', '00000000-0000-4000-8000-000000003809')
     await expect(sendContractSignatureLinkAction(sign)).rejects.toThrow('?error=Forbidden')
+    // Ett redan registrerat bolag får rätten via rollen. Företagets driftspärr står kvar.
+    await applyForwardMigration(db, '20270120680651_request_saved_contract_signature.sql')
+    const after = await companyContext(db, employee, companyId)
+    expect(after.permissions).toContain('contracts.request_signature')
+    expect(after.permissions).not.toContain('contracts.create')
+    await expect(sendContractSignatureLinkAction(sign)).rejects.toThrow('Bolaget måste vara aktivt')
     for (const table of ['user_permissions', 'user_permission_overrides', 'tenant_contract_assignments',
       'customer_contract_signature_requests', 'supplier_switch_requests', 'ediel_messages',
       'ediel_outbox', 'customer_supply_periods', 'metering_values', 'billing_underlays', 'customer_invoices']) {

@@ -1,0 +1,117 @@
+name: Samlingsprov för 44–63
+on:
+  push:
+    branches: ['codex/vaga-20270109']
+    paths:
+      - '.github/workflows/vaga09-quality.yml'
+      - 'lib/email/emailOutbox.ts'
+      - 'lib/ediel/outbox/claimOutboxItems.ts'
+      - 'lib/integrations/webhooks.ts'
+      - 'lib/integrations/tenantWebsiteReadiness.ts'
+permissions:
+  contents: read
+concurrency:
+  group: vaga09-quality-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify-collection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [types, lint, local, masterplan]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Kontrollera prov och skript
+        if: matrix.suite == 'types'
+        env:
+          NODE_OPTIONS: --max-old-space-size=10240
+        run: |
+          status=0
+          npm run typecheck:tests || status=1
+          npm run typecheck:scripts || status=1
+          exit "$status"
+      - name: Kontrollera kod och gränser
+        if: matrix.suite == 'lint'
+        env:
+          NODE_OPTIONS: --max-old-space-size=10240
+        run: |
+          status=0
+          npm run quality:large-file-budget || status=1
+          npm run quality:performance || status=1
+          npm run api:compatibility || status=1
+          npm run security:rbac || status=1
+          npm run lint || status=1
+          exit "$status"
+      - name: Kontrollera provtäckning för Ediel
+        if: matrix.suite == 'masterplan'
+        run: npm run ediel:masterplan-v2:test-coverage -- --check
+      - name: Prova kundkedja, aktivering, faktura och bevis
+        if: matrix.suite == 'local'
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192 --require=${{ github.workspace }}/scripts/lib/unit-loopback-network-boundary.cjs
+        run: |
+          node_modules/.bin/vitest run --maxWorkers=1 \
+            __tests__/ediel-initial-meter-exchange.test.ts \
+            __tests__/ediel-metering-overview-binding.test.ts \
+            __tests__/ediel-confirmed-customer-final-response.test.ts \
+            __tests__/ediel-prodat-structural-final-response-plan.test.ts \
+            __tests__/ediel-received-z10-first-effect-predecessor.test.ts \
+            __tests__/admin-website-application-copy.test.ts \
+            __tests__/website-application-list-navigation.test.ts \
+            __tests__/ediel-r4456-saved-utilts-route-encrypted.test.ts \
+            __tests__/ediel-company-scope.test.ts \
+            __tests__/first-customer-followup.test.ts \
+            __tests__/r4456-activate-blocked-company.test.ts \
+            __tests__/r4456-manual-underlay-transfer.test.ts \
+            __tests__/r4456-invoice-year.test.ts \
+            __tests__/r4456-new-year-night.test.ts \
+            __tests__/ediel-ops-03-code-release-evidence.test.ts \
+            __tests__/ediel-e2e-regressions.test.ts \
+            __tests__/poa-mail-review-outbox-worker.test.ts \
+            __tests__/shared-outbound-pause.test.ts \
+            __tests__/first-mail-gate.test.ts \
+            __tests__/website-application-shared-pause.test.ts \
+            __tests__/partner-webhook-public-event-contract.test.ts \
+            __tests__/webhook-dispatch-claim-lifecycle.test.ts \
+            __tests__/ediel-registry-attempt-release.test.ts \
+            __tests__/ediel-shared-pause-queue.test.ts \
+            __tests__/ediel-r443-alarm-mail.test.ts \
+            __tests__/admin-start-plain-swedish.test.ts \
+            __tests__/company-detail-disabled-email-readiness.test.ts \
+            __tests__/customer-portfolio.test.ts \
+            __tests__/ediel-approval-pages.test.ts \
+            __tests__/ediel-company-actor-mailbox.test.ts \
+            __tests__/ediel-inbound-attachment-una-single-interchange.test.ts \
+            __tests__/ediel-mailbox-runtime-columns-replay.test.ts \
+            __tests__/ediel-platform-certificate.test.ts \
+            __tests__/ediel-poll-routing-outcome.test.ts \
+            __tests__/ediel-r4456-unreadable-mail-case.test.ts \
+            __tests__/inbound-mail-page-read-availability.test.ts \
+            __tests__/inbound-mail-smime-review-display.test.ts \
+            __tests__/inbound-technical-contrl-view.test.ts \
+            __tests__/manual-facility-poa-selection.test.ts \
+            __tests__/manual-supplier-information-request.test.ts \
+            __tests__/platform-company-legal-profile-review.test.ts \
+            __tests__/poa-mail-review-request-core.test.ts \
+            __tests__/post-143-inbound-manual-review-reopen.test.ts \
+            __tests__/post-144-inbound-manual-review-metadata-and-reprocess.test.ts \
+            __tests__/r4456-dependency-outages-mailbox.test.ts \
+            __tests__/r4456-interchange-file-check.test.ts \
+            __tests__/takeover-company-detail-stockholm.test.ts \
+            __tests__/ediel-p-06-z13-birth-date.test.ts \
+            __tests__/ediel-verified-grid-owner-switch.test.ts \
+            __tests__/manual-email-site-address-version.test.ts \
+            __tests__/poa-mail-review-follow-ups.test.ts \
+            __tests__/r4456-onb-joint-brp.test.ts \
+            __tests__/r4456-registered-supply-basis-ui.test.ts \
+            __tests__/email-outbox-late-result.test.ts

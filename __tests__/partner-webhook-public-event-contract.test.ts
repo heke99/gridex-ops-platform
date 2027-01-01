@@ -7,6 +7,7 @@ import type { DomainEventRow } from '@/lib/events/domainEvents'
 type Row = Record<string, unknown>
 type Post = { url: string; headers: Headers; body: string; signal: AbortSignal }
 const io = vi.hoisted(() => ({
+  pauseFromDecision: Infinity, decisions: 0,
   tables: {} as Record<string, Row[]>, references: {} as Record<string, string>,
   posts: [] as Post[], statuses: [] as number[], allowed: true, nextId: 100, pauseAt: null as null | 'receipt' | 'projection',
 }))
@@ -59,6 +60,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
 } }))
 vi.mock('@/lib/tenant/operationPolicy', () => ({ getTenantOperationDecision: async (_company: string, operation: string) => {
   if (operation !== 'webhook.deliver') throw new Error('Undeclared tenant operation')
+  if (++io.decisions >= io.pauseFromDecision) return { allowed: false, company_status: 'active', reason_code: 'platform_outbound_paused' }
   return io.allowed ? { allowed: true, company_status: 'active' } : { allowed: false, company_status: 'closed', reason_code: 'tenant_closed' }
 } }))
 vi.mock('@/lib/integrations/tenantContext', () => ({ loadExternalTenantReference: async (company: string) => {
@@ -92,6 +94,7 @@ let previousSecret: string | undefined
 beforeAll(() => { previousSecret = process.env[SECRET_ENV]; process.env[SECRET_ENV] = SECRET })
 afterAll(() => { if (previousSecret === undefined) delete process.env[SECRET_ENV]; else process.env[SECRET_ENV] = previousSecret })
 beforeEach(() => {
+  io.pauseFromDecision = Infinity; io.decisions = 0
   io.posts = []; io.statuses = []; io.allowed = true; io.pauseAt = null; io.nextId = 100; io.references = { [COMPANY]: SCOPE }
   io.tables = {
     webhook_subscriptions: [{ id: '00000000-0000-4000-8000-000000000011', company_id: COMPANY, api_client_id: CLIENT,
@@ -141,6 +144,30 @@ describe('Partner webhook publisher preserves the scoped public event contract',
     expect(delivery).toMatchObject({ status: 'sent', attempts: 1, response_status: 200, locked_at: null, locked_by: null })
     expect(source).toEqual(original); expect(io.tables.domain_events[0]).toEqual(original)
   })
+  it.each([1, 2, 3])('behåller beskedet vid gemensamt stopp i kontroll %i och skickar en gång efter hävning', async decision => {
+    const delivery = await enqueue()
+    const original = structuredClone(delivery)
+    io.pauseFromDecision = decision
+    for (let run = 0; run < 2; run++) {
+      expect(await dispatchDueWebhookDeliveries()).toEqual({ processed: 0, released: 1, failed: 0, deliveryUncertain: 0, sent: 0 })
+      expect(delivery).toMatchObject(original)
+      expect(delivery).not.toHaveProperty('last_attempt_at')
+      expect(delivery).not.toHaveProperty('blocked_reason')
+      expect(io.tables.webhook_subscriptions[0].failure_count).toBe(0)
+      expect(io.posts).toHaveLength(0)
+    }
+    io.pauseFromDecision = Infinity
+    // Ett för kort körfönster innebär att nästa arbetare tar vid även efter hävningen.
+    expect(await dispatchDueWebhookDeliveries(25, { budgetMs: 1 })).toMatchObject({ released: 1, sent: 0 })
+    expect(delivery).toMatchObject(original)
+    expect(io.posts).toHaveLength(0)
+    const workers = await Promise.all([dispatchDueWebhookDeliveries(), dispatchDueWebhookDeliveries()])
+    expect(workers.map(worker => worker.sent).sort()).toEqual([0, 1])
+    expect(await dispatchDueWebhookDeliveries()).toMatchObject({ processed: 0, sent: 0 })
+    expect(delivery).toMatchObject({ id: original.id, status: 'sent', attempts: 1, locked_at: null, locked_by: null })
+    signedWire(delivery)
+  })
+
   it('retains enqueue idempotency and never redispatches a completed delivery', async () => {
     const delivery = await enqueue(); await dispatchDueWebhookDeliveries()
     const before = structuredClone(delivery)
