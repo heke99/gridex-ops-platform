@@ -1,5 +1,7 @@
 // Superadmins beslut om vilka nätägarvägar som får användas för sändning, på hela schemat med riktiga funktioner.
 // Certifikatens granskning ersätts här av ett styrbart svar. Hela kedjan med riktig granskning provas för sig.
+import { readFileSync } from 'node:fs'
+import { isCaptured, topLevelStatements } from './helpers/forwardMigration'
 import type { PGlite } from '@electric-sql/pglite'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
@@ -77,6 +79,14 @@ const states = (review: Review) => Object.fromEntries(review.items.map(item => [
 
 beforeAll(async () => {
   db = io.db = await createNewBusinessDatabase()
+  // Den tomma schemaexporten innehåller inte migreringens klassificeringsrad.
+  const approval = '20270120680241_grid_owner_send_approval.sql'
+  if (isCaptured(approval)) {
+    const statements = topLevelStatements(readFileSync('supabase/migrations/' + approval, 'utf8'))
+      .filter(sql => /INSERT INTO public\.platform_table_classification/i.test(sql))
+    expect(statements).toHaveLength(1)
+    await db.exec(statements[0])
+  }
   await applyPendingMigrations(db, '20270120680242')
   await db.exec(`
     create table public.prov_bevis(route_id uuid primary key,digest text,reason text);

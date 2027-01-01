@@ -4,16 +4,15 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
-import { applyForwardMigration } from './helpers/forwardMigration'
-import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { createDatabaseBefore } from './helpers/signingChainDatabase'
 
 let db: PGlite
 const [company, other, customer, site, demand, point, supply, retail, contract, term] = Array.from({ length: 10 }, () => randomUUID())
 beforeAll(async () => {
-  db = await createFullCanonicalDatabase()
-  for (const file of ['20270120679288_signed_contract_source_check', '20270120679291_production_receipt_terms_evidence',
-    '20270120679292_production_negative_spot_proof']) await applyForwardMigration(db, file)
-  for (const file of ['20270120680502_production_market_day', '20270120680503_negative_spot_market_day']) {
+  // Läs in föregångarna i ordning, även signatur- och prisvillkoren 679288, 679291 och 679292.
+  const migrations = ['20270120680502_production_market_day', '20270120680503_negative_spot_market_day']
+  db = await createDatabaseBefore(migrations[0])
+  for (const file of migrations) {
     await db.exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))
   }
   // Själva underskriften provas i production-negative-spot-only. Här provas bara tiden.
