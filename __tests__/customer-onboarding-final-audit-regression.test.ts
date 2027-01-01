@@ -40,8 +40,12 @@ const client = {
   },
 }
 const inertAction = async () => { throw new Error('No mutation may execute in a presentation test') }
+// Reuse only the generated source. Every render still gets a fresh VM and fresh exports.
+const compiled = new Map<string, string>()
 function load(file: string) {
-  const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText
+  const source = fs.readFileSync(file, 'utf8')
+  const code = compiled.get(source) ?? ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText
+  compiled.set(source, code)
   const loadedModule = { exports: {} as Record<string, (...args: never[]) => unknown> }
   const requireModule = (name: string): unknown => {
     if (name === 'react/jsx-runtime') return jsx
@@ -136,6 +140,12 @@ it('retains signature details for a reader without offering a send command', asy
   expect(html).toContain('1001')
   expect(html).not.toContain('name="recipient_email"')
   expect(html).toContain('behörig')
+})
+it('limits a signature-only request to a prepared agreement and its saved recipient', async () => {
+  permissions = ['contracts.read','contracts.request_signature']
+  expect(await signature()).not.toContain('name="recipient_email"')
+  Object.assign(contract, {contract_publication_version_id:'v',contract_product_version_id:'p',price_plan_version_id:'price',legal_bundle_version_id:'legal'})
+  expect(await signature()).toMatch(/<input[^>]*readOnly[^>]*name="recipient_email"|<input[^>]*name="recipient_email"[^>]*readOnly/i)
 })
 it.each(['contracts.write', 'contracts.create'])('keeps history but hides signing for a company actor with only %s', async permission => {
   permissions = ['contracts.read', permission]

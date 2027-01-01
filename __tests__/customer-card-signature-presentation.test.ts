@@ -1,4 +1,5 @@
 import React from 'react'
+import { getRoleProfilePermissions } from '@/lib/admin/accessModel'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -28,7 +29,9 @@ vi.mock('@/lib/admin/guards', () => ({
   isPlatformAdminContext: (context: { isPlatformAdmin: boolean }) => context.isPlatformAdmin,
   requireAdminActionAccess: async (requirement: { allOf: string[] }) => {
     state.reads.push('action-context')
-    expect(requirement.allOf).toEqual(['contracts.write', 'contracts.create'])
+    expect(requirement).toEqual({
+      anyOfGroups: [['contracts.request_signature'], ['contracts.write', 'contracts.create']],
+    })
     if (!state.actorMayWrite) throw new Error('Forbidden')
   },
 }))
@@ -107,13 +110,18 @@ describe('customer card signature shortcuts', () => {
     expect(state.reads).toEqual(['customers', 'customer-company'])
   })
 
-  it('keeps the shortcut only when the canonical actor and the exact company can sign', async () => {
-    state.permissions.push('contracts.write', 'contracts.create')
+  it.each(['contracts.create', 'contracts.request_signature'])('keeps the shortcut only when the canonical actor and the exact company can sign (%s)', async right => {
+    state.permissions.push('contracts.write', right)
     const html = await renderLayout()
     expect(html).toContain(`href="/admin/customers/${ids.customer}/contracts/${ids.contract}/signature"`)
     expect(state.reads).toEqual(['customers', 'customer-company', 'action-context', 'company-signing-context', 'customer_contracts'])
     expect(state.filters).toContainEqual(['company_id', ids.company])
     expect(state.filters).toContainEqual(['customer_id', ids.customer])
+  })
+
+  it.each(['owner', 'company_admin', 'customer_service_agent', 'customer_service_manager'])('shows signing on the customer card for %s', async role => {
+    state.permissions = getRoleProfilePermissions(role === 'owner' ? 'company_admin' : role)
+    expect(await renderLayout()).toContain(`href="/admin/customers/${ids.customer}/contracts/${ids.contract}/signature"`)
   })
 
   it('withholds the shortcut after a canonical write denial', async () => {

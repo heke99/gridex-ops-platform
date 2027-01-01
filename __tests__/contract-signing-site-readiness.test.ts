@@ -25,7 +25,7 @@ vi.mock('next/cache',()=>({revalidatePath:()=>undefined}))
 vi.mock('next/navigation',()=>({redirect:(url:string)=>{throw Error('REDIRECT:'+url)},unstable_rethrow:(e:unknown)=>{if(e instanceof Error&&e.message.startsWith('REDIRECT:'))throw e}}))
 vi.mock('@/lib/admin/guards',()=>({requireAdminActionAccess:async(required: string[] | PermissionRequirement)=>{
   if (!io.platform && !hasPermissionRequirement(io.permissions, Array.isArray(required) ? {anyOf:required} : required)) throw Error('Forbidden')
-  return {userId:'staff-a'}
+  return {userId:'staff-a',permissions:io.permissions,isPlatformAdmin:io.platform}
 }}))
 vi.mock('@/lib/tenant/entityGuards',()=>({loadCustomerTenantContext:async()=>({companyId:'company-a'}),assertContractTenant:async()=>undefined}))
 vi.mock('@/lib/customer-contracts/db',()=>({getCustomerContractById:async()=>null}))
@@ -82,6 +82,18 @@ describe('ordinary OPS signature sends require the contract exact site',()=>{
     const f=signatureForm()
     await expect(sendContractSignatureLinkAction(f)).rejects.toThrow(/REDIRECT:.*error=.*anl%C3%A4ggning/)
     expect(io.sent).toHaveLength(0)
+  })
+  it('permits a saved request without granting creation or changing recipient or terms', async () => {
+    io.permissions=['contracts.request_signature']
+    await expect(sendContractSignatureLinkAction(signatureForm())).rejects.toThrow(/REDIRECT:.*error=.*avtalsansvarig/)
+    Object.assign(contract(), {contract_publication_version_id:'v',contract_product_version_id:'p',price_plan_version_id:'price',legal_bundle_version_id:'legal'})
+    const wrong=signatureForm()
+    wrong.set('recipient_email','annan@example.invalid')
+    await expect(sendContractSignatureLinkAction(wrong)).rejects.toThrow(/REDIRECT:.*error=.*kundkortet/)
+    expect(io.sent).toHaveLength(0)
+    await expect(sendContractSignatureLinkAction(signatureForm())).rejects.toThrow(/REDIRECT:.*sent=1/)
+    expect(io.sent).toHaveLength(1)
+    expect(io.sent[0]).toMatchObject({recipientEmail:'signer@example.invalid',channel:'internal'})
   })
   it.each(['contracts.write','contracts.create','contracts.read'])('rejects manually invoked signing for one actor grant %s',async permission=>{
     io.permissions=[permission]
