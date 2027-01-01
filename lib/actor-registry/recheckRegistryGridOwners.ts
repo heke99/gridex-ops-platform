@@ -13,9 +13,10 @@ const MAX_CALLS = 5
 /** Tries again the grid owners that the publication stopped, once what was missing is in place:
  * a valid certificate, or a file that only declares UTILTS. The database decides everything.
  * Nothing is sent and no sending right is given. */
-export async function recheckRegistryGridOwners(person: string | null = null) {
+export async function recheckRegistryGridOwners(person: string | null = null, stopAt = Infinity) {
   const total = { switching: 0, metering: 0, held: 0 }
   for (let n = 0; n < MAX_CALLS; n++) {
+    if (Date.now() >= stopAt) return { ...total, stopped: 'time' }
     const { data, error }: { data: unknown; error: unknown } = await supabaseService.rpc(
       'ediel_recheck_registry_grid_owners_v1' as never, { p_person: person } as never)
     if (error) throw Error('ediel_recheck_registry_grid_owners_failed')

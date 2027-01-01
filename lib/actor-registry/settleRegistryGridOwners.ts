@@ -13,9 +13,10 @@ const MAX_CALLS = 10
 /** Brings the shared grid owners in line with the registry file that applies: retires
  * duplicates without an Ediel id, replaces old contact details and runs the ordinary
  * verification. The database decides everything. Nothing is sent and no route is opened. */
-export async function settleRegistryGridOwners(person: string | null = null) {
+export async function settleRegistryGridOwners(person: string | null = null, stopAt = Infinity) {
   const total = { retired: 0, contacts: 0, verified: 0, held: 0 }
   for (let n = 0; n < MAX_CALLS; n++) {
+    if (Date.now() >= stopAt) return { ...total, stopped: 'time' }
     const { data, error }: { data: unknown; error: unknown } = await supabaseService.rpc(
       'ediel_settle_registry_grid_owners_v1' as never, { p_person: person } as never)
     if (error) throw Error('ediel_settle_registry_grid_owners_failed')

@@ -8,6 +8,7 @@ import { loadPublishedRecipient } from './publishedRecipientPreview'
 import { runRecipientCheck } from './recipientReviewer'
 
 // Start no new recipient after this, so that the last one ends within five minutes.
+// Counted from the start of the whole job, also when something else ran first.
 const START_LIMIT_MS = 150_000
 const MAX_PER_RUN = 8
 // The directory or the database is probably down. The next run tries again.
@@ -72,8 +73,8 @@ async function check({ companyId, actorUserId, receiver: wanted }: Claim): Promi
 
 /** One recipient at a time. The database hands out the next one, holds the lock against
  * a second run and decides when a held recipient may be tried again. */
-export async function runRecipientChecks(person: string | null = null) {
-  const started = Date.now(), count = { checked: 0, held: 0, unclear: 0 }
+export async function runRecipientChecks(person: string | null = null, started = Date.now()) {
+  const count = { checked: 0, held: 0, unclear: 0 }
   const end = (stopped: string) => ({ ...count, stopped })
   let unclear = 0
   for (let n = 0; n < MAX_PER_RUN; n++) {
