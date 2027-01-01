@@ -114571,6 +114571,19 @@ export type Database = {
         Args: { actor: string; c: string; target: string }
         Returns: Json
       }
+      ediel_ack_mirrors_prodat_subaddress_v1: {
+        Args: {
+          p_address: string
+          p_company_id: string
+          p_environment: string
+          p_family: string
+          p_message_id: string
+          p_operation: string
+          p_profile_id: string
+          p_source_id: string
+        }
+        Returns: boolean
+      }
       ediel_activate_company_production_v1: {
         Args: {
           p_actor_user_id: string
@@ -118640,6 +118653,16 @@ export type Database = {
           p_worker: string
         }
         Returns: Json
+      }
+      ediel_z04_without_candidate_v1: {
+        Args: {
+          p_company_id: string
+          p_customer: string
+          p_li: string
+          p_message_id: string
+          p_point: string
+        }
+        Returns: boolean
       }
       expire_one_audit19_approval_v1: {
         Args: { actor: string; c: string; target: string }
@@ -130903,6 +130926,17 @@ export type Database = {
           p_invoice_id: string
           p_reason: string
           p_review_hash: string
+        }
+        Returns: Json
+      }
+      gridex_void_rejected_invoice_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_invoice_id: string
+          p_item_id: string
+          p_partner_checked: boolean
+          p_reason: string
         }
         Returns: Json
       }

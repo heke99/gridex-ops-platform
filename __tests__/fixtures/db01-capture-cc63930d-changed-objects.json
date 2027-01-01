@@ -262,6 +262,16 @@
   ],
   [
    "gridex_billing_source",
+   "ACL",
+   "FUNCTION void_rejected_draft_v1(c public.customer_invoices, u public.billing_underlays, p_actor uuid, p_reason text, p_code text, p_task uuid, p_at timestamp with time zone)"
+  ],
+  [
+   "gridex_billing_source",
+   "ACL",
+   "FUNCTION void_rejected_invoice_v1(p_company_id uuid, p_invoice_id uuid, p_actor_user_id uuid, p_reason text, p_item_id uuid)"
+  ],
+  [
+   "gridex_billing_source",
    "CONSTRAINT",
    "annual_consumption_statements annual_consumption_statements_pkey"
   ],
@@ -589,6 +599,16 @@
    "gridex_billing_source",
    "FUNCTION",
    "verified_annual_source_v1(uuid, uuid, uuid, uuid, numeric)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "void_rejected_draft_v1(public.customer_invoices, public.billing_underlays, uuid, text, text, uuid, timestamp with time zone)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "void_rejected_invoice_v1(uuid, uuid, uuid, text, uuid)"
   ],
   [
    "gridex_billing_source",
@@ -1258,12 +1278,32 @@
   [
    "gridex_e66_intake",
    "FUNCTION",
+   "open_delivery_case_v1(gridex_e66_intake.work, text)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
    "point_delivery_stored_v1(uuid, text, uuid, text, text, text)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "stuck_reply_v1(uuid, uuid, text, text)"
   ],
   [
    "gridex_e66_metering_stage",
    "TABLE",
    "chunk_receipts"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "create_scope_v2(uuid, text, uuid, text, uuid, text, text, text, text, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "create_v1(uuid, text, uuid, text, uuid, text, text, text, text, jsonb, jsonb)"
   ],
   [
    "gridex_ediel_answers",
@@ -1346,6 +1386,11 @@
    "tokens_v1(text)"
   ],
   [
+   "gridex_ediel_duplicate_responses",
+   "FUNCTION",
+   "create_v1(uuid, uuid, uuid, uuid, jsonb, jsonb)"
+  ],
+  [
    "gridex_ediel_readiness",
    "ACL",
    "FUNCTION moved_registry_route_v1(p public.ediel_route_profiles, p_new uuid)"
@@ -1404,6 +1449,26 @@
    "gridex_ediel_readiness",
    "FUNCTION",
    "verified_grid_owner_targets_v1(uuid, uuid, text, uuid, uuid)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "ACL",
+   "FUNCTION mirror_prodat_subaddress_v1(p public.ediel_route_profiles, original public.ediel_messages, u jsonb, address text)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "FUNCTION",
+   "mirror_prodat_subaddress_v1(public.ediel_route_profiles, public.ediel_messages, jsonb, text)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "FUNCTION",
+   "notify_missing_reply_route_v1()"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "FUNCTION",
+   "select_configured_reply_route_v2(uuid, jsonb, text, text, text, integer)"
   ],
   [
    "gridex_first_mail",
@@ -1538,7 +1603,32 @@
   [
    "gridex_received_sources",
    "ACL",
+   "FUNCTION similar_reference_v1(a text, b text, identity_number boolean)"
+  ],
+  [
+   "gridex_received_sources",
+   "ACL",
    "FUNCTION supply_basis_key_v1(p_company uuid, p_period uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "CONSTRAINT",
+   "normal_switch_confirmations normal_confirmation_one_start"
+  ],
+  [
+   "gridex_received_sources",
+   "CONSTRAINT",
+   "normal_switch_confirmations normal_confirmation_one_successor"
+  ],
+  [
+   "gridex_received_sources",
+   "CONSTRAINT",
+   "normal_switch_confirmations normal_switch_confirmations_switch_id_key"
+  ],
+  [
+   "gridex_received_sources",
+   "FK CONSTRAINT",
+   "normal_switch_confirmations normal_switch_confirmations_previous_period_id_fkey"
   ],
   [
    "gridex_received_sources",
@@ -1548,7 +1638,17 @@
   [
    "gridex_received_sources",
    "FUNCTION",
+   "normal_switch_scope_effect_read_v1(uuid, uuid, uuid, jsonb, uuid[], uuid, jsonb, integer)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
    "record_prodat_answer_review_v1(uuid, uuid, boolean)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "similar_reference_v1(text, text, boolean)"
   ],
   [
    "gridex_received_sources",
@@ -1559,6 +1659,11 @@
    "gridex_received_sources",
    "FUNCTION",
    "supply_period_source_basis_v1(uuid, uuid, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "gridex_received_sources",
+   "TABLE",
+   "normal_switch_confirmations"
   ],
   [
    "gridex_received_sources",
@@ -1647,8 +1752,28 @@
   ],
   [
    "gridex_utilts_binding",
+   "ACL",
+   "FUNCTION note_hourly_precision_v1()"
+  ],
+  [
+   "gridex_utilts_binding",
    "FUNCTION",
    "keep_series_check_v1(uuid)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "note_hourly_precision_v1()"
+  ],
+  [
+   "gridex_utilts_binding",
+   "TRIGGER",
+   "contracts e66_hourly_precision_v1"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_ack_mirrors_prodat_subaddress_v1(p_company_id uuid, p_environment text, p_message_id uuid, p_source_id uuid, p_profile_id uuid, p_address text, p_operation text, p_family text)"
   ],
   [
    "public",
@@ -1684,6 +1809,11 @@
    "public",
    "ACL",
    "FUNCTION ediel_recipient_address_changes_v1(p_actor_user_id uuid, p_company_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_z04_without_candidate_v1(p_company_id uuid, p_message_id uuid, p_point text, p_li text, p_customer text)"
   ],
   [
    "public",
@@ -1893,6 +2023,11 @@
   [
    "public",
    "ACL",
+   "FUNCTION gridex_void_rejected_invoice_v1(p_company_id uuid, p_invoice_id uuid, p_actor_user_id uuid, p_reason text, p_item_id uuid, p_partner_checked boolean)"
+  ],
+  [
+   "public",
+   "ACL",
    "TABLE ediel_answer_choices"
   ],
   [
@@ -1959,6 +2094,11 @@
    "public",
    "FUNCTION",
    "canonical_provision_company_v3_pre_invitation_intent(jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_ack_mirrors_prodat_subaddress_v1(uuid, text, uuid, uuid, uuid, text, text, text)"
   ],
   [
    "public",
@@ -2034,6 +2174,11 @@
    "public",
    "FUNCTION",
    "ediel_verified_grid_owner_routes_v1(uuid, uuid, text, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_z04_without_candidate_v1(uuid, uuid, text, text, text)"
   ],
   [
    "public",
@@ -2447,6 +2592,11 @@
   ],
   [
    "public",
+   "FUNCTION",
+   "gridex_void_rejected_invoice_v1(uuid, uuid, uuid, text, uuid, boolean)"
+  ],
+  [
+   "public",
    "INDEX",
    "ediel_answer_choices_message_idx"
   ],
@@ -2675,12 +2825,37 @@
   [
    "gridex_e66_intake",
    "FUNCTION",
+   "open_delivery_case_v1(gridex_e66_intake.work, text)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
    "point_delivery_stored_v1(uuid, text, uuid, text, text, text)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "stuck_reply_v1(uuid, uuid, text, text)"
   ],
   [
    "gridex_e66_metering_stage",
    "TABLE",
    "chunk_receipts"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "create_scope_v2(uuid, text, uuid, text, uuid, text, text, text, text, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "create_v1(uuid, text, uuid, text, uuid, text, text, text, text, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_duplicate_responses",
+   "FUNCTION",
+   "create_v1(uuid, uuid, uuid, uuid, jsonb, jsonb)"
   ],
   [
    "gridex_ediel_readiness",
@@ -2711,6 +2886,16 @@
    "gridex_ediel_readiness",
    "FUNCTION",
    "verified_grid_owner_targets_v1(uuid, uuid, text, uuid, uuid)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "FUNCTION",
+   "notify_missing_reply_route_v1()"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "FUNCTION",
+   "select_configured_reply_route_v2(uuid, jsonb, text, text, text, integer)"
   ],
   [
    "gridex_first_mail",
@@ -2760,12 +2945,22 @@
   [
    "gridex_received_sources",
    "FUNCTION",
+   "normal_switch_scope_effect_read_v1(uuid, uuid, uuid, jsonb, uuid[], uuid, jsonb, integer)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
    "record_prodat_answer_review_v1(uuid, uuid, boolean)"
   ],
   [
    "gridex_received_sources",
    "FUNCTION",
    "supply_period_source_basis_v1(uuid, uuid, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "gridex_received_sources",
+   "TABLE",
+   "normal_switch_confirmations"
   ],
   [
    "gridex_underlay_generation",
@@ -3098,5 +3293,11 @@
    "tenant_contract_catalog_v"
   ]
  ],
- "removed": []
+ "removed": [
+  [
+   "gridex_received_sources",
+   "CONSTRAINT",
+   "normal_switch_confirmations normal_switch_confirmations_switch_id_key"
+  ]
+ ]
 }
