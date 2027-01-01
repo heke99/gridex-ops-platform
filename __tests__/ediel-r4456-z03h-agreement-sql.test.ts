@@ -1,6 +1,7 @@
 // r4456: AV05
 // Avtalet bakom ett eget Z03H prövas mot de verkliga funktionerna i databasen: avstängt från början, godkänt av en
 // superadmin, bara inom sina dagar och bara för rätt bolag, miljö och nätföretag. Alla namn och nummer är syntetiska.
+import { addCalendarDays, currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { createHash } from 'node:crypto'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
@@ -16,7 +17,7 @@ const CUSTOMER = id(9), SITE = id(10), POINT = id(11), CONTRACT = id(12), SWITCH
 const OBJECT = '735999000000000011'
 const MIGRATION = '20270103400000_ediel_z03h_bilateral_agreement.sql'
 const READ = ['communication.read', 'communication.write', 'contracts.read', 'metering.read', 'metering.write']
-const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
+const day = (offset: number) => addCalendarDays(currentStockholmCalendarDate(), offset)
 const START = day(40)
 // Utgåvan som gäller i dag på marknaden, och den som inte gäller.
 const EDITIONS = [['26.A', '3'], ['27.A', '1']]
@@ -121,6 +122,9 @@ beforeAll(async () => {
     insert into public.ediel_ack_rules(rule_pack_id,message_code,inbound_family,syntax_response,application_response,deadline_minutes) values ('${pack}','*','PRODAT','CONTRL','APERAK',30);`)
   await db.exec(`insert into public.ediel_field_rules(message_family,message_code,field_key,field_label,segment_path,requirement)
       select 'PRODAT',c,'z03h-prov-'||c,'Syntetiskt fält','CCI','required' from unnest(array['Z03','Z04','Z05']) c;
+    insert into public.ediel_field_rules(message_family,message_code,field_key,field_label,segment_path,requirement,version,valid_from,rule_key)
+      select 'PRODAT',c,'z03h-april-'||c,'Syntetiskt fält','CCI','required','27A','2027-04-01','prodat_27a_z03h_prov_'||c
+      from unnest(array['Z03','Z04','Z05']) c;
     set session_replication_role = origin;`)
 }, 240_000)
 afterAll(async () => { await db?.close() })
