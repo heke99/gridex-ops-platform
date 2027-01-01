@@ -79,7 +79,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO pg_catalog AS $$
       SELECT FROM public.ediel_message_events e WHERE e.ediel_message_id=m.id AND e.company_id=m.company_id
         AND e.payload->>'erc'='40' AND e.payload->>'ftx'='105' AND e.payload->'createdAckMessageIds' ? a.id::text
     ) THEN 'Anläggningen är okänd för bolaget'
-    WHEN starts_with(a.source_operation_id,'ediel_duplicate103:') THEN 'Meddelandet har redan tagits emot'
+    WHEN starts_with(a.source_operation_id,'ediel_duplicate103:')
+      OR (strpos(a.raw_payload,'ERC+40::260')>0 AND strpos(a.raw_payload,'FTX+AAO++103::260')>0) THEN 'Meddelandet har redan tagits emot'
     WHEN strpos(a.raw_payload,'ERC+40::260')>0 AND strpos(a.raw_payload,'FTX+AAO++105::260')>0 THEN 'Anläggningen är okänd för bolaget'
     WHEN strpos(a.raw_payload,'FTX+AAO++224::260')>0 THEN 'Det nya mätarnumret saknas eller är felaktigt'
     WHEN strpos(a.raw_payload,'FTX+AAO++226::260')>0 THEN 'Ärendereferensen saknas eller stämmer inte'
@@ -98,9 +99,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO pg_catalog AS $$
   WHERE a.id=p_ack AND a.company_id=p_company AND public.gridex_can_read_company(p_company)
     AND public.gridex_is_current_session_allowed() AND a.direction='outbound' AND a.message_family='APERAK'
     AND a.ack_outcome='negative' AND a.environment='production' AND m.direction='inbound' AND m.message_family='PRODAT'
-    AND a.status NOT IN ('cancelled','failed','draft') AND q.status IN ('prepared','queued','sending','sent')
-    AND (starts_with(a.source_operation_id,'ediel_ack:'||m.id::text||':APERAK:') OR starts_with(a.source_operation_id,'ediel_duplicate103:'))
-    AND NOT EXISTS (SELECT FROM public.ediel_answer_choices x WHERE x.company_id=m.company_id AND x.message_id=m.id)
+    AND a.status NOT IN ('cancelled','failed') AND q.status IN ('prepared','queued','sending','sent')
+    -- Ett dubblettsvar gäller en ny mottagning även om originalet besvarades för hand.
+    AND (starts_with(a.source_operation_id,'ediel_duplicate103:') OR
+      (starts_with(a.source_operation_id,'ediel_ack:'||m.id::text||':APERAK:')
+       AND NOT EXISTS (SELECT FROM public.ediel_answer_choices x WHERE x.company_id=m.company_id AND x.message_id=m.id)))
 $$;
 REVOKE ALL ON FUNCTION gridex_case_overview.automatic_refusal_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION gridex_case_overview.automatic_refusal_v1(uuid,uuid) TO authenticated;

@@ -647,7 +647,7 @@ it('visar beslutet en gång i rätt bolag och svenskt kalenderdygn, även med en
   const src = uid('fe', 1), ack = uid('fe', 2)
   await raw(`insert into public.ediel_messages(id,company_id,direction,message_family,message_code,environment,test_flag,status,related_message_id,source_operation_id,ack_outcome,created_at)
     values ('${src}','${A}','inbound','PRODAT','Z04','production',0,'validated',null,null,null,'2027-01-01 22:59Z'),
-      ('${ack}','${A}','outbound','APERAK','APERAK','production',0,'queued','${src}','ediel_ack:${src}:APERAK:message','negative','2027-01-01 23:01Z');
+      ('${ack}','${A}','outbound','APERAK','APERAK','production',0,'draft','${src}','ediel_ack:${src}:APERAK:message','negative','2027-01-01 23:01Z');
     insert into public.ediel_message_events(company_id,ediel_message_id,event_type,payload)
       select '${A}','${src}','validated','{"erc":"40","ftx":"105","createdAckMessageIds":["${ack}"]}' from generate_series(1,2);
     insert into public.ediel_outbox(company_id,ediel_message_id,lock_key,environment,status) values ('${A}','${ack}','automatic-case','production','queued')`)
@@ -658,11 +658,19 @@ it('visar beslutet en gång i rätt bolag och svenskt kalenderdygn, även med en
   expect((await list(OWNER_A, { ...filter, limit: 0 })).counts.arkiv).toBe(1)
   expect((await list(OWNER_B, { ...filter, company: null })).counts.arkiv).toBe(0)
   expect((await list(OWNER_A, { ...filter, from: '2027-01-01', to: '2027-01-01' })).counts.arkiv).toBe(0)
+  await raw(`update public.ediel_messages set status='draft', raw_payload='ERC+40::260''FTX+AAO++103::260''' where id='${ack}';
+    delete from public.ediel_message_events where ediel_message_id='${src}';
+    update public.ediel_outbox set status='prepared' where ediel_message_id='${ack}'`)
+  expect((await list(OWNER_A, filter)).rows[0].title).toBe('Meddelandet har redan tagits emot')
   await raw(`insert into public.ediel_answer_choices(company_id,message_id,line_no,choice,reason,chosen_by)
     values ('${A}','${src}',1,'refuse','point_unknown','${OWNER_A}')`)
   expect((await list(OWNER_A, filter)).counts.arkiv).toBe(0)
+  await raw(`update public.ediel_messages set source_operation_id='ediel_duplicate103:${ack}' where id='${ack}'`)
+  expect((await list(OWNER_A, filter)).counts.arkiv).toBe(1)
   await raw(`delete from public.ediel_answer_choices where message_id='${src}';
     update public.ediel_outbox set status='failed' where ediel_message_id='${ack}'`)
+  expect((await list(OWNER_A, filter)).counts.arkiv).toBe(0)
+  await raw(`delete from public.ediel_outbox where ediel_message_id='${ack}'`)
   expect((await list(OWNER_A, filter)).counts.arkiv).toBe(0)
 })
 

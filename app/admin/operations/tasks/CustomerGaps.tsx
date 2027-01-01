@@ -9,7 +9,8 @@ export function CustomerGaps({ view, showLinks }: { view: AnswerView; showLinks:
   const gaps = view.customerGaps
   if (view.code !== 'Z04' || !gaps || (!gaps.missing && !gaps.pending)) return null
   return <aside className="space-y-2 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-    <h3 className="font-semibold">Därför blev det inget automatiskt nej</h3>
+    <h3 className="font-semibold">Kunduppgifter att kontrollera</h3>
+    <p>Vid en okänd anläggning kan systemet inte svara nej automatiskt så länge de här uppgifterna är ofullständiga.</p>
     {gaps.missing ? <>
       <p>En eller flera kunder saknar personnummer eller organisationsnummer. Fyll i numret på kundkortet så att det finns kvar vid nästa kontroll.</p>
       {showLinks && gaps.customerIds.length > 0 ? <ul>
