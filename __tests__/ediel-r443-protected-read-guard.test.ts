@@ -26,6 +26,8 @@ const UNMASKED_ROUTES: readonly [RegExp, string][] = [
   [/^app\/api\/v1\/(website|public-contracts|contracts|integration)\//, 'Avtalsutbud och den sökandes egen ansökan.'],
   [/^app\/api\/v1\/events\/route\.ts$/, 'Publik händelse med bara referenser (buildPublicWebhookPayload).'],
   [/^app\/api\/v1\/(staff|staff-onboarding)\//, 'withStaffApi maskerar hela anropet.'],
+  [/^app\/api\/v2\/customer\/portal-bundle\/route\.ts$/, 'Samma hantering som v1: kunden läser sina egna uppgifter.'],
+  [/^app\/api\/v2\/staff\/customers\/\[ref\]\/(contacts|addresses|sites)\/route\.ts$/, 'staffCustomerPage: withStaffApi maskerar och findStaffCustomer nekar en skyddad kund.'],
   [/^app\/admin\/billing\/(export-center\/\[id\]\/download|invoice-files\/\[id\]|group-invoice-files\/\[id\])\/route\.ts$/, 'Fryst fil: kunden hålls utanför och en överlämnad fil lämnas inte ut igen.'],
   [/^app\/admin\/(navigation-mode|gdpr\/ledger|agreements\/grid-owners\/documents)\/route\.ts$/, 'Inga kunduppgifter.'],
   [/^app\/admin\/(platform|whitelabel)\/actor-testing\//, 'Bevis från aktörstest med testmeddelanden.'],
@@ -104,6 +106,14 @@ describe('vakt mot nya läsningar av kundens namn och adress (R19)', () => {
             'offer_reference', 'publication_sha256',
           ]
           expect(catalog?.[1].split(/,\s*/)).toEqual([...fields.map(field => 'feed.' + field), 'version.notice_days'])
+        } else if (file === '20270120680660_grid_owner_contract_party.sql' && name === 'gridex_grid_owner_party_register_v1') {
+          // a.* är avtal mellan bolaget och nätägaren. Varken tabellen eller vyn får ha någon kund.
+          expect(body).toMatch(/^ with \(security_invoker=true\) as\s+select a\.\*, g\.name as grid_owner_name,[\s\S]*\sfrom public\.grid_owner_access_agreements a\s/)
+          expect(body).not.toMatch(/customer_id/)
+          const agreements = /^CREATE TABLE public\.grid_owner_access_agreements \(\n([\s\S]*?)^\);/m.exec(schema)
+          expect(agreements?.[1]).toContain('grid_owner_id uuid')
+          expect(agreements?.[1]).not.toMatch(/customer_id /)
+          expect(tables).not.toContain('grid_owner_access_agreements')
         } else if (/\bcustomer_id\b|\bAS\s+SELECT\s+\w+\.\*/i.test(body)) views.push(name)
       }
     }
@@ -159,6 +169,10 @@ describe('vakt mot nya läsningar av kundens namn och adress (R19)', () => {
     // The one gate that sits in the module the route calls.
     expect(open, 'maskera med withProtectedCustomerMask, spärra med protectedCustomerAccess eller granska och för in i listan').toEqual(['app/api/admin/ediel/contract-originals/route.ts'])
     expect(read('lib/ediel/production/contractOriginalSourceIntake.ts')).toMatch(/readContractOriginalSource\(artifactId:string\)\{uuid\(artifactId\);const c=await session\(\);await requireCustomerFileAccess/)
+    expect(read('app/api/v2/customer/portal-bundle/route.ts')).toContain("export { GET, POST } from '@/app/api/v1/customer/portal-bundle/route'")
+    for (const list of ['contacts', 'addresses', 'sites']) expect(read(`app/api/v2/staff/customers/[ref]/${list}/route.ts`)).toContain(`export const GET = staffCustomerPage('${list}')`)
+    const pages = read('lib/staff-api/customerChildPages.ts')
+    expect(pages).toMatch(/return withStaffApi\(request,[\s\S]*await findStaffCustomer\(ctx\.companyId[\s\S]*await readPage\(list, ctx\.companyId, customer\.id/)
     expect(read('lib/staff-api/http.ts')).toContain('const runMaskedStaffApi = withProtectedCustomerMask(runStaffApi)')
   })
 
