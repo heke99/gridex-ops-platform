@@ -52,5 +52,5 @@ it('does not disable the start control solely for an already qualified test prof
 it('does not mislabel an unexpected runtime read failure as a missing profile',async()=>{const e=new Error('synthetic unexpected runtime read failure');io.runtime.mockRejectedValue(e);await expect(page('selected-company')).rejects.toBe(e)})
 
 it.each(['blocked','diagnostic','recorded'])('renders parse-only diagnostic feedback without claiming run approval: %s',async status=>{
- const tree=await page('selected-company',undefined,status);const feedback=nodes(tree).filter(n=>n.props.role==='status');expect(feedback).toHaveLength(1);const text=JSON.stringify(feedback[0]);expect(text).toContain('Payload-diagnostik');expect(text).toContain('Parserdiagnostik är inte ett godkännande');expect(io.start).not.toHaveBeenCalled()
+ const tree=await page('selected-company',undefined,status);const feedback=nodes(tree).filter(n=>n.props.role==='status');expect(feedback).toHaveLength(1);const text=JSON.stringify(feedback[0]);expect(text).toContain('Felsök meddelandet');expect(text).toContain('Kontrollen ger inget godkännande för aktörsprov eller drift');expect(io.start).not.toHaveBeenCalled()
 })

@@ -948,11 +948,11 @@ export default async function SystemTestCasePage({
         <section role="status" className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-900">
           <h2 className="font-semibold">Felsök meddelandet</h2>
           <p>{query.validationStatus === "recorded"
-            ? "Körningsbunden diagnostik: kontrollera artefakten på den valda körningen nedan."
-            : "Fristående diagnostik. Ingen testkörning skapas, startas eller ändras av denna validering."}</p>
-          {query.validationStatus === "blocked" ? <p>Payloaden har blockerande valideringsfel.</p> : null}
+            ? "Resultatet finns i det valda provet nedan."
+            : "Kontrollen skapar, startar eller ändrar inget prov."}</p>
+          {query.validationStatus === "blocked" ? <p>Rätta felen i meddelandet innan du fortsätter.</p> : null}
           <p>Fel: {diagnosticCount(query.validationErrors)} · Varningar: {diagnosticCount(query.validationWarnings)}</p>
-          <p>Parserdiagnostik är inte ett godkännande av TGT/AGT eller produktion.</p>
+          <p>Kontrollen ger inget godkännande för aktörsprov eller drift.</p>
         </section>
       ) : null}
 

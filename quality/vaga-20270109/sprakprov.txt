@@ -96,6 +96,7 @@ __tests__/platform-analytics-summary.test.ts
 __tests__/platform-archived-customers-pagination.test.ts
 __tests__/platform-company-legal-profile-review.test.ts
 __tests__/platform-go-live-admin-flow.test.ts
+__tests__/platform-mail-freeze.test.ts
 __tests__/portfolio-settlements-independent-loads.test.ts
 __tests__/post-139-inbound-manual-review-residuals.test.ts
 __tests__/post-143-inbound-manual-review-reopen.test.ts

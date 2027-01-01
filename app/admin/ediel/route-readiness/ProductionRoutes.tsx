@@ -16,7 +16,7 @@ export function ProductionRoutes({ companies }: { companies: CompanyProductionRo
           <div key={company.companyId} className="rounded-xl border border-slate-200 p-3 text-sm">
             <div className="font-medium text-slate-950">{company.name ?? `Bolag ${company.companyId}`}</div>
             <div className="mt-1 text-xs text-slate-600">
-              {company.closed} stängda rutter · {company.quarantined} avstängda anslutningar för mätvärden · {company.withoutCertificate.length} motparter utan giltigt certifikat
+              {company.closed} stängda rutter · {company.quarantined} {company.quarantined === 1 ? 'avstängd anslutning' : 'avstängda anslutningar'} för mätvärden · {company.withoutCertificate.length} motparter utan giltigt certifikat
             </div>
             <div className="mt-1 text-xs text-slate-600">Kvittensrutter: {company.replies.open} öppna · {company.replies.closed} stängda · {company.replies.missing} saknas</div>
             {company.testSystemMissing > 0 ? <div className="mt-1 text-xs text-slate-600">Svar till testsystemet 91100: rutt saknas. Den behövs under bolagets aktörstest och bär bara kvittenser.</div> : null}
@@ -28,7 +28,7 @@ export function ProductionRoutes({ companies }: { companies: CompanyProductionRo
               </ul>
             ) : null}
             {company.reasons.length > 0 ? (
-              <ul className="mt-2 text-xs text-slate-600">{company.reasons.map(reason => <li key={reason.text}>{reason.routes} anslutningar för mätvärden {reason.text}</li>)}</ul>
+              <ul className="mt-2 text-xs text-slate-600">{company.reasons.map(reason => <li key={reason.text}>{reason.routes} {reason.routes === 1 ? 'anslutning' : 'anslutningar'} för mätvärden · {reason.text}</li>)}</ul>
             ) : null}
             {company.closed + company.quarantined + company.replies.closed + company.replies.missing + company.testSystemMissing > 0 ? (
               <form action={openCompanyProductionRoutesAction} className="mt-3">
