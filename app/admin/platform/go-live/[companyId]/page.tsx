@@ -45,7 +45,7 @@ import { EdielGateAdminForms } from "@/components/admin/go-live/EdielGateAdminFo
 import { AreasReminder } from "@/app/admin/ediel/ny-elhandlare/areas";
 import { ProductionApprovalPanel } from "@/components/admin/go-live/ProductionApprovalPanel";
 import { ProductionAttestationPanel } from "@/components/admin/go-live/ProductionAttestationPanel";
-import { approvalGaps, readProductionAttestation, type ProductionAttestationView } from "@/lib/ediel/productionAttestation";
+import { approvalGaps, readProductionAttestation, SERVICE_METERING_WAITS, serviceMeteringWaits, type ProductionAttestationView } from "@/lib/ediel/productionAttestation";
 import { readProductionActivationOptions, readProductionBlock, type ProductionActivationOptions, type ProductionBlock } from "@/lib/ediel/productionActivation";
 
 export const dynamic = "force-dynamic";
@@ -236,7 +236,8 @@ export default async function PlatformGoLiveCompanyPage({
         <OwnerDecisionNotice code={notice.beslut} />
 
         <ProductionAttestationPanel companyId={companyId} view={attestation} options={options} gaps={gaps} live={blockLoad.ok && blockLoad.data.state === "live"} />
-        <ProductionApprovalPanel companyId={companyId} readiness={readiness} options={options} block={blockLoad.ok ? blockLoad.data : null} />
+        <ProductionApprovalPanel companyId={companyId} readiness={readiness} options={options} block={blockLoad.ok ? blockLoad.data : null}
+          serviceWaits={options && serviceMeteringWaits(options, ["esco|UTILTS", "supplier|UTILTS"]) ? SERVICE_METERING_WAITS : null} />
         <FirstSendOwner companyId={companyId} view={ownerLoad.ok ? ownerLoad.data : null} />
         <AnswerAlarmRecipient companyId={companyId} view={answerAlarmLoad.ok ? answerAlarmLoad.data : null} />
         {needsFirstCheck && firstZ03Load.ok && blockLoad.ok && summary.company.id === companyId

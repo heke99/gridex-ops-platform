@@ -35,8 +35,10 @@ export function ProductionChoiceFields({ options }: { options: ProductionActivat
   )
 }
 
-export function ProductionApprovalPanel({ companyId, readiness, options, block }: {
+export function ProductionApprovalPanel({ companyId, readiness, options, block, serviceWaits = null }: {
   companyId: string; readiness: ProductionReadinessResult | null; options: ProductionActivationOptions | null; block: ProductionBlock | null
+  /** Text när bolagets energitjänst väntar på en egen mätvärdesväg. */
+  serviceWaits?: string | null
 }) {
   const wizard = `/admin/platform/go-live/${companyId}/route-wizard`
   const held = options?.heldMessages ?? 0
@@ -65,19 +67,21 @@ export function ProductionApprovalPanel({ companyId, readiness, options, block }
         {options === null ? <p role="alert" className="mt-2 text-sm font-semibold text-red-800">Rollerna kunde inte läsas.</p>
           : options.capabilities.length === 0 ? <p className="mt-2 text-sm font-semibold text-amber-900">Bolaget har ingen roll som elhandlare eller energitjänsteföretag i produktion.</p> : (
             <ul className="mt-3 grid gap-3 md:grid-cols-2">
-              {options.capabilities.map((item) => (
-                <li key={`${item.actorRole}|${item.messageFamily}`} className={`rounded-2xl border p-4 text-sm ${item.ready ? 'border-emerald-200 bg-emerald-50 text-emerald-950' : 'border-amber-200 bg-amber-50 text-amber-950'}`}>
-                  <p className="font-bold">{capabilityLabel(item)}: {item.ready ? 'omfattas' : 'omfattas inte'}</p>
+              {options.capabilities.map((item) => {
+                // Bolagets energitjänst väntar på en egen mätvärdesväg. Då ska ingen ny rutt skapas för hand.
+                const waits = item.actorRole === 'esco' && item.messageFamily === 'UTILTS' && Boolean(serviceWaits)
+                return <li key={`${item.actorRole}|${item.messageFamily}`} className={`rounded-2xl border p-4 text-sm ${item.ready ? 'border-emerald-200 bg-emerald-50 text-emerald-950' : 'border-amber-200 bg-amber-50 text-amber-950'}`}>
+                  <p className="font-bold">{capabilityLabel(item)}: {item.ready ? 'omfattas' : waits ? 'väntar' : 'omfattas inte'}</p>
                   <p className="mt-1">Aktörstest: {item.actorTestMessage}</p>
-                  {item.missing.length > 0 ? <p className="mt-1">Saknas: {missingText(item.missing)}.</p> : null}
-                  {item.missing.includes('production_route_missing') ? (
+                  {waits ? <p className="mt-1">{serviceWaits}</p> : item.missing.length > 0 ? <p className="mt-1">Saknas: {missingText(item.missing)}.</p> : null}
+                  {!waits && item.missing.includes('production_route_missing') ? (
                     <p className="mt-1">
                       {item.messageFamily === 'UTILTS' ? 'Utan rutten kan bolaget inte sända eller hantera mätvärden i produktion. ' : ''}
                       <Link href={wizard} className="underline">Skapa rutten</Link>: välj bara {item.messageFamily} och spara. Gör det innan du godkänner, för en ny rutt spärrar ett bolag i drift.
                     </p>
                   ) : null}
                 </li>
-              ))}
+              })}
             </ul>
           )}
       </div>
