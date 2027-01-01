@@ -131,7 +131,7 @@ for (const change of ['missingLink', 'duplicateLink', 'wrongStep', 'wrongCompany
         if (change === 'notesCleared')
             db.ediel_test_runs[0].notes = null;
         if (change === 'sourceChanged')
-            db.ediel_tgt_test_data = [{ id: reportingId(90), test_suite: 'PRODAT', role_code: 'esco', test_case_code: '8.1.3', updated_at: '2026-09-19', raw_text: 'changed', parsed_payload: reportingPrepared().testData }];
+            db.ediel_tgt_test_data = [{ id: reportingId(90), is_active: true, company_id: null, test_suite: 'PRODAT', role_code: 'esco', test_case_code: '8.1.3', updated_at: '2026-09-19', raw_text: 'changed', parsed_payload: reportingPrepared().testData }];
         if (change === 'routeChanged')
             db.ediel_route_profiles[0].mailbox = 'changed';
         if (change === 'freshClock')
@@ -186,8 +186,17 @@ it('active clear action leaves a tombstone and never creates or sends', async ()
 it('actual post-autopilot route attachment is checked again before message insert', async () => { await saveFromActiveForm(); let routeReads = 0; io.from.mockImplementation((table: string) => { if (table === 'ediel_route_profiles' && ++routeReads === 2)
     db.ediel_route_profiles[0].mailbox = 'changed-during-route-attach'; return from(table); }); await expect(runTgtAutopilotForRun({ actorUserId: reportingId(12), companyId: reportingId(10), testRunId: reportingId(11) })).resolves.toMatchObject({ action: 'blocked' }); expect(db.ediel_messages).toHaveLength(0); expect(io.send).not.toHaveBeenCalled(); });
 import { loadTgtReportingSourceSelection, resolveTgtReportingBuildContext } from '@/lib/ediel/testing/tgtReportingPermissionContext';
+it('ignores inactive and other-company data when selecting a shared test source', async () => {
+    const run = db.ediel_test_runs[0] as unknown as ReturnType<typeof reportingPrepared>['run'];
+    const source = { test_suite: 'PRODAT', role_code: 'esco', test_case_code: '8.1.3', parsed_payload: null };
+    db.ediel_tgt_test_data = [
+        { ...source, id: reportingId(91), is_active: false, company_id: null },
+        { ...source, id: reportingId(92), is_active: true, company_id: reportingId(93) },
+    ];
+    expect((await loadTgtReportingSourceSelection(run, 1)).identity.kind).toBe('builtin');
+});
 for (const invalid of ['malformed', 'mismatchedCase', 'duplicate'] as const)
-    it(`selected dynamic ${invalid} cannot fall back to built-in`, async () => { const p = reportingPrepared(), dynamic = { id: reportingId(90), test_suite: 'PRODAT', role_code: 'esco', test_case_code: '8.1.3', updated_at: '2026-09-19T12:00Z', raw_text: 'selected independent source', parsed_payload: invalid === 'malformed' ? null : { ...p.testData, testCaseCode: invalid === 'mismatchedCase' ? '8.1.2' : '8.1.3' } }; db.ediel_tgt_test_data = [dynamic, ...(invalid === 'duplicate' ? [{ ...dynamic, id: reportingId(91) }] : [])]; await expect(loadTgtReportingSourceSelection(p.run, 1)).rejects.toThrow(); });
+    it(`selected dynamic ${invalid} cannot fall back to built-in`, async () => { const p = reportingPrepared(), dynamic = { id: reportingId(90), is_active: true, company_id: null, test_suite: 'PRODAT', role_code: 'esco', test_case_code: '8.1.3', updated_at: '2026-09-19T12:00Z', raw_text: 'selected independent source', parsed_payload: invalid === 'malformed' ? null : { ...p.testData, testCaseCode: invalid === 'mismatchedCase' ? '8.1.2' : '8.1.3' } }; db.ediel_tgt_test_data = [dynamic, ...(invalid === 'duplicate' ? [{ ...dynamic, id: reportingId(91) }] : [])]; await expect(loadTgtReportingSourceSelection(p.run, 1)).rejects.toThrow(); });
 it('server expected context is independent of serialized facts and returned snapshots', async () => { await saveFromActiveForm(); const run = db.ediel_test_runs[0] as unknown as ReturnType<typeof reportingPrepared>['run'], runtime = await io.runtime(); const build = await resolveTgtReportingBuildContext({ run, stepNo: 1, runtime }); const expected = JSON.stringify(build.context), stored = db.ediel_test_runs[0].notes; build.facts.reportingPermission!.objects[0].li = 'MUTATED'; expect(JSON.stringify(build.context)).toBe(expected); expect(db.ediel_test_runs[0].notes).toBe(stored); });
 it('actual notes CAS rejects an update between read and write', async () => { await saveFromActiveForm(); const run = db.ediel_test_runs[0], form = new FormData(); form.set('testRunId', reportingId(11)); form.set('stepNo', '1'); form.set('expectedRunUpdatedAt', String(run.updated_at)); form.set('operation', 'clear'); form.set('sourceNote', 'Concurrent clear'); const previous = run.notes; io.from.mockImplementation((table: string) => { const q = from(table); if (table === 'ediel_test_runs') {
     const update = q.update;
@@ -236,7 +245,7 @@ it('active form distinguishes missing and cleared revisions without repopulating
 });
 for(const change of ['source','route','invalid'] as const)it(`active form marks ${change} notes unusable without displaying stale saved declarations`,async()=>{
  await saveFromActiveForm();const revision=JSON.parse(String(db.ediel_test_runs[0].notes)).prodatReportingPermission.steps['1'].factsRevision;
- if(change==='source')db.ediel_tgt_test_data=[{id:reportingId(90),test_suite:'PRODAT',role_code:'esco',test_case_code:'8.1.3',updated_at:'2026-09-19',raw_text:'changed',parsed_payload:reportingPrepared().testData}];
+ if(change==='source')db.ediel_tgt_test_data=[{id:reportingId(90),is_active:true,company_id:null,test_suite:'PRODAT',role_code:'esco',test_case_code:'8.1.3',updated_at:'2026-09-19',raw_text:'changed',parsed_payload:reportingPrepared().testData}];
  if(change==='route')db.ediel_route_profiles[0].mailbox='changed';
  if(change==='invalid')db.ediel_test_runs[0].notes='{invalid';
  const tree=await currentForm(),{data}=formDefaults(tree);
@@ -248,8 +257,11 @@ for(const change of ['source','route','invalid'] as const)it(`active form marks 
 it('prescribed LI and ANJ service characters survive active notes, actual builder and shared SMTP guards',async()=>{
  const data=structuredClone(reportingPrepared().testData);
  for(const [field,value]of [['226',"REQ+ONE:TWO?THREE'UNT+1"],['261',"AUTH:ONE+TWO?THREE'UNT+1"]])data.groups[0].fields.find(f=>f.fieldCode===field)!.values['Testdata - Z13VH']=value;
- db.ediel_tgt_test_data=[{id:reportingId(90),test_suite:'PRODAT',role_code:'esco',test_case_code:'8.1.3',updated_at:'2026-09-19T11:00:00Z',raw_text:'Independent prescribed synthetic references',parsed_payload:data}];
+ db.ediel_tgt_test_data=[{id:reportingId(90),is_active:true,company_id:null,test_suite:'PRODAT',role_code:'esco',test_case_code:'8.1.3',updated_at:'2026-09-19T11:00:00Z',raw_text:'Independent prescribed synthetic references',parsed_payload:data}];
+ expect((await loadTgtReportingSourceSelection(reportingPrepared().run, 1)).identity.kind).toBe('dynamic');
  await saveFromActiveForm();const form=new FormData();form.set('testRunId',reportingId(11));form.set('testCaseCode','8.1.3');
  await expect(createAndSendSystemTestOutboundForRunAction(form)).rejects.toThrow(/ackStatus=sent/);
  expect(io.send).toHaveBeenCalledTimes(1);expect(db.ediel_test_run_messages).toHaveLength(1);
+ expect(db.ediel_messages[0].raw_payload).toContain("RFF+LI:REQ?+ONE?:TWO??THREE?'UNT?+1");
+ expect(db.ediel_messages[0].raw_payload).toContain("RFF+ANJ:AUTH?:ONE?+TWO??THREE?'UNT?+1");
 });
