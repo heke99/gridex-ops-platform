@@ -1,4 +1,5 @@
-// Checks the grid owners' certificates in the published registry, a few per run and one at a time.
+// Settles the grid owners against the latest registry file. Then checks their certificates in the
+// published registry, a few per run and one at a time.
 import { NextRequest, NextResponse } from 'next/server'
 import { authorizeScheduledRequest } from '@/lib/automation/scheduledAuth'
 import { internalApiError } from '@/lib/http/apiError'
@@ -13,7 +14,13 @@ export async function GET(request: NextRequest) {
   }
   try {
     const { runRecipientChecks } = await import('@/lib/ediel/security/publishedRecipientRun')
-    return NextResponse.json({ ok: true, result: await runRecipientChecks() })
+    const { settleRegistryGridOwners } = await import('@/lib/actor-registry/settleRegistryGridOwners')
+    // A failure here must not stop the certificate checks. The next run tries again.
+    const registry = await settleRegistryGridOwners().catch((error: unknown) => {
+      console.error('[ediel-settle-registry-grid-owners]', error instanceof Error ? error.message : 'failed')
+      return { stopped: 'failed' }
+    })
+    return NextResponse.json({ ok: true, registry, result: await runRecipientChecks() })
   } catch (error) {
     return internalApiError({ context: 'ediel-recipient-checks-cron', error, code: 'ediel_recipient_checks_failed', message: 'Nätägarnas certifikat kunde inte kontrolleras.' })
   }
