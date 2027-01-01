@@ -260,7 +260,18 @@ describe('den snabba läsningen ger samma svar som den gamla', () => {
     expect(open).toEqual([])
     expect(await rows(`select r from unnest(array['anon','authenticated','service_role']) r where has_table_privilege(r,'gridex_utilts_binding.prepared_readings','select,insert,update,delete')`)).toEqual([])
     const extended = await rows<{ fn: string }>(`select oid::regprocedure::text fn from pg_proc where 'statement_timeout=120s'=any(proconfig)`)
+    const bulkApprovals = [
+      'ediel_grid_owner_send_approve_v1(uuid,uuid,text)',
+      'gridex_approve_metering_mail_proposal_v1(uuid,uuid,uuid,text)',
+      'gridex_metering_mail_auto_approve_v1(uuid,uuid,text)',
+      'gridex_metering_mail_set_billing_gates_v1(uuid,jsonb)',
+    ]
+    for (const fn of bulkApprovals) {
+      expect(await rows(`select r from unnest(array['anon','authenticated','service_role']) r
+        where has_function_privilege(r, $1::regprocedure, 'execute')`, ['public.' + fn])).toEqual([{ r: 'service_role' }])
+    }
     expect(extended.map(row => row.fn).sort()).toEqual([
+      ...bulkApprovals,
       'ediel_apply_supply_source_v1(uuid,uuid,uuid)',
       'ediel_create_assigned_prodat_header_negative_v1(uuid,text,uuid,uuid,uuid,text,text)',
       'ediel_create_outbound_ack_atomic_v1(uuid,text,uuid,text,uuid,text,text,text,text,jsonb,jsonb)',
@@ -272,7 +283,7 @@ describe('den snabba läsningen ger samma svar som den gamla', () => {
       'gridex_read_outbound_acks_for_series_v1(uuid,text,uuid,text,text[])',
       'gridex_read_outbound_acks_for_source_v2(uuid,text,uuid,text)',
       'gridex_record_prodat_source_validation_v6(uuid,text,uuid,text,text,text,text,text,text,text)',
-    ])
+    ].sort())
   }, T)
 })
 

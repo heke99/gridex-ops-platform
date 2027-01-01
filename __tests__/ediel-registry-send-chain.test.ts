@@ -10,6 +10,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { AGENT_CLIENTS, BUILD, createProductionActivationDatabase, prepareAgentClients } from './helpers/productionActivationDatabase'
 import { APPROVER, SHARED_ADDRESS, seed, uid } from './helpers/newBusinessGateDatabase'
+import { isCaptured, topLevelStatements } from './helpers/forwardMigration'
 import { applyPendingMigrations } from './helpers/pendingMigrations'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 
@@ -94,6 +95,14 @@ beforeAll(async () => {
   })
   db = io.db = await createProductionActivationDatabase()
   await prepareAgentClients(db)
+  // Schemaexporten har tabeller men inga klassificeringsrader. Kör migreringens egen rad.
+  const addressChange = '20270120680226_recipient_address_change.sql'
+  if (isCaptured(addressChange)) {
+    const statements = topLevelStatements(readFileSync('supabase/migrations/' + addressChange, 'utf8'))
+      .filter(sql => /INSERT INTO public\.platform_table_classification/i.test(sql))
+    expect(statements).toHaveLength(1)
+    await db.exec(statements[0])
+  }
   await applyPendingMigrations(db, '99999999999999')
   // Som i produktion: två godkända utfärdare och en äldre aktör vars vägar saknar marknad. Certifikaten är hämtade från katalogen.
   const time = (value: string) => new Date(value).toISOString()

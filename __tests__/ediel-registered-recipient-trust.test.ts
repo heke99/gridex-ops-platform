@@ -7,8 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
-import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
-import { applyForwardMigration } from './helpers/forwardMigration'
+import { createDatabaseBefore } from './helpers/signingChainDatabase'
 import { prepareServiceRole } from './helpers/pgliteServiceClient'
 import { A, B, ADMIN, PERSON, id, seed } from './helpers/alarmMailDatabase'
 
@@ -96,10 +95,9 @@ async function approved() { await fetchIssuerLists(directory()); await approve((
 
 beforeAll(async () => {
   certs = { v2: chain('v2'), v3: chain('v3') }
-  db = await createFullCanonicalDatabase()
+  const migrations = ['20270120680220_issuer_crl_lists', '20270120680221_registered_recipient_trust', '20270120680222_existing_recipient_receipts']
+  db = await createDatabaseBefore(migrations[0])
   await prepareServiceRole(db)
-  for (const m of ['20270120679800_registry_recipient_receipt', '20270120679801_registry_recipient_row', '20270120679802_recipient_call_timeout',
-    '20270120679803_empty_certificate_rows']) await applyForwardMigration(db, m)
   const fp = (v: Version) => sha(certs[v].leaf.raw), time = (s: string) => new Date(s).toISOString()
   await seed(db, `
     ${[ADMIN, PERSON].map((u, i) => `insert into auth.users(id) values('${u}');
@@ -143,7 +141,7 @@ beforeAll(async () => {
   // Rött före ändringen: allt annat finns, men läsningen saknar den tredje källan.
   expect(await one('select gridex_certificate_trust.read_v1($1,$2,$3) v', [A, 'production', receiver])).toBeNull()
   expect(await one(`select to_regprocedure('gridex_certificate_trust.registered_read_v1(uuid,text)') v`)).toBeNull()
-  for (const m of ['20270120680220_issuer_crl_lists', '20270120680221_registered_recipient_trust', '20270120680222_existing_recipient_receipts']) await applyForwardMigration(db, m)
+  for (const file of migrations) await db.exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))
   await db.exec(`create function public.test_approve(uuid,uuid,uuid,text) returns uuid language sql security definer as $$
     select gridex_certificate_trust.approve_registered_recipient_v1($1,$2,$3,$4) $$; grant execute on function public.test_approve(uuid,uuid,uuid,text) to service_role`)
 }, 240_000)
