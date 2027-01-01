@@ -12,6 +12,9 @@ import { supabaseService } from '@/lib/supabase/service'
 import { saveContractWithFeedbackAction } from '@/app/admin/customers/[id]/contracts/[contractId]/signature/actions'
 import { createCustomerAction as oldAction } from '@/app/admin/customers/before.part-3'
 import { finalizeOnlineContractSignature, loadOnlineSignatureReceipt } from '@/lib/customer-contracts/onlineSigning'
+import { getCustomerContractById } from '@/lib/customer-contracts/db'
+import { usesAtomicUnsignedEdit } from '@/lib/customer-contracts/revision'
+import { pricingFacts } from '@/lib/customer-contracts/frozenPriceDisplay'
 import { DYNAMIC_PRICE_RISK_VERSION } from '@/lib/customer-legal/dynamicPriceConsent'
 const blocked = vi.hoisted(() => vi.fn(async () => { throw Error('Extern leverans förbjuden') }))
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: blocked }) } }))
@@ -108,13 +111,19 @@ it.each(['fixed','variable_monthly','variable_hourly','variable_quarterly','fixe
   expect(r.status,r.message).toBe('success')
   const customer=r.createdCustomerId!,contract=r.createdContractId!
   if(legacy){
-    const [{stamp}] = await rows<{stamp:string}>("select to_char(updated_at at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') stamp from customer_contracts where company_id=$1 and customer_id=$2 and id=$3",[c.id,customer,contract])
+    const before = await getCustomerContractById(contract, { companyId: c.id })
+    expect(before?.status).toBe('draft')
+    expect(before?.price_snapshot).not.toHaveProperty('interval_resolution')
+    // Samma dolda fält som kundkortets ContractForms. Ett obundet utkast använder den vanliga sparvägen.
+    const extraFields = usesAtomicUnsignedEdit(before!) ? {
+      edit_request_id:randomUUID(), expected_updated_at:before!.updated_at, auto_renew_present:'1',
+    } : {}
     const edit = new FormData()
     for (const [k,v] of Object.entries({
       customer_id:customer, customer_contract_id:contract, site_id:r.createdSiteId!, metering_point_id:r.createdMeteringPointId!,
       contract_type:type,status:'draft',starts_at:days.start,vat_rate:'25',fixed_price_ore_per_kwh:'117',
       green_fee_mode:'none',invoice_fee_sek:'0',monthly_fee_sek:'30',variable_fee_ore_per_kwh:'3',override_reason:'Provat pris',
-      edit_request_id:randomUUID(),expected_updated_at:stamp,acknowledge_current_terms:'on',
+      ...extraFields,
     })) edit.set(k,v)
     const result = await saveContractWithFeedbackAction(edit)
     expect(result).toMatchObject({status:'saved'})
@@ -133,8 +142,11 @@ it.each(['fixed','variable_monthly','variable_hourly','variable_quarterly','fixe
     expect(req).toEqual([{status:'queued'}])
   } catch(e) { throw Error((e as Error).message+JSON.stringify((e as {hint?:string}).hint)) } finally {await stack.db().exec('reset role')}
   const pending = await loadOnlineSignatureReceipt(token)
-  expect(pending?.pricing_snapshot).toMatchObject({monthly_fee_sek:30,variable_fee_ore_per_kwh:3})
-  const signed = await finalizeOnlineContractSignature({token,powerOfAttorneyAccepted:true,powerOfAttorneyTermsVersion:'ops_online_poa_v1',
+  expect(pending?.contract_type).toBe(type)
+  const price = pricingFacts(pending!.pricing_snapshot)
+  expect(price).toMatchObject({ monthlyFeeSek: 30, variableFeeOrePerKwh: 3 })
+  expect(type === 'fixed' ? price.fixedPriceOrePerKwh : price.spotMarkupOrePerKwh).toBeCloseTo(type === 'fixed' ? 117 : 5, 6)
+  const signed = await finalizeOnlineContractSignature({token,ipAddress:'127.0.0.1',userAgent:'Prov',powerOfAttorneyAccepted:true,powerOfAttorneyTermsVersion:'ops_online_poa_v1',
     dynamicPriceConsentAccepted:true,dynamicPriceRiskVersion:DYNAMIC_PRICE_RISK_VERSION,switchStartBasis:pending?.switchStart?.basis,
     orderConfirmation:{payment_obligation:{version:'payment_obligation_v1',accepted:true}}})
   expect(signed).not.toMatchObject({waiting:true})
@@ -157,5 +169,9 @@ it.each(['fixed','variable_monthly','variable_hourly','variable_quarterly','fixe
   expect(draft,JSON.stringify(draft)).toMatchObject({created:1,failed:0,errors:[]})
   const invoices=await rows(`select p.status,p.total_kwh::int kwh,p.amount_inc_vat::float8 amount,u.supply_period_id from customer_invoices p
     join billing_underlays u on u.company_id=p.company_id and u.id=p.billing_underlay_id where p.company_id=$1 and p.customer_id=$2`,[c.id,customer])
-  expect(invoices).toEqual([{status:'draft',kwh:24*c.n,amount:Math.round((24*c.n*(type==='fixed'?120:type==='variable_monthly'?99:128)+3000)*1.25)/100,supply_period_id:period}])
+  // 25, 75, 125 och 175 procent av snittvolymen vid 90, 110, 130 och 150 öre ger 132,5 öre/kWh.
+  const baseOre = type === 'fixed' ? 117 : type === 'variable_monthly' ? 91 : quarter ? 132.5 : 120
+  const signedRateOre = baseOre + (type === 'fixed' ? 0 : 5) + 3
+  const amount = Math.round((24 * c.n * signedRateOre + 3000) * 1.25) / 100
+  expect(invoices).toEqual([{ status: 'draft', kwh: 24 * c.n, amount, supply_period_id: period }])
 },240000)

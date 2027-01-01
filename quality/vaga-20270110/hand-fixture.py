@@ -19,4 +19,10 @@ replace("    const version = web?.version", "    const point = intake?", """
 """)
 replace("      if (!intake.signSaved) await seed(`update customer_contracts set status='signed'", "    await seed(`insert into supplier_switch_requests", "    }\n")
 src += "\nexport function synthetic(c: Principal) {\n  const business = false\n" + we[we.index("  const point = ["):we.index("  const rawBody = ")] + "  return { point, identity, email, address }\n}\n"
-(helpers/'handSupply.ts').write_text(src)
+# Samma energi per timme, men mer under de dyrare kvartarna. Timmedel och kvartsviktning ska ge olika belopp.
+meter = (helpers/'agentMeterDay.ts').read_text()
+assert meter.count('() => String(kwh), true, options.quarter') == 1
+meter = meter.replace('() => String(kwh), true, options.quarter',
+                      'i => String(options.quarter ? kwh * (0.25 + 0.5 * (i % 4)) : kwh), true, options.quarter')
+(helpers/'handMeterDay.ts').write_text(meter)
+(helpers/'handSupply.ts').write_text(src.replace("from './agentMeterDay'", "from './handMeterDay'"))
