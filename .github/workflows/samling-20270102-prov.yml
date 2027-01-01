@@ -1,0 +1,49 @@
+name: Samling 20270102 isolerade prov
+on:
+  push:
+    branches: [codex/prov-samling-20270102]
+permissions:
+  contents: read
+jobs:
+  ordinary-unit-part:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dec5611d811bc0198f8862ce115ea50260c7999a
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Run this part of the ordinary unit tests with per-file evidence
+        id: ordinary-unit-part
+        run: NODE_OPTIONS="$NODE_OPTIONS --require=./scripts/lib/unit-loopback-network-boundary.cjs" node scripts/gridex-ci-ordinary-unit-receipt.cjs --part=${{ matrix.part }}/4
+
+  typkontroll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [typecheck:tests, typecheck:scripts, lint, typecheck]
+    env:
+      NODE_OPTIONS: --max-old-space-size=10240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dec5611d811bc0198f8862ce115ea50260c7999a
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run ${{ matrix.check }}
