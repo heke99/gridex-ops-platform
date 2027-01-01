@@ -13,4 +13,10 @@ files=(
   __tests__/billing-underlay-receipt-recovery.test.ts
 )
 for file in "${files[@]}"; do test -f "$file"; done
-node_modules/.bin/vitest run --maxWorkers=1 --testTimeout=90000 "${files[@]}"
+# The large import has its own six-minute test budget. Release the database
+# and module cache between files, and still report every failing suite.
+rc=0
+for file in "${files[@]}"; do
+  node_modules/.bin/vitest run --maxWorkers=1 --testTimeout=90000 --hookTimeout=180000 --reporter=verbose "$file" || rc=1
+done
+exit "$rc"
