@@ -55,7 +55,11 @@ export async function answerInBrowser(executablePath: string, client: Parameters
     }
     await page.getByRole('searchbox').fill(point)
     await page.getByRole('button', { name: 'Sök', exact: true }).click()
-    await page.getByText('Visa bytet bland svaren').click()
+    await expect(page.getByText('Sökningen klar.')).toBeVisible()
+    const manual = page.getByText('Visa bytet bland svaren')
+    if (await manual.isVisible()) await manual.click()
+    else await expect(page.getByText('Bytet visas bland svaren ovan.', { exact: false })).toBeVisible()
+    await expect(page.getByRole('radio', { checked: true })).toHaveCount(0)
     await page.getByRole('radio', { name: new RegExp('Koppla till bytet och godkänn Syntetisk Kund · ' + point + ' · start') }).check()
     await page.getByText('Granska svaret').click()
     await expect(page.getByRole('group', { name: 'Bekräfta svaret' })).toContainText('Ja, godkänt för')

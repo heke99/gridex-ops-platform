@@ -1,4 +1,5 @@
 //components/admin/customers/contracts/CustomerContractsCard.tsx
+import { confirmedPointSite } from '@/lib/customers/siteFromSelectedPoint'
 import { noticePeriodText } from '@/lib/customer-contracts/noticePeriod'
 import Link from 'next/link'
 import CatalogReceiptReview from './CatalogReceiptReview'
@@ -205,6 +206,7 @@ export default async function CustomerContractsCard({
  return {
  id: point.id,
  siteId: point.site_id,
+ confirmedSiteId: confirmedPointSite(point, customerId),
  label: [point.meter_point_id || 'Mätpunkt utan ID', siteLabel].filter(Boolean).join(' • '),
  }
  })

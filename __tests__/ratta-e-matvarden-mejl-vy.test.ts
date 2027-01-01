@@ -38,6 +38,26 @@ const idle = { status: 'idle' } as Parameters<typeof decideMeteringCaseAction>[0
 beforeEach(() => { state.can = false; state.shield = 'none'; state.rpc.length = 0; state.mailed.length = 0; state.row = { id: CASE, customer_id: 'kund' } })
 
 describe('vyn', () => {
+  it('förväljer en enda säker begäran men begär eller godkänner inget', () => {
+    const request = { id: 'r1', company_id: 'bolag', customer_id: 'kund', status: 'sent', request_scope: 'meter_values',
+      metering_point_id: 'punkt', grid_owner_id: 'nät', requested_period_start: '2026-12-01', requested_period_end: '2026-12-31',
+      request_payload: {} as Record<string, unknown> }
+    const show = (...requests: typeof request[]) => renderToStaticMarkup(createElement(MeteringCases, {
+      metering, companyId: 'bolag', customerId: 'kund', canHandle: true, canChangeSending: false, requests,
+    }))
+    const chosen = /<option(?=[^>]*value="r1")(?=[^>]*selected)[^>]*>/
+    expect(show(request)).toMatch(chosen)
+    expect(show(request)).toContain('Begär via mejl')
+    expect(show(request)).not.toContain('checked=""')
+    expect(show(request, {...request, id: 'r2'})).not.toMatch(chosen)
+    for (const patch of [{ company_id: 'annat' }, { customer_id: 'annan' }, { metering_point_id: '' }, { grid_owner_id: '' },
+      { requested_period_end: '2026-11-30' }, { requested_period_end: '2026-11-31' }, { requested_period_start: '' },
+      { request_payload: { requested_period_start: '2026-12-02T00:00:00Z' } }]) {
+      expect(show({ ...request, ...patch })).not.toMatch(chosen)
+    }
+    expect(state.rpc).toEqual([])
+    expect(state.mailed).toEqual([])
+  })
   it('visar hela kedjan, värden med källa och originalfilen för den som bara läser, utan knappar', () => {
     const html = render(false)
     for (const word of ['Begärt', 'Nekat', 'Mejlat', 'Svar', 'Granska värden', 'Klart', 'Nätägaren nekade', 'Ediel', 'Mejl', 'svar.csv', '/file?bolag=bolag', 'Lösta ärenden (1)', 'skillnad']) expect(html).toContain(word)

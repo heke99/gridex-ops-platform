@@ -56,16 +56,39 @@ export function MeteringCaseChain({ item, companyId, customerId, canHandle }: { 
   )
 }
 
+type MeteringRequest = {
+  id: string; status: string; request_scope: string; requested_period_start: string | null; requested_period_end: string | null
+  customer_id?: string | null; company_id?: string | null; metering_point_id?: string | null; grid_owner_id?: string | null
+  request_payload?: Record<string, unknown>
+}
+
+function isDay(day: string | null): day is string {
+  return !!day && /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day
+}
+
+// The worker may use exact timestamps instead of the two dates in this list.
+// Only prefill when the displayed dates are the source used by the worker.
+function canPrefill(request: MeteringRequest, companyId: string, customerId: string) {
+  const { requested_period_start: start, requested_period_end: end, request_payload: payload } = request
+  return request.company_id === companyId && request.customer_id === customerId &&
+    !!request.metering_point_id && !!request.grid_owner_id &&
+    !!payload && typeof payload === 'object' && !Array.isArray(payload) && !('requested_period_start' in payload || 'requested_period_end' in payload) &&
+    isDay(start) && isDay(end) && start <= end
+}
+
 /** Kundkortets del: värden med källa och period, öppna ärenden och arkivet. */
 export function MeteringCases({ metering, companyId, customerId, canHandle, canChangeSending, requests }: {
   metering: CustomerMetering; companyId: string; customerId: string; canHandle: boolean; canChangeSending: boolean
-  requests: Array<{ id: string; status: string; request_scope: string; requested_period_start: string | null; requested_period_end: string | null }>
+  requests: MeteringRequest[]
 }) {
   if (!metering.available) return null
   const scope = { companyId, customerId }, open = metering.cases.filter(item => item.status !== 'löst'), archive = metering.cases.filter(item => item.status === 'löst')
   const known = new Set(metering.cases.map(item => item.begaranId))
   const choices = requests.filter(request => request.request_scope === 'meter_values' && ['sent', 'failed'].includes(request.status) && !known.has(request.id))
     .map(request => ({ id: request.id, label: `${request.requested_period_start ?? 'okänd start'} till ${request.requested_period_end ?? 'okänt slut'}` }))
+  // The card reads at least ten requests. A single row cannot be a page cut off at that limit.
+  const prefill = requests.length === 1 && choices.length === 1 && metering.cases.length < 50 &&
+    canPrefill(requests[0], companyId, customerId) ? requests[0].id : ''
   return (
     <section aria-labelledby="matvarden-rubrik" className="mt-6 grid gap-4">
       <h3 id="matvarden-rubrik" className="text-lg font-semibold text-slate-950">Mätvärden och begäran</h3>
@@ -76,7 +99,7 @@ export function MeteringCases({ metering, companyId, customerId, canHandle, canC
       {metering.differences.length ? <details className="text-sm"><summary className="cursor-pointer font-semibold">Värden från mejl som har ersatts av Ediel</summary>
         <ul className="mt-2 grid gap-1">{metering.differences.map(row => <li key={row.period}>{row.period}: mejl {kwh(row.mejlKwh)}, Ediel {kwh(row.edielKwh)}, skillnad {kwh(Math.round((row.edielKwh - row.mejlKwh) * 1000) / 1000)}</li>)}</ul></details> : null}
       {open.map(item => <MeteringCaseChain key={item.id} item={item} {...scope} canHandle={canHandle} />)}
-      {canHandle && choices.length ? <MailRequestForm {...scope} requests={choices} /> : null}
+      {canHandle && choices.length ? <MailRequestForm key={`${companyId}:${customerId}:${prefill}`} {...scope} requests={choices} prefill={prefill} /> : null}
       {archive.length ? <details><summary className="cursor-pointer text-sm font-semibold">Lösta ärenden ({archive.length})</summary><div className="mt-3 grid gap-4">{archive.map(item => <MeteringCaseChain key={item.id} item={item} {...scope} canHandle={canHandle} />)}</div></details> : null}
       {canChangeSending ? <div className="rounded-2xl border border-slate-200 p-4 text-sm"><h4 className="font-semibold">Mejl till nätägaren om mätvärden</h4><p className="mt-1">{metering.sendingEnabled ? 'På' : 'Av'} för bolaget. Gäller bara mejl när nätägaren har nekat eller inte svarat. Automatisk begäran via Ediel styrs för sig, på bolagets sida.</p><div className="mt-2"><SendingForm {...scope} enabled={metering.sendingEnabled} /></div></div> : null}
     </section>
