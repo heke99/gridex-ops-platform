@@ -1,0 +1,8 @@
+{
+ "fall": "AT-35",
+ "kord": "2027-01-01T00:24:59.372Z",
+ "resultat": "AVBRUTET",
+ "hinder": "TypeError: Cannot read properties of undefined (reading 'receiver')\n    at dygn (/tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/leverans.ts:44:144)\n    at /tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/a5-faktura.sim.test.ts:15:39\n    at Object.kor (/tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/miljo.ts:78:54)\n    at /tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/a5-faktura.sim.test.ts:15:11\n    at processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at file:///tmp/claude-0/s/256070355818/scratchpad/w-k/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20",
+ "kontroller": [],
+ "bevis": {}
+}

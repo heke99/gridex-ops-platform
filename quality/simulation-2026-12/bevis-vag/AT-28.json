@@ -1,0 +1,190 @@
+{
+ "fall": "AT-28",
+ "kord": "2027-01-01T00:21:58.760Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "uppdrag väntar på beslut (ägarbeslut M-06): bara CONTRL 1 tills vidare",
+   "facit": [
+    "CONTRL1"
+   ],
+   "utfall": [
+    "CONTRL1"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "uppdrag väntar: inget lagras",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "uppdrag godkänt men inget tillstånd från nätägaren: CONTRL 1 och UTILTS-ERR E50",
+   "facit": [
+    "CONTRL1",
+    "UTILTS E01::260+41+E50::260"
+   ],
+   "utfall": [
+    "CONTRL1"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "utan tillstånd: inget lagras",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "med tillstånd: CONTRL 1 och positivt APERAK",
+   "facit": [
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "utfall": [
+    "CONTRL1"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "96 värden lagras för det dygn som sändes",
+   "facit": 96,
+   "utfall": 0,
+   "ok": false
+  },
+  {
+   "kontroll": "värdena syns för mottagaren genom läsvägen",
+   "facit": 96,
+   "utfall": "\"Cannot read properties of undefined (reading 'id')\"",
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "utan": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40015:ZZ+60015:ZZ+270101:0120+A3A98714301B1F++23-DGI-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N6C985226345C4+60015:ZZ+40015:ZZ+1'UNT+3+1'UNZ+1+A3A98714301B1F'"
+   }
+  ],
+  "handelserUtan": [
+   {
+    "m": "UTILTS E66 mottagen.",
+    "r": null,
+    "event_type": "inbound_mail_processed"
+   },
+   {
+    "m": "SLA-timers prepared for inbound Ediel automation.",
+    "r": null,
+    "event_type": "manual_note"
+   },
+   {
+    "m": "Ediel message länkat till processobjekt.",
+    "r": null,
+    "event_type": "linked"
+   }
+  ],
+  "uppgifter": [],
+  "svep": {
+   "environment": "test",
+   "status": "nothing_held",
+   "heldFound": 0,
+   "runs": [],
+   "companyIssues": []
+  },
+  "svepSvar": [],
+  "lageUtan": "z13_ready",
+  "utanTillstand": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40015:ZZ+60015:ZZ+270101:0120+1398CE86F80F35++23-DGI-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N36F6D4FC23D94+60015:ZZ+40015:ZZ+1'UNT+3+1'UNZ+1+1398CE86F80F35'"
+   }
+  ],
+  "svarEfterLas": [],
+  "med": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40015:ZZ+60015:ZZ+270101:0120+59CACD5D3278EC++23-DGI-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N46DAD681270E4+60015:ZZ+40015:ZZ+1'UNT+3+1'UNZ+1+59CACD5D3278EC'"
+   }
+  ],
+  "handelserMed": [
+   {
+    "m": "UTILTS E66 mottagen.",
+    "r": null,
+    "event_type": "inbound_mail_processed"
+   },
+   {
+    "m": "SLA-timers prepared for inbound Ediel automation.",
+    "r": null,
+    "event_type": "manual_note"
+   },
+   {
+    "m": "Ediel message länkat till processobjekt.",
+    "r": null,
+    "event_type": "linked"
+   },
+   {
+    "m": "UTILTS E66 mottagen.",
+    "r": null,
+    "event_type": "inbound_mail_processed"
+   },
+   {
+    "m": "SLA-timers prepared for inbound Ediel automation.",
+    "r": null,
+    "event_type": "manual_note"
+   },
+   {
+    "m": "Ediel message länkat till processobjekt.",
+    "r": null,
+    "event_type": "linked"
+   },
+   {
+    "m": "Meddelandet kunde inte sparas i databasen. Inget svar på innehållet är skickat. Kontrollera meddelandet, bevaka kvittensfristen och kör det igen.",
+    "r": "UTILTS_NOT_SAVED",
+    "event_type": "validated"
+   },
+   {
+    "m": "UTILTS E66 mottagen.",
+    "r": null,
+    "event_type": "inbound_mail_processed"
+   },
+   {
+    "m": "SLA-timers prepared for inbound Ediel automation.",
+    "r": null,
+    "event_type": "manual_note"
+   },
+   {
+    "m": "Ediel message länkat till processobjekt.",
+    "r": null,
+    "event_type": "linked"
+   },
+   {
+    "m": "Meddelandet kunde inte sparas i databasen. Inget svar på innehållet är skickat. Kontrollera meddelandet, bevaka kvittensfristen och kör det igen.",
+    "r": "UTILTS_NOT_SAVED",
+    "event_type": "validated"
+   },
+   {
+    "m": "Ediel message länkat till processobjekt.",
+    "r": null,
+    "event_type": "linked"
+   },
+   {
+    "m": "Ediel message länkat till processobjekt.",
+    "r": null,
+    "event_type": "linked"
+   }
+  ],
+  "grant": {
+   "status": "active",
+   "grantId": "adb62558-2a98-41eb-9984-56e32553245b",
+   "assignmentId": "aafae11a-462b-4030-b1ad-e480477a3804",
+   "grantVersion": 2,
+   "accessGranted": true,
+   "assignmentVersion": 2
+  },
+  "serier": []
+ }
+}

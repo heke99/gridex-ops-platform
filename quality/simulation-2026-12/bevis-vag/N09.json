@@ -1,0 +1,847 @@
+{
+ "fall": "N09",
+ "kord": "2027-01-01T00:22:21.303Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "Z13V sänt",
+   "facit": [
+    "PRODAT",
+    "Z13",
+    true
+   ],
+   "utfall": [
+    "PRODAT",
+    "Z13",
+    true
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "Z14V: CONTRL 1 och positivt APERAK",
+   "facit": [
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "utfall": [
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "aktivt tillstånd",
+   "facit": "active",
+   "utfall": "active",
+   "ok": true
+  },
+  {
+   "kontroll": "Z18V sänt",
+   "facit": [
+    "Z18"
+   ],
+   "utfall": [],
+   "ok": false
+  },
+  {
+   "kontroll": "E66 för tid före tillståndets start (tid efter slutet ligger i morgon och kan inte provas utan att ändra klockan): UTILTS-ERR E50",
+   "facit": [
+    "CONTRL1",
+    "UTILTS E01::260+41+E50::260"
+   ],
+   "utfall": [
+    "CONTRL1",
+    "UTILTS E01::260+41+E50::260"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "inget lagras utanför tillståndet",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "z13": "UNA:+.? 'UNB+UNOC:3+40015:ZZ+60015:ZZ+270101:0120+2F8F16C18B6D01++23-DGI-PRODAT++1++1'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z13+2F8F16C18B6D01+9+AB'DTM+137:202701010120:203'DTM+ZZZ:1:805'NAD+FR+40015:160:SVK+++++++SE'NAD+DO+60015:160:SVK+++++++SE'LIN+1'DTM+90:202606010000:203'CCI++Z04'CAV+Z04'CCI++Z12'CAV+:::D'CCI++Z13'CAV+S17'CCI++Z14'CAV+::::8716867000030'CCI++Z22'CAV+E19'CCI++Z24'CAV+B72'RFF+LI:Z132C7FFE0AAB6947BB8EE13903A85B0FC7'RFF+ANJ:SYN-eab68b61-563a-4f7a-8'NAD+UD+199001011234:SE2:260++Synthetic Customer+++++SE'UNT+24+1'UNZ+1+2F8F16C18B6D01'",
+  "z14": "UNA:+.? '\r\nUNB+UNOC:3+60015:ZZ+40015:ZZ+270101:0120+NEE0936267BDD4++23-DGI-PRODAT++1++1'\r\nUNH+1+PRODAT:D:97A:UN:E2SE6A'\r\nBGM+Z14+Z14FE39628AFBE34E1+9+AB'\r\nDTM+137:202701010120:203'\r\nDTM+ZZZ:1:805'\r\nNAD+FR+60015:160:SVK+++++++SE'\r\nNAD+DO+40015:160:SVK+++++++SE'\r\nLIN+1++735999260731000007:::9'\r\nDTM+90:202606010000:203'\r\nDTM+354:15:806'\r\nDTM+693:202701010120:203'\r\nCCI++Z04'\r\nCAV+Z04'\r\nCCI++Z12'\r\nCAV+:::D'\r\nCCI++Z13'\r\nCAV+S17'\r\nCCI++Z14'\r\nCAV+::::8716867000030'\r\nCCI++Z22'\r\nCAV+E19'\r\nCCI++Z23'\r\nCAV+A74'\r\nCCI++Z24'\r\nCAV+B72'\r\nRFF+Z05:TES'\r\nRFF+LI:Z132C7FFE0AAB6947BB8EE13903A85B0FC7'\r\nRFF+Z09:TILLSTb7b82806'\r\nNAD+UD+199001011234:SE2:260++Synthetic Own Customer+++++SE'\r\nNAD+IT+735999260731000007::9+++Testgatan 1+Teststad++12345+SE'\r\nUNT+30+1'\r\nUNZ+1+NEE0936267BDD4'",
+  "svarZ14": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40015:ZZ+60015:ZZ+270101:0120+C15EF8FD8C7FF7++23-DGI-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NEE0936267BDD4+60015:ZZ+40015:ZZ+1'UNT+3+1'UNZ+1+C15EF8FD8C7FF7'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DGI-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40015:ZZ+60015:ZZ+270101:0120+E66C17BA4D9AEC++23-DGI-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701010120:203'DTM+178:202701010120:203'RFF+ACW:Z14FE39628AFBE34E1'NAD+FR+40015:160:SVK+++++++SE'NAD+DO+60015:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735999260731000007'RFF+LI:Z132C7FFE0AAB6947BB8EE13903A85B0FC7'UNT+12+1'UNZ+1+E66C17BA4D9AEC'"
+   }
+  ],
+  "tillstand": {
+   "id": "0eb5c090-1619-45cf-a393-55c5f222eb0c",
+   "status": "active",
+   "site_id": null,
+   "metadata": {
+    "scope": "service_assignment",
+    "environment": "test",
+    "dso_actor_id": "dc9a1b18-69c4-423e-8568-f9411e9cac9c",
+    "marketPermission": {
+     "mode": "S17",
+     "objects": [
+      {
+       "li": "Z132C7FFE0AAB6947BB8EE13903A85B0FC7",
+       "line": "1",
+       "point": "735999260731000007",
+       "reason": "S17",
+       "status": "A74",
+       "product": "8716867000030",
+       "purpose": "B72",
+       "gridArea": "TES",
+       "frequency": "D",
+       "lineIndexes": [
+        7
+       ],
+       "reportStart": "202606010000",
+       "permissionId": "TILLSTb7b82806",
+       "firstLineIndex": 7,
+       "identityAgency": "9",
+       "permissionTime": "202701010120",
+       "customerIdentity": "199001011234"
+      }
+     ],
+     "dsoActor": "60015",
+     "sourceZ14": "33228088-a056-450b-9239-4c431d24e494",
+     "legalActor": "40015"
+    },
+    "provider_actor_id": "b1432b6b-1e46-49bd-a0f7-f4cad6ed4d8b",
+    "service_assignment_id": "aafae11a-462b-4030-b1ad-e480477a3804"
+   },
+   "company_id": "58794d6e-5b7b-4aad-99d8-5f2eee031303",
+   "created_at": "2027-01-01T00:20:25.848064+00:00",
+   "created_by": null,
+   "updated_at": "2027-01-01T00:20:41.158921+00:00",
+   "updated_by": "2c2e9962-75d0-459e-b6c5-8c04250cdb27",
+   "customer_id": "eab68b61-563a-4f7a-820f-49a47e77a412",
+   "last_blocker": null,
+   "product_code": "8716867000030",
+   "purpose_code": "Synthetic scoped analysis",
+   "data_erase_at": null,
+   "grid_owner_id": null,
+   "permission_id": "TILLSTb7b82806",
+   "case_reference": null,
+   "data_erased_at": null,
+   "direction_code": null,
+   "approved_end_at": null,
+   "data_legal_hold": false,
+   "resolution_code": null,
+   "customer_site_id": null,
+   "permission_scope": "V",
+   "report_frequency": "D",
+   "rff_li_reference": "Z132C7FFE0AAB6947BB8EE13903A85B0FC7",
+   "approved_end_date": null,
+   "approved_start_at": "2026-05-31T23:00:00+00:00",
+   "metering_point_id": null,
+   "requested_to_date": null,
+   "requested_end_date": null,
+   "approved_start_date": "2026-06-01",
+   "grid_owner_ediel_id": "60015",
+   "requested_from_date": null,
+   "market_state_version": 1,
+   "permission_reference": "TILLSTb7b82806",
+   "requested_start_date": "2026-06-01",
+   "source_z13_message_id": "5ed0a0b3-d839-4360-a617-3e13b29a023e",
+   "source_z14_message_id": "33228088-a056-450b-9239-4c431d24e494",
+   "inbound_z14_message_id": "33228088-a056-450b-9239-4c431d24e494",
+   "inbound_z15_message_id": null,
+   "outbound_z13_message_id": "5ed0a0b3-d839-4360-a617-3e13b29a023e",
+   "outbound_z18_message_id": null,
+   "authorization_document_id": null
+  },
+  "handelserZ14": [
+   {
+    "m": "PRODAT Z14 mottagen.",
+    "r": null,
+    "event_type": "inbound_mail_processed"
+   },
+   {
+    "m": "Inbound Ediel tenant resolved before runtime/business matching.",
+    "r": null,
+    "event_type": "linked"
+   },
+   {
+    "m": "Status uppdaterad till validated.",
+    "r": null,
+    "event_type": "validated"
+   },
+   {
+    "m": "Canonical Ediel Runtime Engine kördes för inbound-meddelandet.",
+    "r": null,
+    "event_type": "validated"
+   },
+   {
+    "m": "SLA-timers prepared for inbound Ediel automation.",
+    "r": null,
+    "event_type": "manual_note"
+   },
+   {
+    "m": "Backend automation pipeline recorded the run, SLA timers and business match.",
+    "r": null,
+    "event_type": "validated"
+   },
+   {
+    "m": "Inbound PRODAT-case skapat för admin-godkännande innan masterdata ändras.",
+    "r": null,
+    "event_type": "manual_note"
+   },
+   {
+    "m": "Egna objekt och deras slutliga svar följer beständiga skrivkvitton.",
+    "r": null,
+    "event_type": "validated"
+   }
+  ],
+  "avslut": {
+   "status": "market_termination_required",
+   "permissionId": "0eb5c090-1619-45cf-a393-55c5f222eb0c",
+   "heldDgiE66Reprocess": {
+    "status": "not_queued"
+   }
+  },
+  "z18": {
+   "status": "queued",
+   "intentId": "d081de14-f298-4553-8af0-c296c93667cb",
+   "message": {
+    "id": "1de7e93c-4e04-4af8-a335-e6386d3b4b9e",
+    "company_id": "58794d6e-5b7b-4aad-99d8-5f2eee031303",
+    "direction": "outbound",
+    "message_standard": "edifact",
+    "message_family": "PRODAT",
+    "message_code": "Z18",
+    "message_version": "26A",
+    "process_type": "metering_access",
+    "environment": "test",
+    "test_flag": 1,
+    "status": "draft",
+    "transport_type": "smtp",
+    "mailbox": "poll-f6d7d63e-7482-49bf-8343-1e8e71da01f4@example.invalid",
+    "mailbox_message_id": null,
+    "sender_ediel_id": "40015",
+    "sender_name": "Synthetic local ESCO",
+    "sender_sub_address": null,
+    "receiver_ediel_id": "60015",
+    "receiver_name": null,
+    "receiver_sub_address": null,
+    "sender_email": null,
+    "receiver_email": "dso-native@example.invalid",
+    "subject": "PRODAT Z18 539BA92C5C9F91",
+    "file_name": "ediel_MLIKJALLNHKBEKLEKCGMIIMNKEAKBGOP.edi",
+    "mime_type": "application/edifact",
+    "interchange_reference": "539BA92C5C9F91",
+    "external_reference": "539BA92C5C9F91",
+    "correlation_reference": "539BA92C5C9F91",
+    "transaction_reference": "Z132C7FFE0AAB6947BB8EE13903A85B0FC7",
+    "application_reference": "23-DGI-PRODAT",
+    "original_message_id": null,
+    "original_transaction_id": null,
+    "original_message_code": null,
+    "related_message_id": null,
+    "communication_route_id": "8675f76f-2fa2-4113-8262-3026a01d2fa5",
+    "outbound_request_id": "55040abe-7701-4034-aa2a-a6e5056244ab",
+    "switch_request_id": null,
+    "grid_owner_data_request_id": null,
+    "partner_export_id": null,
+    "customer_id": "eab68b61-563a-4f7a-820f-49a47e77a412",
+    "site_id": null,
+    "metering_point_id": null,
+    "grid_owner_id": null,
+    "raw_payload": "UNA:+.? 'UNB+UNOC:3+40015:ZZ+60015:ZZ+270101:0122+539BA92C5C9F91++23-DGI-PRODAT++1++1'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z18+539BA92C5C9F91+9+AB'DTM+137:202701010122:203'DTM+ZZZ:1:805'NAD+FR+40015:160:SVK+++++++SE'NAD+DO+60015:160:SVK+++++++SE'LIN+1++735999260731000007:::9'DTM+164:202701010000:203'CCI++Z13'CAV+S17'CCI++Z25'CAV+B79'RFF+LI:Z132C7FFE0AAB6947BB8EE13903A85B0FC7'RFF+Z05:TES'RFF+Z09:TILLSTb7b82806'NAD+UD+199001011234:SE2:260++Synthetic Customer+++++SE'UNT+17+1'UNZ+1+539BA92C5C9F91'",
+    "parsed_payload": {
+     "actorRole": "esco",
+     "draftType": "service_permission",
+     "prodatEngine": {
+      "code": "Z18",
+      "mode": "test",
+      "engine": "prodat",
+      "variant": "V",
+      "renderer": "prodat.builders.z18.buildZ18Segments",
+      "profileKey": "prodat_z18_permission_end_request",
+      "bgmReference": "539BA92C5C9F91",
+      "registerCount": 1,
+      "meteringMethod": null,
+      "rulebookIssues": [],
+      "selectedVersion": "26A",
+      "acceptedVersions": [],
+      "registerEvidence": {
+       "code": "Z18",
+       "facts": {
+        "market": "electricity",
+        "meterReadingsSentInUtilts": null
+       },
+       "version": 1,
+       "bodyBinding": "[[\"BGM\",[\"Z18\"],[\"539BA92C5C9F91\"],[\"9\"],[\"AB\"]],[\"DTM\",[\"137\",\"202701010122\",\"203\"]],[\"DTM\",[\"ZZZ\",\"1\",\"805\"]],[\"NAD\",[\"FR\"],[\"40015\",\"160\",\"SVK\"],[\"\"],[\"\"],[\"\"],[\"\"],[\"\"],[\"\"],[\"SE\"]],[\"NAD\",[\"DO\"],[\"60015\",\"160\",\"SVK\"],[\"\"],[\"\"],[\"\"],[\"\"],[\"\"],[\"\"],[\"SE\"]],[\"LIN\",[\"1\"],[\"\"],[\"735999260731000007\",\"\",\"\",\"9\"]],[\"DTM\",[\"164\",\"202701010000\",\"203\"]],[\"CCI\",[\"\"],[\"Z13\"]],[\"CAV\",[\"S17\"]],[\"CCI\",[\"\"],[\"Z25\"]],[\"CAV\",[\"B79\"]],[\"RFF\",[\"LI\",\"Z132C7FFE0AAB6947BB8EE13903A85B0FC7\"]],[\"RFF\",[\"Z05\",\"TES\"]],[\"RFF\",[\"Z09\",\"TILLSTb7b82806\"]],[\"NAD\",[\"UD\"],[\"199001011234\",\"SE2\",\"260\"],[\"\"],[\"Synthetic Customer\"],[\"\"],[\"\"],[\"\"],[\"\"],[\"SE\"]]]"
+      },
+      "hasPortalSnapshot": false,
+      "lineItemReference": "Z132C7FFE0AAB6947BB8EE13903A85B0FC7",
+      "dateEventReadiness": "not_applicable",
+      "reportingReadiness": "not_applicable",
+      "routeDecisionReason": null,
+      "reasonForTransaction": "S17",
+      "rulebookProcessGroup": "metering_access",
+      "objectIdentifierMissing": false,
+      "canonicalPolicySourceTrace": [
+       {
+        "section": "effective-dated guide registry",
+        "document": "260630_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B",
+        "authority": "guide"
+       },
+       {
+        "section": "PRODAT field 223 and Handbook chapters 4, 10, 11",
+        "document": "Ediel PRODAT/APERAK + Svensk Elmarknadshandbok",
+        "authority": "business_semantics"
+       },
+       {
+        "section": "PRODAT 26.A field matrix",
+        "document": "260630_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B",
+        "authority": "field_matrix"
+       },
+       {
+        "section": "PRODAT 26.A D-cell condition registry",
+        "document": "260630_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B",
+        "authority": "dependent_condition"
+       },
+       {
+        "section": "PRODAT Application Reference",
+        "document": "260630_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B",
+        "authority": "application_reference"
+       },
+       {
+        "section": "PRODAT/APERAK acknowledgement rules",
+        "document": "260630_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B",
+        "authority": "acknowledgement"
+       }
+      ],
+      "dependentConditionStatuses": [],
+      "segmentCountBeforeEnvelope": 15,
+      "rulebookApplicationReference": "23-DGI-PRODAT"
+     },
+     "sourcePermissionBasis": {
+      "li": "Z132C7FFE0AAB6947BB8EE13903A85B0FC7",
+      "code": "Z18",
+      "mode": "V",
+      "status": "authorized",
+      "objects": [
+       {
+        "point": "735999260731000007",
+        "product": "8716867000030",
+        "gridArea": "TES",
+        "permissionId": "TILLSTb7b82806",
+        "permissionEnd": "2026-12-31T23:00:00+00:00"
+       }
+      ],
+      "customer": {
+       "id": "eab68b61-563a-4f7a-820f-49a47e77a412",
+       "name": "Synthetic Customer",
+       "email": "synthetic@example.invalid",
+       "phone": null,
+       "source": null,
+       "status": "draft",
+       "ended_at": null,
+       "metadata": {},
+       "full_name": null,
+       "last_name": "Customer",
+       "merged_at": null,
+       "merged_by": null,
+       "company_id": "58794d6e-5b7b-4aad-99d8-5f2eee031303",
+       "created_at": "2027-01-01T00:20:16.738927+00:00",
+       "created_by": null,
+       "first_name": "Synthetic",
+       "legal_hold": false,
+       "org_number": null,
+       "partner_id": null,
+       "updated_at": "2027-01-01T00:20:16.751139+00:00",
+       "updated_by": null,
+       "archived_at": null,
+       "archived_by": null,
+       "campaign_id": null,
+       "next_action": "continue_site_processes",
+       "activated_at": null,
+       "active_sites": 0,
+       "billing_city": "Synthetic city",
+       "company_name": null,
+       "is_test_data": false,
+       "merge_status": null,
+       "moved_out_at": null,
+       "anonymized_at": null,
+       "anonymized_by": null,
+       "blocked_sites": 0,
+       "customer_type": "private",
+       "intake_status": "pending_information",
+       "invoice_email": null,
+       "pending_sites": 1,
+       "archive_reason": null,
+       "billing_street": "Synthetic street 1",
+       "sales_agent_id": null,
+       "billing_country": "SE",
+       "customer_number": "eab68b61-563a-4f7a-820f-49a47e77a412",
+       "identity_number": null,
+       "intake_warnings": [],
+       "personal_number": "199001011234",
+       "process_summary": {
+        "total_sites": 1,
+        "active_sites": 0,
+        "refreshed_at": "2027-01-01T00:20:16.751139+00:00",
+        "blocked_sites": 0,
+        "pending_sites": 1
+       },
+       "apartment_number": null,
+       "normalized_email": "synthetic@example.invalid",
+       "normalized_phone": null,
+       "legal_hold_reason": null,
+       "onboarding_issues": [],
+       "onboarding_status": null,
+       "customer_reference": "customer_2e1d8e9dd20b4346b1949d4e868553f0",
+       "legal_identity_key": "199001011234",
+       "possible_duplicate": false,
+       "preferred_language": "sv",
+       "acquisition_channel": null,
+       "billing_postal_code": "12345",
+       "data_retention_note": null,
+       "lifecycle_closed_at": null,
+       "lifecycle_closed_by": null,
+       "organization_number": null,
+       "external_customer_id": null,
+       "intake_quality_score": null,
+       "ready_for_billing_at": null,
+       "intake_missing_fields": [],
+       "normalized_org_number": null,
+       "latest_customer_action": "1583bd68-d5cf-4726-b5d5-3529fc8d1b56::",
+       "duplicate_review_status": "clear",
+       "lifecycle_status_reason": null,
+       "merged_into_customer_id": null,
+       "billing_profile_revision": 1,
+       "normalized_personal_number": "199001011234"
+      },
+      "companyId": "58794d6e-5b7b-4aad-99d8-5f2eee031303",
+      "frequency": "D",
+      "customerId": "eab68b61-563a-4f7a-820f-49a47e77a412",
+      "dsoActorId": "dc9a1b18-69c4-423e-8568-f9411e9cac9c",
+      "evidenceId": "e5b5ae13-940c-4949-8a02-0cc93db67579",
+      "environment": "test",
+      "purposeCode": "B72",
+      "assignmentId": "aafae11a-462b-4030-b1ad-e480477a3804",
+      "permissionId": "0eb5c090-1619-45cf-a393-55c5f222eb0c",
+      "legalSenderId": "40015",
+      "reportingTerm": "indefinite",
+      "evidenceSha256": "59c1a078ddfd2d1d1b0bc3c0a76c5a387617f49166020955d62e7e384fbb5450",
+      "evidenceVersion": "synthetic-v1",
+      "legalReceiverId": "60015",
+      "providerActorId": "b1432b6b-1e46-49bd-a0f7-f4cad6ed4d8b",
+      "assignmentVersion": 3,
+      "scopeBasisVersion": 1,
+      "terminationReason": "B79",
+      "customerClassification": "private",
+      "permissionStateVersion": 1
+     }
+    },
+    "validation_report": {},
+    "requires_contrl": true,
+    "requires_aperak": true,
+    "contrl_status": "pending",
+    "aperak_status": "pending",
+    "utilts_err_status": "not_required",
+    "ack_outcome": null,
+    "syntax_check_status": "not_checked",
+    "functional_check_status": "not_checked",
+    "failure_reason": null,
+    "message_created_at": null,
+    "message_received_at": null,
+    "message_sent_at": null,
+    "parsed_at": null,
+    "validated_at": null,
+    "acknowledged_at": null,
+    "failed_at": null,
+    "ack_due_at": "2027-01-01T00:52:14.124+00:00",
+    "created_at": "2027-01-01T00:22:14.229848+00:00",
+    "updated_at": "2027-01-01T00:22:14.229848+00:00",
+    "created_by": "2c2e9962-75d0-459e-b6c5-8c04250cdb27",
+    "updated_by": "2c2e9962-75d0-459e-b6c5-8c04250cdb27",
+    "metadata": {},
+    "unb_sender_id": "40015",
+    "unb_sender_subaddress": null,
+    "unb_receiver_id": "60015",
+    "unb_receiver_subaddress": null,
+    "message_reference": null,
+    "bgm_code": "Z18",
+    "bgm_reference": "539BA92C5C9F91",
+    "tenant_resolution_status": "tenant_resolved",
+    "business_match_status": "not_checked",
+    "ack_status": null,
+    "processing_status": "draft",
+    "raw_payload_hash": null,
+    "utilts_subtype": null,
+    "measurement_resolution": null,
+    "backend_automation_status": null,
+    "backend_automation_reason": null,
+    "route_profile_id": "d72d889c-7ea1-48d8-ac41-7317bfd072fd",
+    "route_version": null,
+    "transport_profile_id": null,
+    "routing_decision_id": null,
+    "routing_snapshot": {},
+    "parsed_unb_sender_ediel_id": null,
+    "parsed_unb_receiver_ediel_id": null,
+    "resolved_company_id": null,
+    "resolved_sender_ediel_id": null,
+    "resolved_receiver_ediel_id": null,
+    "receiver_source": null,
+    "resolved_grid_owner_id": null,
+    "resolved_counterparty_id": null,
+    "dynamic_receiver_strategy": null,
+    "party_id": null,
+    "party_address_id": null,
+    "transport_security_mode": null,
+    "route_transport_security_mode": null,
+    "was_smime_encrypted": null,
+    "expected_receiver_certificate_id": null,
+    "cms_expected_receiver_present": null,
+    "operation_id": null,
+    "grid_owner_information_request_id": null,
+    "intent_id": "d081de14-f298-4553-8af0-c296c93667cb",
+    "message_subtype": null,
+    "business_process": null,
+    "business_state": null,
+    "rule_profile_key": "PRODAT:Z18:V:26.A:r3",
+    "rule_profile_version_id": "b2c480f2-31e5-4a41-b09a-31c1863e4877",
+    "rule_profile_version": "26.A:r3",
+    "rule_pack_checksum": "17f05b4f0d9b7eefc72cb88dd424e22b7c57537c341140d1227d237b2a6c2830",
+    "rule_pack_snapshot": {
+     "code": "Z18",
+     "family": "PRODAT",
+     "version": "26.A:r3",
+     "checksum": "17f05b4f0d9b7eefc72cb88dd424e22b7c57537c341140d1227d237b2a6c2830",
+     "rulePack": {
+      "id": "38e1819c-aa32-4f98-884f-dba37f17a90f",
+      "family": "PRODAT",
+      "market": "electricity",
+      "status": "active",
+      "metadata": {
+       "activation": "2026-04-01"
+      },
+      "valid_to": null,
+      "created_at": "2027-01-01T00:14:12.448727+00:00",
+      "updated_at": "2027-01-01T00:14:12.448727+00:00",
+      "valid_from": "2026-04-01",
+      "source_hash": "17f05b4f0d9b7eefc72cb88dd424e22b7c57537c341140d1227d237b2a6c2830",
+      "guide_version": "26.A",
+      "guide_revision": "3",
+      "source_document": "PRODAT 26.A revision 3",
+      "code_list_versions": {
+       "market": "Sweden"
+      },
+      "field_matrix_version": "26A-r3",
+      "unh_association_code": "E2SE6A"
+     },
+     "authority": "resolveCanonicalEdielPolicy",
+     "profileKey": "PRODAT:Z18:V:26.A:r3",
+     "resolvedAt": "2027-01-01T00:22:14.217Z",
+     "databaseRole": "evidence_only",
+     "guideSources": [
+      {
+       "id": "6a7d21c0-e232-446a-8142-ece8d9c37a0d",
+       "title": "PRODAT 26.A revision 3",
+       "metadata": {
+        "family": "PRODAT",
+        "binding": "source-hash-required",
+        "guideVersion": "26.A"
+       },
+       "priority": 3,
+       "revision": "3",
+       "valid_to": null,
+       "valid_from": "2026-04-01",
+       "source_hash": "17f05b4f0d9b7eefc72cb88dd424e22b7c57537c341140d1227d237b2a6c2830",
+       "source_type": "technical_guide",
+       "rule_pack_id": "38e1819c-aa32-4f98-884f-dba37f17a90f",
+       "source_locator": null
+      }
+     ],
+     "messageProfile": {
+      "id": "b2c480f2-31e5-4a41-b09a-31c1863e4877",
+      "phase": null,
+      "profile": {
+       "family": "PRODAT",
+       "source": "canonical-db-rule-pack",
+       "senderRole": "esco",
+       "messageCode": "Z18",
+       "guideVersion": "26.A",
+       "receiverRole": "grid_owner",
+       "businessEvent": "metering_reporting_end_requested",
+       "guideRevision": "3",
+       "semanticSource": "Swedish PRODAT 26.A",
+       "businessProcess": "metering_permission_termination",
+       "canonicalDirection": "outbound",
+       "transactionSubtype": "V",
+       "reasonForTransaction": "S17",
+       "semanticHardeningVersion": "2026-08-22.prodat-26a.v1"
+      },
+      "direction": "outbound",
+      "is_enabled": true,
+      "profile_key": "PRODAT:Z18:V:26.A:r3",
+      "message_code": "Z18",
+      "rule_pack_id": "38e1819c-aa32-4f98-884f-dba37f17a90f",
+      "business_process": "metering_permission_termination",
+      "transaction_subtype": "V"
+     },
+     "originalWitness": {
+      "rulePack": {
+       "id": "38e1819c-aa32-4f98-884f-dba37f17a90f",
+       "family": "PRODAT",
+       "market": "electricity",
+       "status": "active",
+       "metadata": {
+        "activation": "2026-04-01"
+       },
+       "valid_to": null,
+       "created_at": "2027-01-01T00:14:12.448727+00:00",
+       "updated_at": "2027-01-01T00:14:12.448727+00:00",
+       "valid_from": "2026-04-01",
+       "source_hash": "17f05b4f0d9b7eefc72cb88dd424e22b7c57537c341140d1227d237b2a6c2830",
+       "guide_version": "26.A",
+       "guide_revision": "3",
+       "source_document": "PRODAT 26.A revision 3",
+       "code_list_versions": {
+        "market": "Sweden"
+       },
+       "field_matrix_version": "26A-r3",
+       "unh_association_code": "E2SE6A"
+      },
+      "guideSources": [
+       {
+        "id": "6a7d21c0-e232-446a-8142-ece8d9c37a0d",
+        "title": "PRODAT 26.A revision 3",
+        "metadata": {
+         "family": "PRODAT",
+         "binding": "source-hash-required",
+         "guideVersion": "26.A"
+        },
+        "priority": 3,
+        "revision": "3",
+        "valid_to": null,
+        "valid_from": "2026-04-01",
+        "source_hash": "17f05b4f0d9b7eefc72cb88dd424e22b7c57537c341140d1227d237b2a6c2830",
+        "source_type": "technical_guide",
+        "rule_pack_id": "38e1819c-aa32-4f98-884f-dba37f17a90f",
+        "source_locator": null
+       }
+      ],
+      "messageProfile": {
+       "id": "b2c480f2-31e5-4a41-b09a-31c1863e4877",
+       "phase": null,
+       "profile": {
+        "family": "PRODAT",
+        "source": "canonical-db-rule-pack",
+        "senderRole": "esco",
+        "messageCode": "Z18",
+        "guideVersion": "26.A",
+        "receiverRole": "grid_owner",
+        "businessEvent": "metering_reporting_end_requested",
+        "guideRevision": "3",
+        "semanticSource": "Swedish PRODAT 26.A",
+        "businessProcess": "metering_permission_termination",
+        "canonicalDirection": "outbound",
+        "transactionSubtype": "V",
+        "reasonForTransaction": "S17",
+        "semanticHardeningVersion": "2026-08-22.prodat-26a.v1"
+       },
+       "direction": "outbound",
+       "is_enabled": true,
+       "profile_key": "PRODAT:Z18:V:26.A:r3",
+       "message_code": "Z18",
+       "rule_pack_id": "38e1819c-aa32-4f98-884f-dba37f17a90f",
+       "business_process": "metering_permission_termination",
+       "transaction_subtype": "V"
+      }
+     },
+     "profileVersionId": "b2c480f2-31e5-4a41-b09a-31c1863e4877"
+    },
+    "canonical_rule_pack_id": "38e1819c-aa32-4f98-884f-dba37f17a90f",
+    "certificate_profile_id": null,
+    "business_date": null,
+    "source_operation_id": "0eb5c090-1619-45cf-a393-55c5f222eb0c",
+    "immutable_payload_hash": "d3798c37a483459f912cedd7e3302ec62d564d7c9d3777f620b2f8c6280c2564",
+    "immutable_rendered_at": "2027-01-01T00:22:14.229848+00:00",
+    "execution_context_snapshot": {
+     "outboundOwnerWitnessId": "77072808-63b2-4521-9e4d-0ada9fa9b391"
+    },
+    "contrl_due_at": null,
+    "business_response_due_at": null,
+    "response_overdue_at": null,
+    "inbound_email_message_id": null,
+    "requeue_of_message_id": null,
+    "message_intent": null
+   },
+   "blockingReasons": []
+  },
+  "z18utkorg": [
+   {
+    "status": "blocked",
+    "last_error": "prodat_receiver_not_ready:missing_prodat_route"
+   }
+  ],
+  "z18ra": [],
+  "tillstandEfter": {
+   "id": "0eb5c090-1619-45cf-a393-55c5f222eb0c",
+   "status": "active",
+   "site_id": null,
+   "metadata": {
+    "scope": "service_assignment",
+    "environment": "test",
+    "dso_actor_id": "dc9a1b18-69c4-423e-8568-f9411e9cac9c",
+    "marketPermission": {
+     "mode": "S17",
+     "objects": [
+      {
+       "li": "Z132C7FFE0AAB6947BB8EE13903A85B0FC7",
+       "line": "1",
+       "point": "735999260731000007",
+       "reason": "S17",
+       "status": "A74",
+       "product": "8716867000030",
+       "purpose": "B72",
+       "gridArea": "TES",
+       "frequency": "D",
+       "lineIndexes": [
+        7
+       ],
+       "reportStart": "202606010000",
+       "permissionId": "TILLSTb7b82806",
+       "firstLineIndex": 7,
+       "identityAgency": "9",
+       "permissionTime": "202701010120",
+       "customerIdentity": "199001011234"
+      }
+     ],
+     "dsoActor": "60015",
+     "sourceZ14": "33228088-a056-450b-9239-4c431d24e494",
+     "legalActor": "40015"
+    },
+    "provider_actor_id": "b1432b6b-1e46-49bd-a0f7-f4cad6ed4d8b",
+    "service_assignment_id": "aafae11a-462b-4030-b1ad-e480477a3804"
+   },
+   "company_id": "58794d6e-5b7b-4aad-99d8-5f2eee031303",
+   "created_at": "2027-01-01T00:20:25.848064+00:00",
+   "created_by": null,
+   "updated_at": "2027-01-01T00:22:14.229848+00:00",
+   "updated_by": "2c2e9962-75d0-459e-b6c5-8c04250cdb27",
+   "customer_id": "eab68b61-563a-4f7a-820f-49a47e77a412",
+   "last_blocker": null,
+   "product_code": "8716867000030",
+   "purpose_code": "Synthetic scoped analysis",
+   "data_erase_at": null,
+   "grid_owner_id": null,
+   "permission_id": "TILLSTb7b82806",
+   "case_reference": null,
+   "data_erased_at": null,
+   "direction_code": null,
+   "approved_end_at": null,
+   "data_legal_hold": false,
+   "resolution_code": null,
+   "customer_site_id": null,
+   "permission_scope": "V",
+   "report_frequency": "D",
+   "rff_li_reference": "Z132C7FFE0AAB6947BB8EE13903A85B0FC7",
+   "approved_end_date": null,
+   "approved_start_at": "2026-05-31T23:00:00+00:00",
+   "metering_point_id": null,
+   "requested_to_date": null,
+   "requested_end_date": null,
+   "approved_start_date": "2026-06-01",
+   "grid_owner_ediel_id": "60015",
+   "requested_from_date": null,
+   "market_state_version": 1,
+   "permission_reference": "TILLSTb7b82806",
+   "requested_start_date": "2026-06-01",
+   "source_z13_message_id": "5ed0a0b3-d839-4360-a617-3e13b29a023e",
+   "source_z14_message_id": "33228088-a056-450b-9239-4c431d24e494",
+   "inbound_z14_message_id": "33228088-a056-450b-9239-4c431d24e494",
+   "inbound_z15_message_id": null,
+   "outbound_z13_message_id": "5ed0a0b3-d839-4360-a617-3e13b29a023e",
+   "outbound_z18_message_id": "1de7e93c-4e04-4af8-a335-e6386d3b4b9e",
+   "authorization_document_id": null
+  },
+  "fore": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40015:ZZ+60015:ZZ+270101:0122+C382C676A13518++23-DGI-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N633B6F3D6D644+60015:ZZ+40015:ZZ+1'UNT+3+1'UNZ+1+C382C676A13518'"
+   },
+   {
+    "typ": "UTILTS",
+    "app": "23-DGI-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40015:ZZ+60015:ZZ+270101:0122+3EEA234ADD9FAD++23-DGI-E66-T++1++1'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+ERR::260+UTI25F3A1790713412681FFC6ED3CACD2E5+9+AB'DTM+137:202701010122:203'DTM+735:?+0100:406'MKS+23+E02::260'NAD+MS+40015:SVK:260'NAD+MR+60015:SVK:260'NAD+DGI'IDE+24+ERRAC2F8B055E72421ABADCE22273C64E81'LOC+172+735999260731000007::9'LOC+239+TES:SVK:260'DTM+324:202605200000202605210000:719'STS+7++E23::260'STS+E01::260+41+E50::260'RFF+TN:NTX3BD41470F84E466'RFF+E66:NE66E766306B9BFF49'UNT+17+1'UNZ+1+3EEA234ADD9FAD'"
+   }
+  ],
+  "uppgifter": [
+   {
+    "title": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+    "status": "open",
+    "priority": "high",
+    "task_type": "route_missing_agreement_reference",
+    "description": "Z13 kräver agreement_reference/kundfullmaktsreferens."
+   },
+   {
+    "title": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+    "status": "open",
+    "priority": "high",
+    "task_type": "route_missing_grid_owner_agreement",
+    "description": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal."
+   },
+   {
+    "title": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+    "status": "open",
+    "priority": "high",
+    "task_type": "route_missing_grid_owner_id",
+    "description": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare."
+   },
+   {
+    "title": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+    "status": "open",
+    "priority": "high",
+    "task_type": "route_missing_selected_grid_owner",
+    "description": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas."
+   },
+   {
+    "title": "Kundavtalet har avslutats. Sänd Z18V för tillståndet 0eb5c090-1619-45cf-a393-55c5f222eb0c så snart som möjligt (P 26.A r4 s. 31): registrera",
+    "status": "open",
+    "priority": "high",
+    "task_type": "send_z18_market_termination",
+    "description": "Kundavtalet har avslutats. Sänd Z18V för tillståndet 0eb5c090-1619-45cf-a393-55c5f222eb0c så snart som möjligt (P 26.A r4 s. 31): registrera orsak (B80 när avtalet har upphört, B79 när kunden har återkallat) och tid i underlaget och sänd up"
+   },
+   {
+    "title": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+    "status": "open",
+    "priority": "high",
+    "task_type": "route_missing_agreement_reference",
+    "description": "Z13 kräver agreement_reference/kundfullmaktsreferens."
+   },
+   {
+    "title": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+    "status": "open",
+    "priority": "high",
+    "task_type": "route_missing_grid_owner_agreement",
+    "description": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal."
+   },
+   {
+    "title": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+    "status": "open",
+    "priority": "high",
+    "task_type": "route_missing_grid_owner_id",
+    "description": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare."
+   },
+   {
+    "title": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+    "status": "open",
+    "priority": "high",
+    "task_type": "route_missing_selected_grid_owner",
+    "description": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas."
+   }
+  ]
+ }
+}

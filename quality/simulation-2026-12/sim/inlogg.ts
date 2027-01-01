@@ -7,6 +7,9 @@ vi.mock('next/headers', () => ({
   cookies: async () => ({ getAll: () => [...burk].map(([name, value]) => ({ name, value })), get: (n: string) => burk.has(n) ? { name: n, value: burk.get(n) } : undefined, set: (n: string, v: string) => { burk.set(n, v) }, has: (n: string) => burk.has(n), delete: (n: string) => burk.delete(n) }),
   headers: async () => new Headers(), draftMode: async () => ({ isEnabled: false }) }))
 vi.mock('next/cache', async o => ({ ...await o<object>(), revalidatePath: () => {}, revalidateTag: () => {} }))
+// Startläge: en leverans som redan har börjat. Bara när riggen skapar den hoppas datumgränsen för nya byten över.
+vi.mock('@/lib/operations/supplierSwitchScheduler', async o => { const m = await o<typeof import('@/lib/operations/supplierSwitchScheduler')>()
+  return { ...m, evaluateSupplierSwitchSendWindow: (i: Parameters<typeof m.evaluateSupplierSwitchSendWindow>[0]) => { const r = m.evaluateSupplierSwitchSendWindow(i); return (globalThis as { simStartlage?: boolean }).simStartlage && i.requestedStartDate ? { ...r, windowOpen: true, reason: null } as never : r } } })
 export async function loggaIn(userId: string, companyId: string) {
   const { supabaseService } = await import('@/lib/supabase/service')
   const losen = 'Sim-' + userId, u = await supabaseService.auth.admin.updateUserById(userId, { password: losen })

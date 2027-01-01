@@ -1,0 +1,39 @@
+{
+ "fall": "AT-13b",
+ "kord": "2027-01-01T00:24:04.486Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "serveråtgärden bakom knappen, 13 dagar: Z03 till nätägaren",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "serveråtgärden bakom knappen, 14 dagar: Z03 till nätägaren",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "serveråtgärden bakom knappen, över 14 månader: Z03 till nätägaren",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "13 dagar": {
+   "start": "2027-01-14",
+   "fel": "Leverantörsbytet har inte skickats. Startdagen 2027-01-14 ligger för nära. Den måste vara minst 14 dagar fram. Välj ett nytt datum med kunden."
+  },
+  "14 dagar": {
+   "start": "2027-01-15",
+   "fel": ""
+  },
+  "över 14 månader": {
+   "start": "2028-03-15",
+   "fel": "Leverantörsbytet har inte skickats. Startdagen 2028-03-15 ligger mer än 14 månader fram. Välj en tidigare dag eller vänta."
+  }
+ }
+}

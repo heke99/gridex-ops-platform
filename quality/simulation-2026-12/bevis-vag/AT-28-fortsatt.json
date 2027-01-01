@@ -1,0 +1,188 @@
+{
+ "fall": "AT-28-fortsatt",
+ "kord": "2027-01-01T00:24:37.468Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "E66 med tillstånd: 96 värden lagrade för 21 december",
+   "facit": 96,
+   "utfall": 96,
+   "ok": true
+  },
+  {
+   "kontroll": "E66 med tillstånd: positivt APERAK",
+   "facit": [
+    "ERC+100"
+   ],
+   "utfall": [
+    "ERC+100"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "värdena syns för bolagets användare",
+   "facit": 96,
+   "utfall": 0,
+   "ok": false
+  },
+  {
+   "kontroll": "värdena syns inte för en främmande användare",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "varv 0": "{\"workerId\":\"inbound-mail-engine-2027-01-01T00:24:17.519Z\",\"startedAt\":\"2027-01-01T00:24:17.519Z\",\"finishedAt\":\"2027-01-01T00:24:28.624Z\",\"mailboxesChecked\":1,\"configuredMailboxes\":1,\"dueMailboxes\":1,\"skippedLockedMailboxes\":0,\"skippedNotDueMailboxes\":0,\"fetchedMessages\":0,\"storedEmails\":0,\"dedupedEmails\":0,\"processedJobs\":0,\"failedJobs\":0,\"overdueTasks\":{\"ackOverdue\":0,\"z04Overdue\":0,\"z14Overdue\":0,\"z04Failed\":0,\"unavailable\":[],\"deferred\":[],\"failedWrites\":0},\"inboundEmailMessageIds\":[],\"edielMessageIds\":[],\"debug\":{\"configuredMailboxes\":[{\"mailboxId\":\"f6d7d63e-7482-49bf-8343-1e8e71da01f4\",\"mailboxName\":\"Synthetic native IMAPS mailbox\",\"companyId\":\"58794d6e-5b7b-4aad-99d8-5f2eee031303\",\"environment\":\"test\",\"lastPolledAt\":\"2027-01-01T00:22:15.56+00:00\",\"lockedAt\":null,\"pollIntervalMinutes\":5}],\"dueMailboxes\":[{\"mailboxId\":\"f6d7d63e-7482-49bf-8343-1e8e71da01f4\",\"mailboxName\":\"Synthetic native IMAPS mailbox\",\"companyId\":\"58794d6e-5b7b-4aad-99d8-5f2eee031303\",\"environment\":\"test\",\"lastPolledAt\":\"2027-01-01T00:22:15.56+00:00\",\"lockedAt\":null,\"pollIntervalMinutes\":5}],\"skippedLocked\":[],\"skippedNotDue\":[],\"messagesFetched\":0,\"messagesStored\":0,\"jobsProcessed\":0,\"customerOperationJobs\":{\"claimed\":10,\"completed\":0,\"needsReview\":1,\"failed\":2,\"statusNotPersisted\":0,\"followUpEventFailures\":0,\"exhaustedTerminalized\":0,\"errors\":[\"9208751c-4d2e-495c-8f86-b56291aafb20: supplier_switch_worker_scope_forbidden\",\"fcdf2d35-00e6-424d-acf7-c6b7a295d97d: supplier_switch_worker_scope_forbidden\",\"e",
+  "varv 1": "{\"workerId\":\"inbound-mail-engine-2027-01-01T00:24:31.155Z\",\"startedAt\":\"2027-01-01T00:24:31.155Z\",\"finishedAt\":\"2027-01-01T00:24:31.975Z\",\"mailboxesChecked\":1,\"configuredMailboxes\":1,\"dueMailboxes\":1,\"skippedLockedMailboxes\":0,\"skippedNotDueMailboxes\":0,\"fetchedMessages\":0,\"storedEmails\":0,\"dedupedEmails\":0,\"processedJobs\":0,\"failedJobs\":0,\"overdueTasks\":{\"ackOverdue\":0,\"z04Overdue\":0,\"z14Overdue\":0,\"z04Failed\":0,\"unavailable\":[],\"deferred\":[],\"failedWrites\":0},\"inboundEmailMessageIds\":[],\"edielMessageIds\":[],\"debug\":{\"configuredMailboxes\":[{\"mailboxId\":\"f6d7d63e-7482-49bf-8343-1e8e71da01f4\",\"mailboxName\":\"Synthetic native IMAPS mailbox\",\"companyId\":\"58794d6e-5b7b-4aad-99d8-5f2eee031303\",\"environment\":\"test\",\"lastPolledAt\":\"2027-01-01T00:24:17.555+00:00\",\"lockedAt\":null,\"pollIntervalMinutes\":5}],\"dueMailboxes\":[{\"mailboxId\":\"f6d7d63e-7482-49bf-8343-1e8e71da01f4\",\"mailboxName\":\"Synthetic native IMAPS mailbox\",\"companyId\":\"58794d6e-5b7b-4aad-99d8-5f2eee031303\",\"environment\":\"test\",\"lastPolledAt\":\"2027-01-01T00:24:17.555+00:00\",\"lockedAt\":null,\"pollIntervalMinutes\":5}],\"skippedLocked\":[],\"skippedNotDue\":[],\"messagesFetched\":0,\"messagesStored\":0,\"jobsProcessed\":0,\"customerOperationJobs\":{\"claimed\":0,\"completed\":0,\"needsReview\":0,\"failed\":0,\"statusNotPersisted\":0,\"followUpEventFailures\":0,\"exhaustedTerminalized\":0,\"errors\":[]},\"errorsByMailbox\":[{\"mailboxId\":\"f6d7d63e-7482-49bf-8343-1e8e71da01f4\",\"mailboxName\":\"Synthetic native IMAPS mailbox\",\"errors\":[\"Brevlådans lösenordsreferen",
+  "varv 2": "{\"workerId\":\"inbound-mail-engine-2027-01-01T00:24:32.004Z\",\"startedAt\":\"2027-01-01T00:24:32.004Z\",\"finishedAt\":\"2027-01-01T00:24:32.813Z\",\"mailboxesChecked\":1,\"configuredMailboxes\":1,\"dueMailboxes\":1,\"skippedLockedMailboxes\":0,\"skippedNotDueMailboxes\":0,\"fetchedMessages\":0,\"storedEmails\":0,\"dedupedEmails\":0,\"processedJobs\":0,\"failedJobs\":0,\"overdueTasks\":{\"ackOverdue\":0,\"z04Overdue\":0,\"z14Overdue\":0,\"z04Failed\":0,\"unavailable\":[],\"deferred\":[],\"failedWrites\":0},\"inboundEmailMessageIds\":[],\"edielMessageIds\":[],\"debug\":{\"configuredMailboxes\":[{\"mailboxId\":\"f6d7d63e-7482-49bf-8343-1e8e71da01f4\",\"mailboxName\":\"Synthetic native IMAPS mailbox\",\"companyId\":\"58794d6e-5b7b-4aad-99d8-5f2eee031303\",\"environment\":\"test\",\"lastPolledAt\":\"2027-01-01T00:24:31.165+00:00\",\"lockedAt\":null,\"pollIntervalMinutes\":5}],\"dueMailboxes\":[{\"mailboxId\":\"f6d7d63e-7482-49bf-8343-1e8e71da01f4\",\"mailboxName\":\"Synthetic native IMAPS mailbox\",\"companyId\":\"58794d6e-5b7b-4aad-99d8-5f2eee031303\",\"environment\":\"test\",\"lastPolledAt\":\"2027-01-01T00:24:31.165+00:00\",\"lockedAt\":null,\"pollIntervalMinutes\":5}],\"skippedLocked\":[],\"skippedNotDue\":[],\"messagesFetched\":0,\"messagesStored\":0,\"jobsProcessed\":0,\"customerOperationJobs\":{\"claimed\":0,\"completed\":0,\"needsReview\":0,\"failed\":0,\"statusNotPersisted\":0,\"followUpEventFailures\":0,\"exhaustedTerminalized\":0,\"errors\":[]},\"errorsByMailbox\":[{\"mailboxId\":\"f6d7d63e-7482-49bf-8343-1e8e71da01f4\",\"mailboxName\":\"Synthetic native IMAPS mailbox\",\"errors\":[\"Brevlådans lösenordsreferen",
+  "varv 3": "{\"workerId\":\"inbound-mail-engine-2027-01-01T00:24:32.844Z\",\"startedAt\":\"2027-01-01T00:24:32.844Z\",\"finishedAt\":\"2027-01-01T00:24:33.645Z\",\"mailboxesChecked\":1,\"configuredMailboxes\":1,\"dueMailboxes\":1,\"skippedLockedMailboxes\":0,\"skippedNotDueMailboxes\":0,\"fetchedMessages\":0,\"storedEmails\":0,\"dedupedEmails\":0,\"processedJobs\":0,\"failedJobs\":0,\"overdueTasks\":{\"ackOverdue\":0,\"z04Overdue\":0,\"z14Overdue\":0,\"z04Failed\":0,\"unavailable\":[],\"deferred\":[],\"failedWrites\":0},\"inboundEmailMessageIds\":[],\"edielMessageIds\":[],\"debug\":{\"configuredMailboxes\":[{\"mailboxId\":\"f6d7d63e-7482-49bf-8343-1e8e71da01f4\",\"mailboxName\":\"Synthetic native IMAPS mailbox\",\"companyId\":\"58794d6e-5b7b-4aad-99d8-5f2eee031303\",\"environment\":\"test\",\"lastPolledAt\":\"2027-01-01T00:24:32.016+00:00\",\"lockedAt\":null,\"pollIntervalMinutes\":5}],\"dueMailboxes\":[{\"mailboxId\":\"f6d7d63e-7482-49bf-8343-1e8e71da01f4\",\"mailboxName\":\"Synthetic native IMAPS mailbox\",\"companyId\":\"58794d6e-5b7b-4aad-99d8-5f2eee031303\",\"environment\":\"test\",\"lastPolledAt\":\"2027-01-01T00:24:32.016+00:00\",\"lockedAt\":null,\"pollIntervalMinutes\":5}],\"skippedLocked\":[],\"skippedNotDue\":[],\"messagesFetched\":0,\"messagesStored\":0,\"jobsProcessed\":0,\"customerOperationJobs\":{\"claimed\":0,\"completed\":0,\"needsReview\":0,\"failed\":0,\"statusNotPersisted\":0,\"followUpEventFailures\":0,\"exhaustedTerminalized\":0,\"errors\":[]},\"errorsByMailbox\":[{\"mailboxId\":\"f6d7d63e-7482-49bf-8343-1e8e71da01f4\",\"mailboxName\":\"Synthetic native IMAPS mailbox\",\"errors\":[\"Brevlådans lösenordsreferen",
+  "varv 4": "{\"workerId\":\"inbound-mail-engine-2027-01-01T00:24:33.671Z\",\"startedAt\":\"2027-01-01T00:24:33.671Z\",\"finishedAt\":\"2027-01-01T00:24:34.419Z\",\"mailboxesChecked\":1,\"configuredMailboxes\":1,\"dueMailboxes\":1,\"skippedLockedMailboxes\":0,\"skippedNotDueMailboxes\":0,\"fetchedMessages\":0,\"storedEmails\":0,\"dedupedEmails\":0,\"processedJobs\":0,\"failedJobs\":0,\"overdueTasks\":{\"ackOverdue\":0,\"z04Overdue\":0,\"z14Overdue\":0,\"z04Failed\":0,\"unavailable\":[],\"deferred\":[],\"failedWrites\":0},\"inboundEmailMessageIds\":[],\"edielMessageIds\":[],\"debug\":{\"configuredMailboxes\":[{\"mailboxId\":\"f6d7d63e-7482-49bf-8343-1e8e71da01f4\",\"mailboxName\":\"Synthetic native IMAPS mailbox\",\"companyId\":\"58794d6e-5b7b-4aad-99d8-5f2eee031303\",\"environment\":\"test\",\"lastPolledAt\":\"2027-01-01T00:24:32.853+00:00\",\"lockedAt\":null,\"pollIntervalMinutes\":5}],\"dueMailboxes\":[{\"mailboxId\":\"f6d7d63e-7482-49bf-8343-1e8e71da01f4\",\"mailboxName\":\"Synthetic native IMAPS mailbox\",\"companyId\":\"58794d6e-5b7b-4aad-99d8-5f2eee031303\",\"environment\":\"test\",\"lastPolledAt\":\"2027-01-01T00:24:32.853+00:00\",\"lockedAt\":null,\"pollIntervalMinutes\":5}],\"skippedLocked\":[],\"skippedNotDue\":[],\"messagesFetched\":0,\"messagesStored\":0,\"jobsProcessed\":0,\"customerOperationJobs\":{\"claimed\":0,\"completed\":0,\"needsReview\":0,\"failed\":0,\"statusNotPersisted\":0,\"followUpEventFailures\":0,\"exhaustedTerminalized\":0,\"errors\":[]},\"errorsByMailbox\":[{\"mailboxId\":\"f6d7d63e-7482-49bf-8343-1e8e71da01f4\",\"mailboxName\":\"Synthetic native IMAPS mailbox\",\"errors\":[\"Brevlådans lösenordsreferen",
+  "varv 5": "{\"workerId\":\"inbound-mail-engine-2027-01-01T00:24:34.441Z\",\"startedAt\":\"2027-01-01T00:24:34.441Z\",\"finishedAt\":\"2027-01-01T00:24:35.194Z\",\"mailboxesChecked\":1,\"configuredMailboxes\":1,\"dueMailboxes\":1,\"skippedLockedMailboxes\":0,\"skippedNotDueMailboxes\":0,\"fetchedMessages\":0,\"storedEmails\":0,\"dedupedEmails\":0,\"processedJobs\":0,\"failedJobs\":0,\"overdueTasks\":{\"ackOverdue\":0,\"z04Overdue\":0,\"z14Overdue\":0,\"z04Failed\":0,\"unavailable\":[],\"deferred\":[],\"failedWrites\":0},\"inboundEmailMessageIds\":[],\"edielMessageIds\":[],\"debug\":{\"configuredMailboxes\":[{\"mailboxId\":\"f6d7d63e-7482-49bf-8343-1e8e71da01f4\",\"mailboxName\":\"Synthetic native IMAPS mailbox\",\"companyId\":\"58794d6e-5b7b-4aad-99d8-5f2eee031303\",\"environment\":\"test\",\"lastPolledAt\":\"2027-01-01T00:24:33.681+00:00\",\"lockedAt\":null,\"pollIntervalMinutes\":5}],\"dueMailboxes\":[{\"mailboxId\":\"f6d7d63e-7482-49bf-8343-1e8e71da01f4\",\"mailboxName\":\"Synthetic native IMAPS mailbox\",\"companyId\":\"58794d6e-5b7b-4aad-99d8-5f2eee031303\",\"environment\":\"test\",\"lastPolledAt\":\"2027-01-01T00:24:33.681+00:00\",\"lockedAt\":null,\"pollIntervalMinutes\":5}],\"skippedLocked\":[],\"skippedNotDue\":[],\"messagesFetched\":0,\"messagesStored\":0,\"jobsProcessed\":0,\"customerOperationJobs\":{\"claimed\":0,\"completed\":0,\"needsReview\":0,\"failed\":0,\"statusNotPersisted\":0,\"followUpEventFailures\":0,\"exhaustedTerminalized\":0,\"errors\":[]},\"errorsByMailbox\":[{\"mailboxId\":\"f6d7d63e-7482-49bf-8343-1e8e71da01f4\",\"mailboxName\":\"Synthetic native IMAPS mailbox\",\"errors\":[\"Brevlådans lösenordsreferen",
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40015:ZZ+60015:ZZ+270101:0120+A3A98714301B1F++23-DGI-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N6C985226345C4+60015:ZZ+40015:ZZ+1'UNT+3+1'UNZ+1+A3A98714301B1F'"
+   },
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40015:ZZ+60015:ZZ+270101:0120+1398CE86F80F35++23-DGI-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N36F6D4FC23D94+60015:ZZ+40015:ZZ+1'UNT+3+1'UNZ+1+1398CE86F80F35'"
+   },
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40015:ZZ+60015:ZZ+270101:0120+C15EF8FD8C7FF7++23-DGI-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NEE0936267BDD4+60015:ZZ+40015:ZZ+1'UNT+3+1'UNZ+1+C15EF8FD8C7FF7'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DGI-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40015:ZZ+60015:ZZ+270101:0120+E66C17BA4D9AEC++23-DGI-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701010120:203'DTM+178:202701010120:203'RFF+ACW:Z14FE39628AFBE34E1'NAD+FR+40015:160:SVK+++++++SE'NAD+DO+60015:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735999260731000007'RFF+LI:Z132C7FFE0AAB6947BB8EE13903A85B0FC7'UNT+12+1'UNZ+1+E66C17BA4D9AEC'"
+   },
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40015:ZZ+60015:ZZ+270101:0120+59CACD5D3278EC++23-DGI-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N46DAD681270E4+60015:ZZ+40015:ZZ+1'UNT+3+1'UNZ+1+59CACD5D3278EC'"
+   },
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40015:ZZ+60015:ZZ+270101:0122+B97967FD7B7DD1++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N673228F685874+60015:ZZ+40015:ZZ+1'UNT+3+1'UNZ+1+B97967FD7B7DD1'"
+   },
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40015:ZZ+60015:ZZ+270101:0122+C382C676A13518++23-DGI-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N633B6F3D6D644+60015:ZZ+40015:ZZ+1'UNT+3+1'UNZ+1+C382C676A13518'"
+   },
+   {
+    "typ": "UTILTS",
+    "app": "23-DGI-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40015:ZZ+60015:ZZ+270101:0122+3EEA234ADD9FAD++23-DGI-E66-T++1++1'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+ERR::260+UTI25F3A1790713412681FFC6ED3CACD2E5+9+AB'DTM+137:202701010122:203'DTM+735:?+0100:406'MKS+23+E02::260'NAD+MS+40015:SVK:260'NAD+MR+60015:SVK:260'NAD+DGI'IDE+24+ERRAC2F8B055E72421ABADCE22273C64E81'LOC+172+735999260731000007::9'LOC+239+TES:SVK:260'DTM+324:202605200000202605210000:719'STS+7++E23::260'STS+E01::260+41+E50::260'RFF+TN:NTX3BD41470F84E466'RFF+E66:NE66E766306B9BFF49'UNT+17+1'UNZ+1+3EEA234ADD9FAD'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DGI-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40015:ZZ+60015:ZZ+270101:0124+468662E549E1FB++23-DGI-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APE7EF5A80E4EA2453F9B444C5244E99111+9'DTM+137:202701010124:203'DTM+735:?+0100:406'DOC+E66::260+NE66F280F71588174C'NAD+MS+40015:SVK:260'NAD+MR+60015:SVK:260'NAD+DGI'ERC+100::260'FTX+AAO+++OK'RFF+DM:APE2BBC2A095B4743D591CB2FDA28C8BB31'RFF+ACW:NTXCA323129591C47E'UNT+13+1'UNZ+1+468662E549E1FB'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DGI-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40015:ZZ+60015:ZZ+270101:0124+68FEDBE9E79C8D++23-DGI-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APE301B3B82CEF94A749BE5150D8247A329+9'DTM+137:202701010124:203'DTM+735:?+0100:406'DOC+E66::260+NE663F6009AC3E0A4A'NAD+MS+40015:SVK:260'NAD+MR+60015:SVK:260'NAD+DGI'ERC+100::260'FTX+AAO+++OK'RFF+DM:APE66FDB8E3F3164F70A0D73ADEB3D6F394'RFF+ACW:NTXF0BCC4368D3D454'UNT+13+1'UNZ+1+68FEDBE9E79C8D'"
+   }
+  ],
+  "koder": [
+   [
+    "CONTRL",
+    "1"
+   ],
+   [
+    "CONTRL",
+    "1"
+   ],
+   [
+    "CONTRL",
+    "1"
+   ],
+   [
+    "APERAK",
+    "++34",
+    "100",
+    "/OK"
+   ],
+   [
+    "CONTRL",
+    "1"
+   ],
+   [
+    "CONTRL",
+    "1"
+   ],
+   [
+    "CONTRL",
+    "1"
+   ],
+   [
+    "UTILTS",
+    "ERR",
+    "E01::260+41+E50::260"
+   ],
+   [
+    "APERAK",
+    "312+APE7EF5A80E4EA2453F9B444C5244E99111+9",
+    "100",
+    "/OK"
+   ],
+   [
+    "APERAK",
+    "312+APE301B3B82CEF94A749BE5150D8247A329+9",
+    "100",
+    "/OK"
+   ]
+  ],
+  "lage": [
+   {
+    "v": 0,
+    "app": "23-DGI-E66-T",
+    "phase": "qualification",
+    "status": "received",
+    "lease_until": null
+   },
+   {
+    "v": 96,
+    "app": "23-DGI-E66-T",
+    "phase": "complete",
+    "status": "received",
+    "lease_until": "2027-01-01T00:25:24.137406+00:00"
+   },
+   {
+    "v": 96,
+    "app": "23-DGI-E66-T",
+    "phase": "complete",
+    "status": "received",
+    "lease_until": "2027-01-01T00:25:26.979869+00:00"
+   },
+   {
+    "v": 0,
+    "app": "23-DGI-E66-T",
+    "phase": "registration_rejected",
+    "status": "validated",
+    "lease_until": null
+   }
+  ],
+  "ddqSvar": [],
+  "z18fore": [
+   {
+    "status": "blocked",
+    "last_error": "prodat_receiver_not_ready:missing_prodat_route"
+   }
+  ],
+  "z18efter": [
+   {
+    "status": "blocked",
+    "last_error": "prodat_receiver_not_ready:unsafe_or_missing_subaddress,missing_or_invalid_certificate"
+   }
+  ],
+  "z18brev": []
+ }
+}

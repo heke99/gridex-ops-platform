@@ -1,0 +1,8 @@
+{
+ "fall": "AT-32",
+ "kord": "2027-01-01T00:19:53.260Z",
+ "resultat": "AVBRUTET",
+ "hinder": "Error: Leverantörsbytet har inte skickats. Startdagen 2026-10-01 ligger för nära. Den måste vara minst 14 dagar fram. Välj ett nytt datum med kunden.\n    at assertStartDateInSendWindow (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/flows/prodatSwitch.ts:83:9)\n    at prepareAndQueueProdatSwitch (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/flows/prodatSwitch.ts:198:3)\n    at processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at leverans (/tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/leverans.ts:31:13)\n    at /tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/a4-leverans.sim.test.ts:7:84\n    at Object.kor (/tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/miljo.ts:78:48)\n    at /tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/a4-leverans.sim.test.ts:7:48\n    at file:///tmp/claude-0/s/256070355818/scratchpad/w-k/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20",
+ "kontroller": [],
+ "bevis": {}
+}

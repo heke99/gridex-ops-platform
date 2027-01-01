@@ -1,0 +1,8 @@
+{
+ "fall": "AT-21",
+ "kord": "2027-01-01T00:25:06.971Z",
+ "resultat": "AVBRUTET",
+ "hinder": "{\"code\":\"23514\",\"details\":null,\"hint\":\"Ett testmeddelande är adresserat till en motparts riktiga adress. Utskicket stoppas.\",\"message\":\"ediel_production_recipient_in_test\"}",
+ "kontroller": [],
+ "bevis": {}
+}

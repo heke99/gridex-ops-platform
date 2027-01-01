@@ -1,0 +1,182 @@
+{
+ "fall": "AT-04",
+ "kord": "2027-01-01T00:18:17.254Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "andra gången: endast CONTRL 4",
+   "facit": [
+    [
+     "CONTRL",
+     "4"
+    ]
+   ],
+   "utfall": [
+    [
+     "CONTRL",
+     "4"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "en affärseffekt",
+   "facit": {
+    "a": [
+     {
+      "status": "accepted"
+     }
+    ],
+    "p": [
+     {
+      "status": "confirmed_by_grid_owner",
+      "end_date": null,
+      "start_date": "2027-01-21"
+     }
+    ]
+   },
+   "utfall": {
+    "a": [
+     {
+      "status": "accepted"
+     }
+    ],
+    "p": [
+     {
+      "status": "confirmed_by_grid_owner",
+      "end_date": null,
+      "start_date": "2027-01-21"
+     }
+    ]
+   },
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "motor": {
+   "motor": {
+    "workerId": "inbound-mail-engine-2027-01-01T00:18:14.500Z",
+    "startedAt": "2027-01-01T00:18:14.500Z",
+    "finishedAt": "2027-01-01T00:18:16.033Z",
+    "mailboxesChecked": 1,
+    "configuredMailboxes": 1,
+    "dueMailboxes": 1,
+    "skippedLockedMailboxes": 0,
+    "skippedNotDueMailboxes": 0,
+    "fetchedMessages": 1,
+    "storedEmails": 1,
+    "dedupedEmails": 0,
+    "processedJobs": 1,
+    "failedJobs": 0,
+    "overdueTasks": {
+     "ackOverdue": 0,
+     "z04Overdue": 0,
+     "z14Overdue": 0,
+     "z04Failed": 0,
+     "unavailable": [],
+     "deferred": [],
+     "failedWrites": 0
+    },
+    "inboundEmailMessageIds": [
+     "01eef866-cde9-4ae1-aa89-e2cadc6ff956"
+    ],
+    "edielMessageIds": [],
+    "debug": {
+     "configuredMailboxes": [
+      {
+       "mailboxId": "cb98abd6-091d-407a-a58b-8f43f441e1e5",
+       "mailboxName": "Synthetic native IMAPS mailbox",
+       "companyId": "8da2ac9e-7066-47c8-b9bb-1a51537cba62",
+       "environment": "test",
+       "lastPolledAt": "2027-01-01T00:18:11.412+00:00",
+       "lockedAt": null,
+       "pollIntervalMinutes": 5
+      }
+     ],
+     "dueMailboxes": [
+      {
+       "mailboxId": "cb98abd6-091d-407a-a58b-8f43f441e1e5",
+       "mailboxName": "Synthetic native IMAPS mailbox",
+       "companyId": "8da2ac9e-7066-47c8-b9bb-1a51537cba62",
+       "environment": "test",
+       "lastPolledAt": "2027-01-01T00:18:11.412+00:00",
+       "lockedAt": null,
+       "pollIntervalMinutes": 5
+      }
+     ],
+     "skippedLocked": [],
+     "skippedNotDue": [],
+     "messagesFetched": 1,
+     "messagesStored": 1,
+     "jobsProcessed": 1,
+     "customerOperationJobs": {
+      "claimed": 0,
+      "completed": 0,
+      "needsReview": 0,
+      "failed": 0,
+      "statusNotPersisted": 0,
+      "followUpEventFailures": 0,
+      "exhaustedTerminalized": 0,
+      "errors": []
+     },
+     "errorsByMailbox": [],
+     "configurationError": null,
+     "autoProcessedEdielMessages": 0,
+     "autoProcessErrors": []
+    },
+    "results": [
+     {
+      "outcome": "complete",
+      "mailboxId": "cb98abd6-091d-407a-a58b-8f43f441e1e5",
+      "mailboxName": "Synthetic native IMAPS mailbox",
+      "environment": "test",
+      "fetched": 1,
+      "unseenFetched": 1,
+      "seenRecentFetched": 0,
+      "searchedSeenRecentSince": null,
+      "folder": "INBOX",
+      "stored": 1,
+      "deduped": 0,
+      "skippedLocked": false,
+      "inboundEmailMessageIds": [
+       "01eef866-cde9-4ae1-aa89-e2cadc6ff956"
+      ],
+      "dedupedInboundEmailMessageIds": [],
+      "processed": 0,
+      "errors": []
+     }
+    ]
+   },
+   "utkorg": {
+    "runId": "00250bff-48fb-411a-9125-7e5c4498a3dd",
+    "remainingReady": 0,
+    "claimed": 1,
+    "processed": 1,
+    "sent": 1,
+    "repaired": 0,
+    "failed": 0,
+    "blocked": 0,
+    "deliveryUncertain": 0,
+    "staleDeliveryUncertain": 0,
+    "results": [
+     {
+      "id": "efc81109-09f4-48e3-9efa-ea01e3839686",
+      "status": "sent",
+      "messageId": "<3a1487f8-d2a6-661b-cac5-8142ae57cb7b@example.invalid>",
+      "delivery": "new_acceptance"
+     }
+    ],
+    "stoppedBy": "queue_empty",
+    "batches": 1
+   }
+  },
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40007:ZZ+60007:ZZ+270101:0118+GXCF1BA4E6C7AB++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N3EE428929AE34+60007:ZZ+40007:ZZ+4'UNT+3+1'UNZ+1+GXCF1BA4E6C7AB'"
+   }
+  ],
+  "uppgifter": []
+ }
+}

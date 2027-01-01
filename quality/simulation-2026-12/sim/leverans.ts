@@ -28,7 +28,8 @@ export async function register(b: { actorUserId: string; companyId: string; grid
 }
 export async function leverans(start: string, o: object = {}) {
   const b = await nyttBolag({ requestedStartDate: start, ...o })
-  const m = await prepareAndQueueEdielZ03({ actorUserId: b.actorUserId, switchRequestId: b.switchId, communicationRouteId: b.routeId, environment: 'test' })
+  const g = globalThis as { simStartlage?: boolean }; g.simStartlage = true
+  const m = await prepareAndQueueEdielZ03({ actorUserId: b.actorUserId, switchRequestId: b.switchId, communicationRouteId: b.routeId, environment: 'test' }).finally(() => { g.simStartlage = false })
   await sendEdielMessageViaSmtp(m, { actorUserId: b.actorUserId, smtpMimeMode: 'nodemailer-attachment' })
   const z03 = (await motpartensBrev(b.sender)).at(-1)!, li = z03.seg('RFF').find(x => x[1][0] === 'LI')![1][1]
   await posta(b, contrl(z03).ra); await posta(b, aperakProdat(z03).ra)

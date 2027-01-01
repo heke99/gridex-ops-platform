@@ -1,0 +1,111 @@
+{
+ "fall": "N08",
+ "kord": "2027-01-01T00:18:39.664Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "anmälan är avvisad",
+   "facit": "avvisad",
+   "utfall": "rejected",
+   "ok": true
+  },
+  {
+   "kontroll": "ingen leveransperiod",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "ärende med orsaken",
+   "facit": "uppgift som nämner felet",
+   "utfall": [
+    {
+     "title": "Negativ APERAK mottagen",
+     "status": "open",
+     "priority": "urgent",
+     "task_type": "ediel_negative_aperak",
+     "description": "BGM 34. Korrigera PRODAT-felet innan eventuell omsändning."
+    }
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "nytt Z03 har nytt BGM-id",
+   "facit": "ett nytt Z03 med annat id",
+   "utfall": {
+    "antal": 0,
+    "fel": "switch_z03_replacement_held:switch_z03_in_transport Ärendets anmälan är redan skickad eller håller på att skickas. Ingen ny har skapats."
+   },
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "motor": [],
+  "efter": {
+   "byten": [
+    {
+     "status": "rejected"
+    }
+   ],
+   "perioder": [],
+   "uppgifter": [
+    {
+     "title": "Negativ APERAK mottagen",
+     "status": "open",
+     "priority": "urgent",
+     "task_type": "ediel_negative_aperak",
+     "description": "BGM 34. Korrigera PRODAT-felet innan eventuell omsändning."
+    }
+   ],
+   "jobb": [
+    {
+     "fel": null,
+     "status": "done"
+    },
+    {
+     "fel": null,
+     "status": "manual_review"
+    }
+   ],
+   "meddelanden": [
+    {
+     "id": "ebc848b0-c475-4ff5-a7b5-3832a34ba73f",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40008:ZZ+60008:ZZ+270101:0118+7F2C9E3365",
+     "status": "sent",
+     "direction": "outbound",
+     "created_at": "2027-01-01T00:18:31.781814+00:00",
+     "ack_outcome": "negative",
+     "message_code": "Z03",
+     "message_family": "PRODAT",
+     "external_reference": "Z031BE22D70AE3E411FBB09B9378610A0CA"
+    },
+    {
+     "id": "88890d3f-4ce6-4688-9982-656adb31347e",
+     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60008:ZZ+40008:ZZ+270101:0118+K06AFE09",
+     "status": "validated",
+     "direction": "inbound",
+     "created_at": "2027-01-01T00:18:36.710628+00:00",
+     "ack_outcome": "positive",
+     "message_code": "CONTRL",
+     "message_family": "CONTRL",
+     "external_reference": null
+    },
+    {
+     "id": "c459b2ca-1064-4061-b15f-5eebac66c6fd",
+     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60008:ZZ+40008:ZZ+270101:0118+N700ED2F",
+     "status": "failed",
+     "direction": "inbound",
+     "created_at": "2027-01-01T00:18:36.893103+00:00",
+     "ack_outcome": "negative",
+     "message_code": "APERAK",
+     "message_family": "APERAK",
+     "external_reference": null
+    }
+   ]
+  },
+  "nytt": {
+   "fel": "switch_z03_replacement_held:switch_z03_in_transport Ärendets anmälan är redan skickad eller håller på att skickas. Ingen ny har skapats.",
+   "brev": []
+  }
+ }
+}
