@@ -303,3 +303,75 @@ it.each(['taxable', 'exempt'] as const)('bevarar ersättning och månadsavgift v
     validFrom: b.lastDay, sequence: 2, id: 'new-vat' })
   expect(calculateStatement(b).lines.map((row) => row.amountSekExVat)).toEqual([0.51, 0.51])
 })
+
+// 78. Fyra kvartar med solel. Övriga kvartar har uppmätt noll, aldrig ett ifyllt värde.
+async function lockedSolarTerms(companyId: string) {
+  const { receiptTermsDraft, newReceiptDraftVersion } = await import('@/lib/production/receiptTermsDefault')
+  const terms = receiptTermsDraft(newReceiptDraftVersion, 'Provbolag')!
+  const offer = normalizeContractPricing({
+    name: 'Solel', contractType: 'variable_quarterly', customerType: 'private', priceAreas: 'SE3',
+    productionEnabled: true, productionVatRate: '0', companyId, productionTerms: { companyId, model: terms.price },
+  })
+  return JSON.parse(JSON.stringify(offer.snapshot.production))
+}
+
+function sharedSolarDay() {
+  const b = basis()
+  b.periodMonth = '2027-01'
+  b.firstDay = b.lastDay = '2027-01-03'
+  b.contractId = 'solar'
+  b.contractSnapshotId = 'signed'
+  const start = (i: number) => new Date(Date.parse('2027-01-03T00:00:00+01:00') + i * 900000).toISOString()
+  b.intervals = b.intervals.map((row, i) => ({
+    ...row, start: start(i), end: start(i + 1), kwh: ['2', '1', '1', '2'][i] ?? '0',
+    sharing: { caseId: 'share', share: '0.5', hold: null, outputs: [
+      { pointId: 'consumption', reviewId: 'review', valueId: 'out-' + i, share: '0.5', kwh: ['1', '0.5', '0.5', '1'][i] ?? '0' },
+    ] },
+  }))
+  b.spotPrices = b.intervals.map((row, i) => ({
+    id: 'spot-' + i, start: row.start, source: 'SE3', orePerKwh: ['52', '2', '-10', '102'][i] ?? '0',
+  }))
+  return b
+}
+
+it('räknar avtalad solel efter delning kvart för kvart och visar samma avdrag på fakturan', async () => {
+  const { productionInvoiceSection, productionInvoiceSummary } = await import('@/lib/production/invoiceSection')
+  const b = sharedSolarDay()
+  // Ett förslag räcker inte. Den låsta modellen ska gälla även om bolagets aktuella pris är ett annat.
+  expect(calculateStatement(b)).toMatchObject({ invoiceable: false, holds: [{ code: 'contract_price_unconfirmed' }] })
+  b.contractProduction = await lockedSolarTerms(b.companyId)
+  b.models[0].model = { ...b.models[0].model, fixedOrePerKwh: '84' }
+  const result = calculateStatement(b)
+  // 1 × 50 + 0,5 × 0 + 0,5 × 0 + 1 × 100 = 150 öre. De delade tre kWh ger ingen dubbel ersättning.
+  expect(result).toMatchObject({ invoiceable: true, holds: [], amountSekExVat: 1.5, amountSekIncVat: 1.5,
+    lines: [{ totalKwh: '6', sharedKwh: '3', kwh: '3', adjustmentOrePerKwh: '-2' }] })
+  const statement = { ...b, id: 'receipt', invoiceable: true, result }
+  const offset = productionInvoiceSection(b, [statement], '1250')
+  expect(offset).toMatchObject({ amountToPayOre: '1100', compensationOre: '150', feeOre: '0' })
+  const summary = productionInvoiceSummary({
+    mode: 'deduct', electricityOre: '1250', appliedOre: offset.compensationOre, amountToPayOre: offset.amountToPayOre,
+    carryInOre: '0', carryOutOre: '0', section: { heading: 'Ersättning', parts: [{
+      statementId: statement.id, supplyPeriodId: b.supplyPeriodId, periodMonth: b.periodMonth, form: 'deduction_only',
+      firstDay: b.firstDay, lastDay: b.lastDay, facilityId: null, correction: false, documents: [],
+      productionOre: offset.compensationOre, feeOre: offset.feeOre, amountOre: offset.compensationOre, vatOre: '0',
+      kwh: result.lines[0].kwh, lines: result.lines, groups: result.groups, fees: result.fees,
+    }] },
+  })
+  expect(summary).toMatchObject({ amountToPay: 11, lines: [{ line_type: 'production', quantity: -3, amount_inc_vat: -1.5 }] })
+  expect(summary.parts[0].rows).toContain('Inmatat 6 kWh, varav delad el utan ersättning 3 kWh')
+  expect(summary.parts[0].rows).toContain('I priset ingår justering med -2 öre/kWh')
+  expect(() => productionInvoiceSection({ ...b, companyId: 'other' }, [statement], '1250')).toThrow()
+})
+
+it.each(['estimated', 'missing', 'unverified', 'missing-consumption'])('betalar aldrig uppskattad solel eller ofullständig delning (%s)', async reason => {
+  const { productionInvoiceSection } = await import('@/lib/production/invoiceSection')
+  const b = sharedSolarDay()
+  b.contractProduction = await lockedSolarTerms(b.companyId)
+  if (reason === 'estimated') b.intervals[2].qualityStatus = 'estimated'
+  if (reason === 'missing') b.intervals.splice(2, 1)
+  if (reason === 'unverified') b.intervals[2].qualityEstablished = false
+  if (reason === 'missing-consumption') b.intervals[2].sharing = { hold: 'missing' }
+  const result = calculateStatement(b)
+  expect(result).toMatchObject({ invoiceable: false, amountSekIncVat: null })
+  expect(() => productionInvoiceSection(b, [{ ...b, id: 'receipt', invoiceable: true, result }], '1250')).toThrow()
+})
