@@ -111,10 +111,11 @@ describe.runIf(localChromium).each([false, true])('kundintag till fakturautkast,
         expect(message).not.toContain('Möjlig dubblett behöver granskas')
         expect(message).toContain('sändväg')
         expect(message).toContain('leverantörsbyte blockeras')
-        const signature = page.getByRole('link', { name: 'Öppna avtalet och skicka för signering' })
-        expect(await signature.getAttribute('href')).toBe(
-          `/admin/customers/${result!.createdCustomerId}/contracts/${result!.createdContractId}/signature`,
-        )
+        expect(result?.gridOwnerMissing).toBe(true)
+        expect(message).toContain('En verifierad nätägare saknas')
+        expect(message).toContain('Bolagets ägare behöver godkänna')
+        expect(message).not.toContain('Klart.')
+        expect(await page.locator('a[href$="/signature"]').count()).toBe(0)
         expect(message).toContain('Avtalet sparat som utkast')
         expect(await page.evaluate(() => Number(sessionStorage.clicks))).toBe(5)
         expect(files.size).toBe(2)

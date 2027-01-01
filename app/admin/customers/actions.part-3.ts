@@ -153,6 +153,9 @@ export async function createCustomerAction(
           typeof storedResult.created_metering_point_id === "string"
             ? (storedResult.created_metering_point_id as string)
             : null,
+        // The id may be hidden from this reader. Only trust an explicit absence on the receipt.
+        gridOwnerMissing: Boolean(storedResult.created_site_id || storedResult.created_metering_point_id) &&
+          storedResult.created_grid_owner_id === null,
         createdGridOwnerId: canRequestData && typeof storedResult.created_grid_owner_id === "string"
           ? storedResult.created_grid_owner_id : null,
         createdPowerOfAttorneyId: canRequestData && typeof storedResult.created_power_of_attorney_id === "string"
@@ -319,6 +322,8 @@ export async function createCustomerAction(
       signingLinkMessage: signingLink?.message ?? null,
       createdSiteId: customer.__createdSiteId ?? null,
       createdMeteringPointId: customer.__createdMeteringPointId ?? null,
+      gridOwnerMissing: Boolean(customer.__createdSiteId || customer.__createdMeteringPointId || customer.__createdContractId) &&
+        !customer.__createdGridOwnerId,
       createdGridOwnerId: customer.__createdGridOwnerId ?? null,
       createdPowerOfAttorneyId: customer.__createdPowerOfAttorneyId ?? null,
       createdCurrentSupplierName: customer.__createdCurrentSupplierName ?? null,

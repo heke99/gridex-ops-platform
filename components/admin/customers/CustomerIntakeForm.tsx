@@ -326,7 +326,7 @@ function CreatedContractStatus({ state, access }: { state: IntakeActionState; ac
     <div className={`mt-4 rounded-2xl border p-4 ${status?.className ?? "border-slate-200 bg-slate-50 text-slate-900"}`} data-created-contract>
       <p className="font-semibold">{status?.label ?? "Avtal skapat"}</p>
       {state.signingLinkMessage ? <p className="mt-1">{state.signingLinkMessage}</p> : null}
-      {access.canReadContracts ? (
+      {access.canReadContracts && !state.gridOwnerMissing ? (
         <Link href={contractHref} className="mt-2 inline-flex font-semibold underline">
           {linkLabel}
         </Link>
@@ -570,6 +570,7 @@ export default function CustomerIntakeForm({
   const selectedOffer = contractOffers.find((offer) => offer.id === selectedOfferId) ?? null;
   const hasContract = Boolean(selectedOfferId || contractTypeOverride);
   const fieldErrors = state.fieldErrors;
+  const missingOwner = state.gridOwnerMissing === true;
   const needsCommittedReview = state.status === "committed_review";
   useEffect(() => {
     const form = formRef.current;
@@ -597,8 +598,21 @@ export default function CustomerIntakeForm({
       </p>
 
       {state.status === "success" && state.message ? (
-        <div role="status" className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-          <p className="font-semibold">Klart.</p>
+        <div role="status" className={`mt-4 rounded-2xl border px-4 py-3 text-sm ${missingOwner
+          ? "border-amber-300 bg-amber-50 text-amber-950" : "border-emerald-200 bg-emerald-50 text-emerald-900"}`}>
+          <p className="font-semibold">{missingOwner ? "Kunden är sparad. En verifierad nätägare saknas." : "Klart."}</p>
+          {missingOwner ? (
+            <div className="mt-2 space-y-1">
+              <p>Leverantörsbytet kan inte starta. Skapa inte kunden igen.</p>
+              <p>Be Gridex kontrollera att nätägaren kan ta emot meddelanden för bolaget.</p>
+              <p>{nextStepAccess.canReadCustomer
+                ? "Öppna sedan kundkortet och kontrollera nätägaren på rätt anläggning och mätpunkt."
+                : "Be en kollega med åtkomst till kundkortet kontrollera nätägaren på rätt anläggning och mätpunkt."}</p>
+              {state.createdContractSigningMethod === "draft" ? (
+                <p>Bolagets ägare behöver godkänna den första anmälan innan du skickar avtalet för signering.</p>
+              ) : null}
+            </div>
+          ) : null}
           <p className="mt-1">{state.message}</p>
           {state.duplicateReviewRequired && state.duplicateWarnings?.length ? (
             <div className="mt-3 rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs text-amber-900">
