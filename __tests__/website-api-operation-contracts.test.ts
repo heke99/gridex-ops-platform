@@ -83,6 +83,10 @@ vi.mock('@/lib/supabase/service', () => {
         io.rows[this.table].push(...rows)
       } else if (this.mode === 'update') rows.forEach(row => Object.assign(row, structuredClone(this.patch)))
       else if (this.mode === 'delete') io.rows[this.table] = io.rows[this.table].filter(row => !this.match(row))
+      if (this.table === 'customer_contracts' && this.mode === 'select' && this.fields.includes('public_contract_offer_id')) {
+        // Only columns explicitly reloaded after onboarding can become signature evidence.
+        rows = rows.map(row => Object.fromEntries(this.fields.split(',').map(key => [key, row[key]])))
+      }
       const cap = this.table === 'portfolio_monthly_settlements' ? io.settlementCap : Infinity
       rows = [...rows].sort((a, b) => { for (const [key, ascending] of this.orders) { if (a[key] !== b[key]) return (String(a[key]) < String(b[key]) ? -1 : 1) * (ascending ? 1 : -1) } return 0 }).slice(this.offset, this.offset + Math.min(this.maximum, cap))
       const embed = /(\w+):(\w+)!\w+\(([^)]*)\)/.exec(this.fields)
