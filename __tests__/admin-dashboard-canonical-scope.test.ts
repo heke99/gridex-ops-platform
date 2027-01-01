@@ -1,9 +1,10 @@
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({
   platform: false,
+  permissions: ['dashboard.read'],
   canonicalCompany: 'guard-A' as string | null,
   summaryAvailable: true,
   summary: vi.fn(),
@@ -16,7 +17,7 @@ const io = vi.hoisted(() => ({
 vi.mock('@/lib/admin/guards', () => ({
   requireAdminPageKeyAccess: async () => ({
     userId: 'operator', email: 'operator@example.invalid', roles: [],
-    permissions: ['dashboard.read'], isPlatformAdmin: io.platform,
+    permissions: io.permissions, isPlatformAdmin: io.platform,
     companyId: io.canonicalCompany,
   }),
   isPlatformAdminContext: () => io.platform,
@@ -35,7 +36,7 @@ vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; chil
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({
   rpc: async (name: string, args: unknown) => {
     io.rpcs.push({ name, args })
-    return { data: 3, error: null }
+    return { data: name === 'gridex_case_overview_v1' ? { counts: { arkiv: 7 } } : 3, error: null }
   },
   from: (table: string) => {
     const filters: Array<[string, unknown]> = []
@@ -53,7 +54,22 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
 
 import AdminDashboardPage from '@/app/admin/page'
 
+function dailyRefusals(companyId: string | null) {
+  return {
+    name: 'gridex_case_overview_v1',
+    args: {
+      p_company_id: companyId, p_customer_id: null, p_sources: ['automatiskt_nej'],
+      p_filter: { tab: 'arkiv', part: 'arkiv', type: 'automatiskt_nej', from: '2027-01-02', to: '2027-01-02' },
+      p_extra: [], p_limit: 0, p_offset: 0,
+    },
+  }
+}
+
 beforeEach(() => {
+  // Dagen har redan bytts i Stockholm, men inte i UTC.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2027-01-01T23:30:00Z'))
+  io.permissions = ['dashboard.read']
   io.platform = false
   io.canonicalCompany = 'guard-A'
   io.summaryAvailable = true
@@ -64,6 +80,8 @@ beforeEach(() => {
   io.ediel.mockReset().mockResolvedValue({ failedMessages: 0, ackPendingMessages: 0, ackOverdueMessages: 0 })
   vi.stubGlobal('React', React)
 })
+
+afterEach(() => { vi.useRealTimers() })
 
 it('keeps dashboard summary, technical summary and actor profile in the company authorized by the guard', async () => {
   const html = renderToStaticMarkup(await AdminDashboardPage())
@@ -95,6 +113,17 @@ it('preserves platform-wide summary and fallback counts independently of a selec
   await AdminDashboardPage()
   expect(io.summary).toHaveBeenCalledWith(expect.anything(), null)
   expect(io.queries.every(query => !query.filters.some(([column]) => column === 'company_id'))).toBe(true)
-  expect(io.rpcs).toEqual([{ name: 'gridex_pending_website_application_count', args: { p_company_id: null } }])
+  expect(io.rpcs).toEqual([
+    dailyRefusals(null),
+    { name: 'gridex_pending_website_application_count', args: { p_company_id: null } },
+  ])
   expect(io.actors.mock.calls.map(call => call[1])).toEqual(['legacy-B', 'legacy-B'])
+})
+
+it('shows daily refusals for the authorized company and Stockholm date only', async () => {
+  io.permissions.push('metering.read')
+  const html = renderToStaticMarkup(await AdminDashboardPage())
+  expect(io.rpcs).toEqual([dailyRefusals('guard-A')])
+  expect(html).toContain('Automatiska nej i dag (7)')
+  expect(html).toContain('/admin/arenden?flik=arkiv&amp;typ=automatiskt_nej&amp;fran=2027-01-02&amp;till=2027-01-02')
 })

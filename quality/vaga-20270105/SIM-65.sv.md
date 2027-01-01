@@ -1,6 +1,8 @@
 # SIM-65. Sparade kvartsvärden för ett dygn
 
-Vid omprovet gick skrivtiden för ett dygn från **10152 till 6426 ms** i median. Det är **36,7 %** kortare tid. Den äldre mätningen på 6056 ms gjordes under andra förhållanden. Hälften av den tiden är 3028 ms. En stabil halvering i drift har inte visats.
+De två sista jämförelserna gav tillsammans **53,9 % kortare skrivtid**. Tidsvinsten varierade mellan **44,0 % och 59,7 %** beroende på körning.
+
+Vid det tidigare omprovet gick skrivtiden för ett dygn från **10152 till 6426 ms** i median. Det är **36,7 %** kortare tid. Den äldre mätningen på 6056 ms gjordes under andra förhållanden. Hälften av den tiden är 3028 ms. En stabil halvering i drift har inte visats.
 
 ## Första jämförelsen med 680640, 680641 och 680643
 
@@ -45,6 +47,19 @@ Båda körningarna startade i var sin kopia av samma tomma databas. Vi använde 
 | 21 | 11086 | 6898 | 3066 | 2676 | 21326 | 16576 | 1539 |
 | 22 | 9715 | 5662 | 2206 | 2445 | 17685 | 14249 | 980 |
 | **Median 18–22** | 10152 | 6426 | 2815 | 2584 | 20515 | 14677 | 999 |
+
+## Två jämförelser i olika ordning
+
+Vi körde den nya koden från `70abe2145` och basen `029f533ee` i ordningen ny, bas, bas, ny på samma processorkärna. Samma tomma databasbild och samma prov som ovan, med 288 kontrollerade uppslag i basen och 6 med ändringen per dygn. Samtliga 24 dygn inklusive uppvärmning och 24 omläsningar klarade kontrollerna. Webbbyggen pågick delvis parallellt på den delade datorn.
+
+| Körordning | 18 nov | 19 nov | 20 nov | 21 nov | 22 nov | Median i ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 1. Ny | 6145 | 5531 | 6415 | 5574 | 3547 | 5574 |
+| 2. Bas | 14220 | 9957 | 9506 | 11179 | 8443 | 9957 |
+| 3. Bas | 13954 | 12949 | 11716 | 10812 | 9506 | 11716 |
+| 4. Ny | 4810 | 4390 | 5337 | 4088 | 4716 | 4716 |
+
+Medianen över tio uppmätta dygn per version gick från 10 995,5 till 5 073,5 ms. Räknat på den nya medianen tar en seriell skrivkö för 1 000 kunder cirka 1 h 24 min 34 s och för 10 000 kunder 14 h 05 min 35 s. Båda siffrorna avser skrivsteget.
 
 ## Om alla filer kommer samtidigt
 

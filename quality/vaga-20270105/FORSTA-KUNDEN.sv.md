@@ -2,7 +2,7 @@
 
 **Stanna vid bild 05 om du ser varningen om nätägaren.** Kunden är sparad men bytet är blockerat. Skapa inte kunden igen. Första anmälan behöver dessutom ägarens godkännande före kundens signering.
 
-Detta är ett lokalt prov med Syntetisk Kund i Gridex elhandel, med bas `4e2a5b48436cc16579ebd8037b2b0ffd422416db`. Inga mejl, byten eller fakturor gick till någon mottagare. Alla bilder visar provdata. Bildernas nummer står först i filnamnen.
+Detta är ett lokalt prov med Syntetisk Kund i Gridex elhandel, med bas `029f533eec574becedc6a60521e067d924500087`. Inga mejl, byten eller fakturor gick till någon mottagare. Alla bilder visar provdata. Bildernas nummer står först i filnamnen.
 
 ## Klick och stopp
 

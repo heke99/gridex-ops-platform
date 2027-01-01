@@ -658,6 +658,20 @@ it('visar beslutet en gång i rätt bolag och svenskt kalenderdygn, även med en
   expect((await list(OWNER_A, { ...filter, limit: 0 })).counts.arkiv).toBe(1)
   expect((await list(OWNER_B, { ...filter, company: null })).counts.arkiv).toBe(0)
   expect((await list(OWNER_A, { ...filter, from: '2027-01-01', to: '2027-01-01' })).counts.arkiv).toBe(0)
+  const direct = (user: string) => as(user, async () =>
+    (await db.query('select * from gridex_case_overview.automatic_refusal_v1($1,$2)', [A, ack])).rows)
+  expect(await direct(OWNER_A)).toHaveLength(1)
+  expect(await direct(OWNER_B)).toEqual([])
+  await raw(`insert into public.customer_protected_identities(company_id,customer_id,evidence_reference,evidence_date,registered_by)
+    values ('${A}','${HIDDEN}','U-1','2026-12-01','${SUPER}')`)
+  try {
+    for (const id of [src, ack]) {
+      await raw(`update public.ediel_messages set customer_id='${HIDDEN}' where id='${id}'`)
+      expect(await direct(OWNER_A)).toEqual([])
+      expect((await list(OWNER_A, { ...filter, limit: 0 })).counts.arkiv).toBe(0)
+      await raw(`update public.ediel_messages set customer_id=null where id='${id}'`)
+    }
+  } finally { await raw(`delete from public.customer_protected_identities where customer_id='${HIDDEN}'`) }
   await raw(`update public.ediel_messages set status='draft', raw_payload='ERC+40::260''FTX+AAO++103::260''' where id='${ack}';
     delete from public.ediel_message_events where ediel_message_id='${src}';
     update public.ediel_outbox set status='prepared' where ediel_message_id='${ack}'`)

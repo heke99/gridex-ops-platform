@@ -77,26 +77,30 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO pg_catalog AS $$
   SELECT CASE
     WHEN m.message_code='Z04' AND EXISTS (
       SELECT FROM public.ediel_message_events e WHERE e.ediel_message_id=m.id AND e.company_id=m.company_id
-        AND e.payload->>'erc'='40' AND e.payload->>'ftx'='105' AND e.payload->'createdAckMessageIds' ? a.id::text
+        AND e.event_type='validated' AND nullif(e.payload->>'erc','') IS NOT NULL AND e.payload->>'ftx'='105' AND e.payload->'createdAckMessageIds' ? a.id::text
     ) THEN 'Anläggningen är okänd för bolaget'
     WHEN starts_with(a.source_operation_id,'ediel_duplicate103:')
-      OR (strpos(a.raw_payload,'ERC+40::260')>0 AND strpos(a.raw_payload,'FTX+AAO++103::260')>0) THEN 'Meddelandet har redan tagits emot'
-    WHEN strpos(a.raw_payload,'ERC+40::260')>0 AND strpos(a.raw_payload,'FTX+AAO++105::260')>0 THEN 'Anläggningen är okänd för bolaget'
-    WHEN strpos(a.raw_payload,'FTX+AAO++224::260')>0 THEN 'Det nya mätarnumret saknas eller är felaktigt'
-    WHEN strpos(a.raw_payload,'FTX+AAO++226::260')>0 THEN 'Ärendereferensen saknas eller stämmer inte'
-    WHEN strpos(a.raw_payload,'FTX+AAO++227::260')>0 THEN 'Kundens id-nummer saknas eller är felaktigt'
-    WHEN strpos(a.raw_payload,'FTX+AAO++233::260')>0 THEN 'Anläggningens id saknas eller är felaktigt'
-    WHEN strpos(a.raw_payload,'ERC+41::260')>0 THEN 'En obligatorisk uppgift saknas i meddelandet'
-    WHEN strpos(a.raw_payload,'ERC+42::260')>0 THEN 'En uppgift i meddelandet är felaktig'
+      OR field.code='103' THEN 'Meddelandet har redan tagits emot'
+    WHEN field.code='105' THEN 'Anläggningen är okänd för bolaget'
+    WHEN field.code='224' THEN 'Det nya mätarnumret saknas eller är felaktigt'
+    WHEN field.code='226' THEN 'Ärendereferensen saknas eller stämmer inte'
+    WHEN field.code='227' THEN 'Kundens id-nummer saknas eller är felaktigt'
+    WHEN field.code='233' THEN 'Anläggningens id saknas eller är felaktigt'
     ELSE 'Uppgifterna i nätägarens meddelande kunde inte godtas' END,
     coalesce(m.grid_owner_id,m.resolved_grid_owner_id,a.grid_owner_id),q.status='sent'
   FROM public.ediel_messages a JOIN public.ediel_messages m ON m.company_id=a.company_id
     AND m.id=a.related_message_id AND m.environment=a.environment
+  -- Visa det utpekade fältet i det befintliga svaret. Gör ingen ny prövning av felkoden.
+  CROSS JOIN LATERAL (
+    SELECT substring(a.raw_payload FROM '(?:^|''[[:space:]]*)FTX[+]AAO[+][+]([0-9]{3})::260(?:[+]|''|$)') AS code
+  ) field
   CROSS JOIN LATERAL (
     SELECT b.status FROM public.ediel_outbox b WHERE b.company_id=a.company_id AND b.ediel_message_id=a.id
       AND b.environment=a.environment ORDER BY b.created_at DESC,b.generation DESC LIMIT 1
   ) q
   WHERE a.id=p_ack AND a.company_id=p_company AND public.gridex_can_read_company(p_company)
+    AND NOT EXISTS (SELECT FROM gridex_protected_customers.hidden_messages_from_caller_v1(true) h(id)
+      WHERE h.id IN (m.id,a.id))
     AND public.gridex_is_current_session_allowed() AND a.direction='outbound' AND a.message_family='APERAK'
     AND a.ack_outcome='negative' AND a.environment='production' AND m.direction='inbound' AND m.message_family='PRODAT'
     AND a.status NOT IN ('cancelled','failed') AND q.status IN ('prepared','queued','sending','sent')
