@@ -333,7 +333,7 @@ it('visar avtalet i valt bolag även med en inaktiv profil och stoppar andra lä
   const { renderToStaticMarkup } = await import('react-dom/server')
   const { default: Routes } = await import('@/app/admin/ediel/routes/legacy/page')
   const html = renderToStaticMarkup(await Routes())
-  const choices = Array.from(html.matchAll(/<select[^>]*name="grid_owner_id"[^>]*>(.*?)<\/select>/gs), match => match[1])
+  const choices = Array.from(html.matchAll(/<select[^>]*name="grid_owner_id"[^>]*>([\s\S]*?)<\/select>/g), match => match[1])
   expect(choices).toHaveLength(1)
   expect(choices.every(list => list.includes('Äldre nätbolag') && list.includes('Aktivt nätbolag'))).toBe(true)
   expect(html).not.toContain('Annat avslutat nätbolag')

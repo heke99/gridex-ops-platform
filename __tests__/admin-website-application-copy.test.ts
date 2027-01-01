@@ -287,6 +287,6 @@ it.each([false, true])('behåller vald nätägare även när ansökan har en äl
     const fields = html.match(/<input\b[^>]*name="grid_owner_id"[^>]*>/g) ?? []
     expect(fields).toHaveLength(1)
     expect(fields[0]).toContain('value="' + expected + '"')
-    expect(fields[0].includes('type="hidden"')).toBe(!platform)
+    expect(fields[0]?.includes('type="hidden"')).toBe(!platform)
   }
 })
