@@ -86,6 +86,8 @@ type Props = {
   electricitySuppliers: SupplierOption[];
   priceAreas: PriceAreaOption[];
   contractOffers: ContractOfferOption[];
+  /** Den första anmälan är mottagen. undefined när den inloggade inte får läsa beslutet. */
+  firstSwitchDone?: boolean;
 };
 
 function inputClassName(
@@ -115,11 +117,13 @@ function ContractSigningMethodFields({
   offerTypes,
   customerEmail,
   canUploadSigned,
+  firstSwitchDone,
 }: {
   state: IntakeActionState;
   offerTypes: Record<string, string>;
   customerEmail: string;
   canUploadSigned: boolean;
+  firstSwitchDone?: boolean;
 }) {
   const [method, setMethod] = useState<string>(
     parseContractSigningMethod(state.values.contractSigningMethod) ?? "",
@@ -167,6 +171,13 @@ function ContractSigningMethodFields({
             Fyll i kundens e-post under 1. Kund – signeringslänken skickas dit när kunden skapas. Läggs avtalet på en befintlig kund används kundens sparade e-post.
           </p>
         )
+      ) : null}
+      {method === "send_for_signing" && firstSwitchDone !== true ? (
+        <p role="status" className="rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+          {firstSwitchDone === false ? "Bolagets första anmälan om leverantörsbyte är inte klar än." : "Är det här bolagets första kund?"}{" "}
+          Avtalet och signeringslänken skickas direkt när du skapar kunden. Ägaren ska godkänna den första anmälan innan kunden signerar.
+          Välj då &quot;{CONTRACT_SIGNING_METHOD_LABELS.draft}&quot; i stället.
+        </p>
       ) : null}
       {method === "uploaded_signed" ? (
         <div className="grid min-w-0 grid-cols-1 gap-3 rounded-2xl border border-slate-200 p-3 md:grid-cols-2">
@@ -546,6 +557,7 @@ export default function CustomerIntakeForm({
   priceAreas,
   contractOffers,
   nextStepAccess = noNextStepAccess,
+  firstSwitchDone,
 }: Props) {
   const [state, formAction, isPending] = useActionState(
     createCustomerAction,
@@ -1180,6 +1192,7 @@ export default function CustomerIntakeForm({
                 state={state}
                 customerEmail={customerEmail}
                 canUploadSigned={nextStepAccess.canUploadSignedContract === true}
+                firstSwitchDone={firstSwitchDone}
                 offerTypes={Object.fromEntries(contractOffers.map((offer) => [offer.id, offer.consent_contract_type ?? offer.contract_type]))}
               />
             </>

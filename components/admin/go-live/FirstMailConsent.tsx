@@ -1,4 +1,5 @@
 import { approveFirstMailAction } from '@/app/admin/platform/go-live/first-mail-actions'
+import Link from 'next/link'
 import PendingButton from '@/components/admin/PendingButton'
 import type { FirstMailState, FirstMailView } from '@/lib/email/firstMailApproval'
 import { formatAdminDateTime } from '@/lib/ui/format'
@@ -11,7 +12,7 @@ const states: Record<FirstMailState, string> = {
 }
 
 /** Bolagets första mejl av varje slag. Bara den utsedda ägaren får se innehållet och godkänna. */
-export function FirstMailConsent({ companyId, view }: { companyId: string; view: FirstMailView | null }) {
+export function FirstMailConsent({ companyId, view, mailStopHref }: { companyId: string; view: FirstMailView | null; mailStopHref?: string }) {
   // Spärren prövas före ägarens godkännande. Därför kan kön fortfarande vara tom.
   const empty = view && !view.waiting && !view.decisions.length
   if (empty && (!view.isOwner || view.globallyFrozen === false)) return null
@@ -21,7 +22,7 @@ export function FirstMailConsent({ companyId, view }: { companyId: string; view:
     {!view ? <p role="alert">Det gick inte att läsa vilka mejl som väntar. Läs in sidan igen.</p> : <>
       {view.globallyFrozen === true ? <p role="alert" className="rounded-xl bg-amber-50 p-3 text-amber-950">
         Utskick av mejl är stoppade för hela plattformen. Det gäller både kunder och nätägare, även om mejlet redan är godkänt.
-        Kontakta en superadmin för att öppna utskicken. Bolagets utsedda godkännare måste fortfarande godkänna det första mejlet av varje slag.
+        {mailStopHref ? <><Link prefetch={false} href={mailStopHref} className="font-semibold underline">Öppna för mejl</Link> i plattformsvyn.</> : 'Kontakta en superadmin för att öppna utskicken.'} Bolagets utsedda godkännare måste fortfarande godkänna det första mejlet av varje slag.
       </p> : view.globallyFrozen === false ? null : <p role="alert">Det gick inte att kontrollera om utskick av mejl är stoppade. Läs in sidan igen.</p>}
       {view.waiting && !view.isOwner ? <p>{view.waiting === 1 ? 'Ett mejl har' : `${view.waiting} mejl har`} inte skickats, eftersom bolagets första mejl av varje slag måste godkännas.{' '}
         {view.ownerName ? `${view.ownerName} kan godkänna.` : 'Bolaget har ingen utsedd ägare som kan godkänna. Kontakta support.'}</p> : null}
