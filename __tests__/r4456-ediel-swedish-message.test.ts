@@ -6,7 +6,7 @@ import Detail from '@/app/admin/ediel/messages/[id]/page'
 
 const data = vi.hoisted(() => ({
   error: '', outgoing: false, platform: true, predicates: [] as string[][],
-  row: Object.freeze({ id: 'm', company_id: 'a', environment: 'test', message_family: 'UTILTS', message_code: 'S02',
+  row: Object.freeze({ id: 'm', company_id: 'a', environment: 'test', message_family: 'UTILTS' as string, message_code: 'S02' as string,
     direction: 'inbound', status: 'acknowledged', created_at: '2026-09-10T00:00:00Z',
     validation_report: { tenantResolution: { status: 'tenant_unresolved', reasons: ['unknown_reason'] } },
     raw_payload: 'technical_blob',
@@ -114,4 +114,16 @@ it.each([
     expect(html).toContain(summary)
     if (error.includes('_')) expect(html).not.toContain(error)
   } finally { data.outgoing = false; data.error = '' }
+})
+
+it('visar samma familj och meddelandekod bara en gång i listan och meddelandet', async () => {
+  const prior = data.row
+  try {
+    data.row = Object.freeze({ ...prior, message_family: 'APERAK', message_code: 'APERAK' })
+    for (const page of [await Messages({ searchParams: Promise.resolve({}) }), await Detail({ params: Promise.resolve({ id: 'm' }) })]) {
+      const html = renderToStaticMarkup(page)
+      expect(html).toContain('APERAK')
+      expect(html).not.toMatch(/APERAK\s+APERAK/)
+    }
+  } finally { data.row = prior }
 })

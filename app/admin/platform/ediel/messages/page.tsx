@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
 import { DiagnosticDetails, operatorNotice } from '@/components/admin/ediel/OperatorFeedback'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
@@ -224,7 +225,7 @@ export default async function PlatformEdielMessagesPage({ searchParams }: { sear
                       <Link href={`/admin/ediel/messages/${message.id}`} className="font-bold text-slate-950 hover:text-emerald-700">
                         {message.direction === 'inbound' ? 'Inkommande' : message.direction === 'outbound' ? 'Utgående' : 'Okänd riktning'} · {familyName(message.message_family)}
                       </Link>
-                      <div className="mt-1 text-xs text-slate-500">{message.environment === 'production' ? 'Drift' : message.environment === 'test' ? 'Test' : 'Okänd miljö'}<DiagnosticDetails allowed={admin.isPlatformAdmin && admin.roles.some(isPlatformSuperAdminRole)}>{message.message_family} {message.message_code} · {message.message_version ?? 'utan version'}</DiagnosticDetails></div>
+                      <div className="mt-1 text-xs text-slate-500">{message.environment === 'production' ? 'Drift' : message.environment === 'test' ? 'Test' : 'Okänd miljö'}<DiagnosticDetails allowed={admin.isPlatformAdmin && admin.roles.some(isPlatformSuperAdminRole)}>{edielMessageTypeLabel(message.message_family, message.message_code)} · {message.message_version ?? 'utan version'}</DiagnosticDetails></div>
                     </td>
                     <td className="px-4 py-4"><Pill value={message.status} /></td>
                     <td className="px-4 py-4 text-xs leading-6 text-slate-700">

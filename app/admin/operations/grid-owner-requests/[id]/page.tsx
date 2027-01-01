@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { OperationFailure } from '@/components/admin/OperationFailure'
 import { meterRequestPeriodMonth } from '@/lib/billing/meterRequestBillingPeriod'
@@ -246,7 +247,7 @@ function buildTimeline(params: {
  occurredAt: edielOccurredAt(message),
  source: 'ediel_message',
  title: 'Ediel-meddelande',
- description: `${message.direction} · ${message.message_family} ${message.message_code} · ${message.status}`,
+ description: `${message.direction} · ${edielMessageTypeLabel(message.message_family, message.message_code)} · ${message.status}`,
  status: message.status,
  href: `/admin/ediel/messages/${message.id}`,
  })
@@ -842,7 +843,7 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
  </span>
  </div>
  <div className="mt-3 text-sm font-semibold text-slate-900 ">
- {message.message_family} {message.message_code}
+ {edielMessageTypeLabel(message.message_family, message.message_code)}
  </div>
  <div className="mt-1 text-sm text-slate-700 ">
  Ref: {message.external_reference ?? '—'} · Version {message.message_version ?? '—'}
