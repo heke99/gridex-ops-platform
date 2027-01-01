@@ -37,8 +37,8 @@ async function prepareRegistration() {
   await db.exec(mapping[0])
   await db.exec(readFileSync('scripts/sql/staff-native-role-catalog-fixture.sql', 'utf8'))
   // Bara den utomstående registreraren får skapa bolaget. Lokala inloggningar ersätter Supabase Auth.
-  await db.exec(`insert into auth.users(id,email) values
-    ('${registrar}','registrering@example.invalid'),('${employee}','bolag@example.invalid');
+  await db.exec(`insert into auth.users(id,email,email_confirmed_at) values
+    ('${registrar}','registrering@example.invalid',now()),('${employee}','bolag@example.invalid',now());
     insert into public.user_profiles(id,email,full_name,user_status) values
     ('${registrar}','registrering@example.invalid','Registrering','active'),('${employee}','bolag@example.invalid','Handlare','active');
     insert into public.admin_users(user_id,role,is_active) values ('${registrar}','super_admin',true);`)
@@ -73,7 +73,21 @@ it('följer första kundens kedja från ett nytt bolag utan tillagda rättighete
     expect(profile).toContain('contracts.write')
     expect(profile).not.toContain('contracts.create')
     expect(hasDelegatableContractRole([role])).toBe(false)
-    await db.exec('reset role')
+    // Den bekräftade användarens verkliga kontext, samma uppslag som i admin/guards.
+    await db.exec(`reset role; set role authenticated; set request.jwt.claims = '{"role":"authenticated","sub":"${employee}"}'`)
+    const context = (await db.query<{ ctx: { permissions: string[] } }>(
+      'select public.canonical_authenticated_tenant_context($1) as ctx', [companyId])).rows[0].ctx
+    expect(context).toMatchObject({
+      authorized: true, is_platform_admin: false, user_id: employee, selected_company_id: companyId,
+      roles: [role], permissions: [],
+    })
+    expect(hasPermissionRequirement(context.permissions, { allOf: ['customers.write'] })).toBe(false)
+    expect(hasPermissionRequirement(context.permissions, { allOf: ['contracts.write'] })).toBe(false)
+    await db.exec(`reset role; set request.jwt.claims = '{"role":"service_role"}'`)
+    for (const table of ['permissions', 'role_permissions', 'customer_contracts']) {
+      expect((await db.query(`select 1 from public.${table} limit 1`)).rows, table).toEqual([])
+    }
+    // Här slutar användarens kedja. Nedan provas tjänsterna fristående i samma tomma bolag.
     // Samma läsning som Kundregister → Ny kund. Ingen publicerad produkt får antas finnas.
     expect(await listContractOffers({ companyId, activeOnly: true })).toEqual([])
     await db.exec('set role service_role')
@@ -82,7 +96,7 @@ it('följer första kundens kedja från ett nytt bolag utan tillagda rättighete
       $1,null,null,null,null,'{}'::jsonb,'{}'::jsonb,$2)`, [companyId, employee]))
       .rejects.toMatchObject({ code: '42501', message: 'contract_permission_denied:contracts.create' })
     await db.exec('reset role')
-    // Separat väg i kundintaget. Uppgifterna kommer från den verkliga standardprofilen.
+    // Profilen beskriver avsedda rättigheter. Den används inte för att bevilja användaren åtkomst.
     expect(hasPermissionRequirement(profile, { allOf: ['customers.write', 'contracts.write'] })).toBe(true)
     const form = new FormData()
     for (const [field, value] of Object.entries({
