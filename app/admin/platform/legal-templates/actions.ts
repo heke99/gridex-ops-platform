@@ -242,7 +242,7 @@ export async function copyPublishedTemplatesToTenantsAction(formData: FormData) 
       actor_user_id: admin.userId,
       action: 'CANONICAL_LEGAL_TEMPLATES_VALIDATED_FOR_TENANTS',
       entity_type: 'legal_template_versions',
-      entity_id: null,
+      entity_id: 'system',
       new_values: {
         company_count: companyIds.length,
         results,

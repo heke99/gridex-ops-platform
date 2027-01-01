@@ -8,6 +8,7 @@ export const CONTRACT_PRICE_AREA_REQUIRED_MESSAGE = 'Elområde saknas. Välj en 
 export const FIXED_PRICE_POSITIVE_MESSAGE = 'Det fasta priset måste vara större än 0 öre/kWh.'
 export const SHARES_MISSING_MESSAGE = 'Ett eget portfölj- eller mixavtal kan inte skickas för underskrift, eftersom portföljens andelar saknas. Välj ett avtal från prislistan eller en annan avtalstyp.'
 export const OWN_FEE_LINES_MESSAGE = 'Ett avtal med handskrivet pris kan inte skickas för underskrift med egna tillägg. Ta bort tilläggen eller välj ett avtal från prislistan där de ingår.'
+export const OWN_FEE_LINES_DRAFT_MESSAGE = 'Avtalet har egna tillägg och kan inte skickas för underskrift. Det går inte att rätta i det här avtalet. Skapa ett nytt avtal utan tilläggen, eller välj ett avtal från prislistan där de ingår.'
 
 const SPOT_TYPES = new Set(['spot', 'variable_monthly', 'variable_hourly', 'variable_quarterly'])
 
@@ -66,18 +67,19 @@ export function manualPriceComponents(fees: ManualFees): Array<Record<string, un
 }
 
 /**
- * Egna tillägg är fri text utan säker enhet. Med sådana lämnas underlaget tomt, så att avtalet inte kan skickas utan tilläggen.
+ * Egna tillägg är fri text utan säker enhet. Med sådana, eller utan prisrad, lämnas underlaget tomt, så att avtalet inte kan skickas utan dem.
  */
 export function manualPricingBasis(input: ManualFees & { contractType: string | null | undefined; mixedInterval?: MixedInterval | null; fixedPriceOrePerKwh?: number | null; priceArea: unknown; optionalFeeLines?: unknown[] | null }) {
   const resolution = contractIntervalResolution(input.contractType, input.mixedInterval)
   const components = manualBaseComponents({ ...input, priceAreas: [input.priceArea] })
   const { contractType } = input
-  if (input.optionalFeeLines?.length) return contractType === 'mixed' && resolution ? { interval_resolution: resolution } : {}
-  const model = contractType && SPOT_TYPES.has(contractType) ? 'spot' : contractType
+  // Utan prisrad får underlaget inte se färdigt ut. Då nekas avtalet tills elområdet finns. Mixavtalets val behålls.
+  if (!contractType || !components.length || input.optionalFeeLines?.length) return contractType === 'mixed' && resolution ? { interval_resolution: resolution } : {}
   return {
-    ...(model ? { pricing_model: model } : {}),
+    pricing_model: SPOT_TYPES.has(contractType) ? 'spot' : contractType,
     ...(resolution ? { interval_resolution: resolution } : {}),
-    ...(components.length ? { base_components: components, price_components: manualPriceComponents(input) } : {}),
+    base_components: components,
+    price_components: manualPriceComponents(input),
   }
 }
 

@@ -1,6 +1,7 @@
 // The first immutable price snapshot an admin customer intake writes for its contract (extracted unchanged from
 // app/admin/customers/actions.part-2.ts), plus OPS-1811B-16: the explicit invoice delivery method for a consolidated choice.
 import type { MixedInterval } from '@/lib/customer-contracts/mixedInterval'
+import { manualPricingBasis } from '@/lib/customer-contracts/manualPricingBasis'
 import { mixedPriceInterval } from '@/lib/customer-legal/obligations'
 import { chosenFeeLines } from '@/lib/customer-contracts/pricingValidation'
 import { SWEDISH_STANDARD_VAT_RATE } from '@/lib/pricing/vat'
@@ -16,6 +17,8 @@ export type IntakePriceSnapshotParams = {
   optionalFeeLines: unknown[] | null
   /** Kundspecifikt mixavtal: hur den rörliga delen räknas. */
   mixedIntervalResolution?: MixedInterval | null
+  /** Kundens elområde. Ett handskrivet pris gäller där. */
+  priceAreaCode?: string | null
   contractStartDate?: string | null; confirmedStartDate?: string | null; expectedStartDate?: string | null
 }
 export type IntakePriceSnapshotOffer = {
@@ -48,6 +51,8 @@ export function buildIntakePriceSnapshot(params: IntakePriceSnapshotParams, offe
     snapshot_json: {
       ...delivery,
       ...(mixedInterval ? { interval_resolution: mixedInterval } : {}),
+      // Utan avtalsmall måste prisbilden själv säga hur priset räknas och var det gäller. Annars kan avtalet inte skickas för underskrift.
+      ...(offer ? {} : manualPricingBasis({ ...params, contractType, mixedInterval, priceArea: params.priceAreaCode })),
       offerId: offer?.id ?? null,
       priceVersion: offer?.price_version ?? 'v1',
       termsVersion: offer?.terms_version ?? 'v1',

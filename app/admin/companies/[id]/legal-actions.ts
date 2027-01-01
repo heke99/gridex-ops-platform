@@ -203,7 +203,7 @@ export async function seedDefaultLegalPackageAction(formData: FormData) {
       companyId,
       actorUserId: admin.userId,
       action: 'CANONICAL_LEGAL_TEMPLATES_VALIDATED_FOR_TENANT',
-      entityId: null,
+      entityId: companyId,
       metadata: result,
     })
 

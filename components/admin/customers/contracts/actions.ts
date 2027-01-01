@@ -1,5 +1,7 @@
 'use server'
 
+import { contractPriceArea } from '@/lib/customer-contracts/contractPriceArea'
+import { CONTRACT_PRICE_AREA_REQUIRED_MESSAGE, manualPricingBasis, manualPricingGaps } from '@/lib/customer-contracts/manualPricingBasis'
 import { parseMixedInterval, MIXED_INTERVAL_FIELD, MIXED_INTERVAL_REQUIRED_MESSAGE, type MixedInterval } from '@/lib/customer-contracts/mixedInterval'
 import { catalogPricesOverridden, firstContractPricingError, validateContractPricing } from '@/lib/customer-contracts/pricingValidation'
 import { revalidatePath } from 'next/cache'
@@ -137,11 +139,11 @@ function buildPriceSnapshot(input: {
   adminFeeSek?: number | null
   breakFeeSek?: number | null
   vatRate?: number | null
-  intervalResolution?: string | null
+  /** Bara avtal med handskrivet pris. Avtal från prislistan får uppgifterna från avtalsmallen. */
+  basis?: ReturnType<typeof manualPricingBasis>
 }) {
   return {
-    // Bara mixavtal behöver uppgiften. Övriga avtalstyper säger själva hur priset räknas.
-    ...(input.intervalResolution ? { interval_resolution: input.intervalResolution } : {}),
+    ...input.basis,
     fixedPriceOrePerKwh: input.fixedPriceOrePerKwh ?? null,
     spotMarkupOrePerKwh: input.spotMarkupOrePerKwh ?? null,
     variableFeeOrePerKwh: input.variableFeeOrePerKwh ?? null,
@@ -864,7 +866,7 @@ export async function createContractFromOfferAction(formData: FormData) {
           price_components_snapshot: selectedPriceComponents,
         }
       : buildPriceSnapshot({
-          intervalResolution: offerInterval,
+          basis: offerInterval ? { interval_resolution: offerInterval } : {},
           fixedPriceOrePerKwh: offer.fixed_price_ore_per_kwh,
           spotMarkupOrePerKwh: offer.spot_markup_ore_per_kwh,
           variableFeeOrePerKwh: offer.variable_fee_ore_per_kwh,
@@ -1124,6 +1126,11 @@ export async function createContractAction(formData: FormData) {
     endsAt,
   }))
   if (manualPricingError) throw new Error(manualPricingError)
+  const priceArea = await contractPriceArea({ companyId, siteId, meteringPointId })
+  const gaps = manualPricingGaps({ contractType, fixedPriceOrePerKwh, priceArea, sendForSigning: signingChoice.sendSigningLink })
+  if (gaps.contractType) return { status: 'invalid' as const, message: gaps.contractType, field: 'contract_type' }
+  if (gaps.fixedPrice) return { status: 'invalid' as const, message: gaps.fixedPrice, field: 'fixed_price_ore_per_kwh' }
+  if (gaps.priceArea) return { status: 'invalid' as const, message: CONTRACT_PRICE_AREA_REQUIRED_MESSAGE, field: 'site_id' }
 
   const contract = await createCustomerContract({
     companyId,
@@ -1148,7 +1155,8 @@ export async function createContractAction(formData: FormData) {
     breakFeeSek,
     vatRate,
     priceSnapshot: buildPriceSnapshot({
-      intervalResolution: mixedInterval,
+      basis: manualPricingBasis({ contractType, mixedInterval, fixedPriceOrePerKwh, priceArea,
+        monthlyFeeSek, invoiceFeeSek, spotMarkupOrePerKwh, variableFeeOrePerKwh, greenFeeMode, greenFeeValue, startFeeSek, adminFeeSek, breakFeeSek }),
       fixedPriceOrePerKwh,
       spotMarkupOrePerKwh,
       variableFeeOrePerKwh,
@@ -1495,6 +1503,19 @@ export async function updateContractAction(formData: FormData) {
   const mixedInterval = mixedIntervalResolution(formData, before.price_snapshot)
   // Ett förslag som avbryts behöver inte kompletteras först.
   if (mixedInterval === 'missing' && !['cancelled', 'expired', 'terminated'].includes(nextStatus)) throw new Error(MIXED_INTERVAL_REQUIRED_MESSAGE)
+  const savedMixedInterval = mixedInterval === 'missing' ? null : mixedInterval
+  let basis: ReturnType<typeof manualPricingBasis> = savedMixedInterval ? { interval_resolution: savedMixedInterval } : {}
+  if (!before.contract_offer_id) {
+    const contractType = parseContractType(formData.get('contract_type'))
+    const priceArea = await contractPriceArea({ companyId, siteId, meteringPointId })
+    const gaps = manualPricingGaps({ contractType, fixedPriceOrePerKwh, priceArea, sendForSigning: false })
+    if (!['cancelled', 'expired', 'terminated'].includes(nextStatus)) {
+      if (gaps.fixedPrice) throw new Error(gaps.fixedPrice)
+      if (gaps.priceArea) throw new Error(CONTRACT_PRICE_AREA_REQUIRED_MESSAGE)
+    }
+    basis = manualPricingBasis({ contractType, mixedInterval: savedMixedInterval, fixedPriceOrePerKwh, priceArea, optionalFeeLines: before.optional_fee_lines,
+      monthlyFeeSek, invoiceFeeSek, spotMarkupOrePerKwh, variableFeeOrePerKwh, greenFeeMode, greenFeeValue, startFeeSek, adminFeeSek, breakFeeSek })
+  }
   const endedBy = nextStatus === 'terminated' && before.status !== 'terminated'
     ? await requireContractEndedBy(formData, { companyId, customerContractId: contractId })
     : null
@@ -1525,7 +1546,7 @@ export async function updateContractAction(formData: FormData) {
       priceSnapshot: {
         ...manualProductionConfiguration(before),
         ...buildPriceSnapshot({
-          intervalResolution: mixedInterval === 'missing' ? null : mixedInterval,
+          basis,
           fixedPriceOrePerKwh,
           spotMarkupOrePerKwh,
           variableFeeOrePerKwh,

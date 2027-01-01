@@ -11,6 +11,8 @@ import { getNewBusinessWait } from "./waitingNewBusiness";
 import { consentContractType, ensureDynamicPriceConsentForSigning } from "@/lib/customer-legal/dynamicPriceConsent";
 import { dynamicPriceContractType } from "@/lib/customer-legal/obligations";
 import { contractStartDateForEmail } from "@/lib/email/contractStartDate";
+import { bindAssociationDraft, completeOwnDraftBasis, draftCanBeRepaired } from '@/lib/customer-contracts/ownDraftBasis';
+import { signingRefusalMessage } from '@/lib/customer-contracts/signingRefusal';
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery';
 import { tenantDb } from '@/lib/supabase/tenantDb';
 import "server-only";
@@ -350,11 +352,14 @@ export async function sendOnlineContractSignatureRequest(input: {
 }) {
   await requireContractRecordsAvailable({ companyId: input.companyId, contractId: input.contractId });
   const contact = await requireSignatureContact(input);
-  await requireOnlineSigningPossible(input);
+  // Ett avtal med handskrivet pris får sin villkorsversion först när databasen gör det klart, i samma steg som utskicket köas.
+  const versionComesLater = await completeOwnDraftBasis(input);
+  if (versionComesLater) await bindAssociationDraft(input);
+  else await requireOnlineSigningPossible(input);
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
     name: 'gridex_queue_customer_contract_signature_command_v1',
     args: Record<string, unknown>,
-  ) => PromiseLike<{ data: unknown; error: { message?: string } | null }>;
+  ) => PromiseLike<{ data: unknown; error: { message?: string; details?: string | null; hint?: string | null } | null }>;
   const args = {
     p_company_id: input.companyId,
     p_customer_id: input.customerId,
@@ -373,6 +378,7 @@ export async function sendOnlineContractSignatureRequest(input: {
     }
     if (isProductionOffersClosed(error)) throw new Error(PRODUCTION_OFFERS_CLOSED_MESSAGE);
     if (isInvoiceFeeRefusal(error)) throw new Error(INVOICE_FEE_REFUSED_MESSAGE);
+    if (signingRefusalMessage(error)) throw new Error(signingRefusalMessage(error, await draftCanBeRepaired(input))!);
     if (error) throw new Error('Signeringslänkens läge kunde inte bekräftas. Kontrollera befintliga länkar och utskick innan du skapar en ny länk.');
     return data;
   }
@@ -457,6 +463,8 @@ export async function sendOnlineContractSignatureRequest(input: {
     request.channel !== args.p_channel || typeof receipt.replayed !== 'boolean') {
     throw new Error('signature_command_receipt_invalid');
   }
+  // Databasen nekar hela steget om versionen saknas. Samma kontroll som för andra avtal görs ändå före den direkta sändningen.
+  if (versionComesLater) await requireOnlineSigningPossible(input);
   let deliveryStatus = requiredString(receipt.delivery_status, 'signature_command_delivery_missing');
   if (!receipt.replayed && deliveryStatus === 'queued') {
     try {

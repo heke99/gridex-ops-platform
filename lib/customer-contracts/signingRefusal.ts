@@ -1,13 +1,17 @@
 // Databasens skäl till att ett avtal inte kan göras klart för underskrift, på svenska för leverantörens personal.
 const REPAIR = 'Öppna avtalet, kontrollera uppgifterna och spara. Skicka sedan igen.'
+const SAVE_AFTER_AREA = 'Öppna sedan avtalet, spara det och skicka igen.'
+const NEW_CONTRACT = 'Det går inte att rätta i det här avtalet. Skapa ett nytt avtal.'
+export const PRICE_AREA_MISSING_MESSAGE = `Elområde saknas. Ange elområde på kundens anläggning eller mätpunkt. ${SAVE_AFTER_AREA}`
+export const PRICE_ROW_MISSING_MESSAGE = `Avtalet saknar ett giltigt pris. ${REPAIR}`
 const COMPANY = 'Kontakta plattformens support.'
 const BLOCKERS: Readonly<Record<string, string>> = {
   resolution_missing: `Avtalet saknar uppgift om priset räknas per månad, timme eller kvart. ${REPAIR}`,
   resolution_mismatch: `Uppgiften om hur priset räknas stämmer inte med avtalstypen. ${REPAIR}`,
   fixed_price_area_missing: `Det fasta priset saknas för kundens elområde. ${REPAIR}`,
   fixed_price_missing: `Avtalet saknar ett fast pris. ${REPAIR}`,
-  price_areas_missing: 'Elområde saknas. Ange elområde på kundens anläggning eller mätpunkt och skicka sedan igen.',
-  price_area_invalid: 'Elområdet är ogiltigt. Ange SE1–SE4 på kundens anläggning eller mätpunkt och skicka sedan igen.',
+  price_areas_missing: PRICE_AREA_MISSING_MESSAGE,
+  price_area_invalid: `Elområdet är ogiltigt. Ange SE1–SE4 på kundens anläggning eller mätpunkt. ${SAVE_AFTER_AREA}`,
   invoice_fee_missing: `Ange fakturaavgiften i avtalet, även när den är 0. ${REPAIR}`,
   invoice_fee_invalid: `Fakturaavgiften får inte vara negativ. ${REPAIR}`,
   vat_rate_invalid: `Momssatsen i avtalet är ogiltig. ${REPAIR}`,
@@ -39,8 +43,19 @@ function blockerCodes(hint: unknown): string[] {
   } catch { return [] }
 }
 
-/** Null när databasen inte har gett ett säkert nej: då är läget okänt och länkarna måste kontrolleras. */
-export function signingRefusalMessage(error: { message?: string; details?: string | null; hint?: string | null } | null): string | null {
+/**
+ * Null när databasen inte har gett ett säkert nej: då är läget okänt och länkarna måste kontrolleras.
+ * canRepair är falskt för ett avtal som inte blir rätt av att sparas igen. Då är rådet ett nytt avtal.
+ */
+export function signingRefusalMessage(error: RefusalError, canRepair = true): string | null {
+  const text = refusalText(error)
+  if (canRepair || !text) return text
+  const reasons = text.replaceAll(` ${REPAIR}`, '').replaceAll(` ${SAVE_AFTER_AREA}`, '')
+  return reasons === text ? text : `${reasons} ${NEW_CONTRACT}`
+}
+type RefusalError = { message?: string; details?: string | null; hint?: string | null } | null
+
+function refusalText(error: RefusalError): string | null {
   const message = error?.message ?? ''
   if (MESSAGES[message]) return MESSAGES[message]
   if (/^legal_requirement_rule_missing:/.test(message)) return LEGAL
