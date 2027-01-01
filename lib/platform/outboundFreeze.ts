@@ -33,4 +33,14 @@ export async function assertOutboundAllowed(input: { companyId: string; channel:
   if (frozen) {
     throw new OutboundFrozenError(input.channel, String(data.outbound_freeze_reason ?? (inactive ? 'Tenant är inte aktiv.' : '')).trim() || null)
   }
+  // Read at dispatch time. Lifting the shared pause never overrides the company gates above.
+  const gate = supabaseService as unknown as {
+    rpc(name: string): PromiseLike<{ data: boolean | null; error: unknown }>
+  }
+  const pause = await gate.rpc('gridex_outbound_paused_v1')
+  if (pause.error || pause.data !== false) {
+    throw new OutboundFrozenError(input.channel, pause.data === true
+      ? 'Alla bolags utskick är tillfälligt stoppade.'
+      : 'Det gick inte att kontrollera det gemensamma stoppet.')
+  }
 }
