@@ -55,6 +55,7 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
   '/admin/billing/full-credit-reviews': allOf('billing_adjustment.full_credit_decide'),
   '/admin/billing/import': key('billing.import'),
   '/admin/billing/integrations': key('billing.workspace'),
+  '/admin/billing/integrations/capway': key('billing.workspace'),
   '/admin/billing/invoices/[id]': allOf('billing_underlay.read'),
   '/admin/billing/partner-invoices': redirectTo('/admin/billing'),
   '/admin/billing/production': anyOf('billing_underlay.read', 'billing.settings.manage'),

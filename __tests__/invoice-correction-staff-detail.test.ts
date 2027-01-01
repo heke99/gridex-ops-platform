@@ -158,3 +158,30 @@ it('visar varningen om manuell kontroll bara när en låst rad behöver den', as
   expect(html).toContain('id="price-warning"')
   expect(html).toContain('Kontrollera raden manuellt.')
 })
+
+const review = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/billing/capwayReviewRetry', async original => ({
+  ...await original<typeof import('@/lib/billing/capwayReviewRetry')>(), readCapwayReview: review,
+}))
+it.each(['capway_vat_review','capway_codes_review'])('erbjuder nytt försök för %s bara på ett behörigt, oskickat utkast', async task_type => {
+  const view = detail()
+  const draft = { ...view, fileExport: null, lifecycleStage:'approved',
+    invoice:{ ...view.invoice, customer_id:original, status:'draft', issued_at:null, invoice_number:null },
+    item:{ ...view.item, customer_id:original, status:'needs_review', provider:'capway_aptic', updated_at:'version', attempt_count:0, error_code:task_type },
+  }
+  data.detail.mockResolvedValue(draft)
+  review.mockResolvedValue({ id:file, task_type })
+  const html = await render()
+  expect(html).toContain('>Försök igen<')
+  expect(html).toContain('name="task" value="' + file + '"')
+  expect(html).toContain('/admin/billing/integrations/capway')
+  expect(review).toHaveBeenCalledExactlyOnceWith(company,draft.item,draft.invoice)
+  data.access.mockResolvedValue(false)
+  expect(await render()).not.toContain('>Försök igen<')
+  data.access.mockResolvedValue(true)
+  for (const change of [{company_id:id('02')},{provider_delivery_uncertain:true},{provider_invoice_id:'receipt'},{error_code:'other'}]) {
+    data.detail.mockResolvedValue({...draft,item:{...draft.item,...change}})
+    expect(await render()).not.toContain('>Försök igen<')
+  }
+  expect(review).toHaveBeenCalledTimes(1)
+})
