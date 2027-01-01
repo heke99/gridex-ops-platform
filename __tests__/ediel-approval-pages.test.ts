@@ -452,3 +452,23 @@ it.each(pages)('öppnar %s', async (heading, load) => {
     expect(text).not.toContain('kunde inte laddas')
   }
 }, 30000)
+
+it.each([
+  { isPlatformAdmin: true, roles: ['super_admin'], visible: true },
+  { isPlatformAdmin: true, roles: ['platform_admin'], visible: false },
+  { isPlatformAdmin: false, roles: ['super_admin'], visible: false },
+])('visar koder i startkontrollen enbart för superadmin ($isPlatformAdmin, $roles)', async ({ isPlatformAdmin, roles, visible }) => {
+  const page = (await import('@/app/admin/platform/go-live/[companyId]/page')).default
+  const previous = { isPlatformAdmin: admin.isPlatformAdmin, roles: admin.roles }
+  try {
+    Object.assign(admin, { isPlatformAdmin, roles })
+    const html = await renderHtml(page({ params }))
+    expect(html).toContain('Prova meddelandevägen')
+    expect(html.includes('supplier_switch_or_facility_data')).toBe(visible)
+    expect(html.includes('selected_metering_point_grid_owner')).toBe(visible)
+    const details = html.match(/<details(?![^>]*\bopen\b)[^>]*><summary[^>]*>Visa tekniska detaljer<\/summary>[^]*?<\/details>/g) ?? []
+    expect(details.some(row => row.includes('supplier_switch_or_facility_data') && row.includes('PRODAT'))).toBe(visible)
+  } finally {
+    Object.assign(admin, previous)
+  }
+})

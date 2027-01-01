@@ -1,3 +1,5 @@
+import { plainStaffText } from "@/lib/ui/plainStaffText";
+import { DiagnosticDetails } from "@/components/admin/ediel/OperatorFeedback";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type {
@@ -5,6 +7,39 @@ import type {
   GoLiveSetupSummary,
   GoLiveSetupStatus,
 } from "@/lib/ediel/platformGoLive";
+
+function setupNotice(text: string) {
+  switch (text) {
+    case "Tenantens grundkonfiguration är redo. Kör route-simulering och dry run innan första live-send.":
+      return "Bolagets uppgifter är klara. Prova anslutningen och gör en provkörning före första utskicket.";
+    case "Tenantens Ediel-ID saknas.":
+    case "Bolaget saknar production Ediel-ID i aktiv actor setting.":
+      return "Ange bolagets Edielnummer för drift.";
+    case "PRODAT är inte aktiverat för produktion ännu.":
+      return "Aktivera anslutningen för avtalsärenden.";
+    case "UTILTS är inte aktiverat för produktion ännu.":
+      return "Aktivera anslutningen för mätvärden.";
+    case "Production mailbox/transport saknas eller är inte aktiv.":
+      return "Kontrollera att brevlådan är aktiv.";
+    case "Fast motpart saknar receiver Ediel-ID.":
+      return "Ange mottagarens Edielnummer.";
+    case "Application Reference saknas.":
+      return "Ange en referens för meddelandet.";
+    default:
+      if (text.startsWith("Hemsida/API saknar publicerat avtal.")) return "Publicera ett avtal för hemsidan och Mina sidor. Bolagets övriga arbete kan fortsätta.";
+      return plainStaffText(text, "Kontrollera bolagets uppgifter inför driftstarten.");
+  }
+}
+
+function SetupNotice({ item, technical }: { item: string; technical: boolean }) {
+  const text = setupNotice(item);
+  return (
+    <li>
+      {text}
+      {text !== item && <DiagnosticDetails allowed={technical}>{item}</DiagnosticDetails>}
+    </li>
+  );
+}
 
 function statusLabel(status: GoLiveSetupStatus): string {
   if (status === "ready") return "Redo";
@@ -77,7 +112,9 @@ function transportLabel(mode: GoLiveRouteSimulation["transportMode"]): string {
 
 function RouteSimulationCard({
   simulation,
+  technical,
 }: {
+  technical: boolean;
   simulation: GoLiveRouteSimulation;
 }) {
   const transportReady = simulation.transportMode !== "missing";
@@ -117,7 +154,7 @@ function RouteSimulationCard({
         />
         <Info
           label="Extra avsändaradress"
-          value={simulation.senderSubAddress ?? "Ingen standard-subadress"}
+          value={simulation.senderSubAddress ?? "Ingen extra adress"}
         />
         <Info
           label="Mottagare"
@@ -140,13 +177,10 @@ function RouteSimulationCard({
               : "Ej krav"
           }
         />
-        <Info label="Transportläge" value={transportLabel(simulation.transportMode)} />
+        <Info label="Brevlåda" value={transportLabel(simulation.transportMode)} />
       </div>
 
-      <details className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-        <summary className="cursor-pointer text-sm font-black text-slate-800">
-          Visa tekniska detaljer
-        </summary>
+      <DiagnosticDetails allowed={technical} title="Visa tekniska detaljer">
         <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <Info label="Typ av meddelande" value={simulation.messageFamily} />
           <Info label="Process" value={simulation.processType} />
@@ -163,7 +197,7 @@ function RouteSimulationCard({
             label="Referens för meddelandet"
             value={simulation.applicationReference ?? "–"}
           />
-          <Info label="Transport" value={transportLabel(simulation.transportMode)} />
+          <Info label="Brevlåda" value={transportLabel(simulation.transportMode)} />
           <Info
             label="Krypteringspolicy"
             value={
@@ -173,7 +207,7 @@ function RouteSimulationCard({
             }
           />
         </div>
-      </details>
+      </DiagnosticDetails>
     </section>
   );
 }
@@ -237,10 +271,10 @@ export function GoLiveSetupOverview({
                       href={`/admin/platform/go-live/${summary.companyId}`}
                       className="font-bold text-slate-950 hover:text-emerald-700"
                     >
-                      {summary.companyName ?? summary.companyId}
+                      {summary.companyName ?? "Bolag utan namn"}
                     </Link>
                     <div className="mt-1 text-xs text-slate-500">
-                      Score {summary.score}%
+                      Klart till {summary.score} %
                     </div>
                   </td>
                   <td className="px-4 py-4">
@@ -262,7 +296,7 @@ export function GoLiveSetupOverview({
                       </span>
                     </div>
                     <div>
-                      Subadress: {summary.senderSubAddress ?? "Ej standardkrav"}
+                      Extra avsändaradress: {summary.senderSubAddress ?? "Behövs normalt inte"}
                     </div>
                   </td>
                   <td className="px-4 py-4 text-xs leading-6 text-slate-700">
@@ -273,10 +307,8 @@ export function GoLiveSetupOverview({
                       Mätvärden {summary.hasUtiltsRoute ? "klar" : "saknas"}
                     </div>
                     <div>
-                      Transport:{" "}
-                      {summary.sharedMailboxMode === "shared_platform_mailbox"
-                        ? "shared"
-                        : summary.sharedMailboxMode}
+                      Brevlåda:{" "}
+                      {transportLabel(summary.sharedMailboxMode)}
                     </div>
                   </td>
                   <td className="px-4 py-4 text-xs leading-6 text-slate-700">
@@ -322,7 +354,9 @@ export function GoLiveSetupOverview({
 
 export function CompanyGoLiveSetupPanel({
   summary,
+  technical = false,
 }: {
+  technical?: boolean;
   summary: GoLiveSetupSummary;
 }) {
   return (
@@ -345,14 +379,14 @@ export function CompanyGoLiveSetupPanel({
               {statusLabel(summary.status)}
             </Badge>
             <Badge tone="border-slate-200 bg-slate-50 text-slate-700">
-              Score {summary.score}%
+              Klart till {summary.score} %
             </Badge>
           </div>
         </div>
 
         <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <Info
-            label="Ediel-ID"
+            label="Bolagets nummer i Ediel"
             value={
               <span className="font-mono text-xs">
                 {summary.edielId ?? "–"}
@@ -368,11 +402,11 @@ export function CompanyGoLiveSetupPanel({
             }
           />
           <Info
-            label="Subadresspolicy"
+            label="Extra mottagaradress"
             value={
               summary.receiverSubAddressPolicy === "not_required_by_default"
                 ? "Bolaget behöver normalt ingen extra adress"
-                : summary.receiverSubAddressPolicy
+                : summary.receiverSubAddressPolicy === "route_specific" ? "Beror på anslutningen" : "Obligatorisk adress saknas"
             }
           />
           <Info
@@ -384,11 +418,9 @@ export function CompanyGoLiveSetupPanel({
             }
           />
           <Info
-            label="Transport"
+            label="Brevlåda"
             value={
-              summary.sharedMailboxMode === "shared_platform_mailbox"
-                ? "Gridex gemensamma brevlåda"
-                : summary.sharedMailboxMode
+              transportLabel(summary.sharedMailboxMode)
             }
           />
           <Info
@@ -412,7 +444,7 @@ export function CompanyGoLiveSetupPanel({
         <CheckCard
           label="Villkor"
           value={summary.legal.terms}
-          description="Publicerad allmän villkorstext finns för tenantens avtal."
+          description="Bolagets allmänna avtalsvillkor är publicerade."
         />
         <CheckCard
           label="Integritet"
@@ -422,7 +454,7 @@ export function CompanyGoLiveSetupPanel({
         <CheckCard
           label="Ångerrätt"
           value={summary.legal.withdrawal}
-          description="Ångerrättsinformation kan visas och sparas som snapshot."
+          description="Informationen om ångerrätt kan visas och sparas."
         />
         <CheckCard
           label="Fullmakt"
@@ -432,20 +464,20 @@ export function CompanyGoLiveSetupPanel({
         <CheckCard
           label="Prisvillkor"
           value={summary.legal.price_terms}
-          description="Prisvillkor finns som del av avtalssnapshot/signering."
+          description="Prisvillkoren finns med när kunden skriver under avtalet."
         />
       </div>
 
-      <RouteSimulationCard simulation={summary.routeSimulation} />
+      <RouteSimulationCard simulation={summary.routeSimulation} technical={technical} />
 
       <div className="grid gap-4 xl:grid-cols-2">
         <div className="rounded-3xl border border-red-200 bg-red-50 p-6 text-red-950 shadow-sm">
-          <h3 className="text-lg font-bold">Blockerare</h3>
+          <h3 className="text-lg font-bold">Hinder för start</h3>
           <ul className="mt-3 space-y-2 text-sm leading-6">
             {summary.blockers.length === 0 ? (
-              <li>Inga blockerare.</li>
+              <li>Inga hinder för start.</li>
             ) : (
-              summary.blockers.map((item) => <li key={item}>{item}</li>)
+              summary.blockers.map((item) => <SetupNotice key={item} item={item} technical={technical} />)
             )}
           </ul>
         </div>
@@ -455,7 +487,7 @@ export function CompanyGoLiveSetupPanel({
             {summary.warnings.length === 0 ? (
               <li>Inga varningar.</li>
             ) : (
-              summary.warnings.map((item) => <li key={item}>{item}</li>)
+              summary.warnings.map((item) => <SetupNotice key={item} item={item} technical={technical} />)
             )}
           </ul>
         </div>

@@ -1,3 +1,4 @@
+import { DiagnosticDetails } from '@/components/admin/ediel/OperatorFeedback'
 import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
 import { companyActionAdvice, companyBlockerAdvice, mailSetupAdvice } from '@/lib/admin/operatorReadAdvice'
 import { getPortfolioMonthForCompany } from '@/lib/analytics/customerPortfolio'
@@ -980,7 +981,7 @@ function CompanyLegalMasterSection({
   )
 }
 
-function CompanyEdielConfiguration({ company, config }: { company: GovernanceCompany; config: CompanyActorConfiguration }) {
+function CompanyEdielConfiguration({ company, config, technical }: { company: GovernanceCompany; config: CompanyActorConfiguration; technical: boolean }) {
   const actor = primaryProductionActor(config)
   const brp = primaryProductionBrp(config)
   const routes = enabledProductionRoutes(config)
@@ -996,11 +997,11 @@ function CompanyEdielConfiguration({ company, config }: { company: GovernanceCom
   return (
     <section id="ediel-config" className="space-y-6">
       <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6 shadow-sm">
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-900">Live Ediel-profil</p>
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-900">Uppgifter för drift i Ediel</p>
         <h2 className="mt-2 text-2xl font-black text-slate-950">Bolagets nummer i Ediel, balansansvarig och drift</h2>
         <p className="mt-2 max-w-4xl text-sm font-semibold leading-6 text-emerald-900">Här visas de uppgifter som används i drift. Systemet väljer mottagare och hanterar kvittenser. Fler uppgifter finns under tekniska detaljer.</p>
         <div className="mt-4 flex flex-wrap gap-2">
-          <ReadinessPill ok={readiness.actor} label="Ediel ID" />
+          <ReadinessPill ok={readiness.actor} label="Edielnummer" />
           <ReadinessPill ok={readiness.brp} label="Balansansvarig" />
           <ReadinessPill ok={readiness.mailbox} label="Delad brevlåda" />
           <ReadinessPill ok={readiness.prodat} label="Anslutning för avtalsärenden" />
@@ -1009,10 +1010,10 @@ function CompanyEdielConfiguration({ company, config }: { company: GovernanceCom
         </div>
         <nav className="mt-5 flex flex-wrap gap-2 text-sm font-black">
           {[
-            ['#ediel-actor', 'Live Ediel-profil'],
+            ['#ediel-actor', 'Uppgifter för drift i Ediel'],
             ['#brp', 'Balansansvarig'],
-            ['#communication', 'Transportstatus'],
-            ['#system-tests', 'Tester separat'],
+            ['#communication', 'Meddelanden'],
+            ['#system-tests', 'Prover'],
           ].map(([href, label]) => (
             <a key={href} href={href} className="rounded-2xl border border-emerald-200 bg-white px-3 py-2 text-emerald-900 hover:bg-emerald-100">{label}</a>
           ))}
@@ -1020,11 +1021,12 @@ function CompanyEdielConfiguration({ company, config }: { company: GovernanceCom
       </div>
 
       <section id="ediel-actor" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h2 className="text-lg font-black text-slate-950">Live Ediel-profil</h2>
+        <h2 className="text-lg font-black text-slate-950">Uppgifter för drift i Ediel</h2>
         <p className="mt-1 text-sm font-semibold leading-6 text-slate-700">Ange bolagets nummer i Ediel. Fyll bara i extra avsändaradress om den är registrerad. En ändring gäller bara framtida meddelanden.</p>
         {config.duplicateActiveActorSettings.length > 0 ? (
           <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-800">
             <p>Det finns flera avsändare för samma miljö och roll. Välj en avsändare innan bolaget kan skicka meddelanden. Inaktivera dubbletter så att exakt en aktiv aktör finns per miljö och roll.</p>
+            <DiagnosticDetails allowed={technical} title="Visa avsändarnas interna nummer">
             <ul className="mt-2 list-disc pl-5 font-mono text-xs">
               {config.duplicateActiveActorSettings.map((group) => (
                 <li key={`${group.environment}-${group.role}`}>
@@ -1032,6 +1034,7 @@ function CompanyEdielConfiguration({ company, config }: { company: GovernanceCom
                 </li>
               ))}
             </ul>
+            </DiagnosticDetails>
           </div>
         ) : null}
         <form action={saveCompanyEdielActorAction} className="mt-5 grid gap-4 md:grid-cols-2">
@@ -1047,7 +1050,7 @@ function CompanyEdielConfiguration({ company, config }: { company: GovernanceCom
           <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Giltig från</span><input type="date" name="valid_from" defaultValue={rowText(actor, 'valid_from') ?? ''} className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
           <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Giltig till</span><input type="date" name="valid_to" defaultValue={rowText(actor, 'valid_to') ?? ''} className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
           <label className="flex items-center gap-2 text-sm font-bold text-slate-800"><input type="checkbox" name="is_active" defaultChecked={actor ? rowBool(actor, 'is_active') : true} /> Aktiv</label>
-          <div className="md:col-span-2"><button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white hover:bg-emerald-800">Spara live Ediel-profil</button></div>
+          <div className="md:col-span-2"><button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white hover:bg-emerald-800">Spara uppgifter för Ediel</button></div>
         </form>
       </section>
 
@@ -1057,7 +1060,7 @@ function CompanyEdielConfiguration({ company, config }: { company: GovernanceCom
         <form action={saveCompanyBrpAction} className="mt-5 grid gap-4 md:grid-cols-2">
           <input type="hidden" name="company_id" value={company.id} />
           <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Miljö</span><select name="environment" defaultValue={rowText(brp, 'environment') ?? 'production'} className="rounded-2xl border border-slate-300 px-4 py-3"><option value="production">Produktion</option><option value="test">Test</option></select></label>
-          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Ediel-id</span><input name="brp_ediel_id" defaultValue={rowText(brp, 'brp_ediel_id') ?? ''} required className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
+          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Nummer i Ediel</span><input name="brp_ediel_id" defaultValue={rowText(brp, 'brp_ediel_id') ?? ''} required className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
           <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Namn</span><input name="brp_name" defaultValue={rowText(brp, 'brp_name') ?? ''} required className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
           <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">E-post</span><input name="brp_email" defaultValue={rowText(brp, 'brp_email') ?? ''} className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
           <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Telefon</span><input name="brp_phone" defaultValue={rowText(brp, 'brp_phone') ?? ''} className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
@@ -1071,22 +1074,21 @@ function CompanyEdielConfiguration({ company, config }: { company: GovernanceCom
 
       <section id="communication" className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Delade brevlådor" value={config.sharedProductionMailboxCount} hint="Aktiva Gridex-brevlådor för produktion." />
-        <StatCard label="Allowed counterparties" value={config.counterparties.length} />
-        <StatCard label="Senaste inbound" value={formatDate(config.latestInboundAt)} />
-        <StatCard label="Senaste outbound" value={formatDate(config.latestOutboundAt)} />
+        <StatCard label="Tillåtna motparter" value={config.counterparties.length} />
+        <StatCard label="Senast mottaget" value={formatDate(config.latestInboundAt)} />
+        <StatCard label="Senast skickat" value={formatDate(config.latestOutboundAt)} />
       </section>
 
-      <div id="system-tests" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="text-lg font-black text-slate-950">Tester & certifiering ligger separat</h2><p className="mt-2 text-sm font-semibold leading-6 text-slate-700">Här används bara uppgifter för drift. Ange provuppgifter under Tester och certifiering.</p><div className="mt-4 flex flex-wrap gap-2"><Link href={`/admin/platform/companies/${company.id}/testing`} className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-black text-slate-800 hover:bg-slate-50">Öppna tester & certifiering</Link><Link href="/admin/ediel/system-tests" className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-black text-slate-800 hover:bg-slate-50">Systemtestcenter</Link></div></div>
+      <div id="system-tests" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="text-lg font-black text-slate-950">Prover och certifiering finns på en egen sida</h2><p className="mt-2 text-sm font-semibold leading-6 text-slate-700">Här används bara uppgifter för drift. Ange provuppgifter under Tester och certifiering.</p><div className="mt-4 flex flex-wrap gap-2"><Link href={`/admin/platform/companies/${company.id}/testing`} className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-black text-slate-800 hover:bg-slate-50">Öppna tester & certifiering</Link><Link href="/admin/ediel/system-tests" className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-black text-slate-800 hover:bg-slate-50">Systemtestcenter</Link></div></div>
 
-      <details id="technical-ediel-details" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-        <summary className="cursor-pointer text-lg font-black text-slate-950">Visa tekniska detaljer</summary>
+      <DiagnosticDetails allowed={technical} title="Visa tekniska detaljer">
         <p className="mt-2 text-sm font-semibold leading-6 text-slate-700">Här hittar du tekniska uppgifter för felsökning av meddelanden. Du behöver dem normalt varken vid start eller när du lägger in en kund.</p>
         <div className="mt-5 space-y-5">
           <div id="route-profiles"><ConfigTable title="Meddelandevägar" rows={config.routeProfiles} columns={[{ key: 'environment', label: 'Miljö' }, { key: 'route_name', label: 'Meddelandeväg' }, { key: 'sender_ediel_id', label: 'Avsändare' }, { key: 'receiver_ediel_id', label: 'Mottagare' }, { key: 'is_active', label: 'Aktiv' }]} /></div>
           <div id="message-rules"><ConfigTable title="Meddelanderegler" rows={config.messageRules} columns={[{ key: 'environment', label: 'Miljö' }, { key: 'message_family', label: 'Familj' }, { key: 'message_code', label: 'Kod' }, { key: 'version_code', label: 'Version' }, { key: 'direction', label: 'Riktning' }, { key: 'is_active', label: 'Aktiv' }]} /></div>
           <div id="operational-health" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="text-lg font-black text-slate-950">Driftstatus</h2><div className="mt-4 grid gap-3 md:grid-cols-3"><ActionLine label="Mottagna utan koppling" value={config.unresolvedInboundCount} tone={config.unresolvedInboundCount > 0 ? 'red' : 'emerald'} /><ActionLine label="Aktiva aktörer" value={config.actors.filter((row) => rowBool(row, 'is_active')).length} tone={readiness.actor ? 'emerald' : 'red'} /><ActionLine label="Aktiva produktionsrutter" value={routes.length} tone={routes.length ? 'emerald' : 'amber'} /></div></div>
         </div>
-      </details>
+      </DiagnosticDetails>
     </section>
   )
 }
@@ -1336,6 +1338,7 @@ export default async function CompanyDetailPage({
   searchParams?: Promise<Record<string, string | string[] | undefined>>
 }) {
   const admin = await requirePlatformAdminAccess()
+  const technical = admin.isPlatformAdmin && admin.roles.some(isPlatformSuperAdminRole)
   const { id } = await params
   const resolvedSearchParams = searchParams ? await searchParams : {}
   const actionSuccess = firstSearchValue(resolvedSearchParams.success)
@@ -1488,7 +1491,7 @@ export default async function CompanyDetailPage({
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
             <div className="min-w-0">
               <h2 className="break-words text-2xl font-black text-slate-950">{company.name}</h2>
-              <p className="mt-2 break-all text-sm text-slate-600">Bolags-id: {company.id}</p>
+              <DiagnosticDetails allowed={technical} title="Visa bolagets interna nummer">{company.id}</DiagnosticDetails>
               <p className="mt-4 max-w-4xl text-sm font-semibold leading-6 text-slate-700">{copy.description}</p>
               {company.status_reason ? <p className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">Senaste anledning: {company.status_reason}</p> : null}
             </div>
@@ -1556,7 +1559,7 @@ export default async function CompanyDetailPage({
           <StatCard label="Mätvärden" value={company.meteringValues} />
           <StatCard label="Faktureringsunderlag" value={company.billingUnderlays} />
           <StatCard label="Partnerexporter" value={company.partnerExports} />
-          <StatCard label="Outbound requests" value={company.outboundRequests} />
+          <StatCard label="Skickade förfrågningar" value={company.outboundRequests} />
           <StatCard label="Blockerade underlag" value={company.blockedBillingUnderlays} />
           <StatCard label="Senaste ändringar" value={formatDate(company.latestAuditAt)} />
           <StatCard label="Senaste Ediel" value={formatDate(company.latestEdielAt)} />
@@ -1575,12 +1578,12 @@ export default async function CompanyDetailPage({
           </div>
         </section>
 
-        <CompanyEdielConfiguration company={company} config={edielConfig} />
+        <CompanyEdielConfiguration company={company} config={edielConfig} technical={technical} />
 
         <OperationsContact companyId={company.id} />
 
         <TenantPlatformControls
-          technical={admin.isPlatformAdmin && admin.roles.some(isPlatformSuperAdminRole)}
+          technical={technical}
           companyId={company.id}
           companyName={company.name}
           diagnoseContractId={

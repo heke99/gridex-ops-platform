@@ -1,3 +1,4 @@
+import { isPlatformSuperAdminRole } from "@/lib/rbac/roleKeys";
 import { runProductionReadinessAction } from "@/app/admin/platform/actor-testing/actions";
 import { FirstZ03Consent } from "@/components/admin/go-live/FirstZ03Consent";
 import { FirstMailConsent } from "@/components/admin/go-live/FirstMailConsent";
@@ -249,7 +250,7 @@ export default async function PlatformGoLiveCompanyPage({
 
         <ActorCompanyIdentityCard summary={summary} />
 
-        {setupSummary ? <CompanyGoLiveSetupPanel summary={setupSummary} /> : null}
+        {setupSummary ? <CompanyGoLiveSetupPanel summary={setupSummary} technical={admin.isPlatformAdmin && admin.roles.some(isPlatformSuperAdminRole)} /> : null}
         {!setupLoad.ok ? (
           <LoadFailure title="Grundkontrollen kunde inte laddas" companyId={companyId} />
         ) : null}
