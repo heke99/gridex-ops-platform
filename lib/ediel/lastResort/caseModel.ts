@@ -56,6 +56,7 @@ export type MarketedOffer = {
   name: string
   contractType: string
   noticeMonths: number | null
+  noticeDays?: number | null
   fixedWeightPercent: number | string | null
   validFrom: string | null
   validTo: string | null
@@ -444,7 +445,8 @@ export function reviewTakeoverTerms(input: { offer: MarketedOffer | undefined; i
   const { offer } = input
   if (!offer || !isMarketedOn(offer, input.informedOn)) return 'last_resort_terms_not_marketed'
   if (input.priceFixedForPeriod || offer.contractType === 'fixed' || Number(offer.fixedWeightPercent ?? 0) > 0) return 'last_resort_terms_fixed_price'
-  if (!Number.isInteger(input.noticeDays) || input.noticeDays < 0 || input.noticeDays > 14 || (offer.noticeMonths ?? 0) > 0) return 'last_resort_terms_notice_too_long'
+  if (!Number.isInteger(input.noticeDays) || input.noticeDays < 0 || input.noticeDays > 14 || (offer.noticeMonths ?? 0) > 0 || (offer.noticeDays ?? 0) > 14) return 'last_resort_terms_notice_too_long'
+  if (offer.noticeDays != null && offer.noticeDays !== input.noticeDays) return 'last_resort_terms_notice_mismatch'
   return null
 }
 

@@ -158,23 +158,28 @@ with expected(wave,version,filename,sha) as (values
   ('2','20270120680550','20270120680550_manual_mail_reply.sql','acee8567a86936b11295db5e2ba1392158bce2291b59e7e56b4e0c6fd4605ccf'),
   ('2','20270120680560','20270120680560_company_power_of_attorney_signer.sql','cd72fcfb481796d7ecd79b30ba0885509955f900845f1e6b47ddbdf309440ecc'),
   ('2','20270120680561','20270120680561_legal_override_actor_check.sql','f6343c83d8266bc5e889820fd156ac870e98c6ce2f7ad34fdb96ff5fb5f2128e'),
-  ('2','20270120680562','20270120680562_confirmed_move_out_billing.sql','a283671fac33506c797f308675588b84e0e71b0227a0140fe1b3cc4dfb1cbe53')
+  ('2','20270120680562','20270120680562_confirmed_move_out_billing.sql','a283671fac33506c797f308675588b84e0e71b0227a0140fe1b3cc4dfb1cbe53'),
+  ('2','20270120680563','20270120680563_offer_notice_days.sql','3c2c2583114025e06d70fe029693c66fac1a2b9180a132a1757c1811426a2978'),
+  ('2','20270120680564','20270120680564_portal_address_receipt.sql','5768611226c4c60f067be295885be9b5acb4ad773bfed90a46d49f70f65f72e9'),
+  ('2','20270120680565','20270120680565_release_export_evidence.sql','dfa969d0b70897af2a5d2c10c3780d06d182e66f3a4275abaf442c49013f3270'),
+  ('2','20270120680569','20270120680569_control_tower_counts.sql','619f1612ef208ae136861c9c399d1b8cb99c032f0ec81d9bd2a19a8a36068e9a')
 ), evidence as (
- select e.*, l.version is not null as installed, l.name as ledger_name,
+ select e.*, l.version is not null as installed, l.name as ledger_name, l.version as actual_version,
    r.receipt_id, r.source_file_sha256, r.recorded_input_sha256
  from expected e
- left join supabase_migrations.schema_migrations l on l.version=e.version
+ left join supabase_migrations.schema_migrations l on l.version=e.version or l.name in(e.filename,left(e.filename,-4))
  left join public.ops_migration_provenance_receipts r on r.applied_ledger_version=l.version
-   and r.applied_ledger_name=l.name and r.canonical_filename=e.filename
+   and r.applied_ledger_name=l.name and r.canonical_filename in(e.filename,'supabase/migrations/'||e.filename)
 )
-select wave, version, filename, sha as git_sha256,
+select wave, version, filename, actual_version, ledger_name, sha as git_sha256,
  case when not installed then 'ej registrerad'
-      when ledger_name is distinct from substring(filename from 16 for length(filename)-19) then 'kontrollera namn'
+      when count(*) over (partition by version)>1 then 'flera registreringar'
+      when ledger_name is null or ledger_name not in (filename,left(filename,-4),substring(filename from 16 for length(filename)-19)) then 'kontrollera namn'
       when count(receipt_id)=0 then 'saknar filkvitto'
       when count(receipt_id)>1 then 'flera kvitton'
-      when bool_and(source_file_sha256=sha and recorded_input_sha256=sha) then 'stämmer'
+      when bool_and(coalesce(source_file_sha256=sha and recorded_input_sha256=sha,false)) then 'stämmer'
       else 'kontrollera avvikelse' end as result
-from evidence group by wave,version,filename,sha,installed,ledger_name order by version;
+from evidence group by wave,version,filename,sha,installed,ledger_name,actual_version order by version;
 
 -- Jämför hela listan mellan körningarna. Saknad klassning eller oavsiktligt utökad åtkomst stoppar nästa steg.
 select c.relname as table_name, k.kind, c.relrowsecurity as rls, c.relforcerowsecurity as forced_rls,

@@ -50,6 +50,7 @@ export type PublicContractOffer = {
   public_price_text?: string | null;
   binding_months?: number | null;
   notice_months?: number | null;
+  notice_days?: number | null;
   website_cta_enabled?: boolean;
   spot_weight_percent?: number | null;
   portfolio_weight_percent?: number | null;
@@ -927,6 +928,7 @@ export function mapOfferRow(row: Record<string, unknown>): PublicContractOffer {
       clean(pricingSnapshot.public_price_text) ?? clean(row.public_price_text),
     binding_months: numberOrNull(row.binding_months),
     notice_months: numberOrNull(row.notice_months),
+    notice_days: numberOrNull(row.notice_days),
     website_cta_enabled: row.website_cta_enabled !== false,
     spot_weight_percent: numberOrNull(row.spot_weight_percent),
     portfolio_weight_percent: numberOrNull(row.portfolio_weight_percent),

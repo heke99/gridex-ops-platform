@@ -309,3 +309,13 @@ describe("admin contract canonical form", () => {
     expect(() => parseAdminContractForm(baseForm({ max_customers: "0" }))).toThrow(/minst 1/i);
   });
 });
+
+describe("Uppsägningstid i mallen", () => {
+  it("behåller 14 dagar utan avrundning", () => {
+    expect(parseAdminContractForm(baseForm({ default_notice_days: "14", default_notice_months: "0" })))
+      .toMatchObject({ noticeDays: 14, noticeMonths: null });
+  });
+  it.each([["1", "14"], ["0", "0"], ["0", "366"], ["0", "1.5"]])("nekar %s månader och %s dagar", (months, days) => {
+    expect(() => parseAdminContractForm(baseForm({ default_notice_days: days, default_notice_months: months }))).toThrow();
+  });
+});

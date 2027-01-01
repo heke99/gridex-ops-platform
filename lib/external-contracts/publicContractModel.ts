@@ -63,6 +63,7 @@ export type PublicContractPriceOption = {
   monthly_fee: number | null
   binding_months: number
   notice_months: number
+  notice_days?: number
   auto_renew_enabled: boolean
   renewal_term_months: number | null
   is_default: boolean
@@ -343,6 +344,10 @@ export function serializePublicContractPriceOptions(
         })
       : []
 
+    const noticeDays = nullablePositiveInteger(option.notice_days, `${path}.notice_days`)
+    if (noticeDays !== null && (noticeDays > 365 || option.notice_months !== 0)) {
+      throw new PublicContractSerializationError(PUBLIC_CONTRACT_ERROR_CODES.runtimeSchemaMismatch, `${path}.notice_days`)
+    }
     if (option.currency !== 'SEK') {
       throw new PublicContractSerializationError(
         PUBLIC_CONTRACT_ERROR_CODES.runtimeSchemaMismatch,
@@ -392,6 +397,7 @@ export function serializePublicContractPriceOptions(
         option.binding_months,
         `${path}.binding_months`,
       ),
+      ...(noticeDays === null ? {} : { notice_days: noticeDays }),
       notice_months: requiredInteger(
         option.notice_months,
         `${path}.notice_months`,

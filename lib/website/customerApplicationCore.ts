@@ -1184,6 +1184,12 @@ export function normalizeRawApplication(rawBody: unknown): Record<string, unknow
       raw.notice_months,
       raw.noticeMonths,
     ),
+    notice_days: firstDefined(
+      nestedContract?.notice_days,
+      nestedContract?.noticeDays,
+      raw.notice_days,
+      raw.noticeDays,
+    ),
     campaign_code: firstDefined(
       nestedContract?.campaign_code,
       nestedContract?.campaignCode,

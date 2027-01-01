@@ -4,6 +4,7 @@ import type { PublicContractPriceOption } from "@/lib/external-contracts/publicC
 import {
   commercialModelFromSnapshot,
   commercialModelSchema,
+  priceOptionSchema,
 } from "@/lib/pricing/commercialModel";
 import {
   fixedBaseComponentsForQuote,
@@ -120,4 +121,11 @@ describe("website quote public price-option adapter", () => {
     ).toBe(100);
   });
 
+});
+
+it("för över dagar från prisalternativet och nekar dubbla enheter", () => {
+  const option = internalPriceOptionForQuote({ ...publicOption, notice_months: 0, notice_days: 14 }, 0);
+  expect(priceOptionSchema.parse(option)).toMatchObject({ notice_days: 14, notice_months: 0 });
+  for (const days of [0, -1, 366, 1.5]) expect(priceOptionSchema.safeParse({ ...option, notice_days: days }).success).toBe(false);
+  expect(priceOptionSchema.safeParse({ ...option, notice_months: 1 }).success).toBe(false);
 });

@@ -36,7 +36,7 @@ export async function loadPublishedPriceOptions(
   const optionQuery = await supabaseService
     .from("contract_price_options")
     .select(
-      `id,company_id,contract_product_version_id,price_plan_version_id,contract_publication_version_id,option_reference,option_code,customer_name,contract_type,customer_type,binding_months,notice_months,auto_renew_enabled,renewal_term_months,is_default,selection_required,valid_from,valid_to,earliest_start_date,latest_start_date,status,sort_order,metadata,${AREA_PRICE_EMBED}!contract_area_prices_company_option_fk(company_id,contract_price_option_id,price_row_reference,price_area,amount,unit,valid_from,valid_to,status)`,
+      `id,company_id,contract_product_version_id,price_plan_version_id,contract_publication_version_id,option_reference,option_code,customer_name,contract_type,customer_type,binding_months,notice_months,notice_days,auto_renew_enabled,renewal_term_months,is_default,selection_required,valid_from,valid_to,earliest_start_date,latest_start_date,status,sort_order,metadata,${AREA_PRICE_EMBED}!contract_area_prices_company_option_fk(company_id,contract_price_option_id,price_row_reference,price_area,amount,unit,valid_from,valid_to,status)`,
     )
     .eq("company_id", companyId)
     .in("contract_publication_version_id", publicationIds)
@@ -253,6 +253,7 @@ export async function loadPublishedPriceOptions(
         monthly_fee: numberOrNull(optionMetadata.monthly_fee),
         binding_months: numberOrNull(row.binding_months) ?? 0,
         notice_months: numberOrNull(row.notice_months) ?? 0,
+        ...(row.notice_days == null ? {} : { notice_days: Number(row.notice_days) }),
         auto_renew_enabled: row.auto_renew_enabled === true,
         renewal_term_months: numberOrNull(row.renewal_term_months),
         is_default: row.is_default === true,
@@ -559,7 +560,7 @@ export const CANONICAL_VISIBLE_CONTRACT_SELECT = [
   'markup_ore_per_kwh','spot_markup_ore_per_kwh','variable_fee_ore_per_kwh','fixed_price_ore_per_kwh',
   'green_fee_mode','green_fee_value','terms_version','valid_from','valid_to','is_public','is_archived','sort_order',
   'metadata','created_at','updated_at','offer_code','publication_status','website_enabled','website_cta_enabled',
-  'public_price_text','terms_url','binding_months','notice_months','spot_weight_percent',
+  'public_price_text','terms_url','binding_months','notice_months','notice_days','spot_weight_percent',
   'portfolio_weight_percent','fixed_weight_percent','price_area','published_at','archived_at','readiness_issues',
   'publication_notes','legal_bundle_id','price_book_id','readiness_status','readiness_blockers',
   'electricity_certificate_ore_per_kwh','start_fee_sek','administration_fee_sek','break_fee_sek',

@@ -354,3 +354,14 @@ describe("contract pricing versioning snapshot", () => {
     ).toThrow(/månadsmedel/i);
   });
 });
+
+it("fryser dagar i villkoren och blandar inte enheter", () => {
+  const input = {
+    name: "Rörligt", contractType: "variable_monthly", customerType: "private",
+    spotMarkupOrePerKwh: "4", monthlyFeeSek: "59", vatRate: "25",
+  } as const;
+  expect(normalizeContractPricing({ ...input, noticeDays: 14 }).snapshot)
+    .toMatchObject({ notice_days: 14, notice_months: null });
+  expect(normalizeContractPricing({ ...input, noticeMonths: 1 }).snapshot).not.toHaveProperty("notice_days");
+  expect(() => normalizeContractPricing({ ...input, noticeDays: 14, noticeMonths: 1 })).toThrow();
+});

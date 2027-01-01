@@ -17,9 +17,9 @@ import { websiteSettlementForContract } from '@/lib/pricing/websiteSettlement'
 import type { IntegrationApiClient } from '@/lib/integrations/apiAuth'
 
 const consent = { accepted: true, risk_information_version: DYNAMIC_PRICE_RISK_VERSION }
-async function apply(contract_type: string, contract: object = {}, consents: object = {}, pricing_snapshot?: object) {
+async function apply(contract_type: string, contract: object = {}, consents: object = {}, pricing_snapshot?: object, noticeDays?: number) {
   io.offer = { id: 'o', offer_reference: 'ref', contract_type, pricing_snapshot, energy_direction: 'consumption', binding_months: 0, notice_months: 1,
-    price_options: [{ price_option_reference: 'p12', binding_months: 12, notice_months: 1 }] }
+    price_options: [{ price_option_reference: 'p12', binding_months: 12, notice_months: noticeDays ? 0 : 1, notice_days: noticeDays }] }
   const result = await processWebsiteCustomerApplication({ client: { company_id: 'c', id: 'i' } as unknown as IntegrationApiClient, idempotencyKey: 'nyckel-0001', portalIdentitySubmissionMode: 'post_auth_allowed', rawBody: {
     offer_reference: 'ref', price_option_reference: 'p12', quote_reference: 'q', invoice_delivery_method: 'email', selected_component_references: [], site_count: 1, annual_consumption_kwh: 5000, external_customer_id: 'e', settlement: websiteSettlementForContract({ contractType: contract_type }), contract, consents,
     customer: { customer_type: 'business', company_name: 'Prov AB', org_number: '556036-0793', email: 'prov@example.invalid' } } })
@@ -50,5 +50,16 @@ it('mixavtal kräver samtycke när den rörliga delen följer tim eller kvart, i
   expect(io.next).not.toHaveBeenCalled()
   await apply('mixed', {}, { dynamic_price_consent: consent }, { interval_resolution: 'hourly' })
   await apply('mixed', {}, {}, { interval_resolution: 'monthly' })
+  expect(io.next).toHaveBeenCalledTimes(2)
+})
+
+it('AVT-015 prövar dagar mot det valda priset före kunduppläggning', async () => {
+  expect(await apply('fixed', { notice_days: 15 }, {}, undefined, 14))
+    .toEqual({ status: 422, code: 'contract_terms_differ_from_offer', field: 'contract.notice_days' })
+  expect(await apply('fixed', { notice_days: 14 }))
+    .toEqual({ status: 422, code: 'contract_terms_differ_from_offer', field: 'contract.notice_days' })
+  expect(io.next).not.toHaveBeenCalled()
+  await apply('fixed', { notice_days: 14 }, {}, undefined, 14)
+  await apply('fixed', {}, {}, undefined, 14)
   expect(io.next).toHaveBeenCalledTimes(2)
 })

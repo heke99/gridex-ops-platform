@@ -263,6 +263,7 @@ type ManualBindingInput = {
   greenFeeValue?: number | null;
   bindingMonths?: number | null;
   noticeMonths?: number | null;
+  noticeDays?: number | null;
   optionalFeeLines?: Array<Record<string, unknown>> | null;
   startsAt?: string | null;
   endsAt?: string | null;
@@ -469,6 +470,7 @@ async function prepareManualCanonicalBinding(
   const pricingSnapshot = {
     ...(input.priceSnapshot ?? {}),
     schema: "gridex_manual_contract_pricing_v1",
+    ...(input.noticeDays == null ? {} : { notice_days: input.noticeDays }),
     pricing_model: pricingModelForContractType(input.contractType),
     contract_type: input.contractType,
     energy_direction: energyDirection,
@@ -517,6 +519,7 @@ async function prepareManualCanonicalBinding(
         vat_rate: input.vatRate ?? 25,
         default_binding_months: input.bindingMonths ?? null,
         default_notice_months: input.noticeMonths ?? null,
+        ...(input.noticeDays == null ? {} : { default_notice_days: input.noticeDays }),
         optional_fee_lines: input.optionalFeeLines ?? [],
         automatic_renewal: input.autoRenewEnabled ?? false,
         valid_from: input.startsAt ?? null,
@@ -845,6 +848,7 @@ export async function createCustomerContract(input: {
           greenFeeValue: input.greenFeeValue,
           bindingMonths: input.bindingMonths,
           noticeMonths: input.noticeMonths,
+          noticeDays: input.noticeDays,
           optionalFeeLines: input.optionalFeeLines,
           startsAt: input.startsAt,
           endsAt: input.endsAt,
@@ -1082,6 +1086,7 @@ export async function updateCustomerContract(input: {
           greenFeeValue: input.greenFeeValue,
           bindingMonths: input.bindingMonths,
           noticeMonths: input.noticeMonths,
+          noticeDays: input.noticeDays,
           startsAt: input.startsAt,
           endsAt: input.endsAt,
           autoRenewEnabled: input.autoRenewEnabled,

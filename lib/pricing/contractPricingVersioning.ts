@@ -75,6 +75,7 @@ export type ContractPricingInput = {
   validTo?: string | null;
   bindingMonths?: unknown;
   noticeMonths?: unknown;
+  noticeDays?: unknown;
   automaticRenewal?: boolean;
   powerOfAttorneyRequired?: boolean;
   optionalFeeLines?: unknown;
@@ -139,6 +140,7 @@ export type NormalizedContractPricing = {
     valid_to: string | null;
     binding_months: number | null;
     notice_months: number | null;
+    notice_days?: number;
     automatic_renewal: boolean;
     power_of_attorney_required: boolean;
     base_components: BasePriceComponent[];
@@ -734,6 +736,12 @@ export function normalizeContractPricing(
     integer: true,
   });
 
+  const noticeDays = optionalNumber(input.noticeDays, "Uppsägningstid i dagar", {
+    min: 1, max: 365, integer: true,
+  });
+  if (noticeDays !== null && noticeMonths)
+    throw new Error("Ange uppsägningstiden i månader eller i dagar, inte båda.");
+
   const requestedSpotIntervalResolution = String(
     input.spotIntervalResolution ?? "monthly",
   ).trim();
@@ -1227,6 +1235,7 @@ export function normalizeContractPricing(
       valid_to: input.validTo ?? null,
       binding_months: bindingMonths,
       notice_months: noticeMonths,
+      ...(noticeDays == null ? {} : { notice_days: noticeDays }),
       automatic_renewal: input.automaticRenewal ?? false,
       power_of_attorney_required: input.powerOfAttorneyRequired ?? true,
       base_components: baseComponents,

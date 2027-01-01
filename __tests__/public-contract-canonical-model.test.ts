@@ -282,3 +282,13 @@ describe('canonical public contract legal snapshot', () => {
     )
   })
 })
+
+it('AVT-015 skickar dagar endast för dagvillkor och nekar dubbla enheter', () => {
+  expect(serializePublicContractPriceOptions([priceOption()])[0]).not.toHaveProperty('notice_days')
+  expect(serializePublicContractPriceOptions([priceOption({ notice_months: 0, notice_days: 14 })])[0])
+    .toMatchObject({ notice_months: 0, notice_days: 14 })
+  for (const [notice_months, notice_days] of [[1, 14], [0, 0], [0, 366], [0, 1.5]]) {
+    expect(() => serializePublicContractPriceOptions([priceOption({ notice_months, notice_days })]))
+      .toThrow(PublicContractSerializationError)
+  }
+})

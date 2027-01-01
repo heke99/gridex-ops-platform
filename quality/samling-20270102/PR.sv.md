@@ -2,9 +2,9 @@
 
 ## PR-text
 
-`codex/samling-20270102` samlar vägen från certifikat och registrerad mottagare till godkänt första mejl, nätägarsvar, larm och fakturaunderlag. Samlingen innehåller även rättningar i bolagsformuläret, behörighetskontrollen för bolagets egna lagtexter och prov för svenska datumgränser. Den bygger på runda 7 och förutsätter att stora vågen är godkänd och ute. [Samordning i #1655](https://github.com/heke99/gridex-ops-platform/issues/1655#issuecomment-8268313653).
+`codex/samling-20270102` samlar vägen från certifikat och registrerad mottagare till godkänt första mejl, nätägarsvar, larm och fakturaunderlag. Samlingen innehåller även rättningar i bolagsformuläret, behörighetskontrollen för bolagets egna lagtexter och prov för svenska datumgränser. Den bygger på runda 7 med provrättningarna från runda 8 (6899d644a) och förutsätter att stora vågen är godkänd och ute. [Samordning i #1655](https://github.com/heke99/gridex-ops-platform/issues/1655#issuecomment-8268313653).
 
-Del 2–4 ska ingå före slutgranskningen. Ta bara med godkända delar av 6–8 med tillhörande migreringar, prov och klientändringar. Flytta övriga till nästa omgång. Ange det faktiska urvalet i PR-beskrivningen vid varje ändring av SHA.
+Underlaget omfattar del 2–8, inklusive samtliga 36 tillkommande migreringar efter stora vågens 106. Vid ändring av urvalet behöver kontrollfrågorna uppdateras och granskningen göras om. Webbens dagval ligger separat på `codex/avt-015-web-20270101` (471e35f03), ovanpå webbens tre tidigare delar. Aktivera dagmallar först efter verifiering i båda systemen.
 
 | Del | Omfattning att kontrollera i slutdiffen |
 |---|---|

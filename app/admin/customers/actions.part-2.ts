@@ -1083,6 +1083,7 @@ export async function createCustomerGraph(
           green_fee_value: params.greenFeeValue ?? offer?.green_fee_value ?? null,
           binding_months: params.bindingMonths ?? offer?.default_binding_months ?? null,
           notice_months: params.noticeMonths ?? offer?.default_notice_months ?? null,
+          ...(params.noticeMonths == null && offer?.default_notice_days ? { notice_days: offer.default_notice_days } : {}),
           optional_fee_lines: chosenFeeLines(params.optionalFeeLines, offer?.optional_fee_lines),
           ...(switchMode ? {
             requested_start_mode: switchMode,

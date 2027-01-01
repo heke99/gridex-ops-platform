@@ -955,9 +955,10 @@ export async function createContractFromOfferAction(formData: FormData) {
     bindingMonths:
       resolvedSelection?.priceOption.binding_months ??
       offer.default_binding_months,
-    noticeMonths:
-      resolvedSelection?.priceOption.notice_months ??
-      offer.default_notice_months,
+    noticeMonths: resolvedSelection
+      ? (resolvedSelection.priceOption.notice_days ? null : resolvedSelection.priceOption.notice_months)
+      : offer.default_notice_months,
+    noticeDays: resolvedSelection ? resolvedSelection.priceOption.notice_days ?? null : offer.default_notice_days ?? null,
     optionalFeeLines:
       resolvedSelection?.components.map((component) => ({
         ...component,

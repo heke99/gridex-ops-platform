@@ -72,6 +72,7 @@ export function internalPriceOptionForQuote(
     customer_type: option.customer_type,
     binding_months: option.binding_months,
     notice_months: option.notice_months,
+    ...(option.notice_days == null ? {} : { notice_days: option.notice_days }),
     auto_renew_enabled: option.auto_renew_enabled,
     renewal_term_months: option.renewal_term_months,
     default: option.is_default,

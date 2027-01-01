@@ -1,3 +1,4 @@
+import { parseNoticePeriod } from "@/lib/customer-contracts/noticePeriod";
 import { z } from "zod";
 
 import { slugifyContract } from "@/lib/contracts/slug";
@@ -252,6 +253,7 @@ export type ParsedAdminContractForm = {
   greenFeeValue: number | null;
   bindingMonths: number | null;
   noticeMonths: number | null;
+  noticeDays: number | null;
   automaticRenewal: boolean;
   automaticRenewalTermMonths: number | null;
   powerOfAttorneyMode: PowerOfAttorneyMode;
@@ -344,7 +346,9 @@ export function parseAdminContractForm(formData: FormData): ParsedAdminContractF
     throw new Error("Rabatt kräver en rabattperiod på minst en månad.");
 
   const bindingMonths = nullableInteger(raw(formData, "default_binding_months"), "Bindningstid");
-  const noticeMonths = nullableInteger(raw(formData, "default_notice_months"), "Uppsägningstid");
+  const notice = parseNoticePeriod(raw(formData, "default_notice_months"), raw(formData, "default_notice_days"));
+  if (!notice.ok) throw new Error(notice.message);
+  const { noticeMonths, noticeDays } = notice;
   if ((bindingMonths ?? 0) < 0 || (noticeMonths ?? 0) < 0)
     throw new Error("Bindnings- och uppsägningstid får inte vara negativa.");
 
@@ -683,6 +687,7 @@ export function parseAdminContractForm(formData: FormData): ParsedAdminContractF
     greenFeeValue,
     bindingMonths,
     noticeMonths,
+    noticeDays,
     automaticRenewal,
     automaticRenewalTermMonths,
     powerOfAttorneyMode,

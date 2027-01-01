@@ -58,6 +58,7 @@ const WEBSITE_COMPATIBILITY_FIELDS = [
   'public_price_text',
   'binding_months',
   'notice_months',
+  'notice_days',
   'website_cta_enabled',
   'price_areas',
   'automatic_renewal',

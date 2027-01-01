@@ -357,6 +357,7 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
       green_fee_value: selected.greenFeeValue,
       binding_months: input.body.contract?.binding_months ?? null,
       notice_months: input.body.contract?.notice_months ?? null,
+      ...(input.body.contract?.notice_days == null ? {} : { notice_days: input.body.contract.notice_days }),
       terms_version: selected.termsVersion,
       agreement_channel: WEBSITE_APPLICATION_CONTRACT_CHANNEL,
       metadata: {
