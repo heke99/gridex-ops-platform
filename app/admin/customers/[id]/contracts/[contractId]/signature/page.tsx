@@ -2,7 +2,7 @@ import { signatureEmailBlocker } from '@/lib/customer-contracts/signatureEmailRe
 import { protectedCustomerAccess } from '@/lib/customers/protectedIdentity'
 import { FIRST_MAIL_HOLD, firstMailApproverText } from '@/lib/email/firstMailApproval'
 import RestrictedCustomerNotice from '@/components/admin/customers/RestrictedCustomerNotice'
-import { SEND_CONTRACT_SIGNATURE_REQUIREMENT, SIGNATURE_COMPANY_NOT_OPERATIONAL, usesSavedSignatureOnly, savedSignatureBlocker } from './policy'
+import { SEND_CONTRACT_SIGNATURE_REQUIREMENT, SIGNATURE_COMPANY_NOT_OPERATIONAL, usesSavedSignatureOnly, savedSignatureBlocker, hasCurrentSignatureMembership } from './policy'
 import { canSendSignatureForCompany } from '@/lib/tenant/governance'
 import Link from 'next/link'
 import { randomUUID } from 'node:crypto'
@@ -188,7 +188,8 @@ export default async function ContractSignatureAdminPage({
   if (await protectedCustomerAccess({ companyId, actorUserId: access.userId, customerId, subject: 'document' }) === 'denied') {
     return <RestrictedCustomerNotice title="Avtalet är begränsat" backHref="/admin/customers" backLabel="← Till kundlistan" />
   }
-  const canWrite = await canPresentAdminAction(SEND_CONTRACT_SIGNATURE_REQUIREMENT)
+  const canWrite = await canPresentAdminAction(SEND_CONTRACT_SIGNATURE_REQUIREMENT) &&
+    await hasCurrentSignatureMembership(access, companyId)
 
   const [{ data: customer, error: customerError }, { data: contract, error: contractError }, { data: requests, error: requestError }] =
     await Promise.all([

@@ -25,7 +25,7 @@ vi.mock('next/cache',()=>({revalidatePath:()=>undefined}))
 vi.mock('next/navigation',()=>({redirect:(url:string)=>{throw Error('REDIRECT:'+url)},unstable_rethrow:(e:unknown)=>{if(e instanceof Error&&e.message.startsWith('REDIRECT:'))throw e}}))
 vi.mock('@/lib/admin/guards',()=>({requireAdminActionAccess:async(required: string[] | PermissionRequirement)=>{
   if (!io.platform && !hasPermissionRequirement(io.permissions, Array.isArray(required) ? {anyOf:required} : required)) throw Error('Forbidden')
-  return {userId:'staff-a',permissions:io.permissions,isPlatformAdmin:io.platform}
+  return {userId:'staff-a',companyId:'company-a',permissions:io.permissions,isPlatformAdmin:io.platform}
 }}))
 vi.mock('@/lib/tenant/entityGuards',()=>({loadCustomerTenantContext:async()=>({companyId:'company-a'}),assertContractTenant:async()=>undefined}))
 vi.mock('@/lib/customer-contracts/db',()=>({getCustomerContractById:async()=>null}))
@@ -49,6 +49,7 @@ beforeEach(()=>{
   vi.stubGlobal('React',React)
   io.sent=[];io.updateError=null;io.updateCalls=0;io.platform=false;io.permissions=['contracts.write','contracts.create']
   io.tables={companies:[{id:'company-a',is_active:true,lifecycle_status:'active',suspended_at:null}],customer_contracts:[{id:'contract-a',company_id:'company-a',customer_id:'customer-a',customer_site_id:'site-a',site_id:'site-a',status:'pending_signature',signed_at:null}],
+    company_memberships:[{ user_id: 'staff-a', company_id: 'company-a', status: 'active', is_active: true, accepted_at: '2025-01-01T00:00:00Z', disabled_at: null, removed_at: null, suspended_at: null }],
     customer_sites:[{id:'site-a',company_id:'company-a',customer_id:'customer-a'}],customers:[{id:'customer-a',company_id:'company-a',email:'signer@example.invalid'}],customer_contract_signature_requests:[],
     gridex_tenant_email_dispatch_readiness_v:[{company_id:'company-a',event_key:'contract.confirmation_sent',enabled:true,template_active:true,can_send:true,domain_status:'verified',sender_email:'avtal@example.invalid'}]}
 })
@@ -81,6 +82,13 @@ describe('ordinary OPS signature sends require the contract exact site',()=>{
     contract().site_id=null;contract().customer_site_id=null
     const f=signatureForm()
     await expect(sendContractSignatureLinkAction(f)).rejects.toThrow(/REDIRECT:.*error=.*anl%C3%A4ggning/)
+    expect(io.sent).toHaveLength(0)
+  })
+  it.each(['disabled_at','removed_at','suspended_at','accepted_at'])('stoppar fel medlemskap vid %s före begäran', async key => {
+    io.permissions=['contracts.request_signature']
+    Object.assign(contract(), {contract_publication_version_id:'v',contract_product_version_id:'p',price_plan_version_id:'price',legal_bundle_version_id:'legal'})
+    io.tables.company_memberships[0][key] = key === 'accepted_at' ? '2099-01-01T00:00:00Z' : '2025-02-01T00:00:00Z'
+    await expect(sendContractSignatureLinkAction(signatureForm())).rejects.toThrow(/REDIRECT:.*error=.*medlemskap/)
     expect(io.sent).toHaveLength(0)
   })
   it('permits a saved request without granting creation or changing recipient or terms', async () => {

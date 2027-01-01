@@ -4,7 +4,7 @@ import { MIXED_INTERVAL_FIELD, MIXED_INTERVAL_REQUIRED_MESSAGE } from '@/lib/cus
 import { signatureEmailBlocker, signatureEmailErrorMessage } from '@/lib/customer-contracts/signatureEmailReadiness'
 import { recordEarlyStartRequest } from '@/lib/customer-legal/earlyStartRequest'
 import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
-import { SEND_CONTRACT_SIGNATURE_REQUIREMENT, SIGNATURE_COMPANY_NOT_OPERATIONAL, usesSavedSignatureOnly, savedSignatureBlocker } from './policy'
+import { SEND_CONTRACT_SIGNATURE_REQUIREMENT, SIGNATURE_COMPANY_NOT_OPERATIONAL, usesSavedSignatureOnly, savedSignatureBlocker, hasCurrentSignatureMembership } from './policy'
 import { canSendSignatureForCompany } from '@/lib/tenant/governance'
 import { redirect, unstable_rethrow } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
@@ -170,6 +170,9 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
     const guard = await requireAdminActionAccess(SEND_CONTRACT_SIGNATURE_REQUIREMENT)
     const { companyId } = await loadCustomerTenantContext(customerId, guard)
     await assertContractTenant({ companyId, customerId, contractId })
+    if (!await hasCurrentSignatureMembership(guard, companyId)) {
+      throw new Error('Ditt medlemskap i bolaget behöver vara aktivt för att begära underskrift.')
+    }
     // R19. The link opens the whole agreement, and the address can be typed in the form.
     if (await protectedCustomerAccess({ companyId, actorUserId: guard.userId, customerId, subject: 'document' }) === 'denied') {
       throw new Error(RESTRICTED_CUSTOMER_MESSAGE)

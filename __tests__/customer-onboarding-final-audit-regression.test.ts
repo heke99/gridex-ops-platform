@@ -13,6 +13,7 @@ let intakeUI: Record<string, unknown>
 let receivedNextStepAccess: unknown
 let pushedUrls: string[]
 let contract: Record<string, unknown>
+let membership: Record<string, unknown>
 let signatureCompany: Record<string, unknown>
 let replacementTargets: Array<{ id: string }>
 let replacementLookupError: { code: string; message: string } | null
@@ -29,7 +30,7 @@ const pageKeyGuard = async (pageKey: AdminPageKey) => {
 const client = {
   auth: { getUser: async () => ({ data: { user: { email: 'staff@example.invalid' } } }) },
   from(table: string) {
-    const result = table === 'customers' ? { customer_number: '1001', full_name: 'Syntetisk kund', email: 'kund@example.invalid' } : table === 'customer_contracts' ? contract : table === 'companies' ? signatureCompany : []
+    const result = table === 'company_memberships' ? { status: 'active', is_active: true, accepted_at: '2025-01-01T00:00:00Z', disabled_at: null, removed_at: null, suspended_at: null, ...membership } : table === 'customers' ? { customer_number: '1001', full_name: 'Syntetisk kund', email: 'kund@example.invalid' } : table === 'customer_contracts' ? contract : table === 'companies' ? signatureCompany : []
     let replacementLookup = false
     const q: unknown = new Proxy({}, { get: (_, key) => {
       if (key === 'select') return (columns: string) => { replacementLookup = table === 'customer_contract_signature_requests' && columns === 'id'; return q }
@@ -112,6 +113,7 @@ async function intake(params: Record<string, string> = {}) {
 }
 beforeEach(() => {
   permissions = []; platform = false; operational = true; siteReady = true; pushedUrls = []; receivedNextStepAccess = undefined; intakeUI = { status: "success", message: "Kund skapad", createdCustomerId: "customer-a", values: {}, fieldErrors: {} }
+  membership = {}
   signatureCompany = { is_active: true, lifecycle_status: 'active', suspended_at: null }
   replacementTargets = []
   replacementLookupError = null
@@ -140,6 +142,14 @@ it('retains signature details for a reader without offering a send command', asy
   expect(html).toContain('1001')
   expect(html).not.toContain('name="recipient_email"')
   expect(html).toContain('behörig')
+})
+it.each(['disabled_at','removed_at','suspended_at','accepted_at'])('visar historik men inte signering vid fel medlemskap för %s', async date => {
+  permissions = ['contracts.read','contracts.request_signature']
+  membership[date] = date === 'accepted_at' ? '2099-01-01T00:00:00Z' : '2025-02-01T00:00:00Z'
+  Object.assign(contract, {contract_publication_version_id:'v',contract_product_version_id:'p',price_plan_version_id:'price',legal_bundle_version_id:'legal'})
+  const html = await signature()
+  expect(html).toContain('Signeringshistorik')
+  expect(html).not.toContain('name="recipient_email"')
 })
 it('limits a signature-only request to a prepared agreement and its saved recipient', async () => {
   permissions = ['contracts.read','contracts.request_signature']

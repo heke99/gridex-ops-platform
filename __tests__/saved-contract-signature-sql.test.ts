@@ -15,6 +15,7 @@ it('begränsar signering till sparat avtal och mottagare i rätt bolag, utan rä
         [role,role === 'super_admin' ? 'platform':'company'])
     }
     await applyForwardMigration(db, '20270120680651_request_saved_contract_signature.sql')
+    await applyForwardMigration(db, '20270120680661_saved_signature_membership_dates.sql')
     const a = await seedSignable(db, 4400, CLIENT_A)
     const b = await seedSignable(db, 4500, CLIENT_B)
     const mailbox = 'kund@prov.test'
@@ -52,6 +53,20 @@ it('begränsar signering till sparat avtal och mottagare i rätt bolag, utan rä
       } else {
         await expect(queue(a),role).rejects.toMatchObject({code:'42501'})
       }
+    }
+    // Samma kommando får inte återanvändas med en avslutad eller ännu inte påbörjad tillhörighet.
+    for (const change of ['disabled_at=now()', 'removed_at=now()', 'suspended_at=now()', "accepted_at=now()+interval '1 day'"]) {
+      await db.exec('reset role')
+      await seed(db,`update company_memberships set ${change}
+        where user_id='${OUTSIDER}' and company_id='${CLIENT_A}' and status='active' and is_active`)
+      await service()
+      await expect(queue(a), change).rejects.toMatchObject({code:'42501'})
+      await expect(prepare(a), change).rejects.toMatchObject({code:'42501'})
+      await db.exec('reset role')
+      await seed(db,`update company_memberships set disabled_at=null,removed_at=null,suspended_at=null,accepted_at=now()
+        where user_id='${OUTSIDER}' and company_id='${CLIENT_A}'`)
+      await service()
+      expect((await queue(a)).rows, change).toEqual([{receipt:null}])
     }
     await expect(queue(a, mailbox, 'website')).rejects.toMatchObject({code:'42501'})
     await expect(queue(a, 'annan@example.invalid')).rejects.toMatchObject({message:'signature_saved_recipient_required'})
