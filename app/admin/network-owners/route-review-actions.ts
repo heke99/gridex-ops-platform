@@ -19,9 +19,10 @@ const batchSize = 5
 
 async function loadReview() {
   const who = await requirePlatformAdminActionAccess()
-  if (!who.isAdmin || !who.isPlatformAdmin || !who.roles.some(isPlatformSuperAdminRole) || !who.companyId) {
+  if (!who.isAdmin || !who.isPlatformAdmin || !who.roles.some(isPlatformSuperAdminRole)) {
     throw Error('route_review_scope_required')
   }
+  if (!who.companyId) return { kind: 'error' as const, message: 'Välj ett bolag först.' }
   const { moves, reviews } = await readRouteReviews(who.userId, who.companyId)
   const holds = new Map<string, Hold>()
   for (const { receiverEdielId: id, problem } of reviews) {
@@ -48,6 +49,7 @@ async function loadReview() {
 export async function reviewGridOwnerRoutes(_previous: RouteReviewState, form: FormData): Promise<RouteReviewState> {
   const current = await loadReview().catch(() => null)
   if (!current) return { kind: 'error', message: 'Listan kunde inte läsas. Kontrollera din behörighet och försök igen.' }
+  if (current.kind === 'error') return current
   if (form.get('action') === 'preview') return current.preview
   if (form.get('action') !== 'approve' || !current.batch.length || form.get('proof') !== current.preview.proof) {
     return { kind: 'error', message: 'Underlaget stämmer inte längre. Inget flyttades. Granska listan på nytt.' }

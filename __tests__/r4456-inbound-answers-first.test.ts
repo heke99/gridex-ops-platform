@@ -76,10 +76,12 @@ import { runInboundEdielMailEngine } from '@/lib/inbound-mail/edielMailboxPoller
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const A = id(5), mailboxId = id(6), actorUserId = id(1), E66 = id(2)
+const received = new Map<string, number>()
 let waiting: string[] = [], finished: string[][] = [], claimFailures = 0
 
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse('2027-04-01T06:00:00Z'), toFake: ['Date'] })
+  received.clear()
   ports.history.length = 0; ports.selected.length = 0; waiting = []; finished = []; claimFailures = 0
   ports.overdue.mockReset().mockResolvedValue(0)
   ports.queue.mockReset().mockResolvedValue({ processed: 0, failed: 0 })
@@ -96,9 +98,12 @@ beforeEach(() => {
         return { data: null, error: { message: 'canceling statement due to statement timeout' } }
       }
       waiting = [...new Set([...waiting, ...args.p_sources!])]
-      return { data: { token: id(77), sources: waiting.slice(0, 400), waiting: waiting.length, oldestSeconds: 0 }, error: null }
+      for (const source of waiting) if (!received.has(source)) received.set(source, Date.now())
+      const oldestSeconds = waiting.length ? Math.floor((Date.now() - received.get(waiting[0])!) / 1000) : 0
+      return { data: { token: id(77), sources: waiting.slice(0, 400), waiting: waiting.length, oldestSeconds }, error: null }
     }
     if (name === 'gridex_finish_inbound_answers_v1') {
+      for (const source of args.p_done!) received.delete(source)
       finished.push(args.p_done!); waiting = waiting.filter(own => !args.p_done!.includes(own))
       return { data: waiting.length, error: null }
     }
@@ -382,6 +387,7 @@ it('larmar genast för tusen väntande svar och hämtar resten i senare körning
   const sources = Array.from({ length: 1000 }, (_, i) => id(10_000 + i))
   // Start every six minutes, allowing for a full previous run and a later scheduled tick.
   const arrival = Date.now()
+  for (const source of sources) received.set(source, arrival)
   const runAt = async (minute: number, ids: string[]) => {
     vi.setSystemTime(arrival + minute * 60_000)
     const result = await round(ids, { turn: 20_000, answer: 300 })
@@ -390,11 +396,13 @@ it('larmar genast för tusen väntande svar och hämtar resten i senare körning
     return result
   }
   const first = await runAt(6, sources)
-  expect(first.result.debug.answerQueueWarning).toEqual({ reason: 'large_queue', waiting: 1000, oldestSeconds: 0 })
+  expect(first.result.debug.answerQueueWarning).toEqual({ reason: 'large_queue', waiting: 1000, oldestSeconds: 360 })
   expect(ports.history[0]).toMatchObject({ status: 'warning', metadata: { answerQueueWarning: { waiting: 1000 } } })
   expect(finished[0]).toHaveLength(400)
-  await runAt(12, [])
-  await runAt(18, [])
+  const second = await runAt(12, [])
+  expect(second.result.debug.answerQueueWarning).toEqual({ reason: 'waiting_ten_minutes', waiting: 600, oldestSeconds: 720 })
+  const third = await runAt(18, [])
+  expect(third.result.debug.answerQueueWarning).toEqual({ reason: 'waiting_ten_minutes', waiting: 200, oldestSeconds: 1080 })
   expect(finished.flat()).toEqual(sources)
   expect(waiting).toEqual([])
 })
@@ -410,10 +418,11 @@ it.each([[599, undefined], [600, 'waiting_ten_minutes'], [1800, 'deadline_reache
 it('varnar före tidsgränsen även när tusen långsamma svar inte hinns med', async () => {
   const sources = Array.from({ length: 1000 }, (_, i) => id(20_000 + i))
   const arrival = Date.now()
+  for (const source of sources) received.set(source, arrival)
   for (const minute of [6, 12, 18, 24]) {
     vi.setSystemTime(arrival + minute * 60_000)
     const result = await round(minute === 6 ? sources : [], { turn: 20_000, answer: 10_000 })
-    expect(result.result.debug.answerQueueWarning?.reason).toBe('large_queue')
+    expect(result.result.debug.answerQueueWarning?.reason).toBe(minute < 12 ? 'large_queue' : 'waiting_ten_minutes')
     expect(Date.now() - arrival).toBeLessThan(30 * 60_000)
   }
   expect(waiting.length).toBeGreaterThan(0)

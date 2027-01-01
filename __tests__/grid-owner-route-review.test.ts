@@ -88,10 +88,14 @@ it('kräver samma person, bolag och underlag för hela urvalet', async () => {
 })
 
 it('visar inget och gör ingen ändring utan superadministratör och bolag', async () => {
-  for (const change of [{ roles: ['platform_admin'] }, { isAdmin: false }, { companyId: null }]) {
+  for (const change of [{ roles: ['platform_admin'] }, { isAdmin: false }]) {
     guard.mockResolvedValue({ ...actor, ...change })
     expect(await run('preview')).toMatchObject({ kind: 'error' })
     expect(await run('approve')).toMatchObject({ kind: 'error' })
+  }
+  guard.mockResolvedValue({ ...actor, companyId: null })
+  for (const action of ['preview', 'approve']) {
+    expect(await run(action)).toEqual({ kind: 'error', message: 'Välj ett bolag först.' })
   }
   expect(rpc).not.toHaveBeenCalled()
 })
