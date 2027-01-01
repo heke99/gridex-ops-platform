@@ -87,6 +87,7 @@ const access = {
     'gridex_answer_alarms.may_answer_v1',
     'gridex_answer_alarms.open_v1',
     'gridex_answer_alarms.owners_v1',
+    'gridex_answer_alarms.settings_v1',
     'gridex_answer_alarms.targets_v1',
     'gridex_answer_alarms.unmatched_confirmation_v1',
     'gridex_billing_source.basis_key_v1',

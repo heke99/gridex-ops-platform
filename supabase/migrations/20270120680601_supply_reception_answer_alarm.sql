@@ -7,8 +7,8 @@ SET LOCAL lock_timeout = '5s';
 DO $migration$
 DECLARE
   target constant regprocedure := 'gridex_answer_alarms.open_v1()'::regprocedure;
-  prior constant text := '8f3cacc8a55c624d209d422a29a26937dce3874c5e5a0112e6e8b5c433322aaa';
-  wanted constant text := '38d73ac898485ce8ac4ad4d083d989f9b554bb2bb75f66a93a395baeba58f18f';
+  prior constant text := '3c45957c1dd38a24554361a1d6f4baec047849449ba25b21913936d7a7ed6242';
+  wanted constant text := 'b7ed14e0c4463554456f551e7acd46fe9eaff69f5838aafc51b3df7a803642a9';
   task_columns constant text := 'select t.id,t.company_id,t.created_at,t.due_at,case t.task_type';
   inbound constant text := $anchor$where m.environment='production' and m.direction='inbound'$anchor$;
   extra constant text := $clause$

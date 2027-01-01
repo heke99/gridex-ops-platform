@@ -21,6 +21,13 @@ revoke all on gridex_answer_alarms.recipients from public,anon,authenticated,ser
 insert into public.platform_table_classification(table_name,kind,rationale,null_company_meaning,classified_by) values
  ('gridex_answer_alarms.recipients','tenant','Who in the company gets mail when a received message must be answered within 30 minutes; company_id is the key, written only by gridex_save_answer_alarm_recipient_v1.',null,'migration:20270120680530');
 
+-- Våra egna tider för när en person ska få mejl (ägarbeslut 2026-12-31). De är inga svarsfrister enligt Ediel:
+-- uppgiftens frist sätts av den publicerade regelutgåvan och läses bara här. Ändras tiderna ändras bara larmet.
+create function gridex_answer_alarms.settings_v1() returns table(answer_within interval,remind_before interval)
+language sql immutable security definer set search_path=pg_catalog as $$
+ select interval '30 minutes',interval '10 minutes'
+$$;
+
 -- Aktiva ägare i just det här bolaget. Adressen är tom om kontot är avstängt.
 create function gridex_answer_alarms.owners_v1(c uuid) returns table(user_id uuid,email text)
 language sql stable security definer set search_path=pg_catalog as $$
@@ -76,7 +83,7 @@ language sql stable security definer set search_path=pg_catalog as $$
   from task t join public.ediel_messages m on m.company_id=t.company_id
    and m.id=case when t.message ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then t.message::uuid end
   where m.environment='production' and m.direction='inbound'
-   and t.due_at<=coalesce(m.message_received_at,m.created_at)+interval '30 minutes'
+   and t.due_at<=coalesce(m.message_received_at,m.created_at)+(select s.answer_within from gridex_answer_alarms.settings_v1() s)
   union all
   select m.id,m.company_id,null,4,i.created_at,coalesce(m.message_received_at,m.created_at),null
   from public.ediel_inbound_cases i join public.ediel_messages m on m.company_id=i.company_id and m.id=i.ediel_message_id
@@ -135,8 +142,8 @@ language sql stable security definer set search_path=pg_catalog as $$
  union all
  select 'answer:'||r.message_id||':reminder:'||r.target,case when r.owner_always then 'answer_switch_reminder' else 'answer_reminder' end,
   r.company_id,r.occurred_at,r.due_at,'/admin/operations/tasks?taskId='||r.task_id,r.email,r.covers
- from checked r where r.task_id is not null and now()>=r.due_at-interval '10 minutes' and now()<r.due_at
-  and r.first_sent_at<r.due_at-interval '10 minutes'
+ from checked r where r.task_id is not null and now()>=r.due_at-(select s.remind_before from gridex_answer_alarms.settings_v1() s) and now()<r.due_at
+  and r.first_sent_at<r.due_at-(select s.remind_before from gridex_answer_alarms.settings_v1() s)
 $$;
 
 -- Alla aktuella uppgifter för samma meddelande täcks av ett och samma larm, även när det går till drift.

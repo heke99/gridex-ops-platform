@@ -7,7 +7,7 @@ DO $migration$
 DECLARE
   target constant regprocedure := 'gridex_answer_alarms.covered_v1()'::regprocedure;
   prior constant text := '0d028dffd9e5e2967fc788f070f3a9c17f9a7de78ba7bddb14e961183abb0a95';
-  wanted constant text := 'fa270745082eb1b317a2e15b74e932eb00dd648c3caafb6eff201d64b66e61f3';
+  wanted constant text := '8c2a189d86b5b0c8f6ed9576d1c0505cbb69f8550870fdf1e741b76e369bc72f';
   attrs jsonb;
   definition text;
   original text;
@@ -56,7 +56,7 @@ BEGIN
   SELECT prosrc INTO STRICT answer_source FROM pg_catalog.pg_proc
     WHERE oid='gridex_answer_alarms.open_v1()'::regprocedure;
   IF encode(sha256(convert_to(answer_source,'UTF8')),'hex') IS DISTINCT FROM
-     '38d73ac898485ce8ac4ad4d083d989f9b554bb2bb75f66a93a395baeba58f18f' THEN
+     'b7ed14e0c4463554456f551e7acd46fe9eaff69f5838aafc51b3df7a803642a9' THEN
     RAISE EXCEPTION 'supply_alarm_coverage_answer_source_changed';
   END IF;
   SELECT to_jsonb(p)-'prosrc', pg_get_functiondef(p.oid), p.prosrc, encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')

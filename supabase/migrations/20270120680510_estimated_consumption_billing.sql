@@ -801,4 +801,6 @@ DO $$ DECLARE f regprocedure; BEGIN
  END LOOP;
 END $$;
 
+-- Filen skapar läsare av meddelandereferenser. Räkna om registret över äldre referenser sist, som provet kräver.
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
 COMMIT;

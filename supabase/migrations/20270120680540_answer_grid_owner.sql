@@ -235,4 +235,6 @@ revoke all on function public.gridex_ediel_answer_view_v1(uuid),public.gridex_ch
 -- Bara den inloggades egen session.
 grant execute on function public.gridex_ediel_answer_view_v1(uuid),public.gridex_choose_ediel_answer_v1(uuid,jsonb),public.gridex_check_ediel_answer_v1(uuid),
  public.gridex_ediel_answered_elsewhere_v1(uuid,text) to authenticated;
+-- Filen skapar läsare av meddelandereferenser. Räkna om registret över äldre referenser sist, som provet kräver.
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
 commit;
