@@ -34,7 +34,7 @@ const OPS = 'ops-alingsas', PLATFORM = 'platform-alingsas'
 const input = () => ({
   companyId: 'tenant-a',
   request: { id: 'request-a', company_id: 'tenant-a', customer_id: 'customer-a', customer_site_id: 'site-a', grid_owner_id: null, status: 'waiting_manual_response' },
-  extracted: { facility_id: '735999100000000001', grid_area_code: 'ALS', price_area_code: 'SE3' },
+  extracted: { facility_id: '735999100000000003', grid_area_code: 'ALS', price_area_code: 'SE3' },
   senderCredible: true,
   automaticInbound: { inboundId: 'mail-a', sourceHash: 'a'.repeat(64) },
 })

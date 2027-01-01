@@ -22,6 +22,12 @@ import type {
   PriceAreaLocalityInput,
 } from "@/lib/masterdata/validators";
 import { METER_POINT_ID_REQUIRED_MESSAGE } from "@/lib/masterdata/validators";
+import {
+  assertChangedIdCheckDigit,
+  edielMeteringPointIdChange,
+  METERING_POINT_ID_IN_USE_MESSAGE,
+  SWITCH_STATUSES_USING_METERING_POINT_ID,
+} from "@/lib/metering/edielMeteringPointId";
 
 async function getActorId(supabase: SupabaseClient): Promise<string | null> {
   const {
@@ -640,6 +646,29 @@ export async function getMeteringPointById(
   return (data as MeteringPointRow | null) ?? null;
 }
 
+async function storedMeteringPointIdentity(supabase: SupabaseClient, id: string, companyId: string) {
+  const { data, error } = await supabase
+    .from("metering_points")
+    .select("meter_point_id,ediel_metering_point_id")
+    .eq("id", id)
+    .eq("company_id", companyId)
+    .maybeSingle();
+  if (error) throw error;
+  return data as { meter_point_id: string | null; ediel_metering_point_id: string | null } | null;
+}
+
+async function assertNoSwitchUsesMeteringPointId(supabase: SupabaseClient, id: string, companyId: string) {
+  const { data, error } = await supabase
+    .from("supplier_switch_requests")
+    .select("id")
+    .eq("company_id", companyId)
+    .eq("metering_point_id", id)
+    .in("status", [...SWITCH_STATUSES_USING_METERING_POINT_ID])
+    .limit(1);
+  if (error) throw error;
+  if (data?.length) throw new Error(METERING_POINT_ID_IN_USE_MESSAGE);
+}
+
 export async function saveMeteringPoint(
   supabase: SupabaseClient,
   input: MeteringPointInput,
@@ -648,9 +677,16 @@ export async function saveMeteringPoint(
   // identitetsfälten.
   const meterPointId = input.meter_point_id?.trim();
   if (!meterPointId) throw new Error(METER_POINT_ID_REQUIRED_MESSAGE);
+  const before = input.id ? await storedMeteringPointIdentity(supabase, input.id, input.company_id) : null;
+  assertChangedIdCheckDigit(meterPointId, before?.meter_point_id);
+  const edielIdChange = edielMeteringPointIdChange(meterPointId, before, input.site_facility_id);
+  if (input.id && before?.ediel_metering_point_id && "ediel_metering_point_id" in edielIdChange) {
+    await assertNoSwitchUsesMeteringPointId(supabase, input.id, input.company_id);
+  }
   const actorId = await getActorId(supabase);
 
   const payload = {
+    ...edielIdChange,
     company_id: input.company_id,
     customer_id: input.customer_id,
     site_id: input.site_id,

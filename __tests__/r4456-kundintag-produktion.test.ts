@@ -50,7 +50,7 @@ describe('a customer specific contract for a production facility', () => {
     expect(io.commands).toEqual([])
     await expect(intake({ contractOfferId: 'consumption', siteType: 'consumption' })).rejects.toThrow('command captured')
     await expect(intake({ contractOfferId: 'production', siteType: 'production' })).rejects.toThrow('command captured')
-    await expect(intake({ contractOfferId: 'consumption', siteType: 'mixed', meterPointId: '735999900000000017' })).rejects.toThrow('command captured'); expect(io.commands.at(-1)!.metering_point).toMatchObject({ measurement_type: 'consumption' })
+    await expect(intake({ contractOfferId: 'consumption', siteType: 'mixed', meterPointId: '735999900000000016' })).rejects.toThrow('command captured'); expect(io.commands.at(-1)!.metering_point).toMatchObject({ measurement_type: 'consumption' })
     expect(io.commands.map(command => command.contract?.energy_direction)).toEqual([undefined, 'production', undefined])
   })
 })

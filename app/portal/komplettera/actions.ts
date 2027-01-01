@@ -8,6 +8,7 @@ import {
   PORTAL_COMPLETION_EMPTY_MESSAGE,
   PORTAL_COMPLETION_FAILED_MESSAGE,
 } from "@/lib/customer-portal/completionFlash";
+import { hasWrongCheckDigit, METERING_POINT_CHECK_DIGIT_MESSAGE } from "@/lib/metering/edielMeteringPointId";
 import { supabaseService } from "@/lib/supabase/service";
 import { isUuid } from "@/lib/validation/uuid";
 
@@ -63,6 +64,7 @@ export async function submitPortalCompletionAction(formData: FormData) {
     email: text(formData, "email"),
   };
   if (!Object.values(payload).some(Boolean)) blocked(PORTAL_COMPLETION_EMPTY_MESSAGE);
+  if (hasWrongCheckDigit(payload.facilityId) || hasWrongCheckDigit(payload.meterPointId)) blocked(METERING_POINT_CHECK_DIGIT_MESSAGE);
 
   let caseId: string | undefined;
   try {

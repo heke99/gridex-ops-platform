@@ -93,7 +93,7 @@ beforeEach(() => {
     customer_id: customer,
     site_id: siteA,
     status: 'active',
-    meter_point_id: '735999000000000001',
+    meter_point_id: '735999000000000006',
   }]
   backend.powers = [power()]
   backend.switches = []
