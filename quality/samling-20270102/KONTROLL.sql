@@ -169,7 +169,8 @@ with expected(wave,version,filename,sha) as (values
   ('2','20270120680564','20270120680564_portal_address_receipt.sql','5768611226c4c60f067be295885be9b5acb4ad773bfed90a46d49f70f65f72e9'),
   ('2','20270120680565','20270120680565_release_export_evidence.sql','dfa969d0b70897af2a5d2c10c3780d06d182e66f3a4275abaf442c49013f3270'),
   ('2','20270120680569','20270120680569_control_tower_counts.sql','619f1612ef208ae136861c9c399d1b8cb99c032f0ec81d9bd2a19a8a36068e9a'),
-  ('2','20270120680570','20270120680570_platform_mail_freeze.sql','2f4626fb09af2d7a65c0b563b4ed87667368d2f36e8a9afa44dc29d13eadd2a4')
+  ('2','20270120680570','20270120680570_platform_mail_freeze.sql','2f4626fb09af2d7a65c0b563b4ed87667368d2f36e8a9afa44dc29d13eadd2a4'),
+  ('2','20270120680571','20270120680571_public_contract_backfill_super_admin.sql','082e0cde9b8a3f9b682bfb336512cbaeb6e723aa83f317076cfe40ba243823b7')
 ), evidence as (
  select e.*, l.version is not null as installed, l.name as ledger_name, l.version as actual_version,
    r.receipt_id, r.source_file_sha256, r.recorded_input_sha256

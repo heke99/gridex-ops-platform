@@ -446,6 +446,22 @@ describe('bolagsprövningen i tjänstens egna funktioner', () => {
       return (await probe.call(signature, 'service_role', args, [])).error
     } finally { await db.exec('rollback') }
   }
+  it('kräver aktiv superadmin före avtalsreparation med och utan bolag', async () => {
+    const name = 'gridex_apply_public_contract_backfill_v1'
+    const denied = '42501 PUBLICATION_BACKFILL_SUPER_ADMIN_REQUIRED  '
+    for (const company of [COMPANY.A, COMPANY.B, null]) {
+      const args = { p_company_id: company, p_offer_id: UNKNOWN_ID, p_channel: 'website', p_publication_version_id: null }
+      for (const actor of [MEMBER.A, MEMBER.B, UNKNOWN_ID]) {
+        expect(await call(name, { ...args, p_actor_user_id: actor })).toBe(denied)
+      }
+      const admin = { ...args, p_actor_user_id: PLATFORM_ADMIN }
+      expect(await call(name, admin, `update public.admin_users set role='platform_admin' where user_id='${PLATFORM_ADMIN}'`)).toBe(denied)
+      expect(await call(name, admin, `update public.admin_users set is_active=false where user_id='${PLATFORM_ADMIN}'`)).toBe(denied)
+      expect(await call(name, { ...args, p_actor_user_id: null })).toContain('22023 PUBLICATION_BACKFILL_ACTOR_REQUIRED')
+      expect(await call(name, admin)).toBeNull()
+    }
+  }, 120_000)
+
   const messageOf = (side: 'A' | 'B') => String(graph.value('ediel_messages', side, 'id'))
   /** Brevet saknar bolag, och B är den tekniska mottagaren. */
   const technicalB = () => `update public.ediel_messages set company_id=null,direction='inbound',environment='test',raw_payload='PROV' where id='${messageOf('B')}';

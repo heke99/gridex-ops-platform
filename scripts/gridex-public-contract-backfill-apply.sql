@@ -27,14 +27,7 @@
 -- without allowing one bad legacy row to roll back unrelated safe repairs.
 begin;
 
-select *
-from public.gridex_preview_public_contract_backfill_v1(
-  p_company_id := :'company_id'::uuid,
-  p_offer_id := nullif(:'offer_id','')::uuid,
-  p_publication_version_id := nullif(:'publication_version_id','')::uuid,
-  p_channel := nullif(:'channel','')
-);
-
+-- Låt funktionen kontrollera superadmin innan några kandidater läses.
 select *
 from public.gridex_apply_public_contract_backfill_v1(
   p_company_id := :'company_id'::uuid,
@@ -44,7 +37,7 @@ from public.gridex_apply_public_contract_backfill_v1(
   p_actor_user_id := :'actor_id'::uuid
 );
 
--- A second preview in the same transaction shows unresolved/manual candidates
+-- A preview in the same transaction shows unresolved/manual candidates
 -- and proves that safely repaired candidates no longer propose another change.
 select *
 from public.gridex_preview_public_contract_backfill_v1(

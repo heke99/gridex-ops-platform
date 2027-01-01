@@ -1,9 +1,10 @@
--- Före 20270120680220–20270120680570, efter stora vågens 106 migreringar.
--- Endast kontrollsummor för funktionskod. Alla 23 spärrarna använder pg_proc.prosrc.
+-- Före 20270120680220–20270120680571, efter stora vågens 106 migreringar.
+-- Endast kontrollsummor för funktionskod. Alla 24 spärrarna använder pg_proc.prosrc.
 -- För 680226 och 680570 kommer funktionen från en tidigare fil i samlingen.
 -- Där jämför vi prosrc ur den filen (mellan $$) med nästa spärr. Ingen av dem
 -- kräver att den nya versionen redan finns i databasen. 680520 kontrollerar
 -- dessutom databasens ingångsversion av gridex_first_mail_overview_v1.
+-- Inför 680571 beräknas texten efter båda ändringarna i 680563 på ingångsversionen.
 -- En saknad funktion i databasen ger avviker utan att övriga rader försvinner.
 with krav(migrering, funktion, väntade_summor, källa, filsumma) as (
  values
@@ -52,11 +53,17 @@ with krav(migrering, funktion, väntade_summor, källa, filsumma) as (
   ('20270120680520', 'public.gridex_first_mail_overview_v1(uuid)',
    array['cf1789682bc6281c68c29b2c0e0f2f5b1aae6d7dcfbaa6789bd681254b99834b'], 'databas', null),
   ('20270120680570', 'public.gridex_first_mail_overview_v1(uuid)',
-   array['949385421d70fdcfd5f35423195a30d144a16e934df5a1712ccec42b16e4386f'], 'migrering 20270120680520', '949385421d70fdcfd5f35423195a30d144a16e934df5a1712ccec42b16e4386f')
+   array['949385421d70fdcfd5f35423195a30d144a16e934df5a1712ccec42b16e4386f'], 'migrering 20270120680520', '949385421d70fdcfd5f35423195a30d144a16e934df5a1712ccec42b16e4386f'),
+  ('20270120680571', 'public.gridex_apply_public_contract_backfill_v1(uuid,uuid,uuid,text,uuid)',
+   array['01fe63d3004bebf9d296f08ded5279f4bff81dbd0358933f6b783c4025f317e3'], 'databas efter beräknad 680563', null)
 ),
 kontroll as (
  select k.*, case when length(väntade_summor[1])=32 then 'md5' else 'sha256' end as metod,
-        case when filsumma is not null then filsumma
+        case when migrering='20270120680571' then
+               pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
+                 replace(replace(p.prosrc,'notice_months,auto_renew_enabled','notice_months,notice_days,auto_renew_enabled'),
+                         'source.notice_months,','source.notice_months,source.notice_days,'),'UTF8')),'hex')
+             when filsumma is not null then filsumma
              when length(väntade_summor[1])=32 then pg_catalog.md5(p.prosrc)
              else pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc,'UTF8')),'hex')
         end as faktisk_summa
