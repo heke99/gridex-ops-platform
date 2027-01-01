@@ -1,0 +1,111 @@
+{
+ "fall": "F1-KUND",
+ "kord": "2027-01-01T19:21:37.251Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "bolagets egen ansvariga kan registrera kund och avtal",
+   "facit": "sparat",
+   "utfall": {
+    "svar": {
+     "status": "success",
+     "message": "Kunden skapades. Kontrollera varningar: Telefonnummer matchar kund KE1353-100001 i detta bolag. Namn matchar kund KE1353-100001 i detta bolag. Nuvarande leverantör är okänd. Kund kan sparas, men byte och uppsägning får inte autoskickas innan uppgiften är verifierad.",
+     "fieldErrors": {},
+     "values": {
+      "country": "SE",
+      "postCreateAction": "open_customer",
+      "postCreateRequestTarget": "both"
+     },
+     "createdCustomerId": "eb6f41fb-2d16-498d-8c10-4a7a3a6bb357",
+     "createdContractId": "31629030-768f-4221-a00d-dd470161401e",
+     "createdContractSigningMethod": "send_for_signing",
+     "signingLinkStatus": "failed",
+     "signingLinkSkipReason": null,
+     "signingLinkMessage": "Avtalet skapades men signeringslänken kunde inte skickas. Skicka den från avtalets signeringssida.",
+     "createdSiteId": "6db2a505-1494-406f-8517-5dd0e690d91f",
+     "createdMeteringPointId": "6dea1757-2cba-4c84-8317-66c897a5041c",
+     "gridOwnerMissing": false,
+     "createdGridOwnerId": "cc829369-4f84-4cba-8838-0a25b3895649",
+     "createdPowerOfAttorneyId": null,
+     "createdCurrentSupplierName": "Okänd nuvarande leverantör",
+     "postCreateAction": "open_customer",
+     "postCreateRequestTarget": "both",
+     "duplicateWarnings": [
+      "Telefonnummer matchar kund KE1353-100001 i detta bolag.",
+      "Namn matchar kund KE1353-100001 i detta bolag.",
+      "Nuvarande leverantör är okänd. Kund kan sparas, men byte och uppsägning får inte autoskickas innan uppgiften är verifierad."
+     ],
+     "duplicateReviewRequired": true
+    }
+   },
+   "ok": true
+  },
+  {
+   "kontroll": "nätägaren följer med till anläggningen",
+   "facit": [
+    "cc829369-4f84-4cba-8838-0a25b3895649"
+   ],
+   "utfall": [
+    "cc829369-4f84-4cba-8838-0a25b3895649",
+    "cc829369-4f84-4cba-8838-0a25b3895649"
+   ],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "svar": {
+   "svar": {
+    "status": "success",
+    "message": "Kunden skapades. Kontrollera varningar: Telefonnummer matchar kund KE1353-100001 i detta bolag. Namn matchar kund KE1353-100001 i detta bolag. Nuvarande leverantör är okänd. Kund kan sparas, men byte och uppsägning får inte autoskickas innan uppgiften är verifierad.",
+    "fieldErrors": {},
+    "values": {
+     "country": "SE",
+     "postCreateAction": "open_customer",
+     "postCreateRequestTarget": "both"
+    },
+    "createdCustomerId": "eb6f41fb-2d16-498d-8c10-4a7a3a6bb357",
+    "createdContractId": "31629030-768f-4221-a00d-dd470161401e",
+    "createdContractSigningMethod": "send_for_signing",
+    "signingLinkStatus": "failed",
+    "signingLinkSkipReason": null,
+    "signingLinkMessage": "Avtalet skapades men signeringslänken kunde inte skickas. Skicka den från avtalets signeringssida.",
+    "createdSiteId": "6db2a505-1494-406f-8517-5dd0e690d91f",
+    "createdMeteringPointId": "6dea1757-2cba-4c84-8317-66c897a5041c",
+    "gridOwnerMissing": false,
+    "createdGridOwnerId": "cc829369-4f84-4cba-8838-0a25b3895649",
+    "createdPowerOfAttorneyId": null,
+    "createdCurrentSupplierName": "Okänd nuvarande leverantör",
+    "postCreateAction": "open_customer",
+    "postCreateRequestTarget": "both",
+    "duplicateWarnings": [
+     "Telefonnummer matchar kund KE1353-100001 i detta bolag.",
+     "Namn matchar kund KE1353-100001 i detta bolag.",
+     "Nuvarande leverantör är okänd. Kund kan sparas, men byte och uppsägning får inte autoskickas innan uppgiften är verifierad."
+    ],
+    "duplicateReviewRequired": true
+   }
+  },
+  "avtal": [
+   {
+    "id": "31629030-768f-4221-a00d-dd470161401e",
+    "status": "pending_signature",
+    "starts_at": "2027-01-15",
+    "source_type": "catalog",
+    "contract_type": "fixed",
+    "grid_owner_id": null
+   }
+  ],
+  "plats": [
+   {
+    "facility_id": "735999798830954844",
+    "grid_owner_id": "cc829369-4f84-4cba-8838-0a25b3895649",
+    "grid_area_code": "TES"
+   },
+   {
+    "facility_id": "735999798831296228",
+    "grid_owner_id": "cc829369-4f84-4cba-8838-0a25b3895649",
+    "grid_area_code": "TES"
+   }
+  ]
+ }
+}

@@ -1,0 +1,49 @@
+{
+ "fall": "F1-RUTT",
+ "kord": "2027-01-01T19:20:14.046Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "superadmin kan göra klart bolagets vägar",
+   "facit": [
+    {
+     "has_brp": true,
+     "has_utilts_route": true,
+     "has_prodat_route": true,
+     "has_actor_setting": true,
+     "has_sender_identity": true
+    }
+   ],
+   "utfall": [
+    {
+     "has_brp": true,
+     "has_prodat_route": true,
+     "has_utilts_route": true,
+     "has_actor_setting": true,
+     "has_sender_identity": true
+    }
+   ],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "rutter": {
+   "till": "/admin/ediel/ny-elhandlare?company=fe7342bb-4c2b-4d74-ac57-2455915fd6c6&environment=production&step=Aktörstest&status=created"
+  },
+  "skal": [
+   {
+    "status": "created",
+    "blocker_summary": []
+   }
+  ],
+  "klart": [
+   {
+    "has_brp": true,
+    "has_prodat_route": true,
+    "has_utilts_route": true,
+    "has_actor_setting": true,
+    "has_sender_identity": true
+   }
+  ]
+ }
+}

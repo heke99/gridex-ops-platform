@@ -1,0 +1,229 @@
+{
+ "fall": "F1-START",
+ "kord": "2027-01-01T19:41:25.785Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "bolagets egen ansvariga får igång bytet",
+   "facit": "ett byte",
+   "utfall": [
+    {
+     "fel": null,
+     "skal": "Saknas eller behöver kompletteras: verifierad nätägare",
+     "hinder": [
+      "verifierad nätägare"
+     ],
+     "status": "needs_review",
+     "job_type": "start_supplier_switch"
+    },
+    {
+     "fel": null,
+     "skal": "Saknas eller behöver kompletteras: verifierad nätägare",
+     "hinder": [
+      "verifierad nätägare"
+     ],
+     "status": "needs_review",
+     "job_type": "start_supplier_switch"
+    },
+    {
+     "fel": null,
+     "skal": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg.",
+     "hinder": [
+      {
+       "code": "route_readiness_missing",
+       "source": "route_readiness",
+       "message": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg."
+      }
+     ],
+     "status": "blocked",
+     "job_type": "start_supplier_switch"
+    },
+    {
+     "fel": null,
+     "skal": "Saknas eller behöver kompletteras: verifierad nätägare, Nätägare saknas",
+     "hinder": [
+      "verifierad nätägare",
+      "Nätägare saknas"
+     ],
+     "status": "needs_review",
+     "job_type": "start_supplier_switch"
+    },
+    {
+     "fel": null,
+     "skal": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg.",
+     "hinder": [
+      {
+       "code": "route_readiness_missing",
+       "source": "route_readiness",
+       "message": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg."
+      }
+     ],
+     "status": "blocked",
+     "job_type": "start_supplier_switch"
+    },
+    {
+     "fel": null,
+     "skal": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg.",
+     "hinder": [
+      {
+       "code": "route_readiness_missing",
+       "source": "route_readiness",
+       "message": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg."
+      }
+     ],
+     "status": "blocked",
+     "job_type": "start_supplier_switch"
+    },
+    {
+     "fel": null,
+     "skal": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg.",
+     "hinder": [
+      {
+       "code": "route_readiness_missing",
+       "source": "route_readiness",
+       "message": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg."
+      }
+     ],
+     "status": "blocked",
+     "job_type": "start_supplier_switch"
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "tryck": {
+   "svar": {
+    "ok": true,
+    "status": "started",
+    "title": "Kontroll av leverantörsbyte startad",
+    "message": "Systemet kontrollerar mätpunkt, nätägare, fullmakt och avtal i bakgrunden.",
+    "jobId": "233fd5e7-9200-446a-84c3-3e3392a68693",
+    "actionUrl": "/admin/customers/cf46c87d-1f7c-47fd-8647-d15a57c75e8f?tab=supplier-switch"
+   }
+  },
+  "jobb": [
+   {
+    "fel": null,
+    "skal": "Saknas eller behöver kompletteras: verifierad nätägare",
+    "hinder": [
+     "verifierad nätägare"
+    ],
+    "status": "needs_review",
+    "job_type": "start_supplier_switch"
+   },
+   {
+    "fel": null,
+    "skal": "Saknas eller behöver kompletteras: verifierad nätägare",
+    "hinder": [
+     "verifierad nätägare"
+    ],
+    "status": "needs_review",
+    "job_type": "start_supplier_switch"
+   },
+   {
+    "fel": null,
+    "skal": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg.",
+    "hinder": [
+     {
+      "code": "route_readiness_missing",
+      "source": "route_readiness",
+      "message": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg."
+     }
+    ],
+    "status": "blocked",
+    "job_type": "start_supplier_switch"
+   },
+   {
+    "fel": null,
+    "skal": "Saknas eller behöver kompletteras: verifierad nätägare, Nätägare saknas",
+    "hinder": [
+     "verifierad nätägare",
+     "Nätägare saknas"
+    ],
+    "status": "needs_review",
+    "job_type": "start_supplier_switch"
+   },
+   {
+    "fel": null,
+    "skal": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg.",
+    "hinder": [
+     {
+      "code": "route_readiness_missing",
+      "source": "route_readiness",
+      "message": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg."
+     }
+    ],
+    "status": "blocked",
+    "job_type": "start_supplier_switch"
+   },
+   {
+    "fel": null,
+    "skal": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg.",
+    "hinder": [
+     {
+      "code": "route_readiness_missing",
+      "source": "route_readiness",
+      "message": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg."
+     }
+    ],
+    "status": "blocked",
+    "job_type": "start_supplier_switch"
+   },
+   {
+    "fel": null,
+    "skal": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg.",
+    "hinder": [
+     {
+      "code": "route_readiness_missing",
+      "source": "route_readiness",
+      "message": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg."
+     }
+    ],
+    "status": "blocked",
+    "job_type": "start_supplier_switch"
+   }
+  ],
+  "byten": [
+   {
+    "id": "b494de70-a0bf-4dbe-8f92-401fb1977e2d",
+    "fel": null,
+    "status": "queued",
+    "requested_start_date": "2027-01-15"
+   }
+  ],
+  "uppgifter": [],
+  "medd": [
+   {
+    "status": "sent",
+    "direction": "outbound",
+    "environment": "test",
+    "message_code": "CONTRL"
+   },
+   {
+    "status": "validated",
+    "direction": "inbound",
+    "environment": "test",
+    "message_code": "Z04"
+   },
+   {
+    "status": "sent",
+    "direction": "outbound",
+    "environment": "test",
+    "message_code": "CONTRL"
+   },
+   {
+    "status": "validated",
+    "direction": "inbound",
+    "environment": "test",
+    "message_code": "Z04"
+   },
+   {
+    "status": "sent",
+    "direction": "outbound",
+    "environment": "test",
+    "message_code": "Z03"
+   }
+  ]
+ }
+}

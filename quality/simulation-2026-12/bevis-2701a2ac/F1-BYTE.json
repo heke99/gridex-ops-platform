@@ -1,0 +1,88 @@
+{
+ "fall": "F1-BYTE",
+ "kord": "2027-01-01T19:23:26.027Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "ett byte skapas av sig självt",
+   "facit": "ett byte",
+   "utfall": {
+    "jobb": [
+     {
+      "fel": null,
+      "status": "needs_review",
+      "attempts": 1,
+      "job_type": "start_supplier_switch"
+     }
+    ],
+    "uppg": [
+     {
+      "text": "Telefonnummer matchar kund KE1353-100001 i detta bolag.; Namn matchar kund KE1353-100001 i detta bolag.",
+      "title": "Granska möjlig dubblett",
+      "status": "open",
+      "task_type": "duplicate_review"
+     }
+    ]
+   },
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "varv": [
+   {
+    "status": 200,
+    "jobb": [
+     {
+      "fel": null,
+      "status": "needs_review",
+      "attempts": 1,
+      "job_type": "start_supplier_switch"
+     }
+    ]
+   },
+   {
+    "status": 200,
+    "jobb": [
+     {
+      "fel": null,
+      "status": "needs_review",
+      "attempts": 1,
+      "job_type": "start_supplier_switch"
+     }
+    ]
+   },
+   {
+    "status": 200,
+    "jobb": [
+     {
+      "fel": null,
+      "status": "needs_review",
+      "attempts": 1,
+      "job_type": "start_supplier_switch"
+     }
+    ]
+   },
+   {
+    "status": 200,
+    "jobb": [
+     {
+      "fel": null,
+      "status": "needs_review",
+      "attempts": 1,
+      "job_type": "start_supplier_switch"
+     }
+    ]
+   }
+  ],
+  "byten": [],
+  "uppgifter": [
+   {
+    "text": "Telefonnummer matchar kund KE1353-100001 i detta bolag.; Namn matchar kund KE1353-100001 i detta bolag.",
+    "title": "Granska möjlig dubblett",
+    "status": "open",
+    "task_type": "duplicate_review"
+   }
+  ],
+  "medd": []
+ }
+}

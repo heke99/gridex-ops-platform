@@ -1,0 +1,44 @@
+{
+ "fall": "F1-SKRIV",
+ "kord": "2027-01-01T19:40:54.006Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "superadmin skapar en signeringslänk",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "mejlet med länken ligger i kön",
+   "facit": "länk",
+   "utfall": {
+    "status": "blocked_tenant_state",
+    "fel": null,
+    "harLank": true
+   },
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "somAgare": {
+   "till": "/admin/customers/cf46c87d-1f7c-47fd-8647-d15a57c75e8f/contracts/d0d8a89a-88ef-4e0b-9689-fd6f7ea0ca54/signature?error=Forbidden"
+  },
+  "somSuperadmin": {
+   "till": "/admin/customers/cf46c87d-1f7c-47fd-8647-d15a57c75e8f/contracts/d0d8a89a-88ef-4e0b-9689-fd6f7ea0ca54/signature?sent=1&delivery=blocked_tenant_state"
+  },
+  "begaran": [
+   {
+    "id": "afc1672b-5e87-4f81-8e21-647982dae32f",
+    "used_at": null,
+    "expires_at": "2027-01-04T19:40:53.762286+00:00",
+    "recipient_email": "kund-1798832431021@example.invalid"
+   }
+  ],
+  "mejl": {
+   "status": "blocked_tenant_state",
+   "fel": null,
+   "harLank": true
+  }
+ }
+}

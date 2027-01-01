@@ -1,0 +1,78 @@
+{
+ "fall": "KOLARM",
+ "kord": "2027-01-01T19:17:35.239Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "varning efter 10 och 30 minuter",
+   "facit": [
+    [
+     0,
+     null,
+     true
+    ],
+    [
+     12,
+     "waiting_ten_minutes",
+     true
+    ],
+    [
+     35,
+     "deadline_reached",
+     true
+    ]
+   ],
+   "utfall": [
+    [
+     0,
+     null,
+     true
+    ],
+    [
+     12,
+     "waiting_ten_minutes",
+     true
+    ],
+    [
+     35,
+     "deadline_reached",
+     true
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "kön är tom efteråt",
+   "facit": [
+    {
+     "n": 0
+    }
+   ],
+   "utfall": [
+    {
+     "n": 0
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "matt": [
+   [
+    0,
+    null,
+    true
+   ],
+   [
+    12,
+    "waiting_ten_minutes",
+    true
+   ],
+   [
+    35,
+    "deadline_reached",
+    true
+   ]
+  ]
+ }
+}

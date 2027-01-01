@@ -1,0 +1,66 @@
+{
+ "fall": "F1-ANMAL",
+ "kord": "2027-01-01T19:41:41.289Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "bytesanmälan Z03 skapas",
+   "facit": "skapat",
+   "utfall": "skapat",
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "tryck": {
+   "fel": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg."
+  },
+  "ref": {
+   "till": "/admin/companies/fe7342bb-4c2b-4d74-ac57-2455915fd6c6?success=Aktörsprofilen sparades.#ediel-actor"
+  },
+  "direkt": "skapat",
+  "medd": [
+   {
+    "fel": null,
+    "status": "queued",
+    "direction": "outbound",
+    "environment": "test",
+    "message_code": "Z03"
+   },
+   {
+    "fel": null,
+    "status": "sent",
+    "direction": "outbound",
+    "environment": "test",
+    "message_code": "CONTRL"
+   },
+   {
+    "fel": null,
+    "status": "validated",
+    "direction": "inbound",
+    "environment": "test",
+    "message_code": "Z04"
+   },
+   {
+    "fel": null,
+    "status": "sent",
+    "direction": "outbound",
+    "environment": "test",
+    "message_code": "CONTRL"
+   },
+   {
+    "fel": null,
+    "status": "validated",
+    "direction": "inbound",
+    "environment": "test",
+    "message_code": "Z04"
+   },
+   {
+    "fel": null,
+    "status": "sent",
+    "direction": "outbound",
+    "environment": "test",
+    "message_code": "Z03"
+   }
+  ]
+ }
+}

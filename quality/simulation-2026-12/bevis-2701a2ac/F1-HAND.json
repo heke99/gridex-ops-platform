@@ -1,0 +1,31 @@
+{
+ "fall": "F1-HAND",
+ "kord": "2027-01-01T19:22:37.955Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "handskrivet timpris går att skicka för underskrift",
+   "facit": [
+    {
+     "n": 1
+    }
+   ],
+   "utfall": [
+    {
+     "n": 0
+    }
+   ],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "skapa": {
+   "status": "success",
+   "avtal": "ef4436de-a949-423a-a787-6f950bfff744",
+   "text": "Kunden skapades. Kontrollera varningar: Nuvarande leverantör är okänd. Kund kan sparas, men byte och uppsägning får inte autoskickas innan uppgiften är verifierad."
+  },
+  "skicka": {
+   "till": "/admin/customers/858901df-50ae-4818-b2ed-262c187731d1/contracts/ef4436de-a949-423a-a787-6f950bfff744/signature?error=Signeringslänkens läge kunde inte bekräftas. Kontrollera befintliga länkar och utskick innan du skapar en ny länk."
+  }
+ }
+}

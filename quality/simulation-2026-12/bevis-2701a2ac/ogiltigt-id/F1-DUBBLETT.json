@@ -1,0 +1,30 @@
+{
+ "fall": "F1-DUBBLETT",
+ "kord": "2027-01-01T19:28:04.313Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "ägaren kan avgöra dubblettfrågan",
+   "facit": [
+    "done"
+   ],
+   "utfall": [
+    "done"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "svar": {
+   "svar": null
+  },
+  "uppg": [
+   {
+    "text": "Telefonnummer matchar kund KE1353-100001 i detta bolag.; Namn matchar kund KE1353-100001 i detta bolag.",
+    "title": "Granska möjlig dubblett",
+    "status": "done",
+    "task_type": "duplicate_review"
+   }
+  ]
+ }
+}

@@ -1,0 +1,153 @@
+{
+ "fall": "EDIEL02.01",
+ "kord": "2027-01-01T19:09:53.223Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "första filen: två svar",
+   "facit": 2,
+   "utfall": 2,
+   "ok": true
+  },
+  {
+   "kontroll": "samma fil igen: samma enda leverans",
+   "facit": [
+    {
+     "id": "e08a3ba3-6cc9-4c90-aec8-d0381080f7c0",
+     "status": "confirmed_by_grid_owner",
+     "end_date": null,
+     "start_date": "2027-01-21",
+     "market_end_at": null,
+     "market_start_at": "2027-01-20T23:00:00+00:00"
+    }
+   ],
+   "utfall": [
+    {
+     "id": "e08a3ba3-6cc9-4c90-aec8-d0381080f7c0",
+     "status": "confirmed_by_grid_owner",
+     "end_date": null,
+     "start_date": "2027-01-21",
+     "market_end_at": null,
+     "market_start_at": "2027-01-20T23:00:00+00:00"
+    }
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "inget motstridigt svar på dubbletten",
+   "facit": "inget negativt APERAK",
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "APERAK",
+     "++34",
+     "100",
+     "/OK"
+    ],
+    [
+     "CONTRL",
+     "4"
+    ]
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "lage": {
+   "byten": [
+    {
+     "status": "accepted"
+    }
+   ],
+   "perioder": 1,
+   "jobb": [
+    {
+     "fel": null,
+     "status": "done"
+    },
+    {
+     "fel": null,
+     "status": "manual_review"
+    }
+   ],
+   "medd": [
+    {
+     "id": "6db45307-6183-4922-a336-83de5ec81cd8",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40011:ZZ+60011:ZZ+270101:2009+B37050A184",
+     "status": "sent",
+     "direction": "outbound",
+     "created_at": "2027-01-01T19:09:31.737872+00:00",
+     "ack_outcome": null,
+     "message_code": "Z03",
+     "message_family": "PRODAT",
+     "external_reference": "Z03E2D2DEBADEC64EEFB2A71B98AA45A9E8"
+    },
+    {
+     "id": "7cbb5eb7-076b-4e11-a7b2-fff187b4c136",
+     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60011:ZZ+40011:ZZ+270101:2009+N12E8069",
+     "status": "parsed",
+     "direction": "inbound",
+     "created_at": "2027-01-01T19:09:38.537608+00:00",
+     "ack_outcome": null,
+     "message_code": "Z04",
+     "message_family": "PRODAT",
+     "external_reference": "Z0453A2D9460A5C443"
+    },
+    {
+     "id": "e03b40dc-6f96-4569-8e5d-2efa12b360f7",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40011:ZZ+60011:ZZ+270101:2009+0E5A9DBBF4",
+     "status": "sent",
+     "direction": "outbound",
+     "created_at": "2027-01-01T19:09:39.937471+00:00",
+     "ack_outcome": "positive",
+     "message_code": "CONTRL",
+     "message_family": "CONTRL",
+     "external_reference": null
+    },
+    {
+     "id": "edd71aa1-8c4e-4efa-8d83-872fd617f40d",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40011:ZZ+60011:ZZ+270101:2009+F85927197D",
+     "status": "sent",
+     "direction": "outbound",
+     "created_at": "2027-01-01T19:09:41.462152+00:00",
+     "ack_outcome": "positive",
+     "message_code": "APERAK",
+     "message_family": "APERAK",
+     "external_reference": ""
+    },
+    {
+     "id": "36ddabde-8bd0-49da-9007-ba6799253327",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40011:ZZ+60011:ZZ+270101:2009+GXC7A2A36B",
+     "status": "sent",
+     "direction": "outbound",
+     "created_at": "2027-01-01T19:09:47.549614+00:00",
+     "ack_outcome": "negative",
+     "message_code": "CONTRL",
+     "message_family": "CONTRL",
+     "external_reference": null
+    }
+   ],
+   "uppgifter": []
+  },
+  "ut": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40011:ZZ+60011:ZZ+270101:2009+0E5A9DBBF4D093++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N12E80696BABC4+60011:ZZ+40011:ZZ+1'UNT+3+1'UNZ+1+0E5A9DBBF4D093'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40011:ZZ+60011:ZZ+270101:2009+F85927197DAB55++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701012009:203'DTM+178:202701012009:203'RFF+ACW:Z0453A2D9460A5C443'NAD+FR+40011:160:SVK+++++++SE'NAD+DO+60011:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789994763'RFF+LI:LI0FF1CA10299A4C5597DC3CE6F191CF4E'UNT+12+1'UNZ+1+F85927197DAB55'"
+   },
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40011:ZZ+60011:ZZ+270101:2009+GXC7A2A36B604C++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N12E80696BABC4+60011:ZZ+40011:ZZ+4'UNT+3+1'UNZ+1+GXC7A2A36B604C'"
+   }
+  ]
+ }
+}

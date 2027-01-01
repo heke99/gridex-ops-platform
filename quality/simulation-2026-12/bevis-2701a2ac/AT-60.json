@@ -1,0 +1,163 @@
+{
+ "fall": "AT-60",
+ "kord": "2027-01-01T19:19:51.697Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "Z05: positivt APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "slutdatum",
+   "facit": "2027-01-21",
+   "utfall": "2027-01-21",
+   "ok": true
+  },
+  {
+   "kontroll": "Z05C: positivt APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "leveransen kvarstår",
+   "facit": null,
+   "utfall": null,
+   "ok": true
+  },
+  {
+   "kontroll": "nytt Z05: positivt APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "det nya slutdatumet gäller",
+   "facit": "2027-02-05",
+   "utfall": "2027-02-05",
+   "ok": true
+  },
+  {
+   "kontroll": "AT-55 Z10 med samma mätare: 42/224",
+   "facit": "42/224",
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 42 224/Felaktigt Mätarnummer 38230"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "Z10 med ny mätare: positivt APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1"
+   ],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "forsta": {
+   "byte": [
+    "completed"
+   ],
+   "per": [
+    [
+     "ending",
+     "2026-12-01",
+     "2027-01-21"
+    ]
+   ]
+  },
+  "z05c": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40026:ZZ+60026:ZZ+270101:2019+F1E4CE4C25013B++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+ND6411A2A2FE44+60026:ZZ+40026:ZZ+1'UNT+3+1'UNZ+1+F1E4CE4C25013B'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40026:ZZ+60026:ZZ+270101:2019+63995CA25ACEC2++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701012019:203'DTM+178:202701012019:203'RFF+ACW:Z057F8A31161C3D4FB'NAD+FR+40026:160:SVK+++++++SE'NAD+DO+60026:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789948704'RFF+LI:NATC364143EFEE'UNT+12+1'UNZ+1+63995CA25ACEC2'"
+   }
+  ],
+  "felC": [],
+  "efterC": {
+   "byte": [
+    "completed"
+   ],
+   "per": [
+    [
+     "active",
+     "2026-12-01",
+     null
+    ]
+   ]
+  },
+  "nytt": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40026:ZZ+60026:ZZ+270101:2019+6328B72AB4F65C++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N3A0DFEB52C5A4+60026:ZZ+40026:ZZ+1'UNT+3+1'UNZ+1+6328B72AB4F65C'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40026:ZZ+60026:ZZ+270101:2019+570A77D86A4572++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701012019:203'DTM+178:202701012019:203'RFF+ACW:Z05854298DE86F14E3'NAD+FR+40026:160:SVK+++++++SE'NAD+DO+60026:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789948704'RFF+LI:NATFEFA5CC7FD4'UNT+12+1'UNZ+1+570A77D86A4572'"
+   }
+  ],
+  "felN": [],
+  "uppgifter": [],
+  "z10": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40026:ZZ+60026:ZZ+270101:2019+AC5370C501218E++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N15CEA6BE0D4A4+60026:ZZ+40026:ZZ+1'UNT+3+1'UNZ+1+AC5370C501218E'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40026:ZZ+60026:ZZ+270101:2019+7B267D4E212C6A++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701012019:203'DTM+178:202701012019:203'RFF+ACW:Z1051DDCACD88D046B'NAD+FR+40026:160:SVK+++++++SE'NAD+DO+60026:160:SVK+++++++SE'ERC+42::260'FTX+AAO++224::260+Felaktigt Mätarnummer 38230'RFF+Z07:735123456789948704'RFF+LI:NAT60A90529E82'UNT+12+1'UNZ+1+7B267D4E212C6A'"
+   }
+  ],
+  "z10ok": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40026:ZZ+60026:ZZ+270101:2019+CCD81B84FD3B0D++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N358E136F7A934+60026:ZZ+40026:ZZ+1'UNT+3+1'UNZ+1+CCD81B84FD3B0D'"
+   }
+  ],
+  "z10fel": [],
+  "uppgifterZ10": [
+   {
+    "title": "Svara på PRODAT Z10 (test)",
+    "status": "open",
+    "priority": "high",
+    "task_type": "ediel_answer_review",
+    "description": "PRODAT Z10 med referens Z10AE10932822154A1. 1 anläggning har inget svar. Rad 1. Avgör svaret för varje rad. Svaret ska vara sänt senast 2027-01-01 20:49 svensk tid. Uppgiften stängs när alla rader har ett svar."
+   }
+  ]
+ }
+}

@@ -1,0 +1,74 @@
+{
+ "fall": "NEJ",
+ "kord": "2027-01-01T19:15:12.289Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "CONTRL 1",
+   "facit": [
+    "CONTRL",
+    "1"
+   ],
+   "utfall": [
+    "CONTRL",
+    "1"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "automatiskt nej till en helt okänd anläggning och kund",
+   "facit": "34",
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "APERAK",
+     "++34",
+     "40",
+     "105/Anläggningen kan inte identifieras"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "ingen leverans",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "ut": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40020:ZZ+60020:ZZ+270101:2015+2900E042C99FA5++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N20D8533F681C4+60020:ZZ+40020:ZZ+1'UNT+3+1'UNZ+1+2900E042C99FA5'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40020:ZZ+60020:ZZ+270101:2015+7F97BD07AD09EA++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701012015:203'DTM+178:202701012015:203'RFF+ACW:Z045AA32AFAD6D948F'NAD+FR+40020:160:SVK+++++++SE'NAD+DO+60020:160:SVK+++++++SE'ERC+40::260'FTX+AAO++105::260+Anläggningen kan inte identifieras'RFF+Z07:735999999999999997'RFF+LI:OKAND1798830902687'UNT+12+1'UNZ+1+7F97BD07AD09EA'"
+   }
+  ],
+  "uppgifter": [],
+  "jobb": [
+   {
+    "fel": null,
+    "status": "manual_review"
+   }
+  ],
+  "arende": [
+   {
+    "id": "cfc96756-595a-44f7-9b50-e040c15d8b37",
+    "status": "sent",
+    "ack_outcome": "negative",
+    "environment": "test",
+    "source_operation_id": "ediel_ack:0e0ad011-67ae-4883-8277-538e04652961:APERAK:rawscope:4e5d3dd699d8753fca60c7d7d496ae7b478cd9dad2ebf5d1c853328c99f672a4"
+   }
+  ],
+  "co": "f3d40fd3-fad5-46fb-9621-ef99927b530c",
+  "sa": "ab2a7add-dbe8-427d-910a-704e61d7bd3f"
+ }
+}

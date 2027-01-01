@@ -1,0 +1,108 @@
+{
+ "fall": "F1-LAS",
+ "kord": "2027-01-01T19:35:57.965Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [],
+ "bevis": {
+  "r": {
+   "workerId": "inbound-mail-engine-2027-01-01T19:35:55.624Z",
+   "startedAt": "2027-01-01T19:35:55.624Z",
+   "finishedAt": "2027-01-01T19:35:57.903Z",
+   "mailboxesChecked": 1,
+   "configuredMailboxes": 1,
+   "dueMailboxes": 1,
+   "skippedLockedMailboxes": 0,
+   "skippedNotDueMailboxes": 0,
+   "fetchedMessages": 0,
+   "storedEmails": 0,
+   "dedupedEmails": 0,
+   "processedJobs": 0,
+   "failedJobs": 0,
+   "overdueTasks": {
+    "ackOverdue": 0,
+    "z04Overdue": 0,
+    "z14Overdue": 0,
+    "z04Failed": 0,
+    "unavailable": [],
+    "deferred": [],
+    "failedWrites": 0
+   },
+   "inboundEmailMessageIds": [],
+   "edielMessageIds": [],
+   "debug": {
+    "configuredMailboxes": [
+     {
+      "mailboxId": "e81fb787-8610-4e25-9125-3ad24b29411e",
+      "mailboxName": "Synthetic native IMAPS mailbox",
+      "companyId": "fe7342bb-4c2b-4d74-ac57-2455915fd6c6",
+      "environment": "test",
+      "lastPolledAt": "2027-01-01T19:35:24.239+00:00",
+      "lockedAt": null,
+      "pollIntervalMinutes": 5
+     }
+    ],
+    "dueMailboxes": [
+     {
+      "mailboxId": "e81fb787-8610-4e25-9125-3ad24b29411e",
+      "mailboxName": "Synthetic native IMAPS mailbox",
+      "companyId": "fe7342bb-4c2b-4d74-ac57-2455915fd6c6",
+      "environment": "test",
+      "lastPolledAt": "2027-01-01T19:35:24.239+00:00",
+      "lockedAt": null,
+      "pollIntervalMinutes": 5
+     }
+    ],
+    "skippedLocked": [],
+    "skippedNotDue": [],
+    "messagesFetched": 0,
+    "messagesStored": 0,
+    "jobsProcessed": 0,
+    "customerOperationJobs": {
+     "claimed": 0,
+     "completed": 0,
+     "needsReview": 0,
+     "failed": 0,
+     "statusNotPersisted": 0,
+     "followUpEventFailures": 0,
+     "exhaustedTerminalized": 0,
+     "errors": []
+    },
+    "errorsByMailbox": [
+     {
+      "mailboxId": "e81fb787-8610-4e25-9125-3ad24b29411e",
+      "mailboxName": "Synthetic native IMAPS mailbox",
+      "errors": [
+       "Brevlådans lösenordsreferens kunde inte lösas."
+      ]
+     }
+    ],
+    "configurationError": null,
+    "autoProcessedEdielMessages": 0,
+    "autoProcessErrors": []
+   },
+   "results": [
+    {
+     "outcome": "failed",
+     "mailboxId": "e81fb787-8610-4e25-9125-3ad24b29411e",
+     "mailboxName": "Synthetic native IMAPS mailbox",
+     "environment": "test",
+     "fetched": 0,
+     "unseenFetched": 0,
+     "seenRecentFetched": 0,
+     "searchedSeenRecentSince": null,
+     "folder": null,
+     "stored": 0,
+     "deduped": 0,
+     "skippedLocked": false,
+     "inboundEmailMessageIds": [],
+     "dedupedInboundEmailMessageIds": [],
+     "processed": 0,
+     "errors": [
+      "Brevlådans lösenordsreferens kunde inte lösas."
+     ]
+    }
+   ]
+  },
+  "p": []
+ }
+}

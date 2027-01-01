@@ -1,0 +1,22 @@
+{
+ "fall": "F1-KOPPLA",
+ "kord": "2027-01-01T19:40:41.749Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "anläggningens Ediel-fält är ifyllt av systemet",
+   "facit": [
+    {
+     "e": "735999988324310219"
+    }
+   ],
+   "utfall": [
+    {
+     "e": "735999988324310219"
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {}
+}

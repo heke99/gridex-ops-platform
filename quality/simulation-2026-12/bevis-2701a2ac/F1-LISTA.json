@@ -1,0 +1,61 @@
+{
+ "fall": "F1-LISTA",
+ "kord": "2027-01-01T19:21:24.400Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "ett avtal i prislistan går att publicera",
+   "facit": "publicerat",
+   "utfall": [
+    {
+     "id": "3bcedd82-923e-4153-a467-e3a636aa892a",
+     "name": "Kedjan Fast superadmin",
+     "lifecycle_status": "draft"
+    },
+    {
+     "id": "1aa458a4-2ee6-47a9-a06d-48f571f0fe0a",
+     "name": "Kedjan Fast superadmin",
+     "lifecycle_status": "draft"
+    },
+    {
+     "id": "950d8091-c9d7-4e6d-ae65-06f28fab7264",
+     "name": "Kedjan Fast superadmin",
+     "lifecycle_status": "published"
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "agareSpara": {
+   "svar": {
+    "status": "error",
+    "message": "Du saknar behörighet att genomföra den här avtalsåtgärden. Referens: 720F311D9AE7."
+   }
+  },
+  "agarePublicera": "inget utkast",
+  "superadminSpara": {
+   "till": "/admin/contracts?success=Avtalsutkastet+sparades.+Prisversion+v1.&company_id=fe7342bb-4c2b-4d74-ac57-2455915fd6c6&edit_offer=3bcedd82-923e-4153-a467-e3a636aa892a"
+  },
+  "superadminPublicera": {
+   "till": "/admin/contracts?success=Avtalsversionen+kontrollerades+och+publicerades+internt+med+samma+låsta+pris-+och+produktidentitet.&company_id=fe7342bb-4c2b-4d74-ac57-2455915fd6c6"
+  },
+  "avtal": [
+   {
+    "id": "3bcedd82-923e-4153-a467-e3a636aa892a",
+    "name": "Kedjan Fast superadmin",
+    "lifecycle_status": "draft"
+   },
+   {
+    "id": "1aa458a4-2ee6-47a9-a06d-48f571f0fe0a",
+    "name": "Kedjan Fast superadmin",
+    "lifecycle_status": "draft"
+   },
+   {
+    "id": "950d8091-c9d7-4e6d-ae65-06f28fab7264",
+    "name": "Kedjan Fast superadmin",
+    "lifecycle_status": "published"
+   }
+  ]
+ }
+}

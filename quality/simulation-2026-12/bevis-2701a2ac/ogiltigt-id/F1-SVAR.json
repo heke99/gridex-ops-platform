@@ -1,0 +1,124 @@
+{
+ "fall": "F1-SVAR",
+ "kord": "2027-01-01T19:36:31.280Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "ett Z03 kommer fram till nätägarens provlåda",
+   "facit": "Z03",
+   "utfall": [
+    {
+     "fel": null,
+     "status": "sent",
+     "message_code": "Z03"
+    }
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "rätt anläggning, kund och balansansvarig i Z03",
+   "facit": [
+    true,
+    true,
+    true
+   ],
+   "utfall": [
+    true,
+    true,
+    true
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "nätägarens bekräftelse får CONTRL 1 och positivt APERAK",
+   "facit": [
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "utfall": [
+    "CONTRL1"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "leveransen är bekräftad",
+   "facit": [
+    "confirmed_by_grid_owner"
+   ],
+   "utfall": [],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "utkorg": {
+   "runId": "8064d8d5-2e8f-4f26-a868-03a4db31dd47",
+   "remainingReady": 0,
+   "claimed": 0,
+   "processed": 0,
+   "sent": 0,
+   "repaired": 0,
+   "failed": 0,
+   "blocked": 0,
+   "deliveryUncertain": 0,
+   "staleDeliveryUncertain": 0,
+   "results": [],
+   "stoppedBy": "queue_empty",
+   "batches": 1
+  },
+  "ut": [
+   {
+    "typ": "PRODAT",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+56948:ZZ+59314:ZZ+270101:2035+AD35D4E9B65E48++23-DDQ-PRODAT++1++1'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+Z03FE473FCD4FAD4B5DA357600920E84C6A+9+AB'DTM+137:202701012035:203'DTM+ZZZ:1:805'NAD+FR+56948:160:SVK+++++++SE'NAD+DO+59314:160:SVK+++++++SE'LIN+1++735999798831296228:::9'DTM+92:202701150000:203'CCI++Z04'CAV+Z03'CCI++Z13'CAV+Z22'RFF+LI:LIA4AE12EE8888487EB1A1B1F1A0ABFB95'RFF+Z05:TES'RFF+ANJ:AVT-KE1353-100002-100002'NAD+UD+199001012799:SE2:260++Kedjesson:Prov+Provgatan 1+Provstad++11122+SE'NAD+IT+735999798831296228::9+++Provgatan 1+Provstad++11122+SE'NAD+Z02+54811:160:SVK'UNT+19+1'UNZ+1+AD35D4E9B65E48'"
+   }
+  ],
+  "z03": {
+   "li": "LIA4AE12EE8888487EB1A1B1F1A0ABFB95",
+   "start": "2027-01-15",
+   "anl": true,
+   "pnr": true,
+   "brp": true
+  },
+  "motor": [
+   [],
+   []
+  ],
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+56948:ZZ+59314:ZZ+270101:2036+E96ACD12A9CA90++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+ND6C374B12E324+59314:ZZ+56948:ZZ+1'UNT+3+1'UNZ+1+E96ACD12A9CA90'"
+   }
+  ],
+  "perioder": [],
+  "avtal": [
+   {
+    "status": "signed",
+    "signerat": true,
+    "starts_at": "2027-01-15"
+   }
+  ],
+  "byten": [
+   {
+    "id": "bac719e3-0d49-4724-b7f6-8fc8b3087c40",
+    "fel": null,
+    "status": "prepared",
+    "requested_start_date": "2027-01-15"
+   }
+  ],
+  "uppgifter": [
+   {
+    "text": "Telefonnummer matchar kund KE1353-100001 i detta bolag.; Namn matchar kund KE1353-100001 i detta bolag.",
+    "title": "Granska möjlig dubblett",
+    "status": "done",
+    "task_type": "duplicate_review"
+   },
+   {
+    "text": "PRODAT Z04 med referens Z04B899541298B14AF. 1 anläggning har inget svar. Rad 1. Avgör svaret för varje rad. Svaret ska vara sänt senast 2027-01-01 21:05 svensk tid. Uppgiften stängs när alla rader har ett svar.",
+    "title": "Svara på PRODAT Z04 (test)",
+    "status": "open",
+    "task_type": "ediel_answer_review"
+   }
+  ]
+ }
+}

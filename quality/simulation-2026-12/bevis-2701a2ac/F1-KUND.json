@@ -1,0 +1,121 @@
+{
+ "fall": "F1-KUND",
+ "kord": "2027-01-01T19:40:31.991Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "bolagets egen ansvariga kan registrera kund och avtal",
+   "facit": "sparat",
+   "utfall": {
+    "svar": {
+     "status": "success",
+     "message": "Kunden skapades.",
+     "fieldErrors": {},
+     "values": {
+      "country": "SE",
+      "postCreateAction": "open_customer",
+      "postCreateRequestTarget": "both"
+     },
+     "createdCustomerId": "cf46c87d-1f7c-47fd-8647-d15a57c75e8f",
+     "createdContractId": "d0d8a89a-88ef-4e0b-9689-fd6f7ea0ca54",
+     "createdContractSigningMethod": "send_for_signing",
+     "signingLinkStatus": "failed",
+     "signingLinkSkipReason": null,
+     "signingLinkMessage": "Avtalet skapades men signeringslänken kunde inte skickas. Skicka den från avtalets signeringssida.",
+     "createdSiteId": "64f2bc72-c311-4c65-a59e-80041dc2111e",
+     "createdMeteringPointId": "8b4d2c49-76d9-4697-89bc-76fc8cc5a356",
+     "gridOwnerMissing": true,
+     "createdGridOwnerId": null,
+     "createdPowerOfAttorneyId": null,
+     "createdCurrentSupplierName": "Okänd nuvarande leverantör",
+     "postCreateAction": "open_customer",
+     "postCreateRequestTarget": "both",
+     "duplicateWarnings": [
+      "Nuvarande leverantör är okänd. Kund kan sparas, men byte och uppsägning får inte autoskickas innan uppgiften är verifierad."
+     ],
+     "duplicateReviewRequired": true
+    }
+   },
+   "ok": true
+  },
+  {
+   "kontroll": "nätägaren följer med till anläggningen",
+   "facit": [
+    "cc829369-4f84-4cba-8838-0a25b3895649"
+   ],
+   "utfall": [
+    null
+   ],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "svar": {
+   "svar": {
+    "status": "success",
+    "message": "Kunden skapades.",
+    "fieldErrors": {},
+    "values": {
+     "country": "SE",
+     "postCreateAction": "open_customer",
+     "postCreateRequestTarget": "both"
+    },
+    "createdCustomerId": "cf46c87d-1f7c-47fd-8647-d15a57c75e8f",
+    "createdContractId": "d0d8a89a-88ef-4e0b-9689-fd6f7ea0ca54",
+    "createdContractSigningMethod": "send_for_signing",
+    "signingLinkStatus": "failed",
+    "signingLinkSkipReason": null,
+    "signingLinkMessage": "Avtalet skapades men signeringslänken kunde inte skickas. Skicka den från avtalets signeringssida.",
+    "createdSiteId": "64f2bc72-c311-4c65-a59e-80041dc2111e",
+    "createdMeteringPointId": "8b4d2c49-76d9-4697-89bc-76fc8cc5a356",
+    "gridOwnerMissing": true,
+    "createdGridOwnerId": null,
+    "createdPowerOfAttorneyId": null,
+    "createdCurrentSupplierName": "Okänd nuvarande leverantör",
+    "postCreateAction": "open_customer",
+    "postCreateRequestTarget": "both",
+    "duplicateWarnings": [
+     "Nuvarande leverantör är okänd. Kund kan sparas, men byte och uppsägning får inte autoskickas innan uppgiften är verifierad."
+    ],
+    "duplicateReviewRequired": true
+   }
+  },
+  "avtal": [
+   {
+    "id": "d0d8a89a-88ef-4e0b-9689-fd6f7ea0ca54",
+    "status": "pending_signature",
+    "starts_at": "2027-01-15",
+    "source_type": "catalog",
+    "contract_type": "fixed",
+    "grid_owner_id": null
+   }
+  ],
+  "plats": [
+   {
+    "facility_id": "735999988322698487",
+    "grid_owner_id": "cc829369-4f84-4cba-8838-0a25b3895649",
+    "grid_area_code": "TES"
+   },
+   {
+    "facility_id": "735999798831356677",
+    "grid_owner_id": "cc829369-4f84-4cba-8838-0a25b3895649",
+    "grid_area_code": "TES"
+   },
+   {
+    "facility_id": "735999798830954844",
+    "grid_owner_id": "cc829369-4f84-4cba-8838-0a25b3895649",
+    "grid_area_code": "TES"
+   },
+   {
+    "facility_id": "735999988324310219",
+    "grid_owner_id": null,
+    "grid_area_code": "TES"
+   },
+   {
+    "facility_id": "735999798831296228",
+    "grid_owner_id": "cc829369-4f84-4cba-8838-0a25b3895649",
+    "grid_area_code": "TES"
+   }
+  ]
+ }
+}

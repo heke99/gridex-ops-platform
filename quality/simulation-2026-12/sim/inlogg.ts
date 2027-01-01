@@ -5,7 +5,7 @@ type Kaka = { name: string; value: string }
 const burk = (globalThis as unknown as { simBurk?: Map<string, string> }).simBurk ??= new Map()
 vi.mock('next/headers', () => ({
   cookies: async () => ({ getAll: () => [...burk].map(([name, value]) => ({ name, value })), get: (n: string) => burk.has(n) ? { name: n, value: burk.get(n) } : undefined, set: (n: string, v: string) => { burk.set(n, v) }, has: (n: string) => burk.has(n), delete: (n: string) => burk.delete(n) }),
-  headers: async () => new Headers(), draftMode: async () => ({ isEnabled: false }) }))
+  headers: async () => new Headers({ 'x-forwarded-for': '192.0.2.10', 'user-agent': 'Provwebblasare' }), draftMode: async () => ({ isEnabled: false }) }))
 vi.mock('next/cache', async o => ({ ...await o<object>(), revalidatePath: () => {}, revalidateTag: () => {} }))
 // Startläge: en leverans som redan har börjat. Bara när riggen skapar den hoppas datumgränsen för nya byten över.
 vi.mock('@/lib/operations/supplierSwitchScheduler', async o => { const m = await o<typeof import('@/lib/operations/supplierSwitchScheduler')>()

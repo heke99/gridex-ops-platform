@@ -1,0 +1,33 @@
+{
+ "fall": "F1-ANMAL",
+ "kord": "2027-01-01T19:35:05.434Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "bytesanmälan Z03 skapas",
+   "facit": "Z03",
+   "utfall": {
+    "fel": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg."
+   },
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "tryck": {
+   "fel": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg."
+  },
+  "ref": {
+   "till": "/admin/companies/fe7342bb-4c2b-4d74-ac57-2455915fd6c6?success=Aktörsprofilen sparades.#ediel-actor"
+  },
+  "direkt": "skapat",
+  "medd": [
+   {
+    "fel": null,
+    "status": "queued",
+    "direction": "outbound",
+    "environment": "test",
+    "message_code": "Z03"
+   }
+  ]
+ }
+}

@@ -1,0 +1,121 @@
+{
+ "fall": "EDIEL02.05",
+ "kord": "2027-01-01T19:10:22.050Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "svar från fel företag bekräftar inte bytet",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "inget positivt APERAK",
+   "facit": "inget",
+   "utfall": [],
+   "ok": true
+  },
+  {
+   "kontroll": "någon ser det",
+   "facit": "uppgift eller granskning",
+   "utfall": {
+    "byten": [
+     {
+      "status": "prepared"
+     }
+    ],
+    "perioder": 0,
+    "jobb": [
+     {
+      "fel": null,
+      "status": "done"
+     }
+    ],
+    "medd": [
+     {
+      "id": "2da48bd5-d531-4e7f-90a6-65350ca06f5f",
+      "ra": "UNA:+.? 'UNB+UNOC:3+40013:ZZ+60013:ZZ+270101:2010+3385B3E15B",
+      "status": "sent",
+      "direction": "outbound",
+      "created_at": "2027-01-01T19:10:14.81482+00:00",
+      "ack_outcome": null,
+      "message_code": "Z03",
+      "message_family": "PRODAT",
+      "external_reference": "Z0337BE4D798E834504BBDDCC91EB3A3BBE"
+     },
+     {
+      "id": "3d4aab6f-1846-4a0f-8f5a-ffad17d89e9d",
+      "ra": "UNA:+.? '\r\nUNB+UNOC:3+91100:ZZ+40013:ZZ+270101:2010+N2D83C51",
+      "status": "validated",
+      "direction": "inbound",
+      "created_at": "2027-01-01T19:10:17.944459+00:00",
+      "ack_outcome": null,
+      "message_code": "Z04",
+      "message_family": "PRODAT",
+      "external_reference": "Z041B5105B15BA5405"
+     }
+    ],
+    "uppgifter": [
+     {
+      "title": "Svara på PRODAT Z04 (test)",
+      "status": "open",
+      "priority": "high",
+      "task_type": "ediel_answer_review",
+      "description": "PRODAT Z04 med referens Z041B5105B15BA5405. Syntaxkvittensen (CONTRL) är inte skickad. Behandla meddelandet igen. 1 anläggning har inget svar. Rad 1. Avgör svaret för varje rad. Svaret ska vara sänt senast 2027-01-01 20:40 svensk tid. Uppgi"
+     }
+    ]
+   },
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "lage": {
+   "byten": [
+    {
+     "status": "prepared"
+    }
+   ],
+   "perioder": 0,
+   "jobb": [
+    {
+     "fel": null,
+     "status": "done"
+    }
+   ],
+   "medd": [
+    {
+     "id": "2da48bd5-d531-4e7f-90a6-65350ca06f5f",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40013:ZZ+60013:ZZ+270101:2010+3385B3E15B",
+     "status": "sent",
+     "direction": "outbound",
+     "created_at": "2027-01-01T19:10:14.81482+00:00",
+     "ack_outcome": null,
+     "message_code": "Z03",
+     "message_family": "PRODAT",
+     "external_reference": "Z0337BE4D798E834504BBDDCC91EB3A3BBE"
+    },
+    {
+     "id": "3d4aab6f-1846-4a0f-8f5a-ffad17d89e9d",
+     "ra": "UNA:+.? '\r\nUNB+UNOC:3+91100:ZZ+40013:ZZ+270101:2010+N2D83C51",
+     "status": "validated",
+     "direction": "inbound",
+     "created_at": "2027-01-01T19:10:17.944459+00:00",
+     "ack_outcome": null,
+     "message_code": "Z04",
+     "message_family": "PRODAT",
+     "external_reference": "Z041B5105B15BA5405"
+    }
+   ],
+   "uppgifter": [
+    {
+     "title": "Svara på PRODAT Z04 (test)",
+     "status": "open",
+     "priority": "high",
+     "task_type": "ediel_answer_review",
+     "description": "PRODAT Z04 med referens Z041B5105B15BA5405. Syntaxkvittensen (CONTRL) är inte skickad. Behandla meddelandet igen. 1 anläggning har inget svar. Rad 1. Avgör svaret för varje rad. Svaret ska vara sänt senast 2027-01-01 20:40 svensk tid. Uppgi"
+    }
+   ]
+  },
+  "ut": []
+ }
+}

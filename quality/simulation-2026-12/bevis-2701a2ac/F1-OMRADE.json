@@ -1,0 +1,26 @@
+{
+ "fall": "F1-OMRADE",
+ "kord": "2027-01-01T19:34:45.919Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "nätägaren och den balansansvariga godtas utan dokument",
+   "facit": "authorized",
+   "utfall": "authorized",
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "svar": {
+   "basis": {
+    "gridArea": "TES",
+    "companyId": "fe7342bb-4c2b-4d74-ac57-2455915fd6c6",
+    "sourceKind": "registered_company_brp",
+    "environment": "test",
+    "networkActorId": "d79e1055-1ed1-4c20-ba1b-64360595deb1",
+    "networkEdielId": "59314"
+   },
+   "status": "authorized"
+  }
+ }
+}

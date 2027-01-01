@@ -1,0 +1,84 @@
+{
+ "fall": "N12",
+ "kord": "2027-01-01T19:18:16.413Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "två tryck samtidigt: samma kvitto",
+   "facit": [
+    "ANGER-51BEF84B",
+    true
+   ],
+   "utfall": [
+    "ANGER-51BEF84B",
+    true
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "annan kund kan inte ångra",
+   "facit": "portal_withdrawal_contract_not_found",
+   "utfall": "portal_withdrawal_contract_not_found",
+   "ok": true
+  },
+  {
+   "kontroll": "ångrat före sändning: inget Z03 sänds",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "handläggaren ser ångern",
+   "facit": "öppen post och uppgift",
+   "utfall": [
+    {
+     "title": "Pröva kundens ånger",
+     "status": "open",
+     "priority": "high",
+     "task_type": "portal_contract_withdrawal_review",
+     "description": "Kontrollera ångerinformation och pågående byte innan leverans."
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "kvitton": [
+   {
+    "reference": "ANGER-51BEF84B",
+    "contractId": "f19bb4a4-a3a9-4612-aca4-e474960dafd0",
+    "receivedOn": "2027-01-01",
+    "withinDeadline": true,
+    "text": "Vi har tagit emot ditt meddelande om att du ångrar avtalet 2027-01-01 (kvitto ANGER-51BEF84B)."
+   },
+   {
+    "reference": "ANGER-51BEF84B",
+    "contractId": "f19bb4a4-a3a9-4612-aca4-e474960dafd0",
+    "receivedOn": "2027-01-01",
+    "withinDeadline": true,
+    "text": "Vi har tagit emot ditt meddelande om att du ångrar avtalet 2027-01-01 (kvitto ANGER-51BEF84B)."
+   }
+  ],
+  "annanKund": {
+   "fel": "portal_withdrawal_contract_not_found"
+  },
+  "sand": {
+   "fel": "switch_original_owned_source_required"
+  },
+  "uppgifter": [
+   {
+    "title": "Pröva kundens ånger",
+    "status": "open",
+    "priority": "high",
+    "task_type": "portal_contract_withdrawal_review",
+    "description": "Kontrollera ångerinformation och pågående byte innan leverans."
+   }
+  ],
+  "avtal": [
+   {
+    "status": "signed",
+    "signed_at": "2027-01-01T19:18:08.236069+00:00"
+   }
+  ]
+ }
+}

@@ -1,0 +1,30 @@
+{
+ "fall": "F1-DUBBLETT",
+ "kord": "2027-01-01T19:38:57.645Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "ägaren kan avgöra dubblettfrågan",
+   "facit": [
+    "done"
+   ],
+   "utfall": [
+    "open"
+   ],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "svar": {
+   "fel": "Kund eller uppgift saknas."
+  },
+  "uppg": [
+   {
+    "text": "Varken anläggningen eller mätpunkten har nätägare angiven.",
+    "title": "Nätägare saknas",
+    "status": "open",
+    "task_type": "grid_owner_missing"
+   }
+  ]
+ }
+}

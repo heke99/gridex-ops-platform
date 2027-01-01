@@ -1,0 +1,107 @@
+{
+ "fall": "F1-START",
+ "kord": "2027-01-01T19:30:01.034Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "bolagets egen ansvariga får igång bytet",
+   "facit": "ett byte",
+   "utfall": [
+    {
+     "fel": null,
+     "skal": "Saknas eller behöver kompletteras: verifierad nätägare",
+     "hinder": [
+      "verifierad nätägare"
+     ],
+     "status": "needs_review",
+     "job_type": "start_supplier_switch"
+    },
+    {
+     "fel": null,
+     "skal": "Saknas eller behöver kompletteras: verifierad nätägare",
+     "hinder": [
+      "verifierad nätägare"
+     ],
+     "status": "needs_review",
+     "job_type": "start_supplier_switch"
+    },
+    {
+     "fel": null,
+     "skal": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg.",
+     "hinder": [
+      {
+       "code": "route_readiness_missing",
+       "source": "route_readiness",
+       "message": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg."
+      }
+     ],
+     "status": "blocked",
+     "job_type": "start_supplier_switch"
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "tryck": {
+   "svar": {
+    "ok": true,
+    "status": "started",
+    "title": "Leverantörsbyte kontrolleras redan",
+    "message": "Systemet fortsätter den befintliga kontrollen för anläggningen.",
+    "jobId": "62417ce9-21a0-4c40-88f5-d724834032e7",
+    "actionUrl": "/admin/customers/eb6f41fb-2d16-498d-8c10-4a7a3a6bb357?tab=supplier-switch"
+   }
+  },
+  "jobb": [
+   {
+    "fel": null,
+    "skal": "Saknas eller behöver kompletteras: verifierad nätägare",
+    "hinder": [
+     "verifierad nätägare"
+    ],
+    "status": "needs_review",
+    "job_type": "start_supplier_switch"
+   },
+   {
+    "fel": null,
+    "skal": "Saknas eller behöver kompletteras: verifierad nätägare",
+    "hinder": [
+     "verifierad nätägare"
+    ],
+    "status": "needs_review",
+    "job_type": "start_supplier_switch"
+   },
+   {
+    "fel": null,
+    "skal": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg.",
+    "hinder": [
+     {
+      "code": "route_readiness_missing",
+      "source": "route_readiness",
+      "message": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg."
+     }
+    ],
+    "status": "blocked",
+    "job_type": "start_supplier_switch"
+   }
+  ],
+  "byten": [
+   {
+    "id": "bac719e3-0d49-4724-b7f6-8fc8b3087c40",
+    "fel": null,
+    "status": "queued",
+    "requested_start_date": "2027-01-15"
+   }
+  ],
+  "uppgifter": [
+   {
+    "text": "Telefonnummer matchar kund KE1353-100001 i detta bolag.; Namn matchar kund KE1353-100001 i detta bolag.",
+    "title": "Granska möjlig dubblett",
+    "status": "done",
+    "task_type": "duplicate_review"
+   }
+  ],
+  "medd": []
+ }
+}
