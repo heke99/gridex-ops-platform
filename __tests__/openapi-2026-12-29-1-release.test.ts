@@ -15,11 +15,11 @@ const sha256 = 'a'.repeat(64)
 const payment = { version, accepted: true }
 
 it('retains the wire revision and publishes four immutable artifacts', () => {
-  expect(API_DOCUMENTATION_VERSION).toBe('2027-01-01.2')
+  expect(API_DOCUMENTATION_VERSION).toBe('2027-01-01.3')
   expect(WEBSITE_INTEGRATION_CONTRACT_VERSION).toBe('2026-10-09.1')
   for (const name of ['website-integration-v1', 'customer-portal-v1', 'staff-v1', 'poa-archive-v1']) {
     const current = readFileSync('docs/openapi/' + name + '.json', 'utf8')
-    expect(current).toBe(readFileSync('docs/openapi/releases/2027-01-01.2/' + name + '.json', 'utf8'))
+    expect(current).toBe(readFileSync('docs/openapi/releases/2027-01-01.3/' + name + '.json', 'utf8'))
     expect(JSON.parse(current).info.version).toBe(API_DOCUMENTATION_VERSION)
   }
 })

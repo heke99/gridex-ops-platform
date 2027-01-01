@@ -263,6 +263,8 @@ export const ApplicationSchema = z.object({
   price_plan_version_id: OPTIONAL_TEXT,
   quote_reference: OPTIONAL_TEXT,
   quoteReference: OPTIONAL_TEXT,
+  requested_metering_method: z.enum(["Z03","Z04"]).optional(),
+  metering_method_text: z.string().max(512).optional(),
   settlement: WebsiteQuoteSettlementSchema,
   price_option_reference: z.string().trim().min(3).max(100).optional(),
   invoice_delivery_method: z
@@ -1079,6 +1081,8 @@ const TOP_LEVEL_PAYLOAD_FIELDS = new Set([
   "product_code",
   "product_name",
   "reading_frequency",
+  "requested_metering_method",
+  "metering_method_text",
   "requestedStartDate",
   "requestedStartMode",
   "requested_start_date",

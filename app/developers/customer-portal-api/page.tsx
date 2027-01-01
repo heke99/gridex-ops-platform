@@ -327,6 +327,12 @@ export default function CustomerPortalApiDocumentationPage() {
               <li>Resolve the customer’s Swedish price area with <code>POST /website/energy-area/resolve</code>.</li>
               <li>Create the authoritative quote with <code>POST /website/quote</code> and validate it before final submission.</li>
               <li>Retrieve the exact legal bundle with <code>GET /website/legal-bundle</code> and display the required documents.</li>
+              <li>For consumption agreements, add <code>include_metering_method=true</code> to the legal bundle request.
+                Show <code>metering_method.text</code> directly above the order button. If you receive <code>metering_method_options</code>
+                instead, ask the customer to select one option without a default. Include the displayed code and text in the
+                confirmation checksum. Submit the code as <code>requested_metering_method</code> and the exact displayed text as
+                <code> metering_method_text</code> at the application root. Omit both when no method is shown.
+                Missing or mismatched evidence requires staff review.</li>
               <li>Collect the customer’s explicit acceptance evidence and power of attorney when required.</li>
               <li>Submit the application with one stable <code>Idempotency-Key</code>.</li>
             </ol>

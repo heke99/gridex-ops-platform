@@ -90,6 +90,8 @@ async function getLegalBundle(request: NextRequest) {
             slug: bundle.tenant.slug,
           },
           legal: bundle.legal,
+          ...(bundle.complete && bundle.offerEnergyDirection === 'consumption' &&
+            request.nextUrl.searchParams.get('include_metering_method') === 'true' ? bundle.metering : {}),
           ...(order ? { order_terms: publicWebsiteTerms(order) } : {}),
           ...(earlyStart ? { early_start_offer: earlyStart } : {}),
           complete: bundle.complete,
