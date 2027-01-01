@@ -5,7 +5,7 @@ import { createNativeRestStack } from './helpers/nativeRestStack'
 import { agentChain, configureSupplyFixture, principals } from './helpers/agentSupplyChain'
 import { id, quietly, smtpEnvironment } from './helpers/supplyReceptionStack'
 import { newCompany, registrar } from './helpers/customerStartCatalog'
-import { applyForwardMigration } from './helpers/forwardMigration'
+import { installJourneyMigrations } from './helpers/collection13Journey'
 import { sendContractSignatureLinkAction } from '@/app/admin/customers/[id]/contracts/[contractId]/signature/actions'
 import { tokenHash } from './helpers/signableContractFixture'
 import { minimalPdf } from './helpers/minimalPdf'
@@ -43,23 +43,22 @@ async function register() {
   await db.exec(path('20260802203000_canonical_runtime_consistency_hardening')
     .match(/insert into public\.canonical_tenant_access_role_mapping[\s\S]*?;/i)![0])
   await db.exec(readFileSync('scripts/sql/staff-native-role-catalog-fixture.sql', 'utf8'))
-  // Läs in den ursprungliga bolagsrollen, inklusive mottagning av nätägarens svar.
-  await db.exec(path('20260924003708_communication_permission_registry_completion'))
-  const role = path('20260519_saas_ui_tenant_admin')
-  const start = role.indexOf('DO $$\nDECLARE\n  v_role_id uuid;\n  permission_keys')
-  expect(start).toBeGreaterThan(0)
-  await db.exec(role.slice(start, role.indexOf('-- Add tenant permissions', start)))
+  // Spela inte om äldre rollistor efter att nya rättigheter har tillkommit.
   await db.exec(path('20260522_customer_flow_access_repair'))
-  await applyForwardMigration(db, '20270120680634_first_switch_role_permissions.sql')
-  await applyForwardMigration(db, '20270120680646_company_start_defaults.sql')
-  await applyForwardMigration(db, '20270120680651_request_saved_contract_signature.sql')
-  await applyForwardMigration(db, '20270120680652_initial_company_contact.sql')
-  await applyForwardMigration(db, '20270120680658_shared_outbound_pause.sql')
-  await applyForwardMigration(db, '20270120680661_saved_signature_membership_dates.sql')
+  await db.exec(path('20260924003708_communication_permission_registry_completion'))
+  await installJourneyMigrations(db)
   await db.query("insert into auth.users(id,email,email_confirmed_at) values ($1,'registrering@example.invalid',now())", [registrar])
   await db.query("insert into user_profiles(id,email,user_status,must_change_password) values ($1,'registrering@example.invalid','active',false)", [registrar])
   await db.query("insert into admin_users(user_id,role,is_active) values ($1,'super_admin',true)", [registrar])
   await newCompany(db, company.id, id(4504), 1)
+  // PostgreSQL has its own wall clock. Align the recorded date of the accepted
+  // invitation to the fixture timeline, without changing its status or role.
+  if (process.env.GRIDEX_CUSTOMER_TEST_DIR) {
+    const accepted = await db.query(`update company_memberships set accepted_at='2026-10-28T08:00:00Z'
+      where company_id=$1 and user_id=$2 and accepted_at is not null and status='active'
+      and is_active and membership_role='company_admin' returning user_id`, [company.id, company.actor])
+    expect(accepted.rows).toEqual([{ user_id: company.actor }])
+  }
   expect((await db.query('select sender_email,domain from company_email_settings where company_id=$1', [company.id])).rows)
     .toEqual([{ sender_email: 'bolag1@example.invalid', domain: 'example.invalid' }])
   await db.query(`update company_email_settings set verification_status='verified',verified_at=now(),
@@ -75,6 +74,10 @@ async function register() {
   expect(actor).toMatchObject({ userId: company.actor, isPlatformAdmin: false, roles: ['company_admin'] })
   expect(actor.permissions).toContain('contracts.request_signature')
   expect(actor.permissions).toContain('communication.send')
+  expect(actor.permissions).toContain('communication.read')
+  expect((await db.query(`select public.gridex_actor_has_company_permission($1,$2,'communication.send')
+      and public.gridex_actor_has_company_permission($1,$2,'communication.read') as allowed`,
+    [company.actor, company.id])).rows).toEqual([{ allowed:true }])
   expect(actor.permissions).not.toContain('contracts.create')
   expect((await db.query('select 1 from user_permissions where company_id=$1', [company.id])).rows).toEqual([])
 }
@@ -146,9 +149,9 @@ it('följer första kunden med den första bolagsansvariga i ett nytt bolag', as
   try {
     let time = Date.parse('2026-10-28T08:00:00Z')
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => ++time)
-    try { await chain.start() } finally { clock.mockRestore() }
+    try { await chain.start({ journey: true }); await register() } finally { clock.mockRestore() }
     vi.setSystemTime(new Date('2026-11-01T11:00:00Z'))
-    await register()
+    stack.signIn(company.actor, company.id)
     const a = await intake()
     expect(files.size).toBeGreaterThanOrEqual(1)
     vi.setSystemTime(new Date('2026-12-10T09:00:00Z'))

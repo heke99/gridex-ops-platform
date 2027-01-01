@@ -53,6 +53,7 @@ jobs:
             __tests__/ediel-z01-test-grid-owner.test.ts \
             __tests__/r4456-activate-blocked-company.test.ts \
             __tests__/r4456-production-attestation.test.ts \
+            __tests__/company-admin-reception-catalog.test.ts \
             __tests__/first-customer-followup.test.ts \
             __tests__/saved-contract-signature-sql.test.ts \
             __tests__/customer-card-signature-presentation.test.ts \
