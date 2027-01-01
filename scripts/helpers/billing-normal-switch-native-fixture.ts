@@ -396,7 +396,7 @@ async function seedNormalSwitchSite(company:NormalSwitchCompanyContext,input:Nor
  }
  if(first)sql(`INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key)
  SELECT ${literal(actorUserId)},${literal(companyId)},id,key FROM public.permissions
- WHERE key IN('communication.read','communication.write','communication.send','metering.read','metering.write','operations.read','operations.write','switching.write','contracts.read','contracts.write','customers.read','customers.write');
+ WHERE key IN('communication.read','communication.write','communication.send','metering.read','metering.write','operations.read','operations.write','contracts.read','contracts.write','customers.read','customers.write');
  DELETE FROM public.admin_users WHERE user_id=${literal(actorUserId)};`)
  else sql(`DELETE FROM public.admin_users WHERE user_id=${literal(actorUserId)};`)
  for(const permission of ['communication.read','communication.write','communication.send','metering.read','metering.write'])expect(sql(`SELECT to_jsonb(public.gridex_actor_has_company_permission(${literal(actorUserId)},${literal(companyId)},${literal(permission)}))`)).toBe(true)

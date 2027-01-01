@@ -168,6 +168,9 @@ export async function withZ01SupplierCurrentNetworkPrefix<T extends {source: {ac
  */
 export async function createZ01SupplierNativeFixture(variant: 'L' | 'LK', provider: (email: string) => void): Promise<Z01SupplierNativeFixture> {
   const f = await seedNormalSwitchNativeFixture({deferOriginal: true, unqualifiedIntake: true, requestedStartDate: futureNativeSupplyDate(), provider})
+  // Bytesjobbet kräver switching.write, som driftkontots roll driftchef har.
+  sql(`INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key)
+    SELECT ${literal(f.actorUserId)},${literal(f.companyId)},id,key FROM public.permissions WHERE key='switching.write'`)
   const {registry, networkRegistrySource} = await withZ01SupplierCurrentNetworkPrefix(f, () => importZ01RegistryFixture(f))
   const z01RouteId = randomUUID(), z01RouteProfileId = randomUUID(), ackRouteId = randomUUID(), ackRouteProfileId = randomUUID()
   const smtp = edielSmtpConfig()
