@@ -344,7 +344,7 @@ export default async function InboundMailDetailPage({ params, searchParams }: Pr
               <p className="mt-2 text-sm text-amber-800">Verifiera originalets Ediel-miljö mot brevlådan före fortsatt behandling.</p>
             ) : null}
             {message.match_status === IMAP_ORIGINAL_CUSTODY_UNVERIFIED ? (
-              <p className="mt-2 text-sm text-amber-800">Det sparade mejlet kunde inte verifieras mot det mottagna IMAP-originalet.</p>
+              <p className="mt-2 text-sm text-amber-800">Vi kunde inte bekräfta att det sparade mejlet stämmer med det som kom in.</p>
             ) : null}
           </div>
           <div className="rounded-3xl border border-emerald-100 bg-white p-5 shadow-sm shadow-emerald-950/5">

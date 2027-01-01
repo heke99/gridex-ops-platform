@@ -8,7 +8,7 @@ export class OutboundFrozenError extends Error {
   readonly channel: OutboundChannel
   readonly reason: string | null
 
-  constructor(channel: OutboundChannel, reason: string | null) {
+  constructor(channel: OutboundChannel, reason: string | null, readonly sharedPause = false) {
     super(reason ? `Utgående ${channel} är fryst: ${reason}` : `Utgående ${channel} är fryst.`)
     this.name = 'OutboundFrozenError'
     this.channel = channel
@@ -41,6 +41,6 @@ export async function assertOutboundAllowed(input: { companyId: string; channel:
   if (pause.error || pause.data !== false) {
     throw new OutboundFrozenError(input.channel, pause.data === true
       ? 'Alla bolags utskick är tillfälligt stoppade.'
-      : 'Det gick inte att kontrollera det gemensamma stoppet.')
+      : 'Det gick inte att kontrollera det gemensamma stoppet.', true)
   }
 }

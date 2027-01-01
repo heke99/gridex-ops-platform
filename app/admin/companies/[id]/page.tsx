@@ -868,7 +868,7 @@ function CompanyLegalMasterSection({
       </div>
 
       <details className="rounded-3xl border border-slate-200 bg-white p-5">
-        <summary className="cursor-pointer text-sm font-black text-slate-950">Visa effektiva juridiska källor per modul</summary>
+        <summary className="cursor-pointer text-sm font-black text-slate-950">Visa var varje avtalstext kommer från</summary>
         <p className="mt-2 text-xs font-semibold leading-5 text-slate-600">Standardtexten används automatiskt. Bolagets publicerade text kan ersätta standarden eller läggas till som ett låst tillägg för bara detta bolag.</p>
         <div className="mt-4 grid gap-2 md:grid-cols-2">
           {defaultStatus.effectiveSources.map((source) => {

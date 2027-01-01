@@ -115,10 +115,10 @@ assert(tenantDefaults.includes('effectiveModuleCount'), 'Effective legal module 
 
 const companyPage = read('app/admin/companies/[id]/page.tsx')
 assert(companyPage.includes('Gridex standardmallar: {defaultStatus.platformPublishedCount}/{CANONICAL_LEGAL_MODULES.length}'), 'Company UI does not show OPS platform template count')
-assert(companyPage.includes('Egna publicerade overrides:'), 'Company UI does not show tenant override count')
-assert(companyPage.includes('Effektiva moduler:'), 'Company UI does not show effective legal module count')
+assert(companyPage.includes('Egna publicerade texter {defaultStatus.tenantOverrideCount}'), 'Company UI does not show tenant override count')
+assert(companyPage.includes('Texter som gäller {defaultStatus.effectiveModuleCount}/{CANONICAL_LEGAL_MODULES.length}'), 'Company UI does not show effective legal module count')
 assert(companyPage.includes('defaultStatus.missingTypes'), 'Company UI does not use canonical effective missing modules')
-assert(companyPage.includes('Visa effektiva juridiska källor per modul'), 'Company UI does not expose effective source per legal module')
+assert(companyPage.includes('Visa var varje avtalstext kommer från'), 'Company UI does not expose effective source per legal module')
 assert(!companyPage.includes('const publishedTypes = new Set'), 'Company UI still calculates legal readiness from tenant overrides only')
 
 const controls = read('app/admin/companies/[id]/TenantPlatformControls.tsx')

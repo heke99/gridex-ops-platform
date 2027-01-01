@@ -1,3 +1,4 @@
+import { isSharedOutboundPause } from '@/lib/platform/sharedOutboundPause'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import type { Database } from '@/supabase/database.types'
 import { supabaseService } from '@/lib/supabase/service'
@@ -243,6 +244,11 @@ export async function loadTenantWebsiteFlowReadiness(input: {
   })
   const operations = await loadOperationDecisions(input.companyId)
 
+  // The shared pause is evaluated only after company-specific restrictions.
+  // Keep the delivery decision negative while accepting a queueable application.
+  const email = operations['email.send']
+  const mailWaiting = email?.allowed === false && isSharedOutboundPause(email.reason_code)
+
   const blockers: TenantWebsiteReadinessBlocker[] = []
   const warnings: TenantWebsiteReadinessBlocker[] = []
   const branding = jsonRecord(company?.branding)
@@ -326,6 +332,10 @@ export async function loadTenantWebsiteFlowReadiness(input: {
 
   for (const operation of REQUIRED_OPERATIONS) {
     const decision = operations[operation]
+    if (operation === 'email.send' && mailWaiting) {
+      push(warnings, 'email_delivery_paused', 'email', 'Alla utskick är pausade. Kundens mejl väntar i kön tills pausen är hävd.')
+      continue
+    }
     if (!decision?.allowed) {
       push(
         blockers,
@@ -402,7 +412,7 @@ export async function loadTenantWebsiteFlowReadiness(input: {
     checks.operation_contract_channel_allowed,
     checks.operation_customer_automation_allowed,
     checks.operation_facility_lookup_allowed,
-    checks.operation_email_allowed,
+    checks.operation_email_allowed || (mailWaiting && checks.required_email_sender_queueable),
     checks.readiness_view_present,
   ].every(Boolean)
   const customerPortalReady = [
