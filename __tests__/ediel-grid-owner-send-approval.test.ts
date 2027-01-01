@@ -236,7 +236,7 @@ it('visar listan på enkel svenska och godkänner exakt det som visades', async 
   const html = await panel()
   expect(html).toContain('Nätägare klara för sändning')
   expect(html).toContain('Nät 1 · Ediel-id 34001 · Avtal och leverantörsbyten')
-  expect(html).toContain('Nätägaren har inget certifikat.')
+  expect(html).toContain('Nätägaren har inget kontrollerat certifikat ännu. Systemet söker automatiskt, se läget ovan.')
   expect(html).toContain('Godkänn vägarna för sändning')
   expect(html).not.toMatch(/PRODAT|UTILTS|certificate_|auto_send|sha256/i)
   const { planId, listSha256 } = await read()
