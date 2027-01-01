@@ -5,6 +5,7 @@
 // engine, evaluates its store commands against the real store/source-basis SQL from supabase/schema.sql in PGlite,
 // and prices the stored underlay through the real pricing entry point. Incomplete coverage, production and
 // consumption_correction at 0 kWh remain blocked.
+import { installUnderlayEstimatePorts } from './helpers/underlayEstimatePorts'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -41,6 +42,7 @@ vi.mock('@/lib/supabase/service', () => ({
         )
         return { data: rows[0].basis, error: null }
       }
+      if (fn === 'gridex_read_estimate_corrections_for_underlay_v1') return { data: [], error: null }
       if (fn === 'gridex_persist_pricing_run') return { data: 'pricing-run-0', error: null }
       // Unaffected legacy contract: no effective-addendum timeline (same port as the T6/004 harness on main).
       if (fn === 'gridex_read_effective_contract_price_timeline_v1') return { data: { kind: 'legacy' }, error: null }
@@ -163,6 +165,7 @@ beforeAll(async () => {
   await db.exec(schemaFunction('public.gridex_normalize_billing_energy_flow', 'end $$;'))
   await db.exec('create trigger normalize_underlay before insert on public.billing_underlays for each row execute function public.gridex_normalize_billing_energy_flow()')
   await db.exec(schemaFunction('gridex_billing_source.require_contract_price_timeline_v1', ' END\n $$;'))
+  await installUnderlayEstimatePorts(db, schema)
   await db.exec(schemaFunction('public.gridex_store_billing_underlay', 'END $_$;'))
   await db.exec(schemaFunction('gridex_billing_source.require_underlay_v1', 'END $$;'))
   await db.exec(schemaFunction('gridex_utilts_binding.canonical_decimal_v2', 'END $_$;'))
@@ -172,6 +175,9 @@ beforeAll(async () => {
   await db.query('insert into public.contract_price_snapshots values($1,$2,$3,$4,$5,$6,null)', [SNAP, C, CT, PV, JSON.stringify(snapshotJson), '2026-09-01'])
   await db.query('insert into public.price_plan_versions values($1,$2,$3,now(),$4)', [PV, C, 'active', 'a'.repeat(64)])
 })
+
+// Import once before the individual 5 s business checks, as in the other SQL store tests.
+beforeAll(async () => { await import('@/lib/billing/underlayEngine'); await import('@/lib/pricing/engine') }, 180_000)
 
 afterAll(async () => { await db?.close() })
 
@@ -213,6 +219,8 @@ describe('TERM02.03 zero consumption readiness', () => {
       NMV, C, CU, MP, SP, zeroConsumption.period_start, zeroConsumption.period_end, zeroConsumption.quantity_kwh,
       zeroConsumption.direction, zeroConsumption.billing_gate_status, zeroConsumption.billing_status,
     ])
+    await expect(queryAsServiceRole('select public.gridex_store_billing_underlay($1,$2,$3,$4)',
+      [C, JSON.stringify(underlay), JSON.stringify(items), uuid(91)])).rejects.toThrow('billing_underlay_actor_forbidden')
     const { rows } = await storeAsServiceRole(underlay, items)
     const underlayId = rows[0].id
     const authority = await queryAsServiceRole<{ basis: Row[] }>(
@@ -229,6 +237,9 @@ describe('TERM02.03 zero consumption readiness', () => {
     expect(pricing).toMatchObject({
       status: 'success', totalExVat: 49, vatAmount: 12.25, totalIncVat: 61.25, errors: [], pricingRunId: 'pricing-run-0',
     })
+    expect(rpcCalls.filter(call => call.fn === 'gridex_read_estimate_corrections_for_underlay_v1')).toEqual([{
+      fn: 'gridex_read_estimate_corrections_for_underlay_v1', args: { p_company_id: C, p_underlay_id: underlayId },
+    }])
     const pricingWrites = rpcCalls.filter(call => call.fn === 'gridex_persist_pricing_run')
     expect(pricingWrites).toHaveLength(1)
     expect(pricingWrites[0].args).toMatchObject({

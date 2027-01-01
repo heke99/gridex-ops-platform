@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { captureBefore } from './helpers/forwardMigration'
 import { edielNormalTimeMonth, segmentBounds } from '@/lib/billing/underlayIntervals'
 import { stockholmMonthBounds } from '@/lib/time/stockholm'
 
@@ -39,8 +40,9 @@ async function months(customer: string, own = company): Promise<Month[]> {
   } finally { await db.exec('reset role') }
 }
 beforeAll(async () => {
-  db = await createFullCanonicalDatabase()
-  for (const file of ['20270120680500_billing_month_same_clock_after_end', '20270120680501_portal_month_same_clock_after_end']) {
+  const migrations = ['20270120680500_billing_month_same_clock_after_end', '20270120680501_portal_month_same_clock_after_end']
+  db = await createFullCanonicalDatabase(captureBefore(migrations[0]))
+  for (const file of migrations) {
     await db.exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))
   }
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid
