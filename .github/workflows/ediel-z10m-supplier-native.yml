@@ -14,6 +14,7 @@ on:
       - 'scripts/gridex-redact-native-evidence.py'
       - 'scripts/migration-history-manifest*.json'
       - '__tests__/fixtures/prodat-register.ts'
+      - '__tests__/fixtures/prodat-meter-exchange.ts'
       - 'lib/ediel/**'
       - 'lib/inbound-mail/**'
       - 'supabase/migrations/**'
@@ -100,7 +101,7 @@ jobs:
                       raise SystemExit('native_git_blob_mismatch: ' + path)
                   require(pathlib.Path(path), inputs[path])
               frozen_native = {
-                  'scripts/ediel-at-z10m-supplier-acceptance-native.test.ts': '5586d5ae22ba8344fc27d64fd05609942ec32933d66be129ea0f87a41c050a29',
+                  'scripts/ediel-at-z10m-supplier-acceptance-native.test.ts': '457d1c61de251e1d79477eab21c75cd87f0d0a7b0fc23e08fd0af2d36e1cc8c9',
                   'scripts/ediel-at-z10m-supplier-acceptance-native.config.ts': '458b8c838e1bf52740b422b04207dc2cf23a1f299744f2130a184123e90438b1',
               }
               for path, digest in frozen_native.items():
