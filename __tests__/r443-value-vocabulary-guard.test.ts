@@ -8,7 +8,8 @@ import type { PGlite } from '@electric-sql/pglite'
 import ts from 'typescript'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bootConstraintDatabase, ALIGNMENT } from './helpers/r443ProductionForm'
-import { canonicalSchema } from './helpers/canonicalPgliteSchema'
+import { canonicalSchema, tableDdl } from './helpers/canonicalPgliteSchema'
+import { isCaptured } from './helpers/forwardMigration'
 import { listRulebookTestCases } from '@/lib/ediel/rulebook/testCaseMatcher'
 
 const LIMIT = 30_000
@@ -45,7 +46,26 @@ beforeAll(async () => {
     from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
     where c.contype = 'c' and cardinality(c.conkey) = 1 and pg_get_constraintdef(c.oid) ~ '= ANY \\(ARRAY\\['`)).rows
   const known = new Set((await rows()).map((row) => row.k.split('.')[0]))
+  // 680511 lägger till en ny spärr utan att först ta bort en äldre. När den
+  // redan ingår i schemafångsten ska återspelningen ge exakt samma villkor.
+  const noticeCheck = async () => (await db.query<{ definition: string }>(`
+    select pg_get_constraintdef(oid) as definition from pg_constraint
+    where conrelid='public.customer_contracts'::regclass and conname='customer_contracts_notice_days_check'
+      and contype='c' and convalidated`)).rows
+  const captured = isCaptured('20270120680511_contract_notice_days.sql')
+  if (captured) {
+    expect(await noticeCheck()).toHaveLength(1)
+    await db.exec('ALTER TABLE public.customer_contracts DROP CONSTRAINT customer_contracts_notice_days_check')
+  }
   for (const sql of changes) if (known.has(/public\.(\w+)/.exec(sql)![1])) await db.exec(sql)
+  await db.exec('ALTER TABLE public.customer_contracts VALIDATE CONSTRAINT customer_contracts_notice_days_check')
+  if (captured) {
+    // Jämför med själva fångsten. Vid en andra inläsning plattar PostgreSQL
+    // till AND-gruppen som BETWEEN gav upphov till vid första inläsningen.
+    const expected = tableDdl('public.customer_contracts').match(/^ +CONSTRAINT customer_contracts_notice_days_check (CHECK .+\)),?$/m)
+    expect(expected).not.toBeNull()
+    expect(await noticeCheck()).toEqual([{ definition: expected![1] }])
+  }
   for (const row of await rows()) {
     const values = new Set([...row.d.matchAll(/'([^']*)'::text/g)].map((match) => match[1]))
     if (values.size) allowed.set(row.k, allowed.has(row.k) ? new Set([...allowed.get(row.k)!].filter((value) => values.has(value))) : values)
