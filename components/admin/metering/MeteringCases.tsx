@@ -70,10 +70,20 @@ function isDay(day: string | null): day is string {
 // Only prefill when the displayed dates are the source used by the worker.
 function canPrefill(request: MeteringRequest, companyId: string, customerId: string) {
   const { requested_period_start: start, requested_period_end: end, request_payload: payload } = request
-  return request.company_id === companyId && request.customer_id === customerId &&
-    !!request.metering_point_id && !!request.grid_owner_id &&
-    !!payload && typeof payload === 'object' && !Array.isArray(payload) && !('requested_period_start' in payload || 'requested_period_end' in payload) &&
-    isDay(start) && isDay(end) && start <= end
+  if (request.company_id !== companyId || request.customer_id !== customerId ||
+    !request.metering_point_id || !request.grid_owner_id || !isDay(start) || !isDay(end) || start > end ||
+    !payload || typeof payload !== 'object' || Array.isArray(payload)) return false
+
+  // New requests repeat both dates. Old ones may only have the columns.
+  const hasDates = 'requested_period_start' in payload || 'requested_period_end' in payload
+  if (hasDates && (payload.requested_period_start !== start || payload.requested_period_end !== end)) return false
+  if ('company_id' in payload && payload.company_id !== companyId) return false
+  if ('request_scope' in payload && payload.request_scope !== request.request_scope) return false
+  const matches = (value: unknown, key: string, expected: string) => value === undefined ||
+    (!!value && typeof value === 'object' && !Array.isArray(value) && (value as Record<string, unknown>)[key] === expected)
+  return matches(payload.tenant, 'company_id', companyId) && matches(payload.customer, 'id', customerId) &&
+    matches(payload.metering_point, 'id', request.metering_point_id) &&
+    matches(payload.metering_point, 'grid_owner_id', request.grid_owner_id)
 }
 
 /** Kundkortets del: värden med källa och period, öppna ärenden och arkivet. */
