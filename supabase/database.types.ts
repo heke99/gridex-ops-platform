@@ -117053,6 +117053,10 @@ export type Database = {
         Args: { p_company_id: string; p_message_id: string }
         Returns: Json
       }
+      ediel_recheck_registry_grid_owners_v1: {
+        Args: { p_person?: string }
+        Returns: Json
+      }
       ediel_recipient_address_change_v1: {
         Args: {
           p_actor_user_id: string
@@ -118400,6 +118404,10 @@ export type Database = {
       ediel_set_wrong_recipient_erasure_v1: {
         Args: { p_actor_user_id: string; p_enabled: boolean; p_reason: string }
         Returns: undefined
+      }
+      ediel_settle_registry_grid_owners_v1: {
+        Args: { p_person?: string }
+        Returns: Json
       }
       ediel_settle_zero_invoice_v1: {
         Args: {

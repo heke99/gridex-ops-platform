@@ -13,8 +13,13 @@ const register = [
   'gridex_registry_import.batch_plan_verified_grid_owner_group_v1',
   'gridex_registry_import.link_verified_grid_owner_sources_v1',
   'gridex_registry_import.refresh_grid_owners_v1',
+  // Settle shared owners against the published registry file; every owner they pick has no company.
+  'gridex_registry_import.registry_owner_inputs_v1',
+  'gridex_registry_import.registry_owner_recheck_v1',
+  'gridex_registry_import.registry_owner_work_v1',
   'gridex_registry_import.reviewed_owners_with_history_v1',
   'gridex_registry_import.verified_grid_owner_group_v1',
+  'public.ediel_settle_registry_grid_owners_v1',
   'public.ediel_verify_registry_grid_owner_v1',
   'public.ediel_verify_imported_grid_owners_v1',
   'public.gridex_backfill_grid_owner_verification',
@@ -28,6 +33,8 @@ const platform = [
   // Holds the register lock and leaves every owner read and write to the shared-register routines.
   'gridex_registry_import.commit_registry_write_v1',
   ...register,
+  // Reads only the shared owner that the registry verification just returned. Only the server may call it.
+  'public.ediel_recheck_registry_grid_owners_v1',
   // Only prefers a company without own rows about the receiver; every read is bound to that company.
   'public.ediel_recipient_check_next_v1',
   'public.gridex_audit_critical_row_change',
