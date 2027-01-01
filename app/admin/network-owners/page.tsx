@@ -7,6 +7,7 @@ import { getGridOwnerById, listGridOwners } from '@/lib/masterdata/db'
 import GridOwnerForm from '@/components/admin/masterdata/GridOwnerForm'
 import GridOwnersTable from '@/components/admin/masterdata/GridOwnersTable'
 import ActorRegistryImportPanel, { type ImportRunRow } from '@/components/admin/masterdata/ActorRegistryImportPanel'
+import RouteReviewPanel from './RouteReviewPanel'
 import {
   backfillGridOwnerVerificationAction,
   completeGridOwnerReadinessAction,
@@ -247,6 +248,8 @@ export default async function NetworkOwnersPage({
  <p className="mt-2">Välj en verifierad aktör när du registrerar eller ändrar en kund. Plattformen hanterar anslutningen.</p>
  <p className="mt-2">Leverantörsbyten gäller elnät. Om en anslutning saknas behöver nätägaren granskas.</p>
  </section>
+
+ {access.roles.some(isPlatformSuperAdminRole) && <RouteReviewPanel />}
 
  <ActorRegistryImportPanel importRuns={importRuns} canReview={access.roles.some(isPlatformSuperAdminRole)} />
 
