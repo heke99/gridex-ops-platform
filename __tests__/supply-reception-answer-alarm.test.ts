@@ -7,6 +7,7 @@ import { applyForwardMigration } from './helpers/forwardMigration'
 
 let db: PGlite
 const migration = readFileSync('supabase/migrations/20270120680601_supply_reception_answer_alarm.sql', 'utf8')
+const coverage = readFileSync('supabase/migrations/20270120680602_supply_reception_alarm_coverage.sql', 'utf8')
 const id = (n: number) => `20270106-0000-4000-8000-${String(n).padStart(12, '0')}`
 const company = id(1), other = id(2), source = id(3), task = id(4), reply = id(5)
 const received = '2026-12-31T23:45:00+01:00'
@@ -15,7 +16,8 @@ const positive = "UNH+1+APERAK'ERC+100::260'UNT+3+1'"
 const partial = "UNH+1+APERAK'ERC+100::260'ERC+110::260'UNT+4+1'"
 const open = async () => (await db.query('select task_id from gridex_answer_alarms.open_v1() where company_id=$1', [company])).rows
 const attrs = async () => (await db.query(`select to_jsonb(p)-'prosrc' attributes from pg_proc p
-  where oid='gridex_answer_alarms.open_v1()'::regprocedure`)).rows
+  where oid in ('gridex_answer_alarms.open_v1()'::regprocedure,'gridex_answer_alarms.covered_v1()'::regprocedure)
+  order by oid`)).rows
 
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
@@ -25,6 +27,8 @@ beforeAll(async () => {
   const before = await attrs()
   await db.exec(migration)
   await db.exec(migration)
+  await db.exec(coverage)
+  await db.exec(coverage)
   expect(await attrs()).toEqual(before)
 }, 300_000)
 afterAll(async () => { await db?.close() })
@@ -127,4 +131,65 @@ it.each([
   await answer()
   await db.exec(sql)
   expect(await open()).toEqual([{ task_id: task }])
+})
+
+const recipient = 'drift@example.invalid'
+const recipientId = id(20), companion = id(21), mail = id(22)
+const combined = async () => (await db.query<{ kind: string; event_key: string; recipient_email: string; link_path: string; seconds: number }>(
+  `select kind,event_key,recipient_email,link_path,extract(epoch from due_at-now())::int seconds
+   from gridex_ops_alarm_mail_queue_v1() where company_id=$1`, [company])).rows
+
+async function pair(type: 'ediel_response_risk' | 'ediel_answer_review') {
+  const metadata = type === 'ediel_response_risk'
+    ? { source: 'ediel_ack_deadline', edielMessageId: source, eventKey: source + ':APERAK', answer: 'APERAK', environment: 'production' }
+    : { createdBy: type, edielMessageId: source }
+  await db.exec(`insert into auth.users(id,email,email_confirmed_at) values ('${recipientId}','${recipient}',now());
+    insert into user_profiles(id,email,user_status) values ('${recipientId}','${recipient}','active');
+    update companies set operations_contact='{"email":"${recipient}"}' where id='${company}';
+    insert into company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at,role_key)
+      values ('${company}','${recipientId}','owner','active',true,now(),'company_admin');
+    update ediel_messages set message_received_at=now()-interval '1 minute' where id='${source}';
+    update customer_operation_tasks set due_at=now()+interval '14 minutes' where id='${task}'`)
+  await db.query(`insert into customer_operation_tasks(id,company_id,task_type,status,priority,title,due_at,created_at,metadata)
+    values ($1,$2,$3,'open','critical','Svara',now()+interval '29 minutes',now()-interval '1 minute',$4)`,
+  [companion, company, type, JSON.stringify(metadata)])
+  await answer()
+}
+
+it.each(['ediel_response_risk', 'ediel_answer_review'] as const)(
+  'bara ett larm för samma meddelande och mottagare, med frist och länk från %s', async type => {
+    await pair(type)
+    const queue = await combined()
+    expect(queue).toEqual([{
+      event_key: expect.stringMatching(new RegExp(`^answer:${source}:first:`)), kind: 'answer_first',
+      recipient_email: recipient, link_path: '/admin/operations/tasks?taskId=' + companion, seconds: 29 * 60,
+    }])
+    await db.exec(`insert into tenant_email_outbox(id,company_id,email_type,to_email,from_email,subject,html_body,status,sent_at)
+      values ('${mail}','${company}','ops.alarm','${recipient}','prov@example.invalid','Prov','<p>Prov</p>','sent',now())`)
+    await db.query(`insert into ops_alarm_mails(event_key,kind,company_id,outbox_id)
+      values ($1,'answer_first',$2,$3)`, [queue[0].event_key, company, mail])
+    expect(await combined()).toEqual([])
+    await db.exec(`update customer_operation_tasks set status='done' where id='${companion}'`)
+    expect(await combined()).toEqual([])
+    await db.exec(`update tenant_email_outbox set status='failed',sent_at=null where id='${mail}'`)
+    expect(await combined()).toMatchObject([{ event_key: 'task:' + task, recipient_email: recipient }])
+    await db.exec(`update tenant_email_outbox set status='sent',sent_at=now(),to_email='annan@example.invalid' where id='${mail}'`)
+    expect(await combined()).toMatchObject([{ event_key: 'task:' + task, recipient_email: recipient }])
+  })
+
+it('täcker inte ett annat meddelande eller en längre registreringsfrist', async () => {
+  await pair('ediel_response_risk')
+  await db.exec(`update customer_operation_tasks set due_at=now()+interval '31 minutes' where id='${task}'`)
+  expect((await combined()).map(row => row.kind).sort()).toEqual(['answer_first', 'ediel_supply_reception'])
+  await db.exec(`insert into ediel_messages(id,company_id,direction,message_family,message_code,rule_profile_key,environment,message_received_at)
+    values ('${id(23)}','${company}','inbound','PRODAT','Z04','PRODAT:Z04:D:26.A:r3','production',now()-interval '1 minute');
+    update customer_operation_tasks set due_at=now()+interval '14 minutes' where id='${task}';
+    update customer_operation_tasks set metadata=metadata || '{"edielMessageId":"${id(23)}"}'::jsonb where id='${companion}'`)
+  expect((await combined()).map(row => row.kind).sort()).toEqual(['answer_first', 'ediel_supply_reception'])
+})
+
+it('täcker inte en mottagning när svarsuppgiften finns i ett annat bolag', async () => {
+  await pair('ediel_answer_review')
+  await db.exec(`update customer_operation_tasks set company_id='${other}' where id='${companion}'`)
+  expect(await combined()).toMatchObject([{ event_key: 'task:' + task, recipient_email: recipient }])
 })

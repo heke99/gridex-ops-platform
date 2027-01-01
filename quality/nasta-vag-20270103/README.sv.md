@@ -1,12 +1,13 @@
 # Nästa våg
 
-Utgångspunkt är Ops `d4fe4f3fbd06f1e656bcaa3d4e4a6ecb934d8d62`. Migreringarna 680600 och 680601 tillhör enbart nästa våg. De rättar tidszonen för en läsfunktion och valet av larm vid dygnsskiftet. Alla prov använder påhittade uppgifter.
+Utgångspunkt är Ops `d4fe4f3fbd06f1e656bcaa3d4e4a6ecb934d8d62`. Migreringarna 680600–680602 tillhör enbart nästa våg. Ta alltid 680601 och 680602 tillsammans i nummerordning. Båda behövs för nattlarmen. Alla prov använder påhittade uppgifter.
 
 ## Fynd och förslag
 
 | Prioritet | Fynd | Åtgärd och kontroll |
 |---|---|---|
 | Hög | Ett bekräftat svar strax före midnatt kunde ge ett falskt larm om saknat svar. | Migrering 680601 behåller driftlarmet när eget kvitto visar positivt eller delvis svar. Vid uteblivet svar kl. 23.45 ska svarslarmet synas kl. 00.15. Osäkra svar ska fortfarande larma. |
+| Hög | När ett separat riskärende fortfarande är öppet kan 680601 ensamt ge två larm för samma svar. | 680602 ska behålla svarsärendets frist och länk och hindra ett extra mottagningslarm. Kontrollera hela kön före och efter kvittens, även om ärendet stängs. En annan adress eller en misslyckad leverans får inte räknas som kvittens. |
 | Hög | E66 kunde stoppas efter avslutad leverans när databasens tidszon skilde sig från UTC. | Migrering 680600 låter läsaren jämföra det signerade avtalet i samma tidszon som när Z04 sparade kvittot. Samma 24 timvärden ska godtas i UTC, Stockholm och New York. Fel bolag, ändrad signeringstid och tid efter slutet ska fortfarande nekas. Befintliga kvitton och behörigheter lämnas orörda. |
 | Hög | Ett läsfel kunde få en sparad priskälla att se avstängd ut. Det gick att spara fel prioritet och ålder. | Rättat här. Visa fel och en knapp för ny läsning. Inga inställningar kan sparas eller testas på felsidan. Visa standardvärden endast när båda listorna lästs och källan saknar bolagsval. |
 | Medel | De första 100 meddelandena krävde fem anrop för status. | Rättat här. Visa de första 25 och läs sedan högst 100 åt gången. Behåll valda filter, bolag och kontroll av varje meddelande. Prova att alla rader går att nå en gång även vid identiska klockslag. |
