@@ -69,3 +69,15 @@ it('force still imports every day', async () => {
   await importSpotPricesForMonth({ billingMonth: '2026-11', priceAreas: ['SE3'], force: true })
   expect(io.dayImports).toHaveLength(30)
 })
+
+it('schedules two distinct areas at a time and keeps dates in order in each area', async () => {
+  const priceAreas = ['SE1', 'SE2', 'SE3', 'SE4'] as const
+  for (const area of priceAreas) for (const day of days.slice(2)) io.status.set(`${area}:${day}`, 'verified')
+  const result = await importSpotPricesForMonth({ billingMonth: '2026-11', priceAreas: [...priceAreas], triggerSource: 'cron' })
+  expect(io.dayImports).toEqual([
+    'SE1:2026-11-01', 'SE2:2026-11-01', 'SE1:2026-11-02', 'SE2:2026-11-02',
+    'SE3:2026-11-01', 'SE4:2026-11-01', 'SE3:2026-11-02', 'SE4:2026-11-02',
+  ])
+  expect(result.status).toBe('completed_with_warnings')
+  expect(result.errors.filter(error => error.includes('täcker inte')).map(error => error.slice(0, 3))).toEqual(priceAreas)
+})

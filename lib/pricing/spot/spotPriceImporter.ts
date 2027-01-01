@@ -614,21 +614,32 @@ export async function importSpotPricesForMonth(input: {
         if (row.status === 'verified' || row.status === 'locked') settledDays.add(`${String(row.price_area)}:${String(row.price_date)}`)
       }
     }
-    for (const priceArea of priceAreas) {
+    const importArea = async (priceArea: PriceArea, areaErrors: string[]) => {
       for (const calendarDate of dates) {
         if (settledDays.has(`${priceArea}:${calendarDate}`)) continue
         const day = await importSpotPricesForDayArea({ calendarDate, priceArea, fetchImpl: input.fetchImpl, force: input.force ?? false })
-        if (day.error) errors.push(`${priceArea} ${calendarDate}: ${day.error}`)
+        if (day.error) areaErrors.push(`${priceArea} ${calendarDate}: ${day.error}`)
       }
       result[priceArea] = await aggregateMonth(priceArea, input.billingMonth)
       if (result[priceArea].status === 'incomplete') {
-        errors.push(`${priceArea} ${input.billingMonth}: Spotpriserna täcker inte hela månaden med verifierade intervall.`)
+        areaErrors.push(`${priceArea} ${input.billingMonth}: Spotpriserna täcker inte hela månaden med verifierade intervall.`)
       }
       try {
         await rebuildMarketPreviews({ priceArea, provider: PROVIDER })
       } catch (error) {
-        errors.push(`${priceArea} preview: ${error instanceof Error ? error.message : 'kunde inte byggas'}`)
+        areaErrors.push(`${priceArea} preview: ${error instanceof Error ? error.message : 'kunde inte byggas'}`)
       }
+    }
+
+    // Only the scheduled catch-up can run two distinct areas in parallel.
+    // Keep dates serial in each area. Finish both before recording an error.
+    const width = input.triggerSource === 'cron' && new Set(priceAreas).size === priceAreas.length ? 2 : 1
+    for (let i = 0; i < priceAreas.length; i += width) {
+      const group = priceAreas.slice(i, i + width)
+      const warnings = group.map((): string[] => [])
+      const completed = await Promise.allSettled(group.map((area, index) => importArea(area, warnings[index])))
+      errors.push(...warnings.flat())
+      for (const area of completed) if (area.status === 'rejected') throw area.reason
     }
 
     const status = errors.length > 0 ? 'completed_with_warnings' : 'completed'
