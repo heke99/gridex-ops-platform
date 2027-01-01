@@ -299,6 +299,11 @@ describe('kvittot efter signeringen', () => {
     expect(h.pdf.mock.calls[0][0]).toMatchObject({ powerOfAttorneyDeclined: true, legalVersions: [expect.objectContaining({ id: 'legal-1' })] })
     expect(JSON.stringify(h.send.mock.calls[0][0].variables)).not.toContain('Fullmaktstexten')
   })
+  it.each([['Z04', 'Kvartsmätning'], ['Z03', 'Nätägaren avgör'], [null, null]])('avtalets PDF visar mätmetoden kunden godkände: %s', async (requestedMethod, label) => {
+    Object.assign(h.contracts.get('contract-1')!, { customer_id: 'customer-1', signature_snapshot: { ...signature(), ...(requestedMethod ? { switch_basis: { requestedMethod } } : {}) } })
+    await deliver()
+    expect(h.pdf.mock.calls[0][0]).toMatchObject({ meteringMethod: label })
+  })
   it('PROD-177: samma signering ger samma underlag för PDF:en', async () => {
     Object.assign(h.contracts.get('contract-1')!, { customer_id: 'customer-1', signature_snapshot: signature() })
     await deliver(); h.contracts.get('contract-1')!.document_sha256 = null; await deliver()

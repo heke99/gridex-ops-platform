@@ -41,6 +41,11 @@ const input = {
 }
 
 describe('agreement PDF', () => {
+  it('visar godkänd mätmetod och är oförändrad byte för byte när ingen finns', () => {
+    expect(buildAgreementPdfBuffer({ ...input, meteringMethod: 'Kvartsmätning' }).toString('latin1')).toContain('M\\344tmetod: Kvartsm\\344tning')
+    expect(buildAgreementPdfBuffer({ ...input, meteringMethod: null }).equals(buildAgreementPdfBuffer(input))).toBe(true)
+  })
+
   it('renders a compact customer-facing confirmation without internal evidence dumps', () => {
     const pdf = buildAgreementPdfBuffer(input)
     const latin1 = pdf.toString('latin1')
