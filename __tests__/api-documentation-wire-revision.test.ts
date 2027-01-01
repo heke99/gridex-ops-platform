@@ -86,12 +86,35 @@ describe('documentation releases preserve the business wire revision', () => {
     expect(onboarding['x-contract-schema-version']).toBe('2026-10-05.2')
   })
 
-  it('retains frozen request contracts and business schemas except verified optional response documentation', () => {
+  type NoticeSchema = { properties: Record<string, unknown>, allOf?: unknown[] }
+  function checkNoticeDays(schema: NoticeSchema, months: (number | null)[]) {
+    expect(withoutDescriptions(schema.properties.notice_days)).toEqual({ type: 'integer', minimum: 1, maximum: 365 })
+    expect(schema.allOf).toEqual([{
+      if: { required: ['notice_days'] },
+      then: { properties: { notice_months: { enum: months } } },
+    }])
+    delete schema.properties.notice_days
+    delete schema.allOf
+  }
+
+  it('retains frozen request contracts and business schemas except verified documented changes', () => {
     for (const [name, current] of [['website-integration-v1', website], ['customer-portal-v1', customer], ['staff-v1', staff]] as const) {
       const frozen = JSON.parse(readFileSync(`docs/openapi/releases/2026-10-09.1/${name}.json`, 'utf8')) as { components: { schemas: Record<string, unknown> } }
       for (const [schema, expected] of Object.entries(frozen.components.schemas)) {
         if (['OpenApiReleaseManifest', 'OpenApiReleaseSpecification'].includes(schema)) continue
         const actual = structuredClone((current.components.schemas as Record<string, unknown>)[schema]) as { properties?: Record<string, unknown> }
+        if (name === 'website-integration-v1' && schema === 'PowerOfAttorneyInput') {
+          expect(withoutDescriptions(actual.properties!.signerRole)).toEqual({ type: 'string', minLength: 2, maxLength: 100 })
+          expect(withoutDescriptions(actual.properties!.signerAuthorityConfirmed)).toEqual({ type: 'boolean' })
+          delete actual.properties!.signerRole
+          delete actual.properties!.signerAuthorityConfirmed
+        }
+        if (name === 'website-integration-v1' && schema === 'ContractPriceOption') checkNoticeDays(actual as NoticeSchema, [0])
+        if (name === 'website-integration-v1' && schema === 'PublicContract') {
+          checkNoticeDays(actual as NoticeSchema, [0, null])
+          checkNoticeDays(actual.properties!.pricing_snapshot as NoticeSchema, [0, null])
+        }
+        if (name === 'customer-portal-v1' && schema === 'CustomerContract') checkNoticeDays(actual as NoticeSchema, [0, null])
         // These fields are already emitted by mounted runtime paths; only docs were incomplete.
         if (name === 'customer-portal-v1' && schema === 'ClosedPortalResourceEnvelope') delete actual.properties?.page
         if (name === 'customer-portal-v1' && schema === 'CustomerMoveOutData') delete actual.properties?.submitted_at
