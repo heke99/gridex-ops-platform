@@ -393,7 +393,7 @@ const pages: [string, () => Promise<ReactNode>][] = [
   ['Förtroendeutgåvor och CRL-larm', async () => (await import('@/app/admin/ediel/certificate-trust/page')).default()],
   ['Nätägarnas gemensamma mottagarcertifikat', async () => (await import('@/app/admin/ediel/certificate-trust/platform/page')).default({ searchParams: Promise.resolve({}) })],
   ['Kontrollera mejl för Ediel', async () => (await import('@/app/admin/ediel/mail-readiness/page')).default()],
-  ['Ediel mailboxes', async () => (await import('@/app/admin/ediel/mailboxes/page')).default()],
+  ['Brevlådor för Ediel', async () => (await import('@/app/admin/ediel/mailboxes/page')).default()],
   ['Ediel Systemtest', async () => (await import('@/app/admin/ediel/system-tests/page')).default({ searchParams })],
   ['Ediel-aktörsregister', async () => (await import('@/app/admin/ediel/actors/page')).default({})],
   ['Meddelandevägar', async () => (await import('@/app/admin/ediel/routes/page')).default({})],

@@ -212,7 +212,7 @@ function caseGroup(testCase: EdielTgtTestCaseDefinition): string {
   if (isCurrentAgtDgiUtiltsCase(testCase))
     return "AGT DGI - Energitjänsteföretag UTILTS UE1-UE2";
   if (testCase.roleCode === "esco" && testCase.suite === "PRODAT")
-    return "ESCO PRODAT legacy/regression";
+    return "Äldre prov för energitjänsteföretagets avtalsärenden";
   if (testCase.roleCode === "esco" && testCase.suite === "UTILTS")
     return "ESCO UTILTS övriga";
   if (testCase.suite === "UTILTS") return "UTILTS leverantör";
@@ -376,7 +376,7 @@ function detailedStatusForEvaluation(
   if (missing.step.direction === "inbound")
     return {
       key: "waiting_inbound",
-      label: "Väntar på inbound",
+      label: "Väntar på inkommande meddelande",
       tone: "amber",
     };
   if (missing.step.family === "CONTRL")
@@ -560,16 +560,13 @@ function IdentityPanel({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">
-            Aktörsidentitet för TGT/U3
+            Uppgifter för systemprovet
           </p>
           <h2 className="mt-1 text-lg font-semibold text-slate-950">
-            Systemtest körs med bolagets Ediel-ID från databasen: {actorEdielId}
+            Systemprovet använder bolagets sparade nummer i Ediel {actorEdielId}
           </h2>
           <p className="mt-2 max-w-4xl text-sm leading-6 text-blue-900">
-            För U3 UTILTS E66 är detta portal → aktör. Edielportalen skickar
-            inbound till bolagets DB-konfigurerade testaktör. Motparten hämtas
-            från systemtestinställningar: {portalEdielId} ({portalEmail}). Inga
-            TGT-/AGT-ID:n ska hårdkodas i frontend.
+            Vid prov av mätvärden i U3 skickar Edielportalen till bolagets testmottagare. Motparten hämtas från inställningarna för systemprovet {portalEdielId} ({portalEmail}).
           </p>
         </div>
         <div className="grid gap-2 text-xs text-blue-950 sm:grid-cols-2">
@@ -696,7 +693,7 @@ function StartRunForm({
         name="encryptionMode"
         defaultValue={isAgt && testCase.suite === "PRODAT" ? "smime" : "none"}
         className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
-        title="Välj transportläge för just denna testkörning"
+        title="Välj sändsätt för provet"
       >
         <option value="none">Okrypterat test</option>
         <option value="smime">Krypterat test</option>
@@ -832,15 +829,13 @@ function SimpleCompanySetupPanel({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-700">
-            Enkel testsetup
+            Inställningar för provet
           </p>
           <h2 className="mt-2 text-xl font-black text-slate-950">
             Kör alla tester här som Div3rsa eller valt bolag
           </h2>
           <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">
-            Fyll i saknade uppgifter här en gång. Systemet sparar aktör,
-            Edielportalen-route, shared mailbox och systemtestinställning så
-            testknapparna nedan kan köra testerna direkt från denna sida.
+            Fyll i uppgifterna en gång. Systemet sparar aktör, väg till Edielportalen, gemensam brevlåda och provinställningar. Sedan kan du starta proven här.
           </p>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
@@ -873,17 +868,17 @@ function SimpleCompanySetupPanel({
           Vald meddelandeväg för prov
         </div>
         <div className="mt-2 grid gap-2 md:grid-cols-2 xl:grid-cols-4">
-          <div>Setup: {packageDefinition.label}</div>
+          <div>Inställningar {packageDefinition.label}</div>
           <div>
-            Suite: {packageDefinition.testSuiteType} ·{" "}
+            Provpaket {packageDefinition.testSuiteType} ·{" "}
             {packageDefinition.marketRole}
           </div>
-          <div>Family: {packageDefinition.messageFamily}</div>
+          <div>Meddelandetyp {packageDefinition.messageFamily}</div>
           <div>Mottagare: {receiverPreview}</div>
           <div>Mejlet skickas till {packageDefinition.portalEmail}</div>
-          <div>App ref: {packageDefinition.applicationReference}</div>
-          <div>Transport: {packageDefinition.transportEnvironment}</div>
-          <div>Cert env: {packageDefinition.certificateEnvironment}</div>
+          <div>Meddelandereferens {packageDefinition.applicationReference}</div>
+          <div>Sändsätt {packageDefinition.transportEnvironment}</div>
+          <div>Miljö för certifikatet {packageDefinition.certificateEnvironment}</div>
         </div>
       </div>
 
@@ -997,7 +992,7 @@ function SimpleCompanySetupPanel({
                 "owner_subaddress",
               );
             const label = [
-              certificate.display_name ?? "Receiver public certificate",
+              certificate.display_name ?? "Mottagarens offentliga certifikat",
               ownerEdielId
                 ? `owner ${ownerEdielId}${ownerSubaddress ? `:${ownerSubaddress}` : ""}`
                 : null,
@@ -1250,7 +1245,7 @@ export default async function EdielSystemTestsPage({
     <div className="space-y-6">
       <AdminHeader
         title="Ediel Systemtest"
-        subtitle="Körbara TGT-/AGT-testfall med filtrering, aktörsidentitet och tydlig synk mot inbound/outbound-kedjan."
+        subtitle="Välj prov, kontrollera aktörens uppgifter och följ vilka meddelanden som har skickats och tagits emot."
         userEmail={context.email}
         workspaceName="Plattformskontroll"
         workspaceMode="platform"
@@ -1286,10 +1281,7 @@ export default async function EdielSystemTestsPage({
               Mätvärden för energitjänsteföretag
             </h1>
             <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">
-              Dessa fyra U3-testfall är huvudflödet nu. Starta bara ett U3-test
-              åt gången, starta samma test i Edielportalen och importera/polla
-              portalens inbound UTILTS E66. Dold synknyckel är testfallskoden,
-              till exempel U3.1.1.
+              Kör ett U3-prov åt gången. Starta samma prov i Edielportalen och hämta sedan portalens mätvärden. Provets nummer, exempelvis U3.1.1, kopplar meddelandet till rätt prov.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -1427,7 +1419,7 @@ export default async function EdielSystemTestsPage({
             <option value="all">Alla statusar</option>
             <option value="not_started">Inte påbörjad</option>
             <option value="running">Pågår</option>
-            <option value="waiting_inbound">Väntar på inbound</option>
+            <option value="waiting_inbound">Väntar på inkommande meddelande</option>
             <option value="waiting_contrl">Väntar på mottagningskvitto</option>
             <option value="waiting_aperak">Väntar på svar på meddelandet</option>
             <option value="waiting_utilts_err">Väntar på felbesked för mätvärden</option>

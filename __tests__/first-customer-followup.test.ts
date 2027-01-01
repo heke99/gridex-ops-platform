@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, it, vi } from 'vitest'
+import { disposableCustomerDatabase } from './helpers/disposableCustomerDatabase'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 import { agentChain, configureSupplyFixture, principals } from './helpers/agentSupplyChain'
 import { id, quietly, smtpEnvironment } from './helpers/supplyReceptionStack'
@@ -23,7 +24,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/headers', () => ({ cookies: async () => stack.cookieStore, headers: async () => new Headers() }))
-const stack = createNativeRestStack()
+const stack = createNativeRestStack(process.env.GRIDEX_CUSTOMER_TEST_DIR ? disposableCustomerDatabase : undefined)
 const company = {
   id: id(4500), actor: id(4504), key: 'Provel', n: 1, brp: '52005', ediel: '42005',
   grid: id(4501), route: id(4502), profile: id(4503)

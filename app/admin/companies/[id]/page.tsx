@@ -415,8 +415,8 @@ function blockerCopy(code: string): string {
   switch (code) {
     case 'contract_missing': return 'Skapa minst ett avtal.'
     case 'internal_active_contract_missing': return 'Aktivera ett avtal internt för manuell kundregistrering.'
-    case 'price_version_missing': return 'Sätt prisversion/snapshot på avtalet.'
-    case 'terms_version_missing': return 'Sätt villkorsversion på avtalet.'
+    case 'price_version_missing': return 'Välj vilka priser som gäller för avtalet.'
+    case 'terms_version_missing': return 'Välj vilka villkor som gäller för avtalet.'
     case 'website_contract_publication_missing': return 'Välj ett avtal att visa på hemsidan.'
     default: return companyBlockerAdvice(code)
   }
@@ -861,9 +861,9 @@ function CompanyLegalMasterSection({
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold text-slate-700">
           <p className="font-black text-slate-950">Juridiska källor</p>
           <p className="mt-2">Gridex standardmallar: {defaultStatus.platformPublishedCount}/{CANONICAL_LEGAL_MODULES.length}</p>
-          <p>Egna publicerade overrides: {defaultStatus.tenantOverrideCount}</p>
-          <p>Effektiva moduler: {defaultStatus.effectiveModuleCount}/{CANONICAL_LEGAL_MODULES.length}</p>
-          {missingLegalSourceTypes.length > 0 ? <p className="mt-2 text-amber-800">Saknade effektiva moduler: {missingLegalSourceTypes.map(canonicalLegalModuleLabel).join(', ')}</p> : <p className="mt-2 text-emerald-800">Alla canonical moduler har en effektiv källa.</p>}
+          <p>Egna publicerade texter {defaultStatus.tenantOverrideCount}</p>
+          <p>Texter som gäller {defaultStatus.effectiveModuleCount}/{CANONICAL_LEGAL_MODULES.length}</p>
+          {missingLegalSourceTypes.length > 0 ? <p className="mt-2 text-amber-800">Texter som saknas {missingLegalSourceTypes.map(canonicalLegalModuleLabel).join(', ')}</p> : <p className="mt-2 text-emerald-800">Alla delar har en gällande text.</p>}
         </div>
       </div>
 

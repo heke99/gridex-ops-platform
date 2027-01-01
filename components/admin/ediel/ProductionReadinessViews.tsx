@@ -74,32 +74,32 @@ const readinessText: Record<string, string> = {
   'Bolaget saknar giltigt tenant-id.': 'Bolaget saknar giltigt bolags-id. Kontrollera bolagskortet.',
   'Lägg in bolagets production Ediel-ID i ediel_actor_settings. Systemet får inte använda hårdkodad eller global fallback.': 'Ange bolagets eget Ediel-id för drift i aktörsinställningarna. Ett fast eller gemensamt reservvärde får inte användas.',
   'Skapa eller synka en aktiv actor settings-rad med environment=production.': 'Skapa eller uppdatera en aktiv aktörsinställning för drift.',
-  'Production transport måste kräva TLS.': 'Gör TLS obligatoriskt för överföring i drift.',
-  'S/MIME kan inte kontrolleras innan en PRODAT production route finns.': 'Ange sändningsväg för PRODAT i drift innan du kontrollerar S/MIME.',
-  'PRODAT production route måste ha encryption_mode=smime. Shared mailbox ersätter inte mottagarkryptering.': 'Välj S/MIME för PRODAT i drift. Mottagarkryptering krävs även med delad brevlåda.',
+  'Production transport måste kräva TLS.': 'Kräv en säker anslutning för utskick i drift.',
+  'S/MIME kan inte kontrolleras innan en PRODAT production route finns.': 'Ange hur avtalsärenden skickas i drift innan du kontrollerar krypteringen.',
+  'PRODAT production route måste ha encryption_mode=smime. Shared mailbox ersätter inte mottagarkryptering.': 'Välj S/MIME för att kryptera avtalsärenden till mottagaren. Det krävs även om bolagen delar brevlåda.',
   'Kör system clock health check innan kritiska production-sändningar.': 'Kontrollera systemklockan före kritiska utskick i drift.',
   'Runtime/server time drift är kritisk och production-sändning ska stoppas.': 'Serverklockan avviker för mycket. Stoppa utskick i drift.',
   'Production actor settings får inte använda 91100 eller 91109 som bolagets Ediel-ID.': 'Byt bolagets Ediel-id för drift. Testnumren 91100 och 91109 får inte användas.',
-  'Ingen sender/receiver subaddress är konfigurerad. Verifiera om aktören behöver subaddress.': 'Underadress saknas för avsändare och mottagare. Kontrollera om aktören behöver en underadress.',
+  'Ingen sender/receiver subaddress är konfigurerad. Verifiera om aktören behöver subaddress.': 'Kontrollera om avsändaren eller mottagaren behöver en extra adress. Båda adresserna saknas.',
   'BRP/balance responsible party måste vara konfigurerad innan production.': 'Ange balansansvarig före driftsättning.',
-  'BRP måste finnas i ediel_brp_settings för production. Legacy-fält och actor settings används inte som production-BRP.': 'Ange balansansvarig för drift i BRP-inställningarna. Äldre fält och aktörsinställningar används inte.',
+  'BRP måste finnas i ediel_brp_settings för production. Legacy-fält och actor settings används inte som production-BRP.': 'Ange vem som är balansansvarig för drift i inställningarna för balansansvar. Äldre uppgifter och aktörsinställningar används inte.',
   'eSett-status måste vara ready.': 'Kontrollera att eSett är redo.',
   'Testmiljö måste finnas och vara separerad från production.': 'Skapa en separat testmiljö, skild från driftmiljön.',
   'Lägg in bolagets Ediel-ID som aktiv production actor. Test/legacy-fält används inte som fallback.': 'Aktivera bolagets Ediel-id för drift. Testuppgifter och äldre fält används inte.',
   'Skapa aktiv route profile med environment=test.': 'Skapa en aktiv sändningsväg för test.',
-  'Skapa aktiv PRODAT production route innan go-live.': 'Skapa en aktiv sändningsväg för PRODAT före driftsättning.',
-  'Bolaget kan inte hantera production-mätvärdesflöden förrän UTILTS route är skapad.': 'Skapa en sändningsväg för UTILTS innan bolaget kan hantera mätvärden i drift.',
+  'Skapa aktiv PRODAT production route innan go-live.': 'Skapa och aktivera en sändningsväg för avtalsärenden före drift.',
+  'Bolaget kan inte hantera production-mätvärdesflöden förrän UTILTS route är skapad.': 'Skapa en sändningsväg för mätvärden före drift.',
   'Production route får inte använda hårdkodad/global sender. Sender ska komma från bolagets ediel_actor_settings.': 'Hämta avsändaren från bolagets aktörsinställningar. En fast eller gemensam avsändare får inte användas i drift.',
   'Production route får inte använda 91100 eller 91109 som sender.': 'Byt avsändare. Testnumren 91100 och 91109 får inte användas i drift.',
   'Production route får inte använda 91100 eller 91109 som mottagare.': 'Byt mottagare. Testnumren 91100 och 91109 får inte användas i drift.',
   'Production route som kräver dynamisk mottagare måste ha receiver_source och dynamic_receiver_strategy.': 'Ange både källa och urvalsmetod för den dynamiska mottagaren i drift.',
   'Production route måste antingen ha dynamisk receiver_source/dynamic_receiver_strategy eller en giltig fast production-motpart.': 'Ange källa och urvalsmetod för en dynamisk mottagare eller ange en giltig fast motpart i drift.',
-  'Production route saknar transport profile, transport channel eller mailbox.': 'Kontrollera transportprofil, kanal och brevlåda. Minst en uppgift saknas för drift.',
+  'Production route saknar transport profile, transport channel eller mailbox.': 'Kontrollera hur meddelanden ska skickas och vilken brevlåda bolaget ska använda. Minst en uppgift saknas för drift.',
   'Test route får inte återanvändas för production.': 'Välj en separat sändningsväg för drift. Testvägen får inte återanvändas.',
   'Production får inte använda test-mailbox.': 'Byt testbrevlådan mot en brevlåda för drift.',
-  'SMTP/IMAP-hemligheter ska refereras via secret_reference och inte plaintext i DB.': 'Ange referenser till hemligheter för SMTP och IMAP. Spara inte lösenord i klartext i databasen.',
+  'SMTP/IMAP-hemligheter ska refereras via secret_reference och inte plaintext i DB.': 'Ange var lösenorden för inkommande och utgående mejl förvaras. Spara aldrig själva lösenorden här.',
   'Ingen latest poll finns ännu. Kör/validera polling innan go-live.': 'Ingen hämtning har registrerats. Hämta mejl och kontrollera resultatet före driftsättning.',
-  'Mailboxen har ett aktivt/stale lock som bör kontrolleras.': 'Kontrollera brevlådans lås. Det är aktivt eller ligger kvar efter en tidigare körning.',
+  'Mailboxen har ett aktivt/stale lock som bör kontrolleras.': 'Kontrollera om en hämtning av mejl pågår. Brevlådan kan också vara låst efter en tidigare hämtning.',
   'Canonical testreadiness är inte komplett.': 'Kontrollera vilka obligatoriska aktörstester som återstår.',
   'Kunde inte läsa certification evidence.': 'Certifieringsbevisen kunde inte läsas. Kontrollera underlaget.',
   'Production send är låst tills activation/resume låser upp.': 'Produktionsutskick är låsta tills driften aktiveras eller återupptas.',
@@ -113,7 +113,7 @@ function readinessNotice(message: string, fallback: string) {
   const text = message
     .replace(/^(\d+) unresolved production items måste hanteras\.$/, 'Hantera återstående ärenden i drift ($1).')
     .replace(/^(\d+) failed outbound production messages blockerar go-live\.$/, '$1 misslyckade utskick hindrar driftsättning. Granska utkorgen.')
-    .replace(/^(\d+) negativa APERAK i production bör granskas\.$/, 'Granska negativa APERAK i drift ($1).')
+    .replace(/^(\d+) negativa APERAK i production bör granskas\.$/, 'Granska avvisade meddelanden i drift ($1).')
     .replace(/^Actor settings (\S+) är source-of-truth\./, 'Aktörsinställningarnas Ediel-id $1 gäller.')
   return operatorNotice(text, fallback)
 }
@@ -186,8 +186,7 @@ export function ProductionReadinessPanel({
               {s.companyName ?? "Bolag"} · Driftsättning
             </h2>
             <p className="mt-2 text-sm leading-6 text-slate-700">
-              Kontroll av bolag, marknadsaktör, balansansvarig, PRODAT och UTILTS,
-              brevlåda, aktörstester, provkörning, driftläge och sändningsspärrar.
+              Kontrollera bolag, marknadsaktör, balansansvarig, avtalsärenden, mätvärden, brevlåda och provresultat. Här ser du också driftläge och vad som hindrar utskick.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -213,17 +212,17 @@ export function ProductionReadinessPanel({
             value={`${operatorLabel(s.environment ?? 'test')} → Produktion`}
           />
           <Info
-            label="Marknadsprocesser"
-            value={s.hasProductionProdatRoute ? "PRODAT redo" : "PRODAT saknas"}
+            label="Avtalsärenden"
+            value={s.hasProductionProdatRoute ? "Klart" : "Saknas"}
           />
           <Info
             label="Mätvärden"
-            value={s.hasProductionUtiltsRoute ? "UTILTS redo" : "UTILTS saknas"}
+            value={s.hasProductionUtiltsRoute ? "Klart" : "Saknas"}
           />
           <Info label="Orgnummer" value={s.orgNumber} />
           <Info label="Ediel-ID" value={s.edielId} />
-          <Info label="Avsändarens subadress" value={s.senderSubAddress} />
-          <Info label="Mottagarens subadress" value={s.receiverSubAddress} />
+          <Info label="Avsändarens extra adress" value={s.senderSubAddress} />
+          <Info label="Mottagarens extra adress" value={s.receiverSubAddress} />
           <Info label="Aktörsroll" value={operatorLabel(s.actorRole, 'Kontrollera aktörsrollen')} />
           <Info label="Balansansvarig" value={s.brpEdielId} />
           <Info label="Kontakt" value={s.contactEmail} />
@@ -236,7 +235,7 @@ export function ProductionReadinessPanel({
 
         <details className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
           <summary className="cursor-pointer font-bold text-slate-950">
-            Visa teknisk identitet
+            Visa uppgifter om sändningen
           </summary>
           <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             <Info
@@ -424,8 +423,7 @@ export function ProductionReadinessPanel({
               Provkör med produktionsinställningar
             </h4>
             <p className="mt-2 text-sm leading-6 text-emerald-800">
-              Prövar roll, meddelandetyp, kod och rutt mot aktörstestet och
-              bolagets uppgifter. Inget skickas.
+              Kontrollerar roll, meddelandetyp, kod och sändningsväg mot aktörsprovet och bolagets uppgifter. Inget skickas.
             </p>
             <div className="mt-3">
               <ProductionChoiceFields options={activationOptions} />
@@ -499,7 +497,7 @@ export function ProductionReadinessPanel({
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700">
             <h4 className="font-semibold text-slate-950">Sätt i drift eller återuppta</h4>
             <p className="mt-2">
-              Görs på bolagets driftsida, av en superadmin:{" "}
+              En plattformsadministratör gör detta på bolagets driftsida.{" "}
               <Link href={`/admin/platform/go-live/${readiness.companyId}`} className="underline">
                 Godkänn för produktion
               </Link>

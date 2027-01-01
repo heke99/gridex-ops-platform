@@ -105,17 +105,17 @@ function RouteCard({
         </div>
         <div className="flex flex-wrap gap-2">
           <Badge tone={route?.is_active ? "emerald" : "red"}>
-            {route?.is_active ? "route aktiv" : "route saknas/inaktiv"}
+            {route?.is_active ? "Vägen är aktiv" : "Vägen saknas eller är avstängd"}
           </Badge>
           <Badge tone={profile?.is_enabled ? "emerald" : "red"}>
-            {profile?.is_enabled ? "profil aktiv" : "profil saknas/inaktiv"}
+            {profile?.is_enabled ? "Inställningarna är aktiva" : "Inställningarna saknas eller är avstängda"}
           </Badge>
         </div>
       </div>
 
       <div className="mt-4 grid gap-3 md:grid-cols-2">
         <Field label="Namn på meddelandevägen" value={route?.route_name} />
-        <Field label="Target email" value={route?.target_email} />
+        <Field label="Mottagarens e-postadress" value={route?.target_email} />
         <Field label="Avsändarens nummer i Ediel" value={profile?.sender_ediel_id} />
         <Field label="Mottagarens nummer i Ediel" value={profile?.receiver_ediel_id} />
         <Field label="Extra avsändaradress" value={profile?.sender_sub_address} />
@@ -123,14 +123,14 @@ function RouteCard({
           label="Extra mottagaradress"
           value={profile?.receiver_sub_address}
         />
-        <Field label="Ack mode" value={profile?.ack_mode} />
+        <Field label="Krav på kvitton" value={profile?.ack_mode} />
         <Field label="Encryption" value={profile?.encryption_mode} />
       </div>
 
       <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
         {family === "PRODAT"
-          ? `PRODAT AGT ska gå mot DB-konfigurerad testportal ${portalEdielId ?? "—"}. Sender-subadress ska följa tenantens Edielregisteruppgift; receiver-subadress är ${receiverSubaddress ?? "—"}.`
-          : `UTILTS AGT ska gå mot DB-konfigurerad testportal ${portalEdielId ?? "—"} utan subadress.`}
+          ? `Avtalsärenden ska gå till testportalen med nummer ${portalEdielId ?? "—"}. Använd bolagets extra avsändaradress från Edielregistret. Mottagarens extra adress är ${receiverSubaddress ?? "—"}.`
+          : `Mätvärden ska gå till testportalen med nummer ${portalEdielId ?? "—"} utan extra adress.`}
       </div>
     </div>
   );
@@ -410,7 +410,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                     ""
                   }
                   className={inputClassName()}
-                  placeholder="Lämna tom om Edielregistret saknar subadress"
+                  placeholder="Lämna tomt om extra adress saknas i Edielregistret"
                 />
               </label>
               <label className="text-sm text-slate-700">
@@ -532,11 +532,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
             </div>
 
             <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
-              Knappen skapar/uppdaterar aktiv test-aktör, DB-konfigurerad
-              systemtestportal/test-BRP, PRODAT-route och UTILTS-route.
-              Testportalens Ediel-ID sparas i databasen och får inte hårdkodas i
-              builder eller runtime. Balansansvarig Ediel-ID sparas och används
-              som NAD+Z02 i L1/L7.
+              Här sparar du bolagets testuppgifter, testportalen, den balansansvariga och meddelandevägar för avtalsärenden och mätvärden. För proven L1 och L7 används den balansansvarigas nummer i Ediel.
             </div>
           </div>
 
@@ -583,8 +579,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
             <Badge tone="emerald">testläge separat från produktion</Badge>
           </div>
           <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700">
-            Den här sidan ska bara användas för AGT. Verkliga kundflöden skapas
-            från kundkort, operations och live Ediel-meddelanden.
+            Använd sidan för aktörsprov. Riktiga kundärenden hanteras på kundkortet och via meddelanden i drift.
           </div>
         </div>
 
@@ -641,17 +636,14 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                   <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs leading-5 text-emerald-900">
                     <div className="font-semibold">Kontroll innan skick</div>
                     <div>
-                      UNB sender: leverantörens Ediel-id + registrerad
-                      sender-subadress om den finns.
+                      Ange leverantörens nummer i Ediel som avsändare. Ta med extra adress om en sådan finns i Edielregistret.
                     </div>
                     <div>
                       Angiven mottagare {portalEdielId ?? "—"}
                       {receiverSubaddress ? `:ZZ:${receiverSubaddress}` : ""}
                     </div>
                     <div>
-                      L1/L7 ska innehålla NAD+Z02 enligt portalens validering.
-                      Fyll i balansansvarig/BRP Ediel-id innan du skickar
-                      outbound.
+                      För L1 och L7 behöver du ange den balansansvarigas nummer i Ediel innan du skickar.
                     </div>
                   </div>
                 ) : (
@@ -685,7 +677,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                       name="encryption_mode"
                       defaultValue="none"
                       className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700"
-                      title="Välj transportläge för just denna AGT-körning"
+                      title="Välj sändsätt för aktörsprovet"
                     >
                       <option value="none">Okrypterat test</option>
                       <option value="smime">Krypterat test</option>

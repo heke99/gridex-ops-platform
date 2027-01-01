@@ -51,7 +51,9 @@ assert(capwayAuth.includes('CAPWAY_APTIC_TEST_TOKEN_URL'), 'Batch 5 Capway test 
 assert(capwayClient.includes('/v1/Invoices'), 'Batch 5 Capway invoices endpoint missing')
 assert(payload.includes('purchasableValue(financingMode)'), 'Batch 5 Capway factoring mapping missing')
 assert(payload.includes('assertCapwayDebtRowsAreExVat'), 'Batch 5 Capway VAT/ex VAT payload guard missing')
-assert(payload.includes("vatCode: vatCodeForRate(vatRate)"), 'Batch 5 Capway debtRows must include vatCode')
+assert(payload.includes('code: vatCode(line.vat_rate, netOre, vatOre)') &&
+  payload.includes('const { netOre, vatOre, code } = checkedTax(line)') &&
+  payload.includes('vatCode: code,') && payload.includes('debtRows: rowLines'), 'Batch 5 Capway debtRows must include vatCode')
 assert(payload.includes('includingVAT: false'), 'Batch 5 Capway debtRows must be ex VAT')
 assert(approvedDispatch.includes('export async function sendApprovedInvoiceExportRun('), 'Batch 5 approved invoice export send flow missing')
 assert(migration.includes('billing_provider_connections'), 'Batch 5 provider connection table missing')

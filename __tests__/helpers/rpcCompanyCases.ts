@@ -350,6 +350,14 @@ const websiteOffer = (graph: SeedGraph) => (['A', 'B'] as const).map(side => {
 }).join(';')
 
 export const CASES: Record<string, Case | Case[]> = {
+  gridex_staff_customer_visible_addresses_v2: { args: () => ({ p_offset: 0, p_limit: 101 }) },
+  ediel_register_ai_list_trial_v1: { args: pick => ({ p_legal_actor_id: pick('companies') }) },
+  gridex_close_marked_test_company_v1: { args: pick => ({ p_mark_id: pick('companies') }) },
+  gridex_confirm_grid_owner_party_v1: {
+    args: pick => ({ p_agreement_id: pick('grid_owners'), p_original_checked:true, p_kind:'party', p_name:'Provnät', p_revision:0 }),
+    prepare: () => `insert into public.grid_owner_access_agreements(id,company_id,grid_owner_id,status,signed_at,external_agreement_number)
+      select id,company_id,id,'active',now()-interval '1 day','Avtal' from public.grid_owners where company_id is not null`,
+  },
   gridex_last_resort_read_v1: {
     args: pick => ({ p_case_id: pick('customer_cases'), p_point_reference: null }),
     prepare: () => `update public.customer_cases c set source_business_process='last_resort_supply',metering_point_id=p.id

@@ -350,6 +350,19 @@ describe('bolagsgränsen i databasfunktionerna', () => {
     const signatures = surface.filter(item => item.name === name)
     if (signatures.length === 0) return
     const runs = await run(name)
+    if (name === 'ediel_register_ai_list_trial_v1' || name === 'gridex_close_marked_test_company_v1') {
+      // Only a platform administrator may act, even when the caller belongs to the target company.
+      expect(runs.map(r => r.role)).toEqual(['service_role'])
+      const {own,probes,company} = runs[0].result
+      expect(probes.length).toBeGreaterThan(0)
+      const denial = name === 'ediel_register_ai_list_trial_v1' ? 'ai_list_superadmin_required' : 'platform_admin_required'
+      for (const result of [own, company!, ...probes.flatMap(p => [p.foreign,p.unknown])]) {
+        expect(result.error).toContain('42501 ' + denial)
+        expect(result.writes).toEqual([])
+        nothingFromB(result)
+      }
+      return
+    }
     if (name === 'gridex_prepare_manual_contract_binding') {
       expect(signatures).toHaveLength(1)
       const [signature] = signatures
