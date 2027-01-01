@@ -105,6 +105,19 @@ function field(value: string | number | boolean | null | undefined) {
   return String(value)
 }
 
+const terms = new Map(Object.entries({
+  grid_owner: 'Nätägare', electricity_supplier: 'Elhandlare', supplier: 'Leverantör', system_supplier: 'Systemleverantör',
+  PRODAT: 'Avtalsärenden', UTILTS: 'Mätvärden', CONTACT: 'Kontakt', NONE: 'Ingen',
+  active: 'Aktiv', inactive: 'Inaktiv', blocked: 'Stoppad', archived: 'Arkiverad', pending: 'Väntar',
+  verified: 'Kontrollerad', draft: 'Utkast', disabled: 'Avstängd', needs_review: 'Behöver kontrolleras',
+  matched: 'Uppgifterna stämmer', unmatched: 'Ingen träff', ambiguous: 'Flera träffar',
+  general: 'Allmän', switching: 'Leverantörsbyte', moving: 'Flytt', customer_service: 'Kundservice',
+  billing: 'Fakturering', poa: 'Fullmakt', policy: 'Avtalsvillkor',
+}))
+function term(value?: string | null) {
+  return value ? terms.get(value) ?? 'Behöver kontrolleras' : '—'
+}
+
 function summary(rows: RouteReadinessRow[]) {
   const counts = new Map<RouteReadinessStatus, number>()
   for (const row of rows) counts.set(row.readiness_status, (counts.get(row.readiness_status) ?? 0) + 1)
@@ -400,9 +413,9 @@ export default async function EdielRouteReadinessPage(props: {
       <section className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-700 shadow-sm">
         <h2 className="text-base font-semibold text-slate-950">Så kontrolleras bolagets meddelandevägar</h2>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-600">
-          <li>Global nätägare verifierad i aktörsregistret är <strong>inte</strong> samma sak som att bolagets operativa meddelandeväg är klar.</li>
-          <li>Att skapa en meddelandeväg för bolaget är <strong>inte</strong> ett produktionsgodkännande.</li>
-          <li>Produktionsgodkännande blir möjligt <strong>först efter</strong> att det finns en meddelandeväg för drift.</li>
+          <li>Även om nätägaren är kontrollerad behöver bolaget en egen meddelandeväg.</li>
+          <li>Att skapa vägen godkänner inga utskick.</li>
+          <li>När vägen för drift är klar kan du godkänna det första utskicket.</li>
           <li>Prov och drift har alltid skilda meddelandevägar.</li>
         </ul>
       </section>
@@ -415,20 +428,20 @@ export default async function EdielRouteReadinessPage(props: {
           Börja med att visa förslaget. Du kan sedan skapa meddelandevägar för kontrollerade mottagare och rätta saknade kopplingar. Inget skickas och drift godkänns inte.
         </p>
         <form action={bulkMaterializeOperationalRoutesAction} className="mt-4 grid gap-3 md:grid-cols-5">
-          <input aria-label="company_id"
+          <input aria-label="Bolagets nummer i systemet"
             name="companyId"
             required
             defaultValue={[...new Set(companyRouteRows.map((row) => row.company_id))].length === 1 ? companyRouteRows[0]?.company_id ?? '' : ''}
-            placeholder="company_id"
+            placeholder="Bolagets nummer i systemet"
             className="rounded-xl border border-purple-200 px-3 py-2 text-sm md:col-span-2"
           />
           <select aria-label="Miljö" name="environment" defaultValue={filters.environment ?? 'production'} className="rounded-xl border border-purple-200 px-3 py-2 text-sm">
             <option value="">Alla miljöer</option>
-            <option value="production">Produktion</option>
-            <option value="test">Test</option>
+            <option value="production">Drift</option>
+            <option value="test">Prov</option>
           </select>
-          <select aria-label="Meddelandefamilj" name="messageFamily" defaultValue={filters.messageFamily ?? 'PRODAT'} className="rounded-xl border border-purple-200 px-3 py-2 text-sm">
-            <option value="">Alla familjer</option>
+          <select aria-label="Typ av meddelande" name="messageFamily" defaultValue={filters.messageFamily ?? 'PRODAT'} className="rounded-xl border border-purple-200 px-3 py-2 text-sm">
+            <option value="">Alla typer</option>
             <option value="PRODAT">Avtalsärenden</option>
             <option value="UTILTS">Mätvärden</option>
           </select>
@@ -446,16 +459,16 @@ export default async function EdielRouteReadinessPage(props: {
           <input aria-label="Nätägare eller Ediel-ID (t.ex. 25600)" name="q" defaultValue={filters.query ?? ''} placeholder="Nätägare eller Ediel-ID (t.ex. 25600)" className="rounded-xl border border-slate-300 px-3 py-2 text-sm md:col-span-2" />
           <select aria-label="Miljö" name="env" defaultValue={filters.environment ?? ''} className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
             <option value="">Alla miljöer</option>
-            <option value="test">Test</option>
-            <option value="production">Produktion</option>
+            <option value="test">Prov</option>
+            <option value="production">Drift</option>
           </select>
-          <select aria-label="Meddelandefamilj" name="family" defaultValue={filters.messageFamily ?? ''} className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
-            <option value="">Alla familjer</option>
+          <select aria-label="Typ av meddelande" name="family" defaultValue={filters.messageFamily ?? ''} className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
+            <option value="">Alla typer</option>
             <option value="PRODAT">Avtalsärenden</option>
             <option value="UTILTS">Mätvärden</option>
           </select>
-          <input aria-label="Message code (Z01)" name="mcode" defaultValue={filters.messageCode ?? ''} placeholder="Message code (Z01)" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-          <input aria-label="Blocker code" name="blocker" defaultValue={filters.blockerCode ?? ''} placeholder="Blocker code" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+          <input aria-label="Meddelandenummer, till exempel Z01" name="mcode" defaultValue={filters.messageCode ?? ''} placeholder="Meddelandenummer, till exempel Z01" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+          <input aria-label="Orsak till stopp" name="blocker" defaultValue={filters.blockerCode ?? ''} placeholder="Orsak till stopp" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           <button className="rounded-xl bg-slate-950 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800 md:col-span-1">Sök</button>
           <a href="/admin/ediel/route-readiness" className="rounded-xl border border-slate-300 px-3 py-2 text-center text-sm font-medium text-slate-700 hover:bg-slate-50 md:col-span-1">Rensa</a>
         </form>
@@ -478,7 +491,7 @@ export default async function EdielRouteReadinessPage(props: {
       {testCompanyRows.length > 0 ? (
         <section className="rounded-2xl border border-sky-200 bg-sky-50 p-4 shadow-sm">
           <h2 className="text-base font-semibold text-sky-950">Meddelandevägar för prov som behöver åtgärdas</h2>
-          <p className="mt-1 text-sm text-sky-900">Testbanan är helt separat från produktion. Produktionsgodkännande visas aldrig för testrader.</p>
+          <p className="mt-1 text-sm text-sky-900">Prov hålls skilda från drift. Du kan inte godkänna riktiga utskick här.</p>
           <div className="mt-4 grid gap-3">
             {testCompanyRows.map((row) => renderCompanyRouteCard(row, technical))}
           </div>
@@ -518,18 +531,19 @@ export default async function EdielRouteReadinessPage(props: {
               {ORDER.map((status) => <option key={status} value={status}>{routeReadinessLabel(status)}</option>)}
             </select>
             <select aria-label="Massåtgärd" name="bulkAction" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
-              <option value="create_review">Skapa manual review</option>
+              <option value="create_review">Begär manuell granskning</option>
               <option value="verify_manual_send">Verifiera meddelandeväg för manuell sändning</option>
               <option value="mark_not_relevant">Markera ej relevant</option>
-              <option value="contact_only_supplier">Markera suppliers contact-only</option>
+              <option value="contact_only_supplier">Använd bara kontaktuppgifter för leverantörer</option>
             </select>
             <button className="rounded-xl bg-slate-950 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800">Utför för valda rader</button>
           </div>
         </form>
 
         <form action={importSupplierContactsCsvAction} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <h2 className="text-base font-semibold text-slate-950">Importera supplier contacts CSV</h2>
-          <p className="mt-1 text-sm text-slate-600">Kolumner: actor_name, org_number, ediel_id, actor_role, contact_type, contact_email, contact_phone, contact_name, channel, source, is_verified, notes. Verifierad data skrivs inte över utan import issue.</p>
+          <h2 className="text-base font-semibold text-slate-950">Läs in leverantörernas kontaktuppgifter</h2>
+          <p className="mt-1 text-sm text-slate-600">Kontrollerade uppgifter skyddas vid inläsning.</p>
+          <details><summary>Kolumnnamn i filen</summary>actor_name, org_number, ediel_id, actor_role, contact_type, contact_email, contact_phone, contact_name, channel, source, is_verified, notes</details>
           <div className="mt-4 flex flex-col gap-3 md:flex-row md:items-center">
             <input aria-label="Fil med kontakter (CSV)" name="contactsCsv" type="file" accept=".csv,text/csv" className="text-sm text-slate-700" />
             <button className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Importera kontakter</button>
@@ -541,9 +555,9 @@ export default async function EdielRouteReadinessPage(props: {
         <div className="mb-4 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
           <div>
             <h2 className="text-lg font-semibold text-slate-950">Saknade och verifierade meddelandevägar</h2>
-            <p className="text-sm text-slate-600">Nätägare kräver PRODAT för kritiska marknadsflöden. UTILTS är rekommenderad för mätvärden. Suppliers kan vara contact-only.</p>
+            <p className="text-sm text-slate-600">För nätägare behövs en väg för avtalsärenden. Lägg gärna till en för mätvärden. För leverantörer kan kontaktuppgifter räcka.</p>
           </div>
-          <div className="flex flex-wrap gap-2"><a href="/api/admin/ediel/route-readiness/export" className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Hämta meddelandevägar som fil</a><a href="/api/admin/ediel/supplier-contacts/export" className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Exportera kontakter CSV</a></div>
+          <div className="flex flex-wrap gap-2"><a href="/api/admin/ediel/route-readiness/export" className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Hämta meddelandevägar som fil</a><a href="/api/admin/ediel/supplier-contacts/export" className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Hämta kontakter som fil</a></div>
         </div>
 
         <div className="overflow-x-auto">
@@ -552,7 +566,7 @@ export default async function EdielRouteReadinessPage(props: {
               <tr>
                 <th className="px-3 py-3">Aktör</th>
                 <th className="px-3 py-3">Roll</th>
-                <th className="px-3 py-3">Familj</th>
+                <th className="px-3 py-3">Typ</th>
                 <th className="px-3 py-3">Status</th>
                 <th className="px-3 py-3">Meddelandeväg</th>
                 <th className="px-3 py-3">Kontakt</th>
@@ -567,24 +581,27 @@ export default async function EdielRouteReadinessPage(props: {
                   <tr key={`${row.actor_id}-${row.actor_role}-${row.message_family}-${row.route_id ?? 'missing'}`} className="align-top">
                     <td className="px-3 py-4">
                       <div className="font-medium text-slate-950">{field(row.actor_name)}</div>
-                      <div className="text-xs text-slate-500">Org: {field(row.org_number)} · Match: {field(row.match_status)}</div>
+                      <div className="text-xs text-slate-500">Organisationsnummer {field(row.org_number)} · {term(row.match_status)}</div>
                     </td>
-                    <td className="px-3 py-4 text-slate-700">{field(row.actor_role)}</td>
-                    <td className="px-3 py-4 text-slate-700">{field(row.message_family)}</td>
+                    <td className="px-3 py-4 text-slate-700">{term(row.actor_role)}</td>
+                    <td className="px-3 py-4 text-slate-700">{term(row.message_family)}</td>
                     <td className="px-3 py-4">
                       <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-medium ${statusTone(row.readiness_status)}`}>{routeReadinessLabel(row.readiness_status)}</span>
-                      <div className="mt-2 max-w-xs text-xs text-slate-600">{row.next_step ?? routeReadinessNextStep(row.readiness_status)}</div>
+                      <div className="mt-2 max-w-xs text-xs text-slate-600">{routeReadinessNextStep(row.readiness_status)}</div>
+                      {technical && <details><summary>Tekniska uppgifter</summary>
+                        {[row.actor_role,row.match_status,row.message_family,row.route_status].filter(Boolean).join(' · ')}
+                      </details>}
                     </td>
                     <td className="px-3 py-4 text-xs text-slate-700">
-                      <div>Status: {field(row.route_status)}</div>
+                      <div>Läge: {term(row.route_status)}</div>
                       <div>Adress: {field(row.communication_address)}</div>
-                      <div>Subadress: {field(row.subaddress)}</div>
-                      <div>Verifierad: {field(row.is_verified)} · Auto: {field(row.auto_send_allowed)}</div>
+                      <div>Tilläggsadress: {field(row.subaddress)}</div>
+                      <div>Kontrollerad: {field(row.is_verified)} · Automatiska utskick: {field(row.auto_send_allowed)}</div>
                     </td>
                     <td className="px-3 py-4 text-xs text-slate-700">
                       {actorContacts.length === 0 ? <div>—</div> : actorContacts.map((contact) => (
                         <div key={`${contact.contact_type}-${contact.email}-${contact.phone}`} className="mb-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1">
-                          {contact.contact_type}: {contact.email ?? contact.phone} {contact.is_verified ? '✓' : ''}
+                          {term(contact.contact_type)}: {contact.email ?? contact.phone} {contact.is_verified ? '✓' : ''}
                         </div>
                       ))}
                       {needsContact ? (
@@ -595,7 +612,7 @@ export default async function EdielRouteReadinessPage(props: {
                             <option value="switching">Leverantörsbyte</option>
                             <option value="moving">Flytt</option>
                             <option value="customer_service">Kundservice</option>
-                            <option value="policy">Policy/bundenhet</option>
+                            <option value="policy">Avtalsvillkor</option>
                             <option value="poa">Fullmakt</option>
                             <option value="billing">Fakturering</option>
                           </select>
@@ -617,7 +634,7 @@ export default async function EdielRouteReadinessPage(props: {
                           <input type="hidden" name="actorId" value={row.actor_id} />
                           <input type="hidden" name="actorRole" value={row.actor_role ?? ''} />
                           <input type="hidden" name="messageFamily" value={row.message_family ?? ''} />
-                          <button className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-medium text-amber-800 hover:bg-amber-50">Skapa review</button>
+                          <button className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-medium text-amber-800 hover:bg-amber-50">Begär granskning</button>
                         </form>
                         <form action={markRouteNotRelevantAction}>
                           <input type="hidden" name="actorId" value={row.actor_id} />
@@ -628,7 +645,7 @@ export default async function EdielRouteReadinessPage(props: {
                         {['electricity_supplier', 'supplier'].includes(String(row.actor_role)) ? (
                           <form action={markContactOnlySupplierAction}>
                             <input type="hidden" name="actorId" value={row.actor_id} />
-                            <button className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Contact-only</button>
+                            <button className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Bara kontaktuppgifter</button>
                           </form>
                         ) : null}
                       </div>

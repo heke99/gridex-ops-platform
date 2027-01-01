@@ -1,0 +1,48 @@
+name: Isolerade omprov för första kunden och bolagsgränser
+on:
+  push:
+    branches: ['codex/vaga-20270109']
+    paths:
+      - '.github/workflows/vaga09-followup.yml'
+      - '__tests__/first-customer-followup.test.ts'
+      - '__tests__/helpers/agentSupplyChain.ts'
+permissions:
+  contents: read
+
+jobs:
+  local-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Kontrollera lokala prov utan uppkoppling till externa tjänster
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144 --require=${{ github.workspace }}/scripts/lib/unit-loopback-network-boundary.cjs
+        run: |
+          set -euo pipefail
+          export GRIDEX_LOCAL_CHROMIUM="$(command -v google-chrome)"
+          test -x "$GRIDEX_LOCAL_CHROMIUM"
+          node_modules/.bin/vitest run --maxWorkers=1 \
+            __tests__/first-customer-followup.test.ts \
+            __tests__/saved-contract-signature-sql.test.ts \
+            __tests__/customer-card-signature-presentation.test.ts \
+            __tests__/owner-first-customer-browser.test.ts \
+            __tests__/customer-onboarding-final-audit-regression.test.ts \
+            __tests__/contract-signing-site-readiness.test.ts \
+            __tests__/shared-outbound-pause.test.ts \
+            __tests__/shared-pause-form.test.ts \
+            __tests__/grid-owner-contract-party-ui.test.ts \
+            __tests__/ai-list-approved-trial.test.ts \
+            __tests__/ediel-r4456-closed-routes-page.test.ts \
+            __tests__/ediel-approval-pages.test.ts \
+            __tests__/two-tenant-p3-admin-companies-page.test.ts \
+            __tests__/website-application-status-webhook.test.ts \
+            __tests__/website-api-operation-contracts.test.ts

@@ -48,8 +48,10 @@ assert(
 assert(/bulkMaterializeOperationalRoutesAction/.test(actions), 'route-readiness server action exposes bulk materialization')
 assert(/gridex_materialize_company_operational_routes/.test(actions), 'server action calls bulk RPC')
 assert(/p_dry_run: dryRun/.test(actions), 'server action supports dry-run/apply')
-assert(/Bulk-materialisera saknade operativa routes/.test(page), 'admin UI exposes controlled bulk materialization')
-assert(/Dry-run/.test(page) && /Apply \+ repair/.test(page), 'admin UI defaults to dry-run and has explicit apply mode')
-assert(/Den skickar aldrig SMTP och godkänner aldrig produktion/.test(page), 'admin UI states safety boundaries')
+assert(/Skapa de meddelandevägar som saknas/.test(page), 'admin UI exposes controlled bulk materialization')
+assert(page.includes('name="mode" defaultValue="dry-run"') &&
+  page.includes('<option value="dry-run">Visa förslag</option>') &&
+  page.includes('<option value="apply">Skapa och rätta meddelandevägar</option>'), 'admin UI defaults to dry-run and has explicit apply mode')
+assert(page.includes('Inget skickas och drift godkänns inte.'), 'admin UI states safety boundaries')
 
 console.log('\nBulk operational route materialization repair regression passed.')

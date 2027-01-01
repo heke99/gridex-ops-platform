@@ -209,7 +209,7 @@ export default async function CompaniesPage({
           <div className="min-w-0 space-y-4">
             <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
               <h2 className="text-lg font-semibold text-slate-950">Registrerade bolag</h2>
-              <p className="mt-1 text-sm text-slate-700">Lifecycle-knappar visas bara när övergången faktiskt är tillåten. Terminalt stängda bolag kan inte återaktiveras av misstag.</p>
+              <p className="mt-1 text-sm text-slate-700">Här visas bara de ändringar som är möjliga. Ett stängt bolag kan inte öppnas igen.</p>
             </div>
 
             {companies.length === 0 ? (
@@ -301,7 +301,7 @@ export default async function CompaniesPage({
                       </div>
 
                       <details className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                        <summary className="cursor-pointer text-sm font-semibold text-slate-900">Lifecycle-åtgärder</summary>
+                        <summary className="cursor-pointer text-sm font-semibold text-slate-900">Ändra bolagets status</summary>
                         {terminal ? (
                           <p className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 text-sm font-semibold text-slate-700">
                             Bolaget är stängt och kan inte ändras.

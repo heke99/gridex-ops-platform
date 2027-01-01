@@ -114,7 +114,7 @@ assert(tenantDefaults.includes('tenantOverrideCount'), 'Tenant override count is
 assert(tenantDefaults.includes('effectiveModuleCount'), 'Effective legal module count is missing')
 
 const companyPage = read('app/admin/companies/[id]/page.tsx')
-assert(companyPage.includes('OPS-standardmallar:'), 'Company UI does not show OPS platform template count')
+assert(companyPage.includes('Gridex standardmallar: {defaultStatus.platformPublishedCount}/{CANONICAL_LEGAL_MODULES.length}'), 'Company UI does not show OPS platform template count')
 assert(companyPage.includes('Egna publicerade overrides:'), 'Company UI does not show tenant override count')
 assert(companyPage.includes('Effektiva moduler:'), 'Company UI does not show effective legal module count')
 assert(companyPage.includes('defaultStatus.missingTypes'), 'Company UI does not use canonical effective missing modules')

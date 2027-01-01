@@ -30,19 +30,25 @@ const quietly = (db: PGlite, sql: string) => db.exec(`set session_replication_ro
 type BillingMode = 'file_export' | 'internal_drafts'
 
 async function seedCompany(db: PGlite, c: Principal, billing: BillingMode) {
+  await quietly(db, `insert into auth.users(id,email,email_confirmed_at) values (${q(c.actor)},${q(`${c.actor}@example.invalid`)},now());
+    insert into user_profiles(id,email,user_status) values (${q(c.actor)},${q(`${c.actor}@example.invalid`)},'active');
+    insert into companies(id,name,status,is_active) values (${q(c.id)},${q(c.key)},'active',true);
+    insert into company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at,role_key) values (${q(c.id)},${q(c.actor)},'company_admin','active',true,now(),'company_admin');
+    insert into permissions(key,name,is_active) select key,key,true from unnest(array['communication.read','communication.write','communication.send','ediel.read','ediel.send','metering.read','metering.write','billing.settings.manage','billing_underlay.read','billing_underlay.write','customers.read','customers.write','contracts.write','contracts.read','billing.write','invoices.write']) key on conflict do nothing;
+    insert into user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active)
+      select ${q(c.actor)},${q(c.id)},p.id,p.key,'allow','active',true from permissions p where p.key in ('communication.read','communication.write','communication.send','ediel.read','ediel.send','metering.read','metering.write','billing.settings.manage','billing_underlay.read','billing_underlay.write','customers.read','customers.write','contracts.write','contracts.read','billing.write','invoices.write');`)
+  await configureSupplyFixture(db, c, billing)
+}
+
+// Configure only the simulated test market for an existing company. No role,
+// permission, membership or personal grant is installed by this helper.
+export async function configureSupplyFixture(db: PGlite, c: Principal, billing: BillingMode) {
   const invoicing = billing === 'internal_drafts'
     ? `update companies set billing_automation_enabled=false, invoice_export_enabled=false, billing_provider_environment=null,
         invoice_export_target_system=null, operating_environment='test', is_paused=false, lifecycle_status='active' where id='${c.id}';`
     : `insert into billing_provider_connections(company_id,provider,environment,status) values ('${c.id}','file_export','test','active');`
-  await quietly(db, `insert into auth.users(id,email,email_confirmed_at) values (${q(c.actor)},${q(`${c.actor}@example.invalid`)},now());
-    insert into user_profiles(id,email,user_status) values (${q(c.actor)},${q(`${c.actor}@example.invalid`)},'active');
-    insert into companies(id,name,status,is_active) values (${q(c.id)},${q(c.key)},'active',true);
-    update companies set billing_settings=${q({ payment_terms_due_days: 20 + c.n, invoice_profile: { id: c.ediel, distribution_method: 'email', ocr_policy: 'invoice_number', payment_reference_policy: 'ocr' } })}, legal_name=name,org_number='556000-000${c.n}' where id='${c.id}';
+  await quietly(db, `update companies set billing_settings=${q({ payment_terms_due_days: 20 + c.n, invoice_profile: { id: c.ediel, distribution_method: 'email', ocr_policy: 'invoice_number', payment_reference_policy: 'ocr' } })}, legal_name=name,org_number=coalesce(org_number,organization_number,'556000-000${c.n}') where id='${c.id}';
     ${invoicing}
-    insert into company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at,role_key) values (${q(c.id)},${q(c.actor)},'company_admin','active',true,now(),'company_admin');
-    insert into permissions(key,name,is_active) select key,key,true from unnest(array['communication.read','communication.write','communication.send','ediel.read','ediel.send','metering.read','metering.write','billing.settings.manage','billing_underlay.read','billing_underlay.write','customers.read','customers.write','contracts.write','contracts.read','billing.write','invoices.write']) key on conflict do nothing;
-    insert into user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active)
-      select ${q(c.actor)},${q(c.id)},p.id,p.key,'allow','active',true from permissions p where p.key in ('communication.read','communication.write','communication.send','ediel.read','ediel.send','metering.read','metering.write','billing.settings.manage','billing_underlay.read','billing_underlay.write','customers.read','customers.write','contracts.write','contracts.read','billing.write','invoices.write');
     insert into tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from) values (${q(c.id)},'test',${q(c.actor)},'EdielId',${q(c.ediel)},'2025-01-01');
     insert into tenant_ediel_profiles(company_id,environment,market,is_enabled,valid_from) values (${q(c.id)},'test','electricity',true,'2025-01-01');
     insert into tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from) values (${q(c.id)},'test',${q(c.actor)},'electricity_supplier','2025-01-01');
@@ -130,7 +136,7 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
   }
   async function switchIn(c: Principal, mode: 'regular' | 'withdrawal' | 'unplanned' | 'extra' = 'regular',
     existing?: { customer: string; site: string; pointId: string; identity: string } & (
-      { contract: string; point: string; reference: string; website?: { version: string; business: boolean } } | { transferred: true }
+      { contract: string; point: string; reference: string; signSaved?: (legal: string) => Promise<void>; website?: { version: string; business: boolean } } | { transferred: true }
     )) {
     const intake = existing && 'contract' in existing ? existing : undefined
     const web = intake?.website
@@ -174,12 +180,12 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
     expect(raw).toContain('NAD+Z02+' + c.brp)
     expect(rendered.issues.filter(i => i.severity === 'error')).toEqual([])
     if (intake) {
-      // The test replaces external verification, signature and the already sent Z03.
+      // Simulated network verification and Z03 transport. A saved contract can run its own signing step.
       // Keep the actual customer graph produced by admin or website intake.
       await seed('update customer_sites set grid_owner_id=$3 where company_id=$1 and id=$2 and customer_id=$4', [c.id,site,c.grid,customer])
       await seed(`update metering_points set grid_owner_id=$3,grid_owner_ediel_id=$4,ediel_metering_point_id=$5,grid_area_code='TES'
         where company_id=$1 and id=$2 and customer_id=$6 and site_id=$7`, [c.id,pointId,c.grid,NETWORK,point,customer,site])
-      await seed(`update customer_contracts set status='signed',contract_version='v1',signed_version='v1'
+      if (!intake.signSaved) await seed(`update customer_contracts set status='signed',contract_version='v1',signed_version='v1'
         where company_id=$1 and id=$2 and customer_id=$3 and metering_point_id=$4`, [c.id,contract,customer,pointId])
     } else {
       if (!transferred) {
@@ -222,18 +228,24 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
         fixed_price_ore_per_kwh: rate, base_price_components: bases, interval_resolution: 'monthly', vat_rate: 25
       }
       if (!intake) await seed(`update customers set customer_number=$2,email=$3,invoice_email=$3,billing_street='Street',billing_postal_code='12345',billing_city='Town' where id=$1`, [customer, transferred ? identity : point, (transferred ? identity : point) + '@example.invalid'])
-      await seed(`update customer_contracts set snapshot_hash=$6,signature_snapshot=jsonb_build_object('contractId',id),signature_snapshot_sha256=encode(sha256(convert_to(jsonb_build_object('contractId',id)::text,'UTF8')),'hex'),contract_price_snapshot_id=$2,price_area_used='SE3',contract_type='fixed',fixed_price_ore_per_kwh=$3,invoice_email=$4,
+      if (intake?.signSaved) {
+        await seed(`update customer_contracts set snapshot_hash=$2,contract_price_snapshot_id=$3,price_area_used='SE3'
+          where id=$1 and company_id=$4`, [contract,sha256(JSON.stringify(snapshot)),price,c.id])
+      } else await seed(`update customer_contracts set snapshot_hash=$6,signature_snapshot=jsonb_build_object('contractId',id),signature_snapshot_sha256=encode(sha256(convert_to(jsonb_build_object('contractId',id)::text,'UTF8')),'hex'),contract_price_snapshot_id=$2,price_area_used='SE3',contract_type='fixed',fixed_price_ore_per_kwh=$3,invoice_email=$4,
         starts_at=$5::date,signed_at=$5::date-interval '31 days' where id=$1`, [contract, price, rate, point + '@example.invalid', start, sha256(JSON.stringify(snapshot))])
       await seed(`insert into price_plan_versions(id,company_id,price_plan_id,version_number,status,locked_at,content_sha256) values($1,$2,gen_random_uuid(),1,'active',now(),repeat('a',64))`, [version, c.id])
       if (intake) {
-        // A real unsigned draft already owns this price date. Fixture the external
-        // signing receipt on that draft rather than inserting a second price.
+        // A real unsigned draft already owns this price date. Attach the prepared price to it.
         await seed(`update contract_price_snapshots set price_plan_version_id=$5,snapshot_json=$6,snapshot_hash=$7,
           source='signature_prepare',pricing_model='fixed',snapshot_schema_version='gridex_contract_pricing_v7_signed_receipt',
           base_price_components_snapshot=$9 where id=$1 and company_id=$2 and customer_id=$3 and contract_id=$4 and valid_from=$8 and source='pricing_engine'`,
           [price,c.id,customer,contract,version,JSON.stringify(snapshot),sha256(JSON.stringify(snapshot)),start,JSON.stringify(bases)])
       } else await seed(`insert into contract_price_snapshots(id,company_id,customer_id,contract_id,price_plan_version_id,snapshot_json,snapshot_hash,valid_from,source,pricing_model,snapshot_schema_version,base_price_components_snapshot)
         values ($1,$2,$3,$4,$5,$6,$7,$8,'signature_prepare','fixed','gridex_contract_pricing_v7_signed_receipt',$9)`, [price, c.id, customer, contract, version, JSON.stringify(snapshot), sha256(JSON.stringify(snapshot)), start, JSON.stringify(bases)])
+    }
+    if (intake?.signSaved) {
+      const [{legal}] = await rows<{legal:string}>('select legal_bundle_version_id as legal from customer_contracts where id=$1 and company_id=$2',[contract,c.id])
+      await intake.signSaved(legal)
     }
     await seed(`insert into supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,customer_contract_id,contract_id,grid_owner_id,request_type,incoming_supplier_name,status,outbound_z03_message_id,rff_li_reference,requested_start_date,prodat_variant,prodat_reason)
     values ($1,$2,$3,$4,$5,$6,$6,$7,$8,'Syntetisk leverantör','submitted',$9,$10,$11,$12,$13)`, [switchId, c.id, customer, site, pointId, contract, c.grid, 'switch', z03, li, start, 'L', 'Z22'])

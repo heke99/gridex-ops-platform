@@ -18,10 +18,10 @@ it('kräver rätt bolag, superadmin och fem giltiga kvitton för anläggningslis
         'dependencyHash',repeat('a',64),'tests',jsonb_build_array(jsonb_build_object('testId','prov','sourceRevision','1','evidenceReference','ref',
         'capabilityFingerprint',repeat('b',64),'result','passed','payloadSha256',repeat('d',64)))))
       from unnest(array['AGT','TGT','LIVE_TENANT_INTEGRITY','RESTORE_REPLAY','SHADOW_PRODUCTION']) k`)
-    const register = (actor:string,company=CLIENT_A,day='2026-01-02',ref='prov-AGT') => db.query(
+    const register = (actor:string,company=CLIENT_A,day='2026-01-02',ref='prov-AGT') => db.query<{id:string}>(
       "select ediel_register_ai_list_trial_v1($1,$2,$3,$4,repeat('b',64),repeat('c',64),repeat('a',64),$5,$6,'2099-01-01') as id",
       [company,actor,uid(511),uid(512),day,ref])
-    const ready = async (company=CLIENT_A) => (await db.query(`select ediel_scoped_capability_readiness_v1(
+    const ready = async (company=CLIENT_A) => (await db.query<{ready:string}>(`select ediel_scoped_capability_readiness_v1(
       $1,$2,$3,'electricity_supplier','AI_LIST','AI',null,null,repeat('b',64),repeat('c',64))->>'ready' as ready`,
       [company,uid(511),uid(512)])).rows[0].ready
     await db.exec('set role authenticated')
