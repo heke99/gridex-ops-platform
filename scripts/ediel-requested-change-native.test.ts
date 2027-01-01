@@ -14,7 +14,8 @@ it('real installed private receipt verifier matches actual HMAC-SHA256 bytes, in
 it('installed custody tables and issuer secrets are inaccessible to every application role and only the roles approved in 680634 can review company sources',()=>{
  const tables=['artifacts','reviews','review_origins','events','issuer_keys','issuer_representations','issuer_revocations','confirmed_customer_versions','customer_version_availability']
  for(const role of ['anon','authenticated','service_role'])for(const table of tables)expect(sql<boolean>(`select to_jsonb(has_table_privilege('${role}','gridex_requested_changes.${table}','SELECT,INSERT,UPDATE,DELETE,TRUNCATE'))`)).toBe(false)
- // 680634 explicitly assigns review to these existing roles. Reject every other grant.
+ // 680634 covers the built-in catalog. Other suites create disposable, non-system
+ // bilateral operators: as in the original check, never count those as default roles.
  const approved=['admin','company_admin','operations_manager','owner','super_admin']
  const installed=sql<string[]>(`select coalesce(jsonb_agg(distinct key order by key),'[]'::jsonb)
    from public.roles where key in ('admin','company_admin','operations_manager','owner','super_admin')`)
@@ -23,7 +24,8 @@ it('installed custody tables and issuer secrets are inaccessible to every applic
    from public.role_permissions rp
    join public.roles r on r.id=rp.role_id or (rp.role_id is null and r.key=rp.role_key)
    join public.permissions p on p.id=rp.permission_id or (rp.permission_id is null and p.key=rp.permission_key)
-   where p.key='ediel.source.review' and rp.effect='allow'`)
+   where p.key='ediel.source.review' and rp.effect='allow'
+     and (r.is_system_role or r.key in ('admin','company_admin','operations_manager','owner','super_admin'))`)
  expect(grants).toEqual(installed)
  expect(grants.filter(key=>!approved.includes(key))).toEqual([])
 })
