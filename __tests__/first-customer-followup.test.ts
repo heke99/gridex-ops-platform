@@ -14,6 +14,7 @@ import { initialIntakeActionState } from '@/app/admin/customers/actionState'
 import { createCustomerAction } from '@/app/admin/customers/actions.part-3'
 import { requireAdminCustomerIntakeContext } from '@/lib/customers/adminIntakeScope'
 import { supabaseService } from '@/lib/supabase/service'
+import { COMPANY_SIGNER_STATEMENT } from '@/lib/customer-contracts/organizationSigning'
 import { endCustomerOnRequest } from '@/lib/customer-contracts/waitingNewBusiness'
 import { reviewFinalInvoiceReceipt } from '@/lib/customer-legal/obligations'
 
@@ -163,12 +164,25 @@ async function intake(company: Supplier) {
         $1,$2,$3,$4,$5,now()+interval '1 day',$6,'internal')->>'ok' as ok`,
         [company.id, customer, r.createdContractId, hash, point + '@example.invalid', company.actor])
       expect(request.rows).toEqual([{ ok: 'true' }])
+      if (business) {
+        await db.query('select public.gridex_record_company_signer_v1($1,$2,$3,$4)',
+          [hash, 'Syntetisk företrädare', 'Firmatecknare', COMPANY_SIGNER_STATEMENT])
+      }
       const signed = await db.query(`select public.gridex_finalize_customer_contract_signature_v4(
         $1,'ip-summa','Provläsare','192.0.2.8',true,$2,'ops_online_poa_v1',null,$3::jsonb) as receipt`,
         [hash, ['supplier_switch', 'facility_information_lookup'], business ? null : JSON.stringify({ payment_obligation: { version: 'payment_obligation_v1', accepted: true } })])
       expect((await db.query(`select status,signed_at is not null as signed from customer_contracts
         where company_id=$1 and customer_id=$2 and id=$3`, [company.id, customer, r.createdContractId])).rows,
         JSON.stringify(signed.rows)).toEqual([{ status: 'signed', signed: true }])
+      if (business) {
+        const proof = await db.query(`select status, fullmakt_snapshot->'company_signer' as signer
+          from powers_of_attorney where company_id=$1 and customer_id=$2 and customer_contract_id=$3
+          and source='ops_online_signature'`, [company.id, customer, r.createdContractId])
+        expect(proof.rows).toEqual([{ status: 'signed', signer: expect.objectContaining({
+          name: 'Syntetisk företrädare', role: 'Firmatecknare',
+          statement: COMPANY_SIGNER_STATEMENT, authority_mode: 'accept_statement',
+        }) }])
+      }
     } finally { await db.exec('reset role') }
   }
   return chain.switchIn(company, 'regular', {
