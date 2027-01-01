@@ -2,10 +2,13 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { importPlatformActorsAction } from '@/app/admin/ediel/actors/actions'
 import { gridOwnerNameKey } from '@/lib/actor-registry/gridOwnerReconciliation'
 import { settleRegistryGridOwners } from '@/lib/actor-registry/settleRegistryGridOwners'
+import { gridAreasWithoutOwner, settleRegistryGridAreas } from '@/lib/actor-registry/settleRegistryGridAreas'
+import MissingGridAreasPanel from '@/app/admin/network-owners/MissingGridAreasPanel'
 import { recheckRegistryGridOwners } from '@/lib/actor-registry/recheckRegistryGridOwners'
 import { listIntakeGridOwners } from '@/lib/grid-owners/intakeGridOwners'
 import { seed } from './helpers/newBusinessGateDatabase'
@@ -30,7 +33,7 @@ const control = (file: string) => readFileSync(`quality/vaga-20270109-natagare/$
 let settled: Record<string, unknown>[] = []
 let db: PGlite
 const admin = randomUUID(), company = randomUUID(), other = randomUUID()
-type Net = { id: string; name: string; org?: string; sub?: string; mail?: string; prodat?: boolean; cert?: boolean }
+type Net = { id: string; name: string; org?: string; sub?: string; mail?: string; prodat?: boolean; cert?: boolean; role?: string }
 const org = (n: Net) => n.org ?? '55555' + n.id
 const one = async <T = Record<string, unknown>>(sql: string, args: unknown[] = []) => (await db.query<T>(sql, args)).rows[0]
 const all = async (sql: string, args: unknown[] = []) => (await db.query<Record<string, unknown>>(sql, args)).rows
@@ -52,7 +55,7 @@ async function load(nets: Net[], open = true) {
   const details = (type: string, n: Net) => `<EDIFACTDetails Type="${type}"><PartyId>${n.id}</PartyId><InterchangePartyId>${n.id}</InterchangePartyId>
     ${type === 'PRODAT' ? n.sub ? `<SubAddress>${n.sub}</SubAddress>` : '<SubAddress />' : ''}<CommunicationAddress Type="SMTP">${n.mail ?? `in${n.id}@nat.test`}</CommunicationAddress></EDIFACTDetails>`
   const xml = '<CompanyListMessage>' + nets.map(n => `<Market Code="EL" CountryCode="SE"><Company><Name>${n.name}</Name><Key Type="EdielId">${n.id}</Key>
-    <Key Type="OrgNo">${org(n)}</Key><Role>Netowner</Role>${n.prodat === false ? '' : details('PRODAT', n)}${details('UTILTS', n)}</Company></Market>`).join('') + '</CompanyListMessage>'
+    <Key Type="OrgNo">${org(n)}</Key><Role>${n.role ?? 'Netowner'}</Role>${n.prodat === false ? '' : details('PRODAT', n)}${details('UTILTS', n)}</Company></Market>`).join('') + '</CompanyListMessage>'
   const form = new FormData()
   form.set('actorImportFile', new File([xml], 'companies.xml', { type: 'application/xml' }))
   form.set('importMode', 'apply')
@@ -383,7 +386,7 @@ it('kräver tjänsterollen och en aktiv plattformsadministratör', async () => {
   expect(settled.filter(row => row.resultat !== 'ok').map(row => row.villkor)).toEqual(isCaptured(COMPLETE)
     ? ['gridex_registry_import.registry_owner_inputs_v1()', 'gridex_registry_import.registry_owner_work_v1(text)'] : [])
   const checks = await all(control('KONTROLL-680672.sql'))
-  expect(checks).toHaveLength(16)
+  expect(checks).toHaveLength(34)
   expect(checks.filter(row => row.resultat !== 'ok')).toEqual([])
   await expect(settleRegistryGridOwners(other)).rejects.toThrow()
   const net = { id: '25001', name: 'Ansvarig elnät' }
@@ -570,10 +573,13 @@ it('söker certifikatet för nya nätägare på en adress där andra redan har e
   expect(port.lookup).not.toHaveBeenCalled()
 }, 60_000)
 
-it('söker inte vid flera giltiga, spärrat certifikat, fel adress, annan underadress eller en färsk sökning', async () => {
+it('söker inte vid flera giltiga, spärrat certifikat, fel adress eller en färsk sökning, men alltid när nätägaren är ensam om adressen', async () => {
   const mail = 'provad@nat.test', rest = { mail, sub: 'SCH' }
   await load([{ id: '54201', name: 'Prövad ett nät', ...rest }, { id: '54202', name: 'Prövad två nät', ...rest }, { id: '54203', name: 'Prövad tre nät', ...rest, cert: false },
     { id: '54204', name: 'Prövad fyra nät', mail, sub: 'ANNAN', cert: false }])
+  // Ensam om adress och underadress: söks direkt. Den raden tas sedan bort ur provet med en färsk sökning.
+  expect(await candidates()).toEqual(['54204'])
+  await db.query(`insert into ediel_certificate_refresh_jobs(platform_market_actor_id,triggered_by,status) values ($1,'certificate_refresh','not_found')`, [await actorOf('54204')])
   // Utan uppgift om adressen, och med en annan adress, räknas certifikatet inte.
   expect(await candidates()).toEqual([])
   await foundAt('54201', 'annan@nat.test')
@@ -613,4 +619,82 @@ it('känner igen dubbletten när bolagsform, och-tecken, förkortning eller rads
   // När ägaren har bekräftat vem raden är räcker registrets organisationsnummer.
   await db.query(`update grid_owners set org_number=$2 where id=$1`, [kept[1], org(nets[0])])
   expect(await settleRegistryGridOwners()).toMatchObject({ retired: 1 })
+}, 60_000)
+
+/** Ett nätområde och dess ägare på kartan, kopplade som i driften. */
+async function area(code: string | string[], name: string, grid: string | null) {
+  const map = (await one<{ id: string }>('insert into platform_grid_owners(name,ops_grid_owner_id) values ($1,$2) returning id', [name, grid])).id
+  if (grid) await db.query('update grid_owners set platform_grid_owner_id=$1 where id=$2', [map, grid])
+  for (const c of [code].flat()) await db.query(`insert into platform_grid_areas(grid_area_code,grid_owner_id) values ($1,$2)`, [c, map])
+  return map
+}
+const leads = async (code: string) => (await one<{ ediel_id: string | null }>(`select g.ediel_id from platform_grid_areas a join platform_grid_owners p on p.id=a.grid_owner_id left join grid_owners g on g.id=p.ops_grid_owner_id where a.grid_area_code=$1`, [code])).ediel_id
+
+it('flyttar nätområden enligt den granskade listan, pensionerar tomma och uppgångna ägare och behåller elhandlaren', async () => {
+  await db.exec('delete from platform_grid_areas')
+  const nets = [{ id: '20400', name: 'Gävle Energi Elnät AB' }, { id: '21700', name: 'Hjo Elnät AB' }, { id: '45500', name: 'Östra Kinds Elnät AB' }, { id: '36900', name: 'Varbergsortens Elnät AB' }]
+  // Elhandlaren finns i filen men inte som nätägare. Almnäs fanns bara i en äldre fil.
+  await load([...nets, { id: '16800', name: 'Almnäs Elnät AB' }, { id: '45510', name: 'Östra Kinds Elkraft' }])
+  const old = { almnas: await registered({ id: '16800', name: 'Almnäs Elnät AB' }), seller: await registered({ id: '45510', name: 'Östra Kinds Elkraft' }) }
+  await load([...nets, { id: '45510', name: 'Östra Kinds Elkraft', role: 'PowerSupplier', prodat: false }])
+  const ids = Object.fromEntries(await Promise.all(nets.map(async n => [n.id, await registered(n)])))
+  for (const n of nets) await area(n.id === '36900' ? 'VBS' : [], n.name, ids[n.id])
+  const hofors = await duplicate('Hofors Elverk AB'), named = await duplicate('Varbergsortens Elkraft ek för'), renamed = await duplicate('Ett helt nytt namn'), waiting = await duplicate('Affärsverken Elnät AB')
+  await area(['HOF', 'TOR'], 'Hofors Elverk AB', hofors)
+  await area('VBN', 'Varbergsortens Elkraft ek för', named)
+  await area('AMS', 'Almnäs Elnät AB', old.almnas)
+  await area('DAP', 'Östra Kinds Elkraft', old.seller)
+  await area('SOT', 'Ett helt nytt namn', renamed)   // fel namn mot listan
+  await area('KKA', 'Affärsverken Elnät AB', waiting) // målet finns inte i filen
+  await db.query(`insert into communication_routes(company_id,grid_owner_id,route_name,route_type,route_scope,target_system,is_active) values ($1,$2,'Gammal väg','ediel_partner','meter_values','production_ediel',true)`, [company, old.almnas])
+  const seller = await owner(old.seller)
+  expect((await gridAreasWithoutOwner())?.map(row => row.area)).toEqual(['AMS', 'DAP', 'HOF', 'KKA', 'SOT', 'TOR', 'VBN'])
+
+  expect(await settleRegistryGridAreas()).toEqual({ status: 'done', moved: 5 })
+  expect(await Promise.all(['HOF', 'TOR', 'VBN', 'VBS', 'AMS', 'DAP', 'SOT', 'KKA'].map(leads))).toEqual(['20400', '20400', '36900', '36900', '21700', '45500', null, null])
+  const log = await all(`select old_values,metadata from audit_logs where action='registry_grid_area_moved' and metadata->>'areaCode' in ('HOF','AMS') order by metadata->>'areaCode'`)
+  expect(log).toMatchObject([{ old_values: { edielId: '16800' }, metadata: { reason: expect.stringContaining('Hjo kommunfullmäktige'), automatic: true } }, { old_values: { mapOwnerName: 'Hofors Elverk AB' }, metadata: { reason: expect.stringContaining('gavleenergi.se/hofors') } }])
+  expect(await settleRegistryGridAreas()).toEqual({ status: 'idle' })
+
+  // Raderna utan kopplingar pensioneras. Almnäs väntar så länge ett bolag har en öppen väg dit.
+  expect(await settleRegistryGridOwners()).toMatchObject({ retired: 2 })
+  expect(await owner(hofors)).toMatchObject({ is_active: false, lifecycle_status: 'deprecated', verification_metadata: { replaced_by_registry: { edielId: '20400' } } })
+  expect(await owner(named)).toMatchObject({ is_active: false, verification_metadata: { replaced_by_registry: { edielId: '36900' } } })
+  expect(await owner(old.almnas)).toMatchObject({ is_active: true })
+  expect(await owner(ids['21700'])).toMatchObject({ verification_metadata: { registry_settlement: { reason: 'open_case', waitingFor: 'open_case:communication_routes' } } })
+  await db.query('update communication_routes set is_active=false where grid_owner_id=$1', [old.almnas])
+  await db.query(`update grid_owners set verification_metadata=jsonb_set(verification_metadata,'{registry_settlement,retryAt}',to_jsonb(now()-interval '1 minute')) where id=$1`, [ids['21700']])
+  expect(await settleRegistryGridOwners()).toMatchObject({ retired: 1, held: 0 })
+  expect(await owner(old.almnas)).toMatchObject({ ediel_id: '16800', is_active: false, verification_metadata: { replaced_by_registry: { edielId: '21700' } } })
+  expect(await owner(old.seller)).toEqual(seller)
+  for (const id of [renamed, waiting]) expect(await owner(id)).toMatchObject({ is_active: true })
+  expect(await settleRegistryGridOwners()).toMatchObject({ retired: 0, stopped: 'idle' })
+
+  const html = renderToStaticMarkup(await MissingGridAreasPanel())
+  for (const text of ['Nätområde utan nätägare', 'KKA', 'Affärsverken Elnät AB', 'SOT']) expect(html).toContain(text)
+  expect(html).not.toContain('HOF')
+  await db.exec(`delete from platform_grid_areas where grid_area_code in ('KKA','SOT')`)
+  expect(renderToStaticMarkup(await MissingGridAreasPanel())).toContain('Alla nätområden har en nätägare')
+}, 60_000)
+
+it('flytten av nätområden kräver tjänsterollen, en aktiv administratör och den publicerade filen', async () => {
+  await expect(settleRegistryGridAreas(other)).rejects.toThrow()
+  for (const f of ['public.ediel_settle_registry_grid_areas_v1(uuid)', 'public.ediel_grid_areas_without_owner_v1()'])
+    expect(await one(`select has_function_privilege('anon',$1,'EXECUTE') a,has_function_privilege('authenticated',$1,'EXECUTE') b,has_function_privilege('service_role',$1,'EXECUTE') c`, [f])).toEqual({ a: false, b: false, c: true })
+  await db.exec('delete from platform_grid_areas')
+  const net = { id: '33500', name: 'Sollentuna Elnät AB' }
+  await load([net], false)
+  const grid = await registered(net)
+  await area([], net.name, grid)
+  await area('SOT', 'Sollentuna Energi AB', await duplicate('Sollentuna Energi AB'))
+  expect(await settleRegistryGridAreas()).toEqual({ status: 'idle' })
+  expect(await gridAreasWithoutOwner()).toBeNull()
+  await publish()
+  await db.query('update admin_users set is_active=false where user_id=$1', [admin])
+  try { expect(await settleRegistryGridAreas()).toEqual({ status: 'no_reviewer' }) }
+  finally { await db.query('update admin_users set is_active=true where user_id=$1', [admin]) }
+  expect(await leads('SOT')).toBeNull()
+  // Det ordinarie jobbet flyttar området.
+  await recheckRegistryGridOwners()
+  expect(await leads('SOT')).toBe('33500')
 }, 60_000)
