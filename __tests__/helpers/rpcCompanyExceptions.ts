@@ -75,6 +75,7 @@ const each = (reason: string, ...names: string[]) => Object.fromEntries(names.ma
 
 /** Tar inget bolag och väljer själv rader i flera bolag. Får bara fungera för tjänsten. */
 export const CROSS_COMPANY: Record<string, string> = {
+  gridex_import_grid_area_document_v1: 'Delat nätområdesregister utan bolagsval. Endast tjänsten och en aktiv plattformsadministratör kan läsa in en fil. Behörighet och historik prövas i grid-area-document.',
   gridex_ensure_automation_access_v1: 'Bara service_role. Gör det inställda driftkontot till medlem i alla aktiva bolag och tar varken bolag eller rad-id. Befintliga rader, nekanden och avstängda konton prövas i first-switch-new-company-sql.',
   gridex_outbound_paused_v1: 'Tjänstens läsning av den gemensamma stoppknappen ger bara ja eller nej, utan bolag eller id.',
   gridex_outbound_pause_view_v1: 'Endast superadmin får läsa gemensam historik. Nekande och historik prövas i shared-outbound-pause.',
