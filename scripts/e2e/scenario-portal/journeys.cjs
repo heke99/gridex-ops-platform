@@ -105,7 +105,7 @@ async function login(page, who = 'linked') {
       await other.getByLabel('Personnummer', { exact: true }).fill('199001010000')
       await other.getByLabel('Förnamn', { exact: true }).fill('Fel')
       await other.getByLabel('Efternamn', { exact: true }).fill('Namn')
-      await other.getByLabel(/Anläggnings-ID/).fill('735999999999999998')
+      await other.getByLabel(/Anläggnings-ID/).fill('735999999999999005')
       await other.getByRole('button', { name: /Koppla/ }).last().click()
       await other.getByText('Kundkopplingen kunde inte verifieras. Kontrollera uppgifterna eller kontakta kundservice.').waitFor({ timeout: 120000 })
       assert.equal(pathOf(other), '/portal/koppla-kund')

@@ -62,8 +62,8 @@ function seed(type: 'switch' | 'move_in', change: Row = {}) {
   io.saved = []; io.state = 'free'
   io.db = createFakeDb({
     customer_sites: [{ id: SI, company_id: CO, customer_id: CU, move_in_date: type === 'move_in' ? today : null, grid_owner_id: 'g', grid_area_code: 'TES', price_area_code: 'SE3', street: 'Prov 1', postal_code: '11122', city: 'Ort',
-      current_supplier_name: 'Annan', current_supplier_unknown: false, facility_id: '735999000000000001' }],
-    metering_points: [{ id: MP, company_id: CO, customer_id: CU, site_id: SI, customer_site_id: SI, meter_point_id: '735999000000000001', grid_owner_id: 'g', grid_area_code: 'TES', price_area_code: 'SE3', status: 'active' }],
+      current_supplier_name: 'Annan', current_supplier_unknown: false, facility_id: '735999000000000006' }],
+    metering_points: [{ id: MP, company_id: CO, customer_id: CU, site_id: SI, customer_site_id: SI, meter_point_id: '735999000000000006', grid_owner_id: 'g', grid_area_code: 'TES', price_area_code: 'SE3', status: 'active' }],
     powers_of_attorney: [CT, OTHER].map((key, i) => ({ id: i ? 'annan-fullmakt' : PO, company_id: CO, customer_id: CU, site_id: SI, customer_site_id: SI, metering_point_id: MP, contract_id: key, customer_contract_id: key,
       scope: 'supplier_switch', signed_scope_snapshot: ['supplier_switch'], status: 'signed', signed_at: '2026-10-01T10:00:00Z', accepted_at: '2026-10-01T10:00:00Z', created_at: `2026-10-0${i + 1}T10:00:00Z` })),
     customer_contracts: [contract(change), contract({ id: OTHER, signed_at: '2026-12-01T10:00:00Z' })],

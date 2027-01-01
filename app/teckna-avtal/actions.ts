@@ -1,6 +1,7 @@
 'use server'
 
 import { redirect } from 'next/navigation'
+import { assertChangedIdCheckDigit } from '@/lib/metering/edielMeteringPointId'
 import { createExternalContractIntake, parseExternalContractFormData } from '@/lib/external-contracts/intake'
 import {
   EXTERNAL_CONTRACT_SUCCESS_CREATED_MESSAGE,
@@ -25,6 +26,8 @@ export async function submitExternalContractAction(formData: FormData): Promise<
   let status: 'success' | 'error'
   let message: string
   try {
+    assertChangedIdCheckDigit(input.facilityId)
+    assertChangedIdCheckDigit(input.meterPointId)
     const result = await createExternalContractIntake(input)
     status = 'success'
     message =

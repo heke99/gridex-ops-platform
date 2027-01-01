@@ -96,7 +96,7 @@ beforeEach(() => {
     companies: [{ id: owner.company_id, status: 'active' }],
     customers: [{ company_id: owner.company_id, id: owner.customer_id }],
     customer_sites: [{ ...owner, id: 'site', move_in_date: null, current_supplier_unknown: true }],
-    metering_points: [{ ...scope, id: 'point', status: 'active', grid_owner_id: 'grid', grid_area_code: 'AAA', price_area_code: 'SE3', meter_point_id: '735999000000000001' }],
+    metering_points: [{ ...scope, id: 'point', status: 'active', grid_owner_id: 'grid', grid_area_code: 'AAA', price_area_code: 'SE3', meter_point_id: '735999000000000006' }],
     supplier_switch_requests: [{ ...request }, { ...request, id: 'second', contract_id: 'contract-2' }],
     customer_contracts: [{ ...signed, id: 'contract-1' }, { ...signed, id: 'contract-2' }],
     powers_of_attorney: [{

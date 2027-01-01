@@ -1,4 +1,5 @@
 import { powerOfAttorneyIsWithinValidity } from '@/lib/customers/poaReadiness'
+import { hasWrongCheckDigit } from '@/lib/metering/edielMeteringPointId'
 import type {
   CustomerOperationTaskRow,
   PowerOfAttorneyRow,
@@ -73,7 +74,7 @@ export function isTaskLikelyResolved(params: {
 
     case 'meter_point_id_missing': {
       return siteMeteringPoints.some(
-        (point) => Boolean(point.meter_point_id?.trim())
+        (point) => Boolean(point.meter_point_id?.trim()) && !hasWrongCheckDigit(point.meter_point_id)
       )
     }
 

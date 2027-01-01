@@ -107,6 +107,13 @@ export async function requiresRegistrySwitchProof(owner: {
     route.metadata?.sourceSha256 != null || route.metadata?.market != null)
 }
 
+/** Nätägaren är bolagets egen eller gemensam. Ett läsfel ger nej. */
+export async function gridOwnerInCompanyScope(companyId: string, gridOwnerId: string): Promise<boolean> {
+  const { data, error } = await supabaseService.from('grid_owners').select('id').eq('id', gridOwnerId)
+    .or(`company_id.is.null,${postgrestEq('company_id', companyId)}`).maybeSingle()
+  return !error && data?.id === gridOwnerId
+}
+
 export async function needsSupplierSwitchProof(companyId: string, gridOwnerId: string): Promise<boolean> {
   const { data, error } = await supabaseService.from('grid_owners')
     .select('id,technical_owner_only,platform_market_actor_id,verification_metadata')

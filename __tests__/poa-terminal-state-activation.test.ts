@@ -536,7 +536,7 @@ describe('Z03 efter redigering av en signerad fullmakt', () => {
       const site = { ...common, id: 'site-a', site_name: 'A', move_in_date: '2026-12-01',
         current_supplier_name: 'Leverantör' } as Check['site']
       const point = { ...common, id: 'point-a', site_id: site.id,
-        meter_point_id: '735999000000000001' } as Check['meteringPoints'][number]
+        meter_point_id: '735999000000000006' } as Check['meteringPoints'][number]
       seed({ ...SIGNED, site_id: siteId, customer_site_id: customerSiteId, metering_point_id: null,
         signed_scope_snapshot: ['supplier_switch'], contract_id: 'contract-a', created_at: SIGNED.signed_at })
       const check = () => evaluateSiteSwitchReadiness({
