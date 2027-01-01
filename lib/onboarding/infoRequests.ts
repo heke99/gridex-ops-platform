@@ -1,3 +1,4 @@
+import { customerDataDispatchEnvironmentOverride } from './customerDataDispatchEnvironment'
 import { confirmedPointSite } from '@/lib/customers/siteFromSelectedPoint'
 import type { Z01TestBinding } from '@/lib/grid-owners/platformGridOwnerResolver'
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
@@ -1067,17 +1068,6 @@ async function blockCustomerInfoRequest(params: {
     blockerCode: blockerDetails?.blocker_code ?? params.blockerCode ?? null,
     blockerDetails,
   };
-}
-
-function customerDataDispatchEnvironmentOverride():
-  | "test"
-  | "production"
-  | null {
-  const raw =
-    process.env.GRIDEX_CUSTOMER_DATA_EDIEL_ENVIRONMENT ??
-    process.env.GRIDEX_EDIEL_ENVIRONMENT ??
-    null;
-  return raw === "test" || raw === "production" ? raw : null;
 }
 
 function customerMasterdataAnchorsAreMissing(
