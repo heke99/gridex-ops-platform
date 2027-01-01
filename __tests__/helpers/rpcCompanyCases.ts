@@ -711,7 +711,10 @@ export const CASES: Record<string, Case | Case[]> = {
   },
   ediel_z04_without_candidate_v1: {
     args: () => ({ p_point: '735999876543210123', p_li: 'OKAND-LI-97463', p_customer: '197511118888' }),
-    prepare: () => message('PRODAT', 'Z04', 'inbound', 'customer_id=null,site_id=null,metering_point_id=null,switch_request_id=null,outbound_request_id=null'),
+    // En kund utan uppgifter eller en okopplad inläsning ger alltid granskning. Här prövas bolagsgränsen.
+    prepare: () => `${message('PRODAT', 'Z04', 'inbound', 'customer_id=null,site_id=null,metering_point_id=null,switch_request_id=null,outbound_request_id=null')};
+      update public.customers set personal_number='196001011111';
+      update public.tenant_customer_sync_requests set status='linked'`,
   },
   // Båda bolagen har en godkänd returväg. Utkorgens id används för svaret
   // så att original, svar, källkoppling och ruttprofil kan bytas oberoende.
