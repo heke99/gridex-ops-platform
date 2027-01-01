@@ -26,6 +26,10 @@
    "names": ["gridex_received_sources.epoch"] }
  ],
  "functions": [
+  {"reason": "Tråden och förhandsvisningen läser genom gridex_manual_mail_read.visible_v1 som prövar kundskyddet. Förhandsvisningen prövar även gridex_protected_file_access_v1. R19 kontrollerar märkta ämnen och svar för båda kunderna.",
+   "names": ["gridex_customer_mail_thread_v1(uuid,uuid)", "gridex_preview_mail_reply_v1(uuid,uuid,text)"]},
+  {"reason": "Plattformens utskicksstopp har inga kundrader. Läsning och ändring kräver superadmin. R19 provar avslag samt bekräftelse, ändring och logg i engångsdatabasen.",
+   "names": ["gridex_platform_mail_freeze_v1()", "gridex_set_platform_mail_freeze_v1(boolean,boolean,text,timestamp with time zone)"]},
   {"reason": "Beslutsstatus för hela bolaget. Bara utsedd ägare eller superadmin får läsa. Svaret innehåller enbart bolags-id, beslutsläge och ägarens egen inställning med versions-id. Exakt svar provas för skyddad kund i first-z03-owner-consent.",
    "names": ["gridex_first_z03_status_v1(uuid)"]},
   { "reason": "Endast plattformsadministratör med metering.write i valt bolag. m08_candidates_v1 utesluter skyddade granskningspunkter via owned_v1 och closed_companies_for_v1. Svaret innehåller bara meddelande-id och mottagningstid.",
@@ -64,6 +68,10 @@
    "names": ["gridex_review_first_mail_v1(uuid,text,uuid)"] }
  ],
  "unanswered": [
+  {"reason": "Varken vanlig medarbetare eller skyddshandläggare är superadmin. R19 kräver rätt avslag för båda och kör platform-mail-freeze-regression med behörig operatör.",
+   "names": ["gridex_platform_mail_freeze_v1()", "gridex_set_platform_mail_freeze_v1(boolean,boolean,text,timestamp with time zone)"]},
+  {"reason": "Svar kräver aktiv ägare i bolaget eller superadmin. R19 kräver avslag för båda medarbetarna och provar dessutom att ägaren måste få läsa brevet innan ett svar kan köas.",
+   "names": ["gridex_queue_mail_reply_v1(uuid,uuid,text,text)"]},
   {"reason": "En vanlig medarbetare saknar personligt ägaruppdrag. first-z03-owner-consent provar samtliga tre anrop med rätt uppdrag, utan uppdrag och med skyddad kund. Ingen av skrivfunktionerna lämnar kunduppgifter.",
    "names": ["gridex_first_z03_status_v1(uuid)", "gridex_confirm_first_z03_v1(uuid,uuid,uuid,uuid,boolean)", "gridex_set_z03_automation_v1(uuid,uuid,uuid,boolean)"]},
   { "reason": "3.13 kräver ett produktionsval för en bestämd mätpunkt. R19 prövar kundbehörigheten separat med samma ogiltiga val. r4456-proposals-sql prövar giltigt val per bolag.",
@@ -86,8 +94,8 @@
    "names": ["gridex_company_legal_profile_defaults(jsonb)", "gridex_customer_segments_page_v1(uuid,text,text,integer,integer)", "gridex_json_text(jsonb,text[])", "gridex_make_idempotency_key(text[])", "gridex_make_source_hash(jsonb)", "gridex_normalize_country_code(text,text)", "gridex_normalize_postal_code(text)", "gridex_normalize_postal_code(text,text)", "gridex_require_outbound_reply_basis_v1(ediel_messages)", "gridex_required_legal_modules(text,text,text,boolean,boolean)", "gridex_required_legal_modules(text,text,text,boolean,boolean,boolean)", "make_idempotency_key(jsonb)", "make_idempotency_key(text[])"] },
   { "reason": "En vanlig medarbetare är inte superadmin och nekas. first-z03-owner-consent provar godkännandet av en ny anmälan. Svaret är bara ja.",
    "names": ["gridex_confirm_first_z03_resend_v1(uuid,uuid,boolean)"] },
-  { "reason": "Kräver en öppen svarsuppgift för ett mottaget meddelande. ratta-svara-ediel provar alla fyra med ägare, läsare och två bolag. Svaret innehåller inga kunduppgifter.",
-   "names": ["gridex_ediel_answer_view_v1(uuid)", "gridex_choose_ediel_answer_v1(uuid,jsonb)", "gridex_check_ediel_answer_v1(uuid)", "gridex_ediel_answered_elsewhere_v1(uuid,text)"] },
+  { "reason": "De tre anropen kräver en öppen svarsuppgift för ett mottaget meddelande. ratta-svara-ediel provar dem med ägare, läsare och två bolag. Själva vyn ger null utan uppgift, vilket R19 kräver för båda kunderna.",
+   "names": ["gridex_choose_ediel_answer_v1(uuid,jsonb)", "gridex_check_ediel_answer_v1(uuid)", "gridex_ediel_answered_elsewhere_v1(uuid,text)"] },
   { "reason": "En vanlig medarbetare hör inte till plattformens personal och nekas. first-mail-approval-sql provar alla tre anropen med rätt och fel person.",
    "names": ["gridex_cancel_mail_v1(uuid,text,uuid,boolean)", "gridex_retry_stopped_mail_v1(uuid,text,uuid,boolean)", "gridex_stopped_mail_v1(integer)"] },
   { "reason": "En vanlig medarbetare är inte superadmin och nekas. first-mail-approval-sql provar båda anropen med rätt och fel person.",

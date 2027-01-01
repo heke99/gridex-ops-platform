@@ -31,6 +31,10 @@ beforeAll(async () => {
 afterAll(async () => { await db.close() })
 
 describe('varje läsbar tabell, vy och funktion är prövad (R19)', { timeout: 60_000 }, () => {
+  it('prövar utskicksstoppet och dess ändringslogg med och utan superadmin i engångsdatabasen', async () => {
+    await db.exec(fs.readFileSync('scripts/platform-mail-freeze-regression.sql', 'utf8'))
+  })
+
   it('kräver även index utan angivet namn och rätt sorteringsordning', async () => {
     const file = '20270110172000_transport_reviews'
     await db.exec('BEGIN')
@@ -204,6 +208,64 @@ describe('svepning med en märkt skyddad kund (R19)', { timeout: 300_000 }, () =
         expect(row, name + ' ' + reader).toMatchObject({ answered: true, error: null, neighbour_hit: true, protected_hit: reader === 'handler' })
       }
     }
+  })
+
+  it('svarsvyn lämnar ett tomt svar när kundens id inte tillhör en svarsuppgift', async () => {
+    for (const reader of ['ordinary', 'handler']) {
+      const row = results.find(item => item.reader === reader && item.name.endsWith('.gridex_ediel_answer_view_v1(uuid)'))
+      expect(row).toMatchObject({ answered: true, protected_hit: false, neighbour_hit: false, error: null })
+      await db.exec(`select sweep.sign_in('${reader}'); set role authenticated`)
+      try {
+        expect((await db.query(`select public.gridex_ediel_answer_view_v1(sweep.id(w,'customers')) as task
+          from unnest(array['skyddad','granne']) w`)).rows).toEqual([{ task: null }, { task: null }])
+      } finally { await db.exec('reset role') }
+    }
+  })
+
+  it('prövar mejltrådens ämne och tidigare svar för båda kunderna och nekar skrivning utan ägaruppdrag', async () => {
+    const signatures = [
+      'gridex_customer_mail_thread_v1(uuid,uuid)', 'gridex_preview_mail_reply_v1(uuid,uuid,text)',
+      'gridex_queue_mail_reply_v1(uuid,uuid,text,text)', 'gridex_platform_mail_freeze_v1()',
+      'gridex_set_platform_mail_freeze_v1(boolean,boolean,text,timestamptz)',
+    ]
+    for (const signature of signatures) {
+      expect((await db.query(`select rolname from pg_roles where rolname in ('anon','authenticated','service_role')
+          and has_function_privilege(oid, $1::regprocedure, 'execute')`, ['public.' + signature])).rows, signature)
+        .toEqual([{ rolname: 'authenticated' }])
+    }
+    for (const reader of ['ordinary', 'handler']) {
+      const result = (fn: string) => results.find(row => row.reader === reader && row.kind === 'function' && row.name.includes('.' + fn + '('))
+      expect(result('gridex_customer_mail_thread_v1')).toMatchObject({
+        answered: true, neighbour_hit: true, protected_hit: reader === 'handler', error: null,
+      })
+      expect(result('gridex_preview_mail_reply_v1')).toMatchObject({
+        answered: true, neighbour_hit: true, protected_hit: reader === 'handler',
+        error: reader === 'handler' ? null : 'skyddad: reply_message_missing',
+      })
+      for (const [fn, reason] of [
+        ['gridex_queue_mail_reply_v1', 'reply_forbidden'],
+        ['gridex_platform_mail_freeze_v1', 'first_send_owner_superadmin_required'],
+        ['gridex_set_platform_mail_freeze_v1', 'first_send_owner_superadmin_required'],
+      ]) {
+        expect(result(fn), fn).toMatchObject({
+          answered: false, neighbour_hit: false, protected_hit: false, error: 'skyddad: ' + reason + ' / granne: ' + reason,
+        })
+      }
+    }
+  })
+
+  it('ägarens svar kräver tillgång till brevet och får aldrig läggas i kön för ett dolt brev', async () => {
+    await db.exec('begin')
+    try {
+      await db.exec(`update public.company_memberships set membership_role='owner'
+          where company_id=sweep.id('x','company') and user_id=sweep.id('x','ordinary');
+        select sweep.sign_in('ordinary'); set local role authenticated`)
+      expect((await db.query(`select public.gridex_customer_mail_thread_v1(sweep.id('x','company'),sweep.id('skyddad','customers')) as letters`)).rows).toEqual([{ letters: [] }])
+      expect((await db.query(`select public.gridex_customer_mail_thread_v1(sweep.id('x','company'),sweep.id('granne','customers')) as letters`)).rows)
+        .toEqual([{ letters: [expect.objectContaining({ canReply: true, subject: expect.stringContaining('ZQgranne') })] }])
+      await expect(db.query(`select public.gridex_queue_mail_reply_v1(sweep.id('x','company'),
+        sweep.id('skyddad','manual_inbound_messages-whole'),'Tack','utan underlag')`)).rejects.toThrow('reply_message_missing')
+    } finally { await db.exec('rollback') }
   })
 
   it('skyddet följer producentuppdrag och delningsärende även till deras underlag', async () => {
