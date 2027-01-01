@@ -261,7 +261,7 @@ export const WITHOUT_ID: Record<string, string> = {
     'ediel_registry_recipient_comparison_v1', 'ediel_registry_recipient_candidates_v1',
     'ediel_certificate_route_reviews_v1', 'ediel_certificate_route_move_v1', 'ediel_issuer_crl_status_v1',
     'ediel_recipient_address_changes_v1', 'ediel_recipient_address_change_v1',
-    'ediel_settle_registry_grid_owners_v1', 'ediel_recheck_registry_grid_owners_v1', 'ediel_recipient_check_next_v1', 'ediel_recipient_check_scope_v1', 'ediel_recipient_check_finish_v1', 'ediel_recipient_check_overview_v1',
+    'ediel_settle_registry_grid_owners_v1', 'ediel_recheck_registry_grid_owners_v1', 'ediel_registry_certificate_candidates_v1', 'ediel_settle_registry_grid_areas_v1', 'ediel_grid_areas_without_owner_v1', 'ediel_recipient_check_next_v1', 'ediel_recipient_check_scope_v1', 'ediel_recipient_check_finish_v1', 'ediel_recipient_check_overview_v1',
     'ediel_save_portal_system_v1', 'ediel_new_business_overview_v1', 'gridex_metering_request_set_sending_v1'),
   ...each('Tjänstens egen läsning av godkännanden för de angivna bolagen.',
     'ediel_pending_production_attestations_v1', 'ediel_attested_actor_tests_v1'),

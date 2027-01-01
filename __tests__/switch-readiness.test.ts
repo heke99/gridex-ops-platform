@@ -404,6 +404,18 @@ describe('checkSupplierSwitchReadiness (unified gate)', () => {
     expect(result.blockers.map((blocker) => blocker.code)).toContain('grid_owner_not_verified')
   })
 
+  it.each([[0, 'grid_owner_no_electronic_switch'], [1, 'grid_owner_not_verified']])('says plainly when the registry only has a metering route (%s switch routes)', async (prodatRouteCount, code) => {
+    collaboratorMocks.getGridOwnerVerification.mockResolvedValue({
+      gridOwnerId: 'grid-owner-1', verificationStatus: 'needs_route', canStartSupplierSwitch: false, canUseForProdat: false,
+      canUseForUtilts: true, prodatRouteCount, verifiedForCustomerFlow: false, nextAction: null,
+    })
+    const result = await checkSupplierSwitchReadiness(BASE_INPUT)
+    expect(result.ready).toBe(false)
+    const blocker = result.blockers.find((item) => item.source === 'grid_owner_verification')
+    expect(blocker?.code).toBe(code)
+    if (!prodatRouteCount) expect(blocker?.message).toBe('Nätägaren tar inte emot leverantörsbyten elektroniskt enligt registret. Bytet behöver ordnas direkt med nätägaren.')
+  })
+
   it('propagates EDIEL route blockers', async () => {
     collaboratorMocks.evaluateCustomerProcessRouteReadiness.mockResolvedValue({
       ready: false,

@@ -1214,6 +1214,7 @@
     "20270120680648_inbound_answer_queue_age.sql": "77d198510225eb33b5340150ac1afcacaa8f0234d426fbe0c863c72d814b3d60",
     "20270120680670_settle_registry_grid_owners.sql": "c4f5bdf0cfff251103f9b00845228d897e994290a0f7ab2d1a2a38aa7b69442f",
     "20270120680671_recheck_registry_grid_owners.sql": "723d80cbcaeee1a4e17ca9bd5abe8dcbe2f002a1fedd756a988679d79768a6a8",
+    "20270120680672_complete_registry_grid_owners.sql": "bd5a1a272c37b7e2d56a858a80828906d4f070ce4a6e3643f26498944acdf7e7",
     "20270120680673_supplier_metering_route_with_service_role.sql": "5eb851c4f622d15980862384a0f64a5059e4cef0be75c03d1ba97a774055f28b"
   }
 }

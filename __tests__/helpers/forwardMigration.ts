@@ -56,6 +56,8 @@ export function isCaptured(file: string): boolean {
   // Bilden med 54 ändringar slutar med 20270120674001 men togs före 25.17 och 25.12d–e.
   if (sha256 === 'ebe5b46f0a41a263b822c3b313184cad130bddc2cae058ac750aa0a7d6eede7d' &&
       /^20270120(663|672|673)[01]01_/.test(file)) return false
+  // Bilden med 680673 togs innan 680672 fanns.
+  if (sha256 === 'fd931cc125d5aadaa86cf4802fed85df059fc0b98519af54789300bcb87fbc4e' && /^20270120680672_/.test(file)) return false
   return file.slice(0, 14) <= captured.slice(0, 14)
 }
 
