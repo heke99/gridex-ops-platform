@@ -61,6 +61,10 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=8192 --require=${{ github.workspace }}/scripts/lib/unit-loopback-network-boundary.cjs
         run: |
           node_modules/.bin/vitest run --maxWorkers=1 \
+            __tests__/admin-website-application-copy.test.ts \
+            __tests__/website-application-list-navigation.test.ts \
+            __tests__/ediel-r4456-saved-utilts-route-encrypted.test.ts \
+            __tests__/ediel-company-scope.test.ts \
             __tests__/first-customer-followup.test.ts \
             __tests__/r4456-activate-blocked-company.test.ts \
             __tests__/r4456-manual-underlay-transfer.test.ts \

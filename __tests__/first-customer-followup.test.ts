@@ -179,6 +179,49 @@ it('följer första kunden med den första bolagsansvariga i ett nytt bolag', as
     if (plannedMove) await chain.planMove(a, '2026-12-01')
     // Both paths must end the very same period with the network's Z05 receipt.
     await chain.moveOut(a, period)
+    const db = stack.db()
+    const invoices = async () => (await db.query(`select i.customer_id, i.customer_contract_id, u.supply_period_id,
+      u.underlay_month as month, i.total_kwh::float8 as kwh, i.amount_inc_vat::float8 as amount,
+      p.status, i.status as item, i.attempt_count as attempts, i.sent_at, p.invoice_number
+      from customer_invoices p join invoice_export_items i on p.company_id=i.company_id and p.invoice_export_item_id=i.id
+      join billing_underlays u on u.company_id=i.company_id and u.id=i.billing_underlay_id
+      where p.company_id=$1 order by u.underlay_month,i.total_kwh`, [company.id])).rows
+    stack.signIn(company.actor, company.id)
+    const corrections = (await db.query<{ id: string; basis: string }>(`select t.id, u.id as basis from customer_operation_tasks t
+      join billing_underlays u on u.company_id=t.company_id and u.id::text=t.metadata->>'billingUnderlayId'
+      where t.company_id=$1 and t.customer_id=$2 and t.task_type='billing_underlay_correction_review' and t.status='open'
+      and u.supply_period_id=$3 and u.underlay_month=11`,[company.id,a.customer,period])).rows
+    expect(corrections).toHaveLength(1)
+    const { releaseCorrectedUnderlay } = await import('@/lib/billing/underlayCorrectionDecision')
+    const release = await releaseCorrectedUnderlay({ companyId:company.id, actorUserId:company.actor, action:'void_draft',
+      taskId:corrections[0].id, underlayId:corrections[0].basis, partnerChecked:false,
+      reason:'Nätägaren har rättat mätvärdena för 30 november.' })
+    expect(release.recalculable).toBe(true)
+    const input = { companyId: company.id, billingMonth: '2026-11' }
+    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+    const { calculatePricingPreviewForBillingMonth } = await import('@/lib/pricing/engine')
+    const { prepareInvoiceDraftsForReview } = await import('@/lib/billing/invoiceReviewPrepare')
+    const ready = await generateBillingUnderlaysForMonth({ ...input, createdBy: company.actor })
+    expect(ready.readyForPricing, JSON.stringify(ready)).toBe(1)
+    const prices = await calculatePricingPreviewForBillingMonth({ ...input, persist: true })
+    expect(prices, JSON.stringify(prices.errors)).toMatchObject({ priced: 1, errors: [] })
+    const prepare = (billingMonth:string) => prepareInvoiceDraftsForReview({ ...input, billingMonth, environment:'test',provider:'file_export', actorUserId:company.actor })
+    const draft = await prepare('2026-11')
+    expect(draft, JSON.stringify(draft)).toMatchObject({ created: 1, failed: 0, errors: [] })
+    await chain.readings(a,'2026-12-01')
+    await chain.invoice(a,'2026-12', period, 24)
+    for(const month of ['2026-11','2026-12']) expect(await prepare(month)).toMatchObject({created:0, failed:0, alreadyPrepared:1})
+    const current = { customer_id: a.customer, customer_contract_id: a.contract, supply_period_id: period,
+      status: 'draft', item: 'pending', attempts: 0, sent_at: null, invoice_number: null }
+    // Nätägaren har rättat mängden. Priset är fortfarande 1,20 kr per kWh plus moms.
+    expect(await invoices()).toEqual([
+      { ...current, month: 11, kwh: 24, amount: 36, status: 'void', item: 'cancelled' },
+      { ...current, month: 11, kwh: 48, amount: 72 },
+      { ...current, month: 12, kwh: 24, amount: 36 },
+    ])
+    expect((await db.query('select 1 from invoice_export_attempts where company_id=$1', [company.id])).rows).toEqual([])
+    expect((await db.query(`select status from customer_operation_tasks where company_id=$1 and customer_id=$2
+      and metering_point_id=$3 and task_type='final_invoice_pending'`,[company.id,a.customer,a.pointId])).rows).toEqual([{status:'open'}])
   } finally {
     storage.mockRestore()
     vi.useRealTimers()
@@ -187,4 +230,4 @@ it('följer första kunden med den första bolagsansvariga i ett nytt bolag', as
     expect(blocked).not.toHaveBeenCalled()
     expect(stack.unsupported).toEqual([])
   }
-}, 300_000)
+}, 600_000)
