@@ -64,7 +64,7 @@ let recipient: ReturnType<typeof gridCertificate>
 export function principalRecipient() { return recipient }
 
 /** everyMigration: alla migreringar efter schemabilden, som i drift. Annars bara de som resan behöver. */
-export async function platform(db: PGlite, everyMigration = false) {
+export async function platform(db: PGlite, everyMigration = false, beforeRoles: string[] = []) {
   await db.exec(`insert into storage.buckets(id,name,public) values
     ('ediel-files','ediel-files',false),
     ('customer-documents','customer-documents',false),
@@ -133,7 +133,7 @@ export async function platform(db: PGlite, everyMigration = false) {
   ]
   const later = everyMigration ? readdirSync('supabase/migrations')
     .filter(file => /^\d{14}_.*\.sql$/.test(file) && !isCaptured(file)).map(file => file.slice(0, -4)) : []
-  for (const name of everyMigration ? [...new Set([...needed, ...later])].sort() : needed) await applyForwardMigration(db, name)
+  for (const name of everyMigration ? [...new Set([...needed, ...later])].sort() : [...needed, ...beforeRoles]) await applyForwardMigration(db, name)
   if (!everyMigration) await applyProductionOffset(db)
 
   await insertMigrationReferenceRows(db, [

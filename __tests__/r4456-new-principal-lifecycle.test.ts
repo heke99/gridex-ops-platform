@@ -11,6 +11,7 @@ import { BUILD } from './helpers/productionActivationDatabase'
 import { GRID, OTHER_GRID, BRP, OTHER_BRP } from './helpers/registeredSupplyBasisFixture'
 
 const stack = createNativeRestStack()
+const useCompanyScreens = process.env.GRIDEX_COMPANY_SCREENS === '1'
 const boundary = vi.hoisted(() => ({
   after: [] as Array<() => Promise<void>>,
   inbox: [] as string[],
@@ -105,7 +106,10 @@ beforeAll(async () => {
     EDIEL_SMTP_USER: 'synthetic-user', EDIEL_SMTP_PASS: 'synthetic-only', EDIEL_EMAIL_PROVIDER: 'strato', VERCEL_ENV: 'production',
   })) vi.stubEnv(key, value)
   await stack.start(async db => {
-    await platform(db)
+    if (useCompanyScreens) {
+      await platform(db, false, (await import('./helpers/companyScreenFlow')).companyStartMigrations)
+      expect((await db.query('select 1 from companies')).rows).toEqual([])
+    } else await platform(db)
     if (!useNativeTransportProof) {
       await applyForwardMigration(db, '20270120679281_poa_validity_and_signature_dates.sql')
       await applyForwardMigration(db, '20270120679288_signed_contract_source_check.sql')
@@ -176,11 +180,15 @@ beforeAll(async () => {
   stack.signIn(REGISTRAR)
   const { createCompanyAction } = await import('@/app/admin/companies/actions')
   expect(await guide()).not.toContain(name)
-  const create = (adminEmail: string) => createCompanyAction({ ok: false, message: '' }, form({
+  const fields = (adminEmail: string) => form({
     name, org_number: '999993-1232', primary_contact_email: 'kontakt@prov.example.invalid', admin_email: adminEmail, admin_name: 'Provansvarig',
     provision_key: '21000000-0000-4000-8000-000000000022',
-  }))
-  const result = await create(users[0].email)
+  })
+  const create = (adminEmail: string) => createCompanyAction({ ok: false, message: '' }, fields(adminEmail))
+  const result = useCompanyScreens
+    ? await (await import('./helpers/companyScreenFlow')).createFromScreen(fields(users[0].email),
+      data => createCompanyAction({ ok: false, message: '' }, data))
+    : await create(users[0].email)
   expect(result.ok, result.message).toBe(true)
   expect(await create(users[0].email)).toMatchObject({ ok: false, message: expect.stringContaining('redan behandlats') })
   expect(await create('annan@prov.example.invalid')).toMatchObject({ ok: false, message: expect.stringContaining('andra uppgifter') })
@@ -213,7 +221,13 @@ it('tar emot första administratörens inbjudan och väljer det nya bolaget', as
   const token = invites.get(users[0].email)
   expect(token).toBeTruthy()
   stack.signIn(users[0].id)
-  const accepted = await submit(acceptCompanyInvitationAction, { token: token! })
+  const accepted = useCompanyScreens
+    ? await (await import('./helpers/companyScreenFlow')).submitScreen(
+        await page((await import('@/app/auth/company-invite/page')).default({ searchParams: Promise.resolve({ token }) })),
+        '/auth/company-invite',
+        screen => screen.getByRole('button', { name: 'Acceptera inbjudan' }).click(),
+        values => submit(acceptCompanyInvitationAction, values))
+    : await submit(acceptCompanyInvitationAction, { token: token! })
   expect(accepted.error).toBeUndefined()
   expect(accepted.message).toBeTruthy()
 })
@@ -302,7 +316,13 @@ it.each([['operations_agent', users[1]], ['operations_manager', users[2]]] as co
   expect(token).toBeTruthy()
   const { acceptCompanyInvitationAction } = await import('@/app/auth/company-invite/actions')
   stack.signIn(user.id)
-  const accepted = await submit(acceptCompanyInvitationAction, { token: token! })
+  const accepted = useCompanyScreens
+    ? await (await import('./helpers/companyScreenFlow')).submitScreen(
+        await page((await import('@/app/auth/company-invite/page')).default({ searchParams: Promise.resolve({ token }) })),
+        '/auth/company-invite',
+        screen => screen.getByRole('button', { name: 'Acceptera inbjudan' }).click(),
+        values => submit(acceptCompanyInvitationAction, values))
+    : await submit(acceptCompanyInvitationAction, { token: token! })
   expect(accepted.message).toBeTruthy()
 }, 120000)
 
@@ -363,8 +383,29 @@ it('sparar och granskar bolagets egna avtals- och kontaktuppgifter', async () =>
   const saved = await submit(saveCompanyProfileAction, profile)
   expect(saved.success, saved.error).toContain('komplett')
   stack.signIn(APPROVER, company)
-  const seen_profile = (await stack.db().query<{ sha: string }>('select source_company_snapshot_sha256 as sha from public.tenant_legal_profiles where company_id=$1', [company])).rows[0].sha
-  expect(await submit(reviewShownLegalProfileAction, { company_id: company, seen_profile })).toMatchObject({ success: expect.stringContaining('granskad') })
+  if (useCompanyScreens) {
+    const details = (await import('@/app/admin/companies/[id]/page')).default
+    const html = await page(details({ params: Promise.resolve({ id: company }) }))
+    const partner = await stack.db().query<{ missing: boolean }>("select to_regclass('public.billing_partner_customers') is null as missing")
+    if (partner.rows[0].missing) {
+      expect(html).toContain('Koppling till fakturapartner')
+      expect(html).toContain('Kontrollera anslutningen till fakturapartnern och läs in sidan igen.')
+      expect(html).not.toContain('Bolaget verkar redo att ansluta hemsidan.')
+    }
+    const control = html.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes('name="seen_profile"'))
+    expect(control).toBeTruthy()
+    const result = await (await import('./helpers/companyScreenFlow')).submitScreen(control!, '/admin/companies/' + company,
+      screen => screen.getByRole('button', { name: 'Markera juridikprofilen som granskad' }).click(),
+      values => {
+        expect(values.company_id).toBe(company)
+        expect(values.seen_profile).toMatch(/^[a-f0-9]{64}$/)
+        return submit(reviewShownLegalProfileAction, values)
+      })
+    expect(result).toMatchObject({ success: expect.stringContaining('granskad') })
+  } else {
+    const seen_profile = (await stack.db().query<{ sha: string }>('select source_company_snapshot_sha256 as sha from public.tenant_legal_profiles where company_id=$1', [company])).rows[0].sha
+    expect(await submit(reviewShownLegalProfileAction, { company_id: company, seen_profile })).toMatchObject({ success: expect.stringContaining('granskad') })
+  }
   expect((await guide('Bolagets inställningar')).includes('Betala inom 30 dagar.')).toBe(true)
 })
 
@@ -447,9 +488,16 @@ it.each(['PRODAT', 'UTILTS'])('registrerar och låter annan superadmin godkänna
   const html = await page(view({ searchParams: Promise.resolve({}) }))
   const approval = html.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes('Godkänn beviset') && r.includes(messageFamily) && r.includes(company))
   expect(approval).toBeTruthy()
-  expect(await submit(approvePortalStatusAction, {
-    companyId: company, actorRole: 'supplier', messageFamily, evidenceRegisteredAt: field(approval!, 'evidenceRegisteredAt'),
-  })).toMatchObject({ nyaAffarer: 'approved' })
+  const review = { companyId: company, actorRole: 'supplier', messageFamily, evidenceRegisteredAt: field(approval!, 'evidenceRegisteredAt') }
+  const decision = useCompanyScreens
+    ? await (await import('./helpers/companyScreenFlow')).submitScreen(approval!, '/admin/ediel/readiness',
+      screen => screen.getByRole('button', { name: 'Godkänn beviset' }).click(),
+      values => {
+        expect(values).toMatchObject(review)
+        return submit(approvePortalStatusAction, values)
+      })
+    : await submit(approvePortalStatusAction, review)
+  expect(decision).toMatchObject({ nyaAffarer: 'approved' })
 }, 120000)
 
 async function configureWebsite() {
@@ -528,9 +576,18 @@ it('aktiverar bolaget genom bolagslistan', async () => {
   const list = await page((await import('@/app/admin/companies/page')).default({}))
   const shown = list.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(item => item.includes('value="' + company + '"') && item.includes('name="next_status" value="active"'))
   expect(shown).toBeTruthy()
-  const active = await setCompanyOperationalStatusAction({ ok: false, message: '' }, form({
-    company_id: company, expected_version: field(shown!, 'expected_version'), next_status: 'active', reason: 'Lokalt prov av anslutningen',
-  }))
+  const expected = { company_id: company, expected_version: field(shown!, 'expected_version'), next_status: 'active',
+    reason: 'Lokalt prov av anslutningen' }
+  const activate = (values: Record<string, string>) => setCompanyOperationalStatusAction({ ok: false, message: '' }, form(values))
+  const active = useCompanyScreens
+    ? await (await import('./helpers/companyScreenFlow')).submitScreen(shown!, '/admin/companies', async screen => {
+        await screen.locator('input[name=reason]').fill(expected.reason)
+        await screen.getByRole('button').click()
+      }, values => {
+        expect(values).toMatchObject(expected)
+        return activate(values)
+      })
+    : await activate(expected)
   expect(active.ok, active.message).toBe(true)
   expect((await guide('Godkännande för drift')).includes('aktivera bolaget i bolagslistan')).toBe(false)
 })
@@ -666,7 +723,10 @@ it('prövar rutt och godkänner för det nya bolaget i den isolerade provplattfo
   const approve = (await screen()).match(/<button\b[^>]*>Kontrollera och aktivera<\/button>/)?.[0]
   expect(approve).toBeTruthy()
   expect(approve).not.toContain('disabled=""')
-  const live = await submit(approveCompanyProductionAction, choice)
+  const live = useCompanyScreens
+    ? await (await import('./helpers/companyScreenFlow')).approvalFromScreen(await screen(), choice,
+        values => submit(approveCompanyProductionAction, values))
+    : await submit(approveCompanyProductionAction, choice)
   expect(live.status, live.message).toBe('live')
   expect((await screen()).includes('Bolaget är i drift.')).toBe(true)
 }, 120000)
@@ -688,6 +748,35 @@ it('prövar de fasta rutterna med bolagets godkända avsändarprofil', async () 
   // The list contains only missing or blocked routes after the recheck.
   expect(summary.includes('Provnät · PRODAT/Z03 · production Ediel-ID ' + GRID.ediel)).toBe(false)
   expect(summary.includes('production lock locked')).toBe(false)
+  if (useCompanyScreens) {
+    // En nätägare saknar helt väg i provkatalogen. Inga profiler får
+    // tillhöra den aktören. För övriga kontrolleras varje verifierad väg.
+    const owners = await stack.db().query(`select a.actor_id as owner,
+      count(distinct c.route_id)::int as routes, count(distinct m.route_profile_id)::int as linked
+      from platform_actor_roles a
+      left join platform_actor_routes r on r.actor_id=a.actor_id and r.environment='production'
+        and r.status='active' and r.is_verified
+      left join gridex_registry_import.route_market_current c on c.route_id=r.id
+      left join company_market_party_routes m on m.market_party_id=a.actor_id and m.company_id=$1
+      where a.actor_role='grid_owner' and a.is_active
+      group by a.actor_id`, [company])
+    expect(owners.rows).toHaveLength(2)
+    expect(owners.rows).toContainEqual({ owner: OTHER_GRID.actor, routes: 0, linked: 0 })
+    expect(owners.rows).toContainEqual(expect.objectContaining({ owner: GRID.actor, routes: 2 }))
+    const { rows } = await stack.db().query(`select r.message_family as family,
+      count(distinct r.id)::int as expected, count(distinct p.id)::int as prepared
+      from gridex_registry_import.route_market_current c
+      join platform_actor_routes r on r.id=c.route_id
+      join platform_actor_roles a on a.actor_id=r.actor_id and a.actor_role='grid_owner' and a.is_active
+      left join ediel_route_profiles p on p.company_id=$1 and p.environment=r.environment
+        and p.message_family=r.message_family and p.metadata->>'platform_actor_route_id'=r.id::text
+      where r.environment='production' and r.status='active' and r.is_verified
+      group by r.message_family order by r.message_family`, [company])
+    expect(rows).toEqual([
+      { family: 'PRODAT', expected: 1, prepared: 1 },
+      { family: 'UTILTS', expected: 1, prepared: 1 },
+    ])
+  }
   expect(boundary.sent).not.toHaveBeenCalled()
 }, 120000)
 

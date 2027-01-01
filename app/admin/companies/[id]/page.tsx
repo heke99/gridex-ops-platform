@@ -341,16 +341,6 @@ async function getCompanyApiClients(
   }
 }
 
-async function getCompanyBillingPartnerCount(companyId: string): Promise<number> {
-  const { count, error } = await supabaseService
-    .from('billing_partner_customers')
-    .select('id', { count: 'exact', head: true })
-    .eq('company_id', companyId)
-
-  if (error) throw error
-  return count ?? 0
-}
-
 function ActionBanner({ success, error }: { success?: string; error?: string }) {
   if (!success && !error) return null
   const tone = success ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-red-200 bg-red-50 text-red-900'
@@ -1401,7 +1391,7 @@ export default async function CompanyDetailPage({
     senderDisabled ? null : getEffectiveSender(row.id),
     getCompanyApiClients(row.id),
     listWebhookSubscriptions({ companyId: row.id, limit: 50 }),
-    getCompanyBillingPartnerCount(row.id),
+    safeCompanyCount('billing_partner_customers', row.id),
     listCompanyLegalTextVersions(row.id),
     getTenantWebsiteReadiness(row.id),
     getTenantLegalDefaultStatus(row.id),
@@ -1416,6 +1406,10 @@ export default async function CompanyDetailPage({
   const tenantEventMailReadiness = tenantEventMailReadinessResult.ok ? tenantEventMailReadinessResult.data : null
   const tenantContractOfferReadiness = tenantContractOfferReadinessResult.ok ? tenantContractOfferReadinessResult.data : null
   const tenantReadinessLoadErrors: Array<{ label: string; code: string; message: string }> = []
+  if (!billingPartnerCount.ok) {
+    tenantReadinessLoadErrors.push({ label: 'Koppling till fakturapartner', code: billingPartnerCount.errorCode,
+      message: 'Kontrollera anslutningen till fakturapartnern.' })
+  }
   if (!companyApiClientsResult.ok) {
     tenantReadinessLoadErrors.push({ label: 'Anslutna system', code: companyApiClientsResult.code, message: companyApiClientsResult.message })
   }
@@ -1431,7 +1425,7 @@ export default async function CompanyDetailPage({
 
   const status = normalizeCompanyStatus(company.status)
   const copy = getCompanyStatusCopy(status)
-  const tenantReadiness = effectiveSender ? computeTenantReadiness({
+  const tenantReadiness = effectiveSender && billingPartnerCount.ok ? computeTenantReadiness({
     apiClients: companyApiClients,
     webhooks: companyWebhookSubscriptions,
     emailSettings: companyEmailSettings,
@@ -1439,7 +1433,7 @@ export default async function CompanyDetailPage({
     templates: companyEmailTemplates,
     eventRules: companyEmailEventRules,
     effectiveSender,
-    billingPartnerCount,
+    billingPartnerCount: billingPartnerCount.count,
     invoiceProvider: invoiceProviderSelection
       ? { selected: invoiceProviderSelection.invoice_export_target_system, dispatchEnabled: invoiceProviderSelection.invoice_export_enabled }
       : null,
@@ -1659,7 +1653,11 @@ export default async function CompanyDetailPage({
           ) : (
             <p className="mt-4 rounded-2xl border border-emerald-200 bg-white/70 px-4 py-3 text-sm font-semibold text-emerald-900">Bolaget verkar redo att ansluta hemsidan.</p>
           )}
-          </> : <p className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-900">Hemsidan kan inte bedömas ännu. Ställ in en avsändare för utskick och se delkontrollerna ovan.</p>}
+          </> : <p className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-900">
+            {billingPartnerCount.ok
+              ? 'Hemsidan kan inte bedömas ännu. Ställ in en avsändare för utskick och se delkontrollerna ovan.'
+              : 'Hemsidan kan inte bedömas ännu. Kontrollera anslutningen till fakturapartnern och läs in sidan igen.'}
+          </p>}
           <div className="mt-5 flex flex-wrap gap-3">
             <Link href="/admin/platform/api-clients" className="rounded-2xl border border-emerald-200 bg-white px-4 py-2 text-sm font-black text-emerald-800 hover:bg-emerald-100">Anslutna system och automatiska besked</Link>
             <Link href="/admin/website-applications" className="rounded-2xl border border-emerald-200 bg-white px-4 py-2 text-sm font-black text-emerald-800 hover:bg-emerald-100">Website applications</Link>
