@@ -2,7 +2,7 @@
 -- Runs against the ephemeral clean-replay database and rolls back all fixtures.
 -- Covers:
 --   1) fixed-area pricing snapshots with/without price area
---   2) monthly spot coverage, including an interval crossing month end
+--   2) monthly spot coverage; an interval crossing month end leaves the month incomplete (EX-06)
 --   3) queued claim, stale reclaim, retry ceiling terminalization
 --   4) direct INSERT/UPDATE persistence on spot_price_monthly_summaries
 
@@ -55,7 +55,8 @@ begin
     raise exception 'pr164_snapshot_se2_normalization_failed';
   end if;
 
-  -- Full January with one authoritative interval crossing one hour into February.
+  -- January with one interval crossing one hour into February. The minutes add up, but the
+  -- interval's price does not belong to January alone, so the month must not be verified.
   v_start := timestamp '2099-01-01 00:00:00' at time zone 'Europe/Stockholm';
   v_end := timestamp '2099-02-01 00:00:00' at time zone 'Europe/Stockholm';
 
@@ -83,11 +84,13 @@ begin
   select * into v_month
   from private.gridex_recompute_spot_price_month_v1('pr164-cross-boundary','SE1','2099-01');
 
-  if v_month.status <> 'verified'
+  if v_month.status is distinct from 'incomplete'
+     or v_month.verified_at is not null
+     or v_month.quality_issues is distinct from '[{"code":"incomplete_month_coverage"}]'::jsonb
      or v_month.interval_count <> 1
      or v_month.expected_interval_count <> 1
      or v_month.covered_duration_minutes <> v_month.expected_duration_minutes then
-    raise exception 'pr164_cross_boundary_month_not_complete:%',row_to_json(v_month);
+    raise exception 'pr164_cross_boundary_month_not_refused:%',row_to_json(v_month);
   end if;
 
   -- Full February with exact month-end boundary is also complete.

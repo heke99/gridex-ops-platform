@@ -1,4 +1,6 @@
 // app/admin/operations/page.tsx
+import { StaffText } from '@/components/admin/StaffText'
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import type { ReactNode } from 'react'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -22,6 +24,7 @@ import {
  listAllGridOwnerDataRequests,
  listAllMeteringValues,
  listAllPartnerExports,
+ listPartnerExportsForUnderlays,
  listOutboundRequests,
 } from '@/lib/cis/db'
 import {
@@ -178,10 +181,7 @@ function eventTypeLabel(value: string): string {
 function formatDateTime(value: string | null | undefined): string {
  if (!value) return '—'
 
- return new Intl.DateTimeFormat('sv-SE', {
- dateStyle: 'medium',
- timeStyle: 'short',
- }).format(new Date(value))
+ return formatSwedishTime(value, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 function formatRequestScope(scope: GridOwnerDataRequestRow['request_scope']): string {
@@ -319,7 +319,7 @@ async function queueReadyBillingExportsFormAction(formData: FormData): Promise<v
  await bulkQueueReadyBillingExportsAction(formData)
 }
 
-function SwitchEventItem({ event, canArchive, canOpenSwitch }: { event: SupplierSwitchEventListRow; canArchive: boolean; canOpenSwitch: boolean }) {
+function SwitchEventItem({ event, canArchive, canOpenSwitch, technical }: { technical: boolean; event: SupplierSwitchEventListRow; canArchive: boolean; canOpenSwitch: boolean }) {
  return (
  <details className="group rounded-2xl border border-slate-200 p-4 ">
  <summary className="flex cursor-pointer list-none flex-wrap items-start justify-between gap-3">
@@ -336,9 +336,9 @@ function SwitchEventItem({ event, canArchive, canOpenSwitch }: { event: Supplier
  {formatDateTime(event.created_at)}
  </span>
  </div>
- <p className="mt-2 text-sm font-medium text-slate-800 ">
- {event.message ?? 'Händelsen saknar beskrivning.'}
- </p>
+ <div className="mt-2 text-sm font-medium text-slate-800 ">
+ <StaffText value={event.message} empty="Händelsen saknar beskrivning." technical={technical} />
+ </div>
  </div>
 
  <span className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 transition group-open:bg-slate-50 ">
@@ -440,6 +440,7 @@ export default async function AdminOperationsPage() {
  partnerExports,
  meteringPoints,
  edielSummary,
+ failedDataRequests,
  ] = await Promise.all([
  listAllOperationTasks(supabase, { companyId, limit: 200, page: 1 }),
  listAllSupplierSwitchRequests(supabase, { companyId, limit: 200 }),
@@ -461,6 +462,7 @@ export default async function AdminOperationsPage() {
  { companyId }
  ),
  getEdielSummary(supabase, companyId),
+ listAllGridOwnerDataRequests({ status: 'failed', scope: 'all', query: '', companyId, limit: 200 }),
  ])
 
  const scopedEvents = await listSupplierSwitchEventsByRequestIds(
@@ -552,8 +554,9 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  (row) => row.request.status === 'draft'
  )
 
+ const underlayExports = underlays.length > 0 ? await listPartnerExportsForUnderlays(companyId, underlays.map((row) => row.id)) : []
  const exportMap = new Map(
- partnerExports
+ underlayExports
  .filter((row) => row.billing_underlay_id)
  .map((row) => [row.billing_underlay_id as string, row])
  )
@@ -567,9 +570,6 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
 
  const openDataRequests = dataRequests.filter((request) =>
  ['pending', 'sent'].includes(request.status)
- )
- const failedDataRequests = dataRequests.filter(
- (request) => request.status === 'failed'
  )
 
  const priorityDataRequests = dataRequests
@@ -937,7 +937,7 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  Läge
  </th>
  <th className="px-6 py-3 text-left font-medium text-slate-700 ">
- Readiness
+ Beredskap
  </th>
  <th className="px-6 py-3 text-right font-medium text-slate-700 ">
  Åtgärd
@@ -1046,29 +1046,29 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
 
  <div className="rounded-3xl border border-slate-200 bg-white shadow-sm ">
  <SectionHeader
- title="Senaste switchhändelser"
+ title="Senaste händelser i leverantörsbyten"
  subtitle="De fem senaste händelserna visas direkt. Äldre händelser ligger samlade under en utfällbar historik."
  />
 
  <div className="space-y-3 p-6">
  {events.length === 0 ? (
  <div className="rounded-2xl border border-dashed border-slate-200 p-5 text-sm text-slate-700 ">
- Inga switchhändelser hittades.
+ Inga händelser hittades.
  </div>
  ) : (
  <>
  {latestEvents.map((event) => (
- <SwitchEventItem key={event.id} event={event} canArchive={canArchiveEvents} canOpenSwitch={canOpenSwitches} />
+ <SwitchEventItem key={event.id} event={event} canArchive={canArchiveEvents} canOpenSwitch={canOpenSwitches} technical={tenantScope.isPlatformAdmin} />
  ))}
 
  {archivedBehindAccordion.length > 0 ? (
  <details className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 ">
  <summary className="cursor-pointer text-sm font-semibold text-slate-700 ">
- Visa äldre switchhändelser ({archivedBehindAccordion.length})
+ Visa äldre händelser ({archivedBehindAccordion.length})
  </summary>
  <div className="mt-4 space-y-3">
  {archivedBehindAccordion.map((event) => (
- <SwitchEventItem key={event.id} event={event} canArchive={canArchiveEvents} canOpenSwitch={canOpenSwitches} />
+ <SwitchEventItem key={event.id} event={event} canArchive={canArchiveEvents} canOpenSwitch={canOpenSwitches} technical={tenantScope.isPlatformAdmin} />
  ))}
  </div>
  </details>

@@ -145,9 +145,9 @@ export default function MeteringPointForm({
             defaultValue={meteringPoint?.status ?? "draft"}
             className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 "
           >
-            <option value="draft">Draft</option>
+            <option value="draft">Utkast</option>
             <option value="active">Aktiv</option>
-            <option value="pending_validation">Pending validation</option>
+            <option value="pending_validation">Väntar på kontroll</option>
             <option value="inactive">Inaktiv</option>
             <option value="closed">Stängd</option>
           </select>
@@ -184,7 +184,7 @@ export default function MeteringPointForm({
 
         <label className="grid gap-2 md:col-span-2">
           <span className="text-sm font-medium text-slate-700 ">
-            Ediel mätmetod för PRODAT/TGT
+            Mätmetod
           </span>
           <select
             name="ediel_metering_method"
@@ -192,15 +192,13 @@ export default function MeteringPointForm({
             className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 "
           >
             <option value="">Behåll befintligt värde i pågående ärende</option>
-            <option value="Z01">Z01 — Profil/månad/årsmätt</option>
-            <option value="Z02">Z02 — Timvis, äldre kod</option>
-            <option value="Z03">Z03 — Nätägaren avgör mätmetod</option>
-            <option value="Z04">Z04 — Kvartsmätt/15 minuter</option>
+            <option value="Z01">Månad eller år</option>
+            <option value="Z02">Per timme, äldre val</option>
+            <option value="Z03">Nätägaren avgör</option>
+            <option value="Z04">Per kvart</option>
           </select>
           <p className="text-xs leading-5 text-slate-700 ">
-            Detta ändrar Ediel-fält 217 i öppna switch- och kontrollflöden för denna
-            mätpunkt. För TGT 1.2.2 Z03LK kräver portalen normalt Z04. Skapa
-            nytt PRODAT-utkast efter att du sparat.
+            Valet används i öppna byten för den här anläggningen. Gör om anmälan efter att du har sparat.
           </p>
         </label>
 

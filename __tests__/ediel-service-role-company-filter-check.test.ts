@@ -400,10 +400,12 @@ describe('repository', () => {
     expect(commented.map((entry) => `${entry.file}|${entry.table}|${entry.kommenterade}`)).toEqual([
       'lib/ediel/capabilityGates.ts|tenant_ediel_profiles|1',
       'lib/ediel/certificates/proactiveRecipientRefresh.ts|ediel_certificates|1',
+      'lib/ediel/energySharing/sModeEndWatch.ts|ediel_energy_sharing_s_activations|1',
       'lib/ediel/ops/driftAlarms.ts|ediel_inbound_poll_runs|1',
       'lib/ediel/ops/driftAlarms.ts|ediel_mailboxes|1',
       'lib/ediel/ops/driftAlarms.ts|ediel_messages|3',
       'lib/ediel/ops/driftAlarms.ts|inbound_processing_jobs|1',
+      'lib/ediel/outbox/readinessGuard.ts|platform_actor_routes|1',
       'lib/ediel/routeMaterializer.ts|tenant_actor_roles|1',
       'lib/ediel/security/privateCertificateStore.ts|ediel_certificates|1',
       'lib/inbound-mail/unattributedPackagingHold.ts|inbound_email_messages|1',

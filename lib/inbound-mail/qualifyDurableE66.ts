@@ -7,6 +7,7 @@ import { prepareDurableE66TechnicalRejection } from '@/lib/ediel/ack/durableE66T
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
 import { processInboundUtiltsMessage, type DurableE66RequestBasis } from '@/lib/ediel/flows/utiltsDataRequest.part-2'
 import type { E66RequestCorrelationReview } from '@/lib/ediel/flows/utiltsDataRequest.part-1'
+import type { E66BasisUnclear, E66SeriesQuestion, ReadE66SeriesBasis } from '@/lib/ediel/utilts/e66SeriesBasis'
 import type { prepareUtiltsPersistenceRpcArguments } from '@/lib/ediel/utilts/transactionPersistence'
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -47,6 +48,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+function isSeriesBasis(value: unknown): value is Awaited<ReturnType<ReadE66SeriesBasis>>[number] {
+  return isRecord(value) && typeof value.transactionId === 'string' &&
+    (value.sender === null || value.sender === 'foreign' || value.sender === 'unclear') &&
+    (value.supply === null || value.supply === 'outside' || value.supply === 'unclear')
+}
+
+/** The saved refusal no longer agrees with the basis, and a case is open. The file must not fail on every attempt. */
+const REJECTION_BASIS_CHANGED = Symbol('e66_rejection_basis_changed')
+
 export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E66Claimed, contrlOnly = false, mayStart?: () => boolean): Promise<QualificationResult> {
   const until = Date.now() + E66_FILE_TURN_MS
   // The local forward migration supplies these RPCs. Generated types remain
@@ -65,10 +75,12 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
     (name: 'gridex_review_e66_points_v1', args: Omit<NativeCommit,'p_transactions'> & {
       p_missing: string[]; p_read_errors: string[]; p_hold_mixed: boolean
     }): Outcome
+    (name: 'gridex_read_e66_series_basis_v1', args: Omit<NativeCommit,'p_transactions'> & {p_series: E66SeriesQuestion[]}): Outcome
+    (name: 'gridex_hold_e66_basis_review_v1', args: Omit<NativeCommit,'p_transactions'> & {p_cause: E66BasisUnclear | 'e66_rejection_basis_changed'}): Outcome
     (name: 'gridex_note_e66_request_deviation_v1', args: Omit<NativeCommit,'p_transactions'> & {p_reason: string}): Outcome
     (name: 'gridex_hold_e66_request_correlation_v1', args: Omit<NativeCommit,'p_transactions'> & {p_review:E66RequestCorrelationReview}): Outcome
-    (name: 'gridex_commit_e66_registration_rejection_v1' | 'gridex_commit_e66_e50_rejection_v1' | 'gridex_commit_e66_e10_rejection_v1' | 'gridex_commit_e66_unassigned_rejection_v1', args: NativeCommit): Outcome
-    (name: 'gridex_finish_e66_registration_rejection_v1' | 'gridex_finish_e66_e50_rejection_v1' | 'gridex_finish_e66_e10_rejection_v1' | 'gridex_finish_e66_unassigned_rejection_v1' | 'gridex_hold_e66_service_decision_v1', args: Omit<NativeCommit,'p_transactions'>): Outcome
+    (name: 'gridex_commit_e66_registration_rejection_v1' | 'gridex_commit_e66_e50_rejection_v1' | 'gridex_commit_e66_e10_rejection_v1' | 'gridex_commit_e66_unassigned_rejection_v1' | 'gridex_commit_e66_series_rejection_v1', args: NativeCommit): Outcome
+    (name: 'gridex_finish_e66_registration_rejection_v1' | 'gridex_finish_e66_e50_rejection_v1' | 'gridex_finish_e66_e10_rejection_v1' | 'gridex_finish_e66_unassigned_rejection_v1' | 'gridex_finish_e66_series_rejection_v1' | 'gridex_hold_e66_service_decision_v1', args: Omit<NativeCommit,'p_transactions'>): Outcome
     (name: 'gridex_finish_e66_technical_rejection_v1', args: Omit<NativeCommit,'p_transactions'> & {p_ack: string}): Outcome
   }
   const nativeScope = {
@@ -103,7 +115,7 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
   if (!hasContrlTime()) return { state: 'progress', sourceId }
   let technicalAckId: string | null = null
   let rejectedRegistration = false
-  let rejection: 'registration' | 'e50' | 'e10' | 'unassigned' = 'registration'
+  let rejection: 'registration' | 'e50' | 'e10' | 'unassigned' | 'series' = 'registration'
   let peakReview: PeakReview | null = null
   let separateReview: QualificationResult | null = null
   let heldForIssuerReview = false
@@ -147,6 +159,21 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
       throw new Error(`e66_${kind}_receipt_invalid`)
     }
     peakReview = kind
+  }
+  let finishedRejection = false
+  const holdBasisReview = async (cause: E66BasisUnclear | 'e66_rejection_basis_changed') => {
+    const reply = await rpc('gridex_hold_e66_basis_review_v1', { ...claimedSource, p_cause: cause })
+    if (reply.error) throw new Error(`e66_basis_review_failed:${reply.error.message}`)
+    if (reply.data !== 'held' && reply.data !== 'finished') throw new Error('e66_basis_review_receipt_invalid')
+    finishedRejection = reply.data === 'finished'
+    heldForRequestReview = !finishedRejection
+  }
+  // The database refused the decision by name. The hold is only given when an earlier refusal is saved
+  // for the same file, so every other error is reported as before.
+  const holdChangedRejection = async (refused: string) => {
+    if (!/^[a-z][a-z0-9_]{2,99}$/.test(refused)) return
+    const held = await holdBasisReview('e66_rejection_basis_changed').then(() => true, () => false)
+    if (held) throw REJECTION_BASIS_CHANGED
   }
   const applicationResult = await processInboundUtiltsMessage({
     actorUserId: scope.actorUserId,
@@ -260,6 +287,13 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
       heldForRequestReview = result.data
       return heldForRequestReview
     },
+    async readDurableE66SeriesBasis(series) {
+      const reply = await rpc('gridex_read_e66_series_basis_v1', { ...claimedSource, p_series: series })
+      if (reply.error) throw new Error(`e66_series_basis_failed:${reply.error.message}`)
+      if (!Array.isArray(reply.data) || !reply.data.every(isSeriesBasis)) throw new Error('e66_series_basis_invalid')
+      return reply.data
+    },
+    holdDurableE66BasisReview: holdBasisReview,
     async noteDurableE66RequestDeviation(reason) {
       const reply = await rpc('gridex_note_e66_request_deviation_v1', { ...claimedSource, p_reason: reason })
       if (reply.error) throw new Error(`e66_request_deviation_note_failed:${reply.error.message}`)
@@ -283,13 +317,18 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
           command.p_message_code !== 'E66' || command.p_transactions.length !== 1) {
         throw new Error('e66_registration_rejection_command_scope_invalid')
       }
-      const [{ responseType, issueCodes: [issue] }] = command.p_transactions
-      rejection = responseType !== 'utilts_err' ? 'registration' : issue === 'UTILTS_E66_UNKNOWN_METERING_POINT' ? 'e10'
+      const [series] = command.p_transactions
+      const { responseType, issueCodes: [issue] } = series
+      // Only the general path carries the reply errors. The others have fixed codes.
+      rejection = 'rejection' in series ? 'series' : responseType !== 'utilts_err' ? 'registration' : issue === 'UTILTS_E66_UNKNOWN_METERING_POINT' ? 'e10'
         : isUnassignedE66Issue(issue) ? 'unassigned' : 'e50'
       const reply = await rpc(`gridex_commit_e66_${rejection}_rejection_v1`,{
         ...claimedSource,p_transactions:command.p_transactions,
       })
-      if (reply.error) throw new Error(`e66_registration_rejection_persist_failed:${reply.error.message}`)
+      if (reply.error) {
+        await holdChangedRejection(reply.error.message)
+        throw new Error(`e66_registration_rejection_persist_failed:${reply.error.message}`)
+      }
       rejectedRegistration = true
       return reply.data
     },
@@ -308,7 +347,10 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
       const commit = command.matchedRequestBasis
         ? await rpc('gridex_commit_e66_matched_qualification_v1', { ...commitArgs, p_reply: command.matchedRequestBasis })
         : await rpc('gridex_commit_e66_qualification_v1', commitArgs)
-      if (commit.error) throw new Error(`e66_qualification_commit_failed:${commit.error.message}`)
+      if (commit.error) {
+        await holdChangedRejection(commit.error.message)
+        throw new Error(`e66_qualification_commit_failed:${commit.error.message}`)
+      }
       if (!isRecord(commit.data) || commit.data.kind !== 'qualified' ||
           commit.data.transactionId !== command.p_transactions[0].transactionId ||
           typeof commit.data.seriesId !== 'string' || !uuid.test(commit.data.seriesId) ||
@@ -318,9 +360,11 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
       }
     },
   }).catch((cause: unknown) => {
-    if (cause === SAME_MAIL_DEADLINE) return null
+    if (cause === SAME_MAIL_DEADLINE || cause === REJECTION_BASIS_CHANGED) return null
     throw cause
   })
+  if (finishedRejection) return { state: 'registration_rejected', sourceId }
+  if (applicationResult === null && heldForRequestReview) return { state: 'request_review', sourceId }
   if (applicationResult === null) return { state: 'progress', sourceId }
   if (separateReview) return separateReview
   if (peakReview) return { state: peakReview, sourceId }

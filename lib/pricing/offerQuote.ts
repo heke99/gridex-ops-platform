@@ -174,6 +174,32 @@ export function fixedBaseComponentsForQuote(input: {
   ];
 }
 
+/** En mix behåller sina andelar. Bara den fasta delen byts till det valda prisalternativets pris för elområdet. */
+export function mixedBaseComponentsForQuote(
+  input: Parameters<typeof fixedBaseComponentsForQuote>[0],
+): Array<Record<string, unknown>> {
+  const rows = input.catalogBaseComponents.filter(
+    (value): value is Record<string, unknown> =>
+      Boolean(value) && typeof value === "object" && !Array.isArray(value),
+  );
+  const isFixed = (row: Record<string, unknown>) => baseComponentSourceType(row) === "fixed";
+  const fixedRows = rows.filter(isFixed);
+  const template =
+    fixedRows.find((row) => baseComponentPriceArea(row) === input.canonicalPriceArea) ??
+    fixedRows.find((row) => baseComponentPriceArea(row) === null);
+  // Utan en fast del för elområdet finns inget att byta. Då avgör prismotorn, som tidigare.
+  if (!template) return rows;
+  const weight = template.weight_percent ?? template.weightPercent;
+  return rows.flatMap((row) =>
+    !isFixed(row)
+      ? [row]
+      : row === template
+        ? fixedBaseComponentsForQuote({ ...input, catalogBaseComponents: [template] })
+            .map((selected) => ({ ...selected, weight_percent: weight, weightPercent: weight }))
+        : [],
+  );
+}
+
 function quotePricingInterval(contractType: string, snapshot: Record<string, unknown>): "monthly" | "hourly" | "quarterly" | "fixed" | "portfolio" | "mixed" {
   const explicit = textValue(snapshot.interval_resolution)?.toLowerCase();
   if (explicit === "quarterly" || explicit === "quarter_hour") return "quarterly";
@@ -557,11 +583,11 @@ export async function calculateOfferQuote(input: {
       : canonical.basePriceComponents;
   const selectedAreaPrice = commercialSelection?.areaPrice ?? null;
   const exactBaseComponents =
-    offer.contract_type === "fixed" &&
+    (offer.contract_type === "fixed" || offer.contract_type === "mixed") &&
     commercialSelection &&
     selectedAreaPrice &&
     selectedFixedPriceOrePerKwh !== null
-      ? fixedBaseComponentsForQuote({
+      ? (offer.contract_type === "fixed" ? fixedBaseComponentsForQuote : mixedBaseComponentsForQuote)({
           catalogBaseComponents,
           canonicalPriceArea: canonicalPriceArea as PriceArea,
           selectedFixedPriceOrePerKwh,
@@ -646,6 +672,7 @@ export async function calculateOfferQuote(input: {
         pricePlanVersionId: offer.price_plan_version_id,
         fixedSekPerKwh,
         purpose: "quote_preview",
+        unusedSources: (["spot", "portfolio"] as const).filter((source) => !requiredBaseSources.has(source)),
         requiredResolution:
           pricingInterval === "hourly" || pricingInterval === "quarterly"
             ? pricingInterval

@@ -183,7 +183,18 @@ describe('private fullmakt PDF storage', () => {
     const poa = io.db.tables.powers_of_attorney[0], path = `partner-api/${A}/synthetic-file.pdf`
     Object.assign(poa, { source: 'partner_api', document_path: path, metadata: {} })
     io.db.storageFiles.set(`customer-documents/${path}`, generated.pdf)
+    // OPS-122: originalet hämtas en gång. Arkivet läses tillbaka efter uppladdningen och en gång vid nästa läsning.
+    const reads: string[] = [], open = io.db.client.storage.from
+    vi.spyOn(io.db.client.storage, 'from').mockImplementation(bucket => {
+      const files = open(bucket)
+      return { ...files, download: async (file: string) => { reads.push(file); return files.download(file) } }
+    })
+    const archived = await ensurePoaPdfArchive(scope)
+    expect(archived.pdf).toEqual(generated.pdf)
+    expect(reads).toEqual([path, archived.path])
     expect((await ensurePoaPdfArchive(scope)).pdf).toEqual(generated.pdf)
+    expect(reads).toEqual([path, archived.path, archived.path])
+    vi.mocked(io.db.client.storage.from).mockRestore()
     Object.assign(poa, { document_path: `partner-api/${B}/synthetic-file.pdf`, metadata: {} })
     await expect(ensurePoaPdfArchive(scope)).rejects.toThrow('lagringsväg')
     Object.assign(poa, { source: 'website_api', document_path: path, metadata: {} })
@@ -319,6 +330,12 @@ describe('authenticated PDF download', () => {
   })
   it('allows superadmin to retrieve another tenant PDF with no public caching', async () => {
     io.guard.isPlatformAdmin = true
+    // The read never creates the PDF; it says that one is missing.
+    const before = structuredClone(io.db.tables)
+    expect((await get(PB)).status).toBe(409)
+    expect(io.db.tables).toEqual(before)
+    expect(io.db.storageUploads).toHaveLength(0)
+    await ensurePoaPdfArchive({ companyId: B, customerId: 'customer-b', powerOfAttorneyId: PB })
     const response = await get(PB)
     expect(response.status).toBe(200)
     expect(response.headers.get('Cache-Control')).toBe('private, no-store')

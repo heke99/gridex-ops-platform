@@ -6,15 +6,16 @@ import { getCustomerPortalContext } from '@/lib/customer-portal/db'
 import { readPortalFirstInvoicePeriod } from '@/lib/customer-portal/firstInvoicePeriod'
 import { listPortalInvoiceHistory } from '@/lib/customer-portal/invoiceHistory'
 import { PortalCursorError } from '@/lib/customer-portal/keysetPagination'
+import { withInvoiceDisputes } from '@/lib/customer-portal/invoiceDisputes'
 import {
   formatDate,
   formatKwh,
-  formatPeriod,
+  formatInvoicePeriod,
   formatInvoiceMoney,
   portalInvoiceListAmount,
   portalInvoiceStatusLabel,
   isSettledByProduction,
-  invoiceStatusTone,
+  portalInvoiceStatusTone,
   isClosedInvoice,
   isPartlyCreditedInvoice,
   portalInvoiceCreditLine,
@@ -37,7 +38,7 @@ export default async function PortalInvoicesPage({
     }),
     readPortalInvoiceReviewMonths(context.companyId, context.customerIds),
   ])
-  const invoices = page?.invoices ?? []
+  const invoices = await withInvoiceDisputes(context.companyId, page?.invoices ?? [])
   const firstPeriod = page && !page.continued && invoices.length === 0
     ? await readPortalFirstInvoicePeriod(context.companyId, context.customerIds)
     : null
@@ -82,7 +83,7 @@ export default async function PortalInvoicesPage({
                   ) : null}
                 </div>
 
-                <div className="text-sm text-slate-600">{formatPeriod(invoice.period_start, invoice.period_end)}</div>
+                <div className="text-sm text-slate-600">{formatInvoicePeriod(invoice.period_start, invoice.period_end)}</div>
                 <div className="text-sm text-slate-600">
                   {isClosedInvoice(invoice) || isSettledByProduction(invoice) ? null : <>{portalInvoiceDueDateLabel(invoice.source_system)} {formatDate(invoice.due_date)}</>}
                 </div>
@@ -93,7 +94,7 @@ export default async function PortalInvoicesPage({
                   ) : null}
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className={`rounded-full border px-2.5 py-1 text-xs font-medium ${invoiceStatusTone(invoice.status)}`}>
+                  <span className={`rounded-full border px-2.5 py-1 text-xs font-medium ${portalInvoiceStatusTone(invoice)}`}>
                     {portalInvoiceStatusLabel(invoice)}
                   </span>
                   <span className="text-xs text-slate-500">{formatKwh(invoice.total_kwh)}</span>

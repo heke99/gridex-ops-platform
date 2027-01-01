@@ -11,7 +11,7 @@ const businessMessages: Record<EdielProcessNextAction['cause'], string> = {
 
 export default function InfoRequestProcessDetails({ decision, showTechnicalDetails = false }: { decision: EdielProcessNextAction; showTechnicalDetails?: boolean }) {
   if (!showTechnicalDetails) return <div className="mt-3 rounded-xl bg-slate-50 p-3 text-xs text-slate-700" aria-label="Nästa steg"><p className="font-semibold">Nästa steg</p><p className="mt-1">{businessMessages[decision.cause]}</p><p className="mt-1">{decision.responsibility === 'counterparty' ? 'Inväntar motpartens svar.' : 'Ärendet behöver granskas av ert bolag.'}</p>{decision.timeBasis.businessDueAt ? <p className="mt-1">Följ upp senast {new Date(decision.timeBasis.businessDueAt).toLocaleString('sv-SE', { timeZone: 'Europe/Stockholm' })}</p> : null}</div>
-  const waitingLabels: Record<string,string> = { Z02_or_negative_APERAK:'Z02 eller negativ APERAK',CONTRL:'Teknisk CONTRL',APERAK:'APERAK' }
+  const waitingLabels: Record<string,string> = { Z02_or_negative_APERAK:'Nätägarens svar',CONTRL:'Mottagningskvitto',APERAK:'Nätägarens godkännande' }
   const blockerLabels:Record<string,string>={source_owned_process_context_required:'Källbeslut eller tidsgrund måste kontrolleras',business_response_rejected:'Kvalificerat negativt affärssvar',technical_response_rejected:'Teknisk avvisning',business_sender_watch_overdue:'Den egna affärsbevakningen har löpt ut',technical_sender_watch_overdue:'Den egna tekniska bevakningen har löpt ut'}
   return <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs" aria-label="Nästa processåtgärd">
     <p className="font-semibold">Nästa åtgärd</p><p className="mt-1">{decision.summary}</p>
@@ -23,5 +23,6 @@ export default function InfoRequestProcessDetails({ decision, showTechnicalDetai
       <div><dt className="font-semibold">Teknisk bevakning till</dt><dd>{decision.timeBasis.technicalDueAt??'Ingen aktiv teknisk tidsgräns'}</dd></div>
       <div><dt className="font-semibold">Tillåtna åtgärder</dt><dd>{decision.allowedActions.map(action=>action==='read_source'?'Läsa källbeslut':'Granska manuellt').join(', ')||'Läsbehörighet krävs'}. Ingen automatisk omsändning.</dd></div>
     </dl>
+    <details className="mt-2"><summary className="cursor-pointer font-semibold">Teknisk detalj</summary><p className="mt-1 break-words">{decision.waitingFor.join(', ')||'–'}</p></details>
   </div>
 }

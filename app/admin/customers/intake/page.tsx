@@ -1,6 +1,7 @@
 import Link from "next/link";
 import AdminHeader from "@/components/admin/AdminHeader";
 import CustomerBulkImportPanel from "@/components/admin/customers/CustomerBulkImportPanel";
+import { dynamicPriceContractType } from "@/lib/customer-legal/obligations";
 import CustomerIntakeForm from "@/components/admin/customers/CustomerIntakeForm";
 import CustomerIntakeWorkspace from "@/components/admin/customers/CustomerIntakeWorkspace";
 import CustomerActionsMenu from "@/components/admin/customers/CustomerActionsMenu";
@@ -124,6 +125,7 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
     name: offer.name,
     campaign_name: offer.campaign_name,
     contract_type: offer.contract_type,
+    consent_contract_type: dynamicPriceContractType(offer.contract_type, offer.version_snapshot, offer.commercial_snapshot),
     fixed_price_ore_per_kwh: offer.fixed_price_ore_per_kwh,
     areaPrices: intakeAreaPrices(offer),
     spot_markup_ore_per_kwh: offer.spot_markup_ore_per_kwh,
@@ -174,7 +176,7 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
           {companyScope.isPlatformAdmin && goLiveSummary ? <dl className="mt-3 grid gap-3 text-xs sm:grid-cols-4">
             <div><dt>Ediel-ID</dt><dd className="mt-1 font-semibold">{goLiveSummary.edielId ?? "–"}</dd></div>
             <div><dt>Mottagare</dt><dd className="mt-1 font-semibold">{goLiveSummary.routeResolutionMode === "automatic" ? "Automatiskt" : "Granska"}</dd></div>
-            <div><dt>PRODAT produktion</dt><dd className="mt-1 font-semibold">{goLiveSummary.hasProdatRoute ? "Klar" : "Inte aktiverad"}</dd></div>
+            <div><dt>Meddelanden i drift</dt><dd className="mt-1 font-semibold">{goLiveSummary.hasProdatRoute ? "Klar" : "Inte aktiverad"}</dd></div>
             <div><dt>Juridik</dt><dd className="mt-1 font-semibold">{goLiveSummary.legal.terms && goLiveSummary.legal.privacy_policy && goLiveSummary.legal.withdrawal && goLiveSummary.legal.power_of_attorney ? "Klar" : "Inte aktiverad"}</dd></div>
           </dl> : null}
         </details>

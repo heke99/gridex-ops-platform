@@ -29,7 +29,7 @@ const pages = {} as Record<Mode, (props: { searchParams: Promise<Record<string, 
 
 // Alla mått som får lämna systemet. Ett nytt mått måste läggas till här medvetet.
 const FIXED_KEYS = [
-  'Nya kunder vid första leveransstart', 'Avslut', 'Aktiva kunder vid periodstart', 'Aktiva kunder vid periodslut',
+  'Nya och återkommande kunder', 'Avslut', 'Aktiva kunder vid periodstart', 'Aktiva kunder vid periodslut',
   'Nettoförändring av aktiva kunder', 'Kundbortfall (%)', 'Nya kunder vid första signering', 'Unika mätpunkter med mätvärden',
   'Registrerade nätbegäranden för mätvärden och fakturaunderlag', 'Aktuella E66-mätserier med start i perioden',
   'Mätvärden för perioden (aktuella versioner)', 'Preliminära eller beräknade mätvärden', 'Reviderade mätvärden',
@@ -51,6 +51,9 @@ insert into public.companies(id, name, status, lifecycle_status, is_active, whit
   ('${own}', 'Eget Elbolag', 'active', 'active', true, null), ('${childB}', 'Underbolag Björk', 'active', 'active', true, '${partnerPlatform}'),
   ('${childC}', 'Underbolag Cypress', 'active', 'active', true, '${partnerPlatform}'), ('${foreign}', 'Främmande Bolag', 'active', 'active', true, '${otherPlatform}'),
   ('${partnerHome}', 'Partnerns Kontor', 'active', 'active', true, null);
+-- Triggrarna är avstängda här. I drift skriver databasen perioden när bolaget kopplas till plattformen.
+insert into public.white_label_company_periods(company_id, white_label_platform_id, valid_from, company_name, company_status)
+  select id, white_label_platform_id, '2026-01-01', name, status from public.companies where white_label_platform_id is not null;
 insert into auth.users(id, email_confirmed_at) select u::uuid, now() from unnest(array['${admin}','${partner}','${superAdmin}','${technician}']) u;
 insert into public.user_profiles(id, user_status) select u::uuid, 'active' from unnest(array['${admin}','${partner}','${superAdmin}','${technician}']) u;
 insert into public.company_memberships(company_id, user_id, membership_role, status, is_active, accepted_at) values
@@ -171,7 +174,7 @@ describe('NK09 och G22: statistikexport från behörighet till fil', () => {
     expect(companies(rows)).toEqual(['Eget Elbolag'])
     expect(periods).toEqual(['2026-03-01|2026-03-31|2026-02-01|2026-02-28'])
     expect([value(rows, 'Eget Elbolag', 'Signerade avtal'), value(rows, 'Eget Elbolag', MANDATE.signed), value(rows, 'Eget Elbolag', 'Ediel skickade'),
-      value(rows, 'Eget Elbolag', 'Nya kunder vid första leveransstart'), value(rows, 'Eget Elbolag', 'Svarstid till godkänd kvittens (min)')]).toEqual([1, 1, 1, 1, 30])
+      value(rows, 'Eget Elbolag', 'Nya och återkommande kunder'), value(rows, 'Eget Elbolag', 'Svarstid till godkänd kvittens (min)')]).toEqual([1, 1, 1, 1, 30])
     allowedMetrics(rows, MANDATE.signed)
     // Ingen måttfråga läser något annat bolags rader.
     const reads = stack.calls.filter(call => ['customer_contracts', 'powers_of_attorney', 'ediel_messages', 'customers', 'customer_supply_periods'].includes(call.path))

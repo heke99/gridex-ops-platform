@@ -7,9 +7,10 @@
 // signature, archive, Z03 origination and provider-owner ports produce evidence.
 // Only external SMTP is injected by the caller; no private ready/accepted row
 // is seeded. Synthetic contract/POA acceptance is not an external issuer proof.
+import {registerNativeRequestedMethod} from './nativeRequestedMethod'
 import {execFileSync} from 'node:child_process'
 import {createHmac,createHash,randomInt,randomUUID} from 'node:crypto'
-import {expect} from 'vitest'
+import {expect,vi} from 'vitest'
 import {supabaseService} from '@/lib/supabase/service'
 import {signInvoiceTestContractCanonically} from '@/lib/ediel/testing/invoiceTestContractLifecycle'
 import {isDynamicPriceContract} from '@/lib/customer-legal/obligations'
@@ -64,6 +65,14 @@ export function futureNativeSupplyDate(days=14){
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
  const date=new Date(`${today}T00:00:00Z`);date.setUTCDate(date.getUTCDate()+days);return date.toISOString().slice(0,10)
 }
+/** Ett historiskt byte anmäldes i tid, inte i dag. Underlag med passerad startdag köar därför sin
+ * anmälan med klockan i god tid före starten. Produktens regel om startdagen gäller som vanligt. */
+export async function atNativeNotificationTime<T>(startDate:string,queue:()=>Promise<T>):Promise<T>{
+ // Före 2026-04-01 finns ingen PRODAT-anvisning att skriva efter. En sådan anmälan skrivs med dagens klocka.
+ if(startDate>=futureNativeSupplyDate()||startDate<'2026-04-21')return queue()
+ vi.useFakeTimers({toFake:['Date'],now:new Date(Date.parse(`${startDate}T12:00:00Z`)-20*86400000)})
+ try{return await queue()}finally{vi.useRealTimers()}
+}
 export type NormalSwitchStageNativeFixture={companyId:string;actorUserId:string;customerId:string;siteId:string;pointId:string;contractId:string;switchId:string;external:string;sender:string;receiver:string;gridId:string;routeId:string;routeProfileId:string;marketActorId:string;customerIdentity:{id:string;qualifier:'SE2';agency:'260'};requestedStartDate:string;brpEdielId:string;gridAreaCode:string;documentSha256:string;authorizationDocumentId:string;powerOfAttorneyId:string}
 export type NormalSwitchNativeRequestInput=Omit<NormalSwitchStageNativeFixture,'switchId'>&{invoiceeSnapshot:Record<string,unknown>}
 /** Optional, backward compatible: `contractType` is the signed customer contract's type (default: the column default
@@ -82,7 +91,9 @@ export async function seedNormalSwitchNativeFixture(input:NormalSwitchFixtureInp
  const customerName=input.customerName??'Synthetic Own Customer'
  if(input.initialSubtype!==undefined&&!['L','H'].includes(input.initialSubtype))throw Error('native_switch_initial_subtype_unsupported')
  const companyId=randomUUID(),actorUserId=randomUUID(),customerId=randomUUID(),siteId=randomUUID(),pointId=randomUUID(),contractId=randomUUID(),gridId=randomUUID(),switchId=randomUUID(),routeId=randomUUID(),routeProfileId=randomUUID(),marketActor=input.gridOwner?.marketActorId??randomUUID()
- const external=input.external??fixtureGsrn(),requestedStartDate=input.requestedStartDate??'2026-10-01'
+ const external=input.external??fixtureGsrn(),requestedStartDate=input.requestedStartDate??futureNativeSupplyDate()
+ // Bolaget är registrerat före ett historiskt bytes anmälan (atNativeNotificationTime).
+ const registeredSince=`LEAST(clock_timestamp()-interval '1 day',${literal(requestedStartDate)}::timestamptz-interval '30 days')`
  const customerIdentity='198112189876',brpEdielId='99876',marker={test_center:{kind:'invoice_test_customer'}}
  sql(`INSERT INTO public.companies(id,name,status) VALUES(${literal(companyId)},'Synthetic normal switch native','active');
  INSERT INTO auth.users(instance_id,confirmation_token,recovery_token,email_change_token_new,email_change,id,aud,role,email,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at,is_sso_user,is_anonymous) VALUES('00000000-0000-0000-0000-000000000000','','','','',${literal(actorUserId)},'authenticated','authenticated',${literal(`${actorUserId}@example.invalid`)},now(),'{}','{}',now(),now(),false,false);
@@ -98,11 +109,11 @@ export async function seedNormalSwitchNativeFixture(input:NormalSwitchFixtureInp
  INSERT INTO public.admin_users(user_id,role,is_active) VALUES(${literal(actorUserId)},'platform_admin',true);
  UPDATE public.company_capabilities SET enabled=true,readiness_status='ready' WHERE company_id=${literal(companyId)} AND capability_code='ediel_test';`)
  const sender=sql<string>(`BEGIN; SELECT pg_advisory_xact_lock(hashtextextended('native_outbound_legal_actor_identifier',0));
- WITH available AS (SELECT candidate::text value FROM generate_series(40000,49999) candidate WHERE NOT EXISTS(SELECT FROM public.tenant_actor_identifiers WHERE identifier_type='EdielId' AND identifier_value=candidate::text) AND NOT EXISTS(SELECT FROM public.platform_actor_identifiers WHERE identifier_type='EdielId' AND identifier_value=candidate::text) ORDER BY candidate LIMIT 1), allocated AS (INSERT INTO public.tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from) SELECT ${literal(companyId)},'test',${literal(actorUserId)},'EdielId',value,clock_timestamp()-interval '1 day' FROM available RETURNING identifier_value) SELECT to_jsonb(identifier_value) FROM allocated;COMMIT;`)
+ WITH available AS (SELECT candidate::text value FROM generate_series(40000,49999) candidate WHERE NOT EXISTS(SELECT FROM public.tenant_actor_identifiers WHERE identifier_type='EdielId' AND identifier_value=candidate::text) AND NOT EXISTS(SELECT FROM public.platform_actor_identifiers WHERE identifier_type='EdielId' AND identifier_value=candidate::text) ORDER BY candidate LIMIT 1), allocated AS (INSERT INTO public.tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from) SELECT ${literal(companyId)},'test',${literal(actorUserId)},'EdielId',value,${registeredSince} FROM available RETURNING identifier_value) SELECT to_jsonb(identifier_value) FROM allocated;COMMIT;`)
  const receiver=input.gridOwner?input.gridOwner.receiver:sql<string>(`BEGIN;SELECT pg_advisory_xact_lock(hashtextextended('native_outbound_dispatch_actor_identifier',0));WITH actor AS (INSERT INTO public.platform_market_actors(id,name,status,match_status,visible_to_tenants) VALUES(${literal(marketActor)},${literal(`Synthetic normal grid ${marketActor}`)},'active','verified',true) RETURNING id),available AS (SELECT candidate::text value FROM generate_series(60000,89999) candidate WHERE NOT EXISTS(SELECT FROM public.platform_actor_identifiers WHERE identifier_type='EdielId' AND identifier_value=candidate::text) ORDER BY candidate LIMIT 1),allocated AS (INSERT INTO public.platform_actor_identifiers(actor_id,identifier_type,identifier_value,is_verified) SELECT actor.id,'EdielId',available.value,true FROM actor CROSS JOIN available RETURNING identifier_value) SELECT to_jsonb(identifier_value) FROM allocated;COMMIT;`)
  const supplierEdielId=sender
- sql(`INSERT INTO public.tenant_ediel_profiles(company_id,environment,market,is_enabled,valid_from) VALUES(${literal(companyId)},'test','electricity',true,clock_timestamp()-interval '1 day');
- INSERT INTO public.tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from) VALUES(${literal(companyId)},'test',${literal(actorUserId)},'electricity_supplier',clock_timestamp()-interval '1 day');
+ sql(`INSERT INTO public.tenant_ediel_profiles(company_id,environment,market,is_enabled,valid_from) VALUES(${literal(companyId)},'test','electricity',true,${registeredSince});
+ INSERT INTO public.tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from) VALUES(${literal(companyId)},'test',${literal(actorUserId)},'electricity_supplier',${registeredSince});
  INSERT INTO public.ediel_actor_settings(company_id,environment,actor_name,actor_ediel_id,ediel_id) VALUES(${literal(companyId)},'test','Synthetic normal supplier',${literal(sender)},${literal(sender)});
  INSERT INTO public.ediel_brp_settings(company_id,environment,brp_ediel_id,brp_name) VALUES(${literal(companyId)},'test',${literal(brpEdielId)},'Synthetic native BRP');
  INSERT INTO public.grid_owners(id,company_id,name,ediel_id,environment,is_active,lifecycle_status,owner_code) VALUES(${literal(gridId)},${literal(companyId)},'Synthetic normal grid',${literal(receiver)},'test',true,'active','TES');
@@ -226,7 +237,7 @@ export async function seedAdditionalSiteNormalSwitchNativeFixture(base:{companyI
  const company=companyContexts.get(base.companyId)
  if(!company||company.customerId!==base.customerId)throw Error('native_additional_site_requires_seeded_company')
  return seedNormalSwitchSite(company,{...input,siteId:randomUUID(),pointId:randomUUID(),contractId:randomUUID(),switchId:randomUUID(),external:input.external??fixtureGsrn(),
-  requestedStartDate:input.requestedStartDate??'2026-10-01',resolvedContractType:input.contractType??'variable_monthly'},false) as Promise<NormalSwitchStageNativeFixture&{caseReference:string;originalZ03:EdielMessageRow}>
+  requestedStartDate:input.requestedStartDate??futureNativeSupplyDate(),resolvedContractType:input.contractType??'variable_monthly'},false) as Promise<NormalSwitchStageNativeFixture&{caseReference:string;originalZ03:EdielMessageRow}>
 }
 async function seedNormalSwitchSite(company:NormalSwitchCompanyContext,input:NormalSwitchSiteInput,first:boolean){
  const {companyId,actorUserId,customerId,customerNumber,customerName,customerIdentity,marker,offerId,publicationVersionId,organizationNumber,sender,receiver,gridId,routeId,routeProfileId,marketActor,brpEdielId,componentAmount}=company
@@ -312,8 +323,8 @@ async function seedNormalSwitchSite(company:NormalSwitchCompanyContext,input:Nor
   SELECT ${literal(registryGroundId)},${literal(companyId)},'test',${literal(marketActor)},${literal(brpActor)},${literal(receiver)},${literal(brpEdielId)},p.grid_area_code,'SYNTHETIC-1',${literal('SYNTHETIC native BRP registry '+registryGroundId)},${literal(createHash('sha256').update(brpRegistrySource).digest('hex'))},gridex_brp_changes.registry_snapshot_v1(${literal(marketActor)},${literal(brpActor)}),${literal(actorUserId)},clock_timestamp(),'2026-01-01T00:00:00Z'
   FROM public.metering_points p WHERE p.id=${literal(pointId)}`)
  const {createBilateralSourceOperator}=await import('./ediel-bilateral-customer-native-fixture')
- const brpUploader=await createBilateralSourceOperator(companyId,['communication.read','communication.write','customers.read','customers.write','contracts.read','contracts.write'])
- const brpReviewer=await createBilateralSourceOperator(companyId,['communication.read','communication.write','customers.read','customers.write','contracts.read','contracts.write','ediel.source.review'])
+ const brpUploader=await createBilateralSourceOperator(companyId,['metering.read','metering.write','communication.read','communication.write','customers.read','customers.write','contracts.read','contracts.write'])
+ const brpReviewer=await createBilateralSourceOperator(companyId,['metering.read','metering.write','communication.read','communication.write','customers.read','customers.write','contracts.read','contracts.write','ediel.source.review'])
   company.brp={actor:brpActor,registryGroundId,key:'',representation:'',secret:Buffer.alloc(0),legal:'',representationLegal:'',uploader:brpUploader,reviewer:brpReviewer}
  }
  const {registryGroundId,uploader:brpUploader,reviewer:brpReviewer}=company.brp!
@@ -350,23 +361,23 @@ async function seedNormalSwitchSite(company:NormalSwitchCompanyContext,input:Nor
  // The new agreement's requested metering method is its own signed source.
  // Bind a declared SYNTHETIC method declaration to the same contract bytes and
  // the point/grid/legal header actually seeded above (hourly Z04).
- const methodSource=Buffer.from('SYNTHETIC signed new-agreement requested method '+contractId)
- sql(`INSERT INTO gridex_metering_method_changes.contract_request_declarations(company_id,environment,contract_id,contract_revision,protected_contract_hash,customer_id,site_id,metering_point_id,legal_actor_id,legal_sender_id,legal_receiver_id,point_id,identity_agency,grid_area_code,requested_method,agreement_original,agreement_sha256,source_reference,source_version,source_original,source_sha256,approved_by,approved_at)
-  SELECT c.company_id,'test',c.id,c.signed_version,gridex_received_sources.production_contract_hash_v1(c),c.customer_id,coalesce(c.customer_site_id,c.site_id),c.metering_point_id,
-  (gridex_ai_processing.header_company_basis_v1(c.company_id,'test',${literal(sender)},p.grid_owner_ediel_id)->>'legalActorId')::uuid,${literal(sender)},p.grid_owner_ediel_id,
-  coalesce(nullif(p.ediel_metering_point_id,''),nullif(p.meter_point_id,'')),'9',p.grid_area_code,'Z04',decode(${literal(pdfBuffer.toString('hex'))},'hex'),${literal(documentSha256)},
-  ${literal('SYNTHETIC-native-method-'+contractId)},'1',decode(${literal(methodSource.toString('hex'))},'hex'),${literal(createHash('sha256').update(methodSource).digest('hex'))},${literal(actorUserId)},clock_timestamp()
-  FROM public.customer_contracts c JOIN public.metering_points p ON p.id=c.metering_point_id WHERE c.id=${literal(contractId)} AND c.company_id=${literal(companyId)}`)
+ await registerNativeRequestedMethod(companyId,contractId,pdfBuffer,brpUploader,brpReviewer,sql,literal)
  // Explicit test-only manual authorization is created by its existing public
  // admin writer and exact chain helper. It is a declared synthetic legal fact,
  // never a private owner receipt or claim of real customer authentication.
  const poaReference=`POA${switchId.replace(/-/g,'').slice(0,12).toUpperCase()}`
  const poa=await savePowerOfAttorney(supabaseService,{customer_id:customerId,site_id:siteId,companyId,reference:poaReference,scope:'supplier_switch',status:'draft',signed_at:null,valid_from:'2026-01-01',valid_to:'2099-01-01',method:'manual_pdf',signer_name:customerName,signer_identity_number:customerIdentity,accepted_at:null,accepted_source:'synthetic_native_fixture',signedScopes:['supplier_switch','grid_owner_data','metering_data'],scopeSummary:{scopes:['supplier_switch','grid_owner_data','metering_data']}})
  const poaLink=await supabaseService.from('powers_of_attorney').update({contract_id:contractId,customer_contract_id:contractId}).eq('id',poa.id).eq('company_id',companyId);expect(poaLink.error).toBeNull()
- await savePowerOfAttorney(supabaseService,{id:poa.id,customer_id:customerId,site_id:siteId,companyId,reference:poaReference,scope:'supplier_switch',status:'signed',signed_at:new Date().toISOString(),valid_from:'2026-01-01',valid_to:'2099-01-01',method:'manual_pdf',signer_name:customerName,signer_identity_number:customerIdentity,accepted_at:new Date().toISOString(),accepted_source:'synthetic_native_fixture',signedScopes:['supplier_switch','grid_owner_data','metering_data'],scopeSummary:{scopes:['supplier_switch','grid_owner_data','metering_data']}})
+ const signedPoa=await savePowerOfAttorney(supabaseService,{id:poa.id,customer_id:customerId,site_id:siteId,companyId,reference:poaReference,scope:'supplier_switch',status:'signed',signed_at:new Date().toISOString(),valid_from:'2026-01-01',valid_to:'2099-01-01',method:'manual_pdf',signer_name:customerName,signer_identity_number:customerIdentity,accepted_at:new Date().toISOString(),accepted_source:'synthetic_native_fixture',signedScopes:['supplier_switch','grid_owner_data','metering_data'],scopeSummary:{scopes:['supplier_switch','grid_owner_data','metering_data']}})
+ // The authorization must fit the exact signed mandate. Null bounds would make it unlimited.
+ expect(signedPoa).toMatchObject({id:poa.id,company_id:companyId,customer_id:customerId,status:'signed',valid_from:'2026-01-01',valid_to:'2099-01-01'})
  const poaScopes=['supplier_switch','grid_owner_data','metering_data']
- const authorization=await ensureAuthorizationDocumentFromPowerOfAttorney({companyId,customerId,powerOfAttorneyId:poa.id,siteId,meteringPointId:pointId,contractId,coverage:powerOfAttorneyCoverageFromScopes(poaScopes),signedScopes:poaScopes})
+ const authorization=await ensureAuthorizationDocumentFromPowerOfAttorney({companyId,customerId,powerOfAttorneyId:poa.id,siteId,meteringPointId:pointId,contractId,validFrom:signedPoa.valid_from,validTo:signedPoa.valid_to,coverage:powerOfAttorneyCoverageFromScopes(poaScopes),signedScopes:poaScopes})
  const authorizationDocumentId=authorization.authorizationDocumentId;expect(authorizationDocumentId).toBeTruthy()
+ const scope=await supabaseService.from('authorization_scopes').select('status,valid_from,valid_to')
+  .eq('company_id',companyId).eq('customer_id',customerId).eq('authorization_document_id',authorizationDocumentId!).single()
+ expect(scope.error).toBeNull()
+ expect(scope.data).toEqual({status:'active',valid_from:signedPoa.valid_from,valid_to:signedPoa.valid_to})
  expect(sql(`SELECT to_jsonb(switch_ready) FROM public.customer_contract_lifecycle_readiness_v WHERE customer_contract_id=${literal(contractId)}`)).toBe(true)
  // P26.A: the invoicee is an independent caller selection, never inferred.
  // The synthetic selection names the end user at the same address.
@@ -391,7 +402,7 @@ async function seedNormalSwitchSite(company:NormalSwitchCompanyContext,input:Nor
  for(const permission of ['communication.read','communication.write','communication.send','metering.read','metering.write'])expect(sql(`SELECT to_jsonb(public.gridex_actor_has_company_permission(${literal(actorUserId)},${literal(companyId)},${literal(permission)}))`)).toBe(true)
  const stage:NormalSwitchStageNativeFixture={companyId,actorUserId,customerId,siteId,pointId,contractId,switchId:createdSwitchId,external,sender,receiver,gridId,routeId,routeProfileId,marketActorId:marketActor,customerIdentity:{id:customerIdentity,qualifier:'SE2',agency:'260'},requestedStartDate,brpEdielId,gridAreaCode:'TES',documentSha256,authorizationDocumentId:authorizationDocumentId!,powerOfAttorneyId:poa.id}
  if(input.deferOriginal){if(!first)throw Error('native_additional_site_defer_unsupported');expect(sql(`SELECT jsonb_build_object('messages',(SELECT count(*) FROM public.ediel_messages WHERE company_id=${literal(companyId)}),'originals',(SELECT count(*) FROM gridex_received_sources.switch_originals WHERE company_id=${literal(companyId)}),'periods',(SELECT count(*) FROM public.customer_supply_periods WHERE company_id=${literal(companyId)}))`)).toEqual({messages:0,originals:0,periods:0});return stage}
- const queued=await prepareAndQueueEdielZ03({actorUserId,switchRequestId:createdSwitchId,communicationRouteId:routeId,environment:'test'})
+ const queued=await atNativeNotificationTime(requestedStartDate,()=>prepareAndQueueEdielZ03({actorUserId,switchRequestId:createdSwitchId,communicationRouteId:routeId,environment:'test'}))
  expect(sql(`SELECT to_jsonb(count(*)) FROM gridex_received_sources.switch_originals WHERE message_id=${literal(queued.id)}`)).toBe(1)
  if(input.provider){input.provider('recipient@example.invalid');await sendEdielMessageViaSmtp(queued,{actorUserId,smtpMimeMode:'nodemailer-attachment'})}
  const originalZ03=await getEdielMessageById(queued.id);expect(originalZ03).not.toBeNull()

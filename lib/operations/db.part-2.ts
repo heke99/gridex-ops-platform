@@ -1,4 +1,5 @@
 // Extracted from db.ts; keep public imports on the facade module.
+import { formatStatusLabel } from "@/lib/ui/format";
 import { protectedCustomerIds } from '@/lib/customers/protectedIdentity'
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { CustomerSiteRow, MeteringPointRow } from "@/lib/masterdata/types"
@@ -514,6 +515,8 @@ export async function createSupplierSwitchRequest(
     meteringPoint: MeteringPointRow;
     requestType: SupplierSwitchRequestType;
     requestedStartDate: string | null;
+    /** Handläggarens egna val. Används som det är eller nekas. */
+    chosenStartDate?: string | null;
     authorizationDocumentId?: string | null;
     automationOrigin?: string | null;
     automationKey?: string | null;
@@ -669,6 +672,7 @@ export async function createSupplierSwitchRequest(
   const plan = planSwitchStart({
     requestType: params.requestType,
     requestedStartDate: params.requestedStartDate,
+    chosenStartDate: params.chosenStartDate,
     noticePeriod: confirmedEarliestStart ? null : switchSite.current_supplier_notice_period ?? null,
     contractEndDate: switchSite.current_supplier_contract_end_date ?? null,
     earliestSupplierStartDate: supplierStartFloor,
@@ -686,19 +690,29 @@ export async function createSupplierSwitchRequest(
     params.site.company_id ??
     params.meteringPoint.company_id ??
     null;
-  let authorizationDocumentId = params.authorizationDocumentId ?? null;
-  if (!authorizationDocumentId && params.readiness.latestPowerOfAttorneyId && resolvedCompanyId) {
+  // The site's newest fullmakt can belong to another agreement. It must never be
+  // stored on this switch, not even when it is the only one there is.
+  const authorizedContracts = params.readiness.powerOfAttorneyContractIds;
+  const wrongAuthorization = Boolean(params.readiness.latestPowerOfAttorneyId && scope.contractId && authorizedContracts
+    && (!authorizedContracts.length || authorizedContracts.some((id) => id !== scope.contractId)));
+  const powerOfAttorneyId = wrongAuthorization ? null : params.readiness.latestPowerOfAttorneyId;
+  let authorizationDocumentId = wrongAuthorization ? null : params.authorizationDocumentId ?? null;
+  if (!authorizationDocumentId && powerOfAttorneyId && resolvedCompanyId) {
     authorizationDocumentId = await resolveAuthorizationDocumentIdForPowerOfAttorney({
       companyId: resolvedCompanyId,
-      powerOfAttorneyId: params.readiness.latestPowerOfAttorneyId,
+      powerOfAttorneyId,
     }).catch(() => null);
   }
 
   const businessBlockers = [...(params.businessBlockers ?? [])];
+  if (wrongAuthorization) businessBlockers.unshift({
+    code: "power_of_attorney_missing",
+    message: "Fullmakten gäller inte det här avtalet och den här anläggningen. Hämta en fullmakt för rätt avtal.",
+  });
   if (plan.review) businessBlockers.push(plan.review);
   const primaryBusinessBlocker = businessBlockers[0] ?? null;
   const initialStatus: SupplierSwitchRequestStatus =
-    plan.review ? "manual_followup_required" : params.initialStatus ?? (primaryBusinessBlocker ? "manual_followup_required" : "queued");
+    plan.review || wrongAuthorization ? "manual_followup_required" : params.initialStatus ?? (primaryBusinessBlocker ? "manual_followup_required" : "queued");
 
   const insertPayload = {
     customer_id: params.readiness.customerId,
@@ -711,7 +725,7 @@ export async function createSupplierSwitchRequest(
     // customer_site_id, which ediel_rules.sql backfilled from site_id.
     customer_site_id: params.site.id,
     metering_point_id: params.meteringPoint.id,
-    power_of_attorney_id: params.readiness.latestPowerOfAttorneyId,
+    power_of_attorney_id: powerOfAttorneyId,
     authorization_document_id: authorizationDocumentId,
     request_type: params.requestType,
     status: initialStatus,
@@ -764,6 +778,7 @@ export async function createSupplierSwitchRequest(
     external_reference: params.externalReference ?? null,
     metadata: {
       ...(params.metadata ?? {}),
+      ...(params.chosenStartDate ? { chosen_start_date: plan.date } : {}),
       supplier_switch_blockers: businessBlockers,
       pending_review_reason: primaryBusinessBlocker?.code ?? null,
     },
@@ -781,8 +796,8 @@ export async function createSupplierSwitchRequest(
       event_type: "created",
       event_status: "success",
       message: [plan.change, primaryBusinessBlocker
-      ? `Switchärende skapat men väntar på komplettering: ${primaryBusinessBlocker.message}.`
-      : "Switchärende skapat och köat för vidare handläggning."].filter(Boolean).join(" "),
+      ? `Ärendet är skapat men behöver kompletteras: ${primaryBusinessBlocker.message}.`
+      : "Ärendet är skapat och väntar på handläggning."].filter(Boolean).join(" "),
       payload: {
       requestType: params.requestType,
       requestedStartDate: plan.requested,
@@ -891,8 +906,8 @@ export async function updateSupplierSwitchRequestStatus(
     eventStatus: params.status,
     message:
       params.status === "failed" || params.status === "rejected"
-        ? (params.failureReason ?? "Status uppdaterad med felorsak.")
-        : `Switchärende uppdaterat till status ${params.status}.`,
+        ? (params.failureReason ?? "Ärendet har stoppats. Skälet är inte angivet.")
+        : `Ärendet är uppdaterat. Ny status: ${formatStatusLabel(params.status)}.`,
     payload: {
       status: params.status,
       externalReference: params.externalReference ?? null,
@@ -1044,7 +1059,7 @@ export async function finalizeSupplierSwitchExecution(
 
   if (requestBefore.status !== "accepted") {
     throw new Error(
-      "Switchärendet måste vara accepted efter inbound PRODAT Z04 innan det kan slutföras",
+      "Bytet kan slutföras först när nätägaren har godkänt det.",
     );
   }
 
@@ -1065,10 +1080,10 @@ export async function finalizeSupplierSwitchExecution(
         event_status: "completed",
         message:
           params.executionSource === "automation_sweep"
-            ? "Leveransen aktiverades automatiskt efter inbound PRODAT Z04 och uppnått startdatum."
+            ? "Leveransen startade automatiskt på startdagen, efter nätägarens svar."
             : params.executionSource === "bulk_admin_ready_queue"
-              ? "Switchen slutfördes från bulk-kön för ready-to-execute."
-              : "Switchen slutfördes manuellt från operations.",
+              ? "Bytet är slutfört."
+              : "Bytet är slutfört.",
         payload: {
           executionSource: params.executionSource,
           executionNotes: params.executionNotes ?? null,

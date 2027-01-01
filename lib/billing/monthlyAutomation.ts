@@ -1,11 +1,14 @@
 import { ACTOR_FORBIDDEN_MESSAGE, closeMonthlyBillingActorCase, closeSettledMonthlyBillingActorCases, isMonthlyBillingActorForbidden, openMonthlyBillingActorCase } from '@/lib/billing/monthlyBillingActorCase'
 import { requireTenantInvoiceProvider } from '@/lib/billing/providers/registry'
+import { prepareInternalMonthlyDrafts, type InternalMonthlyDraft } from './internalMonthlyDrafts'
+import { readMonthlyDraftMode } from './monthlyDraftSettings'
 import { randomUUID } from 'node:crypto'
 import { maintainBillingLease, renewMonthlyBillingLease } from './monthLease'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { reviewBrpDays } from './brpDayReview'
+import { countMeteringStops, countStoppedCustomers } from './stoppedCustomers'
 import { getBillingPeriodLock } from '@/lib/billing/invoiceReadiness'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
 import { AutomationAlreadyRunningError, releaseAutomationLock } from '@/lib/automation/locks'
@@ -26,6 +29,7 @@ export type MonthlyBillingAutomationCompanyResult = {
   metering?: MeteringAutopilotResult | null
   underlayResult?: Awaited<ReturnType<typeof generateBillingUnderlaysForMonth>> | null
   preparation?: Awaited<ReturnType<typeof prepareInvoiceDraftsForReview>> | null
+  internalDrafts?: InternalMonthlyDraft[]
   prepared?: number
   blocked?: number
   failed?: number
@@ -36,7 +40,7 @@ function text(value: unknown): string | null { return typeof value === 'string' 
 function billingMonth(value: unknown): string { return parseBillingMonth(text(value) ?? previousStockholmBillingMonth()).value }
 
 async function listCompanies(companyId?: string | null): Promise<JsonRecord[]> {
-  const select = 'id,status,is_active,billing_automation_enabled,invoice_export_enabled,invoice_export_target_system,billing_provider_environment'
+  const select = 'id,status,is_active,billing_automation_enabled,invoice_export_enabled,invoice_export_target_system,billing_provider_environment,billing_settings'
   const query = () => supabaseService.from('companies').select(select)
   if (companyId) {
     const response = await query().eq('id', companyId).maybeSingle()
@@ -70,10 +74,19 @@ async function longestWaitingFirst(companies: JsonRecord[]): Promise<JsonRecord[
   return [...companies].sort((a, b) => waited(a).localeCompare(waited(b)) || String(a.id).localeCompare(String(b.id)))
 }
 
-function validateCompany(company: JsonRecord) {
+async function validateCompany(companyId: string, company: JsonRecord) {
+  if (company.id !== companyId) throw new Error('Fel bolag för månadskörningen.')
   if (company.is_active !== true || String(company.status) !== 'active') throw new Error('Tenant är inte aktiv.')
   if (company.billing_automation_enabled !== true) throw new Error('Faktureringsautomation är inte aktiverad för tenant.')
-  if (company.invoice_export_enabled !== true) throw new Error('Fakturaförberedelse är inte aktiverad för tenant.')
+  const settings = company.billing_settings as JsonRecord | null
+  if (company.invoice_export_enabled !== true || settings?.monthly_drafts !== undefined) {
+    const mode = await readMonthlyDraftMode(companyId)
+    if (company.invoice_export_target_system !== mode.provider ||
+        company.billing_provider_environment !== (mode.provider === null ? null : mode.environment)) {
+      throw new Error('Bolagets inställningar ändrades före körningen.')
+    }
+    return mode
+  }
   return requireTenantInvoiceProvider(company)
 }
 
@@ -135,7 +148,7 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
   const actorUserId = text(input.actorUserId) ?? text(process.env.GRIDEX_AUTOMATION_USER_ID)
   if (!actorUserId) throw new Error('GRIDEX_AUTOMATION_USER_ID krävs för mätvärdes- och faktureringsautopilot.')
   const company = input.companyConfig ?? (await listCompanies(input.companyId))[0]
-  const { environment, provider } = validateCompany(company)
+  const { environment, provider } = await validateCompany(input.companyId, company)
   const lockKey = `billing-monthly-prepare:${input.companyId}:${periodMonth}`
 
   const lockToken = randomUUID()
@@ -155,7 +168,7 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
       result: MonthlyBillingAutomationCompanyResult
     }> => {
       try {
-        const olderProduction = await refreshOlderProductionMonths({ companyId: input.companyId, periodMonth, actorUserId, run: { id: automationRunId, lockToken } })
+        const olderProduction = provider === null ? null : await refreshOlderProductionMonths({ companyId: input.companyId, periodMonth, actorUserId, run: { id: automationRunId, lockToken } })
         const older = olderProduction?.months.length ? { older_production: olderProduction } : {}
         const periodLock = await getBillingPeriodLock({ companyId: input.companyId, billingMonth: periodMonth })
         if (periodLock && ['locked', 'exported', 'closed'].includes(String(periodLock.status))) {
@@ -165,8 +178,11 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
           }
         }
 
-        const metering = await runMeteringMarketDataAutopilot({ companyId: input.companyId, billingMonth: periodMonth, actorUserId })
-        const production = await prepareProductionMonth({
+        const metering = await runMeteringMarketDataAutopilot({
+          companyId: input.companyId, billingMonth: periodMonth, actorUserId,
+          ...(provider === null ? { internalDrafts: true } : {}),
+        })
+        const production = provider === null ? { receipts: [], blocked: 0 } : await prepareProductionMonth({
           companyId: input.companyId, billingMonth: periodMonth, actorUserId,
           automationRun: { id: automationRunId, lockToken },
         })
@@ -183,6 +199,24 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
         // An older validated underlay can still exist after this customer's
         // measurement check or underlay refresh failed during this run.
         const failedCustomers = new Set([...(metering.failedCustomerIds ?? []), ...(underlayResult.failedCustomerIds ?? [])])
+        if (provider === null) {
+          const pending = await countStoppedCustomers(input.companyId, metering, underlayResult, failedCustomers) +
+            production.blocked + (olderProduction?.blocked ?? 0) + brp.blocked
+          const blockedIds = underlayResult.results.flatMap(row =>
+            row.status === 'needs_review' && row.underlayId ? [row.underlayId] : [])
+          if (blockedIds.length) {
+            const { reviewDraftPointGaps } = await import('./monthlyMeteringWindows')
+            await reviewDraftPointGaps(input.companyId, periodMonth, actorUserId, blockedIds)
+          }
+          const drafts = pending ? [] : await prepareInternalMonthlyDrafts(lease, environment, underlayResult.results.map(row => row.underlayId))
+          const status = pending ? 'completed_with_blockers' : 'completed'
+          return {
+            terminal: { status, totalUnderlays: underlayResult.results.length, totalBlocked: pending, totalPrepared: 0,
+              metadata: { source: 'monthly_internal_drafts_v1', approval_required: true, internal_drafts: drafts, brp_days: brp.receipts } },
+            result: { companyId: input.companyId, billingMonth: periodMonth, status, automationRunId,
+              internalDrafts: drafts, prepared: drafts.length, blocked: pending, failed: 0 },
+          }
+        }
         const preparation = await prepareInvoiceDraftsForReview({
           companyId: input.companyId, billingMonth: periodMonth, environment, provider, actorUserId,
           priceTimelineReviewContractIds: underlayResult.priceTimelineReviewContractIds,
@@ -192,7 +226,7 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
               row.status === 'ready_for_pricing' && row.underlayId ? [row.underlayId] : []),
           } : {}),
         }, { id: automationRunId, lockToken })
-        const meteringBlockers = metering.review + metering.stopped + metering.requested
+        const meteringBlockers = await countMeteringStops(input.companyId, metering, underlayResult, failedCustomers)
         // Reviews of locked estimates are already included in the unsaved
         // results. The separate reconciliation count is a breakdown only.
         // OPS-1811B-10: review cases that never became a stored underlay are invisible
@@ -243,6 +277,8 @@ export async function runMonthlyBillingAutomation(input: { companyId?: string | 
       const result = await runMonthlyBillingAutomationForCompany({
         companyId, billingMonth: periodMonth, actorUserId: input.actorUserId, companyConfig: company,
       })
+      // Rader och belopp visas bara i bolagets behörighetskontrollerade vy.
+      if (result.internalDrafts) delete result.internalDrafts
       results.push(result)
       // Bara automationskontots egen start visar att kontot får köra för bolaget.
       if (!text(input.actorUserId)) await closeMonthlyBillingActorCase(companyId)

@@ -15,7 +15,7 @@ export type CompensationInput = {
   /** Öre per kWh excluding VAT, one price per quarter. Only used by a quarter hour model. */
   spotPrices: ReadonlyArray<{ start: string; orePerKwh: string }>
   /** sequence is the order in which the versions were saved. */
-  models: ReadonlyArray<{ id: string; sequence: number; validFrom: string; model: ProductionPriceModel }>
+  models: ReadonlyArray<{ id: string; sequence: number; validFrom: string; model: ProductionPriceModel; spotPaymentAccepted?: boolean }>
   vatStatuses: readonly CustomerVatStatus[]
   /** VAT on the company's own fees. Null until the person responsible for the accounting confirms it. */
   confirmedFeeVatPercent: string | null
@@ -65,7 +65,7 @@ const daysInMonth = (day: string) => new Date(Date.UTC(Number(day.slice(0, 4)), 
 const refused = (hold: CompensationHold): CompensationResult =>
   ({ lines: [], fees: [], groups: [], amountSekExVat: null, amountSekIncVat: null, feesSekIncVat: null, invoiceable: false, holds: [hold] })
 
-export function calculateCompensation(input: CompensationInput): CompensationResult {
+export function calculateCompensation(input: CompensationInput, lockedModel?: ProductionPriceModel): CompensationResult {
   if (input.firstDay > input.lastDay || input.firstDay.slice(0, 7) !== input.lastDay.slice(0, 7)) throw new Error('compensation_period_invalid')
   const period = days(input.firstDay, input.lastDay)
   const withoutModel = period.find(day => !modelOn(day, input.models))
@@ -101,9 +101,15 @@ export function calculateCompensation(input: CompensationInput): CompensationRes
       if (quarter === undefined) return refused({ code: 'spot_price_missing', at: interval.start })
       price = invoiceDecimal(quarter)
     }
-    price = addInvoiceDecimals(price, invoiceDecimal(model.model.adjustmentOrePerKwh))
-    // The floor is put on the price the customer gets, after the deduction.
-    if (model.model.negativePrice === 'floor_zero' && price.numerator < BigInt(0)) price = zero
+    // Consent belongs to the verified supply and term version, never to the price model.
+    // The deduction can consume a positive price but cannot create or increase a debt.
+    const rule = model.model.negativePrice
+    if (rule === 'pay_negative_spot_only' && price.numerator < BigInt(0)) {
+      if (model.spotPaymentAccepted !== true) price = zero
+    } else {
+      price = addInvoiceDecimals(price, invoiceDecimal(model.model.adjustmentOrePerKwh))
+      if (rule !== 'pay_negative' && price.numerator < BigInt(0)) price = zero
+    }
     const measured = invoiceDecimal(interval.kwh)
     const split = interval.sharing === undefined ? null : sharedQuarter(measured,interval.sharing,model.model.sharedUnusedCompensated)
     if (interval.sharing !== undefined && (!split || day < '2027-01-01' || end-start !== QUARTER || start % QUARTER !== 0))
@@ -126,8 +132,20 @@ export function calculateCompensation(input: CompensationInput): CompensationRes
   const holds: CompensationHold[] = []
   const totals = { 25: BigInt(0), 0: BigInt(0) }
   let total = BigInt(0)
-  const lines = parts.map((part): CompensationLine => {
-    const amount = invoiceMinorUnits(divideInvoiceDecimals(part.ore, invoiceDecimal(100))), kind = part.status?.status ?? null
+  // A new default version still needs a line for reconciliation. For a single
+  // signed price and VAT decision, round the running total just as before the split.
+  let runningOre = zero, allocated = BigInt(0)
+  const lines = parts.map((part, index): CompensationLine => {
+    const previous = parts[index - 1]
+    if (!lockedModel || part.model.model !== lockedModel || previous?.model.model !== lockedModel ||
+        previous.status !== part.status) {
+      runningOre = zero
+      allocated = BigInt(0)
+    }
+    runningOre = addInvoiceDecimals(runningOre, part.ore)
+    const rounded = invoiceMinorUnits(divideInvoiceDecimals(runningOre, invoiceDecimal(100)))
+    const amount = rounded - allocated, kind = part.status?.status ?? null
+    allocated = rounded
     total += amount
     let vatPercent: 25 | 0 | null = null, vat: bigint | null = null
     if (kind === 'taxable' || kind === 'exempt') {
@@ -138,7 +156,8 @@ export function calculateCompensation(input: CompensationInput): CompensationRes
     } else holds.push({ code: kind === null ? 'vat_status_missing' : 'vat_status_needs_decision', day: part.day })
     return {
       firstDay: part.day, lastDay: part.lastDay, kwh: kwhText(part.kwh), modelId: part.model.id, modelName: part.model.model.name,
-      ...(invoiceDecimal(part.model.model.adjustmentOrePerKwh).numerator === BigInt(0) ? {} : { adjustmentOrePerKwh: part.model.model.adjustmentOrePerKwh }),
+      // The variable deduction is not a flat adjustment across the invoice line.
+      ...(part.model.model.negativePrice === 'pay_negative_spot_only' || invoiceDecimal(part.model.model.adjustmentOrePerKwh).numerator === BigInt(0) ? {} : { adjustmentOrePerKwh: part.model.model.adjustmentOrePerKwh }),
       ...(part.hasSharing ? { totalKwh:kwhText(addInvoiceDecimals(part.kwh,part.shared)), sharedKwh:kwhText(part.shared), ...(part.unused && {unusedSharedKwh:kwhText(part.unused)}) } : {}),
       averageOrePerKwh: part.kwh.numerator === BigInt(0) ? null : decimalText(divideInvoiceDecimals(part.ore, part.kwh), 4),
       amountSekExVat: sek(amount), vatStatus: kind, vatPercent, vatSek: vat === null ? null : sek(vat), vatText: kind === 'exempt' ? VAT_EXEMPTION_TEXT : null,
@@ -152,7 +171,8 @@ export function calculateCompensation(input: CompensationInput): CompensationRes
   const spans: Array<{ row: CompensationInput['models'][number]; first: string; last: string; count: number }> = []
   for (const day of period) {
     const row = modelOn(day, input.models)!, last = spans.at(-1)
-    if (last?.row === row) { last.last = day; last.count++ } else spans.push({ row, first: day, last: day, count: 1 })
+    // Keep daily version IDs for reconciliation, but one signed price has one fee period.
+    if (last && (last.row === row || (lockedModel && last.row.model === lockedModel && row.model === lockedModel))) { last.last = day; last.count++ } else spans.push({ row, first: day, last: day, count: 1 })
   }
   const charged = spans.filter(span => Number(span.row.model.monthlyFeeSekExVat) > 0)
   // A full monthly fee together with another model in the same month is not decided by the company's setting.

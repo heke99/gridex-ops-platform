@@ -13,7 +13,7 @@ import { guideOrderedFixtureRaw } from '../__tests__/helpers/prodatGuideOrderedF
 import { characteristic, line, qty, type Parts } from '../__tests__/fixtures/prodat-register'
 import { expectGreyNote, expectStoredGreyNote } from '../__tests__/helpers/greyNote'
 import { createRegulatedSupplyGroundNativeFixture } from './helpers/ediel-regulated-supply-ground-native-fixture'
-import { seedNormalSwitchNativeFixture, nativeActorRoleSql, nativeSql as sql, literal } from './helpers/ediel-normal-switch-native-fixture'
+import { seedNormalSwitchNativeFixture,futureNativeSupplyDate, nativeActorRoleSql, nativeSql as sql, literal } from './helpers/ediel-normal-switch-native-fixture'
 import { seedOriginalMailboxNative, recordOriginalMailboxNativeReception } from './helpers/originalMailboxNative'
 import { archiveRegulatedSupplyGround, reviewRegulatedSupplyGround, readRegulatedSupplyGroundScope, type RegulatedSupplySubmission } from '@/lib/ediel/production/regulatedSupplyGroundIntake'
 import { createInboundEdielMessage } from '@/lib/inbound-mail/inboundStatusUpdater'
@@ -37,9 +37,9 @@ type WireOptions = { withoutOwnZ03?: boolean; omitStart?: boolean; omitAnnualVol
 // Proposed local A-test producer, same original legal/archive/review mechanism.
 // Sole change: existing real normal-stage producer deferOriginal:true; no delete or privately minted acceptance.
 async function createAssignedGroundWithoutOwnZ03(){
- const startAt='2026-10-14T23:00:00Z'
+ const requestedStartDate=futureNativeSupplyDate(),startAt=new Date(Date.parse(`${requestedStartDate}T00:00:00Z`)-3600000).toISOString().replace('.000Z','Z')
  // Declared synthetic business validity covers this start; creation/issue clocks stay actual.
- const f=await seedNormalSwitchNativeFixture({requestedStartDate:'2026-10-15',deferOriginal:true}),reviewer=randomUUID(),agreement=randomUUID(),keyId=randomUUID(),representationId=randomUUID(),key=Buffer.from('SYNTHETIC regulated issuer verifier mechanism fixture only')
+ const f=await seedNormalSwitchNativeFixture({requestedStartDate,deferOriginal:true}),reviewer=randomUUID(),agreement=randomUUID(),keyId=randomUUID(),representationId=randomUUID(),key=Buffer.from('SYNTHETIC regulated issuer verifier mechanism fixture only')
  sql(`INSERT INTO auth.users(instance_id,confirmation_token,recovery_token,email_change_token_new,email_change,id,aud,role,email,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at,is_sso_user,is_anonymous) VALUES('00000000-0000-0000-0000-000000000000','','','','',${literal(reviewer)},'authenticated','authenticated',${literal(`${reviewer}@example.invalid`)},now(),'{}','{}',now(),now(),false,false);
  INSERT INTO public.user_profiles(id,email,full_name,user_status) VALUES(${literal(reviewer)},${literal(`${reviewer}@example.invalid`)},'Synthetic separate regulated reviewer','active') ON CONFLICT(id) DO UPDATE SET user_status='active';
  INSERT INTO public.company_memberships(company_id,user_id,membership_role,status,accepted_at,metadata,role,is_active,joined_at,role_key) VALUES(${literal(f.companyId)},${literal(reviewer)},'company_admin','active',now(),'{}','company_admin',true,now(),'company_admin');

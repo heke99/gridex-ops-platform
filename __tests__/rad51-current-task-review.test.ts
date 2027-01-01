@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient, type User } from '@supabase/supabase
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { visibleTechnicalWords } from './helpers/visibleText'
 
 const COMPANY = '11111111-1111-4111-8111-111111111111'
 const OTHER_COMPANY = '22222222-2222-4222-8222-222222222222'
@@ -103,11 +104,13 @@ function sdk(lane: 'session' | 'service'): SupabaseClient {
         }
         expect(init?.method).toBe('GET')
         if (port === 'customers') {
-          expect(query.getAll('company_id')).toEqual(io.company ? ['not.is.null', 'eq.' + io.company] : ['not.is.null'])
-          return Response.json([
+          const ids = query.get('id')?.slice(4, -1).split(',')
+          expect(query.getAll('company_id')).toEqual([...(ids ? [] : ['not.is.null']), ...(io.company ? ['eq.' + io.company] : [])])
+          const customers = [
             { id: CUSTOMER, company_id: COMPANY, full_name: 'Kund A', status: 'active' },
             { id: OTHER_CUSTOMER, company_id: OTHER_COMPANY, full_name: 'Kund B', status: 'active' },
-          ].filter(row => io.platform || row.company_id === io.company))
+          ].filter(row => (io.platform || row.company_id === io.company) && (!ids || ids.includes(row.id)))
+          return Response.json(customers, { headers: { 'Content-Range': '*/' + customers.length } })
         }
         if (port === 'customer_operation_tasks') {
           const statusFilter = query.get('status')
@@ -309,4 +312,15 @@ it('bläddrar i en lång kö och bevarar urvalet i samma bolag', async () => {
     expect(query.get('priority')).toBe('eq.high')
     expect(query.get('or')).toContain('title.ilike."%Slutfaktura%"')
   }
+})
+
+it.each([
+  ['Kontrollera Z04D', 'PRODAT Z03 stoppades: Kundens adress saknas.'],
+  ['Z08H är sänd – invänta positivt APERAK i dag', 'UTILTS-ERR för E66. Kontrollera route och mailbox.'],
+  ['Switchen är blockerad', 'RPC payload snapshot saknas.'],
+])('leverantörens uppgifter visar aldrig koder: %s', async (title, description) => {
+  io.canReadCustomer = true; io.canWrite = true
+  io.tasks = [{ ...task(TASK), task_type: 'contact_customer', title, description }]
+  io.summary = io.tasks.map(central); io.reviewedTasks.clear()
+  for (const show of [renderTasks, render]) expect(visibleTechnicalWords(await show())).toEqual([])
 })

@@ -9,7 +9,7 @@ import { MISSING_LABELS, PEAK_RESULTS, peakErrorMessage } from './feedback'
 
 export const dynamic = 'force-dynamic'
 
-const TITLE = 'Separat maxeffekt i E66'
+const TITLE = 'Maxeffekt att granska'
 const PRODUCT = { 'E66-peak': 'Maxeffekt för hela perioden', 'E66-timed-peak': 'Maxeffekt med tidpunkt' } as const
 const field = 'mt-1 block w-full rounded border border-slate-400 p-2'
 
@@ -39,7 +39,7 @@ export default async function E66PeakReviewsPage({ searchParams }: { searchParam
       {error ? <p role="alert" className="rounded bg-red-50 p-3 text-red-800">{error}</p> : null}
       {ok ? <p role="status" className="rounded bg-emerald-50 p-3 text-emerald-800">{ok}</p> : null}
       <p className="text-sm">
-        Nätägaren får sända maxeffekt i E66 bara efter bilateral överenskommelse (UTILTS-APERAK 25.A-5, avsnitt 3.2.4).
+        Nätägaren får sända maxeffekt bara om ni har kommit överens om det.
         Energin är redan sparad för sig. Ett beslut här skickar inget meddelande och skapar inget fakturaunderlag.
       </p>
       <nav aria-label="Miljö" className="flex gap-3 text-sm">
@@ -50,7 +50,7 @@ export default async function E66PeakReviewsPage({ searchParams }: { searchParam
       <section aria-labelledby="granskningar" className="space-y-3">
         <h2 id="granskningar" className="text-lg font-semibold">Att granska</h2>
         {rows === null ? <p role="alert">Granskningarna kunde inte läsas.</p> : null}
-        {rows?.length === 0 ? <p className="text-sm">Inga E66 med separat maxeffekt finns i miljön.</p> : null}
+        {rows?.length === 0 ? <p className="text-sm">Inga mätvärden med separat maxeffekt finns att granska.</p> : null}
         {rows?.map(row => (
           <article key={row.sourceId} className="space-y-2 rounded border border-slate-300 p-4 text-sm">
             <h3 className="font-medium">Punkt {row.series?.objectId ?? 'oläst'}{row.series ? ` · ${PRODUCT[row.series.product]}` : ''}</h3>

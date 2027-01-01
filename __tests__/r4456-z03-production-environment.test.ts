@@ -11,6 +11,12 @@ import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteService
 
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite, switchReady: vi.fn(), access: vi.fn(), operate: vi.fn(), directory: vi.fn(), fail: '' }))
 vi.mock('server-only', () => ({}))
+// Isolate the same authority as the existing contract check below. The real
+// first-owner RPCs and transport triggers run in first-z03-owner-consent.
+const authorization = vi.hoisted(() => ({ gate: vi.fn(), origin: vi.fn() }))
+vi.mock('@/lib/ediel/production/firstZ03Consent', () => ({
+  requireZ03Automation: authorization.gate, registerZ03Origin: authorization.origin,
+}))
 // Certifikatkatalogen frågas aldrig över nätet: varje prov bestämmer svaret.
 vi.mock('@/lib/ediel/security/expisoftCertificateDirectory', async original => ({ ...await original<object>(), fetchReceiverCertificatesFromExpisoft: io.directory }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
@@ -126,7 +132,7 @@ beforeAll(async () => {
   await import('@/app/admin/ediel/actions.part-4')
 }, 300_000)
 afterAll(async () => { await db?.close() })
-beforeEach(async () => { io.fail = ''; io.switchReady.mockReset().mockResolvedValue({ data: { ready: true }, error: null }); io.directory.mockReset().mockResolvedValue({ certificatesFound: 0 }); io.access.mockReset(); io.operate.mockReset(); await db.exec('begin') })
+beforeEach(async () => { authorization.gate.mockReset(); authorization.origin.mockReset(); io.fail = ''; io.switchReady.mockReset().mockResolvedValue({ data: { ready: true, power_of_attorney_id: id(199) }, error: null }); io.directory.mockReset().mockResolvedValue({ certificatesFound: 0 }); io.access.mockReset(); io.operate.mockReset(); await db.exec('begin') })
 afterEach(async () => { await last; await db.exec('rollback') })
 
 const quiet = async (sql: string) => { await db.exec(`set local session_replication_role = replica; ${sql}; set local session_replication_role = origin`) }
@@ -140,6 +146,21 @@ const stored = async (c: Company) => (await db.query<{ env: string; what: string
 const complete = (env: string) => ['intent', 'message', 'outbound', 'outbox'].map(what => ({ what, env }))
 
 describe('bolagets läge avgör', () => {
+  it('paus stoppar automatik före första utskick eller avsikt', async () => {
+    await live(A)
+    authorization.gate.mockRejectedValueOnce(Error('z03_automation_paused'))
+    await expect(prepare(A)).rejects.toThrow('z03_automation_paused')
+    expect(authorization.gate).toHaveBeenCalledExactlyOnceWith(A.company, A.contract)
+    expect(authorization.origin).not.toHaveBeenCalled()
+    expect(await stored(A)).toEqual([])
+  })
+  it('osäker bindning skapar varken meddelande eller köpost', async () => {
+    await live(A)
+    authorization.origin.mockRejectedValueOnce(Error('z03_origin_unverified'))
+    await expect(prepare(A)).rejects.toThrow('z03_origin_unverified')
+    expect(authorization.origin).toHaveBeenCalledExactlyOnceWith(A.company,A.contract,A.change,expect.any(String),A.actor,false)
+    expect((await stored(A)).map(r => r.what)).toEqual(['intent','outbound'])
+  })
   it('ett bolag i produktion får Z03 i produktion, utan att någon anger miljö eller rutt', async () => {
     await live(A)
     expect(await prepare(A)).toMatchObject({ company_id: A.company, environment: 'production', receiver_ediel_id: GRID })
@@ -224,8 +245,12 @@ describe('ett bolag i produktion som saknar något stoppas, och inget skapas', (
 
   it('utan fullmakt eller färdigt avtal enligt databasens spärr', async () => {
     await live(A)
-    io.switchReady.mockResolvedValue({ data: null, error: { message: 'supplier_switch_not_ready' } })
-    await expect(prepare(A)).rejects.toThrow('supplier_switch_not_ready')
+    io.switchReady.mockResolvedValue({ data: null, error: { message: 'supplier_switch_not_ready', details: 'valid_power_of_attorney_missing' } })
+    // Handläggaren ser vad som saknas i vanliga ord. Databasens kod följer med som orsak till felet.
+    await expect(prepare(A)).rejects.toMatchObject({
+      message: 'Det saknas en giltig signerad fullmakt för avtalet och anläggningen. Ingen anmälan har gjorts. Rätta uppgifterna och försök igen.',
+      cause: { message: 'supplier_switch_not_ready' },
+    })
     expect(io.switchReady).toHaveBeenCalledExactlyOnceWith({ p_company_id: A.company, p_contract_id: A.contract })
     expect(await stored(A)).toEqual([])
   })
@@ -276,6 +301,8 @@ describe('knappen "Förbered Z03"', () => {
     await press(A, A, { environment: value })
     expect(await stored(A)).toEqual(complete('production'))
     expect(io.operate).toHaveBeenCalledExactlyOnceWith(A.actor, A.company)
+    expect(authorization.gate).not.toHaveBeenCalled()
+    expect(authorization.origin).toHaveBeenCalledExactlyOnceWith(A.company,A.contract,A.change,expect.any(String),A.actor,true)
   })
   it('stoppas när bolaget inte får drivas av handläggaren', async () => {
     await live(A); io.operate.mockRejectedValue(Error('Bolaget är pausat'))

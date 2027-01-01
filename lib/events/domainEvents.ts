@@ -338,10 +338,8 @@ export async function listDomainEventsForCompany(input: {
   }
 
   const { data, error } = await query
-  if (error) {
-    if (isMissingReadinessSchema(error)) return []
-    throw error
-  }
+  // Ett läsfel får aldrig se ut som en tom händelselista.
+  if (error) throw error
 
   return (data ?? []) as DomainEventRow[]
 }

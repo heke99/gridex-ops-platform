@@ -19,7 +19,7 @@ const electricity = [
 ]
 const row = (offset?: ProductionOffset, values: Partial<InvoiceFileRow> = {}): InvoiceFileRow => ({
   invoice_export_item_id: '39000000-0000-4000-8000-000000001101', invoice_number: '100001', customer_number: 'K-1', customer_name: 'Anna Testsson', customer_type: 'private', identity_number: null,
-  recipient: null, email: 'kund@example.com', delivery_method: 'email', reference: null, street: 'Testvägen 1', postal_code: '111 11', city: 'Teststad', country: 'SE', billing_month: '2026-11', period_start: '2026-11-01', period_end: '2026-11-30',
+  recipient: null, email: 'kund@example.com', delivery_method: 'email', reference: null, street: 'Testvägen 1', postal_code: '111 11', city: 'Teststad', country: 'SE', billing_month: '2026-11', period_start: '2026-11-01', period_end: '2026-12-01',
   price_area: 'SE3', kwh: 1000, amount_ex_vat: 800, vat_amount: 200, amount_inc_vat: 1000, currency: 'SEK', invoice_date: '2026-12-01', due_date: '2026-12-28', nordfin_client_id: '48',
   lines: electricity.map(({ id: _id, ...line }) => line), electricity: null, ...(offset ? { production: invoiceFileProduction(offset) } : {}), ...values })
 const file = (rows: InvoiceFileRow[]) => ({ id: '39000000-0000-4000-8000-000000000777', billing_month: '2026-11', rows, rows_sha256: rowsSha256(rows), created_at: '2026-12-01T08:00:00.000Z' })
@@ -78,7 +78,9 @@ describe.each(cases)('the deduction for a customer: %s', (_name, offset, expecte
 it('writes exactly the same files as before for invoices without production', () => {
   const hash = (body: string | Uint8Array) => createHash('sha256').update(body).digest('hex')
   const f = file([row(), row(undefined, { invoice_number: '100002', email: null, delivery_method: 'paper' })])
-  expect({ csv: hash(renderInvoiceFile(f, 'csv').body), neutral: hash(renderInvoiceFile(f, 'csv', 'gridex_neutral_invoice_file_bytes_v2').body), json: hash(renderInvoiceFile(f, 'json').body), nordfin: hash(renderInvoiceFile(f, 'nordfin_xml').body),
+  // The JSON file carries the stored row as it is; its frozen hash was taken with the end date 2026-11-30.
+  const stored = file(f.rows.map((r) => ({ ...r, period_end: '2026-11-30' })))
+  expect({ csv: hash(renderInvoiceFile(f, 'csv').body), neutral: hash(renderInvoiceFile(f, 'csv', 'gridex_neutral_invoice_file_bytes_v2').body), json: hash(renderInvoiceFile(stored, 'json').body), nordfin: hash(renderInvoiceFile(f, 'nordfin_xml').body),
     capway: hash(JSON.stringify(capway())), credit: hash(JSON.stringify(capway(undefined, [{ ...electricity[0], quantity: -1000, amount_ex_vat: -760, vat_amount: -190, amount_inc_vat: -950 }], -950))) }).toEqual(BEFORE)
 })
 

@@ -1,3 +1,4 @@
+import { formatSwedishTime } from "@/lib/time/swedishTime"
 import AdminDisclosurePanel from "@/components/admin/ui/AdminDisclosurePanel";
 import AdminHeader from "@/components/admin/AdminHeader";
 import CompanyUserInviteForm from "@/components/admin/companies/CompanyUserInviteForm";
@@ -103,7 +104,7 @@ export default async function CompanySettingsPage() {
                 <p className="mt-2 text-sm text-slate-700">Profilen genereras automatiskt från bolagsuppgifterna. Det finns inget separat juridikformulär.</p>
                 <details className="mt-3 text-sm text-slate-700"><summary className="cursor-pointer font-medium">Granskningsuppgifter</summary><div className="mt-2 grid gap-2 md:grid-cols-3">
                   <p><strong>Granskning krävs:</strong> {LEGAL_PROFILE_REVIEW_LABEL[legalState]}</p>
-                  <p><strong>Senast synkroniserad:</strong> {legalProfile?.last_synced_at ? new Date(legalProfile.last_synced_at).toLocaleString("sv-SE") : "–"}</p>
+                  <p><strong>Senast synkroniserad:</strong> {legalProfile?.last_synced_at ? formatSwedishTime(legalProfile.last_synced_at) : "–"}</p>
                   <p><strong>Tvistlösning:</strong> OPS-standard</p>
                 </div></details>
                 {(legalProfile?.missing_fields ?? []).length > 0 ? <div className="mt-4 space-y-2">{(legalProfile?.missing_fields ?? []).map((code) => { const detail = legalProfileMissingFieldDetail(companyId, code); return <p key={code} className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-900"><strong>{detail.label}:</strong> {detail.message}</p>; })}</div> : null}
@@ -304,7 +305,7 @@ export default async function CompanySettingsPage() {
                 </AdminDisclosurePanel>
 
                 <AdminDisclosurePanel id="company-complaints" title="Klagomål" className="lg:col-span-2 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                  <p className="mt-1 text-sm leading-6 text-slate-700">Minst en faktisk kontaktkanal krävs. Tomma funktionsfält använder support- eller primär e-post som fallback.</p>
+                  <p className="mt-1 text-sm leading-6 text-slate-700">Minst en faktisk kontaktkanal krävs. Tomma funktionsfält använder support- eller primär e-post i stället.</p>
                   <div className="mt-4 grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
                     <label className="grid gap-2 text-sm"><span className="font-medium text-slate-700">Kontaktperson eller funktion</span><input name="complaints_contact_name" defaultValue={company.complaints_contact_name ?? ""} className="rounded-2xl border border-slate-300 bg-white px-4 py-3" /></label>
                     <label className="grid gap-2 text-sm"><span className="font-medium text-slate-700">E-post</span><input name="complaints_email" type="email" defaultValue={company.complaints_email ?? ""} className="rounded-2xl border border-slate-300 bg-white px-4 py-3" /></label>
@@ -462,7 +463,7 @@ export default async function CompanySettingsPage() {
                         defaultValue={company.sender_sub_address ?? ""}
                         readOnly
                         className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-600"
-                        placeholder="T.ex. PRODAT, eller tom om ej registrerad"
+                        placeholder="Lämna tomt om uppgiften saknas"
                       />
                     </label>
                     <label className="grid gap-2 text-sm">

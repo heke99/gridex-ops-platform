@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { supabaseService } from '@/lib/supabase/service'
@@ -118,10 +119,7 @@ function formatDate(value: string | null | undefined) {
   if (!value) return '—'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat('sv-SE', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  }).format(date)
+  return formatSwedishTime(date, { dateStyle: 'short', timeStyle: 'short' })
 }
 
 function statusTone(status: string) {

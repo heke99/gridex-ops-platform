@@ -168,6 +168,7 @@ async function postSupportMessageHandler(request: NextRequest, contextInput: Par
             apiClientId: context.client.id,
             portalIdentityId: context.identity.id,
             message: body.message,
+            idempotencyKey: requireIdempotencyKey(request),
           })
           return { statusCode: 201, body: { data: message } }
         } catch (error) {

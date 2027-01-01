@@ -1,4 +1,5 @@
 // Extracted from page.tsx; keep public imports on the facade module.
+import { CUSTOMER_CASE_IN_PROGRESS_MESSAGE } from "@/lib/customer-cases/db";
 import { randomUUID } from "node:crypto"
 import Link from "next/link"
 
@@ -16,7 +17,7 @@ import { COMPANY_DECISION_WAITS_MESSAGE } from "@/lib/customer-contracts/endedBy
 import { CONFIRMED_SWITCH_DECISION_MESSAGE } from "@/lib/customer-contracts/confirmedSwitchEnding"
 import { createCustomerInternalNoteAction, previewCustomerContractWithdrawalAction, registerCustomerLifecycleDecisionAction, savePowerOfAttorneyScopeAction, saveReviewedCustomerWithdrawalAction } from "./actions"
 import { stockholmDateTimeInputValue } from "@/lib/time/stockholm"
-import { WithdrawalDecisionForm } from './withdrawal-decision-form'
+import { DecisionScopeField, WithdrawalDecisionForm } from './withdrawal-decision-form'
 import type { AuditLogRow, CustomerInternalNoteRow, CustomerSiteRow, MeteringPointRow } from "@/lib/masterdata/types"
 
 import type { PowerOfAttorneyRow, CustomerBlockerRow } from "@/lib/operations/types"
@@ -113,11 +114,13 @@ export function LifecycleDecisionSection({
   contracts,
   companyEndingWaits = false,
   confirmedSwitchAhead = false,
+  decisionInProgress = false,
 }: {
   customerId: string;
   canWrite?: boolean;
   companyEndingWaits?: boolean;
   confirmedSwitchAhead?: boolean;
+  decisionInProgress?: boolean;
   sites: CustomerSiteRow[];
   meteringPoints: MeteringPointRow[];
   contracts: CustomerContractRow[];
@@ -128,6 +131,12 @@ export function LifecycleDecisionSection({
     contracts[0] ??
     null;
 
+  const siteName = (id: string | null) => sites.find((site) => site.id === id)?.site_name || null;
+  const scopeNames: Record<string, string> = Object.fromEntries([
+    ...contracts.map((contract) => [`contract:${contract.id}`, `avtalet ${contract.contract_name}`]),
+    ...sites.map((site) => [`site:${site.id}`, site.site_name || "den valda anläggningen"]),
+    ...meteringPoints.map((point) => [`metering_point:${point.id}`, `mätpunkt ${point.meter_point_id}${siteName(point.site_id) ? ` på ${siteName(point.site_id)}` : ""}`]),
+  ]);
   const targetOptions = () => (
     <>
       <option value="customer:">Hela kundprocessen</option>
@@ -244,16 +253,7 @@ export function LifecycleDecisionSection({
       <p className="mt-1 text-sm leading-6 text-slate-700">{input.description}</p>
 
       <div className="mt-4 grid gap-3">
-        <label className="grid gap-1 text-sm">
-          <span className="font-medium text-slate-700">Gäller</span>
-          <select
-            name="scope_target"
-            defaultValue={input.defaultTarget}
-            className="rounded-2xl border border-slate-300 bg-white px-4 py-3"
-          >
-            {targetOptions()}
-          </select>
-        </label>
+        <DecisionScopeField defaultTarget={input.defaultTarget} options={targetOptions()} names={scopeNames} />
         {fields(input.reasonPlaceholder)}
         <label className="flex items-start gap-3 rounded-2xl border border-slate-300 bg-white p-3 text-sm text-slate-700">
           <input type="checkbox" name="confirmed" value="true" required className="mt-1" />
@@ -277,6 +277,7 @@ export function LifecycleDecisionSection({
         </p>
       </div>
       {companyEndingWaits ? <p role="alert" className="mt-4 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-950">{COMPANY_DECISION_WAITS_MESSAGE}</p> : null}
+      {decisionInProgress ? <p role="status" className="mt-4 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-950">{CUSTOMER_CASE_IN_PROGRESS_MESSAGE}</p> : null}
       {confirmedSwitchAhead ? <p role="alert" className="mt-4 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-950">{CONFIRMED_SWITCH_DECISION_MESSAGE}</p> : null}
       <div className="mt-5 grid gap-4 xl:grid-cols-3">
         <WithdrawalDecisionForm
@@ -284,6 +285,7 @@ export function LifecycleDecisionSection({
           intentId={randomUUID()}
           defaultTarget={activeContract ? `contract:${activeContract.id}` : "customer:"}
           options={targetOptions()}
+          scopeNames={scopeNames}
           fields={fields("Exempel: Kunden ångrade avtalet via telefon inom ångerfristen.")}
           previewAction={previewCustomerContractWithdrawalAction}
           saveAction={saveReviewedCustomerWithdrawalAction}

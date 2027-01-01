@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { EDIEL_OPERATIONAL_CASE_SOURCES, isEdielOperationalCaseSource } from '@/lib/ediel/operations/operationalCaseSources'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -86,7 +87,7 @@ function StatCard({ label, value, href, tone = 'info' }: { label: string; value:
 }
 function formatDate(value: string | null | undefined) {
   if (!value) return '—'
-  return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+  return formatSwedishTime(value, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 export default async function AdminControlTowerPage({ searchParams }: { searchParams: SearchParams }) {

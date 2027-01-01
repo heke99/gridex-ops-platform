@@ -1,4 +1,6 @@
 import type { EmailAttachment } from '@/lib/email/providers/types'
+import { documentFontObjects, documentFontSupports, documentFontText } from '@/lib/pdf/documentFont'
+import { withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
 
 export type AgreementPdfLegalVersion = {
   type: string
@@ -42,6 +44,8 @@ export type AgreementPdfInput = {
   priceLines?: string[]
   bindingMonths?: number | null
   noticeMonths?: number | null
+  /** Kunden avböjde den valfria fullmakten. */
+  powerOfAttorneyDeclined?: boolean
   legalVersions: AgreementPdfLegalVersion[]
   signatureSnapshotSha256?: string | null
 }
@@ -78,7 +82,11 @@ function pdfSafeText(value: unknown) {
     .replace(/[\u2010-\u2015]/g, '-')
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201c\u201d]/g, '"')
-    .replace(/[^\x20-\x7e\xa0-\xff]/g, '?')
+    .replace(/[^\x20-\x7e\xa0-\xff]/gu, character => !documentFontSupports(character) ? '?' : character)
+}
+
+function needsDocumentFont(value: string) {
+  return /[^\x20-\x7e\xa0-\xff]/.test(pdfSafeText(value))
 }
 
 function escapePdfString(value: string) {
@@ -211,10 +219,12 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
     addWrapped(lines, 'Pris enligt det publicerade erbjudande som accepterades när avtalet tecknades.')
   }
 
-  if (input.withdrawalDeadline) {
+  // Samma sista dag som i mejlet, på Mina sidor och i ärendet.
+  const lastWithdrawalDay = withdrawalLastDayForDisplay(input.withdrawalDeadline)
+  if (lastWithdrawalDay) {
     lines.push({ text: '' })
     lines.push({ text: 'ÅNGERRÄTT', style: 'heading' })
-    addWrapped(lines, `Din ångerfrist gäller till ${formatDateTime(input.withdrawalDeadline)}. Information om hur du använder ångerrätten finns i de villkor du accepterade.`)
+    addWrapped(lines, `Du kan ångra avtalet till och med ${lastWithdrawalDay}. Information om hur du använder ångerrätten finns i de villkor du accepterade.`)
   }
 
   lines.push({ text: '' })
@@ -226,6 +236,7 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
       addWrapped(lines, `- ${version.title}${version.version ? ` (version ${version.version})` : ''}`, 'small', 88)
     }
   }
+  if (input.powerOfAttorneyDeclined) addWrapped(lines, 'Du lämnade ingen fullmakt när du tecknade avtalet.', 'small', 88)
   addWrapped(lines, 'De fullständiga, versionslåsta dokumenten finns bevarade tillsammans med ditt avtal. Den här bekräftelsen återger kunduppgifterna och de kommersiella huvudvillkoren utan interna system- eller bevisuppgifter.', 'small', 88)
 
   lines.push({ text: '' })
@@ -253,14 +264,15 @@ function contentStream(lines: PdfLine[]) {
   let currentFont = ''
   let currentSize = 0
   for (const line of lines) {
-    const metrics = lineMetrics(line.style)
+    const embedded = needsDocumentFont(line.text)
+    const metrics = { ...lineMetrics(line.style), ...(embedded ? { font: 'F3' } : {}) }
     if (metrics.font !== currentFont || metrics.size !== currentSize) {
       commands.push(`/${metrics.font} ${metrics.size} Tf`)
       currentFont = metrics.font
       currentSize = metrics.size
     }
     commands.push(`0 -${metrics.leading} Td`)
-    commands.push(`(${escapePdfString(line.text)}) Tj`)
+    commands.push(`${embedded ? documentFontText(pdfSafeText(line.text)) : `(${escapePdfString(line.text)})`} Tj`)
   }
   commands.push('ET')
   return Buffer.from(commands.join('\n'), 'latin1')
@@ -311,6 +323,9 @@ export function buildLinesPdfBuffer(lines: PdfLine[]): Buffer {
   const pagesId = addObject('')
   const fontRegularId = addObject('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>')
   const fontBoldId = addObject('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>')
+  // Fem objekt, bara när en rad behöver tecken som Helvetica saknar.
+  const unicodeFontId = lines.some(line => needsDocumentFont(line.text)) ? objects.length + 1 : null
+  if (unicodeFontId) documentFontObjects(unicodeFontId).forEach(addObject)
   const pageIds: number[] = []
 
   for (const lines of pages) {
@@ -320,7 +335,7 @@ export function buildLinesPdfBuffer(lines: PdfLine[]): Buffer {
       stream,
       Buffer.from('\nendstream', 'latin1'),
     ]))
-    const pageId = addObject(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${fontRegularId} 0 R /F2 ${fontBoldId} 0 R >> >> /Contents ${contentId} 0 R >>`)
+    const pageId = addObject(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${fontRegularId} 0 R /F2 ${fontBoldId} 0 R${unicodeFontId ? ` /F3 ${unicodeFontId} 0 R` : ''} >> >> /Contents ${contentId} 0 R >>`)
     pageIds.push(pageId)
   }
 
@@ -352,10 +367,14 @@ export function buildLinesPdfBuffer(lines: PdfLine[]): Buffer {
   return Buffer.concat(chunks)
 }
 
+export function confirmationFilename(contractNumber: string): string {
+  const safeContractNumber = contractNumber.replace(/[^a-zA-Z0-9_-]+/g, '-') || 'avtal'
+  return `avtalsbekraftelse-${safeContractNumber}.pdf`
+}
+
 export function buildAgreementPdfAttachment(input: AgreementPdfInput): EmailAttachment {
-  const safeContractNumber = input.contractNumber.replace(/[^a-zA-Z0-9_-]+/g, '-') || 'avtal'
   return {
-    filename: `avtalsbekraftelse-${safeContractNumber}.pdf`,
+    filename: confirmationFilename(input.contractNumber),
     content: buildAgreementPdfBuffer(input).toString('base64'),
     contentType: 'application/pdf',
   }

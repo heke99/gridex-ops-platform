@@ -11,6 +11,13 @@ export type ContractPricingField =
 export type ContractPricingErrors = Partial<Record<ContractPricingField, string>>
 
 export type CatalogPrices = {
+  start_fee_sek?: number | null
+  admin_fee_sek?: number | null
+  break_fee_sek?: number | null
+  green_fee_mode?: string | null
+  green_fee_value?: number | null
+  notice_months?: number | null
+  optional_fee_lines?: unknown[] | null
   fixed_price_ore_per_kwh?: number | null
   spot_markup_ore_per_kwh?: number | null
   variable_fee_ore_per_kwh?: number | null
@@ -19,6 +26,14 @@ export type CatalogPrices = {
 }
 
 export type SubmittedPrices = {
+  startFeeSek?: number | null
+  adminFeeSek?: number | null
+  breakFeeSek?: number | null
+  greenFeeMode?: string | null
+  greenFeeValue?: number | null
+  noticeMonths?: number | null
+  /** Utelämnas när formuläret inte lämnade något besked om tillval. */
+  optionalFeeLines?: unknown[] | null
   fixedPriceOrePerKwh?: number | null
   spotMarkupOrePerKwh?: number | null
   variableFeeOrePerKwh?: number | null
@@ -32,6 +47,24 @@ function present(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
+function feeLineKey(line: unknown): string {
+  const row = (line && typeof line === 'object' ? line : {}) as Record<string, unknown>
+  const amount = row.amount == null || row.amount === '' ? null : Number(String(row.amount).replace(',', '.'))
+  return JSON.stringify([String(row.label ?? '').trim(), amount, String(row.unit ?? 'sek').trim() || 'sek'])
+}
+
+/**
+ * Tillvalen som ska gälla. Null betyder att inget besked lämnades och ger katalogens tillval.
+ * En tom lista betyder att alla tillval är borttagna. Oförändrade rader behåller katalogens alla uppgifter.
+ */
+export function chosenFeeLines<T>(submitted: T[] | null | undefined, catalog: T[] | null | undefined): T[] {
+  return submitted && feeLinesDiffer(submitted, catalog) ? submitted : catalog ?? []
+}
+
+function feeLinesDiffer(submitted: unknown[], catalog: unknown[] | null | undefined): boolean {
+  return submitted.map(feeLineKey).join() !== (catalog ?? []).map(feeLineKey).join()
+}
+
 /** True when a submitted price differs from the catalog value it replaces. */
 export function catalogPricesOverridden(catalog: CatalogPrices | null | undefined, submitted: SubmittedPrices): boolean {
   if (!catalog) return false
@@ -41,7 +74,14 @@ export function catalogPricesOverridden(catalog: CatalogPrices | null | undefine
     [submitted.variableFeeOrePerKwh, catalog.variable_fee_ore_per_kwh],
     [submitted.monthlyFeeSek, catalog.monthly_fee_sek],
     [submitted.invoiceFeeSek, catalog.invoice_fee_sek],
+    [submitted.startFeeSek, catalog.start_fee_sek],
+    [submitted.adminFeeSek, catalog.admin_fee_sek],
+    [submitted.breakFeeSek, catalog.break_fee_sek],
+    [submitted.greenFeeValue, catalog.green_fee_value],
+    [submitted.noticeMonths, catalog.notice_months],
   ]
+  if (submitted.optionalFeeLines && feeLinesDiffer(submitted.optionalFeeLines, catalog.optional_fee_lines)) return true
+  if (submitted.greenFeeMode && submitted.greenFeeMode !== (catalog.green_fee_mode ?? 'none')) return true
   return pairs.some(([next, current]) => present(next) && (!present(current) || Math.abs(next - current) > 1e-9))
 }
 

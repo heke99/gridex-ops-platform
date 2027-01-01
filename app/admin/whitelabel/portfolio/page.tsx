@@ -2,7 +2,7 @@ import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { CustomerPortfolioPanel, PortfolioInsightsPanel } from '@/components/admin/analytics/CustomerPortfolioViews'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
-import { getCustomerPortfolio, getCustomerPortfolioInsights, type WhiteLabelPlatformOption } from '@/lib/analytics/customerPortfolio'
+import { getCustomerPortfolio, getCustomerPortfolioInsights, getWhiteLabelCompanyDetail, type WhiteLabelPlatformOption } from '@/lib/analytics/customerPortfolio'
 import { formatMwh, formatNumber } from '@/lib/analytics/utils'
 import { resolveWhiteLabelPortfolio, summarizeWhiteLabelOverview } from './scope'
 
@@ -69,10 +69,10 @@ export default async function WhiteLabelPortfolioPage({ searchParams }: PageProp
   }
 
   const { platforms, platform, tenants, selected, from, month } = scope
-  const detail = selected ? await Promise.all([
+  const detail = selected ? await getWhiteLabelCompanyDetail(() => Promise.all([
     getCustomerPortfolio(selected.companyId, from, month),
     getCustomerPortfolioInsights(selected.companyId, from, month),
-  ]) : null
+  ])) : null
   const totals = summarizeWhiteLabelOverview(tenants)
   const href = (company?: string) => `${portfolioPath}?${queryFor(month, platform.id, company)}`
   const exportHref = `${portfolioPath}/export?${queryFor(month, platform.id, selected?.companyId)}`
@@ -98,7 +98,12 @@ export default async function WhiteLabelPortfolioPage({ searchParams }: PageProp
           <button className="rounded-2xl bg-slate-950 px-4 py-2.5 text-sm font-black text-white hover:bg-slate-800">Visa</button>
         </form>
 
-        {selected && detail ? (
+        {selected && !detail ? (
+          <p role="status" className="text-sm font-semibold text-slate-800">
+            {selected.companyName} har lämnat plattformen. Bara de sparade månadssiffrorna i översikten visas.{' '}
+            <Link href={href()} className="font-bold text-emerald-800 underline">Visa alla bolag</Link>
+          </p>
+        ) : selected && detail ? (
           <>
             <p className="text-sm font-bold text-slate-600">
               <Link href={href()} className="text-emerald-800 underline">← Alla bolag</Link> · {selected.companyName} ·{' '}
@@ -115,7 +120,7 @@ export default async function WhiteLabelPortfolioPage({ searchParams }: PageProp
             <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <Stat label="Bolag" value={formatNumber(tenants.length)} />
               <Stat label="Aktiva kunder" value={formatNumber(totals.activeCustomers)} hint={`+${formatNumber(totals.newCustomers)} nya, −${formatNumber(totals.churnedCustomers)} lämnade`} />
-              <Stat label="Fullmakter / mätvärdesbegäran" value={`${formatNumber(totals.poaRequested)} / ${formatNumber(totals.meteringRequestsTotal)}`} hint="Begärda i månaden" />
+              <Stat label="Fullmakter / mätvärdesbegäran" value={`${formatNumber(totals.poaRequested)} / ${formatNumber(totals.meteringRequestsTotal)}`} hint="Skapade fullmakter och skickade begäranden i månaden" />
               <Stat label="Prognos 12 mån" value={formatMwh(totals.forecast12mKwh)} hint={`Månad ${formatMwh(totals.forecastMonthKwh)} · 3 mån ${formatMwh(totals.forecast3mKwh)} · 6 mån ${formatMwh(totals.forecast6mKwh)}`} />
             </section>
             <div className="overflow-x-auto rounded-3xl border border-slate-200 bg-white shadow-sm">
@@ -127,7 +132,7 @@ export default async function WhiteLabelPortfolioPage({ searchParams }: PageProp
                     <th className="px-4 py-3 text-right">Nya</th>
                     <th className="px-4 py-3 text-right">Lämnade</th>
                     <th className="px-4 py-3 text-right">Netto</th>
-                    <th className="px-4 py-3 text-right">Fullmakter</th>
+                    <th className="px-4 py-3 text-right">Skapade fullmakter</th>
                     <th className="px-4 py-3 text-right">Giltiga fullmakter</th>
                     <th className="px-4 py-3 text-right">Mätvärdesbegäran</th>
                     <th className="px-4 py-3 text-right">Prognos månad</th>

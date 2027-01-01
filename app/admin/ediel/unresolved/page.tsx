@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { DiagnosticDetails, operatorLabel, operatorNotice } from '@/components/admin/ediel/OperatorFeedback'
 import Link from 'next/link'
 import { closeWrongRecipientContrl } from './manualActions'
@@ -27,7 +28,7 @@ function text(value: unknown): string {
 function dateText(value: unknown): string {
   if (typeof value !== 'string' || !value) return '—'
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('sv-SE')
+  return Number.isNaN(date.getTime()) ? value : formatSwedishTime(date)
 }
 
 /** R-ALLM-X-063: original utan bolag. Visas för plattformen oavsett vilket bolag som är valt. */

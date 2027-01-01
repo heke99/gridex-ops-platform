@@ -272,6 +272,17 @@ jobs:
         run: |
           set -euo pipefail
           [[ -n "$GRIDEX_E2E_BASE_URL" ]] || { echo 'GRIDEX_E2E_BROWSER_BASE_URL is required for soak certification.' >&2; exit 1; }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify the staging target serves this revision before the soak
+        env:
+          GRIDEX_E2E_EXPECTED_CHECKOUT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          GRIDEX_E2E_BROWSER_BASE_URL: ${{ env.GRIDEX_E2E_BASE_URL }}
+          # The staging custom-environment alias is not an immutable preview URL:
+          # bind the deployment id it serves to the release manifest build commit.
+          GRIDEX_E2E_STAGING_IDENTITY_MODE: served-alias
+        run: node scripts/gridex-staging-preview-identity.cjs
       - name: Run pinned k6 soak thresholds
         shell: bash
         run: |

@@ -9,6 +9,7 @@ const io = vi.hoisted(() => ({
   promoteWinner: false, insertError: null as Row | null, loseWinner: false, lifecycleWrites: 0,
   switch: {} as Row, site: {} as Row, point: {} as Row, route: {} as Row,
 }))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc: io.rpc } }))
 vi.mock('@/lib/masterdata/db', () => ({ getGridOwnerById: async () => ({ id: uid(55), company_id: uid(1), ediel_id: '54321', environment: 'test', is_active: true, lifecycle_status: 'active' }),
   getCustomerSiteById: async () => io.site, getMeteringPointById: async () => io.point }))
@@ -17,7 +18,7 @@ vi.mock('@/lib/ediel/prodat', () => ({ allocateProdatSwitchWireReferences: io.al
 vi.mock('@/lib/ediel/flows/prodatSwitchCancellation', () => ({ prepareAndQueueSwitchCancellation: vi.fn() }))
 vi.mock('@/lib/ediel/intent/switchRenderGateway', () => ({ renderAndQueueNormalSwitch: io.gateway }))
 vi.mock('@/lib/ediel/db', () => ({ linkEdielMessage: vi.fn() }))
-vi.mock('@/lib/legal/authorizationChain', () => ({ resolveAuthorizationDocumentIdForPowerOfAttorney: vi.fn() }))
+vi.mock('@/lib/legal/authorizationChain', () => ({ resolveAuthorizationDocumentIdForPowerOfAttorney: async () => uid(12) }))
 vi.mock('@/lib/ediel/core/productionGuards', () => ({ isEdielPortalParty: () => false }))
 // Bolagets läge har egna prov i r4456-z03-production-environment. Här är bolaget i test.
 vi.mock('@/lib/ediel/flows/switchEnvironment', () => ({ resolveSwitchRuntimeEnvironment: async () => 'test' }))
@@ -106,7 +107,17 @@ beforeEach(() => {
     expect(table).toBe('ediel_message_intents')
     return query()
   })
-  io.rpc.mockResolvedValue({ data: { ok: true }, error: null })
+  io.rpc.mockImplementation(async (name: string, args: Row) => {
+    if (name === 'gridex_assert_supplier_switch_ready') return { data: { ok: true, power_of_attorney_id: uid(24) }, error: null }
+    if (name === 'ediel_ensure_signed_contract_sources_v1') {
+      const at = '2027-01-31T23:00:00.000Z'
+      expect(args).toEqual({ p_company_id: uid(1), p_contract_id: uid(6), p_customer_id: uid(2), p_site_id: uid(3),
+        p_point_id: uid(5), p_actor_user_id: uid(9), p_environment: 'test', p_at: at, p_check_only: true, p_agreement_base64: null })
+      return { data: { status: 'ready', companyId: uid(1), contractId: uid(6), customerId: uid(2), siteId: uid(3),
+        meteringPointId: uid(5), actorUserId: uid(9), environment: 'test', at }, error: null }
+    }
+    throw Error('Unexpected RPC ' + name)
+  })
   io.site = { grid_owner_id: uid(55), id: uid(3), company_id: uid(1), customer_id: uid(2), normalized_facility_id: '735123456789012345', grid_area_code: 'TES' }
   io.point = { grid_owner_id: uid(55), id: uid(5), company_id: uid(1), customer_id: uid(2), site_id: uid(3), grid_area_code: 'TES', meter_point_id: '735123456789012345' }
   io.switch = { grid_owner_id: uid(55), id: uid(4), company_id: uid(1), customer_id: uid(2), site_id: uid(3), metering_point_id: uid(5),
@@ -146,6 +157,15 @@ describe('normal switch insert-only intent source', () => {
     await expect(prepareAndQueueEdielZ03({ actorUserId: uid(9), switchRequestId: uid(4) }))
       .rejects.toThrow('prodat_selected_customer_site_point_scope_mismatch')
     expect(io.rows).toHaveLength(0)
+    expect(io.gateway).not.toHaveBeenCalled()
+  })
+
+  it('stops before inserting the intent when no signed source is available', async () => {
+    const ready = io.rpc.getMockImplementation()!
+    io.rpc.mockImplementation((name: string, args: Row) => name === 'ediel_ensure_signed_contract_sources_v1'
+      ? { data: { status: 'held', reason: 'identity' }, error: null } : ready(name, args))
+    await expect(prepareAndQueueEdielZ03({ actorUserId: uid(9), switchRequestId: uid(4) })).rejects.toThrow('contract_check_identity')
+    expect(io.writes).toEqual([])
     expect(io.gateway).not.toHaveBeenCalled()
   })
 
@@ -299,7 +319,7 @@ it.each([{ legacy: 'missing' }, { legacy: 'stale' }, { objectId: '73512345678901
     pointId: '735123456789012345', identityAgency: '9', legalActorId: uid(23), legalSenderId: '12345',
     legalReceiverId: '54321', requestedMethod: 'Z03', gridArea: 'TES', protectedContractHash: 'a'.repeat(64) }
   io.rpc.mockImplementation(async (name: string) => {
-    if (name === 'gridex_assert_supplier_switch_ready') return { data: { ok: true } }
+    if (name === 'gridex_assert_supplier_switch_ready') return { data: { ok: true, power_of_attorney_id: uid(24) } }
     if (name === 'ediel_qualify_bilateral_prodat_switch_preparation_v1') return { data: 'none' in change ? null : receipt }
     if (name === 'ediel_contract_metering_request_source_v1') return { data: basis }
     throw Error('Unexpected RPC')

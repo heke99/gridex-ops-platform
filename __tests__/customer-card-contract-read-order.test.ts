@@ -70,6 +70,8 @@ vi.mock('@/lib/supabase/service', () => ({
     },
   },
 }))
+// Notisen om stängd portal provas i ratta-w-portal.test.ts.
+vi.mock('@/components/admin/customers/ClosedPortalAccessNotice', () => ({ default: () => null }))
 vi.mock('@/components/admin/customers/CustomerActionsMenu', () => ({
   default: ({ children }: { children: React.ReactNode }) => React.createElement('div', null, children),
 }))

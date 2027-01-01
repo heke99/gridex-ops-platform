@@ -9,6 +9,7 @@ import {
   energySharingNextStatuses,
   isEnergySharingStatus,
 } from '@/lib/ediel/energySharing/manualCases'
+import { PAGE_SIZE, readComplete } from '@/lib/ediel/energySharing/completeRead'
 import { PointTests } from './PointTests'
 import type { PointTest } from '@/lib/ediel/energySharing/pointTest'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
@@ -124,6 +125,7 @@ type PointRow = {
 
 const pointTypeLabel = (type: string) =>
   (ENERGY_SHARING_POINT_TYPES as readonly string[]).includes(type) ? ENERGY_SHARING_POINT_TYPE_LABELS[type as keyof typeof ENERGY_SHARING_POINT_TYPE_LABELS] : type
+const OPEN_STATUSES = ['anmald', 'granskning', 'komplettering', 'bekraftad']
 const closed = (status: string) => status === 'avvisad' || status === 'avslutad'
 
 export default async function EnergySharingPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
@@ -133,23 +135,38 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
     return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p>Välj ett bolag där du har behörighet att hantera energidelning.</p></main>
   }
   const supabase = await createSupabaseServerClient()
-  const { data, error } = await supabase
+  // Öppna ärenden läses alltid fullständigt. Annars kan ett befintligt par se ut att saknas (OPS-170).
+  const caseColumns = 'id,customer_id,metering_point_id,status,notified_at,sharing_start_date,sharing_end_date,handler_note,confirmed_at,retain_until'
+  const open = await readComplete<CaseRow>((after) => {
+    const query = supabase.from('energy_sharing_cases' as never).select(caseColumns, { count: 'exact' }).eq('company_id', guard.companyId!)
+      .in('status', OPEN_STATUSES).order('id').limit(PAGE_SIZE)
+    return after ? query.gt('id', after) : query
+  })
+  const { data: closedData, error: closedError } = await supabase
     .from('energy_sharing_cases' as never)
-    .select('id,customer_id,metering_point_id,status,notified_at,sharing_start_date,sharing_end_date,handler_note,confirmed_at,retain_until')
+    .select(caseColumns)
     .eq('company_id', guard.companyId)
+    .in('status', ['avvisad', 'avslutad'])
     .order('notified_at', { ascending: false })
     .limit(200)
-  const rows = (data ?? []) as CaseRow[]
-  const caseIds = rows.map((row) => row.id)
-  const { data: pointData, error: pointError } = caseIds.length === 0
-    ? { data: [], error: null }
-    : await supabase
-      .from('energy_sharing_case_points' as never)
-      .select('id,case_id,metering_point_id,point_type,external_supplier,share,valid_from,valid_to')
-      .eq('company_id', guard.companyId)
-      .in('case_id', caseIds)
-      .order('point_type')
-      .order('metering_point_id')
+  const error = open.error ?? closedError
+  const rows = [...new Map([...open.rows, ...((closedData ?? []) as CaseRow[])].map((row) => [row.id, row])).values()]
+    .sort((left, right) => Date.parse(right.notified_at) - Date.parse(left.notified_at))
+  const points: PointRow[] = []
+  let pointError: unknown = null
+  for (let offset = 0; offset < rows.length && !pointError; offset += 200) {
+    const caseIds = rows.slice(offset, offset + 200).map((row) => row.id)
+    const read = await readComplete<PointRow>((after) => {
+      const query = supabase.from('energy_sharing_case_points' as never)
+        .select('id,case_id,metering_point_id,point_type,external_supplier,share,valid_from,valid_to', { count: 'exact' })
+        .eq('company_id', guard.companyId!).in('case_id', caseIds).order('id').limit(PAGE_SIZE)
+      return after ? query.gt('id', after) : query
+    })
+    pointError = read.error
+    points.push(...read.rows)
+  }
+  points.sort((left, right) => left.point_type.localeCompare(right.point_type) || left.metering_point_id.localeCompare(right.metering_point_id)
+    || left.valid_from.localeCompare(right.valid_from))
   const confirmedIds = rows.filter(row => row.status === 'bekraftad').map(row => row.id)
   const today = stockholmDateForInstant(new Date())
   const { data: pointTests, error: testError } = pointError || !confirmedIds.length
@@ -165,13 +182,17 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
     .eq('status', 'held')
     .order('created_at', { ascending: true })
     .limit(200)
-  const { data: requestData, error: requestError } = await supabase
+  // Klara begäranden läses för sig, så att många spärrade inte kan dölja en som går att lämna.
+  const requestsWith = (status: 'ready' | 'held') => supabase
     .from('ediel_energy_sharing_s_requests' as never)
     .select('id,environment,reference,status,hold_reason,hold_until,requested_start,counterpart,case_id,request_points')
-    .eq('company_id', guard.companyId)
-    .in('status', ['held', 'ready'])
+    .eq('company_id', guard.companyId as string)
+    .eq('status', status)
     .order('prepared_at', { ascending: true })
     .limit(200)
+  const [readyRequests, heldRequests] = await Promise.all([requestsWith('ready'), requestsWith('held')])
+  const requestData = [...(readyRequests.data ?? []), ...(heldRequests.data ?? [])]
+  const requestError = readyRequests.error ?? heldRequests.error
   const { data: endData, error: endError } = await supabase
     .from('ediel_energy_sharing_s_relations' as never)
     .select('id,environment,permission_ref,end_reason,end_time,end_queue_key,end_requested_at')
@@ -189,10 +210,10 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
     .limit(200)
   const { data: linkData, error: linkError } = await supabase.rpc('gridex_energy_sharing_link_overview_v1' as never, { p_company_id: guard.companyId } as never)
   const pointsByCase = new Map<string, PointRow[]>()
-  for (const point of (pointData ?? []) as PointRow[]) pointsByCase.set(point.case_id, [...(pointsByCase.get(point.case_id) ?? []), point])
+  for (const point of points) pointsByCase.set(point.case_id, [...(pointsByCase.get(point.case_id) ?? []), point])
   // En begäran gäller delningens egen anläggning och kundens övriga punkter i ärendet.
   const caseById = new Map(rows.map((row) => [row.id, row]))
-  const requests = ((requestData ?? []) as (SModeRequestRow & { case_id: string; request_points: string[] | null })[]).map((row) => ({
+  const requests = (requestData as (SModeRequestRow & { case_id: string; request_points: string[] | null })[]).map((row) => ({
     ...row, points: row.request_points ?? (caseById.has(row.case_id) ? [caseById.get(row.case_id)!.metering_point_id] : []) }))
   const sModeOpen = sModeEffectiveAt(new Date())
   return (

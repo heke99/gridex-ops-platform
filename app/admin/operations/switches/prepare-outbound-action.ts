@@ -18,7 +18,7 @@ function renderText(error: unknown): string {
   if (!(error instanceof ProdatRenderValidationError)) return ''
   const reasons = [...new Set(error.issues.map(issue => issue.code === 'PRODAT_INVOICEE_VALUE_MISMATCH' || issue.code === 'PRODAT_INVOICEE_EVIDENCE_INVALID'
     ? 'Ärendets uppgift om fakturamottagare stämmer inte med de godkända kunduppgifterna' : issue.title))]
-  return `Z03 kunde inte skapas. ${reasons.join('. ')}.`
+  return `Anmälan kunde inte skapas. ${reasons.join('. ')}.`
 }
 
 async function withReason(work: () => Promise<void>): Promise<PrepareSwitchOutboundResult> {
@@ -37,14 +37,19 @@ async function withReason(work: () => Promise<void>): Promise<PrepareSwitchOutbo
       traceApiError('supplier_switch_prepare_outbound', error)
       const codes = new Set(error.decision.blockingReasons.map(issue => issue.code))
       const messages = []
-      if (codes.has('production_send_locked')) messages.push('Utskicket är låst för avsändarprofilen.')
-      if (codes.has('production_route_profile_not_ready')) messages.push('Nätägarens rutt är inte klar för produktion.')
-      if (!messages.length) messages.push('Utskicket stoppades vid kontroll av rutten.')
-      messages.push('Be plattformsansvarig kontrollera bolagets avsändarprofil och rutt till nätägaren.')
+      if (codes.has('production_send_locked')) messages.push('Bolaget får inte skicka till nätägaren ännu.')
+      if (codes.has('production_route_profile_not_ready')) messages.push('Kopplingen till nätägaren saknas eller är inte klar.')
+      if (codes.has('missing_route')) messages.push('Kopplingen till nätägaren saknas.')
+      if (codes.has('ambiguous_route')) messages.push('Det finns flera kopplingar till nätägaren, och systemet kan inte välja mellan dem.')
+      if (codes.has('missing_company_actor_setting')) messages.push('Bolagets Ediel-id saknas.')
+      if (codes.has('ambiguous_sender_settings')) messages.push('Bolaget har flera Ediel-id, och systemet kan inte välja mellan dem.')
+      if (codes.has('missing_grid_owner_id')) messages.push('Anläggningen saknar nätägare.')
+      if (!messages.length) messages.push('Kopplingen till nätägaren kunde inte godkännas.')
+      messages.push('Kontakta support, som kontrollerar bolagets koppling till nätägaren.')
       return { error: messages.join(' ') }
     }
     const held = renderText(error) || (error instanceof Error ? heldBasisText(error.message) : '')
-    return { error: held || userFacingMessage(error, { context: 'supplier_switch_prepare_outbound', fallback: 'Utskicket kunde inte förberedas. Försök igen, eller kontakta drift om felet kvarstår.' }) }
+    return { error: held || userFacingMessage(error, { context: 'supplier_switch_prepare_outbound', fallback: 'Anmälan kunde inte göras. Försök igen, eller kontakta support om felet är kvar.' }) }
   }
 }
 
@@ -58,7 +63,7 @@ export async function prepareInitialSwitchOutboundAction(_previous: PrepareSwitc
   return withReason(() => prepareInitialSwitchEdielFromCustomerAction(form))
 }
 
-/** "Förbered Z03" på kundkortet och i ärendet: samma åtgärd som förut, men skälet visas när den stoppas. */
+/** Anmälan på kundkortet och i ärendet: samma åtgärd som förut, men skälet visas när den stoppas. */
 export async function prepareZ03WithReasonAction(_previous: PrepareSwitchOutboundResult, form: FormData): Promise<PrepareSwitchOutboundResult> {
   return withReason(() => prepareSwitchZ03Action(form))
 }

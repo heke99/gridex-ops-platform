@@ -1,6 +1,7 @@
 import type { ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
 import {
   inboundLegalReceiverEdielId,
+  utiltsSubordinateRole,
   resolveInboundTenantFromIdentifiers,
   type InboundTenantEvidence,
   type InboundTenantResolution as SharedInboundTenantResolution,
@@ -126,6 +127,7 @@ export async function resolveTenantForInboundEdiel(input: ResolveTenantForInboun
     messageFamily: input.parsed.messageFamily,
     messageCode: input.parsed.messageCode,
     receivedAt: input.receivedAt,
+    subordinateRole: utiltsSubordinateRole(input.parsed.rawPayload),
   })
 
   return adaptResolution(resolution)

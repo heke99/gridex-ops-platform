@@ -1,3 +1,4 @@
+import { formatSwedishTime } from "@/lib/time/swedishTime"
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { canonicalLegalModuleLabel } from "@/lib/legal/canonicalModules";
@@ -32,11 +33,7 @@ function formatDate(value: string | null): string | null {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleDateString("sv-SE", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
+  return formatSwedishTime(date, { year: "numeric", month: "long", day: "numeric" });
 }
 
 export async function generateMetadata({

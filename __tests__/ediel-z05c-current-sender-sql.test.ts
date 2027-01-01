@@ -47,10 +47,11 @@ it('first Z05/C restoration requires the current physical sender registry and ex
   expect(['applied_to_captured_preimage', 'already_captured_postimage']).toContain(report.migrationApplication)
   // A captured preimage receives this migration's exact postimage; the current
   // captured owner also includes Z04/C, production receipt, Z23, cancellation,
-  // late ground and the own reading of every installation.
+  // late ground, the own reading of every installation and
+  // the check of the party in UNB (20270120679360).
   expect(report.installedBodySha256).toBe(report.migrationApplication === 'applied_to_captured_preimage'
     ? 'aab2d2f6dcbfe17e31f92c07a70c9f9346396a2c1435a5976b1d70c8e58cb2b7'
-    : '6dc2b36390c236f29828b1c5c91b0b6f84448236fcd229ac16a899eb10b9fe9a')
+    : '7d2565b73486c209f0eddd3b5d0d5b5049976cc7a35fc35c95815d2b0254ebdc')
   expect(report.metadataPreserved).toBe(true)
   expect(report.proofLimits).toEqual({
     nativeConcurrency: 'NOT_EXERCISED',

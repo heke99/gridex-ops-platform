@@ -10,6 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { parseMimeSource } from '@/lib/inbound-mail/manualMailboxPoller'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { createNativeRestStack } from './helpers/nativeRestStack'
+import { selectAs } from './helpers/twoTenantNativeSql'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { applyProtectedCustomerRegister } from './helpers/protectedCustomerRegister'
 
@@ -45,6 +46,8 @@ beforeAll(async () => {
     await db.exec('begin'); await db.exec(MIGRATION); await db.exec('rollback')
     // R19: en bilaga är begränsad tills kunden är kopplad. Samma läsfunktioner som i drift.
     await applyProtectedCustomerRegister(db, ['20261223400100'])
+    await applyForwardMigration(db, '20270120679278_manual_mail_controlled_open.sql')
+    await applyForwardMigration(db, '20270120679950_manual_mail_original_part')
     await db.exec(`set session_replication_role = replica;
 insert into public.companies(id, name, status, lifecycle_status, is_active) values ('${companyA}', 'Bolag Alfa', 'active', 'active', true), ('${companyB}', 'Bolag Beta', 'active', 'active', true), ('${closed}', 'Stängt bolag', 'closed', 'closed', false);
 insert into auth.users(id, email_confirmed_at) select u::uuid, now() from unnest(array['${adminA}','${adminB}','${clerkA}','${reviewer}']) u;
@@ -106,6 +109,13 @@ async function resolve(node: unknown): Promise<ReactElement> {
   if (typeof element.type === 'function' && element.type.constructor.name === 'AsyncFunction') return resolve(await (element.type as (props: unknown) => Promise<unknown>)(element.props))
   const { cloneElement } = await import('react')
   return element.props.children === undefined ? element : cloneElement(element, undefined, await resolve(element.props.children))
+}
+
+const openLetter = async (userId: string, message: string, company: string | null, mimePart: number | null = null) => {
+  const result = await selectAs(stack.db(), { role: 'authenticated', userId },
+    'select public.gridex_read_manual_mail_v1($1,$2,$3) as letter', [message, company, mimePart])
+  expect(result.error).toBeNull()
+  return (result.data as { letter: unknown }[])[0].letter
 }
 
 describe('A05 separata beslut per handling', { timeout: 30_000 }, () => {
@@ -193,6 +203,45 @@ describe('A05 separata beslut per handling', { timeout: 30_000 }, () => {
     const [superseded] = await log('mail_attachment_decision.superseded')
     expect([superseded.company_id, superseded.entity_id]).toEqual([companyB, wrong.id])
     expect(JSON.stringify(superseded)).not.toContain(companyA)
+  })
+
+  it('bolagets brev innehåller bara brevtext även om den sammanställda texten innehåller bilagor', async () => {
+    const marker = 'unik-bilagetext-utanfor-brevet'
+    await stack.db().query('update public.manual_inbound_messages set normalized_text=$1 where id=$2', [marker, owned])
+    const letter = await openLetter(clerkA, owned, companyA)
+    expect(letter).toMatchObject({ body_text: 'Text', normalized_text: null, attachments: [] })
+    expect(JSON.stringify(letter)).not.toContain(marker)
+    expect(await openLetter(clerkA, owned, companyA, part(documents.A).mimePart)).toBeNull()
+    expect(await openLetter(adminA, owned, companyA)).toMatchObject({ body_text: 'Text', normalized_text: null })
+    expect(await openLetter(adminA, owned, companyA, part(documents.A).mimePart)).toMatchObject({ contentBase64: part(documents.A).contentBase64 })
+    expect(await openLetter(reviewer, owned, null)).toMatchObject({ body_text: 'Text', normalized_text: marker })
+  })
+
+  it('aktivt delbeslut för samma bolag kräver den ordinarie beslutsvägen också efter att hela brevet tilldelats', async () => {
+    const a = part(documents.A)
+    await stack.db().query("select public.gridex_decide_manual_mail_attachment_v1($1,$2,$3,$4,'assigned',$5,'Organisationsnumret',null)",
+      [reviewer, mail, a.mimePart, a.sha256, companyA])
+    const decision = (await current(documents.A))!
+    await stack.db().query('update public.manual_inbound_messages set company_id=$1 where id=$2', [companyA, mail])
+    const check = async () => {
+      const queue = await selectAs(stack.db(), { role: 'authenticated', userId: adminA },
+        'select id,subject,from_email from public.gridex_manual_mail_review_v1 where id=$1', [mail])
+      expect(queue).toMatchObject({ error: null, data: [] })
+      for (const user of [adminA, reviewer]) {
+        expect(await openLetter(user, mail, companyA)).toBeNull()
+        for (const original of attachments) expect(await openLetter(user, mail, companyA, original.mimePart)).toBeNull()
+      }
+      expect(await openLetter(adminA, mail, null)).toBeNull()
+      expect(await openLetter(reviewer, mail, null)).toMatchObject({
+        body_text: 'Hemlig brevtext om båda bolagen', subject: 'Fullmakter', from_email: 'avsandare@example.invalid',
+      })
+    }
+    await check()
+    stack.signIn(adminA, companyA)
+    expect((await download(decision.id)).status).toBe(403)
+    await stack.db().query("select public.gridex_link_mail_attachment_customer_v1($1,$2,'K-1')", [reviewer, decision.id])
+    await check()
+    expect(await (await download(decision.id)).text()).toBe(documents.A)
   })
 
   it('hela brevet kan inte ges till ett bolag när en del tillhör ett annat eller hålls centralt', async () => {

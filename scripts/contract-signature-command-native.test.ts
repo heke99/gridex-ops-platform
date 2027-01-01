@@ -5,7 +5,7 @@
 // sendOnlineContractSignatureRequest -> gridex_queue_customer_contract_signature_command_v1.
 // The e-mail queue failure is a scoped BEFORE INSERT fault on tenant_email_outbox (this tenant only), removed in finally.
 import { randomBytes, randomUUID } from 'node:crypto'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { supabaseService } from '@/lib/supabase/service'
 import { sendOnlineContractSignatureRequest } from '@/lib/customer-contracts/onlineSigning'
 import { futureNativeSupplyDate, literal, nativeSql as sql, seedNormalSwitchNativeFixture, type NormalSwitchStageNativeFixture } from './helpers/billing-normal-switch-native-fixture'
@@ -15,6 +15,9 @@ let f: NormalSwitchStageNativeFixture
 const recipient = () => `synthetic-${f.customerId}@example.invalid`
 
 // The cases below sign earlier agreements with an invoice fee in several steps. The rule is back when the file is done.
+// Signing links need an explicit https origin; the native stack has none.
+beforeAll(() => { vi.stubEnv('PUBLIC_SIGNING_BASE_URL', 'https://sign.example.invalid') })
+afterAll(() => { vi.unstubAllEnvs() })
 beforeAll(() => suspendInvoiceFeeRule(sql), 180_000)
 afterAll(() => restoreInvoiceFeeRule(sql), 60_000)
 beforeAll(async () => {
@@ -99,7 +102,7 @@ describe.sequential('OPS-1711-73 signature replacement on the owned native stack
     expect(after).toMatchObject({ status: 'pending_signature', open: [replaced.request.request_id], revoked: [requestId], logs: 1 })
     expect(after.outbox).toHaveLength(1)
     expect(after.outbox[0].log).toBe(replaced.emailResult.log.id)
-    expect(after.outbox[0].html).toMatch(/\/sign\/contract\/[a-f0-9]{64}/)
+    expect(after.outbox[0].html).toMatch(/https:\/\/sign\.example\.invalid\/sign\/contract\/[a-f0-9]{64}/)
     // The durable row is never cancelled: it is sent, retriable or held for the tenant's state (the disposable
     // tenant is not commercially active and the offline provider is unreachable), so the new link is not lost.
     expect(['queued', 'processing', 'sent', 'failed', 'delivery_uncertain', 'blocked_tenant_state']).toContain(after.outbox[0].status)

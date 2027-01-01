@@ -1123,7 +1123,10 @@ async function captureCurrentEdielConfigurationSnapshot(companyId: string, actor
 }
 
 export async function createEdielTestRun(
-  input: CreateEdielTestRunInput
+  input: CreateEdielTestRunInput & {
+    /** Active actor-test runs of the same case, cancelled in the same transaction as the new one is created. */
+    replaces?: { runs: Array<{ id: string; status: string; snapshotId: string }>; reason: string }
+  }
 ): Promise<EdielTestRunRow> {
   const companyId = requireCompanyId(input.companyId, 'create_ediel_test_run')
   const supplierCase = findSupplierAgtRun(input.testCaseCode)
@@ -1198,11 +1201,17 @@ export async function createEdielTestRun(
     production_like: input.productionLike ?? false,
   })
 
-  let result = await supabaseService
-    .from('ediel_test_runs')
-    .insert(extendedPayload)
-    .select('*')
-    .single()
+  let result = input.replaces?.runs.length
+    ? await supabaseService.rpc('canonical_replace_agt_test_run' as never, {
+        p_run: extendedPayload,
+        p_replaced: input.replaces.runs.map((run) => ({ id: run.id, status: run.status, configuration_snapshot_id: run.snapshotId })),
+        p_reason: input.replaces.reason,
+      } as never).single()
+    : await supabaseService
+        .from('ediel_test_runs')
+        .insert(extendedPayload)
+        .select('*')
+        .single()
 
   if (!supplierCase && result.error && isSchemaCompatibilityError(result.error)) {
     result = await supabaseService
@@ -1431,7 +1440,16 @@ async function createRulebookValidationArtifactForTestRun(input: {
   if (artifactError && artifactError.code !== '23505') throw artifactError
 }
 
-async function resolveExistingDuplicateTestRunLink(input: AttachEdielMessageToTestRunInput): Promise<EdielTestRunMessageRow | null> {
+type DuplicateTestRunLinks = { link: EdielTestRunMessageRow | null; replaceableIds: string[] }
+
+/** De äldre kopplingarna tas bort först när den nya finns. */
+async function removeReplacedTestRunLinks(companyId: string, ids: string[]) {
+  if (ids.length === 0) return
+  const { error } = await supabaseService.from('ediel_test_run_messages').delete().eq('company_id', companyId).in('id', ids)
+  if (error) throw error
+}
+
+async function resolveExistingDuplicateTestRunLink(input: AttachEdielMessageToTestRunInput): Promise<DuplicateTestRunLinks> {
   const { data: currentMessage, error: currentError } = await supabaseService
     .from('ediel_messages')
     .select('*')
@@ -1441,12 +1459,12 @@ async function resolveExistingDuplicateTestRunLink(input: AttachEdielMessageToTe
 
   if (currentError || !currentMessage) {
     if (currentError) console.warn('Could not read Ediel message before test-run attach', currentError)
-    return null
+    return { link: null, replaceableIds: [] }
   }
 
   const current = currentMessage as EdielMessageRow
   const currentKey = compactEdielTestBusinessKey(current)
-  if (!currentKey || current.direction !== 'inbound') return null
+  if (!currentKey || current.direction !== 'inbound') return { link: null, replaceableIds: [] }
 
   let linkQuery = supabaseService
     .from('ediel_test_run_messages')
@@ -1462,14 +1480,14 @@ async function resolveExistingDuplicateTestRunLink(input: AttachEdielMessageToTe
   const { data: links, error: linkError } = await linkQuery.order('created_at', { ascending: false })
   if (linkError) {
     console.warn('Could not read existing test-run message links before attach', linkError)
-    return null
+    return { link: null, replaceableIds: [] }
   }
 
   const existingLinks = (links ?? []) as EdielTestRunMessageRow[]
-  if (existingLinks.length === 0) return null
+  if (existingLinks.length === 0) return { link: null, replaceableIds: [] }
 
   const existingIds = Array.from(new Set(existingLinks.map((link) => link.ediel_message_id).filter(Boolean)))
-  if (existingIds.length === 0) return null
+  if (existingIds.length === 0) return { link: null, replaceableIds: [] }
 
   const { data: existingMessages, error: existingMessagesError } = await supabaseService
     .from('ediel_messages')
@@ -1479,7 +1497,7 @@ async function resolveExistingDuplicateTestRunLink(input: AttachEdielMessageToTe
 
   if (existingMessagesError) {
     console.warn('Could not read existing linked Ediel messages before attach', existingMessagesError)
-    return null
+    return { link: null, replaceableIds: [] }
   }
 
   const messagesById = new Map(((existingMessages ?? []) as EdielMessageRow[]).map((message) => [message.id, message]))
@@ -1488,7 +1506,7 @@ async function resolveExistingDuplicateTestRunLink(input: AttachEdielMessageToTe
     return compactEdielTestBusinessKey(message) === currentKey
   })
 
-  if (duplicates.length === 0) return null
+  if (duplicates.length === 0) return { link: null, replaceableIds: [] }
 
   const duplicateMessages = duplicates
     .map((link) => ({ link, message: messagesById.get(link.ediel_message_id) ?? null }))
@@ -1500,24 +1518,15 @@ async function resolveExistingDuplicateTestRunLink(input: AttachEdielMessageToTe
   }, null)
 
   if (bestExisting?.message && !isPreferredLinkedMessage(current, bestExisting.message)) {
-    return bestExisting.link
+    return { link: bestExisting.link, replaceableIds: [] }
   }
 
   const replaceableIds = duplicates
     .filter((link) => link.ediel_message_id !== input.edielMessageId)
     .map((link) => link.id)
 
-  if (replaceableIds.length > 0) {
-    const { error } = await supabaseService
-      .from('ediel_test_run_messages')
-      .delete()
-      .eq('company_id', requireCompanyId(input.companyId, 'resolve_duplicate_test_run_link'))
-      .in('id', replaceableIds)
-    if (error) throw error
-  }
-
   const exact = duplicates.find((link) => link.ediel_message_id === input.edielMessageId)
-  return exact ?? null
+  return { link: exact ?? null, replaceableIds }
 }
 
 export async function attachEdielMessageToTestRun(
@@ -1554,8 +1563,11 @@ export async function attachEdielMessageToTestRun(
     throw new Error('message_predates_test_run')
   }
 
-  const existingDuplicateLink = await resolveExistingDuplicateTestRunLink(input)
-  if (existingDuplicateLink) return existingDuplicateLink
+  const duplicate = await resolveExistingDuplicateTestRunLink(input)
+  if (duplicate.link) {
+    await removeReplacedTestRunLinks(companyId, duplicate.replaceableIds)
+    return duplicate.link
+  }
 
   const payload = cleanObject({
     company_id: companyId,
@@ -1575,6 +1587,7 @@ export async function attachEdielMessageToTestRun(
 
   if (!error) {
     const row = data as EdielTestRunMessageRow
+    await removeReplacedTestRunLinks(companyId, duplicate.replaceableIds)
     await createRulebookValidationArtifactForTestRun({
       companyId,
       testRunId: input.testRunId,
@@ -1598,7 +1611,10 @@ export async function attachEdielMessageToTestRun(
 
     const exact = await exactQuery.order('created_at', { ascending: false }).limit(1).maybeSingle()
     if (exact.error) throw exact.error
-    if (exact.data) return exact.data as EdielTestRunMessageRow
+    if (exact.data) {
+      await removeReplacedTestRunLinks(companyId, duplicate.replaceableIds)
+      return exact.data as EdielTestRunMessageRow
+    }
 
     if (input.stepNo !== undefined && input.stepNo !== null) {
       const byStep = await supabaseService

@@ -16,6 +16,8 @@ export type EdielTgtExpectedStep = {
   family: "PRODAT" | "UTILTS" | "APERAK" | "CONTRL" | "UTILTS_ERR";
   code: string;
   z14Variants?: readonly Z14Variant[];
+  /** Variant in the original of a Z13, Z15 or Z18 step. */
+  permissionVariant?: "V" | "VH";
   outcome?: "positive" | "negative";
   required: boolean;
   title: string;
@@ -59,6 +61,8 @@ export type EdielTgtRunEvaluation = {
     | "in_progress"
     | "passed"
     | "failed";
+  /** The run was started under another version of the expected answers. */
+  definitionChanged: boolean;
 };
 
 export const PRODAT_POSITIVE_APERAK = {
@@ -466,6 +470,7 @@ export function prodatEscoStartCase(params: {
   outboundCode: "Z13";
   inboundCode: "Z14";
   inboundVariant: Z14Variant | "Z14VH/Z14V";
+  outboundVariant?: "V" | "VH";
   purpose: string;
   testDataHint: string;
   portalAperakOutcome?: "positive" | "negative";
@@ -489,6 +494,7 @@ export function prodatEscoStartCase(params: {
         actor: "gridex",
         family: "PRODAT",
         code: params.outboundCode,
+        permissionVariant: params.outboundVariant ?? "V",
         required: true,
         title: `Skicka PRODAT ${params.outboundCode}`,
         description:
@@ -585,6 +591,7 @@ export function prodatEscoInboundPositiveCase(params: {
         actor: "portal",
         family: "PRODAT",
         code: params.inboundCode,
+        permissionVariant: "V",
         required: true,
         title: `Ta emot PRODAT ${params.inboundVariant}`,
         description:
@@ -642,6 +649,7 @@ export function prodatEscoEndRequestCase(params: {
         actor: "gridex",
         family: "PRODAT",
         code: "Z18",
+        permissionVariant: "V",
         required: true,
         title: "Skicka PRODAT Z18V",
         description:
@@ -675,6 +683,7 @@ export function prodatEscoEndRequestCase(params: {
         actor: "portal",
         family: "PRODAT",
         code: "Z15",
+        permissionVariant: "V",
         required: true,
         title: "Ta emot PRODAT Z15V",
         description: "Portalen bekräftar avslut via Z15V.",
@@ -735,7 +744,7 @@ export function prodatEscoNegativeAperakCase(params: {
         actor: "portal",
         family: "PRODAT",
         code: params.inboundCode,
-        ...(params.inboundCode === "Z14" ? { z14Variants: expectedZ14Variants(params.inboundVariant) } : {}),
+        ...(params.inboundCode === "Z14" ? { z14Variants: expectedZ14Variants(params.inboundVariant) } : { permissionVariant: "V" as const }),
         required: true,
         title: `Ta emot felaktig PRODAT ${params.inboundVariant}`,
         description: "Portalen skickar PRODAT med affärs-/anvisningsfel.",
@@ -797,6 +806,7 @@ export function prodatAgtEscoOutboundCase(params: {
         actor: "gridex",
         family: "PRODAT",
         code: params.outboundCode,
+        permissionVariant: params.outboundVariant.endsWith("VH") ? "VH" : "V",
         required: true,
         title: `Skicka PRODAT ${params.outboundVariant}`,
         description:
@@ -860,7 +870,7 @@ export function prodatAgtEscoInboundPositiveCase(params: {
         actor: "portal",
         family: "PRODAT",
         code: params.inboundCode,
-        ...(params.inboundCode === "Z14" ? { z14Variants: expectedZ14Variants(params.inboundVariant) } : {}),
+        ...(params.inboundCode === "Z14" ? { z14Variants: expectedZ14Variants(params.inboundVariant) } : { permissionVariant: "V" as const }),
         required: true,
         title: `Ta emot PRODAT ${params.inboundVariant}`,
         description:
@@ -952,6 +962,16 @@ export function utiltsAgtEscoInboundUtiltsErrCase(params: {
         title: `Skicka negativ UTILTS_ERR på E66-${params.subtype}`,
         description:
           "AGT UE-flödet ska svara med negativ UTILTS/UTILTS_ERR när testmeddelandet innehåller uppgifter som aktörens produktionsapplikation inte kan processa.",
+      },
+      {
+        stepNo: 4,
+        direction: "inbound",
+        actor: "portal",
+        family: "APERAK",
+        code: "APERAK",
+        required: true,
+        title: "Ta emot portalens APERAK på UTILTS_ERR",
+        description: "Provet är klart när Edielportalen har kvitterat felmeddelandet, på samma sätt som leverantörens UL-prov.",
       },
     ],
     notes: [

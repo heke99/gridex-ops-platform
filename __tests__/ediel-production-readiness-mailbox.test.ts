@@ -2,14 +2,14 @@ import { describe, expect, it, vi } from 'vitest'
 import type { MailboxRow, RouteProfileRow } from '@/lib/ediel/productionReadiness.part-1'
 import { getCompanyProductionReadiness } from '@/lib/ediel/productionReadiness.part-2'
 
-const db = vi.hoisted(() => ({ from: vi.fn(), mailboxFilter: vi.fn(), recipient: vi.fn() }))
+const db = vi.hoisted(() => ({ from: vi.fn(), mailboxFilter: vi.fn(), recipient: vi.fn(), rpc: vi.fn() }))
 vi.mock('@/lib/ediel/security/outboundRecipientCertificate', async original => ({
   ...await original<typeof import('@/lib/ediel/security/outboundRecipientCertificate')>(),
   resolveOutboundRecipientCertificate: db.recipient,
 }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from: db.from,
-  rpc: async () => ({ data: { id: 'snapshot', configuration_hash: 'hash' }, error: null }),
+  rpc: async (...call: unknown[]) => { db.rpc(...call); return { data: { id: 'snapshot', configuration_hash: 'hash' }, error: null } },
 } }))
 vi.mock('@/lib/ediel/actorTesting', () => ({ ACTOR_TEST_CASES: [] }))
 vi.mock('@/lib/ediel/certificationEvidence', () => ({ getEdielCertificationEvidenceReadiness: async () => ({ ready: true, missing: [], items: [] }) }))
@@ -49,6 +49,18 @@ async function readiness(boxes: MailboxRow[], route: Partial<RouteProfileRow> = 
   })
   return getCompanyProductionReadiness(owner)
 }
+
+it('PROD-47: a read-only view uses the saved snapshot and writes nothing', async () => {
+  await readiness([box])
+  expect(db.rpc).toHaveBeenCalledWith('canonical_capture_ediel_configuration_snapshot', expect.anything())
+  db.rpc.mockClear()
+  const read = db.from.getMockImplementation()!
+  db.from.mockImplementation((table: string) => table === 'ediel_configuration_snapshots'
+    ? { ...read(table), maybeSingle: () => ({ data: { id: 'saved', configuration_hash: 'saved-hash' }, error: null }) }
+    : read(table))
+  await getCompanyProductionReadiness(owner, { readOnly: true })
+  expect(db.rpc).not.toHaveBeenCalledWith('canonical_capture_ediel_configuration_snapshot', expect.anything())
+})
 
 describe('production mailbox binding in the readiness dashboard', () => {
   it('accepts a wizard label and a separately bound shared address while the receiver is dynamic', async () => {

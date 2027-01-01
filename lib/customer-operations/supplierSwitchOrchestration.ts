@@ -1,3 +1,4 @@
+import { siteStartKind, START_KIND_CONFLICT } from './siteStartKind'
 import { reviseExpiredSwitchStart } from '@/lib/operations/retrySwitchStart'
 import { estateGate } from '@/lib/customer-legal/gates'
 import { supabaseService } from '@/lib/supabase/service'
@@ -700,7 +701,15 @@ export async function ensureSupplierSwitchRequestForReadySite(
     }
   }
 
-  const requestType: SupplierSwitchRequestType = site.move_in_date ? 'move_in' : 'switch'
+  // Inget byte skapas förrän det är klart om det är en inflyttning eller ett byte.
+  const startKind = siteStartKind(site)
+  if (startKind === 'conflict') {
+    return {
+      ok: false, created: false, reusedExisting: false, request: null, site, meteringPoint: candidate, readiness, requestedStartDate,
+      blockers: [{ ...START_KIND_CONFLICT }],
+    }
+  }
+  const requestType: SupplierSwitchRequestType = startKind === 'move_in' ? 'move_in' : 'switch'
   const request = await createSupplierSwitchRequest(supabaseService, {
     readiness,
     site,

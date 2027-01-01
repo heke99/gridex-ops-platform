@@ -85,6 +85,8 @@ beforeEach(() => {
       return Promise.resolve({ data: { kind: 'qualified', transactionId: transaction.transactionId, seriesId: '55555555-5555-4555-8555-555555555555',
         contractHash: 'a'.repeat(64), replayed: false }, error: null })
     }
+    if (name === 'gridex_read_e66_series_basis_v1') return Promise.resolve({ error: null, data: (args.p_series as { transactionId: string }[])
+      .map(({ transactionId }) => ({ transactionId, sender: null, supply: null })) })
     if (name === 'gridex_sync_current_e66_request_v1') return Promise.resolve({ data: { status: 'received', outboundRequestId: null }, error: null })
     if (name === 'gridex_finalize_utilts_transaction_ack_v1') {
       return Promise.resolve({ data: { status: 'finalized', responseMessageId: args.p_response_message_id }, error: null, status: 200 })

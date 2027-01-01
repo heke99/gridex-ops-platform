@@ -1,6 +1,7 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { monthEndExclusive, monthStart } from '@/lib/analytics/utils'
-import { actualKwhForPeriod, calculateMeteringPointForecast } from '@/lib/forecasting/meteringPointForecast'
+import { actualKwhForPeriod, calculateMeteringPointForecast, resolveMissingBasisIssue } from '@/lib/forecasting/meteringPointForecast'
 import { buildCompanyMonthlyMetrics, hasCustomerAnalyticsData } from '@/lib/analytics/monthlyMetricsBuilder'
 
 type SourceCustomer = { company_id: string; source: string | null }
@@ -11,6 +12,9 @@ type ForecastPoint = {
   grid_owner_id: string | null
   bidding_zone_code: string | null
   lifecycle_supply_fraction: number | null
+  metering_point_status?: string | null
+  metering_method?: string | null
+  customer_type?: string | null
   source_customer: SourceCustomer | SourceCustomer[] | null
 }
 
@@ -53,6 +57,9 @@ async function forecastPointInventory(companyId: string, periodStart: string, pe
   return points as ForecastPoint[]
 }
 
+/** Longer than any request may run, so an active run is never closed. */
+const STALE_RUN_MS = 6 * 60 * 60 * 1000
+
 export class ForecastRunSkippedError extends Error {
   readonly reason = 'no_customer_data' as const
 
@@ -71,6 +78,11 @@ export async function createForecastRun(input: {
 }): Promise<string> {
   const periodStart = monthStart(input.periodStart)
   const periodEnd = input.periodEnd ?? monthEndExclusive(periodStart)
+  // A process that died cannot close its own run. Nothing runs this long.
+  const { error: staleError } = await tenantUpdate(input.companyId, 'forecast_runs', { status: 'failed', updated_at: new Date().toISOString() })
+    .eq('status', 'running')
+    .lt('created_at', new Date(Date.now() - STALE_RUN_MS).toISOString())
+  if (staleError) throw staleError
   const { data, error } = await supabaseService
     .from('forecast_runs')
     .insert({
@@ -89,12 +101,23 @@ export async function createForecastRun(input: {
   return data.id
 }
 
-export async function generateForecastRunItems(input: {
-  companyId: string
-  forecastRunId: string
-  periodStart: string
-  periodEnd?: string
-}): Promise<{ items: number; missing: number }> {
+type ForecastItemsInput = { companyId: string; forecastRunId: string; periodStart: string; periodEnd?: string }
+
+/** A run is completed only when its rows and the key figures built from it are stored.
+ * Every failure closes the run as failed; the previous completed run stays in use. */
+export async function generateForecastRunItems(input: ForecastItemsInput): Promise<{ items: number; missing: number }> {
+  try {
+    return await storeForecastRunItems(input)
+  } catch (error) {
+    const { error: closeError } = await tenantUpdate(input.companyId, 'forecast_runs', { status: 'failed', completed_at: null, updated_at: new Date().toISOString() })
+      .eq('id', input.forecastRunId)
+    // The original failure is what the caller needs; a later run closes a stale row.
+    if (closeError) console.error('[forecast] failed run could not be closed', { companyId: input.companyId, forecastRunId: input.forecastRunId })
+    throw error
+  }
+}
+
+async function storeForecastRunItems(input: ForecastItemsInput): Promise<{ items: number; missing: number }> {
   const periodStart = monthStart(input.periodStart)
   const periodEnd = input.periodEnd ?? monthEndExclusive(periodStart)
   const meteringPoints = await forecastPointInventory(input.companyId, periodStart, periodEnd)
@@ -139,9 +162,16 @@ export async function generateForecastRunItems(input: {
         confidence_score: forecast.confidenceScore,
         method: forecast.method,
         notes: forecast.issues.join(', '),
-      })
+        // The properties the point had when the forecast was made.
+        metering_point_status: mp.metering_point_status ?? null,
+        metering_method: mp.metering_method ?? null,
+        customer_type: mp.customer_type ?? null,
+        filter_basis_recorded: true,
+      } as never)
 
     if (itemError) throw itemError
+    // The issue is closed only by the stored forecast.
+    if (forecast.method !== 'missing_basis') await resolveMissingBasisIssue(input.companyId, mp.id, periodStart)
     items += 1
   }
 

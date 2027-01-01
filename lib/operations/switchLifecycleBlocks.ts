@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { CustomerCaseRow, CustomerCaseType } from '@/lib/customer-cases/types'
 import type { SupplierSwitchRequestRow, SupplierSwitchRequestStatus } from '@/lib/operations/types'
 import { isUuid } from '@/lib/validation/uuid'
+import { withVerifiedWithdrawalScope } from '@/lib/operations/withdrawalScope'
 
 type LifecycleDecisionType = 'withdrawal' | 'cancelled' | 'rejected'
 
@@ -138,22 +139,79 @@ export function lifecycleDecisionTypeForCase(caseType: string | null | undefined
   return null
 }
 
+type StoredWithdrawal = Pick<CustomerCaseRow, 'id' | 'case_type' | 'customer_contract_id' | 'status' | 'source' | 'metadata' | 'created_at'> & { withdrawal_possible: boolean | null }
+
+/** Samma regel som databasens withdrawal_active_v1 och withdrawal_since_v1: ett makulerat ärende stoppar inget,
+ * och ett avtal som kunden tecknar efter ångern berörs inte. Kan ärendet inte läsas ligger stoppet kvar. */
+async function withdrawalReleases(supabase: SupabaseClient, caseId: string | null, companyId: string | null | undefined, customerId: string,
+  target: Pick<SwitchLifecycleTarget, 'contractId' | 'meteringPointId'>): Promise<boolean> {
+  if (!caseId || !companyId) return false
+  const { data, error } = await supabase.from('customer_cases')
+    .select('id, case_type, customer_contract_id, status, withdrawal_possible, source, metadata, created_at')
+    .eq('company_id', companyId).eq('id', caseId).limit(1)
+  if (error) throw error
+  const row = (data as StoredWithdrawal[] | null)?.[0]
+  if (!row || row.case_type !== 'withdrawal') return false
+  if (row.source === 'customer_portal_withdrawal_v1') {
+    if (!row.customer_contract_id) return false
+    const { data: open, error: openError } = await supabase.from('customer_legal_records').select('id')
+      .eq('company_id', companyId).eq('contract_id', row.customer_contract_id).eq('kind', 'withdrawal_request').is('closed_at', null).limit(1)
+    if (openError) throw openError
+    if (!open?.length) return true
+  } else if (row.status === 'cancelled' || ((row.status === 'resolved' || row.status === 'closed') && row.withdrawal_possible === false)) return true
+  if (row.customer_contract_id) return false
+
+  const stop = (row.metadata as { switchStop?: { at?: unknown } } | null)?.switchStop?.at
+  const since = typeof stop === 'string' && Number.isFinite(Date.parse(stop)) ? stop : row.created_at
+  return since ? hasLaterAgreement(supabase, companyId, customerId, since, target) : false
+}
+
+/** Har kunden tecknat avtalet efter den här tiden? */
+async function hasLaterAgreement(supabase: SupabaseClient, companyId: string, customerId: string, since: string,
+  target: Pick<SwitchLifecycleTarget, 'contractId' | 'meteringPointId'>): Promise<boolean> {
+  let later = supabase.from('customer_contracts').select('id').eq('company_id', companyId).gt('created_at', since)
+  if (target.contractId) later = later.eq('id', target.contractId)
+  else {
+    // Avtalet är inte valt än. Det nya avtalet släpper kontrollen här, och det valda avtalet prövas sedan för sig.
+    later = later.eq('customer_id', customerId)
+    if (target.meteringPointId) later = later.or(`metering_point_id.is.null,metering_point_id.eq.${target.meteringPointId}`)
+  }
+  const { data: agreements, error: agreementError } = await later.limit(1)
+  if (agreementError) throw agreementError
+  return Boolean(agreements?.length)
+}
+
+/** Ett ångerärende utan avtal sparar plats från kundens senaste byte. Omfattningen är den som handläggaren valde. */
+function withdrawalScope(caseRow: CustomerCaseRow) {
+  if (caseRow.case_type !== 'withdrawal' || caseRow.customer_contract_id) return null
+  const { scopeType, scopeId } = (caseRow.metadata ?? {}) as Record<string, unknown>
+  // Ett val utan giltigt id är inget val: då gäller ångern hela kunden (withdrawalScope.ts och databasens withdrawal_place_v1).
+  const id = exactScopeId(typeof scopeId === 'string' ? scopeId : null)
+  if ((scopeType === 'site' || scopeType === 'metering_point') && id) return { type: scopeType, id } as const
+  return { type: 'customer', id: null } as const
+}
+
 export async function createLifecycleDecisionFromCase(
   supabase: SupabaseClient,
-  caseRow: CustomerCaseRow,
+  registeredCase: CustomerCaseRow,
   actorUserId: string | null
 ): Promise<string | null> {
+  const caseRow = await withVerifiedWithdrawalScope(supabase, registeredCase)
   const decisionType = lifecycleDecisionTypeForCase(caseRow.case_type)
   if (!decisionType) return null
 
-  const scopeType = caseRow.metering_point_id
+  // Kundens ånger gäller bara det berörda avtalet, även när flera avtal delar mätpunkt.
+  const agreementOnly = caseRow.case_type === 'withdrawal' ? caseRow.customer_contract_id : null
+  const chosen = withdrawalScope(caseRow)
+  const scopeType = chosen ? chosen.type : agreementOnly ? 'contract' : caseRow.metering_point_id
     ? 'metering_point'
     : caseRow.site_id
       ? 'site'
       : caseRow.customer_contract_id
         ? 'contract'
         : 'customer'
-  const scopeId =
+  const scopeId = chosen ? chosen.id :
+    agreementOnly ??
     caseRow.metering_point_id ??
     caseRow.site_id ??
     caseRow.customer_contract_id ??
@@ -228,13 +286,13 @@ export async function findActiveSwitchLifecycleBlock(
   try {
     let decisionQuery = supabase
       .from('customer_lifecycle_decisions')
-      .select('id, company_id, customer_id, decision_type, scope_type, scope_id, reason, created_at')
+      .select('id, company_id, customer_id, decision_type, scope_type, scope_id, reason, created_at, source_customer_case_id')
       .eq('customer_id', params.customerId)
       .in('decision_type', ['withdrawal', 'cancelled', 'rejected'])
       .or(scopedDecisionFilters.join(','))
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
-      .limit(1)
+      .limit(200)
 
     if (params.companyId) decisionQuery = decisionQuery.eq('company_id', params.companyId)
 
@@ -261,11 +319,65 @@ export async function findActiveSwitchLifecycleBlock(
           createdAt: row.created_at ? String(row.created_at) : null,
         }
 
-        if (scopeMatches(block, target)) return block
+        if (!scopeMatches(block, target)) continue
+        if (block.decisionType === 'withdrawal' && await withdrawalReleases(supabase,
+          exactScopeId(row.source_customer_case_id as string | null | undefined), params.companyId, params.customerId, target)) continue
+        return block
       }
     }
   } catch (error) {
     if (!databaseShapeMissing(error)) throw error
+  }
+
+  // Portal withdrawals are scoped to one agreement, even on a shared meter.
+  // Closing a task is not a decision on the legal request. Check the linked
+  // record even for a completed task, as the switch trigger does.
+  if (params.companyId && target.contractId) {
+    const { data: tasks, error: taskError } = await supabase
+      .from('customer_operation_tasks')
+      .select('id, company_id, customer_id, task_type, title, description, metadata, created_at')
+      .eq('company_id', params.companyId)
+      .eq('customer_id', params.customerId)
+      .eq('task_type', 'portal_contract_withdrawal_review')
+      .eq('metadata->>contractId', target.contractId)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(1)
+    if (taskError && !databaseShapeMissing(taskError)) throw taskError
+
+    const task = tasks?.[0]
+    const metadata = (task?.metadata ?? {}) as Record<string, unknown>
+    const legalId = exactScopeId(typeof metadata.legalRecordId === 'string' ? metadata.legalRecordId : null)
+    if (task && legalId && metadata.contractId === target.contractId && task.task_type === 'portal_contract_withdrawal_review') {
+      // The portal trigger verifies any merge and puts the task on the
+      // primary card. Its legal record still belongs to the original card.
+      const { data: records, error: recordError } = await supabase
+        .from('customer_legal_records')
+        .select('id')
+        .eq('company_id', params.companyId)
+        .eq('contract_id', target.contractId)
+        .eq('id', legalId)
+        .eq('kind', 'withdrawal_request')
+        .eq('details->>channel', 'portal')
+        .is('closed_at', null)
+        .limit(1)
+      if (recordError) throw recordError
+      if (records?.[0]?.id === legalId) {
+        return {
+          source: 'customer_operation_task',
+          id: String(task.id),
+          companyId: String(task.company_id),
+          customerId: String(task.customer_id),
+          contractId: target.contractId,
+          siteId: null,
+          meteringPointId: null,
+          decisionType: 'withdrawal',
+          title: String(task.title ?? 'Pröva kundens ånger'),
+          reason: String(task.description ?? 'Kunden har begärt att få ångra avtalet på Mina sidor.'),
+          createdAt: task.created_at ? String(task.created_at) : null,
+        }
+      }
+    }
   }
 
   // Scope before the row limit: a metering-point task uses its point even when a
@@ -304,6 +416,9 @@ export async function findActiveSwitchLifecycleBlock(
         id: String(row.id),
         companyId: row.company_id ? String(row.company_id) : null,
         customerId: String(row.customer_id),
+        // Uppföljningen av en ånger sparar avtalet i sin omfattning. Då gäller den bara det avtalet.
+        contractId: decisionType === 'withdrawal' && metadata.scopeType === 'contract'
+          ? exactScopeId(typeof metadata.scopeId === 'string' ? metadata.scopeId : null) : null,
         siteId: row.site_id ? String(row.site_id) : null,
         meteringPointId: row.metering_point_id ? String(row.metering_point_id) : null,
         decisionType,
@@ -315,7 +430,11 @@ export async function findActiveSwitchLifecycleBlock(
         createdAt: row.created_at ? String(row.created_at) : null,
       }
 
-      if (scopeMatches(block, target)) return block
+      if (!scopeMatches(block, target)) continue
+      // Samma regel som för ångern: ett avtal som kunden tecknar efteråt berörs inte.
+      if (decisionType === 'withdrawal' && !block.contractId && params.companyId && block.createdAt
+        && await hasLaterAgreement(supabase, params.companyId, params.customerId, block.createdAt, target)) continue
+      return block
     }
   } catch (error) {
     if (!databaseShapeMissing(error)) throw error
@@ -344,6 +463,10 @@ export async function pauseOpenSupplierSwitchesForLifecycleBlock(
     customerCaseId?: string | null
   }
 ): Promise<{ paused: number; requestIds: string[] }> {
+  // Databasen stoppar alla berörda osända byten när ångerärendet sparas och öppnar ett ärende om återtag
+  // för varje sänt byte. Ett sänt byte ändras aldrig här, annars går det inte att återta.
+  if (params.block.decisionType === 'withdrawal') return { paused: 0, requestIds: [] }
+
   let query = supabase
     .from('supplier_switch_requests')
     .select('*')
@@ -423,14 +546,16 @@ export async function pauseOpenSupplierSwitchesForLifecycleBlock(
 export function switchLifecycleBlockFromCase(caseRow: CustomerCaseRow): SwitchLifecycleBlock | null {
   const decisionType = lifecycleDecisionTypeForCase(caseRow.case_type)
   if (!decisionType) return null
+  const chosen = withdrawalScope(caseRow)
 
   return {
     source: 'customer_case',
     id: caseRow.id,
     companyId: caseRow.company_id,
     customerId: caseRow.customer_id,
-    siteId: caseRow.site_id,
-    meteringPointId: caseRow.metering_point_id,
+    contractId: caseRow.case_type === 'withdrawal' ? caseRow.customer_contract_id : null,
+    siteId: chosen ? (chosen.type === 'site' ? chosen.id : null) : caseRow.site_id,
+    meteringPointId: chosen ? (chosen.type === 'metering_point' ? chosen.id : null) : caseRow.metering_point_id,
     decisionType,
     title: caseRow.case_type === 'withdrawal' ? 'Ånger registrerad' : caseRow.case_type === 'onboarding_aborted' || caseRow.case_type === 'supplier_switch_aborted' ? 'Process avbruten' : caseRow.case_type === 'contract_validity_disputed' ? 'Tvist om avtalets giltighet' : 'Kund nekad/blockerad',
     reason: caseRow.reason_category ?? caseRow.description ?? caseRow.title,

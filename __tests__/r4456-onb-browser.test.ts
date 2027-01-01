@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest'
 import type { Locator, Page } from '@playwright/test'
 import { io, own, setup, settings, prerequisites, activateTenant, environment } from './helpers/onboardingJourney'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { applyActorTestMigrations } from './helpers/pendingMigrations'
 import { APPROVER, REGISTRAR, approve, register, saveSystem } from './helpers/newBusinessGateDatabase'
 import { A, BRP, GRID, OTHER_BRP } from './helpers/registeredSupplyBasisFixture'
 import { guidePath, serveGuide } from './helpers/onboardingBrowser'
@@ -41,6 +42,7 @@ it.runIf(process.env.RUN_ONB_BROWSER==='1').each([
   io.companyId=company
   io.user=REGISTRAR
   const db=io.db=await createFullCanonicalDatabase()
+  await applyActorTestMigrations(db)
   const { chromium }=await import('@playwright/test')
   const browser=await chromium.launch({executablePath:process.env.ONB_CHROMIUM})
   const app=await serveGuide(company)

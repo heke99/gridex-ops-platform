@@ -1,6 +1,6 @@
 import { getEarlyStartOffer, hasWithdrawalInformation } from '@/lib/customer-legal/earlyStartRequest'
 import { showsCustomersOwnData } from '@/lib/customers/protectedCustomerMask'
-import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
+import { dynamicPriceContractType, isDynamicPriceContract } from '@/lib/customer-legal/obligations'
 import { DYNAMIC_PRICE_RISK_INFORMATION, DYNAMIC_PRICE_RISK_VERSION } from '@/lib/customer-legal/dynamicPriceConsent'
 import type { Metadata } from 'next'
 import {
@@ -9,11 +9,13 @@ import {
   loadOnlineSignaturePoaTerms,
   ONLINE_POA_TERMS_VERSION,
 } from '@/lib/customer-contracts/onlineSigning'
+import { pricingFacts } from '@/lib/customer-contracts/frozenPriceDisplay'
 import { loadContractConfirmationState } from '@/lib/customer-contracts/confirmationDelivery'
 import { getNewBusinessWait } from '@/lib/customer-contracts/waitingNewBusiness'
 import { isRejectedSignatureLink } from '@/lib/customer-contracts/signatureReceiptReadError'
 import { loadVerifiedCompanySupportMailto } from './companyContact'
 import { signContractAction } from './actions'
+import { WebsitePaymentOrder } from '@/components/website/WebsitePaymentOrder'
 import SignSubmitButton from './SignSubmitButton'
 import { portalContractTypeLabel } from '@/lib/customer-portal/labels'
 import { canonicalLegalModuleLabel, isCanonicalLegalModule } from '@/lib/legal/canonicalModules'
@@ -110,6 +112,7 @@ export default async function ContractSigningPage({
   }
 
   const signed = Boolean(receipt.signed_at)
+  const commitment = pricingFacts(receipt.pricing_snapshot ?? {})
   const confirmationState = signed
     ? await loadContractConfirmationState({
         companyId: receipt.company_id,
@@ -130,6 +133,7 @@ export default async function ContractSigningPage({
     }).catch(() => null)
   const legalVersions = receipt.legal_versions
   const poaTerms = signed || approved ? null : await loadOnlineSignaturePoaTerms(receipt).catch(() => null)
+  const cannotSign = receipt.can_be_signed === false || Boolean(poaTerms?.required && poaTerms.organization)
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-950 sm:py-12">
@@ -143,7 +147,7 @@ export default async function ContractSigningPage({
             {signed
               ? `Signeringen registrerades ${dateTime(receipt.signed_at)}.`
               : approved ? 'Avtalet är inte tecknat ännu.'
-              : 'Här ser du avtalet, priset och villkoren som gäller när du trycker på Signera avtal.'}
+              : 'Granska avtalet, priset och villkoren innan du bekräftar din beställning.'}
           </p>
         </header>
 
@@ -176,6 +180,12 @@ export default async function ContractSigningPage({
             </div>
             <div>
               <dt className="text-slate-500">Planerad leveransstart</dt>
+              {receipt.switchStart && (
+                <dd className="mt-1">
+                  {receipt.switchStart.mode === 'specific_date' ? 'Du har valt ett bestämt datum.' : 'Du har valt snarast möjligt. Datumet är beräknat.'}
+                  {' '}Nätägaren bekräftar startdagen. Om valet är fel, kontakta din elhandlare innan du signerar.
+                </dd>
+              )}
               <dd className="mt-1 font-medium">{dateOnly(receipt.starts_at)}</dd>
             </div>
             <div>
@@ -190,6 +200,14 @@ export default async function ContractSigningPage({
           <p className="mt-3 text-sm leading-6 text-slate-800">
             {frozenPriceSummary(receipt.pricing_snapshot)}
           </p>
+          <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
+            {([['Bindningstid', commitment.bindingMonths, 'Ingen bindningstid'], ['Uppsägningstid', commitment.noticeMonths, 'Ingen uppsägningstid']] as const).map(([label, months, none]) => (
+              <div key={label}>
+                <dt className="text-slate-500">{label}</dt>
+                <dd className="mt-1 font-medium">{months === null ? 'Uppgift saknas. Fråga din elhandlare innan du signerar.' : months === 0 ? none : months === 1 ? '1 månad' : `${months} månader`}</dd>
+              </div>
+            ))}
+          </dl>
         </section>
 
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -239,6 +257,9 @@ export default async function ContractSigningPage({
                 <a className="font-semibold underline" href={supportHref}>Kontakta {receipt.company_name}</a>
               </p>
             ) : null}
+            <a className="mt-4 mr-5 inline-block text-sm font-semibold text-emerald-950 underline" href={`/sign/contract/${encodeURIComponent(token)}/pdf`}>
+              Hämta avtalet som PDF
+            </a>
             <a className="mt-4 inline-block text-sm font-semibold text-emerald-950 underline" href="/portal">
               Gå till Mina sidor
             </a>
@@ -260,6 +281,15 @@ export default async function ContractSigningPage({
               Har du ändrat dig? Kontakta {receipt.company_name}, så tecknas inte avtalet.
             </p>
           </section>
+        ) : cannotSign ? (
+          <section role="status" className="rounded-3xl border border-amber-300 bg-amber-50 p-6">
+            <h2 className="text-lg font-semibold text-amber-950">Avtalet kan inte signeras här</h2>
+            <p className="mt-2 text-sm leading-6 text-amber-950">
+              {receipt.can_be_signed === false
+                ? `${receipt.company_name} kan inte ta emot signeringen av det här avtalet just nu. Kontakta ${receipt.company_name} om du behöver ett nytt avtal.`
+                : `Avtalet kräver en fullmakt från en behörig firmatecknare, och den kan inte lämnas på den här sidan. Kontakta ${receipt.company_name}, så får du avtalet och fullmakten att skriva under.`}
+            </p>
+          </section>
         ) : (
           <section className="rounded-3xl border border-slate-900 bg-slate-950 p-6 text-white shadow-sm">
             <p className="text-sm leading-6 text-slate-200">
@@ -268,6 +298,11 @@ export default async function ContractSigningPage({
             {wait?.held ? (
               <p role="status" className="mt-4 rounded-2xl bg-amber-100 p-3 text-sm text-amber-950">
                 {receipt.company_name} väntar på ett godkännande och kan inte teckna avtalet direkt. Ditt godkännande sparas, och avtalet tecknas när bolagets godkännande är klart. Du får en bekräftelse då.
+              </p>
+            ) : null}
+            {errorParam === 'review_start' ? (
+              <p role="alert" className="mt-4 rounded-2xl bg-amber-100 p-3 text-sm text-amber-950">
+                Startvalet kunde inte bekräftas. Kontrollera startdatum och villkor på nytt innan du signerar.
               </p>
             ) : null}
             {signError ? (
@@ -295,8 +330,9 @@ export default async function ContractSigningPage({
             ) : null}
             <form action={signContractAction} className="mt-5">
               <input type="hidden" name="token" value={token} />
+              {receipt.switchStart && <input type="hidden" name="switch_start_basis" value={receipt.switchStart.basis} />}
               <input type="hidden" name="power_of_attorney_terms_version" value={ONLINE_POA_TERMS_VERSION} />
-              {isDynamicPriceContract(receipt.contract_type) ? (
+              {isDynamicPriceContract(receipt.consent_contract_type ?? dynamicPriceContractType(receipt.contract_type, receipt.pricing_snapshot)) ? (
                 <fieldset className="mb-5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
                   <legend className="px-1 font-semibold">Avtal med dynamiskt elpris – risker</legend>
                   <input type="hidden" name="dynamic_price_risk_version" value={DYNAMIC_PRICE_RISK_VERSION} />
@@ -313,13 +349,22 @@ export default async function ContractSigningPage({
                 <label className="mb-5 flex items-start gap-3 text-sm leading-6">
                   <input type="checkbox" name="early_start_request" value={earlyStart.version}
                     className="mt-1 size-4 shrink-0" />
-                  <span>{earlyStart.text}</span>
+                  <span>{earlyStart.text}{receipt.switchStart && ' Det här valet är frivilligt. Ditt val av startdatum innebär inte i sig att du begär leverans under ångerfristen.'}</span>
                 </label>
               ) : null}
+              <label className="mb-5 block text-sm leading-6">
+                Mätmetod enligt ditt avtal
+                <select name="requested_metering_method" defaultValue="" className="mt-1 block w-full rounded border p-2">
+                  <option value="">Jag behöver hjälp att kontrollera detta</option>
+                  <option value="Z04">Avtalet kräver kvartsmätning</option>
+                  <option value="Z03">Nätägaren avgör mätmetoden</option>
+                </select>
+                Om uppgiften är oklar kan du ändå signera. Vi kontrollerar den innan bytet går vidare.
+              </label>
               {poaTerms?.siteAddress ? (
                 <p className="mb-4 text-sm leading-6">Anläggning: {poaTerms.siteAddress}. {poaTerms.facilityId ? `Anläggnings-ID: ${poaTerms.facilityId}.` : 'Anläggnings-ID hämtas från nätägaren med din fullmakt.'}</p>
               ) : null}
-              {poaTerms?.available ? (
+              {poaTerms?.available && !poaTerms.organization ? (
                 <label className="mb-5 flex items-start gap-3 text-sm leading-6">
                   <input type="checkbox" name="power_of_attorney_accepted" value="yes" required={poaTerms.required}
                     className="mt-1 size-4 shrink-0" />
@@ -333,7 +378,10 @@ export default async function ContractSigningPage({
                     Försök igen med samma länk
                   </a>
                 </div>
-              ) : <SignSubmitButton />}
+              ) : <>
+                {receipt.order_terms && <WebsitePaymentOrder terms={receipt.order_terms} />}
+                <SignSubmitButton label={receipt.order_terms?.payment_obligation.button} />
+              </>}
             </form>
           </section>
         )}

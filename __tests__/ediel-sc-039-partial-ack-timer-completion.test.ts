@@ -182,6 +182,12 @@ describe('partial PRODAT responses retain every own object deadline', () => {
   ] as const)('recognizes a duplicate-103 reply by its %s', (_name, extra, code) => {
     expect(completion([duplicate103(extra, code)])).toBeNull()
   })
+  it('SIM-12: a 103 from the ACK owner for its own received document completes that document only', () => {
+    const own = (id: string) => ack([{ ...a, negative: true }, { ...b, negative: true }], { ack_outcome: 'negative', source_operation_id: `ediel_ack:${id}:APERAK:rawscope:x` })
+    const as103 = (row: ReturnType<typeof own>) => ({ ...row, raw_payload: String(row.raw_payload).replaceAll('ERC+42::260', 'ERC+40::260').replaceAll('FTX+AAO++260::260+Felaktigt Natomradesid BAD', 'FTX+AAO++103::260+Dubblett av meddelandet') })
+    expect(completion([as103(own('source'))])).toBe('resolved')
+    expect(completion([as103(own('other'))])).toBeNull()
+  })
   it('still resolves from the genuine own replies alongside a duplicate-103 reply', () => {
     expect(completion([duplicate103(), ack([a]), ack([b])])).toBe('resolved')
   })

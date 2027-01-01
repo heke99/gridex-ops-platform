@@ -25,7 +25,14 @@ import {
  resolveDocumentRelations,
  statusBadgeClass,
 } from './helpers'
-import type { RelationsResponse } from './types'
+import type { ManualMailing, RelationsResponse } from './types'
+
+const MAIL_STATUS: Record<string, string> = {
+ queued: 'Köat', sending: 'Skickas', sent: 'Skickat', delivered: 'Levererat', delivery_delayed: 'Leveransen är försenad',
+ bounced: 'Studsade', complained: 'Anmält som skräppost', failed: 'Misslyckades', suppressed: 'Stoppat av mejltjänsten',
+ delivery_uncertain: 'Oklart om det kom fram', blocked_tenant_state: 'Stoppat',
+}
+const mailStatus = (mail: ManualMailing) => MAIL_STATUS[mail.status === 'sent' ? mail.delivery_status ?? 'sent' : mail.status] ?? 'Okänt läge'
 
 export default function DocumentHistoryList({
  customerId,
@@ -405,6 +412,28 @@ export default function DocumentHistoryList({
  ) : null}
  </div>
 
+ {(() => {
+ const mailings = documentRow.power_of_attorney_id
+ ? (relations.manualMailings ?? []).filter((mail) => mail.power_of_attorney_id === documentRow.power_of_attorney_id)
+ : []
+ return mailings.length ? (
+ <div className="mt-5 rounded-2xl bg-slate-50 p-3">
+ <h5 className="text-xs font-semibold uppercase tracking-wide text-slate-700">Mejl där fullmakten bifogats</h5>
+ <ul className="mt-2 space-y-2 text-xs text-slate-700">
+ {mailings.map((mail) => (
+ <li key={mail.id}>
+ {mailStatus(mail)} till {mail.to_email} {formatDateTime(mail.sent_at ?? mail.queued_at)}
+ {mail.case_reference ? ` · Ärende ${mail.case_reference}` : ''}
+ </li>
+ ))}
+ </ul>
+ </div>
+ ) : null
+ })()}
+ {relations.documentAuditLogsHasMore ? (
+ <p className="mt-3 text-xs text-slate-700">Bara de 200 senaste händelserna visas. Äldre händelser finns i revisionsloggen.</p>
+ ) : null}
+
  <div className="mt-5 grid gap-4 lg:grid-cols-3">
  <div className="rounded-2xl bg-slate-50 p-3 ">
  <h5 className="text-xs font-semibold uppercase tracking-wide text-slate-700 ">
@@ -441,7 +470,7 @@ export default function DocumentHistoryList({
  <div className="mt-2 space-y-2">
  {matchingSwitchRequests.length === 0 ? (
  <p className="text-xs text-slate-700 ">
- Inga kopplade switchar.
+ Inga kopplade leverantörsbyten.
  </p>
  ) : (
  matchingSwitchRequests.map((row) => (
@@ -464,12 +493,12 @@ export default function DocumentHistoryList({
 
  <div className="rounded-2xl bg-slate-50 p-3 ">
  <h5 className="text-xs font-semibold uppercase tracking-wide text-slate-700 ">
- Outbound
+ Utskick
  </h5>
  <div className="mt-2 space-y-2">
  {matchingOutbounds.length === 0 ? (
  <p className="text-xs text-slate-700 ">
- Inga kopplade outbounds.
+ Inga kopplade utskick.
  </p>
  ) : (
  matchingOutbounds.map((row) => (

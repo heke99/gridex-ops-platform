@@ -48,7 +48,8 @@ function upsertTargets() {
     const text = fs.readFileSync(file, 'utf8')
     for (const m of text.matchAll(/onConflict\s*:\s*['"]([a-z0-9_, ]+)['"]/g)) {
       const before = text.slice(0, m.index)
-      const from = [...before.matchAll(/\.from\(\s*['"]([a-z0-9_]+)['"]\s*\)/g)].pop()
+      // Spotprisimporten når sina tabeller med spotTable('tabell'), som är samma sak som .from('tabell').
+      const from = [...before.matchAll(/(?:\.from|\bspotTable)\(\s*['"]([a-z0-9_]+)['"]\s*\)/g)].pop()
       if (!from) continue
       targets.push({ table: from[1], columns: m[1].split(',').map((c) => c.trim()).sort().join(','), file })
     }
@@ -59,6 +60,13 @@ function upsertTargets() {
 describe('upsert conflict targets', () => {
   it('finds the upserts it is meant to guard', () => {
     expect(upsertTargets().length).toBeGreaterThan(40)
+  })
+
+  it('reads the table of each spot price upsert, not the table of an earlier query', () => {
+    const spot = upsertTargets().filter((t) => t.file.endsWith('spotPriceImporter.ts')).map((t) => `${t.table}(${t.columns})`)
+    expect(spot).toContain('spot_price_intervals(price_area,source,time_end,time_start)')
+    expect(spot).toContain('spot_price_daily_summaries(price_area,price_date,source)')
+    expect(spot).toContain('spot_price_monthly_summaries(billing_month,price_area,source)')
   })
 
   it('each target has a matching non-partial unique index in the schema', () => {

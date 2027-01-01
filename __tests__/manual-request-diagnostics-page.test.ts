@@ -26,7 +26,7 @@ vi.mock('@/lib/supabase/server', () => ({
         grid_owner_information_requests: [{ id: 'request-a', case_reference: 'SYN-REQUEST',
           request_type: 'facility_lookup', status: 'blocked_missing_poa', dispatch_status: 'blocked',
           last_error_code: 'blocked_missing_poa', last_error_message: 'permission denied PRIVATE_DETAIL' }],
-        manual_inbound_messages: [{ id: 'inbound-a', request_id: 'request-a', resolution_status: 'unmatched', subject: 'SYN-INBOUND' }],
+        gridex_manual_mail_diagnostics_v1: [{ id: 'inbound-a', request_id: 'request-a', resolution_status: 'unmatched', subject: 'SYN-INBOUND' }],
         manual_email_outbox: [{ id: 'outbox-a', request_id: 'request-a', status: 'sent', provider_message_id: 'SYN-OUTBOX', last_error: 'unknown_failure PRIVATE_DETAIL' }],
       }
       const query = {
@@ -83,7 +83,7 @@ it('renders zero and the normal empty states for successful empty reads', async 
 })
 
 it('shows inbound data and counts as unavailable while preserving the requests and outbox', async () => {
-  state.failedTable = 'manual_inbound_messages'
+  state.failedTable = 'gridex_manual_mail_diagnostics_v1'
   const html = await renderPage()
   expect(html).toContain('SYN-REQUEST')
   expect(html).toContain('SYN-OUTBOX')

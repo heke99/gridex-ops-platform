@@ -3,12 +3,13 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { CustomerCaseRow, WithdrawalScenario } from './types'
 import { addCalendarDays, stockholmDateForInstant, stockholmDayEndUtc, stockholmLocalToUtc } from '@/lib/time/stockholm'
-import { withdrawalLastDay } from '@/lib/time/withdrawalDeadline'
+import { withdrawalLastDay, withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
 import {
   createLifecycleDecisionFromCase,
   pauseOpenSupplierSwitchesForLifecycleBlock,
   switchLifecycleBlockFromCase,
 } from '@/lib/operations/switchLifecycleBlocks'
+import { withVerifiedWithdrawalScope } from '@/lib/operations/withdrawalScope'
 
 type TenantSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
 type TenantUpdate = ReturnType<ReturnType<typeof supabaseService.from>['update']>
@@ -19,6 +20,8 @@ export type WithdrawalAssessmentInput = {
   agreementChannel?: string | null
   isDistanceAgreement?: boolean | null
   withdrawalInformationSentAt?: string | null
+  /** Fristen som avtalet redan har. Den visas för kunden i PDF, mejl och på Mina sidor och gäller även här. */
+  contractDeadlineAt?: string | null
   withdrawalRequestedAt?: string | null
   deliveryStartAt?: string | null
   prodatSentAt?: string | null
@@ -82,7 +85,13 @@ export function assessWithdrawal(input: WithdrawalAssessmentInput): WithdrawalAs
   const deliveryStart = parseDate(input.deliveryStartAt)
   const prodatSentAt = parseDate(input.prodatSentAt)
   const distanceAgreement = Boolean(input.isDistanceAgreement) || isDistanceChannel(input.agreementChannel)
-  const deadline = isWithdrawal && distanceAgreement && infoDate ? stockholmWithdrawalDeadline(infoDate) : null
+  const storedDay = withdrawalLastDayForDisplay(input.contractDeadlineAt)
+  const stored = storedDay ? stockholmDayEndUtc(storedDay) : null
+  // Avtalets egen frist gäller. Bara ångerinformation som skickats senare kan förlänga den.
+  const computed = infoDate && (!stored || informationSentAt) ? stockholmWithdrawalDeadline(infoDate) : null
+  const deadline = isWithdrawal && distanceAgreement
+    ? stored && computed ? new Date(Math.max(stored.getTime(), computed.getTime())) : stored ?? computed
+    : null
   const withdrawalPossible = Boolean(isWithdrawal && distanceAgreement && deadline && requestedAt.getTime() <= deadline.getTime())
   // G2-Z03C-SPARR: återtaget (Z03C) skickas omedelbart; fristen (startdagen minus 4 för
   // Z03L, startdagen för Z03LK) gäller så långt som möjligt (TF-05, V22-C-09). Bytet kan
@@ -176,12 +185,13 @@ async function updateTableSafely(
         ? query.is(filter.column, null)
         : query.eq(filter.column, String(filter.value))
   }
-  const { error } = await query
+  const { data, error } = await query.select('id')
   // Every caller is a mandatory stop: an unknown table/column or a rejected value must
   // surface instead of silently leaving the register running (OPS-1711-44 variant).
   if (error) {
     throw Object.assign(new Error(`customer_case_stop_failed:${table}:${error.code ?? 'unknown'}: ${error.message ?? ''}`), { cause: error })
   }
+  return ((data ?? []) as Array<{ id: string }>).map(row => row.id)
 }
 
 type StopRegister = {
@@ -192,14 +202,29 @@ type StopRegister = {
 }
 
 export type CustomerCaseStopPlan = {
-  scope: 'customer' | 'contract'
+  scope: 'customer' | 'site' | 'metering_point' | 'contract'
   contractId: string | null
   registers: StopRegister[]
 }
 
+/** Det handläggaren valde. Mätpunkten på ärendet kan komma från det senaste bytet och är då inget val. */
+function chosenCaseScope(caseRow: CustomerCaseRow): CustomerCaseRow {
+  const chosen = caseRow.customer_contract_id ? null : caseRow.metadata?.scopeType
+  if (chosen === 'customer') return { ...caseRow, site_id: null, metering_point_id: null }
+  // Ångerns val är redan prövat (withVerifiedWithdrawalScope). Utan ett giltigt val gäller ångern hela kunden.
+  if (caseRow.case_type === 'withdrawal' && !caseRow.customer_contract_id && chosen !== 'site' && chosen !== 'metering_point') {
+    return { ...caseRow, site_id: null, metering_point_id: null }
+  }
+  if (chosen === 'site' && caseRow.site_id) return { ...caseRow, metering_point_id: null }
+  return caseRow
+}
+
 /**
  * Derives every local stop from the case's verified scope (OPS-1711-44). A case without a
- * contract keeps the customer-wide stops. A contract case narrows each register to the
+ * contract is limited to the chosen site or metering point. A case or withdrawal where nothing was
+ * chosen and a decision for the whole customer keep the customer-wide stops. A chosen site covers
+ * all its metering points, and a chosen metering point also covers the site's rows without a
+ * metering point. A contract case narrows each register to the
  * contract (underlays) or to its site/metering point; when neither is known the site-scoped
  * registers are skipped and reported instead of being broadened to the whole customer.
  */
@@ -211,7 +236,9 @@ export function planCustomerCaseOperationalStops(caseRow: CustomerCaseRow): Cust
   const outboundOpen: StopFilter = { column: 'status', op: 'in', value: ['draft', 'pending', 'queued', 'prepared', 'ready_to_send'] }
   const exportOpen: StopFilter = { column: 'status', op: 'in', value: ['draft', 'pending', 'queued', 'prepared', 'ready'] }
   const contractId = caseRow.customer_contract_id
-  if (!contractId) {
+  const { site_id: site, metering_point_id: meter } = chosenCaseScope(caseRow)
+  const wholeCustomer = !site && !meter
+  if (!contractId && wholeCustomer) {
     return { scope: 'customer', contractId: null, registers: [
       { table: 'customer_info_requests', filterSets: [base], skipped: null },
       { table: 'metering_permissions', filterSets: [base], skipped: null },
@@ -220,8 +247,6 @@ export function planCustomerCaseOperationalStops(caseRow: CustomerCaseRow): Cust
       { table: 'billing_underlays', filterSets: [base], skipped: null },
     ] }
   }
-  const site = caseRow.site_id
-  const meter = caseRow.metering_point_id
   const missing = 'Avtalets anläggning och mätpunkt saknas; registret stoppas inte kundbrett utan kräver manuell kontroll.'
   const bySite = (columns: string[], extra: StopFilter[] = []) =>
     site ? columns.map(column => [...base, { column, value: site }, ...extra]) : []
@@ -229,6 +254,18 @@ export function planCustomerCaseOperationalStops(caseRow: CustomerCaseRow): Cust
     meter ? [[...base, { column: 'metering_point_id', value: meter }, ...extra]] : bySite(siteColumns, extra)
   const register = (table: StopRegister['table'], filterSets: StopFilter[][]): StopRegister =>
     ({ table, filterSets, skipped: filterSets.length ? null : missing })
+  if (!contractId) {
+    const chosen = (siteColumns: string[], extra: StopFilter[] = []) => meter
+      ? [...byMeterOrSite(siteColumns, extra), ...bySite(siteColumns, [{ column: 'metering_point_id', op: 'is', value: null }, ...extra])]
+      : bySite(siteColumns, extra)
+    return { scope: meter ? 'metering_point' : 'site', contractId: null, registers: [
+      register('customer_info_requests', chosen(['site_id'])),
+      register('metering_permissions', chosen(['site_id', 'customer_site_id'])),
+      register('outbound_requests', chosen(['site_id', 'customer_site_id'], [outboundOpen])),
+      register('partner_exports', chosen(['site_id'], [exportOpen])),
+      register('billing_underlays', chosen(['site_id', 'customer_site_id'])),
+    ] }
+  }
   return { scope: 'contract', contractId, registers: [
     register('customer_info_requests', bySite(['site_id'])),
     register('metering_permissions', byMeterOrSite(['site_id', 'customer_site_id'])),
@@ -242,7 +279,8 @@ export function planCustomerCaseOperationalStops(caseRow: CustomerCaseRow): Cust
 }
 
 /** Read-only dry run of the stops: which registers, how many rows, and what is skipped. */
-export async function previewCustomerCaseOperationalStops(caseRow: CustomerCaseRow) {
+export async function previewCustomerCaseOperationalStops(registeredCase: CustomerCaseRow) {
+  const caseRow = await withVerifiedWithdrawalScope(supabaseService, registeredCase)
   const plan = planCustomerCaseOperationalStops(caseRow)
   const registers = []
   // query-loop-budget: five fixed registers, at most two filter sets each
@@ -287,12 +325,16 @@ const STOP_PATCH: Record<StopRegister['table'], (caseRow: CustomerCaseRow, actor
   }),
 }
 
-export async function applyCustomerCaseOperationalStops(caseRow: CustomerCaseRow, actorUserId: string | null) {
+export async function applyCustomerCaseOperationalStops(registeredCase: CustomerCaseRow, actorUserId: string | null) {
+  const caseRow = await withVerifiedWithdrawalScope(supabaseService, registeredCase)
   const now = new Date().toISOString()
   const plan = planCustomerCaseOperationalStops(caseRow)
 
-  await Promise.all(plan.registers.flatMap(item =>
-    item.filterSets.map(filters => updateTableSafely(item.table, STOP_PATCH[item.table](caseRow, actorUserId, now), filters))))
+  const stopped = await Promise.all(plan.registers.map(async item => {
+    const ids = await Promise.all(item.filterSets.map(filters =>
+      updateTableSafely(item.table, STOP_PATCH[item.table](caseRow, actorUserId, now), filters)))
+    return { table: item.table, rows: new Set(ids.flat()).size }
+  }))
 
   if (caseRow.customer_contract_id) {
     await updateTableSafely(
@@ -311,12 +353,14 @@ export async function applyCustomerCaseOperationalStops(caseRow: CustomerCaseRow
     )
   }
 
+  const scopedCase = chosenCaseScope(caseRow)
   const lifecycleDecisionId = await createLifecycleDecisionFromCase(
     supabaseService,
-    caseRow,
+    scopedCase,
     actorUserId
   )
-  const lifecycleBlock = switchLifecycleBlockFromCase(caseRow)
+  const lifecycleBlock = switchLifecycleBlockFromCase(scopedCase)
+  let switches = 0
   if (lifecycleBlock) {
     const pausedSwitches = await pauseOpenSupplierSwitchesForLifecycleBlock(
       supabaseService,
@@ -333,6 +377,7 @@ export async function applyCustomerCaseOperationalStops(caseRow: CustomerCaseRow
       }
     )
 
+    switches = pausedSwitches.paused
     if (pausedSwitches.paused > 0) {
       await supabaseService.from('customer_case_events').insert({
         company_id: caseRow.company_id,
@@ -353,8 +398,31 @@ export async function applyCustomerCaseOperationalStops(caseRow: CustomerCaseRow
   return {
     scope: plan.scope,
     contractId: plan.contractId,
+    stopped,
+    switches,
     skippedRegisters: plan.registers.filter(item => item.skipped).map(item => item.table),
   }
+}
+
+const STOP_SCOPE_LABEL: Record<CustomerCaseStopPlan['scope'], string> = {
+  customer: 'hela kunden', site: 'hela den valda anläggningen', metering_point: 'den valda mätpunkten', contract: 'det valda avtalet',
+}
+const STOP_LABEL: Record<StopRegister['table'], string> = {
+  customer_info_requests: 'förfrågningar till kunden', metering_permissions: 'tillgång till mätvärden', outbound_requests: 'utskick',
+  partner_exports: 'överföringar till partner', billing_underlays: 'fakturaunderlag',
+}
+
+/** Säger vad som faktiskt stoppades och var det inte fanns något att stoppa. */
+export function customerCaseStopMessage(stops: Awaited<ReturnType<typeof applyCustomerCaseOperationalStops>>): string {
+  const hit = stops.stopped.filter(item => item.rows > 0).map(item => `${STOP_LABEL[item.table]} (${item.rows})`)
+  if (stops.switches > 0) hit.push(`leverantörsbyten (${stops.switches})`)
+  const manual = stops.skippedRegisters.map(table => STOP_LABEL[table])
+  const none = stops.stopped.filter(item => item.rows === 0 && !stops.skippedRegisters.includes(item.table)).map(item => STOP_LABEL[item.table])
+  return [
+    hit.length ? `Stoppat för ${STOP_SCOPE_LABEL[stops.scope]}: ${hit.join(', ')}.` : `Det fanns inget att stoppa för ${STOP_SCOPE_LABEL[stops.scope]}.`,
+    hit.length && none.length ? `Inget att stoppa: ${none.join(', ')}.` : '',
+    manual.length ? `Anläggning och mätpunkt saknas. Kontrollera själv: ${manual.join(', ')}.` : '',
+  ].filter(Boolean).join(' ')
 }
 
 /**

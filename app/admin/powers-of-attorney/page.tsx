@@ -5,12 +5,19 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { readPoaRegister, type PoaRegisterFilters } from '@/lib/customers/poaRegister'
 import { derivePowerOfAttorneyLifecycleStatus, hasLegalPoaAcceptance } from '@/lib/customers/poaReadiness'
 import { poaMailEvidence } from '@/lib/email/poaMailEvidence'
-import { resolvePoaReplyAction } from './actions'
+import { poaIdsNeedingPdf } from '@/lib/customers/poaDocuments'
+import { createPoaDocumentAction, resolvePoaReplyAction } from './actions'
 import AssignedMailDocuments from './AssignedMailDocuments'
 
 export const dynamic = 'force-dynamic'
 const text = (value: unknown) => typeof value === 'string' ? value : ''
 const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' ? value as Record<string, unknown> : {}
+const pdfNotices: Record<string, string> = {
+  created: 'PDF:en är skapad och sparad.',
+  missing: 'Fullmakten hittades inte. Läs om sidan och försök igen.',
+  failed: 'PDF:en kunde inte skapas. Kontrollera att kundens namn, anläggning och godkännande är kompletta och försök igen. Hjälper det inte, kontakta driften.',
+  not_logged: 'PDF:en är sparad, men åtgärden kunde inte loggas. Meddela driften.',
+}
 const labels: Record<string, string> = { valid: 'Giltig', signed: 'Signerad, ännu inte giltig', expired: 'Utgången', revoked: 'Återkallad', replaced: 'Ersatt', awaiting_signature: 'Inväntar godkännande', missing: 'Saknas' }
 function date(value: unknown) {
   const parsed = new Date(text(value))
@@ -23,6 +30,7 @@ export default async function PowersOfAttorneyPage({ searchParams }: { searchPar
   const filters: PoaRegisterFilters = Object.fromEntries(['company', 'customer', 'verification', 'page'].map((key) => [key, typeof params[key] === 'string' ? params[key] : undefined]))
   const client = await createSupabaseServerClient()
   const result = await readPoaRegister(client, admin, filters)
+  const needsPdf = await poaIdsNeedingPdf(client, result.powers.map((row) => text((row as Record<string, unknown>).id)))
   const canReview = admin.isPlatformAdmin || admin.permissions.some((permission) => ['poa.write', 'customers.write'].includes(permission))
   const pageHref = (page: number) => {
     const next = new URLSearchParams()
@@ -33,6 +41,7 @@ export default async function PowersOfAttorneyPage({ searchParams }: { searchPar
   return <div className="min-h-screen bg-slate-50">
     <AdminHeader title="Fullmakter" subtitle={admin.isPlatformAdmin ? 'Sök fullmakter och originaldokument per bolag och kund.' : 'Era kunders fullmakter, godkännanden och originaldokument.'} userEmail={admin.email} />
     <main className="space-y-6 p-6 lg:p-8">
+      {pdfNotices[text(params.pdf)] ? <p role={params.pdf === 'created' ? 'status' : 'alert'} className={`rounded-2xl border p-4 text-sm ${params.pdf === 'created' ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>{pdfNotices[text(params.pdf)]}</p> : null}
       <form method="get" className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 md:grid-cols-4">
         {admin.isPlatformAdmin && <label className="text-sm font-semibold text-slate-700">Bolag
           <select name="company" defaultValue={filters.company ?? ''} className="mt-2 block w-full rounded-xl border border-slate-300 p-3">
@@ -73,7 +82,7 @@ export default async function PowersOfAttorneyPage({ searchParams }: { searchPar
                   })}
                 </td>
                 <td className="px-5 py-4"><div className="font-semibold">{labels[status] ?? status}</div><div className="mt-1 text-slate-600">{date(poa.accepted_at || poa.signed_at)}</div>{hasLegalPoaAcceptance(poa) ? <div className="mt-1 text-slate-600">{proof.bankidVerified ? 'BankID verifierat' : 'Registrerat godkännande'}</div> : null}</td>
-                <td className="space-y-2 px-5 py-4">{status !== 'awaiting_signature' || text(poa.document_path) ? <><a href={documentUrl} target="_blank" rel="noreferrer" className="block font-semibold underline">Öppna PDF</a><a href={`${documentUrl}?download=1`} className="block underline">Ladda ner</a><span className="block text-xs text-slate-600">{text(poa.document_path) ? 'PDF sparad' : 'Godkännandet sparat; PDF skapas från originalunderlaget'}</span></> : <span className="text-slate-600">Inväntar komplett underlag</span>}</td>
+                <td className="space-y-2 px-5 py-4">{status !== 'awaiting_signature' && needsPdf.has(id) ? canReview ? <form action={createPoaDocumentAction}><input type="hidden" name="poa_id" value={id} /><button type="submit" className="font-semibold underline">Skapa PDF</button><span className="block text-xs text-slate-600">Godkännandet är sparat, men PDF:en saknas eller behöver uppdateras.</span></form> : <span className="text-slate-600">PDF saknas. En kollega som får ändra fullmakter kan skapa den.</span> : text(poa.document_path) ? <><a href={documentUrl} target="_blank" rel="noreferrer" className="block font-semibold underline">Öppna PDF</a><a href={`${documentUrl}?download=1`} className="block underline">Ladda ner</a><span className="block text-xs text-slate-600">PDF sparad</span></> : <span className="text-slate-600">Inväntar komplett underlag</span>}</td>
               </tr>
             })}
           </tbody>

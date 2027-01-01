@@ -29,7 +29,7 @@ async function processOf(companyId: string, switchRequestId: string, originalMes
     }
     throw cause
   })
-  if (!processId) throw new Error('Bytet har inget eget utskickat Z03L eller Z03LK i bolaget.')
+  if (!processId) throw new Error('Bytet har ingen skickad anmälan i bolaget.')
   return processId
 }
 

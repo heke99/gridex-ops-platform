@@ -1,4 +1,5 @@
-import { applySupplyMarketSource } from './supplyMarketTransition'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { applySupplyMarketSource, type SupplyCommitScope } from './supplyMarketTransition'
 import { projectLegacySupplyEndFollowup, projectSupplyEndFollowup } from './supplyEndFollowup'
 import {publishSourceSwitchCommit, type SourceSwitchCommitObserver} from './sourceSwitchCommit'
 import { supabaseService } from '@/lib/supabase/service'
@@ -9,7 +10,7 @@ import { gridexBusinessMessageLabel } from '@/lib/ediel/businessLabels'
 import { decideProdatLifecycle } from '@/lib/ediel/stateMachines/prodatLifecycle'
 import { applyInboundZ15PermissionState } from '@/lib/ediel/flows/prodatPermissionLifecycle'
 import { enqueueCustomerLifecycleNotification } from '@/lib/customer-notifications/notificationOrchestrator'
-import { startAssignedSupplyInformation } from '@/lib/customer-notifications/assignedSupplyInformation'
+import { startAssignedSupplyInformationDurably } from '@/lib/customer-notifications/assignedSupplyDelivery'
 import { transitionCorrelatedCustomerApplicationWorkflow } from '@/lib/website/customerApplicationWorkflowBridge'
 import { deriveEdielReviewProcessDecision } from '@/lib/ediel/operations/processNextAction'
 
@@ -172,6 +173,47 @@ function tenantMessageForOutcome(outcome: InboundBusinessOutcome, message: Ediel
   }, 'tenant')
 }
 
+// The inbox row may lack a point. Only the native Z04 commit and its own
+// recorded switch and period can bind a confirmation to a contract and date.
+async function confirmedNotice(message: EdielMessageRow, commits: SupplyCommitScope[], matchedId?: string | null) {
+  const company = message.company_id
+  if (!company || !message.customer_id || message.direction !== 'inbound' || message.message_family !== 'PRODAT' ||
+      message.message_code !== 'Z04') return null
+  const matches = commits.filter(scope => scope.customerId === message.customer_id &&
+    (message.site_id == null || scope.siteId === message.site_id) &&
+    (message.metering_point_id == null || scope.meteringPointId === message.metering_point_id) &&
+    (message.switch_request_id == null || scope.switchRequestId === message.switch_request_id) &&
+    (matchedId == null || scope.switchRequestId === matchedId))
+  if (matches.length !== 1) return null
+  const [scope] = matches
+  const [switchRead, periodRead] = await Promise.all([
+    tenantSelect(company, 'supplier_switch_requests',
+      'id,company_id,customer_id,site_id,customer_site_id,metering_point_id,contract_id,customer_contract_id,status,inbound_z04_message_id,confirmed_start_date')
+      .eq('id', scope.switchRequestId).eq('customer_id', scope.customerId).eq('site_id', scope.siteId)
+      .eq('metering_point_id', scope.meteringPointId).eq('inbound_z04_message_id', message.id).maybeSingle<Record<string, unknown>>(),
+    tenantSelect(company, 'customer_supply_periods',
+      'id,company_id,customer_id,metering_point_id,contract_id,customer_contract_id,status,source,source_process,source_switch_request_id,source_message_id,start_date')
+      .eq('id', scope.supplyPeriodId).eq('customer_id', scope.customerId).eq('metering_point_id', scope.meteringPointId)
+      .eq('source_message_id', message.id).eq('source_switch_request_id', scope.switchRequestId).maybeSingle<Record<string, unknown>>(),
+  ])
+  const request = switchRead.data
+  const period = periodRead.data
+  if (switchRead.error || periodRead.error || switchRead.status !== 200 || periodRead.status !== 200 || !request || !period ||
+      request.company_id !== company || period.company_id !== company || request.customer_id !== scope.customerId ||
+      period.customer_id !== scope.customerId || request.id !== scope.switchRequestId || period.id !== scope.supplyPeriodId ||
+      request.site_id !== scope.siteId || (request.customer_site_id != null && request.customer_site_id !== scope.siteId) ||
+      request.metering_point_id !== scope.meteringPointId || period.metering_point_id !== scope.meteringPointId ||
+      request.inbound_z04_message_id !== message.id || period.source_message_id !== message.id ||
+      period.source_switch_request_id !== request.id || period.source !== 'ediel_qualified_source' ||
+      period.source_process !== 'supplier_switch_confirmation' || !period.start_date || period.start_date !== request.confirmed_start_date ||
+      !((request.status === 'accepted' && period.status === 'confirmed_by_grid_owner') ||
+        (request.status === 'completed' && period.status === 'active'))) return null
+  const contractId = text(period.contract_id)
+  if (!contractId || period.customer_contract_id !== contractId || (request.contract_id ?? request.customer_contract_id) !== contractId ||
+      (request.customer_contract_id != null && request.customer_contract_id !== contractId)) return null
+  return { ...scope, contractId, startDate: period.start_date }
+}
+
 export async function applyInboundBusinessStateMachine(input: {
   actorUserId: string
   message: EdielMessageRow
@@ -229,6 +271,7 @@ export async function applyInboundBusinessStateMachine(input: {
   // This semantic projection cannot upgrade a held response or replace its
   // committed snapshot using a cached request hint.
 
+  let confirmedScopes: SupplyCommitScope[] = []
   if (outcome === 'supplier_switch_accepted') {
     const sourceResult = sourceSupplyResult ?? await applySupplyMarketSource({ actorUserId: input.actorUserId,message: input.message })
     if (!sourceResult.applied) {
@@ -236,6 +279,7 @@ export async function applyInboundBusinessStateMachine(input: {
       tenantMessage = 'Leverantörsbytet inväntar källbunden koppling till hela svaret, skickat original och rätt avtal.'
     } else {
       updated.push('supplier_switch_requests','customer_supply_periods')
+      confirmedScopes = sourceResult.commits
       // A native whole-source transaction names every exact committed scope.
       // Correlation hints and mutable parsed dates cannot select a different row.
       for (const scope of sourceResult.commits) await publishSourceSwitchCommit(input.onSourceSwitchCommitted, {
@@ -399,19 +443,29 @@ export async function applyInboundBusinessStateMachine(input: {
         : outcome === 'business_rejection' || outcome === 'technical_rejection' ? 'supplier_switch.rejected'
           : null
   if (notificationEvent && companyId && input.message.customer_id) {
+    const accepted = notificationEvent === 'supplier_switch.accepted'
+    const notice = accepted
+      ? await confirmedNotice(input.message, confirmedScopes, input.matchedSwitchRequestId).catch(() => null)
+      : null
+    if (accepted && !notice) {
+      // Preserve the committed outcome and the T24 watch. Never invent a recipient.
+      console.warn('[inbound-business-state] switch confirmation notice requires verified supply scope')
+      return result
+    }
     await enqueueCustomerLifecycleNotification({
       companyId,
       customerId: input.message.customer_id,
       eventType: notificationEvent,
       sourceEventId: `ediel:${input.message.id}:${outcome}`,
-      siteId: input.message.site_id ?? null,
-      meteringPointId: input.message.metering_point_id ?? null,
-      contractId: text(readPayloadRecord(input.message).contract_id),
+      siteId: notice?.siteId ?? input.message.site_id ?? null,
+      meteringPointId: notice?.meteringPointId ?? input.message.metering_point_id ?? null,
+      contractId: notice?.contractId ?? text(readPayloadRecord(input.message).contract_id),
       payload: {
         ediel_message_id: input.message.id,
-        supplier_switch_request_id: input.matchedSwitchRequestId ?? null,
+        supplier_switch_request_id: notice?.switchRequestId ?? input.matchedSwitchRequestId ?? null,
         outcome,
         ...result.metadata,
+        ...(notice && { start_date: notice.startDate }),
       },
     }).catch((error) => {
       console.warn('[inbound-business-state] lifecycle notification enqueue skipped', error)
@@ -420,7 +474,8 @@ export async function applyInboundBusinessStateMachine(input: {
   // G2-ANVISAD-INFO: anvisningen är registrerad. Kunden får notisen direkt, och
   // kvartalsinformationen schemaläggs. Idempotent per meddelande.
   if (outcome === 'assigned_supply_started' && companyId && input.message.customer_id) {
-    await startAssignedSupplyInformation({
+    // PROD-03: ett fel här sparas som en uppgift och försöks igen av det schemalagda jobbet.
+    await startAssignedSupplyInformationDurably({
       companyId,
       customerId: input.message.customer_id,
       siteId: input.message.site_id ?? null,
@@ -428,7 +483,7 @@ export async function applyInboundBusinessStateMachine(input: {
       sourceMessageId: input.message.id,
       assignedAt: String(input.message.message_received_at ?? input.message.created_at ?? new Date().toISOString()),
     }).catch((error) => {
-      console.warn('[inbound-business-state] information vid anvisning kunde inte köas', error)
+      console.error('[inbound-business-state] information vid anvisning kunde varken startas eller sparas', error)
     })
   }
   // Uppgiften om ett mottaget Z04A eller Z04D skapas i inboundProcessing, innan svaret (NY.35, NY.60, SV.08).

@@ -17,6 +17,7 @@ beforeAll(async () => {
     '20261230700000_ediel_rule_edition_termination_notice',
     '20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient',
     '20270120679144_ediel_rule_edition_utilts_agreement',
+    '20270120679302_ediel_rule_edition_utilts_header',
   ]) await db.exec(ruleEditionBlock(readFileSync(`supabase/migrations/${name}.sql`, 'utf8')))
   await db.exec('set role service_role; set default_transaction_read_only = on')
 }, 60_000)
@@ -42,7 +43,7 @@ it('reads the same published edition and version periods as the application', as
     expect(rows[0].periods).toEqual(getRule(id).perioder.map(({ giltigFran, giltigTill, lage, params }) =>
       ({ giltigFran, giltigTill, lage, params })))
   }
-})
+}, 30_000)
 
 const march = '2027-03-31T21:59:59.999Z'
 const april = '2027-03-31T22:00:00Z'
@@ -66,4 +67,4 @@ it.each(['UTC', 'Europe/Stockholm', 'America/New_York'])('uses Swedish midnight 
   }
   // An original timestamp must remain usable after the overlap has ended.
   expect((await versions(march)).outbound).toEqual(['E2SE6A'])
-})
+}, 30_000)

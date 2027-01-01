@@ -53,6 +53,8 @@ export type ForecastSummaryRow = {
   actualAvailable?: boolean
   missingDataAvailable?: boolean
   missingDataCount: number
+  /** Forecast rows behind the group, when the source carries them. */
+  forecastCount?: number
 }
 
 export type SimpleChartRow = {

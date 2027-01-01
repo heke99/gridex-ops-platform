@@ -72,12 +72,6 @@ export function approval(metadata: unknown): Row {
   return objectValue(objectValue(metadata).approval)
 }
 
-function addDays(iso: string, days: number) {
-  const date = new Date(iso)
-  date.setUTCDate(date.getUTCDate() + days)
-  return date.toISOString()
-}
-
 function configuredPaymentDays(config: Awaited<ReturnType<typeof resolveCapwayConnectionConfig>>, customer: Row) {
   const raw = objectValue(config.rawSettings)
   const configured = num(raw.payment_condition_days) ?? num(raw.paymentConditionDays)
@@ -366,13 +360,14 @@ async function recordAttempt(input: {
 // A provider/selection mismatch is not transient: retrying cannot fix it, so the item leaves the
 // retry queue until an operator corrects the setup and resets it.
 async function parkConfigurationError(companyId: string, itemId: string, error: InvoiceProviderConfigError) {
-  await tenantUpdate(companyId, 'invoice_export_items', {
+  const { error: updateError } = await tenantUpdate(companyId, 'invoice_export_items', {
     status: 'configuration_error',
     error_code: error.code,
     error_payload: { message: error.message, error_code: error.code },
     next_retry_at: null,
     updated_at: new Date().toISOString(),
   }).eq('id', itemId).eq('status', 'failed_retryable')
+  if (updateError) throw updateError
 }
 
 async function directDispatchSent(input: {
@@ -545,7 +540,8 @@ async function dispatchApprovedItem(input: { companyId: string; itemId: string; 
       const dueDay = await recordInvoiceDueDateAtSend({ companyId: input.companyId, invoiceId, sendDate,
         paymentDays: agreedPaymentDays, consumer: isConsumerInvoiceCustomer(customer) })
       const paymentDays = paymentPeriodDays(sendDate, dueDay)
-      const dueDate = addDays(invoiceDate, paymentDays)
+      // Mitt på dagen är samma datum i UTC och svensk tid, så att alla led får den registrerade förfallodagen.
+      const dueDate = `${dueDay}T12:00:00.000Z`
       const payload = buildCapwayInvoicePayload({
         config,
         company: issuer,
@@ -939,23 +935,45 @@ export async function processDueApprovedInvoiceRetries(input: { companyId?: stri
       .lte('next_retry_at', cutoff)
     return input.companyId ? query.eq('company_id', input.companyId) : query
   }
-  const result = await dueQuery()
-    .eq(approvalStatus, 'approved')
-    .regexMatch(approvedBy, actorPattern)
-    .order('next_retry_at', { ascending: true })
-    .order('id', { ascending: true })
-    .limit(limit)
-  if (result.error) throw result.error
+  // Ett pausat bolags fakturor ligger kvar orörda i kön. De får inte ta plats i urvalet, för då når aldrig
+  // nästa bolags fakturor fram. Bolaget prövas på nytt vid varje körning.
+  const stopped = new Set<string>(), operational = new Set<string>()
+  let due: Row[] = []
+  for (;;) {
+    let query = dueQuery()
+      .eq(approvalStatus, 'approved')
+      .regexMatch(approvedBy, actorPattern)
+    if (stopped.size > 0) query = query.not('company_id', 'in', `(${[...stopped].join(',')})`)
+    const result = await query
+      .order('next_retry_at', { ascending: true })
+      .order('id', { ascending: true })
+      .limit(limit)
+    if (result.error) throw result.error
+    due = (result.data ?? []) as Row[]
+    const before = stopped.size
+    for (const companyId of new Set(due.map((item) => text(item.company_id)))) {
+      if (!companyId || operational.has(companyId)) continue
+      try {
+        await requireCompanyOperationalForWrites(companyId)
+        operational.add(companyId)
+      } catch {
+        stopped.add(companyId)
+      }
+    }
+    if (stopped.size === before) break
+  }
+  if (stopped.size > 0) console.warn('[invoice-approved-retries] companies skipped', { count: stopped.size })
   let sent = 0
   let failed = 0
   let restrictedReview = 0
-  for (const item of (result.data ?? []) as Row[]) {
+  for (const item of due) {
     const companyId = text(item.company_id)
     const itemId = text(item.id)
     if (!companyId || !itemId || approval(item.metadata).status !== 'approved') continue
     const actor = text(approval(item.metadata).approved_by)
     if (!actor) continue
     let frozen = false
+    let deferred = false
     try {
       const outcome = await sendApprovedItem({ companyId, itemId, actorUserId: actor })
       if (outcome.status === 'sent') sent += 1
@@ -969,7 +987,11 @@ export async function processDueApprovedInvoiceRetries(input: { companyId?: stri
       frozen = error instanceof OutboundFrozenError && error.channel === 'invoice_export'
       if (error instanceof InvoiceProviderConfigError) {
         try { await parkConfigurationError(companyId, itemId, error) }
-        catch { console.warn('[invoice-approved-retries] configuration update unavailable') }
+        catch {
+          console.warn('[invoice-approved-retries] configuration update unavailable')
+          // Posten får inte stå först i kön igen och ta nästa bolags plats.
+          deferred = true
+        }
       }
       const customerId = text(item.customer_id)
       if (!frozen && customerId && objectValue(error).code !== 'automation_already_running') {
@@ -984,7 +1006,7 @@ export async function processDueApprovedInvoiceRetries(input: { companyId?: stri
         }
       }
     }
-    if (frozen) {
+    if (frozen || deferred) {
       const retryAt = text(item.next_retry_at)
       const updatedAt = text(item.updated_at)
       if (!retryAt || !updatedAt) continue
@@ -1020,5 +1042,6 @@ export async function processDueApprovedInvoiceRetries(input: { companyId?: stri
   } catch {
     console.warn('[invoice-approved-retries] approval diagnostics unavailable')
   }
-  return { processed: sent + failed + restrictedReview, sent, failed, needsApproval, ...(restrictedReview > 0 ? { restrictedReview } : {}) }
+  return { processed: sent + failed + restrictedReview, sent, failed, needsApproval, ...(restrictedReview > 0 ? { restrictedReview } : {}),
+    ...(stopped.size > 0 ? { companiesStopped: stopped.size } : {}) }
 }

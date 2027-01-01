@@ -29,4 +29,13 @@ describe('Staff error retry flag', () => {
     spy.mockRestore()
     expect(body.error).toMatchObject({ code: 'internal_error', retryable: false })
   })
+
+  // SIM-24: det första anropet pågår. Samma anrop strax efter ger det färdiga svaret.
+  it('säger att ett pågående identiskt anrop får göras om, och hur länge man ska vänta', async () => {
+    const response = staffApiError(new ApiInputError('Ett identiskt anrop behandlas redan.', 'idempotency_in_progress', 409))
+    expect(response.status).toBe(409)
+    expect(response.headers.get('Retry-After')).toBe('2')
+    expect((await response.json()).error.retryable).toBe(true)
+    expect(staffApiError(new ApiInputError('Rejected.', 'staff_case_invalid', 409)).headers.get('Retry-After')).toBeNull()
+  })
 })

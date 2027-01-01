@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { gridOwnerUtiltsProtection } from '@/lib/ediel/gridOwnerTransport'
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -71,7 +72,7 @@ function formatDate(value: string | null | undefined) {
  if (!value) return '—'
  const date = new Date(value)
  if (Number.isNaN(date.getTime())) return value
- return date.toLocaleString('sv-SE')
+ return formatSwedishTime(date)
 }
 
 function Pill({

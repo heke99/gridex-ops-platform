@@ -18,6 +18,8 @@ vi.mock('@/lib/production/compensationMonth',()=>({prepareProductionMonth:async(
 vi.mock('@/lib/cis/db',()=>({}))
 vi.mock('@/lib/cis/edielAutomation',()=>({}))
 vi.mock('@/lib/metering/validation',()=>({evaluateMeteringCompletenessForMonth:io.check}))
+// Provets databas saknar leveranser. Leveransperioderna prövas i monthly-metering-windows.
+vi.mock('@/lib/billing/deliveryMeteringPeriods',()=>({deliveryMeteringPeriods:async()=>new Map()}))
 vi.mock('@/lib/metering/contractMeteringResolution',()=>({loadMeteringResolutionRequirements:async()=>new Map()}))
 
 const id=(n:number)=>'21020000-0000-4000-8000-'+String(n).padStart(12,'0')
@@ -36,9 +38,11 @@ beforeAll(async()=>{
     ${table('billing_automation_runs')}
     create table companies(id uuid, status text default 'active', is_active boolean default true,
       billing_automation_enabled boolean default true, invoice_export_enabled boolean default true,
-      invoice_export_target_system text default 'file_export', billing_provider_environment text default 'test');
+      invoice_export_target_system text default 'file_export', billing_provider_environment text default 'test',
+      billing_settings jsonb not null default '{}'::jsonb);
     create table metering_points(id uuid, company_id uuid, customer_id uuid, site_id uuid, customer_site_id uuid,
-      grid_owner_id uuid, status text default 'active', product_direction text, measurement_type text);
+      grid_owner_id uuid, status text default 'active', product_direction text, measurement_type text,
+      reading_frequency text default 'hourly' not null);
     create table billing_underlays(id uuid,company_id uuid,customer_id uuid,metering_point_id uuid);
     grant all on all tables in schema public to service_role;`)
   for(const [i,c] of companies.entries()){

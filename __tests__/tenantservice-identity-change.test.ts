@@ -215,6 +215,15 @@ describe('F12 identity change', () => {
   })
 })
 
+/** Texten så som en PDF-läsare visar den. Rader med punkttecken skrivs med det inbäddade teckensnittet, som glyfnummer med en översättningstabell. */
+function readablePdfText(pdf: Buffer): string {
+  const raw = pdf.toString('latin1')
+  const unicode = new Map([...raw.matchAll(/^<([0-9a-f]{4})> <([0-9a-f]{4})>$/gm)].map((match) => [match[1], String.fromCodePoint(parseInt(match[2], 16))]))
+  const unescape = (value: string) => value.replace(/\\(\d{3}|.)/g, (_, code: string) => (code.length === 3 ? String.fromCharCode(parseInt(code, 8)) : code))
+  return [...raw.matchAll(/(?:<([0-9a-f]+)>|\(((?:\\.|[^\\)])*)\)) Tj/g)]
+    .map(([, glyphs, plain]) => glyphs ? (glyphs.match(/.{4}/g) ?? []).map((glyph) => unicode.get(glyph) ?? '\ufffd').join('') : unescape(plain)).join('\n')
+}
+
 describe('F12 takeover of binding contracts, PDF and recipient', () => {
   const binding = { id: 'k1', company_id: A, customer_id: CUSTOMER, status: 'active', contract_type: 'variable_monthly', contract_number: 'AV-1', binding_months: 24, notice_months: 1, actual_start_at: '2026-09-01', legal_bundle_version_id: 'lb1' }
 
@@ -249,8 +258,12 @@ describe('F12 takeover of binding contracts, PDF and recipient', () => {
     expect(snapshot.contracts[0]).toMatchObject({ binding_ends_on: '2028-09-01', notice_months: 1 })
     expect(snapshot.terms.map((t) => t.title)).toEqual(['Allmänna avtalsvillkor'])
     expect(request.takeover_snapshot_sha256).toBe(createHash('sha256').update(JSON.stringify(snapshot)).digest('hex'))
-    const pdfText = Buffer.from((sent[0].attachments as Array<{ content: string }>)[0].content, 'base64').toString('latin1')
-    expect(pdfText).toContain('AV-1')
+    const pdfText = readablePdfText(Buffer.from((sent[0].attachments as Array<{ content: string }>)[0].content, 'base64'))
+    expect(pdfText).toContain('• Avtal AV-1 (')
+    expect(pdfText).toContain('bindningstid till 2028-09-01')
+    expect(pdfText).toContain('uppsägningstid 1 mån')
+    expect(pdfText).not.toContain('AV-2')
+    expect(pdfText).not.toContain('?')
     expect(pdfText).toContain('Allm')
 
     const token = /\/confirm\/identity\/([0-9a-f]{64})/.exec(String(sent[0].htmlBody))?.[1] as string

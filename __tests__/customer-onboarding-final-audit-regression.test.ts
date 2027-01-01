@@ -88,9 +88,13 @@ function load(file: string) {
     if (name === '@/app/admin/customers/actionState') return { initialIntakeActionState: { status: 'idle', values: {}, fieldErrors: {} } }
     if (name === './actions') return { sendContractSignatureLinkAction: inertAction }
     if (name === '@/lib/customer-legal/earlyStartRequest') return { getEarlyStartOffer: async () => null }
+    if (name === '@/lib/customer-legal/obligations') return { dynamicPriceContractType: () => false }
+    if (name === '@/lib/customer-contracts/signatureEmailReadiness') return { signatureEmailBlocker: async () => null }
+    if (name === '@/lib/email/firstMailApproval') return { FIRST_MAIL_HOLD: 'first_mail_owner_consent_required', firstMailApproverText: async () => '' }
     if (name === './policy') return load('app/admin/customers/[id]/contracts/[contractId]/signature/policy.ts')
     if (name === '@/lib/customers/protectedIdentity') return { protectedCustomerAccess: async () => 'none', customerFileAccess: async () => 'none', protectedCustomerIds: async () => new Set(), RESTRICTED_CUSTOMER_MESSAGE: '' }
     if (name === '@/components/admin/customers/RestrictedCustomerNotice') return { default: () => null }
+    if (['@/lib/db/completeRead', '@/lib/time/swedishTime', '@/lib/platform/companyCounts'].includes(name)) return load(`${name.slice(2)}.ts`)
     throw new Error(`Unexpected test dependency ${name}`)
   }
   vm.runInNewContext(code, { module: loadedModule, exports: loadedModule.exports, require: requireModule, React, Error, Date, Intl, console, URLSearchParams }, { filename: file })

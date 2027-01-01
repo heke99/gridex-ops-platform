@@ -83,7 +83,7 @@ export default function SwitchRecommendationPanel({
  <div className="rounded-3xl border border-emerald-200 bg-emerald-50/70 shadow-sm ">
  <div className="border-b border-emerald-200 px-6 py-5 ">
  <h2 className="text-lg font-semibold text-slate-900 ">
- Rekommenderat nästa steg i switchkedjan
+ Rekommenderat nästa steg i leverantörsbytet
  </h2>
  <p className="mt-1 text-sm text-slate-700 ">
  Panelen använder nu samma EDIEL-rekommendationsmotor som /admin/ediel och
@@ -106,13 +106,13 @@ export default function SwitchRecommendationPanel({
 
  <div className="rounded-2xl border border-white/80 bg-white p-4 ">
  <div className="text-xs font-medium uppercase tracking-wide text-slate-700 ">
- Rekommenderad route
+ Koppling till nätägaren
  </div>
  <div className="mt-2 text-sm font-semibold text-slate-950 ">
  {routeLabel(edielRecommendation.recommendedRoute)}
  </div>
  <div className="mt-1 text-xs text-slate-700 ">
- {edielRecommendation.recommendedRoute?.id ?? 'Ingen route vald'}
+ {edielRecommendation.recommendedRoute?.id ?? 'Kopplingen till nätägaren saknas'}
  </div>
  </div>
 
@@ -132,12 +132,12 @@ export default function SwitchRecommendationPanel({
 
  <div className="rounded-2xl border border-white/80 bg-white p-4 ">
  <div className="text-xs font-medium uppercase tracking-wide text-slate-700 ">
- Rekommenderad inbound UTILTS
+ Senaste mätvärden från nätägaren
  </div>
  <div className="mt-2 text-sm font-semibold text-slate-950 ">
  {edielRecommendation.recommendedInboundUtilts
  ? `${edielRecommendation.recommendedInboundUtilts.message_family} ${edielRecommendation.recommendedInboundUtilts.message_code}`
- : 'Ingen inbound UTILTS ännu'}
+ : 'Inga mätvärden har kommit ännu'}
  </div>
  <div className="mt-1 text-xs text-slate-700 ">
  {edielRecommendation.recommendedInboundUtilts?.id ?? '—'}
@@ -207,8 +207,8 @@ export default function SwitchRecommendationPanel({
  <div className="mt-4 flex flex-wrap gap-2">
  <HealthPill
  ok={edielRecommendation.routeHealth.isRouteActive}
- okLabel="route aktiv"
- badLabel="route inaktiv"
+ okLabel="kopplingen är aktiv"
+ badLabel="kopplingen är inte aktiv"
  />
  <HealthPill
  ok={edielRecommendation.routeHealth.isEdielEnabled}
@@ -278,7 +278,7 @@ export default function SwitchRecommendationPanel({
  href="/admin/ediel/routes"
  className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 "
  >
- Ediel-routes
+ Kopplingar
  </Link>
  </div>
  </div>

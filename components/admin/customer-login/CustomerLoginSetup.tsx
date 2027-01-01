@@ -1,5 +1,6 @@
 "use client";
 
+import { formatSwedishTime } from "@/lib/time/swedishTime"
 import { useActionState, useState } from "react";
 import {
   removeProviderAction,
@@ -109,7 +110,7 @@ function ProviderSetup({
               <h2 className="mt-1 text-lg font-semibold text-slate-950">{provider.display_name}</h2>
               <p className="mt-1 text-sm text-slate-600">
                 {provider.kind === "oidc" ? `Leverantör: ${provider.issuer}` : "Egen inloggning med er nyckel"}
-                {provider.last_tested_at ? ` · Senast testad ${new Date(provider.last_tested_at).toLocaleString("sv-SE")}` : ""}
+                {provider.last_tested_at ? ` · Senast testad ${formatSwedishTime(provider.last_tested_at)}` : ""}
               </p>
             </div>
             <div className="flex gap-2">

@@ -22,6 +22,7 @@ const UNMASKED_ROUTES: readonly [RegExp, string][] = [
   [/^app\/api\/v1\/openapi\//, 'Publicerad API-beskrivning.'],
   [/^app\/api\/v1\/(customer|customer-portal)\//, 'Kunden läser sina egna uppgifter.'],
   [/^app\/(portal|auth|logout)\//, 'Kunden läser sina egna uppgifter, eller inloggning.'],
+  [/^app\/sign\/contract\/\[token\]\/pdf\/route\.ts$/, 'Den personliga signeringslänken: kunden hämtar sitt eget avtal, samma uppgifter som sidan visar (s-sign-page-behaviour, s-signing-evidence-sql).'],
   [/^app\/api\/v1\/(website|public-contracts|contracts|integration)\//, 'Avtalsutbud och den sökandes egen ansökan.'],
   [/^app\/api\/v1\/events\/route\.ts$/, 'Publik händelse med bara referenser (buildPublicWebhookPayload).'],
   [/^app\/api\/v1\/(staff|staff-onboarding)\//, 'withStaffApi maskerar hela anropet.'],
@@ -80,9 +81,12 @@ describe('vakt mot nya läsningar av kundens namn och adress (R19)', () => {
     const views = [...schema.matchAll(/^CREATE VIEW public\.(\w+)(?: WITH \([^)]*\))? AS\n([\s\S]*?);\n/gm)]
       .filter(([, , body]) => /^ {4}(?:.* AS |\w+\.)?customer_id,?$|^ SELECT .*\bcustomer_id,?$/m.test(body)).map(([, name]) => name)
     // Tables added after the schema export.
-    for (const file of fs.readdirSync(path.join(root, 'supabase/migrations')).filter(name => /^2026122\d.*\.sql$/.test(name))) {
+    const later = fs.readdirSync(path.join(root, 'supabase/migrations')).filter(name => /^\d{14}_.*\.sql$/.test(name) && name >= '20261220')
+    for (const file of later) {
       for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/^ALTER TABLE public\.(\w+)\n([\s\S]*?);/gm)) if (/^\s*ADD COLUMN (IF NOT EXISTS )?customer_id /m.test(body)) tables.push(name)
       for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/CREATE TABLE (?:IF NOT EXISTS )?public\.(\w+)\s*\(([\s\S]*?)\n\);/gi)) if (/^\s*customer_id /m.test(body)) tables.push(name)
+      // Även nya vyer som visar kund-id, eller alla kolumner i en tabell, måste stå i maskningens lista.
+      for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/CREATE\s+(?:OR REPLACE\s+)?VIEW\s+public\.(\w+)([\s\S]*?);/gi)) if (/\bcustomer_id\b|\bAS\s+SELECT\s+\w+\.\*/i.test(body)) views.push(name)
     }
     // NY.64, NY.65. Kundens elproduktion ligger i ett eget schema.
     const production = fs.readdirSync(path.join(root, 'supabase/migrations')).filter(name => name.endsWith('.sql'))
@@ -97,7 +101,8 @@ describe('vakt mot nya läsningar av kundens namn och adress (R19)', () => {
     expect(meteringViews).toHaveLength(4)
     views.push(...meteringViews)
     expect([...tables, ...views].filter(name => !CUSTOMER_OWNED_TABLES.has(name)), 'lägg till i lib/customers/protectedCustomerTables.ts').toEqual([])
-    expect([...CUSTOMER_OWNED_TABLES].filter(name => !tables.includes(name) && !meteringViews.includes(name) && !schema.includes(`CREATE VIEW public.${name} `))).toEqual([])
+    expect([...CUSTOMER_OWNED_TABLES].filter(name => !tables.includes(name) && !meteringViews.includes(name) && !schema.includes(`CREATE VIEW public.${name} `)
+      && !later.some(file => read(`supabase/migrations/${file}`).includes(`CREATE VIEW public.${name} `)))).toEqual([])
   })
 
   // Säkerhetsgranskningen av 928f18d3c1: en egen session går förbi maskningen, så radregeln måste finnas i databasen.
@@ -203,6 +208,38 @@ describe('den gemensamma maskningen (R19)', () => {
     expect(asked.at(-1)!.search).toBe('?select=full_name')
     vi.unstubAllEnvs()
   })
+
+  it.each(['gridex_manual_mail_review_v1', 'gridex_manual_mail_diagnostics_v1'])(
+    '%s behåller vyn och skyddar både länkade och okopplade mejl', async view => {
+      vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://db.example.test')
+      vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'a')
+      vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 's')
+      const loose = '30000000-0000-4000-8000-000000000001'
+      const rpc = vi.fn(async () => ({ data: [loose], error: null }))
+      vi.doMock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({ rpc }) }))
+      vi.stubGlobal('fetch', async (input: URL) => {
+        const url = new URL(String(input))
+        if (url.pathname.endsWith('/gridex_protected_customer_links_v1')) return Response.json({ [hidden]: [hidden, link] })
+        expect(url.pathname).toBe(`/rest/v1/${view}`)
+        expect(url.searchParams.get('select')).toBe('subject,gx_protected_owner:customer_id,gx_protected_owner_0:request_id,gx_protected_owner_row:id')
+        return Response.json([
+          { subject: 'A', gx_protected_owner: hidden },
+          { subject: 'B', gx_protected_owner: null, gx_protected_owner_0: link },
+          { subject: 'C', gx_protected_owner: null, gx_protected_owner_row: loose },
+          { subject: 'D', gx_protected_owner: other },
+        ])
+      })
+      try {
+        const get = withProtectedCustomerMask(() => protectedCustomerFetch(`https://db.example.test/rest/v1/${view}?select=subject`))
+        expect(await (await get()).json()).toEqual([{ subject: L }, { subject: L }, { subject: L }, { subject: 'D' }])
+        expect(rpc).toHaveBeenCalledWith('gridex_protected_customer_hidden_rows_v1', { p_table: 'manual_inbound_messages', p_ids: [loose] })
+      } finally {
+        vi.doUnmock('@/lib/supabase/server')
+        vi.unstubAllEnvs()
+        vi.unstubAllGlobals()
+      }
+    },
+  )
 
   it('ett meddelande utan koppling döljs när databasen säger det; tid och referens är kvar', async () => {
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://db.example.test'); vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'a'); vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 's')

@@ -134,7 +134,7 @@ const numberContract = (f: { companyId: string; contractId: string }) => { sql(`
 /** Ett leverantörsbyte vars Z03 bygger på en registrerad och godkänd uppgift som går att återkalla. Vid inflyttning gäller uppgiften först från startdagen. */
 async function switchWithApprovedSource(billing?: Billing, moveIn = false) {
   mail()
-  const f = await seedNormalSwitchNativeFixture({ deferOriginal: true, requestedStartDate: futureNativeSupplyDate(20), provider: mail })
+  const f = await seedNormalSwitchNativeFixture({ deferOriginal: true, correctedSource: true, requestedStartDate: futureNativeSupplyDate(20), provider: mail })
   numberContract(f)
   if (billing) withoutChoice(f, billing)
   if (moveIn) sql(`UPDATE public.supplier_switch_requests SET prodat_variant='LK',prodat_reason='Z23',request_type='move_in' WHERE id=${literal(f.switchId)} AND company_id=${literal(f.companyId)}`)
@@ -307,7 +307,7 @@ it.each([['Z04L', 'Z22', false], ['Z04LK', 'Z23', true]] as const)('%s med framt
 it('utan fullständig faktureringsadress i avtalet skapas inget Z03, varken första gången eller som ersättning', async () => {
   const c = await switchWithApprovedSource({ street: 'Testgatan 1', postalCode: '12345', city: 'Teststad' })
   bill(c.f, { street: 'Testgatan 1' })
-  const before = switchState(c), text = 'Avtalet saknar en fullständig faktureringsadress. Välj fakturaadress under "Fakturamottagare i Z03" på ärendets sida och förbered Z03 på nytt.'
+  const before = switchState(c), text = 'Avtalet saknar en fullständig faktureringsadress. Välj fakturaadress under "Fakturamottagare i anmälan" på ärendets sida och gör anmälan på nytt.'
   expect(await press(c)).toEqual({ error: text })
   expect(switchState(c)).toEqual(before)
 
@@ -342,7 +342,7 @@ it('Förbered Z03 med stoppat underlag lämnar det köade orört, och ett godkä
 
   // Ärendets valda fakturamottagare bär kundens gamla adress. Den gissas aldrig om, och det köade Z03:t ligger kvar.
   await correct(c)
-  expect(await press(c)).toEqual({ error: 'Z03 kunde inte skapas. Ärendets uppgift om fakturamottagare stämmer inte med de godkända kunduppgifterna.' })
+  expect(await press(c)).toEqual({ error: 'Anmälan kunde inte skapas. Ärendets uppgift om fakturamottagare stämmer inte med de godkända kunduppgifterna.' })
   expect(switchState(c)).toEqual(before)
 
   // Ett nytt val för den rättade adressen. Provet skriver valet direkt i ärendet.
@@ -370,7 +370,7 @@ it('Förbered Z03 med stoppat underlag lämnar det köade orört, och ett godkä
 
   // Ett skickat Z03 ersätts aldrig.
   const sent = switchState(c)
-  expect(await press(c)).toEqual({ error: 'Ärendets Z03 är redan skickat eller håller på att skickas. Inget nytt har skapats.' })
+  expect(await press(c)).toEqual({ error: 'Ärendets anmälan är redan skickad eller håller på att skickas. Ingen ny har skapats.' })
   expect(switchState(c)).toEqual(sent)
 })
 

@@ -13,7 +13,6 @@ import {
 } from '@/lib/legal/tenantLegalProfile'
 import { supabaseService } from '@/lib/supabase/service'
 import {
-  reviewCompanyLegalProfile,
   updateCompanyAndRebuildLegalProfile,
 } from '@/lib/tenant/companyLegalProfile'
 import { toSafeCompanyProfileError } from '@/lib/errors/safeActionErrors'
@@ -29,6 +28,15 @@ function optionalText(value: FormDataEntryValue | null): string | null {
 
 function optionalEmail(value: FormDataEntryValue | null, label: string): string | null {
   return normalizeEmail(text(value), label) || null
+}
+
+/** Tomt fält är tillåtet. En ifylld text utan siffror får inte radera det sparade numret. */
+function organizationNumber(value: FormDataEntryValue | null): string | null {
+  const raw = text(value)
+  if (!raw) return null
+  const number = normalizeSwedishOrganizationNumber(raw)
+  if (!number) throw new Error('Organisationsnummer måste vara ett giltigt svenskt organisationsnummer.')
+  return number
 }
 
 function optionalWebsite(value: FormDataEntryValue | null): string | null {
@@ -120,7 +128,7 @@ export async function saveCompanyProfileAction(formData: FormData) {
       values: {
         name,
         legal_name: optionalText(formData.get('legal_name')),
-        org_number: normalizeSwedishOrganizationNumber(text(formData.get('org_number'))) || null,
+        org_number: organizationNumber(formData.get('org_number')),
         vat_number: optionalText(formData.get('vat_number')),
         website: optionalWebsite(formData.get('website')),
         customer_number_prefix: customerNumberPrefix,
@@ -176,29 +184,4 @@ export async function saveCompanyProfileAction(formData: FormData) {
   }
 
   redirectBack(companyId, 'success', successMessage)
-}
-
-export async function reviewCompanyLegalProfileAction(formData: FormData) {
-  const admin = await requirePlatformAdminActionAccess()
-  const companyId = text(formData.get('company_id'))
-  if (!companyId) redirectBack('', 'error', 'Bolag saknas.')
-
-  try {
-    const result = await reviewCompanyLegalProfile({
-      companyId,
-      actorUserId: admin.userId,
-    })
-    if (result.missing_field_details.length > 0) {
-      throw new Error(`tenant_legal_profile_incomplete:${result.missing_fields.join(',')}`)
-    }
-    revalidateCompanyProfile(companyId)
-  } catch (error) {
-    redirectBack(companyId, 'error', toSafeCompanyProfileError(error, {
-      action: 'review_company_legal_profile',
-      companyId,
-      userId: admin.userId,
-    }))
-  }
-
-  redirectBack(companyId, 'success', 'Juridikprofilen granskades och readiness uppdaterades.')
 }

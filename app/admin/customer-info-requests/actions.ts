@@ -141,7 +141,7 @@ export async function createMeteringPermissionDraftAction(formData: FormData) {
     caseReference: nullableText(formData, "case_reference"),
     lastBlocker: hasAuthorization
       ? null
-      : "Fullmakt/avtal måste kontrolleras innan Z13 kan skickas.",
+      : "Fullmakt/avtal måste kontrolleras innan mätvärden kan begäras.",
   });
 
   revalidatePath("/admin/customer-info-requests");

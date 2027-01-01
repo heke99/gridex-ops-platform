@@ -1008,14 +1008,18 @@ export async function saveSimpleSystemTestCompanySetupAction(
       isActive: true,
     });
 
-    for (const messageFamily of ["PRODAT", "UTILTS"] as const) {
+    // Bara den del som paketet förbereder får markeras klar. Båda gäller när båda vägarna skapas.
+    const preparedFamilies = createBothRoutes && messageFamily === "PRODAT"
+      ? (["PRODAT", "UTILTS"] as const)
+      : ([messageFamily] as const);
+    for (const preparedFamily of preparedFamilies) {
       const { error } = await supabaseService
         .from("ediel_agt_readiness")
         .upsert(
           {
             company_id: companyId,
             actor_role: actorRole,
-            message_family: messageFamily,
+            message_family: preparedFamily,
             test_resource_name: "Edielportalen",
             test_resource_email: portalEmail,
             test_resource_confirmed: true,

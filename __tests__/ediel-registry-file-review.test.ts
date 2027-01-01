@@ -7,9 +7,9 @@ import { archiveReview, readReview, reviewAge } from '@/lib/actor-registry/regis
 import { approveActorFile, previewActorFile } from '@/app/admin/ediel/actors/review/actions'
 import ReviewPage from '@/app/admin/ediel/actors/review/page'
 
-const {rpc,access} = vi.hoisted(()=>({rpc:vi.fn(),access:vi.fn()}))
+const {rpc,access,table} = vi.hoisted(()=>({rpc:vi.fn(),access:vi.fn(),table:vi.fn()}))
 vi.mock('server-only',()=>({}))
-vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc}}))
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc,from:table}}))
 vi.mock('@/lib/admin/guards',()=>({requirePlatformAdminActionAccess:access,requirePlatformAdminAccess:access}))
 vi.mock('next/navigation',()=>({redirect:(url:string)=>{throw Error(url)}}))
 
@@ -39,7 +39,7 @@ const plan=buildRegistryFileReview(parseActorRegistryXml(body.toString()),snapsh
 const archive={...receipt,reviewPlan:plan}
 beforeEach(()=>{
   vi.resetAllMocks()
-  access.mockResolvedValue({userId:user,roles:['super_admin']})
+  access.mockResolvedValue({userId:user,companyId:'00000000-0000-4000-8000-000000000077',roles:['super_admin']})
 })
 
 it('compares in both directions, keeps gas separate, holds missing owners and keeps mandates visible',()=>{
@@ -191,6 +191,70 @@ const renderReview=async (data:unknown)=>{
   rpc.mockResolvedValueOnce({data:archive}).mockResolvedValueOnce({data:snapshot}).mockResolvedValueOnce({data})
   return renderToStaticMarkup(await ReviewPage({searchParams:Promise.resolve({preview:previewId})}))
 }
+// Records every filter, so that the receipt can only come from the shared, committed audit row.
+function savedRows(rows:Record<string,unknown>) {
+  const asked:unknown[][]=[]
+  table.mockImplementation((name:string)=>{
+    const query:Record<string,unknown>={}
+    const reply=async()=>{const row=rows[name] as {data:unknown};return Array.isArray(row.data)||!row.data?row:{...row,data:[row.data]}}
+    query.in=(...args:unknown[])=>{asked.push([name,'in',...args]);return reply()}
+    for (const step of ['select','is','eq','order','limit']) query[step]=(...args:unknown[])=>{asked.push([name,step,...args]);return query}
+    query.maybeSingle=async()=>rows[name]
+    return query
+  })
+  return asked
+}
+const audit={id:'00000000-0000-4000-8000-000000000044',actor_user_id:'00000000-0000-4000-8000-000000000045',
+  created_at:'2026-12-31T11:22:33Z',metadata:{sourceSha256:receipt.sourceSha256}}
+const current={...archive,generatedAt:'2026-12-27T15:52:55Z',receivedAt:'2026-12-27T16:00:00Z'}
+const reload=async(drift=false)=>{
+  rpc.mockResolvedValueOnce({data:current}).mockResolvedValueOnce({data:drift?{...snapshot,snapshotHash:'d'.repeat(64)}:snapshot})
+    .mockResolvedValueOnce({data:null})
+  return renderToStaticMarkup(await ReviewPage({searchParams:Promise.resolve({preview:previewId})}))
+}
+const simulate='Visa vad som ändras'
+it('offers a comparison when the file has no committed changes',async()=>{
+  const asked=savedRows({audit_logs:{data:null,error:null}})
+  const html=await reload()
+  expect(html).toContain(simulate)
+  expect(html).not.toContain('Registerändringarna är genomförda')
+  expect(asked).toEqual(expect.arrayContaining([['audit_logs','is','company_id',null],
+    ['audit_logs','eq','action','registry_electricity_source_committed'],
+    ['audit_logs','eq','metadata->>sourceSha256',receipt.sourceSha256]]))
+})
+it('shows time, person and receipt after a reload and offers no new comparison',async()=>{
+  const asked=savedRows({audit_logs:{data:audit,error:null},user_profiles:{data:{id:audit.actor_user_id,full_name:'Prov Person',email:null},error:null}})
+  const html=await reload(true)
+  expect(html).toContain('Registerändringarna är genomförda')
+  expect(html).toMatch(/2026-12-31 12:22:33[^<]*av Prov Person/)
+  expect(html).toContain('Kvitto '+audit.id)
+  expect(html).not.toContain(simulate)
+  expect(html).not.toContain('Registret har ändrats')
+  expect(asked).toContainEqual(['user_profiles','in','id',[audit.actor_user_id]])
+})
+it('shows the receipt without a selected company and does not read any profile',async()=>{
+  access.mockResolvedValue({userId:user,companyId:null,roles:['super_admin']})
+  const asked=savedRows({audit_logs:{data:audit,error:null}})
+  const html=await reload(true)
+  expect(html).toContain('Kvitto '+audit.id)
+  expect(html).toContain('välj ett bolag för att se namnet')
+  expect(html).not.toContain(simulate)
+  expect(asked.some(([name])=>name==='user_profiles')).toBe(false)
+})
+it('keeps the receipt when the name is unavailable',async()=>{
+  savedRows({audit_logs:{data:audit,error:null},user_profiles:{data:null,error:{message:'private'}}})
+  const html=await reload(true)
+  expect(html).toContain('Kvitto '+audit.id)
+  expect(html).toContain('en administratör (namnet kunde inte hämtas)')
+})
+it.each([{data:null,error:{message:'private'}},{data:{...audit,metadata:{sourceSha256:'e'.repeat(64)}},error:null}])(
+  'offers no comparison when the receipt cannot be verified %#',async reply=>{
+    savedRows({audit_logs:reply})
+    const html=await reload()
+    expect(html).toContain('Det går inte att se om ändringarna redan är sparade')
+    expect(html).not.toContain(simulate)
+    expect(html).not.toMatch(/private|är genomförda/)
+  })
 it('offers a single source decision for all companies and roles and never offers to publish or send',async()=>{
   const html=await renderReview(null)
   expect(html.match(/Godkänn hela filen/g)).toHaveLength(1)
@@ -241,7 +305,7 @@ it('keeps the comparison visible but withholds approval if the decision cannot b
   const html=await renderReview({...decision,planSha256:'7'.repeat(64)})
   expect(html).toContain('Jämförelse per Ediel-id')
   expect(html).toContain('Filbeslutet kan inte bekräftas')
-  expect(html).not.toMatch(/Godkänn hela filen|Filen godkändes|Visa simulerade registerändringar/)
+  expect(html).not.toMatch(/Godkänn hela filen|Filen godkändes|Visa vad som ändras/)
   rpc.mockResolvedValueOnce({data:original}).mockResolvedValueOnce({data:snapshot})
     .mockResolvedValueOnce({data:{...decision,published:true}})
   await expect(approveActorFile(approvalForm())).rejects.toThrow('error=decision')

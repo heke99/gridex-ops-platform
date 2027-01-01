@@ -35,14 +35,6 @@ export async function createEdielAgtRunAction(...args: Parameters<typeof impleme
   return implementation2.createEdielAgtRunAction(...args)
 }
 
-export async function createEdielAgtOutboundCommandAction(...args: Parameters<typeof implementation2.createEdielAgtOutboundCommandAction>) {
-  return implementation2.createEdielAgtOutboundCommandAction(...args)
-}
-
-export async function createEdielAgtOutboundDraftAction(...args: Parameters<typeof implementation2.createEdielAgtOutboundDraftAction>) {
-  return implementation2.createEdielAgtOutboundDraftAction(...args)
-}
-
 export async function createEdielAgtResponsesForInboundAction(...args: Parameters<typeof implementation2.createEdielAgtResponsesForInboundAction>) {
   return implementation2.createEdielAgtResponsesForInboundAction(...args)
 }
@@ -197,10 +189,6 @@ export async function registerInboundUtiltsAction(...args: Parameters<typeof imp
 
 export async function runEdielSelfTestAction(...args: Parameters<typeof implementation4.runEdielSelfTestAction>) {
   return implementation4.runEdielSelfTestAction(...args)
-}
-
-export async function createEdielTestRunAction(...args: Parameters<typeof implementation4.createEdielTestRunAction>) {
-  return implementation4.createEdielTestRunAction(...args)
 }
 
 export async function approveEdielSafeApplyAction(...args: Parameters<typeof implementation4.approveEdielSafeApplyAction>) {

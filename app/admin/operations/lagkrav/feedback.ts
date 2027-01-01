@@ -1,4 +1,5 @@
 export const NOTICE_FAILURE = 'Registreringen kunde inte bekräftas. Kontrollera uppgiftens status innan du försöker igen.'
+export const CONFIRMATION_RETRY_FAILURE = 'Bekräftelsen kunde inte startas om. Ladda om sidan och försök igen.'
 export const QUARTERLY_FAILURE = 'Utskicket kunde inte bekräftas. Kontrollera uppgiften och kön innan du försöker igen.'
 export const NOTICE_LOG_FAILURE = 'Kvittot har registrerats men loggningen kunde inte bekräftas. Registrera inte igen. Kontakta driftansvarig.'
 export const QUARTERLY_LOG_FAILURE = 'Informationen är köad men loggningen kunde inte bekräftas. Skicka inte igen. Kontakta driftansvarig.'
@@ -11,13 +12,13 @@ export const NOTICE_BEFORE_TERMINATION = 'Anmälningstiden ligger före uppsägn
 export const NOTICE_CHANNEL_NOT_APPROVED = 'Kontaktvägen är inte godkänd för nätföretaget vid anmälningstiden. Välj en kontaktväg som plattformsadministratören har godkänt för just det nätföretaget.'
 export const NOTICE_CHANNEL_REQUIRED = 'Välj en godkänd kontaktväg för nätföretaget.'
 export const NOTICE_FIELDS_REQUIRED = 'Ange mottagare, kontaktväg, kvittoreferens och vad anmälan innehöll.'
-export const NOTICE_NEEDS_Z08H = 'Uppsägningen är en hävning. Den anmäls med Z08H och uppgiften stängs av positivt APERAK.'
+export const NOTICE_NEEDS_Z08H = 'Uppsägningen är en hävning. Den anmäls till nätföretaget, och uppgiften stängs när nätföretaget har godkänt anmälan.'
 export const NOTICE_KIND_MISSING = 'Uppsägningen saknar uppgift om den är en hävning eller en annan uppsägning. Rätta den registrerade uppsägningen på avtalet.'
 export const NOTICE_WITHOUT_TERMINATION = 'Uppgiften saknar uppsägningstid och kan inte stängas här. Registrera leverantörens uppsägning på avtalet.'
 
 export const ASSIGN_FAILURE = 'Ansvarig kunde inte sparas. Läs sidan på nytt innan du försöker igen.'
 export const ASSIGN_CHOOSE = 'Välj en person.'
-const ASSIGN_NOT_ALLOWED = 'Personen kan inte väljas. Ansvarig måste vara aktiv i bolaget och få ändra uppgifterna. Vid hävning måste personen få godkänna underlaget till Z08H, och kan inte vara den som registrerade eller rättade hävningen eller laddade upp underlaget. För en skyddad kund krävs också rätten till skyddade kunder.'
+const ASSIGN_NOT_ALLOWED = 'Personen kan inte väljas. Ansvarig måste vara aktiv i bolaget och få ändra uppgifterna. Vid hävning måste personen få godkänna underlaget till hävningen, och kan inte vara den som registrerade eller rättade hävningen eller laddade upp underlaget. För en skyddad kund krävs också rätten till skyddade kunder.'
 const ASSIGN_CLOSED = 'Uppgiften är redan stängd.'
 
 const ASSIGN_REFUSALS: ReadonlyArray<readonly [string, string]> = [
@@ -74,13 +75,15 @@ export function safeMessage(error: unknown, fallback: string): string {
 const results = new Map([
   ['notice-within', 'Kvittot har registrerats. Anmälan gjordes samma svenska kalenderdag som uppsägningen.'],
   ['notice-after', 'Kvittot har registrerats. Anmälan gjordes efter uppsägningsdagen och är markerad som sen.'],
+  ['confirmation-retry', 'Bekräftelsen skickas inom några minuter.'],
+  ['confirmation-running', 'Bekräftelsen är redan på väg. Ladda om sidan om en stund.'],
   ['notice-assigned', 'Ansvarig är sparad.'],
-  ['quarterly-next', 'Informationen är köad och nästa kvartal är schemalagt.'],
-  ['quarterly-end', 'Informationen är köad. Ingen ny påminnelse schemalades.'],
+  ['quarterly-next', 'Informationen är köad. När mejlet har skickats stängs uppgiften och nästa kvartal schemaläggs.'],
+  ['quarterly-end', 'Informationen är köad. När mejlet har skickats stängs uppgiften. Ingen ny påminnelse schemaläggs.'],
 ])
 
 const errors = new Set([
-  ...DISPLAYABLE_MESSAGES, NOTICE_FAILURE, QUARTERLY_FAILURE, ASSIGN_FAILURE, NOTICE_LOG_FAILURE, QUARTERLY_LOG_FAILURE,
+  ...DISPLAYABLE_MESSAGES, NOTICE_FAILURE, QUARTERLY_FAILURE, ASSIGN_FAILURE, NOTICE_LOG_FAILURE, QUARTERLY_LOG_FAILURE, CONFIRMATION_RETRY_FAILURE,
 ])
 
 // A link may carry a hint for the operator. It cannot certify delivery.

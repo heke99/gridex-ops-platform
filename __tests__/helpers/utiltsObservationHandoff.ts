@@ -9,7 +9,8 @@ export function observationHandoffMessage(date = '2026-09-30', company = 'tenant
     "UNH+1+UTILTS:D:02B:UN:E5SE5A'",
     "BGM+E66::260+GRIDEX2607E66MSG001+9+AB'",
     `DTM+137:${date.replaceAll('-', '')}1811:203'`,
-    "DTM+735:?+0200:406'", "MKS+23+E02::260'",
+    // En svensk avsändare anger +0100. Annat avvisas från 2026-12-31 (SIM-11).
+    `DTM+735:?+${date >= '2026-12-31' ? '0100' : '0200'}:406'`, "MKS+23+E02::260'",
     "NAD+MS+91100:SVK:260'", "NAD+MR+21660:SVK:260'", "NAD+DDQ'",
     "IDE+24+GRIDEX2607E66001'", "LOC+172+735999260731000007::9'", "LOC+239+TES:SVK:260'",
     "LIN+++8716867000030:::9'", "DTM+324:202607010000202608010000:719'",

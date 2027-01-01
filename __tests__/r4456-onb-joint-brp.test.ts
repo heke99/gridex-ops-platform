@@ -82,3 +82,38 @@ it('visar förslag för rätt bolag från sparade nätområden, utan att förvä
     expect(companyBrpDefaults('A', { ...params, gridAreaCode })).toBeUndefined()
   }
 })
+
+it('registrerar ett underlag för Sverige utan nätägarval eller förvalda datum', async () => {
+  const values = form('both')
+  values.delete('gridAreaCode')
+  values.delete('dsoEdielId')
+  values.set('scope', 'national')
+  await expect(registerCompanyBrpAction(values)).rejects.toThrow('ok=registered')
+  expect(io.rpc).toHaveBeenCalledExactlyOnceWith('ediel_register_company_brp_v1', {
+    p_company_id:'A', p_actor_user_id:'registrar', p_registration:expect.objectContaining({
+      gridAreaCode:null, dsoEdielId:null, direction:'both', brpEdielId:'10002',
+      validFrom:'2026-01-01', validThrough:null, sourceBase64:'cHJvdg==',
+    }),
+  })
+  io.rpc.mockClear()
+  for (const key of ['gridAreaCode','dsoEdielId','scope']) {
+    values.append(key,'XXX')
+    await expect(registerCompanyBrpAction(values)).rejects.toThrow('company_brp_registration_invalid')
+    values.delete(key)
+  }
+  expect(io.rpc).not.toHaveBeenCalled()
+})
+
+it('avvisar otydligt eller föråldrat bolagsval och kräver båda riktningarna för gemensam registrering', async () => {
+  const values = form('consumption')
+  values.delete('gridAreaCode')
+  values.delete('dsoEdielId')
+  values.set('scope','national')
+  await expect(registerCompanyBrpAction(values)).rejects.toThrow('company_brp_registration_invalid')
+  values.set('direction','both')
+  values.delete('expectedCompanyId')
+  await expect(registerCompanyBrpAction(values)).rejects.toThrow('Välj rätt bolag')
+  values.set('expectedCompanyId','B')
+  await expect(registerCompanyBrpAction(values)).rejects.toThrow('Välj rätt bolag')
+  expect(io.rpc).not.toHaveBeenCalled()
+})

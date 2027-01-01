@@ -157,7 +157,7 @@ beforeEach(() => {
       }
       return { data: { case: row, reused: created.reused }, error: null }
     }
-    if (name === 'gridex_add_customer_support_message_v1') {
+    if (name === 'gridex_add_customer_support_message_v2') {
       const query = builder('customer_case_events')
       ;(query.insert as (row: Row) => unknown)({ company_id: args.p_company_id, customer_id: args.p_customer_id,
         customer_case_id: args.p_case_id, event_type: 'support_customer_message', event_status: 'info', message: args.p_message,
@@ -273,7 +273,7 @@ describe('tenant and customer isolation', () => {
     await expect(support.findCustomerSupportCase({ companyId: TENANT_A, customerId: CUSTOMER_A2 }, reference)).rejects.toMatchObject({ code: 'support_case_not_found' })
     await expect(support.findCustomerSupportCase({ companyId: TENANT_B, customerId: CUSTOMER_B1 }, reference)).rejects.toMatchObject({ code: 'support_case_not_found' })
     await expect(support.addCustomerSupportMessage({
-      companyId: TENANT_A, customerId: CUSTOMER_A2, caseReference: reference, apiClientId: 'client-a', portalIdentityId: null, message: 'hej',
+      companyId: TENANT_A, customerId: CUSTOMER_A2, caseReference: reference, apiClientId: 'client-a', portalIdentityId: null, message: 'hej', idempotencyKey: 'prov-275',
     })).rejects.toMatchObject({ code: 'support_case_not_found' })
     expect((await support.listCustomerSupportCases({ companyId: TENANT_A, customerId: CUSTOMER_A2 }, {})).items).toEqual([])
   })
@@ -314,9 +314,22 @@ describe('idempotency and lifecycle', () => {
     const support = preloadedSupportConversationModule
     const created = await openCase()
     db.customer_cases[0].status = 'closed'
+    // Databasfunktionen avgör: den läser kvittot före ärendets läge (ratta-w-portal-sql.test.ts).
+    rpc.mockResolvedValueOnce({ data: null, error: { code: 'P0001', message: 'support_case_closed' } })
     await expect(support.addCustomerSupportMessage({
-      ...scopeA1, caseReference: created.case.case_reference, apiClientId: 'client-a', portalIdentityId: null, message: 'en till',
+      ...scopeA1, caseReference: created.case.case_reference, apiClientId: 'client-a', portalIdentityId: null, message: 'en till', idempotencyKey: 'prov-319',
     })).rejects.toMatchObject({ code: 'support_case_closed' })
+  })
+
+  it('PROD-256: a retry gets its stored message after the case was closed', async () => {
+    const support = preloadedSupportConversationModule
+    const created = await openCase()
+    db.customer_cases[0].status = 'closed'
+    const stored = { id: nextId(), customer_case_id: db.customer_cases[0].id, event_type: 'support_customer_message', message: 'en till', payload: { visibility: 'customer', author_type: 'customer' }, created_at: new Date().toISOString() }
+    rpc.mockResolvedValueOnce({ data: stored, error: null } as never)
+    expect((await support.addCustomerSupportMessage({
+      ...scopeA1, caseReference: created.case.case_reference, apiClientId: 'client-a', portalIdentityId: null, message: 'en till', idempotencyKey: 'samma',
+    } as never))).toMatchObject({ body: 'en till' })
   })
 
   it('maps internal statuses to the customer-visible status vocabulary', async () => {
@@ -351,7 +364,7 @@ describe('atomic quota transaction boundary (T10)', () => {
     const before = db.customer_case_events.length
     rpc.mockResolvedValueOnce({ data: null, error: { code: 'P0001', message: 'support_message_quota_exceeded' } })
     await expect(support.addCustomerSupportMessage({
-      ...scopeA1, caseReference: created.case.case_reference, apiClientId: 'client-a', portalIdentityId: null, message: 'ping',
+      ...scopeA1, caseReference: created.case.case_reference, apiClientId: 'client-a', portalIdentityId: null, message: 'ping', idempotencyKey: 'prov-366',
     })).rejects.toMatchObject({ code: 'support_quota_exceeded', status: 429 })
     expect(db.customer_case_events).toHaveLength(before)
   })
@@ -373,7 +386,7 @@ describe('atomic quota transaction boundary (T10)', () => {
     const created = await openCase('close-race')
     rpc.mockResolvedValueOnce({ data: null, error: { code: 'P0001', message: 'support_case_closed' } })
     await expect(support.addCustomerSupportMessage({
-      ...scopeA1, caseReference: created.case.case_reference, apiClientId: 'client-a', portalIdentityId: null, message: 'ping',
+      ...scopeA1, caseReference: created.case.case_reference, apiClientId: 'client-a', portalIdentityId: null, message: 'ping', idempotencyKey: 'prov-388',
     })).rejects.toMatchObject({ code: 'support_case_closed', status: 409 })
   })
 

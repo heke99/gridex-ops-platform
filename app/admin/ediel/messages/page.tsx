@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { operatorLabel } from '@/components/admin/ediel/OperatorFeedback'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -52,7 +53,7 @@ function formatDate(value: string | null | undefined): string {
  if (!value) return '—'
  const date = new Date(value)
  if (Number.isNaN(date.getTime())) return value
- return date.toLocaleString('sv-SE')
+ return formatSwedishTime(date)
 }
 
 function statusTone(status: string | null | undefined): string {

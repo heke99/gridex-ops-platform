@@ -30,7 +30,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
     if (table === 'canonical_energy_flow_events') return {
       insert: async (event: Record<string, unknown>) => { ports.events.push(event); return { error: null } },
     }
-    if (table === 'spot_price_daily_summaries') {
+    // The month is not locked: the same read chain answers without a row.
+    if (table === 'spot_price_daily_summaries' || table === 'spot_price_monthly_summaries') {
       const query: Record<string, unknown> = {}
       query.select = () => query
       query.eq = () => query

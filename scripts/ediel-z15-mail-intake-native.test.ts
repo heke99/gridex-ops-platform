@@ -95,6 +95,15 @@ const state=(company:string)=>sql<State>(`SELECT jsonb_build_object(
  'outbox',(SELECT count(*) FROM public.ediel_outbox o JOIN public.ediel_messages s ON s.id=o.source_message_id WHERE o.company_id=${lit(company)} AND s.message_code='Z15'),
  'jobs',(SELECT coalesce(jsonb_agg(jsonb_build_object('status',status,'error',error_message) ORDER BY created_at),'[]') FROM public.inbound_processing_jobs WHERE company_id=${lit(company)}),
  'blocked',(SELECT coalesce(jsonb_agg(message ORDER BY created_at),'[]') FROM public.ediel_message_events WHERE company_id=${lit(company)} AND payload->>'blockedBy'='canonical_inbound_ack_guard'))`)
+/** Every outbound message of the company, also the receipt for a repeated file, which has no message of its own. */
+const outbound=(company:string)=>sql<{id:string;family:string;outcome:string|null;raw:string}[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'family',message_family,'outcome',ack_outcome,'raw',raw_payload) ORDER BY created_at,id),'[]') FROM public.ediel_messages WHERE company_id=${lit(company)} AND direction='outbound'`)
+/** T 24.A r7 p. 13 and 24: the repeated file gets exactly one negative CONTRL and no APERAK. */
+function expectOneNegativeContrl(before:ReturnType<typeof outbound>,after:ReturnType<typeof outbound>){
+ expect(after.filter(row=>before.some(old=>old.id===row.id))).toEqual(before)
+ const added=after.filter(row=>!before.some(old=>old.id===row.id))
+ expect(added.map(row=>[row.family,row.outcome])).toEqual([['CONTRL','negative']])
+ expect(added[0].raw).toMatch(/'UCI\+[^']*\+4(\+[^']*)?'/)
+}
 /** Jobs, inbound messages and their events, for the failure text only. */
 const trail=(company:string)=>JSON.stringify(sql(`SELECT jsonb_build_object(
  'jobs',(SELECT jsonb_agg(jsonb_build_object('status',status,'error',error_message)) FROM public.inbound_processing_jobs WHERE company_id=${lit(company)}),
@@ -118,7 +127,7 @@ function expectAnswered(company:string,raws:string[],variants:Variant[]){
  return now
 }
 
-it.each([['V',activeV],['VH',activeVH]] as const)('a correct Z15%s by mail is stored, answered once with CONTRL and APERAK and ends its permission; the same mail again gives no second answer',async(variant,active)=>{
+it.each([['V',activeV],['VH',activeVH]] as const)('a correct Z15%s by mail is stored, answered once with CONTRL and APERAK and ends its permission; the same mail again gives one negative CONTRL only',async(variant,active)=>{
  const other=await activeV(),otherBefore=everything(other.f)
  const a=await active(),{f}=a
  expect(permission(f,a.permissionId).status,trail(f.ids.company)).toBe('active')
@@ -132,12 +141,16 @@ it.each([['V',activeV],['VH',activeVH]] as const)('a correct Z15%s by mail is st
  const ended=permission(f,a.permissionId)
 
  // The poller reads the mailbox again, then the same EDIFACT arrives in a second mail.
+ const sent=outbound(f.ids.company)
  await poll(a)
+ expect(outbound(f.ids.company)).toEqual(sent)
  await mail(a,raw)
  const again=state(f.ids.company)
  expect(again.sources).toEqual(answered.sources)
  expect(again.answers).toEqual(answered.answers)
- expect(again.outbox).toBe(2)
+ // The repeated file is not treated again. It gets one negative CONTRL and nothing else.
+ expect(again.outbox).toBe(3)
+ expectOneNegativeContrl(sent,outbound(f.ids.company))
  expect(permission(f,a.permissionId)).toEqual(ended)
  // Company B has its own active permission and mailbox. Nothing there moved.
  expect(everything(other.f)).toEqual(otherBefore)

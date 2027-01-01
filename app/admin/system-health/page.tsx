@@ -10,6 +10,7 @@ import { readContractHealth } from '@/lib/ops/contractHealth'
 import { reconcileWithdrawalEmailAcceptanceAction, requeueUncertainEmailAction } from './actions'
 import { automationAccountPanel } from './automationAccountPanel'
 import { internalJobPanel } from './internalJobPanel'
+import { provisioningJobPanel } from './provisioningJobPanel'
 import { formatStatusLabel } from '@/lib/ui/format'
 
 export const dynamic = 'force-dynamic'
@@ -166,31 +167,34 @@ export default async function SystemHealthPage({ searchParams }: {
     emailFailures,
     dbSecurityWarnings,
     failedJobs,
+    deadEvents,
     errors,
     reconciliation,
     opsHealth,
   ] = await Promise.all([
     loadRecentApiErrors(companyId),
     readContractHealth(companyId),
-    safeCount('webhook_deliveries', companyId, [{ column: 'status', operator: 'in', value: ['failed', 'dead_letter'] }]).catch(() => 0),
-    safeCount('ediel_messages', companyId, [{ column: 'status', operator: 'in', value: ['failed', 'blocked'] }]).catch(() => 0),
-    safeCount('ediel_messages', companyId, [{ column: 'status', operator: 'eq', value: 'unresolved' }]).catch(() => 0),
-    safeCount('ediel_messages', companyId, [{ column: 'direction', operator: 'eq', value: 'outbound' }, { column: 'status', operator: 'in', value: ['blocked', 'failed'] }]).catch(() => 0),
-    safeCount('billing_underlays', companyId, [{ column: 'readiness_status', operator: 'in', value: ['blocked', 'failed', 'needs_review'] }]).catch(() => 0),
+    safeCount('webhook_deliveries', companyId, [{ column: 'status', operator: 'in', value: ['failed', 'dead_letter'] }]).catch(() => null),
+    safeCount('ediel_messages', companyId, [{ column: 'status', operator: 'in', value: ['failed', 'blocked'] }]).catch(() => null),
+    safeCount('ediel_messages', companyId, [{ column: 'status', operator: 'eq', value: 'unresolved' }]).catch(() => null),
+    safeCount('ediel_messages', companyId, [{ column: 'direction', operator: 'eq', value: 'outbound' }, { column: 'status', operator: 'in', value: ['blocked', 'failed'] }]).catch(() => null),
+    safeCount('billing_underlays', companyId, [{ column: 'readiness_status', operator: 'in', value: ['blocked', 'failed', 'needs_review'] }]).catch(() => null),
     // Platform-wide signal: never computed or shown for a tenant.
-    isPlatformAdmin ? safeCount('gridex_route_readiness_v', null, [{ column: 'readiness_status', operator: 'in', value: ['critical_missing_route', 'recommended_missing_route', 'not_sendable', 'needs_review'] }]).catch(() => 0) : Promise.resolve(0),
+    isPlatformAdmin ? safeCount('gridex_route_readiness_v', null, [{ column: 'readiness_status', operator: 'in', value: ['critical_missing_route', 'recommended_missing_route', 'not_sendable', 'needs_review'] }]).catch(() => null) : Promise.resolve(0),
     // Platform-wide signal: never computed or shown for a tenant.
-    isPlatformAdmin ? safeCount('platform_actor_import_issues', null, [{ column: 'status', operator: 'eq', value: 'open' }]).catch(() => 0) : Promise.resolve(0),
-    safeCount('communication_logs', companyId, [{ column: 'status', operator: 'in', value: ['failed', 'bounced'] }]).catch(() => 0),
+    isPlatformAdmin ? safeCount('platform_actor_import_issues', null, [{ column: 'status', operator: 'eq', value: 'open' }]).catch(() => null) : Promise.resolve(0),
+    safeCount('communication_logs', companyId, [{ column: 'status', operator: 'in', value: ['failed', 'bounced'] }]).catch(() => null),
     // Platform-wide signal: never computed or shown for a tenant.
-    isPlatformAdmin ? safeCount('gridex_launch_db_security_warnings_v', null, [{ column: 'severity', operator: 'in', value: ['critical', 'warning'] }]).catch(() => 0) : Promise.resolve(0),
+    isPlatformAdmin ? safeCount('gridex_launch_db_security_warnings_v', null, [{ column: 'severity', operator: 'in', value: ['critical', 'warning'] }]).catch(() => null) : Promise.resolve(0),
     // Real stuck-job sources: e-mail outboxes with failed/uncertain deliveries.
     // (The legacy event_outbox queue had no processor and was removed from the
     // emit path — counting it here only produced a permanently red metric.)
     Promise.all([
-      safeCount('tenant_email_outbox', companyId, [{ column: 'status', operator: 'in', value: ['failed', 'delivery_uncertain'] }]).catch(() => 0),
-      safeCount('manual_email_outbox', companyId, [{ column: 'status', operator: 'in', value: ['failed', 'delivery_uncertain'] }]).catch(() => 0),
-    ]).then(([tenantOutbox, manualOutbox]) => tenantOutbox + manualOutbox),
+      safeCount('tenant_email_outbox', companyId, [{ column: 'status', operator: 'in', value: ['failed', 'delivery_uncertain'] }]).catch(() => null),
+      safeCount('manual_email_outbox', companyId, [{ column: 'status', operator: 'in', value: ['failed', 'delivery_uncertain'] }]).catch(() => null),
+    ]).then(([tenantOutbox, manualOutbox]) => tenantOutbox === null || manualOutbox === null ? null : tenantOutbox + manualOutbox),
+    // Händelser som gett upp. De larmas även av den dagliga driftkontrollen.
+    isPlatformAdmin ? safeCount('event_outbox', null, [{ column: 'status', operator: 'eq', value: 'dead_letter' }]).catch(() => null) : Promise.resolve(0),
     loadErrors(companyId, isPlatformAdmin).catch(() => null),
     runProductionConsistencyChecks({ companyId }).catch(() => ({
       checks: [] as ReconciliationCheckResult[],
@@ -215,6 +219,7 @@ export default async function SystemHealthPage({ searchParams }: {
   const { emails: uncertainEmails, tenantReadFailed, manualReadFailed } = isPlatformAdmin
     ? await loadUncertainEmails(context.userId)
     : { emails: [], tenantReadFailed: false, manualReadFailed: false }
+  const failedChecks = reconciliation.checks.filter((check) => check.error).length
   const marketPriceHealth = opsHealth?.rows.filter((row) => row.check_key.startsWith('spot_')) ?? []
   const hasMarketPriceReadings = marketPriceHealth.length > 0
   const marketPriceHealthComplete = hasMarketPriceReadings && opsHealth?.checkVersion === 'v5' && opsHealth.schemaReady
@@ -231,6 +236,7 @@ export default async function SystemHealthPage({ searchParams }: {
       />
 
       {isPlatformAdmin && await internalJobPanel(context.userId, jobCompany)}
+      {isPlatformAdmin && await provisioningJobPanel()}
 
       <section className="grid gap-3 md:grid-cols-3 xl:grid-cols-5">
         <Card label="API-klientfel" value={apiClientErrors} hint="Senaste 24 timmarna · HTTP 4xx" danger />
@@ -249,12 +255,13 @@ export default async function SystemHealthPage({ searchParams }: {
           <>
             <Card label="Saknade rutter" value={missingRoutes} hint="Aktörsrutter saknas eller är overifierade" danger />
             <Card label="Importkonflikter" value={importIssues} hint="Konflikter i aktörs- och masterdata" danger />
+            <Card label="Händelser som gett upp" value={deadEvents} hint="Interna händelser som inte levererades efter alla försök" danger />
             <Card label="DB-varningar" value={dbSecurityWarnings} hint="RLS, anon-behörigheter och security definer" danger />
           </>
         ) : null}
       </section>
 
-      {isPlatformAdmin && await automationAccountPanel()}
+      {isPlatformAdmin && await automationAccountPanel(context)}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <h2 className="text-lg font-semibold text-slate-950">Marknadspris och tenant-API</h2>
@@ -379,6 +386,7 @@ export default async function SystemHealthPage({ searchParams }: {
         <h2 className="text-lg font-semibold text-slate-950">Avstämningar (produktion)</h2>
         <p className="mt-1 text-sm text-slate-500">
           Konsistenskontroller för avtal, leverantörsbyten, fakturaunderlag och exporter. {reconciliation.criticalCount} kritiska och {reconciliation.warningCount} varningar just nu.
+          {failedChecks > 0 ? ` ${failedChecks} kontroller kunde inte köras.` : ''}
         </p>
         <div className="mt-4 overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-200 text-sm">
@@ -393,10 +401,10 @@ export default async function SystemHealthPage({ searchParams }: {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {reconciliation.checks.map((check) => (
-                <tr key={check.key} className={check.count > 0 ? (check.severity === 'critical' ? 'bg-red-50/50' : 'bg-amber-50/50') : ''}>
+                <tr key={check.key} className={check.error ? 'bg-amber-50/50' : check.count > 0 ? (check.severity === 'critical' ? 'bg-red-50/50' : 'bg-amber-50/50') : ''}>
                   <td className="px-3 py-3">
-                    <span className={`rounded-full border px-2 py-1 text-xs font-medium ${check.count > 0 ? tone(check.severity) : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
-                      {check.error ? 'fel' : check.count > 0 ? check.severity : 'ok'}
+                    <span className={`rounded-full border px-2 py-1 text-xs font-medium ${check.error ? tone('warning') : check.count > 0 ? tone(check.severity) : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
+                      {check.error ? 'kunde inte köras' : check.count > 0 ? check.severity : 'ok'}
                     </span>
                   </td>
                   <td className="px-3 py-3 font-medium text-slate-900">{check.label}</td>

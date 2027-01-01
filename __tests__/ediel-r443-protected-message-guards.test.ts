@@ -49,6 +49,7 @@ beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   const db = io.db
   for (const file of fs.readdirSync('supabase/migrations').filter(name => /^(202612235[0-8]|20261226600000)/.test(name)).sort()) await applyForwardMigration(db, file)
+  await applyForwardMigration(db, '20270120679278_manual_mail_controlled_open.sql')
   await db.exec('alter role service_role with bypassrls; grant usage on schema extensions to service_role; grant usage on schema auth to authenticated; grant execute on all functions in schema extensions to service_role')
   // Journal and custody triggers need seed rows that are not part of the schema export.
   for (const table of ['customer_sites', 'metering_points', 'ediel_messages', 'outbound_requests', 'manual_inbound_messages', 'supplier_switch_requests', 'grid_owner_data_requests',
@@ -111,13 +112,15 @@ describe('radregler för meddelanden om en skyddad kund (R19)', () => {
     // M-unlinked saknar koppling och kan gälla kunden: dolt i det här bolaget tills det är avgjort (20261223580000).
     expect(await visible(ordinary, 'ediel_messages', 'external_reference')).toEqual(['M-open', 'M-open-point'])
     expect(await visible(ordinary, 'outbound_requests', 'external_reference')).toEqual(['M-open'])
-    expect(await visible(ordinary, 'manual_inbound_messages', 'subject')).toEqual(['M-open'])
+    const denied = await selectAs(io.db, { role: 'authenticated', userId: ordinary }, 'select subject from public.manual_inbound_messages')
+    expect(denied.error).not.toBeNull()
+    expect(await visible(ordinary, 'gridex_manual_mail_review_v1', 'subject')).toEqual(['M-open'])
   }, 30_000)
 
   it('den behöriga ser bolagets rader, ett annat bolag ser bara sina egna', async () => {
     expect(await visible(handler, 'ediel_messages', 'external_reference')).toEqual(ALL)
     expect(await visible(handler, 'outbound_requests', 'external_reference')).toEqual(['M-customer', 'M-open', 'M-point', 'M-site', 'M-source'])
-    expect(await visible(handler, 'manual_inbound_messages', 'subject')).toEqual(['M-customer', 'M-open', 'M-request'])
+    expect(await visible(handler, 'gridex_manual_mail_review_v1', 'subject')).toEqual(['M-customer', 'M-open', 'M-request'])
     expect(await visible(foreignHandler, 'ediel_messages', 'external_reference')).toEqual(['M-beta'])
     expect(await visible(foreignHandler, 'outbound_requests', 'external_reference')).toEqual([])
   }, 30_000)
@@ -156,6 +159,40 @@ describe('radregler för meddelanden om en skyddad kund (R19)', () => {
     expect(JSON.stringify(await opened())).toContain('Skyddet')
   }, 30_000)
 })
+
+it('varje öppning av brev eller handling för en skyddad kund journalförs med rätt skyddspost', async () => {
+  await io.db.exec('begin')
+  try {
+    await io.db.exec(`set local session_replication_role = replica;
+      insert into public.permissions(key,name,is_active) values ('documents.read','documents.read',true) on conflict do nothing;
+      insert into public.user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active)
+        select '${handler}','${alfa}',id,key,'allow','active',true from public.permissions where key='documents.read';
+      update public.manual_inbound_messages set attachments=jsonb_build_array(jsonb_build_object(
+        'mimePart',1,'filename','brev.txt','sizeBytes',1,'contentBase64','Zg==','sha256',encode(sha256(decode('Zg==','base64')),'hex')));
+      set local session_replication_role = origin; set local row_security = on`)
+    const journal = () => rows<{ actor_user_id: string }>(`select a.actor_user_id from public.audit_logs a join public.customer_protected_identities p
+      on p.id::text=a.entity_id and p.company_id=a.company_id
+      where a.entity_type='customer_protected_identity' and a.action='protected_identity.document_viewed'
+        and p.company_id=$1 and p.customer_id=$2 and a.metadata->>'rule'='R19'`, [alfa, person])
+    for (const subject of ['M-customer', 'M-request']) {
+      const [{ id }] = await rows<{ id: string }>('select id from public.manual_inbound_messages where subject=$1', [subject])
+      for (const mimePart of [null, 1]) {
+        const before = await journal()
+        for (const user of [ordinary, foreignHandler, handler]) {
+          await rows("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ role: 'authenticated', sub: user })])
+          await io.db.exec('set local role authenticated')
+          const [{ letter }] = await rows<{ letter: unknown }>('select public.gridex_read_manual_mail_v1($1,$2,$3) as letter', [id, alfa, mimePart])
+          await io.db.exec('reset role')
+          if (user === handler) expect(letter).toMatchObject(mimePart === null ? { subject } : { contentBase64: 'Zg==' })
+          else expect(letter).toBeNull()
+          const after = await journal()
+          expect(after).toHaveLength(before.length + Number(user === handler))
+          expect(after.every(row => row.actor_user_id === handler)).toBe(true)
+        }
+      }
+    }
+  } finally { await io.db.exec('rollback') }
+}, 30_000)
 
 it('en transportkopia eller en mejlbilaga prövas även när meddelandet bara pekar på kundens anläggning eller begäran', async () => {
   const id = async (table: string, column: string, name: string) => (await rows<{ id: string }>(`select id from public.${table} where ${column}=$1`, [name]))[0].id

@@ -9,6 +9,7 @@ const io = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof createFa
   apply: vi.fn(), continuation: vi.fn(), facility: vi.fn(), pauseCorrelation: null as (() => Promise<void>) | null,
   documentRouting: vi.fn(), documentEligible: vi.fn(), multiSite: vi.fn(), continueMultiSite: vi.fn(),
   correlationOverride: null as Row | null }))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/inbound-mail/manualMultiSiteReply', () => ({
   applyManualMultiSiteReply: (...args: unknown[]) => io.multiSite(...args),
   continueManualMultiSiteReply: (...args: unknown[]) => io.continueMultiSite(...args),

@@ -6,6 +6,7 @@ import {
   type ManualFacilityParseResult,
 } from '@/lib/customer-operations/manualFacilityResponseParser'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
+import { createManualInboundLookups } from '@/lib/inbound-mail/manualInboundLookups'
 import { resolveManualInboundCorrelation } from '@/lib/inbound-mail/manualInboundCorrelation'
 import { autoReplyReason } from '@/lib/inbound-mail/autoReply'
 import { assessManualReply, authoredManualReply, authoredManualReplyRequiresReview, stripQuotedManualReplyHtml } from '@/lib/inbound-mail/manualReplyAssessment'
@@ -16,6 +17,7 @@ import { createHash } from 'node:crypto'
 import { interpretManualMail } from '@/lib/inbound-mail/manualMailInterpretation'
 import { applyManualCommercialReply, continueManualCommercialReply, markManualReplyContinuationFailed, reviewManualReply } from '@/lib/inbound-mail/manualReplyApplication'
 import { normalizeManualFacilityFacts } from '@/lib/inbound-mail/manualFacilityFacts'
+import { unattributedDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { extractManualCustomerIdentityHints, manualCustomerIdentityMatches } from '@/lib/inbound-mail/manualCustomerIdentity'
 import { prepareManualMailDocuments, type ManualDocumentUnit } from '@/lib/inbound-mail/manualMailDocumentParser'
@@ -86,7 +88,7 @@ async function mergeManualEvidence(inboundId: string, fingerprint: string, merge
     const previous = record(found.data.extracted_payload)
     // Legacy rows are bound against their persisted originals by persistRawInbound
     // before reaching this helper; add the missing fingerprint once.
-    if (previous.source_fingerprint !== undefined && previous.source_fingerprint !== fingerprint) throw new Error('manual_mail_source_changed')
+    if (previous.source_fingerprint !== undefined && previous.source_fingerprint !== fingerprint) throw new Error(SOURCE_CHANGED)
     const next = { ...merge(previous), source_fingerprint: fingerprint }
     const changed = await supabaseService.from('manual_inbound_messages').update({ extracted_payload: next })
       .eq('id', inboundId).eq('extracted_payload', JSON.stringify(previous)).select('id').maybeSingle()
@@ -114,6 +116,36 @@ function sourceFingerprint(email: ManualInboundEmail): string {
     mailboxCompanyId: clean(email.mailboxCompanyId),
   })).digest('hex')
 }
+
+/** Raden bär nu ett annat underlag än det som behandlas här, till exempel den verifierade kopian av samma brev. */
+const SOURCE_CHANGED = 'manual_mail_source_changed'
+const isSourceChanged = (error: unknown) => record(error).message === SOURCE_CHANGED || error instanceof Error && error.message === SOURCE_CHANGED
+
+const bareMessageId = (value: unknown) => clean(value)?.replace(/^<|>$/g, '').trim() ?? null
+
+/** Det avsändaren skrev, oberoende av vilken kanal som levererade brevet. Null när en bilaga inte går att jämföra. */
+function deliveredContent(email: ManualInboundEmail): string | null {
+  const lines = (value: unknown) => clean(typeof value === 'string' ? value.replace(/\r\n?/g, '\n') : value)
+  const files: unknown[] = []
+  for (const value of email.attachments ?? []) {
+    const file = record(value), inline = clean(file.text ?? file.content)
+    const bytes = typeof file.contentBase64 === 'string' ? Buffer.from(file.contentBase64, 'base64')
+      : inline ? Buffer.from(String(file.text ?? file.content), file.encoding === 'base64' ? 'base64' : 'utf8') : null
+    if (!bytes?.length || file.capturedIssue) return null
+    files.push([clean(file.filename), createHash('sha256').update(bytes).digest('hex')])
+  }
+  const sender = normalizeEmail(email.fromEmail)
+  return JSON.stringify([/<([^<>\s]+@[^<>\s]+)>\s*$/.exec(sender ?? '')?.[1] ?? sender, clean(email.subject), lines(email.bodyText), lines(email.bodyHtml), files,
+    bareMessageId(email.inReplyTo ?? email.threadId), (email.references ?? []).map(bareMessageId).filter(Boolean).slice(0, 50), clean(email.mailboxCompanyId)])
+}
+
+/** En kanal behåller vinkelparenteserna i brev-id, en annan tar bort dem. Här är de alltid med. */
+const canonicalMessageId = (value: unknown) => {
+  const id = clean(value)
+  return id && /^<?[^<>\s]+@[^<>\s]+>?$/.test(id) ? `<${bareMessageId(id)}>` : id
+}
+/** Äldre rader och raderade brev kan stå utan vinkelparenteser. */
+const messageIdForms = (id: string) => id.startsWith('<') && id === canonicalMessageId(id) ? [id, bareMessageId(id)!] : [id]
 
 function stripHtml(value: string | null): string {
   if (!value) return ''
@@ -178,10 +210,15 @@ export function extractCaseReference(email: ManualInboundEmail): string | null {
   return null
 }
 
-async function findExistingInbound(input: {
-  mailbox: string
-  providerMessageId: string
-}): Promise<JsonRecord | null> {
+async function findExistingInbound(input: { mailbox: string; providerMessageId: string }): Promise<JsonRecord | null> {
+  for (const providerMessageId of messageIdForms(input.providerMessageId)) {
+    const found = await readExistingInbound({ mailbox: input.mailbox, providerMessageId })
+    if (found) return found
+  }
+  return null
+}
+
+async function readExistingInbound(input: { mailbox: string; providerMessageId: string }): Promise<JsonRecord | null> {
   const { data, error } = await supabaseService
     .from('manual_inbound_messages')
     .select('id,company_id,request_id,resolution_status,customer_id,customer_site_id,metering_point_id,intent,business_process,processing_state,received_at,extracted_payload,from_email,subject,body_text,body_html,attachments,correlation_evidence,in_reply_to,thread_id,reference_message_ids,mailbox_company_id')
@@ -194,15 +231,28 @@ async function findExistingInbound(input: {
   return data as JsonRecord | null
 }
 
+type PersistedInbound = { inboundId: string; existing: JsonRecord | null; receivedAt: string; receivedAtSource?: 'imap_internal_date'; quarantined?: boolean
+  /** Samma brev finns redan. Den här kopian får inte ändra det sparade. */
+  duplicate?: boolean }
+
 async function persistRawInbound(input: {
   email: ManualInboundEmail
   mailbox: string
   providerMessageId: string | null
+  verifiedSender: boolean
   collisionWithId?: string
-}): Promise<{ inboundId: string; existing: JsonRecord | null; receivedAt: string; receivedAtSource?: 'imap_internal_date'; quarantined?: boolean }> {
+}): Promise<PersistedInbound> {
   const fingerprint = sourceFingerprint(input.email)
-  let legacyUpgradeAttempts = 0
-  const resumeExisting = async (existing: JsonRecord): Promise<{ inboundId: string; existing: JsonRecord | null; receivedAt: string; receivedAtSource?: 'imap_internal_date'; quarantined?: boolean }> => {
+  let sourceAttempts = 0
+  const sameContent = (existing: JsonRecord, original: ManualInboundEmail) => {
+    if (record(existing.correlation_evidence).source_collision) return false
+    // An incomplete original must never be answered by a copy that hides it.
+    if (input.email.mimeRequiresReview === true && record(existing.extracted_payload).mime_requires_review !== true) return false
+    const content = deliveredContent(input.email)
+    return content !== null && content === deliveredContent({ ...original, inReplyTo: clean(existing.in_reply_to), threadId: clean(existing.thread_id),
+      references: Array.isArray(existing.reference_message_ids) ? existing.reference_message_ids as string[] : [], mailboxCompanyId: clean(existing.mailbox_company_id) })
+  }
+  const resumeExisting = async (existing: JsonRecord): Promise<PersistedInbound> => {
     const stored = existing.extracted_payload as JsonRecord | null
     const original: ManualInboundEmail = { fromEmail: clean(existing.from_email),
       subject: clean(existing.subject), bodyText: clean(existing.body_text), bodyHtml: clean(existing.body_html), attachments: existing.attachments as unknown[] }
@@ -220,6 +270,32 @@ async function persistRawInbound(input: {
       && (!originalReply || originalReply === clean(input.email.inReplyTo ?? input.email.threadId))
       && JSON.stringify(originalReferences) === JSON.stringify((input.email.references ?? []).filter(Boolean).slice(0, 50))
       && originalMailboxCompany === clean(input.email.mailboxCompanyId)
+    const sameLetter = storedFingerprint !== fingerprint && !legacyMatch && sameContent(existing, original)
+    if (sameLetter) {
+      const receivedAt = clean(existing.received_at) ?? new Date().toISOString()
+      // Only a DKIM-verified copy of a letter that nobody has linked yet may
+      // supply the stronger source. An unverified copy never changes anything,
+      // and an already linked or handled letter is never moved.
+      const mayStrengthen = input.verifiedSender && previousProof.status !== 'verified'
+        && existing.company_id == null && (['unmatched', 'ambiguous'].includes(String(existing.resolution_status))
+          // An automatic-reply label came from the unverified copy's own headers. A person's decision is kept.
+          || existing.resolution_status === 'ignored' && record(existing.correlation_evidence).classification === 'ignored_auto_reply')
+      if (!mayStrengthen) return { inboundId: String(existing.id), existing, receivedAt, duplicate: true }
+      const strengthened = { processing_state: 'received', resolution_status: 'unmatched', attachments: input.email.attachments ?? [],
+        extracted_payload: { ...record(stored), source_fingerprint: fingerprint, source_fingerprint_version: 2 } }
+      // Only a letter without a company can be changed here.
+      const query = unattributedDb().from('manual_inbound_messages').update(strengthened) as ReturnType<ReturnType<typeof supabaseService.from>['update']>
+      const changed = await query.eq('id', String(existing.id)).eq('extracted_payload', JSON.stringify(record(stored)))
+        .eq('resolution_status', String(existing.resolution_status)).select('id').maybeSingle()
+      if (changed.error) throw changed.error
+      if (!changed.data) {
+        // The other channel is working on the same row right now. Decide again from what it says now.
+        const current = ++sourceAttempts <= 3 ? await findExistingInbound({ mailbox: input.mailbox, providerMessageId: input.providerMessageId! }) : null
+        if (!current) throw new Error(SOURCE_CHANGED)
+        return resumeExisting(current)
+      }
+      return { inboundId: String(existing.id), existing: { ...existing, ...strengthened }, receivedAt }
+    }
     if (storedFingerprint !== fingerprint && !legacyMatch) {
       // An RFC Message-ID is sender-controlled. Preserve both originals, and
       // quarantine a collision without rewriting the already processed source.
@@ -227,14 +303,14 @@ async function persistRawInbound(input: {
       return persistRawInbound({ ...input, providerMessageId: `collision:${collisionKey}`, collisionWithId: String(existing.id) })
     }
     if (legacyMatch) {
-      if (++legacyUpgradeAttempts > 3) throw new Error('manual_mail_source_changed')
+      if (++sourceAttempts > 3) throw new Error(SOURCE_CHANGED)
       const payload = { ...record(stored), source_fingerprint: fingerprint, source_fingerprint_version: 2 }
       const upgraded = await supabaseService.from('manual_inbound_messages').update({ extracted_payload: payload })
         .eq('id', String(existing.id)).eq('extracted_payload', JSON.stringify(record(stored))).select('id').maybeSingle()
       if (upgraded.error) throw upgraded.error
       if (!upgraded.data) {
         const current = await findExistingInbound({ mailbox: input.mailbox, providerMessageId: input.providerMessageId! })
-        if (!current) throw new Error('manual_mail_source_changed')
+        if (!current) throw new Error(SOURCE_CHANGED)
         return resumeExisting(current)
       }
       existing = { ...existing, extracted_payload: payload }
@@ -301,6 +377,8 @@ async function persistRawInbound(input: {
 }
 
 async function upsertInboundOperationEvent(input: {
+  /** Det underlag som händelsen beskriver. Databasen nekar händelsen om raden har bytt underlag. */
+  sourceFingerprint: string
   inboundId: string
   companyId: string | null
   resolutionStatus: ManualInboundResult['resolutionStatus']
@@ -318,6 +396,10 @@ async function upsertInboundOperationEvent(input: {
   businessEventFingerprint: string | null
 }): Promise<void> {
   const now = new Date().toISOString()
+  const current = await supabaseService.from('manual_inbound_messages').select('id').eq('id', input.inboundId)
+    .eq('extracted_payload->>source_fingerprint', input.sourceFingerprint).maybeSingle()
+  if (current.error) throw current.error
+  if (!current.data) throw new Error(SOURCE_CHANGED)
   const { error } = await supabaseService
     .from('inbound_operation_events')
     .upsert({
@@ -335,7 +417,7 @@ async function upsertInboundOperationEvent(input: {
       metering_point_id: input.meteringPointId,
       business_object_id: input.requestId,
       processing_state: input.processingState,
-      evidence: input.evidence,
+      evidence: { ...input.evidence, source_fingerprint: input.sourceFingerprint },
       business_event_fingerprint: input.businessEventFingerprint,
       idempotency_key: `email:${input.inboundId}`,
       updated_at: now,
@@ -405,7 +487,7 @@ export async function ingestManualInboundEmail(email: ManualInboundEmail): Promi
   await assertPlatformSchemaReady()
 
   const mailbox = normalizeEmail(email.mailbox ?? email.toEmail) ?? ''
-  const providerMessageId = clean(email.providerMessageId)
+  const providerMessageId = canonicalMessageId(email.providerMessageId)
   const verifiedSender = email.senderVerification?.status === 'verified'
     && email.senderVerification.version === 1 && email.senderVerification.method === 'dkim'
     && normalizeEmail(email.senderVerification.from_email) === normalizeEmail(email.fromEmail)
@@ -420,10 +502,10 @@ export async function ingestManualInboundEmail(email: ManualInboundEmail): Promi
     references: signed('references') ? email.references ?? [] : [],
   } : email
   const caseReference = extractCaseReference(correlationEmail)
-  if (providerMessageId) {
+  for (const id of providerMessageId ? messageIdForms(providerMessageId) : []) {
     const { data: retired, error } = await supabaseService.rpc('gridex_manual_inbound_source_retired_v1', {
       p_mailbox: mailbox,
-      p_provider_id: providerMessageId,
+      p_provider_id: id,
     })
     if (error) throw error
     if (typeof retired !== 'boolean') throw new Error('Invalid manual inbound source retirement result')
@@ -432,7 +514,7 @@ export async function ingestManualInboundEmail(email: ManualInboundEmail): Promi
 
   let raw: Awaited<ReturnType<typeof persistRawInbound>>
   try {
-    raw = await persistRawInbound({ email, mailbox, providerMessageId })
+    raw = await persistRawInbound({ email, mailbox, providerMessageId, verifiedSender: Boolean(verifiedSender) })
   } catch (error) {
     // A delete may retire this exact key after the lookup. The insert guard
     // protects that race; only its explicit signal is safe to acknowledge.
@@ -442,6 +524,25 @@ export async function ingestManualInboundEmail(email: ManualInboundEmail): Promi
 
   if (raw.quarantined) return { inboundId: raw.inboundId, resolutionStatus: 'unmatched', requestId: null,
     caseReference, companyId: null, customerId: null, customerSiteId: null, meteringPointId: null, processingState: 'needs_review', parse: null }
+
+  if (raw.duplicate && raw.existing) return resultFromExisting(raw.existing, caseReference)
+
+  // Every write below belongs to exactly this source. If the other channel has
+  // supplied a stronger copy meanwhile, this copy stops and reports what is saved.
+  const currentSource = sourceFingerprint(email)
+  const savedInstead = async (): Promise<ManualInboundResult> => {
+    const latest = await supabaseService.from('manual_inbound_messages').select('*').eq('id', raw.inboundId).maybeSingle()
+    if (latest.error) throw latest.error
+    if (!latest.data) throw new Error('manual_inbound_concurrent_change')
+    const row = latest.data as JsonRecord
+    // A verified copy is never dropped silently. The mailbox retries it.
+    if (verifiedSender && record(row.extracted_payload).source_fingerprint !== currentSource) throw new Error(SOURCE_CHANGED)
+    return resultFromExisting(row, caseReference)
+  }
+  /** False when the row has got another source. */
+  const stillOwned = async (write: Promise<unknown>): Promise<boolean> => {
+    try { await write; return true } catch (error) { if (isSourceChanged(error)) return false; throw error }
+  }
 
   // A terminal correlation is idempotent. Unmatched rows are intentionally
   // re-evaluated because new tenant/customer masterdata may have arrived since
@@ -476,9 +577,11 @@ export async function ingestManualInboundEmail(email: ManualInboundEmail): Promi
         correlation_evidence: { classification: 'ignored_auto_reply', auto_reply_reason: autoReply, case_reference: caseReference },
       })
       .eq('id', raw.inboundId)
+      .eq('extracted_payload->>source_fingerprint', currentSource)
       .select('id')
       .maybeSingle()
     if (ignoredUpdate.error) throw ignoredUpdate.error
+    if (!ignoredUpdate.data) return savedInstead()
     return {
       inboundId: raw.inboundId,
       resolutionStatus: 'ignored',
@@ -554,12 +657,13 @@ export async function ingestManualInboundEmail(email: ManualInboundEmail): Promi
   extracted = { ...extracted, ...identity.hints }
   const sourceHash = corpus?.ok ? corpus.sourceHash : createHash('sha256').update(authoredText).digest('hex')
   const confidence = scoreManualFacilityPayload(extracted)
+  const lookups = createManualInboundLookups()
   const correlationInput = {
     email: {
       mailbox, mailboxCompanyId: clean(email.mailboxCompanyId), fromEmail: clean(email.fromEmail), toEmail: clean(correlationEmail.toEmail),
       threadId: clean(correlationEmail.threadId), inReplyTo: clean(correlationEmail.inReplyTo ?? correlationEmail.threadId),
       references: correlationEmail.references ?? [],
-    }, caseReference, normalizedText, extracted,
+    }, caseReference, normalizedText, extracted, lookups,
   }
   let correlation = await resolveManualInboundCorrelation(correlationInput)
   const originalCorrelation = correlation
@@ -568,7 +672,7 @@ export async function ingestManualInboundEmail(email: ManualInboundEmail): Promi
   // assignment. Unhandled labels and bare identifiers must not bypass it by
   // failing the older field extractor and falling back to stale thread data.
   const documentRouting = verifiedSender && !documentReasons.length
-    ? await resolveManualDocumentRouting({ email: correlationInput.email, caseReference, authoredText: authoredBody,
+    ? await resolveManualDocumentRouting({ lookups, email: correlationInput.email, caseReference, authoredText: authoredBody,
       units: corpus?.ok ? corpus.catalog.filter(entry => entry.origin !== 'body').map(entry => ({
         attachmentId: entry.attachmentId!, sha256: entry.sha256!, origin: entry.origin as ManualDocumentUnit['origin'],
         locator: `${entry.locator}:paragraph:${entry.part}`, text: entry.text,
@@ -699,20 +803,16 @@ export async function ingestManualInboundEmail(email: ManualInboundEmail): Promi
       confidence_score: confidence,
     })
     .eq('id', raw.inboundId)
+    .eq('extracted_payload->>source_fingerprint', currentSource)
     .in('processing_state', ['received', 'normalized', 'matched', 'unmatched', 'ambiguous'])
     .select('id')
     .maybeSingle()
   if (correlationUpdate.error) throw correlationUpdate.error
-  if (!correlationUpdate.data) {
-    const latest = await supabaseService.from('manual_inbound_messages').select('*').eq('id', raw.inboundId).maybeSingle()
-    if (latest.error) throw latest.error
-    if (!latest.data) throw new Error('manual_inbound_concurrent_change')
-    return resultFromExisting(latest.data as JsonRecord, caseReference)
-  }
+  if (!correlationUpdate.data) return savedInstead()
 
   // Derived stages are merged with compare-and-swap, preserving immutable
   // originals and the append-only transcription/semantic reading namespaces.
-  await mergeManualEvidence(raw.inboundId, sourceFingerprint(email), (payload) => ({
+  if (!await stillOwned(mergeManualEvidence(raw.inboundId, currentSource, (payload) => ({
     ...payload, ...extracted, sender_credible: correlation.senderCredible, reply_assessment: replyAssessment,
     mime_requires_review: email.mimeRequiresReview === true,
     manual_reply_structure_requires_review: sourceStructureRequiresReview,
@@ -723,7 +823,7 @@ export async function ingestManualInboundEmail(email: ManualInboundEmail): Promi
         sourceVersion: 2, manifest: documents.manifest, extractorVersion: documents.extractorVersion,
         ...(corpus?.ok ? { manifestHash: corpus.manifestHash, catalog: corpus.catalog } : {}), reasons: documentReasons } } : {}),
     },
-  }))
+  })))) return savedInstead()
 
   // A trusted deterministic rejection/completion already selects the hold
   // branch below. Its result never depends on a paid reading or its recovery.
@@ -757,7 +857,8 @@ export async function ingestManualInboundEmail(email: ManualInboundEmail): Promi
     meteringPointValue: clean(extracted.metering_point_id),
   })
 
-  await upsertInboundOperationEvent({
+  if (!await stillOwned(upsertInboundOperationEvent({
+    sourceFingerprint: currentSource,
     inboundId: raw.inboundId,
     companyId,
     resolutionStatus: correlation.resolutionStatus,
@@ -773,7 +874,7 @@ export async function ingestManualInboundEmail(email: ManualInboundEmail): Promi
     processingState: baseProcessingState,
     evidence: correlation.evidence,
     businessEventFingerprint: fingerprint,
-  })
+  }))) return savedInstead()
 
   let parse: ManualFacilityParseResult | null = null
   let processingState = documentReasons.length || identityReasons.length || sourceStructureRequiresReview || !verifiedSender || !correlation.senderCredible ? 'needs_review' : baseProcessingState
@@ -883,19 +984,16 @@ export async function ingestManualInboundEmail(email: ManualInboundEmail): Promi
       .from('manual_inbound_messages')
       .update({ processing_state: processingState })
       .eq('id', raw.inboundId)
+      .eq('extracted_payload->>source_fingerprint', currentSource)
       .in('processing_state', processingState === 'applied'
         ? ['received', 'normalized', 'matched', 'applied'] : ['received', 'normalized', 'matched', 'unmatched', 'ambiguous'])
       .select('id')
       .maybeSingle()
     if (stateUpdate.error) throw stateUpdate.error
-    if (!stateUpdate.data) {
-      const latest = await supabaseService.from('manual_inbound_messages').select('*').eq('id', raw.inboundId).maybeSingle()
-      if (latest.error) throw latest.error
-      if (!latest.data) throw new Error('manual_inbound_concurrent_change')
-      return resultFromExisting(latest.data as JsonRecord, caseReference)
-    }
+    if (!stateUpdate.data) return savedInstead()
 
-    await upsertInboundOperationEvent({
+    if (!await stillOwned(upsertInboundOperationEvent({
+      sourceFingerprint: currentSource,
       inboundId: raw.inboundId,
       companyId,
       resolutionStatus: correlation.resolutionStatus,
@@ -911,7 +1009,7 @@ export async function ingestManualInboundEmail(email: ManualInboundEmail): Promi
       processingState,
       evidence: { ...correlation.evidence, parse_outcome: parse?.outcome ?? null },
       businessEventFingerprint: fingerprint,
-    })
+    }))) return savedInstead()
   }
 
   return {

@@ -6,7 +6,7 @@ type Period = { from: string; to: string; start: string; end: string }
 type Metric = Record<string, number | null>
 type Filter = (query: TenantSelectQuery) => TenantSelectQuery
 const customerKeys = [
-  'Nya kunder vid första leveransstart',
+  'Nya och återkommande kunder',
   'Avslut',
   'Aktiva kunder vid periodstart',
   'Aktiva kunder vid periodslut',
@@ -82,11 +82,21 @@ async function firstSignatures(companyId: string, period: Period): Promise<numbe
 }
 
 // Match gridex_customer_portfolio_monthly_internal for arbitrary day ranges.
-// The first and last period must be resolved over the whole customer history,
-// including other points, gaps and future continuations.
+// Starts and ends are resolved over the whole customer history: overlapping or
+// adjoining periods are one span, and a customer who returns after a gap starts again.
+function contiguousSpans(periods: Array<{ start: string; end: string | null }>) {
+  const spans: Array<{ start: string; end: string | null }> = []
+  for (const next of [...periods].sort((a, b) => a.start.localeCompare(b.start))) {
+    const last = spans.at(-1)
+    if (!last || (last.end !== null && next.start > last.end)) spans.push({ ...next })
+    else if (last.end !== null && (next.end === null || next.end > last.end)) last.end = next.end
+  }
+  return spans
+}
+
 async function customerCounts(companyId: string, period: Period): Promise<Metric> {
   const unknown = Object.fromEntries(customerKeys.map((key) => [key, null]))
-  const customers = new Map<string, { first: string; last: string | null; opening: boolean; closing: boolean }>()
+  const customers = new Map<string, Array<{ start: string; end: string | null }>>()
   const complete = await readHistory(
     companyId,
     () =>
@@ -97,12 +107,7 @@ async function customerCounts(companyId: string, period: Period): Promise<Metric
       const start = strictIsoDate(start_date)
       const end = end_date === null ? null : strictIsoDate(end_date)
       if (end && end < start) throw new Error('Ogiltig period')
-      const span = customers.get(customer_id) ?? { first: start, last: end, opening: false, closing: false }
-      if (start < span.first) span.first = start
-      if (!end || (span.last && end > span.last)) span.last = end
-      span.opening ||= start < period.from && (!end || end >= period.from)
-      span.closing ||= start <= period.to && (!end || end > period.to)
-      customers.set(customer_id, span)
+      customers.set(customer_id, [...(customers.get(customer_id) ?? []), { start, end }])
     },
   )
   if (!complete) return unknown
@@ -110,11 +115,13 @@ async function customerCounts(companyId: string, period: Period): Promise<Metric
     ends = 0,
     opening = 0,
     closing = 0
-  for (const span of customers.values()) {
-    if (span.first >= period.from && span.first <= period.to) starts++
-    if (span.last && span.last >= period.from && span.last <= period.to) ends++
-    if (span.opening) opening++
-    if (span.closing) closing++
+  const within = (date: string | null) => date !== null && date >= period.from && date <= period.to
+  for (const periods of customers.values()) {
+    const spans = contiguousSpans(periods)
+    if (spans.some((span) => within(span.start))) starts++
+    if (spans.some((span) => within(span.end))) ends++
+    if (periods.some(({ start, end }) => start < period.from && (!end || end >= period.from))) opening++
+    if (periods.some(({ start, end }) => start <= period.to && (!end || end > period.to))) closing++
   }
   return {
     [customerKeys[0]]: starts,

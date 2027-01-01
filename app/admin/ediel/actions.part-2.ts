@@ -20,7 +20,7 @@ import { pollAndIngestEdielMailbox, sendQueuedEdielMessage } from "@/lib/ediel/o
 
 
 
-import { attachEdielMessageToTestRun, createEdielMessageEvent, createEdielTestRun, getEdielMessageById, listEdielTestRuns, updateEdielTestRunStatus } from "@/lib/ediel/db"
+import { attachEdielMessageToTestRun, createEdielMessageEvent, getEdielMessageById, listEdielTestRuns, updateEdielTestRunStatus } from "@/lib/ediel/db"
 import { isHeldDgiE66PendingApproval, withHeldDgiE66Claim } from "@/lib/ediel/services/heldDgiE66Reprocess"
 
 
@@ -54,14 +54,15 @@ import { supabaseService } from "@/lib/supabase/service"
 
 
 
-import { autoAttachImportedMessageToActiveTgtRun, createMockPortalMessageForNextStep, runTgtAutopilotForRun } from "@/lib/ediel/testing/tgtAutopilot"
+import { autoAttachImportedMessageToActiveTgtRun, createMockPortalMessageForNextStep, recordCompleteTgtRunsForMessage, runTgtAutopilotForRun } from "@/lib/ediel/testing/tgtAutopilot"
 
 import { processInboundEdielMessage } from "@/lib/ediel/flows/inboundProcessing"
 import { requireCompanyOperationalForWrites } from "@/lib/tenant/governance"
 import { assertCompanyLiveEdielForOutbound } from "@/lib/tenant/liveAccess"
-import { createEdielSupplierAgtOutboundCommand, createEdielSupplierAgtRun } from "@/lib/ediel/testing/agtEngine"
+import { createEdielSupplierAgtRun } from "@/lib/ediel/testing/agtEngine"
 
 import { agtImportProfile } from "./agt/importProfile"
+import { startEdielTestRun, startThroughGate } from "@/lib/ediel/testing/startTestRun"
 import { getEdielSystemTestSettings, getEdielSystemTestRuntimeContext, requireEdielSystemTestRuntimeContext } from "@/lib/ediel/systemTestSettings"
 import { isAgtSystemTestCase } from "@/lib/ediel/systemTestPackages"
 import { syncActorTestingForMessage } from "@/lib/ediel/actorTestingEngine"
@@ -191,6 +192,12 @@ export async function sendEdielMessageAction(formData: FormData) {
       actorUserId: context.userId,
       edielMessageId,
     });
+
+    if (messageCompanyId && message.environment === "test") {
+      // The message is already sent. A later check of the test catches up if this fails.
+      await recordCompleteTgtRunsForMessage({ actorUserId: context.userId, companyId: messageCompanyId, edielMessageId })
+        .catch((evidenceError: unknown) => console.error("Could not update the test run after sending", { edielMessageId, evidenceError }));
+    }
 
     await revalidateRelatedMessage(edielMessageId);
   } catch (error) {
@@ -419,62 +426,18 @@ export async function createEdielAgtRunAction(formData: FormData) {
 
   if (!companyId) throw new Error("Välj bolag innan AGT-körningen skapas");
 
-  await createEdielSupplierAgtRun({
+  const testSuite = suite === "PRODAT" || suite === "UTILTS" ? suite : /^UL/i.test(testCaseCode) ? "UTILTS" : "PRODAT";
+  await startThroughGate({ companyId, roleCode: "supplier", testSuite }, () => createEdielSupplierAgtRun({
     actorUserId: context.userId,
     companyId,
     testCaseCode,
     suite: suite === "PRODAT" || suite === "UTILTS" ? suite : null,
     actorName,
     actorEdielId,
-  });
+  }));
 
   revalidateEdiel();
 }
-
-export async function createEdielAgtOutboundCommandAction(formData: FormData) {
-  const access = await requireEdielCompanyWriteActionAccess(formString(formData.get("companyId")));
-  const { context } = access;
-
-  const testRunId = formString(formData.get("testRunId"));
-  const testCaseCode = formString(formData.get("testCaseCode"));
-  const actorName = formString(formData.get("actorName"));
-  const actorEdielId = formString(formData.get("actorEdielId"));
-
-  if (!testCaseCode) throw new Error("testCaseCode saknas");
-
-  let companyId = access.companyId;
-  if (testRunId && !formString(formData.get("companyId")) && isPlatformAdminContext(context)) {
-    // Plattformens administratör får låta körningen avgöra bolaget.
-    companyId = (await requireScopedEdielTestRunForAction(testRunId, context)).company_id;
-  } else if (testRunId && companyId) {
-    // Samma svar för en körning i ett annat bolag som för en som inte finns.
-    const { data, error } = await supabaseService.from("ediel_test_runs").select("id")
-      .eq("id", testRunId).eq("company_id", companyId).maybeSingle();
-    if (error) throw error;
-    if (!data) throw new Error("Testkörningen hittades inte i valt bolag.");
-  }
-  if (!companyId) throw new Error("Välj bolag innan AGT-meddelandet skapas");
-
-  const message = await createEdielSupplierAgtOutboundCommand({
-    actorUserId: context.userId,
-    companyId,
-    testRunId,
-    testCaseCode,
-    actorName,
-    actorEdielId,
-  });
-
-  const sent = await sendQueuedEdielMessage({
-    actorUserId: context.userId,
-    edielMessageId: message.id,
-  });
-
-  await revalidateRelatedMessage(sent.id);
-  revalidateEdiel(sent.id);
-}
-
-export const createEdielAgtOutboundDraftAction =
-  createEdielAgtOutboundCommandAction;
 
 export async function createEdielAgtResponsesForInboundAction(
   formData: FormData,
@@ -552,8 +515,11 @@ export async function createEdielTgtRunFromTemplateAction(formData: FormData) {
   }
 
   await requireCompanyOperationalForWrites(companyId);
-  const systemTestSettings = await getEdielSystemTestSettings({ companyId, testSuite: runtimeSuite });
-  const runtimeContext = await getEdielSystemTestRuntimeContext({ companyId, testSuite: runtimeSuite, actorRole: roleCode });
+  const systemTestSettings = await getEdielSystemTestSettings({ companyId, testSuite: runtimeSuite,
+    // AGT has one setting per message family and package.
+    ...(isAgtRuntime ? { actorRole: roleCode, messageFamily: testSuite, environmentType } : {}) });
+  const runtimeContext = await getEdielSystemTestRuntimeContext({ companyId, testSuite: runtimeSuite, actorRole: roleCode,
+    ...(isAgtRuntime ? { messageFamily: testSuite, environmentType } : {}) });
   if (!runtimeContext) {
     const query = new URLSearchParams({ companyId, startStatus: "missing_test_profile" });
     redirect(`/admin/ediel/system-tests/cases/${encodeURIComponent(testCaseCode)}?${query}`);
@@ -571,7 +537,7 @@ export async function createEdielTgtRunFromTemplateAction(formData: FormData) {
     redirect(`/admin/ediel/system-tests/cases/${encodeURIComponent(definition.testCaseCode)}?${query}`)
   }
 
-  const testRun = await createEdielTestRun({
+  const testRun = await startEdielTestRun({
     actorUserId: context.userId,
     companyId,
     testSuite: definition.suite,

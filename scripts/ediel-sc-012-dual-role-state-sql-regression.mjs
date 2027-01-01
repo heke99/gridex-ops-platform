@@ -36,6 +36,11 @@ const functions = [
   'gridex_received_sources.prodat_application_object_accepted_v1',
   'gridex_received_sources.require_supply_scope_admission_v1',
   'gridex_received_sources.sent_source_is_current_v1',
+  // Who sent the message in UNB (20270120679360) and the permission that a Z15 names (20270120679362).
+  'gridex_received_sources.z02_readable_wire_v1',
+  'gridex_ack_authority.wire_v1',
+  'gridex_received_sources.prodat_sender_transport_v1',
+  'gridex_received_sources.z15_permissions_v1',
   'gridex_received_sources.production_contract_hash_v1',
   'gridex_received_sources.apply_permission_group_v1',
   // Request-writer lock taken first by the permission writer (20261012130000),

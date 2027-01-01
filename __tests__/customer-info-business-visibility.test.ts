@@ -103,7 +103,7 @@ it('retains manual message matching for the platform operator', async () => {
   io.platform = true
   const html = renderToStaticMarkup(await Page())
   expect(html).toContain('name="source_message_id"')
-  expect(html).toContain('Koppla mottaget Z14-svar')
+  expect(html).toContain('Koppla nätägarens svar')
 })
 
 it('keeps long lists bounded and keyboard-accessible', async () => {

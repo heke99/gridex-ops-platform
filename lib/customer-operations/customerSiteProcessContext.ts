@@ -1,4 +1,5 @@
-import { normalizeProcessType, normalSupplierSwitch, requiresRegistrySwitchProof, verifiedSupplierSwitch } from '@/lib/grid-owners/verifiedSupplierSwitch'
+import { normalSupplierSwitch, requiresRegistrySwitchProof, verifiedSupplierSwitch } from '@/lib/grid-owners/verifiedSupplierSwitch'
+import { explicitProcessType, siteStartKind, START_KIND_CONFLICT } from './siteStartKind'
 import { statedPointId } from '@/lib/ediel/prodat/productDirection'
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { supabaseService } from '@/lib/supabase/service'
@@ -98,17 +99,6 @@ function missingSchema(error: unknown): boolean {
   const code = String((error as { code?: unknown } | null)?.code ?? '')
   const message = String((error as { message?: unknown } | null)?.message ?? '')
   return ['42P01', '42703', 'PGRST204', 'PGRST205'].includes(code) || /schema cache|does not exist|column .* does not exist/i.test(message)
-}
-
-function explicitProcessType(...sources: unknown[]): CustomerProcessType | null {
-  for (const source of sources) {
-    const value = record(source)
-    const candidate = normalizeProcessType(
-      value.process_type ?? value.processType ?? value.customer_process_type ?? value.customerProcessType,
-    )
-    if (candidate) return candidate
-  }
-  return null
 }
 
 function poaAllowsOperation(row: JsonRecord, required: RequiredAuthorizationOperation): boolean {
@@ -310,6 +300,9 @@ export async function resolveAuthorizationForOperation(input: {
     .or(`site_id.eq.${siteId},customer_site_id.eq.${siteId}`)
     .order('created_at', { ascending: false })
     .limit(20)
+  // Avtalet väljs i databasen. Annars kan 20 nyare fullmakter för andra avtal dölja den rätta.
+  if (contractId) query.or([postgrestEq('customer_contract_id', contractId), postgrestEq('contract_id', contractId),
+    'and(customer_contract_id.is.null,contract_id.is.null)'].join(','))
   const poaQuery = exact && !governing ? { data: [], error: null } : await (governing ? query.eq('id', governing) : query)
   if (poaQuery.error) {
     if (missingSchema(poaQuery.error)) {
@@ -446,16 +439,10 @@ function deriveProcessType(input: {
   if (requestType === 'move_in') return 'move_in'
   if (requestType === 'move_out_takeover') return clean(input.site.move_out_date) ? 'move_out' : 'takeover'
 
-  const hasCurrentSupplierEvidence = Boolean(
-    clean(input.site.current_supplier_id) ||
-    clean(input.site.current_supplier_name) ||
-    clean(input.site.current_supplier_org_number) ||
-    clean(input.site.current_supplier_ediel_id) ||
-    input.site.current_supplier_unknown === true,
-  )
   if (clean(input.site.move_out_date)) return 'move_out'
-  if (hasCurrentSupplierEvidence) return 'supplier_switch_existing_site'
-  if (clean(input.site.move_in_date)) return 'move_in'
+  const kind = siteStartKind(input.site)
+  if (kind === 'switch') return 'supplier_switch_existing_site'
+  if (kind === 'move_in') return 'move_in'
   return 'unknown'
 }
 
@@ -532,7 +519,9 @@ export async function resolveCustomerSiteProcessContext(input: {
 
   const processType = deriveProcessType({ site, contract, switchRequest })
   const variant = resolveProdatCustomerProcessVariant(processType)
-  if (!variant.supported) {
+  if (processType === 'unknown' && siteStartKind(site) === 'conflict') {
+    blockers.push({ ...START_KIND_CONFLICT, source: 'process_type' })
+  } else if (!variant.supported) {
     blockers.push({
       code: variant.blockerCode ?? 'process_type_unknown',
       message: 'Process-typen kan inte automatiskt mappas till en säker Z01/Z02/Z03-variant.',

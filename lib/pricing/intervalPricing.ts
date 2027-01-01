@@ -257,8 +257,10 @@ export async function resolveIntervalSpotPricing(input: {
     };
   }
   const sourcePriority = new Map(policies.map((policy) => [String(policy.source_key), Number(policy.priority)]));
-  const directMarketPrices = prices.filter((price) =>
-    spotPriceResolutionMatches(input.requiredResolution, price.resolution));
+  // Tiderna tolkas en gång per pris, inte en gång per pris och mätintervall.
+  const directMarketPrices = prices
+    .filter((price) => spotPriceResolutionMatches(input.requiredResolution, price.resolution))
+    .map((price) => ({ price, startMs: Date.parse(String(price.time_start)), endMs: Date.parse(String(price.time_end)) }));
   const quartersByMarketHour = new Map<number, Row[]>();
   if (input.requiredResolution === "hourly") {
     for (const price of prices) {
@@ -320,11 +322,9 @@ export async function resolveIntervalSpotPricing(input: {
       continue;
     }
 
-    const candidates = directMarketPrices.filter((price) => {
-      const priceStart = Date.parse(String(price.time_start));
-      const priceEnd = Date.parse(String(price.time_end));
-      return priceStart <= startMs && priceEnd >= endMs;
-    }).sort((a, b) =>
+    const candidates = directMarketPrices.filter((row) =>
+      row.startMs <= startMs && row.endMs >= endMs,
+    ).map((row) => row.price).sort((a, b) =>
       (sourcePriority.get(String(a.source)) ?? Number.MAX_SAFE_INTEGER) -
       (sourcePriority.get(String(b.source)) ?? Number.MAX_SAFE_INTEGER)
     );

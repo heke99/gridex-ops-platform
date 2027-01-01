@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import type { Json } from '@/supabase/database.types'
+import { tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { generateIntegrationApiToken } from '@/lib/integrations/apiClientSecrets'
 import { API_CLIENT_PROFILES } from '@/lib/integrations/apiClientProfiles'
 import {
@@ -152,27 +154,69 @@ function normalizeWebhookUrl(value: string): string {
   return parsed.toString()
 }
 
-async function storeTenantPortalUrl(input: {
-  companyId: string
-  portalUrl: string
-  actorUserId: string
-}) {
-  const now = new Date().toISOString()
-  const { data: company, error: loadError } = await supabaseService
+async function assertPublicCompanySlug(companyId: string): Promise<void> {
+  const { data: company, error } = await supabaseService
     .from('companies')
-    .select('branding,slug,company_slug')
-    .eq('id', input.companyId)
+    .select('slug,company_slug')
+    .eq('id', companyId)
     .maybeSingle()
-  if (loadError) throw loadError
+  if (error) throw error
   if (!company || !isPublicCompanySlug(resolvePublicCompanySlug(company))) {
     throw new TenantWebsiteProvisioningError(
       'TENANT_PUBLIC_LEGAL_SLUG_REQUIRED',
       'Kontrollera bolagets publika adress (slug) före webbprovisionering. Använd 1–100 tecken med små bokstäver a–z, siffror eller bindestreck.',
     )
   }
+}
+
+// Nyckeln visas en gång. Märkningen visar om den som skapade kopplingen verkligen fick den.
+function credentialMetadata(client: IntegrationApiClient, delivery: 'pending' | 'delivered') {
+  const current = client.metadata && typeof client.metadata === 'object' && !Array.isArray(client.metadata) ? client.metadata : {}
+  return { ...current, credential_delivery: delivery }
+}
+
+async function markCredentialPending(client: IntegrationApiClient): Promise<IntegrationApiClient> {
+  const metadata = credentialMetadata(client, 'pending')
+  const { error } = await tenantUpdate(client.company_id, 'integration_api_clients', { metadata, updated_at: new Date().toISOString() })
+    .eq('id', client.id)
+  if (error) throw error
+  return { ...client, metadata } as IntegrationApiClient
+}
+
+type PreviousPortal = { customer_portal_url: string | null; branding: Json }
+
+const PORTAL_SCHEMA_CODES = ['42703', 'PGRST204']
+const portalSchemaError = () => new TenantWebsiteProvisioningError(
+  'TENANT_WEBSITE_SCHEMA_NOT_READY',
+  'Databasen saknar companies.customer_portal_url. Kör den senaste migrationen innan tenantintegrationen provisioneras.',
+)
+
+/** Lägger tillbaka den tidigare portaladressen, om ingen annan hunnit ändra den. */
+async function restoreTenantPortalUrl(input: { companyId: string; portalUrl: string; previous: PreviousPortal }): Promise<void> {
+  const { error } = await supabaseService
+    .from('companies')
+    .update({ ...input.previous, updated_at: new Date().toISOString() })
+    .eq('id', input.companyId)
+    .eq('customer_portal_url', input.portalUrl)
+  if (error) console.error('[tenant-website] portal address could not be restored', { code: error.code })
+}
+
+async function storeTenantPortalUrl(input: {
+  companyId: string
+  portalUrl: string
+  actorUserId: string
+}): Promise<PreviousPortal> {
+  const now = new Date().toISOString()
+  const { data: company, error: loadError } = await supabaseService
+    .from('companies')
+    .select('branding,customer_portal_url')
+    .eq('id', input.companyId)
+    .maybeSingle()
+  if (loadError) throw PORTAL_SCHEMA_CODES.includes(loadError.code ?? '') ? portalSchemaError() : loadError
   const branding = company?.branding && typeof company.branding === 'object' && !Array.isArray(company.branding)
     ? company.branding as Record<string, unknown>
     : {}
+  const previous: PreviousPortal = { customer_portal_url: company?.customer_portal_url ?? null, branding: company?.branding ?? {} }
   const primary = await supabaseService
     .from('companies')
     .update({
@@ -182,13 +226,8 @@ async function storeTenantPortalUrl(input: {
       updated_at: now,
     })
     .eq('id', input.companyId)
-  if (!primary.error) return
-  if (['42703', 'PGRST204'].includes(primary.error.code ?? '')) {
-    throw new TenantWebsiteProvisioningError(
-      'TENANT_WEBSITE_SCHEMA_NOT_READY',
-      'Databasen saknar companies.customer_portal_url. Kör den senaste migrationen innan tenantintegrationen provisioneras.',
-    )
-  }
+  if (!primary.error) return previous
+  if (PORTAL_SCHEMA_CODES.includes(primary.error.code ?? '')) throw portalSchemaError()
   throw primary.error
 }
 
@@ -356,7 +395,8 @@ export async function provisionTenantWebsiteIntegration(
 
   // Check the public legal address and portal schema before generating a
   // one-time credential or opening a new provisioning receipt.
-  await storeTenantPortalUrl({
+  await assertPublicCompanySlug(input.companyId)
+  const previousPortal = await storeTenantPortalUrl({
     companyId: input.companyId,
     portalUrl,
     actorUserId: input.actorUserId,
@@ -383,6 +423,8 @@ export async function provisionTenantWebsiteIntegration(
     },
   )
   if (error) {
+    // Bolaget nekades. Då ska inte heller portaladressen vara ändrad.
+    await restoreTenantPortalUrl({ companyId: input.companyId, portalUrl, previous: previousPortal })
     throw new TenantWebsiteProvisioningError(
       String(error.code ?? 'TENANT_WEBSITE_PROVISIONING_FAILED'),
       error.message,
@@ -402,13 +444,17 @@ export async function provisionTenantWebsiteIntegration(
     : null
 
   try {
-    // A normal caught failure marks the receipt failed. Retrying that exact
-    // receipt rotates the unrevealed one-time secret so the integration can be
-    // recovered without deleting or duplicating the tenant API client.
-    if (!row.client_created && row.installation_state === 'failed') {
-      const rotateResult = await supabaseService
-        .from('integration_api_clients')
-        .update({
+    let client = await loadClient(row.api_client_id)
+    // The one-time secret was never handed over when the first run failed or was
+    // cut off. Only then may a retry replace it. A key that was delivered, or that
+    // predates the marker, is in use and is never replaced here.
+    const delivery = (client.metadata as Record<string, unknown> | null)?.credential_delivery
+    const undelivered = delivery === 'pending' || (!delivery && row.installation_state === 'failed')
+    if (row.client_created) {
+      client = await markCredentialPending(client)
+    } else if (undelivered) {
+      // Ett samtidigt försök kan ha bytt eller lämnat ut nyckeln. Då rörs den inte.
+      const rotation = tenantUpdate(input.companyId, 'integration_api_clients', {
           key_prefix: generated.keyPrefix,
           secret_hash: generated.secretHash,
           launch_ready: false,
@@ -416,12 +462,15 @@ export async function provisionTenantWebsiteIntegration(
           updated_at: new Date().toISOString(),
         })
         .eq('id', row.api_client_id)
-        .eq('company_id', input.companyId)
+        .eq('key_prefix', client.key_prefix)
+      const rotateResult = await (delivery === 'pending'
+        ? rotation.eq('metadata->>credential_delivery', 'pending')
+        : rotation.is('metadata->>credential_delivery', null)).select('id')
       if (rotateResult.error) throw rotateResult.error
-      credential = { token: generated.token, keyPrefix: generated.keyPrefix }
+      if (rotateResult.data?.length) credential = { token: generated.token, keyPrefix: generated.keyPrefix }
+      client = await loadClient(row.api_client_id)
     }
 
-    const client = await loadClient(row.api_client_id)
     const webhookSubscriptionId = await ensureTenantWebhook({
       companyId: input.companyId,
       apiClientId: row.api_client_id,
@@ -498,14 +547,20 @@ export async function provisionTenantWebsiteIntegration(
         ? null
         : readiness.blockers.map((blocker) => blocker.message).join(' ').slice(0, 500),
     })
-    const { error: clientReadyError } = await supabaseService
-      .from('integration_api_clients')
-      .update({
+    if (credential) {
+      // Nyckeln lämnas bara ut om den fortfarande gäller. Annars har ett samtidigt försök ersatt den.
+      const delivered = await tenantUpdate(input.companyId, 'integration_api_clients', { metadata: credentialMetadata(await loadClient(row.api_client_id), 'delivered'), updated_at: new Date().toISOString() })
+        .eq('id', row.api_client_id)
+        .eq('key_prefix', credential.keyPrefix)
+        .select('id')
+      if (delivered.error) throw delivered.error
+      if (!delivered.data?.length) credential = null
+    }
+    const { error: clientReadyError } = await tenantUpdate(input.companyId, 'integration_api_clients', {
         launch_ready: launchReady,
         launch_blockers: readiness.blockers,
         updated_at: new Date().toISOString(),
       })
-      .eq('company_id', input.companyId)
       .eq('id', row.api_client_id)
     if (clientReadyError) throw clientReadyError
 
@@ -540,15 +595,12 @@ export async function provisionTenantWebsiteIntegration(
       failure_message: message.slice(0, 500),
       readiness_blockers: [{ code }],
     }).catch(() => undefined)
-    const clientFailureResult = await supabaseService
-      .from('integration_api_clients')
-      .update({
+    const clientFailureResult = await tenantUpdate(input.companyId, 'integration_api_clients', {
         launch_ready: false,
         launch_blockers: [{ code }],
         updated_at: new Date().toISOString(),
       })
       .eq('id', row.api_client_id)
-      .eq('company_id', input.companyId)
     if (clientFailureResult.error) {
       console.error('[tenant-website-provisioning] failed to persist client blocker', {
         clientId: row.api_client_id,

@@ -2,7 +2,9 @@ import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { importDay } = vi.hoisted(() => ({ importDay: vi.fn() }))
-vi.mock('@/lib/pricing/spot/spotPriceImporter', () => ({ importSpotPricesForDay: importDay }))
+vi.mock('@/lib/pricing/spot/spotPriceImporter', () => ({ importSpotPricesForDay: importDay, rebuildSpotPreviews: async () => [] }))
+
+vi.mock('@/lib/pricing/spot/spotImportAlarm', () => ({ claimSpotImportAlarm: async () => true }))
 
 import { POST } from '@/app/api/cron/pricing/spot-prices/route'
 
@@ -17,7 +19,7 @@ function request(search: string) {
 beforeEach(() => {
   vi.stubEnv('CRON_SECRET', 'synthetic-cron-secret')
   vi.stubEnv('PRICING_CRON_SECRET', undefined)
-  importDay.mockReset().mockResolvedValue({ ok: true })
+  importDay.mockReset().mockResolvedValue({ calendarDate: '2026-02-27', result: {} })
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
@@ -54,6 +56,6 @@ describe('spot price cron parameter validation', () => {
     importDay.mockRejectedValueOnce(new Error('synthetic provider outage'))
     const response = await POST(request('?calendar_date=2026-02-27'))
     expect(response.status).toBe(500)
-    expect(await response.json()).toMatchObject({ code: 'spot_price_preview_cron_failed' })
+    expect(await response.json()).toMatchObject({ ok: false, code: 'spot_price_import_incomplete', failed: [{ calendar_date: '2026-02-27', status: 'import_aborted' }] })
   })
 })

@@ -223,14 +223,14 @@ describe('J01 registrering av tekniska steg på bytessidan', () => {
     // Ett byte utan eget Z03 får ingen process.
     const none = id(n++)
     await db().query(`INSERT INTO supplier_switch_requests VALUES ($1,$2,'switch',$3,NULL)`, [none, A, id(n++)])
-    await expect(step(none, 13, seven[0])).rejects.toThrow('inget eget utskickat Z03')
+    await expect(step(none, 13, seven[0])).rejects.toThrow('Bytet har ingen skickad anmälan i bolaget.')
   })
 
   it('behörighet och bolag: annat bolags byte och användare utan switching.write registrerar inget', async () => {
     const switchA = await ownSwitch(A)
     as(B, actorB)
     // B pekar ut sitt eget bolag men A:s byte: ärendet finns inte i B.
-    await expect(step(switchA, 13, seven[0], B)).rejects.toThrow('inget eget utskickat Z03')
+    await expect(step(switchA, 13, seven[0], B)).rejects.toThrow('Bytet har ingen skickad anmälan i bolaget.')
     // B kan inte ange A som bolag.
     await expect(step(switchA, 13, seven[0], A)).rejects.toThrow('Du saknar behörighet för valt bolag.')
     expect(await observeSwitchT24ForSwitch(B, switchA)).toBeNull()

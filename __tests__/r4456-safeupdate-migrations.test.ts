@@ -29,6 +29,16 @@ function unqualified(sql: string): string[] {
   return [code.replace(literal, "''"), ...executed.map(text => text.replace(literal, "''"))].flatMap(statements)
 }
 
+/** Två migreringar byter text i en befintlig funktion. Den nya texten slutar mitt i en sats, och resten med WHERE
+ * står kvar i funktionen. Därför läses den färdiga satsen i databasbilden. */
+const FRAGMENTS = [
+  { file: '20270120679320_e66_review_saved_with_decision.sql',
+    ends: 'UPDATE gridex_e66_intake.point_deliveries d SET completed_at=clock_timestamp(),completed_by=p_actor' },
+  { file: '20270120679550_tenant_lifecycle_reactivation.sql', ends: 'delete from auth.sessions session' },
+]
+const withoutFragments = (file: string, sql: string) => FRAGMENTS.filter(fragment => fragment.file === file)
+  .reduce((text, { ends }) => text.replace(`${ends}$b$)`, '$b$)'), sql)
+
 describe('databasändringar i samling 15', () => {
   it('känner igen satser utan villkor', () => {
     expect(unqualified('DELETE FROM a.b RETURNING id INTO x; UPDATE a.b t SET c = 1; DELETE FROM a WHERE b; UPDATE a SET b = 1 WHERE c;')).toHaveLength(2)
@@ -38,9 +48,15 @@ describe('databasändringar i samling 15', () => {
     "EXECUTE 'DELETE FROM a.b';", "EXECUTE format('UPDATE %I SET c = 1', x);",
     'WITH x AS (DELETE FROM a RETURNING id) SELECT id FROM x WHERE id > 1;', 'UPDATE a SET b = (SELECT 1 FROM c WHERE d);', 'DELETE FROM a',
   ])('hittar satsen i %s', sql => { expect(unqualified(sql)).toHaveLength(1) })
+  it.each(FRAGMENTS)('hela satsen från $file har WHERE i databasen', ({ file, ends }) => {
+    expect(readFileSync(join(directory, file), 'utf8').split(`${ends}$b$)`)).toHaveLength(2)
+    const rest = readFileSync('supabase/schema.sql', 'utf8').split(ends).slice(1)
+    expect(rest.length).toBeGreaterThan(0)
+    for (const text of rest) expect(text).toMatch(/^\s+where\b/i)
+  })
   it('ändrar eller tar aldrig bort rader utan WHERE', () => {
     const files = readdirSync(directory).filter(file => file.endsWith('.sql') && file.slice(0, 14) >= FROM)
     expect(files.length).toBeGreaterThan(20)
-    expect(files.flatMap(file => unqualified(readFileSync(join(directory, file), 'utf8')).map(statement => `${file}: ${statement.slice(0, 120)}`))).toEqual([])
+    expect(files.flatMap(file => unqualified(withoutFragments(file, readFileSync(join(directory, file), 'utf8'))).map(statement => `${file}: ${statement.slice(0, 120)}`))).toEqual([])
   })
 })

@@ -24,7 +24,7 @@ vi.mock('@/lib/supabase/service',()=>{
  }
  return {supabaseService:{rpc:io.rpc,from:(table:string)=>chain(table)}}
 })
-import {applySafeInboundStatusUpdate,createInboundEdielMessage,createUnresolvedInboundEdielMessage,observeUtiltsMissingBgmSyntaxNegative} from '@/lib/inbound-mail/inboundStatusUpdater'
+import {applySafeInboundStatusUpdate,createInboundEdielMessage,createUnresolvedInboundEdielMessage,observeMissingBgmSyntaxNegative} from '@/lib/inbound-mail/inboundStatusUpdater'
 
 const company='00000000-0000-4000-8000-000000000011',actor='00000000-0000-4000-8000-000000000012'
 const mail='00000000-0000-4000-8000-000000000013',parse='00000000-0000-4000-8000-000000000014',source='00000000-0000-4000-8000-000000000015'
@@ -49,7 +49,7 @@ afterEach(()=>{warn.mockRestore()})
 it('parses UTILTS without BGM as UTILTS_UNKNOWN whose actual syntax is a negative CONTRL (UCI 4) basis',()=>{
  const raw=utilts(),parsed=parseEdifactPayload(raw)
  expect(parsed).toMatchObject({messageFamily:'UTILTS',messageCode:'UTILTS_UNKNOWN',interchangeReference:'SYNTH0019REF01'})
- expect(observeUtiltsMissingBgmSyntaxNegative(parsed)).toBe(true)
+ expect(observeMissingBgmSyntaxNegative(parsed)).toBe(true)
  const syntax=validateEdifactSyntax({raw_payload:raw,message_standard:'edifact',message_family:'UTILTS',message_code:'UTILTS_UNKNOWN'} as never)
  expect(syntax.ok).toBe(false)
  const errors=syntax.issues.filter(issue=>issue.severity==='error')
@@ -79,7 +79,7 @@ it.each([
  ['ordinary E66',()=>utilts('BGM+E66+DOC1+9')],
  ['two BGM-less messages',()=>utilts()+utilts()],
 ] as const)('%s is not selected for the syntax-negative birth',(_name,make)=>{
- expect(observeUtiltsMissingBgmSyntaxNegative(parseEdifactPayload(make()))).toBe(false)
+ expect(observeMissingBgmSyntaxNegative(parseEdifactPayload(make()))).toBe(false)
 })
 
 it('other unknown UTILTS stays on the ordinary insert; a 23514 refusal is logged structured without payload',async()=>{
@@ -101,7 +101,7 @@ it('a 23514 refusal in the syntax-negative birth is logged structured and propag
  io.rpc.mockResolvedValue({data:null,error})
  await expect(createInboundEdielMessage(call(raw))).rejects.toBe(error)
  const structured=warn.mock.calls.find(args=>args[0]==='[inbound-mail] ediel_message_birth_check_refused')
- expect(structured?.[1]).toMatchObject({code:'23514',reason:'utilts_syntax_negative_exact_classification_required',stage:'utilts_syntax_negative_birth',messageFamily:'UTILTS',messageCode:'UTILTS_UNKNOWN'})
+ expect(structured?.[1]).toMatchObject({code:'23514',reason:'utilts_syntax_negative_exact_classification_required',stage:'syntax_negative_birth',messageFamily:'UTILTS',messageCode:'UTILTS_UNKNOWN'})
  expect(JSON.stringify(structured)).not.toContain('UNB+')
  expect(io.inserts).toEqual([])
 })
@@ -159,4 +159,26 @@ it('outbound ACK-state read failure never logs details/hint payload',async()=>{
  expect((globalThis as Record<string,unknown>).__e).toBeUndefined()
  const logged=consoleText(errorSpy);errorSpy.mockRestore()
  expect(logged).toContain('ack_state_read_failed');expect(logged).not.toContain('UNB+');expect(logged).not.toContain('BGM+')
+})
+
+// SIM-10: samma väg för PRODAT, både när BGM saknas och när segmentets namn är trasigt.
+function prodat(bgm?:string){
+ const body=['UNH+1+PRODAT:D:97A:UN:E2SE6A',...(bgm?[bgm]:[]),'DTM+137:202610301508:203','DTM+ZZZ:1:805','NAD+FR+70007:160:SVK+++++++SE','NAD+DO+16724:160:SVK+++++++SE',
+  'LIN+1++735999260756511878:::9','CCI+++Z13','CAV+Z22','RFF+LI:SYNTHLI1']
+ return ['UNB+UNOC:3+70007:ZZ+16724:ZZ+261030:1508+SYNTH0019REF02++23-DDQ-PRODAT++1++1',...body,`UNT+${body.length+1}+1`,'UNZ+1+SYNTH0019REF02'].join("'")+"'"
+}
+it.each([['BGM saknas',undefined],['BGM-segmentets namn är trasigt','BGMZ04+DOC1+9+AB']] as const)('PRODAT där %s sparas bara som grund för negativ CONTRL',async(_name,bgm)=>{
+ const raw=prodat(bgm),parsed=parseEdifactPayload(raw)
+ expect(parsed).toMatchObject({messageFamily:'PRODAT',messageCode:'PRODAT_UNKNOWN'})
+ expect(observeMissingBgmSyntaxNegative(parsed)).toBe(true)
+ io.rpc.mockResolvedValue({data:{...born(raw),disposition:'prodat_syntax_negative'},error:null})
+ expect(await createInboundEdielMessage(call(raw))).toBe(source)
+ expect(io.rpc).toHaveBeenCalledExactlyOnceWith('ediel_create_utilts_syntax_negative_v1',expect.objectContaining({p_expected_raw_payload:raw,p_company_id:company}))
+ expect(io.inserts).toEqual([])
+})
+it('PRODAT med BGM går den vanliga vägen, och ett svar för fel familj godtas inte',async()=>{
+ for(const bgm of['BGM+Z04+DOC1+9+AB','BGM++DOC1+9+AB','BGM+ZZZ+DOC1+9+AB'])expect(observeMissingBgmSyntaxNegative(parseEdifactPayload(prodat(bgm))),bgm).toBe(false)
+ expect(observeMissingBgmSyntaxNegative(parseEdifactPayload(prodat()+prodat()))).toBe(false)
+ const raw=prodat();io.rpc.mockResolvedValue({data:born(raw),error:null})
+ await expect(createInboundEdielMessage(call(raw))).rejects.toThrow('ediel_utilts_syntax_negative_birth_required')
 })

@@ -9,6 +9,7 @@ import {
   APPROVER, CLIENT_A, CLIENT_B, GRIDEX, GRIDEX_ACTOR, OUTSIDER, PLATFORM_ADMIN, REGISTRAR, approve, approveFully, begin, createNewBusinessDatabase, decide, decideMessage,
   message, refusal, register, rollback, saveSystem, seed, setGate, SHARED_ADDRESS, uid,
 } from './helpers/newBusinessGateDatabase'
+import { applyMigrationsAfterCapture } from './helpers/forwardMigration'
 
 let db: PGlite
 const ALL = [GRIDEX, CLIENT_A, CLIENT_B]
@@ -18,7 +19,11 @@ const rows = async <T>(sql: string) => (await db.query<T>(sql)).rows
 const retestUntil = (lapsedAt: string) => beraknaFristMedTak(new Date(lapsedAt), regel.perioder[0].params, regel.helgflytt!).iso
 const dayBefore = async () => (await rows<{ at: string }>(`select (clock_timestamp() - interval '1 day')::text at`))[0].at
 
-beforeAll(async () => { db = await createNewBusinessDatabase() }, 300_000)
+// Som i drift: hela schemat och varje migrering som kommer efter schemafilen. Ägarens spärr för första Z03 är en av dem.
+beforeAll(async () => {
+  db = await createNewBusinessDatabase()
+  await applyMigrationsAfterCapture(db)
+}, 600_000)
 afterAll(async () => { await db.close() })
 beforeEach(() => begin(db))
 afterEach(() => rollback(db))
@@ -707,8 +712,66 @@ describe('NY.68: spärren precis före utskick', () => {
   })
   const reserved = async () => (await rows('select 1 from prov_reservation')).length
 
+  // Endast i den transaktionsbundna PGlite-databasen. Flytta ett enda syntetiskt
+  // Z03 genom den ordinarie ägarspärren så att även nästa kontroll, NY.68, nås.
+  const permittedZ03 = async (n: number, company: string, receiver = '91101') => {
+    const [binding, customer, contract, request, site, point, intent] = Array.from({ length: 7 }, (_, i) => uid(n * 10 + i))
+    await seed(db, `
+      insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid
+        where t.tgname='e035_process_after_write' on conflict do nothing;
+      update auth.users set email_confirmed_at=now() where id='${APPROVER}';
+      update companies set operating_environment='production',live_ediel_enabled=true,ediel_production_enabled=true,
+        ediel_production_status='live',live_approved_at=now() where id='${company}';
+      insert into company_memberships(company_id,user_id,membership_role,accepted_at) values ('${company}','${APPROVER}','owner',now());
+      insert into ediel_production_state(company_id,state,configuration_snapshot_id,readiness_check_id,first_live_send_approved_at,first_live_send_approved_by)
+        values ('${company}','live',gen_random_uuid(),gen_random_uuid(),now(),'${REGISTRAR}');
+      insert into gridex_first_z03.owner_bindings(id,company_id,membership_id,owner_user_id,membership_accepted_at,live_approved_at,snapshot_id,readiness_id)
+        select '${binding}',m.company_id,m.id,m.user_id,m.accepted_at,s.first_live_send_approved_at,s.configuration_snapshot_id,s.readiness_check_id
+        from company_memberships m join ediel_production_state s on s.company_id=m.company_id
+        where m.company_id='${company}' and m.user_id='${APPROVER}';
+      insert into customers(id,company_id,first_name,identity_number) values ('${customer}','${company}','Provkund','SYNTHETIC-${n}');
+      insert into customer_contracts(id,company_id,customer_id) values ('${contract}','${company}','${customer}');`)
+    await db.exec(`set local request.jwt.claims='{"role":"authenticated","sub":"${APPROVER}"}'`)
+    expect(await rows(`select gridex_confirm_first_z03_v1('${company}','${binding}','${customer}','${contract}',true) as ok`)).toEqual([{ ok: true }])
+    // Som i first-z03-owner-consent.test.ts är övriga processer syntetiska.
+    // Ägarens spärr är aktiv även när signeringen och kön förbereds.
+    await db.exec('alter table customer_contracts enable always trigger first_z03_before_contract; alter table ediel_outbox enable always trigger first_z03_before_queue')
+    await seed(db, `
+      update customer_contracts set status='signed',signed_at=clock_timestamp() where id='${contract}' and company_id='${company}';
+      insert into supplier_switch_requests(id,company_id,customer_contract_id,customer_id,incoming_supplier_name,site_id,metering_point_id)
+        values ('${request}','${company}','${contract}','${customer}','Provbolag','${site}','${point}');
+      insert into ediel_message_intents(id,company_id,environment,message_family,message_code,business_process,
+        sender_ediel_id,receiver_ediel_id,application_reference,customer_id,customer_site_id,supplier_switch_request_id,
+        interchange_reference,message_reference,idempotency_key,created_by,validation_status,created_at)
+        values ('${intent}','${company}','production','PRODAT','Z03','supplier_switch',
+          '54321','${receiver}','23-DDQ-PRODAT','${customer}','${site}','${request}','I${n}','1','${intent}','${REGISTRAR}','validated',clock_timestamp());`)
+    await db.exec(`set local request.jwt.claims='{"role":"service_role"}'`)
+    expect(await rows(`select gridex_register_z03_origin_v1('${company}','${contract}','${request}','${intent}','${REGISTRAR}',false) as ok`)).toEqual([{ ok: true }])
+    await db.exec('reset request.jwt.claims')
+    const id = await message(db, n, company, { code: 'Z03', variant: 'L', receiver, point })
+    await seed(db, `
+      update ediel_messages set intent_id='${intent}',customer_id='${customer}',site_id='${site}',switch_request_id='${request}',
+        immutable_payload_hash=encode(sha256(convert_to(raw_payload,'UTF8')),'hex'),immutable_rendered_at=clock_timestamp()
+        where id='${id}' and company_id='${company}';
+      insert into ediel_outbox(company_id,ediel_message_id,lock_key,environment) values ('${company}','${id}','${id}','production');`)
+    expect(await rows(`select gridex_first_z03_allowed_v1('${company}',null,'${id}') as ok`)).toEqual([{ ok: true }])
+    expect(await rows(`select message_id from gridex_first_z03.first_messages where binding_id='${binding}'`)).toEqual([{ message_id: id }])
+    expect(await rows('select 1 from gridex_first_z03.receipts')).toEqual([])
+    return id
+  }
+
+  it.each(SCHEMAS)('utan ägarens ja nekas första Z03 i %s även om bolaget är godkänt', async (schema) => {
+    await approveFully(db, [CLIENT_A])
+    await setGate(db, true, ALL)
+    const id = await message(db, 200, CLIENT_A, { code: 'Z03', variant: 'L' })
+    expect(await refused(schema, CLIENT_A, id)).toMatchObject({ message: 'first_z03_owner_consent_required' })
+    expect(await reserved()).toBe(0)
+    expect(await rows('select 1 from gridex_first_z03.first_messages')).toEqual([])
+    expect(await rows('select 1 from gridex_first_z03.decisions')).toEqual([])
+  })
+
   it('är av efter migreringen: inget stoppas, men rätt svar räknas ut', async () => {
-    const id = await message(db, 201, GRIDEX, { code: 'Z03', variant: 'L' })
+    const id = await permittedZ03(201, GRIDEX)
     for (const schema of SCHEMAS) for (const action of ['prepare', 'enter']) await send(schema, GRIDEX, id, action)
     expect(await reserved()).toBe(4)
     expect(await decideMessage(db, GRIDEX, id)).toMatchObject({ outcome: 'stoppa', enforced: false, proceed: true })
@@ -717,7 +780,7 @@ describe('NY.68: spärren precis före utskick', () => {
   it.each(SCHEMAS)('stoppar Z03L under test i %s, vid reservation och start, och släpper efter nytt bevis', async (schema) => {
     await approveFully(db, ALL)
     await setGate(db, true)
-    const id = await message(db, 202, CLIENT_A, { code: 'Z03', variant: 'L' })
+    const id = await permittedZ03(202, CLIENT_A)
     await send(schema, CLIENT_A, id)
     // Ett gammalt godkännande slutar gälla när uppgiften ändras.
     await db.query(`update ediel_mailboxes set email_address='ny@plattform.test' where id='${uid(41)}'`)
@@ -733,14 +796,20 @@ describe('NY.68: spärren precis före utskick', () => {
     await approve(db, CLIENT_A)
     await send(schema, CLIENT_A, id, 'prepare', 'ny@plattform.test')
     // Bolag B delar adressen men har inget nytt bevis.
-    expect((await refusal(db, async () => send(schema, CLIENT_B, await message(db, 203, CLIENT_B, { code: 'Z03', variant: 'L' }))))?.code).toBe('GX168')
+    const other = await permittedZ03(203, CLIENT_B)
+    expect((await refused(schema, CLIENT_B, other))?.code).toBe('GX168')
   })
 
   describe.each(SCHEMAS)('mejlets avsändare ska vara bevisets Ediel-adress: %s', (schema) => {
     const NEW = 'ny@plattform.test'
     const addMailbox = () => db.query(`insert into ediel_mailboxes(id,company_id,environment,mailbox_name,email_address,is_active,is_shared_platform_mailbox) values ('${uid(42)}',null,'production','Ny','${NEW}',true,true)`)
     let id = ''
-    beforeEach(async () => { await approveFully(db, ALL); await setGate(db, true); id = await message(db, 260, CLIENT_A, { code: 'Z03', variant: 'L' }) })
+    beforeEach(async () => {
+      await approveFully(db, ALL)
+      await setGate(db, true)
+      await db.exec('savepoint ordinarie')
+      id = await permittedZ03(260, CLIENT_A)
+    })
     const wrongSender = { code: 'GX168', message: 'ediel_new_business_stopped', hint: 'Mejlet sänds från en annan adress än den Ediel-adress som beviset gäller. Rätta avsändaren eller registrera ett nytt aktörstest.' }
 
     it('stoppar när en ny brevlåda har lagts till, den gamla är kvar och mejlen går från den nya', async () => {
@@ -787,9 +856,22 @@ describe('NY.68: spärren precis före utskick', () => {
     })
 
     it('ett återtagande från fel adress går till handläggare, och kvittenser och 91100 släpps', async () => {
-      expect(await refused(schema, CLIENT_A, await message(db, 261, CLIENT_A, { code: 'Z03', variant: 'C' }), 'prepare', NEW)).toMatchObject({ code: 'GX168', message: 'ediel_new_business_handler_required', hint: wrongSender.hint })
+      const cancellation = await message(db, 261, CLIENT_A, { code: 'Z03', variant: 'C' })
+      await seed(db, `
+        update ediel_messages m set intent_id=gen_random_uuid(),customer_id=o.customer_id,metering_point_id=o.metering_point_id,
+          switch_request_id=o.switch_request_id,site_id=o.site_id,original_message_id=o.id,
+          immutable_payload_hash=encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex'),immutable_rendered_at=clock_timestamp()
+          from ediel_messages o where m.id='${cancellation}' and o.id='${id}' and o.company_id=m.company_id;
+        insert into gridex_switch_cancellations.origins(id,company_id,switch_id,original_message_id,original_hash,intent_id,
+          outbound_request_id,actor_user_id,message_id,payload_hash,basis,intent_binding)
+          select gen_random_uuid(),m.company_id,m.switch_request_id,o.id,o.immutable_payload_hash,m.intent_id,
+            gen_random_uuid(),'${REGISTRAR}',m.id,m.immutable_payload_hash,'{}','{}'
+          from ediel_messages m join ediel_messages o on o.id::text=m.original_message_id and o.company_id=m.company_id where m.id='${cancellation}';`)
+      expect(await refused(schema, CLIENT_A, cancellation, 'prepare', NEW)).toMatchObject({ code: 'GX168', message: 'ediel_new_business_handler_required', hint: wrongSender.hint })
+      // Pröva 91100 som ett eget första meddelande, utan att återanvända beslutet ovan.
+      await db.exec('rollback to savepoint ordinarie')
       for (const [n, input] of [{ family: 'CONTRL', code: 'CONTRL' }, { family: 'APERAK', code: 'APERAK' }, { family: 'UTILTS_ERR', code: 'UTILTS-ERR' }, { code: 'Z03', variant: 'L', receiver: '91100' }].entries()) {
-        const other = await message(db, 262 + n, CLIENT_A, input)
+        const other = input.code === 'Z03' ? await permittedZ03(262 + n, CLIENT_A, input.receiver) : await message(db, 262 + n, CLIENT_A, input)
         for (const from of [NEW, null]) expect(await refused(schema, CLIENT_A, other, 'prepare', from), input.code).toBeNull()
         expect(await refused(schema, CLIENT_A, other, 'enter'), input.code).toBeNull()
       }
@@ -827,7 +909,7 @@ describe('NY.68: spärren precis före utskick', () => {
     // En ny kopia av raden har inga lås kvar från förberedelsen.
     await seed(db, 'create temp table rad as select * from ediel_agt_readiness; delete from ediel_agt_readiness; insert into ediel_agt_readiness select * from rad; drop table rad')
     expect(await locked()).toBe(false)
-    const [ack, business] = [await message(db, 230, GRIDEX, { family: 'APERAK', code: 'APERAK' }), await message(db, 231, GRIDEX, { code: 'Z03', variant: 'L' })]
+    const [ack, business] = [await message(db, 230, GRIDEX, { family: 'APERAK', code: 'APERAK' }), await permittedZ03(231, GRIDEX)]
     await db.exec(`savepoint fil; create or replace function gridex_utilts_binding.wire_tokens_v1(p_raw text) returns jsonb language plpgsql as $$ begin raise exception 'filen lästes'; end $$`)
     await send(SCHEMAS[0], GRIDEX, ack)
     expect((await refusal(db, () => send(SCHEMAS[0], GRIDEX, business)))?.message).toBe('filen lästes')
@@ -842,7 +924,8 @@ describe('NY.68: spärren precis före utskick', () => {
     await setGate(db, true, ALL)
     expect((await refusal(db, async () => send(SCHEMAS[1], GRIDEX, await message(db, 210, GRIDEX, { code: 'Z08', variant: 'H' }))))?.message).toBe('ediel_new_business_handler_required')
     for (const [n, input] of [{ family: 'CONTRL', code: 'CONTRL' }, { family: 'APERAK', code: 'APERAK' }, { family: 'UTILTS_ERR', code: 'UTILTS-ERR' }, { code: 'Z03', variant: 'L', receiver: '91100' }].entries()) {
-      expect(await refusal(db, async () => send(SCHEMAS[0], GRIDEX, await message(db, 220 + n, GRIDEX, input))), input.code).toBeNull()
+      const id = input.code === 'Z03' ? await permittedZ03(220 + n, GRIDEX, input.receiver) : await message(db, 220 + n, GRIDEX, input)
+      expect(await refusal(db, () => send(SCHEMAS[0], GRIDEX, id)), input.code).toBeNull()
     }
   })
 })

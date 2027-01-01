@@ -1,7 +1,7 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantUpdate } from '@/lib/supabase/tenantQuery'
 import type { PowerOfAttorneyRow } from '@/lib/operations/types'
-import { powerOfAttorneyValidityHasEnded } from '@/lib/customers/poaReadiness'
+import { powerOfAttorneyValidityHasEnded, stockholmDayOf, stockholmDayStart } from '@/lib/customers/poaReadiness'
 
 function isMissingRelationError(error: unknown): boolean {
   const maybe = error as { code?: string; message?: string } | null
@@ -34,11 +34,37 @@ export function powerOfAttorneyCoverageFromScopes(scopes: readonly string[]): Po
   }
 }
 
+type ScopeDays = { validFrom: string; validTo: string | null }
+
+// Use the exact calendar days represented by the stored mandate. A partial
+// Stockholm day cannot be represented by authorization_scopes' date columns.
+function recoveryDays(row: Record<string, unknown>): ScopeDays | null {
+  function day(value: unknown, end: boolean): string | null {
+    if (typeof value !== 'string') return null
+    if (stockholmDayStart(value)) return value
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.0{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(value)) return null
+    const at = Date.parse(value)
+    if (!Number.isFinite(at)) return null
+    const date = stockholmDayOf(new Date(at - (end ? 1 : 0)).toISOString())
+    return stockholmDayStart(date, end ? 1 : 0)?.getTime() === at ? date : null
+  }
+  const validFrom = day(row.valid_from, false)
+  if (!validFrom) return null
+  let validTo: string | null = null
+  for (const bound of [row.valid_to, row.valid_until, row.expires_at]) {
+    if (bound === null) continue
+    const limit = day(bound, true)
+    if (!limit || limit < validFrom) return null
+    if (validTo === null || limit < validTo) validTo = limit
+  }
+  return { validFrom, validTo }
+}
+
 export async function getSignedPowerOfAttorneyCoverage(params: {
   companyId: string
   customerId: string
   powerOfAttorneyId: string
-}): Promise<{ coverage: PowerOfAttorneyCoverage; signedScopes: string[] } | null> {
+}): Promise<{ coverage: PowerOfAttorneyCoverage; signedScopes: string[]; scopeDays: ScopeDays | null } | null> {
   const { data, error } = await supabaseService
     .from('powers_of_attorney')
     .select('id,company_id,customer_id,status,revoked_at,valid_from,valid_to,valid_until,expires_at,scope_summary,signed_scope_snapshot')
@@ -64,7 +90,7 @@ export async function getSignedPowerOfAttorneyCoverage(params: {
   const legacy = Array.isArray(summary?.scopes) ? summary.scopes.map(String).filter(Boolean) : []
   const signedScopes = immutable.length > 0 ? immutable : legacy
   if (signedScopes.length === 0) return null
-  return { coverage: powerOfAttorneyCoverageFromScopes(signedScopes), signedScopes }
+  return { coverage: powerOfAttorneyCoverageFromScopes(signedScopes), signedScopes, scopeDays: recoveryDays(data) }
 }
 
 export async function getLatestSignedPowerOfAttorneyForCustomer(params: {
@@ -104,6 +130,7 @@ export async function ensureAuthorizationScopeFromPowerOfAttorney(params: {
   signedScopes?: string[]
   validFrom?: string | null
   validTo?: string | null
+  preserveExistingBounds?: boolean
   evidenceNote?: string | null
 }): Promise<string | null> {
   try {
@@ -115,10 +142,15 @@ export async function ensureAuthorizationScopeFromPowerOfAttorney(params: {
       .select('*')
       .eq('company_id', params.companyId)
       .eq('customer_id', params.customerId)
-      .in('status', params.authorizationDocumentId ? ['active', 'draft'] : ['active'])
-      .is('revoked_at', null)
       .order('created_at', { ascending: false })
       .limit(10)
+
+    // Recovery must distinguish a missing row from a blocked or revoked one.
+    if (!params.preserveExistingBounds) {
+      existingQuery = existingQuery
+        .in('status', params.authorizationDocumentId ? ['active', 'draft'] : ['active'])
+        .is('revoked_at', null)
+    } else if (!params.authorizationDocumentId || !params.powerOfAttorneyId) return null
 
     if (params.authorizationDocumentId) {
       existingQuery = existingQuery.eq('authorization_document_id', params.authorizationDocumentId)
@@ -132,9 +164,18 @@ export async function ensureAuthorizationScopeFromPowerOfAttorney(params: {
       throw existingError
     }
 
+    if (params.preserveExistingBounds && (!Array.isArray(existingRows)
+      || existingRows.some(row => !row || typeof row !== 'object'))) return null
     const candidates = (existingRows ?? []) as Array<{ id: string; status?: string | null }>
+    if (params.preserveExistingBounds && candidates.length > 1) return null
     const existing = (candidates.find((row) => row.status === 'active') ?? candidates[0]) as {
       id: string
+      company_id: string
+      customer_id: string
+      authorization_document_id: string
+      scope_type: string
+      status: string
+      revoked_at: string | null
       covers_grid_owner_data?: boolean
       covers_current_supplier_contract?: boolean
       covers_metering_data?: boolean
@@ -143,6 +184,22 @@ export async function ensureAuthorizationScopeFromPowerOfAttorney(params: {
       valid_from?: string | null
       valid_to?: string | null
     } | undefined
+    const links = {
+      powerOfAttorneyId: params.powerOfAttorneyId,
+      power_of_attorney_id: params.powerOfAttorneyId,
+      authorizationDocumentId: params.authorizationDocumentId,
+      authorization_document_id: params.authorizationDocumentId,
+    }
+    if (params.preserveExistingBounds && existing && (
+      typeof existing.id !== 'string' || !existing.id.trim() ||
+      existing.company_id !== params.companyId || existing.customer_id !== params.customerId ||
+      existing.authorization_document_id !== params.authorizationDocumentId ||
+      existing.scope_type !== 'supplier_switch_data' ||
+      !existing.metadata || typeof existing.metadata !== 'object' || Array.isArray(existing.metadata) ||
+      Object.entries(links).some(([key, id]) => existing.metadata?.[key] != null && existing.metadata[key] !== id) ||
+      !['draft', 'active'].includes(existing.status) || existing.revoked_at !== null ||
+      existing.valid_from === undefined || existing.valid_to === undefined
+    )) return null
     const requestedSignedScopes = Array.from(
       new Set(
         (params.signedScopes ?? [])
@@ -192,7 +249,14 @@ export async function ensureAuthorizationScopeFromPowerOfAttorney(params: {
     }
 
     if (existing?.id) {
-      const { error: updateError } = await supabaseService
+      let validFrom = params.validFrom ?? existing.valid_from ?? null
+      let validTo = params.validTo ?? existing.valid_to ?? null
+      if (params.preserveExistingBounds) {
+        if (existing.valid_from && (!validFrom || existing.valid_from > validFrom)) validFrom = existing.valid_from
+        if (existing.valid_to && (!validTo || existing.valid_to < validTo)) validTo = existing.valid_to
+        if (validFrom && validTo && validFrom > validTo) return null
+      }
+      let update = supabaseService
         .from('authorization_scopes')
         .update({
           status: 'active',
@@ -200,10 +264,8 @@ export async function ensureAuthorizationScopeFromPowerOfAttorney(params: {
           covers_current_supplier_contract: immutableCoverage.coversCurrentSupplierContract,
           covers_metering_data: immutableCoverage.coversMeteringData,
           signed_scope_snapshot: immutableScopes,
-          // Läkningen behåller den lagrade giltigheten när anroparen inte anger
-          // någon; den får aldrig göra en tidsbegränsad omfattning tillsvidare.
-          valid_from: params.validFrom ?? existing.valid_from ?? null,
-          valid_to: params.validTo ?? existing.valid_to ?? null,
+          valid_from: validFrom,
+          valid_to: validTo,
           evidence_note: params.evidenceNote ?? 'Signerad fullmakt verifierad i kundkortet.',
           metadata,
           updated_by: params.actorUserId ?? null,
@@ -211,6 +273,27 @@ export async function ensureAuthorizationScopeFromPowerOfAttorney(params: {
         })
         .eq('id', existing.id)
 
+      if (params.preserveExistingBounds && params.authorizationDocumentId) {
+        // Keep a concurrent shortening or decision. The caller rechecks coverage.
+        update = update.eq('company_id', params.companyId).eq('customer_id', params.customerId)
+          .eq('authorization_document_id', params.authorizationDocumentId)
+          .eq('status', existing.status).is('revoked_at', null)
+        for (const field of ['valid_from', 'valid_to'] as const) {
+          const prior = existing[field]
+          update = prior == null ? update.is(field, null) : update.eq(field, prior)
+        }
+        // A corrected reference must not be overwritten between read and activation.
+        update = update.eq('scope_type', existing.scope_type)
+        for (const [key, id] of Object.entries(links)) {
+          if (!id) return null
+          const field = 'metadata->>' + key
+          update = existing.metadata?.[key] == null ? update.is(field, null) : update.eq(field, id)
+        }
+        const { data: saved, error } = await update.select('id,status').maybeSingle()
+        if (error) throw error
+        return saved?.status === 'active' && saved.id === existing.id ? existing.id : null
+      }
+      const { error: updateError } = await update
       if (updateError) throw updateError
       return existing.id
     }
@@ -234,11 +317,12 @@ export async function ensureAuthorizationScopeFromPowerOfAttorney(params: {
         created_by: params.actorUserId ?? null,
         updated_by: params.actorUserId ?? null,
       })
-      .select('id')
+      .select('id,status')
       .single()
 
     if (error) throw error
-    return String(data.id)
+    if (params.preserveExistingBounds && data?.status !== 'active') return null
+    return typeof data?.id === 'string' && data.id.trim() ? data.id : null
   } catch (error) {
     if (isMissingRelationError(error)) return null
     throw error

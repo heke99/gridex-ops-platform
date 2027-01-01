@@ -27,6 +27,7 @@ const workflowMocks = vi.hoisted(() => ({
       coversMeteringData: false,
     },
     signedScopes: ['current_supplier_contract'],
+    scopeDays: { validFrom: '2026-03-29', validTo: '2026-10-25' },
   })),
 }))
 
@@ -127,6 +128,9 @@ describe('verifyAuthorizationScopeCoverage', () => {
 
     expect(workflowMocks.ensureAuthorizationScopeFromPowerOfAttorney).toHaveBeenCalledTimes(1)
     expect(result.covered).toBe(true)
+    expect(workflowMocks.ensureAuthorizationScopeFromPowerOfAttorney).toHaveBeenCalledWith(
+      expect.objectContaining({ validFrom: '2026-03-29', validTo: '2026-10-25', preserveExistingBounds: true }),
+    )
     expect(result.healed).toBe(true)
   })
 

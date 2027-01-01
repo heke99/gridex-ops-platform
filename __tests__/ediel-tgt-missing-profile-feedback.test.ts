@@ -6,6 +6,7 @@ vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: io.guar
 vi.mock('@/lib/tenant/governance', () => ({ requireCompanyOperationalForWrites: io.operational }))
 vi.mock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: io.scope }))
 vi.mock('@/lib/ediel/systemTestSettings', () => ({ getEdielSystemTestSettings: async () => null, getEdielSystemTestRuntimeContext: io.runtime, requireEdielSystemTestRuntimeContext: io.requiredRuntime }))
+vi.mock('@/lib/ediel/testing/startTestRun', () => ({ startEdielTestRun: io.create }))
 vi.mock('@/lib/ediel/db', () => ({ createEdielTestRun: io.create }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 vi.mock('next/navigation', () => ({ redirect: io.redirect, unstable_rethrow: vi.fn() }))

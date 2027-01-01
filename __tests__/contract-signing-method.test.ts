@@ -100,7 +100,7 @@ describe("resolveContractSigningChoice", () => {
     ).toEqual({ ok: false, errors: { signedDate: SIGNED_DATE_INVALID_MESSAGE } });
   });
 
-  it("uploaded_signed defaults the date to today and imports without sending", () => {
+  it("uploaded_signed keeps a blank date unknown and imports without sending", () => {
     const result = resolveContractSigningChoice({
       method: "uploaded_signed",
       file: pdf,
@@ -114,7 +114,7 @@ describe("resolveContractSigningChoice", () => {
       createStatus: "draft",
       importSignedAgreement: true,
       sendSigningLink: false,
-      signedDate: TODAY,
+      signedDate: null,
       signedAtIso: null,
     });
   });

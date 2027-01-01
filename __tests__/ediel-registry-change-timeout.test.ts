@@ -62,7 +62,7 @@ const render = () => renderToStaticMarkup(createElement(ElectricityChangesPrevie
 it('tells the user to wait and disables the button while comparing', () => {
   mocks.states = [[null,vi.fn(),true]]
   const html = render()
-  expect(html).toContain('upp till en minut')
+  expect(html).toContain('ett par minuter')
   expect(html).toContain('Extra klick på knappen gör ingen skada')
   expect(html).toMatch(/<button type="submit" disabled=""[^>]*>Jämför med registret, vänta…/)
 })

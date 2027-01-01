@@ -78,6 +78,18 @@ jobs:
           echo '::error::VERCEL_TOKEN is required for an explicit production deployment.'
           exit 1
 
+      - name: Require the production origin before deploying
+        shell: bash
+        env:
+          PRODUCTION_ORIGIN: ${{ vars.EDIEL_RELEASE_RECEIPT_BASE_URL }}
+        run: |
+          set -euo pipefail
+          # The domain proof after deployment needs this value. Stop before anything is deployed.
+          if [[ ! "${PRODUCTION_ORIGIN%/}" =~ ^https://[a-z0-9.-]+$ ]]; then
+            echo '::error::EDIEL_RELEASE_RECEIPT_BASE_URL is missing or is not an HTTPS origin such as https://ops.example.com. Set it as a repository variable in GitHub under Settings, Secrets and variables, Actions, Variables. Nothing has been deployed.'
+            exit 1
+          fi
+
       - name: Create production deployment from current main commit
         if: steps.credential.outputs.available == 'true'
         id: create
@@ -172,3 +184,22 @@ jobs:
             exit 1
           fi
           GRIDEX_API_BASE_URL="https://$DEPLOYMENT_URL" node scripts/verify-openapi-release.cjs --deploy-proof "$GITHUB_SHA"
+
+      - name: Prove the production domain serves the dispatched commit
+        if: steps.credential.outputs.available == 'true'
+        shell: bash
+        env:
+          # The same public origin that the release receipt is written against.
+          PRODUCTION_ORIGIN: ${{ vars.EDIEL_RELEASE_RECEIPT_BASE_URL }}
+          PROOF_ATTEMPTS: '20'
+          PROOF_INTERVAL_SECONDS: '15'
+        run: |
+          set -euo pipefail
+          # The unique deployment URL does not prove where the customers' domain points.
+          # Domain assignment can follow READY by a short while, so the proof is retried.
+          for ((attempt = 1; attempt <= PROOF_ATTEMPTS; attempt++)); do
+            if GRIDEX_API_BASE_URL="${PRODUCTION_ORIGIN%/}" node scripts/verify-openapi-release.cjs --deploy-proof "$GITHUB_SHA"; then exit 0; fi
+            if ((attempt < PROOF_ATTEMPTS)); then sleep "$PROOF_INTERVAL_SECONDS"; fi
+          done
+          echo '::error::The production domain does not serve the dispatched commit.'
+          exit 1

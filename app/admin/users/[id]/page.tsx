@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
@@ -26,7 +27,7 @@ function formatDate(value: string | null | undefined) {
  const date = new Date(value)
  if (Number.isNaN(date.getTime())) return value
 
- return date.toLocaleString('sv-SE')
+ return formatSwedishTime(date)
 }
 
 function toneClasses(state: 'allow' | 'deny') {

@@ -27,12 +27,18 @@ const sha256 = (s: string) => createHash('sha256').update(s).digest('hex')
 const q = (value: unknown) => value === null ? 'null' : `'${String(typeof value === 'object' ? JSON.stringify(value) : value).replaceAll("'", "''")}'`
 const quietly = (db: PGlite, sql: string) => db.exec(`set session_replication_role = replica; ${sql}; set session_replication_role = origin;`)
 
-async function seedCompany(db: PGlite, c: Principal) {
+type BillingMode = 'file_export' | 'internal_drafts'
+
+async function seedCompany(db: PGlite, c: Principal, billing: BillingMode) {
+  const invoicing = billing === 'internal_drafts'
+    ? `update companies set billing_automation_enabled=false, invoice_export_enabled=false, billing_provider_environment=null,
+        invoice_export_target_system=null, operating_environment='test', is_paused=false, lifecycle_status='active' where id='${c.id}';`
+    : `insert into billing_provider_connections(company_id,provider,environment,status) values ('${c.id}','file_export','test','active');`
   await quietly(db, `insert into auth.users(id,email,email_confirmed_at) values (${q(c.actor)},${q(`${c.actor}@example.invalid`)},now());
     insert into user_profiles(id,email,user_status) values (${q(c.actor)},${q(`${c.actor}@example.invalid`)},'active');
     insert into companies(id,name,status,is_active) values (${q(c.id)},${q(c.key)},'active',true);
     update companies set billing_settings=${q({ payment_terms_due_days: 20 + c.n, invoice_profile: { id: c.ediel, distribution_method: 'email', ocr_policy: 'invoice_number', payment_reference_policy: 'ocr' } })}, legal_name=name,org_number='556000-000${c.n}' where id='${c.id}';
-    insert into billing_provider_connections(company_id,provider,environment,status) values ('${c.id}','file_export','test','active');
+    ${invoicing}
     insert into company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at,role_key) values (${q(c.id)},${q(c.actor)},'company_admin','active',true,now(),'company_admin');
     insert into permissions(key,name,is_active) select key,key,true from unnest(array['communication.read','communication.write','communication.send','ediel.read','ediel.send','metering.read','metering.write','billing.settings.manage','billing_underlay.read','billing_underlay.write','customers.read','customers.write','contracts.write','contracts.read','billing.write','invoices.write']) key on conflict do nothing;
     insert into user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active)
@@ -49,7 +55,7 @@ async function seedCompany(db: PGlite, c: Principal) {
       values (${q(c.profile)},${q(c.id)},${q(c.route)},'Synthetic ACK profile','test','edifact','edifact',${q(gridex.ediel)},${q(NETWORK)},'23-DDQ-PRODAT',true,true,'unencrypted',${q(OPS_ADDRESS)},'smtp.example.invalid',465,'recipient@example.invalid','recipient@example.invalid')`)
 }
 
-async function prepare(db: PGlite) {
+async function prepare(db: PGlite, billing: BillingMode) {
   // Som i drift: regelutgåvan finns när migreringarna körs. Schemaexporten saknar dess rader.
   await db.exec(ruleEditionBlock(readFileSync('supabase/migrations/20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql', 'utf8')))
   // Samma gäller regelpaketen från redan fångade migreringar. De väntande migreringarna lägger in sina egna.
@@ -79,7 +85,7 @@ async function prepare(db: PGlite) {
   await db.exec('select gridex_ediel_wire_namespace.inspect_legacy_v1()')
   await quietly(db, `insert into ediel_mailboxes(id,environment,mailbox_name,email_address,smtp_from,smtp_host,smtp_port,is_shared_platform_mailbox)
     values (${q(MAILBOX)},'test','Synthetic shared mailbox',${q(OPS_ADDRESS)},${q(OPS_ADDRESS)},'smtp.example.invalid',465,true)`)
-  for (const c of principals) await seedCompany(db, c)
+  for (const c of principals) await seedCompany(db, c, billing)
 
   await quietly(db, `insert into platform_actor_identifiers(actor_id,identifier_type,identifier_value,source,is_verified,valid_from)
     values ('${gridex.actor}','EdielId','${gridex.ediel}','manual',true,'2025-01-01');`)
@@ -102,7 +108,7 @@ export async function receive(db: PGlite, c: Company, wire: string, code: 'Z04' 
   return messageId
 }
 
-export function agentChain(stack: NativeRestStack, days: { start: string; end: string }) {
+export function agentChain(stack: NativeRestStack, days: { start: string; end: string; settlement?: 'Z31' | 'Z32' }, billing: BillingMode = 'file_export') {
   const rows = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => (await stack.db().query<T>(sql, params)).rows
   const seed = async (sql: string, params: unknown[]) => {
     const db = stack.db()
@@ -208,6 +214,15 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
     await seed(`insert into ediel_messages(id,company_id,direction,message_standard,message_family,message_code,environment,customer_id,site_id,metering_point_id,switch_request_id,source_operation_id,intent_id,outbound_request_id,status,raw_payload,immutable_payload_hash,immutable_rendered_at,created_by,sender_ediel_id,receiver_ediel_id,application_reference,communication_route_id,route_profile_id,canonical_rule_pack_id,rule_profile_version_id,rule_pack_checksum)
       select $1,$2,'outbound','edifact','PRODAT','Z03','test',$3,$4,$5,$6::uuid,$6::uuid::text,$7,$8,$9,$10,$11,now(),$12,$13,$14,'23-DDQ-PRODAT',$15,$16,id,gen_random_uuid(),source_hash from ediel_rule_packs where family='PRODAT' and guide_version='26.A'`, [z03, c.id, customer, site, pointId, switchId, randomUUID(), request, 'sent', raw, sha256(raw), c.actor, gridex.ediel, NETWORK, c.route, c.profile])
     await seed(`update ediel_messages set status='sent',message_sent_at=now(),process_type='supplier_switch',transaction_reference=$2 where id=$1`, [z03, li])
+    if (billing === 'internal_drafts') {
+      // Only the external send is simulated. A negative acknowledgement must
+      // resolve the original document reference through the normal matcher.
+      const { parseEdifactPayload } = await import('@/lib/inbound-mail/edielEmailParser')
+      const { bgmReference } = parseEdifactPayload(raw)
+      expect(bgmReference).toBeTruthy()
+      await seed('update ediel_messages set bgm_reference=$3, external_reference=$3 where company_id=$1 and id=$2',
+        [c.id, z03, bgmReference])
+    }
     await seed(`insert into gridex_ediel_transport.attempts(id,message_id,company_id,environment,actor_user_id,owner,binding,entered_at,observed_at,classification,provider_result)
     values (gen_random_uuid(),$1,$2,'test',$3,'{}',$4::jsonb,now(),now(),'accepted','{"accepted":["recipient@example.invalid"],"rejected":[]}')`, [z03, c.id, c.actor, JSON.stringify({ originalHash: sha256(raw), to: 'recipient@example.invalid' })])
     return { c, start, li, identity, customer, site, pointId, point, contract, switchId, z03, request, price, version }
@@ -259,7 +274,7 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
   }
   async function stageActivation(a: Account) {
     const { c } = a
-    const raw = buildCancellationProspectiveZ04({ external: a.point, receiver: NETWORK, sender: c.ediel, brpEdielId: c.brp, customerIdentity: { id: a.identity }, gridAreaCode: 'TES', caseReference: a.li, requestedStartDate: days.start })
+    const raw = buildCancellationProspectiveZ04({ external: a.point, receiver: NETWORK, sender: c.ediel, brpEdielId: c.brp, customerIdentity: { id: a.identity }, gridAreaCode: 'TES', caseReference: a.li, requestedStartDate: days.start, settlementMethod: days.settlement })
       .replace('+' + c.ediel + ':14+', '+' + gridex.ediel + ':14+')
     const source = await receive(stack.db(), c, raw, 'Z04')
     await processInboundEdielMessage({ actorUserId: c.actor, edielMessageId: source })
@@ -305,5 +320,5 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
     expect(await rows('select status,source_end_message_id from customer_supply_periods where company_id=$1 and id=$2', [c.id, period]),
       JSON.stringify(await rows('select message,payload from ediel_message_events where ediel_message_id=$1 order by created_at desc limit 2', [source]))).toEqual([{ status: 'ended', source_end_message_id: source }])
   }
-  return { start: () => stack.start(prepare), switchIn, stageActivation, activate, stageMoveOut, moveOut, readings, withdraw, invoice, planMove }
+  return { start: () => stack.start(db => prepare(db, billing)), switchIn, stageActivation, activate, stageMoveOut, moveOut, readings, withdraw, invoice, planMove }
 }

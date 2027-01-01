@@ -5,6 +5,7 @@ import { applyForwardMigration } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
+import { prepareManualMailReview } from './helpers/manualMailReview'
 
 const io = vi.hoisted(() => ({
   db: null as unknown as PGlite, platform: true, send: vi.fn(), failAfterSend: false,
@@ -56,6 +57,7 @@ vi.mock('@/lib/admin/guards', () => ({
   requireAdminPageAccess: async () => ({ userId: actor, email: 'operator@example.invalid' }),
   isPlatformAdminContext: () => io.platform,
   requirePlatformAdminActionAccess: async () => { if (!io.platform) throw new Error('Forbidden') },
+  requirePlatformAdminAccess: async () => { if (!io.platform) throw new Error('Forbidden') },
 }))
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminTenantReadScope: async () => ({ companyId: io.platform ? null : company }) }))
 vi.mock('@/lib/launch/readiness', () => ({ safeCount: async () => 0, humanizeLaunchError: () => '' }))
@@ -83,6 +85,7 @@ beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await applyForwardMigration(io.db, '20270120679071_email_review_attempt')
   await prepareServiceRole(io.db)
+  await prepareManualMailReview(io.db)
   await insertMigrationReferenceRows(io.db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
   await insertMigrationReferenceRows(io.db, ['gridex_ediel_retention.record_class_catalog'], file => file.startsWith('20261001012305_'))
   await io.db.exec(`set request.jwt.claims='{"role":"service_role"}';
@@ -895,6 +898,8 @@ async function prepareDispatchWithPoa(siteId: string | null) {
     values ('${id(90)}','${company}','${customer}',${siteId ? `'${siteId}'` : 'null'},'supplier_switch','signed',
       '2025-01-01T10:00:00Z','2025-01-01','2099-01-01','test-poa','admin_upload','["supplier_switch"]','{"verification_reference":"test"}');
     update grid_owner_information_requests set poa_id='${id(90)}',requires_poa=true where id='${requestId}';
+    update powers_of_attorney set metadata='{"document_archive":{"sha256":"7301c20ae179debc9df46d5d95c1db5b5b823a98a174b26ce1024a6292a1fa33"}}' where id='${id(90)}';
+    update manual_email_outbox set attachments='[{"kind":"power_of_attorney_archived_pdf","filename":"fullmakt.pdf","content":"JVBERi0xLjQgZnVsbG1ha3Q="}]' where id='${ids.manual}';
     update companies set org_number='559999-9984' where id='${company}';
     set session_replication_role=origin;`)
 }

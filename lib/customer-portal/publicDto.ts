@@ -1,5 +1,5 @@
 import { publicReference } from '@/lib/integrations/publicReferences'
-import { effectivePowerOfAttorneyStatus } from '@/lib/customers/poaReadiness'
+import { earliestPowerOfAttorneyEnd, effectivePowerOfAttorneyStatus } from '@/lib/customers/poaReadiness'
 
 type JsonRecord = Record<string, unknown>
 
@@ -342,7 +342,7 @@ export function publicPortalPowerOfAttorney(
     signed_at: text(row.signed_at),
     accepted_at: text(row.accepted_at),
     valid_from: text(row.valid_from),
-    valid_to: text(row.valid_to) ?? text(row.valid_until),
+    valid_to: earliestPowerOfAttorneyEnd(row),
     created_at: text(row.created_at),
   }
 }

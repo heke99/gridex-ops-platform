@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { certificateMessageScopeBlocker } from '@/lib/ediel/certificateScope'
 import { evaluateProductionTransportSecurity, type EdielRouteRuntimeRow } from '@/lib/ediel/config'
 import { readRegistryRouteSource, requireRegistryDispatchSource } from '@/lib/actor-registry/registryMarketSource'
+import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import { resolveCanonicalActorContext } from '@/lib/ediel/core/actorRegistry'
 import { operationalProfileRole, processActorRole } from '@/lib/ediel/core/marketRole'
 import { gridOwnerReceiptTlsAllowed, gridOwnerUtiltsProtection, gridOwnerUtiltsTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
@@ -203,6 +204,15 @@ type RecipientCertificateParams = {
   messageFamily: string
 }
 
+/** Ett läsfel säger inget om certifikatet. Då får rutten inte ändras. */
+export class RecipientCertificateReadError extends Error {
+  constructor(cause: unknown) { super('Mottagarens certifikat kunde inte läsas just nu. Inget har ändrats. Försök igen.', { cause }); this.name = 'RecipientCertificateReadError' }
+}
+function isReadError(error: unknown): boolean {
+  if (error instanceof EdielExecutionFailure) return false
+  return !(error instanceof Error) || error instanceof TypeError || ['AbortError', 'TimeoutError', 'PostgrestError'].includes(error.name) || 'details' in error
+}
+
 async function findBestRecipientCertificate(params: RecipientCertificateParams): Promise<{ certificate: CertificateRow; reason: null } | { certificate: null; reason: string }> {
   try {
     const resolved = await resolveOutboundRecipientCertificate({
@@ -220,6 +230,7 @@ async function findBestRecipientCertificate(params: RecipientCertificateParams):
     })
     return { certificate: { ...resolved.raw, fingerprint_sha256: resolved.fingerprintSha256 } as CertificateRow, reason: null }
   } catch (error) {
+    if (isReadError(error)) throw new RecipientCertificateReadError(error)
     return { certificate: null, reason: error instanceof Error ? error.message : 'receiver_certificate_check_failed' }
   }
 }
@@ -237,7 +248,7 @@ export async function findRecipientCertificate(params: RecipientCertificateParam
     companyId, receiverEdielId: params.receiverEdielId, routeCertificateId: text(params.profile.receiver_certificate_id),
   }, address)
   let current: Awaited<ReturnType<typeof state>>
-  try { current = await state(params.search ? params.receiverEmail : null) } catch { return problem('not_approved') }
+  try { current = await state(params.search ? params.receiverEmail : null) } catch (error) { throw new RecipientCertificateReadError(error) }
   if (params.search && params.receiverEmail && (current.state === 'missing' || current.state === 'expired' || current.otherAddressesOnly)) {
     try {
       const lookup = await fetchReceiverCertificatesFromExpisoft({ smtpEmail: params.receiverEmail, edielId: params.receiverEdielId, subaddress: routeReceiverSubaddress(params.profile), companyId })
@@ -246,7 +257,10 @@ export async function findRecipientCertificate(params: RecipientCertificateParam
         if (found.certificate) return { certificate: found.certificate, problem: null, message: null, reason: null }
         current = await state()
       }
-    } catch { return problem('directory_unavailable') }
+    } catch (error) {
+      if (error instanceof RecipientCertificateReadError) throw error
+      return problem('directory_unavailable')
+    }
   }
   return problem(current.state === 'present' ? 'not_approved' : current.state)
 }
@@ -780,21 +794,33 @@ export async function refreshProductionRouteProfileReadiness(input?: {
   actorUserId?: string | null
   limit?: number
 }): Promise<{ checked: number; ready: number; blocked: number; errors: Array<{ routeProfileId: string; error: string }> }> {
-  const { data, error } = await supabaseService
-    .from('ediel_route_profiles')
-    .select('id')
-    .eq('environment', 'production')
-    // Receipt routes from the registry are tried by openCompanyReplyRoutes, not by the rules for business messages.
-    .or('message_family.is.null,message_family.neq.EDIEL_ACK')
-    .limit(input?.limit ?? 500)
-  if (error) throw error
-  if (!Array.isArray(data) || data.some(row => !row?.id)) throw new Error('ediel_profile_inventory_missing')
+  // The limit is the page size. Every profile is read before any check starts.
+  const pageSize = input?.limit ?? 500
+  const profiles: Array<{ id: string }> = []
+  let after: string | null = null
+  for (;;) {
+    let query = supabaseService
+      .from('ediel_route_profiles')
+      .select('id')
+      .eq('environment', 'production')
+      // Receipt routes from the registry are tried by openCompanyReplyRoutes, not by the rules for business messages.
+      .or('message_family.is.null,message_family.neq.EDIEL_ACK')
+    if (after !== null) query = query.gt('id', after)
+    const { data, error } = await query.order('id', { ascending: true }).limit(pageSize)
+    if (error) throw error
+    if (!Array.isArray(data) || data.some(row => !row?.id)) throw new Error('ediel_profile_inventory_missing')
+    if (data.length === 0) break
+    const last: string = data[data.length - 1].id
+    if (after !== null && last <= after) throw new Error('ediel_profile_page_not_advancing')
+    profiles.push(...data)
+    after = last
+  }
 
   let checked = 0
   let ready = 0
   let blocked = 0
   const errors: Array<{ routeProfileId: string; error: string }> = []
-  for (const row of data as Array<{ id: string }>) {
+  for (const row of profiles) {
     try {
       const result = await evaluateRouteProfileProductionReadiness({ routeProfileId: row.id, actorUserId: input?.actorUserId ?? null, applyFixes: true })
       checked += 1

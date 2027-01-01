@@ -115,7 +115,7 @@ describe('regeln väljs av leveransens startdatum', () => {
     const read = (n: Partial<Notice> & Pick<Notice, 'subtype'>) => readSupplyReceptionNotice(notice(clientA, n))!
     const at = '2027-01-10T09:00:00Z'
     // Dagens slut i Sverige när svaret redan går; svarstiden när ingen har svarat.
-    expect(supplyReceptionTask(read({ subtype: 'A' }), 'ground_missing', 'positive', at)).toMatchObject({ dueAt: '2027-01-10T22:59:59.999Z', title: 'Ta hand om anvisningen av leverantör (Z04A)' })
+    expect(supplyReceptionTask(read({ subtype: 'A' }), 'ground_missing', 'positive', at)).toMatchObject({ dueAt: '2027-01-10T22:59:59.999Z', title: 'Ta hand om anvisningen av leverantör' })
     const unanswered = supplyReceptionTask(read({ subtype: 'A' }), 'ground_missing', 'missing', at)
     expect(unanswered.dueAt).toBe('2027-01-10T09:30:00.000Z')
     expect(unanswered.description).toContain('inte besvarat')
@@ -184,7 +184,7 @@ describe('en giltig anmälan får alltid svar och uppgift', () => {
   it('datum som pekar på olika regler går till en handläggare, med svar i tid', async () => {
     const crossing = await arrive(clientB, noticeWire(clientB, { subtype: 'A', document: '202706281000', start: '202707030000' }))
     expect(await summary(crossing)).toEqual(bothPositive)
-    expect(await tasks(crossing)).toMatchObject([{ type: 'ediel_supply_reception', periods: ['crosses_2027_07_01'], title: 'Avgör vilken regel som gäller för Z04A' }])
+    expect(await tasks(crossing)).toMatchObject([{ type: 'ediel_supply_reception', periods: ['crosses_2027_07_01'], title: 'Avgör vilken regel som gäller för anmälan om leverans' }])
   }, T)
 
   it('utelämnade avläsningsfält håller inte anmälan', async () => {
@@ -272,7 +272,7 @@ describe('flera anläggningar i samma meddelande', () => {
     const messageId = await receive(io.db, clientB, changedOwn(notice(clientB, { subtype: 'A', count: 2 }), 1, /CAV\+Z26'/, "CAV+Z70'"))
     await expect(again(clientB, messageId)).rejects.toThrow('prodat_canonical_source_validation_unconfirmed')
     expect((await answers(messageId)).filter(a => a.family === 'APERAK')).toEqual([])
-    expect(await tasks(messageId)).toMatchObject([{ company: clientB.id, title: 'Avgör en anmälan med både Z04A och Z04D', priority: 'critical', periods: ['mandatory_purchase', 'transition'] }])
+    expect(await tasks(messageId)).toMatchObject([{ company: clientB.id, title: 'Avgör en anmälan om både leverans och mottagning av el', priority: 'critical', periods: ['mandatory_purchase', 'transition'] }])
   }, T)
 })
 
@@ -290,7 +290,7 @@ describe('uppgiften följer det svar som faktiskt finns', () => {
     await again(clientA, messageId)
     expect(await summary(messageId)).toEqual(['APERAK:positive:prepared', 'CONTRL:positive:queued'])
     const [prepared] = await tasks(messageId)
-    expect(prepared).toMatchObject({ id: unsent.id, priority: 'high', description: expect.stringContaining('besvaras med ett positivt APERAK') })
+    expect(prepared).toMatchObject({ id: unsent.id, priority: 'high', description: expect.stringContaining('besvaras med ett positivt svar') })
     expect(prepared.description).not.toContain('plattformsadministratör sänder')
     const claim = () => rows(`select o.message_family family, o.status from gridex_ediel_outbox_claim.claim_v1('test',$1,50,'prov','10 minutes'::interval) c cross join lateral unnest(c.items) o where o.source_message_id=$2`, [clientA.id, messageId])
     // CONTRL för samma fil går först. APERAK väntar tills den är sänd.
@@ -323,7 +323,7 @@ describe('uppgiften följer det svar som faktiskt finns', () => {
     // Saknas uppgiften skapas den med det svar som finns.
     await rows('delete from customer_operation_tasks where id=$1', [own[0].id])
     await failed()
-    expect(await tasks(messageId)).toMatchObject([{ priority: 'high', description: expect.stringContaining('besvaras med ett positivt APERAK') }])
+    expect(await tasks(messageId)).toMatchObject([{ priority: 'high', description: expect.stringContaining('besvaras med ett positivt svar') }])
     expect(await answers(messageId)).toEqual(sent)
   }, T)
 
@@ -338,7 +338,7 @@ describe('uppgiften följer det svar som faktiskt finns', () => {
     const [after] = await tasks(messageId)
     expect(after).toMatchObject({ id: before.id, status: 'in_progress', [field]: value })
     // Det handläggaren inte har rört får det nya läget.
-    if (field !== 'description') expect(after.description).toContain('besvaras med ett positivt APERAK')
+    if (field !== 'description') expect(after.description).toContain('besvaras med ett positivt svar')
     if (field !== 'priority') expect(after.priority).toBe('high')
     await again(clientB, messageId)
     expect(await tasks(messageId)).toEqual([after])
@@ -437,7 +437,7 @@ describe('när något går fel', () => {
     expect(await summary(messageId)).toEqual(bothPositive)
     const own = await tasks(messageId)
     expect(own).toMatchObject([{ id: unanswered.id }])
-    expect(own[0].description).toContain('besvaras med ett positivt APERAK')
+    expect(own[0].description).toContain('besvaras med ett positivt svar')
     expect(new Date(own[0].due).toISOString()).toBe('2026-12-22T22:59:59.999Z')
   }, T)
 

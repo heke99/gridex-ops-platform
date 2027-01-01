@@ -11,6 +11,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
+import { applyMigrationsAfterCapture } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { normalizeSwedishIdentityNumber } from '@/lib/validation/customerFields'
 import { resolveSwedishProdatCustomerIdentity } from '@/lib/ediel/prodat/customerIdentity'
@@ -129,6 +130,11 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
     `select p.prosrc as src, p.prosecdef as secdef, p.proconfig as config, p.proacl::text as acl, pg_get_userbyid(p.proowner) as owner
        from pg_proc p where p.oid = '${name}'::regproc`)).rows[0]
 
+  // A signed scope must cover whole Stockholm days within an unexpired mandate.
+  const scopeDates = { valid_from: '2026-12-01', valid_to: '2098-12-31' }
+  const mandateDates = { valid_from: '2026-12-01T00:00:00+01:00', valid_to: '2099-01-01T00:00:00+01:00',
+    valid_until: scopeDates.valid_to, expires_at: '2099-01-01T00:00:00+01:00' }
+
   async function withGraph<T>(poa: Record<string, unknown>, run: () => Promise<T>): Promise<T> {
     await db.exec('begin')
     try {
@@ -141,7 +147,7 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
       await seed(db, 'public.website_customer_applications', { id: APPLICATION, company_id: COMPANY, customer_id: CUSTOMER,
         external_customer_id: 'synthetic-5e1', customer_site_id: SITE, metering_point_id: POINT, contract_id: CONTRACT })
       await seed(db, 'public.powers_of_attorney', { company_id: COMPANY, customer_id: CUSTOMER, site_id: SITE, customer_site_id: SITE,
-        contract_id: CONTRACT, scope: 'supplier_switch', source: 'website_api', accepted_at: '2026-12-01T10:00:00Z', valid_from: '2026-12-01', ...poa })
+        contract_id: CONTRACT, scope: 'supplier_switch', source: 'website_api', accepted_at: '2026-12-01T10:00:00Z', ...mandateDates, ...poa })
       await db.exec('set local session_replication_role = origin')
       return await run()
     } finally {
@@ -167,6 +173,8 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
 
   beforeAll(async () => {
     db = await createFullCanonicalDatabase()
+    // The guard against reviving an ended fullmakt (20270120679284) is newer than the capture.
+    await applyMigrationsAfterCapture(db)
     // Production registers every correction-process producer table; the ALWAYS capture trigger requires it.
     await db.exec(`insert into gridex_correction_process.epochs(table_name)
       select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_proc p on p.oid = t.tgfoid
@@ -375,7 +383,7 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
             site_id: SITE, power_of_attorney_id: poaId, document_type: 'power_of_attorney', status: 'uploaded' })
           await db.exec('set local session_replication_role = origin')
           await seed(db, 'public.authorization_scopes', { id: scopeId, company_id: COMPANY, customer_id: CUSTOMER,
-            authorization_document_id: documentId, scope_type: 'signed_customer_authorization', status: 'active' })
+            authorization_document_id: documentId, scope_type: 'signed_customer_authorization', status: 'active', ...scopeDates })
           const inserted = (await db.query<{ status: string }>(`select status from public.authorization_scopes where id = $1`, [scopeId])).rows[0].status
           await db.query(`update public.authorization_scopes set status = 'active' where id = $1`, [scopeId])
           const updated = (await db.query<{ status: string }>(`select status from public.authorization_scopes where id = $1`, [scopeId])).rows[0].status
@@ -395,7 +403,7 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
           site_id: SITE, power_of_attorney_id: poaId, document_type: 'power_of_attorney', status: 'uploaded' })
         await db.exec('set local session_replication_role = origin')
         await seed(db, 'public.authorization_scopes', { id: scopeId, company_id: COMPANY, customer_id: CUSTOMER,
-          authorization_document_id: documentId, scope_type: 'signed_customer_authorization', status: 'active' })
+          authorization_document_id: documentId, scope_type: 'signed_customer_authorization', status: 'active', ...scopeDates })
         const pending = (await db.query<{ status: string }>(`select status from public.authorization_scopes where id = $1`, [scopeId])).rows[0].status
         await actAs(await operationsUser())
         await db.query(`select public.gridex_verify_power_of_attorney_v1($1, null)`, [poaId])
@@ -437,11 +445,16 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
       })
 
       it('refuses signing an unverified claim from any status, and an insert that asserts verification', async () => {
-        expect(await attempt([setStatus('revoked'), setStatus('signed')])).toBe('power_of_attorney_verification_required')
+        // The new terminal guard runs first. Require both independent refusals.
+        expect(await attempt([setStatus('revoked'), setStatus('signed')])).toBe('power_of_attorney_ended')
+        // Exercise the original verifier first too, only inside the rollback fixture.
+        expect(await attempt([() => [`alter trigger powers_of_attorney_verified_before_signed_tg on public.powers_of_attorney
+          rename to powers_of_attorney_first_verification_tg`, []], setStatus('revoked'), setStatus('signed')]))
+          .toBe('power_of_attorney_verification_required')
         expect(await attempt([setStatus('active')], ['signature_not_verified'], 'draft')).toBe('power_of_attorney_verification_required')
         const inserted = (metadata: Record<string, unknown>, status: string) => withGraph({ id: uuid(), status: 'draft' }, async () => {
           await seed(db, 'public.powers_of_attorney', { company_id: COMPANY, customer_id: CUSTOMER, site_id: SITE, customer_site_id: SITE,
-            contract_id: CONTRACT, scope: 'supplier_switch', source: 'website_api', accepted_at: '2026-12-01T10:00:00Z', valid_from: '2026-12-01',
+            contract_id: CONTRACT, scope: 'supplier_switch', source: 'website_api', accepted_at: '2026-12-01T10:00:00Z', ...mandateDates,
             signed_at: status === 'signed' ? '2026-12-01T10:00:00Z' : null, status, metadata })
           return 'inserted'
         }).catch((error: Error) => error.message)

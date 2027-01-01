@@ -50,6 +50,11 @@ export async function createProdatSourceValidationSql(){
  await db.exec('SET check_function_bodies=off')
  const queue=[...CURRENT_ANSWER_RULES,...CURRENT_EVIDENCE_RULES]
  for(const name of queue)await db.exec(currentDefinition(schema,name))
+ // Since 20270120679380 the writer locks the tables of the whole evidence graph in one fixed order. The ones that
+ // this small database does not have are empty here. Only their names matter for the lock.
+ const locked=/LOCK TABLE ([^;]+) IN SHARE MODE;/.exec(currentDefinition(schema,'gridex_received_sources.append_prodat_validation_v6'))?.[1]
+ if(!locked)throw Error('current_prodat_evidence_lock_required')
+ for(const table of locked.split(',').map(name=>name.trim()))await db.exec(`CREATE SCHEMA IF NOT EXISTS ${table.split('.')[0]};CREATE TABLE IF NOT EXISTS ${table}()`)
  // A current rule may call a function that no early migration created. Load those too.
  const known=new Set((await db.query<{name:string}>("SELECT n.nspname||'.'||p.proname name FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace")).rows.map(row=>row.name))
  const spaces=new Set((await db.query<{name:string}>('SELECT nspname name FROM pg_namespace')).rows.map(row=>row.name))

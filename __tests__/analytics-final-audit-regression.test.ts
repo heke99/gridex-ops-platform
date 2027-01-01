@@ -30,7 +30,13 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string
             const q: TestQuery = { select: () => q, or, eq: (k: string, v: unknown) => { filters.push([k, v]); return q; }, in: (k: string, v: unknown[]) => { filters.push([k, v]); return q; }, order: () => q, limit: (n: number) => { end = n - 1; return q; }, range: (a: number, b: number) => { start = a; end = b; return q; }, gte: () => q, lt: () => q, lte: () => q, gt: () => q,
                 maybeSingle: async () => ({ data: null, error: io.error }), then(resolve: (value: unknown) => unknown) { io.calls.push({ table, filters, limit: end - start + 1 }); const rows = (io.tables[table] ?? []).filter(row => filters.every(([k, v]) => Array.isArray(v) ? v.includes(row[k]) : row[k] === v)); return Promise.resolve({ data: rows.slice(start, Math.min(end + 1, start + io.pageCap)), count: io.omitCount ? null : rows.length, error: io.error }).then(resolve); } };
             return q;
-        }, rpc: async () => ({ data: 0, error: null }) } }));
+        }, rpc: async (name: string, args: { p_company_id: string }) => {
+            if (name !== 'gridex_analytics_filter_options_v1') return { data: 0, error: null };
+            // Samma svar som databasfunktionen: unika, ifyllda värden på bolagets egna mätpunkter.
+            const values = (column: string) => [...new Set((io.tables.metering_points ?? [])
+                .filter(row => row.company_id === args.p_company_id && row[column]).map(row => row[column]))];
+            return { data: io.error ? null : { bidding_zones: values('bidding_zone_code'), metering_methods: values('metering_method'), statuses: values('status') }, error: io.error };
+        } } }));
 vi.mock('@/lib/analytics/customerPortfolio', () => ({ getPortfolioMonthForCompany: async () => null }));
 vi.mock('next/link', () => ({ default: ({ href, children, ...props }: {
         href: string;

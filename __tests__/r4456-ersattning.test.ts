@@ -27,7 +27,7 @@ function run(first: string, last: string, kwh: Record<number, string>, changes: 
 const one = (kwh: Record<number, string>, changes: Parameters<typeof run>[3] = {}) => run('2027-02-01', '2027-02-01', kwh, changes)
 
 describe('PB.06 the price model', () => {
-  it.each([['name', { name: '' }], ['fixedOrePerKwh', { fixedOrePerKwh: '' }], ['adjustmentOrePerKwh', { adjustmentOrePerKwh: '' }], ['monthlyFeeSekExVat', { monthlyFeeSekExVat: '' }], ['fixedOrePerKwh', { fixedOrePerKwh: '0' }],
+  it.each([['name', { name: '' }], ['fixedOrePerKwh', { fixedOrePerKwh: '' }], ['adjustmentOrePerKwh', { adjustmentOrePerKwh: '' }], ['monthlyFeeSekExVat', { monthlyFeeSekExVat: '' }], ['fixedOrePerKwh', { fixedOrePerKwh: '-0.01' }],
     ['monthlyFeePartialMonth', { monthlyFeeSekExVat: '20' }], ['accountingApproval', { negativePrice: 'pay_negative' }], ['negativePrice', { negativePrice: undefined }]])('refuses a model without a value for %s', (path, values) => {
     const result = productionPriceModelSchema.safeParse({ kind: 'fixed', name: 'Modell', fixedOrePerKwh: '50', adjustmentOrePerKwh: '0', monthlyFeeSekExVat: '0', negativePrice: 'floor_zero', ...values })
     expect(result.success).toBe(false); expect(result.error!.issues.map(issue => issue.path[0])).toContain(path)

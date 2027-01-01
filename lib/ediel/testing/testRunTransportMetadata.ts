@@ -1,5 +1,5 @@
 import { createHash } from 'crypto'
-import { createEdielTestRun } from '@/lib/ediel/db'
+import { startEdielTestRun } from '@/lib/ediel/testing/startTestRun'
 import { getEdielAgtTestCaseByCode } from '@/lib/ediel/testing/agtRegistry'
 import { createEdielSupplierAgtOutboundCommand } from '@/lib/ediel/testing/agtEngine'
 import { getEdielTgtTestCaseByCode } from '@/lib/ediel/testing/tgtRegistry'
@@ -9,7 +9,6 @@ import { resolveOutboundRecipientCertificate, routeReceiverSubaddress } from '@/
 import { supabaseService } from '@/lib/supabase/service'
 import { postgrestEqAny } from '@/lib/ediel/matching/postgrestFilter'
 import type { EdielTestRoleCode, EdielTestSuite } from '@/lib/ediel/types'
-import { assertEdielEnvironmentGate } from '@/lib/ediel/testing/environmentGate'
 
 type TestEncryptionMode = 'none' | 'smime'
 export type EdielEnvironmentType = 'tgt_test' | 'agt_test' | 'bilateral_test' | 'production'
@@ -186,61 +185,6 @@ async function resolveMailboxSecurity(input: {
   return rows[0] ?? null
 }
 
-async function acquireAgtRunLock(input: {
-  companyId: string
-  actorRole: string
-  messageFamily: string
-  environmentType: EdielEnvironmentType
-  actorUserId: string
-}): Promise<string | null> {
-  if (input.environmentType !== 'agt_test') return null
-
-  const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString()
-  const lockKey = {
-    company_id: input.companyId,
-    actor_role: input.actorRole,
-    message_family: input.messageFamily,
-    environment_type: input.environmentType,
-    locked_at: new Date().toISOString(),
-    expires_at: expiresAt,
-  }
-
-  const { data: existing, error: existingError } = await supabaseService
-    .from('ediel_test_run_locks')
-    .select('id,active_test_run_id,locked_at,expires_at,released_at')
-    .eq('company_id', input.companyId)
-    .eq('actor_role', input.actorRole)
-    .eq('message_family', input.messageFamily)
-    .eq('environment_type', input.environmentType)
-    .is('released_at', null)
-    .gt('expires_at', new Date().toISOString())
-    .limit(1)
-    .maybeSingle()
-
-  if (existingError) throw existingError
-
-  if (existing?.id) {
-    throw new Error('Ett AGT-test är redan aktivt. Avsluta eller markera det som misslyckat innan du startar ett nytt.')
-  }
-
-  const { data: acquiredLock, error } = await supabaseService
-    .from('ediel_test_run_locks')
-    .insert({
-      ...lockKey,
-      metadata: {
-        actorUserId: input.actorUserId,
-        source: 'test_center',
-      },
-    })
-    .select('id')
-    .single()
-
-  if (error) throw error
-  const lockId = typeof acquiredLock?.id === 'string' ? acquiredLock.id.trim() : ''
-  if (!lockId) throw new Error('AGT-låsningen saknar verifierad identitet efter sparning.')
-  return lockId
-}
-
 function expectedFlowFromSteps(steps: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
   return steps.map((step) => ({
     stepNo: step.stepNo ?? null,
@@ -316,22 +260,8 @@ export async function prepareEdielTestRunTransportMetadata(input: {
       })
     : await resolveCertificate(effectiveCertificateId)
 
-  await assertEdielEnvironmentGate({
-    companyId: input.companyId,
-    actorRole: roleCode,
-    messageFamily,
-    environmentType,
-  })
-
-  const agtLockId = await acquireAgtRunLock({
-    companyId: input.companyId,
-    actorRole: roleCode,
-    messageFamily,
-    environmentType,
-    actorUserId: input.actorUserId,
-  })
-
-  const run = await createEdielTestRun({
+  // The gate and the lock belong to the start itself, shared by every entry point.
+  const run = await startEdielTestRun({
     actorUserId: input.actorUserId,
     companyId: input.companyId,
     approvalVersion: definition.approvalVersion,
@@ -355,31 +285,11 @@ export async function prepareEdielTestRunTransportMetadata(input: {
     certificateId: recordText(certificate, 'id') ?? effectiveCertificateId,
     certificateFingerprintSha256: recordText(certificate, 'fingerprintSha256', 'fingerprint_sha256', 'certificate_fingerprint'),
     routeProfileId: String(routeProfile?.id ?? '') || null,
+    environmentType,
     expectedFlow,
     actualFlow: [],
     productionLike: input.productionLike ?? false,
   })
-
-  // Bind the exact acquired lease before preparing payloads. A rejected bind
-  // can leave the created run/snapshot behind; this is not transaction rollback.
-  if (agtLockId !== null) {
-    const { data: boundLock, error: bindError } = await supabaseService
-      .from('ediel_test_run_locks')
-      .update({ active_test_run_id: run.id, updated_at: new Date().toISOString() })
-      .eq('id', agtLockId)
-      .eq('company_id', input.companyId)
-      .eq('actor_role', roleCode)
-      .eq('message_family', messageFamily)
-      .eq('environment_type', environmentType)
-      .is('released_at', null)
-      .gt('expires_at', new Date().toISOString())
-      .select('id')
-      .single()
-    if (bindError) throw bindError
-    if (boundLock?.id !== agtLockId) {
-      throw new Error('AGT-låsningen kunde inte verifieras för den skapade testkörningen.')
-    }
-  }
 
   let rawEdifact: string | null = null
   let encryptedPayloadRef: string | null = null

@@ -1,3 +1,4 @@
+import { switchGateText } from '@/lib/ediel/production/switchGateText'
 import { heldBasisMessage } from '@/lib/ediel/production/registeredBasisText'
 import { assertSwitchBasisAvailable, checkUnsentZ03, discardZ03Draft } from '@/lib/ediel/production/switchBasisPreflight'
 import { assertZ03ContractStart } from '@/lib/ediel/production/z03StartAuthority'
@@ -21,6 +22,7 @@ import { prepareAndQueueSwitchCancellation } from '@/lib/ediel/flows/prodatSwitc
 import { renderAndQueueNormalSwitch, assertSwitchRenders } from '@/lib/ediel/intent/switchRenderGateway'
 import { linkEdielMessage } from '@/lib/ediel/db'
 import { resolveAuthorizationDocumentIdForPowerOfAttorney } from '@/lib/legal/authorizationChain'
+import { evaluateSupplierSwitchSendWindow, loadSupplierSwitchPolicy } from '@/lib/operations/supplierSwitchScheduler'
 import { isEdielPortalParty } from '@/lib/ediel/core/productionGuards'
 import { resolveDecisionBackedOutboundContext } from '@/lib/ediel/flows/routeDecisionContext'
 import { resolveSwitchRuntimeEnvironment } from '@/lib/ediel/flows/switchEnvironment'
@@ -32,11 +34,14 @@ import {
   findOrCreateSwitchOutbound,
   makeServerClient,
 } from '@/lib/ediel/flows/shared'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { supabaseService } from '@/lib/supabase/service'
 
 export type ProdatSwitchCode = 'Z03' | 'Z04' | 'Z05' | 'Z06' | 'Z09' | 'Z10' | 'Z13' | 'Z14' | 'Z15' | 'Z18'
 
 type PrepareProdatSwitchParams = {
+  /** Server-side explicit user action. The database also requires that user's session. */
+  manualZ03?: true
   actorUserId: string
   switchRequestId: string
   communicationRouteId?: string | null
@@ -68,6 +73,46 @@ function normalizeSwitchSubtype(switchRequest: {
   return 'L'
 }
 
+/** Samma fönster som "starta byte": för nära, passerat eller längre fram än branschen tillåter sänds inte på någon väg. */
+function assertStartDateInSendWindow(subtype: 'L' | 'LK' | 'H', requestedStartDate: string | null) {
+  // Startdagen i en egen överenskommelse med nätägaren prövas mot den överenskommelsen.
+  if (subtype === 'H') return
+  const window = evaluateSupplierSwitchSendWindow({ requestedStartDate, policy: loadSupplierSwitchPolicy({ subtype }) })
+  if (window.windowOpen) return
+  const kind = subtype === 'LK' ? 'Inflyttningen' : 'Leverantörsbytet'
+  throw new Error(window.reason === 'too_early'
+    ? `${kind} har inte skickats. Startdagen ${requestedStartDate} ligger mer än 14 månader fram. Välj en tidigare dag eller vänta.`
+    : window.reason === 'expired'
+      ? subtype === 'LK'
+        ? `${kind} har inte skickats. Inflyttningsdagen ${requestedStartDate} har redan passerat. Välj ett nytt datum med kunden.`
+        : `${kind} har inte skickats. Startdagen ${requestedStartDate} ligger för nära. Den måste vara minst 14 dagar fram. Välj ett nytt datum med kunden.`
+      : `${kind} har inte skickats. Startdagen saknas eller är felaktig. Fyll i den och försök igen.`)
+}
+
+/** Databasens kontroll pekar ut fullmakten för just avtalet, anläggningen och mätpunkten. Ärendets egen fullmakt får aldrig vara en annan. */
+async function switchAuthorization(input: {
+  companyId: string; siteId: string; governingId: unknown; requestPowerId: string | null; requestDocumentId: string | null
+}) {
+  const governingId = typeof input.governingId === 'string' ? input.governingId : null
+  if (!governingId) throw new Error('Det finns ingen giltig fullmakt för det här avtalet och den här anläggningen. Inget har skickats.')
+  if (input.requestPowerId && input.requestPowerId !== governingId) {
+    throw new Error('Ärendets fullmakt gäller inte det här avtalet och den här anläggningen. Inget har skickats. Välj rätt fullmakt och försök igen.')
+  }
+  const documentId = await resolveAuthorizationDocumentIdForPowerOfAttorney({
+    companyId: input.companyId, powerOfAttorneyId: governingId, siteId: input.siteId,
+  })
+  if (input.requestDocumentId && input.requestDocumentId !== documentId) {
+    const document = await tenantSelect(input.companyId, 'customer_authorization_documents', 'id')
+      .eq('id', input.requestDocumentId).eq('power_of_attorney_id', governingId).eq('site_id', input.siteId).maybeSingle()
+    if (document.error) throw document.error
+    if (!document.data) {
+      throw new Error('Ärendets fullmaktsdokument hör inte till fullmakten för det här avtalet och den här anläggningen. Inget har skickats.')
+    }
+    return { powerOfAttorneyId: governingId, documentId: input.requestDocumentId }
+  }
+  return { powerOfAttorneyId: governingId, documentId }
+}
+
 function reasonForSubtype(subtype: 'L' | 'LK' | 'C' | 'H'): 'Z22' | 'Z23' | 'Z24' | 'Z25' {
   if(subtype==='H')return 'Z25'
   if (subtype === 'LK') return 'Z23'
@@ -93,13 +138,13 @@ function makeTgtRetryReference(switchRequestId: string): string {
 async function loadSwitchContext(switchRequestId: string) {
   const supabase = await makeServerClient()
   const switchRequest = await getSupplierSwitchRequestById(supabase, switchRequestId)
-  if (!switchRequest) throw new Error('Switch request hittades inte')
+  if (!switchRequest) throw new Error('Ärendet hittades inte')
 
   const site = await getCustomerSiteById(supabase, switchRequest.site_id)
-  if (!site) throw new Error('Anläggning saknas för switchärendet')
+  if (!site) throw new Error('Anläggningen saknas på ärendet')
 
   const meteringPoint = await getMeteringPointById(supabase, switchRequest.metering_point_id)
-  if (!meteringPoint) throw new Error('Mätpunkt saknas för switchärendet')
+  if (!meteringPoint) throw new Error('Mätpunkten saknas på ärendet')
 
   const gridOwner = switchRequest.grid_owner_id
     ? await getGridOwnerById(supabase, switchRequest.grid_owner_id, switchRequest.company_id ?? site.company_id)
@@ -128,7 +173,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
   const actorUserId = ensureActorUserId(params.actorUserId)
   const { supabase, switchRequest, site, meteringPoint, gridOwner } = await loadSwitchContext(params.switchRequestId)
   const companyId = switchRequest.company_id ?? site.company_id ?? null
-  if (!companyId) throw new Error('PRODAT Z03 stoppades: switchärendet och anläggningen saknar company_id.')
+  if (!companyId) throw new Error('Ärendet och anläggningen saknar bolag. Ingen anmälan har gjorts. Kontakta support.')
 
   const subtype = normalizeSwitchSubtype(switchRequest)
   const replacementError = (reason: string) => new Error(params.forceRegenerate && subtype === 'H'
@@ -150,6 +195,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
       site.customer_id !== switchRequest.customer_id || meteringPoint.customer_id !== switchRequest.customer_id) {
     throw replacementError('prodat_selected_customer_site_point_scope_mismatch')
   }
+  assertStartDateInSendWindow(subtype, switchRequest.requested_start_date ?? null)
   const environment = await resolveSwitchRuntimeEnvironment({
     companyId, preferredRouteId: params.communicationRouteId, heldEnvironment: params.environment,
   })
@@ -160,19 +206,27 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
   const contractId =
     switchRequest.customer_contract_id
     ?? switchRequest.contract_id
-  if (!contractId) throw new Error('Ärendet saknar ett bestämt avtal. Inget Z03 har skapats.')
+  if (!contractId) throw new Error('Ärendet saknar ett bestämt avtal. Ingen anmälan har gjorts. Välj avtalet på ärendet och försök igen.')
 
+  if (environment === 'production' && params.manualZ03 !== true) {
+    await (await import('@/lib/ediel/production/firstZ03Consent')).requireZ03Automation(companyId, contractId)
+  }
   const switchGate = await supabaseService.rpc('gridex_assert_supplier_switch_ready', {
     p_company_id: companyId,
     p_contract_id: contractId,
   })
   if (switchGate.error) {
-    throw new Error(`PRODAT Z03 stoppades av canonical switch-gate: ${switchGate.error.message}`)
+    console.warn('[switch-gate]', switchGate.error.message, switchGate.error.details)
+    throw new Error(switchGateText(switchGate.error), { cause: switchGate.error })
   }
 
   if (switchRequest.contract_id != null && switchRequest.contract_id !== contractId) {
-    throw new Error('Ärendet pekar på två olika avtal. Inget Z03 har skapats.')
+    throw new Error('Ärendet pekar på två olika avtal. Ingen anmälan har gjorts. Välj rätt avtal och försök igen.')
   }
+  const authorization = await switchAuthorization({
+    companyId, siteId: site.id, governingId: (switchGate.data as { power_of_attorney_id?: unknown } | null)?.power_of_attorney_id,
+    requestPowerId: switchRequest.power_of_attorney_id ?? null, requestDocumentId: switchRequest.authorization_document_id ?? null,
+  })
   await assertZ03ContractStart({
     companyId, contractId, customerId: switchRequest.customer_id, siteId: site.id,
     pointId: meteringPoint.id, requestedStart: switchRequest.requested_start_date,
@@ -253,11 +307,12 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     gridOwner,
   }
   // Underlaget och själva meddelandet prövas först. Stoppas de har inget skapats, och ett köat försök ligger kvar orört.
+  const selection = {
+    companyId, contractId, customerId: switchRequest.customer_id, siteId: switchRequest.site_id, meteringPointId: switchRequest.metering_point_id,
+    actorUserId, environment: routeContext.environment, requestedStartDate: switchRequest.requested_start_date,
+  }
   const assertBasis = async () => {
-    await assertSwitchBasisAvailable({
-      companyId, contractId, customerId: switchRequest.customer_id, siteId: switchRequest.site_id, meteringPointId: switchRequest.metering_point_id,
-      actorUserId, environment: routeContext.environment, requestedStartDate: switchRequest.requested_start_date,
-    })
+    await assertSwitchBasisAvailable(selection, { bilateral: subtype === 'H' })
     await assertSwitchRenders({ routeContext, source })
   }
   const attempt = { companyId, switchRequestId: switchRequest.id, environment: routeContext.environment, actorUserId }
@@ -270,14 +325,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     ? (portal ? makeTgtRetryReference : makeRetryReference)(switchRequest.id)
     : switchRequest.external_reference ?? defaultExternalReference(switchRequest.id)
 
-  const authorizationDocumentId =
-    switchRequest.authorization_document_id
-    ?? (switchRequest.power_of_attorney_id
-      ? await resolveAuthorizationDocumentIdForPowerOfAttorney({
-          companyId,
-          powerOfAttorneyId: switchRequest.power_of_attorney_id,
-        }).catch(() => null)
-      : null)
+  const authorizationDocumentId = authorization.documentId
 
   const outbound = await findOrCreateSwitchOutbound({
     companyId,
@@ -302,7 +350,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
       requestedStartDate: switchRequest.requested_start_date,
       communicationRouteId: routeContext.route.id,
       authorization_document_id: authorizationDocumentId,
-      power_of_attorney_id: switchRequest.power_of_attorney_id ?? null,
+      power_of_attorney_id: authorization.powerOfAttorneyId,
       canonical_rule_pack_id: canonicalRule.rulePackId,
       canonical_message_profile_id: canonicalRule.messageProfileId,
       forceRegenerate: Boolean(params.forceRegenerate),
@@ -310,6 +358,8 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     },
   })
 
+  // Även vid återanvändning av ett befintligt utskick ska avtalskällorna fortfarande vara giltiga.
+  await assertSwitchBasisAvailable(selection, { bilateral: subtype === 'H', checkOnly: true })
   const wireReferences=allocateProdatSwitchWireReferences('Z03',switchRequest.id,routeContext.senderEdielId,routeContext.receiverEdielId)
   const siteRecord = site as unknown as Record<string, unknown>
   const facilityIdentifier = String(siteRecord.normalized_facility_id ?? siteRecord.facility_id ?? '').trim() || null
@@ -353,7 +403,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
       requestType: switchRequest.request_type,
       actorRole: 'supplier',
       authorization_document_id: authorizationDocumentId,
-      power_of_attorney_id: switchRequest.power_of_attorney_id ?? null,
+      power_of_attorney_id: authorization.powerOfAttorneyId,
       canonical_rule_pack_id: canonicalRule.rulePackId,
       canonical_message_profile_id: canonicalRule.messageProfileId,
       canonical_profile_key: canonicalRule.profileKey,
@@ -369,6 +419,10 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     )
   }
 
+  if (routeContext.environment === 'production') {
+    await (await import('@/lib/ediel/production/firstZ03Consent')).registerZ03Origin(
+      companyId, contractId, switchRequest.id, intent.id, actorUserId, params.manualZ03 === true)
+  }
   const {message,queuedFromDraft} = await renderAndQueueNormalSwitch({intentId:intent.id,actorUserId,outboundRequestId:outbound.id,routeContext,source:{...source,externalReference},replacement:replacement&&{...replacement,outboundRequest:outbound}}).catch(async (error: unknown) => {
     if (replacement) await discardZ03Draft({ ...attempt, intentId: intent.id })
     if (replacement && subtype === 'H' && typeof error === 'object' && error && 'message' in error &&

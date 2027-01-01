@@ -1,5 +1,8 @@
 // The first immutable price snapshot an admin customer intake writes for its contract (extracted unchanged from
 // app/admin/customers/actions.part-2.ts), plus OPS-1811B-16: the explicit invoice delivery method for a consolidated choice.
+import type { MixedInterval } from '@/lib/customer-contracts/mixedInterval'
+import { mixedPriceInterval } from '@/lib/customer-legal/obligations'
+import { chosenFeeLines } from '@/lib/customer-contracts/pricingValidation'
 import { SWEDISH_STANDARD_VAT_RATE } from '@/lib/pricing/vat'
 import { consolidatedIntakePriceSnapshotFields } from '@/lib/customers/consolidatedInvoiceDelivery'
 
@@ -10,10 +13,13 @@ export type IntakePriceSnapshotParams = {
   fixedPriceOrePerKwh?: Amount; spotMarkupOrePerKwh?: Amount; variableFeeOrePerKwh?: Amount
   monthlyFeeSek?: Amount; invoiceFeeSek?: Amount; startFeeSek?: Amount; adminFeeSek?: Amount; breakFeeSek?: Amount
   greenFeeMode?: string | null; greenFeeValue?: Amount
-  optionalFeeLines: unknown[]
+  optionalFeeLines: unknown[] | null
+  /** Kundspecifikt mixavtal: hur den rörliga delen räknas. */
+  mixedIntervalResolution?: MixedInterval | null
   contractStartDate?: string | null; confirmedStartDate?: string | null; expectedStartDate?: string | null
 }
 export type IntakePriceSnapshotOffer = {
+  contract_type?: string | null; version_snapshot?: unknown; commercial_snapshot?: unknown
   id?: string | null; price_version?: string | null; terms_version?: string | null
   fixed_price_ore_per_kwh?: Amount; spot_markup_ore_per_kwh?: Amount; variable_fee_ore_per_kwh?: Amount
   monthly_fee_sek?: Amount; invoice_fee_sek?: Amount; start_fee_sek?: Amount; admin_fee_sek?: Amount; break_fee_sek?: Amount
@@ -23,16 +29,25 @@ export type IntakePriceSnapshotOffer = {
 
 const optional = (value: string | null | undefined) => (typeof value === 'string' && value.trim() ? value.trim() : null)
 
+/** Mixavtalets rörliga del: avtalsmallens uppgift, annars det egna valet. Null för övriga avtal och när uppgiften saknas. */
+export function intakeMixedInterval(params: Pick<IntakePriceSnapshotParams, 'mixedIntervalResolution'>, offer: IntakePriceSnapshotOffer, contractType: string): MixedInterval | null {
+  if (contractType !== 'mixed') return null
+  // Avtalsmallens uppgift gäller före ett eget val, så att valet aldrig tar bort kundens samtycke.
+  return (offer?.contract_type === 'mixed' ? mixedPriceInterval(offer.version_snapshot, offer.commercial_snapshot) : null) ?? params.mixedIntervalResolution ?? null
+}
+
 export function buildIntakePriceSnapshot(params: IntakePriceSnapshotParams, offer: IntakePriceSnapshotOffer, contractType: string) {
   // OPS-1811B-16: the explicit delivery choice, stored once in the immutable snapshot (never a default). It is also kept in
   // snapshot_json, which a deferred manual-PDF contract carries as price_snapshot until the signed-document import
   // (gridex_finalize_admin_imported_signed_agreement_v1) reads invoice_delivery_method from it for the first receipt.
   const delivery = consolidatedIntakePriceSnapshotFields({ consolidatedInvoice: params.consolidatedInvoice, invoiceDeliveryMethod: params.invoiceDeliveryMethod })
+  const mixedInterval = intakeMixedInterval(params, offer, contractType)
   return {
     pricing_model: contractType,
     ...delivery,
     snapshot_json: {
       ...delivery,
+      ...(mixedInterval ? { interval_resolution: mixedInterval } : {}),
       offerId: offer?.id ?? null,
       priceVersion: offer?.price_version ?? 'v1',
       termsVersion: offer?.terms_version ?? 'v1',
@@ -49,7 +64,7 @@ export function buildIntakePriceSnapshot(params: IntakePriceSnapshotParams, offe
       greenFeeMode: params.greenFeeMode ?? offer?.green_fee_mode ?? 'none',
       greenFeeValue: params.greenFeeValue ?? offer?.green_fee_value ?? null,
       vatRate: offer?.vat_rate ?? SWEDISH_STANDARD_VAT_RATE,
-      optionalFeeLines: params.optionalFeeLines.length > 0 ? params.optionalFeeLines : (offer?.optional_fee_lines ?? []),
+      optionalFeeLines: chosenFeeLines(params.optionalFeeLines, offer?.optional_fee_lines),
     },
     valid_from: optional(params.contractStartDate) ?? optional(params.confirmedStartDate) ?? optional(params.expectedStartDate),
   }

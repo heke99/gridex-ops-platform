@@ -13,6 +13,7 @@ const { calls, stepFn } = vi.hoisted(() => {
   return { calls, stepFn }
 })
 
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/ediel/flows/supplyMarketTransition', () => ({ advanceSupplyMarketDeadlines: stepFn('supplyMarketDeadlines') }))
 vi.mock('@/lib/ediel/permissions/permissionMarketTransition', () => ({ advancePermissionMarketDeadlines: stepFn('permissionMarketDeadlines') }))
 vi.mock('@/lib/customer-operations/automation', () => ({ processCustomerOperationJobs: stepFn('customerOperations') }))
@@ -32,6 +33,8 @@ vi.mock('@/lib/energy/pendingExactAddressResolution', () => ({ processPendingExa
 vi.mock('@/lib/ediel/sla/checkAckDeadlines', () => ({ checkAckDeadlines: stepFn('inboundAckSla', calls.ack) }))
 vi.mock('@/lib/ediel/operations/businessExpectationSweep', () => ({ sweepEdielBusinessExpectations: stepFn('businessExpectations') }))
 vi.mock('@/lib/customer-operations/manualGridOwnerFollowUps', () => ({ runManualGridOwnerFollowUpWatchdog: stepFn('manualGridOwnerFollowUps') }))
+vi.mock('@/lib/metering/mailRequest/worker', () => ({ runMeteringMailSweep: stepFn('meteringMailCases') }))
+vi.mock('@/lib/customer-notifications/assignedSupplyDelivery', () => ({ reconcileAssignedSupplyDeliveries: stepFn('assignedSupplyDeliveries') }))
 vi.mock('@/lib/customer-legal/contractEndNotices', () => ({ runContractEndNotices: stepFn('contractEndNotices') }))
 vi.mock('@/lib/ediel/reviews/ruleReviewSweep', () => ({ runRuleReviewSweep: stepFn('ruleReviews') }))
 vi.mock('@/lib/production/finalPayouts', () => ({ runProductionFinalPayouts: stepFn('productionFinalPayouts'), runProductionSpecifications: stepFn('productionSpecifications') }))
@@ -42,8 +45,8 @@ import { POST } from '@/app/api/internal/customer-operations/cron/route'
 
 const ALL = [
   'exactAddressResolution', 'legacyFacilityRequestReconciliation', 'customerApplicationReconciliation', 'waitingNewBusiness', 'contractConfirmations',
-  'customerOperations', 'z01ResponseSla', 'inboundAckSla', 'permissionMarketDeadlines', 'supplyMarketDeadlines',
-  'businessExpectations', 'facilityLookupDispatch', 'resumedIntents', 'poaExpiry', 'contractEndNotices', 'ruleReviews', 'productionFinalPayouts', 'productionSpecifications', 'manualGridOwnerFollowUps', 'supplierSwitchActivations', 'completedWitnessDisposition', 'completedParentDisposition',
+  'customerOperations', 'assignedSupplyDeliveries', 'z01ResponseSla', 'inboundAckSla', 'permissionMarketDeadlines', 'supplyMarketDeadlines',
+  'businessExpectations', 'facilityLookupDispatch', 'resumedIntents', 'poaExpiry', 'contractEndNotices', 'ruleReviews', 'productionFinalPayouts', 'productionSpecifications', 'manualGridOwnerFollowUps', 'meteringMailCases', 'supplierSwitchActivations', 'completedWitnessDisposition', 'completedParentDisposition',
 ]
 
 function call() {
@@ -155,4 +158,18 @@ describe('API-210 core step degradation', () => {
     expect(response.status).toBe(200)
     expect((await response.json()).degraded_steps).toBeUndefined()
   })
+})
+
+// PROD-79: a job that failed inside a step that itself ran must not look like a clean run.
+it('PROD-79 answers 207 when jobs inside a completed step failed, and 200 when the counters are zero', async () => {
+  const automation = await import('@/lib/customer-operations/automation')
+  const step = vi.spyOn(automation, 'processCustomerOperationJobs')
+  try {
+    step.mockResolvedValueOnce({ processed: 3, failed: 2, results: [] } as never)
+    const partial = await call()
+    expect(partial.status).toBe(207)
+    expect(await partial.json()).toMatchObject({ ok: false, code: 'customer_operation_partial_failure', partial_steps: ['customerOperations'], result: { customerOperations: { failed: 2 } } })
+    step.mockResolvedValueOnce({ processed: 3, failed: 0, results: [] } as never)
+    expect((await call()).status).toBe(200)
+  } finally { step.mockRestore() }
 })

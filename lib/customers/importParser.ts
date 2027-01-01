@@ -1,4 +1,5 @@
 import { inflateRawSync, inflateSync } from 'node:zlib'
+import { firstTextLine, readDelimitedTable, type DelimitedRecord } from '@/lib/import/delimitedText'
 
 export type ParsedCustomerImport = {
   rows: Array<Record<string, string>>
@@ -107,6 +108,8 @@ const HEADER_ALIASES: Record<string, string> = {
   start_date_source: 'start_date_source',
   avtalsform: 'contract_offer_name',
   avtalstyp: 'contract_type_override',
+  mixad_del: 'mixed_interval_resolution',
+  mixed_interval_resolution: 'mixed_interval_resolution',
   bindningstid: 'binding_months',
   uppsagningstid: 'notice_months',
   'uppsägningstid': 'notice_months',
@@ -157,37 +160,46 @@ function normalizeHeader(value: string): string {
   return HEADER_ALIASES[normalized] ?? HEADER_ALIASES[value.trim().toLowerCase()] ?? normalized
 }
 
-function splitDelimitedLine(line: string, delimiter: string): string[] {
-  const result: string[] = []
-  let current = ''
-  let inQuotes = false
+const KNOWN_FIELDS = new Set(Object.values(HEADER_ALIASES))
 
-  for (let index = 0; index < line.length; index += 1) {
-    const char = line[index]
-    const next = line[index + 1]
+// Fält som avgör vilken kund eller anläggning raden gäller. Två olika värden stoppar importen.
+const IDENTITY_FIELDS = new Set([
+  'email', 'personal_number', 'org_number', 'facility_id', 'meter_point_id', 'existing_customer_id',
+])
 
-    if (char === '"' && next === '"') {
-      current += '"'
-      index += 1
-      continue
-    }
-
-    if (char === '"') {
-      inQuotes = !inQuotes
-      continue
-    }
-
-    if (char === delimiter && !inQuotes) {
-      result.push(current.trim())
-      current = ''
-      continue
-    }
-
-    current += char
+/**
+ * Kopplar kolumner till fält. Flera kolumner för samma fält väljs aldrig tyst:
+ * ett ensamt värde används, olika värden ger varning och för identitetsfält stopp.
+ */
+function rowsFromRecords(header: DelimitedRecord, records: DelimitedRecord[]): { rows: Array<Record<string, string>>; warnings: string[] } {
+  const columns = header.cells.map((name) => ({ name: name.trim(), field: normalizeHeader(name) }))
+  const byField = new Map<string, number[]>()
+  columns.forEach(({ field }, index) => {
+    if (field) byField.set(field, [...(byField.get(field) ?? []), index])
+  })
+  const names = (field: string) => (byField.get(field) ?? []).map((index) => `"${columns[index].name}"`).join(' och ')
+  const warnings: string[] = []
+  for (const [field, indexes] of byField) {
+    if (indexes.length > 1) warnings.push(`Kolumnerna ${names(field)} betyder samma sak. Behåll bara en av dem.`)
   }
 
-  result.push(current.trim())
-  return result
+  const stops: string[] = []
+  const rows = records.map(({ line, cells }) => {
+    const row: Record<string, string> = {}
+    for (const [field, indexes] of byField) {
+      const values = [...new Set(indexes.map((index) => String(cells[index] ?? '').trim()).filter(Boolean))]
+      if (values.length > 1) {
+        if (IDENTITY_FIELDS.has(field)) stops.push(`Rad ${line} har olika värden i kolumnerna ${names(field)}. Rätta filen och ladda upp den igen.`)
+        else warnings.push(`Rad ${line} har olika värden i kolumnerna ${names(field)}. Fältet lämnas tomt.`)
+      }
+      row[field] = values.length === 1 ? values[0] : ''
+    }
+    if (cells.slice(columns.length).some((value) => String(value ?? '').trim())) {
+      warnings.push(`Rad ${line} har fler kolumner än rubrikraden. Kontrollera radens värden.`)
+    }
+    return row
+  })
+  return stops.length ? { rows: [], warnings: [...stops, ...warnings] } : { rows, warnings }
 }
 
 function detectDelimiter(headerLine: string): string {
@@ -207,30 +219,19 @@ export function parseDelimitedCustomerRows(raw: string): ParsedCustomerImport {
   }
 
   const cleaned = stripKnownUiBoilerplate(raw)
-  const lines = cleaned.text
-    .replace(/^\uFEFF/, '')
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-
-  if (lines.length < 2) {
+  const delimiter = detectDelimiter(firstTextLine(cleaned.text))
+  const table = readDelimitedTable(cleaned.text, delimiter)
+  if (table.unclosedQuoteLine !== null) {
+    return { rows: [], warnings: [`Citattecknet på rad ${table.unclosedQuoteLine} avslutas aldrig. Rätta filen och ladda upp den igen.`, ...cleaned.warnings], sourceKind: 'text' }
+  }
+  if (table.records.length < 2) {
     return { rows: [], warnings: [...cleaned.warnings, 'Underlaget behöver en rubrikrad och minst en kundrad.'], sourceKind: 'text' }
   }
 
-  const delimiter = detectDelimiter(lines[0])
-  const headers = splitDelimitedLine(lines[0], delimiter).map(normalizeHeader)
-  const warnings: string[] = [...cleaned.warnings]
-  const rows = lines.slice(1).map((line) => {
-    const cols = splitDelimitedLine(line, delimiter)
-    const row: Record<string, string> = {}
-
-    headers.forEach((header, index) => {
-      if (!header) return
-      row[header] = String(cols[index] ?? '').trim()
-    })
-
-    return row
-  })
+  const headers = table.records[0].cells.map(normalizeHeader)
+  const read = rowsFromRecords(table.records[0], table.records.slice(1))
+  const rows = read.rows
+  const warnings: string[] = rows.length ? [...cleaned.warnings, ...read.warnings] : [...read.warnings, ...cleaned.warnings]
 
   if (!headers.includes('email') && !headers.includes('personal_number') && !headers.includes('org_number')) {
     warnings.push('Underlaget saknar tydlig unik kundnyckel. Dubblettkontrollen blir svagare.')
@@ -318,10 +319,10 @@ function cellColumn(ref: string): number {
   return Math.max(0, value - 1)
 }
 
-function parseSheetXml(xml: string, sharedStrings: string[]): string[][] {
-  return Array.from(xml.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)).map((rowMatch) => {
+function parseSheetXml(xml: string, sharedStrings: string[]): DelimitedRecord[] {
+  return Array.from(xml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)).map((rowMatch, rowIndex) => {
     const row: string[] = []
-    for (const cellMatch of rowMatch[1].matchAll(/<c([^>]*)>([\s\S]*?)<\/c>/g)) {
+    for (const cellMatch of (rowMatch[2] ?? '').matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
       const attrs = cellMatch[1] ?? ''
       const body = cellMatch[2] ?? ''
       const ref = attrs.match(/r="([A-Z]+\d+)"/)?.[1] ?? ''
@@ -331,15 +332,33 @@ function parseSheetXml(xml: string, sharedStrings: string[]): string[][] {
       const value = type === 's' ? sharedStrings[Number(rawValue)] ?? '' : decodeXmlEntities(rawValue)
       row[column] = value.trim()
     }
-    return row
-  }).filter((row) => row.some(Boolean))
+    const line = Number(rowMatch[1].match(/\br="(\d+)"/)?.[1] ?? rowIndex + 1)
+    return { line, cells: Array.from(row, (value) => value ?? '') }
+  }).filter((record) => record.cells.some(Boolean))
+}
+
+/** Bladen i den ordning Excel visar dem. Ordningen i zip-filen betyder ingenting. */
+function visibleSheets(entries: ZipEntry[]): Array<{ name: string; entry: ZipEntry }> {
+  const textOf = (name: string) => entries.find((entry) => entry.name === name)?.data.toString('utf8') ?? ''
+  const targets = new Map(Array.from(textOf('xl/_rels/workbook.xml.rels').matchAll(/<Relationship\b[^>]*>/g)).map((match) => {
+    const target = match[0].match(/\bTarget="([^"]+)"/)?.[1] ?? ''
+    return [match[0].match(/\bId="([^"]+)"/)?.[1] ?? '', target.startsWith('/') ? target.slice(1) : `xl/${target}`]
+  }))
+  return Array.from(textOf('xl/workbook.xml').matchAll(/<sheet\b[^>]*>/g)).flatMap((match) => {
+    if (/\bstate="(?:hidden|veryHidden)"/.test(match[0])) return []
+    const path = targets.get(match[0].match(/\br:id="([^"]+)"/)?.[1] ?? '')
+    const entry = entries.find((candidate) => candidate.name === path)
+    return entry ? [{ name: decodeXmlEntities(match[0].match(/\bname="([^"]*)"/)?.[1] ?? ''), entry }] : []
+  })
 }
 
 export function parseXlsxCustomerRows(buffer: Buffer): ParsedCustomerImport {
   const entries = readZipEntries(buffer)
   const sharedStringsXml = entries.find((entry) => entry.name === 'xl/sharedStrings.xml')?.data.toString('utf8') ?? ''
   const sharedStrings = sharedStringsXml ? parseSharedStrings(sharedStringsXml) : []
-  const firstSheet = entries.find((entry) => /^xl\/worksheets\/sheet\d+\.xml$/.test(entry.name))
+  const sheets = visibleSheets(entries)
+  const worksheets = entries.filter((entry) => /^xl\/worksheets\/sheet\d+\.xml$/.test(entry.name))
+  const firstSheet = sheets[0]?.entry ?? (worksheets.length === 1 ? worksheets[0] : undefined)
 
   if (!firstSheet) {
     return { rows: [], warnings: ['Kunde inte hitta första bladet i Excel-filen.'], sourceKind: 'excel' }
@@ -350,17 +369,11 @@ export function parseXlsxCustomerRows(buffer: Buffer): ParsedCustomerImport {
     return { rows: [], warnings: ['Excel-filen behöver en rubrikrad och minst en kundrad.'], sourceKind: 'excel' }
   }
 
-  const headers = table[0].map(normalizeHeader)
-  const rows = table.slice(1).map((cols) => {
-    const row: Record<string, string> = {}
-    headers.forEach((header, index) => {
-      if (!header) return
-      row[header] = String(cols[index] ?? '').trim()
-    })
-    return row
-  })
-
-  return { rows, warnings: [], sourceKind: 'excel' }
+  const read = rowsFromRecords(table[0], table.slice(1))
+  if (sheets.length > 1) {
+    read.warnings.push(`Bladet "${sheets[0].name}" lästes. Dessa blad lästes inte: ${sheets.slice(1).map((sheet) => `"${sheet.name}"`).join(', ')}.`)
+  }
+  return { ...read, sourceKind: 'excel' }
 }
 
 function decodePdfString(value: string): string {
@@ -489,11 +502,17 @@ function bestEffortPdfText(buffer: Buffer): string {
     return encoded || text.trim() ? '\n' : stream
   })
 
-  const literalText = Array.from<RegExpMatchArray>(fallbackSource.matchAll(/\((?:\\.|[^\\()]){2,}\)/g))
+  // Filens uppbyggnad och metadata är inte kunddata. En sida med läst text behöver ingen reserv.
+  const outsideObjects = streamTexts.length ? '' : fallbackSource
+    .replace(/\d+\s+\d+\s+obj\b[\s\S]*?(?:endobj|$)/g, '\n')
+    .replace(/\b(?:xref|trailer)\b[\s\S]*?(?=%%EOF|$)/g, '\n')
+    .replace(/^%.*$/gm, '')
+
+  const literalText = Array.from<RegExpMatchArray>(outsideObjects.matchAll(/\((?:\\.|[^\\()]){2,}\)/g))
     .map((match) => decodePdfString(match[0].slice(1, -1)))
     .join('\n')
 
-  const fallback = fallbackSource.replace(/[^\x09\x0A\x0D\x20-\x7EÅÄÖåäö]/g, ' ')
+  const fallback = outsideObjects.replace(/[^\x09\x0A\x0D\x20-\x7EÅÄÖåäö]/g, ' ')
   return normalizePdfExtractedText([streamTexts.join('\n'), literalText, fallback].filter(Boolean).join('\n'))
 }
 
@@ -549,11 +568,19 @@ function splitPdfLines(text: string): string[] {
 
 function parsePdfPipeOrWhitespaceTable(text: string): ParsedCustomerImport | null {
   const lines = splitPdfLines(text)
-  const tableLines = lines.filter((line) => /[;\t|,]/.test(line))
-  if (tableLines.length >= 2) {
-    const tableText = tableLines.join('\n')
-    const parsed = parseDelimitedCustomerRows(tableText.replace(/\s+\|\s+/g, '|'))
-    if (parsed.rows.length > 0) return parsed
+  for (const delimiter of [';', '\t', '|', ',']) {
+    const isHeader = (line: string) => line.split(delimiter).filter((cell) => KNOWN_FIELDS.has(normalizeHeader(cell))).length >= 2
+    const start = lines.findIndex(isHeader)
+    if (start < 0) continue
+    const width = lines[start].split(delimiter).length
+    const candidates = lines.slice(start + 1).filter((line) => line.includes(delimiter) && !isHeader(line))
+    const fits = (line: string) => readDelimitedTable(line, delimiter).records[0]?.cells.length === width
+    const body = candidates.filter(fits)
+    if (!body.length) continue
+    const parsed = parseDelimitedCustomerRows([lines[start], ...body].join('\n'))
+    const skipped = candidates.length - body.length
+    if (skipped) parsed.warnings.push(`${skipped} textrader i PDF-filen passade inte tabellen och lästes inte.`)
+    return parsed
   }
 
   const headerIndex = lines.findIndex((line) =>
@@ -583,11 +610,18 @@ function parsePdfPipeOrWhitespaceTable(text: string): ParsedCustomerImport | nul
 
 function extractLabeledValue(text: string, labels: string[]): string {
   for (const label of labels) {
-    const pattern = new RegExp(`${label}\\s*[:\\-]\\s*([^\\n\\r]+)`, 'i')
+    const pattern = new RegExp(`(?<![\\p{L}\\p{N}-])(?<!Faktura )${label}\\s*[:\\-]\\s*([^\\n\\r]+)`, 'iu')
     const match = text.match(pattern)
     if (match?.[1]?.trim()) return match[1].trim().replace(/\s{2,}.*/, '').trim()
   }
   return ''
+}
+
+function describesSeveralCustomers(text: string): boolean {
+  return ['E-post|Email|Mail', 'Personnummer|Personnr|Orgnummer|Organisationsnummer'].some((labels) => {
+    const found = Array.from(text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}-])(?<!Faktura )(?:${labels})\\s*[:\\-]\\s*(\\S+)`, 'giu')))
+    return new Set(found.map((match) => match[1].toLowerCase())).size > 1
+  })
 }
 
 function normalizeAuthorizationStatus(value: string): string {
@@ -645,28 +679,19 @@ export function parsePdfCustomerRows(buffer: Buffer): ParsedCustomerImport {
     }
   }
 
-  const delimited = parseDelimitedCustomerRows(text)
-  if (delimited.rows.length > 0) {
+  if (table?.warnings.length) {
     return {
-      ...delimited,
-      rows: delimited.rows.map((row) => ({
-        ...row,
-        parser_source: 'pdf',
-        parser_version: CUSTOMER_IMPORT_PARSER_VERSION,
-      })),
-      sourceKind: 'pdf',
-      rawText: text,
-      parserVersion: CUSTOMER_IMPORT_PARSER_VERSION,
-      ocrStatus: 'text_extracted',
-      warnings: [
-        'PDF-underlag tolkas som maskinläsbar text. Kontrollera raderna innan import.',
-        ...delimited.warnings,
-      ],
-      documentAiPayload: {
-        parserVersion: CUSTOMER_IMPORT_PARSER_VERSION,
-        extractionMode: 'pdf_delimited_text',
-        rowCount: delimited.rows.length,
-      },
+      ...table, sourceKind: 'pdf', rawText: text, parserVersion: CUSTOMER_IMPORT_PARSER_VERSION, ocrStatus: 'needs_ocr',
+      documentAiPayload: { parserVersion: CUSTOMER_IMPORT_PARSER_VERSION, extractionMode: 'pdf_table_conflict' },
+    }
+  }
+
+  if (describesSeveralCustomers(text)) {
+    return {
+      rows: [],
+      warnings: ['PDF-filen verkar gälla flera kunder. Dela upp den i en fil per kund eller använd en tabell.'],
+      sourceKind: 'pdf', rawText: text, parserVersion: CUSTOMER_IMPORT_PARSER_VERSION, ocrStatus: 'needs_ocr',
+      documentAiPayload: { parserVersion: CUSTOMER_IMPORT_PARSER_VERSION, extractionMode: 'pdf_several_customers' },
     }
   }
 

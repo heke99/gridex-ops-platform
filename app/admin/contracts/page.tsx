@@ -1,3 +1,5 @@
+import { formatSwedishTime } from "@/lib/time/swedishTime"
+import { readContractRegisterPage } from "@/lib/customer-contracts/register";
 import Link from "next/link";
 import AdminHeader from "@/components/admin/AdminHeader";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -235,31 +237,6 @@ async function TenantCustomerContracts({
     isPlatformAdmin ||
     permissions.some((permission) => permission === "tenants.invite" || permission === "users.write");
   const supabase = await createSupabaseServerClient();
-  // OPS-1711-07: find customers by name/number inside this company before paging the register.
-  let matchingCustomerIds: string[] = [];
-  if (register.q) {
-    const pattern = `*${register.q}*`;
-    const { data, error } = await supabase
-      .from("customers")
-      .select("id")
-      .eq("company_id", companyId)
-      .or(`full_name.ilike.${pattern},company_name.ilike.${pattern},customer_number.ilike.${pattern},email.ilike.${pattern}`)
-      .limit(200);
-    if (error) throw error;
-    matchingCustomerIds = ((data ?? []) as Array<{ id: string }>).map((row) => row.id);
-  }
-  let contractQuery = supabase
-    .from("customer_contracts")
-    .select("*", { count: "exact" })
-    .eq("company_id", companyId);
-  if (register.status) contractQuery = contractQuery.eq("status", register.status);
-  if (register.q) {
-    contractQuery = contractQuery.or([
-      `contract_name.ilike.*${register.q}*`,
-      ...(matchingCustomerIds.length > 0 ? [`customer_id.in.(${matchingCustomerIds.join(",")})`] : []),
-    ].join(","));
-  }
-  const offset = (register.page - 1) * TENANT_CONTRACT_PAGE_SIZE;
   // OPS-1711-08: offer only the channel transitions this user may perform for this company.
   const hasContractChannelRole = isPlatformAdmin || hasDelegatableContractRole(roles);
   const [catalog, legalProfile, legalOverrides, readiness, contractResult, canPauseChannel, canActivateInternal, canActivateWebsite] =
@@ -268,18 +245,17 @@ async function TenantCustomerContracts({
       getTenantLegalProfile(companyId),
       listTenantLegalOverrides(companyId),
       listPublicationReadiness(companyId),
-      contractQuery
-        .order("created_at", { ascending: false })
-        .order("id", { ascending: false })
-        .range(offset, offset + TENANT_CONTRACT_PAGE_SIZE - 1),
+      readContractRegisterPage<CustomerContractRow>(supabase, {
+        companyId, search: register.q, status: register.status, page: register.page, pageSize: TENANT_CONTRACT_PAGE_SIZE,
+      }),
       // updateTenantContractChannelAction requires a pricing/contract manager role and the exact channel permission.
       hasContractChannelRole ? canPresentAdminAction(["contracts.pause"]) : false,
       hasContractChannelRole ? canPresentOperationalAction({ allOf: ["contracts.publish.internal", "pricing.publish"] }, companyId) : false,
       hasContractChannelRole ? canPresentOperationalAction({ allOf: ["contracts.publish.website", "pricing.publish"] }, companyId) : false,
     ]);
-  if (contractResult.error) throw contractResult.error;
-  const contracts = (contractResult.data ?? []) as CustomerContractRow[];
-  const contractTotal = typeof contractResult.count === "number" ? contractResult.count : null;
+  const contracts = contractResult.rows;
+  const contractTotal = contractResult.total;
+  const offset = (register.page - 1) * TENANT_CONTRACT_PAGE_SIZE;
   const allowedChannelStatuses = (channel: string): Set<TenantChannelStatus> => new Set<TenantChannelStatus>([
     ...((channel === "website" ? canActivateWebsite : canActivateInternal) ? (["active"] as const) : []),
     ...(canPauseChannel ? (["paused", "ended"] as const) : []),
@@ -477,11 +453,9 @@ async function TenantCustomerContracts({
               <p>
                 <strong>Senast synkroniserad:</strong>{" "}
                 {legalProfile?.last_synced_at
-                  ? new Date(legalProfile.last_synced_at).toLocaleString(
-                      "sv-SE",
-                    )
+                  ? formatSwedishTime(legalProfile.last_synced_at)
                   : legalProfile?.updated_at
-                    ? new Date(legalProfile.updated_at).toLocaleString("sv-SE")
+                    ? formatSwedishTime(legalProfile.updated_at)
                     : "–"}
               </p>
               <p>
@@ -640,9 +614,7 @@ async function TenantCustomerContracts({
                         </td>
                         <td className="px-6 py-4">
                           {contract.signed_at
-                            ? new Date(contract.signed_at).toLocaleString(
-                                "sv-SE",
-                              )
+                            ? formatSwedishTime(contract.signed_at)
                             : "—"}
                         </td>
                         <td className="px-6 py-4 text-right">
@@ -1278,13 +1250,13 @@ export default async function AdminContractsPage({
           </section>
         ) : null}
         <details className="rounded-2xl border border-slate-200 bg-white p-4 xl:col-span-2">
-          <summary className="cursor-pointer text-sm font-semibold text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Om prisversion, juridik och snapshot</summary>
+          <summary className="cursor-pointer text-sm font-semibold text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Om prisversion, juridik och sparad avtalskopia</summary>
           <p className="mt-3 text-sm leading-6 text-slate-600">Kunden signerar en låst prisversion och ett juridiskt paket. Senare katalogändringar ändrar aldrig redan signerade kundvillkor. Saknas egna juridiska texter används Gridex standardpaket tills en egen version är publicerad.</p>
         </details>
 
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm xl:col-span-2">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">
-            Tenantval för platform admin
+            Välj bolag
           </p>
           <form
             method="get"

@@ -17,6 +17,6 @@ export async function confirmChangesAction(form:FormData):Promise<{receipt:strin
     const {confirmElectricityChanges}=await import('@/lib/actor-registry/confirmElectricityChanges')
     return {receipt:await confirmElectricityChanges(access.userId,id,reference)}
   } catch {
-    return {error:'Det gick inte att bekräfta att ändringarna sparades. Kontrollera filbeslutet och registret innan du jämför igen.'}
+    return {error:'Det gick inte att bekräfta att ändringarna sparades. Vänta ett par minuter och ladda om sidan. Där syns om det sparades.'}
   }
 }

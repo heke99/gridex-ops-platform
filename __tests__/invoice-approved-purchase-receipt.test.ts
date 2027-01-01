@@ -873,5 +873,6 @@ it.each([[30, 'business'], [0, 'business'], [30, 'private'], [20, 'private']] as
   expect(payload.paymentConditionDays).toBe(expected)
   expect(expected).toBeGreaterThanOrEqual(Math.max(days, 20))
   if (customerType === 'business') expect(expected).toBe(Math.max(days, 20))
-  expect(Date.parse(payload.dueDate) - Date.parse(payload.invoiceDate)).toBe(expected * 86_400_000)
+  // The due day is the same date in UTC and in Swedish time, whatever hour the invoice is sent.
+  expect(payload.dueDate).toBe(`${requiredInvoiceDueDate({ sendDate, paymentDays: days, consumer: customerType === 'private' })}T12:00:00.000Z`)
 })

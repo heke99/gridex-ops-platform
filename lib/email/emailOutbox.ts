@@ -1,3 +1,4 @@
+import { requireSignatureEvidence } from '@/lib/customer-contracts/signatureEvidence';
 import { tenantInsert, tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery';
 import { randomUUID } from "node:crypto";
 import { supabaseService } from "@/lib/supabase/service";
@@ -9,6 +10,8 @@ import {
 import { EmailProviderBeforeRequestError, getEmailProvider } from "./providers";
 import type { EmailAttachment } from "./providers/types";
 import { emitCommunicationSentDomainEvents } from "./emailDomainEvents";
+import { getBaseAppUrl } from "@/lib/auth/urls";
+import { getEffectiveSender } from "./companyEmailSettings";
 import { getTenantOperationDecision } from "@/lib/tenant/operationPolicy";
 import { CUSTOMER_PROCESSING_RESTRICTED, isCustomerProcessingRestricted } from "@/lib/gdpr/restriction";
 
@@ -147,11 +150,33 @@ async function releaseWithdrawalVerificationClaim(row: TenantEmailOutboxRow) {
 
 async function signatureEmailLog(row: TenantEmailOutboxRow) {
   if (!row.communication_log_id || !row.customer_id) return null;
-  const { data, error } = await tenantSelect(row.company_id, 'communication_logs', 'id,company_id,customer_id,contract_id,metadata')
+  const { data, error } = await tenantSelect(row.company_id, 'communication_logs', 'id,company_id,customer_id,contract_id,metadata,recipient_email,template_version,template_key,subject')
     .eq('id', row.communication_log_id).eq('company_id', row.company_id)
     .eq('customer_id', row.customer_id).eq('event_key', SIGNATURE_EMAIL_TYPE).maybeSingle();
   if (error) throw error;
-  return data as { id: string; company_id: string; customer_id: string; contract_id: string | null; metadata: Record<string, unknown> | null } | null;
+  return data as { id: string; company_id: string; customer_id: string; contract_id: string | null; metadata: Record<string, unknown> | null; recipient_email: string; template_version: string; template_key: string; subject: string } | null;
+}
+
+function usesCurrentSigningAddress(html: string | null) {
+  const links = String(html ?? '').match(/https?:\/\/[^/"'\s<>]+(?=\/sign\/contract\/)/g) ?? [];
+  if (!links.length) return true;
+  const current = new URL(getBaseAppUrl('signing')).origin;
+  return links.every(link => new URL(link).origin === current);
+}
+
+// PROD-179: avsändaren kan ha stängts av eller bytts sedan mejlet köades. Saknas en godkänd
+// avsändare kastas felet och mejlet väntar som vid andra tillfälliga fel.
+async function applyCurrentSender(row: TenantEmailOutboxRow) {
+  const sender = await getEffectiveSender(row.company_id, { legalOrCritical: true, requireSendReady: true });
+  const replyTo = sender.replyTo ?? null;
+  if (row.from_email === sender.from && (row.reply_to_email ?? null) === replyTo) return;
+  const { data, error } = await tenantUpdate(row.company_id, 'tenant_email_outbox', {
+    from_email: sender.from, reply_to_email: replyTo, updated_at: new Date().toISOString(),
+  }).eq('id', row.id).eq('status', 'processing').eq('lock_token', row.lock_token ?? '').select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) throw new CancelledSignatureEmail('Signeringsmejlet är inte längre låst för leverans.');
+  row.from_email = sender.from;
+  row.reply_to_email = replyTo;
 }
 
 async function requireCurrentSignatureEmail(row: TenantEmailOutboxRow) {
@@ -160,7 +185,7 @@ async function requireCurrentSignatureEmail(row: TenantEmailOutboxRow) {
     ? log.metadata.signature_request_id : null;
   let current = false;
   if (requestId && log?.contract_id) {
-    const { data: request, error } = await tenantSelect(row.company_id, 'customer_contract_signature_requests', 'id').eq('id', requestId).eq('company_id', row.company_id)
+    const { data: request, error } = await tenantSelect(row.company_id, 'customer_contract_signature_requests', 'id,metadata,token_hash').eq('id', requestId).eq('company_id', row.company_id)
       .eq('customer_id', row.customer_id!).eq('customer_contract_id', log.contract_id)
       .eq('recipient_email', row.to_email).is('revoked_at', null).is('used_at', null)
       .gt('expires_at', new Date().toISOString()).maybeSingle();
@@ -171,12 +196,31 @@ async function requireCurrentSignatureEmail(row: TenantEmailOutboxRow) {
         .eq('status', 'pending_signature').is('signed_at', null).maybeSingle();
       if (contract.error) throw contract.error;
       current = Boolean(contract.data);
+      // En länk till en gammal adress skickas aldrig, så den behöver ingen prövning. Den avbryts nedan med en uppgift.
+      if (current && usesCurrentSigningAddress(row.html_body)) {
+        await requireSignatureEvidence(row, log, request as { id: string; token_hash: string; metadata: unknown });
+      }
     }
   }
-  if (current) return;
+  // PROD-179: en länk till en adress som inte längre används får inte skickas.
+  const outdatedAddress = current && !usesCurrentSigningAddress(row.html_body);
+  if (current && !outdatedAddress) return applyCurrentSender(row);
+  if (outdatedAddress) {
+    // Begäran gäller fortfarande, så någon måste skicka en ny länk. Kan uppgiften inte sparas väntar mejlet.
+    const { data: contract, error } = await tenantSelect(row.company_id, 'customer_contracts', 'contract_number,contract_name')
+      .eq('id', log!.contract_id!).eq('customer_id', row.customer_id!).maybeSingle();
+    if (error) throw error;
+    const name = contract as unknown as { contract_number?: string | null; contract_name?: string | null } | null;
+    const { createCustomerDataTask } = await import('@/lib/customers/dataTasks');
+    await createCustomerDataTask({
+      companyId: row.company_id, customerId: row.customer_id!, taskType: 'contact_customer', priority: 'high',
+      matchDescription: true, requirePersisted: true,
+      description: `Signeringsmejlet för avtal ${name?.contract_number ?? name?.contract_name ?? 'utan nummer'} skickades inte. Länken går till en adress som inte längre används. Skicka en ny signeringslänk till kunden.`,
+    });
+  }
   const now = new Date().toISOString();
   const cancelled = await tenantUpdate(row.company_id, 'tenant_email_outbox', {
-    status: 'cancelled', failure_reason: 'signature_request_no_longer_current',
+    status: 'cancelled', failure_reason: outdatedAddress ? 'signature_link_address_outdated' : 'signature_request_no_longer_current',
     last_error: null, next_attempt_at: null, locked_at: null, locked_by: null, lock_token: null, updated_at: now,
   }).eq('id', row.id).eq('company_id', row.company_id).eq('status', 'processing')
     .eq('lock_token', row.lock_token ?? '').select('id').maybeSingle();
@@ -188,7 +232,9 @@ async function requireCurrentSignatureEmail(row: TenantEmailOutboxRow) {
     if (update.error) throw update.error;
   }
   // A lost cancellation CAS also cannot authorize a provider call.
-  throw new CancelledSignatureEmail('Signeringslänken har ersatts, använts eller löpt ut.');
+  throw new CancelledSignatureEmail(outdatedAddress
+    ? 'Signeringslänken går till en adress som inte längre används. Skicka en ny länk.'
+    : 'Signeringslänken har ersatts, använts eller löpt ut.');
 }
 
 function clean(value: string | null | undefined) {
@@ -363,11 +409,14 @@ async function moveStaleProcessingToUncertain(input: ProcessTenantEmailOutboxInp
   if (error && !["42P01", "42703", "PGRST205"].includes(error.code ?? "")) throw error
 }
 
+// OPS-087: brev och bilagor hämtas med låset i claimRow, inte redan i urvalet.
+const QUEUE_FIELDS = "id,company_id,customer_id,customer_case_id,communication_log_id,email_type,to_email,branding_snapshot,status,failure_reason,last_error,attempts,max_attempts,next_attempt_at,delivery_uncertain_at,lock_token,created_at,updated_at";
+
 async function loadDueRows(input: ProcessTenantEmailOutboxInput, skipAlarmRetries = false) {
   const now = new Date().toISOString();
   let query = supabaseService
     .from("tenant_email_outbox")
-    .select("*")
+    .select(QUEUE_FIELDS)
     .eq("status", "queued")
     .is("dead_letter_at", null)
     .or(`next_attempt_at.is.null,next_attempt_at.lte.${now}`)
@@ -382,7 +431,7 @@ async function loadDueRows(input: ProcessTenantEmailOutboxInput, skipAlarmRetrie
 
   const { data, error } = await query;
   if (error) throw error;
-  return (data ?? []) as TenantEmailOutboxRow[];
+  return (data ?? []) as unknown as TenantEmailOutboxRow[];
 }
 
 // The tenant check can outlive an entire attempt. The row can already be
@@ -488,12 +537,30 @@ async function isCurrentDelivery(row: DeliveryAttempt) {
   return eligibility === 'current' || (eligibility === 'review' && row.failure_reason === REVIEWED);
 }
 
+async function postponeAfterFailedCheck(row: TenantEmailOutboxRow, reason: unknown) {
+  try {
+    await updateBeforeDelivery(row, {
+      next_attempt_at: new Date(Date.now() + 5 * 60_000).toISOString(),
+      last_error: safeError(reason).slice(0, 500), updated_at: new Date().toISOString(),
+    });
+  } catch {
+    // The row stays due; the original failure is what gets reported.
+  }
+}
+
 async function claimRow(
   row: TenantEmailOutboxRow,
   expectedStatus: 'queued' | 'failed' | 'blocked_tenant_state' = 'queued',
 ) {
   if (row.status !== expectedStatus) return null;
-  const decision = await getTenantOperationDecision(row.company_id, 'email.send');
+  let decision: Awaited<ReturnType<typeof getTenantOperationDecision>>;
+  try {
+    decision = await getTenantOperationDecision(row.company_id, 'email.send');
+  } catch (error) {
+    // OPS-089: utan godkänd kontroll skickas inget för bolaget. Raden väntar utan att ett försök räknas.
+    if (expectedStatus === 'queued' && row.email_type !== OPS_ALARM_EMAIL_TYPE) await postponeAfterFailedCheck(row, error);
+    throw error;
+  }
   if (!decision.allowed) {
     await markOutboxBlockedByTenantState(row, decision.reason_code, decision.company_status);
     return null;
@@ -819,6 +886,22 @@ export async function sendTenantEmailOutboxRow(row: TenantEmailOutboxRow) {
     if (!active.data) throw new AmbiguousEmailDelivery(REVIEW_MESSAGE);
   }
 
+  // The actual claimed copy must still be allowed after recipient and GDPR checks.
+  // Alarms, authentication and statutory withdrawal receipts retain their own paths.
+  const attachments = safeAttachments(row.attachments);
+  if (row.email_type !== OPS_ALARM_EMAIL_TYPE && row.email_type !== WITHDRAWAL_EMAIL_TYPE &&
+      !isSensitiveAuthEmailType(row.email_type)) {
+    const permission = await getTenantOperationDecision(row.company_id, 'email.send', {
+      channel: 'customer_email', id: row.id, lock: row.lock_token ?? null,
+      from: row.from_email!, to: row.to_email, replyTo: row.reply_to_email,
+      subject: row.subject, html: row.html_body, text: row.text_body, attachments,
+    });
+    if (!permission.allowed) {
+      await markOutboxBlockedByTenantState(row, permission.reason_code, permission.company_status);
+      throw new Error('blocked_tenant_state:' + permission.reason_code);
+    }
+  }
+
   // Resolving the provider happens before this kind of email can enter transport.
   const withdrawalProvider = row.email_type === WITHDRAWAL_EMAIL_TYPE ? getEmailProvider() : null;
   let result;
@@ -831,7 +914,7 @@ export async function sendTenantEmailOutboxRow(row: TenantEmailOutboxRow) {
     html: row.html_body,
     text: row.text_body ?? undefined,
     idempotencyKey: row.provider_idempotency_key ?? `tenant-email:${row.id}`,
-    attachments: safeAttachments(row.attachments),
+    attachments,
     });
     if (withdrawalProvider && (result.status !== 'sent' || typeof result.providerMessageId !== 'string' || !result.providerMessageId.trim())) {
       throw new Error('Leverantören gav inget giltigt mottagningskvitto.');
@@ -887,12 +970,17 @@ async function processDueRows(rows: TenantEmailOutboxRow[]) {
     errors: [] as Array<{ id: string; error: string }>,
   };
 
+  let firstFailure: unknown;
+  let failedChecks = 0;
   for (const row of rows) {
     let claimed: TenantEmailOutboxRow | null;
     try {
       claimed = await claimRow(row);
     } catch (error) {
-      if (row.email_type !== OPS_ALARM_EMAIL_TYPE) throw error;
+      if (row.email_type !== OPS_ALARM_EMAIL_TYPE) {
+        firstFailure ??= error;
+        failedChecks += 1;
+      }
       result.errors.push({ id: row.id, error: safeError(error) });
       result.skipped += 1;
       continue;
@@ -957,6 +1045,8 @@ async function processDueRows(rows: TenantEmailOutboxRow[]) {
     }
   }
 
+  // Ett fel för ett bolag stoppar inte de andra. Gick inget brev alls att pröva är tjänsten nere.
+  if (failedChecks > 0 && failedChecks === rows.length) throw firstFailure;
   return result;
 }
 
@@ -1134,7 +1224,7 @@ export async function sendTenantEmailNow(outboxId: string, options?: { initialAt
       return { ok: false, error: error.message };
     }
     const message = safeError(error);
-    await markOutboxFailed(claimed, message);
+    if (!message.startsWith('blocked_tenant_state:')) await markOutboxFailed(claimed, message);
     return { ok: false, error: message };
   }
 }

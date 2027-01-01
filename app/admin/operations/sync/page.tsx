@@ -160,12 +160,12 @@ export default async function OperationsSyncPage() {
  body="Systemet ska matcha inkommande data på kundnummer, person-/orgnummer, anläggnings-id, mätpunkts-id och Ediel-referens. Saknas någon av dessa visas kunden som blockerad eller kräver komplettering."
  />
  <SyncGuideCard
- title="SaaS-scope"
- body="Alla nya operationsobjekt ska ligga i samma company/tenant-scope. Superadmin får överblick, men ett elbolag ska bara se och hantera sina egna kunder, avtal, mätpunkter och Ediel-kedjor."
+ title="Varje bolag ser sitt"
+ body="Superadmin får överblick, men ett elbolag ska bara se och hantera sina egna kunder, avtal, mätpunkter och Ediel-kedjor."
  />
  <SyncGuideCard
  title="Nästa automation"
- body="När kund, avtal, fullmakt, anläggning och mätpunkt är klara ska leverantörsbyte kunna köas. När switchen är aktiv ska mätvärden och billing-underlag kopplas tillbaka till samma kundkort."
+ body="När kund, avtal, fullmakt, anläggning och mätpunkt är klara ska leverantörsbyte kunna köas. När bytet är klart ska mätvärden och faktureringsunderlag kopplas tillbaka till samma kundkort."
  />
  </section>
  </div>

@@ -13,6 +13,8 @@ import { runInvoiceDispatchPeriodReconciliation } from '@/lib/billing/invoiceDis
 const io = vi.hoisted(() => ({
   from: vi.fn(), rpc: vi.fn(), task: vi.fn(), check: vi.fn(), readPoa: vi.fn(),
 }))
+vi.mock('@/lib/metering/requestSettings', () => ({ automaticMeteringRequestsEnabled: async () => true, meteringRequestEnvironment: async () => 'test' }))
+vi.mock('@/lib/ediel/utilts/e73LocationReview', async original => ({ ...await original<object>(), staffE73Document: async () => 'document' }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc: io.rpc } }))
 vi.mock('@/lib/customers/dataTasks', () => ({ createCustomerDataTask: io.task }))
@@ -52,7 +54,7 @@ function query(table: string) {
   let after = ''
   const chain = {
     order: () => chain, limit: () => chain, range: () => chain, in: () => chain, select: () => chain,
-    lt: () => chain, or: () => chain, neq: () => chain,
+    lt: () => chain, lte: () => chain, or: () => chain, neq: () => chain,
     update: (data: RecordData) => { change = data; return chain },
     gt: (_key: string, value: string) => { after = value; return chain },
     eq: (key: string, value: unknown) => { filter[key] = value; return chain },

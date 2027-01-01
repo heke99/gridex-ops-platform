@@ -282,6 +282,23 @@ type UtiltsTransactionMatchSnapshot = {
   /** Leveransperioden för den matchade anläggningen hos tenanten (zonade tidpunkter, slut exklusivt), om matchningen anger den. */
   supplyFrom?: string | null
   supplyTo?: string | null
+  /** Bolagets registerkontroll av avsändare och period (e66SeriesBasis). */
+  basisIssue?: string | null
+}
+
+const E66_BASIS_ISSUES: Record<string, { code: string; title: string; description: string; utiltsErrCode: string } | undefined> = {
+  sender_not_grid_owner: {
+    code: 'UTILTS_E66_SENDER_NOT_GRID_OWNER', utiltsErrCode: 'E55', title: 'Fel nätägare',
+    description: 'Avsändaren i NAD+MS är inte nätägaren för anläggningen.',
+  },
+  outside_supply: {
+    code: 'UTILTS_E66_OUTSIDE_SUPPLY', utiltsErrCode: 'E50', title: 'Utanför leveransen',
+    description: 'Leveransperioden ligger helt eller delvis utanför bolagets leverans till anläggningen.',
+  },
+  longer_than_day: {
+    code: 'UTILTS_E66_PERIOD_LONGER_THAN_DAY', utiltsErrCode: 'E50', title: 'Mer än ett dygn i serien',
+    description: 'En serie med timmar eller kvartar för en dygnsavräknad anläggning ska omfatta ett dygn.',
+  },
 }
 
 /**
@@ -341,6 +358,7 @@ function transactionMatchesFromMessage(message?: EdielMessageRow | null): Utilts
       matchStatus: normalizedOptionalId(row.matchStatus),
       supplyFrom: normalizedOptionalId(row.supplyFrom),
       supplyTo: normalizedOptionalId(row.supplyTo),
+      basisIssue: normalizedOptionalId(row.basisIssue),
     }]
   })
 }
@@ -440,6 +458,11 @@ function addObjectProcessabilityIssues(params: {
           lineItemReference: transactionReference,
         }))
       }
+      const refused = code === 'E66' && isResolved ? E66_BASIS_ISSUES[transactionMatch?.basisIssue ?? ''] : undefined
+      if (refused) params.issues.push(buildIssue({
+        severity: 'error', kind: 'functional', ...refused,
+        referenceQualifier: 'TN', referenceNumber: transactionReference, lineItemReference: transactionReference,
+      }))
     }
 
     if (['S03', 'E31'].includes(code) && groupHasExternalGridAreaId(group)) {

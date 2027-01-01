@@ -12,7 +12,7 @@ import {
 import { portalIdentifiersFromRequest, resolvePortalCustomer, type CustomerPortalIdentifiers, type PortalCustomerBinding, type PortalResolveMode } from '@/lib/customer-portal/customerResolver'
 import { portalIdentityEnforcement, reportPortalIdentityWouldReject } from '@/lib/customer-portal/identityEnforcement'
 import { WEBSITE_INTEGRATION_CONTRACT_VERSION } from '@/lib/integrations/websiteIntegrationContract'
-import { canonicalApiError, normalizeApiBlockers } from '@/lib/api/apiError'
+import { canonicalApiError, normalizeApiBlockers, retryAfterSecondsForBody } from '@/lib/api/apiError'
 import { ApiInputError } from '@/lib/api/strictRequest'
 import { assertPublicResponsePayload } from '@/lib/api/publicPayloadSafety'
 import { validClientRequestId } from '@/lib/api/requestId'
@@ -132,9 +132,8 @@ export function customerPortalJson<T>(body: T, init: ResponseInit = {}) {
     headers.set('X-RateLimit-Remaining', String(rateLimit.remaining))
     if (rateLimit.resetAt) headers.set('X-RateLimit-Reset', rateLimit.resetAt)
   }
-  if (responseContext?.retryAfterSeconds) {
-    headers.set('Retry-After', String(responseContext.retryAfterSeconds))
-  }
+  const retryAfter = responseContext?.retryAfterSeconds || retryAfterSecondsForBody(envelope)
+  if (retryAfter) headers.set('Retry-After', String(retryAfter))
   return NextResponse.json(versionedEnvelope, { ...init, headers })
 }
 

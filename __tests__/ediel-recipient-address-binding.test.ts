@@ -39,6 +39,12 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       select() { return query },
       eq(key: string, value: unknown) { filters.push(row => row[key] === value); return query },
       in(key: string, values: unknown[]) { filters.push(row => values.includes(row[key])); return query },
+      not(key: string, operator: string, value: unknown) {
+        // Som databasen: en tom uppgift uppfyller aldrig "inte i listan".
+        const list = operator === 'in' && typeof value === 'string' ? /^\(([a-z_,]+)\)$/.exec(value)?.[1].split(',') : null
+        if (!list) throw Error(`unexpected_not:${key}.${operator}`)
+        filters.push(row => row[key] != null && !list.includes(String(row[key]))); return query
+      },
       or(expression: string) {
         const owned = expression.match(/^company_id\.eq\.([^,]+),company_id\.is\.null$/)
         if (owned) { filters.push(row => (row.company_id ?? null) === null || row.company_id === owned[1]); return query }

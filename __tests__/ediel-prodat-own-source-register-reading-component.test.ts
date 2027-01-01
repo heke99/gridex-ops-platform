@@ -89,7 +89,7 @@ function policy(row:EdielMessageRow,context?:ProdatOwnSourceReadingContext|null,
   associationAssignedCode:canonical.version,applicationReference:canonical.applicationReference,mode:'parse' as const}
  const selected=resolveCanonicalEdielPolicy(input)
  const registerObjects=sourceProdatOwnRegisterReadingDeclarations({message:row,actorUserId,context,policy:selected})
- return resolveCanonicalEdielPolicy({...input,prodatDependentFacts:registerObjects?{registerObjects}:null})
+ return resolveCanonicalEdielPolicy({...input,prodatDependentFacts:registerObjects?{market:'electricity',registerObjects}:null})
 }
 
 async function loaded(options:FixtureOptions={}){
@@ -122,7 +122,7 @@ for(const variant of ['L','LK'] as const)for(const constant of states)for(const 
  })
 }
 
-for(const variant of ['L','LK'] as const)for(const declaration of ['missing','duplicate','malformed','misplaced','header','other-object'] as const){
+for(const variant of ['L','LK'] as const)for(const declaration of ['duplicate','malformed','misplaced','header'] as const){
  it(`${variant}: ${declaration}259 cannot fill the own unknown declaration`,async()=>{
   const f=fixture({variant,declaration});install(f.row,f.variant)
   // SG14 placed after SG16 is invalid full UNSM grammar. That early refusal
@@ -133,10 +133,21 @@ for(const variant of ['L','LK'] as const)for(const declaration of ['missing','du
   else expect(context).not.toBeNull()
   const selected=policy(f.row,context)
   if(context)expect(selected.prodatDependentFacts?.registerObjects?.find(o=>o.meteringPointId===point)).toEqual({meteringPointId:point,identityAgency:'9',meterReadingsSentInUtilts:null})
-  if(declaration==='other-object')expect(selected.prodatDependentFacts?.registerObjects?.find(o=>o.meteringPointId===otherPoint)?.meterReadingsSentInUtilts).toBe(true)
   const conditions=selected.prodatDependentConditions.filter(c=>fields.includes(c.fieldNumber as typeof fields[number]))
   expect(conditions).toHaveLength(3)
   expect(conditions.every(c=>c.status==='undetermined')).toBe(true)
+ })
+}
+
+// P26.A §2.6 s.66 (fält 259): "Därmed vet mottagaren att endast om räkneverkskod anges i PRODAT så kommer mätarställningar skickas
+// i UTILTS." SIM-09, EL-27: utan egen 259 är 214, 218 och 259 alltså inte obligatoriska. Det gäller också om 214 eller 218 finns.
+for(const variant of ['L','LK'] as const)for(const declaration of ['missing','other-object'] as const)for(const constant of ['valid','missing'] as const)for(const digits of ['valid','missing'] as const){
+ it(`${variant}: no own259 (${declaration}) declares that no readings follow, with214 ${constant} and218 ${digits}`,async()=>{
+  const {row,context}=await loaded({variant,declaration,constant,digits}),selected=policy(row,context),canonical=parseCanonicalMessageRow(row)
+  expect(selected.prodatDependentFacts?.registerObjects?.find(o=>o.meteringPointId===point)).toEqual({meteringPointId:point,identityAgency:'9',meterReadingsSentInUtilts:false})
+  if(declaration==='other-object')expect(selected.prodatDependentFacts?.registerObjects?.find(o=>o.meteringPointId===otherPoint)?.meterReadingsSentInUtilts).toBe(true)
+  const issues=validateCanonicalPolicyFields({policy:selected,rawPayload:row.raw_payload,rawSegments:canonical.rawSegments,una:canonical.una,scope:'dependent_only'})
+  expect(issues.filter(i=>['CCI++Z02/CAV','CCI++Z05/CAV','CCI++Z16/CAV'].includes(i.fieldPath??'')&&(i.prodatDiagnostic?.kind!=='field'||i.prodatDiagnostic.occurrence.objectId===point))).toEqual([])
  })
 }
 
@@ -149,7 +160,7 @@ for(const variant of ['L','LK'] as const){
  })
  for(const poison of [true,false] as const)it(`${variant}: caller root/report/byCell ${poison} cannot fill omitted own259`,async()=>{
   const {row,context}=await loaded({variant,declaration:'missing',poison})
-  expect(policy(row,context).prodatDependentFacts?.registerObjects).toEqual([{meteringPointId:point,identityAgency:'9',meterReadingsSentInUtilts:null}])
+  expect(policy(row,context).prodatDependentFacts?.registerObjects).toEqual([{meteringPointId:point,identityAgency:'9',meterReadingsSentInUtilts:false}])
  })
  it(`${variant}: physical own TRUE overrides caller FALSE`,async()=>{
   const {row,context}=await loaded({variant,poison:false})
@@ -333,17 +344,17 @@ for(const variant of ['L','LK'] as const){
   expect(io.calls).toContainEqual({kind:'table',name:'inbound_ediel_parse_results',args:{id:id(5),company_id:f.row.company_id}})
   expect(io.permissionChecks).toBe(4)
  })
- it(`${variant}: ediel.read with an absent physical259 leaves all three conditions UNKNOWN`,async()=>{
+ it(`${variant}: ediel.read with an absent physical259 declares that no readings follow`,async()=>{
   const f=fixture({variant,declaration:'missing'});install(f.row,variant);io.permissions=new Set(['ediel.read'])
   const context=await loadProdatOwnSourceReadingContext(f.row,actor)
   expect(context).not.toBeNull();expectReadPermissions(f.row,2)
   const selected=policy(f.row,context!)
-  expect(selected.prodatDependentFacts?.registerObjects).toEqual([{meteringPointId:point,identityAgency:'9',meterReadingsSentInUtilts:null}])
+  expect(selected.prodatDependentFacts?.registerObjects).toEqual([{meteringPointId:point,identityAgency:'9',meterReadingsSentInUtilts:false}])
   const conditions=selected.prodatDependentConditions.filter(c=>fields.includes(c.fieldNumber as typeof fields[number]))
-  expect(conditions).toHaveLength(3);expect(conditions.every(c=>c.status==='undetermined')).toBe(true)
+  expect(conditions).toHaveLength(3);expect(conditions.every(c=>c.status==='not_required')).toBe(true)
   const canonical=parseCanonicalMessageRow(f.row)
   const issues=validateCanonicalPolicyFields({policy:selected,rawPayload:f.row.raw_payload,rawSegments:canonical.rawSegments,una:canonical.una,scope:'dependent_only'})
-  expect(issues.filter(i=>i.code==='PRODAT_DEPENDENT_CONDITION_UNDETERMINED'&&['CCI++Z02/CAV','CCI++Z05/CAV','CCI++Z16/CAV'].includes(i.fieldPath??''))).toHaveLength(3)
+  expect(issues.filter(i=>i.code==='PRODAT_DEPENDENT_CONDITION_UNDETERMINED'&&['CCI++Z02/CAV','CCI++Z05/CAV','CCI++Z16/CAV'].includes(i.fieldPath??''))).toHaveLength(0)
   expect(ownFact(f.row,context!)).toBeNull()
  })
 }

@@ -14,6 +14,7 @@ export type AdminPageKey =
   | 'customer.powers_of_attorney'
   | 'customer.cases'
   | 'support.cases'
+  | 'cases.overview'
   | 'contracts.catalog'
   | 'pricing.engine'
   | 'companies.manage'
@@ -95,6 +96,8 @@ export const ADMIN_PAGE_ACCESS: Record<AdminPageKey, PermissionRequirement> = {
   'customer.powers_of_attorney': { anyOf: ['poa.read', 'customers.read', 'documents.read'] },
   'customer.cases': { anyOf: ['cases.read', 'customers.read'] },
   'support.cases': { allOf: ['cases.read'] },
+  // Sidan Ärenden visar bara de källor som läsaren redan får läsa på deras egna sidor.
+  'cases.overview': { anyOf: ['customers.read', 'switching.read', 'metering.read', 'billing_underlay.read', 'poa.read', 'cases.read'] },
   'contracts.catalog': { anyOf: ['contracts.read', 'contracts.write', 'pricing.write'] },
   'pricing.engine': { anyOf: ['pricing.write', 'pricing.publish'] },
   'companies.manage': { anyOf: ['tenants.write'] },

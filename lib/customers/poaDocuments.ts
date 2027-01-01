@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { normalizedStorageObjectName } from '@/lib/tenant/storageObjectScope'
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
@@ -6,6 +7,7 @@ import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { renderFullmaktPdf } from '@/lib/email/fullmaktPdf'
 import { poaMailEvidence, poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
 import { inspectPdfStructure } from '@/lib/documents/pdfStructure'
+import { RESTRICTED_CUSTOMER_LABEL } from '@/lib/customers/protectedCustomerMask'
 import { ensurePoaVerificationReference } from './poaEvidenceCompletion'
 
 type Row = Record<string, unknown>
@@ -131,7 +133,8 @@ function assertArchivePointer(path: string | null, archive: Row) {
 
 // No overwrite: a signed/uploaded original and its bytes survive later edits
 // to the customer, tenant profile or email templates. New consent gets a new POA.
-export async function savePoaPdfArchive(scope: PoaDocumentScope, pdf: Buffer, expectedEvidenceFingerprint: string) {
+// loadedPath: pdf is already the checked original at that path, so it is not read again.
+export async function savePoaPdfArchive(scope: PoaDocumentScope, pdf: Buffer, expectedEvidenceFingerprint: string, loadedPath?: string) {
   const poa = await readPoa(scope)
   if (evidenceFingerprint(poa) !== expectedEvidenceFingerprint) throw new Error('Fullmaktens underlag ändrades under PDF-genereringen. Läs om underlaget.')
   const previousPath = clean(poa.document_path)
@@ -143,7 +146,7 @@ export async function savePoaPdfArchive(scope: PoaDocumentScope, pdf: Buffer, ex
   const priorOwner = previousPath ? archiveOwner(previousPath, scope) : null
   const movedArchive = Boolean(priorOwner && priorOwner.customerId !== scope.customerId && previousArchive.path === previousPath && previousArchive.sha256 === priorOwner.sha256)
   const originalUpload = Boolean(previousPath && !isArchived && !movedArchive)
-  if (previousPath && !isArchived) pdf = await download(previousPath, scope, poa.source === 'partner_api', poa)
+  if (previousPath && !isArchived && previousPath !== loadedPath) pdf = await download(previousPath, scope, poa.source === 'partner_api', poa)
   const sha256 = createHash('sha256').update(pdf).digest('hex')
   if (isArchived && previousPath && previousSha256 &&
       (previousSha256 === sha256 || previousArchive.original_upload || previousArchive.evidence_sha256 === expectedEvidenceFingerprint)) {
@@ -221,6 +224,35 @@ export async function savePoaPdfArchive(scope: PoaDocumentScope, pdf: Buffer, ex
   return { path: archivePath, pdf: original }
 }
 
+/** Sant när en godkänd fullmakt saknar en PDF som stämmer med dagens underlag. */
+export function poaPdfNeedsArchive(poa: Row): boolean {
+  const path = clean(poa.document_path), archive = record(record(poa.metadata).document_archive)
+  if (!path || !/\.pdf$/i.test(path)) return true
+  return Boolean(clean(archive.sha256)) && archive.original_upload !== true && archive.evidence_sha256 !== evidenceFingerprint(poa)
+}
+
+/** En skyddad kunds rad kommer maskerad, även filens sökväg, och kan inte jämföras med avtrycket. Då räknas bara om en fil är sparad. */
+function maskedPoaNeedsArchive(poa: Row): boolean {
+  return JSON.stringify(poa).includes(RESTRICTED_CUSTOMER_LABEL) ? !clean(poa.document_path) : poaPdfNeedsArchive(poa)
+}
+
+/** Vilka fullmakter på sidan som saknar en aktuell PDF. Klienten är den inloggades, så bolagsgränsen gäller. */
+export async function poaIdsNeedingPdf(client: Pick<SupabaseClient, 'from'>, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set()
+  const result = await client.from('powers_of_attorney').select('id,reference,document_path,metadata,evidence_payload,fullmakt_snapshot,signed_scope_snapshot,scope_summary,scope,accepted_at,signed_at,signer_name,signer_identity_number,method').in('id', ids)
+  if (result.error) throw result.error
+  return new Set(((result.data ?? []) as Row[]).filter(maskedPoaNeedsArchive).map((row) => String(row.id)))
+}
+
+/** Läser bara den sparade filen. Skapar, kompletterar och skriver ingenting. */
+export async function readStoredPoaPdf(scope: PoaDocumentScope): Promise<Buffer | null> {
+  const poa = await readPoa(scope)
+  if (poaPdfNeedsArchive(poa)) return null
+  const path = clean(poa.document_path)!, sha256 = clean(record(record(poa.metadata).document_archive).sha256)
+  const ownArchive = path.startsWith(`companies/${scope.companyId}/customers/${scope.customerId}/powers-of-attorney/${scope.powerOfAttorneyId}/`)
+  return ownArchive && sha256 ? downloadVerifiedArchive(path, scope, sha256) : download(path, scope, poa.source === 'partner_api', poa)
+}
+
 export async function ensurePoaPdfArchive(scope: PoaDocumentScope) {
   const poa = await ensurePoaVerificationReference(scope)
   const previousPath = clean(poa.document_path)
@@ -228,7 +260,7 @@ export async function ensurePoaPdfArchive(scope: PoaDocumentScope) {
   if (previousPath && /\.pdf$/i.test(previousPath)) {
     const sha256 = clean(archive.sha256)
     const ownArchive = previousPath.startsWith(`companies/${scope.companyId}/customers/${scope.customerId}/powers-of-attorney/${scope.powerOfAttorneyId}/`)
-    if (!ownArchive || !sha256) return savePoaPdfArchive(scope, await download(previousPath, scope, poa.source === 'partner_api', poa), evidenceFingerprint(poa))
+    if (!ownArchive || !sha256) return savePoaPdfArchive(scope, await download(previousPath, scope, poa.source === 'partner_api', poa), evidenceFingerprint(poa), previousPath)
     if (archive.original_upload || archive.evidence_sha256 === evidenceFingerprint(poa)) {
       return { path: previousPath, pdf: await downloadVerifiedArchive(previousPath, scope, sha256) }
     }
@@ -271,13 +303,16 @@ export async function ensurePoaPdfArchive(scope: PoaDocumentScope) {
   for (const result of [customerResult, companyResult, siteResult]) if (result.error) throw result.error
   if (!customerResult.data || !companyResult.data || (siteId && !siteResult.data)) throw new Error('Fullmaktens kund-, tenant- eller anläggningskoppling kunde inte verifieras.')
   const customer = customerResult.data as Row, company = companyResult.data as Row, site = record(siteResult.data)
-  const frozen = record(record(poa.fullmakt_snapshot).customer)
+  const snapshot = record(poa.fullmakt_snapshot), frozen = record(snapshot.customer)
+  // Bolag och anläggning som de såg ut vid signeringen. Äldre fullmakter saknar dem och använder nuvarande uppgifter.
+  const frozenCompany = record(snapshot.representative), signedSite = snapshot.site ? record(snapshot.site) : site
   const pdf = renderFullmaktPdf({
     powerOfAttorneyId: scope.powerOfAttorneyId, reference: proof.reference,
     customerName: clean(frozen.name) ?? clean(customer.company_name) ?? clean(customer.full_name),
     customerIdentity: clean(frozen.identity) ?? clean(customer.org_number) ?? clean(customer.personal_number),
-    siteAddress: clean(site.street), sitePostalCode: clean(site.postal_code), siteCity: clean(site.city),
-    representativeName: clean(company.legal_name) ?? clean(company.name), representativeOrganizationNumber: clean(company.org_number),
+    siteAddress: clean(signedSite.street), sitePostalCode: clean(signedSite.postal_code), siteCity: clean(signedSite.city),
+    facilityId: clean(signedSite.facility_id), validFrom: clean(poa.valid_from), validTo: clean(poa.valid_to) ?? clean(poa.valid_until),
+    representativeName: clean(frozenCompany.name) ?? clean(company.legal_name) ?? clean(company.name), representativeOrganizationNumber: clean(frozenCompany.organization_number) ?? clean(company.org_number),
     legalTextTitle: proof.legalTextTitle, legalTextVersion: proof.legalTextVersion, legalTextVersionId: clean(poa.legal_text_version_id),
     legalText: proof.legalText, signedScopes: proof.signedScopes, verificationReference: proof.verificationReference,
     signerIpAddress: proof.signerIpAddress, bankidVerified: proof.bankidVerified, bankidReference: proof.bankidReference,

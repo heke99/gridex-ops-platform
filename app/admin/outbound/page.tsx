@@ -244,7 +244,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
              {request.external_reference ? <p className="break-all text-sm">Referens: {request.external_reference}</p> : null}
              <p className="text-sm text-slate-700">{nextStep}</p>
              <div className="flex flex-wrap gap-3">{detail ? <Link href={detail.href} className="text-sm font-semibold underline">{detail.text}</Link> : null}{canReadCustomers ? <Link href={`/admin/customers/${request.customer_id}`} className="text-sm font-semibold underline">Öppna kundkort</Link> : null}</div>
-             {canHandle && (['queued', 'prepared', 'sent'].includes(request.status) || manualOutboundDeliveryTarget(request)) ? <details className="rounded-xl border border-slate-200 p-3"><summary className="cursor-pointer text-sm font-semibold">Hantera utskick</summary><div className="mt-3 flex flex-wrap gap-3">{request.status === 'queued' ? quickAction('prepared', 'prepare', 'Förbered utskick') : null}{request.status !== 'failed' ? quickAction('failed', 'fail', 'Markera som misslyckat') : null}<ManualOutboundDeliveryForm request={request} action={updateOutboundRequestStatusAction} /></div></details> : null}
+             {canHandle && (['queued', 'prepared', 'sent'].includes(request.status) || manualOutboundDeliveryTarget(request)) ? <details className="rounded-xl border border-slate-200 p-3"><summary className="cursor-pointer text-sm font-semibold">Hantera utskick</summary><div className="mt-3 flex flex-wrap gap-3">{request.status === 'queued' ? quickAction('prepared', 'prepare', 'Markera som förberett') : null}{request.status !== 'failed' ? quickAction('failed', 'fail', 'Markera som misslyckat') : null}<ManualOutboundDeliveryForm request={request} action={updateOutboundRequestStatusAction} /></div></details> : null}
            </article>
          })}
        </div> : <p className="rounded-2xl border border-dashed border-slate-300 p-6 text-sm text-slate-600">Inga utskick matchar urvalet.</p>}
@@ -469,7 +469,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  >
  <option value="all">Alla begärantyper</option>
  <option value="supplier_switch">Leverantörsbyte</option>
- <option value="customer_masterdata">Kund- och anläggningskontroll / Z01</option>
+ <option value="customer_masterdata">Kontroll av kund och anläggning</option>
  <option value="meter_values">Mätvärden</option>
  <option value="billing_underlay">Faktureringsunderlag</option>
  </select>
@@ -641,7 +641,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  </div>
 
  <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm ">
- <div className="text-slate-700 ">Grid owner</div>
+ <div className="text-slate-700 ">Nätägare</div>
  <div className="mt-1 font-medium text-slate-900 ">
  {request.grid_owner_id ?? '—'}
  </div>

@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 vi.mock('server-only', () => ({}))
 const io = vi.hoisted(() => ({ guard: vi.fn(), runtime: vi.fn(), gate: vi.fn(), runs: vi.fn(), messages: vi.fn(), byIds: vi.fn(), links: vi.fn(), acks: vi.fn(), start: vi.fn(), draft: vi.fn(), poll: vi.fn(), attach: vi.fn(), cleanup: vi.fn(), raw: vi.fn(), send: vi.fn() }))
 vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: io.guard }))
-vi.mock('@/lib/ediel/testing/agtRuntime', () => ({ getEdielAgtSupplierRuntime: io.runtime }))
+vi.mock('@/lib/ediel/testing/agtBoundRuntime', () => ({ getBoundEdielAgtSupplierRuntime: io.runtime }))
 vi.mock('@/lib/ediel/testing/environmentGate', () => ({ evaluateEdielEnvironmentGate: io.gate }))
 vi.mock('@/lib/ediel/db', () => ({ listEdielTestRuns: io.runs, listEdielMessages: io.messages, listEdielMessagesByIds: io.byIds, listEdielTestRunMessages: io.links, listAckMessagesForSource: io.acks }))
 vi.mock('@/app/admin/ediel/agt/actions', () => ({ createAgtSupplierTestRunAction: io.start, createAgtSupplierOutboundCommandAction: io.draft, pollAgtMailboxForCaseAction: io.poll, attachAgtInboundAndCreateResponsesAction: io.attach, cleanupAgtCaseUnsentMessagesAction: io.cleanup, importAgtRawInboundForCaseAction: io.raw }))

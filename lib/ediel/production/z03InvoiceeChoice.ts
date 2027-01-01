@@ -8,7 +8,7 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 type ScopedSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
 
 export const Z03_INVOICEE_EVENT = 'z03_invoicee_selected'
-export const Z03_INVOICEE_HEADING = 'Fakturamottagare i Z03'
+export const Z03_INVOICEE_HEADING = 'Fakturamottagare i anmälan'
 /** Så länge ärendet kan få ett Z03 till. Även en omsändning eller ett återtagande läser valet och kan stoppas utan det. */
 export const Z03_INVOICEE_OPEN: readonly string[] = ['draft', 'prepared', 'queued', 'submitted', 'accepted', 'failed', 'cancellation_requested', 'manual_followup_required']
 

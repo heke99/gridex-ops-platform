@@ -4,6 +4,7 @@ import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
 
 const port = vi.hoisted(() => ({ db: null as unknown as { client: unknown }, send: vi.fn() }))
 
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({
   get supabaseService() { return port.db.client },
 }))
@@ -55,6 +56,7 @@ function seed(input: { poa?: Record<string, unknown>; request?: Record<string, u
     }],
     manual_email_outbox: input.outbox ?? [],
     power_of_attorney_events: [],
+    manual_communication_mailboxes: [{ id: 'mbx', company_id: null, environment: 'production', from_email: 'ops@gridex.example', reply_to_email: null, is_active: true, is_verified: true }],
     ediel_mailboxes: [],
   })
 }

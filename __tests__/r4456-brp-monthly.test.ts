@@ -7,7 +7,7 @@ vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: vi
 vi.mock('@/lib/production/compensationMonth', () => ({ prepareProductionMonth: async () => ({ receipts: [], blocked: 0 }) }))
 vi.mock('@/lib/automation/locks', () => ({ releaseAutomationLock: vi.fn() }))
 vi.mock('@/lib/billing/invoiceReadiness', () => ({ getBillingPeriodLock: async () => null }))
-vi.mock('@/lib/metering/monthlyAutopilot', () => ({ runMeteringMarketDataAutopilot: async () => ({ review: 0, stopped: 0, requested: 0 }) }))
+vi.mock('@/lib/metering/monthlyAutopilot', () => ({ runMeteringMarketDataAutopilot: async () => ({ review: 0, stopped: 0, requested: 0, decisions: [] }) }))
 vi.mock('@/lib/billing/underlayEngine', () => ({ generateBillingUnderlaysForMonth: async () => ({
   results: ['missing','failed','ok','ok'].map(underlayId => ({underlayId,status:'ready_for_pricing'})),
 }) }))

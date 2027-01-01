@@ -2,6 +2,8 @@ import { expect, it, vi } from 'vitest'
 import { createGridOwnerDataRequest } from '@/lib/cis/db-data'
 
 const { from, rpc } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }))
+vi.mock('@/lib/metering/requestSettings', () => ({ automaticMeteringRequestsEnabled: async () => true, meteringRequestEnvironment: async () => 'test' }))
+vi.mock('@/lib/ediel/utilts/e73LocationReview', async original => ({ ...await original<object>(), staffE73Document: async () => 'document' }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from, rpc } }))
 vi.mock('@/lib/tenant/governance', () => ({ requireCompanyOperationalForWrites: vi.fn() }))
 vi.mock('@/lib/cis/db-shared', async (original) => ({
@@ -29,6 +31,10 @@ it.each([
       return this
     },
     in() { return this },
+    order() { return this },
+    limit() { return this },
+    gt() { return this },
+    lt() { return this },
     data: table === 'metering_points' ? [{ id: 'meter', reading_frequency: 'quarter_hour' }] : [
       { ...point, id: 'old', starts_at: '2025-01-01', ends_at: end, contract_type: 'fixed' },
       { ...point, id: 'new', starts_at: start, ends_at: null, contract_type: 'variable_hourly' },
@@ -73,8 +79,13 @@ function sharedPoint(hasOwnContract: boolean, existing: Record<string, string> =
     eq() { return this },
     in() { return this },
     order() { return this },
+    gt() { return this },
+    lt() { return this },
+    limit() { return this },
     range() { return this },
-    data: table === 'metering_points' ? [meter] : hasOwnContract ? [foreign, own] : [foreign],
+    lte() { return this },
+    or() { return this },
+    data: table === 'customer_supply_periods' ? [] : table === 'metering_points' ? [meter] : table === 'metering_request_cases' ? [] : hasOwnContract ? [foreign, own] : [foreign],
   }))
   prepare.mockClear()
   rpc.mockImplementation(async (_, args) => ({

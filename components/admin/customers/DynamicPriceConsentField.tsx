@@ -4,7 +4,8 @@
 // tim- eller kvartspris bekräftar personalen att det signerade avtalet innehåller
 // kundens samtycke. Rutan visas bara för sådana avtal; servern validerar den.
 import { useEffect, useRef, useState } from "react";
-import { isDynamicPriceContract } from "@/lib/customer-legal/obligations";
+import { MIXED_INTERVAL_FIELD } from "@/lib/customer-contracts/mixedInterval";
+import { dynamicPriceContractType, isDynamicPriceContract } from "@/lib/customer-legal/obligations";
 
 export const STAFF_DYNAMIC_PRICE_CONSENT_LABEL =
   "Kunden har samtyckt till dynamiskt pris i det signerade avtalet";
@@ -33,7 +34,7 @@ export function DynamicPriceConsentField(props: {
       let type: string | null = contractType ?? null;
       for (const name of typeFieldNames ?? []) {
         const value = data.get(name);
-        if (typeof value === "string" && value) { type = value; break; }
+        if (typeof value === "string" && value) { type = dynamicPriceContractType(value, { interval_resolution: data.get(MIXED_INTERVAL_FIELD) }); break; }
       }
       if (!type && offerFieldName) {
         const offer = data.get(offerFieldName);

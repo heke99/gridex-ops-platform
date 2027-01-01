@@ -35,6 +35,7 @@ const state = vi.hoisted(() => ({
     repeatUnderlayPage: false,
     malformedUnderlayContinuation: false,
     draftError: null as { code: string; message: string } | null,
+    draftExists: false,
     calls: [] as Array<{
         name: string;
         args: DraftRpcArgs;
@@ -62,6 +63,7 @@ const fixtureSchema: Record<string, string[]> = {
         "customer_site_id",
         "energy_direction",
         "id",
+        "invoice_readiness_issues",
         "metering_point_id",
         "missing_values_count",
         "portfolio_id",
@@ -324,7 +326,7 @@ vi.mock('@/lib/supabase/service', () => ({
                 args: structuredClone(args)
             });
             return {
-                data: state.draftError ? null : {},
+                data: state.draftError ? null : state.draftExists ? { existing: true } : {},
                 error: state.draftError
             };
         }
@@ -1031,6 +1033,38 @@ describe('single invoice preparation freezes the company billing terms and profi
         expect(result.errors[0].error).toContain('Faktureringsinställningar');
         expect(state.freezes).toHaveLength(1);
         expect(state.calls).toEqual([]);
+    });
+    it('sends the missing event for a draft that already exists, with the same key (PROD-140)', async () => {
+        const { emitDomainEvent } = await import('@/lib/events/domainEvents');
+        const created = () => vi.mocked(emitDomainEvent).mock.calls.map(([event]) => event).filter(event => event.eventType === 'invoice.created');
+        vi.mocked(emitDomainEvent).mockClear();
+        vi.mocked(emitDomainEvent).mockRejectedValueOnce(new Error('store down'));
+        await expect(run()).resolves.toMatchObject({ created: 1 });
+        state.draftExists = true;
+        try {
+            await expect(run()).resolves.toMatchObject({ created: 0, failed: 0 });
+        } finally { state.draftExists = false; }
+        expect(created()).toHaveLength(2);
+        expect(created()[1].idempotencyKey).toBe(created()[0].idempotencyKey);
+    });
+    it('says what the customer lacks instead of blaming the payment terms, and only for that customer (SIM-30)', async () => {
+        unfreeze();
+        const block = (code: string, message: string) => { state.freezeEffect = () => {
+            state.tables.billing_underlays[0].invoice_readiness_issues = [{ code, severity: 'blocked', message: `${message} (underlag underlay-A)` }];
+        } };
+        block('invoice_recipient_missing', 'Fakturamottagare saknas');
+        const result = await run();
+        expect(result).toMatchObject({ created: 0, failed: 1 });
+        expect(result.errors[0].error).toContain('Kunden saknar fakturamottagare, e-post eller fakturaadress');
+        expect(result.errors[0].error).toContain('/admin/customers/customer-A');
+        expect(result.errors[0].error).not.toMatch(/betalvillkor|Faktureringsinställningar/i);
+        block('price_missing', 'Pris saknas');
+        expect((await run()).errors[0].error).toBe('Fakturan kan inte beredas: Pris saknas');
+        expect(state.calls).toEqual([]);
+        // Utan sparad spärr gäller den tidigare texten.
+        state.freezeEffect = null;
+        state.tables.billing_underlays[0].invoice_readiness_issues = [];
+        expect((await run()).errors[0].error).not.toContain('Kunden saknar');
     });
     it('never uses another company frozen configuration for the same underlay id', async () => {
         unfreeze();

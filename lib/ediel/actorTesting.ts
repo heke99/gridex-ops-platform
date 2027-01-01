@@ -1,4 +1,7 @@
+import { readAllRows, readByIds } from '@/lib/db/completeRead'
+import { readCompanyCounts, type CompanyCounts } from '@/lib/platform/companyCounts'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { isMissingRelationError } from '@/lib/tenant/scope'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import type { EdielTestRunStatus, EdielTestSuite } from '@/lib/ediel/types'
@@ -374,11 +377,6 @@ async function safeCount(table: string, filters: Array<{ column: string; value: 
 const ACTOR_TEST_RESULT_LIST_COLUMNS =
   'id,company_id,test_key,test_name,test_id,package_key,message_family,message_code,direction,status,latest_run_at,passed_at,failure_reason,portal_status,contrl_message_id,aperak_message_id,utilts_err_message_id,evidence,ediel_test_run_id,created_at,updated_at'
 
-// Runaway guard: ~30 required test cases per company; even 200 companies stay
-// far below this. Ordering is updated_at DESC so a truncation would only drop
-// the stalest rows.
-const ACTOR_TEST_RESULT_LIST_LIMIT = 10000
-
 async function listResultsForCompanies(
   companyIds: string[],
   options: { includeRawPayload?: boolean } = {}
@@ -386,19 +384,13 @@ async function listResultsForCompanies(
   if (companyIds.length === 0) return []
 
   try {
-    const { data, error } = await supabaseService
+    const rows = await readByIds<ActorTestResultRow>(companyIds, (ids, from, to) => supabaseService
       .from('actor_test_results')
       .select(options.includeRawPayload ? '*' : ACTOR_TEST_RESULT_LIST_COLUMNS)
-      .in('company_id', companyIds)
+      .in('company_id', ids)
       .order('updated_at', { ascending: false })
-      .limit(ACTOR_TEST_RESULT_LIST_LIMIT)
-
-    if (error) {
-      if (isMissingRelationError(error)) return []
-      throw error
-    }
-
-    const rows = (data ?? []) as unknown as ActorTestResultRow[]
+      .order('id', { ascending: true })
+      .range(from, to))
     if (options.includeRawPayload) return rows
     return rows.map((row) => ({ ...row, raw_payload: row.raw_payload ?? null }))
   } catch (error) {
@@ -446,11 +438,14 @@ type RouteProfileLite = {
   transport_mode?: string | null
 }
 
+const ROUTE_PROFILE_COLUMNS =
+  'id,communication_route_id,is_enabled,sender_ediel_id,sender_sub_address,receiver_ediel_id,receiver_sub_address,application_reference,mailbox,environment,message_standard,payload_format,encryption_mode,message_family,receiver_source,dynamic_receiver_strategy,mailbox_id,transport_mode'
+
 async function listRouteProfilesForCompany(companyId: string, environment: 'test' | 'production'): Promise<RouteProfileLite[]> {
   try {
     const { data, error } = await supabaseService
       .from('ediel_route_profiles')
-      .select('id,communication_route_id,is_enabled,sender_ediel_id,sender_sub_address,receiver_ediel_id,receiver_sub_address,application_reference,mailbox,environment,message_standard,payload_format,encryption_mode,message_family,receiver_source,dynamic_receiver_strategy,mailbox_id,transport_mode')
+      .select(ROUTE_PROFILE_COLUMNS)
       .eq('company_id', companyId)
       .eq('environment', environment)
       .order('updated_at', { ascending: false })
@@ -483,6 +478,20 @@ async function listRouteProfilesForCompany(companyId: string, environment: 'test
 
 type ProductionBrpSetting = { brpEdielId: string | null; brpName: string | null }
 
+function selectProductionBrp(candidates: Array<Record<string, unknown>>): ProductionBrpSetting | null {
+  const rows = candidates.slice(0, 10).filter((row) => {
+    const disabled = row.is_active === false || row.is_enabled === false
+    return !disabled && nonEmpty(String(row.brp_ediel_id ?? ''))
+  })
+  const row = rows.find((item) => item.is_default !== false) ?? rows[0] ?? null
+  return row
+    ? {
+        brpEdielId: String(row.brp_ediel_id ?? '').trim() || null,
+        brpName: String(row.brp_name ?? '').trim() || null,
+      }
+    : null
+}
+
 async function getProductionBrpSetting(companyId: string): Promise<ProductionBrpSetting | null> {
   try {
     const { data, error } = await supabaseService
@@ -499,17 +508,7 @@ async function getProductionBrpSetting(companyId: string): Promise<ProductionBrp
       throw error
     }
 
-    const rows = ((data ?? []) as Array<Record<string, unknown>>).filter((row) => {
-      const disabled = row.is_active === false || row.is_enabled === false
-      return !disabled && nonEmpty(String(row.brp_ediel_id ?? ''))
-    })
-    const row = rows.find((item) => item.is_default !== false) ?? rows[0] ?? null
-    return row
-      ? {
-          brpEdielId: String(row.brp_ediel_id ?? '').trim() || null,
-          brpName: String(row.brp_name ?? '').trim() || null,
-        }
-      : null
+    return selectProductionBrp((data ?? []) as Array<Record<string, unknown>>)
   } catch (error) {
     if (isMissingRelationError(error)) return null
     throw error
@@ -527,9 +526,12 @@ function normalizeToken(value: string | null | undefined): string {
   return String(value ?? '').trim().toUpperCase()
 }
 
-async function getDeepRouteValidationIssues(company: ActorTestingCompanyRow): Promise<string[]> {
+async function getDeepRouteValidationIssues(company: ActorTestingCompanyRow, routes?: RouteProfileLite[]): Promise<string[]> {
   const issues: string[] = []
-  const [testProfiles, productionProfiles] = await Promise.all([
+  const [testProfiles, productionProfiles] = routes ? [
+    routes.filter((route) => route.environment === 'test'),
+    routes.filter((route) => route.environment === 'production'),
+  ] : await Promise.all([
     listRouteProfilesForCompany(company.id, 'test'),
     listRouteProfilesForCompany(company.id, 'production'),
   ])
@@ -652,8 +654,31 @@ function goLiveBlockersForCompany(params: {
   return blockers
 }
 
-async function buildSummary(company: ActorTestingCompanyRow, results: ActorTestResultRow[]): Promise<ActorTestingSummary> {
-  const productionBrp = await getProductionBrpSetting(company.id)
+type CompanySetup = { counts: CompanyCounts; brpRows: Array<Record<string, unknown>>; routes: RouteProfileLite[] }
+
+/** Räkningar, balansansvar och meddelandevägar för alla bolag i listan, i några få anrop. */
+async function readSharedSetup(companyIds: string[]): Promise<Map<string, CompanySetup> | null> {
+  const counts = await readCompanyCounts(companyIds, 'actors')
+  if (!counts) return null
+  const [brpRows, routes] = await Promise.all([
+    // Listan läser avsiktligt flera bolag på en gång, men bara de som anroparen får se.
+    readByIds<Record<string, unknown>>(companyIds, (ids, from, to) => tenantDb(ids[0]).unscoped().from('ediel_brp_settings').select('*')
+      .in('company_id', ids).eq('environment', 'production')
+      .order('is_default', { ascending: false }).order('updated_at', { ascending: false }).order('id').range(from, to)),
+    readByIds<RouteProfileLite & { company_id: string }>(companyIds, (ids, from, to) => tenantDb(ids[0]).unscoped().from('ediel_route_profiles')
+      .select(`company_id,${ROUTE_PROFILE_COLUMNS}`).in('company_id', ids).in('environment', ['test', 'production'])
+      .order('updated_at', { ascending: false }).order('id').range(from, to)),
+  ])
+  // Ett bolag som var för tungt för den samlade räkningen läses för sig.
+  return new Map(companyIds.filter((id) => counts.has(id)).map((id) => [id, {
+    counts: counts.get(id)!,
+    brpRows: brpRows.filter((row) => row.company_id === id),
+    routes: routes.filter((row) => row.company_id === id),
+  }]))
+}
+
+async function buildSummary(company: ActorTestingCompanyRow, results: ActorTestResultRow[], shared?: CompanySetup): Promise<ActorTestingSummary> {
+  const productionBrp = shared ? selectProductionBrp(shared.brpRows) : await getProductionBrpSetting(company.id)
   const companyForSummary: ActorTestingCompanyRow = {
     ...company,
     white_label_platform_id: company.white_label_platform_id ?? null,
@@ -669,7 +694,10 @@ async function buildSummary(company: ActorTestingCompanyRow, results: ActorTestR
   const hasRunning = REQUIRED_TEST_CASES.some((testCase) => normalizeStatus(resultsByKey.get(testCase.key)?.status) === 'running')
   const latestRunAt = latestDate(results.map((result) => result.latest_run_at ?? result.updated_at ?? result.created_at))
 
-  const [actorProfiles, productionActorProfiles, testRoutes, productionRoutes] = await Promise.all([
+  const [actorProfiles, productionActorProfiles, testRoutes, productionRoutes] = shared ? [
+    shared.counts.count('actorProfiles'), shared.counts.count('productionActorProfiles'),
+    shared.counts.count('testRoutes'), shared.counts.count('productionRoutes'),
+  ] : await Promise.all([
     countActiveActorProfiles(companyForSummary.id),
     countActiveActorProfiles(companyForSummary.id, 'production'),
     countEnabledRoutes(companyForSummary.id, 'test'),
@@ -682,7 +710,7 @@ async function buildSummary(company: ActorTestingCompanyRow, results: ActorTestR
   const hasProductionRoute = productionRoutes > 0
   const hasVerifiedMailbox = nonEmpty(companyForSummary.production_mailbox ?? companyForSummary.ediel_mailbox)
   const missingSetup = missingSetupForCompany(companyForSummary, hasActiveActorProfile, hasTestRoute)
-  const routeValidationIssues = await getDeepRouteValidationIssues(companyForSummary)
+  const routeValidationIssues = await getDeepRouteValidationIssues(companyForSummary, shared?.routes)
   const goLiveBlockers = goLiveBlockersForCompany({
     company: companyForSummary,
     hasActiveActorProfile,
@@ -807,14 +835,14 @@ export async function listActorTestingSummaries(options: {
   companyIds?: string[]
   whiteLabelPlatformId?: string | null
 }): Promise<ActorTestingSummary[]> {
-  const { data, error } = await queryActorTestingCompanies((columns) => {
+  const companies = await readAllRows<ActorTestingCompanyRow>((from, to) => queryActorTestingCompanies((columns) => {
     let query = supabaseService
       .from('companies')
       .select(columns)
       .neq('status', 'deleted_test_only')
       .order('created_at', { ascending: false })
-      // Bounded list: each summary fans out into several count queries per company.
-      .limit(200)
+      .order('id', { ascending: true })
+      .range(from, to)
 
     if (options.companyIds && options.companyIds.length > 0) {
       query = query.in('id', options.companyIds)
@@ -825,10 +853,7 @@ export async function listActorTestingSummaries(options: {
     }
 
     return query
-  })
-  if (error) throw error
-
-  const companies = (data ?? []) as unknown as ActorTestingCompanyRow[]
+  }))
   const results = await listResultsForCompanies(companies.map((company) => company.id))
   const resultsByCompany = new Map<string, ActorTestResultRow[]>()
   for (const result of results) {
@@ -837,9 +862,9 @@ export async function listActorTestingSummaries(options: {
     resultsByCompany.set(result.company_id, list)
   }
 
-  // Each summary runs several count queries; bound the fan-out concurrency.
-  return mapWithConcurrency(companies, 5, (company) =>
-    buildSummary(company, resultsByCompany.get(company.id) ?? [])
+  const shared = await readSharedSetup(companies.map((company) => company.id))
+  return mapWithConcurrency(companies, 4, (company) =>
+    buildSummary(company, resultsByCompany.get(company.id) ?? [], shared?.get(company.id))
   )
 }
 
@@ -858,14 +883,15 @@ export async function getActorTestingSummary(companyId: string): Promise<ActorTe
   return buildSummary(data as unknown as ActorTestingCompanyRow, results)
 }
 
-export async function listWhiteLabelPlatformIdsForUser(userId: string): Promise<string[]> {
+/** Läsrollen får se bolagen men aldrig ändra något. */
+export async function listWhiteLabelPlatformIdsForUser(userId: string, access: 'read' | 'manage' = 'read'): Promise<string[]> {
   try {
     const { data, error } = await supabaseService
       .from('white_label_platform_memberships')
       .select('white_label_platform_id')
       .eq('user_id', userId)
       .eq('status', 'active')
-      .in('membership_role', ['owner', 'admin'])
+      .in('membership_role', access === 'read' ? ['owner', 'admin', 'viewer'] : ['owner', 'admin'])
 
     if (error) {
       if (isMissingRelationError(error)) return []
@@ -883,7 +909,7 @@ export async function listWhiteLabelPlatformIdsForUser(userId: string): Promise<
 
 export async function userCanManageActorTestingForCompany(userId: string, companyId: string, isPlatformAdmin: boolean): Promise<boolean> {
   if (isPlatformAdmin) return true
-  const platformIds = await listWhiteLabelPlatformIdsForUser(userId)
+  const platformIds = await listWhiteLabelPlatformIdsForUser(userId, 'manage')
   if (platformIds.length === 0) return false
 
   const { data, error } = await supabaseService

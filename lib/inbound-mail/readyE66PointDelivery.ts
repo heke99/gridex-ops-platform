@@ -77,6 +77,7 @@ export async function readyE66PointDelivery(
           }
           const result = await supabaseService.rpc('gridex_set_metering_billing_gate', command)
           if (result.error) throw result.error
+          return result.data
         },
       })
     }

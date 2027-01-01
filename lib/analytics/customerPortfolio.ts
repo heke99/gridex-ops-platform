@@ -58,10 +58,10 @@ export type WhiteLabelTenantRow = {
   poaActive: number
   meteringRequestsTotal: number
   meteringRequestsHistorical: number
-  forecastMonthKwh: number
-  forecast3mKwh: number
-  forecast6mKwh: number
-  forecast12mKwh: number
+  forecastMonthKwh: number | null
+  forecast3mKwh: number | null
+  forecast6mKwh: number | null
+  forecast12mKwh: number | null
 }
 
 const HORIZONS: Array<Pick<PortfolioHorizon, 'key' | 'label' | 'months'>> = [
@@ -147,6 +147,19 @@ export async function listReadableWhiteLabelPlatforms(): Promise<WhiteLabelPlatf
   }))
 }
 
+/** Ett bolag som lämnat plattformen kan sakna sparad prognos. Det är inte noll. */
+function savedNumber(value: unknown): number | null {
+  return value === null || value === undefined ? null : asNumber(value)
+}
+
+/** Ett bolag som lämnat plattformen finns kvar i dess tidigare månader, men detaljerna får inte läsas. */
+export async function getWhiteLabelCompanyDetail<T>(read: () => Promise<T>): Promise<T | null> {
+  try { return await read() } catch (error) {
+    if ((error as { code?: string } | null)?.code === '42501') return null
+    throw error
+  }
+}
+
 export async function getWhiteLabelPortfolioOverview(platformId: string, month: string): Promise<WhiteLabelTenantRow[] | null> {
   const supabase = await createSupabaseServerClient()
   const { count, data, error } = await supabase.rpc('gridex_whitelabel_portfolio_overview', {
@@ -169,10 +182,10 @@ export async function getWhiteLabelPortfolioOverview(platformId: string, month: 
     poaActive: asNumber(row.poa_active),
     meteringRequestsTotal: asNumber(row.metering_requests_total),
     meteringRequestsHistorical: asNumber(row.metering_requests_historical),
-    forecastMonthKwh: asNumber(row.forecast_month_kwh),
-    forecast3mKwh: asNumber(row.forecast_3m_kwh),
-    forecast6mKwh: asNumber(row.forecast_6m_kwh),
-    forecast12mKwh: asNumber(row.forecast_12m_kwh),
+    forecastMonthKwh: savedNumber(row.forecast_month_kwh),
+    forecast3mKwh: savedNumber(row.forecast_3m_kwh),
+    forecast6mKwh: savedNumber(row.forecast_6m_kwh),
+    forecast12mKwh: savedNumber(row.forecast_12m_kwh),
   }))
 }
 
@@ -220,7 +233,7 @@ export type ForecastAccuracyRow = {
   diffPercent: number | null
 }
 export type CohortRow = { cohortMonth: string; customers: number; retained1m: number | null; retained3m: number | null; retained6m: number | null; retained12m: number | null }
-export type BiddingZoneRow = { zone: string; activeCustomers: number; meteringPoints: number; forecast12mKwh: number }
+export type BiddingZoneRow = { zone: string; activeCustomers: number; meteringPoints: number; forecast12mKwh: number | null }
 export type ExpiringPoaRow = { id: string; customerId: string | null; customerName: string | null; scope: string | null; validTo: string; daysLeft: number }
 
 type PortfolioInsightKey = 'churnReasons' | 'accuracy' | 'cohorts' | 'zones' | 'expiringPoa'
@@ -281,7 +294,8 @@ export async function getCustomerPortfolioInsights(companyId: string, from: stri
       zone: String(row.bidding_zone_code ?? 'UNKNOWN'),
       activeCustomers: asNumber(row.active_customers),
       meteringPoints: asNumber(row.metering_points),
-      forecast12mKwh: asNumber(row.forecast_12m_kwh),
+      // An older frozen month without a stored distribution has no value, not zero.
+      forecast12mKwh: nullableVolume(row.forecast_12m_kwh),
     })),
     expiringPoa: (poa ?? []).map((row) => ({
       id: String(row.power_of_attorney_id),

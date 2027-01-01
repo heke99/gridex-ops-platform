@@ -1,0 +1,4828 @@
+{
+ "changed": [
+  [
+   "-",
+   "ACL",
+   "SCHEMA gridex_case_overview"
+  ],
+  [
+   "-",
+   "SCHEMA",
+   "gridex_case_overview"
+  ],
+  [
+   "-",
+   "SCHEMA",
+   "gridex_first_mail"
+  ],
+  [
+   "-",
+   "SCHEMA",
+   "gridex_first_z03"
+  ],
+  [
+   "-",
+   "SCHEMA",
+   "gridex_manual_mail_read"
+  ],
+  [
+   "gridex_billing_source",
+   "ACL",
+   "FUNCTION open_journaled_correction_task_v1()"
+  ],
+  [
+   "gridex_billing_source",
+   "ACL",
+   "FUNCTION values_missing_review_v1(p_company uuid, p_source uuid)"
+  ],
+  [
+   "gridex_billing_source",
+   "ACL",
+   "FUNCTION with_gate_review_v1(p_company uuid, p_gate jsonb)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "open_journaled_correction_task_v1()"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "values_missing_review_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "with_gate_review_v1(uuid, jsonb)"
+  ],
+  [
+   "gridex_billing_source",
+   "TRIGGER",
+   "correction_journal open_correction_task"
+  ],
+  [
+   "gridex_brp_changes",
+   "ACL",
+   "FUNCTION match_national_source_v1(c uuid, env text, point uuid, ct uuid, period uuid, p_at timestamp with time zone, source jsonb)"
+  ],
+  [
+   "gridex_brp_changes",
+   "ACL",
+   "FUNCTION national_ground_v1(g gridex_brp_changes.registry_grounds, grid text, at timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "ACL",
+   "FUNCTION supply_registry_basis_v1(c uuid, env text, point uuid, period uuid, network text, grid text, brp text, p_at timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "context_before_supply_physical_scope_v1(uuid, uuid, uuid, boolean)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "match_national_source_v1(uuid, text, uuid, uuid, uuid, timestamp with time zone, jsonb)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "national_ground_v1(gridex_brp_changes.registry_grounds, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "registered_brp_v1(uuid, text, text, text, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "registered_ground_v1(uuid, text, text, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "supply_network_v1(uuid, text, text, text)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "supply_registry_basis_v1(uuid, text, uuid, uuid, text, text, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "TABLE",
+   "registry_grounds"
+  ],
+  [
+   "gridex_brp_changes",
+   "TABLE",
+   "registry_registrations"
+  ],
+  [
+   "gridex_brp_declaration_intake",
+   "FUNCTION",
+   "scope_v1(uuid, text, uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_brp_sources",
+   "FUNCTION",
+   "candidate_v1(jsonb, timestamp with time zone, uuid, text, uuid, uuid, uuid, timestamp with time zone, jsonb, uuid)"
+  ],
+  [
+   "gridex_brp_sources",
+   "FUNCTION",
+   "registry_basis_v1(uuid, text, text, text, text, timestamp with time zone, uuid)"
+  ],
+  [
+   "gridex_brp_sources",
+   "FUNCTION",
+   "require_source_v1(uuid, uuid, uuid, text, text, uuid, uuid, uuid, timestamp with time zone, uuid)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "ACL",
+   "FUNCTION customer_cards_v1(p_company uuid, p_customer uuid)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "ACL",
+   "FUNCTION lock_switch_scope_v1(s public.supplier_switch_requests, p_wait boolean)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "ACL",
+   "FUNCTION portal_hold_insert_v1()"
+  ],
+  [
+   "gridex_case_confirmation",
+   "ACL",
+   "FUNCTION portal_hold_switch_v1()"
+  ],
+  [
+   "gridex_case_confirmation",
+   "ACL",
+   "FUNCTION portal_hold_v1(r public.customer_legal_records)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "ACL",
+   "FUNCTION stop_switches_for_withdrawal_v1(w public.customer_cases)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "ACL",
+   "FUNCTION switch_agreements_v1(s public.supplier_switch_requests)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "ACL",
+   "FUNCTION withdrawal_active_v1(w public.customer_cases)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "ACL",
+   "FUNCTION withdrawal_at_place_v1(w public.customer_cases, p_site uuid, p_site_other uuid, p_meter uuid)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "ACL",
+   "FUNCTION withdrawal_case_stop_v1()"
+  ],
+  [
+   "gridex_case_confirmation",
+   "ACL",
+   "FUNCTION withdrawal_covers_agreement_v1(w public.customer_cases, p_agreement uuid)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "ACL",
+   "FUNCTION withdrawal_covers_switch_v1(w public.customer_cases, s public.supplier_switch_requests)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "ACL",
+   "FUNCTION withdrawal_place_v1(w public.customer_cases, p_type text)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "ACL",
+   "FUNCTION withdrawal_since_v1(w public.customer_cases)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "ACL",
+   "FUNCTION withdrawal_stops_agreement_v1(p_company uuid, p_agreement uuid)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "ACL",
+   "FUNCTION withdrawal_stops_switch_v1(s public.supplier_switch_requests)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "FUNCTION",
+   "customer_cards_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "FUNCTION",
+   "lock_switch_scope_v1(public.supplier_switch_requests, boolean)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "FUNCTION",
+   "portal_hold_insert_v1()"
+  ],
+  [
+   "gridex_case_confirmation",
+   "FUNCTION",
+   "portal_hold_switch_v1()"
+  ],
+  [
+   "gridex_case_confirmation",
+   "FUNCTION",
+   "portal_hold_v1(public.customer_legal_records)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "FUNCTION",
+   "stop_switches_for_withdrawal_v1(public.customer_cases)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "FUNCTION",
+   "switch_agreements_v1(public.supplier_switch_requests)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "FUNCTION",
+   "withdrawal_active_v1(public.customer_cases)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "FUNCTION",
+   "withdrawal_at_place_v1(public.customer_cases, uuid, uuid, uuid)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "FUNCTION",
+   "withdrawal_case_stop_v1()"
+  ],
+  [
+   "gridex_case_confirmation",
+   "FUNCTION",
+   "withdrawal_covers_agreement_v1(public.customer_cases, uuid)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "FUNCTION",
+   "withdrawal_covers_switch_v1(public.customer_cases, public.supplier_switch_requests)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "FUNCTION",
+   "withdrawal_impact_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "FUNCTION",
+   "withdrawal_place_v1(public.customer_cases, text)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "FUNCTION",
+   "withdrawal_since_v1(public.customer_cases)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "FUNCTION",
+   "withdrawal_stops_agreement_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "FUNCTION",
+   "withdrawal_stops_switch_v1(public.supplier_switch_requests)"
+  ],
+  [
+   "gridex_case_overview",
+   "ACL",
+   "FUNCTION final_v1()"
+  ],
+  [
+   "gridex_case_overview",
+   "ACL",
+   "FUNCTION follow_blocker_customer_v1()"
+  ],
+  [
+   "gridex_case_overview",
+   "ACL",
+   "FUNCTION record_resolution_v1()"
+  ],
+  [
+   "gridex_case_overview",
+   "ACL",
+   "FUNCTION tab_v1(p_source text, p_status text)"
+  ],
+  [
+   "gridex_case_overview",
+   "ACL",
+   "FUNCTION type_v1(p_kind text)"
+  ],
+  [
+   "gridex_case_overview",
+   "ACL",
+   "TABLE resolutions"
+  ],
+  [
+   "gridex_case_overview",
+   "CONSTRAINT",
+   "resolutions resolutions_pkey"
+  ],
+  [
+   "gridex_case_overview",
+   "FK CONSTRAINT",
+   "resolutions resolutions_company_id_fkey"
+  ],
+  [
+   "gridex_case_overview",
+   "FK CONSTRAINT",
+   "resolutions resolutions_customer_id_fkey"
+  ],
+  [
+   "gridex_case_overview",
+   "FUNCTION",
+   "final_v1()"
+  ],
+  [
+   "gridex_case_overview",
+   "FUNCTION",
+   "follow_blocker_customer_v1()"
+  ],
+  [
+   "gridex_case_overview",
+   "FUNCTION",
+   "record_resolution_v1()"
+  ],
+  [
+   "gridex_case_overview",
+   "FUNCTION",
+   "tab_v1(text, text)"
+  ],
+  [
+   "gridex_case_overview",
+   "FUNCTION",
+   "type_v1(text)"
+  ],
+  [
+   "gridex_case_overview",
+   "INDEX",
+   "case_resolutions_company_idx"
+  ],
+  [
+   "gridex_case_overview",
+   "INDEX",
+   "case_resolutions_customer_idx"
+  ],
+  [
+   "gridex_case_overview",
+   "POLICY",
+   "resolutions case_resolutions_company_read"
+  ],
+  [
+   "gridex_case_overview",
+   "POLICY",
+   "resolutions protected_customer_select_guard"
+  ],
+  [
+   "gridex_case_overview",
+   "POLICY",
+   "resolutions protected_customer_update_guard"
+  ],
+  [
+   "gridex_case_overview",
+   "ROW SECURITY",
+   "resolutions"
+  ],
+  [
+   "gridex_case_overview",
+   "TABLE",
+   "resolutions"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION empty_certificate_row_v1(c public.platform_actor_certificates)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "empty_certificate_row_v1(public.platform_actor_certificates)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "require_registration_inventory_v1(uuid, text, uuid, text, boolean)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "ACL",
+   "FUNCTION bound_v1(ct public.customer_contracts, method text)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "ACL",
+   "FUNCTION check_v1(ct public.customer_contracts, facts jsonb)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "ACL",
+   "FUNCTION facts_v1(ct public.customer_contracts)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "ACL",
+   "FUNCTION persist_signed_v1(ct public.customer_contracts, actor uuid, env text, k text, pdf bytea, claims jsonb)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "ACL",
+   "FUNCTION single_gap_v1(a gridex_contract_source_intake.artifacts)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "FUNCTION",
+   "bound_v1(public.customer_contracts, text)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "FUNCTION",
+   "check_v1(public.customer_contracts, jsonb)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "FUNCTION",
+   "current_v1(uuid, text, uuid)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "FUNCTION",
+   "facts_v1(public.customer_contracts)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "FUNCTION",
+   "persist_signed_v1(public.customer_contracts, uuid, text, text, bytea, jsonb)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "FUNCTION",
+   "single_gap_v1(gridex_contract_source_intake.artifacts)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "FUNCTION",
+   "terminal_read_body_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "FUNCTION",
+   "terminal_review_body_v1(uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "gridex_e66_intake",
+   "ACL",
+   "FUNCTION close_finished_mail_after_v1()"
+  ],
+  [
+   "gridex_e66_intake",
+   "ACL",
+   "FUNCTION close_finished_mail_v1(p_source uuid)"
+  ],
+  [
+   "gridex_e66_intake",
+   "ACL",
+   "FUNCTION corrected_hour_owner_v1(p_company uuid, p_series uuid, p_metering jsonb, p_observation jsonb)"
+  ],
+  [
+   "gridex_e66_intake",
+   "ACL",
+   "FUNCTION legal_ediel_id_v1(p_raw text, p_role text)"
+  ],
+  [
+   "gridex_e66_intake",
+   "ACL",
+   "FUNCTION receipt_released_values_v1(p_company uuid, p_environment text, p_source uuid, p_actor uuid)"
+  ],
+  [
+   "gridex_e66_intake",
+   "ACL",
+   "FUNCTION rejected_file_v1(w gridex_e66_intake.work)"
+  ],
+  [
+   "gridex_e66_intake",
+   "ACL",
+   "FUNCTION rejected_reply_case_v1(w gridex_e66_intake.work)"
+  ],
+  [
+   "gridex_e66_intake",
+   "ACL",
+   "FUNCTION report_rejected_reply_v1(w gridex_e66_intake.work)"
+  ],
+  [
+   "gridex_e66_intake",
+   "ACL",
+   "FUNCTION sender_basis_v1(p_company uuid, p_sender text, p_point uuid, p_start timestamp with time zone, p_end timestamp with time zone)"
+  ],
+  [
+   "gridex_e66_intake",
+   "ACL",
+   "FUNCTION series_rejection_answered_v1(r jsonb, p_transaction text, a public.ediel_ack_transaction_results, ack public.ediel_messages)"
+  ],
+  [
+   "gridex_e66_intake",
+   "ACL",
+   "FUNCTION supply_basis_v1(p_company uuid, p_point uuid, p_start timestamp with time zone, p_end timestamp with time zone)"
+  ],
+  [
+   "gridex_e66_intake",
+   "ACL",
+   "FUNCTION unanswered_requests_v1(w gridex_e66_intake.work)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "close_finished_mail_after_v1()"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "close_finished_mail_v1(uuid)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "consume_e66_value_v1(uuid, uuid, text, integer, uuid, jsonb, uuid[], text, bytea)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "corrected_hour_owner_v1(uuid, uuid, jsonb, jsonb)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "legal_ediel_id_v1(text, text)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "newer_period_owns_hour_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "receipt_released_values_v1(uuid, text, uuid, uuid)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "rejected_file_v1(gridex_e66_intake.work)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "rejected_reply_case_v1(gridex_e66_intake.work)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "report_rejected_reply_v1(gridex_e66_intake.work)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "request_upgrade_state_v1(uuid)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "sender_basis_v1(uuid, text, uuid, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "series_rejection_answered_v1(jsonb, text, public.ediel_ack_transaction_results, public.ediel_messages)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "supply_basis_v1(uuid, uuid, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "unanswered_requests_v1(gridex_e66_intake.work)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "unstorable_code_v1(uuid, jsonb, text)"
+  ],
+  [
+   "gridex_e66_intake",
+   "TABLE",
+   "registration_rejections"
+  ],
+  [
+   "gridex_e66_intake",
+   "TRIGGER",
+   "delivery_decisions close_finished_mail"
+  ],
+  [
+   "gridex_e66_intake",
+   "TRIGGER",
+   "work close_finished_mail"
+  ],
+  [
+   "gridex_e66_request_retry",
+   "TRIGGER",
+   "commands close_finished_mail"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "readable_point_month_v1(uuid, uuid, date)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "refresh_locked_metering_months_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "VIEW",
+   "readable_months_v1"
+  ],
+  [
+   "gridex_ediel_common_header",
+   "FUNCTION",
+   "capture_source()"
+  ],
+  [
+   "gridex_ediel_header_negative_birth",
+   "FUNCTION",
+   "classify_utilts_missing_bgm_v1(text)"
+  ],
+  [
+   "gridex_ediel_header_negative_birth",
+   "FUNCTION",
+   "create_utilts_missing_bgm_v1(uuid, text, uuid, uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_ediel_header_negative_birth",
+   "FUNCTION",
+   "is_bound_v1(public.ediel_messages, boolean)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION hold_agt_test_lock_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION insert_wizard_row_v1(p_table regclass, p_row jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION own_references_v1(p_company_id uuid, p_row jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION test_basis_v1(p_payload jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION test_message_variant_v1(p_raw text, p_family text, p_code text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION test_transport_receipt_v1(p_company_id uuid, p_message_id uuid)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "hold_agt_test_lock_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "insert_wizard_row_v1(regclass, jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "own_configuration_changes_v1(uuid, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "own_references_v1(uuid, jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "pending_own_changes_v1(uuid)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "test_basis_v1(jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "test_message_variant_v1(text, text, text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "test_transport_receipt_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "TRIGGER",
+   "waiting_new_business first_z03_before_wait"
+  ],
+  [
+   "gridex_ediel_transport",
+   "FUNCTION",
+   "require_prodat_not_cancelled_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_ediel_transport",
+   "TRIGGER",
+   "attempts first_z03_before_transport"
+  ],
+  [
+   "gridex_ediel_transport",
+   "TRIGGER",
+   "attempts first_z03_record_success"
+  ],
+  [
+   "gridex_first_mail",
+   "ACL",
+   "FUNCTION accept_v1()"
+  ],
+  [
+   "gridex_first_mail",
+   "ACL",
+   "FUNCTION basis_v1(m jsonb)"
+  ],
+  [
+   "gridex_first_mail",
+   "ACL",
+   "FUNCTION check_signature_insert_v1()"
+  ],
+  [
+   "gridex_first_mail",
+   "ACL",
+   "FUNCTION content_v1(m jsonb)"
+  ],
+  [
+   "gridex_first_mail",
+   "ACL",
+   "FUNCTION eligible_v1(ch text, m jsonb)"
+  ],
+  [
+   "gridex_first_mail",
+   "ACL",
+   "FUNCTION follow_hold_v1()"
+  ],
+  [
+   "gridex_first_mail",
+   "ACL",
+   "FUNCTION keep_task_v1()"
+  ],
+  [
+   "gridex_first_mail",
+   "ACL",
+   "FUNCTION lock_mail_v1(c uuid, ch text, k uuid)"
+  ],
+  [
+   "gridex_first_mail",
+   "ACL",
+   "FUNCTION purpose_v1(ch text, m jsonb)"
+  ],
+  [
+   "gridex_first_mail",
+   "ACL",
+   "FUNCTION review_hash_v1(basis bytea, prior uuid)"
+  ],
+  [
+   "gridex_first_mail",
+   "ACL",
+   "FUNCTION scope_v1(m jsonb)"
+  ],
+  [
+   "gridex_first_mail",
+   "ACL",
+   "FUNCTION settle_v1()"
+  ],
+  [
+   "gridex_first_mail",
+   "ACL",
+   "FUNCTION signature_contact_v1(c uuid, u uuid, recipient text)"
+  ],
+  [
+   "gridex_first_mail",
+   "ACL",
+   "FUNCTION stamp_insert_v1()"
+  ],
+  [
+   "gridex_first_mail",
+   "ACL",
+   "FUNCTION stamp_v1(d uuid, k uuid)"
+  ],
+  [
+   "gridex_first_mail",
+   "ACL",
+   "FUNCTION unattempted_v1(m jsonb)"
+  ],
+  [
+   "gridex_first_mail",
+   "ACL",
+   "FUNCTION unclear_v1()"
+  ],
+  [
+   "gridex_first_mail",
+   "ACL",
+   "FUNCTION untried_v1(ch text, m jsonb)"
+  ],
+  [
+   "gridex_first_mail",
+   "CONSTRAINT",
+   "decisions decisions_pkey"
+  ],
+  [
+   "gridex_first_mail",
+   "CONSTRAINT",
+   "open_calls open_calls_pkey"
+  ],
+  [
+   "gridex_first_mail",
+   "CONSTRAINT",
+   "releases releases_pkey"
+  ],
+  [
+   "gridex_first_mail",
+   "CONSTRAINT",
+   "tracking tracking_pkey"
+  ],
+  [
+   "gridex_first_mail",
+   "FK CONSTRAINT",
+   "decisions decisions_prior_id_fkey"
+  ],
+  [
+   "gridex_first_mail",
+   "FK CONSTRAINT",
+   "releases releases_decision_id_fkey"
+  ],
+  [
+   "gridex_first_mail",
+   "FUNCTION",
+   "accept_v1()"
+  ],
+  [
+   "gridex_first_mail",
+   "FUNCTION",
+   "basis_v1(jsonb)"
+  ],
+  [
+   "gridex_first_mail",
+   "FUNCTION",
+   "check_signature_insert_v1()"
+  ],
+  [
+   "gridex_first_mail",
+   "FUNCTION",
+   "content_v1(jsonb)"
+  ],
+  [
+   "gridex_first_mail",
+   "FUNCTION",
+   "eligible_v1(text, jsonb)"
+  ],
+  [
+   "gridex_first_mail",
+   "FUNCTION",
+   "follow_hold_v1()"
+  ],
+  [
+   "gridex_first_mail",
+   "FUNCTION",
+   "keep_task_v1()"
+  ],
+  [
+   "gridex_first_mail",
+   "FUNCTION",
+   "lock_mail_v1(uuid, text, uuid)"
+  ],
+  [
+   "gridex_first_mail",
+   "FUNCTION",
+   "purpose_v1(text, jsonb)"
+  ],
+  [
+   "gridex_first_mail",
+   "FUNCTION",
+   "review_hash_v1(bytea, uuid)"
+  ],
+  [
+   "gridex_first_mail",
+   "FUNCTION",
+   "scope_v1(jsonb)"
+  ],
+  [
+   "gridex_first_mail",
+   "FUNCTION",
+   "settle_v1()"
+  ],
+  [
+   "gridex_first_mail",
+   "FUNCTION",
+   "signature_contact_v1(uuid, uuid, text)"
+  ],
+  [
+   "gridex_first_mail",
+   "FUNCTION",
+   "stamp_insert_v1()"
+  ],
+  [
+   "gridex_first_mail",
+   "FUNCTION",
+   "stamp_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_first_mail",
+   "FUNCTION",
+   "unattempted_v1(jsonb)"
+  ],
+  [
+   "gridex_first_mail",
+   "FUNCTION",
+   "unclear_v1()"
+  ],
+  [
+   "gridex_first_mail",
+   "FUNCTION",
+   "untried_v1(text, jsonb)"
+  ],
+  [
+   "gridex_first_mail",
+   "INDEX",
+   "first_mail_current"
+  ],
+  [
+   "gridex_first_mail",
+   "INDEX",
+   "first_mail_current_row"
+  ],
+  [
+   "gridex_first_mail",
+   "INDEX",
+   "first_mail_release_company"
+  ],
+  [
+   "gridex_first_mail",
+   "INDEX",
+   "first_mail_release_decision"
+  ],
+  [
+   "gridex_first_mail",
+   "ROW SECURITY",
+   "decisions"
+  ],
+  [
+   "gridex_first_mail",
+   "ROW SECURITY",
+   "open_calls"
+  ],
+  [
+   "gridex_first_mail",
+   "ROW SECURITY",
+   "releases"
+  ],
+  [
+   "gridex_first_mail",
+   "ROW SECURITY",
+   "tracking"
+  ],
+  [
+   "gridex_first_mail",
+   "TABLE",
+   "decisions"
+  ],
+  [
+   "gridex_first_mail",
+   "TABLE",
+   "open_calls"
+  ],
+  [
+   "gridex_first_mail",
+   "TABLE",
+   "releases"
+  ],
+  [
+   "gridex_first_mail",
+   "TABLE",
+   "tracking"
+  ],
+  [
+   "gridex_first_z03",
+   "ACL",
+   "FUNCTION allows_v1(r public.customer_contracts, mid uuid)"
+  ],
+  [
+   "gridex_first_z03",
+   "ACL",
+   "FUNCTION assignable_v1(c uuid, member uuid, platform boolean)"
+  ],
+  [
+   "gridex_first_z03",
+   "ACL",
+   "FUNCTION assigned_owner_v1(c uuid)"
+  ],
+  [
+   "gridex_first_z03",
+   "ACL",
+   "FUNCTION before_contract_v1()"
+  ],
+  [
+   "gridex_first_z03",
+   "ACL",
+   "FUNCTION before_transport_v1()"
+  ],
+  [
+   "gridex_first_z03",
+   "ACL",
+   "FUNCTION close_assignment_v1()"
+  ],
+  [
+   "gridex_first_z03",
+   "ACL",
+   "FUNCTION current_owner_v1(c uuid)"
+  ],
+  [
+   "gridex_first_z03",
+   "ACL",
+   "FUNCTION message_contract_v1(c uuid, mid uuid)"
+  ],
+  [
+   "gridex_first_z03",
+   "ACL",
+   "FUNCTION origin_current_v1(c uuid, ct uuid, mid uuid)"
+  ],
+  [
+   "gridex_first_z03",
+   "ACL",
+   "FUNCTION preference_v1(c uuid)"
+  ],
+  [
+   "gridex_first_z03",
+   "ACL",
+   "FUNCTION record_success_v1()"
+  ],
+  [
+   "gridex_first_z03",
+   "ACL",
+   "FUNCTION require_superadmin_v1()"
+  ],
+  [
+   "gridex_first_z03",
+   "ACL",
+   "FUNCTION resend_state_v1(c uuid, sw uuid)"
+  ],
+  [
+   "gridex_first_z03",
+   "ACL",
+   "FUNCTION source_v1(r public.customer_contracts, b uuid)"
+  ],
+  [
+   "gridex_first_z03",
+   "CONSTRAINT",
+   "automation_choices automation_choices_company_id_prior_version_key"
+  ],
+  [
+   "gridex_first_z03",
+   "CONSTRAINT",
+   "automation_choices automation_choices_pkey"
+  ],
+  [
+   "gridex_first_z03",
+   "CONSTRAINT",
+   "automation_choices automation_choices_version_key"
+  ],
+  [
+   "gridex_first_z03",
+   "CONSTRAINT",
+   "decisions decisions_pkey"
+  ],
+  [
+   "gridex_first_z03",
+   "CONSTRAINT",
+   "first_messages first_messages_message_id_key"
+  ],
+  [
+   "gridex_first_z03",
+   "CONSTRAINT",
+   "first_messages first_messages_pkey"
+  ],
+  [
+   "gridex_first_z03",
+   "CONSTRAINT",
+   "origins origins_message_id_key"
+  ],
+  [
+   "gridex_first_z03",
+   "CONSTRAINT",
+   "origins origins_pkey"
+  ],
+  [
+   "gridex_first_z03",
+   "CONSTRAINT",
+   "owner_bindings owner_bindings_id_company_id_owner_user_id_key"
+  ],
+  [
+   "gridex_first_z03",
+   "CONSTRAINT",
+   "owner_bindings owner_bindings_pkey"
+  ],
+  [
+   "gridex_first_z03",
+   "CONSTRAINT",
+   "receipts receipts_attempt_id_key"
+  ],
+  [
+   "gridex_first_z03",
+   "CONSTRAINT",
+   "receipts receipts_pkey"
+  ],
+  [
+   "gridex_first_z03",
+   "CONSTRAINT",
+   "resends resends_message_id_key"
+  ],
+  [
+   "gridex_first_z03",
+   "CONSTRAINT",
+   "resends resends_pkey"
+  ],
+  [
+   "gridex_first_z03",
+   "FK CONSTRAINT",
+   "automation_choices automation_choices_binding_id_company_id_actor_user_id_fkey"
+  ],
+  [
+   "gridex_first_z03",
+   "FK CONSTRAINT",
+   "decisions decisions_binding_id_company_id_actor_user_id_fkey"
+  ],
+  [
+   "gridex_first_z03",
+   "FK CONSTRAINT",
+   "first_messages first_messages_binding_id_fkey"
+  ],
+  [
+   "gridex_first_z03",
+   "FK CONSTRAINT",
+   "origins origins_binding_id_fkey"
+  ],
+  [
+   "gridex_first_z03",
+   "FK CONSTRAINT",
+   "receipts receipts_binding_id_fkey"
+  ],
+  [
+   "gridex_first_z03",
+   "FK CONSTRAINT",
+   "resends resends_binding_id_fkey"
+  ],
+  [
+   "gridex_first_z03",
+   "FUNCTION",
+   "allows_v1(public.customer_contracts, uuid)"
+  ],
+  [
+   "gridex_first_z03",
+   "FUNCTION",
+   "assignable_v1(uuid, uuid, boolean)"
+  ],
+  [
+   "gridex_first_z03",
+   "FUNCTION",
+   "assigned_owner_v1(uuid)"
+  ],
+  [
+   "gridex_first_z03",
+   "FUNCTION",
+   "before_contract_v1()"
+  ],
+  [
+   "gridex_first_z03",
+   "FUNCTION",
+   "before_transport_v1()"
+  ],
+  [
+   "gridex_first_z03",
+   "FUNCTION",
+   "close_assignment_v1()"
+  ],
+  [
+   "gridex_first_z03",
+   "FUNCTION",
+   "current_owner_v1(uuid)"
+  ],
+  [
+   "gridex_first_z03",
+   "FUNCTION",
+   "message_contract_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_first_z03",
+   "FUNCTION",
+   "origin_current_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "gridex_first_z03",
+   "FUNCTION",
+   "preference_v1(uuid)"
+  ],
+  [
+   "gridex_first_z03",
+   "FUNCTION",
+   "record_success_v1()"
+  ],
+  [
+   "gridex_first_z03",
+   "FUNCTION",
+   "require_superadmin_v1()"
+  ],
+  [
+   "gridex_first_z03",
+   "FUNCTION",
+   "resend_state_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_first_z03",
+   "FUNCTION",
+   "source_v1(public.customer_contracts, uuid)"
+  ],
+  [
+   "gridex_first_z03",
+   "INDEX",
+   "first_z03_one_owner"
+  ],
+  [
+   "gridex_first_z03",
+   "ROW SECURITY",
+   "automation_choices"
+  ],
+  [
+   "gridex_first_z03",
+   "ROW SECURITY",
+   "decisions"
+  ],
+  [
+   "gridex_first_z03",
+   "ROW SECURITY",
+   "first_messages"
+  ],
+  [
+   "gridex_first_z03",
+   "ROW SECURITY",
+   "origins"
+  ],
+  [
+   "gridex_first_z03",
+   "ROW SECURITY",
+   "owner_bindings"
+  ],
+  [
+   "gridex_first_z03",
+   "ROW SECURITY",
+   "receipts"
+  ],
+  [
+   "gridex_first_z03",
+   "ROW SECURITY",
+   "resends"
+  ],
+  [
+   "gridex_first_z03",
+   "SEQUENCE",
+   "automation_choices_seq_seq"
+  ],
+  [
+   "gridex_first_z03",
+   "TABLE",
+   "automation_choices"
+  ],
+  [
+   "gridex_first_z03",
+   "TABLE",
+   "decisions"
+  ],
+  [
+   "gridex_first_z03",
+   "TABLE",
+   "first_messages"
+  ],
+  [
+   "gridex_first_z03",
+   "TABLE",
+   "origins"
+  ],
+  [
+   "gridex_first_z03",
+   "TABLE",
+   "owner_bindings"
+  ],
+  [
+   "gridex_first_z03",
+   "TABLE",
+   "receipts"
+  ],
+  [
+   "gridex_first_z03",
+   "TABLE",
+   "resends"
+  ],
+  [
+   "gridex_manual_mail_read",
+   "ACL",
+   "FUNCTION open_v1(p_message_id uuid, p_company_id uuid, p_part integer)"
+  ],
+  [
+   "gridex_manual_mail_read",
+   "ACL",
+   "TABLE diagnostics_v1"
+  ],
+  [
+   "gridex_manual_mail_read",
+   "ACL",
+   "TABLE visible_v1"
+  ],
+  [
+   "gridex_manual_mail_read",
+   "FUNCTION",
+   "open_v1(uuid, uuid, integer)"
+  ],
+  [
+   "gridex_manual_mail_read",
+   "VIEW",
+   "diagnostics_v1"
+  ],
+  [
+   "gridex_manual_mail_read",
+   "VIEW",
+   "visible_v1"
+  ],
+  [
+   "gridex_network_registry_sources",
+   "ACL",
+   "FUNCTION network_content_v1(network_id uuid, identifier_id uuid, role_id uuid, p jsonb)"
+  ],
+  [
+   "gridex_network_registry_sources",
+   "FUNCTION",
+   "bi_claims_v1(uuid, jsonb)"
+  ],
+  [
+   "gridex_network_registry_sources",
+   "FUNCTION",
+   "claims_v1(uuid, jsonb)"
+  ],
+  [
+   "gridex_network_registry_sources",
+   "FUNCTION",
+   "network_content_v1(uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "gridex_outbound_dispatch",
+   "TRIGGER",
+   "attempts first_z03_before_dispatch"
+  ],
+  [
+   "gridex_private",
+   "CONSTRAINT",
+   "customer_support_message_receipts customer_support_message_receipts_pkey"
+  ],
+  [
+   "gridex_private",
+   "FK CONSTRAINT",
+   "customer_support_message_receipts customer_support_message_receipts_client_fkey"
+  ],
+  [
+   "gridex_private",
+   "FK CONSTRAINT",
+   "customer_support_message_receipts customer_support_message_receipts_event_id_fkey"
+  ],
+  [
+   "gridex_private",
+   "INDEX",
+   "customer_support_message_receipts_event_idx"
+  ],
+  [
+   "gridex_private",
+   "TABLE",
+   "customer_support_message_receipts"
+  ],
+  [
+   "gridex_production_settings",
+   "ACL",
+   "FUNCTION accepted_spot_payment_v1(ct public.customer_contracts, term_id uuid)"
+  ],
+  [
+   "gridex_production_settings",
+   "ACL",
+   "FUNCTION bind_order_v1(ct public.customer_contracts, answer jsonb, instant timestamp with time zone)"
+  ],
+  [
+   "gridex_production_settings",
+   "ACL",
+   "FUNCTION order_terms_v1(company uuid, created timestamp with time zone)"
+  ],
+  [
+   "gridex_production_settings",
+   "ACL",
+   "FUNCTION receipt_spot_accepted_v1(company uuid, customer uuid, point uuid, term_id uuid, first_day date, last_day date)"
+  ],
+  [
+   "gridex_production_settings",
+   "ACL",
+   "FUNCTION receipt_spot_lines_valid_v1(b jsonb, result jsonb)"
+  ],
+  [
+   "gridex_production_settings",
+   "FUNCTION",
+   "accepted_spot_payment_v1(public.customer_contracts, uuid)"
+  ],
+  [
+   "gridex_production_settings",
+   "FUNCTION",
+   "bind_order_v1(public.customer_contracts, jsonb, timestamp with time zone)"
+  ],
+  [
+   "gridex_production_settings",
+   "FUNCTION",
+   "compensation_inputs_v1(uuid, text, uuid)"
+  ],
+  [
+   "gridex_production_settings",
+   "FUNCTION",
+   "delivery_registry_basis_v1(uuid, text, text, text, text, timestamp with time zone, uuid)"
+  ],
+  [
+   "gridex_production_settings",
+   "FUNCTION",
+   "order_terms_v1(uuid, timestamp with time zone)"
+  ],
+  [
+   "gridex_production_settings",
+   "FUNCTION",
+   "read_registered_brp_v1(uuid, text, text, text, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_production_settings",
+   "FUNCTION",
+   "read_registry_basis_v1(uuid, text, text, text, text, timestamp with time zone, uuid)"
+  ],
+  [
+   "gridex_production_settings",
+   "FUNCTION",
+   "receipt_spot_accepted_v1(uuid, uuid, uuid, uuid, date, date)"
+  ],
+  [
+   "gridex_production_settings",
+   "FUNCTION",
+   "receipt_spot_lines_valid_v1(jsonb, jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "ACL",
+   "FUNCTION prodat_sender_transport_v1(p_environment text, p_raw text, p_received_at timestamp with time zone)"
+  ],
+  [
+   "gridex_received_sources",
+   "ACL",
+   "FUNCTION started_supply_updates_site_v1()"
+  ],
+  [
+   "gridex_received_sources",
+   "ACL",
+   "FUNCTION z15_permissions_v1(p_company_id uuid, p_environment text, p_sender text, p_own jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "append_prodat_validation_v5(uuid, text, uuid, text, text, text, text, text, text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "append_prodat_validation_v6(uuid, text, uuid, text, text, text, text, text, text, text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "apply_permission_group_v1(uuid, uuid, uuid, uuid, jsonb, uuid, jsonb, boolean)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "normal_switch_scope_effect_read_v1(uuid, uuid, uuid, jsonb, uuid[], uuid, jsonb, integer)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "normal_switch_scope_effect_v1(uuid, uuid, uuid, jsonb, uuid[], uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "other_supply_scope_effect_read_v1(uuid, uuid, uuid, jsonb, uuid[], uuid, jsonb, integer)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "other_supply_scope_effect_v1(uuid, uuid, uuid, jsonb, uuid[], uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "permission_held_deviations_v1(public.ediel_messages, jsonb, text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "prodat_sender_transport_v1(text, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "record_prodat_answer_review_v1(uuid, uuid, boolean)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "review_permission_ending_v1(public.ediel_messages, uuid, integer)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "started_supply_updates_site_v1()"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "z15_permissions_v1(uuid, text, text, jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "TRIGGER",
+   "normal_supply_activations started_supply_updates_site"
+  ],
+  [
+   "gridex_service_permission",
+   "FUNCTION",
+   "unapplied_history_messages_v1(uuid, uuid, text)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "s05_sender_registered_v1(uuid, text, jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.ack_due_at"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.ack_outcome"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.acknowledged_at"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.aperak_status"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.communication_route_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.company_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.contrl_status"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.correlation_reference"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.created_at"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.customer_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.direction"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.environment"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.external_reference"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.failed_at"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.file_name"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.grid_owner_data_request_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.grid_owner_information_request_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.interchange_reference"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.message_code"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.message_family"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.message_received_at"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.message_sent_at"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.message_version"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.metering_point_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.outbound_request_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.process_type"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.receiver_ediel_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.receiver_email"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.receiver_sub_address"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.related_message_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.sender_ediel_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.sender_sub_address"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.site_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.status"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.subject"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.switch_request_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.test_flag"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.transaction_reference"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.updated_at"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.company_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.created_at"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.ediel_message_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.environment"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.extracted_identifiers"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.inbound_email_message_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.issue_type"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.message_code"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.reason"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.source_message_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.status"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.updated_at"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN manual_inbound_messages.company_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN manual_inbound_messages.id"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION canonical_cancel_and_clear_system_test_run(p_company_id uuid, p_actor_user_id uuid, p_test_run_id uuid, p_reason text, p_test_case_code text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION canonical_complete_company_readiness_job(p_job_id uuid, p_lease_token uuid, p_snapshot_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION canonical_replace_agt_test_run(p_run jsonb, p_replaced jsonb, p_reason text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION canonical_replace_wizard_routes(p_company_id uuid, p_actor_setting_id uuid, p_actor_user_id uuid, p_profile_ids uuid[], p_route_ids uuid[], p_scopes text[], p_rows jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION canonical_save_ediel_brp_setting(p_company_id uuid, p_actor_user_id uuid, p_setting jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION canonical_switch_ediel_test_settings(p_settings jsonb, p_configuration_role text, p_reason text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION canonical_switch_ediel_test_settings_batch(p_items jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_ensure_signed_contract_sources_v1(p_company_id uuid, p_contract_id uuid, p_customer_id uuid, p_site_id uuid, p_point_id uuid, p_actor_user_id uuid, p_environment text, p_at timestamp with time zone, p_check_only boolean, p_agreement_base64 text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_received_sender_transport_v1(p_company_id uuid, p_message_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_registry_recipient_receipt_v1(p_actor_user_id uuid, p_company_id uuid, p_receiver text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_registry_recipient_row_v1(p_actor_user_id uuid, p_company_id uuid, p_receiver text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_add_customer_support_message_v2(p_company_id uuid, p_customer_id uuid, p_case_id uuid, p_api_client_id uuid, p_portal_identity_id uuid, p_message text, p_idempotency_key text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_analytics_filter_options_v1(p_company_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_approve_first_mail_v1(p_company uuid, p_channel text, p_id uuid, p_binding uuid, p_basis text, p_confirm boolean)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_approve_metering_mail_proposal_v1(p_company_id uuid, p_proposal_id uuid, p_actor_user_id uuid, p_rows_hash text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_assign_company_to_whitelabel_checked_v1(p_company_id uuid, p_white_label_platform_id uuid, p_expected_white_label_platform_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_assign_first_send_owner_v1(p_company uuid, p_membership uuid, p_confirm boolean)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_case_overview_v1(p_company_id uuid, p_customer_id uuid, p_sources text[], p_filter jsonb, p_extra jsonb, p_limit integer, p_offset integer)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_check_portal_poa_history_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_claim_customer_operation_job_v1(p_worker_id text, p_company_id uuid, p_job_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_claim_signed_switch_job_v1(p_company_id uuid, p_customer_id uuid, p_contract_id uuid, p_request_id uuid, p_application_id uuid, p_worker_id text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_claim_signed_z03_v1(p_company_id uuid, p_job_id uuid, p_lock_token uuid, p_outbox_item_id uuid, p_worker_id text, p_actor_user_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_claim_spot_import_alarm_v1(p_source text, p_keys text[], p_failures jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_close_consent_for_revoked_link_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_commit_e66_series_rejection_v1(p_company uuid, p_environment text, p_mailbox uuid, p_source uuid, p_actor uuid, p_lease uuid, p_transactions jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_confirm_first_mail_v1(p_company uuid, p_channel text, p_id uuid, p_binding uuid, p_basis text, p_confirm boolean)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_confirm_first_z03_resend_v1(p_company_id uuid, p_switch_id uuid, p_confirm boolean)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_confirm_first_z03_v1(p_company_id uuid, p_binding_id uuid, p_customer_id uuid, p_contract_id uuid, p_confirm boolean)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_contract_closed_outbox_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_contract_closed_references_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_contract_company_snapshot_v1(p_company_id uuid, p_publication_id uuid, p_price_id uuid, p_legal_id uuid, p_locked_at timestamp with time zone)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_contract_signing_chain_valid_v1(p_contract_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_customer_metering_days_v1(p_company_id uuid, p_customer_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_failed_portal_access_closure_notices_v1(p_company_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_finalize_customer_contract_signature_v3(p_token_hash text, p_signed_ip_hash text, p_signed_user_agent text, p_signer_ip text, p_poa_accepted boolean, p_poa_scopes text[], p_poa_terms_version text, p_requested_method text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_finalize_customer_contract_signature_v4(p_token_hash text, p_signed_ip_hash text, p_signed_user_agent text, p_signer_ip text, p_poa_accepted boolean, p_poa_scopes text[], p_poa_terms_version text, p_requested_method text, p_order_confirmation jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_finish_e66_series_rejection_v1(p_company uuid, p_environment text, p_mailbox uuid, p_source uuid, p_actor uuid, p_lease uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_finish_manual_mail_model_run_v1(p_message_id uuid, p_purpose text, p_attempt_id uuid, p_result jsonb, p_company_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_first_mail_overview_v1(p_company uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_first_mail_transport_v1(p_company uuid, p_channel text, p_id uuid, p_claim text, p_content text, p_scope text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_first_send_owner_view_v1(p_company uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_first_z03_allowed_v1(p_company_id uuid, p_contract_id uuid, p_message_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_first_z03_resend_state_v1(p_company_id uuid, p_switch_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_first_z03_status_v1(p_company_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_forecast_metering_history_v1(p_company_id uuid, p_metering_point_id uuid, p_from date, p_to date)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_guard_customer_file_deletion_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_guard_manual_mail_event_source_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_hold_e66_basis_review_v1(p_company uuid, p_environment text, p_mailbox uuid, p_source uuid, p_actor uuid, p_lease uuid, p_cause text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_keep_ended_power_of_attorney_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_manual_mail_model_run_receipt_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_manual_mail_original_part_v1(p_message_id uuid, p_mime_part integer, p_company_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_mark_portal_request_answered_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_metering_mail_block_v1(p_company_id uuid, p_case_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_metering_mail_can_handle_v1(p_actor_user_id uuid, p_company_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_metering_mail_candidates_v1(p_limit integer)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_metering_mail_case_companies_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_metering_mail_close_rejected_files_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_metering_mail_coverage_v1(p_company_id uuid, p_case_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_metering_mail_decide_v1(p_company_id uuid, p_case_id uuid, p_actor_user_id uuid, p_decision text, p_note text, p_proposal_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_metering_mail_defer_v1(p_company_id uuid, p_data_request_id uuid, p_source_key text, p_unreadable boolean)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_metering_mail_internal_drafts_v1(p_company_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_metering_mail_mark_refused_v1(p_company_id uuid, p_case_id uuid, p_data_request_id uuid, p_reason text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_metering_mail_open_case_v1(p_company_id uuid, p_data_request_id uuid, p_start timestamp with time zone, p_end timestamp with time zone, p_resolution text, p_environment text, p_decision text, p_reason text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_metering_mail_open_cases_v1(p_limit integer)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_metering_mail_outbox_guard_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_metering_mail_replaced_by_ediel_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_metering_mail_set_sending_v1(p_company_id uuid, p_actor_user_id uuid, p_enabled boolean)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_metering_mail_superadmin_v1(p_actor_user_id uuid, p_company_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_metering_mail_value_sources_v1(p_company_id uuid, p_customer_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_metering_request_set_sending_v1(p_company_id uuid, p_actor_user_id uuid, p_enabled boolean)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_narrow_linked_poa_scopes_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_platform_company_counts_v1(p_company_ids uuid[], p_view text, p_excluded_user_ids uuid[])"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_read_e66_series_basis_v1(p_company uuid, p_environment text, p_mailbox uuid, p_source uuid, p_actor uuid, p_lease uuid, p_series jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_read_manual_mail_v1(p_message_id uuid, p_company_id uuid, p_part integer)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_record_white_label_period_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_refresh_metering_actuals_v1(p_company_id uuid, p_from_month date, p_to_month date)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_register_z03_origin_v1(p_company_id uuid, p_contract_id uuid, p_switch_id uuid, p_intent_id uuid, p_actor_user_id uuid, p_manual boolean)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_release_signed_switch_after_contract_pdf_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_replace_failed_portal_access_closure_notice_v1(p_company_id uuid, p_actor_user_id uuid, p_customer_id uuid, p_failed_communication_log_id uuid, p_communication_log_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_requeue_company_provisioning_job_v1(p_company_id uuid, p_job_id uuid, p_actor_user_id uuid, p_reason text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_require_current_scope_poa_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_retry_contract_confirmation_v1(p_company_id uuid, p_contract_id uuid, p_request_id uuid, p_actor_user_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_review_company_legal_profile_v2(p_company_id uuid, p_actor_user_id uuid, p_seen_sha256 text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_review_first_mail_v1(p_company uuid, p_channel text, p_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_set_z03_automation_v1(p_company_id uuid, p_binding_id uuid, p_version uuid, p_enable boolean)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_stop_repeated_scope_insert_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_touch_support_case_activity_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_website_order_terms_v1(p_company_id uuid, p_offer_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_write_manual_mail_model_run_v1(p_message_id uuid, p_purpose text, p_stage jsonb, p_result_saved boolean)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_z03_automation_contract_v1(p_company_id uuid, p_contract_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_z03_automation_enabled_v1(p_company_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_z03_automation_paused_v1(p_company_id uuid, p_message_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE ediel_messages"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE ediel_unresolved_items"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE ediel_unresolved_messages"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE gridex_manual_mail_diagnostics_v1"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE gridex_manual_mail_review_v1"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE manual_inbound_messages"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE manual_mail_model_runs"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE metering_mail_deferrals"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE metering_mail_proposals"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE metering_mail_settings"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE metering_mail_value_differences"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE metering_request_case_events"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE metering_request_cases"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE metering_request_settings"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE white_label_company_periods"
+  ],
+  [
+   "public",
+   "COMMENT",
+   "COLUMN manual_email_outbox.delivery_reviewed_by"
+  ],
+  [
+   "public",
+   "COMMENT",
+   "FUNCTION gridex_manual_mail_original_part_v1(p_message_id uuid, p_mime_part integer, p_company_id uuid)"
+  ],
+  [
+   "public",
+   "COMMENT",
+   "FUNCTION gridex_platform_company_counts_v1(p_company_ids uuid[], p_view text, p_excluded_user_ids uuid[])"
+  ],
+  [
+   "public",
+   "COMMENT",
+   "TABLE manual_mail_model_runs"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "legal_template_versions legal_template_versions_content_sha256_key"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "manual_mail_model_runs manual_mail_model_runs_pkey"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "metering_mail_deferrals metering_mail_deferrals_pkey"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "metering_mail_proposals metering_mail_proposals_once"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "metering_mail_proposals metering_mail_proposals_pkey"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "metering_mail_settings metering_mail_settings_pkey"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "metering_mail_value_differences metering_mail_value_differences_once"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "metering_mail_value_differences metering_mail_value_differences_pkey"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "metering_request_case_events metering_request_case_events_once"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "metering_request_case_events metering_request_case_events_pkey"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "metering_request_cases metering_request_cases_one_per_period"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "metering_request_cases metering_request_cases_pkey"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "metering_request_settings metering_request_settings_pkey"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "tenant_legal_overrides tenant_legal_overrides_company_id_module_key_content_sha256_key"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "white_label_company_periods white_label_company_periods_pkey"
+  ],
+  [
+   "public",
+   "FK CONSTRAINT",
+   "manual_mail_model_runs manual_mail_model_runs_company_id_fkey"
+  ],
+  [
+   "public",
+   "FK CONSTRAINT",
+   "manual_mail_model_runs manual_mail_model_runs_inbound_message_id_fkey"
+  ],
+  [
+   "public",
+   "FK CONSTRAINT",
+   "metering_mail_deferrals metering_mail_deferrals_company_id_fkey"
+  ],
+  [
+   "public",
+   "FK CONSTRAINT",
+   "metering_mail_deferrals metering_mail_deferrals_request_id_fkey"
+  ],
+  [
+   "public",
+   "FK CONSTRAINT",
+   "metering_mail_proposals metering_mail_proposals_case_id_fkey"
+  ],
+  [
+   "public",
+   "FK CONSTRAINT",
+   "metering_mail_proposals metering_mail_proposals_company_id_fkey"
+  ],
+  [
+   "public",
+   "FK CONSTRAINT",
+   "metering_mail_settings metering_mail_settings_company_id_fkey"
+  ],
+  [
+   "public",
+   "FK CONSTRAINT",
+   "metering_mail_value_differences metering_mail_value_differences_company_id_fkey"
+  ],
+  [
+   "public",
+   "FK CONSTRAINT",
+   "metering_request_case_events metering_request_case_events_case_id_fkey"
+  ],
+  [
+   "public",
+   "FK CONSTRAINT",
+   "metering_request_case_events metering_request_case_events_company_id_fkey"
+  ],
+  [
+   "public",
+   "FK CONSTRAINT",
+   "metering_request_cases metering_request_cases_company_id_fkey"
+  ],
+  [
+   "public",
+   "FK CONSTRAINT",
+   "metering_request_cases metering_request_cases_customer_id_fkey"
+  ],
+  [
+   "public",
+   "FK CONSTRAINT",
+   "metering_request_settings metering_request_settings_company_id_fkey"
+  ],
+  [
+   "public",
+   "FK CONSTRAINT",
+   "white_label_company_periods white_label_company_periods_company_id_fkey"
+  ],
+  [
+   "public",
+   "FK CONSTRAINT",
+   "white_label_company_periods white_label_company_periods_white_label_platform_id_fkey"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "activate_customer_supply_v1(uuid, uuid, uuid, date, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_approve_actor_test_attestation(jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_bind_test_run_active_configuration()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_cancel_and_clear_system_test_run(uuid, uuid, uuid, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_capture_ediel_configuration_snapshot_v1_unchecked(uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_capture_ediel_test_configuration_snapshot(uuid, uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_company_readiness(uuid, uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_complete_company_readiness_job(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_record_actor_test_evidence(jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_replace_agt_test_run(jsonb, jsonb, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_replace_wizard_routes(uuid, uuid, uuid, uuid[], uuid[], text[], jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_request_actor_test_attestation(jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_run_architecture_reconciliation(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_save_ediel_actor_profile(jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_save_ediel_actor_profile_v1_unchecked(jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_save_ediel_brp_setting(uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_switch_ediel_test_settings(jsonb, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_switch_ediel_test_settings_batch(jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_tenant_operation_decision(uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_transition_tenant_lifecycle_v4_pre_replay_guard(uuid, text, bigint, text, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_apply_permission_source_v1(uuid, uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_ensure_signed_contract_sources_v1(uuid, uuid, uuid, uuid, uuid, uuid, text, timestamp with time zone, boolean, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_list_company_brp_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_received_sender_transport_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_register_company_brp_v1(uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_register_recipient_lookup_v1(uuid, uuid, uuid, text, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_recipient_candidates_v1(uuid, uuid, uuid, text, text, jsonb, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_recipient_lookup_projection_v1(uuid, uuid, uuid, text, text, jsonb, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_recipient_preview_v1(uuid, uuid, uuid, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_recipient_receipt_v1(uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_recipient_row_v1(uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_review_company_brp_v1(uuid, uuid, uuid, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_save_production_compensation_v1(uuid, text, uuid, uuid, jsonb, jsonb, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_verify_imported_grid_owners_v1(uuid, uuid, boolean, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_add_customer_support_message_v2(uuid, uuid, uuid, uuid, uuid, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_analytics_filter_options_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_approve_first_mail_v1(uuid, text, uuid, uuid, text, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_approve_metering_mail_proposal_v1(uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_archive_customer_v1(uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_assign_company_to_whitelabel_checked_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_assign_first_send_owner_v1(uuid, uuid, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_bridge_deprecated_canonical_event_bus()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_brp_loss_watch_candidates_v1(integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_case_overview_v1(uuid, uuid, text[], jsonb, jsonb, integer, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_check_portal_poa_history_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_claim_customer_operation_job_v1(text, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_claim_invoice_provider_events(uuid, text[], integer, uuid, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_claim_invoice_provider_events_for_operator_v1(uuid, integer, uuid, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_claim_signed_switch_job_v1(uuid, uuid, uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_claim_signed_z03_v1(uuid, uuid, uuid, uuid, text, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_claim_spot_import_alarm_v1(text, text[], jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_close_confirmed_switch_case_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_close_consent_for_revoked_link_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_commit_e66_series_rejection_v1(uuid, text, uuid, uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_complete_online_signature_poa_archive_v1(uuid, uuid, uuid, uuid, uuid, text, text, text, bigint)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_confirm_first_mail_v1(uuid, text, uuid, uuid, text, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_confirm_first_z03_resend_v1(uuid, uuid, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_confirm_first_z03_v1(uuid, uuid, uuid, uuid, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_contract_closed_outbox_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_contract_closed_references_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_contract_company_snapshot_v1(uuid, uuid, uuid, uuid, timestamp with time zone)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_contract_signing_chain_valid_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_create_internal_customer_contract_v1(uuid, uuid, uuid, uuid, uuid, jsonb, jsonb, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_create_legal_template_version(text, text, text, text, boolean, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_create_portfolio_settlement_correction(uuid, uuid, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_create_tenant_legal_override(uuid, text, text, text, text, text, boolean, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_create_website_customer_contract(uuid, jsonb, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_customer_data_purge_retention_months_v1(uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_customer_legal_allowed_keys_v1(text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_customer_metering_days_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_customer_portfolio_bidding_zones(uuid, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_customer_portfolio_monthly_internal(uuid, date, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_decide_billing_underlay_correction_v1(uuid, uuid, uuid, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_email_review_attempt_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_expire_overdue_powers_of_attorney_v1(integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_failed_portal_access_closure_notices_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finalize_admin_imported_signed_agreement_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finalize_customer_contract_signature_v1(text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finalize_customer_contract_signature_v2(text, text, text, text, boolean, text[], text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finalize_customer_contract_signature_v3(text, text, text, text, boolean, text[], text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finalize_customer_contract_signature_v4(text, text, text, text, boolean, text[], text, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finalize_signature_before_new_business_v1(text, text, text, text, boolean, text[], text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finalize_supplier_switch_v1(uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finalize_website_before_new_business_v1(uuid, uuid, uuid, uuid, text, timestamp with time zone, jsonb, jsonb, jsonb, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finalize_website_contract_signature(uuid, uuid, uuid, uuid, text, timestamp with time zone, jsonb, jsonb, jsonb, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finish_e66_point_delivery_v1(uuid, text, uuid, uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finish_e66_series_rejection_v1(uuid, text, uuid, uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finish_manual_mail_model_run_v1(uuid, text, uuid, jsonb, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_first_mail_overview_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_first_mail_transport_v1(uuid, text, uuid, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_first_send_owner_view_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_first_z03_allowed_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_first_z03_resend_state_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_first_z03_status_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_forecast_metering_history_v1(uuid, uuid, date, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_forecast_metering_period_totals_v1(uuid, uuid, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_forecast_point_inventory_v2(uuid, date, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_get_customer_contract_signature_receipt_v1(text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_guard_customer_file_deletion_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_guard_manual_mail_event_source_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_hold_e66_basis_review_v1(uuid, text, uuid, uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_invoice_has_metering_credit_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_keep_ended_power_of_attorney_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_list_due_contract_end_notices_v1(date, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_lock_customer_contract_tenant_snapshot()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_manual_mail_model_run_receipt_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_manual_mail_original_part_v1(uuid, integer, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_mark_portal_request_answered_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_materialize_publication_price_options_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_mail_block_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_mail_can_handle_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_mail_candidates_v1(integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_mail_case_companies_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_mail_close_rejected_files_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_mail_coverage_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_mail_decide_v1(uuid, uuid, uuid, text, text, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_mail_defer_v1(uuid, uuid, text, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_mail_internal_drafts_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_mail_mark_refused_v1(uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_mail_open_case_v1(uuid, uuid, timestamp with time zone, timestamp with time zone, text, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_mail_open_cases_v1(integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_mail_outbox_guard_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_mail_replaced_by_ediel_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_mail_set_sending_v1(uuid, uuid, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_mail_superadmin_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_mail_value_sources_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_request_set_sending_v1(uuid, uuid, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_mirror_invoice_provider_portal_status(uuid, uuid, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_missing_metering_points_v1(uuid, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_narrow_linked_poa_scopes_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_onboard_customer_graph(jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_open_confirmed_switch_case_v1(uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ops_health_checks_v2()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_platform_company_counts_v1(uuid[], text, uuid[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_portal_access_closure_status_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_power_of_attorney_revoke_scopes_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_process_ready_supplier_switch_activations(uuid, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_publish_market_price_preview_v2(text, text, text, date, date, timestamp with time zone, timestamp with time zone, numeric, timestamp with time zone, integer, integer, boolean, text, uuid[], text, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_publish_withdrawal_confirmation_v1(uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_queue_company_email_v1(uuid, jsonb, jsonb, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_read_e66_series_basis_v1(uuid, text, uuid, uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_read_manual_mail_v1(uuid, uuid, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_rebuild_company_analytics_month(uuid, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_rebuild_metering_monthly_consumption(uuid, date, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_reconcile_brp_days_v1(uuid, uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_reconcile_company_onboarding_tasks_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_record_brp_loss_outcome_v1(uuid, uuid, text, timestamp with time zone, timestamp with time zone, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_record_early_start_v1(uuid, uuid, uuid, text, integer, text, uuid, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_record_white_label_period_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_refresh_actor_certificate_statuses(text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_refresh_metering_actuals_v1(uuid, date, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_register_z03_origin_v1(uuid, uuid, uuid, uuid, uuid, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_release_signed_switch_after_contract_pdf_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_replace_failed_portal_access_closure_notice_v1(uuid, uuid, uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_requeue_company_provisioning_job_v1(uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_require_current_scope_poa_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_require_dynamic_price_consent_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_retry_contract_confirmation_v1(uuid, uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_review_company_legal_profile_v2(uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_review_first_mail_v1(uuid, text, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_run_end_to_end_reconciliation(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_seal_e66_with_request_handoff_v1(uuid, text, uuid, uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_set_grid_owner_request_idempotency_key()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_set_metering_billing_gate(uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_set_z03_automation_v1(uuid, uuid, uuid, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_snapshot_customer_portfolio_month(uuid, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_stop_repeated_scope_insert_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_store_verified_imap_intake_v1(jsonb, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_sync_poa_expires_at()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_touch_support_case_activity_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_update_company_and_rebuild_legal_profile(uuid, uuid, jsonb, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_upsert_internal_contract_offer_v3(uuid, uuid, jsonb, jsonb, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_website_order_terms_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_whitelabel_portfolio_overview(uuid, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_write_manual_mail_model_run_v1(uuid, text, jsonb, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_z03_automation_contract_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_z03_automation_enabled_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_z03_automation_paused_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "guard_machine_passed_actor_test_result()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "public_contract_feed_fingerprint_v1(uuid, text, text)"
+  ],
+  [
+   "public",
+   "INDEX",
+   "customer_cases_operation_key_uidx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "customer_legal_records_identity_uidx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "customer_legal_records_open_withdrawal_uidx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "customer_operation_tasks_first_mail_uidx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "grid_owner_information_requests_metering_case_uidx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "legal_template_versions_content_idx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "manual_mail_model_runs_company_idx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "manual_mail_model_runs_message_idx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "manual_mail_model_runs_open_idx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "metering_mail_proposals_company_idx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "metering_mail_value_differences_point_idx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "metering_request_cases_customer_idx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "metering_request_cases_information_uidx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "metering_request_cases_open_idx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "metering_values_current_mail_idx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "platform_data_import_runs_running_idx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "platform_usage_events_billable_application_uidx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "tenant_legal_overrides_content_idx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "white_label_company_periods_open_uidx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "white_label_company_periods_platform_idx"
+  ],
+  [
+   "public",
+   "POLICY",
+   "customer_operation_events customer_operation_events_tenant_read"
+  ],
+  [
+   "public",
+   "POLICY",
+   "customer_operation_jobs customer_operation_jobs_tenant_read"
+  ],
+  [
+   "public",
+   "POLICY",
+   "customer_operation_tasks gridex_db1_customer_operation_tasks_select"
+  ],
+  [
+   "public",
+   "POLICY",
+   "grid_owner_data_requests gridex_db1_grid_owner_data_requests_select"
+  ],
+  [
+   "public",
+   "POLICY",
+   "manual_mail_model_runs manual_mail_model_runs_service_read"
+  ],
+  [
+   "public",
+   "POLICY",
+   "metering_mail_deferrals metering_mail_deferrals_service"
+  ],
+  [
+   "public",
+   "POLICY",
+   "metering_mail_proposals metering_mail_proposals_service"
+  ],
+  [
+   "public",
+   "POLICY",
+   "metering_mail_settings metering_mail_settings_service"
+  ],
+  [
+   "public",
+   "POLICY",
+   "metering_mail_value_differences metering_mail_value_differences_service"
+  ],
+  [
+   "public",
+   "POLICY",
+   "metering_request_case_events metering_request_case_events_service"
+  ],
+  [
+   "public",
+   "POLICY",
+   "metering_request_cases metering_request_cases_service"
+  ],
+  [
+   "public",
+   "POLICY",
+   "metering_request_settings metering_request_settings_service"
+  ],
+  [
+   "public",
+   "POLICY",
+   "outbound_requests gridex_db1_outbound_requests_select"
+  ],
+  [
+   "public",
+   "ROW SECURITY",
+   "manual_mail_model_runs"
+  ],
+  [
+   "public",
+   "ROW SECURITY",
+   "metering_mail_deferrals"
+  ],
+  [
+   "public",
+   "ROW SECURITY",
+   "metering_mail_proposals"
+  ],
+  [
+   "public",
+   "ROW SECURITY",
+   "metering_mail_settings"
+  ],
+  [
+   "public",
+   "ROW SECURITY",
+   "metering_mail_value_differences"
+  ],
+  [
+   "public",
+   "ROW SECURITY",
+   "metering_request_case_events"
+  ],
+  [
+   "public",
+   "ROW SECURITY",
+   "metering_request_cases"
+  ],
+  [
+   "public",
+   "ROW SECURITY",
+   "metering_request_settings"
+  ],
+  [
+   "public",
+   "ROW SECURITY",
+   "white_label_company_periods"
+  ],
+  [
+   "public",
+   "TABLE",
+   "actor_test_attempt_evidence"
+  ],
+  [
+   "public",
+   "TABLE",
+   "actor_test_manual_attestations"
+  ],
+  [
+   "public",
+   "TABLE",
+   "company_provisioning_jobs"
+  ],
+  [
+   "public",
+   "TABLE",
+   "customer_portfolio_forecast_snapshots"
+  ],
+  [
+   "public",
+   "TABLE",
+   "forecast_run_items"
+  ],
+  [
+   "public",
+   "TABLE",
+   "manual_email_outbox"
+  ],
+  [
+   "public",
+   "TABLE",
+   "manual_mail_model_runs"
+  ],
+  [
+   "public",
+   "TABLE",
+   "metering_mail_deferrals"
+  ],
+  [
+   "public",
+   "TABLE",
+   "metering_mail_proposals"
+  ],
+  [
+   "public",
+   "TABLE",
+   "metering_mail_settings"
+  ],
+  [
+   "public",
+   "TABLE",
+   "metering_mail_value_differences"
+  ],
+  [
+   "public",
+   "TABLE",
+   "metering_request_case_events"
+  ],
+  [
+   "public",
+   "TABLE",
+   "metering_request_cases"
+  ],
+  [
+   "public",
+   "TABLE",
+   "metering_request_settings"
+  ],
+  [
+   "public",
+   "TABLE",
+   "tenant_email_outbox"
+  ],
+  [
+   "public",
+   "TABLE",
+   "white_label_company_periods"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "authorization_scopes authorization_scopes_identical_insert_tg"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "authorization_scopes authorization_scopes_require_current_poa_tg"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "companies white_label_period_record"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "company_memberships first_z03_close_assignment"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_blockers case_overview_blocker_customer"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_blockers case_overview_resolution"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_case_events gridex_touch_support_case_activity"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_cases case_overview_resolution"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_cases customer_file_deletion_hold"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_cases zz_withdrawal_stops_switch"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_cases zz_withdrawal_stops_switch_later"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_contract_signature_requests close_consent_for_revoked_link"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_contract_signature_requests first_z03_before_signature_request"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_contracts first_z03_before_contract"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_contracts release_signed_switch_after_contract_pdf"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_info_requests case_overview_resolution"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_legal_records portal_hold_insert"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_operation_tasks case_overview_resolution"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_operation_tasks first_mail_task_stays_open"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_portal_completions gridex_mark_portal_request_answered"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_processing_restrictions customer_file_deletion_hold"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customers customer_file_deletion_hold"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "domain_events gridex_contract_closed_references"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_ack_transaction_results close_finished_mail"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_outbox first_z03_before_queue"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_test_runs ediel_test_runs_hold_agt_lock"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "event_outbox gridex_contract_closed_outbox"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "grid_owner_data_requests case_overview_resolution"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "grid_owner_information_requests case_overview_resolution"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "inbound_operation_events manual_mail_event_source_guard"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "manual_email_outbox first_mail_manual_cleared"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "manual_email_outbox first_mail_manual_hold"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "manual_email_outbox first_mail_manual_insert"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "manual_email_outbox first_mail_manual_receipt"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "manual_email_outbox first_mail_manual_unclear"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "manual_email_outbox metering_mail_outbox_guard"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "manual_inbound_messages manual_mail_model_run_receipt"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "metering_values metering_mail_replaced_by_ediel"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "powers_of_attorney powers_of_attorney_narrow_scopes_tg"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "powers_of_attorney powers_of_attorney_tenant_acceptance_guard_tg"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "powers_of_attorney powers_of_attorney_terminal_guard_tg"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "supplier_switch_requests case_overview_resolution"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "supplier_switch_requests portal_hold_switch"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "tenant_email_outbox first_mail_customer_cleared"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "tenant_email_outbox first_mail_customer_hold"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "tenant_email_outbox first_mail_customer_insert"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "tenant_email_outbox first_mail_customer_receipt"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "tenant_email_outbox first_mail_customer_unclear"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "tenant_email_outbox first_mail_signature_contact"
+  ],
+  [
+   "public",
+   "VIEW",
+   "gridex_manual_mail_diagnostics_v1"
+  ],
+  [
+   "public",
+   "VIEW",
+   "gridex_manual_mail_review_v1"
+  ],
+  [
+   "public",
+   "VIEW",
+   "gridex_market_price_readiness_v"
+  ]
+ ],
+ "modified": [
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "context_before_supply_physical_scope_v1(uuid, uuid, uuid, boolean)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "registered_brp_v1(uuid, text, text, text, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "registered_ground_v1(uuid, text, text, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "supply_network_v1(uuid, text, text, text)"
+  ],
+  [
+   "gridex_brp_changes",
+   "TABLE",
+   "registry_grounds"
+  ],
+  [
+   "gridex_brp_changes",
+   "TABLE",
+   "registry_registrations"
+  ],
+  [
+   "gridex_brp_declaration_intake",
+   "FUNCTION",
+   "scope_v1(uuid, text, uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_brp_sources",
+   "FUNCTION",
+   "candidate_v1(jsonb, timestamp with time zone, uuid, text, uuid, uuid, uuid, timestamp with time zone, jsonb, uuid)"
+  ],
+  [
+   "gridex_brp_sources",
+   "FUNCTION",
+   "registry_basis_v1(uuid, text, text, text, text, timestamp with time zone, uuid)"
+  ],
+  [
+   "gridex_brp_sources",
+   "FUNCTION",
+   "require_source_v1(uuid, uuid, uuid, text, text, uuid, uuid, uuid, timestamp with time zone, uuid)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "FUNCTION",
+   "withdrawal_impact_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "require_registration_inventory_v1(uuid, text, uuid, text, boolean)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "FUNCTION",
+   "current_v1(uuid, text, uuid)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "FUNCTION",
+   "terminal_read_body_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "FUNCTION",
+   "terminal_review_body_v1(uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "consume_e66_value_v1(uuid, uuid, text, integer, uuid, jsonb, uuid[], text, bytea)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "newer_period_owns_hour_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "request_upgrade_state_v1(uuid)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "unstorable_code_v1(uuid, jsonb, text)"
+  ],
+  [
+   "gridex_e66_intake",
+   "TABLE",
+   "registration_rejections"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "readable_point_month_v1(uuid, uuid, date)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "refresh_locked_metering_months_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "VIEW",
+   "readable_months_v1"
+  ],
+  [
+   "gridex_ediel_common_header",
+   "FUNCTION",
+   "capture_source()"
+  ],
+  [
+   "gridex_ediel_header_negative_birth",
+   "FUNCTION",
+   "classify_utilts_missing_bgm_v1(text)"
+  ],
+  [
+   "gridex_ediel_header_negative_birth",
+   "FUNCTION",
+   "create_utilts_missing_bgm_v1(uuid, text, uuid, uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_ediel_header_negative_birth",
+   "FUNCTION",
+   "is_bound_v1(public.ediel_messages, boolean)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "own_configuration_changes_v1(uuid, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "pending_own_changes_v1(uuid)"
+  ],
+  [
+   "gridex_ediel_transport",
+   "FUNCTION",
+   "require_prodat_not_cancelled_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_network_registry_sources",
+   "FUNCTION",
+   "bi_claims_v1(uuid, jsonb)"
+  ],
+  [
+   "gridex_network_registry_sources",
+   "FUNCTION",
+   "claims_v1(uuid, jsonb)"
+  ],
+  [
+   "gridex_production_settings",
+   "FUNCTION",
+   "compensation_inputs_v1(uuid, text, uuid)"
+  ],
+  [
+   "gridex_production_settings",
+   "FUNCTION",
+   "delivery_registry_basis_v1(uuid, text, text, text, text, timestamp with time zone, uuid)"
+  ],
+  [
+   "gridex_production_settings",
+   "FUNCTION",
+   "read_registered_brp_v1(uuid, text, text, text, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_production_settings",
+   "FUNCTION",
+   "read_registry_basis_v1(uuid, text, text, text, text, timestamp with time zone, uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "append_prodat_validation_v5(uuid, text, uuid, text, text, text, text, text, text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "append_prodat_validation_v6(uuid, text, uuid, text, text, text, text, text, text, text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "apply_permission_group_v1(uuid, uuid, uuid, uuid, jsonb, uuid, jsonb, boolean)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "normal_switch_scope_effect_read_v1(uuid, uuid, uuid, jsonb, uuid[], uuid, jsonb, integer)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "normal_switch_scope_effect_v1(uuid, uuid, uuid, jsonb, uuid[], uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "other_supply_scope_effect_read_v1(uuid, uuid, uuid, jsonb, uuid[], uuid, jsonb, integer)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "other_supply_scope_effect_v1(uuid, uuid, uuid, jsonb, uuid[], uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "permission_held_deviations_v1(public.ediel_messages, jsonb, text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "record_prodat_answer_review_v1(uuid, uuid, boolean)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "review_permission_ending_v1(public.ediel_messages, uuid, integer)"
+  ],
+  [
+   "gridex_service_permission",
+   "FUNCTION",
+   "unapplied_history_messages_v1(uuid, uuid, text)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "s05_sender_registered_v1(uuid, text, jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE ediel_messages"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE ediel_unresolved_items"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE ediel_unresolved_messages"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE manual_inbound_messages"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "activate_customer_supply_v1(uuid, uuid, uuid, date, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_approve_actor_test_attestation(jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_bind_test_run_active_configuration()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_capture_ediel_configuration_snapshot_v1_unchecked(uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_capture_ediel_test_configuration_snapshot(uuid, uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_company_readiness(uuid, uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_record_actor_test_evidence(jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_request_actor_test_attestation(jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_run_architecture_reconciliation(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_save_ediel_actor_profile(jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_save_ediel_actor_profile_v1_unchecked(jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_tenant_operation_decision(uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_transition_tenant_lifecycle_v4_pre_replay_guard(uuid, text, bigint, text, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_apply_permission_source_v1(uuid, uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_list_company_brp_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_register_company_brp_v1(uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_register_recipient_lookup_v1(uuid, uuid, uuid, text, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_recipient_candidates_v1(uuid, uuid, uuid, text, text, jsonb, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_recipient_lookup_projection_v1(uuid, uuid, uuid, text, text, jsonb, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_recipient_preview_v1(uuid, uuid, uuid, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_review_company_brp_v1(uuid, uuid, uuid, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_save_production_compensation_v1(uuid, text, uuid, uuid, jsonb, jsonb, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_verify_imported_grid_owners_v1(uuid, uuid, boolean, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_archive_customer_v1(uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_bridge_deprecated_canonical_event_bus()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_brp_loss_watch_candidates_v1(integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_claim_invoice_provider_events(uuid, text[], integer, uuid, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_claim_invoice_provider_events_for_operator_v1(uuid, integer, uuid, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_close_confirmed_switch_case_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_complete_online_signature_poa_archive_v1(uuid, uuid, uuid, uuid, uuid, text, text, text, bigint)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_create_internal_customer_contract_v1(uuid, uuid, uuid, uuid, uuid, jsonb, jsonb, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_create_legal_template_version(text, text, text, text, boolean, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_create_portfolio_settlement_correction(uuid, uuid, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_create_tenant_legal_override(uuid, text, text, text, text, text, boolean, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_create_website_customer_contract(uuid, jsonb, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_customer_data_purge_retention_months_v1(uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_customer_legal_allowed_keys_v1(text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_customer_portfolio_bidding_zones(uuid, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_customer_portfolio_monthly_internal(uuid, date, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_decide_billing_underlay_correction_v1(uuid, uuid, uuid, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_email_review_attempt_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_expire_overdue_powers_of_attorney_v1(integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finalize_admin_imported_signed_agreement_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finalize_customer_contract_signature_v1(text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finalize_customer_contract_signature_v2(text, text, text, text, boolean, text[], text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finalize_signature_before_new_business_v1(text, text, text, text, boolean, text[], text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finalize_supplier_switch_v1(uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finalize_website_before_new_business_v1(uuid, uuid, uuid, uuid, text, timestamp with time zone, jsonb, jsonb, jsonb, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finalize_website_contract_signature(uuid, uuid, uuid, uuid, text, timestamp with time zone, jsonb, jsonb, jsonb, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finish_e66_point_delivery_v1(uuid, text, uuid, uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_forecast_metering_period_totals_v1(uuid, uuid, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_forecast_point_inventory_v2(uuid, date, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_get_customer_contract_signature_receipt_v1(text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_invoice_has_metering_credit_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_list_due_contract_end_notices_v1(date, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_lock_customer_contract_tenant_snapshot()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_materialize_publication_price_options_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_mirror_invoice_provider_portal_status(uuid, uuid, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_missing_metering_points_v1(uuid, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_onboard_customer_graph(jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_open_confirmed_switch_case_v1(uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ops_health_checks_v2()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_portal_access_closure_status_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_power_of_attorney_revoke_scopes_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_process_ready_supplier_switch_activations(uuid, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_publish_market_price_preview_v2(text, text, text, date, date, timestamp with time zone, timestamp with time zone, numeric, timestamp with time zone, integer, integer, boolean, text, uuid[], text, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_publish_withdrawal_confirmation_v1(uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_queue_company_email_v1(uuid, jsonb, jsonb, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_rebuild_company_analytics_month(uuid, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_rebuild_metering_monthly_consumption(uuid, date, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_reconcile_brp_days_v1(uuid, uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_reconcile_company_onboarding_tasks_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_record_brp_loss_outcome_v1(uuid, uuid, text, timestamp with time zone, timestamp with time zone, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_record_early_start_v1(uuid, uuid, uuid, text, integer, text, uuid, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_refresh_actor_certificate_statuses(text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_require_dynamic_price_consent_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_run_end_to_end_reconciliation(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_seal_e66_with_request_handoff_v1(uuid, text, uuid, uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_set_grid_owner_request_idempotency_key()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_set_metering_billing_gate(uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_snapshot_customer_portfolio_month(uuid, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_store_verified_imap_intake_v1(jsonb, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_sync_poa_expires_at()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_update_company_and_rebuild_legal_profile(uuid, uuid, jsonb, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_upsert_internal_contract_offer_v3(uuid, uuid, jsonb, jsonb, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_whitelabel_portfolio_overview(uuid, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "guard_machine_passed_actor_test_result()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "public_contract_feed_fingerprint_v1(uuid, text, text)"
+  ],
+  [
+   "public",
+   "INDEX",
+   "customer_legal_records_identity_uidx"
+  ],
+  [
+   "public",
+   "POLICY",
+   "customer_operation_events customer_operation_events_tenant_read"
+  ],
+  [
+   "public",
+   "POLICY",
+   "customer_operation_jobs customer_operation_jobs_tenant_read"
+  ],
+  [
+   "public",
+   "POLICY",
+   "customer_operation_tasks gridex_db1_customer_operation_tasks_select"
+  ],
+  [
+   "public",
+   "POLICY",
+   "grid_owner_data_requests gridex_db1_grid_owner_data_requests_select"
+  ],
+  [
+   "public",
+   "POLICY",
+   "outbound_requests gridex_db1_outbound_requests_select"
+  ],
+  [
+   "public",
+   "TABLE",
+   "actor_test_attempt_evidence"
+  ],
+  [
+   "public",
+   "TABLE",
+   "actor_test_manual_attestations"
+  ],
+  [
+   "public",
+   "TABLE",
+   "company_provisioning_jobs"
+  ],
+  [
+   "public",
+   "TABLE",
+   "customer_portfolio_forecast_snapshots"
+  ],
+  [
+   "public",
+   "TABLE",
+   "forecast_run_items"
+  ],
+  [
+   "public",
+   "TABLE",
+   "manual_email_outbox"
+  ],
+  [
+   "public",
+   "TABLE",
+   "tenant_email_outbox"
+  ],
+  [
+   "public",
+   "VIEW",
+   "gridex_market_price_readiness_v"
+  ]
+ ],
+ "removed": [
+  [
+   "public",
+   "CONSTRAINT",
+   "legal_template_versions legal_template_versions_content_sha256_key"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "tenant_legal_overrides tenant_legal_overrides_company_id_module_key_content_sha256_key"
+  ]
+ ]
+}

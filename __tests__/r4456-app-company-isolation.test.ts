@@ -65,11 +65,8 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
 vi.mock('@/lib/ediel/testing/agtEngine', async importOriginal => ({
   ...(await importOriginal<Row>()),
   createEdielSupplierAgtRun: async (input: unknown) => { io.calls.push(`agt-körning ${JSON.stringify(input)}`) },
-  createEdielSupplierAgtOutboundCommand: async (input: { companyId: string }) => {
-    io.calls.push(`agt-utskick ${JSON.stringify(input)}`)
-    return { id: id(input.companyId === company('A') ? 'A' : 'B', 'c5') }
-  },
 }))
+vi.mock('@/lib/ediel/testing/startTestRun', () => ({ startThroughGate: async (_: unknown, create: () => Promise<unknown>) => create() }))
 vi.mock('@/lib/ediel/orchestrator', async importOriginal => ({
   ...(await importOriginal<Row>()),
   sendQueuedEdielMessage: async (input: { edielMessageId: string }) => { io.calls.push(`sändning ${input.edielMessageId}`); return { id: input.edielMessageId } },
@@ -220,9 +217,6 @@ describe('handläggaren i bolag A skickar bolag B:s bolag och id', () => {
   const TESTING = {
     importPortalValidationFeedbackAction: { run: async (data: FormData) => (await import('@/app/admin/ediel/portal-feedback/actions')).importPortalValidationFeedbackAction(data), effect: 'insert ediel_portal_validation_feedback' },
     createEdielAgtRunAction: { run: async (data: FormData) => (await ediel()).createEdielAgtRunAction(data), effect: 'agt-körning' },
-    createEdielAgtOutboundCommandAction: { run: async (data: FormData) => (await ediel()).createEdielAgtOutboundCommandAction(data), effect: 'agt-utskick' },
-    createEdielAgtOutboundDraftAction: { run: async (data: FormData) => (await ediel()).createEdielAgtOutboundDraftAction(data), effect: 'agt-utskick' },
-    createEdielTestRunAction: { run: async (data: FormData) => (await ediel()).createEdielTestRunAction(data), effect: 'rpc canonical_capture_ediel_configuration_snapshot' },
   }
   describe.each(Object.entries(TESTING))('%s', (name, { run, effect }) => {
     it('nekar bolag B före läsning, skrivning och sändning och går igenom för det egna bolaget', async () => {
@@ -251,8 +245,8 @@ describe('handläggaren i bolag A skickar bolag B:s bolag och id', () => {
       expect(chosen.calls.some(call => call.startsWith(effect) && call.includes(company('B')))).toBe(true)
     }, 60_000)
 
-    if (name === 'createEdielTestRunAction' || name === 'createEdielAgtRunAction') return
-    const references = name === 'importPortalValidationFeedbackAction' ? [['edielMessageId', 'c5'], ['testRunId', 'cf']] : [['testRunId', 'cf']]
+    if (name === 'createEdielAgtRunAction') return
+    const references = [['edielMessageId', 'c5'], ['testRunId', 'cf']]
     it.each(references)('nekar %s från bolag B med samma svar som för ett okänt id', async (field, kind) => {
       const using = (value: string) => attempt(() => run(testing('A', { [field]: value })), 'A')
       const foreign = await using(id('B', kind))
@@ -263,11 +257,19 @@ describe('handläggaren i bolag A skickar bolag B:s bolag och id', () => {
     }, 60_000)
   })
 
-  it('plattformens administratör kan låta testkörningen avgöra bolaget, men inte blanda två bolag', async () => {
-    io.platform = true
-    const { run } = TESTING.createEdielAgtOutboundCommandAction
-    const byRun = await attempt(side => run(form({ testCaseCode: 'L1', testRunId: id(side, 'cf') })), 'B')
-    expect(byRun.calls.some(call => call.startsWith('agt-utskick') && call.includes(company('B')))).toBe(true)
-    expect((await attempt(() => run(testing('A', { testRunId: id('B', 'cf') })), 'A')).calls).toEqual([])
+  it('aktörstestets knappar kräver testbehörighet, som databasen', async () => {
+    const actions = await import('@/lib/ediel/actionAccess')
+    const others = io.permissions.filter(permission => permission !== 'ediel_testing.write')
+    io.permissions = [...new Set([...others, 'communication.write'])]
+    const start = await import('@/app/admin/platform/actor-testing/actions')
+    expect((await attempt(() => start.syncActorTestsAction(form({ company_id: company('A') })), 'A'))).toEqual({ outcome: 'Forbidden', calls: [] })
+    await expect(actions.requireEdielWriteActionAccess()).resolves.toBeTruthy()
+    io.permissions = [...io.permissions, 'ediel_testing.write']
+    await expect(actions.requireEdielTestingWriteActionAccess()).resolves.toBeTruthy()
+  }, 60_000)
+
+  it('oanvända åtgärder som startade eller skickade utan startspärren finns inte kvar', async () => {
+    const actions = await ediel()
+    for (const name of ['createEdielAgtOutboundCommandAction', 'createEdielAgtOutboundDraftAction', 'createEdielTestRunAction']) expect(name in actions).toBe(false)
   }, 60_000)
 })

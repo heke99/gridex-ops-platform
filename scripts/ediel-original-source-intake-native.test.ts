@@ -90,7 +90,7 @@ it('installed source producer ACLs require authenticated session actors while ex
 })
 
 it('actual authenticated contract intake preserves unqualified bytes and idempotency, rejects forged/current actors and rolls back a late native deny', async () => {
-  const f = await seedNormalSwitchNativeFixture({ deferOriginal: true })
+  const f = await seedNormalSwitchNativeFixture({ deferOriginal: true, unqualifiedIntake: true })
   const network = await attachNetworkRegistrySourceFixture(f)
   const networkArtifact = await archiveNetworkRegistrySource({ ...network.submission('SYNTHETIC network boundary for native intake mechanics', network.pdf('native intake scope only')), companyId: f.companyId, actorUserId: network.uploader.id })
   expect((await reviewNetworkRegistrySource({ ...networkArtifact, companyId: f.companyId, actorUserId: network.reviewer.id,

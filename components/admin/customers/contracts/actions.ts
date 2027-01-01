@@ -1,5 +1,6 @@
 'use server'
 
+import { parseMixedInterval, MIXED_INTERVAL_FIELD, MIXED_INTERVAL_REQUIRED_MESSAGE, type MixedInterval } from '@/lib/customer-contracts/mixedInterval'
 import { catalogPricesOverridden, firstContractPricingError, validateContractPricing } from '@/lib/customer-contracts/pricingValidation'
 import { revalidatePath } from 'next/cache'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -7,6 +8,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { archiveImportedContractPdf } from '@/lib/customer-contracts/importedContractArchive'
 import { redirect } from 'next/navigation'
+import { readOfferStart } from '@/lib/customer-contracts/offerStart'
 import { toInternalContractCreateError } from '@/lib/customer-contracts/internalPublicationRpcError'
 import { autoSendSigningLinkAfterCreate } from '@/lib/customer-contracts/autoSendSigningLink'
 import { SIGNED_AGREEMENT_WAITING_MESSAGE, SupplierTerminationWaitingError, companyEndingRefusal, getNewBusinessWait } from '@/lib/customer-contracts/waitingNewBusiness'
@@ -19,7 +21,7 @@ import {
 } from '@/lib/customer-contracts/invoiceFeeRule'
 import { importSignedAgreementForContract } from '@/lib/customer-contracts/importSignedAgreement'
 import { STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
-import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
+import { dynamicPriceContractType, isDynamicPriceContract, mixedPriceInterval } from '@/lib/customer-legal/obligations'
 import {
   SIGNED_AGREEMENT_IMPORTED_MESSAGE,
   SIGNED_AGREEMENT_IMPORT_FAILED_MESSAGE,
@@ -134,8 +136,11 @@ function buildPriceSnapshot(input: {
   adminFeeSek?: number | null
   breakFeeSek?: number | null
   vatRate?: number | null
+  intervalResolution?: string | null
 }) {
   return {
+    // Bara mixavtal behöver uppgiften. Övriga avtalstyper säger själva hur priset räknas.
+    ...(input.intervalResolution ? { interval_resolution: input.intervalResolution } : {}),
     fixedPriceOrePerKwh: input.fixedPriceOrePerKwh ?? null,
     spotMarkupOrePerKwh: input.spotMarkupOrePerKwh ?? null,
     variableFeeOrePerKwh: input.variableFeeOrePerKwh ?? null,
@@ -320,6 +325,12 @@ function parseCreateSigningChoice(
 }
 
 type ResolvedCreateSigningChoice = Extract<ResolvedSigningChoice, { ok: true }>
+
+/** Mixavtalets rörliga del: per månad, timme eller kvart. Null för övriga avtalstyper. */
+function mixedIntervalResolution(formData: FormData, saved?: CustomerContractRow['price_snapshot']): MixedInterval | null | 'missing' {
+  if (parseContractType(formData.get('contract_type')) !== 'mixed') return null
+  return (formData.has(MIXED_INTERVAL_FIELD) ? parseMixedInterval(formData.get(MIXED_INTERVAL_FIELD)) : mixedPriceInterval(saved)) ?? 'missing'
+}
 
 // G2-DYNPRIS-SAMTYCKE: importing an already signed hourly/quarter agreement
 // requires the staff confirmation; validated before the contract is created.
@@ -574,7 +585,7 @@ const SUPPLIER_TERMINATION_MESSAGES: ReadonlyArray<readonly [string, string]> = 
   ['supplier_termination_ground_required', 'Ange den omständighet som uppsägningen grundas på.'],
   ['supplier_termination_kind_required', 'Välj om uppsägningen är en hävning eller en annan uppsägning.'],
   ['supplier_termination_end_required', 'Ange hävningsdagen, alltså sista leveransdagen. Den ska vara i dag eller senare.'],
-  ['supplier_termination_end_in_past', 'Hävningsdagen har passerat. Z08H kan inte sändas för en dag som har varit. Ange en hävningsdag som är i dag eller senare.'],
+  ['supplier_termination_end_in_past', 'Hävningsdagen har passerat. Hävningen kan inte anmälas för en dag som har varit. Ange en hävningsdag som är i dag eller senare.'],
   ['supplier_termination_disconnection_answer_required', DISCONNECTION_ANSWER_MESSAGE],
   ['supplier_termination_disconnection_day_required', DISCONNECTION_DAY_MESSAGE],
   ['supplier_termination_other_kind_recorded', 'Uppsägningen är redan registrerad med ett annat slag eller utan slag. Inget har ändrats. Rätta den med en orsak till rättelse.'],
@@ -583,7 +594,7 @@ const SUPPLIER_TERMINATION_MESSAGES: ReadonlyArray<readonly [string, string]> = 
   ['supplier_termination_correction_forbidden', 'Du saknar behörighet att rätta uppsägningen i det här bolaget.'],
   ['supplier_termination_correction_reason_required', 'Skriv varför den registrerade uppsägningen rättas.'],
   ['supplier_termination_not_recorded', 'Avtalet har ingen registrerad uppsägning att rätta.'],
-  ['supplier_termination_z08h_sent', 'Z08H har redan sänts för uppsägningen, så nätföretaget har fått uppgiften. Uppsägningen kan därför inte rättas här.'],
+  ['supplier_termination_z08h_sent', 'Hävningen är redan anmäld till nätföretaget. Uppsägningen kan därför inte rättas här.'],
   ['supplier_termination_task_closed', 'Anmälan är redan registrerad. Uppsägningen kan inte rättas här.'],
   ['NY13_anvisat_avtal', 'Kunden har en anvisad leverans. Ett anvisat avtal får inte hävas.'],
   ['NY13_franskoppling_under_sex_manader', 'Det har gått mindre än sex månader sedan anläggningen kopplades från. Avtalet får inte hävas än.'],
@@ -643,7 +654,7 @@ export async function createContractFromOfferAction(formData: FormData) {
     return {status:'invalid' as const, message: entry?.[1] ?? 'Välj hur avtalet ska signeras.',
       field: entry ? fields[entry[0] as keyof typeof fields] : 'signing_method'}
   }
-  const consentError = staffDynamicPriceConsentError(formData, signingChoice, offer.contract_type)
+  const consentError = staffDynamicPriceConsentError(formData, signingChoice, dynamicPriceContractType(offer.contract_type, offer.version_snapshot, offer.commercial_snapshot))
   if (consentError) return consentError
   if (invoiceFeeRefused({ energyDirection: offer.energy_direction, invoiceFeeSek: offer.invoice_fee_sek, components: offerFeeRows(offer), agreedOn: signingChoice.signedDate })) {
     return { status: 'invalid' as const, message: OFFER_INVOICE_FEE_REFUSED_MESSAGE, field: 'contract_offer_id' }
@@ -654,7 +665,9 @@ export async function createContractFromOfferAction(formData: FormData) {
   await assertCustomerSiteTenant({ companyId, customerId, siteId })
   await assertMeteringPointTenant({ companyId, customerId, siteId, meteringPointId })
 
-  const startsAt = parseStringOrNull(formData.get('starts_at'))
+  const selectionStart = readOfferStart(formData, offer.energy_direction, signingChoice.importSignedAgreement)
+  if ('status' in selectionStart && offer.energy_direction === 'consumption') return selectionStart
+  const startsAt = ('start' in selectionStart && selectionStart.start?.requested_start_date) || parseStringOrNull(formData.get('starts_at'))
   const signedAt: string | null = null
   const endsAt = parseStringOrNull(formData.get('ends_at'))
   const terminationNoticeDate = parseStringOrNull(formData.get('termination_notice_date'))
@@ -815,9 +828,13 @@ export async function createContractFromOfferAction(formData: FormData) {
       : frozenCatalogPriceComponents
   const hasFrozenOfferSnapshot =
     frozenBaseComponents.length > 0 || selectedPriceComponents.length > 0
+  // Mixavtalets rörliga del följer med till kundens avtal, oavsett var i avtalsmallen den står.
+  const offerInterval = offer.contract_type === 'mixed' ? mixedPriceInterval(offer.version_snapshot, offer.commercial_snapshot) : null
+  const intervalField = offerInterval ? { interval_resolution: offerInterval } : {}
   const priceSnapshot = resolvedSelection
     ? {
         ...offer.commercial_snapshot,
+        ...intervalField,
         snapshot_schema: 'gridex_contract_pricing_v6_selection',
         source: 'internal_customer_contract_selection',
         contract_type: offer.contract_type,
@@ -839,12 +856,14 @@ export async function createContractFromOfferAction(formData: FormData) {
     : hasFrozenOfferSnapshot
       ? {
           ...offer.commercial_snapshot,
+          ...intervalField,
           source: 'internal_customer_contract_catalog_snapshot',
           contract_type: offer.contract_type,
           base_price_components_snapshot: frozenBaseComponents,
           price_components_snapshot: selectedPriceComponents,
         }
       : buildPriceSnapshot({
+          intervalResolution: offerInterval,
           fixedPriceOrePerKwh: offer.fixed_price_ore_per_kwh,
           spotMarkupOrePerKwh: offer.spot_markup_ore_per_kwh,
           variableFeeOrePerKwh: offer.variable_fee_ore_per_kwh,
@@ -869,6 +888,8 @@ export async function createContractFromOfferAction(formData: FormData) {
     offer,
   })
 
+  if ('status' in selectionStart) return selectionStart
+  const offerStart = selectionStart.start
   const canonicalCommand = resolvedSelection
     ? await supabaseService.rpc('gridex_create_internal_customer_contract_v1', {
         p_company_id: companyId,
@@ -881,6 +902,7 @@ export async function createContractFromOfferAction(formData: FormData) {
           status,
           contract_name: offer.name,
           starts_at: startsAt,
+          ...offerStart,
           ends_at: endsAt,
           signed_at: null,
           termination_notice_date: terminationNoticeDate,
@@ -897,7 +919,9 @@ export async function createContractFromOfferAction(formData: FormData) {
     ? ((canonicalCommand.data as Record<string, unknown>)
         .contract as CustomerContractRow | undefined)
     : undefined
+  if (resolvedSelection && !canonicalContract?.id) throw new Error('Avtalet kunde inte bekräftas.')
   const contract = canonicalContract ?? await createCustomerContract({
+    offerStart,
     companyId,
     customerId,
     siteId,
@@ -951,6 +975,13 @@ export async function createContractFromOfferAction(formData: FormData) {
     actorUserId: user.id,
   })
 
+  if (offerStart) {
+    const saved = contract as CustomerContractRow & Partial<typeof offerStart>
+    if (saved.company_id !== companyId || saved.customer_id !== customerId || saved.starts_at !== startsAt ||
+        saved.requested_start_mode !== offerStart.requested_start_mode || saved.requested_start_date !== startsAt ||
+        saved.calculated_earliest_start_date !== offerStart.calculated_earliest_start_date || saved.expected_start_at !== startsAt ||
+        saved.start_date_source !== offerStart.start_date_source) throw new Error('Kontrollera startvalet på kundkortet innan signering.')
+  }
   await addCustomerContractEvent({
     companyId,
     customerContractId: contract.id,
@@ -1033,7 +1064,10 @@ export async function createContractAction(formData: FormData) {
     return {status:'invalid' as const, message: entry?.[1] ?? 'Välj hur avtalet ska signeras.',
       field: entry ? fields[entry[0] as keyof typeof fields] : 'signing_method'}
   }
-  const consentError = staffDynamicPriceConsentError(formData, signingChoice, parseContractType(formData.get('contract_type')))
+  const mixedInterval = mixedIntervalResolution(formData)
+  if (mixedInterval === 'missing') return { status: 'invalid' as const, message: MIXED_INTERVAL_REQUIRED_MESSAGE, field: MIXED_INTERVAL_FIELD }
+  const consentError = staffDynamicPriceConsentError(formData, signingChoice,
+    dynamicPriceContractType(parseContractType(formData.get('contract_type')), { interval_resolution: mixedInterval }))
   if (consentError) return consentError
   const status: CustomerContractRow['status'] = signingChoice.createStatus
   const siteId = parseStringOrNull(formData.get('site_id'))
@@ -1110,6 +1144,7 @@ export async function createContractAction(formData: FormData) {
     breakFeeSek,
     vatRate,
     priceSnapshot: buildPriceSnapshot({
+      intervalResolution: mixedInterval,
       fixedPriceOrePerKwh,
       spotMarkupOrePerKwh,
       variableFeeOrePerKwh,
@@ -1450,6 +1485,9 @@ export async function updateContractAction(formData: FormData) {
     endsAt,
   }))
   if (updatePricingError) throw new Error(updatePricingError)
+  const mixedInterval = mixedIntervalResolution(formData, before.price_snapshot)
+  // Ett förslag som avbryts behöver inte kompletteras först.
+  if (mixedInterval === 'missing' && !['cancelled', 'expired', 'terminated'].includes(nextStatus)) throw new Error(MIXED_INTERVAL_REQUIRED_MESSAGE)
   const endedBy = nextStatus === 'terminated' && before.status !== 'terminated'
     ? await requireContractEndedBy(formData, { companyId, customerContractId: contractId })
     : null
@@ -1480,6 +1518,7 @@ export async function updateContractAction(formData: FormData) {
       priceSnapshot: {
         ...manualProductionConfiguration(before),
         ...buildPriceSnapshot({
+          intervalResolution: mixedInterval === 'missing' ? null : mixedInterval,
           fixedPriceOrePerKwh,
           spotMarkupOrePerKwh,
           variableFeeOrePerKwh,

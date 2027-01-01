@@ -226,7 +226,12 @@ it('FK-U-F-065-1-04/E73', ({ task }) => {
 
 // AV07, U §3.3. Simulated agreement rows are separate from the message.
 const db = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }))
-const bulk=vi.hoisted(()=>({create:vi.fn(),send:vi.fn()}))
+const bulk=vi.hoisted(()=>({create:vi.fn(),send:vi.fn(),task:vi.fn()}))
+// Månadsjobbets egna kontroller har egna prov. Här prövas avtal och fullmakt utan attrapp.
+vi.mock('@/lib/metering/requestSettings',()=>({automaticMeteringRequestsEnabled:async()=>true,meteringRequestEnvironment:async()=>'test'}))
+vi.mock('@/lib/metering/validation',()=>({evaluateMeteringCompletenessForMonth:async()=>({issues:[{code:'metering_values_missing'}]})}))
+vi.mock('@/lib/metering/contractMeteringResolution',()=>({loadMeteringResolutionRequirements:async()=>new Map()}))
+vi.mock('@/lib/customers/dataTasks',()=>({createCustomerDataTask:bulk.task}))
 vi.mock('server-only',()=>({}))
 vi.mock('@/lib/cis/db',()=>({createGridOwnerDataRequest:bulk.create}))
 vi.mock('@/lib/ediel/orchestrator',()=>({prepareAndQueueUtiltsE73:bulk.send}))
@@ -435,6 +440,8 @@ describe('AV07 live source selection with synthetic database ports', () => {
         ilike: (field: string, value: string) => query.eq(field, value),
         is: (field: string, value: unknown) => query.eq(field, value),
         lte: (field: string, value: string) => { found = found.filter(r => String(r[field]) <= value); return query },
+        lt: (field: string, value: string) => { found = found.filter(r => String(r[field]) < value); return query },
+        gt: (field: string, value: string) => { found = found.filter(r => String(r[field]) > value); return query },
         or: (filter: string) => {
           if (filter.startsWith('company_id.')) {
             expect(filter).toBe(`company_id.is.null,company_id.eq."${companyId}"`)
@@ -442,6 +449,9 @@ describe('AV07 live source selection with synthetic database ports', () => {
           } else found = found.filter(r => r.valid_to === null || String(r.valid_to) > scope.now.toISOString())
           return query
         },
+        in: (field: string, values: unknown[]) => { found = found.filter(row => values.includes(row[field])); return query },
+        order: () => query,
+        range: async (from: number, to: number) => ({ data: found.slice(from, to + 1), error: null }),
         limit: async (n: number) => ({ data: found.slice(0, n), count: found.length, error: null }),
         maybeSingle: async () => ({ data: found.length === 1 ? found[0] : null, error: found.length > 1 ? {} : null }),
       }
@@ -678,6 +688,58 @@ describe('AV07 live source selection with synthetic database ports', () => {
     }))
     expect(db.rpc).toHaveBeenCalledTimes(mode==='valid'?1:0)
     expect(bulk.send).toHaveBeenCalledTimes(mode==='valid'?1:0)
+  })
+  it.each(['valid','revoked','missing'])('månadsjobbet med %s fullmakt låser aldrig personalens begäran',async mode=>{
+    const {runMeteringMarketDataAutopilot}=await import('@/lib/metering/monthlyAutopilot')
+    const {queueStaffBulkMeteringRequests,bulkMeteringPeriod}=await import('@/lib/cis/bulkMeteringCoverage')
+    vi.setSystemTime(new Date('2026-12-15T12:00:00Z'))
+    const period=bulkMeteringPeriod('2026-11')
+    const terms=structuredClone(agreement.terms)
+    Object.assign(terms.series,{periodStart:period.start,periodEnd:period.end})
+    rows.tenant_bilateral_agreements[0].terms=terms
+    ports.structure.mockImplementation(async()=>({legalSupplier:'12345',legalNetwork:'54321',objectId:source.objectId,identityAgency:'9',
+      periodStart:period.start,periodEnd:period.end,snapshotId:id(79),readsetHash:'b'.repeat(64),selection:structuredClone(selection),resolution,
+      fields:{productCode:'8716867000030',measurementMethod:method,reportingFrequency:'D'}}))
+    const powers=rows.powers_of_attorney
+    if(mode==='revoked')powers[0].revoked_at=times.valid_from
+    if(mode==='missing')rows.powers_of_attorney=[]
+    Object.assign(rows.metering_points[0],{status:'active',customer_site_id:null})
+    rows.grid_owner_data_requests=[]
+    bulk.task.mockReset().mockResolvedValue(undefined)
+    bulk.create.mockReset().mockImplementation(async p=>{
+      const found=rows.grid_owner_data_requests.find(row=>row.automation_key===p.automationKey)
+      if(found)return found
+      const saved={...request,authorization_document_id:p.authorizationDocumentId??null,
+        automation_origin:p.automationOrigin,automation_key:p.automationKey,
+        requested_period_start:p.requestedPeriodStart.slice(0,10),requested_period_end:p.requestedPeriodEnd.slice(0,10),
+        request_payload:{...p.requestPayload,authorization_document_id:p.authorizationDocumentId??null,
+          requested_period_start:p.requestedPeriodStart,requested_period_end:p.requestedPeriodEnd}}
+      rows.grid_owner_data_requests.push(saved)
+      return saved
+    })
+    // Förberedelsens avtalsprövning är den riktiga. Den läser den sparade begäran.
+    bulk.send.mockReset().mockImplementation(async()=>{
+      await assertE73RequestAgreement({...input,stage:'prepare',expected:{...expected,start:period.start,end:period.end}})
+      return {id:id(61)}
+    })
+    const month=()=>runMeteringMarketDataAutopilot({companyId,billingMonth:'2026-11',actorUserId,communicationRouteByPoint:new Map([[id(8),routeId]])})
+    const result=await month()
+    if(mode==='valid') {
+      expect(result.decisions).toMatchObject([{decision:'RETRY',dataRequestId:requestId}])
+      expect(rows.grid_owner_data_requests).toMatchObject([{authorization_document_id:id(9),request_payload:{ediel_environment:'test',communication_route_id:routeId}}])
+      return
+    }
+    expect(result.decisions).toMatchObject([{decision:'REVIEW',error:expect.stringContaining('fullmakt')}])
+    expect(rows.grid_owner_data_requests).toEqual([])
+    expect(bulk.send).not.toHaveBeenCalled()
+    // Fullmakten kompletteras. Personalens begäran för samma månad går igenom.
+    rows.powers_of_attorney=[{...powers[0],revoked_at:null}]
+    db.rpc.mockReset().mockResolvedValue({data:'token',error:null})
+    const batch={period,sites:[{...customer,id:id(6)}],meteringPoints:[{...site,id:id(8)}],coverage:new Map([[id(8),{request:'none',status:'empty'}]])}
+    const staff=await queueStaffBulkMeteringRequests({actorUserId,environment,
+      selection:batch as unknown as Parameters<typeof queueStaffBulkMeteringRequests>[0]['selection']})
+    expect(staff.outcomes).toMatchObject([{status:'queued'}])
+    expect(rows.grid_owner_data_requests).toMatchObject([{automation_origin:'staff_bulk_metering_v1',authorization_document_id:id(9)}])
   })
   const resolve = async () => (await import('@/lib/ediel/utilts/e73LocationReview')).staffE73Document({
     companyId, actorUserId, environment, customerId:id(5), siteId:id(6), pointId:id(8), ownerId:id(7),

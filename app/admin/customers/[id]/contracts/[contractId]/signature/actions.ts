@@ -1,5 +1,7 @@
 'use server'
 
+import { MIXED_INTERVAL_FIELD, MIXED_INTERVAL_REQUIRED_MESSAGE } from '@/lib/customer-contracts/mixedInterval'
+import { signatureEmailBlocker, signatureEmailErrorMessage } from '@/lib/customer-contracts/signatureEmailReadiness'
 import { recordEarlyStartRequest } from '@/lib/customer-legal/earlyStartRequest'
 import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { SEND_CONTRACT_SIGNATURE_REQUIREMENT, SIGNATURE_COMPANY_NOT_OPERATIONAL } from './policy'
@@ -111,6 +113,9 @@ export async function saveContractWithFeedbackAction(formData: FormData): Promis
     if (error instanceof Error && ['Moms måste ligga mellan 0 och 100 procent.', 'Moms för nya konsumtionspriser måste vara 25 procent.'].includes(error.message)) {
       return {status: 'invalid', field: 'vat_rate', message: error.message}
     }
+    if (error instanceof Error && error.message === MIXED_INTERVAL_REQUIRED_MESSAGE) {
+      return {status: 'invalid', field: MIXED_INTERVAL_FIELD, message: error.message}
+    }
     if (error instanceof Error && error.message === 'Slutdatum kan inte vara före startdatum.') {
       return {status: 'invalid', field: 'ends_at', message: error.message}
     }
@@ -175,6 +180,8 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
     if (!await canSendSignatureForCompany(companyId)) {
       throw new Error(SIGNATURE_COMPANY_NOT_OPERATIONAL)
     }
+    const emailBlocker = await signatureEmailBlocker(companyId)
+    if (emailBlocker) throw new Error(emailBlocker)
 
     const { data: contract, error: contractError } = await supabaseService
       .from('customer_contracts')
@@ -221,7 +228,8 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
     revalidatePath(`/admin/customers/${customerId}/contracts/${contractId}/signature`)
   } catch (error) {
     unstable_rethrow(error)
-    const message = error instanceof Error ? error.message : 'Signeringslänken kunde inte skickas.'
+    const message = signatureEmailErrorMessage(error)
+      ?? (error instanceof Error ? error.message : 'Signeringslänken kunde inte skickas.')
     redirect(
       `/admin/customers/${customerId}/contracts/${contractId}/signature?error=${encodeURIComponent(message)}`,
     )

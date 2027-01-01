@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
-const io = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, sent: [] as Row[], mail: [] as Row[], markedSent: [] as Row[], failTable: '', providerError: false, tenantAllowed: true, resendTransport: 'current', resendChecks: [] as Row[], completeBeforeProviderError: false, commandCommitted: false, loseCommandReply: false }))
+const io = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, sent: [] as Row[], mail: [] as Row[], commands: [] as Row[], markedSent: [] as Row[], failTable: '', providerError: false, tenantAllowed: true, resendTransport: 'current', resendChecks: [] as Row[], completeBeforeProviderError: false, commandCommitted: false, loseCommandReply: false }))
 
 function query(table: string) {
   const filters: Array<(row: Row) => boolean> = []
@@ -38,11 +38,13 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
     return { data: io.resendTransport, error: null }
   }
   if (name !== 'gridex_queue_customer_contract_signature_command_v1') throw new Error('unexpected RPC')
+  io.commands.push(args)
   const mail = args.p_mail as Row | null
   if (!mail && !io.commandCommitted) return { data: null, error: null }
   if (mail) {
     io.mail.push(mail)
     Object.assign(io.tables.tenant_email_outbox[0], { html_body: mail.html, subject: mail.subject })
+    rememberProof(mail)
     io.markedSent.push({ p_request_id: 'request-a', p_company_id: 'company-a' })
     io.commandCommitted = true
     if (io.loseCommandReply) return { data: null, error: { message: 'synthetic_lost_command_reply' } }
@@ -58,7 +60,7 @@ vi.mock('@/lib/website/customerApplicationCommunication', () => ({ companyEmailC
 // durable dispatcher run while provider transport stays in memory.
 vi.mock('@/lib/email/companyEmailSettings', () => ({ getEffectiveSender: async () => ({ from: 'supplier@example.invalid', senderEmail: 'supplier@example.invalid', mode: 'platform' }) }))
 vi.mock('@/lib/email/emailTemplates', () => ({ getCompanyEmailTemplate: async () => ({
-  id: 'template-a', template_key: 'contract.signature_requested', subject: 'Agreement', body_html: '<p><a href="{{portal_url}}">Signera</a></p>', language: 'sv',
+  company_id:'company-a', is_active:true, updated_at:'synthetic-1', body_text:null, id: 'template-a', template_key: 'contract.signature_requested', subject: 'Agreement', body_html: '<p><a href="{{portal_url}}">Signera</a></p>', language: 'sv',
 }) }))
 vi.mock('@/lib/tenant/operationPolicy', () => ({ getTenantOperationDecision: async () => ({ allowed: io.tenantAllowed, reason_code:'tenant_suspended',company_status:'suspended' }) }))
 vi.mock('@/lib/email/communicationLogs', () => ({ markCommunicationFailed: async () => null, markCommunicationSent: async () => null }))
@@ -78,8 +80,19 @@ import { sendOnlineContractSignatureRequest } from '@/lib/customer-contracts/onl
 const scope = { companyId: 'company-a', customerId: 'customer-a', contractId: 'contract-a', signatureRequestId: 'request-a', communicationLogId: 'log-a' }
 const row = () => io.tables.tenant_email_outbox[0]
 
+import { createHash } from 'node:crypto'
+import { queueProof, serverPolicy } from '@/lib/customer-contracts/signingOrigin'
+function rememberProof(mail:Row){
+  const token=String(mail.signing_url).slice(-64)
+  Object.assign(row(),{text_body:mail.text,subject:mail.subject,html_body:mail.html})
+  Object.assign(io.tables.communication_logs[0],{subject:mail.subject,recipient_email:'signer@example.invalid',template_key:'contract.signature_requested',
+    template_version:mail.template_version,metadata:{signature_request_id:'request-a',contract_id:'contract-a',template_snapshot:mail.template_snapshot}})
+  Object.assign(io.tables.customer_contract_signature_requests[0],{token_hash:createHash('sha256').update(token).digest('hex'),
+    metadata:{signature_command_log_id:'log-a',signature_command_outbox_id:'outbox-a'}})
+}
 beforeEach(() => {
-  io.sent = []; io.mail = []; io.markedSent = []; io.failTable = ''; io.providerError = false;io.tenantAllowed=true
+  vi.stubEnv('PUBLIC_SIGNING_BASE_URL','https://fixture.example.invalid')
+  io.commands = []; io.sent = []; io.mail = []; io.markedSent = []; io.failTable = ''; io.providerError = false;io.tenantAllowed=true
   io.resendTransport = 'current'; io.resendChecks = []; io.completeBeforeProviderError = false
   io.commandCommitted = false; io.loseCommandReply = false
   vi.stubGlobal('fetch', () => { throw Error('network_forbidden_signature_dispatch_fixture') })
@@ -93,9 +106,15 @@ beforeEach(() => {
       metadata: { signature_request_id: 'request-a', contract_id: 'contract-a' } }],
     customer_contract_signature_requests: [{ id: 'request-a', company_id: 'company-a', customer_id: 'customer-a', customer_contract_id: 'contract-a',
       recipient_email: 'signer@example.invalid', revoked_at: null, used_at: null, expires_at: '2035-01-01T00:00:00.000Z' }],
-    customers: [{ id: 'customer-a', company_id: 'company-a', full_name: 'Synthetic signer', customer_number: 'S1' }],
+    customers: [{ id: 'customer-a', company_id: 'company-a', full_name: 'Synthetic signer', customer_number: 'S1',
+      normalized_email: 'signer@example.invalid', archived_at: null, anonymized_at: null, merged_into_customer_id: null }],
     company_email_templates: [{ id: 'template-a', company_id: 'company-a', template_key: 'contract.signature_requested', language: 'sv' }],
   }
+  const url='https://fixture.example.invalid/sign/contract/'+'a'.repeat(64)
+  const template={template_id:'template-a',template_key:'contract.signature_requested',language:'sv',updated_at:'synthetic-1',subject:'Agreement',body_html:'<p><a href="{{portal_url}}">Signera</a></p>',body_text:null}
+  const mail={subject:'Agreement',html:'<p><a href="'+url+'">Signera</a></p>',text:'Signera'}
+  const signing_origin=queueProof(scope,serverPolicy('company-a',template,template.updated_at),mail,url)
+  rememberProof({...mail,signing_url:url,template_version:template.updated_at,template_snapshot:{...template,signing_origin}})
 })
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 
@@ -264,5 +283,107 @@ describe('customer-card resend through the durable outbox', () => {
     await processTenantEmailOutbox()
     expect(row().status).toBe('sent')
     expect(row().provider_message_id).toBe('later-owner-receipt')
+  })
+})
+
+describe('signature contact before the first command or replay', () => {
+  const request = () => sendOnlineContractSignatureRequest({
+    companyId: 'company-a', customerId: 'customer-a', contractId: 'contract-a',
+    recipientEmail: '  SIGNER@Example.Invalid ', actorUserId: 'staff-a',
+  })
+
+  it('uses the normalized contact on both command calls and rechecks on concurrent retries', async () => {
+    io.loseCommandReply = true
+    await expect(request()).rejects.toThrow(/kunde inte bekräftas/)
+    expect(io.mail).toHaveLength(1)
+    expect(io.markedSent).toHaveLength(1)
+    expect(io.sent).toHaveLength(0)
+    const replays = await Promise.all([request(), request()])
+    expect(replays.map(r => [r.request.request_id, r.deliveryStatus]))
+      .toEqual([['request-a', 'queued'], ['request-a', 'queued']])
+    expect(io.commands.map(c => [c.p_company_id, c.p_customer_id, c.p_recipient_email, c.p_mail === null]))
+      .toEqual([true, false, true, true].map(empty => ['company-a', 'customer-a', 'signer@example.invalid', empty]))
+    io.tables.customers[0].normalized_email = 'changed@example.invalid'
+    await expect(request()).rejects.toThrow(/rätt kundkort/)
+    expect(io.commands).toHaveLength(4)
+    expect(io.mail).toHaveLength(1)
+    expect(io.markedSent).toHaveLength(1)
+    expect(io.sent).toHaveLength(0)
+  })
+
+  it.each([
+    { label: 'missing', change: null },
+    { label: 'other tenant', change: { company_id: 'company-b' } },
+    { label: 'other customer', change: { id: 'customer-b' } },
+    { label: 'missing contact', change: { normalized_email: null } },
+    { label: 'changed contact', change: { normalized_email: 'other@example.invalid' } },
+    { label: 'archived', change: { archived_at: '2026-01-02T00:00:00Z' } },
+    { label: 'anonymized', change: { anonymized_at: '2026-01-02T00:00:00Z' } },
+    { label: 'merged', change: { merged_into_customer_id: 'customer-z' } },
+    { label: 'lookup failed', change: {}, lookupError: true },
+  ])('stops both clicks before the command when the contact is $label', async entry => {
+    const current = io.tables.customers[0]
+    io.tables.customers = [
+      ...(entry.change ? [{ ...current, ...entry.change }] : []),
+      { ...current, id: 'customer-z' },
+      { ...current, id: 'other-tenant-customer', company_id: 'company-b' },
+    ]
+    if (entry.lookupError) io.failTable = 'customers'
+    const before = structuredClone(row())
+    const attempts = await Promise.allSettled([request(), request()])
+    for (const attempt of attempts) {
+      expect(attempt.status).toBe('rejected')
+      if (attempt.status === 'rejected') expect(attempt.reason.message).toMatch(/rätt kundkort/)
+    }
+    expect(io.commands).toEqual([])
+    expect(io.mail).toEqual([])
+    expect(io.markedSent).toEqual([])
+    expect(io.sent).toEqual([])
+    expect(row()).toEqual(before)
+  })
+})
+
+describe('signing link proof at dispatch',()=>{
+  it.each([
+    ['missing snapshot',()=>{delete (io.tables.communication_logs[0].metadata as Row).template_snapshot}],
+    ['changed template version',()=>{io.tables.communication_logs[0].template_version='old'}],
+    ['changed snapshot',()=>{((io.tables.communication_logs[0].metadata as Row).template_snapshot as Row).subject='changed'}],
+    ['changed origin',()=>{vi.stubEnv('PUBLIC_SIGNING_BASE_URL','https://changed.example.invalid')}],
+    ['changed customer contact',()=>{io.tables.customers[0].normalized_email='other@example.invalid'}],
+    ['wrong log',()=>{(io.tables.customer_contract_signature_requests[0].metadata as Row).signature_command_log_id='other'}],
+    ['wrong queue id',()=>{(io.tables.customer_contract_signature_requests[0].metadata as Row).signature_command_outbox_id='other'}],
+    ['changed token hash',()=>{io.tables.customer_contract_signature_requests[0].token_hash='b'.repeat(64)}],
+    ['changed recipient',()=>{io.tables.communication_logs[0].recipient_email='other@example.invalid'}],
+    ['changed content',()=>{row().html_body+=' revised'}],
+    ['added link',()=>{row().html_body+='<a href="https://other.invalid">Link</a>'}],
+    ['added attachment',()=>{row().attachments=[{filename:'extra.csv',content:'Zg=='}]}]
+  ] as const)('holds immediate and scheduled delivery on %s',async(_name,modify)=>{
+    modify()
+    await Promise.allSettled([sendContractSignatureEmailNow(scope),processTenantEmailOutbox()])
+    expect(io.sent).toHaveLength(0)
+    expect(row().status).not.toBe('sent')
+  })
+  it('säger rätt orsak när ett företags avtal inte kan signeras via länk',async()=>{
+    const send=()=>sendOnlineContractSignatureRequest({...scope,recipientEmail:'signer@example.invalid',actorUserId:'staff-a'})
+    io.tables.customers[0].customer_type='business'
+    // Ett äldre utkast saknar villkorsversion. Det är inte samma sak som att fullmakt krävs.
+    const old=await send().catch(error=>error as Error)
+    expect((old as Error).message).toContain('Avtalsutkastet är äldre')
+    expect((old as Error).message).not.toContain('firmatecknare')
+    io.tables.customer_contracts[0].contract_product_version_id='product-a'
+    for(const rows of [[],[{id:'product-a',power_of_attorney_required:true}]]){
+      io.tables.contract_product_versions=rows
+      await expect(send()).rejects.toThrow('behörig firmatecknare')
+    }
+    expect(io.mail).toHaveLength(0)
+    io.tables.contract_product_versions=[{id:'product-a',power_of_attorney_required:false}]
+    expect((await send()).deliveryStatus).toBe('sent')
+  })
+  it('refuses insecure fallback before saving template bytes',async()=>{
+    vi.stubEnv('PUBLIC_SIGNING_BASE_URL','')
+    vi.stubEnv('NEXT_PUBLIC_APP_URL','http://example.invalid')
+    await expect(sendOnlineContractSignatureRequest({...scope,recipientEmail:'signer@example.invalid',actorUserId:'staff-a'})).rejects.toThrow('public_signing_origin_invalid')
+    expect(io.mail).toHaveLength(0)
+    expect(io.sent).toHaveLength(0)
   })
 })

@@ -11,6 +11,11 @@ import {reviewReceivedStructuralSource} from '@/lib/ediel/sources/reviewReceived
 
 const fixtureSdk=vi.hoisted(()=>({value:null as ProdatOwnSourceReadingSdk|null,refuseCatalogue:false,
  unexpectedIo:[] as string[]}))
+// Ombud och egna uppgifter har egna prov. Här är avsändaren känd och meddelandet nytt, men frågorna ska ställas.
+const early=vi.hoisted(()=>({sender:vi.fn(),facts:vi.fn()}))
+vi.mock('@/lib/ediel/prodat/receivedSenderTransport',async importOriginal=>({
+ ...await importOriginal<typeof import('@/lib/ediel/prodat/receivedSenderTransport')>(),receivedSenderTransportIssues:early.sender}))
+vi.mock('@/lib/ediel/prodat/receivedOwnFacts',()=>({receivedOwnFactIssues:early.facts}))
 vi.mock('@/lib/supabase/service',async()=>{
  const {createProdatOwnSourceReadingSdk}=await import('./helpers/prodatOwnSourceReadingFixture')
  fixtureSdk.value=createProdatOwnSourceReadingSdk()
@@ -52,6 +57,7 @@ const ownerWrites=()=>io.calls.filter(call=>call.kind==='rpc'&&[
 
 beforeEach(()=>{
  resetProdatOwnSourceReadingSdk(io);fixtureSdk.refuseCatalogue=false;fixtureSdk.unexpectedIo=[]
+ early.sender.mockReset().mockResolvedValue([]);early.facts.mockReset().mockResolvedValue([])
  // Explicit physical declarations and national values are selected before
  // construction and immutable birth hashing; no received row is repaired.
  source=ownerSourceWithInstallationStatus('Z12',{readingDeclarations:true,
@@ -109,6 +115,14 @@ it('authenticated structural review freshly reads its own L declaration and reco
   .toBeLessThan(io.calls.findIndex(call=>call.name===ledger))
  expect(io.calls.some(call=>call.name==='gridex_source_object_snapshot_v1')).toBe(true)
  expect(ownerWrites()).toEqual([])
+ for(const read of [early.sender,early.facts])
+  expect(read).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({id:source.id,company_id:source.company_id,raw_payload:source.raw_payload}))
+})
+
+it.each(['sender','facts'] as const)('a failed %s read stops the review before any ledger or owner write',async(read)=>{
+ early[read].mockRejectedValueOnce(new Error('DECLARED_READ_UNAVAILABLE'))
+ expect(await review()).toEqual({status:'unconfirmed',sourceDisposition:'not_established'})
+ expect(ledgerCall()).toBeUndefined();expect(ownerWrites()).toEqual([])
 })
 
 it('a reviewer with WRITE but without current READ is refused before canonical or owner writes',async()=>{

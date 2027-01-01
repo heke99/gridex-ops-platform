@@ -8,6 +8,7 @@ import { getAdminNavigationGroups, type AdminNavigationMode } from '@/lib/admin/
 import {
   PAGE_GUARDS,
   PAGE_PATH_ACCESS,
+  PAGES_REACHED_FROM_CASES,
   ROLE_KEYS,
   isPlatformAdminRole,
   type RoleKey,
@@ -35,7 +36,7 @@ function linkRow(href: string): Record<RoleKey, boolean> {
   return Object.fromEntries(ROLE_KEYS.map((role) => [role, linkOpens(role, href)])) as Record<RoleKey, boolean>
 }
 
-const ADMIN_DECIDED = MENU_HREFS.filter((href) => PAGE_GUARDS[href]?.kind !== 'database')
+const ADMIN_DECIDED = [...MENU_HREFS.filter((href) => PAGE_GUARDS[href]?.kind !== 'database'), ...PAGES_REACHED_FROM_CASES]
 const DATABASE_DECIDED = MENU_HREFS.filter((href) => PAGE_GUARDS[href]?.kind === 'database')
 
 describe('role contract: links to menu pages', () => {

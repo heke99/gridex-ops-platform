@@ -61,10 +61,10 @@ function RoleForm({ role, publication, options }: {
           <select name="channel" defaultValue={role?.channel ?? ''} className={field.control}>
             <option value="">Välj vid aktivering</option>
             <option value="written">Skriftligt</option>
-            <option value="z26">Z04A med Z26</option>
+            <option value="z26">Elektroniskt meddelande</option>
           </select>
         </label>
-        <label className={field.wide}><input type="checkbox" name="confirmed_z26" value="yes" /> Nätföretaget och bolaget har kommit överens om Z04A med Z26.</label>
+        <label className={field.wide}><input type="checkbox" name="confirmed_z26" value="yes" /> Nätföretaget och bolaget har kommit överens om elektronisk anmälan.</label>
         <label className={field.wide}>Vid ombud, ange var uppdraget ger rätt att hantera sistahandsleverans
           <input name="mandate_reference" maxLength={500} defaultValue={role?.mandateReference ?? ''} className={field.control} />
         </label>
@@ -106,7 +106,7 @@ export async function RolePanel({ options, canWrite, userId }: {
           <h3 className="font-semibold">{labels[role.mode]} · {owner?.name ?? role.gridOwnerId} · {role.gridAreas.join(', ')}</h3>
           <p>Från {role.validFrom}{role.validUntil ? ` fram till men inte med ${role.validUntil}` : ' tills vidare'} · Beslut av {actor?.name ?? role.actorUserId}</p>
           <p>Underlag {role.sourceReference}{source ? ` · ${source.supplierName}, ${source.areaCode}` : ''}</p>
-          {role.channel && <p>Anmälan {role.channel === 'written' ? 'skriftligt' : 'med Z04A och Z26 enligt överenskommelse'}</p>}
+          {role.channel && <p>Anmälan {role.channel === 'written' ? 'skriftligt' : 'elektroniskt enligt överenskommelse'}</p>}
           {canWrite && <details><summary>Ändra beslut</summary><RoleForm role={role} options={options} /></details>}
         </article>
       })}

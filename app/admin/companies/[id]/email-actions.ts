@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { seedDefaultCompanyEmailConfiguration } from '@/lib/email/bootstrap'
-import { getEffectiveSender, upsertCompanyEmailSettings } from '@/lib/email/companyEmailSettings'
+import { getCompanyEmailSettings, getEffectiveSender, upsertCompanyEmailSettings } from '@/lib/email/companyEmailSettings'
 import { createCommunicationLog, markCommunicationFailed } from '@/lib/email/communicationLogs'
 import { checkDomainVerification, startDomainVerification } from '@/lib/email/domainVerification'
 import { updateEmailEventRule } from '@/lib/email/emailEvents'
@@ -77,6 +77,12 @@ export async function saveCompanyEmailSettingsAction(formData: FormData) {
       throw new Error('Avsändarmail måste ligga på samma domän som domänverifieringen.')
     }
 
+    // Verifieringen gäller domänen och avsändaradressen. Ändras bara namn eller svarsadress ska den ligga kvar.
+    const current = await getCompanyEmailSettings(companyId)
+    const senderChanged = !current
+      || (current.domain ?? '').toLowerCase() !== domain
+      || (current.sender_email ?? '').toLowerCase() !== senderEmail
+
     await upsertCompanyEmailSettings(companyId, {
       senderName,
       senderEmail,
@@ -84,10 +90,11 @@ export async function saveCompanyEmailSettingsAction(formData: FormData) {
       supportEmail,
       domain,
       isActive: true,
+      ...(senderChanged ? {
       providerDomainId: null,
-      verificationStatus: 'not_started',
+      verificationStatus: 'not_started' as const,
       verifiedAt: null,
-      senderMode: 'fallback_platform_sender',
+      senderMode: 'fallback_platform_sender' as const,
       dkimStatus: null,
       spfStatus: null,
       dmarcStatus: null,
@@ -95,6 +102,7 @@ export async function saveCompanyEmailSettingsAction(formData: FormData) {
       readinessNotes: ['Domänen behöver verifieras innan bolagets avsändare används.'],
       lastVerificationCheckedAt: null,
       blockLegalMailWhenUnverified: true,
+      } : {}),
     })
 
     await supabaseService.from('audit_logs').insert({

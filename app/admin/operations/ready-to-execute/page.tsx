@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { canPresentAdminAction, canPresentAdminLink } from '@/lib/admin/actionPresentation'
 import { bulkActivationSummaryLines, readBulkActivationSummary } from '@/lib/operations/bulkActivationSummary'
 import CustomerName from '@/components/admin/CustomerName'
@@ -24,10 +25,7 @@ export const dynamic = 'force-dynamic'
 function formatDateTime(value: string | null | undefined): string {
  if (!value) return '—'
 
- return new Intl.DateTimeFormat('sv-SE', {
- dateStyle: 'medium',
- timeStyle: 'short',
- }).format(new Date(value))
+ return formatSwedishTime(value, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 function badgeTone(status: string): string {

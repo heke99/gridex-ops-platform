@@ -1,6 +1,8 @@
+import Link from 'next/link'
 import CompanySelect from '@/components/admin/CompanySelect'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { isPlatformAdminContext, requireAdminPageKeyAccess } from '@/lib/admin/guards'
+import { databaseSearch } from '@/lib/db/completeRead'
 import { supabaseService } from '@/lib/supabase/service'
 import { isMissingRelationError } from '@/lib/tenant/scope'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
@@ -23,13 +25,16 @@ type AuditSearchParams = {
  entity?: string
  company_id?: string
  q?: string
+ sida?: string
 }
+
+const PAGE_SIZE = 200
 
 function formatDate(value: string | null | undefined) {
  if (!value) return '–'
  const date = new Date(value)
  if (Number.isNaN(date.getTime())) return value
- return date.toLocaleString('sv-SE')
+ return date.toLocaleString('sv-SE', { timeZone: 'Europe/Stockholm' })
 }
 
 function shortId(value: string | null | undefined) {
@@ -56,7 +61,10 @@ export default async function AuditPage({
  const companyFilter = isPlatformAdmin ? cleanParam(params.company_id) : ''
  const textFilter = cleanParam(params.q)
 
+ const page = Math.min(10_000, Math.max(1, Number.parseInt(cleanParam(params.sida), 10) || 1))
+
  let rows: AuditRow[] = []
+ let hasOlder = false
  let loadError: string | null = null
 
  try {
@@ -65,7 +73,7 @@ export default async function AuditPage({
   : supabaseService.from('gridex_audit_business_v').select('id, created_at, action_label, entity_label'))
  .order('created_at', { ascending: false })
  .order('id', { ascending: false })
- .limit(200)
+ .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 
  if (!isPlatformAdmin) {
  if (!scope.companyId) {
@@ -78,25 +86,34 @@ export default async function AuditPage({
  }
  if (actionFilter) query = isPlatformAdmin ? query.ilike('action', `%${actionFilter}%`) : query.eq('action_filter', actionFilter)
  if (entityFilter) query = isPlatformAdmin ? query.ilike('entity_type', `%${entityFilter}%`) : query.eq('entity_filter', entityFilter)
- if (textFilter && isPlatformAdmin) query = query.or(`action.ilike.%${textFilter}%,entity_type.ilike.%${textFilter}%,entity_id.ilike.%${textFilter}%`)
+ // Sökningen görs i databasen. Annars syns bara träffar bland de senaste händelserna.
+ const search = databaseSearch(textFilter, { texts: isPlatformAdmin ? ['action', 'entity_type', 'entity_id'] : ['action_label', 'entity_label'] })
+ if (search) query = query.or(search)
 
  const { data, error } = await query
  if (error) throw error
- rows = (data ?? []) as AuditRow[]
- if (textFilter && !isPlatformAdmin) rows = rows.filter(row => [row.action_label, row.entity_label].some(value => value?.toLocaleLowerCase('sv-SE').includes(textFilter.toLocaleLowerCase('sv-SE'))))
+ hasOlder = (data ?? []).length > PAGE_SIZE
+ rows = ((data ?? []) as AuditRow[]).slice(0, PAGE_SIZE)
  } catch (error) {
  if (isMissingRelationError(error) || (error as { code?: string } | null)?.code === '42703') {
- loadError = isPlatformAdmin ? 'Audit-tabellen är inte färdigkonfigurerad i databasen ännu.' : 'Ändringshistoriken kunde inte läsas. Försök igen eller kontakta support.'
+ loadError = isPlatformAdmin ? 'Händelserna kunde inte läsas. Databasen är inte färdig ännu.' : 'Ändringshistoriken kunde inte läsas. Försök igen eller kontakta support.'
  } else {
  throw error
  }
+ }
+
+ const pageHref = (target: number) => {
+ const search = new URLSearchParams()
+ for (const [key, value] of [['action', actionFilter], ['entity', entityFilter], ['company_id', companyFilter], ['q', textFilter]]) if (value) search.set(key, value)
+ if (target > 1) search.set('sida', String(target))
+ return `/admin/audit?${search.toString()}`
  }
 
  return (
  <div className="min-h-screen">
  <AdminHeader
  title="Revisionslogg"
- subtitle={isPlatformAdmin ? 'Global spårbarhet för plattform, tenants, Ediel, användare och drift.' : `Spårbarhet för ${scope.companyName ?? 'ditt bolag'}. Du ser bara händelser som hör till ditt bolag.`}
+ subtitle={isPlatformAdmin ? 'Alla händelser för plattformen, bolagen, användarna och driften.' : `Spårbarhet för ${scope.companyName ?? 'ditt bolag'}. Du ser bara händelser som hör till ditt bolag.`}
  userEmail={context.email}
  workspaceName={isPlatformAdmin ? 'Gridex Platform' : scope.companyName}
  workspaceMode={isPlatformAdmin ? 'platform' : 'tenant'}
@@ -128,7 +145,7 @@ export default async function AuditPage({
  ) : null}
  <label className="grid gap-1 text-sm">
  <span className="font-medium text-slate-700">Fritext</span>
- <input name="q" defaultValue={textFilter} placeholder={isPlatformAdmin ? 'sök action/entity/id' : 'Sök bland inlästa händelser'} className="rounded-2xl border border-slate-300 px-4 py-3" />
+ <input name="q" defaultValue={textFilter} placeholder={isPlatformAdmin ? 'sök action/entity/id' : 'Sök bland alla händelser'} className="rounded-2xl border border-slate-300 px-4 py-3" />
  </label>
  <div className="flex items-end">
  <button className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800">Filtrera</button>
@@ -141,7 +158,7 @@ export default async function AuditPage({
  <div>
  <h2 className="text-lg font-semibold text-slate-950">Senaste händelser</h2>
  <p className="mt-1 text-sm text-slate-700">
- {isPlatformAdmin ? 'Visar upp till 200 globala audit-händelser med aktuella filter.' : 'Visar upp till 200 händelser för bolaget med aktuella filter.'}
+ {isPlatformAdmin ? 'Händelser för alla bolag, nyast först.' : 'Bolagets händelser, nyast först.'} Visar {PAGE_SIZE} per sida.
  </p>
  </div>
  <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-emerald-800">
@@ -164,7 +181,7 @@ export default async function AuditPage({
  {rows.length === 0 ? (
  <tr>
  <td colSpan={isPlatformAdmin ? 5 : 3} className="px-6 py-10 text-center text-slate-700">
- {loadError ? 'Händelserna kunde inte läsas.' : 'Inga ändringar hittades i det inlästa urvalet.'}
+ {loadError ? 'Händelserna kunde inte läsas.' : 'Inga händelser hittades.'}
  </td>
  </tr>
  ) : rows.map((row) => (
@@ -179,6 +196,13 @@ export default async function AuditPage({
  </tbody>
  </table>
  </div>
+ {page > 1 || hasOlder ? (
+ <nav aria-label="Bläddra i händelserna" className="flex items-center justify-between gap-4 px-6 py-4 text-sm font-semibold text-emerald-800">
+ {page > 1 ? <Link href={pageHref(page - 1)}>Nyare händelser</Link> : <span />}
+ <span className="text-slate-700">Sida {page}</span>
+ {hasOlder ? <Link href={pageHref(page + 1)}>Äldre händelser</Link> : <span />}
+ </nav>
+ ) : null}
  </section>
  </div>
  </div>

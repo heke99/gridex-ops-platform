@@ -385,7 +385,6 @@ it('Z15V never ends another tenant permission or a DDQ supply relation',async()=
 
 it.each([
  ['S18 reason on a V permission',{},["CCI++Z13'CAV+S17","CCI++Z13'CAV+S18"]],
- ['foreign LI correlation',{transactionReference:'NO-PRIOR-LI'},null],
  ['foreign Z09 permission id',{permissionId:'NO-PRIOR-PERMISSION'},null],
  ['foreign object',{meterPointId:'735999260731000014'},null],
 ] as const)('Z15V with %s does not end the permission and gets no positive APERAK',async(_name,change,swap)=>{
@@ -396,6 +395,28 @@ it.each([
  const after=market(f,a.permissionId)
  expect(after.permission.status).toBe('active');expect(after.sites).toEqual(before.sites);expect(after.grants).toEqual(before.grants)
  expect(positiveAperaks(f,source)).toBe(0)
+})
+
+// SIM-05: ES-24, P Bil. 4 s. 125. Z15 bär samma ärendereferens som ett EVENTUELLT Z18. Utan eget Z18 är nätägarens
+// referens ny, och tillståndets id avgör. Med ett sänt Z18 krävs dess referens (provas i z15c-z18v).
+it('Z15V with the grid owner own new case reference and no Z18 ends exactly the permission named by its id',async()=>{
+ const a=await activeV(),{f}=a,other=await activeV(),otherBefore=market(other.f,other.permissionId)
+ const source=await receive(f,z15v(a,{transactionReference:'NO-PRIOR-LI'}),'Z15',V15_PROFILE)
+ await processed(f,source)
+ expect(market(f,a.permissionId).permission).toMatchObject({status:'ended',inbound_z15_message_id:source.id})
+ expect(positiveAperaks(f,source)).toBe(1)
+ expect(market(other.f,other.permissionId)).toEqual(otherBefore)
+})
+
+// SIM-05, ES-24: ett avslut återtas bara med Z15C. Ett nytt Z15 med annan tid ändrar inte ett redan avslutat tillstånd.
+it('a second Z15V with a new reference and another end leaves an already ended permission untouched',async()=>{
+ const a=await activeV(),{f}=a,first=await receive(f,z15v(a,{transactionReference:'NO-PRIOR-LI'}),'Z15',V15_PROFILE)
+ await processed(f,first)
+ const ended=market(f,a.permissionId);expect(ended.permission).toMatchObject({status:'ended',inbound_z15_message_id:first.id})
+ for(const change of [{transactionReference:'SECOND-LI',permissionEndDate:'2099-12-31T23:00:00Z'},{transactionReference:'THIRD-LI'}]){
+  const second=await receive(f,z15v(a,change),'Z15',V15_PROFILE);await processed(f,second)
+  expect(market(f,a.permissionId)).toEqual(ended);expect(positiveAperaks(f,second)).toBe(0)
+ }
 })
 
 it('Z15V in the outbound direction or from the ESCO role itself is never executed',async()=>{
@@ -504,13 +525,13 @@ it('Z15V/S17 ends the V permission and leaves a coexisting VH history permission
 
 // Source-bound SC-023 hooks: actual mailbox/validation/writer/ACK consumers.
 // History jobs never confer beneficiary, DDQ, send or automatic Z13 authority.
-function z15vh(p:PendingVH,reason:'B77'|'B79'='B79'){
+function z15vh(p:PendingVH,reason:'B77'|'B79'='B79',change:Record<string,unknown>={}){
  const {f}=p,permission=market(f,p.permissionId).permission
  const rendered=renderProdat({code:'Z15',variant:'VH',mode:'test',actor:{senderEdielId:f.receiver,receiverEdielId:f.sender},route:{applicationReference:f.app},version,
   context:{code:'Z15',bgmReference:randomUUID().replaceAll('-','').slice(0,20),transactionReference:String(permission.rff_li_reference),senderEdielId:f.receiver,receiverEdielId:f.sender,
    legalSenderId:f.receiver,legalReceiverId:f.sender,customerName:'Synthetic Customer',customerId:'199001011234',customerIdCodeListQualifier:'SE2',customerIdAgency:'260',customerCountry:'SE',
    meterPointId:f.point,siteIdAgency:'9',gridAreaId:'TES',reasonForTransaction:'S18',permissionStatus:reason==='B77'?'A75':'A74',permissionId:String(permission.permission_id),
-   permissionEndDate:f.fields.data_end,permissionEndReason:reason}})
+   permissionEndDate:f.fields.data_end,permissionEndReason:reason,...change}})
  expect(rendered.issues.filter(x=>x.severity==='error'&&!/_UNDETERMINED$/.test(x.code)),JSON.stringify(rendered.issues)).toEqual([])
  return envelope(f,rendered.segments)
 }
@@ -542,6 +563,9 @@ it('finite Z14VH opens its history job and same-chain Z15VH closes it without en
  expect(after.supply).toEqual(before.supply);expect(after.z13).toBe(before.z13)
  await processed(f,closing);expect(historyRows(p.permissionId)).toEqual(closed)
  expect(positiveAperaks(f,closing)).toBe(1)
+ // SIM-05: S18 skrev om sluttiden på ett avslutat tillstånd när ett nytt Z15 kom.
+ const second=await receive(f,z15vh(p,'B79',{transactionReference:'SECOND-VH-LI',permissionEndDate:'2026-05-30T23:00:00Z'}),'Z15','PRODAT:Z15:VH:26.A:r3');await processed(f,second)
+ expect(market(f,p.permissionId)).toEqual(after);expect(historyRows(p.permissionId)).toEqual(closed);expect(positiveAperaks(f,second)).toBe(0)
 })
 
 // NY.42, NY.45: a handler closes the Z13VH permission on our side. Two real database sessions race;

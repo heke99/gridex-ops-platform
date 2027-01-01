@@ -3,7 +3,9 @@ import { stockholmDayOf } from "@/lib/customers/poaReadiness";
 import Link from "next/link";
 import { InvoiceFeeNotice } from "@/components/admin/contracts/InvoiceFeeNotice";
 import { INVOICE_FEE_NOTICE } from "@/lib/customer-contracts/invoiceFeeRule";
+import { MixedIntervalField } from "@/components/admin/customers/contracts/MixedIntervalField";
 import { DynamicPriceConsentField } from "@/components/admin/customers/DynamicPriceConsentField";
+import { dynamicPriceContractType, mixedPriceInterval } from "@/lib/customer-legal/obligations";
 import { SupplierTerminationKindFields } from "@/components/admin/customers/contracts/SupplierTerminationKindFields";
 import type { OutboundRequestRow } from "@/lib/cis/types";
 import type {
@@ -464,7 +466,7 @@ function OpsStatusRow({
       <div className="grid gap-3 md:grid-cols-2">
         <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm ">
           <div className="text-xs uppercase tracking-[0.12em] text-slate-700 ">
-            Switchläge
+            Leverantörsbyte
           </div>
           <div className="mt-1 font-medium text-slate-900 ">
             {ops.switchSummary}
@@ -627,6 +629,7 @@ function CoreContractFields({
             <option value="mixed">Mix</option>
           </select>
         </Field>
+        <MixedIntervalField contractType={contract.contract_type} value={mixedPriceInterval(contract.price_snapshot)} />
 
         <Field label="Startdatum">
           <input
@@ -789,6 +792,7 @@ function ManualCoreFields({
             <option value="mixed">Mix</option>
           </select>
         </Field>
+        <MixedIntervalField />
 
         <Field label="Startdatum">
           <input type="date" name="starts_at" className={inputClassName()} />
@@ -990,8 +994,8 @@ export function EditContractForm({
           </legend>
           <p className="text-sm text-slate-600 md:col-span-3">
             Gäller bara när vi som leverantör säger upp avtalet. Ange när uppsägningen faktiskt gjordes; registreringstiden sparas separat.
-            Från den 1 januari 2027 anmäls hävning till nätföretaget med Z08H samma dag, och annan uppsägning skriftligt samma dag. Båda följs upp under Lagkrav.
-            Det här gäller förbrukning. Ett produktionsavtal avslutas aldrig med Z08H, utan med nätföretagets Z05L eller egen Z09D.
+            Från den 1 januari 2027 anmäls hävning till nätföretaget samma dag, och annan uppsägning skriftligt samma dag. Båda följs upp under Lagkrav.
+            Det här gäller förbrukning. Ett produktionsavtal avslutas inte av hävningen. Det avslutas av nätföretagets besked eller av en egen anmälan.
           </p>
           <SupplierTerminationKindFields className={inputClassName()} />
           <Field label="Uppsägningstid (svensk tid)">
@@ -1023,7 +1027,7 @@ export function EditContractForm({
           </Field>
           <p className="text-sm text-slate-600 md:col-span-3">
             Rättelse: har uppsägningen fel slag eller fel sista leveransdag, eller saknas uppgiften, fyll i slag, sista leveransdag och svar om frånkoppling på nytt och skriv orsaken.
-            Lämna uppsägningstid, omständighet och notering tomma. De gamla uppgifterna står kvar i loggen. När Z08H har sänts går det inte att rätta.
+            Lämna uppsägningstid, omständighet och notering tomma. De gamla uppgifterna står kvar i loggen. När hävningen har anmälts går det inte att rätta.
           </p>
           <p className="text-sm text-slate-600 md:col-span-3">
             Har anläggningen kopplats från måste det ha gått minst sex månader från frånkopplingsdagen innan avtalet hävs. Ett anvisat avtal får inte hävas.
@@ -1200,7 +1204,7 @@ export function CreateFromOfferForm({
 
         <SectionCard title="Grunduppgifter">
           <div className="grid gap-4 md:grid-cols-2">
-            <SigningMethodFieldset contractType={offer.contract_type} />
+            <SigningMethodFieldset contractType={dynamicPriceContractType(offer.contract_type, offer.version_snapshot, offer.commercial_snapshot)} />
 
             <Field label="Anläggning">
               <select
@@ -1232,12 +1236,21 @@ export function CreateFromOfferForm({
               </select>
             </Field>
 
-            <Field label="Startdatum">
-              <input
-                type="date"
-                name="starts_at"
-                className={inputClassName()}
-              />
+            {offer.energy_direction === "consumption" && (
+              <Field label="Önskad start för leverantörsbytet">
+                <select name="requested_start_mode" defaultValue="" required className={inputClassName()}>
+                  <option value="" disabled>Välj enligt kundens önskemål</option>
+                  <option value="earliest_possible">Snarast möjligt</option>
+                  <option value="specific_date">Valt datum</option>
+                </select>
+                <span className="text-xs text-slate-600">
+                  Vid ett vanligt byte beräknas snarast när du sparar. Lämna då datumet tomt.
+                  Vid inflyttning använder du flödet för inflyttning.
+                </span>
+              </Field>
+            )}
+            <Field label={offer.energy_direction === "consumption" ? "Startdatum vid Valt datum" : "Startdatum"}>
+              <input type="date" name="starts_at" className={inputClassName()} />
             </Field>
 
             <Field label="Slutdatum">

@@ -66,9 +66,9 @@ type Metrics = Pick<WhiteLabelTenantRow, keyof typeof metricColumns>
 const metricKeys = Object.keys(metricColumns) as Array<keyof Metrics>
 
 export function summarizeWhiteLabelOverview(tenants: WhiteLabelTenantRow[]) {
-  const totals = Object.fromEntries(metricKeys.map(key => [key, 0])) as Metrics
+  const totals = Object.fromEntries(metricKeys.map(key => [key, 0])) as Record<keyof Metrics, number>
   for (const tenant of tenants) {
-    for (const key of metricKeys) totals[key] += tenant[key]
+    for (const key of metricKeys) totals[key] += tenant[key] ?? 0
   }
   return totals
 }

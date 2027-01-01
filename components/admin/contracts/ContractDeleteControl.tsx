@@ -145,7 +145,7 @@ export default function ContractDeleteControl({
                   {preview?.product_name ?? productName}
                 </h3>
                 <p className="mt-2 text-sm leading-6 text-slate-700">
-                  Tenant: {preview?.company_name ?? companyName ?? companyId}
+                  Bolag: {preview?.company_name ?? companyName ?? companyId}
                   <br />Produkt-ID: {preview?.contract_product_id ?? productId ?? "saknas"}
                   <br />Offer-ID: {offerId}
                 </p>

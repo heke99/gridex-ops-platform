@@ -141,7 +141,7 @@ async function getEvents(request: NextRequest) {
     const message = controlled ? error.message : 'Events are temporarily unavailable.'
     console.error('[events-read] failed', { requestId, error })
     await logIntegrationApiRequest({ client: auth.client, request, statusCode: status, startedAt, errorCode: code, metadata: { request_id: requestId } })
-    return customerPortalJson(canonicalApiError({ code, message, requestId, field: controlled ? error.field : null }), { status })
+    return customerPortalJson(canonicalApiError({ code, message, requestId, field: controlled ? error.field : null, retryable: !controlled }), { status })
   }
 }
 

@@ -12,6 +12,7 @@ const ports = vi.hoisted(() => ({
   logs: {} as Record<string, unknown>,
   dynamic: null as string | null,
   agreement: null as string | null,
+  evidenceWarning: null as string | null,
   canonical: vi.fn(),
 }))
 vi.mock('@/lib/ediel/core/kernel', () => ({ resolveCanonicalOutboundContext: ports.canonical }))
@@ -34,6 +35,7 @@ vi.mock('@/lib/routes/agreementReferenceResolver', () => ({
     agreementReference: ports.routeScope === 'metering_access' ? 'SYNTHETIC' : null,
     applicationReference: ports.agreementApp,
     receiverSubAddress: ports.agreement,
+    evidenceWarning: ports.evidenceWarning,
     reasons: [],
   }),
 }))
@@ -96,7 +98,7 @@ const e73 = {
 } as const
 
 beforeEach(() => {
-  ports.dynamic = ports.agreement = null
+  ports.dynamic = ports.agreement = ports.evidenceWarning = null
   ports.logs = {}
   ports.supplierPatch = {}
   ports.routeScope = 'meter_values'
@@ -142,6 +144,17 @@ it.each([
     receiver_subaddress: expected,
     validation_status: 'passed',
   })
+})
+
+it('PROD-320: an agreement missing evidence gives a warning but the request is still sent', async () => {
+  ports.agreement = 'SHARED'
+  ports.evidenceWarning = 'Nätägaravtalet saknar signeringsdag eller underlag.'
+  const decision = await resolveEdielRoute(input)
+  expect(decision.decisionStatus).toBe('send')
+  expect(decision.blockingReasons).toEqual([])
+  expect(decision.warnings).toEqual([expect.objectContaining({ severity: 'warning', message: ports.evidenceWarning })])
+  ports.evidenceWarning = null
+  expect((await resolveEdielRoute(input)).warnings).toEqual([])
 })
 
 it('passes the message-specific address and an unlinked supplier through the E73 bridge', async () => {

@@ -90,7 +90,9 @@ describe('Z14 evidence follows F223 on every LIN independently of the APERAK out
     expect(steps.find(s => s.direction === 'outbound' && s.family === 'APERAK')?.outcome).toBe(outcome)
     for (const alphabet of alphabets) {
       const raw_payload = msg('Z14', reason, 'TEST', undefined, alphabet).raw_payload
-      const messages = steps.map(s => row(s, s === step ? { raw_payload } : {}))
+      const messages = steps.map(s => row(s, s === step ? { raw_payload }
+        // The sent Z13 is checked against its own variant.
+        : s.permissionVariant ? { raw_payload: msg('Z13', s.permissionVariant === 'VH' ? 'S18' : 'S17', 'TEST', undefined, alphabet).raw_payload } : {}))
       expect(evaluateEdielTgtRun(testRun, messages).computedStatus).toBe('passed')
     }
     const mixed = msg('Z14', reason, 'TEST', [...object('Z14', 'S17'), ...object('Z14', 'Z96', 'SECOND', '2')])

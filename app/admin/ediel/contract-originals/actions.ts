@@ -6,7 +6,7 @@ import {archiveContractOriginalSource,CONTRACT_ORIGINAL_KINDS,CONTRACT_ORIGINAL_
 const text=(f:FormData,k:string)=>{const all=f.getAll(k);if(all.length!==1||typeof all[0]!=='string')throw Error('contract_original_form_invalid');return all[0]}
 const optional=(f:FormData,k:string)=>{const v=text(f,k);return v===''?null:v}
 const file=async(form:FormData,k:string)=>{const all=form.getAll(k);if(all.length!==1||!(all[0] instanceof File)||all[0].size<1||all[0].size>CONTRACT_ORIGINAL_MAX_BYTES)throw Error('contract_original_file_required');return Buffer.from(await all[0].arrayBuffer()).toString('base64')}
-/** Uppgiften gäller först när en annan person har godkänt den på samma sida. */
+/** Ett sparat underlag utan kontroll får inte användas. */
 export async function registerContractSourceAction(form:FormData){
  const kind=text(form,'kind'),fields=kind==='contract_requested_method'?['requestedMethod']:['identityType','identity','name','street',...['firstName','box','careOf'].filter(k=>form.has(k)),'postalCode','city','country','validFrom']
  let target:string
@@ -21,7 +21,11 @@ export async function archiveContractOriginalAction(form:FormData){
 }
 export async function reviewContractOriginalAction(form:FormData){const decision=text(form,'decision');if(!['approve','hold','reject'].includes(decision))throw Error('contract_original_review_invalid')
  const artifactId=text(form,'artifactId');let target='artifactId='+encodeURIComponent(artifactId)
- try{await withContractErrors(()=>reviewContractOriginalSource({artifactId,sourceHash:text(form,'sourceHash'),agreementHash:text(form,'agreementHash'),claimsHash:text(form,'claimsHash'),decision:decision as 'approve'|'hold'|'reject',reason:text(form,'reason')}))}
+ const prefix='Kontrollerat mot signerat original. '
+ const reason=text(form,'reason').trim()
+ const attest=form.has('attest')
+ if(!reason||reason.startsWith(prefix)||(attest&&(decision!=='approve'||text(form,'attest')!=='checked'||prefix.length+reason.length>4000)))throw Error('contract_original_review_invalid')
+ try{await withContractErrors(()=>reviewContractOriginalSource({artifactId,sourceHash:text(form,'sourceHash'),agreementHash:text(form,'agreementHash'),claimsHash:text(form,'claimsHash'),decision:decision as 'approve'|'hold'|'reject',reason:attest?prefix+reason:reason}))}
  catch(error){if(!(error instanceof RegisteredContractError))throw error;target+='&error='+encodeURIComponent(error.code)}
  revalidatePath('/admin/ediel/contract-originals');redirect('/admin/ediel/contract-originals?'+target)
 }

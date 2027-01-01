@@ -11,12 +11,14 @@ import { runZ01ResponseSlaWatchdog } from '@/lib/ediel/operations/z01ResponseSla
 import { expireOverduePowersOfAttorney } from '@/lib/operations/powerOfAttorneyExpiry'
 import { processReadySupplierSwitchActivations } from '@/lib/operations/supplierSwitchActivationSweep'
 import { reconcileCustomerApplicationContinuationJobs } from '@/lib/website/customerApplicationReconciliation'
+import { reconcileAssignedSupplyDeliveries } from '@/lib/customer-notifications/assignedSupplyDelivery'
 import { processPendingContractConfirmations } from '@/lib/customer-contracts/onlineSigning'
 import { reconcileLegacyFacilityRequestLinks } from '@/lib/website/legacyFacilityRequestReconciliation'
 import { processPendingExactAddressResolutions } from '@/lib/energy/pendingExactAddressResolution'
 import { checkAckDeadlines } from '@/lib/ediel/sla/checkAckDeadlines'
 import { sweepEdielBusinessExpectations } from '@/lib/ediel/operations/businessExpectationSweep'
 import { runManualGridOwnerFollowUpWatchdog } from '@/lib/customer-operations/manualGridOwnerFollowUps'
+import { runMeteringMailSweep } from '@/lib/metering/mailRequest/worker'
 import { isUndeployedSchemaError } from '@/lib/customer-operations/optionalCronStep'
 import { runContractEndNotices } from '@/lib/customer-legal/contractEndNotices'
 import { releaseWaitingNewBusiness } from '@/lib/customer-contracts/releaseWaitingNewBusiness'
@@ -52,6 +54,9 @@ function limit(value: string | null) {
   const parsed = Number(value ?? 20)
   return Number.isFinite(parsed) ? Math.min(Math.max(Math.floor(parsed), 1), 100) : 20
 }
+
+const positive = (value: object, ...keys: string[]) =>
+  keys.some(key => Number((value as Record<string, unknown>)[key] ?? 0) > 0)
 
 type CronStepFailure = { failed: true; code: 'customer_operation_step_failed'; trace_id: string }
 type CronStepSkipped = { skippedReason: 'schema_not_deployed' }
@@ -136,6 +141,8 @@ async function run(request: NextRequest) {
     workerId: `customer-operations-cron:${new Date().toISOString()}`,
     limit: requestedLimit,
   }))
+  // Information till kunder med anvisat avtal: stängs när mejlet har skickats, öppnas igen annars (FL-03, PROD-03).
+  const assignedSupplyDeliveries = await step('assignedSupplyDeliveries', () => reconcileAssignedSupplyDeliveries())
   // PRODAT Z01 has two independent 30-minute watches from the actual
   // message_sent_at: technical CONTRL and business Z02/negative APERAK.
   // The watchdog only escalates; it never creates or resends a Z01.
@@ -185,6 +192,9 @@ async function run(request: NextRequest) {
     limit: Math.min(requestedLimit, 25),
   }))
 
+  // Nekade och obesvarade begäranden om mätvärden: ärende, mejl, påminnelser och svar.
+  const meteringMailCases = await step('meteringMailCases', () => runMeteringMailSweep({ limit: Math.min(requestedLimit, 25) }))
+
   // Becoming the active electricity supplier is a market-state transition,
   // not an ACK transition. Run only with a verified automation actor; the
   // atomic RPC re-checks tenant, inbound Z04 and Stockholm effective date.
@@ -229,6 +239,7 @@ async function run(request: NextRequest) {
     waitingNewBusiness,
     contractConfirmations,
     customerOperations,
+    assignedSupplyDeliveries,
     z01ResponseSla,
     inboundAckSla,
     permissionMarketDeadlines,
@@ -242,6 +253,7 @@ async function run(request: NextRequest) {
     productionFinalPayouts,
     productionSpecifications,
     manualGridOwnerFollowUps,
+    meteringMailCases,
     supplierSwitchActivations,
     automationUserConfig: {
       ok: automationUserConfig.ok,
@@ -284,6 +296,23 @@ async function run(request: NextRequest) {
         result,
       },
       { status: 503 },
+    )
+  }
+  const partialSteps = [
+    ...(positive(customerOperations, 'failed', 'statusNotPersisted', 'followUpEventFailures') ? ['customerOperations'] : []),
+    ...(positive(supplierSwitchActivations, 'failed') ? ['supplierSwitchActivations'] : []),
+  ]
+  if (partialSteps.length > 0) {
+    console.error('[customer-operations-cron] partial failure', { steps: partialSteps })
+    return NextResponse.json(
+      {
+        ok: false,
+        error: 'En del av kundjobben misslyckades.',
+        code: 'customer_operation_partial_failure',
+        partial_steps: partialSteps,
+        result,
+      },
+      { status: 207 },
     )
   }
   return NextResponse.json({ ok: true, result })

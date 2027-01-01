@@ -58,6 +58,53 @@ function sha256(value: unknown): string {
   return createHash('sha256').update(canonicalJson(value)).digest('hex')
 }
 
+/** Samma delning som i manualMailDocumentParserWorker.cjs. Delar hellre vid radbrytning än mitt i en rad,
+ * och aldrig nära en siffra, även om blanktecken eller skiljetecken står emellan, så att ett belopp eller nummer inte skiljs från sin enhet. Null: ingen säker delning. */
+function splitPoint(text: string, limit: number): number | null {
+  const near = (index: number, step: number) => {
+    let at = index + step
+    while (text[at] !== undefined && /[\s\p{P}\p{S}]/u.test(text[at])) at += step
+    return text[at] ?? ''
+  }
+  const safe = (index: number) => /\s/.test(text[index]) && !/[:#]\s*$/.test(text.slice(Math.max(0, index - 20), index)) && !/\d/.test(near(index, -1)) && !/\d/.test(near(index, 1))
+  for (let index = limit - 1; index >= limit / 2; index--) if (text[index] === '\n' && safe(index)) return index + 1
+  for (let index = limit - 1; index > 0; index--) if (safe(index)) return index + 1
+  return null
+}
+
+/** Ett stycke som nämner flera anläggningar, mätpunkter eller ärenden får aldrig delas. En del skulle kunna
+ * få den enas uppgifter men bara den andras nummer. Osäkra nummer räknas som flera, så att en person avgör. */
+function namesSeveral(paragraph: string): boolean {
+  const text = paragraph.normalize('NFKC'), found = new Set<string>()
+  for (const run of text.matchAll(/\d(?:[\s-]*\d)+/g)) {
+    const digits = run[0].replace(/\D/g, '')
+    if (digits.length > 18) return true
+    if (digits.length === 18) found.add(digits)
+  }
+  for (const label of text.matchAll(/(?:anl[aä]ggning(?:en)?(?:s?[- ]?(?:id|nummer|numret|nr))?|m[aä]tpunkt(?:en)?(?:s?[- ]?(?:id|nummer|numret|nr))?|gsrn|facility[- _]?(?:id|number)|metering[- _]?point[- _]?(?:id|number))\s*(?:[:#-]?\s*(\d(?:[\s-]*\d)*)|[:#]\s*([^\s,;.]+))/gi)) {
+    found.add(label[1] ? label[1].replace(/\D/g, '') : label[2].toUpperCase())
+  }
+  for (const reference of text.matchAll(/\bGX-[A-Z]+-[A-Z0-9]+/gi)) found.add(reference[0].toUpperCase())
+  return found.size > 1
+}
+
+/** Null when a paragraph is too long and has no safe split. */
+function boundedParagraphs(paragraphs: string[]): string[] | null {
+  const result: string[] = []
+  for (const paragraph of paragraphs) {
+    let rest = paragraph
+    if (rest.length > limits.unitCharacters && namesSeveral(rest)) return null
+    while (rest.length > limits.unitCharacters) {
+      const end = splitPoint(rest, limits.unitCharacters)
+      if (end === null) return null
+      if (rest.slice(0, end).trim()) result.push(rest.slice(0, end).trim())
+      rest = rest.slice(end)
+    }
+    if (rest.trim()) result.push(rest.trim())
+  }
+  return result
+}
+
 /** Binds server-extracted text to its original attachment bytes and exact source
  * locations. The caller supplies only the authored reply body; document text is
  * never passed through reply-history stripping. No customer is selected here. */
@@ -89,7 +136,10 @@ export function createManualMailSourceCorpus(
   }
   const catalog: ManualMailSourceCatalogEntry[] = []
   const append = (text: string, provenance: Omit<ManualMailSourceCatalogEntry, 'source' | 'text' | 'part'>): string | null => {
-    const paragraphs = text.split(/\n\s*\n/).map(part => part.trim()).filter(Boolean)
+    const complete = text.split(/\n\s*\n/).map(part => part.trim()).filter(Boolean)
+    // The authored reply itself is never divided; only attachment text is.
+    const paragraphs = provenance.origin === 'body' ? complete : boundedParagraphs(complete)
+    if (!paragraphs) return 'document_source_paragraph_limit'
     for (const [part, paragraph] of paragraphs.entries()) {
       if (paragraph.length > limits.unitCharacters) return 'document_source_paragraph_limit'
       if (catalog.length >= limits.units) return 'document_source_count_limit'

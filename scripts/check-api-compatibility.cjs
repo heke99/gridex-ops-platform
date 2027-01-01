@@ -145,9 +145,41 @@ assert(
   websiteApplication?.properties?.legal_acceptances,
   'website legal acceptances are missing',
 )
+// Private orders now carry two purpose-specific checkout choices. Neither
+// may replace the document-bound acceptance or expose the old consent flags.
+const required = websiteApplication.required ?? []
 assert(
-  !websiteApplication?.properties?.consents,
+  required.includes('legal_bundle_version') && required.includes('legal_acceptances') &&
+    websiteApplication.properties.legal_acceptances.$ref === '#/components/schemas/LegalAcceptances',
+  'document-bound legal acceptances must remain mandatory',
+)
+const choices = websiteApplication.properties.consents
+function closedFields(schema, fields) {
+  return schema?.type === 'object' && schema.additionalProperties === false &&
+    Object.keys(schema.properties ?? {}).length === fields.length && fields.every(key => Object.hasOwn(schema.properties, key)) &&
+    !schema.patternProperties && !schema.allOf && !schema.oneOf && !schema.anyOf && !schema.$ref
+}
+assert(
+  closedFields(choices, ['early_start_request', 'order_confirmation', 'dynamic_price_consent']),
   'legacy consent fallback is still published',
+)
+const { early_start_request: early, order_confirmation: order, dynamic_price_consent: dynamicPrice } = choices.properties
+const payment = order?.properties?.payment_obligation
+const receipt = order?.properties?.production_receipt_terms
+assert(
+  closedFields(dynamicPrice, ['accepted', 'risk_information_version']) && dynamicPrice.required?.length === 2 && dynamicPrice.properties.accepted?.const === true &&
+    typeof dynamicPrice.properties.risk_information_version?.const === 'string' &&
+    closedFields(early, ['requested', 'version']) && early.properties.requested?.const === true &&
+    closedFields(order, ['payment_obligation', 'production_receipt_terms']) &&
+    order.required?.includes('payment_obligation') &&
+    !order.required.includes('production_receipt_terms') &&
+    closedFields(payment, ['accepted', 'version']) && payment.required?.includes('accepted') &&
+    payment.required?.includes('version') && payment.properties.accepted?.const === true &&
+    payment.properties.version?.const === 'payment_obligation_v1' &&
+    closedFields(receipt, ['accepted', 'sha256']) && receipt.required?.includes('sha256') &&
+    receipt.required?.includes('accepted') && receipt.properties.accepted?.type === 'boolean' &&
+    !Object.hasOwn(receipt.properties.accepted, 'const') && !Object.hasOwn(receipt.properties.accepted, 'default'),
+  'invalid or open checkout choices',
 )
 
 console.log(`OpenAPI compatibility gate passed for ${version} against ${previousVersion}.`)

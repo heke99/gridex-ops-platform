@@ -92,6 +92,15 @@ function vatLabel(row: PriceComponent): string {
   return row.vatApplicable === false ? ' momsfri' : ' exkl. moms'
 }
 
+/** Ett pris som slutar före avtalet måste säga när, annars tror kunden att det gäller hela tiden. */
+function periodLabel(row: PriceComponent): string {
+  const months = number(row.metadata?.duration_months)
+  if (months !== null && months > 0) return ` i ${months === 1 ? '1 månad' : `${formatted(months)} månader`}`
+  // Äldre erbjudanden sparade sista säljdagen som slutdatum (componentPeriods.withoutLastSaleDay). Bara en rad med egen
+  // valpolicy har ett slutdatum som gäller priset. Hellre inget datum i avtalet än ett som är fel.
+  return row.validTo && row.selectionPolicy ? ` till och med ${row.validTo.slice(0, 10)}` : ''
+}
+
 export function frozenPriceLines(snapshot: Record<string, unknown>): string[] {
   const bases = rows(snapshot, ['base_price_components_snapshot', 'base_price_components'])
   const components = priceRows(snapshot)
@@ -124,7 +133,7 @@ export function frozenPriceLines(snapshot: Record<string, unknown>): string[] {
         invoice_subtotal: 'fakturans delsumma', monthly_fixed: 'månadsavgiften', monthly_fixed_amount: 'månadsavgiften',
       }
       const basis = normalizedUnit === 'percentage' && calculationBase ? ` av ${basisLabels[calculationBase] ?? 'avtalad beräkningsgrund'}` : ''
-      lines.push(`${label}: ${formatted(value)} ${unit}${basis}${vatLabel(row)}`)
+      lines.push(`${label}: ${formatted(value)} ${unit}${basis}${vatLabel(row)}${periodLabel(row)}`)
     }
     const siteCount = number(snapshot.site_count)
     if (siteCount !== null && (components ?? []).some(row => included(row) && unitFor(row) === 'sek_site_month')) {
@@ -137,7 +146,7 @@ export function frozenPriceLines(snapshot: Record<string, unknown>): string[] {
     [facts.monthlyFeeSek, 'kr/mån'], [facts.invoiceFeeSek, 'kr/faktura'],
     [facts.spotMarkupOrePerKwh, 'öre/kWh spotpåslag'], [facts.variableFeeOrePerKwh, 'öre/kWh rörlig avgift'],
     [facts.fixedPriceOrePerKwh, 'öre/kWh fast pris'],
-  ].flatMap(([value, unit]) => typeof value === 'number' ? [`${formatted(value)} ${unit}`] : [])
+  ].flatMap(([value, unit]) => typeof value === 'number' ? [`${formatted(value)} ${unit} exkl. moms`] : [])
 }
 
 export function frozenPriceSummary(snapshot: Record<string, unknown>): string {

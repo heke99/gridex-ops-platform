@@ -15,15 +15,16 @@ function canonicalStatus(gateStatus: BillingGateStatus): CanonicalBillingStatus 
   return gateStatus
 }
 
-async function createBillingUnresolvedItem(params: {
-  companyId: string
-  sourceMessageId?: string | null
+type BillingReview = {
   issueType: 'billing_period_missing' | 'billing_period_conflict' | 'billing_gate_blocked'
   severity: 'warning' | 'critical'
   identifiers: Record<string, unknown>
   /** The item covers the whole supply period (or month), so any open match is enough. */
   shared: boolean
-}) {
+}
+
+/** Only for a database without 20270120679320. Since then the decision and its item are saved in one transaction. */
+async function createBillingUnresolvedItem(params: BillingReview & { companyId: string; sourceMessageId?: string | null }) {
   const existing = await supabaseService
     .from('ediel_unresolved_items')
     .select('id')
@@ -66,10 +67,15 @@ export type MeterValueBillingGateCommand = {
     billing_gate_reasons: Array<{ code: string; message: string }>
     billing_gate_snapshot: Record<string, unknown>
     billing_gate_evaluated_at: string
+    /** The item that a person needs, saved with the decision or not at all. */
+    required_review?: BillingReview | { exempt: 'service_company' }
   }
 }
 
-type CommitBillingGate = (command: MeterValueBillingGateCommand) => Promise<void>
+/** Returns the database receipt when the writer has one. */
+type CommitBillingGate = (command: MeterValueBillingGateCommand) => Promise<unknown>
+
+const reviewSaved = (receipt: unknown): boolean => typeof receipt === 'object' && receipt !== null && 'review' in receipt
 
 async function isReplacedBillingRevision(meteringValue: GateMeterValue, companyId: string, expectedProjectionId?: string): Promise<boolean> {
   const dedupeKey = meteringValue.canonical_dedupe_key
@@ -90,7 +96,8 @@ async function persistBillingGate(params: {
   customerId?: string | null
   supplyPeriodId?: string | null
   sourceMessageId?: string | null
-}, commit?: CommitBillingGate): Promise<'persisted' | 'replaced'> {
+  review?: MeterValueBillingGateCommand['p_gate']['required_review']
+}, commit?: CommitBillingGate): Promise<'persisted' | 'review_saved' | 'replaced'> {
   const command: MeterValueBillingGateCommand = {
     p_company_id: params.companyId,
     p_metering_value_id: params.meterValue.id,
@@ -104,14 +111,12 @@ async function persistBillingGate(params: {
       billing_gate_reasons: params.gateReasons,
       billing_gate_snapshot: params.gateSnapshot,
       billing_gate_evaluated_at: new Date().toISOString(),
+      ...(params.review ? { required_review: params.review } : {}),
     },
   }
-  if (commit) {
-    await commit(command)
-    return 'persisted'
-  }
-  const { error } = await supabaseService.rpc('gridex_set_metering_billing_gate', command)
-  if (!error) return 'persisted'
+  if (commit) return reviewSaved(await commit(command)) ? 'review_saved' : 'persisted'
+  const { data, error } = await supabaseService.rpc('gridex_set_metering_billing_gate', command)
+  if (!error) return reviewSaved(data) ? 'review_saved' : 'persisted'
 
   // The source wrapper can reject an eligible request before the inner
   // current-row check. Both refusals still require exact replacement proof.
@@ -245,42 +250,11 @@ export async function updateMeterValueBillingReadiness(params: {
     allowEstimatedValues: params.allowEstimatedValues,
   })
   let gate: Pick<typeof evaluated, 'status' | 'eligible' | 'reasons' | 'snapshot'> = evaluated
-  const persist = () => persistBillingGate({
-    meterValue: params.meterValue,
-    normalizedValueId,
-    companyId,
-    status: canonicalStatus(gate.status),
-    gateStatus: gate.status,
-    gateReasons: gate.reasons,
-    gateSnapshot: gate.snapshot,
-    customerId,
-    supplyPeriodId: typeof period?.id === 'string' ? period.id : null,
-    sourceMessageId,
-  }, params.commitBillingGate)
-
-  try {
-    if (await persist() === 'replaced') return 'replaced'
-  } catch (error) {
-    // The database also requires the supply period to rest on a qualified Ediel
-    // market basis (switch confirmation or received supply start), which this
-    // gate does not see. It stays the authority: record the value as blocked
-    // with that reason instead of aborting ingestion of the rest of the file.
-    if (!gate.eligible || (error as { message?: unknown } | null)?.message !== 'billing_gate_qualified_supply_source_required') throw error
-    gate = {
-      status: 'blocked',
-      eligible: false,
-      reasons: [...gate.reasons, { code: 'supply_source_unqualified', message: 'Leveransperioden saknar kvalificerat Ediel-underlag (bekräftat byte eller mottagen leveransstart).' }],
-      snapshot: { ...gate.snapshot, supply_source_qualified: false },
-    }
-    if (await persist() === 'replaced') return 'replaced'
-  }
-  const status = canonicalStatus(gate.status)
-
-  // An energy service company has no supply period for the points it reads.
-  // Its values stay blocked for billing, and nothing is missing.
-  if (periods.length === 0 && await isServiceCompanyFile(companyId, sourceMessageId)) return status
-
-  if (!gate.eligible) {
+  const requiredReview = async (): Promise<MeterValueBillingGateCommand['p_gate']['required_review']> => {
+    // An energy service company has no supply period for the points it reads.
+    // Its values stay blocked for billing, and nothing is missing.
+    if (periods.length === 0 && await isServiceCompanyFile(companyId, sourceMessageId)) return { exempt: 'service_company' }
+    if (gate.eligible) return undefined
     const issueType = periods.length > 1 ? 'billing_period_conflict' : periods.length === 0 ? 'billing_period_missing' : 'billing_gate_blocked'
     // One reason blocks every value of the period alike: one open item per metering
     // point and supply period (or month when no period matched), never one per
@@ -288,9 +262,7 @@ export async function updateMeterValueBillingReadiness(params: {
     // which gridex_read_billing_ediel_blocker_sources_v1 looks up by its id.
     const reasonCodes = gate.reasons.map((entry) => entry.code).sort()
     const shared = !reasonCodes.includes('source_basis_unqualified')
-    await createBillingUnresolvedItem({
-      companyId,
-      sourceMessageId,
+    return {
       issueType,
       severity: gate.status === 'conflict' ? 'critical' : 'warning',
       shared,
@@ -310,8 +282,42 @@ export async function updateMeterValueBillingReadiness(params: {
             supplyPeriodIds: periods.map((row) => row.id),
             reasonCodes,
           },
-    })
+    }
   }
+  let review = await requiredReview()
+  const persist = () => persistBillingGate({
+    meterValue: params.meterValue,
+    normalizedValueId,
+    companyId,
+    status: canonicalStatus(gate.status),
+    gateStatus: gate.status,
+    gateReasons: gate.reasons,
+    gateSnapshot: gate.snapshot,
+    customerId,
+    supplyPeriodId: typeof period?.id === 'string' ? period.id : null,
+    sourceMessageId,
+    review,
+  }, params.commitBillingGate)
 
-  return status
+  let saved: Awaited<ReturnType<typeof persist>>
+  try {
+    saved = await persist()
+  } catch (error) {
+    // The database also requires the supply period to rest on a qualified Ediel
+    // market basis (switch confirmation or received supply start), which this
+    // gate does not see. It stays the authority: record the value as blocked
+    // with that reason instead of aborting ingestion of the rest of the file.
+    if (!gate.eligible || (error as { message?: unknown } | null)?.message !== 'billing_gate_qualified_supply_source_required') throw error
+    gate = {
+      status: 'blocked',
+      eligible: false,
+      reasons: [...gate.reasons, { code: 'supply_source_unqualified', message: 'Leveransperioden saknar kvalificerat Ediel-underlag (bekräftat byte eller mottagen leveransstart).' }],
+      snapshot: { ...gate.snapshot, supply_source_qualified: false },
+    }
+    review = await requiredReview()
+    saved = await persist()
+  }
+  if (saved === 'replaced') return 'replaced'
+  if (saved !== 'review_saved' && review && !('exempt' in review)) await createBillingUnresolvedItem({ companyId, sourceMessageId, ...review })
+  return canonicalStatus(gate.status)
 }

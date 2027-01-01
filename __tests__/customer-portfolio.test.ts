@@ -188,6 +188,6 @@ describe('analytics performance rollups', () => {
 
   it('refreshes last month daily and the 12-month rollup monthly', () => {
     expect(jobs).toContain('buildCompanyMonthlyMetrics(companyId, addMonths(month, -1))')
-    expect(jobs).toContain('rebuildMeteringMonthlyConsumption(companyId, addMonths(month, -11), month)')
+    expect(jobs).toContain('refreshMeteringActuals(companyId, addMonths(month, -11), addMonths(month, -1))')
   })
 })

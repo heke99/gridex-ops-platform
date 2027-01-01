@@ -13,6 +13,8 @@ const migrationPath = 'supabase/migrations/20260717233000_company_legal_contract
 assert(fs.existsSync(path.join(root, migrationPath)), 'Forward-only runtime completion migration is missing')
 const migration = read(migrationPath)
 const companyActions = read('app/admin/companies/[id]/company-profile-actions.ts')
+const reviewAction = read('app/admin/companies/[id]/legal-profile-review-action.ts')
+const reviewPage = read('app/admin/companies/[id]/page.tsx')
 const tenantActions = read('app/admin/company-settings/actions.ts')
 const internalContractActions = read('app/admin/contracts/actions.ts')
 const internalContractSchema = read('lib/contracts/adminContractSchema.ts')
@@ -64,8 +66,8 @@ assert(!/jsonb::text|p_value::text/.test(migration.match(/create or replace func
 
 assert(!companyActions.includes('markReviewed: true'), 'Normal platform company save still approves legal review')
 assert(!tenantActions.includes('markReviewed: true'), 'Normal tenant company save still approves legal review')
-assert(companyActions.includes('reviewCompanyLegalProfile'), 'Dedicated review action is not wired')
-assert(profileHelper.includes("rpc('gridex_review_company_legal_profile'"), 'Dedicated review RPC helper is not wired')
+assert(reviewAction.includes('reviewCompanyLegalProfile({') && reviewAction.includes('requirePlatformAdminActionAccess()') && reviewAction.includes("value('seen_profile')") && reviewPage.includes('reviewShownLegalProfileAction'), 'Dedicated review action is not wired')
+assert(profileHelper.includes("rpc('gridex_review_company_legal_profile_v2'"), 'Dedicated review RPC helper is not wired')
 assert(profileHelper.includes('p_mark_reviewed: false'), 'Canonical normal save does not explicitly avoid review approval')
 assert(profileHelper.includes("| 'complete_unreviewed'"), 'TypeScript readiness status lacks complete_unreviewed')
 
@@ -73,7 +75,7 @@ assert(internalContractActions.includes('assertUserCanOperateCompany'), 'Interna
 assert(internalContractActions.includes('getString(formData, "company_id")'), 'Internal contract action does not require explicit company_id')
 assert(contractPage.includes('name="company_id"'), 'Contract forms do not submit explicit company_id')
 assert(contractPage.includes('listPlatformCompanies'), 'Platform admin contract page is still limited to membership companies')
-assert(contractPage.includes('Tenantval för platform admin'), 'Platform admin lacks an explicit company selector')
+assert(contractPage.includes('Välj bolag'), 'Platform admin lacks an explicit company selector')
 assert(/function nullableInteger[\s\S]*\/\^-\?\\d\+\$\//.test(internalContractSchema), 'Internal contract integer validation is not full-match strict')
 assert(!/max_customers|discount_months|default_binding_months|default_notice_months/.test(publicContractActions), 'Company channel actions must not accept parallel pricing integers')
 assert(!publicContractActions.includes('if (isMissingSchemaError(error)) return candidate'), 'Public offer code generation still ignores schema drift')

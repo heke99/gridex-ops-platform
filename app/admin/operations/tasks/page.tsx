@@ -15,6 +15,7 @@ import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { resolveAdminSelectedCompanyReadScope, resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import { readWritableSwitchCompanyIds as readWritableCompanyIds } from '@/lib/operations/switchCompanyWriteScope'
 import { listMeteringPointsBySiteIds } from '@/lib/masterdata/db'
+import { withRejectionReasons } from '@/lib/operations/rejectionReasons'
 import { canWriteOperationTaskCompany, listAllOperationTasks } from '@/lib/operations/db'
 import {
  runOperationsTaskAutoResolutionSweepAction,
@@ -29,7 +30,8 @@ import ProductionCreditDecision from './ProductionCreditDecision'
 import { needsProductionCreditDecision, PRODUCTION_CREDIT_MESSAGES, PRODUCTION_CREDIT_SAVED } from '@/lib/billing/productionCreditDecision'
 import ActorTestCase from './ActorTestCase'
 import TaskGuide from './TaskGuide'
-import { operationTaskLabel } from '@/lib/operations/taskGuide'
+import { operationTaskLabel, PORTAL_WITHDRAWAL_TASK } from '@/lib/operations/taskGuide'
+import { StaffText } from '@/components/admin/StaffText'
 import { isUuid } from '@/lib/validation/uuid'
 import ProductionReceiptButton from './ProductionReceiptButton'
 import { waitingProduction } from '@/lib/ediel/production/productionReceipt'
@@ -255,7 +257,8 @@ export default async function AdminOperationsTasksPage({
  companyId,
  })
 
- const { tasks, page, pages } = result
+ const { page, pages } = result
+ const tasks = await withRejectionReasons(result.tasks)
  // Bolaget hämtas alltid från den behörighetskontrollerade sessionen.
  function pageLink(destination: number) {
    const params = new URLSearchParams({ status, priority, page: String(destination) })
@@ -265,6 +268,12 @@ export default async function AdminOperationsTasksPage({
  }
  if (taskId && tasks.some(task => task.id !== taskId)) throw new InvalidReadModelResponseError()
  if (companyId && tasks.some(task => task.company_id !== companyId)) throw new InvalidReadModelResponseError()
+
+ const withdrawals = tasks.some(task => task.task_type === PORTAL_WITHDRAWAL_TASK)
+   ? await (await import('@/lib/operations/portalWithdrawalGuide')).readPortalWithdrawals(
+       supabase, tasks, { ...tenantScope, permissions: context.permissions },
+     )
+   : undefined
 
  const reviewCandidates = tasks.flatMap(task =>
    task.company_id && task.customer_id && task.task_type === SUPPLY_END_TASK_TYPE && ACTIVE_SUPPLY_END_TASK_STATUSES.includes(task.status)
@@ -532,13 +541,13 @@ export default async function AdminOperationsTasksPage({
  </div>
 
  <div className="mt-3 text-sm font-semibold text-slate-900 ">
- {reviewCopy?.title ?? task.title}
+ {reviewCopy?.title ?? <StaffText value={task.title} technical={tenantScope.isPlatformAdmin} />}
  </div>
  <div className="mt-1 whitespace-pre-line text-sm text-slate-700 ">
- {reviewCopy?.description ?? task.description ?? '—'}
+ {reviewCopy?.description ?? <StaffText value={task.description} technical={tenantScope.isPlatformAdmin} />}
  </div>
  <FinalInvoiceDeadline task={task} />
- <TaskGuide task={task} access={{ permissions: context.permissions, isPlatformAdmin: tenantScope.isPlatformAdmin, userId: context.userId }} />
+ <TaskGuide task={task} withdrawals={withdrawals} access={{ permissions: context.permissions, isPlatformAdmin: tenantScope.isPlatformAdmin, userId: context.userId }} />
  <ResponseRiskNote task={task} userId={context.userId} />
  <ActorTestCase task={task} userId={context.userId} canClose={canWriteCommunication} />
 
@@ -619,10 +628,10 @@ export default async function AdminOperationsTasksPage({
  </div>
 
  <div className="mt-3 text-sm font-semibold text-slate-900 ">
- {task.title}
+ <StaffText value={task.title} technical={tenantScope.isPlatformAdmin} />
  </div>
  <div className="mt-1 whitespace-pre-line text-sm text-slate-700 ">
- {task.description ?? '—'}
+ <StaffText value={task.description} technical={tenantScope.isPlatformAdmin} />
  </div>
 
  <div className="mt-3 grid gap-2 text-xs text-slate-700 sm:grid-cols-3">
@@ -718,7 +727,7 @@ export default async function AdminOperationsTasksPage({
  >
  <td className="px-6 py-4">
  <div className="font-medium text-slate-900 ">
- {reviewCopy?.title ?? task.title}
+ {reviewCopy?.title ?? <StaffText value={task.title} technical={tenantScope.isPlatformAdmin} />}
  </div>
  <div className="mt-1 flex flex-wrap items-center gap-2">
  <span className="text-xs text-slate-700 ">
@@ -731,10 +740,10 @@ export default async function AdminOperationsTasksPage({
  ) : null}
  </div>
  <div className="mt-2 whitespace-pre-line text-sm text-slate-700 ">
- {reviewCopy?.description ?? task.description ?? '—'}
+ {reviewCopy?.description ?? <StaffText value={task.description} technical={tenantScope.isPlatformAdmin} />}
  </div>
  <FinalInvoiceDeadline task={task} />
- <TaskGuide task={task} access={{ permissions: context.permissions, isPlatformAdmin: tenantScope.isPlatformAdmin, userId: context.userId }} />
+ <TaskGuide task={task} withdrawals={withdrawals} access={{ permissions: context.permissions, isPlatformAdmin: tenantScope.isPlatformAdmin, userId: context.userId }} />
  <ResponseRiskNote task={task} userId={context.userId} />
  <ActorTestCase task={task} userId={context.userId} canClose={canWriteCommunication} />
  {tenantScope.isPlatformAdmin ? <details className="mt-2 text-xs text-slate-600"><summary className="cursor-pointer font-semibold">Tekniska uppgifter</summary><p className="mt-1 break-all">Uppgift: {task.id} · Typ: {task.task_type} · Anläggning: {task.site_id} · Mätpunkt: {task.metering_point_id}</p></details> : null}

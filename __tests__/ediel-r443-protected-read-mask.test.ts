@@ -54,7 +54,7 @@ vi.mock('@/lib/admin/apiGuards', () => ({ requireAdminApiAccess: async () => ({ 
 vi.mock('@/lib/tenant/entityGuards', () => ({ assertCompanyAccessForGuard: async (company: string, actor: { companyId: string }) => { if (company !== actor.companyId) throw new Error('nekad') },
   loadCustomerTenantContext: async (_: string, actor: { companyId: string }) => ({ companyId: actor.companyId }) }))
 vi.mock('@/lib/masterdata/selfSupplier', () => ({ resolveOwnElectricitySupplier: async () => ({ supplier: null, resolution: null }) }))
-vi.mock('@/lib/customers/poaDocuments', () => ({ ensurePoaPdfArchive: async () => ({ pdf: Buffer.from('%PDF-fullmakt') }) }))
+vi.mock('@/lib/customers/poaDocuments', async original => ({ ...await original<typeof import('@/lib/customers/poaDocuments')>(), readStoredPoaPdf: async () => Buffer.from('%PDF-fullmakt'), ensurePoaPdfArchive: async () => ({ pdf: Buffer.from('%PDF-fullmakt') }) }))
 
 import CustomerDuplicatesPage from '@/app/admin/customers/duplicates/page'
 import InvoiceReviewDetailPage from '@/app/admin/billing/invoices/[id]/page'
@@ -160,6 +160,32 @@ describe('skyddad kund döljs i varje läsning (R19)', () => {
     expect(list).toContain('Vanlig Granne')
   }, 30_000)
 
+  it('listan över saknade PDF:er läser maskerat och lämnar bara ut id, även för en skyddad kund med sparad PDF', async () => {
+    const { poaIdsNeedingPdf } = await import('@/lib/customers/poaDocuments')
+    const { poaMailEvidenceFingerprint } = await import('@/lib/email/poaMailEvidence')
+    const { data } = await supabaseService.from('powers_of_attorney').select('*').in('id', [poa, poaNeighbour])
+    const save = async (id: string, path: string | null, fingerprint: string) => {
+      await io.db.exec('set session_replication_role = replica')
+      await io.db.query(`update public.powers_of_attorney set document_path=$2,metadata=$3 where id=$1`, [id, path, JSON.stringify({ document_archive: { sha256: 'a'.repeat(64), evidence_sha256: fingerprint } })])
+      await io.db.exec('set session_replication_role = origin')
+    }
+    const current = new Map((data as Array<Record<string, unknown>>).map(row => [String(row.id), poaMailEvidenceFingerprint(row)]))
+    const missing = () => inPage(async () => [...await poaIdsNeedingPdf(supabaseService, [poa, poaNeighbour])])
+    asUser(handler)
+    try {
+      for (const id of [poa, poaNeighbour]) await save(id, `arkiv/${id}.pdf`, current.get(id)!)
+      expect(await missing()).toEqual([])
+      const list = await html(() => PowersOfAttorneyPage({ searchParams: Promise.resolve({}) }))
+      noSecret(list)
+      expect(list.match(/Öppna PDF/g)).toHaveLength(2)
+      // Motprov: en vanlig kunds gamla PDF och en skyddad kunds saknade PDF räknas fortfarande.
+      await save(poaNeighbour, `arkiv/${poaNeighbour}.pdf`, 'äldre')
+      expect(await missing()).toEqual([poaNeighbour])
+      await save(poa, null, current.get(poa)!)
+      expect((await missing()).sort()).toEqual([poa, poaNeighbour].sort())
+    } finally { for (const id of [poa, poaNeighbour]) await save(id, null, '') }
+  }, 30_000)
+
   it('en sökning på namn eller e-post hittar inte kunden, men kundnumret gör det', async () => {
     const find = (column: string, value: string) => inPage(async () => (await supabaseService.from('customers').select('customer_number').eq('company_id', alfa).eq(column, value).order('customer_number')).data)
     expect(await find('email', 'hemlig@example.test')).toEqual([{ customer_number: 'K-3' }])
@@ -208,6 +234,48 @@ describe('skyddad kund döljs i varje läsning (R19)', () => {
       expect(await ask(foreignHandler, beta, file)).toBe('none') // the file is not BETA's, so its own read finds nothing
     }
     expect(await audited('document_denied', ordinary)).toBe(4)
+  }, 30_000)
+
+  // Läses utanför en sida, där inget maskeras av sig självt: läsningens egen prövning måste räcka.
+  it('valet av kund till första anmälan och ägarens granskning av första mejlet döljer en skyddad kund', async () => {
+    const { readFirstSwitchContracts } = await import('@/lib/ediel/production/firstSwitchContracts')
+    const { readFirstMailView } = await import('@/lib/email/firstMailApproval')
+    const other = uid(0x51), mailHidden = uid(0x52), mailShown = uid(0x53), real = io.fetch
+    await io.db.exec('set session_replication_role = replica')
+    await io.db.query(`update public.customer_contracts set status='draft',energy_direction='consumption' where id=$1`, [agreement])
+    await io.db.query(`insert into public.customer_contracts(id,company_id,customer_id,status,energy_direction) values($1,$2,$3,'draft','consumption')`, [other, alfa, neighbour])
+    for (const [id, customer, name, email] of [[mailHidden, person, 'Skyddet Testperson', 'hemlig@example.test'], [mailShown, neighbour, 'Vanlig Granne', 'granne@example.test']])
+      await io.db.query(`insert into public.tenant_email_outbox(id,company_id,customer_id,email_type,to_email,subject,html_body,status,blocked_reason)
+        values($1,$2,$3,'contract.signature_requested',$4,$5,$5,'blocked_tenant_state','first_mail_owner_consent_required')`, [id, alfa, customer, email, `Hej ${name}`])
+    await io.db.exec('set session_replication_role = origin')
+    // Vem som är ägare och om mejlet får godkännas prövas i egna databasprov.
+    io.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => String(input).includes('gridex_first_mail_overview_v1') ? Response.json({ ownerUserId: ordinary, decisions: [] })
+      : String(input).includes('gridex_review_first_mail_v1') ? Response.json({ message: 'prov' }, { status: 400 })
+      : /_email_outbox\?/.test(String(input)) ? counted(await real(input, init)) : real(input, init)) as typeof fetch
+    // Databasbryggan räknar inte raderna åt frågan, det gör den riktiga tjänsten.
+    const counted = async (answer: Response) => {
+      const text = await answer.text(), found = JSON.parse(text) as unknown
+      return new Response(text, { status: answer.status, headers: { 'content-type': 'application/json', ...(Array.isArray(found) ? { 'content-range': `0-0/${found.length}` } : {}) } })
+    }
+    try {
+      const choices = await readFirstSwitchContracts(alfa)
+      noSecret(choices)
+      expect(choices.rows.map(row => [row.customerId, row.customer])).toEqual([[neighbour, expect.stringContaining('Vanlig Granne')]])
+      const denied = await audited('document_denied', ordinary)
+      const view = await readFirstMailView(alfa, ordinary)
+      noSecret(view)
+      expect(await audited('document_denied', ordinary)).toBe(denied + 1)
+      expect(view.items.find(row => row.id === mailHidden)).toMatchObject({ recipientName: 'Skyddade uppgifter', recipientAddress: '', subject: '', content: '', approval: null })
+      expect(view.items.find(row => row.id === mailShown)).toMatchObject({ recipientName: expect.stringContaining('Vanlig Granne'), recipientAddress: 'granne@example.test', content: 'Hej Vanlig Granne' })
+      // Den som inte är ägare får inget av mejlens innehåll.
+      expect((await readFirstMailView(alfa, handler)).items).toEqual([])
+    } finally {
+      io.fetch = real
+      await io.db.exec('set session_replication_role = replica')
+      await io.db.query('delete from public.tenant_email_outbox where id=any($1)', [[mailHidden, mailShown]])
+      await io.db.query('delete from public.customer_contracts where id=$1', [other])
+      await io.db.exec('set session_replication_role = origin')
+    }
   }, 30_000)
 
   it('den behöriga ser uppgifterna först när kunden öppnats och loggats, och bara på den sidan', async () => {

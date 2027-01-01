@@ -10,6 +10,45 @@ import { applyPendingMigrations } from './pendingMigrations'
 import { applyForwardMigration } from './forwardMigration'
 import { ruleEditionBlock } from './smodeDb'
 
+// Hela läsytan för inloggade i 79164–65. Extra läsbara kolumner måste också fälla provet.
+const sessionColumns = new Map([
+  ['ediel_messages', [
+    'id', 'company_id', 'customer_id', 'site_id', 'metering_point_id', 'switch_request_id',
+    'grid_owner_data_request_id', 'grid_owner_information_request_id', 'outbound_request_id',
+    'communication_route_id', 'related_message_id', 'direction', 'message_family', 'message_code',
+    'message_version', 'environment', 'process_type', 'test_flag', 'status',
+    'sender_ediel_id', 'receiver_ediel_id', 'sender_sub_address', 'receiver_sub_address',
+    'receiver_email', 'subject', 'file_name', 'external_reference', 'transaction_reference',
+    'correlation_reference', 'interchange_reference', 'contrl_status', 'aperak_status',
+    'ack_outcome', 'ack_due_at', 'created_at', 'updated_at', 'message_received_at',
+    'message_sent_at', 'acknowledged_at', 'failed_at',
+  ]],
+  ['ediel_unresolved_items', [
+    'id', 'company_id', 'status', 'environment', 'issue_type', 'reason', 'message_code',
+    'inbound_email_message_id', 'source_message_id', 'ediel_message_id',
+    'created_at', 'updated_at', 'extracted_identifiers',
+  ]],
+])
+
+export async function visibleSessionRows(db: PGlite, user: string, table: string): Promise<string> {
+  return db.transaction(async tx => {
+    await tx.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ role: 'authenticated', sub: user, aud: 'authenticated' })])
+    await tx.exec('set local role authenticated; set local row_security = on')
+    const columns = sessionColumns.get(table)
+    if (columns) {
+      const readable = await tx.query<{ attname: string }>(`
+        select attname from pg_attribute
+        where attrelid = $1::regclass and attnum > 0 and not attisdropped
+          and has_column_privilege(attrelid, attnum, 'SELECT')`, [table])
+      expect(readable.rows.map(row => row.attname).sort()).toEqual([...columns].sort())
+      await tx.exec('savepoint full_read')
+      await expect(tx.query(`select * from ${table}`)).rejects.toMatchObject({ code: '42501' })
+      await tx.exec('rollback to savepoint full_read')
+    }
+    return JSON.stringify((await tx.query(`select ${columns?.join(',') ?? '*'} from ${table}`)).rows)
+  })
+}
+
 export const id = (n: number) => `a2210000-0000-4000-8000-${String(n).padStart(12, '0')}`
 export const AGENT = id(3), A = id(1), B = id(2)
 export const ACTOR = id(13), MEMBER_AGENT = id(10), MEMBER_A = id(12), MEMBER_B = id(15), OPERATOR = id(14)
@@ -33,10 +72,17 @@ const route = (key: string, n: number) => `
   insert into ediel_route_profiles(id,company_id,communication_route_id,environment,is_active,is_enabled,sender_ediel_id,receiver_ediel_id,application_reference,mailbox,smtp_host,smtp_port)
     values ('${id(n + 50)}','${key}','${id(n)}','production',true,true,'${ADDRESS}','${SENDER}','23-DDQ-PRODAT','${MAIL}','smtp.example.invalid',465);`
 
+/** Inloggade läser bara de kolumner som står i sessionColumns. Migreringarna är nyare än schemafångsten. */
+export async function applySessionColumns(db: PGlite): Promise<void> {
+  await applyForwardMigration(db, '20270120679279_ediel_message_session_metadata')
+  await applyForwardMigration(db, '20270120679280_ediel_unresolved_notice_columns')
+}
+
 export async function prepareSharedAddress(db: PGlite, before = '20270104'): Promise<void> {
   // Som i drift: regelutgåvan finns när migreringarna körs. Schemaexporten saknar dess rader.
   await db.exec(ruleEditionBlock(readFileSync('supabase/migrations/20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql', 'utf8')))
   await applyPendingMigrations(db, before)
+  await applySessionColumns(db)
   // Även äldre kuvert prövas för avbrutna svar efter mottagningen.
   await applyForwardMigration(db, '20270120602000_ediel_prodat_receive_every_subtype')
   await insertMigrationReferenceRows(db, ['public.ediel_rule_packs', 'public.ediel_rule_pack_sources', 'gridex_ediel_readiness.source_editions', 'gridex_ediel_transport.technical_expectation_editions', 'gridex_ediel_ack_guide.editions', 'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions'])
@@ -102,11 +148,7 @@ export function sharedAddress(stack: ReturnType<typeof createNativeRestStack>, i
     },
     /** Vad en inloggad användare ser genom RLS, med användarens egen session. */
     async visibleTo(user: string, table: string): Promise<string> {
-      return await stack.db().transaction(async tx => {
-        await tx.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ role: 'authenticated', sub: user, aud: 'authenticated' })])
-        await tx.exec('set local role authenticated; set local row_security = on')
-        return JSON.stringify((await tx.query(`select * from ${table}`)).rows)
-      })
+      return visibleSessionRows(stack.db(), user, table)
     },
     async clear() {
       inbox.sources = []

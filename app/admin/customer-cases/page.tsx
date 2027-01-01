@@ -1,3 +1,4 @@
+import { readAllRows } from '@/lib/db/completeRead'
 import { randomUUID } from 'node:crypto'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -41,7 +42,7 @@ export default async function CustomerCasesPage({ searchParams }: { searchParams
   const canWrite = !scope.isPlatformAdmin && hasPermissionRequirement(context.permissions, { anyOf: ['cases.write'] })
   const customerId = typeof query.customer === 'string' && isUuid(query.customer) ? query.customer.trim().toLowerCase() : null
   const hasCustomerFilter = query.customer !== undefined
-  const listQueueSection = (statuses: readonly CustomerCaseStatus[]) => {
+  const listQueueSection = (statuses: readonly CustomerCaseStatus[], offset = 0) => {
     if (hasCustomerFilter && !customerId) return Promise.resolve([])
     return listCustomerCases({
       companyId: scope.companyId,
@@ -49,10 +50,14 @@ export default async function CustomerCasesPage({ searchParams }: { searchParams
       supportOnly: true,
       statuses,
       limit: CASE_LIMIT,
+      offset,
     })
   }
+  // Ett gammalt brådskande ärende får aldrig falla ur kön. Därför läses alla öppna ärenden.
+  const listAllOpen = () => readAllRows<Awaited<ReturnType<typeof listCustomerCases>>[number]>(
+    async (from) => ({ data: await listQueueSection(OPEN_CASE_STATUSES, from), error: null }), { pageSize: CASE_LIMIT })
   const [openRows, closedRows, customers] = await Promise.all([
-    listQueueSection(OPEN_CASE_STATUSES),
+    listAllOpen(),
     listQueueSection(CLOSED_CASE_STATUSES),
     canWrite && scope.companyId ? listTenantSupportCustomerOptions(scope.companyId, customerId) : Promise.resolve([]),
   ])
@@ -144,7 +149,6 @@ export default async function CustomerCasesPage({ searchParams }: { searchParams
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <h2 id="support-queue-heading" className="text-lg font-semibold text-slate-950">Supportkö</h2>
           <p className="mt-1 text-sm text-slate-600">Ärenden som väntar på svar eller behöver följas upp.</p>
-          {openRows.length === CASE_LIMIT ? <p className="mt-2 text-sm text-slate-600">Här visas de senaste öppna ärendena. Äldre ärenden kan saknas.</p> : null}
           {open.length === 0 ? <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">Inga öppna supportärenden för valt bolag.</p> : (
             <div role="region" aria-label="Öppna supportärenden" tabIndex={0} className="mt-4 max-h-[36rem] space-y-3 overflow-y-auto rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">
               {open.map(renderCase)}

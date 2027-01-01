@@ -16,12 +16,13 @@ import { productionDocumentParts, productionInvoiceLines, productionSelfInvoiceN
 import { resolveContractStartDate } from '@/lib/customer-contracts/operationalDates'
 import { holdRestrictedInvoiceExports, readActiveInvoiceExportHolds } from '@/lib/gdpr/invoiceExportRestriction'
 import { assertOutboundAllowed } from '@/lib/platform/outboundFreeze'
+import { listSelfBillingInvoiceHolds } from '@/lib/billing/selfBillingInvoiceHolds'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { addCalendarDays } from '@/lib/time/stockholm'
-import { isConsumerInvoiceCustomer, requiredInvoiceDueDate } from '@/lib/billing/invoicePaymentPeriod'
+import { invoicePeriodLastDay, isConsumerInvoiceCustomer, requiredInvoiceDueDate } from '@/lib/billing/invoicePaymentPeriod'
 import { recordInvoiceDueDateAtSend } from '@/lib/billing/invoiceDueDateRecord'
 
 /**
@@ -387,6 +388,10 @@ function buildElectricity(input: {
   contract?: Row | null
   invoiceDate: string
 }): InvoiceFileElectricity {
+  if (text(input.underlay.settlement_type) === 'self_billing') {
+    throw new InvoiceProviderConfigError('invoice_file_self_billing_unsupported',
+      `Faktura ${text(input.item.provider_invoice_number) ?? text(input.invoice.invoice_number) ?? text(input.item.id) ?? ''} är en självfaktura för kundens elproduktion och kan inte läggas i filen med kundfakturor.`)
+  }
   const site = input.site ?? null
   const mp = input.meteringPoint ?? null
   const kwh = num(input.item.total_kwh) ?? 0
@@ -736,7 +741,11 @@ export async function previewInvoiceFileSelection(input: {
       new Set(data.map(item => item.itemId.toLowerCase())).size !== data.length) {
     throw staleSelection()
   }
-  return data.map(({ itemId, reviewHash, approvedAt, approvedBy }) => ({ itemId, reviewHash, approvedAt, approvedBy }))
+  // A self-billed production invoice never belongs in this file. It stays out of the selection so that the rest of
+  // the month can be exported; the billing page lists it with the reason.
+  const selfBilled = new Set(data.length ? (await listSelfBillingInvoiceHolds(input)).map(hold => hold.invoiceExportItemId.toLowerCase()) : [])
+  return data.filter(item => !selfBilled.has(item.itemId.toLowerCase()))
+    .map(({ itemId, reviewHash, approvedAt, approvedBy }) => ({ itemId, reviewHash, approvedAt, approvedBy }))
 }
 
 export async function previewInvoiceFileGroups(input: {
@@ -1156,7 +1165,9 @@ export function renderInvoiceFile(
     : CSV_COLUMNS
   // Kolumnerna finns bara i en fil där någon faktura har ett avdrag. Inget krav på en faktura utan något att betala.
   const columns: Array<[string, (row: InvoiceFileRow) => unknown]> = [
-    ...baseColumns.map(([key, label]): [string, (row: InvoiceFileRow) => unknown] => [label, row => key === 'due_date' && row.production?.amount_to_pay === 0 ? null : row[key]]),
+    ...baseColumns.map(([key, label]): [string, (row: InvoiceFileRow) => unknown] => [label, row => key === 'due_date' && row.production?.amount_to_pay === 0 ? null
+      // JSON behåller den sparade raden; läsbara filer visar periodens sista dag. En äldre fil återskapas oförändrad.
+      : key === 'period_end' && !options.legacyReplay ? invoicePeriodLastDay(row.period_end) : row[key]]),
     ...(file.rows.some(row => row.production) ? PRODUCTION_COLUMNS : []),
   ]
   if (format === 'xlsx') {

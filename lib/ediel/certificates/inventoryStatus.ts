@@ -6,6 +6,8 @@ type Status = 'invalid' | 'expired' | 'unknown' | 'expires_soon' | 'valid'
 type Scope = { actor_id: string | null, environment: string | null, lookup_address?: string | null }
 const blocked = new Set(['revoked', 'invalid', 'mismatch', 'not_yet_valid', 'suspended', 'inactive', 'archived', 'deleted', 'validation_failed'])
 const order: Status[] = ['invalid', 'expired', 'unknown', 'expires_soon', 'valid']
+const stricter = (previous: Status | undefined, value: Status) =>
+  previous && order.indexOf(previous) < order.indexOf(value) ? previous : value
 const normalize = (value: unknown) => String(value ?? '').trim().toLowerCase()
 
 export function inventoryDate(value: string | null | undefined) {
@@ -43,6 +45,8 @@ export function inventoryStatus(status: unknown, from: string | null | undefined
 // a restriction but cannot clear another source's negative evidence.
 export class InventoryRun {
   private statuses = new Map<string, Status>()
+  // What the sources themselves reported, without the holds this run has added.
+  private readonly evidence = new Map<string, Status>()
   private observations: string[] = []
   // A later observation in this run must not persist the invalid result
   // from a different route on top of the original, otherwise usable row.
@@ -56,12 +60,30 @@ export class InventoryRun {
     return this.holds.get(id)
   }
 
+  private key(route: Scope, hash: string) {
+    return JSON.stringify([route.actor_id, route.actor_id ? null : route.lookup_address, route.environment, hash])
+  }
+
   observe(route: Scope, fingerprint: string, value: Status, counted = false): Status {
     const hash = fingerprint.trim().toUpperCase()
     if (!hash) return 'invalid'
-    const key = JSON.stringify([route.actor_id, route.actor_id ? null : route.lookup_address, route.environment, hash])
-    const previous = this.statuses.get(key)
-    const result = previous && order.indexOf(previous) < order.indexOf(value) ? previous : value
+    const key = this.key(route, hash)
+    this.evidence.set(key, stricter(this.evidence.get(key), value))
+    return this.record(key, value, counted)
+  }
+
+  /** The row could not be used in this run. That says nothing about the certificate itself. */
+  block(route: Scope, fingerprint: string, counted = false): Status {
+    const hash = fingerprint.trim().toUpperCase()
+    return hash ? this.record(this.key(route, hash), 'invalid', counted) : 'invalid'
+  }
+
+  reported(route: Scope, fingerprint: string): Status | undefined {
+    return this.evidence.get(this.key(route, fingerprint.trim().toUpperCase()))
+  }
+
+  private record(key: string, value: Status, counted: boolean): Status {
+    const result = stricter(this.statuses.get(key), value)
     this.statuses.set(key, result)
     if (counted) this.observations.push(key)
     return result
@@ -184,13 +206,39 @@ export async function updateInventoryCertificate(
     fingerprint_sha256: string; status: Status; metadata: Record<string, unknown> },
 ) {
   const hold = () => {
-    run.observe(payload, payload.fingerprint_sha256, 'invalid')
+    run.block(payload, payload.fingerprint_sha256)
     return false
+  }
+  // The restriction belongs to the certificate, not to the route. It is saved
+  // even when the row's route or other metadata must be left exactly as it is.
+  const restrict = async () => {
+    const status = run.reported(payload, payload.fingerprint_sha256) ?? payload.status
+    const saved = normalize(existing.status)
+    const rank = order.indexOf((saved === 'active' ? 'valid' : saved) as Status)
+    // Ett certifikat som snart går ut går fortfarande att använda och är ingen spärr.
+    if (status !== 'expires_soon' && rank > order.indexOf(status)) {
+      const result = await write({ status, updated_at: new Date().toISOString() })
+      if (result.error) {
+        hold()
+        throw result.error
+      }
+    }
+    return hold()
+  }
+  const write = (values: Partial<typeof payload> & { updated_at?: string }) => {
+    const own = db.from('platform_actor_certificates').update(values)
+      .eq('id', existing.id).eq('actor_id', payload.actor_id)
+      .eq('environment', payload.environment).eq('purpose', payload.purpose)
+      .eq('fingerprint_sha256', payload.fingerprint_sha256)
+      .eq('status', existing.status).eq('updated_at', existing.updated_at)
+      .eq('metadata', JSON.stringify(existing.metadata))
+    return (payload.ediel_id === null ? own.is('ediel_id', null) : own.eq('ediel_id', payload.ediel_id))
+      .select('id').maybeSingle()
   }
   const conflict = run.identityHold(existing.id) ?? identityConflict(existing.metadata, payload.metadata)
   if (conflict) {
     run.holdIdentity(existing.id, conflict)
-    return hold()
+    return restrict()
   }
   if (blocked.has(normalize(existing.status)) || [existing.metadata?.crlStatus, existing.metadata?.crl_status]
     .some(value => blocked.has(normalize(value)))) return hold()
@@ -203,17 +251,10 @@ export async function updateInventoryCertificate(
       addresses.some(v => typeof v !== 'string' || !normalize(v)) ||
       new Set(addresses.map(normalize)).size > 1) {
     run.holdIdentity(existing.id, 'metadata_conflict')
-    return hold()
+    return restrict()
   }
   const metadata = { ...existing.metadata, ...payload.metadata }
-  let update = db.from('platform_actor_certificates').update({ ...payload, metadata })
-    .eq('id', existing.id).eq('actor_id', payload.actor_id)
-    .eq('environment', payload.environment).eq('purpose', payload.purpose)
-    .eq('fingerprint_sha256', payload.fingerprint_sha256)
-    .eq('status', existing.status).eq('updated_at', existing.updated_at)
-    .eq('metadata', JSON.stringify(existing.metadata))
-  update = payload.ediel_id === null ? update.is('ediel_id', null) : update.eq('ediel_id', payload.ediel_id)
-  const result = await update.select('id').maybeSingle()
+  const result = await write({ ...payload, metadata })
   if (result.error) {
     hold()
     throw result.error

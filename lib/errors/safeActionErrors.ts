@@ -87,6 +87,9 @@ export function toSafeCompanyProfileError(error: unknown, context: ErrorContext)
   if (/invalid_country_code/i.test(message)) {
     return withReference('Landkoden är ogiltig. Ange två bokstäver, exempelvis SE.', reference)
   }
+  if (/tenant_legal_profile_changed_since_review/i.test(message)) {
+    return withReference('Uppgifterna har ändrats sedan sidan öppnades. Läs igenom dem igen och godkänn sedan.', reference)
+  }
   if (/tenant_legal_profile_incomplete/i.test(message)) {
     return withReference('Juridikprofilen kan inte godkännas förrän bolagsuppgifterna är kompletta.', reference)
   }

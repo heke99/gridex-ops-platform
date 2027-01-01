@@ -1,4 +1,5 @@
 // Extracted from actions.ts; keep public imports on the facade module.
+import { parseMixedInterval } from '@/lib/customer-contracts/mixedInterval'
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { revalidatePath } from "next/cache"
 import { createHash } from "node:crypto"
@@ -69,6 +70,7 @@ export function buildAdminIntakeIdempotencyKey(
     // Pricing/contract terms: a corrected special price must not be treated
     // as a replay of the earlier submission.
     params.contractTypeOverride ?? "",
+    ...(params.mixedIntervalResolution ? [params.mixedIntervalResolution] : []),
     params.contractStatus ?? "",
     params.contractSigningMethod ?? "",
     params.contractSignedDate ?? "",
@@ -593,6 +595,7 @@ export async function buildCustomerParamsFromImportRow(params: {
     contractTypeOverride: row.contract_type_override
       ? parseContractType(row.contract_type_override)
       : null,
+    mixedIntervalResolution: parseMixedInterval(row.mixed_interval_resolution),
     fixedPriceOrePerKwh: parseNumber(row.fixed_price_ore_per_kwh || ""),
     spotMarkupOrePerKwh: parseNumber(row.spot_markup_ore_per_kwh || ""),
     variableFeeOrePerKwh: parseNumber(row.variable_fee_ore_per_kwh || ""),
@@ -607,7 +610,7 @@ export async function buildCustomerParamsFromImportRow(params: {
     greenFeeValue: parseNumber(row.green_fee_value || ""),
     bindingMonths: parseIntOrNull(row.binding_months || ""),
     noticeMonths: parseIntOrNull(row.notice_months || ""),
-    optionalFeeLines: parseOptionalFeeLines(row.optional_fee_lines || ""),
+    optionalFeeLines: row.optional_fee_lines ? parseOptionalFeeLines(row.optional_fee_lines) : null,
     duplicateResolution: normalizeDuplicateResolution(
       row.duplicate_resolution || null,
     ),
@@ -825,7 +828,7 @@ export async function createCustomerFromImportRowAction(formData: FormData) {
   const normalizedPayload =
     importRow.normalized_payload ?? importRow.raw_payload ?? null;
   if (!normalizedPayload || typeof normalizedPayload !== "object") {
-    throw new Error("Importraden saknar normaliserad payload.");
+    throw new Error("Importradens uppgifter kunde inte läsas. Läs in filen igen.");
   }
 
   const params = await buildCustomerParamsFromImportRow({
@@ -894,7 +897,7 @@ export async function linkCustomerImportRowToExistingCustomerAction(
   const normalizedPayload =
     importRow.normalized_payload ?? importRow.raw_payload ?? null;
   if (!normalizedPayload || typeof normalizedPayload !== "object") {
-    throw new Error("Importraden saknar normaliserad payload.");
+    throw new Error("Importradens uppgifter kunde inte läsas. Läs in filen igen.");
   }
 
   const params = await buildCustomerParamsFromImportRow({

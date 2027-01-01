@@ -235,15 +235,17 @@ describe('manual inbox durable future UID scan', () => {
     expect(io.ingest.mock.calls.map(([email]) => email.providerMessageId)).toContain('<synthetic-3@example.test>')
   })
 
-  it('does not advance past a retryable future failure or process later mail first', async () => {
+  it('tar senare brev i samma varv och prövar det felande brevet igen nästa varv, även om det är läst', async () => {
     await bootstrap()
     io.messages = [{ ...message(10), seen: true }, { ...message(11), seen: true }]
     io.ingest.mockRejectedValueOnce(new Error('synthetic database failure'))
-    expect(await runManualInboundMailEngine()).toMatchObject({ fetched: 1, ingested: 0, deadLettered: 0 })
-    expect(io.trace).not.toContain('fetch:11:complete')
+    expect(await runManualInboundMailEngine()).toMatchObject({ fetched: 2, ingested: 1, deadLettered: 0 })
+    expect(io.trace).toContain('fetch:11:complete')
+    expect(io.trace).not.toContain('seen:10')
     io.mailbox.last_polled_at = null
-    expect(await runManualInboundMailEngine()).toMatchObject({ fetched: 2, ingested: 2, errors: [] })
+    expect(await runManualInboundMailEngine()).toMatchObject({ fetched: 1, ingested: 1, errors: [] })
     expect(io.trace).toContain('seen:10')
+    expect(io.ingest.mock.calls.map(([email]) => email.providerMessageId)).toEqual([10, 11, 10].map(uid => `<synthetic-${uid}@example.test>`))
   })
 
   it('retains attempted legacy unread failure UIDs even if an operator marks them Seen', async () => {

@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
@@ -58,7 +59,7 @@ function statusClass(status: string): string {
 
 function dateText(value: string | null): string {
   if (!value) return '—'
-  return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+  return formatSwedishTime(value, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 async function loadDashboard() {

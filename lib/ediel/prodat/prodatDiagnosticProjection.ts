@@ -2,23 +2,30 @@ import {composeProdatAperakText} from './prodatAperakText'
 import {validProdatWireDiagnostic} from './prodatFieldDiagnostic'
 import type {EdielRulebookIssue} from '@/lib/ediel/rulebook/rulebook'
 import type {EdielAperakApplicationError} from '@/lib/ediel/ack'
-import type {ProdatProcessingDisposition, ProdatErrorOccurrence} from './prodatFieldDiagnostic'
+import type {ProdatDiagnostic, ProdatProcessingDisposition, ProdatErrorOccurrence} from './prodatFieldDiagnostic'
 
 function references(occurrence: ProdatErrorOccurrence) {
   return {prodatOccurrence:occurrence, referenceQualifier:occurrence.objectId ? 'Z07' : null,
     referenceNumber:occurrence.objectId, lineItemReference:occurrence.lineItemReference}
 }
+/** 40/103 och 40/110 avvisar hela meddelandet (P 26.A §3.5 s. 100). Svaret nämner då ingen anläggning och inget eget fel på en anläggning. */
+export function rejectsWholeProdat(diagnostic: ProdatDiagnostic | undefined): boolean {
+  return validProdatWireDiagnostic(diagnostic) && diagnostic.kind === 'application' && diagnostic.occurrence.scope === 'header' && ['103','110'].includes(diagnostic.applicationCode)
+}
+
 /** Classification is owned upstream; no code suffix or path may choose a national error. */
 export function projectProdatDiagnostics(issues: readonly EdielRulebookIssue[]) {
   const applicationErrors: EdielAperakApplicationError[] = []
   const projectedFieldErrors = new Set<string>()
   const disposition: ProdatProcessingDisposition = {kind:'continue',reasons:[]}
+  const whole = issues.some(item => (item.blocking || item.severity === 'error') && rejectsWholeProdat(item.prodatDiagnostic))
   const observations = issues.map(item => {
     const diagnostic = item.prodatDiagnostic
     const aperakText=validProdatWireDiagnostic(diagnostic)?composeProdatAperakText(diagnostic):undefined
     const local = diagnostic?.kind === 'local_unknown' || diagnostic?.kind === 'local_evidence'
     if (!local && (item.blocking || item.severity === 'error')) {
       if (validProdatWireDiagnostic(diagnostic)) {
+        if (whole && diagnostic.occurrence.scope !== 'header') return {...item,prodatAperakText:aperakText,originalSeverity:item.severity}
         const text = aperakText!
         if (text.kind === 'ready') {
           // The matrix and register condition can report the same missing own

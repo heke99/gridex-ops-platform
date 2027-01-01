@@ -1,5 +1,6 @@
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantUpdate } from '@/lib/supabase/tenantQuery'
 import type { RouteScope } from '@/lib/routes/routeDecisionTypes'
 
 export type GridOwnerAccessAgreementStatus = 'draft' | 'active' | 'expired' | 'blocked' | 'archived'
@@ -80,6 +81,23 @@ function filterByValidityDate<T extends { or(filters: string): T }>(query: T, da
   return query
     .or(`valid_from.is.null,valid_from.lte.${date}`)
     .or(`valid_to.is.null,valid_to.gte.${date}`)
+}
+
+/** Avtalet bör vara undertecknat och gå att visa upp. Saknas något gäller avtalet ändå, men med varning. */
+export function hasAgreementEvidence(
+  agreement: Pick<GridOwnerAccessAgreementRow, 'signed_at' | 'document_id' | 'document_path' | 'external_agreement_number'>,
+  atDate = currentStockholmCalendarDate()
+): boolean {
+  const signed = normalizeText(agreement.signed_at)
+  if (!signed) return false
+  const signedAt = new Date(signed)
+  if (Number.isNaN(signedAt.getTime()) || stockholmDay(signedAt) > atDate) return false
+  return [agreement.document_id, agreement.document_path, agreement.external_agreement_number]
+    .some((value) => normalizeText(value) !== null)
+}
+
+function stockholmDay(instant: Date): string {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(instant)
 }
 
 export function isAgreementActiveForDate(
@@ -207,6 +225,30 @@ export async function findActiveGridOwnerAccessAgreement(options: {
   if (active.length === 0) return { status: 'none', agreement: null, matches: [] }
   if (active.length > 1) return { status: 'multiple', agreement: null, matches: active }
   return { status: 'single', agreement: active[0], matches: active }
+}
+
+/** Aktiva avtal som gäller i dag men där signeringsdag eller underlag behöver fyllas i. */
+export async function listAgreementsMissingEvidence(): Promise<GridOwnerAccessAgreementRow[]> {
+  const atDate = currentStockholmCalendarDate()
+  const rows = await listGridOwnerAccessAgreements({ status: 'active', activeAtDate: atDate, limit: 1000 })
+  return rows.filter((row) => !hasAgreementEvidence(row, atDate))
+}
+
+export async function completeGridOwnerAgreementEvidence(input: {
+  id: string; signedAt: string; externalAgreementNumber: string | null; actorUserId: string
+}): Promise<void> {
+  const current = await getGridOwnerAccessAgreementById(input.id)
+  if (!current) throw new Error('Avtalet hittades inte.')
+  const changes = {
+    signed_at: input.signedAt,
+    external_agreement_number: normalizeText(input.externalAgreementNumber) ?? current.external_agreement_number,
+  }
+  if (!hasAgreementEvidence({ ...current, ...changes })) {
+    throw new Error('Ange signeringsdag, senast i dag, och avtalsnummer. Avtalsnummer behövs inte om dokumentet redan finns.')
+  }
+  const { error } = await tenantUpdate(current.company_id ?? '', 'grid_owner_access_agreements', { ...changes, updated_by: input.actorUserId })
+    .eq('id', input.id)
+  if (error) throw error
 }
 
 export async function saveGridOwnerAccessAgreement(

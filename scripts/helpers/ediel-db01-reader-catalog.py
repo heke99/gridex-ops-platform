@@ -329,6 +329,9 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 52965694655 through 20270120679277. Unchanged reader scope.
     'da526068250d9502b49818b704c99e21053a7ccce393416df9b27b886680c0db':
         'bd8386d9365111612e1fa233c4f9fb368690971ee546de273fcb99276fa8326b',
+    # Capture 53028084590: collection 16 (20270120679278 to 20270120680052). Signed-in sessions no longer read whole rows of ediel_messages (20270120679279); columns are granted one by one.
+    '2cc69f70664e3322ae74c52295ebaa04b0d67dc339bd55b919a103a8273643c0':
+        'bda7f7af16051c679f9a46678d0f83f58ba3fdcacc8d3e0f7447c3fdcb258c1e',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

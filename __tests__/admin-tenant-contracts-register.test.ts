@@ -66,7 +66,7 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
         if (op === 'or') return String(args[0]).split(',').some(part => {
           const [column, operator, ...rest] = part.split('.')
           const value = rest.join('.')
-          if (operator === 'ilike') return String(row[column] ?? '').toLowerCase().includes(value.replace(/[%*]/g, '').toLowerCase())
+          if (operator === 'ilike') return String(row[column] ?? '').toLowerCase().includes(value.replace(/[%*"]/g, '').toLowerCase())
           if (operator === 'in') return value.replace(/[()]/g, '').split(',').includes(String(row[column]))
           return false
         })

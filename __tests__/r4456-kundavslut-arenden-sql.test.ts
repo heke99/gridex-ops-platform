@@ -62,22 +62,25 @@ const POINTLESS: Record<string, string[]> = {
 const KEPT: Record<string, string[]> = {
   'Motparten eller systemet väntar på ett svar, eller ett meddelande har inte gått fram.': ['ediel_ack_overdue', 'ediel_answer_review', 'ediel_contrl_after_resend', 'ediel_duplicate_response_held', 'ediel_inbound_ack_conflict', 'ediel_invalid_ack',
     'ediel_negative_aperak', 'ediel_negative_contrl', 'ediel_outbox_reconciliation', 'ediel_outbox_unsent', 'ediel_prodat_311_unanswered', 'ediel_prodat_edition_expired', 'ediel_production_reference', 'ediel_response_risk',
-    'ediel_service_permission_source_held', 'ediel_unmatched_ack', 'ediel_utilts_err', 'ediel_z04_overdue', 'ediel_z04l_anchor_missing', 'ediel_z14_reminder', 'inbound_ediel_mail_review'],
+    'ediel_service_permission_source_held', 'ediel_unmatched_ack', 'ediel_utilts_err', 'ediel_z04_overdue', 'ediel_z04l_anchor_missing', 'ediel_z14_reminder', 'first_mail_approval', 'inbound_ediel_mail_review'],
   'Leveransen har inte slutat hos nätägaren.': ['ediel_termination_not_sent', 'grid_termination_notice', 'send_z18_market_termination', 'move_out_confirmation_pending', 'confirmed_switch_customer_ended', 'supplier_switch_stopped_followup', 'ediel_customer_life_event'],
-  'Leveransen hör till en anvisad leverans eller en leverans i sista hand med egna frister.': ['assigned_supply_quarterly_info', 'ediel_supply_reception', 'last_resort_notice', 'last_resort_urgent_review', 'last_resort_request', 'last_resort_takeover', 'last_resort_information', 'last_resort_contract_followup'],
+  'Leveransen hör till en anvisad leverans eller en leverans i sista hand med egna frister.': ['assigned_supply_info_bounced', 'assigned_supply_info_not_started', 'assigned_supply_quarterly_info', 'ediel_supply_reception', 'last_resort_notice', 'last_resort_urgent_review', 'last_resort_request', 'last_resort_takeover', 'last_resort_information', 'last_resort_contract_followup'],
   'Mätvärden eller uppgifter om anläggningen behövs för slutfakturan.': ['ediel_utilts_meter_value_review', 'meter_values_access_missing', 'metering_point_owner_conflict', 'missing_facility_id', 'missing_grid_owner', 'missing_metering_point', 'grid_owner_review_required', 'contact_grid_owner'],
   'Pengar är oreglerade.': ['billing_consumption_review', 'billing_export_blocker', 'billing_underlay_correction_review', 'break_fee_review', 'final_invoice_pending', 'invoice_lines_mismatch', 'invoice_review_required'],
   'Kundens ersättning för produktion är oreglerad.': ['production_compensation_review', 'production_credit_review', 'production_final_payout', 'production_invoice_refused', 'production_offset_review', 'production_own_invoice', 'production_payout_mandate',
     'production_self_billing_terms', 'production_specification', 'production_vat_limit_near', 'production_vat_limit_over', 'production_vat_status', 'production_without_invoice', 'production_zero_invoice_delivery'],
   'Energidelningen och kundens behörigheter avslutas var för sig.': ['cancelled_permission_request', 'energy_sharing_end_not_sent', 'energy_sharing_end_review', 'energy_sharing_end_unanswered', 'energy_sharing_request_again', 'energy_sharing_request_unanswered'],
-  'Ärendet handlar om kundens rätt, ånger eller avtal och gäller även efter avslutet.': ['contact_customer', 'contract_end_notice_manual', 'contract_end_review', 'customer_rejected_followup', 'customer_withdrawal_followup', 'duplicate_review', 'external_contract_intake_review', 'gdpr_restriction_reassessment'],
+  'Ärendet handlar om kundens rätt, ånger eller avtal och gäller även efter avslutet.': ['contact_customer', 'contract_end_notice_manual', 'contract_end_review', 'customer_rejected_followup', 'customer_withdrawal_followup', 'portal_contract_withdrawal_review', 'signed_contract_pdf_missing', 'duplicate_review', 'external_contract_intake_review', 'gdpr_restriction_reassessment'],
   'Ärendet gäller bolaget och inte kunden.': ['brp_daily_review', 'ediel_actor_test_watch', 'ediel_brp_loss_obstacle', 'ediel_brp_loss_overdue', 'ediel_brp_loss_restore'],
 }
 /** Uttryck som inte är en fast typ. Koden skickar vidare en typ som läses där den bestäms, eller skapar typerna som står här. */
 const PASSED_ON = ['app/admin/customers/[id]/actions.part-1.ts: params.taskType', 'lib/customers/dataTasks.ts: input.taskType', 'lib/inbound-mail/inboundStatusUpdater.ts: input.taskType',
   // reviewTarget väljer ediel_negative_contrl eller ediel_negative_aperak. Båda läses vid valet och ligger kvar.
   'lib/inbound-mail/canonicalInboundAckStatusUpdater.ts: taskType',
-  'lib/inbound-mail/inboundTaskFactory.ts: input.taskType', 'lib/operations/db.part-2.ts: issue.taskType',
+  'lib/inbound-mail/inboundTaskFactory.ts: input.taskType', 
+  // Den gemensamma funktionen för personalens uppgifter. Typen bestäms där den anropas och läses där.
+  'lib/operations/staffTask.ts: input.taskType',
+  'lib/operations/db.part-2.ts: issue.taskType',
   // Ruttärendet får stoppets kod. Alla börjar med route_ och ligger kvar: rutten behövs också för avslut och svar.
   'lib/routes/routeDecisionEngine.ts: `route_${reason.code}`.slice(0, 80)']
 const COMPUTED: Record<string, string[]> = {
@@ -135,11 +138,11 @@ it('en utebliven kvittens syns fortfarande efter avslutet, och bevakningen skapa
 })
 
 it.each(['terminate', 'move_out'])('%s avbryter vanligt arbete men inte det som någon annan väntar på', async mode => {
-  const kept = ['energy_sharing_end_not_sent', 'energy_sharing_request_unanswered', 'final_invoice_pending', 'grid_termination_notice', 'production_credit_review']
+  const kept = ['energy_sharing_end_not_sent', 'energy_sharing_request_unanswered', 'final_invoice_pending', 'grid_termination_notice', 'portal_contract_withdrawal_review', 'production_credit_review']
   for (const t of [a, b]) for (const type of [...kept, 'customer_data_review']) await open(t, type, { sourceId: uid(7), edielMessageId: uid(7), contractId: uid(7), invoiceId: uid(7) })
   await close(a, mode)
   expect((await cases()).filter(row => row.company_id === CLIENT_A)).toEqual(['customer_data_review', ...kept].map(task_type => ({ company_id: CLIENT_A, task_type, status: task_type === 'customer_data_review' ? 'cancelled' : 'open' })))
-  expect((await cases()).filter(row => row.company_id === CLIENT_B).map(row => row.status)).toEqual(Array(6).fill('open'))
+  expect((await cases()).filter(row => row.company_id === CLIENT_B).map(row => row.status)).toEqual(Array(7).fill('open'))
 })
 
 const ahead = (t: Signable, id: string) => seed(db, `insert into supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,request_type,status,incoming_supplier_name,confirmed_start_date)
