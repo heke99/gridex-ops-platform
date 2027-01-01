@@ -1,10 +1,13 @@
 """Measure four clean local stacks. No release attestations."""
+import errno
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import socket
 import sys
+import time
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -92,8 +95,32 @@ def read_part(part):
     return names, ids
 
 
+def wait_ports():
+    # A reservation cannot evict an existing outgoing connection or TIME_WAIT.
+    # Probe the same wildcard binds Docker needs, without opening a listener.
+    for attempt in range(91):
+        for port in (54321, 54322):
+            try:
+                with socket.socket() as probe:
+                    probe.bind(('0.0.0.0', port))
+            except OSError as exc:
+                if exc.errno != errno.EADDRINUSE:
+                    raise
+                if attempt == 90:
+                    raise TimeoutError(f'local stack port {port} still occupied') from None
+                if attempt == 0:
+                    print(f'Waiting for local stack port {port}', file=sys.stderr)
+                time.sleep(1)
+                break
+        else:
+            return
+
+
 def run():
     mode, arg = sys.argv[1:]
+    if mode == 'ports':
+        wait_ports()
+        return
     if mode == 'files':
         print(*(f for f in groups()[int(arg)-1] if f not in (INCIDENT, CATALOG)), sep='\n')
         return

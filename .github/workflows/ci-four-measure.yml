@@ -32,6 +32,9 @@ jobs:
       PART: ${{ matrix.part }}
       SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
     steps:
+      # Reserve before checkout, npm and image downloads allocate outgoing ports.
+      - name: Reserve local stack ports on the disposable runner
+        run: sudo -n sysctl -qw net.ipv4.ip_local_reserved_ports=54320-54329
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.PROOF_SHA }}
@@ -54,6 +57,7 @@ jobs:
           python3 scripts/ci-four.py files "$PART" > "$RUNNER_TEMP/selection"
           mapfile -t selection < "$RUNNER_TEMP/selection"
           test "${#selection[@]}" -gt 0
+          python3 scripts/ci-four.py ports "$PART"
           source scripts/gridex-aud-003-clean-replay.sh > "$RUNNER_TEMP/replay.log" 2>&1
           export GRIDEX_EDIEL_CASE_RESTORATION_SQL="$HOLD/20260923180557_restore_customer_case_events_atomic_status.sql"
           export GRIDEX_STAFF_REPLAY_ACL_SQL="$HOLD/20261004100320_staff_assertion_replay_least_privilege.sql"
