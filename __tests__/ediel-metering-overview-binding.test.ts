@@ -10,6 +10,7 @@ let db: PGlite
 beforeAll(async () => {
   db = await createProductionActivationDatabase()
   await applyForwardMigration(db, '20270120680680_metering_overview_requires_binding')
+  await applyForwardMigration(db, '20270120680681_metering_overview_sender_id')
   await seed(db, `
     insert into ediel_actor_settings(id,company_id,environment,actor_name,role,actor_role,ediel_id,actor_ediel_id,is_active)
       values ('${service}','${GRIDEX}','production','Energitjänst','energy_service_company','energy_service_company','54321','54321',true);
@@ -54,11 +55,17 @@ it.each([
   await checkRoutes()
 })
 
-it.each(['is_active=false', 'valid_from=current_date+1', 'valid_to=current_date-1'])(
+it.each(['is_active=false', 'valid_from=current_date+1', 'valid_to=current_date-1',
+  "actor_ediel_id='54322', ediel_id='54322'"])(
   'en profil som inte gäller räknas inte (%s)', async change => {
     await seed(db, `update ediel_actor_settings set ${change} where id='${ACTOR_SETTING}'`)
     await checkRoutes()
   })
+
+it('databasen avvisar en aktiv profil med två olika nummer', async () => {
+  await expect(db.exec(`update ediel_actor_settings set ediel_id='54322' where id='${ACTOR_SETTING}'`))
+    .rejects.toMatchObject({ code: '23514', constraint: 'ediel_active_production_id_consistent' })
+})
 
 it('räknar endast den bundna rollen vid direkt eller äldre bindning', async () => {
   await checkRoutes('supplier')
