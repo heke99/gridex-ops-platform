@@ -2403,3 +2403,19 @@ it.each(ways)('E05: %s: svaret på vår begäran blir klart när leveransperiode
     await seed(`delete from metering_period_attribution_settings where company_id='${c.id}';${known}`)
   }
 }, 300000)
+
+// Kör detta separat. Mätningen delar den lokala inkorgen och SQL-vägen med E66-proven ovan.
+if (process.env.GRIDEX_MEASURE_E66 === '1') {
+  it('SIM-65 mäter lagring och gruppvis faktureringsbedömning utan externa anrop', async () => {
+    const { measureE66 } = await import('./helpers/measureE66')
+    await measureE66({
+      db: stack.db(), company: c.id, point: extra.pointId, customer: extra.customer,
+      payload: day => unique(quarters(extra.point, 3, day)), send, status,
+      run: async () => {
+        const errors = await run()
+        expect(inbox.sources).toHaveLength(0)
+        return errors
+      },
+    })
+  }, 600_000)
+}
