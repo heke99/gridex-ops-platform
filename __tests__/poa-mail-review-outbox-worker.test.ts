@@ -382,3 +382,24 @@ it.each([1, 2, 3])('behåller nätägarens mejl i kön om det gemensamma stoppet
     expect(outbox(db)).toMatchObject({ status:'sent' })
   } finally { port.policy.mockReset() }
 })
+
+it.each(['original', 'falsk uppföljning', 'trådsvar'])('kontrollerar bevis för manuellt byte vid %s', async mode => {
+  const db = seed()
+  port.db = db
+  Object.assign(request(db), { request_type: 'supplier_switch_manual', channel: 'manual_email',
+    status: mode === 'original' ? 'manual_email_queued' : 'waiting_manual_response',
+    metadata: { channel_type: 'supplier_switch_manual' } })
+  db.tables.grid_owner_contact_channels[0].channel_type = 'supplier_switch_manual'
+  if (mode !== 'original') {
+    const thread = '<' + ['thread', 'example.invalid'].join(String.fromCharCode(64)) + '>'
+    Object.assign(outbox(db).recipient_resolution as object, { follow_up_kind: 'reply',
+      mail_reply: { message_id: REQ, in_reply_to: thread, references: [thread] } })
+    if (mode === 'trådsvar') {
+      const key = 'mail-reply:' + OUT
+      Object.assign(outbox(db), { idempotency_key: key, provider_idempotency_key: key, attachments: [] })
+    }
+  }
+  await processManualEmailOutbox({ companyId: CO })
+  expect(port.sends).toHaveLength(mode === 'trådsvar' ? 1 : 0)
+  if (mode !== 'trådsvar') expect(outbox(db).last_error_code).toBe('manual_switch_changed')
+})
