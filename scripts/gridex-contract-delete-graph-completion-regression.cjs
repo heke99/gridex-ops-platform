@@ -17,6 +17,10 @@ const page = read("app/admin/contracts/page.tsx");
 const companiesPage = read("app/admin/companies/page.tsx");
 const companyPage = read("app/admin/companies/[id]/page.tsx");
 const governance = read("lib/tenant/governance.ts");
+const companyCountsSource = read("lib/platform/companyCounts.ts");
+const companyCountsMigration = read(
+  "supabase/migrations/20270120679450_platform_company_counts.sql",
+);
 const databaseLifecycleTest = read("scripts/gridex-contract-db-lifecycle-test.sql");
 const deletePostApply = read("scripts/gridex-contract-delete-graph-post-apply.sql");
 const db = read("lib/customer-contracts/db.ts");
@@ -149,7 +153,18 @@ assert(
     companiesPage.includes("company.customerContracts") &&
     governance.includes("safeCount('contract_offers'") &&
     governance.includes("safeCount('public_contract_offers'") &&
-    governance.includes("safeCount('customer_contracts'"),
+    // Fallback: one tenant-filtered count per history table.
+    /HISTORY_TABLES[^=]*=\s*\[[^\]]*table: 'customer_contracts'/.test(governance) &&
+    /HISTORY_TABLES\.map\(async \(\{ table \}\) =>\s*\[table, await safeCount\(table, \[\{ column: 'company_id', value: companyId \}\]\)\]/.test(governance) &&
+    /customerContracts: history\.customer_contracts\b/.test(governance) &&
+    // Batched: each concept comes from its own measure and its own table.
+    governance.includes("contractOffers: counts.count('contractOffers')") &&
+    governance.includes("publishedContractOffers: counts.count('publishedContractOffers')") &&
+    governance.includes("customer_contracts: counts.count('contracts')") &&
+    companyCountsSource.includes("rpc('gridex_platform_company_counts_v1'") &&
+    /'contracts', count\(\*\)[^;]*?FROM public\.customer_contracts t WHERE t\.company_id = ANY\(p_company_ids\)/.test(companyCountsMigration) &&
+    /'contractOffers', count\(\*\)\)\s*FROM public\.contract_offers t WHERE t\.company_id = ANY\(p_company_ids\)/.test(companyCountsMigration) &&
+    /'publishedContractOffers', count\(\*\)\)\s*FROM public\.public_contract_offers t WHERE t\.company_id = ANY\(p_company_ids\) AND t\.is_public/.test(companyCountsMigration),
   "company overview must count offer products, published offers and customer contracts separately",
 );
 

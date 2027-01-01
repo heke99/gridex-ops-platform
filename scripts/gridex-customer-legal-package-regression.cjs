@@ -29,6 +29,7 @@ const publicLegalDocumentCache = read('lib/legal/publicLegalDocumentCache.ts')
 const poaWorkflow = read('lib/operations/powerOfAttorneyWorkflow.ts')
 const authorizationChain = read('lib/legal/authorizationChain.ts')
 const tenantSync = read('lib/customer-portal/tenantSync.ts')
+const tenantPoaValidity = read('lib/customer-portal/tenantPoaValidity.ts')
 const tenantSyncContract = read('lib/customer-portal/customerSyncContract.ts')
 const publicContractModel = read('lib/external-contracts/publicContractModel.ts')
 const materializer = read(
@@ -114,7 +115,10 @@ assert(
   tenantSync.includes("scope: 'supplier_switch'") &&
     tenantSync.includes('signed_scope_snapshot: scopes') &&
     tenantSync.includes('ensureAuthorizationDocumentFromPowerOfAttorney') &&
-    tenantSync.includes('POWER_OF_ATTORNEY_REFERENCE_CONFLICT') &&
+    /import\s*\{[^}]*\bpoaReferenceConflict\b[^}]*\}\s*from ['"]\.\/tenantPoaValidity['"]/.test(tenantSync) &&
+    /export function poaReferenceConflict\(\)\s*\{\s*return new ApiInputError\([^)]*'POWER_OF_ATTORNEY_REFERENCE_CONFLICT',\s*409,\s*'power_of_attorney'\)/.test(tenantPoaValidity) &&
+    /if \(reference && existingRows\.some\(\(row\) => row\.reference === reference && row !== exactExisting\)\)\s*\{\s*throw poaReferenceConflict\(\)/.test(tenantSync) &&
+    /if \(\(reference && reference === row\.reference\)[^{]*\{\s*throw poaReferenceConflict\(\)/.test(tenantSync) &&
     tenantSync.includes("referenceKind: 'customer_document'") &&
     tenantSync.includes('legacy_schema_fallback: true') &&
     tenantSync.includes("status: 'draft'") &&
