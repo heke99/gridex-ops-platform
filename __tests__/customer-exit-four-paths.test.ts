@@ -1,5 +1,6 @@
 // 70. Lokala besked efter förkontroll. Skilj på en faktisk slutdag och en begäran.
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { beforeAll, expect, it, vi } from 'vitest'
 import { clipMeteringRowToSegment, segmentBounds } from '@/lib/billing/underlayIntervals'
 import { buildPortalSiteSupplyStatuses } from '@/lib/customer-portal/status'
@@ -25,6 +26,9 @@ type Supply = Awaited<ReturnType<typeof start>>
 const forPoint = (party: Party, meter: string) => [party.company, party.customer, meter]
 
 beforeAll(async () => {
+  // Schemaexporten saknar den privata funktion som avtalskontrollen kör först.
+  const snapshot = readFileSync('supabase/migrations/20260819070622_pr164_review_remediation_v2.sql', 'utf8')
+  await db.exec(snapshot.match(/^create or replace function private\.gridex_normalize_fixed_area_snapshot_v1[\s\S]*?^\$\$;$/m)![0])
   await db.exec(`grant usage on schema auth,public,extensions to authenticated, service_role;
     set session_replication_role=replica;
     insert into auth.sessions(id,user_id) select id,id from auth.users;
