@@ -75,6 +75,7 @@ const each = (reason: string, ...names: string[]) => Object.fromEntries(names.ma
 
 /** Tar inget bolag och väljer själv rader i flera bolag. Får bara fungera för tjänsten. */
 export const CROSS_COMPANY: Record<string, string> = {
+  gridex_ensure_automation_access_v1: 'Bara service_role. Gör det inställda driftkontot till medlem i alla aktiva bolag och tar varken bolag eller rad-id. Befintliga rader, nekanden och avstängda konton prövas i first-switch-new-company-sql.',
   gridex_platform_mail_freeze_v1: 'Plattformens gemensamma utskicksstopp saknar bolagsargument. Endast superadmin får läsa.',
   gridex_set_platform_mail_freeze_v1: 'Gemensam spärr utan bolagsargument. Ändring kräver superadmin och provas med granskningslogg i platform-mail-freeze-regression.sql.',
   gridex_list_due_contract_end_notices_v1: 'Det dagliga jobbet hämtar avtal som snart löper ut i alla bolag. Varje avtal och kund läses ihop på bolag, och raden bär sitt eget bolag till utskicket. Tar varken bolag eller id. Bara service_role har körrätt.',
@@ -187,6 +188,9 @@ export const WEAK_CONTROL: Record<string, string> = {
 
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
+  gridex_admin_onboard_ediel_supplier_v1: '!Bara service_role och plattformsadministratör. Tar bolag och aktörer ur det gemensamma aktörsregistret, aldrig en rad hos ett bolag. Hela vägen prövas i ediel-s12-supplier-onboarding.',
+  gridex_staff_role_profile_v1: 'Ren lista över rättigheter för en rollnyckel. Tar inget bolag och läser inga rader.',
+  gridex_company_brp_status_v1: 'Bara service_role. Tar bara bolag och miljö och svarar om bolagets eget val av balansansvarig är klart. Två bolag prövas i chosen-balance-responsible-sql.',
   ediel_record_capability_release_receipt_v1: 'Bara service_role får spara plattformens versionskvitto. Funktionen tar versionsuppgifter och kontrollsummor för exporten. Inga bolags-id eller bolagsrader används.',
   gridex_control_tower_counts_v1: 'Bara service_role. Endast bolags-id, inga andra rad-id. Egna och främmande bolag samt plattformsläget provas i control-tower-counts.test.ts.',
   gridex_set_signer_authority_mode_v1: 'Bolagsinställningen har endast bolag och aktör. Annat bolag nekas.',

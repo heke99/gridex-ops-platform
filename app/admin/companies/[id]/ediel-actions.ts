@@ -175,14 +175,14 @@ export async function saveCompanyBrpAction(formData: FormData) {
   const admin = await requirePlatformAdminActionAccess()
   const companyId = text(formData.get('company_id'))
   if (companyId) retryProductionApprovalAfterSave(companyId)
-  let redirectMessage = 'BRP-inställningen sparades.'
+  let redirectMessage = 'Balansansvarig är sparad.'
 
   try {
     if (!companyId) throw new Error('Bolag saknas.')
     const environment = normalizeEnvironment(text(formData.get('environment')) || 'test')
-    const brpEdielId = assertEdielId(text(formData.get('brp_ediel_id')), 'BRP Ediel ID')
+    const brpEdielId = assertEdielId(text(formData.get('brp_ediel_id')), 'Den balansansvarigas Ediel-id')
     const brpName = text(formData.get('brp_name'))
-    if (!brpName) throw new Error('BRP-namn krävs.')
+    if (!brpName) throw new Error('Ange den balansansvarigas namn.')
     const isDefault = formData.get('is_default') !== null
 
     const payload = {
@@ -222,7 +222,7 @@ export async function saveCompanyBrpAction(formData: FormData) {
       console.warn('Company onboarding readiness recalculation failed', error),
     )
   } catch (error) {
-    redirectMessage = error instanceof Error ? error.message : 'BRP-inställningen kunde inte sparas.'
+    redirectMessage = error instanceof Error ? error.message : 'Balansansvarig kunde inte sparas.'
     redirect(`/admin/companies/${companyId || ''}?error=${encodeURIComponent(redirectMessage)}#brp`)
   }
 

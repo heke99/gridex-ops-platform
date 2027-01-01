@@ -56,7 +56,7 @@ export default async function SignedBrpPage({ searchParams }: {
   return (
     <main className="mx-auto max-w-4xl p-4 sm:p-6">
       <h1 className="mb-6 text-2xl font-semibold">Balansansvarig</h1>
-      <CompanyBrpRegister defaults={companyBrpDefaults(access.companyId, params)} companyId={access.companyId} rows={register} userId={access.userId} canWrite={write} canReview={canReview} feedback={companyBrpFeedback(params)} />
+      <CompanyBrpRegister defaults={companyBrpDefaults(access.companyId, params)} companyId={access.companyId} rows={register} canWrite={write} canReview={canReview} feedback={companyBrpFeedback(params)} />
       <h2 className="mb-2 text-lg font-semibold">BRP i undertecknat avtal</h2>
       <p className="mb-6">Arkivera det undertecknade avtalet och originalet som uttryckligen anger samma balansansvariga part. En annan behörig granskare måste pröva originalen och utfärdarens aktuella mandat innan uppgiften får användas.</p>
       {write && (

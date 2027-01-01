@@ -23,17 +23,26 @@ it('visar en rikstäckande uppgift och ett separat undantag med oförändrade r�
   rpc.mockResolvedValueOnce({data:[row]})
   const rows=await listCompanyBrp(actor)
   const html=(canWrite:boolean)=>renderToStaticMarkup(createElement(CompanyBrpRegister,{
-    rows,companyId:'A',userId:id,canWrite,canReview:true,feedback:null,
+    rows,companyId:'A',canWrite,canReview:true,feedback:null,
   }))
   const edit=html(true)
   expect(edit).toContain('Hela Sverige')
   expect(edit).toContain('Undantag')
   expect(edit).toContain('Förbrukning och produktion')
   expect(edit).toContain('2026-11-01')
-  expect(edit).not.toContain('value="approve"')
+  // Samma behöriga person som registrerade får godkänna. Ingen andra person krävs.
+  expect(edit).toContain('value="approve"')
   expect(edit).not.toContain('48800')
-  expect(edit).toContain('value="national"')
-  expect(html(false)).not.toContain('value="national"')
+  // Hela Sverige väljs i bolagets inställning, utan underlag.
+  expect(edit).not.toContain('value="national"')
+  expect(edit).toContain('href="/admin/companies/A#brp"')
+})
+it('visar bolagets val som ett val, aldrig som ett dokument',async()=>{
+  rpc.mockResolvedValueOnce({data:[{...row,basis:'company_choice',status:'approved',sourceReference:'Valt av bolaget',sourceVersion:'1'}]})
+  const html=renderToStaticMarkup(createElement(CompanyBrpRegister,{rows:await listCompanyBrp(actor),companyId:'A',canWrite:true,canReview:true,feedback:null}))
+  expect(html).toContain('Valt av bolaget')
+  expect(html).toContain('Valt av Person A 2026-01-01')
+  expect(html).not.toMatch(/Ladda ned underlaget|Återkalla balansansvarig|value="approve"/)
 })
 it('kräver rätt original och nekar fel datum och halv nationell avgränsning före lagring',async()=>{
   rpc.mockReset().mockResolvedValueOnce({data:{status:'registered',registrationId:id,sourceSha256:hash}})

@@ -9,6 +9,9 @@ import { readFirstSendOwner } from "@/lib/email/firstSendOwner";
 import { FirstSendOwner } from "@/components/admin/go-live/FirstSendOwner";
 import { readAnswerAlarmRecipient } from "@/lib/ediel/operations/answerAlarm";
 import { AnswerAlarmRecipient } from "@/components/admin/go-live/AnswerAlarmRecipient";
+import { CompanyStartSettings } from "@/components/admin/go-live/CompanyStartSettings";
+import { readCompanyBrpStatus } from "@/lib/ediel/production/companyBrpStatus";
+import { meteringMailSendingEnabled } from "@/lib/metering/mailRequest/store";
 import Link from "next/link";
 import AdminHeader from "@/components/admin/AdminHeader";
 import { requirePlatformAdminAccess } from "@/lib/admin/guards";
@@ -127,12 +130,14 @@ export default async function PlatformGoLiveCompanyPage({
     safeLoad<ProductionActivationOptions>("production roles", () => readProductionActivationOptions(companyId, admin.userId)),
     safeLoad<ProductionAttestationView>("production attestation", () => readProductionAttestation(companyId, admin.userId)),
   ]);
-  const [blockLoad, firstZ03Load, firstMailLoad, ownerLoad, answerAlarmLoad] = await Promise.all([
+  const [blockLoad, firstZ03Load, firstMailLoad, ownerLoad, answerAlarmLoad, brpLoad, meteringMailLoad] = await Promise.all([
     safeLoad<ProductionBlock>("production state", () => readProductionBlock(companyId)),
     safeLoad("first Z03", () => readFirstZ03Status(companyId)),
     safeLoad("first mail", () => readFirstMailView(companyId, admin.userId)),
     safeLoad("first send owner", () => readFirstSendOwner(companyId)),
     safeLoad("answer alarm recipient", () => readAnswerAlarmRecipient(companyId)),
+    safeLoad("balance responsible", () => readCompanyBrpStatus(companyId)),
+    safeLoad("metering mail", () => meteringMailSendingEnabled(companyId)),
   ]);
 
   // Avtalen läses bara när ägaren har ett beslut att fatta.
@@ -238,6 +243,7 @@ export default async function PlatformGoLiveCompanyPage({
           ? <p>Den första anmälan kan inte godkännas här. Kör driftkontrollen för bolaget först.</p>
           : <FirstZ03Consent companyId={companyId} status={firstZ03Load.ok && blockLoad.ok && readinessLoad.ok && summary.company.id === companyId ? firstZ03Load.data : null} contracts={firstContracts?.ok ? firstContracts.data : null} />}
         <FirstMailConsent companyId={companyId} view={firstMailLoad.ok ? firstMailLoad.data : null} />
+        <CompanyStartSettings companyId={companyId} brp={brpLoad.ok ? brpLoad.data : null} meteringMail={meteringMailLoad.ok ? meteringMailLoad.data : null} />
         <AreasReminder company={companyId} />
         {!readinessLoad.ok && !needsFirstCheck ? <LoadFailure title="Kontrollen kunde inte laddas" companyId={companyId} /> : null}
 
@@ -293,7 +299,7 @@ export default async function PlatformGoLiveCompanyPage({
           </summary>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
             Den normala go-live-processen ska styras av bolagets production
-            actor, BRP, Ediel routes, readiness och dry run. Manuella receivers,
+            actor, balansansvarig, Ediel routes, readiness och dry run. Manuella receivers,
             testmotparter och evidence-detaljer visas här för felsökning och
             revision, inte som primär produktionskonfiguration.
           </p>

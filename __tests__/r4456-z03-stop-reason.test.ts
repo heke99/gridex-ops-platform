@@ -146,7 +146,7 @@ it.each([
   ['contract_check_signature', 'Signaturen'], ['contract_check_identity', 'identitet'],
   ['contract_check_dispute', 'tvistig'], ['contract_check_poa', 'Fullmakten'],
   ['contract_check_point', 'mätpunkt'], ['contract_check_date', 'startdatumet'],
-  ['registered_brp_missing', 'hela Sverige'], ['registered_brp_wrong_direction', 'andra riktningen'],
+  ['registered_brp_missing', 'Välj bolagets balansansvarig'], ['registered_brp_wrong_direction', 'andra riktningen'],
   ['registered_rescission_kind_missing', 'Rätta den registrerade uppsägningen på avtalet'], ['registered_rescission_clause_page_outside_original', 'ange rätt sida'],
   ['registered_masterdata_revoked', 'Registrera rätt uppgifter på nytt'], ['current_unpurged_signed_masterdata_originals', 'Kontrollera avtalet'],
 ])('%s säger vad som ska göras', (code, text) => {

@@ -97,7 +97,7 @@ it('never selects a default company for a platform administrator', async () => {
 it.each(['active', 'onboarding'])('checks both permissions in just the selected %s company', async status => {
   rows.companies.status = status
   expect(await checkSelectedSwitchAccount(viewer)).toBe('account_verified')
-  expect(io.service.rpc.mock.calls).toEqual(['communication.write', 'operations.write'].map(p_permission =>
+  expect(io.service.rpc.mock.calls).toEqual(['communication.write', 'switching.write'].map(p_permission =>
     ['gridex_actor_has_company_permission', { p_company_id: tenant, p_actor_user_id: actor, p_permission }]))
   expect(io.service.auth.admin.getUserById.mock.calls).toEqual([[actor]])
   expect(io.service.from.mock.calls).toEqual([['user_profiles'], ['company_memberships'], ['user_profiles'], ['companies']])
@@ -108,11 +108,11 @@ it.each([
   Object.assign(rows.company_memberships, change)
   expect(await checkSelectedSwitchAccount(viewer)).toBe('membership_required')
 })
-it.each(['communication', 'operations'])('stops without %s.write', async permission => {
-  denied = permission + '.write'
-  expect(await checkSelectedSwitchAccount(viewer)).toBe(permission + '_denied')
+it.each([['communication.write', 'communication_denied'], ['switching.write', 'operations_denied']])('stops without %s', async (permission, answer) => {
+  denied = permission
+  expect(await checkSelectedSwitchAccount(viewer)).toBe(answer)
 })
-it.each(['user_profiles', 'company_memberships', 'companies', 'communication.write', 'operations.write'])(
+it.each(['user_profiles', 'company_memberships', 'companies', 'communication.write', 'switching.write'])(
   'returns no details and never passes when %s cannot be read', async dependency => {
     unavailable = dependency
     expect(await checkSelectedSwitchAccount(viewer)).toBe('unverified')
@@ -158,7 +158,7 @@ it('can display a company-selection hint without querying a tenant', async () =>
   expect(html).not.toContain('har behörighet för drift och kommunikation')
 })
 it('does not expose raw failures or identifiers when permissions cannot be verified', async () => {
-  unavailable = 'operations.write'
+  unavailable = 'switching.write'
   const html = renderToStaticMarkup(await automationAccountPanel(viewer))
   expect(html).toContain('Behörigheten kunde inte verifieras')
   expect(html).not.toContain('har behörighet för drift och kommunikation')
@@ -166,14 +166,14 @@ it('does not expose raw failures or identifiers when permissions cannot be verif
 })
 it('does not reuse a positive result after a permission change', async () => {
   expect(await checkSelectedSwitchAccount(viewer)).toBe('account_verified')
-  denied = 'operations.write'
+  denied = 'switching.write'
   expect(await checkSelectedSwitchAccount(viewer)).toBe('operations_denied')
 })
 it('the actual system health page uses the server selection and ignores the other job filter', async () => {
   const page = async () => renderToStaticMarkup(await SystemHealthPage({ searchParams: Promise.resolve({ jobCompany: other }) }))
   expect(await page()).toContain('har behörighet för drift och kommunikation i valt bolag')
   expect(io.viewer).toHaveBeenCalledWith(['admin.dashboard.read'])
-  denied = 'operations.write'
+  denied = 'switching.write'
   expect(await page()).toContain('saknar skrivbehörighet för drift')
   io.viewer.mockResolvedValueOnce({ ...viewer, companyId: null })
   expect(await page()).toContain('Välj ett bolag')

@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 const guardMock = vi.fn()
-vi.mock('@/lib/admin/guards', () => ({ requireAdminPageAccess: (...a: unknown[]) => guardMock(...a) }))
+vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: (...a: unknown[]) => guardMock(...a) }))
 const tenantDbMock = vi.fn()
 vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: (...a: unknown[]) => tenantDbMock(...a) }))
 
@@ -228,11 +228,11 @@ describe('certificate inventory', () => {
 })
 
 describe('access control', () => {
-  it('uses the same communication.write guard and reads nothing without a company', async () => {
+  it('requires a platform admin and reads nothing without a company', async () => {
     guardMock.mockResolvedValueOnce({ userId: 'u', companyId: null, isPlatformAdmin: false })
     const { default: Page } = await import('@/app/admin/ediel/certificate-trust/certificates/page')
     const el = await Page()
-    expect(guardMock).toHaveBeenCalledWith({ allOf: ['communication.write'] })
+    expect(guardMock).toHaveBeenLastCalledWith()
     expect(JSON.stringify(el)).toContain('Välj ett bolag')
   })
   it('propagates a denied guard', async () => {

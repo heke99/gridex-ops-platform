@@ -10,6 +10,7 @@ import { pgliteServiceClient, prepareServiceRole, type SqlFault } from './helper
 import { clientA, clientB, companies, gridex } from './helpers/supplyReceptionStack'
 import { runMonthlyBillingAutomation } from '@/lib/billing/monthlyAutomation'
 import { readMonthlyBillingActorCase } from '@/lib/billing/monthlyBillingActorCase'
+import { ensureAutomationAccess } from '@/lib/customer-operations/automationAccountAccess'
 import { automationAccountPanel } from '@/app/admin/system-health/automationAccountPanel'
 
 const io = vi.hoisted(() => ({ service: {} as Record<string, unknown>, prepare: vi.fn(async () => ({ underlays: 1, created: 1, blocked: 0, failed: 0 })) }))
@@ -160,6 +161,19 @@ it('säger vad som är fel med kontot och påstår aldrig klart när något inte
   expect(unread).toContain('Det gick inte att kontrollera om kontot är plattformsadministratör.')
   expect(unread).toContain('Det gick inte att kontrollera vilka bolag kontot är medlem i.')
   expect(unread).not.toMatch(/får köra för alla|är inte plattformsadministratör|test internal details/)
+}, 120_000)
+
+it('lägger till driftkontona i nya bolag vid körningen, utan att väcka ett avstängt medlemskap', async () => {
+  await asOwner("insert into roles(key,name,scope,is_active) values('operations_manager','Driftchef','company',true) on conflict do nothing")
+  await asOwner('insert into auth.users(id,email) values($1,$2) on conflict do nothing', [edielAccount, edielEmail])
+  await asOwner('update auth.users set email_confirmed_at=now()')
+  await join(clientB.id, 'disabled', false)
+  // Driftkontot: två bolag. Ediel-kontot: alla tre.
+  expect(await ensureAutomationAccess(account)).toEqual({ added: 5 })
+  expect(await ensureAutomationAccess(account)).toEqual({ added: 0 })
+  expect((await db.query('select status,is_active from company_memberships where user_id=$1 and company_id=$2', [account, clientB.id])).rows).toEqual([{ status: 'disabled', is_active: false }])
+  connect(({ target }) => { if (target === 'gridex_ensure_automation_access_v1') throw new Error('test') })
+  await expect(ensureAutomationAccess(account)).rejects.toMatchObject({ message: 'test' })
 }, 120_000)
 
 // r4456: 25.10

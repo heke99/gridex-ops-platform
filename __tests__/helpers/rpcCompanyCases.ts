@@ -1086,6 +1086,7 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_materialize_publication_price_options_v1: { args: pick => ({ p_publication_version_id: pick('contract_publication_versions') }) },
   gridex_update_company_and_rebuild_legal_profile: { args: pick => ({ p_company_id: pick('companies'), p_input: { org_number: '5560360793' }, p_mark_reviewed: false }) },
   gridex_platform_company_counts_v1: { args: () => ({ p_view: 'usage', p_excluded_user_ids: [] }) },
+  ediel_read_company_brp_original_v1: { prepare: () => both('gridex_brp_changes.registry_registrations', `brp_ediel_id='11111',direction='both',grid_area_code=null,dso_actor_id=null,dso_ediel_id=null,valid_from='2026-01-01',valid_to=null,source_reference='Prov',source_version='1',source_sha256='4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a',basis='document',choice=null,source_original='\\x01',source_mime_type='text/plain'`) },
   gridex_metering_mail_superadmin_v1: platform(),
   gridex_metering_mail_can_handle_v1: platform(),
   gridex_metering_mail_set_sending_v1: platform({ args: () => ({ p_enabled: true }) }),

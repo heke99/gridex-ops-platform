@@ -22,6 +22,7 @@ let db:PGlite
 beforeAll(async()=>{
   db=await createRegisteredSupplyDatabase()
   await applyForwardMigration(db,'20270120679287_company_brp_national.sql')
+  await applyForwardMigration(db,'20270120680636_chosen_balance_responsible.sql')
 },180000)
 beforeEach(async()=>{ await db.exec('begin') })
 afterEach(async()=>{ await db.exec('rollback') })
@@ -46,15 +47,16 @@ async function approve(changes:Record<string,unknown>={}){
   return {...reg,...await must(reviewBrp(db,A,reg))}
 }
 
-it('kräver rätt bolag, separata roller och oförändrat original även för Sverige',async()=>{
+it('kräver rätt bolag, behörighet och oförändrat original även för Sverige',async()=>{
   const reg=await must(national())
   expect(await must(national())).toMatchObject({status:'existing',registrationId:reg.registrationId})
   expect((await national({},A,B.registrar)).error?.code).toBe('42501')
-  expect((await reviewBrp(db,A,reg,'approve',A.registrar)).error?.code).toBe('42501')
+  expect((await reviewBrp(db,A,reg,'approve',B.reviewer)).error?.code).toBe('42501')
   expect((await reviewBrp(db,A,{...reg,sourceSha256:'0'.repeat(64)})).error?.code).toBe('22023')
   expect((await reviewBrp(db,B,reg)).error?.code).toBe('P0002')
   expect(await choose('consumption')).toMatchObject({status:'held',missing:['registered_brp_not_approved']})
-  await must(reviewBrp(db,A,reg))
+  // Den som registrerade får själv godkänna. Ägarbeslut: ingen andra person krävs.
+  await must(reviewBrp(db,A,reg,'approve',A.registrar))
   const list=(company= A)=>must(call(db,'service_role','ediel_list_company_brp_v1',{p_company_id:company.company,p_actor_user_id:company.registrar}))
   expect(await list()).toMatchObject([{status:'approved',direction:'both',gridAreaCode:null,dsoEdielId:null,sourceSha256:reg.sourceSha256}])
   expect(await list(B)).toEqual([])

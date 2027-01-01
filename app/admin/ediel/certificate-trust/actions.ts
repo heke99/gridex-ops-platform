@@ -10,6 +10,7 @@ const pems = (form: FormData, key: string, label: string) =>
 
 async function actor() {
   const guard = await requireAdminActionAccess({ allOf: ['communication.write'] })
+  if (!guard.isPlatformAdmin) throw new Error('Endast plattformens superadmin får hantera certifikat.')
   if (!guard.companyId) throw new Error('Välj ett bolag där du har behörighet att hantera kommunikation.')
   return guard as typeof guard & { companyId: string }
 }

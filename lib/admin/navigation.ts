@@ -102,7 +102,7 @@ export const COMPANY_NAVIGATION: AdminNavigationGroup[] = [
       { key: 'producer_mandates', label: 'Elproducenter', href: '/admin/ediel/producer-mandates', description: 'Mandat från elproducenter och ansökan om start eller avslut', requiredPermissions: ['metering.write'] },
       { key: 'last_resort', label: 'Sistahandsleverans', href: '/admin/ediel/last-resort', description: 'Begäran om leverans och anmälan om övertagande från 1 juli 2027', requiredPermissions: ['switching.read'] },
       { key: 'transport_exception_alarms', label: 'Larm vid överföring', href: '/admin/ediel/transport-exception-alarms', description: 'Reservförfarande vid saknat certifikat eller spärrlista', requiredPermissions: ['communication.write'] },
-      { key: 'certificate_trust', label: 'Certifikat och spärrlistor', href: '/admin/ediel/certificate-trust', description: 'Granska betrodda utgåvor och larm om spärrlistor', requiredPermissions: ['communication.write'] },
+      { key: 'certificate_trust', label: 'Certifikat och spärrlistor', href: '/admin/ediel/certificate-trust', description: 'Granska betrodda utgåvor och larm om spärrlistor', requiredPermissions: ['communication.write'], platformOnly: true },
       { key: 'certificate_crl_sources', label: 'Certifikat och källor till spärrlistor', href: '/admin/ediel/certificate-trust/certificates', description: 'Lagrade certifikat och godkännande av förslag på källor till spärrlistor', requiredPermissions: ['communication.write'], platformOnly: true },
     ],
   },

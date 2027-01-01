@@ -16,6 +16,7 @@ const { calls, stepFn } = vi.hoisted(() => {
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/ediel/flows/supplyMarketTransition', () => ({ advanceSupplyMarketDeadlines: stepFn('supplyMarketDeadlines') }))
 vi.mock('@/lib/ediel/permissions/permissionMarketTransition', () => ({ advancePermissionMarketDeadlines: stepFn('permissionMarketDeadlines') }))
+vi.mock('@/lib/customer-operations/automationAccountAccess', () => ({ ensureAutomationAccess: stepFn('automationAccess') }))
 vi.mock('@/lib/customer-operations/automation', () => ({ processCustomerOperationJobs: stepFn('customerOperations') }))
 vi.mock('@/lib/customer-operations/automationConfig', () => ({
   validateAutomationUserConfig: async () => calls.configOk ? ({ ok: true, issue: null, message: null, userId: '55555555-5555-4555-8555-555555555555' }) : ({ok:false,issue:'missing_automation_user',message:null,userId:null}),
@@ -44,6 +45,7 @@ vi.mock('@/lib/ediel/retention/decisionEvidenceRetention', () => ({advanceComple
 import { POST } from '@/app/api/internal/customer-operations/cron/route'
 
 const ALL = [
+  'automationAccess',
   'exactAddressResolution', 'legacyFacilityRequestReconciliation', 'customerApplicationReconciliation', 'waitingNewBusiness', 'contractConfirmations',
   'customerOperations', 'assignedSupplyDeliveries', 'z01ResponseSla', 'inboundAckSla', 'permissionMarketDeadlines', 'supplyMarketDeadlines',
   'businessExpectations', 'facilityLookupDispatch', 'resumedIntents', 'poaExpiry', 'contractEndNotices', 'ruleReviews', 'productionFinalPayouts', 'productionSpecifications', 'manualGridOwnerFollowUps', 'meteringMailCases', 'supplierSwitchActivations', 'completedWitnessDisposition', 'completedParentDisposition',

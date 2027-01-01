@@ -27,7 +27,7 @@ export async function checkSelectedSwitchAccount(admin: GuardResult) {
     const [company, operations] = await Promise.all([
       tenantDb(companyId).unscoped().from('companies').select('id,status,is_active').eq('id', companyId).maybeSingle(),
       supabaseService.rpc('gridex_actor_has_company_permission', {
-        p_actor_user_id: actorUserId, p_company_id: companyId, p_permission: 'operations.write',
+        p_actor_user_id: actorUserId, p_company_id: companyId, p_permission: 'switching.write',
       }),
     ])
     if (company.error || operations.error || company.data?.id !== companyId ||

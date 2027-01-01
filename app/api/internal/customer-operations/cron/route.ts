@@ -4,6 +4,7 @@ import { advancePermissionMarketDeadlines } from '@/lib/ediel/permissions/permis
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { processCustomerOperationJobs } from '@/lib/customer-operations/automation'
+import { ensureAutomationAccess } from '@/lib/customer-operations/automationAccountAccess'
 import { validateAutomationUserConfig } from '@/lib/customer-operations/automationConfig'
 import { processReadyFacilityLookupEdifactDispatches } from '@/lib/customer-operations/facilityLookupEdifactDispatch'
 import { resumeStuckEdielIntents } from '@/lib/ediel/intent/resumeStuckIntents'
@@ -109,6 +110,8 @@ async function run(request: NextRequest) {
     })
   }
   const actorUserId = automationUserConfig.ok && automationUserConfig.userId ? automationUserConfig.userId : null
+  // Nya bolag får driftkontot som medlem innan deras jobb körs.
+  const automationAccess = await step('automationAccess', () => ensureAutomationAccess(actorUserId))
 
   // Resolve geographic grid-owner dependencies BEFORE continuation jobs run.
   // OPS tries Papilite postcode centroid first; SVK geometry remains the
@@ -255,6 +258,7 @@ async function run(request: NextRequest) {
     manualGridOwnerFollowUps,
     meteringMailCases,
     supplierSwitchActivations,
+    automationAccess,
     automationUserConfig: {
       ok: automationUserConfig.ok,
       issue: automationUserConfig.issue,
