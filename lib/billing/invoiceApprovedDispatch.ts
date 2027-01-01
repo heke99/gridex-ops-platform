@@ -34,6 +34,8 @@ type Row = Record<string, unknown>
 const PURCHASE_RECONCILIATION_KEY = 'automatic_purchase_reconciliation'
 const OUTBOUND_FREEZE_ERROR = 'invoice_export_outbound_frozen'
 
+class CapwayRetryReviewUnavailable extends Error {}
+
 class CapwayEntryUnavailable extends Error {
   constructor(readonly code: string) {
     super(code)
@@ -561,7 +563,25 @@ async function dispatchApprovedItem(input: { companyId: string; itemId: string; 
       } catch (issue) {
         const customerId = text(context.item.customer_id)
         if (!(issue instanceof CapwayInvoiceReview) || !customerId) throw issue
-        await holdCapwayInvoice(input, customerId, invoiceId, issue)
+        try {
+          await holdCapwayInvoice(input, customerId, invoiceId, issue)
+          // Ett befintligt ärende kan också ha en förfallen köpost efter en avbruten körning.
+          if (context.item.status === 'failed_retryable') {
+            const updatedAt = text(context.item.updated_at)
+            const retryAt = text(context.item.next_retry_at)
+            if (!updatedAt || !retryAt) throw new Error('Fakturapostens tidpunkt saknas.')
+            const parked = await tenantUpdate(input.companyId, 'invoice_export_items', {
+              status: 'needs_review', next_retry_at: null, error_code: issue.code,
+              error_payload: { message: issue.message, error_code: issue.code },
+              updated_at: new Date().toISOString(),
+            }).eq('id', input.itemId).eq('export_run_id', runId).eq('status', 'failed_retryable')
+              .eq('updated_at', updatedAt).eq('next_retry_at', retryAt).select('id').maybeSingle()
+            if (parked.error || parked.data?.id !== input.itemId) throw new Error('Fakturaposten kunde inte pausas.')
+          }
+        } catch (error) {
+          if (context.item.status !== 'failed_retryable') throw error
+          throw new CapwayRetryReviewUnavailable('Fakturan kunde inte läggas åt sidan för kontroll.', { cause: error })
+        }
         return { itemId: input.itemId, runId, status: 'needs_review' as const, errorCode: issue.code, error: issue.message }
       }
       const dueDay = await recordInvoiceDueDateAtSend({ companyId: input.companyId, invoiceId, sendDate,
@@ -1012,6 +1032,7 @@ export async function processDueApprovedInvoiceRetries(input: { companyId?: stri
     } catch (error) {
       failed += 1
       frozen = error instanceof OutboundFrozenError && error.channel === 'invoice_export'
+      deferred = error instanceof CapwayRetryReviewUnavailable
       if (error instanceof InvoiceProviderConfigError) {
         try { await parkConfigurationError(companyId, itemId, error) }
         catch {

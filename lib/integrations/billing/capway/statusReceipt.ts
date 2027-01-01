@@ -2,6 +2,15 @@ import { tenantInsert } from '@/lib/supabase/tenantQuery'
 
 const invoices = ['paid', 'unpaid', 'overdue', 'reminder_sent', 'collection', 'credited', 'registered', 'partially_paid', 'disputed', 'sent', 'cancelled']
 const finance = ['purchased_without_recourse', 'purchased_with_recourse', 'recoursed', 'pledged', 'service', 'own_ledger', 'requested']
+// Only exact codes used by the status feed may substantiate a comparison.
+const feedStates = ['own_ledger', 'service', 'purchased_without_recourse', 'purchased_with_recourse', 'recoursed', 'pledged']
+export function receiptFinanceStatus(raw: unknown) {
+  if (typeof raw !== 'string' && typeof raw !== 'number') return 'unknown'
+  const value = String(raw).trim().toLowerCase()
+  if (/^[0-5]$/.test(value)) return feedStates[Number(value)]
+  return finance.find(key => key === value || key.replaceAll('_', '') === value) ?? 'unknown'
+}
+
 function known(value: unknown, states: string[]) {
   return typeof value === 'string' && states.includes(value) ? value : 'unknown'
 }

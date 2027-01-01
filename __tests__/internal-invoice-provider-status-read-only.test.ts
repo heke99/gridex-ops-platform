@@ -6,7 +6,7 @@ const state = vi.hoisted(() => ({
   invoiceFails: false, partial: false, auditFails: false,
   audits: [] as Record<string, unknown>[],
 
-  observedStatus: 2,
+  observedStatus: 2, observedFinance: 2 as unknown,
   providerEnvironments: [] as string[],
 }))
 
@@ -32,7 +32,7 @@ vi.mock('@/lib/integrations/billing/capway/client', () => ({
   createCapwayApticClient: async ({ environment }: { environment: string }) => {
     state.providerEnvironments.push(environment)
     return {
-      getInvoice: async () => { if (state.invoiceFails) throw new Error('synthetic provider private outage detail'); return { status: state.observedStatus, financeStatus: 2 } },
+      getInvoice: async () => { if (state.invoiceFails) throw new Error('synthetic provider private outage detail'); return { status: state.observedStatus, financeStatus: state.observedFinance } },
       getFinancialDetails: async () => ({ synthetic: 'financial' }),
       getPurchase: async () => { if (state.partial) throw new Error('synthetic private detail'); return { synthetic: 'purchase' } },
       getRecourse: async () => ({ synthetic: 'recourse' }),
@@ -47,6 +47,7 @@ function call() {
 }
 
 beforeEach(() => {
+  state.observedFinance = 2
   state.row = { id: 'synthetic-item', company_id: 'synthetic-company', provider_invoice_guid: 'synthetic-guid', provider: 'capway_aptic', environment: 'test',
     provider_status: 'paid', purchase_status: 'purchased_without_recourse', status_payload: {
       last_provider_event_occurred_at: '2026-10-12T12:00:00.000Z', last_provider_state: 'paid', last_provider_event_id: 'synthetic-event',
@@ -141,4 +142,19 @@ it('skiljer lika besked från okänd status', async () => {
   state.observedStatus = -1
   await call()
   expect(state.audits).toMatchObject([{ metadata: { outcome: 'matched' } }, { metadata: { outcome: 'unknown' } }])
+})
+
+it.each([
+  ['NotPurchasedWithoutRecourse', 'purchased_without_recourse'],
+  ['ServiceUnavailable', 'service'],
+  ['PledgedLater', 'pledged'],
+  [['2'], 'purchased_without_recourse'],
+])('sparar inte okänt finansieringsbesked %j som matchning', async (value, stored) => {
+  state.observedStatus = 1
+  state.observedFinance = value
+  state.row.purchase_status = stored
+  const body = await (await call()).json()
+  expect(body.data.financeStatus).toBe('unknown')
+  expect(state.audits).toMatchObject([{ metadata: { outcome: 'unknown', observedFinance: 'unknown' } }])
+  expect(state.writes).toEqual([])
 })

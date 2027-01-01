@@ -26,3 +26,9 @@ Vitest kördes med nätspärr och en arbetare. Först visade de nya proven 24 fe
 - 95 prov för status, behörighet och separation mellan bolag.
 - 17 prov med databas i minnet för avdrag och överföring. Två försök med okänd moms gav ett enda ärende och inget leverantörsanrop. Ett avstämningskvitto kunde läsas tillbaka i rätt bolag.
 - Även provet för rättelser efter uppskattad förbrukning gick igenom i en separat körning tillsammans med belopps- och filproven. De tidigare kontrollerna av exempelfilernas exakta innehåll är kvar.
+
+## Motprov efter granskning
+
+En faktura med felaktig moms eller saknade koder som redan väntar på nytt försök läggs åt sidan för kontroll. Under lås kontrolleras att bolag, export, status och tidpunkter fortfarande stämmer. Ingen ny försökstid sätts. Med två bolag och plats för en faktura åt gången kan det andra bolaget få sin tur. Uppdateringsfel och samtidiga ändringar har egna motprov.
+
+Endast exakta kända köpbesked godtas vid avstämningen. Exempelvis räknas inte `NotPurchasedWithoutRecourse` som ett godkänt köp. Avstämningen ändrar inte den signerade återrapporteringen.

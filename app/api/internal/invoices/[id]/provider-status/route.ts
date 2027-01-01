@@ -1,4 +1,4 @@
-import { saveCapwayStatusReceipt } from '@/lib/integrations/billing/capway/statusReceipt'
+import { receiptFinanceStatus, saveCapwayStatusReceipt } from '@/lib/integrations/billing/capway/statusReceipt'
 import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { NextResponse } from 'next/server'
 import { internalApiError, traceApiError } from '@/lib/http/apiError'
@@ -6,7 +6,7 @@ import { ApiInputError } from '@/lib/api/strictRequest'
 import { requireAdminApiAccess, requireAdminReadableCompany } from '@/lib/admin/apiGuards'
 import { supabaseService } from '@/lib/supabase/service'
 import { createCapwayApticClient } from '@/lib/integrations/billing/capway/client'
-import { normalizeCapwayFinanceStatus, normalizeCapwayInvoiceStatus } from '@/lib/integrations/billing/capway/statusMapper'
+import { normalizeCapwayInvoiceStatus } from '@/lib/integrations/billing/capway/statusMapper'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -52,7 +52,7 @@ export async function GET(request: Request, { params }: Props) {
       client.getRecourse(invoiceGuid),
     ])
     const payload = invoice.status === 'fulfilled' ? invoice.value : null
-    const financeStatus = normalizeCapwayFinanceStatus(payload?.financeStatus)
+    const financeStatus = receiptFinanceStatus(payload?.financeStatus)
     const invoiceStatus = normalizeCapwayInvoiceStatus(payload?.status)
     const responses = { invoice, financial, purchase, recourse }
     const unavailable = (['invoice', 'financial', 'purchase', 'recourse'] as const)
