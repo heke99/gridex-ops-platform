@@ -68,7 +68,9 @@ function matchAfterLabel(text: string, labels: string[]): string | null {
     const re = new RegExp(`${label}\\s*[:\\-]?\\s*([^\\n\\r]+)`, 'i')
     const match = text.match(re)
     if (match && match[1]) {
-      const cleaned = match[1].trim().replace(/[.;]+$/, '').trim()
+      let end = match[1].length
+      while (end > 0 && /[.;\s]/.test(match[1][end - 1])) end -= 1
+      const cleaned = match[1].slice(0, end).trim()
       if (cleaned) return cleaned
     }
   }

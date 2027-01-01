@@ -111,11 +111,12 @@ function plainText(value: string | null | undefined) {
     .replace(/<\/li\s*>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
     .replace(/&quot;/gi, '"')
     .replace(/&#39;/gi, "'")
+    // Sist, så att texten "&amp;lt;" blir "&lt;" och inte "<".
+    .replace(/&amp;/gi, '&')
     .replace(/\r/g, '')
     .replace(/[ \t]+/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
