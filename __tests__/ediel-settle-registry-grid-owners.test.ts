@@ -30,7 +30,20 @@ const org = (n: Net) => n.org ?? '55555' + n.id
 const one = async <T = Record<string, unknown>>(sql: string, args: unknown[] = []) => (await db.query<T>(sql, args)).rows[0]
 const all = async (sql: string, args: unknown[] = []) => (await db.query<Record<string, unknown>>(sql, args)).rows
 
-async function load(nets: Net[]) {
+const latest = async () => (await one<{ source_sha256: string }>('select source_sha256 from gridex_registry_import.batches order by created_at desc limit 1')).source_sha256
+let published = 0
+/** Filen som den ser ut när den är publicerad. Varje ny publicering har en senare filtid. */
+async function publish(sha?: string) {
+  const plan = randomUUID(), decision = randomUUID(), file = sha ?? await latest(), age = `${1000 - ++published} minutes`
+  await seed(db, `
+    insert into gridex_registry_import.xml_file_decisions(id,preview_id,actor_user_id,source_sha256,snapshot_sha256,plan_sha256,generated_at)
+     values ('${decision}',gen_random_uuid(),'${admin}','${file}',repeat('a',64),repeat('a',64),now()-interval '${age}');
+    insert into gridex_registry_import.publication_plans(id,decision_id,publication,publication_sha256)
+     values ('${plan}','${decision}','{"version":1}',encode(sha256(convert_to('{"version": 1}','UTF8')),'hex'));
+    insert into gridex_registry_import.electricity_sources(plan_id,file_time,installed_by) values ('${plan}',now()-interval '${age}','${admin}');`)
+  return plan
+}
+async function load(nets: Net[], open = true) {
   const details = (type: string, n: Net) => `<EDIFACTDetails Type="${type}"><PartyId>${n.id}</PartyId><InterchangePartyId>${n.id}</InterchangePartyId>
     ${type === 'PRODAT' ? n.sub ? `<SubAddress>${n.sub}</SubAddress>` : '<SubAddress />' : ''}<CommunicationAddress Type="SMTP">${n.mail ?? `in${n.id}@nat.test`}</CommunicationAddress></EDIFACTDetails>`
   const xml = '<CompanyListMessage>' + nets.map(n => `<Market Code="EL" CountryCode="SE"><Company><Name>${n.name}</Name><Key Type="EdielId">${n.id}</Key>
@@ -44,6 +57,7 @@ async function load(nets: Net[]) {
     select actor_id,identifier_value,'encryption','valid',repeat('c',64),now()-interval '1 day',now()+interval '1 day','syntetiskt prov'
     from platform_actor_identifiers i where identifier_type='EdielId' and identifier_value=any($1::text[])
      and not exists(select from platform_actor_certificates c where c.actor_id=i.actor_id)`, [nets.filter(n => n.cert !== false).map(n => n.id)])
+  return open && !await one('select 1 from gridex_registry_import.xml_file_decisions where source_sha256=$1', [await latest()]) ? publish() : null
 }
 /** Den gamla seedade registerposten, som i driften från juni. */
 async function registered(n: Net, old: { mail?: string; sub?: string | null; by?: string } = {}) {
@@ -70,11 +84,18 @@ beforeAll(async () => {
   await prepareServiceRole(db)
   await applyPendingMigrations(db, MIGRATION)
   await applyForwardMigration(db, MIGRATION)
+  // Schemaexporten har bara ett tomt skal för den här kontrollen. Provet kör den riktiga.
+  const guard = readFileSync('supabase/migrations/20260825112000_ops_precision_resolution_authority.sql', 'utf8')
+    .match(/create or replace function private\.gridex_guard_site_resolution_materialization_v1\(\)[\s\S]*?\n\$\$;/i)
+  await db.exec(guard![0])
   port.client = pgliteServiceClient(() => db)
   await db.exec(`insert into auth.users(id,email) values ('${admin}','admin@prov.test');
     insert into public.user_profiles(id,email,full_name,user_status) values ('${admin}','admin@prov.test','Prov','active');
     insert into public.admin_users(user_id,role,is_active) values ('${admin}','super_admin',true);`)
-  await seed(db, `insert into public.companies(id,name,status,is_active) values ('${company}','Provbolag','active',true),('${other}','Annat bolag','active',true);`)
+  await seed(db, `insert into public.companies(id,name,status,is_active) values ('${company}','Provbolag','active',true),('${other}','Annat bolag','active',true);
+    insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_proc p on p.oid=t.tgfoid
+     where p.oid='gridex_correction_process.capture_v1()'::regprocedure on conflict do nothing;
+    insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body','facts','fixture') on conflict do nothing;`)
 }, 240_000)
 beforeEach(async () => {
   port.guard.mockResolvedValue({ userId: admin })
@@ -109,7 +130,7 @@ it('löser Ellevio och Öresundskraft hela vägen till kundintaget, en gång', a
   expect(gridOwnerNameKey('Ellevio (ersatt av 14900)')).not.toBe(gridOwnerNameKey('Ellevio AB'))
   expect(await one(`select grid_owner_id from platform_grid_areas where grid_area_code='PRV'`)).toEqual({ grid_owner_id: map })
   expect(await all('select status from grid_owner_verification_reviews where grid_owner_id=$1', [old])).toEqual([{ status: 'resolved' }])
-  expect(await events('registry_duplicate_grid_owner_retired', old)).toMatchObject([{ actor_user_id: admin, company_id: null, metadata: { automatic: true, moved: { gridAreas: 1 } } }])
+  expect(await events('registry_duplicate_grid_owner_retired', old)).toMatchObject([{ actor_user_id: admin, company_id: null, metadata: { automatic: true, moved: { 'platform_grid_areas.grid_owner_id': { gemensam: [expect.any(String)] } } } }])
   expect(await owner(o)).toMatchObject({ communication_email: 'in40400@nat.test', default_prodat_subaddress: null, supplier_switch_ready: true })
   expect(await events('registry_grid_owner_contact_replaced', o)).toMatchObject([{ old_values: { communicationEmail: 'gammal@tidigare.test', prodatSubaddress: 'SCH' },
     new_values: { communicationEmail: 'in40400@nat.test', prodatSubaddress: null }, metadata: { sourceSha256: expect.stringMatching(/^[0-9a-f]{64}$/), changedAt: expect.any(String) } }])
@@ -160,26 +181,15 @@ it('ersätter även en handpålagd uppgift men rör aldrig ett bolags egen rad',
 
 it('nästa fil ersätter, men en äldre publicerad fil och en fil utan uppgiften gör det aldrig', async () => {
   const net = { id: '23001', name: 'Nästa elnät', sub: 'SCH' }
-  await load([net])
+  const firstPlan = await load([net])
   const id = await registered(net)
-  const latest = async () => (await one<{ source_sha256: string }>('select source_sha256 from gridex_registry_import.batches order by created_at desc limit 1')).source_sha256
-  const publish = async (sha: string, age: string) => {
-    const plan = randomUUID(), decision = randomUUID()
-    await seed(db, `
-      insert into gridex_registry_import.xml_file_decisions(id,preview_id,actor_user_id,source_sha256,snapshot_sha256,plan_sha256,generated_at)
-       values ('${decision}',gen_random_uuid(),'${admin}','${sha}',repeat('a',64),repeat('a',64),now()-interval '${age}');
-      insert into gridex_registry_import.publication_plans(id,decision_id,publication,publication_sha256)
-       values ('${plan}','${decision}','{"version":1}',encode(sha256(convert_to('{"version": 1}','UTF8')),'hex'));
-      insert into gridex_registry_import.electricity_sources(plan_id,file_time,installed_by) values ('${plan}',now()-interval '${age}','${admin}');`)
-    return plan
-  }
-  const first = await latest(), firstPlan = await publish(first, '2 days')
-  await load([{ ...net, mail: 'ny@nat.test' }])
+  const first = await latest()
+  await load([{ ...net, mail: 'ny@nat.test' }], false)
   const second = await latest()
   // Den senast inlästa filen är inte den som är publicerad. Då är det oklart vad som gäller och inget skrivs.
   expect(await settleRegistryGridOwners()).toMatchObject({ stopped: 'no_file' })
   expect(await owner(id)).toMatchObject({ communication_email: 'in23001@nat.test' })
-  await publish(second, '1 day')
+  await publish(second)
   // Publiceringen stänger de gamla vägarna. Här läggs samma spår in.
   await seed(db, `insert into gridex_registry_import.previous_electricity_stops(prior_plan,route_id,actor_id,previous_sha256,incoming_sha256,old_wire,old_address,reason)
     select '${firstPlan}',r.id,r.actor_id,'${first}','${second}',gridex_certificate_trust.ca_route_digest_v1(r.party_id,r),r.communication_address,'changed_wire'
@@ -187,15 +197,13 @@ it('nästa fil ersätter, men en äldre publicerad fil och en fil utan uppgiften
   expect(await settleRegistryGridOwners()).toMatchObject({ contacts: 1, verified: 1 })
   expect(await owner(id)).toMatchObject({ communication_email: 'ny@nat.test', supplier_switch_ready: true })
   // En äldre fil som läses in senare är fortfarande inte den publicerade.
-  await load([{ ...net, mail: 'aldre@nat.test' }])
+  await load([{ ...net, mail: 'aldre@nat.test' }], false)
   expect(await settleRegistryGridOwners()).toMatchObject({ stopped: 'no_file' })
   expect(await owner(id)).toMatchObject({ communication_email: 'ny@nat.test' })
   await load([{ ...net, prodat: false }])
-  await publish(await latest(), '1 hour')
   expect(await settleRegistryGridOwners()).toMatchObject({ contacts: 0, stopped: 'idle' })
   expect(await owner(id)).toMatchObject({ communication_email: 'ny@nat.test', default_prodat_subaddress: 'SCH' })
-  await seed(db, `delete from gridex_registry_import.previous_electricity_stops; delete from gridex_registry_import.electricity_sources;
-    delete from gridex_registry_import.publication_plans; delete from gridex_registry_import.xml_file_decisions;`)
+  await seed(db, 'delete from gridex_registry_import.previous_electricity_stops')
 }, 60_000)
 
 it('rättar uppgiften men väntar på certifikatet och prövar igen efter ett dygn', async () => {
@@ -233,12 +241,136 @@ it('godtar en äldre roll bara när publiceringen redan har prövat den mot samm
   expect(await intake(id)).toHaveLength(1)
 }, 60_000)
 
+/** En kund med anläggning, mätpunkt, ett öppet ärende och ett avslutat hos nätägaren. Anläggningens nätägare är låst till ett beslut. */
+async function customer(by: string, grid: string, area: string, n: number) {
+  const id = Object.fromEntries(['person', 'site', 'point', 'decision', 'open', 'done', 'change', 'oldChange', 'sent', 'snapshot', 'task'].map(k => [k, randomUUID()]))
+  const facility = '73599900000' + String(n).padStart(7, '0')
+  await seed(db, `
+    insert into public.customers(id,company_id,status) values ('${id.person}','${by}','active');
+    insert into public.customer_site_resolution(id,company_id,customer_id,customer_site_id,grid_owner_id,grid_area_code,resolution_status,result_snapshot)
+     values ('${id.decision}','${by}','${id.person}','${id.site}','${grid}','${area}','facility_data_requested','{"gridOwnerId":"${grid}"}');
+    insert into public.customer_sites(id,company_id,customer_id,site_name,grid_owner_id,grid_area_code,resolution_id,resolution_status,address_hash,street,postal_code,city,country)
+     values ('${id.site}','${by}','${id.person}','Hem','${grid}','${area}','${id.decision}','facility_data_requested','hash','Provgatan 1','11122','Provstad','SE');
+    insert into public.metering_points(id,metering_point_id,company_id,customer_id,site_id,grid_owner_id,status) values ('${id.point}','P${n}','${by}','${id.person}','${id.site}','${grid}','pending_validation');
+    insert into public.grid_owner_information_requests(id,company_id,customer_id,customer_site_id,grid_owner_id,grid_area_code,request_type,channel,status,idempotency_key) values
+     ('${id.open}','${by}','${id.person}','${id.site}','${grid}','${area}','facility_lookup','manual_email','waiting_response','a${id.open}'),
+     ('${id.done}','${by}','${id.person}','${id.site}','${grid}','${area}','facility_lookup','manual_email','completed','b${id.done}');
+    insert into public.supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,request_type,status,incoming_supplier_name) values
+     ('${id.change}','${by}','${id.person}','${id.site}','${id.point}','${grid}','switch','draft','Prov'), ('${id.oldChange}','${by}','${id.person}','${id.site}','${id.point}','${grid}','switch','completed','Prov');
+    insert into public.outbound_requests(id,company_id,customer_id,site_id,grid_owner_id,request_type,channel_type,status,payload) values
+     ('${id.sent}','${by}','${id.person}','${id.site}','${grid}','customer_masterdata','unresolved','queued','{"gridOwnerId":"${grid}"}');
+    insert into public.customer_operation_request_snapshots(id,company_id,customer_id,customer_site_id,operation_id,site_address_hash,request_kind,grid_owner_id,snapshot)
+     values ('${id.snapshot}','${by}','${id.person}','${id.site}',gen_random_uuid(),'hash','customer_data_request','${grid}','{"grid_owner_id":"${grid}"}');
+    insert into public.customer_operation_tasks(id,company_id,customer_id,task_type,status,title,metadata)
+     values ('${id.task}','${by}','${id.person}','grid_termination_notice','open','Anmäl','{"gridOwnerId":"${grid}"}')`)
+  return { ...id, facility } as Record<string, string>
+}
+const holder = async (table: string, id: string) => (await one<{ grid_owner_id: string }>(`select grid_owner_id from ${table} where id=$1`, [id])).grid_owner_id
+async function mapped(name: string, area: string) {
+  const map = (await one<{ id: string }>('insert into platform_grid_owners(name) values ($1) returning id', [name])).id
+  const id = await duplicate(name, { platform_grid_owner_id: map })
+  await db.query('update platform_grid_owners set ops_grid_owner_id=$1 where id=$2', [id, map])
+  await db.query(`insert into platform_grid_areas(grid_area_code,grid_owner_id,price_area) values ($1,$2,'SE3')`, [area, map])
+  return id
+}
+const answer = (by: string, c: Record<string, string>) => port.client!.rpc('gridex_complete_facility_response', {
+  p_company_id: by, p_request_id: c.open, p_source: 'prov', p_facility_id: c.facility, p_price_area_code: 'SE3' })
+
+it('flyttar öppna ärenden i alla bolag så att nätägarens svar kan tas emot, och sparar vad som flyttades', async () => {
+  const net = { id: '27001', name: 'Öppna elnät' }
+  await load([net])
+  const id = await registered(net), old = await mapped('Öppna elnät', 'OPN')
+  const a = await customer(company, old, 'OPN', 1), b = await customer(other, old, 'OPN', 2)
+  expect(await settleRegistryGridOwners()).toMatchObject({ retired: 1, verified: 1, held: 0 })
+  for (const c of [a, b]) {
+    for (const [table, row] of [['customer_sites', c.site], ['metering_points', c.point], ['grid_owner_information_requests', c.open], ['supplier_switch_requests', c.change],
+      ['outbound_requests', c.sent], ['customer_operation_request_snapshots', c.snapshot]]) expect([table, await holder(table, row)]).toEqual([table, id])
+    // Det avslutade och det gamla beslutet är historik.
+    for (const [table, row] of [['grid_owner_information_requests', c.done], ['supplier_switch_requests', c.oldChange], ['customer_site_resolution', c.decision]])
+      expect([table, await holder(table, row)]).toEqual([table, old])
+    expect(await one('select payload from outbound_requests where id=$1', [c.sent])).toEqual({ payload: { gridOwnerId: id } })
+    expect(await one('select snapshot from customer_operation_request_snapshots where id=$1', [c.snapshot])).toEqual({ snapshot: { grid_owner_id: id } })
+    expect(await one('select metadata from customer_operation_tasks where id=$1', [c.task])).toEqual({ metadata: { gridOwnerId: id } })
+  }
+  const [trace] = await events('registry_duplicate_grid_owner_retired', old)
+  const moved = (trace.metadata as { moved: Record<string, Record<string, unknown>> }).moved
+  expect(trace.company_id).toBeNull()
+  expect(moved['customer_sites.resolution_id']).toEqual({
+    [company]: { [a.site]: { from: a.decision, to: expect.any(String) } }, [other]: { [b.site]: { from: b.decision, to: expect.any(String) } } })
+  for (const [key, field] of [['metering_points.grid_owner_id', 'point'], ['grid_owner_information_requests.grid_owner_id', 'open'], ['supplier_switch_requests.grid_owner_id', 'change'],
+    ['outbound_requests.grid_owner_id', 'sent'], ['customer_operation_request_snapshots.grid_owner_id', 'snapshot'], ['customer_operation_tasks.metadata', 'task']])
+    expect([key, moved[key]]).toEqual([key, { [company]: [a[field]], [other]: [b[field]] }])
+  // Listan över bolagens rader ligger bara i den interna historiken, inte på den delade posten.
+  expect(JSON.stringify((await owner(old)).verification_metadata)).not.toContain(a.site)
+  for (const [by, c] of [[company, a], [other, b]] as const) {
+    const result = await answer(by, c)
+    expect(result.error).toBeNull()
+    expect(result.data).toMatchObject({ ok: true })
+  }
+}, 60_000)
+
+it('låter dubbletten vänta när ett öppet ärende är bundet till ett skickat mejl, och tar den när ärendet är klart', async () => {
+  const net = { id: '28001', name: 'Bundna elnät' }
+  await load([net])
+  const id = await registered(net), old = await mapped('Bundna elnät', 'BND')
+  const c = await customer(company, old, 'BND', 3)
+  await seed(db, `insert into public.manual_email_outbox(company_id,request_id,to_email,subject,status,idempotency_key)
+    values ('${company}','${c.open}','natagare@prov.test','Prov','sent','manual-facility-request:${company}:${c.site}:${old}:hash:facility_lookup:${c.open}')`)
+  const before = await owner(old)
+  expect(await settleRegistryGridOwners()).toMatchObject({ retired: 0, verified: 0, held: 1, stopped: 'done' })
+  expect(await owner(old)).toEqual(before)
+  expect([await holder('customer_sites', c.site), await holder('metering_points', c.point), await holder('supplier_switch_requests', c.change)]).toEqual([old, old, old])
+  expect(await owner(id)).toMatchObject({ verification_metadata: { registry_settlement: { reason: 'open_case', waitingFor: 'open_case:manual_email_outbox', waiting: [old] } } })
+  expect(await settleRegistryGridOwners()).toMatchObject({ held: 0, stopped: 'idle' })
+  // Svaret kan fortfarande tas emot under tiden.
+  expect((await answer(company, c)).data).toMatchObject({ ok: true })
+  await db.query(`update grid_owners set verification_metadata=jsonb_set(verification_metadata,'{registry_settlement,retryAt}',to_jsonb(now()-interval '1 minute')) where id=$1`, [id])
+  expect(await settleRegistryGridOwners()).toMatchObject({ retired: 1, verified: 1, held: 0 })
+  expect(await holder('customer_sites', c.site)).toBe(id)
+}, 60_000)
+
+it('ändrar inget utan en publicerad fil', async () => {
+  const net = { id: '29001', name: 'Opublicerat elnät' }
+  await load([net], false)
+  const id = await registered(net, { mail: 'gammal@tidigare.test' }), old = await duplicate('Opublicerat elnät')
+  await db.exec('begin')
+  try {
+    await db.exec(`set local session_replication_role=replica; delete from gridex_registry_import.electricity_sources; set local session_replication_role=origin`)
+    expect(await settleRegistryGridOwners()).toEqual({ retired: 0, contacts: 0, verified: 0, held: 0, stopped: 'no_file' })
+  } finally { await db.exec('rollback') }
+  // Inte heller när en annan fil är den publicerade.
+  expect(await settleRegistryGridOwners()).toMatchObject({ stopped: 'no_file' })
+  expect(await owner(id)).toMatchObject({ communication_email: 'gammal@tidigare.test' })
+  expect(await owner(old)).toMatchObject({ is_active: true })
+  await publish()
+  expect(await settleRegistryGridOwners()).toMatchObject({ retired: 1, contacts: 1, verified: 1 })
+}, 60_000)
+
+it('tar två nätägare per anrop och räknar inte om listan förrän något har ändrats', async () => {
+  const nets = ['30001', '30002', '30003'].map((id, i) => ({ id, name: `Turordning ${'ABC'[i]} nät` }))
+  await load(nets)
+  const ids: string[] = []
+  for (const net of nets) ids.push(await registered(net, { mail: 'gammal@tidigare.test' }))
+  const call = async () => (await port.client!.rpc('ediel_settle_registry_grid_owners_v1', { p_person: null })).data
+  const check = () => one('select checked_at,look_again_at>now() as later from gridex_registry_import.owner_settlement_checks')
+  expect(await call()).toMatchObject({ status: 'done', contacts: 2, more: true })
+  expect(await call()).toMatchObject({ status: 'done', contacts: 1, more: false })
+  expect(await call()).toEqual({ status: 'idle' })
+  const first = await check()
+  expect(first).toMatchObject({ later: true })
+  expect(await call()).toEqual({ status: 'idle' })
+  expect(await check()).toEqual(first)
+  await db.query(`update grid_owners set communication_email='andrad@tidigare.test' where id=$1`, [ids[0]])
+  expect(await call()).toMatchObject({ status: 'done', contacts: 1 })
+  expect(await owner(ids[0])).toMatchObject({ communication_email: 'in30001@nat.test' })
+}, 60_000)
+
 it('kräver tjänsterollen och en aktiv plattformsadministratör', async () => {
   const may = await one(`select has_function_privilege('anon',f,'EXECUTE') a,has_function_privilege('authenticated',f,'EXECUTE') b,has_function_privilege('service_role',f,'EXECUTE') c
     from (values('public.ediel_settle_registry_grid_owners_v1(uuid)')) v(f)`)
   expect(may).toEqual({ a: false, b: false, c: true })
   const checks = await all(readFileSync('quality/vaga-20270109-natagare/KONTROLL.sql', 'utf8').split(';')[0])
-  expect(checks).toHaveLength(12)
+  expect(checks).toHaveLength(21)
   expect(checks.filter(row => row.resultat !== 'ok')).toEqual([])
   await expect(settleRegistryGridOwners(other)).rejects.toThrow()
   const net = { id: '25001', name: 'Ansvarig elnät' }

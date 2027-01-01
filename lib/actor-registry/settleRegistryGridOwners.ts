@@ -7,8 +7,8 @@ const answer = z.discriminatedUnion('status', [
   z.strictObject({ status: z.enum(['idle', 'no_file', 'no_reviewer']) }),
   z.strictObject({ status: z.literal('done'), retired: count, contacts: count, verified: count, held: count, more: z.boolean() }),
 ])
-// Ten grid owners per call. What remains is taken by the next run.
-const MAX_CALLS = 3
+// Two grid owners per call, so that the locks are short. What remains is taken by the next run.
+const MAX_CALLS = 10
 
 /** Brings the shared grid owners in line with the registry file that applies: retires
  * duplicates without an Ediel id, replaces old contact details and runs the ordinary
