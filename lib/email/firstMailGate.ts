@@ -56,7 +56,7 @@ export async function mailTransportBlocker(companyId: string, mail: MailTranspor
     const { error, data, status } = answer
     if (!error && status === 200) {
       if (data === 'allowed') return null
-      if (data === 'outbound_frozen' || data === 'first_mail_owner_consent_required' ||
+      if (data === 'platform_outbound_paused' || data === 'outbound_frozen' || data === 'first_mail_owner_consent_required' ||
           data === 'invoice_mail_approval_required' || data === 'manual_mail_separate_approval_required') return String(data)
     }
   } catch {

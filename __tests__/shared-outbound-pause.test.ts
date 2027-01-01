@@ -47,6 +47,7 @@ it('bevarar mejlspärren, nekar gamla beslut och skriver historik i samma transa
     expect(allowed).toMatchObject({ allowed:true })
     expect(denied).toMatchObject({ allowed:false })
     await applyForwardMigration(db,'20270120680658_shared_outbound_pause.sql')
+    await applyForwardMigration(db,'20270120680665_mail_pause_reason.sql')
     const status = async () => (await db.query('select public.gridex_outbound_paused_v1() as paused')).rows[0]
     expect(await status()).toEqual({paused:false})
     expect(await decision('ediel.response.send')).toEqual(allowed)

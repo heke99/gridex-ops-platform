@@ -1041,3 +1041,34 @@ it('ett avbrott hos leverantören är fortfarande en oklar leverans', async () =
   expect(io.send).toHaveBeenCalledTimes(1)
   expect((await io.db.query('select status from tenant_email_outbox where id=$1', [mail])).rows).toEqual([{ status: 'delivery_uncertain' }])
 })
+
+it.each([1, 2, 3])('låter mejlet vänta vid gemensamt stopp i kontroll %i och skickar det en gång efteråt', async check => {
+  for (let i=1; i<check; i++) io.policy.mockResolvedValueOnce({allowed:true})
+  io.policy.mockResolvedValue({ allowed:false, reason_code:'platform_outbound_paused' })
+  const before = await read() as { attempts:number; next_attempt_at: unknown }
+  await tick()
+  await tick()
+  expect(io.send).not.toHaveBeenCalled()
+  expect(await read()).toMatchObject({ status:'queued', attempts:before.attempts, next_attempt_at:before.next_attempt_at,
+    lock_token:null, locked_at:null, provider_message_id:null })
+  io.policy.mockResolvedValue({allowed:true})
+  await tick()
+  await tick()
+  expect(io.send).toHaveBeenCalledTimes(1)
+  expect(await state()).toMatchObject({ status:'sent', log_status:'sent', provider_message_id:receipt.providerMessageId })
+})
+
+it('kontrollerar att signeringslänken fortfarande gäller när stoppet hävs', async () => {
+  io.policy.mockResolvedValue({ allowed:false, reason_code:'platform_outbound_paused' })
+  await tick()
+  expect(await read()).toMatchObject({ status:'queued', attempts:0 })
+  try {
+    vi.setSystemTime(new Date(Date.now()+48*60*60*1000))
+    io.policy.mockResolvedValue({allowed:true})
+    await tick()
+    expect(io.send).not.toHaveBeenCalled()
+    expect(await read()).toMatchObject({ status:'cancelled', attempts:0 })
+  } finally {
+    vi.useRealTimers()
+  }
+})

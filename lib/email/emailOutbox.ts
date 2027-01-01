@@ -1,3 +1,4 @@
+import { isSharedOutboundPause } from '@/lib/platform/sharedOutboundPause';
 import { requireSignatureEvidence } from '@/lib/customer-contracts/signatureEvidence';
 import { tenantInsert, tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery';
 import { randomUUID } from "node:crypto";
@@ -454,6 +455,23 @@ function updateBeforeDelivery(row: DeliveryAttempt, changes: Record<string, unkn
     : query.eq("next_attempt_at", row.next_attempt_at);
 }
 
+class MailWaitingForResume extends Error {}
+
+// Only before transport. A stale worker may never unlock another worker's claim.
+async function releasePausedMail(row: TenantEmailOutboxRow): Promise<never> {
+  if (row.status === 'processing' && row.lock_token) {
+    try {
+      const release = await updateBeforeDelivery(row, {
+        status: 'queued', locked_at: null, locked_by: null, lock_token: null, updated_at: new Date().toISOString(),
+      }).select('id').maybeSingle()
+      if (release.error || !release.data) throw new Error('claim_changed')
+    } catch {
+      throw new MailWaitingForResume('Det gick inte att bekräfta att mejlet ligger kvar i kön.')
+    }
+  }
+  throw new MailWaitingForResume('Mejlet väntar tills det gemensamma stoppet hävs.')
+}
+
 async function markOutboxBlockedByTenantState(
   row: TenantEmailOutboxRow,
   reason: string,
@@ -570,6 +588,7 @@ async function claimRow(
     throw error;
   }
   if (!decision.allowed) {
+    if (isSharedOutboundPause(decision.reason_code)) return null;
     await markOutboxBlockedByTenantState(row, decision.reason_code, decision.company_status);
     return null;
   }
@@ -842,6 +861,7 @@ async function markOutboxFailed(
 export async function sendTenantEmailOutboxRow(row: TenantEmailOutboxRow) {
   const decision = await getTenantOperationDecision(row.company_id, 'email.send');
   if (!decision.allowed) {
+    if (isSharedOutboundPause(decision.reason_code)) return releasePausedMail(row);
     await markOutboxBlockedByTenantState(row, decision.reason_code, decision.company_status);
     throw new Error(`blocked_tenant_state:${decision.reason_code}`);
   }
@@ -905,6 +925,7 @@ export async function sendTenantEmailOutboxRow(row: TenantEmailOutboxRow) {
       subject: row.subject, html: row.html_body, text: row.text_body, attachments,
     });
     if (!permission.allowed) {
+      if (isSharedOutboundPause(permission.reason_code)) return releasePausedMail(row);
       await markOutboxBlockedByTenantState(row, permission.reason_code, permission.company_status);
       throw new Error('blocked_tenant_state:' + permission.reason_code);
     }
@@ -1042,7 +1063,7 @@ async function processDueRows(rows: TenantEmailOutboxRow[]) {
         result.errors.push({ id: claimed.id, error: error.message });
         continue;
       }
-      if (error instanceof AlarmDeliveryStopped || error instanceof CancelledSignatureEmail || error instanceof UncertainSignatureEmail || error instanceof CustomerResendStopped) {
+      if (error instanceof MailWaitingForResume || error instanceof AlarmDeliveryStopped || error instanceof CancelledSignatureEmail || error instanceof UncertainSignatureEmail || error instanceof CustomerResendStopped) {
         result.skipped += 1;
         continue;
       }
@@ -1102,7 +1123,7 @@ export async function sendContractSignatureEmailNow(input: ContractSignatureEmai
     }
     return { status: 'sent' as const };
   } catch (error) {
-    if (error instanceof CancelledSignatureEmail || error instanceof UncertainSignatureEmail) return currentStatus();
+    if (error instanceof MailWaitingForResume || error instanceof CancelledSignatureEmail || error instanceof UncertainSignatureEmail) return currentStatus();
     if (safeError(error).startsWith('blocked_tenant_state:')) return currentStatus();
     if (!await markOutboxFailed(claimed, safeError(error))) return currentStatus();
     return { status: Number(claimed.attempts ?? 0) + 1 >= Number(claimed.max_attempts ?? 5) ? 'failed' as const : 'queued' as const };
@@ -1239,7 +1260,7 @@ export async function sendTenantEmailNow(outboxId: string, options?: { initialAt
       if (error.verificationUnavailable) await releaseWithdrawalVerificationClaim(claimed);
       return { ok: false, error: error.message };
     }
-    if (error instanceof AlarmDeliveryStopped || error instanceof CancelledSignatureEmail || error instanceof UncertainSignatureEmail || error instanceof CustomerResendStopped || error instanceof UncertainWithdrawalEmail || error instanceof AmbiguousEmailDelivery) {
+    if (error instanceof MailWaitingForResume || error instanceof AlarmDeliveryStopped || error instanceof CancelledSignatureEmail || error instanceof UncertainSignatureEmail || error instanceof CustomerResendStopped || error instanceof UncertainWithdrawalEmail || error instanceof AmbiguousEmailDelivery) {
       return { ok: false, error: error.message };
     }
     const message = safeError(error);

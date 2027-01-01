@@ -16,3 +16,11 @@ Det tidigare stoppet i `platform_outbound_state` läses redan vid mejlutskick. E
 - En tidigare spärr för bolag, kanal eller mejl ligger kvar när det gemensamma stoppet hävs. Kontroll av kundintag och inbjudan har kvar sina egna villkor.
 
 Lägg in 680658 före den nya programversionen. Om stoppets läge inte kan läsas får sändningen inte fortsätta. Kontrollera att knappen är av och att befintliga spärrar är oförändrade. Inga ändringar i drift ingår i denna leverans.
+
+## Vad händer med kön?
+
+En ny anmälan på bolagets hemsida tas emot under ett gemensamt stopp om de vanliga villkoren är uppfyllda. Bekräftelsen får vänta. Mejl, automatiska webbesked och Ediel ligger kvar utan att förbruka försök. Om ett stopp märks först efter att en arbetare tagit en rad kan den lämna tillbaka sitt eget arbete före överlämning. Osäker leverans ska fortfarande utredas.
+
+När stoppet hävs görs vanliga kontroller på nytt. En giltig rad kan då skickas en gång. Exempelvis ska en begäran om underskrift som hunnit gå ut inte skickas. Äldre rader som redan har blockerats eller lämnats till en mottagare startas inte om av införandet.
+
+Även 680664 och 680665 ska ingå före programbytet. De skiljer stoppet från andra hinder vid kontroll av Ediel och mejl. Köproven använder simulerade mottagare.
