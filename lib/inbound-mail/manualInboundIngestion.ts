@@ -149,14 +149,11 @@ const messageIdForms = (id: string) => id.startsWith('<') && id === canonicalMes
 
 function stripHtml(value: string | null): string {
   if (!value) return ''
+  // Bara klartext. Tolka radbrytningar och avkoda varje teckenreferens en gång.
+  const entities: Record<string, string> = { '&nbsp;': ' ', '&amp;': '&', '&lt;': '<', '&gt;': '>' }
   return value
-    .replace(/<br\s*\/?\s*>/gi, '\n')
-    .replace(/<\/p\s*>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
+    .replace(/<[^<>]+>/g, tag => /^<(?:br\s*(?:\/\s*)?|\/p\s*)>$/i.test(tag) ? '\n' : ' ')
+    .replace(/&(?:nbsp|amp|lt|gt);/gi, entity => entities[entity.toLowerCase()])
 }
 
 function attachmentText(attachments: unknown[] | undefined): string {

@@ -36,7 +36,13 @@ function assertDomainSetup(domain: string | null | undefined, senderEmail: strin
 }
 
 
-function withGridexRequiredDnsRecords(domain: string, records: EmailProviderDomainRecord[]): EmailProviderDomainRecord[] {
+function verifiedRootSpf(record: EmailProviderDomainRecord, domain: string) {
+  if (record.type !== 'TXT' || record.status !== 'verified' || record.name.toLowerCase().replace(/\.$/, '') !== domain) return false
+  const terms = record.value.toLowerCase().replaceAll('"', '').trim().split(/\s+/)
+  return terms[0] === 'v=spf1' && terms.includes('include:amazonses.com')
+}
+
+export function withGridexRequiredDnsRecords(domain: string, records: EmailProviderDomainRecord[]): EmailProviderDomainRecord[] {
   const normalized = normalizeDomain(domain)
   const byKey = new Map(records.map((record) => [`${record.type}:${record.name}:${record.value}`, record]))
 
@@ -45,7 +51,7 @@ function withGridexRequiredDnsRecords(domain: string, records: EmailProviderDoma
       type: 'TXT',
       name: normalized,
       value: 'v=spf1 include:amazonses.com ~all',
-      status: records.some((record) => record.type === 'TXT' && record.name === normalized && record.value.toLowerCase().includes('amazonses.com')) ? 'verified' : 'pending',
+      status: records.some((record) => verifiedRootSpf(record, normalized)) ? 'verified' : 'pending',
       purpose: 'root_spf_sending_policy',
     },
     {

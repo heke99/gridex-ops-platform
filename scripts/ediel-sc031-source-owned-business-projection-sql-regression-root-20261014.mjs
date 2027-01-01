@@ -1,10 +1,14 @@
 // Actual recreated forward bodies, canonical wrapper and current deny resolver.
 // External canonical facet/graph/endpoint owners are finite, declared synthetic
 // IO. These probes prove local SQL mechanics, NOT native source approval/races.
+import {join} from 'node:path'
 import {readFileSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
+// Run the Vitest producer and this consumer with the same fresh SC031_FIXTURE_DIR (mktemp -d).
+const fixtureDir=process.env.SC031_FIXTURE_DIR
+if(!fixtureDir)throw Error('SC031_FIXTURE_DIR required')
 if(!process.env.EDIEL_PGLITE_MODULE)throw Error('EDIEL_PGLITE_MODULE required')
 const {PGlite}=await import(pathToFileURL(process.env.EDIEL_PGLITE_MODULE).href),db=new PGlite()
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`,hash=x=>createHash('sha256').update(x).digest('hex')
@@ -106,7 +110,7 @@ try{
  }
  const portDeclaration = 'Actual canonical TS/binder fixture input; declared SQL canonical-assessment/app/source/legal/endpoint/graph storage ports; NOT native authority or concurrency.'
  const fixtures = ['L','LK'].flatMap(subtype => {
-  const j=JSON.parse(readFileSync(`/tmp/sc031-v4-qualified-supplier-${subtype}-cohorts.json`,'utf8'))
+  const j=JSON.parse(readFileSync(join(fixtureDir,`sc031-v4-qualified-supplier-${subtype}-cohorts.json`),'utf8'))
   assert.equal(j.subtype,subtype);assert.ok(j.declaration.includes('NOT native'));assert.ok(j.sourceBindings)
   for(const [path,sha] of Object.entries(j.sourceBindings))assert.equal(hash(readFileSync(new URL('../'+path,import.meta.url),'utf8')),sha,`current TS fixture source ${path}`)
   return j.fixtures.map((fixture,index)=>({...fixture,subtype,extra:index===1}))
@@ -203,7 +207,7 @@ try{
  await db.query("INSERT INTO tenant_actor_roles VALUES($1,$2,'test',$3,'energy_service_company','2000-01-01',NULL)",[id(5),id(2),id(3)])
  await db.query('INSERT INTO endpoint_fixture VALUES($1,$2,true)',[id(2),id(1)])
  const legal=(code,role)=>({basisKind:'observed_source_persistence',companyId:id(2),sourceId:id(1),environment:'test',family:'PRODAT',code,legalActorId:id(3),actorRole:role,applicationReference:code==='Z14'?'23-DGI-PRODAT':'23-DDQ-PRODAT',canonicalProjection:{applicationReferences:[code==='Z14'?'23-DGI-PRODAT':'23-DDQ-PRODAT'],receiverRoles:[role]},facts:{profile:{id:id(4)}}})
- const n=JSON.parse(readFileSync('/tmp/sc031-v4-qualified-N-component-cohort.json','utf8'))
+ const n=JSON.parse(readFileSync(join(fixtureDir,'sc031-v4-qualified-N-component-cohort.json'),'utf8'))
  assert.ok(n.declaration.includes('role must HOLD'));for(const [path,sha]of Object.entries(n.sourceBindings))assert.equal(hash(readFileSync(new URL('../'+path,import.meta.url),'utf8')),sha)
  n.row.execution_context_snapshot={receivedProdatContext:{version:1,contextOrigin:'database_insert',sourceMessageId:n.row.id,companyId:n.row.company_id,environment:'test',messageCode:'Z14',payloadHash:hash(n.row.raw_payload),sourceReceivedAt:n.row.message_received_at,capturedAt:n.row.message_received_at}}
  await setup(n)

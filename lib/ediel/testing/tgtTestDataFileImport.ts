@@ -166,6 +166,8 @@ function parseSheetRows(xml: string, sharedStrings: string[], dates: Set<number>
       const ref = attrs.match(/\br="([A-Z]+\d+)"/i)?.[1] ?? ''
       const type = attrs.match(/\bt="([^"]+)"/i)?.[1] ?? ''
       const index = ref ? columnNameToIndex(ref) : row.length
+      // Excel har 16 384 kolumner (A–XFD). Även celler utan referens ska rymmas.
+      if (!Number.isInteger(index) || index < 0 || index >= 16_384) throw new Error('Excel-kolumnen ligger utanför A–XFD.')
       let value = ''
 
       if (type === 's') {
