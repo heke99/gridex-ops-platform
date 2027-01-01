@@ -9,7 +9,7 @@ function withoutTimeZone(path: string, source: string): string[] {
   const visit = (node: ts.Node) => {
     if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
       const callee = node.expression.getText(file), args = (node.arguments ?? []).map((item) => item.getText(file)).join(',')
-      const shows = callee === 'Intl.DateTimeFormat' || /\.toLocale(Date|Time)String$/.test(callee) || (/\.toLocaleString$/.test(callee) && /[dD]ate|At\b|_at\b|parsed/.test(callee))
+      const shows = callee === 'Intl.DateTimeFormat' || /\.toLocale(Date|Time)String$/.test(callee) || (/\.toLocaleString$/.test(callee) && /[dD]ate|At\b|_at\b|parsed|\b(?:instant|timestamp|stamp|created|updated)\b/.test(callee))
       if (shows && !args.includes('timeZone')) found.push(`${path}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1} ${node.getText(file).slice(0, 100)}`)
     }
     ts.forEachChild(node, visit)
@@ -31,6 +31,12 @@ describe('SIM-60: svensk tid', () => {
     expect(formatSwedishTime('2026-10-25T00:59:00Z')).toBe('2026-10-25 02:59:00')
     expect(formatSwedishTime('2026-10-25T01:00:00Z')).toBe('2026-10-25 02:00:00')
   })
+  it('visar samma svenska kalenderdag i både kort och lång visning av sommarens nattpass', () => {
+    const instant = '2026-07-01T22:30:00Z'
+    const short = { dateStyle: 'medium', timeStyle: 'short' } as const
+    expect(formatSwedishTime(instant, short)).toMatch(/^2 juli 2026.*00:30$/)
+    expect(formatSwedishTime(instant)).toBe('2026-07-02 00:30:00')
+  })
   it('ändrar inte dagen mitt på dagen', () => {
     expect(formatSwedishTime('2026-07-01T10:00:00Z')).toBe('2026-07-01 12:00:00')
   })
@@ -40,6 +46,7 @@ describe('SIM-60: svensk tid', () => {
   })
   it('spärren hittar tid utan tidszon men inte tal och tid med tidszon', () => {
     expect(withoutTimeZone('x.ts', "new Date(a).toLocaleString('sv-SE'); new Intl.DateTimeFormat('sv-SE')")).toHaveLength(2)
+    expect(withoutTimeZone('x.ts', "instant.toLocaleString('sv-SE'); stamp.toLocaleString()")).toHaveLength(2)
     expect(withoutTimeZone('x.ts', "price.toLocaleString('sv-SE'); d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Stockholm' })")).toHaveLength(0)
   })
   it.each(['app', 'components', 'lib'])('ingen vy visar tid utan tidszon i %s', root => {
