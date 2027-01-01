@@ -34,7 +34,11 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
 import InboundMailPage from '@/app/admin/inbound-mail/page'
 
 const render = async () => renderToStaticMarkup(await InboundMailPage())
-const card = (html: string, label: string) => html.split(label)[1]?.match(/text-3xl[^>]*>([^<]*)</)?.[1]
+// The mailbox settings also say "Inkommande mejl". Read the number
+// immediately following the matching heading, never another card's count.
+const card = (html: string, label: string) => Array.from(
+  html.matchAll(/<p\b[^>]*>\s*([^<]+?)\s*<\/p>\s*<p\b[^>]*text-3xl[^>]*>([^<]*)<\/p>/g),
+).find(([, heading]) => heading.trim() === label)?.[2]
 
 beforeEach(() => { io.fail = new Set() })
 
