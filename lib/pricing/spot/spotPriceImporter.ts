@@ -205,7 +205,7 @@ type DayImport = {
 }
 
 export async function importSpotPricesForDayArea(input: DayImport): Promise<SpotDayResult> {
-  return importDayArea(input, false)
+  return await importDayArea(input, false)
 }
 
 async function importDayArea(input: DayImport, scheduledMonth: boolean): Promise<SpotDayResult> {

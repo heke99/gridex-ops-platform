@@ -7,6 +7,7 @@
     { "file": "lib/pricing/engine.ts", "helper": "calculatePricingPreviewForUnderlay", "reason": "per billing underlay of one period; candidate for batching" },
     { "file": "lib/pricing/spot/marketPreviewBuilder.ts", "helper": "rebuildMarketPreview", "reason": "fixed 4 reference periods" },
     { "file": "lib/pricing/spot/spotPriceImporter.ts", "helper": "importSpotPricesForDayArea", "reason": "price areas (4) x calendar days (<=31) import job" },
+    { "file": "lib/pricing/spot/spotPriceImporter.ts", "helper": "importDayArea", "reason": "same bounded job as importSpotPricesForDayArea: price areas (4) x calendar days (<=31), dates serial per area" },
     { "file": "lib/website/customerApplicationLegal.ts", "helper": "ensureWebsiteAuthorizationChainFromPowerOfAttorney", "reason": "existing rows limited to 25" }
   ]
 }
