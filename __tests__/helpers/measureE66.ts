@@ -15,6 +15,7 @@ type Probe = {
 
 const normalize = '/rest/v1/rpc/gridex_normalize_e66_with_customer_outcome_v1'
 const batch = '/rest/v1/rpc/gridex_commit_e66_readiness_batch_v1'
+const lookups = new Set(['/rest/v1/normalized_metering_values', '/rest/v1/customer_supply_periods', '/rest/v1/customer_contracts'])
 const single = '/rest/v1/rpc/gridex_commit_e66_readiness_v1'
 
 // Klockan för affärsdatum är fryst i provet. Mät förfluten tid separat med Nodes monotona klocka.
@@ -22,12 +23,15 @@ const single = '/rest/v1/rpc/gridex_commit_e66_readiness_v1'
 async function measureWrites(probe: Probe, payload: string) {
   const localFetch = globalThis.fetch
   const calls: { path: string; start: number; end: number }[] = []
+  let reads = 0, matchedReads = 0
   globalThis.fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : String(input)).pathname
+    if (calls.length && lookups.has(path)) reads++
     if (path !== normalize && path !== batch && path !== single) return localFetch(input, init)
     const start = performance.now()
     const response = await localFetch(input, init)
     calls.push({ path, start, end: performance.now() })
+    matchedReads = reads
     expect(response.ok, path).toBe(true)
     return response
   }
@@ -41,7 +45,7 @@ async function measureWrites(probe: Probe, payload: string) {
     const elapsed = performance.now() - start
     const sum = (path: string) => calls.filter(c => c.path === path).reduce((total, c) => total + c.end - c.start, 0)
     return {
-      calls: calls.length, groups: calls.filter(c => c.path === batch).length,
+      matchedReads, calls: calls.length, groups: calls.filter(c => c.path === batch).length,
       single: calls.filter(c => c.path === single).length,
       normalizationMs: Math.round(sum(normalize)), batchMs: Math.round(sum(batch)),
       firstToLastMs: calls.length ? Math.round(calls.at(-1)!.end - calls[0].start) : 0,
@@ -81,6 +85,8 @@ export async function measureE66(probe: Probe) {
     expect(await probe.status(payload)).toMatchObject({ phase: 'complete' })
     expect(result.groups).toBeGreaterThan(0)
     expect(result.single).toBe(0)
+    // En gemensam revision-, period- och avtalsfråga per grupp för den här entydiga filen.
+    expect(result.matchedReads).toBe(3 * result.groups)
     expect(result.normalizationMs).toBeGreaterThan(0)
     const stored = await saved(probe, day)
     const replay = await measureWrites(probe, payload)

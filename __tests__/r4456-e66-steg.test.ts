@@ -127,6 +127,8 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120680263_e66_value_lookup_by_key')
   await applyForwardMigration(stack.db(), '20270120680623_e66_quality_reply_due')
   await applyForwardMigration(stack.db(), '20270120680624_note_hourly_precision')
+  await applyForwardMigration(stack.db(), '20270120680640_e66_metering_read_plans')
+  await applyForwardMigration(stack.db(), '20270120680641_e66_period_read_plans')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-01-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
