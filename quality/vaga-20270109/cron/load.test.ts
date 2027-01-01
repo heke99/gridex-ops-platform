@@ -45,9 +45,12 @@ it('mäter samtliga schemaposter, även under överlapp', async () => {
       '20270120680664_ediel_shared_pause',
       '20270120680665_mail_pause_reason',
       '20270120680684_cron_reuse_read_plans',
+      '20270120680688_forecast_missing_basis_batch',
+      '20270120680689_quality_alert_single_snapshot',
     ])
       await applyForwardMigration(db, migration)
     await db.exec(readFileSync('quality/vaga-20270109/cron/seed.sql', 'utf8'))
+    await db.exec(readFileSync('quality/vaga-20270109/cron/regression.sql', 'utf8'))
     const counts = (
       await db.query(`select (select count(*) from companies) companies,
       (select count(*) from grid_owners) owners,(select count(*) from customers) customers,

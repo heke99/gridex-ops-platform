@@ -1006,6 +1006,15 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_register_e66_av10_terms_v1: { args: () => ({ p_role: 'DDQ', p_product: 'E66-peak' }) },
   gridex_retry_switch_start_v1: { args: () => ({ p_previous: '2026-12-01', p_new: '2027-01-15', p_first: '2027-01-15', p_confirmed_by: null }), prepare: () => `${both('public.supplier_switch_requests', "request_type='switch',prodat_variant='L',z03_variant='L',status='queued',requested_start_date='2026-12-01',outbound_z03_message_id=null,submitted_at=null,completed_at=null,confirmed_start_date=null")};
     ${both('public.customer_contracts', "status='signed',requested_start_mode='earliest_possible',requested_start_date='2026-12-01',calculated_earliest_start_date='2026-12-01'")}; ${message('UTILTS', 'E66')}` },
+  gridex_store_missing_forecast_batch_v1: {
+    args: pick => ({ p_run_id: pick('forecast_runs'), p_point_ids: [pick('metering_points')],
+      p_period_start: '2026-12-01', p_period_end: '2027-01-01' }),
+    prepare: () => `delete from public.forecast_run_items;
+      update public.forecast_runs set forecast_type='consumption', status='running', period_start='2026-12-01', period_end='2027-01-01';
+      update public.metering_points set status='active', estimated_annual_consumption_kwh=null;
+      update public.customer_sites set annual_consumption_kwh=null;
+      update public.metering_values set period_start='2024-01-01',period_end='2024-01-02'`,
+  },
   gridex_forecast_metering_period_totals_v1: { args: () => ({ p_period_start: '2026-12-01T00:00:00Z', p_period_end: '2026-12-31T00:00:00Z' }), prepare: () => both('public.metering_values', "period_start='2026-12-05T00:00:00Z',period_end='2026-12-05T01:00:00Z',value_kwh=3,permission_id=null,source_ediel_message_id=null,source_message_id=null") + '; delete from public.metering_value_sources' },
   gridex_forecast_metering_history_v1: { args: () => ({ p_from: '2026-12-01', p_to: '2026-12-01' }), prepare: () => both('public.metering_values', "period_start='2026-12-05T00:00:00Z',period_end='2026-12-05T01:00:00Z',value_kwh=3,is_current=true,reading_type='consumption',permission_id=null,source_ediel_message_id=null,source_message_id=null") + '; delete from public.metering_value_sources' },
   gridex_publish_market_price_preview_v2: { args: () => ({ p_price_area: 'SE3', p_reference_period: 'latest_complete_day', p_stale_after: '2026-12-02T00:00:00Z', p_source_summary_ids: [] }) },

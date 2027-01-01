@@ -101,7 +101,32 @@ export async function createForecastRun(input: {
   return data.id
 }
 
-type ForecastItemsInput = { companyId: string; forecastRunId: string; periodStart: string; periodEnd?: string }
+type ForecastItemsInput = {
+  companyId: string
+  forecastRunId: string
+  periodStart: string
+  periodEnd?: string
+  scheduledMonth?: boolean
+}
+
+async function storeEmptyPortfolio(
+  input: ForecastItemsInput, pointIds: string[], periodStart: string, periodEnd: string,
+): Promise<boolean> {
+  const { data, error } = await supabaseService.rpc('gridex_store_missing_forecast_batch_v1' as never, {
+    p_company_id: input.companyId, p_run_id: input.forecastRunId, p_point_ids: pointIds,
+    p_period_start: periodStart, p_period_end: periodEnd,
+  } as never)
+  // Older deployments can continue to use individual point checks.
+  if (error?.code === 'PGRST202') return false
+  if (error) throw error
+  const receipt = data as Record<string, unknown> | null
+  if (receipt?.applied === false) return false
+  if (receipt?.applied !== true || receipt.companyId !== input.companyId ||
+    receipt.runId !== input.forecastRunId || receipt.items !== pointIds.length) {
+    throw new Error('forecast_batch_receipt_invalid')
+  }
+  return true
+}
 
 /** A run is completed only when its rows and the key figures built from it are stored.
  * Every failure closes the run as failed; the previous completed run stays in use. */
@@ -122,14 +147,17 @@ async function storeForecastRunItems(input: ForecastItemsInput): Promise<{ items
   const periodEnd = input.periodEnd ?? monthEndExclusive(periodStart)
   const meteringPoints = await forecastPointInventory(input.companyId, periodStart, periodEnd)
 
-  let items = 0
-  let missing = 0
-  for (const mp of meteringPoints ?? []) {
-    // Use the same explicit portal source exclusion as SQL quality eligibility.
+  const selected = meteringPoints.filter(mp => {
     // The named composite FK prevents a parent from another company matching.
     // A retained production point without a parent still needs its diagnosis.
-    const sourceCustomers = Array.isArray(mp.source_customer) ? mp.source_customer : [mp.source_customer]
-    if (sourceCustomers.some(customer => customer?.company_id === input.companyId && customer.source === 'ediel_portal_test')) continue
+    const customers = Array.isArray(mp.source_customer) ? mp.source_customer : [mp.source_customer]
+    return !customers.some(customer => customer?.company_id === input.companyId && customer.source === 'ediel_portal_test')
+  })
+  const stored = input.scheduledMonth && selected.length > 1 &&
+    await storeEmptyPortfolio(input, selected.map(point => point.id), periodStart, periodEnd)
+  let items = stored ? selected.length : 0
+  let missing = items
+  for (const mp of stored ? [] : selected) {
     const forecast = await calculateMeteringPointForecast({
       companyId: input.companyId,
       meteringPointId: mp.id,
@@ -197,6 +225,7 @@ export async function runCompanyForecast(input: {
   const result = await generateForecastRunItems({
     companyId: input.companyId,
     forecastRunId,
+    scheduledMonth: !input.createdBy && !input.periodEnd,
     periodStart: input.periodStart,
     periodEnd: input.periodEnd,
   })
