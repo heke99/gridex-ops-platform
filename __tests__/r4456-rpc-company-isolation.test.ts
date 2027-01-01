@@ -348,8 +348,55 @@ describe('bolagsgränsen i databasfunktionerna', () => {
   // Namnen är kända före databasen. Ett namn som rollerna inte får köra har inga körningar att pröva.
   it.each(NAMES)('%s', async name => {
     const signatures = surface.filter(item => item.name === name)
+    const capway = name === 'gridex_resume_capway_review_v1' || name === 'gridex_save_capway_codes_v1'
+    const purchase = name === 'gridex_reserve_manual_capway_purchase_v1'
+    const batch = name === 'gridex_portal_retention_preview_batch_v1'
+    if (capway || purchase || batch) {
+      expect(signatures).toHaveLength(1)
+      expect(signatures[0]).toMatchObject({ authenticated: false, service: true })
+    }
     if (signatures.length === 0) return
     const runs = await run(name)
+    if (capway) {
+      const { own, probes, company } = runs[0].result
+      const codes = name === 'gridex_save_capway_codes_v1'
+      expect(probes.map(p => p.label)).toEqual(codes
+        ? ['billing_provider_connections.id']
+        : ['invoice_export_items.id', 'customer_invoices.id', 'customer_operation_tasks.id', 'alla'])
+      expect(own.error).toBeNull()
+      expect(own.result).toBe(codes ? 'true' : '"<tid>"')
+      expect(own.writes.some(row => row.startsWith(codes ? '+public.billing_provider_connections ' : '+public.invoice_export_items '))).toBe(true)
+      expect(company!.error).toMatch(/^42501 capway_(codes|review)_forbidden/)
+      for (const out of [company!, ...probes.flatMap(p => [p.foreign, p.unknown])]) {
+        expect(out.error).not.toBeNull()
+        expect(out.writes).toEqual([])
+      }
+    }
+    if (purchase) {
+      const { own, probes, company } = runs[0].result
+      expect(probes.map(p => p.label)).toEqual(['invoice_export_items.id', 'invoice_export_runs.id', 'alla'])
+      expect(own.error).toBeNull()
+      expect(own.result).toBe('true')
+      expect(own.writes.some(row => row.startsWith('+public.invoice_export_items ') && row.includes('manual_purchase_reconciliation'))).toBe(true)
+      expect(company!.error).toMatch(/^42501 invoice_purchase_actor_forbidden/)
+      for (const out of probes.flatMap(p => [p.foreign, p.unknown])) {
+        expect(out).toMatchObject({ error: null, result: 'false', writes: [] })
+      }
+    }
+    if (batch) {
+      const { own, probes } = runs[0].result
+      expect(probes.map(p => p.label)).toEqual(['companies.id'])
+      expect(own.error).toBeNull()
+      expect(own.writes).toEqual([])
+      expect(JSON.parse(own.result)).toMatchObject([{ companyId: COMPANY.A, runId: '<nytt id>', mode: 'dry_run', ok: true }])
+      for (const out of [probes[0].foreign, probes[0].unknown]) {
+        expect(out.error).toBeNull()
+        expect(out.writes).toEqual([])
+        expect(JSON.parse(out.result)).toEqual([
+          { companyId: '<prövat>', runId: '<nytt id>', mode: 'dry_run', ok: false, errorCode: 'retention_preview_denied' },
+        ])
+      }
+    }
     if (name === 'ediel_register_ai_list_trial_v1' || name === 'gridex_close_marked_test_company_v1') {
       // Only a platform administrator may act, even when the caller belongs to the target company.
       expect(runs.map(r => r.role)).toEqual(['service_role'])
