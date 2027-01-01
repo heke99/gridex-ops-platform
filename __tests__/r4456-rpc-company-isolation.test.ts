@@ -351,12 +351,25 @@ describe('bolagsgränsen i databasfunktionerna', () => {
     const capway = name === 'gridex_resume_capway_review_v1' || name === 'gridex_save_capway_codes_v1'
     const purchase = name === 'gridex_reserve_manual_capway_purchase_v1'
     const batch = name === 'gridex_portal_retention_preview_batch_v1'
-    if (capway || purchase || batch) {
+    const meterExchange = name === 'ediel_record_initial_meter_exchange_v1'
+    if (capway || purchase || batch || meterExchange) {
       expect(signatures).toHaveLength(1)
       expect(signatures[0]).toMatchObject({ authenticated: false, service: true })
     }
     if (signatures.length === 0) return
     const runs = await run(name)
+    if (meterExchange) {
+      const { own, probes, company } = runs[0].result
+      expect(probes.map(p => p.label).sort()).toEqual(['alla', 'ediel_inbound_cases.id', 'ediel_messages.id'])
+      expect(company!.error).toMatch(/^42501 ediel_tenant_actor_forbidden/)
+      // A correctly scoped but unverified original may not create any receipt.
+      expect(own).toMatchObject({ error: null, result: 'false', writes: [] })
+      expect(company!.writes).toEqual([])
+      for (const out of probes.flatMap(p => [p.foreign, p.unknown])) {
+        expect(out.error).toMatch(/^42501 ediel_meter_exchange_source_not_in_company/)
+        expect(out.writes).toEqual([])
+      }
+    }
     if (capway) {
       const { own, probes, company } = runs[0].result
       const codes = name === 'gridex_save_capway_codes_v1'

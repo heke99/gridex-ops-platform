@@ -76,4 +76,4 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144 --require=${{ github.workspace }}/scripts/lib/unit-loopback-network-boundary.cjs
         run: |
           node_modules/.bin/vitest run --maxWorkers=1 __tests__/r4456-rpc-company-isolation.test.ts \
-            -t 'gridex_(confirm_grid_owner_party|staff_customer_visible_addresses|close_marked_test_company|portal_retention_preview_batch|outbound_pause|set_outbound_pause|first_mail_transport|reserve_manual_capway_purchase|reserve_capway_dispatch_entry|resume_capway_review|save_capway_codes)|ediel_register_ai_list_trial|omfattar de ändrade'
+            -t 'gridex_(confirm_grid_owner_party|staff_customer_visible_addresses|close_marked_test_company|portal_retention_preview_batch|outbound_pause|set_outbound_pause|first_mail_transport|reserve_manual_capway_purchase|reserve_capway_dispatch_entry|resume_capway_review|save_capway_codes)|ediel_record_initial_meter_exchange_v1|ediel_register_ai_list_trial|omfattar de ändrade'

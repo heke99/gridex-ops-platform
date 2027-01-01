@@ -8,6 +8,10 @@ on:
       - 'scripts/ediel-requested-change-native.test.ts'
       - 'scripts/ediel-canonical-signature-billing-projection-native.test.ts'
 
+concurrency:
+  group: ci-four-measure-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

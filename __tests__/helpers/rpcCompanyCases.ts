@@ -367,6 +367,12 @@ const websiteOffer = (graph: SeedGraph) => (['A', 'B'] as const).map(side => {
 }).join(';')
 
 export const CASES: Record<string, Case | Case[]> = {
+  ediel_record_initial_meter_exchange_v1: {
+    args: pick => ({ p_message_id: pick('ediel_messages'), p_case_id: pick('ediel_inbound_cases'), p_expected_hash: 'a'.repeat(64) }),
+    prepare: () => `${message('PRODAT', 'Z10')};
+      update public.ediel_inbound_cases c set ediel_message_id=m.id, message_family='PRODAT',message_code='Z10',status='pending_review',reviewed_at=null,reviewed_by=null
+       from public.ediel_messages m where c.company_id=m.company_id`,
+  },
   gridex_staff_customer_visible_addresses_v2: { args: () => ({ p_offset: 0, p_limit: 101 }) },
   ediel_register_ai_list_trial_v1: { args: pick => ({ p_legal_actor_id: pick('companies') }) },
   gridex_reserve_manual_capway_purchase_v1: {

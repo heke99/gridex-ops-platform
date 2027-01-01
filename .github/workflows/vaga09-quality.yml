@@ -1,4 +1,4 @@
-name: Samlingsprov för 44–58
+name: Samlingsprov för 44–63
 on:
   push:
     branches: ['codex/vaga-20270109']
@@ -61,6 +61,11 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=8192 --require=${{ github.workspace }}/scripts/lib/unit-loopback-network-boundary.cjs
         run: |
           node_modules/.bin/vitest run --maxWorkers=1 \
+            __tests__/ediel-initial-meter-exchange.test.ts \
+            __tests__/ediel-metering-overview-binding.test.ts \
+            __tests__/ediel-confirmed-customer-final-response.test.ts \
+            __tests__/ediel-prodat-structural-final-response-plan.test.ts \
+            __tests__/ediel-received-z10-first-effect-predecessor.test.ts \
             __tests__/admin-website-application-copy.test.ts \
             __tests__/website-application-list-navigation.test.ts \
             __tests__/ediel-r4456-saved-utilts-route-encrypted.test.ts \
