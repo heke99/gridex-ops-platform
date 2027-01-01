@@ -227,10 +227,11 @@ vi.mock('@/lib/launch/readiness', () => ({
 vi.mock('@/lib/ops/reconciliation', () => ({ runProductionConsistencyChecks: async (input: unknown) => { load('reconciliation', input); return { checks: [], criticalCount: 0, warningCount: 0 } } }))
 vi.mock('@/lib/ops/health', () => ({ getOpsHealth: async () => ({ rows: [] }) }))
 
-// Ladda fakturasidans beroenden före de tidsbegränsade sidproven.
-// Även vid inläsning ska sidan avstå från att läsa data eller utföra åtgärder.
+// Ladda faktura- och avtalssidornas beroenden före de tidsbegränsade sidproven.
+// Även vid inläsning ska sidorna avstå från att läsa data eller utföra åtgärder.
 beforeAll(async () => {
   await import('@/app/admin/billing/page')
+  await import('@/app/admin/contracts/page')
   expect(io.reads).toEqual([])
   expect(io.loaders).toEqual([])
   expect(io.reviewActors).toEqual([])
