@@ -156,8 +156,19 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
         where company_id=$1 and customer_id=$2 and contract_id=$3 and valid_from=$4 and source=$5`,
       [c.id, customer, contract, start, web ? 'website_customer_applications' : 'pricing_engine'],
     ) : []
-    if (intake) expect(drafts).toHaveLength(1)
-    const price = intake ? drafts[0].id : randomUUID()
+    // A handwritten draft can keep the price on the contract until signature
+    // preparation. Verify the saved terms before constructing the same fixture
+    // receipt. Never substitute a missing catalog or website receipt.
+    const deferred = intake?.signSaved && !web && drafts.length === 0
+    if (deferred) {
+      expect(await rows(`select (price_snapshot->>'fixedPriceOrePerKwh')::int as rate
+        from customer_contracts where company_id=$1 and customer_id=$2 and id=$3
+          and status='draft' and contract_price_snapshot_id is null and contract_offer_id is null
+          and source_type='manual_override' and contract_type='fixed' and requested_start_date=$4
+          and not exists (select 1 from contract_price_snapshots where company_id=$1 and contract_id=$3)`,
+        [c.id,customer,contract,start])).toEqual([{ rate: 100 + c.n * 20 }])
+    } else if (intake) expect(drafts).toHaveLength(1)
+    const price = intake && !deferred ? drafts[0].id : randomUUID()
     const point = intake?.point ?? (mode === 'unplanned' ? '735999888000000093' : mode === 'extra' ? '735999888000000109' : cancelled ? ['735999888000000055', '735999888000000062', '735999888000000079', '735999888000000086'][c.n - 1] : ['735999888000000017', '735999888000000024', '735999888000000031', '735999888000000048'][c.n - 1])
     const li = 'LI' + randomUUID().replaceAll('-', '').slice(0, 20)
     const sender = await resolveCanonicalTenantEdielIdentity({ companyId: c.id, environment: 'test' })
@@ -236,7 +247,7 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
       } else await seed(`update customer_contracts set snapshot_hash=$6,signature_snapshot=jsonb_build_object('contractId',id),signature_snapshot_sha256=encode(sha256(convert_to(jsonb_build_object('contractId',id)::text,'UTF8')),'hex'),contract_price_snapshot_id=$2,price_area_used='SE3',contract_type='fixed',fixed_price_ore_per_kwh=$3,invoice_email=$4,
         starts_at=$5::date,signed_at=$5::date-interval '31 days' where id=$1`, [contract, price, rate, point + '@example.invalid', start, sha256(JSON.stringify(snapshot))])
       await seed(`insert into price_plan_versions(id,company_id,price_plan_id,version_number,status,locked_at,content_sha256) values($1,$2,gen_random_uuid(),1,'active',now(),repeat('a',64))`, [version, c.id])
-      if (intake) {
+      if (intake && !deferred) {
         // A real unsigned draft already owns this price date. Attach the prepared price to it.
         await seed(`update contract_price_snapshots set price_plan_version_id=$5,snapshot_json=$6,snapshot_hash=$7,
           source='signature_prepare',pricing_model='fixed',snapshot_schema_version='gridex_contract_pricing_v7_signed_receipt',
