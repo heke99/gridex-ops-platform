@@ -194,3 +194,14 @@ it('behåller individuell prövning med och utan valt bolag i 21 bolag', async (
     await stack.db().exec(`update user_profiles set user_status='active' where id='${staff}'`)
   }
 }, 30000)
+
+if (process.env.GRIDEX_MOBILE_CHECK === '1') it('375 px och tangentbord', async () => {
+  const { mobileCheck } = await import('./helpers/mobileCheck')
+  stack.signIn(staff, company)
+  const { renderToReadableStream } = await import('react-dom/server')
+  const { createElement } = await import('react')
+  const { AppRouterContext } = await import('next/dist/shared/lib/app-router-context.shared-runtime')
+  const router = { push: vi.fn(), back: vi.fn(), forward: vi.fn(), refresh: vi.fn(), replace: vi.fn(), prefetch: vi.fn(), bfcacheId: 'card' }
+  const card = createElement(AppRouterContext.Provider, { value: router }, await pages.card())
+  await mobileCheck(await new Response(await renderToReadableStream(card)).text())
+}, 60_000)

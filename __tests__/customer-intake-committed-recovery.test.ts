@@ -185,3 +185,10 @@ describe('one durable tail owner for competing failed-intake retries',()=>{
   expect(io.graph).toHaveBeenCalledTimes(2);expect(io.tail).toHaveBeenCalledOnce();expect(io.fail).not.toHaveBeenCalled()
  })
 })
+
+if (process.env.GRIDEX_MOBILE_CHECK === '1') it('375 px och tangentbord', async () => {
+  const { mobileCheck } = await import('./helpers/mobileCheck')
+  io.ui = { ...initialIntakeActionState }
+  const { default: Form } = await import('@/components/admin/customers/CustomerIntakeForm')
+  await mobileCheck(renderToStaticMarkup(React.createElement(Form, { gridOwners: [], electricitySuppliers: [], priceAreas: [], contractOffers: [], nextStepAccess: { canReadCustomer: true, canReadContracts: true, canReadInfoRequests: false, canRequestData: false } })))
+}, 60_000)

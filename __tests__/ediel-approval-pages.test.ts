@@ -474,3 +474,8 @@ it.each([
     Object.assign(admin, previous)
   }
 })
+
+if (process.env.GRIDEX_MOBILE_CHECK === '1') it('375 px och tangentbord', async () => {
+  const { mobileCheck } = await import('./helpers/mobileCheck')
+  await mobileCheck(await renderHtml((await import('@/app/admin/platform/go-live/page')).default()))
+}, 60_000)

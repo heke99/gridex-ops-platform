@@ -158,3 +158,8 @@ describe('OPS-1711-13 company view shows the action outcome', () => {
     expect(await render({ error: 'Saknar behörighet för kanalen.' })).toContain('Saknar behörighet för kanalen.')
   })
 })
+
+if (process.env.GRIDEX_MOBILE_CHECK === '1') it('375 px och tangentbord', async () => {
+  const { mobileCheck } = await import('./helpers/mobileCheck')
+  await mobileCheck(await render())
+}, 60_000)
