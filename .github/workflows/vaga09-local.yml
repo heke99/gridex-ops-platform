@@ -59,6 +59,12 @@ jobs:
           set -euo pipefail
           mapfile -t files < <(awk -v part="$PART" '(NR-1)%4+1==part' quality/vaga-20270109/sprakprov.txt)
           for f in "${files[@]}"; do test -f "$f"; done
+          if printf '%s\n' "${files[@]}" | grep -Fxq '__tests__/r4456-admin-browser-proposal.test.ts'; then
+            export GRIDEX_LOCAL_CHROMIUM="$(command -v google-chrome)"
+            test -x "$GRIDEX_LOCAL_CHROMIUM"
+          fi
+          export GRIDEX_P22_MEASURE_PATH=quality/system-build-execution-2026-10-14/root/P22-after.json
+          mkdir -p "$(dirname "$GRIDEX_P22_MEASURE_PATH")"
           node_modules/.bin/vitest run --maxWorkers=1 --reporter=default --reporter=junit --outputFile.junit=language.xml "${files[@]}"
           python3 - "${files[@]}" <<'PY'
           import sys,xml.etree.ElementTree as ET
