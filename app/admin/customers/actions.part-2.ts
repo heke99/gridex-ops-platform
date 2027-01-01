@@ -718,6 +718,7 @@ export function mapUnknownErrorToIntakeState(
     status: "error",
     message:
       error instanceof Error && [PRODUCTION_OFFERS_CLOSED_MESSAGE,
+        "Direkt uppgiftsbegäran kräver behörighet. Välj ett annat nästa steg.",
         "Det valda avtalet finns inte för bolaget. Välj avtal igen.",
         "Anläggningens typ stämmer inte med det valda avtalet. Välj ett avtal för samma typ av el.",
       ].includes(error.message) ? error.message :

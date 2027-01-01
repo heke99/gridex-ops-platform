@@ -355,8 +355,7 @@ async function TenantCustomerContracts({
                     ) : null}
                     {item.relation_status !== "ok" ? (
                       <p className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-bold text-red-800">
-                        Kopplingen till avtalsmallen är trasig. Tilldelningen
-                        visas för reparation men kan inte publiceras.
+                        Avtalet kan inte publiceras. Be en administratör koppla det till rätt avtalsmall.
                       </p>
                     ) : null}
                     <p className="mt-3 text-xs text-slate-600">Internt: {formatStatusLabel(internal?.status ?? "paused")} · Hemsida: {formatStatusLabel(website?.status ?? "paused")}</p>

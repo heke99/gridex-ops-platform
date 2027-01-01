@@ -99,7 +99,7 @@ export async function createCustomerAction(
     const canRequestData = isPlatformAdminContext(guard)
       || hasPermissionRequirement(guard.permissions, { allOf: [MASTERDATA_PERMISSIONS.WRITE] });
     if (params.postCreateAction === "request_data" && !canRequestData) {
-      throw new IntakeValidationError("Du får inte begära uppgifter direkt. Välj ett annat nästa steg.", {});
+      throw new Error("Direkt uppgiftsbegäran kräver behörighet. Välj ett annat nästa steg.");
     }
 
     const idempotencyKey = buildAdminIntakeIdempotencyKey(params);
@@ -735,10 +735,10 @@ async function loadImportRowForAction(
     .maybeSingle();
 
   if (error) throw error;
-  if (!data) throw new Error("Importraden hittades inte.");
+  if (!data) throw new Error("Importraden hittades inte. Kontrollera valt bolag och öppna listan igen.");
 
   const row = data as CustomerImportRowRecord;
-  if (row.company_id !== companyId) throw new Error("Importraden hittades inte.");
+  if (row.company_id !== companyId) throw new Error("Importraden hittades inte. Kontrollera valt bolag och öppna listan igen.");
 
   return row as CustomerImportRowForAction;
 }
@@ -816,7 +816,7 @@ async function persistImportReviewReceipt(row: CustomerImportRowForAction, revie
 
 export async function createCustomerFromImportRowAction(formData: FormData) {
   const rowId = getString(formData, "importRowId");
-  if (!rowId) throw new Error("Import-rad saknas.");
+  if (!rowId) throw new Error("Välj en rad i listan innan du fortsätter.");
 
   const { actor, companyId } = await requireAdminCustomerIntakeContext();
   const actorUserId = actor.userId;
@@ -831,7 +831,7 @@ export async function createCustomerFromImportRowAction(formData: FormData) {
   }
 
   if (!hasImportReviewColumns(importRow)) {
-    throw new Error("Den äldre importkön kan inte spara ett granskat kundskapande. Kundposten har inte ändrats.");
+    throw new Error("Den här raden kan inte uppdateras. Be en ansvarig kontrollera inläsningen innan du fortsätter.");
   }
 
   const normalizedPayload =
@@ -883,7 +883,7 @@ export async function linkCustomerImportRowToExistingCustomerAction(
     getString(formData, "duplicateResolution") || "add_site_to_existing",
   );
 
-  if (!rowId) throw new Error("Import-rad saknas.");
+  if (!rowId) throw new Error("Välj en rad i listan innan du fortsätter.");
   if (!existingCustomerId)
     throw new Error("Välj befintlig kund innan raden kopplas.");
 
@@ -900,7 +900,7 @@ export async function linkCustomerImportRowToExistingCustomerAction(
   }
 
   if (!hasImportReviewColumns(importRow, true)) {
-    throw new Error("Den äldre importkön kan inte spara en granskad koppling. Kundposten har inte ändrats.");
+    throw new Error("Den här raden kan inte uppdateras. Be en ansvarig kontrollera inläsningen innan du fortsätter.");
   }
 
   const normalizedPayload =
@@ -968,7 +968,7 @@ export async function rejectCustomerImportRowAction(formData: FormData) {
   const rowId = getString(formData, "importRowId");
   const reason =
     getString(formData, "reason") || "Avvisad vid manuell granskning.";
-  if (!rowId) throw new Error("Import-rad saknas.");
+  if (!rowId) throw new Error("Välj en rad i listan innan du fortsätter.");
 
   const { actor, companyId } = await requireAdminCustomerIntakeContext();
   const actorUserId = actor.userId;
@@ -981,7 +981,7 @@ export async function rejectCustomerImportRowAction(formData: FormData) {
     throw new Error("Importraden är redan avvisad.");
   }
   if (!hasImportReviewColumns(importRow)) {
-    throw new Error("Den äldre importkön kan inte spara en granskad avvisning.");
+    throw new Error("Den här raden kan inte uppdateras. Be en ansvarig kontrollera inläsningen innan du fortsätter.");
   }
 
   try {

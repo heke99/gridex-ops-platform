@@ -217,7 +217,7 @@ export async function bulkCreateCustomersAction(formData: FormData) {
           status: "skipped",
           row,
           customerId: existingCustomerId,
-          warnings: [...warnings, "Raden är redan importerad (idempotent återuppspelning)."],
+          warnings: [...warnings, "Raden har redan lästs in. Kontrollera uppgifterna på kundkortet."],
           missingFields,
           uncertainFields,
           duplicateWarnings,
