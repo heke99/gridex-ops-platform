@@ -10,6 +10,7 @@ import {
   loadOnlineSignaturePoaTerms,
   ONLINE_POA_TERMS_VERSION,
 } from '@/lib/customer-contracts/onlineSigning'
+import { contractMeteringMethod } from '@/lib/customer-contracts/contractMeteringMethod'
 import { pricingFacts } from '@/lib/customer-contracts/frozenPriceDisplay'
 import { loadContractConfirmationState } from '@/lib/customer-contracts/confirmationDelivery'
 import { getNewBusinessWait } from '@/lib/customer-contracts/waitingNewBusiness'
@@ -115,6 +116,7 @@ export default async function ContractSigningPage({
 
   const signed = Boolean(receipt.signed_at)
   const commitment = pricingFacts(receipt.pricing_snapshot ?? {})
+  const meteringMethod = contractMeteringMethod(receipt.contract_type, receipt.pricing_snapshot)
   const confirmationState = signed
     ? await loadContractConfirmationState({
         companyId: receipt.company_id,
@@ -352,15 +354,22 @@ export default async function ContractSigningPage({
                   <span>{earlyStart.text}{receipt.switchStart && ' Det här valet är frivilligt. Ditt val av startdatum innebär inte i sig att du begär leverans under ångerfristen.'}</span>
                 </label>
               ) : null}
-              <label className="mb-5 block text-sm leading-6">
-                Mätmetod enligt ditt avtal
-                <select name="requested_metering_method" defaultValue="" className="mt-1 block w-full rounded border p-2">
-                  <option value="">Jag behöver hjälp att kontrollera detta</option>
-                  <option value="Z04">Avtalet kräver kvartsmätning</option>
-                  <option value="Z03">Nätägaren avgör mätmetoden</option>
-                </select>
-                Om uppgiften är oklar kan du ändå signera. Vi kontrollerar den innan bytet går vidare.
-              </label>
+              {meteringMethod ? (
+                <p className="mb-5 text-sm leading-6">
+                  <input type="hidden" name="requested_metering_method" value={meteringMethod.code} />
+                  <span className="font-semibold">Mätmetod enligt ditt avtal: {meteringMethod.label}.</span> {meteringMethod.text}
+                </p>
+              ) : (
+                <label className="mb-5 block text-sm leading-6">
+                  Mätmetod enligt ditt avtal
+                  <select name="requested_metering_method" defaultValue="" className="mt-1 block w-full rounded border p-2">
+                    <option value="">Jag behöver hjälp att kontrollera detta</option>
+                    <option value="Z04">Avtalet kräver kvartsmätning</option>
+                    <option value="Z03">Nätägaren avgör mätmetoden</option>
+                  </select>
+                  Om uppgiften är oklar kan du ändå signera. Vi kontrollerar den innan bytet går vidare.
+                </label>
+              )}
               {poaTerms?.siteAddress ? (
                 <p className="mb-4 text-sm leading-6">Anläggning: {poaTerms.siteAddress}. {poaTerms.facilityId ? `Anläggnings-ID: ${poaTerms.facilityId}.` : 'Anläggnings-ID hämtas från nätägaren med din fullmakt.'}</p>
               ) : null}

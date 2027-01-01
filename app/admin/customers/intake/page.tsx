@@ -13,6 +13,7 @@ import {
 } from "@/lib/masterdata/db";
 import { listIntakeGridOwners, listIntakePriceAreas } from "@/lib/grid-owners/intakeGridOwners";
 import { intakeAreaPrices } from '@/lib/customers/intakeAreaPrices'
+import { readFirstZ03Status } from "@/lib/ediel/production/firstZ03Consent";
 import { listContractOffers } from "@/lib/customer-contracts/db";
 import { resolveAdminTenantReadScope } from "@/lib/tenant/adminScope";
 import { getCompanyGoLiveSetupSummary } from "@/lib/ediel/platformGoLive";
@@ -67,6 +68,8 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
     canRequestData: canRegister && await canPresentAdminAction([MASTERDATA_PERMISSIONS.WRITE]),
     canUploadSignedContract: canRegister && canPresentAdminLink(access, { allOf: ["contracts.create"] }),
   };
+  // Databasen visar beslutet bara för ägaren och superadmin. Övriga får en allmän text.
+  const firstSwitchDone = await readFirstZ03Status(companyId).then(status => status.allowed, () => undefined);
   const notices: Record<string, string> = {
     blocked_missing_poa: "Begäran stoppades eftersom signerad fullmakt saknas.",
     blocked_scope: "Fullmaktens omfattning behöver kontrolleras innan uppgifter kan begäras.",
@@ -186,6 +189,7 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
           resetKey={query.new === "1" ? "new" : "current"}
           manual={<CustomerIntakeForm
             nextStepAccess={nextStepAccess}
+            firstSwitchDone={firstSwitchDone}
             gridOwners={gridOwners.map((owner) => ({ id: owner.id, name: owner.name }))}
             electricitySuppliers={electricitySuppliers.map((supplier) => ({ id: supplier.id, name: supplier.name, org_number: supplier.org_number, ediel_id: supplier.ediel_id, email: supplier.email }))}
             priceAreas={priceAreas.map((area) => ({ code: area.code, name: area.name }))}

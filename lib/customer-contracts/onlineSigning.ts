@@ -32,6 +32,7 @@ import { supabaseService } from "@/lib/supabase/service";
 import { INVOICE_FEE_REFUSAL_CODE, INVOICE_FEE_REFUSED_MESSAGE, isInvoiceFeeRefusal } from "@/lib/customer-contracts/invoiceFeeRule";
 import { isProductionOffersClosed, PRODUCTION_OFFERS_CLOSED, PRODUCTION_OFFERS_CLOSED_MESSAGE } from "@/lib/production/offerGate";
 import { withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
+import { signedMeteringMethod } from "./contractMeteringMethod";
 import { frozenPriceLines, frozenPriceSummary, pricingFacts } from "./frozenPriceDisplay";
 import { companyEmailContext } from "@/lib/website/customerApplicationCommunication";
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments';
@@ -949,7 +950,7 @@ export async function finalizeOnlineContractSignature(input: {
       p_poa_scopes: input.powerOfAttorneyAccepted === true ? ONLINE_POA_SCOPES : [],
       p_poa_terms_version: input.powerOfAttorneyTermsVersion ?? null,
   };
-  const method = input.requestedMeteringMethod;
+  const method = pending && !pending.signed_at ? signedMeteringMethod(pending, input.requestedMeteringMethod) : input.requestedMeteringMethod;
   // An internal offer always takes v4. The server contributes the exact reviewed
   // source only after the submitted display digest matched this receipt.
   const order = pending.switchStart ? {
