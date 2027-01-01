@@ -59,6 +59,7 @@ import {
   parseStringOrNull,
   parseTerminationReason,
 } from './helpers'
+import { parseNoticePeriod } from '@/lib/customer-contracts/noticePeriod'
 import {
   commercialModelFromSnapshot,
   mergeFrozenPriceComponentsWithCommercialSelection,
@@ -954,9 +955,10 @@ export async function createContractFromOfferAction(formData: FormData) {
     bindingMonths:
       resolvedSelection?.priceOption.binding_months ??
       offer.default_binding_months,
-    noticeMonths:
-      resolvedSelection?.priceOption.notice_months ??
-      offer.default_notice_months,
+    noticeMonths: resolvedSelection
+      ? (resolvedSelection.priceOption.notice_days ? null : resolvedSelection.priceOption.notice_months)
+      : offer.default_notice_months,
+    noticeDays: resolvedSelection ? resolvedSelection.priceOption.notice_days ?? null : offer.default_notice_days ?? null,
     optionalFeeLines:
       resolvedSelection?.components.map((component) => ({
         ...component,
@@ -1069,6 +1071,8 @@ export async function createContractAction(formData: FormData) {
   const consentError = staffDynamicPriceConsentError(formData, signingChoice,
     dynamicPriceContractType(parseContractType(formData.get('contract_type')), { interval_resolution: mixedInterval }))
   if (consentError) return consentError
+  const notice = parseNoticePeriod(formData.get('notice_months'), formData.get('notice_days'))
+  if (!notice.ok) return { status: 'invalid' as const, message: notice.message, field: notice.field }
   const status: CustomerContractRow['status'] = signingChoice.createStatus
   const siteId = parseStringOrNull(formData.get('site_id'))
   const meteringPointId = parseStringOrNull(formData.get('metering_point_id'))
@@ -1175,7 +1179,8 @@ export async function createContractAction(formData: FormData) {
     greenFeeMode,
     greenFeeValue,
     bindingMonths: parseIntOrNull(formData.get('binding_months')),
-    noticeMonths: parseIntOrNull(formData.get('notice_months')),
+    noticeMonths: notice.noticeMonths,
+    ...(notice.noticeDays === null ? {} : { noticeDays: notice.noticeDays }),
     optionalFeeLines: [],
     startsAt,
     endsAt,
@@ -1267,7 +1272,7 @@ function controlledContractUpdateError(error: unknown): unknown {
 }
 
 const SEALED_TEXT_FIELDS = ['site_id', 'metering_point_id', 'contract_name', 'contract_type', 'green_fee_mode', 'discount_unit', 'terms_version'] as const
-const SEALED_NUMBER_FIELDS = ['fixed_price_ore_per_kwh', 'spot_markup_ore_per_kwh', 'variable_fee_ore_per_kwh', 'monthly_fee_sek', 'invoice_fee_sek', 'green_fee_value', 'discount_value', 'start_fee_sek', 'admin_fee_sek', 'break_fee_sek', 'binding_months', 'notice_months', 'auto_renew_term_months'] as const
+const SEALED_NUMBER_FIELDS = ['fixed_price_ore_per_kwh', 'spot_markup_ore_per_kwh', 'variable_fee_ore_per_kwh', 'monthly_fee_sek', 'invoice_fee_sek', 'green_fee_value', 'discount_value', 'start_fee_sek', 'admin_fee_sek', 'break_fee_sek', 'binding_months', 'notice_months', 'notice_days', 'auto_renew_term_months'] as const
 const SEALED_DATE_FIELDS = ['starts_at', 'ends_at', 'signed_at'] as const
 
 /** True when a submitted value differs from a column the database seals once
@@ -1446,6 +1451,8 @@ export async function updateContractAction(formData: FormData) {
   await assertCustomerSiteTenant({ companyId, customerId, siteId })
   await assertMeteringPointTenant({ companyId, customerId, siteId, meteringPointId })
 
+  const notice = parseNoticePeriod(formData.get('notice_months'), formData.get('notice_days'))
+  if (!notice.ok) throw new Error(notice.message)
   const signedAt = parseStringOrNull(formData.get('signed_at'))
   const startsAt = parseStringOrNull(formData.get('starts_at'))
   const endsAt = parseStringOrNull(formData.get('ends_at'))
@@ -1550,7 +1557,8 @@ export async function updateContractAction(formData: FormData) {
       greenFeeMode,
       greenFeeValue,
       bindingMonths: parseIntOrNull(formData.get('binding_months')),
-      noticeMonths: parseIntOrNull(formData.get('notice_months')),
+      noticeMonths: notice.noticeMonths,
+      noticeDays: notice.noticeDays,
       startsAt,
       endsAt,
       signedAt,

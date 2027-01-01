@@ -5,11 +5,13 @@ import { ReceiptTermsPreview } from './ReceiptTermsPreview'
 import { useActionState, useState, type ChangeEvent } from 'react'
 import type { CompanyActionState } from './actions'
 
-export default function CompanyCreateForm({ owners, createAction }: {
+export default function CompanyCreateForm({ owners, createAction, provisionKey }: {
+  provisionKey: string
   owners: { id: string; name: string; org: string }[]
   createAction: (data: FormData) => Promise<CompanyActionState>
 }) {
   const [values, setValues] = useState<Record<string, string>>({})
+  const [industry, setIndustry] = useState('electricity_supplier')
   const [ownerId, setOwnerId] = useState('')
   const owner = owners.find(item => item.id === ownerId)
   const [result, submit, pending] = useActionState(
@@ -26,6 +28,15 @@ export default function CompanyCreateForm({ owners, createAction }: {
 
   return (
     <form action={submit} className="mt-5 space-y-4" aria-busy={pending}>
+      <input type="hidden" name="provision_key" value={provisionKey} />
+      <label className="grid gap-2 text-sm">
+        <span className="font-medium text-slate-700">Bolagets roll</span>
+        <select name="industry" required disabled={pending} value={industry} onChange={event => setIndustry(event.target.value)}
+          className="min-w-0 rounded-2xl border border-slate-300 px-4 py-3">
+          <option value="electricity_supplier">Elhandlare</option>
+          <option value="energy_service_company">Energitjänsteföretag</option>
+        </select>
+      </label>
       <div className="grid gap-2 text-sm">
         <label htmlFor="legal-company" className="font-medium text-slate-700">Juridiskt bolag</label>
         <select id="legal-company" name="legal_company_id" disabled={pending} value={ownerId} onChange={event => setOwnerId(event.target.value)}

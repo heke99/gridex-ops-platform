@@ -56,8 +56,8 @@ Typkontrollens fel ligger i `app/admin/manual-requests/page.tsx` och
 | PROD-85 | medel | RÄTTAD | En fullmakt som inte längre gäller stoppar inte kvittot eller informationen om ångerrätt. Den bifogas inte och släpper inget byte. Andra fel stoppar som förut. Prov: `signed-contract-receipt-continuation`. |
 | PROD-183 | medel | RÄTTAD | Bytesjobbet släpps först när både fullmakten och avtals-PDF:en är arkiverade. Prov: `s-signing-evidence-sql`. Ett avtal utan arkiverad PDF återhämtas även när kvittot har misslyckats, annars får personalen en uppgift. Prov: `signed-contract-receipt-continuation`. |
 | AVT-085 | medel | RÄTTAD | Dokumentkortet visar manuella brev och säger till när historiken är avkortad. Prov: `s-customer-agreement-behaviour`. |
-| AVT-087 | medel | VÄNTAR (API-version) | `contract_reference` på dokument ändrar det publika svaret. Förslag: lägg till fältet i `publicPortalDocument` i en ny version och beskriv det i dokumentationen i samma ändring. |
-| AVT-099 | medel | RÄTTAD | `valid_to` är nu den tidigaste slutdagen, samma dag som statusen räknas på. Prov: `s-customer-agreement-behaviour`. `revoked_at` är ett nytt fält och väntar på nästa API-version. |
+| AVT-087 | medel | FÖRBEREDD 2027-01-01.1 | Dokumentens `contract_reference` följer det publika avtalet för samma kund och bolag. Äldre svar bevaras. Prov i `ko5-public-agreement-contract`. |
+| AVT-099 | medel | RÄTTAD | `valid_to` är den tidigaste slutdagen. `revoked_at` är förberett för 2027-01-01.1. Prov i `s-customer-agreement-behaviour` och `ko5-public-agreement-contract`. |
 | AVT-024 | medel | RÄTTAD | Avtals-PDF:en använder samma typsnitt. Namn får inte längre frågetecken. Prov: `s-pdf-unicode-names`. |
 | AVT-061 | medel | RÄTTAD | Bolagets namn, organisationsnummer och anläggningen fryses i fullmakten vid signeringen, och PDF:en använder dem. Äldre fullmakter ändras inte. Prov: `s-signing-evidence-sql`, `s-customer-agreement-behaviour`. |
 | PROD-176 | medel | RÄTTAD | Beviset och avtalet räknas på samma underlag om bolaget. Prov: `s-signing-evidence-sql`, som visar skillnaden före migreringen. |
@@ -82,7 +82,7 @@ Typkontrollens fel ligger i `app/admin/manual-requests/page.tsx` och
 | AVT-083 | låg | RÄTTAD | Händelsen skrivs även i handelsflödet och fel loggas. Prov: `manual-supplier-information-request`. Loggraden har inget eget prov. |
 | AVT-084 | låg | RÄTTAD | Försöket visar vem som granskade och när. Ett fel i loggningen visas för personalen. Prov: `s-retry-and-review-sql`. |
 | PROD-13 | låg | RÄTTAD | Felet loggas på båda ställena. Inget eget prov för loggraden. |
-| AVT-088 | låg | VÄNTAR (API-version) | Avtal, anläggning och ändamål i fullmaktslistan ändrar det publika svaret. Förslag: lägg till dem i `poaArchiveRead.ts` i nästa API-version. |
+| AVT-088 | låg | FÖRBEREDD 2027-01-01.1 | Fullmaktsarkivets lista visar `contract_reference`, `facility_reference` och `signed_scopes`. Prov i `ko5-public-agreement-contract`. |
 | PROD-251 | låg | RÄTTAD | En rotation som inte kunde sparas syns i svaret och i driftloggen. Prov: `signature-poa-archive-recovery`. Provet väntar nu in nästa försök, eftersom omtag har en paus. |
 | PROD-175 | låg | RÄTTAD | Den signerade sidan har en länk till den arkiverade PDF:en. Den lämnas bara ut för ett signerat avtal med giltig länk. Prov: `s-sign-page-behaviour`. |
 | AVT-032 | låg | RÄTTAD | Samtycket återanvänds bara för samma risktext, begäran och pris. Prov: `s-customer-agreement-behaviour`, `s-signing-evidence-sql`. |
@@ -144,3 +144,31 @@ Prov: `admin-customer-lifecycle-explicit-scope`.
   bara den platsen, mätpunkten eller det avtalet. Saknat, ogiltigt eller främmande id gäller hela kunden.
   Prov: `s-withdrawal-verified-scope-sql`, `s-case-site-scope-and-retry`.
 - `20270120679708` bygger på spår A:s `20270120679299` och körs efter den.
+
+## S2: fullmakt från företag och föreningar (följdvågen)
+
+Ägarens beslut: varje bolag hanterar kontrollen själv.
+
+- Den som skriver under via länken anger namn och roll och intygar "Jag har rätt att skriva under för företaget".
+  Intyget fryses i samma signerade underlag som avtalet och står i fullmaktens PDF.
+- Bolaget väljer under lagkrav: "Godta undertecknarens intyg" (förval) eller "Vi kontrollerar behörigheten själva
+  först". I det andra fallet får personalen en uppgift och bytet väntar. Personalen kan godkänna eller neka.
+  Texten säger att bolaget ansvarar.
+- Ansökan från webbplats tar emot roll och intyg. En sådan fullmakt väntar fortfarande på personalens kontroll av
+  själva underskriften, som förut.
+- Privatpersoner är oförändrade. Saknat intyg stoppas både i appen och i databasen.
+- Arkivering av ett utkast till bolagets egna villkor kontrollerar nu i databasen vem som gör det (`20270120680561`).
+- Filimportens kolumn `mixad_del` tar emot månad, timme och kvart. Felet nämner kolumnen.
+
+Prov: `s-company-signer-sql`, `s-company-signer-panel`, `s-sign-page-behaviour`,
+`website-poa-signer-verification`, `s-legal-override-actor-sql`, `s-intake-mixed-signing-sql`.
+
+Kvar: fälten `signerRole` och `signerAuthorityConfirmed` ska in i nästa version av webbens API-dokument.
+Version 2026-12-29.1 är låst och har inte ändrats.
+
+Kontrollsummor till följdvågens manifest:
+
+- `20270120680560_company_power_of_attorney_signer.sql`: `cd72fcfb481796d7ecd79b30ba0885509955f900845f1e6b47ddbdf309440ecc`
+- `20270120680561_legal_override_actor_check.sql`: `f6343c83d8266bc5e889820fd156ac870e98c6ce2f7ad34fdb96ff5fb5f2128e`
+
+`20270120680561` stänger den gamla funktionen för arkivering. Kör migreringarna och driftsätt koden direkt efter.

@@ -1,7 +1,7 @@
 import { PGlite } from '@electric-sql/pglite'
 import { readFileSync } from 'node:fs'
 import { expect, it, vi } from 'vitest'
-import { processInitialAdminInvite } from '@/lib/tenant/provisioningWorker'
+import { processCompanyProvisioningJobs, processInitialAdminInvite } from '@/lib/tenant/provisioningWorker'
 
 const rpc = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc } }))
@@ -14,6 +14,17 @@ it('leaves competing and invalid claims alone', async () => {
   expect(rpc).toHaveBeenCalledWith('canonical_claim_initial_admin_invite', { p_company_id: 'company', p_key: 'key' })
   rpc.mockResolvedValueOnce({ data: [{ company_id: 'other' }] })
   await expect(processInitialAdminInvite('company', 'key')).rejects.toThrow('Invalid initial')
+})
+
+it.each([
+  ['ett databasfel', { message: 'canceling statement due to lock timeout', code: '55P03', details: 'Key (email)=(person@prov.example.invalid)' }, 'canceling statement due to lock timeout · 55P03'],
+  ['ett vanligt fel', new Error('ediel_snapshot_missing'), 'ediel_snapshot_missing'],
+  ['ett tomt svar', null, 'Kontrollen av bolagets inställningar kunde inte slutföras.'],
+])('sparar ett läsbart skäl utan uppgifter ur raden vid %s', async (_, thrown, saved) => {
+  rpc.mockReset().mockResolvedValueOnce({ data: [{ id: 'job', company_id: 'company', job_key: 'ediel_readiness_revalidate', idempotency_key: 'key', lease_token: 'lease' }] })
+    .mockResolvedValueOnce({ data: null })
+  expect(await processCompanyProvisioningJobs({ workerId: 'prov', evaluateReadiness: () => Promise.reject(thrown) })).toEqual({ claimed: 1, completed: 0, failed: 1 })
+  expect(rpc).toHaveBeenLastCalledWith('canonical_complete_company_provisioning_job', expect.objectContaining({ p_job_id: 'job', p_succeeded: false, p_error_message: saved }))
 })
 
 it('leases only the intended first admin attempt and refuses replay', async () => {

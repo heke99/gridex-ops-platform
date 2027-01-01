@@ -59,7 +59,10 @@ const POINTLESS: Record<string, string[]> = {
   'Avtalet väntar på att bolaget får ta emot nya kunder.': ['waiting_new_business'],
 }
 /** Ligger kvar tills någon har löst dem. */
+const ESTIMATE_TASKS = ['annual_consumption_missing', 'metering_estimate_limit_reached', 'metering_reminder_required']
 const KEPT: Record<string, string[]> = {
+  'Fullmaktens giltighet kan behöva klarläggas även efter ett kundavslut.': ['poa_signer_authority'],
+  'Uppskattad förbrukning kan behöva rättas även efter ett kundavslut.': ESTIMATE_TASKS,
   'Motparten eller systemet väntar på ett svar, eller ett meddelande har inte gått fram.': ['ediel_ack_overdue', 'ediel_answer_review', 'ediel_contrl_after_resend', 'ediel_duplicate_response_held', 'ediel_inbound_ack_conflict', 'ediel_invalid_ack',
     'ediel_negative_aperak', 'ediel_negative_contrl', 'ediel_outbox_reconciliation', 'ediel_outbox_unsent', 'ediel_prodat_311_unanswered', 'ediel_prodat_edition_expired', 'ediel_production_reference', 'ediel_response_risk',
     'ediel_service_permission_source_held', 'ediel_unmatched_ack', 'ediel_utilts_err', 'ediel_z04_overdue', 'ediel_z04l_anchor_missing', 'ediel_z14_reminder', 'first_mail_approval', 'inbound_ediel_mail_review'],
@@ -84,6 +87,7 @@ const PASSED_ON = ['app/admin/customers/[id]/actions.part-1.ts: params.taskType'
   // Ruttärendet får stoppets kod. Alla börjar med route_ och ligger kvar: rutten behövs också för avslut och svar.
   'lib/routes/routeDecisionEngine.ts: `route_${reason.code}`.slice(0, 80)']
 const COMPUTED: Record<string, string[]> = {
+  'gridex_billing_source.open_estimate_task_v1: p_type': [],
   'gridex_production_settings.production_task_v1: t.kind': ['production_self_billing_terms', 'production_own_invoice', 'production_payout_mandate', 'production_without_invoice', 'production_offset_review'],
   'public.ediel_record_supply_reception_v1: v_type': ['last_resort_notice', 'ediel_supply_reception'],
   // Momsgränsen skrivs som production_vat_limit_ och near eller over.
@@ -104,7 +108,12 @@ it('varje ärendetyp i koden och databasen är placerad: kvar, eller meningslös
     for (const type of types) expect(body, `${place} ${type}`).toMatch(new RegExp(`'${type.replace(/_(?:near|over)$/, '_')}(?:'|${type.slice(type.lastIndexOf('_') + 1)}')`))
   }
   expect(functions.filter(({ name, body }) => body.includes('gridex_upsert_customer_action_task') && !name.endsWith('.gridex_upsert_customer_action_task'))).toEqual([])
-  const found = [...new Set([...code.types.keys(), ...database.types.keys(), ...Object.values(COMPUTED).flat()])].sort()
+  const callers = await rows<{ body: string }>(`select prosrc as body from pg_proc
+    where prokind='f' and prosrc like '%gridex_billing_source.open_estimate_task_v1(%'`)
+  const estimateTypes = callers.flatMap(({ body }) =>
+    [...body.matchAll(/gridex_billing_source\.open_estimate_task_v1\([^,]+,[^,]+,[^,]+,\s*([^,]+),/g)].map(match => match[1]))
+  expect(estimateTypes.sort()).toEqual(ESTIMATE_TASKS.map(type => `'${type}'`))
+  const found = [...new Set([...code.types.keys(), ...database.types.keys(), ...Object.values(COMPUTED).flat(), ...ESTIMATE_TASKS])].sort()
   const pointless = Object.values(POINTLESS).flat(), kept = Object.values(KEPT).flat()
   // Faller provet här finns en ny typ. Lägg den i KEPT, eller i POINTLESS och i databasens lista om en avslutad kund gör ärendet meningslöst.
   expect(found).toEqual([...pointless, ...kept].sort())

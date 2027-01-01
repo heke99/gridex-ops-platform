@@ -27,7 +27,9 @@ beforeAll(async () => {
   for (const file of ['20261001070000_ediel_finance_copy_class_retention.sql','20261001015945_ediel_process_journal_class_retention.sql']) {
     await db.exec(readMigration(file).match(/^INSERT INTO gridex_ediel_retention\.\w+_class_catalog[\s\S]*?;$/m)![0])
   }
-  for (const migration of ['20261229000000_ediel_production_direction_and_consumption_link','20261229100000_ediel_production_company_settings','20261229400000_ediel_customer_vat_status','20270120390000_production_compensation','20270120390001_production_term_notice','20270120390002_production_term_selection','20270120390003_production_daily_mandate','20270120390004_production_vat_delivery_order','20270120390005_production_daily_registration','20270120390006_production_market_end']) await applyForwardMigration(db, migration)
+  for (const migration of ['20261229000000_ediel_production_direction_and_consumption_link','20261229100000_ediel_production_company_settings','20261229400000_ediel_customer_vat_status','20270120390000_production_compensation','20270120390001_production_term_notice','20270120390002_production_term_selection','20270120390003_production_daily_mandate','20270120390004_production_vat_delivery_order','20270120390005_production_daily_registration','20270120390006_production_market_end',
+    '20270120679288_signed_contract_source_check','20270120679291_production_receipt_terms_evidence','20270120679292_production_negative_spot_proof',
+    '20270120680502_production_market_day','20270120680503_negative_spot_market_day']) await applyForwardMigration(db, migration)
   // Company 1 is the registered supplier. The other companies require their actual mandates.
   await db.exec(`create or replace function gridex_production_settings.own_delivery_v1(c uuid,point uuid,d date,lo timestamptz,hi timestamptz)
     returns boolean language sql as $f$ select c='${id(1)}'::uuid $f$`)
@@ -413,4 +415,69 @@ it('PM.10 behåller den felaktigt ersatta månaden för rättelse efter bekräft
   const [basis]=await read()
   expect(basis).toMatchObject({cancelled:true,intervals:[]})
   expect(await save(basis)).toMatchObject({invoiceable:false,supersedesId:original.id,holds:[{code:'cancelled'}]})
+})
+
+/** En kWh per kvart. Leveransen ligger vid marknadens midnatt om inget annat anges. */
+async function marketSupply(from: string, until: string | null, n = 1) {
+  await db.exec(`set local session_replication_role=replica;
+    delete from public.normalized_metering_values where supply_period_id='${id(n+50)}';
+    update public.customer_supply_periods set status='${until ? 'ended' : 'active'}',start_date=('${from}'::timestamptz at time zone 'Europe/Stockholm')::date,
+      market_start_at='${from}',end_date=${until ? `'${until.slice(0,10)}',market_end_at='${until}',source_end_message_id=gen_random_uuid()` : 'null'} where id='${id(n+50)}';
+    insert into public.normalized_metering_values(company_id,customer_id,site_id,metering_point_id,supply_period_id,
+      period_start,period_end,quantity_kwh,source_type,source_message_id,source_metering_value_id,billing_status,
+      billing_gate_status,product_code,source_transaction_reference,direction)
+    select '${id(n)}','${id(n+20)}','${id(n+30)}','${id(n+40)}','${id(n+50)}',t,t+interval '15 minutes',1,
+      'ediel_utilts','${id(n+60)}',gen_random_uuid(),'billable','eligible','8716867000030',t::text,'production'
+    from generate_series('${from}'::timestamptz,'${until ?? '2027-08-02'}'::timestamptz-interval '15 minutes',interval '15 minutes') t;
+    set local session_replication_role=origin`)
+}
+const inMonth = (month: string, n = 1) => value<StatementBasis[]>(
+  'select public.ediel_production_compensation_inputs_v1($1,$2,$3,null,null,$4)', [id(n), month, id(n+10), id(n+50)])
+const keep = (basis: StatementBasis, n = 1) => value<{invoiceable: boolean; holds: unknown[]}>(
+  'select public.ediel_save_production_compensation_v1($1,$2,$3,$4,$5,$6)',
+  [id(n), basis.periodMonth, id(n+10), basis.supplyPeriodId, JSON.stringify(basis), JSON.stringify(calculateStatement(basis))])
+const quarters = (from: string, until: string) => (Date.parse(until)-Date.parse(from))/900_000
+
+it.each([
+  ['2027-07-01T00:00:00+01:00','2027-07-10T00:00:00+01:00','2027-07-09'],
+  ['2027-06-10T00:00:00+01:00','2027-07-01T00:00:00+01:00','2027-06-30'],
+  ['2027-07-05T00:00:00+01:00','2027-07-06T00:00:00+01:00','2027-07-05'],
+  ['2027-06-10T00:00:00+02:00','2027-07-10T00:00:00+02:00','2027-07-09'],
+])('PM.10 ersätter varje kvart en gång på sommaren, %s till %s',async (from,until,lastDay)=>{
+  await qualified()
+  await marketSupply(from,until)
+  let paid=0
+  const seen=new Set<string>()
+  for (const month of ['2027-05','2027-06','2027-07','2027-08']) for (const basis of await inMonth(month)) {
+    const result=calculateStatement(basis)
+    expect(result.amountSekExVat,JSON.stringify(result.holds)).toBe(basis.intervals.length/2)
+    expect(await keep(basis)).toMatchObject({holds:[{code:'vat_status_missing'}]})
+    for (const row of basis.intervals) { expect(seen.has(row.start)).toBe(false); seen.add(row.start) }
+    paid+=basis.intervals.length
+    if (until.startsWith(basis.lastDay.slice(0,8)) || month===lastDay.slice(0,7)) expect(basis.lastDay).toBe(lastDay)
+  }
+  expect(paid).toBe(quarters(from,until))
+})
+it('PM.10 en pågående leverans från 1 juli får hela startmånaden, och en saknad kvart håller den',async()=>{
+  await qualified()
+  await marketSupply('2027-07-01T00:00:00+01:00',null)
+  const [july]=await inMonth('2027-07')
+  expect(calculateStatement(july).amountSekExVat).toBe(quarters('2027-07-01T00:00:00+01:00','2027-08-01T00:00:00+02:00')/2)
+  expect(calculateStatement({...july,intervals:july.intervals.slice(1)}).holds).toMatchObject([{code:'values_incomplete'}])
+  expect(calculateStatement({...july,intervals:july.intervals.slice(0,-1)}).holds).toMatchObject([{code:'values_incomplete'}])
+})
+it.each([
+  ['2027-07-01T12:00:00+01:00','2027-07-10T00:00:00+01:00'],['2027-07-01T00:00:00+01:00','2027-07-10T00:30:00+02:00'],
+])('PM.10 håller fortfarande ett avbrutet dygn på sommaren, %s till %s',async (from,until)=>{
+  await qualified()
+  await marketSupply(from,until)
+  const [july]=await inMonth('2027-07')
+  expect(calculateStatement(july)).toMatchObject({amountSekExVat:null,invoiceable:false})
+})
+it('PM.10 det andra bolagets period påverkas inte av sommarens gräns',async()=>{
+  await marketSupply('2027-07-01T00:00:00+01:00','2027-07-10T00:00:00+01:00')
+  expect(await value('select count(*)::int from gridex_production_settings.compensation_scope_v1($1,$2,$3)',[id(2),'2027-07',id(51)])).toBe(0)
+  const [winter]=await read(2)
+  expect(winter).not.toHaveProperty('deliveryFrom')
+  expect(winter).not.toHaveProperty('deliveryUntil')
 })

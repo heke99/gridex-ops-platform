@@ -156,6 +156,7 @@ async function createAddressConflict(input: {
 }
 
 export async function applyCustomerSiteAddressCandidate(input: {
+  portalRequest?: { apiClientId: string; key: string }
   companyId: string
   customerId: string
   siteId: string
@@ -222,7 +223,21 @@ export async function applyCustomerSiteAddressCandidate(input: {
   const currentSource = clean(current.address_source) as CustomerSiteAddressSource | null
   const currentRank = sourceRank(currentSource ?? 'import')
   const incomingRank = sourceRank(input.address.source)
-  if (currentHash === address.hash) {
+  const portalStamp = input.portalRequest && input.address.source === 'customer_portal'
+    ? createHash('sha256').update(JSON.stringify([input.portalRequest.apiClientId, input.portalRequest.key])).digest('hex')
+    : null
+  if (portalStamp) {
+    // Ett förlorat portalkvitto får inte skapa ett nytt ärende efter en senare verifiering.
+    const receipt = await supabaseService.from('customer_site_address_history').select('address_hash')
+      .eq('company_id', input.companyId).eq('customer_id', input.customerId).eq('customer_site_id', input.siteId)
+      .eq('source', 'customer_portal').eq('snapshot->>portal_request_hash', portalStamp).maybeSingle()
+    if (receipt.error) throw receipt.error
+    if (receipt.data) {
+      if (receipt.data.address_hash !== address.hash) throw new Error('portal_address_key_mismatch')
+      return { status: 'unchanged', siteId: input.siteId, addressHash: address.hash, normalized: address.normalized }
+    }
+  }
+  if (currentHash === address.hash && !portalStamp) {
     // Same physical address (F20/F21). The hash is the physical identity and
     // deliberately excludes care_of: a changed recipient line must not
     // invalidate grid context, routing or verification. It is still persisted
@@ -281,7 +296,7 @@ export async function applyCustomerSiteAddressCandidate(input: {
     })
     return { status: 'conflict', siteId: input.siteId, addressHash: address.hash, normalized: address.normalized, reason: 'verified_address_conflict' }
   }
-  if (currentHash && isVerified && incomingRank < currentRank) {
+  if (currentHash && currentHash !== address.hash && isVerified && incomingRank < currentRank) {
     return recordConflict()
   }
 
@@ -292,6 +307,9 @@ export async function applyCustomerSiteAddressCandidate(input: {
     claimed_price_area_code: clean(input.address.claimedPriceAreaCode),
     address_candidate_metadata: input.address.metadata ?? {},
   }
+  const command: JsonRecord = { ...metadata }
+  delete command.portal_request_hash
+  if (portalStamp) command.portal_request_hash = portalStamp
   const atomicCommit = await supabaseService.rpc('gridex_commit_customer_site_address', {
     p_company_id: input.companyId,
     p_customer_id: input.customerId,
@@ -306,7 +324,7 @@ export async function applyCustomerSiteAddressCandidate(input: {
     p_address_hash: address.hash,
     p_source: input.address.source,
     p_source_reference: sourceReference,
-    p_metadata: metadata,
+    p_metadata: command,
     p_actor_user_id: input.address.actorUserId ?? null,
   })
   if (atomicCommit.error) {
@@ -322,6 +340,10 @@ export async function applyCustomerSiteAddressCandidate(input: {
     throw atomicCommit.error
   }
 
+  if (currentHash === address.hash) {
+    return { status: 'unchanged', siteId: input.siteId, addressHash: address.hash, normalized: address.normalized,
+      ...(address.careOf && address.careOf !== clean(current.care_of) ? { reason: 'care_of_updated' } : {}) }
+  }
   await emitCustomerOperationEvent({
     companyId: input.companyId,
     customerId: input.customerId,

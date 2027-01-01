@@ -7,6 +7,7 @@
 // one used by billing-ready-underlay-stores-contract-snapshot-json.test.ts; the
 // qualified-supply authority is ported as absent, so an accepted price basis stops
 // at billing_underlay_qualified_supply_source_required and nothing is written.
+import { installUnderlayEstimatePorts } from './helpers/underlayEstimatePorts'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -222,6 +223,7 @@ beforeAll(async () => {
     create function gridex_received_sources.billing_supply_basis_v1(uuid, uuid, timestamptz, timestamptz) returns jsonb language sql as $$select null::jsonb$$;
   `)
   for (const ddl of priceTimelineFunctions) await db.exec(ddl)
+  await installUnderlayEstimatePorts(db, schema)
   await db.exec(storeFunction)
   await db.query('insert into public.customer_supply_periods values($1,$2,$3,$4,$5,$6,$7,null)', [SP, C, CU, MP, CT, 'active', '2026-09-01'])
   await db.query('insert into public.customer_contracts(id,company_id,customer_id,metering_point_id,status,starts_at) values($1,$2,$3,$4,$5,$6)', [CT, C, CU, MP, 'active', '2026-09-01'])

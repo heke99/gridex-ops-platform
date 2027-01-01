@@ -1,3 +1,4 @@
+import { Suspense } from 'react'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import { canPresentCompanyOperationalAction } from '@/lib/admin/actionPresentation'
@@ -174,11 +175,41 @@ async function listByCustomer(table: string, companyId: string, customerId: stri
 }
 
 async function loadOperationalChain(item: WebsiteApplicationAdminRow) {
+  const [customer, site, meter, contract, gridOwnerRequest, customerInfoRequest, matchReviewCase, operationTask] = await Promise.all([
+    maybeById('customers', item.company_id, item.customer_id, 'id,customer_number,status,full_name,company_name,email,phone,customer_type,source,intake_status,intake_missing_fields,intake_warnings,created_at,updated_at'),
+    maybeById('customer_sites', item.company_id, item.customer_site_id, 'id,status,site_name,facility_id,street,postal_code,city,grid_owner_id,grid_area_code,price_area_code,move_in_date,created_at,updated_at'),
+    maybeById('metering_points', item.company_id, item.metering_point_id, 'id,status,metering_point_id,meter_point_id,site_id,customer_site_id,site_facility_id,grid_area_code,price_area_code,verification_status,onboarding_status,created_at,updated_at'),
+    maybeById('customer_contracts', item.company_id, item.contract_id, 'id,status,contract_name,contract_type,source_type,agreement_channel,starts_at,requested_start_date,confirmed_start_date,actual_start_date,created_at,updated_at'),
+    maybeById('grid_owner_information_requests', item.company_id, item.grid_owner_information_request_id, 'id,status,dispatch_status,request_type,channel,grid_owner_id,grid_area_code,price_area,facility_id,metering_point_id,created_at,updated_at'),
+    maybeById('customer_info_requests', item.company_id, item.customer_info_request_id, 'id,customer_id,status,request_type,target_party_type,blocker_reason,created_at,updated_at'),
+    maybeById('customer_match_review_cases', item.company_id, item.customer_match_review_case_id, 'id,status,resolution_note,created_at,updated_at'),
+    maybeById('customer_operation_tasks', item.company_id, item.customer_operation_task_id, 'id,customer_id,status,priority,task_type,title,description,created_at,updated_at'),
+  ])
+  return { customer, site, meter, contract, gridOwnerRequest, customerInfoRequest, matchReviewCase, operationTask }
+}
+
+// Historiken ligger i egna delar så att handläggningen kan börja även om en lista dröjer.
+async function CustomerHistory({ item }: { item: WebsiteApplicationAdminRow }) {
+  const history = await Promise.all([
+    listByCustomer('customer_info_requests', item.company_id, item.customer_id, 'id,status,request_type,target_party_type,automation_origin,automation_key,created_at,updated_at', 8),
+    listByCustomer('powers_of_attorney', item.company_id, item.customer_id, 'id,status,scope,source,created_at,signed_at,expires_at', 8),
+    listByCustomer('customer_operation_tasks', item.company_id, item.customer_id, 'id,status,priority,task_type,title,description,created_at,updated_at', 8),
+  ]).catch(() => null)
+  if (!history) return <p role="status">Kundens historik kunde inte hämtas. Läs in sidan igen.</p>
+  const [customerInfoRequests, powerOfAttorneys, operationTasks] = history
+  return <>
+    <RelatedRows title="Uppgiftsbegäranden" rows={customerInfoRequests} />
+    <RelatedRows title="Fullmakter" rows={powerOfAttorneys} />
+    <RelatedRows title="Driftuppgifter" rows={operationTasks} />
+  </>
+}
+
+async function loadWorkflowHistory(item: WebsiteApplicationAdminRow) {
   const workflowResult = item.source_table === 'external_contract_intakes'
     ? { data: null, error: null }
     : await supabaseService
       .from('customer_application_workflows')
-      .select('id,operation_id,state,next_action,workflow_version,last_job_id,last_transition_at,snapshot,created_at,updated_at')
+      .select('id,operation_id,state,next_action,workflow_version,last_job_id,last_transition_at,created_at,updated_at')
       .eq('company_id', item.company_id)
       .eq('customer_application_id', item.id)
       .order('created_at', { ascending: false })
@@ -188,18 +219,7 @@ async function loadOperationalChain(item: WebsiteApplicationAdminRow) {
   const workflow = (workflowResult.data as unknown as JsonRecord | null) ?? null
   const workflowId = typeof workflow?.id === 'string' ? workflow.id : null
 
-  const [customer, site, meter, contract, gridOwnerRequest, customerInfoRequest, matchReviewCase, operationTask, customerInfoRequests, powerOfAttorneys, operationTasks, workflowEventsResult, workflowJobsResult] = await Promise.all([
-    maybeById('customers', item.company_id, item.customer_id, 'id,customer_number,status,full_name,company_name,email,phone,customer_type,source,intake_status,intake_missing_fields,intake_warnings,created_at,updated_at'),
-    maybeById('customer_sites', item.company_id, item.customer_site_id, 'id,status,site_name,facility_id,street,postal_code,city,grid_owner_id,grid_area_code,price_area_code,move_in_date,created_at,updated_at'),
-    maybeById('metering_points', item.company_id, item.metering_point_id, 'id,status,metering_point_id,meter_point_id,site_id,customer_site_id,site_facility_id,grid_area_code,price_area_code,verification_status,onboarding_status,created_at,updated_at'),
-    maybeById('customer_contracts', item.company_id, item.contract_id, 'id,status,contract_name,contract_type,source_type,agreement_channel,starts_at,requested_start_date,confirmed_start_date,actual_start_date,created_at,updated_at'),
-    maybeById('grid_owner_information_requests', item.company_id, item.grid_owner_information_request_id, 'id,status,dispatch_status,request_type,channel,grid_owner_id,grid_area_code,price_area,facility_id,metering_point_id,created_at,updated_at'),
-    maybeById('customer_info_requests', item.company_id, item.customer_info_request_id, 'id,customer_id,status,request_type,target_party_type,blocker_reason,created_at,updated_at'),
-    maybeById('customer_match_review_cases', item.company_id, item.customer_match_review_case_id, 'id,status,resolution_note,created_at,updated_at'),
-    maybeById('customer_operation_tasks', item.company_id, item.customer_operation_task_id, 'id,customer_id,status,priority,task_type,title,description,created_at,updated_at'),
-    listByCustomer('customer_info_requests', item.company_id, item.customer_id, 'id,status,request_type,target_party_type,automation_origin,automation_key,created_at,updated_at', 8),
-    listByCustomer('powers_of_attorney', item.company_id, item.customer_id, 'id,status,scope,source,created_at,signed_at,expires_at', 8),
-    listByCustomer('customer_operation_tasks', item.company_id, item.customer_id, 'id,status,priority,task_type,title,description,created_at,updated_at', 8),
+  const [workflowEventsResult, workflowJobsResult] = await Promise.all([
     workflowId
       ? supabaseService
         .from('customer_application_workflow_events')
@@ -225,7 +245,19 @@ async function loadOperationalChain(item: WebsiteApplicationAdminRow) {
   const workflowEvents = workflowEventsResult.error ? [] : (((workflowEventsResult.data ?? []) as unknown) as JsonRecord[])
   const workflowJobs = workflowJobsResult.error ? [] : (((workflowJobsResult.data ?? []) as unknown) as JsonRecord[])
 
-  return { customer, site, meter, contract, gridOwnerRequest, customerInfoRequest, matchReviewCase, operationTask, customerInfoRequests, powerOfAttorneys, operationTasks, workflow, workflowEvents, workflowJobs }
+  return { workflow, workflowEvents, workflowJobs }
+}
+
+async function WorkflowHistory({ item }: { item: WebsiteApplicationAdminRow }) {
+  const history = await loadWorkflowHistory(item).catch(() => null)
+  if (!history) return <p role="status">Teknisk historik kunde inte hämtas. Läs in sidan igen.</p>
+  return <>
+    <ChainCard title="Automationsworkflow" row={history.workflow} fields={[
+      ['Status', 'state'], ['Nästa åtgärd', 'next_action'], ['Version', 'workflow_version'], ['Senaste övergång', 'last_transition_at'], ['Continuation-jobb', 'last_job_id'], ['Operation', 'operation_id'],
+    ]} />
+    <RelatedRows title="Workflowhändelser" rows={history.workflowEvents} showTechnicalDetails />
+    <RelatedRows title="Workflowjobb" rows={history.workflowJobs} showTechnicalDetails />
+  </>
 }
 
 function chainFieldLabel(key: string, value: unknown): string {
@@ -570,25 +602,22 @@ export default async function WebsiteApplicationDetailPage({ params, searchParam
         {item.customer_operation_task_id ? <ChainCard title="Kopplat driftärende" row={chain.operationTask} fields={[
           ['Status', 'status'], ['Ärende', 'title'], ['Nästa steg', 'description'],
         ]} /> : null}
-        <RelatedRows title="Uppgiftsbegäranden" rows={chain.customerInfoRequests} />
-        <RelatedRows title="Fullmakter" rows={chain.powerOfAttorneys} />
-        <RelatedRows title="Driftuppgifter" rows={chain.operationTasks} />
+        <Suspense fallback={<p role="status">Hämtar kundens historik…</p>}>
+          <CustomerHistory item={item} />
+        </Suspense>
       </section>
 
       {isPlatformAdmin ? (
         <details className="rounded-2xl border border-slate-200 bg-white p-4">
           <summary className="cursor-pointer text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Tekniska detaljer · superadmin</summary>
           <div className="mt-3 grid gap-3 lg:grid-cols-2">
-        {isPlatformAdmin ? <JsonPanel title="Källstatus och idempotency" value={sourceFacts} /> : null}
-        {isPlatformAdmin ? <ChainCard title="Automationsworkflow" row={chain.workflow} fields={[
-          ['Status', 'state'], ['Nästa åtgärd', 'next_action'], ['Version', 'workflow_version'], ['Senaste övergång', 'last_transition_at'], ['Continuation-jobb', 'last_job_id'], ['Operation', 'operation_id'],
-        ]} /> : null}
-        {isPlatformAdmin ? <RelatedRows title="Workflowhändelser" rows={chain.workflowEvents} showTechnicalDetails /> : null}
-        {isPlatformAdmin ? <RelatedRows title="Workflowjobb" rows={chain.workflowJobs} showTechnicalDetails /> : null}
-
-          <JsonPanel title="Uppgifter" value={item.raw_payload ?? item.payload} />
-          <JsonPanel title="Svar" value={item.response_payload} />
-          {mirror ? <JsonPanel title="External intake-spegel" value={mirror} /> : null}
+            <JsonPanel title="Källstatus och idempotency" value={sourceFacts} />
+            <Suspense fallback={<p role="status">Automationsworkflow hämtas…</p>}>
+              <WorkflowHistory item={item} />
+            </Suspense>
+            <JsonPanel title="Uppgifter" value={item.raw_payload ?? item.payload} />
+            <JsonPanel title="Svar" value={item.response_payload} />
+            {mirror ? <JsonPanel title="External intake-spegel" value={mirror} /> : null}
           </div>
         </details>
       ) : null}

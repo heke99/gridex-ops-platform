@@ -30,7 +30,7 @@ const profile: RouteProfileRow = {
 }
 
 async function readiness(boxes: MailboxRow[], route: Partial<RouteProfileRow> = {}, companyAddress: string | null = address, count = boxes.length,
-  extra: { actor?: Record<string, unknown>; actors?: Record<string, unknown>[]; utilts?: RouteProfileRow } = {}) {
+  extra: { brps?: Record<string, unknown>[]; actor?: Record<string, unknown>; actors?: Record<string, unknown>[]; utilts?: RouteProfileRow } = {}) {
   db.recipient.mockClear()
   db.from.mockClear()
   db.mailboxFilter.mockClear()
@@ -38,6 +38,7 @@ async function readiness(boxes: MailboxRow[], route: Partial<RouteProfileRow> = 
     // Return even unrelated rows so the local scope check must defend itself too.
     const rows = table === 'ediel_mailboxes' ? boxes : table === 'ediel_route_profiles'
       ? [{ ...profile, ...route }, ...(extra.utilts ? [extra.utilts] : [])]
+      : table === 'ediel_brp_settings' ? extra.brps ?? []
       : table === 'ediel_actor_settings' ? extra.actors ?? (extra.actor ? [extra.actor] : []) : []
     return {
       data: rows, error: null, count: table === 'ediel_mailboxes' ? count : rows.length,
@@ -245,4 +246,37 @@ describe('registered sender on the primary production route', () => {
     expect(result.blockingIssues).toContainEqual(expect.objectContaining({ code: 'sender_subaddress_mismatch', label: expect.stringContaining('UTILTS') }))
     expect(result.passedChecks.filter(x => x.code === 'subaddress_known')).toHaveLength(1)
   })
+})
+
+it('PROD-47: läsvyn skapar inget underlag för ett nytt bolag', async () => {
+  await readiness([box])
+  db.rpc.mockClear()
+  const read = db.from.getMockImplementation()!
+  db.from.mockImplementation((table: string) => table === 'ediel_configuration_snapshots'
+    ? { ...read(table), maybeSingle: () => ({ data: null, error: null }) }
+    : read(table))
+  await expect(getCompanyProductionReadiness(owner, { readOnly: true })).rejects.toThrow('canonical_configuration_snapshot_missing')
+  expect(db.rpc).not.toHaveBeenCalledWith('canonical_capture_ediel_configuration_snapshot', expect.anything())
+})
+
+it('PROD-136: svensk kalenderdag gäller för både aktör och balansansvarig, även på slutdagen', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(new Date('2027-03-31T22:00:00Z'))
+    const actor = { company_id: owner, environment: 'production', is_active: true,
+      operations_contact_email: address, id: 'a', actor_role: 'supplier' }
+    const brp = { ...actor, brp_ediel_id: '45555', is_default: true }
+    for (const validity of [{ valid_to: '2027-03-31' }, { valid_from: '2027-04-02' }]) {
+      const result = await readiness([box], {}, address, 1, { actor: { ...actor, ...validity }, brps: [{ ...brp, ...validity }] })
+      expect(result.summary.operationsContactEmail).toBeNull()
+      expect(result.summary.brpEdielId).toBeNull()
+    }
+    const today = { valid_from: '2027-04-01', valid_to: '2027-04-01' }
+    const result = await readiness([box], {}, address, 1, {
+      actor: { ...actor, ...today },
+      brps: [{ ...brp, valid_to: '2027-03-31', brp_ediel_id: '99999' }, { ...brp, ...today, is_default: false }],
+    })
+    expect(result.summary.operationsContactEmail).toBe(address)
+    expect(result.summary.brpEdielId).toBe('45555')
+  } finally { vi.useRealTimers() }
 })

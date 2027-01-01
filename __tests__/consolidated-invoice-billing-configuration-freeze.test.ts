@@ -83,6 +83,9 @@ function fixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     fixture.calls.push({ name, args })
     expect(args.p_company_id).toBe(companyId)
     switch (name) {
+      case 'gridex_read_estimate_corrections_for_underlay_v1':
+        expect(args.p_underlay_id).toMatch(/^underlay-[AB]$/)
+        return Promise.resolve(json([]))
       case 'gridex_read_billing_underlay_source_basis_v1':
         return Promise.resolve(json((args.p_underlay_ids as string[]).map(id => ({
           id, qualified: true, correctionRequired: false, sourceBasisHash: 'f'.repeat(64),
@@ -277,9 +280,12 @@ describe('grouped preparation freezes payment terms and invoice profile first', 
     const prepared = await prepare()
     expect(prepared, JSON.stringify(prepared)).toMatchObject({ created: 1, failed: 0, errors: [] })
     expect(fixture.freeze).toEqual([{ companyId, billingMonth }])
-    expect(fixture.calls.map(call => call.name).slice(0, 4)).toEqual(['gridex_read_billing_underlay_source_basis_v1', 'gridex_persist_pricing_run',
-      'gridex_lock_invoice_group_pricing_v1', 'gridex_prepare_consolidated_invoice_v1'])
-    expect(fixture.calls[2].args.p_pricing_run_ids).toEqual(['run-underlay-B'])
+    expect(fixture.calls.map(call => call.name).slice(0, 5)).toEqual([
+      'gridex_read_estimate_corrections_for_underlay_v1', 'gridex_read_billing_underlay_source_basis_v1',
+      'gridex_persist_pricing_run', 'gridex_lock_invoice_group_pricing_v1', 'gridex_prepare_consolidated_invoice_v1',
+    ])
+    expect(fixture.calls[0].args.p_underlay_id).toBe('underlay-B')
+    expect(fixture.calls[3].args.p_pricing_run_ids).toEqual(['run-underlay-B'])
   })
 
   it('calculates and locks no price when a member cannot be frozen', async () => {

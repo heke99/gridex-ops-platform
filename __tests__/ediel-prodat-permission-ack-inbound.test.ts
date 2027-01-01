@@ -6,7 +6,7 @@ import {beforeEach,it,expect,vi} from 'vitest'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 const state=vi.hoisted(()=>({message:{} as EdielMessageRow, effects:[] as string[], drafts:[] as Record<string,unknown>[], events:[] as Record<string,unknown>[], retain:false,inject:false,registryFailure:false,sourceReceiptFailure:false}))
 // Bolagets egna fakta (SIM-12) hör inte till det här provet. De prövas i ediel-prodat-sender-runtime.test.ts och ediel-prodat-received-own-facts.test.ts.
-vi.mock('@/lib/ediel/prodat/receivedOwnFacts',()=>({receivedOwnFactIssues:async()=>[]}))
+vi.mock('@/lib/ediel/prodat/receivedOwnFacts',()=>({ repliedOutsideEdiel: async () => false, receivedOwnFactIssues:async()=>[]}))
 // The task for lines without an answer has its own tests against the whole database (r4456-prodat-blandat).
 // Exemplens ombud i UNB är registrerat för den juridiska avsändaren. Kravet prövas i ediel-prodat-sender-transport.test.ts.
 vi.mock('@/lib/ediel/prodat/receivedSenderTransport',async original=>({...await original<typeof import('@/lib/ediel/prodat/receivedSenderTransport')>(),receivedSenderTransportIssues:async()=>[],reviewMissingSenderTransport:async()=>undefined}))

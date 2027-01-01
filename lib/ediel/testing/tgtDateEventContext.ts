@@ -90,6 +90,6 @@ export async function loadTgtDateEventValidationContext(message: EdielMessageRow
     if (!step || step.actor !== 'gridex' || step.direction !== 'outbound' || step.family !== 'PRODAT' || step.code !== message.message_code)
         return invalid();
     const runtime = await requireEdielSystemTestRuntimeContext({ companyId: message.company_id, testSuite: dateEventRuntimeSuite(typedRun), actorRole: typedRun.role_code, messageFamily: 'PRODAT' });
-    const testData = await getEdielTgtDynamicTestDataForCase(typedRun.test_suite, typedRun.role_code, typedRun.test_case_code) ?? getEdielTgtTestDataForCase(typedRun.test_suite, typedRun.role_code, typedRun.test_case_code);
+    const testData = await getEdielTgtDynamicTestDataForCase(typedRun.test_suite, typedRun.role_code, typedRun.test_case_code, typedRun) ?? getEdielTgtTestDataForCase(typedRun.test_suite, typedRun.role_code, typedRun.test_case_code);
     return (await resolveTgtDateEventBuildContext({ run: typedRun, stepNo: link.step_no, code: step.code, runtime, testData })).context;
 }

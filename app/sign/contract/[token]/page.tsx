@@ -1,3 +1,4 @@
+import { noticePeriodText } from '@/lib/customer-contracts/noticePeriod'
 import { getEarlyStartOffer, hasWithdrawalInformation } from '@/lib/customer-legal/earlyStartRequest'
 import { showsCustomersOwnData } from '@/lib/customers/protectedCustomerMask'
 import { dynamicPriceContractType, isDynamicPriceContract } from '@/lib/customer-legal/obligations'
@@ -17,6 +18,7 @@ import { loadVerifiedCompanySupportMailto } from './companyContact'
 import { signContractAction } from './actions'
 import { WebsitePaymentOrder } from '@/components/website/WebsitePaymentOrder'
 import SignSubmitButton from './SignSubmitButton'
+import CompanySignerFields from './CompanySignerFields'
 import { portalContractTypeLabel } from '@/lib/customer-portal/labels'
 import { canonicalLegalModuleLabel, isCanonicalLegalModule } from '@/lib/legal/canonicalModules'
 
@@ -133,7 +135,7 @@ export default async function ContractSigningPage({
     }).catch(() => null)
   const legalVersions = receipt.legal_versions
   const poaTerms = signed || approved ? null : await loadOnlineSignaturePoaTerms(receipt).catch(() => null)
-  const cannotSign = receipt.can_be_signed === false || Boolean(poaTerms?.required && poaTerms.organization)
+  const cannotSign = receipt.can_be_signed === false
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-950 sm:py-12">
@@ -201,10 +203,10 @@ export default async function ContractSigningPage({
             {frozenPriceSummary(receipt.pricing_snapshot)}
           </p>
           <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
-            {([['Bindningstid', commitment.bindingMonths, 'Ingen bindningstid'], ['Uppsägningstid', commitment.noticeMonths, 'Ingen uppsägningstid']] as const).map(([label, months, none]) => (
+            {([['Bindningstid', commitment.bindingMonths, null, 'Ingen bindningstid'], ['Uppsägningstid', commitment.noticeMonths, commitment.noticeDays, 'Ingen uppsägningstid']] as const).map(([label, months, days, none]) => (
               <div key={label}>
                 <dt className="text-slate-500">{label}</dt>
-                <dd className="mt-1 font-medium">{months === null ? 'Uppgift saknas. Fråga din elhandlare innan du signerar.' : months === 0 ? none : months === 1 ? '1 månad' : `${months} månader`}</dd>
+                <dd className="mt-1 font-medium">{!days && months === 0 ? none : noticePeriodText({ notice_months: months, notice_days: days }) ?? 'Uppgift saknas. Fråga din elhandlare innan du signerar.'}</dd>
               </div>
             ))}
           </dl>
@@ -285,9 +287,7 @@ export default async function ContractSigningPage({
           <section role="status" className="rounded-3xl border border-amber-300 bg-amber-50 p-6">
             <h2 className="text-lg font-semibold text-amber-950">Avtalet kan inte signeras här</h2>
             <p className="mt-2 text-sm leading-6 text-amber-950">
-              {receipt.can_be_signed === false
-                ? `${receipt.company_name} kan inte ta emot signeringen av det här avtalet just nu. Kontakta ${receipt.company_name} om du behöver ett nytt avtal.`
-                : `Avtalet kräver en fullmakt från en behörig firmatecknare, och den kan inte lämnas på den här sidan. Kontakta ${receipt.company_name}, så får du avtalet och fullmakten att skriva under.`}
+              {`${receipt.company_name} kan inte ta emot signeringen av det här avtalet just nu. Kontakta ${receipt.company_name} om du behöver ett nytt avtal.`}
             </p>
           </section>
         ) : (
@@ -364,7 +364,10 @@ export default async function ContractSigningPage({
               {poaTerms?.siteAddress ? (
                 <p className="mb-4 text-sm leading-6">Anläggning: {poaTerms.siteAddress}. {poaTerms.facilityId ? `Anläggnings-ID: ${poaTerms.facilityId}.` : 'Anläggnings-ID hämtas från nätägaren med din fullmakt.'}</p>
               ) : null}
-              {poaTerms?.available && !poaTerms.organization ? (
+              {poaTerms?.available && poaTerms.organization ? (
+                <CompanySignerFields required={poaTerms.required} />
+              ) : null}
+              {poaTerms?.available ? (
                 <label className="mb-5 flex items-start gap-3 text-sm leading-6">
                   <input type="checkbox" name="power_of_attorney_accepted" value="yes" required={poaTerms.required}
                     className="mt-1 size-4 shrink-0" />

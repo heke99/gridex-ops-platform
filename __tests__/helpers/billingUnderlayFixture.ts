@@ -160,6 +160,8 @@ export async function bootUnderlayDatabase() {
         'quantityKwh', gridex_utilts_binding.canonical_decimal_v2(n.quantity_kwh::text))) order by v.i), '[]') from unnest(p_values) with ordinality v(id, i) join public.normalized_metering_values n on n.id = v.id $f$;`)
   await seed(`insert into auth.users(id, email) values ($1, 'staff@example.test')`, [ACTOR])
   for (const [id, name] of [[A, 'Alfa'], [B, 'Beta']]) await seed(`insert into public.companies(id, name, status, is_active) values ($1, $2, 'active', true)`, [id, name])
+  // Utföraren hör till båda bolagen. Prov som behöver något annat ändrar raden själva.
+  await seed(`insert into public.company_memberships(company_id, user_id, membership_role, status, is_active) values ($1, $3, 'member', 'active', true), ($2, $3, 'member', 'active', true)`, [A, B, ACTOR])
   for (const who of [own, next, foreign]) {
     const start = who === next ? '2026-11-15' : '2026-01-01'
     await seed('insert into public.customers(id, company_id, customer_number) values ($1, $2, $3)', [who.id, who.company, who.id])

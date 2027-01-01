@@ -51,3 +51,9 @@ it('lämnar rutan tom vid ofullständig eller felaktig inställning', () => {
     expect(render()).not.toContain('Juni 2026')
   }
 })
+
+it('visar vägen till godkännaren innan bolaget sätts i drift', () => {
+  expect(render()).toContain('href="#godkannare"')
+  expect(render()).toContain('driftkontakt')
+  expect(render(view, true)).not.toContain('href="#godkannare"')
+})

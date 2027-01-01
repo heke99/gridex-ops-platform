@@ -28,7 +28,7 @@ const sort = (v: unknown): unknown => Array.isArray(v) ? v.map(sort) : v && type
 const digest = (v: unknown) => createHash('sha256').update(JSON.stringify(sort(v))).digest('hex');
 const invalidAssociation = (): never => { throw new ProdatReportingAuthorityError('PRODAT_REPORTING_ASSOCIATION_INVALID'); };
 export async function loadTgtReportingSourceSelection(run: EdielTestRunRow, stepNo: number): Promise<ReportingSourceSelection> {
-    const scope = reportingRunScope(run, stepNo), rows = (await listEdielTgtDynamicTestData()).filter(r => r.testSuite === scope.suite && r.roleCode === scope.roleCode && r.testCaseCode === scope.caseCode);
+    const scope = reportingRunScope(run, stepNo), rows = (await listEdielTgtDynamicTestData(run)).filter(r => r.testSuite === scope.suite && r.roleCode === scope.roleCode && r.testCaseCode === scope.caseCode);
     if (rows.length > 1)
         return invalid();
     const row = rows[0], data = row ? row.parsedPayload : ['8.1.1', '8.1.2', '8.1.3'].includes(scope.caseCode) ? getEdielTgtTestDataForCase(scope.suite, scope.roleCode, scope.caseCode) : null;

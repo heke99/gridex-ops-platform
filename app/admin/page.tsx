@@ -358,7 +358,7 @@ export default async function AdminDashboardPage() {
  <Pill tone={tenantReady ? 'emerald' : 'red'}>{tenantReady ? 'Bolagsprofil aktiv' : 'Bolagsprofil behöver åtgärd'}</Pill>
  )}
  <Pill tone={liveWarnings === null || liveWarnings > 0 ? 'amber' : 'emerald'}>
- {liveWarnings === null ? 'Driftantal kunde inte hämtas' : liveWarnings > 0 ? `${liveWarnings} ärenden` : 'Inga akuta blockeringar'}
+ {liveWarnings === null ? 'Antalet brådskande ärenden kunde inte hämtas' : liveWarnings > 0 ? `${liveWarnings} ärenden` : 'Inga akuta blockeringar'}
  </Pill>
  </div>
  </div>

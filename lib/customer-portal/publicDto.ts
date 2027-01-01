@@ -1,7 +1,16 @@
-import { publicReference } from '@/lib/integrations/publicReferences'
+import { currentApiResponseProfile } from '@/lib/integrations/apiResponseProfile'
+import { API_DOCUMENTATION_VERSION, WEBSITE_INTEGRATION_CONTRACT_VERSION } from '@/lib/integrations/websiteIntegrationContract'
+import { isPublicReference, publicReference } from '@/lib/integrations/publicReferences'
 import { earliestPowerOfAttorneyEnd, effectivePowerOfAttorneyStatus } from '@/lib/customers/poaReadiness'
 
 type JsonRecord = Record<string, unknown>
+
+// Publish together with the new documents. A pinned historical representation keeps its original fields.
+export function portalAgreementFieldsEnabled(): boolean {
+  if (API_DOCUMENTATION_VERSION < '2027-01-01.1') return false
+  const profile = currentApiResponseProfile('customer')
+  return !profile || profile.revision === WEBSITE_INTEGRATION_CONTRACT_VERSION
+}
 
 function record(value: unknown): JsonRecord {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -146,6 +155,7 @@ export function publicPortalContract(
     ...(separateVariableFee ? { variable_fee_ore_per_kwh: variableFee } : {}),
     binding_months: numberOrNull(row.binding_months),
     notice_months: numberOrNull(row.notice_months),
+    ...(numberOrNull(row.notice_days) ? { notice_days: numberOrNull(row.notice_days) } : {}),
     ...(typeof row.auto_renew_enabled === 'boolean'
       ? { auto_renew_enabled: row.auto_renew_enabled } : {}),
     created_at: text(row.created_at),
@@ -277,6 +287,9 @@ export function publicPortalDocument(
   const row = record(value)
   return {
     document_reference: publicReference('document', companyId, row.id),
+    ...(portalAgreementFieldsEnabled()
+      ? { contract_reference: isPublicReference(row.contract_reference) ? row.contract_reference : null }
+      : {}),
     document_type: text(row.document_type),
     title: text(row.title),
     file_name: text(row.file_name),
@@ -343,6 +356,7 @@ export function publicPortalPowerOfAttorney(
     accepted_at: text(row.accepted_at),
     valid_from: text(row.valid_from),
     valid_to: earliestPowerOfAttorneyEnd(row),
+    ...(portalAgreementFieldsEnabled() ? { revoked_at: text(row.revoked_at) } : {}),
     created_at: text(row.created_at),
   }
 }

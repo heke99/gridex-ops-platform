@@ -977,7 +977,8 @@ export async function bulkQueueMissingBillingUnderlaysAction(
 
   const meteringPoints = await listMeteringPointsBySiteIds(
     supabase,
-    sites.map((site) => site.id)
+    sites.map((site) => site.id),
+    { companyId: bulkCompanyId }
   )
 
   let underlaysSelect = supabaseService
@@ -1061,10 +1062,12 @@ export async function bulkQueueReadySupplierSwitchesAction(): Promise<{
 
   const meteringPoints = await listMeteringPointsBySiteIds(
     supabase,
-    sites.map((site) => site.id)
+    sites.map((site) => site.id),
+    { companyId: bulkCompanyId }
   )
 
   const switchRequests = await listAllSupplierSwitchRequests(supabase, {
+    companyId: bulkCompanyId,
     status: 'all',
     requestType: 'all',
     query: '',

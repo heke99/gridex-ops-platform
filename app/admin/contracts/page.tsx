@@ -1,3 +1,4 @@
+import { noticePeriodText } from "@/lib/customer-contracts/noticePeriod";
 import { formatSwedishTime } from "@/lib/time/swedishTime"
 import { readContractRegisterPage } from "@/lib/customer-contracts/register";
 import Link from "next/link";
@@ -759,7 +760,7 @@ function contractCustomerPreview(
     ["Rabatt", discount],
     [
       "Bindning / uppsägning",
-      `${offer.default_binding_months ?? 0} / ${offer.default_notice_months ?? 0} mån`,
+      `${offer.default_binding_months ?? 0} mån / ${noticePeriodText({ notice_months: offer.default_notice_months, notice_days: offer.default_notice_days }) ?? "—"}`,
     ],
     ["Automatisk förlängning", renewal],
     ["Fullmakt", poa],
@@ -784,7 +785,8 @@ function contractVersionDiff(
     ["discount_value", "Rabatt"],
     ["discount_months", "Rabattperiod"],
     ["default_binding_months", "Bindningstid"],
-    ["default_notice_months", "Uppsägningstid"],
+    ["default_notice_months", "Uppsägningstid, månader"],
+    ["default_notice_days", "Uppsägningstid, dagar"],
     ["automatic_renewal", "Automatisk förlängning"],
     ["power_of_attorney_mode", "Fullmaktsregel"],
     ["valid_from", "Giltig från"],
@@ -1096,8 +1098,7 @@ export default async function AdminContractsPage({
   const actionSuccess = firstSearchValue(resolvedSearchParams.success);
   const actionError =
     firstSearchValue(resolvedSearchParams.error) ??
-    (requestedCompanyIsInvalid ? scope.message ?? undefined : undefined) ??
-    listError;
+    (requestedCompanyIsInvalid ? scope.message ?? listError : listError);
 
   return (
     <div className="min-h-screen">
@@ -1503,8 +1504,8 @@ export default async function AdminContractsPage({
                       </td>
 
                       <td className="px-6 py-4 text-slate-700 ">
-                        {offer.default_binding_months ?? "—"} /{" "}
-                        {offer.default_notice_months ?? "—"} mån
+                        {offer.default_binding_months ?? "—"} mån /{" "}
+                        {noticePeriodText({ notice_months: offer.default_notice_months, notice_days: offer.default_notice_days }) ?? "—"}
                       </td>
 
                       <td className="px-6 py-4">

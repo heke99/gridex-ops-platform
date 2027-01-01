@@ -1,5 +1,5 @@
 // Rebuilds the exact pre-branch bodies of the invoice approval/consolidated-invoice
-// functions from the genuine supabase/schema.sql capture (836f2d95), which already
+// functions from the genuine supabase/schema.sql capture, which already
 // contains the forwards 20261202211000, 20261203000210, 20261203100100,
 // 20261203100300, 20261203100400, 20261203100500 and 20261203100600. Each
 // forward's own old/new literals are read from the unchanged migration file and
@@ -54,6 +54,24 @@ const chains: Record<string, Step[]> = {
   ],
 }
 
+// 680511 tog med uppsägningstiden i fakturans avtalsunderlag. Återställ just den
+// ändringen före de äldre stegen och jämför med schemaexporten vid 49632e123.
+function beforeNoticeDays(body: string, root: string): string {
+  const sql = readFileSync(`${root}/${M('20270120680511_contract_notice_days')}`, 'utf8')
+  const parts = sql.split("('public.gridex_approve_invoice_export_item_v1(uuid,uuid,uuid,jsonb,text)',")
+  if (parts.length !== 2) throw new Error('expected one invoice approval notice change')
+  const end = parts[1].indexOf('$b$)')
+  if (end < 0) throw new Error('incomplete invoice approval notice change')
+  const change = parts[1].slice(0, end + '$b$'.length)
+  const replacement = literal(change, 'b')
+  if (body.split(replacement).length !== 2) throw new Error('invoice approval notice change must occur exactly once')
+  const restored = body.replace(replacement, () => literal(change, 'a'))
+  if (sha(restored) !== 'a441958ce8a83871e8e61fbb37d3e6abbb58084c29f01f6df286c101404ad4fc') {
+    throw new Error('invoice approval before 680511 differs from schema 49632e123')
+  }
+  return restored
+}
+
 // Later forwards that only insert statements in these bodies: the production offset (r4456 1.10) and the stop for a locked
 // invoice fee (25.28). Each inserted text is read from the unchanged migration file. The pins above decide whether the
 // remaining body is exact, so an unknown later change still fails.
@@ -86,7 +104,8 @@ function bodyRange(schema: string, name: string) {
 export function rebuildPreBranchBody(name: string, capturedBody: string, root = '.'): string {
   const steps = chains[name]
   if (!steps) throw new Error(`no predecessor chain for ${name}`)
-  let body = withoutLaterInsertions(capturedBody, root)
+  const previous = name === 'public.gridex_approve_invoice_export_item_v1' ? beforeNoticeDays(capturedBody, root) : capturedBody
+  let body = withoutLaterInsertions(previous, root)
   for (const step of steps) {
     if (sha(body) !== step.after) throw new Error(`${name} is not the ${step.migration} post-image`)
     const sql = readFileSync(`${root}/${step.migration}`, 'utf8')

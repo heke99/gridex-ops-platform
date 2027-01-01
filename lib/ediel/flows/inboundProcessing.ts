@@ -17,6 +17,7 @@ import {captureEdielTechnicalSyntaxAckEvidence,readEdielTechnicalSourceEndpoint,
 import {createHash} from 'node:crypto';
 import {readOutboundAckOriginals} from '@/lib/ediel/core/outboundAckOriginals';
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups';
+import { repliedOutsideEdiel } from '@/lib/ediel/prodat/receivedOwnFacts';
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization';
 import {EdielExecutionFailure} from '@/lib/ediel/core/failureDisposition';
 import {readCommittedInboundAck} from '@/lib/ediel/ack/committedInboundAck';
@@ -1005,23 +1006,29 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
     return message;
   }
 
-  // An unknown physical directory is held before any technical receipt or
-  // tenant/runtime attribution, including when no technical endpoint exists.
-  // Steg 8: active ombud-level service checks make the technical receipt negative (logg mode: unchanged).
-  // A-UNB-DUBBLETT (aktiv): a reused UNB/0020 from the same sender in the same
-  // environment is answered with a negative CONTRL and gets no business effect.
+  // Hold unknown directories before checking company replies, service modes or receipts.
   const checkTime = params.answerOnly ? params.checkTime : undefined;
-  const interchangeReuse=await findInboundInterchangeReuseForMessage(message, checkTime);
+  const syntax = validateEdifactSyntax({...message,status:'received',syntax_check_status:'not_checked',validation_report:{},failure_reason:null});
   checkTime?.();
-  const selectedSyntax=withActiveInboundServiceRejections(validateEdifactSyntax({...message,status:'received',syntax_check_status:'not_checked',validation_report:{},failure_reason:null}),message.raw_payload,await inboundServiceModesForSource(message),interchangeReuse);
-  checkTime?.();
-  if(selectedSyntax.grammarQualification==='unavailable') {
+  if(syntax.grammarQualification==='unavailable') {
     await createEdielMessageEvent({checkTime,actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'warning',
       message:'Selected UNSM-directory saknar kvalificerad full källgrammatik; inbound hålls före kvittens och affärseffekter.',
-      payload:{reason:'ediel_unsm_directory_source_unavailable',issues:selectedSyntax.issues}});
+      payload:{reason:'ediel_unsm_directory_source_unavailable',issues:syntax.issues}});
     return message;
   }
 
+  if (message.company_id && await repliedOutsideEdiel(message)) {
+    await assertEdielTenantActor({ companyId: message.company_id, actorUserId, permissionAnyOf: message.environment === 'test' ? ['communication.write', 'ediel_testing.write'] : ['communication.write'] });
+    return message;
+  }
+
+  // Steg 8: active ombud-level service checks make the technical receipt negative (logg mode: unchanged).
+  // A-UNB-DUBBLETT (aktiv): a reused UNB/0020 from the same sender in the same
+  // environment is answered with a negative CONTRL and gets no business effect.
+  const interchangeReuse=await findInboundInterchangeReuseForMessage(message, checkTime);
+  checkTime?.();
+  const selectedSyntax = withActiveInboundServiceRejections(syntax, message.raw_payload, await inboundServiceModesForSource(message), interchangeReuse);
+  checkTime?.();
   if(selectedSyntax.ok){
     try{if(await hasRetainedPositiveZ02Protocol(actorUserId,message))return message;}
     catch(error){throw technicalActorRefusal(error)??error;}

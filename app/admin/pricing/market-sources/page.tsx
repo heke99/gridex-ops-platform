@@ -17,29 +17,36 @@ type Policy = {
   allow_indicative_latest: boolean
   supported_resolutions: string[]
   price_areas: string[]
-  forecast_policy: string
   portfolio_policy: string
   last_tested_at: string | null
   last_success_at: string | null
   last_error: string | null
 }
 
+async function readPolicies(companyId: string) {
+  try {
+    const supabase = await createSupabaseServerClient()
+    const [sources, policies] = await Promise.all([
+      supabase.from('spot_price_sources').select('source_key,source_name,status').order('source_name'),
+      supabase.from('company_market_price_sources').select('*').eq('company_id', companyId),
+    ])
+    // Standardvärden är bara säkra när vi vet att en inställning saknas.
+    if (sources.error || policies.error || !Array.isArray(sources.data) || !Array.isArray(policies.data)) return null
+    return { sources: sources.data, policies: policies.data }
+  } catch {
+    return null
+  }
+}
+
 export default async function MarketSourcesPage() {
   const admin = await requireAdminPageKeyAccess('pricing.engine')
   const scope = await resolveAdminSelectedCompanyReadScope(admin, { allowMissing: true })
-  const supabase = await createSupabaseServerClient()
   const companyId = scope.companyId
-
-  const [sourcesResult, policiesResult] = companyId
-    ? await Promise.all([
-        supabase.from('spot_price_sources').select('source_key,source_name,status').order('source_name'),
-        supabase.from('company_market_price_sources').select('*').eq('company_id', companyId),
-      ])
-    : [{ data: [] }, { data: [] }]
+  const result = companyId ? await readPolicies(companyId) : null
   const policies = new Map<string, Record<string, unknown>>(
-    ((policiesResult.data ?? []) as Array<Record<string, unknown>>).map((row) => [String(row.source_key), row]),
+    (result?.policies ?? []).map(row => [String(row.source_key), row]),
   )
-  const rows: Policy[] = ((sourcesResult.data ?? []) as Array<Record<string, unknown>>).map((source) => {
+  const rows: Policy[] = (result?.sources ?? []).map((source) => {
     const policy: Record<string, unknown> = policies.get(String(source.source_key)) ?? {}
     return {
       source_key: String(source.source_key),
@@ -51,7 +58,6 @@ export default async function MarketSourcesPage() {
       allow_indicative_latest: Boolean(policy.allow_indicative_latest ?? false),
       supported_resolutions: Array.isArray(policy.supported_resolutions) ? policy.supported_resolutions.map(String) : ['monthly', 'hourly', 'quarterly'],
       price_areas: Array.isArray(policy.price_areas) ? policy.price_areas.map(String) : ['SE1', 'SE2', 'SE3', 'SE4'],
-      forecast_policy: String(policy.forecast_policy ?? 'latest_available_indication'),
       portfolio_policy: String(policy.portfolio_policy ?? 'require_locked_period_price'),
       last_tested_at: policy.last_tested_at ? String(policy.last_tested_at) : null,
       last_success_at: policy.last_success_at ? String(policy.last_success_at) : null,
@@ -69,6 +75,13 @@ export default async function MarketSourcesPage() {
       />
       <main className="space-y-5 p-8">
         {!companyId ? <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">Välj ett operativt bolag för att konfigurera marknadsdata.</div> : null}
+        {companyId && !result ? (
+          <form method="get" action="/admin/pricing/market-sources" role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-900">
+            Priskällorna eller bolagets inställningar kunde inte läsas. Inget har ändrats.{' '}
+            <button type="submit" className="underline">Försök igen</button>
+          </form>
+        ) : null}
+        {result && !rows.length ? <p role="status">Det finns inga priskällor att ställa in.</p> : null}
         {rows.map((row) => (
           <section key={row.source_key} className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -89,7 +102,6 @@ export default async function MarketSourcesPage() {
               <fieldset className="rounded-2xl border p-4 text-sm"><legend className="px-1 font-semibold">Elområden</legend>{['SE1','SE2','SE3','SE4'].map((area) => <label key={area} className="mr-4 inline-flex items-center gap-1"><input type="checkbox" name="price_areas" value={area} defaultChecked={row.price_areas.includes(area)} />{area}</label>)}</fieldset>
               <fieldset className="rounded-2xl border p-4 text-sm"><legend className="px-1 font-semibold">Upplösningar</legend>{['monthly','hourly','quarterly'].map((resolution) => <label key={resolution} className="mr-4 inline-flex items-center gap-1"><input type="checkbox" name="supported_resolutions" value={resolution} defaultChecked={row.supported_resolutions.includes(resolution)} />{resolution === 'monthly' ? 'Månad' : resolution === 'hourly' ? 'Timme' : 'Kvart'}</label>)}</fieldset>
               <label className="rounded-2xl border p-4 text-sm"><input type="checkbox" name="allow_indicative_latest" defaultChecked={row.allow_indicative_latest} className="mr-2" />Använd det senaste preliminära priset om ordinarie pris saknas</label>
-              <label className="text-sm">Prognosinställning<select name="forecast_policy" defaultValue={row.forecast_policy} className="mt-1 h-11 w-full rounded-xl border bg-white px-3"><option value="latest_available_indication">Senaste tillgängliga indikation</option><option value="require_forecast">Kräv prognos</option><option value="disabled">Inget ersättningspris för framtida perioder</option></select></label>
               <label className="text-sm">Portföljinställning<select name="portfolio_policy" defaultValue={row.portfolio_policy} className="mt-1 h-11 w-full rounded-xl border bg-white px-3"><option value="require_locked_period_price">Kräv låst periodpris</option><option value="indicative_until_locked">Indikativt tills periodpris låsts</option><option value="disabled">Prisförslag för portföljen avstängda</option></select></label>
               <div className="flex items-end"><button className="h-11 w-full rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white">Spara policy</button></div>
             </form>

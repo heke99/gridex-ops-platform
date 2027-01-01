@@ -27,6 +27,7 @@ type IntakeOffer = {
   green_fee_value: number | null;
   default_binding_months: number | null;
   default_notice_months: number | null;
+  default_notice_days?: number | null;
   optional_fee_lines: Array<Record<string, unknown>> | null;
 };
 
@@ -383,7 +384,7 @@ export default function CustomerIntakeEnhancer({ offers, values = {} }: Props) {
     );
     setFieldValue(
       "noticeMonths",
-      selectedOffer.default_notice_months !== null
+      !selectedOffer.default_notice_days && selectedOffer.default_notice_months !== null
         ? String(selectedOffer.default_notice_months)
         : "",
     );

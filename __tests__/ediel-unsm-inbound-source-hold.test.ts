@@ -17,9 +17,10 @@ import type { EdielMessageRow } from '@/lib/ediel/types'
 
 describe('ENV-09 actual inbound unknown-source zero-effect boundary', () => {
   beforeEach(() => { Object.values(mocks).forEach(mock => mock.mockReset()) })
-  it.each(['PRODAT', 'UTILTS'])('holds actual %s unknown edition before technical endpoint, actor/tenant reads, syntax receipts and ACK mint', async family => {
+  it.each([['PRODAT', null], ['UTILTS', null], ['PRODAT', 'mail'], ['UTILTS', 'mail']] as const)('holds actual %s unknown edition before technical endpoint, actor/tenant reads, syntax receipts and ACK mint (mail %s)', async (family, mail) => {
     const code = family === 'PRODAT' ? 'Z03' : 'E66'
     const source = { id: 'source', company_id: 'company', direction: 'inbound', environment: 'test',
+      inbound_email_message_id: mail, sender_ediel_id: '11111', interchange_reference: 'I',
       message_family: family, message_code: code, message_standard: 'edifact', status: 'received',
       syntax_check_status: 'not_checked', parsed_payload: {}, validation_report: {}, failure_reason: null,
       raw_payload: `UNA:+.? 'UNB+UNOC:3+11111:ZZ+22222:ZZ+261001:1200+I'UNH+M+${family}:D:99A:UN:E2SE6A'BGM+${code}+DOC+9'DTM+137:202610011200:203'LIN+1++OBJ:::9'UNT+5+M'UNZ+1+I'` } as EdielMessageRow

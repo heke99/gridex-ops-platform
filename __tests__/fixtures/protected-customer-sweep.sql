@@ -150,6 +150,7 @@ BEGIN
         SELECT format_type(f.types[i], NULL) AS typ, coalesce(f.proargnames[i + 1], '') AS name INTO a;
         IF a.typ = 'uuid' THEN v := quote_literal(CASE WHEN a.name ~ 'company|tenant' THEN sweep.id('x', 'company') WHEN a.name ~ 'actor|user' THEN sweep.id('x', reader)
             WHEN f.nspname = 'public' AND f.proname = 'gridex_read_manual_mail_v1' AND a.name = 'p_message_id' THEN sweep.id(who, 'manual_inbound_messages-whole')
+            WHEN f.nspname = 'public' AND f.proname IN ('gridex_preview_mail_reply_v1','gridex_queue_mail_reply_v1') AND a.name = 'p_message' THEN sweep.id(who, 'manual_inbound_messages-whole')
             WHEN a.name = 'p_request_id' AND f.proname ~ 'switch' THEN sweep.id(who, 'supplier_switch_requests')
             WHEN a.name = 'p_case_id' AND f.proname ~ 'energy_sharing' THEN sweep.id(who, 'energy_sharing_cases')
             ELSE sweep.id(who, coalesce(sweep.target(a.name), sweep.target(regexp_replace(a.name, '^p_', '')), 'customers')) END) || '::uuid';
@@ -201,9 +202,14 @@ INSERT INTO public.user_roles (user_id, company_id, role, role_id) SELECT sweep.
 SELECT sweep.fill(who, unowned) FROM unnest(ARRAY['skyddad', 'granne']) who, unnest(ARRAY[false, true]) unowned;
 SELECT sweep.fill(who, true, true) FROM unnest(ARRAY['skyddad', 'granne']) who;
 -- Det första brevet för varje kund har ett aktivt delbeslut. Lägg också ett helt tilldelat brev utan delbeslut.
-INSERT INTO public.manual_inbound_messages (id, company_id, customer_id, subject, from_email, body_text)
+INSERT INTO public.manual_inbound_messages (id, company_id, customer_id, request_id, resolution_status, subject, from_email, body_text)
   SELECT sweep.id(who, 'manual_inbound_messages-whole'), sweep.id('x', 'company'), sweep.id(who, 'customers'),
-    sweep.marker(who), sweep.marker(who), sweep.marker(who) FROM unnest(ARRAY['skyddad', 'granne']) who;
+    sweep.id(who, 'grid_owner_information_requests'), 'matched', sweep.marker(who), sweep.marker(who), sweep.marker(who) FROM unnest(ARRAY['skyddad', 'granne']) who;
+-- Båda kundernas hela brev får ett eget märkt svar. Ingen arbetare körs i engångsdatabasen.
+UPDATE public.manual_email_outbox q SET recipient_resolution = q.recipient_resolution || jsonb_build_object(
+  'mail_reply', jsonb_build_object('message_id',sweep.id(who, 'manual_inbound_messages-whole'))),
+  request_id = sweep.id(who, 'grid_owner_information_requests'), body_text = sweep.marker(who)
+FROM unnest(ARRAY['skyddad','granne']) who WHERE q.id = sweep.id(who, 'manual_email_outbox');
 INSERT INTO public.customer_protected_identities (company_id, customer_id, evidence_reference, evidence_date, registered_by)
   VALUES (sweep.id('x', 'company'), sweep.id('skyddad', 'customers'), 'U-1', '2026-12-01', sweep.id('x', 'handler'));
 -- States some functions ask for before they answer.

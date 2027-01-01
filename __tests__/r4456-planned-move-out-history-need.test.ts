@@ -21,7 +21,8 @@ describe.each([
   { season: 'sommar', month: '2027-04', first: '2027-04-10', last: '2027-04-11', from: '2027-04-09T23:00:00.000Z', to: '2027-04-11T23:00:00.000Z', civilTo: '2027-04-11T22:00:00.000Z', readings: ['2027-04-10', '2027-04-11', '2027-04-12'], after: 23 },
 ])('saknade värden före föranmäld utflytt, $season', scenario => {
   const stack = createNativeRestStack()
-  const chain = agentChain(stack, { start: scenario.first, end: scenario.last })
+  const next = new Date(Date.parse(scenario.last) + 86400_000).toISOString().slice(0, 10)
+  const chain = agentChain(stack, { start: scenario.first, end: next })
   const now = new Date(Date.parse(scenario.to) + 86400_000)
   const accounts = new Map<string, { complete: string; missing: string; missingAccount: Awaited<ReturnType<typeof chain.switchIn>>; missingPeriod: string }>()
   const rows = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => (await stack.db().query<T>(sql, params)).rows
@@ -58,13 +59,14 @@ describe.each([
       await stack.db().query(`insert into user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active)
         select $1,$2,id,key,'allow','active',true from permissions where key='billing_underlay.export'`, [company.actor, company.id])
       const complete = await chain.switchIn(company)
-      await chain.activate(complete)
+      const completePeriod = await chain.activate(complete)
       const missing = await chain.switchIn(company, 'unplanned')
       const missingPeriod = await chain.activate(missing)
       // Sommarens sista marknadstimme ligger i nästa svenska dygn.
       for (const day of scenario.readings) await chain.readings(complete, day)
       await chain.planMove(missing, scenario.last)
       await chain.planMove(complete, scenario.last)
+      await chain.moveOut(complete, completePeriod)
       accounts.set(company.id, { complete: complete.customer, missing: missing.customer, missingAccount: missing, missingPeriod })
     }
   }, 400000)

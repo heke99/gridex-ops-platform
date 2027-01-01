@@ -11,6 +11,9 @@ import { VAT_EXEMPTION_TEXT, vatStatusOn, type CustomerVatStatus, type VatStatus
 export type CompensationInput = {
   /** Swedish calendar days, both included, within one calendar month. */
   firstDay: string; lastDay: string
+  /** Exact limits of the delivery, only when they are not at Swedish midnight. In the summer the market
+   * day starts at 01:00 Swedish time, and its last hour belongs to lastDay. */
+  deliveryFrom?: string; deliveryUntil?: string
   intervals: ReadonlyArray<{ start: string; end: string; kwh: string; sharing?: QuarterSharing | {hold:string} }>
   /** Öre per kWh excluding VAT, one price per quarter. Only used by a quarter hour model. */
   spotPrices: ReadonlyArray<{ start: string; orePerKwh: string }>
@@ -81,15 +84,22 @@ export function calculateCompensation(input: CompensationInput, lockedModel?: Pr
   const parts: Part[] = []
   const intervals = [...input.intervals].sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
   let expected: number | null = null
+  const from = input.deliveryFrom === undefined ? null : Date.parse(input.deliveryFrom)
+  const until = input.deliveryUntil === undefined ? null : Date.parse(input.deliveryUntil)
+  const dayOf = (instant: string | Date) => {
+    const day = stockholmDateForInstant(instant)
+    return until !== null && day > input.lastDay ? input.lastDay : day
+  }
   for (const interval of intervals) {
     const start = Date.parse(interval.start), end = Date.parse(interval.end)
     if (!(start < end) || !/^\d+(\.\d+)?$/.test(interval.kwh)) return refused({ code: 'values_invalid', at: interval.start })
     // A gap would pay too little and an overlap would pay twice.
     const previous = new Date(start - 1)
-    if (expected === null ? stockholmDateForInstant(previous) >= input.firstDay || stockholmDateForInstant(interval.start) !== input.firstDay : start !== expected) return refused({ code: 'values_incomplete', at: interval.start })
+    if (expected !== null ? start !== expected : from !== null ? start !== from
+      : stockholmDateForInstant(previous) >= input.firstDay || stockholmDateForInstant(interval.start) !== input.firstDay) return refused({ code: 'values_incomplete', at: interval.start })
     expected = end
-    const day = stockholmDateForInstant(interval.start), lastDay = stockholmDateForInstant(new Date(end - 1))
-    if (lastDay > input.lastDay) return refused({ code: 'values_invalid', at: interval.start })
+    const day = dayOf(interval.start), lastDay = dayOf(new Date(end - 1))
+    if (until !== null ? end > until : lastDay > input.lastDay) return refused({ code: 'values_invalid', at: interval.start })
     const model = modelOn(day, input.models)!, status = vatStatusOn(day, input.vatStatuses)
     // The amount of an interval over a change cannot be divided without guessing.
     if (lastDay !== day && (modelOn(lastDay, input.models) !== model || vatStatusOn(lastDay, input.vatStatuses) !== status)) return refused({ code: 'values_invalid', at: interval.start })
@@ -126,7 +136,8 @@ export function calculateCompensation(input: CompensationInput, lockedModel?: Pr
       }
     } else parts.push({ day,lastDay,model,status,kwh,ore,shared:split?.shared ?? zero,unused:split ? split.unused : zero,hasSharing:!!split })
   }
-  if (expected === null || stockholmDateForInstant(new Date(expected - 1)) !== input.lastDay || stockholmDateForInstant(new Date(expected)) === input.lastDay)
+  if (expected === null || (until !== null ? expected !== until
+    : stockholmDateForInstant(new Date(expected - 1)) !== input.lastDay || stockholmDateForInstant(new Date(expected)) === input.lastDay))
     return refused({ code: 'values_incomplete', at: expected === null ? input.firstDay : new Date(expected).toISOString() })
 
   const holds: CompensationHold[] = []

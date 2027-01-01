@@ -19,6 +19,7 @@ import { holdMissingPartyCountry } from '@/lib/ediel/flows/heldPartyCountry'
 import { inboundBusinessEffectsSuppressed } from '@/lib/ediel/inbound/environmentGate'
 import { withActiveInboundServiceRejections } from '@/lib/ediel/core/inboundServiceChecks'
 import { inboundServiceModesForSource } from '@/lib/ediel/core/savedSyntaxDecision'
+import { repliedOutsideEdiel } from '@/lib/ediel/prodat/receivedOwnFacts'
 import { hasReceivedZ05RejectedIdentityRejection } from '@/lib/ediel/prodat/receivedZ05RejectedIdentityRejection'
 import { applyInboundProdatZ02ToCustomerInfoRequest } from '@/lib/onboarding/inboundEdielLinking'
 import { externalZ02Reply } from '@/scripts/helpers/ediel-z02-supplier-native-wire'
@@ -29,7 +30,7 @@ import { source as actualSource } from './fixtures/prodat-identity'
 type Row = Record<string, unknown>
 const io = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }))
 // Bolagets egna uppgifter har egna prov (ediel-prodat-received-own-facts).
-vi.mock('@/lib/ediel/prodat/receivedOwnFacts', () => ({ receivedOwnFactIssues: async () => [] }))
+vi.mock('@/lib/ediel/prodat/receivedOwnFacts', () => ({ repliedOutsideEdiel: async () => false, receivedOwnFactIssues: async () => [] }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: io }))
 vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: () => ({ from: io.from }) }))
 vi.mock('@/lib/ediel/db', () => ({ createEdielMessageEvent: async () => undefined }))
@@ -194,7 +195,7 @@ function coordinator() {
   const context = vm.createContext({ Error, Set, Map, Object, Array, String, Boolean, Promise, Date, JSON, createHash,
     supabaseService: io, validateEdifactSyntax, tokenizeEdifact, segmentComposite, prodatRegisterGroups, prodatWholeMessageRejection, readOutboundAckOriginals,
     assertEdielTenantActor, EdielExecutionFailure, holdInboundSModeTransactions, holdMissingPartyCountry, inboundBusinessEffectsSuppressed, withActiveInboundServiceRejections, inboundServiceModesForSource, ensureActorUserId: (actor: string) => actor,
-    findInboundInterchangeReuseForMessage: async () => [],
+    repliedOutsideEdiel, findInboundInterchangeReuseForMessage: async () => [],
     getEdielMessageById: async () => structuredClone(tables.ediel_messages.find(row => row.id === own.source)),
     applyInboundProdatZ02ToCustomerInfoRequest, applyInboundProdatZ14ToMeteringPermission: async () => ({ applied: false }),
     readEdielTechnicalSourceEndpoint: async () => null, hasReceivedProdatHeaderRejection: () => false,
@@ -244,7 +245,9 @@ it('two concurrent terminal replays both qualify independently and preserve ever
 
 it.each(['sourcePayloadHash', 'companyId', 'environment', 'executionActorUserId', 'executionPhase'])('refuses changed protected %s without any write', async field => {
   malformedOwner = field; const before = snapshot()
-  await expect(run()).rejects.toThrow(); expect(tables).toEqual(before)
+  const refusal = field === 'companyId' ? 'ediel_existing_ack_original_source_mismatch' : 'ediel_existing_ack_original_read_unavailable'
+  await expect(run()).rejects.toThrow(refusal)
+  expect(tables).toEqual(before)
 })
 
 it('refuses actor withdrawal during the protected reader wait without any write', async () => {
@@ -288,7 +291,9 @@ it('public source/ACK statuses and relations cannot replace or reinterpret the p
 
 it('refuses a held private original even if all public cached flags say positive', async () => {
   ownerKind = 'held'; tables.ediel_messages[0].parsed_payload = { completed: true, finalAck: 'positive', core_applied: true }
-  const before = snapshot(); await expect(run()).rejects.toThrow(); expect(tables).toEqual(before)
+  const before = snapshot()
+  await expect(run()).rejects.toThrow('ediel_z02_terminal_original_unavailable')
+  expect(tables).toEqual(before)
 })
 
 it.each(['absent', 'negative', 'partial'] as const)('preserves legitimate nonterminal %s continuation instead of trusting public completion', async kind => {

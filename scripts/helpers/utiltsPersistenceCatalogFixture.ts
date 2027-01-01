@@ -217,7 +217,8 @@ export function createUtiltsPersistenceCatalogFixture() {
     ['public.gridex_commit_e66_qualification_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb)', [writer, separateWriter]],
     ['public.gridex_commit_e66_matched_qualification_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb,jsonb)', [writer]],
     ['public.gridex_commit_e66_registration_rejection_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb)', [writer]],
-    ['public.gridex_consume_dispatched_e66_metering_v1(uuid,text,uuid,uuid,uuid,uuid,integer,integer)', [meter]],
+    // 20270120680260 checks the stored series once per step and then calls the writer of one value, as consume_mixed_chunk_v1 does.
+    ['public.gridex_consume_dispatched_e66_metering_v1(uuid,text,uuid,uuid,uuid,uuid,integer,integer)', [valueMeter]],
     ['public.gridex_consume_utilts_metering_v1(uuid,uuid,text,integer,uuid,jsonb)', [meter]],
     ...laterCallers.map(([signature, , callee]): [string, string[]] => [signature, typeof callee === 'string' ? [callee] : [...callee]]),
   ])

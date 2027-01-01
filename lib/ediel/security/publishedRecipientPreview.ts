@@ -21,7 +21,7 @@ const item = z.discriminatedUnion('state',[
   z.strictObject({state:z.literal('held'),receiverEdielId:receiver.nullable(),reason:z.enum(['source','route'])}),
   z.strictObject({
     state:z.literal('selected'),route,
-    inventory:z.enum(['existing','absent','inventory','route_mismatch','refresh','candidate']),
+    inventory:z.enum(['existing','absent','inventory','route_mismatch','refresh','candidate','unchecked']),
     leaves:z.number().int().min(0).max(16),
   }),
 ])
@@ -43,8 +43,9 @@ const held = {
   inventory:'Certifikatuppgifterna är ofullständiga, motstridiga eller spärrade.',
   route_mismatch:'Certifikatposten hör till en annan väg. Granska den tidigare vägen.',
   absent:'Inget aktuellt certifikat i aktörens inventering. Det styrker inte att certifikat saknas.',
-  existing:'Befintlig registrering måste kontrolleras separat.',
-  refresh:'Egen uppslagsadress saknas. Kräver en ny katalogkontroll.',
+  existing:'Certifikatet är redan kontrollerat och har ett kvitto.',
+  unchecked:'Har certifikat men är inte kontrollerat än. Kör kontrollen.',
+  refresh:'Sökadressen i certifikatposten saknas eller är gammal. Kör kontrollen, den slår upp adressen på nytt.',
   candidate:'Möjlig koppling. Katalog, certifikatkedja och spärrlista är inte kontrollerade.',
 }
 const flags = {
@@ -63,7 +64,7 @@ function checkRow(row:Item,company:string,{planId,hasPriorPublication}:Header) {
   if (row.state==='selected' && (row.route.companyId!==company || row.route.planId!==planId ||
       (!hasPriorPublication && row.route.previousAddress!==null) ||
       (row.route.registration==='present')!==(row.inventory==='existing') ||
-      (row.leaves>0)!==['candidate','refresh'].includes(row.inventory))) throw Error()
+      (row.leaves>0)!==['candidate','refresh','unchecked'].includes(row.inventory))) throw Error()
 }
 
 // Classify all rows together before filtering inventory. Otherwise a
@@ -85,7 +86,7 @@ function classify(company:string,planId:string,entries:readonly Item[]) {
     if (check.reason!=='pending') {
       return {receiverEdielId,addressChanged,reason:check.reason,message:check.message,leaves:0}
     }
-    if (row.inventory==='candidate' || row.inventory==='refresh') candidates.add(receiverEdielId)
+    if (['candidate','refresh','unchecked'].includes(row.inventory)) candidates.add(receiverEdielId)
     return {receiverEdielId,addressChanged,reason:row.inventory,message:held[row.inventory],leaves:row.leaves}
   })
   return {batch,candidates,rows}

@@ -1,5 +1,7 @@
 "use client";
 
+import { noticePeriodText } from "@/lib/customer-contracts/noticePeriod";
+
 import { COMPONENT_MONTH_MESSAGE, isFirstDayOfMonth, isLastDayOfMonth, LIFECYCLE_UNIT_MESSAGE, lifecycleFitsUnit } from "@/lib/pricing/componentPeriods";
 import { useEffect, useMemo, useState } from "react";
 
@@ -179,6 +181,7 @@ export default function CommercialPricingEditor({
     customerType: ContractPriceOption["customer_type"];
     bindingMonths: number;
     noticeMonths: number;
+    noticeDays?: number;
     autoRenewEnabled: boolean;
     renewalTermMonths: number | null;
   };
@@ -209,6 +212,9 @@ export default function CommercialPricingEditor({
   const [advancedOpen, setAdvancedOpen] = useState(
     () =>
       (existing?.price_options.length ?? 0) > 1 ||
+      // Ett enda pris kan ha ett eget dagvillkor som standardläget annars skriver över.
+      Boolean(simpleDefaults && existing?.price_options.some(option =>
+        option.notice_days !== simpleDefaults.noticeDays)) ||
       (existing?.components.length ?? 0) > 0,
   );
   const hasAdvancedConfiguration =
@@ -228,6 +234,7 @@ export default function CommercialPricingEditor({
         contract_type: contractType,
         binding_months: simpleDefaults.bindingMonths,
         notice_months: simpleDefaults.noticeMonths,
+        notice_days: simpleDefaults.noticeDays,
         auto_renew_enabled: simpleDefaults.autoRenewEnabled,
         renewal_term_months: simpleDefaults.autoRenewEnabled
           ? simpleDefaults.renewalTermMonths ?? 12
@@ -391,7 +398,7 @@ export default function CommercialPricingEditor({
                 {standardOption.customer_name || "Standardpris"}
               </p>
               <p className="mt-1 text-xs text-slate-600">
-                Ett standardalternativ · {standardOption.binding_months ?? 0} mån bindning · {standardOption.notice_months ?? 0} mån uppsägning
+                Ett standardalternativ · {standardOption.binding_months ?? 0} mån bindning · {noticePeriodText(standardOption)} uppsägning
               </p>
             </div>
             <span className="rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-black text-emerald-800">
@@ -503,8 +510,19 @@ export default function CommercialPricingEditor({
                   onChange={(event) =>
                     patchOption(optionIndex, {
                       notice_months: Number(event.target.value),
+                      notice_days: undefined,
                     })
                   }
+                  className={editorControlClass}
+                />
+              </label>
+              <label className="grid min-w-0 gap-1 text-xs font-bold text-slate-700">
+                <span>Eller uppsägning, dagar</span>
+                <input type="number" min="1" max="365" value={option.notice_days ?? ""}
+                  onChange={(event) => patchOption(optionIndex, {
+                    notice_days: event.target.value ? Number(event.target.value) : undefined,
+                    notice_months: 0,
+                  })}
                   className={editorControlClass}
                 />
               </label>

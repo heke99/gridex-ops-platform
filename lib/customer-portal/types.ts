@@ -209,6 +209,7 @@ export type CustomerPortalContractRow = {
   green_fee_value: number | null
   binding_months: number | null
   notice_months: number | null
+  notice_days?: number | null
   created_at: string
   /** Ångerfristens sista tidpunkt, satt vid signering (G2-ANGERFUNKTION). */
   withdrawal_deadline_at?: string | null

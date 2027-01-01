@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /* eslint-disable @typescript-eslint/no-require-imports */
 const fs = require('node:fs')
+const { writeImmutableOpenApi } = require('./lib/write-immutable-openapi.cjs')
 const path = require('node:path')
 
 const root = process.cwd()
@@ -30,16 +31,7 @@ function canonicalBytes(file) {
 function writeImmutable(relativePath, content) {
   const absolutePath = path.join(root, relativePath)
   fs.mkdirSync(path.dirname(absolutePath), { recursive: true })
-  if (fs.existsSync(absolutePath)) {
-    const existing = fs.readFileSync(absolutePath, 'utf8')
-    if (existing !== content) {
-      throw new Error(
-        `Refusing to mutate immutable OpenAPI release artifact: ${relativePath}`,
-      )
-    }
-    return
-  }
-  fs.writeFileSync(absolutePath, content)
+  writeImmutableOpenApi(absolutePath, content, `Refusing to mutate immutable OpenAPI release artifact: ${relativePath}`)
 }
 
 function routeSource({ version, contractName }) {

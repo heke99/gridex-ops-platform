@@ -55,7 +55,7 @@ function table(tableName:string){
 // The task for lines without an answer has its own tests against the whole database (r4456-prodat-blandat).
 vi.mock('@/lib/ediel/flows/prodatAnswerReview',()=>({recordAnswerReview:async()=>undefined}))
 // Bolagets egna uppgifter har egna prov (ediel-prodat-received-own-facts).
-vi.mock('@/lib/ediel/prodat/receivedOwnFacts', () => ({ receivedOwnFactIssues: async () => [] }))
+vi.mock('@/lib/ediel/prodat/receivedOwnFacts', () => ({ repliedOutsideEdiel: async () => false, receivedOwnFactIssues: async () => [] }))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:(name:string,args:Row)=>rpc(name,args),from:(name:string)=>table(name)}}))
 vi.mock('@/lib/ediel/db',()=>({
  getEdielMessageById:async(id:string)=>id===io.message.id?io.message:null,

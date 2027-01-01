@@ -205,3 +205,13 @@ it.each([false, true])('vägrar en annan rolls transport innan certifikat använ
   await expect(resolve()).resolves.toMatchObject({ actor: { actorRole: 'supplier' }, mailbox: 'supplier@example.invalid',
     routeRuntime: { route_profile_id: 'current', certificate_id: 'cert' } })
 })
+
+it('väljer rätt parprofil vid svensk midnatt före UTC-dygnsskiftet', () => {
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(new Date('2026-12-31T23:10:00Z'))
+    const supplier = { ...row('electricity_supplier', 's'), environment:'production', valid_from:'2027-01-01' }
+    const service = { ...row('energy_service_company','e'), environment:'production' }
+    expect(pairedProductionProfile([supplier, service], company, { onboarding:true })).toBe(supplier)
+  } finally { vi.useRealTimers() }
+})

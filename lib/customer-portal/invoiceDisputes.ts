@@ -24,3 +24,14 @@ export async function withInvoiceDisputes<Row extends { id: string; status: stri
     return invoices
   }
 }
+
+// CustomerInvoice.status är en öppen sträng. Inga interna kvitton ingår i svaret.
+export async function withPublicInvoiceDisputes<Row extends Record<string, unknown>>(
+  companyId: string, rows: Row[],
+) {
+  const keys = rows.flatMap(row => typeof row.id === 'string' && typeof row.status === 'string'
+    ? [{ id: row.id, status: row.status }] : [])
+  const states = await withInvoiceDisputes(companyId, keys)
+  const disputed = new Set(states.filter(row => row.disputed).map(row => row.id))
+  return rows.map(row => typeof row.id === 'string' && disputed.has(row.id) ? { ...row, status: 'disputed' } : row)
+}

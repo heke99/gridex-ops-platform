@@ -1259,7 +1259,7 @@
    "table": "companies",
    "expected": "redirect_away",
    "evidence": [
-    "app/admin/companies/page.tsx:148#const admin = await requirePlatformAdminAccess()",
+    "app/admin/companies/page.tsx:155#const admin = await requirePlatformAdminAccess()",
     "lib/admin/guards.ts:257#export async function requirePlatformAdminAccess(): Promise<"
    ],
    "coverage": "COVERED",
@@ -2008,8 +2008,8 @@
     "app/admin/whitelabel/actor-testing/[companyId]/evidence/csv/route.ts:12#const admin = await requireAdminAccess()",
     "app/admin/whitelabel/actor-testing/[companyId]/evidence/csv/route.ts:14#const allowed = await userCanManageActorTestingForCompany(ad",
     "app/admin/whitelabel/actor-testing/[companyId]/evidence/csv/route.ts:15#if (!allowed) return new Response('Forbidden', { status: 403",
-    "lib/ediel/actorTesting.ts:912#const platformIds = await listWhiteLabelPlatformIdsForUser(u",
-    "lib/ediel/actorTesting.ts:923#return nonEmpty(platformId) && platformIds.includes(platform"
+    "lib/ediel/actorTesting.ts:920#const platformIds = await listWhiteLabelPlatformIdsForUser(u",
+    "lib/ediel/actorTesting.ts:931#return nonEmpty(platformId) && platformIds.includes(platform"
    ],
    "coverage": "COVERED",
    "tests": [

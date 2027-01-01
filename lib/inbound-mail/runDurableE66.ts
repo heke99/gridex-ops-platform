@@ -140,11 +140,11 @@ export async function runDurableE66Scope(scope: DurableE66Scope, onReview?: (sta
   onWork?: () => void, mayStart?: () => boolean) {
   const stages = {
     readiness: () => withE66FailureRecord(scope, onClaim =>
-      readyNextDurableE66(scope, { maxValues: 16, budgetMs: 12_000 }, onClaim)),
+      readyNextDurableE66(scope, { maxValues: 1024, budgetMs: 12_000 }, onClaim)),
     request: () => finishSealedE66Request(scope),
     ack: () => withE66FailureRecord(scope, onClaim => draftNextDurableE66Aperak(scope, onClaim)),
     normalization: () => withE66FailureRecord(scope, onClaim =>
-      normalizeNextDurableE66(scope, { maxChunks: 4, budgetMs: 12_000 }, onClaim)),
+      normalizeNextDurableE66(scope, { maxChunks: 32, budgetMs: 12_000 }, onClaim)),
     qualification: async () => {
       const outcome = await withE66FailureRecord(scope, onClaim => qualifyNextDurableE66(scope, onClaim, stopped, mayStart))
       const { state } = outcome

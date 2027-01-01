@@ -165,6 +165,7 @@ export type ContractOfferRow = {
   green_fee_value: number | null;
   default_binding_months: number | null;
   default_notice_months: number | null;
+  default_notice_days?: number | null;
   automatic_renewal?: boolean | null;
   automatic_renewal_term_months?: number | null;
   power_of_attorney_required?: boolean | null;
@@ -266,6 +267,7 @@ export type CustomerContractRow = {
   green_fee_value: number | null;
   binding_months: number | null;
   notice_months: number | null;
+  notice_days?: number | null;
   optional_fee_lines: Array<Record<string, unknown>> | null;
   starts_at: string | null;
   expected_start_at?: string | null;

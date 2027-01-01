@@ -1,3 +1,5 @@
+import { portalAgreementFieldsEnabled } from './publicDto'
+import { portalAgreementReferences } from './portalAgreementReferences'
 import { createHash } from 'node:crypto'
 import { ApiInputError } from '@/lib/api/strictRequest'
 import { supabaseService } from '@/lib/supabase/service'
@@ -126,7 +128,18 @@ export async function listCustomerPoaArchives(scope: PoaArchiveCustomerScope, in
   const page = buildPortalDatabasePage((data ?? []) as Row[], { ...scope, resource: RESOURCE, limit: input.limit, orderColumn: 'id' })
   const owners = new Map([[scope.customerId, true]])
   const items = []
-  for (const row of page.items) items.push(await verifiedListProjection(row, scope, owners))
+  const references = portalAgreementFieldsEnabled() ? await portalAgreementReferences(scope, page.items, true) : null
+  for (const [index, row] of page.items.entries()) {
+    const item = await verifiedListProjection(row, scope, owners)
+    if (!references) {
+      items.push(item)
+      continue
+    }
+    const signed = [row.signed_at, row.accepted_at].some(value => clean(value) && Number.isFinite(Date.parse(String(value))))
+    const scopes = signed ? poaMailEvidence(row).signedScopes.filter(value =>
+      value === 'supplier_switch' || value === 'facility_information_lookup') : []
+    items.push({ ...item, ...references[index], signed_scopes: [...new Set(scopes)] })
+  }
   await requirePortalRetentionAccess(scope)
   return { data: items, page: page.page }
 }

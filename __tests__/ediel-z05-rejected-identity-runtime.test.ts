@@ -88,7 +88,7 @@ function rpcPort(name: string, args: Row) {
   throw Error('UNDECLARED_REJECTION_RPC:' + name)
 }
 // Bolagets egna fakta (SIM-12) hör inte till det här provet. De prövas i ediel-prodat-sender-runtime.test.ts och ediel-prodat-received-own-facts.test.ts.
-vi.mock('@/lib/ediel/prodat/receivedOwnFacts',()=>({receivedOwnFactIssues:async()=>[]}))
+vi.mock('@/lib/ediel/prodat/receivedOwnFacts',()=>({ repliedOutsideEdiel: async () => false, receivedOwnFactIssues:async()=>[]}))
 vi.mock('@/lib/supabase/service', () => ({supabaseService: {from: (name: string) => table(name), rpc: (name: string, args: Row) => {
   const value = rpcPort(name, args), promise = Promise.resolve(value)
   return Object.assign(promise, {abortSignal: () => promise})

@@ -72,6 +72,7 @@ const ERRORS: Record<string, string> = {
   last_resort_terms_fixed_price: 'Priset per kilowattimme får inte vara bestämt för en viss tidsperiod (11 kap. 30 §).',
   last_resort_terms_missing: 'Ange vilket avtal ur utbudet villkoren svarar mot och uppsägningstiden i dagar.',
   last_resort_terms_not_marketed: 'Villkoren måste svara mot ett avtal i det marknadsförda utbudet den dag användaren informerades (11 kap. 30 §).',
+  last_resort_terms_notice_mismatch: 'Uppsägningstiden måste stämma med tiden i det valda erbjudandet.',
   last_resort_terms_notice_too_long: 'Uppsägningstiden får inte vara längre än 14 dagar (11 kap. 30 §).',
 }
 

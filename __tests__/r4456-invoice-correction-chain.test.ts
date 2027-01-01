@@ -26,6 +26,8 @@ beforeAll(async () => {
   await applyForwardMigration(db,'20261226500000_corrected_underlay_exits')
   await applyForwardMigration(db,'20270120587001_single_credit_completion')
   await applyForwardMigration(db,'20270120679285_correction_full_credit')
+  await applyForwardMigration(db, '20270120679400_correction_task_on_finalized_underlay')
+  await applyForwardMigration(db, '20270120680510_estimated_consumption_billing')
   await db.exec("select set_config('request.jwt.claims','{\"role\":\"service_role\"}',false)")
   for (const file of ['20261001012305_ediel_customer_record_class_retention.sql','20261001071000_ediel_invoice_file_copy_class_retention.sql']) {
     await db.exec(readMigration(file).match(/^INSERT INTO gridex_ediel_retention\.\w+_catalog[\s\S]*?;$/m)![0])
@@ -40,7 +42,7 @@ beforeAll(async () => {
   for (const [j,key] of ['billing_underlay.write','billing_underlay.export','billing_adjustment.full_credit_decide'].entries()) {
     await seed('insert into permissions(id,key,name) values($1,$2,$2)',[uuid(60+j),key])
     for (const c of companies) {
-      if (!j) await seed("insert into company_memberships(company_id,user_id) values($1,$2),($1,$3)",[c,ACTOR,finance])
+      if (!j) await seed("insert into company_memberships(company_id,user_id) values($1,$2),($1,$3) on conflict do nothing",[c,ACTOR,finance])
       await seed('insert into user_permissions(company_id,user_id,permission_id) values($1,$2,$3)',[c,j===2 ? finance : ACTOR,uuid(60+j)])
     }
   }

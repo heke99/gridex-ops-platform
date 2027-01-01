@@ -170,7 +170,7 @@ export function assessWithdrawal(input: WithdrawalAssessmentInput): WithdrawalAs
   }
 }
 
-type StopFilter = { column: string; value: string | string[] | null; op?: 'eq' | 'in' | 'is' }
+type StopFilter = { column: string; value: string | string[] | null; op?: 'eq' | 'in' | 'is' | 'neq' }
 
 async function updateTableSafely(
   table: string,
@@ -183,7 +183,7 @@ async function updateTableSafely(
       ? query.in(filter.column, filter.value)
       : filter.op === 'is'
         ? query.is(filter.column, null)
-        : query.eq(filter.column, String(filter.value))
+        : query[filter.op === 'neq' ? 'neq' : 'eq'](filter.column, String(filter.value))
   }
   const { data, error } = await query.select('id')
   // Every caller is a mandatory stop: an unknown table/column or a rejected value must
@@ -266,10 +266,20 @@ export function planCustomerCaseOperationalStops(caseRow: CustomerCaseRow): Cust
       register('billing_underlays', chosen(['site_id', 'customer_site_id'])),
     ] }
   }
+  // När en ånger sparas avgör withdrawal_case_stop_v1 vilka byten som hör till
+  // avtalet och stoppar osända anmälningar via deras käll-id. Mätpunkten kan vara
+  // delad. Ett redan begärt återtag måste också ligga kvar.
+  const outboundFilters: StopFilter[] = [outboundOpen]
+  if (caseRow.case_type === 'withdrawal') {
+    outboundFilters.push(
+      { column: 'request_type', op: 'neq', value: 'supplier_switch' },
+      { column: 'request_type', op: 'neq', value: 'supplier_switch_cancellation' },
+    )
+  }
   return { scope: 'contract', contractId, registers: [
     register('customer_info_requests', bySite(['site_id'])),
     register('metering_permissions', byMeterOrSite(['site_id', 'customer_site_id'])),
-    register('outbound_requests', byMeterOrSite(['site_id', 'customer_site_id'], [outboundOpen])),
+    register('outbound_requests', byMeterOrSite(['site_id', 'customer_site_id'], outboundFilters)),
     register('partner_exports', byMeterOrSite(['site_id'], [exportOpen])),
     register('billing_underlays', [
       [...base, { column: 'customer_contract_id', value: contractId }],
@@ -293,7 +303,7 @@ export async function previewCustomerCaseOperationalStops(registeredCase: Custom
           ? query.in(filter.column, filter.value)
           : filter.op === 'is'
             ? query.is(filter.column, null)
-            : query.eq(filter.column, String(filter.value))
+            : query[filter.op === 'neq' ? 'neq' : 'eq'](filter.column, String(filter.value))
       }
       const { count, error } = await query
       if (error) throw error

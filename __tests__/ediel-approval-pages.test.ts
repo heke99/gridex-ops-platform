@@ -2,7 +2,7 @@
 // Samtliga familjer, även historiska APERAK-rader, når den riktiga versionsmotorn.
 import { renderToReadableStream } from 'react-dom/server'
 import type { ReactNode } from 'react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { EDIEL_RULE_EDITION_PUBLISHED } from '@/lib/ediel/ruleEditionPublished.generated'
 import { createFakeSupabase } from './helpers/supabaseMock'
 
@@ -61,9 +61,17 @@ const messages: Record<string, unknown>[] = []
 const tables = { companies: [company], ediel_message_rules: rules, ediel_messages: messages }
 const { client, calls } = createFakeSupabase({ tables })
 const rpc = vi.fn((name: string, input: Record<string, unknown>) => {
+  if (name === 'gridex_platform_mail_freeze_v1') {
+    expect(input).toStrictEqual({})
+    return { data: { globallyFrozen: true, frozenChannels: [], updatedAt: '2027-01-01T10:00:00Z' }, status: 200, error: null }
+  }
   if (name === 'gridex_first_z03_status_v1') {
     expect(input).toStrictEqual({ p_company_id: companyId })
     return { data: { companyId, choice: null, allowed: false, pending: false, bindingId: null }, status: 200, error: null }
+  }
+  if (name === 'gridex_answer_alarm_recipient_view_v1') {
+    expect(input).toStrictEqual({ p_company: companyId })
+    return { data: { companyId, currentUserId: null, chosenUnavailable: false, owners: [], notSent: 0, candidates: [] }, status: 200, error: null }
   }
   if (name === 'gridex_first_mail_overview_v1' || name === 'gridex_first_send_owner_view_v1') {
     expect(input).toStrictEqual({ p_company: companyId })
@@ -103,6 +111,7 @@ const rpc = vi.fn((name: string, input: Record<string, unknown>) => {
     },
     gridex_ediel_platform_recipient_trust_overview_v1: { proposals: [], editions: [], crlAlarms: [] },
     ediel_list_ca_root_decisions_v1: [],
+    ediel_grid_owner_send_review_v1: null,
     gridex_ediel_certificate_trust_admin_overview_v1: { proposals: [], plaintextAlarms: [], crlAlarms: [] },
     ediel_new_business_overview_v1: {
       mayApprove: true, companies: [],
@@ -194,6 +203,18 @@ vi.mock('@/lib/ediel/operations/alarmMail', () => ({ readAlarmMailStatus: async 
 vi.mock('@/lib/ediel/operations/wrongRecipientErasure', () => ({ readWrongRecipientErasureSetting: async () => null }))
 
 const outside = vi.fn(() => { throw Error('Externa anrop är inte tillåtna') })
+// Ladda sidans beroenden före första APERAK-fallet. Alla fall har samma
+// tidsgräns för själva läsningen och renderingen, även vid kall start.
+beforeAll(async () => {
+  vi.stubGlobal('fetch', outside)
+  try {
+    await import('@/app/admin/ediel/messages/[id]/page')
+    expect(outside).not.toHaveBeenCalled()
+    expect(calls).toEqual([])
+    expect(rpc).not.toHaveBeenCalled()
+  } finally { vi.unstubAllGlobals() }
+}, 120_000)
+
 beforeEach(() => {
   messages.length = 0
   calls.length = 0
@@ -354,7 +375,7 @@ const searchParams = Promise.resolve({ companyId, company: companyId, environmen
 const pages: [string, () => Promise<ReactNode>][] = [
   ['Globala Ediel-regler', async () => (await import('@/app/admin/platform/ediel/rules/page')).default()],
   ['Ediel-versioner', async () => (await import('@/app/admin/platform/ediel/versions/page')).default()],
-  ['Ediel Readiness', async () => (await import('@/app/admin/ediel/readiness/page')).default({ searchParams })],
+  ['Förberedelser för Ediel', async () => (await import('@/app/admin/ediel/readiness/page')).default({ searchParams })],
   ['Route-readiness', async () => (await import('@/app/admin/ediel/route-readiness/page')).default({ searchParams })],
   ['Aktörsgodkännande (AGT)', async () => (await import('@/app/admin/ediel/agt/page')).default({ searchParams })],
   ['L1 · PRODAT L1 · Z03', async () => (await import('@/app/admin/ediel/agt/[testCaseCode]/page')).default({
@@ -409,10 +430,12 @@ it.each(pages)('öppnar %s', async (heading, load) => {
     }
   }
   if (heading === 'Produktionssättning · Provbolag') {
+    expect(text).toContain('Kör driftkontroll')
+    expect(rpc.mock.calls.some(([name]) => name === 'canonical_capture_ediel_configuration_snapshot')).toBe(false)
     expect(rpc).toHaveBeenCalledWith('gridex_first_z03_status_v1', { p_company_id: companyId })
     expect(text).toContain('Den första anmälan kan inte godkännas här.')
     expect(text).not.toContain('Jag godkänner den första anmälan')
-    // De tre delarna på sidan läser rätt bolag och går att läsa.
+    expect(rpc).toHaveBeenCalledWith('gridex_answer_alarm_recipient_view_v1', { p_company: companyId })
     expect(rpc).toHaveBeenCalledWith('gridex_first_mail_overview_v1', { p_company: companyId })
     expect(rpc).toHaveBeenCalledWith('gridex_first_send_owner_view_v1', { p_company: companyId })
     expect(text).toContain('Ingen är utsedd.')

@@ -64,6 +64,9 @@ function fixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     fixture.calls.push({ name, args })
     expect(args.p_company_id).toBe(companyId)
     switch (name) {
+      case 'gridex_read_estimate_corrections_for_underlay_v1':
+        expect(fixture.tables.billing_underlays.some(row => row.company_id === companyId && row.id === args.p_underlay_id)).toBe(true)
+        return Promise.resolve(json([]))
       case 'gridex_read_billing_underlay_source_basis_v1':
         return Promise.resolve(json((args.p_underlay_ids as string[]).map(id => ({
           id, qualified: true, correctionRequired: false, sourceBasisHash: 'f'.repeat(64),
@@ -251,6 +254,7 @@ describe('consolidated invoice pricing area', () => {
     })
     // Planeringen av produktion körs alltid, men rör inga fakturor utan produktion.
     expect(fixture.calls.map(call => call.name).filter(name => name !== 'ediel_plan_production_offsets_v1')).toEqual([
+      'gridex_read_estimate_corrections_for_underlay_v1',
       'gridex_read_billing_underlay_source_basis_v1',
       'gridex_persist_pricing_run',
       'gridex_lock_pricing_run',

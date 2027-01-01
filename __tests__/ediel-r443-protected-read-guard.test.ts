@@ -86,7 +86,26 @@ describe('vakt mot nya läsningar av kundens namn och adress (R19)', () => {
       for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/^ALTER TABLE public\.(\w+)\n([\s\S]*?);/gm)) if (/^\s*ADD COLUMN (IF NOT EXISTS )?customer_id /m.test(body)) tables.push(name)
       for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/CREATE TABLE (?:IF NOT EXISTS )?public\.(\w+)\s*\(([\s\S]*?)\n\);/gi)) if (/^\s*customer_id /m.test(body)) tables.push(name)
       // Även nya vyer som visar kund-id, eller alla kolumner i en tabell, måste stå i maskningens lista.
-      for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/CREATE\s+(?:OR REPLACE\s+)?VIEW\s+public\.(\w+)([\s\S]*?);/gi)) if (/\bcustomer_id\b|\bAS\s+SELECT\s+\w+\.\*/i.test(body)) views.push(name)
+      for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/CREATE\s+(?:OR REPLACE\s+)?VIEW\s+public\.(\w+)([\s\S]*?);/gi)) {
+        // 680563 utökar bolagets befintliga avtalsutbud med uppsägningstid. feed.* är den tidigare
+        // vyn. Kräv just denna ändring och samtliga upplösta kolumner, så att inga kundfält kan tillkomma.
+        if (file === '20270120680563_offer_notice_days.sql' && name === 'tenant_contract_catalog_v') {
+          expect(read(`supabase/migrations/${file}`)).toMatch(
+            /definition := rtrim\(pg_get_viewdef\('public\.tenant_contract_catalog_v'::regclass\), E' ;\\n'\);\s+EXECUTE format\('CREATE OR REPLACE VIEW public\.tenant_contract_catalog_v /)
+          expect(body.trim().replace(/\s+/g, ' ')).toBe(
+            "WITH (security_invoker=true) AS SELECT feed.*, version.notice_days FROM (%s) feed LEFT JOIN public.contract_product_versions version ON version.id=feed.contract_product_version_id', definition)")
+          const catalog = /^CREATE VIEW public\.tenant_contract_catalog_v WITH \(security_invoker='true'\) AS\s+SELECT ([^;]+?)\s+FROM\s/m.exec(schema)
+          const fields = [
+            'company_id', 'assignment_id', 'contract_product_id', 'product_code', 'product_name', 'product_category',
+            'contract_product_version_id', 'version_number', 'customer_type', 'contract_type', 'pricing_model', 'price_plan_id',
+            'price_plan_version_id', 'binding_months', 'notice_months', 'version_status', 'internal_sales_allowed',
+            'website_publication_allowed', 'assignment_status', 'legal_mode', 'valid_from', 'valid_to', 'website_channel_status',
+            'publication_status', 'publication_version_id', 'publication_version_number', 'price_book_id', 'legal_bundle_version_id',
+            'offer_reference', 'publication_sha256',
+          ]
+          expect(catalog?.[1].split(/,\s*/)).toEqual([...fields.map(field => 'feed.' + field), 'version.notice_days'])
+        } else if (/\bcustomer_id\b|\bAS\s+SELECT\s+\w+\.\*/i.test(body)) views.push(name)
+      }
     }
     // NY.64, NY.65. Kundens elproduktion ligger i ett eget schema.
     const production = fs.readdirSync(path.join(root, 'supabase/migrations')).filter(name => name.endsWith('.sql'))

@@ -512,11 +512,27 @@ describe("avslutad tvist, utebliven betalhändelse och betaltid", () => {
     expect(db.item.status_payload).not.toHaveProperty("dispute_request");
   });
 
-  it.each(["invoice.overdue", "invoice.partially_paid", "invoice.reminder_sent", "invoice.collection"])("%s under pågående tvist tar inte bort tvisten", async (type) => {
+  it.each(["invoice.overdue", "invoice.reminder_sent", "invoice.collection"])("%s under pågående tvist tar inte bort tvisten", async (type) => {
     Object.assign(db.item, { provider_status: "disputed", status: "disputed" });
     const result = await run(event("under-tvist", type));
     expect(result.results).toEqual([expect.objectContaining({ outcome: "processed", reason: "stale_provider_state_ignored" })]);
     expect(db.item).toMatchObject({ provider_status: "disputed", status: "disputed" });
     expect(db.portal).toEqual([]);
+  });
+
+  it("en delbetalning under pågående tvist sparas i kvittot en gång, och tvisten är kvar", async () => {
+    Object.assign(db.item, { provider_status: "disputed", status: "disputed", status_payload: { dispute: { receipt: "r" }, last_provider_event_occurred_at: "2026-10-05T10:00:00Z" } });
+    for (let index = 0; index < 2; index += 1) {
+      const result = await run(event("del-1", "invoice.partially_paid", { occurred_at: "2026-10-06T10:00:00Z" }));
+      expect(result.results).toEqual([expect.objectContaining({ outcome: "processed", reason: "part_payment_recorded_during_dispute" })]);
+    }
+    expect(db.item).toMatchObject({ provider_status: "disputed", status: "disputed", status_payload: { dispute: { receipt: "r" }, last_provider_event_occurred_at: "2026-10-05T10:00:00Z" } });
+    expect((db.item.status_payload as { part_payments_during_dispute: unknown[] }).part_payments_during_dispute).toEqual([
+      expect.objectContaining({ event_id: "del-1", occurred_at: "2026-10-06T10:00:00.000Z" })]);
+    expect(db.portal).toEqual([]);
+    // Motprov: utan tvist ändrar delbetalningen läget som förut.
+    Object.assign(db.item, { provider_status: "unpaid", status: "sent", status_payload: {} });
+    await run(event("del-2", "invoice.partially_paid"));
+    expect(db.item.provider_status).toBe("partially_paid");
   });
 });

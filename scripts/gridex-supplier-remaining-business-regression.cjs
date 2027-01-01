@@ -67,7 +67,7 @@ const heldSupplyEffect = statementCode(heldSupply?.thenStatement)
 const appliedSupplyEffect = statementCode(heldSupply?.elseStatement)
 const nativeSupplyEffect = statementCode(namedBody(sourceTree(supplyMarketTransition), 'applySupplyMarketSource'))
 ok(
-  /^import\s*\{\s*applySupplyMarketSource\s*\}\s*from\s*'\.\/supplyMarketTransition';$/m.test(statementCode(legacyTree))
+  /^import\s*\{\s*applySupplyMarketSource(?:,\s*type \w+)*\s*\}\s*from\s*'\.\/supplyMarketTransition';$/m.test(statementCode(legacyTree))
     && /^const sourceResult = sourceSupplyResult \?\? await applySupplyMarketSource\(\{ actorUserId: input\.actorUserId, message: input\.message \}\);$/m.test(acceptedSupplyEffect)
     && /^outcome = 'manual_review_required';\nreviewRequired = true;$/m.test(heldSupplyEffect)
     && /^updated\.push\('supplier_switch_requests', 'customer_supply_periods'\);$/m.test(appliedSupplyEffect)

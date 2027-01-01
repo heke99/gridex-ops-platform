@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { GET, POST } from '@/app/api/cron/reconciliation/daily/route'
 
-const ports = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), readiness: vi.fn() }))
+const ports = vi.hoisted(() => ({ from: vi.fn(), or: vi.fn(), rpc: vi.fn(), readiness: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: ports.from, rpc: ports.rpc } }))
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: ports.readiness }))
 
@@ -36,6 +36,7 @@ function tableQuery(table: string) {
     range: (from: number, to: number) => { page = [from, to]; return chain },
     select: () => chain,
     eq: () => chain,
+    or: (filter: string) => { ports.or(table, filter); return chain },
     neq: () => chain,
     in: () => chain,
     is: () => chain,
@@ -55,6 +56,7 @@ beforeEach(() => {
   vi.stubEnv('CRON_SECRET', undefined)
   reads.clear()
   ports.from.mockReset()
+  ports.or.mockClear()
   mountRoster([{ id: tenantA, status: 'active' }, { id: tenantB, status: 'active' }], 1000)
   ports.readiness.mockReset().mockResolvedValue(undefined)
   canonical.mockReset().mockImplementation(async (companyId: string) => ({
@@ -152,6 +154,9 @@ it('keeps detected business findings and a scoped successful report at HTTP 200'
     },
   })
   expect(body.result.applicationChecks.criticalCount).toBeGreaterThan(0)
+  expect(ports.or.mock.calls).toEqual([
+    ['billing_underlays', 'source_system.is.null,source_system.neq.consumption_estimate_reconciliation,payload->reconciliation_of.is.null'],
+  ])
   expect(body).not.toHaveProperty('code')
   expect(canonical).toHaveBeenCalledExactlyOnceWith(tenantA.toUpperCase())
   expect(ports.from).not.toHaveBeenCalledWith('companies')

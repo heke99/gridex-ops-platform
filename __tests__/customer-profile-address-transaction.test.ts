@@ -37,12 +37,14 @@ vi.mock('@/lib/supabase/service', () => ({
         if (table === 'customer_sites') {
           const site = matchSite()
           if (action === 'update' && site) { m.updates.push(patch); Object.assign(site, patch) }
-          return { data: site, error: null }
+          return { data: site ? { ...site } : null, error: null }
         }
         // API-56: the keyed receipt lookup finds no earlier receipt; only the insert returns one.
         if (table === 'customer_portal_completions') { if (action !== 'insert') return { data: null, error: null }; m.completion++; return { data: { id: 'completion', completion_reference: 'completion_public', status: 'accepted', created_at: '2026-10-09' }, error: null } }
         if (table === 'customer_site_address_conflicts') { m.conflicts.push(patch); return { data: null, error: null } }
-        if (table === 'customer_site_address_history') { m.history.push(patch); return { data: null, error: null } }
+        if (table === 'customer_site_address_history') {
+          if (action === 'read') return { data: m.history.find(r => r.snapshot.portal_request_hash === filters['snapshot->>portal_request_hash']) ?? null, error:null }
+          m.history.push(patch); return { data: null, error: null } }
         throw Error(table)
       }
       const b: any = {
@@ -84,7 +86,14 @@ beforeEach(() => {
   m.history = []
   m.conflicts = []
   m.completion = 0
-  m.rpc.mockReset()
+  m.rpc.mockReset().mockImplementation(async (name, args) => {
+    if (name !== 'gridex_commit_customer_site_address' || !args.p_metadata?.portal_request_hash) throw Error(name)
+    const target = m.sites.find(r => r.id === args.p_site_id && r.company_id === args.p_company_id && r.customer_id === args.p_customer_id)
+    if (!target || target.address_hash !== args.p_address_hash) throw Error('unexpected address')
+    m.history.push({ address_hash: target.address_hash, snapshot: { portal_request_hash: args.p_metadata.portal_request_hash, previous_care_of: target.care_of, care_of: args.p_care_of } })
+    if (args.p_care_of) target.care_of = args.p_care_of
+    return { data: null, error: null }
+  })
   m.contactChange.mockReset()
   m.contactChange.mockImplementation(async (i: any) => { Object.assign(m.customer, i.customerPatch); return { changed: true } })
 })
@@ -118,7 +127,18 @@ describe('F22 combined profile update validates the resource chain before mutati
 })
 
 describe('F20 care_of change on the same physical address is persisted', () => {
-  it('route persists new care_of without native re-commit or routing invalidation', async () => {
+  it('skapar ingen konflikt vid tappat kvitto efter ny nätägarverifiering', async () => {
+    m.sites = [site()]
+    const retry = () => POST(req({ facility_data: { facility_reference:'facility', address: { street:'Street 1', postal_code:'12345', city:'City', country:'SE', care_of:'First' } } }))
+    expect((await retry()).status).toBe(200)
+    m.sites = [site({ street:'Later', address_hash:'verified', address_source:'grid_owner_response', address_verified_at:'2027-01-01T10:00:00Z' })]
+    const response = await retry()
+    expect(m.conflicts).toHaveLength(0)
+    expect(m.rpc).toHaveBeenCalledTimes(1)
+    expect((await response.json()).data.address_result.status).toBe('unchanged')
+    expect(m.sites[0].street).toBe('Later')
+  })
+  it('route persists new care_of with a keyed command and no routing invalidation', async () => {
     m.sites = [site({ care_of: 'Old Recipient', address_source: 'grid_owner_response', address_verified_at: '2026-10-01T00:00:00Z', address_verification_method: 'grid_owner_response' })]
     const response = await POST(req({ facility_data: { facility_reference: 'facility', address: { street: 'Street 1', postal_code: '12345', city: 'City', country: 'SE', care_of: 'New Recipient' } } }))
     expect(response.status).toBe(200)
@@ -127,7 +147,9 @@ describe('F20 care_of change on the same physical address is persisted', () => {
     expect(m.sites[0].care_of).toBe('New Recipient')
     expect(m.sites[0].address_hash).toBe(hash)
     expect(m.sites[0].address_verified_at).toBe('2026-10-01T00:00:00Z')
-    expect(m.rpc).not.toHaveBeenCalled()
+    expect(m.rpc).toHaveBeenCalledWith('gridex_commit_customer_site_address', expect.objectContaining({
+      p_metadata: expect.objectContaining({ portal_request_hash: expect.stringMatching(/^[0-9a-f]{64}$/) }),
+    }))
     expect(m.history).toEqual([expect.objectContaining({ address_hash: hash, snapshot: expect.objectContaining({ care_of: 'New Recipient', previous_care_of: 'Old Recipient' }) })])
   })
 
@@ -188,9 +210,9 @@ describe('F21 native gridex_commit_customer_site_address under the locked row (P
   const C = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
   const S = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
   let db: PGlite
-  const commit = (company: string, street: string, h: string, source: string, careOf: string | null = null) => db.query(
-    `select public.gridex_commit_customer_site_address($1,$2,$3,$4,'12345','City','SE',$5,null,$6,$7,$8,'ref-'||$8,'{}'::jsonb,null)`,
-    [company, C, S, street, careOf, `${street}|12345|city|se`, h, source],
+  const commit = (company: string, street: string, h: string, source: string, careOf: string | null = null, key?: string) => db.query(
+    `select public.gridex_commit_customer_site_address($1,$2,$3,$4,'12345','City','SE',$5,null,$6,$7,$8,'ref-'||$8,$9::jsonb,null)`,
+    [company, C, S, street, careOf, `${street}|12345|city|se`, h, source, JSON.stringify({ portal_request_hash: key })],
   )
   const row = async () => (await db.query<any>(`select * from customer_sites where id = '${S}'`)).rows[0]
 
@@ -210,6 +232,7 @@ describe('F21 native gridex_commit_customer_site_address under the locked row (P
       CREATE TABLE customer_addresses(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_id uuid,customer_id uuid,type text,street_1 text,street_2 text,postal_code text,city text,country text,is_active boolean,metadata jsonb,created_at timestamptz,updated_at timestamptz);
       CREATE TABLE customer_site_address_history(company_id uuid,customer_id uuid,customer_site_id uuid,address_hash text,source text,source_reference text,actor_user_id uuid,snapshot jsonb);`)
     await db.exec(readFileSync('supabase/migrations/20261009140000_customer_site_address_source_authority.sql', 'utf8'))
+    await db.exec(readFileSync('supabase/migrations/20270120680564_portal_address_receipt.sql', 'utf8'))
   }, 20_000)
   afterAll(async () => { await db?.close() })
   beforeEach(async () => {
@@ -240,6 +263,21 @@ describe('F21 native gridex_commit_customer_site_address under the locked row (P
     await db.exec(`UPDATE customer_sites SET address_verified_at=null,address_verification_method=null,address_source='tenant_api'`)
     await commit(A, 'Street 2', 'h2', 'customer_portal')
     expect(await row()).toMatchObject({ street: 'Street 2', address_source: 'customer_portal', address_status: 'candidate' })
+  })
+
+  it('PROD-228: a lost receipt cannot roll back a later street or recipient', async () => {
+    await db.exec("update customer_sites set address_verified_at=null,address_verification_method=null,address_source='customer_portal'")
+    const first = () => commit(A, 'Street 2', 'h2', 'customer_portal', 'First', 'a'.repeat(64))
+    await first()
+    await first()
+    await commit(A, 'Street 2', 'h2', 'customer_portal', 'Later', 'b'.repeat(64))
+    await first()
+    expect((await row()).care_of).toBe('Later')
+    await commit(A, 'Street 3', 'h3', 'customer_portal', null, 'c'.repeat(64))
+    await first()
+    expect((await row()).street).toBe('Street 3')
+    expect((await db.query('select * from customer_site_address_history')).rows).toHaveLength(3)
+    await expect(commit(B, 'Street 2', 'h2', 'customer_portal', 'First', 'a'.repeat(64))).rejects.toThrow(/customer_site_not_found/)
   })
 
   it('other-tenant commit is not found and does not touch the row', async () => {

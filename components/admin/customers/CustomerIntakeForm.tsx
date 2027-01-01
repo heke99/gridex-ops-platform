@@ -1,5 +1,6 @@
 "use client";
 
+import { noticePeriodText } from "@/lib/customer-contracts/noticePeriod";
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import { InvoiceFeeNotice } from "@/components/admin/contracts/InvoiceFeeNotice";
 import { INVOICE_FEE_NOTICE } from "@/lib/customer-contracts/invoiceFeeRule";
@@ -54,6 +55,7 @@ type ContractOfferOption = {
   green_fee_value: number | null;
   default_binding_months: number | null;
   default_notice_months: number | null;
+  default_notice_days?: number | null;
   optional_fee_lines: Array<Record<string, unknown>> | null;
 };
 
@@ -226,7 +228,7 @@ function ContractOfferSummary({ offer }: { offer: ContractOfferOption }) {
     ["Månadsavgift", formatAmount(offer.monthly_fee_sek, "kr")],
     ["Fakturaavgift", formatAmount(offer.invoice_fee_sek, "kr/faktura")],
     ["Bindningstid", offer.default_binding_months !== null ? `${offer.default_binding_months} mån` : "Ingen"],
-    ["Uppsägningstid", offer.default_notice_months !== null ? `${offer.default_notice_months} mån` : "–"],
+    ["Uppsägningstid", noticePeriodText({ notice_months: offer.default_notice_months, notice_days: offer.default_notice_days }) ?? "–"],
   ];
   const oneOff: Array<[string, number | null]> = [
     ["Startavgift", offer.start_fee_sek],
@@ -929,7 +931,7 @@ export default function CustomerIntakeForm({
               ))}
             </select>
             {!gridOwners.length && <span className="text-sm text-amber-900">
-              Ingen verifierad nätägare kan väljas för bolaget. Be en plattformsadministratör kontrollera nätägarregistret, Ediel-id och rutten.
+              Ingen verifierad nätägare kan väljas för bolaget. Be Gridex kontrollera att nätägaren kan ta emot meddelanden.
             </span>}
             <FieldError state={state} name="gridOwnerId" />
           </label>

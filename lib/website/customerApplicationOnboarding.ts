@@ -17,6 +17,7 @@ import { fullName, selectedOfferFields, websiteLegalVersionsSnapshot } from "./c
 import type { WebsiteContractCreateResult } from "./customerApplicationCommunication";
 import { explicitMeteringGridAreaCode, explicitMeteringGridOwnerId, explicitMeteringPriceAreaCode, requestedAnnualConsumption, requestedSiteMoveInDate, websiteSiteCanonicalFields } from "./customerApplicationCore";
 import type { WebsiteLegalAcceptanceVersion } from "./customerApplicationLegal";
+import { websiteCompanySigner } from "@/lib/customer-contracts/companySigner";
 import { assessWebsitePoaVerification, websitePoaVerificationMetadata, type ApplicationInput, type NormalizedStructuredPoa } from "./customerApplicationSchemas";
 import { WEBSITE_APPLICATION_CONTRACT_CHANNEL, WEBSITE_APPLICATION_CONTRACT_SOURCE_TYPE, WEBSITE_APPLICATION_READY_CONTRACT_STATUS, WebsiteApplicationError, clean, digits, isUuid, normalizedEmail } from "./customerApplicationShared";
 import type { CustomerRow, RequestAuditMetadata } from "./customerApplicationShared";
@@ -192,8 +193,10 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
   const now = new Date().toISOString();
   // The website's POA claim is stored as pending_verification and cannot
   // unlock Z03 or any other fullmakt-gated step until staff verify it.
+  const companySigner = await websiteCompanySigner(companyId, customer?.customer_type, input.structuredPoa, input.structuredPoa?.acceptedAt ?? now);
   const poaVerification = assessWebsitePoaVerification({
     signerIdentityNumber: input.structuredPoa?.signerIdentityNumber ?? null,
+    signerStatementAccepted: companySigner?.authority_mode === "accept_statement",
     customer,
   });
 
@@ -354,6 +357,7 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
       green_fee_value: selected.greenFeeValue,
       binding_months: input.body.contract?.binding_months ?? null,
       notice_months: input.body.contract?.notice_months ?? null,
+      ...(input.body.contract?.notice_days == null ? {} : { notice_days: input.body.contract.notice_days }),
       terms_version: selected.termsVersion,
       agreement_channel: WEBSITE_APPLICATION_CONTRACT_CHANNEL,
       metadata: {
@@ -506,6 +510,7 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
             legal_text: { id: poaLegal?.id ?? null, type: poaLegal?.type ?? 'power_of_attorney',
               title: poaLegal?.title ?? null, version: poaLegal?.version ?? null, body: poaLegal?.body ?? null },
             scopes: exactSignedScopes, accepted_at: input.structuredPoa.acceptedAt ?? now,
+            ...(companySigner ? { company_signer: companySigner } : {}),
           },
           signer_name: input.structuredPoa.signerName,
           signer_identity_number: input.structuredPoa.signerIdentityNumber,

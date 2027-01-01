@@ -1,3 +1,4 @@
+import { noticePeriodText } from '@/lib/customer-contracts/noticePeriod'
 import type { EmailAttachment } from '@/lib/email/providers/types'
 import { documentFontObjects, documentFontSupports, documentFontText } from '@/lib/pdf/documentFont'
 import { withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
@@ -44,6 +45,7 @@ export type AgreementPdfInput = {
   priceLines?: string[]
   bindingMonths?: number | null
   noticeMonths?: number | null
+  noticeDays?: number | null
   /** Kunden avböjde den valfria fullmakten. */
   powerOfAttorneyDeclined?: boolean
   legalVersions: AgreementPdfLegalVersion[]
@@ -209,7 +211,7 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
   if (contractTypeLabel) lines.push({ text: `Avtalstyp: ${contractTypeLabel}` })
   lines.push({ text: `Önskat startdatum: ${formatDate(input.startsAt)}` })
   lines.push({ text: `Bindningstid: ${monthLabel(input.bindingMonths)}` })
-  lines.push({ text: `Uppsägningstid: ${monthLabel(input.noticeMonths)}` })
+  lines.push({ text: `Uppsägningstid: ${noticePeriodText({ notice_months: input.noticeMonths, notice_days: input.noticeDays }) ?? 'Ej angivet'}` })
 
   lines.push({ text: '' })
   lines.push({ text: 'PRIS', style: 'heading' })

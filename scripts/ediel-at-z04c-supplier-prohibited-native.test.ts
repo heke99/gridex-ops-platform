@@ -13,6 +13,7 @@ vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: sm
 import { seedNormalSwitchNativeFixture, futureNativeSupplyDate, nativeSql as sql, literal } from './helpers/ediel-normal-switch-native-fixture'
 import { seedOriginalMailboxNative } from './helpers/originalMailboxNative'
 import { buildCancellationProspectiveZ04 } from './helpers/ediel-cancellation-prospective-source-2ea'
+import { nativeProdatReception, type NativeProdatMail } from './helpers/nativeProdatReception'
 import { CLOSURE_OBJECT } from '../__tests__/helpers/closureWireFixtures'
 import { supabaseService } from '@/lib/supabase/service'
 import { getEdielMessageById } from '@/lib/ediel/db'
@@ -53,21 +54,26 @@ async function seed(): Promise<Fixture> {
 function envelope(f: Fixture, source: string) {
   const body = tokenizeEdifact(source).segments.filter(segment => !['UNA', 'UNB', 'UNH', 'UNT', 'UNZ'].includes(segment.tag))
     .map(segment => segment.tag === 'BGM' ? `BGM+Z04+${randomUUID().replaceAll('-', '').slice(0,20)}+9+AB` : segment.raw)
-  return EdifactEnvelopeCodec.encode({ sender: f.receiver, receiver: f.sender, senderQualifier: '14', receiverQualifier: '14',
+  const reception = nativeProdatReception()
+  const wire = EdifactEnvelopeCodec.encode({ sender: f.receiver, receiver: f.sender, senderQualifier: '14', receiverQualifier: '14',
     applicationReference: '23-DDQ-PRODAT', acknowledgementRequest: true, environment: 'test',
     interchangeReference: randomUUID().replaceAll('-', '').slice(0,14), messages: [{ messageReference: randomUUID().replaceAll('-', '').slice(0,14),
-      messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A', businessSegments: body }] })
+      messageTypeToken: reception.version.messageTypeToken, businessSegments: body }] })
+  return { ...reception, wire }
 }
 // The ordinary L confirmation and its exact C share every physical key.
-const z04l = (f: Fixture) => buildCancellationProspectiveZ04(f)
+function z04l(f: Fixture) {
+  const reception = nativeProdatReception()
+  return { ...reception, wire: buildCancellationProspectiveZ04(f, reception.received) }
+}
 const z04c = (f: Fixture, mutate: (wire: string) => string = wire => wire) =>
   envelope(f, mutate(buildCancellationProspectiveZ04(f).replace('CAV+Z22', 'CAV+Z24')))
 async function nativePhase<T>(phase: string, run: () => Promise<T>): Promise<T> {
   try { return await run() } catch (cause) { throw new Error('native_z04c_phase:' + phase, { cause }) }
 }
-async function receiveProdat(f: Fixture, wire: string, subtype: 'L' | 'C') {
+async function receiveProdat(f: Fixture, { wire, receivedAt, edition }: NativeProdatMail, subtype: 'L' | 'C') {
   return nativePhase('public_intake_Z04' + subtype, async () => {
-    const receivedAt = new Date().toISOString(), config = assertEdielSmtpReadiness()
+    const config = assertEdielSmtpReadiness()
     const mail = await seedOriginalMailboxNative(sql, literal, { reuseCompanyMailbox: true, companyId: f.companyId, environment: 'test', raw: wire, receivedAt, smtpFrom: config.from })
     const outboundMatch = await matchOutboundRequestForInbound({ companyId: f.companyId, environment: mail.environment, parsed: mail.parsed,
       inboundEmailMessageId: mail.inboundEmailMessageId, parseResultId: mail.parseResultId })
@@ -77,7 +83,7 @@ async function receiveProdat(f: Fixture, wire: string, subtype: 'L' | 'C') {
     expect(typeof id, 'public_creator_must_return_actual_source').toBe('string')
     const message = await getEdielMessageById(id!)
     expect(message).toMatchObject({ id, company_id: f.companyId, environment: 'test', direction: 'inbound', message_code: 'Z04',
-      application_reference: '23-DDQ-PRODAT', raw_payload: wire, rule_profile_key: `PRODAT:Z04:${subtype}:26.A:r3` })
+      application_reference: '23-DDQ-PRODAT', raw_payload: wire, rule_profile_key: `PRODAT:Z04:${subtype}:${edition}` })
     expect(sql(`SELECT to_jsonb(count(*)) FROM gridex_ediel_inbound_receptions.receptions WHERE company_id=${literal(f.companyId)}
       AND source_message_id=${literal(id)} AND classification='first_reception';`)).toBe(1)
     return message!
@@ -278,7 +284,7 @@ describe('actual native received Z04C prohibited effects', () => {
   it.each(['226', '260', '223', '210', '227', '228', '232', '231', '233', '234', '262'])('holds individually omitted required Z04C field %s with its actual national diagnostic', async fieldNumber => {
     const f = await seed(); await confirmed(f)
     const before = business(f)
-    const wire = z04c(f, wire => {
+    const incoming = z04c(f, wire => {
       const parsed = tokenizeEdifact(wire), terminator = parsed.una.segmentTerminator
       if (fieldNumber === '223') {
         const index = parsed.segments.findIndex(segment => segment.tag === 'CCI' && segmentComposite(segment, 2, parsed.una)[0] === 'Z13')
@@ -304,6 +310,7 @@ describe('actual native received Z04C prohibited effects', () => {
       children[element] = ''
       return wire.replace(party!.raw, children.join(parsed.una.dataElementSeparator))
     })
+    const { wire, receivedAt, edition } = incoming
     if (fieldNumber === '223') {
       // Without its own 223 the received wire cannot name a C profile. Observe
       // the actual national diagnostic and the public creator's refusal.
@@ -314,7 +321,7 @@ describe('actual native received Z04C prohibited effects', () => {
       expect(diagnostic.applicationErrors.length).toBeGreaterThan(0)
       expect(diagnostic.applicationErrors.every(isQualifiedProdatApplicationError)).toBe(true)
       const mail = await seedOriginalMailboxNative(sql, literal, { reuseCompanyMailbox: true, companyId: f.companyId, environment: 'test', raw: wire,
-        receivedAt: new Date().toISOString(), smtpFrom: assertEdielSmtpReadiness().from })
+        receivedAt, smtpFrom: assertEdielSmtpReadiness().from })
       const outboundMatch = await matchOutboundRequestForInbound({ companyId: f.companyId, environment: mail.environment, parsed: mail.parsed,
         inboundEmailMessageId: mail.inboundEmailMessageId, parseResultId: mail.parseResultId })
       const meteringPointMatch = await matchMeteringPointForInbound({ companyId: f.companyId, parsed: mail.parsed })
@@ -325,16 +332,16 @@ describe('actual native received Z04C prohibited effects', () => {
         if (id) {
           // If a source is born, it must not resolve a C profile or execute.
           const born = (await getEdielMessageById(id))!
-          expect(born.rule_profile_key).not.toBe('PRODAT:Z04:C:26.A:r3')
+          expect(born.rule_profile_key).not.toBe(`PRODAT:Z04:C:${edition}`)
           await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: id })
           expect(ownTransitions(f, id)).toBe(0); expect(positiveAperaks(f, id)).toBe(0)
         }
       } finally { warning.mockRestore() }
-      expect(sql(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND raw_payload=${literal(wire)} AND rule_profile_key='PRODAT:Z04:C:26.A:r3';`)).toBe(0)
+      expect(sql(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND raw_payload=${literal(wire)} AND rule_profile_key=${literal('PRODAT:Z04:C:' + edition)};`)).toBe(0)
       expect(business(f)).toEqual(before)
       return
     }
-    const c = await receiveProdat(f, wire, 'C')
+    const c = await receiveProdat(f, incoming, 'C')
     const decision = await resolveCanonicalRuntimeDecisionWithRegistry(c, { actorUserId: f.actorUserId })
     expect(decision.syntaxDecision, JSON.stringify(decision.issues)).toBe('accepted')
     expect(decision.issues).toContainEqual(expect.objectContaining({ prodatDiagnostic: expect.objectContaining({ fieldNumber }) }))

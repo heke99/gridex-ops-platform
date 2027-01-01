@@ -741,6 +741,7 @@ export async function startAutomaticOnboardingAction(
     if (!job.redirectedToManualFacilityRequest) {
       after(() =>
         processCustomerOperationJobs({
+          job: { id: job.id, companyId },
           workerId: `customer-card:${job.id}`,
           limit: 1,
         }).catch((error) => console.error("[customer-operation] background start failed", error)),
@@ -797,6 +798,7 @@ export async function requestSupplierSwitchAutomationAction(
     if (!job.redirectedToManualFacilityRequest) {
       after(() =>
         processCustomerOperationJobs({
+          job: { id: job.id, companyId },
           workerId: `customer-switch:${job.id}`,
           limit: 1,
         }).catch((error) => console.error("[customer-operation] switch background start failed", error)),

@@ -144,6 +144,7 @@ export const priceOptionSchema = z
       .default("both"),
     binding_months: z.number().int().min(0).max(240),
     notice_months: z.number().int().min(0).max(36),
+    notice_days: z.number().int().min(1).max(365).optional(),
     auto_renew_enabled: z.boolean(),
     renewal_term_months: z.number().int().min(1).max(120).nullable(),
     default: z.boolean().default(false),
@@ -160,6 +161,10 @@ export const priceOptionSchema = z
   })
   .strict()
   .superRefine((option, context) => {
+    if (option.notice_days != null && option.notice_months !== 0) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["notice_days"],
+        message: "Ange uppsägningstiden i månader eller i dagar, inte båda." });
+    }
     if (
       option.auto_renew_enabled &&
       option.renewal_term_months === null

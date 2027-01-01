@@ -11,7 +11,7 @@ const REASON_LABELS: Record<string, string> = {
   signer_identity_invalid: 'Undertecknarens personnummer är ogiltigt.',
   customer_identity_unverified: 'Kundens person- eller organisationsnummer saknas eller är ogiltigt.',
   signer_identity_mismatch: 'Undertecknaren är inte kunden.',
-  signer_authority_unverified: 'Kontrollera att undertecknaren är behörig företrädare (firmatecknare).',
+  signer_authority_unverified: 'Kontrollera att undertecknaren har rätt att skriva under för företaget. Bolaget ansvarar för kontrollen.',
 }
 
 /** Reasons that show the signer is not, or cannot be shown to be, the customer

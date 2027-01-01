@@ -162,6 +162,12 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/operations/switchCompanyWriteScope') return load('lib/operations/switchCompanyWriteScope.ts')
     if (name === '@/lib/masterdata/db') return { listMeteringPointsBySiteIds: async () => [] }
     if (name === '@/lib/operations/taskResolution') return { isTaskLikelyResolved: () => false }
+    if (name === './AnswerSection') return load('app/admin/operations/tasks/AnswerSection.tsx')
+    if (name === './AnswerForm') return load('app/admin/operations/tasks/AnswerForm.tsx')
+    if (name === './answerActions') return actions
+    if (name === '@/lib/ediel/answers/gridOwnerAnswer') return { readAnswerView: async () => null, readAnswerPage: inertAction }
+    if (name === './AnswerAlarmNote') return load('app/admin/operations/tasks/AnswerAlarmNote.tsx')
+    if (name === '@/lib/ediel/operations/answerAlarm') return load('lib/ediel/operations/answerAlarm.ts')
     if (name === '@/lib/ediel/summary') return { getEdielSummary: async () => ({ totalMessages: 0 }) }
     if (name === '@/lib/operations/readiness') return { evaluateSiteSwitchReadiness: () => ({}) }
     if (name === '@/lib/operations/controlTowerAlerts') return { buildOperationsAlerts: () => [] }
@@ -170,6 +176,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/operations/batch2cAutomation') return { listBatch2CDriftQueue: async () => records.gaps ?? [] }
     if (name === '@/lib/facility/workQueue') return { listFacilityWorkQueue: async () => records.facilityQueue ?? [], facilityStatusLabel: (v: string) => v, facilityMissingFieldLabel: (v: string) => v }
     if (name === '@/lib/tenant/scope') return { requireOperationalCompanyId: inertAction }
+    if (name === '@/lib/billing/invoiceFileParts') return load('lib/billing/invoiceFileParts.ts')
     if (name === '@/lib/billing/invoiceFileAccess') return load('lib/billing/invoiceFileAccess.ts')
     if (name === '@/lib/billing/readInvoiceEdielReview') return load('lib/billing/readInvoiceEdielReview.ts')
     // Complete tenant billing settings: no settings notice in these presentation checks.
@@ -276,7 +283,10 @@ beforeEach(() => {
     subscriptions: [{ id: 'subscription-a', company_id: companyId, name: 'Syntetisk anslutning', endpoint_url: 'https://example.invalid', event_types: [], status: 'active' }],
     deliveries: [{ id: 'delivery-a', company_id: companyId, event_category: 'customer', status: 'failed', customer_number: 'Kund-123', diagnostics: { event_type: 'customer.changed', payload: { private_fixture: 'raw-marker' }, attempts: 1, max_attempts: 3 } }],
     invoices: [{ id: 'invoice-a', underlayId: 'underlay-a', customerId: 'customer-a', status: 'ready_for_review', customerName: 'Syntetisk kund' }],
-    candidates: [{ id: 'invoice-a' }],
+    candidates: [{
+      itemId: '10000000-0000-4000-8000-000000000022', reviewHash: 'a'.repeat(64),
+      approvedAt: '2026-11-16T10:00:00Z', approvedBy: '10000000-0000-4000-8000-000000000011',
+    }],
     tasks: [],
     companies: [{ id: companyId, status: 'active' }],
   }

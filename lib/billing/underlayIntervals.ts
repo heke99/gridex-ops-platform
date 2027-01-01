@@ -139,11 +139,45 @@ export function plannedMarketWindow(period: JsonRecord) {
   return { start, end }
 }
 
+/** En leverans som bekräftats via Ediel, efter att slutet har aviserats eller verkställts.
+ * Båda gränserna är exakta ögonblick och slutet är exklusivt. */
+export function endedReceivedSupply(period: JsonRecord): { start: string; end: string } | null {
+  if (text(period.source) !== "ediel_qualified_source" || !text(period.source_message_id)) return null;
+  if (period.status !== "ended" && period.status !== "ending") return null;
+  if (period.status === "ending" && (!text(period.source_end_message_id) || !text(period.end_date))) return null;
+  const start = text(period.market_start_at), end = text(period.market_end_at);
+  const exact = (value: string | null): value is string =>
+    value !== null && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) && instantMicros(value) !== null;
+  return exact(start) && exact(end) && instantMicros(start)! < instantMicros(end)! ? { start, end } : null;
+}
+
+/** Månadens gränser för en leverans. En gräns som ett sparat underlag redan har satt är låst. */
+export type BillingMonthFrame = { start: string; end: string; startStored?: boolean; endStored?: boolean };
+
+const later = (a: string, b: string) => instantMicros(a)! >= instantMicros(b)! ? a : b;
+const earlier = (a: string, b: string) => instantMicros(a)! <= instantMicros(b)! ? a : b;
+const normalMidnight = (instant: string) => `${stockholmDateForInstant(instant)}T00:00:00+01:00`;
+
+/** Samma månad före och efter slutet. På sommaren kan leveransen sluta i timmen mellan svensk
+ * midnatt och normaltidens midnatt. Den timmen hör till leveransens sista månad. */
+function endedSupplyBounds(period: JsonRecord, supply: { start: string; end: string }, frame: BillingMonthFrame) {
+  const firstDay = text(period.start_date), lastDay = text(period.end_date);
+  let start = later(frame.start, supply.start);
+  if (firstDay) start = later(localDateBoundary(firstDay), start);
+  let supplyEnd = supply.end;
+  if (lastDay) supplyEnd = earlier(supplyEnd, `${addDays(lastDay, 1)}T00:00:00+01:00`);
+  const inBoundaryHour = (boundary: string) => instantMicros(supplyEnd)! > instantMicros(boundary)!
+    && instantMicros(supplyEnd)! <= instantMicros(normalMidnight(boundary))!;
+  if (!frame.startStored && inBoundaryHour(frame.start)) return { start, end: start, missingMarketEnd: false };
+  const end = !frame.endStored && inBoundaryHour(frame.end) ? supplyEnd : earlier(supplyEnd, frame.end);
+  return { start, end, missingMarketEnd: false };
+}
+
 export function segmentBounds(
   period: JsonRecord,
   monthStart: string,
   monthEnd: string,
-  normalTime: { start: string; end: string },
+  normalTime: BillingMonthFrame,
 ): { start: string; end: string; missingMarketEnd: boolean } {
   const planned = plannedMarketWindow(period);
   if (planned) {
@@ -161,6 +195,8 @@ export function segmentBounds(
       missingMarketEnd: false,
     };
   }
+  const endedSupply = endedReceivedSupply(period);
+  if (endedSupply) return endedSupplyBounds(period, endedSupply, normalTime);
   const periodStart = localDateBoundary(String(period.start_date));
   const civilEnd = period.end_date
     ? localDateBoundary(addDays(String(period.end_date), 1))

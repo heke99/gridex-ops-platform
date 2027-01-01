@@ -6,9 +6,9 @@ The structured `power_of_attorney` consent in organization customer sync uses `i
 
 BankID is optional. A form click and a client-supplied `method`/metadata value do not prove BankID verification. No live BankID integration is enabled. API intake remains compatible with older payloads; external email is held when signer IP or verification evidence is missing. Completing evidence for an existing acceptance cannot change its signer, original timestamp, legal document or scopes. Existing uploaded PDFs are copied byte-for-byte into the private archive. See the [manual POA mail runbook](manual-poa-mail-runbook.md) for routing, rejections and follow-up behavior.
 
-Current documentation: **2026-12-29.1**. Default response contract: **2026-10-09.1**.
+Current documentation: **2027-01-01.2**. Default response contract: **2026-10-09.1**.
 
-For strict OpenAPI 3.1 tooling, use the current document or pin `2026-12-29.1`. Earlier immutable releases may describe the legacy API key with an unsupported `deprecated` field; from `2026-12-01.1` the documents use `x-deprecated` with the same authentication requirements. Earlier immutable releases are never rewritten. The legacy `x-api-key` header is accepted only before **2027-04-01 00:00 Europe/Stockholm** (`2027-03-31T22:00:00Z`); responses to such requests carry `Deprecation` and `Sunset` headers. From that instant a request that authenticates only with `x-api-key` is rejected with `401` and error code `api_key_header_retired`. Send the same key as `Authorization: Bearer <GRIDEX_API_KEY>` before then. Immutable release `2026-12-01.1` still shows the earlier announced `2027-03-31T23:59:59Z`; the cutoff above applies.
+For strict OpenAPI 3.1 tooling, use the current document or pin `2027-01-01.2`. Earlier immutable releases may describe the legacy API key with an unsupported `deprecated` field; from `2026-12-01.1` the documents use `x-deprecated` with the same authentication requirements. Earlier immutable releases are never rewritten. The legacy `x-api-key` header is accepted only before **2027-04-01 00:00 Europe/Stockholm** (`2027-03-31T22:00:00Z`); responses to such requests carry `Deprecation` and `Sunset` headers. From that instant a request that authenticates only with `x-api-key` is rejected with `401` and error code `api_key_header_retired`. Send the same key as `Authorization: Bearer <GRIDEX_API_KEY>` before then. Immutable release `2026-12-01.1` still shows the earlier announced `2027-03-31T23:59:59Z`; the cutoff above applies.
 
 Documentation-only revisions leave the default wire contract unchanged. Business requests need no documentation-version header. An older supported representation can be pinned on the credential in OPS; the tenant does not need to copy the latest documentation to keep using the API.
 
@@ -43,6 +43,16 @@ For HTTP 409, check the error code before retrying.
 - `application_business_conflict` means a matching application already exists. Review or resume that application.
 
 When `next_step` is `automatic_processing`, Gridex has queued the `customer_application_continuation` job. Follow the application status instead of resubmitting.
+
+## Agreement fields (2027-01-01.2)
+
+When a customer contract contains `notice_days`, display that number of calendar days (1–365). A positive number of months cannot accompany it. Contracts without this field retain their existing monthly term.
+
+After publication, documents from `GET /api/v1/customer/documents` and the portal bundle include an optional `contract_reference`. Match this value to the customer's contract list. A document without a unique contract available to that customer has a null reference. Invoice attachments without their own contract link also return null.
+
+The powers of attorney list and portal bundle include `revoked_at`, the recorded revocation timestamp or null. Check both the consent status and the revocation timestamp. The earliest validity end remains in `valid_to`. The [archive list](customer-poa-archive-api-supplement.md) also identifies the relevant contract, facility and signed purposes.
+
+Clients can continue using the existing fields. Pinned historical representations retain their existing response shapes.
 
 ## Customer documents and pagination
 

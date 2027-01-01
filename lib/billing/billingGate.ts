@@ -109,9 +109,24 @@ function exactInstant(value: unknown): bigint | null {
     : null;
 }
 
-function plannedEndedContract(supply: Record<string, unknown>, contract: Record<string, unknown>): boolean {
+function confirmedMoveOutDate(endedAt: unknown, marketEnd: unknown): boolean {
+  try {
+    const day = strictIsoDate(contractCivilDate(endedAt))
+    return exactInstant(marketEnd) === exactInstant(addDays(day, 1) + 'T00:00:00+01:00')
+  } catch { return false }
+}
+
+function plannedEndedContract(supply: Record<string, unknown>, contract: Record<string, unknown>, value: Record<string, unknown>, provisional: boolean): boolean {
   return supply.status === 'ended' && contract.status === 'terminated'
-    && contract.termination_reason === 'supply_end'
+    && (contract.termination_reason === 'supply_end' || (
+      contract.termination_reason === 'move_out' && supply.source === 'ediel_qualified_source'
+      && supply.source_process === 'supplier_switch_confirmation'
+      && Boolean(text(supply.source_message_id)) && supply.source_message_id !== supply.source_end_message_id
+      && (supply.customer_contract_id == null || supply.customer_contract_id === contract.id)
+      && value.direction === 'consumption' && Boolean(text(value.customer_id)) && value.customer_id === supply.customer_id
+      && (value.supply_period_id === supply.id || (provisional && value.supply_period_id == null))
+      && confirmedMoveOutDate(contract.ended_at, supply.market_end_at)
+    ))
     && Boolean(text(supply.source_end_message_id))
     && Boolean(text(contract.id)) && supply.contract_id === contract.id
     && Boolean(text(supply.end_date)) && (supply.actual_end_date ?? supply.end_date) === supply.end_date
@@ -304,7 +319,11 @@ export function evaluateBillingGate(input: {
       ),
     );
   }
-  if (!text(value.source_message_id)) {
+  // Värden från nätägarens mejl har inget Ediel-meddelande. Databasen har då prövat kvittot till mejlet och originalfilen.
+  const mailSource = !text(value.source_message_id) && basis?.sourceKind === 'mejl' && basis.qualified === true;
+  if (mailSource) {
+    // Inget meddelande att pröva. Övriga krav nedan gäller som för alla källor.
+  } else if (!text(value.source_message_id)) {
     reasons.push(
       reason(
         "source_message_missing",
@@ -453,7 +472,7 @@ export function evaluateBillingGate(input: {
     );
   if (contractCount === 1) {
     const provisional = input.qualifyTerminatedSupplyOnWrite === true;
-    const endedContract = supplyCount === 1 && plannedEndedContract(supply, contract)
+    const endedContract = supplyCount === 1 && plannedEndedContract(supply, contract, value, provisional)
       && (provisional || persistedEndedSupplyBasis(value, supply, contract));
     const moveOut = supplyCount === 1 ? plannedAdministrativeMoveOut(value, supply, contract, periodStart, periodEnd) : null;
     // The write branch proposes eligibility to the native owner. Only its stored

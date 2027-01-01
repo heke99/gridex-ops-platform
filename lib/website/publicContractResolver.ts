@@ -280,7 +280,7 @@ async function resolveApiChannelContractOffer(
     sourceOfferId
       ? supabaseService
           .from('contract_offers')
-          .select('id,company_id,name,description,contract_type,customer_type,monthly_fee_sek,invoice_fee_sek,spot_markup_ore_per_kwh,variable_fee_ore_per_kwh,fixed_price_ore_per_kwh,green_fee_mode,green_fee_value,terms_version,default_binding_months,default_notice_months,start_fee_sek,admin_fee_sek,break_fee_sek,discount_value,discount_unit,discount_months,vat_rate,automatic_renewal,power_of_attorney_required,version_series_id,contract_product_id,legal_bundle_id,energy_direction')
+          .select('id,company_id,name,description,contract_type,customer_type,monthly_fee_sek,invoice_fee_sek,spot_markup_ore_per_kwh,variable_fee_ore_per_kwh,fixed_price_ore_per_kwh,green_fee_mode,green_fee_value,terms_version,default_binding_months,default_notice_months,default_notice_days,start_fee_sek,admin_fee_sek,break_fee_sek,discount_value,discount_unit,discount_months,vat_rate,automatic_renewal,power_of_attorney_required,version_series_id,contract_product_id,legal_bundle_id,energy_direction')
           .eq('id', sourceOfferId)
           .eq('company_id', companyId)
           .maybeSingle()
@@ -338,6 +338,7 @@ async function resolveApiChannelContractOffer(
     markup_ore_per_kwh: source.spot_markup_ore_per_kwh,
     binding_months: source.default_binding_months,
     notice_months: source.default_notice_months,
+    notice_days: source.default_notice_days,
     administration_fee_sek: source.admin_fee_sek,
     price_areas: product.price_areas,
     price_plan_id: version.price_plan_id,

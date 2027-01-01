@@ -36,7 +36,7 @@ import { IntakeValidationError, buildBillingAddressSnapshot, buildCustomerDocume
 import { buildAdminIntakeIdempotencyKey } from './actions.part-3'
 import { calculatedEarliestStartDate } from '@/lib/website/customerApplicationShared'
 import { intakeAreaPrices } from '@/lib/customers/intakeAreaPrices'
-import { MIXED_INTERVAL_REQUIRED_MESSAGE } from '@/lib/customer-contracts/mixedInterval'
+import { MIXED_INTERVAL_IMPORT_MESSAGE } from '@/lib/customer-contracts/mixedInterval'
 import { buildIntakePriceSnapshot, intakeMixedInterval } from '@/lib/customers/intakePriceSnapshot'
 import { confirmStaffDynamicPriceConsentForImport, STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
 import { dynamicPriceContractType, isDynamicPriceContract } from '@/lib/customer-legal/obligations'
@@ -893,7 +893,7 @@ export async function createCustomerGraph(
   const contractType = params.contractTypeOverride ?? offer?.contract_type ?? "variable_hourly";
   // Ett eget mixavtal har ingen avtalsmall som säger hur den rörliga delen räknas.
   if (contractType === "mixed" && offer?.contract_type !== "mixed" && !params.mixedIntervalResolution) {
-    throw createValidationErrorFromFieldErrors({ contractTypeOverride: MIXED_INTERVAL_REQUIRED_MESSAGE });
+    throw createValidationErrorFromFieldErrors({ contractTypeOverride: MIXED_INTERVAL_IMPORT_MESSAGE });
   }
   // G2-DYNPRIS-SAMTYCKE: an uploaded signed hourly/quarter agreement needs the
   // staff confirmation before anything is created.
@@ -1083,6 +1083,7 @@ export async function createCustomerGraph(
           green_fee_value: params.greenFeeValue ?? offer?.green_fee_value ?? null,
           binding_months: params.bindingMonths ?? offer?.default_binding_months ?? null,
           notice_months: params.noticeMonths ?? offer?.default_notice_months ?? null,
+          ...(params.noticeMonths == null && offer?.default_notice_days ? { notice_days: offer.default_notice_days } : {}),
           optional_fee_lines: chosenFeeLines(params.optionalFeeLines, offer?.optional_fee_lines),
           ...(switchMode ? {
             requested_start_mode: switchMode,

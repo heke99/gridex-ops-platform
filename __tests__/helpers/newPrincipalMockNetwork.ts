@@ -1,3 +1,4 @@
+import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
 import { GRID, BRP } from './registeredSupplyBasisFixture'
 import { ownerSourceWithInstallationStatus, OWNER } from './sourceOwnerFixtures'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
@@ -52,7 +53,7 @@ export function simulatedZ04(original: string, point: string, startDate: string,
     messages: [
       {
         messageReference: randomUUID().replaceAll('-', '').slice(0, 14),
-        messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A',
+        messageTypeToken: selectRulebookVersion({ family: 'PRODAT', code: 'Z04' }).messageTypeToken,
         businessSegments: body,
       },
     ],

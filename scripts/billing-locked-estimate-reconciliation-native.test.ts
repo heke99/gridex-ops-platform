@@ -5,12 +5,12 @@
 // Owned offline native stack: real Z03/Z04 activation (two sites of one customer), UTILTS E66 ingest including late delivery,
 // lockBillingPeriod, generateBillingUnderlaysForMonth. The legacy estimate originals are written through the native underlay
 // writer (gridex_store_billing_underlay, non-ready branch) in the shape the retired estimate path produced (estimatedItems /
-// estimatePayload): the current engine no longer creates estimate underlays and the item guard admits only qualified sources,
+// estimatePayload): the legacy payload predates stored estimate IDs and the item guard admits only qualified sources,
 // so one original keeps its qualified actual items and the other, a pure estimate, has no storable item.
 import { describe, expect, it } from 'vitest'
 import { activatedSupply, activatedAdditionalSite, receiveHourlyE66, ingest, must, type Ground } from '@/scripts/helpers/invoice-chain-native-fixture'
 import { nativeSql as sql, literal } from '@/scripts/helpers/billing-normal-switch-native-fixture'
-import { generateBillingUnderlaysForMonth, estimatePayload } from '@/lib/billing/underlayEngine'
+import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { lockBillingPeriod } from '@/lib/billing/invoiceReadiness'
 import { supabaseService } from '@/lib/supabase/service'
 import type { ConsumptionEstimate } from '@/lib/billing/consumptionEstimate'
@@ -23,7 +23,7 @@ const ORIGINAL_START = '2026-10-27T23:00:00Z', ORIGINAL_END = '2026-10-31T23:00:
 function preliminaryEstimate(from: string, to: string): ConsumptionEstimate {
   const intervals = []
   for (let at = Date.parse(from); at < Date.parse(to); at += 3_600_000) intervals.push({ period_start: new Date(at).toISOString(), period_end: new Date(at + 3_600_000).toISOString(), quantity_kwh: 1 })
-  return { method: 'annual_consumption_profile', referenceStart: null, referenceEnd: null, intervals, estimatedKwh: intervals.length }
+  return { method: 'annual_consumption_profile', seasonFactor: 1, referenceStart: null, referenceEnd: null, intervals, estimatedKwh: intervals.length }
 }
 
 /** Writes the locked month's legacy estimate original through the native underlay writer (exported, preliminary). */
@@ -41,7 +41,12 @@ async function legacyEstimateOriginal(f: Ground, periodId: string, input: { sour
     underlay_year: 2026, underlay_month: 10, billing_period_start: ORIGINAL_START, billing_period_end: ORIGINAL_END,
     energy_direction: 'consumption', settlement_type: 'invoice', status: 'exported', readiness_status: 'estimated_preliminary',
     source_system: input.sourceSystem, total_kwh: actualKwh + input.estimate.estimatedKwh, source_meter_value_count: items.length,
-    payload: { estimate: estimatePayload(input.estimate, actualKwh), legacy_estimate_original: true },
+    payload: { estimate: {
+      // Frozen shape from 6cc679c33. A legacy original has no current estimate ID.
+      method: input.estimate.method, reference_start: input.estimate.referenceStart, reference_end: input.estimate.referenceEnd,
+      estimated_kwh: input.estimate.estimatedKwh, actual_kwh: actualKwh,
+      estimated_interval_count: input.estimate.intervals.length, preliminary: true,
+    }, legacy_estimate_original: true },
   } })
   expect(stored.error, JSON.stringify(stored.error)).toBeNull()
   return String(stored.data)

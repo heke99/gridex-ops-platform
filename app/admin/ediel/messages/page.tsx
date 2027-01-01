@@ -24,7 +24,9 @@ type MessageFilters = { family?: string; direction?: 'inbound' | 'outbound'; sta
 type MessageCursor = { createdAt: string; id: string }
 
 const messageListPath = '/admin/ediel/messages'
-const messagePageSize = 100
+// Första sidan behöver två statusanrop. Vid bläddring läser vi fortfarande upp till hundra.
+const firstPageSize = 25
+const followingPageSize = 100
 
 type RowWithAcks = {
  message: EdielMessageRow
@@ -149,7 +151,7 @@ function messageListHref(filters: MessageFilters, cursor?: MessageCursor) {
  return params.size ? `${messageListPath}?${params}` : messageListPath
 }
 
-// 25.31: listan läser bara det den visar. Hela raden innehåller filens råtext och alla mätvärden, för hundra meddelanden åt gången.
+// 25.31: listan läser bara det den visar. Hela raden innehåller filens råtext och alla mätvärden, för upp till hundra meddelanden åt gången.
 const messageListColumns = 'id,company_id,direction,status,message_family,message_code,message_version,application_reference,external_reference,transaction_reference,interchange_reference,created_at'
 const factKeys = ['messageVersion', 'transactionReference', 'transactionId', 'interchangeReference'] as const
 const factColumns = ['id',
@@ -174,6 +176,7 @@ async function withParsedReferences(companyId: string | null, messages: EdielMes
 }
 
 async function readMessagePage(companyId: string | null, { family, direction, status }: MessageFilters, cursor: MessageCursor | null) {
+ const pageSize = cursor ? followingPageSize : firstPageSize
  let query = supabaseService.from('ediel_messages').select(messageListColumns)
  if (companyId) query = query.eq('company_id', companyId)
  if (direction) query = query.eq('direction', direction)
@@ -194,9 +197,11 @@ async function readMessagePage(companyId: string | null, { family, direction, st
   query = query.or(`created_at.lt.${cursor.createdAt},and(created_at.eq.${cursor.createdAt},id.lt.${cursor.id})`)
  }
  const { data, error } = await query.order('created_at', { ascending: false })
-  .order('id', { ascending: false }).limit(messagePageSize + 1)
+  .order('id', { ascending: false }).limit(pageSize + 1)
  if (error) throw error
- return withParsedReferences(companyId, (data ?? []) as unknown as EdielMessageRow[])
+ const rows = (data ?? []) as unknown as EdielMessageRow[]
+ const topLevelMessages = await withParsedReferences(companyId, rows.slice(0, pageSize))
+ return { topLevelMessages, lastMessage: rows.length > pageSize ? topLevelMessages.at(-1) : undefined }
 }
 
 export default async function AdminEdielMessagesPage({
@@ -239,9 +244,7 @@ export default async function AdminEdielMessagesPage({
  const filters: MessageFilters = { family, direction, status }
  const cursor = readCursor(resolvedSearchParams)
 
- const messages = await readMessagePage(companyId, filters, cursor)
- const topLevelMessages = messages.slice(0, messagePageSize)
- const lastMessage = messages.length > messagePageSize ? topLevelMessages.at(-1) : undefined
+ const { topLevelMessages, lastMessage } = await readMessagePage(companyId, filters, cursor)
  const ackMessagesBySource = await listBusinessAckStatusForSources({
  actorUserId: context.userId,
  sourceMessageIds: topLevelMessages

@@ -1,3 +1,4 @@
+import { reviewTakeoverTerms } from '@/lib/ediel/lastResort/caseModel'
 import { expect, it } from 'vitest'
 import { parseSwedishAnnualKwh, reviewLastResort, reviewLastResortQuantity, type LastResortCase } from '@/lib/ediel/rulebook/lastResort'
 
@@ -164,4 +165,18 @@ it('reads only Swedish ungrouped kWh input and keeps decimal precision in the ma
   for (const value of ['100.000', '100 000', '99.999,99', '1,2,3', '-1', '1e5', '1,', '']) {
     expect(parseSwedishAnnualKwh(value)).toBeNull()
   }
+})
+
+it('AVT-015 prövar angiven tid mot erbjudandets dagar', () => {
+  const review = (noticeDays: number, days: number) => reviewTakeoverTerms({
+    informedOn: '2027-07-01', priceFixedForPeriod: false, noticeDays,
+    offer: {
+      id: 'prov', seriesId: 'serie', version: 1, name: 'Prov', contractType: 'variable_monthly',
+      noticeMonths: null, noticeDays: days, fixedWeightPercent: null, validFrom: null, validTo: null,
+      publishedAt: '2027-06-30T00:00:00Z', closedAt: null, archivedAt: null,
+    },
+  })
+  expect(review(14, 14)).toBeNull()
+  expect(review(10, 14)).toBe('last_resort_terms_notice_mismatch')
+  expect(review(14, 15)).toBe('last_resort_terms_notice_too_long')
 })

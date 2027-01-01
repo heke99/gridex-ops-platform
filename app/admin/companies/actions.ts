@@ -156,16 +156,17 @@ async function setCompanyStatus(input: {
   status: CompanyOperationalStatus
   actorUserId: string
   reason: string | null
+  expectedVersion?: number
 }) {
-  const { data: observed, error: observedError } = await supabaseService
-    .from('companies')
-    .select('lifecycle_state_version')
-    .eq('id', input.companyId)
-    .single()
-  if (observedError) throw observedError
-  const expectedStateVersion = Number(observed.lifecycle_state_version)
-  if (!Number.isSafeInteger(expectedStateVersion) || expectedStateVersion < 0) {
-    throw new Error('Bolagets lifecycle-version kunde inte verifieras.')
+  let expectedStateVersion = input.expectedVersion
+  // De separata stegen för radering har inte bolagslistans statusformulär.
+  if (expectedStateVersion === undefined && (input.status === 'pending_deletion' || input.status === 'deleted_test_only')) {
+    const { data, error } = await supabaseService.from('companies').select('lifecycle_state_version').eq('id', input.companyId).single()
+    if (error) throw error
+    expectedStateVersion = Number(data.lifecycle_state_version)
+  }
+  if (expectedStateVersion === undefined || !Number.isSafeInteger(expectedStateVersion) || expectedStateVersion < 0) {
+    throw new Error('Bolagets status kunde inte verifieras. Ladda om bolagslistan och försök igen.')
   }
   const idempotencyKey =
     `tenant-lifecycle:${input.companyId}:${input.status}:v${expectedStateVersion}`
@@ -179,6 +180,9 @@ async function setCompanyStatus(input: {
       p_actor_user_id: input.actorUserId,
       p_idempotency_key: idempotencyKey,
     })
+  if (transitionError?.message?.startsWith('tenant_state_version_conflict')) {
+    throw new Error('Bolagets status har ändrats sedan sidan öppnades. Ladda om bolagslistan och kontrollera den nya statusen.')
+  }
   if (transitionError) throw transitionError
   const result = transition as TenantLifecycleTransitionResult | null
   if (!tenantLifecycleTransitionAccepted(result, input.status)) {
@@ -201,6 +205,9 @@ async function setCompanyStatus(input: {
     .eq('id', input.companyId)
     .single()
   if (error) throw error
+  if (input.expectedVersion !== undefined && data.status !== input.status) {
+    throw new Error('Bolagets status har ändrats. Ladda om bolagslistan innan du försöker igen.')
+  }
   return data as { id: string; name: string; status: string }
 }
 
@@ -260,8 +267,18 @@ export async function createCompanyAction(
 
     const slug = slugify(normalizeText(formData.get('slug')) || name)
     if (!slug) return { ok: false, message: 'Ange ett kortnamn med bokstäver eller siffror.' }
-    const workspaceId = legalCompanyId ? randomUUID() : null
-    const idempotencyKey = `tenant-provision:${randomUUID()}`
+    const industry = normalizeText(formData.get('industry')) || 'electricity_supplier'
+    if (industry !== 'electricity_supplier' && industry !== 'energy_service_company') {
+      return { ok: false, message: 'Välj elhandlare eller energitjänsteföretag.' }
+    }
+    // Äldre anrop skickar ingen nyckel. Formuläret behåller samma nyckel vid ett nytt försök.
+    const formKey = normalizeText(formData.get('provision_key'))
+    const provisionKey = formKey || randomUUID()
+    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(provisionKey)) {
+      return { ok: false, message: 'Ladda om formuläret och försök igen.' }
+    }
+    const workspaceId = legalCompanyId ? provisionKey : null
+    const idempotencyKey = `tenant-provision:${provisionKey}`
     const args = {
       p_command: {
         name,
@@ -273,10 +290,16 @@ export async function createCompanyAction(
         primary_contact_name: primaryContactName,
         phone,
         website,
-        industry: 'electricity_supplier',
-        metadata: workspaceId ? {} : { receipt_terms_draft_version: newReceiptDraftVersion },
+        industry,
+        metadata: {
+          ...(!workspaceId ? { receipt_terms_draft_version: newReceiptDraftVersion } : {}),
+          ...(formData.get('test_company') === 'true' ? { test_company: true } : {}),
+        },
         actor_user_id: actorUserId,
         idempotency_key: idempotencyKey,
+        // Provisioneringen binder övriga fält. Inbjudan och aktören måste också höra till samma försök.
+        ...(formKey ? { form_request_hash: createHash('sha256')
+          .update(JSON.stringify([actorUserId, initialAdminEmail, initialAdminName])).digest('hex') } : {}),
       },
     }
     const { data: provisionedCompany, error: companyError } = workspaceId
@@ -299,14 +322,27 @@ export async function createCompanyAction(
     if (workspaceId && companyError?.code === 'PGRST202') {
       return { ok: false, message: 'Separata arbetsytor är ännu inte aktiverade i databasen. Inget bolag skapades.' }
     }
+    if (companyError?.message === 'idempotency_key_payload_mismatch') {
+      return { ok: false, message: 'Det här formuläret användes med andra uppgifter. Kontrollera bolagslistan innan du försöker igen.' }
+    }
     if (companyError) throw companyError
-    const provisionedResult = provisionedCompany as { company_id?: string | null } | null
+    const provisionedResult = provisionedCompany as { company_id?: string | null; idempotent_replay?: boolean } | null
     if (workspaceId && provisionedResult?.company_id !== workspaceId) {
       return { ok: false, message: 'Arbetsytans ID kunde inte verifieras. Kontrollera bolagslistan innan du försöker igen.' }
     }
+    // Ett omtag får aldrig bjuda in, återkalla eller arkivera på det första anropets vägnar.
+    if (provisionedResult?.idempotent_replay === true) {
+      return { ok: false, message: 'Formuläret har redan behandlats. Kontrollera bolagets status i bolagslistan, även bland arkiverade bolag.' }
+    }
+    if (formKey && provisionedResult?.idempotent_replay !== false) {
+      return { ok: false, message: 'Det gick inte att bekräfta om bolaget är nytt. Kontrollera bolagslistan och inbjudningarna innan du fortsätter.' }
+    }
     createdCompanyId = provisionedResult?.company_id ?? null
     if (!createdCompanyId) throw new Error('Canonical provisioning returnerade inget company_id.')
-    await verifyCompanyCreated(createdCompanyId)
+    const verified = await verifyCompanyCreated(createdCompanyId)
+    if (formKey && (verified.id !== createdCompanyId || verified.status !== 'onboarding')) {
+      return { ok: false, message: 'Bolaget kunde inte bekräftas som nyskapat. Kontrollera statusen i bolagslistan innan du fortsätter.' }
+    }
     await seedDefaultCompanyEmailConfiguration(createdCompanyId)
     await seedCompanyOnboardingTasks(createdCompanyId).catch((error) =>
       console.warn('Company onboarding checklist could not be seeded', error),
@@ -363,6 +399,8 @@ export async function createCompanyAction(
       ok: true,
       message: workspaceId
         ? 'Arbetsytan skapades. Kunder flyttas inte automatiskt. Kontrollera aktivering och kundflöden innan användning.'
+        : industry === 'energy_service_company'
+        ? 'Energitjänsteföretaget skapades.' + (initialAdminEmail ? ' Den bolagsansvariga får åtkomst efter att ha godkänt inbjudan.' : '')
         : initialAdminEmail
         ? 'Elhandelsbolaget skapades via canonical provisioning. Bolagsansvarig får åtkomst först efter verifierad Auth-inbjudan.'
         : 'Elhandelsbolaget skapades i databasen och verifierades.',
@@ -381,7 +419,7 @@ export async function createCompanyAction(
       if (!provisioningActorUserId) {
         throw new Error('Canonical provisioning compensation saknar verifierad aktör.')
       }
-      const { error: archiveError } = await supabaseService.rpc('canonical_transition_tenant_lifecycle', {
+      const { data: archive, error: archiveError } = await supabaseService.rpc('canonical_transition_tenant_lifecycle', {
         p_company_id: createdCompanyId,
         p_target_status: 'archived',
         p_expected_state_version: null,
@@ -390,12 +428,15 @@ export async function createCompanyAction(
         p_idempotency_key: `tenant-provision-compensation:${createdCompanyId}`,
       })
       // Ett halvfärdigt bolag får inte ligga kvar utan att någon får veta det.
-      if (invitationError || archiveError) {
+      const archived = tenantLifecycleTransitionAccepted(archive as TenantLifecycleTransitionResult | null, 'archived')
+      const remains = archiveError || (archive !== null && !archived)
+      if (invitationError || remains) {
         console.error('[company-create] Clean-up failed', { companyId: createdCompanyId, invitation: invitationError?.code, archive: archiveError?.code })
         return { ok: false, message: `Bolaget kunde inte skapas klart, och städningen misslyckades. ${[
-          archiveError && 'Bolaget finns kvar i bolagslistan och behöver arkiveras.', invitationError && 'Inbjudan kan fortfarande vara giltig och behöver återkallas.',
+          archived && 'Bolaget arkiverades.', remains && 'Bolaget finns kvar i bolagslistan och behöver arkiveras.', invitationError && 'Inbjudan kan fortfarande vara giltig och behöver återkallas.',
         ].filter(Boolean).join(' ')}` }
       }
+      if (archived) return { ok: false, message: 'Bolaget kunde inte skapas klart och arkiverades. Kontrollera bolagslistan innan du försöker igen.' }
     }
 
     return { ok: false, message: errorMessage(error, 'Bolaget kunde inte skapas.') }
@@ -442,8 +483,6 @@ export async function setCompanyOperationalStatusAction(
     if (!ACTIVE_COMPANY_STATUSES.includes(nextStatus) && !reason) {
       return { ok: false, message: 'Ange anledning för styrningsåtgärden.' }
     }
-    retryProductionApprovalAfterSave(companyId)
-
     const company = await getCompanyById(companyId)
     if (!company) return { ok: false, message: 'Bolaget hittades inte.' }
     const currentStatus = normalizeCompanyStatus(company.status)
@@ -461,7 +500,10 @@ export async function setCompanyOperationalStatusAction(
       }
     }
 
-    const updated = await setCompanyStatus({ companyId, status: nextStatus, actorUserId, reason })
+    const displayed = normalizeText(formData.get('expected_version'))
+    const expectedVersion = /^\d+$/.test(displayed) ? Number(displayed) : undefined
+    const updated = await setCompanyStatus({ companyId, status: nextStatus, actorUserId, reason, expectedVersion })
+    retryProductionApprovalAfterSave(companyId)
 
     await logTenantGovernanceEvent({
       action: governanceActionForStatus(nextStatus),

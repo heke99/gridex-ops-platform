@@ -22,7 +22,7 @@ describe.each(['automatic', 'manual'])('%s November close', (mode) => {
     let installed = Date.parse('2026-11-20T08:00:00Z')
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => ++installed)
     try {
-      await chain.start()
+      await chain.start({ journey: true })
     } finally {
       clock.mockRestore()
     }

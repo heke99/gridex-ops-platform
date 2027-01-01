@@ -60,6 +60,7 @@ paths = [
   '''^quality/audits/ediel\-masterplan\-v2/gas\-identity\-runtime\-20260920/gate\-source\-manifest\-01\.json$''',
   '''^quality/audits/ediel\-masterplan\-v2/sc007\-sc066/verification\-receipt\.json$''',
   '''^quality/audits/ediel\-masterplan\-v2/sc008\-sc017/verification\-receipt\.json$''',
+  '''^quality/samling\-20270102/KONTROLL\.sql$''',
   '''^quality/staff\-api/ediel\-test\-prerequisites\-evidence\-20261005/historical\-d0\-failed\-qualification\.json$''',
   '''^quality/staff\-api/independent\-onboarding\-evidence\-20261005/manifest\.json$''',
   '''^quality/staff\-api/independent\-onboarding\-evidence\-20261005/staff\-independent\-onboarding\-initial\-independent\-review\.json$''',

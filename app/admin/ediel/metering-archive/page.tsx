@@ -17,7 +17,7 @@ export default async function MeteringArchivePage() {
         så länge medgivandet och tidsgränserna gäller. Avsluta medgivandet när uppgiften är klar.
         Om kunden återkallar tillståndet ska användningen upphöra direkt.</p>}
       {access?.owner && <Link className="inline-block underline" prefetch={false} href="/admin/ediel/metering-archive/access">Hantera behörighet till arkivet</Link>}
-      {!access ? <p>Välj ett bolag där du har åtkomst.</p>
+      {!access ? <p role="alert">Det gick inte att bekräfta åtkomsten till arkivet. Kontrollera vilket bolag du har valt och försök igen.</p>
         : !list ? <p>Bolagets ägare behöver ge dig särskild behörighet för att läsa arkivet.</p>
         : !list.ok ? <p role="alert">{list.error}</p>
         : <ArchiveWorkspace key={access.companyId+access.userId} companyId={access.companyId} userId={access.userId} initial={list.data} />}

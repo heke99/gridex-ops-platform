@@ -319,7 +319,7 @@ export default function RecipientCheckPanel() {
   const complete=plan.skipped+ready.length
   return <section className="space-y-3 rounded-lg border p-4">
     <h2 className="text-xl font-semibold">Kontrollera nätägarnas certifikat</h2>
-    <p>Förbered listan för valt bolag. Mottagarnas certifikat söks först när du startar kontrollen.</p>
+    <p>Välj först Aktivt bolag i bolagsvyn. Förbered sedan listan här och kontrollera bolagets namn. När listan är klar kan du starta kontrollen om det finns mottagare kvar.</p>
     {phase==='idle' && <button className={button} type="button" onClick={prepare}>Förbered certifikatkontroll</button>}
     {phase==='preparing' && <p role="status">Hämtar mottagare för valt bolag… Det kan ta omkring en minut.</p>}
     {phase==='unavailable' && <p role="alert">Listan kunde inte förberedas. Kontrollera valt bolag, din behörighet, att registret är publicerat och att utfärdaren av certifikaten är godkänd.</p>}
@@ -355,6 +355,8 @@ export default function RecipientCheckPanel() {
     </>}
     {phase==='stopped' && <p role="alert">Kontrollen har stoppats. Sidan lämnades, eller så gäller nu ett annat bolag, en annan användare eller ett nyare register.
       Ingen ny kontroll startar automatiskt. Ladda om sidan för att fortsätta med de mottagare som är kvar.</p>}
+    {(phase==='done'||(phase==='ready' && left===0)) && <p>Tidigare sparade mottagare visas inte i listan Klara.
+      Läs in sidan igen och gå till Nätägare klara för sändning för att hitta nätägare med namn och se tidigare godkännanden.</p>}
     {([['Behöver kontrolleras',attention],['Klara',ready]] as const).map(([title,list])=>list.length>0 && <div key={title}>
       <h3 className="font-semibold">{title} ({list.length})</h3>
       <ul className="divide-y text-sm" aria-label={title}>{list.map(row=>

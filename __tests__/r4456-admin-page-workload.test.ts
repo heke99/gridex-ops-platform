@@ -118,6 +118,9 @@ afterAll(() => stack.stop())
 const props = () => ({ searchParams: Promise.resolve({}), params: Promise.resolve({ id: customer }) })
 const pages = {
   messages: async () => (await import('@/app/admin/ediel/messages/page')).default(props()),
+  olderMessages: async () => (await import('@/app/admin/ediel/messages/page')).default({
+    searchParams: Promise.resolve({before: '2026-11-04T00:00:00Z', beforeId: actor}),
+  }),
   list: async () => (await import('@/app/admin/customers/page')).default(props()),
   card: async () => (await import('@/app/admin/customers/[id]/page')).default(props()),
   tasks: async () => (await import('@/app/admin/operations/tasks/page')).default(props()),
@@ -126,7 +129,8 @@ const pages = {
 }
 
 it.each(Object.entries(pages))('%s', async (name, page) => {
-  stack.signIn(name === 'messages' ? actor : staff, company)
+  const messages = name === 'messages' || name === 'olderMessages'
+  stack.signIn(messages ? actor : staff, company)
   for (let trial = 0; trial < 3; trial++) {
     errors.length = 0
     elapsed.clear()
@@ -152,8 +156,8 @@ it.each(Object.entries(pages))('%s', async (name, page) => {
           }
         }
       }
-      if (name === 'messages') {
-        expect(stack.calls.filter(call => call.path === 'rpc/gridex_message_list_status_v1')).toHaveLength(5)
+      if (messages) {
+        expect(stack.calls.filter(call => call.path === 'rpc/gridex_message_list_status_v1')).toHaveLength(name === 'messages' ? 2 : 5)
         expect(elapsed.has('ediel_read_business_ack_status_v1')).toBe(false)
       }
       if (name === 'billing') expect(elapsed.has('customer_invoices')).toBe(true)

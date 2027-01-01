@@ -12,7 +12,7 @@ vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: as
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 
 const stack = createNativeRestStack()
-const chain = agentChain(stack, { start: '2026-06-29', end: '2026-06-30' })
+const chain = agentChain(stack, { start: '2026-06-29', end: '2026-07-01' })
 const companies = principals.slice(0, 3)
 const rows = async <T>(sql: string, args: unknown[]) => (await stack.db().query<T>(sql, args)).rows
 type Month = { month_key: string; total_kwh: number; value_count: number; is_complete: boolean }
@@ -48,10 +48,13 @@ it.each(companies)('$key, timmen som börjar 22 UTC den 30 juni hör till juni i
   const planned = await chain.switchIn(c)
   const ordinary = await chain.switchIn(c, 'unplanned')
   for (const account of [planned, ordinary]) {
-    await chain.activate(account)
+    const period = await chain.activate(account)
     for (const date of ['2026-06-29','2026-06-30','2026-07-01']) await chain.readings(account, date)
+    if (account === planned) {
+      await chain.planMove(planned, '2026-06-30')
+      await chain.moveOut(planned, period)
+    }
   }
-  await chain.planMove(planned, '2026-06-30')
   const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
   const result = await generateBillingUnderlaysForMonth({
     companyId: c.id, billingMonth: '2026-06', createdBy: c.actor, intentKey: 'portal-juni-' + c.n,

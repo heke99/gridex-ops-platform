@@ -5,6 +5,7 @@
 import { getBaseAppUrl } from '@/lib/auth/urls'
 import { DEFAULT_FROM_EMAIL, DEFAULT_FROM_NAME } from '@/lib/email/companyEmailSettings'
 import { processTenantEmailOutbox } from '@/lib/email/emailOutbox'
+import { isAnswerAlarm, renderAnswerAlarm } from '@/lib/ediel/operations/answerAlarmText'
 import { renewalOrderWindow } from '@/lib/ediel/operations/transitions166'
 import { supabaseService } from '@/lib/supabase/service'
 import { formatAdminDateTime } from '@/lib/ui/format'
@@ -25,8 +26,8 @@ async function rpc(name: AlarmRpc, args: Record<string, unknown> = {}): Promise<
 }
 
 const TEXT: Readonly<Record<string, string>> = {
-  response_contrl: 'Svarstiden för en CONTRL är hotad eller har passerat. Svaret är inte sänt.',
-  response_aperak: 'Svarstiden för en APERAK är hotad eller har passerat. Svaret är inte sänt.',
+  response_contrl: 'Mottagningskvittot har inte skickats. Svarstiden går snart ut eller har redan gått ut.',
+  response_aperak: 'Beskedet om meddelandets innehåll har inte skickats. Svarstiden går snart ut eller har redan gått ut.',
   party_unclear: 'Ett mottaget meddelande saknar känt bolag. Svarstiden löper och någon måste avgöra vem det gäller.',
   wrong_recipient: 'Ett mottaget PRODAT är ställt till en aktör som inte finns hos oss. Det negativa svaret är inte bekräftat sänt och svarstiden löper. Meddelandet ska inte sändas vidare.',
   mandate_missing: 'Ett mottaget meddelande kan inte fördelas, eftersom ombudets mandat saknas eller är ofullständigt. Svarstiden löper.',
@@ -58,6 +59,8 @@ const TEXT: Readonly<Record<string, string>> = {
   certificate_expired: 'Ett eget Ediel-certifikat har gått ut och inget nytt är laddat.',
   certificate_ordered_not_loaded: 'Ett eget Ediel-certifikat går snart ut. Ett nytt är beställt men inte laddat.',
   certificate_end_date_missing: 'Ett eget Ediel-certifikat saknar slutdatum. Kontrollera det, annars kan ingen varning ges innan det går ut.',
+  certificate_recipient_expiring: 'En nätägares sista godkända certifikat går snart ut. Kontrollera och godkänn det nya certifikatet innan dess, annars stoppas krypterade meddelanden till nätägaren.',
+  certificate_recipient_expired: 'En nätägares sista godkända certifikat har gått ut. Krypterade meddelanden till nätägaren är stoppade tills ett nytt certifikat är kontrollerat och godkänt.',
   held_certificate_revoked: 'Ett Ediel-meddelande sänds inte, eftersom mottagarens certifikat är spärrat.',
   held_certificate_unusable: 'Ett Ediel-meddelande sänds inte, eftersom mottagarens certifikat saknas, är spärrat eller inte kan användas.',
   held_certificate_directory: 'Ett Ediel-meddelande väntar, eftersom certifikatkatalogen inte svarar.',
@@ -66,6 +69,7 @@ const TEXT: Readonly<Record<string, string>> = {
   crl_unreadable: 'En spärrlista i en certifikatutgåva går inte att läsa eller saknar tid för nästa lista. Kontrollera utgåvan.',
   crl_overdue: 'Ingen ny spärrlista har hämtats från en certifikatutfärdare. Krypterade meddelanden sänds vidare med den föregående listan.',
   crl_overdue_reminder: 'Påminnelse: spärrlistan från en certifikatutfärdare är fortfarande för gammal. Krypterade meddelanden sänds vidare med den föregående listan.',
+  crl_issuer_missing: 'Spärrlistan från en godkänd certifikatutfärdare har aldrig hämtats. Krypterade meddelanden till de nätägare den gäller kan inte sändas.',
   ack_overdue: 'Sända Ediel-meddelanden saknar kvittens efter fristen.',
   switch_24h_threatened: 'Leverantörsbyte, steg 1.15: nätföretagets besked har inte kommit och de 24 timmarna går snart ut. Kontrollera bytet.',
   switch_24h_passed: 'Leverantörsbyte, steg 1.15: de 24 timmarna för nätföretagets besked har gått ut. Kontrollera bytet.',
@@ -76,8 +80,8 @@ function deadline(alarm: QueuedAlarm): string {
   if (!alarm.due_at) return 'Ingen frist är registrerad.'
   const at = `${formatAdminDateTime(alarm.due_at)} svensk tid.`
   if (alarm.kind.startsWith('crl_overdue')) return `En ny lista skulle ha kommit senast ${at}`
-  if (alarm.kind === 'certificate_expired') return `Certifikatet gick ut ${at}`
-  if (alarm.kind === 'certificate_ordered_not_loaded') return `Certifikatet går ut ${at}`
+  if (alarm.kind === 'certificate_expired' || alarm.kind === 'certificate_recipient_expired') return `Certifikatet gick ut ${at}`
+  if (alarm.kind === 'certificate_ordered_not_loaded' || alarm.kind === 'certificate_recipient_expiring') return `Certifikatet går ut ${at}`
   if (alarm.kind === 'switch_customer_notice') return `24 timmar från begäran: ${at}`
   if (alarm.kind !== 'certificate_expiring') return `Frist: ${at}`
   // C07: det nya certifikatet beställs senast 14 dagar innan det gamla går ut.
@@ -121,7 +125,7 @@ export async function runAlarmMail(): Promise<AlarmMailRun> {
   const groups = new Map<string, { companyId: string; recipient: string; alarms: QueuedAlarm[] }>()
   for (const alarm of alarms) {
     if (!alarm.recipient_email || !alarm.outbox_company_id) { run.withoutRecipient += 1; continue }
-    const key = JSON.stringify([alarm.outbox_company_id, alarm.recipient_email])
+    const key = JSON.stringify([alarm.outbox_company_id, alarm.recipient_email, isAnswerAlarm(alarm) ? alarm.event_key : null])
     const group = groups.get(key) ?? { companyId: alarm.outbox_company_id, recipient: alarm.recipient_email, alarms: [] }
     group.alarms.push(alarm)
     groups.set(key, group)
@@ -130,7 +134,7 @@ export async function runAlarmMail(): Promise<AlarmMailRun> {
     for (const group of groups.values()) {
       group.alarms.sort((a, b) => (a.due_at ?? '9999').localeCompare(b.due_at ?? '9999') || a.event_key.localeCompare(b.event_key))
       try {
-        const mail = renderAlarmMail(group.alarms)
+        const mail = isAnswerAlarm(group.alarms[0]) ? renderAnswerAlarm(group.alarms[0]) : renderAlarmMail(group.alarms)
         const outcome = await rpc('gridex_queue_ops_alarm_mail_v1', {
           p_outbox_company_id: group.companyId, p_recipient: group.recipient, p_event_keys: group.alarms.map(alarm => alarm.event_key),
           p_from: `${DEFAULT_FROM_NAME.replace(/[<>"]/g, '').trim()} <${DEFAULT_FROM_EMAIL}>`, p_subject: mail.subject, p_html: mail.html, p_text: mail.text,

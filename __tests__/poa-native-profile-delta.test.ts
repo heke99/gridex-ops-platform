@@ -24,6 +24,7 @@ beforeEach(()=>{
  h.installed=false;h.failReadback=false;h.baseline=baseline();h.statements=[]
  h.sql.mockImplementation((query:string)=>{
   if(query.startsWith("SELECT jsonb_build_object('functions'"))return structuredClone(h.installed?{functions:actual.functions,triggers:actual.triggers.map(({name,ddl,enabled,function:binding})=>({name,ddl,enabled,function:binding}))}:h.baseline)
+  if(query.startsWith('SELECT to_jsonb(EXISTS(SELECT FROM pg_attribute'))return false
   if(query.startsWith('SELECT to_jsonb(md5(prosrc))'))return actual.candidateGuardBodyMD5
   if(query.startsWith('SELECT to_jsonb(count(*)=')&&query.includes('bool_and'))return !h.failReadback
   if(query.startsWith('SELECT jsonb_agg(jsonb_build_object(\'name\''))return actual.triggers.map(t=>({name:t.name,enabled:t.enabled,bodyMD5:t.function==='public.gridex_customer_contracts_auto_renew_guard()'?actual.candidateGuardBodyMD5:t.bodyMD5})).sort((a,b)=>a.name.localeCompare(b.name))
@@ -161,4 +162,75 @@ it('checks the private first-Z03 trigger before, during and after the current ov
  overlay.restore()
  expect(h.statements).toHaveLength(2)
  expect(h.statements.join('\n')).not.toMatch(/gridex_first_z03|first_z03_before_contract/)
+})
+
+const renewalName='trg_gridex_customer_contracts_auto_renew_guard'
+const noticeRenewMD5='47b99ae950306902501d747ad927397e'
+function noticeProfile(candidate=noticeRenewMD5,withLock=true,withColumn=true){
+ const current=baseline()
+ current.triggers.push({...actual.triggers.find(t=>t.name===renewalName)!})
+ h.baseline=current
+ const ordinary=h.sql.getMockImplementation()!
+ const guards=[firstZ03,helper.signedPdf,...(withLock?[helper.noticeDays]:[])]
+ const refused=new Set<string>()
+ h.sql.mockImplementation((q:string)=>{
+  if(q.startsWith('SELECT to_jsonb(EXISTS(SELECT FROM pg_attribute'))return withColumn
+  if(q.startsWith('SELECT to_jsonb(md5(prosrc))'))return candidate
+  if(q.startsWith('SELECT to_jsonb(count(*)=1 AND bool_and(')){
+   if(q.includes(helper.noticeDays.name)||q.includes(renewalName)){
+    expect(q).toContain('pg_get_functiondef')
+    expect(q).toContain('p.proacl @>')
+    expect(q).toContain('p.proacl <@')
+   }
+   return ![...refused].some(name=>q.includes(name))
+  }
+  const value=ordinary(q)
+  if(q.startsWith("SELECT jsonb_build_object('functions'"))value.triggers.push(...guards)
+  if(q.startsWith("SELECT jsonb_agg(jsonb_build_object('name'")){
+   return [...value.map((t:typeof actual.triggers[number])=>t.name===renewalName?{...t,bodyMD5:candidate}:t),
+    {...firstZ03,bodyMD5:'ad7e62e99a77cb0453e1901f21586b4b'},helper.signedPdf,helper.noticeDays]
+    .sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)
+  }
+  if(q.startsWith('SELECT to_jsonb(count(*))'))return value+guards.length
+  return value
+ })
+ return refused
+}
+it.each([
+ [noticeRenewMD5,false,'poa_profile_notice_days_pair_mismatch'],
+ [actual.candidateGuardBodyMD5,true,'poa_profile_notice_days_pair_mismatch'],
+ ['unknown',true,'candidate_guard_not_installed'],
+] as const)('kräver att förnyelse och dagspärr hör ihop (%s, %s)',(candidate,lock,reason)=>{
+ noticeProfile(candidate,lock)
+ expect(()=>helper.installPoaContractTriggerProfile(true)).toThrow(reason)
+ expect(h.statements).toEqual([])
+})
+it.each([
+ ['lock_signed_contract_notice_days','poa_profile_notice_days_guard_changed'],
+ [renewalName,'poa_profile_notice_renew_guard_changed'],
+])('behåller och granskar %s före, under och efter fullmaktsprovet',(name,reason)=>{
+ const refused=noticeProfile()
+ refused.add(name)
+ expect(()=>helper.installPoaContractTriggerProfile(true)).toThrow(reason)
+ expect(h.statements).toEqual([])
+ refused.clear()
+ const overlay=helper.installPoaContractTriggerProfile(true)
+ expect(overlay.candidateGuardMD5).toBe(noticeRenewMD5)
+ overlay.assertInstalled()
+ refused.add(name)
+ expect(()=>overlay.assertInstalled()).toThrow(reason)
+ refused.clear()
+ overlay.restore()
+ expect(h.statements).toHaveLength(2)
+ expect(h.statements.join('\n')).not.toMatch(/lock_signed_contract_notice_days|gridex_customer_contracts_auto_renew_guard/)
+ expect(h.sql.mock.calls.at(-1)?.[0]).toContain(renewalName)
+})
+
+it.each([
+ [actual.candidateGuardBodyMD5,false,true],
+ [noticeRenewMD5,true,false],
+] as const)('kräver att profilen stämmer med tabellens dagfält (%s, %s, %s)',(candidate,lock,column)=>{
+ noticeProfile(candidate,lock,column)
+ expect(()=>helper.installPoaContractTriggerProfile(true)).toThrow('poa_profile_notice_days_schema_mismatch')
+ expect(h.statements).toEqual([])
 })

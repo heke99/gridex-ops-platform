@@ -22,6 +22,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { utiltsErrGatewayFixture } from '../__tests__/helpers/utiltsErrGatewayFixture'
 import { utiltsNativeSourceFixture } from '../__tests__/helpers/utiltsNativeSourceFixture'
 import { buildCancellationProspectiveZ04 } from './helpers/ediel-cancellation-prospective-source-2ea'
+import { nativeProdatReception } from './helpers/nativeProdatReception'
 import { futureNativeSupplyDate, literal, nativeSql as sql, seedNormalSwitchNativeFixture } from './helpers/ediel-normal-switch-native-fixture'
 import { recordOriginalMailboxNativeReception, seedOriginalMailboxNative } from './helpers/originalMailboxNative'
 import { recordUtiltsTechnicalReception, registerUtiltsIssuer, seedUtiltsIssuerHistoryGround } from './helpers/utiltsConsumptionParties'
@@ -56,7 +57,12 @@ async function switchCase() {
   const f = await seedNormalSwitchNativeFixture({ requestedStartDate: futureNativeSupplyDate(), provider: () => undefined })
   makeAutomation(f.actorUserId)
   ackRoute(f.companyId, f.sender, f.receiver, '23-DDQ-PRODAT')
-  const donor = tokenizeEdifact(buildCancellationProspectiveZ04(f))
+  smtp.mockClear()
+  return f
+}
+async function receiveZ04(f: Awaited<ReturnType<typeof switchCase>>) {
+  const { received, receivedAt, version } = nativeProdatReception()
+  const donor = tokenizeEdifact(buildCancellationProspectiveZ04(f, received))
   const body = donor.segments.filter(s => !['UNA', 'UNB', 'UNH', 'UNT', 'UNZ'].includes(s.tag)).map((s, index, segments) => {
     if (s.tag === 'BGM') return `BGM+Z04+${randomRef(20)}+9+AB`
     const previous = segments[index - 1]
@@ -64,13 +70,9 @@ async function switchCase() {
       ? `CAV+${segmentComposite(s, 1, donor.una).slice(0, 4).join(donor.una.componentDataElementSeparator)}` : s.raw
   })
   const raw = EdifactEnvelopeCodec.encode({ sender: f.receiver, receiver: f.sender, senderQualifier: '14', receiverQualifier: '14', applicationReference: '23-DDQ-PRODAT', acknowledgementRequest: true,
-    environment: 'test', interchangeReference: randomRef(), messages: [{ messageReference: randomRef(), messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A', businessSegments: body }] })
-  smtp.mockClear()
-  return { ...f, raw }
-}
-async function receiveZ04(f: Awaited<ReturnType<typeof switchCase>>) {
+    environment: 'test', interchangeReference: randomRef(), messages: [{ messageReference: randomRef(), messageTypeToken: version.messageTypeToken, businessSegments: body }] })
   const mail = await seedOriginalMailboxNative(<T,>(statement: string) => sql<T>(`BEGIN; SET LOCAL ROLE service_role; ${statement}; COMMIT;`), literal,
-    { companyId: f.companyId, environment: 'test', raw: f.raw, smtpFrom: assertEdielSmtpReadiness().from })
+    { companyId: f.companyId, environment: 'test', raw, receivedAt, smtpFrom: assertEdielSmtpReadiness().from })
   const outboundMatch = await matchOutboundRequestForInbound({ companyId: f.companyId, environment: 'test', parsed: mail.parsed, inboundEmailMessageId: mail.inboundEmailMessageId, parseResultId: mail.parseResultId })
   const meteringPointMatch = await matchMeteringPointForInbound({ companyId: f.companyId, parsed: mail.parsed })
   const id = await createInboundEdielMessage({ companyId: f.companyId, actorUserId: f.actorUserId, environment: 'test', inboundEmailMessageId: mail.inboundEmailMessageId, parseResultId: mail.parseResultId, parsed: mail.parsed, outboundMatch, meteringPointMatch })

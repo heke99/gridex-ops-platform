@@ -45,29 +45,30 @@ function formatValid(value, format) {
 
 function validateSchema(document, value, unresolvedSchema, location = '$') {
   const schema = resolveSchema(document, unresolvedSchema)
+  if (schema === false) return [`${location} is forbidden by the schema.`]
   if (!schema || typeof schema !== 'object') return []
 
+  // Composition and conditionals constrain the value alongside the enclosing
+  // schema. A successful branch must never bypass required or closed fields.
+  const failures = []
+  const check = (branch) => validateSchema(document, value, branch, location)
   if (Array.isArray(schema.allOf)) {
-    return schema.allOf.flatMap((branch) =>
-      validateSchema(document, value, branch, location),
-    )
+    for (const branch of schema.allOf) failures.push(...check(branch))
   }
   if (Array.isArray(schema.oneOf)) {
-    // JSON Schema oneOf: exactly one branch must match.
-    const matches = schema.oneOf.filter(
-      (branch) => validateSchema(document, value, branch, location).length === 0,
-    ).length
-    if (matches === 1) return []
-    return matches === 0
-      ? [`${location} does not match any documented schema branch.`]
-      : [`${location} matches ${matches} oneOf branches; exactly one is required.`]
+    const matches = schema.oneOf.filter((branch) => check(branch).length === 0).length
+    if (matches === 0) failures.push(`${location} does not match any documented schema branch.`)
+    if (matches > 1) failures.push(`${location} matches ${matches} oneOf branches; exactly one is required.`)
   }
-  if (Array.isArray(schema.anyOf)) {
-    const branchErrors = schema.anyOf.map((branch) =>
-      validateSchema(document, value, branch, location),
-    )
-    if (branchErrors.some((errors) => errors.length === 0)) return []
-    return [`${location} does not match any documented schema branch.`]
+  if (Array.isArray(schema.anyOf) && !schema.anyOf.some((branch) => check(branch).length === 0)) {
+    failures.push(`${location} does not match any documented schema branch.`)
+  }
+  if (schema.if !== undefined) {
+    const branch = check(schema.if).length === 0 ? schema.then : schema.else
+    if (branch !== undefined) failures.push(...check(branch))
+  }
+  if (schema.not !== undefined && check(schema.not).length === 0) {
+    failures.push(`${location} matches a forbidden schema.`)
   }
 
   const types = Array.isArray(schema.type)
@@ -84,7 +85,6 @@ function validateSchema(document, value, unresolvedSchema, location = '$') {
     return [`${location} must be ${types.join(' or ')}, got ${type}.`]
   }
 
-  const failures = []
   if (schema.const !== undefined && value !== schema.const) {
     failures.push(`${location} must equal ${JSON.stringify(schema.const)}.`)
   }
@@ -141,7 +141,7 @@ function validateSchema(document, value, unresolvedSchema, location = '$') {
         failures.push(`${location} contains ${contained} matching items; at most ${schema.maxContains} allowed.`)
       }
     }
-    if (schema.items) {
+    if (schema.items !== undefined) {
       value.forEach((item, index) => {
         failures.push(
           ...validateSchema(document, item, schema.items, `${location}[${index}]`),
@@ -164,7 +164,7 @@ function validateSchema(document, value, unresolvedSchema, location = '$') {
       }
     }
     for (const [field, item] of Object.entries(value)) {
-      if (properties[field]) {
+      if (Object.hasOwn(properties, field)) {
         failures.push(
           ...validateSchema(
             document,

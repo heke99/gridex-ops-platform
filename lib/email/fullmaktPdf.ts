@@ -32,6 +32,7 @@ export type FullmaktPdfInput = {
   acceptedAt?: string | null
   signerName?: string | null
   signerIdentityNumber?: string | null
+  companySigner?: { name: string; role: string; statement: string } | null
   method?: string | null
   source?: string | null
   legalText?: string | null
@@ -136,6 +137,8 @@ export function buildFullmaktPdfLines(input: FullmaktPdfInput): string[] {
     `  Accepterad: ${val(input.acceptedAt)}`,
     `  Undertecknare: ${val(input.signerName)}`,
     `  Undertecknarens person-/org.nr: ${val(input.signerIdentityNumber)}`,
+    ...(input.companySigner ? [`  Undertecknat för företaget av: ${val(input.companySigner.name)}, ${val(input.companySigner.role)}`,
+      `  Intyg: ${val(input.companySigner.statement)}`] : []),
     `  Metod: ${val(input.method)}`,
     `  Källa: ${val(input.source)}`,
     `  Verifikatsnummer: ${val(input.verificationReference)}`,

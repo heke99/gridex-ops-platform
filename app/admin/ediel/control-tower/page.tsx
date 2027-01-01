@@ -52,7 +52,7 @@ type EdielMessageRow = {
 type RouteIssueRow = {
   id: string
   route_name?: string | null
-  counterparty_name?: string | null
+  receiver_name?: string | null
   status?: string | null
   is_active?: boolean | null
   is_enabled?: boolean | null
@@ -68,20 +68,6 @@ function applyFilter(query: SafeSupabaseQuery, filter: CountFilter): SafeSupabas
     return query.neq(filter.column, filter.value)
   }
   return query.eq(filter.column, filter.value)
-}
-
-async function safeCount(table: string, companyId: string | null, filters: CountFilter[] = []): Promise<number> {
-  try {
-    let query = supabaseService.from(table).select('*', { count: 'exact', head: true }) as unknown as SafeSupabaseQuery
-    if (companyId) query = query.eq('company_id', companyId)
-    for (const filter of filters) query = applyFilter(query, filter)
-    const { count, error } = await query
-    if (error) throw error
-    return count ?? 0
-  } catch (error) {
-    console.warn(`[ediel-control-tower] Kunde inte räkna ${table}`, error)
-    return 0
-  }
 }
 
 async function safeRows<T>(
@@ -278,33 +264,8 @@ export default async function EdielControlTowerPage({ searchParams }: {
   const requested = await searchParams
   const reportStartPage = pageNumber(requested.reportStartPage)
 
-  const [
-    totalMessages,
-    failedMessages,
-    overdueAcks,
-    negativeAperaks,
-    duplicateBlocked,
-    unresolvedEdielItems,
-    unattributedItems,
-    outboundQueued,
-    unresolvedRoutes,
-    recentMessages,
-    disabledRoutes,
-    disabledRouteRows,
-    operations,
-  ] = await Promise.all([
-    safeCount('ediel_messages', companyId),
-    safeCount('ediel_messages', companyId, [{ column: 'status', value: 'failed' }]),
-    safeCount('ediel_messages', companyId, [
-      { column: 'ack_due_at', op: 'neq', value: null },
-      { column: 'status', op: 'in', value: ['queued', 'prepared', 'sent', 'received', 'validated'] },
-    ]),
-    safeCount('ediel_messages', companyId, [{ column: 'ack_outcome', op: 'in', value: ['negative', 'rejected'] }]),
-    safeCount('ediel_messages', companyId, [{ column: 'dedupe_status', op: 'in', value: ['duplicate', 'blocked'] }]),
-    safeCount('ediel_unresolved_items', companyId, [{ column: 'status', op: 'in', value: ['open', 'manual_review'] }]),
+  const [unattributedItems, recentMessages, disabledRouteRows, operations] = await Promise.all([
     countUnattributedItems().catch(() => null),
-    safeCount('ediel_messages', companyId, [{ column: 'direction', value: 'outbound' }, { column: 'status', op: 'in', value: ['queued', 'prepared'] }]),
-    safeCount('outbound_requests', companyId, [{ column: 'channel_type', value: 'unresolved' }]),
     safeRows<EdielMessageRow>(
       'ediel_messages',
       companyId,
@@ -312,12 +273,11 @@ export default async function EdielControlTowerPage({ searchParams }: {
       [],
       12
     ),
-    safeCount('ediel_route_profiles', companyId, [{ column: 'status', op: 'in', value: ['disabled', 'inactive'] }]),
     safeRows<RouteIssueRow>(
       'ediel_route_profiles',
       companyId,
-      'id, route_name, counterparty_name, status, is_enabled, updated_at',
-      [{ column: 'status', op: 'in', value: ['disabled', 'inactive'] }],
+      'id, route_name, receiver_name, is_enabled, updated_at',
+      [{ column: 'is_enabled', value: false }],
       8,
       'updated_at'
     ),
@@ -330,6 +290,7 @@ export default async function EdielControlTowerPage({ searchParams }: {
     }),
   ])
 
+  const counts = operations.counts
   const reviews = operations.reportStarts
   const pages = { reportStartPage, warningPage: operations.warnings.page, failedPage: operations.failedMessages.page }
   const reviewPageHref = (page: number) => pageHref(pages, 'reportStartPage', page, 'rapportstart')
@@ -366,21 +327,23 @@ export default async function EdielControlTowerPage({ searchParams }: {
         </section>
 
         <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <StatCard label="Ediel-meddelanden" value={totalMessages} href="/admin/ediel/messages" tone="info" />
-          <StatCard label="Misslyckade" value={failedMessages} href="/admin/ediel/messages?status=failed" tone={failedMessages > 0 ? 'danger' : 'success'} />
-          <StatCard label="Försenade kvittenser" value={overdueAcks} tone={overdueAcks > 0 ? 'danger' : 'success'} />
-          <StatCard label="Negativa APERAK" value={negativeAperaks} tone={negativeAperaks > 0 ? 'warning' : 'success'} />
-          <StatCard label="Dubblett/blockerat" value={duplicateBlocked} tone={duplicateBlocked > 0 ? 'warning' : 'success'} />
-          <StatCard label="Oupplösta Ediel" value={unresolvedEdielItems} href="/admin/ediel/unresolved" tone={unresolvedEdielItems > 0 ? 'danger' : 'success'} />
+          {counts ? <>
+            <StatCard label="Ediel-meddelanden" value={counts.totalMessages} href="/admin/ediel/messages" tone="info" />
+            <StatCard label="Misslyckade" value={counts.failedMessages} href="/admin/ediel/messages?status=failed" tone={counts.failedMessages > 0 ? 'danger' : 'success'} />
+            <StatCard label="Försenade kvittenser" value={counts.ackOverdue} tone={counts.ackOverdue > 0 ? 'danger' : 'success'} />
+            <StatCard label="Negativa kvittenser" value={counts.negativeAcks} tone={counts.negativeAcks > 0 ? 'warning' : 'success'} />
+            <StatCard label="Dubblett/blockerat" value={counts.duplicateBlocked} tone={counts.duplicateBlocked > 0 ? 'warning' : 'success'} />
+            <StatCard label="Oupplösta Ediel" value={counts.unresolvedEdielItems} href="/admin/ediel/unresolved" tone={counts.unresolvedEdielItems > 0 ? 'danger' : 'success'} />
+            <StatCard label="Outbound köad" value={counts.outboundQueued} href="/admin/ediel/messages?direction=outbound" tone={counts.outboundQueued > 0 ? 'warning' : 'success'} />
+            <StatCard label="Outbound saknar route" value={counts.unresolvedOutbound} href="/admin/outbound/unresolved" tone={counts.unresolvedOutbound > 0 ? 'danger' : 'success'} />
+            <StatCard
+              label="Inaktiva route-profiler"
+              value={counts.disabledRouteProfiles}
+              href={tenantScope.isPlatformAdmin ? '/admin/ediel/routes' : '/admin'}
+              tone={counts.disabledRouteProfiles > 0 ? 'warning' : 'success'}
+            />
+          </> : <p role="alert">Antalen kunde inte hämtas.</p>}
           <StatCard label="Ärenden utan bolag" value={unattributedItems ?? 'Okänt'} href="/admin/ediel/unresolved" tone={unattributedItems === null ? 'info' : unattributedItems > 0 ? 'danger' : 'success'} />
-          <StatCard label="Outbound köad" value={outboundQueued} href="/admin/ediel/messages?direction=outbound" tone={outboundQueued > 0 ? 'warning' : 'success'} />
-          <StatCard label="Outbound saknar route" value={unresolvedRoutes} href="/admin/outbound/unresolved" tone={unresolvedRoutes > 0 ? 'danger' : 'success'} />
-          <StatCard
-            label="Inaktiva route-profiler"
-            value={disabledRoutes}
-            href={tenantScope.isPlatformAdmin ? '/admin/ediel/routes' : '/admin'}
-            tone={disabledRoutes > 0 ? 'warning' : 'success'}
-          />
         </section>
 
         <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -474,7 +437,7 @@ export default async function EdielControlTowerPage({ searchParams }: {
                 <p className="font-semibold">Inaktiva route-profiler</p>
                 <ul className="mt-2 space-y-1">
                   {disabledRouteRows.slice(0, 5).map((route) => (
-                    <li key={route.id}>{route.route_name ?? route.counterparty_name ?? route.id}</li>
+                    <li key={route.id}>{route.route_name ?? route.receiver_name ?? route.id}</li>
                   ))}
                 </ul>
               </div>

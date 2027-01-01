@@ -348,6 +348,8 @@ for (const [family,code,request] of [
   // Execute the actual receipt classifier and its static imports. Unexpected
   // dependencies, database calls and any transport work remain forbidden.
   const boundaries=new Map([
+    [pureStockholmTime,new SourceTextModule(stripTypeScriptTypes(fs.readFileSync(pureStockholmTimeFile,'utf8'),
+      {mode:'transform',sourceUrl:pureStockholmTimeFile}),{context,identifier:pureStockholmTimeFile})],
     ['@/lib/ediel/outbox/outboundSenderSubaddress',source('outbox/outboundSenderSubaddress')],
     ['@/lib/ediel/core/registeredSenderSubaddress',source('core/registeredSenderSubaddress')],
     ['@/lib/ediel/core/marketRole',source('core/marketRole')],

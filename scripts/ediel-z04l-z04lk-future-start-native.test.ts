@@ -16,6 +16,7 @@ vi.mock('nodemailer',()=>({default:{createTransport:()=>({sendMail:smtp})}}))
 import {seedNormalSwitchNativeFixture,nativeSql as sql,literal,type NormalSwitchStageNativeFixture} from './helpers/ediel-normal-switch-native-fixture'
 import {seedOriginalMailboxNative} from './helpers/originalMailboxNative'
 import {buildCancellationProspectiveZ04} from './helpers/ediel-cancellation-prospective-source-2ea'
+import { nativeProdatReception } from './helpers/nativeProdatReception'
 import {omitSupplyEndField} from './helpers/ediel-supply-end-field-omissions'
 import {advanceProspectiveMarketPhase,readActualMarketClocks,requireBoundary,marketStartInstant,
   authenticateCurrentPhaseActor,type PhaseActor,type FutureStartNativeReceipt} from './helpers/ediel-prospective-market-clock-native'
@@ -221,6 +222,13 @@ async function prospective(name:string,subtype:Subtype,startDay:string,expireBef
     li:f.caseReference,startDay,marketStartAt:startAt,calendar_days_before_start:days,seal:f.originalSeal});persist()
   return f
 }
+// All variants of a synthetic batch share the same receipt, even across a guide change.
+const receipts = new WeakMap<Fixture, ReturnType<typeof nativeProdatReception>>()
+function batchReceipt(f: Fixture) {
+  const receipt = receipts.get(f) ?? nativeProdatReception()
+  receipts.set(f, receipt)
+  return receipt
+}
 function envelope(f:Fixture,wire:string,reason=f.subtype==='L'?'Z22':'Z23'){
   const p=tokenizeEdifact(wire),body=p.segments.filter(s=>!['UNA','UNB','UNH','UNT','UNZ'].includes(s.tag)).map((s,index,segments)=>{
     if(s.tag==='BGM')return `BGM+Z04+${randomUUID().replaceAll('-','').slice(0,20)}+9+AB`
@@ -236,9 +244,9 @@ function envelope(f:Fixture,wire:string,reason=f.subtype==='L'?'Z22':'Z23'){
   return EdifactEnvelopeCodec.encode({sender:f.receiver,receiver:f.sender,senderQualifier:'14',receiverQualifier:'14',
     applicationReference:'23-DDQ-PRODAT',acknowledgementRequest:true,environment:'test',
     interchangeReference:randomUUID().replaceAll('-','').slice(0,14),messages:[{messageReference:randomUUID().replaceAll('-','').slice(0,14),
-      messageTypeToken:'PRODAT:D:97A:UN:E2SE6A',businessSegments:body}]})
+      messageTypeToken:batchReceipt(f).version.messageTypeToken,businessSegments:body}]})
 }
-function wire(f:Fixture,reason?:string){return envelope(f,buildCancellationProspectiveZ04(f),reason)}
+function wire(f:Fixture,reason?:string){return envelope(f,buildCancellationProspectiveZ04(f,batchReceipt(f).received),reason)}
 type BirthObservation={id:string|null;thrown:unknown;threw:boolean;warnings:unknown[][]}
 async function observePublicBirth(create:()=>Promise<string|null>):Promise<BirthObservation>{
   // Observe the real owner's diagnostic port; spyOn preserves console output.
@@ -273,7 +281,8 @@ function requireBirthRefusal(field:string|undefined,raw:string,observation:Birth
     assert.equal(field,'311');assert.equal(app,'');assert.equal(code,'Z04');assert.equal(premise.code,'Z04')
     assert(Number(premise.count)>1,'missing_APP_has_healthy_distinct_normal_profiles')
     assert(Array.isArray(premise.profileKeys))
-    for(const subtype of ['L','LK'])assert(premise.profileKeys.includes('PRODAT:Z04:'+subtype+':26.A:r3'))
+    const { edition } = nativeProdatReception(new Date(String(premise.day)+'T12:00:00Z'))
+    for(const subtype of ['L','LK'])assert(premise.profileKeys.includes('PRODAT:Z04:'+subtype+':'+edition))
   }
   const message=`canonical_inbound_rule_profile_resolution_failed:PRODAT:${String(premise.code)}:${String(premise.day)}:${String(premise.count)}`
   assert.equal((error as Row).code,'23514','unknown_SQLSTATE_is_not_a_field_refusal')
@@ -297,7 +306,8 @@ async function receive(f:Fixture,raw:string,expectedSubtype?:Subtype|'C',negativ
   // Real local public transport privilege at original mail birth. The custody
   // trigger deliberately refuses postgres-only writes without this role.
   const transportSql=<T,>(statement:string)=>sql<T>(`BEGIN; SET LOCAL ROLE service_role; ${statement}; COMMIT;`)
-  const mail=await seedOriginalMailboxNative(transportSql,literal,{companyId:f.companyId,environment:'test',raw,smtpFrom:assertEdielSmtpReadiness().from})
+  const { receivedAt, edition } = batchReceipt(f)
+  const mail=await seedOriginalMailboxNative(transportSql,literal,{companyId:f.companyId,environment:'test',raw,receivedAt,smtpFrom:assertEdielSmtpReadiness().from})
   expect(sql<number>(`SELECT to_jsonb(count(*)) FROM gridex_unattributed_intake.raw_births WHERE inbound_email_message_id=${literal(mail.inboundEmailMessageId)};`)).toBe(1)
   expect(sql<number>(`SELECT to_jsonb(count(*)) FROM gridex_unattributed_intake.parse_births WHERE inbound_email_message_id=${literal(mail.inboundEmailMessageId)};`)).toBe(1)
   const outboundMatch=await matchOutboundRequestForInbound({companyId:f.companyId,environment:mail.environment,parsed:mail.parsed,inboundEmailMessageId:mail.inboundEmailMessageId,parseResultId:mail.parseResultId})
@@ -318,15 +328,15 @@ async function receive(f:Fixture,raw:string,expectedSubtype?:Subtype|'C',negativ
   if(!observation.id){
     const birthRefusal=requireBirthRefusal(negativeField,raw,observation,profilePremise),authority=absentBirthAuthority(mail)
     assert.deepEqual(authority,{sources:[],receptions:[],technicalBirths:[],receivedSources:[],contexts:[]})
-    return {mail,message:null,birthRefusal,authority,transportCustody}
+    return {mail,message:null,birthRefusal,authority,transportCustody,edition}
   }
   const id=observation.id
   const message=(await getEdielMessageById(id))!
   expect(message.raw_payload).toBe(raw);expect(message.company_id).toBe(f.companyId)
-  if(expectedSubtype)expect(message.rule_profile_key).toBe(`PRODAT:Z04:${expectedSubtype}:26.A:r3`)
+  if(expectedSubtype)expect(message.rule_profile_key).toBe(`PRODAT:Z04:${expectedSubtype}:${edition}`)
   const rows=sql<Row[]>(`SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY id),'[]') FROM gridex_ediel_inbound_receptions.receptions r WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(id)};`)
   expect(rows).toHaveLength(1);expect(rows[0]).toMatchObject({classification:'first_reception',canonical_payload_hash:digest(raw),received_payload_hash:digest(raw)})
-  return {mail,message,transportCustody}
+  return {mail,message,transportCustody,edition}
 }
 async function sendAcks(f:Fixture,m:EdielMessageRow){
   const result=await supabaseService.from('ediel_messages').select('*').eq('company_id',f.companyId).eq('related_message_id',m.id).eq('direction','outbound').order('message_family')
@@ -927,7 +937,7 @@ function requireSelectedSyntaxRefusal(f:Fixture,message:EdielMessageRow,raw:stri
   for(const source of [message,input.original,input.validated]){
     assert.equal(source.id,message.id);assert.equal(source.company_id,f.companyId);assert.equal(source.environment,'test')
     assert.equal(source.direction,'inbound');assert.equal(source.message_standard,'edifact');assert.equal(source.message_family,'PRODAT');assert.equal(source.message_code,'Z04')
-    assert.equal(source.raw_payload,raw);assert.equal(source.rule_profile_key,`PRODAT:Z04:${f.subtype}:26.A:r3`)
+    assert.equal(source.raw_payload,raw);assert.equal(source.rule_profile_key,`PRODAT:Z04:${f.subtype}:${nativeProdatReception(new Date(message.message_received_at!)).edition}`)
   }
   assert.equal((message as EdielMessageRow&{immutable_payload_hash:string}).immutable_payload_hash,digest(raw))
   assert.equal(input.resolvedCompanyId,f.companyId)
@@ -997,7 +1007,7 @@ async function held(f:Fixture,raw:string,label:string,cause:HeldCause){
   try{
   const before=business(f),seals=fixtures.map(originalSeal),decoyBefore=business(decoy),aperakBefore=positiveAperaks(f)
   attempt.stage='public_birth';persist()
-  const {message,mail,birthRefusal,transportCustody:mailBefore}=await receive(f,raw,undefined,'field'in cause?cause.field:undefined)
+  const {message,mail,birthRefusal,transportCustody:mailBefore,edition}=await receive(f,raw,undefined,'field'in cause?cause.field:undefined)
   const receiverContrast='party'in cause&&cause.party==='receiver'?requireReceiverPartyContrast(f,raw,cause.healthyRaw):null
   attempt.sourceId=message?.id??null;attempt.mailId=mail.inboundEmailMessageId
   attempt.stage=receiverContrast?'receiver_routing_preflight':'canonical_preflight';persist()
@@ -1021,7 +1031,7 @@ async function held(f:Fixture,raw:string,label:string,cause:HeldCause){
   }else {
     expect(message,label+': actual source required').not.toBeNull()
     if(receiverContrast){
-      expect(message,label+': actual receiver source profile').toMatchObject({direction:'inbound',message_family:'PRODAT',message_code:'Z04',rule_profile_key:`PRODAT:Z04:${f.subtype}:26.A:r3`})
+      expect(message,label+': actual receiver source profile').toMatchObject({direction:'inbound',message_family:'PRODAT',message_code:'Z04',rule_profile_key:`PRODAT:Z04:${f.subtype}:${edition}`})
       expect(validateEdifactSyntax({...message!,status:'received',syntax_check_status:'not_checked',validation_report:{},failure_reason:null}),label+': actual receiver source syntax')
         .toMatchObject({ok:true,grammarQualification:'qualified'})
       expect(physicalIssues,label+': no unrelated physical field refusal').toEqual([])

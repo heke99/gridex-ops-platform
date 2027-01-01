@@ -51,7 +51,8 @@ const labels = {
   identity:'Kontrollera bolag, nätägare, väg och Ediel-id.',
   duplicate:'Flera poster avser samma mottagare eller väg.',
   address:'Kontrollera adressen i den publicerade filen.',
-  existing:'Granska befintlig registrering separat.',
+  existing:'Certifikatet är redan kontrollerat och har ett kvitto.',
+  unknown:'Det går inte att se om certifikatet har ett kvitto. Granska nätägaren.',
   pending:'Kontrollen är inte genomförd.',
   not_confirmed:'Kataloguppslaget kunde inte bekräftas.',
   no_directory_answer:'Ingen träff kunde styrkas. Kontrollera befintliga certifikat. Ett nytt uppslag kan behöva vänta en timme.',
@@ -92,7 +93,7 @@ function classify(batch:PublishedBatch) {
     else if(keys.some((key,i)=>indices[i].get(row[key])!==1)) hold='duplicate'
     else if(!addressOk(row.address) || (row.subaddress!==null &&
             (!row.subaddress.trim() || row.subaddress!==row.subaddress.trim()))) hold='address'
-    else if(row.registration!=='absent') hold='existing'
+    else if(row.registration!=='absent') hold=row.registration==='present'?'existing':'unknown'
     return {row,hold}
   })
 }

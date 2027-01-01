@@ -95,11 +95,21 @@ describe('larm via e-post', () => {
     await tick()
     expect(mails()).toHaveLength(1)
     expect(mails()[0]).toMatchObject({ to: 'drift@bolag.test', from: 'Plattformen <larm@plattform.test>', subject: 'Larm i Gridex OPS: åtgärd behövs' })
-    expect(mails()[0].text).toContain('Svarstiden för en APERAK är hotad')
+    expect(mails()[0].text).toContain('Beskedet om meddelandets innehåll har inte skickats. Svarstiden går snart ut eller har redan gått ut.')
+    expect(mails()[0].text).not.toMatch(/APERAK|CONTRL/)
     expect(mails()[0].text).toContain('Bolag: Bolag A.')
     expect(mails()[0].text).toContain('Frist: 2026-11-18 11:34 svensk tid.')
     expect(mails()[0].text).toContain(`https://ops.test/admin/ediel/process-watches?environment=production&sourceId=${id(600)}`)
     expect(await outbox()).toEqual([{ company_id: COMPANY, to_email: 'drift@bolag.test', status: 'sent', attempts: 0, blocked_reason: null }])
+  }, 60_000)
+
+  it('skiljer ett uteblivet mottagningskvitto från ett besked om innehållet utan tekniska koder', async () => {
+    await task(1400)
+    await seed(`update customer_operation_tasks set metadata=jsonb_set(metadata,'{answer}','"CONTRL"') where id='${id(1400)}'`)
+    await tick()
+    expect(mails()).toHaveLength(1)
+    expect(mails()[0].text).toContain('Mottagningskvittot har inte skickats. Svarstiden går snart ut eller har redan gått ut.')
+    expect(mails()[0].text).not.toMatch(/APERAK|CONTRL|om meddelandets innehåll/)
   }, 60_000)
 
   it('täcker de andra brådskande larmen, samlar dem i ett mejl och skickar inget för vanliga uppgifter', async () => {
@@ -154,7 +164,7 @@ describe('larm via e-post', () => {
     await tick()
     expect(mails()).toHaveLength(2)
     expect(mails()[1]).toMatchObject({ to: 'drift@bolag.test', subject: '2 larm i Gridex OPS: åtgärd behövs' })
-    expect(mails()[1].text).toMatch(/Svarstiden för en APERAK[\s\S]*saknar kvittens/)
+    expect(mails()[1].text).toMatch(/Beskedet om meddelandets innehåll har inte skickats[\s\S]*saknar kvittens/)
     await everyAlarmOnce(3)
     // Nästa varning samlas igen, nästa kritiska larm går direkt.
     await uncertain(136)
@@ -256,27 +266,34 @@ describe('larm via e-post', () => {
 })
 
 // r4456: NY.19, NY.35, NY.60, SV.08
-it('larmar om öppna mottagningsuppgifter i rätt bolag utan kunduppgifter',async()=>{
+// Vid högst 30 minuter ersätter svarslarmet det vanliga larmet efter 45 sekunder.
+it.each([
+  { minutes: 31, firstMessage: 900, link: '/admin/messages/' + id(900), text: 'anvisning eller mottagning av el' },
+  { minutes: 30, firstMessage: 910, link: '/admin/operations/tasks?taskId=' + id(800), text: 'En person måste svara senast' },
+])('larmar om öppna mottagningsuppgifter i rätt bolag utan kunduppgifter ($minutes minuter)', async ({ minutes, firstMessage, link, text }) => {
   for (const [n,co] of [COMPANY,OTHER,PLATFORM].entries()) {
-    const message = id(900+n)
-    await seed(`insert into ediel_messages(id,company_id,direction,message_family,message_code,environment)
-      values ('${message}','${co}','inbound','PRODAT','Z04','production');
-      insert into customer_operation_tasks(id,company_id,task_type,status,priority,title,due_at,metadata)
-      values ('${id(800+n)}','${co}','ediel_supply_reception','open','critical','${CUSTOMER}','2026-11-18T10:34:00Z',
+    const message = id(firstMessage+n)
+    await seed(`insert into ediel_messages(id,company_id,direction,message_family,message_code,environment,message_received_at)
+      values ('${message}','${co}','inbound','PRODAT','Z04','production',now()-interval '1 minute');
+      insert into customer_operation_tasks(id,company_id,task_type,status,priority,title,created_at,due_at,metadata)
+      values ('${id(800+n)}','${co}','ediel_supply_reception','open','critical','${CUSTOMER}',now()-interval '1 minute',
+       (select message_received_at from ediel_messages where id='${message}')+interval '${minutes} minutes',
        '{"createdBy":"ediel_supply_reception","lastResortTaskKey":"notice:${message}","lastResortMessageId":"${message}"}')`)
   }
   const queue = () => rows<{company_id:string;link_path:string}>(`select company_id,link_path from gridex_ops_alarm_mail_queue_sources_v1()
     where kind='ediel_supply_reception' order by company_id`)
-  expect(await queue()).toEqual([COMPANY,OTHER,PLATFORM].map((company_id,n)=>({company_id,link_path:'/admin/messages/'+id(900+n)}))
+  expect(await queue()).toEqual([COMPANY,OTHER,PLATFORM].map((company_id,n)=>({company_id,link_path:'/admin/messages/'+id(firstMessage+n)}))
     .sort((a,b)=>a.company_id.localeCompare(b.company_id)))
   await seed(`update customer_operation_tasks set status='done' where company_id='${OTHER}';
     update customer_operation_tasks set status='cancelled' where company_id='${PLATFORM}'`)
+  expect(await rows('select company_id,link_path from gridex_ops_alarm_mail_queue_v1()')).toEqual([{ company_id: COMPANY, link_path: link }])
   await tick()
   await tick()
   expect(mails()).toHaveLength(1)
-  expect(mails()[0].text).toContain('/admin/messages/'+id(900))
-  expect(mails()[0].text).toContain('anvisning eller mottagning av el')
-  expect(mails()[0].text).not.toContain(CUSTOMER)
+  expect(mails()[0].to).toBe('drift@bolag.test')
+  expect(mails()[0].text).toContain(link)
+  expect(mails()[0].text).toContain(text)
+  expect(JSON.stringify(mails())).not.toContain(CUSTOMER)
 },60000)
 // r4456: 16.4b, R-ALLM-X-063. Prova köbildning och utkorg var för sig.
 describe('16.4 när driftkontakten har bytt bolag efter köbildning', () => {

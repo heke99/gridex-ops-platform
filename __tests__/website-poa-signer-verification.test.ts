@@ -26,6 +26,7 @@ const io = vi.hoisted(() => ({
   rows: {} as Record<string, Row[]>,
   inserts: [] as Array<{ table: string; row: Row }>,
   updates: [] as Array<{ table: string; row: Row }>,
+  rejectEventInsert: false,
   customer: null as Row | null,
 }))
 
@@ -36,6 +37,9 @@ vi.mock('@/lib/supabase/service', () => {
     const filters: Row = {}
     let op: 'select' | 'insert' | 'update' = 'select'
     const single = () => {
+      if (io.rejectEventInsert && table === 'power_of_attorney_events' && op === 'insert') {
+        return { data: null, error: { code: '23514', message: 'application@example.test' } }
+      }
       if (op === 'insert') return { data: { id: `${table}-${io.inserts.length}` }, error: null }
       if (op === 'update') return { data: null, error: null }
       if (table === 'customers' && io.customer) {
@@ -150,7 +154,7 @@ const legalVersions = [{ id: POA_DOC, type: 'power_of_attorney', module_key: 'po
 const structuredPoa = (signerIdentityNumber: string) => ({ accepted: true, scope: ['supplier_switch'], signerName: 'Syntetisk Undertecknare',
   signerIdentityNumber, method: 'bankid', acceptedAt: '2026-12-01T10:00:00.000Z', textVersionId: null, ipAddress: null, userAgent: null })
 
-async function onboard(customer: Row, signer: string) {
+async function onboard(customer: Row, signer: string, extra: Row = {}) {
   const body = ApplicationSchema.parse(normalizeRawApplication({
     customer: { email: 'application@example.test', ...customer },
     metering_point: { site_facility_id: '735999225000000005', metering_point_id: 'mp-5e-0001' },
@@ -163,7 +167,7 @@ async function onboard(customer: Row, signer: string) {
   await onboardCanonicalWebsiteCustomerGraph({
     client, body, rawBody: {}, externalCustomerId: 'external-5e', applicationRowId: 'application-5e', applicationNumber: 'SYNTHETIC-APP-5E',
     publicOffer: offer(customer.customer_type === 'business' ? 'business' : 'private'), offerReference: 'synthetic-offer-5e', websiteQuote: null,
-    readiness: assessWebsiteApplicationReadiness(body), legalVersions, structuredPoa: structuredPoa(signer),
+    readiness: assessWebsiteApplicationReadiness(body), legalVersions, structuredPoa: { ...structuredPoa(signer), ...extra },
     agreementAcceptedAt: '2026-12-01T10:00:00.000Z', idempotencyKey: 'synthetic-5e',
   })
   return io.commands.at(-1)?.power_of_attorney as Row
@@ -191,6 +195,29 @@ describe('website onboarding stores an unverified fullmakt as pending_verificati
     expect(poa.status).toBe('pending_verification')
     expect((poa.metadata as Row).poa_verification).toMatchObject({ reasons: ['signature_not_verified', 'signer_authority_unverified'] })
   })
+  it('sparar undertecknarens intyg och följer bolagets eget val', async () => {
+    const business = { customer_type: 'business', company_name: 'Syntetiskt AB', org_number: ORG }
+    const stated = { signerRole: 'Vd', signerAuthorityConfirmed: true }
+    const run = async (mode: string | null, extra: Row) => {
+      io.rows = { companies: mode ? [{ id: COMPANY, signer_authority_mode: mode }] : [] }
+      const poa = await onboard(business, PERSON, extra)
+      expect(poa.status).toBe('pending_verification')
+      return { reasons: ((poa.metadata as Row).poa_verification as Row).reasons, signer: (poa.fullmakt_snapshot as Row).company_signer }
+    }
+    expect(await run('accept_statement', stated)).toEqual({ reasons: ['signature_not_verified'],
+      signer: { name: 'Syntetisk Undertecknare', role: 'Vd', statement: 'Jag har rätt att skriva under för företaget', stated_at: '2026-12-01T10:00:00.000Z', authority_mode: 'accept_statement' } })
+    const check = ['signature_not_verified', 'signer_authority_unverified']
+    for (const signerRole of ['X', ' '.repeat(5), 'A'.repeat(101)]) expect(await run('accept_statement', { ...stated, signerRole })).toEqual({ reasons: check, signer: undefined })
+    expect((await run('company_checks_first', stated)).reasons).toEqual(check)
+    expect((await run(null, stated)).reasons).toEqual(check)
+    expect(await run('accept_statement', { signerRole: 'Vd' })).toEqual({ reasons: check, signer: undefined })
+    expect(await run('accept_statement', { signerAuthorityConfirmed: true })).toEqual({ reasons: check, signer: undefined })
+    // En privatperson får inget undantag.
+    io.rows = { companies: [{ id: COMPANY, signer_authority_mode: 'accept_statement' }] }
+    const person = await onboard({ customer_type: 'private', first_name: 'Syntetisk', last_name: 'Kund', personal_number: PERSON }, OTHER_PERSON, stated)
+    expect((person.metadata as Row).poa_verification).toMatchObject({ reasons: ['signature_not_verified', 'signer_identity_mismatch'] })
+    expect(person.fullmakt_snapshot).not.toHaveProperty('company_signer')
+  })
   it('stores the authorization document as uploaded, not active, until the verification', async () => {
     await onboard({ customer_type: 'private', first_name: 'Syntetisk', last_name: 'Kund', personal_number: PERSON }, PERSON)
     expect(io.commands.at(-1)?.authorization_document).toMatchObject({ status: 'uploaded' })
@@ -207,6 +234,20 @@ describe('website POA repair writer stores an unverified fullmakt as pending_ver
     })
     return io.inserts.find(item => item.table === 'powers_of_attorney')?.row as Row
   }
+  it('PROD-13: sparar webbfullmakten trots loggfel och loggar bara interna id och felkod', async () => {
+    io.rejectEventInsert = true
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      expect(await repair(OTHER_PERSON)).toMatchObject({ status: 'pending_verification' })
+      expect(archive.calls).toHaveLength(1)
+      expect(log).toHaveBeenCalledExactlyOnceWith('[website application] power of attorney events were not saved',
+        { companyId: COMPANY, applicationId: 'application-5e', code: '23514' })
+    } finally {
+      io.rejectEventInsert = false
+      log.mockRestore()
+    }
+  })
+
   it('does not insert a signed row or active relational scopes on the website claim', async () => {
     const row = await repair(OTHER_PERSON)
     expect(row).toMatchObject({ status: 'pending_verification', signed_at: null,
@@ -256,4 +297,14 @@ describe('a pending_verification fullmakt does not unlock Z03', () => {
     expect(result.isReady).toBe(false)
     expect(result.issues.find(issue => issue.code === 'power_of_attorney_not_signed')?.description).toMatch(/verifier/)
   })
+})
+
+it('intyget är ett booleskt val i båda skrivsätten och kan aldrig ärvas från text', async () => {
+  const { normalizeStructuredPoa } = await import('@/lib/website/customerApplicationSchemas')
+  for (const key of ['signerAuthorityConfirmed','signer_authority_confirmed']) {
+    for (const value of [true, false, 'true', '1', 1]) {
+      const powerOfAttorney = ApplicationSchema.shape.powerOfAttorney.parse({ signerRole: 'Vd', [key]: value })
+      expect(normalizeStructuredPoa({ powerOfAttorney } as Parameters<typeof normalizeStructuredPoa>[0])?.signerAuthorityConfirmed).toBe(value === true)
+    }
+  }
 })

@@ -709,7 +709,7 @@ export async function processWebsiteCustomerApplication(input: {
       // Samma prisalternativ som databasen låser avtalet till. Ett annat värde nekas innan kunden skapas.
       const terms = selectedPublicOffer.price_options?.find((option) => option.price_option_reference === body.price_option_reference)
         ?? selectedPublicOffer;
-      for (const field of ["binding_months", "notice_months"] as const) {
+      for (const field of ["binding_months", "notice_months", "notice_days"] as const) {
         const submitted = body.contract?.[field];
         if (submitted != null && Number(submitted) !== (terms[field] ?? 0)) {
           throw new WebsiteApplicationError({

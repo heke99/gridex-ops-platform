@@ -238,8 +238,9 @@ export default function ContractOfferAdminForm({
   const [bindingMonths, setBindingMonths] = useState(
     offer?.default_binding_months ?? 0,
   );
+  const [noticeDays, setNoticeDays] = useState<number | undefined>(offer?.default_notice_days ?? undefined);
   const [noticeMonths, setNoticeMonths] = useState(
-    offer?.default_notice_months ?? 1,
+    offer?.default_notice_days ? 0 : offer?.default_notice_months ?? 1,
   );
   const [automaticRenewalTermMonths, setAutomaticRenewalTermMonths] = useState(
     offer?.automatic_renewal_term_months ?? 12,
@@ -838,6 +839,7 @@ export default function ContractOfferAdminForm({
           customerType,
           bindingMonths,
           noticeMonths,
+          noticeDays,
           autoRenewEnabled: automaticRenewal,
           renewalTermMonths: automaticRenewal
             ? automaticRenewalTermMonths
@@ -879,7 +881,13 @@ export default function ContractOfferAdminForm({
             <input name="default_binding_months" type="number" min="0" value={bindingMonths} onChange={(event) => setBindingMonths(Number(event.target.value))} className={controlClass} />
           </label>
           <label className="grid min-w-0 gap-2 text-sm font-semibold text-slate-700">Uppsägningstid, månader
-            <input name="default_notice_months" type="number" min="0" value={noticeMonths} onChange={(event) => setNoticeMonths(Number(event.target.value))} className={controlClass} />
+            <input name="default_notice_months" type="number" min="0" value={noticeMonths} onChange={(event) => { setNoticeMonths(Number(event.target.value)); if (Number(event.target.value)) setNoticeDays(undefined); }} className={controlClass} />
+          </label>
+          <label className="grid min-w-0 gap-2 text-sm font-semibold text-slate-700">Eller uppsägningstid, dagar
+            <input name="default_notice_days" type="number" min="1" max="365" value={noticeDays ?? ""} onChange={(event) => {
+              setNoticeDays(event.target.value ? Number(event.target.value) : undefined);
+              if (event.target.value) setNoticeMonths(0);
+            }} className={controlClass} />
           </label>
           <label className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-white px-4 py-3 text-sm font-semibold text-emerald-950">
             <input

@@ -2,14 +2,18 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 
 const source = fs.readFileSync('lib/billing/underlayEngine.ts', 'utf8')
+const snapshots = fs.readFileSync('lib/billing/underlaySnapshotTimeline.ts', 'utf8')
 const intervalSource = fs.readFileSync('lib/billing/underlayIntervals.ts', 'utf8')
 
 const coverage = fs.readFileSync('lib/billing/underlayContractCoverage.ts', 'utf8')
 const dates = fs.readFileSync('lib/customer-contracts/operationalDates.ts', 'utf8')
-assert.match(source, /import \{[^}]*contractCoversSegment,[^}]*lastIncludedBillingDate,\s*stockholmCivilDate,\s*\} from ["'].\/underlayContractCoverage["']/)
+assert.match(source, /import \{[^}]*contractCoversSegment,[^}]*stockholmCivilDate,\s*\} from ["'].\/underlayContractCoverage["']/)
+assert.match(source, /import \{ loadSnapshotTimeline, readEffectivePriceTimeline, type PriceTimeline \} from ["'].\/underlaySnapshotTimeline["']/)
+assert.match(source, /await loadSnapshotTimeline\(/)
+assert.match(snapshots, /import \{ lastIncludedBillingDate, stockholmCivilDate \} from ["'].\/underlayContractCoverage["']/)
 assert.match(source, /contractCoversSegment\(contract, entry\.start, entry\.end\)/)
 const civilDate = coverage.match(/^export function stockholmCivilDate\([\s\S]*?^}$/m)?.[0] ?? ''
-const snapshotTimeline = source.match(/^async function loadSnapshotTimeline\([\s\S]*?^}$/m)?.[0] ?? ''
+const snapshotTimeline = snapshots.match(/^export async function loadSnapshotTimeline\([\s\S]*?^}$/m)?.[0] ?? ''
 const contractCoverage = coverage.match(/^export function contractCoversSegment\([\s\S]*?^}$/m)?.[0] ?? ''
 const lastIncludedDate = coverage.match(/^export function lastIncludedBillingDate\([\s\S]*?^}$/m)?.[0] ?? ''
 const localBoundary = intervalSource.match(/^export function localDateBoundary\([\s\S]*?^}$/m)?.[0] ?? ''

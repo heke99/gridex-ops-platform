@@ -7,7 +7,7 @@ const goLiveActions = readFileSync('app/admin/platform/go-live/actions.ts', 'utf
 
 describe('platform go-live admin flow', () => {
   it('evaluates production readiness with the authenticated platform-admin actor', () => {
-    expect(page).toContain('getCompanyProductionReadiness(companyId, { checkedBy: admin.userId })')
+    expect(page).toContain('getCompanyProductionReadiness(companyId, { checkedBy: admin.userId, readOnly: true })')
     expect(page).not.toContain('getCompanyProductionReadiness(companyId),')
   })
 

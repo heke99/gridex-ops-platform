@@ -1,7 +1,6 @@
 import { tenantSelect } from '@/lib/supabase/tenantQuery';
 import "server-only";
 
-import { ORGANIZATION_POA_SIGNING_MESSAGE } from "./organizationSigning";
 import { sendOnlineContractSignatureRequest } from "@/lib/customer-contracts/onlineSigning";
 import { supabaseService } from "@/lib/supabase/service";
 
@@ -186,6 +185,6 @@ export async function autoSendSigningLinkAfterCreate(
       contractId: input.contractId,
       error: message,
     });
-    return { status: "failed", error: message, message: message === ORGANIZATION_POA_SIGNING_MESSAGE ? `Avtalet skapades. ${message}` : SIGNING_LINK_FAILED_MESSAGE };
+    return { status: "failed", error: message, message: SIGNING_LINK_FAILED_MESSAGE };
   }
 }

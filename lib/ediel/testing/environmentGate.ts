@@ -1,3 +1,5 @@
+import { readAllRows } from '@/lib/db/completeRead'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { supabaseService } from '@/lib/supabase/service'
 import { getCompanyProductionReadiness } from '@/lib/ediel/productionReadiness'
 
@@ -26,12 +28,62 @@ function isSchemaCompatibilityError(error: unknown): boolean {
   )
 }
 
-export async function evaluateEdielEnvironmentGate(input: {
+type GateInput = {
   companyId: string
   actorRole: string
   messageFamily: string
   environmentType?: string | null
-}): Promise<EdielEnvironmentGateResult> {
+  testSuite?: string
+  setupPackage?: string | null
+}
+
+type Configuration = {
+  id: string
+  actor_role: string
+  message_family: string
+  test_suite: string
+  setup_package: string
+  actor_profile_id: string | null
+  route_profile_id: string | null
+  configuration_snapshot_id: string | null
+}
+
+// Mirror canonical_bind_test_run_active_configuration. The trigger checks again at insert.
+async function activeConfigurationIssue(input: GateInput, role: string): Promise<string | null> {
+  const { companyId, messageFamily, testSuite = messageFamily, setupPackage } = input
+  const rows = await readAllRows<Configuration>((from, to) => tenantSelect(companyId, 'ediel_active_test_configurations',
+    'id,actor_role,message_family,test_suite,setup_package,actor_profile_id,route_profile_id,configuration_snapshot_id')
+    .eq('environment', 'test').eq('status', 'active').eq('environment_type', 'agt_test')
+    .order('id').range(from, to))
+  const matches = rows.filter(row => row.actor_role.toLowerCase() === role.toLowerCase()
+    && row.message_family.toUpperCase() === messageFamily.toUpperCase()
+    && row.test_suite.toUpperCase() === testSuite.toUpperCase()
+    && (!setupPackage?.trim() || setupPackage.toUpperCase() === testSuite.toUpperCase() || row.setup_package === setupPackage))
+  if (!matches.length) return 'Aktiv testinställning saknas för testfallet. Spara testinställningarna och försök igen.'
+  if (matches.length > 1) return 'Flera testinställningar passar testfallet. Behåll en och försök igen.'
+  const config = matches[0]
+  if (!config.actor_profile_id || !config.route_profile_id) return 'Testinställningen saknar koppling till aktör eller sändväg.'
+  if (!config.configuration_snapshot_id) return 'Testinställningen saknar sparat underlag.'
+  const [snapshot, actor, route] = await Promise.all([
+    tenantSelect(companyId, 'ediel_configuration_snapshots', 'id').eq('id', config.configuration_snapshot_id).maybeSingle(),
+    tenantSelect(companyId, 'ediel_actor_settings', 'environment,is_active,actor_ediel_id,ediel_id').eq('id', config.actor_profile_id).maybeSingle(),
+    tenantSelect(companyId, 'ediel_route_profiles', 'environment,is_active,is_enabled,sender_ediel_id,own_ediel_id').eq('id', config.route_profile_id).maybeSingle(),
+  ])
+  for (const result of [snapshot, actor, route]) if (result.error) throw result.error
+  if (!snapshot.data) return 'Testinställningen saknar sparat underlag.'
+  const a = actor.data as Record<string, unknown> | null
+  const r = route.data as Record<string, unknown> | null
+  if (!a || String(a.environment).toLowerCase() !== 'test' || a.is_active !== true) return 'Välj en aktiv aktör i testmiljön.'
+  if (!r || String(r.environment).toLowerCase() !== 'test' || r.is_active === false || r.is_enabled === false) {
+    return 'Välj en aktiv sändväg i testmiljön.'
+  }
+  if (String(r.sender_ediel_id ?? r.own_ediel_id ?? '').toUpperCase() !== String(a.actor_ediel_id ?? a.ediel_id ?? '').toUpperCase()) {
+    return 'Sändvägens avsändare stämmer inte med testaktören.'
+  }
+  return null
+}
+
+export async function evaluateEdielEnvironmentGate(input: GateInput): Promise<EdielEnvironmentGateResult> {
   const environmentType = normalizeEnvironmentType(input.environmentType)
   const blockingIssues: string[] = []
   const warnings: string[] = []
@@ -86,6 +138,10 @@ export async function evaluateEdielEnvironmentGate(input: {
     if (tgtError || !Array.isArray(tgtRuns) || tgtRuns.length === 0) {
       blockingIssues.push('TGT/systemkombination måste vara godkänd innan AGT kan starta.')
     }
+    if (!blockingIssues.length) {
+      const issue = await activeConfigurationIssue(input, storedRole)
+      if (issue) blockingIssues.push(issue)
+    }
   }
 
   if (environmentType === 'production') {
@@ -106,12 +162,7 @@ export async function evaluateEdielEnvironmentGate(input: {
   }
 }
 
-export async function assertEdielEnvironmentGate(input: {
-  companyId: string
-  actorRole: string
-  messageFamily: string
-  environmentType?: string | null
-}): Promise<EdielEnvironmentGateResult> {
+export async function assertEdielEnvironmentGate(input: GateInput): Promise<EdielEnvironmentGateResult> {
   const result = await evaluateEdielEnvironmentGate(input)
   if (!result.ok) {
     throw new Error(result.blockingIssues.join(' '))

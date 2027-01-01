@@ -131,6 +131,9 @@ export function ProductionAttestationPanel({ companyId, view, options, gaps, liv
             </div>
           </details>
           <label className="flex items-start gap-2 text-sm font-semibold"><input type="checkbox" name="attest" value="yes" required className="mt-1" />Jag intygar att alla aktörstester är godkända för rollerna och uppgifterna ovan.</label>
+          {!live && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+            Vänta med att godkänna tills bolaget får gå i drift. <a className="font-semibold underline" href="#godkannare">Utse den som godkänner</a> längre ned på sidan och välj driftkontakt i bolagsöversikten först.
+          </p>}
           <ProductionApprovalButton disabled={!hasId} label="Godkänn för produktion" />
         </form>
       ) : null}

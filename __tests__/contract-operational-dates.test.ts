@@ -42,6 +42,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       pricingFixture.tasks.push({ ...params })
       return { data: 'created', error: null }
     }
+    if (name === 'gridex_read_estimate_corrections_for_underlay_v1') return { data: [], error: null }
     if (name !== 'gridex_record_customer_contract_event_v1') throw new Error('Unexpected unit command')
     pricingFixture.noticeCommands.push({ ...params })
     const happened_at = new Date(String(params.p_happened_at)).toISOString()

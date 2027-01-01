@@ -12,6 +12,8 @@ type ContractLifecycleInput = {
   endsAt?: string | null
   bindingMonths?: number | null
   noticeMonths?: number | null
+  /** Uppsägningstid i dagar. Anges aldrig tillsammans med månader. */
+  noticeDays?: number | null
   terminationNoticeDate?: string | null
   terminationReason?: CustomerContractTerminationReason | null
   autoRenewEnabled?: boolean | null
@@ -84,6 +86,12 @@ function addMonths(dateValue: string | null | undefined, months: number | null |
   const nextDay = clampDay(targetYear, normalizedMonthIndex, day)
 
   return formatUtcDate(new Date(Date.UTC(targetYear, normalizedMonthIndex, nextDay)))
+}
+
+function noticeEnd(noticeDate: string, input: ContractLifecycleInput): string | null {
+  if (!input.noticeDays) return addMonths(noticeDate, input.noticeMonths ?? 0)
+  const base = parseUtcDate(noticeDate)
+  return base && formatUtcDate(new Date(base.getTime() + input.noticeDays * 86_400_000))
 }
 
 function maxDate(a: string | null, b: string | null): string | null {
@@ -170,7 +178,7 @@ export function deriveContractEndsAt(input: ContractLifecycleInput): string | nu
   if (bindingMonths && !startsAt) return null
 
   const noticeEffectiveEndDate = terminationNoticeDate
-    ? addMonths(terminationNoticeDate, input.noticeMonths ?? 0)
+    ? noticeEnd(terminationNoticeDate, input)
     : null
 
   return maxDate(boundUntil, noticeEffectiveEndDate)
@@ -189,7 +197,7 @@ export function getContractLifecycleSummary(
       : null
   const boundUntil = startsAt && bindingMonths ? addMonths(startsAt, bindingMonths) : null
   const noticeEffectiveEndDate = terminationNoticeDate
-    ? addMonths(terminationNoticeDate, input.noticeMonths ?? 0)
+    ? noticeEnd(terminationNoticeDate, input)
     : null
   const effectiveEndDate = explicitEndsAt ?? (bindingMonths && !startsAt ? null : maxDate(boundUntil, noticeEffectiveEndDate))
   const unknownCommittingStart = !startsAt && bindingMonths !== null &&

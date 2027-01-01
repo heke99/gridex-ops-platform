@@ -1,7 +1,7 @@
 // Rättningarna 20270120679555–557 och den riktiga inbjudan mot hela databasschemat.
 // Alla namn, id och adresser är påhittade.
 import type { PGlite } from '@electric-sql/pglite'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { orgNumber, seedCaptureCatalogs } from './helpers/captureCatalogs'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
@@ -102,7 +102,7 @@ describe('portföljens siffror', () => {
     const c = await company(`insert into customers(id,company_id,full_name,created_at) values ('${id()}','$C','Kund','2020-01-01');`)
     await seed(db, `insert into tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from) values ('${c}','production','${id()}','energy_service_company','2026-01-01')`)
     const kept = async (m: string) => { await db.query('select gridex_rebuild_company_analytics_month($1,$2)', [c, m]); return (await one<{ n: number }>(`select count(*)::int n from customer_monthly_metrics where company_id=$1 and month=$2`, [c, m])).n }
-    const recent = (await one<{ m: string }>(`select (date_trunc('month',now())-interval '2 months')::date::text m`)).m
+    const recent = (await one<{ m: string }>(`select (date_trunc('month',now() at time zone 'Europe/Stockholm')-interval '2 months')::date::text m`)).m
     await seed(db, 'create temp table sparade_regler as table customer_data_purge_policies; delete from customer_data_purge_policies')
     try {
       expect(await kept('2021-01-01')).toBe(1)
@@ -117,6 +117,16 @@ describe('portföljens siffror', () => {
 })
 
 describe('plattformens historik', () => {
+  it('svensk månad börjar före UTC vid nyår och sommartid', async () => {
+    for (const [instant, month] of [
+      ['2026-12-31T22:59:59Z', '2026-12-01'], ['2026-12-31T23:00:00Z', '2027-01-01'],
+      ['2027-03-31T21:59:59Z', '2027-03-01'], ['2027-03-31T22:00:00Z', '2027-04-01'],
+    ]) {
+      const row = await one<{ m: string }>("select date_trunc('month',$1::timestamptz at time zone 'Europe/Stockholm')::date::text m", [instant])
+      expect(row.m).toBe(month)
+    }
+  })
+
   it('PROD-310 och PROD-269: historiken stannar hos rätt plattform och ett gammalt formulär nekas', async () => {
     expect(await one(`select kind from platform_table_classification where table_name='white_label_company_periods'`)).toEqual({ kind: 'tenant' })
     const first = id(), second = id(), c = await company()
@@ -129,7 +139,7 @@ describe('plattformens historik', () => {
     expect(await one('select white_label_platform_id p from companies where id=$1', [c])).toEqual({ p: first })
     await assign(second, first)
     const seen = async (platform: string, m: string) => (await rows('select company_id from gridex_whitelabel_portfolio_overview($1,$2)', [platform, m])).length
-    const now = (await one<{ m: string }>(`select date_trunc('month',now())::date::text m`)).m
+    const now = (await one<{ m: string }>(`select date_trunc('month',now() at time zone 'Europe/Stockholm')::date::text m`)).m
     await seed(db, `insert into company_monthly_metrics(company_id,month,portfolio_computed_at) values ('${c}','2026-02-01',now())`)
     expect([await seen(first, '2026-02-01'), await seen(second, '2026-02-01')]).toEqual([1, 0])
     await seed(db, `delete from company_monthly_metrics where company_id='${c}'`)
@@ -181,6 +191,23 @@ describe('inbjudan', () => {
     h.found = null; h.user = { id: STAFF, email: EMAIL }
     h.invite.mockResolvedValue({ data: { user: { id: STAFF, email: EMAIL, invited_at: '2026-10-01' } }, error: null })
     c = await company()
+  })
+
+  it.each([{}, { sendEmail: true as const }])('PROD-49: inbjudan skapar ett väntande mejljobb %j', async options => {
+    type Command = Parameters<typeof provisionCompanyInvitation>[0]
+    expectTypeOf<Command['sendEmail']>().toEqualTypeOf<true | undefined>()
+    const result = await provisionCompanyInvitation({
+      companyId: c, email: EMAIL, membershipRole: 'support', roleKey: 'customer_service_agent',
+      actorUserId: ADMIN, source: 'prov', ...options,
+    })
+    expect(result).toMatchObject({ email: EMAIL, emailSent: false, emailError: null })
+    expect(await rows(`select i.status as invitation, j.status as delivery
+      from company_invitations i join company_provisioning_jobs j
+        on j.company_id=i.company_id and j.idempotency_key=i.idempotency_key
+      where i.company_id=$1 and i.token=$2 and j.job_key='auth_invite'`, [c, result.invitationToken]))
+      .toEqual([{ invitation: 'pending', delivery: 'pending' }])
+    expect(h.invite).not.toHaveBeenCalled()
+    expect(h.otp).not.toHaveBeenCalled()
   })
 
   it('PROD-132: pågående utskick återanvänds, en utgången eller återkallad inbjudan ger en ny', async () => {

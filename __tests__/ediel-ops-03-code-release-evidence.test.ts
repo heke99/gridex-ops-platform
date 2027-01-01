@@ -121,6 +121,11 @@ const finalErrorReplayPin = startRetryReplayPin.replace(
   '6a4c16c9c4bf84fdfc24363893e4c6e77cd919371b9b19ccd0478f31d834f92e',
   'd8bdc7952fd96add1a348f6ab2e544a4e93285ac4a8efd9265db45c44f0d4561',
 )
+// 20270120680571 ends collection 17, whose reviewed schema changes the replay's expected fingerprint. Only the two wrapper digests differ again.
+const collection17ReplayPin = finalErrorReplayPin.replace(
+  'd8bdc7952fd96add1a348f6ab2e544a4e93285ac4a8efd9265db45c44f0d4561',
+  '9070b78ceac367cc261e0d0f1328fcf3e531902fa2da61f168e2df33b5e5e4fc',
+)
 // Den vanliga provsviten körs i fyra delar. Bara det nya deljobbet, beroendet och provsteget skiljer.
 const unitPartsWorkflowSteps: [string, string][] = [
   ["  # The ordinary suite outgrew one job (run 51719735653 reached the 100 minute ceiling).\n  # Each file belongs to exactly one part; quality-release-gates verifies the union.\n  ordinary-unit-part:\n    runs-on: ubuntu-latest\n    timeout-minutes: 60\n    strategy:\n      fail-fast: false\n      matrix:\n        part: [1, 2, 3, 4]\n    env:\n      NODE_OPTIONS: --max-old-space-size=6144\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.event.pull_request.head.sha || github.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 22\n          cache: npm\n      - run: npm ci\n      - name: Run this part of the ordinary unit tests with per-file evidence\n        id: ordinary-unit-part\n        run: NODE_OPTIONS=\"$NODE_OPTIONS --require=./scripts/lib/unit-loopback-network-boundary.cjs\" node scripts/gridex-ci-ordinary-unit-receipt.cjs --part=${{ matrix.part }}/4\n      - name: Upload this part's evidence\n        if: ${{ always() && steps.ordinary-unit-part.outcome != 'skipped' && steps.ordinary-unit-part.outcome != '' }}\n        uses: actions/upload-artifact@v4\n        with:\n          name: gridex-ordinary-unit-part-${{ github.run_id }}-${{ matrix.part }}\n          path: e2e-artifacts/ordinary-unit/*.json\n          if-no-files-found: error\n\n", ''],
@@ -130,7 +135,17 @@ const unitPartsWorkflowSteps: [string, string][] = [
 ]
 const testCompilerHeapWorkflowDigest = '8ce2b825dc05ad1bf995207b9377821546c24465ebf5c5cc332eddaee8f08881'
 const testCompilerHeapEnv = '        env:\n          NODE_OPTIONS: --max-old-space-size=10240\n'
+const collection17WorkflowDigest = 'b5f1f37d780cc1f4cb223371442ae21c10fcc6be9ebc6239f012a12da5caac35'
+function reviewedCollection17ReplayWorkflow(bytes: Buffer) {
+  if (sha256(bytes) !== collection17WorkflowDigest) return bytes
+  const source = bytes.toString('utf8')
+  if (source.split(collection17ReplayPin).length !== 3) throw Error('fixture_collection17_replay_pin_count')
+  const restored = Buffer.from(source.replaceAll(collection17ReplayPin, finalErrorReplayPin))
+  if (sha256(restored) !== testCompilerHeapWorkflowDigest) throw Error('fixture_collection17_replay_pin_digest')
+  return restored
+}
 function reviewedTestCompilerHeap10GiB(bytes: Buffer) {
+  bytes = reviewedCollection17ReplayWorkflow(bytes)
   if (sha256(bytes) !== testCompilerHeapWorkflowDigest) return bytes
   const source = bytes.toString('utf8')
   const scoped = '      - run: npm run typecheck:tests\n' + testCompilerHeapEnv
@@ -1349,7 +1364,8 @@ it.each(['foreign_rule_status', 'foreign_at_status', 'foreign_evidence', 'spec',
 // The historical DDQ port restores known bytes only; it does not run native cases.
 it('only the exact 10 GiB test compiler workflow is current and the 8 GiB predecessor stays historical', () => {
   const current = readFileSync('.github/workflows/ops-hardening.yml')
-  expect(sha256(current)).toBe(testCompilerHeapWorkflowDigest)
+  expect(sha256(current)).toBe(collection17WorkflowDigest)
+  expect(sha256(reviewedCollection17ReplayWorkflow(current))).toBe(testCompilerHeapWorkflowDigest)
   const previous = reviewedTestCompilerHeap10GiB(current)
   expect(sha256(previous)).toBe('d5b408727f8b17ea7d8a7faac613a4134c5cfdf048abb43a3945515dd815bb18')
   expect(reviewedTestCompilerHeap10GiB(previous)).toBe(previous)
@@ -1394,11 +1410,11 @@ it.each([
     .replace('      - run: npm run typecheck:scripts\n', '$&' + testCompilerHeapEnv)],
   ['missing test compiler', (source: string) => source.replace('npm run typecheck:tests', 'true')],
   ['foreign storage wrapper pin', (source: string) => {
-    const pin = [finalErrorReplayPin, startRetryReplayPin, importedPdfReplayPin, reservedPortsReplayPin, valueConstraintReplayPin, workspaceReplayPin, reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent].find((candidate) => source.includes(candidate))!
+    const pin = [collection17ReplayPin, finalErrorReplayPin, startRetryReplayPin, importedPdfReplayPin, reservedPortsReplayPin, valueConstraintReplayPin, workspaceReplayPin, reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent].find((candidate) => source.includes(candidate))!
     return source.replaceAll(pin, pin.replace(/[0-9a-f]{64}/, 'c'.repeat(64)))
   }],
-  ['only one storage wrapper pin', (source: string) => source.includes(finalErrorReplayPin)
-    ? source.replace(finalErrorReplayPin, startRetryReplayPin)
+  ['only one storage wrapper pin', (source: string) => source.includes(collection17ReplayPin)
+    ? source.replace(collection17ReplayPin, startRetryReplayPin)
     : source.includes(startRetryReplayPin)
     ? source.replace(startRetryReplayPin, importedPdfReplayPin)
     : source.includes(importedPdfReplayPin)

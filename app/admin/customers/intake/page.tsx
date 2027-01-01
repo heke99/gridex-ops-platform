@@ -139,6 +139,7 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
     green_fee_value: offer.green_fee_value,
     default_binding_months: offer.default_binding_months,
     default_notice_months: offer.default_notice_months,
+    default_notice_days: offer.default_notice_days,
     optional_fee_lines: offer.optional_fee_lines,
   }));
 

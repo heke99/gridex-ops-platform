@@ -169,6 +169,8 @@ export type BillingUnderlayInput = {
   companyId: string;
   /** Preliminary period billed from estimated consumption. */
   preliminary?: boolean;
+  /** Den sparade uppskattningen som underlaget bygger på: id, metod, källa och inställningsversion. */
+  estimate?: Record<string, unknown> | null;
   /** Settles an earlier preliminary period (only energy-dependent components apply). */
   reconciliationOf?: string | null;
   billingUnderlayId?: string | null;

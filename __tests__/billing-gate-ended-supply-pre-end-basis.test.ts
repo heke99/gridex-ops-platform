@@ -91,3 +91,17 @@ describe('OPS-1811B-15: final debit of a supply ended by Z05 after its values we
     }
   })
 })
+
+it('utflytt följd av nätägarens avslut räknas bara för samma leverans inom den bekräftade tiden', () => {
+  const contract = { ...terminated, termination_reason: 'move_out', ended_at: '2026-11-15T00:00:00Z' }
+  expect(read(openBasis, { contract }).eligible).toBe(true)
+  const fresh = { ...value(openBasis), supply_period_id: null }
+  expect(read(openBasis, { contract, normalizedValue: fresh }).eligible).toBe(false)
+  expect(read(openBasis, { contract, normalizedValue: fresh, qualifyTerminatedSupplyOnWrite: true }).eligible).toBe(true)
+  for (const change of [{ customer_id: id(90) }, { supply_period_id: id(91) }, { direction: 'production' }])
+    expect(read(openBasis, { contract, normalizedValue: { ...value(openBasis), ...change } }).eligible).toBe(false)
+  for (const change of [{ periodId: id(90) }, { customerId: id(91) }, { meteringPointId: id(92) }])
+    expect(read({ ...openBasis, ...change }, { contract }).eligible).toBe(false)
+  for (const change of [{ source_end_message_id: null }, { status: 'active' }, { market_end_at: '2026-11-15T22:59:59Z' }])
+    expect(read(openBasis, { contract, supplyPeriod: { ...ended, ...change } }).eligible).toBe(false)
+})

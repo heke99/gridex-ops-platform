@@ -1,6 +1,7 @@
 import 'server-only'
 import { formatCustomerName } from '@/components/admin/CustomerName'
 import { protectedCustomerAccess } from '@/lib/customers/protectedIdentity'
+import type { MailRefusal } from '@/lib/email/providers/refusal'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
@@ -8,13 +9,19 @@ import { isUuid } from '@/lib/validation/uuid'
 
 export const FIRST_MAIL_HOLD = 'first_mail_owner_consent_required'
 /** Kontrollen före utskicket kunde inte slutföras. Har leverantören säkert inte fått mejlet kan ägaren släppa det. */
-const HELD = [FIRST_MAIL_HOLD, 'mail_delivery_unverified']
+/** Leverantören sa nej. Mejlet är säkert inte skickat och kan skickas igen när felet är rättat. */
+const REFUSED: Record<MailRefusal, string> = {
+  mail_sender_not_approved: 'Mejlet kunde inte skickas: avsändaren är inte godkänd. Kontrollera bolagets avsändaradress innan du skickar det igen.',
+  mail_provider_key_rejected: 'Mejlet kunde inte skickas: mejltjänsten svarade nej till plattformen. Kontakta support innan du skickar det igen.',
+  mail_content_rejected: 'Mejlet kunde inte skickas: mejltjänsten godtog det inte. Kontrollera mottagarens adress och bilagorna innan du skickar det igen.',
+}
+const HELD = [FIRST_MAIL_HOLD, 'mail_delivery_unverified', ...Object.keys(REFUSED)]
 export type FirstMailChannel = 'customer_email' | 'manual_email'
 /** Hur det gick för ett godkänt mejl. `unclear` betyder att det kan ha skickats. */
-export type FirstMailState = 'queued' | 'sent' | 'unclear' | 'stopped' | 'failed'
+export type FirstMailState = 'queued' | 'sent' | 'unclear' | 'stopped' | 'cancelled' | 'failed'
 type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null; status?: number }>
 type Decision = { channel: FirstMailChannel; purpose: string; outboxId: string; actorUserId: string; approvedAt: string; acceptedAt: string | null; first: boolean; state: FirstMailState }
-type Overview = { ownerUserId: string | null; decisions: Decision[] }
+type Overview = { globallyFrozen?: boolean; ownerUserId: string | null; decisions: Decision[] }
 type Row = Record<string, unknown> & { id: string }
 
 export type FirstMailItem = {
@@ -22,11 +29,13 @@ export type FirstMailItem = {
   content: string; attachments: string[]; stoppedAt: string | null
   /** Finns bara när ägaren kan godkänna just det här mejlet nu. */
   approval: { binding: string; basis: string } | null
+  /** Varför mejltjänsten sa nej förra gången. */
+  refused?: string | null
   /** Varför mejlet inte kan godkännas. */
   obstacle: string | null
 }
 export type FirstMailDecision = { id: string; kind: string; actorName: string; approvedAt: string; state: FirstMailState }
-export type FirstMailView = { ownerName: string | null; isOwner: boolean; waiting: number; items: FirstMailItem[]; decisions: FirstMailDecision[] }
+export type FirstMailView = { globallyFrozen: boolean | null; ownerName: string | null; isOwner: boolean; waiting: number; items: FirstMailItem[]; decisions: FirstMailDecision[] }
 
 const kinds: Record<string, string> = {
   'contract.signature_requested': 'Avtal att signera',
@@ -144,6 +153,7 @@ async function item(companyId: string, userId: string, channel: FirstMailChannel
   return { ...base, recipientName: who.name ?? 'Mottagare saknas', recipientAddress: text(row.to_email), sender: text(row.from_email), subject: text(row.subject),
     content: mailPreview(String(row.html_body ?? row.body_html ?? '') || text(row.text_body ?? row.body_text)),
     attachments: Array.isArray(row.attachments) ? row.attachments.flatMap(a => text((a as Row)?.filename) || []) : [],
+    refused: approval && !obstacle ? REFUSED[text(row.blocked_reason) as MailRefusal] ?? null : null,
     approval: obstacle ? null : approval, obstacle }
 }
 
@@ -160,7 +170,8 @@ export async function readFirstMailView(companyId: string, userId: string): Prom
       if (next) items.push(next)
     }
   }
-  return { ownerName: state.ownerUserId ? known.get(state.ownerUserId) ?? 'Namn saknas' : null, isOwner, waiting: customer.count + manual.count, items,
+  return { globallyFrozen: typeof state.globallyFrozen === 'boolean' ? state.globallyFrozen : null,
+    ownerName: state.ownerUserId ? known.get(state.ownerUserId) ?? 'Namn saknas' : null, isOwner, waiting: customer.count + manual.count, items,
     decisions: state.decisions.filter(d => d.first || d.state !== 'sent').map(d => ({ id: d.outboxId, kind: firstMailKind(d.purpose, d.channel), actorName: known.get(d.actorUserId) ?? 'Namn saknas', approvedAt: d.approvedAt, state: d.state })) }
 }
 

@@ -66,8 +66,9 @@ describe('estimateFromHistory', () => {
     const history = hourlyRows(periodStart - 4 * WEEK, 4 * 168, (index) => (Math.floor(index / 168) + 1))
     const estimate = estimateFromHistory({ windows: [{ start: periodStart, end: periodEnd }], stepMs: HOUR, history, annualKwh: null })
     expect(estimate?.method).toBe('recent_four_weeks')
-    // weeks hold 1,2,3,4 kWh/h -> average 2.5 kWh/h
-    expect(estimate?.intervals[5].quantity_kwh).toBeCloseTo(2.5)
+    // Veckorna har 1, 2, 3 och 4 kWh/h: snitt 2,5. Augusti har 5 % av året på 31 dagar, september 7 % på 30 dagar.
+    expect(estimate?.seasonFactor).toBeCloseTo((0.07 / 30) / (0.05 / 31), 2)
+    expect(estimate?.intervals[5].quantity_kwh).toBeCloseTo(2.5 * (estimate?.seasonFactor ?? 0), 5)
   })
 
   it('falls back to the annual consumption with the monthly profile', () => {

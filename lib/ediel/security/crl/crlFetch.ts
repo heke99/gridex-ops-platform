@@ -9,7 +9,8 @@ export type CrlSnapshot = { pem: string; sha256: string; thisUpdate: string; nex
 export type CrlFetchFailureCode = 'crl_host_not_allowed' | 'crl_ca_not_bound' | 'crl_fetch_failed' | 'crl_http_status' | 'crl_too_large' | 'crl_parse_failed' | 'crl_signature_invalid' | 'crl_not_current'
 export type CrlFetchResult = { ok: true; snapshot: CrlSnapshot } | { ok: false; code: CrlFetchFailureCode }
 
-export const CRL_DEFAULT_MAX_BYTES = 4 * 1024 * 1024
+/** The PEM text of a list this large still fits the database limit of 5 592 406 characters. */
+export const CRL_DEFAULT_MAX_BYTES = 4_000_000
 export const CRL_DEFAULT_TIMEOUT_MS = 10_000
 
 /** R44.3 C05. A snapshot is usable only inside its half-open interval. */

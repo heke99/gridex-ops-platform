@@ -8,7 +8,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { reviewBrpDays } from './brpDayReview'
-import { countMeteringStops, countStoppedCustomers } from './stoppedCustomers'
+import { countMeteringStops, selectInternalDrafts } from './stoppedCustomers'
 import { getBillingPeriodLock } from '@/lib/billing/invoiceReadiness'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
 import { AutomationAlreadyRunningError, releaseAutomationLock } from '@/lib/automation/locks'
@@ -200,15 +200,17 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
         // measurement check or underlay refresh failed during this run.
         const failedCustomers = new Set([...(metering.failedCustomerIds ?? []), ...(underlayResult.failedCustomerIds ?? [])])
         if (provider === null) {
-          const pending = await countStoppedCustomers(input.companyId, metering, underlayResult, failedCustomers) +
-            production.blocked + (olderProduction?.blocked ?? 0) + brp.blocked
+          const selection = await selectInternalDrafts(input.companyId, metering, underlayResult, failedCustomers)
+          const globalStops = production.blocked + (olderProduction?.blocked ?? 0) + brp.blocked
+          const pending = selection.blocked + globalStops
           const blockedIds = underlayResult.results.flatMap(row =>
             row.status === 'needs_review' && row.underlayId ? [row.underlayId] : [])
           if (blockedIds.length) {
             const { reviewDraftPointGaps } = await import('./monthlyMeteringWindows')
             await reviewDraftPointGaps(input.companyId, periodMonth, actorUserId, blockedIds)
           }
-          const drafts = pending ? [] : await prepareInternalMonthlyDrafts(lease, environment, underlayResult.results.map(row => row.underlayId))
+          const drafts = globalStops || (pending && !selection.ids.length)
+            ? [] : await prepareInternalMonthlyDrafts(lease, environment, selection.ids)
           const status = pending ? 'completed_with_blockers' : 'completed'
           return {
             terminal: { status, totalUnderlays: underlayResult.results.length, totalBlocked: pending, totalPrepared: 0,
@@ -217,9 +219,16 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
               internalDrafts: drafts, prepared: drafts.length, blocked: pending, failed: 0 },
           }
         }
+        // Nekade avtal för en redan utesluten kund räknas via den osparade raden.
+        // Ett avtal utan sådan rad eller utan säker kundkoppling måste fortfarande prövas.
+        const unsavedPrices = new Set(underlayResult.unsavedPriceReviewContractIds)
+        const reviewContracts = underlayResult.priceTimelineReviewContractIds?.filter(id => {
+          const owner = underlayResult.priceTimelineReviewOwners?.[id]
+          return !owner || !failedCustomers.has(owner) || !unsavedPrices.has(id)
+        })
         const preparation = await prepareInvoiceDraftsForReview({
           companyId: input.companyId, billingMonth: periodMonth, environment, provider, actorUserId,
-          priceTimelineReviewContractIds: underlayResult.priceTimelineReviewContractIds,
+          priceTimelineReviewContractIds: reviewContracts,
           ...(failedCustomers.size ? { failedCustomerIds: [...failedCustomers] } : {}),
           ...(provider === 'file_export' && environment === 'test' ? {
             freshPriceableUnderlayIds: underlayResult.results.flatMap(row =>

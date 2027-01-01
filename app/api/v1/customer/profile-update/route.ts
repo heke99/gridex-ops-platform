@@ -306,6 +306,7 @@ async function profiledPOST(request: NextRequest) {
         if (payload.facility_data && siteId) {
           const address = payload.facility_data.address
           const applied = await applyCustomerSiteAddressCandidate({
+            portalRequest: { apiClientId: receiptScope.apiClientId, key: receiptScope.idempotencyKey },
             companyId: context.client.company_id,
             customerId: context.identity.customer_id,
             siteId,

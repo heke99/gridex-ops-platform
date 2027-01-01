@@ -37,6 +37,15 @@ vi.mock('@/lib/admin/apiGuards', () => ({
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from: (table: string) => builder(table),
   rpc: (name: string, args: Row) => {
+    if (name === 'gridex_read_correctable_estimates_v1') {
+      expect(args).toEqual({ p_company_id: 'private-company', p_before_month: '2026-09', p_customer_id: null,
+        p_metering_point_id: null, p_after_id: null })
+      return Promise.resolve({ data: [], error: null })
+    }
+    if (name === 'gridex_open_final_estimate_corrections_v1') {
+      expect(args).toEqual({ p_company_id: 'private-company', p_actor_user_id: 'private-actor' })
+      return Promise.resolve({ data: 0, error: null })
+    }
     if (name === 'gridex_read_effective_contract_price_timeline_v1') {
       expect(args).toEqual({
         p_company_id: 'private-company', p_customer_id: 'customer', p_contract_id: 'contract',

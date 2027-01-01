@@ -2,7 +2,7 @@ import { hasPermissionRequirement, type PermissionRequirement } from '@/lib/admi
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { NextRequest, NextResponse } from 'next/server'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, expect, it, vi } from 'vitest'
 // GDPR art. 18: no restriction in this billing test (proven in gdpr-invoice-export-*).
 // Skyddad kund prövas i ediel-r443-protected-billing-partner.test.ts.
 vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<typeof import('@/lib/customers/protectedIdentity')>(),
@@ -16,6 +16,7 @@ const io = vi.hoisted(() => ({
   reads: [] as Array<{ table: string; filters: Array<[string, unknown]> }>,
   loaders: [] as Array<{ name: string; companyId: unknown }>,
   reviewActors: [] as string[],
+  stoppedMail: [] as Record<string, unknown>[],
   requalificationCompanies: [] as Array<string | null | undefined>,
   tables: {} as Record<string, Array<Record<string, unknown>>>,
 }))
@@ -109,8 +110,16 @@ vi.mock('@/lib/supabase/service', () => ({
 }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({
   from, auth: { getUser: async () => ({ data: { user: { id: 'operator', email: 'operator@example.invalid' } } }) },
-  // The import list for a reader who may not import comes from a function that takes the company.
-  rpc: async (name: string, args: { p_company_id: string }) => { io.reads.push({ table: name, filters: [['company_id', args.p_company_id]] } as never); return { data: [], error: null } },
+  rpc: async (name: string, args: Record<string, unknown>) => {
+    if (name === 'gridex_stopped_mail_v1') {
+      io.stoppedMail.push(args)
+      io.reads.push({ table: name, filters: Object.entries(args) })
+      return { data: { total: 0, mails: [] }, error: null }
+    }
+    // The import list for a reader who may not import comes from a function that takes the company.
+    io.reads.push({ table: name, filters: [['company_id', args.p_company_id]] })
+    return { data: [], error: null }
+  },
 }) }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => React.createElement('header') }))
 vi.mock('next/link', () => ({ default: ({ children }: { children: React.ReactNode }) => React.createElement('span', null, children) }))
@@ -218,6 +227,18 @@ vi.mock('@/lib/launch/readiness', () => ({
 vi.mock('@/lib/ops/reconciliation', () => ({ runProductionConsistencyChecks: async (input: unknown) => { load('reconciliation', input); return { checks: [], criticalCount: 0, warningCount: 0 } } }))
 vi.mock('@/lib/ops/health', () => ({ getOpsHealth: async () => ({ rows: [] }) }))
 
+// Ladda faktura- och avtalssidornas beroenden före de tidsbegränsade sidproven.
+// Även vid inläsning ska sidorna avstå från att läsa data eller utföra åtgärder.
+beforeAll(async () => {
+  await import('@/app/admin/billing/page')
+  await import('@/app/admin/contracts/page')
+  expect(io.reads).toEqual([])
+  expect(io.loaders).toEqual([])
+  expect(io.reviewActors).toEqual([])
+  expect(io.stoppedMail).toEqual([])
+  expect(io.requalificationCompanies).toEqual([])
+}, 120_000)
+
 const pages = [
   ['underlays', 'selected', async () => (await import('@/app/admin/billing/underlays/page')).default()],
   ['underlay detail', 'selected', async () => (await import('@/app/admin/billing/underlays/[id]/page')).default({ params: Promise.resolve({ id: 'underlay-A' }) })],
@@ -242,6 +263,7 @@ const pages = [
 
 beforeEach(() => {
   io.reviewActors = []
+  io.stoppedMail = []
   io.requalificationCompanies = []
   io.platform = false; io.companyId = 'guard-A'; io.reads = []; io.loaders = []; io.tables = {}
   vi.stubGlobal('React', React)
@@ -263,6 +285,7 @@ it.each(pages)('%s reads use the canonical tenant guard rather than another lega
   await page()
   expectCompany('guard-A')
   expect(io.reviewActors).toEqual([])
+  expect(io.stoppedMail).toEqual([])
 })
 const guardedEmptyPages = new Set(['billing', 'billing quality', 'billing AI', 'billing import', 'company settings', 'contracts', 'information requests', 'customer login', 'automation', 'periods', 'market policies'])
 it.each(pages)('%s handles a missing canonical tenant before data reads', async (name, _mode, page) => {
@@ -279,6 +302,7 @@ it.each(pages)('%s preserves the selected/global platform read mode', async (nam
   await page()
   expectCompany(mode === 'selected' ? 'guard-A' : null)
   expect(io.reviewActors).toEqual(name === 'system health' ? ['operator'] : [])
+  expect(io.stoppedMail).toStrictEqual(name === 'system health' ? [{ p_page: 1 }] : [])
   expect(io.requalificationCompanies).toEqual(name === 'metering' ? ['guard-A'] : [])
 })
 

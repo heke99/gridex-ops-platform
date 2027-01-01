@@ -212,6 +212,11 @@ export async function updateOperationTaskStatusFromAdminAction(
     taskId,
     companyId: task.company_id,
     status,
+  }).catch((error: unknown) => {
+    if (error && typeof error === 'object' && 'message' in error && /^ediel_answer_missing(?:$|:)/.test(String(error.message))) {
+      throw new Error('Nätägaren har inget svar. Svara eller ange hur nätägaren fick svaret.', { cause: error })
+    }
+    throw error
   })
 
   await insertAuditLog({

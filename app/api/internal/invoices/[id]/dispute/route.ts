@@ -40,7 +40,11 @@ export async function POST(request: Request, { params }: Props) {
     // Leverantören har redan tvisten, även när den registrerades där och kvittot saknas här.
     if (item.provider_status === 'disputed') return NextResponse.json({ data: currentPayload.dispute ?? { status: 'disputed', already_registered: true } })
     // Ett tidigare försök nådde kanske leverantören. Då skickas inget nytt förrän någon har stämt av det där.
-    if (currentPayload.dispute_request && body.confirmedNotRegistered !== true) {
+    const previousId = receiptOf(currentPayload.dispute_request).id
+    const retry = body.confirmedNotRegistered === true
+    if ((currentPayload.dispute_request || retry) &&
+        (!retry || typeof previousId !== 'string' || !previousId || body.requestId !== previousId ||
+         ['credited', 'cancelled'].includes(String(item.provider_status)))) {
       return NextResponse.json({
         error: 'Ett bestridande har redan skickats, men svaret är inte bekräftat. Kontrollera hos fakturaleverantören om det är registrerat innan du försöker igen.',
         code: 'invoice_dispute_unconfirmed',
@@ -74,7 +78,7 @@ export async function POST(request: Request, { params }: Props) {
       const newReceipt = payload.dispute && JSON.stringify(payload.dispute) !== JSON.stringify(currentPayload.dispute)
       registered = providerStatus === 'disputed' || newReceipt ? payload.dispute ?? { status: 'disputed', already_registered: true } : null
       const other = receiptOf(payload.dispute_request).id
-      taken = Boolean(other) && other !== receiptOf(currentPayload.dispute_request).id
+      taken = other !== previousId || (retry && ['credited', 'cancelled'].includes(String(providerStatus)))
       return registered || taken ? null : { status_payload: { ...payload, dispute_request: reservation } }
     })
     if (registered) return NextResponse.json({ data: registered })

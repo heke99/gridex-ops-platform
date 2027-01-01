@@ -444,8 +444,8 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
 
   // Avtalets egna villkor. Erbjudandet kan ha flera prisalternativ med olika bindningstid.
   const signedTerms = acceptedPrice && input.contract
-    ? await tenantSelect(input.companyId, "customer_contracts", "binding_months,notice_months")
-      .eq("id", input.contract.id).maybeSingle<{ binding_months: number | null; notice_months: number | null }>()
+    ? await tenantSelect(input.companyId, "customer_contracts", "binding_months,notice_months,notice_days")
+      .eq("id", input.contract.id).maybeSingle<{ binding_months: number | null; notice_months: number | null; notice_days: number | null }>()
     : null;
   if (signedTerms?.error) throw signedTerms.error;
 
@@ -489,6 +489,7 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
           priceLines: frozenPriceLines(acceptedPrice.snapshot),
           bindingMonths: signedTerms?.data?.binding_months ?? null,
           noticeMonths: signedTerms?.data?.notice_months ?? null,
+          noticeDays: signedTerms?.data?.notice_days ?? null,
           legalVersions: input.legalVersions.map((version) => ({
             id: version.id,
             type: version.type,

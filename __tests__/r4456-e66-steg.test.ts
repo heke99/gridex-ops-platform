@@ -50,6 +50,19 @@ vi.mock('@/lib/ediel/ack/prepareSourceAckDraft', async (importOriginal) => {
     },
   }
 })
+// Underlaget till värdena saknar godkännande när provet begär det.
+const basis = vi.hoisted(() => ({ unqualified: false }))
+vi.mock('@/lib/billing/sourceBasis', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/billing/sourceBasis')>()
+  return {
+    ...actual,
+    loadQualifiedBillingValues: async (...input: Parameters<typeof actual.loadQualifiedBillingValues>) => {
+      const values = await actual.loadQualifiedBillingValues(...input)
+      if (basis.unqualified) for (const [id, row] of values) values.set(id, { ...row, billing_source_basis: { ...row.billing_source_basis as object, qualified: false } })
+      return values
+    },
+  }
+})
 // Filen är kopplad till bolagets egen begäran (E73) när provet begär det.
 const linked = vi.hoisted(() => ({ request: null as null | Record<string, unknown> }))
 vi.mock('@/lib/ediel/flows/utiltsDataRequest.part-1', async (importOriginal) => {
@@ -108,6 +121,10 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120679326_e66_rejected_reply_to_own_request')
   await applyForwardMigration(stack.db(), '20270120679327_e66_one_case_for_rejected_reply')
   await applyForwardMigration(stack.db(), '20270120679384_e66_newer_period_plan')
+  await applyForwardMigration(stack.db(), '20270120680260_ediel_e66_readiness_batches')
+  await applyForwardMigration(stack.db(), '20270120680261_ediel_e66_point_gate_batches')
+  await applyForwardMigration(stack.db(), '20270120680262_ediel_e66_reply_between_turns')
+  await applyForwardMigration(stack.db(), '20270120680263_e66_value_lookup_by_key')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-01-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
@@ -453,6 +470,31 @@ it.each([
   expect(await state(payload)).toMatchObject(complete([...drafts, CONTRL].sort()))
   for (const p of [a, b]) expect(await values(p.id)).toEqual(header ? [] : day())
   await expectOneQueueEntry(payload, drafts.length + 1, contrlStatus)
+}, 300000)
+
+it('ett köat svar får sändas mellan två turer, men en serie utan svar får det inte', async () => {
+  const a = await register(newId()), b = await register(newId())
+  const payload = file(wire(a.external), wire(b.external))
+  const [first, second] = [...payload.matchAll(/IDE\+24\+([^']+)'/g)].map(match => match[1])
+  const release = await interruptAt('public.ediel_messages', `new.direction='outbound' and new.message_family='APERAK' and new.raw_payload like '%${second}%'`)
+  send(payload)
+  expect(await run()).toContain('interrupted_test_step')
+  await release()
+  await expire(payload)
+  expect(await state(payload)).toMatchObject({ phase: 'qualification', replies: [APERAK, CONTRL].sort() })
+  const authority = (transaction: string, withReply: boolean) => rows(`select public.gridex_require_utilts_positive_ack_authority_v1(m.company_id,m.environment,m.id,$2,
+    case when $3 then a.id end,case when $3 then a.raw_payload end)->>'transactionId' transaction
+    from ediel_messages m join ediel_messages a on a.related_message_id=m.id and a.message_family='APERAK' where m.raw_payload=$1`, [payload, transaction, withReply])
+  expect(await authority(first, true)).toEqual([{ transaction: first }])
+  // Serien utan svar kräver fortfarande en pågående tur, och svaret gäller bara så länge varje timme är oförändrad.
+  await expect(authority(second, false)).rejects.toThrow(/e66_(completion_unavailable|existing_work_held)/)
+  await stack.db().exec('begin; set local session_replication_role=replica')
+  try {
+    await rows(`update metering_values set value_kwh=value_kwh+1 where company_id=$1 and metering_point_id=$2`, [c.id, a.id])
+    await expect(authority(first, true)).rejects.toThrow('e66_completion_unavailable')
+  } finally { await stack.db().exec('rollback') }
+  expect(await run(2)).toBe('[]')
+  expect(await state(payload)).toMatchObject(complete([APERAK, APERAK, CONTRL]))
 }, 300000)
 
 it('flera kända punkter och ingen okänd', async () => {
@@ -2006,6 +2048,40 @@ it('E01: bedömningen och ärendet sparas tillsammans, även när körningen dö
   expect(await reviews(last.point)).toEqual([{ status: 'resolved' }, { status: 'open' }])
   expect(await evaluated()).toBe(48)
   expect(await state(payload)).toMatchObject(complete([APERAK, APERAK, CONTRL]))
+}, 300000)
+
+// SIM-65: värdena bedöms i grupp. Går ärendet inte att spara får inget värde i gruppen vara bedömt.
+it.each([
+  ['utan leveransperiod', false, 'billing_period_missing', 1],
+  ['utan godkänt underlag', true, 'billing_period_missing', 24],
+] as const)('E01: 24 timmar i en grupp blir aldrig bedömda utan ärende, %s', async (_name, unqualified, type, cases) => {
+  const a = await register(newId()), payload = file(wire(a.external), wire(newId()))
+  const evaluated = async () => (await rows<{ n: number }>(`select count(billing_gate_evaluated_at)::int n from normalized_metering_values
+    where company_id=$1 and metering_point_id=$2`, [c.id, a.id]))[0].n
+  const reviews = async () => (await rows<{ n: number; own: number }>(`select count(*)::int n,count(distinct extracted_identifiers->>'normalizedValueId')::int own
+    from ediel_unresolved_items where company_id=$1 and issue_type=$3 and status='open' and extracted_identifiers->>'meteringPointId'=$2`, [c.id, a.id, type]))[0]
+  basis.unqualified = unqualified
+  const resume = await interruptAt('public.ediel_unresolved_items', `new.issue_type='${type}'`)
+  try {
+    send(payload)
+    await run()
+    expect(slow.values).toBeGreaterThanOrEqual(24)
+    expect([await evaluated(), (await reviews()).n]).toEqual([0, 0])
+    expect((await state(payload)).phase).not.toBe('points_complete')
+    await resume()
+    await expire(payload)
+    await run()
+    expect(await evaluated()).toBe(24)
+    // Samma hinder delar ett ärende. Saknas underlaget får varje värde sitt eget.
+    expect(await reviews()).toEqual({ n: cases, own: unqualified ? 24 : 0 })
+    await expire(payload)
+    await run()
+    expect((await state(payload)).phase).toBe('points_complete')
+    expect((await reviews()).n).toBe(cases)
+  } finally {
+    basis.unqualified = false
+    await stack.db().exec('drop trigger if exists prov_avbrott on public.ediel_unresolved_items')
+  }
 }, 300000)
 
 it('E01: ett äldre bedömt värde utan ärende prövas om innan filen blir klar', async () => {

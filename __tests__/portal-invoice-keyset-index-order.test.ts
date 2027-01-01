@@ -78,13 +78,19 @@ describe('portal invoice keyset reads', () => {
     } while (cursor)
 
     expect(seen).toEqual([8, 7, 6, 5, 3, 2, 1, 0].map(id))
-    expect(io.reads.length).toBeGreaterThan(1)
-    for (const read of io.reads) {
+    const pages = io.reads.filter(read => read.has('order'))
+    const links = io.reads.filter(read => !read.has('order'))
+    expect(pages).toHaveLength(3)
+    expect(links.map(read => Object.fromEntries(read))).toEqual([[8, 7, 6], [5, 3, 2], [1, 0]].map(ids => ({
+      company_id: `eq.${company}`, id: `in.(${ids.map(id).join(',')})`,
+      select: 'id,invoice_export_item_id,canonical_export_item_id',
+    })))
+    for (const read of pages) {
       expect(read.get('order')).toBe('created_at.desc,id.desc')
       expect(read.get('company_id')).toBe(`eq.${company}`)
       expect(read.get('customer_id')).toBe(`eq.${customer}`)
     }
-    const [, ...continuations] = io.reads
+    const [, ...continuations] = pages
     for (const read of continuations) {
       const bound = read.get('created_at')
       expect(bound).toMatch(/^lte\./)
