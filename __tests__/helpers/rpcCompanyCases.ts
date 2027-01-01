@@ -1057,6 +1057,7 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_preview_mixed_invoice_group_selection_v1: { args: () => ({ p_billing_month: '2026-12', p_environment: 'test' }),
     prepare: () => `delete from gridex_invoice_file_archive.mixed_members; ${exportCompany('file_export')}; ${both('gridex_invoice_groups.drafts', "billing_month='2026-12',environment='test',provider='file_export'")}` },
   ediel_settle_registry_grid_owners_v1: { args: () => ({ p_person: null }) },
+  ediel_recheck_registry_grid_owners_v1: { args: () => ({ p_person: null }) },
   ediel_recipient_check_next_v1: { args: () => ({ p_person: null }) },
   ediel_recipient_check_scope_v1: { args: () => ({ p_check: '60000000-0000-4000-8000-000000000003' }) },
   ediel_recipient_check_finish_v1: { args: () => ({ p_check: '60000000-0000-4000-8000-000000000003', p_outcome: 'unclear', p_reason: null }) },

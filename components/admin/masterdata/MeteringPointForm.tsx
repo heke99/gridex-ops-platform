@@ -210,7 +210,7 @@ export default function MeteringPointForm({
             className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 "
           >
             <option value="">Saknar vald nätägare</option>
-            {gridOwners.map((owner) => (
+            {gridOwners.filter((owner) => owner.is_active || owner.id === meteringPoint?.grid_owner_id).map((owner) => (
               <option key={owner.id} value={owner.id}>
                 {owner.name}
               </option>
