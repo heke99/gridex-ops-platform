@@ -1,6 +1,6 @@
 import 'server-only'
 import { z } from 'zod'
-import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
+import { requireRecipientReviewer } from './recipientReviewer'
 import { supabaseService } from '@/lib/supabase/service'
 import { planPublishedLookups, reportPublishedLookups, type PublishedBatch } from './publishedRecipientBatch'
 
@@ -54,7 +54,7 @@ const flags = {
 } as const
 
 async function admin(selectedCompany:string) {
-  const who = await requirePlatformAdminActionAccess()
+  const who = await requireRecipientReviewer()
   if (who.isAdmin!==true || who.isPlatformAdmin!==true ||
       who.companyId!==selectedCompany) throw Error()
   return id.parse(who.userId)
@@ -168,7 +168,8 @@ export async function load(actorUserId:string,companyId:string):Promise<Selectio
  * step that already names its recipient. 79801 repeats the superadmin, company,
  * publication and route checks and includes every recipient that could make this
  * one ambiguous. The registration in SQL remains the final check. */
-export async function loadPublishedRecipient(actorUserId:string,companyId:string,receiverEdielId:string):Promise<Selection> {
+export async function loadPublishedRecipient(actorUserId:string,companyId:string,receiverEdielId:string,
+  explain?:(reason:string)=>void):Promise<Selection> {
   try {
     const actor = id.parse(actorUserId), company = id.parse(companyId), wanted = receiver.parse(receiverEdielId)
     if (await admin(company)!==actor) throw Error()
@@ -182,8 +183,11 @@ export async function loadPublishedRecipient(actorUserId:string,companyId:string
         rows.length>scope.total || ids[0]!==wanted || new Set(ids).size!==ids.length) throw Error()
     for (const row of rows) checkRow(row,company,scope)
     if (await admin(company)!==actor) throw Error()
-    const {batch,candidates} = classify(company,planId,rows)
-    if (!candidates.has(wanted)) throw Error()
+    const {batch,candidates,rows:judged} = classify(company,planId,rows)
+    if (!candidates.has(wanted)) {
+      explain?.(judged[0].reason)
+      throw Error()
+    }
     return {batch:{...batch,routes:batch.routes.filter(row=>row.receiverEdielId===wanted)},rootsDigest}
   } catch {
     throw Error('registry_recipient_batch_unavailable')

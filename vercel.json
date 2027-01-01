@@ -96,6 +96,10 @@
       "schedule": "37 4 * * *"
     },
     {
+      "path": "/api/cron/ediel/recipient-checks",
+      "schedule": "4-59/5 * * * *"
+    },
+    {
       "path": "/api/cron/ediel/recipient-certificate-refresh",
       "schedule": "49 3 * * *"
     },

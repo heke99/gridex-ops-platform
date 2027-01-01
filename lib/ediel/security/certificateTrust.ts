@@ -57,9 +57,11 @@ type ChainInput = {
   leafPem: string
 }
 
-/** Checks a proposed publication only. It cannot issue evidence for transport. */
-export async function proposedProductionLeafValid(input: Omit<ChainInput, 'scope'>): Promise<boolean> {
+/** Checks a proposed publication only. It cannot issue evidence for transport.
+ * onHold only explains a refusal and never changes the answer. */
+export async function proposedProductionLeafValid(input: Omit<ChainInput, 'scope'>, onHold?: (hold: { code: string; revoked: boolean }) => void): Promise<boolean> {
   const result = await verifyPublicChain({ ...input, scope: { environment: 'production' } }, new Date())
+  if (!result.verified) onHold?.({ code: result.code, revoked: result.revoked === true })
   return result.verified
 }
 

@@ -73,7 +73,7 @@ const nothingFromB = (outcome: Outcome) => {
 }
 
 describe('bolagsgränsen i databasfunktionerna', () => {
-  it('kontrollerar samlingens 126 nya funktioner och utlösare för tre roller', () => checkCollectionFunctions(db))
+  it('kontrollerar samlingens 130 nya funktioner och utlösare för tre roller', () => checkCollectionFunctions(db))
   it('kontrollerar samlingens 19 nya tabeller i båda riktningarna för tre roller', () => checkCollectionTables(db, graph), 60_000)
 
   it('reserverar fullmaktsjobbet för tjänsten och journalför bara det utgångna bolagets fullmakt', async () => {

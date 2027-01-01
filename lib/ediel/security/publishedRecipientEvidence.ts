@@ -50,6 +50,7 @@ type Evidence = Pick<Scope, 'companyId'|'ownerId'|'planId'|'routeId'|'environmen
   binding:Source['binding']
   leaves:Array<Decision & Pick<Recipient,'id'|'fingerprintSha256'>>
 }
+export type RecipientHold='issuer_not_approved'|'certificate_revoked'|'weak_key'|'wrong_certificate'|'certificate_check_failed'
 // Both methods must be owned by the authenticated server. Read the current
 // committed plan, all effective roots and the complete 79093 binding under
 // the same locks. Compare in a fresh transaction by calling 79260 with the
@@ -58,6 +59,8 @@ export type PublishedEvidencePort = {
   // Internal use only after the final scope and time checks. Never returned to the browser.
   collectProjectedLiveProof?(expectedSha256:string):void
   collectVerifiedLists?(lists:Array<Decision & {crlPem:string;crlSha256:string}>):void
+  /** Explains a refusal to the operator. Never used as evidence. */
+  explain?(reason:RecipientHold):void
   readCurrent(scope:Readonly<Scope>):Promise<unknown>
   compareCurrent(scope:Readonly<Scope>, expected:Evidence):Promise<unknown>
 }
@@ -133,14 +136,19 @@ export async function comparePublishedRecipients(
     const leaves:Evidence['leaves']=[]
     for (const [index,leaf] of certificates.entries()) {
       const matches=issuers.filter(x=>leaf.checkIssued(x.ca) && leaf.verify(x.ca.publicKey))
-      if (matches.length!==1) return held
+      if (matches.length!==1) {
+        port.explain?.('issuer_not_approved')
+        return held
+      }
       const {decision,ca,crlPem,from,to}=matches[0]
       if (!(from<=Date.now() && Date.now()<to) || !await proposedProductionLeafValid({
         leafPem:leaf.toString(),authority:{
           registrationId:decision.decisionId, registerVersion:source.sourceSha256,
           recipientFingerprints:fingerprints, anchors:[ca.toString()], intermediates:[], crls:[crlPem],
         },
-      })) return held
+      },...(port.explain?[(hold:{code:string;revoked:boolean})=>port.explain!(hold.revoked?'certificate_revoked':
+        hold.code==='certificate_policy_key_not_rsa_2048_or_4096'?'weak_key':
+        hold.code==='certificate_policy_oid_missing'?'wrong_certificate':'certificate_check_failed')]:[]))) return held
       leaves.push({id:ids[index],fingerprintSha256:fingerprints[index],...decision})
     }
     // Explicit PKIX proof only for this invocation. Any new/changed/removed leaf,

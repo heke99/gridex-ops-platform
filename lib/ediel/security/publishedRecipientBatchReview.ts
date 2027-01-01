@@ -1,13 +1,14 @@
 import 'server-only'
 import { isDeepStrictEqual } from 'node:util'
-import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
+import { requireRecipientReviewer } from './recipientReviewer'
 import { lookupPublishedRecipientDirectory } from './expisoftCertificateDirectory'
 import { comparePublishedRecipientLookup, type CandidateObservation } from './publishedRecipientComparison'
 import type { DirectoryObservation } from './publishedRecipientLookup'
+import type { RecipientHold } from './publishedRecipientEvidence'
 import { planPublishedLookups, reportPublishedLookups, type PublishedBatch, type Observation } from './publishedRecipientBatch'
 
 async function reviewer(companyId:string) {
-  const who=await requirePlatformAdminActionAccess()
+  const who=await requireRecipientReviewer()
   if(who.isAdmin!==true||who.isPlatformAdmin!==true||!who.userId||who.companyId!==companyId) throw Error('registry_reviewer_required')
   return who.userId
 }
@@ -19,7 +20,8 @@ const stop=(request:Observation['request']):Observation=>({request,
  * publication. Never pass a browser body. Only the TR.15 claim and completion
  * are persistent. Candidate projections roll back, registration is separate. */
 export async function reviewPublishedRecipientBatch(source:PublishedBatch,
-  observe?:(actorUserId:string, checks:readonly Observation[], liveByCandidate:ReadonlyMap<string,string>)=>void) {
+  observe?:(actorUserId:string, checks:readonly Observation[], liveByCandidate:ReadonlyMap<string,string>)=>void,
+  explain?:(receiverEdielId:string, reason:RecipientHold)=>void) {
   const batch=structuredClone(source)
   const actor=await reviewer(batch.companyId)
   const current=async()=>{
@@ -39,7 +41,8 @@ export async function reviewPublishedRecipientBatch(source:PublishedBatch,
         continue
       }
       const comparison=await comparePublishedRecipientLookup(actor,{...request,family:'PRODAT'},{phase:'binding'},
-        value=>{seen.inventory=value},reason=>{seen.failure=reason})
+        value=>{seen.inventory=value},reason=>{seen.failure=reason},
+        reason=>explain?.(request.receiverEdielId,reason))
       const inventory=seen.inventory
       if(!inventory||comparison.status!=='compared') {
         checks.push({request,lookup,comparisonHold:seen.failure??'comparison'})
