@@ -49,6 +49,25 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalo
         OR gridex_received_sources.similar_reference_v1(s.external_reference,p_li)))
     AND NOT EXISTS (SELECT FROM public.metering_permissions p WHERE p.company_id=p_company_id
       AND gridex_received_sources.similar_reference_v1(p.rff_li_reference,p_li))
+    AND NOT EXISTS (SELECT FROM public.grid_owner_information_requests r WHERE r.company_id=p_company_id
+      AND (gridex_received_sources.similar_reference_v1(r.facility_id,p_point)
+        OR gridex_received_sources.similar_reference_v1(r.metering_point_id,p_point)))
+    -- En inläst kund som ännu inte är kopplad kan vara den som bekräftelsen gäller.
+    AND NOT EXISTS (SELECT FROM public.tenant_customer_sync_requests r WHERE r.company_id=p_company_id
+      AND (gridex_received_sources.similar_reference_v1(r.facility_id,p_point)
+        OR gridex_received_sources.similar_reference_v1(r.metering_point_id,p_point)
+        OR (r.matched_customer_id IS NULL AND r.status='pending_review')))
+    -- Ansökningar som inte blivit kund har uppgifterna bara i det inskickade underlaget.
+    AND NOT EXISTS (SELECT FROM public.website_customer_applications w,
+      regexp_replace(w.payload::text||' '||w.raw_payload::text,'[^0-9]','','g') digits
+      WHERE w.company_id=p_company_id AND w.customer_id IS NULL
+        AND (strpos(digits,right(p_customer,10))>0 OR strpos(digits,p_point)>0))
+    -- En egen kund utan både id-nummer och anläggnings-id går inte att utesluta. Då avgör en person.
+    AND NOT EXISTS (SELECT FROM public.customers c WHERE c.company_id=p_company_id
+      AND coalesce(nullif(btrim(c.personal_number),''),nullif(btrim(c.org_number),''),nullif(btrim(c.identity_number),''),nullif(btrim(c.organization_number),'')) IS NULL
+      AND NOT EXISTS (SELECT FROM public.metering_points p WHERE p.company_id=c.company_id AND p.customer_id=c.id
+        AND coalesce(nullif(btrim(p.ediel_metering_point_id),''),nullif(btrim(p.metering_point_id),''),nullif(btrim(p.meter_point_id),''),nullif(btrim(p.site_facility_id),'')) IS NOT NULL)
+      AND NOT EXISTS (SELECT FROM public.customer_sites s WHERE s.company_id=c.company_id AND s.customer_id=c.id AND nullif(btrim(s.facility_id),'') IS NOT NULL))
 $$;
 REVOKE ALL ON FUNCTION public.ediel_z04_without_candidate_v1(uuid,uuid,text,text,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.ediel_z04_without_candidate_v1(uuid,uuid,text,text,text) TO service_role;

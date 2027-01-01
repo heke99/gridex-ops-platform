@@ -291,6 +291,21 @@ it('SIM-12 söker i rätt bolag och ger 40/105 enbart när ingen uppgift liknar 
   expect(await absent(personal, '735123456789012346')).toBe(false)
   const [sw] = await rows<{ li: string }>('select rff_li_reference li from supplier_switch_requests where company_id=$1', [gridex.id])
   expect(await absent(personal, point, sw.li.substring(1))).toBe(false)
+  // Ofullständiga egna uppgifter går till granskning i stället för ett automatiskt nej. Andra bolags rader påverkar inte.
+  const unsure: [string, string, unknown[]][] = [
+    ['kund utan uppgifter', "insert into customers(company_id,customer_type,full_name) values ($1,'private','Ofullständig kund')", []],
+    ['fråga till nätägaren', 'insert into grid_owner_information_requests(company_id,facility_id) values ($1,$2)', [point]],
+    ['okopplad inläsning', "insert into tenant_customer_sync_requests(company_id,status) values ($1,'pending_review')", []],
+    ['webbansökan', "insert into website_customer_applications(company_id,external_customer_id,raw_payload) values ($1,'webb',jsonb_build_object('pnr',$2::text))", [personal]],
+  ]
+  for (const [name, sql, values] of unsure) for (const own of [true, false]) {
+    await io.db.exec('begin')
+    try {
+      await io.db.exec("set local session_replication_role='replica'")
+      await io.db.query(sql, [own ? gridex.id : clientA.id, ...values])
+      expect(await absent(personal), `${name} ${own ? 'eget' : 'annat'} bolag`).toBe(!own)
+    } finally { await io.db.exec('rollback') }
+  }
   for (let i = 0; i < 2; i++) await processInboundEdielMessage({ actorUserId: gridex.actor, edielMessageId: id })
   const answers = await rows<{ raw: string }>("select raw_payload raw from ediel_messages where related_message_id=$1 and message_family='APERAK' and ack_outcome='negative'", [id])
   expect(answers).toHaveLength(1)
