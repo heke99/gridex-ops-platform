@@ -31,7 +31,7 @@ it.each([
   expect(buildCancellationProspectiveZ04(fixture)).toContain('PRODAT:D:97A:UN:E2SE6A')
 })
 
-it.each(['2026-12-30', '2026-12-31', '2027-01-01'])('svenska sommarvärden skickade %s anger +0100 och behåller mätperioden', async day => {
+it.each(['2026-12-30', '2026-12-31', '2027-01-01'])('svenska sommarvärden skickade %s anger +0100 och mäter marknadsdygnet', async day => {
   vi.setSystemTime(new Date(day + 'T10:00:00+01:00'))
   const raw = await simulatedMeterDay({
     companyId: '00000000-0000-4000-8000-000000000001', actorUserId: 'actor', customerId: 'customer',
@@ -39,5 +39,5 @@ it.each(['2026-12-30', '2026-12-31', '2027-01-01'])('svenska sommarvärden skick
   }, '2026-07-01')
   expect(raw).toContain("DTM+735:?+0100:406'")
   expect(raw).not.toContain("DTM+735:?+0200:406'")
-  expect(raw).toContain('202606302300202607012300:719')
+  expect(raw).toContain('202607010000202607020000:719')
 }, 120_000)
