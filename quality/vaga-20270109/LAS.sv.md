@@ -16,3 +16,5 @@ För varje körning bekräftade databasen att sju tabeller fortfarande hade dela
 ## Högst fem sekunders väntan per lås
 
 [Det separata psql-provet](680650-med-lasgrans.psql) läser originalfilen en gång i en egen transaktion med `SET LOCAL lock_timeout = '5s'`. Originalet och dess kontrollsumma är oförändrade. Gränsen gäller väntan på varje lås, inte hur länge ett taget lås hålls. I samlingen behöver den som kör migreringarna sätta motsvarande gräns i samma transaktion före 680650. Att bara köra den vanliga migreringen ger ingen ny gräns. Kör inte indexen två gånger.
+
+[Sex nya körningar med gränsen](https://github.com/heke99/gridex-ops-platform/actions/runs/53187402141/job/164704697971) gav medianerna 6,24 ms och 22,09 ms, med samma antal lås och samma storlekar. I detta prov var ingen annan ansluten. Det bekräftar inställningen och indexbygget, inte hur ofta en väntan skulle avbrytas i drift.

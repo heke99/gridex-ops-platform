@@ -78,7 +78,7 @@ function logicSql(alias: string, expression: string): string {
   return filterSql(alias, expression.slice(0, dot), expression.slice(dot + 1))
 }
 
-export function createNativeRestStack(openDatabase: () => Promise<PGlite> = createFullCanonicalDatabase) {
+export function createNativeRestStack(openDatabase: () => Promise<PGlite> = () => createFullCanonicalDatabase()) {
   const calls: RestCall[] = [], unsupported: string[] = []
   const cookies = new Map<string, string>()
   const signatures = new Map<string, Signature[]>()

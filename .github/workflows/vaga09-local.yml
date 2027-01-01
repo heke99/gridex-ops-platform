@@ -6,6 +6,8 @@ on:
       - '.github/workflows/vaga09-local.yml'
       - 'quality/vaga-20270109/las.py'
       - 'quality/vaga-20270109/sprakprov.txt'
+      - '__tests__/ediel-e2e-regressions.test.ts'
+      - '__tests__/helpers/nativeRestStack.ts'
 permissions:
   contents: read
 
