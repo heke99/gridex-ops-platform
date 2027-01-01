@@ -386,6 +386,10 @@ it('sparar och granskar bolagets egna avtals- och kontaktuppgifter', async () =>
   if (useCompanyScreens) {
     const details = (await import('@/app/admin/companies/[id]/page')).default
     const html = await page(details({ params: Promise.resolve({ id: company }) }))
+    if (html.includes('Koppling till fakturapartner')) {
+      expect(html).toContain('Kontrollera anslutningen till fakturapartnern och läs in sidan igen.')
+      expect(html).not.toContain('Bolaget verkar redo att ansluta hemsidan.')
+    }
     const control = html.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes('name="seen_profile"'))
     expect(control).toBeTruthy()
     const result = await (await import('./helpers/companyScreenFlow')).submitScreen(control!, '/admin/companies/' + company,
