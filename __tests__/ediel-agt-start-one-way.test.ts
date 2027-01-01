@@ -31,7 +31,7 @@ it('en nekad spärr stoppar start innan något sparas', async () => {
   await expect(startEdielTestRun(start)).rejects.toThrow('Testresurs')
   await expect(runActorTestAutomation({ actorUserId: 'handlaggare', companyId: 'A', testKey: 'L1' })).rejects.toThrow('Testresurs')
   expect(io.insert).not.toHaveBeenCalled()
-  expect(io.gate).toHaveBeenCalledWith({ companyId: 'A', actorRole: 'supplier', messageFamily: 'PRODAT', environmentType: 'agt_test' })
+  expect(io.gate).toHaveBeenCalledWith({ companyId: 'A', actorRole: 'supplier', messageFamily: 'PRODAT', environmentType: 'agt_test', setupPackage: 'PRODAT', testSuite: 'PRODAT' })
 })
 it('samma spärr gäller när körningen skapas av testmotorn', async () => {
   const create = vi.fn(async () => ({ id: 'run', status: 'running' }) as never)

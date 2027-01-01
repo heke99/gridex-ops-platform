@@ -1,4 +1,4 @@
-import { renderToStaticMarkup } from 'react-dom/server'
+import { renderToReadableStream } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const fixture = vi.hoisted(() => ({
@@ -119,7 +119,9 @@ async function render(searchParams: { deviationView?: string; deviationCursor?: 
   vi.useFakeTimers({ toFake: ['Date'] })
   try {
     vi.setSystemTime(new Date('2026-12-10T23:15:00Z'))
-    return renderToStaticMarkup(await BillingSettingsPage({ searchParams: Promise.resolve(searchParams) }))
+    const page = await BillingSettingsPage({ searchParams: Promise.resolve(searchParams) })
+    const stream = await renderToReadableStream(page)
+    return await new Response(stream).text()
   } finally {
     vi.useRealTimers()
   }

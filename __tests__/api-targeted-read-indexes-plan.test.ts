@@ -114,7 +114,7 @@ beforeAll(async () => {
     for (const ddl of tableIndexes(table, exclude)) await db.exec(ddl)
   }
   // The function that migration 20261201180000 was written for. The current one
-  // (20270120627100) is loaded and checked on its own in the last test.
+  // (including 20270120680501) is loaded and checked on its own in the last test.
   await db.exec(readMigration('20261009130000_portal_monthly_consumption_summary.sql').match(/create or replace function public\.gridex_portal_monthly_consumption_v1\([\s\S]*?\n\$\$;/i)![0])
   await db.exec('alter table gridex_ediel_retention.record_tombstones owner to gridex_ediel_retention_owner')
   await seed()
@@ -202,15 +202,16 @@ describe('API targeted read indexes (20261201180000)', () => {
   })
 
   it('API-166: the current supply-bound consumption also reads only the requested customer', async () => {
-    await db.exec(`create schema gridex_private; set check_function_bodies = off;
+    // Sedan 680501 läser portalen även månadsgränserna från sparade fakturaunderlag.
+    await db.exec(`create schema gridex_private; create schema gridex_underlay_generation; set check_function_bodies = off;
       ${functionDdl('public.gridex_normalize_metering_point_id')}
       ${functionDdl('public.gridex_normalize_facility_id')}`)
     for (const table of ['public.customer_sites', 'public.metering_points', 'public.customer_supply_periods',
-      'public.grid_owner_data_requests']) {
+      'public.grid_owner_data_requests', 'public.billing_underlays']) {
       await db.exec(tableDdl(table))
       for (const ddl of tableIndexes(table)) await db.exec(ddl)
     }
-    for (const fn of ['public.gridex_portal_verified_supply_ends_v1', 'public.gridex_read_billing_civil_month_authority_v1',
+    for (const fn of ['gridex_underlay_generation.month_edges_v1', 'public.gridex_portal_verified_supply_ends_v1', 'public.gridex_read_billing_civil_month_authority_v1',
       'gridex_private.portal_consumption_supply_windows_v1', 'gridex_private.portal_monthly_consumption_v2']) await db.exec(functionDdl(fn))
     await db.exec(`${functionDdl('public.gridex_portal_monthly_consumption_v1').replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION')}
       set check_function_bodies = on`)

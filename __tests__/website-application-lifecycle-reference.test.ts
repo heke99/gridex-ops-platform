@@ -23,6 +23,7 @@ const ports=vi.hoisted(()=>({
   transport:vi.fn(),
   queries:[] as Array<{table:string;method:string;filters:URLSearchParams}>,
 }))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/integrations/apiAuth',async original=>({
   ...await original<typeof import('@/lib/integrations/apiAuth')>(),
   requireIntegrationApiAccess:async (_request:NextRequest,scopes:string[])=>{

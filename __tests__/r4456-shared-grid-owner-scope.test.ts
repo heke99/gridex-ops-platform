@@ -48,6 +48,7 @@ const published = [
   'gridex_certificate_trust.registry_ca_evidence_v1',
 ]
 // The same binding for the two superadmin operations that only the server may call.
+const routeMoves = ['public.ediel_certificate_route_move_v1', 'public.ediel_certificate_route_reviews_v1']
 const publishedRecipients = [
   'public.ediel_registry_recipient_lookup_v1',
   'public.ediel_registry_recipient_preview_v1',
@@ -113,7 +114,7 @@ const catalog = async () =>
   select n.nspname||'.'||p.proname as name,p.prosrc as body
   from pg_proc p join pg_namespace n on n.oid=p.pronamespace
   where p.prokind='f' and p.prosrc ~* '\\mgrid_owners\\M'
-  and p.prosrc ~* '\\mcompany_id\\M'
+  and (p.prosrc ~* '\\mcompany_id\\M' or p.prosrc ~* '\\mp_company_id\\M')
   order by 1
 `)
   ).rows
@@ -241,7 +242,11 @@ it('binds both recipient operations to a current superadmin and the selected com
       ? 'x.owner_id=pinned_ownerANDs.plan_id=pinned_plan'
       : 'x.route_id=matches.route_idANDx.actor_id=matches.actor_idANDx.owner_id=matches.owner_id')
     expect(sql).toContain("c.id=p_company_idANDc.status='active'ANDc.is_activeANDNOTc.is_paused")
-    expect(sql).toContain('(c.company_idISNULLORc.company_id=p_company_id)')
+    // 680222 moved the certificate filter to the shared, private recipient reader.
+    expect(sql).toContain(`gridex_certificate_trust.existing_recipient_v1(${receiver},p_company_id)`)
+    const delegatedFilter = await db.query<{ body: string }>(`select prosrc as body from pg_proc
+      where oid='gridex_certificate_trust.existing_recipient_v1(text,uuid)'::regprocedure`)
+    expect(delegatedFilter.rows[0].body.replace(/\s+/g, '')).toContain('(c.company_idISNULLORc.company_id=p_company)')
     const { rows } = await db.query(`select r.rolname as role, p.prosecdef as definer,
       has_function_privilege(r.oid,p.oid,'execute') as allowed
       from pg_roles r cross join pg_proc p where p.oid=$1::regprocedure
@@ -249,6 +254,38 @@ it('binds both recipient operations to a current superadmin and the selected com
     [name + (lookup ? '(uuid,uuid,uuid,text,uuid)' : '(uuid,uuid,uuid,integer)')])
     expect(rows, name).toEqual(['anon', 'authenticated', 'service_role'].map(role => ({ role, definer: true, allowed: role === 'service_role' })))
   }
+})
+
+it('requires a current superadmin, a company-scoped route and shared owners for certificate changes', async () => {
+  const routines = (await catalog()).filter(row => routeMoves.includes(row.name))
+  expect(routines.map(row => row.name)).toEqual(routeMoves)
+  for (const { name, body } of routines) {
+    const move = name.endsWith('_move_v1')
+    const sql = body.replace(/\s+/g, '')
+    expect(sql).toContain('PERFORMgridex_certificate_trust.lock_ca_root_v1(p_actor_user_id)')
+    expect(sql.indexOf('lock_ca_root_v1')).toBeLessThan(sql.indexOf('public.grid_owners'))
+    expect(sql).toContain(`gridex_certificate_trust.certificate_route_move_state_v1(p_company_id,${move ? 'p_receiver' : 'item.receiver'})`)
+    if (move) {
+      expect(sql).toContain('LOCKTABLEpublic.platform_actor_routes,public.grid_ownersINSHAREMODENOWAIT')
+      expect(body).not.toMatch(/\b(?:from|join|update|into)\s+(?:only\s+)?(?:public\.)?grid_owners\b/i)
+      expect(sql).toContain("IFstate->>'key'ISDISTINCTFROMp_keyTHENRAISE")
+    } else {
+      expect(sql).toContain('IFp_company_idISNULLTHENRETURNNULL')
+      expect(body.match(/\bpublic\.grid_owners\b/g)).toHaveLength(2)
+      for (const alias of ['g', 'x']) expect(sql).toContain(`${alias}.company_idISNULLAND${alias}.environment='production'`)
+    }
+    const { rows } = await db.query(`select r.rolname as role,p.prosecdef as definer,
+      has_function_privilege(r.oid,p.oid,'execute') as allowed
+      from pg_roles r cross join pg_proc p where p.oid=$1::regprocedure
+      and r.rolname in ('anon','authenticated','service_role') order by r.rolname`,
+    [name + (move ? '(uuid,uuid,text,text)' : '(uuid,uuid)')])
+    expect(rows).toEqual(['anon', 'authenticated', 'service_role'].map(role => ({ role, definer: true, allowed: role === 'service_role' })))
+  }
+  const state = await db.query<{ body: string }>(`select prosrc as body from pg_proc
+    where oid='gridex_certificate_trust.certificate_route_move_state_v1(uuid,text)'::regprocedure`)
+  const sql = state.rows[0].body.replace(/\s+/g, '')
+  expect(sql).toContain('gridex_certificate_trust.platform_recipient_routes_v1(p_receiver,p_company)')
+  expect(sql).toContain('gridex_registry_import.published_route_hold_v1(p_company,hit.route_id,hit.owner_id,plan)')
 })
 
 it('keeps the reviewed batch and its commit private and inside the shared register', async () => {
@@ -308,7 +345,7 @@ it('keeps the reviewed batch and its commit private and inside the shared regist
 
 it('lists every company-scoped grid owner reader and requires an explicit shared branch', async () => {
   const rows = await catalog()
-  expect(rows.map((r) => r.name).filter((n) => !platform.includes(n))).toEqual([...scoped, ...ownPoint, ...delegated, ...published, ...publishedRecipients].sort())
+  expect(rows.map((r) => r.name).filter((n) => !platform.includes(n))).toEqual([...scoped, ...ownPoint, ...delegated, ...published, ...publishedRecipients, ...routeMoves].sort())
   expect(rows.map((r) => r.name).filter((n) => register.includes(n))).toEqual([...register].sort())
   const verified = rows.find(row => row.name === 'gridex_service_permission.verified_route_v1')?.body.replace(/\s+/g, '')
   expect(verified).toContain('(g.company_id=p_company_idORg.company_idISNULL)')
