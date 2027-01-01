@@ -427,6 +427,29 @@ it('en serie, godkänd: CONTRL och positivt APERAK köas en gång, CONTRL först
   expect(await rows(`select o.message_family,o.status,o.company_id from ediel_outbox o join ediel_messages m on m.id=o.source_message_id
     where m.raw_payload=$1 order by o.created_at`, [payload])).toEqual([CONTRL, APERAK].map(message_family => ({ message_family, status: 'queued', company_id: c.id })))
   expect(await cases(payload)).toEqual([])
+  // Z04 sparade avtalet i UTC. De 24 timmarna efter Z05 ska få samma
+  // bedömning i alla sessioner. Inte ens en sekunds ändring får godtas.
+  for (const zone of ['UTC', 'Europe/Stockholm', 'America/New_York']) {
+    await stack.db().transaction(async tx => {
+      await tx.query("select set_config('TimeZone',$1,true)", [zone])
+      const result = await tx.query(`
+        select count(*)::int as total,
+          count(*) filter (where gridex_billing_source.ordinary_ended_supply_v1(
+            sp,ct,n.period_start,n.period_end))::int as accepted,
+          count(*) filter (where gridex_billing_source.ordinary_ended_supply_v1(
+            sp,jsonb_populate_record(ct,jsonb_build_object('company_id',$3::uuid)),n.period_start,n.period_end))::int as other_company,
+          count(*) filter (where gridex_billing_source.ordinary_ended_supply_v1(
+            sp,jsonb_populate_record(ct,jsonb_build_object('signed_at',ct.signed_at+interval '1 second')),n.period_start,n.period_end))::int as changed,
+          count(*) filter (where gridex_billing_source.ordinary_ended_supply_v1(
+            sp,ct,n.period_start,sp.market_end_at+interval '1 microsecond'))::int as past_end
+        from public.ediel_messages m
+        join public.normalized_metering_values n on n.company_id=m.company_id and n.source_message_id=m.id
+        join public.customer_supply_periods sp on sp.id=n.supply_period_id and sp.company_id=n.company_id
+        join public.customer_contracts ct on ct.id=sp.contract_id and ct.company_id=sp.company_id
+        where m.company_id=$1 and m.raw_payload=$2 and ct.signed_at is not null`, [c.id, payload, principals[1].id])
+      expect(result.rows, zone).toEqual([{ total: 24, accepted: 24, other_company: 0, changed: 0, past_end: 0 }])
+    })
+  }
   await again(payload)
 }, 300000)
 
