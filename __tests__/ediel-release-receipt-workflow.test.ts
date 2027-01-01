@@ -148,3 +148,17 @@ describe('main', () => {
     }
   })
 })
+
+it('binder produktionskontrollen och exportens kontrollsummor till samma release före kvittot', async () => {
+  const proof = job.steps.findIndex(s => s.run?.includes('--deploy-proof "$RELEASE_SHA"'))
+  expect(proof).toBeGreaterThan(-1)
+  expect(proof).toBeLessThan(job.steps.findIndex(s => s === step))
+  expect(job.steps[proof].env?.PRODUCTION_ORIGIN).toBe(step?.env?.RECEIPT_BASE_URL)
+  const { releaseEvidence } = await import('../scripts/ediel-release-receipt.mjs')
+  expect(releaseEvidence()).toEqual({
+    schema: JSON.parse(readFileSync('supabase/schema.fingerprint.json','utf8')).sha256,
+    types: expect.stringMatching(/^[a-f0-9]{64}$/),
+    openapi: expect.stringMatching(/^[a-f0-9]{64}$/),
+    version: JSON.parse(readFileSync('docs/openapi/staff-v1.json','utf8')).info.version,
+  })
+})

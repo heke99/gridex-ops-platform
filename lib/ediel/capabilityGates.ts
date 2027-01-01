@@ -35,6 +35,7 @@ function requireReason(reason: string): string {
 /** CI:s releasekvitto. Servern räknar själv fingeravtrycket ur det bygge som
  * körs; CI lämnar bara release-SHA, körnings-id och deploy-id. */
 export async function recordEdielCapabilityReleaseReceipt(input: {
+  releaseEvidence?: unknown
   releaseSha: string
   ciRunId: string
   deploymentId: string
@@ -51,7 +52,7 @@ export async function recordEdielCapabilityReleaseReceipt(input: {
     p_deployment_id: input.deploymentId.trim(),
     p_environment: input.environment,
     p_capability_fingerprint: capabilityFingerprint,
-    p_components: components,
+    p_components: input.releaseEvidence === undefined ? components : { ...components, releaseEvidence: input.releaseEvidence },
   })
   if (data?.capabilityFingerprint !== capabilityFingerprint) throw new Error('ediel_release_receipt_unconfirmed')
   return { receiptId: data.id, capabilityFingerprint, components }

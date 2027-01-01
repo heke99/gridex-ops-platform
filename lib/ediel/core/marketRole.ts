@@ -1,3 +1,4 @@
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { listedUtiltsReference } from '@/lib/ediel/rulebook/operationalGuideProjection'
 
 /** Operational market role of the tenant's own actor profile for one process.
@@ -110,7 +111,7 @@ export function pairedProductionProfile<T extends Record<string, unknown>>(
     if (reference != null && reference !== 'PRODAT' && reference !== 'UTILTS' &&
       (typeof reference !== 'string' || processActorRole(reference) !== operationalProfileRole(selected))) return null
   }
-  const today = new Date().toISOString().slice(0, 10)
+  const today = currentStockholmCalendarDate()
   if (selected.valid_from != null && (typeof selected.valid_from !== 'string' || selected.valid_from > today)) return null
   if (selected.valid_to != null && (typeof selected.valid_to !== 'string' || selected.valid_to < today)) return null
   return selected

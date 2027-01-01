@@ -42,7 +42,9 @@ vi.mock('@/lib/supabase/service', () => ({
         // API-56: the keyed receipt lookup finds no earlier receipt; only the insert returns one.
         if (table === 'customer_portal_completions') { if (action !== 'insert') return { data: null, error: null }; m.completion++; return { data: { id: 'completion', completion_reference: 'completion_public', status: 'accepted', created_at: '2026-10-09' }, error: null } }
         if (table === 'customer_site_address_conflicts') { m.conflicts.push(patch); return { data: null, error: null } }
-        if (table === 'customer_site_address_history') { m.history.push(patch); return { data: null, error: null } }
+        if (table === 'customer_site_address_history') {
+          if (action === 'read') return { data: m.history.find(r => r.snapshot.portal_request_hash === filters['snapshot->>portal_request_hash']) ?? null, error:null }
+          m.history.push(patch); return { data: null, error: null } }
         throw Error(table)
       }
       const b: any = {
@@ -88,7 +90,7 @@ beforeEach(() => {
     if (name !== 'gridex_commit_customer_site_address' || !args.p_metadata?.portal_request_hash) throw Error(name)
     const target = m.sites.find(r => r.id === args.p_site_id && r.company_id === args.p_company_id && r.customer_id === args.p_customer_id)
     if (!target || target.address_hash !== args.p_address_hash) throw Error('unexpected address')
-    m.history.push({ address_hash: target.address_hash, snapshot: { previous_care_of: target.care_of, care_of: args.p_care_of } })
+    m.history.push({ address_hash: target.address_hash, snapshot: { portal_request_hash: args.p_metadata.portal_request_hash, previous_care_of: target.care_of, care_of: args.p_care_of } })
     if (args.p_care_of) target.care_of = args.p_care_of
     return { data: null, error: null }
   })
@@ -125,6 +127,17 @@ describe('F22 combined profile update validates the resource chain before mutati
 })
 
 describe('F20 care_of change on the same physical address is persisted', () => {
+  it('skapar ingen konflikt vid tappat kvitto efter ny nätägarverifiering', async () => {
+    m.sites = [site()]
+    const retry = () => POST(req({ facility_data: { facility_reference:'facility', address: { street:'Street 1', postal_code:'12345', city:'City', country:'SE', care_of:'First' } } }))
+    expect((await retry()).status).toBe(200)
+    m.sites = [site({ street:'Later', address_hash:'verified', address_source:'grid_owner_response', address_verified_at:'2027-01-01T10:00:00Z' })]
+    const response = await retry()
+    expect(m.conflicts).toHaveLength(0)
+    expect(m.rpc).toHaveBeenCalledTimes(1)
+    expect((await response.json()).data.address_result.status).toBe('unchanged')
+    expect(m.sites[0].street).toBe('Later')
+  })
   it('route persists new care_of with a keyed command and no routing invalidation', async () => {
     m.sites = [site({ care_of: 'Old Recipient', address_source: 'grid_owner_response', address_verified_at: '2026-10-01T00:00:00Z', address_verification_method: 'grid_owner_response' })]
     const response = await POST(req({ facility_data: { facility_reference: 'facility', address: { street: 'Street 1', postal_code: '12345', city: 'City', country: 'SE', care_of: 'New Recipient' } } }))

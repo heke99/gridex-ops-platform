@@ -226,6 +226,17 @@ export async function applyCustomerSiteAddressCandidate(input: {
   const portalStamp = input.portalRequest && input.address.source === 'customer_portal'
     ? createHash('sha256').update(JSON.stringify([input.portalRequest.apiClientId, input.portalRequest.key])).digest('hex')
     : null
+  if (portalStamp) {
+    // Ett förlorat portalkvitto får inte skapa ett nytt ärende efter en senare verifiering.
+    const receipt = await supabaseService.from('customer_site_address_history').select('address_hash')
+      .eq('company_id', input.companyId).eq('customer_id', input.customerId).eq('customer_site_id', input.siteId)
+      .eq('source', 'customer_portal').eq('snapshot->>portal_request_hash', portalStamp).maybeSingle()
+    if (receipt.error) throw receipt.error
+    if (receipt.data) {
+      if (receipt.data.address_hash !== address.hash) throw new Error('portal_address_key_mismatch')
+      return { status: 'unchanged', siteId: input.siteId, addressHash: address.hash, normalized: address.normalized }
+    }
+  }
   if (currentHash === address.hash && !portalStamp) {
     // Same physical address (F20/F21). The hash is the physical identity and
     // deliberately excludes care_of: a changed recipient line must not

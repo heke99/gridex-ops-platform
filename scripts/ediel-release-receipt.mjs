@@ -10,6 +10,9 @@
 //
 // Hemligheten loggas aldrig, inte heller headers. SHA:er loggas.
 
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 
 export const WRONG_DEPLOYMENT_ERROR = 'ediel_release_receipt_wrong_deployment'
@@ -30,7 +33,19 @@ function positiveInt(value, fallback) {
  * Postar releasekvittot och prövar om enbart vid 409 wrong_deployment.
  * Returnerar { ok: true, body } eller { ok: false, message, status?, body? }.
  */
+// Råa typfilen och en ordnad lista över de tre specifikationer som deploy-provet läser.
+export function releaseEvidence() {
+  const { currentDocumentationVersion: version } = createRequire(import.meta.url)('./lib/current-api-contract.cjs')
+  const digest = bytes => createHash('sha256').update(bytes).digest('hex')
+  const { sha256: schema } = JSON.parse(readFileSync('supabase/schema.fingerprint.json', 'utf8'))
+  if (!/^[a-f0-9]{64}$/.test(schema)) throw new Error('schema_fingerprint_missing')
+  const contracts = ['website-integration-v1', 'customer-portal-v1', 'staff-v1'].map(name =>
+    [name, digest(readFileSync(`docs/openapi/${name}.json`))])
+  return { schema, types: digest(readFileSync('supabase/database.types.ts')), version, openapi: digest(JSON.stringify(contracts)) }
+}
+
 export async function postReleaseReceipt({
+  evidence = undefined,
   baseUrl,
   secret,
   releaseSha,
@@ -47,7 +62,7 @@ export async function postReleaseReceipt({
   log = console.log,
 }) {
   const url = `${String(baseUrl).replace(/\/+$/, '')}/api/internal/ediel/release-receipt`
-  const payload = JSON.stringify({ releaseSha, ciRunId, deploymentId, environment })
+  const payload = JSON.stringify({ releaseSha, ciRunId, deploymentId, environment, releaseEvidence: evidence })
   const maxAttempts = Math.floor(retryCapMs / retryIntervalMs) + 1
   let transportFailures = 0
 
@@ -126,6 +141,7 @@ export async function main(env = process.env) {
   const result = await postReleaseReceipt({
     baseUrl,
     secret,
+    evidence: releaseEvidence(),
     releaseSha: String(env.RELEASE_SHA ?? ''),
     ciRunId: String(env.CI_RUN_ID ?? ''),
     deploymentId: String(env.DEPLOYMENT_ID ?? ''),

@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: 'ediel_release_receipt_wrong_deployment', deployedSha }, { status: 409 })
   }
   try {
-    const receipt = await recordEdielCapabilityReleaseReceipt({ releaseSha, ciRunId, deploymentId, environment: environment as ReceiptEnvironment })
+    const receipt = await recordEdielCapabilityReleaseReceipt({ ...(body.releaseEvidence !== undefined ? { releaseEvidence: body.releaseEvidence } : {}), releaseSha, ciRunId, deploymentId, environment: environment as ReceiptEnvironment })
     return NextResponse.json({ ok: true, receiptId: receipt.receiptId, capabilityFingerprint: receipt.capabilityFingerprint })
   } catch (error) {
     return internalApiError({ context: 'ediel-release-receipt', error, code: 'ediel_release_receipt_failed', message: 'Releasekvittot kunde inte skrivas.' })
