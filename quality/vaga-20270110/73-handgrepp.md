@@ -15,6 +15,12 @@ Provet i `__tests__/first-customer-followup.test.ts` följer en privatkund och e
 | Avslut | Privatkunden flyttar. Företagets företrädare säger upp avtalet och handläggaren registrerar uppsägningen. Nätägaren bekräftar slutet. | Privatkundens flytt är föranmäld i PGlite och kommer direkt från nätägaren i PostgreSQL. För företaget sparas först uppsägningen utan slutbesked. Z05 avslutar respektive leveransperiod. |
 | Slutfaktura | Handläggaren granskar slutmätningen, beloppet och mottagaren. Godkännande och leverans återstår när provet slutar. | Ett decemberutkast finns per kund och uppgiften om slutfaktura är öppen. Omkörning ger inga dubbletter. Inga fakturanummer, exportförsök eller utskick. |
 
+## När en uppsägning behöver granskas
+
+Handläggaren anger vem som begärt uppsägningen. Databasen knyter kundens begäran till bolag, kund, handläggare, avslutshändelse och sista leveransdag. Uppgiften är handläggarens registrering av kundens begäran. Provet omfattar ingen extern identifiering vid uppsägningen.
+
+Nätägarens slutbesked måste avse samma leveransperiod, anläggning och kund. Den sista leveransdagen är den 1 december. Slutbeskedet avser midnatt inför den 2 december. Före beskedet, vid annat slutdatum eller om uppgiften om kundens begäran saknas får det sista dygnet inte läggas till grund för fakturering. Äldre uppsägningar utan ett sådant bevis kräver manuell utredning. Migreringen fyller inte i äldre händelser.
+
 ## Belopp att stämma av
 
 Beloppen är i kronor inklusive moms. Den rättade novemberraden ersätter den första. December omfattar ett dygn fram till nätägarens bekräftade slut.
