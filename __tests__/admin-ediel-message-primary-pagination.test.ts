@@ -150,8 +150,8 @@ describe('Ediel message center lists primary messages before loading their ackno
     expect(containsLink(html, id(525))).toBe(true)
     expect(containsLink(html, id(526))).toBe(false)
     expect(selected.queries[0].get('company_id')).toBe('eq.' + companyA)
-    expect(selected.queries[0].get('limit')).toBe('101')
-    expect(selected.ackLookups).toHaveLength(100)
+    expect(selected.queries[0].get('limit')).toBe('26')
+    expect(selected.ackLookups).toHaveLength(25)
     expect(selected.ackLookups).toContainEqual({companyId: companyA, actorUserId: actor, sourceMessageId: id(202)})
     expect(selected.ackLookups.some(lookup => lookup.sourceMessageId === id(504))).toBe(false)
   })
@@ -162,10 +162,17 @@ describe('Ediel message center lists primary messages before loading their ackno
     const second = await render(query)
 
     expect(query.direction).toBe('inbound')
-    expect(containsLink(first, id(106))).toBe(true)
-    expect(containsLink(first, id(105))).toBe(false)
-    expect(containsLink(second, id(106))).toBe(false)
-    expect(containsLink(second, id(105))).toBe(true)
+    expect(selected.queries.map(q => q.get('limit'))).toEqual(['26', '101'])
+    expect(selected.ackLookups.map(entry => entry.sourceMessageId)).toEqual([
+      id(525), id(524), id(520), ...primary.map(row => row.id).reverse(),
+    ])
+    for (const row of primary) {
+      expect(Number(containsLink(first, row.id)) + Number(containsLink(second, row.id))).toBe(1)
+    }
+    expect(containsLink(first, id(181))).toBe(true)
+    expect(containsLink(first, id(180))).toBe(false)
+    expect(containsLink(second, id(181))).toBe(false)
+    expect(containsLink(second, id(180))).toBe(true)
     expect(containsLink(second, id(100))).toBe(true)
     expect(second).not.toContain('Nästa sida')
     expect(second).toContain('Första sidan')
@@ -208,6 +215,7 @@ describe('Ediel message center lists primary messages before loading their ackno
     expect(containsLink(malformed, id(202))).toBe(true)
     expect(containsLink(invalidCalendarDay, id(202))).toBe(true)
     expect(containsLink(ambiguous, id(202))).toBe(true)
+    expect(selected.queries.every(query => query.get('limit') === '26')).toBe(true)
     expect(selected.queries.every(query => query.getAll('or').length === 1)).toBe(true)
   })
 

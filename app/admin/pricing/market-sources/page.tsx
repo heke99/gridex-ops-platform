@@ -23,22 +23,30 @@ type Policy = {
   last_error: string | null
 }
 
+async function readPolicies(companyId: string) {
+  try {
+    const supabase = await createSupabaseServerClient()
+    const [sources, policies] = await Promise.all([
+      supabase.from('spot_price_sources').select('source_key,source_name,status').order('source_name'),
+      supabase.from('company_market_price_sources').select('*').eq('company_id', companyId),
+    ])
+    // Standardvärden är bara säkra när vi vet att en inställning saknas.
+    if (sources.error || policies.error || !Array.isArray(sources.data) || !Array.isArray(policies.data)) return null
+    return { sources: sources.data, policies: policies.data }
+  } catch {
+    return null
+  }
+}
+
 export default async function MarketSourcesPage() {
   const admin = await requireAdminPageKeyAccess('pricing.engine')
   const scope = await resolveAdminSelectedCompanyReadScope(admin, { allowMissing: true })
-  const supabase = await createSupabaseServerClient()
   const companyId = scope.companyId
-
-  const [sourcesResult, policiesResult] = companyId
-    ? await Promise.all([
-        supabase.from('spot_price_sources').select('source_key,source_name,status').order('source_name'),
-        supabase.from('company_market_price_sources').select('*').eq('company_id', companyId),
-      ])
-    : [{ data: [] }, { data: [] }]
+  const result = companyId ? await readPolicies(companyId) : null
   const policies = new Map<string, Record<string, unknown>>(
-    ((policiesResult.data ?? []) as Array<Record<string, unknown>>).map((row) => [String(row.source_key), row]),
+    (result?.policies ?? []).map(row => [String(row.source_key), row]),
   )
-  const rows: Policy[] = ((sourcesResult.data ?? []) as Array<Record<string, unknown>>).map((source) => {
+  const rows: Policy[] = (result?.sources ?? []).map((source) => {
     const policy: Record<string, unknown> = policies.get(String(source.source_key)) ?? {}
     return {
       source_key: String(source.source_key),
@@ -67,6 +75,13 @@ export default async function MarketSourcesPage() {
       />
       <main className="space-y-5 p-8">
         {!companyId ? <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">Välj ett operativt bolag för att konfigurera marknadsdata.</div> : null}
+        {companyId && !result ? (
+          <form method="get" action="/admin/pricing/market-sources" role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-900">
+            Priskällorna eller bolagets inställningar kunde inte läsas. Inget har ändrats.{' '}
+            <button type="submit" className="underline">Försök igen</button>
+          </form>
+        ) : null}
+        {result && !rows.length ? <p role="status">Det finns inga priskällor att ställa in.</p> : null}
         {rows.map((row) => (
           <section key={row.source_key} className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-3">

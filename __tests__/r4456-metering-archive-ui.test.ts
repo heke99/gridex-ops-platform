@@ -37,6 +37,7 @@ it('visar ägarens länk utan att ge läsrätt och spärrar även en redan öppn
   for (const scope of [null, { ...context(1), owner:true, canRead:false }, { ...context(1), canRead:false }]) {
     ports.context.mockResolvedValue(scope)
     const html = renderToStaticMarkup(await Page())
+    if (!scope) expect(html).toContain('Det gick inte att bekräfta åtkomsten')
     expect(html.includes('/admin/ediel/metering-archive/access')).toBe(scope?.owner === true)
     expect(html).not.toContain('name="basis"')
     expect((await readArchiveAction(form(1))).ok).toBe(false)

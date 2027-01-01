@@ -56,14 +56,34 @@ vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope
 vi.mock('@/app/admin/pricing/market-sources/actions', () => ({
   saveMarketSourcePolicyAction: vi.fn(), testMarketSourceConnectionAction: vi.fn(),
 }))
+const prices = vi.hoisted(() => ({ sources: vi.fn(), policies: vi.fn() }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({
-  from() {
-    return { select: () => ({
-      order: async () => ({ data: [{ source_key: 'spot', source_name: 'Testpris', status: 'active' }] }),
-      eq: async () => ({ data: [{ source_key: 'spot', last_error: failure }] }),
-    }) }
-  },
+  from: () => ({ select: () => ({ order: prices.sources, eq: prices.policies }) }),
 }) }))
+
+const source = { source_key: 'spot', source_name: 'Testpris', status: 'active' }
+const policy = { source_key: 'spot', enabled: true, priority: 7, max_age_minutes: 60, last_error: failure }
+const marketHtml = async () => renderToStaticMarkup(await MarketSourcesPage())
+
+it.each(['source', 'policy', 'missing', 'rejected'])('spärrar ändringar när uppgifter inte kunde läsas (%s)', async mode => {
+  prices.sources.mockResolvedValueOnce({ data: [source], error: mode === 'source' ? failure : null })
+  if (mode === 'rejected') prices.policies.mockRejectedValueOnce(new Error(failure))
+  else prices.policies.mockResolvedValueOnce({ data: mode === 'missing' ? null : [policy], error: mode === 'policy' ? failure : null })
+  const html = await marketHtml()
+  expect(html).toContain('role="alert"')
+  expect(html).toContain('Försök igen')
+  expect(html).not.toMatch(/PRIVATE_DETAIL|Spara policy|Testa anslutning|name="priority"/)
+})
+
+it('skiljer tomt källregister från en ny källa utan sparade inställningar', async () => {
+  prices.sources.mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce({ data: [source] })
+  prices.policies.mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce({ data: [] })
+  expect(await marketHtml()).toContain('Det finns inga priskällor')
+  const html = await marketHtml()
+  expect(html).toContain('Spara policy')
+  expect(html).toContain('value="100"')
+  expect(html).toContain('value="180"')
+})
 
 it('skiljer på fel vid inloggningskontroll och uteblivna antal', async () => {
   const html = renderToStaticMarkup(await AuthDiagnosticsPage())
@@ -73,7 +93,11 @@ it('skiljer på fel vid inloggningskontroll och uteblivna antal', async () => {
 })
 
 it('visar svenska tidsintervall och skickar fortsatt originalvärden från prisformuläret', async () => {
-  const html = renderToStaticMarkup(await MarketSourcesPage())
+  prices.sources.mockResolvedValueOnce({ data: [source] })
+  prices.policies.mockResolvedValueOnce({ data: [policy] })
+  const html = await marketHtml()
+  expect(html).toContain('value="7"')
+  expect(html).toContain('value="60"')
   expect(html).toContain('Kontrollera priskällans inställningar')
   expect(html).toContain('Kvart')
   for (const code of ['monthly', 'hourly', 'quarterly']) {

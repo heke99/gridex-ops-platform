@@ -232,11 +232,11 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
         <label>Anläggnings-id (18 siffror)<input name="metering_point_id" required pattern="[0-9]{18}" className="block w-full rounded border px-2 py-1" /></label>
         <label>Kund-id (valfritt)<input name="customer_id" className="block w-full rounded border px-2 py-1" /></label>
         <label>Anmälan mottagen (svensk tid)<input name="notified_at" type="datetime-local" required className="block w-full rounded border px-2 py-1" /></label>
-        <label>Tidsval vid omställning till vintertid
+        <label>Om klockslaget inträffar två gånger
           <select name="notified_offset" defaultValue="" className="block w-full rounded border px-2 py-1">
-            <option value="">Automatiskt för entydiga tider</option>
-            <option value="120">Första gången – sommartid (UTC+02)</option>
-            <option value="60">Andra gången – vintertid (UTC+01)</option>
+            <option value="">Inget val</option>
+            <option value="120">Första gången (sommartid)</option>
+            <option value="60">Andra gången (vintertid)</option>
           </select>
         </label>
         <label>Delning från (valfritt)<input name="sharing_start_date" type="date" className="block w-full rounded border px-2 py-1" /></label>
