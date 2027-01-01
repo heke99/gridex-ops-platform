@@ -1,4 +1,4 @@
--- Del 25–27. Endast läsning. Alla 16 rader ska visa ok.
+-- Del 25–27. Endast läsning. Alla 17 rader ska visa ok.
 SELECT villkor, CASE WHEN stammer THEN 'ok' ELSE 'avviker' END AS resultat
 FROM (VALUES
     ('public.ediel_grid_owner_send_review_v1(uuid)', (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.ediel_grid_owner_send_review_v1(uuid)'))='b015cbe95a1ef5e935b82f6c25bad446'),
@@ -16,6 +16,7 @@ FROM (VALUES
     ('grid_owners_review_name_idx', to_regclass('public.grid_owners_review_name_idx') IS NULL),
     ('grid_owners_review_org_idx', to_regclass('public.grid_owners_review_org_idx') IS NULL),
     ('grid_owners_review_organization_idx', to_regclass('public.grid_owners_review_organization_idx') IS NULL),
-    ('platform_actor_routes_recipient_idx', to_regclass('public.platform_actor_routes_recipient_idx') IS NULL)
+    ('platform_actor_routes_recipient_idx', to_regclass('public.platform_actor_routes_recipient_idx') IS NULL),
+    ('gridex_ediel_readiness.verified_grid_owner_binding_v1(uuid,uuid,uuid)', (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=to_regprocedure('gridex_ediel_readiness.verified_grid_owner_binding_v1(uuid,uuid,uuid)'))='89a1c47ca12876efad50e9e1801956b6c52331cffad13c4cabb4ff05661c117f')
 ) AS prov(villkor,stammer)
 ORDER BY villkor;

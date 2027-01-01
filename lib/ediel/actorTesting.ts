@@ -871,7 +871,7 @@ export async function listActorTestingSummaries(options: {
   }
 
   const shared = await readSharedSetup(companies.map((company) => company.id))
-  return mapWithConcurrency(companies, 4, (company) =>
+  return mapWithConcurrency(companies, 1, (company) =>
     buildSummary(company, resultsByCompany.get(company.id) ?? [], shared?.get(company.id))
   )
 }

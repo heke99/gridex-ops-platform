@@ -365,8 +365,8 @@ export default async function AgtCasePage({
     );
   }
 
-  const [runtime, runs, recentInbound, environmentGate] = await Promise.all([
-    getBoundEdielAgtSupplierRuntime(companyId),
+  const runtime = await getBoundEdielAgtSupplierRuntime(companyId);
+  const [runs, recentInbound, environmentGate] = await Promise.all([
     companyId ? listEdielTestRuns({ scope: 'tenant', companyId }) : Promise.resolve([]),
     listEdielMessages({ direction: "inbound", companyId, limit: 80 }),
     companyId

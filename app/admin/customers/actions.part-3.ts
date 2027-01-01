@@ -154,8 +154,9 @@ export async function createCustomerAction(
             ? (storedResult.created_metering_point_id as string)
             : null,
         // The id may be hidden from this reader. Only trust an explicit absence on the receipt.
-        gridOwnerMissing: Boolean(storedResult.created_site_id || storedResult.created_metering_point_id) &&
-          storedResult.created_grid_owner_id === null,
+        gridOwnerMissing: storedResult.grid_owner_missing === true || (
+          Boolean(storedResult.created_site_id || storedResult.created_metering_point_id || storedResult.created_contract_id) &&
+          storedResult.created_grid_owner_id === null),
         createdGridOwnerId: canRequestData && typeof storedResult.created_grid_owner_id === "string"
           ? storedResult.created_grid_owner_id : null,
         createdPowerOfAttorneyId: canRequestData && typeof storedResult.created_power_of_attorney_id === "string"
@@ -260,6 +261,8 @@ export async function createCustomerAction(
       throw graphError;
     }
 
+    const gridOwnerMissing = Boolean(customer.__createdSiteId || customer.__createdMeteringPointId || customer.__createdContractId) &&
+      !customer.__createdGridOwnerId;
     if (intake) {
       await completeCustomerApplicationIntake({
         intakeId: intake.id,
@@ -270,6 +273,7 @@ export async function createCustomerAction(
           customer_number: customer.customer_number ?? null,
           created_site_id: customer.__createdSiteId ?? null,
           created_metering_point_id: customer.__createdMeteringPointId ?? null,
+          grid_owner_missing: gridOwnerMissing,
           created_grid_owner_id: customer.__createdGridOwnerId ?? null,
           created_power_of_attorney_id: customer.__createdPowerOfAttorneyId ?? null,
           created_current_supplier_name: customer.__createdCurrentSupplierName ?? null,
@@ -285,8 +289,6 @@ export async function createCustomerAction(
     const duplicateWarnings = Array.isArray(customer.__duplicateWarnings)
       ? (customer.__duplicateWarnings as string[])
       : [];
-    const gridOwnerMissing = Boolean(customer.__createdSiteId || customer.__createdMeteringPointId || customer.__createdContractId) &&
-      !customer.__createdGridOwnerId;
     const masterdataWarnings = [
       ...(gridOwnerMissing ? [] : gridOwnerResolution.warnings),
       ...supplierResolution.warnings,

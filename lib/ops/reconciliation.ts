@@ -220,8 +220,8 @@ async function checkInvoiceRunTotals(context: CheckContext): Promise<Reconciliat
     if (!runs) throw new Error('invoice_export_run_scope_unavailable')
 
     const state: { failure?: { cause: unknown }; incomplete?: boolean } = {}
-    // Four runs with two counts each keep the read bounded at eight requests in flight.
-    const byRun = await mapWithConcurrency(runs, 4, async (run) => {
+    // Three runs with two counts each keep the read bounded at six requests in flight.
+    const byRun = await mapWithConcurrency(runs, 3, async (run) => {
       if (state.failure) return null
       try {
         const runId = stringValue(run.id)

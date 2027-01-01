@@ -74,7 +74,7 @@ async function readCopies(id: string, environment: 'test' | 'production', checkT
   // Ett original visar att mejlet är behandlat också när körningen avbröts innan mejlets utfall sparades.
   const companies = [...new Set(copies.flatMap(row => row.company_id ?? []))]
   const originals = new Map<string, { id: string }[]>()
-  await mapWithConcurrency([unattributedDb(), ...companies.map(company => tenantDb(company))], 6, async scoped => {
+  await mapWithConcurrency([unattributedDb(), ...companies.map(company => tenantDb(company))], 3, async scoped => {
     const db = scoped as unknown as Pick<typeof supabaseService, 'from'>
     // Även listan i frågans URL ska rymmas när många UID hör till samma mejl.
     for (let i = 0; i < copies.length; i += 100) {

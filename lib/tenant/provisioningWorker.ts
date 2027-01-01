@@ -201,7 +201,7 @@ export async function processCompanyProvisioningJobs(input: {
   if (error) throw error
 
   const jobs = (data ?? []) as unknown as ClaimedProvisioningJob[]
-  const outcomes = await mapWithConcurrency(jobs, 2, (job) =>
+  const outcomes = await mapWithConcurrency(jobs, 1, (job) =>
     job.job_key === 'ediel_readiness_revalidate'
       ? processEdielReadinessRevalidation(job, input.evaluateReadiness)
       : processInvitationJob(job))

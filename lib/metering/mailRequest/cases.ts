@@ -59,7 +59,7 @@ async function companyNames(companyId: string, rows: CaseRow[]) {
 }
 
 async function share(rows: CaseRow[]): Promise<SharedCase[]> {
-  const names = new Map(await mapWithConcurrency([...new Set(rows.map(row => row.company_id))], 6, async id => [id, await companyNames(id, rows.filter(row => row.company_id === id))] as const))
+  const names = new Map(await mapWithConcurrency([...new Set(rows.map(row => row.company_id))], 1, async id => [id, await companyNames(id, rows.filter(row => row.company_id === id))] as const))
   return rows.map(row => {
     const { customers, sites, companies, owners, hidden } = names.get(row.company_id)!
     const customer = customers.get(row.customer_id)

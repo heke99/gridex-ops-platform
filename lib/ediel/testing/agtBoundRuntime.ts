@@ -7,10 +7,10 @@ import { getEdielAgtSupplierRuntime, type EdielAgtSupplierRuntime } from '@/lib/
  * If the two differ, the check has looked at the wrong route and must not say that everything is ready.
  */
 export async function getBoundEdielAgtSupplierRuntime(companyId?: string | null): Promise<EdielAgtSupplierRuntime> {
-  const [runtime, utiltsSettings] = await Promise.all([
-    getEdielAgtSupplierRuntime(companyId),
-    mapWithConcurrency(SUPPLIER_AGT_UTILTS_PACKAGES, 5, (setupPackage) => supplierAgtSettingsFor(companyId, 'UTILTS', setupPackage)),
-  ])
+  const runtime = await getEdielAgtSupplierRuntime(companyId)
+  // Each set of settings can read two counterparties at once.
+  const utiltsSettings = await mapWithConcurrency(SUPPLIER_AGT_UTILTS_PACKAGES, 3,
+    setupPackage => supplierAgtSettingsFor(companyId, 'UTILTS', setupPackage))
   const issues = [...runtime.issues]
   const differs = (chosen: string | null | undefined, checked: string | null | undefined) => !!chosen && chosen !== checked
   const mismatch = (code: string, label: string) => issues.push({

@@ -438,7 +438,8 @@ export async function listPortalMeteringValues(
   const columns = 'id,company_id,customer_id,site_id,metering_point_id,source_request_id,grid_owner_id,reading_type,value_kwh,quality_code,read_at,period_start,period_end,source_system,created_at'
   // Values are stored under the point's owner; each customer sees only its own deliveries.
   // The windows bound the query first, so the row limit is spent on the customers' own candidates.
-  const supplyWindows = await mapWithConcurrency(context.customerIds, 6, async (customerId) =>
+  // Each customer already reads up to six site batches at once.
+  const supplyWindows = await mapWithConcurrency(context.customerIds, 1, async (customerId) =>
     [customerId, await readCustomerSupplyWindows({ companyId, customerId })] as const)
   const bounds = supplyWindowBounds(supplyWindows.flatMap(([, windows]) => windows))
   if (!bounds) return []

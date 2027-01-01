@@ -1088,7 +1088,8 @@ async function prepareLockedMonth(input: PreparationInput, automated: boolean) {
     for (const job of jobs) await job()
   } else {
     for (let offset = 0; offset < jobs.length; offset += 10) {
-      await mapWithConcurrency(jobs.slice(offset, offset + 10), 6, (run) => run())
+      // Each draft can read the site and meter in parallel.
+      await mapWithConcurrency(jobs.slice(offset, offset + 10), 3, (run) => run())
     }
   }
   const blocked = underlays.filter(row => row.status !== 'validated' || row.readiness_status !== 'ready' ||

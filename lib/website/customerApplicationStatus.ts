@@ -380,7 +380,7 @@ export async function loadWebsiteCustomerApplicationStatus(input: {
   const workflow: WorkflowRow | null = tenantWorkflows[0] ?? null
 
   const jobFields = 'id,status,attempts,max_attempts,run_after,completed_at,last_error_code,last_error_message,last_error,updated_at,first_blocker_code:result->blockers->0->>code'
-  const [switchRow, supplyRow, contractResult, jobResult, communicationResult, webhook] = await Promise.all([
+  const [switchRow, supplyRow, contractResult, jobResult, communicationResult] = await Promise.all([
     loadLinkedWebsiteSwitch(application).catch(error => assertQuery({ data: null, error }, 'leverantörsbyte')),
     loadCorrelatedSupply(application),
     application.contract_id
@@ -393,8 +393,8 @@ export async function loadWebsiteCustomerApplicationStatus(input: {
     // API-140: the expression equality matches communication_logs_application_metadata_idx.
     // API-144: read the newest window so the latest outcome is never cut off.
     supabaseService.from('communication_logs').select('id,event_key,status,error_message,sent_at,delivered_at,bounced_at,failed_at,created_at').eq('company_id', input.companyId).eq('metadata->>application_id', application.id).contains('metadata', { application_id: application.id }).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(50),
-    input.includeWebhookDiagnostics === false ? null : loadWebhookSummary(input.companyId, application.id),
   ])
+  const webhook = input.includeWebhookDiagnostics === false ? null : await loadWebhookSummary(input.companyId, application.id)
 
   const contract = assertQuery(contractResult as QueryResult<JsonRecord>, 'kundavtal') ?? {}
   const job = assertQuery(jobResult as QueryResult<JobRow>, 'fortsättningsjobb')

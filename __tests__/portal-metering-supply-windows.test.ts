@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 type Row = Record<string, unknown>
 const io = vi.hoisted(() => ({
   rpc: [] as Array<{ name: string; body: Row }>, valueQueries: [] as URL[],
+  largePortfolio: false, active: 0, peak: 0,
   authority: 'ok' as 'ok' | 'error' | 'foreign_point', foreignRow: false,
 }))
 
@@ -100,6 +101,15 @@ vi.mock('@/lib/supabase/service', () => ({
           const body = JSON.parse(String(init?.body ?? '{}')) as Row
           io.rpc.push({ name, body })
           if (name !== 'gridex_portal_consumption_authority_v1') throw new Error(`Unsupported synthetic RPC ${name}`)
+          if (io.largePortfolio) {
+            expect(body.p_company_id).toBe(companyId)
+            expect([customerId, otherCustomerId]).toContain(body.p_customer_id)
+            expect((body.p_site_ids as string[]).length).toBeLessThanOrEqual(100)
+            io.peak = Math.max(io.peak, ++io.active)
+            await new Promise(resolve => setTimeout(resolve, 5))
+            io.active--
+            return Response.json({ points: [], point_count: 0, periods: [], period_count: 0 })
+          }
           expect(body).toEqual({ p_company_id: companyId, p_customer_id: customerId, p_site_ids: [siteId] })
           if (io.authority === 'error') return Response.json({ code: '57014', message: 'Synthetic authority timeout' }, { status: 500 })
           const points = io.authority === 'foreign_point' ? [{ ...point, company_id: otherCompanyId }] : [point]
@@ -114,6 +124,11 @@ vi.mock('@/lib/supabase/service', () => ({
           return Response.json(rows)
         }
         if (name === 'metering_values') return Response.json(project(legacyValues, url))
+        if (name === 'customer_sites' && io.largePortfolio) {
+          const sites = [customerId, otherCustomerId].flatMap((customer_id, c) =>
+            Array.from({ length: 701 }, (_, i) => ({ ...site, customer_id, id: String(c * 1000 + i) })))
+          return Response.json(project(sites, url))
+        }
         if (name === 'customer_sites') return Response.json(project([site], url))
         if (['customer_contracts', 'metering_points', 'customer_legal_acceptances', 'powers_of_attorney', 'website_customer_applications'].includes(name)) {
           return Response.json([])
@@ -134,10 +149,20 @@ beforeEach(() => {
   io.valueQueries = []
   io.authority = 'ok'
   io.foreignRow = false
+  io.largePortfolio = false
+  io.active = io.peak = 0
 })
 afterEach(() => vi.restoreAllMocks())
 
 describe('Portal Bundle metering values and supply windows', () => {
+  it('keeps at most six site reads active across multiple customers', async () => {
+    io.largePortfolio = true
+    expect(await listPortalDetailValues({ companyId, customerIds: [customerId, otherCustomerId] } as never)).toEqual([])
+    expect(io.rpc).toHaveLength(16)
+    expect(io.peak).toBe(6)
+    expect(io.active).toBe(0)
+  })
+
   it('shows a customer with two deliveries only the values inside those deliveries', async () => {
     const response = await getPortalBundle(new NextRequest('https://ops.example.test/api/v1/customer/portal-bundle?include=metering_values'))
     expect(response.status).toBe(200)

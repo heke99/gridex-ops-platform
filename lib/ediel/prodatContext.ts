@@ -239,7 +239,7 @@ export async function listEdielProdatProductionCandidates(
     environments.set(key, resolved)
     return resolved
   }
-  return mapWithConcurrency(switchRows, 6, async(switchRow) => {
+  return mapWithConcurrency(switchRows, 1, async (switchRow) => {
     const customerId = asString(switchRow.customer_id)
     const siteId = asString(switchRow.site_id)
     const meteringPointDbId = asString(switchRow.metering_point_id)

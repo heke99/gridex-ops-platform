@@ -232,16 +232,16 @@ export async function loadTenantWebsiteFlowReadiness(input: {
   const missingPortalScopes = missingIntegrationApiScopes(scopes, CUSTOMER_PORTAL_REQUIRED_SCOPES)
   const missingRecommendedScopes = missingIntegrationApiScopes(scopes, TENANT_WEBSITE_RECOMMENDED_SCOPES)
 
-  const [company, readinessView, automation, webhookCount, operations] = await Promise.all([
+  const [company, readinessView, webhookCount] = await Promise.all([
     loadCompany(input.companyId),
     loadReadinessView(input.companyId),
-    evaluateCustomerApplicationAutomationReadiness(input.companyId).catch((error) => {
-      if (schemaMissing(error)) return null
-      throw error
-    }),
     activeWebhookCount(input.companyId, input.client.id),
-    loadOperationDecisions(input.companyId),
   ])
+  const automation = await evaluateCustomerApplicationAutomationReadiness(input.companyId).catch((error) => {
+    if (schemaMissing(error)) return null
+    throw error
+  })
+  const operations = await loadOperationDecisions(input.companyId)
 
   const blockers: TenantWebsiteReadinessBlocker[] = []
   const warnings: TenantWebsiteReadinessBlocker[] = []

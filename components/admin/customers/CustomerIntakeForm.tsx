@@ -325,7 +325,7 @@ function CreatedContractStatus({ state, access }: { state: IntakeActionState; ac
   return (
     <div className={`mt-4 rounded-2xl border p-4 ${status?.className ?? "border-slate-200 bg-slate-50 text-slate-900"}`} data-created-contract>
       <p className="font-semibold">{status?.label ?? "Avtal skapat"}</p>
-      {state.signingLinkMessage ? <p className="mt-1">{state.signingLinkMessage}</p> : null}
+      {state.signingLinkMessage && (!state.gridOwnerMissing || linkActive) ? <p className="mt-1">{state.signingLinkMessage}</p> : null}
       {access.canReadContracts && !state.gridOwnerMissing ? (
         <Link href={contractHref} className="mt-2 inline-flex font-semibold underline">
           {linkLabel}
@@ -603,13 +603,13 @@ export default function CustomerIntakeForm({
           <p className="font-semibold">{missingOwner ? "Kunden är sparad. En verifierad nätägare saknas." : "Klart."}</p>
           {missingOwner ? (
             <div className="mt-2 space-y-1">
-              <p>Leverantörsbytet kan inte starta. Skapa inte kunden igen.</p>
+              <p>Anmälan till nätägaren får vänta. Skapa inte kunden igen.</p>
               <p>Be Gridex kontrollera nätägarens sändväg så att bolaget kan skicka anmälan.</p>
               <p>{nextStepAccess.canReadCustomer
                 ? "Öppna sedan kundkortet och kontrollera nätägaren på rätt anläggning och mätpunkt."
                 : "Be en kollega med åtkomst till kundkortet kontrollera nätägaren på rätt anläggning och mätpunkt."}</p>
               {state.createdContractSigningMethod === "draft" ? (
-                <p>Bolagets ägare behöver godkänna den första anmälan under Byten och flyttar innan du skickar avtalet för signering.</p>
+                <p>Om det här är bolagets första leverantörsbyte behöver ägaren godkänna anmälan under Byten och flyttar innan du skickar avtalet för signering.</p>
               ) : null}
             </div>
           ) : null}

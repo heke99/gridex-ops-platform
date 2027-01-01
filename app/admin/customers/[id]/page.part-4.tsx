@@ -345,7 +345,6 @@ export async function CustomerAdminDetailPage({
   const [
     meteringPoints,
     switchEvents,
-    edielData,
     portalAccounts,
     portalClaims,
   ] = await Promise.all([
@@ -361,14 +360,6 @@ export async function CustomerAdminDetailPage({
           { companyId: customerCompanyId, limit: 100 },
         )
       : Promise.resolve([]),
-    needsEdielData
-      ? getCustomerEdielDataBundle({
-          supabase,
-          customerId: id,
-          companyId: customerCompanyId,
-          gridOwners,
-        })
-      : Promise.resolve(emptyEdielData),
     needsPortalAccessData
       ? listCustomerPortalAccountsByCustomerId(id, {
           companyId: customerCompanyId,
@@ -382,6 +373,10 @@ export async function CustomerAdminDetailPage({
         })
       : Promise.resolve([]),
   ]);
+
+  const edielData = needsEdielData
+    ? await getCustomerEdielDataBundle({ supabase, customerId: id, companyId: customerCompanyId, gridOwners })
+    : emptyEdielData;
 
   const selectedSite = editSiteId
     ? await getCustomerSiteById(supabase, editSiteId, {
