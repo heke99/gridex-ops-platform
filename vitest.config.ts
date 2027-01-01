@@ -27,6 +27,9 @@ export default defineConfig({
       reporters: ['default', new VitestFileReceiptReporter()],
     }),
     include: ['__tests__/**/*.test.ts'],
+    ...(process.env.GITHUB_ACTIONS === 'true' && ['ordinary-unit-part', 'coverage-part'].includes(process.env.GITHUB_JOB ?? '') && {
+      globalSetup: ['./scripts/ci-canonical-snapshot.ts'],
+    }),
     setupFiles: ['__tests__/setup.ts'],
     coverage: {
       provider: 'v8',

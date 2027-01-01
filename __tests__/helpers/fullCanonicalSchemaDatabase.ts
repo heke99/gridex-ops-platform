@@ -2,6 +2,7 @@
 // constraint, foreign key, trigger and function. Only platform objects that
 // PGlite does not ship (Supabase auth/storage/vault, PostGIS geometry) are
 // replaced by minimal stubs, and dump-client meta commands are dropped.
+import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
@@ -104,6 +105,19 @@ export function canonicalSchemaForPglite(captureRef?: string) {
 }
 
 export async function createFullCanonicalDatabase(captureRef?: string): Promise<PGlite> {
+  const image = process.env.GRIDEX_VITEST_BASE_IMAGE
+  if (!captureRef && image) {
+    const [file, digest] = JSON.parse(image) as [string, string]
+    const bytes = readFileSync(file)
+    if (createHash('sha256').update(bytes).digest('hex') !== digest) throw Error('canonical_image_changed')
+    const db = new PGlite({ extensions: { btree_gist }, loadDataDir: new Blob([new Uint8Array(bytes)]) })
+    // Restore session-local settings from the export, including the final search path.
+    await db.exec(`SET statement_timeout = 0; SET lock_timeout = 0; SET idle_in_transaction_session_timeout = 0;
+      SET client_encoding = 'UTF8'; SET standard_conforming_strings = on; SET check_function_bodies = false;
+      SET xmloption = content; SET client_min_messages = warning; SET row_security = off;
+      SET default_table_access_method = heap; SET search_path = public, extensions;`)
+    return db
+  }
   const db = new PGlite({ extensions: { btree_gist } })
   await loadFullCanonicalSchema(db, captureRef)
   return db

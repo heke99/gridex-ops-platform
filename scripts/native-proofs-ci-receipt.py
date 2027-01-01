@@ -54,15 +54,52 @@ def job(outdir, sha, label):
     return 1 if bad else 0
 
 
+def combine(parts, count):
+    if set(parts) != {f'shard-{i + 1}' for i in range(count)}:
+        raise ValueError('missing_split_part')
+    names = None
+    results = {}
+    for part in parts.values():
+        tests = part['tests']
+        current = {t['name'] for t in tests}
+        if (part['status'] != 'passed' or len(current) != len(tests) or not current
+                or (names is not None and current != names)):
+            raise ValueError('invalid_split_catalog')
+        names = current
+        for test in tests:
+            if test['status'] == 'passed':
+                if test['name'] in results:
+                    raise ValueError('duplicate_split_case')
+                results[test['name']] = test
+            elif test['status'] not in ('skipped', 'pending'):
+                raise ValueError('failed_split_case')
+    if set(results) != names:
+        raise ValueError('unproven_split_case')
+    return {'file': parts['shard-1']['file'], 'job': ','.join(sorted(parts)), 'status': 'passed',
+            'passed': len(results), 'failed': 0, 'skipped': 0, 'tests': list(results.values())}
+
+
 def merge(artifacts, sha, out):
     cls = json.load(open(CLASSIFICATION))
     expected = sorted(glob.glob('scripts/**/*native*.test.ts', recursive=True))
+    timing = json.load(open('scripts/native-proofs-ci-times.json'))
+    parts = {}
     suites, jobs = {}, []
     for path in sorted(glob.glob(os.path.join(artifacts, '*', 'receipt.json'))):
         r = json.load(open(path))
+        if r['sha'] != sha or any(j['job'] == r['job'] for j in jobs):
+            raise ValueError('foreign_or_duplicate_job')
         jobs.append({k: r.get(k) for k in ('job', 'started_at', 'finished_at', 'vitest_exit', 'error')})
         for s in r['suites']:
-            suites[s['file']] = {**s, 'job': r['job']}
+            if s['file'] == timing['split']:
+                if r['job'] in parts:
+                    raise ValueError('duplicate_split_part')
+                parts[r['job']] = s
+            elif s['file'] in suites:
+                raise ValueError('duplicate_suite')
+            else:
+                suites[s['file']] = {**s, 'job': r['job']}
+    suites[timing['split']] = combine(parts, timing['parts'])
     for file, reason in cls['not_applicable'].items():
         if file in suites:
             raise SystemExit(f'not_applicable suite was executed: {file}')
