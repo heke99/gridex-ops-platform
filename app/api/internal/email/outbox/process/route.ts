@@ -86,7 +86,7 @@ async function drainOutbox(companyId: string | null, limit: number, drain: boole
   return total
 }
 
-async function run(request: NextRequest, body: Record<string, unknown> = {}) {
+async function run(request: NextRequest, body: Record<string, unknown> = {}, markPartial?: () => void) {
   if (expectedSecrets().length === 0) {
     await logRun({ status: 'blocked', error_message: 'Email outbox cron secret is not configured.', metadata: { reason: 'missing_secret' } })
     return NextResponse.json({ ok: false, error: 'E-postkön är inte konfigurerad.' }, { status: 503 })
@@ -121,9 +121,11 @@ async function run(request: NextRequest, body: Record<string, unknown> = {}) {
       })
     }
     const result = await drainOutbox(companyId, limit, requestedLimit === null || requestedLimit === undefined)
+    const partial = result.errors.length > 0 || !withdrawalConfirmations || withdrawalConfirmations.deferred > 0
+    if (partial) markPartial?.()
     await logRun({
       company_id: companyId ?? null,
-      status: result.errors.length > 0 || !withdrawalConfirmations || withdrawalConfirmations.deferred > 0 ? 'completed_with_errors' : 'completed',
+      status: partial ? 'completed_with_errors' : 'completed',
       scanned: result.scanned,
       claimed: result.claimed,
       sent: result.sent,
@@ -145,7 +147,7 @@ async function run(request: NextRequest, body: Record<string, unknown> = {}) {
 }
 
 export async function GET(request: NextRequest) {
-  return observeScheduledJob(request, () => run(request))
+  return observeScheduledJob(request, (markPartial) => run(request, {}, markPartial))
 }
 
 export async function POST(request: NextRequest) {

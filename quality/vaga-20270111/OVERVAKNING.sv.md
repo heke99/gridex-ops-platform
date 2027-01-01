@@ -20,3 +20,9 @@ När ett jobb läggs till behöver det en svensk rubrik och åtgärd i `lib/ops/
 ## Lokalt resultat
 
 Med en arbetare och blockerade externa nätanrop gick 303 av 303 prov i nio filer igenom, däribland de 53 nya övervakningsproven. Övriga prov omfattar schemats vägar, behörighet för Ediel, fakturakörningar, bolagsisolering, månadsval och prognoser utan underlag. Typkontrollen för de fyra nya TypeScript-filerna var grön. Kontrollen av alla 2 505 migreringsfiler verifierade summorna. Ingen tidsmätning av hela schemat har gjorts om efter tillägget av ett skrivande databasanrop per jobb.
+
+## Tillägg efter granskning
+
+Ett lyckat HTTP-svar kan innehålla delfel. Granskningen av de 35 vägarna omfattade även sådana svar. Övervakningen läser sammanfattningarna för leveranser till anslutna system, driftlarm, mottagarkontroller och inkommande nätägarsvar. I e-postköerna registreras delfel direkt i körningen när de saknas i det publika svaret. Ett misslyckat eller uppskjutet förberedelsesteg hindrar därför inte att resten av kön behandlas, men avbrottet visas ändå.
+
+I omprovet gick 149 av 149 prov i fem filer igenom, däribland 69 övervakningsprov. De två verkliga kövägarna kördes med simulerad förberedelse och leverans. Delfelen i de övriga vägarna provades med syntetiska sammanfattningar. Ingen förfrågan eller svarstext sparas i övervakningen. Även de fyra ändrade TypeScript-filerna klarade typkontrollen.

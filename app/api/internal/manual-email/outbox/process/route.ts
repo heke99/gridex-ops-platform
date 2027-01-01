@@ -45,7 +45,7 @@ async function readJson(request: NextRequest): Promise<Record<string, unknown>> 
   return request.json().catch(() => ({}))
 }
 
-async function run(request: NextRequest, body: Record<string, unknown> = {}) {
+async function run(request: NextRequest, body: Record<string, unknown> = {}, markPartial?: () => void) {
   if (expectedSecrets().length === 0) {
     return NextResponse.json({ ok: false, error: 'Manuell e-postkö är inte konfigurerad.' }, { status: 503 })
   }
@@ -68,6 +68,7 @@ async function run(request: NextRequest, body: Record<string, unknown> = {}) {
       failed: result.failed,
       skipped: result.skipped,
     }
+    if (result.errors.length > 0) markPartial?.()
     if (result.errors.length > 0) {
       console.error('[manual-email-outbox-cron] Provider errors', { count: result.errors.length, errors: result.errors })
     }
@@ -80,7 +81,7 @@ async function run(request: NextRequest, body: Record<string, unknown> = {}) {
 }
 
 export async function GET(request: NextRequest) {
-  return observeScheduledJob(request, () => run(request))
+  return observeScheduledJob(request, (markPartial) => run(request, {}, markPartial))
 }
 
 export async function POST(request: NextRequest) {

@@ -1,5 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { scheduledJobPanel } from '@/app/admin/system-health/scheduledJobPanel'
+import { GET as tenantEmail } from '@/app/api/internal/email/outbox/process/route'
+import { GET as manualEmail } from '@/app/api/internal/manual-email/outbox/process/route'
 import { GET as health } from '@/app/api/internal/system/health/route'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -20,7 +22,13 @@ vi.mock('@/lib/ops/health', () => ({
   }),
 }))
 
-const io = vi.hoisted(() => ({ rpc: vi.fn() }))
+const io = vi.hoisted(() => {
+  const insert = vi.fn().mockResolvedValue({ error: null })
+  return { rpc: vi.fn(), prepare: vi.fn(), drain: vi.fn(), manual: vi.fn(), insert, from: () => ({ insert }) }
+})
+vi.mock('@/lib/email/withdrawalConfirmation', () => ({ preparePendingWithdrawalConfirmations: io.prepare }))
+vi.mock('@/lib/email/emailOutbox', () => ({ processTenantEmailOutbox: io.drain }))
+vi.mock('@/lib/email/manualEmailOutbox', () => ({ processManualEmailOutbox: io.manual }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: io }))
 const db = new PGlite()
 const admin = randomUUID()
@@ -208,4 +216,65 @@ it('renders a single item and next step for two consecutive failed health calls,
   expect(await scheduledJobPanel(ordinary)).toBeNull()
   io.rpc.mockRejectedValueOnce(Error('unavailable'))
   expect(renderToStaticMarkup(await scheduledJobPanel(admin))).toContain('Kontrollera databasanslutningen')
+})
+
+it.each([
+  ['/api/internal/webhooks/dispatch', { data: { fanout: { failed: 1 } } }],
+  ['/api/internal/webhooks/dispatch', { data: { deliveries: { failed: 1 } } }],
+  ['/api/internal/webhooks/dispatch', { data: { deliveries: { deliveryUncertain: 1 } } }],
+  ['/api/cron/ediel/drift-alarms?environment=production', { sModeEndWatch: { error: 'failed' } }],
+  ['/api/cron/ediel/drift-alarms?environment=production', { energySharingStartDay: { error: 'failed' } }],
+  ['/api/cron/ediel/drift-alarms?environment=production', { sModeEndWatch: { tasks: [{ ok: false }] } }],
+  ['/api/cron/ediel/drift-alarms?environment=production', { energySharingStartDay: { runs: [{ status: 'failed' }] } }],
+  ['/api/cron/ediel/drift-alarms?environment=production', { internalJobs: { failed: 1 } }],
+  ['/api/cron/ediel/drift-alarms?environment=production', { heldDgiE66: [{ energySharing: { failed: 1 } }] }],
+  ['/api/cron/ediel/drift-alarms?environment=production', { releasedE66: [{ error: 'failed' }] }],
+  ['/api/internal/inbound-mail/cron?environment=test', { result: { results: [{ outcome: 'partial' }] } }],
+  ['/api/internal/inbound-mail/cron?environment=test', { result: { failedJobs: 1 } }],
+  ['/api/internal/inbound-mail/cron?environment=test', { result: { debug: { configurationError: 'missing' } } }],
+  ['/api/cron/ediel/recipient-checks', { result: { stopped: 'lost' } }],
+] as const)('counts partial HTTP 200 on %s and accepts healthy recovery', async (path, detail) => {
+  for (const [summary, expected] of [
+    [{ ok: true, ...detail }, false],
+    [
+      {
+        ok: true,
+        data: { deliveries: { failed: 0 } },
+        result: { failedJobs: 0, results: [{ outcome: 'skipped_locked' }] },
+        sModeEndWatch: { skipped: 'before_effective_date' },
+      },
+      true,
+    ],
+  ] as const) {
+    const response = await observeScheduledJob(request(path), async () => Response.json(summary))
+    expect(await response.json()).toEqual(summary)
+    expect(io.rpc.mock.lastCall?.[1]).toEqual({ p_job: path, p_started_at: expect.any(String), p_ok: expected })
+  }
+})
+
+it('counts withdrawal preparation failure and deferral while still draining and preserving the public result', async () => {
+  const path = '/api/internal/email/outbox/process'
+  const result = { sent: 0, failed: 0, errors: [] }
+  io.drain.mockResolvedValue(result)
+  io.prepare
+    .mockRejectedValueOnce(Error('simulation'))
+    .mockResolvedValueOnce({ deferred: 1 })
+    .mockResolvedValueOnce({ deferred: 0 })
+  for (const ok of [false, false, true]) {
+    const response = await tenantEmail(request(path))
+    expect(response.status).toBe(200)
+    expect((await response.json()).ok).toBe(true)
+    expect(io.insert.mock.lastCall?.[0].status).toBe(ok ? 'completed' : 'completed_with_errors')
+    expect(io.rpc.mock.lastCall?.[1]).toEqual({ p_job: path, p_started_at: expect.any(String), p_ok: ok })
+  }
+  expect(io.drain).toHaveBeenCalledTimes(3)
+})
+
+it('counts provider errors omitted from the public summary of a manual outbox run', async () => {
+  const path = '/api/internal/manual-email/outbox/process'
+  io.manual.mockResolvedValueOnce({ sent: 0, failed: 0, errors: ['simulation'] })
+  const response = await manualEmail(request(path))
+  expect(response.status).toBe(200)
+  expect(JSON.stringify(await response.json())).not.toContain('simulation')
+  expect(io.rpc.mock.lastCall?.[1]).toEqual({ p_job: path, p_started_at: expect.any(String), p_ok: false })
 })
