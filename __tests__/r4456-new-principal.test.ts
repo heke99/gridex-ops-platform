@@ -127,9 +127,12 @@ async function reviewAreas(company_id: string) {
   expect(await areasReady(company_id, environment)).toBe(false)
   const review = ({ registrationId, sourceSha256 }: typeof rows[number]) =>
     submit(reviewCompanyBrpAction, { registrationId, sourceSha256, decision: 'approve', reason: 'Underlag kontrollerat' })
-  expect((await review(rows[0])).get('error')).toBe('company_brp_separate_reviewer_required')
-  io.user = A.reviewer
+  // 680636 allows one authorised person. A mismatched registration still cannot be approved.
+  expect((await review({ ...rows[0], sourceSha256: '0'.repeat(64) })).get('error')).toBe('company_brp_review_invalid')
+  expect(await areasReady(company_id, environment)).toBe(false)
   expect((await review(rows[0])).get('ok')).toBe('approved')
+  io.user = A.reviewer
+  expect((await review(rows[0])).get('error')).toBe('company_brp_already_reviewed')
   expect(await areasReady(company_id, environment)).toBe(false)
   expect((await review(rows[1])).get('ok')).toBe('approved')
   expect(await areasReady(company_id, environment)).toBe(true)
