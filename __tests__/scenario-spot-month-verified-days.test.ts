@@ -7,7 +7,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 type Call = { table: string; op: string; filters: Record<string, unknown> }
 type Receipt = { event_type: string; correlation_id: string; payload: Record<string, unknown> }
 const io = vi.hoisted(() => ({
-  receipts: [] as Receipt[][], claim: false,
+  receipts: [] as Receipt[][], claim: false, auditFailed: false,
   calls: [] as Call[], status: new Map<string, string>(), dayImports: [] as string[],
 }))
 vi.mock('@/lib/pricing/spot/marketPreviewBuilder', () => ({ rebuildMarketPreviews: async () => [] }))
@@ -42,7 +42,7 @@ vi.mock('@/lib/supabase/service', () => {
     if (table === 'canonical_energy_flow_events') {
       chain.insert = async (rows: Receipt | Receipt[]) => {
         io.receipts.push(Array.isArray(rows) ? rows : [rows])
-        return { error: null }
+        return { error: io.auditFailed ? { code: '23514', message: 'provtext', details: 'provinnehåll' } : null }
       }
     }
     chain.single = async () => result()
@@ -121,4 +121,20 @@ it.each(['manual', 'cron'] as const)('preserves the job receipts for %s and batc
   expect(events[1].payload).toMatchObject({ interval_count: 24, source_checksum: expect.any(String), provider_latency_ms: expect.any(Number) })
   expect(events[2].payload.source_checksum).toBe(events[1].payload.source_checksum)
   expect(events[3].payload.verified_at).toEqual(expect.any(String))
+})
+
+it('begränsar fel vid lagring av prislogg till händelsetyp och teknisk kod', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  try {
+    io.claim = io.auditFailed = true
+    for (const day of days.slice(1)) io.status.set(`SE3:${day}`, 'verified')
+    await importSpotPricesForMonth({ billingMonth: '2026-11', priceAreas: ['SE3'], triggerSource: 'cron',
+      fetchImpl: async () => new Response(null, { status: 503 }) })
+    const audits = log.mock.calls.filter(([tag]) => tag === '[spot-price-import] audit_event_failed')
+    expect(audits.length).toBeGreaterThan(0)
+    for (const [, fields] of audits) expect(fields).toEqual({ eventType: expect.any(String), code: '23514' })
+  } finally {
+    io.auditFailed = false
+    log.mockRestore()
+  }
 })

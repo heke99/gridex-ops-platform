@@ -1,3 +1,4 @@
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 import { randomUUID } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
@@ -348,7 +349,7 @@ async function readCaseForOperation(companyId: string, operationKey: string) {
 
 /** Personalen ska se att stoppet inte blev klart och hur det görs klart. */
 async function reportInterruptedStop(row: CustomerCaseRow, error: unknown, actorUserId: string | null) {
-  console.error('[customer-cases] stoppet avbröts', { customerCaseId: row.id, error })
+  console.error('[customer-cases] stoppet avbröts', { customerCaseId: row.id, code: serverErrorCode(error) })
   await createCustomerCaseEvent({
     companyId: row.company_id, customerCaseId: row.id, customerId: row.customer_id, eventType: 'operational_stop_failed', eventStatus: 'error',
     message: INTERRUPTED_NEXT_ACTION, payload: {}, actorUserId,

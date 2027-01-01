@@ -100,6 +100,10 @@ describe('PROD-153: samma beslut en gång till', () => {
     io.db.hooks.push(({ table }) => broken && table === 'partner_exports' ? { code: '57014', message: 'avbrott' } : null)
     await expect(decide()).rejects.toThrow('customer_case_stop_failed:partner_exports')
     expect(events('operational_stop_failed')).toHaveLength(1)
+    const calls = vi.mocked(console.error).mock.calls.filter(([tag]) => tag === '[customer-cases] stoppet avbröts')
+    expect(calls).toHaveLength(1)
+    expect(Object.keys(calls[0][1]).sort()).toEqual(['code', 'customerCaseId'])
+    expect(calls[0][1].customerCaseId).toBe(io.db.tables.customer_cases[0].id)
     expect(io.db.tables.customer_cases[0].next_action).toContain('Beslutet avbröts innan allt hade stoppats')
     broken = false
     await decide()

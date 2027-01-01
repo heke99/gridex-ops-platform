@@ -1,3 +1,4 @@
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 import { randomUUID } from 'node:crypto'
 import { contractDatabaseErrorMessage } from '@/lib/contracts/lifecycleErrors'
 import { redactLogText, safeLogError, sanitizeLogMetadata } from '@/lib/logging/redaction'
@@ -51,18 +52,10 @@ function correlationReference(): string {
 }
 
 function logTechnicalError(error: unknown, context: ErrorContext, reference: string) {
-  const record = errorRecord(error)
-  const safeError = safeLogError(error)
   console.error('[safe-action-error]', {
     reference,
     action: context.action,
-    companyId: context.companyId ?? null,
-    userId: context.userId ?? null,
-    code: safeError.code,
-    message: safeError.message,
-    details: safeOptionalText(record.details),
-    hint: safeOptionalText(record.hint),
-    metadata: sanitizeLogMetadata(context.metadata ?? {}),
+    code: serverErrorCode(error),
   })
 }
 
@@ -181,19 +174,15 @@ export async function toSafeContractErrorPersisted(
         metadata,
       })
     if (persistError) {
-      const safePersistError = safeLogError(persistError)
       console.error('[safe-action-error-persistence-failed]', {
         reference,
-        code: safePersistError.code,
-        message: safePersistError.message,
+        code: serverErrorCode(persistError),
       })
     }
   } catch (persistError) {
-    const safePersistError = safeLogError(persistError)
     console.error('[safe-action-error-persistence-failed]', {
       reference,
-      code: safePersistError.code,
-      message: safePersistError.message,
+      code: serverErrorCode(persistError),
     })
   }
 
