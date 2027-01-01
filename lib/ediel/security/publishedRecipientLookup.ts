@@ -2,7 +2,7 @@ import 'server-only'
 import { createHash, X509Certificate } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
-import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
+import { requireRecipientReviewer } from './recipientReviewer'
 import { supabaseService } from '@/lib/supabase/service'
 
 const uuid=z.string().uuid()
@@ -44,7 +44,7 @@ export async function runPublishedRecipientLookup(selected:PublishedLookupInput,
   try {
     const {companyId,routeId,receiverEdielId}=input.parse(selected)
     const guard=async()=>{
-      const ctx=await requirePlatformAdminActionAccess()
+      const ctx=await requireRecipientReviewer()
       if(ctx.isAdmin!==true||ctx.isPlatformAdmin!==true||ctx.companyId!==companyId) throw Error()
       return uuid.parse(ctx.userId)
     }

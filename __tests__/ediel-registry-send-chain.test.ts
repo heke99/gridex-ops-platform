@@ -14,12 +14,12 @@ import { isCaptured, topLevelStatements } from './helpers/forwardMigration'
 import { applyPendingMigrations } from './helpers/pendingMigrations'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 
-const io = vi.hoisted(() => ({ db: null as unknown as PGlite, search: vi.fn(), company: '' }))
+const io = vi.hoisted(() => ({ db: null as unknown as PGlite, search: vi.fn(), company: '', noLogin: false }))
 const who = () => ({ userId: APPROVER, companyId: io.company, isAdmin: true, isPlatformAdmin: true, roles: ['super_admin'] })
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
 vi.mock('ldapts', () => ({ Client: class { search = io.search; async unbind() {} } }))
-vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => who(), requirePlatformAdminAccess: async () => who() }))
+vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => { if (io.noLogin) throw Error('login_required'); return who() }, requirePlatformAdminAccess: async () => who() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(() => io.db) }))
 vi.mock('@/lib/ediel/ruleEditionReadiness', async original => ({ ...await original<object>(), readEdielRuleEditionReadiness: async () => ({ status: 'match', message: 'ok' }) }))
 
@@ -122,11 +122,12 @@ beforeAll(async () => {
 }, 600_000)
 afterAll(async () => { vi.unstubAllEnvs(); await db?.close() })
 
+/** Schemalagd körning utan inloggning. Timgränsen mellan två försök hoppas över i provet. */
 const register = async () => {
-  const steps = await import('@/lib/ediel/security/publishedRecipientSteps')
-  const prepared = await steps.prepareRecipientSteps()
-  if (prepared.status !== 'prepared') throw Error(prepared.status)
-  return steps.runRecipientStep(prepared.items[0])
+  await db.exec(`update gridex_certificate_trust.recipient_checks set started_at=started_at-interval '2 hours',finished_at=finished_at-interval '2 hours'`)
+  const { runRecipientChecks } = await import('@/lib/ediel/security/publishedRecipientRun')
+  io.noLogin = true
+  try { return await runRecipientChecks() } finally { io.noLogin = false }
 }
 const states = (value: Awaited<ReturnType<typeof review>>) => value!.items.map(item => [item.family, item.reason ?? item.state])
 const approveList = async () => {
@@ -179,7 +180,7 @@ it('publicerar filen och lämnar alla nya vägar stängda', async () => {
 
 it('kräver registrerat certifikat och båda spärrlistorna innan något kan godkännas', async () => {
   expect(states(await review())).toEqual([['PRODAT', 'certificate_missing'], ['UTILTS', 'issuer_lists_missing']])
-  expect(await register()).toMatchObject({ status: 'checked', id: receiver })
+  expect(await register()).toEqual({ checked: 1, held: 0, unclear: 0, stopped: 'idle' })
   expect(states(await review())).toEqual([['PRODAT', 'crl_missing'], ['UTILTS', 'issuer_lists_missing']])
   expect((await fetchLists()).map(item => item.ok)).toEqual([true, true])
   expect(states(await review())).toEqual([['PRODAT', 'ready'], ['UTILTS', 'ready']])
@@ -197,6 +198,35 @@ it('öppnar inget åt ett godkänt bolag förrän superadmin har godkänt nätä
   expect(await night()).toMatchObject({ ok: true, approvals: { activated: 1, failed: 0 } })
   await expectOpen(address)
 }, 180_000)
+
+it('kontrollen körs av servern, loggas som systemets och gäller alla bolag, även ett som skapas senare', async () => {
+  expect(await rows(`select started_by,outcome,actor_user_id,checked_via_company_id is not null via from gridex_certificate_trust.recipient_checks`))
+    .toEqual([{ started_by: 'schedule', outcome: 'checked', actor_user_id: APPROVER, via: true }])
+  expect(await rows(`select actor_type,system_actor,actor_user_id,company_id,metadata->>'issuerApprovedBy' approver from audit_logs where action='registry_recipient_checked_automatically'`))
+    .toEqual([{ actor_type: 'system', system_actor: 'ediel_recipient_check', actor_user_id: null, company_id: null, approver: APPROVER }])
+  const later = uid(7901)
+  await seed(db, `insert into companies(id,name,status,is_active,lifecycle_status) values('${later}','Senare bolag','active',true,'active')`)
+  for (const id of [A.company, B.company, later]) {
+    const [{ v }] = await rows<{ v: { platformShared: boolean; recipientFingerprints: string[] } }>('select gridex_certificate_trust.registered_read_v1($1,$2) v', [id, receiver])
+    expect(v, id).toMatchObject({ platformShared: true }); expect([...v.recipientFingerprints].sort()).toEqual(leaves('leaf'))
+  }
+  await seed(db, `update companies set status='onboarding',is_active=false where id='${later}'`)
+}, 60_000)
+
+it('läsningen av en mottagare svarar som den tidigare funktionen', async () => {
+  const text = (name: string) => readFileSync('supabase/migrations/' + name, 'utf8')
+  const old = (source: string, name: string) => { const start = source.search(new RegExp(`CREATE (OR REPLACE )?FUNCTION public\\.${name}\\(`)); return source.slice(start, source.indexOf('END $$;', start) + 7) }
+  await db.exec(old(text('20270120680222_existing_recipient_receipts.sql'), 'ediel_registry_recipient_preview_v1').replace('recipient_preview_v1', 'recipient_preview_old'))
+  await db.exec(old(text('20270120679801_registry_recipient_row.sql'), 'ediel_registry_recipient_row_v1').replace('recipient_row_v1', 'recipient_row_old').replaceAll('recipient_preview_v1', 'recipient_preview_old'))
+  await db.exec('set role postgres')
+  const same = async (name: string, args: string) => {
+    const read = async (suffix: string) => { await db.exec(`begin; select set_config('role','service_role',true)`); try { return (await rows<{ v: unknown }>(`select public.${name}_${suffix}(${args})-'startedAtMs'-'finishedAtMs' v`))[0].v } finally { await db.exec('rollback') } }
+    await db.exec(`grant execute on all functions in schema public to service_role`)
+    const now = await read('v1'); expect(now).toBeTruthy(); expect(now).toEqual(await read('old'))
+  }
+  await same('ediel_registry_recipient_row', `'${APPROVER}','${A.company}','${receiver}'`)
+  await same('ediel_registry_recipient_preview', `'${APPROVER}','${A.company}',null,0`)
+}, 60_000)
 
 it('låter Z03 och E73 gå vidare till sändning, bara för det godkända bolaget', async () => {
   const [prodat, utilts] = await open()
@@ -258,7 +288,7 @@ it('öppnar avtalsvägen till den nya adressen först när certifikatet är bytt
   expect(states(await review())).toEqual([['PRODAT', 'registration_missing'], ['UTILTS', 'ready']])
   await night()
   expect((await open()).filter(route => route.family === 'PRODAT')).toEqual([])
-  expect(await register()).toMatchObject({ status: 'checked', id: receiver })
+  expect(await register()).toEqual({ checked: 1, held: 0, unclear: 0, stopped: 'idle' })
   expect(states(await review())).toEqual([['PRODAT', 'ready'], ['UTILTS', 'ready']])
   await night()
   expect((await open()).filter(route => route.family === 'PRODAT')).toEqual([])

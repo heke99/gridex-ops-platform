@@ -2,7 +2,7 @@ import 'server-only'
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
-import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
+import { requireRecipientReviewer } from './recipientReviewer'
 import { planPublishedLookups, reportPublishedLookups, type PublishedBatch, type Observation } from './publishedRecipientBatch'
 import type { reviewPublishedRecipientBatch } from './publishedRecipientBatchReview'
 import { comparePublishedRecipientRoute } from './publishedRecipientComparison'
@@ -43,7 +43,7 @@ function matchesRoots(scope:unknown,expected:string) {
 }
 
 async function reviewer(companyId:string) {
-  const ctx=await requirePlatformAdminActionAccess()
+  const ctx=await requireRecipientReviewer()
   if(ctx.isAdmin!==true||ctx.isPlatformAdmin!==true||ctx.companyId!==companyId) throw Error()
   return id.parse(ctx.userId)
 }

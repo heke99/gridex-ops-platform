@@ -55,6 +55,10 @@ const access = {
     'public.ediel_issuer_crl_status_v1',
     'public.ediel_recipient_address_change_v1',
     'public.ediel_recipient_address_changes_v1',
+    'public.ediel_recipient_check_finish_v1',
+    'public.ediel_recipient_check_next_v1',
+    'public.ediel_recipient_check_overview_v1',
+    'public.ediel_recipient_check_scope_v1',
     'public.gridex_answer_alarm_task_status_v1',
     'public.gridex_archive_draft_tenant_legal_override_v2',
     'public.gridex_commit_e66_readiness_batch_v1',
@@ -169,7 +173,7 @@ const access = {
 
 export async function checkCollectionFunctions(db: PGlite) {
   const names = Object.values(access).flat()
-  expect(new Set(names).size).toBe(126)
+  expect(new Set(names).size).toBe(130)
   const { rows } = await db.query<{ name: string; trigger: boolean; roles: string[] }>(`
     select n.nspname||'.'||p.proname as name, p.prorettype='trigger'::regtype as trigger,
       array(select r.rolname::text from pg_roles r
