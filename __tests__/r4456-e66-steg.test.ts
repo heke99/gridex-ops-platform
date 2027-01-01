@@ -126,6 +126,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120680262_ediel_e66_reply_between_turns')
   await applyForwardMigration(stack.db(), '20270120680263_e66_value_lookup_by_key')
   await applyForwardMigration(stack.db(), '20270120680623_e66_quality_reply_due')
+  await applyForwardMigration(stack.db(), '20270120680624_note_hourly_precision')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-01-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
@@ -2402,6 +2403,32 @@ it.each(ways)('E05: %s: svaret på vår begäran blir klart när leveransperiode
   } finally {
     await seed(`delete from metering_period_attribution_settings where company_id='${c.id}';${known}`)
   }
+}, 300000)
+
+it('SIM-31: enskilda timvärden behåller fyra decimaler och loggas en gång utan ärende', async () => {
+  // Eget dygn före dagarna 17 och framåt som delas ut av single().
+  const point = { external: extra.point, id: extra.pointId, day: 15 }
+  const payload = file(wire(point.external, 3, point.day).replace('354:1:805', '354:60:806')
+    .replace("QTY+136:3'", "QTY+136:1.2345'").replace("QTY+136:3'", "QTY+136:1.234'"))
+  expect(payload).toContain("DTM+354:60:806'")
+  send(payload)
+  expect(await run(4)).toBe('[]')
+  const source = await sourceOf(payload)
+  const check = async () => {
+    expect(await sentReplies(payload)).toEqual([positiveReply])
+    expect(await openRows(source)).toEqual([])
+    expect(await rows(`select count(*)::int hours, count(*) filter(where quantity_kwh=1.2345)::int exact
+      from normalized_metering_values where company_id=$1 and metering_point_id=$2 and revision_status='current'
+      and period_start>=$3 and period_end<=$4`,
+    [c.id, ...bounds(point)])).toEqual([{ hours: 24, exact: 1 }])
+    expect(await rows(`select event_status, payload->'count' n from ediel_message_events
+      where company_id=$1 and ediel_message_id=$2 and payload->>'reason'='e66_hourly_precision_retained'`, [c.id, source]))
+      .toEqual([{ event_status: 'info', n: 1 }])
+  }
+  await check()
+  send(payload)
+  await run(2)
+  await check()
 }, 300000)
 
 // Kör detta separat. Mätningen delar den lokala inkorgen och SQL-vägen med E66-proven ovan.
