@@ -1,4 +1,5 @@
 import { confirmedPointSite } from '@/lib/customers/siteFromSelectedPoint'
+import { assertActiveGridOwner } from '@/lib/grid-owners/activeGridOwner'
 import type { Z01TestBinding } from '@/lib/grid-owners/platformGridOwnerResolver'
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { applyPermissionMarketSource } from '@/lib/ediel/permissions/permissionMarketTransition';
@@ -577,6 +578,8 @@ export async function resolveCustomerInfoRequestAnchors(input: {
       "Vald nätägare matchar inte anläggningens eller mätpunktens nätägare.",
     );
   }
+
+  if (!inferredGridOwnerId) await assertActiveGridOwner(companyId, requestedGridOwnerId);
 
   return {
     siteId: effectiveSiteId,

@@ -215,8 +215,13 @@ export default function CustomerDataRequestsCard({
     && poa.customerId === customerId && poa.customerId === defaultSite?.customer_id
     && poa.companyId === defaultSite?.company_id && poa.siteId === defaultSite?.id
     && poa.meteringPointId === (primaryPoint?.id ?? null));
-  const gridOwnerId =
+  // A retired grid owner is only shown in the history, never for a new request.
+  const selectableGridOwners = gridOwners.filter((owner) => owner.is_active);
+  const currentGridOwnerId =
     primaryPoint?.grid_owner_id ?? defaultSite?.grid_owner_id ?? "";
+  const gridOwnerId = selectableGridOwners.some((owner) => owner.id === currentGridOwnerId)
+    ? currentGridOwnerId
+    : "";
   // Standardvyn visar bara den aktiva automatiska nätägarkedjan.
   // Äldre/manuella leverantörsärenden ligger kvar i historiken men får inte
   // ersätta kundens verkliga nästa steg.
@@ -350,7 +355,7 @@ export default function CustomerDataRequestsCard({
                 className="rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900"
               >
                 <option value="">Låt systemet välja eller föreslå</option>
-                {gridOwners.map((owner) => (
+                {selectableGridOwners.map((owner) => (
                   <option key={owner.id} value={owner.id}>
                     {owner.name}
                   </option>

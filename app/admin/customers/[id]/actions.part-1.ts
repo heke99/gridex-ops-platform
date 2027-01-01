@@ -1,4 +1,5 @@
 // Extracted from actions.ts; keep public imports on the facade module.
+import { assertActiveGridOwner } from '@/lib/grid-owners/activeGridOwner'
 import { revalidatePath } from "next/cache"
 
 
@@ -220,7 +221,10 @@ export async function resolveActionGridOwnerId(params: {
   meteringPointId: string | null;
   explicitGridOwnerId: string | null;
 }): Promise<string | null> {
-  if (params.explicitGridOwnerId) return params.explicitGridOwnerId;
+  if (params.explicitGridOwnerId) {
+    await assertActiveGridOwner(params.companyId, params.explicitGridOwnerId);
+    return params.explicitGridOwnerId;
+  }
 
   if (params.meteringPointId) {
     const point = await getMeteringPointById(
@@ -874,6 +878,11 @@ export async function saveMeteringPointAction(
   }
 
   const parsed = parsedResult.data;
+
+  // An unchanged value is history and can still be saved.
+  if (parsed.grid_owner_id && parsed.grid_owner_id !== before?.grid_owner_id) {
+    await assertActiveGridOwner(companyId, parsed.grid_owner_id);
+  }
 
   const savedMeteringPoint = await saveMeteringPoint(supabase, parsed);
 

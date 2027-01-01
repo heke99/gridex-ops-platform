@@ -1,4 +1,6 @@
-// En ersatt nätägare kan inte väljas vid filimport.
+// En ersatt nätägare kan inte väljas för nya ärenden eller vid filimport, men namnet finns kvar i historiken.
+import { renderToStaticMarkup } from 'react-dom/server'
+import { createElement } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({ rows: [] as Row[] }))
@@ -26,6 +28,10 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
   return query
 } } }))
 import { resolveGridOwnerIdForImport } from '@/app/admin/customers/actions.part-3'
+import { assertActiveGridOwner } from '@/lib/grid-owners/activeGridOwner'
+import { verifyCustomerSiteGridOwnerManually } from '@/app/admin/customers/[id]/actions.part-4'
+import { resolveCustomerInfoRequestAnchors } from '@/lib/onboarding/infoRequests'
+import CustomerDataRequestsCard from '@/components/admin/customers/CustomerDataRequestsCard'
 vi.mock('@/lib/admin/guards', async load => ({ ...await load<object>(), requireCompanyOperationalActionAccess: async () => ({ userId: 'u' }) }))
 vi.mock('@/lib/tenant/entityGuards', async load => ({ ...await load<object>(), assertCustomerSiteTenant: async () => undefined }))
 
@@ -59,4 +65,23 @@ it('filimporten gissar inte, ser inte andra bolags poster och tolkar inte tecken
   expect(await find({ grid_owner_name: 'Södra elnät' })).toBe(id(13))
   expect(await find({ grid_owner_name: '%' })).toBeNull()
   expect(await find({})).toBeNull()
+})
+
+it('en ersatt nätägare nekas för nya ärenden även när id skickas direkt', async () => {
+  io.rows = [owner(10, 'Gammal', { is_active: false }), owner(11, 'Aktuell')]
+  await expect(assertActiveGridOwner(company, id(10))).rejects.toThrow('ersatt och kan inte väljas')
+  await expect(assertActiveGridOwner(company, id(11))).resolves.toBeUndefined()
+  const form = new FormData()
+  for (const [key, value] of Object.entries({ customer_id: id(3), company_id: company, customer_site_id: id(4), grid_owner_id: id(10), grid_area_code: 'TST' })) form.set(key, value)
+  await expect(verifyCustomerSiteGridOwnerManually(form)).rejects.toThrow('ersatt och kan inte väljas')
+  await expect(resolveCustomerInfoRequestAnchors({ companyId: company, customerId: id(3), gridOwnerId: id(10) })).rejects.toThrow('ersatt och kan inte väljas')
+  expect(await resolveCustomerInfoRequestAnchors({ companyId: company, customerId: id(3), gridOwnerId: id(11) })).toMatchObject({ gridOwnerId: id(11) })
+})
+
+it('kundkortets nya begäran visar bara aktiva nätägare', () => {
+  const html = renderToStaticMarkup(createElement(CustomerDataRequestsCard, { customerId: id(3), sites: [{ id: id(4), customer_id: id(3), grid_owner_id: id(10) }], meteringPoints: [],
+    gridOwners: [owner(10, 'Gammal (ersatt av 14900)', { is_active: false }), owner(11, 'Aktuell')], infoRequests: [], powersOfAttorney: [], documents: [], isPlatformAdmin: true } as never))
+  expect(html).toContain('Aktuell')
+  expect(html).not.toContain('Gammal')
+  expect(html).toMatch(/<option value="" selected="">Låt systemet välja/)
 })

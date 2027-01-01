@@ -224,7 +224,7 @@ function packageAction(options: { poa?: boolean; coverage?: boolean; rawStatus?:
     formValue: (form: FormData, key: string) => form.get(key),
     requireCustomerMutationContext: async () => ({ companyId: 'company-a' }),
     normalizeDataRequestTarget: () => 'both',
-    assertCustomerSiteTenant: noEffect, assertMeteringPointTenant: noEffect, assertPowerOfAttorneyTenant: noEffect,
+    assertCustomerSiteTenant: noEffect, assertMeteringPointTenant: noEffect, assertPowerOfAttorneyTenant: noEffect, assertActiveGridOwner: noEffect,
     getLatestSignedPowerOfAttorneyForCustomer: async () => options.poa === false ? null : { id: 'poa-a' },
     recordCustomerActionResult: noEffect, createMissingPowerOfAttorneyBlocker: noEffect, insertAuditLog: noEffect, revalidatePath: noEffect,
     getSignedPowerOfAttorneyCoverage: async () => coverage,

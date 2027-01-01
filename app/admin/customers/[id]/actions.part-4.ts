@@ -1,4 +1,5 @@
 // Extracted from actions.ts; keep public imports on the facade module.
+import { assertActiveGridOwner } from '@/lib/grid-owners/activeGridOwner'
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
@@ -818,6 +819,7 @@ export async function verifyCustomerSiteGridOwnerManually(formData: FormData) {
   const access = await requireCompanyOperationalActionAccess(companyId, [MASTERDATA_PERMISSIONS.WRITE])
   await assertCustomerSiteTenant({ companyId, customerId, siteId: customerSiteId })
 
+  await assertActiveGridOwner(companyId, gridOwnerId)
   const gridOwner = await supabaseService
     .from('grid_owners')
     .select('id,name,ediel_id,verification_status,route_status,certificate_status')
