@@ -136,11 +136,13 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
   }
   async function switchIn(c: Principal, mode: 'regular' | 'withdrawal' | 'unplanned' | 'extra' = 'regular',
     existing?: { customer: string; site: string; pointId: string; identity: string } & (
-      { contract: string; point: string; reference: string; signSaved?: (legal: string) => Promise<void>; website?: { version: string; business: boolean } } | { transferred: true }
+      { contract: string; point: string; reference: string; customerType?: 'private' | 'business'; signSaved?: (legal: string) => Promise<void>; website?: { version: string; business: boolean } } | { transferred: true }
     )) {
     const intake = existing && 'contract' in existing ? existing : undefined
     const web = intake?.website
-    const qualifier = web?.business ? 'SE1' : 'SE2'
+    const business = web?.business ?? (intake?.customerType === 'business')
+    const kind = business ? 'business' : 'private'
+    const qualifier = business ? 'SE1' : 'SE2'
     const transferred = existing && 'transferred' in existing
     const cancelled = mode === 'withdrawal'
     const start = cancelled ? new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10) : days.start
@@ -212,14 +214,14 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
         insert into tenant_contract_assignments(id,company_id,contract_product_version_id,status,website_publication_allowed) values('${assignment}','${c.id}','${product}','active',true);
         insert into contract_publications(id,assignment_id,channel) values('${pub}','${assignment}','website');
         insert into contract_product_versions(id,contract_product_id,version_number,status,locked_at,power_of_attorney_required,customer_type,contract_type,pricing_model,content_sha256,energy_direction)
-          values('${product}',gen_random_uuid(),1,'approved',now(),false,'private','fixed','fixed',encode(sha256('1-${product}'),'hex'),'consumption');
+          values('${product}',gen_random_uuid(),1,'approved',now(),false,'${kind}','fixed','fixed',encode(sha256('1-${product}'),'hex'),'consumption');
         insert into tenant_contract_channels(assignment_id,channel,status) values('${assignment}','website','active');
         insert into contract_offers(company_id,name,slug,offer_version,contract_product_id,contract_product_version_id,lifecycle_status,is_active,status,vat_rate)
           select '${c.id}','Fast','fast-${product}','v1',contract_product_id,id,'published',true,'active',0.25 from contract_product_versions where id='${product}';
         insert into legal_bundle_versions(id,company_id,contract_product_version_id,version_number,legal_mode,content_sha256,status,locked_at,unresolved_variables,rendered_snapshot)
           values('${legal}','${c.id}','${product}',1,'ops_standard',encode(sha256('3-${legal}'),'hex'),'published',now(),'{}','{"schema":"gridex_legal_bundle_v5"}');
         insert into contract_publication_versions(id,contract_publication_id,version_number,contract_product_version_id,price_plan_version_id,legal_bundle_version_id,status,locked_at,offer_reference,legacy_public_contract_offer_id,customer_type,channel,content_sha256,energy_direction)
-          values('${publication}','${pub}',1,'${product}','${version}','${legal}','published',now(),'PROV-${publication}',gen_random_uuid(),'private','website',encode(sha256('4-${publication}'),'hex'),'consumption');
+          values('${publication}','${pub}',1,'${product}','${version}','${legal}','published',now(),'PROV-${publication}',gen_random_uuid(),'${kind}','website',encode(sha256('4-${publication}'),'hex'),'consumption');
         update customer_contracts set contract_product_version_id='${product}',contract_publication_version_id='${publication}',price_plan_version_id='${version}',legal_bundle_version_id='${legal}',
           commercial_snapshot=jsonb_build_object('price','${version}'),legal_snapshot=jsonb_build_object('legal','${legal}') where id='${contract}';`)
       const bases = [{ source_type: 'fixed', weight_percent: 100, fixed_price_sek_per_kwh: rate / 100, price_area: 'SE3', label: 'Fast pris' }]
@@ -374,7 +376,7 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
         messageReference: 'Z' + c.n, messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A', businessSegments: [
           'BGM+Z05+' + endRef + '+9+AB', 'DTM+137:' + days.start.replaceAll('-', '') + '0600:203', 'DTM+ZZZ:1:805', 'NAD+FR+' + NETWORK + ':160:SVK+++++++SE', 'NAD+DO+' + c.ediel + ':160:SVK+++++++SE',
           'LIN+1++' + a.point + ':::9', 'DTM+93:' + days.end.replaceAll('-', '') + '0000:203', 'CCI++Z13', 'CAV+Z23', 'RFF+LI:' + endRef, 'RFF+Z05:TES',
-          'NAD+UD+' + a.identity + ':SE2:260++Syntetisk Kund+Street+Town++12345+SE', 'NAD+IT+' + a.point + '::9+++Street+Town++12345+SE', 'NAD+Z02+' + c.brp + ':160:SVK'
+          'NAD+UD+' + a.identity + ':' + a.qualifier + ':260++Syntetisk Kund+Street+Town++12345+SE', 'NAD+IT+' + a.point + '::9+++Street+Town++12345+SE', 'NAD+Z02+' + c.brp + ':160:SVK'
         ]
       }]
     })
