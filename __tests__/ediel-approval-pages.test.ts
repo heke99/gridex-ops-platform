@@ -61,6 +61,10 @@ const messages: Record<string, unknown>[] = []
 const tables = { companies: [company], ediel_message_rules: rules, ediel_messages: messages }
 const { client, calls } = createFakeSupabase({ tables })
 const rpc = vi.fn((name: string, input: Record<string, unknown>) => {
+  if (name === 'gridex_platform_mail_freeze_v1') {
+    expect(input).toStrictEqual({})
+    return { data: { globallyFrozen: true, frozenChannels: [], updatedAt: '2027-01-01T10:00:00Z' }, status: 200, error: null }
+  }
   if (name === 'gridex_first_z03_status_v1') {
     expect(input).toStrictEqual({ p_company_id: companyId })
     return { data: { companyId, choice: null, allowed: false, pending: false, bindingId: null }, status: 200, error: null }
