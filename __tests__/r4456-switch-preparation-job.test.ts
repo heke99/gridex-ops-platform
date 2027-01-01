@@ -29,7 +29,7 @@ vi.mock('@/lib/operations/businessActions/supplierSwitchWorkerAuthority', () => 
 vi.mock('@/lib/customers/customerOperationEvents', () => ({ emitCustomerOperationEvent: io.event }))
 vi.mock('@/lib/gdpr/restriction', () => ({ isCustomerProcessingRestricted: async () => false, CUSTOMER_PROCESSING_RESTRICTED: 'restricted' }))
 vi.mock('@/lib/website/customerApplicationWorkflowBridge', () => ({ transitionCorrelatedCustomerApplicationWorkflow: vi.fn() }))
-vi.mock('@/lib/grid-owners/verification', () => ({ getGridOwnerVerification: io.owner }))
+vi.mock('@/lib/grid-owners/verification', () => ({ getGridOwnerVerification: io.owner, getGridOwnerFacilityVerification: io.owner }))
 vi.mock('@/lib/operations/switchLifecycleBlocks', async original => ({
   ...await original<typeof import('@/lib/operations/switchLifecycleBlocks')>(),
   findActiveSwitchLifecycleBlock: async () => null,
@@ -111,6 +111,7 @@ beforeEach(() => {
   io.coverage.mockResolvedValue({ covered: true, missing: [], schemaAvailable: true })
   io.produce.mockResolvedValue({ id: id(14), message_code: 'Z03', outbound_request_id: id(13) })
   io.rpc.mockImplementation(async (name: string, args: Record<string, string>) => {
+    if (name === 'gridex_manual_supplier_start_floor_v1') return { data: null, error: null }
     if (name === 'gridex_z03_automation_contract_v1') return { data: false, error: null }
     if (name === 'gridex_claim_signed_switch_job_v1') {
       const row = io.db.tables.customer_operation_jobs[0]
@@ -632,3 +633,28 @@ it.each(['link','website','uncertain','other_company','held','missing_receipt','
         alreadyClaimed:true,sendAttemptId:id(27)})
     }
   })
+
+it.each(['44300', '44600', '52300', '64920', '16405'])('förbereder enbart mejl för vanligt byte hos %s', async edielId => {
+  const mail = await import('@/lib/customer-operations/requestMissingFacilityInformationCore')
+  const queue = vi.spyOn(mail, 'requestMissingFacilityInformation').mockResolvedValue({
+    status: 'blocked_missing_grid_owner_contact', channel: 'manual_email', requestId: id(111), caseReference: null,
+    emailOutboxId: null, poaId: powerId, nextAction: { code: 'grid_owner_contact_required', message: '' }, blockers: [],
+  })
+  try {
+    io.owner.mockResolvedValue({ edielId, canStartSupplierSwitch: true })
+    const facilityId = '735999' + '0'.repeat(11) + '6'
+    Object.assign(io.db.tables.customer_sites[0], { facility_id: facilityId, address_hash: 'test', resolution_status: 'facility_verified' })
+    io.db.tables.metering_points[0].meter_point_id = facilityId
+    expect(await processSupplierSwitch(job)).toMatchObject({ status: 'needs_review', result: {
+      grid_owner_information_request_id: id(111), blocker_reason: expect.stringContaining('kontaktadress saknas'),
+    } })
+    expect(queue).toHaveBeenCalledWith(expect.objectContaining({ companyId, customerId, siteId,
+      switchDraft: expect.objectContaining({ contractId, pointId, facilityId, start: request().requested_start_date, poaId: powerId }),
+    }))
+    io.db.tables.powers_of_attorney[0].contract_id = id(112)
+    expect(await processSupplierSwitch(job)).toMatchObject({ status: 'needs_review' })
+    expect(queue).toHaveBeenCalledTimes(1)
+    expect(io.produce).not.toHaveBeenCalled()
+    expect(io.send).not.toHaveBeenCalled()
+  } finally { queue.mockRestore() }
+})

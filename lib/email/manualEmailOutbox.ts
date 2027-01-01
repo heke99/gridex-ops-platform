@@ -1008,7 +1008,7 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
         if (poaId) {
           const poa = await readPowerOfAttorneyForSend({ companyId, poaId })
           validatedPoa = poa
-          if (!poa || !manualPoaAllowsRequest(poa, request, new Date(), manualSwitch ? 'supplier_switch' : 'facility_information_lookup')) {
+          if (!poa || !manualPoaAllowsRequest(poa, request, new Date(), manualSwitch ? 'supplier_switch' : undefined)) {
             throw new PermanentManualSendError(
               'poa_not_valid',
               'Fullmakten är inte längre giltig (återkallad, ersatt, utgången eller ännu inte giltig). Utskicket till nätägaren stoppades.',
