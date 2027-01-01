@@ -537,6 +537,9 @@ async function searchDirectoryOnce(input: { smtpEmail: string; reason: SearchRea
  * answer is kept as it is, so that the reason remains visible. */
 function withoutExpired(found: Buffer[]): Buffer[] {
   const left = found.filter(raw => { try { return certStatus(new X509Certificate(raw)) !== 'expired' } catch { return true } })
+  // Only count actual omissions. An entirely expired response is kept for review.
+  const omittedExpired = left.length > 0 ? found.length - left.length : 0
+  if (omittedExpired > 0) console.info('[ediel-directory] Utgångna certifikat utelämnades', { omittedExpired })
   return left.length > 0 ? left : found
 }
 
