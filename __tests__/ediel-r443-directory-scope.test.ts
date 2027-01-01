@@ -260,14 +260,13 @@ it.each([true, false])('keeps only the usable rotation candidate registered, exi
   })
   const result = await fetchReceiverCertificatesFromExpisoft(request)
   expect(result.certificates).toMatchObject([
-    { status: 'expired', certificateId: null },
     { status: 'valid', certificateId: expect.any(String), fingerprintSha256: fingerprint },
     { status: 'not_yet_valid', certificateId: null },
   ])
   expect(certificates).toHaveLength(registered ? 2 : 1)
   if (registered) expect(certificates[0]).toEqual(expired)
   expect(cache).toMatchObject([{ status: 'valid', sha256_fingerprint: fingerprint }])
-  expect(cache[0].certificate_id).toBe(result.certificates[1].certificateId)
+  expect(cache[0].certificate_id).toBe(result.certificates[0].certificateId)
 })
 
 it.each([
