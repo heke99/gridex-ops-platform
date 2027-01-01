@@ -90,7 +90,11 @@ const edielValue = async (n: number, start: string, end: string, kwh: number) =>
 const age = async (businessDays: number, from: 'min' | 'max' = 'min') => {
   const today = stockholmDateForInstant(new Date()); let sent = today
   while (addBusinessDays(sent, businessDays) > today) sent = addCalendarDays(sent, -1)
-  await seed(`update public.manual_email_outbox set sent_at = sent_at - (select date_trunc('day', ${from}(sent_at)) - '${sent}T00:00:00Z'::timestamptz from public.manual_email_outbox)`)
+  // Flytta svenska kalenderdagar tillsammans. UTC-klockslaget 23.53 tillhör redan nästa svenska dag.
+  await seed(`update public.manual_email_outbox set sent_at = (
+    ('${sent}'::date + ((sent_at at time zone 'Europe/Stockholm')::date -
+      (select (${from}(sent_at) at time zone 'Europe/Stockholm')::date from public.manual_email_outbox)))
+    + time '12:00') at time zone 'Europe/Stockholm' where sent_at is not null`)
 }
 
 beforeAll(async () => {
