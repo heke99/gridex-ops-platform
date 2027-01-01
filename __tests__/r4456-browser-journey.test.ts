@@ -6,6 +6,7 @@ import { initialIntakeActionState, type IntakeActionState } from '@/app/admin/cu
 import { createCustomerAction } from '@/app/admin/customers/actions'
 import { supabaseService } from '@/lib/supabase/service'
 import { offlineAdmin, origin, clientPage, localChromium } from './helpers/adminWorkflowBrowser'
+import { ownerScreenshots } from './helpers/ownerScreenshots'
 import { intakeScript, postedForm, register, type Fields } from './helpers/intakeBrowser'
 import { invoiceScreens } from './helpers/customerInvoiceBrowser'
 import { smtpEnvironment } from './helpers/supplyReceptionStack'
@@ -101,16 +102,23 @@ describe.runIf(localChromium).each([false, true])('kundintag till fakturautkast,
           }
         })
         await page.goto(origin + '/admin/customers/intake')
-        await register(page, grid, point, price, chosen)
+        const shot = chosen && c.n === 1 ? await ownerScreenshots(page) : undefined
+        await register(page, grid, point, price, chosen, shot)
         await expect.poll(() => result?.status, { timeout: 15000 }).toBeDefined()
         expect(result?.status, result?.message ?? undefined).toBe('success')
         await page.locator('a[href*="' + result!.createdCustomerId + '"]').first().waitFor()
         const message = await page.getByRole('status').first().innerText()
         expect(message).not.toContain('Möjlig dubblett behöver granskas')
         expect(message).toContain('sändväg')
+        expect(message).toContain('leverantörsbyte blockeras')
+        const signature = page.getByRole('link', { name: 'Öppna avtalet och skicka för signering' })
+        expect(await signature.getAttribute('href')).toBe(
+          `/admin/customers/${result!.createdCustomerId}/contracts/${result!.createdContractId}/signature`,
+        )
         expect(message).toContain('Avtalet sparat som utkast')
         expect(await page.evaluate(() => Number(sessionStorage.clicks))).toBe(5)
         expect(files.size).toBe(2)
+        await shot?.('05-utkast', page.getByRole('status').first())
 
         const intake = await checkIntake(result!, chosen, point, price)
         const account = await chain.switchIn(company, 'regular', intake)
@@ -119,7 +127,7 @@ describe.runIf(localChromium).each([false, true])('kundintag till fakturautkast,
         await chain.invoice(account, '2026-11', period, 24)
         screens = invoiceScreens(stack, company, account.customer)
         await page.getByRole('link', { name: 'Öppna kundkort', exact: true }).click()
-        await screens.check(page)
+        await screens.check(page, shot)
         expect(await page.evaluate(() => Number(sessionStorage.clicks))).toBe(9)
       })
     } finally {

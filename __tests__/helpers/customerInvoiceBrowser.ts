@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { prerenderToNodeStream } from 'react-dom/static'
 import { text } from 'node:stream/consumers'
 import { expect, vi } from 'vitest'
+import type { Shot } from './ownerScreenshots'
 import type { Page } from '@playwright/test'
 import type { NativeRestStack } from './nativeRestStack'
 import CustomerWorkspaceNav from '@/components/admin/customers/CustomerWorkspaceNav'
@@ -104,7 +105,7 @@ export function invoiceScreens(stack: NativeRestStack, company: { id: string; ac
     expect(url.pathname).toBe('/admin/billing/invoices/' + invoice.id)
     return renderToStaticMarkup(await InvoiceReviewDetailPage({ params: Promise.resolve({ id: invoice.id }) }))
   }
-  async function check(page: Page) {
+  async function check(page: Page, shot?: Shot) {
     const invoice = await draft()
     const usage = new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 3 }).format(invoice.kwh) + ' kWh'
     const amount = new Intl.NumberFormat('sv-SE', { currency: 'SEK', style: 'currency' }).format(invoice.amount)
@@ -113,15 +114,19 @@ export function invoiceScreens(stack: NativeRestStack, company: { id: string; ac
       expect(clean(content)).toContain(clean(usage))
       expect(clean(content)).toContain(clean(amount))
     }
+    await shot?.('09-kort')
     await page.getByRole('link', { name: 'Fakturor', exact: true }).click()
     const link = page.getByRole('link', { name: 'Öppna fakturor', exact: true })
     await link.waitFor()
     expect(await page.locator('body').innerText()).toContain(invoice.month)
+    await shot?.('10-matvarden')
     await link.click()
     const detail = page.getByRole('link', { name: 'Visa faktura', exact: true })
     verify(await detail.locator('xpath=ancestor::tr').innerText(), invoice.customer_number)
+    await shot?.('11-fakturor')
     await detail.click()
     await page.waitForURL('**/admin/billing/invoices/' + invoice.id)
+    await shot?.('12-faktura')
     verify(await page.locator('body').innerText(), invoice.customer_name)
   }
   return { render, check }
