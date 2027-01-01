@@ -1,3 +1,4 @@
+import { websiteMeteringEvidence } from './meteringMethod'
 import { DYNAMIC_PRICE_RISK_VERSION, ensureDynamicPriceConsentForSigning, websiteDynamicPriceConsent } from "@/lib/customer-legal/dynamicPriceConsent";
 import { dynamicPriceContractType } from "@/lib/customer-legal/obligations";
 import { hasWithdrawalInformation } from '@/lib/customer-legal/earlyStartRequest'
@@ -1022,7 +1023,6 @@ export async function finalizeWebsiteContractSignature(input: {
     input.legalVersions.some(row => hasWithdrawalInformation(row.module_key ?? row.type))
       ? input.consents?.early_start_request : undefined, input.customerType, input.contract.starts_at,
   );
-  const submittedMethod = isObject(input.rawPayload) ? input.rawPayload.requested_metering_method : null
   const snapshot = websiteSignatureSnapshot({
     earlyStartRequest,
     companyId: input.companyId,
@@ -1039,9 +1039,12 @@ export async function finalizeWebsiteContractSignature(input: {
   if (input.customerType === "private" && input.publicOffer.energy_direction !== "production") {
     Object.assign(snapshot, { order_confirmation: input.consents?.order_confirmation })
   }
-  // An explicit choice in the written acceptance, never inferred from price or meter type.
-  if (submittedMethod === 'Z03' || submittedMethod === 'Z04') {
-    Object.assign(snapshot, { requested_metering_method: submittedMethod })
+  // The database binds the switch only when this checked evidence is present.
+  if (input.contract.energy_direction !== 'production' && input.publicOffer.price_plan_version_id &&
+      input.contract.price_plan_version_id === input.publicOffer.price_plan_version_id &&
+      input.contract.public_contract_offer_id === input.publicOffer.id && input.contract.offer_reference === input.offerReference) {
+    const evidence = websiteMeteringEvidence(input.publicOffer, input.rawPayload)
+    if (evidence) Object.assign(snapshot, evidence)
   }
   const snapshotHash = createHash("sha256")
     .update(JSON.stringify(snapshot), "utf8")

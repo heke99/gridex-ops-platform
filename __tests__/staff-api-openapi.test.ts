@@ -14,7 +14,7 @@ import { buildOpenApiReleaseManifest } from '@/lib/integrations/openApiReleaseMa
 import { serializeOpenApiDocument } from '@/lib/integrations/openApiResponse'
 import { GET as currentStaffDocument } from '@/app/api/v1/openapi/staff-v1.json/route'
 import { GET as decemberStaffDocument } from '@/app/api/v1/openapi/2026-12-25.1/staff-v1.json/route'
-import { GET as immutableStaffDocument } from '@/app/api/v1/openapi/2027-01-01.2/staff-v1.json/route'
+import { GET as immutableStaffDocument } from '@/app/api/v1/openapi/2027-01-01.3/staff-v1.json/route'
 import { GET as firstStaffReleaseDocument } from '@/app/api/v1/openapi/2026-10-04.1/staff-v1.json/route'
 import { API_DOCUMENTATION_VERSION, STAFF_API_CONTRACT_VERSION } from '@/lib/integrations/websiteIntegrationContract'
 

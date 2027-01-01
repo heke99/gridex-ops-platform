@@ -950,14 +950,14 @@ describe('Website operations: mounted routes against published contracts', () =>
     expect(commands[0].args.p_command).toMatchObject({ matching_policy: 'create_only', update_existing: false })
     expect(io.queries.filter(q => ['customers','customer_portal_accounts','customer_portal_identities','customer_contracts'].includes(q.table) && q.mode !== 'select')).toEqual([])
   })
-  async function freshApplication(solar?: boolean, invalid?: 'id' | 'stale') {
+  async function freshApplication(solar?: boolean, invalid?: 'id' | 'stale', meter?: 'exact' | 'different' | 'stale' | 'missing') {
     const offer = {
       id: id(547), sequence_number: '4', sha256: 'a'.repeat(64), valid_from: '2026-03-01', created_at: '2026-02-01T10:00:00Z',
       terms_text: 'Avdrag 2 öre', examples: 'Vid 1 öre får du 0 öre.', optional_payment: 'Vid −10 öre betalar jag 10 öre.',
       price_model: { kind: 'quarter_hour', adjustmentOrePerKwh: '-2', monthlyFeeSekExVat: '0', negativePrice: 'pay_negative_spot_only' },
     }
     if (solar !== undefined) io.rows.order_terms = [offer]
-    const legalResponse = await legalGET(request('/api/v1/website/legal-bundle?offer_reference=' + OFFER_REFERENCE))
+    const legalResponse = await legalGET(request('/api/v1/website/legal-bundle?offer_reference=' + OFFER_REFERENCE + (meter ? '&include_metering_method=true' : '')))
     expect(legalResponse.status).toBe(200)
     const legal = asRecord((await bodyContract(legalResponse, '/api/v1/website/legal-bundle')).data)
     if (solar !== undefined) {
@@ -967,7 +967,12 @@ describe('Website operations: mounted routes against published contracts', () =>
     const quoteResponse = await quotePOST(request('/api/v1/website/quote', 'POST', quoteRequest(), 'synthetic-fresh-quote-key'))
     expect(quoteResponse.status).toBe(201)
     const quote = asRecord((await quoteResponse.json()).data)
+    const display = asRecord(legal.metering_method)
+    if (meter) expect(display).toMatchObject({ code: 'Z03', label: 'Nätägaren avgör', text: expect.any(String) })
+    else expect(legal).not.toHaveProperty('metering_method')
     const payload = {
+      ...(meter ? { requested_metering_method: meter === 'different' ? 'Z04' : display.code,
+        ...(meter === 'missing' ? {} : { metering_method_text: meter === 'stale' ? 'Äldre text' : display.text }) } : {}),
       external_customer_id: 'synthetic-customer', offer_reference: OFFER_REFERENCE, quote_reference: quote.quote_reference, resolution_id: RESOLUTION,
       annual_consumption_kwh: 12000, price_option_reference: 'fixed_standard', invoice_delivery_method: 'email', selected_component_references: [], site_count: 1,
       customer: { customer_type: 'private', first_name: 'Synthetic', last_name: 'Applicant', personal_number: '198112189876', email: 'synthetic@example.invalid' },
@@ -990,6 +995,12 @@ describe('Website operations: mounted routes against published contracts', () =>
     }
     requestContract(path, payload)
     const body = await bodyContract(await applicationPOST(request(path, 'POST', payload, 'synthetic-fresh-application-key')), path, 'POST')
+    const proof = asRecord(io.rpcs.find(call => call.name === 'gridex_finalize_website_contract_signature')?.args.p_signature_snapshot)
+    if (meter === 'exact') expect(proof).toMatchObject({ requested_metering_method: display.code, metering_method_text: display.text })
+    else {
+      expect(proof).not.toHaveProperty('requested_metering_method')
+      expect(proof).not.toHaveProperty('metering_method_text')
+    }
     if (solar !== undefined) {
       const signature = io.rpcs.find(call => call.name === 'gridex_finalize_website_contract_signature')
       expect(signature?.args.p_signature_snapshot).toMatchObject({ order_confirmation: {
@@ -1016,6 +1027,7 @@ describe('Website operations: mounted routes against published contracts', () =>
     })
     expect(io.rpcs.find(call => call.name === 'gridex_commit_customer_application_provisioning')?.args).toMatchObject({ p_company_id: COMPANY, p_customer_id: CUSTOMER, p_contract_id: CONTRACT })
   }
+  it.each(['exact','different','stale','missing'] as const)('checks the displayed website metering method before signing (%s)', meter => freshApplication(undefined, undefined, meter))
   it('fresh application runs exact offer/quote/legal validation and attributes canonical intake and queued continuation to the credential company', () => freshApplication())
   it.each([true, false])('binds only the server-side solar id to an explicit website choice %s', solar => freshApplication(solar))
   it.each(['id', 'stale'] as const)('rejects a submitted solar %s before onboarding', invalid => freshApplication(true, invalid))

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Gridex Website Integration API",
-    "version": "2027-01-01.2",
+    "version": "2027-01-01.3",
     "description": "Production API for electricity retail websites and backend integrations. Gridex owns published offers, authoritative pricing and quotes, legal document versions, customer and contract lifecycle state, and downstream processing. Integrations provide verified customer input and use public references only."
   },
   "servers": [
@@ -4195,6 +4195,16 @@
               "minLength": 1
             },
             "description": "Opaque canonical offer_reference returned by the public-contract feed."
+          },
+          {
+            "name": "include_metering_method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "Request customer-facing metering terms for a consumption agreement. Omit for the original response."
           }
         ],
         "responses": {
@@ -9735,6 +9745,90 @@
         "x-public-id-policy": "none"
       }
     },
+    "/api/v1/openapi/2027-01-01.3/website-integration-v1.json": {
+      "get": {
+        "summary": "Immutable Website Integration OpenAPI release 2027-01-01.3",
+        "description": "Immutable Website Integration OpenAPI release 2027-01-01.3.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Versionerad OpenAPI JSON",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2027-01-01.3"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2027-01-01.3"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            }
+          }
+        },
+        "x-required-scopes": [],
+        "operationId": "getApiV1Openapi202701013WebsiteIntegrationV1Json",
+        "x-scope-mode": "all",
+        "x-rate-limit-class": "read",
+        "x-idempotency-required": false,
+        "x-cache-policy": "public-immutable",
+        "x-public-id-policy": "none"
+      }
+    },
     "/api/v1/openapi/2027-01-01.2/website-integration-v1.json": {
       "get": {
         "summary": "Immutable Website Integration OpenAPI release 2027-01-01.2",
@@ -10484,6 +10578,90 @@
         },
         "x-required-scopes": [],
         "operationId": "getApiV1Openapi202611101CustomerPortalV1Json",
+        "x-scope-mode": "all",
+        "x-rate-limit-class": "read",
+        "x-idempotency-required": false,
+        "x-cache-policy": "public-immutable",
+        "x-public-id-policy": "none"
+      }
+    },
+    "/api/v1/openapi/2027-01-01.3/customer-portal-v1.json": {
+      "get": {
+        "summary": "Immutable Customer Portal OpenAPI release 2027-01-01.3",
+        "description": "Immutable Customer Portal OpenAPI release 2027-01-01.3.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Versionerad OpenAPI JSON",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2027-01-01.3"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2027-01-01.3"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            }
+          }
+        },
+        "x-required-scopes": [],
+        "operationId": "getApiV1Openapi202701013CustomerPortalV1Json",
         "x-scope-mode": "all",
         "x-rate-limit-class": "read",
         "x-idempotency-required": false,
@@ -12474,6 +12652,19 @@
                 "description": "Required when the chosen offer has an hourly or quarter-hour price, or is a mixed contract whose variable part follows the hour or quarter-hour. Send it only after the customer has read the risk information and actively checked a separate, unchecked box. A missing or outdated consent returns HTTP 422 dynamic_price_consent_required."
               }
             }
+          },
+          "requested_metering_method": {
+            "type": "string",
+            "enum": [
+              "Z03",
+              "Z04"
+            ],
+            "description": "Submit the displayed method code or the explicit customer choice together with metering_method_text."
+          },
+          "metering_method_text": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "Exact displayed text. Missing or mismatched evidence leaves the method for staff review."
           }
         },
         "additionalProperties": false,
@@ -16086,6 +16277,19 @@
               }
             },
             "description": "For a complete private consumption offer, show the payment text and use the exact payment button label at the final order step. Show the applicable receipt terms, deduction and examples before signing. Render optional_payment as a separate unchecked opt-in only when supplied."
+          },
+          "metering_method": {
+            "$ref": "#/components/schemas/WebsiteMeteringMethod",
+            "description": "Display the returned text immediately above the order button."
+          },
+          "metering_method_options": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "$ref": "#/components/schemas/WebsiteMeteringMethod"
+            },
+            "description": "When no method is determined by the price, ask the customer to choose. Never preselect an answer."
           }
         }
       },
@@ -16608,19 +16812,19 @@
         "properties": {
           "release_version": {
             "type": "string",
-            "const": "2027-01-01.2"
+            "const": "2027-01-01.3"
           },
           "website_openapi_version": {
             "type": "string",
-            "const": "2027-01-01.2"
+            "const": "2027-01-01.3"
           },
           "customer_portal_openapi_version": {
             "type": "string",
-            "const": "2027-01-01.2"
+            "const": "2027-01-01.3"
           },
           "staff_openapi_version": {
             "type": "string",
-            "const": "2027-01-01.2"
+            "const": "2027-01-01.3"
           },
           "runtime_contract_version": {
             "type": "string",
@@ -16628,7 +16832,7 @@
           },
           "guide_version": {
             "type": "string",
-            "const": "2027-01-01.2"
+            "const": "2027-01-01.3"
           },
           "released_at": {
             "type": "string",
@@ -16716,7 +16920,7 @@
           },
           "contract_version": {
             "type": "string",
-            "const": "2027-01-01.2"
+            "const": "2027-01-01.3"
           },
           "url": {
             "type": "string",
@@ -18090,6 +18294,33 @@
           }
         },
         "description": "How the accepted product is settled. The authenticated API credential determines the organization; no organization selector is accepted here."
+      },
+      "WebsiteMeteringMethod": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "label",
+          "text"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "Z03",
+              "Z04"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        }
       }
     },
     "responses": {
@@ -18485,7 +18716,7 @@
     "website_openapi_url": "https://app.gridex.se/api/v1/openapi/website-integration-v1.json",
     "customer_portal_openapi_url": "https://app.gridex.se/api/v1/openapi/customer-portal-v1.json"
   },
-  "x-gridex-release-version": "2027-01-01.2",
+  "x-gridex-release-version": "2027-01-01.3",
   "x-error-codes": [
     "missing_api_token",
     "api_key_header_retired",
