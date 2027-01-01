@@ -1,0 +1,80 @@
+name: Measure 817 cases on four clean databases
+on:
+  pull_request:
+    types: [opened]
+    branches: ['codex/vaga-20270108']
+    paths: ['.github/workflows/ci-four-measure.yml', 'scripts/ci-four*']
+
+permissions:
+  contents: read
+
+env:
+  PROOF_SHA: ${{ github.event.pull_request.head.sha }}
+
+jobs:
+  measure-four:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/vaga-20270109' && github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+      PART: ${{ matrix.part }}
+      SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PROOF_SHA }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb
+        with:
+          version: 2.101.0
+      - run: python3 scripts/gridex-prime-verified-postgres-cache.py
+      - name: Run assigned cases on an empty local stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PROOF_SHA"
+          python3 scripts/ci-four.py files "$PART" > "$RUNNER_TEMP/selection"
+          mapfile -t selection < "$RUNNER_TEMP/selection"
+          test "${#selection[@]}" -gt 0
+          source scripts/gridex-aud-003-clean-replay.sh > "$RUNNER_TEMP/replay.log" 2>&1
+          export GRIDEX_EDIEL_CASE_RESTORATION_SQL="$HOLD/20260923180557_restore_customer_case_events_atomic_status.sql"
+          export GRIDEX_STAFF_REPLAY_ACL_SQL="$HOLD/20261004100320_staff_assertion_replay_least_privilege.sql"
+          export GRIDEX_STAFF_CUSTOMER_RETENTION_READ_SQL="$HOLD/20261004205603_staff_customer_retention_read_prerequisite.sql"
+          export GRIDEX_STAFF_ATTACHMENT_CARRIER_SQL="$HOLD/20261004205816_support_attachment_quarantine_carrier.sql"
+          export GRIDEX_NATIVE_STATUS="$RUNNER_TEMP/status.json"
+          supabase status -o json > "$GRIDEX_NATIVE_STATUS"
+          export CASE_XML="$RUNNER_TEMP/cases.xml" CASE_IDS="$RUNNER_TEMP/cases.json"
+          node_modules/.bin/vitest run --config scripts/ediel-source-owner-native.config.ts \
+            --reporter=./scripts/ci-four-ids.mjs --reporter=junit --outputFile="$CASE_XML" \
+            "${selection[@]}" > "$RUNNER_TEMP/runner.log" 2>&1
+          python3 scripts/ci-four.py save "$PART"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: measure-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.part }}
+          path: part-${{ matrix.part }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+  count-four:
+    needs: measure-four
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PROOF_SHA }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: measure-${{ github.run_id }}-${{ github.run_attempt }}-*
+          path: receipts
+          merge-multiple: true
+      - run: python3 scripts/ci-four.py join receipts

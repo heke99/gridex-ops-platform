@@ -30,6 +30,17 @@ const nativeShard = process.env.GITHUB_JOB==='shard' &&
   process.argv.includes('scripts/native-proofs.config.ts') &&
   process.argv.includes('--shard='+process.env.SHARD+'/8')
 if (nativeShard) hJobs.push('shard')
+// Temporary four-way measurement. Only the local, pinned historical helper is allowed.
+const measureFour = process.env.GITHUB_ACTIONS==='true' &&
+  process.env.GITHUB_JOB==='measure-four' &&
+  process.env.GITHUB_REPOSITORY==='heke99/gridex-ops-platform' &&
+  process.env.GITHUB_EVENT_NAME==='pull_request' &&
+  process.env.GITHUB_HEAD_REF==='codex/vaga-20270109' &&
+  process.env.GITHUB_BASE_REF==='codex/vaga-20270108' &&
+  /^[1-4]$/.test(process.env.PART??'') &&
+  process.argv.includes('scripts/ediel-source-owner-native.config.ts') &&
+  process.argv.includes('--reporter=./scripts/ci-four-ids.mjs')
+if (measureFour) hJobs.push('measure-four')
 function loadHistoricalH() {
   if(process.env.GITHUB_ACTIONS==='true' && !hJobs.includes(process.env.GITHUB_JOB??'')) {
     throw Error('historical_h_job_not_authorized')
@@ -69,7 +80,7 @@ const historical=defineConfig({
     async resolveId(source,importer,options) {
       const historical=source.startsWith('@historical-h/')
       if(!historical && !source.startsWith('@/')) return null
-      if(historical && nativeShard && importer!==resolve(root,'scripts/helpers/nationalRescissionNative.ts')) {
+      if(historical && (nativeShard || measureFour) && importer!==resolve(root,'scripts/helpers/nationalRescissionNative.ts')) {
         throw Error('historical_h_unexpected_importer')
       }
       if(historical) archive??=loadHistoricalH()
