@@ -1,3 +1,4 @@
+import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { supabaseService } from '@/lib/supabase/service'
@@ -119,7 +120,7 @@ async function loadRouteReadiness() {
     .limit(500)
 
   if (result.error) {
-    if (isMissingSchemaError(result.error)) return { rows: [] as RouteReadinessRow[], error: 'Migrationen för route-readiness saknas eller är inte körd ännu.' }
+    if (isMissingSchemaError(result.error)) return { rows: [] as RouteReadinessRow[], error: 'Kontrollen är inte tillgänglig ännu. Kontakta supporten.' }
     throw result.error
   }
 
@@ -198,15 +199,15 @@ function firstParam(value: string | string[] | undefined): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
-function renderCompanyRouteCard(row: CompanyRouteReadinessRow) {
+function renderCompanyRouteCard(row: CompanyRouteReadinessRow, technical: boolean) {
   const isProduction = row.environment === 'production'
   const isTest = row.environment === 'test'
   const operationalReady = row.operational_route_ready === true
   const materializeLabel = isProduction
-    ? 'Materialisera production-route'
+    ? 'Skapa meddelandeväg för drift'
     : isTest
-      ? 'Materialisera test-route'
-      : 'Materialisera route'
+      ? 'Skapa meddelandeväg för prov'
+      : 'Skapa meddelandeväg'
   // Approval is only valid for a production row whose operational route exists
   // and whose production lock is still locked. Never shown for test rows.
   const showApproval = isProduction && operationalReady && row.production_send_lock_status === 'locked'
@@ -214,9 +215,11 @@ function renderCompanyRouteCard(row: CompanyRouteReadinessRow) {
 
   return (
     <div key={`${row.company_id}-${row.grid_owner_id}-${row.platform_actor_route_id}-${row.message_family}-${row.message_code}-${row.environment}`} className="rounded-xl border border-slate-200 bg-white p-3 text-sm">
-      <div className="font-medium text-slate-950">{field(row.grid_owner_name)} · {field(row.message_family)}/{field(row.message_code)} · {field(row.environment)}</div>
-      <div className="mt-1 text-xs text-slate-600">Ediel-ID {field(row.grid_owner_ediel_id)} · blocker {field(row.blocker_code)} · operativ meddelandeväg {field(operationalReady)} · sändspärr {field(row.production_send_lock_status)}</div>
-      <div className="mt-1 text-xs text-slate-600">{row.readiness_message ?? 'Operativ route eller send-readiness saknas.'}</div>
+      <div className="font-medium text-slate-950">{field(row.grid_owner_name)} · {row.message_family === 'PRODAT' ? 'Avtalsärenden' : row.message_family === 'UTILTS' ? 'Mätvärden' : 'Meddelanden'} · {isProduction ? 'Drift' : isTest ? 'Prov' : 'Kontrollera miljön'}</div>
+      <p>{!operationalReady ? 'Meddelandevägen saknas eller behöver kontrolleras.' : showApproval ? 'Första utskicket väntar på godkännande.' : 'Kontrollera att utskick är tillåtna.'}</p>
+      {technical && <details className="mt-1 text-xs text-slate-600"><summary>Tekniska uppgifter</summary>
+        {field(row.grid_owner_ediel_id)} · {field(row.message_family)}/{field(row.message_code)} · {field(row.blocker_code)} · {field(row.production_send_lock_status)} · {row.readiness_message}
+      </details>}
       <div className="mt-3 flex flex-wrap gap-2">
         {canMaterialize ? (
           <form action={materializeCompanyGridOwnerRouteAction}>
@@ -258,71 +261,72 @@ const STATUS_BANNERS: Record<string, string> = {
   security_policy_not_approved: 'Rutten är fortfarande stängd: säkerhetskraven är inte uppfyllda.',
   production_smime_required: 'Rutten är fortfarande stängd: den är inte inställd på kryptering.',
   production_prodat_smime_required: 'Rutten är fortfarande stängd: den är inte inställd på kryptering.',
-  materialized: 'Operativ route materialiserades.',
+  materialized: 'Meddelandevägen har skapats.',
   production_approved: 'Första produktionssändningen godkändes.',
-  platform_route_missing: 'Verifierad global route saknas för nätägaren.',
-  grid_owner_missing: 'Nätägaren saknas i masterdata.',
-  grid_owner_actor_mismatch: 'Nätägaren är inte kopplad till routens marknadsaktör.',
-  platform_route_not_verified: 'Den globala routen är inte verifierad/aktiv ännu.',
-  platform_route_environment_mismatch: 'Routens miljö matchar inte vald miljö.',
+  platform_route_missing: 'Nätägaren saknar en kontrollerad meddelandeväg.',
+  grid_owner_missing: 'Nätägaren saknas i registret.',
+  grid_owner_actor_mismatch: 'Meddelandevägen hör till en annan aktör än nätägaren.',
+  platform_route_not_verified: 'Meddelandevägen är inte kontrollerad och aktiv ännu.',
+  platform_route_environment_mismatch: 'Meddelandevägen gäller en annan miljö.',
   sender_settings_missing: 'Avsändarinställning saknas för bolag/miljö.',
   ambiguous_sender_settings: 'Flera avsändarinställningar matchar – välj entydig.',
-  route_materialization_postcheck_failed: 'Raderna skrevs men readiness bekräftades inte. Kontrollera route-profil.',
-  route_materialization_failed: 'Route kunde inte materialiseras. Se audit-logg för teknisk orsak.',
-  operational_route_missing: 'Operativ route måste materialiseras innan produktion godkänns.',
+  route_materialization_postcheck_failed: 'Uppgifterna sparades men kontrollen är inte klar.',
+  route_materialization_failed: 'Meddelandevägen kunde inte skapas. Kontrollera avsändare och mottagare.',
+  operational_route_missing: 'Skapa meddelandevägen innan du godkänner drift.',
   invalid_environment: 'Ogiltig miljö angavs.',
-  missing_required_identifiers: 'Bolag, nätägare och aktörsroute krävs.',
+  missing_required_identifiers: 'Välj bolag, nätägare och meddelandeväg.',
   missing_company: 'Bolag saknas.',
   production_approval_failed: 'Produktionsgodkännandet kunde inte sparas.',
-  communication_route_insert_failed: 'Communication route kunde inte skapas. Kontrollera route-typ, scope och bolagsdata.',
-  communication_route_update_failed: 'Communication route kunde inte uppdateras. Kontrollera befintlig route och constraints.',
-  ediel_route_profile_insert_failed: 'Ediel route profile kunde inte skapas. Kontrollera avsändarinställningar och profil-schema.',
-  ediel_route_profile_update_failed: 'Ediel route profile kunde inte uppdateras. Kontrollera befintlig profil och constraints.',
-  company_market_party_route_insert_failed: 'Bolagets operativa route kunde inte skapas. Kontrollera unik route-identitet (bolag/miljö/meddelandekod).',
-  company_market_party_route_update_failed: 'Bolagets operativa route kunde inte uppdateras. Kontrollera befintlig route och constraints.',
-  schema_mismatch: 'Databasens schema matchar inte route-materialiseringen. Kör senaste migrationerna.',
-  duplicate_route_conflict: 'En aktiv operativ route finns redan för samma identitet. Inaktivera dubbletten innan ny materialisering.',
-  sender_settings_ambiguous: 'Flera avsändarinställningar matchar – välj en entydig innan materialisering.',
-  bulk_dry_run_completed: 'Bulk dry-run slutförd. Se audit-logg för kandidater och detaljer.',
-  bulk_no_candidates_dry_run: 'Bulk dry-run hittade inga saknade operativa routes.',
-  bulk_no_candidates_apply: 'Bulk apply hittade inga saknade operativa routes att materialisera.',
-  bulk_materialized_and_repaired: 'Saknade operativa routes materialiserades och relaterade null-route-rader reparerades.',
-  bulk_partially_materialized: 'Bulk materialisering kördes delvis. Vissa rader blockerades – se audit-logg.',
-  bulk_materialization_failed: 'Bulk materialisering kunde inte köras. Se audit-logg för teknisk orsak.',
-  bulk_materialization_blocked: 'Bulk materialisering blockerades av readiness-krav.',
-  platform_route_missing_or_not_verified: 'Global route saknas, är inte verifierad eller saknar kommunikationsadress.',
-  ediel_identity_missing: 'Avsändar- eller mottagande Ediel-ID saknas.',
+  communication_route_insert_failed: 'Meddelandevägen kunde inte skapas.',
+  communication_route_update_failed: 'Meddelandevägen kunde inte uppdateras.',
+  ediel_route_profile_insert_failed: 'Inställningarna för utskick kunde inte skapas.',
+  ediel_route_profile_update_failed: 'Inställningarna för utskick kunde inte uppdateras.',
+  company_market_party_route_insert_failed: 'Bolagets meddelandeväg kunde inte skapas.',
+  company_market_party_route_update_failed: 'Bolagets meddelandeväg kunde inte uppdateras.',
+  schema_mismatch: 'Tjänsten behöver uppdateras innan uppgifterna kan sparas.',
+  duplicate_route_conflict: 'Det finns redan en aktiv meddelandeväg med samma uppgifter.',
+  sender_settings_ambiguous: 'Flera avsändare passar. Välj vilken som ska användas.',
+  bulk_dry_run_completed: 'Förslaget är klart. Du hittar resultatet i händelseloggen.',
+  bulk_no_candidates_dry_run: 'Kontrollen hittade inga meddelandevägar som saknas.',
+  bulk_no_candidates_apply: 'Alla meddelandevägar finns redan.',
+  bulk_materialized_and_repaired: 'Meddelandevägar har skapats och saknade kopplingar har rättats.',
+  bulk_partially_materialized: 'Bara en del av meddelandevägarna kunde skapas.',
+  bulk_materialization_failed: 'Meddelandevägarna kunde inte skapas.',
+  bulk_materialization_blocked: 'Vissa krav är inte uppfyllda. Inga meddelandevägar skapades.',
+  platform_route_missing_or_not_verified: 'Kontrollera mottagarens adress och meddelandeväg.',
+  ediel_identity_missing: 'Avsändarens eller mottagarens nummer saknas.',
 }
 
 // Admin-safe next action per reason code. Raw SQL/constraint detail stays in
 // the audit log; the UI only shows a controlled, actionable hint.
 const NEXT_ACTIONS: Record<string, string> = {
-  communication_route_insert_failed: 'Kontrollera att route-typ är ediel_partner och att scope/bolag är giltiga, försök sedan igen.',
-  communication_route_update_failed: 'Granska den befintliga communication route och försök igen.',
-  ediel_route_profile_insert_failed: 'Säkerställ aktiva avsändarinställningar för bolag/miljö/meddelandefamilj och försök igen.',
-  ediel_route_profile_update_failed: 'Granska den befintliga route-profilen och försök igen.',
-  company_market_party_route_insert_failed: 'Inaktivera eventuell dubblett-route och försök igen.',
-  company_market_party_route_update_failed: 'Granska den befintliga operativa routen och försök igen.',
-  schema_mismatch: 'Kör senaste Supabase-migrationerna och försök igen.',
-  duplicate_route_conflict: 'Inaktivera den befintliga aktiva routen med samma identitet och försök igen.',
-  route_materialization_postcheck_failed: 'Kontrollera route-profil och constraints, försök sedan materialisera igen.',
-  sender_settings_missing: 'Lägg in en aktiv Ediel-aktör för rätt bolag, roll och miljö.',
-  sender_settings_ambiguous: 'Inaktivera dubbletter eller välj en entydig avsändarinställning.',
-  platform_route_not_verified: 'Verifiera aktörsregistrets route innan operativ materialisering.',
-  platform_route_environment_mismatch: 'Välj en global route i samma miljö som kundflödet.',
-  grid_owner_actor_mismatch: 'Koppla nätägaren till samma verifierade marknadsaktör som routen.',
-  operational_route_missing: 'Materialisera den operativa routen innan du godkänner produktion.',
-  bulk_partially_materialized: 'Öppna audit-loggen för sample/radresultat och kör ny dry-run efter åtgärd.',
-  bulk_materialization_failed: 'Kontrollera RPC/migration och kör dry-run igen.',
-  bulk_materialization_blocked: 'Åtgärda första blocker-koden från audit-loggen och kör dry-run igen.',
-  platform_route_missing_or_not_verified: 'Verifiera global route och kommunikationsadress innan bulk körs igen.',
-  ediel_identity_missing: 'Komplettera avsändar-/mottagar-Ediel-ID innan bulk körs igen.',
+  communication_route_insert_failed: 'Kontrollera bolagets avsändare och nätägarens adress innan du försöker igen.',
+  communication_route_update_failed: 'Kontrollera bolagets avsändare och nätägarens adress innan du försöker igen.',
+  ediel_route_profile_insert_failed: 'Kontrollera bolagets avsändare och nätägarens adress innan du försöker igen.',
+  ediel_route_profile_update_failed: 'Kontrollera bolagets avsändare och nätägarens adress innan du försöker igen.',
+  company_market_party_route_insert_failed: 'Kontrollera om en tidigare meddelandeväg redan kan användas.',
+  company_market_party_route_update_failed: 'Kontrollera bolagets avsändare och nätägarens adress innan du försöker igen.',
+  schema_mismatch: 'Kontakta supporten.',
+  duplicate_route_conflict: 'Kontrollera om en tidigare meddelandeväg redan kan användas.',
+  route_materialization_postcheck_failed: 'Kontrollera bolagets avsändare och nätägarens adress innan du försöker igen.',
+  sender_settings_missing: 'Kontrollera bolagets avsändare och nätägarens adress innan du försöker igen.',
+  sender_settings_ambiguous: 'Kontrollera bolagets avsändare och nätägarens adress innan du försöker igen.',
+  platform_route_not_verified: 'Kontrollera bolagets avsändare och nätägarens adress innan du försöker igen.',
+  platform_route_environment_mismatch: 'Kontrollera om du arbetar med prov eller drift.',
+  grid_owner_actor_mismatch: 'Kontrollera bolagets avsändare och nätägarens adress innan du försöker igen.',
+  operational_route_missing: 'Välj bolag och kontrollera nätägarens uppgifter.',
+  bulk_partially_materialized: 'Se händelseloggen, rätta uppgifterna och visa förslaget igen.',
+  bulk_materialization_failed: 'Se händelseloggen, rätta uppgifterna och visa förslaget igen.',
+  bulk_materialization_blocked: 'Se händelseloggen, rätta uppgifterna och visa förslaget igen.',
+  platform_route_missing_or_not_verified: 'Kontrollera bolagets avsändare och nätägarens adress innan du försöker igen.',
+  ediel_identity_missing: 'Kontrollera bolagets avsändare och nätägarens adress innan du försöker igen.',
 }
 
 export default async function EdielRouteReadinessPage(props: {
   searchParams?: Promise<Record<string, string | string[] | undefined>>
 }) {
   const context = await requirePlatformAdminAccess()
+  const technical = Boolean(context.isPlatformAdmin && context.roles?.some(isPlatformSuperAdminRole))
   const searchParams = (await props.searchParams) ?? {}
   const filters: CompanyRouteFilters = {
     query: firstParam(searchParams.q),
@@ -337,8 +341,8 @@ export default async function EdielRouteReadinessPage(props: {
     ? {
         kind: statusKind,
         code: bannerCode,
-        message: STATUS_BANNERS[bannerCode ?? ''] ?? (statusKind === 'ok' ? 'Åtgärden lyckades.' : 'Åtgärden kunde inte slutföras.'),
-        nextAction: statusKind === 'error' ? (NEXT_ACTIONS[bannerCode ?? ''] ?? null) : null,
+        message: (bannerCode && Object.hasOwn(STATUS_BANNERS, bannerCode) ? STATUS_BANNERS[bannerCode] : null) ?? (statusKind === 'ok' ? 'Åtgärden lyckades.' : 'Åtgärden kunde inte slutföras.'),
+        nextAction: statusKind === 'error' ? (bannerCode && Object.hasOwn(NEXT_ACTIONS, bannerCode) ? NEXT_ACTIONS[bannerCode] : null) : null,
       }
     : null
 
@@ -384,8 +388,8 @@ export default async function EdielRouteReadinessPage(props: {
       {banner ? (
         <section className={`rounded-2xl border p-4 text-sm ${banner.kind === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-red-200 bg-red-50 text-red-800'}`}>
           <div className="font-medium">{banner.message}</div>
-          {banner.kind === 'error' && banner.code ? (
-            <div className="mt-1 text-xs opacity-80">Orsakskod: {banner.code}</div>
+          {technical && banner.kind === 'error' && banner.code ? (
+            <details className="mt-1 text-xs"><summary>Tekniska uppgifter</summary>{banner.code}</details>
           ) : null}
           {banner.nextAction ? (
             <div className="mt-1 text-xs">Nästa steg: {banner.nextAction}</div>
@@ -399,7 +403,7 @@ export default async function EdielRouteReadinessPage(props: {
           <li>Global nätägare verifierad i aktörsregistret är <strong>inte</strong> samma sak som att bolagets operativa meddelandeväg är klar.</li>
           <li>Att skapa en meddelandeväg för bolaget är <strong>inte</strong> ett produktionsgodkännande.</li>
           <li>Produktionsgodkännande blir möjligt <strong>först efter</strong> att det finns en meddelandeväg för drift.</li>
-          <li>Test och produktion är separata banor. En testroute kan aldrig användas i produktion och tvärtom.</li>
+          <li>Prov och drift har alltid skilda meddelandevägar.</li>
         </ul>
       </section>
 
@@ -408,7 +412,7 @@ export default async function EdielRouteReadinessPage(props: {
       <section className="rounded-2xl border border-purple-200 bg-purple-50 p-4 shadow-sm">
         <h2 className="text-base font-semibold text-purple-950">Skapa de meddelandevägar som saknas</h2>
         <p className="mt-1 text-sm text-purple-900">
-          Kör först dry-run. Apply skapar bara bolagets operativa routes för verifierade kandidater och reparerar relaterade null-route-rader. Den skickar aldrig SMTP och godkänner aldrig produktion.
+          Börja med att visa förslaget. Du kan sedan skapa meddelandevägar för kontrollerade mottagare och rätta saknade kopplingar. Inget skickas och drift godkänns inte.
         </p>
         <form action={bulkMaterializeOperationalRoutesAction} className="mt-4 grid gap-3 md:grid-cols-5">
           <input aria-label="company_id"
@@ -429,10 +433,10 @@ export default async function EdielRouteReadinessPage(props: {
             <option value="UTILTS">Mätvärden</option>
           </select>
           <select aria-label="Läge" name="mode" defaultValue="dry-run" className="rounded-xl border border-purple-200 px-3 py-2 text-sm">
-            <option value="dry-run">Dry-run</option>
-            <option value="apply">Apply + repair</option>
+            <option value="dry-run">Visa förslag</option>
+            <option value="apply">Skapa och rätta meddelandevägar</option>
           </select>
-          <button className="rounded-xl bg-purple-950 px-3 py-2 text-sm font-medium text-white hover:bg-purple-900 md:col-span-1">Kör bulk</button>
+          <button className="rounded-xl bg-purple-950 px-3 py-2 text-sm font-medium text-white hover:bg-purple-900 md:col-span-1">Fortsätt</button>
         </form>
       </section>
 
@@ -460,9 +464,9 @@ export default async function EdielRouteReadinessPage(props: {
       {productionCompanyRows.length > 0 ? (
         <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-sm">
           <h2 className="text-base font-semibold text-amber-950">Meddelandevägar i drift som behöver åtgärdas</h2>
-          <p className="mt-1 text-sm text-amber-900">Materialisera operativ produktions-route innan kundautomation försöker finalisera Z01. Produktionsgodkännande visas först när operativ route finns och låset är aktivt.</p>
+          <p className="mt-1 text-sm text-amber-900">Skapa meddelandevägen innan kundens anmälan kan slutföras. Du kan godkänna första utskicket när vägen finns och utskick fortfarande är spärrade.</p>
           <div className="mt-4 grid gap-3">
-            {productionCompanyRows.map((row) => renderCompanyRouteCard(row))}
+            {productionCompanyRows.map((row) => renderCompanyRouteCard(row, technical))}
           </div>
         </section>
       ) : null}
@@ -476,7 +480,7 @@ export default async function EdielRouteReadinessPage(props: {
           <h2 className="text-base font-semibold text-sky-950">Meddelandevägar för prov som behöver åtgärdas</h2>
           <p className="mt-1 text-sm text-sky-900">Testbanan är helt separat från produktion. Produktionsgodkännande visas aldrig för testrader.</p>
           <div className="mt-4 grid gap-3">
-            {testCompanyRows.map((row) => renderCompanyRouteCard(row))}
+            {testCompanyRows.map((row) => renderCompanyRouteCard(row, technical))}
           </div>
         </section>
       ) : null}
@@ -485,7 +489,7 @@ export default async function EdielRouteReadinessPage(props: {
         <section className="rounded-2xl border border-slate-200 bg-slate-50 p-4 shadow-sm">
           <h2 className="text-base font-semibold text-slate-950">Meddelandevägar utan tydlig miljö</h2>
           <div className="mt-4 grid gap-3">
-            {otherCompanyRows.map((row) => renderCompanyRouteCard(row))}
+            {otherCompanyRows.map((row) => renderCompanyRouteCard(row, technical))}
           </div>
         </section>
       ) : null}
@@ -508,7 +512,7 @@ export default async function EdielRouteReadinessPage(props: {
       <section className="grid gap-4 lg:grid-cols-2">
         <form action={bulkRouteReadinessByStatusAction} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <h2 className="text-base font-semibold text-slate-950">Kontrollera flera meddelandevägar</h2>
-          <p className="mt-1 text-sm text-slate-600">Kör samma åtgärd på upp till 500 rader med vald status. Bulk-verifiering sätter aldrig autosändning till på.</p>
+          <p className="mt-1 text-sm text-slate-600">Kör samma åtgärd på upp till 500 rader med vald status. Kontrollen startar inga automatiska utskick.</p>
           <div className="mt-4 grid gap-3 md:grid-cols-3">
             <select aria-label="Beredskapsstatus" name="readinessStatus" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
               {ORDER.map((status) => <option key={status} value={status}>{routeReadinessLabel(status)}</option>)}
@@ -519,7 +523,7 @@ export default async function EdielRouteReadinessPage(props: {
               <option value="mark_not_relevant">Markera ej relevant</option>
               <option value="contact_only_supplier">Markera suppliers contact-only</option>
             </select>
-            <button className="rounded-xl bg-slate-950 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800">Kör bulkåtgärd</button>
+            <button className="rounded-xl bg-slate-950 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800">Utför för valda rader</button>
           </div>
         </form>
 

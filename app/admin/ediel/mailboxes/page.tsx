@@ -169,7 +169,7 @@ export default async function EdielMailboxesPage() {
             <h2 className="text-xl font-black text-slate-950">Brevlådans status</h2>
             <div className="flex gap-2">
               <Link href="/admin/inbound-mail" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700">Inbound mail engine</Link>
-              <Link href="/admin/inbound-mail/diagnostics" className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white">Diagnostik</Link>
+              <Link href="/admin/inbound-mail/diagnostics" className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white">Kontrollera inkommande post</Link>
             </div>
           </div>
           <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200">

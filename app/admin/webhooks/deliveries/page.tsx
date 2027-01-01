@@ -1,3 +1,4 @@
+import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { randomUUID } from 'node:crypto'
 import Link from 'next/link'
@@ -31,10 +32,11 @@ export default async function WebhookDeliveriesPage({ searchParams }: { searchPa
   const commandError = resolved.error === 'action_unavailable' ? WEBHOOK_COMMAND_UNAVAILABLE
     : resolved.error === 'action_unconfirmed' ? WEBHOOK_COMMAND_UNCONFIRMED : null
   const isPlatformAdmin = isPlatformAdminContext(access)
+  const technical = isPlatformAdmin && Boolean(access.roles?.some(isPlatformSuperAdminRole))
   const companyId = isPlatformAdmin ? null : tenantScope.companyId
   const [deliveries, subscriptions] = await Promise.all([
-    listWebhookDeliveries({ companyId, status, limit: 150, includeDiagnostics: isPlatformAdmin }),
-    listWebhookSubscriptions({ companyId, limit: 100, includeDiagnostics: isPlatformAdmin }),
+    listWebhookDeliveries({ companyId, status, limit: 150, includeDiagnostics: technical }),
+    listWebhookSubscriptions({ companyId, limit: 100, includeDiagnostics: technical }),
   ])
   const canReadApplications = canPresentAdminLink(access, { anyOf: ['customers.read', 'customers.write', 'billing_underlay.read'] })
   const companies = [...new Set([...subscriptions, ...deliveries].map(row => row.company_id))]
@@ -79,7 +81,7 @@ export default async function WebhookDeliveriesPage({ searchParams }: { searchPa
             <input type="hidden" name="request_id" value={randomUUID()} />
             <button className="min-h-10 rounded-xl border border-slate-300 px-3 py-2 font-semibold">Skicka testhändelse</button>
           </form> : <p className="mt-2 text-xs text-slate-600">{subscription.status === 'active' ? 'Tester och omsändningar görs av bolagets administratör.' : 'Anslutningen måste vara aktiv för att kunna testas.'}</p>}
-          {isPlatformAdmin ? <details className="mt-2"><summary className="cursor-pointer text-xs font-semibold">Tekniska uppgifter</summary><p className="mt-2 break-all text-xs">{subscription.companies?.name ?? subscription.company_id} · {subscription.integration_api_clients?.name ?? 'API-klient saknas'} · {(subscription.event_types ?? []).join(', ')}</p></details> : null}
+          {technical ? <details className="mt-2"><summary className="cursor-pointer text-xs font-semibold">Tekniska uppgifter</summary><p className="mt-2 break-all text-xs">{subscription.companies?.name ?? subscription.company_id} · {subscription.integration_api_clients?.name ?? 'API-klient saknas'} · {(subscription.event_types ?? []).join(', ')}</p></details> : null}
         </article>)}
       </div>
     </details>
@@ -117,7 +119,7 @@ export default async function WebhookDeliveriesPage({ searchParams }: { searchPa
                 <button className="min-h-10 rounded-xl border border-slate-300 px-3 py-2">Ignorera leverans</button>
               </form> : null}
             </div></details> : null}
-            {isPlatformAdmin && delivery.diagnostics ? <details className="mt-3"><summary className="cursor-pointer font-semibold">Tekniska uppgifter</summary><p className="mt-2 break-all text-xs">{delivery.diagnostics.event_type} · {delivery.diagnostics.domain_event_id} · HTTP {delivery.diagnostics.response_status ?? '—'} · Försök {delivery.diagnostics.attempts}/{delivery.diagnostics.max_attempts}</p><p className="mt-1 break-words text-xs">{delivery.diagnostics.failure_reason}</p><pre className="mt-2 max-h-64 max-w-full overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(delivery.diagnostics.payload, null, 2)}</pre></details> : null}
+            {technical && delivery.diagnostics ? <details className="mt-3"><summary className="cursor-pointer font-semibold">Tekniska uppgifter</summary><p className="mt-2 break-all text-xs">{delivery.diagnostics.event_type} · {delivery.diagnostics.domain_event_id} · HTTP {delivery.diagnostics.response_status ?? '—'} · Försök {delivery.diagnostics.attempts}/{delivery.diagnostics.max_attempts}</p><p className="mt-1 break-words text-xs">{delivery.diagnostics.failure_reason}</p><pre className="mt-2 max-h-64 max-w-full overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(delivery.diagnostics.payload, null, 2)}</pre></details> : null}
           </article>
         })}
       </div>

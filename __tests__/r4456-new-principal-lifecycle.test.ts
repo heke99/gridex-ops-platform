@@ -621,14 +621,14 @@ it('förbereder kvittensrutter före godkännandet', async () => {
   const routePage = () => page(routes({ searchParams: Promise.resolve({}) }))
   const before = await routePage()
   expect(before.includes('Pröva och öppna bolagets rutter')).toBe(true)
-  const routeButtons = before.match(/<form\b[^>]*>[^]*?<\/form>/g)?.filter(row => row.includes('Materialisera production-route') && row.includes(company)) ?? []
+  const routeButtons = before.match(/<form\b[^>]*>[^]*?<\/form>/g)?.filter(row => row.includes('Skapa meddelandeväg för drift') && row.includes(company)) ?? []
   expect(routeButtons.length).toBe(2)
   for (const button of routeButtons) {
     const fields = Object.fromEntries(Array.from(button.matchAll(/<input[^>]*name="([^"]+)"[^>]*value="([^"]*)"/g), v => [v[1], v[2]]))
     expect(fields.companyId).toBe(company)
     expect(['PRODAT', 'UTILTS']).toContain(fields.messageFamily)
     if (fields.messageFamily === 'UTILTS') {
-      expect(before.includes('Apply + repair')).toBe(true)
+      expect(before.includes('Skapa och rätta meddelandevägar')).toBe(true)
       const filter = { companyId: company, messageFamily: 'UTILTS', environment: 'production' }
       const planned = await submit(bulkMaterializeOperationalRoutesAction, { ...filter, mode: 'dry-run' })
       expect(planned.code, planned.code).toBe('bulk_dry_run_completed')
@@ -676,7 +676,7 @@ it('prövar de fasta rutterna med bolagets godkända avsändarprofil', async () 
   const { openCompanyProductionRoutesAction } = await import('@/app/admin/ediel/route-readiness/actions')
   const routes = (await import('@/app/admin/ediel/route-readiness/page')).default
   const routePage = () => page(routes({ searchParams: Promise.resolve({}) }))
-  const approval = (await routePage()).match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes(company) && r.includes('Godkänn första production-send'))
+  const approval = (await routePage()).match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes(company) && r.includes('Godkänn första utskicket'))
   expect(approval).toBeUndefined()
   expect(approvalErrors).toEqual([])
   const opened = await submit(openCompanyProductionRoutesAction, { companyId: company })
