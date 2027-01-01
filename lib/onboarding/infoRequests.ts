@@ -20,10 +20,7 @@ import {
   makeCustomerOperationBlocker,
   type CustomerOperationBlocker,
 } from "@/lib/customer-operations/blockers";
-import {
-  Z01_FACILITY_IDENTIFIER_BLOCKER_CODE,
-  Z01_FACILITY_IDENTIFIER_ROUTE_STATUS,
-} from "@/lib/customer-operations/z01Prerequisites";
+import { Z01_FACILITY_IDENTIFIER_BLOCKER_CODE, Z01_FACILITY_IDENTIFIER_ROUTE_STATUS } from "@/lib/customer-operations/z01Prerequisites";
 
 export type CustomerOption = {
   id: string;
