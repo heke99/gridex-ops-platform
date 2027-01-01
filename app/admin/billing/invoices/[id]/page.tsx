@@ -136,9 +136,13 @@ export default async function InvoiceReviewDetailPage({ params, searchParams }: 
     }
   }
 
-  // Bara ett utkast som inte har lämnat systemet. Databasen prövar samma sak igen.
+  // Ett avvisat utkast kräver ett eget beslut och ett verifierbart avslag i databasen.
+  const rejected = invoice.status === 'failed' && detail.item.status === 'rejected' && detail.item.provider === 'capway_aptic'
+    && !invoice.invoice_number && !invoice.issued_at && !invoice.paid_at && !detail.item.sent_at && !detail.item.provider_delivery_uncertain
+    && !detail.item.provider_confirmed_at && !detail.item.provider_invoice_guid && !detail.item.provider_invoice_id && !detail.item.provider_invoice_number
+  const unsent = invoice.status === 'draft' && detail.item.status === 'pending'
   let voidable: string | null = null
-  if (invoiceId && invoice.status === 'draft' && detail.item.status === 'pending' && !fileExport && !reservation && !detail.reservationReadFailed && user?.id === admin.userId) {
+  if (invoiceId && (unsent || rejected) && !fileExport && !reservation && !detail.reservationReadFailed && user?.id === admin.userId) {
     try {
       if (await canPresentOperationalAction(['billing_underlay.export'], companyId)) voidable = invoiceId
     } catch (error) {
@@ -238,10 +242,13 @@ export default async function InvoiceReviewDetailPage({ params, searchParams }: 
           {detail.exportStatus.needsAction ? (
             <p className="mt-1">{fileExport
               ? 'Kontrollera den sparade fakturafilen.'
-              : 'Kontrollera överföringen innan fakturan skickas vidare. Ett registrerat godkännande gäller fortfarande själva fakturaunderlaget.'}</p>
+              : detail.item.status === 'rejected'
+                ? 'Överföringen är markerad som avvisad. Kontrollera med partnern om en faktura har skapats.'
+                : 'Kontrollera överföringen innan fakturan skickas vidare. Ett registrerat godkännande gäller fortfarande själva fakturaunderlaget.'}</p>
           ) : null}
           {isPlatformAdmin ? <details className="mt-3"><summary>Tekniska uppgifter</summary><pre className="overflow-auto whitespace-pre-wrap">{JSON.stringify({ status: detail.item.status, error: detail.item.error_payload }, null, 2)}</pre></details> : null}
         </section>
+        {voidable && rejected ? <VoidInvoiceDraftPanel rejected invoiceId={voidable} itemId={id} billingMonth={billingMonth} /> : null}
         {correctionOrigin && correctionAccess === 'available' ? (
           <InvoiceCorrectionPreparationPanel key={`${companyId}:${correctionOrigin.invoiceId}:${correctionOrigin.underlayId}`} {...correctionOrigin} />
         ) : correctionAccess === 'unavailable' ? (
@@ -369,7 +376,7 @@ export default async function InvoiceReviewDetailPage({ params, searchParams }: 
             </dl>
           </div>
         </section>
-        {voidable ? <VoidInvoiceDraftPanel invoiceId={voidable} itemId={id} billingMonth={billingMonth} /> : null}
+        {voidable && !rejected ? <VoidInvoiceDraftPanel invoiceId={voidable} itemId={id} billingMonth={billingMonth} /> : null}
       </main>
     </div>
   )

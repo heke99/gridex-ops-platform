@@ -1,5 +1,6 @@
 // masterplan: SC-031
 import { createHash } from 'node:crypto'
+import { join } from 'node:path'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { approveEdielInboundCase, createOrUpdateInboundProdatCase, parseInboundProdatBusinessData, type EdielInboundCaseRow } from '@/lib/ediel/inboundCases'
@@ -132,6 +133,12 @@ const approveSingle = () => approveEdielInboundCase({ actorUserId: ACTOR, compan
 const approveSelected = () => approveEdielInboundCase({ actorUserId: ACTOR, companyId: COMPANY, caseId: CASE, mode: 'update_existing_customer', selectedCustomerId: CUSTOMER, selectedSiteId: String(SELECTED.customer_sites.id), selectedMeteringPointId: String(SELECTED.metering_points.id) })
 
 
+// SQL-provet får samma privata katalog som detta prov. Vanliga enhetsprov sparar inget.
+function writeCohort(name: string, content: string) {
+  const dir = process.env.SC031_FIXTURE_DIR
+  if (dir) writeFileSync(join(dir, name), content, { flag: 'wx', mode: 0o600 })
+}
+
 const fixtureSourceBindings = () => Object.fromEntries(['lib/ediel/inboundCases.ts', 'lib/ediel/core/receivedProdatIgnoredFieldBinding.ts', 'lib/ediel/rulebook/fieldMatrix.ts', '__tests__/ediel-sc-031-source-owned-business-projection-root-20261014.test.ts'].map(path => [path, hash(readFileSync(new URL('../' + path, import.meta.url), 'utf8'))]))
 const readings = createProdatOwnSourceReadingSdk()
 const points = ['735123456789012345', '735123456789012352']
@@ -191,7 +198,7 @@ describe('SC-031 source-owned reference and installation business boundaries', (
         fixtures.push({ row, ignored, application: decision.prodatApplicationValidation, registers: decision.prodatApplicationValidation!.objects.map(o => parseInboundProdatBusinessData(row, { meteringPointId: o.objectId!, identityAgency: o.identityAgency! }).meteringPoint.registers) })
       }
       // Explicit local finite fixture output, not original/backend evidence.
-      writeFileSync(`/tmp/sc031-v4-qualified-supplier-${subtype}-cohorts.json`, JSON.stringify({ declaration: 'REAL TS canonical/binder under DECLARED SDK/legal/source/registry ports; NOT native DB authority', sourceBindings: fixtureSourceBindings(), subtype, fixtures }, null, 2) + '\n')
+      writeCohort(`sc031-v4-qualified-supplier-${subtype}-cohorts.json`, JSON.stringify({ declaration: 'REAL TS canonical/binder under DECLARED SDK/legal/source/registry ports; NOT native DB authority', sourceBindings: fixtureSourceBindings(), subtype, fixtures }, null, 2) + '\n')
     })
     it(`${subtype} ignored319 changes raw evidence but cannot change staging/reference/production`, async () => {
       install(supplier(reason, false)); const baseline = await stage()
@@ -238,7 +245,7 @@ describe('SC-031 source-owned reference and installation business boundaries', (
     const ignored = bindReceivedProdatIgnoredFields(decision.prodatIgnoredFields, row.raw_payload!)
     expect(ignored?.filter(f => f.fieldNumber === 'INSTALLATION_GROUP')).toHaveLength(2)
     expect(decision.prodatApplicationValidation?.objects).toHaveLength(2)
-    writeFileSync('/tmp/sc031-v4-qualified-N-component-cohort.json', JSON.stringify({ declaration: 'Canonical TS/binder N mechanics ONLY; actual SQL generic supplier role must HOLD ESCO source', sourceBindings: fixtureSourceBindings(), row, ignored, application: decision.prodatApplicationValidation, registers: decision.prodatApplicationValidation!.objects.map(o => parseInboundProdatBusinessData(row, { meteringPointId: o.objectId!, identityAgency: o.identityAgency! }).meteringPoint.registers) }, null, 2) + '\n')
+    writeCohort('sc031-v4-qualified-N-component-cohort.json', JSON.stringify({ declaration: 'Canonical TS/binder N mechanics ONLY; actual SQL generic supplier role must HOLD ESCO source', sourceBindings: fixtureSourceBindings(), row, ignored, application: decision.prodatApplicationValidation, registers: decision.prodatApplicationValidation!.objects.map(o => parseInboundProdatBusinessData(row, { meteringPointId: o.objectId!, identityAgency: o.identityAgency! }).meteringPoint.registers) }, null, 2) + '\n')
   })
   for (const alphabet of alphabets) it(`Z14N ignored IT changes raw/register evidence, not site staging (${alphabet.join('')})`, async () => {
     install(installation(false, alphabet)); const baseline = await stage()

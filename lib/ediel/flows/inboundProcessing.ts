@@ -95,6 +95,7 @@ import {
 } from "@/lib/ediel/core/runtimeDecision";
 import { buildSafeMasterdataProposal } from "@/lib/ediel/operationalVerification";
 import { holdInboundSModeTransactions } from "@/lib/ediel/energySharing/sModeInbound";
+import { finishStructuralReception } from "@/lib/ediel/prodat/automaticMeterExchange";
 import { createOrUpdateInboundProdatCase } from "@/lib/ediel/inboundCases";
 import {
   applyInboundProdatZ02ToCustomerInfoRequest,
@@ -290,6 +291,9 @@ async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageR
   }
 
   params.onCreated?.(ack.id);
+  if (params.ackFamily==='APERAK' && params.sourceMessage.message_code==='Z04' && params.applicationErrors?.some(e=>e.ercCode==='40' && e.fieldCode==='105'))
+    await createEdielMessageEvent({actorUserId:params.actorUserId,edielMessageId:params.sourceMessage.id,eventType:'validated',eventStatus:'success',
+      message:'Svar om okänd anläggning har skapats (APERAK 40/105).',payload:{createdAckMessageIds:[ack.id],erc:'40',ftx:'105'}});
   return ack;
 }
 
@@ -1500,18 +1504,15 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
           payload:{customerLifeEventEffect:'held',reason:formatErrorMessage(error,'Kundhändelsens native-verkställighet kunde inte bekräftas.'),authorizesBusinessEffects:false}})}
       }
       if(['Z06','Z10'].includes(runtimeMessage.message_code)){
-        // The complete committed physical partition reaches the same manual
+        // The complete committed physical partition reaches the same
         // native owner. No first parsed graph/point is written in this branch.
         await canonicalRuntime.sourceOwnerSession?.finish();
         const inboundCase=await createOrUpdateInboundProdatCase({actorUserId,message:runtimeMessage}).catch(noCaseWhenAllAreRejected(hasOwnNegative));
         const ackIds = [...technicalAckIds, ...earlyAckIds];
         if (!hasOwnNegative) await createAckIfMissing({actorUserId,sourceMessage:runtimeMessage,
           ackFamily:'CONTRL',outcome:'positive',onCreated:id=>ackIds.push(id)});
-        await createEdielMessageEvent({actorUserId,edielMessageId:runtimeMessage.id,eventType:'validated',eventStatus:'warning',
-          message:'PRODAT-objekten har lagts i källbunden granskning. Egna slutliga svar följer deras beständiga skrivkvitton.',
-          payload:{inboundCaseId:inboundCase?.id??null,createdAckMessageIds:[...new Set(ackIds)],reviewRequired:true,
-            objectScopes:canonicalRuntime.decision.prodatApplicationValidation?.objects.map(object=>({objectId:object.objectId,
-              identityAgency:object.identityAgency,lineIndex:object.registers[0]?.segmentIndex,applicationDecision:object.applicationDecision}))??[]}});
+        await finishStructuralReception({message:runtimeMessage,inboundCase,actorUserId,ackIds,hasOwnNegative,
+          application:canonicalRuntime.decision.prodatApplicationValidation})
         return runtimeMessage;
       }
       if(canonicalRuntime.domainObjectCount>0){

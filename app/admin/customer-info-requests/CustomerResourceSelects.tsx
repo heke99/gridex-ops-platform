@@ -1,10 +1,11 @@
 'use client'
 
+import { siteFromSelectedPoint } from '@/lib/customers/siteFromSelectedPoint'
 import { useState } from 'react'
 
 type CustomerOption = { id: string; label: string; sublabel: string | null }
 type SiteOption = { id: string; customerId: string; label: string; sublabel: string | null }
-type MeteringPointOption = { id: string; siteId: string; customerId: string | null; label: string; sublabel: string | null }
+type MeteringPointOption = { confirmedSiteId?: string | null; id: string; siteId: string; customerId: string | null; label: string; sublabel: string | null }
 
 const selectClass = 'h-11 rounded-2xl border border-slate-300 bg-white px-4 text-sm'
 
@@ -66,7 +67,7 @@ export default function CustomerResourceSelects({
           <select
             name="site_id"
             aria-label="Anläggning"
-            value={siteId}
+            value={siteId || siteFromSelectedPoint(meteringPointId, visibleMeteringPoints, visibleSites)}
             disabled={!customerId}
             onChange={(event) => {
               setSiteId(event.target.value)

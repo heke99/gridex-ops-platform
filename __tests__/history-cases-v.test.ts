@@ -105,6 +105,11 @@ const sheet = (cells: string, extra: Record<string, string> = {}) => parseEdielT
 })).buffer }).text
 
 describe('PROD-304: datum från Excel', () => {
+  it('läser sista Excel-kolumnen och avvisar kolumner utanför kalkylbladet', () => {
+    expect(sheet('<c r="XFD1"><v>12</v></c>')).toContain('12')
+    expect(() => sheet('<c r="XFE1"><v>12</v></c>')).toThrow('A–XFD')
+    expect(() => sheet('<c r="XFD1"><v>12</v></c><c><v>13</v></c>')).toThrow('A–XFD')
+  })
   it('visar datum som ÅÅÅÅ-MM-DD och rör inte vanliga tal', () => {
     expect(sheet('<c r="A1" s="1"><v>46143</v></c><c r="B1" s="2"><v>46143</v></c><c r="C1" s="0"><v>46143</v></c><c r="D1" s="3"><v>46143</v></c><c r="E1"><v>12000</v></c>'))
       .toContain('2026-05-01\t2026-05-01\t46143\t46143\t12000')

@@ -2,8 +2,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 
-const state = vi.hoisted(() => ({ tables: {} as Record<string, Record<string, unknown>[]>, sent: [] as string[], fail: false, companies: new Set<unknown>() }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => {
+const state = vi.hoisted(() => ({ rpc: vi.fn(), tables: {} as Record<string, Record<string, unknown>[]>, sent: [] as string[], fail: false, companies: new Set<unknown>() }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: state.rpc, from: (table: string) => {
   const eq: Record<string, unknown> = {}; let like = ''
   const query: Record<string, unknown> = {
     eq: (key: string, value: unknown) => { eq[key] = value; if (key === 'company_id') state.companies.add(value); return query },
@@ -25,7 +25,7 @@ const raw = (code: string, own: { reason?: string; interchange?: string; sender?
 const message = (code: string, own: Parameters<typeof raw>[1] = {}, row: Partial<EdielMessageRow> = {}) => ({ id: 'm', company_id: 'c', direction: 'inbound', message_standard: 'edifact', message_family: 'PRODAT',
   message_code: code, environment: 'production', created_at: '2026-12-31T09:00:00Z', raw_payload: raw(code, own), ...row }) as EdielMessageRow
 const koder = async (value: EdielMessageRow) => (await receivedOwnFactIssues(value)).map(({ prodatDiagnostic: d }) => d?.kind === 'application' ? `${d.ercCode}/${d.applicationCode}` : d?.kind === 'field' ? `42/${d.fieldNumber}` : d?.kind)
-beforeEach(() => { state.tables = {}; state.sent = []; state.fail = false; state.companies.clear() })
+beforeEach(() => { state.rpc.mockReset(); state.tables = {}; state.sent = []; state.fail = false; state.companies.clear() })
 
 describe('svar som reglerna låser', () => {
   it.each([['Z06', 'E64'], ['Z10', 'E58']])('%s %s för okänd anläggning och okänt ärende: 40/105', async (code, reason) => {
@@ -41,6 +41,20 @@ describe('svar som reglerna låser', () => {
     expect(await koder(message('Z06'))).toEqual([])
   })
   it.each([['Z04', 'Z22'], ['Z04', 'Z26'], ['Z04', 'Z70'], ['Z05', 'Z22']])('%s %s för okänd anläggning registreras av en handläggare och får inget eget svar', async (code, reason) => { expect(await koder(message(code, { reason }))).toEqual([]) })
+  const confirmation = (reason = 'Z22', it = POINT) => message('Z04', { reason, extra: `NAD+UD+199001011234:SE2:260'NAD+IT+${it}::9'` })
+  it.each(['Z22', 'Z23'])('Z04 %s kräver uttryckligt besked att alla egna kandidater saknas', async reason => {
+    state.rpc.mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: false }).mockResolvedValueOnce({ error: {} })
+    expect(await koder(confirmation(reason))).toEqual(['40/105'])
+    expect(state.rpc).toHaveBeenCalledWith('ediel_z04_without_candidate_v1', expect.objectContaining({ p_company_id: 'c', p_message_id: 'm', p_point: POINT }))
+    expect(await koder(confirmation(reason))).toEqual([])
+    expect(await koder(confirmation(reason))).toEqual([])
+  })
+  it.each(['match', 'elsewhere'])('respekterar tidigare val %s och motstridiga anläggnings-id', async choice => {
+    expect(await koder(confirmation('Z22', '735999888000000117'))).toEqual([])
+    state.tables.ediel_answer_choices = [{ choice, line_no: 1 }]
+    expect(await koder(confirmation())).toEqual([])
+    expect(state.rpc).not.toHaveBeenCalled()
+  })
   it('Z14 med okänd ärendereferens: 42/226, med känd: inget', async () => {
     expect(await koder(message('Z14', { reason: 'S17' }))).toEqual(['42/226'])
     state.tables.metering_permissions = [{ id: 'x' }]

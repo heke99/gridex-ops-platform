@@ -37,3 +37,18 @@ it('kräver en motivering i formuläret', () => {
   const html = renderToStaticMarkup(VoidInvoiceDraftPanel({ invoiceId: invoice, itemId: item, billingMonth: '2026-11' }))
   expect(html).toContain('Makulera utkastet'); expect(html).toMatch(/<textarea[^>]*required/)
 })
+
+it('kräver avstämning med partnern och skickar endast den valda exportposten i det egna bolaget', async () => {
+  const html = renderToStaticMarkup(VoidInvoiceDraftPanel({ invoiceId: invoice, itemId: item, billingMonth: '2026-11', rejected: true }))
+  expect(html).toContain('Makulera avvisat utkast')
+  expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*required/)
+  const data = form()
+  data.set('decision', 'void_rejected')
+  await expect(voidInvoiceDraftAction(data)).rejects.toThrow('draft_void=invoice_rejection_confirmation_required')
+  expect(port.rpc).not.toHaveBeenCalled()
+  data.set('partner_checked', 'yes')
+  port.rpc.mockResolvedValue({ data: { remainingHold: null } })
+  await expect(voidInvoiceDraftAction(data)).rejects.toThrow('/admin/billing?draft_void=voided&month=2026-11')
+  expect(port.rpc).toHaveBeenCalledExactlyOnceWith('gridex_void_rejected_invoice_v1', { p_company_id: company,
+    p_actor_user_id: user, p_invoice_id: invoice, p_item_id: item, p_reason: 'Fel uppgift', p_partner_checked: true })
+})

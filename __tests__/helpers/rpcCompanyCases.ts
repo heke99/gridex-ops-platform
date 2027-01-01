@@ -709,6 +709,29 @@ export const CASES: Record<string, Case | Case[]> = {
       update public.outbound_requests set status='sent';
       update public.ediel_messages m set outbound_request_id=r.id from public.outbound_requests r where r.company_id=m.company_id`,
   },
+  ediel_z04_without_candidate_v1: {
+    args: () => ({ p_point: '735999876543210123', p_li: 'OKAND-LI-97463', p_customer: '197511118888' }),
+    prepare: () => message('PRODAT', 'Z04', 'inbound', 'customer_id=null,site_id=null,metering_point_id=null,switch_request_id=null,outbound_request_id=null'),
+  },
+  // Båda bolagen har en godkänd returväg. Utkorgens id används för svaret
+  // så att original, svar, källkoppling och ruttprofil kan bytas oberoende.
+  ediel_ack_mirrors_prodat_subaddress_v1: {
+    args: pick => ({ p_message_id: pick('ediel_outbox'), p_source_id: pick('ediel_messages'), p_profile_id: pick('ediel_route_profiles'),
+      p_address: 'PRODAT', p_operation: `ediel_ack:${pick('ediel_messages')}:CONTRL:message`, p_family: 'CONTRL' }),
+    prepare: () => `${message('PRODAT', 'Z04')};
+      update public.ediel_messages set raw_payload=$wire$UNB+UNOC:3+11111:ZZ:PRODAT+22222:ZZ+261222:0800+FIL1++23-DDQ-PRODAT++++1'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z04+DOK1+9'UNT+3+1'UNZ+1+FIL1'$wire$;
+      update public.communication_routes set is_active=true,route_scope='ediel_ack',environment_type='bilateral_test',target_email='motpart@example.invalid',counterparty_ediel_id='11111';
+      update public.ediel_route_profiles p set communication_route_id=r.id,environment='test',is_active=true,is_enabled=true,
+        sender_ediel_id='22222',receiver_ediel_id='11111',counterparty_ediel_id='11111',application_reference='23-DDQ-PRODAT',mailbox='svar@example.invalid',
+        message_family='CONTRL',message_standard='edifact',payload_format='edifact',direction='outbound',valid_from=null,valid_to=null,
+        sender_subaddress=null,sender_sub_address=null,receiver_subaddress=null,receiver_sub_address=null,receiver_message_subaddress=null,counterparty_subaddress=null,subaddress_required=false
+        from public.communication_routes r where r.company_id=p.company_id;
+      insert into public.ediel_messages(id,company_id,direction,environment,message_family,message_code,related_message_id,source_operation_id,
+        route_profile_id,communication_route_id,sender_ediel_id,receiver_ediel_id,receiver_sub_address,receiver_email,mailbox)
+        select o.id,s.company_id,'outbound','test','CONTRL','CONTRL',s.id,'ediel_ack:'||s.id::text||':CONTRL:message',
+          p.id,p.communication_route_id,p.sender_ediel_id,p.receiver_ediel_id,'PRODAT','motpart@example.invalid',p.mailbox
+        from public.ediel_messages s join public.ediel_outbox o using(company_id) join public.ediel_route_profiles p using(company_id)`,
+  },
   // Skapa ett eget svar per bolag med utkorgsradens id så att provet kan byta svaret och originalet var för sig.
   // De egna id:na når fram till kontrollen av ett föråldrat sändningsförsök.
   gridex_apply_decided_contrl_v1: {
@@ -1024,6 +1047,7 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_release_corrected_underlay_v1: { args: () => ({ p_action: 'void_draft' }), prepare: () => `update public.customer_operation_tasks t set task_type='billing_underlay_correction_review',status='open',
     customer_id=u.customer_id,metering_point_id=u.metering_point_id,metadata=jsonb_build_object('billingUnderlayId',u.id) from public.billing_underlays u where u.company_id=t.company_id` },
   gridex_void_invoice_draft_v1: { prepare: () => invoiceItem },
+  gridex_void_rejected_invoice_v1: { args: pick => ({ p_item_id: pick('invoice_export_items'), p_partner_checked: true }), prepare: () => invoiceItem },
   gridex_void_invoice_fee_group_draft_v1: { args: () => ({ p_review_hash: 'a'.repeat(64) }) },
   gridex_list_consolidated_invoice_reviews_v1: { args: () => ({ p_billing_month: '2026-12', p_after_invoice_id: null }), prepare: () => both('gridex_invoice_groups.drafts', "billing_month='2026-12'") },
   gridex_preview_mixed_invoice_group_selection_v1: { args: () => ({ p_billing_month: '2026-12', p_environment: 'test' }),

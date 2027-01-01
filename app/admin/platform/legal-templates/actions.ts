@@ -14,7 +14,7 @@ import {
 
 const PAGE_PATH = '/admin/platform/legal-templates'
 
-const AUDIT_FAILED = 'The change was saved, but it could not be written to the audit log. Reload the page and tell operations.'
+const AUDIT_FAILED = 'Ändringen sparades men kunde inte loggas. Ladda om sidan och meddela driftansvarig.'
 
 function text(formData: FormData, key: string): string {
   return String(formData.get(key) ?? '').trim()
@@ -37,7 +37,7 @@ function isRedirectError(error: unknown) {
 
 function assertLegalType(value: string) {
   if (!isCanonicalLegalModule(value)) {
-    throw new Error('Unknown canonical legal module.')
+    throw new Error('Okänd malltyp.')
   }
 }
 
@@ -78,9 +78,9 @@ export async function createPlatformLegalTemplateAction(formData: FormData) {
     const publishNow = text(formData, 'publish_now') === 'on'
 
     assertLegalType(type)
-    if (!version) throw new Error('Version is required.')
-    if (!title) throw new Error('Title is required.')
-    if (!body) throw new Error('Body is required.')
+    if (!version) throw new Error('Ange version.')
+    if (!title) throw new Error('Ange en rubrik.')
+    if (!body) throw new Error('Fyll i malltexten.')
 
     const { data, error } = await supabaseService.rpc('gridex_create_legal_template_version', {
       p_module_key: type,
@@ -93,7 +93,7 @@ export async function createPlatformLegalTemplateAction(formData: FormData) {
     if (error) throw error
 
     const id = typeof data === 'string' ? data : null
-    if (!id) throw new Error('The saved version could not be read.')
+    if (!id) throw new Error('Det gick inte att läsa den sparade versionen.')
     const saved = await readTemplateVersion(id, 'status')
     if (saved.error) throw saved.error
     const published = saved.data?.status === 'published'
@@ -105,11 +105,11 @@ export async function createPlatformLegalTemplateAction(formData: FormData) {
     })
 
     revalidatePath(PAGE_PATH)
-    redirectBack({ ...(published ? { success: 'Canonical master template created and published.' }
-      : publishNow ? { error: 'The text was saved but is not published. Check the version in the list.' } : { success: 'Canonical master template created as draft.' }) })
+    redirectBack({ ...(published ? { success: 'Mallen har skapats och publicerats.' }
+      : publishNow ? { error: 'Texten sparades men har inte publicerats. Kontrollera versionen i listan.' } : { success: 'Mallen har sparats som utkast.' }) })
   } catch (error) {
     if (isRedirectError(error)) throw error
-    redirectBack({ error: error instanceof Error ? error.message : 'Could not create canonical master template.' })
+    redirectBack({ error: error instanceof Error ? error.message : 'Det gick inte att skapa mallen.' })
   }
 }
 
@@ -120,14 +120,14 @@ export async function updateDraftPlatformLegalTemplateAction(formData: FormData)
     const id = text(formData, 'id')
     const title = text(formData, 'title')
     const body = text(formData, 'body')
-    if (!id) throw new Error('Template is missing.')
-    if (!title) throw new Error('Title is required.')
-    if (!body) throw new Error('Body is required.')
+    if (!id) throw new Error('Välj en mall.')
+    if (!title) throw new Error('Ange en rubrik.')
+    if (!body) throw new Error('Fyll i malltexten.')
 
     const { data: existing, error: existingError } = await readTemplateVersion(id, 'id,type,version,status,metadata')
     if (existingError) throw existingError
-    if (!existing) throw new Error('Template was not found.')
-    if (existing.status !== 'draft') throw new Error('Only unlocked draft master templates can be edited.')
+    if (!existing) throw new Error('Mallen hittades inte.')
+    if (existing.status !== 'draft') throw new Error('Du kan bara ändra olåsta utkast.')
 
     const { error } = await supabaseService.rpc('gridex_update_draft_legal_template_version', {
       p_version_id: id,
@@ -145,10 +145,10 @@ export async function updateDraftPlatformLegalTemplateAction(formData: FormData)
     })
 
     revalidatePath(PAGE_PATH)
-    redirectBack({ success: 'Draft template updated.' })
+    redirectBack({ success: 'Utkastet har uppdaterats.' })
   } catch (error) {
     if (isRedirectError(error)) throw error
-    redirectBack({ error: error instanceof Error ? error.message : 'Could not update draft template.' })
+    redirectBack({ error: error instanceof Error ? error.message : 'Det gick inte att uppdatera utkastet.' })
   }
 }
 
@@ -157,11 +157,11 @@ export async function publishPlatformLegalTemplateAction(formData: FormData) {
 
   try {
     const id = text(formData, 'id')
-    if (!id) throw new Error('Template is missing.')
+    if (!id) throw new Error('Välj en mall.')
 
     const { data: existing, error: existingError } = await readTemplateVersion(id, 'id,type,version,title,status')
     if (existingError) throw existingError
-    if (!existing) throw new Error('Template was not found.')
+    if (!existing) throw new Error('Mallen hittades inte.')
 
     const { error } = await supabaseService.rpc('gridex_publish_legal_template_version', {
       p_version_id: id,
@@ -177,10 +177,10 @@ export async function publishPlatformLegalTemplateAction(formData: FormData) {
     })
 
     revalidatePath(PAGE_PATH)
-    redirectBack({ success: 'Canonical master template published and locked.' })
+    redirectBack({ success: 'Mallen har publicerats och låsts.' })
   } catch (error) {
     if (isRedirectError(error)) throw error
-    redirectBack({ error: error instanceof Error ? error.message : 'Could not publish master template.' })
+    redirectBack({ error: error instanceof Error ? error.message : 'Det gick inte att publicera mallen.' })
   }
 }
 
@@ -189,12 +189,12 @@ export async function archivePlatformLegalTemplateAction(formData: FormData) {
 
   try {
     const id = text(formData, 'id')
-    if (!id) throw new Error('Template is missing.')
+    if (!id) throw new Error('Välj en mall.')
 
     const { data: existing, error: existingError } = await readTemplateVersion(id, 'id,type,version,title,status')
     if (existingError) throw existingError
-    if (!existing) throw new Error('Template was not found.')
-    if (existing.status === 'published') throw new Error('Published master templates are immutable. Publish a newer version instead.')
+    if (!existing) throw new Error('Mallen hittades inte.')
+    if (existing.status === 'published') throw new Error('En publicerad mall är låst. Publicera en ny version i stället.')
 
     const { error } = await supabaseService.rpc('gridex_archive_draft_legal_template_version', {
       p_version_id: id,
@@ -209,10 +209,10 @@ export async function archivePlatformLegalTemplateAction(formData: FormData) {
     })
 
     revalidatePath(PAGE_PATH)
-    redirectBack({ success: 'Draft master template archived.' })
+    redirectBack({ success: 'Utkastet har arkiverats.' })
   } catch (error) {
     if (isRedirectError(error)) throw error
-    redirectBack({ error: error instanceof Error ? error.message : 'Could not archive master template.' })
+    redirectBack({ error: error instanceof Error ? error.message : 'Det gick inte att arkivera mallen.' })
   }
 }
 
@@ -229,7 +229,7 @@ export async function copyPublishedTemplatesToTenantsAction(formData: FormData) 
       companyIds = companies.map((company) => company.id)
     }
 
-    if (companyIds.length === 0) throw new Error('Select at least one tenant or choose all tenants.')
+    if (companyIds.length === 0) throw new Error('Välj minst ett bolag eller markera alla.')
 
     const results = await copyPublishedTemplatesToCompanies({
       companyIds,
@@ -255,6 +255,6 @@ export async function copyPublishedTemplatesToTenantsAction(formData: FormData) 
     redirectBack({ success: summarizeCopyResults(results) })
   } catch (error) {
     if (isRedirectError(error)) throw error
-    redirectBack({ error: error instanceof Error ? error.message : 'Could not validate canonical legal templates for tenants.' })
+    redirectBack({ error: error instanceof Error ? error.message : 'Det gick inte att kontrollera bolagens mallar.' })
   }
 }

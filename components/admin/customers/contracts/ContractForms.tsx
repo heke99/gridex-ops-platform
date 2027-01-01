@@ -1,4 +1,5 @@
 // components/admin/customers/contracts/ContractForms.tsx
+import ContractSiteFields, { type MeteringPointOption } from "./ContractSiteFields";
 import { noticePeriodText } from '@/lib/customer-contracts/noticePeriod'
 import { stockholmDayOf } from "@/lib/customers/poaReadiness";
 import Link from "next/link";
@@ -63,7 +64,6 @@ function pricingReadOnly(contract: CustomerContractRow) {
 }
 
 type SiteOption = { id: string; label: string };
-type MeteringPointOption = { id: string; siteId: string | null; label: string };
 
 function SectionCard({
   title,
@@ -764,31 +764,7 @@ function ManualCoreFields({
 
         <SigningMethodFieldset typeFieldNames={["contract_type"]} />
 
-        <Field label="Anläggning">
-          <select name="site_id" defaultValue={siteOptions.length === 1 ? siteOptions[0].id : ""} className={inputClassName()}>
-            <option value="">Välj anläggning före signering</option>
-            {siteOptions.map((site) => (
-              <option key={site.id} value={site.id}>
-                {site.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-
-        <Field label="Mätpunkt">
-          <select
-            name="metering_point_id"
-            defaultValue=""
-            className={inputClassName()}
-          >
-            <option value="">Ingen specifik mätpunkt</option>
-            {meteringPointOptions.map((point) => (
-              <option key={point.id} value={point.id}>
-                {point.label}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <ContractSiteFields sites={siteOptions} meteringPoints={meteringPointOptions} className={inputClassName()} />
 
         <Field label="Avtalstyp">
           <select
@@ -1222,35 +1198,7 @@ export function CreateFromOfferForm({
           <div className="grid gap-4 md:grid-cols-2">
             <SigningMethodFieldset contractType={dynamicPriceContractType(offer.contract_type, offer.version_snapshot, offer.commercial_snapshot)} />
 
-            <Field label="Anläggning">
-              <select
-                name="site_id"
-                defaultValue={siteOptions.length === 1 ? siteOptions[0].id : ""}
-                className={inputClassName()}
-              >
-                <option value="">Välj anläggning före signering</option>
-                {siteOptions.map((site) => (
-                  <option key={site.id} value={site.id}>
-                    {site.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-
-            <Field label="Mätpunkt">
-              <select
-                name="metering_point_id"
-                defaultValue=""
-                className={inputClassName()}
-              >
-                <option value="">Ingen specifik mätpunkt</option>
-                {meteringPointOptions.map((point) => (
-                  <option key={point.id} value={point.id}>
-                    {point.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
+            <ContractSiteFields sites={siteOptions} meteringPoints={meteringPointOptions} className={inputClassName()} />
 
             {offer.energy_direction === "consumption" && (
               <Field label="Önskad start för leverantörsbytet">

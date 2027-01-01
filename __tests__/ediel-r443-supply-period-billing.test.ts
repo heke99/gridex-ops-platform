@@ -273,3 +273,32 @@ it('stoppar körningen om två mätpunkter får samma underlags-id', async () =>
   })).rejects.toThrow('billing_underlay_batch_result_count_mismatch')
   expect(rpcCalls.filter(call => call.fn === 'gridex_store_billing_underlay_batch')).toHaveLength(2)
 })
+
+it.each(['linked', 'empty', 'wrong_owner', 'wrong_period', 'wrong_contract', 'conflicting_contract'] as const)(
+  'separat produktionsersättning stoppar bara en säkert identifierad kund (%s)', async mode => {
+    seedEngine(false)
+    tables.customer_contracts[0].energy_direction = 'production'
+    if (mode === 'wrong_contract') tables.customer_contracts[0].customer_id = B
+    if (mode === 'conflicting_contract') tables.customer_supply_periods[0].customer_contract_id = CTB
+    if (mode !== 'empty') tables.normalized_metering_values = [{
+      ...reading(false, meteringValue.period_start, meteringValue.period_end, '100'), direction: 'production',
+      customer_id: mode === 'wrong_owner' ? B : CU, supply_period_id: mode === 'wrong_period' ? SPB : SP,
+    }]
+    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+    const { selectInternalDrafts } = await import('@/lib/billing/stoppedCustomers')
+    const basis = await generateBillingUnderlaysForMonth({
+      companyId: C, billingMonth: '2026-09', automationRun: { id: uuid(51), lockToken: uuid(52) },
+    })
+    expect(basis.results).toHaveLength(1)
+    expect(basis.results[0].warnings).toContainEqual(expect.stringContaining('production_settled_separately'))
+    const known = mode === 'linked' || mode === 'empty'
+    if (known) expect(basis.results[0]).toHaveProperty('stoppedCustomerId', CU)
+    else expect(basis.results[0]).not.toHaveProperty('stoppedCustomerId')
+    tables.billing_underlays = [CU, B].map((customer_id, i) => ({ id: uuid(80 + i), company_id: C, customer_id }))
+    const ready = tables.billing_underlays.map(row => ({ status: 'ready_for_pricing', underlayId: String(row.id) }))
+    const selection = await selectInternalDrafts(C, { review: 1, stopped: 0, requested: 0,
+      decisions: [{ decision: 'REVIEW', meteringPointId: MP, customerId: CU }] },
+    { results: [...basis.results, ...ready] }, basis.failedCustomerIds ?? [])
+    expect(selection).toEqual(known ? { blocked: 1, ids: [uuid(81)] } : { blocked: 2, ids: [] })
+  },
+)

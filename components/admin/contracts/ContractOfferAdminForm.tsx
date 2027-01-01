@@ -1060,7 +1060,7 @@ export default function ContractOfferAdminForm({
           ? "Sparar utan att rensa formuläret…"
           : offer
             ? locked
-              ? "Skapa ny immutable version"
+              ? "Skapa ny version"
               : "Spara avtalsutkast"
             : "Skapa avtalsutkast"}
       </button>

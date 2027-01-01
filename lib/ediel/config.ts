@@ -635,6 +635,26 @@ function sameTechnicalSubaddress(expected: string | null | undefined, ...aliases
   return values.length === 0 ? !sanitize(expected) : values.every(value => value === sanitize(expected))
 }
 
+// SIM-17. Only an unconfigured subaddress can come from the original.
+// Re-read both stored messages and the complete route choice at each handoff.
+async function mirrorsProdatSubaddress(message: EdielMessageRow, profile: EdielRouteProfileRow, runtime: EdielRouteRuntimeRow) {
+  const address = message.receiver_sub_address
+  if (!address || !message.related_message_id || !message.source_operation_id || !message.raw_payload
+    || !['CONTRL', 'APERAK'].includes(message.message_family) || profile.counterparty_subaddress
+    || [profile, runtime].some(row => row.subaddress_required || row.receiver_message_subaddress
+      || row.receiver_subaddress || row.receiver_sub_address)) return false
+  const { segments, una } = tokenizeEdifact(message.raw_payload)
+  const headers = segments.filter(segment => segment.tag === 'UNB')
+  if (headers.length !== 1 || segmentComposite(headers[0], 3, una)[2] !== address) return false
+  const { data, error } = await supabaseService.rpc('ediel_ack_mirrors_prodat_subaddress_v1', {
+    p_company_id: message.company_id, p_environment: message.environment, p_message_id: message.id,
+    p_source_id: message.related_message_id, p_profile_id: profile.id, p_address: address,
+    p_operation: message.source_operation_id, p_family: message.message_family,
+  })
+  if (error) throw error
+  return data === true
+}
+
 export function isBoundEdielAck(message: EdielMessageRow): boolean {
   return isPrescribedEdielResponse(message)
     && (message.route_profile_id != null || message.source_operation_id?.startsWith('ediel_ack:') === true)
@@ -693,6 +713,7 @@ export async function resolveQueuedEdielAckRoute(message: EdielMessageRow) {
   if (sanitize(profile.smtp_from) && sanitize(profile.smtp_from)?.toLowerCase() !== originalFrom) {
     throw new Error('ediel_original_mailbox_smtp_custody_required')
   }
+  const mirrored = await mirrorsProdatSubaddress(message, profile, runtime)
   if (profile.id !== message.route_profile_id || runtime.communication_route_active !== true
     || (profile.smtp_to != null && sanitize(profile.smtp_to)?.toLowerCase() !== sanitize(message.receiver_email)?.toLowerCase())
     || (profile.receiver_certificate_id ?? profile.certificate_id) !== (runtime.receiver_certificate_id ?? runtime.certificate_id)
@@ -705,10 +726,14 @@ export async function resolveQueuedEdielAckRoute(message: EdielMessageRow) {
       || row.sender_ediel_id !== message.sender_ediel_id || row.receiver_ediel_id !== message.receiver_ediel_id
       || sanitize(row.mailbox) !== sanitize(message.mailbox)
       || !sameTechnicalSubaddress(message.sender_sub_address, row.sender_subaddress, row.sender_sub_address)
-      || !sameTechnicalSubaddress(message.receiver_sub_address, row.receiver_message_subaddress,
-        row.receiver_subaddress, row.receiver_sub_address)
+      || (!mirrored && !sameTechnicalSubaddress(message.receiver_sub_address, row.receiver_message_subaddress,
+        row.receiver_subaddress, row.receiver_sub_address))
       || (row.subaddress_required === true && !sanitize(message.receiver_sub_address)))) {
     throw new Error('ediel_ack_route_profile_scope_mismatch')
+  }
+  if (mirrored) {
+    const address = { receiver_message_subaddress: message.receiver_sub_address }
+    return { profile: { ...profile, ...address }, runtime: { ...runtime, ...address } }
   }
   return { profile, runtime }
 }

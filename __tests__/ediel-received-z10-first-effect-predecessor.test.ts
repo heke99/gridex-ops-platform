@@ -152,3 +152,54 @@ it('rejects arbitrary error text instead of recording a qualified negative decis
  await expect(approveEdielInboundCase({companyId:OWNER.company,actorUserId:actor,caseId:'CASE'})).rejects.toThrow('structural_meter_exchange_unresolved')
  expect(commits()).toEqual([]);expect(io.acks).not.toHaveBeenCalled();expect(io.update).not.toHaveBeenCalled()
 })
+
+const review = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/ediel/sources/reviewReceivedStructuralSource', () => ({ reviewReceivedStructuralSource: review }))
+import { applyAutomaticMeterExchange } from '@/lib/ediel/prodat/automaticMeterExchange'
+import type { EdielInboundCaseRow } from '@/lib/ediel/inboundCases'
+import type { ProdatApplicationObjectValidation } from '@/lib/ediel/prodat/prodatApplicationObjectValidation'
+
+function automatic(old = 'METER-1') {
+  const { object } = fixture(old)
+  const application: ProdatApplicationObjectValidation = {
+    version: 1, owner: 'canonical-prodat-application-all-v1', coverage: 'canonical_own_application_only', headerDecision: 'accepted',
+    objects: [{ ...object, applicationDecision: 'accepted', reasonCodes: [] }],
+  }
+  review.mockResolvedValue({ status: 'recorded', sourceDisposition: 'accepted' })
+  return () => applyAutomaticMeterExchange(io.source, io.caseRow as EdielInboundCaseRow, application, actor)
+}
+
+it('SIM-12 skriver mätarbytet före kvittot, sparar historiken och hoppar över dubbletter', async () => {
+  const run = automatic()
+  io.final.mockResolvedValueOnce(null).mockResolvedValue({ sourceMessage: io.source, plans: [{}], totalObjectCount: 1 })
+  io.acks.mockResolvedValue(['ack'])
+  expect(await run()).toBe(true)
+  expect(commits()).toHaveLength(1)
+  expect(io.acks).toHaveBeenCalledOnce()
+  expect(io.update).toHaveBeenCalledWith(expect.objectContaining({ review_decision: expect.objectContaining({
+    note: expect.stringContaining('Automatiskt mätarbyte'), structuralApplication: expect.objectContaining({ ackIds: ['ack'] }),
+  }) }))
+  io.caseRow.status = 'applied'
+  expect(await run()).toBe(false)
+  expect(commits()).toHaveLength(1)
+  expect(io.acks).toHaveBeenCalledOnce()
+})
+
+it('SIM-12 kräver rätt bolag och styrkt nätägare, anläggning och period', async () => {
+  const run = automatic()
+  io.caseRow.company_id = ownerId(900)
+  expect(await run()).toBe(false)
+  expect(review).not.toHaveBeenCalled()
+  io.caseRow.company_id = OWNER.company
+  review.mockResolvedValue({ status: 'recorded', sourceDisposition: 'not_established' })
+  expect(await run()).toBe(false)
+  expect(review).toHaveBeenCalledOnce()
+  expect(commits()).toEqual([])
+  expect(io.acks).not.toHaveBeenCalled()
+})
+
+it.each(['METER-2', 'NEW'])('SIM-12 skriver inget för fel eller oförändrad gammal mätare %s', async previous => {
+  expect(await automatic(previous)()).toBe(false)
+  expect(commits()).toEqual([])
+  expect(io.acks).not.toHaveBeenCalled()
+})

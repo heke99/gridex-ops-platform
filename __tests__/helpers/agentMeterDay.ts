@@ -88,7 +88,7 @@ export function hourlyDayWire(f: Ground, year: number, month: number, day: numbe
 }
 
 
-export type MeterOptions = { quarter?: boolean; followingDayKwh?: number; capture?: (replay: () => Promise<number>) => void }
+export type MeterOptions = { production?: boolean; quarter?: boolean; followingDayKwh?: number; capture?: (replay: () => Promise<number>) => void }
 export async function meterDay(db: PGlite, f: Ground, date: string, kwh: number, options: MeterOptions = {}) {
   const [year, month, day] = date.split('-').map(Number)
   const dataRequestId = randomUUID()
@@ -99,6 +99,7 @@ export async function meterDay(db: PGlite, f: Ground, date: string, kwh: number,
   registerUtiltsIssuer(sql, literal, f.receiver, f.actorUserId)
 
   const wire = hourlyDayWire(f, year, month, day, () => String(kwh), true, options.quarter, options.followingDayKwh)
+  if (options.production) wire.raw = wire.raw.replaceAll('CAV+E17', 'CAV+E18')
   sql(`INSERT INTO public.ediel_messages(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,grid_owner_data_request_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,parsed_payload,message_received_at,execution_context_snapshot,application_reference,sender_ediel_id,receiver_ediel_id,interchange_reference,canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,rule_profile_version,rule_pack_checksum,rule_pack_snapshot)
      SELECT ${literal(wire.sourceId)},${[f.companyId, f.customerId, f.siteId, f.pointId, f.gridId, dataRequestId].map(literal).join(',')},'test','inbound','edifact','UTILTS','E66','received',${literal(wire.raw)},'{}',${literal(wire.receivedAt)},'{}',${literal(wire.parsed.applicationReference)},${literal(f.receiver)},${literal(f.agent)},${literal(wire.parsed.interchangeReference)},pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile
      FROM public.ediel_message_profiles profile JOIN public.ediel_rule_packs pack ON pack.id=profile.rule_pack_id WHERE profile.message_code='E66' AND profile.direction IN ('inbound','both') AND profile.is_enabled ORDER BY profile.profile_key LIMIT 1;`)

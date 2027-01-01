@@ -44,7 +44,7 @@ vi.mock('@/lib/inbound-mail/manualInboundCorrelation', async (original) => ({
     ...(io.correlationOverride ?? {}) }
 } }))
 
-import { ingestManualInboundEmail, type ManualInboundEmail } from '@/lib/inbound-mail/manualInboundIngestion'
+import { buildNormalizedManualInboundText, ingestManualInboundEmail, type ManualInboundEmail } from '@/lib/inbound-mail/manualInboundIngestion'
 import { assessManualReply, authoredManualReply, stripQuotedManualReplyHtml } from '@/lib/inbound-mail/manualReplyAssessment'
 const request = { id: 'request-a', company_id: 'tenant-a', customer_id: 'customer-a', customer_site_id: 'site-a', created_by: 'actor-a',
   request_type: 'current_supplier_contract_information_request', status: 'waiting_manual_response', metadata: {}, case_reference: 'GX-FIR-ABCDEF12' }
@@ -777,4 +777,9 @@ it('keeps the first ten distinct recipient suggestions in order without changing
 it('does not turn a partial domain into a different suggested recipient', () => {
   const reply = assessManualReply('Fullmakt. Fel adress. a@exempel.se1 b@exempel.se-test a@exempel.se_fel a@exempel.seå a@exempel.se@annan.se c@exempel.se. <D@sub.exempel.se>')
   expect(reply?.suggested_recipients).toEqual(['c@exempel.se', 'd@sub.exempel.se'])
+})
+
+it('behåller radbrytningar och avkodar text i mejlet en gång', () => {
+  const bodyHtml = 'Första<BR />Andra<br>Tredje</p>&lt;4&gt; &amp;lt; &amp;gt;'
+  expect(buildNormalizedManualInboundText({ bodyHtml })).toBe('Första\nAndra\nTredje\n<4> &lt; &gt;')
 })
