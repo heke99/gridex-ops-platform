@@ -61,7 +61,7 @@ jobs:
             local phase=$1
             shift
             CASE_IDS="$RUNNER_TEMP/$phase.json" CASE_PHASE="$phase" \
-              node_modules/.bin/vitest run --config scripts/ediel-source-owner-native.config.ts \
+              node_modules/.bin/vitest run --config scripts/ci-four.config.ts \
               --reporter=./scripts/ci-four-ids.mjs --reporter=junit --outputFile="$RUNNER_TEMP/$phase.xml" \
               "$@" > "$RUNNER_TEMP/$phase.log" 2>&1 || {
                 python3 scripts/ci-four-failures.py "$RUNNER_TEMP/$phase.xml"
