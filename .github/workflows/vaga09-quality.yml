@@ -76,6 +76,7 @@ jobs:
             __tests__/webhook-dispatch-claim-lifecycle.test.ts \
             __tests__/ediel-registry-attempt-release.test.ts \
             __tests__/ediel-shared-pause-queue.test.ts \
+            __tests__/ediel-r443-alarm-mail.test.ts \
             __tests__/admin-start-plain-swedish.test.ts \
             __tests__/company-detail-disabled-email-readiness.test.ts \
             __tests__/customer-portfolio.test.ts \

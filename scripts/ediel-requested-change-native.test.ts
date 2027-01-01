@@ -14,18 +14,22 @@ it('real installed private receipt verifier matches actual HMAC-SHA256 bytes, in
 it('installed custody tables and issuer secrets are inaccessible to every application role and only the roles approved in 680634 can review company sources',()=>{
  const tables=['artifacts','reviews','review_origins','events','issuer_keys','issuer_representations','issuer_revocations','confirmed_customer_versions','customer_version_availability']
  for(const role of ['anon','authenticated','service_role'])for(const table of tables)expect(sql<boolean>(`select to_jsonb(has_table_privilege('${role}','gridex_requested_changes.${table}','SELECT,INSERT,UPDATE,DELETE,TRUNCATE'))`)).toBe(false)
- // Other suites leave disposable bilateral test operators in the same local database.
- // Disregard only that precise fixture. Check all other roles, including non-system roles.
+ // The measurement checks every role before any fixture runs. In the full
+ // suite staff-native-role-catalog-fixture.sql can add an empty reference
+ // after 680634. It must not be expected to hold a grant, nor receive one.
+ const cleanCatalog=process.env.CASE_PHASE==='catalog'
  const approved=['admin','company_admin','operations_manager','owner','super_admin']
  const installed=sql<string[]>(`select coalesce(jsonb_agg(distinct key order by key),'[]'::jsonb)
-   from public.roles where key in ('admin','company_admin','operations_manager','owner','super_admin')`)
- expect(installed.length).toBeGreaterThan(0)
+   from public.roles where key in ('admin','company_admin','operations_manager','owner','super_admin')
+     and (${cleanCatalog?'false':'true'} and key='company_admin' and name='company_admin'
+       and description='Native staff fixture role reference' and scope='company' and is_system_role is false) is not true`)
+ expect(installed).toContain('owner')
  const grants=sql<string[]>(`select coalesce(jsonb_agg(distinct r.key order by r.key),'[]'::jsonb)
    from public.role_permissions rp
    join public.roles r on r.id=rp.role_id or (rp.role_id is null and r.key=rp.role_key)
    join public.permissions p on p.id=rp.permission_id or (rp.permission_id is null and p.key=rp.permission_key)
    where p.key='ediel.source.review' and rp.effect='allow'
-     and not (${process.env.CASE_PHASE==='catalog'?'false':'true'} and r.is_system_role is false and r.scope='company'
+     and not (${cleanCatalog?'false':'true'} and r.is_system_role is false and r.scope='company'
        and r.key='bilateral_'||r.id::text and r.name='Disposable bilateral source role')`)
  expect(grants).toEqual(installed)
  expect(grants.filter(key=>!approved.includes(key))).toEqual([])

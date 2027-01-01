@@ -461,9 +461,12 @@ class MailWaitingForResume extends Error {}
 async function releasePausedMail(row: TenantEmailOutboxRow): Promise<never> {
   if (row.status === 'processing' && row.lock_token) {
     try {
-      const release = await updateBeforeDelivery(row, {
+      let query = updateBeforeDelivery(row, {
         status: 'queued', locked_at: null, locked_by: null, lock_token: null, updated_at: new Date().toISOString(),
-      }).select('id').maybeSingle()
+      })
+      // An alarm can already be in transport with the same token.
+      if (row.email_type === OPS_ALARM_EMAIL_TYPE) query = query.eq('locked_by', 'ops-alarm-claim')
+      const release = await query.select('id').maybeSingle()
       if (release.error || !release.data) throw new Error('claim_changed')
     } catch {
       throw new MailWaitingForResume('Det gick inte att bekräfta att mejlet ligger kvar i kön.')
@@ -889,14 +892,6 @@ export async function sendTenantEmailOutboxRow(row: TenantEmailOutboxRow) {
     if (error) throw error;
     if (data !== 'current') throw new CustomerResendStopped('Omskicket är inte längre aktuellt.');
   }
-  if (row.email_type === OPS_ALARM_EMAIL_TYPE) {
-    // Kontakten kan ha bytts under de övriga kontrollerna. Använd bara den
-    // aktuella raden från samma låsta försök vid själva leveransen.
-    const current = row.lock_token && await checkAlarmClaim(row, 'processing', row.lock_token);
-    if (!current) throw new AlarmDeliveryStopped('Larmmejlet är inte längre aktuellt.');
-    row = current;
-  }
-
   // Check under the actual claim, including when two workers reserved
   // different legacy copies of the same communication.
   if (usesCompanyEmailLog(row) && !await isCurrentDelivery(row)) {
@@ -915,7 +910,7 @@ export async function sendTenantEmailOutboxRow(row: TenantEmailOutboxRow) {
 
   // The actual claimed copy must still be allowed after recipient and GDPR checks.
   // Alarms, authentication and statutory withdrawal receipts retain their own paths.
-  const attachments = safeAttachments(row.attachments);
+  let attachments = safeAttachments(row.attachments);
   const separateApproval = row.email_type === OPS_ALARM_EMAIL_TYPE ||
     row.email_type === WITHDRAWAL_EMAIL_TYPE || isSensitiveAuthEmailType(row.email_type);
   const permission = separateApproval
@@ -931,6 +926,14 @@ export async function sendTenantEmailOutboxRow(row: TenantEmailOutboxRow) {
     throw new Error('blocked_tenant_state:' + permission.reason_code);
   }
 
+  if (row.email_type === OPS_ALARM_EMAIL_TYPE) {
+    // Kontakten kan ha bytts under de övriga kontrollerna. Använd bara den
+    // aktuella raden från samma låsta försök vid själva leveransen.
+    const current = row.lock_token && await checkAlarmClaim(row, 'processing', row.lock_token);
+    if (!current) throw new AlarmDeliveryStopped('Larmmejlet är inte längre aktuellt.');
+    row = current;
+    attachments = safeAttachments(row.attachments);
+  }
   // Reserve only after the final stop check, before entering transport.
   if (row.email_type === WITHDRAWAL_EMAIL_TYPE) await requireCurrentWithdrawalEmail(row);
   // Resolving the provider happens before this kind of email can enter transport.
