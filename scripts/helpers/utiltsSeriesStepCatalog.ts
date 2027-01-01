@@ -80,6 +80,7 @@ const laterMigrations = ['20270120679320_e66_review_saved_with_decision.sql', '2
 // This migration states the whole body again after the exact replacements above.
 const rewrittenOwners = [
   ['gridex_e66_intake.open_delivery_case_v1(gridex_e66_intake.work,text)', '20270120680623_e66_quality_reply_due.sql'],
+  ['gridex_e66_intake.stuck_reply_v1(uuid,uuid,text,text)', '20270120680623_e66_quality_reply_due.sql'],
 ] as const
 const quoted = (text: string | undefined) => text?.replaceAll("''", "'")
 

@@ -53,7 +53,7 @@ function synthetic(v: Version) {
       'default_crl_days=1','default_md=sha256','policy=policy',
       '[policy]','commonName=supplied','emailAddress=supplied',
     ].join('\n'))
-    function leaf(name:string, email=mailbox, policy='1.2.752.54.9.2.16.1', usage='keyEncipherment') {
+    function leaf(name:string, email=mailbox, policy='1.2.752.54.9.2.16.'+(v==='v3'?'2':'1'), usage='keyEncipherment') {
       run('req','-new','-newkey','rsa:2048','-nodes','-keyout','one.key','-out','request',
         '-subj','/CN=Synthetic '+name+'/emailAddress='+email)
       write('extensions',['basicConstraints=critical,CA:FALSE','keyUsage=critical,'+usage,
@@ -64,7 +64,7 @@ function synthetic(v: Version) {
     const first=leaf('first'), second=leaf('second')
     const invalid=v==='v3'?{
       wrongAddress:leaf('wrong-address','different@example.invalid'),
-      wrongPolicy:leaf('wrong-policy',mailbox,'1.2.752.54.9.2.16.2'),
+      wrongPolicy:leaf('wrong-policy',mailbox,'1.2.752.54.9.2.16.1'),
       signingOnly:leaf('signing',mailbox,undefined,'digitalSignature'),
     }:null
     const list=(days:number)=>{
