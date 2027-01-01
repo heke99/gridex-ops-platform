@@ -23,7 +23,6 @@ vi.mock('@/lib/customers/adminIntakeScope', () => ({
   }),
 }))
 
-const month = '2026-11'
 const sentAt = '2026-11-02T09:00:00Z'
 const stack = createNativeRestStack()
 const chain = agentChain(stack, { start: '2026-11-30', end: '2026-12-02' }, 'internal_drafts')
@@ -97,6 +96,11 @@ async function intake() {
   const account = await chain.switchIn(company, 'regular', customer)
   await rows(`update outbound_requests set message_code='Z03', message_family='PRODAT', sent_at=$3
     where company_id=$1 and id=$2`, [company.id, account.request, sentAt])
+  const [message] = await rows<{ raw_payload: string }>(
+    `select raw_payload from ediel_messages where company_id=$1 and customer_id=$2 and metering_point_id=$3
+     and switch_request_id=$4 and id=$5 and message_code='Z03' and environment='test'`,
+    [company.id, account.customer, account.pointId, account.switchId, account.z03])
+  expect(message.raw_payload).toContain(`RFF+ANJ:${customer.reference}'`)
   return account
 }
 
@@ -183,11 +187,12 @@ async function supply(a: Account, metered: boolean) {
     await chain.readings(a, '2026-11-30')
     await basis(24)
   }
+  return period
 }
 
 type Path = 'ready' | 'reject' | 'late' | 'missing'
 
-async function monthly(a: Account, path: Path) {
+async function monthly(a: Account, path: Path, month = '2026-11') {
   const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
   const { readInternalMonthlyDrafts } = await import('@/lib/billing/internalMonthlyDrafts')
   const { readMonthlyDraftSettings, saveMonthlyDraftSettings } = await import('@/lib/billing/monthlyDraftSettings')
@@ -248,7 +253,7 @@ async function monthly(a: Account, path: Path) {
       and status='completed' and not export_requested and not export_confirmed`, [companyId, month])).toEqual([{ n: 1 }])
 
     // Re-read after the next run. Its receipt must be newer than the first.
-    vi.setSystemTime(new Date('2026-12-10T10:01:00+01:00'))
+    vi.setSystemTime(new Date(Date.now() + 60_000))
     expect(await run()).toMatchObject({ status: 'completed', failed: 0, blocked: 0, internalDrafts: [draft] })
     expect(await read()).toEqual([draft])
     expect(await rows(`select count(*)::int n,count(distinct created_at)::int instants from billing_automation_runs
@@ -285,6 +290,11 @@ async function assertIsolated(values: number, replyDrafts: boolean, customerId?:
     exact, source: 'Z04', environment: 'test', direction: 'outbound', stage: 'draft', status: 'queued',
     attempts: 0, send_attempt_count: 0, sent_at: null,
   })))
+  await assertNoDelivery()
+}
+
+async function assertNoDelivery() {
+  const ids = [company.id]
   expect(await rows(`select 1 from ediel_messages where environment is distinct from 'test'
     or (message_sent_at is not null and message_code <> 'Z03')`)).toEqual([])
   expect(await rows(`select 1 from ediel_outbox where attempts>0 or send_attempt_count>0
@@ -299,8 +309,37 @@ async function assertIsolated(values: number, replyDrafts: boolean, customerId?:
   expect(delivery).not.toHaveBeenCalled()
 }
 
+// Samma avtal och punkt som på novemberutkastet. Hela december får vänta på nätägarens besked.
+async function moveOut(a: Account, period: string) {
+  const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+  const billing = (billingMonth: string) => generateBillingUnderlaysForMonth({
+    companyId: company.id, customerId: a.customer, meteringPointId: a.pointId, billingMonth, createdBy: company.actor,
+  })
+  await chain.planMove(a, '2026-12-01')
+  await chain.readings(a, '2026-12-01')
+  vi.setSystemTime(new Date('2027-01-03T10:00:00+01:00'))
+  expect(await billing('2026-12')).toMatchObject({
+    readyForPricing: 0, needsReview: 1,
+    results: [{ warnings: expect.arrayContaining([expect.stringContaining('nätägaren')]) }],
+  })
+  await chain.moveOut(a, period)
+  expect(await rows(`select p.status,p.market_end_at,m.message_code from customer_supply_periods p
+    join ediel_messages m on m.id=p.source_end_message_id and m.company_id=p.company_id
+    where p.company_id=$1 and p.customer_id=$2 and p.contract_id=$3 and p.id=$4`,
+  [company.id, a.customer, a.contract, period])).toEqual([{
+    status: 'ended', market_end_at: new Date('2026-12-01T23:00:00Z'), message_code: 'Z05',
+  }])
+  await monthly(a, 'ready', '2026-12')
+  vi.setSystemTime(new Date('2027-02-02T10:00:00+01:00'))
+  expect(await billing('2027-01')).toMatchObject({ readyForPricing: 0, results: [] })
+  expect(await rows(`select underlay_month,total_kwh::float kwh from billing_underlays
+    where company_id=$1 and customer_id=$2 and supply_period_id=$3 order by underlay_month`,
+  [company.id, a.customer, period])).toEqual([{ underlay_month: 11, kwh: 24 }, { underlay_month: 12, kwh: 24 }])
+  await assertNoDelivery()
+}
+
 it.each([
-  { path: 'ready', index: 0, note: '24 kWh ger samma momsberäknade utkast vid omkörning' },
+  { path: 'ready', index: 0, note: 'omkörning och utflytt med 24 kWh per månad' },
   { path: 'reject', index: 1, note: 'negativ APERAK ger ett öppet ärende och ingen leverans' },
   { path: 'late', index: 2, note: 'utebliven Z04 ger ett ärende efter fristen' },
   { path: 'missing', index: 3, note: 'bekräftad leverans utan mätvärden får inget utkast' },
@@ -323,14 +362,32 @@ it.each([
     if (path === 'late') await unanswered(a)
     vi.setSystemTime(new Date('2026-12-10T10:00:00+01:00'))
     const activated = path === 'ready' || path === 'missing'
-    if (activated) await supply(a, path === 'ready')
+    let period: string | undefined
+    if (activated) period = await supply(a, path === 'ready')
     else expect(await rows('select 1 from customer_supply_periods where company_id=$1 and customer_id=$2',
       [company.id, a.customer])).toEqual([])
     await assertIsolated(path === 'ready' ? 24 : 0, activated, a.customer)
     await monthly(a, path)
     await assertIsolated(path === 'ready' ? 24 : 0, activated, a.customer)
+    if (path === 'ready') await moveOut(a, period!)
   } finally {
     storage.mockRestore()
     vi.useRealTimers()
   }
+}, 120_000)
+
+it('ånger av ett redan anmält byte spärrar fakturering och lämnar återtagandet till en handläggare', async () => {
+  company = principals[0]
+  stack.signIn(company.actor, company.id)
+  await chain.withdraw(company)
+  const cases = await rows(`select cc.billing_blocked, cc.cancellation_status, s.id as switch_id,
+    p.id as period_id, b.id as underlay_id from customer_cases cc
+    join supplier_switch_requests s on s.company_id=cc.company_id and s.id=cc.supplier_switch_request_id
+      and s.customer_contract_id=cc.customer_contract_id and s.customer_id=cc.customer_id
+    left join customer_supply_periods p on p.company_id=cc.company_id and p.customer_id=cc.customer_id
+    left join billing_underlays b on b.company_id=cc.company_id and b.customer_id=cc.customer_id
+    where cc.company_id=$1 and cc.case_type='withdrawal'`, [company.id])
+  expect(cases).toEqual([{ billing_blocked: true, cancellation_status: 'manual_review',
+    switch_id: expect.any(String), period_id: null, underlay_id: null }])
+  await assertNoDelivery()
 }, 120_000)

@@ -140,15 +140,15 @@ describe('svar i samma tråd', () => {
 describe('vem som får svara', () => {
   it('övrig personal får läsa men inte svara', async () => {
     expect(await preview(STAFF_A)).toEqual({ stop: 'reply_forbidden', replies: [] })
-    await expect(queue(STAFF_A, undefined, (await preview(OWNER_A)).basis)).rejects.toThrow(/ägare och superadmin/)
+    await expect(queue(STAFF_A, undefined, (await preview(OWNER_A)).basis)).rejects.toThrow(new Error('Du kan läsa mejlet. Be bolagets ägare svara eller kontakta Gridex för hjälp.'))
     expect(await outbox()).toEqual([])
   })
   it('ett annat bolags ägare kommer inte åt mejlet, inte heller via sitt eget bolag', async () => {
     const { basis } = await preview(OWNER_A)
-    await expect(preview(OWNER_B)).rejects.toThrow(/finns inte/)
+    await expect(preview(OWNER_B)).rejects.toThrow(new Error('Mejlet saknas eller så får du inte läsa det. Kontrollera att du har valt rätt bolag.'))
     await expect(queue(OWNER_B, undefined, basis)).rejects.toThrow()
-    await expect(preview(OWNER_B, 'x', B)).rejects.toThrow(/finns inte/)
-    await expect(queue(OWNER_B, 'x', basis, B)).rejects.toThrow(/finns inte/)
+    await expect(preview(OWNER_B, 'x', B)).rejects.toThrow(new Error('Mejlet saknas eller så får du inte läsa det. Kontrollera att du har valt rätt bolag.'))
+    await expect(queue(OWNER_B, 'x', basis, B)).rejects.toThrow(new Error('Mejlet saknas eller så får du inte läsa det. Kontrollera att du har valt rätt bolag.'))
     expect(await readCustomerMail(session(OWNER_B), A, CUSTOMER)).toEqual([])
     expect(await outbox()).toEqual([])
   })

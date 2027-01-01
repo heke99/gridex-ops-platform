@@ -30,7 +30,7 @@ async function store(id: string, estimated: Row[], extra: Row = {}, actor: strin
     contract_price_snapshot_id: own.price, price_plan_version_id: uuid(6), pricing_snapshot: { price_area: 'SE3' }, price_area: 'SE3', energy_direction: 'consumption', settlement_type: 'invoice', underlay_year: 2026, underlay_month: 11,
     billing_period_start: NOVEMBER[0], billing_period_end: NOVEMBER[1], status: 'validated', readiness_status: 'ready', total_kwh: [...estimated.map((x) => Number(x.quantity_kwh)), ...values.map((x) => Number(x.q))].reduce((a, b) => a + b, 0),
     source_system: values.length ? 'normalized_metering_values+consumption_estimate' : 'consumption_estimate', payload: { estimate: { id }, billing_period_start_instant: NOVEMBER[0], billing_period_end_instant: NOVEMBER[1] }, ...extra }
-  const item = { customer_id: own.id, metering_point_id: own.point, unit: 'kWh', energy_direction: 'consumption', settlement_type: 'invoice', status: 'ready_for_pricing', warnings: [], metadata: {} }
+  const item = { customer_id: own.id, metering_point_id: own.point, unit: 'kWh', energy_direction: underlay.energy_direction, settlement_type: underlay.settlement_type, status: 'ready_for_pricing', warnings: [], metadata: {} }
   const items = [...values.map((v) => ({ ...item, source_normalized_metering_value_id: v.id, source_table: 'normalized_metering_values', period_start: v.s, period_end: v.e, quantity: Number(v.q), quantity_kwh: Number(v.q), product_code: '8716867000030', register_code: null })),
     ...estimated.map((x) => ({ ...item, source_normalized_metering_value_id: null, source_table: 'consumption_estimate', period_start: x.period_start, period_end: x.period_end, quantity: x.quantity_kwh, quantity_kwh: x.quantity_kwh }))]
   return service<string>('select public.gridex_store_billing_underlay($1, $2, $3, $4) r', [A, JSON.stringify(underlay), JSON.stringify(items), actor])
@@ -69,6 +69,17 @@ describe('underlag på uppskattad förbrukning', () => {
     expect(state).toMatchObject({ qualified: true, totalKwh: '300', correctionRequired: false })
     // Samma körning igen ger samma underlag.
     expect(await store(await save(estimate(part)), part)).toBe(id)
+  }, LIMIT)
+
+  it.each(['self_billing', 'credit_invoice'])('solel får ingen uppskattning för %s, förbrukningen kan ändå faktureras', async settlement => {
+    const part = slots(1, 30, 10)
+    const estimateId = await save(estimate(part))
+    await expect(store(estimateId, part, { energy_direction: 'production', settlement_type: settlement }))
+      .rejects.toThrow('billing_underlay_estimate_mismatch')
+    const underlayId = await store(estimateId, part)
+    expect(await rows(`select id, energy_direction, total_kwh::float8 kwh from public.billing_underlays
+      where company_id = $1 and customer_id = $2 and metering_point_id = $3`, [A, own.id, own.point]))
+      .toEqual([{ id: underlayId, energy_direction: 'consumption', kwh: 300 }])
   }, LIMIT)
 
   it('riktiga dagar behålls och bara luckan uppskattas', async () => {
