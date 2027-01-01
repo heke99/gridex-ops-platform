@@ -10,6 +10,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
     update(patch: Record<string, unknown>) { call.patch = patch; io.calls.push(call); return q },
     select(_cols: string, opts?: { count?: string; head?: boolean }) { if (opts?.head) { call.kind = 'count'; io.calls.push(call) } return q },
     eq(column: string, value: unknown) { call.filters.push(['eq', column, value]); return q },
+    neq(column: string, value: unknown) { call.filters.push(['neq', column, value]); return q },
     in(column: string, value: unknown) { call.filters.push(['in', column, value]); return q },
     is(column: string, value: unknown) { call.filters.push(['is', column, value]); return q },
     insert: async () => ({ error: null }),
@@ -57,6 +58,17 @@ describe('contract-scoped operational stops', () => {
     expect(underlays.map(call => eqValue(call, 'customer_contract_id') ?? eqValue(call, 'contract_id'))).toEqual([CONTRACT_A, CONTRACT_A])
     expect(underlays[1].filters).toContainEqual(['is', 'customer_contract_id', null])
     expect(scoped('customer_contracts').map(call => eqValue(call, 'id'))).toEqual([CONTRACT_A])
+  })
+
+  it('använder samma urval för förhandsvisning och stopp av ett valt avtal', async () => {
+    const chosen = caseRow({ customer_contract_id: CONTRACT_A, metering_point_id: METER_A })
+    await previewCustomerCaseOperationalStops(chosen)
+    await applyCustomerCaseOperationalStops(chosen, 'actor-1')
+    const requests = io.calls.filter(call => call.table === 'outbound_requests')
+    expect(requests.map(call => call.kind)).toEqual(['count', 'update'])
+    expect(requests[0].filters).toEqual(requests[1].filters)
+    expect(requests[0].filters).toContainEqual(['neq', 'request_type', 'supplier_switch'])
+    expect(requests[0].filters).toContainEqual(['neq', 'request_type', 'supplier_switch_cancellation'])
   })
 
   it('a contract case without a resolvable site or meter touches no site-scoped register', async () => {

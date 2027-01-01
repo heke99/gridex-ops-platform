@@ -52,6 +52,18 @@ describe('PROD-152: valt mål', () => {
     for (const table of Object.keys(REGISTERS)) expect(stoppedIds(table), table).toEqual(ids)
     expect(io.db.tables.customer_lifecycle_decisions).toMatchObject([{ scope_type: scopeType, scope_id: scopeId }])
   })
+  it('lämnar andra avtalets köade byte och redan begärda återtag på samma mätpunkt orörda', async () => {
+    // Databasen har redan stoppat det valda bytet när ärendet sparades (679299 i stora vågen).
+    const base = { company_id: C, customer_id: K, site_id: B, metering_point_id: M3, source_type: 'supplier_switch_request' }
+    io.db.tables.outbound_requests = [
+      { ...base, id: 'valt', source_id: 'byte-a', request_type: 'supplier_switch', status: 'cancelled' },
+      { ...base, id: 'annat', source_id: 'byte-b', request_type: 'supplier_switch', status: 'queued' },
+      { ...base, id: 'återtag', source_id: 'byte-b', request_type: 'supplier_switch_cancellation', status: 'prepared' },
+      { ...base, id: 'vanligt', source_type: 'manual', request_type: 'customer_masterdata', status: 'queued' },
+    ]
+    await applyCustomerCaseOperationalStops(row({ case_type: 'withdrawal', metadata: { scopeType: 'contract', scopeId: CONTRACT } }), 'u')
+    expect(stoppedIds('outbound_requests')).toEqual(['valt', 'vanligt'])
+  })
   it('ånger med valt avtal gäller bara avtalet', async () => {
     await applyCustomerCaseOperationalStops(row({ case_type: 'withdrawal', metadata: { scopeType: 'contract', scopeId: CONTRACT } }), 'u')
     expect(io.db.tables.customer_lifecycle_decisions).toMatchObject([{ scope_type: 'contract', scope_id: CONTRACT }])
