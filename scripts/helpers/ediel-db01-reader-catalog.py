@@ -341,6 +341,9 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 53161064758: collection 19 (20270120680628 to 20270120680646). Same reader scope.
     'a27054a217deeb255d804925d070fc3c13dfb89c14cd9a993388139bf57ecdc8':
         'bda7f7af16051c679f9a46678d0f83f58ba3fdcacc8d3e0f7447c3fdcb258c1e',
+    # Capture 53163329879: registry changes after approval and the age of the inbound answer queue. Same reader scope.
+    'c3c1638414548411c3633de2dd6cfd032c500b6f23a022d672bf250ad24b8663':
+        'bda7f7af16051c679f9a46678d0f83f58ba3fdcacc8d3e0f7447c3fdcb258c1e',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
