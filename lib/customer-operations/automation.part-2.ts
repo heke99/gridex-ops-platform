@@ -955,7 +955,9 @@ export async function normalizeVerifiedMeteringPointIdentity(input: {
 
   const { error } = await supabaseService
     .from('metering_points')
-    .update({ meter_point_id: identity, updated_at: nowIso(), ...edielMeteringPointIdChange(identity, point, point.site_facility_id) })
+    .update({ meter_point_id: identity, updated_at: nowIso(), 
+      // Automatiken fyller bara ett tomt fält. Ett sparat Ediel-id ändras bara av personal.
+      ...(point.ediel_metering_point_id?.trim() ? {} : edielMeteringPointIdChange(identity, point, point.site_facility_id)) })
     .eq('id', point.id)
     .eq('company_id', input.companyId)
   if (error && !missingSchema(error)) throw error

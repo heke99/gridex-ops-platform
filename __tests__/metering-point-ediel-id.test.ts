@@ -52,7 +52,7 @@ vi.mock('@/lib/customer-operations/customerProcessEvents', () => ({
 }))
 vi.mock('@/lib/customer-operations/customerProcessNextStepEngine', () => ({ evaluateAndRunNextCustomerStep: vi.fn() }))
 
-import { upsertMeteringPoint } from '@/lib/customer-operations/automation.part-2'
+import { normalizeVerifiedMeteringPointIdentity, upsertMeteringPoint } from '@/lib/customer-operations/automation.part-2'
 import { canonicalIdempotencyKey, onboardCustomerGraph, type CanonicalOnboardingCommand } from '@/lib/customers/canonicalOnboarding'
 import { sanitizePortalCompletionBlockedFlash } from '@/lib/customer-portal/completionFlash'
 import { externalContractErrorFlash } from '@/lib/external-contracts/publicIntakeFlash'
@@ -219,6 +219,22 @@ describe('ärenden', () => {
   it('ett manuellt svar med fel siffra sparas inte', async () => {
     await expect(lookup(WRONG)).rejects.toThrow(METERING_POINT_CHECK_DIGIT_MESSAGE)
     expect(db.rpc).toEqual([])
+  })
+})
+
+describe('byte förbereds automatiskt', () => {
+  const prepare = (stored: string | null, reference: string) => {
+    db.tables.metering_points = [{ id: 'p', company_id: COMPANY, customer_id: 'c', site_id: 's', meter_point_id: '',
+      ediel_metering_point_id: stored, ediel_reference: reference, verification_status: 'verified' }]
+    return normalizeVerifiedMeteringPointIdentity({ companyId: COMPANY, point: { ...points()[0] } as unknown as MeteringPointRow })
+  }
+  it.each([['en egen referens', 'REF-1'], ['ett annat giltigt nummer', OTHER]])('%s ändrar inte ett sparat Ediel-id', async (_, reference) => {
+    await prepare(GOOD, reference)
+    expect(points()[0]).toMatchObject({ meter_point_id: reference, ediel_metering_point_id: GOOD })
+  })
+  it('ett tomt fält fylls', async () => {
+    await prepare(null, GOOD)
+    expect(points()[0]).toMatchObject({ meter_point_id: GOOD, ediel_metering_point_id: GOOD })
   })
 })
 
