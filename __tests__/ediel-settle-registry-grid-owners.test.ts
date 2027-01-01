@@ -11,10 +11,10 @@ import { listIntakeGridOwners } from '@/lib/grid-owners/intakeGridOwners'
 import { seed } from './helpers/newBusinessGateDatabase'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { applyPendingMigrations } from './helpers/pendingMigrations'
-import { applyForwardMigration } from './helpers/forwardMigration'
+import { applyForwardMigration, isCaptured } from './helpers/forwardMigration'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
 
-const port = vi.hoisted(() => ({ client: null as ReturnType<typeof pgliteServiceClient> | null, guard: vi.fn() }))
+const port = vi.hoisted(() => ({ client: null as ReturnType<typeof pgliteServiceClient> | null, guard: vi.fn(), lookup: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ get supabaseService() { return port.client } }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: port.guard,
@@ -22,10 +22,12 @@ vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: port.gu
 vi.mock('@/lib/audit/actionLogger', () => ({ logAdminActionAndUsage: vi.fn(), logUsageEvent: vi.fn() }))
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
 vi.mock('@/lib/ediel/security/expisoftCertificateDirectory', () => ({
-  fetchReceiverCertificatesFromExpisoft: () => { throw Error('Inga externa uppslag i provet') },
+  fetchReceiverCertificatesFromExpisoft: port.lookup,
 }))
 
-const MIGRATION = '20270120680670_settle_registry_grid_owners.sql', RECHECK = '20270120680671_recheck_registry_grid_owners.sql'
+const MIGRATION = '20270120680670_settle_registry_grid_owners.sql', RECHECK = '20270120680671_recheck_registry_grid_owners.sql', COMPLETE = '20270120680672_complete_registry_grid_owners.sql'
+const control = (file: string) => readFileSync(`quality/vaga-20270109-natagare/${file}`, 'utf8').split(';')[0]
+let settled: Record<string, unknown>[] = []
 let db: PGlite
 const admin = randomUUID(), company = randomUUID(), other = randomUUID()
 type Net = { id: string; name: string; org?: string; sub?: string; mail?: string; prodat?: boolean; cert?: boolean }
@@ -87,7 +89,10 @@ beforeAll(async () => {
   await prepareServiceRole(db)
   await applyPendingMigrations(db, MIGRATION)
   await applyForwardMigration(db, MIGRATION)
+  // 680672 byter två av funktionerna. Kontrollfrågan för 680670 gäller därför före den.
+  settled = await all(control('KONTROLL.sql'))
   await applyForwardMigration(db, RECHECK)
+  await applyForwardMigration(db, COMPLETE)
   // Schemaexporten har bara ett tomt skal för den här kontrollen. Provet kör den riktiga.
   const guard = readFileSync('supabase/migrations/20260825112000_ops_precision_resolution_authority.sql', 'utf8')
     .match(/create or replace function private\.gridex_guard_site_resolution_materialization_v1\(\)[\s\S]*?\n\$\$;/i)
@@ -102,6 +107,7 @@ beforeAll(async () => {
     insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body','facts','fixture') on conflict do nothing;`)
 }, 240_000)
 beforeEach(async () => {
+  port.lookup.mockReset().mockImplementation(() => { throw Error('Inga externa uppslag i provet') })
   port.guard.mockResolvedValue({ userId: admin })
   // Varje prov får en egen fil. Tidigare provs rader ska inte finnas i den.
   await db.exec(`delete from grid_owners where company_id is not null; update grid_owners set is_active=false;`)
@@ -373,8 +379,11 @@ it('kräver tjänsterollen och en aktiv plattformsadministratör', async () => {
   const may = await one(`select has_function_privilege('anon',f,'EXECUTE') a,has_function_privilege('authenticated',f,'EXECUTE') b,has_function_privilege('service_role',f,'EXECUTE') c
     from (values('public.ediel_settle_registry_grid_owners_v1(uuid)')) v(f)`)
   expect(may).toEqual({ a: false, b: false, c: true })
-  const checks = await all(readFileSync('quality/vaga-20270109-natagare/KONTROLL.sql', 'utf8').split(';')[0])
-  expect(checks).toHaveLength(21)
+  expect(settled).toHaveLength(21)
+  expect(settled.filter(row => row.resultat !== 'ok').map(row => row.villkor)).toEqual(isCaptured(COMPLETE)
+    ? ['gridex_registry_import.registry_owner_inputs_v1()', 'gridex_registry_import.registry_owner_work_v1(text)'] : [])
+  const checks = await all(control('KONTROLL-680672.sql'))
+  expect(checks).toHaveLength(16)
   expect(checks.filter(row => row.resultat !== 'ok')).toEqual([])
   await expect(settleRegistryGridOwners(other)).rejects.toThrow()
   const net = { id: '25001', name: 'Ansvarig elnät' }
@@ -523,4 +532,85 @@ it('den nya prövningen kräver tjänsterollen, en aktiv administratör och den 
   try { expect(await recheckRegistryGridOwners()).toMatchObject({ switching: 0, stopped: 'no_reviewer' }) }
   finally { await db.query('update admin_users set is_active=true where user_id=$1', [admin]) }
   expect(await recheckRegistryGridOwners()).toMatchObject({ switching: 1 })
+}, 60_000)
+
+/** Katalogens svar för en adress, som den vanliga sökningen lämnar det. */
+const directory = (print = 'f'.repeat(64)) => async ({ smtpEmail }: { smtpEmail: string }) => ({
+  lookupEmail: smtpEmail, ldapUrl: 'ldap://prov.test', fetchedFromLdap: true, throttled: false, diagnostics: {}, certificatesFound: 1,
+  certificates: [{ certificateId: null, fingerprintSha256: print, pem: 'syntetiskt prov', subject: 'prov', issuer: 'prov', serialNumber: '1', status: 'valid',
+    validFrom: new Date(Date.now() - 86_400_000).toISOString(), validTo: new Date(Date.now() + 300 * 86_400_000).toISOString() }],
+})
+const candidates = async () => ((await port.client!.rpc('ediel_registry_certificate_candidates_v1', {})).data as { ediel_id: string }[]).map(row => row.ediel_id)
+const foundAt = (id: string, mail: string) => db.query(`update platform_actor_certificates set metadata=jsonb_build_object('lookupEmail',$2::text) where ediel_id=$1`, [id, mail])
+
+it('söker certifikatet för nya nätägare på en adress där andra redan har ett giltigt, och verifierar dem i samma körning', async () => {
+  const mail = 'gemensam@nat.test', rest = { mail, sub: 'SCH' }
+  const nets = [{ id: '54101', name: 'Delad ett nät', ...rest }, { id: '54102', name: 'Delad två nät', ...rest },
+    { id: '54103', name: 'Delad tre nät', ...rest, cert: false }, { id: '54104', name: 'Delad fyra nät', ...rest, cert: false }]
+  await load(nets)
+  await foundAt('54101', mail); await foundAt('54102', mail)
+  await receipt({ 54103: 'certificate', 54104: 'certificate' })
+  expect(await candidates()).toEqual(['54103', '54104'])
+  port.lookup.mockImplementation(directory('c'.repeat(64)))
+  // Den som publicerar väntar inte på katalogen.
+  expect(await recheckRegistryGridOwners(admin)).toEqual(NOTHING)
+  expect(port.lookup).not.toHaveBeenCalled()
+  expect(await recheckRegistryGridOwners()).toEqual({ switching: 2, metering: 0, held: 0, stopped: 'done' })
+  for (const id of ['54103', '54104']) {
+    const made = await shared(id)
+    expect(made).toMatchObject({ supplier_switch_ready: true, company_id: null })
+    expect(await intake(made.id)).toHaveLength(1)
+    expect(await all(`select status,triggered_by from ediel_certificate_refresh_jobs where platform_market_actor_id=$1`, [await actorOf(id)])).toEqual([{ status: 'completed', triggered_by: 'certificate_refresh' }])
+  }
+  // Ingen sändrätt och ingen bolagsväg.
+  expect(await all('select id from platform_actor_routes where auto_send_allowed')).toEqual([])
+  expect(await all('select id from ediel_route_profiles')).toEqual([])
+  port.lookup.mockClear()
+  expect(await recheckRegistryGridOwners()).toEqual(NOTHING)
+  expect(port.lookup).not.toHaveBeenCalled()
+}, 60_000)
+
+it('söker inte vid flera giltiga, spärrat certifikat, fel adress, annan underadress eller en färsk sökning', async () => {
+  const mail = 'provad@nat.test', rest = { mail, sub: 'SCH' }
+  await load([{ id: '54201', name: 'Prövad ett nät', ...rest }, { id: '54202', name: 'Prövad två nät', ...rest }, { id: '54203', name: 'Prövad tre nät', ...rest, cert: false },
+    { id: '54204', name: 'Prövad fyra nät', mail, sub: 'ANNAN', cert: false }])
+  // Utan uppgift om adressen, och med en annan adress, räknas certifikatet inte.
+  expect(await candidates()).toEqual([])
+  await foundAt('54201', 'annan@nat.test')
+  expect(await candidates()).toEqual([])
+  await foundAt('54201', mail)
+  expect(await candidates()).toEqual(['54203'])
+  await db.query(`update platform_actor_certificates set fingerprint_sha256=repeat('9',64) where ediel_id='54202'`)
+  expect(await candidates()).toEqual([])
+  await db.query(`update platform_actor_certificates set fingerprint_sha256=repeat('c',64) where ediel_id='54202'`)
+  await seed(db, `insert into gridex_certificate_trust.recipient_revocations(company_id,fingerprint_sha256) values ('${company}',repeat('c',64))`)
+  expect(await candidates()).toEqual([])
+  await seed(db, 'delete from gridex_certificate_trust.recipient_revocations')
+  await db.query(`update platform_actor_certificates set status='invalid' where ediel_id='54202'`)
+  expect(await candidates()).toEqual([])
+  await db.query(`update platform_actor_certificates set status='valid' where ediel_id='54202'`)
+  expect(await candidates()).toEqual(['54203'])
+
+  // Ett fel i katalogen stoppar inget annat och prövas igen efter en timme.
+  await recheckRegistryGridOwners()
+  expect(port.lookup).toHaveBeenCalled()
+  expect(await candidates()).toEqual([])
+  await db.query(`update ediel_certificate_refresh_jobs set created_at=now()-interval '61 minutes' where platform_market_actor_id=$1`, [await actorOf('54203')])
+  expect(await candidates()).toEqual(['54203'])
+  expect(await one(`select has_function_privilege('anon',f,'EXECUTE') a,has_function_privilege('authenticated',f,'EXECUTE') b from (values('public.ediel_registry_certificate_candidates_v1()')) v(f)`)).toEqual({ a: false, b: false })
+}, 60_000)
+
+it('känner igen dubbletten när bolagsform, och-tecken, förkortning eller radslut skiljer, men aldrig två möjliga', async () => {
+  const nets = [{ id: '28101', name: 'Norra Kraft, ek för' }, { id: '28102', name: 'Södra Energi och Vatten AB' }, { id: '28103', name: 'Östra Sockens Förening, ÖSF' }, { id: '28104', name: 'Västra Elnät AB' },
+    { id: '28105', name: 'Tvetydig Kraft AB' }, { id: '28106', name: 'Tvetydig Kraft ek för' }]
+  await load(nets)
+  for (const n of nets) await registered(n)
+  const same = [await duplicate('Norra Kraft ekonomisk förening'), await duplicate('Södra Energi & Vatten'), await duplicate('Östra Sockens Förening'), await duplicate('Västra Elnät AB\r\n')]
+  const kept = [await duplicate('Tvetydig Kraft'), await duplicate('Norra Kraftnät')]
+  expect(await settleRegistryGridOwners()).toMatchObject({ retired: 4, stopped: 'done' })
+  for (const [i, id] of same.entries()) expect(await owner(id)).toMatchObject({ is_active: false, verification_metadata: { replaced_by_registry: { edielId: nets[i].id } } })
+  for (const id of kept) expect(await owner(id)).toMatchObject({ is_active: true, lifecycle_status: 'active' })
+  // När ägaren har bekräftat vem raden är räcker registrets organisationsnummer.
+  await db.query(`update grid_owners set org_number=$2 where id=$1`, [kept[1], org(nets[0])])
+  expect(await settleRegistryGridOwners()).toMatchObject({ retired: 1 })
 }, 60_000)
