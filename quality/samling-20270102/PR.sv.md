@@ -2,7 +2,7 @@
 
 ## PR-text
 
-`codex/samling-20270102` samlar vägen från certifikat och registrerad mottagare till godkänt första mejl, nätägarsvar, larm och fakturaunderlag. Samlingen innehåller även rättningar i bolagsformuläret, behörighetskontrollen för bolagets egna lagtexter och prov för svenska datumgränser. Den bygger på runda 7 med provrättningarna från runda 8 (6899d644a) och förutsätter att stora vågen är godkänd och ute. [Samordning i #1655](https://github.com/heke99/gridex-ops-platform/issues/1655#issuecomment-8268313653).
+`codex/samling-20270102` samlar vägen från certifikat och registrerad mottagare till godkänt första mejl, nätägarsvar, larm och fakturaunderlag. Samlingen innehåller även rättningar i bolagsformuläret, behörighetskontrollen för bolagets egna lagtexter och prov för svenska datumgränser. Den bygger på runda 7 med provrättningarna från runda 8 (71cde6baa) och förutsätter att stora vågen är godkänd och ute. [Samordning i #1655](https://github.com/heke99/gridex-ops-platform/issues/1655#issuecomment-8268313653).
 
 Underlaget omfattar del 2–8 och 21, inklusive samtliga 37 tillkommande migreringar efter stora vågens 106. Vid ändring av urvalet behöver kontrollfrågorna uppdateras och granskningen göras om. Webbens dagval ligger separat på `codex/avt-015-web-20270101` (471e35f03), ovanpå webbens tre tidigare delar. Aktivera dagmallar först efter verifiering i båda systemen.
 
@@ -18,7 +18,7 @@ Webben har en egen leverans. [Ägarguiden](AGARGUIDE.sv.md) och [återstående C
 
 - [ ] Ange bas-SHA, slut-SHA, ingående delar och länkar till CI, testmiljö samt två oberoende granskningar A och B på samma slut-SHA. Kontrollera diffen mot aktuell main efter stora vågen. Ta med eventuell senare rättning från den vågen.
 - [ ] Bekräfta noll typfel även i prov och skript. Redovisa fulla webbläsarprov, native-prov och SQL-proven i ops-hardening inklusive uppgradering och samtidighet. Ange avbrutna, överhoppade och röda prov separat.
-- [ ] Repetera från huvudgrenens schema och från redan installerad stor våg i isolerade databaser. Jämför överlappande funktioner och tabeller enligt [tidigare generalrepetition](../rattningsplan-2026-12/GENERALREPETITION.sv.md). Den omfattade 106 + 9 + 22 filer till och med 680561. Med samtliga fem tillägg blir det 142 totalt och 36 efter stora vågen.
+- [ ] Repetera från huvudgrenens schema och från redan installerad stor våg i isolerade databaser. Jämför överlappande funktioner och tabeller enligt [tidigare generalrepetition](../rattningsplan-2026-12/GENERALREPETITION.sv.md). Den omfattade 106 + 9 + 22 filer till och med 680561. Med samtliga sex tillägg blir det 143 totalt och 37 efter stora vågen.
 - [ ] Stäm av exakt filurval, nummer och SHA-256 i manifest och [KONTROLL.sql](KONTROLL.sql) mot slutlig Git-version. Claude tar fram schemaexport, typer, OpenAPI och bevis för den faktiska leveransvägen. Kontrollera även efter export att slut-SHA är granskad. Ett grönt separat arbetsflöde bevisar inte vad GitHub-kopplingen hos Vercel har lagt ut.
 - [ ] Dokumentera senast kompatibla kodversion, databasens återställningspunkt, provad återläsning och ansvarig för beslut om stopp och återstart. Repetera stegen i testmiljö med spärrad extern leverans och syntetiska uppgifter.
 
