@@ -99,7 +99,7 @@ function load(file: string) {
     if (name === './policy') return load('app/admin/customers/[id]/contracts/[contractId]/signature/policy.ts')
     if (name === '@/lib/customers/protectedIdentity') return { protectedCustomerAccess: async () => 'none', customerFileAccess: async () => 'none', protectedCustomerIds: async () => new Set(), RESTRICTED_CUSTOMER_MESSAGE: '' }
     if (name === '@/components/admin/customers/RestrictedCustomerNotice') return { default: () => null }
-    if (['@/lib/customer-contracts/noticePeriod', '@/lib/db/completeRead', '@/lib/time/swedishTime', '@/lib/platform/companyCounts'].includes(name)) return load(`${name.slice(2)}.ts`)
+    if (['@/lib/admin/customerCardAdvice', '@/lib/customer-contracts/organizationSigning', '@/lib/customer-contracts/noticePeriod', '@/lib/db/completeRead', '@/lib/time/swedishTime', '@/lib/platform/companyCounts'].includes(name)) return load(`${name.slice(2)}.ts`)
     throw new Error(`Unexpected test dependency ${name}`)
   }
   vm.runInNewContext(code, { module: loadedModule, exports: loadedModule.exports, require: requireModule, React, Error, Date, Intl, console, URLSearchParams }, { filename: file })
@@ -193,7 +193,7 @@ it('preserves history and withholds replacement when two open requests compete',
   const html = await signature()
   expect(html).toContain('Signeringshistorik')
   expect(html).toContain('fastställa vilken signeringslänk')
-  expect(html).not.toContain('nuvarande livscykelstatus')
+  expect(html).not.toContain('Avtalet kan inte skickas för signering i nuvarande status. Kontrollera avtalets status på kundkortet.')
   expect(html).not.toContain('name="recipient_email"')
 })
 it('explains an unavailable replacement read without claiming the pending contract is ineligible', async () => {
@@ -202,14 +202,14 @@ it('explains an unavailable replacement read without claiming the pending contra
   replacementLookupError = { code: 'PGRST205', message: 'Synthetic internal lookup diagnostics' }
   const html = await signature()
   expect(html).toContain('fastställa vilken signeringslänk')
-  expect(html).not.toContain('nuvarande livscykelstatus')
+  expect(html).not.toContain('Avtalet kan inte skickas för signering i nuvarande status. Kontrollera avtalets status på kundkortet.')
   expect(html).not.toContain('Synthetic internal lookup diagnostics')
   expect(html).not.toContain('name="recipient_email"')
 })
 it.each(['signed', 'cancelled', 'active'])('does not offer signing for disallowed contract status %s', async status => {
   permissions = ['contracts.write', 'contracts.create']; contract.status = status
   const html = await signature()
-  expect(html).toContain('nuvarande livscykelstatus')
+  expect(html).toContain('Avtalet kan inte skickas för signering i nuvarande status. Kontrollera avtalets status på kundkortet.')
   expect(html).not.toContain('fastställa vilken signeringslänk')
   expect(html).not.toContain('name="recipient_email"')
 })

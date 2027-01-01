@@ -78,7 +78,7 @@ it('provar kundintaget med produktens rollkatalog och enbart den accepterade inb
     sign.set('contract_id', result.createdContractId!)
     sign.set('recipient_email', 'kund@example.invalid')
     sign.set('signature_command_id', '00000000-0000-4000-8000-000000003809')
-    await expect(sendContractSignatureLinkAction(sign)).rejects.toThrow('?error=Forbidden')
+    await expect(sendContractSignatureLinkAction(sign)).rejects.toThrow('?error=Be bolagets administratör kontrollera din behörighet innan du fortsätter.')
     // Ett redan registrerat bolag får rätten via rollen. Företagets driftspärr står kvar.
     await applyForwardMigration(db, '20270120680651_request_saved_contract_signature.sql')
     const after = await companyContext(db, employee, companyId)

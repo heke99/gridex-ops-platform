@@ -42,7 +42,8 @@ vi.mock('@/lib/customer-cases/support', () => ({
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/lib/customer-portal/caseProjection', () => ({ isPortalCompletionCase: () => false }))
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/customer-cases/db', () => ({
+vi.mock('@/lib/customer-cases/db', async original => ({
+  customerCaseStatusLabel: (await original<typeof import('@/lib/customer-cases/db')>()).customerCaseStatusLabel,
   getCustomerCaseById: io.getCase, updateObservedSupportCaseStatus: io.update,
   listCustomerCases: async () => [renderedCase],
   listCustomerCaseEvents: async () => [],
@@ -153,7 +154,7 @@ it('refuses a stale company tab before invoking the support writer', async () =>
 it('uses the canonical company for support status and conversation ownership', async () => {
   await updateCustomerCaseStatusAction(form({ ...currentForm, case_id: 'case-A', expected_case_status: 'open', status: 'resolved' }))
   await addInternalNoteAction(form({ ...currentForm, case_id: 'case-A', message: 'Fixture internal note' }))
-  expect(io.update).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'guard-A', caseId: 'case-A' }))
+  expect(io.update).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'guard-A', caseId: 'case-A', message: 'Ärendets status ändrades till Löst.' }))
   expect(io.getCase).toHaveBeenCalledWith('case-A', 'guard-A')
   expect(io.note).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'guard-A', actorUserId: 'operator' }))
 })
@@ -342,7 +343,7 @@ it('binds the visible queue status to its form and keeps a current transition av
   }))
   expect(io.update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     caseId: renderedCase.id, customerId: renderedCase.customer_id, status: 'closed',
-    expectedSource: renderedCase.source, expectedStatus: 'open',
+    expectedSource: renderedCase.source, expectedStatus: 'open', message: 'Ärendets status ändrades till Stängd.',
   }))
 })
 

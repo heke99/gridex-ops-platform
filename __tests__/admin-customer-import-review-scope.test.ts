@@ -189,7 +189,7 @@ it('leaves the graph unchanged when a slim legacy queue cannot save the link', a
   delete slimRow.reviewed_by
   delete slimRow.resolution
   io.query.mockResolvedValueOnce({ data: slimRow, error: null })
-  await expect(linkCustomerImportRowToExistingCustomerAction(form())).rejects.toThrow('Kundposten har inte ändrats')
+  await expect(linkCustomerImportRowToExistingCustomerAction(form())).rejects.toThrow('Den här raden kan inte uppdateras. Be en ansvarig kontrollera inläsningen innan du fortsätter.')
   expect(io.graph).not.toHaveBeenCalled()
   expect(io.reviewWrite).not.toHaveBeenCalled()
   expect(io.audit).not.toHaveBeenCalled()
@@ -251,7 +251,7 @@ it('leaves the graph unchanged when an older review row cannot store the creatio
   const slimRow: Partial<typeof row> = { ...row }
   delete slimRow.reviewed_at
   io.query.mockResolvedValueOnce({ data: slimRow, error: null })
-  await expect(createCustomerFromImportRowAction(form())).rejects.toThrow('Kundposten har inte ändrats')
+  await expect(createCustomerFromImportRowAction(form())).rejects.toThrow('Den här raden kan inte uppdateras. Be en ansvarig kontrollera inläsningen innan du fortsätter.')
   expect(io.graph).not.toHaveBeenCalled()
   expect(io.reviewWrite).not.toHaveBeenCalled()
   expect(io.audit).not.toHaveBeenCalled()

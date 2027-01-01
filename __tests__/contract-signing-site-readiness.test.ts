@@ -106,7 +106,7 @@ describe('ordinary OPS signature sends require the contract exact site',()=>{
   it.each(['contracts.write','contracts.create','contracts.read'])('rejects manually invoked signing for one actor grant %s',async permission=>{
     io.permissions=[permission]
     const f=signatureForm()
-    await expect(sendContractSignatureLinkAction(f)).rejects.toThrow(/REDIRECT:.*error=Forbidden/)
+    await expect(sendContractSignatureLinkAction(f)).rejects.toThrow('error='+encodeURIComponent('Be bolagets administratör kontrollera din behörighet innan du fortsätter.'))
     expect(io.sent).toHaveLength(0)
   })
   it.each([false,true])('holds manual signing for a suspended contract company even when platform=%s',async platform=>{
