@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { intakeGridOwnerEdielId } from '@/lib/grid-owners/platformGridOwnerResolver'
-import { listIntakeGridOwners } from '@/lib/grid-owners/intakeGridOwners'
+import { listIntakeGridOwners, SWITCH_CLOSED_BY_REGISTRY } from '@/lib/grid-owners/intakeGridOwners'
 import { importPlatformActorsAction, verifyImportedGridOwnersAction } from '@/app/admin/ediel/actors/actions'
 import { seed } from './helpers/newBusinessGateDatabase'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
@@ -257,8 +257,11 @@ describe('Gemensam bekräftelse av importerade nätägare', () => {
       [entries.map(e => e.id)])).rows).toEqual([{ n: entries.length }])
     const company = randomUUID()
     await seed(db, `insert into public.companies(id,name,status,is_active) values ('${company}','Nytt provbolag','active',true)`)
-    const expected = (await db.query<{ id: string; name: string }>(
-      'select id,name from grid_owners where ediel_id=any($1::text[]) order by name', [entries.map(e => e.id)])).rows
+    // De fyra första har bara UTILTS i filen. Kundintaget säger att de inte tar emot leverantörsbyten.
+    const utiltsOnly = new Set(entries.slice(0, 4).map(e => e.id))
+    const expected = (await db.query<{ id: string; name: string; ediel_id: string }>(
+      'select id,name,ediel_id from grid_owners where ediel_id=any($1::text[]) order by name', [entries.map(e => e.id)])).rows
+      .map(({ id, name, ediel_id }) => ({ id, name: utiltsOnly.has(ediel_id) ? `${name} – ${SWITCH_CLOSED_BY_REGISTRY}` : name }))
     const names = new Set(expected.map(o => o.name))
     const choices = (await listIntakeGridOwners(company, admin)).filter(o => names.has(o.name))
     expect(choices).toHaveLength(entries.length)

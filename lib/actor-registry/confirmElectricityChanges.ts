@@ -2,6 +2,7 @@ import 'server-only'
 import { z } from 'zod'
 import { supabaseService } from '@/lib/supabase/service'
 import { settleRegistryGridOwners } from './settleRegistryGridOwners'
+import { recheckRegistryGridOwners } from './recheckRegistryGridOwners'
 import { prepareElectricityChanges } from './previewElectricityChanges'
 
 export async function confirmElectricityChanges(userId:string,previewId:string,reference:string) {
@@ -24,7 +25,8 @@ export async function confirmElectricityChanges(userId:string,previewId:string,r
     decisionId:z.literal(confirmed.decisionId),bindingSha256:z.literal(preview.bindingSha256),
     receiptId:z.uuid(),uiRunId:z.uuid(),planId:z.uuid(),published:z.literal(true),
   }).parse(write.data).receiptId
-  // The file is already published. If this step fails, the schedule does it within minutes.
+  // The file is already published. If these steps fail, the schedule does them within minutes.
   await settleRegistryGridOwners(userId).catch(()=>console.error('[ediel-settle-registry-grid-owners] failed after publication'))
+  await recheckRegistryGridOwners(userId).catch(()=>console.error('[ediel-recheck-registry-grid-owners] failed after publication'))
   return receipt
 }

@@ -15,12 +15,17 @@ export async function GET(request: NextRequest) {
   try {
     const { runRecipientChecks } = await import('@/lib/ediel/security/publishedRecipientRun')
     const { settleRegistryGridOwners } = await import('@/lib/actor-registry/settleRegistryGridOwners')
+    const { recheckRegistryGridOwners } = await import('@/lib/actor-registry/recheckRegistryGridOwners')
     // A failure here must not stop the certificate checks. The next run tries again.
     const registry = await settleRegistryGridOwners().catch((error: unknown) => {
       console.error('[ediel-settle-registry-grid-owners]', error instanceof Error ? error.message : 'failed')
       return { stopped: 'failed' }
     })
-    return NextResponse.json({ ok: true, registry, result: await runRecipientChecks() })
+    const rechecked = await recheckRegistryGridOwners().catch((error: unknown) => {
+      console.error('[ediel-recheck-registry-grid-owners]', error instanceof Error ? error.message : 'failed')
+      return { stopped: 'failed' }
+    })
+    return NextResponse.json({ ok: true, registry, rechecked, result: await runRecipientChecks() })
   } catch (error) {
     return internalApiError({ context: 'ediel-recipient-checks-cron', error, code: 'ediel_recipient_checks_failed', message: 'Nätägarnas certifikat kunde inte kontrolleras.' })
   }

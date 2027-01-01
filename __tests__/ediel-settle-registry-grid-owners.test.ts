@@ -6,6 +6,8 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { importPlatformActorsAction } from '@/app/admin/ediel/actors/actions'
 import { gridOwnerNameKey } from '@/lib/actor-registry/gridOwnerReconciliation'
 import { settleRegistryGridOwners } from '@/lib/actor-registry/settleRegistryGridOwners'
+import { recheckRegistryGridOwners } from '@/lib/actor-registry/recheckRegistryGridOwners'
+import { listIntakeGridOwners } from '@/lib/grid-owners/intakeGridOwners'
 import { seed } from './helpers/newBusinessGateDatabase'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { applyPendingMigrations } from './helpers/pendingMigrations'
@@ -15,14 +17,15 @@ import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteService
 const port = vi.hoisted(() => ({ client: null as ReturnType<typeof pgliteServiceClient> | null, guard: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ get supabaseService() { return port.client } }))
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: port.guard }))
+vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: port.guard,
+  requireCompanyOperationalActionAccess: async (companyId: string) => ({ companyId, userId: admin }) }))
 vi.mock('@/lib/audit/actionLogger', () => ({ logAdminActionAndUsage: vi.fn(), logUsageEvent: vi.fn() }))
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
 vi.mock('@/lib/ediel/security/expisoftCertificateDirectory', () => ({
   fetchReceiverCertificatesFromExpisoft: () => { throw Error('Inga externa uppslag i provet') },
 }))
 
-const MIGRATION = '20270120680670_settle_registry_grid_owners.sql'
+const MIGRATION = '20270120680670_settle_registry_grid_owners.sql', RECHECK = '20270120680671_recheck_registry_grid_owners.sql'
 let db: PGlite
 const admin = randomUUID(), company = randomUUID(), other = randomUUID()
 type Net = { id: string; name: string; org?: string; sub?: string; mail?: string; prodat?: boolean; cert?: boolean }
@@ -84,6 +87,7 @@ beforeAll(async () => {
   await prepareServiceRole(db)
   await applyPendingMigrations(db, MIGRATION)
   await applyForwardMigration(db, MIGRATION)
+  await applyForwardMigration(db, RECHECK)
   // Schemaexporten har bara ett tomt skal för den här kontrollen. Provet kör den riktiga.
   const guard = readFileSync('supabase/migrations/20260825112000_ops_precision_resolution_authority.sql', 'utf8')
     .match(/create or replace function private\.gridex_guard_site_resolution_materialization_v1\(\)[\s\S]*?\n\$\$;/i)
@@ -380,4 +384,143 @@ it('kräver tjänsterollen och en aktiv plattformsadministratör', async () => {
   try { expect(await settleRegistryGridOwners()).toMatchObject({ contacts: 0, stopped: 'no_reviewer' }) }
   finally { await db.query('update admin_users set is_active=true where user_id=$1', [admin]) }
   expect(await owner(id)).toMatchObject({ communication_email: 'gammal@tidigare.test' })
+}, 60_000)
+
+const receipt = (rows: Record<string, string>) => db.query(`insert into audit_logs(company_id,actor_user_id,entity_type,entity_id,action,metadata,created_at)
+  select null,$1,'platform_actor_import_run',ui_run_id::text,'imported_grid_owners_verified',jsonb_build_object('sourceSha256',source_sha256,'decisions',$2::jsonb),clock_timestamp()
+  from gridex_registry_import.batches order by created_at desc limit 1`, [admin, JSON.stringify(Object.entries(rows).map(([edielId, reason]) => ({ edielId, reason })))])
+const actorOf = async (id: string) => (await one<{ actor_id: string }>(`select actor_id from platform_actor_identifiers where identifier_type='EdielId' and identifier_value=$1`, [id])).actor_id
+const certificate = async (id: string, extra: { status?: string; to?: string; pem?: string | null; print?: string } = {}) => db.query(`insert into platform_actor_certificates(actor_id,ediel_id,purpose,status,fingerprint_sha256,valid_from,valid_to,raw_certificate_pem)
+  values ($1,$2,'encryption',$3,$4,now()-interval '2 days',now()+$5::interval,$6)`,
+[await actorOf(id), id, extra.status ?? 'valid', extra.print ?? 'd'.repeat(64), extra.to ?? '1 day', extra.pem === undefined ? 'syntetiskt prov' : extra.pem])
+const shared = (id: string) => one<Record<string, unknown> & { id: string }>('select * from grid_owners where company_id is null and ediel_id=$1', [id])
+/** De gamla granskningarna som de ser ut i driften. */
+async function reviews(id: string, grid: string) {
+  const actor = await actorOf(id)
+  for (const type of ['missing_prodat_route', 'needs_route']) await db.query(`insert into grid_owner_verification_reviews(grid_owner_id,platform_market_actor_id,issue_type,severity,metadata,created_at)
+    values ($1,$2,$3,'blocking','{"verification_reasons":["missing_prodat_route"]}',now()-interval '200 days')`, [grid, actor, type])
+  await db.query(`insert into platform_actor_import_issues(actor_id,issue_type,severity,created_at) values ($1,'manual_route_review','blocking',now()-interval '200 days')`, [actor])
+}
+const open = async (id: string) => (await one<{ n: number }>(`select (select count(*) from grid_owner_verification_reviews where platform_market_actor_id=$1 and status='open')::int
+  +(select count(*) from platform_actor_import_issues where actor_id=$1 and status='open')::int n`, [await actorOf(id)])).n
+const NOTHING = { switching: 0, metering: 0, held: 0, stopped: 'idle' }
+
+it('prövar en nätägare igen direkt när ett giltigt certifikat har kommit, även utan tidigare registerpost', async () => {
+  const fresh = { id: '53101', name: 'Certifikat ett nät', sub: 'SCH', cert: false }, old = { id: '53201', name: 'Certifikat två nät', cert: false }, none = { id: '53301', name: 'Certifikat tre nät', cert: false }
+  await load([fresh, old, none])
+  const id = await registered(old)
+  await receipt({ 53101: 'certificate', 53201: 'certificate', 53301: 'certificate' })
+  expect(await recheckRegistryGridOwners()).toEqual(NOTHING)
+  // Ett certifikat som saknar innehåll, är spärrat eller har gått ut räknas inte.
+  await certificate('53301', { status: 'missing', pem: null })
+  await certificate('53301', { status: 'invalid', print: '1'.repeat(64) })
+  await certificate('53301', { to: '-1 hour', print: '2'.repeat(64) })
+  expect(await recheckRegistryGridOwners()).toEqual(NOTHING)
+  await certificate('53101')
+  await certificate('53201')
+  expect(await recheckRegistryGridOwners()).toEqual({ switching: 2, metering: 0, held: 0, stopped: 'done' })
+  const made = await shared('53101')
+  expect(made).toMatchObject({ supplier_switch_ready: true, utilts_ready_for_metering_flow: true, company_id: null })
+  expect(await intake(made.id)).toHaveLength(1)
+  expect(await intake(id)).toHaveLength(1)
+  expect(await shared('53301')).toBeUndefined()
+  expect(await events('registry_grid_owner_certificate_rechecked', made.id)).toMatchObject([{ company_id: null, actor_user_id: admin, metadata: { automatic: true, edielId: '53101', basis: 'd'.repeat(64) } }])
+  expect(await all('select id from platform_actor_routes where auto_send_allowed')).toEqual([])
+  expect(await recheckRegistryGridOwners()).toEqual(NOTHING)
+}, 60_000)
+
+it('försöker inte i onödan när annat än certifikatet hindrar, men direkt med ett nytt certifikat', async () => {
+  const net = { id: '53401', name: 'Hindrat elnät' }
+  await load([net])
+  const id = await registered(net)
+  await db.query(`insert into grid_owner_verification_reviews(grid_owner_id,issue_type,severity) values ($1,'manual_hold','blocking')`, [id])
+  await receipt({ 53401: 'certificate' })
+  expect(await recheckRegistryGridOwners()).toMatchObject({ switching: 0, held: 1 })
+  expect(await recheckRegistryGridOwners()).toEqual(NOTHING)
+  expect(await shared('53401')).toMatchObject({ supplier_switch_ready: false })
+  await db.query(`update grid_owner_verification_reviews set status='resolved' where grid_owner_id=$1`, [id])
+  await certificate('53401', { print: 'e'.repeat(64), to: '9 days' })
+  expect(await recheckRegistryGridOwners()).toMatchObject({ switching: 1, held: 0 })
+}, 60_000)
+
+it('öppnar en nätägare med bara UTILTS för mätvärden, säger det i kundintaget och följer en senare PRODAT-väg', async () => {
+  const net = { id: '44301', name: 'Industri elnät', prodat: false, cert: false }
+  await load([net, { id: '44302', name: 'Vanligt elnät' }])
+  const id = await registered(net), usual = await registered({ id: '44302', name: 'Vanligt elnät' })
+  await db.query(`insert into platform_actor_roles(actor_id,actor_role,created_at,updated_at) values ($1,'other',now()-interval '1 day',now()-interval '1 day')`, [await actorOf('44301')])
+  await reviews('44301', id)
+  await receipt({ 44301: 'manual_review' })
+  const rows = await all('select * from grid_owner_verification_reviews where grid_owner_id=$1', [id])
+  expect(await intake(id)).toEqual([])
+  expect(await recheckRegistryGridOwners()).toEqual({ switching: 0, metering: 1, held: 0, stopped: 'done' })
+  expect(await shared('44301')).toMatchObject({ id, utilts_ready_for_metering_flow: true, supplier_switch_ready: false, prodat_ready_for_customer_flow: false, verified_for_customer_flow: false })
+  const closed = await all('select status,resolved_at,metadata from grid_owner_verification_reviews where grid_owner_id=$1', [id])
+  expect(closed).toHaveLength(2)
+  for (const row of closed) expect(row).toMatchObject({ status: 'resolved', resolved_at: expect.anything(), metadata: { verification_reasons: ['missing_prodat_route'], resolved_by_registry: { source: await latest(), reason: 'utilts_only' } } })
+  expect(await all('select status from platform_actor_import_issues where actor_id=$1', [await actorOf('44301')])).toEqual([{ status: 'resolved' }])
+  const [trace] = await events('registry_grid_owner_opened_for_metering', id)
+  expect(trace).toMatchObject({ company_id: null, old_values: { openImportIssues: [expect.any(String)] }, new_values: { supplierSwitch: false } })
+  expect((trace.old_values as { openReviews: string[] }).openReviews.toSorted()).toEqual(rows.map(row => row.id).toSorted())
+  expect(await recheckRegistryGridOwners()).toEqual(NOTHING)
+
+  // Kundintaget säger det för båda bolagen. En nätägare som tar emot byten har bara sitt namn.
+  expect((await port.client!.rpc('ediel_verify_registry_grid_owner_v1', { p_actor_user_id: admin, p_actor_id: await actorOf('44302') })).error).toBeNull()
+  const text = 'Industri elnät – Nätägaren tar inte emot leverantörsbyten elektroniskt enligt registret.'
+  for (const by of [company, other]) {
+    const list = await listIntakeGridOwners(by, admin)
+    expect(list.find(row => row.id === id)).toEqual({ id, name: text })
+    expect(list.find(row => row.id === usual)).toEqual({ id: usual, name: 'Vanligt elnät' })
+  }
+
+  // En senare fil med PRODAT går den vanliga vägen: först certifikat, sedan öppet för byten.
+  await load([{ ...net, prodat: true, sub: 'SCH' }])
+  await receipt({ 44301: 'certificate' })
+  expect(await recheckRegistryGridOwners()).toEqual(NOTHING)
+  expect((await listIntakeGridOwners(company, admin)).find(row => row.id === id)).toBeUndefined()
+  await certificate('44301')
+  await settleRegistryGridOwners()
+  await recheckRegistryGridOwners()
+  expect(await shared('44301')).toMatchObject({ id, supplier_switch_ready: true })
+  expect((await listIntakeGridOwners(company, admin)).find(row => row.id === id)).toEqual({ id, name: 'Industri elnät' })
+}, 60_000)
+
+it('lämnar andra granskningar, fler roller och filer utan väg eller med PRODAT orörda', async () => {
+  const bare = ['16406', '10001', '44401', '44402', '44403'].map((id, i) => ({ id, name: `Orört ${'ABCDE'[i]} elnät`, prodat: false, cert: false })), full = { id: '44404', name: 'Orört F elnät' }
+  await load([...bare, full])
+  for (const n of [...bare, full]) await reviews(n.id, await registered(n))
+  // 16406: ingen väg i filen. 10001: fler roller i filen. 44401: en människas spärr. 44402: nyare roll. 44403: granskning med annat skäl.
+  const change = async (id: string, sql: string) => seed(db, `update gridex_registry_import.market_records set record=${sql},record_sha256=encode(sha256(convert_to((${sql})::text,'UTF8')),'hex') where actor_id='${await actorOf(id)}'`)
+  await change('16406', `jsonb_set(record,'{routes}','[]')`)
+  await change('10001', `jsonb_set(record,'{roles}','["grid_owner","electricity_supplier"]')`)
+  await db.query(`insert into grid_owner_verification_reviews(platform_market_actor_id,issue_type,severity) values ($1,'manual_hold','blocking')`, [await actorOf('44401')])
+  await db.query(`update grid_owner_verification_reviews set metadata='{"verification_reasons":["missing_prodat_route","identity"]}' where platform_market_actor_id=$1`, [await actorOf('44403')])
+  await receipt(Object.fromEntries([...bare, full].map(n => [n.id, 'manual_review'])))
+  await db.query(`insert into platform_actor_roles(actor_id,actor_role,created_at,updated_at) values ($1,'other',clock_timestamp(),clock_timestamp())`, [await actorOf('44402')])
+  const state = async () => [await all('select * from grid_owners order by id'), await all('select * from grid_owner_verification_reviews order by id'), await all('select * from platform_actor_import_issues order by id')]
+  const before = await state()
+  expect(await recheckRegistryGridOwners()).toEqual({ switching: 0, metering: 0, held: 2, stopped: 'done' })
+  // De två som prövades stoppades av den andra granskningen. Även stängningen är återställd.
+  expect(await state()).toEqual(before)
+  expect(await all('select i.identifier_value id,k.reason from gridex_registry_import.owner_rechecks k join platform_actor_identifiers i on i.actor_id=k.actor_id where i.identifier_type=$1 and i.identifier_value=any($2) order by 1', ['EdielId', bare.map(n => n.id)]))
+    .toEqual(['44401', '44403'].map(id => ({ id, reason: 'ediel_registry_grid_owner_manual_review' })))
+  expect(await open('44401')).toBe(4)
+  expect(await recheckRegistryGridOwners()).toEqual(NOTHING)
+}, 60_000)
+
+it('den nya prövningen kräver tjänsterollen, en aktiv administratör och den publicerade filen', async () => {
+  expect(await one(`select has_function_privilege('anon',f,'EXECUTE') a,has_function_privilege('authenticated',f,'EXECUTE') b,has_function_privilege('service_role',f,'EXECUTE') c
+    from (values('public.ediel_recheck_registry_grid_owners_v1(uuid)')) v(f)`)).toEqual({ a: false, b: false, c: true })
+  const checks = await all(readFileSync('quality/vaga-20270109-natagare/KONTROLL-680671.sql', 'utf8').split(';')[0])
+  expect(checks).toHaveLength(9)
+  expect(checks.filter(row => row.resultat !== 'ok')).toEqual([])
+  await expect(recheckRegistryGridOwners(other)).rejects.toThrow()
+  const net = { id: '53501', name: 'Väntande elnät' }
+  await load([net], false)
+  await receipt({ 53501: 'certificate' })
+  expect(await recheckRegistryGridOwners()).toMatchObject({ stopped: 'no_file' })
+  await publish()
+  await db.query('update admin_users set is_active=false where user_id=$1', [admin])
+  try { expect(await recheckRegistryGridOwners()).toMatchObject({ switching: 0, stopped: 'no_reviewer' }) }
+  finally { await db.query('update admin_users set is_active=true where user_id=$1', [admin]) }
+  expect(await recheckRegistryGridOwners()).toMatchObject({ switching: 1 })
 }, 60_000)
