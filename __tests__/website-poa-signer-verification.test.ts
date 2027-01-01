@@ -157,7 +157,7 @@ const structuredPoa = (signerIdentityNumber: string) => ({ accepted: true, scope
 async function onboard(customer: Row, signer: string, extra: Row = {}) {
   const body = ApplicationSchema.parse(normalizeRawApplication({
     customer: { email: 'application@example.test', ...customer },
-    metering_point: { site_facility_id: '735999225000000005', metering_point_id: 'mp-5e-0001' },
+    metering_point: { site_facility_id: '735999225000000003', metering_point_id: 'mp-5e-0001' },
     grid_area_code: 'ABC', price_area_code: 'SE3', grid_owner_id: OWNER, grid_owner_verification_status: 'verified',
     resolution_status: 'grid_area_master_validated', price_plan_id: offer('private').price_plan_id,
     consents: { terms: true, power_of_attorney: true }, requested_start_mode: 'earliest_possible', calculated_earliest_start_date: '2026-12-20',
@@ -287,7 +287,7 @@ describe('a pending_verification fullmakt does not unlock Z03', () => {
   const site = { id: 'site-5e', company_id: COMPANY, customer_id: CUSTOMER, status: 'active', site_name: 'A', grid_owner_id: OWNER,
     grid_area_code: 'ABC', price_area_code: 'SE3', move_in_date: '2026-12-01', current_supplier_name: 'Leverantör' } as CustomerSiteRow
   const point = { id: 'meter-5e', company_id: COMPANY, customer_id: CUSTOMER, site_id: 'site-5e', status: 'active',
-    meter_point_id: '735999225000000005', grid_owner_id: OWNER, grid_area_code: 'ABC', price_area_code: 'SE3' } as MeteringPointRow
+    meter_point_id: '735999225000000003', grid_owner_id: OWNER, grid_area_code: 'ABC', price_area_code: 'SE3' } as MeteringPointRow
   it('blocks the switch with a verification message', async () => {
     const poa = await onboard({ customer_type: 'private', first_name: 'Syntetisk', last_name: 'Kund', personal_number: PERSON }, PERSON)
     // The onboarding RPC stores signed_scopes as signed_scope_snapshot.

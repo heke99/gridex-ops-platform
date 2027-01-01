@@ -1,3 +1,5 @@
+import { edielMeteringPointIdChange, hasWrongCheckDigit } from '@/lib/metering/edielMeteringPointId'
+import { fillEdielMeteringPointId } from '@/lib/metering/fillEdielMeteringPointId'
 import { powerOfAttorneyValidityEnd } from '@/lib/customers/poaReadiness'
 import { poaReferenceConflict, portalPoaDays, verifiedPoaScopeDays, type PortalPoaBounds } from './tenantPoaValidity'
 import { createHash, randomUUID } from 'node:crypto'
@@ -1410,6 +1412,7 @@ async function syncFacilityData(input: {
 
   const facilityId = clean(facility.facility_id)
   const meteringPointId = clean(facility.metering_point_id) ?? clean(facility.meter_point_id)
+  if (hasWrongCheckDigit(facilityId) || hasWrongCheckDigit(meteringPointId)) throw new Error('METERING_POINT_CHECK_DIGIT_INVALID')
   const facilityReference = clean(facility.facility_reference)
   let requestedSiteId = input.refs.siteId
   if (facilityReference) {
@@ -1528,7 +1531,7 @@ async function syncFacilityData(input: {
     })
     const write = existing.data?.id
       ? await supabaseService.from('metering_points').update(mpPayload).eq('id', existing.data.id).eq('company_id', input.client.company_id)
-      : await supabaseService.from('metering_points').insert(mpPayload).select('id').maybeSingle()
+      : await supabaseService.from('metering_points').insert({ ...mpPayload, ...edielMeteringPointIdChange(meteringPointId, null, facilityId) }).select('id').maybeSingle()
     const duplicatePoint = !existing.data?.id && (write.error as { code?: unknown } | null)?.code === '23505'
     // Steg 9: en ny kund på en mätpunkt som bolaget redan har flyttas till den nya
     // kunden när den tidigare kundens leverans har slutat före inflyttningen.
@@ -1550,6 +1553,8 @@ async function syncFacilityData(input: {
         apiClientId: input.client.id,
       })
     if (write.error && !ownerConflict && !transfer?.transferred && !isMissingPortalSchemaError(write.error)) throw write.error
+    const pointId = existing.data?.id ?? (transfer?.transferred ? transfer.meteringPointId : null)
+    if (!ownerConflict) await fillEdielMeteringPointId({ companyId: input.client.company_id, meteringPointId: pointId, meterPointId: meteringPointId, facilityId })
     created = Boolean(!ownerConflict && !existing.data?.id && (write.data as { id?: string } | null)?.id)
   }
 

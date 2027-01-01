@@ -62,7 +62,7 @@ const site = {
 }
 const meteringPoint = {
   id: id(5), site_id: siteId, company_id: companyId, customer_id: customerId,
-  meter_point_id: '735999000000000001', status: 'active',
+  meter_point_id: '735999000000000006', status: 'active',
 }
 const power = {
   id: id(6), site_id: siteId, company_id: companyId, customer_id: customerId,

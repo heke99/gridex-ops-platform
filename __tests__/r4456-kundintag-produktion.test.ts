@@ -68,7 +68,10 @@ it('binds only an identical, valid Swedish facility and point on new intake for 
   expect(await create(valid, valid)).toMatchObject({ ediel_metering_point_id: valid })
   expect(await create(valid, '735999888000000024')).not.toHaveProperty('ediel_metering_point_id')
   expect(await create(null, valid)).not.toHaveProperty('ediel_metering_point_id')
-  expect(await create(invalid, invalid)).not.toHaveProperty('ediel_metering_point_id')
+  const before = io.commands.length
+  await expect(intake({ facilityId: invalid, meterPointId: invalid, siteType: 'consumption' }))
+    .rejects.toThrow('Kontrollera mätpunkts-id. Sista siffran stämmer inte.')
+  expect(io.commands).toHaveLength(before)
   expect(await create(valid, valid, 'update_existing')).not.toHaveProperty('ediel_metering_point_id')
 })
 

@@ -26,6 +26,7 @@ function query(table: string) {
   const port = {
     select: () => port,
     eq: (field: string, value: unknown) => { filters.push(row => row[field] === value); return port },
+    is: (field: string, value: unknown) => { filters.push(row => (row[field] ?? null) === value); return port },
     contains: (field: string, value: Row) => {
       filters.push(row => Object.entries(value).every(([key, item]) => (row[field] as Row | undefined)?.[key] === item))
       return port
@@ -98,7 +99,7 @@ const SITE = '00000000-0000-4000-8000-0000000000a4'
 const PREVIOUS_SITE = '00000000-0000-4000-8000-0000000000a5'
 const THIRD_CUSTOMER = '00000000-0000-4000-8000-0000000000a6'
 const OTHER_COMPANY = '00000000-0000-4000-8000-0000000000a7'
-const POINT = '735999000000000017'
+const POINT = '735999000000000013'
 const client = { id: 'synthetic-client', company_id: COMPANY } as IntegrationApiClient
 const identity = {
   id: null, company_id: COMPANY, customer_id: CUSTOMER, external_customer_id: 'synthetic-external', email: null,
@@ -153,7 +154,7 @@ describe('tenant sync of a point another customer in the company already holds',
       }),
     })])
     expect(String(database.tables.customer_operation_tasks[0].description))
-      .toMatch(/^Verifiera anspråket\. Mätpunkten 735999000000000017 finns redan hos annan kund i bolaget; vid bekräftat byte eller flytt /)
+      .toMatch(/^Verifiera anspråket\. Mätpunkten 735999000000000013 finns redan hos annan kund i bolaget; vid bekräftat byte eller flytt /)
     expect(database.events.map(event => event.eventType)).toEqual(['facility_data.received'])
 
     // A retried sync keeps the one task.
@@ -212,5 +213,17 @@ describe('tenant sync of a point another customer in the company already holds',
     expect(result.summary.facility_data).toMatchObject({ metering_point_created: 1 })
     expect(database.tables.metering_points).toEqual([expect.objectContaining({ customer_id: CUSTOMER, site_id: SITE, metering_point_id: POINT })])
     expect(database.tables.customer_operation_tasks).toEqual([])
+  })
+
+  it('sets the Ediel id on a free point and refuses a wrong check digit before any write', async () => {
+    database.tables.metering_points = []
+    await expect(syncTenantCustomerRecords({ client, identity, payload: payload(POINT.slice(0, 17) + '9') }))
+      .rejects.toThrow('METERING_POINT_CHECK_DIGIT_INVALID')
+    expect(database.tables.metering_points).toEqual([])
+    await syncTenantCustomerRecords({ client, identity, payload: payload() })
+    expect(database.tables.metering_points[0]).toMatchObject({ meter_point_id: POINT, ediel_metering_point_id: POINT })
+    database.tables.metering_points[0].ediel_metering_point_id = null
+    await syncTenantCustomerRecords({ client, identity, payload: payload() })
+    expect(database.tables.metering_points[0].ediel_metering_point_id).toBe(POINT)
   })
 })

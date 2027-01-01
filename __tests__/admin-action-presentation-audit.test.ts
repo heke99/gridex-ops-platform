@@ -262,6 +262,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name.endsWith('/actions') || name.endsWith('/control-actions') || name === './actions' || name === '../actions') return actions
     if (name === '@/lib/time/swedishTime') return load('lib/time/swedishTime.ts')
     if (name === '@/lib/db/completeRead') return load('lib/db/completeRead.ts')
+    if (name === '@/components/metering/MeteringPointIdInput') return { MeteringPointIdInput: 'input' }
     throw new Error(`Unexpected page dependency ${name}`)
   }
   vm.runInNewContext(js, { module: loadedModule, exports: loadedModule.exports, require: requireModule, React, Buffer, Date, Intl, URLSearchParams, console, Error }, { filename: relative })
