@@ -111,11 +111,10 @@ it('visar mätserie, underlag och kundportal för tre bolag över flytt och mån
     const underlays = await listBillingUnderlaysByCustomerId(customer, { companyId: c.id })
     expect(underlays).toMatchObject([{ company_id: c.id, customer_id: customer, total_kwh: 24 * c.n, underlay_month: 11, underlay_year: 2026 }])
   }
-  for (const { account, period } of accounts) {
+  for (const { account } of accounts) {
     stack.signIn(account.c.actor, account.c.id)
     await chain.planMove(account, '2026-12-01')
     await chain.readings(account, '2026-12-01')
-    await chain.invoice(account, '2026-12', period, 24)
   }
   for (const { account: { c, customer, site, contract, pointId }, owner } of accounts) {
     stack.signIn(owner)
@@ -133,6 +132,7 @@ it('visar mätserie, underlag och kundportal för tre bolag över flytt och mån
     const { c, customer } = account
     stack.signIn(c.actor, c.id)
     await chain.moveOut(account, period)
+    await chain.invoice(account, '2026-12', period, 24)
     const result = await stack.db().query(`select p.status,p.end_date,p.actual_end_date,p.market_end_at,m.message_code,
       t.source_objects->0->>'reason' reason,
       (select count(*)::int from gridex_portal_verified_supply_ends_v1(p.company_id,p.customer_id,array[p.id])) as verified

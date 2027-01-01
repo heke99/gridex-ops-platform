@@ -46,8 +46,14 @@ async function bill(a: Account, billingMonth: string) {
   expect(run.readyForPricing, JSON.stringify(run)).toBe(1)
   const priced = await calculatePricingPreviewForBillingMonth({ companyId: c.id, billingMonth, persist: true })
   expect(priced, JSON.stringify(priced.errors)).toMatchObject({ priced: 1, errors: [] })
-  const drafts = await prepareInvoiceDraftsForReview({ companyId: c.id, billingMonth, provider: 'file_export', environment: 'test', actorUserId: c.actor })
-  expect(drafts, JSON.stringify(drafts)).toMatchObject({ created: 1, errors: [], failed: 0 })
+  if (billingMonth === '2026-12' && c === clients[1]) {
+    const { createBillingExportRun } = await import('@/lib/billing/exportCenter')
+    const exported = await createBillingExportRun({ companyId: c.id, actorUserId: c.actor, periodMonth: billingMonth, targetSystem: 'nordfin', exportFormat: 'json' })
+    expect(exported, JSON.stringify(exported)).toMatchObject({ rows_ready: 1, rows_blocked: 0 })
+  } else {
+    const drafts = await prepareInvoiceDraftsForReview({ companyId: c.id, billingMonth, provider: 'file_export', environment: 'test', actorUserId: c.actor })
+    expect(drafts, JSON.stringify(drafts)).toMatchObject({ created: 1, errors: [], failed: 0 })
+  }
   const invoices = await rows<{ underlay: string; ex: number; inc: number }>(`
     select e.billing_underlay_id underlay, i.amount_ex_vat::float ex, i.amount_inc_vat::float inc
     from customer_invoices i join invoice_export_items e on (e.company_id,e.id)=(i.company_id,i.invoice_export_item_id)
@@ -81,9 +87,27 @@ it.each(clients)('kundresa i $key', async c => {
   const corrected = await generateBillingUnderlaysForMonth({ companyId: c.id, billingMonth: '2026-12', createdBy: c.actor })
   expect(corrected.readyForPricing).toBe(0)
   expect(await rows('select actual_kwh::float actual from gridex_billing_source.estimate_corrections where original_underlay_id=$1', [november.underlay])).toEqual([{ actual: 24 * c.n }])
+  if (c === clients[0] || c === clients[1]) {
+    await chain.planMove(a, '2026-12-01')
+    if (c === clients[0]) {
+      const held = await generateBillingUnderlaysForMonth({ companyId: c.id, billingMonth: '2026-12', createdBy: c.actor })
+      expect(held, JSON.stringify(held)).toMatchObject({ readyForPricing: 0, needsReview: 1, results: [{ warnings: expect.arrayContaining([expect.stringContaining('nätägaren')]) }] })
+      expect(await rows(`select id from customer_data_tasks where company_id=$1 and customer_id=$2 and metering_point_id=$3
+        and task_type='invoice_review_required' and description like '%nätägaren%'`, [c.id, a.customer, a.pointId])).toHaveLength(1)
+    }
+  }
   await chain.moveOut(a, period)
   const december = await bill(a, '2026-12')
 
+  // Den äldre vägen får bara ge exportklar för samma bolag och samma bundna underlag.
+  expect(await rows(`select gridex_billing_source.export_ended_supply_v1($1,$2) own,
+    gridex_billing_source.export_ended_supply_v1($3,$2) foreign_company,
+    gridex_billing_source.export_ended_supply_v1($1,$4) earlier_month`,
+    [c.id, december.underlay, principals[0].id, november.underlay]))
+    .toEqual([{ own: true, foreign_company: false, earlier_month: false }])
+  const { createBillingExportRun } = await import('@/lib/billing/exportCenter')
+  await expect(createBillingExportRun({ companyId: c.id, actorUserId: c.actor, periodMonth: '2026-12', targetSystem: 'nordfin', exportFormat: 'json',
+    idempotencyKey: 'annat-försök-' + c.id })).rejects.toMatchObject({ message: 'invoice_export_underlay_already_used' })
   // Två utkast. En enda rättelserad för den gamla perioden, till ursprungligt pris.
   await verifyHours(a, period, e66)
   const correction = await rows(`select x.actual_kwh::float actual,w.amount_ex_vat::float delta from gridex_billing_source.estimate_corrections x

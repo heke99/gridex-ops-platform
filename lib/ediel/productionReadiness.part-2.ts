@@ -1,3 +1,4 @@
+import { currentStockholmCalendarDate } from "@/lib/time/stockholm";
 import { registeredSenderMatches } from "./core/registeredSenderSubaddress";
 import { isUtiltsReference, operationalProfileRole, pairedProductionProfile, processActorRole, routeActorBinding } from "@/lib/ediel/core/marketRole";
 // Extracted from productionReadiness.ts; keep public imports on the facade module.
@@ -31,6 +32,10 @@ export async function getCompanyProductionReadiness(
   } = {},
 ): Promise<ProductionReadinessResult> {
   const company = await getCompany(companyId);
+  const today = currentStockholmCalendarDate();
+  const validToday = (row: ActorSettingRow | BrpSettingRow) =>
+    (row.valid_from == null || row.valid_from <= today) &&
+    (row.valid_to == null || row.valid_to >= today);
   if (!company) {
     const issue: ProductionReadinessIssue = {
       code: "company_not_found",
@@ -107,7 +112,7 @@ export async function getCompanyProductionReadiness(
     actors,
     routes,
     mailboxes,
-    brps,
+    brpRows,
     locks,
     latestChecks,
     dryRuns,
@@ -131,6 +136,8 @@ export async function getCompanyProductionReadiness(
         .select("*")
         .eq("company_id", companyId)
         .eq("environment", "production")
+        .or(`valid_from.is.null,valid_from.lte.${today}`)
+        .or(`valid_to.is.null,valid_to.gte.${today}`)
         .order("is_default", { ascending: false })
         .order("updated_at", { ascending: false })
         .limit(20),
@@ -174,7 +181,7 @@ export async function getCompanyProductionReadiness(
     ),
   );
   const productionActors = actors.filter(
-    (row) => row.environment === "production" && row.is_active !== false,
+    (row) => row.environment === "production" && row.is_active !== false && validToday(row),
   );
   const testRoute = pickPrimary(
     routes.filter((row) => row.environment === "test" && isEnabled(row)),
@@ -215,6 +222,7 @@ export async function getCompanyProductionReadiness(
     : pairedProductionProfile(productionActors, companyId, {
       route: productionRoute, primaryId: text(company.ediel_primary_actor_setting_id),
     });
+  const brps = brpRows.filter(validToday);
   const productionBrp =
     brps.find(
       (row) =>

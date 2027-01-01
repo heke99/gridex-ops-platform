@@ -32,8 +32,8 @@ it.each(principals)('byte in, leverans och utflytt för $key', async company => 
   // Registered before the network response. The customer's last bill covers 1 December only.
   await chain.planMove(account, '2026-12-01')
   await chain.readings(account, '2026-12-01')
-  await chain.invoice(account, '2026-12', period, 24)
   await chain.moveOut(account, period)
+  await chain.invoice(account, '2026-12', period, 24)
 }, 180000)
 it.each(principals)('ångrat byte för $key', async c => chain.withdraw(c), 120000)
 

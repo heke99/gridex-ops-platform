@@ -803,15 +803,20 @@ async function generateBillingUnderlaysOnce(
       priceTimeline: PriceTimeline | null;
     }> = [];
     const plan = async (entry: (typeof overlappingPeriods)[number]) => {
-      if (plannedMarketWindow(entry.period) && instantMicros(entry.end)! > BigInt(Date.now()) * BigInt(1000)) {
+      const planned = plannedMarketWindow(entry.period);
+      if (planned && (input.billingMonth >= String(entry.period.end_date).slice(0, 7) ||
+        instantMicros(entry.end)! >= instantMicros(planned.end)! || instantMicros(entry.end)! > BigInt(Date.now()) * BigInt(1000))) {
+        const customerId = text(entry.period.customer_id);
+        const message = 'Invänta bekräftelse från nätägaren på när leveransen slutade innan slutfakturan skapas.';
+        if (customerId) await leaveBillingReview(input.companyId, { customerId, meteringPointId }, message, input.createdBy);
         const pending = (valuesByMeter.get(meteringPointId) ?? []).filter(row =>
           text(row.supply_period_id) === text(entry.period.id) && clipMeteringRowToSegment(row, entry.start, entry.end));
         for (const row of pending) coveredValueIds.add(String(row.id));
-        results.push({
-          underlayId: null, status: 'needs_review', sourceTable: 'normalized_metering_values',
-          sourceRows: pending.length,
-          warnings: ['Vänta tills leveransens sista marknadsdygn är slut.'],
-        });
+        const history = input.intentKey && estimationEnabled && customerId && Date.parse(entry.end) <= Date.now() &&
+          validateIntervalCoverage(pending, entry.start, entry.end).missing > 0
+          ? historyNeedResult({ customerId, meteringPointId, supplyPeriodId: text(entry.period.id), start: entry.start, end: entry.end }, pending.length) : null;
+        results.push({ underlayId: null, status: 'needs_review', sourceTable: 'normalized_metering_values',
+          sourceRows: pending.length, ...stopCustomer(customerId), ...history, warnings: [message, ...(history?.warnings ?? [])] });
         return;
       }
       if (entry.missingMarketEnd) {
@@ -1143,7 +1148,7 @@ async function generateBillingUnderlaysOnce(
         if (contract && text(contract.customer_id) !== customerId) {
           warnings.push("Avtalet tillhör inte leveransperiodens kund.");
         }
-        if (!contractCoversSegment(contract, entry.start, entry.end, Boolean(plannedMarketWindow(period)))) {
+        if (!contractCoversSegment(contract, entry.start, entry.end, Boolean(plannedMarketWindow(period)) || period.status === "ended")) {
           warnings.push(
             "Avtalets giltighet täcker inte hela fakturasegmentet.",
           );

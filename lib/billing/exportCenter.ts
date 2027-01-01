@@ -146,7 +146,9 @@ async function listExactBillableContractsByUnderlayIds(params: {
     .select("*")
     .eq("company_id", params.companyId)
     .in("id", contractIds)
-    .in("status", ["signed", "active"]);
+    // För avslutade avtal kräver billing_export_readiness_v en verifierad leverans
+    // och samma bundna underlag och källor som den ordinarie prisberäkningen.
+    .in("status", ["signed", "active", "terminated"]);
   if (error) throw error;
 
   const byId = new Map(

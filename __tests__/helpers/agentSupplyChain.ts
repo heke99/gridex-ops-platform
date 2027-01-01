@@ -68,7 +68,8 @@ async function prepare(db: PGlite, billing: BillingMode, journey: boolean) {
   // installJourneyMigrations lägger in samma filer i nummerordning tillsammans med de övriga.
   if (!journey) for (const file of ['20270120679285_correction_full_credit', '20270120679400_correction_task_on_finalized_underlay',
     '20270120680500_billing_month_same_clock_after_end', '20270120680501_portal_month_same_clock_after_end',
-    '20270120680510_estimated_consumption_billing', '20270120680511_contract_notice_days']) await applyForwardMigration(db, file)
+    '20270120680510_estimated_consumption_billing', '20270120680511_contract_notice_days',
+    '20270120680562_confirmed_move_out_billing']) await applyForwardMigration(db, file)
   for (const file of ['20261001012305_ediel_customer_record_class_retention.sql', '20261001070000_ediel_finance_copy_class_retention.sql'])
     await db.exec(readFileSync('supabase/migrations/' + file, 'utf8').match(/^INSERT INTO gridex_ediel_retention\.\w+_class_catalog[\s\S]*?;/m)![0].replace(/;$/, ' on conflict do nothing;'))
   await insertMigrationReferenceRows(db, ['gridex_ediel_retention.invoice_file_catalog', 'gridex_ediel_readiness.source_editions',

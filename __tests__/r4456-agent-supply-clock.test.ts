@@ -61,6 +61,7 @@ describe.each([
         const early = await generateBillingUnderlaysForMonth({ companyId: company.id, billingMonth: '2027-03', createdBy: company.actor })
         expect(early).toMatchObject({ sourceRows: 23 * scale, readyForPricing: 0, needsReview: 1 })
       } else {
+        await chain.moveOut(a, period)
         await chain.invoice(a, scenario.day.slice(0,7), period, 24)
       }
     }
@@ -87,9 +88,9 @@ describe.each([
       expect(incomplete.readyForPricing).toBe(0)
       vi.setSystemTime(new Date(marketEnd.getTime() + 86400_000))
       await readDay(scenario.until)
+      await chain.moveOut(a, period)
       await chain.invoice(a, month, period, 24)
     }
-    await chain.moveOut(a, period)
     expect((await stack.db().query(`select count(distinct item.source_normalized_metering_value_id)::int as intervals,
         min(item.period_start) as first, max(item.period_end) as last
       from invoice_export_items i join billing_underlay_items item on item.company_id=i.company_id and item.billing_underlay_id=i.billing_underlay_id

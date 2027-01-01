@@ -189,6 +189,8 @@ export type RouteProfileRow = Record<string, unknown> & {
 };
 
 export type ActorSettingRow = Record<string, unknown> & {
+  valid_from?: string | null;
+  valid_to?: string | null;
   id: string;
   company_id?: string | null;
   environment?: string | null;
@@ -298,6 +300,7 @@ export type SendLockRow = Record<string, unknown> & {
 };
 
 export type QueryLike = {
+  or: (filter: string) => QueryLike;
   select: (...args: unknown[]) => QueryLike;
   eq: (column: string, value: unknown) => QueryLike;
   in: (column: string, values: readonly unknown[]) => QueryLike;
