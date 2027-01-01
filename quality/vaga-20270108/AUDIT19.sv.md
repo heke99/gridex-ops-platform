@@ -1,12 +1,16 @@
 # 40. Vilka händelser behöver sparas?
 
-**Behåll spärren.** På den samlade basen gav [samma läsfråga](../vaga-20270107/AUDIT19.sql) 309 funktioner. 119 är oförändrade mot den gällande kontrollen. Vi har bedömt alla 186 tidigare avvikelser och fyra nytillkomna. Fyra av de 186 har dessutom ny kod sedan inventeringen. Mot den gällande kontrollen är 18 ändrade och 172 nya. Ingen gallring eller ändring av rättigheter ingår.
+**Behåll spärren.** På den samlade basen gav [samma läsfråga](../vaga-20270107/AUDIT19.sql) 309 funktioner. 119 är oförändrade mot den gällande kontrollen. Vi har bedömt alla 186 tidigare avvikelser och fyra nytillkomna. Fyra av de 186 har dessutom ny kod sedan inventeringen. I provkopian avviker 18 tidigare funktioner och 172 är nya. En av de 18 är en lokal ersättning, se rad 175. Ingen gallring eller ändring av rättigheter ingår.
 
 [Förslaget](AUDIT19-forslag.json) innehåller full signatur och kontrollsumma för varje avvikelse. Jämför med hela den lokala katalogen igen efter varje ändring. En enda oväntad rad, ändrad kontrollsumma eller saknad funktion stoppar vidare prövning.
 
 - **Pröva** avser 160 funktioner med direkta skrivningar. Pröva dem i en tom kopia med två bolag och samma post-id. Jämför bolag, aktör, innehåll, kvitto och effekten av att upprepa åtgärden. Kontrollera även läsare i programmet, dynamiska anrop och länkar i andra tabeller innan någon funktion får godtas.
 - **Håll** avser 30 särskilda beroenden. Prova först åtgärden på respektive rad med bevarad historik och med motsvarande historik i en återställbar provkopia. Visa att besluten ligger kvar, att en obehörig användare nekas och att tidigare maskerade uppgifter förblir maskerade. Kontrollera särskilt 30 och 131 som själva ändrar eller tar bort uppgifter.
 - Vi läste funktionskropparna ur en lokal schemakopia och klassade direkta SQL-uttryck per funktion. Det här är ett underlag för prov, inte ett utfört återställningsprov eller en lista över godkända funktioner. Den nya statusavstämningen för Capway i del 39 skriver också till loggen från applikationen och måste följas separat.
+
+### Varför rad 175 avviker
+
+[Provladdaren](../../__tests__/helpers/fullCanonicalSchemaDatabase.ts) ersätter den privata funktionen med en tom funktion. Dess summa står kvar som lokalt mätvärde i `sha`. I [ursprunglig migrering](../../supabase/migrations/20260815233411_tenant_website_installation_completion_trigger_v1.sql) är summan för funktionskroppen identisk med den gällande kontrollen. Den står i `migrationSha256`. Föreslå ingen ändring av den bindningen utifrån provkopian. Kontrollera även att kvittot kan följas i rätt bolag efter en återställning.
 
 ## Bedömning per funktion
 
@@ -188,7 +192,7 @@ Kolumnen med skrivningar visar bolagsuttryck, typ av post och händelse i koden.
 | 172 | `public.gridex_withdraw_bilateral_prodat_agreement_v1` | ny | skriver | p_company_id / tenant_bilateral_agreement / bilateral_prodat_agreement_withdrawn | **pröva**. Kontrollera loggad händelse och post även vid omtag. |
 | 173 | `gridex_contract_source_intake.terminal_review_body_v1` | ändrad | skriver | p_company_id / ediel_contract_source / ediel.contract_original.reviewed | **pröva**. Jämför tidigare och ny händelse, även fält som har bytt innehåll. |
 | 174 | `gridex_invoice_file_archive.create_file` | ändrad | skriver | p_company_id / invoice_export_file / invoice_file_created | **pröva**. Jämför tidigare och ny händelse, även fält som har bytt innehåll. |
-| 175 | `private.gridex_complete_tenant_website_receipt_on_launch_ready_v1` | ändrad | ingen direkt åtkomst | – | **håll**. Funktionskroppen returnerar enbart raden. Bekräfta att den ersatta funktionen inte längre svarar för kvittot innan gammal bindning tas bort. |
+| 175 | `private.gridex_complete_tenant_website_receipt_on_launch_ready_v1` | lokal ersättning | skriver i migreringen | new.company_id / tenant_website_installation_receipt / tenant_website.installation_completed | **håll**. Riktiga funktionen uppdaterar installationskvittot och skriver logg. Bekräfta i fullständig databas. |
 | 176 | `public.ediel_begin_customer_record_retention_v1` | ändrad | skriver | p_company_id / customer_record / ediel.retention.record_tombstoned | **pröva**. Jämför tidigare och ny händelse, även fält som har bytt innehåll. |
 | 177 | `public.ediel_create_bilateral_prodat_original_v1` | ändrad | skriver | m.company_id / ediel_message / ediel.bilateral_profile.original_registered | **pröva**. Jämför tidigare och ny händelse, även fält som har bytt innehåll. |
 | 178 | `public.ediel_review_supply_rescission_v1` | ändrad | skriver | p_company_id / supply_rescission / ediel.supply_rescission.clause_attested · p_company_id / supply_rescission / ediel.supply_rescission.mandate_created | **pröva**. Jämför tidigare och ny händelse, även fält som har bytt innehåll. |
