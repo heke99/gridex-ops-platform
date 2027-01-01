@@ -2,7 +2,11 @@ name: Measure 817 cases on four clean databases
 on:
   push:
     branches: ['codex/vaga-20270109']
-    paths: ['.github/workflows/ci-four-measure.yml', 'scripts/ci-four*']
+    paths:
+      - '.github/workflows/ci-four-measure.yml'
+      - 'scripts/ci-four*'
+      - 'scripts/ediel-requested-change-native.test.ts'
+      - 'scripts/ediel-canonical-signature-billing-projection-native.test.ts'
 
 permissions:
   contents: read
@@ -17,7 +21,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        # Queue the slowest groups first if the runners are busy.
+        part: [3, 2, 1, 4]
     env:
       NODE_OPTIONS: --max-old-space-size=6144
       PART: ${{ matrix.part }}
