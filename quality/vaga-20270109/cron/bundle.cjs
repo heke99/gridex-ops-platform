@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- fristående CommonJS-skript */
 const { createRequire } = require('node:module')
 const { readFileSync } = require('node:fs')
 const { resolve } = require('node:path')
