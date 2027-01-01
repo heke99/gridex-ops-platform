@@ -34,7 +34,7 @@ import { supabaseService } from "@/lib/supabase/service";
 import { INVOICE_FEE_REFUSAL_CODE, INVOICE_FEE_REFUSED_MESSAGE, isInvoiceFeeRefusal } from "@/lib/customer-contracts/invoiceFeeRule";
 import { isProductionOffersClosed, PRODUCTION_OFFERS_CLOSED, PRODUCTION_OFFERS_CLOSED_MESSAGE } from "@/lib/production/offerGate";
 import { withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
-import { signedMeteringMethod } from "./contractMeteringMethod";
+import { acceptedMeteringMethodLabel, signedMeteringMethod } from "./contractMeteringMethod";
 import { frozenPriceLines, frozenPriceSummary, pricingFacts } from "./frozenPriceDisplay";
 import { companyEmailContext } from "@/lib/website/customerApplicationCommunication";
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments';
@@ -716,6 +716,7 @@ async function ensureSignedContractDocument(receipt: OnlineSignatureReceipt, bas
       contractState.tenant_communication_snapshot_sha256 ?? company.snapshotSha256,
     evidenceId: `signature-request:${receipt.request_id}`,
     priceLines: frozenPriceLines(receipt.pricing_snapshot),
+    meteringMethod: acceptedMeteringMethodLabel(basis.signed),
     monthlyFeeSek: price.monthlyFeeSek,
     invoiceFeeSek: price.invoiceFeeSek,
     spotMarkupOrePerKwh: price.spotMarkupOrePerKwh,

@@ -29,6 +29,14 @@ export function contractMeteringMethod(contractType: string | null | undefined, 
   return resolution === 'month' || resolution === 'fixed' ? gridOwner : null
 }
 
+/** Mätmetoden som kunden godkände, läst ur signaturens bevis. Aldrig ur priset, så ett avtal utan svar förblir utan. */
+export function acceptedMeteringMethodLabel(signatureSnapshot: unknown): string | null {
+  const signed = record(signatureSnapshot)
+  // Webbens signatur har kundens svar direkt. Databasen lägger till samma svar i switch_basis.
+  const code = record(signed.switch_basis).requestedMethod ?? signed.requested_metering_method
+  return code === 'Z04' ? 'Kvartsmätning' : code === 'Z03' ? 'Nätägaren avgör' : null
+}
+
 /** Det som får sparas vid signeringen. Ett svar som inte är det kunden såg i avtalet sparas inte, utan kontrolleras av personalen. */
 export function signedMeteringMethod(receipt: { contract_type: string | null; pricing_snapshot: unknown }, submitted: 'Z03' | 'Z04' | null | undefined) {
   const decided = contractMeteringMethod(receipt.contract_type, receipt.pricing_snapshot)

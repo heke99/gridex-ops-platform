@@ -43,6 +43,8 @@ export type AgreementPdfInput = {
   variableFeeOrePerKwh?: number | null
   /** Exact customer-facing components from the accepted frozen price snapshot. */
   priceLines?: string[]
+  /** Mätmetoden ur signaturens bevis. Utelämnas när kunden inte har godkänt någon. */
+  meteringMethod?: string | null
   bindingMonths?: number | null
   noticeMonths?: number | null
   noticeDays?: number | null
@@ -209,6 +211,7 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
   lines.push({ text: `Kundnummer: ${input.customerNumber}` })
   lines.push({ text: `Avtalsnummer: ${input.contractNumber}` })
   if (contractTypeLabel) lines.push({ text: `Avtalstyp: ${contractTypeLabel}` })
+  if (input.meteringMethod) lines.push({ text: `Mätmetod: ${input.meteringMethod}` })
   lines.push({ text: `Önskat startdatum: ${formatDate(input.startsAt)}` })
   lines.push({ text: `Bindningstid: ${monthLabel(input.bindingMonths)}` })
   lines.push({ text: `Uppsägningstid: ${noticePeriodText({ notice_months: input.noticeMonths, notice_days: input.noticeDays }) ?? 'Ej angivet'}` })
