@@ -287,7 +287,32 @@ it.each([
         from customers c join customer_supply_periods sp on (sp.company_id,sp.customer_id)=(c.company_id,c.id)
         where c.company_id=$1 and c.id=$2 and sp.id=$3`, [company.id, a.customer, period])).rows)
         .toEqual([{ status: 'terminated', reason: 'terminate', source_end_message_id: null }])
+      // Kundens begäran och nätägarens besked måste kunna styrkas var för sig.
+      const admission = async () => (await db.query(`select
+          gridex_billing_source.ordinary_ended_supply_v1(sp,ct,sp.market_start_at,$3) as accepted,
+          gridex_billing_source.ordinary_ended_supply_v1(
+            jsonb_populate_record(sp,jsonb_build_object('company_id',$4::uuid)),ct,sp.market_start_at,$3) as other_company,
+          gridex_billing_source.ordinary_ended_supply_v1(
+            jsonb_populate_record(sp,jsonb_build_object('source_end_message_id',null)),ct,sp.market_start_at,$3) as missing,
+          gridex_billing_source.ordinary_ended_supply_v1(
+            jsonb_populate_record(sp,jsonb_build_object('market_end_at',$3::timestamptz+interval '1 day')),
+            ct,sp.market_start_at,$3) as different_end
+        from customer_supply_periods sp join customer_contracts ct on (ct.company_id,ct.id)=(sp.company_id,sp.contract_id)
+        where sp.company_id=$1 and sp.id=$2 and ct.customer_id=$5`,
+        [company.id, period, '2026-12-01T23:00:00Z', privateSupplier.id, a.customer])).rows
+      const denied = { accepted: false, other_company: false, missing: false, different_end: false }
+      expect(await admission()).toEqual([denied])
       await chain.moveOut(a, period)
+      expect(await admission()).toEqual([{ ...denied, accepted: true }])
+      // Kvarvarande marknadsbesked räcker inte om intyget om kundens begäran saknas.
+      await db.exec('begin')
+      try {
+        const hidden = await db.query(`update customer_lifecycle_events set payload=payload-'end_request'
+          where company_id=$1 and customer_id=$2 and event_type='terminate'
+            and payload#>>'{end_request,by}'='customer' returning id`, [company.id, a.customer])
+        expect(hidden.rows).toHaveLength(1)
+        expect(await admission()).toEqual([denied])
+      } finally { await db.exec('rollback') }
     }
     await chain.readings(a,'2026-12-01')
     await chain.invoice(a,'2026-12', period, 24)
