@@ -15,8 +15,8 @@ export default async function setup() {
   try {
     const db = await createFullCanonicalDatabase()
     try {
-      const file = join(dir, 'schema.tar')
-      const bytes = Buffer.from(await (await db.dumpDataDir('none')).arrayBuffer())
+      const file = join(dir, 'schema.tar.gz')
+      const bytes = Buffer.from(await (await db.dumpDataDir('gzip')).arrayBuffer())
       writeFileSync(file, bytes, { mode: 0o400, flag: 'wx' })
       process.env.GRIDEX_VITEST_BASE_IMAGE = JSON.stringify([file, createHash('sha256').update(bytes).digest('hex')])
     } finally { await db.close() }

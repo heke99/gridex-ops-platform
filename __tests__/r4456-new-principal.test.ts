@@ -125,15 +125,17 @@ async function reviewAreas(company_id: string) {
   expect(rows.map(r => r.direction).sort()).toEqual(['consumption', 'production'])
   expect(rows.every(r => r.status === 'registered' && r.brpEdielId === BRP.ediel && r.environment === environment)).toBe(true)
   expect(await areasReady(company_id, environment)).toBe(false)
+  expect((await submit(reviewCompanyBrpAction, {
+    registrationId: rows[0].registrationId, sourceSha256: '0'.repeat(64), decision: 'approve', reason: 'Fel underlag',
+  })).get('error')).toBe('company_brp_review_invalid')
+  expect(await areasReady(company_id, environment)).toBe(false)
   const review = ({ registrationId, sourceSha256 }: typeof rows[number]) =>
     submit(reviewCompanyBrpAction, { registrationId, sourceSha256, decision: 'approve', reason: 'Underlag kontrollerat' })
-  // 680636 allows one authorised person. A mismatched registration still cannot be approved.
-  expect((await review({ ...rows[0], sourceSha256: '0'.repeat(64) })).get('error')).toBe('company_brp_review_invalid')
-  expect(await areasReady(company_id, environment)).toBe(false)
+  // En behörig person räcker, även den som registrerade uppgiften.
   expect((await review(rows[0])).get('ok')).toBe('approved')
   io.user = A.reviewer
-  expect((await review(rows[0])).get('error')).toBe('company_brp_already_reviewed')
   expect(await areasReady(company_id, environment)).toBe(false)
+  expect((await review(rows[0])).get('error')).toBe('company_brp_already_reviewed')
   expect((await review(rows[1])).get('ok')).toBe('approved')
   expect(await areasReady(company_id, environment)).toBe(true)
   expect(await areasReady(company_id, 'test')).toBe(false)

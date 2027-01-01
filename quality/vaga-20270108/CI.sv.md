@@ -23,3 +23,27 @@ Resten fördelas med den längsta filen först till den för stunden kortaste k�
 Vanliga prov och täckning kan bygga den tomma databasen en gång per jobb och öppna egna kopior. Vi har provat att en tabell från första kopian inte finns i nästa. Historiska databaser laddas fortfarande direkt ur rätt version. Inga uppgifter från en annan körning används.
 
 Vanliga prov kräver kvitton per fil för exakt jobb, försök och källversion med nätverksgräns. Täckningen kräver ett annat underlag med sammanräknade gränsvärden. De körs fortfarande separat. Att dela resultat mellan de två arbetsflödena kräver en gemensam körning som bevarar båda bevisen. Den rena databaskörningen har också en särskild följd av prov med gemensamt tillstånd och bundna källversioner. Dess 817 prov tog 3 003 sekunder i huvudrapporten. Enbart bättre fördelning av de åtta grupperna räcker därför inte för tidsmålet. Kör om hela förloppet på den samlade versionen innan någon tidsvinst anges som uppmätt.
+
+## Nästa steg för den rena databasens 60 filer
+
+[Fördelningen av 817 prov](CI-60.json) bygger på varje fils tid i huvudrapporten. Alla 60 filer i `scripts/ediel-source-owner-native.config.ts` finns med en gång. Fyra separata databaser skulle få 282, 159, 110 respektive 266 prov, cirka 751 sekunder i varje grupp. Med de övriga 18 minuterna oförändrade blir det cirka 30,5 minuter före extra väntan, start och insamling. Detta är en plan, inte en uppmätt körtid.
+
+Kör inte alla fyra mot samma databas. Bland annat skapar och tar rättelseprovet bort regler på gemensamma tabeller. Varje grupp behöver en egen lokal uppstart med egna portar och egen slutkontroll. Behåll de sammanhängande webbläsarstegen före och efter, samla in exakt en rapport per fil, verifiera samma källversion och stoppa vid saknad rapport, avbruten körning, fel eller dubbla resultat. Utgivningskontrollen i `scripts/gridex-full-production-e2e.cjs` binder bevis till arbetsflöde, provinställningar och jobb. En ny producent behöver godkännas och köras med nya bevis innan den kan ersätta en befintlig. Inga sådana bevis har utfärdats här.
+
+## Lokal mätning av tre separata provdatabaser
+
+Vi startade en ny process per databas på samma processorkärna med Node 22. Först byggdes databasen från början tre gånger. Därefter byggdes en tom databas en gång och sparades komprimerad. Tre nya processer öppnade varsin kopia. Varje process kontrollerade tre inställningar, antalet databasobjekt, funktioner och bolag samt skapade samma nya tabell. Alla sex svar var lika och ingen ärvde tabellen från föregående prov.
+
+| Metod | Byggtid för gemensam kopia | Första | Andra | Tredje | Summa |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Från grunden | – | 311,3 s | 104,1 s | 117,6 s | 533,0 s |
+| Egen kopia | 86,5 s | 23,4 s | 22,7 s | 20,4 s | 153,0 s |
+
+Den första uppstarten var ovanligt lång och belastningen varierade. Skillnaden på 380 sekunder gäller detta lokala prov. Minnet kan begränsa hur många kopior som kan öppnas samtidigt. Ett tidigare försök med okomprimerad databas avbröts under hög belastning. Med den komprimerade databasen klarade även de två riktade proven för nytt bolag och oberoende kopior den ordinarie provkonfigurationen lokalt på 122,90 sekunder. Hela körningen på GitHub återstår.
+
+Kör från projektets rot på en tillgänglig kärna (här nummer åtta).
+
+```sh
+export NODE_OPTIONS=--require=$PWD/scripts/lib/unit-loopback-network-boundary.cjs
+taskset -c 8 node --experimental-strip-types quality/vaga-20270108/ci-prov.mjs
+```
