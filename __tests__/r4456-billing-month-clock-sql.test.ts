@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { captureBefore } from './helpers/forwardMigration'
 import { segmentBounds, type JsonRecord } from '@/lib/billing/underlayIntervals'
 import { stockholmMonthBounds } from '@/lib/time/stockholm'
 
@@ -20,7 +21,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: async (name: 
 } } }))
 import { loadBillingMonthFrames } from '@/lib/billing/civilMonthAuthority'
 
-const migration = 'supabase/migrations/20270120680500_billing_month_same_clock_after_end.sql'
+const migration = '20270120680500_billing_month_same_clock_after_end.sql'
 const [A, B, customer, point] = Array.from({ length: 4 }, () => randomUUID())
 let db: PGlite
 const rows = async <T>(sql: string, args: unknown[] = []) => (await db.query<T>(sql, args)).rows
@@ -69,9 +70,9 @@ async function accepts(id: string, month: string, [start, end]: string[]) {
 }
 
 beforeAll(async () => {
-  db = await createFullCanonicalDatabase()
+  db = await createFullCanonicalDatabase(captureBefore(migration))
   io.db = db
-  await db.exec(readFileSync(migration, 'utf8'))
+  await db.exec(readFileSync(`supabase/migrations/${migration}`, 'utf8'))
   await db.exec(`alter role service_role with bypassrls;
     insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid
     where t.tgname='e035_process_after_write' on conflict do nothing;
