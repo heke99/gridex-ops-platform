@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { listActorTestingSummaries, listWhiteLabelPlatformIdsForUser } from '@/lib/ediel/actorTesting'
@@ -10,7 +11,7 @@ export default async function WhiteLabelActorTestingPage() {
   const platformIds = await listWhiteLabelPlatformIdsForUser(admin.userId)
   const summaries = platformIds.length === 0
     ? []
-    : (await Promise.all(platformIds.map((whiteLabelPlatformId) => listActorTestingSummaries({ scope: 'whitelabel', whiteLabelPlatformId })))).flat()
+    : (await mapWithConcurrency(platformIds, 1, (whiteLabelPlatformId) => listActorTestingSummaries({ scope: 'whitelabel', whiteLabelPlatformId }))).flat()
 
   return (
     <div className="min-h-screen">

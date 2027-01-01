@@ -604,12 +604,12 @@ export default function CustomerIntakeForm({
           {missingOwner ? (
             <div className="mt-2 space-y-1">
               <p>Leverantörsbytet kan inte starta. Skapa inte kunden igen.</p>
-              <p>Be Gridex kontrollera att nätägaren kan ta emot meddelanden för bolaget.</p>
+              <p>Be Gridex kontrollera nätägarens sändväg så att bolaget kan skicka anmälan.</p>
               <p>{nextStepAccess.canReadCustomer
                 ? "Öppna sedan kundkortet och kontrollera nätägaren på rätt anläggning och mätpunkt."
                 : "Be en kollega med åtkomst till kundkortet kontrollera nätägaren på rätt anläggning och mätpunkt."}</p>
               {state.createdContractSigningMethod === "draft" ? (
-                <p>Bolagets ägare behöver godkänna den första anmälan innan du skickar avtalet för signering.</p>
+                <p>Bolagets ägare behöver godkänna den första anmälan under Byten och flyttar innan du skickar avtalet för signering.</p>
               ) : null}
             </div>
           ) : null}

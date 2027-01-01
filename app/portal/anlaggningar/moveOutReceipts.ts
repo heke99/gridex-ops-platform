@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import 'server-only'
 import { customerMayReadPortalRecords } from '@/lib/customer-portal/caseProjection'
 import type { CustomerPortalSiteRow } from '@/lib/customer-portal/types'
@@ -28,7 +29,7 @@ export async function readActiveMoveOutCases(context: Context, sites: Site[]) {
   if (error || !user || !isUuid(user.id)) throw new InvalidReadModelResponseError()
 
   const customers = [...new Set(owned.map(site => site.customer_id))]
-  const allowed = await Promise.all(customers.map(id => customerMayReadPortalRecords(companyId, id)))
+  const allowed = await mapWithConcurrency(customers, 6, id => customerMayReadPortalRecords(companyId, id))
   const readable = new Set(customers.filter((_, i) => allowed[i]))
   const bySite = new Map<string, string>()
   for (const site of owned) {

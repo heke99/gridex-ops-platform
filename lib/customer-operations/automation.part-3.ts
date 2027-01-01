@@ -685,7 +685,7 @@ async function runOperationJobs(input: OperationJobInput, signedJob?: JobRow) {
   // Only new work has a deadline. Once a claim starts, finish the job and persist its result even if the lock arrives late.
   const mayClaim = () => input.claimUntil === undefined || Date.now() < input.claimUntil
   const exhaustedTerminalized = !input.job && !signedJob && mayClaim() ? await terminalizeExhaustedJobs(limit) : 0
-  const concurrency = Math.max(1, Math.min(Math.floor(Number(process.env.CUSTOMER_OPERATION_JOB_CONCURRENCY ?? 3)) || 1, limit))
+  const concurrency = Math.max(1, Math.min(6, Math.floor(Number(process.env.CUSTOMER_OPERATION_JOB_CONCURRENCY ?? 3)) || 1, limit))
 
   // A job is claimed (attempt charged, lock taken) only when a worker slot is
   // free, never while it waits behind other jobs (API-205).

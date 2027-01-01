@@ -139,6 +139,7 @@ export default async function probe({db,id,incoming,permission}){
  const automatic=functionConsumers('lib/onboarding/inboundEdielLinking.ts',['applyInboundProdatZ14ToMeteringPermission'],{applyPermissionMarketSource:permissionConsumers.applyPermissionMarketSource,createEdielMessageEvent:async event=>events.push(event)}).applyInboundProdatZ14ToMeteringPermission
  const manual=functionConsumers('lib/onboarding/infoRequests.ts',['getMeteringPermissionById','applyZ14SnapshotToMeteringPermission'],{supabaseService:sdk,applyPermissionMarketSource:permissionConsumers.applyPermissionMarketSource,requireCompanyOperationalForWrites:async c=>{assert.equal(c,company,'declared company operational port')}}).applyZ14SnapshotToMeteringPermission
  const auth=moduleConsumers('lib/ediel/services/authorization.ts',{
+  '@/lib/performance/mapWithConcurrency':moduleConsumers('lib/performance/mapWithConcurrency.ts',{}),
   '@/lib/supabase/service':{supabaseService:sdk},
   '@/lib/ediel/core/failureDisposition':moduleConsumers('lib/ediel/core/failureDisposition.ts',{}),
  }).assertEdielTenantActor

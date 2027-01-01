@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { randomUUID } from 'node:crypto'
 import Link from 'next/link'
 import { requireAdminPageAccess, isPlatformAdminContext } from '@/lib/admin/guards'
@@ -37,9 +38,9 @@ export default async function WebhookDeliveriesPage({ searchParams }: { searchPa
   ])
   const canReadApplications = canPresentAdminLink(access, { anyOf: ['customers.read', 'customers.write', 'billing_underlay.read'] })
   const companies = [...new Set([...subscriptions, ...deliveries].map(row => row.company_id))]
-  const writableCompanies = new Map(await Promise.all(companies.map(async id => [id,
+  const writableCompanies = new Map(await mapWithConcurrency(companies, 6, async id => [id,
     isPlatformAdmin || await canPresentAdminAction(WEBHOOK_MANAGE_REQUIREMENT, { companyId: id }),
-  ] as const)))
+  ] as const))
   const commandAvailability = await listWebhookCommandAvailability(
     deliveries.filter(delivery => writableCompanies.get(delivery.company_id)),
     { companyId, isPlatformAdmin },

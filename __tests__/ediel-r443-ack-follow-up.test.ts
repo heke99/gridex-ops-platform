@@ -391,6 +391,7 @@ it.each([
     assertNoExistingAckForSource: vi.fn(), createAckDraftForMessage, verifyUtiltsTestRunForAckOverride,
     validateAckPreflight: () => ({ ok: true, issues: [] }), createEdielMessageEvent: vi.fn(),
     revalidateEdiel: vi.fn(), revalidateRelatedMessage: vi.fn(),
+    ...await import('@/lib/performance/mapWithConcurrency'),
     ...await import('@/lib/ediel/ack'),
   }
   const js = ts.transpileModule(entry.getText(file).replace(/^export /, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022 } })

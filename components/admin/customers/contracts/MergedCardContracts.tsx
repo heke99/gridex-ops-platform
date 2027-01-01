@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { listCustomerContractsByCustomerId } from '@/lib/customer-contracts/db'
 import { listCustomerContractDocuments } from '@/lib/customer-contracts/documents'
 import { mergedReadIds } from '@/lib/customers/mergedReadIds'
@@ -11,13 +12,13 @@ export async function MergedCardContracts({companyId,customerId,actorUserId}:{
   companyId:string; customerId:string; actorUserId:string
 }) {
   const sources = (await mergedReadIds(companyId,[customerId])).filter(id => id !== customerId)
-  const contracts = (await Promise.all(sources.map(async id => {
+  const contracts = (await mapWithConcurrency(sources, 6, async id => {
     const access = await protectedCustomerAccess({companyId,actorUserId,customerId:id})
     if (access === 'denied') return []
     const rows = await listCustomerContractsByCustomerId(id,{companyId})
     return rows.filter(row => row.company_id === companyId && row.customer_id === id &&
       (row.signed_at || row.locked_at || ['signed','active','terminated','cancelled','expired'].includes(row.status)))
-  }))).flat()
+  })).flat()
   if (!contracts.length) return null
   const documents = await listCustomerContractDocuments(contracts.map(row=>row.id),{companyId})
   return <section className="space-y-3 rounded-3xl border bg-white p-5">

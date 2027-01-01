@@ -110,7 +110,7 @@ describe.runIf(localChromium).each([false, true])('kundintag till fakturautkast,
         const message = await page.getByRole('status').first().innerText()
         expect(message).not.toContain('Möjlig dubblett behöver granskas')
         expect(message).toContain('sändväg')
-        expect(message).toContain('leverantörsbyte blockeras')
+        expect(message).toContain('Leverantörsbytet kan inte starta')
         expect(result?.gridOwnerMissing).toBe(true)
         expect(message).toContain('En verifierad nätägare saknas')
         expect(message).toContain('Bolagets ägare behöver godkänna')

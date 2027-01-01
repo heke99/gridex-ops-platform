@@ -1,5 +1,5 @@
 import { readAllRows } from '@/lib/db/completeRead'
-import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
+import { mapWithConcurrency, readInOrder } from '@/lib/performance/mapWithConcurrency'
 import { countError, isTimeLimit, readCompanyCounts, type CompanyCounts } from '@/lib/platform/companyCounts'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { getActiveCustomerCounts } from '@/lib/analytics/customerPortfolio'
@@ -194,10 +194,8 @@ async function operationalCount(table: string, companyId: string, status: string
 export async function listTenantOperationalUsageStats(): Promise<TenantOperationalUsageRow[]> {
   const companies = await listCompanies(true)
   const counted = await readCompanyCounts(companies.map((company) => company.id), 'operational')
-  const rows: TenantOperationalUsageRow[] = []
-  // Four companies at a time: at most 32 count/activity reads in flight.
-  for (let start = 0; start < companies.length; start += 4) {
-    rows.push(...await Promise.all(companies.slice(start, start + 4).map(async company => {
+  // Reservvägen läser flera tabeller per bolag. Låt ett bolag i taget använda alla sex läsare.
+  return mapWithConcurrency(companies, 1, async company => {
       const companyId = company.id
       const counts = counted?.get(companyId)
       if (counts) return {
@@ -209,15 +207,15 @@ export async function listTenantOperationalUsageStats(): Promise<TenantOperation
         lastActivityAt: latestActivity(counts),
       }
       const [customerBlockers, waitingInfoRequests, blockedBillingRows,
-        latestUsageAt, latestCustomerAt, latestContractAt, latestEdielAt, latestExportAt] = await Promise.all([
-        operationalCount('customer_blockers', companyId, 'open'),
-        operationalCount('customer_info_requests', companyId, 'waiting_response'),
-        operationalCount('billing_export_run_items', companyId, 'blocked'),
-        safeLatestTimestamp('platform_usage_events', companyId, 'occurred_at'),
-        safeLatestTimestamp('customers', companyId),
-        safeLatestTimestamp('customer_contracts', companyId),
-        safeLatestTimestamp('ediel_messages', companyId),
-        safeLatestTimestamp('billing_export_runs', companyId),
+        latestUsageAt, latestCustomerAt, latestContractAt, latestEdielAt, latestExportAt] = await readInOrder([
+        () => operationalCount('customer_blockers', companyId, 'open'),
+        () => operationalCount('customer_info_requests', companyId, 'waiting_response'),
+        () => operationalCount('billing_export_run_items', companyId, 'blocked'),
+        () => safeLatestTimestamp('platform_usage_events', companyId, 'occurred_at'),
+        () => safeLatestTimestamp('customers', companyId),
+        () => safeLatestTimestamp('customer_contracts', companyId),
+        () => safeLatestTimestamp('ediel_messages', companyId),
+        () => safeLatestTimestamp('billing_export_runs', companyId),
       ])
       return {
         companyId,
@@ -227,9 +225,7 @@ export async function listTenantOperationalUsageStats(): Promise<TenantOperation
         blockedBillingRows,
         lastActivityAt: latestTimestamp([latestUsageAt, latestCustomerAt, latestContractAt, latestEdielAt, latestExportAt]),
       }
-    })))
-  }
-  return rows
+  })
 }
 
 async function listTenantUsageStatsUncached(): Promise<TenantUsageStatsRow[]> {
@@ -238,8 +234,8 @@ async function listTenantUsageStatsUncached(): Promise<TenantUsageStatsRow[]> {
   const activeCounts = await getActiveCustomerCounts(companies.map((company) => company.id))
 
   const counted = await readCompanyCounts(companies.map((company) => company.id), 'usage')
-  // Äldre databas utan den samlade räkningen: och bolag som var för tunga för den: högst fyra bolag åt gången.
-  return mapWithConcurrency(companies, 4, async (company): Promise<TenantUsageStatsRow> => {
+  // Äldre databas utan den samlade räkningen: och bolag som var för tunga för den: ett bolag åt gången.
+  return mapWithConcurrency(companies, 1, async (company): Promise<TenantUsageStatsRow> => {
       const companyId = company.id
       const counts = counted?.get(companyId)
       if (counts) return {
@@ -278,7 +274,6 @@ async function listTenantUsageStatsUncached(): Promise<TenantUsageStatsRow[]> {
         billableUsageEvents: counts.count('billableUsageEvents'),
         lastActivityAt: latestActivity(counts),
       }
-      const authorizationScopeCount = safeCount('authorization_scopes', [{ column: 'company_id', value: companyId }])
       const [
         customers,
         activeCustomers,
@@ -298,7 +293,6 @@ async function listTenantUsageStatsUncached(): Promise<TenantUsageStatsRow[]> {
         billingUnderlays,
         billingExportRuns,
         partnerExports,
-        authorizationScopes,
         powerOfAttorneys,
         customerBlockers,
         openCustomerCases,
@@ -314,41 +308,40 @@ async function listTenantUsageStatsUncached(): Promise<TenantUsageStatsRow[]> {
         latestContractAt,
         latestEdielAt,
         latestExportAt,
-      ] = await Promise.all([
-        safeCount('customers', [{ column: 'company_id', value: companyId }]),
-        Promise.resolve(activeCounts.get(companyId)?.activeCustomers ?? 0),
-        safeCount('customer_contracts', [{ column: 'company_id', value: companyId }]),
-        safeCount('customer_sites', [{ column: 'company_id', value: companyId }]),
-        safeCount('metering_points', [{ column: 'company_id', value: companyId }]),
-        authorizationScopeCount,
-        safeCount('customer_info_requests', [{ column: 'company_id', value: companyId }]),
-        safeCount('metering_permissions', [{ column: 'company_id', value: companyId }]),
-        safeCount('metering_values', [{ column: 'company_id', value: companyId }]),
-        safeCount('supplier_switch_requests', [{ column: 'company_id', value: companyId }]),
-        safeCount('ediel_messages', [{ column: 'company_id', value: companyId }]),
-        safeCount('ediel_messages', [{ column: 'company_id', value: companyId }, { column: 'message_family', value: 'PRODAT' }]),
-        safeCount('ediel_messages', [{ column: 'company_id', value: companyId }, { column: 'message_family', value: 'UTILTS' }]),
-        safeCount('ediel_messages', [{ column: 'company_id', value: companyId }, { column: 'message_family', value: 'CONTRL' }]),
-        safeCount('ediel_messages', [{ column: 'company_id', value: companyId }, { column: 'message_family', value: 'APERAK' }]),
-        safeCount('billing_underlays', [{ column: 'company_id', value: companyId }]),
-        safeCount('billing_export_runs', [{ column: 'company_id', value: companyId }]),
-        safeCount('partner_exports', [{ column: 'company_id', value: companyId }]),
-        authorizationScopeCount,
-        safeCount('powers_of_attorney', [{ column: 'company_id', value: companyId }]),
-        safeCount('customer_blockers', [{ column: 'company_id', value: companyId }, { column: 'status', value: 'open' }]),
-        safeCount('customer_operation_tasks', [{ column: 'company_id', value: companyId }, { column: 'status', value: 'open' }]),
-        safeCount('customer_info_requests', [{ column: 'company_id', value: companyId }, { column: 'status', value: 'waiting_response' }]),
-        safeCount('supplier_switch_requests', [{ column: 'company_id', value: companyId }, { column: 'status', value: 'waiting_response' }]),
-        safeCount('billing_export_run_items', [{ column: 'company_id', value: companyId }, { column: 'status', value: 'blocked' }]),
-        countMemberships(companyId),
-        countMemberships(companyId, true),
-        safeCount('platform_usage_events', [{ column: 'company_id', value: companyId }]),
-        safeCount('platform_usage_events', [{ column: 'company_id', value: companyId }, { column: 'is_billable', value: true }]),
-        safeLatestTimestamp('platform_usage_events', companyId, 'occurred_at'),
-        safeLatestTimestamp('customers', companyId),
-        safeLatestTimestamp('customer_contracts', companyId),
-        safeLatestTimestamp('ediel_messages', companyId),
-        safeLatestTimestamp('billing_export_runs', companyId),
+      ] = await readInOrder([
+        () => safeCount('customers', [{ column: 'company_id', value: companyId }]),
+        () => Promise.resolve(activeCounts.get(companyId)?.activeCustomers ?? 0),
+        () => safeCount('customer_contracts', [{ column: 'company_id', value: companyId }]),
+        () => safeCount('customer_sites', [{ column: 'company_id', value: companyId }]),
+        () => safeCount('metering_points', [{ column: 'company_id', value: companyId }]),
+        () => safeCount('authorization_scopes', [{ column: 'company_id', value: companyId }]),
+        () => safeCount('customer_info_requests', [{ column: 'company_id', value: companyId }]),
+        () => safeCount('metering_permissions', [{ column: 'company_id', value: companyId }]),
+        () => safeCount('metering_values', [{ column: 'company_id', value: companyId }]),
+        () => safeCount('supplier_switch_requests', [{ column: 'company_id', value: companyId }]),
+        () => safeCount('ediel_messages', [{ column: 'company_id', value: companyId }]),
+        () => safeCount('ediel_messages', [{ column: 'company_id', value: companyId }, { column: 'message_family', value: 'PRODAT' }]),
+        () => safeCount('ediel_messages', [{ column: 'company_id', value: companyId }, { column: 'message_family', value: 'UTILTS' }]),
+        () => safeCount('ediel_messages', [{ column: 'company_id', value: companyId }, { column: 'message_family', value: 'CONTRL' }]),
+        () => safeCount('ediel_messages', [{ column: 'company_id', value: companyId }, { column: 'message_family', value: 'APERAK' }]),
+        () => safeCount('billing_underlays', [{ column: 'company_id', value: companyId }]),
+        () => safeCount('billing_export_runs', [{ column: 'company_id', value: companyId }]),
+        () => safeCount('partner_exports', [{ column: 'company_id', value: companyId }]),
+        () => safeCount('powers_of_attorney', [{ column: 'company_id', value: companyId }]),
+        () => safeCount('customer_blockers', [{ column: 'company_id', value: companyId }, { column: 'status', value: 'open' }]),
+        () => safeCount('customer_operation_tasks', [{ column: 'company_id', value: companyId }, { column: 'status', value: 'open' }]),
+        () => safeCount('customer_info_requests', [{ column: 'company_id', value: companyId }, { column: 'status', value: 'waiting_response' }]),
+        () => safeCount('supplier_switch_requests', [{ column: 'company_id', value: companyId }, { column: 'status', value: 'waiting_response' }]),
+        () => safeCount('billing_export_run_items', [{ column: 'company_id', value: companyId }, { column: 'status', value: 'blocked' }]),
+        () => countMemberships(companyId),
+        () => countMemberships(companyId, true),
+        () => safeCount('platform_usage_events', [{ column: 'company_id', value: companyId }]),
+        () => safeCount('platform_usage_events', [{ column: 'company_id', value: companyId }, { column: 'is_billable', value: true }]),
+        () => safeLatestTimestamp('platform_usage_events', companyId, 'occurred_at'),
+        () => safeLatestTimestamp('customers', companyId),
+        () => safeLatestTimestamp('customer_contracts', companyId),
+        () => safeLatestTimestamp('ediel_messages', companyId),
+        () => safeLatestTimestamp('billing_export_runs', companyId),
       ])
 
       return {
@@ -373,7 +366,7 @@ async function listTenantUsageStatsUncached(): Promise<TenantUsageStatsRow[]> {
         billingUnderlays,
         billingExportRuns,
         partnerExports,
-        authorizationScopes,
+        authorizationScopes: authorizations,
         powerOfAttorneys,
         customerBlockers,
         openCustomerCases,

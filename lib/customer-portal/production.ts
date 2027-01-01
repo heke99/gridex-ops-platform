@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { cache } from 'react'
 import { supabaseService } from '@/lib/supabase/service'
 import type { CompensationLine, CompensationFee } from '@/lib/production/compensation'
@@ -18,12 +19,12 @@ type Context = { companyId: string | null; customerIds: readonly string[] }
 export const readPortalProduction = cache(async function readPortalProduction(context: Context): Promise<PortalProduction[]> {
   const { companyId } = context
   if (!companyId) return []
-  return Promise.all(context.customerIds.map(async customerId => {
+  return mapWithConcurrency(context.customerIds, 6, async customerId => {
     const { data, error } = await supabaseService.rpc('gridex_read_portal_production_v1' as never, { p_company_id: companyId, p_customer_id: customerId } as never)
     const value = data as unknown as PortalProduction | null
     if (error || !value || value.companyId !== companyId || value.customerId !== customerId) throw new Error('portal_production_unavailable')
     return value
-  }))
+  })
 })
 /** Menyvalet visas bara för den som har produktion. Ett fel här får aldrig stoppa resten av portalen. */
 export async function portalHasProduction(context: Context): Promise<boolean> {

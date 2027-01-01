@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import 'server-only'
 import { FINAL_INVOICE_WARN_DAYS } from '@/lib/admin/supplyEndTaskReview'
 import { workQueueCustomerHref } from '@/app/admin/work-queue/customerHref'
@@ -84,8 +85,8 @@ async function resolverNames(rows: Row[], isPlatformAdmin: boolean): Promise<(ro
     // Vem som får se namnet avgörs av medlemskapet nedan.
     readByIds<{ id: string; full_name: string | null; email: string | null }>(ids, (chunk, from, to) =>
       tenantDb(anyCompany).unscoped().from('user_profiles').select('id,full_name,email').in('id', chunk).order('id').range(from, to)),
-    Promise.all(companies.map(companyId => readByIds<{ id: string; company_id: string; user_id: string }>(ids, (chunk, from, to) =>
-      tenantSelect(companyId, 'company_memberships', 'id,company_id,user_id').in('user_id', chunk).order('id').range(from, to)))).then(lists => lists.flat()),
+    mapWithConcurrency(companies, 6, companyId => readByIds<{ id: string; company_id: string; user_id: string }>(ids, (chunk, from, to) =>
+      tenantSelect(companyId, 'company_memberships', 'id,company_id,user_id').in('user_id', chunk).order('id').range(from, to))).then(lists => lists.flat()),
   ])
   const names = new Map(profiles.map(profile => [profile.id, profile.full_name?.trim() || profile.email?.trim() || null]))
   const memberships = new Set(members.map(member => `${member.company_id}:${member.user_id}`))
@@ -132,9 +133,9 @@ function item(row: Row, reader: Reader, owners: Map<string, string>, refusals: M
 type ExtraRows = Awaited<ReturnType<typeof readExtraCases>>
 /** Raderna från de registrerade källorna. Läs dem en gång när flera flikar visas samtidigt. */
 export async function readExtraCases(scope: CaseSourceScope): Promise<{ rows: Array<CaseSourceRow & Record<string, unknown>>; missing: string[] }> {
-  const reads = await Promise.all(CASE_SOURCES.filter(source => source.allowed(scope)).map(async source => ({
+  const reads = await mapWithConcurrency(CASE_SOURCES.filter(source => source.allowed(scope)), 1, async source => ({
     source, result: await readResult(() => source.read(scope), { definitionVersion: 'case_overview_v1', errorCode: 'CASE_SOURCE_UNAVAILABLE' }),
-  })))
+  }))
   return {
     missing: reads.flatMap(({ source, result }) => result.kind === 'unavailable' ? [source.label] : []),
     rows: reads.flatMap(({ source, result }) => result.kind === 'unavailable' ? [] : result.data
@@ -185,9 +186,9 @@ export async function readCaseOverview(input: {
   if (first.kind === 'ready') answer = first.data
   else {
     // En källa som inte går att läsa får inte dölja de andra. Pröva dem var för sig och läs om med dem som svarar.
-    const checks = await Promise.all(sources.map(async source => ({
+    const checks = await mapWithConcurrency(sources, 6, async source => ({
       source, ok: (await readResult(() => ask(1, [source], [], 1), { definitionVersion: 'case_overview_v1', errorCode: 'CASE_SOURCE_UNAVAILABLE' })).kind === 'ready',
-    })))
+    }))
     if (!checks.some(check => check.ok)) throw new Error('case_overview_unavailable')
     sources = checks.filter(check => check.ok).map(check => check.source)
     missing.push(...checks.filter(check => !check.ok).map(check => SOURCE_LABELS[check.source]))

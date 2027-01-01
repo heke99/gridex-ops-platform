@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import TestStartFields from '@/app/admin/ediel/system-tests/TestStartFields'
 import EdielReportingPermissionForm from '../../EdielReportingPermissionForm'
 import Link from "next/link";
@@ -861,8 +862,7 @@ export default async function SystemTestCasePage({
       run.test_case_code === testCase.testCaseCode &&
       run.status !== "cancelled",
   );
-  const runDetails = await Promise.all(
-    matchingRuns.map(async (run) => {
+  const runDetails = await mapWithConcurrency(matchingRuns, 6, async (run) => {
       const links = await listEdielTestRunMessages({ companyId: run.company_id, testRunId: run.id }).catch(
         () => [],
       );
@@ -904,8 +904,7 @@ export default async function SystemTestCasePage({
         explicitMessageIds: links.map((link) => link.ediel_message_id),
         linkedMessageRows: linkMessageRows,
       };
-    }),
-  );
+    });
   const runDetailById = new Map(
     runDetails.map((detail) => [detail.runId, detail]),
   );

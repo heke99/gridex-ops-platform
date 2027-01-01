@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { supabaseService } from "@/lib/supabase/service";
 
 export type ContractFlowTraceStep = {
@@ -244,11 +245,8 @@ export async function traceContractFlow(input: {
   if (!search || search.length > 200) {
     throw new Error("Spårningsvärdet måste innehålla 1–200 tecken.");
   }
-  const steps = await Promise.all(
-    STEPS.map((definition) =>
-      loadExactMatches(definition, input.companyId, search),
-    ),
-  );
+  const steps = await mapWithConcurrency(STEPS, 6, (definition) =>
+      loadExactMatches(definition, input.companyId, search));
   const byKey = new Map(steps.map((step) => [step.key, step]));
   const definition = (key: string) =>
     STEPS.find((step) => step.key === key) as StepDefinition;

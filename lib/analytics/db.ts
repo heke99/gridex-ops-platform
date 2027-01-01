@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { supabaseService } from '@/lib/supabase/service'
 import { addMonths, asNumber, monthEndExclusive, monthStart, nullableNumber } from '@/lib/analytics/utils'
@@ -376,7 +377,7 @@ export async function getPlatformAnalyticsIssueSummary(month = monthStart()) {
 
   if (error) throw error
   const start = `${monthStart(month)}T00:00:00.000Z`
-  const rows = await Promise.all((companies ?? []).map(async (company) => {
+  const rows = await mapWithConcurrency((companies ?? []), 1, async (company) => {
     const [failedEdiel, unresolvedEdiel, issues, forecast] = await Promise.all([
       safeCount('ediel_messages', company.id, (query) => query.in('status', ['failed', 'error', 'rejected', 'blocked'])),
       safeCount('ediel_messages', company.id, (query) => query.in('status', ['pending', 'queued', 'received', 'manual_review'])),
@@ -394,7 +395,7 @@ export async function getPlatformAnalyticsIssueSummary(month = monthStart()) {
       forecastKwh: asNumber(forecast?.forecast_kwh),
       monthStartedAt: start,
     }
-  }))
+  })
 
   return rows.sort((a, b) => (b.openIssues + b.failedEdiel + b.unresolvedEdiel) - (a.openIssues + a.failedEdiel + a.unresolvedEdiel))
 }

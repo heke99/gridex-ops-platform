@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { supabaseService } from "@/lib/supabase/service";
 import { tenantSelect } from "@/lib/supabase/tenantQuery";
 import type {
@@ -379,13 +380,13 @@ async function resolveExternalIntakeReferences(rows: WebsiteApplicationAdminRow[
     ["customer_match_review_cases", caseIds, "customer_match_review_case_id"],
     ["customer_operation_tasks", caseIds, "customer_operation_task_id"],
   ] as const;
-  const owned = await Promise.all(targets.map(async ([table, ids]) => {
+  const owned = await mapWithConcurrency(targets, 6, async ([table, ids]) => {
     if (!ids.length) return new Set<string>();
     const { data, error } = await supabaseService.from(table).select("id,company_id")
       .in("id", ids).in("company_id", companies).limit(ids.length);
     if (error) throw error;
     return new Set(((data ?? []) as Array<{ id: string; company_id: string }>).map((row) => `${row.company_id}:${row.id}`));
-  }));
+  });
   return rows.map((row) => {
     const resolved = { ...row };
     const issues: string[] = [];

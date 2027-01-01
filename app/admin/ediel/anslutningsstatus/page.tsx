@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import Link from 'next/link'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { supplierTestStatus, agtRowApproved, withAttestedTests, type AgtApprovalRow } from '@/lib/ediel/tenant/supplierOnboarding'
@@ -65,10 +66,10 @@ export default async function ConnectionStatusPage({ searchParams }: { searchPar
   if (!ids.length) return <Notice><p>Inga bolag att visa. <Link href={path}>Till första sidan</Link></p></Notice>
   const { relations, tests, now } = await readStatus(ids)
   const attested = await readAttestedActorTests(ids).catch(() => null)
-  const deadlines = new Map(await Promise.all(ids.map(async id => {
+  const deadlines = new Map(await mapWithConcurrency(ids, 6, async id => {
     const { data, error } = await supabaseService.rpc('gridex_agent_publication_v1', { p_company_id: id })
     return [id, error ? undefined : data] as const
-  })))
+  }))
   if (!attested || relations.error || tests.error || relations.count !== relations.data.length || tests.count !== tests.data.length) return <Notice>{unavailable}</Notice>
   return <section className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
     <h1 className="text-2xl font-semibold">Anslutningsstatus för Ediel</h1>

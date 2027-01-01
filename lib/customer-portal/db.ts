@@ -238,9 +238,9 @@ export async function listPortalCompanyChoices(context: CustomerPortalContext): 
   const ids = [...new Set((await readPortalAccountRows(user.id))
     .flatMap(row => row.status === 'active' && row.company_id ? [String(row.company_id)] : []))]
   if (!ids.some(id => id !== context.companyId)) return []
-  const choices = await Promise.all([...new Set([context.companyId, ...ids])].map(async id => ({
+  const choices = await mapWithConcurrency([...new Set([context.companyId, ...ids])], 6, async id => ({
     id, name: (await resolveCustomerPortalBranding([id])).brandName,
-  })))
+  }))
   return choices.sort((a, b) => a.name.localeCompare(b.name, 'sv') || a.id.localeCompare(b.id))
 }
 
@@ -438,8 +438,8 @@ export async function listPortalMeteringValues(
   const columns = 'id,company_id,customer_id,site_id,metering_point_id,source_request_id,grid_owner_id,reading_type,value_kwh,quality_code,read_at,period_start,period_end,source_system,created_at'
   // Values are stored under the point's owner; each customer sees only its own deliveries.
   // The windows bound the query first, so the row limit is spent on the customers' own candidates.
-  const supplyWindows = await Promise.all(context.customerIds.map(async (customerId) =>
-    [customerId, await readCustomerSupplyWindows({ companyId, customerId })] as const))
+  const supplyWindows = await mapWithConcurrency(context.customerIds, 6, async (customerId) =>
+    [customerId, await readCustomerSupplyWindows({ companyId, customerId })] as const)
   const bounds = supplyWindowBounds(supplyWindows.flatMap(([, windows]) => windows))
   if (!bounds) return []
   let query = (options.currentOnly

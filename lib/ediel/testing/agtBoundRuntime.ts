@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { supplierAgtSettingsFor, SUPPLIER_AGT_UTILTS_PACKAGES } from '@/lib/ediel/supplierAgtPackages'
 import { getEdielAgtSupplierRuntime, type EdielAgtSupplierRuntime } from '@/lib/ediel/testing/agtRuntime'
 
@@ -6,9 +7,9 @@ import { getEdielAgtSupplierRuntime, type EdielAgtSupplierRuntime } from '@/lib/
  * If the two differ, the check has looked at the wrong route and must not say that everything is ready.
  */
 export async function getBoundEdielAgtSupplierRuntime(companyId?: string | null): Promise<EdielAgtSupplierRuntime> {
-  const [runtime, ...utiltsSettings] = await Promise.all([
+  const [runtime, utiltsSettings] = await Promise.all([
     getEdielAgtSupplierRuntime(companyId),
-    ...SUPPLIER_AGT_UTILTS_PACKAGES.map((setupPackage) => supplierAgtSettingsFor(companyId, 'UTILTS', setupPackage)),
+    mapWithConcurrency(SUPPLIER_AGT_UTILTS_PACKAGES, 5, (setupPackage) => supplierAgtSettingsFor(companyId, 'UTILTS', setupPackage)),
   ])
   const issues = [...runtime.issues]
   const differs = (chosen: string | null | undefined, checked: string | null | undefined) => !!chosen && chosen !== checked

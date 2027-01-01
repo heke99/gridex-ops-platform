@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { formatSwedishTime } from "@/lib/time/swedishTime"
 import { canPresentAdminLink, canPresentCompanyOperationalAction } from '@/lib/admin/actionPresentation'
 import AdminActionsMenu from "@/components/admin/ui/AdminActionsMenu";
@@ -975,9 +976,9 @@ export default async function WebsiteApplicationsAdminPage({
   const canReadWebhookLogs = canPresentAdminLink(access, { anyOf: ['integrations.read', 'integrations.write'] });
   const canReadCustomer = canPresentAdminLink(access, { anyOf: ['customers.read', 'masterdata.read'] });
   const canReadContracts = canReadCustomer && canPresentAdminLink(access, { anyOf: ['contracts.read'] });
-  const companyWrites = new Map(await Promise.all([...new Set(applications.map(item => item.company_id))].map(async companyId => [companyId,
+  const companyWrites = new Map(await mapWithConcurrency([...new Set(applications.map(item => item.company_id))], 6, async companyId => [companyId,
     isPlatformAdmin || await canPresentCompanyOperationalAction({ anyOf: ['customers.write', 'switching.write', 'metering.write', 'poa.write'] }, companyId),
-  ] as const)));
+  ] as const));
 
 
   return (

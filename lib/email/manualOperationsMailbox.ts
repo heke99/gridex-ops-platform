@@ -22,6 +22,7 @@
 //     stored SMTP settings are NOT used for outbound sending. Do not present
 //     them in the UI as if they were.
 
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { supabaseService } from '@/lib/supabase/service'
 
 type JsonRecord = Record<string, unknown>
@@ -180,9 +181,7 @@ export async function resolveManualOperationsMailbox(input: {
     .filter((mailbox) => mailbox.isVerified && mailbox.environment === environment)
     .filter((mailbox) => mailbox.mailboxType === preferredType || mailbox.mailboxType === 'general_manual_operations')
 
-  const reservedChecks = await Promise.all(
-    mappedCandidates.map(async (mailbox) => ({ mailbox, reserved: await isEdielReservedSender(mailbox.fromEmail) })),
-  )
+  const reservedChecks = await mapWithConcurrency(mappedCandidates, 6, async (mailbox) => ({ mailbox, reserved: await isEdielReservedSender(mailbox.fromEmail) }))
   const candidates = reservedChecks.filter((entry) => !entry.reserved).map((entry) => entry.mailbox)
 
   if (candidates.length === 0) return null

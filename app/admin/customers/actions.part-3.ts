@@ -285,8 +285,10 @@ export async function createCustomerAction(
     const duplicateWarnings = Array.isArray(customer.__duplicateWarnings)
       ? (customer.__duplicateWarnings as string[])
       : [];
+    const gridOwnerMissing = Boolean(customer.__createdSiteId || customer.__createdMeteringPointId || customer.__createdContractId) &&
+      !customer.__createdGridOwnerId;
     const masterdataWarnings = [
-      ...gridOwnerResolution.warnings,
+      ...(gridOwnerMissing ? [] : gridOwnerResolution.warnings),
       ...supplierResolution.warnings,
     ];
     const allWarnings = [...duplicateWarnings, ...masterdataWarnings];
@@ -304,8 +306,9 @@ export async function createCustomerAction(
 
     return {
       status: "success",
-      message:
-        allWarnings.length > 0
+      message: gridOwnerMissing
+        ? `${usedExistingCustomer ? "Befintlig kund uppdaterades" : "Kunden skapades"}.${documentSummary}`
+        : allWarnings.length > 0
           ? `${usedExistingCustomer ? "Befintlig kund uppdaterades" : "Kunden skapades"}. Kontrollera varningar: ${allWarnings.slice(0, 3).join(" ")}${documentSummary}`
           : `${usedExistingCustomer ? "Befintlig kund uppdaterades" : `Kunden ${customer.customer_number ?? ""} skapades`}. Eventuella saknade uppgifter visas på kundkortet.${documentSummary}`,
       fieldErrors: {},
@@ -322,15 +325,14 @@ export async function createCustomerAction(
       signingLinkMessage: signingLink?.message ?? null,
       createdSiteId: customer.__createdSiteId ?? null,
       createdMeteringPointId: customer.__createdMeteringPointId ?? null,
-      gridOwnerMissing: Boolean(customer.__createdSiteId || customer.__createdMeteringPointId || customer.__createdContractId) &&
-        !customer.__createdGridOwnerId,
+      gridOwnerMissing,
       createdGridOwnerId: customer.__createdGridOwnerId ?? null,
       createdPowerOfAttorneyId: customer.__createdPowerOfAttorneyId ?? null,
       createdCurrentSupplierName: customer.__createdCurrentSupplierName ?? null,
       postCreateAction: params.postCreateAction,
       postCreateRequestTarget: params.postCreateRequestTarget,
       duplicateWarnings: allWarnings,
-      duplicateReviewRequired: Boolean(customer.__duplicateReviewRequired || masterdataWarnings.length > 0),
+      duplicateReviewRequired: Boolean(customer.__duplicateReviewRequired || masterdataWarnings.length > 0 || gridOwnerMissing),
     };
   } catch (error) {
     return mapUnknownErrorToIntakeState(error, getFormValues(formData));

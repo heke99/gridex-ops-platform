@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { EDIEL_OPERATIONAL_CASE_SOURCES, isEdielOperationalCaseSource } from '@/lib/ediel/operations/operationalCaseSources'
 import Link from 'next/link'
@@ -131,12 +132,12 @@ export default async function AdminControlTowerPage({ searchParams }: { searchPa
     if (!operationalCompanies.has(id)) operationalCompanies.set(id, getCompanyById(id).then((company) => Boolean(company && isCompanyOperationalForWrites(company.status))))
     return operationalCompanies.get(id) as Promise<boolean>
   }
-  const resolvableRows = new Set(await Promise.all(rowGrants.map(async (key) => {
+  const resolvableRows = new Set(await mapWithConcurrency(rowGrants, 6, async (key) => {
     const [id, queueType] = key.split('|')
     const requirement = controlTowerQueueTypeAccess(queueType)
     if (!requirement || !await canPresentCompanyOperationalAction(requirement, id)) return null
     return await companyIsOperational(id) ? key : null
-  })))
+  }))
   const exceptionSignals = openTasks + customerCases + switchBlocked + outboundFailed + outboundUnresolved + meteringGaps + blockedBilling
   const workspaceName = tenantScope.isPlatformAdmin ? 'Gridex Platform' : companyScope.companyName ?? 'Bolag saknas'
 

@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { listBusinessAckMessagesForSource } from '@/lib/ediel/inbound/businessAckMessages'
 import {assertIncomingProdatEnergyProductReview,operatorEnergyProductAperakDecision} from '@/lib/ediel/prodat/prodatEnergyProduct'
 // Extracted from actions.ts; keep public imports on the facade module.
@@ -910,11 +911,8 @@ export async function createAndSendRecommendedAckAction(formData: FormData) {
     });
 
     revalidateEdiel(sourceMessageId);
-    await Promise.all(
-      ackMessageIds.map((ackMessageId) =>
-        revalidateRelatedMessage(ackMessageId),
-      ),
-    );
+    await mapWithConcurrency(ackMessageIds, 6, (ackMessageId) =>
+        revalidateRelatedMessage(ackMessageId));
     return;
   }
 

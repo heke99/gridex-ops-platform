@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { mailEnvironment } from '@/lib/ui/mailLabels'
 import { mailboxFeedback } from './feedback'
@@ -87,10 +88,10 @@ export default async function ManualMailboxesPage({ searchParams }: PageProps) {
 
   const mailboxes = (data ?? []) as MailboxRow[]
   const now = new Date().getTime()
-  const unread = new Map(await Promise.all(mailboxes.map(async (row) => {
+  const unread = new Map(await mapWithConcurrency(mailboxes, 6, async (row) => {
     const letters = unreadManualLetters(row)
     return [row.id, { letters, showSender: letters.length > 0 && await senderMayBeShown(row.company_id) }] as const
-  })))
+  }))
 
   return (
     <div className="min-h-screen bg-slate-50">

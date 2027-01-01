@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import type { Database } from '@/supabase/database.types'
 import { supabaseService } from '@/lib/supabase/service'
 import {
@@ -196,8 +197,7 @@ async function activeWebhookCount(companyId: string, clientId: string): Promise<
 }
 
 async function loadOperationDecisions(companyId: string) {
-  const entries = await Promise.all(
-    [...REQUIRED_OPERATIONS, 'webhook.deliver' as const].map(async (operation) => {
+  const entries = await mapWithConcurrency([...REQUIRED_OPERATIONS, 'webhook.deliver' as const], 6, async (operation) => {
       try {
         return [operation, await getTenantOperationDecision(companyId, operation)] as const
       } catch (error) {
@@ -214,8 +214,7 @@ async function loadOperationDecisions(companyId: string) {
           } satisfies TenantOperationDecision,
         ] as const
       }
-    }),
-  )
+    })
   return Object.fromEntries(entries) as Partial<Record<TenantOperation, TenantOperationDecision>>
 }
 
@@ -521,9 +520,9 @@ async function saveCapabilities(rows: CapabilityRow[]): Promise<void> {
   const added = await supabaseService.from('company_capabilities')
     .upsert(rows, { onConflict: 'company_id,capability_code', ignoreDuplicates: true })
   if (added.error) throw added.error
-  const updates = await Promise.all(rows.map((row) => supabaseService.from('company_capabilities')
+  const updates = await mapWithConcurrency(rows, 6, (row) => supabaseService.from('company_capabilities')
     .update(row).eq('company_id', row.company_id).eq('capability_code', row.capability_code)
-    .neq('readiness_status', 'disabled')))
+    .neq('readiness_status', 'disabled'))
   for (const { error } of updates) if (error) throw error
 }
 

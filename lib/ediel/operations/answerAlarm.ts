@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import 'server-only'
 import { supabaseService } from '@/lib/supabase/service'
 import { isUuid } from '@/lib/validation/uuid'
@@ -15,11 +16,11 @@ export async function readAnswerAlarmStatus(tasks: readonly { id: string; compan
   for (const task of tasks) if (task.company_id && ANSWER_TASKS.includes(task.task_type) && OPEN.includes(task.status)) byCompany.set(task.company_id, [...byCompany.get(task.company_id) ?? [], task.id])
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as Rpc
   try {
-    const read = await Promise.all([...byCompany].map(async ([companyId, ids]) => {
+    const read = await mapWithConcurrency([...byCompany], 6, async ([companyId, ids]) => {
       const { data, error } = await rpc('gridex_answer_alarm_task_status_v1', { p_company: companyId, p_task_ids: ids })
       if (error || !Array.isArray(data)) throw new Error('answer_alarm_status_unavailable')
       return (data as AnswerAlarmTaskStatus[]).filter(row => ids.includes(row.taskId))
-    }))
+    })
     return new Map(read.flat().map(row => [row.taskId, row]))
   } catch { return null }
 }

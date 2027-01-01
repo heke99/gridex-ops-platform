@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { isUuid } from '@/lib/validation/uuid'
 import { productionFunctionMissing, productionOffsetEnabled } from '@/lib/production/invoiceOffset'
 import { isSharedBillingFailure } from './monthlyReview'
@@ -1087,7 +1088,7 @@ async function prepareLockedMonth(input: PreparationInput, automated: boolean) {
     for (const job of jobs) await job()
   } else {
     for (let offset = 0; offset < jobs.length; offset += 10) {
-      await Promise.all(jobs.slice(offset, offset + 10).map((run) => run()))
+      await mapWithConcurrency(jobs.slice(offset, offset + 10), 6, (run) => run())
     }
   }
   const blocked = underlays.filter(row => row.status !== 'validated' || row.readiness_status !== 'ready' ||

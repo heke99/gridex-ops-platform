@@ -1,4 +1,5 @@
 // Interna regelprövningar (R44.3): bevakade frister och frågor som en person ska avgöra.
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import Link from 'next/link'
 import { z } from 'zod'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
@@ -141,8 +142,8 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
     .map(row => [row.id, row.metering_point_id ?? row.meter_point_id ?? null]))
   const companyId = guard.companyId
   const environments = new Set(error ? [] : rows.filter(row => row.rule_id === 'M08' && row.status !== 'resolved').map(row => row.environment))
-  const reports = new Map(await Promise.all([...environments].map(async environment =>
-    [environment, await reportOptions(supabase, companyId, environment, guard.isPlatformAdmin)] as const)))
+  const reports = new Map(await mapWithConcurrency([...environments], 6, async environment =>
+    [environment, await reportOptions(supabase, companyId, environment, guard.isPlatformAdmin)] as const))
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
       <h1 className="text-2xl font-semibold">{title}</h1>
