@@ -1,7 +1,7 @@
 // Internal implementation. Keep the general importer out of the Server Action manifest.
 // Only reviewEntry.ts can delegate here after checking the supplementary file format.
 
-import { readRegistryRouteSource, verifyElRegistryActor, type SourceQualifiedRegistryRoute } from '@/lib/actor-registry/registryMarketSource'
+import { readRegistryRouteSources, verifyElRegistryActor, type SourceQualifiedRegistryRoute } from '@/lib/actor-registry/registryMarketSource'
 import { revalidatePath } from 'next/cache'
 import {diffRegistryRecord,readRegistryPreviewSnapshot,type RegistrySnapshot} from '@/lib/actor-registry/registrySnapshotDiff'
 import {parseActorRegistryTxt} from '@/lib/actor-registry/parseActorRegistryTxt'
@@ -581,7 +581,7 @@ async function syncVerifiedSupplierToCustomerMasterdata(actorId: string, userId:
 
   const routeResult = await supabaseService.from('platform_actor_routes').select('id').eq('actor_id', actorId).eq('is_verified', true)
   if (routeResult.error) throw routeResult.error
-  const qualified = await Promise.all((routeResult.data ?? []).map(row => readRegistryRouteSource(String(row.id))))
+  const qualified = await readRegistryRouteSources((routeResult.data ?? []).map(row => String(row.id)))
   const elSources = qualified.filter((source): source is SourceQualifiedRegistryRoute => source.status === 'source_qualified').filter(source => source.market === 'EL')
   if (!elSources.length || elSources.some(source => source.actorId !== actorId || source.legalEdielId !== edielId)) throw new Error('ediel_registry_current_el_route_source_required')
   const countries = new Set(elSources.map(source => source.countryCode))

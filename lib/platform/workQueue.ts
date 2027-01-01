@@ -216,10 +216,8 @@ function usageItems(row: TenantOperationalUsageRow): PlatformWorkQueueItem[] {
 }
 
 export async function listPlatformWorkQueueItems(): Promise<PlatformWorkQueueItem[]> {
-  const [summaries, usageRows] = await Promise.all([
-    listActorTestingSummaries({ scope: 'platform' }),
-    listTenantOperationalUsageStats(),
-  ])
+  const summaries = await listActorTestingSummaries({ scope: 'platform' })
+  const usageRows = await listTenantOperationalUsageStats()
 
   const items = [
     ...summaries.flatMap(actorTestingItems),

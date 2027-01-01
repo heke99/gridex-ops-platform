@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { loadLinkedWebsiteSwitch } from '@/lib/website/switchStatus'
 import { supabaseService } from '@/lib/supabase/service'
 import { buildTenantCheckoutResult } from '@/lib/website/publicCheckoutResult'
@@ -331,15 +332,15 @@ async function loadWebhookSummary(companyId: string, applicationId: string) {
     .order('id', { ascending: true }).range(from, to) as PromiseLike<QueryResult<Array<{ id: string }>>>, 'domänhändelser')
   const eventChunks = chunks(domainEvents.map((row) => row.id), EVENT_ID_CHUNK)
   const [deliveryChunks, fanoutChunks] = await Promise.all([
-    Promise.all(eventChunks.map((eventIds) => readAllPages<WebhookDeliveryRow>((from, to) => supabaseService
+    mapWithConcurrency(eventChunks, 3, (eventIds) => readAllPages<WebhookDeliveryRow>((from, to) => supabaseService
       .from('webhook_deliveries')
       .select('status,attempts,max_attempts,next_attempt_at,delivered_at,failed_at,failure_reason,updated_at')
       .eq('company_id', companyId)
       .in('domain_event_id', eventIds)
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
-      .range(from, to) as PromiseLike<QueryResult<WebhookDeliveryRow[]>>, 'webhookleveranser'))),
-    Promise.all(eventChunks.map((eventIds) => readAllPages<EventOutboxRow>((from, to) => supabaseService
+      .range(from, to) as PromiseLike<QueryResult<WebhookDeliveryRow[]>>, 'webhookleveranser')),
+    mapWithConcurrency(eventChunks, 3, (eventIds) => readAllPages<EventOutboxRow>((from, to) => supabaseService
       .from('event_outbox')
       .select('status,attempts,max_attempts,available_at,sent_at,failed_at,last_error,payload,updated_at')
       .eq('company_id', companyId)
@@ -348,7 +349,7 @@ async function loadWebhookSummary(companyId: string, applicationId: string) {
       .eq('destination_key', 'webhook_fanout_v1')
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
-      .range(from, to) as PromiseLike<QueryResult<EventOutboxRow[]>>, 'webhook fan-out'))),
+      .range(from, to) as PromiseLike<QueryResult<EventOutboxRow[]>>, 'webhook fan-out')),
   ])
   const webhookDeliveries = deliveryChunks.flat()
   const webhookFanoutJobs = fanoutChunks.flat()
@@ -379,7 +380,7 @@ export async function loadWebsiteCustomerApplicationStatus(input: {
   const workflow: WorkflowRow | null = tenantWorkflows[0] ?? null
 
   const jobFields = 'id,status,attempts,max_attempts,run_after,completed_at,last_error_code,last_error_message,last_error,updated_at,first_blocker_code:result->blockers->0->>code'
-  const [switchRow, supplyRow, contractResult, jobResult, communicationResult, webhook] = await Promise.all([
+  const [switchRow, supplyRow, contractResult, jobResult, communicationResult] = await Promise.all([
     loadLinkedWebsiteSwitch(application).catch(error => assertQuery({ data: null, error }, 'leverantörsbyte')),
     loadCorrelatedSupply(application),
     application.contract_id
@@ -392,8 +393,8 @@ export async function loadWebsiteCustomerApplicationStatus(input: {
     // API-140: the expression equality matches communication_logs_application_metadata_idx.
     // API-144: read the newest window so the latest outcome is never cut off.
     supabaseService.from('communication_logs').select('id,event_key,status,error_message,sent_at,delivered_at,bounced_at,failed_at,created_at').eq('company_id', input.companyId).eq('metadata->>application_id', application.id).contains('metadata', { application_id: application.id }).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(50),
-    input.includeWebhookDiagnostics === false ? null : loadWebhookSummary(input.companyId, application.id),
   ])
+  const webhook = input.includeWebhookDiagnostics === false ? null : await loadWebhookSummary(input.companyId, application.id)
 
   const contract = assertQuery(contractResult as QueryResult<JsonRecord>, 'kundavtal') ?? {}
   const job = assertQuery(jobResult as QueryResult<JobRow>, 'fortsättningsjobb')

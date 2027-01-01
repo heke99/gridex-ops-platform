@@ -2,6 +2,7 @@
 // samma avsändare i samma miljö är en dubblett på överföringsnivå och avvisas
 // med negativ CONTRL (T 24.A r7 s. 13, 24), inte med APERAK 103 som gäller
 // BGM/1004 (P 26.A r4 s. 95). Kontrollen görs innan bolaget är känt.
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { createHash } from 'node:crypto'
 import type { InboundServiceFinding } from '@/lib/ediel/core/inboundServiceChecks'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
@@ -73,7 +74,7 @@ async function readCopies(id: string, environment: 'test' | 'production', checkT
   // Ett original visar att mejlet är behandlat också när körningen avbröts innan mejlets utfall sparades.
   const companies = [...new Set(copies.flatMap(row => row.company_id ?? []))]
   const originals = new Map<string, { id: string }[]>()
-  await Promise.all([unattributedDb(), ...companies.map(company => tenantDb(company))].map(async scoped => {
+  await mapWithConcurrency([unattributedDb(), ...companies.map(company => tenantDb(company))], 3, async scoped => {
     const db = scoped as unknown as Pick<typeof supabaseService, 'from'>
     // Även listan i frågans URL ska rymmas när många UID hör till samma mejl.
     for (let i = 0; i < copies.length; i += 100) {
@@ -88,7 +89,7 @@ async function readCopies(id: string, environment: 'test' | 'production', checkT
         }
       }
     }
-  }))
+  })
   const from = process.env.EDIEL_SMTP_FROM?.trim().toLowerCase()
   const rank = (copy: Copy) => copy.originals.length ? 2 : Number(TREATED.has(copy.matchStatus ?? ''))
   return copies.map(row => ({ id: row.id, matchStatus: row.match_status,
@@ -117,7 +118,7 @@ export async function listSameMail(ids: string[], scope?: SameMailScope) {
   const pending = (environment: SameMailScope['environment']) => receivedMail(environment, 'id,company_id,mailbox_id,updated_at,match_payload')
     .eq('processing_status', 'processed').eq('match_status', 'same_mail_again').eq('match_payload->>sameMailAnswerPending', 'true')
   const environments = scope ? [scope.environment] : ['test', 'production'] as const
-  const read = await Promise.all(environments.map(async environment => {
+  const read = await mapWithConcurrency(environments, 6, async environment => {
     let query = pending(environment)
     if (scope) {
       query = query.eq('mailbox_id', scope.mailboxId)
@@ -127,7 +128,7 @@ export async function listSameMail(ids: string[], scope?: SameMailScope) {
     const { data, error } = await query
     if (error) throw error
     return data.map(row => ({ ...row, environment }))
-  }))
+  })
   return read.flat()
 }
 

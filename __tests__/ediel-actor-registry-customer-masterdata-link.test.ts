@@ -10,9 +10,9 @@ vi.mock('@/lib/supabase/service', () => ({ get supabaseService() { return port.d
 vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => ({ userId: 'synthetic-admin' }) }))
 vi.mock('@/lib/actor-registry/registryMarketSource', () => ({
   verifyElRegistryActor: async (input: Row) => { port.verifications.push(input) },
-  readRegistryRouteSource: async (id: string) => {
-    expect(id).toBe('qualified-route')
-    return { status: 'source_qualified', market: 'EL', actorId: 'actor-current', legalEdielId: '12345', countryCode: 'SE', wire: { address: 'route@synthetic.example' } }
+  readRegistryRouteSources: async (ids: string[]) => {
+    expect(ids).toEqual(['qualified-route'])
+    return [{ status: 'source_qualified', market: 'EL', actorId: 'actor-current', legalEdielId: '12345', countryCode: 'SE', wire: { address: 'route@synthetic.example' } }]
   },
 }))
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))

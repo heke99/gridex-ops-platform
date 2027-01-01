@@ -162,6 +162,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/operations/switchCompanyWriteScope') return load('lib/operations/switchCompanyWriteScope.ts')
     if (name === '@/lib/masterdata/db') return { listMeteringPointsBySiteIds: async () => [] }
     if (name === '@/lib/operations/taskResolution') return { isTaskLikelyResolved: () => false }
+    if (name === './CustomerGaps') return load('app/admin/operations/tasks/CustomerGaps.tsx')
     if (name === './AnswerSection') return load('app/admin/operations/tasks/AnswerSection.tsx')
     if (name === './AnswerForm') return load('app/admin/operations/tasks/AnswerForm.tsx')
     if (name === './answerActions') return actions

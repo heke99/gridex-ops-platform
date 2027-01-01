@@ -113,6 +113,7 @@ export type IntakeActionState = {
   createdSiteId?: string | null
   createdMeteringPointId?: string | null
   createdGridOwnerId?: string | null
+  gridOwnerMissing?: boolean
   createdPowerOfAttorneyId?: string | null
   createdCurrentSupplierName?: string | null
   postCreateAction?: 'open_customer' | 'request_data' | 'create_new'

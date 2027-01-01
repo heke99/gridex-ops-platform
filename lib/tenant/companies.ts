@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { supabaseService } from '@/lib/supabase/service'
 import { systemAccountIdInList } from '@/lib/auth/systemAccounts'
 export { COMPANY_USER_ROLE_OPTIONS } from '@/lib/tenant/companyUserRoles'
@@ -125,8 +126,7 @@ async function loadCompanies(companyIds?: string[]): Promise<TenantCompany[]> {
 }
 
 async function withCompanyStats(companies: TenantCompany[]): Promise<TenantCompanyWithStats[]> {
-  return Promise.all(
-    companies.map(async (company) => ({
+  return mapWithConcurrency(companies, 6, async (company) => ({
       ...company,
       active_memberships: await safeCount(supabaseService, 'company_memberships', [
         { column: 'company_id', value: company.id },
@@ -138,7 +138,6 @@ async function withCompanyStats(companies: TenantCompany[]): Promise<TenantCompa
         { column: 'status', value: 'pending' },
       ]),
     }))
-  )
 }
 
 async function loadRecentInvitations(companyIds?: string[]): Promise<TenantInvitation[]> {

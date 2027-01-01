@@ -224,7 +224,7 @@ it('independent: keeps a valid UUIDv7 company in the verified primary-key roster
   expect(card(html,'Bolag med flest öppna avvikelser')).toBe('UUIDv7 Bolag')
 })
 
-it('independent: keeps fan-out at eight loaded companies while preserving all scoped counts', async () => {
+it('independent: limits fallback reads to six at a time for one company while preserving all scoped counts', async () => {
   seed(30,{30:{openIssues:9}})
   let maxRequests=0
   let requests=0
@@ -249,8 +249,8 @@ it('independent: keeps fan-out at eight loaded companies while preserving all sc
   }
   const html=await render()
   expect(card(html,'Öppna avvikelser')).toBe('9')
-  expect(maxActiveCompanies).toBe(8)
-  expect(maxRequests).toBe(56)
+  expect(maxActiveCompanies).toBe(1)
+  expect(maxRequests).toBe(6)
   expect(calls.filter(call=>call.company!==null)).toHaveLength(30*7)
 })
 

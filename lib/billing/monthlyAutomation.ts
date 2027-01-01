@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { ACTOR_FORBIDDEN_MESSAGE, closeMonthlyBillingActorCase, closeSettledMonthlyBillingActorCases, isMonthlyBillingActorForbidden, openMonthlyBillingActorCase } from '@/lib/billing/monthlyBillingActorCase'
 import { requireTenantInvoiceProvider } from '@/lib/billing/providers/registry'
 import { prepareInternalMonthlyDrafts, type InternalMonthlyDraft } from './internalMonthlyDrafts'
@@ -63,12 +64,12 @@ async function longestWaitingFirst(companies: JsonRecord[]): Promise<JsonRecord[
   if (companies.length < 2) return companies
   const started = new Map<string, string>()
   for (let from = 0; from < companies.length; from += 25) {
-    await Promise.all(companies.slice(from, from + 25).map(async company => {
+    await mapWithConcurrency(companies.slice(from, from + 25), 6, async company => {
       const latest = await tenantSelect(String(company.id), 'billing_automation_runs', 'started_at')
         .order('started_at', { ascending: false }).limit(1).maybeSingle<{ started_at: string | null }>()
       if (latest.error) throw latest.error
       if (latest.data?.started_at) started.set(String(company.id), new Date(latest.data.started_at).toISOString())
-    }))
+    })
   }
   const waited = (company: JsonRecord) => started.get(String(company.id)) ?? ''
   return [...companies].sort((a, b) => waited(a).localeCompare(waited(b)) || String(a.id).localeCompare(String(b.id)))

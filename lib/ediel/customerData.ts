@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import type { CommunicationRouteRow } from '@/lib/cis/types'
 import { listCommunicationRoutes } from '@/lib/cis/db'
 import { getEdielRouteProfileByCommunicationRouteId } from '@/lib/ediel/db'
@@ -68,13 +69,10 @@ export async function getCustomerEdielDataBundle(params: {
   }
 
   const routeProfiles = (
-    await Promise.all(
-      communicationRoutes.map((route: CommunicationRouteRow) =>
+    await mapWithConcurrency(communicationRoutes, 6, (route: CommunicationRouteRow) =>
         route.company_id
           ? getEdielRouteProfileByCommunicationRouteId(route.id, { companyId: route.company_id })
-          : null
-      )
-    )
+          : null)
   ).filter((profile: EdielRouteProfileRow | null): profile is EdielRouteProfileRow => Boolean(profile))
 
   const profileByRouteId = new Map(

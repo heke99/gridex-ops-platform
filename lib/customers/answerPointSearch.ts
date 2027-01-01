@@ -14,7 +14,7 @@ export async function searchReplyPoints(
   const companies = reader.isPlatformAdmin
     ? (await readAllRows<{ id: string; name: string | null }>((from, to) => client.from('companies').select('id,name').order('id').range(from, to))).map(row => ({ id: String(row.id), name: row.name?.trim() || 'Bolag utan namn' }))
     : [{ id: view.companyId, name: view.companyName }]
-  return mapWithConcurrency(companies, 4, async company => ({ company, ...await searchCustomersAndPoints(client, {
+  return mapWithConcurrency(companies, 2, async company => ({ company, ...await searchCustomersAndPoints(client, {
     companyId: company.id, query, mode: 'customer_or_point', canReadCustomer: reader.canReadCustomer, protectedIds: await protectedCustomerIds(company.id),
   }) }))
 }

@@ -10,12 +10,33 @@ export async function readRegistryRouteSource(routeId:string):Promise<SourceQual
  if(!uuid(routeId))throw Error('ediel_registry_route_id_required')
  const{data,error}=await supabaseService.rpc('ediel_registry_route_source_v1',{p_route_id:routeId})
  if(error)throw error
+ return checkedRouteSource(routeId,data)
+}
+
+function checkedRouteSource(routeId:string,value:unknown):SourceQualifiedRegistryRoute|RegistryRouteSourceHeld{
+ const data=value as SourceQualifiedRegistryRoute|RegistryRouteSourceHeld|null
  if(data?.status==='held'&&data.routeId===routeId&&typeof data.reason==='string')return data
- if(data?.status!=='source_qualified'||data.routeId!==routeId||!uuid(data.actorId)||!['EL','GAS'].includes(data.market)||!['sourceSha256','sourceRecordSha256'].every(k=>typeof data[k]==='string'&&/^[a-f0-9]{64}$/.test(data[k]))
+ if(data?.status!=='source_qualified'||data.routeId!==routeId||!uuid(data.actorId)||!['EL','GAS'].includes(data.market)||!(['sourceSha256','sourceRecordSha256'] as const).every(k=>typeof data[k]==='string'&&/^[a-f0-9]{64}$/.test(data[k]))
   ||typeof data.legalEdielId!=='string'||!data.legalEdielId||data.legalEdielId!==data.wire?.partyId||typeof data.countryCode!=='string'||!data.countryCode||!Array.isArray(data.roles)||!data.roles.every((v:unknown)=>typeof v==='string')||!data.wire||data.wire.actorId!==data.actorId||data.wire.market!==data.market||!['test','production'].includes(data.wire.environment)
-  ||!['family','address','transport','partyId','interchangePartyId'].every(k=>typeof data.wire[k]==='string'&&data.wire[k])||!['subaddress','applicationReference'].every(k=>data.wire[k]===null||typeof data.wire[k]==='string'))throw Error('ediel_registry_route_source_result_invalid')
+  ||!(['family','address','transport','partyId','interchangePartyId'] as const).every(k=>typeof data.wire[k]==='string'&&data.wire[k])||!(['subaddress','applicationReference'] as const).every(k=>data.wire[k]===null||typeof data.wire[k]==='string'))throw Error('ediel_registry_route_source_result_invalid')
  return data
 }
+/** Behåll ordning och dubbletter. En sida med 300 vägar ryms i ett anrop.
+ * Större listor läses en grupp i taget. Ett fel får aldrig bli en tom träff. */
+export async function readRegistryRouteSources(routeIds: readonly string[]) {
+  if (!routeIds.every(uuid)) throw Error('ediel_registry_route_id_required')
+  if (routeIds.length === 1) return [await readRegistryRouteSource(routeIds[0])]
+  const sources: (SourceQualifiedRegistryRoute | RegistryRouteSourceHeld)[] = []
+  for (let start = 0; start < routeIds.length; start += 300) {
+    const ids = routeIds.slice(start, start + 300)
+    const { data, error } = await supabaseService.rpc('ediel_registry_route_sources_v1', { p_route_ids: ids })
+    if (error) throw error
+    if (!Array.isArray(data) || data.length !== ids.length) throw Error('ediel_registry_route_source_result_invalid')
+    ids.forEach((id, i) => sources.push(checkedRouteSource(id, data[i])))
+  }
+  return sources
+}
+
 export async function requireElRegistryRouteSource(routeId:string):Promise<SourceQualifiedRegistryRoute>{
  const source=await readRegistryRouteSource(routeId)
  if(source.status!=='source_qualified'||source.market!=='EL')throw Error('ediel_registry_current_el_route_source_required')

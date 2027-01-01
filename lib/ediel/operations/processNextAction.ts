@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import type { EdielBusinessExpectation, EdielBusinessExpectationScope } from '@/lib/ediel/businessExpectations'
 import { readEdielBusinessExpectations } from '@/lib/ediel/businessExpectations'
 import { readEdielMeteringMethodExpectations } from '@/lib/ediel/meteringMethodExpectations'
@@ -137,7 +138,7 @@ export async function readEdielProcessNextActions(input:EdielBusinessExpectation
  // Exact requested sources avoid silently hiding new requests behind an old
  // company's first100 watches. No UI visibility flags enter the owner RPC.
  const owners=await Promise.all([readEdielBusinessExpectations,readEdielMeteringMethodExpectations].map(read=>requested?
-  Promise.all(requested.map(messageId=>read({...scope,messageId}))).then(rows=>rows.flat()):read(scope)))
+  mapWithConcurrency(requested, 3, messageId=>read({...scope,messageId})).then(rows=>rows.flat()):read(scope)))
  const rows:EdielBusinessExpectation[]=[]
  for(const ownerRows of owners){
   const seen=new Set<string>()

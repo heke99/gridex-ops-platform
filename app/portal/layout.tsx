@@ -15,10 +15,8 @@ export default async function PortalLayout({
   children: ReactNode;
 }) {
   const context = await getCustomerPortalContext();
-  const [showProduction, companies] = await Promise.all([
-    portalHasProduction(context),
-    listPortalCompanyChoices(context),
-  ]);
+  const showProduction = await portalHasProduction(context);
+  const companies = await listPortalCompanyChoices(context);
   const { portalName, supportHref } = portalDisplayBranding(context);
 
   return (

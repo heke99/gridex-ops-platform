@@ -44,7 +44,7 @@ export async function processDecisionCases(scope: CaseSourceScope): Promise<Case
     return query.order('id').range(from, to)
   })
   const byCompany = Map.groupBy(requests, request => request.company_id)
-  const rows = await mapWithConcurrency([...byCompany], 4, async ([companyId, own]) => {
+  const rows = await mapWithConcurrency([...byCompany], 1, async ([companyId, own]) => {
     const processDecisions = await decisionsFor(scope, companyId, own.flatMap(request => request.ediel_message_id ? [request.ediel_message_id] : []))
     return own.flatMap((request): CaseSourceRow[] => {
       const state = infoRequestProcessQueueState({ status: request.status, edielMessageId: request.ediel_message_id, processDecisions })

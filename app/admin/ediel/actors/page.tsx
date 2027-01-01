@@ -7,7 +7,7 @@ import {
 import ImportedGridOwners from './ImportedGridOwners'
 import PreviewConflicts from './PreviewConflicts'
 import ImportRoleScopeSummary from './ImportRoleScopeSummary'
-import { readRegistryRouteSource } from '@/lib/actor-registry/registryMarketSource'
+import { readRegistryRouteSources } from '@/lib/actor-registry/registryMarketSource'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { supabaseService } from '@/lib/supabase/service'
@@ -188,13 +188,8 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
   const marketActors = marketActorsResult.error ? [] : marketActorsResult.data ?? []
   const actorRoles = actorRolesResult.error ? [] : actorRolesResult.data ?? []
   const actorRoutes = actorRoutesResult.error ? [] : actorRoutesResult.data ?? []
-  // Några i taget. Hundratals samtidiga frågor tar alla databasens anslutningar.
-  const sourceEntries: (readonly [string, Awaited<ReturnType<typeof readRegistryRouteSource>>])[] = []
-  for (let start = 0; start < actorRoutes.length; start += 6) {
-    sourceEntries.push(...await Promise.all(actorRoutes.slice(start, start + 6)
-      .map(async route => [route.id, await readRegistryRouteSource(route.id)] as const)))
-  }
-  const routeSources = new Map(sourceEntries)
+  const sources = await readRegistryRouteSources(actorRoutes.map(route => route.id))
+  const routeSources = new Map(sources.map(source => [source.routeId, source] as const))
   const sourceMarket = (routeId: string) => { const source = routeSources.get(routeId); return source?.status === 'source_qualified' ? source.market : null }
   const importIssues = importIssuesResult.error ? [] : importIssuesResult.data ?? []
   const messageRegler = semanticsResult.error ? [] : semanticsResult.data ?? []

@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import type { EdielMessageRow } from '@/lib/ediel/types'
@@ -340,11 +341,11 @@ export async function applyCustomerCaseOperationalStops(registeredCase: Customer
   const now = new Date().toISOString()
   const plan = planCustomerCaseOperationalStops(caseRow)
 
-  const stopped = await Promise.all(plan.registers.map(async item => {
-    const ids = await Promise.all(item.filterSets.map(filters =>
-      updateTableSafely(item.table, STOP_PATCH[item.table](caseRow, actorUserId, now), filters)))
+  const stopped = await mapWithConcurrency(plan.registers, 1, async item => {
+    const ids = await mapWithConcurrency(item.filterSets, 6, filters =>
+      updateTableSafely(item.table, STOP_PATCH[item.table](caseRow, actorUserId, now), filters))
     return { table: item.table, rows: new Set(ids.flat()).size }
-  }))
+  })
 
   if (caseRow.customer_contract_id) {
     await updateTableSafely(

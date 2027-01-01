@@ -157,10 +157,11 @@ export async function activityReport(mode: ActivityMode, params: URLSearchParams
   if (params.getAll('mandate').length > 1 || !Object.hasOwn(mandates, mandate))
     throw new RangeError('Ogiltigt fullmaktsval')
   async function load(id: string, period: typeof periods.current) {
-    const [activity, messages] = await Promise.all([readActivityMetrics(id, period), readEdielMetrics(id, period)])
+    const activity = await readActivityMetrics(id, period)
+    const messages = await readEdielMetrics(id, period)
     return filterMandates({ ...activity, ...messages }, mandate)
   }
-  const rows = await mapWithConcurrency(scope.companies, 2, async ({ id, name }) => ({
+  const rows = await mapWithConcurrency(scope.companies, 1, async ({ id, name }) => ({
     name,
     current: await load(id, periods.current),
     previous: await load(id, periods.previous),

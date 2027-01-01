@@ -115,8 +115,6 @@ export async function getCompanyProductionReadiness(
     brpRows,
     locks,
     latestChecks,
-    dryRuns,
-    auditEvents,
   ] = await Promise.all([
     safeSelect<ActorSettingRow>("ediel_actor_settings", (query) =>
       query
@@ -161,6 +159,8 @@ export async function getCompanyProductionReadiness(
           .order("checked_at", { ascending: false })
           .limit(1),
     ),
+  ]);
+  const [dryRuns, auditEvents] = await Promise.all([
     safeSelect<Record<string, unknown>>("ediel_go_live_events", (query) =>
       query
         .select("id,event_type,to_status,metadata,created_at,expires_at,configuration_snapshot_id,configuration_hash,is_stale")

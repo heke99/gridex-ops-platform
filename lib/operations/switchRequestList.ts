@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { OutboundRequestRow } from '@/lib/cis/types'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
@@ -76,7 +77,7 @@ export async function evaluateSwitchList<T extends SwitchRequest>(db: SupabaseCl
   const [agreements, powers] = await Promise.all([
     listAgreements(db, companyId, requests), listPowers(db, companyId, sites),
   ])
-  return Promise.all(requests.map(async request => {
+  return mapWithConcurrency(requests, 2, async request => {
     const site = sites.find(row => row.id === request.site_id && row.company_id === request.company_id && row.customer_id === request.customer_id)
     const result = site ? await evaluateSwitchRequestReadiness(db, {
       request, site, now, meteringPoints: meteringPoints.filter(point => point.site_id === site.id),
@@ -89,5 +90,5 @@ export async function evaluateSwitchList<T extends SwitchRequest>(db: SupabaseCl
     const recalculatedDate = preparation.initial && result?.plan?.change && result.plan.date !== request.requested_start_date
       ? result.plan.date : null
     return { request, readiness: result?.readiness ?? null, outbound, preparation, recalculatedDate }
-  }))
+  })
 }

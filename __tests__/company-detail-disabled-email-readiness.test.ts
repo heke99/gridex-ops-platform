@@ -12,7 +12,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: ports.rpc, fr
 } } }))
 vi.mock('@/lib/tenant/governance', () => ({
   getCompanyById: async () => ({ id: 'synthetic-company', name: 'Synthetic company' }),
-  getCompanyGovernanceSummary: async () => ({ id: 'synthetic-company', name: 'Synthetic company', status: 'onboarding', deleteBlockers: [] }),
+  getCompanyGovernanceSummary: async () => ({ id: 'synthetic-company', name: 'Synthetic company', status: 'onboarding', deleteBlockers: [], support_email: 'kundservice@example.invalid', primary_contact_email: 'privat@example.invalid' }),
   getCompanyStatusCopy: () => ({ description: 'Onboarding' }), normalizeCompanyStatus: () => 'onboarding',
 }))
 vi.mock('@/lib/analytics/customerPortfolio', () => ({ getPortfolioMonthForCompany: async () => ({}) }))
@@ -71,6 +71,22 @@ describe('company detail reads disabled sender configuration without dispatching
     expect(html).toContain('sender@example.invalid')
     expect(html).toContain('Aktiv avsändare:')
     expect(ports.sender).toHaveBeenCalledWith('synthetic-company')
+  })
+  it('föreslår bolagets kundservice för svar men ingen avsändaradress när inställning saknas', async () => {
+    ports.settings.mockResolvedValue(null)
+    ports.sender.mockResolvedValue(null)
+    const html = renderToStaticMarkup(findSection(await load())!)
+    expect(html).toMatch(/name="reply_to_email"[^>]*value="kundservice@example.invalid"/)
+    expect(html).toMatch(/name="support_email"[^>]*value="kundservice@example.invalid"/)
+    expect(html).toMatch(/name="sender_email"[^>]*value=""/)
+    expect(html).not.toContain('privat@example.invalid')
+  })
+  it('behåller egen svarsadress och även ett avsiktligt tomt fält', async () => {
+    ports.settings.mockResolvedValue({ sender_mode: 'disabled', is_active: false, reply_to_email: 'eget@example.invalid', support_email: null })
+    const html = renderToStaticMarkup(findSection(await load())!)
+    expect(html).toMatch(/name="reply_to_email"[^>]*value="eget@example.invalid"/)
+    expect(html).toMatch(/name="support_email"[^>]*value=""/)
+    expect(ports.sender).not.toHaveBeenCalled()
   })
   it('does not hide unexpected sender resolution failure', async () => {
     ports.settings.mockResolvedValue(null)

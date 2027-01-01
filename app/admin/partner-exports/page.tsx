@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { readByIds } from '@/lib/db/completeRead'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -94,7 +95,7 @@ export default async function AdminPartnerExportsPage({
 
  const underlayMap = new Map(underlays.map((row) => [row.id, row]))
  const exportCompanies = [...new Set(exports.map(row => row.company_id ?? companyId).filter((id): id is string => Boolean(id)))]
- const writableCompanies = new Map(await Promise.all(canWrite ? exportCompanies.map(async id => [id, await canPresentOperationalAction(['partner_exports.write'], id)] as const) : []))
+ const writableCompanies = new Map(await (canWrite ? mapWithConcurrency(exportCompanies, 6, async id => [id, await canPresentOperationalAction(['partner_exports.write'], id)] as const) : []))
  const showTechnicalDetails = isPlatformAdminContext(context)
  const canReadCustomers = canPresentAdminLink(context, { anyOf: ['customers.read', 'masterdata.read'] })
  const canReadBilling = canPresentAdminLink(context, { anyOf: ['billing_underlay.read'] })

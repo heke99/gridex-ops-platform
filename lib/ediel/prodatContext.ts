@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { resolveSwitchRuntimeEnvironment } from '@/lib/ediel/flows/switchEnvironment'
 import {readQualifiedCustomerStructure,type QualifiedCustomerStructure} from '@/lib/ediel/sources/qualifiedCustomerStructure'
 import {isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
@@ -238,7 +239,7 @@ export async function listEdielProdatProductionCandidates(
     environments.set(key, resolved)
     return resolved
   }
-  return Promise.all(switchRows.map(async(switchRow) => {
+  return mapWithConcurrency(switchRows, 1, async (switchRow) => {
     const customerId = asString(switchRow.customer_id)
     const siteId = asString(switchRow.site_id)
     const meteringPointDbId = asString(switchRow.metering_point_id)
@@ -311,5 +312,5 @@ export async function listEdielProdatProductionCandidates(
       readyForPortalOrProduction: canCreate,
       issues,
     }
-  }))
+  })
 }

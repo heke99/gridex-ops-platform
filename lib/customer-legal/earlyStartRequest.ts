@@ -1,4 +1,5 @@
 // r4456: NY.12. Missing evidence always leaves the warning in place.
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { customerLegalAcceptanceCategoryForModule } from '@/lib/legal/customerDocumentPackage'
 import { currentStockholmCalendarDate, strictIsoDate } from '@/lib/time/stockholm'
 import { withdrawalLastDay } from '@/lib/time/withdrawalDeadline'
@@ -52,8 +53,8 @@ export async function withEarlyStartEvidence<T extends SwitchRow>(rows: T[]) {
     ids.add(id)
     contracts.set(row.company_id, ids)
   }
-  const found = new Map(await Promise.all([...contracts].map(async ([company, ids]) =>
-    [company, await readEarlyStartContracts(company, [...ids])] as const)))
+  const found = new Map(await mapWithConcurrency([...contracts], 6, async ([company, ids]) =>
+    [company, await readEarlyStartContracts(company, [...ids])] as const))
   return rows.map(row => {
     const id = row.customer_contract_id ?? row.contract_id
     return { ...row, earlyStartRecorded: Boolean(id && row.company_id && row.readiness_snapshot?.contract_id === id &&

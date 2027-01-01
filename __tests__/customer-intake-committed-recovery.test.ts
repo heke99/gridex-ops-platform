@@ -61,6 +61,15 @@ describe('staff intake admission',()=>{
   expect(result).toMatchObject({status:'success',createdCustomerId:'customer-a'})
   expect(io.graph).toHaveBeenCalledOnce();expect(io.complete).toHaveBeenCalledWith(expect.objectContaining({companyId:'company-a',customerId:'customer-a'}));expect(io.fail).not.toHaveBeenCalled()
  })
+ it('remembers the missing grid owner even when only a contract was created',async()=>{
+  io.graph.mockResolvedValue({id:'customer-a',__createdContractId:'contract-a',__createdNewCustomer:true})
+  const first=await createCustomerAction(initialIntakeActionState,new FormData())
+  expect(first.gridOwnerMissing).toBe(true)
+  io.created=false;io.status='completed';io.result=io.complete.mock.calls[0][0].result
+  expect(io.result).toMatchObject({grid_owner_missing:true})
+  expect((await createCustomerAction(initialIntakeActionState,new FormData())).gridOwnerMissing).toBe(true)
+  expect(io.graph).toHaveBeenCalledOnce()
+ })
  it('holds a pre-existing fresh received row without another graph write',async()=>{
   io.created=false
   expect(await createCustomerAction(initialIntakeActionState,new FormData())).toMatchObject({status:'error',createdCustomerId:null})
