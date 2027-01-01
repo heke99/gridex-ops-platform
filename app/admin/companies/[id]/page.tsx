@@ -1691,7 +1691,7 @@ export default async function CompanyDetailPage({
           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <h2 className="text-lg font-semibold text-slate-950">Raderingskontroll</h2>
             {company.canHardDelete ? (
-              <p className="mt-3 text-sm leading-6 text-slate-700">Bolaget saknar historiska kopplingar och kan raderas som test-/felregistrering.</p>
+              <p className="mt-3 text-sm leading-6 text-slate-700">Bara ett märkt testbolag utan kunder eller affärer kan tas bort som en felregistrering. Det kontrolleras på nytt när du sparar.</p>
             ) : (
               <ul className="mt-3 space-y-2 text-sm leading-6 text-slate-700">
                 {company.deleteBlockers.map((blocker) => (
