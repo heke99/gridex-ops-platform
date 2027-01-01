@@ -1,4 +1,5 @@
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
+import { websiteCheckDigitError } from "./meteringPointCheckDigit";
 import { confirmWebsiteOrder, websiteOrderAnswer, websiteOrderTerms } from "@/lib/customer-contracts/productionReceiptTerms";
 import { DYNAMIC_PRICE_RISK_VERSION, websiteDynamicPriceConsent } from "@/lib/customer-legal/dynamicPriceConsent";
 import { dynamicPriceContractType, isDynamicPriceContract } from "@/lib/customer-legal/obligations";
@@ -126,6 +127,8 @@ export async function processWebsiteCustomerApplication(input: {
   }
 
   let body = parsed.data;
+  const checkDigitError = websiteCheckDigitError(body);
+  if (checkDigitError) return failureResponse(checkDigitError);
   if (body.consents?.order_confirmation !== undefined && !websiteOrderAnswer.safeParse(body.consents.order_confirmation).success) {
     return failureResponse(new WebsiteApplicationError({ status: 422, stage: "validation", code: "order_confirmation_invalid",
       field: "consents.order_confirmation", message: "Kontrollera beställningens bekräftelse och prisvillkor." }));

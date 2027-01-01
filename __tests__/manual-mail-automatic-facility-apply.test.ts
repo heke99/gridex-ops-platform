@@ -45,7 +45,7 @@ function input(): Input {
   return {
     companyId: 'tenant-a',
     request: structuredClone(io.rows.grid_owner_information_requests[0]),
-    extracted: { facility_id: '735999100000000001', metering_point_id: '735999100000000002', grid_area_code: 'LKR', price_area_code: 'SE4', annual_consumption: '12 500 kWh' },
+    extracted: { facility_id: '735999100000000003', metering_point_id: '735999100000000010', grid_area_code: 'LKR', price_area_code: 'SE4', annual_consumption: '12 500 kWh' },
     rawPayload: { provider_message_id: 'provider-a', source: 'authenticated-email' },
     senderCredible: true,
     automaticInbound: { inboundId: 'mail-a', sourceHash: 'a'.repeat(64), facts: { annualConsumptionKwh: 12500, meteringMethod: 'hourly' } },
@@ -70,9 +70,9 @@ describe('automatic facility reply adapter', () => {
 
     expect(result).toMatchObject({ outcome: 'applied', reasons: [], nextStepDecision: 'prepare_supplier_switch' })
     expect(io.complete).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      companyId: 'tenant-a', requestId: 'request-a', facilityId: '735999100000000001', meteringPointId: '735999100000000002', gridAreaCode: 'LKR', priceAreaCode: 'SE4',
+      companyId: 'tenant-a', requestId: 'request-a', facilityId: '735999100000000003', meteringPointId: '735999100000000010', gridAreaCode: 'LKR', priceAreaCode: 'SE4',
       automaticInbound: { inboundId: 'mail-a', sourceHash: 'a'.repeat(64), facts: { annualConsumptionKwh: 12500, meteringMethod: 'hourly' } },
-      rawPayload: { provider_message_id: 'provider-a', source: 'authenticated-email', extracted: { facility_id: '735999100000000001', metering_point_id: '735999100000000002', grid_area_code: 'LKR', price_area_code: 'SE4', annual_consumption: '12 500 kWh' } },
+      rawPayload: { provider_message_id: 'provider-a', source: 'authenticated-email', extracted: { facility_id: '735999100000000003', metering_point_id: '735999100000000010', grid_area_code: 'LKR', price_area_code: 'SE4', annual_consumption: '12 500 kWh' } },
     }))
     expect(io.writes).toEqual([])
     expect(io.emit).not.toHaveBeenCalled()
@@ -97,7 +97,7 @@ describe('automatic facility reply adapter', () => {
   it.each([
     ['protected identity', 'protected_identity', { protected_identity: true }],
     ['different customer', 'request_site_customer_mismatch', { customer_id: 'customer-b' }],
-    ['conflicting facility', 'facility_id_conflict', { facility_id: '735999100000000009' }],
+    ['conflicting facility', 'facility_id_conflict', { facility_id: '735999100000000027' }],
   ])('returns review without request writes or completion for %s', async (_name, reason, sitePatch) => {
     Object.assign(io.rows.customer_sites[0], sitePatch)
     const before = structuredClone(io.rows.grid_owner_information_requests[0])
@@ -124,7 +124,7 @@ describe('automatic facility reply adapter', () => {
 
   it('propagates a committed completion continuation failure without erasing committed proof or turning it into terminal review', async () => {
     const failure = new FacilityLookupPostCommitError('tenant-a', 'request-a', {
-      ok: true, requestId: 'request-a', status: 'completed', facilityId: '735999100000000001', meteringPointId: null,
+      ok: true, requestId: 'request-a', status: 'completed', facilityId: '735999100000000003', meteringPointId: null,
       meteringPointRecordId: 'meter-a', customerId: 'customer-a', customerSiteId: 'site-a', operationId: 'operation-a', nextStep: null,
     }, new Error('temporary continuation failure'))
     io.complete.mockRejectedValue(failure)

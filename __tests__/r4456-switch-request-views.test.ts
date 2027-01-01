@@ -44,7 +44,7 @@ const selected = '2027-02-25'
 const identity = { company_id: 'company', customer_id: 'customer' }
 const site = { ...identity, id: 'site', move_in_date: null, current_supplier_unknown: true } as CustomerSiteRow
 const point = {
-  ...identity, id: 'point', site_id: site.id, meter_point_id: '735999000000000001', status: 'active',
+  ...identity, id: 'point', site_id: site.id, meter_point_id: '735999000000000006', status: 'active',
   grid_owner_id: 'grid', grid_area_code: 'AAA', price_area_code: 'SE3',
 } as MeteringPointRow
 const otherPoint = { ...point, id: 'other-point' }

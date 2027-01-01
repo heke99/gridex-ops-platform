@@ -9,6 +9,7 @@ import { assertCustomerSiteTenant, assertPowerOfAttorneyTenant } from "@/lib/ten
 import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
 import { getCustomerSiteById, getMeteringPointById, saveCustomerSite, saveMeteringPoint } from "@/lib/masterdata/db"
 import { customerSiteInputSchema, meteringPointInputSchema, parseCheckbox } from "@/lib/masterdata/validators"
+import { assertChangedIdCheckDigit } from "@/lib/metering/edielMeteringPointId"
 import { supabaseService } from "@/lib/supabase/service"
 
 import { getPowerOfAttorneyById, savePowerOfAttorney, syncCustomerOperationsForCustomer, syncCustomerOperationsForSite } from "@/lib/operations/db"
@@ -650,6 +651,7 @@ export async function saveCustomerSiteAction(
   if (siteId && (!before || before.customer_id !== customerId)) {
     throw new Error("Anläggningen tillhör inte kunden eller bolaget.");
   }
+  assertChangedIdCheckDigit(formValue(formData, "facility_id"), before?.facility_id);
 
   const moveInDate = normalizeDateOrNull(formValue(formData, "move_in_date"));
   const street = formValue(formData, "street") || undefined;

@@ -60,7 +60,8 @@ afterAll(async () => { await db.close() })
 let sequence = 0
 async function fixture(status = 'needs_review', source = channel) {
   const requestId = randomUUID(), customerId = randomUUID(), siteId = randomUUID()
-  const id = '7359990000' + String(++sequence).padStart(8, '0')
+  const base = '7359990000' + String(++sequence).padStart(7, '0')
+  const id = base + String((10 - [...base].reduce((sum, digit, index) => sum + Number(digit) * (index % 2 ? 1 : 3), 0) % 10) % 10)
   const type = source === 'ediel' ? 'facility_lookup' : 'facility_identifier_lookup'
   await db.exec(`
     set session_replication_role=replica;
@@ -113,7 +114,7 @@ it.each(['mark', 'complete'] as const)('rejects a stale manual form (%s) and kee
   const f = await fixture('waiting_manual_response')
   await f.move()
   await db.query(`insert into metering_points(company_id,customer_id,site_id,customer_site_id,grid_owner_id,grid_area_code,price_area_code,
-    metering_point_id,measurement_type,site_facility_id,status) values($1,$2,$3,$3,$4,'ABC','SE3',$5,'consumption','735999000030000001','pending_validation')`,
+    metering_point_id,measurement_type,site_facility_id,status) values($1,$2,$3,$3,$4,'ABC','SE3',$5,'consumption','735999000030000007','pending_validation')`,
   [companyId, f.customerId, f.siteId, owner, f.id])
   const before = await f.snapshot()
   expect(before).toMatchObject({ status: 'needs_review', last_error_code: 'site_address_changed', metadata: { stale: true } })

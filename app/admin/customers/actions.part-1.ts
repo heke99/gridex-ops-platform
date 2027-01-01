@@ -30,6 +30,7 @@ import {
 import { INVOICE_FEE_REFUSED_MESSAGE, invoiceFeeRefused } from "@/lib/customer-contracts/invoiceFeeRule"
 
 import type { SupplierSwitchRequestType } from "@/lib/operations/types"
+import { hasWrongCheckDigit, METERING_POINT_CHECK_DIGIT_MESSAGE } from "@/lib/metering/edielMeteringPointId"
 import { isValidEmailAddress, isValidFacilityId, isValidMeterPointId, isValidSwedishOrganizationNumber, isValidSwedishPersonalNumber, isValidSwedishPhoneNumber, isValidSwedishPostalCode } from "@/lib/validation/customerFields"
 
 
@@ -800,6 +801,10 @@ export function validateCreateCustomerParams(
   ) {
     errors.meterPointId =
       "Mätpunkts-id får bara innehålla bokstäver, siffror och bindestreck.";
+  }
+
+  for (const field of ["facilityId", "meterPointId"] as const) {
+    if (hasWrongCheckDigit(params[field])) errors[field] = METERING_POINT_CHECK_DIGIT_MESSAGE;
   }
 
   if (!isEmail(params.email)) {

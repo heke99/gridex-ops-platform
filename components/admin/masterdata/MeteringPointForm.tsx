@@ -1,5 +1,6 @@
 "use client";
 
+import { MeteringPointIdInput } from '@/components/metering/MeteringPointIdInput'
 import Link from "next/link";
 import { useFormStatus } from "react-dom";
 import type {
@@ -119,12 +120,16 @@ export default function MeteringPointForm({
           </select>
         </label>
 
-        <Input
-          name="meter_point_id"
-          label="Mätpunkts-ID"
-          defaultValue={meteringPoint?.meter_point_id}
-          required
-        />
+        <label className="grid gap-2">
+          <span className="text-sm font-medium text-slate-700 ">Mätpunkts-ID</span>
+          <MeteringPointIdInput
+            name="meter_point_id"
+            defaultValue={meteringPoint?.meter_point_id ?? ""}
+            savedValue={meteringPoint?.meter_point_id}
+            required
+            className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 "
+          />
+        </label>
 
         <Input
           name="site_facility_id"

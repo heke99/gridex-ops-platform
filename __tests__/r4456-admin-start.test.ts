@@ -49,9 +49,10 @@ it.each(['principal-a', 'principal-b', 'gridex'])('stores the operator’s choic
     [chosen, 'specific_date', '2027-05-07', null],
   ] as const) {
     await expect(createCustomerGraph(input)).rejects.toThrow('command captured')
+    // Priskvittot skapas vid underskriften och gäller från avtalets startdag (manual-price-signing.test.ts).
     expect(io.graph.mock.lastCall?.[0]).toMatchObject({ company_id: company, actor_user_id: 'operator',
       contract: { requested_start_mode: mode, requested_start_date: day, starts_at: day, expected_start_at: day,
-        calculated_earliest_start_date: calculated }, price_snapshot: { valid_from: day } })
+        calculated_earliest_start_date: calculated }, price_snapshot: null })
   }
   expect(io.earliest).toHaveBeenCalledTimes(1)
   expect(buildAdminIntakeIdempotencyKey(earliest)).not.toBe(buildAdminIntakeIdempotencyKey(chosen))

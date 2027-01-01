@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
-const io = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, sent: [] as Row[], mail: [] as Row[], commands: [] as Row[], markedSent: [] as Row[], failTable: '', providerError: false, tenantAllowed: true, resendTransport: 'current', resendChecks: [] as Row[], completeBeforeProviderError: false, commandCommitted: false, loseCommandReply: false }))
+const io = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, sent: [] as Row[], mail: [] as Row[], commands: [] as Row[], markedSent: [] as Row[], failTable: '', providerError: false, tenantAllowed: true, resendTransport: 'current', resendChecks: [] as Row[], completeBeforeProviderError: false, commandCommitted: false, loseCommandReply: false, refusal: null as Row | null }))
 
 function query(table: string) {
   const filters: Array<(row: Row) => boolean> = []
@@ -40,6 +40,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
   if (name !== 'gridex_queue_customer_contract_signature_command_v1') throw new Error('unexpected RPC')
   io.commands.push(args)
   const mail = args.p_mail as Row | null
+  if (io.refusal) return { data: null, error: io.refusal }
   if (!mail && !io.commandCommitted) return { data: null, error: null }
   if (mail) {
     io.mail.push(mail)
@@ -94,7 +95,7 @@ beforeEach(() => {
   vi.stubEnv('PUBLIC_SIGNING_BASE_URL','https://fixture.example.invalid')
   io.commands = []; io.sent = []; io.mail = []; io.markedSent = []; io.failTable = ''; io.providerError = false;io.tenantAllowed=true
   io.resendTransport = 'current'; io.resendChecks = []; io.completeBeforeProviderError = false
-  io.commandCommitted = false; io.loseCommandReply = false
+  io.commandCommitted = false; io.loseCommandReply = false; io.refusal = null
   vi.stubGlobal('fetch', () => { throw Error('network_forbidden_signature_dispatch_fixture') })
   io.tables = {
     customer_contracts: [{ id: 'contract-a', company_id: 'company-a', customer_id: 'customer-a', contract_name: 'Agreement', contract_number: 'C1', status: 'pending_signature', signed_at: null }],
@@ -140,6 +141,15 @@ describe('current signature-link delivery through the real durable outbox', () =
     expect(io.sent).toHaveLength(0)
     await processTenantEmailOutbox({ companyId: 'company-a' })
     expect(io.sent).toHaveLength(1)
+  })
+
+  it('visar databasens skäl på svenska när avtalet inte går att skicka, och inget går ut', async () => {
+    io.refusal = { message: 'one_off_publication_refused', details: 'contract_version_not_publishable', hint: JSON.stringify([{ code: 'fixed_price_area_missing' }]) }
+    const input = { companyId: 'company-a', customerId: 'customer-a', contractId: 'contract-a', recipientEmail: 'signer@example.invalid', actorUserId: 'staff-a' }
+    await expect(sendOnlineContractSignatureRequest(input)).rejects.toThrow('Det fasta priset saknas för kundens elområde.')
+    Object.assign(io.tables.customer_contracts[0], { optional_fee_lines: [{ label: 'Extra' }], contract_offer_id: null })
+    await expect(sendOnlineContractSignatureRequest(input)).rejects.toThrow('har egna tillägg')
+    expect(io.sent).toHaveLength(0); expect(io.mail).toHaveLength(0)
   })
 
   it('returns the original committed request and skips rendering and dispatch on an exact replay', async () => {

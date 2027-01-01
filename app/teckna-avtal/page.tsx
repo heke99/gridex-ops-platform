@@ -1,3 +1,4 @@
+import { MeteringPointIdInput } from '@/components/metering/MeteringPointIdInput'
 import { sanitizeExternalContractFlash } from '@/lib/external-contracts/publicIntakeFlash'
 import { submitExternalContractAction } from './actions'
 
@@ -66,10 +67,10 @@ export default async function PublicContractIntakePage({ searchParams }: { searc
               <input name="phone" className="mt-2 h-11 w-full rounded-2xl border border-slate-300 px-4 text-sm" />
             </label>
             <label className="text-sm font-medium text-slate-700">Anläggnings-ID
-              <input name="facility_id" className="mt-2 h-11 w-full rounded-2xl border border-slate-300 px-4 text-sm" />
+              <MeteringPointIdInput name="facility_id" className="mt-2 h-11 w-full rounded-2xl border border-slate-300 px-4 text-sm" />
             </label>
             <label className="text-sm font-medium text-slate-700">Mätpunkts-ID
-              <input name="meter_point_id" className="mt-2 h-11 w-full rounded-2xl border border-slate-300 px-4 text-sm" />
+              <MeteringPointIdInput name="meter_point_id" className="mt-2 h-11 w-full rounded-2xl border border-slate-300 px-4 text-sm" />
             </label>
             <label className="text-sm font-medium text-slate-700">Prisområde
               <select name="price_area_code" className="mt-2 h-11 w-full rounded-2xl border border-slate-300 bg-white px-4 text-sm">

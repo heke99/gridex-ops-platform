@@ -83,7 +83,7 @@ beforeEach(() => {
   io.authorize.mockResolvedValue({ actorUserId, companyId })
   const scope = { company_id: companyId, customer_id: customerId }
   const owner = { grid_owner_id: id(12), grid_area_code: 'STH', price_area_code: 'SE3' }
-  const facility = '735999000000000001'
+  const facility = '735999000000000006'
   io.db = createFakeDb({
     companies: [{ id: companyId, operating_environment: 'test' }],
     customers: [{ id: customerId, company_id: companyId, customer_type: 'private', status: 'active' }],

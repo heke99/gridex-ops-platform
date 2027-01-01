@@ -1,5 +1,6 @@
 // Extracted from automation.ts; keep public imports on the facade module.
 
+import { gridOwnerSwitchBlockerLabel } from '@/lib/grid-owners/switchBlockerLabel'
 import { siteStartKind, START_KIND_CONFLICT } from './siteStartKind'
 import { resolveSwitchRuntimeEnvironment } from '@/lib/ediel/flows/switchEnvironment'
 import { isQueuedNormalSwitch, prepareQueuedSwitch } from '@/lib/operations/prepareQueuedSwitch'
@@ -200,7 +201,9 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     const labels = [
       !site.facility_id ? 'anläggnings-ID' : null,
       !meteringIdentity ? 'mätpunkt' : null,
-      !isGridOwnerReady ? 'verifierad nätägare' : null,
+      !isGridOwnerReady
+        ? await gridOwnerSwitchBlockerLabel(verification, job.company_id, gridOwnerId)
+        : null,
       ...readiness.issues.map(issue => issue.code === 'switch_start_date_invalid' ? issue.description : issue.title),
     ].filter((value, index, values): value is string => Boolean(value) && values.indexOf(value) === index)
     const message = `Saknas eller behöver kompletteras: ${labels.join(', ') || 'uppgifter för leverantörsbyte'}`

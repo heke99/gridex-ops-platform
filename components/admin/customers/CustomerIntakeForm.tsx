@@ -1,5 +1,6 @@
 "use client";
 
+import { MeteringPointIdInput } from '@/components/metering/MeteringPointIdInput'
 import { noticePeriodText } from "@/lib/customer-contracts/noticePeriod";
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import { InvoiceFeeNotice } from "@/components/admin/contracts/InvoiceFeeNotice";
@@ -975,7 +976,7 @@ export default function CustomerIntakeForm({
 
           <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
             <span className="text-slate-700">Anläggnings-ID</span>
-            <input
+            <MeteringPointIdInput
               name="facilityId"
               defaultValue={state.values.facilityId ?? ""}
               placeholder="735999..."
@@ -986,7 +987,7 @@ export default function CustomerIntakeForm({
 
           <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
             <span className="text-slate-700">Mätpunkts-ID</span>
-            <input
+            <MeteringPointIdInput
               name="meterPointId"
               defaultValue={state.values.meterPointId ?? ""}
               placeholder="Mätpunkts-ID"

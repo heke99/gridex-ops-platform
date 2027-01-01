@@ -3,6 +3,8 @@ import { canMarkFacilityLookupSentManually } from '@/lib/facility/facilityLookup
 import { facilityReplyIssue, SITE_ADDRESS_REVIEW } from '@/lib/customer-operations/manualFacilityAddress'
 import { supabaseService } from '@/lib/supabase/service'
 import { emitCustomerProcessEvent, emitFacilityLookupCompletedEvent } from '@/lib/customer-operations/customerProcessEvents'
+import { assertChangedIdCheckDigit } from '@/lib/metering/edielMeteringPointId'
+import { fillEdielMeteringPointId } from '@/lib/metering/fillEdielMeteringPointId'
 import { evaluateAndRunNextCustomerStep } from '@/lib/customer-operations/customerProcessNextStepEngine'
 
 type JsonRecord = Record<string, unknown>
@@ -274,6 +276,11 @@ export async function completeFacilityLookup(input: CompleteFacilityLookupInput)
   if (!facilityId && !meteringPointId) {
     throw new Error('Anläggnings-ID eller mätpunkt måste anges innan begäran kan slutföras.')
   }
+  // Ett automatiskt svar har redan prövats och går annars till granskning.
+  if (!input.automaticInbound) {
+    assertChangedIdCheckDigit(facilityId)
+    assertChangedIdCheckDigit(meteringPointId)
+  }
 
   // The RPC owns the complete transactional write: it validates the canonical
   // geographical owner, creates a facility_verified customer_site_resolution,
@@ -365,6 +372,14 @@ export async function completeFacilityLookup(input: CompleteFacilityLookupInput)
   }
 
   try {
+    // Funktionen i databasen sätter inte fältet som nätägarens svar söker på.
+    await fillEdielMeteringPointId({
+      companyId: input.companyId,
+      meteringPointId: completion.meteringPointRecordId,
+      meterPointId: completion.meteringPointExternalId ?? meteringPointId,
+      facilityId: completion.facilityId ?? facilityId,
+    })
+
     // Only the website application is an ancillary projection now. The canonical
     // facility resolution is already committed atomically by the RPC.
     await updateWebsiteApplication({ companyId: input.companyId, request })

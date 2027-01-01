@@ -1,3 +1,4 @@
+import { gridOwnerSwitchBlockerLabel, UNVERIFIED_GRID_OWNER } from '@/lib/grid-owners/switchBlockerLabel'
 import { readEarlyStartContracts } from '@/lib/customer-legal/earlyStartRequest'
 import { supabaseService } from '@/lib/supabase/service'
 import {
@@ -490,9 +491,10 @@ export async function checkSupplierSwitchReadiness(
           verification.canStartSupplierSwitch ||
           (verification.verifiedForCustomerFlow && verification.verificationStatus === 'verified')
         if (!allowed) {
+          const missing = await gridOwnerSwitchBlockerLabel(verification, input.companyId, gridOwnerId)
           blockers.push({
             code: 'grid_owner_not_verified',
-            message: `Nätägaren är inte verifierad för leverantörsbyte (${verification.verificationStatus}). ${verification.nextAction ?? ''}`.trim(),
+            message: missing !== UNVERIFIED_GRID_OWNER ? `Saknas: ${missing}.` : `Nätägaren är inte verifierad för leverantörsbyte (${verification.verificationStatus}). ${verification.nextAction ?? ''}`.trim(),
             source: 'grid_owner_verification',
           })
         }

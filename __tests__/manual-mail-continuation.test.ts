@@ -26,8 +26,8 @@ import { FacilityLookupPostCommitError } from '@/lib/facility/facilityLookupWork
 const row = (value: unknown): Row => value as Row
 function canonicalResult(): Row {
   return { ok: true, requestId: 'request-a', customerId: 'customer-a', customerSiteId: 'site-a',
-    meteringPointRecordId: io.pointId, operationId: 'operation-a', facilityId: '735999100000000001',
-    meteringPointExternalId: io.pointId ? '735999100000000002' : null, gridAreaCode: 'LKR', priceAreaCode: 'SE4' }
+    meteringPointRecordId: io.pointId, operationId: 'operation-a', facilityId: '735999100000000003',
+    meteringPointExternalId: io.pointId ? '735999100000000010' : null, gridAreaCode: 'LKR', priceAreaCode: 'SE4' }
 }
 function application(kind: 'commercial' | 'facility'): Row {
   return { version: 1, ...input, inbound_id: input.inboundId, sourceHash, receivedAt, applied: true,
@@ -41,7 +41,7 @@ function seed(kind: 'commercial' | 'facility' = 'commercial', applied = true): v
     grid_owner_information_requests: [{ id: 'request-a', company_id: 'tenant-a', customer_id: 'customer-a', customer_site_id: 'site-a',
       created_by: 'request-author', request_type: kind === 'commercial' ? 'current_supplier_contract_information_request' : 'facility_identifier_lookup',
       status: applied ? 'completed' : 'waiting_manual_response', metadata: {}, parsed_payload: applied ? committed : {}, grid_owner_id: 'owner-a',
-      facility_id: '735999100000000001', metering_point_id: io.pointId ? '735999100000000002' : null, grid_area_code: 'LKR', price_area: 'SE4',
+      facility_id: '735999100000000003', metering_point_id: io.pointId ? '735999100000000010' : null, grid_area_code: 'LKR', price_area: 'SE4',
       operation_id: 'operation-a', sent_at: '2026-09-01T10:00:00Z' }],
     manual_inbound_messages: [{ id: 'mail-a', company_id: 'tenant-a', customer_id: 'customer-a', customer_site_id: 'site-a', request_id: 'request-a',
       processing_state: applied ? 'applied' : 'matched', resolution_status: 'matched', received_at: receivedAt,
@@ -54,7 +54,7 @@ function continuation(): Row { return row(row(sourcePayload().manual_automation)
 function request(): Row { return io.db.tables.grid_owner_information_requests[0] }
 function facilityInput() {
   return { companyId: 'tenant-a', requestId: 'request-a', actorUserId: null, source: 'system' as const,
-    facilityId: '735999100000000001', meteringPointId: io.pointId ? '735999100000000002' : null, gridAreaCode: 'LKR', priceAreaCode: 'SE4',
+    facilityId: '735999100000000003', meteringPointId: io.pointId ? '735999100000000010' : null, gridAreaCode: 'LKR', priceAreaCode: 'SE4',
     automaticInbound: { inboundId: 'mail-a', sourceHash, facts: {} } }
 }
 

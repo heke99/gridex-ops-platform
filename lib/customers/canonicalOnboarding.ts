@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { assertTenantContextCompany, type TenantContext } from '@/lib/tenant/context'
+import { fillEdielMeteringPointId } from '@/lib/metering/fillEdielMeteringPointId'
+import { edielMeteringPointId, hasWrongCheckDigit, METERING_POINT_CHECK_DIGIT_MESSAGE } from '@/lib/metering/edielMeteringPointId'
 
 export type CanonicalOnboardingChannel =
   | 'admin'
@@ -168,6 +170,27 @@ function validateCommand(command: CanonicalOnboardingCommand) {
   if (!command.customer || typeof command.customer !== 'object') throw new Error('customer_payload_required')
 }
 
+/**
+ * Kundintag, import, hemsida och extern ansökan skapar mätpunkten här. Ett
+ * meddelande från marknaden behåller sin egen kontroll och ändras inte.
+ */
+function withEdielMeteringPointId(command: CanonicalOnboardingCommand): CanonicalOnboardingCommand {
+  const point = command.metering_point
+  if (command.channel === 'ediel_inbound') return command
+  const meterPointId = clean(point?.meter_point_id) ?? clean(point?.metering_point_id)
+  if ([command.site?.facility_id, meterPointId].some(hasWrongCheckDigit)) {
+    throw new CanonicalOnboardingError({
+      code: 'metering_point_check_digit_invalid',
+      message: METERING_POINT_CHECK_DIGIT_MESSAGE,
+      correlationId: command.correlation_id ?? '',
+    })
+  }
+  // En vald befintlig mätpunkt kan redan ha ett värde. Det skrivs inte över här.
+  if (!point || clean(point.ediel_metering_point_id) || command.update_existing || command.existing_metering_point_id) return command
+  const value = edielMeteringPointId(meterPointId, clean(command.site?.facility_id) ?? clean(point.site_facility_id))
+  return value ? { ...command, metering_point: { ...point, ediel_metering_point_id: value } } : command
+}
+
 export async function onboardCustomerGraph(
   input: CanonicalOnboardingCommand,
   tenantContext: TenantContext,
@@ -209,7 +232,7 @@ export async function onboardCustomerGraph(
   // later caller mutation or stateful toJSON cannot change receipt requirements.
   const rpcCommand: CanonicalOnboardingCommand = requireEdielReceipt
     ? JSON.parse(JSON.stringify(command)) as CanonicalOnboardingCommand
-    : command
+    : withEdielMeteringPointId(command)
   const requireSiteId = requireEdielReceipt && hasJsonObjectMembers(rpcCommand.site)
   const requireMeteringPointId = requireEdielReceipt && hasJsonObjectMembers(rpcCommand.metering_point)
 
@@ -262,6 +285,15 @@ export async function onboardCustomerGraph(
     }
   }
 
+  // En befintlig mätpunkt som kopplades ovan får fältet om det är tomt. Kunden
+  // är redan sparad, så ett fel här får inte se ut som att inget sparades.
+  if (result.ok && !requireEdielReceipt && result.created_new_customer === false && result.metering_point_id) {
+    await fillEdielMeteringPointId({
+      companyId, meteringPointId: result.metering_point_id,
+      meterPointId: clean(rpcCommand.metering_point?.meter_point_id) ?? clean(rpcCommand.metering_point?.metering_point_id),
+      facilityId: clean(rpcCommand.site?.facility_id) ?? clean(rpcCommand.metering_point?.site_facility_id),
+    }).catch((fillError: unknown) => console.error('ediel_metering_point_id_fill_failed', { companyId, correlationId, fillError }))
+  }
   return result
 }
 

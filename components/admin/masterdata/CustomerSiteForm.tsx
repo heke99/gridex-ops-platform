@@ -1,5 +1,6 @@
 'use client'
 
+import { MeteringPointIdInput } from '@/components/metering/MeteringPointIdInput'
 import Link from 'next/link'
 import { useMemo, useState } from 'react'
 import { useFormStatus } from 'react-dom'
@@ -215,11 +216,15 @@ export default function CustomerSiteForm({
  required
  />
 
- <Input
+ <label className="grid gap-2">
+ <span className="text-sm font-medium text-slate-700 ">Anläggnings-ID</span>
+ <MeteringPointIdInput
  name="facility_id"
- label="Anläggnings-ID"
- defaultValue={site?.facility_id}
+ defaultValue={site?.facility_id ?? ''}
+ savedValue={site?.facility_id}
+ className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 "
  />
+ </label>
 
  <label className="grid gap-2">
  <span className="text-sm font-medium text-slate-700 ">

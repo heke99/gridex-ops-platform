@@ -1,3 +1,4 @@
+import { MeteringPointIdInput } from '@/components/metering/MeteringPointIdInput'
 import { randomUUID } from "node:crypto";
 import { displayNameFromCustomer } from "@/lib/customer-portal/status";
 import { isUuid } from "@/lib/validation/uuid";
@@ -159,14 +160,14 @@ export default async function PortalCompletionPage({
                 </label>
                 <label className="grid gap-1 text-sm font-medium text-slate-700">
                   Anläggnings-ID
-                  <input
+                  <MeteringPointIdInput
                     name="facility_id"
                     className="h-11 rounded-2xl border border-slate-300 px-4 text-sm font-normal"
                   />
                 </label>
                 <label className="grid gap-1 text-sm font-medium text-slate-700">
                   Mätpunkts-ID
-                  <input
+                  <MeteringPointIdInput
                     name="meter_point_id"
                     className="h-11 rounded-2xl border border-slate-300 px-4 text-sm font-normal"
                   />

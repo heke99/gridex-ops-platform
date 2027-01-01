@@ -92,6 +92,10 @@ async function intake() {
   expect(res.status, res.message || res.status).toBe('success')
   const customer = await checkIntake(res, point, price)
   // Signing and the accepted Z03 transport are external receipts in this fixture.
+  // Priskvittot skapas först när avtalet görs klart för underskrift. Det steget ligger utanför provet, så kvittot läggs in här med avtalets egna priser.
+  const [receipt] = await rows<{ id: string }>(`insert into contract_price_snapshots(company_id,customer_id,contract_id,valid_from,source,pricing_model,snapshot_json)
+    select company_id,customer_id,id,'2026-11-30','pricing_engine',contract_type,price_snapshot from customer_contracts where company_id=$1 and id=$2 and contract_price_snapshot_id is null returning id`, [company.id, customer.contract])
+  await rows('update customer_contracts set contract_price_snapshot_id=$3 where company_id=$1 and id=$2', [company.id, customer.contract, receipt.id])
   vi.setSystemTime(new Date(sentAt))
   const account = await chain.switchIn(company, 'regular', customer)
   await rows(`update outbound_requests set message_code='Z03', message_family='PRODAT', sent_at=$3

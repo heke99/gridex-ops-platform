@@ -96,6 +96,7 @@ function load(file: string) {
     if (name === '@/components/admin/customers/RestrictedCustomerNotice') return { default: () => null }
     if (['@/lib/customer-contracts/noticePeriod', '@/lib/db/completeRead', '@/lib/time/swedishTime', '@/lib/platform/companyCounts'].includes(name)) return load(`${name.slice(2)}.ts`)
     if (name === '@/lib/ediel/production/firstZ03Consent') return { readFirstZ03Status: async () => ({ allowed: false }) }
+    if (name === '@/components/metering/MeteringPointIdInput') return { MeteringPointIdInput: 'input' }
     throw new Error(`Unexpected test dependency ${name}`)
   }
   vm.runInNewContext(code, { module: loadedModule, exports: loadedModule.exports, require: requireModule, React, Error, Date, Intl, console, URLSearchParams }, { filename: file })
