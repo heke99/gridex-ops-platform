@@ -1,3 +1,4 @@
+import { signingRefusalMessage } from '@/lib/customer-contracts/signingRefusal'
 import { expect, it } from 'vitest'
 import {
   documentAdvice, earlyStartError, endedMandateAdvice, meteringPointAdvice, periodAdvice,
@@ -81,4 +82,30 @@ it.each([
 it('hjälper kunden till rätt anläggning när dokumentets mätpunkt är oklar', () => {
   expect(documentAdvice(Error('Avtalets mätpunkt kunde inte bekräftas för anläggningen.')))
     .toContain('Kontrollera anläggningen och mätpunkten')
+})
+
+it.each([
+  'Elområde saknas. Välj en anläggning eller mätpunkt som har elområde SE1–SE4. Ett fast pris gäller i kundens elområde.',
+  'Ett avtal med handskrivet pris kan inte skickas för underskrift med egna tillägg. Ta bort tilläggen eller välj ett avtal från prislistan där de ingår.',
+  signingRefusalMessage({ message: 'one_off_publication_refused', details: 'price_areas_missing' })!,
+  signingRefusalMessage({ message: 'one_off_publication_refused', hint: JSON.stringify([
+    { code: 'discount_months_missing' }, { code: 'price_areas_missing' }, { code: 'vat_rate_invalid' }, { code: privateDetail },
+  ]) })!,
+  signingRefusalMessage({ message: 'contract_price_area_source_conflict' })!,
+  signingRefusalMessage({ message: 'legal_requirement_rule_missing:example' })!,
+])('bevarar ett fullständigt prisbesked men blockerar fri text', message => {
+  expect(message).not.toContain(privateDetail)
+  expect(signatureAdvice(Error(message))).toBe(message)
+  expect(signaturePageAdvice(message)).toBe(message)
+  for (const extra of [' ' + privateDetail, ' ', '\n', ' ' + message]) {
+    expect(signaturePageAdvice(message + extra)).toContain('Kontrollera befintliga länkar')
+  }
+})
+
+it('visar bara det kända området och rabattens orsak vid flera hinder', () => {
+  const hint = JSON.stringify([{ code: 'price_areas_missing' }, { code: 'discount_months_missing' }])
+  const text = signatureAdvice(signingRefusalMessage({ message: 'one_off_publication_refused', hint }))
+  expect(text).toContain('Elområde saknas.')
+  expect(text).toContain('Rabatten saknar')
+  expect(signatureAdvice(text + ' ' + text.slice(text.indexOf('Elområde')))).toContain('Kontrollera befintliga länkar')
 })

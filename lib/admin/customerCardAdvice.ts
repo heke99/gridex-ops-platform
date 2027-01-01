@@ -1,3 +1,4 @@
+import { isSigningRefusalMessage } from '@/lib/customer-contracts/signingRefusal'
 import { INCOMPLETE_DRAFT_SIGNING_MESSAGE } from '@/lib/customer-contracts/organizationSigning'
 import { INVOICE_FEE_REFUSED_MESSAGE } from '@/lib/customer-contracts/invoiceFeeRule'
 
@@ -22,6 +23,11 @@ export const earlyStartError = 'Begäran kunde inte registreras. Kontrollera dat
 export const signatureEvidenceAdvice = 'Signeringen behöver registreras via kundens signeringslänk eller import av ett redan signerat PDF-avtal. Behåll Väntar signering när anläggningskopplingen sparas.'
 const unconfirmed = 'Signeringslänkens läge kunde inte bekräftas. Kontrollera befintliga länkar och utskick innan du skapar en ny länk.'
 const signatureMessages = new Set([
+  'Välj elområde (SE1–SE4). Ett fast pris gäller i kundens elområde.',
+  'Elområde saknas. Välj en anläggning eller mätpunkt som har elområde SE1–SE4. Ett fast pris gäller i kundens elområde.',
+  'Det fasta priset måste vara större än 0 öre/kWh.',
+  'Ett eget portfölj- eller mixavtal kan inte skickas för underskrift, eftersom portföljens andelar saknas. Välj ett avtal från prislistan eller en annan avtalstyp.',
+  'Ett avtal med handskrivet pris kan inte skickas för underskrift med egna tillägg. Ta bort tilläggen eller välj ett avtal från prislistan där de ingår.',
   unconfirmed, earlyStartError, signatureEvidenceAdvice, INCOMPLETE_DRAFT_SIGNING_MESSAGE, INVOICE_FEE_REFUSED_MESSAGE,
   'Ditt medlemskap i bolaget behöver vara aktivt för att begära underskrift.',
   'Formuläret har ändrats. Ladda om sidan innan du skickar en signeringslänk.',
@@ -46,7 +52,7 @@ const signatureMessages = new Set([
 export function signatureAdvice(value: unknown): string {
   const message = value instanceof Error ? value.message : value
   if (typeof message !== 'string') return unconfirmed
-  if (signatureMessages.has(message)) return message
+  if (signatureMessages.has(message) || isSigningRefusalMessage(message)) return message
   const prefix = 'Signeringslänken kan inte skickas. Bolagets e-postinställningar saknar '
   if (message.startsWith(prefix) && message.endsWith('.')) {
     const parts = message.slice(prefix.length, -1).split(', ')
