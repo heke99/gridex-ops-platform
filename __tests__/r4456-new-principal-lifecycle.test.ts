@@ -383,8 +383,23 @@ it('sparar och granskar bolagets egna avtals- och kontaktuppgifter', async () =>
   const saved = await submit(saveCompanyProfileAction, profile)
   expect(saved.success, saved.error).toContain('komplett')
   stack.signIn(APPROVER, company)
-  const seen_profile = (await stack.db().query<{ sha: string }>('select source_company_snapshot_sha256 as sha from public.tenant_legal_profiles where company_id=$1', [company])).rows[0].sha
-  expect(await submit(reviewShownLegalProfileAction, { company_id: company, seen_profile })).toMatchObject({ success: expect.stringContaining('granskad') })
+  if (useCompanyScreens) {
+    const details = (await import('@/app/admin/companies/[id]/page')).default
+    const html = await page(details({ params: Promise.resolve({ id: company }) }))
+    const control = html.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes('name="seen_profile"'))
+    expect(control).toBeTruthy()
+    const result = await (await import('./helpers/companyScreenFlow')).submitScreen(control!, '/admin/companies/' + company,
+      screen => screen.getByRole('button', { name: 'Markera juridikprofilen som granskad' }).click(),
+      values => {
+        expect(values.company_id).toBe(company)
+        expect(values.seen_profile).toMatch(/^[a-f0-9]{64}$/)
+        return submit(reviewShownLegalProfileAction, values)
+      })
+    expect(result).toMatchObject({ success: expect.stringContaining('granskad') })
+  } else {
+    const seen_profile = (await stack.db().query<{ sha: string }>('select source_company_snapshot_sha256 as sha from public.tenant_legal_profiles where company_id=$1', [company])).rows[0].sha
+    expect(await submit(reviewShownLegalProfileAction, { company_id: company, seen_profile })).toMatchObject({ success: expect.stringContaining('granskad') })
+  }
   expect((await guide('Bolagets inställningar')).includes('Betala inom 30 dagar.')).toBe(true)
 })
 
@@ -467,9 +482,16 @@ it.each(['PRODAT', 'UTILTS'])('registrerar och låter annan superadmin godkänna
   const html = await page(view({ searchParams: Promise.resolve({}) }))
   const approval = html.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes('Godkänn beviset') && r.includes(messageFamily) && r.includes(company))
   expect(approval).toBeTruthy()
-  expect(await submit(approvePortalStatusAction, {
-    companyId: company, actorRole: 'supplier', messageFamily, evidenceRegisteredAt: field(approval!, 'evidenceRegisteredAt'),
-  })).toMatchObject({ nyaAffarer: 'approved' })
+  const review = { companyId: company, actorRole: 'supplier', messageFamily, evidenceRegisteredAt: field(approval!, 'evidenceRegisteredAt') }
+  const decision = useCompanyScreens
+    ? await (await import('./helpers/companyScreenFlow')).submitScreen(approval!, '/admin/ediel/readiness',
+      screen => screen.getByRole('button', { name: 'Godkänn beviset' }).click(),
+      values => {
+        expect(values).toMatchObject(review)
+        return submit(approvePortalStatusAction, values)
+      })
+    : await submit(approvePortalStatusAction, review)
+  expect(decision).toMatchObject({ nyaAffarer: 'approved' })
 }, 120000)
 
 async function configureWebsite() {
