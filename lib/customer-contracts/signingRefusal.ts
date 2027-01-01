@@ -43,6 +43,38 @@ function blockerCodes(hint: unknown): string[] {
   } catch { return [] }
 }
 
+const prefix = 'Avtalet kunde inte skickas för underskrift. '
+const unknownReason = (additional: boolean) =>
+  `Avtalet har ${additional ? 'också ' : ''}ett hinder som inte kan visas här. ${COMPANY}`
+const withoutRepairAdvice = (text: string) => text.replaceAll(` ${REPAIR}`, '').replaceAll(` ${SAVE_AFTER_AREA}`, '')
+
+// Även meddelanden som läses tillbaka från en länk måste bestå av hela
+// kända skäl. Tillåt varken diagnoser, upprepade skäl eller fri eftertext.
+function consistsOfKnownReasons(message: string, form: (reason: string) => string): boolean {
+  if (message === LEGAL || Object.values(MESSAGES).map(form).includes(message)) return true
+  if (!message.startsWith(prefix)) return false
+  let rest = message.slice(prefix.length)
+  if (rest === unknownReason(false)) return true
+  const allowed = new Set([...Object.values(BLOCKERS), LEGAL].map(form))
+  while (allowed.size) {
+    const next = [...allowed].find(reason => rest === reason || rest.startsWith(reason + ' '))
+    if (!next) return false
+    if (rest === next) return true
+    allowed.delete(next)
+    rest = rest.slice(next.length + 1)
+    if (rest === unknownReason(true)) return true
+  }
+  return false
+}
+export function isSigningRefusalMessage(message: string): boolean {
+  if (consistsOfKnownReasons(message, reason => reason)) return true
+  // Ett avtal som inte går att rätta får samma skäl utan råd om att spara, och rådet att skapa ett nytt.
+  const ending = ` ${NEW_CONTRACT}`
+  if (!message.endsWith(ending)) return false
+  const reasons = message.slice(0, -ending.length)
+  return consistsOfKnownReasons(reasons, withoutRepairAdvice) && !consistsOfKnownReasons(reasons, reason => reason)
+}
+
 /**
  * Null när databasen inte har gett ett säkert nej: då är läget okänt och länkarna måste kontrolleras.
  * canRepair är falskt för ett avtal som inte blir rätt av att sparas igen. Då är rådet ett nytt avtal.
@@ -50,20 +82,20 @@ function blockerCodes(hint: unknown): string[] {
 export function signingRefusalMessage(error: RefusalError, canRepair = true): string | null {
   const text = refusalText(error)
   if (canRepair || !text) return text
-  const reasons = text.replaceAll(` ${REPAIR}`, '').replaceAll(` ${SAVE_AFTER_AREA}`, '')
+  const reasons = withoutRepairAdvice(text)
   return reasons === text ? text : `${reasons} ${NEW_CONTRACT}`
 }
 type RefusalError = { message?: string; details?: string | null; hint?: string | null } | null
 
 function refusalText(error: RefusalError): string | null {
   const message = error?.message ?? ''
-  if (MESSAGES[message]) return MESSAGES[message]
+  if (Object.hasOwn(MESSAGES, message)) return MESSAGES[message]
   if (/^legal_requirement_rule_missing:/.test(message)) return LEGAL
   if (message !== 'one_off_publication_refused') return null
   const codes = blockerCodes(error?.hint)
-  const reasons = [...new Set((codes.length ? codes : [error?.details ?? '']).map(code => BLOCKERS[code] ?? (/legal/.test(code) ? LEGAL : null)))]
+  const reasons = [...new Set((codes.length ? codes : [error?.details ?? '']).map(code => Object.hasOwn(BLOCKERS, code) ? BLOCKERS[code] : (/legal/.test(code) ? LEGAL : null)))]
   const known = reasons.filter((reason): reason is string => reason !== null)
   // Ett skäl utan egen text får inte försvinna tyst.
-  if (known.length < reasons.length) known.push(`Avtalet har ${known.length ? 'också ' : ''}ett hinder som inte kan visas här. ${COMPANY}`)
-  return `Avtalet kunde inte skickas för underskrift. ${known.join(' ')}`
+  if (known.length < reasons.length) known.push(unknownReason(known.length > 0))
+  return prefix + known.join(' ')
 }

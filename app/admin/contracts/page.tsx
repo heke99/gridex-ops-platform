@@ -43,6 +43,7 @@ import {
   getAdminPageRequirement,
   hasPermissionRequirement,
 } from "@/lib/admin/accessModel";
+import { contractFormAdvice } from "@/lib/admin/formAdvice";
 import { toSafeContractError } from "@/lib/errors/safeActionErrors";
 import { OFFER_INVOICE_FEE_MESSAGE, offerHasInvoiceFee, zeroInvoiceFeeVersionHref } from "@/lib/customer-contracts/invoiceFeeRule";
 import ContractOfferAdminForm from "@/components/admin/contracts/ContractOfferAdminForm";
@@ -354,8 +355,7 @@ async function TenantCustomerContracts({
                     ) : null}
                     {item.relation_status !== "ok" ? (
                       <p className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-bold text-red-800">
-                        Kopplingen till avtalsmallen är trasig. Tilldelningen
-                        visas för reparation men kan inte publiceras.
+                        Avtalet kan inte publiceras. Be en administratör koppla det till rätt avtalsmall.
                       </p>
                     ) : null}
                     <p className="mt-3 text-xs text-slate-600">Internt: {formatStatusLabel(internal?.status ?? "paused")} · Hemsida: {formatStatusLabel(website?.status ?? "paused")}</p>
@@ -877,7 +877,7 @@ function ActionBanner({
     : "border-red-200 bg-red-50 text-red-900";
   return (
     <section className={`rounded-3xl border p-5 text-sm font-semibold ${tone}`}>
-      {success ?? error}
+      {success ?? (error && contractFormAdvice(error))}
     </section>
   );
 }
@@ -1411,7 +1411,7 @@ export default async function AdminContractsPage({
                       className="px-6 py-10 text-center text-red-800"
                     >
                       <p className="font-bold">Avtalen kunde inte hämtas.</p>
-                      <p className="mt-2 text-sm">{listError}</p>
+                      <p className="mt-2 text-sm">{contractFormAdvice(listError)}</p>
                       <Link
                         href={`/admin/contracts?company_id=${scope.companyId ?? ""}&view=${contractView}&page=${currentPage}`}
                         className="mt-4 inline-flex rounded-xl bg-red-700 px-4 py-2 text-xs font-bold text-white"

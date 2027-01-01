@@ -1,5 +1,7 @@
 'use server'
 
+import { rowAdvice } from '@/lib/admin/formAdvice'
+
 import { revalidatePath } from 'next/cache'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { loadCustomerTenantContext } from '@/lib/tenant/entityGuards'
@@ -86,10 +88,12 @@ function parseDelimitedRows(text: string): ParsedRow[] {
 }
 
 function parseJsonRows(text: string): ParsedRow[] {
-  const raw = JSON.parse(text) as unknown
+  let raw: unknown
+  try { raw = JSON.parse(text) }
+  catch { throw new Error('Filen kunde inte läsas. Kontrollera att den är hel och välj filen igen.') }
 
-  if (!Array.isArray(raw)) {
-    throw new Error('Filen måste innehålla en lista med rader')
+  if (!Array.isArray(raw) || raw.some(row => !row || typeof row !== 'object' || Array.isArray(row))) {
+    throw new Error('Välj en fil med en lista där varje rad innehåller uppgifter om en anläggning.')
   }
 
   return raw.map((entry) => {
@@ -183,16 +187,16 @@ export async function importGridOwnerFileAction(formData: FormData): Promise<voi
   const file = formData.get('file')
 
   if (!customerId) {
-    throw new Error('customer_id saknas')
+    throw new Error('Öppna kundkortet och välj filen igen.')
   }
 
   if (!(file instanceof File)) {
-    throw new Error('Ingen fil laddades upp')
+    throw new Error('Välj en fil att läsa in.')
   }
 
   const text = await file.text()
   if (!text.trim()) {
-    throw new Error('Filen är tom')
+    throw new Error('Filen är tom. Välj en fil med uppgifter.')
   }
 
   const rows =
@@ -201,7 +205,7 @@ export async function importGridOwnerFileAction(formData: FormData): Promise<voi
       : parseDelimitedRows(text)
 
   if (rows.length === 0) {
-    throw new Error('Filen innehåller inga tolkningsbara datarader')
+    throw new Error('Kontrollera att filen innehåller rubriker och minst en rad med uppgifter.')
   }
 
   const { companyId } = await loadCustomerTenantContext(customerId, guard)
@@ -320,7 +324,7 @@ export async function importGridOwnerFileAction(formData: FormData): Promise<voi
       imported += 1
     } catch (error) {
       errors.push(
-        `Rad ${index + 2}: ${error instanceof Error ? error.message : 'Okänt fel'}`
+        `Rad ${index + 2}: ${rowAdvice(error)}`
       )
     }
   }

@@ -1,3 +1,4 @@
+import { earlyStartNotice, signaturePageAdvice } from '@/lib/admin/customerCardAdvice'
 import { signatureEmailBlocker } from '@/lib/customer-contracts/signatureEmailReadiness'
 import { protectedCustomerAccess } from '@/lib/customers/protectedIdentity'
 import { FIRST_MAIL_HOLD, firstMailApproverText } from '@/lib/email/firstMailApproval'
@@ -278,19 +279,19 @@ export default async function ContractSignatureAdminPage({
           <p className="mt-1">{approver} <Link href="/admin/operations/switches#forsta-mejlet" className="font-medium underline">Visa mejlet</Link></p>
         </div>
       ) : null}
-      {query.notice ? (
+      {query.notice === earlyStartNotice ? (
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
-          {query.notice}
+          {earlyStartNotice}
         </div>
       ) : null}
       {query.warning ? (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          {query.warning}
+          {signaturePageAdvice(query.warning)}
         </div>
       ) : null}
       {query.error ? (
         <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
-          {query.error}
+          {signaturePageAdvice(query.error)}
         </div>
       ) : null}
 
@@ -338,16 +339,16 @@ export default async function ContractSignatureAdminPage({
             {!canWrite
               ? 'En behörig handläggare behöver skicka signeringslänken. Du kan följa avtalet och signeringshistoriken här.'
               : contract.signed_at
-              ? 'Avtalet är redan signerat och signeringsbeviset är låst.'
+              ? 'Avtalet är redan signerat och signeringsbeviset är låst. Kontrollera signeringstiden högst upp på sidan.'
               : savedBlocker
               ? savedBlocker
               : !companyCanSend
-              ? SIGNATURE_COMPANY_NOT_OPERATIONAL
+              ? signaturePageAdvice(SIGNATURE_COMPANY_NOT_OPERATIONAL)
               : emailBlocker
-              ? emailBlocker
+              ? signaturePageAdvice(emailBlocker)
               : !siteReady
                 ? 'Välj och spara rätt anläggning på kundkortets avtal för att kunna skicka signeringslänken.'
-                : 'Avtalet kan inte skickas för signering i nuvarande livscykelstatus.'}
+                : 'Avtalet kan inte skickas för signering i nuvarande status. Kontrollera avtalets status på kundkortet.'}
           </p>
         </section>
       ) : null}

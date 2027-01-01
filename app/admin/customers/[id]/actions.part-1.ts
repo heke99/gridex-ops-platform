@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 import { requireAdminActionAccess } from "@/lib/admin/guards"
 import { assertCustomerSiteTenant, assertPowerOfAttorneyTenant } from "@/lib/tenant/entityGuards"
+import { meteringPointAdvice } from "@/lib/admin/customerCardAdvice"
 import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
 import { getCustomerSiteById, getMeteringPointById, saveCustomerSite, saveMeteringPoint } from "@/lib/masterdata/db"
 import { customerSiteInputSchema, meteringPointInputSchema, parseCheckbox } from "@/lib/masterdata/validators"
@@ -868,15 +869,7 @@ export async function saveMeteringPointAction(
   });
 
   if (!parsedResult.success) {
-    const details = parsedResult.error.issues
-      .map(
-        (issue) =>
-          `${issue.path.join(".") || "fält"}: ${issue.message}`,
-      )
-      .join("; ");
-    throw new Error(
-      `Kunde inte spara mätpunkten. Kontrollera formuläret. ${details}`,
-    );
+    throw new Error(meteringPointAdvice(parsedResult.error.issues));
   }
 
   const parsed = parsedResult.data;
@@ -962,7 +955,7 @@ export async function createCustomerInternalNoteAction(
   const body = (formValue(formData, "body") ?? "").trim();
 
   if (!customerId || !body) {
-    throw new Error("Customer ID eller anteckning saknas");
+    throw new Error("Välj kund och skriv en anteckning.");
   }
 
   const { companyId } = await requireCustomerMutationContext(customerId, guard);

@@ -202,7 +202,7 @@ describe('verifying a website fullmakt on the customer card', () => {
   it('refuses to sign a revoked fullmakt whose website claim was never verified', async () => {
     db.getPowerOfAttorneyById.mockReset()
     db.getPowerOfAttorneyById.mockResolvedValue({ ...pendingPoa(['signature_not_verified']), status: 'revoked' })
-    await expect(verifyCustomerAuthorizationDocumentAndRequestDataAction(form())).rejects.toThrow(/avslutad \(revoked\)/)
+    await expect(verifyCustomerAuthorizationDocumentAndRequestDataAction(form())).rejects.toThrow('Fullmakten är återkallad. Be kunden om en ny fullmakt.')
     expect(db.savePowerOfAttorney).not.toHaveBeenCalled()
     expect(state.rpcCalls).toEqual([])
   })
@@ -210,7 +210,7 @@ describe('verifying a website fullmakt on the customer card', () => {
   it('never calls the verification RPC for a pending fullmakt that carries a revocation time', async () => {
     db.getPowerOfAttorneyById.mockReset()
     db.getPowerOfAttorneyById.mockResolvedValue({ ...pendingPoa(['signature_not_verified']), revoked_at: '2026-11-15T10:00:00Z' })
-    await expect(verifyCustomerAuthorizationDocumentAndRequestDataAction(form({ verification_override_reason: 'Kontrollerat mot fullmaktsoriginalet och firmatecknaren.' }))).rejects.toThrow(/avslutad \(revoked\)/)
+    await expect(verifyCustomerAuthorizationDocumentAndRequestDataAction(form({ verification_override_reason: 'Kontrollerat mot fullmaktsoriginalet och firmatecknaren.' }))).rejects.toThrow('Fullmakten är återkallad. Be kunden om en ny fullmakt.')
     expect(db.savePowerOfAttorney).not.toHaveBeenCalled()
     expect(state.rpcCalls).toEqual([])
   })
@@ -218,19 +218,19 @@ describe('verifying a website fullmakt on the customer card', () => {
   it('never activates the document for a stored signed fullmakt whose validity has ended', async () => {
     db.getPowerOfAttorneyById.mockReset()
     db.getPowerOfAttorneyById.mockResolvedValue({ ...pendingPoa([]), status: 'signed', signed_at: '2024-01-01T10:00:00Z', valid_from: '2024-01-01', valid_to: '2024-12-31' })
-    await expect(verifyCustomerAuthorizationDocumentAndRequestDataAction(form())).rejects.toThrow(/avslutad \(expired\).*ny fullmakt krävs/i)
+    await expect(verifyCustomerAuthorizationDocumentAndRequestDataAction(form())).rejects.toThrow('Fullmakten är utgången. Be kunden om en ny fullmakt.')
     expect(db.savePowerOfAttorney).not.toHaveBeenCalled()
     expect(callsTo('customer_authorization_documents', 'update')).toEqual([])
     expect(callsTo('customer_operation_jobs', 'update')).toEqual([])
   })
 
   it.each([
-    ['whose validity has ended', { valid_from: '2024-01-01', valid_to: '2024-12-31' }, 'expired'],
-    ['that has been replaced', { replaced_by_id: 'poa-2' }, 'replaced'],
+    ['whose validity has ended', { valid_from: '2024-01-01', valid_to: '2024-12-31' }, 'utgången'],
+    ['that has been replaced', { replaced_by_id: 'poa-2' }, 'ersatt'],
   ])('never calls the verification RPC for a pending fullmakt %s', async (_label, extra, lifecycle) => {
     db.getPowerOfAttorneyById.mockReset()
     db.getPowerOfAttorneyById.mockResolvedValue({ ...pendingPoa(['signature_not_verified']), ...extra })
-    await expect(verifyCustomerAuthorizationDocumentAndRequestDataAction(form())).rejects.toThrow(new RegExp(`avslutad \\(${lifecycle}\\)`))
+    await expect(verifyCustomerAuthorizationDocumentAndRequestDataAction(form())).rejects.toThrow(`Fullmakten är ${lifecycle}. Be kunden om en ny fullmakt.`)
     expect(state.rpcCalls).toEqual([])
     expect(db.savePowerOfAttorney).not.toHaveBeenCalled()
     expect(callsTo('customer_authorization_documents', 'update')).toEqual([])

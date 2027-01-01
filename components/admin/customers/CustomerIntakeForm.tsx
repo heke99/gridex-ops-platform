@@ -663,8 +663,7 @@ export default function CustomerIntakeForm({
         {state.status === "error" && state.message ? (
           <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
             <p className="font-semibold">
-              Kunden kunde inte sparas på grund av ett tekniskt eller
-              formatmässigt fel.
+              Registreringen kunde inte bekräftas.
             </p>
             <p className="mt-1">{state.message}</p>
           </div>

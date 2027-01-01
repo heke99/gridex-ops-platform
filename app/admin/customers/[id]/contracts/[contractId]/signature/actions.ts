@@ -1,5 +1,7 @@
 'use server'
 
+import { earlyStartError, earlyStartNotice, signatureAdvice, signatureEvidenceAdvice } from '@/lib/admin/customerCardAdvice'
+
 import { MIXED_INTERVAL_FIELD, MIXED_INTERVAL_REQUIRED_MESSAGE } from '@/lib/customer-contracts/mixedInterval'
 import { signatureEmailBlocker, signatureEmailErrorMessage } from '@/lib/customer-contracts/signatureEmailReadiness'
 import { recordEarlyStartRequest } from '@/lib/customer-legal/earlyStartRequest'
@@ -147,7 +149,7 @@ export async function updateContractWithSigningFeedbackAction(formData: FormData
     if (problem?.code === '23514' && problem.message === 'customer_contract_signature_evidence_incomplete') {
       const customerId = encodeURIComponent(text(formData.get('customer_id')))
       const contractId = encodeURIComponent(text(formData.get('customer_contract_id')))
-      const message = 'Signeringen behöver registreras via kundens signeringslänk eller import av ett redan signerat PDF-avtal. Behåll Väntar signering när anläggningskopplingen sparas.'
+      const message = signatureEvidenceAdvice
       redirect(`/admin/customers/${customerId}/contracts/${contractId}/signature?error=${encodeURIComponent(message)}`)
     }
     throw error
@@ -163,7 +165,7 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
   let deliveryStatus = 'queued'
 
   if (!customerId || !contractId) {
-    throw new Error('customer_id och contract_id krävs')
+    throw new Error('Öppna kundkortet och välj det avtal som ska signeras.')
   }
 
   try {
@@ -239,8 +241,7 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
     revalidatePath(`/admin/customers/${customerId}/contracts/${contractId}/signature`)
   } catch (error) {
     unstable_rethrow(error)
-    const message = signatureEmailErrorMessage(error)
-      ?? (error instanceof Error ? error.message : 'Signeringslänken kunde inte skickas.')
+    const message = signatureAdvice(signatureEmailErrorMessage(error) ?? error)
     redirect(
       `/admin/customers/${customerId}/contracts/${contractId}/signature?error=${encodeURIComponent(message)}`,
     )
@@ -263,9 +264,9 @@ export async function registerEarlyStartAction(form: FormData) {
     version: Number(form.get('version')), requestedOn: text(form.get('requested_on')), reference: text(form.get('reference')),
   })
   const path = `/admin/customers/${customerId}/contracts/${contractId}/signature`
-  if (!saved) redirect(path + '?error=' + encodeURIComponent('Begäran kunde inte registreras. Kontrollera datum, underlag och om en begäran redan finns.'))
+  if (!saved) redirect(path + '?error=' + encodeURIComponent(earlyStartError))
   revalidatePath(path)
   revalidatePath(`/admin/customers/${customerId}`)
   revalidatePath('/admin/operations/switches', 'layout')
-  redirect(path + '?notice=' + encodeURIComponent('Kundens begäran om tidig start har registrerats.'))
+  redirect(path + '?notice=' + encodeURIComponent(earlyStartNotice))
 }

@@ -705,9 +705,9 @@ export function mapUnknownErrorToIntakeState(
     ) {
       return {
         status: "error",
-        message: "Land saknas för anläggningen.",
+        message: "Välj land för anläggningen.",
         fieldErrors: {
-          country: "Land måste sparas som ISO-kod, till exempel SE.",
+          country: "Ange land med två bokstäver, till exempel SE för Sverige.",
         },
         values,
         createdCustomerId: null,
@@ -718,8 +718,12 @@ export function mapUnknownErrorToIntakeState(
   return {
     status: "error",
     message:
-      maybeDatabaseError?.message ||
-      "Kunden kunde inte skapas. Kontrollera formatfel eller tekniskt fel och försök igen.",
+      error instanceof Error && [PRODUCTION_OFFERS_CLOSED_MESSAGE,
+        "Direkt uppgiftsbegäran kräver behörighet. Välj ett annat nästa steg.",
+        "Det valda avtalet finns inte för bolaget. Välj avtal igen.",
+        "Anläggningens typ stämmer inte med det valda avtalet. Välj ett avtal för samma typ av el.",
+      ].includes(error.message) ? error.message :
+      "Kontrollera först kundlistan. Om kunden saknas, be en ansvarig kontrollera registreringen innan du försöker igen.",
     fieldErrors: {},
     values,
     createdCustomerId: null,
