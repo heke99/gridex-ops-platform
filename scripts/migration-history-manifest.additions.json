@@ -1211,6 +1211,7 @@
     "20270120680645_grid_owner_send_review.sql": "c835b63c3024c2057eae25d22b486f2d523c2bf5e1c1e2fc3ed91836b6d11056",
     "20270120680646_company_start_defaults.sql": "688bcd75e5e6d3df2e74979e6ebc41107d7e621d57f4f30765b7e25b92cf2fed",
     "20270120680647_registry_changes_after_approval.sql": "260ded580b40f0eef5a46121d7d0b6bdc9fdeb24047c898d2b57c167ca2bd44b",
-    "20270120680648_inbound_answer_queue_age.sql": "77d198510225eb33b5340150ac1afcacaa8f0234d426fbe0c863c72d814b3d60"
+    "20270120680648_inbound_answer_queue_age.sql": "77d198510225eb33b5340150ac1afcacaa8f0234d426fbe0c863c72d814b3d60",
+    "20270120680673_supplier_metering_route_with_service_role.sql": "5eb851c4f622d15980862384a0f64a5059e4cef0be75c03d1ba97a774055f28b"
   }
 }

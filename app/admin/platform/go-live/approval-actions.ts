@@ -158,7 +158,7 @@ export async function attestCompanyProductionAction(formData: FormData) {
     if (outcome.status === 'live' && outcome.gaps?.length) {
       status = 'prepared'
       message = `Godkännandet är sparat och bolaget är i drift, men det du valde nu kan inte användas än. ${outcome.gaps.map((gap) => gap.text).join(' ')} Rätta det, pausa sedan bolaget och återuppta det.`
-    } else if (outcome.status === 'live') { status = 'live'; message = `Bolaget är godkänt för produktion${outcome.included ? `: ${outcome.included}` : ''}. Godkännandet skickade inget.` }
+    } else if (outcome.status === 'live') { status = 'live'; message = `Bolaget är godkänt för produktion${outcome.included ? `: ${outcome.included}` : ''}. Godkännandet skickade inget.${outcome.waiting ? ` ${outcome.waiting}` : ''}` }
     else {
       status = 'prepared'
       message = `Godkännandet är sparat. ${outcome.gaps.length === 1 ? 'En sak återstår' : `${outcome.gaps.length} saker återstår`}, se listan. Bolaget blir aktivt automatiskt när allt är klart.`

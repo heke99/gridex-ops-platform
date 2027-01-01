@@ -3,6 +3,7 @@ import Link from 'next/link'
 import ProductionApprovalButton from './ProductionApprovalButton'
 import { attestCompanyProductionAction, withdrawProductionAttestationAction } from '@/app/admin/platform/go-live/approval-actions'
 import { ROLE_LABEL, type ProductionActivationOptions } from '@/lib/ediel/productionActivation'
+import { SERVICE_METERING_WAITS, serviceMeteringWaits } from '@/lib/ediel/productionAttestation'
 import type { ApprovalGap, AttestedIdentity, ProductionAttestation, ProductionAttestationView } from '@/lib/ediel/productionAttestation'
 import { formatAdminDateTime } from '@/lib/ui/format'
 
@@ -61,6 +62,7 @@ export function ProductionAttestationPanel({ companyId, view, options, gaps, liv
   const ended = view?.attestations.filter((item) => item.endedAt) ?? []
   const waiting = active.some((item) => !item.settledAt)
   const waitingForSystem = active.some(item => !item.settledAt && !item.identity.systemName && requiresSystem(item.identity))
+  const serviceWaits = options !== null && serviceMeteringWaits(options, active.map((item) => `${item.actorRole}|${item.messageFamily}`))
   const held = options?.heldMessages ?? 0
   const missingProofs = view?.platform.filter((item) => !item.met) ?? []
   const open = view?.items.filter((item) => !live || !item.approved) ?? []
@@ -91,6 +93,8 @@ export function ProductionAttestationPanel({ companyId, view, options, gaps, liv
               : <ul className="mt-2 list-disc space-y-1 pl-5">{gaps.map((gap) => <li key={gap.text}>{gap.text} <Link prefetch={false} href={gap.href} className="font-semibold underline">Öppna</Link></li>)}</ul>}
         </div>
       ) : null}
+
+      {serviceWaits ? <p role="status" className="rounded-2xl border border-slate-300 bg-white p-4 text-sm">{SERVICE_METERING_WAITS}</p> : null}
 
       {view && !view.mayAttest ? <p className="text-sm font-semibold text-amber-900">Bara en superadmin får godkänna för produktion.</p> : null}
       {view?.items.length === 0 ? <p className="text-sm font-semibold text-amber-900">Bolaget har ingen roll i produktion. <Link href={`/admin/ediel/ny-elhandlare?company=${companyId}`} className="underline">Registrera rollen</Link></p> : null}

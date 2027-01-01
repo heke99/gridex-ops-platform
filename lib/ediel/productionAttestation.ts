@@ -25,7 +25,7 @@ export type ProductionAttestationView = {
 }
 /** En sak som återstår, med länk till sidan där den fylls i. */
 export type ApprovalGap = { text: string; href: string }
-export type ApprovalOutcome = { status: 'live'; included: string | null; gaps?: ApprovalGap[] } | { status: 'waiting'; gaps: ApprovalGap[] }
+export type ApprovalOutcome = { status: 'live'; included: string | null; gaps?: ApprovalGap[]; waiting?: string } | { status: 'waiting'; gaps: ApprovalGap[] }
 
 type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
 async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
@@ -93,19 +93,36 @@ function addIssues(gaps: Map<string, ApprovalGap>, issues: ProductionReadinessRe
   for (const issue of own.length > 0 || gaps.size > 0 ? own : issues) gaps.set(issueText(issue), { text: issueText(issue), href: issueHref(issue, companyId) })
 }
 
+/** Visas för ett bolag som är både elhandlare och energitjänst. */
+export const SERVICE_METERING_WAITS = 'Energitjänst, mätvärden: väntar. Nätägarnas väg för mätvärden används av elhandlaren. Energitjänsten kan inte hämta mätvärden förrän den har en egen väg. Elhandlaren påverkas inte och du behöver inte göra något.'
+
+// Brister som hör till en viss roll och meddelandetyp, inte till hela bolaget.
+const OWN_CODES: readonly string[] = ['message_code_missing', 'production_route_missing', 'actor_test_not_approved']
+
+/** Energitjänstens mätvärden saknar en egen väg och vägen är elhandlarens. Bara det får vänta. Rollens alla andra brister stoppar som förut. */
+export function serviceMeteringWaits(options: ProductionActivationOptions, selection: readonly string[]): boolean {
+  const metering = (role: string) => options.capabilities.find((row) => row.actorRole === role && row.messageFamily === 'UTILTS')
+  const own = metering('esco'), supplier = metering('supplier')
+  if (!own || !supplier || !selection.includes('esco|UTILTS') || !(supplier.ready || selection.includes('supplier|UTILTS'))) return false
+  return own.missing.includes('production_route_missing')
+    && own.missing.every((code) => code === 'production_route_missing' || (!OWN_CODES.includes(code) && supplier.missing.includes(code)))
+}
+
 /** Allt som återstår innan de intygade rollerna kan sättas i drift. */
 export function approvalGaps(input: {
   companyId: string; selection: readonly string[]; heldDigest: string | null; options: ProductionActivationOptions; readiness: ProductionReadinessResult | null
 }): ApprovalGap[] {
   const { companyId, options } = input
   const gaps = new Map<string, ApprovalGap>()
+  const waits = serviceMeteringWaits(options, input.selection)
   for (const chosen of input.selection) {
+    if (waits && chosen === 'esco|UTILTS') continue
     const [role, family] = chosen.split('|')
     const item = options.capabilities.find((row) => row.actorRole === role && row.messageFamily === family)
     const missing = item ? item.missing : ['production_role_missing']
     for (const code of missing) {
       // Rollen och meddelandetypen står med bara när saken gäller just den.
-      const own = ['message_code_missing', 'production_route_missing', 'actor_test_not_approved'].includes(code) ? ` (${ROLE_LABEL[role as keyof typeof ROLE_LABEL]}, ${family})` : ''
+      const own = OWN_CODES.includes(code) ? ` (${ROLE_LABEL[role as keyof typeof ROLE_LABEL]}, ${family})` : ''
       const text = `Saknas: ${missingText([code])}${own}.`
       gaps.set(text, { text, href: optionHref(code, companyId) })
     }
@@ -159,13 +176,18 @@ export async function finishProductionApproval(input: {
   if (!live) await openCompanyProductionRoutes({ companyId, actorUserId, managedFamilies, limit: 50, timeMs: input.routeTimeMs ?? 20_000 })
     .catch((error: unknown) => console.error('[production-attestation] routes could not be opened', { companyId, error }))
   const options = await readProductionActivationOptions(companyId, actorUserId)
+  const waits = serviceMeteringWaits(options, selection)
+  const waiting = waits ? { waiting: SERVICE_METERING_WAITS } : {}
   // Bolaget kan vara i drift för en roll medan den nyvalda rollen saknar något. Det ska synas i svaret.
-  if (live && !options.completionRequired) return { status: 'live', included: null, gaps: approvalGaps({ companyId, selection, heldDigest: options.heldDigest, options, readiness: null }) }
+  if (live && !options.completionRequired) return { status: 'live', included: null, gaps: approvalGaps({ companyId, selection, heldDigest: options.heldDigest, options, readiness: null }), ...waiting }
   let readiness = await getCompanyProductionReadiness(companyId, { checkedBy: actorUserId })
   const gaps = approvalGaps({ companyId, selection, heldDigest, options, readiness })
   if (gaps.length > 0) return { status: 'waiting', gaps }
 
-  const [actorRole, messageFamily] = selection[0].split('|')
+  const ready = selection.find((item) => !(waits && item === 'esco|UTILTS'))
+  // Väntar det enda som valdes finns inget att aktivera.
+  if (!ready) return { status: 'waiting', gaps: [{ text: SERVICE_METERING_WAITS, href: `/admin/platform/go-live/${companyId}#godkann-for-produktion` }] }
+  const [actorRole, messageFamily] = ready.split('|')
   const chosen = options.capabilities.find((row) => row.actorRole === actorRole && row.messageFamily === messageFamily)!
   const dryRun = await runProductionDryRun(companyId, actorUserId, { actorRole, messageFamily, messageCode: chosen.codes[0], routeProfileId: chosen.routes[0].id })
   readiness = await getCompanyProductionReadiness(companyId, { checkedBy: actorUserId, persist: true })
@@ -177,7 +199,7 @@ export async function finishProductionApproval(input: {
     mode: live ? 'complete' : 'approve', actorUserId, companyId, expectedStateVersion: state?.state_version ?? null, configurationSnapshotId: readiness.configurationSnapshot.id,
     readinessCheckId: readiness.latestCheck.id, dryRunId: readiness.latestDryRun.id, heldDigest: options.heldDigest,
   })
-  return { status: 'live', included: done.included }
+  return { status: 'live', included: done.included, ...waiting }
 }
 
 /** Superadmins tryck på Godkänn för produktion. */
