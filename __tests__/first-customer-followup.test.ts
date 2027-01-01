@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { disposableCustomerDatabase } from './helpers/disposableCustomerDatabase'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 import { agentChain, configureSupplyFixture, principals } from './helpers/agentSupplyChain'
@@ -177,9 +177,11 @@ async function intake(company: Supplier) {
   })
 }
 
-it('följer privatkund och företag i var sitt nytt bolag från registrering till bekräftat avslut', async () => {
+const files = new Map<string, Blob>()
+let restoreStorage: (() => void) | undefined
+
+beforeAll(async () => {
   for (const [k, v] of Object.entries(smtpEnvironment)) vi.stubEnv(k, v)
-  const files = new Map<string, Blob>()
   const storage = vi.spyOn(supabaseService.storage, 'from').mockImplementation(() => ({
     upload: async (name: string, file: Blob) => {
       files.set(name, file)
@@ -187,22 +189,25 @@ it('följer privatkund och företag i var sitt nytt bolag från registrering til
     },
     download: async (name: string) => ({ data: files.get(name), error: null }),
   }) as unknown as ReturnType<typeof supabaseService.storage.from>)
-  try {
-    let time = Date.parse('2026-10-28T08:00:00Z')
-    const clock = vi.spyOn(Date, 'now').mockImplementation(() => ++time)
-    try { await chain.start({ journey: true }); await register() } finally { clock.mockRestore() }
-    await follow(privateSupplier)
-    await follow(businessSupplier)
-  } finally {
-    storage.mockRestore()
-    vi.useRealTimers()
-    await stack.stop()
-    vi.unstubAllEnvs()
-    expect(blocked).not.toHaveBeenCalled()
-    expect(stack.unsupported).toEqual([])
-  }
+  restoreStorage = () => storage.mockRestore()
+  let time = Date.parse('2026-10-28T08:00:00Z')
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => ++time)
+  try { await chain.start({ journey: true }); await register() } finally { clock.mockRestore() }
+}, 600_000)
 
-  async function follow(company: Supplier) {
+afterAll(async () => {
+  restoreStorage?.()
+  vi.useRealTimers()
+  await stack.stop()
+  vi.unstubAllEnvs()
+  expect(blocked).not.toHaveBeenCalled()
+  expect(stack.unsupported).toEqual([])
+})
+
+it.each([
+  { name: 'Privatkund', company: privateSupplier },
+  { name: 'Företag', company: businessSupplier },
+])('$name hos ett nytt elhandelsbolag från registrering till bekräftat avslut', async ({ company }) => {
     const fileCount = files.size
     vi.setSystemTime(new Date('2026-11-01T11:00:00Z'))
     stack.signIn(company.actor, company.id)
@@ -308,5 +313,4 @@ it('följer privatkund och företag i var sitt nytt bolag från registrering til
     expect((await db.query('select 1 from invoice_export_attempts where company_id=$1', [company.id])).rows).toEqual([])
     expect((await db.query(`select status from customer_operation_tasks where company_id=$1 and customer_id=$2
       and metering_point_id=$3 and task_type='final_invoice_pending'`,[company.id,a.customer,a.pointId])).rows).toEqual([{status:'open'}])
-  }
 }, 600_000)
