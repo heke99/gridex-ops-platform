@@ -44,6 +44,7 @@ it('mäter samtliga schemaposter, även under överlapp', async () => {
       '20270120680658_shared_outbound_pause',
       '20270120680664_ediel_shared_pause',
       '20270120680665_mail_pause_reason',
+      '20270120680684_cron_reuse_read_plans',
     ])
       await applyForwardMigration(db, migration)
     await db.exec(readFileSync('quality/vaga-20270109/cron/seed.sql', 'utf8'))
@@ -114,17 +115,18 @@ it('mäter samtliga schemaposter, även under överlapp', async () => {
     const checks: boolean[] = []
     for (const slot of calendar) {
       const first = slot.group.filter((job) => times.get(job)![0] === slot)
-      if (!first.length) continue
-      vi.setSystemTime(new Date(start + slot.minute * 60000))
-      for (const job of first) checks.push(await run(job, slot.minute, 'alone'))
-    }
-    // A real common scheduled minute, followed by a worst-case backlog with all 37.
-    for (const [phase, group] of [
-      ['overlap', peak.group],
-      ['backlog', jobs],
-    ] as const) {
-      vi.setSystemTime(new Date(start + (phase === 'overlap' ? 7 : 8) * 86400000 + peak.minute * 60000))
-      checks.push(...(await Promise.all(group.map((job) => run(job, peak.minute, phase)))))
+      if (first.length) {
+        vi.setSystemTime(new Date(start + slot.minute * 60000))
+        for (const job of first) checks.push(await run(job, slot.minute, 'alone'))
+      }
+      // Replay the peak on the next day, and a 37-job backlog one day later.
+      // Keep time moving forward, including for weekly jobs on Monday.
+      if (slot.minute === peak.minute + 1440 || slot.minute === peak.minute + 2880) {
+        const overlap = slot.minute === peak.minute + 1440
+        vi.setSystemTime(new Date(start + slot.minute * 60000))
+        const group = overlap ? peak.group : jobs
+        checks.push(...(await Promise.all(group.map((job) => run(job, slot.minute, overlap ? 'overlap' : 'backlog')))))
+      }
     }
     console.info(
       'SUMMARY67',
@@ -144,6 +146,10 @@ it('mäter samtliga schemaposter, även under överlapp', async () => {
     expect(cron.provider).not.toHaveBeenCalled()
     expect(stats.samples).toBeGreaterThan(0)
     expect(stats.peak).toBeGreaterThan(1)
+    // A successful scan already reconciles alerts. All synthetic companies
+    // have missing readings, so each must have an open quality alert.
+    expect((await db.query(`select count(distinct company_id) total from dashboard_alerts
+      where source='gridex_data_quality' and status='open' and alert_type='data_quality'`)).rows).toEqual([{ total: 20 }])
     expect((await db.query('select count(*) total from customer_invoices')).rows).toEqual([{ total: 0 }])
     expect((await db.query('select deadlocks from pg_stat_database where datname=current_database()')).rows).toEqual([
       { deadlocks: 0 },

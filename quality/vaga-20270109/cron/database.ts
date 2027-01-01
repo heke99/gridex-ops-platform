@@ -62,8 +62,20 @@ export async function open(): Promise<PGlite> {
     query: (sql: string, values?: unknown[]) => setup.query(sql, values),
     async transaction<T>(work: (tx: unknown) => Promise<T>) {
       const client = await pool.connect()
-      const query = (sql: string, values?: unknown[]) => client.query(sql, values)
       const job = current.getStore()
+      const query = async (sql: string, values?: unknown[]) => {
+        if (!job) return client.query(sql, values)
+        const begin = performance.now()
+        try {
+          return await client.query(sql, values)
+        } finally {
+          const ms = Math.ceil(performance.now() - begin)
+          if (ms > 500) {
+            const object = sql.match(/public\."?([a-z][a-z0-9_]+)/i)?.[1] ?? 'other'
+            console.info('SLOW67', JSON.stringify({ object, ms }))
+          }
+        }
+      }
       if (job) {
         job.tx++
         active.set(client.processID, job)
