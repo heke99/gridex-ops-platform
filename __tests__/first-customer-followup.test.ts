@@ -165,7 +165,7 @@ async function intake(company: Supplier) {
       expect(request.rows).toEqual([{ ok: 'true' }])
       const signed = await db.query(`select public.gridex_finalize_customer_contract_signature_v4(
         $1,'ip-summa','Provläsare','192.0.2.8',true,$2,'ops_online_poa_v1',null,$3::jsonb) as receipt`,
-        [hash, ['supplier_switch', 'facility_information_lookup'], JSON.stringify({ payment_obligation: { version: 'payment_obligation_v1', accepted: true } })])
+        [hash, ['supplier_switch', 'facility_information_lookup'], business ? null : JSON.stringify({ payment_obligation: { version: 'payment_obligation_v1', accepted: true } })])
       expect((await db.query(`select status,signed_at is not null as signed from customer_contracts
         where company_id=$1 and customer_id=$2 and id=$3`, [company.id, customer, r.createdContractId])).rows,
         JSON.stringify(signed.rows)).toEqual([{ status: 'signed', signed: true }])
