@@ -36,12 +36,16 @@ jobs:
         run: |
           set -euo pipefail
           dir="$GRIDEX_CUSTOMER_TEST_DIR"
-          initdb -D "$dir/data" --no-sync --auth-local=trust --auth-host=reject --username=gridex_fixture --encoding=UTF8 --locale=C
+          initdb -D "$dir/data" --no-sync --auth-local=trust --auth-host=reject --username=postgres --encoding=UTF8 --locale=C
           pg_ctl -D "$dir/data" -l "$dir/server.log" -o "-h '' -p 54892 -k $dir -F -c max_locks_per_transaction=1024" -w start
           trap 'pg_ctl -D "$dir/data" -m immediate -w stop' EXIT
           export GRIDEX_LOCAL_CHROMIUM="$(command -v google-chrome)"
           test -x "$GRIDEX_LOCAL_CHROMIUM"
           node_modules/.bin/vitest run --maxWorkers=1 \
+            __tests__/capway-codes-page.test.ts \
+            __tests__/capway-review-retry-sql.test.ts \
+            __tests__/capway-workspace-issuer.test.ts \
+            __tests__/invoice-correction-staff-detail.test.ts \
             __tests__/admin-ediel-mailbox-health-presentation.test.ts \
             __tests__/admin-ediel-mailboxes-read-state.test.ts \
             __tests__/invoice-test-center-contract.test.ts \
@@ -55,6 +59,7 @@ jobs:
             __tests__/owner-first-customer-browser.test.ts \
             __tests__/customer-onboarding-final-audit-regression.test.ts \
             __tests__/contract-signing-site-readiness.test.ts \
+            __tests__/outbound-pause-schema-capture.test.ts \
             __tests__/shared-outbound-pause.test.ts \
             __tests__/shared-pause-form.test.ts \
             __tests__/grid-owner-contract-party-ui.test.ts \
@@ -70,4 +75,4 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144 --require=${{ github.workspace }}/scripts/lib/unit-loopback-network-boundary.cjs
         run: |
           node_modules/.bin/vitest run --maxWorkers=1 __tests__/r4456-rpc-company-isolation.test.ts \
-            -t 'gridex_(confirm_grid_owner_party|staff_customer_visible_addresses|close_marked_test_company|portal_retention_preview_batch|outbound_pause|set_outbound_pause|first_mail_transport|reserve_manual_capway_purchase|reserve_capway_dispatch_entry)|ediel_register_ai_list_trial|omfattar de ändrade'
+            -t 'gridex_(confirm_grid_owner_party|staff_customer_visible_addresses|close_marked_test_company|portal_retention_preview_batch|outbound_pause|set_outbound_pause|first_mail_transport|reserve_manual_capway_purchase|reserve_capway_dispatch_entry|resume_capway_review|save_capway_codes)|ediel_register_ai_list_trial|omfattar de ändrade'

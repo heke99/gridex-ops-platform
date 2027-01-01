@@ -105,6 +105,18 @@ export function canonicalSchemaForPglite(captureRef?: string) {
     .replace(/^CREATE INDEX platform_grid_area_geometries_geom_gix .*$/m, '')
 }
 
+// En schemafångst innehåller inga rader. Före 680658 finns inte tabellen.
+// Återställ startläget från migreringen bara när raden saknas. Ett fattat
+// beslut i en sparad provbild får aldrig skrivas över.
+const capturedOutboundPause = `
+  do $seed$
+  begin
+    if to_regclass('gridex_outbound_pause.state') is not null then
+      insert into gridex_outbound_pause.state(singleton,stopped,revision)
+        values(true,false,0) on conflict (singleton) do nothing;
+    end if;
+  end $seed$;`
+
 export async function createFullCanonicalDatabase(captureRef?: string): Promise<PGlite> {
   const image = process.env.GRIDEX_VITEST_BASE_IMAGE
   if (!captureRef && image) {
@@ -118,7 +130,8 @@ export async function createFullCanonicalDatabase(captureRef?: string): Promise<
       SET xmloption = content; SET client_min_messages = warning; SET row_security = off;
       SET default_table_access_method = heap; SET search_path = public, extensions;
       ALTER ROLE gridex_ediel_retention_owner NOLOGIN NOINHERIT BYPASSRLS;
-      ALTER TABLE gridex_ediel_retention.record_tombstones OWNER TO gridex_ediel_retention_owner;`)
+      ALTER TABLE gridex_ediel_retention.record_tombstones OWNER TO gridex_ediel_retention_owner;
+      ${capturedOutboundPause}`)
     return db
   }
   const db = new PGlite({ extensions: { btree_gist } })
@@ -144,5 +157,6 @@ export async function loadFullCanonicalSchema(db: Pick<PGlite, 'exec'>, captureR
   await db.exec(`grant usage on schema gridex_ediel_retention, public to gridex_ediel_retention_owner;
     alter table gridex_ediel_retention.blob_tombstones owner to gridex_ediel_retention_owner;
     alter table if exists gridex_ediel_retention.record_tombstones owner to gridex_ediel_retention_owner`)
-  await db.exec(`select pg_catalog.set_config('search_path', 'public, extensions', false)`)
+  await db.exec(`select pg_catalog.set_config('search_path', 'public, extensions', false);
+    ${capturedOutboundPause}`)
 }
