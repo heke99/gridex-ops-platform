@@ -78,6 +78,7 @@ beforeEach(() => {
   const current = { company_id: company, environment: 'production', is_active: true }
   sender = { ...current, id: setting, ediel_id: '99001', actor_role: 'supplier', production_send_lock_enabled: true,
     first_production_send_approved: true, default_application_reference: '23-DDQ-PRODAT' }
+  tables.ediel_actor_settings = sender
   identity = { actor: sender, legalActorEdielId: '99001', senderEdielId: '99003', actorRole: 'supplier' }
   source = { actorId: actor, routeId: registry, market: 'EL', legalEdielId: receiver, roles: ['grid_owner'],
     wire: { actorId: actor, family: 'UTILTS', environment: 'production', subaddress: null, address: smtp,

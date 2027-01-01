@@ -176,6 +176,13 @@ async function panel(live: boolean) {
   const { ProductionAttestationPanel } = await import('@/components/admin/go-live/ProductionAttestationPanel')
   return renderToStaticMarkup(ProductionAttestationPanel({ companyId: GRIDEX, view: await readProductionAttestation(GRIDEX, APPROVER), options: await options(), gaps: [], live }))
 }
+async function rolesPanel() {
+  const { SERVICE_METERING_WAITS, serviceMeteringWaits } = await import('@/lib/ediel/productionAttestation')
+  const { ProductionApprovalPanel } = await import('@/components/admin/go-live/ProductionApprovalPanel')
+  const current = await options()
+  return renderToStaticMarkup(ProductionApprovalPanel({ companyId: GRIDEX, readiness: null, options: current, block: null,
+    serviceWaits: serviceMeteringWaits(current, ['esco|UTILTS', 'supplier|UTILTS']) ? SERVICE_METERING_WAITS : null }))
+}
 const options = async () => (await import('@/lib/ediel/productionActivation')).readProductionActivationOptions(GRIDEX, APPROVER)
 const capability = async (role: string) => (await options()).capabilities.find(row => row.actorRole === role && row.messageFamily === 'UTILTS')!
 const metering = () => rows<{ profile: string; channel: string; setting: string; app: string | null; mode: string }>(`select id profile,communication_route_id channel,actor_setting_id setting,application_reference app,production_mode mode
@@ -241,6 +248,8 @@ it('två roller: alla rutor ikryssade räcker, elhandlaren får vägen, energitj
   expect(await capability('supplier')).toMatchObject({ ready: true })
   expect(await capability('esco')).toMatchObject({ ready: false, missing: ['production_route_missing'], routes: [] })
   expect(await panel(true)).toContain('Energitjänst, mätvärden: väntar.')
+  const roles = await rolesPanel()
+  expect(roles).toContain('Energitjänst, mätvärden: väntar.'); expect(roles).not.toContain('Skapa rutten')
   // Samma kontroll som körs när meddelandet hämtas för sändning.
   const [route] = await metering()
   expect(await delivery(route, '23-DDQ-E66-S')).toBe(true)
