@@ -363,10 +363,17 @@ describe('stored sender and register code through the real readiness view', () =
     expect(await mappings(CLIENT_A)).toEqual([])
     expect(await one('select count(*)::int v from communication_routes where company_id=$1', [CLIENT_A])).toBe(0)
   })
-  it('requires an unambiguous active role for a generic route and binds DDQ to the supplier only', async () => {
+  it('binds a generic route to the supplier when the company also has the energy service role', async () => {
     await anotherRole()
-    expect(await create()).toEqual([])
-    expect(await mappings(CLIENT_A)).toEqual([])
+    const result = await create()
+    expect(result).toMatchObject([{ result_status: 'materialized', details: { production_send_lock_status: 'locked', send_ready: false } }])
+    expect(await one('select to_jsonb(p) v from ediel_route_profiles p where p.id=$1', [result[0].ediel_route_profile_id])).toMatchObject({
+      actor_setting_id: uid(740), sender_ediel_id: EDIEL_ID[CLIENT_A],
+    })
+    expect(await mappings(CLIENT_A)).toHaveLength(1)
+  })
+  it('binds DDQ to the supplier only', async () => {
+    await anotherRole()
     await seed(db, `update platform_actor_routes set application_reference='23-DDQ-E66-T' where id='${REGISTRY_ROUTE}'`)
     await registerSource(db, true)
     const result = await create()
