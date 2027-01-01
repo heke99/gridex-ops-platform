@@ -177,6 +177,7 @@ export type InboundEngineRunResult = {
     }>;
     configurationError: string | null;
     autoProcessedEdielMessages: number;
+    answerQueueWarning?: import('./inboundAnswerQueue').AnswerWarning;
     autoProcessErrors: string[];
     deferredE66Requests?: number;
     e66RequestRetryStatus?: "idle" | "deferred" | "request_received" | "request_partial" | "replaced" | "cancelled" | "held" | "error";

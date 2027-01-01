@@ -1715,6 +1715,7 @@ export async function logInboundPollRun(
       result.failedJobs > 0 ||
       result.debug.errorsByMailbox.length > 0 ||
       result.results.some(item => item.outcome === "partial" || item.outcome === "failed") ||
+      result.debug.answerQueueWarning ||
       result.debug.autoProcessErrors.length > 0
         ? "warning"
         : "success",
@@ -1738,6 +1739,7 @@ export async function logInboundPollRun(
       overdueTasks: result.overdueTasks,
       configurationError: result.debug.configurationError,
       autoProcessedEdielMessages: result.debug.autoProcessedEdielMessages,
+      ...(result.debug.answerQueueWarning ? { answerQueueWarning: result.debug.answerQueueWarning } : {}),
       autoProcessErrors: result.debug.autoProcessErrors,
       customerOperationJobs: result.debug.customerOperationJobs,
       ...(result.debug.e66RequestRetryStatus ? {

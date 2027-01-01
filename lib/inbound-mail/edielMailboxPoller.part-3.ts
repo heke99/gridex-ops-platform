@@ -443,6 +443,7 @@ export async function runInboundEdielMailEngine(
       configurationError:
         configuredMailboxes.length === 0 ? NO_ACTIVE_EDIEL_MAILBOX_ERROR : null,
       autoProcessedEdielMessages,
+      ...(answers.warning ? { answerQueueWarning: answers.warning } : {}),
       autoProcessErrors,
       ...(e66RequestRetryStatus ? { e66RequestRetryStatus, deferredE66Requests } : {}),
     },
