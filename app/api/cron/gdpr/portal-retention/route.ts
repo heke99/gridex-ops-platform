@@ -13,6 +13,7 @@ import {
   type Rpc,
   type SendClosureNotice,
 } from '@/lib/gdpr/portalRetentionCron'
+import { previewRetentionBatch } from '@/lib/gdpr/retentionPreviewBatch'
 import { runEnergySharingRetentionForCompanies } from '@/lib/gdpr/energySharingRetention'
 import { runDataAttributionRetentionForCompanies, runUnattributedAnomalyRetention } from '@/lib/gdpr/dataAttributionRetention'
 
@@ -77,7 +78,9 @@ async function run(request: NextRequest) {
   if (!authorizeScheduledRequest({ request, dedicatedSecretEnv: 'PORTAL_RETENTION_CRON_SECRET', allowVercelCron: true })) {
     return NextResponse.json({ ok: false, error: 'Unauthorized.' }, { status: 401 })
   }
-  const config = readPortalRetentionCronConfig(process.env, request.nextUrl.searchParams.get('dry_run'))
+  // Ett separat val, av som standard. Kan aldrig välja skarp körning.
+  const previewBatch = process.env.PORTAL_RETENTION_BATCH_PREVIEW === '1'
+  const config = readPortalRetentionCronConfig(process.env, previewBatch ? '1' : request.nextUrl.searchParams.get('dry_run'))
   if (!config.enabled) {
     log('disabled', {})
     return NextResponse.json({ ok: true, skipped: 'disabled' })
@@ -91,6 +94,14 @@ async function run(request: NextRequest) {
       run: async () => {
         const companyIds = await listCompanyIds()
         log('started', { runId, dryRun: config.dryRun, companyCount: companyIds.length })
+        if (previewBatch) {
+          const preview = await previewRetentionBatch({ companyIds, actorUserId: config.actorUserId, runId, rpc: serviceRpc })
+          for (const row of preview.portal) {
+            log('company_preview', { runId, companyId: row.companyId, ok: row.ok, errorCode: row.errorCode })
+          }
+          const unattributed = await runUnattributedAnomalyRetention({ actorUserId: config.actorUserId, dryRun: true, rpc: serviceRpc })
+          return { ...preview, unattributed }
+        }
         const portal = await runPortalRetentionForCompanies({
           companyIds,
           actorUserId: config.actorUserId,
@@ -116,8 +127,8 @@ async function run(request: NextRequest) {
       },
     })
     const { portal: companies, energySharing, dataAttribution, unattributed } = result
-    const failed = companies.filter(company => !company.ok).length + energySharing.filter(company => !company.ok).length
-      + dataAttribution.filter(company => !company.ok).length + (unattributed.ok ? 0 : 1)
+    const failed = companies.filter(company => !company.ok).length + (unattributed.ok ? 0 : 1)
+      + (previewBatch ? 0 : energySharing.filter(company => !company.ok).length + dataAttribution.filter(company => !company.ok).length)
     log('finished', { runId, dryRun: config.dryRun, companyCount: companies.length, failedCount: failed })
     return NextResponse.json(
       { ok: failed === 0, run_id: runId, dry_run: config.dryRun, failed_count: failed, companies, energy_sharing: energySharing, data_attribution: dataAttribution, data_attribution_unattributed: unattributed },

@@ -1214,6 +1214,7 @@
     "20270120680648_inbound_answer_queue_age.sql": "77d198510225eb33b5340150ac1afcacaa8f0234d426fbe0c863c72d814b3d60",
     "20270120680650_cron_read_indexes.sql": "49e402dc2d9d3e0bd35493aba0c75ccc6e99e06febb378c243b66e38a4923e9f",
     "20270120680651_request_saved_contract_signature.sql": "b93f9d9875fc21027d9a6695b50e727aca140cf15c4d42a7ebb35d323ca3d453",
-    "20270120680652_initial_company_contact.sql": "62d65395c4cf25fbffc3bf736f6bf9600d356cec0b1d49c8200c66f70123de6b"
+    "20270120680652_initial_company_contact.sql": "62d65395c4cf25fbffc3bf736f6bf9600d356cec0b1d49c8200c66f70123de6b",
+    "20270120680655_retention_preview_batch.sql": "dd4186c3547bd1b0690c1eea7f37d1dff3db21296792902329c1f672c5061541"
   }
 }
