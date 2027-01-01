@@ -20,7 +20,7 @@ import {buildReceivedSourceValidationEvidence} from '@/lib/ediel/core/receivedSo
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {readPhysicalAckSourceCorrelation} from '@/lib/ediel/ack/sourceCorrelation'
 import {validateEdifactEnvelope} from '@/lib/ediel/core/edifactValidation'
-import {tokenizeEdifact,segmentSourceSpan,segmentComposite} from '@/lib/ediel/core/edifactTokenizer'
+import {tokenizeEdifact,segmentComposite} from '@/lib/ediel/core/edifactTokenizer'
 import {processInboundEdielMessage} from '@/lib/ediel/flows/inboundProcessing'
 import {reviewReceivedStructuralSource} from '@/lib/ediel/sources/reviewReceivedStructuralSource'
 import {readReceivedProdatFinalResponsePlan} from '@/lib/ediel/core/receivedProdatFinalResponsePlan'
@@ -34,7 +34,7 @@ import {createRequestedChangeSupplyFixture} from './helpers/ediel-requested-chan
 import {createBilateralSourceOperator,bilateralSourceOperatorPermissions} from './helpers/ediel-bilateral-customer-native-fixture'
 import {seedOriginalMailboxNative} from './helpers/originalMailboxNative'
 import {futureNativeSupplyDate,nativeSql as sql,literal} from './helpers/ediel-normal-switch-native-fixture'
-import {raw,line,characteristic,type Parts} from '../__tests__/fixtures/prodat-register'
+import {changeWire} from '../__tests__/fixtures/prodat-meter-exchange'
 import {registerUtiltsIssuer,seedUtiltsIssuerHistoryGround} from './helpers/utiltsConsumptionParties'
 
 const external=vi.hoisted(()=>({send:vi.fn()}))
@@ -66,36 +66,6 @@ async function fixture(){
   return {...f,reviewer}
 }
 type Fixture=Awaited<ReturnType<typeof fixture>>
-
-function changeWire(f:Fixture,oldMeter='METER-1'){
-  const instant=new Date(`${f.requestedStartDate}T00:00:00Z`);instant.setUTCDate(instant.getUTCDate()+12)
-  const minute=instant.toISOString().slice(0,10).replaceAll('-','')+'0000'
-  const reference='M-'+randomUUID().replaceAll('-','').slice(0,28)
-  // Independent full supplied wire: new meter with two distinct register rows.
-  // No caller MeterChangeSelection declares inbound conditional facts.
-  const body:Parts[]=[
-    ['NAD','FR',[f.receiver,'160','SVK'],'','','','','','','SE'],
-    ['NAD','DO',[f.sender,'160','SVK'],'','','','','','','SE'],
-    line('1',f.external,'1','9'),['DTM',['157',minute,'203']],['DTM',['354','15','806']],
-    ...characteristic('Z13','E58'),...characteristic('Z04','Z04'),
-    ...characteristic('Z12','D',3),...characteristic('Z15','Z32'),...characteristic('Z14','L639Q',3),
-    ...characteristic('Z16','201',3),...characteristic('Z02','1',3),...characteristic('Z05','6',3),
-    ['RFF',['MG','NEW-METER']],['RFF',['Z02',oldMeter]],['RFF',['Z05',f.gridAreaCode]],['RFF',['LI',reference]],
-    ['NAD','Z02',[f.brpEdielId,'160','SVK']],
-    line('2',f.external,'2','9'),...characteristic('Z16','202',3),
-    ...characteristic('Z02','1',3),...characteristic('Z05','6',3),
-  ]
-  let wire=raw(body,'Z10').replace('+S+R+',`+${f.receiver}:14+${f.sender}:14+`)
-    .replace('BGM+Z10+D+9+AB',`BGM+Z10+${reference}+9+AB`)
-  const tokens=tokenizeEdifact(wire),header=tokens.segments.find(s=>s.tag==='UNB')!,span=segmentSourceSpan(header)!
-  const parts=header.raw.split(tokens.una.dataElementSeparator)
-  const marketClock=new Date(Date.now()+3600000).toISOString().replace(/[-:TZ.]/g,'').slice(0,12)
-  while(parts.length<12)parts.push('')
-  parts[4]=`${marketClock.slice(2,8)}:${marketClock.slice(8,12)}`;parts[5]=reference;parts[9]='1';parts[11]='1'
-  wire=(wire.slice(0,span.startOffset)+parts.join(tokens.una.dataElementSeparator)+wire.slice(span.endOffset))
-    .replace('DTM+137:202609171200:203',`DTM+137:${marketClock}:203`).replace("UNZ+1+I'",`UNZ+1+${reference}'`)
-  return {wire,reference,minute}
-}
 
 // A new read after normal failure, before the retained extra resolver/recorder.
 // This is not the failed normal read's return and cannot approve any effect.
@@ -197,17 +167,12 @@ function effects(f:Fixture,source:string){
 it('first genuine two-register Z10 is staged, reviewed, applied and physically acknowledged once',async()=>{
   const f=await fixture(),change=changeWire(f),source=await receive(f,change.wire)
   const early=effects(f,source.sourceId)
-  expect(early.receipts).toEqual([])
+  expect(early.receipts).toHaveLength(1)
   expect(early.acks.filter(ack=>ack.family==='CONTRL')).toHaveLength(1)
-  expect(early.acks.filter(ack=>ack.family==='APERAK'&&ack.outcome==='positive')).toEqual([])
-  expect(await readReceivedProdatFinalResponsePlan({companyId:f.companyId,sourceMessageId:source.sourceId,rawPayload:change.wire})).toBeNull()
-  const reviewed=await reviewReceivedStructuralSource({companyId:f.companyId,environment:'test',sourceMessageId:source.sourceId,
-    reviewerUserId:f.reviewer.id,confirmedOriginal:true,replacesSourceMessageId:null})
-  expect(reviewed,JSON.stringify({reviewed,canonical:source.diagnostic})).toMatchObject({status:'recorded',sourceDisposition:'accepted'})
-  const cases=sql<{id:string}[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object('id',id)),'[]') FROM public.ediel_inbound_cases WHERE company_id=${literal(f.companyId)} AND ediel_message_id=${literal(source.sourceId)}`)
-  expect(cases).toHaveLength(1)
-  const approve=()=>approveEdielInboundCase({companyId:f.companyId,actorUserId:f.reviewer.id,caseId:cases[0].id})
-  expect(await approve()).toMatchObject({status:'applied'})
+  expect(early.acks.filter(ack=>ack.family==='APERAK'&&ack.outcome==='positive')).toHaveLength(1)
+  const cases=sql<{id:string;status:string;note:string}[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'status',status,'note',review_decision->>'note')),'[]')
+    FROM public.ediel_inbound_cases WHERE company_id=${literal(f.companyId)} AND ediel_message_id=${literal(source.sourceId)}`)
+  expect(cases).toEqual([expect.objectContaining({status:'applied',note:expect.stringContaining('Automatiskt mätarbyte')})])
   const final=await readReceivedProdatFinalResponsePlan({companyId:f.companyId,sourceMessageId:source.sourceId,rawPayload:change.wire})
   expect(final).toMatchObject({totalObjectCount:1,plans:[{effectKind:'structural',outcome:'positive',acknowledgedReferences:[change.reference]}]})
   const committed=effects(f,source.sourceId),positive=committed.acks.filter(ack=>ack.family==='APERAK'&&ack.outcome==='positive')
@@ -225,7 +190,7 @@ it('first genuine two-register Z10 is staged, reviewed, applied and physically a
   expect(snapshot.error).toBeNull()
   const version=inspectStructuralReadset({companyId:f.companyId,environment:'test',cutoffAt:cutoff},snapshot.data).versions.find(v=>v.sourceMessageId===source.sourceId)
   expect(version?.wire).toMatchObject({meterNumber:'NEW-METER',oldMeterNumber:'METER-1',registers:[{registerId:'201'},{registerId:'202'}]})
-  await approve()
+  await processInboundEdielMessage({actorUserId:f.reviewer.id,edielMessageId:source.sourceId})
   expect(effects(f,source.sourceId)).toEqual(committed)
   expect(await readReceivedProdatFinalResponsePlan({companyId:f.companyId,sourceMessageId:source.sourceId,rawPayload:change.wire})).toEqual(final)
   expect(createHash('sha256').update(source.wire).digest('hex')).toBe(source.mail.sourcePayloadHash)

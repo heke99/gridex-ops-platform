@@ -11,8 +11,7 @@ import { prodatRegisterGroups } from '@/lib/ediel/prodat/prodatRegisterGroups'
 import type { SenderTransportIssue } from '@/lib/ediel/prodat/receivedSenderTransport'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 
-// Z04 och Z05 för en okänd anläggning får en handläggare registrera i dag (PM.14, NY.61). De avvisas bara när en person har
-// valt det på uppgiften (Svara nätägaren) och skälet fortfarande stämmer med bolagets egna uppgifter.
+// Handläggare kan registrera en ny anläggning (PM.14, NY.61). Bara en entydigt främmande Z04L/LK får ett automatiskt nej.
 export type RefusalReason = 'point_unknown'
 const CHOSEN_CODES = ['Z04', 'Z05']
 const NEEDS_OWN_POINT = ['Z06', 'Z10']
@@ -39,7 +38,7 @@ export async function receivedOwnFactIssues(message: EdielMessageRow): Promise<S
   if (await receivedBefore(message, raw)) return [issue({ lineIndex: -1 }, 'PRODAT_DOCUMENT_RECEIVED_BEFORE', 'BGM/C106/1004',
     'Samma meddelande har redan tagits emot.', prodatApplicationDiagnostic('103', input, [], 'PRODAT26A:§3.3:40/103', undefined, 'header'))]
 
-  const chosen = CHOSEN_CODES.includes(code) ? await chosenRefusals(message, companyId) : new Map<number, RefusalReason>()
+  const chosen = CHOSEN_CODES.includes(code) ? await chosenAnswers(message, companyId) : new Map<number, RefusalReason>()
   const issues: SenderTransportIssue[] = []
   for (const group of groups) {
     const scope = group.segments.map(token => token.raw), point = group.itemId ?? '', li = reference(group, 'LI')
@@ -57,7 +56,9 @@ export async function receivedOwnFactIssues(message: EdielMessageRow): Promise<S
       continue
     }
     const refusal = chosen.get(group.lineIndex + 1)
-    if (refusal && (await groupRefusals(message, companyId, group, point, li)).includes(refusal)) {
+    const automatic = !refusal && code === 'Z04' && groups.length === 1 && !chosen.size
+      && await canRejectUnknownConfirmation(message, companyId, group, point, li)
+    if (automatic || (refusal && (await groupRefusals(message, companyId, group, point, li)).includes(refusal))) {
       issues.push(issue(group, 'PRODAT_INSTALLATION_UNKNOWN', 'LIN/C212/7140', 'Anläggningen finns inte hos bolaget.',
         prodatApplicationDiagnostic('105', input, scope, 'PRODAT26A:§3.3:40/105;ACK-T25', group.lineIndex)))
       continue
@@ -68,6 +69,30 @@ export async function receivedOwnFactIssues(message: EdielMessageRow): Promise<S
       prodatApplicationDiagnostic('105', input, scope, 'PRODAT26A:§3.3:40/105;ACK-T25', group.lineIndex)))
   }
   return issues
+}
+
+async function canRejectUnknownConfirmation(message: EdielMessageRow, companyId: string, group: Group, point: string, li: string) {
+  if (!/^\d{18}$/.test(point) || group.identityAgency !== '9' || !PLAIN.test(li) || message.customer_id
+    || message.metering_point_id || message.site_id || message.switch_request_id || message.outbound_request_id) return false
+  const { segments, una } = tokenizeEdifact(message.raw_payload!)
+  const bgm = segments.filter(row => row.tag === 'BGM')
+  const reasons = group.segments.flatMap((row, i, all) => row.tag === 'CCI' && segmentComposite(row, 2, una)[0] === 'Z13'
+    && all[i + 1]?.tag === 'CAV' ? [segmentComposite(all[i + 1], 1, una)[0]] : [])
+  const parties = group.segments.filter(row => row.tag === 'NAD' && segmentComposite(row, 1, una)[0] === 'UD')
+  if (bgm.length !== 1 || segmentComposite(bgm[0], 3, una)[0] !== '9' || parties.length !== 1
+    || reasons.length !== 1 || !['Z22', 'Z23'].includes(reasons[0])) return false
+  const installations = group.segments.filter(row => row.tag === 'NAD' && segmentComposite(row, 1, una)[0] === 'IT')
+  if (installations.length !== 1 || segmentComposite(installations[0], 2, una)[0] !== point) return false
+  const [customer, type, agency] = segmentComposite(parties[0], 2, una)
+  if (!/^(?:\d{10}|\d{12})$/.test(customer) || !['SE1', 'SE2'].includes(type) || agency !== '260'
+    || await ownCase(message, companyId, li) || await ownPoint(message, companyId, point)
+    || await sentContains(message, companyId, customer.slice(-10))) return false
+  const { supabaseService } = await import('@/lib/supabase/service')
+  const { data, error } = await supabaseService.rpc('ediel_z04_without_candidate_v1', {
+    p_company_id: companyId, p_message_id: message.id, p_point: point, p_li: li, p_customer: customer,
+  })
+  // Före migrering eller vid ofullständig läsning ligger ärendet kvar för granskning.
+  return !error && data === true
 }
 
 /** Skälen som reglerna tillåter och som är sanna för raden. Anvisning (Z26) och mottagning av el (Z70) gäller ofta en ny anläggning. */
@@ -104,13 +129,15 @@ export async function repliedOutsideEdiel(message: EdielMessageRow): Promise<boo
   return data.length > 0
 }
 
-async function chosenRefusals(message: EdielMessageRow, companyId: string): Promise<Map<number, RefusalReason>> {
+async function chosenAnswers(message: EdielMessageRow, companyId: string): Promise<Map<number, RefusalReason | null>> {
   const { data, error } = await (await ownRows(companyId))('ediel_answer_choices', 'line_no,reason,choice').eq('message_id', message.id).limit(1000)
   // Innan tabellen finns i databasen kan ingen ha valt ett svar. Mottagningen ska då gå som förut.
   if (error && ['42P01', 'PGRST205'].includes(String((error as { code?: string }).code))) return new Map()
   if (error || !Array.isArray(data)) throw new Error('prodat_own_facts_unavailable')
-  if (data.some(row => row.choice === 'elsewhere')) return new Map()
-  return new Map((data as { line_no: number; choice: string; reason: RefusalReason }[]).filter(row => row.choice === 'refuse').map(row => [row.line_no, row.reason]))
+  // Även ett valt byte eller ett svar utanför Ediel spärrar ett nytt automatiskt nej.
+  const elsewhere = data.some(row => row.choice === 'elsewhere')
+  return new Map((data as { line_no: number; choice: string; reason: RefusalReason }[])
+    .map(row => [row.line_no, !elsewhere && row.choice === 'refuse' ? row.reason : null]))
 }
 
 type Reply = { data: unknown; error: unknown }

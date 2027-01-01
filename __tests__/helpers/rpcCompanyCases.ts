@@ -709,6 +709,10 @@ export const CASES: Record<string, Case | Case[]> = {
       update public.outbound_requests set status='sent';
       update public.ediel_messages m set outbound_request_id=r.id from public.outbound_requests r where r.company_id=m.company_id`,
   },
+  ediel_z04_without_candidate_v1: {
+    args: () => ({ p_point: '735999876543210123', p_li: 'OKAND-LI-97463', p_customer: '197511118888' }),
+    prepare: () => message('PRODAT', 'Z04', 'inbound', 'customer_id=null,site_id=null,metering_point_id=null,switch_request_id=null,outbound_request_id=null'),
+  },
   // Båda bolagen har en godkänd returväg. Utkorgens id används för svaret
   // så att original, svar, källkoppling och ruttprofil kan bytas oberoende.
   ediel_ack_mirrors_prodat_subaddress_v1: {
