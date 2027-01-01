@@ -1,6 +1,8 @@
--- Del 20, före 20270120680640–641. Endast läsning. Alla 8 rader ska visa ok.
+-- Del 20, före 20270120680640–641 och 20270120680643. Endast läsning. Alla 10 rader ska visa ok.
 WITH krav(funktion, summa) AS (
   VALUES
+    ('gridex_billing_source.bases_v1(uuid,uuid[],boolean,boolean)','b9ebfe7588466f2717f5ce4579449e2a'),
+    ('gridex_utilts_binding.check_metering_result_v1(public.metering_values,jsonb,text)','81a5f049353dc3ecc7feab1cc25cb479'),
     ('gridex_e66_intake.source_probe_of_v1(uuid,uuid,text,integer,jsonb,text)','293a462b9a8259b395a4667a3df2bbd4'),
     ('gridex_billing_source.basis_key_v1(uuid,uuid)','d41076985c06fada05274a08e6b907b6'),
     ('gridex_received_sources.supply_basis_key_v1(uuid,uuid)','5595f50f94b5b2f6e68231f3b073769b'),
