@@ -721,8 +721,20 @@ it('prövar de fasta rutterna med bolagets godkända avsändarprofil', async () 
   expect(summary.includes('Provnät · PRODAT/Z03 · production Ediel-ID ' + GRID.ediel)).toBe(false)
   expect(summary.includes('production lock locked')).toBe(false)
   if (useCompanyScreens) {
-    // Alla aktuella nätägare i provkatalogen, även om en väg saknas.
-    // Ett godkännande av Z03 får inte öppna mätvärden av sig självt.
+    // En nätägare saknar helt väg i provkatalogen. Inga profiler får
+    // tillhöra den aktören. För övriga kontrolleras varje verifierad väg.
+    const owners = await stack.db().query(`select a.actor_id as owner,
+      count(distinct c.route_id)::int as routes, count(distinct m.route_profile_id)::int as linked
+      from platform_actor_roles a
+      left join platform_actor_routes r on r.actor_id=a.actor_id and r.environment='production'
+        and r.status='active' and r.is_verified
+      left join gridex_registry_import.route_market_current c on c.route_id=r.id
+      left join company_market_party_routes m on m.market_party_id=a.actor_id and m.company_id=$1
+      where a.actor_role='grid_owner' and a.is_active
+      group by a.actor_id`, [company])
+    expect(owners.rows).toHaveLength(2)
+    expect(owners.rows).toContainEqual({ owner: OTHER_GRID.actor, routes: 0, linked: 0 })
+    expect(owners.rows).toContainEqual(expect.objectContaining({ owner: GRID.actor, routes: 2 }))
     const { rows } = await stack.db().query(`select r.message_family as family,
       count(distinct r.id)::int as expected, count(distinct p.id)::int as prepared
       from gridex_registry_import.route_market_current c
