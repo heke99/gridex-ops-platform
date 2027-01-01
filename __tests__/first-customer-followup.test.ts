@@ -1,0 +1,233 @@
+import { readFileSync } from 'node:fs'
+import { expect, it, vi } from 'vitest'
+import { disposableCustomerDatabase } from './helpers/disposableCustomerDatabase'
+import { createNativeRestStack } from './helpers/nativeRestStack'
+import { agentChain, configureSupplyFixture, principals } from './helpers/agentSupplyChain'
+import { id, quietly, smtpEnvironment } from './helpers/supplyReceptionStack'
+import { newCompany, registrar } from './helpers/customerStartCatalog'
+import { applyForwardMigration } from './helpers/forwardMigration'
+import { installJourneyMigrations } from './helpers/collection13Journey'
+import { sendContractSignatureLinkAction } from '@/app/admin/customers/[id]/contracts/[contractId]/signature/actions'
+import { tokenHash } from './helpers/signableContractFixture'
+import { minimalPdf } from './helpers/minimalPdf'
+import { initialIntakeActionState } from '@/app/admin/customers/actionState'
+import { createCustomerAction } from '@/app/admin/customers/actions.part-3'
+import { requireAdminCustomerIntakeContext } from '@/lib/customers/adminIntakeScope'
+import { supabaseService } from '@/lib/supabase/service'
+
+const blocked = vi.hoisted(() => vi.fn(async () => { throw Error('Extern leverans förbjuden') }))
+vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: blocked }) } }))
+vi.mock('server-only', () => ({}))
+vi.mock('next/navigation', () => ({
+  redirect: (url: string) => { throw Object.assign(Error(decodeURIComponent(url)), { url }) },
+  unstable_rethrow: (e: { url?: string }) => { if (e?.url) throw e },
+}))
+vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('next/headers', () => ({ cookies: async () => stack.cookieStore, headers: async () => new Headers() }))
+const stack = createNativeRestStack(process.env.GRIDEX_CUSTOMER_TEST_DIR ? disposableCustomerDatabase : undefined)
+// PGlite runs the planned move. PostgreSQL also handles an unannounced end
+// without exhausting the embedded database's stack.
+const plannedMove = !process.env.GRIDEX_CUSTOMER_TEST_DIR
+const company = {
+  id: id(4500), actor: id(4504), key: 'Provel', n: 1, brp: '52005', ediel: '42005',
+  grid: id(4501), route: id(4502), profile: id(4503)
+}
+const point = '735999888000000093'
+const days = { start: '2026-11-30', end: '2026-12-02' }
+const chain = agentChain(stack, days)
+const path = (name: string) => readFileSync('supabase/migrations/' + name + '.sql', 'utf8')
+
+async function register() {
+  const db = stack.db()
+  // Samma roller som i kundintaget. agentChain har redan läst in grunddata för gallring och rättelser.
+  await db.exec('grant usage on schema extensions to service_role')
+  await db.exec(path('20260819070622_pr164_review_remediation_v2')
+    .match(/^create or replace function private\.gridex_normalize_fixed_area_snapshot_v1[\s\S]*?^\$\$;$/m)![0])
+  await db.exec(path('20260802203000_canonical_runtime_consistency_hardening')
+    .match(/insert into public\.canonical_tenant_access_role_mapping[\s\S]*?;/i)![0])
+  await db.exec(readFileSync('scripts/sql/staff-native-role-catalog-fixture.sql', 'utf8'))
+  // Spela inte om äldre rollistor efter att nya rättigheter har tillkommit.
+  await db.exec(path('20260522_customer_flow_access_repair'))
+  await db.exec(path('20260924003708_communication_permission_registry_completion'))
+  if (plannedMove) {
+    await applyForwardMigration(db, '20261202170100_customer_move_out_self_service_and_handler_permission.sql')
+    await applyForwardMigration(db, '20261202190000_staff_role_profile_move_out_admins.sql')
+  }
+  await installJourneyMigrations(db)
+  await db.query("insert into auth.users(id,email,email_confirmed_at) values ($1,'registrering@example.invalid',now())", [registrar])
+  await db.query("insert into user_profiles(id,email,user_status,must_change_password) values ($1,'registrering@example.invalid','active',false)", [registrar])
+  await db.query("insert into admin_users(user_id,role,is_active) values ($1,'super_admin',true)", [registrar])
+  await newCompany(db, company.id, id(4504), 1)
+  // PostgreSQL has its own wall clock. Align the recorded date of the accepted
+  // invitation to the fixture timeline, without changing its status or role.
+  if (process.env.GRIDEX_CUSTOMER_TEST_DIR) {
+    const accepted = await db.query(`update company_memberships set accepted_at='2026-10-28T08:00:00Z'
+      where company_id=$1 and user_id=$2 and accepted_at is not null and status='active'
+      and is_active and membership_role='company_admin' returning user_id`, [company.id, company.actor])
+    expect(accepted.rows).toEqual([{ user_id: company.actor }])
+  }
+  expect((await db.query('select sender_email,domain from company_email_settings where company_id=$1', [company.id])).rows)
+    .toEqual([{ sender_email: 'bolag1@example.invalid', domain: 'example.invalid' }])
+  await db.query(`update company_email_settings set verification_status='verified',verified_at=now(),
+    sender_mode='verified_domain',readiness_status='ready' where company_id=$1`, [company.id])
+  await configureSupplyFixture(db, company, 'file_export')
+  await quietly(db, `update companies set status='active', is_active=true, operating_environment='test',
+    lifecycle_status='active', is_paused=false where id='${company.id}';
+    insert into tenant_counterparty_relations(company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,svk_approved_on)
+    values ('${company.id}','test','${principals[0].actor}','ediel_transport_agent',true,'2025-01-01','EDI-42005','2025-01-01','{electricity_supplier}','2025-01-01')`)
+  stack.signIn(company.actor, company.id)
+  const { actor, companyId } = await requireAdminCustomerIntakeContext()
+  expect(companyId).toBe(company.id)
+  expect(actor).toMatchObject({ userId: company.actor, isPlatformAdmin: false, roles: ['company_admin'] })
+  expect(actor.permissions).toContain('contracts.request_signature')
+  expect(actor.permissions).toContain('communication.send')
+  expect(actor.permissions).toContain('communication.read')
+  if (plannedMove) {
+    expect(actor.permissions).toContain('customers.move_out.register')
+    expect(actor.permissions).toContain('masterdata.write')
+  }
+  expect((await db.query(`select public.gridex_actor_has_company_permission($1,$2,'communication.send')
+      and public.gridex_actor_has_company_permission($1,$2,'communication.read') as allowed`,
+    [company.actor, company.id])).rows).toEqual([{ allowed:true }])
+  expect(actor.permissions).not.toContain('contracts.create')
+  expect((await db.query('select 1 from user_permissions where company_id=$1', [company.id])).rows).toEqual([])
+}
+
+async function intake() {
+  const form = new FormData()
+  for (const [k, v] of Object.entries({
+    companyId: company.id, intakeFlowType: 'switch', customerType: 'private', firstName: 'Syntetisk', lastName: 'Kund',
+    personalNumber: '199001011239', email: point + '@example.invalid', street: 'Street', postalCode: '12345', city: 'Town',
+    country: 'SE', facilityId: point, meterPointId: point, gridAreaCode: 'TES', gridOwnerId: company.grid,
+    priceAreaCode: 'SE3', contractTypeOverride: 'fixed', fixedPriceOrePerKwh: '120', overrideReason: 'Provavtal',
+    requestedStartMode: 'specific_date', contractStartDate: days.start, contractSigningMethod: 'draft',
+    authorizationStatus: 'signed', authorizationValidFrom: '2026-10-01', authorizationValidTo: '2027-01-31',
+  })) form.set(k, v)
+  for (const field of ['signedPowerOfAttorneyFile']) {
+    form.set(field, new File([new Uint8Array(minimalPdf(field))], field + '.pdf', { type: 'application/pdf' }))
+  }
+  const r = await createCustomerAction(initialIntakeActionState, form)
+  expect(r.status, JSON.stringify(r)).toBe('success')
+  const customer = r.createdCustomerId!
+  expect((await stack.db().query(`select id,status,signed_at is not null as signed from customer_contracts
+    where company_id=$1 and customer_id=$2`, [company.id, customer])).rows)
+    .toEqual([{ id: r.createdContractId, status: 'draft', signed: false }])
+  const sign = new FormData()
+  sign.set('customer_id', customer)
+  sign.set('contract_id', r.createdContractId!)
+  sign.set('signature_command_id', id(4508))
+  sign.set('recipient_email', point + '@example.invalid')
+  await expect(sendContractSignatureLinkAction(sign)).rejects.toThrow('färdigställa')
+  const [poa] = (await stack.db().query<{ reference: string }>(`select reference from powers_of_attorney
+    where company_id=$1 and customer_id=$2 and status='signed'`, [company.id, customer])).rows
+  expect(poa.reference).toBeTruthy()
+  async function signSaved(legal: string) {
+    const db = stack.db()
+    await quietly(db, `insert into legal_bundle_version_documents(id,legal_bundle_version_id,module_key,title,rendered_body,content_sha256,template_version,unresolved_variables)
+      values('${id(4520)}','${legal}','power_of_attorney','Fullmakt','Påhittad fullmaktstext',
+      encode(sha256(convert_to('Fullmakt'||chr(10)||'Påhittad fullmaktstext','UTF8')),'hex'),'v1','{}')`)
+    await db.exec(`set role service_role; set request.jwt.claims='{"role":"service_role"}'`)
+    try {
+      const hash = tokenHash('Lokal provkund 45')
+      const request = await db.query(`select public.gridex_prepare_customer_contract_signature_request_v1(
+        $1,$2,$3,$4,$5,now()+interval '1 day',$6,'internal')->>'ok' as ok`,
+        [company.id, customer, r.createdContractId, hash, point + '@example.invalid', company.actor])
+      expect(request.rows).toEqual([{ ok: 'true' }])
+      const signed = await db.query(`select public.gridex_finalize_customer_contract_signature_v4(
+        $1,'ip-summa','Provläsare','192.0.2.8',true,$2,'ops_online_poa_v1',null,$3::jsonb) as receipt`,
+        [hash, ['supplier_switch', 'facility_information_lookup'], JSON.stringify({ payment_obligation: { version: 'payment_obligation_v1', accepted: true } })])
+      expect((await db.query(`select status,signed_at is not null as signed from customer_contracts
+        where company_id=$1 and customer_id=$2 and id=$3`, [company.id, customer, r.createdContractId])).rows,
+        JSON.stringify(signed.rows)).toEqual([{ status: 'signed', signed: true }])
+    } finally { await db.exec('reset role') }
+  }
+  return chain.switchIn(company, 'regular', {
+    customer, site: r.createdSiteId!, pointId: r.createdMeteringPointId!,
+    contract: r.createdContractId!, point, identity: '199001011239', reference: poa.reference, signSaved
+  })
+}
+
+it('följer första kunden med den första bolagsansvariga i ett nytt bolag', async () => {
+  for (const [k, v] of Object.entries(smtpEnvironment)) vi.stubEnv(k, v)
+  const files = new Map<string, Blob>()
+  const storage = vi.spyOn(supabaseService.storage, 'from').mockImplementation(() => ({
+    upload: async (name: string, file: Blob) => {
+      files.set(name, file)
+      return { data: { path: name }, error: null }
+    },
+    download: async (name: string) => ({ data: files.get(name), error: null }),
+  }) as unknown as ReturnType<typeof supabaseService.storage.from>)
+  try {
+    let time = Date.parse('2026-10-28T08:00:00Z')
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => ++time)
+    try { await chain.start({ journey: true }); await register() } finally { clock.mockRestore() }
+    vi.setSystemTime(new Date('2026-11-01T11:00:00Z'))
+    stack.signIn(company.actor, company.id)
+    const a = await intake()
+    expect(files.size).toBeGreaterThanOrEqual(1)
+    vi.setSystemTime(new Date('2026-12-10T09:00:00Z'))
+    stack.signIn(company.actor, company.id)
+    const period = await chain.activate(a)
+    await chain.readings(a, days.start)
+    await chain.invoice(a, '2026-11', period, 24)
+    vi.setSystemTime(new Date('2026-12-11T09:00:00Z'))
+    await chain.readings({ ...a, c: { ...company, n: 2 } }, days.start)
+    const result = await stack.db().query(`select sum(quantity_kwh)::int as kwh,count(*)::int as n
+      from normalized_metering_values where company_id=$1 and customer_id=$2 and revision_status='current'`, [company.id, a.customer])
+    expect(result.rows).toEqual([{ kwh: 48, n: 24 }])
+    if (plannedMove) await chain.planMove(a, '2026-12-01')
+    // Both paths must end the very same period with the network's Z05 receipt.
+    await chain.moveOut(a, period)
+    const db = stack.db()
+    const invoices = async () => (await db.query(`select i.customer_id, i.customer_contract_id, u.supply_period_id,
+      u.underlay_month as month, i.total_kwh::float8 as kwh, i.amount_inc_vat::float8 as amount,
+      p.status, i.status as item, i.attempt_count as attempts, i.sent_at, p.invoice_number
+      from customer_invoices p join invoice_export_items i on p.company_id=i.company_id and p.invoice_export_item_id=i.id
+      join billing_underlays u on u.company_id=i.company_id and u.id=i.billing_underlay_id
+      where p.company_id=$1 order by u.underlay_month,i.total_kwh`, [company.id])).rows
+    stack.signIn(company.actor, company.id)
+    const corrections = (await db.query<{ id: string; basis: string }>(`select t.id, u.id as basis from customer_operation_tasks t
+      join billing_underlays u on u.company_id=t.company_id and u.id::text=t.metadata->>'billingUnderlayId'
+      where t.company_id=$1 and t.customer_id=$2 and t.task_type='billing_underlay_correction_review' and t.status='open'
+      and u.supply_period_id=$3 and u.underlay_month=11`,[company.id,a.customer,period])).rows
+    expect(corrections).toHaveLength(1)
+    const { releaseCorrectedUnderlay } = await import('@/lib/billing/underlayCorrectionDecision')
+    const release = await releaseCorrectedUnderlay({ companyId:company.id, actorUserId:company.actor, action:'void_draft',
+      taskId:corrections[0].id, underlayId:corrections[0].basis, partnerChecked:false,
+      reason:'Nätägaren har rättat mätvärdena för 30 november.' })
+    expect(release.recalculable).toBe(true)
+    const input = { companyId: company.id, billingMonth: '2026-11' }
+    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+    const { calculatePricingPreviewForBillingMonth } = await import('@/lib/pricing/engine')
+    const { prepareInvoiceDraftsForReview } = await import('@/lib/billing/invoiceReviewPrepare')
+    const ready = await generateBillingUnderlaysForMonth({ ...input, createdBy: company.actor })
+    expect(ready.readyForPricing, JSON.stringify(ready)).toBe(1)
+    const prices = await calculatePricingPreviewForBillingMonth({ ...input, persist: true })
+    expect(prices, JSON.stringify(prices.errors)).toMatchObject({ priced: 1, errors: [] })
+    const prepare = (billingMonth:string) => prepareInvoiceDraftsForReview({ ...input, billingMonth, environment:'test',provider:'file_export', actorUserId:company.actor })
+    const draft = await prepare('2026-11')
+    expect(draft, JSON.stringify(draft)).toMatchObject({ created: 1, failed: 0, errors: [] })
+    await chain.readings(a,'2026-12-01')
+    await chain.invoice(a,'2026-12', period, 24)
+    for(const month of ['2026-11','2026-12']) expect(await prepare(month)).toMatchObject({created:0, failed:0, alreadyPrepared:1})
+    const current = { customer_id: a.customer, customer_contract_id: a.contract, supply_period_id: period,
+      status: 'draft', item: 'pending', attempts: 0, sent_at: null, invoice_number: null }
+    // Nätägaren har rättat mängden. Priset är fortfarande 1,20 kr per kWh plus moms.
+    expect(await invoices()).toEqual([
+      { ...current, month: 11, kwh: 24, amount: 36, status: 'void', item: 'cancelled' },
+      { ...current, month: 11, kwh: 48, amount: 72 },
+      { ...current, month: 12, kwh: 24, amount: 36 },
+    ])
+    expect((await db.query('select 1 from invoice_export_attempts where company_id=$1', [company.id])).rows).toEqual([])
+    expect((await db.query(`select status from customer_operation_tasks where company_id=$1 and customer_id=$2
+      and metering_point_id=$3 and task_type='final_invoice_pending'`,[company.id,a.customer,a.pointId])).rows).toEqual([{status:'open'}])
+  } finally {
+    storage.mockRestore()
+    vi.useRealTimers()
+    await stack.stop()
+    vi.unstubAllEnvs()
+    expect(blocked).not.toHaveBeenCalled()
+    expect(stack.unsupported).toEqual([])
+  }
+}, 600_000)

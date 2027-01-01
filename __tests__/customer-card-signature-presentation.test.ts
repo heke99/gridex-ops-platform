@@ -1,4 +1,5 @@
 import React from 'react'
+import { getRoleProfilePermissions } from '@/lib/admin/accessModel'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -9,6 +10,7 @@ const ids = vi.hoisted(() => ({
 }))
 const state = vi.hoisted(() => ({
   permissions: ['customers.read'],
+  membership: {} as Record<string, unknown>,
   platform: false,
   actorMayWrite: true,
   companyMaySign: true,
@@ -20,7 +22,7 @@ const state = vi.hoisted(() => ({
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/admin/guards', () => ({
   requireAdminPageAccess: async () => ({
-    companyId: ids.company,
+    userId: 'actor', companyId: ids.company,
     permissions: state.permissions,
     roles: [],
     isPlatformAdmin: state.platform,
@@ -28,7 +30,9 @@ vi.mock('@/lib/admin/guards', () => ({
   isPlatformAdminContext: (context: { isPlatformAdmin: boolean }) => context.isPlatformAdmin,
   requireAdminActionAccess: async (requirement: { allOf: string[] }) => {
     state.reads.push('action-context')
-    expect(requirement.allOf).toEqual(['contracts.write', 'contracts.create'])
+    expect(requirement).toEqual({
+      anyOfGroups: [['contracts.request_signature'], ['contracts.write', 'contracts.create']],
+    })
     if (!state.actorMayWrite) throw new Error('Forbidden')
   },
 }))
@@ -60,7 +64,7 @@ vi.mock('@/lib/supabase/service', () => ({
         in: () => query,
         is: () => query,
         order: () => query,
-        maybeSingle: async () => ({ data: { company_id: ids.company, source: state.source }, error: null }),
+        maybeSingle: async () => ({ data: table === 'company_memberships' ? { status: 'active', is_active: true, accepted_at: '2025-01-01T00:00:00Z', disabled_at: null, removed_at: null, suspended_at: null, ...state.membership } : { company_id: ids.company, source: state.source }, error: null }),
         limit: async () => ({
           data: [{ id: ids.contract, contract_name: 'Provavtal', status: 'draft' }], error: null,
         }),
@@ -90,6 +94,7 @@ async function renderLayout() {
 describe('customer card signature shortcuts', () => {
   beforeEach(() => {
     state.permissions = ['customers.read']
+    state.membership = {}
     state.platform = false
     state.actorMayWrite = true
     state.companyMaySign = true
@@ -107,13 +112,26 @@ describe('customer card signature shortcuts', () => {
     expect(state.reads).toEqual(['customers', 'customer-company'])
   })
 
-  it('keeps the shortcut only when the canonical actor and the exact company can sign', async () => {
-    state.permissions.push('contracts.write', 'contracts.create')
+  it.each(['contracts.create', 'contracts.request_signature'])('keeps the shortcut only when the canonical actor and the exact company can sign (%s)', async right => {
+    state.permissions.push('contracts.write', right)
     const html = await renderLayout()
     expect(html).toContain(`href="/admin/customers/${ids.customer}/contracts/${ids.contract}/signature"`)
-    expect(state.reads).toEqual(['customers', 'customer-company', 'action-context', 'company-signing-context', 'customer_contracts'])
+    expect(state.reads).toEqual(['customers', 'customer-company', 'action-context', 'company-signing-context', ...(right === 'contracts.request_signature' ? ['company_memberships'] : []), 'customer_contracts'])
     expect(state.filters).toContainEqual(['company_id', ids.company])
     expect(state.filters).toContainEqual(['customer_id', ids.customer])
+  })
+
+  it.each(['owner', 'company_admin', 'customer_service_agent', 'customer_service_manager'])('shows signing on the customer card for %s', async role => {
+    state.permissions = getRoleProfilePermissions(role === 'owner' ? 'company_admin' : role)
+    expect(await renderLayout()).toContain(`href="/admin/customers/${ids.customer}/contracts/${ids.contract}/signature"`)
+  })
+
+  it.each(['disabled_at','removed_at','suspended_at','accepted_at'])('döljer genvägen vid fel medlemskap för %s', async date => {
+    state.permissions.push('contracts.request_signature')
+    state.membership[date] = date === 'accepted_at' ? '2099-01-01T00:00:00Z' : '2025-02-01T00:00:00Z'
+    expect(await renderLayout()).not.toContain('Online-signering')
+    expect(state.filters).toContainEqual(['user_id', 'actor'])
+    expect(state.reads).not.toContain('customer_contracts')
   })
 
   it('withholds the shortcut after a canonical write denial', async () => {

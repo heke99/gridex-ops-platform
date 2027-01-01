@@ -12,7 +12,7 @@ const io = vi.hoisted(() => ({ client: null as unknown, send: vi.fn(), resolutio
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ get supabaseService() { return io.client } }))
 vi.mock('@/lib/customers/customerOperationEvents', () => ({ emitCustomerOperationEvent: async () => undefined }))
-vi.mock('@/lib/platform/outboundFreeze', () => ({ assertOutboundAllowed: async () => undefined }))
+vi.mock('@/lib/platform/outboundFreeze', () => ({ assertManualEmailQueueAllowed: async () => undefined }))
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
 vi.mock('@/lib/tenant/operationPolicy', () => ({ getTenantOperationDecision: async () => ({ allowed: true }) }))
 vi.mock('@/lib/gdpr/restriction', () => ({ isOutboundItemProcessingRestricted: async () => false }))

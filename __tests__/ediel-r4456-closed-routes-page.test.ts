@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({
-  admin: true, failRead: false, failLog: false,
+  admin: true, showRegistry: false, failRead: false, failLog: false,
   routes: [] as Record<string, unknown>[], logs: [] as Record<string, unknown>[], filters: [] as unknown[][],
   approve: vi.fn(),
 }))
@@ -16,7 +16,13 @@ vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: async () => {
 } }))
 vi.mock('@/lib/ediel/routeProfileProductionReadiness', () => ({ approveRouteProfileForProduction: io.approve }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string) {
-  const rows = table === 'companies' ? [{ id: 'company-a', name: 'Bolag A' }, { id: 'company-b', name: 'Bolag B' }] : table === 'ediel_route_profiles' ? io.routes : []
+  const rows = io.showRegistry && table === 'gridex_route_readiness_v'
+    ? [{actor_id:'aktör',actor_name:'Provnät',actor_role:'grid_owner',message_family:'PRODAT',
+      readiness_status:'critical_missing_route',route_status:'unknown_internal_status',
+      match_status:'matched',next_step:'raw_private_step'}]
+    : io.showRegistry && table === 'platform_actor_contacts'
+      ? [{actor_id:'aktör',contact_type:'switching',email:'kontakt@example.invalid'}]
+      : table === 'companies' ? [{ id: 'company-a', name: 'Bolag A' }, { id: 'company-b', name: 'Bolag B' }] : table === 'ediel_route_profiles' ? io.routes : []
   const query: Record<string, unknown> = {
     insert: async (row: Record<string, unknown>) => { io.logs.push(row); return { error: io.failLog ? { code: 'PGRST204' } : null } },
     then: (resolve: (value: unknown) => unknown) => Promise.resolve(io.failRead && table === 'ediel_route_profiles' ? { data: null, error: { code: 'XX000' } } : { data: rows, error: null }).then(resolve),
@@ -40,7 +46,7 @@ const approve = async () => {
 const page = async () => /<section(?:(?!<\/section>)[^])*Stängda produktionsrutter[^]*?<\/section>/.exec(renderToStaticMarkup(await Page({})))?.[0] ?? null
 
 beforeEach(() => {
-  Object.assign(io, { admin: true, failRead: false, failLog: false, routes: [], logs: [], filters: [] })
+  Object.assign(io, { admin: true, showRegistry: false, failRead: false, failLog: false, routes: [], logs: [], filters: [] })
   io.approve.mockReset().mockResolvedValue({ ready: true, blockers: [] })
 })
 
@@ -97,4 +103,14 @@ it('says why a route stays closed, that a save failed, and that the log is missi
   expect(await approve()).toContain('status=error&code=route_profile_approval_failed')
   io.failLog = true
   expect(await approve()).toContain('status=error&code=route_profile_approved_without_log')
+})
+
+it('visar nästa steg och kontakt på svenska även vid okänt läge', async () => {
+  io.showRegistry = true
+  const html = renderToStaticMarkup(await Page({}))
+  expect(html).toContain('Nödvändig meddelandeväg saknas')
+  expect(html).toContain('Lägg till och kontrollera vägen för avtalsärenden')
+  expect(html).toContain('Leverantörsbyte: kontakt@example.invalid')
+  expect(html).toContain('Läge: Behöver kontrolleras')
+  expect(html).not.toMatch(/raw_private_step|unknown_internal_status|Message code|Blocker code|supplier contacts/)
 })

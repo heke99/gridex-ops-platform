@@ -48,7 +48,7 @@ function CaseTable({ title, cases }: { title: string; cases: EdielCertificationC
                 <td className="px-4 py-3 font-semibold text-slate-800">{testCase.messageFamily} {testCase.messageCode}{testCase.variant ? `-${testCase.variant}` : ''}</td>
                 <td className="px-4 py-3 font-semibold text-slate-700">{testCase.direction === 'actor_to_portal' ? 'Gridex → Portal' : 'Portal → Gridex'}</td>
                 <td className="px-4 py-3"><span className={`rounded-full border px-2.5 py-1 text-xs font-black ${statusTone(testCase.status)}`}>{testCase.status === 'approved' ? 'Skyddad regression' : formatStatusLabel(testCase.status)}</span></td>
-                <td className="px-4 py-3 font-semibold text-slate-700">{testCase.expectedContrl} CONTRL + {testCase.expectedBusinessOutcome} {testCase.expectedBusinessResponseFamily}</td>
+                <td className="px-4 py-3 font-semibold text-slate-700">{testCase.expectedContrl} Mottagningskvitto + {testCase.expectedBusinessOutcome} {testCase.expectedBusinessResponseFamily}</td>
                 <td className="px-4 py-3 font-semibold text-slate-700">{nextStep(testCase)}</td>
               </tr>
             ))}
@@ -93,14 +93,14 @@ export default async function EdielCertificationPage() {
             <div className="rounded-2xl border border-slate-200 bg-white p-4"><div className="text-xs font-black uppercase tracking-[0.14em] text-slate-600">Totalt</div><div className="mt-1 text-2xl font-black text-slate-950">{summary.total}</div></div>
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4"><div className="text-xs font-black uppercase tracking-[0.14em] text-emerald-900">Skyddad regression</div><div className="mt-1 text-2xl font-black text-emerald-950">{summary.approved}</div></div>
             <div className="rounded-2xl border border-red-200 bg-red-50 p-4"><div className="text-xs font-black uppercase tracking-[0.14em] text-red-900">Fixmål</div><div className="mt-1 text-2xl font-black text-red-950">{summary.failed}</div></div>
-            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4"><div className="text-xs font-black uppercase tracking-[0.14em] text-amber-900">Pending</div><div className="mt-1 text-2xl font-black text-amber-950">{summary.pending}</div></div>
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4"><div className="text-xs font-black uppercase tracking-[0.14em] text-amber-900">Väntar</div><div className="mt-1 text-2xl font-black text-amber-950">{summary.pending}</div></div>
           </div>
         </section>
 
-        <CaseTable title="Leverantör · PRODAT" cases={supplierProdat} />
-        <CaseTable title="Leverantör · UTILTS" cases={supplierUtilts} />
-        <CaseTable title="Energitjänsteföretag · PRODAT" cases={energyProdat} />
-        <CaseTable title="Energitjänsteföretag · UTILTS" cases={energyUtilts} />
+        <CaseTable title="Leverantör · avtalsärenden" cases={supplierProdat} />
+        <CaseTable title="Leverantör · mätvärden" cases={supplierUtilts} />
+        <CaseTable title="Energitjänsteföretag · avtalsärenden" cases={energyProdat} />
+        <CaseTable title="Energitjänsteföretag · mätvärden" cases={energyUtilts} />
       </main>
     </div>
   )

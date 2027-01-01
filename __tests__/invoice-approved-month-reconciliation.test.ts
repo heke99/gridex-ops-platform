@@ -46,8 +46,10 @@ vi.mock('@/lib/automation/locks', () => ({
   },
 }))
 vi.mock('@/lib/ediel/retention/financeCopyRetention', () => ({ requireInvoiceSourceCopiesAvailable: async () => undefined }))
-vi.mock('@/lib/integrations/billing/capway/auth', () => ({ resolveCapwayConnectionConfig: async () => ({ rawSettings: {} }) }))
-vi.mock('@/lib/integrations/billing/capway/payloadBuilder', () => ({ buildCapwayInvoicePayload: () => ({ externalReferenceCode: 'invoice-dispatch-proof' }) }))
+vi.mock('@/lib/integrations/billing/capway/auth', () => ({ resolveCapwayConnectionConfig: async () => ({ rawSettings: {}, defaultService: 'test', defaultPaymentCode: null, defaultPrintCode: null, defaultFormCode: null, defaultPreferredChannel: 'test', defaultPaymentProductCode: 'test' }) }))
+vi.mock('@/lib/integrations/billing/capway/payloadBuilder', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/integrations/billing/capway/payloadBuilder')>(),
+  buildCapwayInvoicePayload: () => ({ externalReferenceCode: 'invoice-dispatch-proof' }) }))
 vi.mock('@/lib/events/domainEvents', () => ({ emitDomainEvent: async () => undefined }))
 
 const opaqueLockDetail = 'synthetic-lock-failure-detail'

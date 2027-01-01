@@ -88,6 +88,11 @@ export async function processEdielOutbox(params: {
           run.blocked += 1
           continue
         }
+        if (result.status === 'blocked' && result.releasedForPause) {
+          await journal.note({ kind: 'outcome', ...claimBinding, status: 'released_unstarted' })
+          run.claimed -= 1
+          break
+        }
         run.results.push({ id: item.id, ...result })
         run.processed += 1
         if (result.status === 'sent' && result.delivery === 'new_acceptance') run.sent += 1

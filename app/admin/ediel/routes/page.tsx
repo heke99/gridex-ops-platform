@@ -160,20 +160,20 @@ export default async function AdminEdielRoutesPage({ searchParams }: {
   return (
     <main className="space-y-6">
       <AdminHeader
-        title="Ediel routes"
-        subtitle="Produktionsvy mot actor registry: platform_market_actors, platform_actor_roles.actor_role, platform_actor_routes och import issues. Tenant-admins ska inte kunna ändra denna masterdata."
+        title="Meddelandevägar"
+        subtitle="Här ser du aktörer, roller, meddelandevägar och fel vid inläsning. Bolagets egna användare kan inte ändra det gemensamma registret."
       />
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div>
-            <h2 className="text-lg font-semibold text-slate-950">Routes från actor registry</h2>
+            <h2 className="text-lg font-semibold text-slate-950">Meddelandevägar från aktörsregistret</h2>
             <p className="text-sm text-slate-600">Verifiera route utan att slå på autosändning. Använd separat readiness innan auto_send_allowed sätts.</p>
           </div>
           <div className="flex gap-2">
             <Link href="/admin/ediel/auto-readiness" className="rounded-xl bg-slate-900 px-3 py-2 text-sm font-medium text-white">Aktörsberedskap</Link>
-            <Link href="/admin/ediel/route-readiness" className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Öppna route-readiness</Link>
-            <Link href="/admin/ediel/routes/legacy" className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Legacy route profiles</Link>
+            <Link href="/admin/ediel/route-readiness" className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Kontrollera meddelandevägarna</Link>
+            <Link href="/admin/ediel/routes/legacy" className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Äldre inställningar för meddelanden</Link>
           </div>
         </div>
       </section>
@@ -205,7 +205,7 @@ export default async function AdminEdielRoutesPage({ searchParams }: {
           <table className="min-w-full divide-y divide-slate-200 text-sm">
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
               <tr>
-                <th className="px-3 py-3">Actor</th>
+                <th className="px-3 py-3">Aktör</th>
                 <th className="px-3 py-3">Roller</th>
                 <th className="px-3 py-3">Meddelande</th>
                 <th className="px-3 py-3">Adressering</th>

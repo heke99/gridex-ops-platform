@@ -35,7 +35,7 @@ const TEMPLATE_META: TemplateMeta[] = [
  {
  id: 'meter_values_request',
  title: 'Begär mätvärden',
- subtitle: 'UTILTS-paket för mätvärden och saknade värden',
+ subtitle: 'Prov av mätvärden och saknade värden',
  versionLabel: 'E5SE5A',
  defaultValidFrom: '2025-06-01',
  creates: ['UTILTS E66', 'UTILTS E73', 'UTILTS S02', 'CONTRL', 'APERAK'],
@@ -44,7 +44,7 @@ const TEMPLATE_META: TemplateMeta[] = [
  {
  id: 'supplier_switch',
  title: 'Leverantörsbyte',
- subtitle: 'PRODAT-paket plus kvittenser',
+ subtitle: 'Prov av avtalsärenden och kvittenser',
  versionLabel: 'Aktiv PRODAT-version',
  defaultValidFrom: '',
  creates: ['PRODAT Z03', 'PRODAT Z05', 'PRODAT Z09', 'CONTRL', 'APERAK'],
@@ -129,7 +129,7 @@ export default function EdielRuleTemplateModals({ hasProdatRule }: Props) {
  ) : null}
  {blocked ? (
  <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700">
- Kräver PRODAT
+ Kräver avtalsärenden
  </span>
  ) : null}
  </div>

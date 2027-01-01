@@ -28,17 +28,17 @@ export default async function PlatformEdielRoutesPage() {
 
   return (
     <div className="min-h-screen">
-      <AdminHeader workspaceMode="platform" title="Platform Ediel routes" subtitle="Global route-governance för Ediel och kommunikation. Company admins använder sin tenant-scopade route-yta." userEmail={admin.email} />
+      <AdminHeader workspaceMode="platform" title="Meddelandevägar för alla bolag" subtitle="Här styr plattformsadministratören hur meddelanden skickas för alla bolag. Varje bolag ser sina egna inställningar." userEmail={admin.email} />
       <div className="grid gap-4 p-4 sm:p-6 xl:grid-cols-2 xl:p-8">
         {routes.map((route) => (
           <article key={route.id} className="min-w-0 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700">{route.route_scope ?? 'scope saknas'}</span>
+              <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700">{route.route_scope ?? 'Användningsområde saknas'}</span>
               <span className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700">{route.route_type ?? 'type saknas'}</span>
               <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${route.is_active ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-slate-50 text-slate-700'}`}>{route.is_active ? 'Aktiv' : 'Inaktiv'}</span>
             </div>
             <p className="mt-4 break-all text-sm text-slate-700">Company: {route.company_id ?? 'global/okopplad'}</p>
-            <p className="mt-2 break-words text-sm font-semibold text-slate-950">{route.target_system ?? route.target_email ?? 'Target saknas'}</p>
+            <p className="mt-2 break-words text-sm font-semibold text-slate-950">{route.target_system ?? route.target_email ?? 'Mål saknas'}</p>
           </article>
         ))}
       </div>

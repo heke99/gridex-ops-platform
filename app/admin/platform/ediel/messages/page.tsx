@@ -1,3 +1,5 @@
+import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
+import { DiagnosticDetails, operatorNotice } from '@/components/admin/ediel/OperatorFeedback'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -57,9 +59,20 @@ function statusTone(status: string | null): string {
   return 'border-slate-200 bg-slate-50 text-slate-700'
 }
 
+function familyName(value: string | null | undefined) {
+  switch (value) {
+    case 'PRODAT': return 'Avtalsärende'
+    case 'UTILTS': return 'Mätvärden'
+    case 'UTILTS_ERR': return 'Fel i mätvärden'
+    case 'CONTRL': return 'Mottagningskvitto'
+    case 'APERAK': return 'Svar på meddelandet'
+    default: return 'Annat meddelande'
+  }
+}
+
 function Pill({ value }: { value: string | null | undefined }) {
   const raw = value && value.length > 0 ? value : '–'
-  return <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-bold ${statusTone(raw)}`}>{formatStatusLabel(value, '–')}</span>
+  return <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-bold ${statusTone(raw)}`}>{formatStatusLabel(value, '–', 'Kontrollera status')}</span>
 }
 
 async function listCompanies(): Promise<CompanyRow[]> {
@@ -122,7 +135,7 @@ export default async function PlatformEdielMessagesPage({ searchParams }: { sear
     <div className="min-h-screen bg-slate-50">
       <AdminHeader
         title="Global Ediel-meddelandevy"
-        subtitle="Superadminvy över inbound, outbound, ACK-kedjor och osäkra matchningar över alla tenants. Filtrera per bolag, meddelandetyp, miljö och status."
+        subtitle="Följ inkommande meddelanden, utskick och kvittenser. Filtrera på bolag, meddelandetyp, miljö och status."
         userEmail={admin.email}
         workspaceMode="platform"
       />
@@ -131,10 +144,10 @@ export default async function PlatformEdielMessagesPage({ searchParams }: { sear
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-700">Ediel message center</p>
-              <h1 className="mt-2 text-2xl font-black text-slate-950">Alla meddelanden per tenant</h1>
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-700">Meddelanden</p>
+              <h1 className="mt-2 text-2xl font-black text-slate-950">Alla meddelanden per bolag</h1>
               <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">
-                Den här vyn är byggd för drift: mailboxen är bara transport. Kontrollera alltid tenant, sender/receiver Ediel-ID, subadress, route, certifikat och status innan manuell åtgärd.
+                Brevlådan används för att skicka meddelanden. Kontrollera alltid bolaget, avsändaren, mottagaren och meddelandets riktning.
               </p>
             </div>
             <Link href="/admin/ediel/messages" className="rounded-2xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-800 hover:bg-slate-50">
@@ -144,9 +157,9 @@ export default async function PlatformEdielMessagesPage({ searchParams }: { sear
 
           <form className="mt-6 grid gap-3 md:grid-cols-5" action="/admin/platform/ediel/messages">
             <label className="text-sm font-bold text-slate-700">
-              Tenant
+              Bolag
               <select name="companyId" defaultValue={filters.companyId ?? 'all'} className="mt-1 h-11 w-full rounded-2xl border border-slate-300 bg-white px-3 text-sm">
-                <option value="all">Alla tenants</option>
+                <option value="all">Alla bolag</option>
                 {companies.map((company) => <option key={company.id} value={company.id}>{company.name ?? company.id}</option>)}
               </select>
             </label>
@@ -154,15 +167,15 @@ export default async function PlatformEdielMessagesPage({ searchParams }: { sear
               Typ
               <select name="family" defaultValue={filters.family ?? 'all'} className="mt-1 h-11 w-full rounded-2xl border border-slate-300 bg-white px-3 text-sm">
                 <option value="all">Alla</option>
-                {['PRODAT', 'UTILTS', 'CONTRL', 'APERAK', 'UTILTS_ERR'].map((family) => <option key={family} value={family}>{family}</option>)}
+                {['PRODAT', 'UTILTS', 'CONTRL', 'APERAK', 'UTILTS_ERR'].map((family) => <option key={family} value={family}>{familyName(family)}</option>)}
               </select>
             </label>
             <label className="text-sm font-bold text-slate-700">
               Riktning
               <select name="direction" defaultValue={filters.direction ?? 'all'} className="mt-1 h-11 w-full rounded-2xl border border-slate-300 bg-white px-3 text-sm">
                 <option value="all">Alla</option>
-                <option value="inbound">Inbound</option>
-                <option value="outbound">Outbound</option>
+                <option value="inbound">Inkommande</option>
+                <option value="outbound">Utgående</option>
               </select>
             </label>
             <label className="text-sm font-bold text-slate-700">
@@ -170,14 +183,14 @@ export default async function PlatformEdielMessagesPage({ searchParams }: { sear
               <select name="environment" defaultValue={filters.environment ?? 'all'} className="mt-1 h-11 w-full rounded-2xl border border-slate-300 bg-white px-3 text-sm">
                 <option value="all">Alla</option>
                 <option value="test">Test</option>
-                <option value="production">Production</option>
+                <option value="production">Drift</option>
               </select>
             </label>
             <label className="text-sm font-bold text-slate-700">
               Status
               <select name="status" defaultValue={filters.status ?? 'all'} className="mt-1 h-11 w-full rounded-2xl border border-slate-300 bg-white px-3 text-sm">
                 <option value="all">Alla</option>
-                {['draft', 'prepared', 'queued', 'sent', 'received', 'parsed', 'validated', 'acknowledged', 'failed'].map((status) => <option key={status} value={status}>{status}</option>)}
+                {['draft', 'prepared', 'queued', 'sent', 'received', 'parsed', 'validated', 'acknowledged', 'failed'].map((status) => <option key={status} value={status}>{formatStatusLabel(status, '–', 'Kontrollera status')}</option>)}
               </select>
             </label>
             <div className="md:col-span-5 flex flex-wrap gap-2">
@@ -195,10 +208,10 @@ export default async function PlatformEdielMessagesPage({ searchParams }: { sear
               <thead className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Tid</th>
-                  <th className="px-4 py-3">Tenant</th>
+                  <th className="px-4 py-3">Bolag</th>
                   <th className="px-4 py-3">Meddelande</th>
                   <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Routing</th>
+                  <th className="px-4 py-3">Meddelandeväg</th>
                   <th className="px-4 py-3">Matchning</th>
                 </tr>
               </thead>
@@ -206,23 +219,23 @@ export default async function PlatformEdielMessagesPage({ searchParams }: { sear
                 {messages.map((message) => (
                   <tr key={message.id} className="align-top">
                     <td className="px-4 py-4 text-xs text-slate-500">{formatDate(message.created_at)}</td>
-                    <td className="px-4 py-4 text-sm font-bold text-slate-900">{message.company_id ? companyNameById.get(message.company_id) ?? message.company_id : 'Ej tenant-matchad'}</td>
+                    <td className="px-4 py-4 text-sm font-bold text-slate-900">{message.company_id ? companyNameById.get(message.company_id) ?? message.company_id : 'Bolag saknas'}</td>
                     <td className="px-4 py-4">
                       <Link href={`/admin/ediel/messages/${message.id}`} className="font-bold text-slate-950 hover:text-emerald-700">
-                        {message.direction ?? '–'} · {message.message_family ?? '–'} {message.message_code ?? ''}
+                        {message.direction === 'inbound' ? 'Inkommande' : message.direction === 'outbound' ? 'Utgående' : 'Okänd riktning'} · {familyName(message.message_family)}
                       </Link>
-                      <div className="mt-1 text-xs text-slate-500">{message.environment ?? '–'} · {message.message_version ?? 'utan version'}</div>
+                      <div className="mt-1 text-xs text-slate-500">{message.environment === 'production' ? 'Drift' : message.environment === 'test' ? 'Test' : 'Okänd miljö'}<DiagnosticDetails allowed={admin.isPlatformAdmin && admin.roles.some(isPlatformSuperAdminRole)}>{message.message_family} {message.message_code} · {message.message_version ?? 'utan version'}</DiagnosticDetails></div>
                     </td>
                     <td className="px-4 py-4"><Pill value={message.status} /></td>
                     <td className="px-4 py-4 text-xs leading-6 text-slate-700">
-                      <div>Sender: <span className="font-mono">{message.sender_ediel_id ?? '–'}</span></div>
-                      <div>Receiver: <span className="font-mono">{message.receiver_ediel_id ?? '–'}</span></div>
-                      <div>AppRef: {message.application_reference ?? '–'}</div>
+                      <div>Avsändare <span className="font-mono">{message.sender_ediel_id ?? '–'}</span></div>
+                      <div>Mottagare <span className="font-mono">{message.receiver_ediel_id ?? '–'}</span></div>
+                      <DiagnosticDetails allowed={admin.isPlatformAdmin && admin.roles.some(isPlatformSuperAdminRole)}>Referens {message.application_reference ?? '–'}</DiagnosticDetails>
                     </td>
                     <td className="px-4 py-4 text-xs leading-6 text-slate-700">
-                      <div>Tenant: {message.tenant_resolution_status ?? '–'}</div>
-                      <div>Business: {message.business_match_status ?? '–'}</div>
-                      {message.failure_reason ? <div className="text-red-700">{message.failure_reason}</div> : null}
+                      <div>Bolag {formatStatusLabel(message.tenant_resolution_status, '–', 'Kontrollera bolaget')}</div>
+                      <div>Ärende {formatStatusLabel(message.business_match_status, '–', 'Kontrollera ärendet')}</div>
+                      {message.failure_reason ? <div className="text-red-700">{operatorNotice(message.failure_reason, 'Kontrollera meddelandet.')}<DiagnosticDetails allowed={admin.isPlatformAdmin && admin.roles.some(isPlatformSuperAdminRole)}>{message.failure_reason}</DiagnosticDetails></div> : null}
                     </td>
                   </tr>
                 ))}

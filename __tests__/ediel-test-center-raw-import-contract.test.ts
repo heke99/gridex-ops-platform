@@ -120,6 +120,6 @@ describe('Test Center raw EDIFACT import contract', () => {
     expect(page).toContain('type="file"')
     expect(page).toContain('name="rawEdifact"')
     expect(page).toContain('name="testScenario"')
-    expect(page).toContain('Importera, kör och öppna trace')
+    expect(page).toContain('Läs in och visa provresultat')
   })
 })

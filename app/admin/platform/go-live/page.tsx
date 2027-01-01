@@ -1,3 +1,5 @@
+import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
+import { sharedPausePanel } from './SharedPausePanel'
 import { platformMailPanel } from './PlatformMailPanel'
 import { MailStopViewHint } from './MailStopViewHint'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -20,11 +22,12 @@ export default async function PlatformGoLivePage() {
     <div className="min-h-screen">
       <AdminHeader
         title="Starta bolag i drift"
-        subtitle="Superadmin-vy för go-live. Här ska test och produktion hållas separerade, live-spärrar visas tydligt och slutlig aktivering kräver bekräftelse."
+        subtitle="Här kontrollerar plattformsadministratören vad som återstår innan bolaget kan starta. Tester hålls åtskilda från drift. Starten kräver bekräftelse."
         userEmail={admin.email}
         workspaceMode="platform"
       />
       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
+        {admin.roles?.some(isPlatformSuperAdminRole) ? await sharedPausePanel() : null}
         {await platformMailPanel() ?? <MailStopViewHint />}
         <GoLiveSetupOverview summaries={goLiveSummaries} />
         <ActorTestingStats summaries={summaries} />

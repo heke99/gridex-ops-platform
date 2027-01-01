@@ -601,13 +601,13 @@ export function AuditSection({
           Senaste ändringar
         </h2>
         <p className="mt-1 text-sm text-slate-700 ">
-          Visar senaste audit-händelser för kund, anläggningar och mätpunkter.
+          Senaste ändringar för kunden, anläggningarna och mätpunkterna.
         </p>
       </div>
 
       {auditLogs.length === 0 ? (
         <div className="p-10 text-center text-sm text-slate-700 ">
-          Inga audit-händelser hittades ännu.
+          Inga ändringar hittades.
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -731,7 +731,7 @@ export function CustomerWebsiteTraceabilityCard({
             Externa referenser
           </p>
           <h2 className="mt-2 text-xl font-semibold text-slate-950 ">
-            API- och partnerkopplingar
+            Anslutningar till andra system
           </h2>
           <p className="mt-2 max-w-4xl text-sm leading-6 text-emerald-900 ">
             Visar tekniska referenser för hemsida, kundportal och fakturapartner.

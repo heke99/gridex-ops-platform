@@ -76,10 +76,24 @@ describe('platform inbound mail diagnostics', () => {
 
     expect(html).not.toContain(rawProviderError)
     expect(html).not.toContain('synthetic secret lookup result')
-    expect(html).toContain('IMAP config: Ediel diagnostic fixture')
-    expect(html).toContain('Aktiv mailbox har nödvändig IMAP-konfiguration.')
-    expect(html).toContain('IMAP senaste pollning: Ediel diagnostic fixture')
-    expect(html).toContain('Senaste pollningen misslyckades. Kontrollera IMAP-inställningarna')
+    expect(html).toContain('Inställningar för Ediel diagnostic fixture')
+    expect(html).toContain('Brevlådan har de inställningar som behövs.')
+    expect(html).toContain('Senaste hämtning från Ediel diagnostic fixture')
+    expect(html).toContain('Det gick inte att hämta posten. Kontrollera brevlådans inställningar')
+    expect(html).not.toContain(mailboxId)
+    expect(html).not.toContain('IMAP')
+    expect(html).not.toContain('CONTRL')
+    expect(requirePlatformAdminAccess).toHaveBeenCalledOnce()
+    expect(fetchDiagnostics.mock.calls.filter(([, init]) => init?.method === 'GET')).toHaveLength(1)
+  })
+
+  it('only shows correlation in closed details for superadmin', async () => {
+    requirePlatformAdminAccess.mockResolvedValue({ isPlatformAdmin: true, roles: ['super_admin'] })
+    setMailboxRead([{ ...mailbox, last_error: 'synthetic provider detail' }])
+    const html = renderToStaticMarkup(await Page())
+    expect(html).toContain('<details class=')
+    expect(html).not.toContain('<details open')
+    expect(html).not.toContain('synthetic provider detail')
     expect(html).toContain(`&quot;mailboxId&quot;: &quot;${mailboxId}&quot;`)
     expect(html).toContain(`&quot;lastPolledAt&quot;: &quot;${pollTime}&quot;`)
     expect(requirePlatformAdminAccess).toHaveBeenCalledOnce()
@@ -93,21 +107,21 @@ describe('platform inbound mail diagnostics', () => {
 
     expect(html).not.toContain(rawStorageError)
     expect(html).toContain('Aktiva brevlådor kunde inte läsas. Försök igen.')
-    expect(html).toContain('Kontrollera databasanslutningen om felet kvarstår.')
-    expect(html).not.toContain('Ingen aktiv Ediel-mailbox finns')
+    expect(html).toContain('Kontakta supporten om felet kvarstår.')
+    expect(html).not.toContain('Det finns ingen aktiv brevlåda')
   })
 
   it('keeps configuration, parser and empty controls and does not infer a poll result from an attempt', async () => {
     setMailboxRead([mailbox])
     const html = renderToStaticMarkup(await Page())
-    expect(html).toContain('Aktiv mailbox har nödvändig IMAP-konfiguration.')
-    expect(html).toContain('Parse CONTRL')
-    expect(html).toContain('Intern cron-secret är konfigurerad.')
-    expect(html).not.toContain('IMAP senaste pollning:')
+    expect(html).toContain('Brevlådan har de inställningar som behövs.')
+    expect(html).toContain('Mottagningsbesked')
+    expect(html).toContain('Behörighet för automatisk hämtning')
+    expect(html).not.toContain('Senaste hämtning från')
 
     setMailboxRead([])
     const empty = renderToStaticMarkup(await Page())
-    expect(empty).toContain('Ingen aktiv Ediel-mailbox finns')
+    expect(empty).toContain('Det finns ingen aktiv brevlåda')
   })
 
   it('rejects access before any service request when the platform guard rejects', async () => {

@@ -145,3 +145,20 @@ it('accepts the exact scoped revision of an inactive row for an explicit diagnos
     baseUrl: 'https://company-a-test.invalid',
   })
 })
+
+it('hämtar bolagets fakturakoder utan reservvärden och skiljer aktivt bortval från bortglömd kod', async () => {
+  const row = connection('company-a', 'test', 'ready')
+  connections = [row]
+  const scope = { companyId: 'company-a', environment: 'test' as const }
+  await expect(resolveCapwayConnectionConfig(scope)).resolves.toMatchObject({
+    defaultService: null, defaultPaymentProductCode: null, defaultPreferredChannel: null,
+    defaultPaymentCode: undefined, defaultPrintCode: undefined, defaultFormCode: undefined,
+  })
+  Object.assign(row.settings, { default_service: 'service-A', default_preferred_channel: 'channel-A',
+    default_payment_product_code: 'product-A', default_print_code: null, default_payment_code: 'payment-A', default_form_code: 'form-A' })
+  await expect(resolveCapwayConnectionConfig(scope)).resolves.toMatchObject({
+    defaultService: 'service-A', defaultPreferredChannel: 'channel-A', defaultPaymentProductCode: 'product-A',
+    defaultPaymentCode: 'payment-A', defaultPrintCode: null, defaultFormCode: 'form-A',
+  })
+  expect(ports.provider).not.toHaveBeenCalled()
+})

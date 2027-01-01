@@ -84,7 +84,7 @@ export default async function CustomerTenantTestPage() {
  return (
  <div className="min-h-screen">
  <AdminHeader
- title="Intern tenant- och rolltest"
+ title="Prov av bolagens behörigheter"
  subtitle="Plattformsintern kontroll av RLS, policyrapport och rollmatris. Vanliga elbolag ser inte den här sidan."
  userEmail={authResult.user?.email ?? null}
  />
@@ -100,7 +100,7 @@ export default async function CustomerTenantTestPage() {
  <div className="flex flex-wrap items-start justify-between gap-3">
  <div>
  <h2 className="text-lg font-semibold text-slate-950 ">Policyrapport</h2>
- <p className="mt-1 text-sm text-slate-700 ">Alla kundintagskritiska tabeller ska ha RLS och minst en policy/service-roll-policy innan systemet räknas tenant-säkert.</p>
+ <p className="mt-1 text-sm text-slate-700 ">Kontrollera att varje bolag bara kan komma åt sina egna uppgifter när en kund läggs in.</p>
  </div>
  <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${statusTone(missingOrWeak.length === 0 && rows.length > 0)}`}>
  {missingOrWeak.length === 0 && rows.length > 0 ? 'RLS-rapport grön' : `${missingOrWeak.length || 'Okänd'} risker`}
@@ -138,7 +138,7 @@ export default async function CustomerTenantTestPage() {
 
  <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">
  <h2 className="text-lg font-semibold text-slate-950 ">Batch 3 server-action kontroll</h2>
- <p className="mt-1 text-sm text-slate-700 ">Denna rapport visar vilka roll-/server-action-kontroller som ska verifieras efter Batch 3: prismotor, fakturering, import, audit och bolagsscope.</p>
+ <p className="mt-1 text-sm text-slate-700 ">Kontrollera vem som får hantera priser, fakturering och anslutningar för respektive bolag.</p>
  {batch3Error ? <p className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 ">Rollrapporten kunde inte läsas. Kontrollera åtkomsten och databasversionen.</p> : null}
  <div className="mt-5 grid gap-3 lg:grid-cols-2">
  {batch3Rows.map((row) => (
@@ -156,7 +156,7 @@ export default async function CustomerTenantTestPage() {
 
  <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">
  <h2 className="text-lg font-semibold text-slate-950 ">Batch 4C roll- och exportkontroller</h2>
- <p className="mt-1 text-sm text-slate-700 ">Kontrollerar att fakturering, partnerexport, audit och server actions har rätt bolags- och rollgränser.</p>
+ <p className="mt-1 text-sm text-slate-700 ">Kontrollera vilka bolag och roller som får fakturera, dela uppgifter med en partner och läsa historik.</p>
  {batch4cError ? <p className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 ">Rapporten kunde inte läsas. Kontrollera åtkomsten och databasversionen.</p> : null}
  <div className="mt-5 grid gap-3 lg:grid-cols-2">
  {batch4cRows.map((row) => (

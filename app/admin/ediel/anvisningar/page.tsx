@@ -57,7 +57,7 @@ export default async function AdminEdielAnvisningarPage() {
  <div className="space-y-6">
  <AdminHeader
  title="Ediel anvisningskarta"
- subtitle="Plattformsintern driftvy över vilka anvisningar som är runtime-scope, delvis klara, parkerade eller senare scope."
+ subtitle="Se vilka anvisningar som används, vilka som är delvis klara och vilka som får vänta."
  />
 
  <section className="grid gap-4 md:grid-cols-4">
@@ -69,7 +69,7 @@ export default async function AdminEdielAnvisningarPage() {
  </article>
 
  <article className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
- <p className="text-sm text-emerald-700">Runtime-klara</p>
+ <p className="text-sm text-emerald-700">Klara att använda</p>
  <p className="mt-2 text-3xl font-semibold text-emerald-900">{readyCount}</p>
  </article>
 
@@ -161,8 +161,7 @@ export default async function AdminEdielAnvisningarPage() {
  <div className="border-b border-slate-200 px-5 py-4">
  <h2 className="text-base font-semibold text-slate-950">Regel för regel</h2>
  <p className="mt-1 text-sm text-slate-700">
- Den här tabellen visar vad systemet ska behandla som aktivt runtime-scope
- och vad som medvetet ligger utanför just nu.
+ Här ser du vilka uppgifter som används nu och vilka som står utanför.
  </p>
  </div>
 
@@ -202,8 +201,8 @@ export default async function AdminEdielAnvisningarPage() {
  </td>
 
  <td className="px-4 py-3 align-top text-xs text-slate-700">
- <div>CONTRL: {spec.requiresContrl ? 'Ja' : 'Nej'}</div>
- <div>APERAK: {spec.requiresAperak ? 'Ja' : 'Nej'}</div>
+ <div>Mottagningskvitto: {spec.requiresContrl ? 'Ja' : 'Nej'}</div>
+ <div>Svar på meddelandet: {spec.requiresAperak ? 'Ja' : 'Nej'}</div>
  <div>Negativ respons: {spec.supportsNegativeResponse ? 'Ja' : 'Nej'}</div>
  <div>Deadline: {getAckDeadline(spec)}</div>
  </td>

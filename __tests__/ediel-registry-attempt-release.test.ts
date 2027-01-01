@@ -18,6 +18,7 @@ type Case = {
   error?: typeof denied
   status?: number
   data?: object
+  pause?: 'enter' | 'prepare'
   lostEntry?: boolean
   lostRelease?: boolean
   malformedRelease?: boolean
@@ -37,6 +38,7 @@ function send(code: string, opt: Case = {}) {
     raw_payload: 'fixture', direction: 'outbound', message_family: family, message_code: code,
   } as EdielMessageRow
   io.rpc.mockImplementation(async (_name, { p_input: i }) => {
+    if (i.action === opt.pause) return { data: { scoped: true, proceed: false, state: 'platform_outbound_paused' }, error: null }
     if (i.action === 'prepare') return { data: { scoped: true, proceed: true, eventId: 'prepare' }, error: null }
     if (i.action === 'witness') {
       return { data: { scoped: true, eventId: i.eventId, witnessed: !(opt.badWitness && i.eventId === 'release') }, error: null }
@@ -112,5 +114,23 @@ for (const [family, code] of [['APERAK', 'APERAK'], ['CONTRL', 'CONTRL'], ['UTIL
   it(`does not change admission of ${family} ${code}`, async () => {
     await expect(send(code, { family })).rejects.toBeInstanceOf(SmtpDeliveryUncertainError)
     journal(code, false)
+  })
+}
+
+for (const code of ['Z03', 'Z08']) {
+  it(`återlämnar ${code} vid ett sent gemensamt stopp bara efter bekräftat avbrott`, async () => {
+    await expect(send(code, { pause: 'prepare' })).rejects.toMatchObject({ sharedPause: true })
+    expect(io.rpc).toHaveBeenCalledTimes(1)
+    expect(io.provider).not.toHaveBeenCalled()
+    vi.clearAllMocks()
+    await expect(send(code, { pause: 'enter' })).rejects.toMatchObject({ sharedPause: true })
+    journal(code, true)
+    await expect(send(code, { pause: 'enter', lostRelease: true })).rejects.toBeInstanceOf(SmtpDeliveryUncertainError)
+    await expect(send(code, { pause: 'enter', malformedRelease: true })).rejects.toBeInstanceOf(SmtpDeliveryUncertainError)
+    if (code === 'Z08') {
+      await expect(send(code, { pause: 'enter', badWitness: true })).rejects.toBeInstanceOf(SmtpDeliveryUncertainError)
+      await expect(send(code, { pause: 'enter', wrongAttempt: true })).rejects.toBeInstanceOf(SmtpDeliveryUncertainError)
+    }
+    expect(io.provider).not.toHaveBeenCalled()
   })
 }

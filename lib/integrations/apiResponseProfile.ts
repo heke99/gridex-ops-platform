@@ -137,7 +137,10 @@ export function projectWebsiteWebhookResponse(body: RecordValue, revision: strin
 function operationSchema(document: RecordValue, request: NextRequest, status: number): unknown {
   for (const [path, item] of Object.entries(record(document.paths) ?? {})) {
     const parts = path.split('/')
-    const actual = request.nextUrl.pathname.split('/')
+    // V2 changes default selection only. Pinned clients retain the same
+    // closed schemas, including fields omitted by earlier revisions.
+    const actual = (/^\/api\/v2\/customer\/portal-bundle\/?$/.test(request.nextUrl.pathname)
+      ? '/api/v1/customer/portal-bundle' : request.nextUrl.pathname).split('/')
     if (parts.length !== actual.length || !parts.every((part, index) => /^\{[^}]+\}$/.test(part) || part === actual[index])) continue
     const operation = record(record(item)?.[request.method.toLowerCase()])
     const response = resolveSchema(record(operation?.responses)?.[String(status)], document)

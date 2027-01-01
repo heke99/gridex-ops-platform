@@ -829,9 +829,7 @@ export async function CustomerAdminDetailPage({
                 Kunden är arkiverad
               </p>
               <p className="mt-1 text-sm leading-6 text-amber-900">
-                Historik, avtal, audit, kommunikation och fakturaunderlag finns
-                kvar för spårbarhet. Kunden visas inte som aktiv och ska inte gå
-                vidare till leverantörsbyte eller fakturering.
+                Historik, avtal, kommunikation och fakturaunderlag finns kvar. Kunden visas inte bland aktiva kunder.
               </p>
             </div>
             <span className="rounded-full border border-amber-300 bg-white px-3 py-1 text-xs font-semibold text-amber-900">
@@ -1456,9 +1454,7 @@ export async function CustomerAdminDetailPage({
             </summary>
             <div className="space-y-6 border-t border-slate-200 p-6">
               <p className="text-sm text-slate-600">
-                Avancerad drift, externa referenser, Ediel, provider-ID:n,
-                anropshändelser och audit. Den vanliga kundvyn innehåller
-                endast affärsstatus och handläggaråtgärder.
+                Här finns externa referenser, historik och uppgifter för felsökning. Kundtjänsten använder det vanliga kundkortet.
               </p>
               <CustomerBusinessActionsCard
                 withdrawalBySite={withdrawalBySite}

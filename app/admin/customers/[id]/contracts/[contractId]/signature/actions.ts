@@ -4,7 +4,7 @@ import { MIXED_INTERVAL_FIELD, MIXED_INTERVAL_REQUIRED_MESSAGE } from '@/lib/cus
 import { signatureEmailBlocker, signatureEmailErrorMessage } from '@/lib/customer-contracts/signatureEmailReadiness'
 import { recordEarlyStartRequest } from '@/lib/customer-legal/earlyStartRequest'
 import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
-import { SEND_CONTRACT_SIGNATURE_REQUIREMENT, SIGNATURE_COMPANY_NOT_OPERATIONAL } from './policy'
+import { SEND_CONTRACT_SIGNATURE_REQUIREMENT, SIGNATURE_COMPANY_NOT_OPERATIONAL, usesSavedSignatureOnly, savedSignatureBlocker, hasCurrentSignatureMembership } from './policy'
 import { canSendSignatureForCompany } from '@/lib/tenant/governance'
 import { redirect, unstable_rethrow } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
@@ -170,6 +170,9 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
     const guard = await requireAdminActionAccess(SEND_CONTRACT_SIGNATURE_REQUIREMENT)
     const { companyId } = await loadCustomerTenantContext(customerId, guard)
     await assertContractTenant({ companyId, customerId, contractId })
+    if (!await hasCurrentSignatureMembership(guard, companyId)) {
+      throw new Error('Ditt medlemskap i bolaget behöver vara aktivt för att begära underskrift.')
+    }
     // R19. The link opens the whole agreement, and the address can be typed in the form.
     if (await protectedCustomerAccess({ companyId, actorUserId: guard.userId, customerId, subject: 'document' }) === 'denied') {
       throw new Error(RESTRICTED_CUSTOMER_MESSAGE)
@@ -185,7 +188,7 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
 
     const { data: contract, error: contractError } = await supabaseService
       .from('customer_contracts')
-      .select('id,status,signed_at')
+      .select('id,status,signed_at,contract_publication_version_id,contract_product_version_id,price_plan_version_id,legal_bundle_version_id')
       .eq('id', contractId)
       .eq('company_id', companyId)
       .eq('customer_id', customerId)
@@ -211,6 +214,14 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
     const email = recipientEmail || String(customer?.email ?? '').trim().toLowerCase()
     if (!email || !email.includes('@')) {
       throw new Error('Kunden måste ha en giltig e-postadress för online-signering.')
+    }
+
+    if (usesSavedSignatureOnly(guard)) {
+      const problem = savedSignatureBlocker(contract, customer?.email)
+      if (problem) throw new Error(problem)
+      if (email !== customer?.email?.trim().toLowerCase()) {
+        throw new Error('Använd den e-postadress som är sparad på kundkortet.')
+      }
     }
 
     const result = await sendOnlineContractSignatureRequest({

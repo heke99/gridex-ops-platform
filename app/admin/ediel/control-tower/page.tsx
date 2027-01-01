@@ -303,7 +303,7 @@ export default async function EdielControlTowerPage({ searchParams }: {
     <div className="min-h-screen bg-slate-50">
       <AdminHeader
         title="Ediel Control Tower"
-        subtitle="Drift, kvittenser, transport, send-locks, dubbletter, route-problem och Ediel-meddelanden."
+        subtitle="Kontrollera meddelanden, kvittenser, sändspärrar, dubbletter och problem med leverans."
         userEmail={context.email}
         workspaceName={workspaceName}
         workspaceMode={tenantScope.isPlatformAdmin ? 'platform' : 'tenant'}
@@ -315,7 +315,7 @@ export default async function EdielControlTowerPage({ searchParams }: {
             <div>
               <h2 className="text-xl font-semibold text-slate-950">Driftläge</h2>
               <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-600">
-                Mailbox och SMTP, kvittensövervakning, kontroll före skick, routes och sändspärr för bolaget.
+                Kontrollera brevlådan, kvittenserna och bolagets inställningar och spärrar för utskick.
               </p>
             </div>
             <div className={`rounded-3xl border p-4 text-sm ${statusClass(operations.sendLock.status)}`}>
@@ -335,9 +335,9 @@ export default async function EdielControlTowerPage({ searchParams }: {
             <StatCard label="Dubblett/blockerat" value={counts.duplicateBlocked} tone={counts.duplicateBlocked > 0 ? 'warning' : 'success'} />
             <StatCard label="Oupplösta Ediel" value={counts.unresolvedEdielItems} href="/admin/ediel/unresolved" tone={counts.unresolvedEdielItems > 0 ? 'danger' : 'success'} />
             <StatCard label="Outbound köad" value={counts.outboundQueued} href="/admin/ediel/messages?direction=outbound" tone={counts.outboundQueued > 0 ? 'warning' : 'success'} />
-            <StatCard label="Outbound saknar route" value={counts.unresolvedOutbound} href="/admin/outbound/unresolved" tone={counts.unresolvedOutbound > 0 ? 'danger' : 'success'} />
+            <StatCard label="Utskick saknar meddelandeväg" value={counts.unresolvedOutbound} href="/admin/outbound/unresolved" tone={counts.unresolvedOutbound > 0 ? 'danger' : 'success'} />
             <StatCard
-              label="Inaktiva route-profiler"
+              label="Inaktiva meddelandevägar"
               value={counts.disabledRouteProfiles}
               href={tenantScope.isPlatformAdmin ? '/admin/ediel/routes' : '/admin'}
               tone={counts.disabledRouteProfiles > 0 ? 'warning' : 'success'}
@@ -360,7 +360,7 @@ export default async function EdielControlTowerPage({ searchParams }: {
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <h2 className="text-lg font-semibold text-slate-950">Senaste Ediel-meddelanden</h2>
-                  <p className="mt-1 text-sm text-slate-600">Visar senaste meddelanden i valt tenant-/platform-scope.</p>
+                  <p className="mt-1 text-sm text-slate-600">De senaste meddelandena för valt bolag eller hela plattformen.</p>
                 </div>
                 <Link href="/admin/ediel/messages" className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Öppna meddelanden</Link>
               </div>
@@ -401,7 +401,7 @@ export default async function EdielControlTowerPage({ searchParams }: {
             </div>
 
             <section className="grid gap-6 lg:grid-cols-2">
-              <ReadinessList title="Readiness checks" items={operations.readiness} />
+              <ReadinessList title="Kontroller inför start" items={operations.readiness} />
               <ReadinessList title="Send-lock blockerare" items={[...operations.sendLock.blockers, ...operations.sendLock.warnings]} />
             </section>
           </div>
@@ -410,9 +410,9 @@ export default async function EdielControlTowerPage({ searchParams }: {
             <h2 className="text-lg font-semibold text-slate-950">Snabblänkar</h2>
             {tenantScope.isPlatformAdmin ? (
               <>
-                <Link href="/admin/ediel/routes" className="block rounded-2xl border border-slate-200 p-4 text-sm font-semibold text-slate-800 hover:bg-slate-50">Adressering & routes</Link>
-                <Link href="/admin/ediel/mailboxes" className="block rounded-2xl border border-slate-200 p-4 text-sm font-semibold text-slate-800 hover:bg-slate-50">Mailbox & polling</Link>
-                <Link href="/admin/ediel/readiness" className="block rounded-2xl border border-slate-200 p-4 text-sm font-semibold text-slate-800 hover:bg-slate-50">Readiness</Link>
+                <Link href="/admin/ediel/routes" className="block rounded-2xl border border-slate-200 p-4 text-sm font-semibold text-slate-800 hover:bg-slate-50">Adressering & meddelandevägar</Link>
+                <Link href="/admin/ediel/mailboxes" className="block rounded-2xl border border-slate-200 p-4 text-sm font-semibold text-slate-800 hover:bg-slate-50">Brevlåda och hämtning</Link>
+                <Link href="/admin/ediel/readiness" className="block rounded-2xl border border-slate-200 p-4 text-sm font-semibold text-slate-800 hover:bg-slate-50">Startkontroll</Link>
                 <Link href="/admin/ediel/settings" className="block rounded-2xl border border-slate-200 p-4 text-sm font-semibold text-slate-800 hover:bg-slate-50">Ediel-inställningar</Link>
                 <Link href="/admin/ediel/system-tests" className="block rounded-2xl border border-slate-200 p-4 text-sm font-semibold text-slate-800 hover:bg-slate-50">Systemtest & ACK</Link>
               </>
@@ -434,7 +434,7 @@ export default async function EdielControlTowerPage({ searchParams }: {
 
             {disabledRouteRows.length > 0 ? (
               <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                <p className="font-semibold">Inaktiva route-profiler</p>
+                <p className="font-semibold">Inaktiva meddelandevägar</p>
                 <ul className="mt-2 space-y-1">
                   {disabledRouteRows.slice(0, 5).map((route) => (
                     <li key={route.id}>{route.route_name ?? route.receiver_name ?? route.id}</li>
@@ -466,7 +466,7 @@ export default async function EdielControlTowerPage({ searchParams }: {
           <IncidentPages title="Varningar och fel" data={operations.warnings} pages={pages} pageKey="warningPage" anchor="varningar" />
           <IncidentPages title="Misslyckade meddelanden" data={operations.failedMessages} pages={pages} pageKey="failedPage" anchor="misslyckade-meddelanden" />
         </div>
-        <IncidentList title="Audit timeline" items={operations.auditTimeline} />
+        <IncidentList title="Ändringshistorik" items={operations.auditTimeline} />
       </main>
     </div>
   )

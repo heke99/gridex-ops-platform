@@ -35,6 +35,9 @@ export type GridOwnerAccessAgreementRow = {
   updated_by: string | null
   created_at: string
   updated_at: string
+  party_kind?: 'party' | 'agent' | null
+  party_name?: string | null
+  party_source?: 'confirmed' | 'same_document' | 'unknown'
 }
 
 export type GridOwnerAccessAgreementInput = {
@@ -72,8 +75,8 @@ function normalizeText(value: string | null | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null
 }
 
-function gridOwnerAccessAgreements() {
-  return supabaseService.from('grid_owner_access_agreements')
+function gridOwnerAccessAgreements(register = false) {
+  return supabaseService.from(register ? 'gridex_grid_owner_party_register_v1' : 'grid_owner_access_agreements')
 }
 
 function filterByValidityDate<T extends { or(filters: string): T }>(query: T, date: string): T {
@@ -162,7 +165,7 @@ export async function getGridOwnerAgreementOverview(requestedPage: number) {
   const lastPage = Math.max(1, Math.ceil(totalCount / pageSize))
   const page = Math.min(requestedPage, lastPage)
   const offset = (page - 1) * pageSize
-  const agreements = await gridOwnerAccessAgreements()
+  const agreements = await gridOwnerAccessAgreements(true)
     .select('*')
     .order('updated_at', { ascending: false })
     .order('id', { ascending: false })

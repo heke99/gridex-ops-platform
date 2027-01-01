@@ -1,3 +1,4 @@
+import { isSharedOutboundPause } from '@/lib/platform/sharedOutboundPause'
 import { mailReplyThread } from '@/lib/email/mailReplyThread'
 import { createHash, randomUUID } from 'node:crypto'
 import { getEmailProvider } from '@/lib/email/providers'
@@ -858,8 +859,24 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
       }
       if (await isEdielReservedSender(fromEmail)) throw new Error('Manuell e-post får inte skickas från Ediel-brevlådan.')
 
+      const waitForResume = async () => {
+        result.skipped += 1
+        stopped.add(companyId)
+        try {
+          const release = await tenantUpdate(companyId, 'manual_email_outbox', {
+            status: 'queued', delivery_status: 'queued', locked_by: null, locked_at: null, updated_at: new Date().toISOString(),
+          }).eq('id', id).eq('status', 'sending').eq('locked_by', workerId).select('id').maybeSingle()
+          if (release.error || !release.data) result.errors.push('manual_mail_pause_release_unconfirmed')
+        } catch {
+          result.errors.push('manual_mail_pause_release_unconfirmed')
+        }
+      }
       const transportDecision = await getTenantOperationDecision(companyId, 'email.send')
       if (!transportDecision.allowed) {
+        if (isSharedOutboundPause(transportDecision.reason_code)) {
+          await waitForResume()
+          continue
+        }
         const blocked = await supabaseService
           .from('manual_email_outbox')
           .update({
@@ -1136,7 +1153,8 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
         result.errors.push(held.error || !held.data ? 'manual_mail_hold_unconfirmed' : reason)
       }
       if (!permission.allowed) {
-        await hold(permission.reason_code)
+        if (isSharedOutboundPause(permission.reason_code)) await waitForResume()
+        else await hold(permission.reason_code)
         continue
       }
       let receiptId: string | null = null

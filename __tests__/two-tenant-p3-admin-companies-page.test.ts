@@ -23,6 +23,7 @@ const io = vi.hoisted(() => ({
   contexts: {} as Record<string, Record<string, unknown>>,
   memberships: {} as Record<string, string[]>,
   governance: vi.fn(),
+  marks: vi.fn(),
 }))
 
 vi.mock('server-only', () => ({}))
@@ -41,6 +42,7 @@ vi.mock('@/lib/supabase/server', () => ({
     },
   }),
 }))
+vi.mock('@/lib/tenant/edielPortalStatus', () => ({ readTestCompanies: io.marks }))
 vi.mock('@/lib/tenant/scope', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/tenant/scope')>(),
   listOperationalCompaniesForUser: async (userId: string) =>
@@ -64,6 +66,7 @@ const company = (companyId: string, name: string) => ({
 
 beforeEach(() => {
   vi.clearAllMocks()
+  io.marks.mockResolvedValue({ marks: [] })
   io.contexts = {
     [adminA]: { authorized: true, user_id: adminA, user_email: 'a@example.test', permissions: ['tenants.read', 'customers.read'], roles: [{ role_key: 'company_admin' }], selected_company_id: companyA, is_platform_admin: false },
     [platformAdmin]: { authorized: true, user_id: platformAdmin, user_email: 'p@example.test', permissions: [], roles: [], selected_company_id: null, is_platform_admin: true },
@@ -80,6 +83,7 @@ describe('ADM-02 platform company registry', () => {
     io.userId = adminA
     await expect(open()).rejects.toThrow('REDIRECT /admin/company-settings')
     expect(io.governance).not.toHaveBeenCalled()
+    expect(io.marks).not.toHaveBeenCalled()
   })
 
   it('lists both companies to a platform admin (positive control)', async () => {
@@ -105,4 +109,22 @@ it('ONB-02, ONB-03 och PROD-200 visar roll, ny formulärnyckel och rätt version
     expect(forms.length).toBeGreaterThan(0)
     for (const item of forms) expect(item).toContain('name="expected_version" value="' + version + '"')
   }
+})
+
+it('PROD-52 visar bara knappen vid en giltig testmärkning på samma tomma bolag', async () => {
+  io.userId = platformAdmin
+  io.governance.mockResolvedValue([companyA, companyB].map(cid => ({
+    ...company(cid, 'Test'), canHardDelete: true, customers: 0,
+  })))
+  io.marks.mockResolvedValue({ marks: [
+    { companyId: companyA, id: id(550), exempt: true, removedAt: null },
+    { companyId: companyB, id: id(551), exempt: false, removedAt: null },
+    { companyId: companyB, id: id(552), exempt: true, removedAt: '2026-01-01' },
+  ] })
+  const html = renderToStaticMarkup(await open())
+  const forms = html.split('<form').map(item => item.split('</form>')[0]).filter(item => item.includes('name="test_mark"'))
+  expect(forms).toHaveLength(1)
+  expect(forms[0]).toContain('name="company_id" value="' + companyA + '"')
+  expect(forms[0]).toContain('name="test_mark" value="' + id(550) + '"')
+  expect(forms[0]).toContain('name="expected_version" value="9"')
 })

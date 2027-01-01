@@ -86,17 +86,17 @@ export default async function CompanyTestingPage({ params }: { params: Promise<{
           <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6 shadow-sm">
             <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-700">Certifiering</p>
             <h2 className="mt-2 text-xl font-black text-emerald-950">{summary ? getActorTestingStatusLabel(summary.actorTestStatus) : 'Ej startad'}</h2>
-            <p className="mt-2 text-sm font-semibold leading-6 text-emerald-800">PRODAT/UTILTS/AGT-teststatus registreras på bolaget och används som underlag inför live.</p>
+            <p className="mt-2 text-sm font-semibold leading-6 text-emerald-800">Resultaten från prov av bolagets anslutning, avtalsärenden och mätvärden sparas inför driftstarten.</p>
           </div>
           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-600">Produktion</p>
             <h2 className="mt-2 text-xl font-black text-slate-950">{summary ? getProductionReadinessLabel(summary.productionReadiness) : 'Ej bedömd'}</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-700">Produktionsrutter, certifikat och BRP kontrolleras i go-live, inte i testytan.</p>
+            <p className="mt-2 text-sm leading-6 text-slate-700">Vid startkontrollen granskas anslutningar, certifikat och balansansvarig.</p>
           </div>
           <div className="rounded-3xl border border-amber-200 bg-amber-50 p-6 shadow-sm">
             <p className="text-xs font-black uppercase tracking-[0.18em] text-amber-700">Separation</p>
             <h2 className="mt-2 text-xl font-black text-amber-950">Testdata hålls separat</h2>
-            <p className="mt-2 text-sm font-semibold leading-6 text-amber-900">Edielportal, test-BRP, testreceiver och testpayloads ska inte blandas in i live-bolagskortet.</p>
+            <p className="mt-2 text-sm font-semibold leading-6 text-amber-900">Använd bara testmiljön för provuppgifter om balansansvarig, mottagare och meddelanden.</p>
           </div>
         </section>
 
@@ -107,19 +107,19 @@ export default async function CompanyTestingPage({ params }: { params: Promise<{
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-600">Testdata</p>
-                <h2 className="mt-2 text-lg font-black text-slate-950">AGT, PRODAT och UTILTS i separat testprofil</h2>
-                <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-600">Test-BRP, testreceiver, testsubadress och testpayloads hör hemma här. Production-vyn ska bara visa live Ediel-ID, live BRP och produktionsroutes.</p>
+                <h2 className="mt-2 text-lg font-black text-slate-950">Separata prov av anslutning, avtalsärenden och mätvärden</h2>
+                <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-600">Ange mottagare, balansansvarig, extra adress och meddelanden för prov här. På bolagskortet ska du bara ange uppgifter som gäller i drift.</p>
               </div>
               <Link href={`/admin/ediel/system-tests?companyId=${companyId}`} className="rounded-2xl border border-slate-300 bg-slate-50 px-4 py-2 text-sm font-black text-slate-800">Öppna systemtester</Link>
             </div>
             <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Test Ediel-ID</p><p className="mt-1 font-mono text-sm font-black text-slate-950">{summary.company.test_ediel_id ?? summary.company.ediel_id ?? '–'}</p></div>
-              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Test sender subadress</p><p className="mt-1 text-sm font-black text-slate-950">{summary.company.test_sender_sub_address ?? 'Ingen'}</p></div>
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Extra avsändaradress för prov</p><p className="mt-1 text-sm font-black text-slate-950">{summary.company.test_sender_sub_address ?? 'Ingen'}</p></div>
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Testreceiver</p><p className="mt-1 font-mono text-sm font-black text-slate-950">{summary.company.test_counterparty_ediel_id ?? '91100'}</p></div>
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Testmailbox</p><p className="mt-1 break-words text-sm font-black text-slate-950">{summary.company.test_mailbox ?? 'Gridex testtransport'}</p></div>
-              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Test-BRP</p><p className="mt-1 font-mono text-sm font-black text-slate-950">{summary.company.brp_ediel_id ?? '–'}</p></div>
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Balansansvarig i provet</p><p className="mt-1 font-mono text-sm font-black text-slate-950">{summary.company.brp_ediel_id ?? '–'}</p></div>
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Application Reference</p><p className="mt-1 font-mono text-sm font-black text-slate-950">{summary.company.test_application_reference ?? 'PRODAT/UTILTS'}</p></div>
-              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Testpaket</p><p className="mt-1 text-sm font-black text-slate-950">AGT · Leverantör · Energitjänst · UTILTS</p></div>
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Testpaket</p><p className="mt-1 text-sm font-black text-slate-950">Anslutningsprov · Leverantör · Energitjänst · Mätvärden</p></div>
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Payloads</p><p className="mt-1 text-sm font-black text-slate-950">Sparas per testkörning och bevispaket</p></div>
             </div>
           </section>

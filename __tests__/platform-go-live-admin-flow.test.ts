@@ -14,9 +14,9 @@ describe('platform go-live admin flow', () => {
   it('fails closed in the UI instead of crashing the whole company go-live page', () => {
     expect(page).toContain('safeLoad<ProductionReadinessResult>')
     expect(page).toContain('Ingen produktionsändring har gjorts.')
-    expect(page).toContain('Production readiness kunde inte laddas')
+    expect(page).toContain('Det gick inte att kontrollera om bolaget är redo')
     expect(page).toContain('Webb & Mina sidor kunde inte verifieras')
-    expect(page).toContain('Production-evidens kunde inte laddas')
+    expect(page).toContain('Det gick inte att hämta underlagen för drift')
   })
 
   it('keeps production mutation actions actor-bound and readiness-gated', () => {
@@ -37,11 +37,11 @@ describe('platform go-live admin flow', () => {
     // Step labels were renamed in "Fix tenant sales gating and simplify
     // production approval"; the four-step path and both panels are unchanged.
     expect(page).toContain('1. Kontrollera bolaget')
-    expect(page).toContain('2. Kör dry run')
-    expect(page).toContain('3. Godkänn production')
+    expect(page).toContain('2. Gör en provkörning')
+    expect(page).toContain('3. Godkänn driftstart')
     expect(page).toContain('4. Kundintag är separat')
     expect(page).toContain('<CertificationEvidencePanel')
     expect(page).toContain('<TenantWebsiteGoLivePanel')
-    expect(page).toContain('Avancerat: testprofil, äldre actor-data och evidence package')
+    expect(page).toContain('Felsökning, tidigare uppgifter och provresultat')
   })
 })

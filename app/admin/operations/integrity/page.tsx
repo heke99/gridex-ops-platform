@@ -1096,7 +1096,7 @@ for (const powerOfAttorney of powersOfAttorney) {
  <QueueSection
  id="waiting-activation"
  title="Kunder som väntar aktiv"
- subtitle="Kunder med pending_signature eller signed där kundflödet ännu inte nått aktivt läge."
+ subtitle="Kunder som väntar på signering eller har signerat men ännu inte har aktiverats."
  rows={waitingActivationRows}
  emptyText="Inga kunder väntar på aktivering just nu."
  workspaceHref="/admin/customers/segments?segment=pending_activation"
@@ -1107,7 +1107,7 @@ for (const powerOfAttorney of powersOfAttorney) {
  <QueueSection
  id="moves"
  title="Kunder med flytt"
- subtitle="Öppna move_in eller move_out_takeover som ännu inte är avslutade."
+ subtitle="Pågående inflyttningar och övertaganden vid utflyttning."
  rows={moveRows}
  emptyText="Inga öppna flyttärenden hittades."
  workspaceHref="/admin/operations/switches?requestType=move_in"

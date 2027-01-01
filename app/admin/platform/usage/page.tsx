@@ -113,7 +113,7 @@ export default async function PlatformUsagePage() {
           <MetricCard label="Kunder" value={totals.customers} hint="Totalt antal kunder över alla tenants" />
           <MetricCard label="Mätpunkter" value={totals.meteringPoints} hint="Används som bas för drift- och faktureringsvolym" />
           <MetricCard label="Fullmakter" value={totals.powerOfAttorneys} hint="Signerade/registrerade fullmakter där tabellen finns" />
-          <MetricCard label="Ediel" value={totals.edielMessages} hint="PRODAT, UTILTS, CONTRL och APERAK" />
+          <MetricCard label="Ediel" value={totals.edielMessages} hint="Avtalsärenden, mätvärden, kvittenser och svar" />
           <MetricCard label="Aktiva medlemskap" value={totals.activeMemberships ?? 'Saknas'} hint={totals.activeMemberships === null ? 'Ofullständigt underlag' : 'Med aktiv status i visade bolag'} />
           <MetricCard label="Totala medlemskap" value={totals.memberships ?? 'Saknas'} hint={totals.memberships === null ? 'Ofullständigt underlag' : 'Alla medlemskap i visade bolag, exklusive systemkonton'} />
           <MetricCard label="Usage events" value={totals.adminUsageEvents} hint={`${totals.billableUsageEvents} faktureringsbara`} href="/admin/platform/data-cleanup" />
@@ -121,17 +121,17 @@ export default async function PlatformUsagePage() {
 
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
           <MetricCard label="Uppgiftsbegäran" value={totals.infoRequests} hint={`${totals.waitingInfoRequests} väntar på svar`} href="/admin/platform/work-queue?type=usage" />
-          <MetricCard label="Leverantörsbyten" value={totals.supplierSwitches} hint="Alla switchärenden per tenant" />
+          <MetricCard label="Leverantörsbyten" value={totals.supplierSwitches} hint="Alla leverantörsbyten per bolag" />
           <MetricCard label="Faktureringsunderlag" value={totals.billingUnderlays} hint={`${totals.blockedBillingRows} blockerade export-/fakturarader`} />
-          <MetricCard label="Exportkörningar" value={totals.billingExportRuns} hint="Billing/export runs över plattformen" />
+          <MetricCard label="Exportkörningar" value={totals.billingExportRuns} hint="Fakturering och fakturafiler för alla bolag" />
           <MetricCard label="Öppna blockerare" value={totals.customerBlockers} hint="Kund-/operationsblockerare som kräver uppföljning" href="/admin/platform/work-queue?type=usage" />
         </section>
 
         <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
           <div className="border-b border-slate-200 px-6 py-5">
-            <h2 className="text-lg font-black text-slate-950">Usage per tenant</h2>
+            <h2 className="text-lg font-black text-slate-950">Användning per bolag</h2>
             <p className="mt-1 text-sm font-semibold text-slate-700">
-              Sorterad på blockerare och väntande uppgifter först. Alla räkningar görs tenant-scopat med company_id.
+              Det som kräver åtgärd visas först. Uppgifterna räknas för ett bolag i taget.
             </p>
           </div>
           <div className="overflow-x-auto">
@@ -165,7 +165,7 @@ export default async function PlatformUsagePage() {
                     <td className="px-6 py-4">{row.contracts ?? UNKNOWN}</td>
                     <td className="px-6 py-4">{row.sites ?? UNKNOWN}</td>
                     <td className="px-6 py-4">{row.meteringPoints ?? UNKNOWN}</td>
-                    <td className="px-6 py-4">{row.powerOfAttorneys ?? UNKNOWN}<div className="text-xs font-semibold text-slate-500">{row.authorizationScopes ?? UNKNOWN} scopes</div></td>
+                    <td className="px-6 py-4">{row.powerOfAttorneys ?? UNKNOWN}<div className="text-xs font-semibold text-slate-500">{row.authorizationScopes ?? UNKNOWN} behörigheter</div></td>
                     <td className="px-6 py-4">{row.infoRequests ?? UNKNOWN}<div className="text-xs font-semibold text-slate-500">{row.waitingInfoRequests ?? UNKNOWN} väntar</div></td>
                     <td className="px-6 py-4">{row.edielMessages ?? UNKNOWN}<div className="text-xs font-semibold text-slate-500">P {row.prodat ?? UNKNOWN} · U {row.utilts ?? UNKNOWN} · C {row.contrl ?? UNKNOWN} · A {row.aperak ?? UNKNOWN}</div></td>
                     <td className="px-6 py-4">{row.billingUnderlays ?? UNKNOWN}<div className="text-xs font-semibold text-slate-500">{row.billingExportRuns ?? UNKNOWN} exporter · {row.partnerExports ?? UNKNOWN} partner</div></td>
@@ -186,7 +186,7 @@ export default async function PlatformUsagePage() {
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h2 className="text-lg font-black text-slate-950">Kontrollregler</h2>
           <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold leading-6 text-slate-700">Alla volymer filtreras per company_id.</div>
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold leading-6 text-slate-700">Volymerna visas för det valda bolaget.</div>
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold leading-6 text-slate-700">Medlemskap visas som ofullständiga när räkneunderlag saknas. Andra saknade tabeller kan ge 0.</div>
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold leading-6 text-slate-700">Fullmakter och fullmaktsscope visas separat så siffror inte blandas ihop.</div>
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold leading-6 text-slate-700">Blockerare och väntande uppgifter används som drift- och faktureringsrisk.</div>

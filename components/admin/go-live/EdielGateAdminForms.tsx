@@ -41,7 +41,7 @@ export function EdielGateAdminForms({ companyId }: { companyId: string }) {
           <h3 className="text-sm font-black">Meddelandekapabilitet</h3>
           <input type="hidden" name="company_id" value={companyId} />
           <Environment />
-          <label className={label}>Familj<input name="message_family" required placeholder="PRODAT" className={input} /></label>
+          <label className={label}>Familj<input name="message_family" required placeholder="Avtalsärenden" className={input} /></label>
           <label className={label}>Kod<input name="message_code" required placeholder="Z01" className={input} /></label>
           <label className={label}>Undertyp, valfri<input name="transaction_subtype" placeholder="*" className={input} /></label>
           <label className={label}>
@@ -83,7 +83,7 @@ export function EdielGateAdminForms({ companyId }: { companyId: string }) {
         </form>
 
         <form action={setEdielSmtpThrottleLimitAction} className="grid gap-3">
-          <h3 className="text-sm font-black">SMTP-strypning</h3>
+          <h3 className="text-sm font-black">Begränsning av antalet mejl</h3>
           <p className="text-xs text-slate-600">
             Standard är 60 i följd och 30 per minut per motpart. Lämna motpart tom för bolagets standard. Lämna båda värdena tomma för att ta bort raden. Högst 600. Kvittenser stryps aldrig, och en strypt sändning väntar bara en kort stund i kön.
           </p>

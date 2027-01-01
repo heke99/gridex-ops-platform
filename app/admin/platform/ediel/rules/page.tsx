@@ -36,7 +36,7 @@ export default async function PlatformEdielRulesPage() {
       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h2 className="text-lg font-semibold text-slate-950">Meddelanderegler</h2>
-          <p className="mt-1 text-sm text-slate-700">Reglerna styr versioner, riktning och runtime-beteende för Ediel-meddelanden.</p>
+          <p className="mt-1 text-sm text-slate-700">Reglerna styr vilka meddelanden systemet tar emot och skickar samt vilka versioner som används.</p>
           <div className="mt-5 overflow-x-auto">
             <table className="min-w-full divide-y divide-slate-200 text-sm">
               <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-600">

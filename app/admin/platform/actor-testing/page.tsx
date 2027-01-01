@@ -14,7 +14,7 @@ export default async function PlatformActorTestingPage() {
     <div className="min-h-screen">
       <AdminHeader
         title="Aktörstester"
-        subtitle="Superadmin-vy för alla bolag. Varje tenant har egen aktörsprofil, egen teststatus, egna bevis och egen go-live spärr."
+        subtitle="Här visas alla bolag. Varje bolag har egna uppgifter, egna prov och egna godkännanden."
         userEmail={admin.email}
         workspaceMode="platform"
       />

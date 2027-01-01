@@ -244,7 +244,7 @@ export default async function EdielCertificatesPage({
     <div className="min-h-screen bg-slate-50">
       <AdminHeader
         title="Ediel certifikat"
-        subtitle="S/MIME-certifikatmetadata. Nycklar lagras bara via secret_reference."
+        subtitle="Uppgifter om certifikaten som skyddar meddelandena. Nycklarna förvaras separat."
         userEmail={context.email}
         workspaceName="Platform"
         workspaceMode="platform"
@@ -333,9 +333,9 @@ export default async function EdielCertificatesPage({
               placeholder="Certifikatets namn"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
-            <input aria-label="Mailbox/e-post"
+            <input aria-label="Brevlåda"
               name="mailboxEmail"
-              placeholder="Mailbox/e-post"
+              placeholder="Brevlåda"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
             <select aria-label="Omfattning" aria-describedby="p12-scope"
@@ -388,9 +388,9 @@ export default async function EdielCertificatesPage({
               placeholder="Certifikatets ägare Ediel-ID, t.ex. 21660 eller 91100"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
-            <input aria-label="Ägarens subadress, t.ex. PRODAT"
+            <input aria-label="Ägarens extra adress"
               name="ownerSubaddress"
-              placeholder="Ägarens subadress, t.ex. PRODAT"
+              placeholder="Ägarens extra adress"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
             <input aria-label="Ombud/transport Ediel-ID (tomt = ägarens ombudsrelation)"
@@ -403,10 +403,10 @@ export default async function EdielCertificatesPage({
               defaultValue="PRODAT"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
             >
-              <option value="PRODAT">PRODAT</option>
-              <option value="UTILTS">UTILTS</option>
-              <option value="APERAK">APERAK</option>
-              <option value="CONTRL">CONTRL</option>
+              <option value="PRODAT">Avtalsärenden</option>
+              <option value="UTILTS">Mätvärden</option>
+              <option value="APERAK">Svar på meddelandet</option>
+              <option value="CONTRL">Mottagningskvitto</option>
               <option value="">Generellt</option>
             </select>
             <input aria-label="Hänvisning till P12, t.ex. env:EDIEL_PRODUCTION_SMIME_P12_NEXT_BASE64"

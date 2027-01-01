@@ -131,7 +131,26 @@ it.each([
   expect(section).toBeDefined()
   const html = renderToStaticMarkup(section!)
   expect(html).toContain(`Delad brevlåda: ${expected}`)
-  expect(html).toContain(`PRODAT-rutt: ${expected}`)
-  expect(html).toContain('UTILTS-rutt: nej')
+  expect(html).toContain(`Anslutning för avtalsärenden: ${expected}`)
+  expect(html).toContain('Anslutning för mätvärden: nej')
   expect(html).toContain(`Aktiverade regler: ${expected}`)
+})
+
+it.each([
+  { isPlatformAdmin: true, roles: ['super_admin'], visible: true },
+  { isPlatformAdmin: true, roles: ['platform_admin'], visible: false },
+  { isPlatformAdmin: false, roles: ['super_admin'], visible: false },
+])('visar interna uppgifter i bolagskortet enbart för superadmin ($isPlatformAdmin, $roles)', async ({ isPlatformAdmin, roles, visible }) => {
+  vi.stubGlobal('React', React)
+  ports.guard.mockResolvedValue({ email: 'admin@example.invalid', isPlatformAdmin, roles })
+  ports.settings.mockResolvedValue({ sender_mode: 'disabled', is_active: true })
+  configure([active], 'production')
+  const view = await Page({ params: Promise.resolve({ id: 'company-a' }) })
+  const html = renderToStaticMarkup(edielSection(view)!)
+  expect(html).toContain('Senast mottaget')
+  expect(html).toContain('Senast skickat')
+  expect(html.includes('id="route-profiles"')).toBe(visible)
+  expect(html.includes('id="message-rules"')).toBe(visible)
+  expect(html.includes('id="operational-health"')).toBe(visible)
+  if (visible) expect(html).toMatch(/<details(?![^>]*\bopen\b)[^>]*><summary[^>]*>Visa tekniska detaljer/)
 })

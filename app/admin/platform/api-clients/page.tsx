@@ -1,5 +1,6 @@
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
+import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { supabaseService } from '@/lib/supabase/service'
 import CreateApiClientForm from './CreateApiClientForm'
@@ -85,16 +86,16 @@ type ApiRequestRow = {
 }
 
 const FRIENDLY_BLOCKERS: Record<string, string> = {
-  canonical_readiness_required: 'Go-live-kontrollen måste köras innan klienten kan öppnas.',
-  canonical_readiness_revalidation_required: 'Klienten måste revalideras genom go-live-flödet.',
+  canonical_readiness_required: 'Kör startkontrollen innan anslutningen öppnas.',
+  canonical_readiness_revalidation_required: 'Kör startkontrollen igen för att bekräfta anslutningen.',
   canonical_readiness_revalidation_pending: 'Konfigurationen har ändrats och måste revalideras.',
-  provisioning_preflight_pending: 'Go-live-verifieringen behöver köras klart.',
-  provisioning_retry_in_progress: 'Go-live-verifieringen behöver köras klart.',
-  api_client_paused: 'API-klienten är pausad.',
-  api_client_revoked: 'API-klienten är återkallad och ska ersättas med en ny live-klient.',
-  tenant_not_active: 'Bolaget måste vara aktivt innan webbflödet kan sättas live.',
+  provisioning_preflight_pending: 'Vänta tills startkontrollen är klar.',
+  provisioning_retry_in_progress: 'Vänta tills startkontrollen är klar.',
+  api_client_paused: 'Anslutningen är pausad.',
+  api_client_revoked: 'Anslutningen är återkallad. Ersätt den med en ny anslutning.',
+  tenant_not_active: 'Aktivera bolaget innan du ansluter hemsidan.',
   external_tenant_reference_missing: 'Bolagets externa tenantreferens saknas.',
-  api_client_not_active: 'API-klienten är inte aktiv i go-live-flödet.',
+  api_client_not_active: 'Anslutningen är ännu inte aktiv.',
   allowed_origin_missing: 'Minst en tillåten HTTPS-webbdomän saknas.',
   website_scopes_missing: 'Behörigheter för webbflödet saknas.',
   customer_portal_scopes_missing: 'Behörigheter för Mina sidor saknas.',
@@ -109,10 +110,10 @@ const FRIENDLY_BLOCKERS: Record<string, string> = {
   required_email_rules_missing: 'Obligatoriska regler för kundmail saknas eller är inaktiva.',
   automation_user_not_ready: 'Kundautomationens systemanvändare är inte redo.',
   automation_cron_not_ready: 'Kundautomationens cron-konfiguration är inte redo.',
-  facility_mailbox_not_ready: 'Verifierad mailbox för anläggningsflödet saknas.',
+  facility_mailbox_not_ready: 'En verifierad brevlåda för anläggningsärenden saknas.',
   customer_portal_url_schema_missing: 'Databasen saknar stöd för canonical Mina sidor-URL.',
   customer_portal_url_missing: 'Bolagets Mina sidor-URL saknas.',
-  tenant_website_readiness_schema_missing: 'Databasens readiness-vy saknas.',
+  tenant_website_readiness_schema_missing: 'Underlaget för startkontrollen saknas.',
 }
 
 function formatDate(value: string | null | undefined) {
@@ -155,7 +156,7 @@ function normalizeLaunchBlockers(value: unknown): LaunchBlocker[] {
 function blockerMessage(blocker: LaunchBlocker) {
   if (blocker.message?.trim()) return blocker.message.trim()
   if (blocker.code && FRIENDLY_BLOCKERS[blocker.code]) return FRIENDLY_BLOCKERS[blocker.code]
-  return 'En readiness-kontroll blockerar live. Öppna go-live-flödet för att se och åtgärda orsaken.'
+  return 'Bolaget kan inte starta ännu. Öppna startkontrollen för att se vad som återstår.'
 }
 
 function blockerDestination(companyId: string, blocker: LaunchBlocker) {
@@ -177,7 +178,7 @@ function blockerDestination(companyId: string, blocker: LaunchBlocker) {
   if (component === 'api' || component === 'portal' || component === 'webhook' || /api_client|origin|scope|portal|webhook|readiness|provision/.test(code)) {
     return {
       href: `/admin/platform/api-clients?companyId=${encodeURIComponent(companyId)}#tenant-go-live`,
-      label: 'Öppna go-live',
+      label: 'Öppna startkontrollen',
     }
   }
   return { href: `/admin/companies/${companyId}`, label: 'Öppna bolaget' }
@@ -232,13 +233,14 @@ async function loadRecentRequests(): Promise<ApiRequestRow[]> {
 }
 
 export default async function PlatformApiClientsPage({ searchParams }: PageProps) {
-  await requirePlatformAdminAccess()
+  const admin = await requirePlatformAdminAccess()
+  const technical = admin.isPlatformAdmin && admin.roles.some(isPlatformSuperAdminRole)
   const params = await searchParams
   const [companies, clients, webhooks, requests] = await Promise.all([
     loadCompanies(),
     loadClients(),
     loadWebhooks(),
-    loadRecentRequests(),
+    technical ? loadRecentRequests() : [],
   ])
 
   const selectedCompany = companies.find((company) => company.id === params.companyId)
@@ -273,25 +275,25 @@ export default async function PlatformApiClientsPage({ searchParams }: PageProps
       <div className="rounded-[36px] border border-emerald-100 bg-white p-8 shadow-sm shadow-emerald-950/5">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700">Platform · Go-live</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700">Plattform · Startkontroll</p>
             <h1 className="mt-3 text-3xl font-bold tracking-tight text-slate-950">Hemsida och Mina sidor</h1>
             <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
-              Ett bolag sätts live från ett enda flöde. Om något saknas visas blockeraren i klartext med länk till rätt område. Du ska inte behöva aktivera klienter, readiness eller capabilities med separata knappar.
+              Här ansluter du ett bolag i ett steg. Om något saknas visas orsaken och en länk till rätt sida.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
             <Link href="/developers/customer-portal-api" className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100">
-              API-dokumentation
+              Så ansluter du ett system
             </Link>
             <Link href="/admin/platform/security" className="rounded-2xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-              Security guardrails
+              Säkerhetskontroller
             </Link>
           </div>
         </div>
 
         <div className="mt-8 grid gap-4 md:grid-cols-4">
           <div className="rounded-3xl border border-emerald-100 bg-emerald-50 p-5">
-            <p className="text-sm font-medium text-emerald-900">Live</p>
+            <p className="text-sm font-medium text-emerald-900">I drift</p>
             <p className="mt-2 text-3xl font-semibold text-slate-950">{liveTenantClients}</p>
           </div>
           <div className="rounded-3xl border border-amber-200 bg-amber-50 p-5">
@@ -299,11 +301,11 @@ export default async function PlatformApiClientsPage({ searchParams }: PageProps
             <p className="mt-2 text-3xl font-semibold text-slate-950">{blockedTenantClients}</p>
           </div>
           <div className="rounded-3xl border border-slate-200 bg-slate-50 p-5">
-            <p className="text-sm font-medium text-slate-700">Aktiva webhooks</p>
+            <p className="text-sm font-medium text-slate-700">Aktiva automatiska besked</p>
             <p className="mt-2 text-3xl font-semibold text-slate-950">{activeWebhooks}</p>
           </div>
           <div className="rounded-3xl border border-slate-200 bg-slate-50 p-5">
-            <p className="text-sm font-medium text-slate-700">Senaste API-anrop</p>
+            <p className="text-sm font-medium text-slate-700">Senaste förfrågningar</p>
             <p className="mt-2 text-3xl font-semibold text-slate-950">{requests.length}</p>
           </div>
         </div>
@@ -312,6 +314,7 @@ export default async function PlatformApiClientsPage({ searchParams }: PageProps
       <div className="mt-8 grid gap-8 xl:grid-cols-[minmax(0,1fr)_380px]">
         <CreateApiClientForm
           key={defaultCompanyId ?? 'new-tenant'}
+          technical={technical}
           companies={companies}
           defaultCompanyId={defaultCompanyId}
           defaultCustomerPortalUrl={defaultCustomerPortalUrl}
@@ -322,37 +325,37 @@ export default async function PlatformApiClientsPage({ searchParams }: PageProps
           <div className="rounded-[32px] border border-emerald-200 bg-emerald-50 p-6 text-sm leading-6 text-emerald-950">
             <h2 className="text-lg font-semibold text-slate-950">Så fungerar knappen</h2>
             <ol className="mt-3 list-decimal space-y-2 pl-5">
-              <li>OPS hittar eller skapar rätt primär tenantklient.</li>
-              <li>Konfiguration, smoke-test och samtliga readiness-regler körs.</li>
-              <li>Finns blockerare öppnas ingen trafik och du får länk till det som saknas.</li>
-              <li>När allt är grönt sätts <strong>launch_ready</strong> automatiskt och bolaget är live.</li>
+              <li>Systemet hittar eller skapar bolagets anslutning.</li>
+              <li>Systemet provar anslutningen och kontrollerar alla inställningar.</li>
+              <li>Om något saknas förblir anslutningen stängd. Följ länken för att rätta felet.</li>
+              <li>När allt är godkänt öppnas anslutningen automatiskt.</li>
             </ol>
           </div>
 
-          <details className="rounded-[32px] border border-slate-200 bg-white p-6 text-sm leading-6 text-slate-700">
+          {technical && <details className="rounded-[32px] border border-slate-200 bg-white p-6 text-sm leading-6 text-slate-700">
             <summary className="cursor-pointer text-lg font-semibold text-slate-950">Teknisk integrationsinfo</summary>
-            <p className="mt-3">API-token ska ligga i servermiljön, aldrig i browsern. Tenantens produktion behöver bara <strong>GRIDEX_API_KEY</strong>.</p>
+            <p className="mt-3">Förvara nyckeln på servern, aldrig i webbläsaren. För bolagets webbplats behövs bara <strong>GRIDEX_API_KEY</strong>.</p>
             <code className="mt-4 block rounded-2xl bg-slate-950 p-4 text-xs text-emerald-100">
               GRIDEX_API_KEY={'<token>'}{'\n'}Authorization: Bearer {'<GRIDEX_API_KEY>'}{'\n'}Base URL: {WEBSITE_INTEGRATION_BASE_URL}
             </code>
             <p className="mt-3 break-all text-xs text-slate-500">{WEBSITE_INTEGRATION_OPENAPI_URL}</p>
-          </details>
+          </details>}
         </aside>
       </div>
 
       <section className="mt-8 rounded-[32px] border border-slate-200 bg-white p-6 shadow-sm">
         <div>
           <h2 className="text-2xl font-semibold tracking-tight text-slate-950">Bolagens integrationsstatus</h2>
-          <p className="mt-1 text-sm text-slate-600">Tenanthemsidor hanteras via go-live-flödet ovan. Tekniska säkerhetsåtgärder finns kvar men ligger sekundärt.</p>
+          <p className="mt-1 text-sm text-slate-600">Hantera bolagets hemsida i startkontrollen ovan. Här finns fler säkerhetsinställningar.</p>
         </div>
 
         <div className="mt-6 overflow-hidden rounded-3xl border border-slate-200">
           <table className="min-w-full divide-y divide-slate-200 text-sm">
             <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">
               <tr>
-                <th className="px-4 py-3">Bolag / klient</th>
+                <th className="px-4 py-3">Bolag och anslutning</th>
                 <th className="px-4 py-3">Behörigheter</th>
-                <th className="px-4 py-3">Status & blockerare</th>
+                <th className="px-4 py-3">Status och hinder</th>
                 <th className="px-4 py-3">Senast använd</th>
                 <th className="px-4 py-3">Åtgärd</th>
               </tr>
@@ -369,9 +372,9 @@ export default async function PlatformApiClientsPage({ searchParams }: PageProps
                 return (
                   <tr key={client.id}>
                     <td className="px-4 py-4 align-top">
-                      <div className="font-semibold text-slate-950">{client.companies?.name ?? client.company_id}</div>
+                      <div className="font-semibold text-slate-950">{client.companies?.name ?? 'Okänt bolag'}</div>
                       <div className="mt-1 text-sm text-slate-700">{client.name}</div>
-                      <div className="mt-1 text-xs text-slate-500">prefix {client.key_prefix} · skapad {formatDate(client.created_at)}</div>
+                      <div className="mt-1 text-xs text-slate-500">Skapad {formatDate(client.created_at)}</div>
                       {tenantWebsite ? <span className="mt-2 inline-flex rounded-full border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-600">Hemsida · Mina sidor</span> : null}
                     </td>
 
@@ -385,10 +388,11 @@ export default async function PlatformApiClientsPage({ searchParams }: PageProps
 
                       <details className="mt-3 rounded-2xl border border-slate-200 bg-slate-50 p-3">
                         <summary className="cursor-pointer text-xs font-semibold text-slate-700">Avancerat</summary>
+                        {technical && <p className="mt-2 text-xs">Nyckelns början: {client.key_prefix}</p>}
                         <div className="mt-3 space-y-3">
                           <div className="text-xs text-slate-500">
-                            {origins.length ? origins.map((origin) => <div key={origin}>{origin}</div>) : <div>Inga origins</div>}
-                            {clientWebhooks.map((webhook) => <div key={webhook.id}>Webhook: {webhook.endpoint_url}</div>)}
+                            {origins.length ? origins.map((origin) => <div key={origin}>{origin}</div>) : <div>Inga webbadresser</div>}
+                            {clientWebhooks.map((webhook) => <div key={webhook.id}>Automatiska besked {webhook.endpoint_url}</div>)}
                           </div>
                           <form action={updateIntegrationApiClientPermissionsAction} className="grid gap-3">
                             <input type="hidden" name="clientId" value={client.id} />
@@ -412,12 +416,12 @@ export default async function PlatformApiClientsPage({ searchParams }: PageProps
                       {tenantWebsite ? (
                         <div className="space-y-3">
                           <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${live ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : client.status === 'revoked' || client.status === 'expired' ? 'border-red-200 bg-red-50 text-red-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
-                            {live ? 'Live' : client.status === 'revoked' ? 'Återkallad' : client.status === 'expired' ? 'Utgången' : 'Inte live'}
+                            {live ? 'I drift' : client.status === 'revoked' ? 'Återkallad' : client.status === 'expired' ? 'Utgången' : 'Inte i drift'}
                           </span>
 
                           {!live ? (
                             <div className="grid gap-2">
-                              {(launchBlockers.length ? launchBlockers : [{ message: 'Kör go-live-flödet för att verifiera vad som återstår.' }]).slice(0, 4).map((blocker, index) => {
+                              {(launchBlockers.length ? launchBlockers : [{ message: 'Öppna startkontrollen för att se vad som återstår.' }]).slice(0, 4).map((blocker, index) => {
                                 const destination = blockerDestination(client.company_id, blocker)
                                 return (
                                   <div key={`${blocker.code ?? 'blocker'}-${index}`} className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-950">
@@ -426,7 +430,7 @@ export default async function PlatformApiClientsPage({ searchParams }: PageProps
                                   </div>
                                 )
                               })}
-                              {launchBlockers.length > 4 ? <div className="text-xs text-slate-500">+ {launchBlockers.length - 4} ytterligare blockerare visas efter ny go-live-kontroll.</div> : null}
+                              {launchBlockers.length > 4 ? <div className="text-xs text-slate-500">+ {launchBlockers.length - 4} ytterligare hinder visas när du gör om startkontrollen.</div> : null}
                             </div>
                           ) : null}
                         </div>
@@ -448,7 +452,7 @@ export default async function PlatformApiClientsPage({ searchParams }: PageProps
                             </form>
                           ) : (
                             <Link href={goLiveHref(client.company_id)} className="rounded-xl bg-emerald-700 px-3 py-2 text-center text-xs font-semibold text-white hover:bg-emerald-800">
-                              {client.status === 'revoked' || client.status === 'expired' ? 'Skapa ny live-klient' : 'Sätt live / revalidera'}
+                              {client.status === 'revoked' || client.status === 'expired' ? 'Skapa en ny anslutning' : 'Starta eller kontrollera igen'}
                             </Link>
                           )}
 
@@ -462,14 +466,14 @@ export default async function PlatformApiClientsPage({ searchParams }: PageProps
                                   <input type="hidden" name="status" value="revoked" />
                                   <input type="hidden" name="revokeKind" value="key_rotation" />
                                   <input type="hidden" name="reason" value="Nyckelrotation från superadmin UI" />
-                                  <button className="w-full rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">Återkalla nyckel (rotation, webhooks behålls)</button>
+                                  <button className="w-full rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">Återkalla nyckeln (automatiska besked behålls)</button>
                                 </form>
                                 <form action={setIntegrationApiClientStatusAction}>
                                   <input type="hidden" name="clientId" value={client.id} />
                                   <input type="hidden" name="status" value="revoked" />
                                   <input type="hidden" name="revokeKind" value="security_revocation" />
                                   <input type="hidden" name="reason" value="Säkerhetsåterkallelse från superadmin UI" />
-                                  <button className="w-full rounded-xl border border-red-300 bg-red-100 px-3 py-2 text-xs font-semibold text-red-900">Säkerhetsåterkalla och stoppa kopplade webhooks</button>
+                                  <button className="w-full rounded-xl border border-red-300 bg-red-100 px-3 py-2 text-xs font-semibold text-red-900">Återkalla nyckeln och stoppa tillhörande automatiska besked</button>
                                 </form>
                                 </>
                               ) : null}
@@ -506,7 +510,7 @@ export default async function PlatformApiClientsPage({ searchParams }: PageProps
 
               {clients.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-10 text-center text-sm text-slate-500">Inga API-klienter finns ännu.</td>
+                  <td colSpan={5} className="px-4 py-10 text-center text-sm text-slate-500">Inga system är anslutna ännu.</td>
                 </tr>
               ) : null}
             </tbody>
@@ -514,8 +518,8 @@ export default async function PlatformApiClientsPage({ searchParams }: PageProps
         </div>
       </section>
 
-      <details className="mt-8 rounded-[32px] border border-slate-200 bg-white p-6 shadow-sm">
-        <summary className="cursor-pointer text-xl font-semibold tracking-tight text-slate-950">Senaste API-anrop</summary>
+      {technical && <details className="mt-8 rounded-[32px] border border-slate-200 bg-white p-6 shadow-sm">
+        <summary className="cursor-pointer text-xl font-semibold tracking-tight text-slate-950">Senaste förfrågningar</summary>
         <div className="mt-5 space-y-3">
           {requests.map((request) => (
             <div key={request.id} className="grid gap-3 rounded-2xl border border-slate-200 p-4 text-sm md:grid-cols-[120px_minmax(0,1fr)_120px_120px]">
@@ -526,9 +530,9 @@ export default async function PlatformApiClientsPage({ searchParams }: PageProps
               {request.error_code ? <div className="text-xs text-red-700 md:col-span-4">{request.error_code}</div> : null}
             </div>
           ))}
-          {requests.length === 0 ? <div className="text-sm text-slate-500">Inga API-anrop loggade ännu.</div> : null}
+          {requests.length === 0 ? <div className="text-sm text-slate-500">Inga förfrågningar har registrerats ännu.</div> : null}
         </div>
-      </details>
+      </details>}
     </main>
   )
 }

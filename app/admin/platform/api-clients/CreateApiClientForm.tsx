@@ -42,7 +42,7 @@ function remediationForMessage(companyId: string, message: string) {
       href: companyId
         ? `/admin/platform/api-clients?companyId=${encodeURIComponent(companyId)}#tenant-go-live`
         : '#tenant-go-live',
-      label: 'Öppna go-live',
+      label: 'Öppna startkontrollen',
     }
   }
   if (/e-post|mail|automation|cron|tenant|bolag/.test(normalized) && companyId) {
@@ -56,11 +56,13 @@ function remediationForMessage(companyId: string, message: string) {
 
 export default function CreateApiClientForm({
   companies,
+  technical = false,
   defaultCompanyId = '',
   defaultCustomerPortalUrl = '',
   defaultAllowedOrigins = '',
 }: {
   companies: CompanyOption[]
+  technical?: boolean
   defaultCompanyId?: string
   defaultCustomerPortalUrl?: string
   defaultAllowedOrigins?: string
@@ -86,10 +88,10 @@ export default function CreateApiClientForm({
   return (
     <div id="tenant-go-live" className="scroll-mt-6 rounded-[32px] border border-emerald-100 bg-white p-6 shadow-sm shadow-emerald-950/5">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">Go-live</p>
-        <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">Sätt bolaget live</h2>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">Startkontroll</p>
+        <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">Anslut bolagets hemsida</h2>
         <p className="mt-2 text-sm leading-6 text-slate-600">
-          Normalvägen är enkel: välj bolag, ange Mina sidor och bolagets webbdomäner och tryck på en knapp. OPS återanvänder rätt klient när det är säkert, kör hela readiness-kontrollen och öppnar trafik först när alla blockerare är borta.
+          Välj bolag. Ange adressen till Mina sidor och vilka webbplatser bolaget använder. Starta sedan kontrollen.
         </p>
       </div>
 
@@ -98,7 +100,7 @@ export default function CreateApiClientForm({
           <p className="font-semibold">{state.message}</p>
           {state.readinessBlockers?.length ? (
             <div className="mt-4 rounded-2xl border border-red-200 bg-white p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-red-800">Det här blockerar live</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-red-800">Det här behöver du ordna före start</p>
               <div className="mt-3 grid gap-2">
                 {state.readinessBlockers.map((blocker: string) => {
                   const remediation = remediationForMessage(companyId, blocker)
@@ -112,7 +114,7 @@ export default function CreateApiClientForm({
                   )
                 })}
               </div>
-              <p className="mt-3 text-xs leading-5 text-slate-600">Åtgärda blockerarna och kör sedan samma <strong>Sätt bolaget live</strong>-knapp igen. Ingen separat aktivering behövs.</p>
+              <p className="mt-3 text-xs leading-5 text-slate-600">När du har rättat uppgifterna väljer du <strong>Anslut bolagets hemsida</strong> igen. Ingen separat aktivering behövs.</p>
             </div>
           ) : null}
           {state.readinessWarnings?.length ? (
@@ -125,11 +127,11 @@ export default function CreateApiClientForm({
           ) : null}
           {state.token ? (
             <div className="mt-4 rounded-2xl border border-emerald-200 bg-white p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-800">Token · visas bara en gång</p>
-              <code className="mt-2 block break-all rounded-xl bg-slate-950 p-3 text-xs text-emerald-100">{state.token}</code>
-              <p className="mt-3 text-xs leading-5 text-slate-600">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-800">Anslutningsnyckel · visas bara en gång</p>
+              <details><summary className="cursor-pointer font-semibold">Visa nyckel och anslutningsuppgifter</summary><code className="mt-2 block break-all rounded-xl bg-slate-950 p-3 text-xs text-emerald-100">{state.token}</code>
+              {technical && <p className="mt-3 text-xs leading-5 text-slate-600">
                 Lägg den som <strong>GRIDEX_API_KEY</strong>. Använd <strong>Authorization: Bearer &lt;GRIDEX_API_KEY&gt;</strong> mot <strong>{WEBSITE_INTEGRATION_BASE_URL}</strong>. OpenAPI finns på <strong>{WEBSITE_INTEGRATION_OPENAPI_URL}</strong>.
-              </p>
+              </p>}</details>
             </div>
           ) : null}
         </div>
@@ -153,7 +155,7 @@ export default function CreateApiClientForm({
         </label>
 
         <label className="grid gap-2">
-          <span className="text-sm font-semibold text-slate-800">Mina sidor URL</span>
+          <span className="text-sm font-semibold text-slate-800">Adress till Mina sidor</span>
           <input
             name="customerPortalUrl"
             type="url"
@@ -163,7 +165,7 @@ export default function CreateApiClientForm({
             placeholder="https://tenant.example/mina-sidor"
             className="rounded-2xl border border-slate-200 px-4 py-3 text-sm"
           />
-          <span className="text-xs text-slate-500">Bolagets publika HTTPS-adress dit kunden ska komma efter teckning och i kundkommunikation.</span>
+          <span className="text-xs text-slate-500">Hit kommer kunden efter att ha tecknat avtal eller följt länken i ett mejl.</span>
         </label>
 
         <label className="grid gap-2">
@@ -177,7 +179,7 @@ export default function CreateApiClientForm({
             placeholder={'https://tenant.example\nhttps://www.tenant.example'}
             className="rounded-2xl border border-slate-200 px-4 py-3 text-sm"
           />
-          <span className="text-xs text-slate-500">Minst en HTTPS-origin krävs för en tenanthemsida. En per rad.</span>
+          <span className="text-xs text-slate-500">Ange minst en säker webbadress. Skriv en adress per rad.</span>
         </label>
 
         <input type="hidden" name="frontendApp" value="Tenantens hemsida" />
@@ -227,10 +229,10 @@ export default function CreateApiClientForm({
             </label>
 
             <fieldset className="rounded-3xl border border-slate-200 bg-white p-4">
-              <legend className="px-2 text-sm font-semibold text-slate-800">Webhook</legend>
+              <legend className="px-2 text-sm font-semibold text-slate-800">Automatiska besked</legend>
               <div className="mt-2 grid gap-5">
                 <label className="grid gap-2">
-                  <span className="text-sm font-semibold text-slate-800">Webhook URL</span>
+                  <span className="text-sm font-semibold text-slate-800">Adress för automatiska besked</span>
                   <input
                     name="webhookUrl"
                     type="url"
@@ -271,9 +273,9 @@ export default function CreateApiClientForm({
         </details>
 
         <button disabled={pending} className="rounded-2xl bg-emerald-700 px-5 py-3.5 text-sm font-semibold text-white shadow-sm shadow-emerald-700/20 hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60">
-          {pending ? 'Verifierar och sätter live…' : 'Sätt bolaget live'}
+          {pending ? 'Kontrollerar och ansluter…' : 'Anslut bolagets hemsida'}
         </button>
-        <p className="text-center text-xs leading-5 text-slate-500">Knappen provisionerar eller revaliderar, kör smoke/readiness och öppnar trafik endast när allt är godkänt.</p>
+        <p className="text-center text-xs leading-5 text-slate-500">Knappen skapar eller kontrollerar anslutningen. Den öppnas först när alla kontroller är godkända.</p>
       </form>
     </div>
   )

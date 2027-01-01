@@ -2,7 +2,7 @@ import { signatureEmailBlocker } from '@/lib/customer-contracts/signatureEmailRe
 import { protectedCustomerAccess } from '@/lib/customers/protectedIdentity'
 import { FIRST_MAIL_HOLD, firstMailApproverText } from '@/lib/email/firstMailApproval'
 import RestrictedCustomerNotice from '@/components/admin/customers/RestrictedCustomerNotice'
-import { SEND_CONTRACT_SIGNATURE_REQUIREMENT, SIGNATURE_COMPANY_NOT_OPERATIONAL } from './policy'
+import { SEND_CONTRACT_SIGNATURE_REQUIREMENT, SIGNATURE_COMPANY_NOT_OPERATIONAL, usesSavedSignatureOnly, savedSignatureBlocker, hasCurrentSignatureMembership } from './policy'
 import { canSendSignatureForCompany } from '@/lib/tenant/governance'
 import Link from 'next/link'
 import { randomUUID } from 'node:crypto'
@@ -188,7 +188,8 @@ export default async function ContractSignatureAdminPage({
   if (await protectedCustomerAccess({ companyId, actorUserId: access.userId, customerId, subject: 'document' }) === 'denied') {
     return <RestrictedCustomerNotice title="Avtalet är begränsat" backHref="/admin/customers" backLabel="← Till kundlistan" />
   }
-  const canWrite = await canPresentAdminAction(SEND_CONTRACT_SIGNATURE_REQUIREMENT)
+  const canWrite = await canPresentAdminAction(SEND_CONTRACT_SIGNATURE_REQUIREMENT) &&
+    await hasCurrentSignatureMembership(access, companyId)
 
   const [{ data: customer, error: customerError }, { data: contract, error: contractError }, { data: requests, error: requestError }] =
     await Promise.all([
@@ -200,7 +201,7 @@ export default async function ContractSignatureAdminPage({
         .single(),
       supabaseService
         .from('customer_contracts')
-        .select('id,contract_name,contract_number,status,signed_at,starts_at,offer_reference,signature_snapshot_sha256')
+        .select('id,contract_name,contract_number,status,signed_at,starts_at,offer_reference,signature_snapshot_sha256,contract_publication_version_id,contract_product_version_id,price_plan_version_id,legal_bundle_version_id')
         .eq('id', contractId)
         .eq('customer_id', customerId)
         .eq('company_id', companyId)
@@ -226,12 +227,14 @@ export default async function ContractSignatureAdminPage({
   const canOpenDeliveryReview = isPlatformAdminContext(access)
   const historyPath = `/admin/customers/${customerId}/contracts/${contractId}/signature#signeringshistorik`
 
+  const savedOnly = canWrite && usesSavedSignatureOnly(access)
+  const savedBlocker = savedOnly ? savedSignatureBlocker(contract, customer.email) : null
   const canAttemptSend = ['draft', 'pending_signature', 'signature_failed'].includes(contract.status) && !contract.signed_at
   const siteReady = canAttemptSend ? await contractHasValidSigningSite({ companyId, customerId, contractId }) : true
   const companyCanSend = !canWrite || !canAttemptSend || await canSendSignatureForCompany(companyId)
   // Databasen nekar utskicket om bolagets avsändare inte är klar. Visa det innan någon försöker.
   const emailBlocker = canWrite && canAttemptSend && siteReady && companyCanSend ? await signatureEmailBlocker(companyId) : null
-  const canPrepare = canWrite && canAttemptSend && siteReady && companyCanSend && !emailBlocker
+  const canPrepare = canWrite && !savedBlocker && canAttemptSend && siteReady && companyCanSend && !emailBlocker
   // The history is bounded. Resolve the exact replacement target separately.
   const previous = canPrepare ? await supabaseService.from('customer_contract_signature_requests')
     .select('id').eq('company_id', companyId).eq('customer_id', customerId)
@@ -317,6 +320,7 @@ export default async function ContractSignatureAdminPage({
               <input
                 type="email"
                 name="recipient_email"
+                readOnly={savedOnly}
                 required
                 defaultValue={customer.email ?? ''}
                 className="rounded-2xl border border-slate-300 px-4 py-3"
@@ -335,6 +339,8 @@ export default async function ContractSignatureAdminPage({
               ? 'En behörig handläggare behöver skicka signeringslänken. Du kan följa avtalet och signeringshistoriken här.'
               : contract.signed_at
               ? 'Avtalet är redan signerat och signeringsbeviset är låst.'
+              : savedBlocker
+              ? savedBlocker
               : !companyCanSend
               ? SIGNATURE_COMPANY_NOT_OPERATIONAL
               : emailBlocker

@@ -11,11 +11,28 @@ it('real installed private receipt verifier matches actual HMAC-SHA256 bytes, in
   expect(sql(`select to_jsonb(encode(gridex_requested_changes.receipt_hmac_sha256_v1(decode('${payload.toString('hex')}','hex'),decode('${key.toString('hex')}','hex')),'hex'))`)).toBe(expected)
  }
 })
-it('installed custody tables and issuer secrets are inaccessible to every application role and review authority stays with the company responsible roles',()=>{
+it('installed custody tables and issuer secrets are inaccessible to every application role and only the roles approved in 680634 can review company sources',()=>{
  const tables=['artifacts','reviews','review_origins','events','issuer_keys','issuer_representations','issuer_revocations','confirmed_customer_versions','customer_version_availability']
  for(const role of ['anon','authenticated','service_role'])for(const table of tables)expect(sql<boolean>(`select to_jsonb(has_table_privilege('${role}','gridex_requested_changes.${table}','SELECT,INSERT,UPDATE,DELETE,TRUNCATE'))`)).toBe(false)
- // 680634: bolagets ansvariga roller granskar egna underlag. Läsroller, kundtjänst och försäljning har inte rätten.
- expect(sql<string[]>(`select coalesce(jsonb_agg(distinct r.key),'[]') from public.role_permissions rp join public.permissions p on p.id=rp.permission_id or rp.permission_id is null and p.key=rp.permission_key join public.roles r on r.key=rp.role_key and r.is_system_role where p.key='ediel.source.review' and r.key not in ('super_admin','owner','company_admin','admin','operations_manager')`)).toEqual([])
+ // The measurement checks every role before any fixture runs. In the full
+ // suite staff-native-role-catalog-fixture.sql can add an empty reference
+ // after 680634. It must not be expected to hold a grant, nor receive one.
+ const cleanCatalog=process.env.CASE_PHASE==='catalog'
+ const approved=['admin','company_admin','operations_manager','owner','super_admin']
+ const installed=sql<string[]>(`select coalesce(jsonb_agg(distinct key order by key),'[]'::jsonb)
+   from public.roles where key in ('admin','company_admin','operations_manager','owner','super_admin')
+     and (${cleanCatalog?'false':'true'} and key='company_admin' and name='company_admin'
+       and description='Native staff fixture role reference' and scope='company' and is_system_role is false) is not true`)
+ expect(installed).toContain('owner')
+ const grants=sql<string[]>(`select coalesce(jsonb_agg(distinct r.key order by r.key),'[]'::jsonb)
+   from public.role_permissions rp
+   join public.roles r on r.id=rp.role_id or (rp.role_id is null and r.key=rp.role_key)
+   join public.permissions p on p.id=rp.permission_id or (rp.permission_id is null and p.key=rp.permission_key)
+   where p.key='ediel.source.review' and rp.effect='allow'
+     and not (${cleanCatalog?'false':'true'} and r.is_system_role is false and r.scope='company'
+       and r.key='bilateral_'||r.id::text and r.name='Disposable bilateral source role')`)
+ expect(grants).toEqual(installed)
+ expect(grants.filter(key=>!approved.includes(key))).toEqual([])
 })
 it('actual native customer-version HTTP owners reject a foreign or inactive selector; no version or availability receipt can be forged',async()=>{
  const company=randomUUID(),actor=randomUUID(),source=randomUUID(),rpc=supabaseService.rpc.bind(supabaseService) as unknown as Rpc

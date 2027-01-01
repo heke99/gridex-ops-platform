@@ -243,3 +243,75 @@ it('leaves a native purchase reconciliation review untouched', async () => {
   expect((await db.query('select status, next_retry_at from invoice_export_items where id=$1', [oldestEligible])).rows)
     .toEqual([{ status: 'needs_review', next_retry_at: null }])
 }, 60_000)
+
+vi.mock('@/lib/integrations/billing/capway/auth', () => ({
+  resolveCapwayConnectionConfig: async () => ({ companyId: company, provider: 'capway_aptic', environment: 'test' }),
+}))
+vi.mock('@/lib/integrations/billing/capway/client', () => ({ CapwayApticClient: class {} }))
+
+it.each([
+  ['capway_vat_review', 'ok'],
+  ['capway_codes_review', 'ok'],
+  ['capway_codes_review', 'unavailable'],
+  ['capway_vat_review', 'changed'],
+] as const)('släpper fram nästa bolag vid %s, även om parkeringen får utfallet %s', async (code, mode) => {
+  await addItem(oldestEligible, approved)
+  await addItem(nextEligible, approved, { company_id: otherCompany, next_retry_at: '2000-01-02T00:00:00Z' })
+  const totals = { amount_ex_vat: 100, vat_amount: 25, amount_inc_vat: 125 }
+  const customerId = uuid(1), underlayId = uuid(2), runId = uuid(3), invoiceId = uuid(4)
+  const rows: Record<string, unknown> = {
+    invoice_export_runs: { id: runId, environment: 'test', financing_mode: 'factoring_with_recourse', billing_month: '2026-10' },
+    pricing_runs: { status: 'locked', locked_at: '2026-11-01', billing_underlay_id: underlayId, total_ex_vat: 100, vat_amount: 25, total_inc_vat: 125 },
+    customers: { id: customerId },
+    billing_underlays: { id: underlayId, price_area: 'SE3', total_kwh: 20, customer_id: customerId, status: 'validated', readiness_status: 'ready' },
+    companies: [{ id: company, invoice_export_target_system: 'capway_aptic', billing_provider_environment: 'test', invoice_export_enabled: true }],
+    customer_invoices: { id: invoiceId, customer_id: customerId, metadata: approved, ...totals, calculation_snapshot_sha256: 'a'.repeat(64) },
+    pricing_preview_lines: [{ ...totals, description: 'El', vat_rate: code === 'capway_vat_review' ? 0.249 : 0.25 }],
+  }
+  let locked = false
+  let park: Record<string, unknown> | undefined
+  const tasks: Record<string, unknown>[] = []
+  ports.withLock.mockImplementationOnce(async ({ run }) => {
+    locked = true
+    try { return await run({ lockToken: 'lease' }) } finally { locked = false }
+  })
+  ports.fetch.mockImplementation(async (input, init) => {
+    const url = new URL(String(input))
+    const table = url.pathname.split('/').at(-1)!
+    const q = url.searchParams
+    if (table === 'invoice_export_items') {
+      if (init?.method === 'PATCH') {
+        const patch = JSON.parse(String(init.body))
+        if (!patch.status) return queryPort(input, init)
+        park = { ...patch, locked, run: q.get('export_run_id'), filter: q.get('status') }
+        if (mode === 'unavailable') return new Response(null, { status: 400 })
+        if (mode === 'changed') await db.query("update invoice_export_items set updated_at='2001-01-01',next_retry_at='2099-01-01' where id=$1", [oldestEligible])
+        const result = await db.query(`update invoice_export_items set status=$1,next_retry_at=$2,updated_at=$3
+          where company_id=$4 and id=$5 and status=$6 and updated_at=$7 and next_retry_at=$8 returning id`,
+        [patch.status, patch.next_retry_at, patch.updated_at,
+          ...['company_id','id','status','updated_at','next_retry_at'].map(field => q.get(field)?.slice(3))])
+        return Response.json(result.rows[0] ?? null)
+      }
+      if (!q.has('id')) return queryPort(input, init)
+      const item = (await db.query<Record<string, unknown>>('select * from invoice_export_items where id=$1', [oldestEligible])).rows[0]
+      return Response.json({ ...item, ...totals, total_kwh: 20, customer_id: customerId, billing_underlay_id: underlayId,
+        export_run_id: runId, pricing_run_id: uuid(6), provider: 'capway_aptic', environment: 'test' })
+    }
+    if (table === 'customer_operation_tasks') {
+      if (init?.method !== 'POST') return Response.json(tasks)
+      tasks.push(JSON.parse(String(init.body)))
+      return new Response(null, { status: 201 })
+    }
+    return Object.hasOwn(rows, table) ? Response.json(rows[table]) : new Response(null, { status: 400 })
+  })
+  expect(await processDueApprovedInvoiceRetries({ limit: 1 })).toMatchObject({ processed: 1, failed: 1, sent: 0 })
+  expect(tasks).toMatchObject([{ company_id: company, task_type: code, metadata: { invoiceId, invoiceExportItemId: oldestEligible } }])
+  expect(park).toMatchObject({ locked: true, run: 'eq.' + runId, filter: 'eq.failed_retryable', status: 'needs_review', next_retry_at: null, error_code: code })
+  const snapshot = await db.query(`select status,attempt_count,metadata,next_retry_at is null as parked,
+    next_retry_at>now() as deferred from invoice_export_items where id=$1`, [oldestEligible])
+  expect(snapshot.rows).toEqual([{ attempt_count: 4, metadata: approved, parked: mode === 'ok',
+    deferred: mode === 'ok' ? null : true, status: mode === 'ok' ? 'needs_review' : 'failed_retryable' }])
+  expect(updateCounts).toEqual(mode === 'ok' ? [] : [mode === 'changed' ? 0 : 1])
+  expect(await processDueApprovedInvoiceRetries({ limit: 1 })).toMatchObject({ processed: 1, failed: 0, sent: 1 })
+  expect(ports.withLock).toHaveBeenLastCalledWith(expect.objectContaining({ lockKey: `approved-invoice:${otherCompany}:${nextEligible}` }))
+})

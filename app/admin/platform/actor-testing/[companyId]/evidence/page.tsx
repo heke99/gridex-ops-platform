@@ -1,3 +1,5 @@
+import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
+import { DiagnosticDetails } from '@/components/admin/ediel/OperatorFeedback'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -26,20 +28,20 @@ export default async function EvidencePage({ params }: { params: Promise<{ compa
 
   return (
     <div className="min-h-screen">
-      <AdminHeader title={`Bevispaket · ${summary.company.name}`} subtitle="Underlag för aktörstest, portalstatus, payload och audit. Export kan tas från tabellen eller rå payload per rad." userEmail={admin.email} workspaceMode="platform" />
+      <AdminHeader title={`Bevispaket · ${summary.company.name}`} subtitle="Här visas provresultat, portalens besked, meddelanden och historik. Du kan hämta underlaget för granskning." userEmail={admin.email} workspaceMode="platform" />
       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
         <div className="flex flex-wrap gap-2">
           <Link href={`/admin/platform/actor-testing/${summary.company.id}`} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Tillbaka till bolagskort</Link>
           <Link href={`/admin/platform/actor-testing/${summary.company.id}/evidence/pdf`} className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100">Ladda ner PDF</Link>
           <Link href={`/admin/platform/actor-testing/${summary.company.id}/evidence/csv`} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Ladda ner CSV</Link>
-          <Link href={`/admin/platform/actor-testing/${summary.company.id}/evidence/raw`} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Rå JSON/payload</Link>
+          <Link href={`/admin/platform/actor-testing/${summary.company.id}/evidence/raw`} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Ursprungligt meddelande</Link>
         </div>
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="grid gap-3 md:grid-cols-4">
             <Info label="Bolag" value={summary.company.name} />
             <Info label="Orgnummer" value={summary.company.org_number} />
             <Info label="Ediel-id" value={summary.company.ediel_id ?? summary.company.production_ediel_id} />
-            <Info label="BRP" value={summary.company.brp_ediel_id ?? summary.company.brp_name} />
+            <Info label="Balansansvarig" value={summary.company.brp_ediel_id ?? summary.company.brp_name} />
           </div>
         </section>
 
@@ -54,7 +56,7 @@ export default async function EvidencePage({ params }: { params: Promise<{ compa
                   <th className="px-6 py-4">Status</th>
                   <th className="px-6 py-4">Portalstatus</th>
                   <th className="px-6 py-4">Tidpunkt</th>
-                  <th className="px-6 py-4">Payload</th>
+                  <th className="px-6 py-4">Meddelande</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -63,12 +65,12 @@ export default async function EvidencePage({ params }: { params: Promise<{ compa
                   return (
                     <tr key={testCase.key} className="align-top">
                       <td className="px-6 py-4 font-semibold text-slate-950">{testCase.label}</td>
-                      <td className="px-6 py-4">{testCase.testId ?? '–'}</td>
+                      <td className="px-6 py-4"><DiagnosticDetails allowed={admin.isPlatformAdmin && admin.roles.some(isPlatformSuperAdminRole)}>{testCase.testId ?? '–'}</DiagnosticDetails></td>
                       <td className="px-6 py-4">{testCase.direction === 'actor_to_portal' ? 'Aktör → Portal' : 'Portal → Aktör'}</td>
                       <td className="px-6 py-4">{getActorTestStatusLabel(result?.status)}</td>
                       <td className="px-6 py-4">{result?.portal_status ?? '–'}</td>
                       <td className="px-6 py-4">{formatDate(result?.latest_run_at)}</td>
-                      <td className="px-6 py-4"><pre className="max-h-40 max-w-xl overflow-auto rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">{result?.raw_payload ?? 'Ingen rå payload sparad.'}</pre></td>
+                      <td className="px-6 py-4"><DiagnosticDetails allowed={admin.isPlatformAdmin && admin.roles.some(isPlatformSuperAdminRole)} title="Visa ursprungligt meddelande"><pre className="max-h-40 max-w-xl overflow-auto rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">{result?.raw_payload ?? 'Inget ursprungligt meddelande finns sparat.'}</pre></DiagnosticDetails></td>
                     </tr>
                   )
                 })}

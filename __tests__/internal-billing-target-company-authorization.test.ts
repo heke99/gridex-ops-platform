@@ -47,6 +47,11 @@ function query(table: string, session = false) {
     return { data: { id: 'synthetic-item', company_id: filters.company_id, environment: 'test', provider_invoice_guid: 'synthetic-guid' }, error: null }
   }
   const chain = {
+    insert: async (row: Record<string, unknown>) => {
+      expect(table).toBe('audit_logs')
+      effect('status_audit', String(row.company_id))
+      return { error: null }
+    },
     select: () => chain,
     eq: (key: string, value: unknown) => { filters[key] = value; return chain },
     is: (key: string, value: unknown) => { filters[key] = value; return chain },
@@ -78,6 +83,7 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from: (table: string) => query(table),
   rpc: async (name: string, input: { p_company_id?: string }) => {
+    if (name === 'gridex_outbound_paused_v1') return { data: false, error: null }
     if (name === 'gridex_get_user_roles') return { data: state.platform ? ['platform_admin'] : ['finance'], error: null }
     if (name === 'gridex_reserve_manual_capway_purchase_v1') {
       if (input.p_company_id === state.target && state.frozenChannels.some(channel => channel === 'invoice_export' || channel === '*')) {

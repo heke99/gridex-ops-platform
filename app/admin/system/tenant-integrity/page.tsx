@@ -86,7 +86,7 @@ export default async function TenantIntegrityPage() {
             </div>
             <form action={runTenantIntegrityAuditAction} className="flex flex-wrap items-end gap-2">
               <label className="text-xs font-semibold text-slate-600">
-                Scope
+                Omfattning
                 <select name="scope" defaultValue="all" className="mt-1 block rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900">
                   <option value="all">Alla kontroller</option>
                   <option value="access">Användare & RBAC</option>

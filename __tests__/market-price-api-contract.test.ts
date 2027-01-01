@@ -68,7 +68,7 @@ describe('market-price public API contract', () => {
     expect(migration).toContain('gridex_market_price_readiness_v')
     expect(migration).toContain('gridex_ops_health_checks_v3')
     expect(health).toContain('gridex_ops_health_checks_v3')
-    expect(page).toContain('Marknadspris och tenant-API')
+    expect(page).toContain('Marknadspris och bolagets anslutning')
   })
 
   it('runs spot cron hourly and imports previous/current Stockholm days', () => {

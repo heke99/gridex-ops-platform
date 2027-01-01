@@ -138,7 +138,7 @@ function qualificationReviewSummary(metadata: unknown) {
     : total <= 4;
   return lines.length && verified ? (
     <div className="mt-1 font-medium text-amber-700">
-      E66 – kräver granskning
+      Mätvärden – kräver granskning
       {lines.map(line => <div key={line}>{line}</div>)}
     </div>
   ) : null;
@@ -354,8 +354,7 @@ export default async function InboundMailPage(props: {
               </h2>
               <p className="mt-1 text-sm text-slate-700">
                 Den delade brevlådan i drift kontrolleras automatiskt varannan minut och testbrevlådan var femte. För
-                AGT/aktörstest mot Edielportalen ska du använda
-                knappen för AGT/produktion. Manuell import tar även med nyligen
+                aktörsprov i Edielportalen använder du knappen för aktörsprov och drift. När du hämtar mejl själv tar vi även med nyligen
                 lästa mejl och lämnar läsmarkeringen oförändrad.
               </p>
             </div>
@@ -363,13 +362,13 @@ export default async function InboundMailPage(props: {
               <form action={runInboundMailEngineAction}>
                 <input type="hidden" name="environment" value="production" />
                 <button className="rounded-2xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-emerald-950/10 hover:bg-emerald-800">
-                  Importera AGT/produktion via IMAP
+                  Hämta mejl för aktörsprov och drift
                 </button>
               </form>
               <form action={runInboundMailEngineAction}>
                 <input type="hidden" name="environment" value="test" />
                 <button className="rounded-2xl border border-emerald-100 bg-white px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50">
-                  Importera TGT/test via IMAP
+                  Hämta mejl för tekniska prov
                 </button>
               </form>
               <form action={processInboundMailQueueAction}>
@@ -381,7 +380,7 @@ export default async function InboundMailPage(props: {
                 href="/admin/inbound-mail/diagnostics"
                 className="rounded-2xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
               >
-                Diagnostik
+                Kontrollera inkommande post
               </Link>
             </div>
           </div>
@@ -471,63 +470,63 @@ export default async function InboundMailPage(props: {
             </label>
 
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 xl:col-span-3">
-              <p className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Inkommande via IMAP</p>
+              <p className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Inkommande mejl</p>
               <div className="mt-3 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                 <label className="grid gap-1">
-                  <span className="text-xs font-semibold text-slate-700">IMAP-server</span>
+                  <span className="text-xs font-semibold text-slate-700">Adress för inkommande mejl</span>
                   <input name="imap_host" defaultValue="imap.strato.de" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" required />
                 </label>
                 <label className="grid gap-1">
-                  <span className="text-xs font-semibold text-slate-700">IMAP-port</span>
+                  <span className="text-xs font-semibold text-slate-700">Portnummer</span>
                   <input name="imap_port" type="number" defaultValue={993} className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" required />
                 </label>
                 <label className="grid gap-1">
-                  <span className="text-xs font-semibold text-slate-700">IMAP-mapp</span>
+                  <span className="text-xs font-semibold text-slate-700">Mapp för inkommande mejl</span>
                   <input name="imap_folder" defaultValue="INBOX" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" required />
                 </label>
                 <label className="flex items-end gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700">
-                  <input name="imap_secure" type="checkbox" defaultChecked /> SSL/TLS
+                  <input name="imap_secure" type="checkbox" defaultChecked /> Använd krypterad anslutning
                 </label>
                 <label className="grid gap-1 md:col-span-2">
-                  <span className="text-xs font-semibold text-slate-700">IMAP-användarnamn</span>
+                  <span className="text-xs font-semibold text-slate-700">Användarnamn för inkommande mejl</span>
                   <input name="username" placeholder="ediel@gridex.se" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" required />
                 </label>
                 <label className="grid gap-1 md:col-span-2">
-                  <span className="text-xs font-semibold text-slate-700">Hänvisning till IMAP-lösenord</span>
+                  <span className="text-xs font-semibold text-slate-700">Namn på det sparade lösenordet</span>
                   <input name="secret_reference" defaultValue="env:EDIEL_IMAP_PASS" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" required />
                 </label>
               </div>
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 xl:col-span-3">
-              <p className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Utgående via SMTP</p>
+              <p className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Utgående mejl</p>
               <p className="mt-1 text-xs text-slate-600">Här sparar du inställningar för den delade brevlådan. Ediel-utskick använder serverns SMTP-inställningar om sändningsvägen saknar egna inställningar.</p>
               <div className="mt-3 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                 <label className="grid gap-1">
-                  <span className="text-xs font-semibold text-slate-700">SMTP-server</span>
+                  <span className="text-xs font-semibold text-slate-700">Server för utgående mejl</span>
                   <input name="smtp_host" defaultValue="smtp.strato.de" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
                 </label>
                 <label className="grid gap-1">
-                  <span className="text-xs font-semibold text-slate-700">SMTP-port</span>
+                  <span className="text-xs font-semibold text-slate-700">Port för utgående mejl</span>
                   <input name="smtp_port" type="number" defaultValue={465} className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
                 </label>
                 <label className="flex items-end gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700">
-                  <input name="smtp_secure" type="checkbox" defaultChecked /> SSL/TLS
+                  <input name="smtp_secure" type="checkbox" defaultChecked /> Använd krypterad anslutning
                 </label>
                 <label className="grid gap-1">
-                  <span className="text-xs font-semibold text-slate-700">Förvald mottagare för SMTP</span>
-                  <input name="smtp_to" placeholder="tomt = route styr" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
+                  <span className="text-xs font-semibold text-slate-700">Förvald mottagare för utgående mejl</span>
+                  <input name="smtp_to" placeholder="tomt = meddelandeväg styr" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
                 </label>
                 <label className="grid gap-1 md:col-span-2">
-                  <span className="text-xs font-semibold text-slate-700">Avsändare för SMTP</span>
+                  <span className="text-xs font-semibold text-slate-700">Avsändare för utgående mejl</span>
                   <input name="smtp_from" placeholder="ediel@gridex.se" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
                 </label>
                 <label className="grid gap-1 md:col-span-2">
-                  <span className="text-xs font-semibold text-slate-700">SMTP-användarnamn</span>
+                  <span className="text-xs font-semibold text-slate-700">Användarnamn för utgående mejl</span>
                   <input name="smtp_username" placeholder="ediel@gridex.se" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
                 </label>
                 <label className="grid gap-1 md:col-span-4">
-                  <span className="text-xs font-semibold text-slate-700">Hänvisning till SMTP-lösenord</span>
+                  <span className="text-xs font-semibold text-slate-700">Hänvisning till lösenord för utgående mejl</span>
                   <input name="smtp_secret_reference" defaultValue="env:EDIEL_SMTP_PASS" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
                 </label>
               </div>
@@ -632,15 +631,15 @@ export default async function InboundMailPage(props: {
                   </div>
 
                   <div className="mt-3 rounded-xl bg-white p-3 text-xs text-slate-700">
-                    <p className="font-bold text-slate-900">Inkommande via IMAP</p>
-                    <p>Server: {mailbox.imap_host ?? "saknas"}:{mailbox.imap_port ?? 993} · {imapSecure ? "SSL/TLS" : "utan SSL"}</p>
+                    <p className="font-bold text-slate-900">Inkommande mejl</p>
+                    <p>Server: {mailbox.imap_host ?? "saknas"}:{mailbox.imap_port ?? 993} · {imapSecure ? "Krypterad anslutning" : "Okrypterad anslutning"}</p>
                     <p>Användarnamn: {mailbox.username ?? "saknas"}</p>
-                    <p>Folder: {imapFolder}</p>
+                    <p>Mapp: {imapFolder}</p>
                     <p>Lösenordshänvisning: {envName(mailbox.secret_reference)}</p>
                   </div>
 
                   <div className="mt-3 rounded-xl bg-white p-3 text-xs text-slate-700">
-                    <p className="font-bold text-slate-900">Utgående via SMTP</p>
+                    <p className="font-bold text-slate-900">Utgående mejl</p>
                     <p>Server: {mailbox.smtp_host ?? "saknas"}:{mailbox.smtp_port ?? 465} · {smtpSecure ? "SSL/TLS" : "utan SSL"}</p>
                     <p>Från: {mailbox.smtp_from ?? mailbox.email_address ?? "saknas"}</p>
                     <p>Användarnamn: {smtpUsername ?? "saknas"}</p>

@@ -82,6 +82,7 @@ beforeEach(() => {
   companyRows = [{ id: A }, { id: B }]
   vi.stubEnv('CRON_SECRET', 'cron-secret')
   vi.stubEnv('PORTAL_RETENTION_ENABLED', '1')
+  vi.stubEnv('PORTAL_RETENTION_BATCH_PREVIEW', '')
   vi.stubEnv('PORTAL_RETENTION_DRY_RUN', '')
   vi.stubEnv('PORTAL_RETENTION_ACTOR_USER_ID', ACTOR)
 })
@@ -173,5 +174,67 @@ describe('portal retention cron route', () => {
     const out = await runPortalRetentionForCompanies({ companyIds: [A], actorUserId: null, dryRun: false, rpc, sendNotice: vi.fn() })
     expect(out).toEqual([{ companyId: A, ok: false, errorCode: 'portal_retention_actor_not_configured' }])
     expect(rpc).not.toHaveBeenCalled()
+  })
+})
+
+describe('Gemensam förhandsgranskning med ett kvitto per bolag', () => {
+  function batchReply(companyId: string, runId: string) {
+    const base = { companyId, mode: 'dry_run' }
+    return {
+      ...base, runId, ok: true, summary: [], stages: { notice_due: 2 }, energyDue: 0,
+      records: { ...base, dueAnomalies: 0, dueWatch: 0, legalHold: 0, deletedAnomalies: 0, deletedWatch: 0 },
+      permissionData: { ...base, deletionActivated: false, due: 0, kept: 0, keptByReason: {} },
+      customerLegal: { ...base, dueRecords: 0, dueOnboardingAudit: 0, duePaymentDemands: 0,
+        dueDisconnectionReviews: 0, deletedRecords: 0, deletedOnboardingAudit: 0, deletedPaymentDemands: 0,
+        deletedDisconnectionReviews: 0 },
+    }
+  }
+  beforeEach(() => {
+    vi.stubEnv('PORTAL_RETENTION_BATCH_PREVIEW', '1')
+    rpcMock.mockImplementation(async (fn, args) => {
+      if (fn === 'gridex_purge_unattributed_anomalies_v1' && args.p_dry_run === true) {
+        return { data: { mode: 'dry_run', due: 0, deleted: 0 }, error: null }
+      }
+      if (fn !== 'gridex_portal_retention_preview_batch_v1' || args.p_actor_user_id !== ACTOR) throw Error('Oväntat anrop')
+      return { data: args.p_company_ids.map((id: string) => batchReply(id, args.p_run_id)), error: null }
+    })
+  })
+
+  it.each([1, 100, 1000])('förbereder %i bolag utan ett enda skarpt steg', async n => {
+    companyRows = Array.from({ length: n }, (_, i) => ({ id: '00000000-0000-4000-8000-' + String(i + 1).padStart(12, '0') }))
+    const response = await GET(req())
+    const body = await response.json()
+    expect(response.status).toBe(200)
+    expect(body.dry_run).toBe(true)
+    expect(body.companies.map((c: {companyId: string}) => c.companyId)).toEqual(companyRows.map(r => r.id))
+    expect(body.companies[0]).toMatchObject({ runId: body.run_id, mode: 'dry_run', notices: { due: 2, recorded: 0 } })
+    expect(rpcMock).toHaveBeenCalledTimes(Math.ceil(n / 25) + 1)
+    expect(sendMock).not.toHaveBeenCalled()
+  })
+
+  it('nekar ett annat bolags kvitto och låter nästa bolag fortsätta', async () => {
+    rpcMock.mockImplementationOnce(async (_fn, args) => {
+      const bad = batchReply(A, args.p_run_id)
+      bad.customerLegal.companyId = B
+      return { data: [bad, batchReply(B, args.p_run_id)], error: null }
+    })
+    const response = await GET(req())
+    expect(response.status).toBe(207)
+    expect(await response.json()).toMatchObject({ failed_count: 1, companies: [
+      { companyId: A, ok: false, errorCode: 'retention_preview_invalid_receipt' }, { companyId: B, ok: true },
+    ] })
+  })
+
+  it('aktiverar inte ett avstängt jobb', async () => {
+    vi.stubEnv('PORTAL_RETENTION_ENABLED', '0')
+    expect(await (await GET(req())).json()).toMatchObject({ skipped: 'disabled' })
+    expect(rpcMock).not.toHaveBeenCalled()
+  })
+
+  it('lämnar felkvitton för båda om ett svar saknas', async () => {
+    rpcMock.mockResolvedValueOnce({ data: [], error: null })
+    expect(await (await GET(req())).json()).toMatchObject({ failed_count: 2, companies: [
+      { companyId: A, ok: false }, { companyId: B, ok: false },
+    ] })
   })
 })

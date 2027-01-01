@@ -160,8 +160,8 @@ export default async function EdielReadinessPage({ searchParams }: { searchParam
               <option value="esco">Energitjänsteföretag</option>
             </select>
             <select aria-label="Meddelandefamilj" name="messageFamily" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
-              <option value="PRODAT">Avtal och leverantörsbyten (PRODAT)</option>
-              <option value="UTILTS">Mätvärden (UTILTS)</option>
+              <option value="PRODAT">Avtal och leverantörsbyten</option>
+              <option value="UTILTS">Mätvärden</option>
             </select>
             <input aria-label="Godkännandeversion" name="currentApprovalVersion" placeholder="Godkännandeversion" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
             <input aria-label="Testansvarigs namn" name="testResourceName" placeholder="Testansvarigs namn" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />

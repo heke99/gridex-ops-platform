@@ -235,7 +235,7 @@ export default async function InboundMailDetailPage({ params, searchParams }: Pr
     <div>
       <AdminHeader
         title="Inbound mail"
-        subtitle="Teknisk platform-only detaljvy med raw email, EDIFACT, parserresultat, matchningar och jobbstatus."
+        subtitle="Här kan plattformsadministratören kontrollera originalmejlet, hur det tolkats och vilka uppgifter som har behandlats."
         userEmail={admin.email}
         workspaceMode="platform"
       />
@@ -277,7 +277,7 @@ export default async function InboundMailDetailPage({ params, searchParams }: Pr
         ) : null}
         <div className="flex flex-wrap items-center gap-3">
           <Link href="/admin/inbound-mail" className="inline-flex rounded-2xl border border-emerald-100 bg-white px-4 py-2 text-sm font-semibold text-emerald-800 shadow-sm shadow-emerald-950/5 hover:bg-emerald-50">
-            Tillbaka till Inbound Mail Engine
+            Tillbaka till inkommande post
           </Link>
           <form action={reprocessInboundEmailAction}>
             <input type="hidden" name="id" value={id} />
@@ -304,7 +304,7 @@ export default async function InboundMailDetailPage({ params, searchParams }: Pr
                 <h2 className="mt-1 text-lg font-semibold text-slate-950">
                   {negativeTechnicalReceipt ? 'Följ upp det inkommande meddelandet' : 'Åtgärd krävs innan jobbet kan fortsätta'}
                 </h2>
-                <p className="mt-1 text-sm text-slate-700">Beslutet sparas i samma inbound-jobb och loggas i audit trail.</p>
+                <p className="mt-1 text-sm text-slate-700">Beslutet sparas tillsammans med det inkommande meddelandet och i ändringshistoriken.</p>
               </div>
               <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900">{openReviews.length} öppna</span>
             </div>
@@ -344,7 +344,7 @@ export default async function InboundMailDetailPage({ params, searchParams }: Pr
               <p className="mt-2 text-sm text-amber-800">Verifiera originalets Ediel-miljö mot brevlådan före fortsatt behandling.</p>
             ) : null}
             {message.match_status === IMAP_ORIGINAL_CUSTODY_UNVERIFIED ? (
-              <p className="mt-2 text-sm text-amber-800">Det sparade mejlet kunde inte verifieras mot det mottagna IMAP-originalet.</p>
+              <p className="mt-2 text-sm text-amber-800">Vi kunde inte bekräfta att det sparade mejlet stämmer med det som kom in.</p>
             ) : null}
           </div>
           <div className="rounded-3xl border border-emerald-100 bg-white p-5 shadow-sm shadow-emerald-950/5">

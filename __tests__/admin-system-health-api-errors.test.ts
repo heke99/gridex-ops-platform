@@ -115,8 +115,8 @@ describe('bounded integration API error measurements', () => {
 
   it('shows separate recent client and server totals within the selected company using one UTC window', async () => {
     const cards = await renderCards()
-    expect(cards).toMatch(/API-klientfel<\/div><div[^>]+>3<\/div>/)
-    expect(cards).toMatch(/API-serverfel<\/div><div[^>]+>5<\/div>/)
+    expect(cards).toMatch(/Fel i anslutet system<\/div><div[^>]+>3<\/div>/)
+    expect(cards).toMatch(/Fel på servern<\/div><div[^>]+>5<\/div>/)
     // Both API error cards use the 24h window; API-138 (cbb22e6c2) bounds the 429 card the same way.
     expect(cards).toContain('Senaste 24 timmarna · HTTP 4xx')
     expect(cards).toContain('Senaste 24 timmarna · HTTP 5xx')
@@ -134,24 +134,24 @@ describe('bounded integration API error measurements', () => {
   it('keeps the authorized platform-wide totals within that same UTC window', async () => {
     io.platform = true
     const cards = await renderCards()
-    expect(cards).toMatch(/API-klientfel<\/div><div[^>]+>4<\/div>/)
-    expect(cards).toMatch(/API-serverfel<\/div><div[^>]+>6<\/div>/)
+    expect(cards).toMatch(/Fel i anslutet system<\/div><div[^>]+>4<\/div>/)
+    expect(cards).toMatch(/Fel på servern<\/div><div[^>]+>6<\/div>/)
     expect(io.apiReads.every((query) => !query.has('company_id'))).toBe(true)
   })
 
   it('shows verified zero values when the scoped window is empty', async () => {
     io.apiRequests = []
     const cards = await renderCards()
-    expect(cards).toMatch(/API-klientfel<\/div><div[^>]+>0<\/div>/)
-    expect(cards).toMatch(/API-serverfel<\/div><div[^>]+>0<\/div>/)
+    expect(cards).toMatch(/Fel i anslutet system<\/div><div[^>]+>0<\/div>/)
+    expect(cards).toMatch(/Fel på servern<\/div><div[^>]+>0<\/div>/)
   })
 
   it('shows a failed read and an unverified count as unavailable', async () => {
     io.failedRange = 'gte.400'
     io.missingCountRange = 'gte.500'
     const cards = await renderCards()
-    expect(cards).toMatch(/API-klientfel<\/div><div[^>]+>Otillgängligt<\/div>/)
-    expect(cards).toMatch(/API-serverfel<\/div><div[^>]+>Otillgängligt<\/div>/)
+    expect(cards).toMatch(/Fel i anslutet system<\/div><div[^>]+>Otillgängligt<\/div>/)
+    expect(cards).toMatch(/Fel på servern<\/div><div[^>]+>Otillgängligt<\/div>/)
     expect(cards).not.toContain('Synthetic private counter failure')
   })
 })

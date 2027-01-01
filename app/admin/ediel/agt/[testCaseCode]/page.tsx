@@ -181,7 +181,7 @@ function MessageSummary({ message }: { message: EdielMessageRow }) {
           </span>
         </div>
         <div>
-          UNB ref:{" "}
+          Meddelandets referens{" "}
           <span className="font-mono text-slate-900">
             {message.interchange_reference ?? "—"}
           </span>
@@ -306,7 +306,7 @@ function LinkedTimeline({
                             href={`/admin/ediel/messages/${message.id}`}
                             className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                           >
-                            Öppna payload
+                            Öppna meddelandeinnehåll
                           </Link>
                           <SendButton message={message} />
                         </div>
@@ -509,7 +509,7 @@ export default async function AgtCasePage({
       <section className="grid gap-4 lg:grid-cols-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
           <div className="text-xs font-semibold uppercase tracking-wide text-slate-700">
-            Aktiv tenant/leverantör
+            Aktivt bolag
           </div>
           <div className="mt-1 text-sm font-semibold text-slate-950">
             {runtime.actor?.actor_name ?? "—"}
@@ -523,7 +523,7 @@ export default async function AgtCasePage({
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
           <div className="text-xs font-semibold uppercase tracking-wide text-slate-700">
-            DB-konfigurerad testportal
+            Vald testportal
           </div>
           <div className="mt-1 text-sm font-semibold text-slate-950">
             {portalEdielId ?? "saknas"}
@@ -534,7 +534,7 @@ export default async function AgtCasePage({
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
           <div className="text-xs font-semibold uppercase tracking-wide text-slate-700">
-            Route
+            Meddelandeväg
           </div>
           <div className="mt-1 text-sm font-semibold text-slate-950">
             {route?.route_name ?? "saknas"}
@@ -583,11 +583,10 @@ export default async function AgtCasePage({
           {testCase.prodatOutboundTemplate ? (
             <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm leading-6 text-emerald-900">
               <div className="font-semibold text-emerald-950">
-                2026A outbound-template
+                Mall för utgående meddelanden 2026A
               </div>
               <div className="mt-1">
-                GridCore skickar bara om payloaden matchar vald AGT-template.
-                För detta test: 223/Z13 ={" "}
+                Meddelandet skickas bara om innehållet stämmer med provets mall. För det här provet gäller 223/Z13 ={" "}
                 <span className="font-mono font-semibold">
                   {testCase.prodatOutboundTemplate.reasonForTransaction}
                 </span>{" "}
@@ -614,7 +613,7 @@ export default async function AgtCasePage({
                 name="encryption_mode"
                 defaultValue="none"
                 className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700"
-                title="Välj transportläge för just denna AGT-körning"
+                title="Välj sändsätt för aktörsprovet"
               >
                 <option value="none">Okrypterat test</option>
                 <option value="smime">Krypterat test</option>
@@ -684,12 +683,7 @@ export default async function AgtCasePage({
           ) : null}
 
           <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900">
-            För Aktör → Portal genererar GridCore nu endast ett
-            prepared/draft-meddelande och öppnar meddelandesidan. Där
-            kontrollerar du raw payload, UNB, BGM, NAD, CCI/CAV och referenser
-            innan du klickar Skicka. För Portal → Aktör skapas kvittensförslag
-            från inbound-raden, men även dessa ska öppnas som payload innan
-            skick. Produktion/live-flöden ska inte gå via den här testvyn.
+            När bolaget skickar till portalen öppnas först ett utkast. Kontrollera innehåll och referenser innan du väljer Skicka. När portalen skickar till bolaget får du i stället ett förslag på kvittens. Öppna och kontrollera även det före sändning. Använd sidan enbart för prov.
           </div>
         </div>
 
@@ -698,10 +692,7 @@ export default async function AgtCasePage({
             Manuell import
           </h2>
           <p className="mt-2 text-sm leading-6 text-slate-700">
-            Använd detta om IMAP inte hunnit hämta meddelandet eller om du vill
-            klistra in EDIFACT från portalen. För Portal → Aktör skapar motorn
-            AGT-svar från portalens affärsmeddelande. För Aktör → Portal kopplas
-            endast portalens CONTRL/APERAK till auditkedjan.
+            Om meddelandet ännu inte hämtats kan du klistra in det från portalen. När portalen skickar ett ärende får du ett förslag på svar. När bolaget skickar ett ärende kopplas portalens kvitto och svar till provet.
           </p>
           <form
             action={importAgtRawInboundForCaseAction}
@@ -725,8 +716,8 @@ export default async function AgtCasePage({
               />
             </label>
             <label className="block text-sm font-medium text-slate-700">
-              Eller klistra in raw EDIFACT
-              <textarea aria-label="Eller klistra in raw EDIFACT"
+              Eller klistra in meddelandet från portalen
+              <textarea aria-label="Eller klistra in meddelandet från portalen"
                 name="raw_payload"
                 rows={5}
                 className={inputClassName()}
@@ -750,7 +741,7 @@ export default async function AgtCasePage({
       {linkedAckPairs.some((pair) => pair.acks.length > 0) ? (
         <section className="rounded-2xl border border-slate-200 bg-white p-5">
           <h2 className="text-lg font-semibold text-slate-950">
-            Skapade kvittensförslag för kopplade inbound
+            Förslag på kvitton för mottagna meddelanden
           </h2>
           <div className="mt-4 space-y-3">
             {linkedAckPairs
@@ -767,7 +758,7 @@ export default async function AgtCasePage({
                         href={`/admin/ediel/messages/${ack.id}`}
                         className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                       >
-                        Öppna payload
+                        Öppna meddelandeinnehåll
                       </Link>
                       <SendButton message={ack} />
                     </div>
@@ -782,10 +773,10 @@ export default async function AgtCasePage({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-950">
-              Möjliga inbound att koppla
+              Mottagna meddelanden som kan kopplas till provet
             </h2>
             <p className="mt-1 text-sm text-slate-700">
-              Senaste inbound som matchar förväntad familj/kod för{" "}
+              Senaste mottagna meddelanden med rätt typ och kod för{" "}
               {testCase.testCaseCode}.
             </p>
           </div>
@@ -807,7 +798,7 @@ export default async function AgtCasePage({
               />
               <input type="hidden" name="limit" value="20" />
               <button className="rounded-xl bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800">
-                Importera portalens CONTRL/APERAK från IMAP
+                Hämta kvittenser och svar från portalens brevlåda
               </button>
             </form>
           ) : null}
@@ -816,8 +807,7 @@ export default async function AgtCasePage({
         <div className="mt-4 space-y-3">
           {candidateAckPairs.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-5 text-sm text-slate-700">
-              Inga matchande inbound hittades än. Starta testet i Edielportalen
-              och använd IMAP-importen ovan.
+              Inga meddelanden passar ännu. Starta provet i Edielportalen och hämta mejlen ovan.
             </div>
           ) : (
             candidateAckPairs.map(({ message, acks }) => (
@@ -836,13 +826,11 @@ export default async function AgtCasePage({
                     </div>
                     {isPrimaryInbound(testCase, message) ? (
                       <div className="mt-2 text-xs font-semibold text-emerald-700">
-                        Detta är portalens affärsmeddelande för testet. Motorn
-                        skapar rätt kvittensförslag.
+                        Portalen skickade ärendet. Systemet föreslår en kvittens.
                       </div>
                     ) : (
                       <div className="mt-2 text-xs font-semibold text-emerald-700">
-                        Detta är portalens kvittens/svarsmeddelande för ett
-                        outbound-test och kan kopplas till testkedjan.
+                        Portalen har svarat på ett utgående meddelande. Du kan koppla svaret till provet.
                       </div>
                     )}
                   </div>
@@ -902,7 +890,7 @@ export default async function AgtCasePage({
                               href={`/admin/ediel/messages/${ack.id}`}
                               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                             >
-                              Öppna payload
+                              Öppna meddelandeinnehåll
                             </Link>
                             <SendButton message={ack} />
                           </div>
@@ -919,20 +907,15 @@ export default async function AgtCasePage({
 
       <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-sm leading-6 text-emerald-900">
         <div className="font-semibold text-emerald-950">
-          SaaS-regel för detta fönster
+          Inställningar för varje bolag
         </div>
         <p className="mt-1">
-          Testfallet styrs av AGT-registret och aktiv tenant-runtime. Inga
-          tenantnamn ska ligga som specialfall i motorn. För andra leverantörer
-          byts Ediel-id, mailbox, routes, eventuell sender-subadress och BRP i
-          runtime.
+          Provet använder det valda bolagets inställningar. Kontrollera nummer i Ediel, brevlåda, meddelandevägar, eventuell extra avsändaradress och balansansvarig när du byter leverantör.
         </p>
         {testCase.suite === "PRODAT" ? (
           <p className="mt-2">
-            PRODAT AGT mot portalen använder DB-konfigurerad receiver{" "}
-            {portalEdielId ?? "saknas"}:ZZ:{receiverSubaddress ?? "saknas"}.
-            Sender-subadress ska följa Edielregistret per tenant och sparas på
-            aktörskortet.
+            Vid prov av avtalsärenden används portalens inställda mottagare{" "}
+            {portalEdielId ?? "saknas"}:ZZ:{receiverSubaddress ?? "saknas"}. Spara bolagets extra avsändaradress på aktörskortet så att den stämmer med Edielregistret.
           </p>
         ) : null}
       </section>

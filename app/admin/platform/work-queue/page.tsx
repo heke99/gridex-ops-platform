@@ -24,7 +24,7 @@ const TYPE_FILTERS: Array<{ id: 'all' | PlatformWorkQueueType; label: string }> 
   { id: 'all', label: 'Alla' },
   { id: 'setup', label: 'Aktörsprofil' },
   { id: 'actor_testing', label: 'Aktörstest' },
-  { id: 'go_live', label: 'Go-live' },
+  { id: 'go_live', label: 'Startkontroll' },
   { id: 'usage', label: 'Usage' },
   { id: 'billing', label: 'Fakturering' },
   { id: 'tenant_status', label: 'Tenantstatus' },
@@ -85,7 +85,7 @@ export default async function PlatformWorkQueuePage({ searchParams }: PlatformWo
     <div className="min-h-screen">
       <AdminHeader
         title="Plattformsarbetskö"
-        subtitle="Superadmin-vy över tenants som behöver aktörsprofil, test, go-live, usage eller faktureringsuppföljning."
+        subtitle="Här ser plattformsadministratören vilka bolag som behöver komplettera sina uppgifter, göra prov eller kontrollera start, användning och fakturering."
         userEmail={admin.email}
         workspaceMode="platform"
       />

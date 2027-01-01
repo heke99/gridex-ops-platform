@@ -391,6 +391,7 @@ function ContractPagination({
 
 
 export default async function TenantPlatformControls({
+  technical = false,
   companyId,
   companyName,
   diagnoseContractId = null,
@@ -398,6 +399,7 @@ export default async function TenantPlatformControls({
   contractView = "active",
   actorUserId,
 }: {
+  technical?: boolean;
   companyId: string;
   companyName: string;
   diagnoseContractId?: string | null;
@@ -586,7 +588,7 @@ export default async function TenantPlatformControls({
       return {
         ...row,
         can_send: false,
-        issues: [...issues, "RESEND_API_KEY saknas i miljövariabler"],
+        issues: [...issues, "Nyckeln för att skicka mejl saknas"],
       };
     }
     if (platformFallbackConfigured || !row.requires_platform_fallback)
@@ -596,7 +598,7 @@ export default async function TenantPlatformControls({
       can_send: false,
       issues: [
         ...issues,
-        "Platformens fallback-avsändare saknas i miljövariabler",
+        "Plattformens reservavsändare saknas",
       ],
     };
   });
@@ -610,16 +612,13 @@ export default async function TenantPlatformControls({
     <section id="tenant-platform-controls" className="space-y-6">
       <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6 shadow-sm">
         <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-900">
-          Bolagets hemsida, avtal och API
+          Bolagets hemsida, avtal och anslutningar
         </p>
         <h2 className="mt-2 text-2xl font-black text-slate-950">
-          Avtal, priser, API och automatiska utskick för {companyName}
+          Avtal, priser, webbanslutning och automatiska utskick för {companyName}
         </h2>
         <p className="mt-2 max-w-4xl text-sm leading-6 text-emerald-900">
-          Den här delen ska användas av behörig plattformsadministratör.
-          Avtalet skapas och versionshanteras en gång i den canonical
-          avtalsmodellen. Intern försäljning, hemsida och API är endast separata
-          kanaler för exakt samma låsta avtalsversion.
+          Endast behöriga plattformsadministratörer kan hantera avtal här. Kundtjänsten, hemsidan och anslutna system använder samma låsta version av avtalet.
         </p>
         <div className="mt-4 grid gap-3 md:grid-cols-4">
           <div className="rounded-2xl border border-emerald-200 bg-white p-4">
@@ -640,7 +639,7 @@ export default async function TenantPlatformControls({
           </div>
           <div className="rounded-2xl border border-emerald-200 bg-white p-4">
             <p className="text-xs font-bold text-emerald-900">
-              Skickas via API
+              Delas med anslutna system
             </p>
             <p className="mt-1 text-2xl font-black text-slate-950">
               {apiVisibleOffers.length}
@@ -672,7 +671,7 @@ export default async function TenantPlatformControls({
             href="#tenant-api"
             className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-emerald-800"
           >
-            API
+            Webbanslutning
           </a>
           <a
             href="#tenant-mail"
@@ -722,10 +721,7 @@ export default async function TenantPlatformControls({
               Interna avtal för kundhantering
             </h3>
             <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-600">
-              Dessa avtal används när admin lägger in kund manuellt i OPS. De
-              kräver prisversion, juridik och tenant-koppling, men de ska inte
-              blockeras av hemside-API, allowed origins eller publicering på
-              webb.
+              Kundtjänsten kan lägga in kunder med dessa avtal. Avtalen måste ha ett pris, rätt villkor och en koppling till bolaget. De behöver inte vara publicerade på hemsidan.
             </p>
           </div>
           <Link
@@ -876,7 +872,7 @@ export default async function TenantPlatformControls({
                     href={`/admin/companies/${companyId}?contract_view=${contractView}&contract_page=${contractPage}&diagnose_contract=${contract.id}#tenant-internal-contracts`}
                     className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-black text-indigo-800"
                   >
-                    {selectedDiagnostic ? "Kör om preview" : "Readiness + delete preview"}
+                    {selectedDiagnostic ? "Kör om preview" : "Kontrollera avtalet och se vad en borttagning påverkar"}
                   </Link>
                   <ContractDeleteControl
                     companyId={companyId}
@@ -911,10 +907,7 @@ export default async function TenantPlatformControls({
             skapas.
           </p>
           <div className="mt-4 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-xs font-semibold leading-5 text-blue-900">
-            Samma <code>contract_product_id</code>,
-            <code className="ml-1">contract_product_version_id</code>, prisversion
-            och juridikversion används i OPS, webb, offert, kundansökan och
-            fakturering.
+            Kundtjänsten, hemsidan, offerterna, ansökningarna och faktureringen använder samma avtal, priser och villkor.
           </div>
           <form
             action={publishContractChannelAction}
@@ -1030,8 +1023,8 @@ export default async function TenantPlatformControls({
                         ? badge("green", "Syns på hemsida")
                         : badge("slate", "Dold från hemsida")}
                       {apiDiagnostic?.api_visible
-                        ? badge("green", "API skickar ut")
-                        : badge("amber", "Syns inte i API")}
+                        ? badge("green", "Delas med anslutna system")
+                        : badge("amber", "Delas inte med anslutna system")}
                     </div>
                   </div>
                   <div className="mt-3 grid gap-2 text-xs font-semibold text-slate-600 md:grid-cols-3">
@@ -1075,14 +1068,14 @@ export default async function TenantPlatformControls({
                   >
                     <strong>
                       {apiDiagnostic?.api_visible
-                        ? "API-status: skickas ut till bolagets hemsida."
-                        : "API-status: skickas inte ut ännu."}
+                        ? "Avtalet visas på bolagets hemsida."
+                        : "Avtalet visas ännu inte på bolagets hemsida."}
                     </strong>
                     <div className="mt-1 break-all">
-                      API-adress:{" "}
+                      Anslutningsadress{" "}
                       {apiDiagnostic?.endpoint_path ??
                         "/api/v1/website/public-contracts"}{" "}
-                      · API-klienter med läsbehörighet:{" "}
+                      · Anslutningar som får läsa{" "}
                       {apiDiagnostic?.matched_api_client_count ?? 0} ·
                       juridikmoduler i låst paket:{" "}
                       {apiDiagnostic?.published_legal_type_count ?? 0}
@@ -1198,24 +1191,23 @@ export default async function TenantPlatformControls({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="text-lg font-black text-slate-950">
-              API-klienter och behörigheter
+              Anslutna system och behörigheter
             </h3>
             <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-600">
-              API skapas och hanteras via UI. Behörigheter visas i vanliga ord;
-              tekniska scopes ligger bakom “Visa tekniska detaljer”.
+              Hantera vilka system som får läsa eller ändra uppgifter. Du kan se de exakta rättigheterna under tekniska detaljer.
             </p>
           </div>
           <Link
             href="/admin/platform/api-clients"
             className="rounded-2xl bg-emerald-700 px-4 py-2 text-sm font-black text-white"
           >
-            Lägg till API-klient
+            Lägg till anslutning
           </Link>
         </div>
         <div className="mt-4 grid gap-3 lg:grid-cols-2">
           {apiClients.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-600">
-              Ingen API-klient finns för bolaget ännu.
+              Bolaget har ännu inga anslutna system.
             </div>
           ) : null}
           {apiClients.map((client) => {
@@ -1252,8 +1244,8 @@ export default async function TenantPlatformControls({
                       : "border-amber-200 bg-amber-50 text-amber-900"
                   }`}
                 >
-                  <strong>Hämta API-publicerade avtal</strong>
-                  <div>Scope: <code>api_contracts.read</code></div>
+                  <strong>Hämta avtal som delas med anslutna system</strong>
+                  <div>Behörighet att läsa publicerade avtal</div>
                   <div>Status: {hasApiContractReadScope ? "Tilldelad" : "Saknas"}</div>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-1.5">
@@ -1266,17 +1258,17 @@ export default async function TenantPlatformControls({
                     </span>
                   ))}
                 </div>
-                <details className="mt-3 text-xs text-slate-600">
+                {technical && <details className="mt-3 text-xs text-slate-600">
                   <summary className="cursor-pointer font-black">
                     Visa tekniska detaljer
                   </summary>
                   <p className="mt-2 font-mono">
-                    {scopes.join(", ") || "Saknar scopes"}
+                    {scopes.join(", ") || "Saknar behörighet"}
                   </p>
                   <p className="mt-1">
-                    Origins: {origins.join(", ") || "Server-to-server"}
+                    Tillåtna webbplatser {origins.join(", ") || "Direktanslutning"}
                   </p>
-                </details>
+                </details>}
                 <details className="mt-3 rounded-2xl border border-slate-200 bg-white p-3">
                   <summary className="cursor-pointer text-xs font-black text-slate-700">
                     Ändra behörigheter för denna klient
@@ -1313,7 +1305,7 @@ export default async function TenantPlatformControls({
                       className="rounded-xl border border-slate-200 px-3 py-2 text-xs"
                     />
                     <button className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-black text-emerald-800">
-                      Spara API-behörigheter
+                      Spara behörigheter
                     </button>
                   </form>
                 </details>
@@ -1445,7 +1437,7 @@ export default async function TenantPlatformControls({
                   key={`${row.event_key}-${row.template_key}`}
                   className="rounded-xl bg-white/70 p-3 text-xs"
                 >
-                  <strong>{row.event_key ?? "event saknas"}</strong> →{" "}
+                  <strong>{row.event_key ?? "händelse saknas"}</strong> →{" "}
                   {row.template_name ?? row.template_key ?? "mall saknas"} ·{" "}
                   {row.enabled === false ? "avstängd" : "aktiv"}
                 </div>

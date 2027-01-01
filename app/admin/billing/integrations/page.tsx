@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { providerFormDefault } from '@/lib/billing/providers/providerFormDefault'
 import { formatStatusLabel } from '@/lib/ui/format'
 import BillingIntegrationBusinessView from '@/components/admin/billing/BillingIntegrationBusinessView'
@@ -151,10 +152,15 @@ export default async function BillingIntegrationsPage({
     ? capwayTest.readiness_issues
     : []
 
+  const codesLink = selection?.invoice_export_target_system === 'capway_aptic' &&
+    (isPlatformAdmin || admin.permissions.some(permission => ['billing_underlay.export', 'pricing.write'].includes(permission)))
+    ? <Link href="/admin/billing/integrations/capway" className="inline-block px-4 py-3 font-semibold underline">Bolagets koder hos Capway</Link>
+    : null
   if (!isPlatformAdmin) {
     return (
       <div className="min-h-screen">
         <AdminHeader title="Fakturapartner" subtitle="Fakturaleverantör, anslutning och automatiska utskick." userEmail={admin.email} workspaceName={companyName} />
+        {codesLink}
         <BillingIntegrationBusinessView
           providerField={providerField}
           catalog={catalog}
@@ -180,6 +186,7 @@ export default async function BillingIntegrationsPage({
         workspaceName={companyName}
       />
       <main className="min-w-0 space-y-4 p-4 lg:p-6 [&_input:not([type=radio])]:min-w-0 [&_select]:min-w-0 [&_select]:w-full [&_label]:min-w-0 [&_label]:grid-cols-1">
+        {codesLink}
         <section className="grid grid-cols-2 gap-2 lg:grid-cols-4">
           <div className="rounded-2xl border bg-white p-3">
             <div className="text-sm text-slate-600">Providerkopplingar</div>

@@ -235,7 +235,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <AdminHeader title="Ediel-aktörsregister" subtitle="Superadmin-register för nätägare, elleverantörer, Ediel-ID, subadresser, SMTP och transportskydd." userEmail={context.email} workspaceName="Plattform" workspaceMode="platform" />
+      <AdminHeader title="Ediel-aktörsregister" subtitle="Här hanterar du nätägare, elleverantörer och de adresser och certifikat som används för säkra utskick." userEmail={context.email} workspaceName="Plattform" workspaceMode="platform" />
       <main className="space-y-8 p-8">
 
         <section className="grid gap-4 md:grid-cols-3">
@@ -260,9 +260,9 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-700">Companies.xml och marknadsregister</p>
-              <h2 className="mt-2 text-2xl font-black text-slate-950">Aktörsregister, routes och meddelanderegler</h2>
+              <h2 className="mt-2 text-2xl font-black text-slate-950">Aktörsregister, meddelandevägar och meddelanderegler</h2>
               <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">
-                Denna vy visar det globala registret som används av adressmatchning, route-resolver och kundintaget. Bolagsadmin ska bara kunna välja verifierade aktörer. Superadmin importerar och godkänner Ediel-ID, subadresser, PRODAT-/UTILTS-routes och osäkra matchningar.
+                Detta gemensamma register används när vi kontrollerar adresser, hittar mottagare och lägger in kunder.
               </p>
             </div>
             {context.roles.some(isPlatformSuperAdminRole) && <div className="space-y-4">
@@ -298,7 +298,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
             <div className="rounded-3xl border border-slate-200 bg-slate-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-slate-600">Aktörer</p><div className="mt-2 text-2xl font-black text-slate-950">{filteredMarketActors.length}</div><p className="mt-1 text-[11px] text-slate-500">av {marketActors.length} totalt</p></div>
             <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-emerald-700">Nätägare</p><div className="mt-2 text-2xl font-black text-emerald-950">{registryGridOwners}</div></div>
             <div className="rounded-3xl border border-blue-200 bg-blue-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-blue-700">Elleverantörer</p><div className="mt-2 text-2xl font-black text-blue-950">{registrySuppliers}</div></div>
-            <div className="rounded-3xl border border-sky-200 bg-sky-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-sky-700">Verifierade routes</p><div className="mt-2 text-2xl font-black text-sky-950">{verifiedRegistryRoutes}</div></div>
+            <div className="rounded-3xl border border-sky-200 bg-sky-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-sky-700">Verifierade meddelandevägar</p><div className="mt-2 text-2xl font-black text-sky-950">{verifiedRegistryRoutes}</div></div>
             <div className="rounded-3xl border border-violet-200 bg-violet-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-violet-700">Regler</p><div className="mt-2 text-2xl font-black text-violet-950">{messageRegler.length}</div></div>
             <div className="rounded-3xl border border-red-200 bg-red-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-red-700">Granskningspunkter</p><div className="mt-2 text-2xl font-black text-red-950">{openImportIssues}</div></div>
           </div>
@@ -321,7 +321,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
                       <span>Oförändrade: {resultValue(run.metadata, 'unchanged')}</span>
                       <span>Konflikter: {resultValue(run.metadata, 'conflicts')}</span>
                       <span>Nätägare: {previewValue(run.metadata, 'gridOwners')}</span>
-                      <span>Routes: {previewValue(run.metadata, 'routesSeen')}</span>
+                      <span>Meddelandevägar: {previewValue(run.metadata, 'routesSeen')}</span>
                     </div>
                     <PreviewConflicts metadata={run.metadata} />
                     <ImportRoleScopeSummary metadata={run.metadata} />
@@ -331,7 +331,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
                       const flags = gridOwnerFlags(run.metadata)
                       return (
                         <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] text-emerald-950">
-                          <div className="font-black">grid_owners {counts.kind === 'plan' ? '(förhandsgranskning)' : '(tillämpat)'}</div>
+                          <div className="font-black">registret över nätägare {counts.kind === 'plan' ? '(förhandsgranskning)' : '(tillämpat)'}</div>
                           <div className="grid grid-cols-2 gap-1">
                             <span>Uppdateras: {String(counts.kind === 'plan' ? counts.updated : counts.appliedUpdates)}</span>
                             <span>Nya: {String(counts.kind === 'plan' ? counts.created : counts.appliedCreates)}</span>
@@ -439,7 +439,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
                         {sourceMarket(route.id) ?? 'Källmarknad saknas'} · {route.message_family} · {route.environment} · {route.subaddress ?? 'ingen subadress'} · {routeStatusLabel(route.status, route.is_verified)}
                       </div>
                     ))}
-                    {routes.length === 0 ? <div className="rounded-xl border border-amber-200 bg-amber-50 px-2 py-1 text-amber-900">Route saknas</div> : null}
+                    {routes.length === 0 ? <div className="rounded-xl border border-amber-200 bg-amber-50 px-2 py-1 text-amber-900">Meddelandeväg saknas</div> : null}
                   </div>
                   <form action={verifyPlatformActorForCustomerFlowAction} className="mt-4">
                     <input type="hidden" name="actorId" value={actor.id} />
@@ -464,7 +464,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
             </div>
             <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-xs leading-5 text-blue-900">
               <div className="font-black text-blue-950">Certifikatprincip</div>
-              <div>Expisoft = publika mottagarcertifikat för outbound PRODAT.</div>
+              <div>Expisoft tillhandahåller mottagarnas certifikat för avtalsärenden.</div>
               <div>Privat PFX = bolagets inkommande dekryptering.</div>
               <div>Mailboxen avgör aldrig bolag; CMS + UNB + Ediel-ID gör det.</div>
             </div>
@@ -486,7 +486,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
                 <input aria-label="Org.nr, valfritt" name="organizationNumber" placeholder="Org.nr, valfritt" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" />
                 <input aria-label="Ediel ID, t.ex. 11900" name="edielId" placeholder="Ediel ID, t.ex. 11900" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" required />
                 <input aria-label="Kvalificerare" name="qualifier" defaultValue="ZZ" placeholder="Kvalificerare" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" />
-                <input aria-label="PRODAT-subadress, t.ex. PRODAT-SE" name="subaddress" placeholder="PRODAT-subadress, t.ex. PRODAT-SE" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" required />
+                <input aria-label="Extra adress för avtalsärenden" name="subaddress" placeholder="Extra adress för avtalsärenden" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" required />
                 <input aria-label="SMTP, t.ex. 11900@tvlab.se" name="smtpAddress" placeholder="SMTP, t.ex. 11900@tvlab.se" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" required />
                 <textarea aria-label="Verifieringskälla, kontaktperson eller Ediel-registeranteckning" name="notes" rows={3} placeholder="Verifieringskälla, kontaktperson eller Ediel-registeranteckning" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm md:col-span-2" />
               </div>
@@ -512,8 +512,8 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
                 <input aria-label="Org.nr, valfritt" name="organizationNumber" placeholder="Org.nr, valfritt" className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm" />
                 <input aria-label="Ediel ID" name="edielId" placeholder="Ediel ID" className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm" required />
                 <input aria-label="Kvalificerare" name="qualifier" defaultValue="ZZ" placeholder="Kvalificerare" className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm" />
-                <input aria-label="PRODAT-subadress" name="subaddress" placeholder="PRODAT-subadress" className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm" required />
-                <input aria-label="SMTP-adress" name="smtpAddress" placeholder="SMTP-adress" className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm" required />
+                <input aria-label="Extra adress för avtalsärenden" name="subaddress" placeholder="Extra adress för avtalsärenden" className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm" required />
+                <input aria-label="Mejladress" name="smtpAddress" placeholder="Mejladress" className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm" required />
                 <textarea aria-label="Roll: extern leverantör, tidigare leverantör, ny leverantör, testpart etc." name="notes" rows={3} placeholder="Roll: extern leverantör, tidigare leverantör, ny leverantör, testpart etc." className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm md:col-span-2" />
               </div>
               <div className="mt-4 rounded-2xl border border-blue-200 bg-white p-3 text-xs leading-5 text-blue-900">
@@ -559,8 +559,8 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
                 </label>
               ))}
             </div>
-            <input aria-label="PRODAT subadress för certifikatsökning" name="subaddress" placeholder="PRODAT subadress för certifikatsökning" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-            <input aria-label="SMTP för certifikatsökning" name="smtpAddress" placeholder="SMTP för certifikatsökning" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            <input aria-label="Extra adress för att hitta certifikat" name="subaddress" placeholder="Extra adress för att hitta certifikat" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            <input aria-label="Mejladress för att hitta certifikat" name="smtpAddress" placeholder="Mejladress för att hitta certifikat" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
             <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm">
               <input type="checkbox" name="lookupCertificateOnSave" value="true" />
               Sök Expisoft-certifikat vid sparning

@@ -225,25 +225,25 @@ export default async function ManualMailboxesPage({ searchParams }: PageProps) {
               <input name="reply_to_email" type="email" placeholder="Lämna tomt = samma som avsändaradress" className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
             </label>
 
-            <div className="md:col-span-2 mt-2 text-xs font-bold uppercase tracking-[0.14em] text-slate-500">SMTP (utgående)</div>
+            <div className="md:col-span-2 mt-2 text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Utgående mejl</div>
             <label className="text-sm font-semibold text-slate-800">
-              SMTP-server
+              Server för utgående mejl
               <input name="smtp_host" defaultValue="smtp.strato.de" className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
             </label>
             <label className="text-sm font-semibold text-slate-800">
-              SMTP-port
+              Port för utgående mejl
               <input name="smtp_port" type="number" defaultValue={465} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
             </label>
             <label className="text-sm font-semibold text-slate-800">
-              SMTP-användare
+              Användarnamn för utgående mejl
               <input name="smtp_username" placeholder="leverantorsbyte@gridex.se" className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
             </label>
             <label className="text-sm font-semibold text-slate-800">
-              Hänvisning till SMTP-lösenord
+              Hänvisning till lösenord för utgående mejl
               <input name="smtp_secret_reference" defaultValue="env:MANUAL_OPS_SMTP_PASS" className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
             </label>
             <label className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-              <input type="checkbox" name="smtp_secure" defaultChecked /> SMTP SSL/TLS
+              <input type="checkbox" name="smtp_secure" defaultChecked /> Säker anslutning för utgående mejl
             </label>
             <div className="hidden md:block" />
 

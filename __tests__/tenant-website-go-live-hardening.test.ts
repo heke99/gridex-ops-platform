@@ -85,14 +85,14 @@ describe('tenant website canonical go-live hardening', () => {
 
   it('keeps admin UX aligned with canonical go-live instead of a generic Aktivera path', () => {
     // Single-path go-live copy after #134; tenant_website rows must route to
-    // Sätt live / revalidera, and the server action must fail closed.
-    expect(createApiClientForm).toContain('Sätt bolaget live')
+    // Starta eller kontrollera igen, and the server action must fail closed.
+    expect(createApiClientForm).toContain('Anslut bolagets hemsida')
     expect(createApiClientForm).toContain('Ingen separat aktivering behövs')
     expect(apiClientsPage).toContain('isTenantWebsiteIntegrationClient')
-    expect(apiClientsPage).toContain('Sätt live / revalidera')
+    expect(apiClientsPage).toContain('Starta eller kontrollera igen')
     expect(apiClientsPage).toContain('goLiveHref(client.company_id)')
 
-    const goLiveAction = apiClientsPage.indexOf('Sätt live / revalidera')
+    const goLiveAction = apiClientsPage.indexOf('Starta eller kontrollera igen')
     expect(goLiveAction).toBeGreaterThan(-1)
     const tenantActions = apiClientsPage.slice(Math.max(0, goLiveAction - 1200), goLiveAction + 200)
     expect(tenantActions).toContain('{tenantWebsite ? (')
@@ -108,7 +108,7 @@ describe('tenant website canonical go-live hardening', () => {
 
     expect(apiClientsActions).toContain('isTenantWebsiteIntegrationClient')
     expect(apiClientsActions).toContain('TENANT_WEBSITE_ACTIVATION_REQUIRES_CANONICAL_GO_LIVE')
-    expect(apiClientsActions).toContain('canonicala go-live-flödet')
+    expect(apiClientsActions).toContain('Använd startkontrollen för att sätta bolaget i drift')
     expect(apiClientsActions).toMatch(
       /select\('id,company_id,status,profile_key,scopes'\)/,
     )

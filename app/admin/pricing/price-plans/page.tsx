@@ -73,7 +73,7 @@ export default async function PricePlansPage({
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <AdminHeader title="Prisplaner" subtitle="Endast platform admin får skapa, ändra och publicera pris- och avtalslogik. Prisplaner är versionsstyrda så äldre kunder inte påverkas av nya ändringar." userEmail={admin.email} workspaceName={scope?.companyName} />
+      <AdminHeader title="Prisplaner" subtitle="Endast en plattformsadministratör får skapa, ändra och publicera priser och avtalsvillkor. Prisplaner är versionsstyrda så äldre kunder inte påverkas av nya ändringar." userEmail={admin.email} workspaceName={scope?.companyName} />
       <main className="space-y-6 p-8">
         <section className="rounded-3xl border bg-white p-6 shadow-sm">
           <h2 className="text-lg font-semibold">Prisplaner</h2>

@@ -19,12 +19,12 @@ export default async function ProdatValuesPage({ searchParams }: { searchParams:
     result = await readProdatValueTasks({ environment, direction, page })
   } catch (error) {
     unstable_rethrow(error)
-    return <section className="p-6"><h1 className="text-2xl font-semibold">Uppgifter för PRODAT</h1>
+    return <section className="p-6"><h1 className="text-2xl font-semibold">Uppgifter för avtalsärenden</h1>
       <p role="alert">Uppgifterna kunde inte läsas. Kontrollera att du valt ett bolag där du får läsa kommunikation och kunder.</p>
     </section>
   }
   return <section className="mx-auto max-w-5xl space-y-5 p-6 text-slate-900">
-    <h1 className="text-2xl font-semibold">Uppgifter för PRODAT</h1>
+    <h1 className="text-2xl font-semibold">Uppgifter för avtalsärenden</h1>
     <form className="flex flex-wrap items-center gap-4 rounded-lg border p-4">
       <label>Miljö<select className={control} name="environment" defaultValue={environment}>
         <option value="production">Produktion</option><option value="test">Test</option>
@@ -57,7 +57,7 @@ export default async function ProdatValuesPage({ searchParams }: { searchParams:
         <p>{task.description}</p>
         <p className="break-all text-sm text-slate-600">Meddelande {task.messageId}</p>
         {!incoming && <Link className="inline-block underline" prefetch={false}
-          href={`/admin/ediel/prodat-recovery?messageId=${task.messageId}`}>Öppna PRODAT-rättelse</Link>}
+          href={`/admin/ediel/prodat-recovery?messageId=${task.messageId}`}>Öppna rättelse av avtalsärenden</Link>}
       </li>)}
     </ul>}
     <nav aria-label="Meddelandesidor" className="flex gap-4">

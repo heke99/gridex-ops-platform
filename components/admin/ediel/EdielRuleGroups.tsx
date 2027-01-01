@@ -195,7 +195,7 @@ function RuleEditorCard({
  <Select name="message_standard" defaultValue={row.message_standard}>
  <option value="edifact">edifact</option>
  <option value="xml">xml</option>
- <option value="ai_list">ai_list</option>
+ <option value="ai_list">Enligt meddelandets regler</option>
  </Select>
 
  <Input name="version_code" defaultValue={row.version_code} />
@@ -339,7 +339,7 @@ export default function EdielRuleGroups({ groups }: Props) {
  <RuleEditorCard row={group.currentRule} defaultOpen />
  ) : (
  <div className="rounded-xl border border-dashed border-emerald-300 bg-white p-3 text-sm text-emerald-800">
- Ingen current-rule kunde matchas från runtime just nu.
+ Ingen passande regel hittades.
  </div>
  )}
  </div>

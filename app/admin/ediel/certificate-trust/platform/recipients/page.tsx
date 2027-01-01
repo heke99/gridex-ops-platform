@@ -124,7 +124,7 @@ export default async function RecipientPreviewPage({searchParams}:Props) {
     <Link href={platform} prefetch={false} className="underline">Tillbaka till utfärdare och certifikat</Link>
     <div>
       <p className="break-words font-medium text-slate-700">{name} · Produktion</p>
-      <h1 className="mt-1 text-2xl font-semibold">Nätägarnas certifikat för PRODAT</h1>
+      <h1 className="mt-1 text-2xl font-semibold">Nätägarnas certifikat för avtalsärenden</h1>
     </div>
     <p>Här ser du vilka certifikat som kan höra till nätägarna i det publicerade elregistret.
       Rapporten läser sparade uppgifter. Inget ändras och inga meddelanden skickas.</p>

@@ -134,6 +134,11 @@ export async function applyForwardMigration(db: PGlite, name: string): Promise<v
   try {
     for (const { statement, target, own, readsTemporary } of rows) {
       if (touchesPrivate(statement)) { await db.exec(statement); continue }
+      // Schemahjälpen lägger redan in den enda raden. Omtag får inte häva ett stopp.
+      if (file === '20270120680658_shared_outbound_pause.sql' && target === 'gridex_outbound_pause.state') {
+        await db.exec(statement.replace(/;$/, ' on conflict (singleton) do nothing;'))
+        continue
+      }
       const createsTemporary = /^CREATE (?:TEMP|TEMPORARY) TABLE\s/i.test(statement)
       const deletes = /^DELETE\s/i.test(statement)
       if (throughTemporary && (createsTemporary || own || (target && readsTemporary))) await db.exec(statement)
