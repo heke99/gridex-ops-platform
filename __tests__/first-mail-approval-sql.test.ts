@@ -476,7 +476,7 @@ isolated('sida två nås även efter 50 oklara mejl, kön får aldrig en extra s
   const last = mail(150)
   await enqueue(last)
   expect((await stopped()).mails).toHaveLength(50)
-  const next = await as('authenticated', support, async () => (await db.query('select public.gridex_stopped_mail_v1(2) v')).rows[0].v)
+  const next = await as('authenticated', support, async () => (await db.query<{ v: { total: number; mails: Record<string, unknown>[] } }>('select public.gridex_stopped_mail_v1(2) v')).rows[0].v)
   expect(next).toMatchObject({ total: 51, mails: [{ id: last.id, reason: 'queued', canCancel: true, canRetry: false }] })
   expect(await press('cancel_mail', last)).toBe('cancelled')
 })

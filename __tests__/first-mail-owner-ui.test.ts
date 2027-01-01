@@ -24,7 +24,7 @@ import { operationTaskLabel, taskResponsibility } from '@/lib/operations/taskGui
 
 const id = (n: number) => 'c0000000-0000-4000-8000-00000000000' + n
 const company = id(1), basis = 'a'.repeat(64)
-const item = { id: id(2), channel: 'customer_email' as const, kind: 'Avtal att signera', recipientName: 'Provkund', recipientAddress: 'kund@example.invalid', sender: 'Provbolaget',
+const item = { id: id(2), stoppedAt: null, channel: 'customer_email' as const, kind: 'Avtal att signera', recipientName: 'Provkund', recipientAddress: 'kund@example.invalid', sender: 'Provbolaget',
   subject: 'Ditt elavtal', content: 'Hej! Signera avtalet.', attachments: ['avtal.pdf'], approval: { binding: id(3), basis }, obstacle: null }
 const view = { globallyFrozen: false, waiting: 1, isOwner: true, ownerName: 'Provägaren', items: [item], decisions: [] } as unknown as FirstMailView
 const render = (value: FirstMailView | null) => renderToStaticMarkup(createElement(FirstMailConsent, { companyId: company, view: value }))

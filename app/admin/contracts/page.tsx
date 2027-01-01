@@ -1098,8 +1098,7 @@ export default async function AdminContractsPage({
   const actionSuccess = firstSearchValue(resolvedSearchParams.success);
   const actionError =
     firstSearchValue(resolvedSearchParams.error) ??
-    (requestedCompanyIsInvalid ? scope.message ?? undefined : undefined) ??
-    listError;
+    (requestedCompanyIsInvalid ? scope.message ?? listError : listError);
 
   return (
     <div className="min-h-screen">

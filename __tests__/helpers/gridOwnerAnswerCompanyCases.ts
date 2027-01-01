@@ -11,6 +11,6 @@ const answer: Case = {
 export const gridOwnerAnswerCompanyCases: Record<string, Case> = {
   gridex_ediel_answer_view_v1: answer,
   gridex_check_ediel_answer_v1: answer,
-  gridex_choose_ediel_answer_v1: { ...answer, args: pick => ({ ...answer.args!(pick), p_choices: [] }) },
-  gridex_ediel_answered_elsewhere_v1: { ...answer, args: pick => ({ ...answer.args!(pick), p_note: 'Ringde nätägaren.' }) },
+  gridex_choose_ediel_answer_v1: { ...answer, args: (pick, graph) => ({ ...answer.args!(pick, graph), p_choices: [] }) },
+  gridex_ediel_answered_elsewhere_v1: { ...answer, args: (pick, graph) => ({ ...answer.args!(pick, graph), p_note: 'Ringde nätägaren.' }) },
 }

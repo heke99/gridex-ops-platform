@@ -15,7 +15,7 @@ const reasons: Record<string, string> = {
 const UNCLEAR = 'Leveransen är oklar. Mejlet kan ha skickats. Fråga mottagaren. Har det inte kommit fram kan du avbryta mejlet, och sedan kan ett nytt skapas.'
 
 /** Mejl som inte kommer vidare av sig själva, med knapp för varje. Visar inga kunduppgifter. */
-export async function stoppedMailPanel(rawPage?: string, jobCompany?: string) {
+export async function stoppedMailPanel(rawPage?: string, jobCompany?: string | null) {
   const page = rawPage && /^[1-9]\d{0,8}$/.test(rawPage) ? Number(rawPage) : 1
   const href = (n: number) => '?' + new URLSearchParams({ ...(jobCompany ? { jobCompany } : {}), mailPage: String(n) }) + '#stoppade-mejl'
   const view = await readStoppedMail(page).catch(() => null)

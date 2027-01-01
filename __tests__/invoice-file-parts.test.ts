@@ -73,7 +73,7 @@ it('båda SQL-förhandsvisningarna läser hela månaden och bara valt bolag', as
     }
     const queries = ["gridex_preview_invoice_file_selection_v2($1,'2026-12','file_export','test')",
       "gridex_preview_mixed_invoice_group_selection_v1($1,'2026-12','test',$1)"]
-    const count = async (q: string, company = context.companyId) => (await db.query('select jsonb_array_length('+q+') n',[company])).rows[0].n
+    const count = async (q: string, company = context.companyId) => (await db.query<{ n: number }>('select jsonb_array_length('+q+') n',[company])).rows[0].n
     if (!isCaptured(migration)) for (const query of queries) await expect(count(query)).rejects.toThrow('invoice_file_selection_too_large')
     await applyForwardMigration(db,migration)
     for (const query of queries) {

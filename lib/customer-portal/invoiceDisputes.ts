@@ -26,7 +26,7 @@ export async function withInvoiceDisputes<Row extends { id: string; status: stri
 }
 
 // CustomerInvoice.status är en öppen sträng. Inga interna kvitton ingår i svaret.
-export async function withPublicInvoiceDisputes<Row extends { id?: unknown; status?: unknown }>(
+export async function withPublicInvoiceDisputes<Row extends Record<string, unknown>>(
   companyId: string, rows: Row[],
 ) {
   const keys = rows.flatMap(row => typeof row.id === 'string' && typeof row.status === 'string'
