@@ -709,6 +709,25 @@ export const CASES: Record<string, Case | Case[]> = {
       update public.outbound_requests set status='sent';
       update public.ediel_messages m set outbound_request_id=r.id from public.outbound_requests r where r.company_id=m.company_id`,
   },
+  // Båda bolagen har en godkänd returväg. Utkorgens id används för svaret
+  // så att original, svar, källkoppling och ruttprofil kan bytas oberoende.
+  ediel_ack_mirrors_prodat_subaddress_v1: {
+    args: pick => ({ p_message_id: pick('ediel_outbox'), p_source_id: pick('ediel_messages'), p_profile_id: pick('ediel_route_profiles'),
+      p_address: 'PRODAT', p_operation: `ediel_ack:${pick('ediel_messages')}:CONTRL:message`, p_family: 'CONTRL' }),
+    prepare: () => `${message('PRODAT', 'Z04')};
+      update public.ediel_messages set raw_payload=$wire$UNB+UNOC:3+11111:ZZ:PRODAT+22222:ZZ+261222:0800+FIL1++23-DDQ-PRODAT++++1'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z04+DOK1+9'UNT+3+1'UNZ+1+FIL1'$wire$;
+      update public.communication_routes set is_active=true,route_scope='ediel_ack',environment_type='bilateral_test',target_email='motpart@example.invalid',counterparty_ediel_id='11111';
+      update public.ediel_route_profiles p set communication_route_id=r.id,environment='test',is_active=true,is_enabled=true,
+        sender_ediel_id='22222',receiver_ediel_id='11111',counterparty_ediel_id='11111',application_reference='23-DDQ-PRODAT',mailbox='svar@example.invalid',
+        message_family='CONTRL',message_standard='edifact',payload_format='edifact',direction='outbound',valid_from=null,valid_to=null,
+        sender_subaddress=null,sender_sub_address=null,receiver_subaddress=null,receiver_sub_address=null,receiver_message_subaddress=null,counterparty_subaddress=null,subaddress_required=false
+        from public.communication_routes r where r.company_id=p.company_id;
+      insert into public.ediel_messages(id,company_id,direction,environment,message_family,message_code,related_message_id,source_operation_id,
+        route_profile_id,communication_route_id,sender_ediel_id,receiver_ediel_id,receiver_sub_address,receiver_email,mailbox)
+        select o.id,s.company_id,'outbound','test','CONTRL','CONTRL',s.id,'ediel_ack:'||s.id::text||':CONTRL:message',
+          p.id,p.communication_route_id,p.sender_ediel_id,p.receiver_ediel_id,'PRODAT','motpart@example.invalid',p.mailbox
+        from public.ediel_messages s join public.ediel_outbox o using(company_id) join public.ediel_route_profiles p using(company_id)`,
+  },
   // Skapa ett eget svar per bolag med utkorgsradens id så att provet kan byta svaret och originalet var för sig.
   // De egna id:na når fram till kontrollen av ett föråldrat sändningsförsök.
   gridex_apply_decided_contrl_v1: {
