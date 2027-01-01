@@ -1040,7 +1040,7 @@ export async function finalizeWebsiteContractSignature(input: {
     Object.assign(snapshot, { order_confirmation: input.consents?.order_confirmation })
   }
   // The database binds the switch only when this checked evidence is present.
-  if (input.contract.energy_direction !== 'production' && input.publicOffer.price_plan_version_id &&
+  if (input.contract.energy_direction === 'consumption' && input.publicOffer.price_plan_version_id &&
       input.contract.price_plan_version_id === input.publicOffer.price_plan_version_id &&
       input.contract.public_contract_offer_id === input.publicOffer.id && input.contract.offer_reference === input.offerReference) {
     const evidence = websiteMeteringEvidence(input.publicOffer, input.rawPayload)

@@ -141,6 +141,8 @@ vi.mock('@/lib/supabase/service', () => {
         io.rows.customers = [{ ...customer, id: CUSTOMER, company_id: command.company_id, customer_number: 'SYNTHETIC-CUSTOMER' }]
         io.rows.customer_sites = [{ ...site, id: SITE, company_id: command.company_id, customer_id: CUSTOMER, address_hash: computeCustomerSiteAddressHash({ street: site.street, postalCode: site.postal_code, city: site.city, country: site.country }).hash }]
         io.rows.customer_contracts = [{ ...contract, id: CONTRACT, company_id: command.company_id, customer_id: CUSTOMER, contract_number: 'SYNTHETIC-CONTRACT', status: 'pending_signature', price_plan_id: PLAN, price_plan_version_id: PLAN_VERSION }]
+        if (io.failingRead === 'missing-direction') delete io.rows.customer_contracts[0].energy_direction
+        if (io.failingRead === 'production-contract') io.rows.customer_contracts[0].energy_direction = 'production'
         return { data: { ok: true, code: 'customer_onboarding_committed', operation_id: id(91), correlation_id: command.correlation_id, customer_id: CUSTOMER, customer_number: 'SYNTHETIC-CUSTOMER', created_new_customer: true, site_id: SITE, metering_point_id: null, contract_id: CONTRACT, price_snapshot_id: id(92), power_of_attorney_id: null }, error: null }
       }
       if (name === 'gridex_publish_domain_event_v1') {
@@ -950,7 +952,8 @@ describe('Website operations: mounted routes against published contracts', () =>
     expect(commands[0].args.p_command).toMatchObject({ matching_policy: 'create_only', update_existing: false })
     expect(io.queries.filter(q => ['customers','customer_portal_accounts','customer_portal_identities','customer_contracts'].includes(q.table) && q.mode !== 'select')).toEqual([])
   })
-  async function freshApplication(solar?: boolean, invalid?: 'id' | 'stale', meter?: 'exact' | 'different' | 'stale' | 'missing') {
+  async function freshApplication(solar?: boolean, invalid?: 'id' | 'stale', meter?: 'exact' | 'different' | 'stale' | 'missing' | 'missing-direction' | 'production-contract') {
+    if (meter === 'missing-direction' || meter === 'production-contract') io.failingRead = meter
     const offer = {
       id: id(547), sequence_number: '4', sha256: 'a'.repeat(64), valid_from: '2026-03-01', created_at: '2026-02-01T10:00:00Z',
       terms_text: 'Avdrag 2 öre', examples: 'Vid 1 öre får du 0 öre.', optional_payment: 'Vid −10 öre betalar jag 10 öre.',
@@ -1027,7 +1030,7 @@ describe('Website operations: mounted routes against published contracts', () =>
     })
     expect(io.rpcs.find(call => call.name === 'gridex_commit_customer_application_provisioning')?.args).toMatchObject({ p_company_id: COMPANY, p_customer_id: CUSTOMER, p_contract_id: CONTRACT })
   }
-  it.each(['exact','different','stale','missing'] as const)('checks the displayed website metering method before signing (%s)', meter => freshApplication(undefined, undefined, meter))
+  it.each(['exact','different','stale','missing','missing-direction','production-contract'] as const)('checks the displayed website metering method before signing (%s)', meter => freshApplication(undefined, undefined, meter))
   it('fresh application runs exact offer/quote/legal validation and attributes canonical intake and queued continuation to the credential company', () => freshApplication())
   it.each([true, false])('binds only the server-side solar id to an explicit website choice %s', solar => freshApplication(solar))
   it.each(['id', 'stale'] as const)('rejects a submitted solar %s before onboarding', invalid => freshApplication(true, invalid))
