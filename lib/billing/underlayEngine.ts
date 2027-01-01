@@ -943,17 +943,21 @@ async function generateBillingUnderlaysOnce(
         text(snapshotJson.energy_direction) ??
         text(period.energy_direction) ??
         (production.enabled === true ? "production" : null);
-      const canonicalContractDirection: "consumption" | "production" | null =
-        contractDirection === "consumption" || contractDirection === "production"
-          ? contractDirection
-          : null;
+      const canonicalContractDirection = contractDirection === "consumption" || contractDirection === "production"
+        ? contractDirection : null;
 
       const clippedRows = (valuesByMeter.get(meteringPointId) ?? [])
         .map((row) => clipMeteringRowToSegment(row, entry.start, entry.end))
         .filter((row): row is JsonRecord => Boolean(row));
+      // En separat ersättning ska bara stoppa rätt kund. Vid motstridiga kopplingar gäller hela stoppet.
+      const productionStop = (rows: JsonRecord[]) => stopCustomer(
+        period.company_id === input.companyId && !!period.id && (!period.customer_contract_id || period.customer_contract_id === contractId) &&
+        (contractId ? contract?.customer_id === customerId && contract?.metering_point_id === meteringPointId
+          : period.source_process === "production_receipt_obligation") &&
+        rows.every(row => row.customer_id === customerId && row.supply_period_id === period.id) ? customerId : null);
       if (canonicalContractDirection === "production" && clippedRows.length === 0) {
         results.push({
-          underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values", sourceRows: clippedRows.length,
+          ...productionStop(clippedRows), underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values", sourceRows: 0,
           warnings: ["production_settled_separately: Kör månadens beräkning av produktionsersättning separat."],
         });
         return;
@@ -1237,7 +1241,7 @@ async function generateBillingUnderlaysOnce(
 
         if (energyDirection === "production") {
           results.push({
-            underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values", sourceRows: segmentRows.length,
+            ...productionStop(segmentRows), underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values", sourceRows: segmentRows.length,
             warnings: [...warnings, "production_settled_separately: Kör månadens beräkning av produktionsersättning separat."],
           });
           continue;
