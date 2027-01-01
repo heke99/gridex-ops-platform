@@ -1024,6 +1024,7 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_release_corrected_underlay_v1: { args: () => ({ p_action: 'void_draft' }), prepare: () => `update public.customer_operation_tasks t set task_type='billing_underlay_correction_review',status='open',
     customer_id=u.customer_id,metering_point_id=u.metering_point_id,metadata=jsonb_build_object('billingUnderlayId',u.id) from public.billing_underlays u where u.company_id=t.company_id` },
   gridex_void_invoice_draft_v1: { prepare: () => invoiceItem },
+  gridex_void_rejected_invoice_v1: { args: pick => ({ p_item_id: pick('invoice_export_items'), p_partner_checked: true }), prepare: () => invoiceItem },
   gridex_void_invoice_fee_group_draft_v1: { args: () => ({ p_review_hash: 'a'.repeat(64) }) },
   gridex_list_consolidated_invoice_reviews_v1: { args: () => ({ p_billing_month: '2026-12', p_after_invoice_id: null }), prepare: () => both('gridex_invoice_groups.drafts', "billing_month='2026-12'") },
   gridex_preview_mixed_invoice_group_selection_v1: { args: () => ({ p_billing_month: '2026-12', p_environment: 'test' }),

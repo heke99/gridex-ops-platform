@@ -4,6 +4,8 @@ export const INVOICE_DRAFT_VOIDED: readonly string[] = ['voided', 'voided_still_
 export const INVOICE_DRAFT_VOID_MESSAGES: Readonly<Record<string, string>> = {
   voided: 'Utkastet är makulerat och priset är släppt. Beräkna månadens underlag på nytt och förbered sedan fakturorna igen.',
   voided_still_held: 'Utkastet är makulerat, men en annan faktura eller export använder underlaget. Kontrollera den innan månaden räknas om.',
+  invoice_rejection_confirmation_required: 'Kontrollera med fakturapartnern att ingen faktura har skapats och bekräfta det i rutan.',
+  invoice_rejection_unconfirmed: 'Det går inte att styrka ett entydigt avslag. Utkastet är kvar. Kontakta supporten för avstämning.',
   invoice_draft_void_forbidden: 'Du saknar behörighet att makulera fakturautkast i valt bolag.',
   invoice_draft_void_input_invalid: 'Ange en motivering på 5 till 1000 tecken.',
   invoice_draft_void_not_found: 'Fakturan finns inte i valt bolag.',
