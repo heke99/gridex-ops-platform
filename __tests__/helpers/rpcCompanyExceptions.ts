@@ -75,6 +75,8 @@ const each = (reason: string, ...names: string[]) => Object.fromEntries(names.ma
 
 /** Tar inget bolag och väljer själv rader i flera bolag. Får bara fungera för tjänsten. */
 export const CROSS_COMPANY: Record<string, string> = {
+  gridex_platform_mail_freeze_v1: 'Plattformens gemensamma utskicksstopp saknar bolagsargument. Endast superadmin får läsa.',
+  gridex_set_platform_mail_freeze_v1: 'Gemensam spärr utan bolagsargument. Ändring kräver superadmin och provas med granskningslogg i platform-mail-freeze-regression.sql.',
   gridex_list_due_contract_end_notices_v1: 'Det dagliga jobbet hämtar avtal som snart löper ut i alla bolag. Varje avtal och kund läses ihop på bolag, och raden bär sitt eget bolag till utskicket. Tar varken bolag eller id. Bara service_role har körrätt.',
   gridex_ediel_platform_recipient_trust_propose_v1: 'Förslag om gemensamt offentligt mottagarcertifikat. Kräver superadmin och saknar bolagsargument.',
   gridex_ediel_platform_recipient_trust_overview_v1: 'Översikten för superadmin visar endast gemensamma utgåvor.',

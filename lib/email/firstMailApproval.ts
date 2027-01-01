@@ -21,7 +21,7 @@ export type FirstMailChannel = 'customer_email' | 'manual_email'
 export type FirstMailState = 'queued' | 'sent' | 'unclear' | 'stopped' | 'cancelled' | 'failed'
 type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null; status?: number }>
 type Decision = { channel: FirstMailChannel; purpose: string; outboxId: string; actorUserId: string; approvedAt: string; acceptedAt: string | null; first: boolean; state: FirstMailState }
-type Overview = { ownerUserId: string | null; decisions: Decision[] }
+type Overview = { globallyFrozen?: boolean; ownerUserId: string | null; decisions: Decision[] }
 type Row = Record<string, unknown> & { id: string }
 
 export type FirstMailItem = {
@@ -35,7 +35,7 @@ export type FirstMailItem = {
   obstacle: string | null
 }
 export type FirstMailDecision = { id: string; kind: string; actorName: string; approvedAt: string; state: FirstMailState }
-export type FirstMailView = { ownerName: string | null; isOwner: boolean; waiting: number; items: FirstMailItem[]; decisions: FirstMailDecision[] }
+export type FirstMailView = { globallyFrozen: boolean | null; ownerName: string | null; isOwner: boolean; waiting: number; items: FirstMailItem[]; decisions: FirstMailDecision[] }
 
 const kinds: Record<string, string> = {
   'contract.signature_requested': 'Avtal att signera',
@@ -170,7 +170,8 @@ export async function readFirstMailView(companyId: string, userId: string): Prom
       if (next) items.push(next)
     }
   }
-  return { ownerName: state.ownerUserId ? known.get(state.ownerUserId) ?? 'Namn saknas' : null, isOwner, waiting: customer.count + manual.count, items,
+  return { globallyFrozen: typeof state.globallyFrozen === 'boolean' ? state.globallyFrozen : null,
+    ownerName: state.ownerUserId ? known.get(state.ownerUserId) ?? 'Namn saknas' : null, isOwner, waiting: customer.count + manual.count, items,
     decisions: state.decisions.filter(d => d.first || d.state !== 'sent').map(d => ({ id: d.outboxId, kind: firstMailKind(d.purpose, d.channel), actorName: known.get(d.actorUserId) ?? 'Namn saknas', approvedAt: d.approvedAt, state: d.state })) }
 }
 

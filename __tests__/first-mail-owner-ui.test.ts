@@ -4,6 +4,12 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({ session: vi.fn(), service: vi.fn(), scope: vi.fn(), platform: vi.fn(), path: vi.fn(), tables: {} as Record<string, unknown> }))
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/supabase/tenantQuery', () => ({
+  tenantSelect: () => ({ eq: () => ({ in: () => ({ order: () => ({ limit: () => ({ data: [], count: 0 }) }) }) }) }),
+}))
+vi.mock('@/lib/supabase/tenantDb', () => ({
+  tenantDb: () => ({ unscoped: () => ({ from: () => ({ select: () => ({ in: () => ({ data: [] }) }) }) }) }),
+}))
 vi.mock('next/cache', () => ({ revalidatePath: io.path }))
 vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw Error(url) } }))
 vi.mock('@/lib/admin/guards', () => ({ requireCompanyScopedActionAccess: io.scope, requirePlatformAdminActionAccess: io.platform }))
@@ -13,14 +19,14 @@ import { approveFirstMailAction, assignFirstSendOwnerAction } from '@/app/admin/
 import { FirstMailConsent } from '@/components/admin/go-live/FirstMailConsent'
 import { FirstSendOwner } from '@/components/admin/go-live/FirstSendOwner'
 import { OwnerDecisionNotice } from '@/components/admin/go-live/OwnerDecisionNotice'
-import { mailPreview, type FirstMailView } from '@/lib/email/firstMailApproval'
+import { mailPreview, readFirstMailView, type FirstMailView } from '@/lib/email/firstMailApproval'
 import { operationTaskLabel, taskResponsibility } from '@/lib/operations/taskGuide'
 
 const id = (n: number) => 'c0000000-0000-4000-8000-00000000000' + n
 const company = id(1), basis = 'a'.repeat(64)
 const item = { id: id(2), channel: 'customer_email' as const, kind: 'Avtal att signera', recipientName: 'Provkund', recipientAddress: 'kund@example.invalid', sender: 'Provbolaget',
   subject: 'Ditt elavtal', content: 'Hej! Signera avtalet.', attachments: ['avtal.pdf'], approval: { binding: id(3), basis }, obstacle: null }
-const view = { waiting: 1, isOwner: true, ownerName: 'Provägaren', items: [item], decisions: [] } as unknown as FirstMailView
+const view = { globallyFrozen: false, waiting: 1, isOwner: true, ownerName: 'Provägaren', items: [item], decisions: [] } as unknown as FirstMailView
 const render = (value: FirstMailView | null) => renderToStaticMarkup(createElement(FirstMailConsent, { companyId: company, view: value }))
 const form = (...values: string[]) => { const data = new FormData(); values.forEach(value => data.append('first_mail', value)); return data }
 const act = (data: FormData) => approveFirstMailAction(company, 'customer_email', item.id, id(3), basis, data)
@@ -126,4 +132,35 @@ it('visar avvisning bara när kontrollen medger ett nytt godkännande', () => {
   const unclear = render({ ...view, items: [{ ...item, refused, approval: null, obstacle: 'Leveransen är oklar.' }] })
   expect(unclear).toContain('Leveransen är oklar.')
   expect(unclear).not.toContain(refused)
+})
+
+it('visar plattformsstoppet för godkännaren även innan första mejlet har nått ägarens kö', () => {
+  const empty = { ...view, globallyFrozen: true, waiting: 0, items: [] }
+  expect(render(empty)).toContain('Utskick av mejl är stoppade för hela plattformen')
+  expect(render(empty)).toContain('första mejlet av varje slag')
+  expect(render({ ...empty, isOwner: false })).toBe('')
+  expect(render({ ...empty, globallyFrozen: false })).toBe('')
+})
+
+it('lovar inte utskick av godkända mejl vid stopp eller okänt läge', () => {
+  const queued = { ...view, waiting: 0, items: [], decisions: [
+    { kind: 'Mejl till nätägaren', actorName: 'Provägaren', approvedAt: '2026-12-31T10:00:00Z', state: 'queued' as const, id: '1' },
+  ] }
+  const stopped = render({ ...queued, globallyFrozen: true })
+  expect(stopped).toContain('Ligger i kö')
+  expect(stopped).toContain('Utskick av mejl är stoppade')
+  expect(stopped).not.toContain('skickas automatiskt')
+  const unknown = render({ ...queued, globallyFrozen: null })
+  expect(unknown).toContain('Det gick inte att kontrollera')
+  expect(unknown).not.toContain('skickas automatiskt')
+  expect(render(queued)).toContain('skickas automatiskt')
+})
+
+it('hämtar spärren ur det valda bolagets översikt och tolkar aldrig saknat besked som öppet', async () => {
+  for (const [raw, expected] of [[true, true], [false, false], [undefined, null], ['false', null]] as const) {
+    io.service.mockResolvedValueOnce({ data: { globallyFrozen: raw, ownerUserId: id(5), decisions: [] }, error: null })
+    const current = await readFirstMailView(company, id(5))
+    expect(io.service).toHaveBeenLastCalledWith('gridex_first_mail_overview_v1', { p_company: company })
+    expect(current).toMatchObject({ isOwner: true, globallyFrozen: expected, waiting: 0, items: [] })
+  }
 })

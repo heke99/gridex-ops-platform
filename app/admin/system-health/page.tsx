@@ -1,3 +1,4 @@
+import { platformMailPanel } from '../platform/go-live/PlatformMailPanel'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { isPlatformAdminContext, requireAdminPageAccess } from '@/lib/admin/guards'
@@ -236,6 +237,7 @@ export default async function SystemHealthPage({ searchParams }: {
         workspaceMode={isPlatformAdmin ? 'platform' : 'tenant'}
       />
 
+      {isPlatformAdmin && await platformMailPanel()}
       {isPlatformAdmin && await internalJobPanel(context.userId, jobCompany)}
       {isPlatformAdmin && await provisioningJobPanel()}
       {isPlatformAdmin && await stoppedMailPanel((await searchParams)?.mailPage, jobCompany)}

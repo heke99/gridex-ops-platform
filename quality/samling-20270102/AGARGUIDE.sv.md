@@ -1,28 +1,54 @@
 # Gör bolaget redo för första kunden
 
-Kontrollera bolagets namn varje gång du byter sida. De två första stegen gäller flera bolag. De tre sista gör du för ett bolag i taget.
+Börja med **Gridex El AB**. Certifikaten sparas i det gemensamma registret. Godkännandet av nätägarnas vägar och mejlspärren gäller alla bolag. Upprepa steg 4–6 för varje bolag som ska börja ta emot kunder.
 
-## 1. Kontrollera nätägarnas certifikat
+## 1. Välj bolag och kontrollera nätägarnas certifikat
 
-Öppna **Nätägarnas gemensamma mottagarcertifikat** som plattformsadministratör. Välj **Starta certifikatkontroll**. Låt sidan vara öppen. Om du behöver avbryta väljer du **Pausa** och sedan **Fortsätt**.
+1. Öppna **Byt vy** och välj **Bolagsvy**. Välj **Gridex El AB** under **Aktivt bolag**.
+2. Gå tillbaka till **Plattform** via **Byt vy**. Öppna **Nätägarnas mottagarcertifikat**. Sidan heter **Nätägarnas gemensamma mottagarcertifikat**.
+3. Tryck på **Förbered certifikatkontroll**. Vänta tills listan är klar och kontrollera att det står **Gridex El AB**. Avbryt om det står ett annat bolag.
+4. Välj **Starta certifikatkontroll**. Knappen visas först efter förberedelsen och bara om det finns mottagare kvar att kontrollera. Låt sidan vara öppen. Du kan välja **Pausa** och sedan **Fortsätt**.
+5. Läs **Behöver kontrolleras** om listan visas. Kontrollera nätägarens adress och följ anvisningen för varje rad. Vänta med en väg som saknar giltiga uppgifter.
 
-Läs **Behöver kontrolleras**. Kontrollera nätägarens adress och följ anvisningen för varje rad. Saknas en giltig uppgift ska den vägen vänta. Kontrollera att de nätägare bolaget behöver står under **Klara**.
+**Klara** visar Ediel-id för den här kontrollen. Tidigare sparade mottagare saknas där. Använd nästa steg för att hitta en nätägare med namn.
 
-## 2. Godkänn vägarna
+## 2. Granska och godkänn vägarna för alla bolag
 
-Gå till **Nätägare klara för sändning** på samma sida. Granska vilka nätägare som omfattas. Välj **Godkänn vägarna för sändning** när listan stämmer. Det gäller alla bolag. Det skickar inget. Om adressen eller certifikatet ändras behöver du kontrollera den berörda vägen igen.
+Läs in sidan igen när kontrollen är klar. Gå till **Nätägare klara för sändning**. Kontrollera nätägarens namn, Ediel-id och vad vägen gäller. Avtal och leverantörsbyten samt mätvärden står på separata rader.
 
-## 3. Utse den som godkänner första mejlet
+- Under **Klara att godkänna** ser du de nya vägarna.
+- Öppna **Visa redan godkända** för att kontrollera tidigare beslut.
+- Öppna **Visa vad som saknas** om en väg saknas bland de klara och godkända.
 
-Öppna **Produktionssättning** för rätt bolag som superadmin. Gå till **Utse den som godkänner**. Välj rätt person under **Ägare i bolaget** och tryck på **Utse den som godkänner**. Kontrollera namnet vid **Utsedd nu**. Saknas en valbar ägare använder du **Lägg till en ägare**.
+Välj **Godkänn vägarna för sändning** först när du har granskat hela listan med nya vägar. Beslutet gäller alla bolag. Inget skickas när du godkänner vägarna. Om en adress eller ett certifikat ändras behöver du kontrollera den berörda vägen igen.
+
+## 3. Kontrollera mejlspärren för hela plattformen
+
+Som superadmin väljer du **Plattform** under **Byt vy** och öppnar **Starta bolag i drift**. Om utskicken är stoppade kan inga kund- eller nätägarmejl gå iväg, även om en ägare godkänner ett första mejl.
+
+**Köade mejl kan gå iväg när du öppnar spärren.** Kontrollera först att alla bolag får återuppta tillåtna utskick.
+
+1. Fyll i **Orsak**.
+2. Kryssa i **Jag bekräftar att ändringen gäller alla bolag.**
+3. Välj **Öppna för mejl**. Kontrollera att sidan visar **Det gemensamma mejlstoppet är avstängt**.
+
+Kontrollera också om sidan visar separata spärrar för vissa slags mejl. De gäller fortfarande. Ägaren måste fortfarande godkänna det första mejlet av varje slag.
+
+För att stoppa mejl för hela plattformen använder du **Stoppa mejl** på samma sida. Ange orsak och bekräfta även då.
+
+## 4. Utse den som godkänner första mejlet
+
+Öppna **Produktionssättning** för rätt bolag från **Starta bolag i drift**. **Gå förbi Godkänn för produktion.** Knappen ligger högre upp på sidan och ska användas först i steg 6.
+
+Gå till **Utse den som godkänner**. Välj rätt person under **Ägare i bolaget** och tryck på **Utse den som godkänner**. Kontrollera namnet vid **Utsedd nu**. Saknas en valbar ägare använder du **Lägg till en ägare**.
 
 Personen ska senare läsa det första mejlet av varje slag och godkänna den första anmälan om leverantörsbyte. Här utser du bara personen. Ett byte av ansvarig kan kräva ett nytt godkännande innan fler avtal kan signeras.
 
-## 4. Välj driftkontakt
+## 5. Välj driftkontakt
 
-Öppna **Bolagsöversikt** och gå till **Driftkontakt**. Under **Aktiv användare i bolaget** väljer du den som ska ta hand om ärenden när ansvarig saknas. Kontrollera mejladressen. Om sidan varnar för otillräcklig behörighet behöver du ordna den eller välja en annan person. Välj **Spara driftkontakt** och kontrollera beskedet.
+Öppna **Bolagsöversikt** för samma bolag och gå till **Driftkontakt**. Under **Aktiv användare i bolaget** väljer du den som ska ta hand om ärenden när ansvarig saknas. Kontrollera mejladressen. Om sidan varnar för otillräcklig behörighet behöver du ordna den eller välja en annan person. Välj **Spara driftkontakt** och kontrollera beskedet.
 
-## 5. Godkänn bolaget när det är dags att börja
+## 6. Godkänn bolaget när det är dags att börja
 
 Gå tillbaka till **Produktionssättning** och läs **Godkänn för produktion**. Kontrollera bolag, roller och provresultat. Intyga bara godkända prov som du kan styrka. Granska eventuella stoppade meddelanden innan du tillåter att de köas igen.
 

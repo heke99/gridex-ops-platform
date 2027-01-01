@@ -4,7 +4,7 @@
 
 `codex/samling-20270102` samlar vägen från certifikat och registrerad mottagare till godkänt första mejl, nätägarsvar, larm och fakturaunderlag. Samlingen innehåller även rättningar i bolagsformuläret, behörighetskontrollen för bolagets egna lagtexter och prov för svenska datumgränser. Den bygger på runda 7 med provrättningarna från runda 8 (6899d644a) och förutsätter att stora vågen är godkänd och ute. [Samordning i #1655](https://github.com/heke99/gridex-ops-platform/issues/1655#issuecomment-8268313653).
 
-Underlaget omfattar del 2–8, inklusive samtliga 36 tillkommande migreringar efter stora vågens 106. Vid ändring av urvalet behöver kontrollfrågorna uppdateras och granskningen göras om. Webbens dagval ligger separat på `codex/avt-015-web-20270101` (471e35f03), ovanpå webbens tre tidigare delar. Aktivera dagmallar först efter verifiering i båda systemen.
+Underlaget omfattar del 2–8 och 21, inklusive samtliga 37 tillkommande migreringar efter stora vågens 106. Vid ändring av urvalet behöver kontrollfrågorna uppdateras och granskningen göras om. Webbens dagval ligger separat på `codex/avt-015-web-20270101` (471e35f03), ovanpå webbens tre tidigare delar. Aktivera dagmallar först efter verifiering i båda systemen.
 
 | Del | Omfattning att kontrollera i slutdiffen |
 |---|---|
@@ -36,6 +36,7 @@ Webben har en egen leverans. [Ägarguiden](AGARGUIDE.sv.md) och [återstående C
 | 680564 | Förlorat adresskvitto följt av omtag skriver inte över en senare adress. |
 | 680565 | Kontrollsummor hör till samma leverans som kvittot. Kontrollera sändspärrarna utan utskick. |
 | 680569 | Kontrollvyn avgränsar bolag, kräver uttryckligt plattformsval och visar spärr vid saknad räkning. |
+| 680570 | Kontrollera att globalt stopp och kanalspärrar är oförändrade. Bara ägaren får besluta att öppna efter avstämning av köerna. Kontrollera granskningsloggen och att första mejlet fortfarande kräver eget godkännande. |
 
 5. Jämför efterkontrollen med utgångsläget, verifiera faktisk kodversion och kontrollera fel i loggar. Släpp bara godkända flöden efter separat beslut. Använd inga riktiga utskick som prov.
 6. Granska webbens `codex/webbsamling-20270102` med utgångspunkt i `c59878720402e9013daf3a91e5ac1c1351bb9519`. Ordningen är betalning, portal och API. Kontrollera ändringar efter synk och eventuell daghantering på webbens slut-SHA. Kör webbens egen `20270101100000_signed_checkout_portal.sql` före portaljobbet i webbens databas. Verifiera prov för betalning, signerad portal, samtycke, uppsägningstid och kompatibilitet med publicerat Ops-API före release.

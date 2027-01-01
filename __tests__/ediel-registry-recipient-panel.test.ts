@@ -63,6 +63,8 @@ afterEach(()=>{io.cleanup?.();vi.unstubAllGlobals()})
 
 it('requires a separate start after explicit preparation and never exposes a selector',async()=>{
   expect(html()).toContain('Förbered certifikatkontroll')
+  expect(html()).toContain('Aktivt bolag')
+  expect(html()).not.toContain('Starta certifikatkontroll')
   expect(io.prepare).not.toHaveBeenCalled()
   const finish=delay(io.prepare)
   const prepare=click()
@@ -101,6 +103,8 @@ it('consumes once, awaits each answer and continues after a confirmed hold',asyn
   expect(io.step.mock.calls).toEqual(items.map(item=>[item]))
   const screen=html()
   expect(screen).toContain('2 av 3 är klara och 1 behöver kontrolleras')
+  expect(screen).toContain('Tidigare sparade mottagare visas inte i listan Klara')
+  expect(screen).toContain('Nätägare klara för sändning')
   expect(screen).toMatch(/Behöver kontrolleras \(1\).*70102.*Klara \(2\).*70101.*70103/)
   expect(screen).not.toContain('<button')
   for(const item of items) {

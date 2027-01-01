@@ -47,7 +47,7 @@ const review = (item: MailTransportClaim, actor = owner) => as('authenticated', 
   (await db.query<{ r: { binding: string; basis: string } }>('select public.gridex_review_first_mail_v1($1,$2,$3) r', [company, item.channel, item.id])).rows[0].r)
 const approve = (item: MailTransportClaim, basis: string, actor = owner, yes = true, role = 'authenticated') => as(role, actor, async () =>
   (await db.query<{ a: string }>('select public.gridex_approve_first_mail_v1($1,$2,$3,$4,$5,$6) a', [company, item.channel, item.id, binding, basis, yes])).rows[0].a)
-const overview = () => as('service_role', owner, async () => (await db.query<{ o: { ownerUserId: string; decisions: Record<string, unknown>[] } }>('select public.gridex_first_mail_overview_v1($1) o', [company])).rows[0].o)
+const overview = (target = company) => as('service_role', owner, async () => (await db.query<{ o: { globallyFrozen: boolean; ownerUserId: string | null; decisions: Record<string, unknown>[] } }>('select public.gridex_first_mail_overview_v1($1) o', [target])).rows[0].o)
 
 beforeAll(async () => {
   await db.exec(`
@@ -123,6 +123,7 @@ $$;
     ${readFileSync('supabase/migrations/20270120680051_first_send_owner_assignment.sql','utf8')}
     ${readFileSync('supabase/migrations/20270120680052_first_mail_never_stuck.sql','utf8')}
     ${readFileSync('supabase/migrations/20270120680520_stopped_mail_ways_out.sql','utf8')}
+    ${readFileSync('supabase/migrations/20270120680570_platform_mail_freeze.sql','utf8')}
   `)
 }, 30000)
 afterAll(() => db.close())
@@ -135,7 +136,7 @@ it.each([['kundens avtal', false], ['nätägaren', true]] as const)('mejlet till
     expect(await tasks(item)).toEqual([])
     expect(await work(item)).toBe(hold)
     expect(await tasks(item)).toEqual([{ status: 'open', customer_id: uuid(9), title: manual ? 'Första mejlet till nätägaren väntar på godkännande' : 'Första mejlet till kund väntar på godkännande' }])
-    expect(await overview()).toEqual({ ownerUserId: owner, decisions: [] })
+    expect(await overview()).toEqual({ globallyFrozen: false, ownerUserId: owner, decisions: [] })
     const { basis } = await review(item)
     expect(await approve(item, basis)).toBe('queued')
     const queued = await row(item)
@@ -195,7 +196,7 @@ it('ägaren kan inte godkänna ett annat bolags mejl, varken med dess bolag elle
       await expect(as('authenticated', owner, () => db.query('select public.gridex_approve_first_mail_v1($1,$2,$3,$4,$5,true)', [target, item.channel, item.id, binding, basis]))).rejects.toThrow(/first_mail_/)
     }
     expect(await row(item)).toMatchObject({ status: 'blocked_tenant_state', blocked_reason: hold })
-    expect((await as('service_role', owner, async () => (await db.query<{ o: unknown }>('select public.gridex_first_mail_overview_v1($1) o', [other])).rows[0].o))).toEqual({ ownerUserId: null, decisions: [] })
+    expect((await as('service_role', owner, async () => (await db.query<{ o: unknown }>('select public.gridex_first_mail_overview_v1($1) o', [other])).rows[0].o))).toEqual({ globallyFrozen: false, ownerUserId: null, decisions: [] })
 })
 
 const assign = (membership: string, actor = owner, yes = true, role = 'authenticated') => as(role, actor, async () =>
@@ -487,3 +488,28 @@ isolated('ett vanligt kundmejl efter första utskicket visar att kön själv fö
   expect((await stopped()).mails.find(m => m.id === next.id)).toMatchObject({ reason: 'retry_pending', canRetry: false, canCancel: true })
   expect(await press('retry_stopped_mail', next)).toBe('unchanged')
 })
+
+for (const manual of [false, true]) {
+  isolated(`Plattformsstopp för ${manual ? 'nätägare' : 'kund'} gäller även efter ägarens ja. Öppning ger inget godkännande.`, async () => {
+    const item = mail(manual ? 91 : 90, manual)
+    await db.exec('update platform_outbound_state set globally_frozen=true')
+    await enqueue(item)
+    expect(await overview()).toEqual({ globallyFrozen: true, ownerUserId: owner, decisions: [] })
+    expect(await work(item)).toBe('outbound_frozen')
+    expect(await row(item)).toMatchObject({ sent_at: null, provider_message_id: null })
+    await db.exec('update platform_outbound_state set globally_frozen=false')
+    expect(await overview()).toEqual({ globallyFrozen: false, ownerUserId: owner, decisions: [] })
+    // Simulera ett nytt köjobb. Öppningen flyttar aldrig mejlet åt oss.
+    const next = mail(manual ? 93 : 92, manual)
+    await enqueue(next)
+    expect(await work(next)).toBe(hold)
+    expect(await yes(next)).toBe('queued')
+    await db.exec('update platform_outbound_state set globally_frozen=true')
+    expect(await work(next)).toBe('outbound_frozen')
+    expect(await row(next)).toMatchObject({ sent_at: null, provider_message_id: null })
+    expect(await overview()).toMatchObject({ globallyFrozen: true, decisions: [{ outboxId: next.id, state: 'stopped' }] })
+    expect(await overview(uuid(2))).toEqual({ globallyFrozen: true, ownerUserId: null, decisions: [] })
+    await db.exec('delete from platform_outbound_state')
+    expect((await overview()).globallyFrozen).toBe(true)
+  })
+}

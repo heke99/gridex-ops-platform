@@ -5,6 +5,12 @@ set local statement_timeout = '20s';
 set local lock_timeout = '1s';
 select now() as observed_at, current_setting('transaction_read_only') as read_only;
 
+-- Kontrollera att installationen inte ändrat spärren. Inga orsaker eller användaruppgifter hämtas.
+select count(*) as state_rows, coalesce(bool_or(globally_frozen),true) as globally_frozen,
+       coalesce(bool_or(frozen_channels && array['*','customer_email']),true) as customer_channel_blocked,
+       coalesce(bool_or(frozen_channels && array['*','manual_email']),true) as manual_channel_blocked
+from public.platform_outbound_state where id;
+
 -- Följ väntetid och antal per läge. Utred nya osäkra leveranser innan omtag.
 with queues as (
   select 'kund' as queue, status, created_at, sent_at from public.tenant_email_outbox where sent_at is null
@@ -162,7 +168,8 @@ with expected(wave,version,filename,sha) as (values
   ('2','20270120680563','20270120680563_offer_notice_days.sql','3c2c2583114025e06d70fe029693c66fac1a2b9180a132a1757c1811426a2978'),
   ('2','20270120680564','20270120680564_portal_address_receipt.sql','5768611226c4c60f067be295885be9b5acb4ad773bfed90a46d49f70f65f72e9'),
   ('2','20270120680565','20270120680565_release_export_evidence.sql','dfa969d0b70897af2a5d2c10c3780d06d182e66f3a4275abaf442c49013f3270'),
-  ('2','20270120680569','20270120680569_control_tower_counts.sql','619f1612ef208ae136861c9c399d1b8cb99c032f0ec81d9bd2a19a8a36068e9a')
+  ('2','20270120680569','20270120680569_control_tower_counts.sql','619f1612ef208ae136861c9c399d1b8cb99c032f0ec81d9bd2a19a8a36068e9a'),
+  ('2','20270120680570','20270120680570_platform_mail_freeze.sql','2f4626fb09af2d7a65c0b563b4ed87667368d2f36e8a9afa44dc29d13eadd2a4')
 ), evidence as (
  select e.*, l.version is not null as installed, l.name as ledger_name, l.version as actual_version,
    r.receipt_id, r.source_file_sha256, r.recorded_input_sha256

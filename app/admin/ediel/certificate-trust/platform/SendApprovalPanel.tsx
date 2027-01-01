@@ -65,7 +65,9 @@ export default async function SendApprovalPanel() {
         <div key={label}><dt>{label}</dt><dd className="text-2xl font-semibold">{count}</dd></div>)}
     </dl>
     {ready.length>0 ? <>
+      <h3 className="font-semibold">Klara att godkänna</h3>
       <Rows items={ready}/>
+      <p>Kontrollera alla rader ovan. Knappen godkänner hela listan med nya vägar för alla bolag.</p>
       <SendApproval key={review.listSha256} planId={review.planId} listSha256={review.listSha256}/>
     </> : <p>Det finns inga nya vägar att godkänna just nu.</p>}
     {held.length>0 && <details><summary className="cursor-pointer font-semibold">Visa vad som saknas ({held.length})</summary><Rows items={held}/></details>}
