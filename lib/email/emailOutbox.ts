@@ -889,7 +889,6 @@ export async function sendTenantEmailOutboxRow(row: TenantEmailOutboxRow) {
     if (error) throw error;
     if (data !== 'current') throw new CustomerResendStopped('Omskicket är inte längre aktuellt.');
   }
-  if (row.email_type === WITHDRAWAL_EMAIL_TYPE) await requireCurrentWithdrawalEmail(row);
   if (row.email_type === OPS_ALARM_EMAIL_TYPE) {
     // Kontakten kan ha bytts under de övriga kontrollerna. Använd bara den
     // aktuella raden från samma låsta försök vid själva leveransen.
@@ -917,20 +916,23 @@ export async function sendTenantEmailOutboxRow(row: TenantEmailOutboxRow) {
   // The actual claimed copy must still be allowed after recipient and GDPR checks.
   // Alarms, authentication and statutory withdrawal receipts retain their own paths.
   const attachments = safeAttachments(row.attachments);
-  if (row.email_type !== OPS_ALARM_EMAIL_TYPE && row.email_type !== WITHDRAWAL_EMAIL_TYPE &&
-      !isSensitiveAuthEmailType(row.email_type)) {
-    const permission = await getTenantOperationDecision(row.company_id, 'email.send', {
+  const separateApproval = row.email_type === OPS_ALARM_EMAIL_TYPE ||
+    row.email_type === WITHDRAWAL_EMAIL_TYPE || isSensitiveAuthEmailType(row.email_type);
+  const permission = separateApproval
+    ? await getTenantOperationDecision(row.company_id, 'email.send')
+    : await getTenantOperationDecision(row.company_id, 'email.send', {
       channel: 'customer_email', id: row.id, lock: row.lock_token ?? null,
       from: row.from_email!, to: row.to_email, replyTo: row.reply_to_email,
       subject: row.subject, html: row.html_body, text: row.text_body, attachments,
     });
-    if (!permission.allowed) {
-      if (isSharedOutboundPause(permission.reason_code)) return releasePausedMail(row);
-      await markOutboxBlockedByTenantState(row, permission.reason_code, permission.company_status);
-      throw new Error('blocked_tenant_state:' + permission.reason_code);
-    }
+  if (!permission.allowed) {
+    if (isSharedOutboundPause(permission.reason_code)) return releasePausedMail(row);
+    await markOutboxBlockedByTenantState(row, permission.reason_code, permission.company_status);
+    throw new Error('blocked_tenant_state:' + permission.reason_code);
   }
 
+  // Reserve only after the final stop check, before entering transport.
+  if (row.email_type === WITHDRAWAL_EMAIL_TYPE) await requireCurrentWithdrawalEmail(row);
   // Resolving the provider happens before this kind of email can enter transport.
   const withdrawalProvider = row.email_type === WITHDRAWAL_EMAIL_TYPE ? getEmailProvider() : null;
   let result;

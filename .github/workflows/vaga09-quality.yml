@@ -76,4 +76,32 @@ jobs:
             __tests__/webhook-dispatch-claim-lifecycle.test.ts \
             __tests__/ediel-registry-attempt-release.test.ts \
             __tests__/ediel-shared-pause-queue.test.ts \
+            __tests__/admin-start-plain-swedish.test.ts \
+            __tests__/company-detail-disabled-email-readiness.test.ts \
+            __tests__/customer-portfolio.test.ts \
+            __tests__/ediel-approval-pages.test.ts \
+            __tests__/ediel-company-actor-mailbox.test.ts \
+            __tests__/ediel-inbound-attachment-una-single-interchange.test.ts \
+            __tests__/ediel-mailbox-runtime-columns-replay.test.ts \
+            __tests__/ediel-platform-certificate.test.ts \
+            __tests__/ediel-poll-routing-outcome.test.ts \
+            __tests__/ediel-r4456-unreadable-mail-case.test.ts \
+            __tests__/inbound-mail-page-read-availability.test.ts \
+            __tests__/inbound-mail-smime-review-display.test.ts \
+            __tests__/inbound-technical-contrl-view.test.ts \
+            __tests__/manual-facility-poa-selection.test.ts \
+            __tests__/manual-supplier-information-request.test.ts \
+            __tests__/platform-company-legal-profile-review.test.ts \
+            __tests__/poa-mail-review-request-core.test.ts \
+            __tests__/post-143-inbound-manual-review-reopen.test.ts \
+            __tests__/post-144-inbound-manual-review-metadata-and-reprocess.test.ts \
+            __tests__/r4456-dependency-outages-mailbox.test.ts \
+            __tests__/r4456-interchange-file-check.test.ts \
+            __tests__/takeover-company-detail-stockholm.test.ts \
+            __tests__/ediel-p-06-z13-birth-date.test.ts \
+            __tests__/ediel-verified-grid-owner-switch.test.ts \
+            __tests__/manual-email-site-address-version.test.ts \
+            __tests__/poa-mail-review-follow-ups.test.ts \
+            __tests__/r4456-onb-joint-brp.test.ts \
+            __tests__/r4456-registered-supply-basis-ui.test.ts \
             __tests__/email-outbox-late-result.test.ts

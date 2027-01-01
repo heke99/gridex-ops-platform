@@ -1072,3 +1072,29 @@ it('kontrollerar att signeringslänken fortfarande gäller när stoppet hävs', 
     vi.useRealTimers()
   }
 })
+
+it.each(['password_reset', 'company_invite', 'withdrawal_received'])('även %s väntar om stoppet börjar efter att arbetaren tagit raden', async kind => {
+  // The worker client sets the SQL role locally. Model its matching PostgREST claim
+  // for the withdrawal reservation, which checks auth.role() as well.
+  const withdrawal = kind === 'withdrawal_received'
+  if (withdrawal) await io.db.exec(`set request.jwt.claim.role = 'service_role'; set request.jwt.claims = '{"role":"service_role"}'`)
+  try {
+    await io.db.query('update tenant_email_outbox set email_type=$1,communication_log_id=null where id=$2', [kind,mail])
+    const before = await read() as { attempts:number }
+    io.policy.mockResolvedValueOnce({allowed:true}).mockResolvedValueOnce({allowed:true})
+      .mockResolvedValue({ allowed:false, reason_code:'platform_outbound_paused' })
+    await tick()
+    expect(io.send).not.toHaveBeenCalled()
+    expect(await read()).toMatchObject({status:'queued', attempts:before.attempts, lock_token:null, locked_at:null})
+    if (withdrawal) {
+      expect((await io.db.query('select 1 from gridex_case_confirmation.withdrawal_provider_entries where outbox_id=$1',[mail])).rows).toEqual([])
+    }
+    io.policy.mockResolvedValue({allowed:true})
+    await tick()
+    await tick()
+    expect(io.send).toHaveBeenCalledTimes(1)
+    expect(await read()).toMatchObject({status:'sent',provider_message_id:receipt.providerMessageId})
+  } finally {
+    if (withdrawal) await io.db.exec('reset request.jwt.claim.role; reset request.jwt.claims')
+  }
+})

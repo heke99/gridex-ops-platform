@@ -16,7 +16,7 @@ export class OutboundFrozenError extends Error {
   }
 }
 
-export async function assertOutboundAllowed(input: { companyId: string; channel: OutboundChannel }): Promise<void> {
+async function assertCompanyOutboundAllowed(input: { companyId: string; channel: OutboundChannel }): Promise<void> {
   const { data, error } = await supabaseService
     .from('companies')
     .select('outbound_frozen,outbound_freeze_reason,outbound_frozen_channels,status,is_active')
@@ -33,6 +33,16 @@ export async function assertOutboundAllowed(input: { companyId: string; channel:
   if (frozen) {
     throw new OutboundFrozenError(input.channel, String(data.outbound_freeze_reason ?? (inactive ? 'Tenant är inte aktiv.' : '')).trim() || null)
   }
+}
+
+// Only local preparation of manual inquiries. The outbox worker must still
+// check the shared pause and all other delivery gates before sending.
+export function assertManualEmailQueueAllowed(companyId: string): Promise<void> {
+  return assertCompanyOutboundAllowed({ companyId, channel: 'manual_email' })
+}
+
+export async function assertOutboundAllowed(input: { companyId: string; channel: OutboundChannel }): Promise<void> {
+  await assertCompanyOutboundAllowed(input)
   // Read at dispatch time. Lifting the shared pause never overrides the company gates above.
   const gate = supabaseService as unknown as {
     rpc(name: string): PromiseLike<{ data: boolean | null; error: unknown }>

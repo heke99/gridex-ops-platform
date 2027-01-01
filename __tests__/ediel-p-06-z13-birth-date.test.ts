@@ -39,7 +39,7 @@ vi.mock('@/lib/supabase/service',()=>{
   q.then=(ok:(v:unknown)=>unknown,err?:(e:unknown)=>unknown)=>Promise.resolve(resolve()).then(ok,err)
   return q}
  return {supabaseService:{from:builder,storage:{from:()=>({download:async()=>({data:null,error:null})})}}}})
-vi.mock('@/lib/platform/outboundFreeze',()=>({assertOutboundAllowed:async()=>undefined}))
+vi.mock('@/lib/platform/outboundFreeze',()=>({assertManualEmailQueueAllowed:async()=>undefined}))
 vi.mock('@/lib/customers/customerOperationEvents',()=>({emitCustomerOperationEvent:async(e:unknown)=>{port.events.push(e)}}))
 vi.mock('@/lib/email/fullmaktPdf',()=>({renderFullmaktPdfBase64:async()=>'PDF'}))
 vi.mock('@/lib/email/manualOperationsMailbox',async(orig)=>({...(await orig<object>()),
