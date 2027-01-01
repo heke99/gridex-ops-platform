@@ -1,5 +1,6 @@
 // Bolagets enda ägare blir godkännare och driftkontakt av sig själv, i befintliga och nya bolag. Hela schemat och riktig SQL.
 import type { PGlite } from '@electric-sql/pglite'
+import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
@@ -34,6 +35,9 @@ beforeAll(async () => {
     insert into gridex_first_z03.owner_bindings(id,company_id,membership_id,owner_user_id,require_platform_owner,membership_accepted_at,revoked_at)
       values('${uid(4301)}','${chosen}','${member(4)}','${person(4)}',false,now(),now());`)
   await applyForwardMigration(db, '20270120680630_default_company_people')
+  // När schemat redan innehåller funktionerna körs migreringens sista steg, det för befintliga bolag, för sig.
+  const sql = readFileSync('supabase/migrations/20270120680630_default_company_people.sql', 'utf8')
+  await db.exec(sql.slice(sql.indexOf('-- Bolagen som redan finns.'), sql.lastIndexOf('commit;')))
 }, 300_000)
 afterAll(async () => { await db?.close() })
 

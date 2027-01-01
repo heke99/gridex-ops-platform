@@ -1180,6 +1180,8 @@ if collection15_schema:
 if collection16_schema:
     current_guard_donors['20270120679287_company_brp_national.sql']='61e751a0cf588afce87dc8f3a16c2ec4344cb96a765b8b380124276378640d7f'
     current_guard_donors['20270120679300_e66_single_series_rejection.sql']='57e2baee9ac00c0e2823c78cf37c5415ef10c4a88a29a619a790198b19d0fd15'
+if collection19_schema:
+    current_guard_donors['20270120680636_chosen_balance_responsible.sql']='15db7b8535ef5460b42f1d6a6549725c9b608360fdf6657351a23347ddd2ba33'
 mixed_context_tables={
   'gridex_e66_intake':{'mixed_accepted_transactions','mixed_qualification_receipts','mixed_e73_request_basis',
       'mixed_e73_draft_preconditions','mixed_e73_ide_completions','mixed_positive_create_context'},
@@ -1931,6 +1933,8 @@ def apply_current_guard_donors():
         for name,start,end in [
           ('20270120679287_company_brp_national.sql', 'ALTER TABLE gridex_brp_changes.registry_registrations\n', '\n\n-- Den godkända raden'),
           ('20270120679300_e66_single_series_rejection.sql', 'ALTER TABLE gridex_e66_intake.registration_rejections\n', '\n\n-- The reply says exactly'),
+          # The company's own choice needs no document and no second person.
+          *([('20270120680636_chosen_balance_responsible.sql', 'ALTER TABLE gridex_brp_changes.registry_registrations\n', '\n\n-- Ett val som gäller vid')] if collection19_schema else []),
         ]:
             source=donor_sources[name]
             if source.count(start)!=1:fail('current guard table change not unique: '+name)

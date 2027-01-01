@@ -28,6 +28,8 @@ const platform = [
   // Holds the register lock and leaves every owner read and write to the shared-register routines.
   'gridex_registry_import.commit_registry_write_v1',
   ...register,
+  // Only prefers a company without own rows about the receiver; every read is bound to that company.
+  'public.ediel_recipient_check_next_v1',
   'public.gridex_audit_critical_row_change',
   'public.gridex_ops_health_checks',
   'public.gridex_approve_grid_owner_termination_notice_channel_v1',
@@ -51,7 +53,8 @@ const published = [
 const routeMoves = ['public.ediel_certificate_route_move_v1', 'public.ediel_certificate_route_reviews_v1']
 const publishedRecipients = [
   'public.ediel_registry_recipient_lookup_v1',
-  'public.ediel_registry_recipient_preview_v1',
+  // Holds the body of ediel_registry_recipient_preview_v1 since 20270120680629.
+  'gridex_certificate_trust.recipient_rows_v1',
 ]
 // Reads only the owner that one of the company's own points names, to compare its Ediel id with the sender.
 const ownPoint = ['gridex_e66_intake.sender_basis_v1']
@@ -251,8 +254,22 @@ it('binds both recipient operations to a current superadmin and the selected com
       has_function_privilege(r.oid,p.oid,'execute') as allowed
       from pg_roles r cross join pg_proc p where p.oid=$1::regprocedure
       and r.rolname in ('anon','authenticated','service_role') order by r.rolname`,
-    [name + (lookup ? '(uuid,uuid,uuid,text,uuid)' : '(uuid,uuid,uuid,integer)')])
-    expect(rows, name).toEqual(['anon', 'authenticated', 'service_role'].map(role => ({ role, definer: true, allowed: role === 'service_role' })))
+    [name + (lookup ? '(uuid,uuid,uuid,text,uuid)' : '(uuid,uuid,uuid,integer,integer)')])
+    // The rows are private. Only the two operations below may reach them, and only for the server.
+    expect(rows, name).toEqual(['anon', 'authenticated', 'service_role'].map(role => ({ role, definer: lookup, allowed: lookup && role === 'service_role' })))
+  }
+  for (const [signature, call] of [
+    ['public.ediel_registry_recipient_preview_v1(uuid,uuid,uuid,integer)', 'RETURN gridex_certificate_trust.recipient_rows_v1(p_actor_user_id,p_company_id,p_plan_id,p_offset,8);'],
+    ['public.ediel_registry_recipient_row_v1(uuid,uuid,text)', 'block:=gridex_certificate_trust.recipient_rows_v1(p_actor_user_id,p_company_id,plan,place,1);'],
+  ]) {
+    const { rows } = await db.query<{ role: string; definer: boolean; allowed: boolean; body: string }>(`select r.rolname as role, p.prosecdef as definer,
+      has_function_privilege(r.oid,p.oid,'execute') as allowed, p.prosrc as body
+      from pg_roles r cross join pg_proc p where p.oid=$1::regprocedure
+      and r.rolname in ('anon','authenticated','service_role') order by r.rolname`, [signature])
+    expect(rows.map(({ role, definer, allowed }) => ({ role, definer, allowed })), signature)
+      .toEqual(['anon', 'authenticated', 'service_role'].map(role => ({ role, definer: true, allowed: role === 'service_role' })))
+    expect(rows[0].body.split('recipient_rows_v1('), signature).toHaveLength(2)
+    expect(rows[0].body, signature).toContain(call)
   }
 })
 
@@ -350,6 +367,9 @@ it('lists every company-scoped grid owner reader and requires an explicit shared
   const verified = rows.find(row => row.name === 'gridex_service_permission.verified_route_v1')?.body.replace(/\s+/g, '')
   expect(verified).toContain('(g.company_id=p_company_idORg.company_idISNULL)')
   expect(verified).toContain('g.company_idISNOTNULLORNOTEXISTS(SELECTFROMpublic.grid_ownerslocal_ownerWHERElocal_owner.company_id=p_company_id')
+  const next = rows.find(row => row.name === 'public.ediel_recipient_check_next_v1')!.body
+  expect(next.match(/\bgrid_owners\b/g)).toHaveLength(1)
+  expect(next).toContain('EXISTS(SELECT FROM public.grid_owners g WHERE g.company_id=c.id AND (')
   for (const name of ownPoint) {
     const body = rows.find(row => row.name === name)!.body
     expect(body.match(/\bpublic\.grid_owners\b/g), name).toHaveLength(1)

@@ -3,7 +3,8 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const assert = require('node:assert/strict')
-const { SyntheticModule } = require('node:vm')
+const { stripTypeScriptTypes } = require('node:module')
+const { SourceTextModule, SyntheticModule } = require('node:vm')
 const deniedAttempts = []
 
 const specifier = '@/docs/ediel/masterplan-v2/registers/source_manifest.json'
@@ -30,6 +31,14 @@ function sourceManifestModule(request, modules, parent) {
 function sourceRuntimeBoundary(request, modules, parent) {
   const manifest = sourceManifestModule(request, modules, parent)
   if (manifest) return manifest
+  // The pure concurrency helper has no imports and no I/O. The tests link the actual file.
+  if (request === '@/lib/performance/mapWithConcurrency') {
+    const source = path.resolve(__dirname, '../../lib/performance/mapWithConcurrency.ts')
+    if (!modules.has(source)) modules.set(source, new SourceTextModule(
+      stripTypeScriptTypes(fs.readFileSync(source, 'utf8'), { mode: 'transform', sourceUrl: source }),
+      { identifier: source, context: parent.context }))
+    return modules.get(source)
+  }
   const deny = () => {
     deniedAttempts.push(request)
     throw new Error(`Unexpected external operation in source-only test: ${request}`)

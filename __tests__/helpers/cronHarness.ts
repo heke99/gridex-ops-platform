@@ -127,6 +127,7 @@ async function start(time: Date) {
    insert into auth.users(id,email,email_confirmed_at) values('${ADMIN}','test@example.invalid',now());
    insert into user_profiles(id,email,user_status) values('${ADMIN}','test@example.invalid','active');
    insert into permissions(key,name) select k,k from unnest(array['ediel.send','communication.read','communication.write','billing_underlay.export','billing_underlay.write']) k on conflict do nothing;
+   insert into roles(key,name,is_active) values('operations_manager','Driftchef',true) on conflict do nothing;
    insert into admin_users(user_id,role,is_active) values('${ADMIN}','super_admin',true);
    ${[A, B, C]
      .map(
