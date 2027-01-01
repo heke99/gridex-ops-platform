@@ -293,6 +293,7 @@ async function TenantCustomerContracts({
       <div className="space-y-4 p-4 sm:p-6">
         {/* OPS-1711-13: the channel action reports both outcomes back to this view. */}
         <ActionBanner success={actionSuccess} error={actionError} />
+        <Link href="/admin/contracts/grid-owners" className="inline-block text-emerald-800 underline">Nätägaravtal och ombud</Link>
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">
             Avtalsutbud

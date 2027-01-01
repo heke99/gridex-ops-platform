@@ -71,6 +71,7 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
   '/admin/company-actor-status': platform,
   '/admin/company-settings': key('company.settings'),
   '/admin/contracts': anyOf('contracts.read'),
+  '/admin/contracts/grid-owners': anyOf('contracts.read'),
   '/admin/contracts/villkorsandring': key('contracts.catalog'),
   '/admin/controltower': key('operations.control_tower'),
   '/admin/customer-applications': redirectTo('/admin/website-applications'),
