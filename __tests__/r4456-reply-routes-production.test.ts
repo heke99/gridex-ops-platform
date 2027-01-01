@@ -14,6 +14,7 @@ import { getEdielRouteRuntimeByCommunicationRouteId } from '@/lib/ediel/config'
 import { resolveCanonicalOutboundContext } from '@/lib/ediel/core/kernelLegacy'
 import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
 import { findReplyCommunicationRouteId, loadReplyRouteOverview, openCompanyReplyRoutes, replyFamilyOfReference } from '@/lib/ediel/replyRoutes'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { evaluateRouteProfileProductionReadiness } from '@/lib/ediel/routeProfileProductionReadiness'
 import { approveFully, begin, CLIENT_A, CLIENT_B, GRIDEX, GRIDEX_ACTOR, OUTSIDER, PLATFORM_ADMIN, refusal, rollback, seed, SHARED_ADDRESS, uid } from './helpers/newBusinessGateDatabase'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
@@ -23,7 +24,9 @@ let db: PGlite
 const PRODAT_ADDRESS = 'prodat@motpart.example', REGISTRY_PRODAT = uid(705), GENERIC_ROUTE = uid(771), GENERIC_PROFILE = uid(772)
 const ENV = { EDIEL_EMAIL_PROVIDER: 'strato', EMAIL_PROVIDER: 'resend', EDIEL_SMTP_FROM: SHARED_ADDRESS, EDIEL_SMTP_HOST: 'smtp.plattform.test', EDIEL_SMTP_PORT: '465', EDIEL_SMTP_USER: 'x', EDIEL_SMTP_PASS: 'x' }
 beforeAll(async () => {
-  db = await createQuarantineDatabase(); await prepareServiceRole(db); await approveFully(db, [GRIDEX, CLIENT_A, CLIENT_B], 'PRODAT'); await approveFully(db, [CLIENT_B], 'UTILTS')
+  db = await createQuarantineDatabase()
+  await applyForwardMigration(db, '20270120680625_mirror_prodat_reply_subaddress')
+  await prepareServiceRole(db); await approveFully(db, [GRIDEX, CLIENT_A, CLIENT_B], 'PRODAT'); await approveFully(db, [CLIENT_B], 'UTILTS')
   await seed(db, `insert into platform_actor_routes(id,actor_id,environment,message_family,status,is_verified,auto_send_allowed,communication_type,communication_address,party_id,interchange_party_id,registry_market)
       values ('${REGISTRY_PRODAT}','${NETWORK_ACTOR}','production','PRODAT','active',true,true,'smtp','${PRODAT_ADDRESS}','${NETWORK}','${NETWORK}','EL');
     insert into communication_routes(id,company_id,route_name,is_active,route_scope,route_type,target_system,environment_type) values ('${GENERIC_ROUTE}','${GRIDEX}','Production EDIEL ACK',true,'ediel_ack','ediel_partner','production_ediel','production');
@@ -157,6 +160,15 @@ describe('svaret', () => {
   it('CONTRL på PRODAT går till PRODAT-adressen och på UTILTS till UTILTS-adressen', async () => {
     expect(await select(GRIDEX, await original(803, GRIDEX))).toMatchObject({ receiverEmail: PRODAT_ADDRESS, applicationReference: '23-DDQ-PRODAT', routeRuntime: { message_family: null } })
     expect(await select(GRIDEX, await original(804, GRIDEX, { family: 'UTILTS', application: '23-DDQ-E66-T' }))).toMatchObject({ receiverEmail: NETWORK_ADDRESS, applicationReference: '23-DDQ-E66-T' })
+  })
+  it('SIM-17 använder den öppnade PRODAT-rutten och håller svaret när registeradressen ändras', async () => {
+    const request = { companyId: GRIDEX, receiverEdielId: NETWORK, applicationReference: '23-DDQ-PRODAT', receiverSubAddress: 'PRODAT' }
+    const source = await original(890, GRIDEX, { sender: `${NETWORK}:ZZ:PRODAT` })
+    expect(await select(GRIDEX, source)).toMatchObject({ receiverEmail: PRODAT_ADDRESS, receiverSubAddress: 'PRODAT' })
+    expect(await findReplyCommunicationRouteId(request)).toBe((await replies(GRIDEX))[0].communication_route_id)
+    expect(await findReplyCommunicationRouteId({ ...request, applicationReference: '23-DDQ-E66-T' })).toBeNull()
+    await seed(db, `update platform_actor_routes set communication_address='annan@motpart.example' where id='${REGISTRY_PRODAT}'`)
+    await expect(select(GRIDEX, source)).rejects.toThrow('ediel_technical_ack_route_count:0')
   })
   it('till en okänd motpart finns ingen rutt', async () => {
     await expect(select(GRIDEX, await original(805, GRIDEX, { sender: '99999' }))).rejects.toThrow('ediel_technical_ack_route_count:0')

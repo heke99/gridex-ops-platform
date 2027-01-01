@@ -18,12 +18,20 @@ export function replyFamilyOfReference(reference: string | null | undefined): Re
 export async function findReplyCommunicationRouteId(input: { companyId: string; receiverEdielId: string | null; receiverSubAddress?: string | null; applicationReference: string | null }): Promise<string | null> {
   const family = replyFamilyOfReference(input.applicationReference)
   if (!family || !input.receiverEdielId) return null
-  const { data, error } = await tenantDb(input.companyId).unscoped().from('ediel_route_profiles').select('communication_route_id,receiver_subaddress').eq('company_id', input.companyId)
+  const { data, error } = await tenantDb(input.companyId).unscoped().from('ediel_route_profiles').select('communication_route_id,receiver_subaddress,receiver_sub_address,receiver_message_subaddress,counterparty_subaddress,subaddress_required').eq('company_id', input.companyId)
     .eq('environment', 'production').eq('message_family', REPLY_ROUTE_FAMILY).eq('metadata->>replyFamily', family).eq('receiver_ediel_id', input.receiverEdielId).eq('is_enabled', true).limit(50)
   if (error) throw error
-  const rows = ((data ?? []) as { communication_route_id: string | null; receiver_subaddress: string | null }[])
-    .filter(row => input.receiverSubAddress === undefined || (row.receiver_subaddress?.trim() || null) === (input.receiverSubAddress?.trim() || null))
+  const candidates = (data ?? []) as Array<{ communication_route_id: string | null; receiver_subaddress: string | null
+    receiver_sub_address: string | null; receiver_message_subaddress: string | null; counterparty_subaddress: string | null; subaddress_required: boolean }>
+  const rows = candidates.filter(row => input.receiverSubAddress === undefined || (row.receiver_subaddress?.trim() || null) === (input.receiverSubAddress?.trim() || null))
   if (rows.length > 1) throw new Error(`ediel_reply_route_ambiguous:${family}:${input.receiverEdielId}`)
+  // A PRODAT sender may supply a return subaddress for this file alone.
+  // The locked write verifies it against the original and the current registry.
+  if (!rows.length && family === 'PRODAT' && input.receiverSubAddress && candidates.length === 1) {
+    const [row] = candidates
+    if (!row.subaddress_required && !row.receiver_subaddress && !row.receiver_sub_address && !row.receiver_message_subaddress
+      && !row.counterparty_subaddress) return row.communication_route_id
+  }
   return rows[0]?.communication_route_id ?? null
 }
 
