@@ -1191,6 +1191,7 @@
     "20270120679384_e66_newer_period_plan.sql": "574566382c4212cfe2d76fffb01c61222896f55b1cfc6685b4a8ad307c848c92",
     "20270120680620_keep_answer_task_covered.sql": "59db5a0d464ced31e40ff52257dbc6da8f0f04c6cfddab2cc259d107de718622",
     "20270120680622_classify_billing_and_certificate_tables.sql": "775f6152861318e9f3164982c7e6ffe4bbdc9334d8fdf5e44b87b12a9b0344a1",
-    "20270120680621_void_rejected_invoice.sql": "6fde5b52d4d041ce1ce06e82341dbf8ea702dbf4a4ebadea20d2a63f6f41476e"
+    "20270120680621_void_rejected_invoice.sql": "6fde5b52d4d041ce1ce06e82341dbf8ea702dbf4a4ebadea20d2a63f6f41476e",
+    "20270120680623_e66_quality_reply_due.sql": "9211831fe820d8236051d8426a40e72c73acc546a3b90c4dbb24d4f5fa954a34"
   }
 }

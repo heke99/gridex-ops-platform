@@ -125,6 +125,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120680261_ediel_e66_point_gate_batches')
   await applyForwardMigration(stack.db(), '20270120680262_ediel_e66_reply_between_turns')
   await applyForwardMigration(stack.db(), '20270120680263_e66_value_lookup_by_key')
+  await applyForwardMigration(stack.db(), '20270120680623_e66_quality_reply_due')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-01-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
@@ -1724,6 +1725,39 @@ const sentReplies = (payload: string) => rows<{ family: string; outcome: string;
 const positiveReply = { family: APERAK, outcome: 'positive', codes: [], queued: 1 }
 const errorReply = (code: string) => ({ family: ERR, outcome: 'negative', codes: [code], queued: 1 })
 const openRows = (source: string) => rows(`select severity,reason,extracted_identifiers->>'replyDueAt' due from ediel_unresolved_items where source_message_id=$1 and status='open' and extracted_identifiers ? 'reason'`, [source])
+
+it.each(['46', '46::260'])('SIM-77: saknat timvärde med STS+8+%s', async quality => {
+  const point = await register(newId())
+  const payload = file(wire(point.external).replace("QTY+136:3'", "QTY+136:NULL'").replace("STS+7++21::260'", `STS+8+${quality}'`))
+  expect(payload).toContain("QTY+136:NULL'")
+  send(payload)
+  const errors = await run(3)
+  const source = await sourceOf(payload)
+  if (quality === '46') {
+    // Mottagningen ska kvitteras även om ett saknat timvärde stoppar faktureringen.
+    expect(JSON.parse(errors)).toEqual(['readiness: e66_readiness_unavailable'])
+    expect(await sentReplies(payload)).toEqual([positiveReply])
+    expect(await cases(payload)).not.toContainEqual(expect.objectContaining({ cause: 'utilts_quantity_quality_unsupported' }))
+    return
+  }
+  expect(errors).toContain('utilts_quantity_quality_unsupported')
+  const [stamp] = await rows<{ due: Date }>(`select least(m.message_received_at,e.received_at,m.created_at)+interval '30 minutes' as due
+    from ediel_messages m left join inbound_email_messages e on (e.company_id,e.environment,e.id)=(m.company_id,m.environment,m.inbound_email_message_id)
+    where m.id=$1 and m.company_id=$2`, [source, c.id])
+  const checkReview = async () => {
+    expect(await state(payload)).toMatchObject({ phase: 'qualification', replies: [CONTRL], unqueued: 0 })
+    expect(await cases(payload)).toEqual([{ status: 'open', reason: 'e66_delivery_failed', cause: 'utilts_quantity_quality_unsupported' }])
+    const open = await openRows(source)
+    expect(open).toEqual([{ severity: 'critical', due: expect.any(String), reason: expect.stringMatching(/kvalitetskod.*senast/) }])
+    expect(new Date(String(open[0].due))).toEqual(stamp.due)
+    expect(await stuckRow(source)).toMatchObject({ answered: false, rejectCode: null, replyDueAt: open[0].due })
+    expect(await values(point.id)).toEqual([])
+  }
+  await checkReview()
+  expect(await decide(source, null, 'retry')).toBe('ok')
+  await run()
+  await checkReview()
+}, 300000)
 
 it.each(ways.flatMap(([name, several]) => [[name, 'perioden är fel', several, 'E50'], [name, 'annat fel', several, 'E14'], [name, 'fel nätägare', several, 'E55'], [name, 'punkten har lämnat bolaget', several, 'E10']] as const))(
   '25.12c: %s, %s: handläggaren svarar att värdet inte kan lagras, en gång och med rätt kod', async (_name, _cause, several, code) => {
