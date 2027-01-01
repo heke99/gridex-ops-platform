@@ -2,7 +2,7 @@ import { hasPermissionRequirement, type PermissionRequirement } from '@/lib/admi
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { NextRequest, NextResponse } from 'next/server'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, expect, it, vi } from 'vitest'
 // GDPR art. 18: no restriction in this billing test (proven in gdpr-invoice-export-*).
 // Skyddad kund prövas i ediel-r443-protected-billing-partner.test.ts.
 vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<typeof import('@/lib/customers/protectedIdentity')>(),
@@ -226,6 +226,17 @@ vi.mock('@/lib/launch/readiness', () => ({
 }))
 vi.mock('@/lib/ops/reconciliation', () => ({ runProductionConsistencyChecks: async (input: unknown) => { load('reconciliation', input); return { checks: [], criticalCount: 0, warningCount: 0 } } }))
 vi.mock('@/lib/ops/health', () => ({ getOpsHealth: async () => ({ rows: [] }) }))
+
+// Ladda fakturasidans beroenden före de tidsbegränsade sidproven.
+// Även vid inläsning ska sidan avstå från att läsa data eller utföra åtgärder.
+beforeAll(async () => {
+  await import('@/app/admin/billing/page')
+  expect(io.reads).toEqual([])
+  expect(io.loaders).toEqual([])
+  expect(io.reviewActors).toEqual([])
+  expect(io.stoppedMail).toEqual([])
+  expect(io.requalificationCompanies).toEqual([])
+}, 120_000)
 
 const pages = [
   ['underlays', 'selected', async () => (await import('@/app/admin/billing/underlays/page')).default()],
