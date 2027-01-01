@@ -133,9 +133,9 @@ it('nej, mejl, stopp, ägarens ja, utskick och påminnelse', async () => {
   expect(await tasks()).toHaveLength(2)
 
   // Fem arbetsdagar senare går en påminnelse per kund genom samma spärr.
-  const today = stockholmDateForInstant(new Date()); let day = today
-  while (addBusinessDays(day, 5) > today) day = addCalendarDays(day, -1)
-  await seed(`update public.manual_email_outbox set sent_at = sent_at - (date_trunc('day', now()) - '${day}T00:00:00Z'::timestamptz) where status = 'sent'`)
+  // Fast tid mitt på dagen. Att behålla UTC-klockslaget flyttade sena prov till nästa svenska dag.
+  const sentAt = reminderFixture(new Date())
+  await seed(`update public.manual_email_outbox set sent_at = '${sentAt}'::timestamptz where status = 'sent'`)
   await sweep(); await processManualEmailOutbox(); await sweep(); await processManualEmailOutbox()
   expect(io.sent).toHaveLength(4)
   expect(io.sent.slice(2).every(mail => /påminnelse/i.test(mail.subject))).toBe(true)
@@ -207,3 +207,19 @@ it('uppgiften stängs i nästa svep när skrivningen föll efter att mejlet stop
   expect((await mailsOf(500)).map(mail => mail.status)).toEqual(expect.arrayContaining(['failed', 'queued']))
   expect(await mailsOf(500)).toHaveLength(2)
 }, 60_000)
+
+function reminderFixture(instant: Date) {
+  const today = stockholmDateForInstant(instant)
+  let day = today
+  while (addBusinessDays(day, 5) > today) day = addCalendarDays(day, -1)
+  return `${day}T12:00:00Z`
+}
+
+it.each(['2026-12-31T23:56:45Z', '2027-03-28T22:30:00Z', '2027-10-31T23:30:00Z'])(
+  'påminnelsen förfaller på rätt svensk dag även vid %s', instant => {
+    const today = stockholmDateForInstant(instant)
+    const day = stockholmDateForInstant(reminderFixture(new Date(instant)))
+    expect(addBusinessDays(day, 5) <= today).toBe(true)
+    expect(addBusinessDays(addCalendarDays(day, 1), 5) > today).toBe(true)
+  },
+)
