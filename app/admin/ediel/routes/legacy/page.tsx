@@ -45,6 +45,7 @@ type CommunicationRouteRow = {
 }
 
 type GridOwnerRow = {
+ is_active: boolean
  id: string
  name: string
  ediel_id: string | null
@@ -231,7 +232,7 @@ export default async function AdminEdielRoutesPage() {
  routesQuery = routesQuery.eq('company_id', '00000000-0000-0000-0000-000000000000')
  }
 
- const owners = supabase.from('grid_owners').select('id,name,ediel_id,owner_code').order('name')
+ const owners = supabase.from('grid_owners').select('id,name,ediel_id,owner_code,is_active').order('name')
  const [routesResult, gridOwnersResult, testActor, prodActor] = await Promise.all([
  routesQuery
  .order('updated_at', { ascending: false }),
@@ -245,6 +246,7 @@ export default async function AdminEdielRoutesPage() {
 
  const allRoutes = (routesResult.data ?? []) as CommunicationRouteRow[]
  const gridOwners = (gridOwnersResult.data ?? []) as GridOwnerRow[]
+ const activeOwners = gridOwners.filter(owner => owner.is_active === true)
  const edielRoutes = allRoutes.filter(isEdielCandidateRoute)
  const gridOwnerById = new Map(gridOwners.map((row) => [row.id, row]))
 
@@ -282,8 +284,8 @@ export default async function AdminEdielRoutesPage() {
 
  const sortedRoutes = sortRoutesForOps(runtimeRows)
  const receiverPresets = buildReceiverPresets({
- routeRows: sortedRoutes,
- gridOwners,
+ routeRows: sortedRoutes.filter(row => !row.route.grid_owner_id || row.gridOwner?.is_active === true),
+ gridOwners: activeOwners,
  })
 
  const readyCount = sortedRoutes.filter((row) => row.ready).length
@@ -471,7 +473,7 @@ export default async function AdminEdielRoutesPage() {
  className={selectClassName()}
  >
  <option value="">Ingen specifik nätägare</option>
- {gridOwners.map((row) => (
+ {activeOwners.map((row) => (
  <option key={row.id} value={row.id}>
  {row.name}
  </option>
@@ -696,7 +698,7 @@ Extra adress krävs för den här meddelandevägen
  </select>
  <select aria-label="Nätägare" name="grid_owner_id" defaultValue={route.grid_owner_id ?? ''} className={selectClassName()}>
  <option value="">—</option>
- {gridOwners.map((row) => (
+ {gridOwners.filter(row => row.is_active === true || row.id === route.grid_owner_id).map((row) => (
  <option key={row.id} value={row.id}>
  {row.name}
  </option>

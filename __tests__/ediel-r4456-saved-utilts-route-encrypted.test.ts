@@ -309,7 +309,11 @@ it('visar avtalet i valt bolag även med en inaktiv profil och stoppar andra lä
   vi.doMock('@/lib/ediel/config', () => ({ getEdielRouteRuntimeByCommunicationRouteId: read,
     explainEdielRouteRuntime: () => ({ issues: [], isReadyForOutbound: false }) }))
   vi.doMock('@/components/admin/AdminHeader', () => ({ default: () => null }))
-  vi.doMock('@/components/admin/ediel/EdielReceiverPresetPicker', () => ({ default: () => null }))
+  const presets: Array<{gridOwnerId: string | null}> = []
+  vi.doMock('@/components/admin/ediel/EdielReceiverPresetPicker', () => ({ default: (props: {presets: typeof presets}) => {
+    presets.push(...props.presets)
+    return null
+  } }))
   vi.doMock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: async () => ({ userId: 'u' }), isPlatformAdminContext: () => true }))
   vi.doMock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: async () => ({ companyId: COMPANY }) }))
   vi.doMock('@/lib/ediel/core/actorRegistry', () => ({ resolveCanonicalActorContext: async () => null }))
@@ -318,18 +322,35 @@ it('visar avtalet i valt bolag även med en inaktiv profil och stoppar andra lä
       const q = { select: () => q, order: () => q, or: () => q, eq: (key: string, value: string) => {
         expect([key, value]).toEqual(['company_id', COMPANY])
         return q
-      }, data: table === 'communication_routes' ? channels : [] }
+      }, data: table === 'communication_routes' ? channels : [
+        { id: owner, name: 'Äldre nätbolag', ediel_id: '91101', is_active: false },
+        { id: 'active', name: 'Aktivt nätbolag', ediel_id: '91102', is_active: true },
+        { id: 'unrelated', name: 'Annat avslutat nätbolag', ediel_id: '91103', is_active: false },
+      ] }
       return q
     },
   }) }))
   const { renderToStaticMarkup } = await import('react-dom/server')
   const { default: Routes } = await import('@/app/admin/ediel/routes/legacy/page')
   const html = renderToStaticMarkup(await Routes())
+  const choices = Array.from(html.matchAll(/<select[^>]*name="grid_owner_id"[^>]*>(.*?)<\/select>/gs), match => match[1])
+  expect(choices).toHaveLength(1)
+  expect(choices.every(list => list.includes('Äldre nätbolag') && list.includes('Aktivt nätbolag'))).toBe(true)
+  expect(html).not.toContain('Annat avslutat nätbolag')
+  expect([...new Set(presets.map(row => row.gridOwnerId))]).toEqual(['active'])
   expect(html).toContain('Profilen är inaktiv')
   expect(html).toContain('value="NAT/2026-04"')
   expect(html.match(/name="utiltsAgreement"/g)).toHaveLength(1)
   read.mockRejectedValueOnce(new Error('profile_read_failed'))
   await expect(Routes()).rejects.toThrow('profile_read_failed')
+  channels.length = 0
+  presets.length = 0
+  const empty = renderToStaticMarkup(await Routes())
+  expect(empty).toContain('Ingen specifik nätägare')
+  expect(empty).toContain('Aktivt nätbolag')
+  expect(empty).not.toContain('Äldre nätbolag')
+  expect(empty).not.toContain('Annat avslutat nätbolag')
+  expect(presets.map(row => row.gridOwnerId)).toEqual(['active'])
 })
 
 describe('snabbrättning av brevlåda och aktivering', () => {
