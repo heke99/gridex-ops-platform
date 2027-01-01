@@ -38,3 +38,23 @@ describe('contract-test schema validator (API-23)', () => {
     expect(validateSchema({}, '2026-04-31', schema)).not.toEqual([])
   })
 })
+
+it.each(['allOf', 'oneOf', 'anyOf'])('checks sibling constraints with %s', keyword => {
+  const schema = {
+    type: 'object', additionalProperties: false, required: ['name'],
+    properties: { name: { type: 'string' } }, [keyword]: [{ type: 'object' }],
+  }
+  expect(validateSchema({}, { name: 'ok' }, schema)).toEqual([])
+  for (const row of [{}, { name: 7 }, { name: 'ok', extra: 1 }]) {
+    expect(validateSchema({}, row, schema)).not.toEqual([])
+  }
+})
+
+it('checks then, else and not without requiring the conditional field', () => {
+  const schema = { if: { required: ['accept'] }, then: { required: ['version'] }, else: { not: { required: ['version'] } } }
+  expect(validateSchema({}, {}, schema)).toEqual([])
+  expect(validateSchema({}, { accept: true, version: 1 }, schema)).toEqual([])
+  expect(validateSchema({}, { accept: true }, schema)).not.toEqual([])
+  expect(validateSchema({}, { version: 1 }, schema)).not.toEqual([])
+  expect(validateSchema({}, true, { if: true, then: false })).not.toEqual([])
+})

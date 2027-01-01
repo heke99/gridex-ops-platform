@@ -10,7 +10,7 @@ See the [API migration guide](api-migration-guide.md) for what each documentatio
 
 For a new private consumption order, show the current payment terms and collect the [order confirmation](external-website-api-integration-guide.md#confirm-a-private-electricity-order) before submission. A supported response version does not waive this requirement.
 
-Current documentation revision is `2026-12-29.1`; the default Website, Customer and Staff wire representation remains `2026-10-09.1`. The separate Staff onboarding representation is `2026-10-05.2`. `info.version` and the manifest's `release_version` identify documentation. `x-contract-schema-version`, the manifest's `runtime_contract_version` and business `contract_schema_version` identify the wire contract. These values need not be equal.
+Current documentation revision is `2027-01-01.2`; the default Website, Customer and Staff wire representation remains `2026-10-09.1`. The separate Staff onboarding representation is `2026-10-05.2`. `info.version` and the manifest's `release_version` identify documentation. `x-contract-schema-version`, the manifest's `runtime_contract_version` and business `contract_schema_version` identify the wire contract. These values need not be equal.
 
 | Term | Rule |
 |---|---|

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Gridex Website Integration API",
-    "version": "2026-12-29.1",
+    "version": "2027-01-01.2",
     "description": "Production API for electricity retail websites and backend integrations. Gridex owns published offers, authoritative pricing and quotes, legal document versions, customer and contract lifecycle state, and downstream processing. Integrations provide verified customer input and use public references only."
   },
   "servers": [
@@ -9735,6 +9735,90 @@
         "x-public-id-policy": "none"
       }
     },
+    "/api/v1/openapi/2027-01-01.2/website-integration-v1.json": {
+      "get": {
+        "summary": "Immutable Website Integration OpenAPI release 2027-01-01.2",
+        "description": "Immutable Website Integration OpenAPI release 2027-01-01.2.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Versionerad OpenAPI JSON",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2027-01-01.2"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2027-01-01.2"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            }
+          }
+        },
+        "x-required-scopes": [],
+        "operationId": "getApiV1Openapi202701012WebsiteIntegrationV1Json",
+        "x-scope-mode": "all",
+        "x-rate-limit-class": "read",
+        "x-idempotency-required": false,
+        "x-cache-policy": "public-immutable",
+        "x-public-id-policy": "none"
+      }
+    },
     "/api/v1/openapi/2026-12-29.1/website-integration-v1.json": {
       "get": {
         "summary": "Immutable Website Integration OpenAPI release 2026-12-29.1",
@@ -10400,6 +10484,90 @@
         },
         "x-required-scopes": [],
         "operationId": "getApiV1Openapi202611101CustomerPortalV1Json",
+        "x-scope-mode": "all",
+        "x-rate-limit-class": "read",
+        "x-idempotency-required": false,
+        "x-cache-policy": "public-immutable",
+        "x-public-id-policy": "none"
+      }
+    },
+    "/api/v1/openapi/2027-01-01.2/customer-portal-v1.json": {
+      "get": {
+        "summary": "Immutable Customer Portal OpenAPI release 2027-01-01.2",
+        "description": "Immutable Customer Portal OpenAPI release 2027-01-01.2.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Versionerad OpenAPI JSON",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2027-01-01.2"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2027-01-01.2"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            }
+          }
+        },
+        "x-required-scopes": [],
+        "operationId": "getApiV1Openapi202701012CustomerPortalV1Json",
         "x-scope-mode": "all",
         "x-rate-limit-class": "read",
         "x-idempotency-required": false,
@@ -11669,13 +11837,63 @@
                 "description": "VAT percentage; 25 means 25%, corresponding to vat_rate 0.25. Explicit production or exempt treatment and frozen historical values retain their recorded rate."
               },
               "interval_resolution": {},
-              "production": {}
-            }
+              "production": {},
+              "notice_days": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 365,
+                "description": "Notice in whole calendar days. Show this value as days when present. Do not convert it to months."
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "required": [
+                    "notice_days"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "notice_months": {
+                      "enum": [
+                        0,
+                        null
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
           },
           "legal": {
             "$ref": "#/components/schemas/WebsiteLegalBlock"
+          },
+          "notice_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365,
+            "description": "Notice in whole calendar days. Show this value as days when present. Do not convert it to months."
           }
-        }
+        },
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "notice_days"
+              ]
+            },
+            "then": {
+              "properties": {
+                "notice_months": {
+                  "enum": [
+                    0,
+                    null
+                  ]
+                }
+              }
+            }
+          }
+        ]
       },
       "QuoteRequest": {
         "type": "object",
@@ -13651,8 +13869,32 @@
             "items": {
               "$ref": "#/components/schemas/ContractPriceOptionAreaPrice"
             }
+          },
+          "notice_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365,
+            "description": "Notice in whole calendar days. Show this value as days when present. Do not convert it to months."
           }
-        }
+        },
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "notice_days"
+              ]
+            },
+            "then": {
+              "properties": {
+                "notice_months": {
+                  "enum": [
+                    0
+                  ]
+                }
+              }
+            }
+          }
+        ]
       },
       "WebsiteQuoteRequest": {
         "type": "object",
@@ -14483,6 +14725,16 @@
           },
           "userAgent": {
             "type": "string"
+          },
+          "signerRole": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 100,
+            "description": "For a company or association: the role of the person who signs, for example managing director. signerName is then the person, not the company."
+          },
+          "signerAuthorityConfirmed": {
+            "type": "boolean",
+            "description": "For a company or association: send true only when the person has actively checked a separate, unchecked box with the exact text \"Jag har rätt att skriva under för företaget\". Gridex stores the statement with the power of attorney. Without the role and this confirmation, staff must check the signatory first. The electricity company decides whether the statement is enough, and is responsible for that decision."
           }
         },
         "additionalProperties": false,
@@ -16356,19 +16608,19 @@
         "properties": {
           "release_version": {
             "type": "string",
-            "const": "2026-12-29.1"
+            "const": "2027-01-01.2"
           },
           "website_openapi_version": {
             "type": "string",
-            "const": "2026-12-29.1"
+            "const": "2027-01-01.2"
           },
           "customer_portal_openapi_version": {
             "type": "string",
-            "const": "2026-12-29.1"
+            "const": "2027-01-01.2"
           },
           "staff_openapi_version": {
             "type": "string",
-            "const": "2026-12-29.1"
+            "const": "2027-01-01.2"
           },
           "runtime_contract_version": {
             "type": "string",
@@ -16376,7 +16628,7 @@
           },
           "guide_version": {
             "type": "string",
-            "const": "2026-12-29.1"
+            "const": "2027-01-01.2"
           },
           "released_at": {
             "type": "string",
@@ -16464,7 +16716,7 @@
           },
           "contract_version": {
             "type": "string",
-            "const": "2026-12-29.1"
+            "const": "2027-01-01.2"
           },
           "url": {
             "type": "string",
@@ -18233,7 +18485,7 @@
     "website_openapi_url": "https://app.gridex.se/api/v1/openapi/website-integration-v1.json",
     "customer_portal_openapi_url": "https://app.gridex.se/api/v1/openapi/customer-portal-v1.json"
   },
-  "x-gridex-release-version": "2026-12-29.1",
+  "x-gridex-release-version": "2027-01-01.2",
   "x-error-codes": [
     "missing_api_token",
     "api_key_header_retired",

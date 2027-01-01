@@ -1,8 +1,8 @@
 # Gridex Website Integration API
 
-Current documentation: **2026-12-29.1**. Default response contract: **2026-10-09.1**.
+Current documentation: **2027-01-01.2**. Default response contract: **2026-10-09.1**.
 
-For strict OpenAPI 3.1 tooling, use the current document or pin `2026-12-29.1`. Earlier immutable releases may describe the legacy API key with an unsupported `deprecated` field; from `2026-12-01.1` the documents use `x-deprecated` with the same authentication requirements. Earlier immutable releases are never rewritten.
+For strict OpenAPI 3.1 tooling, use the current document or pin `2027-01-01.2`. Earlier immutable releases may describe the legacy API key with an unsupported `deprecated` field; from `2026-12-01.1` the documents use `x-deprecated` with the same authentication requirements. Earlier immutable releases are never rewritten.
 
 Documentation revisions describe the API and never require matching version headers on business requests. A newer documentation copy does not change the supported V1 response representation. Gridex can pin an older supported representation on the credential; see [API compatibility policy](api-compatibility-policy.md).
 
@@ -134,7 +134,11 @@ If the offer includes `production_receipt_terms`, show its text and examples bef
 
 If the chosen offer has an hourly or quarter-hour price, or is a mixed contract whose variable part follows the hour or quarter-hour, show the customer this risk information before signing: the price follows the power exchange for each hour or quarter-hour and can change sharply from one to the next; when exchange prices are high, the cost can be considerably higher than with a fixed or monthly variable price; the customer can lower the cost by moving consumption to cheaper hours or quarter-hours; and the customer can change to another agreement at any time under the terms of the agreement. Show a separate, unchecked box for the consent. Only when the customer checks it, send `consents.dynamic_price_consent` with `accepted` set to true and `risk_information_version` set to `dynpris-risk-2026-12`. Do not derive it from another acceptance. Without it the API returns HTTP 422 `dynamic_price_consent_required` and no agreement is created. Leave the object out for other price types.
 
-### Power of attorney from a company or association (2027-01-01.1)
+### Notice periods in calendar days (2027-01-01.2)
+
+An offer, its pricing snapshot and its price options may supply `notice_days`, an integer from 1 to 365. Show the selected option in calendar days without converting to months. With days, `notice_months` is zero on the option and may be zero, null or absent on the offer and snapshot. Without days, continue to use the monthly term. Keep the quote and option references together when ordering. The server takes the term from the selected offer. Do not send a separate day count in the order.
+
+### Power of attorney from a company or association (2027-01-01.2)
 
 The person who signs gives their own name in `powerOfAttorney.signerName` and their role in `powerOfAttorney.signerRole`. Show a separate, unchecked box with the exact text "Jag har rätt att skriva under för företaget". Send `powerOfAttorney.signerAuthorityConfirmed` as true only when the person checks it. The statement is stored with the power of attorney. Your organization chooses in Gridex whether the statement is enough or whether staff check the signatory first, and is responsible for that choice. Leave both fields out for private customers.
 

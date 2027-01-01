@@ -84,7 +84,7 @@ for (const file of files) {
       operation['x-rate-limit-class'] = contract.rateLimitClass
       operation['x-idempotency-required'] = contract.idempotencyRequired
       operation['x-cache-policy'] = contract.path.includes('/openapi/')
-        ? contract.path.includes('/2026-') ? 'public-immutable' : 'private-revalidate'
+        ? /^\/api\/v1\/openapi\/\d{4}-\d{2}-\d{2}\.\d+\/[a-z0-9-]+\.json$/.test(contract.path) ? 'public-immutable' : 'private-revalidate'
         : 'no-store'
       operation['x-public-id-policy'] = contract.path.includes('/openapi/') ? 'none' : contract.path.startsWith('/api/v1/staff/') ? 'staff-identities-and-opaque-references' : 'opaque-references'
       seen.add(id)
