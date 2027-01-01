@@ -6541,7 +6541,8 @@ CREATE FUNCTION gridex_billing_source.bases_v1(p_company uuid, p_values uuid[], 
 -- source is either immutable or written only under that lock: one validation per (source, transaction) is the same
 -- validation repeated. Element i of the result is {"b":basis} ({} for a NULL basis); with p_capture an error of value
 -- i is returned as {"e":{state,message,detail,hint}} for basis_entry_v1 to raise at the caller's own position.
-DECLARE n public.normalized_metering_values%rowtype;m public.metering_values%rowtype;s public.ediel_messages%rowtype;
+DECLARE last_source public.ediel_messages%rowtype; last_basis jsonb; last_hash text;
+ n public.normalized_metering_values%rowtype;m public.metering_values%rowtype;s public.ediel_messages%rowtype;
  c jsonb;o jsonb;physical jsonb;basis jsonb;rule_basis jsonb;ordinal integer;source_ordinal integer;qualified boolean;why text;
  rules jsonb;p_value uuid;result jsonb[]:='{}';token_keys text[]:='{}';token_values jsonb[]:='{}';contract_keys text[]:='{}';contract_values jsonb[]:='{}';rule_keys text[]:='{}';rule_values jsonb[]:='{}';at integer;locked boolean:=false;contract_hash text;
  payload_hash text;memo_key text;hit jsonb;tokens jsonb;e_state text;e_message text;e_detail text;e_hint text; observation_keys text[]:='{}'; observation_values jsonb[]:='{}'; ordinal_keys text[]:='{}'; ordinal_values jsonb[]:='{}';
@@ -6563,8 +6564,8 @@ BEGIN
    <<before_precision>>
    BEGIN
     IF NOT locked THEN PERFORM gridex_billing_source.lock_values_v1(p_company,ARRAY[p_value]);
-    ELSIF NOT EXISTS(SELECT FROM public.normalized_metering_values nv WHERE nv.company_id=p_company AND nv.id=p_value) THEN RAISE EXCEPTION 'billing_source_value_missing' USING ERRCODE='P0002';
     END IF;
+    -- SELECT följt av kontrollen av n.id ger samma fel också vid ett saknat värde.
     SELECT * INTO n FROM public.normalized_metering_values WHERE company_id=p_company AND id=p_value;
     IF n.id IS NULL THEN RAISE EXCEPTION 'billing_source_value_missing' USING ERRCODE='P0002'; END IF;
     basis:=jsonb_build_object('version',1,'qualified',false,'reason',why,'normalizedValueId',n.id,'sourceMessageId',n.source_message_id,
@@ -6597,7 +6598,23 @@ BEGIN
     ELSIF hit ? 'state' THEN RAISE EXCEPTION USING ERRCODE=hit->>'state',MESSAGE=hit->>'message';
     ELSE c:=hit->'contract';contract_hash:=hit->>'hash';
     END IF;
-    BEGIN rule_basis:=gridex_ediel_source_rules.require_v1(p_company,s.id);
+    -- Samma låsta källrad och oföränderligt kvitto (immutable_receipts).
+    -- Återanvänd bara ett lyckat svar, för samma indata till require_v1 i denna grupp.
+    -- Stora filer använder redan ett eget läsminne för källans hash.
+    BEGIN
+     IF locked AND s.id=last_source.id AND s.company_id=last_source.company_id
+        AND s.environment IS NOT DISTINCT FROM last_source.environment
+        AND s.direction IS NOT DISTINCT FROM last_source.direction
+        AND s.raw_payload=last_source.raw_payload THEN
+      rule_basis:=last_basis;
+      payload_hash:=last_hash;
+     ELSE
+      rule_basis:=gridex_ediel_source_rules.require_v1(p_company,s.id);
+      payload_hash:=gridex_utilts_binding.source_hash_v1(s.id,s.raw_payload);
+      IF locked AND octet_length(s.raw_payload)<32768 THEN
+       last_source:=s;last_basis:=rule_basis;last_hash:=payload_hash;
+      END IF;
+     END IF;
     EXCEPTION WHEN raise_exception THEN
      IF SQLERRM IN ('ediel_historical_rule_pack_basis_unavailable','ediel_source_rule_pack_basis_required') THEN basis:=basis||jsonb_build_object('reason',SQLERRM); EXIT before_precision; END IF;
      RAISE;
@@ -6636,7 +6653,6 @@ BEGIN
     IF o IS NULL THEN
      SELECT value,(value->>'ordinal')::integer INTO STRICT o,ordinal FROM jsonb_array_elements(c->'observations') WHERE (value->>'sourceOrdinal')::integer=source_ordinal;
     END IF;
-    payload_hash:=gridex_utilts_binding.source_hash_v1(s.id,s.raw_payload);
     -- I en stor fil räcker seriens egna segment, samma urval som i de andra prövningarna av serien.
     IF s.message_code='E66' AND octet_length(s.raw_payload)>=32768 THEN
      memo_key:='serie/'||payload_hash||'/'||n.source_transaction_reference;
@@ -6685,9 +6701,7 @@ BEGIN
    END;
    -- basis_v1: the standard decimal/unit precision step over a qualified basis.
    IF p_precision AND basis->'qualified' IS NOT DISTINCT FROM 'true'::jsonb AND basis->>'sourceKind' IS DISTINCT FROM 'mejl' THEN
-    SELECT * INTO n FROM public.normalized_metering_values WHERE id=p_value AND company_id=p_company;
-    SELECT * INTO s FROM public.ediel_messages WHERE id=n.source_message_id AND company_id=p_company;
-    payload_hash:=gridex_utilts_binding.source_hash_v1(s.id,s.raw_payload);
+    -- En godkänd Ediel-rad har redan hämtat och låst n och s och beräknat payload_hash.
     memo_key:=payload_hash||'/'||n.source_transaction_reference;
     at:=array_position(rule_keys,memo_key);hit:=rule_values[at];
     IF hit IS NOT NULL THEN rules:=hit->'r';
@@ -6751,12 +6765,14 @@ END$$;
 --
 
 CREATE FUNCTION gridex_billing_source.basis_key_v1(p_company uuid, p_value uuid) RETURNS text
-    LANGUAGE sql STABLE
+    LANGUAGE plpgsql STABLE
     SET search_path TO 'pg_catalog'
     AS $$
- SELECT concat_ws('/',n.company_id,n.id,n.ctid,n.xmin,m.id,m.ctid,m.xmin) FROM public.normalized_metering_values n
+BEGIN
+ RETURN (SELECT concat_ws('/',n.company_id,n.id,n.ctid,n.xmin,m.id,m.ctid,m.xmin) FROM public.normalized_metering_values n
   LEFT JOIN public.metering_values m ON m.id=n.source_metering_value_id AND m.company_id=n.company_id
-  WHERE n.company_id=p_company AND n.id=p_value
+  WHERE n.company_id=p_company AND n.id=p_value);
+END;
 $$;
 
 --
@@ -14943,6 +14959,58 @@ CREATE FUNCTION gridex_case_confirmation.withdrawal_stops_switch_v1(s public.sup
       AND w.customer_id=ANY(gridex_case_confirmation.customer_cards_v1((s).company_id,(s).customer_id))
       AND gridex_case_confirmation.withdrawal_active_v1(w) AND gridex_case_confirmation.withdrawal_covers_switch_v1(w,s))
 $$;
+
+--
+-- Name: automatic_refusal_v1(uuid, uuid, timestamp with time zone, timestamp with time zone); Type: FUNCTION; Schema: gridex_case_overview; Owner: -
+--
+
+CREATE FUNCTION gridex_case_overview.automatic_refusal_v1(p_company uuid, p_ack uuid, p_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_to timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS TABLE(id uuid, reason text, owner_id uuid, sent boolean)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $_$
+  WITH answers AS MATERIALIZED (
+    SELECT a.id,a.company_id,a.environment,a.related_message_id,a.source_operation_id,a.grid_owner_id,a.raw_payload
+    FROM public.ediel_messages a
+    WHERE (p_company IS NULL OR a.company_id=p_company) AND (p_ack IS NULL OR a.id=p_ack) AND a.direction='outbound' AND a.message_family='APERAK'
+      AND a.ack_outcome='negative' AND a.environment='production' AND a.status NOT IN ('cancelled','failed')
+      AND (p_from IS NULL OR a.created_at>=p_from) AND (p_to IS NULL OR a.created_at<p_to)
+  ), readable AS MATERIALIZED (
+    SELECT c.company_id FROM (SELECT DISTINCT company_id FROM answers) c WHERE public.gridex_can_read_company(c.company_id)
+  ), hidden AS MATERIALIZED (
+    SELECT h.id FROM gridex_protected_customers.hidden_messages_from_caller_v1(true) h(id)
+  )
+  SELECT a.id,CASE
+    WHEN m.message_code='Z04' AND EXISTS (
+      SELECT FROM public.ediel_message_events e WHERE e.ediel_message_id=m.id AND e.company_id=m.company_id
+        AND e.event_type='validated' AND nullif(e.payload->>'erc','') IS NOT NULL AND e.payload->>'ftx'='105' AND e.payload->'createdAckMessageIds' ? a.id::text
+    ) THEN 'Anläggningen är okänd för bolaget'
+    WHEN starts_with(a.source_operation_id,'ediel_duplicate103:')
+      OR field.code='103' THEN 'Meddelandet har redan tagits emot'
+    WHEN field.code='105' THEN 'Anläggningen är okänd för bolaget'
+    WHEN field.code='224' THEN 'Det nya mätarnumret saknas eller är felaktigt'
+    WHEN field.code='226' THEN 'Ärendereferensen saknas eller stämmer inte'
+    WHEN field.code='227' THEN 'Kundens id-nummer saknas eller är felaktigt'
+    WHEN field.code='233' THEN 'Anläggningens id saknas eller är felaktigt'
+    ELSE 'Uppgifterna i nätägarens meddelande kunde inte godtas' END,
+    coalesce(m.grid_owner_id,m.resolved_grid_owner_id,a.grid_owner_id),q.status='sent'
+  FROM answers a JOIN readable ON readable.company_id=a.company_id
+  JOIN public.ediel_messages m ON m.company_id=a.company_id AND m.id=a.related_message_id AND m.environment=a.environment
+  -- Visa det utpekade fältet i det befintliga svaret. Gör ingen ny prövning av felkoden.
+  CROSS JOIN LATERAL (
+    SELECT substring(a.raw_payload FROM '(?:^|''[[:space:]]*)FTX[+]AAO[+][+]([0-9]{3})::260(?:[+]|''|$)') AS code
+  ) field
+  CROSS JOIN LATERAL (
+    SELECT b.status FROM public.ediel_outbox b WHERE b.company_id=a.company_id AND b.ediel_message_id=a.id
+      AND b.environment=a.environment ORDER BY b.created_at DESC,b.generation DESC LIMIT 1
+  ) q
+  WHERE public.gridex_is_current_session_allowed()
+    AND NOT EXISTS (SELECT FROM hidden h WHERE h.id=m.id) AND NOT EXISTS (SELECT FROM hidden h WHERE h.id=a.id)
+    AND m.direction='inbound' AND m.message_family='PRODAT' AND q.status IN ('prepared','queued','sending','sent')
+    -- Ett dubblettsvar gäller en ny mottagning även om originalet besvarades för hand.
+    AND (starts_with(a.source_operation_id,'ediel_duplicate103:') OR
+      (starts_with(a.source_operation_id,'ediel_ack:'||m.id::text||':APERAK:')
+       AND NOT EXISTS (SELECT FROM public.ediel_answer_choices x WHERE x.company_id=m.company_id AND x.message_id=m.id)))
+$_$;
 
 --
 -- Name: final_v1(); Type: FUNCTION; Schema: gridex_case_overview; Owner: -
@@ -28183,15 +28251,20 @@ BEGIN
  END IF;
  v_key:=concat_ws('|',p_company_id::text,v_attribution->>'meteringPointId',v_observation->>'periodStart',v_observation->>'periodEnd',
   coalesce(v_observation->>'registerCode','default-register'),coalesce(v_observation->>'productCode','default-product'),v_observation->>'direction',v_observation->>'unit');
+ WITH current_values AS MATERIALIZED (
+  SELECT m.id,m.company_id,m.source_ediel_message_id FROM public.metering_values m
+   WHERE m.company_id=p_company_id AND m.canonical_dedupe_key=v_key AND m.is_current
+ )
  SELECT (SELECT array_agg(DISTINCT source_id ORDER BY source_id) FROM (
    SELECT p_source_message_id AS source_id
-   UNION SELECT h.source_ediel_message_id FROM public.meter_reading_series h WHERE h.company_id=p_company_id AND coalesce(h.external_metering_point_id,'')=coalesce(series_row.external_metering_point_id,'')
+   UNION ALL SELECT h.source_ediel_message_id FROM public.meter_reading_series h WHERE h.company_id=p_company_id AND coalesce(h.external_metering_point_id,'')=coalesce(series_row.external_metering_point_id,'')
      AND coalesce(h.period_start,'-infinity'::timestamptz)=coalesce(series_row.period_start,'-infinity'::timestamptz)
      AND jsonb_build_array(h.company_id::text,h.series_kind,h.message_code,coalesce(h.external_metering_point_id,''),
     coalesce(h.grid_area_id,''),h.period_start,h.period_end,h.resolution,coalesce(h.product_id,''))=cohort_key
-   UNION SELECT m.source_ediel_message_id FROM public.metering_values m WHERE m.company_id=p_company_id AND m.canonical_dedupe_key=v_key AND m.is_current
-   UNION SELECT l.source_ediel_message_id FROM public.metering_value_sources l JOIN public.metering_values m ON m.id=l.metering_value_id AND m.company_id=l.company_id
-    WHERE m.company_id=p_company_id AND m.canonical_dedupe_key=v_key AND m.is_current
+   UNION ALL SELECT m.source_ediel_message_id FROM current_values m
+   UNION ALL SELECT l.source_ediel_message_id FROM current_values m
+    CROSS JOIN LATERAL (SELECT s.source_ediel_message_id FROM public.metering_value_sources s
+     WHERE s.company_id=m.company_id AND s.metering_value_id=m.id OFFSET 0) l
   ) sources WHERE source_id IS NOT NULL) INTO source_ids;
  RETURN NEXT;
 END
@@ -31913,6 +31986,42 @@ begin
  if found and gridex_ediel_answers.elsewhere_v1(new.company_id,source_id) then raise exception 'ediel_answer_elsewhere' using errcode='23514';end if;
  return new;
 end $$;
+
+--
+-- Name: customer_gaps_v1(uuid); Type: FUNCTION; Schema: gridex_ediel_answers; Owner: -
+--
+
+CREATE FUNCTION gridex_ediel_answers.customer_gaps_v1(p_company uuid) RETURNS jsonb
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog'
+    AS $$
+  WITH access AS (
+    SELECT public.gridex_user_is_platform_admin() OR public.gridex_actor_has_company_permission(auth.uid(),p_company,'customers.read') AS allowed
+  ), missing AS MATERIALIZED (
+    SELECT c.id FROM public.customers c WHERE c.company_id=p_company AND coalesce(nullif(btrim(c.personal_number),''),nullif(btrim(c.org_number),''),nullif(btrim(c.identity_number),''),nullif(btrim(c.organization_number),'')) IS NULL
+  ), pending AS MATERIALIZED (
+    -- En stor inläsning får inte göra svarssidan långsam. De 50 äldsta räcker, fler visas när de är klara.
+    SELECT r.id,r.created_at,(
+      SELECT (array_agg(c.id))[1] FROM public.customers c
+      WHERE c.company_id=p_company AND c.customer_number=nullif(btrim(r.customer_number),'')
+      HAVING count(*)=1
+    ) AS candidate FROM (
+      SELECT q.id,q.created_at,q.customer_number FROM public.tenant_customer_sync_requests q
+      WHERE q.company_id=p_company AND q.status='pending_review' AND q.matched_customer_id IS NULL
+      ORDER BY q.created_at,q.id LIMIT 50
+    ) r
+  ), hidden AS MATERIALIZED (
+    SELECT gridex_protected_customers.hidden_links_from_caller_v1(true) AS id
+  )
+  SELECT jsonb_build_object(
+    'missing',EXISTS(SELECT FROM missing),'pending',EXISTS(SELECT FROM pending),
+    'customerIds',coalesce((SELECT jsonb_agg(x.id ORDER BY x.id) FROM (SELECT id FROM missing
+      WHERE access.allowed AND id NOT IN (SELECT id FROM hidden) ORDER BY id LIMIT 50) x),'[]'),
+    'imports',coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'at',created_at,
+      'candidate',CASE WHEN candidate NOT IN (SELECT id FROM hidden) THEN candidate END) ORDER BY created_at,id)
+      FROM pending WHERE access.allowed),'[]'))
+  FROM access WHERE EXISTS(SELECT FROM missing) OR EXISTS(SELECT FROM pending)
+$$;
 
 --
 -- Name: elsewhere_v1(uuid, uuid); Type: FUNCTION; Schema: gridex_ediel_answers; Owner: -
@@ -71388,10 +71497,12 @@ $$;
 --
 
 CREATE FUNCTION gridex_received_sources.supply_basis_key_v1(p_company uuid, p_period uuid) RETURNS text
-    LANGUAGE sql STABLE
+    LANGUAGE plpgsql STABLE
     SET search_path TO 'pg_catalog'
     AS $$
- SELECT concat_ws('/',p.company_id,p.id,p.ctid,p.xmin) FROM public.customer_supply_periods p WHERE p.company_id=p_company AND p.id=p_period
+BEGIN
+ RETURN (SELECT concat_ws('/',p.company_id,p.id,p.ctid,p.xmin) FROM public.customer_supply_periods p WHERE p.company_id=p_company AND p.id=p_period);
+END;
 $$;
 
 --
@@ -84265,11 +84376,26 @@ CREATE FUNCTION gridex_utilts_binding.check_metering_result_v1(p_result public.m
     SET search_path TO 'pg_catalog', 'public'
     SET "TimeZone" TO 'UTC'
     AS $$
-DECLARE m jsonb:=to_jsonb(p_result); n public.normalized_metering_values%rowtype; field text; normalized jsonb; count_rows integer:=0;
+DECLARE n public.normalized_metering_values%rowtype; count_rows integer:=0;
 BEGIN
- FOREACH field IN ARRAY string_to_array('company_id customer_id site_id customer_site_id metering_point_id grid_owner_id source_request_id reading_type resolution quality_code register_code product_code direction unit source_system price_area canonical_dedupe_key',' ') LOOP
-  IF m->>field IS DISTINCT FROM p_payload->>field THEN RAISE EXCEPTION 'utilts_consumption_existing_metering_conflict' USING ERRCODE='P0U01'; END IF;
- END LOOP;
+ IF p_result.company_id::text IS DISTINCT FROM p_payload->>'company_id'
+  OR p_result.customer_id::text IS DISTINCT FROM p_payload->>'customer_id'
+  OR p_result.site_id::text IS DISTINCT FROM p_payload->>'site_id'
+  OR p_result.customer_site_id::text IS DISTINCT FROM p_payload->>'customer_site_id'
+  OR p_result.metering_point_id::text IS DISTINCT FROM p_payload->>'metering_point_id'
+  OR p_result.grid_owner_id::text IS DISTINCT FROM p_payload->>'grid_owner_id'
+  OR p_result.source_request_id::text IS DISTINCT FROM p_payload->>'source_request_id'
+  OR p_result.reading_type::text IS DISTINCT FROM p_payload->>'reading_type'
+  OR p_result.resolution::text IS DISTINCT FROM p_payload->>'resolution'
+  OR p_result.quality_code::text IS DISTINCT FROM p_payload->>'quality_code'
+  OR p_result.register_code::text IS DISTINCT FROM p_payload->>'register_code'
+  OR p_result.product_code::text IS DISTINCT FROM p_payload->>'product_code'
+  OR p_result.direction::text IS DISTINCT FROM p_payload->>'direction'
+  OR p_result.unit::text IS DISTINCT FROM p_payload->>'unit'
+  OR p_result.source_system::text IS DISTINCT FROM p_payload->>'source_system'
+  OR p_result.price_area::text IS DISTINCT FROM p_payload->>'price_area'
+  OR p_result.canonical_dedupe_key::text IS DISTINCT FROM p_payload->>'canonical_dedupe_key'
+ THEN RAISE EXCEPTION 'utilts_consumption_existing_metering_conflict' USING ERRCODE='P0U01'; END IF;
  IF p_result.value_kwh IS DISTINCT FROM (p_payload->>'value_kwh')::numeric
   OR p_result.read_at IS DISTINCT FROM (p_payload->>'read_at')::timestamptz
   OR p_result.period_start IS DISTINCT FROM (p_payload->>'period_start')::timestamptz
@@ -84282,10 +84408,22 @@ BEGIN
   RAISE EXCEPTION 'utilts_consumption_existing_metering_environment_conflict' USING ERRCODE='P0U01'; END IF;
  FOR n IN SELECT v.* FROM public.normalized_metering_values v WHERE v.company_id=p_result.company_id
   AND v.source_metering_value_id=p_result.id AND v.revision_status='current' FOR UPDATE LOOP
-  count_rows:=count_rows+1; normalized:=to_jsonb(n);
-  FOREACH field IN ARRAY string_to_array('company_id customer_id site_id customer_site_id metering_point_id facility_id price_area grid_area resolution register_code product_code direction unit canonical_dedupe_key',' ') LOOP
-   IF normalized->>field IS DISTINCT FROM p_payload->>field THEN RAISE EXCEPTION 'utilts_consumption_existing_normalized_conflict' USING ERRCODE='P0U01'; END IF;
-  END LOOP;
+  count_rows:=count_rows+1;
+  IF n.company_id::text IS DISTINCT FROM p_payload->>'company_id'
+   OR n.customer_id::text IS DISTINCT FROM p_payload->>'customer_id'
+   OR n.site_id::text IS DISTINCT FROM p_payload->>'site_id'
+   OR n.customer_site_id::text IS DISTINCT FROM p_payload->>'customer_site_id'
+   OR n.metering_point_id::text IS DISTINCT FROM p_payload->>'metering_point_id'
+   OR n.facility_id::text IS DISTINCT FROM p_payload->>'facility_id'
+   OR n.price_area::text IS DISTINCT FROM p_payload->>'price_area'
+   OR n.grid_area::text IS DISTINCT FROM p_payload->>'grid_area'
+   OR n.resolution::text IS DISTINCT FROM p_payload->>'resolution'
+   OR n.register_code::text IS DISTINCT FROM p_payload->>'register_code'
+   OR n.product_code::text IS DISTINCT FROM p_payload->>'product_code'
+   OR n.direction::text IS DISTINCT FROM p_payload->>'direction'
+   OR n.unit::text IS DISTINCT FROM p_payload->>'unit'
+   OR n.canonical_dedupe_key::text IS DISTINCT FROM p_payload->>'canonical_dedupe_key'
+  THEN RAISE EXCEPTION 'utilts_consumption_existing_normalized_conflict' USING ERRCODE='P0U01'; END IF;
   IF n.quantity_kwh IS DISTINCT FROM (p_payload->>'value_kwh')::numeric OR n.quality_status IS DISTINCT FROM p_payload->>'quality_code'
    OR n.source_type IS DISTINCT FROM p_payload->>'source_system' OR n.period_start IS DISTINCT FROM (p_payload->>'period_start')::timestamptz
    OR n.period_end IS DISTINCT FROM (p_payload->>'period_end')::timestamptz THEN
@@ -85663,13 +85801,17 @@ EXCEPTION WHEN OTHERS THEN RETURN NULL;END $_$;
 --
 
 CREATE FUNCTION gridex_utilts_binding.exact_keys_v1(v jsonb, k text) RETURNS boolean
-    LANGUAGE sql IMMUTABLE
+    LANGUAGE plpgsql IMMUTABLE
     SET search_path TO 'pg_catalog'
     AS $$
+BEGIN
+  RETURN (
  SELECT CASE WHEN jsonb_typeof(v)='object' THEN
   (SELECT array_agg(key ORDER BY key) FROM jsonb_object_keys(v) key) =
   (SELECT array_agg(key ORDER BY key) FROM unnest(string_to_array(k,' ')) key)
  ELSE false END
+  );
+END;
 $$;
 
 --
@@ -87321,10 +87463,12 @@ $$;
 --
 
 CREATE FUNCTION gridex_utilts_binding.remember_reading_v1(p_reader text, p_key text, p_reading jsonb) RETURNS void
-    LANGUAGE sql SECURITY DEFINER
+    LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $$
- INSERT INTO gridex_utilts_binding.prepared_readings(reader,content_sha256,reading) VALUES(p_reader,sha256(convert_to(p_key,'UTF8')),coalesce(p_reading,'null')) ON CONFLICT DO NOTHING
+BEGIN
+ INSERT INTO gridex_utilts_binding.prepared_readings(reader,content_sha256,reading) VALUES(p_reader,sha256(convert_to(p_key,'UTF8')),coalesce(p_reading,'null')) ON CONFLICT DO NOTHING;
+END;
 $$;
 
 --
@@ -114201,12 +114345,9 @@ CREATE FUNCTION public.ediel_z04_without_candidate_v1(p_company_id uuid, p_messa
       regexp_replace(w.payload::text||' '||w.raw_payload::text,'[^0-9]','','g') digits
       WHERE w.company_id=p_company_id AND w.customer_id IS NULL
         AND (strpos(digits,right(p_customer,10))>0 OR strpos(digits,p_point)>0))
-    -- En egen kund utan både id-nummer och anläggnings-id går inte att utesluta. Då avgör en person.
+    -- En kund kan ha flera anläggningar. Ett annat anläggnings-id räcker inte för att utesluta kunden.
     AND NOT EXISTS (SELECT FROM public.customers c WHERE c.company_id=p_company_id
-      AND coalesce(nullif(btrim(c.personal_number),''),nullif(btrim(c.org_number),''),nullif(btrim(c.identity_number),''),nullif(btrim(c.organization_number),'')) IS NULL
-      AND NOT EXISTS (SELECT FROM public.metering_points p WHERE p.company_id=c.company_id AND p.customer_id=c.id
-        AND coalesce(nullif(btrim(p.ediel_metering_point_id),''),nullif(btrim(p.metering_point_id),''),nullif(btrim(p.meter_point_id),''),nullif(btrim(p.site_facility_id),'')) IS NOT NULL)
-      AND NOT EXISTS (SELECT FROM public.customer_sites s WHERE s.company_id=c.company_id AND s.customer_id=c.id AND nullif(btrim(s.facility_id),'') IS NOT NULL))
+      AND coalesce(nullif(btrim(c.personal_number),''),nullif(btrim(c.org_number),''),nullif(btrim(c.identity_number),''),nullif(btrim(c.organization_number),'')) IS NULL)
 $_$;
 
 --
@@ -126420,6 +126561,15 @@ BEGIN
       AND (p_customer_id IS NULL OR r.customer_id = p_customer_id)
       AND ((r.review_resolved_at IS NOT NULL AND v_part IS DISTINCT FROM 'oppna')
         OR (r.review_resolved_at IS NULL AND v_part IS DISTINCT FROM 'arkiv' AND r.status IN ('needs_review','blocked','delivery_uncertain','failed')))
+    UNION ALL
+    SELECT 'automatiskt_nej',a.id,a.company_id,m.customer_id,m.site_id,f.owner_id,NULL,
+      CASE WHEN f.sent THEN 'sent' ELSE 'queued' END,NULL,f.reason,'done','normal','automatiskt_nej',
+      a.created_at,a.created_at,a.created_at,NULL,NULL,NULL
+    FROM gridex_case_overview.automatic_refusal_v1(p_company_id,NULL,v_from::timestamp AT TIME ZONE 'Europe/Stockholm',
+      (v_to+1)::timestamp AT TIME ZONE 'Europe/Stockholm') f
+    JOIN public.ediel_messages a ON a.id=f.id JOIN public.ediel_messages m ON m.id=a.related_message_id AND m.company_id=a.company_id
+    WHERE 'automatiskt_nej'=ANY(p_sources) AND v_part IS DISTINCT FROM 'oppna'
+      AND (p_company_id IS NULL OR a.company_id=p_company_id) AND (p_customer_id IS NULL OR m.customer_id=p_customer_id)
   ), stuck AS (
     -- Ett utskick som inte kom iväg eller nekades syns när begäran själv inte redan kräver åtgärd eller är löst, och inget nytt utskick har gjorts.
     SELECT 'outbound_requests' AS source, r.id AS source_id, r.company_id, r.customer_id, coalesce(r.site_id, r.customer_site_id) AS site_id,
@@ -142643,7 +142793,10 @@ CREATE FUNCTION public.gridex_ediel_answer_view_v1(p_task uuid) RETURNS jsonb
     AS $$
  select jsonb_build_object('taskId',t.id,'companyId',t.company_id,'companyName',c.name,'messageId',m.id,'code',m.message_code,'environment',m.environment,
   'receivedAt',coalesce(m.message_received_at,m.created_at),'dueAt',t.due_at,'taskStatus',t.status,
-  'openLines',o.lines,'contrlMissing',coalesce((t.metadata->>'contrlMissing')::boolean,false),
+  'openLines',o.lines,
+  'customerGaps',case when m.message_code='Z04' and jsonb_array_length(o.lines)=1 and t.status not in ('done','cancelled')
+    and not exists(select from public.ediel_answer_choices x where x.company_id=t.company_id and x.message_id=m.id)
+    then gridex_ediel_answers.customer_gaps_v1(t.company_id) end,'contrlMissing',coalesce((t.metadata->>'contrlMissing')::boolean,false),
   'obstacle',case when o.lines<>'[]'::jsonb then coalesce((select r.evidence->>'heldReason' from gridex_ediel_header_negative_birth.receipts r where r.source_message_id=m.id),
     gridex_received_sources.prodat_answer_obstacle_v1(m.message_code,gridex_ediel_answers.tokens_v1(m.raw_payload),o.lines)) end,
   'mayAnswer',gridex_ediel_answers.may_answer_v1(t.company_id,auth.uid()),
@@ -169913,10 +170066,14 @@ $$;
 --
 
 CREATE FUNCTION public.gridex_metering_period_attribution_mode_v1(p_company_id uuid) RETURNS text
-    LANGUAGE sql STABLE SECURITY DEFINER
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
+BEGIN
+  RETURN (
   SELECT coalesce((SELECT s.mode FROM public.metering_period_attribution_settings s WHERE s.company_id = p_company_id), 'logg')
+  );
+END;
 $$;
 
 --
@@ -170306,9 +170463,11 @@ $$;
 --
 
 CREATE FUNCTION public.gridex_metering_supply_period_match_v1(p_company_id uuid, p_metering_point_id uuid, p_start timestamp with time zone, p_end timestamp with time zone) RETURNS jsonb
-    LANGUAGE sql STABLE
+    LANGUAGE plpgsql STABLE
     SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
+BEGIN
+  RETURN (
   WITH candidates AS (
     SELECT sp.id, sp.customer_id
       FROM public.customer_supply_periods sp
@@ -170335,6 +170494,8 @@ CREATE FUNCTION public.gridex_metering_supply_period_match_v1(p_company_id uuid,
            ELSE jsonb_build_object('status', 'ambiguous')
          END
     FROM candidates
+  );
+END;
 $$;
 
 --
@@ -170361,6 +170522,11 @@ CREATE FUNCTION public.gridex_metering_value_period_anomalies_v1() RETURNS trigg
 DECLARE
   v_row record;
 BEGIN
+  -- När alla rader redan har en leveransperiod kan den dynamiska frågan inte
+  -- ge något svar. Blandade insättningar prövas som tidigare, även för tillstånd.
+  IF NOT EXISTS (SELECT FROM inserted_rows i WHERE i.supply_period_id IS NULL) THEN
+    RETURN NULL;
+  END IF;
   FOR v_row IN EXECUTE format($q$
     SELECT y.company_id, y.metering_point_id, y.kind, y.mode, count(*) AS n,
            max(y.period_start) AS last_start, max(y.period_end) AS last_end
@@ -335340,6 +335506,13 @@ REVOKE ALL ON FUNCTION gridex_case_confirmation.withdrawal_stops_agreement_v1(p_
 REVOKE ALL ON FUNCTION gridex_case_confirmation.withdrawal_stops_switch_v1(s public.supplier_switch_requests) FROM PUBLIC;
 
 --
+-- Name: FUNCTION automatic_refusal_v1(p_company uuid, p_ack uuid, p_from timestamp with time zone, p_to timestamp with time zone); Type: ACL; Schema: gridex_case_overview; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_case_overview.automatic_refusal_v1(p_company uuid, p_ack uuid, p_from timestamp with time zone, p_to timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION gridex_case_overview.automatic_refusal_v1(p_company uuid, p_ack uuid, p_from timestamp with time zone, p_to timestamp with time zone) TO authenticated;
+
+--
 -- Name: FUNCTION final_v1(); Type: ACL; Schema: gridex_case_overview; Owner: -
 --
 
@@ -337910,6 +338083,12 @@ REVOKE ALL ON FUNCTION gridex_ediel_answers.check_effect_v1() FROM PUBLIC;
 --
 
 REVOKE ALL ON FUNCTION gridex_ediel_answers.check_queue_v1() FROM PUBLIC;
+
+--
+-- Name: FUNCTION customer_gaps_v1(p_company uuid); Type: ACL; Schema: gridex_ediel_answers; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_ediel_answers.customer_gaps_v1(p_company uuid) FROM PUBLIC;
 
 --
 -- Name: FUNCTION elsewhere_v1(c uuid, message uuid); Type: ACL; Schema: gridex_ediel_answers; Owner: -

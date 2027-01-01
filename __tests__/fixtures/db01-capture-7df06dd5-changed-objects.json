@@ -1,0 +1,157 @@
+{
+ "changed": [
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "bases_v1(uuid, uuid[], boolean, boolean)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "basis_key_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_case_overview",
+   "ACL",
+   "FUNCTION automatic_refusal_v1(p_company uuid, p_ack uuid, p_from timestamp with time zone, p_to timestamp with time zone)"
+  ],
+  [
+   "gridex_case_overview",
+   "FUNCTION",
+   "automatic_refusal_v1(uuid, uuid, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "source_probe_of_v1(uuid, uuid, text, integer, jsonb, text)"
+  ],
+  [
+   "gridex_ediel_answers",
+   "ACL",
+   "FUNCTION customer_gaps_v1(p_company uuid)"
+  ],
+  [
+   "gridex_ediel_answers",
+   "FUNCTION",
+   "customer_gaps_v1(uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "supply_basis_key_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "check_metering_result_v1(public.metering_values, jsonb, text)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "exact_keys_v1(jsonb, text)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "remember_reading_v1(text, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_z04_without_candidate_v1(uuid, uuid, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_case_overview_v1(uuid, uuid, text[], jsonb, jsonb, integer, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ediel_answer_view_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_period_attribution_mode_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_supply_period_match_v1(uuid, uuid, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_value_period_anomalies_v1()"
+  ]
+ ],
+ "modified": [
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "bases_v1(uuid, uuid[], boolean, boolean)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "basis_key_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "source_probe_of_v1(uuid, uuid, text, integer, jsonb, text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "supply_basis_key_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "check_metering_result_v1(public.metering_values, jsonb, text)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "exact_keys_v1(jsonb, text)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "remember_reading_v1(text, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_z04_without_candidate_v1(uuid, uuid, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_case_overview_v1(uuid, uuid, text[], jsonb, jsonb, integer, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ediel_answer_view_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_period_attribution_mode_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_supply_period_match_v1(uuid, uuid, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_value_period_anomalies_v1()"
+  ]
+ ],
+ "removed": []
+}
