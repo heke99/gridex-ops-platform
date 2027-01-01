@@ -2,16 +2,18 @@ import { randomUUID } from 'node:crypto'
 import type { Json } from '@/supabase/database.types'
 import { supabaseService } from '@/lib/supabase/service'
 
+export async function noteEdielOutboxBatch(runId: string, event:Record<string,Json|undefined>) {
+  const {data,error}=await supabaseService.rpc('gridex_note_ediel_outbox_batch_v1',{p_event:{...event,runId}})
+  if (error) throw error
+  if (!data || typeof data!=='object' || Array.isArray(data) || data.runId!==runId) {
+    throw new Error('ediel_outbox_batch_receipt_invalid')
+  }
+  return data
+}
+
 export async function openEdielOutboxBatch(input:{actorUserId:string;companyId?:string|null;environment?:string|null}) {
   const runId = randomUUID()
-  async function note(event:Record<string,Json|undefined>) {
-    const {data,error}=await supabaseService.rpc('gridex_note_ediel_outbox_batch_v1',{p_event:{...event,runId}})
-    if (error) throw error
-    if (!data || typeof data!=='object' || Array.isArray(data) || data.runId!==runId) {
-      throw new Error('ediel_outbox_batch_receipt_invalid')
-    }
-    return data
-  }
+  const note = (event: Record<string,Json|undefined>) => noteEdielOutboxBatch(runId, event)
   await note({kind:'start',dispatchFenceVersion:1,actorUserId:input.actorUserId,companyId:input.companyId??null,environment:input.environment??null})
   return {runId,note}
 }

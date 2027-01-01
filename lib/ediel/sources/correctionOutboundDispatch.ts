@@ -4,7 +4,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import {supabaseService} from '@/lib/supabase/service'
 import {sendEdielEmail,type SendEdielEmailInput} from '@/lib/email/sendEdielEmail'
 import {tokenizeEdifact,segmentComposite} from '@/lib/ediel/core/edifactTokenizer'
-import {assertEdielAdmissionDateCurrent,createGenericEdielAttemptGate,registryEntryRolledBack,sendGenericFencedEdielEmail,SmtpMailboxRefusedError} from '@/lib/ediel/transport/outboundAttempt'
+import {EdielPauseBeforeSmtp,assertEdielAdmissionDateCurrent,createGenericEdielAttemptGate,registryEntryRolledBack,sendGenericFencedEdielEmail,SmtpMailboxRefusedError} from '@/lib/ediel/transport/outboundAttempt'
 import type {EdielBusinessExpectationPlan,EdielTechnicalExpectationPlan} from '@/lib/ediel/businessExpectations'
 import type {EdielMeteringMethodExpectationPlan} from '@/lib/ediel/meteringMethodExpectationPolicy'
 import type {ProdatTransportRetryBasis} from '@/lib/ediel/recovery/transportRetry'
@@ -21,7 +21,7 @@ import {edielNewBusinessRefusal} from '@/lib/tenant/newBusinessGate'
 import {isKnownZ08LkProfileKey,prodatEditionExpired} from '@/lib/ediel/rulebook/prodatRulePackEdition'
 
 export type OutboundDispatchOwner={kind:'direct'}|{kind:'worker';outboxId:string;sendAttemptId:string;workerId:string}
-type Receipt={scoped:boolean;attemptId?:string;kind?:string;unscopedReason?:string;proceed?:boolean;eventId?:string;witnessed?:boolean;facts?:{classification?:string;proof?:string};acceptedReceipt?:unknown;observedAt?:string;observationClock?:string}
+type Receipt={scoped:boolean;state?:string;attemptId?:string;kind?:string;unscopedReason?:string;proceed?:boolean;eventId?:string;witnessed?:boolean;facts?:{classification?:string;proof?:string};acceptedReceipt?:unknown;observedAt?:string;observationClock?:string}
 type ProviderResult=Awaited<ReturnType<typeof sendEdielEmail>> & {dispatchReplay?:boolean;dispatchObservedAt?:string}
 class ReplayAccepted extends Error {constructor(readonly result:ProviderResult){super('outbound_dispatch_projection_repair')}}
 function acceptedReceipt(value:unknown):ProviderResult|null{
@@ -61,7 +61,15 @@ export async function sendCorrectionFencedEmail(input:SendEdielEmailInput,contex
    }
    throw error
   }
-  return receipt(data)
+  const reply=receipt(data)
+  if((action==='prepare'||action==='enter')&&reply.scoped&&reply.proceed===false&&reply.state==='platform_outbound_paused'){
+   if(action==='enter'){
+    requireReleaseReceipt=true
+    entryAttempted=false
+   }
+   throw new EdielPauseBeforeSmtp()
+  }
+  return reply
  }
  const witness=async(r:Receipt)=>{
   if(!r.eventId)throw Error('outbound_dispatch_event_missing')

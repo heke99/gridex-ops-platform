@@ -25,6 +25,11 @@ type ProviderResult = Awaited<ReturnType<typeof sendEdielEmail>> & { dispatchRep
 type Receipt = { proceed?: boolean; classification?: string; providerReceipt?: ProviderResult; observedAt?: string; state?: string; localTestWait?: unknown; transientRefusal?: unknown; transientRefusalExhausted?: unknown }
 class AcceptedProjection extends Error { constructor(readonly result: ProviderResult) { super('ediel_transport_projection_only') } }
 
+export class EdielPauseBeforeSmtp extends Error {
+  readonly sharedPause = true
+  constructor() { super('platform_outbound_paused') }
+}
+
 export class LocalTestTransportWaitError extends Error {
   readonly code = 'ediel_local_test_retry_wait'
   constructor() { super('ediel_local_test_retry_wait') }
@@ -181,7 +186,15 @@ export function createGenericEdielAttemptGate(input: SendEdielEmailInput, contex
       throw error
     }
     if (!data || typeof data !== 'object') throw new Error('ediel_transport_receipt_invalid')
-    return data as Receipt
+    const receipt = data as Receipt
+    if ((action === 'prepare' || action === 'enter') && receipt.proceed === false && receipt.state === 'platform_outbound_paused') {
+      if (action === 'enter') {
+        entered = false
+        requireReleaseReceipt = true
+      }
+      throw new EdielPauseBeforeSmtp()
+    }
+    return receipt
   }
   const entry = {
     archiveContext: { companyId: message.company_id, messageId: message.id },
