@@ -338,6 +338,9 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 53154401389: collection 18 (20270120680640 to 20270120680643). Same reader scope.
     '7df06dd5e720a5952a573d2fd33cfa5313c60a09a3829aa8f4a0c7f127f815ca':
         'bda7f7af16051c679f9a46678d0f83f58ba3fdcacc8d3e0f7447c3fdcb258c1e',
+    # Capture 53161064758: collection 19 (20270120680628 to 20270120680646). Same reader scope.
+    'a27054a217deeb255d804925d070fc3c13dfb89c14cd9a993388139bf57ecdc8':
+        'bda7f7af16051c679f9a46678d0f83f58ba3fdcacc8d3e0f7447c3fdcb258c1e',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

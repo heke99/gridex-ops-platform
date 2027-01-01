@@ -238,7 +238,7 @@ export const WITHOUT_ID: Record<string, string> = {
   ...each('Förhandsvisar grupper för en månad. Endast bolag och aktör, inget grupp-id i anropet.', 'gridex_preview_mixed_invoice_group_selection_v1'),
   ...each('Läser prognosunderlag, filterval eller portfölj bara för det angivna bolaget.',
     'gridex_analytics_filter_options_v1', 'gridex_customer_portfolio_bidding_zones', 'gridex_customer_portfolio_monthly_internal', 'gridex_forecast_point_inventory_v2'),
-  ...each('Skriver bara för det angivna bolaget.', 'gridex_claim_invoice_provider_events', 'gridex_claim_invoice_provider_events_for_operator_v1', 'canonical_run_architecture_reconciliation', 'gridex_reconcile_company_onboarding_tasks_v1', 'gridex_run_end_to_end_reconciliation', 'gridex_refresh_metering_actuals_v1', 'gridex_snapshot_customer_portfolio_month', 'ediel_propose_production_payouts_v1',
+  ...each('Skriver bara för det angivna bolaget.', 'gridex_seed_company_onboarding_tasks', 'gridex_claim_invoice_provider_events', 'gridex_claim_invoice_provider_events_for_operator_v1', 'canonical_run_architecture_reconciliation', 'gridex_reconcile_company_onboarding_tasks_v1', 'gridex_run_end_to_end_reconciliation', 'gridex_refresh_metering_actuals_v1', 'gridex_snapshot_customer_portfolio_month', 'ediel_propose_production_payouts_v1',
     'ediel_save_compensation_settings_v1', 'gridex_admin_set_agent_publication_v1', 'gridex_ai_retention_v1',
     'gridex_ediel_smode_release_holds_v1', 'gridex_internal_job_finish_v1', 'gridex_manual_underlay_run_v1',
     'gridex_metering_daily_control_v1', 'gridex_next_customer_number', 'gridex_rebuild_company_analytics_month',

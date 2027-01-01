@@ -1,0 +1,533 @@
+{
+ "changed": [
+  [
+   "gridex_brp_changes",
+   "ACL",
+   "FUNCTION chosen_ground_v1(c uuid, env text, brp text, at timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "ACL",
+   "FUNCTION company_choice_changed_v1()"
+  ],
+  [
+   "gridex_brp_changes",
+   "ACL",
+   "FUNCTION sync_company_choice_v1(c uuid, env text)"
+  ],
+  [
+   "gridex_brp_changes",
+   "ACL",
+   "FUNCTION waiting_company_choices_v1()"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "chosen_ground_v1(uuid, text, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "company_choice_changed_v1()"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "match_national_source_v1(uuid, text, uuid, uuid, uuid, timestamp with time zone, jsonb)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "national_ground_v1(gridex_brp_changes.registry_grounds, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "registered_brp_v1(uuid, text, text, text, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "registered_ground_v1(uuid, text, text, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "supply_registry_basis_v1(uuid, text, uuid, uuid, text, text, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "sync_company_choice_v1(uuid, text)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "waiting_company_choices_v1()"
+  ],
+  [
+   "gridex_brp_changes",
+   "TABLE",
+   "registry_registration_reviews"
+  ],
+  [
+   "gridex_brp_changes",
+   "TABLE",
+   "registry_registrations"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION automatic_check_open_v1(p_actor uuid, p_company uuid, p_receiver text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION automatic_reviewer_v1()"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION recipient_check_done_v1(p_receiver text, p_route uuid, p_actor uuid, p_wire text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION recipient_check_list_v1()"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION recipient_rows_v1(p_actor_user_id uuid, p_company_id uuid, p_plan_id uuid, p_offset integer, p_rows integer)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "CONSTRAINT",
+   "recipient_checks recipient_checks_pkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FK CONSTRAINT",
+   "recipient_checks recipient_checks_registration_id_fkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "automatic_check_open_v1(uuid, uuid, text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "automatic_reviewer_v1()"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "recipient_check_done_v1(text, uuid, uuid, text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "recipient_check_list_v1()"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "recipient_rows_v1(uuid, uuid, uuid, integer, integer)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "INDEX",
+   "recipient_checks_one_open"
+  ],
+  [
+   "gridex_certificate_trust",
+   "INDEX",
+   "recipient_checks_receiver"
+  ],
+  [
+   "gridex_certificate_trust",
+   "INDEX",
+   "recipient_checks_registration"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ROW SECURITY",
+   "recipient_checks"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TABLE",
+   "recipient_checks"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "verified_grid_owner_binding_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "gridex_first_z03",
+   "ACL",
+   "FUNCTION fill_company_people_trigger_v1()"
+  ],
+  [
+   "gridex_first_z03",
+   "ACL",
+   "FUNCTION fill_company_people_v1(c uuid)"
+  ],
+  [
+   "gridex_first_z03",
+   "FUNCTION",
+   "fill_company_people_trigger_v1()"
+  ],
+  [
+   "gridex_first_z03",
+   "FUNCTION",
+   "fill_company_people_v1(uuid)"
+  ],
+  [
+   "gridex_production_settings",
+   "FUNCTION",
+   "read_registered_brp_v1(uuid, text, text, text, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "s05_sender_registered_v1(uuid, text, jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_recipient_check_finish_v1(p_check uuid, p_outcome text, p_reason text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_recipient_check_next_v1(p_person uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_recipient_check_overview_v1(p_actor_user_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_recipient_check_scope_v1(p_check uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_registry_route_sources_v1(p_route_ids uuid[])"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_company_brp_status_v1(p_company_id uuid, p_environment text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_ensure_automation_access_v1(p_user_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_prepare_company_start_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_signed_switch_job_actor_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_grid_owner_send_review_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_list_company_brp_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_read_company_brp_original_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_recipient_check_finish_v1(uuid, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_recipient_check_next_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_recipient_check_overview_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_recipient_check_scope_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_register_recipient_lookup_v1(uuid, uuid, uuid, text, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_recipient_preview_v1(uuid, uuid, uuid, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_recipient_row_v1(uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_route_sources_v1(uuid[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_review_company_brp_v1(uuid, uuid, uuid, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_revoke_company_brp_v1(uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_admin_agent_evidence_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_admin_onboard_ediel_supplier_v1(uuid, jsonb, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_company_brp_status_v1(uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ensure_automation_access_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_prepare_company_start_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_signed_switch_job_actor_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_staff_role_profile_v1(text)"
+  ],
+  [
+   "public",
+   "INDEX",
+   "grid_owners_review_ediel_idx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "grid_owners_review_name_idx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "grid_owners_review_org_idx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "grid_owners_review_organization_idx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "platform_actor_routes_recipient_idx"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "companies companies_seed_default_legal_package"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "companies gridex_prepare_company_start"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "companies zz_fill_company_people"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "company_memberships zz_fill_company_people"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_operation_jobs gridex_signed_switch_job_actor"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_brp_settings gridex_company_brp_choice"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "platform_actor_identifiers gridex_waiting_brp_choices"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "platform_actor_roles gridex_waiting_brp_choices"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "platform_market_actors gridex_waiting_brp_choices"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "user_profiles zz_fill_company_people"
+  ]
+ ],
+ "modified": [
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "match_national_source_v1(uuid, text, uuid, uuid, uuid, timestamp with time zone, jsonb)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "national_ground_v1(gridex_brp_changes.registry_grounds, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "registered_brp_v1(uuid, text, text, text, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "registered_ground_v1(uuid, text, text, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "FUNCTION",
+   "supply_registry_basis_v1(uuid, text, uuid, uuid, text, text, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_brp_changes",
+   "TABLE",
+   "registry_registration_reviews"
+  ],
+  [
+   "gridex_brp_changes",
+   "TABLE",
+   "registry_registrations"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "verified_grid_owner_binding_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "gridex_production_settings",
+   "FUNCTION",
+   "read_registered_brp_v1(uuid, text, text, text, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "s05_sender_registered_v1(uuid, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_grid_owner_send_review_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_list_company_brp_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_read_company_brp_original_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_register_recipient_lookup_v1(uuid, uuid, uuid, text, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_recipient_preview_v1(uuid, uuid, uuid, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_recipient_row_v1(uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_review_company_brp_v1(uuid, uuid, uuid, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_revoke_company_brp_v1(uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_admin_agent_evidence_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_admin_onboard_ediel_supplier_v1(uuid, jsonb, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_staff_role_profile_v1(text)"
+  ]
+ ],
+ "removed": [
+  [
+   "public",
+   "TRIGGER",
+   "companies companies_seed_default_legal_package"
+  ]
+ ]
+}

@@ -117066,6 +117066,22 @@ export type Database = {
         Args: { p_actor_user_id: string; p_company_id: string }
         Returns: Json
       }
+      ediel_recipient_check_finish_v1: {
+        Args: { p_check: string; p_outcome: string; p_reason: string }
+        Returns: boolean
+      }
+      ediel_recipient_check_next_v1: {
+        Args: { p_person: string }
+        Returns: Json
+      }
+      ediel_recipient_check_overview_v1: {
+        Args: { p_actor_user_id: string }
+        Returns: Json
+      }
+      ediel_recipient_check_scope_v1: {
+        Args: { p_check: string }
+        Returns: Json
+      }
       ediel_record_ca_root_decision_v1: {
         Args: {
           p_actor_user_id: string
@@ -117417,6 +117433,10 @@ export type Database = {
       }
       ediel_registry_route_source_v1: {
         Args: { p_route_id: string }
+        Returns: Json
+      }
+      ediel_registry_route_sources_v1: {
+        Args: { p_route_ids: string[] }
         Returns: Json
       }
       ediel_regulated_supply_ground_scope_v1: {
@@ -120905,6 +120925,10 @@ export type Database = {
         }
         Returns: string
       }
+      gridex_company_brp_status_v1: {
+        Args: { p_company_id: string; p_environment: string }
+        Returns: Json
+      }
       gridex_company_go_live_readiness: {
         Args: { p_company_id: string }
         Returns: Json
@@ -123720,6 +123744,10 @@ export type Database = {
           p_outbound_request_id: string
           p_switch_id: string
         }
+        Returns: Json
+      }
+      gridex_ensure_automation_access_v1: {
+        Args: { p_user_id: string }
         Returns: Json
       }
       gridex_ensure_billing_export_blocker_task_v1: {
