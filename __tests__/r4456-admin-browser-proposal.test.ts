@@ -130,7 +130,9 @@ it.skipIf(!localChromium).each(['signed','brp'] as const)('opens the %s proposal
     await page.locator('[name=kind]').selectOption(event)
     if (kind === 'signed') await page.locator('[name=origin]').selectOption('obligation')
     await page.getByRole('button', { name: 'Beräkna förslag' }).click()
-    await page.getByText(code + ' · 2027-03-01').waitFor()
+    const label = kind === 'signed' ? 'Ändrade uppgifter om produktionen' : 'Byte av balansansvarig'
+    await page.getByText(label + ' · 2027-03-01', { exact: true }).waitFor()
+    expect(await page.getByText(code + ' · 2027-03-01').count()).toBe(0)
     const save = page.getByRole('button', { name: 'Spara granskat förslag' })
     await save.click()
     expect(saves).toBe(0)
