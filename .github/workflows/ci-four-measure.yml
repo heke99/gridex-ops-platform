@@ -1,19 +1,17 @@
 name: Measure 817 cases on four clean databases
 on:
-  pull_request:
-    types: [opened]
-    branches: ['codex/vaga-20270108']
+  push:
+    branches: ['codex/vaga-20270109']
     paths: ['.github/workflows/ci-four-measure.yml', 'scripts/ci-four*']
 
 permissions:
   contents: read
 
 env:
-  PROOF_SHA: ${{ github.event.pull_request.head.sha }}
+  PROOF_SHA: ${{ github.sha }}
 
 jobs:
   measure-four:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/vaga-20270109' && github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -37,6 +35,8 @@ jobs:
         with:
           version: 2.101.0
       - run: python3 scripts/gridex-prime-verified-postgres-cache.py
+      - if: matrix.part == 2
+        run: node_modules/.bin/playwright install --with-deps chromium
       - name: Run assigned cases on an empty local stack
         shell: bash
         run: |
@@ -52,10 +52,34 @@ jobs:
           export GRIDEX_STAFF_ATTACHMENT_CARRIER_SQL="$HOLD/20261004205816_support_attachment_quarantine_carrier.sql"
           export GRIDEX_NATIVE_STATUS="$RUNNER_TEMP/status.json"
           supabase status -o json > "$GRIDEX_NATIVE_STATUS"
-          export CASE_XML="$RUNNER_TEMP/cases.xml" CASE_IDS="$RUNNER_TEMP/cases.json"
-          node_modules/.bin/vitest run --config scripts/ediel-source-owner-native.config.ts \
-            --reporter=./scripts/ci-four-ids.mjs --reporter=junit --outputFile="$CASE_XML" \
-            "${selection[@]}" > "$RUNNER_TEMP/runner.log" 2>&1
+          run_cases() {
+            local phase=$1
+            shift
+            CASE_IDS="$RUNNER_TEMP/$phase.json" CASE_PHASE="$phase" \
+              node_modules/.bin/vitest run --config scripts/ediel-source-owner-native.config.ts \
+              --reporter=./scripts/ci-four-ids.mjs --reporter=junit --outputFile="$RUNNER_TEMP/$phase.xml" \
+              "$@" > "$RUNNER_TEMP/$phase.log" 2>&1 || {
+                python3 scripts/ci-four-failures.py "$RUNNER_TEMP/$phase.xml"
+                exit 1
+              }
+          }
+          run_cases normal "${selection[@]}"
+          if [[ "$PART" == 2 ]]; then
+            export GRIDEX_EDIEL_CASE_LOCAL_E2E=1
+            unset GRIDEX_E2E_BROWSER_BASE_URL
+            export GRIDEX_EDIEL_INCIDENT_FIXTURE_PATH="$RUNNER_TEMP/incidents.json"
+            export GRIDEX_EDIEL_CASE_TEST_PASSWORD="$(node -p "require('node:crypto').randomBytes(24).toString('base64url')")"
+            export NEXT_PUBLIC_SUPABASE_URL="$(node -p 'require(process.env.GRIDEX_NATIVE_STATUS).API_URL')"
+            [[ "$NEXT_PUBLIC_SUPABASE_URL" == http://127.0.0.1:54321 ]]
+            export NEXT_PUBLIC_SUPABASE_ANON_KEY="$(node -p 'require(process.env.GRIDEX_NATIVE_STATUS).ANON_KEY')"
+            export SUPABASE_SERVICE_ROLE_KEY="$(node -p 'require(process.env.GRIDEX_NATIVE_STATUS).SERVICE_ROLE_KEY')"
+            run_cases before scripts/ediel-fresh-business-incident-native.test.ts
+            test -s "$GRIDEX_EDIEL_INCIDENT_FIXTURE_PATH"
+            node_modules/.bin/playwright test e2e/browser/ediel-business-incident-local.spec.mjs \
+              --config=playwright.config.mjs --project=chromium > "$RUNNER_TEMP/browser.log" 2>&1
+            export GRIDEX_EDIEL_INCIDENT_VERIFY_AFTER_BROWSER=1
+            run_cases after scripts/ediel-fresh-business-incident-native.test.ts
+          fi
           python3 scripts/ci-four.py save "$PART"
       - uses: actions/upload-artifact@v4
         with:

@@ -34,9 +34,9 @@ if (nativeShard) hJobs.push('shard')
 const measureFour = process.env.GITHUB_ACTIONS==='true' &&
   process.env.GITHUB_JOB==='measure-four' &&
   process.env.GITHUB_REPOSITORY==='heke99/gridex-ops-platform' &&
-  process.env.GITHUB_EVENT_NAME==='pull_request' &&
-  process.env.GITHUB_HEAD_REF==='codex/vaga-20270109' &&
-  process.env.GITHUB_BASE_REF==='codex/vaga-20270108' &&
+  process.env.GITHUB_EVENT_NAME==='push' &&
+  process.env.GITHUB_REF==='refs/heads/codex/vaga-20270109' &&
+  process.env.GITHUB_WORKFLOW_REF==='heke99/gridex-ops-platform/.github/workflows/ci-four-measure.yml@refs/heads/codex/vaga-20270109' &&
   /^[1-4]$/.test(process.env.PART??'') &&
   process.argv.includes('scripts/ediel-source-owner-native.config.ts') &&
   process.argv.includes('--reporter=./scripts/ci-four-ids.mjs')

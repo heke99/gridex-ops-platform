@@ -41,33 +41,60 @@ def validate(names, ids, part):
     check(len(ids) == len(set(ids)) == sum(len(names[f]) for f in files), 'missing or repeated ID')
 
 
-def junit(path):
+INCIDENT = 'scripts/ediel-fresh-business-incident-native.test.ts'
+POST = 'post-browser genuine native receipt retains exactly two incidents, immutable accepted ACK, held plans and zero market/outbox mutations'
+
+
+def junit(path, phase='normal'):
     report = ET.parse(path).getroot()
     names = {}
     check(report.tag == 'testsuites', 'junit')
+    total = 0
     for suite in report:
         f = suite.attrib['name']
         check(suite.tag == 'testsuite' and f not in names, 'duplicate suite')
+        check((f == INCIDENT) == (phase != 'normal'), 'incident phase')
         names[f] = []
-        for case in suite.findall('testcase'):
-            check(case.get('classname') == f and all(c.tag in ('system-out','system-err') for c in case), 'case failed or skipped')
-            names[f].append(digest(case.attrib['name']))
-        check(len(names[f]) == int(suite.attrib['tests']), 'suite count')
-        check(all(suite.get(k) == '0' for k in ('errors','failures','skipped')), 'suite status')
-    check(int(report.attrib['tests']) == sum(map(len, names.values())), 'xml count')
+        cases = suite.findall('testcase')
+        for case in cases:
+            title = case.attrib['name']
+            waiting = (phase == 'before' and title == POST) or (phase == 'after' and title != POST)
+            check(case.get('classname') == f and all(c.tag in ('system-out','system-err','skipped') for c in case), 'case failed')
+            check(waiting == (case.find('skipped') is not None), 'wrong phase or skip')
+            if not waiting:
+                names[f].append(digest(title))
+        check(len(cases) == int(suite.attrib['tests']), 'suite count')
+        check(int(suite.attrib['skipped']) == len(cases)-len(names[f]), 'skipped count')
+        check(all(suite.get(k) == '0' for k in ('errors','failures')), 'suite status')
+        if phase != 'normal':
+            check(sorted(digest(c.attrib['name']) for c in cases) == sorted(NAMES[f]), 'incident catalog')
+        total += len(cases)
+    check(int(report.attrib['tests']) == total, 'xml count')
     return names
+
+
+def read_part(part):
+    ids, names = [], {}
+    for phase in (['normal','before','after'] if INCIDENT in groups()[part-1] else ['normal']):
+        base = Path(os.environ['RUNNER_TEMP']) / phase
+        current = junit(base.with_suffix('.xml'), phase)
+        passed = json.loads(base.with_suffix('.json').read_text())
+        check(len(passed) == sum(map(len,current.values())), 'phase count')
+        ids.extend(passed)
+        for f, titles in current.items():
+            names.setdefault(f, []).extend(titles)
+    return names, ids
 
 
 def run():
     mode, arg = sys.argv[1:]
     if mode == 'files':
-        print(*groups()[int(arg)-1], sep='\n')
+        print(*(f for f in groups()[int(arg)-1] if f != INCIDENT), sep='\n')
         return
     key = [os.environ[k] for k in ['PROOF_SHA','GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT']]
     if mode == 'save':
         part = int(arg)
-        ids = json.loads(Path(os.environ['CASE_IDS']).read_text())
-        names = junit(os.environ['CASE_XML'])
+        names, ids = read_part(part)
         validate(names, ids, part)
         Path(f'part-{part}.json').write_text(json.dumps(dict(key=key, part=part, names=names, ids=ids)))
         return
