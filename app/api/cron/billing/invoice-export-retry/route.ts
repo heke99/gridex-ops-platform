@@ -1,3 +1,4 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { processDueApprovedInvoiceRetries } from '@/lib/billing/invoiceApprovedDispatch'
@@ -88,5 +89,7 @@ async function run(request: NextRequest) {
   }, { status: 500 })
 }
 
-export async function GET(request: NextRequest) { return run(request) }
+export async function GET(request: NextRequest) {
+  return observeScheduledJob(request, () => run(request))
+}
 export async function POST(request: NextRequest) { return run(request) }

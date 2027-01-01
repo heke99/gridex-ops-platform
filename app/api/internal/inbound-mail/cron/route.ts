@@ -1,3 +1,4 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 // app/api/internal/inbound-mail/cron/route.ts
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
@@ -101,5 +102,5 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
-  return POST(request)
+  return observeScheduledJob(request, () => POST(request))
 }

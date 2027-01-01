@@ -12,6 +12,7 @@ import { readContractHealth } from '@/lib/ops/contractHealth'
 import { reconcileWithdrawalEmailAcceptanceAction, requeueUncertainEmailAction } from './actions'
 import { automationAccountPanel } from './automationAccountPanel'
 import { internalJobPanel } from './internalJobPanel'
+import { scheduledJobPanel } from './scheduledJobPanel'
 import { stoppedMailPanel } from './stoppedMailPanel'
 import { provisioningJobPanel } from './provisioningJobPanel'
 import { formatStatusLabel } from '@/lib/ui/format'
@@ -239,6 +240,7 @@ export default async function SystemHealthPage({ searchParams }: {
       />
 
       {isPlatformAdmin && await platformMailPanel()}
+      {isPlatformAdmin && await scheduledJobPanel(context.userId)}
       {isPlatformAdmin && await internalJobPanel(context.userId, jobCompany)}
       {isPlatformAdmin && await provisioningJobPanel()}
       {isPlatformAdmin && await stoppedMailPanel((await searchParams)?.mailPage, jobCompany)}

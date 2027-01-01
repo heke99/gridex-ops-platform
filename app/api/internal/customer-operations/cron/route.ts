@@ -1,3 +1,4 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 import { advanceCompletedParent, advanceCompletedWitnessDisposition } from '@/lib/ediel/retention/decisionEvidenceRetention'
 import { advanceSupplyMarketDeadlines } from '@/lib/ediel/flows/supplyMarketTransition'
 import { advancePermissionMarketDeadlines } from '@/lib/ediel/permissions/permissionMarketTransition'
@@ -322,5 +323,7 @@ async function run(request: NextRequest) {
   return NextResponse.json({ ok: true, result })
 }
 
-export async function GET(request: NextRequest) { return run(request) }
+export async function GET(request: NextRequest) {
+  return observeScheduledJob(request, () => run(request))
+}
 export async function POST(request: NextRequest) { return run(request) }

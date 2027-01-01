@@ -1,3 +1,4 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { processManualEmailOutbox } from '@/lib/email/manualEmailOutbox'
@@ -79,7 +80,7 @@ async function run(request: NextRequest, body: Record<string, unknown> = {}) {
 }
 
 export async function GET(request: NextRequest) {
-  return run(request)
+  return observeScheduledJob(request, () => run(request))
 }
 
 export async function POST(request: NextRequest) {

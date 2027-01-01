@@ -1,3 +1,4 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 import { NextResponse, type NextRequest } from 'next/server'
 import { authorizeScheduledRequest } from '@/lib/automation/scheduledAuth'
 import { listRetentionCronCompanyIds } from '@/lib/gdpr/retentionCronCompanies'
@@ -6,7 +7,11 @@ import { supabaseService } from '@/lib/supabase/service'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
 
-export async function GET(request:NextRequest) {
+export async function GET(request: NextRequest) {
+  return observeScheduledJob(request, () => executeScheduledJob(request))
+}
+
+async function executeScheduledJob(request: NextRequest) {
   if (!authorizeScheduledRequest({request,dedicatedSecretEnv:'AI_RETENTION_CRON_SECRET',allowVercelCron:true})) {
     return NextResponse.json({ok:false},{status:401})
   }

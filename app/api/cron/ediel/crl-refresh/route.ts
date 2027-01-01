@@ -1,3 +1,4 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 // CRL refresh every minute (A-CRL-HAMTNING, SV.15). Fetches a CDP of a current trust edition
 // from three minutes before the saved list's nextUpdate
 // (https, or LDAP for EDIEL CA v2/v3 with the signature bound to the named CA)
@@ -14,6 +15,10 @@ export const dynamic = 'force-dynamic'
 export const maxDuration = 300
 
 export async function GET(request: NextRequest) {
+  return observeScheduledJob(request, () => executeScheduledJob(request))
+}
+
+async function executeScheduledJob(request: NextRequest) {
   if (!authorizeScheduledRequest({ request, dedicatedSecretEnv: 'EDIEL_CRL_REFRESH_CRON_SECRET' })) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 })
   }

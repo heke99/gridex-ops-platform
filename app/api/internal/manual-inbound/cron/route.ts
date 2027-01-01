@@ -1,3 +1,4 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 // app/api/internal/manual-inbound/cron/route.ts
 //
 // Internal cron that polls the configured MANUAL operations mailbox(es) over IMAP
@@ -98,7 +99,7 @@ async function run(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
-  return run(request)
+  return observeScheduledJob(request, () => run(request))
 }
 
 export async function POST(request: NextRequest) {

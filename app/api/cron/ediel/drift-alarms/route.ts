@@ -1,3 +1,4 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 // Steg 4: driftlarm för Ediel (cron, pollning, köer, kvittensfrist, negativa kvittenser).
 import { timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
@@ -147,5 +148,5 @@ async function runHeldDgiE66Sweep(environments: Array<'test' | 'production'>) {
 }
 
 export async function GET(request: NextRequest) {
-  return POST(request)
+  return observeScheduledJob(request, () => POST(request))
 }

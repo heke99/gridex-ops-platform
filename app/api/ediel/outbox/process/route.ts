@@ -1,3 +1,4 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 import { timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { readEdielOutboxRunResponse } from '@/lib/ediel/outbox/batchReadResponse'
@@ -118,7 +119,7 @@ async function runOutboxProcessor(request: NextRequest, body: Record<string, unk
 }
 
 export async function GET(request: NextRequest) {
-  return runOutboxProcessor(request)
+  return observeScheduledJob(request, () => runOutboxProcessor(request))
 }
 
 export async function POST(request: NextRequest) {
