@@ -1,6 +1,5 @@
 "use server";
 
-import { requestPreviewAdvice } from "@/lib/admin/customerCardAdvice";
 import { revalidatePath } from "next/cache";
 import { requireAdminActionAccess, requirePlatformAdminAccess } from "@/lib/admin/guards";
 import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions";
@@ -156,7 +155,7 @@ async function writeSafeZ01RepairFailedEventFromAction(params: {
     environment,
     nextRequiredAction: isMissingFacility
       ? Z01_FACILITY_IDENTIFIER_NEXT_ACTION
-      : "Kontrollera först om begäran redan har sparats. Be systemansvarig om hjälp innan du försöker igen.",
+      : `Granska Vercel-loggen för reparationsåtgärden och kör om när felet är åtgärdat. Teknisk orsak: ${errorMessage}`,
   });
 }
 
@@ -262,7 +261,7 @@ export async function repairZ01CustomerInfoRequestAction(
   const environment = (formValue(formData, "environment") ?? "production") as EdielEnvironment;
 
   if (!gridOwnerDataRequestId && !customerInfoRequestId) {
-    throw new Error("Välj den begäran om kunduppgifter som du vill kontrollera.");
+    throw new Error("Ange grid_owner_data_request_id eller customer_info_request_id.");
   }
 
   // Server-side ownership verification: confirm the GODR belongs to this company
@@ -373,7 +372,7 @@ export async function dryRunZ01RepairAction(
   const environment = (formValue(formData, "environment") ?? "production") as EdielEnvironment;
 
   if (!gridOwnerDataRequestId && !customerInfoRequestId) {
-    throw new Error("Välj den begäran om kunduppgifter som du vill kontrollera.");
+    throw new Error("Ange grid_owner_data_request_id eller customer_info_request_id.");
   }
 
   // Server-side ownership verification. We also derive the customer_id from the
@@ -420,7 +419,12 @@ export async function dryRunZ01RepairAction(
   // columns payload/created_by — matching addCustomerInfoRequestEvent and the
   // finalizer audit insert in z01Finalizer.ts.
   if (customerInfoRequestId && resolvedCustomerId) {
-    const summary = requestPreviewAdvice(result);
+    const summary = [
+      `wouldCreateOutbound: ${result.wouldCreateOutbound}`,
+      `wouldPrepareEdielMessage: ${result.wouldPrepareEdielMessage}`,
+      `wouldClearBlocker: ${result.wouldClearBlocker}`,
+      ...(result.warnings.length > 0 ? result.warnings.map((w) => `warning: ${w.code} — ${w.message}`) : []),
+    ].join(' | ');
 
     const { error: auditError } = await supabaseService
       .from("customer_info_request_events")
@@ -445,7 +449,7 @@ export async function dryRunZ01RepairAction(
       auditError &&
       !["42703", "PGRST204", "PGRST205"].includes(String((auditError as { code?: string }).code ?? ""))
     ) {
-      throw new Error("Provkörningen kunde inte bekräftas. Kontrollera historiken på kundkortet innan du fortsätter.", { cause: auditError });
+      throw new Error(`Kunde inte spara torrkörningens revisionshändelse: ${auditError.message}`);
     }
   }
 

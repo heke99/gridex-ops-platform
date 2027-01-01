@@ -57,6 +57,48 @@ export function signatureAdvice(value: unknown): string {
   return knownCustomerAdvice(message) ?? unconfirmed
 }
 
+// Behåll de kända beskeden i omdirigeringen. Lägg till nästa steg i vyn.
+function withNextStep(message: string): string {
+  switch (message) {
+    case 'Kunden hittades inte.':
+      return message + ' Öppna kundlistan och välj kunden på nytt.'
+    case 'Kundavtalet hittades inte.':
+    case 'Avtalet tillhör inte kunden eller bolaget.':
+      return message + ' Öppna kundkortet och välj rätt avtal.'
+    case 'Avtalet kan inte skickas för signering i nuvarande status.':
+      return message + ' Kontrollera avtalets status på kundkortet.'
+    case 'Avtalet är redan signerat.':
+      return message + ' Kontrollera signeringstiden högst upp på sidan.'
+    case 'Kunden måste ha en giltig e-postadress för online-signering.':
+      return message + ' Kontrollera adressen med kunden och spara den på kundkortet.'
+    case 'Kunden hanteras av behörig handläggare.':
+      return message + ' Lämna över ärendet till en behörig kollega.'
+    case 'Ditt medlemskap i bolaget behöver vara aktivt för att begära underskrift.':
+    case 'Du saknar behörighet för valt bolag.':
+    case 'Du saknar behörighet för kundens bolag.':
+    case 'Du saknar aktiv ändringsbehörighet för valt bolag.':
+      return message + ' ' + accessAdvice
+    case 'Bolaget är pausat eller inte operativt. Ändringar är blockerade tills bolaget återaktiveras.':
+    case 'Bolaget måste vara aktivt innan signeringslänken kan skickas.':
+      return message + ' Be systemansvarig kontrollera bolagets status.'
+    case 'Kunden saknar bolagskoppling och kan därför inte ändras säkert.':
+      return message + ' Be systemansvarig kontrollera vilket bolag kunden tillhör.'
+    case 'Anläggningen tillhör inte kunden eller bolaget.':
+    case 'Avtalets mätpunkt kunde inte bekräftas för anläggningen.':
+      return message + ' Kontrollera anläggningen och mätpunkten på kundkortet.'
+    default:
+      return message
+  }
+}
+
+export function signaturePageAdvice(value: unknown): string {
+  const message = signatureAdvice(value)
+  if (message.startsWith('Signeringslänken kan inte skickas. Bolagets e-postinställningar saknar ')) {
+    return message + ' Be bolagets administratör komplettera inställningarna.'
+  }
+  return withNextStep(message)
+}
+
 export function documentAdvice(error: unknown): string {
   const message = error instanceof Error ? error.message : ''
   switch (message) {
@@ -65,9 +107,9 @@ export function documentAdvice(error: unknown): string {
     case 'Välj anläggning och bekräfta att den signerade fullmakten omfattar leverantörsbyte.':
     case 'Välj ett signerat avtal för den här kunden och anläggningen.':
     case 'Avtalets mätpunkt kunde inte bekräftas för anläggningen.':
-      return message
+      return withNextStep(message)
     default:
-      return knownCustomerAdvice(message) ?? 'Kontrollera att rätt kund, bolag och anläggning är valda innan du laddar upp dokumentet.'
+      return withNextStep(knownCustomerAdvice(message) ?? 'Kontrollera att rätt kund, bolag och anläggning är valda innan du laddar upp dokumentet.')
   }
 }
 
@@ -102,38 +144,6 @@ export function meteringPointAdvice(issues: ReadonlyArray<{ path: readonly Prope
     }
   })
   return 'Mätpunkten kunde inte sparas. ' + [...new Set(advice)].join(' ')
-}
-
-export function requestPreviewAdvice(result: {
-  wouldCreateOutbound: boolean
-  wouldPrepareEdielMessage: boolean
-  wouldClearBlocker: boolean
-  warnings: ReadonlyArray<{ code: string }>
-}) {
-  const advice = result.warnings.map(({ code }) => {
-    switch (code) {
-      case 'no_identifier':
-      case 'godr_not_found':
-      case 'cir_not_found':
-        return 'Välj en befintlig begäran på kundkortet.'
-      case 'outbound_already_has_route':
-      case 'already_finalized':
-        return 'Kontrollera det befintliga utskicket innan du fortsätter.'
-      case 'route_profile_disabled':
-      case 'production_route_profile_not_ready':
-      case 'route_profile_missing':
-      case 'previously_blocked_route_missing':
-        return 'Be bolagets administratör kontrollera hur begäran kan skickas till nätägaren.'
-      default:
-        return 'Kontrollera begärans status innan du fortsätter.'
-    }
-  })
-  return [
-    result.wouldCreateOutbound ? 'Ett utskick skulle skapas.' : 'Inget nytt utskick skulle skapas.',
-    result.wouldPrepareEdielMessage ? 'Ett meddelande skulle förberedas.' : 'Inget nytt meddelande skulle förberedas.',
-    result.wouldClearBlocker ? 'Spärren skulle tas bort.' : 'Ingen spärr skulle tas bort.',
-    ...new Set(advice),
-  ].join(' ')
 }
 
 export function endedMandateAdvice(status: 'revoked' | 'replaced' | 'expired') {

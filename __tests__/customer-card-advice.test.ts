@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import {
   documentAdvice, earlyStartError, endedMandateAdvice, meteringPointAdvice, periodAdvice,
-  requestPreviewAdvice, signatureAdvice, signatureEvidenceAdvice,
+  signatureAdvice, signatureEvidenceAdvice, signaturePageAdvice,
 } from '@/lib/admin/customerCardAdvice'
 import { INCOMPLETE_DRAFT_SIGNING_MESSAGE } from '@/lib/customer-contracts/organizationSigning'
 import { INVOICE_FEE_REFUSED_MESSAGE } from '@/lib/customer-contracts/invoiceFeeRule'
@@ -65,13 +65,20 @@ it('visar varje relevant råd en gång utan fältnamn eller valideringsfel', () 
   expect(message).not.toMatch(/_|child|PGRST/)
 })
 
-it('visar vad provkörningen skulle göra och lämnar varningar till loggen', () => {
-  const warnings = [{ code: 'route_profile_disabled', message: privateDetail }, { code: privateDetail, message: privateDetail }]
-  const advice = requestPreviewAdvice({ wouldCreateOutbound: true, wouldPrepareEdielMessage: false, wouldClearBlocker: false, warnings })
-  expect(advice).toContain('Ett utskick skulle skapas')
-  expect(advice).toContain('Inget nytt meddelande')
-  expect(advice).toContain('Ingen spärr')
-  expect(advice).toContain('administratör')
-  expect(advice).not.toMatch(/_|private|PGRST/i)
-  expect(warnings[0].message).toBe(privateDetail)
+it.each([
+  ['Kundavtalet hittades inte.', 'Öppna kundkortet'],
+  ['Avtalet är redan signerat.', 'Kontrollera signeringstiden'],
+  ['Avtalet tillhör inte kunden eller bolaget.', 'välj rätt avtal'],
+  ['Kunden hittades inte.', 'Öppna kundlistan'],
+  ['Kunden hanteras av behörig handläggare.', 'Lämna över'],
+  [sender + 'en verifierad domän.', 'Be bolagets administratör'],
+])('visar nästa steg för ett känt besked utan att ändra omdirigeringen', (message, action) => {
+  expect(signatureAdvice(Error(message))).toBe(message)
+  expect(signaturePageAdvice(message)).toContain(action)
+  expect(signaturePageAdvice(message + privateDetail)).not.toContain(privateDetail)
+})
+
+it('hjälper kunden till rätt anläggning när dokumentets mätpunkt är oklar', () => {
+  expect(documentAdvice(Error('Avtalets mätpunkt kunde inte bekräftas för anläggningen.')))
+    .toContain('Kontrollera anläggningen och mätpunkten')
 })

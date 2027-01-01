@@ -1,4 +1,4 @@
-import { earlyStartNotice, signatureAdvice } from '@/lib/admin/customerCardAdvice'
+import { earlyStartNotice, signaturePageAdvice } from '@/lib/admin/customerCardAdvice'
 import { signatureEmailBlocker } from '@/lib/customer-contracts/signatureEmailReadiness'
 import { protectedCustomerAccess } from '@/lib/customers/protectedIdentity'
 import { FIRST_MAIL_HOLD, firstMailApproverText } from '@/lib/email/firstMailApproval'
@@ -286,12 +286,12 @@ export default async function ContractSignatureAdminPage({
       ) : null}
       {query.warning ? (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          {signatureAdvice(query.warning)}
+          {signaturePageAdvice(query.warning)}
         </div>
       ) : null}
       {query.error ? (
         <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
-          {signatureAdvice(query.error)}
+          {signaturePageAdvice(query.error)}
         </div>
       ) : null}
 
@@ -339,16 +339,16 @@ export default async function ContractSignatureAdminPage({
             {!canWrite
               ? 'En behörig handläggare behöver skicka signeringslänken. Du kan följa avtalet och signeringshistoriken här.'
               : contract.signed_at
-              ? 'Avtalet är redan signerat och signeringsbeviset är låst.'
+              ? 'Avtalet är redan signerat och signeringsbeviset är låst. Kontrollera signeringstiden högst upp på sidan.'
               : savedBlocker
               ? savedBlocker
               : !companyCanSend
-              ? SIGNATURE_COMPANY_NOT_OPERATIONAL
+              ? signaturePageAdvice(SIGNATURE_COMPANY_NOT_OPERATIONAL)
               : emailBlocker
-              ? emailBlocker
+              ? signaturePageAdvice(emailBlocker)
               : !siteReady
                 ? 'Välj och spara rätt anläggning på kundkortets avtal för att kunna skicka signeringslänken.'
-                : 'Avtalet kan inte skickas för signering i nuvarande livscykelstatus.'}
+                : 'Avtalet kan inte skickas för signering i nuvarande status. Kontrollera avtalets status på kundkortet.'}
           </p>
         </section>
       ) : null}
