@@ -2,6 +2,7 @@
 // Run from the repository root, followed by npm run api:materialize.
 // The staged agreement documents were never published as routes. Keep all earlier published URLs.
 import fs from 'node:fs'
+import { writeImmutableOpenApi } from './lib/write-immutable-openapi.cjs'
 import { prepareNoticeDays } from './prepare-notice-days-openapi.mjs'
 import { releaseManifestSchemas, documentVersionedOpenApiHeaders } from './lib/openapi-release-schemas.cjs'
 
@@ -56,15 +57,19 @@ const outputs = specs.map((spec, i) => {
   const current = `${directory}/${name}.json`
   const file = pinned(version, name)
   const bytes = JSON.stringify(spec, null, 2) + '\n'
-  if (fs.existsSync(file) && read(file) !== bytes) throw new Error('Immutable document differs at ' + file)
+  try {
+    if (read(file) !== bytes) throw new Error('Immutable document differs at ' + file)
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+  }
   if (![read(pinned(published, name)), bytes].includes(read(current))) throw new Error('Unexpected edits to ' + current)
   return { name, current, file, bytes }
 })
-for (const { name, current, file, bytes } of outputs) {
-  fs.writeFileSync(current, bytes)
+for (const { name, file, bytes } of outputs) {
   // The standalone archive is outside the three-document release manifest.
-  if (name === 'poa-archive-v1' && !fs.existsSync(file)) {
+  if (name === 'poa-archive-v1') {
     fs.mkdirSync(`${directory}/releases/${version}`, { recursive: true })
-    fs.writeFileSync(file, bytes, { flag: 'wx' })
+    writeImmutableOpenApi(file, bytes)
   }
 }
+for (const { current, bytes } of outputs) fs.writeFileSync(current, bytes)

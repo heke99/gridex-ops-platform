@@ -2,6 +2,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 // Stage company signatory, portal and archive documentation before coordinated publication. Keep old documents immutable.
 const fs = require('node:fs')
+const { writeImmutableOpenApi } = require('./lib/write-immutable-openapi.cjs')
 const { releaseManifestSchemas, documentVersionedOpenApiHeaders } = require('./lib/openapi-release-schemas.cjs')
 
 const VERSION = '2027-01-01.1'
@@ -114,6 +115,5 @@ for (const [name, prepare] of Object.entries({
   documentVersionedOpenApiHeaders(spec)
   const file = `${dir}/${name}.json`
   const content = JSON.stringify(spec, null, 2) + '\n'
-  if (!fs.existsSync(file)) fs.writeFileSync(file, content, { flag: 'wx' })
-  else if (fs.readFileSync(file, 'utf8') !== content) throw new Error('Release already exists with different content')
+  writeImmutableOpenApi(file, content)
 }
