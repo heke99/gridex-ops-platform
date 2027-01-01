@@ -14,6 +14,7 @@ const register = [
   'gridex_registry_import.link_verified_grid_owner_sources_v1',
   'gridex_registry_import.refresh_grid_owners_v1',
   // Settle shared owners against the published registry file; every owner they pick has no company.
+  'gridex_registry_import.registry_electricity_owners_v1',
   'gridex_registry_import.registry_owner_inputs_v1',
   'gridex_registry_import.registry_owner_recheck_v1',
   'gridex_registry_import.registry_owner_work_v1',
@@ -35,6 +36,8 @@ const platform = [
   ...register,
   // Reads only the shared owner that the registry verification just returned. Only the server may call it.
   'public.ediel_recheck_registry_grid_owners_v1',
+  // Moves grid areas on the shared map from a reviewed list. Reads only the owner the map points to and writes no owner row.
+  'public.ediel_settle_registry_grid_areas_v1',
   // Only prefers a company without own rows about the receiver; every read is bound to that company.
   'public.ediel_recipient_check_next_v1',
   'public.gridex_audit_critical_row_change',

@@ -115654,6 +115654,7 @@ export type Database = {
         Args: { p_actor_user_id: string; p_company_id: string }
         Returns: number
       }
+      ediel_grid_areas_without_owner_v1: { Args: never; Returns: Json }
       ediel_grid_owner_send_approve_v1: {
         Args: {
           p_actor_user_id: string
@@ -117341,6 +117342,13 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_registry_certificate_candidates_v1: {
+        Args: never
+        Returns: {
+          actor_id: string
+          ediel_id: string
+        }[]
+      }
       ediel_registry_dispatch_source_v1: {
         Args: {
           p_application_reference: string
@@ -118404,6 +118412,10 @@ export type Database = {
       ediel_set_wrong_recipient_erasure_v1: {
         Args: { p_actor_user_id: string; p_enabled: boolean; p_reason: string }
         Returns: undefined
+      }
+      ediel_settle_registry_grid_areas_v1: {
+        Args: { p_person?: string }
+        Returns: Json
       }
       ediel_settle_registry_grid_owners_v1: {
         Args: { p_person?: string }
