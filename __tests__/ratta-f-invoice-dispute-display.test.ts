@@ -9,7 +9,7 @@ vi.mock('@/lib/supabase/service', async () => {
   const { createClient } = await import('@supabase/supabase-js')
   return { supabaseService: createClient('https://f.invalid', 'k', { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: transport } }) }
 })
-import { withInvoiceDisputes } from '@/lib/customer-portal/invoiceDisputes'
+import { withPublicInvoiceDisputes, withInvoiceDisputes } from '@/lib/customer-portal/invoiceDisputes'
 import { portalInvoiceStatusLabel } from '@/lib/customer-portal/format'
 import { PREVIOUS_CAPTURE, schemaBefore } from './helpers/forwardMigration'
 
@@ -21,6 +21,7 @@ it('märker bara den bestridda fakturan i rätt bolag', async () => {
     expect(url.searchParams.get('company_id')).toBe('eq.bolag')
     return Response.json(url.pathname.endsWith('/customer_invoices') ? [{ id: 'a', canonical_export_item_id: 'i-a' }, { id: 'b', canonical_export_item_id: 'i-b' }] : [{ id: 'i-a' }])
   })
+  expect((await withPublicInvoiceDisputes('bolag', invoices)).map(row => row.status)).toEqual(['disputed', 'overdue', 'credited'])
   expect((await withInvoiceDisputes('bolag', invoices)).map(portalInvoiceStatusLabel)).toEqual(['Bestridd', 'Förfallen', 'Krediterad'])
 })
 it('visar fakturorna som tidigare när tvistläget inte går att läsa', async () => {

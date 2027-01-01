@@ -185,6 +185,7 @@ export const WEAK_CONTROL: Record<string, string> = {
 
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
+  gridex_control_tower_counts_v1: 'Bara service_role. Endast bolags-id, inga andra rad-id. Egna och främmande bolag samt plattformsläget provas i control-tower-counts.test.ts.',
   gridex_set_signer_authority_mode_v1: 'Bolagsinställningen har endast bolag och aktör. Annat bolag nekas.',
   gridex_record_company_signer_v1: '!Enbart engångskoden väljer begäran. Ogiltig kod nekas och giltig kod prövas i s-company-signer-sql.',
   gridex_create_legal_template_version: 'Plattformens gemensamma mall. Tar modul och text men varken bolag eller id från en kund. Bara service_role har körrätt.',

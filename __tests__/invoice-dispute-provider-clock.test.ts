@@ -72,7 +72,11 @@ describe('Disputes preserve the signed provider event clock', () => {
     expect(again.status).toBe(409)
     expect((await again.json()).code).toBe('invoice_dispute_unconfirmed')
     expect(m.providerCalls).toBe(1)
-    expect((await submit({ confirmedNotRegistered: true })).status).toBe(200)
+    for (const id of ['previous', '']) {
+      expect((await submit({ confirmedNotRegistered: true, requestId: id })).status).toBe(409)
+    }
+    expect(m.providerCalls).toBe(1)
+    expect((await submit({ confirmedNotRegistered: true, requestId: 'first' })).status).toBe(200)
     expect(m.providerCalls).toBe(2)
     // Ett bekräftat bestridande skickas inte igen.
     expect((await submit()).status).toBe(200)

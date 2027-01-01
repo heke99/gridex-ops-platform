@@ -15,7 +15,7 @@ const fixtureSdk=vi.hoisted(()=>({value:null as ProdatOwnSourceReadingSdk|null,r
 const early=vi.hoisted(()=>({sender:vi.fn(),facts:vi.fn()}))
 vi.mock('@/lib/ediel/prodat/receivedSenderTransport',async importOriginal=>({
  ...await importOriginal<typeof import('@/lib/ediel/prodat/receivedSenderTransport')>(),receivedSenderTransportIssues:early.sender}))
-vi.mock('@/lib/ediel/prodat/receivedOwnFacts',()=>({receivedOwnFactIssues:early.facts}))
+vi.mock('@/lib/ediel/prodat/receivedOwnFacts',()=>({ repliedOutsideEdiel: async () => false, receivedOwnFactIssues:early.facts}))
 vi.mock('@/lib/supabase/service',async()=>{
  const {createProdatOwnSourceReadingSdk}=await import('./helpers/prodatOwnSourceReadingFixture')
  fixtureSdk.value=createProdatOwnSourceReadingSdk()

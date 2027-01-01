@@ -5,10 +5,7 @@ import { createHash } from 'node:crypto'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { supabaseService } from '@/lib/supabase/service'
-import {
-  listCanonicalAckConflictEvents,
-  listCanonicalDuplicateBlockEvents,
-} from '@/lib/ediel/db'
+import { controlTowerCounts, type ControlTowerCounts } from './controlTowerCounts'
 
 export type EdielOpsTone = 'success' | 'warning' | 'danger' | 'info'
 
@@ -49,6 +46,7 @@ export type EdielOpsReadinessCheck = {
 
 export type EdielControlTowerOperationsSummary = {
   generatedAt: string
+  counts: ControlTowerCounts | null
   companyId: string | null
   scope: 'platform' | 'tenant'
   metrics: EdielOpsMetric[]
@@ -415,82 +413,9 @@ export async function buildEdielControlTowerOperationsSummary(params: {
   const nowIso = now.toISOString()
 
   const [
-    totalMessages,
-    failedMessages,
-    inbound24h,
-    sent24h,
-    queuedOutbound,
-    overdueViewCount,
-    missingContrl,
-    missingAperak,
-    duplicateEvents,
-    ackConflictEvents,
-    unresolvedOutbound,
-    routeLessOutbound,
-    failedPreflight,
-    failedEvents,
-    activeActorSettings,
-    enabledRouteProfiles,
-    disabledRouteProfiles,
-    activeRules,
-    productionQueued,
-    activeMailboxes,
-    recentFailedMessages,
-    recentFailedEvents,
-    recentAudit,
-    reportStarts,
+    counts, recentFailedMessages, recentFailedEvents, recentAudit, reportStarts,
   ] = await Promise.all([
-    safeCount('ediel_messages', companyId),
-    safeCount('ediel_messages', companyId, [{ column: 'status', value: 'failed' }]),
-    safeCount('ediel_messages', companyId, [
-      { column: 'direction', value: 'inbound' },
-      { column: 'created_at', op: 'gte', value: last24h },
-    ]),
-    safeCount('ediel_messages', companyId, [
-      { column: 'direction', value: 'outbound' },
-      { column: 'message_sent_at', op: 'gte', value: last24h },
-    ]),
-    safeCount('ediel_messages', companyId, [
-      { column: 'direction', value: 'outbound' },
-      { column: 'status', op: 'in', value: ['draft', 'prepared', 'queued'] },
-    ]),
-    safeCount('ediel_overdue_message_acks_v', companyId),
-    safeCount('ediel_messages', companyId, [
-      { column: 'requires_contrl', value: true },
-      { column: 'message_family', op: 'neq', value: 'CONTRL' },
-      { column: 'contrl_status', op: 'in', value: ['pending', 'failed', 'rejected'] },
-    ]),
-    safeCount('ediel_messages', companyId, [
-      { column: 'requires_aperak', value: true },
-      { column: 'message_family', op: 'in', value: ['PRODAT', 'UTILTS', 'UTILTS_ERR'] },
-      { column: 'aperak_status', op: 'in', value: ['pending', 'failed', 'rejected'] },
-    ]),
-    listCanonicalDuplicateBlockEvents({ companyId, limit: 25 }).catch(() => []),
-    listCanonicalAckConflictEvents({ companyId, limit: 25 }).catch(() => []),
-    safeCount('outbound_requests', companyId, [{ column: 'channel_type', value: 'unresolved' }]),
-    safeCount('ediel_messages', companyId, [
-      { column: 'direction', value: 'outbound' },
-      { column: 'communication_route_id', op: 'is', value: null },
-      { column: 'status', op: 'in', value: ['draft', 'prepared', 'queued', 'failed'] },
-    ]),
-    safeCount('ediel_messages', companyId, [
-      { column: 'status', value: 'failed' },
-      { column: 'failure_reason', op: 'ilike', value: '%preflight%' },
-    ]),
-    safeCount('ediel_message_events', companyId, [
-      { column: 'event_type', value: 'failed' },
-      { column: 'created_at', op: 'gte', value: last24h },
-    ]),
-    safeCount('ediel_actor_settings', companyId, [{ column: 'is_active', value: true }]),
-    safeCount('ediel_route_profiles', companyId, [{ column: 'is_enabled', value: true }]),
-    safeCount('ediel_route_profiles', companyId, [{ column: 'is_enabled', value: false }]),
-    safeCount('ediel_message_rules', companyId, [{ column: 'is_active', value: true }]),
-    safeCount('ediel_messages', companyId, [
-      { column: 'environment', value: 'production' },
-      { column: 'direction', value: 'outbound' },
-      { column: 'status', op: 'in', value: ['prepared', 'queued'] },
-    ]),
-    safeCount('ediel_mailboxes', companyId, [{ column: 'is_active', value: true }]),
+    controlTowerCounts(params.scope, companyId, last24h),
     safeRows<RawEdielMessage>({
       page: params.failedPage ?? 1,
       table: 'ediel_messages',
@@ -517,9 +442,29 @@ export async function buildEdielControlTowerOperationsSummary(params: {
     params.scope === 'platform' ? listReportStarts(companyId, params.reportStartPage) : null,
   ])
 
-  const ackOverdue = overdueViewCount
-  const duplicateBlocked = duplicateEvents.length
-  const ackConflicts = ackConflictEvents.length
+  const incidentCounts = new Map<string, number>()
+  const warningsPage = { ...recentFailedEvents, items: recentFailedEvents.items.map(row => eventIncident(row, incidentCounts)) }
+  const failedPage = { ...recentFailedMessages, items: recentFailedMessages.items.map(messageIncident) }
+  const lists = {
+    generatedAt: nowIso, companyId, scope: params.scope, counts, reportStarts,
+    warnings: warningsPage, failedMessages: failedPage, incidents: [...failedPage.items, ...warningsPage.items],
+    auditTimeline: recentAudit.items.map(row => auditIncident(row, incidentCounts)),
+  }
+  if (!counts) {
+    const title = 'Driftläget kunde inte hämtas'
+    const description = 'Antalen är okända. Läs in sidan igen innan du bedömer om bolaget är redo.'
+    const issue: EdielOpsReadinessCheck = { key: 'counts', status: 'blocked', label: title, description }
+    return {
+      ...lists, metrics: [], monitors: [], readiness: [issue],
+      sendLock: { status: 'blocked', title, description, blockers: [issue], warnings: [] },
+    }
+  }
+  const {
+    totalMessages, failedMessages, inbound24h, sent24h, ackOverdue,
+    missingContrl, missingAperak, duplicateBlocked, ackConflicts, unresolvedOutbound,
+    routeLessOutbound, failedPreflight, failedEvents, activeActorSettings, enabledRouteProfiles,
+    activeRules, productionQueued, activeMailboxes,
+  } = counts
   const routeFailures = unresolvedOutbound + routeLessOutbound
   const transportFailures = failedEvents + failedMessages
   const smtpConfigured = hasEnv('EDIEL_SMTP_HOST') && hasEnv('EDIEL_SMTP_USER') && hasEnv('EDIEL_SMTP_PASS')
@@ -716,23 +661,10 @@ export async function buildEdielControlTowerOperationsSummary(params: {
     })
   }
 
-  const incidentCounts = new Map<string, number>()
-  const warningsPage = { ...recentFailedEvents, items: recentFailedEvents.items.map(row => eventIncident(row, incidentCounts)) }
-  const failedPage = { ...recentFailedMessages, items: recentFailedMessages.items.map(messageIncident) }
   const sendLockStatus = blockers.length > 0 ? 'blocked' : warnings.length > 0 ? 'warning' : 'ready'
 
   return {
-    generatedAt: nowIso,
-    companyId,
-    scope: params.scope,
-    metrics,
-    monitors,
-    readiness,
-    reportStarts,
-    warnings: warningsPage,
-    failedMessages: failedPage,
-    incidents: [...failedPage.items, ...warningsPage.items],
-    auditTimeline: recentAudit.items.map(row => auditIncident(row, incidentCounts)),
+    ...lists, metrics, monitors, readiness,
     sendLock: {
       status: sendLockStatus,
       title:

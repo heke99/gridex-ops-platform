@@ -8,7 +8,7 @@ const io=vi.hoisted(()=>({rows:{} as Record<string,Record<string,unknown>[]>,cal
 // The task for lines without an answer has its own tests against the whole database (r4456-prodat-blandat).
 vi.mock('@/lib/ediel/flows/prodatAnswerReview',()=>({recordAnswerReview:async()=>undefined}))
 // Bolagets egna uppgifter har egna prov (ediel-prodat-received-own-facts).
-vi.mock('@/lib/ediel/prodat/receivedOwnFacts', () => ({ receivedOwnFactIssues: async () => [] }))
+vi.mock('@/lib/ediel/prodat/receivedOwnFacts', () => ({ repliedOutsideEdiel: async () => false, receivedOwnFactIssues: async () => [] }))
 vi.mock('@/lib/supabase/service',async()=>({supabaseService:(await import('./helpers/sourceOwnerTestDatabase')).sourceOwnerTestDatabase(io)}))
 vi.mock('@/lib/ediel/core/referenceRegistry',async(importOriginal)=>({...await importOriginal<typeof import('@/lib/ediel/core/referenceRegistry')>(),buildEdielInterchangeReference:()=>String(++io.interchangeNo).padStart(14,'0')}))
 vi.mock('@/lib/ediel/db',()=>({

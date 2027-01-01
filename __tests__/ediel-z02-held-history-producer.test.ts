@@ -13,7 +13,7 @@ const io=vi.hoisted(()=>({message:{} as EdielMessageRow,tables:{} as Record<stri
  actualDecision:null as import('@/lib/ediel/core/runtimeDecision').CanonicalRuntimeDecision|null,
  readKind:'null' as 'null'|'denied'|'undefined'|'malformed'|'falseError'|'zeroError'|'emptyError'|'undefinedError'|'nanError'|'missingError'|'thrown', runtimeMessage:null as EdielMessageRow|null, runtimeActive:false, tableError:'', mutationStage:'' as string, mutationApplied:0, permissions:{} as Record<string,boolean>, permissionError:'', registryFailure:false, registryKind:'valid', mixedConcurrent:false, executorActor:'' as string, mutation:'' as string, unconfirmed:false, captureFailure:false, deliveredDecision:null as import('@/lib/ediel/core/runtimeDecision').CanonicalRuntimeDecision|null}))
 // Bolagets egna fakta (SIM-12) hör inte till det här provet. De prövas i ediel-prodat-sender-runtime.test.ts och ediel-prodat-received-own-facts.test.ts.
-vi.mock('@/lib/ediel/prodat/receivedOwnFacts',()=>({receivedOwnFactIssues:async()=>[]}))
+vi.mock('@/lib/ediel/prodat/receivedOwnFacts',()=>({ repliedOutsideEdiel: async () => false, receivedOwnFactIssues:async()=>[]}))
 // The task for lines without an answer has its own tests against the whole database (r4456-prodat-blandat).
 vi.mock('@/lib/ediel/flows/prodatAnswerReview',()=>({recordAnswerReview:async()=>undefined}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:(name:string,args:Record<string,unknown>)=>sourceRpc(name,args),from:(table:string)=>tablePort(table)}}))

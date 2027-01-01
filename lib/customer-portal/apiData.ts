@@ -1,3 +1,4 @@
+import { withPublicInvoiceDisputes } from '@/lib/customer-portal/invoiceDisputes'
 import { withDocumentContractReferences } from './portalAgreementReferences'
 import { ApiInputError } from '@/lib/api/strictRequest'
 import { supabaseService } from '@/lib/supabase/service'
@@ -443,7 +444,7 @@ export async function listPortalInvoices(context: PortalCustomerContext, route =
       .limit(100) as ListResult,
   ])
 
-  return withInvoiceCreditTotals(context.companyId, invoices)
+  return withPublicInvoiceDisputes(context.companyId, await withInvoiceCreditTotals(context.companyId, invoices))
 }
 
 export async function listPortalInvoicesPage(
@@ -459,7 +460,7 @@ export async function listPortalInvoicesPage(
     orderColumnNotNull: true,
     statuses: PORTAL_PUBLISHED_INVOICE_STATUSES,
   })
-  return { ...result, items: await withInvoiceCreditTotals(context.companyId, result.items) }
+  return { ...result, items: await withPublicInvoiceDisputes(context.companyId, await withInvoiceCreditTotals(context.companyId, result.items)) }
 }
 
 export async function getPortalInvoiceByReference(
@@ -484,7 +485,7 @@ export async function getPortalInvoiceByReference(
   }
   const invoice = (result.data ?? null) as Record<string, unknown> | null
   if (!invoice) return null
-  const [withCredit] = await withInvoiceCreditTotals(context.companyId, [invoice])
+  const [withCredit] = await withPublicInvoiceDisputes(context.companyId, await withInvoiceCreditTotals(context.companyId, [invoice]))
   return withCredit
 }
 

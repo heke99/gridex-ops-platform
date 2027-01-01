@@ -1,3 +1,4 @@
+import RetryDispute from './RetryDispute'
 import { invoicePeriodLastDay } from '@/lib/billing/invoicePaymentPeriod'
 import { customerFileAccess } from '@/lib/customers/protectedIdentity'
 import RestrictedCustomerNotice from '@/components/admin/customers/RestrictedCustomerNotice'
@@ -144,6 +145,10 @@ export default async function InvoiceReviewDetailPage({ params, searchParams }: 
       unstable_rethrow(error)
     }
   }
+  const previous = (detail.item.status_payload as { dispute_request?: { id?: unknown } } | null)?.dispute_request?.id
+  const retryRequest = typeof previous === 'string' && previous && detail.item.provider === 'capway_aptic' &&
+    detail.item.provider_invoice_guid && !['credited', 'cancelled', 'disputed'].includes(String(detail.item.provider_status)) &&
+    user?.id === admin.userId && await canPresentOperationalAction(['billing_underlay.export'], companyId) ? previous : null
   const voidCode = (await searchParams)?.draft_void
   const voidError = typeof voidCode === 'string' && Object.hasOwn(INVOICE_DRAFT_VOID_MESSAGES, voidCode) ? INVOICE_DRAFT_VOID_MESSAGES[voidCode] : null
 
@@ -155,6 +160,7 @@ export default async function InvoiceReviewDetailPage({ params, searchParams }: 
         userEmail={user?.email ?? null}
       />
       <main className="space-y-6 p-6 lg:p-8">
+        {retryRequest && <RetryDispute key={retryRequest} companyId={companyId} itemId={id} requestId={retryRequest} />}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link href={`/admin/billing${billingMonth ? `?month=${billingMonth}` : ''}`} className="text-sm font-semibold text-slate-600 hover:text-slate-950">
             ← Till fakturor
