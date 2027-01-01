@@ -1555,7 +1555,7 @@ async function generateBillingUnderlaysOnce(
     if (input.createdBy) {
       await leaveBillingReview(input.companyId, { customerId: issue.customerId, meteringPointId: issue.meteringPointId }, issue.message, input.createdBy);
     }
-    results.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values", sourceRows: 0, warnings: [issue.message] });
+    results.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values", sourceRows: 0, warnings: [issue.message], ...stopCustomer(issue.customerId) });
   }
 
   const orphaned = values.filter(
