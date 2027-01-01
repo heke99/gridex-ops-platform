@@ -305,3 +305,14 @@ it('mottagna mätvärden går till rätt roll hos ett bolag med två roller och 
     await db.exec('rollback to savepoint roll')
   }
 }, 120_000)
+
+it('fel SMTP-konto stoppar godkännandet och står i klartext på sidan, utan att kontot visas', async () => {
+  await migrate(); await company(2)
+  vi.stubEnv('EDIEL_SMTP_USER', 'annat@konto.example')
+  try {
+    expect(await pressApprove()).toMatchObject({ status: 'prepared' })
+    const html = await panel(false)
+    expect(html).toContain('Kontrollera Ediel-brevlådan och SMTP-kontot för mätvärden.'); expect(html).not.toContain('annat@konto.example')
+  } finally { vi.stubEnv('EDIEL_SMTP_USER', SHARED_ADDRESS) }
+  expect(await panel(false)).not.toContain('SMTP-kontot')
+}, 120_000)

@@ -3,7 +3,7 @@ import Link from 'next/link'
 import ProductionApprovalButton from './ProductionApprovalButton'
 import { attestCompanyProductionAction, withdrawProductionAttestationAction } from '@/app/admin/platform/go-live/approval-actions'
 import { ROLE_LABEL, type ProductionActivationOptions } from '@/lib/ediel/productionActivation'
-import { SERVICE_METERING_WAITS, serviceMeteringWaits } from '@/lib/ediel/productionAttestation'
+import { SERVICE_METERING_WAITS, meteringMailGap, pendingMeteringAccess, serviceMeteringWaits } from '@/lib/ediel/productionAttestation'
 import type { ApprovalGap, AttestedIdentity, ProductionAttestation, ProductionAttestationView } from '@/lib/ediel/productionAttestation'
 import { formatAdminDateTime } from '@/lib/ui/format'
 
@@ -54,9 +54,11 @@ function initialReference(companyId: string, view: ProductionAttestationView | n
 }
 
 /** Superadmins godkännande. gaps är null när listan inte kunde läsas. */
-export function ProductionAttestationPanel({ companyId, view, options, gaps, live }: {
+export function ProductionAttestationPanel({ companyId, view, options, gaps: found, live }: {
   companyId: string; view: ProductionAttestationView | null; options: ProductionActivationOptions | null; gaps: ApprovalGap[] | null; live: boolean
 }) {
+  // Ett fel i kontot stoppar godkännandet före alla andra kontroller och ska därför stå i listan.
+  const gaps = found && view && !live && !pendingMeteringAccess(view) ? [meteringMailGap(companyId), ...found] : found
   const reference = initialReference(companyId, view, live)
   const active = view?.attestations.filter((item) => !item.endedAt) ?? []
   const ended = view?.attestations.filter((item) => item.endedAt) ?? []

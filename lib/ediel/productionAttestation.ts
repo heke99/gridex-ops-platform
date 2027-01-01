@@ -148,6 +148,9 @@ export function pendingMeteringAccess(view: ProductionAttestationView) {
   })
 }
 
+/** Kontot jämförs på servern. Varken adress eller lösenord visas. */
+export const meteringMailGap = (companyId: string): ApprovalGap => ({ text: 'Kontrollera Ediel-brevlådan och SMTP-kontot för mätvärden.', href: `/admin/companies/${companyId}#ediel-actor` })
+
 /** Öppnar rutterna, kontrollerar allt, provkör utan utskick och aktiverar. Varje steg prövas igen i databasen. */
 export async function finishProductionApproval(input: {
   companyId: string; actorUserId: string; selection: readonly string[]; heldDigest: string | null; routeTimeMs?: number
@@ -165,8 +168,7 @@ export async function finishProductionApproval(input: {
   const managed = (view?.attestations ?? []).filter(a => !a.endedAt && !a.settledAt && a.identity.approvalFormVersion === 2)
   const managedFamilies = managed.map(a => a.messageFamily)
   if (view && !pendingMeteringAccess(view)) {
-    return { status: 'waiting', gaps: [{ text: 'Kontrollera Ediel-brevlådan och SMTP-kontot för mätvärden.',
-      href: `/admin/companies/${companyId}#ediel-actor` }] }
+    return { status: 'waiting', gaps: [meteringMailGap(companyId)] }
   }
   // Ett bolag i drift kan ha fått ytterligare en meddelandefamilj godkänd.
   const checked = await syncVerifiedGridOwnerRoutes({ companyId, actorUserId: live ? undefined : actorUserId, timeMs: (input.routeTimeMs ?? 20_000) / 2 })

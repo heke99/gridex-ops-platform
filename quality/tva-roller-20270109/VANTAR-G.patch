@@ -1,0 +1,58 @@
+diff --git a/__tests__/ediel-two-role-metering-route.test.ts b/__tests__/ediel-two-role-metering-route.test.ts
+index d63c8913e..ab2b36e30 100644
+--- a/__tests__/ediel-two-role-metering-route.test.ts
++++ b/__tests__/ediel-two-role-metering-route.test.ts
+@@ -316,3 +316,14 @@ it('fel SMTP-konto stoppar godkännandet och står i klartext på sidan, utan at
+   } finally { vi.stubEnv('EDIEL_SMTP_USER', SHARED_ADDRESS) }
+   expect(await panel(false)).not.toContain('SMTP-kontot')
+ }, 120_000)
++
++it('elhandlarens öppna mätvärdesväg godkänns i sändkontrollen även när bolaget är energitjänst', async () => {
++  await migrate(); await company(2)
++  expect(await pressApprove()).toMatchObject({ status: 'live' })
++  const [route] = await metering(), { evaluateRouteProfileProductionReadiness } = await import('@/lib/ediel/routeProfileProductionReadiness')
++  const check = async () => (await evaluateRouteProfileProductionReadiness({ routeProfileId: route.profile, applyFixes: false, approveProduction: false })).blockers.map(row => row.code)
++  expect(await check()).toEqual([])
++  // En väg utan entydig bindning stoppar fortfarande.
++  await seed(db, `update ediel_route_profiles set metadata=metadata||'{"actor_setting_id":"${ESCO}"}' where id='${route.profile}'`)
++  expect(await check()).not.toEqual([])
++}, 120_000)
+diff --git a/lib/ediel/routeProfileProductionReadiness.ts b/lib/ediel/routeProfileProductionReadiness.ts
+index 40a53bf16..845b539ab 100644
+--- a/lib/ediel/routeProfileProductionReadiness.ts
++++ b/lib/ediel/routeProfileProductionReadiness.ts
+@@ -6,7 +6,7 @@ import { failureText } from '@/lib/failureText'
+ import { readRegistryRouteSource, requireRegistryDispatchSource } from '@/lib/actor-registry/registryMarketSource'
+ import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
+ import { resolveCanonicalActorContext } from '@/lib/ediel/core/actorRegistry'
+-import { operationalProfileRole, processActorRole } from '@/lib/ediel/core/marketRole'
++import { operationalProfileRole, processActorRole, routeActorBinding } from '@/lib/ediel/core/marketRole'
+ import { gridOwnerReceiptTlsAllowed, gridOwnerUtiltsProtection, gridOwnerUtiltsTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
+ import { isEdielAckPlaintextTlsFamily, resolveRouteTransportSecurityMode } from '@/lib/ediel/partyRegistry'
+ import { RECIPIENT_CERTIFICATE_PROBLEMS, type RecipientCertificateProblem } from '@/lib/ediel/recipientCertificateProblems'
+@@ -380,6 +380,15 @@ function registryTlsReady(record: JsonRecord): boolean {
+ // A network E73 profile can be prepared without a recipient certificate.
+ // Its approval still binds the current company, actor, registry source,
+ // communication route and exactly one active company mapping.
++async function boundMeteringRole(companyId: string, profile: RouteProfileRow) {
++  const binding = routeActorBinding(profile)
++  if (!binding) return null
++  const { data, error } = await tenantDb(companyId).unscoped().from('ediel_actor_settings').select('actor_role,role')
++    .eq('id', binding).eq('company_id', companyId).eq('environment', 'production').eq('is_active', true).maybeSingle()
++  if (error) throw error
++  return data ? operationalProfileRole(data) : null
++}
++
+ async function evaluateNetworkRequest(
+   input: RouteProfileProductionReadinessInput, profile: RouteProfileRow, route: CommunicationRouteRow,
+ ): Promise<RouteProfileProductionReadinessResult> {
+@@ -423,7 +432,8 @@ async function evaluateNetworkRequest(
+     return held('grid_owner_utilts_tls_required', 'Kontrollera nätägarens adress, obligatorisk TLS och eventuellt S/MIME-avtal.')
+   }
+ 
+-  const role = processActorRole(profile.application_reference)
++  // En väg utan referens är bunden till en av bolagets profiler. Har bolaget två roller avgör den bindningen rollen.
++  const role = processActorRole(profile.application_reference) ?? await boundMeteringRole(companyId, profile)
+   const sender = await resolveSenderSettings({ companyId, environment: 'production', messageFamily: 'UTILTS', messageCode: 'E73',
+     senderEdielId: profile.sender_ediel_id, applicationReference: profile.application_reference, actorRole: role })
+   if (sender.status !== 'resolved' || sender.matches.length !== 1 ||
