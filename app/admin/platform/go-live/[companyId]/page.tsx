@@ -1,3 +1,4 @@
+import { registerAiListTrialAction } from "../ai-list-trial-actions";
 import { isPlatformSuperAdminRole } from "@/lib/rbac/roleKeys";
 import { runProductionReadinessAction } from "@/app/admin/platform/actor-testing/actions";
 import { FirstZ03Consent } from "@/components/admin/go-live/FirstZ03Consent";
@@ -245,6 +246,19 @@ export default async function PlatformGoLiveCompanyPage({
           : <FirstZ03Consent companyId={companyId} status={firstZ03Load.ok && blockLoad.ok && readinessLoad.ok && summary.company.id === companyId ? firstZ03Load.data : null} contracts={firstContracts?.ok ? firstContracts.data : null} />}
         <FirstMailConsent companyId={companyId} view={firstMailLoad.ok ? firstMailLoad.data : null} />
         <CompanyStartSettings companyId={companyId} brp={brpLoad.ok ? brpLoad.data : null} meteringMail={meteringMailLoad.ok ? meteringMailLoad.data : null} />
+        {admin.isPlatformAdmin && admin.roles.some(isPlatformSuperAdminRole) && summary.company.id === companyId ? (
+          <details className="rounded-2xl border bg-white p-5">
+            <summary className="cursor-pointer font-semibold">Registrera godkänt prov för anläggningslistan</summary>
+            <p className="my-3 text-sm">Ange det godkända aktörsprovet för {summary.company.name}. Alla intyg måste gälla samma lista och bolag. Inget skickas när du sparar.</p>
+            <form action={registerAiListTrialAction.bind(null, companyId)} className="grid gap-3">
+              <label>Listans nummer <input className="rounded border p-2" required name="list" /></label>
+              <label>Provdatum <input className="rounded border p-2" required type="date" name="tested" /></label>
+              <label>Provets referens <input className="rounded border p-2" required name="reference" maxLength={200} /></label>
+              <label>Giltigt till och med <input className="rounded border p-2" required type="date" name="valid" /></label>
+              <button className="rounded-xl bg-slate-900 p-3 text-white">Kontrollera och registrera prov</button>
+            </form>
+          </details>
+        ) : null}
         <AreasReminder company={companyId} />
         {!readinessLoad.ok && !needsFirstCheck ? <LoadFailure title="Kontrollen kunde inte laddas" companyId={companyId} /> : null}
 
