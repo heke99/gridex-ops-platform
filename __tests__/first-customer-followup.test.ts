@@ -14,6 +14,8 @@ import { initialIntakeActionState } from '@/app/admin/customers/actionState'
 import { createCustomerAction } from '@/app/admin/customers/actions.part-3'
 import { requireAdminCustomerIntakeContext } from '@/lib/customers/adminIntakeScope'
 import { supabaseService } from '@/lib/supabase/service'
+import { endCustomerOnRequest } from '@/lib/customer-contracts/waitingNewBusiness'
+import { reviewFinalInvoiceReceipt } from '@/lib/customer-legal/obligations'
 
 const blocked = vi.hoisted(() => vi.fn(async () => { throw Error('Extern leverans förbjuden') }))
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: blocked }) } }))
@@ -256,10 +258,10 @@ it('följer privatkund och företag i var sitt nytt bolag från registrering til
     const draft = await prepare('2026-11')
     expect(draft, JSON.stringify(draft)).toMatchObject({ created: 1, failed: 0, errors: [] })
     if (company.n === 2) {
-      const { error } = await supabaseService.rpc('gridex_close_customer_lifecycle_v1', {
-        p_company_id: company.id, p_customer_id: a.customer, p_actor_user_id: company.actor,
-        p_mode: 'terminate', p_move_out_date: '2026-12-01', p_reason: 'Uppsägning', p_note: 'Registrerad av handläggare',
-        p_create_follow_up_task: false,
+      const { error } = await endCustomerOnRequest({
+        companyId: company.id, customerId: a.customer, actorUserId: company.actor,
+        endedBy: 'customer', mode: 'terminate', moveOutDate: '2026-12-01',
+        reason: 'Uppsägning', note: 'Registrerad av handläggare',
       })
       expect(error).toBeNull()
       expect((await db.query(`select c.status, sp.metadata->>'planned_end_reason' as reason, sp.source_end_message_id
@@ -270,6 +272,28 @@ it('följer privatkund och företag i var sitt nytt bolag från registrering til
     }
     await chain.readings(a,'2026-12-01')
     await chain.invoice(a,'2026-12', period, 24)
+    // Slutdygnets underlag måste komma från samma avtal, mätpunkt och bekräftade leveransperiod.
+    const final = (await db.query<{ invoice: string; ended: string }>(`select p.id as invoice,
+        sp.end_date::text as ended, count(distinct item.source_normalized_metering_value_id)::int as readings,
+        min(item.period_start) as first, max(item.period_end) as last, sp.market_end_at as confirmed
+      from customer_invoices p join invoice_export_items i on (i.company_id,i.id)=(p.company_id,p.invoice_export_item_id)
+      join billing_underlays u on (u.company_id,u.id)=(i.company_id,i.billing_underlay_id)
+      join billing_underlay_items item on (item.company_id,item.billing_underlay_id)=(u.company_id,u.id)
+      join customer_supply_periods sp on (sp.company_id,sp.id)=(u.company_id,u.supply_period_id)
+      where p.company_id=$1 and i.customer_id=$2 and i.customer_contract_id=$3 and sp.id=$4 and sp.metering_point_id=$5
+        and u.underlay_year=2026 and u.underlay_month=12 and p.status='draft' and sp.status='ended'
+        and sp.source_end_message_id is not null group by p.id, sp.end_date, sp.market_end_at`,
+      [company.id, a.customer, a.contract, period, a.pointId])).rows
+    expect(final).toEqual([{
+        invoice: expect.any(String), ended: '2026-12-02',
+        readings: 24, first: new Date('2026-11-30T23:00Z'), last: new Date('2026-12-01T23:00Z'),
+        confirmed: new Date('2026-12-01T23:00Z'),
+      }])
+    expect(reviewFinalInvoiceReceipt({
+      scope: { company: company.id, customer: a.customer, contract: a.contract, invoice: final[0].invoice, meteringPoint: a.pointId },
+      endedOn: final[0].ended, today: '2026-12-11', issuedOn: null, sentOn: null, receipt: null,
+      ekApplicable: company.n === 1, readings: 'collected',
+    })).toMatchObject({ issueStatus: 'pending', receiptStatus: 'pending' })
     for(const month of ['2026-11','2026-12']) expect(await prepare(month)).toMatchObject({created:0, failed:0, alreadyPrepared:1})
     const current = { customer_id: a.customer, customer_contract_id: a.contract, supply_period_id: period,
       status: 'draft', item: 'pending', attempts: 0, sent_at: null, invoice_number: null }
