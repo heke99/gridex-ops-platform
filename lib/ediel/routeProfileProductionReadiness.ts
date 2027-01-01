@@ -6,7 +6,7 @@ import { failureText } from '@/lib/failureText'
 import { readRegistryRouteSource, requireRegistryDispatchSource } from '@/lib/actor-registry/registryMarketSource'
 import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import { resolveCanonicalActorContext } from '@/lib/ediel/core/actorRegistry'
-import { operationalProfileRole, processActorRole } from '@/lib/ediel/core/marketRole'
+import { operationalProfileRole, processActorRole, routeActorBinding } from '@/lib/ediel/core/marketRole'
 import { gridOwnerReceiptTlsAllowed, gridOwnerUtiltsProtection, gridOwnerUtiltsTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
 import { isEdielAckPlaintextTlsFamily, resolveRouteTransportSecurityMode } from '@/lib/ediel/partyRegistry'
 import { RECIPIENT_CERTIFICATE_PROBLEMS, type RecipientCertificateProblem } from '@/lib/ediel/recipientCertificateProblems'
@@ -380,6 +380,15 @@ function registryTlsReady(record: JsonRecord): boolean {
 // A network E73 profile can be prepared without a recipient certificate.
 // Its approval still binds the current company, actor, registry source,
 // communication route and exactly one active company mapping.
+async function boundMeteringRole(companyId: string, profile: RouteProfileRow) {
+  const binding = routeActorBinding(profile)
+  if (!binding) return null
+  const { data, error } = await tenantDb(companyId).unscoped().from('ediel_actor_settings').select('actor_role,role')
+    .eq('id', binding).eq('company_id', companyId).eq('environment', 'production').eq('is_active', true).maybeSingle()
+  if (error) throw error
+  return data ? operationalProfileRole(data) : null
+}
+
 async function evaluateNetworkRequest(
   input: RouteProfileProductionReadinessInput, profile: RouteProfileRow, route: CommunicationRouteRow,
 ): Promise<RouteProfileProductionReadinessResult> {
@@ -423,7 +432,8 @@ async function evaluateNetworkRequest(
     return held('grid_owner_utilts_tls_required', 'Kontrollera nätägarens adress, obligatorisk TLS och eventuellt S/MIME-avtal.')
   }
 
-  const role = processActorRole(profile.application_reference)
+  // En väg utan referens är bunden till en av bolagets profiler. Har bolaget två roller avgör den bindningen rollen.
+  const role = processActorRole(profile.application_reference) ?? await boundMeteringRole(companyId, profile)
   const sender = await resolveSenderSettings({ companyId, environment: 'production', messageFamily: 'UTILTS', messageCode: 'E73',
     senderEdielId: profile.sender_ediel_id, applicationReference: profile.application_reference, actorRole: role })
   if (sender.status !== 'resolved' || sender.matches.length !== 1 ||
