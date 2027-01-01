@@ -11,6 +11,7 @@ import { BUILD } from './helpers/productionActivationDatabase'
 import { GRID, OTHER_GRID, BRP, OTHER_BRP } from './helpers/registeredSupplyBasisFixture'
 
 const stack = createNativeRestStack()
+const useCompanyScreens = process.env.GRIDEX_COMPANY_SCREENS === '1'
 const boundary = vi.hoisted(() => ({
   after: [] as Array<() => Promise<void>>,
   inbox: [] as string[],
@@ -176,11 +177,15 @@ beforeAll(async () => {
   stack.signIn(REGISTRAR)
   const { createCompanyAction } = await import('@/app/admin/companies/actions')
   expect(await guide()).not.toContain(name)
-  const create = (adminEmail: string) => createCompanyAction({ ok: false, message: '' }, form({
+  const fields = (adminEmail: string) => form({
     name, org_number: '999993-1232', primary_contact_email: 'kontakt@prov.example.invalid', admin_email: adminEmail, admin_name: 'Provansvarig',
     provision_key: '21000000-0000-4000-8000-000000000022',
-  }))
-  const result = await create(users[0].email)
+  })
+  const create = (adminEmail: string) => createCompanyAction({ ok: false, message: '' }, fields(adminEmail))
+  const result = useCompanyScreens
+    ? await (await import('./helpers/companyScreenFlow')).createFromScreen(fields(users[0].email),
+      data => createCompanyAction({ ok: false, message: '' }, data))
+    : await create(users[0].email)
   expect(result.ok, result.message).toBe(true)
   expect(await create(users[0].email)).toMatchObject({ ok: false, message: expect.stringContaining('redan behandlats') })
   expect(await create('annan@prov.example.invalid')).toMatchObject({ ok: false, message: expect.stringContaining('andra uppgifter') })
@@ -213,7 +218,13 @@ it('tar emot första administratörens inbjudan och väljer det nya bolaget', as
   const token = invites.get(users[0].email)
   expect(token).toBeTruthy()
   stack.signIn(users[0].id)
-  const accepted = await submit(acceptCompanyInvitationAction, { token: token! })
+  const accepted = useCompanyScreens
+    ? await (await import('./helpers/companyScreenFlow')).submitScreen(
+        await page((await import('@/app/auth/company-invite/page')).default({ searchParams: Promise.resolve({ token }) })),
+        '/auth/company-invite',
+        screen => screen.getByRole('button', { name: 'Acceptera inbjudan' }).click(),
+        values => submit(acceptCompanyInvitationAction, values))
+    : await submit(acceptCompanyInvitationAction, { token: token! })
   expect(accepted.error).toBeUndefined()
   expect(accepted.message).toBeTruthy()
 })
@@ -302,7 +313,13 @@ it.each([['operations_agent', users[1]], ['operations_manager', users[2]]] as co
   expect(token).toBeTruthy()
   const { acceptCompanyInvitationAction } = await import('@/app/auth/company-invite/actions')
   stack.signIn(user.id)
-  const accepted = await submit(acceptCompanyInvitationAction, { token: token! })
+  const accepted = useCompanyScreens
+    ? await (await import('./helpers/companyScreenFlow')).submitScreen(
+        await page((await import('@/app/auth/company-invite/page')).default({ searchParams: Promise.resolve({ token }) })),
+        '/auth/company-invite',
+        screen => screen.getByRole('button', { name: 'Acceptera inbjudan' }).click(),
+        values => submit(acceptCompanyInvitationAction, values))
+    : await submit(acceptCompanyInvitationAction, { token: token! })
   expect(accepted.message).toBeTruthy()
 }, 120000)
 
@@ -528,9 +545,18 @@ it('aktiverar bolaget genom bolagslistan', async () => {
   const list = await page((await import('@/app/admin/companies/page')).default({}))
   const shown = list.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(item => item.includes('value="' + company + '"') && item.includes('name="next_status" value="active"'))
   expect(shown).toBeTruthy()
-  const active = await setCompanyOperationalStatusAction({ ok: false, message: '' }, form({
-    company_id: company, expected_version: field(shown!, 'expected_version'), next_status: 'active', reason: 'Lokalt prov av anslutningen',
-  }))
+  const expected = { company_id: company, expected_version: field(shown!, 'expected_version'), next_status: 'active',
+    reason: 'Lokalt prov av anslutningen' }
+  const activate = (values: Record<string, string>) => setCompanyOperationalStatusAction({ ok: false, message: '' }, form(values))
+  const active = useCompanyScreens
+    ? await (await import('./helpers/companyScreenFlow')).submitScreen(shown!, '/admin/companies', async screen => {
+        await screen.locator('input[name=reason]').fill(expected.reason)
+        await screen.getByRole('button').click()
+      }, values => {
+        expect(values).toMatchObject(expected)
+        return activate(values)
+      })
+    : await activate(expected)
   expect(active.ok, active.message).toBe(true)
   expect((await guide('Godkännande för drift')).includes('aktivera bolaget i bolagslistan')).toBe(false)
 })
@@ -666,7 +692,10 @@ it('prövar rutt och godkänner för det nya bolaget i den isolerade provplattfo
   const approve = (await screen()).match(/<button\b[^>]*>Kontrollera och aktivera<\/button>/)?.[0]
   expect(approve).toBeTruthy()
   expect(approve).not.toContain('disabled=""')
-  const live = await submit(approveCompanyProductionAction, choice)
+  const live = useCompanyScreens
+    ? await (await import('./helpers/companyScreenFlow')).approvalFromScreen(await screen(), choice,
+        values => submit(approveCompanyProductionAction, values))
+    : await submit(approveCompanyProductionAction, choice)
   expect(live.status, live.message).toBe('live')
   expect((await screen()).includes('Bolaget är i drift.')).toBe(true)
 }, 120000)

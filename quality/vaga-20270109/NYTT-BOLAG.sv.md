@@ -26,6 +26,10 @@ En tom lista med nätvägar, erbjudanden och mätpunkter är korrekt direkt efte
 | Första kund | Kontrollera identitet, anläggning, avtal och fullmakt. Kunden undertecknar. Ägaren granskar första mejlet i respektive kanal och första anmälan. Invänta kvitto. | Godkännandet gäller exakt innehåll och mottagare. |
 | Mätvärden och fakturaunderlag | Kontrollera avvikelser i mätmetod, period, startbesked och mätserie. Granska rättelser och saknade intervall före fakturering. | Underlag ska avse rätt kund, tidsintervall och avtalat pris. |
 
+## Körning
+
+Sätt `GRIDEX_LOCAL_CHROMIUM` till en körbar lokal Chromium och kör `bash quality/vaga-20270109/bolagsprov66.sh` från repots rot. Körningen väljer det isolerade läget med `GRIDEX_COMPANY_SCREENS=1`. I den längre resan sker registrering, accepterande av inbjudningar, aktivering och slutligt godkännande i webbläsaren för samma bolag. Mellanstegen använder skärmarnas serveråtgärder. Inga verkliga mottagare anropas.
+
 ## Så skiljs bevisen åt
 
 - `new-company-screen-start.test.ts` börjar utan bolag. Chromium skickar bolagsformuläret och inbjudan samt öppnar guiden. Läsningar från databasen kontrollerar resultatet.

@@ -1,9 +1,7 @@
+import { creation } from './helpers/companyScreenFlow'
 // Punkt 66. Bara plattformen, kontona och provregistret finns vid start.
 // Alla ändringar av bolaget kommer från skärmens formulär eller dess efterarbete.
-import { randomUUID } from 'node:crypto'
-import { resolve } from 'node:path'
 import { renderToReadableStream } from 'react-dom/server'
-import { rolldown } from 'rolldown'
 import { expect, it, vi } from 'vitest'
 import { localChromium, offlineAdmin, origin } from './helpers/adminWorkflowBrowser'
 import { createNativeRestStack } from './helpers/nativeRestStack'
@@ -22,33 +20,6 @@ vi.mock('next/navigation', () => ({
   redirect: (url: string) => { throw Object.assign(Error('redirect'), { url, digest: 'NEXT_REDIRECT;replace;' + url + ';307;' }) },
   unstable_rethrow: (e: { url?: string }) => { if (e?.url) throw e },
 }))
-
-// Samma formulär och serveråtgärd som på bolagslistan. Ersätt bara länken
-// till Nexts server med en lokal koppling från Chromium till provprocessen.
-async function creation() {
-  const entry = resolve('app/admin/companies/offline-create.tsx')
-  const bundle = await rolldown({
-    input: entry, transform: { jsx: 'react-jsx', define: { 'process.env.NODE_ENV': '"production"' } },
-    plugins: [{
-      name: 'company-form',
-      resolveId(source) {
-        if (source === entry || source === 'next/link') return source
-        if (source === '@/lib/production/receiptTermsDefault') return resolve('lib/production/receiptTermsDefault.ts')
-      },
-      load(id) {
-        if (id === 'next/link') return "import { createElement } from 'react'; export default props => createElement('a', props)"
-        if (id === entry) return `import {createRoot} from 'react-dom/client'
-          import CompanyCreateForm from './CompanyCreateForm'
-          createRoot(document.querySelector('main')).render(<CompanyCreateForm owners={[]}
-            provisionKey="${randomUUID()}" createAction={form=>window.register([...form])}/>)`
-      },
-    }],
-  })
-  try {
-    const { output } = await bundle.generate({ format: 'iife' })
-    return '<main></main><script>' + output[0].code + '</script>'
-  } finally { await bundle.close() }
-}
 
 const guide = '/admin/ediel/ny-elhandlare'
 const invite = '/auth/company-invite'
