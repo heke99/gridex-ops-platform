@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { runMonthlyBillingAutomation } from '@/lib/billing/monthlyAutomation'
 import { authorizeScheduledRequest } from '@/lib/automation/scheduledAuth'
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -39,7 +40,7 @@ async function run(request: NextRequest) {
       { status: result.failed > 0 ? 503 : ok ? 200 : 207 })
   } catch (error) {
     const traceId = randomUUID()
-    console.error('[billing-monthly-cron] failed', { traceId, error })
+    console.error('[billing-monthly-cron] failed', { traceId, code: serverErrorCode(error) })
     return NextResponse.json(
       { ok: false, error: 'Månatlig fakturaförberedelse kunde inte köras just nu.', code: 'billing_monthly_automation_failed', trace_id: traceId },
       { status: 500 },

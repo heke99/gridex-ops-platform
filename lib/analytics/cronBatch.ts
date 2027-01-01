@@ -12,7 +12,7 @@ function errorCode(error: unknown): string {
 /**
  * JOBS-02: runs one scheduled analytics job per tenant in roster order. A failing
  * tenant is logged with a trace id and reported; it never stops later tenants.
- * Error details stay in the server log, never in the cron response.
+ * The server log keeps only a technical code and identifiers. Error text is omitted.
  */
 export async function runAnalyticsCompanyBatch<T extends Record<string, unknown>>(
   job: string,

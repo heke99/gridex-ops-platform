@@ -22,7 +22,6 @@ export async function runOptionalStep<T extends object>(
     console.warn('[customer-operations-cron] step skipped: schema not deployed', {
       step: name,
       code: (error as { code?: string }).code,
-      message: (error as { message?: string }).message,
     })
     return { ...skipped, skippedReason: 'schema_not_deployed' as const }
   }

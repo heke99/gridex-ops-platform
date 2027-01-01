@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { readEdielOutboxRunResponse } from '@/lib/ediel/outbox/batchReadResponse'
 import { drainEdielOutbox, EDIEL_OUTBOX_SCHEDULED_BUDGET_MS, edielOutboxLanes } from '@/lib/ediel/outbox/drainEdielOutbox'
 import { resolveConfiguredEdielAutomationActorId } from '@/lib/ediel/automationActor'
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -73,7 +74,7 @@ async function runOutboxProcessor(request: NextRequest, body: Record<string, unk
   try {
     actorUserId = await resolveConfiguredEdielAutomationActorId()
   } catch (error) {
-    console.error('[ediel-outbox-cron] automation actor configuration failed', error)
+    console.error('[ediel-outbox-cron] automation actor configuration failed', { code: serverErrorCode(error) })
     return NextResponse.json({ ok: false, error: 'Ediel-automation saknar giltig systemaktör.', code: 'ediel_automation_actor_missing' }, { status: 503 })
   }
   if (searchParams.has('run_id') || searchParams.has('recent')) {
@@ -106,7 +107,7 @@ async function runOutboxProcessor(request: NextRequest, body: Record<string, unk
       result,
     }, { status: interrupted ? 503 : 200 })
   } catch (error) {
-    console.error('[ediel-outbox-cron] Run failed', error instanceof Error ? error.message : 'Unknown error')
+    console.error('[ediel-outbox-cron] Run failed', { code: serverErrorCode(error) })
     return NextResponse.json(
       {
         ok: false,

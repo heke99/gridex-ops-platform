@@ -3,6 +3,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { isAnalyticsCronAuthorized } from '@/lib/analytics/cron'
 import { internalApiError } from '@/lib/http/apiError'
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -91,8 +92,7 @@ async function runSModeEndWatchSweep(environments: Array<'test' | 'production'>)
     const { runDefaultSModeEndWatch } = await import('@/lib/ediel/energySharing/sModeEndWatch')
     return await runDefaultSModeEndWatch(environments)
   } catch (error) {
-    // Orsaken stannar i serverloggen; svaret bär bara en felkod.
-    console.error('[ediel-drift-alarms] s-mode watch failed', { reason: error instanceof Error ? error.message : 'unknown' })
+    console.error('[ediel-drift-alarms] s-mode watch failed', { code: serverErrorCode(error) })
     return { skipped: null, runs: [], error: 'ediel_smode_watch_failed' }
   }
 }
@@ -102,7 +102,7 @@ async function runEnergySharingStartDaySweep(environments: Array<'test' | 'produ
     const { runDefaultEnergySharingStartDay } = await import('@/lib/ediel/energySharing/serviceRequest')
     return await runDefaultEnergySharingStartDay(environments)
   } catch (error) {
-    console.error('[ediel-drift-alarms] energy sharing start day failed', { reason: error instanceof Error ? error.message : (error as { code?: string } | null)?.code ?? 'unknown' })
+    console.error('[ediel-drift-alarms] energy sharing start day failed', { code: serverErrorCode(error) })
     return { skipped: null, runs: [], error: 'energy_sharing_start_day_failed' }
   }
 }
@@ -116,7 +116,7 @@ async function runDecidedE66Release(environments: Array<'test' | 'production'>) 
       const { resolveConfiguredEdielAutomationActorId } = await import('@/lib/ediel/automationActor')
       summaries.push({ environment, released: await releaseDecidedE66({ environment, companyId: null, actorUserId: await resolveConfiguredEdielAutomationActorId() }) })
     } catch (error) {
-      console.error('[ediel-drift-alarms] e66 release failed', { environment, reason: error instanceof Error ? error.message : 'unknown' })
+      console.error('[ediel-drift-alarms] e66 release failed', { environment, code: serverErrorCode(error) })
       summaries.push({ environment, error: 'e66_release_failed' })
     }
   }
