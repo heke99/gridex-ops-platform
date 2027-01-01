@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 import { pendingConsumption } from './helpers/productionReference'
 import { mailIn, mailWire, startProdatMailStack, type MailObject } from './helpers/prodatMailStack'
-import { clientA, clientB, noticeWire, smtpEnvironment, type Company } from './helpers/supplyReceptionStack'
+import { clientA, clientB, noticeWire, quietly, smtpEnvironment, type Company } from './helpers/supplyReceptionStack'
 
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite, sendMail: vi.fn(), slow: null as string | null, reads: 0, locked: { name: '', times: 0 } }))
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: io.sendMail }) } }))
@@ -27,6 +27,8 @@ import { createAckDraftForMessage } from '@/lib/ediel/orchestrator'
 beforeAll(async () => {
   for (const [key, value] of Object.entries(smtpEnvironment)) vi.stubEnv(key, value)
   io.db = await startProdatMailStack()
+  // Personen finns redan som kund utan anläggning. Då svarar systemet inte nej själv på ett ensamt Z04, en person avgör.
+  await quietly(io.db, `insert into customers(company_id,full_name,customer_number,personal_number,status) values('${clientA.id}','Känd Person','K-KAND','199001011234','active')`)
   await pendingConsumption(io.db,clientA,'735123456789012352')
 }, 300_000)
 afterAll(() => io.db?.close())

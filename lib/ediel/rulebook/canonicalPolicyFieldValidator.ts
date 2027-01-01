@@ -475,8 +475,8 @@ export function validateCanonicalPolicyFields(input: {
 
   if(input.policy.direction==='inbound')issues.push(...validateReceivedZ14ReportingContext({code:input.policy.code,
     rawPayload:input.rawPayload,rawSegments:input.rawSegments,una:input.una,context:input.receivedReportingContext}))
-  if(input.policy.direction==='inbound' && input.senderIssues?.length) issues.push(...senderIssuesToAnswer(issues, input.senderIssues))
-  if(input.policy.direction==='inbound' && input.policy.code==='Z04' && input.areaIssues) issues.push(...areaIssuesToAnswer(issues, input.areaIssues))
+  if(input.policy.direction==='inbound' && input.senderIssues?.length) issues.push(...senderIssuesToAnswer(settled(issues), input.senderIssues))
+  if(input.policy.direction==='inbound' && input.policy.code==='Z04' && input.areaIssues) issues.push(...areaIssuesToAnswer(settled(issues), input.areaIssues))
   issues.splice(0,issues.length,...settled(issues))
   input.onApplicationObjects?.(projectProdatApplicationObjects({register:registerEvidence,issues,
     completeInvocation:input.scope!=='dependent_only' && input.policy.direction==='inbound'

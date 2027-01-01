@@ -291,9 +291,9 @@ async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageR
   }
 
   params.onCreated?.(ack.id);
-  if (params.ackFamily==='APERAK' && params.sourceMessage.message_code==='Z04' && params.applicationErrors?.some(e=>e.ercCode==='40' && e.fieldCode==='105'))
-    await createEdielMessageEvent({actorUserId:params.actorUserId,edielMessageId:params.sourceMessage.id,eventType:'validated',eventStatus:'success',
-      message:'Svar om okänd anläggning har skapats (APERAK 40/105).',payload:{createdAckMessageIds:[ack.id],erc:'40',ftx:'105'}});
+  const unknownPoint=params.ackFamily==='APERAK' && params.sourceMessage.message_code==='Z04' ? params.applicationErrors?.find(e=>e.fieldCode==='105') : undefined
+  if (unknownPoint) await createEdielMessageEvent({actorUserId:params.actorUserId,edielMessageId:params.sourceMessage.id,eventType:'validated',eventStatus:'success',
+      message:'Svar om okänd anläggning har skapats (APERAK 40/105).',payload:{createdAckMessageIds:[ack.id],erc:unknownPoint.ercCode,ftx:unknownPoint.fieldCode}});
   return ack;
 }
 
