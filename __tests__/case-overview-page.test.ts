@@ -375,3 +375,40 @@ describe('kundkortet', () => {
     expect(await card()).toContain('Ärendena kunde inte läsas')
   })
 })
+
+describe('automatiska nej', () => {
+  it('går direkt till arkivet med bolag, skäl, beslutsfattare och korrekt leveransläge', async () => {
+    const decision = row({ source: 'automatiskt_nej', type: 'automatiskt_nej', tab: 'arkiv', title: 'Anläggningen är okänd för bolaget',
+      status: 'done', kind: 'queued', customer_id: null, resolved_at: '2027-01-02T10:00:00Z' })
+    io.rpc.mockResolvedValue(answer([decision], { arkiv: 1 }))
+    const html = await page({ typ: 'automatiskt_nej', fran: '2027-01-02' })
+    expect(asked().p_sources).toContain('automatiskt_nej')
+    expect(asked().p_filter).toMatchObject({ type: 'automatiskt_nej', tab: 'arkiv', from: '2027-01-02' })
+    expect(html).toContain('Automatiskt nej köat – Anläggningen är okänd för bolaget')
+    expect(html).toContain('Systemet')
+    expect(html).not.toContain('Automatiskt nej skickat')
+    io.rpc.mockResolvedValue(answer([{ ...decision, kind: 'sent' }], { arkiv: 1 }))
+    expect(await page({ typ: 'automatiskt_nej' })).toContain('Automatiskt nej skickat')
+  })
+  it('visar dagens antal för samma urval och skiljer noll från ett läsfel', async () => {
+    const { dailyRefusalCount } = await import('@/lib/cases/dailyRefusals')
+    const rpc = vi.fn().mockResolvedValueOnce(answer([])).mockRejectedValueOnce(new Error('nere'))
+    expect(await dailyRefusalCount({ rpc }, A, '2027-01-02')).toBe(0)
+    expect(rpc.mock.calls[0][1]).toMatchObject({ p_company_id: A, p_sources: ['automatiskt_nej'], p_limit: 0,
+      p_filter: { type: 'automatiskt_nej', tab: 'arkiv', part: 'arkiv', from: '2027-01-02', to: '2027-01-02' } })
+    expect(await dailyRefusalCount({ rpc }, A, '2027-01-02')).toBeNull()
+  })
+  it('visar varför svaret väntar och länkar enbart när läsaren får se kundkorten', async () => {
+    const { CustomerGaps } = await import('@/app/admin/operations/tasks/CustomerGaps')
+    const view = { code: 'Z04', customerGaps: { missing: true, pending: true, customerIds: [CUSTOMER],
+      imports: [{ id: ID, at: '2027-01-02T00:00:00Z', candidate: USER }] } } as React.ComponentProps<typeof CustomerGaps>['view']
+    const show = (showLinks: boolean) => renderToStaticMarkup(React.createElement(CustomerGaps, { view, showLinks }))
+    expect(show(true)).toContain(`/admin/customers/${CUSTOMER}`)
+    expect(show(true)).toContain(`/admin/customers/${USER}`)
+    expect(show(false)).toContain('personnummer eller organisationsnummer')
+    expect(show(false)).toContain('Inlästa uppgifter')
+    expect(show(false)).not.toContain('/admin/customers/')
+    view.code = 'Z10'
+    expect(show(true)).toBe('')
+  })
+})

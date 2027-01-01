@@ -16,11 +16,11 @@ import { CASE_TABS, isCaseTab, isCaseType, type CaseActor, type CaseFilter, type
 
 export const CASES_PER_PAGE = 50
 const SOURCE_LABELS: Record<string, string> = {
-  customer_operation_tasks: 'uppgifter', customer_info_requests: 'uppgiftsbegäran', grid_owner_data_requests: 'begäran till nätägare',
+  automatiskt_nej: 'automatiska nej', customer_operation_tasks: 'uppgifter', customer_info_requests: 'uppgiftsbegäran', grid_owner_data_requests: 'begäran till nätägare',
   grid_owner_information_requests: 'anläggningsuppgifter', supplier_switch_requests: 'leverantörsbyten', ediel_inbound_cases: 'inkommande meddelanden',
   customer_operation_events: 'händelser', customer_operation_jobs: 'automatiska steg', outbound_requests: 'utskick', customer_cases: 'kundärenden',
 }
-const QUEUE_SOURCES = ['customer_operation_tasks', 'grid_owner_data_requests', 'grid_owner_information_requests',
+const QUEUE_SOURCES = ['automatiskt_nej', 'customer_operation_tasks', 'grid_owner_data_requests', 'grid_owner_information_requests',
   'supplier_switch_requests', 'customer_operation_events', 'customer_operation_jobs', 'outbound_requests']
 
 type Row = {
@@ -103,6 +103,7 @@ async function gridOwnerNames(ids: string[], companyId: string | undefined): Pro
 }
 
 function resolvedByText(row: Row, nameOf: (row: Row, userId: string) => string): string {
+  if (row.source === 'automatiskt_nej') return 'Systemet'
   if (row.resolved_by) return nameOf(row, row.resolved_by)
   if (!row.recorded) return 'Inte sparat vem'
   return row.last_editor ? `Systemet. Senast hanterat av ${nameOf(row, row.last_editor)}` : 'Systemet'

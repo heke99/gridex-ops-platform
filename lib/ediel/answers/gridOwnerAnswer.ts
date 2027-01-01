@@ -16,6 +16,7 @@ import { isUuid } from '@/lib/validation/uuid'
 export type AnswerChoice = { line: number; choice: 'match' | 'refuse' | 'elsewhere'; reason: string | null; switchId: string | null; note: string | null; at: string }
 export type AnswerView = {
   taskId: string; companyId: string; companyName: string; messageId: string; code: string; environment: string; receivedAt: string; dueAt: string | null; taskStatus: string
+  customerGaps?: { missing: boolean; pending: boolean; customerIds: string[]; imports: { id: string; at: string; candidate: string | null }[] } | null
   openLines: number[]; contrlMissing: boolean; obstacle: string | null; mayAnswer: boolean; answerers: string[]; choices: AnswerChoice[]
   answers: { id: string; family: string; outcome: string | null; status: string; at: string }[]
 }

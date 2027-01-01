@@ -8,6 +8,7 @@ export const CASE_TABS = [
 export type CaseTab = (typeof CASE_TABS)[number]['id']
 
 export const CASE_TYPES = [
+  { id: 'automatiskt_nej', label: 'Automatiska nej' },
   { id: 'matvarden', label: 'Mätvärden' },
   { id: 'byte', label: 'Leverantörsbyte/inflytt' },
   { id: 'anger', label: 'Ånger' },

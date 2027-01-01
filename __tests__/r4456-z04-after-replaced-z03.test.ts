@@ -60,6 +60,7 @@ beforeAll(async () => {
   for (const [i, company] of [gridex, clientA].entries()) await qualifyNetwork(io.db, company, i + 1)
   await applyForwardMigration(io.db, '20270120680626_sim12_renewed_confirmation')
   await applyForwardMigration(io.db, '20270120680627_sim12_unknown_installation')
+  await applyForwardMigration(io.db, '20270120680642_automatic_refusals')
   await io.db.exec(`
     insert into ediel_message_profiles(rule_pack_id,message_code,transaction_subtype,direction,business_process,profile_key,profile,is_enabled)
       select rule_pack_id,'Z04','C','inbound','supplier_switch_cancellation_response','PRODAT:Z04:C:26.A:r3',
@@ -293,6 +294,9 @@ it('SIM-12 söker i rätt bolag och ger 40/105 enbart när ingen uppgift liknar 
   expect(await absent(personal, point, sw.li.substring(1))).toBe(false)
   // Ofullständiga egna uppgifter går till granskning i stället för ett automatiskt nej. Andra bolags rader påverkar inte.
   const unsure: [string, string, unknown[]][] = [
+    ['kund med en annan anläggning men utan id-nummer', `with c as (
+      insert into customers(company_id,customer_type,full_name) values ($1,'private','Annan anläggning') returning id,company_id)
+      insert into customer_sites(company_id,customer_id,facility_id) select company_id,id,'735111111111111111' from c`, []],
     ['kund utan uppgifter', "insert into customers(company_id,customer_type,full_name) values ($1,'private','Ofullständig kund')", []],
     ['fråga till nätägaren', 'insert into grid_owner_information_requests(company_id,facility_id) values ($1,$2)', [point]],
     ['okopplad inläsning', "insert into tenant_customer_sync_requests(company_id,status) values ($1,'pending_review')", []],

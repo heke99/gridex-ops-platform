@@ -46,6 +46,7 @@ export function caseReason(row: CaseRowFacts): string | null {
 }
 
 const TYPE_TITLES: Record<CaseType, string> = {
+  automatiskt_nej: 'Automatiskt nej',
   matvarden: 'Begäran av mätvärden',
   byte: 'Leverantörsbyte eller flytt',
   anger: 'Ånger',
@@ -56,6 +57,7 @@ const TYPE_TITLES: Record<CaseType, string> = {
 }
 
 const INBOUND_TITLES: Record<CaseType, string> = {
+  automatiskt_nej: 'Automatiskt nej',
   matvarden: 'mätvärden', byte: 'leverantörsbyte', anger: 'ånger', anlaggning: 'uppgifter om anläggning', faktura: 'faktura', kundkontakt: 'fråga från kund', ovrigt: 'övrigt',
 }
 
@@ -70,6 +72,10 @@ const KIND_TITLES: Record<string, string> = {
 }
 
 export function caseTitle(row: CaseRowFacts): string {
+  if (row.source === 'automatiskt_nej') {
+    const decision = row.kind === 'sent' ? 'Automatiskt nej skickat' : 'Automatiskt nej köat'
+    return [decision, plainText(row.title)].filter(Boolean).join(' – ')
+  }
   if (row.source === 'outbound_requests') return `${TYPE_TITLES[row.type]}: ${row.status === 'rejected' ? 'utskicket nekades' : 'utskicket kom inte iväg'}`
   if (row.source === 'ediel_inbound_cases') return row.type === 'ovrigt' ? 'Inkommande meddelande' : `Inkommande meddelande: ${INBOUND_TITLES[row.type]}`
   const kind = row.kind ?? ''
@@ -91,6 +97,7 @@ const STATUS: Record<string, string> = {
 
 export function caseStatus(row: Pick<CaseRowFacts, 'source' | 'status' | 'tab' | 'message' | 'party'>): string {
   const status = row.status ?? ''
+  if (row.source === 'automatiskt_nej') return 'Löst'
   if (isRefused(row)) return 'Nätägaren nekade'
   if (status === 'replaced' && row.source === 'supplier_switch_requests') return 'Ersatt av ett nytt byte'
   if (Object.hasOwn(STATUS, status)) return STATUS[status]
@@ -120,6 +127,7 @@ const REFUSED_STEPS: Partial<Record<CaseType, string>> = {
   byte: 'Rätta uppgiften och anmäl bytet igen.', matvarden: 'Rätta uppgiften och begär mätvärdena igen.', anlaggning: 'Rätta uppgiften och skicka begäran igen.',
 }
 const FAILED_STEPS: Record<CaseType, string> = {
+  automatiskt_nej: 'Automatiskt nej',
   byte: 'Rätta det som stoppade bytet och anmäl igen.', matvarden: 'Begär mätvärdena igen.', anlaggning: 'Skicka begäran till nätägaren igen.',
   faktura: 'Kontrollera raderna och räkna om.', anger: 'Kontrollera att bytet är stoppat och gör om steget.',
   kundkontakt: 'Kontakta kunden på nytt.', ovrigt: 'Se vad som gick fel och gör om steget.',
@@ -166,6 +174,7 @@ const own = (steps: Record<string, string>, key: string | null) => key && Object
 
 function actionStep(row: CaseRowFacts): string {
   const status = row.status ?? ''
+  if (row.source === 'automatiskt_nej') return 'Löst'
   if (isRefused(row)) return REFUSED_STEPS[row.type] ?? 'Rätta uppgiften och skicka igen.'
   // Handläggaren har själv skrivit nästa åtgärd på kundärendet.
   if (row.source === 'customer_cases' && plainText(row.message)) return plainText(row.message)!

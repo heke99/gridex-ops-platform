@@ -1196,6 +1196,7 @@
     "20270120680624_note_hourly_precision.sql": "e62bab3bee88e73011b1810e99ce92786137318e408b7da6d1410a121b497a96",
     "20270120680625_mirror_prodat_reply_subaddress.sql": "1a37376abf5a9e92fb3f1cb218b225db392c2f620df0c68d5f641a7c298d7be8",
     "20270120680626_sim12_renewed_confirmation.sql": "106747780f4cfdc74c7222771cb5b48a3be3aa711e4af4a56ca38e1951e64ae5",
-    "20270120680627_sim12_unknown_installation.sql": "bb6fbb31e86c9f9fff1bac517b9919a09b58f336d0e98fa982090b784490aab6"
+    "20270120680627_sim12_unknown_installation.sql": "bb6fbb31e86c9f9fff1bac517b9919a09b58f336d0e98fa982090b784490aab6",
+    "20270120680642_automatic_refusals.sql": "e14519ea8dc05ec3d9f3bcb0f5c6fed66e03d1b6dfa902f12709945f02cc3225"
   }
 }
