@@ -24,9 +24,9 @@ WITH krav(funktion, summa) AS (
   VALUES
     ('public.ediel_z04_without_candidate_v1(uuid,uuid,text,text,text)','b7fa91fb05abfd93ad54532dd2af789eae058074030fcfab39e02cdc53092c06'),
     ('public.gridex_ediel_answer_view_v1(uuid)','8f4b58a144763de7ba50f748e749eade4748238822bb73459fe8dd9680adc37e'),
-    ('public.gridex_case_overview_v1(uuid,uuid,text[],jsonb,jsonb,integer,integer)','302c9dcf8fd75573e68b7d74ced80b9158d303009e660ff958e018b7917a8d2d'),
-    ('gridex_ediel_answers.customer_gaps_v1(uuid)','51de14dd17768db2cf28bf4141f1d376460c667d8c7126823fb0797cd7dc99ca'),
-    ('gridex_case_overview.automatic_refusal_v1(uuid,uuid)','964c144d4d665f6830ecedb174d7930939b5357dc3abd691582f76a02178574f')
+    ('public.gridex_case_overview_v1(uuid,uuid,text[],jsonb,jsonb,integer,integer)','51319af24c88ea3c645cfbb2d5bdbb4454413fc7931112ff9557f5f9e36d6f29'),
+    ('gridex_ediel_answers.customer_gaps_v1(uuid)','7e3163611b9f12986e12b681477d3934eeeca5a20c85b6724f3877d098d8dbc8'),
+    ('gridex_case_overview.automatic_refusal_v1(uuid,uuid,timestamptz,timestamptz)','ea94af396df9c0ca58afb726d51b70ed0f75915c1fb61a02a0ec9a06b81b8d77')
 )
 SELECT krav.funktion,
   CASE WHEN p.oid IS NULL THEN 'saknas'

@@ -18,6 +18,7 @@ export function CustomerGaps({ view, showLinks }: { view: AnswerView; showLinks:
           <Link className={link} prefetch={false} href={`/admin/customers/${id}`}>Öppna kund {i + 1} som saknar id-nummer</Link>
         </li>)}
       </ul> : <p>Be en kollega med rätt behörighet att kontrollera kunduppgifterna.</p>}
+      {showLinks && gaps.customerIds.length >= 50 ? <p>Högst 50 kunder visas åt gången.</p> : null}
     </> : null}
     {gaps.pending ? <>
       <p>Inlästa uppgifter väntar på att kopplas till rätt kund. Kontrollera kundnumret innan du kopplar uppgifterna.</p>
@@ -26,6 +27,7 @@ export function CustomerGaps({ view, showLinks }: { view: AnswerView; showLinks:
           ? <Link className={link} prefetch={false} href={`/admin/customers/${row.candidate}`}>Kontrollera kunden med samma kundnummer</Link>
           : 'Det finns inget entydigt kundkort att visa.'}
       </li>)}</ul> : null}
+      {showLinks && gaps.imports.length >= 50 ? <p>De 50 äldsta inläsningarna visas.</p> : null}
     </> : null}
     <p>Granska sedan ärendet och svara nätägaren här.</p>
   </aside>
