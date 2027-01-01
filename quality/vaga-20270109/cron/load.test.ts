@@ -47,6 +47,7 @@ it('mäter samtliga schemaposter, även under överlapp', async () => {
       '20270120680684_cron_reuse_read_plans',
       '20270120680688_forecast_missing_basis_batch',
       '20270120680689_quality_alert_single_snapshot',
+      '20270120680691_quality_source_plan',
     ])
       await applyForwardMigration(db, migration)
     await db.exec(readFileSync('quality/vaga-20270109/cron/seed.sql', 'utf8'))

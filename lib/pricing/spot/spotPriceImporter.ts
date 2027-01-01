@@ -87,12 +87,14 @@ async function changedIntervals(intervals: SpotPriceInterval[], priceArea: Price
   })
 }
 
-async function emitMarketEvent(input: {
+type MarketEvent = {
   eventType: string
   correlationId: string
   payload: Record<string, unknown>
-}): Promise<void> {
-  const { error } = await supabaseService.from('canonical_energy_flow_events').insert({
+}
+
+function marketEventRow(input: MarketEvent) {
+  return {
     event_type: input.eventType,
     event_scope: 'platform',
     correlation_id: input.correlationId,
@@ -100,10 +102,18 @@ async function emitMarketEvent(input: {
     payload_version: '1',
     payload: input.payload,
     actor_type: 'system',
-  })
-  if (error) console.error('[spot-price-import] audit_event_failed', { eventType: input.eventType, error })
+  }
 }
 
+async function emitMarketEvent(input: MarketEvent | MarketEvent[]): Promise<void> {
+  const rows = Array.isArray(input) ? input.map(marketEventRow) : marketEventRow(input)
+  const { error } = await supabaseService.from('canonical_energy_flow_events').insert(rows)
+  if (error) {
+    for (const event of Array.isArray(input) ? input : [input]) {
+      console.error('[spot-price-import] audit_event_failed', { eventType: event.eventType, error })
+    }
+  }
+}
 
 async function verifyStoredCompleteDay(input: {
   calendarDate: string
@@ -187,12 +197,18 @@ async function spotMonthLocked(priceArea: string, calendarDate: string): Promise
   return data?.status === 'locked'
 }
 
-export async function importSpotPricesForDayArea(input: {
+type DayImport = {
   calendarDate: string
   priceArea: PriceArea
   fetchImpl?: typeof fetch
   force?: boolean
-}): Promise<SpotDayResult> {
+}
+
+export async function importSpotPricesForDayArea(input: DayImport): Promise<SpotDayResult> {
+  return importDayArea(input, false)
+}
+
+async function importDayArea(input: DayImport, scheduledMonth: boolean): Promise<SpotDayResult> {
   if (input.force !== true) {
     const stored = await verifyStoredCompleteDay({
       calendarDate: input.calendarDate,
@@ -382,21 +398,21 @@ export async function importSpotPricesForDayArea(input: {
         provider_latency_ms: Date.now() - started,
       },
     })
-    await emitMarketEvent({
-      eventType: 'market_price.import.completed',
-      correlationId: job.correlationId,
-      payload: { provider: PROVIDER, price_area: input.priceArea, calendar_date: input.calendarDate, source_checksum: sourceChecksum, interval_count: intervals.length, provider_latency_ms: Date.now() - started },
-    })
-    await emitMarketEvent({
-      eventType: 'market_price.day.completed',
-      correlationId: job.correlationId,
-      payload: { provider: PROVIDER, price_area: input.priceArea, calendar_date: input.calendarDate, source_checksum: sourceChecksum, interval_count: intervals.length },
-    })
-    await emitMarketEvent({
-      eventType: 'market_price.period.verified',
-      correlationId: job.correlationId,
-      payload: { provider: PROVIDER, price_area: input.priceArea, calendar_date: input.calendarDate, verified_at: fetchedAt },
-    })
+    const correlationId = job.correlationId
+    const scope = { provider: PROVIDER, price_area: input.priceArea, calendar_date: input.calendarDate }
+    const receipt = { ...scope, source_checksum: sourceChecksum, interval_count: intervals.length }
+    const completed = [
+      { eventType: 'market_price.import.completed', correlationId, payload: { ...receipt, provider_latency_ms: Date.now() - started } },
+      { eventType: 'market_price.day.completed', correlationId, payload: receipt },
+      { eventType: 'market_price.period.verified', correlationId, payload: { ...scope, verified_at: fetchedAt } },
+    ]
+    // The three receipts describe one completed job. Publish them together
+    // only during scheduled catch-up, after both day and job are stored.
+    if (scheduledMonth) {
+      await emitMarketEvent(completed)
+    } else {
+      for (const event of completed) await emitMarketEvent(event)
+    }
     console.info('[spot-price-import] completed', {
       provider: PROVIDER,
       priceArea: input.priceArea,
@@ -617,7 +633,9 @@ export async function importSpotPricesForMonth(input: {
     const importArea = async (priceArea: PriceArea, areaErrors: string[]) => {
       for (const calendarDate of dates) {
         if (settledDays.has(`${priceArea}:${calendarDate}`)) continue
-        const day = await importSpotPricesForDayArea({ calendarDate, priceArea, fetchImpl: input.fetchImpl, force: input.force ?? false })
+        const day = await importDayArea({
+          calendarDate, priceArea, fetchImpl: input.fetchImpl, force: input.force ?? false,
+        }, input.triggerSource === 'cron')
         if (day.error) areaErrors.push(`${priceArea} ${calendarDate}: ${day.error}`)
       }
       result[priceArea] = await aggregateMonth(priceArea, input.billingMonth)
@@ -631,9 +649,9 @@ export async function importSpotPricesForMonth(input: {
       }
     }
 
-    // Only the scheduled catch-up can run two distinct areas in parallel.
-    // Keep dates serial in each area. Finish both before recording an error.
-    const width = input.triggerSource === 'cron' && new Set(priceAreas).size === priceAreas.length ? 2 : 1
+    // Only the scheduled catch-up can run up to four distinct areas in parallel.
+    // Keep dates serial in each area. Finish the group before reporting an error.
+    const width = input.triggerSource === 'cron' && new Set(priceAreas).size === priceAreas.length ? 4 : 1
     for (let i = 0; i < priceAreas.length; i += width) {
       const group = priceAreas.slice(i, i + width)
       const warnings = group.map((): string[] => [])

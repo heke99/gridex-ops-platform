@@ -15,6 +15,9 @@ it('bounds concurrent companies and keeps roster order across failures and out-o
       return { result: companyId }
     })
     expect(started).toEqual(roster.slice(0, 4))
+    // A is still waiting. B and C have already freed slots for E and F.
+    await Promise.resolve()
+    expect(started).toEqual(roster)
     release()
     const { results, failed } = await run
     expect(started).toEqual(roster)

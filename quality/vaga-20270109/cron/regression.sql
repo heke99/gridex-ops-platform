@@ -96,3 +96,48 @@ BEGIN
 END;
 $$;
 ROLLBACK;
+
+-- Rerun the same scanner after one customer has changed eligibility.
+BEGIN;
+SET LOCAL ROLE service_role;
+SET LOCAL request.jwt.claims = '{"role":"service_role"}';
+SET LOCAL row_security=on;
+DO $$
+DECLARE
+  tenant uuid;
+  other_tenant uuid;
+  point uuid;
+  owner_id uuid;
+BEGIN
+  SELECT id INTO STRICT tenant FROM public.companies WHERE name='Extra 6';
+  SELECT id INTO STRICT other_tenant FROM public.companies WHERE name='Extra 7';
+  SELECT id,customer_id INTO STRICT point,owner_id FROM public.metering_points
+    WHERE company_id=tenant ORDER BY id LIMIT 1;
+  IF public.gridex_data_quality_active_status_v1('LIVE') IS NOT TRUE
+     OR public.gridex_data_quality_active_status_v1(NULL) IS NOT FALSE
+     OR public.gridex_data_quality_source_exists_v1(tenant,'metering_point',point,true) IS NOT TRUE
+     OR public.gridex_data_quality_source_exists_v1(other_tenant,'metering_point',point,true) IS NOT FALSE
+     OR public.gridex_data_quality_source_exists_v1(tenant,'unknown',point,true) IS NOT NULL THEN
+    RAISE EXCEPTION 'quality_source_scope';
+  END IF;
+  PERFORM public.gridex_scan_data_quality_v1(tenant,'2026-12-01',NULL);
+  IF (SELECT count(*) FROM public.data_quality_issues
+      WHERE company_id=tenant AND entity_id=point AND status='open') < 2 THEN
+    RAISE EXCEPTION 'quality_multiple_findings';
+  END IF;
+  UPDATE public.customers SET source='ediel_portal_test' WHERE company_id=tenant AND id=owner_id;
+  IF public.gridex_data_quality_source_exists_v1(tenant,'metering_point',point,true) IS NOT FALSE
+     OR public.gridex_data_quality_source_exists_v1(tenant,'metering_point',point,false) IS NOT TRUE
+     OR public.gridex_data_quality_source_exists_v1(tenant,'customer',owner_id,true) IS NOT FALSE
+     OR gridex_quality.operational_customer_source_v1(tenant,'metering_point',point) IS NOT FALSE THEN
+    RAISE EXCEPTION 'quality_portal_eligibility';
+  END IF;
+  PERFORM public.gridex_scan_data_quality_v1(tenant,'2026-12-01',NULL);
+  IF EXISTS (SELECT FROM public.data_quality_issues WHERE company_id=tenant AND status='open'
+       AND entity_id IN (point,owner_id)) OR NOT EXISTS (SELECT FROM public.data_quality_issues
+       WHERE company_id=tenant AND status='open' AND entity_id<>point) THEN
+    RAISE EXCEPTION 'quality_source_reconciliation';
+  END IF;
+END;
+$$;
+ROLLBACK;

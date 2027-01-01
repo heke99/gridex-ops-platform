@@ -20,29 +20,38 @@ export async function runAnalyticsCompanyBatch<T extends Record<string, unknown>
 ): Promise<{ results: Array<{ companyId: string } & T>; failed: AnalyticsCronFailure[] }> {
   const results: Array<{ companyId: string } & T> = []
   const failed: AnalyticsCronFailure[] = []
-  // The daily scan uses at most four concurrent requests per company.
-  // Limit each group to four companies and retain roster order in the receipt.
-  for (let offset = 0; offset < companyIds.length; offset += 4) {
-    const group = companyIds.slice(offset, offset + 4)
-    const outcomes = await Promise.allSettled(group.map(async companyId => step(companyId)))
-    for (const [index, outcome] of outcomes.entries()) {
-      const companyId = group[index]
-      if (outcome.status === 'fulfilled') {
-        results.push({ companyId, ...outcome.value })
-        continue
+  // Keep four companies in flight. One long scan must not delay the next
+  // company when another worker is already free. Publish in roster order.
+  const outcomes: PromiseSettledResult<T>[] = []
+  let next = 0
+  async function worker() {
+    while (next < companyIds.length) {
+      const index = next++
+      try {
+        outcomes[index] = { status: 'fulfilled', value: await step(companyIds[index]) }
+      } catch (reason) {
+        outcomes[index] = { status: 'rejected', reason }
       }
-      const error: unknown = outcome.reason
-      const failure = { companyId, code: errorCode(error), trace_id: randomUUID() }
-      console.error('[analytics-cron] company step failed', {
-        event: 'analytics_cron_company_failed',
-        job,
-        companyId,
-        code: failure.code,
-        trace_id: failure.trace_id,
-        error: error instanceof Error ? error.message : (error as { message?: unknown } | null)?.message ?? String(error),
-      })
-      failed.push(failure)
     }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, companyIds.length) }, worker))
+  for (const [index, outcome] of outcomes.entries()) {
+    const companyId = companyIds[index]
+    if (outcome.status === 'fulfilled') {
+      results.push({ companyId, ...outcome.value })
+      continue
+    }
+    const error: unknown = outcome.reason
+    const failure = { companyId, code: errorCode(error), trace_id: randomUUID() }
+    console.error('[analytics-cron] company step failed', {
+      event: 'analytics_cron_company_failed',
+      job,
+      companyId,
+      code: failure.code,
+      trace_id: failure.trace_id,
+      error: error instanceof Error ? error.message : (error as { message?: unknown } | null)?.message ?? String(error),
+    })
+    failed.push(failure)
   }
   return { results, failed }
 }

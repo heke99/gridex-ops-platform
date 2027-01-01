@@ -1231,6 +1231,7 @@
     "20270120680681_metering_overview_sender_id.sql": "568768fa11aa353e00e44e4e55c570accd8bb557fdeda92f2b15ab6f7f016555",
     "20270120680684_cron_reuse_read_plans.sql": "ff462885433c1868612a3e178455140983ce84a92533eef84299a8d50904c428",
     "20270120680688_forecast_missing_basis_batch.sql": "fab263d6956f0a400c7baddbd8a62d9fc5ae970af4978e94beb417727faddcc5",
-    "20270120680689_quality_alert_single_snapshot.sql": "eb8a0af5f9ebb9d4df6843c0d3bcdfb97953f9b0cfff9012317dc72980b7c04b"
+    "20270120680689_quality_alert_single_snapshot.sql": "eb8a0af5f9ebb9d4df6843c0d3bcdfb97953f9b0cfff9012317dc72980b7c04b",
+    "20270120680691_quality_source_plan.sql": "2323bffc69c09c7c2c392b813826beff9d3c5f3821e82fe6b4aba5780d6c2dae"
   }
 }

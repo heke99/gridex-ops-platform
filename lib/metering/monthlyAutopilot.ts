@@ -130,8 +130,8 @@ export async function runMeteringMarketDataAutopilot(input: {
   // Only share absence during the waiting period. A later request or draft
   // review must always have its own fresh read for the individual point.
   const canWait = points.length >= 8 && !input.internalDrafts && !e73RequestAllowed(bounds.end, input.now ?? new Date())
-  for (let offset = 0; canWait && offset < points.length; offset += 50) {
-    const ids = points.slice(offset, offset + 50).map(point => point.id)
+  for (let offset = 0; canWait && offset < points.length; offset += 250) {
+    const ids = points.slice(offset, offset + 250).map(point => point.id)
     if (ids.length < 8) continue
     const check = groupedMeteringCheck(ids)
     for (const id of ids) checks.set(id, check)

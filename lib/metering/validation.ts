@@ -187,19 +187,31 @@ export function evaluateMeteringCompletenessForMonth(input: CompletenessInput) {
 // version selection and per-customer checks. Never reuse a result across jobs.
 export function groupedMeteringCheck(pointIds: string[]) {
   const ids = [...new Set(pointIds)]
+  const groups = chunk(ids, 50)
   const empty = new Map<string, boolean>()
-  async function load(window: ValueWindow) {
-    const { companyId, meteringPointIds, startIso, endIso } = window
-    if (meteringPointIds.length !== 1 || !ids.includes(meteringPointIds[0])) return loadNormalizedValues(window)
-    const key = JSON.stringify([companyId, startIso, endIso])
+  async function noReadings(window: ValueWindow, group?: number) {
+    const { companyId, startIso, endIso } = window
+    const key = JSON.stringify([companyId, startIso, endIso, group])
     if (!empty.has(key)) {
-      const { data, error } = await supabaseService.from('normalized_metering_values_readable_v1')
-        .select('id').eq('company_id', companyId).in('metering_point_id', ids)
+      const query = supabaseService.from('normalized_metering_values_readable_v1')
+        .select('id').eq('company_id', companyId)
         .eq('revision_status', 'current').lt('period_start', endIso).gt('period_end', startIso).limit(1)
+      const { data, error } = await (group === undefined ? query : query.in('metering_point_id', groups[group]))
       if (error && !schemaMissing(error)) throw error
       empty.set(key, !error && Array.isArray(data) && data.length === 0)
     }
-    return empty.get(key) ? [] : loadNormalizedValues(window)
+    return empty.get(key)
+  }
+  async function load(window: ValueWindow) {
+    const { meteringPointIds } = window
+    const index = meteringPointIds.length === 1 ? ids.indexOf(meteringPointIds[0]) : -1
+    if (index < 0) return loadNormalizedValues(window)
+    const group = Math.floor(index / 50)
+    if (groups.length > 1 && groups[group].length < 8) return loadNormalizedValues(window)
+    // An empty company window proves every selected subset empty. Any hit
+    // falls through to the same 50-point probes and individual reads as before.
+    if (groups.length >= 3 && await noReadings(window)) return []
+    return await noReadings(window, group) ? [] : loadNormalizedValues(window)
   }
   return (input: CompletenessInput) => evaluate(input, load)
 }

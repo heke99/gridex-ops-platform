@@ -61,3 +61,36 @@ it('never treats a failed group read as proof of missing values', async () => {
   await check(scope('b'))
   expect(read).toHaveBeenCalledTimes(2)
 })
+
+it('proves absence once per large company window without sharing it with another job, tenant or month', async () => {
+  const ids = Array.from({ length: 250 }, (_, i) => String(i))
+  const check = groupedMeteringCheck(ids)
+  for (const id of ids) {
+    expect((await check(scope(id))).issues).toMatchObject([{ meteringPointId: id, code: 'metering_values_missing' }])
+  }
+  expect(read).toHaveBeenCalledTimes(1)
+  expect(read).toHaveBeenCalledWith('normalized_metering_values_readable_v1', {
+    company_id: 'one', revision_status: 'current',
+    period_start: '2026-11-30T23:00:00.000Z', period_end: '2026-10-31T23:00:00.000Z',
+  })
+  await check(scope('0', 'two'))
+  await check(scope('0', 'one', '2026-12'))
+  await groupedMeteringCheck(ids)(scope('0'))
+  await check(scope('outside'))
+  expect(read).toHaveBeenCalledTimes(5)
+  expect(read.mock.calls.at(-1)?.[1].metering_point_id).toEqual(['outside'])
+})
+
+it('returns to bounded point reads on any company hit and does not cache failed probes', async () => {
+  const ids = Array.from({ length: 250 }, (_, i) => String(i))
+  const check = groupedMeteringCheck(ids)
+  read.mockReturnValueOnce({ data: [], error: { code: '42501' } })
+    .mockReturnValueOnce({ data: [{ id: 'hit' }] })
+    .mockReturnValueOnce({ data: [{ id: 'hit' }] })
+  await expect(check(scope('0'))).rejects.toMatchObject({ code: '42501' })
+  await check(scope('0'))
+  await check(scope('51'))
+  await check(scope('52'))
+  expect(read.mock.calls.map(([, filters]) => filters.metering_point_id))
+    .toEqual([undefined, undefined, ids.slice(0, 50), ['0'], ids.slice(50, 100)])
+})
