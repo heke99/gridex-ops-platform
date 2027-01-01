@@ -2,6 +2,7 @@
 // funktioner och får sitt värde ur ARGUMENTS. Avvikelser och JSON-kommandon står i CASES.
 import { gridOwnerAnswerCompanyCases } from './gridOwnerAnswerCompanyCases'
 import { annualProdatEvidence } from './annualProdatEvidence'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { firstZ03CompanyCases } from './firstZ03CompanyCases'
 import { firstMailCompanyCases } from './firstMailCompanyCases'
@@ -349,6 +350,99 @@ const websiteOffer = (graph: SeedGraph) => (['A', 'B'] as const).map(side => {
 }).join(';')
 
 export const CASES: Record<string, Case | Case[]> = {
+  gridex_last_resort_read_v1: {
+    args: pick => ({ p_case_id: pick('customer_cases'), p_point_reference: null }),
+    prepare: () => `update public.customer_cases c set source_business_process='last_resort_supply',metering_point_id=p.id
+      from public.metering_points p where p.company_id=c.company_id`,
+  },
+  gridex_read_billing_civil_month_authority_v1: {
+    args: pick => ({ p_month: '2027-06-01', p_period_ids: [pick('customer_supply_periods')] }),
+    // Båda bolagen har en bekräftad period och en skickad begäran. Ersätt bara de interna
+    // bevisläsarna inom provets transaktion. Alla bolagsfilter i RPC:n körs som vanligt.
+    prepare: () => `${message('PRODAT', 'Z04')};
+      update public.customer_supply_periods s set source='ediel_qualified_source',status='active',end_date=null,
+        actual_end_date=null,market_end_at=null,source_end_message_id=null,market_start_at='2027-05-01T00:00Z',source_message_id=m.id
+        from public.ediel_messages m where s.company_id=m.company_id;
+      update gridex_received_sources.normal_switch_confirmations n set period_id=s.id,source_message_id=s.source_message_id,
+        market_start_at=s.market_start_at,confirmed_switch=jsonb_build_object('site_id',m.site_id),legal_context='{"legalEdielId":"A1"}'
+        from public.customer_supply_periods s join public.ediel_messages m on s.company_id=m.company_id where n.company_id=s.company_id;
+      update public.grid_owner_data_requests r set customer_id=s.customer_id,metering_point_id=s.metering_point_id,
+        site_id=m.site_id,grid_owner_id=m.grid_owner_id,status='sent',request_scope='meter_values',automation_origin='staff_bulk_metering_v1',
+        automation_key='meter-values:'||s.company_id||':'||s.metering_point_id||':2027-06',
+        requested_period_start='2027-05-31',requested_period_end='2027-06-30',
+        request_payload='{"billing_month":"2027-06","time_zone":"Europe/Stockholm","ediel_environment":"test","requested_period_start":"2027-05-31T22:00:00.000Z","requested_period_end":"2027-06-30T22:00:00.000Z"}'
+        from public.customer_supply_periods s join public.ediel_messages m on s.company_id=m.company_id where r.company_id=s.company_id;
+      create or replace function gridex_received_sources.supply_period_source_basis_v1(p_company_id uuid,p_period_id uuid,p_start timestamptz,p_end timestamptz)
+        returns jsonb language sql as $$ select jsonb_build_object('qualified',true,'initialSourceMessageId',source_message_id,
+        'marketStateVersion',market_state_version,'marketStartAt',market_start_at,'dsoEdielId','B1') from public.customer_supply_periods where company_id=$1 and id=$2 $$;
+      create or replace function gridex_utilts_binding.e73_sent_request_range_v1(p_company_id uuid,p_request_id uuid,p_environment text)
+        returns tstzrange language sql as $$ select tstzrange('2027-05-31T22:00Z','2027-06-30T22:00Z','[)') $$;
+      create or replace function gridex_utilts_binding.e73_request_candidate_ids_v1(p_company_id uuid,p_request_id uuid,p_environment text)
+        returns uuid[] language sql as $$ select array_agg(id) from public.ediel_messages where company_id=$1 $$;
+      create or replace function gridex_ack_authority.wire_v1(p_raw text)
+        returns jsonb language sql as $$ select '{"legalSender":"A1","legalReceiver":"B1"}'::jsonb $$`,
+  },
+
+  gridex_create_partner_contract_v1: {
+    args: pick => ({ p_api_client_id: pick('integration_api_clients'), p_payload: { customer: { customer_type: 'private' } } }),
+    prepare: () => both('public.integration_api_clients', "status='active'"),
+  },
+  gridex_publish_contract_channel: platform({ args: pick => ({ p_offer_id: pick('contract_offers'), p_channel: 'website' }) }),
+  gridex_upsert_public_contract_offer: {
+    args: pick => ({ p_offer_id: pick('public_contract_offers'), p_offer_code: 'prov', p_payload: { public_name: 'Prov', contract_type: 'variable_monthly', customer_type: 'private' } }),
+  },
+  gridex_apply_public_contract_backfill_v1: platform({
+    args: pick => ({ p_offer_id: pick('contract_offers'), p_publication_version_id: pick('contract_publication_versions'), p_channel: 'website' }),
+    prepare: graph => websiteOffer(graph) + ';' + (['A', 'B'] as const).map(side => `
+      update public.contract_publications set assignment_id='${graph.id('tenant_contract_assignments', side)}',channel='website' where id='${graph.id('contract_publications', side)}';
+      update public.contract_publication_versions set contract_publication_id='${graph.id('contract_publications', side)}' where id='${graph.id('contract_publication_versions', side)}'`).join(';'),
+  }),
+  gridex_legacy_internal_offer_pricing_snapshot: { args: pick => ({ p_offer_id: pick('contract_offers') }) },
+  // Ofullständiga utkast får inte bli säljbara. Det interna saknar produkt och
+  // juridikregel. Det publika saknar den exakta prisversionen.
+  gridex_sync_internal_offer_to_canonical: {
+    args: pick => ({ p_offer_id: pick('contract_offers') }),
+    prepare: () => both('public.contract_offers', "contract_product_id=gen_random_uuid(),vat_rate=0.25,customer_type='private',contract_type='variable_monthly'"),
+  },
+  gridex_sync_public_offer_to_canonical: {
+    args: pick => ({ p_offer_id: pick('public_contract_offers') }),
+    prepare: () => both('public.public_contract_offers', 'price_plan_version_id=null,vat_rate=0.25'),
+  },
+  gridex_seed_publication_price_option_template_v2: { args: pick => ({ p_publication_version_id: pick('contract_publication_versions') }) },
+  gridex_publication_price_options_json_v1: {
+    args: pick => ({ p_publication_version_id: pick('contract_publication_versions') }),
+    prepare: graph => (['A','B'] as const).map(side => `update public.contract_price_options set status='active',option_code='provpris',option_reference='provpris',customer_name='Avtalsprov-${side}',
+      contract_publication_version_id='${graph.id('contract_publication_versions', side)}' where company_id='${COMPANY[side]}'`).join(';'),
+  },
+  // Id:t reserveras för ett framtida avtal. Befintliga A- och B-id är kontrollvärden
+  // som inte får avslöja om avtalet finns eller vem som äger det.
+  gridex_prepare_manual_contract_binding: {
+    args: pick => ({
+      p_payload: { intended_contract_id: pick('customer_contracts'), contract_type: 'variable_monthly', customer_type: 'both', invoice_fee_sek: 0 },
+      p_pricing_snapshot: { price_area: 'SE3', vat_rate: 0.25, monthly_fee_sek: 59 },
+    }),
+    prepare: () => `${retentionClasses()}; ${priceSnapshot()};
+      insert into public.legal_requirement_rules(customer_type,contract_type,channel,required_module_keys)
+      values ('both','variable_monthly','all',array['terms']) on conflict do nothing`,
+  },
+  gridex_publish_tenant_legal_override: {
+    actor: 'platform', args: pick => ({ p_override_id: pick('tenant_legal_overrides') }),
+    prepare: () => "update public.tenant_legal_overrides set status='draft',locked_at=null",
+  },
+  ediel_record_capability_release_receipt_v1: {
+    prepare: () => "insert into supabase_migrations.schema_migrations(version,name) values ('20270120680565','20270120680565_release_export_evidence')",
+    args: () => {
+      const components = { bundleHash: 'b'.repeat(64), editionHash: 'e'.repeat(64), migrationHead: '20270120680565' }
+      return {
+        p_release_sha: 'a'.repeat(40), p_ci_run_id: 'prov-ci', p_deployment_id: 'prov-deploy', p_environment: 'preview',
+        p_capability_fingerprint: createHash('sha256').update(JSON.stringify(components)).digest('hex'),
+        p_components: { ...components, releaseEvidence: {
+          schema: '1'.repeat(64), types: '2'.repeat(64), openapi: '3'.repeat(64), version: '2027-01-01.1',
+        } },
+      }
+    },
+  },
+
   gridex_set_signer_authority_mode_v1: { prepare: () => 'update public.companies set legal_company_id=null', args: () => ({ p_mode: 'company_checks_first' }) },
   gridex_record_company_signer_v1: { args: () => ({ p_token_hash: 'syntetiskt-okant', p_name: 'Prov Person', p_role: 'VD', p_statement: 'Jag har rätt att skriva under för företaget' }) },
   gridex_refuse_company_signer_v1: {

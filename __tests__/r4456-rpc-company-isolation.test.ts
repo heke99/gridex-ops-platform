@@ -321,6 +321,87 @@ describe('bolagsgränsen i databasfunktionerna', () => {
     const signatures = surface.filter(item => item.name === name)
     if (signatures.length === 0) return
     const runs = await run(name)
+    if (name === 'gridex_prepare_manual_contract_binding') {
+      expect(signatures).toHaveLength(1)
+      const [signature] = signatures
+      expect(signature).toMatchObject({ authenticated: false, service: true,
+        names: ['p_company_id', 'p_payload', 'p_pricing_snapshot', 'p_actor_user_id'] })
+      const entry = [CASES[name]].flat()[0]
+      const denied = await probe.probe(signature, entry, argumentsFor(signature, entry), 'authenticated')
+      for (const out of [denied.own, denied.probes[0].foreign, denied.probes[0].unknown, denied.company!]) {
+        expect(out.error).toMatch(/^42501 /)
+        expect(out.writes).toEqual([])
+        nothingFromB(out)
+      }
+      // Avtals-id:t tas bort före publicering och används först i reservationen.
+      // Provbolagen saknar publiceringsunderlag. Samma avslag ska nås för samtliga id.
+      expect(runs.map(r => r.role)).toEqual(['service_role'])
+      const { own, probes, company } = runs[0].result
+      expect(probes.map(p => p.label)).toEqual(['customer_contracts.id'])
+      for (const out of [own, probes[0].foreign, probes[0].unknown, company!]) {
+        expect(out.error).toMatch(/^23514 one_off_publication_refused /)
+        expect(out.result).toBe('null')
+        expect(out.writes).toEqual([])
+        nothingFromB(out)
+      }
+      expect(outcomeKey(probes[0].foreign)).toBe(outcomeKey(probes[0].unknown))
+      expect(outcomeKey(own)).toBe(outcomeKey(probes[0].unknown))
+      const { rows } = await db.query<{ prosrc: string }>(`select prosrc from pg_proc
+        where oid='public.gridex_prepare_manual_contract_binding(uuid,jsonb,jsonb,uuid)'::regprocedure`)
+      expect(rows[0].prosrc).not.toMatch(/customer_contracts/i)
+      expect(rows[0].prosrc.match(/v_intended_contract_id/g)).toHaveLength(2)
+      expect(rows[0].prosrc).toContain("p_payload := coalesce(p_payload,'{}'::jsonb) - 'intended_contract_id';")
+      expect(rows[0].prosrc).toMatch(/insert into gridex_one_off_offer_binding\.reservations\(offer_id,company_id,intended_contract_id\)\s+values \(v_offer_id,p_company_id,v_intended_contract_id\)/)
+      return
+    }
+    // De interna stegen läser sitt bolag ur en enda källrad. Ett B-id betyder
+    // därför en B-körning för tjänsten. En inloggad användare får aldrig ens
+    // starta steget, oavsett vilket id som skickas in.
+    if ([
+      'gridex_legacy_internal_offer_pricing_snapshot', 'gridex_publication_price_options_json_v1',
+      'gridex_seed_publication_price_option_template_v2', 'gridex_sync_internal_offer_to_canonical',
+      'gridex_sync_public_offer_to_canonical',
+    ].includes(name)) {
+      expect(signatures).toHaveLength(1)
+      const [signature] = signatures
+      expect(signature).toMatchObject({ authenticated: false, service: true })
+      expect(signature.names).not.toContain('p_company_id')
+      const entry = [CASES[name]].flat()[0]
+      const denied = await probe.probe(signature, entry, argumentsFor(signature, entry), 'authenticated')
+      for (const out of [denied.own, denied.probes[0].foreign, denied.probes[0].unknown]) {
+        expect(out.error).toMatch(/^42501 /)
+        expect(out.writes).toEqual([])
+        nothingFromB(out)
+      }
+      expect(runs.map(r => r.role)).toEqual(['service_role'])
+      const { own, probes } = runs[0].result
+      expect(probes).toHaveLength(1)
+      const [{ foreign, unknown }] = probes
+      nothingFromB(own)
+      for (const out of [own, foreign, unknown]) expect(out.writes).toEqual([])
+      if (name === 'gridex_legacy_internal_offer_pricing_snapshot') {
+        expect(JSON.parse(own.result).legacy_source.offer_id).toBe(graph.id('contract_offers', 'A'))
+        expect(JSON.parse(foreign.result).legacy_source.offer_id).toBe('<prövat>')
+        expect(unknown.error).toContain('internal_contract_offer_not_found')
+      } else if (name === 'gridex_publication_price_options_json_v1') {
+        expect(JSON.parse(own.result)).toMatchObject([{ customer_name: 'Avtalsprov-A' }])
+        expect(JSON.parse(foreign.result)).toMatchObject([{ customer_name: 'Avtalsprov-B' }])
+        expect(unknown).toMatchObject({ error: null, result: '[]' })
+      } else {
+        expect(own.error).not.toBeNull()
+        expect(foreign.error).toBe(own.error)
+        nothingFromB(foreign)
+        if (name === 'gridex_seed_publication_price_option_template_v2') {
+          expect(own.error).toContain('PUBLICATION_SOURCE_OFFER_MISMATCH')
+          expect(unknown.error).toContain('PUBLICATION_VERSION_NOT_FOUND')
+        } else {
+          expect(own.error).toContain(name === 'gridex_sync_public_offer_to_canonical'
+            ? 'Exakt prisversion saknas för avtalet.' : 'legal_requirement_rule_missing:private:variable_monthly:internal')
+          expect(unknown).toMatchObject({ error: null, result: 'null' })
+        }
+      }
+      return
+    }
     if (name in CROSS_COMPANY) {
       for (const { role, result: { own, company } } of runs) if (company) {
         nothingFromB(company)

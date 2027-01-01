@@ -121,6 +121,31 @@ describe.each([
   }
 
   describe('pågående leverans med skickad begäran om den svenska månaden', () => {
+    it('månadens bevis gäller bara egna leveranser även när andra bolag har skickat samma begäran', async () => {
+      // Riktiga Z04- och E73-bevis för alla tre bolagen, med samma roll som vid faktureringen.
+      const periods = companies.map(company => accounts.get(company.id)!.period)
+      const unknown = randomUUID()
+      await stack.db().transaction(async tx => {
+        await tx.exec(`set local role service_role; set local request.jwt.claims = '{"role":"service_role"}'`)
+        for (const company of companies) {
+          const period = accounts.get(company.id)!.period
+          const read = async (ids: string[]) => (await tx.query(
+            'select * from public.gridex_read_billing_civil_month_authority_v1($1,$2,$3)',
+            [company.id, scenario.month + '-01', ids],
+          )).rows
+          const expected = (await tx.query(
+            'select id as period_id,source_message_id,market_start_at from public.customer_supply_periods where company_id=$1 and id=$2',
+            [company.id, period],
+          )).rows
+          expect(expected).toHaveLength(1)
+          expect(await read([period])).toEqual(expected)
+          expect(await read([unknown])).toEqual([])
+          expect(await read(periods.filter(id => id !== period))).toEqual([])
+          expect(await read([...periods, unknown])).toEqual(expected)
+        }
+      })
+    }, 120000)
+
     it.each(companies)('$key får sitt färdiga underlag och behovet för den svenska månaden', company => expectNeed(company, need(company, { end: scenario.monthTo })), 120000)
 
     it.each(companies)('$key: leveransen ändras under körningen och bara den kunden hålls', async company => {
