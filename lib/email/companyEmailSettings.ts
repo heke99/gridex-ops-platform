@@ -174,17 +174,29 @@ export async function seedDefaultCompanyEmailSettings(companyId: string) {
 
   if (existing) return existing
 
-  return upsertCompanyEmailSettings(companyId, {
-    senderName: company.name,
-    supportEmail: company.support_email ?? company.primary_contact_email ?? company.billing_contact_email ?? null,
-    replyToEmail: company.support_email ?? company.primary_contact_email ?? null,
-    isActive: true,
-    senderMode: 'fallback_platform_sender',
-    fallbackAllowed: Boolean(DEFAULT_FROM_EMAIL),
-    blockLegalMailWhenUnverified: true,
-    readinessStatus: 'not_ready',
-    readinessNotes: ['Bolagets domän och avsändare behöver verifieras innan juridiska eller kritiska kundmail skickas.'],
-  })
+  // Bara bolagets egna adressuppgifter får bli förslag till avsändare.
+  // Varken inbjudan eller ett fungerande personkonto verifierar en domän.
+  const sender = [company.support_email, company.primary_contact_email].map(cleanEmail)
+    .find(value => value && /^[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(value))
+  const { data, error } = await supabaseService.from('company_email_settings').upsert({
+    company_id: companyId,
+    provider: 'resend',
+    sender_name: company.name,
+    sender_email: sender ?? null,
+    domain: sender?.split('@')[1] ?? null,
+    support_email: sender ?? cleanEmail(company.billing_contact_email),
+    reply_to_email: sender ?? null,
+    is_active: true,
+    sender_mode: 'fallback_platform_sender',
+    fallback_allowed: Boolean(DEFAULT_FROM_EMAIL),
+    block_legal_mail_when_unverified: true,
+    readiness_status: 'not_ready',
+    readiness_notes: ['Bolagets domän och avsändare behöver verifieras innan juridiska eller kritiska kundmail skickas.'],
+  }, { onConflict: 'company_id', ignoreDuplicates: true }).select('*').maybeSingle()
+  if (error) throw error
+  const saved = data ?? await getCompanyEmailSettings(companyId)
+  if (!saved) throw new Error('Bolagets avsändare kunde inte sparas.')
+  return saved as CompanyEmailSettings
 }
 
 export type CompanyEmailSenderConfiguration = Pick<CompanyEmailSettings,
