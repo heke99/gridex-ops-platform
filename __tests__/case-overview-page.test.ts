@@ -368,6 +368,30 @@ describe('kundkortet', () => {
     expect(io.rpc.mock.calls.map(([, args]) => [args.p_company_id, args.p_customer_id, args.p_filter.tab])).toEqual(['atgard', 'pagar', 'vantar', 'arkiv'].map(tab => [A, CUSTOMER, tab]))
     for (const text of ['Behöver åtgärd (0)', 'Väntar på svar (21)', 'Lösta (0)', `/admin/arenden?flik=vantar&amp;kund=${CUSTOMER}`]) expect(html).toContain(text)
   })
+  it('filtrerar kundens ärenden utan att byta bolag eller kund och behåller urvalet i Visa alla', async () => {
+    io.rpc.mockResolvedValue(answer([], { vantar: 24 }))
+    const html = await card({ query: { bolag: B, kund: B, flik: 'vantar', typ: 'matvarden', fran: '2026-12-01',
+      till: '2026-12-31', sok: 'delar', natagare: B } })
+    expect(io.rpc).toHaveBeenCalledTimes(1)
+    expect(asked()).toMatchObject({ p_company_id: A, p_customer_id: CUSTOMER, p_filter: { tab: 'vantar',
+      type: 'matvarden', from: '2026-12-01', to: '2026-12-31', search: 'delar', gridOwnerId: B } })
+    for (const name of ['tab', 'flik', 'typ', 'natagare', 'sok', 'fran', 'till']) expect(html).toContain(`name="${name}"`)
+    expect(html).toContain(`/admin/arenden?flik=vantar&amp;kund=${CUSTOMER}&amp;typ=matvarden&amp;sok=delar&amp;natagare=${B}&amp;fran=2026-12-01&amp;till=2026-12-31`)
+    expect(html).not.toContain('bolag=')
+  })
+  it('läser bara egna utkast och kräver rätt att läsa fakturaunderlag', async () => {
+    const draft = { id: ID, company_id: A, customer_id: CUSTOMER, status: 'draft' }
+    io.tables.customer_invoices = [draft, { ...draft, id: A, company_id: B }, { ...draft, id: B, customer_id: B },
+      { ...draft, id: USER, status: 'issued' }]
+    await card({ permissions: ['customers.read'] })
+    expect(asked().p_extra).toEqual([])
+    await card({ permissions: ['billing_underlay.read'] })
+    expect(asked(4).p_extra).toEqual([expect.objectContaining({ source: 'fakturautkast', id: ID, type: 'faktura' })])
+    await page()
+    expect(asked(8).p_extra).toEqual([])
+    await page({ kund: CUSTOMER })
+    expect(asked(10).p_extra).toEqual([expect.objectContaining({ source: 'fakturautkast', id: ID })])
+  })
   it('läser inget utan behörighet och visar aldrig en annan kunds rad', async () => {
     expect(await card({ permissions: [] })).toContain('Du har inte behörighet')
     expect(io.rpc).not.toHaveBeenCalled()
