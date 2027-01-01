@@ -585,6 +585,32 @@ in that writer’s normal turn. It does not replace the entire active document.
               "null"
             ],
             "pattern": "^/api/v1/customer/powers-of-attorney/evidence/"
+          },
+          "contract_reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Public contract reference from the customer contract list, or null if no unique contract is available to this customer."
+          },
+          "facility_reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Public reference from the customer facility list, or null if unavailable."
+          },
+          "signed_scopes": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "facility_information_lookup",
+                "supplier_switch"
+              ]
+            },
+            "description": "Recorded purposes at acceptance. An empty list conveys no authority. Check consent_status before relying on any consent."
           }
         }
       },

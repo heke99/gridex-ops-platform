@@ -169,7 +169,7 @@ const access = {
 
 export async function checkCollectionFunctions(db: PGlite) {
   const names = Object.values(access).flat()
-  expect(new Set(names).size).toBe(125)
+  expect(new Set(names).size).toBe(126)
   const { rows } = await db.query<{ name: string; trigger: boolean; roles: string[] }>(`
     select n.nspname||'.'||p.proname as name, p.prorettype='trigger'::regtype as trigger,
       array(select r.rolname::text from pg_roles r
