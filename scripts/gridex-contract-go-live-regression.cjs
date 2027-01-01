@@ -201,7 +201,7 @@ includesAll(form, [
   "editableLifecycle",
   "Produktserie",
   "offer.price_version",
-  "Skapa ny immutable version",
+  "Skapa ny version",
   "discount_months",
   "automatic_renewal_term_months",
   "power_of_attorney_mode",

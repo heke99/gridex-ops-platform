@@ -1,3 +1,4 @@
+import { e66BillingReads } from '@/lib/billing/e66BillingReads'
 import { loadQualifiedBillingValues } from '@/lib/billing/sourceBasis'
 import { updateMeterValueBillingReadiness } from '@/lib/billing/meterValueBillingMatcher'
 import type { MeterValueBillingGateCommand } from '@/lib/billing/meterValueBillingMatcher'
@@ -116,6 +117,7 @@ export async function readyNextDurableE66(
       next += 1
       done()
     }
+    const batchReads = e66BillingReads(scope.companyId, meters)
     const statuses = await evaluateGatesTogether(meters, ({ id, point, periodStart, periodEnd, normalizedId, primarySourceId }, commit: (command: MeterValueBillingGateCommand) => Promise<unknown>) =>
       updateMeterValueBillingReadiness({
         meterValue: {
@@ -123,7 +125,7 @@ export async function readyNextDurableE66(
           period_start: periodStart, period_end: periodEnd, source_ediel_message_id: primarySourceId,
         },
         sourceMessageId: primarySourceId,
-        qualifiedValues,
+        qualifiedValues, batchReads,
         async commitBillingGate(command) {
           if (command.p_company_id !== scope.companyId || command.p_gate.source_message_id !== primarySourceId ||
               command.p_metering_value_id !== id || command.p_normalized_value_id !== normalizedId) {

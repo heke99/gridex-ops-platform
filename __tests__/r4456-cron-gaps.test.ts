@@ -45,9 +45,9 @@ function gap({schedule,path}: typeof crons[number], start: number) {
 const start = Date.parse('2027-02-01T01:00Z')
 const gaps = crons.map(cron=>({path:cron.path,...gap(cron,start)}))
 it('täcker alla scheman i två sex timmars avbrott och fångar de längsta luckorna', () => {
-  expect(new Set(gaps.map(r=>r.path)).size).toBe(36)
+  expect(new Set(gaps.map(r=>r.path)).size).toBe(37)
   const missed = gaps.filter(r=>r.lost.length>0)
-  expect(missed).toHaveLength(35)
+  expect(missed).toHaveLength(36)
   expect(missed.filter(r=>r.delayHours>24).map(r=>[r.path,new Date(r.next).toISOString()])).toEqual([
     ['/api/cron/analytics/monthly','2027-03-01T04:50:00.000Z'],
     ['/api/cron/forecast/run','2027-02-08T04:05:00.000Z'],

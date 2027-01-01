@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { checkTestStart, requiresTestSetup } from '@/lib/ediel/testing/testStart'
 import { prepareDurableE66Work } from "@/lib/inbound-mail/runDurableE66"
 import { listBusinessAckMessagesForSource } from '@/lib/ediel/inbound/businessAckMessages'
@@ -476,7 +477,7 @@ export async function createEdielAgtResponsesForInboundAction(
   if (!synced) throw new Error("Kontrollera vald AGT-körning och original.");
 
   await revalidateRelatedMessage(sourceMessageId);
-  await Promise.all(synced.createdAckMessages.map((message) => revalidateRelatedMessage(message.id)));
+  await mapWithConcurrency(synced.createdAckMessages, 6, (message) => revalidateRelatedMessage(message.id));
   revalidateEdiel(sourceMessageId);
 }
 
@@ -1050,8 +1051,7 @@ export async function archiveOlderEdielTgtRunsForCaseAction(
       run.test_case_code === testCaseCode,
   );
 
-  await Promise.all(
-    sameCaseRuns.map((run) =>
+  await mapWithConcurrency(sameCaseRuns, 6, (run) =>
       updateEdielTestRunStatus({
         actorUserId: context.userId,
         companyId: keepRun.company_id,
@@ -1059,9 +1059,7 @@ export async function archiveOlderEdielTgtRunsForCaseAction(
         status: "cancelled",
         failureReason: `Arkiverad automatiskt från TGT workbench. Nyare/vald run behölls: ${keepTestRunId}.`,
         completedAt: new Date().toISOString(),
-      }),
-    ),
-  );
+      }));
 
   revalidateEdiel();
 }

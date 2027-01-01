@@ -44,7 +44,7 @@ const hourQuantity = (hour: number) => String((200 + hour * 10) / 1000)
 const edifactOffset = (minutes: number) => `${minutes < 0 ? '-' : '+'}${pad2(Math.floor(Math.abs(minutes) / 60))}${pad2(Math.abs(minutes) % 60)}`
 
 /** One synthetic UTILTS E66 with one hourly value (DTM+354:1:805) per hour of the local civil day (23/24/25), issued by the fixture's grid owner. */
-export function hourlyDayWire(f: Ground, year: number, month: number, day: number, custom?: (hour: number) => string, lateDelivery = false, quarter = false, followingDayKwh?: number) {
+export function hourlyDayWire(f: Ground, year: number, month: number, day: number, custom?: (hour: number) => string, lateDelivery = false, quarter = false, followingDayKwh?: number, marketDay = false) {
   const quantity = custom ?? hourQuantity
   // En svensk avsändare anger +0100 hela året (SIM-11). Tidpunkterna är desamma, bara skrivsättet räknas om.
   const offset = 60, localOffset = offsetAtLocalNoon(year, month, day)
@@ -52,7 +52,9 @@ export function hourlyDayWire(f: Ground, year: number, month: number, day: numbe
   const lines = base.raw_payload!.split('\n')
   const at = lines.findIndex(entry => entry.startsWith('SEQ+'))
   // The local civil day in UTC (23, 24 or 25 hours), written in the single fixed offset of local noon.
-  const civilStart = localMidnightUtc(year, month, day), civilEnd = localMidnightUtc(year, month, day + (followingDayKwh === undefined ? 1 : 2))
+  // Marknadsdygnet börjar 00:00 i normaltid hela året, på sommaren 01:00 svensk tid.
+  const midnight = marketDay ? (y: number, m: number, d: number) => Date.UTC(y, m - 1, d) - 3600_000 : localMidnightUtc
+  const civilStart = midnight(year, month, day), civilEnd = midnight(year, month, day + (followingDayKwh === undefined ? 1 : 2))
   if (lateDelivery) must(civilEnd <= Date.now(), 'E66 delivery requested before the end of the measured day')
   const step = quarter ? 900_000 : 3600_000
   const intervals = Math.round((civilEnd - civilStart) / step)
@@ -88,7 +90,7 @@ export function hourlyDayWire(f: Ground, year: number, month: number, day: numbe
 }
 
 
-export type MeterOptions = { quarter?: boolean; followingDayKwh?: number; capture?: (replay: () => Promise<number>) => void }
+export type MeterOptions = { production?: boolean; quarter?: boolean; followingDayKwh?: number; capture?: (replay: () => Promise<number>) => void }
 export async function meterDay(db: PGlite, f: Ground, date: string, kwh: number, options: MeterOptions = {}) {
   const [year, month, day] = date.split('-').map(Number)
   const dataRequestId = randomUUID()
@@ -99,6 +101,7 @@ export async function meterDay(db: PGlite, f: Ground, date: string, kwh: number,
   registerUtiltsIssuer(sql, literal, f.receiver, f.actorUserId)
 
   const wire = hourlyDayWire(f, year, month, day, () => String(kwh), true, options.quarter, options.followingDayKwh)
+  if (options.production) wire.raw = wire.raw.replaceAll('CAV+E17', 'CAV+E18')
   sql(`INSERT INTO public.ediel_messages(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,grid_owner_data_request_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,parsed_payload,message_received_at,execution_context_snapshot,application_reference,sender_ediel_id,receiver_ediel_id,interchange_reference,canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,rule_profile_version,rule_pack_checksum,rule_pack_snapshot)
      SELECT ${literal(wire.sourceId)},${[f.companyId, f.customerId, f.siteId, f.pointId, f.gridId, dataRequestId].map(literal).join(',')},'test','inbound','edifact','UTILTS','E66','received',${literal(wire.raw)},'{}',${literal(wire.receivedAt)},'{}',${literal(wire.parsed.applicationReference)},${literal(f.receiver)},${literal(f.agent)},${literal(wire.parsed.interchangeReference)},pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile
      FROM public.ediel_message_profiles profile JOIN public.ediel_rule_packs pack ON pack.id=profile.rule_pack_id WHERE profile.message_code='E66' AND profile.direction IN ('inbound','both') AND profile.is_enabled ORDER BY profile.profile_key LIMIT 1;`)

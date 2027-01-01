@@ -2,7 +2,7 @@ import { readAllRows } from '@/lib/db/completeRead'
 import { countError, isTimeLimit, readCompanyCounts, type CompanyCounts } from '@/lib/platform/companyCounts'
 import { supabaseService } from '@/lib/supabase/service'
 import { systemAccountIdInList, withoutSystemAccounts } from '@/lib/auth/systemAccounts'
-import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
+import { mapWithConcurrency, readInOrder } from '@/lib/performance/mapWithConcurrency'
 
 export type CompanyOperationalStatus =
   | 'active'
@@ -405,12 +405,10 @@ export async function getCompanyById(companyId: string): Promise<CompanyRow | nu
 }
 
 export async function getCompanyDeleteBlockers(companyId: string): Promise<GovernanceCount[]> {
-  const counts = await Promise.all(
-    HISTORY_TABLES.map(async (item) => ({
+  const counts = await mapWithConcurrency(HISTORY_TABLES, 6, async (item) => ({
       ...item,
       count: await safeCount(item.table, [{ column: 'company_id', value: companyId }]),
     }))
-  )
 
   return counts.filter((item) => item.count > 0)
 }
@@ -456,32 +454,32 @@ function governanceCounts(counts: CompanyCounts): GovernanceCounts {
 async function readGovernanceCounts(companyId: string): Promise<GovernanceCounts> {
   const [
     activeUsers, pendingInvites, contractOffers, publishedContractOffers, actorProfiles,
-    blockedBillingUnderlays, latestAuditAt, latestEdielAt, history,
-  ] = await Promise.all([
-    safeCount('company_memberships', [
+    blockedBillingUnderlays, latestAuditAt, latestEdielAt,
+  ] = await readInOrder([
+    () => safeCount('company_memberships', [
       { column: 'company_id', value: companyId },
       { column: 'status', value: 'active' },
       { column: 'user_id', value: systemAccountIdInList(), op: 'not_in' },
     ]),
-    countPendingCompanyInvitations(companyId),
-    safeCount('contract_offers', [{ column: 'company_id', value: companyId }]),
-    safeCount('public_contract_offers', [
+    () => countPendingCompanyInvitations(companyId),
+    () => safeCount('contract_offers', [{ column: 'company_id', value: companyId }]),
+    () => safeCount('public_contract_offers', [
       { column: 'company_id', value: companyId },
       { column: 'is_public', value: true },
     ]),
-    safeCount('ediel_actor_settings', [
+    () => safeCount('ediel_actor_settings', [
       { column: 'company_id', value: companyId },
       { column: 'is_active', value: true },
     ]),
-    safeCount('billing_underlays', [
+    () => safeCount('billing_underlays', [
       { column: 'company_id', value: companyId },
       { column: 'readiness_status', value: 'export_ready', op: 'neq' },
     ]),
-    latestTimestamp('audit_logs', companyId),
-    latestTimestamp('ediel_messages', companyId),
-    Promise.all(HISTORY_TABLES.map(async ({ table }) =>
-      [table, await safeCount(table, [{ column: 'company_id', value: companyId }])] as const)),
+    () => latestTimestamp('audit_logs', companyId),
+    () => latestTimestamp('ediel_messages', companyId),
   ])
+  const history = await mapWithConcurrency(HISTORY_TABLES, 6, async ({ table }) =>
+    [table, await safeCount(table, [{ column: 'company_id', value: companyId }])] as const)
   return {
     activeUsers, pendingInvites, contractOffers, publishedContractOffers, actorProfiles,
     blockedBillingUnderlays, latestAuditAt, latestEdielAt, history: Object.fromEntries(history),
@@ -577,7 +575,7 @@ async function unknownGovernanceSummary(company: CompanyRow): Promise<Governance
   }
 }
 
-const GOVERNANCE_SUMMARY_CONCURRENCY = 4
+const GOVERNANCE_SUMMARY_CONCURRENCY = 1
 
 export async function listCompanyGovernanceSummaries(): Promise<GovernanceCompanyListRow[]> {
   const fields = 'id, lifecycle_state_version, name, legal_name, slug, org_number, vat_number, customer_number_prefix, status, status_reason, primary_contact_email, primary_contact_name, phone, website, customer_service_hours, billing_contact_email, billing_contact_phone, billing_address_line_1, billing_address_line_2, billing_postal_code, billing_city, billing_country_code, billing_terms_summary, support_email, address_line_1, address_line_2, postal_code, city, country_code, complaints_contact_name, complaints_email, complaints_phone, complaints_address_line_1, complaints_address_line_2, complaints_postal_code, complaints_city, complaints_country_code, complaints_description, data_protection_contact_name, data_protection_email, data_protection_phone, data_protection_address_line_1, data_protection_address_line_2, data_protection_postal_code, data_protection_city, data_protection_country_code, ediel_id, actor_role, sender_sub_address, ediel_mailbox, operating_environment, production_status, live_ediel_enabled, live_approved_at, live_blocked_reason, production_ediel_id, production_mailbox, production_application_reference, production_counterparty_ediel_id, branding, created_at, updated_at'
@@ -693,8 +691,7 @@ async function loadAuthEmailsById(userIds: string[]): Promise<Map<string, { emai
   const uniqueIds = Array.from(new Set(userIds.filter((value) => value.length > 0 && !value.includes('@'))))
 
   for (const idChunk of chunkStrings(uniqueIds, 10)) {
-    await Promise.all(
-      idChunk.map(async (userId) => {
+    await mapWithConcurrency(idChunk, 6, async (userId) => {
         try {
           const { data, error } = await supabaseService.auth.admin.getUserById(userId)
           if (!error && data.user?.id) {
@@ -706,7 +703,6 @@ async function loadAuthEmailsById(userIds: string[]): Promise<Map<string, { emai
           authEmailById.set(userId, { email: null, status: 'auth_lookup_failed' })
         }
       })
-    )
   }
 
   return authEmailById

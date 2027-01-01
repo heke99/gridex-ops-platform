@@ -20,7 +20,7 @@ export async function automationAccountPanel(admin?: GuardResult) {
   const ready = !issue && (platformAdmin === true || missingCompanies?.length === 0)
   return <section aria-labelledby="automation-account-heading" className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 text-sm">
     <h2 id="automation-account-heading" className="text-lg font-semibold">Automationskontot</h2>
-    <p>Kontot kör automatiken, till exempel månadskörningen av fakturor. Det måste vara plattformsadministratör eller aktiv medlem i varje bolag.</p>
+    <p>Kontot kör automatiken, till exempel månadskörningen av fakturor. Det läggs till som medlem i varje bolag automatiskt.</p>
     {issue ? <p role="alert" className="font-semibold text-red-900">{issueText(issue, 'Automationskontot', 'GRIDEX_AUTOMATION_USER_ID')}</p> : <p>Kontot finns och är aktivt.</p>}
     {platformAdmin === null ? <p role="alert" className="text-red-900">Det gick inte att kontrollera om kontot är plattformsadministratör. Läs in sidan igen.</p>
       : <p>{platformAdmin ? 'Kontot är plattformsadministratör.' : 'Kontot är inte plattformsadministratör.'}</p>}
@@ -30,7 +30,7 @@ export async function automationAccountPanel(admin?: GuardResult) {
       <ul className="mt-1 list-disc pl-5">
         {missingCompanies.map((company, index) => <li key={index}>{company.name}{platformAdmin === false && company.monthlyBilling ? ' – månadskörningen nekas' : ''}</li>)}
       </ul>
-      <p className="mt-1">Gör kontot till plattformsadministratör eller lägg till det som aktiv medlem i bolagen.</p>
+      <p className="mt-1">Nya bolag läggs till automatiskt vid nästa körning. Står ett bolag kvar här är kontot avstängt i bolaget. Aktivera det på bolagets sida.</p>
     </div>}
     {ready && <p className="font-semibold text-emerald-900">Månadskörning. Kontot får köra för alla aktiva bolag.</p>}
     {check && <div>

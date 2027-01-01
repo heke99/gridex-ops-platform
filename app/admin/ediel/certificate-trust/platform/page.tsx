@@ -103,9 +103,9 @@ function NewProposal({ editions }: { editions: Awaited<ReturnType<typeof platfor
   </details>
 }
 
-export default async function PlatformTrustPage({ searchParams }: { searchParams: Promise<{ proposal?: string }> }) {
+export default async function PlatformTrustPage({ searchParams }: { searchParams: Promise<{ proposal?: string; kontroll?: string }> }) {
   const { userId, roles, isPlatformAdmin } = await requirePlatformAdminAccess()
-  const { proposal } = await searchParams
+  const { proposal, kontroll } = await searchParams
   const overview = await platformTrustOverview(userId).catch(() => null)
   const review = proposal && overview?.proposals.some(p => p.id === proposal)
     ? await platformTrustReview(userId, proposal).catch(() => null) : null
@@ -117,7 +117,7 @@ export default async function PlatformTrustPage({ searchParams }: { searchParams
     {isPlatformAdmin === true && <Link href="/admin/ediel/certificate-trust/platform/recipients" prefetch={false} className="block underline">
       Visa nätägarnas certifikat för valt bolag
     </Link>}
-    {isPlatformAdmin === true && <RecipientCheckPanel />}
+    {isPlatformAdmin === true && <RecipientCheckPanel started={kontroll === 'startad'} />}
     {(isPlatformAdmin === true || roles?.some(isPlatformSuperAdminRole)) && <SendApprovalPanel />}
     <details className="space-y-4">
       <summary className="cursor-pointer font-semibold">Avancerat · Separata mottagarbeslut och tidigare underlag</summary>

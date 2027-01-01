@@ -219,6 +219,16 @@ describe('durable E66 peak review in platform history', () => {
     expect(renderToStaticMarkup(await InboundMailPage())).not.toContain('Kontrollera kopplingen till E73-begäran')
   })
 
+  it('shows waiting answers without displaying identifiers from the warning', async () => {
+    ports.history.push({ id: 'old', metadata: { answerQueueWarning: {
+      waiting: 302, oldestSeconds: 661, reason: 'waiting_ten_minutes', extra: 'DO-NOT-DISPLAY',
+    } } })
+    const html = renderToStaticMarkup(await InboundMailPage())
+    expect(html).toContain('Risk för försenade svar.')
+    expect(html).toContain('Äldsta väntetid var 11 min.')
+    expect(html).not.toContain('DO-NOT-DISPLAY')
+  })
+
   it('distinguishes E73, SG11 and mixed reviews from peak reviews in the same poll', async () => {
     for (const state of ['request_review', 'sg11_format_review', 'mixed_prelinked_review', 'missing_peak_review']) {
       ports.qualify.mockResolvedValueOnce({ state, sourceId: heldId })

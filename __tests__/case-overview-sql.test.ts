@@ -50,6 +50,7 @@ beforeAll(async () => {
   await applyForwardMigration(db, '20270120679900_case_overview')
   await applyForwardMigration(db, '20270120679901_case_read_policies_once_per_query')
   await applyForwardMigration(db, '20270120679902_customer_metering_days')
+  await applyForwardMigration(db, '20270120680642_automatic_refusals')
   // Registren som händelselagringen kräver fylls av migreringar och finns inte i schemafilen.
   await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
   await db.exec('set row_security = on')
@@ -640,4 +641,64 @@ describe('indelningen följer arbetskön', () => {
     // Arbetskön läser aldrig dessa lägen: uppgiften är klar, eller bytet avbryts just nu.
     expect(known.sort()).toEqual(['cancellation_requested', 'cancellation_sent', 'cancelled_before_start', 'done', 'rejected'])
   })
+})
+
+it('visar beslutet en gång i rätt bolag och svenskt kalenderdygn, även med en ofarlig anmärkning', async () => {
+  const src = uid('fe', 1), ack = uid('fe', 2)
+  await raw(`insert into public.ediel_messages(id,company_id,direction,message_family,message_code,environment,test_flag,status,related_message_id,source_operation_id,ack_outcome,created_at)
+    values ('${src}','${A}','inbound','PRODAT','Z04','production',0,'validated',null,null,null,'2027-01-01 22:59Z'),
+      ('${ack}','${A}','outbound','APERAK','APERAK','production',0,'draft','${src}','ediel_ack:${src}:APERAK:message','negative','2027-01-01 23:01Z');
+    insert into public.ediel_message_events(company_id,ediel_message_id,event_type,payload)
+      select '${A}','${src}','validated','{"erc":"40","ftx":"105","createdAckMessageIds":["${ack}"]}' from generate_series(1,2);
+    insert into public.ediel_outbox(company_id,ediel_message_id,lock_key,environment,status) values ('${A}','${ack}','automatic-case','production','queued')`)
+  const filter = { sources: ['automatiskt_nej'], tab: 'arkiv', part: 'arkiv', type: 'automatiskt_nej', from: '2027-01-02', to: '2027-01-02' }
+  const answer = await list(OWNER_A, filter)
+  expect(answer.counts.arkiv).toBe(1)
+  expect(answer.rows[0]).toMatchObject({ id: ack, title: 'Anläggningen är okänd för bolaget', tab: 'arkiv', status: 'done' })
+  expect((await list(OWNER_A, { ...filter, limit: 0 })).counts.arkiv).toBe(1)
+  expect((await list(OWNER_B, { ...filter, company: null })).counts.arkiv).toBe(0)
+  expect((await list(OWNER_A, { ...filter, from: '2027-01-01', to: '2027-01-01' })).counts.arkiv).toBe(0)
+  const direct = (user: string) => as(user, async () =>
+    (await db.query('select * from gridex_case_overview.automatic_refusal_v1($1,$2)', [A, ack])).rows)
+  expect(await direct(OWNER_A)).toHaveLength(1)
+  expect(await direct(OWNER_B)).toEqual([])
+  await raw(`insert into public.customer_protected_identities(company_id,customer_id,evidence_reference,evidence_date,registered_by)
+    values ('${A}','${HIDDEN}','U-1','2026-12-01','${SUPER}')`)
+  try {
+    for (const id of [src, ack]) {
+      await raw(`update public.ediel_messages set customer_id='${HIDDEN}' where id='${id}'`)
+      expect(await direct(OWNER_A)).toEqual([])
+      expect((await list(OWNER_A, { ...filter, limit: 0 })).counts.arkiv).toBe(0)
+      await raw(`update public.ediel_messages set customer_id=null where id='${id}'`)
+    }
+  } finally { await raw(`delete from public.customer_protected_identities where customer_id='${HIDDEN}'`) }
+  await raw(`update public.ediel_messages set status='draft', raw_payload='ERC+40::260''FTX+AAO++103::260''' where id='${ack}';
+    delete from public.ediel_message_events where ediel_message_id='${src}';
+    update public.ediel_outbox set status='prepared' where ediel_message_id='${ack}'`)
+  expect((await list(OWNER_A, filter)).rows[0].title).toBe('Meddelandet har redan tagits emot')
+  await raw(`insert into public.ediel_answer_choices(company_id,message_id,line_no,choice,reason,chosen_by)
+    values ('${A}','${src}',1,'refuse','point_unknown','${OWNER_A}')`)
+  expect((await list(OWNER_A, filter)).counts.arkiv).toBe(0)
+  await raw(`update public.ediel_messages set source_operation_id='ediel_duplicate103:${ack}' where id='${ack}'`)
+  expect((await list(OWNER_A, filter)).counts.arkiv).toBe(1)
+  await raw(`delete from public.ediel_answer_choices where message_id='${src}';
+    update public.ediel_outbox set status='failed' where ediel_message_id='${ack}'`)
+  expect((await list(OWNER_A, filter)).counts.arkiv).toBe(0)
+  await raw(`delete from public.ediel_outbox where ediel_message_id='${ack}'`)
+  expect((await list(OWNER_A, filter)).counts.arkiv).toBe(0)
+})
+
+it('länkar till egna kunder, även den unika möjliga kunden för en okopplad inläsning', async () => {
+  const request = uid('fa', 10)
+  await raw(`insert into public.tenant_customer_sync_requests(id,company_id,status,customer_number)
+    values ('${request}','${A}','pending_review','A-1'),('${uid('fb', 11)}','${B}','pending_review','A-1')`)
+  await db.exec('begin')
+  try {
+    await db.query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: SUPER, role: 'authenticated', aal: 'aal2', session_id: SUPER })])
+    const result = await db.query<{ gaps: { customerIds: string[]; imports: { id: string; candidate: string }[] } }>(
+      'select gridex_ediel_answers.customer_gaps_v1($1) gaps', [A])
+    expect(result.rows[0].gaps.customerIds).toContain(ANNA)
+    expect(result.rows[0].gaps.customerIds).not.toContain(BO)
+    expect(result.rows[0].gaps.imports).toMatchObject([{ id: request, candidate: ANNA }])
+  } finally { await db.exec('rollback') }
 })

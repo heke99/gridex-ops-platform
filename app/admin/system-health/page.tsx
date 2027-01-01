@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { platformMailPanel } from '../platform/go-live/PlatformMailPanel'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -76,7 +77,7 @@ async function loadUncertainEmails(actorUserId: string) {
   // load the displayed fields and their version together for those IDs.
   const ordinary = tenantRows.filter(row => row.review_state === 'unknown' && row.email_type !== 'withdrawal_received')
   const groups = Map.groupBy(ordinary, row => row.company_id)
-  await Promise.all(Array.from(groups, async ([companyId, rows]) => {
+  await mapWithConcurrency([...groups], 6, async ([companyId, rows]) => {
     if (!companyId) return
     const { data, error } = await tenantSelect(companyId, 'tenant_email_outbox',
       'id,to_email,subject,email_type,delivery_uncertain_at,delivery_review_id')
@@ -86,7 +87,7 @@ async function loadUncertainEmails(actorUserId: string) {
       const current = (data as UncertainEmailRow[]).find(candidate => candidate.id === row.id)
       if (current) Object.assign(row, current)
     }
-  }))
+  })
   return {
     tenantReadFailed: Boolean(tenant.error),
     manualReadFailed: Boolean(manual.error),

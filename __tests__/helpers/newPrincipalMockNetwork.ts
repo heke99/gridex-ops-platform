@@ -96,7 +96,7 @@ export async function simulatedMeterDay(
 ) {
   const { hourlyDayWire } = await import('./agentMeterDay')
   const [year, month, day] = date.split('-').map(Number)
-  const { raw } = hourlyDayWire({ ...input, receiver: GRID.ediel }, year, month, day, () => '1', true, true)
+  const { raw } = hourlyDayWire({ ...input, receiver: GRID.ediel }, year, month, day, () => '1', true, true, undefined, true)
   const businessSegments = tokenizeEdifact(raw)
     .segments.filter((s) => !['UNA', 'UNB', 'UNH', 'UNT', 'UNZ'].includes(s.tag))
     .map((s) => s.raw)

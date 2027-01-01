@@ -27,7 +27,7 @@ export async function runE66Rounds<S extends Scope>(input: {
   if (scopes.length === 0) await input.queueReplies()
   while (scopes.length > 0) {
     const queue = [...scopes]
-    await Promise.all(Array.from({ length: Math.min(input.concurrency, queue.length) }, async () => {
+    await Promise.all(Array.from({ length: Math.min(6, input.concurrency, queue.length) }, async () => {
       for (let scope = queue.shift(); scope; scope = queue.shift()) {
         // The first round may go on a little longer, so that every company gets a turn also after a slow fetch.
         if (Date.now() >= input.until + (rounds === 0 ? E66_FIRST_ROUND_EXTRA_MS : 0)) return

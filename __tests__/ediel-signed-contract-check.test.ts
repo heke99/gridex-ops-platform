@@ -5,13 +5,13 @@ import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { A, B, approvedBrp, archiveContractSource, base64, call, createRegisteredSupplyDatabase,
   masterdataClaims, methodClaims, must, type Archived } from './helpers/registeredSupplyBasisFixture'
+import { SIGNER, seedSignedContract } from './helpers/signedSwitchContract'
 import { applyForwardMigration, isCaptured } from './helpers/forwardMigration'
 
 const capturedOrder = isCaptured('20270120679291_production_receipt_terms_evidence.sql')
 const confirmation = { payment_obligation: { version: 'payment_obligation_v1', accepted: true } }
 let db: PGlite
-const person = '199001011239'
-const request = '12340000-0000-4000-8000-000000000001'
+const person = SIGNER
 beforeAll(async () => {
   db = await createRegisteredSupplyDatabase()
   await applyForwardMigration(db,'20270120679288_signed_contract_source_check.sql')
@@ -25,31 +25,7 @@ afterEach(async () => { await db.exec('rollback') })
 
 // Endast fixturen sätts upp utan utkanaler, med syntetiska signaturkvitton.
 // Alla anrop därefter kör appens riktiga databasfunktioner och rätt roll.
-async function signed(paper: boolean, noSignatureName=false) {
-  await db.exec(`set local session_replication_role=replica;
-    update public.customers set personal_number='${person}' where id='${A.customer}';
-    update public.customer_sites set facility_id='${A.pointId}' where id='${A.site}';
-    insert into public.customer_addresses(company_id,customer_id,type,street_1,postal_code,city,country)
-      values ('${A.company}','${A.customer}','registered','Provgatan 1','12345','Provstad','SE');
-    update public.customer_contracts set signed_at=now()-interval '1 day',starts_at=current_date+7 where id='${A.contract}';
-    insert into public.powers_of_attorney(company_id,customer_id,contract_id,site_id,scope,status,signed_at,valid_from,valid_to,signed_scope_snapshot,signer_name,signer_identity_number)
-    values ('${A.company}','${A.customer}','${A.contract}','${A.site}','supplier_switch','signed',now()-interval '1 day',
-      current_date-1,current_date+30,'["supplier_switch"]','Syntetisk Kund','${person}');
-    insert into public.customer_contract_signature_requests(id,company_id,customer_id,customer_contract_id,token_hash,recipient_email,used_at,expires_at)
-      values ('${request}','${A.company}','${A.customer}','${A.contract}',repeat('a',64),'demo@example.invalid',now()-interval '1 day',now()+interval '1 day');
-    update public.customer_contracts ct set signature_snapshot=signature_snapshot ||
-      ${paper ? `jsonb_build_object('schema','gridex_imported_signed_contract_v1','declared_signed_date',current_date-1,
-        'signed_document_sha256',ct.document_sha256,'signing_method','imported_signed_document','imported_by','${A.registrar}')`
-      : `jsonb_build_object('schema','gridex_online_contract_signature_v2','signature_request_id','${request}',
-        'customer_identity_snapshot',jsonb_build_object('customer_id',ct.customer_id,'full_name',${noSignatureName?'NULL':"'Syntetisk Kund'"}),
-        'switch_basis',gridex_contract_source_intake.bound_v1(ct,'Z04'))`}
-      where id='${A.contract}';
-    update public.customer_contracts set signature_snapshot_sha256=encode(sha256(convert_to(signature_snapshot::text,'UTF8')),'hex') where id='${A.contract}';
-    insert into public.customer_contract_evidence(company_id,customer_contract_id,evidence_type,evidence_snapshot,evidence_sha256,captured_at)
-      select company_id,id,'${paper ? 'imported_signed_contract':'online_acceptance'}',signature_snapshot,signature_snapshot_sha256,signed_at
-      from public.customer_contracts where id='${A.contract}';
-    set local session_replication_role=origin;`)
-}
+const signed = (paper: boolean, noSignatureName = false) => seedSignedContract(db, paper, noSignatureName)
 const verify = (a:Archived,changes:Record<string,string>={}) => call(db,{user:A.registrar},'ediel_review_contract_original_source_v1',{
   p_company_id:A.company,p_actor_user_id:A.registrar,p_artifact_id:a.artifactId,
   p_review:{decision:'approve',agreementHash:a.agreementHash,sourceHash:a.sourceHash,claimsHash:a.claimsHash,

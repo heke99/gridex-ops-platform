@@ -1,6 +1,6 @@
 'use server'
 // Registrera, granska och återkalla bolagets balansansvarig. Bolaget kommer från inloggningen,
-// aldrig från formuläret. Databasen prövar behörigheten och att två olika personer medverkar.
+// aldrig från formuläret. Databasen prövar behörigheten igen.
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireAdminActionAccess } from '@/lib/admin/guards'

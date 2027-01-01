@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { supabaseService } from '@/lib/supabase/service'
 import type { EmailProviderDomainRecord } from './providers/types'
 
@@ -81,7 +82,7 @@ export async function updateDnsRecordStatuses(
   }
   const now = new Date().toISOString()
 
-  await Promise.all(records.map(async (record) => {
+  await mapWithConcurrency(records, 6, async (record) => {
     const current = byKey.get(dnsRecordKey(record.type, record.name, record.value))
     if (!current) return
 
@@ -96,7 +97,7 @@ export async function updateDnsRecordStatuses(
       .eq('company_id', companyId)
 
     if (error) throw error
-  }))
+  })
 
   return getCompanyDnsRecords(companyId)
 }

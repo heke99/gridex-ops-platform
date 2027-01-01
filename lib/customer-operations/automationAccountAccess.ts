@@ -58,3 +58,24 @@ export async function readAutomationAccountAccess(): Promise<AutomationAccountAc
   if (platformAdmin) return { issue, edielIssue, platformAdmin, missingCompanies: [] }
   return { issue, edielIssue, platformAdmin, missingCompanies: await companiesWithoutAccess(userId).catch(() => null) }
 }
+
+/**
+ * Driftkontona blir medlem i varje aktivt bolag och varje bolag under uppstart. Körs vid varje
+ * schemalagd körning, så nya bolag kommer med utan att någon lägger till kontot. Har kontot redan
+ * en rad i bolaget, även en avstängd, ändrar databasen ingenting.
+ */
+export async function ensureAutomationAccess(automationUserId: string | null): Promise<{ added: number }> {
+  const ediel = await validateAutomationUserConfig('EDIEL_AUTOMATION_ACTOR_USER_ID')
+  const accounts = new Set([automationUserId, ediel.ok ? ediel.userId : null].filter((id): id is string => Boolean(id)))
+  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
+    name: 'gridex_ensure_automation_access_v1', args: { p_user_id: string },
+  ) => PromiseLike<{ data: { added?: unknown } | null; error: unknown }>
+  let added = 0
+  for (const id of accounts) {
+    const { data, error } = await rpc('gridex_ensure_automation_access_v1', { p_user_id: id })
+    if (error) throw error
+    if (!Array.isArray(data?.added)) throw new Error('automation_access_unconfirmed')
+    added += data.added.length
+  }
+  return { added }
+}

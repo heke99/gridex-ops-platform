@@ -295,22 +295,22 @@ export async function readActivityMetrics(
     }
     return null
   }
-  const [temporary, calculated, customers, signings, points, counts] = await Promise.all([
+  const [temporary, calculated, customers, signings, points] = await Promise.all([
     countE66Quality(companyId, period, '21'),
     countE66Quality(companyId, period, '56'),
     customerCounts(companyId, period),
     firstSignatures(companyId, period),
     pointCounts(),
-    mapWithConcurrency(tasks, 3, async ([key, table, apply, columns = 'id']) => {
-      try {
-        const { count, error } = await apply(tenantSelect(companyId, table, columns, { head: true, count: 'exact' }))
-        if (!error && count !== null && Number.isSafeInteger(count) && count >= 0) return [key, count] as const
-      } catch {
-        // An unavailable source is not an empty cohort.
-      }
-      return [key, null] as const
-    }),
   ])
+  const counts = await mapWithConcurrency(tasks, 3, async ([key, table, apply, columns = 'id']) => {
+    try {
+      const { count, error } = await apply(tenantSelect(companyId, table, columns, { head: true, count: 'exact' }))
+      if (!error && count !== null && Number.isSafeInteger(count) && count >= 0) return [key, count] as const
+    } catch {
+      // An unavailable source is not an empty cohort.
+    }
+    return [key, null] as const
+  })
   const metrics: Metric = Object.fromEntries(counts)
   // The text statuses and the two numeric wire codes are mutually exclusive.
   const key = 'Preliminära eller beräknade mätvärden'

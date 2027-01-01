@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { Fragment } from 'react'
 import Link from 'next/link'
 import SelfBillingDocument from '@/components/admin/customers/SelfBillingDocument'
@@ -58,7 +59,7 @@ function Customer({ entry, day }: { entry: PortalProduction; day: PortalProducti
 export default async function PortalProductionPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
   const [entries, asked] = await Promise.all([getCustomerPortalContext().then(readPortalProduction).catch(() => null), searchParams])
   const statementId = asked?.underlag, day = asked?.dag
-  const days = entries && typeof statementId === 'string' && typeof day === 'string' ? await Promise.all(entries.map(entry => readPortalProductionDay(entry, statementId, day).catch(() => null))) : []
+  const days = entries && typeof statementId === 'string' && typeof day === 'string' ? await mapWithConcurrency(entries, 6, entry => readPortalProductionDay(entry, statementId, day).catch(() => null)) : []
   return (
     <div className="space-y-6">
       <section className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-sm">

@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
@@ -11,7 +12,7 @@ export default async function WhiteLabelCompaniesPage() {
   const platformIds = await listWhiteLabelPlatformIdsForUser(admin.userId)
   const summaries = platformIds.length === 0
     ? []
-    : (await Promise.all(platformIds.map((whiteLabelPlatformId) => listActorTestingSummaries({ scope: 'whitelabel', whiteLabelPlatformId })))).flat()
+    : (await mapWithConcurrency(platformIds, 1, (whiteLabelPlatformId) => listActorTestingSummaries({ scope: 'whitelabel', whiteLabelPlatformId }))).flat()
 
   return (
     <div className="min-h-screen">

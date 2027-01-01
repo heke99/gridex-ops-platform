@@ -337,7 +337,8 @@ export async function runInboundEdielMailEngine(
       };
       const processing = await mapWithConcurrency(
         answers.sources,
-        envInt("EDIEL_INBOUND_MESSAGE_CONCURRENCY", 4),
+        // Each message can read three sources at once during the same-mail and actor checks.
+        Math.min(2, envInt("EDIEL_INBOUND_MESSAGE_CONCURRENCY", 2)),
         processOne,
       );
       // An answer that was stopped by a time limit or a lock is made in a second run, one message at a time.
@@ -442,6 +443,7 @@ export async function runInboundEdielMailEngine(
       configurationError:
         configuredMailboxes.length === 0 ? NO_ACTIVE_EDIEL_MAILBOX_ERROR : null,
       autoProcessedEdielMessages,
+      ...(answers.warning ? { answerQueueWarning: answers.warning } : {}),
       autoProcessErrors,
       ...(e66RequestRetryStatus ? { e66RequestRetryStatus, deferredE66Requests } : {}),
     },

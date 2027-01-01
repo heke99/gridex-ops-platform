@@ -69,6 +69,10 @@ const rpc = vi.fn((name: string, input: Record<string, unknown>) => {
     expect(input).toStrictEqual({ p_company_id: companyId })
     return { data: { companyId, choice: null, allowed: false, pending: false, bindingId: null }, status: 200, error: null }
   }
+  if (name === 'gridex_company_brp_status_v1') {
+    expect(input).toStrictEqual({ p_company_id: companyId, p_environment: 'production' })
+    return { data: { companyId, environment: 'production', status: 'missing', brpEdielId: null, brpName: null, validFrom: null }, status: 200, error: null }
+  }
   if (name === 'gridex_answer_alarm_recipient_view_v1') {
     expect(input).toStrictEqual({ p_company: companyId })
     return { data: { companyId, currentUserId: null, chosenUnavailable: false, owners: [], notSent: 0, candidates: [] }, status: 200, error: null }
@@ -112,6 +116,7 @@ const rpc = vi.fn((name: string, input: Record<string, unknown>) => {
     gridex_ediel_platform_recipient_trust_overview_v1: { proposals: [], editions: [], crlAlarms: [] },
     ediel_list_ca_root_decisions_v1: [],
     ediel_grid_owner_send_review_v1: null,
+    ediel_recipient_check_overview_v1: { total: 0, done: 0, waiting: 0, issuer: false, reviewer: false, running: false, lastAt: null, attention: [] },
     gridex_ediel_certificate_trust_admin_overview_v1: { proposals: [], plaintextAlarms: [], crlAlarms: [] },
     ediel_new_business_overview_v1: {
       mayApprove: true, companies: [],
@@ -439,6 +444,8 @@ it.each(pages)('öppnar %s', async (heading, load) => {
     expect(rpc).toHaveBeenCalledWith('gridex_first_mail_overview_v1', { p_company: companyId })
     expect(rpc).toHaveBeenCalledWith('gridex_first_send_owner_view_v1', { p_company: companyId })
     expect(text).toContain('Ingen är utsedd.')
+    expect(text).toContain('Balansansvarig saknas. Välj vem som är balansansvarig för bolaget.')
+    expect(text).toContain('Slå på mejl till nätägaren')
     expect(text).not.toContain('Det gick inte att läsa')
     expect(text).toContain('Godkänn med bevis från Edielportalen')
     expect(text).toContain('Bolaget har ingen roll som elhandlare eller energitjänsteföretag i produktion.')

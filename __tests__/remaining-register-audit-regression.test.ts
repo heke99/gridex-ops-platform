@@ -2,15 +2,19 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import vm from 'node:vm';
 import ts from 'typescript';
 
 vi.mock('server-only', () => ({}));
 
+const captureDir = process.env.GRIDEX_REGISTERS_CAPTURE === '1' ? fs.mkdtempSync(join(tmpdir(), 'gridex-registers-')) : null;
+if (captureDir) console.info('Registerprovets bilder sparas i', captureDir);
 let captureIndex = 0;
 function captureRender(element: React.ReactNode): string {
     const html = renderToStaticMarkup(element);
-    if (process.env.GRIDEX_REGISTERS_CAPTURE === '1') fs.writeFileSync(`/tmp/gridex-registers-render-${captureIndex++}.html`, html);
+    if (captureDir) fs.writeFileSync(join(captureDir, `gridex-registers-render-${captureIndex++}.html`), html, { flag: 'wx', mode: 0o600 });
     return html;
 }
 type Row = Record<string, unknown>;

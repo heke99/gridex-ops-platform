@@ -30,6 +30,7 @@ const intake = readFileSync('supabase/migrations/20261005043923_ediel_unattribut
 const forward = readFileSync('supabase/migrations/20261005130401_ediel_imp05_original_mailbox_return_route.sql', 'utf8')
 const contrlWithoutReference = readFileSync('supabase/migrations/20270120647001_contrl_without_application_reference.sql', 'utf8')
 const answeringMailbox = readFileSync('supabase/migrations/20270120677001_cases_stay_unless_pointless.sql', 'utf8')
+const mirroredSubaddress = readFileSync('supabase/migrations/20270120680625_mirror_prodat_reply_subaddress.sql', 'utf8')
 const headerNegativeForward = readFileSync('supabase/migrations/20261010102349_ediel_assigned_prodat_header_negative_birth.sql', 'utf8')
 // Exercise the real migration boundary even after the combined schema capture
 // includes that migration. These two byte-exact source definitions match the
@@ -78,6 +79,7 @@ async function installForward() {
   expect(await selectorHash()).toBe('04e1d655386e917954df56936264cbd243a8e021e45992fa19f7613ef7a4549e')
   await installAnsweringMailbox()
   expect(await selectorHash()).toBe('a19cafbcfcf52d5bf5f4936b8172ce0361940f19b7668b30d2eb5b65aaebeda6')
+  await installMirroredSubaddress()
   // The modeled predecessor must migrate to the actual captured current body.
   // A stale snapshot or a different production correction fails this binding.
   for (const [name, identity] of forwardFunctions) {
@@ -121,6 +123,20 @@ async function installAnsweringMailbox() {
   const end = answeringMailbox.indexOf('$edit$;', start)
   if (start < 0 || target < start || end < target) throw Error('Missing actual answering mailbox upgrade')
   await db.exec(answeringMailbox.slice(start, end + '$edit$;'.length))
+}
+// 680625 mirrors an unknown PRODAT subaddress. Replay its helper, revocation and guarded upgrade, limited to the selector.
+async function installMirroredSubaddress() {
+  const helper = 'gridex_ediel_technical_ack.mirror_prodat_subaddress_v1('
+  const body = (source: string) => /\bAS (\$\w*\$)([\s\S]*)\1;$/.exec(definition('FUNCTION', helper, source))![2]
+  expect(body(mirroredSubaddress)).toBe(body(schema))
+  const start = mirroredSubaddress.indexOf(`CREATE FUNCTION ${helper}`)
+  const end = mirroredSubaddress.indexOf('END $migration$;', start)
+  const targets = ') v(target,fingerprint,address,source_args) LOOP'
+  const upgrade = mirroredSubaddress.slice(start, end + 'END $migration$;'.length)
+  const list = /IN SELECT \* FROM \(VALUES\n([\s\S]*?)\n \) v\(target,fingerprint,address,source_args\) LOOP/.exec(upgrade)
+  const own = list?.[1].match(/\('gridex_ediel_technical_ack\.select_configured_reply_route_v2\([^)]*\)'::regprocedure,'[0-9a-f]{64}',\s*\$t\$.*?\$t\$,'original,u'\)/g)
+  if (start < 0 || end < 0 || upgrade.split(targets).length !== 2 || own?.length !== 1) throw Error('Missing actual mirrored subaddress upgrade')
+  await db.exec(upgrade.replace(list![1], () => own[0]))
 }
 async function installReplyRoutes() {
   const helpersStart = replyRoutes.indexOf('CREATE FUNCTION gridex_ediel_technical_ack.reply_family_v1(')

@@ -1,3 +1,4 @@
+import { confirmedPointSite } from '@/lib/customers/siteFromSelectedPoint'
 import type { Z01TestBinding } from '@/lib/grid-owners/platformGridOwnerResolver'
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { applyPermissionMarketSource } from '@/lib/ediel/permissions/permissionMarketTransition';
@@ -18,10 +19,7 @@ import {
   makeCustomerOperationBlocker,
   type CustomerOperationBlocker,
 } from "@/lib/customer-operations/blockers";
-import {
-  Z01_FACILITY_IDENTIFIER_BLOCKER_CODE,
-  Z01_FACILITY_IDENTIFIER_ROUTE_STATUS,
-} from "@/lib/customer-operations/z01Prerequisites";
+import { Z01_FACILITY_IDENTIFIER_BLOCKER_CODE, Z01_FACILITY_IDENTIFIER_ROUTE_STATUS } from "@/lib/customer-operations/z01Prerequisites";
 
 export type CustomerOption = {
   id: string;
@@ -38,6 +36,7 @@ export type CustomerInfoSiteOption = {
 };
 
 export type CustomerInfoMeteringPointOption = {
+  confirmedSiteId?: string | null;
   id: string;
   siteId: string;
   customerId: string | null;
@@ -384,7 +383,7 @@ export async function listCustomerInfoRequestResourceOptions(
     const meterQuery = () => supabaseService
       .from("metering_points")
       .select(
-        "id, site_id, meter_point_id, site_facility_id, ediel_reference, status, grid_owner_id, price_area_code",
+        "id, site_id, customer_id, customer_site_id, meter_point_id, site_facility_id, ediel_reference, status, grid_owner_id, price_area_code",
       )
       .eq("company_id", companyId);
     const [sitesResult, meteringPointsResult, gridOwnersResult] =
@@ -453,6 +452,7 @@ export async function listCustomerInfoRequestResourceOptions(
           id: String(row.id),
           siteId,
           customerId: siteCustomerById.get(siteId) || null,
+          confirmedSiteId: confirmedPointSite(row, siteCustomerById.get(siteId) || null),
           label: meteringPointOptionLabel(row),
           sublabel:
             [row.status, row.site_facility_id, row.price_area_code]

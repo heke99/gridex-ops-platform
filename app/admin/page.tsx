@@ -1,6 +1,8 @@
 import AdminActionsMenu from "@/components/admin/ui/AdminActionsMenu"
 // app/admin/page.tsx
 import Link from 'next/link'
+import { stockholmDateForInstant } from '@/lib/time/stockholm'
+import { dailyRefusalCount } from '@/lib/cases/dailyRefusals'
 import { Children, isValidElement, type ReactNode } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -247,12 +249,15 @@ export default async function AdminDashboardPage() {
  inThirtyDaysDate.setUTCDate(inThirtyDaysDate.getUTCDate() + 30)
  const latestMeteringSinceDate = new Date(todayDate)
  latestMeteringSinceDate.setUTCDate(latestMeteringSinceDate.getUTCDate() - 7)
+ const localDay = stockholmDateForInstant(todayDate)
+ const showRefusals = canOpen('cases.overview') && canOpen('operations.tasks') && (isPlatformAdmin || Boolean(companyId))
  const today = todayDate.toISOString().slice(0, 10)
  const inThirtyDays = inThirtyDaysDate.toISOString().slice(0, 10)
  const latestMeteringSince = latestMeteringSinceDate.toISOString()
  const dashboardSummary = await getCompanyDashboardSummary(supabase, summaryCompanyId)
 
  const [
+ refusalCount,
  ediel,
  productionActor,
  testActor,
@@ -278,6 +283,7 @@ export default async function AdminDashboardPage() {
  networkOwners,
  suppliers,
  ] = await Promise.all([
+ showRefusals ? dailyRefusalCount(supabase, summaryCompanyId, localDay) : null,
  getEdielSummary(supabase, summaryCompanyId).catch(() => EMPTY_EDIEL_SUMMARY),
  getActiveEdielActorSettings('production', companyId).catch(() => null),
  getActiveEdielActorSettings('test', companyId).catch(() => null),
@@ -344,6 +350,10 @@ export default async function AdminDashboardPage() {
  <p className="mt-3 max-w-4xl text-sm font-bold leading-6 text-slate-700">
  Följ dagens kundärenden och fakturering. Öppna arbetskön för nästa åtgärd.
  </p>
+ {showRefusals ? <Link href={`/admin/arenden?flik=arkiv&typ=automatiskt_nej&fran=${localDay}&till=${localDay}`}
+   className="mt-2 inline-block text-sm font-bold text-emerald-900 underline">
+   Automatiska nej i dag ({refusalCount ?? 'antal saknas'})
+ </Link> : null}
  {companyScope.message ? (
  <div className="mt-4 rounded-2xl border border-amber-300 bg-amber-100 px-4 py-3 text-sm font-black text-amber-950">
  {companyScope.message}

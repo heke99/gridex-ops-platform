@@ -69,6 +69,8 @@ beforeAll(async () => {
     insert into user_profiles(id,email,full_name,user_status) values('${user}','${user}@example.invalid','${name}','active');
     ${company ? `insert into company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at) values('${company}','${user}','${role}','active',true,now())`
       : `insert into admin_users(user_id,role,is_active) values('${user}','super_admin',true)`}`)
+  // Samma person finns redan som kund utan anläggning. Då svarar systemet inte nej själv, en person avgör.
+  await quietly(io.db, `insert into customers(id,company_id,full_name,customer_number,personal_number,status) values('${id(8000)}','${clientA.id}','Känd Person','K-8000','199001011234','active')`)
 }, 400_000)
 afterAll(async () => { vi.useRealTimers(); vi.unstubAllEnvs(); await io.db?.close() })
 

@@ -16,7 +16,7 @@ export function readCaseAddress(query: CaseQuery): CaseAddress {
   const id = (name: string) => isUuid(text(name)) ? text(name).toLowerCase() : null
   const page = Number(text('sida'))
   return {
-    tab: isCaseTab(text('flik')) ? text('flik') as CaseFilter['tab'] : 'atgard',
+    tab: text('typ') === 'automatiskt_nej' ? 'arkiv' : isCaseTab(text('flik')) ? text('flik') as CaseFilter['tab'] : 'atgard',
     type: isCaseType(text('typ')) ? text('typ') as CaseFilter['type'] : null,
     search: text('sok').slice(0, 120), gridOwnerId: id('natagare'), from: date(text('fran')), to: date(text('till')),
     companyId: id('bolag'), customerId: id('kund'), page: Number.isSafeInteger(page) && page > 0 && page <= 100_000 ? page : 1,

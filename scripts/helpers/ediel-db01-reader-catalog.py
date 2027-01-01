@@ -332,8 +332,17 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 53028084590: collection 16 (20270120679278 to 20270120680052). Signed-in sessions no longer read whole rows of ediel_messages (20270120679279); columns are granted one by one.
     '2cc69f70664e3322ae74c52295ebaa04b0d67dc339bd55b919a103a8273643c0':
         'bda7f7af16051c679f9a46678d0f83f58ba3fdcacc8d3e0f7447c3fdcb258c1e',
-    # Capture 53098387326: collection 17 (20270120680220 to 20270120680602). Same reader scope.
-    '0a3f374dd4db6b52a239f7f94d77040a0d55abe3bb10fd66ac17a5616a70d2df':
+    # Capture 53133552161: collection 17 (20270120680220 to 20270120680627). Same reader scope.
+    'cc63930db2b18098f063bcdc40c852d1a301edd447e1984acffc43108bcaf3b6':
+        'bda7f7af16051c679f9a46678d0f83f58ba3fdcacc8d3e0f7447c3fdcb258c1e',
+    # Capture 53154401389: collection 18 (20270120680640 to 20270120680643). Same reader scope.
+    '7df06dd5e720a5952a573d2fd33cfa5313c60a09a3829aa8f4a0c7f127f815ca':
+        'bda7f7af16051c679f9a46678d0f83f58ba3fdcacc8d3e0f7447c3fdcb258c1e',
+    # Capture 53161064758: collection 19 (20270120680628 to 20270120680646). Same reader scope.
+    'a27054a217deeb255d804925d070fc3c13dfb89c14cd9a993388139bf57ecdc8':
+        'bda7f7af16051c679f9a46678d0f83f58ba3fdcacc8d3e0f7447c3fdcb258c1e',
+    # Capture 53163329879: registry changes after approval and the age of the inbound answer queue. Same reader scope.
+    'c3c1638414548411c3633de2dd6cfd032c500b6f23a022d672bf250ad24b8663':
         'bda7f7af16051c679f9a46678d0f83f58ba3fdcacc8d3e0f7447c3fdcb258c1e',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'

@@ -411,7 +411,9 @@ describe('24.3 Ediel sidhandlingar i det valda bolaget', () => {
     it(label + ' – transportkontroll', async () => {
       const { registerReview } = await import('@/app/admin/ediel/transportkontroller/actions')
       signIn(actor)
-      expect(io.permissions).not.toContain('communication.write')
+      // Administratörens roll har rätten, personalens har den inte. Utan rätten stoppas alltid kontrollen.
+      expect(io.permissions.includes('communication.write')).toBe(role === 'company_admin')
+      io.permissions = io.permissions.filter(key => key !== 'communication.write')
       await expect(registerReview(COMPANY_A, null, new FormData())).rejects.toThrow(membership ? 'Forbidden' : 'Bolaget är pausat eller inte operativt')
       io.permissions = [...io.permissions, 'communication.write']
       await expect(registerReview(COMPANY_A, null, new FormData())).rejects.toThrow(

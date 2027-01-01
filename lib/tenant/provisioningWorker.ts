@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { deliverCompanyInvitationIntent } from '@/lib/auth/companyInvitationFlow'
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -200,11 +201,10 @@ export async function processCompanyProvisioningJobs(input: {
   if (error) throw error
 
   const jobs = (data ?? []) as unknown as ClaimedProvisioningJob[]
-  const outcomes = await Promise.all(jobs.map((job) =>
+  const outcomes = await mapWithConcurrency(jobs, 1, (job) =>
     job.job_key === 'ediel_readiness_revalidate'
       ? processEdielReadinessRevalidation(job, input.evaluateReadiness)
-      : processInvitationJob(job),
-  ))
+      : processInvitationJob(job))
   return {
     claimed: jobs.length,
     completed: outcomes.filter((item) => item.outcome === 'completed').length,

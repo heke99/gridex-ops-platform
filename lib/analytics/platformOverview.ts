@@ -69,7 +69,7 @@ export async function readPlatformOverview(month = monthStart()) {
   const counted = await readCompanyCounts(companies.map(company => company.id), 'overview').catch(() => undefined)
   if (counted === undefined) return null
   const metrics = counted && await readMonthlyMetrics(companies.map(company => company.id), month).catch(() => null)
-  return mapWithConcurrency(companies, 8, async company => {
+  return mapWithConcurrency(companies, 1, async company => {
     const counts = counted?.get(company.id)
     if (counts) {
       const { count } = counts
@@ -90,15 +90,15 @@ export async function readPlatformOverview(month = monthStart()) {
       }
     }
     // Äldre databas, eller ett bolag som var för tungt. Ett fel visas då som okänt.
-    const [failedEdiel, unresolvedEdiel, openIssues, customers, meteringPoints, customerBlockers, metric] = await Promise.all([
+    const [failedEdiel, unresolvedEdiel, openIssues, customers, meteringPoints, customerBlockers] = await Promise.all([
       platformAnalyticsCount('ediel_messages', company.id, ['failed', 'error', 'rejected', 'blocked']),
       platformAnalyticsCount('ediel_messages', company.id, ['pending', 'queued', 'received', 'manual_review']),
       platformAnalyticsCount('gridex_actionable_data_quality_issues_v', company.id),
       platformAnalyticsCount('customers', company.id),
       platformAnalyticsCount('metering_points', company.id),
       platformAnalyticsCount('customer_blockers', company.id, 'open'),
-      getMonthlyMetric(company.id, month).catch(() => null),
     ])
+    const metric = await getMonthlyMetric(company.id, month).catch(() => null)
     return {
       companyId: company.id,
       companyName: company.name ?? 'Bolag utan namn',

@@ -1,6 +1,6 @@
 # Schemalagda jobb i Gridex
 
-Tiderna i `vercel.json` är UTC. Lägg till en timme på vintern och två på sommaren för svensk tid. Tabellen visar de 36 anropen på basen `d9103e910`. Inga egna körningar med `pg_cron` är definierade i det incheckade schemat eller migreringarna. Eventuella scheman som satts upp direkt i en driftmiljö ingår inte i kontrollen.
+Tiderna i `vercel.json` är UTC. Lägg till en timme på vintern och två på sommaren för svensk tid. Tabellen visar de 37 anropen i `vercel.json`. Inga egna körningar med `pg_cron` är definierade i det incheckade schemat eller migreringarna. Eventuella scheman som satts upp direkt i en driftmiljö ingår inte i kontrollen.
 
 ## Vem får veta att ett jobb har uteblivit?
 
@@ -25,6 +25,7 @@ Larmmejl för en händelse går i första hand till den registrerade ansvariga n
 | `/api/cron/ediel/alarm-mail` | Varje minut | Samlar aktiva larm per bolag och mottagare och hanterar larmkön. | Berörda personer kan sakna mejl trots öppet larm. | Se larmstatus och kö. Själva avbrottet har ingen egen mottagare här. |
 | `/api/cron/ediel/crl-refresh` | Varje minut | Förnyar spärrlistor för certifikat. | Giltighetsunderlaget kan bli för gammalt. | Larmadress för de spärrlistefel som ger larmmejl. |
 | `/api/cron/ediel/crl-source-proposals` | Dagligen 04.37 | Tar fram förslag till källor för spärrlistor. | Nya källor upptäcks senare. | Körresultat och förslagslista. |
+| `/api/cron/ediel/recipient-checks` | Var femte minut från minut 04 | Kontrollerar nätägarnas certifikat i det publicerade registret, några åt gången och en i taget. Gör inget utan godkänd utfärdare. | Nya nätägare blir klara senare. Redan klara påverkas inte. | Läget på sidan för gemensamma godkännanden. |
 | `/api/cron/ediel/recipient-certificate-refresh` | Dagligen 03.49 | Söker uppdateringar av mottagarcertifikat som närmar sig slutdatum. | Fler leveranser kan behöva vänta på giltigt certifikat. | Certifikatvyn och resultat per mottagare. |
 | `/api/internal/webhooks/dispatch` | Var femte minut från minut 00 | Fördelar händelser och behandlar väntande webbanrop. | Anslutna system får information senare. | Leveransstatus per anrop. |
 | `/api/internal/customer-operations/cron` | Var femte minut från minut 01 | Fortsätter kundansökningar, byten, flyttar och ärenden om saknade svar. | Kundresan försenas och frister kan passera. | Ansvarig i OPS. Vissa svarsrisker ger larmmejl. |

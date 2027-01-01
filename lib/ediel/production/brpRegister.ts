@@ -1,6 +1,6 @@
-// Bolagets balansansvarig i Sverige med undantag per nätområde och riktning (R44.5.6 PB.03, NY.53, NY.63). En person
-// registrerar uppgiften med originalet, en annan godkänner. Databasen prövar bolag, behörighet
-// och de två personerna igen. Ingenting skickas härifrån.
+// Bolagets balansansvarig i Sverige med undantag per nätområde och riktning (R44.5.6 PB.03, NY.53, NY.63).
+// Bolagets eget val gäller direkt för hela Sverige utan dokument. Ett undantag registreras med underlag och
+// godkänns av en behörig person. Databasen prövar bolag och behörighet igen. Ingenting skickas härifrån.
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { supabaseService } from '@/lib/supabase/service'
@@ -38,7 +38,8 @@ const registrationSchema = z.union([areaSchema, areaSchema.extend(national)])
 export type CompanyBrpRegistration = z.input<typeof registrationSchema>
 
 const areaRow = z.object({
-  registrationId: z.string().uuid(), environment: z.enum(['test', 'production']), gridAreaCode: z.string(), direction: z.enum(['consumption', 'production']),
+  registrationId: z.string().uuid(), basis: z.enum(['document', 'company_choice']).default('document'),
+  environment: z.enum(['test', 'production']), gridAreaCode: z.string(), direction: z.enum(['consumption', 'production']),
   dsoEdielId: z.string(), dsoName: z.string().nullable(), brpEdielId: z.string(), brpName: z.string().nullable(),
   validFrom: z.string(), validThrough: z.string().nullable(), sourceReference: z.string(), sourceVersion: z.string(), sourceSha256: hash,
   registeredBy: z.string().uuid(), registeredByName: z.string().nullable(), registeredAt: z.string(),

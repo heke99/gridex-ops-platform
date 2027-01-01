@@ -3,7 +3,7 @@ import AdminHeader from '@/components/admin/AdminHeader'
 import CaseItems, { CaseListNotice } from '@/components/admin/cases/CaseItems'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { canOpenAdminHref } from '@/lib/admin/hrefAccess'
-import { readCaseOverview } from '@/lib/cases/caseOverview'
+import { readCaseOverview, readableCaseSources } from '@/lib/cases/caseOverview'
 import { caseAddressHref, readCaseAddress, type CaseQuery } from '@/lib/cases/caseFilter'
 import { CASE_TABS, CASE_TYPES } from '@/lib/cases/caseTypes'
 import { readResult } from '@/lib/read-models/readResult'
@@ -39,6 +39,7 @@ export default async function CasesPage({ searchParams }: { searchParams?: Promi
   ])
   const list = result.kind === 'unavailable' ? null : result.data
   const link = { permissions: context.permissions, isPlatformAdmin }
+  const showRefusals = readableCaseSources(link).includes('automatiskt_nej')
   const views = [...WORK_VIEWS.filter(view => canOpenAdminHref(link, view.href)), ...(isPlatformAdmin ? [{ href: '/admin/platform/work-queue', label: 'Att göra per bolag' }] : [])]
   const filtered = Boolean(filter.type || filter.search || filter.gridOwnerId || filter.from || filter.to || address.companyId || customerId)
 
@@ -48,11 +49,12 @@ export default async function CasesPage({ searchParams }: { searchParams?: Promi
       <div className="space-y-6 px-6 pb-10 sm:px-8">
         <nav aria-label="Flikar för ärenden" className="flex flex-wrap gap-2">
           {CASE_TABS.map(tab => (
-            <Link key={tab.id} href={caseAddressHref(PATH, address, { tab: tab.id })} aria-current={tab.id === filter.tab ? 'page' : undefined}
+            <Link key={tab.id} href={caseAddressHref(PATH, address, { tab: tab.id, type: filter.type === 'automatiskt_nej' && tab.id !== 'arkiv' ? null : filter.type })} aria-current={tab.id === filter.tab ? 'page' : undefined}
               className={`inline-flex min-h-11 items-center rounded-xl border px-4 text-sm font-semibold ${tab.id === filter.tab ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}`}>
               {tab.label}{list && list.counts[tab.id] !== null ? ` (${list.counts[tab.id]})` : ''}
             </Link>
           ))}
+          {showRefusals ? <Link className={button} href={caseAddressHref(PATH, address, { tab: 'arkiv', type: 'automatiskt_nej' })}>Automatiska nej</Link> : null}
         </nav>
 
         <form method="get" action={PATH} aria-label="Filtrera ärenden" className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-4">
@@ -66,7 +68,7 @@ export default async function CasesPage({ searchParams }: { searchParams?: Promi
           <label className="text-sm font-medium text-slate-800">Typ
             <select name="typ" defaultValue={filter.type ?? ''} className={field}>
               <option value="">Alla typer</option>
-              {CASE_TYPES.map(type => <option key={type.id} value={type.id}>{type.label}</option>)}
+              {CASE_TYPES.filter(type => showRefusals || type.id !== 'automatiskt_nej').map(type => <option key={type.id} value={type.id}>{type.label}</option>)}
             </select>
           </label>
           <label className="text-sm font-medium text-slate-800">Kund eller ärende

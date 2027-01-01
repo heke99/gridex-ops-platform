@@ -73,7 +73,9 @@ describe('registerindex som inte används (258) stoppar inte meddelandet', () =>
       }
       expect(outcomes[1]).toEqual(outcomes[0])
       expect(outcomes[2]).toEqual(outcomes[0])
-      if (reason !== 'Z25') expect(outcomes[0]).toEqual(['CONTRL positive'])
+      // Inget i bolaget liknar byte eller inflyttning i Z04: nej automatiskt, också med ett index som inte används.
+      const unknown = code === 'Z04' && reason === 'Z22' ? ['APERAK negative 34 40/105@1'] : []
+      if (reason !== 'Z25') expect(outcomes[0]).toEqual(['CONTRL positive', ...unknown])
     }, 120_000)
 
   it('Z04C med två register och fel registernummer sparas och får inget negativt svar', async () => {

@@ -281,7 +281,7 @@ it('sparar primär balansansvarig på bolagskortet', async () => {
   const { saveCompanyBrpAction } = await import('@/app/admin/companies/[id]/ediel-actions')
   expect(await submit(saveCompanyBrpAction, {
     company_id: company, environment, brp_ediel_id: BRP.ediel, brp_name: 'Balans ett', valid_from: '2026-01-19', is_default: 'on',
-  })).toMatchObject({ success: 'BRP-inställningen sparades.' })
+  })).toMatchObject({ success: 'Balansansvarig är sparad.' })
 })
 
 it.each([['operations_agent', users[1]], ['operations_manager', users[2]]] as const)('bjuder in %s genom bolagets användarsida', async (role, user) => {
@@ -1204,11 +1204,11 @@ it('visar varför handläggaren ännu inte kan förbereda Z03', async () => {
     const denied = await request()
     expect(denied?.error).toContain('Du saknar behörighet för kontrollen.')
     expect((await summary()).includes('Kontrollera uppgifterna i ärendet innan du gör anmälan.')).toBe(true)
-    stack.signIn(users[0].id, company)
-    expect((await request())?.error).toContain('aktivt medlemskap och rätt behörighet')
-    stack.signIn(users[2].id, company)
-    const missing = await request()
-    expect(missing?.error).toContain('Kontrollen av avtalet kunde inte slutföras. Inget har skickats.')
+    // Bolagets administratör och driftchef har rätten genom sina roller. Då är det avtalets uppgifter som saknas.
+    for (const user of [users[0], users[2]]) {
+      stack.signIn(user.id, company)
+      expect((await request())?.error).toContain('Kontrollen av avtalet kunde inte slutföras. Inget har skickats.')
+    }
     stack.signIn(REGISTRAR, company)
     expect((await summary()).includes('Kontrollera uppgifterna i ärendet innan du gör anmälan.')).toBe(true)
   } finally { storage.mockRestore() }
@@ -1545,9 +1545,14 @@ if (useNativeTransportProof) {
   }, 300000)
 }
 
-it('låter två olika handläggare verifiera ett eget bolagsbeslut för samma nätägare', async () => {
+it('låter bara plattformens två superadmin i bolaget verifiera ett eget bolagsbeslut för samma nätägare', async () => {
   const { proposeTrustEditionAction, decideTrustEditionAction } = await import('@/app/admin/ediel/certificate-trust/actions')
   const overview = (await import('@/app/admin/ediel/certificate-trust/page')).default
+  // Bolagets egna roller når inte certifikaten, även om de får hantera kommunikation.
+  stack.signIn(users[2].id, company)
+  await expect(proposeTrustEditionAction(form(recipientRegister()))).rejects.toThrow('Endast plattformens superadmin får hantera certifikat.')
+  await expect(overview()).rejects.toThrow()
+  await stack.db().query("insert into public.admin_users(user_id,role,is_active) select x,'super_admin',true from unnest($1::uuid[]) x", [[users[1].id, users[2].id]])
   stack.signIn(users[1].id, company)
   await proposeTrustEditionAction(form(recipientRegister()))
   const proposalId = field(await page(overview()), 'proposalId')

@@ -70,6 +70,18 @@ it('kräver plattformsadministratör och sparar aldrig ett fel som ett beslut', 
   await expect(decideStuckE66Action(form({}))).rejects.toThrow('forbidden')
 })
 
+it('SIM-77: visar fristen för oklar kvalitet utan att föreslå en svarskod', async () => {
+  io.rpc.mockResolvedValueOnce({ data: [{ ...row, cause: 'utilts_quantity_quality_unsupported', transactionId: null,
+    externalPoint: null, replyDueAt: '2026-12-11T09:30:00Z' }], error: null })
+  const items = await listStuckE66(id(1))
+  const html = renderToStaticMarkup(React.createElement(StuckE66, { items, companyId: id(1), notice: null }))
+  expect(html).toContain('kvalitetskod')
+  expect(html).toContain('Svaret ska skickas senast')
+  expect(html).toContain('10:30')
+  expect(html).not.toContain('UTILTS-ERR')
+  expect(html).not.toContain('Värdet kan inte lagras')
+})
+
 // 25.12c
 it('visar svarstiden, felkoden och orsaken före beslutet, och skickar koden som visades', async () => {
   io.rpc.mockResolvedValueOnce({ data: [{ ...row, replyDueAt: '2026-12-11T09:30:00Z', rejectCode: 'E50' }], error: null })

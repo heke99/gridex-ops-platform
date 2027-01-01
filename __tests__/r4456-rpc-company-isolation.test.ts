@@ -73,7 +73,7 @@ const nothingFromB = (outcome: Outcome) => {
 }
 
 describe('bolagsgränsen i databasfunktionerna', () => {
-  it('kontrollerar samlingens 126 nya funktioner och utlösare för tre roller', () => checkCollectionFunctions(db))
+  it('kontrollerar samlingens 130 nya funktioner och utlösare för tre roller', () => checkCollectionFunctions(db))
   it('kontrollerar samlingens 19 nya tabeller i båda riktningarna för tre roller', () => checkCollectionTables(db, graph), 60_000)
 
   it('reserverar fullmaktsjobbet för tjänsten och journalför bara det utgångna bolagets fullmakt', async () => {
@@ -125,6 +125,31 @@ describe('bolagsgränsen i databasfunktionerna', () => {
     expect(present.size).toBeGreaterThanOrEqual(254)
     const listed = [CASES, CROSS_COMPANY, WEAK_CONTROL, WITHOUT_ID].flatMap(list => Object.keys(list))
     expect(listed.filter(name => !present.has(name))).toEqual([])
+  })
+
+  it('gridex_metering_period_attribution_mode_v1 läser bara det angivna bolagets läge för tjänsten', async () => {
+    const name = 'gridex_metering_period_attribution_mode_v1'
+    expect(surface.filter(item => item.name === name)).toEqual([{
+      name, names: ['p_company_id'], types: ['uuid'], returnsSet: false, authenticated: false, service: true,
+    }])
+    const access = await db.query(`select rolname, has_function_privilege(oid,
+      'public.gridex_metering_period_attribution_mode_v1(uuid)', 'execute') as allowed
+      from pg_roles where rolname in ('anon','authenticated','service_role') order by rolname`)
+    expect(access.rows).toEqual([
+      { rolname: 'anon', allowed: false }, { rolname: 'authenticated', allowed: false }, { rolname: 'service_role', allowed: true },
+    ])
+    await db.exec('begin')
+    try {
+      await db.exec('set local role service_role')
+      for (const [a, b] of [['aktiv', 'logg'], ['logg', 'aktiv']]) {
+        await db.query(`insert into public.metering_period_attribution_settings(company_id, mode)
+          values ($1,$2),($3,$4) on conflict (company_id) do update set mode = excluded.mode`, [COMPANY.A, a, COMPANY.B, b])
+        const modes = await db.query(`select public.gridex_metering_period_attribution_mode_v1($1) as a,
+          public.gridex_metering_period_attribution_mode_v1($2) as b,
+          public.gridex_metering_period_attribution_mode_v1($3) as missing`, [COMPANY.A, COMPANY.B, UNKNOWN_ID])
+        expect(modes.rows).toEqual([{ a, b, missing: 'logg' }])
+      }
+    } finally { await db.exec('rollback') }
   })
 
   it('har inga oprövade namn som får köras', async () => {

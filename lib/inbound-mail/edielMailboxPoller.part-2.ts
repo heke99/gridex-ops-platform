@@ -1715,6 +1715,7 @@ export async function logInboundPollRun(
       result.failedJobs > 0 ||
       result.debug.errorsByMailbox.length > 0 ||
       result.results.some(item => item.outcome === "partial" || item.outcome === "failed") ||
+      result.debug.answerQueueWarning ||
       result.debug.autoProcessErrors.length > 0
         ? "warning"
         : "success",
@@ -1738,6 +1739,7 @@ export async function logInboundPollRun(
       overdueTasks: result.overdueTasks,
       configurationError: result.debug.configurationError,
       autoProcessedEdielMessages: result.debug.autoProcessedEdielMessages,
+      ...(result.debug.answerQueueWarning ? { answerQueueWarning: result.debug.answerQueueWarning } : {}),
       autoProcessErrors: result.debug.autoProcessErrors,
       customerOperationJobs: result.debug.customerOperationJobs,
       ...(result.debug.e66RequestRetryStatus ? {
@@ -1771,7 +1773,7 @@ export async function logInboundPollRun(
 }
 
 export async function mapWithConcurrency<T, R>(items: T[], concurrency: number, worker: (item: T) => Promise<R>): Promise<R[]> {
-  const limit = Math.max(1, Math.min(concurrency, items.length || 1))
+  const limit = Math.max(1, Math.min(6, Math.floor(concurrency) || 1, items.length || 1))
   const output = new Array<R>(items.length)
   let cursor = 0
   await Promise.all(Array.from({ length: limit }, async () => {

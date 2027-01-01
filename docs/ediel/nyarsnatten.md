@@ -2,7 +2,7 @@
 
 **Första leveranskontrollen på nyårsdagen är 00.01. December körs 01.20. Spotpriset för december låses tidigast vid nattens körning 04.35.** När mätdata eller låsta priser saknas 01.20 behöver den som följer faktureringen kontrollera resultatet på nytt. Nästa schematid för månadsjobbet är 07.20, efter provets slut.
 
-Provet omfattar svensk tid 22.00–07.00, båda ändpunkterna inkluderade. Sverige ligger en timme före UTC. Det ger 541 minuter och 37 kontrollpunkter med en kvarts mellanrum. Av de 36 schemaraderna i `vercel.json` träffar 34 under natten, sammanlagt 4 018 anrop enligt schemat. Tiderna är planerade starter. Alla angivna utfall nedan kommer från lokala prov med syntetiska data.
+Provet omfattar svensk tid 22.00–07.00, båda ändpunkterna inkluderade. Sverige ligger en timme före UTC. Det ger 541 minuter och 37 kontrollpunkter med en kvarts mellanrum. Av de 37 schemaraderna i `vercel.json` träffar 35 under natten, sammanlagt 4 126 anrop enligt schemat. Tiderna är planerade starter. Alla angivna utfall nedan kommer från lokala prov med syntetiska data.
 
 ## Leverans, mätvärden och pris
 
@@ -41,7 +41,7 @@ De andra frister som provats har olika grunder.
 
 Kör `node_modules/.bin/vitest run --maxWorkers=1 __tests__/r4456-new-year-schedule.test.ts __tests__/r4456-new-year-night.test.ts __tests__/r4456-agent-supply-chain.test.ts` med Node 22. Inga externa anslutningar behövs.
 
-Schemaprovet anropar alla 4 018 planerade GET-funktioner i tidsordning mot en och samma lokala databas med tre bolag. Flera köer saknar arbete. I början finns priser först från den 30 december. Hälsokontrollen varnar för otillräcklig prishistorik i fyra elområden och för tre osäkra Ediel-leveranser. Efter avräkningen finns 2 976 kvartar i december i varje område. En extra hälsokontroll vid slutet av provet varnar då enbart för leveranserna. Månadskörningen slutförs för alla tre bolag utan fakturerbara underlag.
+Schemaprovet anropar alla 4 126 planerade GET-funktioner i tidsordning mot en och samma lokala databas med tre bolag. Flera köer saknar arbete. I början finns priser först från den 30 december. Hälsokontrollen varnar för otillräcklig prishistorik i fyra elområden och för tre osäkra Ediel-leveranser. Efter avräkningen finns 2 976 kvartar i december i varje område. En extra hälsokontroll vid slutet av provet varnar då enbart för leveranserna. Månadskörningen slutförs för alla tre bolag utan fakturerbara underlag.
 
 Det separata provet med sena mätvärden kör månadsförberedelse, prisimport, avräkning och månadsanalys via deras GET-funktioner mot lokal PostgreSQL i PGlite. Priserna kommer från en lokal provkälla för SE3. Mätvärdena är redan kvalificerade. Provbolagen saknar nätägaruppgift på mätpunkterna, vilket också kräver granskning i mätvärdesautomatiken. Inga nya mätvärden begärs utifrån.
 
@@ -68,27 +68,28 @@ Schemat är angivet i UTC. Första och sista träff avser svensk tid. Streck bet
 | 13 | `/api/cron/ediel/alarm-mail` | `* * * * *` | 22.00 | 07.00 | 541 |
 | 14 | `/api/cron/ediel/crl-refresh` | `* * * * *` | 22.00 | 07.00 | 541 |
 | 15 | `/api/cron/ediel/crl-source-proposals` | `37 4 * * *` | 05.37 | 05.37 | 1 |
-| 16 | `/api/cron/ediel/recipient-certificate-refresh` | `49 3 * * *` | 04.49 | 04.49 | 1 |
-| 17 | `/api/internal/webhooks/dispatch` | `0-55/5 * * * *` | 22.00 | 07.00 | 109 |
-| 18 | `/api/internal/customer-operations/cron` | `1-56/5 * * * *` | 22.01 | 06.56 | 108 |
-| 19 | `/api/internal/system/health` | `35 2 * * *` | 03.35 | 03.35 | 1 |
-| 20 | `/api/internal/platform/grid-areas/import/cron` | `2-52/10 * * * *` | 22.02 | 06.52 | 54 |
-| 21 | `/api/cron/billing/monthly` | `20 */6 * * *` | 01.20 | 01.20 | 1 |
-| 22 | `/api/cron/billing/invoice-export-retry` | `8-53/15 * * * *` | 22.08 | 06.53 | 36 |
-| 23 | `/api/cron/billing/invoice-file-reconciliation` | `4-54/10 * * * *` | 22.04 | 06.54 | 54 |
-| 24 | `/api/cron/billing/invoice-dispatch-period` | `7-57/10 * * * *` | 22.07 | 06.57 | 54 |
-| 25 | `/api/cron/analytics/daily` | `45 3 * * *` | 04.45 | 04.45 | 1 |
-| 26 | `/api/cron/analytics/monthly` | `50 4 1 * *` | 05.50 | 05.50 | 1 |
-| 27 | `/api/cron/forecast/run` | `5 4 * * 1` | – | – | 0 |
-| 28 | `/api/cron/metering/deadline` | `0 7,8 * * *` | – | – | 0 |
-| 29 | `/api/cron/data-quality/scan` | `25 3 * * *` | 04.25 | 04.25 | 1 |
-| 30 | `/api/cron/reconciliation/daily` | `10 5 * * *` | 06.10 | 06.10 | 1 |
-| 31 | `/api/cron/reconciliation/end-to-end` | `30 5 * * *` | 06.30 | 06.30 | 1 |
-| 32 | `/api/cron/gdpr/customer-data-purge` | `40 1 * * *` | 02.40 | 02.40 | 1 |
-| 33 | `/api/cron/gdpr/ai-retention` | `45 1 * * *` | 02.45 | 02.45 | 1 |
-| 34 | `/api/cron/gdpr/portal-retention` | `50 1 * * *` | 02.50 | 02.50 | 1 |
-| 35 | `/api/cron/maintenance/test-customer-wipe-storage` | `20 3 * * *` | 04.20 | 04.20 | 1 |
-| 36 | `/api/internal/tenant-provisioning/cron` | `7-57/10 * * * *` | 22.07 | 06.57 | 54 |
+| 16 | `/api/cron/ediel/recipient-checks` | `4-59/5 * * * *` | 22.04 | 06.59 | 108 |
+| 17 | `/api/cron/ediel/recipient-certificate-refresh` | `49 3 * * *` | 04.49 | 04.49 | 1 |
+| 18 | `/api/internal/webhooks/dispatch` | `0-55/5 * * * *` | 22.00 | 07.00 | 109 |
+| 19 | `/api/internal/customer-operations/cron` | `1-56/5 * * * *` | 22.01 | 06.56 | 108 |
+| 20 | `/api/internal/system/health` | `35 2 * * *` | 03.35 | 03.35 | 1 |
+| 21 | `/api/internal/platform/grid-areas/import/cron` | `2-52/10 * * * *` | 22.02 | 06.52 | 54 |
+| 22 | `/api/cron/billing/monthly` | `20 */6 * * *` | 01.20 | 01.20 | 1 |
+| 23 | `/api/cron/billing/invoice-export-retry` | `8-53/15 * * * *` | 22.08 | 06.53 | 36 |
+| 24 | `/api/cron/billing/invoice-file-reconciliation` | `4-54/10 * * * *` | 22.04 | 06.54 | 54 |
+| 25 | `/api/cron/billing/invoice-dispatch-period` | `7-57/10 * * * *` | 22.07 | 06.57 | 54 |
+| 26 | `/api/cron/analytics/daily` | `45 3 * * *` | 04.45 | 04.45 | 1 |
+| 27 | `/api/cron/analytics/monthly` | `50 4 1 * *` | 05.50 | 05.50 | 1 |
+| 28 | `/api/cron/forecast/run` | `5 4 * * 1` | – | – | 0 |
+| 29 | `/api/cron/metering/deadline` | `0 7,8 * * *` | – | – | 0 |
+| 30 | `/api/cron/data-quality/scan` | `25 3 * * *` | 04.25 | 04.25 | 1 |
+| 31 | `/api/cron/reconciliation/daily` | `10 5 * * *` | 06.10 | 06.10 | 1 |
+| 32 | `/api/cron/reconciliation/end-to-end` | `30 5 * * *` | 06.30 | 06.30 | 1 |
+| 33 | `/api/cron/gdpr/customer-data-purge` | `40 1 * * *` | 02.40 | 02.40 | 1 |
+| 34 | `/api/cron/gdpr/ai-retention` | `45 1 * * *` | 02.45 | 02.45 | 1 |
+| 35 | `/api/cron/gdpr/portal-retention` | `50 1 * * *` | 02.50 | 02.50 | 1 |
+| 36 | `/api/cron/maintenance/test-customer-wipe-storage` | `20 3 * * *` | 04.20 | 04.20 | 1 |
+| 37 | `/api/internal/tenant-provisioning/cron` | `7-57/10 * * * *` | 22.07 | 06.57 | 54 |
 
 ## Kvart för kvart
 
@@ -96,40 +97,40 @@ Varje rad omfattar startminuten och de följande fjorton minuterna. Sista raden 
 
 | Svensk tid | UTC | Antal anrop | Engångsjobb |
 |---|---|---:|---|
-| 22.00 | 21.00 | 110 | – |
-| 22.15 | 21.15 | 113 | – |
-| 22.30 | 21.30 | 110 | – |
-| 22.45 | 21.45 | 111 | – |
-| 23.00 | 22.00 | 110 | – |
-| 23.15 | 22.15 | 113 | – |
-| 23.30 | 22.30 | 110 | – |
-| 23.45 | 22.45 | 111 | – |
-| 00.00 | 23.00 | 110 | – |
-| 00.15 | 23.15 | 113 | – |
-| 00.30 | 23.30 | 110 | – |
-| 00.45 | 23.45 | 111 | – |
-| 01.00 | 00.00 | 110 | – |
-| 01.15 | 00.15 | 114 | 01.20 nr 21 |
-| 01.30 | 00.30 | 110 | – |
-| 01.45 | 00.45 | 111 | – |
-| 02.00 | 01.00 | 110 | – |
-| 02.15 | 01.15 | 113 | – |
-| 02.30 | 01.30 | 111 | 02.40 nr 32 |
-| 02.45 | 01.45 | 113 | 02.45 nr 33, 02.50 nr 34 |
-| 03.00 | 02.00 | 110 | – |
-| 03.15 | 02.15 | 114 | 03.25 nr 10 |
-| 03.30 | 02.30 | 111 | 03.35 nr 19 |
-| 03.45 | 02.45 | 111 | – |
-| 04.00 | 03.00 | 110 | – |
-| 04.15 | 03.15 | 115 | 04.20 nr 35, 04.25 nr 29 |
-| 04.30 | 03.30 | 111 | 04.35 nr 9 |
-| 04.45 | 03.45 | 113 | 04.45 nr 25, 04.49 nr 16 |
-| 05.00 | 04.00 | 110 | – |
-| 05.15 | 04.15 | 113 | – |
-| 05.30 | 04.30 | 111 | 05.37 nr 15 |
-| 05.45 | 04.45 | 112 | 05.50 nr 26 |
-| 06.00 | 05.00 | 111 | 06.10 nr 30 |
-| 06.15 | 05.15 | 113 | – |
-| 06.30 | 05.30 | 111 | 06.30 nr 31 |
-| 06.45 | 05.45 | 111 | – |
+| 22.00 | 21.00 | 113 | – |
+| 22.15 | 21.15 | 116 | – |
+| 22.30 | 21.30 | 113 | – |
+| 22.45 | 21.45 | 114 | – |
+| 23.00 | 22.00 | 113 | – |
+| 23.15 | 22.15 | 116 | – |
+| 23.30 | 22.30 | 113 | – |
+| 23.45 | 22.45 | 114 | – |
+| 00.00 | 23.00 | 113 | – |
+| 00.15 | 23.15 | 116 | – |
+| 00.30 | 23.30 | 113 | – |
+| 00.45 | 23.45 | 114 | – |
+| 01.00 | 00.00 | 113 | – |
+| 01.15 | 00.15 | 117 | 01.20 nr 22 |
+| 01.30 | 00.30 | 113 | – |
+| 01.45 | 00.45 | 114 | – |
+| 02.00 | 01.00 | 113 | – |
+| 02.15 | 01.15 | 116 | – |
+| 02.30 | 01.30 | 114 | 02.40 nr 33 |
+| 02.45 | 01.45 | 116 | 02.45 nr 34, 02.50 nr 35 |
+| 03.00 | 02.00 | 113 | – |
+| 03.15 | 02.15 | 117 | 03.25 nr 10 |
+| 03.30 | 02.30 | 114 | 03.35 nr 20 |
+| 03.45 | 02.45 | 114 | – |
+| 04.00 | 03.00 | 113 | – |
+| 04.15 | 03.15 | 118 | 04.20 nr 36, 04.25 nr 30 |
+| 04.30 | 03.30 | 114 | 04.35 nr 9 |
+| 04.45 | 03.45 | 116 | 04.45 nr 26, 04.49 nr 17 |
+| 05.00 | 04.00 | 113 | – |
+| 05.15 | 04.15 | 116 | – |
+| 05.30 | 04.30 | 114 | 05.37 nr 15 |
+| 05.45 | 04.45 | 115 | 05.50 nr 27 |
+| 06.00 | 05.00 | 114 | 06.10 nr 31 |
+| 06.15 | 05.15 | 116 | – |
+| 06.30 | 05.30 | 114 | 06.30 nr 32 |
+| 06.45 | 05.45 | 114 | – |
 | 07.00 | 06.00 | 7 | – |

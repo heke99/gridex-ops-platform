@@ -831,13 +831,65 @@ describe('signed addendum effective price periods in ordinary underlay generatio
     })
   }
 
-  it('prepares only the other customer’s internal draft after billing_underlay_invalid_segment', async () => {
+  function seedTwoCustomers() {
     seedEngine(true)
     const customer = uuid(102), point = uuid(103), period = uuid(104), contract = uuid(105)
     tables.customer_supply_periods.push({ ...tables.customer_supply_periods[0], id: period, customer_id: customer, metering_point_id: point, contract_id: contract })
     tables.customer_contracts.push({ ...tables.customer_contracts[0], id: contract, customer_id: customer, metering_point_id: point })
     tables.contract_price_snapshots.push({ ...tables.contract_price_snapshots[0], id: uuid(106), contract_id: contract })
     tables.normalized_metering_values.push({ ...meteringValue, id: uuid(108), customer_id: customer, metering_point_id: point, supply_period_id: period })
+    return { customer, point }
+  }
+
+  it('only stops the customer whose estimated consumption could not be corrected', async () => {
+    const { customer, point } = seedTwoCustomers()
+    const corrections = await import('@/lib/billing/estimateCorrections')
+    const save = vi.spyOn(corrections, 'saveEstimateCorrections').mockResolvedValueOnce([{
+      underlayId: uuid(109), customerId: customer, meteringPointId: point, message: 'Rättelsen kunde inte sparas.',
+    }])
+    try {
+      const result = await runAutomation(true)
+      expect(tables.billing_underlays.map(row => row.customer_id)).toEqual([CU, customer])
+      expect(result).toMatchObject({
+        status: 'completed_with_blockers', blocked: 1, prepared: 1, failed: 0,
+        // Internal runs expose drafts and counts, while the full underlay result stays private.
+        internalDrafts: [{ billingUnderlayId: tables.billing_underlays.find(row => row.customer_id === CU)?.id }],
+      })
+    } finally {
+      save.mockRestore()
+    }
+  })
+
+  it('holds only the affected customer for file export when a correction fails', async () => {
+    seedEffectiveTimeline()
+    const customer = uuid(102), point = uuid(103), period = uuid(104), contract = uuid(105)
+    tables.customer_supply_periods.push({ ...tables.customer_supply_periods[0], id: period, customer_id: customer, metering_point_id: point, contract_id: contract })
+    tables.customer_contracts.push({ id: contract, company_id: C, customer_id: customer, metering_point_id: point,
+        status: 'active', starts_at: '2026-09-01', energy_direction: 'consumption', price_plan_id: PP })
+    tables.contract_price_snapshots.push({ id: uuid(106), company_id: C, contract_id: contract, price_plan_version_id: PV,
+        valid_from: '2026-09-01', valid_to: null, pricing_model: 'spot', snapshot_schema_version: 'gridex_contract_pricing_v7_signed_receipt',
+        snapshot_json: snapshotJson, base_price_components_snapshot: [{ key: 'energy' }], price_components_snapshot: [{ key: 'markup' }] })
+    tables.normalized_metering_values.push({ ...meteringValue, id: uuid(108), customer_id: customer, metering_point_id: point, supply_period_id: period })
+    const corrections = await import('@/lib/billing/estimateCorrections')
+    const save = vi.spyOn(corrections, 'saveEstimateCorrections').mockResolvedValueOnce([{
+      underlayId: uuid(109), customerId: customer, meteringPointId: point, message: 'Rättelsen kunde inte sparas.',
+    }])
+    try {
+      const result = await runAutomation(false)
+      expect(tables.billing_underlays.map(row => row.customer_id)).toEqual([CU, CU, customer])
+      expect(result, JSON.stringify(result)).toMatchObject({
+        status: 'completed_with_blockers', blocked: 1, prepared: 1, failed: 0,
+        underlayResult: { failedCustomerIds: [customer] }, preparation: { created: 1, failed: 0 },
+      })
+      expect(rpcCalls.filter(call => call.fn === 'gridex_prepare_test_price_series_by_underlays_v1').map(call => call.args.p_underlay_ids))
+        .toEqual([['underlay-0', 'underlay-1']])
+    } finally {
+      save.mockRestore()
+    }
+  })
+
+  it('prepares only the other customer’s internal draft after billing_underlay_invalid_segment', async () => {
+    const { customer } = seedTwoCustomers()
     storeErrors.push({ code: '22023', message: 'billing_underlay_invalid_segment' })
 
     const result = await runAutomation(true)

@@ -125,6 +125,8 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120680261_ediel_e66_point_gate_batches')
   await applyForwardMigration(stack.db(), '20270120680262_ediel_e66_reply_between_turns')
   await applyForwardMigration(stack.db(), '20270120680263_e66_value_lookup_by_key')
+  await applyForwardMigration(stack.db(), '20270120680623_e66_quality_reply_due')
+  await applyForwardMigration(stack.db(), '20270120680624_note_hourly_precision')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-01-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
@@ -1725,6 +1727,39 @@ const positiveReply = { family: APERAK, outcome: 'positive', codes: [], queued: 
 const errorReply = (code: string) => ({ family: ERR, outcome: 'negative', codes: [code], queued: 1 })
 const openRows = (source: string) => rows(`select severity,reason,extracted_identifiers->>'replyDueAt' due from ediel_unresolved_items where source_message_id=$1 and status='open' and extracted_identifiers ? 'reason'`, [source])
 
+it.each(['46', '46::260'])('SIM-77: saknat timvärde med STS+8+%s', async quality => {
+  const point = await register(newId())
+  const payload = file(wire(point.external).replace("QTY+136:3'", "QTY+136:NULL'").replace("STS+7++21::260'", `STS+8+${quality}'`))
+  expect(payload).toContain("QTY+136:NULL'")
+  send(payload)
+  const errors = await run(3)
+  const source = await sourceOf(payload)
+  if (quality === '46') {
+    // Mottagningen ska kvitteras även om ett saknat timvärde stoppar faktureringen.
+    expect(JSON.parse(errors)).toEqual(['readiness: e66_readiness_unavailable'])
+    expect(await sentReplies(payload)).toEqual([positiveReply])
+    expect(await cases(payload)).not.toContainEqual(expect.objectContaining({ cause: 'utilts_quantity_quality_unsupported' }))
+    return
+  }
+  expect(errors).toContain('utilts_quantity_quality_unsupported')
+  const [stamp] = await rows<{ due: Date }>(`select least(m.message_received_at,e.received_at,m.created_at)+interval '30 minutes' as due
+    from ediel_messages m left join inbound_email_messages e on (e.company_id,e.environment,e.id)=(m.company_id,m.environment,m.inbound_email_message_id)
+    where m.id=$1 and m.company_id=$2`, [source, c.id])
+  const checkReview = async () => {
+    expect(await state(payload)).toMatchObject({ phase: 'qualification', replies: [CONTRL], unqueued: 0 })
+    expect(await cases(payload)).toEqual([{ status: 'open', reason: 'e66_delivery_failed', cause: 'utilts_quantity_quality_unsupported' }])
+    const open = await openRows(source)
+    expect(open).toEqual([{ severity: 'critical', due: expect.any(String), reason: expect.stringMatching(/kvalitetskod.*senast/) }])
+    expect(new Date(String(open[0].due))).toEqual(stamp.due)
+    expect(await stuckRow(source)).toMatchObject({ answered: false, rejectCode: null, replyDueAt: open[0].due })
+    expect(await values(point.id)).toEqual([])
+  }
+  await checkReview()
+  expect(await decide(source, null, 'retry')).toBe('ok')
+  await run()
+  await checkReview()
+}, 300000)
+
 it.each(ways.flatMap(([name, several]) => [[name, 'perioden är fel', several, 'E50'], [name, 'annat fel', several, 'E14'], [name, 'fel nätägare', several, 'E55'], [name, 'punkten har lämnat bolaget', several, 'E10']] as const))(
   '25.12c: %s, %s: handläggaren svarar att värdet inte kan lagras, en gång och med rätt kod', async (_name, _cause, several, code) => {
   const { a, b, owner, payload, source } = await changedOwner(several, 0, true)
@@ -2369,3 +2404,45 @@ it.each(ways)('E05: %s: svaret på vår begäran blir klart när leveransperiode
     await seed(`delete from metering_period_attribution_settings where company_id='${c.id}';${known}`)
   }
 }, 300000)
+
+it('SIM-31: enskilda timvärden behåller fyra decimaler och loggas en gång utan ärende', async () => {
+  // Eget dygn före dagarna 17 och framåt som delas ut av single().
+  const point = { external: extra.point, id: extra.pointId, day: 15 }
+  const payload = file(wire(point.external, 3, point.day).replace('354:1:805', '354:60:806')
+    .replace("QTY+136:3'", "QTY+136:1.2345'").replace("QTY+136:3'", "QTY+136:1.234'"))
+  expect(payload).toContain("DTM+354:60:806'")
+  send(payload)
+  expect(await run(4)).toBe('[]')
+  const source = await sourceOf(payload)
+  const check = async () => {
+    expect(await sentReplies(payload)).toEqual([positiveReply])
+    expect(await openRows(source)).toEqual([])
+    expect(await rows(`select count(*)::int hours, count(*) filter(where quantity_kwh=1.2345)::int exact
+      from normalized_metering_values where company_id=$1 and metering_point_id=$2 and revision_status='current'
+      and period_start>=$3 and period_end<=$4`,
+    [c.id, ...bounds(point)])).toEqual([{ hours: 24, exact: 1 }])
+    expect(await rows(`select event_status, payload->'count' n from ediel_message_events
+      where company_id=$1 and ediel_message_id=$2 and payload->>'reason'='e66_hourly_precision_retained'`, [c.id, source]))
+      .toEqual([{ event_status: 'info', n: 1 }])
+  }
+  await check()
+  send(payload)
+  await run(2)
+  await check()
+}, 300000)
+
+// Kör detta separat. Mätningen delar den lokala inkorgen och SQL-vägen med E66-proven ovan.
+if (process.env.GRIDEX_MEASURE_E66 === '1') {
+  it('SIM-65 mäter lagring och gruppvis faktureringsbedömning utan externa anrop', async () => {
+    const { measureE66 } = await import('./helpers/measureE66')
+    await measureE66({
+      db: stack.db(), company: c.id, point: extra.pointId, customer: extra.customer,
+      payload: day => unique(quarters(extra.point, 3, day)), send, status,
+      run: async () => {
+        const errors = await run()
+        expect(inbox.sources).toHaveLength(0)
+        return errors
+      },
+    })
+  }, 600_000)
+}

@@ -8,6 +8,7 @@ import {
   methodClaims, must, ORIGINAL, OTHER_BRP, OTHER_GRID, pdf, recordTermination, registerBrp, registerTermination, registration, reviewBrp, reviewContractSource, reviewRescission, revokeBrp, seedRunningSupply, sha256, stockholmDay,
   type Registration,
 } from './helpers/registeredSupplyBasisFixture'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { selectedInvoiceeFact } from './fixtures/prodat-ud'
 
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite, legalGaps: vi.fn(async () => [] as string[]) }))
@@ -36,6 +37,7 @@ vi.mock('@/lib/cis/db-shared', async original => ({
 let db: PGlite
 beforeAll(async () => {
   db = await createRegisteredSupplyDatabase(); io.db = db
+  await applyForwardMigration(db, '20270120680636_chosen_balance_responsible.sql')
   // Laddas här så att importens tid inte räknas i det första provet.
   await Promise.all([import('@/lib/ediel/prodat/compatAdapter'), import('@/lib/ediel/intent/renderers/supplyRescission')])
 }, 300_000)
@@ -107,18 +109,17 @@ describe('balansansvarig för ny leverans (fält 262)', () => {
     expect(await brpFieldSource(db, A, start)).toEqual(held('registered_brp_not_approved'))
   })
 
-  it('den som registrerade kan inte godkänna eller avvisa, inte heller i tabellen', async () => {
+  it('den som registrerade kan själv godkänna eller avvisa, men aldrig ange en annan registrerare', async () => {
     const row = await must(registerBrp(db, A, {}, A.reviewer))
-    for (const decision of ['approve', 'reject']) {
-      expect((await reviewBrp(db, A, row, decision, A.reviewer)).error).toEqual({ code: '42501', message: 'company_brp_separate_reviewer_required' })
-    }
     await db.exec('savepoint direct')
-    await expect(db.query(`insert into gridex_brp_changes.registry_registration_reviews(registration_id, company_id, registered_by, decision, reviewer_user_id, reason) values ($1, $2, $3, 'approved', $3, 'egen')`, [row.registrationId, A.company, A.reviewer])).rejects.toMatchObject({ code: '23514' })
-    await db.exec('rollback to savepoint direct')
-    // Granskaren kan inte heller ange en annan registrerare än den verkliga.
     await expect(db.query(`insert into gridex_brp_changes.registry_registration_reviews(registration_id, company_id, registered_by, decision, reviewer_user_id, reason) values ($1, $2, $3, 'approved', $4, 'egen')`, [row.registrationId, A.company, A.registrar, A.reviewer])).rejects.toMatchObject({ code: '23503' })
     await db.exec('rollback to savepoint direct')
     expect(await brpFieldSource(db, A, start)).toEqual(held('registered_brp_not_approved'))
+    await must(reviewBrp(db, A, row, 'reject', A.reviewer))
+    expect((await reviewBrp(db, A, row, 'approve', A.reviewer)).error?.message).toBe('company_brp_already_reviewed')
+    await db.exec('rollback to savepoint direct')
+    await must(reviewBrp(db, A, row, 'approve', A.reviewer))
+    expect(await must(brpFieldSource(db, A, start))).toMatchObject({ status: 'authorized' })
   })
 
   it('utan granskningsrätt går det inte att godkänna', async () => {

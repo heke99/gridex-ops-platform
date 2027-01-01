@@ -305,7 +305,7 @@ function buildRouteSimulation(input: {
     blockers.push("PRODAT är inte aktiverat för produktion ännu.");
   if (!input.brp)
     warnings.push(
-      "BRP/balansansvarig saknas eller är inte vald för production.",
+      "Balansansvarig saknas. Välj bolagets balansansvarig på bolagets sida.",
     );
   if (transportMode === "missing")
     blockers.push("Aktiv delad eller bolagsspecifik produktionsbrevlåda saknas.");
@@ -365,7 +365,7 @@ function summaryFromReadinessViewRow(row: DbRow, mailboxes: DbRow[], errors: GoL
   ]);
   const warnings = unique([
     ...jsonStringArray(decision.warnings),
-    !boolish(row.has_brp) ? "BRP/balansansvarig saknas för production." : null,
+    !boolish(row.has_brp) ? "Balansansvarig saknas. Välj bolagets balansansvarig på bolagets sida." : null,
     !boolish(row.has_utilts_route)
       ? "UTILTS är inte aktiverat för produktion ännu."
       : null,
@@ -478,9 +478,7 @@ export async function getCompanyGoLiveSetupSummary(
     routes,
     mailboxes,
     legalRows,
-    websiteReadiness,
     senderSettings,
-    customerApplicationAutomation,
   ] = await Promise.all([
     safeRows<DbRow>("ediel_actor_settings", async () =>
       tenantSelect(companyId, "ediel_actor_settings", "id,company_id,valid_from,valid_to,actor_name,actor_ediel_id,ediel_id,actor_role,role,environment,sender_sub_address,sender_subaddress,receiver_sub_address,receiver_subaddress,application_reference,default_application_reference,is_active,metadata,updated_at")
@@ -515,7 +513,6 @@ export async function getCompanyGoLiveSetupSummary(
         .in("type", [...REQUIRED_LEGAL_TEXT_TYPES])
         .order("created_at", { ascending: false }),
     readErrors),
-    getTenantWebsiteReadinessSafe(companyId),
     safeRows<DbRow>("company_email_settings", async () =>
       supabaseService
         .from("company_email_settings")
@@ -526,15 +523,16 @@ export async function getCompanyGoLiveSetupSummary(
         .order("is_active", { ascending: false })
         .limit(20),
     readErrors),
-    evaluateCustomerApplicationAutomationReadiness(companyId).catch((error) => ({
-      ready: false,
-      blockers: [
-        `Kundintagets automations-readiness kunde inte kontrolleras: ${error instanceof Error ? error.message : String(error)}`,
-      ],
-      warnings: [],
-      checks: {},
-    })),
   ]);
+  const websiteReadiness = await getTenantWebsiteReadinessSafe(companyId);
+  const customerApplicationAutomation = await evaluateCustomerApplicationAutomationReadiness(companyId).catch((error) => ({
+    ready: false,
+    blockers: [
+      `Kundintagets automations-readiness kunde inte kontrolleras: ${error instanceof Error ? error.message : String(error)}`,
+    ],
+    warnings: [],
+    checks: {},
+  }));
 
   const activeActors = actors.filter(
     (row) =>
@@ -577,7 +575,7 @@ export async function getCompanyGoLiveSetupSummary(
 
   if (!actor || !edielId)
     blockers.push("Bolaget saknar production Ediel-ID i aktiv actor setting.");
-  if (!brp) warnings.push("BRP/balansansvarig saknas för production.");
+  if (!brp) warnings.push("Balansansvarig saknas. Välj bolagets balansansvarig på bolagets sida.");
   if (!hasProdatRoute)
     blockers.push("PRODAT är inte aktiverat för produktion ännu.");
   if (!hasUtiltsRoute)
@@ -705,9 +703,9 @@ export async function listPlatformGoLiveSetupSummaries(): Promise<
   if (companies.length === 0 && viewErrors.length > 0) {
     throw new Error(`go_live_read_failed:${unique(viewErrors).join(",")}`);
   }
-  // Den äldre vägen gör många läsningar per bolag. Fyra bolag åt gången räcker.
+  // Den äldre vägen gör upp till sex läsningar samtidigt för ett enda bolag.
   return (
-    await mapWithConcurrency(companies, 4, (company) =>
+    await mapWithConcurrency(companies, 1, (company) =>
       getCompanyGoLiveSetupSummary(String(company.id)),
     )
   ).filter((summary): summary is GoLiveSetupSummary => Boolean(summary));

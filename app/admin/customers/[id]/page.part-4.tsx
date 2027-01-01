@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { withEarlyStartEvidence, readEarlyStartContracts } from '@/lib/customer-legal/earlyStartRequest'
 import { switchWithdrawalBySite } from "@/lib/customer-operations/switchWithdrawalPreview";
 import { includeRequestedCaseSite } from "@/lib/customer-portal/caseProjection";
@@ -344,7 +345,6 @@ export async function CustomerAdminDetailPage({
   const [
     meteringPoints,
     switchEvents,
-    edielData,
     portalAccounts,
     portalClaims,
   ] = await Promise.all([
@@ -360,14 +360,6 @@ export async function CustomerAdminDetailPage({
           { companyId: customerCompanyId, limit: 100 },
         )
       : Promise.resolve([]),
-    needsEdielData
-      ? getCustomerEdielDataBundle({
-          supabase,
-          customerId: id,
-          companyId: customerCompanyId,
-          gridOwners,
-        })
-      : Promise.resolve(emptyEdielData),
     needsPortalAccessData
       ? listCustomerPortalAccountsByCustomerId(id, {
           companyId: customerCompanyId,
@@ -381,6 +373,10 @@ export async function CustomerAdminDetailPage({
         })
       : Promise.resolve([]),
   ]);
+
+  const edielData = needsEdielData
+    ? await getCustomerEdielDataBundle({ supabase, customerId: id, companyId: customerCompanyId, gridOwners })
+    : emptyEdielData;
 
   const selectedSite = editSiteId
     ? await getCustomerSiteById(supabase, editSiteId, {
@@ -591,9 +587,9 @@ export async function CustomerAdminDetailPage({
           .map((row) => row.id as string),
       })).filter((entry) => entry.messageIds.length > 0);
       const evaluatedAt = new Date().toISOString();
-      const results = await Promise.all(byEnvironment.map(({ environment, messageIds }) => readEdielProcessNextActions({
+      const results = await mapWithConcurrency(byEnvironment, 1, ({ environment, messageIds }) => readEdielProcessNextActions({
         companyId: customerCompanyId, actorUserId: access.userId, environment, messageIds, evaluatedAt,
-        access: { canRead: canReadProcess, canReview: access.permissions.includes("cases.write"), canPrepare: false } })));
+        access: { canRead: canReadProcess, canReview: access.permissions.includes("cases.write"), canPrepare: false } }));
       for (const decisions of results) for (const [sourceId, decision] of decisions) processDecisions.set(sourceId, decision);
     } catch {
       processDecisions.clear();

@@ -46,6 +46,7 @@ const routes: Record<string, () => Promise<{ GET: (req: NextRequest) => Promise<
   '/api/cron/ediel/alarm-mail': () => import('../../app/api/cron/ediel/alarm-mail/route'),
   '/api/cron/ediel/crl-refresh': () => import('../../app/api/cron/ediel/crl-refresh/route'),
   '/api/cron/ediel/crl-source-proposals': () => import('../../app/api/cron/ediel/crl-source-proposals/route'),
+  '/api/cron/ediel/recipient-checks': () => import('../../app/api/cron/ediel/recipient-checks/route'),
   '/api/cron/ediel/recipient-certificate-refresh': () =>
     import('../../app/api/cron/ediel/recipient-certificate-refresh/route'),
   '/api/internal/webhooks/dispatch': () => import('../../app/api/internal/webhooks/dispatch/route'),
@@ -108,6 +109,7 @@ async function start(time: Date) {
     await applyForwardMigration(db, '20270120571001_last_resort_area_retry')
     // Jobben anropar funktionerna för godkännande och utbetalning vid varje start.
     await applyForwardMigration(db, '20270120655001_production_attestation')
+    await applyForwardMigration(db, '20270120680628_automatic_recipient_checks')
     await applyProductionOffset(db)
     await applyForwardMigration(db, '20270120660001_production_settings_balance_payouts')
     for (const name of ['20270120656001_ediel_unsent_outbox_retry', '20270120656101_ediel_smtp_mailbox_hold', '20270120663001_ediel_outbox_turns',
@@ -125,6 +127,7 @@ async function start(time: Date) {
    insert into auth.users(id,email,email_confirmed_at) values('${ADMIN}','test@example.invalid',now());
    insert into user_profiles(id,email,user_status) values('${ADMIN}','test@example.invalid','active');
    insert into permissions(key,name) select k,k from unnest(array['ediel.send','communication.read','communication.write','billing_underlay.export','billing_underlay.write']) k on conflict do nothing;
+   insert into roles(key,name,is_active) values('operations_manager','Driftchef',true) on conflict do nothing;
    insert into admin_users(user_id,role,is_active) values('${ADMIN}','super_admin',true);
    ${[A, B, C]
      .map(

@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import 'server-only'
 import { X509Certificate } from 'node:crypto'
 import { tenantDb } from '@/lib/supabase/tenantDb'
@@ -40,7 +41,7 @@ export async function readCertificateImpact(companyId: string): Promise<Map<stri
   if (certificates.error) throw certificates.error
   if (mailboxes.error) throw mailboxes.error
   const call = db.rpc.bind(db) as unknown as (name: 'gridex_certificate_affected_companies_v1', args: { p_certificate_id: string }) => PromiseLike<{ data: AffectedRow[] | null; error: unknown }>
-  return new Map(await Promise.all((certificates.data ?? []).map(async (row): Promise<[string, CertificateImpact]> => {
+  return new Map(await mapWithConcurrency((certificates.data ?? []), 6, async (row): Promise<[string, CertificateImpact]> => {
     const { data, error } = await call('gridex_certificate_affected_companies_v1', { p_certificate_id: row.id })
     if (error) throw error
     const addresses = (owner: string | null) => [...new Set((mailboxes.data as Mailbox[]).filter(box => box.company_id === owner && box.environment === row.environment).flatMap(box => address(box.email_address) ?? []))]
@@ -53,5 +54,5 @@ export async function readCertificateImpact(companyId: string): Promise<Map<stri
       companies: (data ?? []).map(company => ({ companyId: company.company_id, name: company.company_name, responsible: company.responsible_name })),
       addressMismatch: certificate && !used.some(value => issuedTo(certificate, value)) ? used : [],
     }]
-  })))
+  }))
 }

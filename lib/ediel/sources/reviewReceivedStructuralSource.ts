@@ -113,7 +113,7 @@ function replacementFor(readset:StructuralReadset,wire:StructuralSourceWire,id:s
  * object has fresh canonical validation, exact live party/point owners, an
  * already committed Z04 lifecycle anchor and SQL-checked reviewer permission. */
 export async function reviewReceivedStructuralSource(input:{companyId:string;environment:'test'|'production';sourceMessageId:string;
-  reviewerUserId:string;confirmedOriginal:boolean;replacesSourceMessageId:string|null}):Promise<SourceOwnerReceipt>{
+  reviewerUserId:string;confirmedOriginal:boolean;replacesSourceMessageId:string|null;verifyMeterBaseline?:boolean}):Promise<SourceOwnerReceipt>{
   if(!input.confirmedOriginal||![input.companyId,input.sourceMessageId,input.reviewerUserId].every(isEvidenceUuid)
     ||input.replacesSourceMessageId!==null&&!isEvidenceUuid(input.replacesSourceMessageId))return unconfirmed()
   try{
@@ -165,6 +165,19 @@ export async function reviewReceivedStructuralSource(input:{companyId:string;env
             meteringPointId:String(point.id),siteId:String(point.site_id),objectId:object.objectId,signal:AbortSignal.timeout(5000)})
           if(facility.gridOwner.ediel_id!==wire.legalSender)throw new Error('structural_sender_unavailable')
           const {anchor,coverage}=await resolveCoverage(seed,wire,readset,point,input.reviewerUserId)
+          // SIM-12. En redan bekräftad leverans kan sakna den separata
+          // kontrollen av mätaren i Z04. Kontrollera samma original en gång
+          // med samma behörigheter och läs sedan om hela underlaget för Z10.
+          if(input.verifyMeterBaseline && wire.businessCase==='meter_exchange'
+            && anchor.source.asOf?.assessmentId===anchor.rootId){
+            if(wire.functionCode!=='9'||register.objects.length!==1||input.replacesSourceMessageId!==null
+              ||anchor.source.objects.length!==1||anchor.wire.functionCode!=='9'
+              ||!wire.oldMeterNumber||anchor.wire.meterNumber!==wire.oldMeterNumber)return unconfirmed()
+            const fresh={...input,verifyMeterBaseline:false}
+            const baseline=await reviewReceivedStructuralSource({...fresh,sourceMessageId:anchor.source.sourceMessageId})
+            if(baseline.status!=='recorded'||baseline.sourceDisposition!=='accepted')return unconfirmed()
+            return reviewReceivedStructuralSource(fresh)
+          }
           if(wire.messageCode==='Z04'&&wire.functionCode!=='5'&&anchor.source.sourceMessageId!==input.sourceMessageId)throw new Error('structural_z04_commit_missing')
           const replaces=replacementFor(readset,wire,input.replacesSourceMessageId,coverage)
           if(replaces?.sourceMessageId===input.sourceMessageId)throw new Error('structural_self_replacement')

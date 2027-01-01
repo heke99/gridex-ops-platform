@@ -16,6 +16,7 @@ import { isUuid } from '@/lib/validation/uuid'
 export type AnswerChoice = { line: number; choice: 'match' | 'refuse' | 'elsewhere'; reason: string | null; switchId: string | null; note: string | null; at: string }
 export type AnswerView = {
   taskId: string; companyId: string; companyName: string; messageId: string; code: string; environment: string; receivedAt: string; dueAt: string | null; taskStatus: string
+  customerGaps?: { missing: boolean; pending: boolean; customerIds: string[]; imports: { id: string; at: string; candidate: string | null }[] } | null
   openLines: number[]; contrlMissing: boolean; obstacle: string | null; mayAnswer: boolean; answerers: string[]; choices: AnswerChoice[]
   answers: { id: string; family: string; outcome: string | null; status: string; at: string }[]
 }
@@ -119,11 +120,10 @@ export async function readAnswerPage(client: Client, view: AnswerView, reader: R
   const owner = owners.find(row => row.company_id === view.companyId) ?? owners[0]
   return {
     sender: { edielId, name: text(owner?.name), email: text(owner?.contact_email) ?? text(owner?.email), phone: text(owner?.contact_phone) ?? text(owner?.phone) },
-    lines: await mapWithConcurrency(lines, reader.isPlatformAdmin ? 1 : 4, async line => {
-      const [search, closest] = await Promise.all([
-        line.point ? searchAnswerPoints(client, view, reader, line.point, line) : { hits: [] },
-        ['Z04', 'Z05'].includes(view.code) ? ownSwitches(client, view, reader, line, edielId) : [],
-      ])
+    lines: await mapWithConcurrency(lines, 1, async line => {
+      // The point search can use all six slots across companies.
+      const search = line.point ? await searchAnswerPoints(client, view, reader, line.point, line) : { hits: [] }
+      const closest = ['Z04', 'Z05'].includes(view.code) ? await ownSwitches(client, view, reader, line, edielId) : []
       const chosen = view.choices.find(choice => choice.line === line.line)?.switchId
       return { ...line, hits: search.hits, switches: closest.filter((item, index) => item.id === chosen || index < 5 && item.same.some(name => name === 'Anläggnings-id' || name === 'Ärendereferens') || index < 3) }
     }),

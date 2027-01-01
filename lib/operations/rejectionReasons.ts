@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { tokenizeEdifact, segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { PRODAT_APERAK_APPLICATION_TEXTS, PRODAT_APERAK_FIELD_NAMES } from '@/lib/ediel/prodat/prodatAperakText'
 import type { CustomerOperationTaskRow } from '@/lib/operations/types'
@@ -50,7 +51,7 @@ export async function withRejectionReasons<T extends CustomerOperationTaskRow>(t
   }
   if (!wanted.size) return tasks
   const reasons = new Map<string, string[]>()
-  await Promise.all([...wanted].map(async ([companyId, ids]) => {
+  await mapWithConcurrency([...wanted], 6, async ([companyId, ids]) => {
     const { data, error } = await tenantSelect(companyId, 'ediel_messages', 'id,raw_payload').eq('direction', 'inbound').in('id', [...ids])
     if (error) {
       console.warn('[operation-tasks] rejection reasons unavailable', error.code ?? 'unknown')
@@ -59,7 +60,7 @@ export async function withRejectionReasons<T extends CustomerOperationTaskRow>(t
     for (const row of (data ?? []) as unknown as Array<{ id: string; raw_payload: string | null }>) {
       reasons.set(`${companyId}:${row.id}`, gridOwnerRejectionReasons(row.raw_payload))
     }
-  }))
+  })
   return tasks.map(task => {
     const ack = ackOf(task)
     const own = ack ? reasons.get(`${ack.companyId}:${ack.id}`) : null

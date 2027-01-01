@@ -47,7 +47,7 @@ const company = id(1), registrar = id(2), reviewer = id(3), registration = id(4)
 const source = Buffer.from('Syntetisk bekräftelse'), sha = createHash('sha256').update(source).digest('hex')
 const write = ['communication.write', 'customers.write', 'contracts.write']
 const row: CompanyBrpRow = {
-  registrationId: registration, environment: 'test', gridAreaCode: 'TES', direction: 'consumption', dsoEdielId: '54321', dsoName: 'Syntetiskt nät', brpEdielId: '11111', brpName: 'Syntetisk balans',
+  registrationId: registration, basis: 'document', environment: 'test', gridAreaCode: 'TES', direction: 'consumption', dsoEdielId: '54321', dsoName: 'Syntetiskt nät', brpEdielId: '11111', brpName: 'Syntetisk balans',
   validFrom: '2026-01-01', validThrough: null, sourceReference: 'Avtal 1', sourceVersion: '1', sourceSha256: sha, registeredBy: registrar, registeredByName: 'Person ett', registeredAt: '2026-12-01T00:00:00Z',
   reviewedByName: null, reviewedAt: null, reviewReason: null, revokedReason: null, status: 'registered',
 }
@@ -64,13 +64,13 @@ beforeEach(() => {
 })
 
 describe('sidan', () => {
-  const page = (changes: Partial<Parameters<typeof CompanyBrpRegister>[0]> = {}) => renderToStaticMarkup(createElement(CompanyBrpRegister, { rows: [row], userId: reviewer, canWrite: true, canReview: true, feedback: null, ...changes }))
+  const page = (changes: Partial<Parameters<typeof CompanyBrpRegister>[0]> = {}) => renderToStaticMarkup(createElement(CompanyBrpRegister, { rows: [row], canWrite: true, canReview: true, feedback: null, ...changes }))
 
-  it('visar granskningen för en annan person med rätt att granska', () => {
+  it('visar granskningen för den som har rätt att granska, även den som registrerade', () => {
     expect(page()).toContain('>Godkänn</button>')
-    expect(page()).toContain('Väntar på godkännande av en annan person')
+    expect(page()).toContain('Väntar på godkännande')
   })
-  it.each([['den som registrerade', { userId: registrar }], ['den som saknar granskningsrätt', { canReview: false }], ['en redan godkänd uppgift', { rows: [{ ...row, status: 'approved' as const }] }]])('visar inte granskningen för %s', (_name, changes) => {
+  it.each([['den som saknar granskningsrätt', { canReview: false }], ['en redan godkänd uppgift', { rows: [{ ...row, status: 'approved' as const }] }]])('visar inte granskningen för %s', (_name, changes) => {
     expect(page(changes)).not.toContain('>Godkänn</button>')
   })
   it('visar varken registrering eller återkallelse utan skrivrätt', () => {
@@ -80,10 +80,10 @@ describe('sidan', () => {
   })
   it('säger när registret inte kunde läsas i stället för att visa det som tomt', () => {
     expect(page({ rows: null })).toContain('Registret kunde inte läsas')
-    expect(page({ rows: [] })).toContain('Ingen balansansvarig är registrerad.')
+    expect(page({ rows: [] })).toContain('Ingen balansansvarig är vald.')
   })
   it('visar bara egna texter för resultatet', () => {
-    expect(companyBrpFeedback({ error: 'company_brp_separate_reviewer_required' })).toMatchObject({ failed: true, text: expect.stringContaining('får inte granska') })
+    expect(companyBrpFeedback({ error: 'company_brp_reviewer_forbidden' })).toMatchObject({ failed: true, text: expect.stringContaining('saknar behörighet att granska') })
     expect(companyBrpFeedback({ error: '<b>egen text</b>' })?.text).not.toContain('egen text')
     expect(companyBrpFeedback({ ok: 'toString' })).toBeNull()
   })
@@ -336,7 +336,7 @@ describe('granskningen av ett hävningsunderlag', () => {
 
 it.each([
   ['registered_rescission_end_day_missing', 'saknar sista leveransdag. Rätta den registrerade uppsägningen'], ['registered_rescission_clause_attestation_required', 'intyga på vilken sida'], ['registered_rescission_termination_missing', '"Leverantören sade upp uttagsavtalet"'],
-  ['actual_original_legal_source_clause_required', 'finns inte ordagrant i originalet'], ['registered_brp_revoked', 'är återkallad'], ['current_signed_brp_agreement', 'inte signerat'],
+  ['actual_original_legal_source_clause_required', 'finns inte ordagrant i originalet'], ['registered_brp_revoked', 'gäller inte längre'], ['current_signed_brp_agreement', 'inte signerat'],
 ])('%s har en egen text som säger vad som behövs', (code, text) => {
   expect(registeredBasisText([code])).toContain(text)
   expect(isSafeUserMessage(heldBasisMessage('held', [code]))).toBe(true)

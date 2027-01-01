@@ -1,3 +1,4 @@
+import { mapSettledWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { noticePeriodText } from "@/lib/customer-contracts/noticePeriod";
 import { formatSwedishTime } from "@/lib/time/swedishTime"
 import { readContractRegisterPage } from "@/lib/customer-contracts/register";
@@ -1071,15 +1072,12 @@ export default async function AdminContractsPage({
   const previousOfferById = new Map<string, ContractOfferRow | null>();
   if (scope.companyId && offers.length > 0) {
     const scopedCompanyId = scope.companyId;
-    const historyResults = await Promise.allSettled(
-      offers.map((offer) =>
+    const historyResults = await mapSettledWithConcurrency(offers, 6, (offer) =>
         getPreviousContractOfferVersion({
           companyId: scopedCompanyId,
           versionSeriesId: offer.version_series_id,
           versionNumber: offer.version_number,
-        }),
-      ),
-    );
+        }));
     historyResults.forEach((result, index) => {
       previousOfferById.set(
         offers[index].id,

@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { gridOwnerUtiltsProtection } from '@/lib/ediel/gridOwnerTransport'
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
@@ -247,8 +248,7 @@ export default async function AdminEdielRoutesPage() {
  const edielRoutes = allRoutes.filter(isEdielCandidateRoute)
  const gridOwnerById = new Map(gridOwners.map((row) => [row.id, row]))
 
- const runtimeRows: RouteRuntimeViewRow[] = await Promise.all(
- edielRoutes.map(async (route) => {
+ const runtimeRows: RouteRuntimeViewRow[] = await mapWithConcurrency(edielRoutes, 2, async (route) => {
  let profileBlocked = false
  const runtime = await getEdielRouteRuntimeByCommunicationRouteId(route.id, { companyId: route.company_id }).catch((error: unknown) => {
    if (!(error instanceof Error) || !('code' in error) ||
@@ -279,7 +279,6 @@ export default async function AdminEdielRoutesPage() {
  explanation?.issues.filter((issue) => issue.severity === 'error').length ?? 1,
  }
  })
- )
 
  const sortedRoutes = sortRoutesForOps(runtimeRows)
  const receiverPresets = buildReceiverPresets({

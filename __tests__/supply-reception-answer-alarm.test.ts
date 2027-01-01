@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { supplyReceptionTask } from '@/lib/ediel/lastResort/supplyReception'
@@ -6,8 +5,7 @@ import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDataba
 import { applyForwardMigration } from './helpers/forwardMigration'
 
 let db: PGlite
-const migration = readFileSync('supabase/migrations/20270120680601_supply_reception_answer_alarm.sql', 'utf8')
-const coverage = readFileSync('supabase/migrations/20270120680602_supply_reception_alarm_coverage.sql', 'utf8')
+const files = ['20270120680601_supply_reception_answer_alarm', '20270120680602_supply_reception_alarm_coverage']
 const id = (n: number) => `20270106-0000-4000-8000-${String(n).padStart(12, '0')}`
 const company = id(1), other = id(2), source = id(3), task = id(4), reply = id(5)
 const received = '2026-12-31T23:45:00+01:00'
@@ -25,10 +23,8 @@ beforeAll(async () => {
   await db.exec(`insert into gridex_correction_process.epochs(table_name) values ('customer_operation_tasks') on conflict do nothing;
     insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body','facts','fixture') on conflict do nothing`)
   const before = await attrs()
-  await db.exec(migration)
-  await db.exec(migration)
-  await db.exec(coverage)
-  await db.exec(coverage)
+  // Andra körningen ändrar inget. I en senare schemafångst har nya migreringar bytt kropparna, då räcker kontrollen att allt finns.
+  for (const file of files) for (let run = 0; run < 2; run++) await applyForwardMigration(db, file)
   expect(await attrs()).toEqual(before)
 }, 300_000)
 afterAll(async () => { await db?.close() })

@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { statusText } from "@/app/admin/ediel/agt/statusText";
 import { getSupplierAgtUtiltsSetupPackage } from "@/lib/ediel/systemTestPackages";
 import Link from "next/link";
@@ -179,8 +180,8 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
     resolvedSearchParams.companyId.trim().length > 0
       ? resolvedSearchParams.companyId.trim()
       : null;
-  const [runtime, testRuns, systemTestSettings] = await Promise.all([
-    getBoundEdielAgtSupplierRuntime(companyId),
+  const runtime = await getBoundEdielAgtSupplierRuntime(companyId);
+  const [testRuns, systemTestSettings] = await Promise.all([
     companyId ? listEdielTestRuns({ scope: 'tenant', companyId }) : Promise.resolve([]),
     getEdielSystemTestSettings({
       companyId,
@@ -197,7 +198,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
   const gateKey = (c: (typeof EDIEL_AGT_SUPPLIER_2026A_CASES)[number]) =>
     c.messageFamily === "UTILTS" ? `UTILTS ${c.messageCode}` : c.messageFamily;
   const casesByPackage = new Map(EDIEL_AGT_SUPPLIER_2026A_CASES.map((c) => [gateKey(c), c]));
-  const gates = new Map(await Promise.all(Array.from(casesByPackage, async ([key, c]) => {
+  const gates = new Map(await mapWithConcurrency([...casesByPackage], 2, async ([key, c]) => {
     const gate = companyId ? await evaluateEdielEnvironmentGate({
       companyId,
       actorRole: "supplier",
@@ -206,7 +207,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
       ...(c.messageFamily === "UTILTS" ? { setupPackage: getSupplierAgtUtiltsSetupPackage(c.messageCode) } : {}),
     }) : null;
     return [key, gate] as const;
-  })));
+  }));
 
   const supplierAgtRuns = testRuns.filter(
     (run) =>

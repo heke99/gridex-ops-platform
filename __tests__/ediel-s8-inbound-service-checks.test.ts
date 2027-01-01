@@ -113,6 +113,16 @@ describe('CONTRL on the ombud level with the UNB reversed', () => {
       ? { ...INBOUND_SERVICE_CHECK_MODES, 'G2-UNA-SAKNAS': 'aktiv' } : INBOUND_SERVICE_CHECK_MODES),
     interchangeReference: 'GXC0000000001', messageReference: 'C1', createdAt: new Date('2026-12-10T10:00:00Z') })
 
+  it('SIM-19: ett avslutande blanksteg i orten loggas och filen får positiv CONTRL', () => {
+    const raw = clean.replace('DTM+137:', "NAD+UD+1++A+Gatan+Teststad ++12345+SE'DTM+137:").replace('UNT+4+', 'UNT+5+')
+    expect(checkInboundInterchangeService(raw)).toContainEqual(expect.objectContaining({
+      defectId: 'A-BLANK-CRLF', code: 'trailing_blank_in_data_element',
+    }))
+    expect(plan(raw)).toMatchObject({
+      status: 'planned', outcome: 'positive', loggedDefectIds: ['A-BLANK-CRLF'], rejectingDefectIds: [],
+    })
+  })
+
   it('answers from the original receiver (transport id) to the original sender, with 0026 and test indicator of the original', () => {
     const result = plan(clean)
     expect(result).toMatchObject({ status: 'planned', outcome: 'positive', sender: { id: '7365560000000', qualifier: '14' },

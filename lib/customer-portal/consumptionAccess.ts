@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { publicReference } from '@/lib/integrations/publicReferences'
 import { PlatformSchemaNotReadyError } from '@/lib/platform/schemaReadiness'
 import { supabaseService } from '@/lib/supabase/service'
@@ -300,6 +301,6 @@ export async function readCustomerSupplyWindows(scope: ConsumptionScope, signal?
   for (let index = 0; index < sites.length; index += SUPPLY_AUTHORITY_SITES_PER_READ) {
     chunks.push(sites.slice(index, index + SUPPLY_AUTHORITY_SITES_PER_READ))
   }
-  const snapshots = await Promise.all(chunks.map(chunk => readConsumptionAuthority(scope, chunk, signal)))
+  const snapshots = await mapWithConcurrency(chunks, 6, chunk => readConsumptionAuthority(scope, chunk, signal))
   return snapshots.flatMap(snapshot => snapshot.windows)
 }

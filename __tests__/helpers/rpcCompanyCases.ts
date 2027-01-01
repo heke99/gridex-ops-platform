@@ -709,6 +709,32 @@ export const CASES: Record<string, Case | Case[]> = {
       update public.outbound_requests set status='sent';
       update public.ediel_messages m set outbound_request_id=r.id from public.outbound_requests r where r.company_id=m.company_id`,
   },
+  ediel_z04_without_candidate_v1: {
+    args: () => ({ p_point: '735999876543210123', p_li: 'OKAND-LI-97463', p_customer: '197511118888' }),
+    // En kund utan uppgifter eller en okopplad inläsning ger alltid granskning. Här prövas bolagsgränsen.
+    prepare: () => `${message('PRODAT', 'Z04', 'inbound', 'customer_id=null,site_id=null,metering_point_id=null,switch_request_id=null,outbound_request_id=null')};
+      update public.customers set personal_number='196001011111';
+      update public.tenant_customer_sync_requests set status='linked'`,
+  },
+  // Båda bolagen har en godkänd returväg. Utkorgens id används för svaret
+  // så att original, svar, källkoppling och ruttprofil kan bytas oberoende.
+  ediel_ack_mirrors_prodat_subaddress_v1: {
+    args: pick => ({ p_message_id: pick('ediel_outbox'), p_source_id: pick('ediel_messages'), p_profile_id: pick('ediel_route_profiles'),
+      p_address: 'PRODAT', p_operation: `ediel_ack:${pick('ediel_messages')}:CONTRL:message`, p_family: 'CONTRL' }),
+    prepare: () => `${message('PRODAT', 'Z04')};
+      update public.ediel_messages set raw_payload=$wire$UNB+UNOC:3+11111:ZZ:PRODAT+22222:ZZ+261222:0800+FIL1++23-DDQ-PRODAT++++1'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z04+DOK1+9'UNT+3+1'UNZ+1+FIL1'$wire$;
+      update public.communication_routes set is_active=true,route_scope='ediel_ack',environment_type='bilateral_test',target_email='motpart@example.invalid',counterparty_ediel_id='11111';
+      update public.ediel_route_profiles p set communication_route_id=r.id,environment='test',is_active=true,is_enabled=true,
+        sender_ediel_id='22222',receiver_ediel_id='11111',counterparty_ediel_id='11111',application_reference='23-DDQ-PRODAT',mailbox='svar@example.invalid',
+        message_family='CONTRL',message_standard='edifact',payload_format='edifact',direction='outbound',valid_from=null,valid_to=null,
+        sender_subaddress=null,sender_sub_address=null,receiver_subaddress=null,receiver_sub_address=null,receiver_message_subaddress=null,counterparty_subaddress=null,subaddress_required=false
+        from public.communication_routes r where r.company_id=p.company_id;
+      insert into public.ediel_messages(id,company_id,direction,environment,message_family,message_code,related_message_id,source_operation_id,
+        route_profile_id,communication_route_id,sender_ediel_id,receiver_ediel_id,receiver_sub_address,receiver_email,mailbox)
+        select o.id,s.company_id,'outbound','test','CONTRL','CONTRL',s.id,'ediel_ack:'||s.id::text||':CONTRL:message',
+          p.id,p.communication_route_id,p.sender_ediel_id,p.receiver_ediel_id,'PRODAT','motpart@example.invalid',p.mailbox
+        from public.ediel_messages s join public.ediel_outbox o using(company_id) join public.ediel_route_profiles p using(company_id)`,
+  },
   // Skapa ett eget svar per bolag med utkorgsradens id så att provet kan byta svaret och originalet var för sig.
   // De egna id:na når fram till kontrollen av ett föråldrat sändningsförsök.
   gridex_apply_decided_contrl_v1: {
@@ -756,6 +782,7 @@ export const CASES: Record<string, Case | Case[]> = {
   ediel_approve_registry_preview_v1: { args: () => ({ p_preview_id: LOCK }) },
   ediel_confirm_registry_changes_v1: { args: () => ({ p_preview_id: LOCK, p_recomputed_plan: {}, p_records: [], p_binding: 'a'.repeat(64) }) },
   ediel_commit_registry_changes_v1: { args: () => ({ p_preview_id: LOCK, p_recomputed_plan: {}, p_records: [], p_binding: 'a'.repeat(64) }) },
+  ediel_registry_route_sources_v1: { args: () => ({ p_route_ids: [LOCK] }) },
   ediel_registry_recipient_comparison_v1: { args: () => ({ p_route_id: LOCK, p_receiver: '70101', p_family: 'PRODAT', p_snapshot: null, p_expected: null }) },
   ediel_registry_recipient_candidates_v1: { args: () => ({ p_route_id: LOCK, p_receiver: '70101', p_family: 'PRODAT', p_snapshot: null, p_expected: null }) },
   ediel_preview_registry_changes_v1: { args: () => ({ p_preview_id: LOCK, p_recomputed_plan: {}, p_records: [] }) },
@@ -1024,10 +1051,14 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_release_corrected_underlay_v1: { args: () => ({ p_action: 'void_draft' }), prepare: () => `update public.customer_operation_tasks t set task_type='billing_underlay_correction_review',status='open',
     customer_id=u.customer_id,metering_point_id=u.metering_point_id,metadata=jsonb_build_object('billingUnderlayId',u.id) from public.billing_underlays u where u.company_id=t.company_id` },
   gridex_void_invoice_draft_v1: { prepare: () => invoiceItem },
+  gridex_void_rejected_invoice_v1: { args: pick => ({ p_item_id: pick('invoice_export_items'), p_partner_checked: true }), prepare: () => invoiceItem },
   gridex_void_invoice_fee_group_draft_v1: { args: () => ({ p_review_hash: 'a'.repeat(64) }) },
   gridex_list_consolidated_invoice_reviews_v1: { args: () => ({ p_billing_month: '2026-12', p_after_invoice_id: null }), prepare: () => both('gridex_invoice_groups.drafts', "billing_month='2026-12'") },
   gridex_preview_mixed_invoice_group_selection_v1: { args: () => ({ p_billing_month: '2026-12', p_environment: 'test' }),
     prepare: () => `delete from gridex_invoice_file_archive.mixed_members; ${exportCompany('file_export')}; ${both('gridex_invoice_groups.drafts', "billing_month='2026-12',environment='test',provider='file_export'")}` },
+  ediel_recipient_check_next_v1: { args: () => ({ p_person: null }) },
+  ediel_recipient_check_scope_v1: { args: () => ({ p_check: '60000000-0000-4000-8000-000000000003' }) },
+  ediel_recipient_check_finish_v1: { args: () => ({ p_check: '60000000-0000-4000-8000-000000000003', p_outcome: 'unclear', p_reason: null }) },
   gridex_prepare_mixed_invoice_month_file_v1: { args: pick => ({ p_billing_month: '2026-12', p_intent_id: '60000000-0000-4000-8000-000000000002', p_selection: [{ kind: 'group', invoiceId: pick('customer_invoices'), reviewHash: 'a'.repeat(64) }] }),
     prepare: () => `delete from gridex_invoice_file_archive.mixed_members; ${exportCompany('file_export')}; ${both('gridex_invoice_groups.drafts', "billing_month='2026-12',environment='test',provider='file_export'")}` },
   gridex_approve_invoice_export_item_v1: { args: pick => ({ p_export_item_id: pick('invoice_export_items'), p_expected_context: { item: {}, invoice: {}, underlay: {}, pricing_run: {} }, p_review_hash: 'a'.repeat(64) }), prepare: () => `${exportCompany('nordfin')}; ${invoiceItem}` },
@@ -1059,6 +1090,7 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_materialize_publication_price_options_v1: { args: pick => ({ p_publication_version_id: pick('contract_publication_versions') }) },
   gridex_update_company_and_rebuild_legal_profile: { args: pick => ({ p_company_id: pick('companies'), p_input: { org_number: '5560360793' }, p_mark_reviewed: false }) },
   gridex_platform_company_counts_v1: { args: () => ({ p_view: 'usage', p_excluded_user_ids: [] }) },
+  ediel_read_company_brp_original_v1: { prepare: () => both('gridex_brp_changes.registry_registrations', `brp_ediel_id='11111',direction='both',grid_area_code=null,dso_actor_id=null,dso_ediel_id=null,valid_from='2026-01-01',valid_to=null,source_reference='Prov',source_version='1',source_sha256='4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a',basis='document',choice=null,source_original='\\x01',source_mime_type='text/plain'`) },
   gridex_metering_mail_superadmin_v1: platform(),
   gridex_metering_mail_can_handle_v1: platform(),
   gridex_metering_mail_set_sending_v1: platform({ args: () => ({ p_enabled: true }) }),

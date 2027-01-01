@@ -21,6 +21,13 @@ describe('checkSvkCertificatePolicy', () => {
     expect(checkSvkCertificatePolicy(cert('rsa:2048'), { requirePolicyOid: true })).toEqual({ ok: false, code: 'certificate_policy_oid_missing' })
     expect(checkSvkCertificatePolicy(cert('rsa:2048', ['-addext', 'certificatePolicies=1.2.752.54.9.2.16.2']), { requirePolicyOid: true })).toEqual({ ok: false, code: 'certificate_policy_oid_missing' })
   })
+  it('requires the policy of the issuing CA: EDIEL CA v3 uses its own', () => {
+    const v3 = (oid: string, subject = '/C=SE/O=Expisoft AB/CN=EDIEL CA v3') => checkSvkCertificatePolicy(
+      cert('rsa:2048', ['-subj', subject, '-addext', `certificatePolicies=1.2.752.54.9.2.16.${oid}`]), { requirePolicyOid: true })
+    expect(v3('2')).toEqual({ ok: true })
+    expect(v3('1')).toEqual({ ok: false, code: 'certificate_policy_oid_missing' })
+    expect(v3('2', '/C=SE/O=Steria AB/CN=EDIEL CA v2')).toEqual({ ok: false, code: 'certificate_policy_oid_missing' })
+  })
   it('holds keys other than RSA 2048/4096', () => {
     expect(checkSvkCertificatePolicy(cert('rsa:3072', policy), { requirePolicyOid: true })).toEqual({ ok: false, code: 'certificate_policy_key_not_rsa_2048_or_4096' })
     expect(checkSvkCertificatePolicy(cert('ec', ['-pkeyopt', 'ec_paramgen_curve:prime256v1', ...policy]), { requirePolicyOid: true })).toEqual({ ok: false, code: 'certificate_policy_key_not_rsa_2048_or_4096' })

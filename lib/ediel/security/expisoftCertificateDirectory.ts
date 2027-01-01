@@ -532,6 +532,17 @@ async function searchDirectoryOnce(input: { smtpEmail: string; reason: SearchRea
   return consumeDirectoryClaim(input, claim, search)
 }
 
+/** The directory keeps a receiver's ended certificate next to the new one. An ended certificate is never used,
+ * so it must not hold back its replacement. Unreadable ones stay and are reviewed. When all have ended the
+ * answer is kept as it is, so that the reason remains visible. */
+function withoutExpired(found: Buffer[]): Buffer[] {
+  const left = found.filter(raw => { try { return certStatus(new X509Certificate(raw)) !== 'expired' } catch { return true } })
+  // Only count actual omissions. An entirely expired response is kept for review.
+  const omittedExpired = left.length > 0 ? found.length - left.length : 0
+  if (omittedExpired > 0) console.info('[ediel-directory] Utgångna certifikat utelämnades', { omittedExpired })
+  return left.length > 0 ? left : found
+}
+
 async function consumeDirectoryClaim(input: { timeoutMs: number },
   claim: { search: true; searchId: string } | ({ search: false } & LoggedAnswer),
   search: () => Promise<Buffer[]>): Promise<{ certificates: Buffer[]; searchedAt: string | null }> {
@@ -551,6 +562,7 @@ async function consumeDirectoryClaim(input: { timeoutMs: number },
       await complete('failed', []).catch(() => undefined) // An unfinished search counts as failed after five minutes.
       throw error
     }
+    certificates = withoutExpired(certificates)
     await complete(certificates.length > 0 ? 'found' : 'not_found', certificates)
     return { certificates, searchedAt: null }
   }

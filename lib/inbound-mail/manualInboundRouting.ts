@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import type { ManualSenderVerification } from '@/lib/inbound-mail/manualSenderVerification'
 import { supabaseService } from '@/lib/supabase/service'
 import { findCustomersByIdentifierValues } from '@/lib/customers/matchingService'
@@ -348,8 +349,8 @@ export async function resolveManualDocumentRouting(input: ManualDocumentRoutingI
         const activePoints = ownMeters(points.filter(active), identifier.value)
         if (!activePoints) return noMatch(['document_metering_reference_only'], evidence, true)
         if (activePoints.some(point => point.site_id && point.customer_site_id && point.site_id !== point.customer_site_id)) return noMatch(['document_metering_ownership_conflict'], evidence, true)
-        const loaded = await Promise.all(activePoints.map(point => point.company_id && (point.customer_site_id ?? point.site_id)
-          ? readSite(String(point.company_id), String(point.customer_site_id ?? point.site_id)) : null))
+        const loaded = await mapWithConcurrency(activePoints, 6, point => point.company_id && (point.customer_site_id ?? point.site_id)
+          ? readSite(String(point.company_id), String(point.customer_site_id ?? point.site_id)) : null)
         sites = loaded.filter((site): site is Row => Boolean(site))
         if (activePoints.some((point, index) => !loaded[index] || loaded[index]!.customer_id !== point.customer_id || loaded[index]!.company_id !== point.company_id)) return noMatch(['document_metering_ownership_conflict'], evidence, true)
       }

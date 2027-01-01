@@ -153,6 +153,10 @@ export async function createCustomerAction(
           typeof storedResult.created_metering_point_id === "string"
             ? (storedResult.created_metering_point_id as string)
             : null,
+        // The id may be hidden from this reader. Only trust an explicit absence on the receipt.
+        gridOwnerMissing: storedResult.grid_owner_missing === true || (
+          Boolean(storedResult.created_site_id || storedResult.created_metering_point_id || storedResult.created_contract_id) &&
+          storedResult.created_grid_owner_id === null),
         createdGridOwnerId: canRequestData && typeof storedResult.created_grid_owner_id === "string"
           ? storedResult.created_grid_owner_id : null,
         createdPowerOfAttorneyId: canRequestData && typeof storedResult.created_power_of_attorney_id === "string"
@@ -257,6 +261,8 @@ export async function createCustomerAction(
       throw graphError;
     }
 
+    const gridOwnerMissing = Boolean(customer.__createdSiteId || customer.__createdMeteringPointId || customer.__createdContractId) &&
+      !customer.__createdGridOwnerId;
     if (intake) {
       await completeCustomerApplicationIntake({
         intakeId: intake.id,
@@ -267,6 +273,7 @@ export async function createCustomerAction(
           customer_number: customer.customer_number ?? null,
           created_site_id: customer.__createdSiteId ?? null,
           created_metering_point_id: customer.__createdMeteringPointId ?? null,
+          grid_owner_missing: gridOwnerMissing,
           created_grid_owner_id: customer.__createdGridOwnerId ?? null,
           created_power_of_attorney_id: customer.__createdPowerOfAttorneyId ?? null,
           created_current_supplier_name: customer.__createdCurrentSupplierName ?? null,
@@ -283,7 +290,7 @@ export async function createCustomerAction(
       ? (customer.__duplicateWarnings as string[])
       : [];
     const masterdataWarnings = [
-      ...gridOwnerResolution.warnings,
+      ...(gridOwnerMissing ? [] : gridOwnerResolution.warnings),
       ...supplierResolution.warnings,
     ];
     const allWarnings = [...duplicateWarnings, ...masterdataWarnings];
@@ -301,8 +308,9 @@ export async function createCustomerAction(
 
     return {
       status: "success",
-      message:
-        allWarnings.length > 0
+      message: gridOwnerMissing
+        ? `${usedExistingCustomer ? "Befintlig kund uppdaterades" : "Kunden skapades"}.${documentSummary}`
+        : allWarnings.length > 0
           ? `${usedExistingCustomer ? "Befintlig kund uppdaterades" : "Kunden skapades"}. Kontrollera varningar: ${allWarnings.slice(0, 3).join(" ")}${documentSummary}`
           : `${usedExistingCustomer ? "Befintlig kund uppdaterades" : `Kunden ${customer.customer_number ?? ""} skapades`}. Eventuella saknade uppgifter visas på kundkortet.${documentSummary}`,
       fieldErrors: {},
@@ -319,13 +327,14 @@ export async function createCustomerAction(
       signingLinkMessage: signingLink?.message ?? null,
       createdSiteId: customer.__createdSiteId ?? null,
       createdMeteringPointId: customer.__createdMeteringPointId ?? null,
+      gridOwnerMissing,
       createdGridOwnerId: customer.__createdGridOwnerId ?? null,
       createdPowerOfAttorneyId: customer.__createdPowerOfAttorneyId ?? null,
       createdCurrentSupplierName: customer.__createdCurrentSupplierName ?? null,
       postCreateAction: params.postCreateAction,
       postCreateRequestTarget: params.postCreateRequestTarget,
       duplicateWarnings: allWarnings,
-      duplicateReviewRequired: Boolean(customer.__duplicateReviewRequired || masterdataWarnings.length > 0),
+      duplicateReviewRequired: Boolean(customer.__duplicateReviewRequired || masterdataWarnings.length > 0 || gridOwnerMissing),
     };
   } catch (error) {
     return mapUnknownErrorToIntakeState(error, getFormValues(formData));

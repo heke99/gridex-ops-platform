@@ -87,7 +87,7 @@ beforeAll(async () => {
     expect(statements).toHaveLength(1)
     await db.exec(statements[0])
   }
-  await applyPendingMigrations(db, '20270120680242')
+  await applyPendingMigrations(db, '20270120680646')
   await db.exec(`
     create table public.prov_bevis(route_id uuid primary key,digest text,reason text);
     create table public.prov_godkanda(approval_id uuid,route_id uuid,digest text);
@@ -189,6 +189,7 @@ it('nekar alla utom en aktiv superadministratör via tjänsten och låser kvitto
     expect(await refusal(db, () => approve(review, user))).toMatchObject({ code: '42501' })
   }
   await db.exec(`update admin_users set is_active=false where user_id='${APPROVER}'`)
+  expect(await refusal(db, () => read())).toMatchObject({ code: '42501' })
   expect(await refusal(db, () => approve(review))).toMatchObject({ code: '42501' })
   await approve(review, REGISTRAR)
   for (const sql of ['update gridex_registry_import.send_approvals set approved_at=now()', 'delete from gridex_registry_import.send_approvals', 'truncate gridex_registry_import.send_approvals'])
@@ -235,7 +236,7 @@ it('visar listan på enkel svenska och godkänner exakt det som visades', async 
   const html = await panel()
   expect(html).toContain('Nätägare klara för sändning')
   expect(html).toContain('Nät 1 · Ediel-id 34001 · Avtal och leverantörsbyten')
-  expect(html).toContain('Nätägaren har inget certifikat.')
+  expect(html).toContain('Nätägaren har inget kontrollerat certifikat ännu. Systemet söker automatiskt, se läget ovan.')
   expect(html).toContain('Godkänn vägarna för sändning')
   expect(html).not.toMatch(/PRODAT|UTILTS|certificate_|auto_send|sha256/i)
   const { planId, listSha256 } = await read()
@@ -249,6 +250,30 @@ it('visar listan på enkel svenska och godkänner exakt det som visades', async 
   expect(await approveSendingAction({ planId, listSha256 })).toEqual({ status: 'unavailable' })
 }, 60_000)
 
+it('visar samma beslut och listsumma som den låsta prövningen även för dubbletter och ändrade källor', async () => {
+  const sql = readFileSync('supabase/migrations/20270120680241_grid_owner_send_approval.sql', 'utf8')
+  const original = topLevelStatements(sql).find(s => s.startsWith('CREATE FUNCTION public.ediel_grid_owner_send_review_v1('))!
+  const compare = async () => {
+    const current = await read()
+    await db.exec('savepoint original')
+    try {
+      await db.exec(original.replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION'))
+      expect(current).toEqual(await read())
+    } finally { await db.exec('rollback to savepoint original; release savepoint original') }
+    return current
+  }
+  expect(await compare()).toBeNull()
+  await publish(1, [1, 2, 3], [{ edielId: '34003', family: 'UTILTS' }, { edielId: '34099', family: 'PRODAT' }])
+  await db.exec(`update platform_actor_routes set communication_address='andrad@prov.example.invalid' where id='${owner(2).prodat}'`)
+  const first = await compare()
+  expect(states(first)).toMatchObject({
+    '34001 PRODAT': 'ready', '34002 PRODAT': 'register_changed', '34003 UTILTS': 'address_ambiguous',
+    '34003 PRODAT': 'certificate_missing', '34099 PRODAT': 'address_not_published',
+  })
+  expect(await approve(first)).toMatchObject({ status: 'approved', count: 3 })
+  expect((await compare()).last).toMatchObject({ approvedBy: APPROVER, count: 3 })
+}, 60_000)
+
 // Körs på en riktig PostgreSQL 17 av scripts/r4456-owner-routes-native.sh. PGlite har bara en session.
 if (process.env.OWNER_ROUTES_NATIVE) it('två sessioner: två superadministratörer trycker samtidigt och får samma beslut', async () => {
   const { secondSession, waitsForLock } = await import('../scripts/helpers/ownerRoutesPglite')
@@ -258,6 +283,12 @@ if (process.env.OWNER_ROUTES_NATIVE) it('två sessioner: två superadministratö
   const [one, two] = [await secondSession(), await secondSession()], pid = (await two.query<{ pid: number }>('select pg_backend_pid() pid')).rows[0].pid
   const press = async (session: typeof one, user: string) => (await session.query<{ v: Record<string, unknown> }>('select public.ediel_grid_owner_send_approve_v1($1,$2,$3) v', [user, review.planId, review.listSha256])).rows[0].v
   for (const session of [one, two]) await session.query('begin; set local role service_role')
+  // Läsningen är avslutad men transaktionen är fortfarande öppen. Eventuella
+  // tabellås ligger då kvar och skulle stoppa den andra sessionen.
+  await two.query("savepoint beslut; set local lock_timeout='2s'")
+  expect((await one.query('select public.ediel_grid_owner_send_review_v1($1) v', [APPROVER])).rows).toEqual([{ v: review }])
+  expect((await two.query("select public.ediel_list_ca_root_decisions_v1($1,'production') v", [REGISTRAR])).rows).toEqual([{ v: [] }])
+  await two.query('rollback to savepoint beslut; release savepoint beslut')
   expect(await press(one, APPROVER)).toMatchObject({ status: 'approved', count: 4, repeated: false })
   const late = press(two, REGISTRAR)
   await waitsForLock(db, pid)

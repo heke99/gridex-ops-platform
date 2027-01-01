@@ -65,6 +65,7 @@ beforeAll(async () => {
     // Bolagen är i drift. Bara då bevakas en rutt som saknas.
     await db.exec(`set session_replication_role=replica; insert into ediel_production_state(company_id,state) values ('${A}','live'),('${B}','live') on conflict (company_id) do update set state='live'; set session_replication_role=origin`)
     await applyForwardMigration(db, '20270120647001_contrl_without_application_reference')
+    await applyForwardMigration(db, '20270120680625_mirror_prodat_reply_subaddress')
   })
 }, 600_000)
 afterAll(async () => { expect(external).not.toHaveBeenCalled(); vi.unstubAllEnvs(); await stack.stop() })
@@ -150,6 +151,59 @@ describe('returvägen prövas som förut', () => {
     insert into ediel_route_profiles(id,company_id,communication_route_id,environment,is_active,is_enabled,sender_ediel_id,receiver_ediel_id,application_reference,mailbox,smtp_host,smtp_port)
       select '${id(802)}',company_id,'${id(801)}',environment,true,true,sender_ediel_id,receiver_ediel_id,'23-DGI-PRODAT',mailbox,smtp_host,smtp_port from ediel_route_profiles where id='${id(151)}'`
   const drop = `delete from ediel_route_profiles where id='${id(802)}'; delete from communication_routes where id='${id(801)}'`
+
+  describe('SIM-17 – underadress i avsändarens UNB', () => {
+    const sub = (raw = wire('finns')) => raw.replace(`+${SENDER}:ZZ+`, `+${SENDER}:ZZ:PRODAT+`)
+
+    it.each([false, true])('svarar på filens underadress via den kända motpartens väg, registrerad = %s', async registered => {
+      if (registered) await change(`update ediel_route_profiles set receiver_sub_address='PRODAT', receiver_subaddress='PRODAT', counterparty_subaddress='PRODAT' ${profile(A)}`,
+        `update ediel_route_profiles set receiver_sub_address=null, receiver_subaddress=null, counterparty_subaddress=null ${profile(A)}`)
+      s.deliver(sub())
+      expect((await s.runJob()).debug.autoProcessErrors).toEqual([])
+      const answers = await s.outbound()
+      expect(answers.map(row => row.message_family).sort(), await state()).toEqual(['APERAK', 'CONTRL'])
+      for (const answer of answers) {
+        expect(unb(answer.raw_payload).slice(2, 4)).toEqual([`${ADDRESS}:ZZ`, `${SENDER}:ZZ:PRODAT`])
+        if (answer.message_family === 'CONTRL') expect(uci(answer.raw_payload)[0]).toContain(`+${SENDER}:ZZ:PRODAT+${ADDRESS}:ZZ+`)
+      }
+      expect(await routeTasks()).toEqual([])
+      const run = await processEdielOutbox({ environment: 'production', actorUserId: ACTOR, allCompanies: true })
+      expect(run, JSON.stringify(run)).toMatchObject({ failed: 0, blocked: 0, deliveryUncertain: 0, stoppedBy: 'queue_empty' })
+      expect(handed.map(item => item.to)).toEqual(['motpart@example.invalid', 'motpart@example.invalid'])
+    }, 180_000)
+
+    it.each([
+      ['okänd avsändare', `update ediel_route_profiles set receiver_ediel_id='77777' ${profile(A)}`, `update ediel_route_profiles set receiver_ediel_id='${SENDER}' where id='${id(151)}'`],
+      ['motstridig aktör', `update ediel_route_profiles set counterparty_ediel_id='77777' ${profile(A)}`, `update ediel_route_profiles set counterparty_ediel_id=null ${profile(A)}`],
+      ['annan registrerad underadress', `update ediel_route_profiles set receiver_subaddress='ANNAN' ${profile(A)}`, `update ediel_route_profiles set receiver_subaddress=null ${profile(A)}`],
+      ['flera möjliga returvägar', second('annan@example.invalid').replace('23-DGI-PRODAT', DDQ), drop],
+    ])('%s ger ett ärende och inget svar', async (_title, apply, undo) => {
+      await change(apply, undo)
+      s.deliver(sub())
+      await s.runJob()
+      expect(await s.outbound()).toEqual([])
+      expect((await answerTasks()).map(task => task.company_id), await state()).toContain(A)
+    }, 180_000)
+
+    it('begränsar kontrollerna till servern', async () => {
+      for (const role of ['anon', 'authenticated', 'service_role']) {
+        const [access] = await s.rows(`select
+          has_function_privilege($1,'gridex_ediel_technical_ack.mirror_prodat_subaddress_v1(ediel_route_profiles,ediel_messages,jsonb,text)','execute') as helper,
+          has_function_privilege($1,'public.ediel_ack_mirrors_prodat_subaddress_v1(uuid,text,uuid,uuid,uuid,text,text,text)','execute') as queued`, [role])
+        expect(access).toEqual({ helper: false, queued: role === 'service_role' })
+      }
+    })
+
+    it('kontrollerar vägen igen när ett annat mål tillkommit efter köläggning', async () => {
+      s.deliver(sub())
+      await s.runJob()
+      expect(await s.outbound()).toHaveLength(2)
+      await change(second('annan@example.invalid').replace('23-DGI-PRODAT', DDQ), drop)
+      const run = await processEdielOutbox({ environment: 'production', actorUserId: ACTOR, allCompanies: true })
+      expect(run, JSON.stringify(run)).toMatchObject({ sent: 0, blocked: 2 })
+      expect(handed).toEqual([])
+    }, 180_000)
+  })
 
   it('två rutter till olika adresser är tvetydiga och hålls', async () => { await change(second('annan@example.invalid'), drop); await held() }, 180_000)
 

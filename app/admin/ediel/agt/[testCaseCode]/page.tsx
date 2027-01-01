@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { statusText } from "@/app/admin/ediel/agt/statusText";
 import { getSupplierAgtUtiltsSetupPackage } from "@/lib/ediel/systemTestPackages";
 import Link from "next/link";
@@ -364,8 +365,8 @@ export default async function AgtCasePage({
     );
   }
 
-  const [runtime, runs, recentInbound, environmentGate] = await Promise.all([
-    getBoundEdielAgtSupplierRuntime(companyId),
+  const runtime = await getBoundEdielAgtSupplierRuntime(companyId);
+  const [runs, recentInbound, environmentGate] = await Promise.all([
     companyId ? listEdielTestRuns({ scope: 'tenant', companyId }) : Promise.resolve([]),
     listEdielMessages({ direction: "inbound", companyId, limit: 80 }),
     companyId
@@ -408,15 +409,13 @@ export default async function AgtCasePage({
     .filter((message) => message.status !== "cancelled")
     .slice(0, 10);
 
-  const candidateAckPairs = await Promise.all(
-    candidateInbound.map(async (message) => ({
+  const candidateAckPairs = await mapWithConcurrency(candidateInbound, 6, async (message) => ({
       message,
       acks: await listAckMessagesForSource({ actorUserId: context.userId,
         sourceMessageId: message.id,
         companyId,
       }),
-    })),
-  );
+    }));
 
   const linkedSourceIds = Array.from(
     new Set(
@@ -425,12 +424,10 @@ export default async function AgtCasePage({
         .map((message) => message.id),
     ),
   );
-  const linkedAckPairs = await Promise.all(
-    linkedSourceIds.map(async (id) => ({
+  const linkedAckPairs = await mapWithConcurrency(linkedSourceIds, 6, async (id) => ({
       sourceId: id,
       acks: await listAckMessagesForSource({ actorUserId: context.userId, sourceMessageId: id, companyId }),
-    })),
-  );
+    }));
 
   const actorToPortal = testCase.direction === "actor_to_portal";
   const route =

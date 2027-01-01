@@ -1,6 +1,6 @@
 import { resolveApplicationReference } from '@/lib/ediel/core/applicationReferenceResolver'
 import type { Z01TestBinding } from '@/lib/grid-owners/platformGridOwnerResolver'
-import { readRegistryRouteSource, type SourceQualifiedRegistryRoute } from '@/lib/actor-registry/registryMarketSource';
+import { readRegistryRouteSources, type SourceQualifiedRegistryRoute } from '@/lib/actor-registry/registryMarketSource';
 import {readZ01OriginalForRequest} from '@/lib/ediel/prodat/z01OriginalReplay'
 import {allocateZ01WireReferences,type Z01WireReferences} from '@/lib/ediel/prodat/z01WireReferences'
 // lib/ediel/flows/prodatCustomerMasterdata.ts
@@ -349,7 +349,7 @@ async function findVerifiedPlatformActorRoute(input: {
     if (["42P01", "42703", "PGRST204", "PGRST205"].includes(code)) return null;
     throw error;
   }
-  const sources = await Promise.all(((data ?? []) as Array<{ id: string }>).map(row => readRegistryRouteSource(row.id)));
+  const sources = await readRegistryRouteSources(((data ?? []) as Array<{ id: string }>).map(row => row.id));
   const qualified = sources.filter((source): source is SourceQualifiedRegistryRoute => source.status === "source_qualified").filter(source => source.market === "EL");
   if (qualified.length > 1) throw new Error("ediel_registry_current_el_route_ambiguous");
   return qualified[0]?.routeId ?? null;

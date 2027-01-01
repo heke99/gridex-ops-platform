@@ -3,7 +3,7 @@ import { X509Certificate } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { supabaseService } from '@/lib/supabase/service'
-import { comparePublishedRecipients, publishedRecipientSnapshot } from './publishedRecipientEvidence'
+import { comparePublishedRecipients, publishedRecipientSnapshot, type RecipientHold } from './publishedRecipientEvidence'
 
 const uuid = z.string().uuid()
 const selection = z.strictObject({
@@ -59,13 +59,13 @@ export function comparePublishedRecipientCandidates(actorUserId:string, selected
 /** Published TR.15 lookup, including an atomic dry run of a strictly
  * missing inventory address. No metadata or certificate is written here. */
 export function comparePublishedRecipientLookup(actorUserId:string, selected:Query, use:Purpose,
-  observe?:(snapshot:CandidateObservation)=>void,failed?:CandidateFailure) {
-  return compare(actorUserId,selected,use,'lookup',observe,failed)
+  observe?:(snapshot:CandidateObservation)=>void,failed?:CandidateFailure,explain?:(reason:RecipientHold)=>void) {
+  return compare(actorUserId,selected,use,'lookup',observe,failed,explain)
 }
 
 async function compare(
   actorUserId: string, selected: Query, use: Purpose, projection: boolean|'lookup',
-  observe?:(snapshot:CandidateObservation)=>void,failed?:CandidateFailure,
+  observe?:(snapshot:CandidateObservation)=>void,failed?:CandidateFailure,explain?:(reason:RecipientHold)=>void,
 ) {
   try {
     const actor = uuid.parse(actorUserId)
@@ -101,6 +101,7 @@ async function compare(
     let reads = 0
     let expectedLiveSha256:string|undefined
     const result=await comparePublishedRecipients({
+      explain,
       collectProjectedLiveProof(value) { expectedLiveSha256=value },
       async readCurrent(asked) {
         if (!isDeepStrictEqual(asked,scope) || reads>=2) throw Error()

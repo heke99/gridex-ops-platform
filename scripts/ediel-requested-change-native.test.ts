@@ -11,10 +11,11 @@ it('real installed private receipt verifier matches actual HMAC-SHA256 bytes, in
   expect(sql(`select to_jsonb(encode(gridex_requested_changes.receipt_hmac_sha256_v1(decode('${payload.toString('hex')}','hex'),decode('${key.toString('hex')}','hex')),'hex'))`)).toBe(expected)
  }
 })
-it('installed custody tables and issuer secrets are inaccessible to every application role and new review catalog grants no default role authority',()=>{
+it('installed custody tables and issuer secrets are inaccessible to every application role and review authority stays with the company responsible roles',()=>{
  const tables=['artifacts','reviews','review_origins','events','issuer_keys','issuer_representations','issuer_revocations','confirmed_customer_versions','customer_version_availability']
  for(const role of ['anon','authenticated','service_role'])for(const table of tables)expect(sql<boolean>(`select to_jsonb(has_table_privilege('${role}','gridex_requested_changes.${table}','SELECT,INSERT,UPDATE,DELETE,TRUNCATE'))`)).toBe(false)
- expect(sql<number>(`select to_jsonb(count(*)) from public.role_permissions rp join public.permissions p on p.id=rp.permission_id or rp.permission_id is null and p.key=rp.permission_key join public.roles r on r.key=rp.role_key and r.is_system_role where p.key='ediel.source.review'`)).toBe(0)
+ // 680634: bolagets ansvariga roller granskar egna underlag. Läsroller, kundtjänst och försäljning har inte rätten.
+ expect(sql<string[]>(`select coalesce(jsonb_agg(distinct r.key),'[]') from public.role_permissions rp join public.permissions p on p.id=rp.permission_id or rp.permission_id is null and p.key=rp.permission_key join public.roles r on r.key=rp.role_key and r.is_system_role where p.key='ediel.source.review' and r.key not in ('super_admin','owner','company_admin','admin','operations_manager')`)).toEqual([])
 })
 it('actual native customer-version HTTP owners reject a foreign or inactive selector; no version or availability receipt can be forged',async()=>{
  const company=randomUUID(),actor=randomUUID(),source=randomUUID(),rpc=supabaseService.rpc.bind(supabaseService) as unknown as Rpc

@@ -862,7 +862,7 @@ export default function ContractOfferAdminForm({
             <span>Rabattperiod, månader <RequiredMark conditional /></span>
             <input name="discount_months" type="number" min="1" defaultValue={offer?.discount_months ?? ""} className={controlClass} />
           </label>
-          <PricingCalculationBaseField name="discount_calculation_base" defaultValue={offer?.discount_calculation_base ?? "total_energy_cost"} />
+          <PricingCalculationBaseField name="discount_calculation_base" defaultValue={offer?.discount_calculation_base ?? undefined} />
           <label className="grid min-w-0 gap-2 text-sm font-semibold text-slate-700">Rabatten börjar
             <select name="discount_starts_on_mode" defaultValue={offer?.discount_starts_on_mode ?? "contract_start"} className={controlClass}>
               <option value="contract_start">Vid avtalsstart</option><option value="calendar_month">Nästa hela kalendermånad</option>
@@ -1060,7 +1060,7 @@ export default function ContractOfferAdminForm({
           ? "Sparar utan att rensa formuläret…"
           : offer
             ? locked
-              ? "Skapa ny immutable version"
+              ? "Skapa ny version"
               : "Spara avtalsutkast"
             : "Skapa avtalsutkast"}
       </button>

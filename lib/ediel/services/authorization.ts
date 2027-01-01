@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { supabaseService } from '@/lib/supabase/service'
 import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import type { EdielServiceAssessment } from './types'
@@ -26,7 +27,7 @@ export async function assertEdielTenantActor(input: {
   const [membership,profile,permissionResults]=await Promise.all([
     supabaseService.from('company_memberships').select('company_id,user_id,status,is_active,accepted_at').eq('company_id',input.companyId).eq('user_id',input.actorUserId).eq('status','active').eq('is_active',true).not('accepted_at','is',null).maybeSingle(),
     supabaseService.from('user_profiles').select('id,user_status').eq('id',input.actorUserId).eq('user_status','active').maybeSingle(),
-    Promise.all(permissions.map(permission => supabaseService.rpc('gridex_actor_has_company_permission',{p_actor_user_id:input.actorUserId,p_company_id:input.companyId,p_permission:permission}))),
+    mapWithConcurrency(permissions, 1, permission => supabaseService.rpc('gridex_actor_has_company_permission',{p_actor_user_id:input.actorUserId,p_company_id:input.companyId,p_permission:permission})),
   ])
   // Schema/network errors remain errors, even if another permission succeeded.
   for (const result of [membership, profile, ...permissionResults]) if (result.error) throw result.error

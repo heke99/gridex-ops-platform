@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { rolldown } from 'rolldown'
 import { expect } from 'vitest'
+import type { Shot } from './ownerScreenshots'
 import type { Page } from '@playwright/test'
 
 // Retain the browser's real File bytes and defaults across the local action boundary.
@@ -54,16 +55,21 @@ export async function intakeScript() {
   } finally { await build.close() }
 }
 
-export async function register(page: Page, grid: string, point: string, price: number, chosen: boolean) {
+export async function register(page: Page, grid: string, point: string, price: number, chosen: boolean, shot?: Shot) {
+  const section = (title: string) => page.locator('details.group').filter({
+    has: page.locator('summary').filter({ hasText: title }),
+  })
   const field = (name: string) => page.locator('[name="' + name + '"]')
   const fill = async (values: Record<string, string>) => {
     for (const [key, value] of Object.entries(values)) await field(key).fill(value)
   }
   await fill({firstName:'Syntetisk', lastName:'Kund', personalNumber:'199001011239', email:point+'@example.invalid'})
+  await shot?.('01-kund', section('1. Kund'))
   await page.locator('summary').filter({ hasText: '2. Anläggning' }).click()
   await fill({street:'Street', postalCode:'12345', city:'Town', facilityId:point, meterPointId:point, gridAreaCode:'TES'})
   await field('gridOwnerId').selectOption(grid)
   await field('priceAreaCode').selectOption('SE3')
+  await shot?.('02-anlaggning', section('2. Anläggning'))
   await page.locator('[data-contract-overrides] summary').click()
   await field('contractTypeOverride').selectOption('fixed')
   await fill({fixedPriceOrePerKwh:String(price), overrideReason:'Provavtal'})
@@ -77,11 +83,13 @@ export async function register(page: Page, grid: string, point: string, price: n
   }
   expect(await page.locator('body').innerText()).toContain('Nätägaren bekräftar startdatumet')
   await page.locator('[name=contractSigningMethod][value=draft]').check()
+  await shot?.('03-avtal', section('3. Avtal'))
   await page.locator('summary').filter({ hasText: '5. Dokument' }).click()
   expect(await page.locator('body').innerText()).toContain('Fullmakten ersätter inte kundens underskrift på avtalet.')
   await field('signedPowerOfAttorneyFile').setInputFiles({name:'fullmakt.pdf', mimeType:'application/pdf', buffer:minimalPdf()})
   await field('authorizationStatus').selectOption('signed')
   await fill({authorizationValidFrom:'2026-10-01',authorizationValidTo:'2027-01-31'})
   expect(await page.locator('form :invalid').evaluateAll(nodes=>nodes.map(el=>el.getAttribute('name')))).toEqual([])
+  await shot?.('04-fullmakt', section('5. Dokument'))
   await page.getByRole('button',{name:'Skapa kund',exact:true}).click()
 }

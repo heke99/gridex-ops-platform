@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { supabaseService } from '@/lib/supabase/service'
 
 type JsonRecord = Record<string, unknown>
@@ -133,20 +134,19 @@ export async function reconcileLegacyFacilityRequestLinks(input: { limit?: numbe
   }
 
   const now = new Date().toISOString()
-  const requestLinkResults = await Promise.all(matches
-    .filter((match) => !match.requestAlreadyLinked)
-    .map((match) => supabaseService
+  const requestLinkResults = await mapWithConcurrency(matches
+    .filter((match) => !match.requestAlreadyLinked), 6, (match) => supabaseService
       .from('grid_owner_information_requests')
       .update({ customer_application_id: match.applicationId, updated_at: now })
       .eq('id', match.requestId)
       .eq('company_id', match.companyId)
       .eq('customer_id', match.customerId)
       .eq('customer_site_id', match.siteId)
-      .is('customer_application_id', null)))
+      .is('customer_application_id', null))
   const requestLinkError = requestLinkResults.find((result) => result.error)?.error
   if (requestLinkError) throw requestLinkError
 
-  const applicationResults = await Promise.all(matches.map((match) => {
+  const applicationResults = await mapWithConcurrency(matches, 6, (match) => {
     const projectionUpdate: JsonRecord = {
       grid_owner_information_request_id: match.requestId,
       next_step: 'wait_for_grid_owner',
@@ -166,7 +166,7 @@ export async function reconcileLegacyFacilityRequestLinks(input: { limit?: numbe
       .eq('company_id', match.companyId)
       .eq('customer_id', match.customerId)
       .eq('customer_site_id', match.siteId)
-  }))
+  })
   const applicationError = applicationResults.find((result) => result.error)?.error
   if (applicationError) throw applicationError
 
@@ -191,7 +191,7 @@ export async function reconcileLegacyFacilityRequestLinks(input: { limit?: numbe
     return [{ task, taskId, match, existingMetadata }]
   })
 
-  const taskResults = await Promise.all(taskUpdates.map(({ taskId, match, existingMetadata }) => supabaseService
+  const taskResults = await mapWithConcurrency(taskUpdates, 6, ({ taskId, match, existingMetadata }) => supabaseService
     .from('customer_operation_tasks')
     .update({
       status: 'done',
@@ -208,7 +208,7 @@ export async function reconcileLegacyFacilityRequestLinks(input: { limit?: numbe
     .eq('company_id', match.companyId)
     .eq('customer_id', match.customerId)
     .eq('task_type', 'customer_data_review')
-    .eq('status', 'open')))
+    .eq('status', 'open'))
   const taskUpdateError = taskResults.find((result) => result.error)?.error
   if (taskUpdateError) throw taskUpdateError
 

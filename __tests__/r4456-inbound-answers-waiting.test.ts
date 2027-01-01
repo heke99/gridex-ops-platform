@@ -28,6 +28,7 @@ beforeAll(async () => {
   await prepareServiceRole(db)
   await applyForwardMigration(db, '20270120673001_inbound_answers_waiting')
   await applyForwardMigration(db, '20270120679001_answers_in_arrival_order')
+  await applyForwardMigration(db, '20270120680648_inbound_answer_queue_age')
 }, 240_000)
 afterAll(async () => { await db?.close() })
 beforeEach(() => seed(`delete from gridex_inbound_answers.waiting; delete from ediel_messages; delete from companies;
@@ -89,4 +90,16 @@ it('miljö och riktning hålls isär, och bara tjänsten får använda listan', 
     await tx.exec('set local role authenticated')
     await tx.query(`select gridex_claim_inbound_answers_v1('production','{}',1)`)
   })).rejects.toThrow(/permission denied/)
+})
+
+it('räknar även reserverade svar från mottagningen, utan att blanda miljöer', async () => {
+  await put([{ n: 71, company: 1 }, { n: 72, company: 2, environment: 'test' }])
+  await seed("update ediel_messages set message_received_at=now()-interval '12 minutes' where id='"+id(71)+"'")
+  await claim([71])
+  await claim([72], 400, 'test')
+  const snapshot = await call<{waiting: number; oldestSeconds: number; sources: string[]}>(
+    "select gridex_claim_inbound_answers_v1('production','{}',400) r", [])
+  expect(snapshot).toMatchObject({ waiting: 1, sources: [] })
+  expect(snapshot.oldestSeconds).toBeGreaterThanOrEqual(720)
+  expect(snapshot.oldestSeconds).toBeLessThan(780)
 })

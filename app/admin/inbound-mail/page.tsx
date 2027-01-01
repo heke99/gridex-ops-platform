@@ -105,6 +105,21 @@ const qualificationReviewLabels = {
   issuer_review: "Avsändaren eller mejlets äkthet behöver granskas",
 } satisfies Record<keyof import("@/lib/inbound-mail/runDurableE66").QualificationReviewCounts, string>;
 
+function answerQueueSummary(metadata: unknown) {
+  if (!metadata || typeof metadata !== "object" || !("answerQueueWarning" in metadata)) return null;
+  const warning = metadata.answerQueueWarning;
+  if (!warning || typeof warning !== "object" || !("reason" in warning)) return null;
+  const { waiting, oldestSeconds } = warning as Record<string, unknown>;
+  if (warning.reason === "unavailable") return <p role="alert">Svarskön kunde inte kontrolleras. Kontrollera mottagningen och utkorgen.</p>;
+  if (typeof waiting !== "number" || !Number.isSafeInteger(waiting) || waiting <= 0 ||
+      typeof oldestSeconds !== "number" || !Number.isSafeInteger(oldestSeconds) || oldestSeconds < 0) return null;
+  return <p role="alert" className="mt-1 font-medium text-amber-800">
+    {oldestSeconds >= 1800 ? "Minst ett svar har väntat i 30 minuter." : "Risk för försenade svar."}{" "}
+    Vid hämtningen väntade {waiting} meddelanden. Äldsta väntetid var {Math.floor(oldestSeconds / 60)} min.
+    Kontrollera att svaren har gått iväg i utkorgen.
+  </p>;
+}
+
 function qualificationReviewSummary(metadata: unknown) {
   if (!metadata || typeof metadata !== "object") return null;
   const counts = "e66QualificationReviews" in metadata ? metadata.e66QualificationReviews
@@ -761,6 +776,7 @@ export default async function InboundMailPage(props: {
                       {Array.isArray((run.metadata as Record<string, unknown> | null)?.results)
                         ? `${((run.metadata as Record<string, unknown>).results as unknown[]).length} brevlåderesultat`
                         : "—"}
+                      {answerQueueSummary(run.metadata)}
                       {qualificationReviewSummary(run.metadata)}
                       {partialMailboxCount(run.metadata) > 0 ? (
                         <div className="mt-1 font-medium text-amber-700">

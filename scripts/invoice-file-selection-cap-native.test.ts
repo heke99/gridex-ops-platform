@@ -1,7 +1,7 @@
 // masterplan: none (billing native proof)
 // Finding IDs proved here: OPS-1711-72 (approved invoices are never hidden behind the 1 000-row read cap before
-// file creation: approval is filtered in the database before LIMIT, and more than 1 000 approved rows is an
-// explicit refusal, never a silently truncated selection).
+// file creation: approval is filtered in the database, and more than 1 000 approved rows are all returned so
+// that the month is split into several files, never a silently truncated selection).
 // Owned offline native stack. The real gridex_preview_invoice_file_selection_v2 runs as service_role. The
 // 1 001 synthetic export rows are seeded with row triggers bypassed (session_replication_role=replica, owned
 // superuser) because each ordinary row would need its own locked pricing chain; everything is rolled back.
@@ -42,13 +42,15 @@ describe.sequential('OPS-1711-72 invoice file selection on the owned native stac
     expect(selection).toEqual([{ itemId: LATE_APPROVED, reviewHash: 'h72', approvedAt: '2026-11-30T10:00:00.000Z', approvedBy: 'synthetic' }])
   })
 
-  it('1 001 approved candidates are refused explicitly (invoice_file_selection_too_large), never truncated to 1 000', () => {
+  it('1 001 approved candidates are all selected for several files, never truncated to 1 000', () => {
     const out = execFileSync('sh', ['-c', `psql postgresql://supabase_admin:postgres@127.0.0.1:54322/postgres -XAtq -v ON_ERROR_STOP=1 2>&1 || true`], {
       input: `BEGIN;\nSET LOCAL session_replication_role=replica;\n${SEED}\nSET LOCAL session_replication_role=replica;\nUPDATE public.invoice_export_items SET metadata=${APPROVAL} WHERE company_id='${COMPANY}';\nSET LOCAL session_replication_role=origin;\nSELECT 'approved='||count(*) FROM public.invoice_export_items WHERE company_id='${COMPANY}' AND metadata->'approval'->>'status'='approved';\n${PREVIEW}\nROLLBACK;\n`,
       encoding: 'utf8', timeout: 60000, maxBuffer: 4_000_000 })
     expect(out).toContain('approved=1001')
-    expect(out).toMatch(/ERROR:\s+invoice_file_selection_too_large/)
-    expect(out).not.toContain('preview=')
+    expect(out).not.toContain('ERROR:')
+    const selection = JSON.parse(out.split('\n').find(line => line.startsWith('preview='))!.slice('preview='.length)) as Array<{ itemId: string }>
+    expect(new Set(selection.map(row => row.itemId)).size).toBe(1001)
+    expect(selection).toHaveLength(1001)
     // Nothing persists: the whole proof was rolled back.
     expect(rolledBack(`SELECT 'left='||count(*) FROM public.invoice_export_items WHERE company_id='${COMPANY}';`)).toContain('left=0')
   })

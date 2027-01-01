@@ -38,7 +38,7 @@ function chain(v: Version) {
     write('serial', '1000\n'); write('index', '')
     write('ca.cnf', ['[ca]', 'default_ca=main', '[main]', 'database=index', 'new_certs_dir=.', 'certificate=issuer.pem', 'private_key=issuer.key',
       'serial=serial', 'default_days=10', 'default_crl_days=1', 'default_md=sha256', 'policy=policy', '[policy]', 'commonName=supplied', 'emailAddress=supplied'].join('\n'))
-    write('ext', ['basicConstraints=critical,CA:FALSE', 'keyUsage=critical,keyEncipherment', 'extendedKeyUsage=emailProtection', 'certificatePolicies=1.2.752.54.9.2.16.1'].join('\n'))
+    write('ext', ['basicConstraints=critical,CA:FALSE', 'keyUsage=critical,keyEncipherment', 'extendedKeyUsage=emailProtection', `certificatePolicies=1.2.752.54.9.2.16.${v === 'v3' ? 2 : 1}`].join('\n'))
     run('req', '-new', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'leaf.key', '-out', 'leaf.csr', '-subj', `/CN=Prov ${v}/emailAddress=${address}`)
     run('ca', '-config', 'ca.cnf', '-batch', '-in', 'leaf.csr', '-out', 'leaf.pem', '-notext', '-extfile', 'ext')
     // En lista får inte vara äldre än roten. Tiderna räknas därför från rotens start.

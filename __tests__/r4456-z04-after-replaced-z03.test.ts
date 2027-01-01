@@ -3,6 +3,7 @@
 // Hela databasen i PGlite, och meddelandet går genom det riktiga inkommande flödet. Två delar är ersatta: bindningen
 // och köandet av det nya Z03:t, som kräver ett helt marknadsunderlag. De körs på riktigt i det nativa provet
 // scripts/ediel-corrected-customer-sources-native.test.ts, där samma fall finns. Inget sänds.
+import { qualifyNetwork, seedNetworkCompany } from './helpers/productionReceiptStack'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { installReceivedProdat } from './helpers/installReceivedProdat'
 import { createHash, randomUUID } from 'node:crypto'
@@ -10,7 +11,10 @@ import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 import { stockholmDay } from './helpers/registeredSupplyBasisFixture'
-import { clientA, gridex, NETWORK, receive, smtpEnvironment, startSupplyReceptionStack, type Company } from './helpers/supplyReceptionStack'
+import { mailIn } from './helpers/prodatMailStack'
+import { changeWire } from './fixtures/prodat-meter-exchange'
+import { inspectStructuralReadset } from '@/lib/ediel/sources/structuralSourceReadset'
+import { clientA, clientB, gridex, NETWORK, receive, smtpEnvironment, startSupplyReceptionStack, type Company } from './helpers/supplyReceptionStack'
 import { buildCancellationProspectiveZ04 } from '@/scripts/helpers/ediel-cancellation-prospective-source-2ea'
 
 // Provstacken installerar 26.A och skapar E2SE6A. Även PGlite ska se samma
@@ -52,6 +56,19 @@ beforeAll(async () => {
     await io.db.query(`insert into ediel_runtime_capabilities(rule_pack_id,message_code,transaction_subtype,direction,parser_ready,validator_ready,ack_ready,state_machine_ready)
       select id,'Z04',$1,'inbound',true,true,true,true from ediel_rule_packs where family='PRODAT' and guide_version='26.A'`, [subtype])
   }
+  await seedNetworkCompany(io.db)
+  for (const [i, company] of [gridex, clientA].entries()) await qualifyNetwork(io.db, company, i + 1)
+  await applyForwardMigration(io.db, '20270120680626_sim12_renewed_confirmation')
+  await applyForwardMigration(io.db, '20270120680627_sim12_unknown_installation')
+  await applyForwardMigration(io.db, '20270120680642_automatic_refusals')
+  await io.db.exec(`
+    insert into ediel_message_profiles(rule_pack_id,message_code,transaction_subtype,direction,business_process,profile_key,profile,is_enabled)
+      select rule_pack_id,'Z04','C','inbound','supplier_switch_cancellation_response','PRODAT:Z04:C:26.A:r3',
+        profile || '{"transactionSubtype":"C","reasonForTransaction":"Z24","businessProcess":"supplier_switch_cancellation_response","businessEvent":"supplier_switch_cancellation_confirmed"}'::jsonb,true
+      from ediel_message_profiles where profile_key='PRODAT:Z04:D:26.A:r3';
+    insert into ediel_runtime_capabilities(rule_pack_id,message_code,transaction_subtype,direction,parser_ready,validator_ready,ack_ready,state_machine_ready)
+      select rule_pack_id,'Z04','C','inbound',true,true,true,true from ediel_message_profiles where profile_key='PRODAT:Z04:C:26.A:r3';
+  `)
   // Bindningen för över ärendereferensen ur meddelandet till ärendet, som den riktiga gör.
   await io.db.exec(`
     create or replace function public.ediel_bind_switch_original_v1(p_company_id uuid, p_switch_id uuid, p_message_id uuid, p_actor_user_id uuid) returns jsonb language plpgsql security definer set search_path to 'pg_catalog' set session_replication_role to 'replica' as $f$ begin
@@ -163,6 +180,49 @@ describe.each([['L', gridex, '735123456789012345'], ['LK', clientA, '73512345678
     expect(swept.data).toEqual({ updated: 0, normalActivated: 0 })
     expect(await market(c)).toEqual(before)
   }, T)
+  it('SIM-12 låter ett nytt datum på samma ärende följa ett avslutat återtag och behåller den gamla perioden', async () => {
+    const next = stockholmDay(27)
+    const process = async (wire: string, type: Subtype | 'C', minute: number) => {
+      const id = await receive(io.db, c, wire, new Date(Date.now() + minute * 60_000).toISOString(), type)
+      await processInboundEdielMessage({ actorUserId: c.actor, edielMessageId: id })
+      return id
+    }
+    const cancel = await process(z04(k, k.newLi).replace('CAV+' + REASON[subtype], 'CAV+Z24'), 'C', 1)
+    expect(await partition(cancel)).toEqual([expect.objectContaining({ disposition: 'applied' })])
+    const later = () => z04(k, k.newLi).replaceAll(START.replaceAll('-', ''), next.replaceAll('-', ''))
+    const before = await market(c)
+    const near = await process(later().replace(k.newLi, k.newLi.slice(0, -1) + 'X'), subtype, 2)
+    expect(await partition(near)).toEqual([expect.objectContaining({ disposition: 'held' })])
+    const wrong = await process(later().replace('NAD+UD+' + IDENTITY, 'NAD+UD+199001011235'), subtype, 3)
+    expect(await partition(wrong)).toEqual([expect.objectContaining({ disposition: 'held' })])
+    const other = c === gridex ? clientA : gridex
+    const cross = await receive(io.db, other, later().replaceAll(c.ediel + ':14', other.ediel + ':14').replaceAll(c.ediel + ':160', other.ediel + ':160'), undefined, subtype)
+    await processInboundEdielMessage({ actorUserId: other.actor, edielMessageId: cross })
+    // Det andra bolaget kan ha en nästan-träff eller vara helt utan kund.
+    // Ingetdera får skapa en period eller godkänna vårt byte.
+    expect(await rows('select id from customer_supply_periods where source_message_id=$1', [cross])).toEqual([])
+    expect(await rows("select id from ediel_messages where related_message_id=$1 and message_family='APERAK' and ack_outcome='positive'", [cross])).toEqual([])
+    expect(await market(c)).toEqual(before)
+
+    // Ett aktivt ångerärende blockerar ett annars helt giltigt original.
+    const withdrawal = randomUUID()
+    await tamper("insert into customer_cases(id,company_id,customer_id,customer_contract_id,supplier_switch_request_id,case_type,title) values($1,$2,$3,$4,$5,'withdrawal','Ånger')",
+      [withdrawal, c.id, k.customer, k.contract, k.switchId])
+    const stop = await process(later(), subtype, 4)
+    expect(await partition(stop)).toEqual([expect.objectContaining({ disposition: 'held', reason: 'normal_z04_reconfirmation_blocked' })])
+    expect(await market(c)).toEqual(before)
+    await tamper('delete from customer_cases where id=$1', [withdrawal])
+    const id = await process(later(), subtype, 5)
+    expect(await partition(id)).toEqual([expect.objectContaining({ disposition: 'applied' })])
+    const periods = () => rows('select status,start_date::text from customer_supply_periods where source_switch_request_id=$1 order by start_date', [k.switchId])
+    const expected = [{ status: 'cancelled', start_date: START }, { status: 'confirmed_by_grid_owner', start_date: next }]
+    expect(await periods()).toEqual(expected)
+    expect(await rows("select id from customer_operation_tasks where metadata->>'edielMessageId'=$1 and status='open'", [id])).toEqual([])
+    expect(await rows("select n.previous_period_id=p.id linked from gridex_received_sources.normal_switch_confirmations n join customer_supply_periods p on p.source_switch_request_id=n.switch_id and p.status='cancelled' where n.source_message_id=$1", [id])).toEqual([{ linked: true }])
+    await processInboundEdielMessage({ actorUserId: c.actor, edielMessageId: id })
+    expect(await periods()).toEqual(expected)
+    expect(await rows("select ack_outcome from ediel_messages where related_message_id=$1 and message_family='APERAK'", [id])).toEqual([{ ack_outcome: 'positive' }])
+  }, T)
 })
 
 /** Den inloggades egen session: samma satser, men som authenticated med RLS. */
@@ -217,3 +277,94 @@ it('koppla och godkänn prövar valt byte mot den sända anmälan utan att godk�
       jsonb_set(effect_text::jsonb,'{plan,switchId}',to_jsonb($2::text))::text,effect_hash
     from gridex_received_sources.supply_object_effect_receipts where source_message_id=$1`, [message, other.switchId])).rejects.toThrow('ediel_answer_switch_mismatch')
 }, 240_000)
+
+it('SIM-12 söker i rätt bolag och ger 40/105 enbart när ingen uppgift liknar våra', async () => {
+  const point = '735999888000000116', personal = '198003038888', li = 'SAKNAS1234'
+  const wire = () => buildCancellationProspectiveZ04({ external: point, receiver: NETWORK, sender: gridex.ediel, brpEdielId: BRP,
+    customerIdentity: { id: personal }, gridAreaCode: 'TES', caseReference: li, requestedStartDate: START })
+  const raw = wire(), id = await receive(io.db, gridex, raw, undefined, 'L')
+  const absent = async (customer: string, facility = point, ref = li) => (await rows<{ ok: boolean }>(
+    'select ediel_z04_without_candidate_v1($1,$2,$3,$4,$5) ok', [gridex.id, id, facility, ref, customer]))[0].ok
+  await tamper("insert into customers(id,company_id,customer_type,full_name,personal_number) values ($1,$2,'private','Annat bolag',$3)", [randomUUID(), clientA.id, personal])
+  expect(await absent(personal)).toBe(true)
+  expect(await absent(IDENTITY)).toBe(false)
+  expect(await absent('199001011235')).toBe(false)
+  expect(await absent(personal, '735123456789012346')).toBe(false)
+  const [sw] = await rows<{ li: string }>('select rff_li_reference li from supplier_switch_requests where company_id=$1', [gridex.id])
+  expect(await absent(personal, point, sw.li.substring(1))).toBe(false)
+  // Ofullständiga egna uppgifter går till granskning i stället för ett automatiskt nej. Andra bolags rader påverkar inte.
+  const unsure: [string, string, unknown[]][] = [
+    ['kund med en annan anläggning men utan id-nummer', `with c as (
+      insert into customers(company_id,customer_type,full_name) values ($1,'private','Annan anläggning') returning id,company_id)
+      insert into customer_sites(company_id,customer_id,facility_id) select company_id,id,'735111111111111111' from c`, []],
+    ['kund utan uppgifter', "insert into customers(company_id,customer_type,full_name) values ($1,'private','Ofullständig kund')", []],
+    ['fråga till nätägaren', 'insert into grid_owner_information_requests(company_id,facility_id) values ($1,$2)', [point]],
+    ['okopplad inläsning', "insert into tenant_customer_sync_requests(company_id,status) values ($1,'pending_review')", []],
+    ['webbansökan', "insert into website_customer_applications(company_id,external_customer_id,raw_payload) values ($1,'webb',jsonb_build_object('pnr',$2::text))", [personal]],
+  ]
+  for (const [name, sql, values] of unsure) for (const own of [true, false]) {
+    await io.db.exec('begin')
+    try {
+      await io.db.exec("set local session_replication_role='replica'")
+      await io.db.query(sql, [own ? gridex.id : clientA.id, ...values])
+      expect(await absent(personal), `${name} ${own ? 'eget' : 'annat'} bolag`).toBe(!own)
+    } finally { await io.db.exec('rollback') }
+  }
+  for (let i = 0; i < 2; i++) await processInboundEdielMessage({ actorUserId: gridex.actor, edielMessageId: id })
+  const answers = await rows<{ raw: string }>("select raw_payload raw from ediel_messages where related_message_id=$1 and message_family='APERAK' and ack_outcome='negative'", [id])
+  expect(answers).toHaveLength(1)
+  expect(await rows("select id from customer_operation_tasks where metadata->>'edielMessageId'=$1 and status='open'", [id])).toEqual([])
+  expect(answers[0].raw).toContain('ERC+40')
+  expect(answers[0].raw).toContain('105')
+  expect(await rows(`select e.payload->>'ftx' ftx from ediel_message_events e join ediel_messages a on e.payload->'createdAckMessageIds' ? a.id::text
+    where e.ediel_message_id=$1 and a.related_message_id=$1 and a.message_family='APERAK' and e.payload->>'erc'='40'`, [id])).toEqual([{ ftx: '105' }])
+  const near = await receive(io.db, gridex, wire().replace(personal, IDENTITY), undefined, 'L')
+  await processInboundEdielMessage({ actorUserId: gridex.actor, edielMessageId: near })
+  expect(await rows("select id from ediel_messages where related_message_id=$1 and message_family='APERAK'", [near])).toEqual([])
+  const [task] = await rows<{ id: string; status: string }>("select id,status from customer_operation_tasks where task_type='ediel_answer_review' and metadata->>'edielMessageId'=$1", [near])
+  expect(task.status).toBe('open')
+  // Prova larmkön i en återställd transaktion i PGlite. I testmiljön går inga larm.
+  await applyForwardMigration(io.db, '20270120680530_answer_alarm_mail')
+  await io.db.exec('begin')
+  try {
+    await tamper("update company_memberships set membership_role='owner' where company_id=$1 and user_id=$2", [gridex.id, gridex.actor])
+    await tamper("update ediel_messages set environment='production',message_received_at=now()-interval '1 minute' where id=$1", [near])
+    await tamper("update customer_operation_tasks set created_at=now()-interval '1 minute',due_at=now()+interval '29 minutes' where id=$1", [task.id])
+    const alarms = await rows("select email from gridex_answer_alarms.alarms_v1() where company_id=$1 and link_path=$2", [gridex.id, '/admin/operations/tasks?taskId=' + task.id])
+    expect(alarms).toEqual([{ email: gridex.actor + '@example.invalid' }])
+  } finally { await io.db.exec('rollback') }
+}, T)
+
+it('SIM-12 automatisk Z10 efter bekräftelse', async () => {
+  const c = clientB
+  await qualifyNetwork(io.db, c, 3)
+  await io.db.exec("insert into gridex_received_sources.epoch(singleton,opened_at) values(true,'2026-01-01') on conflict do nothing")
+  const k = await replacedAndSent(c, 'L', '735123456789012369')
+  // Ogranskat Z04. Ingen handläggare bekräftar den gamla mätaren före Z10.
+  await arrive(k, k.newLi)
+  await io.db.exec(`
+    insert into ediel_message_profiles(rule_pack_id,message_code,transaction_subtype,direction,business_process,profile_key,profile,is_enabled)
+      select rule_pack_id,'Z10','M','inbound','synthetic','PRODAT:Z10:M:26.A:r3',
+        profile || '{"messageCode":"Z10","transactionSubtype":"M","reasonForTransaction":"E58","businessProcess":"meter_exchange","businessEvent":"meter_exchange"}'::jsonb,true
+      from ediel_message_profiles where profile_key='PRODAT:Z04:L:26.A:r3';
+    insert into ediel_runtime_capabilities(rule_pack_id,message_code,transaction_subtype,direction,parser_ready,validator_ready,ack_ready,state_machine_ready)
+      select rule_pack_id,'Z10','M','inbound',true,true,true,true from ediel_message_profiles where profile_key='PRODAT:Z10:M:26.A:r3';
+  `)
+  const {wire} = changeWire({requestedStartDate:START,receiver:NETWORK,sender:c.ediel,external:k.point,gridAreaCode:'TES',brpEdielId:BRP})
+  const id = await mailIn(io.db,c,wire)
+  if (!id) throw Error('Mätarbytet kunde inte läsas in')
+  for (let pass = 0; pass < 2; pass++) {
+    await processInboundEdielMessage({ actorUserId: c.actor, edielMessageId: id })
+    expect(await rows("select status,review_decision->>'note' note from ediel_inbound_cases where ediel_message_id=$1 and company_id=$2", [id, c.id]))
+      .toEqual([{ status: 'applied', note: expect.stringContaining('Automatiskt mätarbyte') }])
+    expect(await rows("select source_message_id from gridex_received_sources.structural_object_apply_receipts where source_message_id=$1 and company_id=$2", [id, c.id])).toHaveLength(1)
+    expect(await rows("select ack_outcome from ediel_messages where related_message_id=$1 and message_family='APERAK'", [id])).toEqual([{ ack_outcome: 'positive' }])
+    expect(await rows("select id from ediel_message_events where ediel_message_id=$1 and payload->>'automaticMeterExchange'='true'", [id])).toHaveLength(1)
+    const cutoffAt = new Date().toISOString()
+    const { data, error } = await supabaseService.rpc('gridex_source_object_snapshot_v1', { p_company_id: c.id, p_environment: 'test', p_cutoff: cutoffAt })
+    expect(error).toBeNull()
+    const versions = inspectStructuralReadset({ companyId: c.id, environment: 'test', cutoffAt }, data).versions.filter(v => v.sourceMessageId === id)
+    expect(versions).toHaveLength(1)
+    expect(versions[0].wire).toMatchObject({ meterNumber: 'NEW-METER', oldMeterNumber: 'METER-1', registers: [{ registerId: '201' }, { registerId: '202' }] })
+  }
+}, T)

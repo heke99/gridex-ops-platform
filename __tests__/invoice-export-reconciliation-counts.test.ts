@@ -97,7 +97,7 @@ describe('invoice export run count reconciliation', () => {
     expect(await invoiceCheck(company)).toMatchObject({ count: 3, sampleIds: [missingSent, absent, partial] })
     expect(countRequests).toHaveLength(10)
     expect(countRequests.every(request => request.companyId === company && request.runId !== otherRun)).toBe(true)
-    expect(peakCounts).toBe(8)
+    expect(peakCounts).toBe(6)
   })
 
   it('always binds counts to the selected run company in the platform view', async () => {

@@ -46,13 +46,20 @@ function Compare({ option }: { option: SwitchOption }) {
   </span>
 }
 
+// Display a candidate only. Even a single result can differ from the message.
+export function singleSwitchToShow(result: { hits: SearchHit[]; more?: boolean }, lineCount: number) {
+  if (lineCount !== 1 || result.more !== false || result.hits.length !== 1) return null
+  const [hit] = result.hits
+  return hit.company === null && hit.switches.length === 1 ? hit.switches[0] : null
+}
+
 export default function AnswerForm({ view, page, isPlatformAdmin, now }: { view: AnswerView; page: AnswerPage; isPlatformAdmin: boolean; now: string }) {
   const [picked, setPicked] = useState<Record<number, string>>({})
   const [extra, setExtra] = useState<SwitchOption[]>([])
   const [confirming, setConfirming] = useState(false)
   const [outcome, setOutcome] = useState<AnswerOutcome | null>(null)
   const [query, setQuery] = useState('')
-  const [search, setSearch] = useState<{ hits: SearchHit[]; message: string } | null>(null)
+  const [search, setSearch] = useState<{ hits: SearchHit[]; message: string; more?: boolean } | null>(null)
   const [note, setNote] = useState('')
   const [pending, start] = useTransition()
 
@@ -62,7 +69,16 @@ export default function AnswerForm({ view, page, isPlatformAdmin, now }: { view:
   const receiver = page.sender.name ?? (page.sender.edielId ? `nätägaren med Ediel-id ${page.sender.edielId}` : null)
   const canChoose = view.mayAnswer && !answered && !elsewhere && !uncertain && receiver !== null && page.lines.length === view.openLines.length && view.openLines.length > 0
   const complete = canChoose && page.lines.every(line => picked[line.line])
-  const switchesFor = (line: AnswerPage['lines'][number]) => [...line.switches, ...extra.filter(item => !line.switches.some(own => own.id === item.id))]
+  const candidate = search && canChoose && ['Z04', 'Z05'].includes(view.code)
+    ? singleSwitchToShow(search, page.lines.length) : null
+  const suggestions = candidate && !extra.some(item => item.id === candidate.id) ? [...extra, candidate] : extra
+  const switchesFor = (line: AnswerPage['lines'][number]) => [...line.switches, ...suggestions.filter(item => !line.switches.some(own => own.id === item.id))]
+  const showSwitches = (options: SwitchOption[]) => setExtra(all => [...all, ...options.filter(item => !all.some(own => own.id === item.id))])
+  const findSwitch = () => start(async () => {
+    const result = await searchAnswerAction(view.taskId, query)
+      .catch(() => ({ hits: [], message: 'Sökningen kunde inte göras. Försök igen.' }))
+    setSearch(result)
+  })
   const run = (work: () => Promise<AnswerOutcome>) => start(async () => {
     setOutcome(await work().catch(() => ({ ok: false, message: 'Det gick inte att slutföra. Läs in sidan igen och kontrollera om svaret är skickat.' })))
     setConfirming(false)
@@ -101,7 +117,10 @@ export default function AnswerForm({ view, page, isPlatformAdmin, now }: { view:
       {canChoose ? <fieldset disabled={pending || confirming} className="mt-3 space-y-2">
         <legend className="font-semibold">Välj svar</legend>
         {switchesFor(line).map(option => <label key={option.id} className="flex gap-3 rounded-xl border border-slate-200 p-3 text-sm">
-          <input type="radio" name={`line-${line.line}`} checked={picked[line.line] === `match:${option.id}`} onChange={() => setPicked(all => ({ ...all, [line.line]: `match:${option.id}` }))} />
+          <input type="radio" name={`line-${line.line}`} checked={picked[line.line] === `match:${option.id}`} onChange={() => {
+            if (option === candidate) showSwitches([option])
+            setPicked(all => ({ ...all, [line.line]: `match:${option.id}` }))
+          }} />
           <span><span className="font-semibold">Koppla till bytet och godkänn</span><span className="block">{option.label}</span><Compare option={option} /></span></label>)}
         {['Z04', 'Z05'].includes(view.code) && !switchesFor(line).length ? <p className="text-sm">Inget öppet byte liknar det här. Sök nedan om du vet vilket det är.</p> : null}
         {line.refusals.map(reason => <label key={reason} className="flex gap-3 rounded-xl border border-slate-200 p-3 text-sm">
@@ -116,14 +135,17 @@ export default function AnswerForm({ view, page, isPlatformAdmin, now }: { view:
 
     {!answered && !elsewhere ? <section className={card}>
       <h2 className="text-lg font-semibold">Sök kund eller anläggning</h2>
-      <form className="mt-2 flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); start(async () => setSearch(await searchAnswerAction(view.taskId, query).catch(() => ({ hits: [], message: 'Sökningen kunde inte göras. Försök igen.' })))) }}>
+      <form className="mt-2 flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); findSwitch() }}>
         <input type="search" aria-label="Anläggnings-id, mätpunkt, namn, kundnummer, adress eller referens" placeholder="Anläggnings-id, namn, kundnummer, adress eller referens" maxLength={120} value={query} onChange={event => setQuery(event.target.value)} className="h-11 min-w-0 flex-1 rounded-2xl border border-slate-300 px-4 text-sm" />
         <button disabled={pending} className={secondary}>Sök</button>
       </form>
       <p className="mt-1 text-xs text-slate-700">{isPlatformAdmin ? 'Du söker i alla bolag.' : `Du söker hos ${view.companyName}.`}</p>
       {search ? <div className="mt-2 space-y-2 text-sm"><p role="status">{search.message}</p>
         {search.hits.map(hit => <div key={hit.key} className="rounded-xl border border-slate-200 p-3"><p>{hit.label}{hit.company ? ` · bolag ${hit.company}, kan inte kopplas` : ''}</p>
-          {hit.switches.length ? <button type="button" disabled={!canChoose} className={`${secondary} mt-2`} onClick={() => setExtra(all => [...all, ...hit.switches.filter(item => !all.some(own => own.id === item.id))])}>Visa bytet bland svaren</button>
+          {hit.switches.length ? canChoose && page.lines.length === 1 && hit.switches.length === 1 &&
+            switchesFor(page.lines[0]).some(option => option.id === hit.switches[0].id)
+            ? <p className="text-xs">Bytet visas bland svaren ovan. Du väljer själv vilket svar som är rätt.</p>
+            : <button type="button" disabled={!canChoose || pending || confirming} className={`${secondary} mt-2`} onClick={() => showSwitches(hit.switches)}>Visa bytet bland svaren</button>
             : hit.company ? null : <p className="text-xs">Inget öppet byte finns här. Kontrollera att du har valt rätt anläggning.</p>}</div>)}</div> : null}
     </section> : null}
 

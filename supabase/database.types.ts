@@ -114571,6 +114571,19 @@ export type Database = {
         Args: { actor: string; c: string; target: string }
         Returns: Json
       }
+      ediel_ack_mirrors_prodat_subaddress_v1: {
+        Args: {
+          p_address: string
+          p_company_id: string
+          p_environment: string
+          p_family: string
+          p_message_id: string
+          p_operation: string
+          p_profile_id: string
+          p_source_id: string
+        }
+        Returns: boolean
+      }
       ediel_activate_company_production_v1: {
         Args: {
           p_actor_user_id: string
@@ -117053,6 +117066,22 @@ export type Database = {
         Args: { p_actor_user_id: string; p_company_id: string }
         Returns: Json
       }
+      ediel_recipient_check_finish_v1: {
+        Args: { p_check: string; p_outcome: string; p_reason: string }
+        Returns: boolean
+      }
+      ediel_recipient_check_next_v1: {
+        Args: { p_person: string }
+        Returns: Json
+      }
+      ediel_recipient_check_overview_v1: {
+        Args: { p_actor_user_id: string }
+        Returns: Json
+      }
+      ediel_recipient_check_scope_v1: {
+        Args: { p_check: string }
+        Returns: Json
+      }
       ediel_record_ca_root_decision_v1: {
         Args: {
           p_actor_user_id: string
@@ -117404,6 +117433,10 @@ export type Database = {
       }
       ediel_registry_route_source_v1: {
         Args: { p_route_id: string }
+        Returns: Json
+      }
+      ediel_registry_route_sources_v1: {
+        Args: { p_route_ids: string[] }
         Returns: Json
       }
       ediel_regulated_supply_ground_scope_v1: {
@@ -118640,6 +118673,16 @@ export type Database = {
           p_worker: string
         }
         Returns: Json
+      }
+      ediel_z04_without_candidate_v1: {
+        Args: {
+          p_company_id: string
+          p_customer: string
+          p_li: string
+          p_message_id: string
+          p_point: string
+        }
+        Returns: boolean
       }
       expire_one_audit19_approval_v1: {
         Args: { actor: string; c: string; target: string }
@@ -120881,6 +120924,10 @@ export type Database = {
           p_provider_message_id: string
         }
         Returns: string
+      }
+      gridex_company_brp_status_v1: {
+        Args: { p_company_id: string; p_environment: string }
+        Returns: Json
       }
       gridex_company_go_live_readiness: {
         Args: { p_company_id: string }
@@ -123697,6 +123744,10 @@ export type Database = {
           p_outbound_request_id: string
           p_switch_id: string
         }
+        Returns: Json
+      }
+      gridex_ensure_automation_access_v1: {
+        Args: { p_user_id: string }
         Returns: Json
       }
       gridex_ensure_billing_export_blocker_task_v1: {
@@ -130903,6 +130954,17 @@ export type Database = {
           p_invoice_id: string
           p_reason: string
           p_review_hash: string
+        }
+        Returns: Json
+      }
+      gridex_void_rejected_invoice_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_invoice_id: string
+          p_item_id: string
+          p_partner_checked: boolean
+          p_reason: string
         }
         Returns: Json
       }

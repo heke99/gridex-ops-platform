@@ -24,7 +24,7 @@ vi.mock('@/lib/billing/brpDayReview', () => ({ reviewBrpDays: async () => ({ rec
 vi.setConfig({ testTimeout: 120_000 })
 setupSelfBillingDocuments(['20270120655501_consumer_contract_without_invoice_fee', '20270120655801_no_invoice_fee_for_any_customer',
   '20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement', '20270120658101_production_offset_after_partner_credit',
-  '20270120661031_once_fee_on_replacement_invoice', '20270120667001_locked_invoice_fee_stops_issue', '20270120668001_once_fee_locked_on_one_run', '20270120670001_one_charge_per_event', '20270120674001_invoice_group_prices_locked_together', '20270120676301_void_any_unsent_invoice_draft', '20270120679400_correction_task_on_finalized_underlay', '20270120680510_estimated_consumption_billing'], ['billing_underlay.export', 'billing_underlay.write'])
+  '20270120661031_once_fee_on_replacement_invoice', '20270120667001_locked_invoice_fee_stops_issue', '20270120668001_once_fee_locked_on_one_run', '20270120670001_one_charge_per_event', '20270120674001_invoice_group_prices_locked_together', '20270120676301_void_any_unsent_invoice_draft', '20270120679400_correction_task_on_finalized_underlay', '20270120680510_estimated_consumption_billing', '20270120680621_void_rejected_invoice'], ['billing_underlay.export', 'billing_underlay.write'])
 
 function nested(): PGlite {
   let queue: Promise<unknown> = Promise.resolve()
@@ -257,6 +257,104 @@ describe('en enskild faktura', () => {
     return { underlay, invoice: (await invoices(n))[0].id }
   }
   const drop = async (invoiceId: string, reason = 'Fel uppgift på fakturan') => (await import('@/lib/billing/invoiceDraftVoid')).voidInvoiceDraftForAdmin({ invoiceId, reason })
+  // Ett avslutat, avvisat försök före införandet av Capways reservationer.
+  // Endast fixturen sätts upp utanför vanliga kontroller. Beslut och nästa faktura går hela vägen.
+  const rejected = async (n = 1) => {
+    const { invoice, underlay } = await one(n)
+    const item = await value<string>('select invoice_export_item_id from public.customer_invoices where id=$1', [invoice])
+    await outside(`update public.invoice_export_runs set provider='capway_aptic', status='failed'
+      where id=(select export_run_id from public.invoice_export_items where id=$1)`, [item])
+    await outside(`update public.invoice_export_items set status='rejected',provider='capway_aptic',attempt_count=1,
+      last_attempt_at=now(),error_code='provider_rejected_payload',error_payload='{"http_status":422,"attempt_no":1}' where id=$1`, [item])
+    await outside(`update public.customer_invoices set status='failed',raw_payload='{"http_status":422,"error_code":"provider_rejected_payload"}' where id=$1`, [invoice])
+    await outside(`update public.billing_export_run_items set status='ready_for_retry',export_status='failed' where id=$1`, [item])
+    await outside(`insert into public.invoice_export_attempts(company_id,invoice_export_item_id,export_run_id,attempt_no,idempotency_key,
+        request_hash,http_status,outcome,error_code,started_at,finished_at)
+      select company_id,id,export_run_id,1,idempotency_key,repeat('a',64),422,status,error_code,last_attempt_at,now()
+      from public.invoice_export_items where id=$1`, [item])
+    return { invoice, underlay, item }
+  }
+  const resolve = async (invoiceId: string, itemId: string) => (await import('@/lib/billing/invoiceDraftVoid')).voidInvoiceDraftForAdmin({
+    invoiceId, reason: 'Partnern bekräftade avvisningen', rejection: { itemId, partnerChecked: true },
+  })
+  it('nekar fel bolag, fel post, obekräftat beslut, dubbla försök och varje tecken på möjlig leverans', async () => {
+    const { invoice, item } = await rejected()
+    const other = await rejected(2)
+    const snapshot = async () => [await invoices(), await invoices(2), await runs(), await runs(2),
+      await rows('select id,status from public.invoice_export_items order by id')]
+    const before = await snapshot()
+    act(2)
+    expect(await resolve(invoice, item)).toBe('invoice_draft_void_not_found')
+    act(1)
+    expect(await resolve(invoice, other.item)).toBe('invoice_draft_void_not_found')
+    const client = port.client as ReturnType<typeof pgliteServiceClient>
+    const args = { p_company_id: id(1), p_actor_user_id: id(11), p_invoice_id: invoice, p_item_id: item,
+      p_partner_checked: true, p_reason: 'Bekräftat av partnern' }
+    for (const [change, message] of [
+      [{ p_partner_checked: false }, 'invoice_rejection_confirmation_required'],
+      [{ p_partner_checked: null }, 'invoice_rejection_confirmation_required'],
+      [{ p_actor_user_id: id(12) }, 'invoice_draft_void_forbidden'],
+      [{ p_reason: '   ' }, 'invoice_draft_void_input_invalid'],
+    ] as const) {
+      expect(await client.rpc('gridex_void_rejected_invoice_v1', { ...args, ...change })).toMatchObject({ error: { message } })
+    }
+    const blocked = async (sql: string) => {
+      await db.exec('savepoint uncertain')
+      await outside(sql, [item])
+      expect(await resolve(invoice, item), sql).toBe('invoice_rejection_unconfirmed')
+      await db.exec('rollback to savepoint uncertain')
+    }
+    for (const change of ['provider_delivery_uncertain=true', 'provider_confirmed_at=now()', "provider_invoice_guid='PROV'",
+      "response_payload='{\"purchase\":true}'", "status='needs_review'", "status='sent'", 'attempt_count=2']) {
+      await blocked(`update public.invoice_export_items set ${change} where id=$1`)
+    }
+    await blocked(`insert into public.domain_events(company_id,event_type,aggregate_type,aggregate_id,source,idempotency_key,payload)
+      select company_id,'invoice.sent','invoice_export_item',id::text,'prov',id::text,'{}' from public.invoice_export_items where id=$1`)
+    await blocked('delete from public.invoice_export_attempts where invoice_export_item_id=$1')
+    await blocked('update public.invoice_export_attempts set http_status=409 where invoice_export_item_id=$1')
+    await blocked(`insert into public.invoice_export_attempts(company_id,invoice_export_item_id,attempt_no,outcome)
+      select company_id,id,2,'failed_retryable' from public.invoice_export_items where id=$1`)
+    await blocked("update public.billing_export_run_items set partner_result_type='accepted' where id=$1")
+    await blocked(`insert into gridex_capway_dispatch.entries(company_id,item_id,phase,lease_token,actor_id,request_hash,provider_key)
+      select company_id,id,'create',gen_random_uuid(),gen_random_uuid(),repeat('a',64),idempotency_key from public.invoice_export_items where id=$1`)
+    expect(await snapshot()).toEqual(before)
+    expect(await rows("select id from public.audit_logs where action='customer_invoice.rejection_voided'")).toEqual([])
+    for (const role of ['anon', 'authenticated', 'service_role']) {
+      const privilege = (signature: string) => value<boolean>("select has_function_privilege($1,$2,'execute')", [role, signature])
+      expect(await privilege('public.gridex_void_rejected_invoice_v1(uuid,uuid,uuid,text,uuid,boolean)')).toBe(role === 'service_role')
+      expect(await privilege('gridex_billing_source.void_rejected_invoice_v1(uuid,uuid,uuid,text,uuid)')).toBe(false)
+      expect(await privilege('gridex_billing_source.void_rejected_draft_v1(public.customer_invoices,public.billing_underlays,uuid,text,text,uuid,timestamptz)')).toBe(false)
+    }
+  })
+  it('frigör ett bekräftat avslag en gång och behåller avslaget när ett enda nytt utkast skapas', async () => {
+    const client = port.client as ReturnType<typeof pgliteServiceClient>
+    const calls = vi.spyOn(client, 'rpc')
+    const { invoice, item } = await rejected()
+    const call = calls.mock.calls.find(([name]) => name === 'gridex_create_invoice_review_draft_v1')
+    calls.mockRestore()
+    if (!call?.[1]) throw new Error('Provets fakturautkast saknas')
+    // En ny körningsnyckel via den andra fakturavägen får inte gå runt beslutet.
+    const request = call[1]
+    const second = { ...request, p_run: { ...request.p_run as object, id: id(9843), idempotency_key: 'annat-försök' } }
+    expect(await client.rpc(call[0], second)).toMatchObject({ error: { code: '23514', message: 'invoice_export_underlay_already_used' } })
+    expect(await prepare()).toMatchObject({ created: 0 })
+    expect(await drop(invoice)).toBe('invoice_draft_void_not_draft')
+    expect(await resolve(invoice, item)).toBe('voided')
+    expect(await resolve(invoice, item)).toBe('voided')
+    expect(await lockedRuns()).toEqual([])
+    expect(await rows(`select i.status,a.outcome,a.http_status,r.export_status from public.invoice_export_items i
+      join public.invoice_export_attempts a on a.invoice_export_item_id=i.id
+      join public.billing_export_run_items r on r.id=i.id where i.id=$1`, [item]))
+      .toEqual([{ status: 'cancelled', outcome: 'rejected', http_status: 422, export_status: 'blocked' }])
+    expect(await rows(`select actor_user_id,metadata->>'invoiceExportItemId' item from public.audit_logs
+      where company_id=$1 and action='customer_invoice.rejection_voided'`, [id(1)])).toEqual([{ actor_user_id: id(11), item }])
+    expect(await recalculateMonth()).toMatchObject({ priced: 1, failed: 0 })
+    expect(await prepare()).toMatchObject({ created: 1, failed: 0 })
+    expect(await prepare()).toMatchObject({ created: 0, alreadyPrepared: 1 })
+    expect((await invoices()).filter(row => row.status !== 'void')).toMatchObject([{ status: 'draft' }])
+    expect(await charges()).toHaveLength(1)
+    expect(await refused(() => db.query(`update public.customer_invoices set status='draft' where id=$1`, [invoice]))).toBe('void_invoice_is_final')
+  })
   it.each([false, true])('makuleras, räknas om och blir ett enda nytt utkast (låst avgift: %s)', async fee => {
     const { underlay, invoice } = await one()
     if (fee) await outside(LOCKED_FEE, [id(1), underlay])

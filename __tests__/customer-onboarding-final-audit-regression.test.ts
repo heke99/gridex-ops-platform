@@ -333,6 +333,18 @@ it.each(Array.from({ length: 16 }, (_, bits) => ({ canReadCustomer: !!(bits & 1)
   expect(html.includes('name="postCreateActionOverride"')).toBe(access.canRequestData)
   expect(html).not.toContain('tab=data-requests')
 })
+it.each([true, false])('keeps the saved draft but offers signing only with a verified grid owner (missing %s)', gridOwnerMissing => {
+  Object.assign(intakeUI, { createdSiteId: 'site-a', createdContractId: 'contract-a', createdContractSigningMethod: 'draft', gridOwnerMissing })
+  const access = { canReadCustomer: true, canReadContracts: true, canReadInfoRequests: false, canRequestData: false }
+  const html = createdForm(access)
+  expect(html).toContain('Avtalet sparat som utkast')
+  expect(html).toContain('href="/admin/customers/customer-a"')
+  expect(html.includes('En verifierad nätägare saknas')).toBe(gridOwnerMissing)
+  expect(html.includes('Klart.')).toBe(!gridOwnerMissing)
+  const link = 'href="/admin/customers/customer-a/contracts/contract-a/signature"'
+  expect(html.includes(link)).toBe(!gridOwnerMissing)
+  expect(createdForm({ ...access, canReadContracts: false })).not.toContain(link)
+})
 it('defaults actual form next-step access to false when no access props are supplied', () => {
   const html = createdForm()
   expect(html).not.toContain('name="redirect_after_submit"')

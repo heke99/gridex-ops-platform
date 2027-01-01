@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { initialIntakeActionState, type IntakeActionState } from '@/app/admin/customers/actionState'
 import { createCustomerAction } from '@/app/admin/customers/actions'
 import { supabaseService } from '@/lib/supabase/service'
-import { gridex, id, NETWORK, smtpEnvironment } from './helpers/supplyReceptionStack'
+import { smtpEnvironment } from './helpers/supplyReceptionStack'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 import { agentChain, principals } from './helpers/agentSupplyChain'
 import { minimalPdf } from './helpers/minimalPdf'
@@ -102,42 +102,6 @@ async function intake() {
     [company.id, account.customer, account.pointId, account.switchId, account.z03])
   expect(message.raw_payload).toContain(`RFF+ANJ:${customer.reference}'`)
   return account
-}
-
-async function gridRefusal(a: Account) {
-  const { parseEdifactPayload } = await import('@/lib/inbound-mail/edielEmailParser')
-  const { matchOutboundRequestForInbound } = await import('@/lib/inbound-mail/inboundMatcher')
-  const { applyCanonicalInboundAckStatusUpdate } = await import('@/lib/inbound-mail/canonicalInboundAckStatusUpdater')
-  const companyId = company.id
-  const [m] = await rows<{ raw_payload: string }>(
-    'select raw_payload from ediel_messages where id=$1 and company_id=$2', [a.z03, companyId])
-  const original = parseEdifactPayload(m.raw_payload)
-  expect(original.bgmReference).toBeTruthy()
-  expect(original.senderEdielId).toBe(gridex.ediel)
-  expect(original.receiverEdielId).toBe(NETWORK)
-  const mail = crypto.randomUUID()
-  const raw = `UNA:+.? 'UNB+UNOC:3+${NETWORK}:14+${gridex.ediel}:14+261102:1020+I++23-DDQ-PRODAT++++1'` +
-    `UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++27'RFF+ACW:${original.bgmReference}'ERC+42::260'` +
-    "FTX+AAO++314::260+Felaktigt Sekvensnummer 4'UNT+6+1'UNZ+1+I'"
-  await rows(`insert into inbound_email_messages(id,company_id,mailbox_id,environment,internet_message_id,received_at,
-    from_address,to_address,raw_email,raw_edifact_payload,processing_status,match_status)
-    values ($1,$2,$3,'test','refusal@example.invalid','2026-11-02T09:20:00Z','sender@example.invalid',
-      'configured@example.invalid',$4,$4,'received','matched')`, [mail, companyId, id(50), raw])
-  const input = { companyId, environment: 'test', parsed: parseEdifactPayload(raw), inboundEmailMessageId: mail } as const
-  expect(input.parsed.references.ACW).toEqual([original.bgmReference])
-  const outboundMatch = await matchOutboundRequestForInbound(input)
-  expect(outboundMatch).toMatchObject({
-    status: 'matched', entityType: 'outbound_request', entityId: a.request, correlatedOutboundMessageId: a.z03,
-  })
-  const result = await applyCanonicalInboundAckStatusUpdate({
-    ...input, outboundMatch,
-    meteringPointMatch: { status: 'missing', entityType: null, entityId: null, confidence: 0, reasons: [], candidates: [] },
-  })
-  expect(result).toMatchObject({ status: 'manual_review', matchStatus: 'negative_aperak' })
-  expect(await rows(`select priority,status from customer_operation_tasks where company_id=$1 and customer_id=$2
-      and task_type='ediel_negative_aperak'`, [companyId, a.customer])).toEqual([{ priority: 'urgent', status: 'open' }])
-  expect(await rows('select status from supplier_switch_requests where id=$1 and company_id=$2',
-    [a.switchId, companyId])).toEqual([{ status: 'rejected' }])
 }
 
 async function unanswered(a: Account) {
@@ -358,7 +322,7 @@ it.each([
     await assertIsolated(0, false)
     const a = await intake()
     expect(files.size).toBeGreaterThan(0)
-    if (path === 'reject') await gridRefusal(a)
+    if (path === 'reject') await chain.gridRefusal(a)
     if (path === 'late') await unanswered(a)
     vi.setSystemTime(new Date('2026-12-10T10:00:00+01:00'))
     const activated = path === 'ready' || path === 'missing'

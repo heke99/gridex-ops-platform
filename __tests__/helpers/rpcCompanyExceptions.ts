@@ -75,6 +75,7 @@ const each = (reason: string, ...names: string[]) => Object.fromEntries(names.ma
 
 /** Tar inget bolag och väljer själv rader i flera bolag. Får bara fungera för tjänsten. */
 export const CROSS_COMPANY: Record<string, string> = {
+  gridex_ensure_automation_access_v1: 'Bara service_role. Gör det inställda driftkontot till medlem i alla aktiva bolag och tar varken bolag eller rad-id. Befintliga rader, nekanden och avstängda konton prövas i first-switch-new-company-sql.',
   gridex_platform_mail_freeze_v1: 'Plattformens gemensamma utskicksstopp saknar bolagsargument. Endast superadmin får läsa.',
   gridex_set_platform_mail_freeze_v1: 'Gemensam spärr utan bolagsargument. Ändring kräver superadmin och provas med granskningslogg i platform-mail-freeze-regression.sql.',
   gridex_list_due_contract_end_notices_v1: 'Det dagliga jobbet hämtar avtal som snart löper ut i alla bolag. Varje avtal och kund läses ihop på bolag, och raden bär sitt eget bolag till utskicket. Tar varken bolag eller id. Bara service_role har körrätt.',
@@ -187,6 +188,11 @@ export const WEAK_CONTROL: Record<string, string> = {
 
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
+  ediel_registry_route_sources_v1: 'Plattformens gemensamma aktörsvägar saknar bolagsnyckel. Endast tjänsten får läsa dem. Behörighet och 300 vägar prövas i ediel-registry-route-sources-sql.',
+  gridex_metering_period_attribution_mode_v1: 'Tar bara bolags-id. Enbart service_role får läsa läget för det angivna bolaget. Båda lägena och standardvärdet prövas i r4456-rpc-company-isolation.',
+  gridex_admin_onboard_ediel_supplier_v1: '!Bara service_role och plattformsadministratör. Tar bolag och aktörer ur det gemensamma aktörsregistret, aldrig en rad hos ett bolag. Hela vägen prövas i ediel-s12-supplier-onboarding.',
+  gridex_staff_role_profile_v1: 'Ren lista över rättigheter för en rollnyckel. Tar inget bolag och läser inga rader.',
+  gridex_company_brp_status_v1: 'Bara service_role. Tar bara bolag och miljö och svarar om bolagets eget val av balansansvarig är klart. Två bolag prövas i chosen-balance-responsible-sql.',
   ediel_record_capability_release_receipt_v1: 'Bara service_role får spara plattformens versionskvitto. Funktionen tar versionsuppgifter och kontrollsummor för exporten. Inga bolags-id eller bolagsrader används.',
   gridex_control_tower_counts_v1: 'Bara service_role. Endast bolags-id, inga andra rad-id. Egna och främmande bolag samt plattformsläget provas i control-tower-counts.test.ts.',
   gridex_set_signer_authority_mode_v1: 'Bolagsinställningen har endast bolag och aktör. Annat bolag nekas.',
@@ -232,7 +238,7 @@ export const WITHOUT_ID: Record<string, string> = {
   ...each('Förhandsvisar grupper för en månad. Endast bolag och aktör, inget grupp-id i anropet.', 'gridex_preview_mixed_invoice_group_selection_v1'),
   ...each('Läser prognosunderlag, filterval eller portfölj bara för det angivna bolaget.',
     'gridex_analytics_filter_options_v1', 'gridex_customer_portfolio_bidding_zones', 'gridex_customer_portfolio_monthly_internal', 'gridex_forecast_point_inventory_v2'),
-  ...each('Skriver bara för det angivna bolaget.', 'gridex_claim_invoice_provider_events', 'gridex_claim_invoice_provider_events_for_operator_v1', 'canonical_run_architecture_reconciliation', 'gridex_reconcile_company_onboarding_tasks_v1', 'gridex_run_end_to_end_reconciliation', 'gridex_refresh_metering_actuals_v1', 'gridex_snapshot_customer_portfolio_month', 'ediel_propose_production_payouts_v1',
+  ...each('Skriver bara för det angivna bolaget.', 'gridex_seed_company_onboarding_tasks', 'gridex_claim_invoice_provider_events', 'gridex_claim_invoice_provider_events_for_operator_v1', 'canonical_run_architecture_reconciliation', 'gridex_reconcile_company_onboarding_tasks_v1', 'gridex_run_end_to_end_reconciliation', 'gridex_refresh_metering_actuals_v1', 'gridex_snapshot_customer_portfolio_month', 'ediel_propose_production_payouts_v1',
     'ediel_save_compensation_settings_v1', 'gridex_admin_set_agent_publication_v1', 'gridex_ai_retention_v1',
     'gridex_ediel_smode_release_holds_v1', 'gridex_internal_job_finish_v1', 'gridex_manual_underlay_run_v1',
     'gridex_metering_daily_control_v1', 'gridex_next_customer_number', 'gridex_rebuild_company_analytics_month',
@@ -255,6 +261,7 @@ export const WITHOUT_ID: Record<string, string> = {
     'ediel_registry_recipient_comparison_v1', 'ediel_registry_recipient_candidates_v1',
     'ediel_certificate_route_reviews_v1', 'ediel_certificate_route_move_v1', 'ediel_issuer_crl_status_v1',
     'ediel_recipient_address_changes_v1', 'ediel_recipient_address_change_v1',
+    'ediel_recipient_check_next_v1', 'ediel_recipient_check_scope_v1', 'ediel_recipient_check_finish_v1', 'ediel_recipient_check_overview_v1',
     'ediel_save_portal_system_v1', 'ediel_new_business_overview_v1', 'gridex_metering_request_set_sending_v1'),
   ...each('Tjänstens egen läsning av godkännanden för de angivna bolagen.',
     'ediel_pending_production_attestations_v1', 'ediel_attested_actor_tests_v1'),

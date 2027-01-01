@@ -392,6 +392,17 @@ describe('TR.15 one directory search per address and hour', () => {
       await expect(lookup()).rejects.toThrow(/pågår redan/); expect(io.search).not.toHaveBeenCalled()
     } finally { vi.unstubAllEnvs() }
   }, 20_000) // The code waits just over five seconds for the running search.
+  const savedCertificates = async () => (await q('SELECT certificates FROM gridex_certificate_trust.directory_searches')).map(row => row.certificates)
+  it('an ended certificate next to the new one is left out', async () => {
+    hit(certs.old, certs.long)
+    expect((await lookup()).certificates).toEqual([expect.objectContaining({ status: 'valid', certificateId: expect.any(String) })])
+    expect(await savedCertificates()).toEqual([[certs.long.der.toString('base64')]])
+  })
+  it('an ended certificate is kept when it is the only one', async () => {
+    hit(certs.old)
+    expect((await lookup()).certificates).toEqual([expect.objectContaining({ status: 'expired', certificateId: null })])
+    expect(await savedCertificates()).toEqual([[certs.old.der.toString('base64')]])
+  })
   it('the answer survives one failed save, and an unreadable certificate does not hide the others', async () => {
     const rpc = io.rpc.getMockImplementation()!; let failures = 0
     io.rpc.mockImplementation(async (name: string, args: Row) => name === 'gridex_ediel_directory_search_complete_v1' && failures++ === 0 ? { data: null, error: Error('connection lost') } : rpc(name, args))

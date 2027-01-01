@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { OperationFailure } from '@/components/admin/OperationFailure'
 import { getAdminPageRequirement } from '@/lib/admin/accessModel'
 import { canPresentAdminAction, canPresentAdminLink, canPresentOperationalAction } from '@/lib/admin/actionPresentation'
@@ -198,7 +199,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  ])
 
  const rowCompanies = [...new Set(requests.map(row => row.company_id ?? companyId).filter((id): id is string => Boolean(id)))]
- const writableCompanies = new Map(await Promise.all(canUpdate ? rowCompanies.map(async id => [id, await canPresentOperationalAction(['switching.write', 'metering.write', 'billing_underlay.write'], id)] as const) : []))
+ const writableCompanies = new Map(await (canUpdate ? mapWithConcurrency(rowCompanies, 6, async id => [id, await canPresentOperationalAction(['switching.write', 'metering.write', 'billing_underlay.write'], id)] as const) : []))
 
  // Ordinary company staff get the customer task and actual transport state.
  // Manual diagnostic editing stays in the platform workspace below.

@@ -35,3 +35,16 @@ it('andra hinder än vägen gäller även i testmiljön', async () => {
   io.reasons = ['missing_prodat_route', 'actor_conflict']
   expect(await getEdielOutboundReadinessBlocker(message())).toContain('actor_conflict')
 })
+
+// SIM-15. N09 och AT-28 har bara ett hinder i produktionsvyn.
+// Samma mottagare har här flera vägar, men endast rätt familj i rätt miljö får räknas.
+it('prövar Z18V mot testvägen även när produktionsvyn bara saknar en PRODAT-väg', async () => {
+  io.reasons = ['missing_prodat_route']
+  io.routes = [{ ...route, environment: 'production' }, { ...route, message_family: 'UTILTS' }]
+  expect(await getEdielOutboundReadinessBlocker(message())).toBe('prodat_receiver_not_ready:missing_prodat_route')
+  io.routes.push(route)
+  expect(await getEdielOutboundReadinessBlocker(message())).toBeNull()
+  io.routes = [route]
+  expect(await getEdielOutboundReadinessBlocker(message({ environment: 'production' })))
+    .toBe('prodat_receiver_not_ready:missing_prodat_route')
+})

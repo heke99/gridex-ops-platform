@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import {
   resolveInboundAcceptedVersionsRuntime,
   resolveOutboundMessageVersionRuntime,
@@ -49,7 +50,7 @@ export async function settingsRuleVersions<T extends VersionRow>(
     groups.set(key, group)
   }
 
-  return Promise.all([...groups.values()].map(async ({ key, source, rows }) => {
+  return mapWithConcurrency([...groups.values()], 6, async ({ key, source, rows }) => {
     const { message_family: family, message_code: code, message_standard: standard } = rows[0]
     const group = { key, family, code, standard, source, rows, activeCount: competingRules(rows, date) }
     const failed = (error: string) => ({ ...group, error, outbound: null, inbound: null })
@@ -67,5 +68,5 @@ export async function settingsRuleVersions<T extends VersionRow>(
     } catch {
       return failed('Det gick inte att läsa versionen för den här regeln.')
     }
-  }))
+  })
 }

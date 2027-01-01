@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import Link from 'next/link'
 import { getAdminPageRequirement, hasPermissionRequirement } from '@/lib/admin/accessModel'
 import { readCaseOverview, readExtraCases } from '@/lib/cases/caseOverview'
@@ -20,9 +21,9 @@ export default async function CustomerCases({ companyId, customerId, actorUserId
   const scope = { companyId, customerId, actorUserId, isPlatformAdmin, permissions }
   const result = await readResult(async () => {
     const extra = await readExtraCases(scope)
-    return Promise.all(SECTIONS.map(({ tab }) => readCaseOverview({
+    return mapWithConcurrency(SECTIONS, 1, ({ tab }) => readCaseOverview({
     scope, extra, page: 1, ownCount: true, perPage: PER_TAB, filter: { tab, type: null, search: '', gridOwnerId: null, from: null, to: null },
-    })))
+    }))
   }, { definitionVersion: 'case_overview_v1', errorCode: 'CUSTOMER_CASES_UNAVAILABLE' })
   if (result.kind === 'unavailable') return <p role="alert" className="text-sm text-red-800">Ärendena kunde inte läsas. Ladda om sidan om en stund.</p>
   const all = (tab: CaseTab) => {

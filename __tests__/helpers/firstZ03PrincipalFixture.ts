@@ -8,11 +8,14 @@ const customer = uid(9701), contract = uid(9702)
 export async function prepareFirstZ03Principal(db: PGlite, company: string) {
   await db.query(`insert into public.company_memberships(company_id,user_id,membership_role,accepted_at)
     values ($1,$2,'owner',clock_timestamp())`, [company, APPROVER])
+  // Den enda ägaren utses av sig själv. Provet lägger bara till godkännandet av driften.
   await db.query(`insert into gridex_first_z03.owner_bindings(company_id,membership_id,owner_user_id,
       membership_accepted_at,live_approved_at,snapshot_id,readiness_id)
     select m.company_id,m.id,m.user_id,m.accepted_at,s.first_live_send_approved_at,s.configuration_snapshot_id,s.readiness_check_id
     from public.company_memberships m join public.ediel_production_state s on s.company_id=m.company_id
-    where m.company_id=$1 and m.user_id=$2 and s.state='live'`, [company, APPROVER])
+    where m.company_id=$1 and m.user_id=$2 and s.state='live'
+    on conflict (company_id) where revoked_at is null do update set live_approved_at=excluded.live_approved_at,
+      snapshot_id=excluded.snapshot_id,readiness_id=excluded.readiness_id`, [company, APPROVER])
   await db.query(`insert into public.customers(id,company_id,first_name,identity_number)
     values ($1,$2,'Tidigare provkund','SYNTHETIC-EARLIER')`, [customer, company])
   await db.query(`insert into public.customer_contracts(id,company_id,customer_id)

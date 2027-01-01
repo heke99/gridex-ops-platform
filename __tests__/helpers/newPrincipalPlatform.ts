@@ -127,6 +127,9 @@ export async function platform(db: PGlite, everyMigration = false) {
     '20270120680241_grid_owner_send_approval',
     '20270120680242_reopened_route_keeps_registry_link',
     '20270120680243_approved_snapshot_reads_one_row',
+    '20270120680634_first_switch_role_permissions',
+    '20270120680635_automation_account_every_company',
+    '20270120680636_chosen_balance_responsible',
   ]
   const later = everyMigration ? readdirSync('supabase/migrations')
     .filter(file => /^\d{14}_.*\.sql$/.test(file) && !isCaptured(file)).map(file => file.slice(0, -4)) : []
@@ -182,7 +185,7 @@ export async function platform(db: PGlite, everyMigration = false) {
     company_admin: getRoleProfilePermissions('company_admin'),
     operations_agent: [...getRoleProfilePermissions('operations_agent'), ...permissions],
     // Bara i den syntetiska katalogen har registratorn även rätt att ange individuellt pris.
-    operations_manager: [...getRoleProfilePermissions('operations_manager'), ...permissions, 'contracts.create', 'pricing.write', 'operations.write', 'ediel.source.review'],
+    operations_manager: [...getRoleProfilePermissions('operations_manager'), 'contracts.create', 'pricing.write'],
   }
   const keys = (entries: string[]) => [...new Set(entries)].map(k => "'" + k + "'").join(',')
   // Syntetisk extern aktörskatalog. Ingen av aktörerna har ännu kopplats till ett bolag.

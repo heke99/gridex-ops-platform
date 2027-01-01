@@ -1,3 +1,4 @@
+import type { e66BillingReads } from './e66BillingReads'
 import { plannedMarketWindow, instantMicros } from './underlayIntervals'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
@@ -143,6 +144,7 @@ export async function updateMeterValueBillingReadiness(params: {
   sourceMessageId?: string | null
   allowEstimatedValues?: boolean
   commitBillingGate?: CommitBillingGate
+  batchReads?: ReturnType<typeof e66BillingReads>
   qualifiedValues?: ReadonlyMap<string, Record<string, unknown>>
 }): Promise<CanonicalBillingStatus | 'replaced'> {
   await assertPlatformSchemaReady()
@@ -152,7 +154,10 @@ export async function updateMeterValueBillingReadiness(params: {
   const periodEndRaw = params.meterValue.period_end
   if (!companyId) return 'pending_match'
 
-  const normalizedResponse = await supabaseService
+  const shared = params.commitBillingGate && params.qualifiedValues && meteringPointId && periodStartRaw && periodEndRaw
+    ? await params.batchReads?.(companyId, params.meterValue.id, meteringPointId, periodStartRaw, periodEndRaw)
+    : undefined
+  const normalizedResponse = shared ? { data: [{ id: shared.normalizedId }], error: null } : await supabaseService
     .from('normalized_metering_values')
     .select('id')
     .eq('company_id', companyId)
@@ -196,7 +201,7 @@ export async function updateMeterValueBillingReadiness(params: {
   const periodStart = stockholmDateForInstant(periodStartRaw)
   const periodEnd = stockholmDateForInstant(new Date(new Date(periodEndRaw).getTime() - 1))
   const marketEndDate = new Date(Date.parse(periodEndRaw) - 1 + 3600000).toISOString().slice(0, 10)
-  const periodsResponse = await supabaseService
+  const periodsResponse = shared ? { data: [shared.period], error: null } : await supabaseService
     .from('customer_supply_periods')
     .select('*')
     .eq('company_id', companyId)
@@ -223,7 +228,8 @@ export async function updateMeterValueBillingReadiness(params: {
   const contractId = typeof period?.contract_id === 'string' ? period.contract_id : null
   const customerId = typeof period?.customer_id === 'string' ? period.customer_id : null
   let contracts: Array<Record<string, unknown>> = []
-  if (contractId && customerId) {
+  if (shared) contracts = [shared.contract]
+  else if (contractId && customerId) {
     const contractResponse = await supabaseService
       .from('customer_contracts')
       .select('*')

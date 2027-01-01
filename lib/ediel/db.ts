@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { getSupplierAgtUtiltsSetupPackage, matchesSupplierAgtSetupPackage } from '@/lib/ediel/systemTestPackages'
 import { readBusinessAckStatus, readMessageListStatuses } from '@/lib/ediel/inbound/businessAckReadModel'
 import { prodatDocumentValue } from '@/lib/ediel/prodat/prodatDocumentFields'
@@ -623,9 +624,9 @@ export async function listAckMessagesForSources(params: {
   companyId?: string | null
 }): Promise<Map<string, EdielMessageRow[]>> {
   const sourceMessageIds = Array.from(new Set(params.sourceMessageIds.filter(Boolean)))
-  const pairs = await Promise.all(sourceMessageIds.map(async sourceMessageId => [sourceMessageId,
+  const pairs = await mapWithConcurrency(sourceMessageIds, 6, async sourceMessageId => [sourceMessageId,
     await listAckMessagesForSource({ ...params, sourceMessageId }),
-  ] as const))
+  ] as const)
   return new Map(pairs)
 }
 

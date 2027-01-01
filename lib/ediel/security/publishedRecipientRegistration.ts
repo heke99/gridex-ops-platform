@@ -2,7 +2,7 @@ import 'server-only'
 import { X509Certificate } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
-import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
+import { requireRecipientReviewer } from './recipientReviewer'
 import { supabaseService } from '@/lib/supabase/service'
 import { comparePublishedRecipients, publishedRecipientSnapshot, type PublishedEvidencePort } from './publishedRecipientEvidence'
 
@@ -49,7 +49,7 @@ async function register(input:z.infer<typeof selected>,lookup:boolean) {
   try {
     const {companyId,routeId,receiverEdielId,expectedSha256}=selected.parse(input)
     const guard=async()=>{
-      const ctx=await requirePlatformAdminActionAccess()
+      const ctx=await requireRecipientReviewer()
       if (ctx.isPlatformAdmin!==true || ctx.isAdmin!==true || ctx.companyId!==companyId) throw Error()
       return uuid.parse(ctx.userId)
     }
