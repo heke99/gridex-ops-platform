@@ -1,3 +1,4 @@
+import { earlyStartNotice, signatureAdvice } from '@/lib/admin/customerCardAdvice'
 import { signatureEmailBlocker } from '@/lib/customer-contracts/signatureEmailReadiness'
 import { protectedCustomerAccess } from '@/lib/customers/protectedIdentity'
 import { FIRST_MAIL_HOLD, firstMailApproverText } from '@/lib/email/firstMailApproval'
@@ -278,19 +279,19 @@ export default async function ContractSignatureAdminPage({
           <p className="mt-1">{approver} <Link href="/admin/operations/switches#forsta-mejlet" className="font-medium underline">Visa mejlet</Link></p>
         </div>
       ) : null}
-      {query.notice ? (
+      {query.notice === earlyStartNotice ? (
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
-          {query.notice}
+          {earlyStartNotice}
         </div>
       ) : null}
       {query.warning ? (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          {query.warning}
+          {signatureAdvice(query.warning)}
         </div>
       ) : null}
       {query.error ? (
         <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
-          {query.error}
+          {signatureAdvice(query.error)}
         </div>
       ) : null}
 

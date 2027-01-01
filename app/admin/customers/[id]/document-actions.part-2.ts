@@ -1,4 +1,5 @@
 // Extracted from document-actions.ts; keep public imports on the facade module.
+import { documentAdvice, endedMandateAdvice, periodAdvice } from '@/lib/admin/customerCardAdvice'
 import { customerCalendarE73Selection } from '@/lib/ediel/flows/e73CustomerCalendar'
 import { revalidatePath } from 'next/cache'
 
@@ -101,7 +102,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
   if (!customerId) {
     return {
       status: 'error',
-      message: 'Customer ID saknas.',
+      message: 'Välj kund innan du laddar upp dokumentet.',
       documentId: null,
       duplicateDocumentId: null,
     }
@@ -139,7 +140,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
   } catch (error) {
     return {
       status: 'error',
-      message: error instanceof Error ? error.message : 'Kunden kunde inte verifieras mot bolaget.',
+      message: documentAdvice(error),
       documentId: null,
       duplicateDocumentId: null,
     }
@@ -179,7 +180,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
     } catch (error) {
       return {
         status: 'error',
-        message: error instanceof Error ? error.message : 'Mätvärdesperioden kunde inte kontrolleras.',
+        message: periodAdvice(error),
         documentId: null,
         duplicateDocumentId: null,
       }
@@ -269,7 +270,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
       status: 'duplicate',
       message: switchContract
         ? 'Den här fullmakten är redan registrerad för bytet. Ingen ny handling har sparats.'
-        : `Dokumentet finns redan. Befintligt dokument ${existingDocument.id} återanvändes i stället för ny upload.`,
+        : 'Dokumentet finns redan. Det befintliga dokumentet återanvändes.',
       documentId: existingDocument.id,
       duplicateDocumentId: existingDocument.id,
     }
@@ -393,6 +394,10 @@ export async function uploadCustomerAuthorizationDocumentAction(
     autoSendRequestsAfterUploadedFullmakt,
   })
 
+  // Visa de fasta råden om fullmakten. Senare detaljer från nätägarens
+  // och leverantörsbytets svar hör till den interna loggen.
+  const uploadAdvice = [...automationDecision.warnings, ...automationDecision.blockedReasons]
+    .map(reason => reason.replace('Billing-underlag', 'Fakturaunderlag'))
   const archivedDocumentIds: string[] = []
   const revokedPowerOfAttorneyIds: string[] = []
 
@@ -579,9 +584,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
   revalidatePath('/admin/outbound/unresolved')
 
   const message = formatMessageLines([
-    `Dokument ${savedDocument.id} uppladdat och registrerat. ${
-      replaceDocumentId ? 'Ersättningsflöde kördes.' : 'Nytt dokument sparades.'
-    }`,
+    replaceDocumentId ? 'Ersättningsdokumentet sparades.' : 'Dokumentet sparades.',
     createdGridOwnerRequestIds.length
       ? `Begäran till nätägare: ${createdGridOwnerRequestIds.length}.`
       : null,
@@ -590,12 +593,10 @@ export async function uploadCustomerAuthorizationDocumentAction(
       : null,
     switchRequestId ? 'Leverantörsbytet är skapat.' : null,
     switchOutboundId ? 'Utskicket för leverantörsbytet är skapat.' : null,
-    switchEdielMessageId ? `Anmälan om leverantörsbyte skapades automatiskt: ${switchEdielMessageId}.` : null,
-    automationDecision.warnings.length
-      ? `Begränsningar: ${automationDecision.warnings.join(' ')}`
-      : null,
-    automationDecision.blockedReasons.length
-      ? `Automatiska steg stoppades delvis: ${automationDecision.blockedReasons.join(' ')}`
+    switchEdielMessageId ? 'Anmälan om leverantörsbyte skapades automatiskt.' : null,
+    ...uploadAdvice,
+    automationDecision.warnings.length + automationDecision.blockedReasons.length > uploadAdvice.length
+      ? 'Kontrollera leverantörsbytet på kundkortet innan du gör en ny anmälan.'
       : null,
   ])
 
@@ -627,7 +628,7 @@ export async function verifyCustomerAuthorizationDocumentAndRequestDataAction(
   )
 
   if (!customerId || !documentId) {
-    throw new Error('customer_id och document_id krävs')
+    throw new Error('Välj kund och dokument innan du fortsätter.')
   }
 
   const actionContext = await requireCustomerDocumentActionContext(customerId, guard)
@@ -667,7 +668,7 @@ export async function verifyCustomerAuthorizationDocumentAndRequestDataAction(
       ? existingDocument.metadata.signedScopes.map(String).filter(Boolean)
       : []
     if (metadataScopes.length === 0) {
-      throw new Error('Dokumentet saknar signerad fullmaktsscope och kan inte verifieras automatiskt.')
+      throw new Error('Kontrollera vad den signerade fullmakten omfattar innan du verifierar dokumentet.')
     }
     linkedPowerOfAttorney = await savePowerOfAttorney(supabase, {
       customer_id: customerId,
@@ -708,7 +709,7 @@ Verifierad manuellt från kundkortet.`
     // is written.
     const pendingLifecycle = derivePowerOfAttorneyLifecycleStatus(linkedPowerOfAttorney)
     if (pendingLifecycle === 'revoked' || pendingLifecycle === 'replaced' || pendingLifecycle === 'expired') {
-      throw new Error(`Fullmakten är avslutad (${pendingLifecycle}) och kan inte verifieras. En ny fullmakt krävs.`)
+      throw new Error(endedMandateAdvice(pendingLifecycle))
     }
     const pendingRow = linkedPowerOfAttorney as unknown as Record<string, unknown>
     const verificationReview = reviewPoaVerification(pendingRow)
@@ -755,7 +756,7 @@ Verifierad manuellt från kundkortet.`
   }
 
   if (!powerOfAttorneyId) {
-    throw new Error('Fullmakten kunde inte kopplas till ett permanent ID.')
+    throw new Error('Fullmakten kunde inte kopplas till dokumentet. Kontrollera uppgifterna på kundkortet.')
   }
 
   // A stored signed fullmakt is not saved again above, so its validity is
@@ -763,7 +764,7 @@ Verifierad manuellt från kundkortet.`
   // fullmakt is required.
   const linkedLifecycle = derivePowerOfAttorneyLifecycleStatus(linkedPowerOfAttorney)
   if (linkedLifecycle === 'revoked' || linkedLifecycle === 'replaced' || linkedLifecycle === 'expired') {
-    throw new Error(`Fullmakten är avslutad (${linkedLifecycle}) och kan inte användas. En ny fullmakt krävs.`)
+    throw new Error(endedMandateAdvice(linkedLifecycle))
   }
 
   const { data: updatedDocument, error: updateError } = await supabase
@@ -790,7 +791,7 @@ Verifierad manuellt från kundkortet.`
     powerOfAttorneyId,
   })
   if (!signedCoverage) {
-    throw new Error('Signerad fullmaktsscope saknas. Ange exakt omfattning innan dokumentet verifieras.')
+    throw new Error('Ange exakt vad den signerade fullmakten omfattar innan du verifierar dokumentet.')
   }
   const authorizationScopeId = await ensureAuthorizationScopeFromPowerOfAttorney({
     companyId: actionContext.companyId,
@@ -974,7 +975,7 @@ export async function archiveCustomerAuthorizationDocumentAction(
     'Arkiverad manuellt från dokumentkortet.'
 
   if (!customerId || !documentId) {
-    throw new Error('customer_id och document_id krävs')
+    throw new Error('Välj kund och dokument innan du fortsätter.')
   }
 
   const actionContext = await requireCustomerDocumentActionContext(customerId, guard)
@@ -1038,7 +1039,7 @@ export async function setCustomerAuthorizationDocumentActiveAction(
   const documentId = formValue(formData, 'document_id') ?? ''
 
   if (!customerId || !documentId) {
-    throw new Error('customer_id och document_id krävs')
+    throw new Error('Välj kund och dokument innan du fortsätter.')
   }
 
   const actionContext = await requireCustomerDocumentActionContext(customerId, guard)

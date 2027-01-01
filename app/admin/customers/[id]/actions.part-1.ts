@@ -1,4 +1,5 @@
 // Extracted from actions.ts; keep public imports on the facade module.
+import { meteringPointAdvice } from "@/lib/admin/customerCardAdvice"
 import { revalidatePath } from "next/cache"
 
 
@@ -862,15 +863,7 @@ export async function saveMeteringPointAction(
   });
 
   if (!parsedResult.success) {
-    const details = parsedResult.error.issues
-      .map(
-        (issue) =>
-          `${issue.path.join(".") || "fält"}: ${issue.message}`,
-      )
-      .join("; ");
-    throw new Error(
-      `Kunde inte spara mätpunkten. Kontrollera formuläret. ${details}`,
-    );
+    throw new Error(meteringPointAdvice(parsedResult.error.issues));
   }
 
   const parsed = parsedResult.data;
@@ -951,7 +944,7 @@ export async function createCustomerInternalNoteAction(
   const body = (formValue(formData, "body") ?? "").trim();
 
   if (!customerId || !body) {
-    throw new Error("Customer ID eller anteckning saknas");
+    throw new Error("Välj kund och skriv en anteckning.");
   }
 
   const { companyId } = await requireCustomerMutationContext(customerId, guard);
