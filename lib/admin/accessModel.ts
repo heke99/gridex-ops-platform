@@ -250,6 +250,9 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
       'integrations.write',
       'reports.read',
       'audit.read',
+      'communication.write',
+      'ediel.source.review',
+      'billing_underlay.write',
     ],
   },
   white_label_platform_admin: {
@@ -312,6 +315,9 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
       'reports.read',
       'audit.read',
       'tenants.invite',
+      'communication.write',
+      'ediel.source.review',
+      'billing_underlay.write',
     ],
   },
   admin: {
@@ -356,6 +362,9 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
       'integrations.write',
       'reports.read',
       'audit.read',
+      'communication.write',
+      'ediel.source.review',
+      'billing_underlay.write',
     ],
   },
   operations_manager: {
@@ -390,6 +399,11 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
       'poa.write',
       'reports.read',
       'audit.read',
+      'communication.write',
+      'ediel.source.review',
+      'billing_underlay.write',
+      'contracts.read',
+      'contracts.write',
     ],
   },
   operations_agent: {

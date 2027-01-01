@@ -122,7 +122,7 @@ it('visar den styrkta orsaken i arbetskön för plattformsansvarig', async () =>
 
 // r4456: 19.4b. Bolagskortet och användarlistan visar samma åtgärdsbesked.
 it.each([
-  ...['Ediel ID', 'BRP Ediel ID'].map(field => field + ' måste vara 3-35 tecken och bara innehålla A-Z eller 0-9.'),
+  ...['Ediel ID', 'Den balansansvarigas Ediel-id'].map(field => field + ' måste vara 3-35 tecken och bara innehålla A-Z eller 0-9.'),
   ...['Primär kontakt', 'Kundservice', 'Klagomål', 'Dataskydd', 'Fakturering'].map(field =>
     field + ': e-post måste vara en giltig e-postadress. Referens: ABCDEF123456.'),
   'Webbplats måste vara en giltig webbadress. Referens: ABCDEF123456.',

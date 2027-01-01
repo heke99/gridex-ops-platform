@@ -14,7 +14,7 @@ import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteService
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite, guard: vi.fn() }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(() => io.db) }))
-vi.mock('@/lib/admin/guards', () => ({ requireAdminPageAccess: io.guard }))
+vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: io.guard }))
 vi.mock('@/lib/ediel/security/crlSourceProposals', () => ({ readPendingCrlSourceProposals: async () => [] }))
 vi.mock('@/app/admin/ediel/certificate-trust/certificates/actions', () => ({ decideCrlSourceAction: vi.fn(), runCrlSourceProposalsNowAction: vi.fn(), saveCertificateRenewalAction: vi.fn() }))
 

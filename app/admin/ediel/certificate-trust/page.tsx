@@ -1,4 +1,4 @@
-import { requireAdminPageAccess } from '@/lib/admin/guards'
+import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { readTrustAdminOverview, type TrustAdminOverview } from '@/lib/ediel/security/trustAdmin'
 import { crlAlarmPreviousListText } from '@/lib/ediel/security/crl/crlAlarmText'
 import { decideTrustEditionAction, proposeTrustEditionAction } from './actions'
@@ -8,7 +8,7 @@ const title = 'Förtroendeutgåvor och CRL-larm'
 const field = 'w-full rounded border p-2 text-sm'
 
 export default async function CertificateTrustPage() {
-  const guard = await requireAdminPageAccess({ allOf: ['communication.write'] })
+  const guard = await requirePlatformAdminAccess()
   const shared = guard.isPlatformAdmin
     ? <p><a className="underline" href="/admin/ediel/certificate-trust/platform">Nätägarnas gemensamma mottagarcertifikat</a></p> : null
   if (!guard.companyId) {

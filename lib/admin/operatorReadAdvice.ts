@@ -97,9 +97,9 @@ export function companyActionAdvice(error?: string) {
   }
   switch (reason) {
     case 'Ediel ID måste vara 3-35 tecken och bara innehålla A-Z eller 0-9.':
-    case 'BRP Ediel ID måste vara 3-35 tecken och bara innehålla A-Z eller 0-9.':
+    case 'Den balansansvarigas Ediel-id måste vara 3-35 tecken och bara innehålla A-Z eller 0-9.':
     case 'Aktörsprofilen kunde inte sparas.':
-    case 'BRP-inställningen kunde inte sparas.':
+    case 'Balansansvarig kunde inte sparas.':
     case 'Primär kontakt: e-post måste vara en giltig e-postadress.':
     case 'Kundservice: e-post måste vara en giltig e-postadress.':
     case 'Klagomål: e-post måste vara en giltig e-postadress.':

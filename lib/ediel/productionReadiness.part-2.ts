@@ -617,8 +617,8 @@ export async function getCompanyProductionReadiness(
     block(
       "actor",
       "brp_missing",
-      "BRP Ediel-ID saknas",
-      "BRP/balance responsible party måste vara konfigurerad innan production.",
+      "Balansansvarig saknas",
+      "Välj bolagets balansansvarig under Balansansvarig på bolagets sida. Inget avtal eller dokument behövs.",
     );
   if (!supplierRequired) {
     // Covered above.
@@ -626,15 +626,15 @@ export async function getCompanyProductionReadiness(
     pass(
       "actor",
       "brp_active",
-      "Production-BRP är aktiv",
-      "BRP hämtas från ediel_brp_settings för production.",
+      "Balansansvarig är vald",
+      "Bolagets val gäller för hela Sverige.",
     );
   else
     block(
       "actor",
       "brp_not_active",
-      "Production-BRP saknas",
-      "BRP måste finnas i ediel_brp_settings för production. Legacy-fält och actor settings används inte som production-BRP.",
+      "Balansansvarig saknas för drift",
+      "Välj bolagets balansansvarig för drift under Balansansvarig på bolagets sida. Inget avtal eller dokument behövs.",
     );
   if (supplierRequired) {
     const supplyStart = await productionSupplyStartIssues(companyId, productionEnabled);

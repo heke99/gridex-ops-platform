@@ -38,7 +38,7 @@ async function requireCurrentActor(client: ServiceClient, job: ClaimedJob, expec
   const [company, operation] = await Promise.all([
     client.from('companies').select('id,status,is_active').eq('id', job.company_id).maybeSingle(),
     client.rpc('gridex_actor_has_company_permission', {
-      p_actor_user_id: actorUserId, p_company_id: job.company_id, p_permission: 'operations.write',
+      p_actor_user_id: actorUserId, p_company_id: job.company_id, p_permission: 'switching.write',
     }),
   ])
   if (company.error) throw company.error

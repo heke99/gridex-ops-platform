@@ -8,6 +8,7 @@ let db: PGlite
 beforeAll(async () => {
   db = await createRegisteredSupplyDatabase()
   await applyForwardMigration(db,'20270120543000_brp_onboarding_register')
+  await applyForwardMigration(db,'20270120680636_chosen_balance_responsible.sql')
 }, 180000)
 beforeEach(async () => { await db.exec('begin') })
 afterEach(async () => { await db.exec('rollback') })
@@ -31,8 +32,9 @@ it('registrerar och läser i eget bolag under anslutning utan att öppna andra a
   expect((await registerBrp(db,A,{},B.registrar)).error?.code).toBe('42501')
   expect((await db.query("select gridex_brp_declaration_intake.actor_v1($1,$2,'archive',false) allowed",
     [A.company,A.registrar])).rows).toEqual([{allowed:false}])
-  expect((await reviewBrp(db,A,registered,'approve',A.registrar)).error?.code).toBe('42501')
-  expect((await must(reviewBrp(db,A,registered))).registryGroundId).toBeTruthy()
+  expect((await reviewBrp(db,A,registered,'approve',B.registrar)).error?.code).toBe('42501')
+  // En behörig person räcker, även den som registrerade.
+  expect((await must(reviewBrp(db,A,registered,'approve',A.registrar))).registryGroundId).toBeTruthy()
 })
 
 it.each(['paused','suspended','archived','closed','pending_deletion'])('nekar registrering och läsning i %s', async s => {
