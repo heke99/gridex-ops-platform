@@ -15,6 +15,7 @@ git archive "$base" lib/customer-contracts/{contractPriceArea,manualPricingBasis
   quality/handpris-20270110/VANTAR-VAG.patch | tar -x -C "$tmp"
 ln -s "$PWD/node_modules" "$tmp/node_modules"
 cp "$suite/hand-price-path.ts" "$tmp/__tests__/hand-price-path.test.ts"
+cp supabase/migrations/20270120680687_unsigned_manual_draft_basis.sql "$tmp/supabase/migrations/"
 cd "$tmp"
 # Utgå också från originalet när det äldre utkastet skapas.
 sed 's@/intakePriceSnapshot@/beforeIntakePriceSnapshot@' app/admin/customers/actions.part-2.ts > app/admin/customers/before.part-2.ts
@@ -22,5 +23,5 @@ sed 's|\./actions.part-2|./before.part-2|g' app/admin/customers/actions.part-3.t
 cp lib/customers/intakePriceSnapshot.ts lib/customers/beforeIntakePriceSnapshot.ts
 git apply quality/handpris-20270110/VANTAR-VAG.patch
 python3 "$suite/hand-fixture.py"
-export RAYON_NUM_THREADS=1 GOMAXPROCS=1 NODE_OPTIONS="--require=$tmp/scripts/lib/unit-loopback-network-boundary.cjs"
+export TZ=UTC RAYON_NUM_THREADS=1 GOMAXPROCS=1 NODE_OPTIONS="--require=$tmp/scripts/lib/unit-loopback-network-boundary.cjs"
 node_modules/.bin/vitest run --maxWorkers=1 __tests__/hand-price-path.test.ts

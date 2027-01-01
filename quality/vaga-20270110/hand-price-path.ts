@@ -49,6 +49,7 @@ beforeAll(async () => {
     await db.exec(readFileSync("supabase/migrations/20260522_customer_flow_access_repair.sql","utf8"))
     await installJourneyMigrations(db)
     await seedAgentPrincipal(db,extra,'file_export')
+    await db.exec("insert into permissions(key,name,is_active) values ('pricing.write','Pris',true),('contracts.create','Avtal',true) on conflict do nothing")
     await db.exec('grant usage on schema extensions to service_role')
     await db.exec(readFileSync('supabase/migrations/20260819070622_pr164_review_remediation_v2.sql','utf8').match(/^create or replace function private\.gridex_normalize_fixed_area_snapshot_v1[\s\S]*?^\$\$;$/m)![0])
     // Ett novemberpris per kvart. Sista dygnets medel är 1,20 kr, hela månaden 0,91 kr.
@@ -114,19 +115,36 @@ it.each(['fixed','variable_monthly','variable_hourly','variable_quarterly','fixe
     const before = await getCustomerContractById(contract, { companyId: c.id })
     expect(before?.status).toBe('draft')
     expect(before?.price_snapshot).not.toHaveProperty('interval_resolution')
-    // Samma dolda fält som kundkortets ContractForms. Ett obundet utkast använder den vanliga sparvägen.
-    const extraFields = usesAtomicUnsignedEdit(before!) ? {
-      edit_request_id:randomUUID(), expected_updated_at:before!.updated_at, auto_renew_present:'1',
-    } : {}
+    // Den äldre prisraden har ingen prisplan men styr ändå kundkortets väg.
+    expect(usesAtomicUnsignedEdit(before!)).toBe(true)
+    const snapshotRows = () => rows<{id:string,hash:string}>(`select id,snapshot_hash as hash from contract_price_snapshots
+      where company_id=$1 and customer_id=$2 and contract_id=$3 order by id`,[c.id,customer,contract])
+    const originals = await snapshotRows()
+    expect(originals).toHaveLength(1)
     const edit = new FormData()
     for (const [k,v] of Object.entries({
       customer_id:customer, customer_contract_id:contract, site_id:r.createdSiteId!, metering_point_id:r.createdMeteringPointId!,
       contract_type:type,status:'draft',starts_at:days.start,vat_rate:'25',fixed_price_ore_per_kwh:'117',
-      green_fee_mode:'none',invoice_fee_sek:'0',monthly_fee_sek:'30',variable_fee_ore_per_kwh:'3',override_reason:'Provat pris',
-      ...extraFields,
+      green_fee_mode:'none',invoice_fee_sek:'0',monthly_fee_sek:'30',variable_fee_ore_per_kwh:'3',override_reason:'Provavtal',
+      edit_request_id:randomUUID(), expected_updated_at:before!.updated_at, auto_renew_present:'1',
     })) edit.set(k,v)
+    expect(await saveContractWithFeedbackAction(edit)).toMatchObject({ status:'saved', pricingRevised:false })
+    expect(await snapshotRows()).toEqual(originals)
+    const refresh = async () => {
+      const row = await getCustomerContractById(contract, { companyId: c.id })
+      edit.set('edit_request_id', randomUUID())
+      edit.set('expected_updated_at', row!.updated_at)
+      edit.set('acknowledge_current_terms','on')
+    }
+    await refresh()
     const result = await saveContractWithFeedbackAction(edit)
-    expect(result).toMatchObject({status:'saved'})
+    expect(result).toMatchObject({status:'saved',pricingRevised:true})
+    const after = await snapshotRows()
+    expect(after).toHaveLength(2)
+    expect(after).toContainEqual(originals[0])
+    await refresh()
+    expect(await saveContractWithFeedbackAction(edit)).toMatchObject({ status:'saved', pricingRevised:false })
+    expect(await snapshotRows()).toEqual(after)
   }
   const token=randomBytes(32).toString('hex')
   await stack.db().exec(`set role service_role;set request.jwt.claims='{"role":"service_role"}'`)
