@@ -21,42 +21,51 @@ END $guard$;
 -- Sökningarna loggas redan i ediel_certificate_refresh_jobs. Den loggen avgör när det är dags igen.
 CREATE FUNCTION public.ediel_registry_certificate_candidates_v1()
 RETURNS TABLE(actor_id uuid,ediel_id text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
- WITH file AS MATERIALIZED (SELECT source_sha256 FROM gridex_registry_import.governing_registry_file_v1()
- ), routes AS MATERIALIZED (
-  -- Filens egen PRODAT-väg per nätägare, oförändrad sedan inläsningen.
-  SELECT a.id,i.identifier_value legal,lower(r.communication_address) address,coalesce(btrim(r.subaddress),'') sub,
-   count(*) OVER (PARTITION BY a.id) n
-  FROM file f JOIN gridex_registry_import.market_current c ON c.market='EL' AND c.source_sha256=f.source_sha256
-  JOIN gridex_registry_import.market_records m ON m.actor_id=c.actor_id AND m.market=c.market AND m.source_sha256=c.source_sha256
-  JOIN public.platform_market_actors a ON a.id=c.actor_id
-  JOIN public.platform_actor_identifiers i ON i.actor_id=a.id AND i.identifier_type='EdielId' AND i.is_verified AND i.identifier_value=m.record->>'edielId'
-  JOIN public.platform_actor_routes r ON r.actor_id=a.id AND r.environment='production' AND r.registry_market='EL' AND r.message_family='PRODAT'
-   AND r.status NOT IN ('blocked','inactive')
-  JOIN gridex_registry_import.route_market_current rc ON rc.route_id=r.id AND rc.source_sha256=f.source_sha256
-  JOIN gridex_registry_import.route_market_sources z ON z.route_id=r.id AND z.source_sha256=rc.source_sha256 AND z.actor_id=a.id
-   AND z.market='EL' AND z.wire_tuple=gridex_registry_import.route_tuple_v1(r)
-  WHERE m.record->>'countryCode'='SE' AND m.record->'roles' ? 'grid_owner' AND a.status='active' AND a.match_status<>'needs_review'
-   AND a.country_code='SE' AND NOT a.not_seen_in_latest_import AND i.identifier_value NOT IN ('91100','91109')
-   AND r.party_id=i.identifier_value AND r.interchange_party_id=i.identifier_value AND lower(r.communication_type)='smtp'
-   AND r.communication_address ~ '^[^[:space:]@<>;,]+@[^[:space:]@<>;,]+\.[^[:space:]@<>;,]+$' AND NOT r.metadata @> '{"sourceTargetConflict":true}'
- ), usable AS MATERIALIZED (
+ WITH usable AS MATERIALIZED (
   -- Samma krav på certifikatet som i verifieringen.
   SELECT c.actor_id,lower(c.fingerprint_sha256) print,lower(c.metadata->>'lookupEmail') found_at FROM public.platform_actor_certificates c
   WHERE c.environment='production' AND c.purpose='encryption' AND c.status IN ('valid','expires_soon')
    AND nullif(btrim(c.raw_certificate_pem),'') IS NOT NULL AND nullif(btrim(c.fingerprint_sha256),'') IS NOT NULL
    AND (c.valid_from IS NULL OR c.valid_from<=clock_timestamp()) AND c.valid_to>clock_timestamp()
+ ), owners AS MATERIALIZED (
+  -- Filens svenska nätägare för el.
+  SELECT a.id,i.identifier_value legal,c.source_sha256 source
+  FROM gridex_registry_import.governing_registry_file_v1() f JOIN gridex_registry_import.market_current c ON c.market='EL' AND c.source_sha256=f.source_sha256
+  JOIN gridex_registry_import.market_records m ON m.actor_id=c.actor_id AND m.market=c.market AND m.source_sha256=c.source_sha256
+  JOIN public.platform_market_actors a ON a.id=c.actor_id
+  JOIN public.platform_actor_identifiers i ON i.actor_id=a.id AND i.identifier_type='EdielId' AND i.is_verified AND i.identifier_value=m.record->>'edielId'
+  WHERE m.record->>'countryCode'='SE' AND m.record->'roles' ? 'grid_owner' AND a.status='active' AND a.match_status<>'needs_review'
+   AND a.country_code='SE' AND NOT a.not_seen_in_latest_import AND i.identifier_value NOT IN ('91100','91109')
+ ), missing AS MATERIALIZED (
+  -- Oftast tom eller bara några få. En sökning per dygn, eller per timme när den senaste inte gick att genomföra.
+  SELECT o.* FROM owners o WHERE NOT EXISTS(SELECT FROM usable u WHERE u.actor_id=o.id)
+   AND NOT EXISTS(SELECT FROM public.ediel_certificate_refresh_jobs j WHERE j.platform_market_actor_id=o.id
+    AND j.created_at>clock_timestamp()-CASE WHEN j.status IN ('failed','queued','running') THEN interval '1 hour' ELSE interval '20 hours' END)
+ ), routes AS MATERIALIZED (
+  -- Filens egen PRODAT-väg per nätägare, oförändrad sedan inläsningen. Flera vägar ger ingen sökning.
+  SELECT o.id,o.legal,x.address,x.sub FROM owners o CROSS JOIN LATERAL (
+   SELECT min(lower(r.communication_address)) address,min(coalesce(btrim(r.subaddress),'')) sub FROM public.platform_actor_routes r
+   JOIN gridex_registry_import.route_market_current rc ON rc.route_id=r.id AND rc.source_sha256=o.source
+   JOIN gridex_registry_import.route_market_sources z ON z.route_id=r.id AND z.source_sha256=rc.source_sha256 AND z.actor_id=o.id
+    AND z.market='EL' AND z.wire_tuple=gridex_registry_import.route_tuple_v1(r)
+   WHERE r.actor_id=o.id AND r.environment='production' AND r.registry_market='EL' AND r.message_family='PRODAT' AND r.status NOT IN ('blocked','inactive')
+    AND r.party_id=o.legal AND r.interchange_party_id=o.legal AND lower(r.communication_type)='smtp'
+    AND r.communication_address ~ '^[^[:space:]@<>;,]+@[^[:space:]@<>;,]+\.[^[:space:]@<>;,]+$' AND NOT r.metadata @> '{"sourceTargetConflict":true}'
+   HAVING count(*)=1) x
+  WHERE EXISTS(SELECT FROM missing)
+ ), todo AS MATERIALIZED (SELECT r.* FROM missing w JOIN routes r ON r.id=w.id
+ ), stopped AS MATERIALIZED (
+  -- Certifikat som någon har sett spärrade eller som inte godtas.
+  SELECT x.fingerprint_sha256 print FROM gridex_certificate_trust.recipient_revocations x WHERE EXISTS(SELECT FROM todo)
+  UNION SELECT lower(x.fingerprint_sha256) FROM public.platform_actor_certificates x
+   WHERE x.status IN ('invalid','mismatch') AND x.fingerprint_sha256 IS NOT NULL AND EXISTS(SELECT FROM todo)
  )
- SELECT r.id,r.legal FROM routes r
- WHERE r.n=1 AND NOT EXISTS(SELECT FROM usable u WHERE u.actor_id=r.id) AND NOT gridex_unattributed_intake.own_party_v1(r.legal)
+ SELECT r.id,r.legal FROM todo r
+ WHERE NOT gridex_unattributed_intake.own_party_v1(r.legal)
   -- Exakt ett giltigt certifikat på samma adress och underadress. Det ska vara hittat på just den adressen och inte spärrat.
-  AND (SELECT count(DISTINCT u.print)=1 AND bool_or(u.found_at=r.address) AND NOT bool_or(
-     EXISTS(SELECT FROM gridex_certificate_trust.recipient_revocations x WHERE x.fingerprint_sha256=u.print)
-     OR EXISTS(SELECT FROM public.platform_actor_certificates x WHERE lower(x.fingerprint_sha256)=u.print AND x.status IN ('invalid','mismatch')))
+  AND (SELECT count(DISTINCT u.print)=1 AND bool_or(u.found_at=r.address) AND NOT bool_or(u.print IN (SELECT s.print FROM stopped s))
     FROM routes o JOIN usable u ON u.actor_id=o.id AND coalesce(u.found_at,r.address)=r.address
-    WHERE o.id<>r.id AND o.n=1 AND o.address=r.address AND o.sub=r.sub) IS TRUE
-  -- En sökning per dygn, eller per timme när den senaste inte gick att genomföra.
-  AND NOT EXISTS(SELECT FROM public.ediel_certificate_refresh_jobs j WHERE j.platform_market_actor_id=r.id
-   AND j.created_at>clock_timestamp()-CASE WHEN j.status IN ('failed','queued','running') THEN interval '1 hour' ELSE interval '20 hours' END)
+    WHERE o.id<>r.id AND o.address=r.address AND o.sub=r.sub) IS TRUE
  ORDER BY r.legal LIMIT 2
 $$;
 REVOKE ALL ON FUNCTION public.ediel_registry_certificate_candidates_v1() FROM PUBLIC,anon,authenticated,service_role;

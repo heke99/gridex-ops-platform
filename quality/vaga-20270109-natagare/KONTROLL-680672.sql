@@ -1,6 +1,6 @@
 -- Efter migrering 20270120680672. Alla sexton raderna ska visa ok. Kontrollfrågan för 680670 gäller bara före den. Endast läsning.
 SELECT villkor, CASE WHEN stammer THEN 'ok' ELSE 'avviker' END AS resultat FROM (VALUES
-  ('public.ediel_registry_certificate_candidates_v1()', (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=to_regprocedure('public.ediel_registry_certificate_candidates_v1()'))='50f42d36b51c5176458aeaf574fce40e52ae56a10e353e81f9589a439bd23647'),
+  ('public.ediel_registry_certificate_candidates_v1()', (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=to_regprocedure('public.ediel_registry_certificate_candidates_v1()'))='7c82ab4be6942b1a474b1330601e7735206a3e5d5019f8cea6999a1d4bb0b2ce'),
   ('public.ediel_registry_certificate_candidates_v1() anon', has_function_privilege('anon',to_regprocedure('public.ediel_registry_certificate_candidates_v1()'),'execute') IS false),
   ('public.ediel_registry_certificate_candidates_v1() authenticated', has_function_privilege('authenticated',to_regprocedure('public.ediel_registry_certificate_candidates_v1()'),'execute') IS false),
   ('public.ediel_registry_certificate_candidates_v1() service_role', has_function_privilege('service_role',to_regprocedure('public.ediel_registry_certificate_candidates_v1()'),'execute') IS true),
