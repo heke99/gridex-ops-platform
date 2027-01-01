@@ -466,7 +466,7 @@ export default async function PlatformApiClientsPage({ searchParams }: PageProps
                                   <input type="hidden" name="status" value="revoked" />
                                   <input type="hidden" name="revokeKind" value="key_rotation" />
                                   <input type="hidden" name="reason" value="Nyckelrotation från superadmin UI" />
-                                  <button className="w-full rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">Byt nyckel och behåll automatiska besked</button>
+                                  <button className="w-full rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">Återkalla nyckeln (automatiska besked behålls)</button>
                                 </form>
                                 <form action={setIntegrationApiClientStatusAction}>
                                   <input type="hidden" name="clientId" value={client.id} />
