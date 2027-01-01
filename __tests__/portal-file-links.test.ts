@@ -1,6 +1,7 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 
-const io = vi.hoisted(() => ({ sign: vi.fn(), check: vi.fn(), select: vi.fn(), proof: vi.fn() }))
+const io = vi.hoisted(() => ({ sign: vi.fn(), check: vi.fn(), select: vi.fn(), proof: vi.fn(), retired: vi.fn() }))
+vi.mock('@/lib/customer-portal/invoiceFileAvailability', () => ({ readRetiredInvoiceDocuments: io.retired }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.proof, storage: { from: (bucket: string) => ({
   createSignedUrl: (name: string, seconds: number) => io.sign(bucket, name, seconds),
@@ -20,6 +21,7 @@ const row = { id: id(3), company_id: id(1), customer_id: id(2), customer_contrac
 beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', origin)
   vi.resetAllMocks()
+  io.retired.mockResolvedValue(new Set())
   io.sign.mockImplementation((bucket, name) => ({
     data: { signedUrl: origin + '/storage/v1/object/sign/' + bucket + '/' + name + '?token=' + io.sign.mock.calls.length },
   }))
@@ -81,5 +83,30 @@ it('äldre fakturasökvägar behöver ett kvitto för just denna fil', async () 
     p_company_id: scope.companyId, p_customer_id: scope.customerId, p_invoice_id: id(5),
     p_document_ids: [bill.id], p_include_invoice_pdf: false,
   })
+  expect(io.sign).toHaveBeenCalledTimes(1)
+})
+
+it('prövar även det äldre avtalsfältet och stoppar motstridiga kopplingar', async () => {
+  const legacy = { ...row, customer_contract_id: null, contract_id: id(4) }
+  expect(await freshPortalLink(scope, legacy)).toContain('/object/sign/')
+  expect(io.check).toHaveBeenCalledWith({ companyId: scope.companyId, contractId: id(4) })
+  expect(await freshPortalLink(scope, { ...legacy, customer_contract_id: id(7) })).toBeNull()
+  expect(io.sign).toHaveBeenCalledTimes(1)
+})
+
+it('lämnar inte ut en extern länk för en stängd, gallrad eller saknad handling', async () => {
+  const partner = { ...row, file_path: null, public_url: 'https://partner.invalid/file' }
+  expect(await freshPortalLink(scope, { ...partner, status: 'archived' })).toBeNull()
+  io.check.mockRejectedValueOnce(Error('retired'))
+  expect(await freshPortalLink(scope, partner)).toBeNull()
+  io.select.mockReturnValue({ eq: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(),
+    order: vi.fn().mockReturnThis(), range: () => ({ data: [], error: null }) })
+  expect((await refreshPortalFiles(scope, [partner]))[0].portal_download_url).toBeNull()
+})
+
+it('släpper inte en fakturakopia som gallrats under signering', async () => {
+  io.retired.mockResolvedValueOnce(new Set([row.id]))
+  expect(await freshPortalLink(scope, { ...row, invoice_id: id(5), document_type: 'invoice_pdf',
+    customer_contract_id: null, file_path: root + 'invoices/' + id(5) + '/invoice.pdf' }, id(5))).toBeNull()
   expect(io.sign).toHaveBeenCalledTimes(1)
 })

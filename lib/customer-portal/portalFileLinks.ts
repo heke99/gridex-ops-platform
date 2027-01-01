@@ -1,4 +1,5 @@
 import 'server-only'
+import { readRetiredInvoiceDocuments } from './invoiceFileAvailability'
 import { readByIds } from '@/lib/db/completeRead'
 import { requireContractRecordsAvailable } from '@/lib/ediel/retention/customerRecordClasses'
 import { supabaseService } from '@/lib/supabase/service'
@@ -29,9 +30,21 @@ function ownedFile(scope: Scope, row: Row, invoice?: string) {
 }
 
 export async function freshPortalLink(scope: Scope, row: Row, invoice?: string): Promise<string | null> {
-  const file = ownedFile(scope, row, invoice)
-  if (!file || (invoice === undefined && !['available', 'active', 'uploaded', 'signed'].includes(String(row.status)))) return null
+  if (row.company_id !== scope.companyId || row.customer_id !== scope.customerId) return null
+  if (invoice === undefined && !['available', 'active', 'uploaded', 'signed'].includes(String(row.status))) return null
+  if (row.customer_contract_id && row.contract_id && row.contract_id !== row.customer_contract_id) return null
   try {
+    const contract = row.customer_contract_id ?? row.contract_id
+    if (row.document_type === 'complete_agreement' && !contract) return null
+    if (contract != null && (typeof contract !== 'string' || !uuid.test(contract))) return null
+    const check = () => typeof contract === 'string'
+      ? requireContractRecordsAvailable({ companyId: scope.companyId, contractId: contract }) : undefined
+    if (invoice === undefined && !row.file_path) {
+      await check()
+      return externalPortalLink(row.public_url)
+    }
+    const file = ownedFile(scope, row, invoice)
+    if (!file) return null
     // Older PDFs live below the customer root without an invoice folder.
     // The retention ledger must bind that exact object to this invoice row.
     if (file.captured) {
@@ -45,11 +58,6 @@ export async function freshPortalLink(scope: Scope, row: Row, invoice?: string):
         proof.retentionClass !== 'customer_invoice_document_pdf_bytes' || proof.targetId !== row.id ||
         proof.path !== file.path || proof.bucket !== file.bucket) return null
     }
-    const contract = row.customer_contract_id
-    if (row.document_type === 'complete_agreement' && !contract) return null
-    if (contract && (typeof contract !== 'string' || !uuid.test(contract))) return null
-    const check = () => typeof contract === 'string'
-      ? requireContractRecordsAvailable({ companyId: scope.companyId, contractId: contract }) : undefined
     await check()
     const { data, error } = await supabaseService.storage.from(file.bucket).createSignedUrl(file.path, lifetime)
     if (error || !data?.signedUrl) return null
@@ -59,6 +67,8 @@ export async function freshPortalLink(scope: Scope, row: Row, invoice?: string):
       || url.pathname !== '/storage/v1/object/sign/' + file.bucket + '/' + file.path
       || url.searchParams.getAll('token').length !== 1 || !url.searchParams.get('token')?.trim()) return null
     await check()
+    if (invoice !== undefined && (typeof row.id !== 'string' ||
+      (await readRetiredInvoiceDocuments(scope.companyId, invoice, [row.id])).has(row.id))) return null
     return url.href
   } catch {
     // Metadata remains readable during an outage. Never reuse an earlier signature.
@@ -87,7 +97,8 @@ export async function refreshPortalFiles(scope: Scope, rows: Row[]) {
     const ids = candidates.filter(row => (row.source_table ?? ('uploaded_at' in row
       ? 'customer_authorization_documents' : 'customer_documents')) === table).map(row => String(row.id))
     const result = await readByIds<Row>(ids, (batch, from, to) =>
-      tenantSelect(scope.companyId, table, 'id,company_id,customer_id,customer_contract_id,document_type,status,storage_bucket,file_path')
+      tenantSelect(scope.companyId, table, 'id,company_id,customer_id,customer_contract_id,document_type,status,storage_bucket,file_path'
+        + (table === 'customer_documents' ? ',contract_id,public_url' : ''))
         .eq('customer_id', scope.customerId).in('id', batch).order('id').range(from, to))
     for (const row of result) files.set(table + ':' + row.id, row)
   }
@@ -96,7 +107,8 @@ export async function refreshPortalFiles(scope: Scope, rows: Row[]) {
     output.push(...await Promise.all(rows.slice(i, i + 4).map(async row => {
       const table = row.source_table ?? ('uploaded_at' in row ? 'customer_authorization_documents' : 'customer_documents')
       const file = files.get(table + ':' + row.id)
-      const download = file?.file_path ? await freshPortalLink(scope, file) : externalPortalLink(row.public_url)
+      const download = file && (file.file_path || (row.public_url && file.public_url === row.public_url))
+        ? await freshPortalLink(scope, file) : null
       return { ...row, portal_download_url: download }
     })))
   }
