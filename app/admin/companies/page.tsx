@@ -167,7 +167,7 @@ export default async function CompaniesPage({
     <div className="min-h-screen">
       <AdminHeader workspaceMode="platform"
         title="Bolag på plattformen"
-        subtitle="Endast superadmin. En bolagsstatus är plattformens gemensamma source of truth för tenantåtkomst, API, försäljning, automation och outbound."
+        subtitle="Endast för plattformsadministratörer. Bolagets status styr åtkomst, anslutningar, försäljning, automatiska jobb och utskick."
         userEmail={auth.user?.email ?? admin.email ?? null}
       />
 
@@ -176,7 +176,7 @@ export default async function CompaniesPage({
 
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <StatBox label="Bolag" value={companies.length} />
-          <StatBox label="Aktiva/onboarding" value={activeCount} />
+          <StatBox label="Aktiva eller under uppstart" value={activeCount} />
           <StatBox label="Pausade" value={pausedCount} />
           <StatBox label="Blockerare" value={blockedCount} />
         </section>
@@ -289,10 +289,10 @@ export default async function CompaniesPage({
                           Användare
                         </Link>
                         <Link href="/admin/platform/ediel/routes" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-                          Routes
+                          Meddelandevägar
                         </Link>
                         <Link href="/admin/audit" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-                          Audit
+                          Ändringshistorik
                         </Link>
                       </div>
 

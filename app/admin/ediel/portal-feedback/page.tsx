@@ -83,7 +83,7 @@ export default async function EdielPortalFeedbackPage() {
               Om portalen godkänner ett meddelande men Gridex UI visar mismatch ska det inte lösas med hårdkodning. Importera rapporten, skapa rule_conflict/portal_expected_actual_mismatch och uppdatera regression/facit så backendbeslut vinner framåt.
             </p>
             <div className="mt-5 grid gap-3 text-sm md:grid-cols-2">
-              <div className="rounded-2xl bg-white/70 p-4"><strong>Skyddar:</strong><br />E6, Z14/Z15/Z18, UTILTS APERAK/UTILTS_ERR.</div>
+              <div className="rounded-2xl bg-white/70 p-4"><strong>Skyddar:</strong><br />Energitjänster, mätvärden, svar och felbesked.</div>
               <div className="rounded-2xl bg-white/70 p-4"><strong>Blockerar:</strong><br />UI som tvingar positive/negative mot backend.</div>
             </div>
           </section>

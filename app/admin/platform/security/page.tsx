@@ -15,7 +15,7 @@ function label(status: string) {
   if (status === 'missing_table') return 'Tabell saknas'
   if (status === 'rls_disabled') return 'RLS avstängd'
   if (status === 'missing_policy') return 'Policy saknas'
-  if (status === 'missing_company_scope') return 'Company scope saknas'
+  if (status === 'missing_company_scope') return 'Välj ett bolag'
   return status
 }
 
@@ -27,7 +27,7 @@ export default async function PlatformSecurityPage() {
 
   return (
     <div className="min-h-screen">
-      <AdminHeader workspaceMode="platform" title="Säkerhetskontroll" subtitle="Faktisk RLS-policyrapport för risk-tabeller, tenant-scope och service-role-kontroller." userEmail={admin.email} />
+      <AdminHeader workspaceMode="platform" title="Säkerhetskontroll" subtitle="Kontrollera att uppgifter och behörigheter hålls isär mellan bolagen." userEmail={admin.email} />
       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
         <section className="grid gap-4 md:grid-cols-3">
           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -47,14 +47,14 @@ export default async function PlatformSecurityPage() {
         <section className="rounded-3xl border border-slate-200 bg-white shadow-sm">
           <div className="border-b border-slate-100 px-6 py-5">
             <h2 className="text-lg font-semibold text-slate-950">RLS-policyrapport</h2>
-            <p className="mt-1 text-sm text-slate-700">Rapporten läser faktisk databaskatalog via vyn <code>gridex_batch_2c_rls_policy_report_v</code>.</p>
+            <p className="mt-1 text-sm text-slate-700">Rapporten visar de behörighetsregler som gäller i databasen.</p>
           </div>
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-slate-100 text-sm">
               <thead className="bg-slate-50 text-left text-xs uppercase tracking-[0.16em] text-slate-500">
                 <tr>
                   <th className="px-6 py-3">Tabell</th>
-                  <th className="px-6 py-3">Scope</th>
+                  <th className="px-6 py-3">Omfattning</th>
                   <th className="px-6 py-3">RLS</th>
                   <th className="px-6 py-3">Policies</th>
                   <th className="px-6 py-3">Status</th>

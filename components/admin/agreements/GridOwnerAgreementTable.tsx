@@ -59,10 +59,10 @@ export default function GridOwnerAgreementTable({ agreements, atDate, companyByI
             <tr>
               <th className="px-4 py-3">Nätägare</th>
               <th className="px-4 py-3">Bolag</th>
-              <th className="px-4 py-3">Scope</th>
+              <th className="px-4 py-3">Omfattning</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3">Referens</th>
-              <th className="px-4 py-3">Route</th>
+              <th className="px-4 py-3">Meddelandeväg</th>
               <th className="px-4 py-3">Giltighet</th>
               <th className="px-4 py-3 text-right">Åtgärd</th>
             </tr>

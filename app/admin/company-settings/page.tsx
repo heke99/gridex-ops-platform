@@ -116,8 +116,7 @@ export default async function CompanySettingsPage() {
                     Bolagsuppgifter
                   </h2>
                   <p className="mt-1 text-sm text-slate-700">
-                    Dessa uppgifter används i adminytan, onboarding och
-                    kommunikation.
+                    Uppgifterna används när bolaget registreras, administreras och skickar meddelanden.
                   </p>
                   <p className="mt-2 text-sm text-slate-700">Ediel-id: <strong>{company.ediel_id ?? 'Saknas'}</strong> · Driftmiljö: <strong>{isLiveApproved && company.operating_environment === 'production' ? 'Produktion' : 'Test'}</strong></p>
                   {!isLiveApproved ? <p className="mt-1 text-sm text-amber-800">Ert bolag är i testläge tills Gridex har godkänt driftstart.</p> : null}
@@ -451,7 +450,7 @@ export default async function CompanySettingsPage() {
                         defaultValue={company.actor_role ?? ""}
                         readOnly
                         className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-600"
-                        placeholder="Ex. DDQ / ESP / BRP"
+                        placeholder="Ange marknadsroll"
                       />
                     </label>
                     <label className="grid gap-2 text-sm">

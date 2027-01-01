@@ -481,7 +481,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  >
  <option value="all">Alla kanaler</option>
- <option value="partner_api">Partner API</option>
+ <option value="partner_api">Partneranslutning</option>
  <option value="ediel_partner">Ediel partner</option>
  <option value="file_export">Filexport</option>
  <option value="email_manual">Manuell e-post</option>

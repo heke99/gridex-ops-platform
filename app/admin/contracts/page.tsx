@@ -1102,7 +1102,7 @@ export default async function AdminContractsPage({
     <div className="min-h-screen">
       <AdminHeader
         title="Avtal och kampanjer"
-        subtitle="Endast platform admin får skapa, ändra och publicera avtalsmallar, kampanjer och prisvillkor. Elbolagsadmin arbetar med kunder och publicerade avtal men äger inte pris-/avtalslogiken."
+        subtitle="Endast en plattformsadministratör får skapa, ändra och publicera avtalsmallar, kampanjer och prisvillkor. Elbolagsadmin arbetar med kunder och publicerade avtal men äger inte pris-/avtalslogiken."
         userEmail={admin.email}
       />
 
@@ -1583,7 +1583,7 @@ export default async function AdminContractsPage({
                                    )}
                                  </div>
                                  <div>
-                                   API: {publicContractChannelStateLabel(
+                                   Systemanslutning: {publicContractChannelStateLabel(
                                      offer.api_channel_status,
                                      offer.api_available_now,
                                    )}

@@ -206,7 +206,7 @@ export default async function EdielOutboxPage() {
     <div className="min-h-screen bg-slate-50">
       <AdminHeader
         title="Ediels utkorg"
-        subtitle="Kö för CONTRL, APERAK och UTILTS_ERR. Systemet kontrollerar dubbletter och sändningsväg före utskick."
+        subtitle="Kvittenser, svar och felbesked som väntar på att skickas. Systemet kontrollerar mottagare och dubbletter före utskick."
         userEmail={context.email}
         workspaceName={isPlatformAdmin ? 'Gridex Platform' : companyScope.companyName}
         workspaceMode={isPlatformAdmin ? 'platform' : 'tenant'}

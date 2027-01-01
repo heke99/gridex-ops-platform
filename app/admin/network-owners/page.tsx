@@ -73,14 +73,14 @@ function GridOwnerTechnicalActionPanel({ owner }: { owner: Awaited<ReturnType<ty
       <dl className="mt-4 grid gap-2 text-xs text-slate-700">
         <div className="flex justify-between gap-3"><dt>Namn</dt><dd className="text-right font-medium text-slate-950">{owner.name}</dd></div>
         <div className="flex justify-between gap-3"><dt>EDIEL-id</dt><dd className="text-right font-medium text-slate-950">{labelOrDash(owner.ediel_id)}</dd></div>
-        <div className="flex justify-between gap-3"><dt>Platform actor</dt><dd className="max-w-[180px] truncate text-right font-medium text-slate-950">{labelOrDash(owner.platform_market_actor_id)}</dd></div>
+        <div className="flex justify-between gap-3"><dt>Plattformens aktör</dt><dd className="max-w-[180px] truncate text-right font-medium text-slate-950">{labelOrDash(owner.platform_market_actor_id)}</dd></div>
         <div className="flex justify-between gap-3"><dt>Certifikat</dt><dd className="text-right font-medium text-slate-950">{labelOrDash(owner.certificate_status)}</dd></div>
-        <div className="flex justify-between gap-3"><dt>PRODAT-route</dt><dd className="text-right font-medium text-slate-950">{owner.prodat_route_count ?? 0}</dd></div>
+        <div className="flex justify-between gap-3"><dt>Anslutning för avtalsärenden</dt><dd className="text-right font-medium text-slate-950">{owner.prodat_route_count ?? 0}</dd></div>
       </dl>
 
       <div className="mt-4 flex flex-wrap gap-2">
-        <DetailReadinessPill ready={owner.can_use_for_prodat} label="PRODAT" />
-        <DetailReadinessPill ready={owner.can_use_for_utilts} label="UTILTS" />
+        <DetailReadinessPill ready={owner.can_use_for_prodat} label="Avtalsärenden" />
+        <DetailReadinessPill ready={owner.can_use_for_utilts} label="Mätvärden" />
         <DetailReadinessPill ready={owner.can_start_supplier_switch} label="Leverantörsbyte" />
       </div>
 

@@ -131,7 +131,7 @@ export default async function EdielMailboxesPage() {
     <div className="min-h-screen bg-slate-50">
       <AdminHeader
         title="Ediel mailboxes"
-        subtitle="Shared SMTP/IMAP transport för ediel@gridex.se. Mailboxen är fysisk transport; tenant avgörs av EDIFACT route keys."
+        subtitle="Bolagen delar brevlådan ediel@gridex.se. Uppgifterna i varje meddelande avgör vilket bolag det tillhör."
         userEmail={context.email}
         workspaceName="Platform"
         workspaceMode="platform"
@@ -166,7 +166,7 @@ export default async function EdielMailboxesPage() {
 
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-xl font-black text-slate-950">Mailbox status</h2>
+            <h2 className="text-xl font-black text-slate-950">Brevlådans status</h2>
             <div className="flex gap-2">
               <Link href="/admin/inbound-mail" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700">Inbound mail engine</Link>
               <Link href="/admin/inbound-mail/diagnostics" className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white">Diagnostik</Link>
@@ -176,7 +176,7 @@ export default async function EdielMailboxesPage() {
             <table className="min-w-full text-sm">
               <thead className="bg-slate-100 text-left text-xs uppercase tracking-[0.14em] text-slate-600">
                 <tr>
-                  <th className="p-3">Mailbox</th>
+                  <th className="p-3">Brevlåda</th>
                   <th className="p-3">Transport</th>
                   <th className="p-3">Security</th>
                   <th className="p-3">Polling</th>
@@ -204,7 +204,7 @@ export default async function EdielMailboxesPage() {
                       </td>
                       <td className="p-3 text-slate-700">
                         <div>{mailbox.transport_mode ?? 'smtp_imap'} · {mailbox.environment ?? '—'}</div>
-                        <div className="text-xs">SMTP {mailbox.smtp_from ?? mailbox.smtp_host ?? '—'} → {mailbox.smtp_to ?? 'route-specific'}</div>
+                        <div className="text-xs">Utgående mejl {mailbox.smtp_from ?? mailbox.smtp_host ?? '—'} → {mailbox.smtp_to ?? 'route-specific'}</div>
                         <div className="text-xs">IMAP {mailbox.imap_host ?? '—'}</div>
                       </td>
                       <td className="p-3">

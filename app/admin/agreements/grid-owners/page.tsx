@@ -56,7 +56,7 @@ export default async function GridOwnerAgreementsPage({ searchParams }: {
     <div>
       <AdminHeader
         title="Nätägaravtal"
-        subtitle="Platform-only yta för avtal, referenskrav, Application Reference och route-kopplingar som route engine använder innan Z13/Z18 skickas."
+        subtitle="Här hanterar plattformsadministratören avtal och referenser som krävs innan en begäran om energitjänster skickas."
         userEmail={admin.email}
         workspaceMode="platform"
       />

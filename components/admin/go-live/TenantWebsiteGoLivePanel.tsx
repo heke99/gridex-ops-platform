@@ -33,9 +33,7 @@ export function TenantWebsiteGoLivePanel({
             Hemsida, kundintag och kundportal
           </h2>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-700">
-            Samma repeterbara kontroll används för varje bolag. Befintlig production-nyckel
-            återanvänds när den kan identifieras säkert; en pausad credential aktiveras aldrig
-            genom en manuell statusändring.
+            Alla bolag går igenom samma kontroll. En befintlig nyckel återanvänds om den kan identifieras säkert. En pausad nyckel kan inte aktiveras genom att ändra status för hand.
           </p>
         </div>
         <span className={`rounded-full border px-3 py-1 text-xs font-black ${launchReady ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
@@ -49,7 +47,7 @@ export function TenantWebsiteGoLivePanel({
           <div className="mt-1 text-sm font-black text-slate-950">{summary.company.status}</div>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-          <div className="text-xs font-bold uppercase tracking-wide text-slate-500">API-klient</div>
+          <div className="text-xs font-bold uppercase tracking-wide text-slate-500">Anslutet system</div>
           <div className="mt-1 break-words text-sm font-black text-slate-950">{summary.client?.name ?? 'Saknas'}</div>
           <div className="mt-1 text-xs text-slate-600">{summary.client?.status ?? 'ej skapad'}</div>
         </div>
@@ -63,7 +61,7 @@ export function TenantWebsiteGoLivePanel({
           <div className="mt-1 text-sm font-black text-slate-950">
             {readiness?.checks.operation_contract_channel_allowed ? 'Tillåten' : 'Stängd'}
           </div>
-          <div className="mt-1 text-xs text-slate-600">Öppnas endast när production-gaten tillåter nya avtal.</div>
+          <div className="mt-1 text-xs text-slate-600">Öppnas först när driftkontrollen tillåter nya avtal.</div>
         </div>
       </div>
 

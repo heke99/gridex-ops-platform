@@ -71,7 +71,7 @@ export default function ElectricitySupplierForm({ supplier }: Props) {
  <div className="grid gap-4">
  <Input name="name" label="Namn" defaultValue={supplier?.name} required />
  <Input name="org_number" label="Organisationsnummer" defaultValue={supplier?.org_number} />
- <Input name="market_actor_code" label="Market actor code" defaultValue={supplier?.market_actor_code} />
+ <Input name="market_actor_code" label="Aktörens nummer" defaultValue={supplier?.market_actor_code} />
  <Input name="ediel_id" label="EDIEL-id" defaultValue={supplier?.ediel_id} />
  <Input name="contact_name" label="Kontaktperson" defaultValue={supplier?.contact_name} />
  <Input name="email" label="E-post" type="email" defaultValue={supplier?.email} />

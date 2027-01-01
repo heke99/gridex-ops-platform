@@ -41,7 +41,7 @@ export default async function PricingPage() {
     <div className="min-h-screen">
       <AdminHeader
         title="Prismotor – platformstyrd"
-        subtitle="Endast platform admin får skapa, ändra och publicera pris- och avtalslogik. Styr fasta avgifter, påslag, elcertifikat, grön el och kund-/avtalsspecifika komponenter som ska användas i faktureringsunderlaget."
+        subtitle="Endast en plattformsadministratör får skapa, ändra och publicera priser och avtalsvillkor. Styr fasta avgifter, påslag, elcertifikat, grön el och kund-/avtalsspecifika komponenter som ska användas i faktureringsunderlaget."
         userEmail={admin.email}
       />
 

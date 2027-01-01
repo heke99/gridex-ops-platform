@@ -262,7 +262,7 @@ export default function EdielInboundCasesPanel({ cases, technical = false }: { c
  <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5">
  <div className="flex flex-wrap items-start justify-between gap-3">
  <div>
- <h2 className="text-lg font-semibold text-slate-950">Granska inkommande PRODAT</h2>
+ <h2 className="text-lg font-semibold text-slate-950">Granska inkommande avtalsärenden</h2>
  <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-700">
  Inkommande PRODAT skapar ett granskningsärende. Z06/Z10 tillämpas atomärt på valda egna objekt från kvalificerad originalkälla och bevarar varje källbunden strukturversion. Övriga meddelandeflöden granskas enligt sina egna processer.
  </p>
@@ -279,7 +279,7 @@ export default function EdielInboundCasesPanel({ cases, technical = false }: { c
 
  {pending.length === 0 ? (
  <div className="rounded-2xl border border-dashed border-slate-300 p-5 text-sm text-slate-700">
- Inga inkommande PRODAT-ärenden väntar på godkännande.
+ Inga inkommande avtalsärenden väntar på godkännande.
  </div>
  ) : (
  <div className="space-y-4">

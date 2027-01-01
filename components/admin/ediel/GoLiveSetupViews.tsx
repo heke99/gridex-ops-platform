@@ -70,8 +70,8 @@ function Info({ label, value }: { label: string; value: ReactNode }) {
 }
 
 function transportLabel(mode: GoLiveRouteSimulation["transportMode"]): string {
-  if (mode === "shared_platform_mailbox") return "Gridex shared transport";
-  if (mode === "company_specific_mailbox") return "Bolagsspecifik mailbox";
+  if (mode === "shared_platform_mailbox") return "Gridex gemensamma brevlåda";
+  if (mode === "company_specific_mailbox") return "Bolagets egen brevlåda";
   return "Saknas";
 }
 
@@ -86,15 +86,13 @@ function RouteSimulationCard({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-sky-700">
-            Route-simulering
+            Prova meddelandevägen
           </p>
           <h2 className="mt-2 text-xl font-black text-slate-950">
-            Aktivera PRODAT utan manuell receiver
+            Aktivera avtalsärenden med automatiskt val av mottagare
           </h2>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-700">
-            Huvudregeln är enkel: tenantens Ediel-ID skickar, mottagaren löses
-            automatiskt via kund → anläggning → verifierad nätägare, och Gridex
-            shared mailbox är bara transportkanal.
+            Bolagets nummer i Ediel visar vem som skickar. Systemet väljer den verifierade nätägaren för kundens anläggning. Gridex gemensamma brevlåda används för utskicket.
           </p>
         </div>
         <Badge
@@ -110,7 +108,7 @@ function RouteSimulationCard({
 
       <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <Info
-          label="Sender Ediel-ID"
+          label="Avsändarens nummer i Ediel"
           value={
             <span className="font-mono text-xs">
               {simulation.senderEdielId ?? "–"}
@@ -118,16 +116,16 @@ function RouteSimulationCard({
           }
         />
         <Info
-          label="Sender subadress"
+          label="Extra avsändaradress"
           value={simulation.senderSubAddress ?? "Ingen standard-subadress"}
         />
         <Info
           label="Mottagare"
           value="Automatiskt via kundens verifierade nätägare"
         />
-        <Info label="Kvittens" value="CONTRL + APERAK enligt regelmotor" />
+        <Info label="Kvittens" value="Tekniskt kvitto och besked om innehållet" />
         <Info
-          label="Gridex S/MIME transport"
+          label="Skyddad förbindelse via Gridex"
           value={transportReady ? "Redo" : "Saknas"}
         />
         <Info
@@ -138,7 +136,7 @@ function RouteSimulationCard({
           label="Kryptering"
           value={
             simulation.encryptionRequired
-              ? "PRODAT krypteras i production"
+              ? "Meddelanden om avtal är krypterade i drift"
               : "Ej krav"
           }
         />
@@ -150,19 +148,19 @@ function RouteSimulationCard({
           Visa tekniska detaljer
         </summary>
         <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <Info label="Message family" value={simulation.messageFamily} />
+          <Info label="Typ av meddelande" value={simulation.messageFamily} />
           <Info label="Process" value={simulation.processType} />
-          <Info label="Receiver source" value={simulation.receiverSource} />
+          <Info label="Härifrån hämtas mottagaren" value={simulation.receiverSource} />
           <Info
-            label="Fast receiver"
+            label="Fast mottagare"
             value={simulation.receiverEdielId ?? "Dynamisk via nätägare/process"}
           />
           <Info
-            label="Receiver subadress"
-            value={simulation.receiverSubAddress ?? "Endast om route kräver det"}
+            label="Extra mottagaradress"
+            value={simulation.receiverSubAddress ?? "Bara om anslutningen kräver det"}
           />
           <Info
-            label="Application Reference"
+            label="Referens för meddelandet"
             value={simulation.applicationReference ?? "–"}
           />
           <Info label="Transport" value={transportLabel(simulation.transportMode)} />
@@ -170,7 +168,7 @@ function RouteSimulationCard({
             label="Krypteringspolicy"
             value={
               simulation.encryptionRequired
-                ? "Krävs för PRODAT production"
+                ? "Krävs för avtalsärenden i drift"
                 : "Ej krav"
             }
           />
@@ -208,16 +206,13 @@ export function GoLiveSetupOverview({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-700">
-              Go-live setup
+              Inställningar inför start
             </p>
             <h2 className="mt-2 text-xl font-black text-slate-950">
-              Tenant-readiness utan manuell receiver
+              Bolagets startkontroll
             </h2>
             <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-700">
-              Tabellen skiljer på Ediel production, intern kundhantering och
-              hemsida/API. Publicerade avtal och API är separata webbkrav;
-              receiver ska härledas från process och verifierad motpart, inte
-              skrivas för hand i kundintag.
+              Kontrollera avtalsärenden, kundtjänst och hemsida var för sig. Hemsidan kräver publicerade avtal och en anslutning. När du lägger in en kund väljer systemet mottagare utifrån ärendet och den verifierade motparten.
             </p>
           </div>
         </div>
@@ -229,7 +224,7 @@ export function GoLiveSetupOverview({
                 <th className="px-4 py-3">Bolag</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Ediel</th>
-                <th className="px-4 py-3">Routes</th>
+                <th className="px-4 py-3">Meddelandevägar</th>
                 <th className="px-4 py-3">Juridik</th>
                 <th className="px-4 py-3">Nästa steg</th>
               </tr>
@@ -261,7 +256,7 @@ export function GoLiveSetupOverview({
                       </span>
                     </div>
                     <div>
-                      BRP:{" "}
+                      Balansansvarig{" "}
                       <span className="font-mono">
                         {summary.brpEdielId ?? "–"}
                       </span>
@@ -272,10 +267,10 @@ export function GoLiveSetupOverview({
                   </td>
                   <td className="px-4 py-4 text-xs leading-6 text-slate-700">
                     <div>
-                      PRODAT: {summary.hasProdatRoute ? "klar" : "saknas"}
+                      Avtalsärenden {summary.hasProdatRoute ? "klar" : "saknas"}
                     </div>
                     <div>
-                      UTILTS: {summary.hasUtiltsRoute ? "klar" : "saknas"}
+                      Mätvärden {summary.hasUtiltsRoute ? "klar" : "saknas"}
                     </div>
                     <div>
                       Transport:{" "}
@@ -336,16 +331,13 @@ export function CompanyGoLiveSetupPanel({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-700">
-              Tenant setup
+              Bolagets inställningar
             </p>
             <h2 className="mt-2 text-2xl font-black text-slate-950">
               {summary.companyName ?? "Bolag"} · korrekt Ediel-grund
             </h2>
             <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">
-              Här visas det som faktiskt ska sättas per tenant: Ediel-ID, BRP,
-              sender identity, shared transport, route-profiler och juridik.
-              Hemsida/API visas separat och ska inte blockera Ediel production.
-              Subadress visas som route-detalj, inte som obligatorisk tenant-inställning.
+              Ange bolagets nummer i Ediel, balansansvarig och avsändare. Kontrollera brevlåda, meddelandevägar och villkor. Hemsidan kontrolleras separat. Extra adresser krävs bara för vissa anslutningar.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -368,7 +360,7 @@ export function CompanyGoLiveSetupPanel({
             }
           />
           <Info
-            label="BRP"
+            label="Balansansvarig"
             value={
               <span className="font-mono text-xs">
                 {summary.brpEdielId ?? "–"}
@@ -379,7 +371,7 @@ export function CompanyGoLiveSetupPanel({
             label="Subadresspolicy"
             value={
               summary.receiverSubAddressPolicy === "not_required_by_default"
-                ? "Ingen tenant-subadress krävs som standard"
+                ? "Bolaget behöver normalt ingen extra adress"
                 : summary.receiverSubAddressPolicy
             }
           />
@@ -395,23 +387,23 @@ export function CompanyGoLiveSetupPanel({
             label="Transport"
             value={
               summary.sharedMailboxMode === "shared_platform_mailbox"
-                ? "Shared Gridex mailbox"
+                ? "Gridex gemensamma brevlåda"
                 : summary.sharedMailboxMode
             }
           />
           <Info
-            label="Sender identity"
+            label="Avsändare"
             value={
               summary.hasSenderIdentity ? "Verifierad" : "Saknas/ej verifierad"
             }
           />
           <Info
-            label="Hemsida/API"
+            label="Hemsidan"
             value={summary.hasPublishedContracts ? "Publicerade avtal finns" : "Separat webbkrav"}
           />
           <Info
-            label="PRODAT/UTILTS"
-            value={`${summary.hasProdatRoute ? "PRODAT klar" : "PRODAT saknas"} · ${summary.hasUtiltsRoute ? "UTILTS klar" : "UTILTS saknas"}`}
+            label="Avtalsärenden och mätvärden"
+            value={`${summary.hasProdatRoute ? "Avtalsärenden klara" : "Avtalsärenden saknas"} · ${summary.hasUtiltsRoute ? "Mätvärden klara" : "Mätvärden saknas"}`}
           />
         </div>
       </div>

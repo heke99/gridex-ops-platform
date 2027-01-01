@@ -296,13 +296,13 @@ export default async function AdminEdielMessagesPage({
 
  <div className="mt-5 flex flex-wrap gap-2 text-sm">
  <Link href="/admin/ediel/messages" className="rounded-full border border-slate-200 px-3 py-1 text-slate-700 hover:bg-slate-50">Alla</Link>
- <Link href="/admin/ediel/messages?family=PRODAT&direction=inbound" className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-emerald-700">Inkommande PRODAT</Link>
- <Link href="/admin/ediel/messages?family=UTILTS&direction=inbound" className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-emerald-700">Inkommande UTILTS</Link>
+ <Link href="/admin/ediel/messages?family=PRODAT&direction=inbound" className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-emerald-700">Inkommande avtalsärenden</Link>
+ <Link href="/admin/ediel/messages?family=UTILTS&direction=inbound" className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-emerald-700">Inkommande mätvärden</Link>
  <Link href="/admin/ediel/messages?direction=outbound&status=draft" className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-amber-700">Utgående utkast</Link>
  <Link href="/admin/ediel/messages?status=failed" className="rounded-full border border-red-200 bg-red-50 px-3 py-1 text-red-700">Misslyckade</Link>
- <Link href="/admin/ediel/messages?family=CONTRL" className="rounded-full border border-slate-200 px-3 py-1 text-slate-700 hover:bg-slate-50">CONTRL</Link>
- <Link href="/admin/ediel/messages?family=APERAK" className="rounded-full border border-slate-200 px-3 py-1 text-slate-700 hover:bg-slate-50">APERAK</Link>
- <Link href="/admin/ediel/messages?family=UTILTS_ERR" className="rounded-full border border-slate-200 px-3 py-1 text-slate-700 hover:bg-slate-50">UTILTS-felkvittenser</Link>
+ <Link href="/admin/ediel/messages?family=CONTRL" className="rounded-full border border-slate-200 px-3 py-1 text-slate-700 hover:bg-slate-50">Mottagningskvitto</Link>
+ <Link href="/admin/ediel/messages?family=APERAK" className="rounded-full border border-slate-200 px-3 py-1 text-slate-700 hover:bg-slate-50">Svar på meddelandet</Link>
+ <Link href="/admin/ediel/messages?family=UTILTS_ERR" className="rounded-full border border-slate-200 px-3 py-1 text-slate-700 hover:bg-slate-50">Felbesked för mätvärden</Link>
  </div>
  </section>
 
@@ -352,7 +352,7 @@ export default async function AdminEdielMessagesPage({
 
  {isInboundUtilts ? (
  <div className="mt-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
- Inkommande UTILTS: {statusUnavailable || heldOriginalIds.length > 0 ? 'Kvittensstatus hålls för granskning.' : hasTgtResponse ? 'Svar finns redan. Skicka befintlig CONTRL/APERAK/UTILTS_ERR nedan.' : 'Öppna meddelandet eller välj Skapa svar.'}
+ Inkommande mätvärden: {statusUnavailable || heldOriginalIds.length > 0 ? 'Kvittensstatus hålls för granskning.' : hasTgtResponse ? 'Svar finns redan. Skicka befintlig CONTRL/APERAK/UTILTS_ERR nedan.' : 'Öppna meddelandet eller välj Skapa svar.'}
  </div>
  ) : null}
 

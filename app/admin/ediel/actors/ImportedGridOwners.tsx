@@ -43,7 +43,7 @@ export function ImportedGridOwnerSummary({ report }: { report: ImportedGridOwner
                     : <span className="font-medium text-emerald-800">{report.applied ? 'Godkänd' : 'Klarar äldre kontroll'} för {row.families.join(' och ')}.</span>}
                   {row.newOwner && <p className="mt-1 break-words text-slate-700">
                     Ny gemensam nätägare med organisationsnummer {row.orgNumber} och visat namn och Ediel-id.
-                    {row.prodatAddress && <> Teknisk PRODAT-adress {row.prodatAddress}{row.prodatSubaddress && <> med subadress {row.prodatSubaddress}</>}.</>}
+                    {row.prodatAddress && <> Adress för avtalsärenden {row.prodatAddress}{row.prodatSubaddress && <> med subadress {row.prodatSubaddress}</>}.</>}
                   </p>}
                 </td>
               </tr>

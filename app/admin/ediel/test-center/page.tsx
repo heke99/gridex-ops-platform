@@ -9,10 +9,10 @@ import { prepareEdielTestCenterRunAction, releaseEdielTestRunLockAction } from '
 export const dynamic = 'force-dynamic'
 
 const tabs = [
-  { title: 'Leverantör PRODAT', cases: 'L1, L2, L3, L4, L5, L7', href: '/admin/ediel/agt' },
-  { title: 'Leverantör UTILTS', cases: 'UL1, UL2, UL3, UL4, UL6', href: '/admin/ediel/system-tests' },
-  { title: 'Energitjänsteföretag PRODAT', cases: 'E3, E4, E5, E6, E7, E8', href: '/admin/ediel/system-tests' },
-  { title: 'Energitjänsteföretag UTILTS', cases: 'UE1, UE2', href: '/admin/ediel/system-tests' },
+  { title: 'Leverantör avtalsärenden', cases: 'L1, L2, L3, L4, L5, L7', href: '/admin/ediel/agt' },
+  { title: 'Leverantör mätvärden', cases: 'UL1, UL2, UL3, UL4, UL6', href: '/admin/ediel/system-tests' },
+  { title: 'Energitjänsteföretag avtalsärenden', cases: 'E3, E4, E5, E6, E7, E8', href: '/admin/ediel/system-tests' },
+  { title: 'Energitjänsteföretag mätvärden', cases: 'UE1, UE2', href: '/admin/ediel/system-tests' },
   { title: 'Transport & kryptering', cases: 'Okrypterat testläge och S/MIME testläge', href: '/admin/ediel/routes' },
 ]
 
@@ -201,8 +201,8 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
               <option value="esco">Energitjänsteföretag / DGI</option>
             </select>
             <select aria-label="Testsvit" name="testSuite" defaultValue="PRODAT" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
-              <option value="PRODAT">PRODAT</option>
-              <option value="UTILTS">UTILTS</option>
+              <option value="PRODAT">Avtalsärenden</option>
+              <option value="UTILTS">Mätvärden</option>
             </select>
             <select aria-label="Testfall" name="testCaseCode" defaultValue="L1" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
               <option value="L1">L1 - Z03</option>
@@ -212,8 +212,8 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
               <option value="L5">L5 - Z10</option>
               <option value="L7">L7 - Z09F eller Z09G</option>
               <option value="UL1">UL1 - S03</option>
-              <option value="UL2">UL2 - E66-KVART</option>
-              <option value="UL3">UL3 - E66-SCH</option>
+              <option value="UL2">Kvartsvärden</option>
+              <option value="UL3">Schablonvärden</option>
               <option value="UL4">UL4 - S02</option>
               <option value="UL6">UL6 - E31-SCH</option>
               <option value="E3">E3</option>
@@ -300,8 +300,8 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
                 <li>1. Förbereder EDIFACT</li>
                 <li>2. Validerar EDIFACT</li>
                 <li>3. Krypterar med S/MIME vid valt läge</li>
-                <li>4. Skickar via SMTP/TLS</li>
-                <li>5. Väntar på CONTRL och APERAK</li>
+                <li>4. Skickar via krypterad mejlanslutning</li>
+                <li>5. Väntar på mottagningskvitto och svar på meddelandet</li>
               </ol>
             </div>
             <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">

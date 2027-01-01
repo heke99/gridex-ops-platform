@@ -108,7 +108,7 @@ export default async function GridOwnerContactChannelsPage({ params, searchParam
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold text-slate-950">{owner?.name ?? 'Nätägare'}</h2>
-            <p className="mt-1 text-sm text-slate-600">Ediel-ID: {owner?.ediel_id ?? '—'} · Plattformsstandard gäller alla tenants tills en tenant-override finns.</p>
+            <p className="mt-1 text-sm text-slate-600">Ediel-ID: {owner?.ediel_id ?? '—'} · Plattformens standard gäller tills bolaget gör ett eget val.</p>
           </div>
           <Link href="/admin/network-owners" className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-bold text-slate-800 hover:bg-slate-50">Tillbaka till nätägare</Link>
         </div>

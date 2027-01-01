@@ -49,7 +49,7 @@ function ContactForm({ outboxId, attemptId }: { outboxId: string; attemptId: str
       {Object.entries(OUTCOMES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
     <label htmlFor="reportedReceivedAt">Uppgiven mottagningstid, om meddelandet är mottaget<input id="reportedReceivedAt" name="reportedReceivedAt" type="datetime-local" className={FIELD} /></label>
     <label htmlFor="confirmation" className="md:col-span-2">Vad motparten bekräftade<textarea id="confirmation" name="confirmation" required minLength={3} maxLength={500} rows={2} className={FIELD} /></label>
-    <label className="flex items-start gap-2 md:col-span-2"><input type="checkbox" name="resendAgreed" value="yes" className="mt-1" />Motparten har godkänt att filen sänds igen. Det krävs för UTILTS.</label>
+    <label className="flex items-start gap-2 md:col-span-2"><input type="checkbox" name="resendAgreed" value="yes" className="mt-1" />Motparten har godkänt att filen sänds igen. Det krävs för mätvärden.</label>
     <OffsetChoice id="contact-offset" />
     <button type="submit" className="w-fit rounded bg-slate-950 px-4 py-2 font-semibold text-white">Spara kontakt</button>
   </form>
@@ -80,7 +80,7 @@ function RequeueSection({ requeue, outboxId, attemptId, feedback, ok }: { requeu
 function ContrlSection({ cases, outboxId, attemptId, feedback, ok }: { cases: ContrlAfterResend[]; outboxId: string; attemptId: string; feedback: string | null; ok: boolean }) {
   if (cases.length === 0) return null
   return <section aria-labelledby="nekande-svar" className="max-w-3xl space-y-3">
-    <h2 id="nekande-svar" className="text-lg font-semibold">Nekande CONTRL efter ny sändning</h2>
+    <h2 id="nekande-svar" className="text-lg font-semibold">Nekande mottagningskvitto efter ny sändning</h2>
     {feedback ? <p role={ok ? 'status' : 'alert'} className="rounded border p-3 text-sm font-semibold">{feedback}</p> : null}
     <p className="text-sm">Samma fil har sänts två gånger. Den första kan ha tagits emot ändå, och då avvisar mottagaren den andra som en dubblett. Kontakta motparten innan du svarar. Tills dess räknas inget som avvisat.</p>
     {cases.map(({ ackMessageId, decision, unfinished }) => <form key={ackMessageId} action={decideContrlAfterResendAction} className="grid gap-3 rounded border p-4 text-sm">

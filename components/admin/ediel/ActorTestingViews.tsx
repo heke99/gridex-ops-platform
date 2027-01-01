@@ -82,9 +82,9 @@ export function ActorTestingCompanyTable({
             <tr>
               <th className="px-6 py-4">Bolag</th>
               <th className="px-6 py-4">Ediel-id</th>
-              <th className="px-6 py-4">BRP</th>
-              <th className="px-6 py-4">PRODAT</th>
-              <th className="px-6 py-4">UTILTS</th>
+              <th className="px-6 py-4">Balansansvarig</th>
+              <th className="px-6 py-4">Avtalsärenden</th>
+              <th className="px-6 py-4">Mätvärden</th>
               <th className="px-6 py-4">Senast körd</th>
               <th className="px-6 py-4">Produktion</th>
               <th className="px-6 py-4">Åtgärd</th>
@@ -116,7 +116,7 @@ export function ActorTestingCompanyTable({
                 </td>
               </tr>
             ))}
-            {summaries.length === 0 ? <tr><td colSpan={8} className="px-6 py-12 text-center text-slate-600">Inga bolag hittades i detta scope.</td></tr> : null}
+            {summaries.length === 0 ? <tr><td colSpan={8} className="px-6 py-12 text-center text-slate-600">Inga bolag hittades för ditt val.</td></tr> : null}
           </tbody>
         </table>
       </div>
@@ -145,21 +145,21 @@ export function ActorCompanyIdentityCard({ summary }: { summary: ActorTestingSum
         <Info label="White-label plattform" value={c.white_label_platform_id} />
         <Info label="Ediel-id" value={c.ediel_id ?? c.test_ediel_id} />
         <Info label="Roll" value={c.market_role ?? c.actor_role} />
-        <Info label="BRP" value={c.brp_name} />
-        <Info label="BRP Ediel-id" value={c.brp_ediel_id} />
+        <Info label="Balansansvarig" value={c.brp_name} />
+        <Info label="Den balansansvarigas nummer i Ediel" value={c.brp_ediel_id} />
         <Info label="Teknisk kontakt" value={c.technical_contact_email ?? c.primary_contact_email} />
-        <Info label="Mailbox" value={c.ediel_mailbox ?? c.test_mailbox} />
+        <Info label="Brevlåda" value={c.ediel_mailbox ?? c.test_mailbox} />
       </div>
 
       <div className="mt-6 grid gap-4 md:grid-cols-2">
         <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-5">
           <h3 className="font-semibold text-emerald-950">Aktörstester</h3>
-          <p className="mt-2 text-sm text-emerald-800">PRODAT: {summary.prodatPassed}/{summary.prodatTotal} godkända · UTILTS: {summary.utiltsPassed}/{summary.utiltsTotal} godkända</p>
+          <p className="mt-2 text-sm text-emerald-800">Avtalsärenden: {summary.prodatPassed}/{summary.prodatTotal} godkända · mätvärden: {summary.utiltsPassed}/{summary.utiltsTotal} godkända</p>
           <p className="mt-1 text-sm text-emerald-800">Senast körd: {formatDate(summary.latestRunAt)}</p>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5">
           <h3 className="font-semibold text-slate-950">Produktionssättning</h3>
-          <p className="mt-2 text-sm text-slate-700">BRP: {c.brp_status ?? '–'} · Produktionsaktör: {summary.hasProductionActorProfile ? 'Aktiv' : 'Saknas'} · Routes: {summary.hasProductionRoute ? 'Klara' : 'Saknas'} · Mailbox: {summary.hasVerifiedMailbox ? 'Verifierad' : 'Saknas'}</p>
+          <p className="mt-2 text-sm text-slate-700">Balansansvarig: {c.brp_status ?? '–'} · Produktionsaktör: {summary.hasProductionActorProfile ? 'Aktiv' : 'Saknas'} · meddelandevägar: {summary.hasProductionRoute ? 'Klara' : 'Saknas'} · brevlåda: {summary.hasVerifiedMailbox ? 'Verifierad' : 'Saknas'}</p>
           <p className="mt-1 text-sm text-slate-700">Live-status: {c.live_ediel_enabled ? 'Aktiverad' : 'Ej aktiverad'}</p>
         </div>
       </div>
@@ -267,8 +267,8 @@ export function ActorTestPackageCards({ summary, readonly = false }: { summary: 
                             <input aria-label="Felorsak vid nekad/blockerad" name="failure_reason" defaultValue={result?.failure_reason ?? ''} className="rounded-xl border border-slate-300 px-3 py-2 text-sm" placeholder="Ange felorsak om testet inte är godkänt" />
                           </label>
                           <label className="grid gap-1 text-xs font-semibold text-slate-700">
-                            Rå payload / bevisnotering
-                            <textarea aria-label="Rå payload / bevisnotering" name="raw_payload" defaultValue={result?.raw_payload ?? ''} className="min-h-24 rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs" placeholder="Klistra in payload eller portalnotering vid behov" />
+                            Ursprungligt meddelande eller anteckning
+                            <textarea aria-label="Ursprungligt meddelande eller anteckning" name="raw_payload" defaultValue={result?.raw_payload ?? ''} className="min-h-24 rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs" placeholder="Klistra vid behov in meddelandet eller en anteckning från portalen" />
                           </label>
                           <button className="w-fit rounded-xl bg-slate-950 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800">Spara testresultat</button>
                         </form>
@@ -314,7 +314,7 @@ export function ActorProfileGuide({ summary, readonly = false }: { summary: Acto
         <div className="grid gap-3 md:grid-cols-3">
           <TextInput label="Orgnummer" name="org_number" value={c.org_number} />
           <TextInput label="Marknadsroll" name="market_role" value={c.market_role ?? c.actor_role} />
-          <TextInput label="Actor role" name="actor_role" value={c.actor_role ?? c.market_role} />
+          <TextInput label="Roll på elmarknaden" name="actor_role" value={c.actor_role ?? c.market_role} />
         </div>
         <div className="grid gap-3 md:grid-cols-3">
           <TextInput label="Ediel-id bas" name="ediel_id" value={c.ediel_id} />
@@ -322,12 +322,12 @@ export function ActorProfileGuide({ summary, readonly = false }: { summary: Acto
           <TextInput label="Produktions Ediel-id" name="production_ediel_id" value={c.production_ediel_id ?? c.ediel_id} />
         </div>
         <div className="grid gap-3 md:grid-cols-2">
-          <TextInput label="Test sender subaddress" name="test_sender_sub_address" value={c.test_sender_sub_address ?? c.sender_sub_address} />
-          <TextInput label="Produktion sender subaddress" name="production_sender_sub_address" value={c.production_sender_sub_address} />
+          <TextInput label="Extra avsändaradress för prov" name="test_sender_sub_address" value={c.test_sender_sub_address ?? c.sender_sub_address} />
+          <TextInput label="Extra avsändaradress i drift" name="production_sender_sub_address" value={c.production_sender_sub_address} />
         </div>
         <div className="grid gap-3 md:grid-cols-2">
-          <TextInput label="Test mailbox/SMTP" name="test_mailbox" value={c.test_mailbox ?? c.ediel_mailbox} />
-          <TextInput label="Produktions mailbox/SMTP" name="production_mailbox" value={c.production_mailbox ?? c.ediel_mailbox} />
+          <TextInput label="Testbrevlåda" name="test_mailbox" value={c.test_mailbox ?? c.ediel_mailbox} />
+          <TextInput label="Brevlåda i drift" name="production_mailbox" value={c.production_mailbox ?? c.ediel_mailbox} />
         </div>
         <div className="grid gap-3 md:grid-cols-2">
           <TextInput label="Test Application Reference" name="test_application_reference" value={c.test_application_reference} />
@@ -338,13 +338,13 @@ export function ActorProfileGuide({ summary, readonly = false }: { summary: Acto
           <TextInput label="Produktionsmotpart Ediel-id" name="production_counterparty_ediel_id" value={c.production_counterparty_ediel_id} />
         </div>
         <div className="grid gap-3 md:grid-cols-2">
-          <TextInput label="SMTP avsändare" name="smtp_from_email" value={c.support_email ?? c.technical_contact_email ?? c.primary_contact_email} />
-          <Info label="Synk till runtime" value={summary.hasActiveActorProfile ? 'Test/aktörsprofil finns' : 'Saknas – spara profilen'} />
+          <TextInput label="Mejlavsändare" name="smtp_from_email" value={c.support_email ?? c.technical_contact_email ?? c.primary_contact_email} />
+          <Info label="Uppdatera inställningarna" value={summary.hasActiveActorProfile ? 'Test/aktörsprofil finns' : 'Saknas – spara profilen'} />
         </div>
         <div className="grid gap-3 md:grid-cols-4">
-          <TextInput label="BRP namn" name="brp_name" value={c.brp_name} />
-          <TextInput label="BRP Ediel-id / balansansvarig" name="brp_ediel_id" value={c.brp_ediel_id} />
-          <SelectInput label="BRP-status" name="brp_status" value={c.brp_status} options={[['missing', 'Saknas'], ['pending', 'Väntar'], ['active', 'Aktiv']]} />
+          <TextInput label="Namn på balansansvarig" name="brp_name" value={c.brp_name} />
+          <TextInput label="Den balansansvarigas nummer i Ediel" name="brp_ediel_id" value={c.brp_ediel_id} />
+          <SelectInput label="Status för balansansvarig" name="brp_status" value={c.brp_status} options={[['missing', 'Saknas'], ['pending', 'Väntar'], ['active', 'Aktiv']]} />
           <SelectInput label="eSett-status" name="esett_status" value={c.esett_status} options={[['missing', 'Saknas'], ['pending', 'Väntar'], ['ready', 'Klar']]} />
         </div>
         <div className="grid gap-3 md:grid-cols-2">
@@ -411,18 +411,18 @@ export function GoLiveChecklist({
     { label: 'Orgnummer verifierat', ok: Boolean(c.org_number) },
     { label: 'Ediel-id registrerat', ok: Boolean(c.production_ediel_id ?? c.ediel_id) },
     { label: 'Marknadsroll vald', ok: Boolean(c.market_role ?? c.actor_role) },
-    { label: 'BRP Ediel-id registrerat', ok: Boolean(c.brp_ediel_id) },
-    { label: 'BRP aktiv', ok: String(c.brp_status ?? '').toLowerCase() === 'active' },
+    { label: 'Balansansvarig registrerad i Ediel', ok: Boolean(c.brp_ediel_id) },
+    { label: 'Aktiv balansansvarig', ok: String(c.brp_status ?? '').toLowerCase() === 'active' },
     { label: 'eSett-status klar', ok: String(c.esett_status ?? '').toLowerCase() === 'ready' },
     { label: 'Produktionsaktör aktiv', ok: summary.hasProductionActorProfile },
     { label: 'Produktionsroutes skapade', ok: summary.hasProductionRoute },
-    { label: 'Test/AGT-routes separerade från production route', ok: routesAreSeparated },
-    { label: 'Mailbox/SMTP verifierad', ok: summary.hasVerifiedMailbox },
-    { label: 'Godkända PRODAT-tester', ok: summary.prodatPassed === summary.prodatTotal },
-    { label: 'Godkända UTILTS-tester', ok: summary.utiltsPassed === summary.utiltsTotal },
+    { label: 'Prov hålls åtskilda från drift', ok: routesAreSeparated },
+    { label: 'Brevlådan och utskicken är kontrollerade', ok: summary.hasVerifiedMailbox },
+    { label: 'Godkända prov för avtalsärenden', ok: summary.prodatPassed === summary.prodatTotal },
+    { label: 'Godkända prov för mätvärden', ok: summary.utiltsPassed === summary.utiltsTotal },
     { label: 'Inga blockerade Ediel-flöden', ok: summary.blockedTests === 0 },
     { label: 'Inga blockerade faktureringsflöden', ok: true },
-    { label: 'Audit aktiverad', ok: true },
+    { label: 'Ändringar loggas', ok: true },
     { label: 'Superadmin-godkännande krävs', ok: Boolean(c.live_approved_at || canActivateLive) },
   ]
 
@@ -430,7 +430,7 @@ export function GoLiveChecklist({
     <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-lg font-semibold text-slate-950">Go-live checklista</h2>
+          <h2 className="text-lg font-semibold text-slate-950">Checklista inför start</h2>
           <p className="mt-1 text-sm leading-6 text-slate-700">Live aktiveras aldrig automatiskt. Superadmin måste göra sista bekräftelsen.</p>
           <p className="mt-2 text-sm leading-6 text-slate-700">Historiska externa godkännanden är endast evidens. Bolaget måste vara verifierat i aktuell Gridex-runtime via actor_test_results innan live kan aktiveras.</p>
           <p className="mt-2 text-sm leading-6 text-slate-700">“Test/AGT-routes separerade från production route” betyder att testflöden mot Edielportalen/TGT, exempelvis 91100, 23-DDQ och testmailbox, inte får återanvändas när live aktiveras. Production route ska ha egen motpart, egen Application Reference, egen mailbox och miljö production.</p>
@@ -457,7 +457,7 @@ export function GoLiveChecklist({
 
       {summary.routeValidationIssues.length > 0 ? (
         <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-5">
-          <h3 className="font-semibold text-amber-950">Djup route-validering</h3>
+          <h3 className="font-semibold text-amber-950">Fördjupad kontroll av meddelandevägar</h3>
           <ul className="mt-2 space-y-1 text-sm leading-6 text-amber-900">
             {summary.routeValidationIssues.map((issue) => <li key={issue}>{issue}</li>)}
           </ul>
@@ -517,7 +517,7 @@ export function EvidencePackage({
           <div className="flex flex-wrap gap-2">
             <Link href={`${basePath}/${summary.company.id}/evidence/pdf`} className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">Ladda ner PDF</Link>
             <Link href={`${basePath}/${summary.company.id}/evidence/csv`} className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">Ladda ner CSV</Link>
-            <Link href={`${basePath}/${summary.company.id}/evidence/raw`} className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">Rå payload/JSON</Link>
+            <Link href={`${basePath}/${summary.company.id}/evidence/raw`} className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">Ursprungligt meddelande</Link>
           </div>
         ) : null}
       </div>

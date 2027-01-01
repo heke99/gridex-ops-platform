@@ -100,7 +100,7 @@ function RouteCard({
         <div>
           <div className="text-lg font-semibold text-slate-950">{title}</div>
           <div className="mt-1 text-sm text-slate-700">
-            Runtime route + Ediel profile som AGT använder.
+            Meddelandeväg och inställningar för anslutningsprovet.
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -114,13 +114,13 @@ function RouteCard({
       </div>
 
       <div className="mt-4 grid gap-3 md:grid-cols-2">
-        <Field label="Route name" value={route?.route_name} />
+        <Field label="Namn på meddelandevägen" value={route?.route_name} />
         <Field label="Target email" value={route?.target_email} />
-        <Field label="Sender Ediel-id" value={profile?.sender_ediel_id} />
-        <Field label="Receiver Ediel-id" value={profile?.receiver_ediel_id} />
-        <Field label="Sender subaddress" value={profile?.sender_sub_address} />
+        <Field label="Avsändarens nummer i Ediel" value={profile?.sender_ediel_id} />
+        <Field label="Mottagarens nummer i Ediel" value={profile?.receiver_ediel_id} />
+        <Field label="Extra avsändaradress" value={profile?.sender_sub_address} />
         <Field
-          label="Receiver subaddress"
+          label="Extra mottagaradress"
           value={profile?.receiver_sub_address}
         />
         <Field label="Ack mode" value={profile?.ack_mode} />
@@ -305,7 +305,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
         <Field label="Aktörsroll" value={runtime.actor?.actor_role} />
         <Field label="Miljö" value={runtime.actor?.environment} />
         <Field label="Portal Ediel-id" value={portalEdielId} />
-        <Field label="Portal SMTP" value={portalSmtp} />
+        <Field label="Portalens mejladress" value={portalSmtp} />
       </section>
 
       {runtime.issues.length > 0 ? (
@@ -397,12 +397,12 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                   name="balance_responsible_ediel_id"
                   defaultValue={agtActorNotes.balanceResponsibleEdielId ?? ""}
                   className={inputClassName()}
-                  placeholder="BRP-id krävs för L1/L7 Z03/Z09"
+                  placeholder="Ange den balansansvarigas nummer vid prov av anmälan och uppsägning"
                 />
               </label>
               <label className="text-sm text-slate-700">
-                PRODAT sender subaddress
-                <input aria-label="PRODAT sender subaddress"
+                Extra avsändaradress för avtalsärenden
+                <input aria-label="Extra avsändaradress för avtalsärenden"
                   name="prodat_sender_sub_address"
                   defaultValue={
                     runtime.prodat.profile?.sender_sub_address ??
@@ -414,8 +414,8 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                 />
               </label>
               <label className="text-sm text-slate-700">
-                Sender name
-                <input aria-label="Sender name"
+                Avsändarnamn
+                <input aria-label="Avsändarnamn"
                   name="sender_name"
                   defaultValue={
                     runtime.actor?.sender_name ??
@@ -426,16 +426,16 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                 />
               </label>
               <label className="text-sm text-slate-700">
-                Mailbox
-                <input aria-label="Mailbox"
+                Brevlåda
+                <input aria-label="Brevlåda"
                   name="mailbox"
                   defaultValue={runtime.actor?.mailbox ?? "INBOX"}
                   className={inputClassName()}
                 />
               </label>
               <label className="text-sm text-slate-700">
-                SMTP from email
-                <input aria-label="SMTP from email"
+                Avsändarens mejladress
+                <input aria-label="Avsändarens mejladress"
                   name="smtp_from_email"
                   defaultValue={runtime.actor?.smtp_from_email ?? ""}
                   className={inputClassName()}
@@ -443,8 +443,8 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                 />
               </label>
               <label className="text-sm text-slate-700">
-                Reply-to
-                <input aria-label="Reply-to"
+                Svarsadress
+                <input aria-label="Svarsadress"
                   name="smtp_reply_to_email"
                   defaultValue={runtime.actor?.smtp_reply_to_email ?? ""}
                   className={inputClassName()}
@@ -456,7 +456,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
 
           <div className="rounded-2xl border border-slate-200 p-4">
             <div className="mb-3 text-sm font-semibold text-slate-900">
-              Systemtest-inställningar / AGT-routes
+              Inställningar för anslutningsprov
             </div>
             <div className="grid gap-3 md:grid-cols-2">
               <label className="text-sm text-slate-700">
@@ -479,8 +479,8 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                 />
               </label>
               <label className="text-sm text-slate-700">
-                SMTP till testportal
-                <input aria-label="SMTP till testportal"
+                Testportalens mejladress
+                <input aria-label="Testportalens mejladress"
                   name="target_email"
                   defaultValue={portalSmtp ?? ""}
                   className={inputClassName()}
@@ -488,17 +488,17 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                 />
               </label>
               <label className="text-sm text-slate-700">
-                Receiver subaddress PRODAT
-                <input aria-label="Receiver subaddress PRODAT"
+                Extra mottagaradress för avtalsärenden
+                <input aria-label="Extra mottagaradress för avtalsärenden"
                   name="receiver_sub_address"
                   defaultValue={receiverSubaddress ?? ""}
                   className={inputClassName()}
-                  placeholder="t.ex. PRODAT"
+                  placeholder="Extra adress"
                 />
               </label>
               <label className="text-sm text-slate-700">
-                PRODAT application reference
-                <input aria-label="PRODAT application reference"
+                Referens för avtalsärenden
+                <input aria-label="Referens för avtalsärenden"
                   name="prodat_application_reference"
                   defaultValue={
                     runtime.prodat.profile?.application_reference ??
@@ -508,8 +508,8 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                 />
               </label>
               <label className="text-sm text-slate-700">
-                PRODAT default version
-                <input aria-label="PRODAT default version"
+                Förvald version för avtalsärenden
+                <input aria-label="Förvald version för avtalsärenden"
                   name="prodat_default_message_version"
                   defaultValue={
                     runtime.prodat.profile?.default_message_version ?? ""
@@ -519,8 +519,8 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                 />
               </label>
               <label className="text-sm text-slate-700">
-                UTILTS default version
-                <input aria-label="UTILTS default version"
+                Förvald version för mätvärden
+                <input aria-label="Förvald version för mätvärden"
                   name="utilts_default_message_version"
                   defaultValue={
                     runtime.utilts.profile?.default_message_version ?? ""
@@ -550,7 +550,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
 
       <section className="grid gap-4 xl:grid-cols-2">
         <RouteCard
-          title="PRODAT AGT route"
+          title="Anslutning för prov av avtalsärenden"
           family="PRODAT"
           route={runtime.prodat.route}
           profile={runtime.prodat.profile}
@@ -558,7 +558,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
           receiverSubaddress={receiverSubaddress}
         />
         <RouteCard
-          title="UTILTS AGT route"
+          title="Anslutning för prov av mätvärden"
           family="UTILTS"
           route={runtime.utilts.route}
           profile={runtime.utilts.profile}
@@ -645,7 +645,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                       sender-subadress om den finns.
                     </div>
                     <div>
-                      UNB receiver: {portalEdielId ?? "—"}
+                      Angiven mottagare {portalEdielId ?? "—"}
                       {receiverSubaddress ? `:ZZ:${receiverSubaddress}` : ""}
                     </div>
                     <div>
@@ -659,7 +659,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                     <div className="font-semibold">Portal → Aktör</div>
                     <div>
                       Starta testet i Edielportalen och hämta meddelandet{" "}
-                      {testCase.messageCode}. Skapa sedan kvittenserna CONTRL och APERAK
+                      {testCase.messageCode}. Skapa sedan kvittenserna mottagningskvitto och svar på meddelandet
                       från meddelandet.
                     </div>
                   </div>

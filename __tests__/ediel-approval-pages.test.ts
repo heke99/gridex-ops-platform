@@ -257,17 +257,17 @@ it('öppnar Ediel-inställningar med 36 regler och håller tre APERAK-versioner 
   const text = await render(page({ searchParams: Promise.resolve({}) }))
   expect(rules).toHaveLength(36)
   expect(text).toContain('Ediel-inställningar')
-  expect(text).toMatch(/APERAK för PRODAT edifact aktiva regler 1 Outbound selected E2SE6A/)
-  expect(text).toMatch(/APERAK för UTILTS edifact aktiva regler 0 Outbound selected E5SE5A/)
+  expect(text).toMatch(/APERAK för PRODAT edifact aktiva regler 1 Vald för utskick E2SE6A/)
+  expect(text).toMatch(/APERAK för UTILTS edifact aktiva regler 0 Vald för utskick E5SE5A/)
   expect(text).toContain('E2SE3B · Källfamiljen för APERAK kan inte fastställas.')
   expect(text).not.toContain('ediel_aperak_source_family_required')
   expect(text).not.toContain('Det gick inte att läsa versionen för den här regeln.')
 }, 30000)
 
-it('öppnar Ediel runtimekontroll och visar varje APERAK-version eller dess radfel', async () => {
+it('öppnar Kontroll av Ediel och visar varje APERAK-version eller dess radfel', async () => {
   const page = (await import('@/app/admin/platform/ediel/runtime/page')).default
   const html = await renderHtml(page())
-  expect(textContent(html)).toContain('Ediel runtimekontroll')
+  expect(textContent(html)).toContain('Kontroll av Ediel')
   const rows = [...html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map(row => textContent(row[1]))
   function singleRow(label: string) {
     const matches = rows.filter(row => row.includes(label))
@@ -381,7 +381,7 @@ const pages: [string, () => Promise<ReactNode>][] = [
   ['Globala Ediel-regler', async () => (await import('@/app/admin/platform/ediel/rules/page')).default()],
   ['Ediel-versioner', async () => (await import('@/app/admin/platform/ediel/versions/page')).default()],
   ['Förberedelser för Ediel', async () => (await import('@/app/admin/ediel/readiness/page')).default({ searchParams })],
-  ['Route-readiness', async () => (await import('@/app/admin/ediel/route-readiness/page')).default({ searchParams })],
+  ['Kontroll av meddelandevägar', async () => (await import('@/app/admin/ediel/route-readiness/page')).default({ searchParams })],
   ['Aktörsgodkännande (AGT)', async () => (await import('@/app/admin/ediel/agt/page')).default({ searchParams })],
   ['L1 · PRODAT L1 · Z03', async () => (await import('@/app/admin/ediel/agt/[testCaseCode]/page')).default({
     params: Promise.resolve({ testCaseCode: 'L1' }), searchParams,
@@ -391,16 +391,16 @@ const pages: [string, () => Promise<ReactNode>][] = [
   ['Ediel certifikat', async () => (await import('@/app/admin/ediel/certificates/page')).default({})],
   ['Förtroendeutgåvor och CRL-larm', async () => (await import('@/app/admin/ediel/certificate-trust/page')).default()],
   ['Nätägarnas gemensamma mottagarcertifikat', async () => (await import('@/app/admin/ediel/certificate-trust/platform/page')).default({ searchParams: Promise.resolve({}) })],
-  ['Ediel mail readiness', async () => (await import('@/app/admin/ediel/mail-readiness/page')).default()],
+  ['Kontrollera mejl för Ediel', async () => (await import('@/app/admin/ediel/mail-readiness/page')).default()],
   ['Ediel mailboxes', async () => (await import('@/app/admin/ediel/mailboxes/page')).default()],
   ['Ediel Systemtest', async () => (await import('@/app/admin/ediel/system-tests/page')).default({ searchParams })],
   ['Ediel-aktörsregister', async () => (await import('@/app/admin/ediel/actors/page')).default({})],
-  ['Ediel routes', async () => (await import('@/app/admin/ediel/routes/page')).default({})],
+  ['Meddelandevägar', async () => (await import('@/app/admin/ediel/routes/page')).default({})],
   ['Anslut elhandlare', async () => (await import('@/app/admin/ediel/ny-elhandlare/page')).default({ searchParams })],
   ['Anslutningsstatus för Ediel', async () => (await import('@/app/admin/ediel/anslutningsstatus/page')).default({ searchParams: Promise.resolve({}) })],
   ['Ediel-ombud och avtal', async () => (await import('@/app/admin/ediel/ombud/page')).default({ searchParams })],
   ['Kontaktprofil · Provbolag', async () => (await import('@/app/admin/ediel/kontaktprofil/page')).default({ searchParams })],
-  ['BRP i undertecknat avtal', async () => (await import('@/app/admin/ediel/signed-brp-declarations/page')).default({ searchParams })],
+  ['Balansansvarig', async () => (await import('@/app/admin/ediel/signed-brp-declarations/page')).default({ searchParams })],
   ['Aktörstester', async () => (await import('@/app/admin/platform/actor-testing/page')).default()],
   ['Bolag på plattformen', async () => (await import('@/app/admin/companies/page')).default({})],
   ['Fakturaintegrationer', async () => (await import('@/app/admin/billing/integrations/page')).default({ searchParams: Promise.resolve({}) })],

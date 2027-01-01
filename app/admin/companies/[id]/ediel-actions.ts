@@ -291,7 +291,7 @@ async function updateActorSettingStatus(formData: FormData, status: 'test_active
   if (!companyId) throw new Error('Bolag saknas.')
 
   if (status === 'production_live') {
-    throw new Error('Produktionsaktivering måste köras via canonical go-live med aktuell readiness och dry-run.')
+    throw new Error('Gör en ny startkontroll och provkörning innan du sätter bolaget i drift.')
   }
   const profile = await supabaseService
     .from('ediel_actor_settings')
@@ -341,7 +341,7 @@ async function setProductionSendLock(formData: FormData, locked: boolean) {
   const companyId = text(formData.get('company_id'))
   const reason = nullableText(formData.get('reason'))
   if (!companyId) throw new Error('Bolag saknas.')
-  if (!locked) throw new Error('Upplåsning måste köras via canonical go-live/resume med aktuell readiness och dry-run.')
+  if (!locked) throw new Error('Gör en ny startkontroll och provkörning innan du återupptar driften.')
   const { error } = await supabaseService.rpc('canonical_transition_ediel_production', {
     p_company_id: companyId,
     p_target_state: 'paused',
@@ -389,7 +389,7 @@ export async function approveFirstProductionSendAction(formData: FormData) {
     .maybeSingle()
   if (state.error) throw state.error
   if (state.data?.state !== 'live' || !state.data.readiness_check_id) {
-    throw new Error('Canonical live-state och aktuell readiness krävs.')
+    throw new Error('Kontrollera att bolaget är i drift och gör en ny startkontroll.')
   }
   const { error } = await supabaseService.rpc('canonical_approve_first_live_send', {
     p_company_id: companyId,

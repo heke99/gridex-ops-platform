@@ -480,7 +480,7 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
         </div>
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-900">
           <div className="text-2xl font-semibold">{gridOwnerMetric.missingRoute}</div>
-          <div className="mt-1 text-sm font-medium">Sändningsväg för PRODAT saknas</div>
+          <div className="mt-1 text-sm font-medium">Sändningsväg för avtalsärenden saknas</div>
           <div className="mt-1 text-xs">Manuell granskning. Kontrollera sändningsvägen.</div>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-slate-800">
@@ -526,7 +526,7 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
         </form>
         <form action={applyActorAutoSendReadinessAction} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <h2 className="text-base font-semibold text-slate-950">2. Aktivera automatiskt skick</h2>
-          <p className="mt-1 text-sm text-slate-600">Aktiverar bara sändningsvägar där allt är grönt. PRODAT kräver giltigt mottagarcertifikat.</p>
+          <p className="mt-1 text-sm text-slate-600">Bara godkända anslutningar aktiveras. För avtalsärenden krävs ett giltigt certifikat för mottagaren.</p>
           <button className="mt-4 rounded-xl bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700">Aktivera där säkert</button>
         </form>
       </section>
@@ -562,9 +562,9 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
           </label>
           <label className="text-xs font-bold text-slate-700">Sändningsvägar
             <select aria-label="Sändningsvägar" name="family" defaultValue={familyFilter} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
-              <option value="electricity">Elhandel: PRODAT/UTILTS utan GAS</option>
-              <option value="PRODAT">PRODAT</option>
-              <option value="UTILTS">UTILTS</option>
+              <option value="electricity">Avtalsärenden och mätvärden för elhandel</option>
+              <option value="PRODAT">Avtalsärenden</option>
+              <option value="UTILTS">Mätvärden</option>
               <option value="DELFOR">DELFOR</option>
               <option value="all">Alla typer av sändningsvägar</option>
             </select>
@@ -574,13 +574,13 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
               <option value="all">Alla statusar</option>
               <option value="ready">Klar</option>
               <option value="partial">Delvis klar</option>
-              <option value="missing_required_certificate">Saknar PRODAT-certifikat</option>
+              <option value="missing_required_certificate">Saknar certifikat för avtalsärenden</option>
               <option value="blocked">Blockerad</option>
               <option value="needs_review">Behöver granskning</option>
             </select>
           </label>
           <label className="text-xs font-bold text-slate-700">Sök
-            <input aria-label="Sök" name="q" defaultValue={params.q ?? ''} placeholder="Aktör, Ediel-ID, SMTP..." className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
+            <input aria-label="Sök" name="q" defaultValue={params.q ?? ''} placeholder="Aktör, nummer i Ediel eller mejladress" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
           </label>
           <div className="flex items-end gap-2">
             <button className="rounded-xl bg-slate-950 px-3 py-2 text-xs font-bold text-white">Filtrera</button>
@@ -594,7 +594,7 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
         <div className="mb-4 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
           <div>
             <h2 className="text-lg font-semibold text-slate-950">Aktörer</h2>
-            <p className="text-sm text-slate-600">En rad per aktör. Öppna raden för PRODAT/UTILTS, certifikat och blockerande orsaker.</p>
+            <p className="text-sm text-slate-600">En rad per aktör. Öppna den för att kontrollera avtal, mätvärden, certifikat och vad som behöver åtgärdas.</p>
           </div>
           <a href="/admin/ediel/routes" className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Öppna sändningsvägar</a>
         </div>
@@ -608,8 +608,8 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
                     <div className="text-xs text-slate-500">Ediel-ID: {field(actor.ediel_id)} · Roller: {actor.actor_roles.map(roleLabel).join(', ') || '—'}</div>
                   </div>
                   <div className="text-xs text-slate-600">
-                    <div>PRODAT: {actor.prodatCount}</div>
-                    <div>UTILTS: {actor.utiltsCount}</div>
+                    <div>Avtalsärenden: {actor.prodatCount}</div>
+                    <div>Mätvärden: {actor.utiltsCount}</div>
                     <div>Automatiska utskick: {actor.autoSendEnabledCount}/{actor.routeCount}</div>
                   </div>
                   <div>
@@ -642,7 +642,7 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
                           <div className="text-slate-500">Subadress: {field(row.subaddress)} · Applikationsreferens: {field(row.application_reference)}</div>
                         </td>
                         <td className="px-3 py-3 text-slate-700">
-                          <div>SMTP: {field(row.communication_address)}</div>
+                          <div>Utgående mejl: {field(row.communication_address)}</div>
                           <div>Aktör: {field(row.party_id)} · UNB: {field(row.interchange_party_id)}</div>
                         </td>
                         <td className="px-3 py-3">

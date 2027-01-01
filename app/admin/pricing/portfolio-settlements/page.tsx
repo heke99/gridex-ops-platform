@@ -162,7 +162,7 @@ export default async function PortfolioSettlementsPage({
     <div className="min-h-screen bg-slate-50">
       <AdminHeader
         title="Portfölj"
-        subtitle="Superadmin registrerar månadens portföljpris tenant för tenant och separat för SE1–SE4. Endast final och låst avräkning får användas i fakturering."
+        subtitle="Ange månadens portföljpris för varje bolag och elområde. Endast en slutlig och låst avräkning får användas för fakturering."
         userEmail={actor.email}
         workspaceName={selectedCompany?.name ?? undefined}
         workspaceMode="platform"
@@ -172,7 +172,7 @@ export default async function PortfolioSettlementsPage({
         <section className="grid min-w-0 gap-4 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end">
           <form className="contents">
             <label className="grid min-w-0 gap-2 text-sm font-semibold">
-              Tenant
+              Bolag
               <select
                 name="companyId"
                 defaultValue={companyId}
@@ -580,14 +580,14 @@ export default async function PortfolioSettlementsPage({
         )}
 
         <section className="min-w-0 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="font-black">Append-only audit</h2>
+          <h2 className="font-black">Permanent ändringshistorik</h2>
           <div className="mt-3 grid gap-2 text-xs">
             {(auditResult.data ?? []).map((entry) => (
               <div
                 key={entry.id}
                 className="break-words rounded-xl border border-slate-100 p-3"
               >
-                {entry.occurred_at} · {entry.action} · actor {entry.actor_user_id}
+                {entry.occurred_at} · {entry.action} · aktör {entry.actor_user_id}
                 {entry.reason ? ` · ${entry.reason}` : ""}
               </div>
             ))}

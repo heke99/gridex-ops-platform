@@ -211,11 +211,11 @@ export default async function EdielRuleProfilesPage({ searchParams }: { searchPa
               <label className="text-xs font-black uppercase tracking-[0.14em] text-slate-600">
                 Standardfamilj
                 <select aria-label="Standardfamilj" name="defaultFamily" defaultValue="PRODAT" className="mt-1 block w-full rounded-2xl border border-slate-300 bg-white px-3 py-2 text-sm normal-case tracking-normal">
-                  <option value="PRODAT">PRODAT</option>
-                  <option value="UTILTS">UTILTS</option>
-                  <option value="APERAK">APERAK</option>
-                  <option value="CONTRL">CONTRL</option>
-                  <option value="UTILTS_ERR">UTILTS_ERR</option>
+                  <option value="PRODAT">Avtalsärenden</option>
+                  <option value="UTILTS">Mätvärden</option>
+                  <option value="APERAK">Svar på meddelandet</option>
+                  <option value="CONTRL">Mottagningskvitto</option>
+                  <option value="UTILTS_ERR">Fel i mätvärden</option>
                 </select>
               </label>
               <label className="text-xs font-black uppercase tracking-[0.14em] text-slate-600">

@@ -19,7 +19,7 @@ export default async function PlatformGoLivePage() {
     <div className="min-h-screen">
       <AdminHeader
         title="Starta bolag i drift"
-        subtitle="Superadmin-vy för go-live. Här ska test och produktion hållas separerade, live-spärrar visas tydligt och slutlig aktivering kräver bekräftelse."
+        subtitle="Här kontrollerar plattformsadministratören vad som återstår innan bolaget kan starta. Tester hålls åtskilda från drift. Starten kräver bekräftelse."
         userEmail={admin.email}
         workspaceMode="platform"
       />

@@ -215,7 +215,7 @@ function renderCompanyRouteCard(row: CompanyRouteReadinessRow) {
   return (
     <div key={`${row.company_id}-${row.grid_owner_id}-${row.platform_actor_route_id}-${row.message_family}-${row.message_code}-${row.environment}`} className="rounded-xl border border-slate-200 bg-white p-3 text-sm">
       <div className="font-medium text-slate-950">{field(row.grid_owner_name)} · {field(row.message_family)}/{field(row.message_code)} · {field(row.environment)}</div>
-      <div className="mt-1 text-xs text-slate-600">Ediel-ID {field(row.grid_owner_ediel_id)} · blocker {field(row.blocker_code)} · operativ route {field(operationalReady)} · production lock {field(row.production_send_lock_status)}</div>
+      <div className="mt-1 text-xs text-slate-600">Ediel-ID {field(row.grid_owner_ediel_id)} · blocker {field(row.blocker_code)} · operativ meddelandeväg {field(operationalReady)} · sändspärr {field(row.production_send_lock_status)}</div>
       <div className="mt-1 text-xs text-slate-600">{row.readiness_message ?? 'Operativ route eller send-readiness saknas.'}</div>
       <div className="mt-3 flex flex-wrap gap-2">
         {canMaterialize ? (
@@ -234,7 +234,7 @@ function renderCompanyRouteCard(row: CompanyRouteReadinessRow) {
             <input type="hidden" name="companyId" value={row.company_id} />
             <input type="hidden" name="actorSettingId" value={row.sender_settings_id ?? ''} />
             <input type="hidden" name="reason" value="Godkänd från route-readiness efter verifierad production readiness." />
-            <button className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-medium text-amber-900 hover:bg-amber-100">Godkänn första production-send</button>
+            <button className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-medium text-amber-900 hover:bg-amber-100">Godkänn första utskicket</button>
           </form>
         ) : null}
       </div>
@@ -370,8 +370,8 @@ export default async function EdielRouteReadinessPage(props: {
   return (
     <main className="space-y-6">
       <AdminHeader
-        title="Route-readiness"
-        subtitle="Verifiera actor registry, saknade routes och manuella kontaktvägar innan elbolag får skicka i produktion. Bulk-verifiering slår aldrig på autosändning."
+        title="Kontroll av meddelandevägar"
+        subtitle="Kontrollera nätägare, meddelandevägar och manuella kontakter före första utskicket. Att kontrollera flera samtidigt aktiverar inga automatiska utskick."
       />
 
       {error ? (
@@ -394,11 +394,11 @@ export default async function EdielRouteReadinessPage(props: {
       ) : null}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-700 shadow-sm">
-        <h2 className="text-base font-semibold text-slate-950">Så fungerar tenant route-readiness</h2>
+        <h2 className="text-base font-semibold text-slate-950">Så kontrolleras bolagets meddelandevägar</h2>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-600">
-          <li>Global nätägare verifierad i aktörsregistret är <strong>inte</strong> samma sak som att bolagets operativa route är klar.</li>
-          <li>Route-materialisering skapar bolagets operativa route – det är <strong>inte</strong> ett produktionsgodkännande.</li>
-          <li>Produktionsgodkännande blir möjligt <strong>först efter</strong> att en operativ produktions-route finns.</li>
+          <li>Global nätägare verifierad i aktörsregistret är <strong>inte</strong> samma sak som att bolagets operativa meddelandeväg är klar.</li>
+          <li>Att skapa en meddelandeväg för bolaget är <strong>inte</strong> ett produktionsgodkännande.</li>
+          <li>Produktionsgodkännande blir möjligt <strong>först efter</strong> att det finns en meddelandeväg för drift.</li>
           <li>Test och produktion är separata banor. En testroute kan aldrig användas i produktion och tvärtom.</li>
         </ul>
       </section>
@@ -406,7 +406,7 @@ export default async function EdielRouteReadinessPage(props: {
 
 
       <section className="rounded-2xl border border-purple-200 bg-purple-50 p-4 shadow-sm">
-        <h2 className="text-base font-semibold text-purple-950">Bulk-materialisera saknade operativa routes</h2>
+        <h2 className="text-base font-semibold text-purple-950">Skapa de meddelandevägar som saknas</h2>
         <p className="mt-1 text-sm text-purple-900">
           Kör först dry-run. Apply skapar bara bolagets operativa routes för verifierade kandidater och reparerar relaterade null-route-rader. Den skickar aldrig SMTP och godkänner aldrig produktion.
         </p>
@@ -425,8 +425,8 @@ export default async function EdielRouteReadinessPage(props: {
           </select>
           <select aria-label="Meddelandefamilj" name="messageFamily" defaultValue={filters.messageFamily ?? 'PRODAT'} className="rounded-xl border border-purple-200 px-3 py-2 text-sm">
             <option value="">Alla familjer</option>
-            <option value="PRODAT">PRODAT</option>
-            <option value="UTILTS">UTILTS</option>
+            <option value="PRODAT">Avtalsärenden</option>
+            <option value="UTILTS">Mätvärden</option>
           </select>
           <select aria-label="Läge" name="mode" defaultValue="dry-run" className="rounded-xl border border-purple-200 px-3 py-2 text-sm">
             <option value="dry-run">Dry-run</option>
@@ -437,7 +437,7 @@ export default async function EdielRouteReadinessPage(props: {
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <h2 className="text-base font-semibold text-slate-950">Sök bolags-routes</h2>
+        <h2 className="text-base font-semibold text-slate-950">Sök bolagets meddelandevägar</h2>
         <form className="mt-3 grid gap-2 md:grid-cols-6">
           <input aria-label="Nätägare eller Ediel-ID (t.ex. 25600)" name="q" defaultValue={filters.query ?? ''} placeholder="Nätägare eller Ediel-ID (t.ex. 25600)" className="rounded-xl border border-slate-300 px-3 py-2 text-sm md:col-span-2" />
           <select aria-label="Miljö" name="env" defaultValue={filters.environment ?? ''} className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
@@ -447,8 +447,8 @@ export default async function EdielRouteReadinessPage(props: {
           </select>
           <select aria-label="Meddelandefamilj" name="family" defaultValue={filters.messageFamily ?? ''} className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
             <option value="">Alla familjer</option>
-            <option value="PRODAT">PRODAT</option>
-            <option value="UTILTS">UTILTS</option>
+            <option value="PRODAT">Avtalsärenden</option>
+            <option value="UTILTS">Mätvärden</option>
           </select>
           <input aria-label="Message code (Z01)" name="mcode" defaultValue={filters.messageCode ?? ''} placeholder="Message code (Z01)" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           <input aria-label="Blocker code" name="blocker" defaultValue={filters.blockerCode ?? ''} placeholder="Blocker code" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
@@ -459,7 +459,7 @@ export default async function EdielRouteReadinessPage(props: {
 
       {productionCompanyRows.length > 0 ? (
         <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-sm">
-          <h2 className="text-base font-semibold text-amber-950">Produktions-routes som kräver åtgärd</h2>
+          <h2 className="text-base font-semibold text-amber-950">Meddelandevägar i drift som behöver åtgärdas</h2>
           <p className="mt-1 text-sm text-amber-900">Materialisera operativ produktions-route innan kundautomation försöker finalisera Z01. Produktionsgodkännande visas först när operativ route finns och låset är aktivt.</p>
           <div className="mt-4 grid gap-3">
             {productionCompanyRows.map((row) => renderCompanyRouteCard(row))}
@@ -473,7 +473,7 @@ export default async function EdielRouteReadinessPage(props: {
 
       {testCompanyRows.length > 0 ? (
         <section className="rounded-2xl border border-sky-200 bg-sky-50 p-4 shadow-sm">
-          <h2 className="text-base font-semibold text-sky-950">Test-routes som kräver åtgärd</h2>
+          <h2 className="text-base font-semibold text-sky-950">Meddelandevägar för prov som behöver åtgärdas</h2>
           <p className="mt-1 text-sm text-sky-900">Testbanan är helt separat från produktion. Produktionsgodkännande visas aldrig för testrader.</p>
           <div className="mt-4 grid gap-3">
             {testCompanyRows.map((row) => renderCompanyRouteCard(row))}
@@ -483,7 +483,7 @@ export default async function EdielRouteReadinessPage(props: {
 
       {otherCompanyRows.length > 0 ? (
         <section className="rounded-2xl border border-slate-200 bg-slate-50 p-4 shadow-sm">
-          <h2 className="text-base font-semibold text-slate-950">Routes utan tydlig miljö</h2>
+          <h2 className="text-base font-semibold text-slate-950">Meddelandevägar utan tydlig miljö</h2>
           <div className="mt-4 grid gap-3">
             {otherCompanyRows.map((row) => renderCompanyRouteCard(row))}
           </div>
@@ -492,7 +492,7 @@ export default async function EdielRouteReadinessPage(props: {
 
       {companyRouteRows.length === 0 ? (
         <section className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600 shadow-sm">
-          Inga bolags-routes matchar nuvarande filter.
+          Inga meddelandevägar matchar ditt val.
         </section>
       ) : null}
 
@@ -507,7 +507,7 @@ export default async function EdielRouteReadinessPage(props: {
 
       <section className="grid gap-4 lg:grid-cols-2">
         <form action={bulkRouteReadinessByStatusAction} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <h2 className="text-base font-semibold text-slate-950">Bulkhantera route-readiness</h2>
+          <h2 className="text-base font-semibold text-slate-950">Kontrollera flera meddelandevägar</h2>
           <p className="mt-1 text-sm text-slate-600">Kör samma åtgärd på upp till 500 rader med vald status. Bulk-verifiering sätter aldrig autosändning till på.</p>
           <div className="mt-4 grid gap-3 md:grid-cols-3">
             <select aria-label="Beredskapsstatus" name="readinessStatus" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
@@ -515,7 +515,7 @@ export default async function EdielRouteReadinessPage(props: {
             </select>
             <select aria-label="Massåtgärd" name="bulkAction" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
               <option value="create_review">Skapa manual review</option>
-              <option value="verify_manual_send">Verifiera route för manuell sändning</option>
+              <option value="verify_manual_send">Verifiera meddelandeväg för manuell sändning</option>
               <option value="mark_not_relevant">Markera ej relevant</option>
               <option value="contact_only_supplier">Markera suppliers contact-only</option>
             </select>
@@ -536,10 +536,10 @@ export default async function EdielRouteReadinessPage(props: {
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-4 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
           <div>
-            <h2 className="text-lg font-semibold text-slate-950">Saknade och verifierade routes</h2>
+            <h2 className="text-lg font-semibold text-slate-950">Saknade och verifierade meddelandevägar</h2>
             <p className="text-sm text-slate-600">Nätägare kräver PRODAT för kritiska marknadsflöden. UTILTS är rekommenderad för mätvärden. Suppliers kan vara contact-only.</p>
           </div>
-          <div className="flex flex-wrap gap-2"><a href="/api/admin/ediel/route-readiness/export" className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Exportera route CSV</a><a href="/api/admin/ediel/supplier-contacts/export" className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Exportera kontakter CSV</a></div>
+          <div className="flex flex-wrap gap-2"><a href="/api/admin/ediel/route-readiness/export" className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Hämta meddelandevägar som fil</a><a href="/api/admin/ediel/supplier-contacts/export" className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Exportera kontakter CSV</a></div>
         </div>
 
         <div className="overflow-x-auto">
@@ -550,7 +550,7 @@ export default async function EdielRouteReadinessPage(props: {
                 <th className="px-3 py-3">Roll</th>
                 <th className="px-3 py-3">Familj</th>
                 <th className="px-3 py-3">Status</th>
-                <th className="px-3 py-3">Route</th>
+                <th className="px-3 py-3">Meddelandeväg</th>
                 <th className="px-3 py-3">Kontakt</th>
                 <th className="px-3 py-3">Åtgärd</th>
               </tr>
@@ -633,7 +633,7 @@ export default async function EdielRouteReadinessPage(props: {
                 )
               })}
               {sortedRows.length === 0 ? (
-                <tr><td colSpan={7} className="px-3 py-8 text-center text-sm text-slate-500">Ingen route-readiness data hittades.</td></tr>
+                <tr><td colSpan={7} className="px-3 py-8 text-center text-sm text-slate-500">Inga uppgifter om meddelandevägar hittades.</td></tr>
               ) : null}
             </tbody>
           </table>

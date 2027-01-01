@@ -218,7 +218,7 @@ export default async function CompanyUsersPage({
           <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-sm">
             <p className="text-sm font-medium text-amber-700">Historik bevaras</p>
             <p className="mt-2 text-sm leading-6 text-amber-800">
-              Skapade kunder, avtal, mätvärden och audit logs kopplas inte bort när en användare avaktiveras.
+              Kunder, avtal, mätvärden och ändringshistorik finns kvar när du inaktiverar en användare.
             </p>
           </div>
         </section>
@@ -227,7 +227,7 @@ export default async function CompanyUsersPage({
         {usersLoadError ? (
           <div className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
             <p className="font-semibold">Användarlistan kunde inte läsas från databasen.</p>
-            <p className="mt-1">Sidan laddar ändå så att du kan kontrollera bolaget. Kör användar-/rollmigrationen eller kontrollera company_memberships-kolumnerna.</p>
+            <p className="mt-1">Du kan fortfarande kontrollera bolaget. Be en administratör kontrollera användarnas roller och kopplingar till bolaget.</p>
             <p className="mt-2 font-mono text-xs">{usersLoadError}</p>
             <Link href={reloadHref} className="mt-2 inline-block font-semibold underline">Läs in igen</Link>
           </div>

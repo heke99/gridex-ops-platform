@@ -410,7 +410,7 @@ function CreateAndSendSystemTestOutboundForRunForm({
         type="submit"
         className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-black text-white hover:bg-emerald-800"
       >
-        Skapa och skicka PRODAT från Systemtest
+        Skapa och skicka avtalsärenden från Systemtest
       </button>
     </form>
   );
@@ -648,7 +648,7 @@ function ExpectedActualPanel({
               <th className="px-3 py-2 font-semibold">Steg</th>
               <th className="px-3 py-2 font-semibold">Förväntat</th>
               <th className="px-3 py-2 font-semibold">Faktiskt</th>
-              <th className="px-3 py-2 font-semibold">Payload-kontroll</th>
+              <th className="px-3 py-2 font-semibold">Kontroll av meddelande</th>
               <th className="px-3 py-2 font-semibold">Status/diff</th>
             </tr>
           </thead>
@@ -709,7 +709,7 @@ function ExpectedActualPanel({
                   {match.message ? (
                     <MessageMarkerGrid message={match.message} />
                   ) : (
-                    <span className="text-slate-500">Ingen payload ännu</span>
+                    <span className="text-slate-500">Ingen meddelandeinnehåll ännu</span>
                   )}
                 </td>
                 <td className="px-3 py-3 text-slate-700">
@@ -946,7 +946,7 @@ export default async function SystemTestCasePage({
 
       {["blocked", "diagnostic", "recorded"].includes(query.validationStatus ?? "") ? (
         <section role="status" className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-900">
-          <h2 className="font-semibold">Payload-diagnostik</h2>
+          <h2 className="font-semibold">Felsök meddelandet</h2>
           <p>{query.validationStatus === "recorded"
             ? "Körningsbunden diagnostik: kontrollera artefakten på den valda körningen nedan."
             : "Fristående diagnostik. Ingen testkörning skapas, startas eller ändras av denna validering."}</p>
@@ -1128,14 +1128,13 @@ export default async function SystemTestCasePage({
             <strong>{systemTestRuntime?.actorEdielId ?? "saknas"}</strong>.
           </li>
           <li>
-            När portalen skickar inbound UTILTS/PRODAT/ACK: klicka på{" "}
+            När portalen skickar mätvärden, avtalsärenden eller kvittenser väljer du{" "}
             <strong>Importera via IMAP och synka</strong> här nedan. Knappen
             pollar IMAP direkt från testfallssidan.
           </li>
           <li>
             Importformuläret skickar med{" "}
-            <strong>tgtTestCaseCode={testCase.testCaseCode}</strong>, så
-            payloaden kopplas till rätt aktiv run och inte till fel E66-test.
+            <strong>tgtTestCaseCode={testCase.testCaseCode}</strong>, så att meddelandet hamnar på rätt prov.
           </li>
           <li>
             Kontrollera kedjan under Aktiva körningar. Gridex skapar nästa svar
@@ -1172,8 +1171,8 @@ export default async function SystemTestCasePage({
             value={testCase.testCaseCode}
           />
           <label className="block text-sm font-medium text-slate-700">
-            Mailbox-id eller tomt för aktiv testmailbox
-            <input aria-label="Mailbox-id eller tomt för aktiv testmailbox"
+            Brevlådans nummer eller tomt för den aktiva testbrevlådan
+            <input aria-label="Brevlådans nummer eller tomt för den aktiva testbrevlådan"
               name="mailbox"
               placeholder="Lämna tomt för DB-konfigurerad testmailbox"
               className="mt-1 block w-full rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm"
@@ -1205,7 +1204,7 @@ export default async function SystemTestCasePage({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold text-slate-950">
-              Payload-validator
+              Kontrollera meddelandet
             </h2>
             <p className="mt-1 max-w-4xl text-sm leading-6 text-slate-700">
               Använd denna innan du skickar eller efter IMAP-import för att se
@@ -1249,7 +1248,7 @@ export default async function SystemTestCasePage({
               type="submit"
               className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
             >
-              Validera payload mot {testCase.testCaseCode}
+              Validera meddelandeinnehåll mot {testCase.testCaseCode}
             </button>
           </div>
         </form>
@@ -1514,8 +1513,7 @@ export default async function SystemTestCasePage({
                     <div className="mt-3 space-y-3">
                       {!detail || detail.artifacts.length === 0 ? (
                         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
-                          Inga artifacts ännu. Kör IMAP-synk eller
-                          Payload-validator.
+                          Inga underlag ännu. Hämta mejl eller kontrollera meddelandet.
                         </div>
                       ) : (
                         detail.artifacts.map((artifact) => (

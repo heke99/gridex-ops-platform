@@ -60,11 +60,11 @@ export default function EdielTransportCopiesPanel({ messageId }: { messageId: st
             <p className="font-semibold">{item.status === 'outcome_observed' ? 'SMTP-utfall observerat' : 'Behöver avstämmas'}</p>
             <p className="mt-1">Transportförsök <code className="break-all">{item.attemptId}</code></p>
             <p>{item.reason === 'entry_unresolved_after_lease' ? 'Arbetarlåset löpte ut efter transportstart.' : 'SMTP lämnade inget säkert slutligt besked.'}</p>
-            {item.observedClassification ? <p>SMTP-utfall: {item.observedClassification}</p> : null}
+            {item.observedClassification ? <p>Resultat för mejl {item.observedClassification}</p> : null}
           </li>)}</ul>}
     </div> : null}
     {result?.copies?.length ? <ul className="mt-4 space-y-3">{result.copies.map(copy => <li key={copy.attemptId} className="rounded-xl border border-slate-200 p-3 text-sm">
-      <div>SMTP-utfall: {copy.smtpClassification ?? 'Ej fastställt'}</div>
+      <div>Resultat för mejl {copy.smtpClassification ?? 'Ej fastställt'}</div>
       <div>Transportstart: {copy.enteredAt}</div>
       <div>Arkivstorlek: {copy.mimeLength} byte</div>
       <p className="mt-1 break-all font-mono text-xs">SHA-256: {copy.mimeSha256}</p>

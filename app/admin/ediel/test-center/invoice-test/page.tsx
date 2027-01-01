@@ -112,7 +112,7 @@ export default async function InvoiceTestCenterPage({ searchParams }: PageProps)
     <div className="min-h-screen bg-slate-50">
       <AdminHeader
         title="Fakturatest"
-        subtitle="Isolerad superadmin-kedja som använder samma kundmodell, canonical UTILTS-parser, billing, pricing och Capway/Aptic-integration som produktion — men provider-miljön är hårdlåst till TEST."
+        subtitle="Prova faktureringen med samma beräkning som i drift. Provet körs i en egen testmiljö."
         userEmail={context.email}
         workspaceName="Platform"
         workspaceMode="platform"
@@ -203,7 +203,7 @@ export default async function InvoiceTestCenterPage({ searchParams }: PageProps)
 
         <section className="rounded-3xl border border-emerald-200 bg-white p-6 shadow-sm">
           <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-800">2 · EDIFACT → masterdata → fakturautkast</p>
-          <h2 className="mt-2 text-2xl font-black text-slate-950">Importera UTILTS och låt filen definiera identiteterna</h2>
+          <h2 className="mt-2 text-2xl font-black text-slate-950">Läs in mätvärden och hämta uppgifterna från filen</h2>
           <p className="mt-2 max-w-5xl text-sm leading-6 text-slate-700">Canonical parser läser först filen. Parserresultatet materialiserar endast testkundens test-site/mätpunkt. Därefter går samma payload genom ordinarie inbound-matchning, normaliserade mätvärden, billing-underlag, låst pricing och fakturautkast.</p>
 
           {selectedCustomerId ? (
@@ -241,7 +241,7 @@ export default async function InvoiceTestCenterPage({ searchParams }: PageProps)
 
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-600">Omkörning</p>
-          <h2 className="mt-2 text-xl font-black text-slate-950">Kör en redan importerad test-UTILTS igen</h2>
+          <h2 className="mt-2 text-xl font-black text-slate-950">Kör om ett tidigare prov med mätvärden</h2>
           <form action={rerunInvoiceTestMessageAction} className="mt-4 grid gap-3 md:grid-cols-4">
             <input type="hidden" name="companyId" value={selectedCompanyId} />
             <input type="hidden" name="customerId" value={selectedCustomerId} />
@@ -262,7 +262,7 @@ export default async function InvoiceTestCenterPage({ searchParams }: PageProps)
             </div>
           </div>
           {!providerReady && selectedCustomerId ? <p className="mt-3 text-sm font-semibold text-amber-800">Intern fakturaberäkning kan testas, men provider-skick är blockerat tills Capway/Aptic TEST är active/ready.</p> : null}
-          {!selectedCustomerId ? <p className="mt-4 text-sm text-slate-600">Välj en testkund för att se fakturor.</p> : selectedItems.length === 0 ? <p className="mt-4 text-sm text-slate-600">Ingen testfaktura finns ännu. Importera UTILTS ovan.</p> : (
+          {!selectedCustomerId ? <p className="mt-4 text-sm text-slate-600">Välj en testkund för att se fakturor.</p> : selectedItems.length === 0 ? <p className="mt-4 text-sm text-slate-600">Ingen testfaktura finns ännu. Importera mätvärden ovan.</p> : (
             <div className="mt-5 space-y-5">
               {selectedItems.map((item) => {
                 const itemId = String(item.id)
@@ -276,7 +276,7 @@ export default async function InvoiceTestCenterPage({ searchParams }: PageProps)
                       <div>
                         <div className="text-xs font-black uppercase tracking-[0.14em] text-slate-500">{text(invoice?.invoice_reference) ?? itemId}</div>
                         <div className="mt-1 text-lg font-black text-slate-950">{money(item.amount_inc_vat)} inkl. moms · {num(item.total_kwh)?.toFixed(3) ?? '—'} kWh</div>
-                        <div className="mt-1 text-xs text-slate-600">Status: <b>{status}</b> · environment: <b>{text(item.environment) ?? '—'}</b> · provider: <b>{text(item.provider) ?? '—'}</b></div>
+                        <div className="mt-1 text-xs text-slate-600">Status: <b>{status}</b> · environment: <b>{text(item.environment) ?? '—'}</b> · leverantör: <b>{text(item.provider) ?? '—'}</b></div>
                       </div>
                       {canSend ? (
                         <form action={sendInvoiceTestToProviderAction}>
@@ -289,7 +289,7 @@ export default async function InvoiceTestCenterPage({ searchParams }: PageProps)
                     </div>
                     <div className="grid gap-4 p-4 lg:grid-cols-3">
                       <div className="rounded-xl border border-slate-200 p-3"><div className="text-xs font-black uppercase text-slate-500">Belopp</div><dl className="mt-2 space-y-1 text-sm"><div className="flex justify-between"><dt>Exkl. moms</dt><dd className="font-bold">{money(item.amount_ex_vat)}</dd></div><div className="flex justify-between"><dt>Moms</dt><dd className="font-bold">{money(item.vat_amount)}</dd></div><div className="flex justify-between"><dt>Inkl. moms</dt><dd className="font-black">{money(item.amount_inc_vat)}</dd></div></dl></div>
-                      <div className="rounded-xl border border-slate-200 p-3"><div className="text-xs font-black uppercase text-slate-500">Fakturaspegel</div><div className="mt-2 text-sm leading-6">Period: {text(invoice?.period_start) ?? '—'} → {text(invoice?.period_end) ?? '—'}<br />Elområde: {text(invoice?.price_area_code) ?? '—'}<br />Provider-ID: <span className="font-mono">{text(item.provider_invoice_guid) ?? text(invoice?.partner_invoice_reference) ?? '—'}</span><br />Förfallodatum: {text(invoice?.due_date) ?? '—'}</div></div>
+                      <div className="rounded-xl border border-slate-200 p-3"><div className="text-xs font-black uppercase text-slate-500">Fakturaspegel</div><div className="mt-2 text-sm leading-6">Period: {text(invoice?.period_start) ?? '—'} → {text(invoice?.period_end) ?? '—'}<br />Elområde: {text(invoice?.price_area_code) ?? '—'}<br />Leverantör-ID: <span className="font-mono">{text(item.provider_invoice_guid) ?? text(invoice?.partner_invoice_reference) ?? '—'}</span><br />Förfallodatum: {text(invoice?.due_date) ?? '—'}</div></div>
                       <div className="rounded-xl border border-slate-200 p-3"><div className="text-xs font-black uppercase text-slate-500">Integritet</div><div className="mt-2 text-sm leading-6">Calculation SHA256:<br /><span className="break-all font-mono text-xs">{text(invoice?.calculation_snapshot_sha256) ?? '—'}</span><br />Senast uppdaterad: {text(item.updated_at) ?? '—'}</div></div>
                     </div>
                     <div className="border-t border-slate-200 p-4">
@@ -300,7 +300,7 @@ export default async function InvoiceTestCenterPage({ searchParams }: PageProps)
                     </div>
                     {(text(item.provider_invoice_guid) || text(item.error_code) || Object.keys((item.response_payload as Row) ?? {}).length > 0) ? (
                       <details className="border-t border-slate-200 bg-slate-950 p-4 text-xs text-slate-100">
-                        <summary className="cursor-pointer font-black">Provider request/response & fel</summary>
+                        <summary className="cursor-pointer font-black">Fråga, svar och fel hos leverantören</summary>
                         <div className="mt-4 grid gap-4 lg:grid-cols-3"><pre className="overflow-auto whitespace-pre-wrap rounded-lg bg-black/30 p-3">REQUEST\n{json(item.request_payload)}</pre><pre className="overflow-auto whitespace-pre-wrap rounded-lg bg-black/30 p-3">RESPONSE\n{json(item.response_payload)}</pre><pre className="overflow-auto whitespace-pre-wrap rounded-lg bg-black/30 p-3">ERROR {text(item.error_code) ?? ''}\n{json(item.error_payload)}</pre></div>
                       </details>
                     ) : null}

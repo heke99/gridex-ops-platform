@@ -463,7 +463,7 @@ async function configureWebsite() {
 it('visar nästa steg för sparad webbplatsanslutning medan bolaget ansluts', async () => {
   const result = await configureWebsite()
   expect(result.ok).toBe(false)
-  expect(result.message).toContain('API-klienten är sparad.')
+  expect(result.message).toContain('Anslutningen är sparad.')
   expect(result.message).toContain('Spara avancerat')
   expect(result.token).toBeUndefined()
 })
@@ -474,7 +474,7 @@ it('väljer diagnostik av webbplatsens avtal i avancerade inställningar', async
   const screen = () => page(view({ searchParams: Promise.resolve({ companyId: company }) }))
   const initial = await screen()
   expect(initial.includes('Lokalt formulär')).toBe(true)
-  expect(initial.includes('Inte live')).toBe(true)
+  expect(initial.includes('Inte i drift')).toBe(true)
   const advanced = (html: string) => html.match(/<form\b[^>]*>[^]*?<\/form>/g)?.filter(row => row.includes('Spara avancerat')) ?? []
   const clients = advanced(initial)
   expect(clients.length).toBe(1)

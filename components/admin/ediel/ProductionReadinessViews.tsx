@@ -225,7 +225,7 @@ export function ProductionReadinessPanel({
           <Info label="Avsändarens subadress" value={s.senderSubAddress} />
           <Info label="Mottagarens subadress" value={s.receiverSubAddress} />
           <Info label="Aktörsroll" value={operatorLabel(s.actorRole, 'Kontrollera aktörsrollen')} />
-          <Info label="BRP" value={s.brpEdielId} />
+          <Info label="Balansansvarig" value={s.brpEdielId} />
           <Info label="Kontakt" value={s.contactEmail} />
           <Info label="Driftkontakt" value={s.operationsContactEmail} />
           <Info
@@ -297,7 +297,7 @@ export function ProductionReadinessPanel({
               }
             />
             <Info
-              label="Sändningsväg för PRODAT"
+              label="Sändningsväg för avtalsärenden"
               value={
                 <span className="font-mono text-xs">
                   {s.activeProductionProdatRouteProfileId ?? "–"}
@@ -305,7 +305,7 @@ export function ProductionReadinessPanel({
               }
             />
             <Info
-              label="Sändningsväg för UTILTS"
+              label="Sändningsväg för mätvärden"
               value={
                 <span className="font-mono text-xs">
                   {s.activeProductionUtiltsRouteProfileId ?? "–"}
@@ -349,7 +349,7 @@ export function ProductionReadinessPanel({
               }
             />
             <Info
-              label="Olösta ärenden / fel / negativa APERAK"
+              label="Olösta ärenden / fel / negativa svar på meddelandet"
               value={`${s.unresolvedItems} / ${s.failedMessages} / ${s.negativeAperaks}`}
             />
             <Info

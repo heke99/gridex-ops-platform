@@ -1,3 +1,5 @@
+import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
+import { DiagnosticDetails, operatorNotice } from '@/components/admin/ediel/OperatorFeedback'
 import { formatSwedishTime } from "@/lib/time/swedishTime"
 import Link from "next/link";
 import AdminHeader from "@/components/admin/AdminHeader";
@@ -77,12 +79,12 @@ async function loadRouteWizardRuns(companyId: string): Promise<RouteRunRow[]> {
       .order("created_at", { ascending: false })
       .limit(8);
     if (error) {
-      console.warn("production route wizard runs could not be loaded", error);
+      console.warn("Det gick inte att hämta tidigare inställningar för meddelanden.", error);
       return [];
     }
     return (Array.isArray(data) ? data : []) as RouteRunRow[];
   } catch (error) {
-    console.warn("production route wizard runs could not be loaded", error);
+    console.warn("Det gick inte att hämta tidigare inställningar för meddelanden.", error);
     return [];
   }
 }
@@ -104,7 +106,7 @@ function CurrentFlowCard({
         {label}
       </div>
       <div className="mt-1 text-sm font-black text-slate-950">
-        {ready ? "Production route finns" : "Route saknas"}
+        {ready ? "Anslutning finns" : "Anslutning saknas"}
       </div>
       <p className="mt-2 text-xs leading-5 text-slate-700">{description}</p>
     </div>
@@ -139,16 +141,16 @@ export default async function ProductionRouteWizardPage({
     setupSummary?.senderSubAddress ?? "Ingen standard-subadress";
   const transportLabel =
     setupSummary?.sharedMailboxMode === "shared_platform_mailbox"
-      ? "Gridex shared mailbox"
+      ? "Gridex gemensamma brevlåda"
       : setupSummary?.sharedMailboxMode === "company_specific_mailbox"
-        ? "Bolagsspecifik mailbox"
+        ? "Bolagets egen brevlåda"
         : "Transport saknas";
 
   return (
     <div className="min-h-screen">
       <AdminHeader
         title={`Ediel production routes · ${row.name}`}
-        subtitle="Skapa production routes för marknadsprocesser och mätvärden utan manuella receiver-fält. Systemet löser mottagare från kundens nätägare vid sändning."
+        subtitle="Skapa anslutningar för avtalsärenden och mätvärden. Vid varje utskick väljer systemet mottagare utifrån kundens nätägare."
         userEmail={admin.email}
         workspaceMode="platform"
       />
@@ -159,7 +161,7 @@ export default async function ProductionRouteWizardPage({
             href={`/admin/platform/go-live/${companyId}`}
             className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
-            Till go-live
+            Till startkontrollen
           </Link>
           <Link
             href={`/admin/platform/companies/${companyId}/testing`}
@@ -173,7 +175,7 @@ export default async function ProductionRouteWizardPage({
           <div
             className={`rounded-3xl border p-5 text-sm font-semibold ${statusTone(notice.status)}`}
           >
-            {notice.message}
+            {operatorNotice(notice.message, 'Kontrollera uppgifterna och försök igen.')}
           </div>
         ) : null}
 
@@ -198,47 +200,44 @@ export default async function ProductionRouteWizardPage({
               Produktionsflöden
             </p>
             <h2 className="mt-2 text-2xl font-black text-slate-950">
-              Skapa PRODAT och UTILTS för production
+              Anslut avtalsärenden och mätvärden
             </h2>
             <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-700">
-              Superadmin ska inte skriva receiver, SMTP, Application Reference
-              eller EDIFACT-version i normal go-live. Systemet använder bolagets
-              Ediel-ID, Gridex transport och verifierad nätägare när
-              kundprocessen startar.
+              Du behöver inte ange mottagare eller inställningar för varje meddelande. Systemet använder bolagets nummer i Ediel och skickar via Gridex till den verifierade nätägaren.
             </p>
 
             <div className="mt-6 grid gap-4 md:grid-cols-2">
               <CurrentFlowCard
                 label="Marknadsprocesser"
                 ready={Boolean(setupSummary?.hasProdatRoute)}
-                description="PRODAT används för leverantörsbyte, ånger, tillstånd och andra marknadsprocesser."
+                description="Avtalsärenden omfattar bland annat leverantörsbyten, ånger och tillstånd."
               />
               <CurrentFlowCard
                 label="Mätvärden"
                 ready={Boolean(setupSummary?.hasUtiltsRoute)}
-                description="UTILTS används för mätvärden, tidsserier och UTILTS_ERR-flöden."
+                description="Här ingår mätvärden, tidsserier och besked om fel i mätvärden."
               />
               <InfoCard
                 label="Bolagets Ediel-ID"
                 value={edielId}
-                hint="Hämtas från production actor settings. Ändra i bolagskortet, inte i routen."
+                hint="Ändra uppgifterna på bolagskortet."
                 tone={setupSummary?.edielId ? "green" : "amber"}
               />
               <InfoCard
-                label="BRP"
+                label="Balansansvarig"
                 value={setupSummary?.brpEdielId ?? "Saknas"}
-                hint="Hämtas från production BRP-inställning."
+                hint="Hämtas från bolagets val av balansansvarig."
                 tone={setupSummary?.hasBrp ? "green" : "amber"}
               />
               <InfoCard
-                label="Sender subadress"
+                label="Extra avsändaradress"
                 value={senderSubAddress}
-                hint="Används bara om den är registrerad eller route kräver den."
+                hint="Behövs bara om adressen är registrerad eller anslutningen kräver den."
               />
               <InfoCard
                 label="Transport"
                 value={transportLabel}
-                hint="Mailboxen är transportkanal, inte tenant-identitet."
+                hint="Brevlådan används för att skicka meddelanden. Bolaget identifieras med sitt nummer i Ediel."
                 tone={setupSummary?.hasSharedMailbox ? "green" : "amber"}
               />
             </div>
@@ -252,10 +251,9 @@ export default async function ProductionRouteWizardPage({
                   defaultChecked={!setupSummary?.hasProdatRoute}
                   className="mr-2 align-middle"
                 />
-                <span className="font-black">PRODAT</span>
+                <span className="font-black">Avtalsärenden</span>
                 <p className="mt-2 text-xs leading-5 text-emerald-900">
-                  Skapar/ersätter production route för marknadsprocesser. Ska
-                  normalt finnas innan bolaget går live.
+                  Skapa eller ersätt anslutningen för avtalsärenden. Den behöver normalt vara klar före driftstart.
                 </p>
               </label>
               <label className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">
@@ -266,23 +264,19 @@ export default async function ProductionRouteWizardPage({
                   defaultChecked={!setupSummary?.hasUtiltsRoute}
                   className="mr-2 align-middle"
                 />
-                <span className="font-black">UTILTS</span>
+                <span className="font-black">Mätvärden</span>
                 <p className="mt-2 text-xs leading-5 text-sky-900">
-                  Skapar/ersätter production route för mätvärden. Om den saknas
-                  ska readiness visa att mätvärdesflöden inte är aktiva.
+                  Skapa eller ersätt anslutningen för mätvärden. Om den saknas visar startkontrollen att mätvärden inte kan tas emot.
                 </p>
               </label>
             </div>
 
             <div className="mt-5 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
               <div className="font-bold">
-                Inga fasta receivers i normal production
+                Systemet väljer mottagare
               </div>
               <p className="mt-1 leading-6">
-                Fast receiver, test-BRP och Edielportal-data hör hemma i Tester
-                & certifiering eller avancerad teknisk override. I live-flödet
-                löser systemet mottagaren från kundens nätägare och skickar via
-                Gridex transport.
+                Ange provuppgifter under Tester och certifiering. I drift skickar Gridex till kundens nätägare.
               </p>
             </div>
 
@@ -291,23 +285,23 @@ export default async function ProductionRouteWizardPage({
                 Visa tekniska detaljer
               </summary>
               <div className="mt-4 grid gap-3 md:grid-cols-2">
-                <InfoCard label="PRODAT Application Reference" value="PRODAT" />
-                <InfoCard label="UTILTS Application Reference" value="UTILTS" />
+                <InfoCard label="Referens för avtalsärenden" value="PRODAT" />
+                <InfoCard label="Referens för mätvärden" value="UTILTS" />
                 <InfoCard
-                  label="Receiver strategy"
+                  label="Val av mottagare"
                   value="resolve_from_selected_metering_point_grid_owner"
                 />
-                <InfoCard label="PRODAT säkerhet" value="S/MIME + TLS" />
-                <InfoCard label="UTILTS säkerhet" value="TLS" />
+                <InfoCard label="Skydd för avtalsärenden" value="S/MIME + TLS" />
+                <InfoCard label="Skydd för mätvärden" value="TLS" />
                 <InfoCard
-                  label="Production send"
-                  value="Kräver readiness och dry run"
+                  label="Utskick i drift"
+                  value="Kräver kontroll och provkörning"
                 />
               </div>
             </details>
 
             <button className="mt-6 rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-800">
-              Skapa valda production routes
+              Skapa valda anslutningar
             </button>
           </form>
 
@@ -318,7 +312,7 @@ export default async function ProductionRouteWizardPage({
             <div className="mt-4 space-y-3">
               {(routeRuns ?? []).length === 0 ? (
                 <p className="text-sm text-slate-600">
-                  Ingen production route har skapats ännu.
+                  Inga anslutningar har skapats ännu.
                 </p>
               ) : (
                 ((routeRuns ?? []) as RouteRunRow[]).map((run) => (
@@ -328,18 +322,18 @@ export default async function ProductionRouteWizardPage({
                   >
                     <div className="font-bold text-slate-950">
                       {run.status === "created"
-                        ? "Production route skapad"
+                        ? "Anslutningen har skapats"
                         : run.status === "blocked"
                           ? "Blockerad"
-                          : run.status}
+                          : run.status === "failed" ? "Misslyckades" : "Kontrollera resultatet"}
                     </div>
                     <div className="mt-1 text-xs text-slate-500">
                       {formatSwedishTime(run.created_at)}
                     </div>
                     {run.blocker_summary ? (
-                      <pre className="mt-3 max-h-32 overflow-auto rounded-xl bg-slate-950 p-3 text-[11px] text-slate-100">
+                      <DiagnosticDetails allowed={admin.isPlatformAdmin && admin.roles.some(isPlatformSuperAdminRole)}><pre className="mt-3 max-h-32 overflow-auto rounded-xl bg-slate-950 p-3 text-[11px] text-slate-100">
                         {JSON.stringify(run.blocker_summary, null, 2)}
-                      </pre>
+                      </pre></DiagnosticDetails>
                     ) : null}
                   </article>
                 ))

@@ -306,7 +306,7 @@ function LinkedTimeline({
                             href={`/admin/ediel/messages/${message.id}`}
                             className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                           >
-                            Öppna payload
+                            Öppna meddelandeinnehåll
                           </Link>
                           <SendButton message={message} />
                         </div>
@@ -509,7 +509,7 @@ export default async function AgtCasePage({
       <section className="grid gap-4 lg:grid-cols-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
           <div className="text-xs font-semibold uppercase tracking-wide text-slate-700">
-            Aktiv tenant/leverantör
+            Aktivt bolag
           </div>
           <div className="mt-1 text-sm font-semibold text-slate-950">
             {runtime.actor?.actor_name ?? "—"}
@@ -534,7 +534,7 @@ export default async function AgtCasePage({
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
           <div className="text-xs font-semibold uppercase tracking-wide text-slate-700">
-            Route
+            Meddelandeväg
           </div>
           <div className="mt-1 text-sm font-semibold text-slate-950">
             {route?.route_name ?? "saknas"}
@@ -767,7 +767,7 @@ export default async function AgtCasePage({
                         href={`/admin/ediel/messages/${ack.id}`}
                         className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                       >
-                        Öppna payload
+                        Öppna meddelandeinnehåll
                       </Link>
                       <SendButton message={ack} />
                     </div>
@@ -807,7 +807,7 @@ export default async function AgtCasePage({
               />
               <input type="hidden" name="limit" value="20" />
               <button className="rounded-xl bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800">
-                Importera portalens CONTRL/APERAK från IMAP
+                Hämta kvittenser och svar från portalens brevlåda
               </button>
             </form>
           ) : null}
@@ -902,7 +902,7 @@ export default async function AgtCasePage({
                               href={`/admin/ediel/messages/${ack.id}`}
                               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                             >
-                              Öppna payload
+                              Öppna meddelandeinnehåll
                             </Link>
                             <SendButton message={ack} />
                           </div>
@@ -929,7 +929,7 @@ export default async function AgtCasePage({
         </p>
         {testCase.suite === "PRODAT" ? (
           <p className="mt-2">
-            PRODAT AGT mot portalen använder DB-konfigurerad receiver{" "}
+            Vid prov av avtalsärenden används portalens inställda mottagare{" "}
             {portalEdielId ?? "saknas"}:ZZ:{receiverSubaddress ?? "saknas"}.
             Sender-subadress ska följa Edielregistret per tenant och sparas på
             aktörskortet.

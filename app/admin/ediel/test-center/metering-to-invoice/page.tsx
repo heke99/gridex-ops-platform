@@ -25,7 +25,7 @@ function CompanyAndCustomerFields({
   return (
     <>
       <label className="space-y-2 text-sm font-bold text-slate-800">
-        <span>Bolag / tenant</span>
+        <span>Bolag</span>
         <select name="runtimeCompanyId" required disabled={disabled} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-medium disabled:bg-slate-100">
           <option value="">Välj bolag</option>
           {companies.map((company) => (
@@ -40,7 +40,7 @@ function CompanyAndCustomerFields({
           <option value="">Välj kund</option>
           {customers.map((customer) => (
             <option key={customer.id} value={customer.id}>
-              {customer.customer_number ?? customer.id} · tenant {customer.company_id ?? '—'}
+              {customer.customer_number ?? customer.id} · bolag {customer.company_id ?? '—'}
             </option>
           ))}
         </select>
@@ -60,7 +60,7 @@ export default async function MeteringToInvoiceTestCenterPage({ searchParams }: 
     <div className="min-h-screen bg-slate-50">
       <AdminHeader
         title="Mätvärde → faktura"
-        subtitle="Superadmin-test av samma canonical inbound-, UTILTS-, mätvärdes-, pricing- och fakturakedja som produktion, låst till testmiljö."
+        subtitle="Prova hela vägen från inkommande mätvärden till faktura. Det här provet kan bara köras i testmiljön."
         userEmail={context.email}
         workspaceName="Platform"
         workspaceMode="platform"
@@ -94,7 +94,7 @@ export default async function MeteringToInvoiceTestCenterPage({ searchParams }: 
 
         <section className="rounded-3xl border border-emerald-200 bg-white p-6 shadow-sm">
           <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-800">Ny råfilskedja</p>
-          <h1 className="mt-2 text-2xl font-black text-slate-950">Ladda upp UTILTS / klistra in EDIFACT</h1>
+          <h1 className="mt-2 text-2xl font-black text-slate-950">Läs in mätvärden från en fil eller klistra in meddelandet</h1>
           <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">
             Filen går först genom samma canonical EDIFACT-parser som ordinarie inbound. Innan något behandlas verifieras att det är UTILTS,
             att mätpunktsreferensen tillhör vald testkund och tenant, och att importen kan hållas i testmiljö. Därefter skapas ett test-inbound-envelope,
@@ -147,7 +147,7 @@ export default async function MeteringToInvoiceTestCenterPage({ searchParams }: 
 
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-600">Befintligt testmeddelande</p>
-          <h2 className="mt-2 text-xl font-black text-slate-950">Kör redan importerad test-UTILTS</h2>
+          <h2 className="mt-2 text-xl font-black text-slate-950">Kör om ett tidigare prov med mätvärden</h2>
           <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">
             Den här vägen finns kvar för omkörning och regression. Endast redan test-scopade inkommande UTILTS-poster med explicit kundbindning accepteras.
           </p>
@@ -156,12 +156,12 @@ export default async function MeteringToInvoiceTestCenterPage({ searchParams }: 
             <CompanyAndCustomerFields companies={companies} customers={customers} disabled={disabled} />
 
             <label className="space-y-2 text-sm font-bold text-slate-800 lg:col-span-2">
-              <span>Inkommande test-UTILTS</span>
+              <span>Mätvärden från inkommande prov</span>
               <select name="runtimeEdielMessageId" required disabled={disabled} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-medium disabled:bg-slate-100">
                 <option value="">Välj testmeddelande</option>
                 {messages.map((message) => (
                   <option key={message.id} value={message.id}>
-                    {message.message_code ?? 'UTILTS'} · {message.status ?? '—'} · kund {message.customer_id ?? '—'} · tenant {message.company_id ?? '—'} · {message.created_at ?? '—'}
+                    {message.message_code ?? 'UTILTS'} · {message.status ?? '—'} · kund {message.customer_id ?? '—'} · bolag {message.company_id ?? '—'} · {message.created_at ?? '—'}
                   </option>
                 ))}
               </select>

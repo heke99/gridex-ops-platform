@@ -1,3 +1,5 @@
+import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
+import { DiagnosticDetails } from '@/components/admin/ediel/OperatorFeedback'
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { ReactNode } from 'react'
 import Link from 'next/link'
@@ -102,8 +104,8 @@ export default async function PlatformEdielRuntimePage() {
  return (
  <div className="min-h-screen">
  <AdminHeader
- title="Ediel runtimekontroll"
- subtitle="Platform-only vy för Ediel-versioner, route-hälsa, tenantprofiler och kvittensrisker. Vanliga bolag ser endast sin egen Ediel-yta."
+ title="Kontroll av Ediel"
+ subtitle="Plattformsadministratören kan kontrollera versioner, anslutningar, bolagsuppgifter och risk för uteblivna kvittenser."
  userEmail={admin.email}
  workspaceName="Gridex Platform"
  workspaceMode="platform"
@@ -113,54 +115,55 @@ export default async function PlatformEdielRuntimePage() {
  <section className="rounded-[2rem] border border-emerald-200 bg-gradient-to-br from-emerald-50 via-white to-white p-6 shadow-sm">
  <div className="flex flex-wrap items-start justify-between gap-5">
  <div>
- <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-800">Runtime governance</p>
+ <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-800">Regler för meddelanden</p>
  <h2 className="mt-2 text-2xl font-black tracking-tight text-slate-950">Samma beslut som används i liveflöden</h2>
  <p className="mt-2 max-w-5xl text-sm font-semibold leading-6 text-slate-700">
- Den här sidan ska göra det tydligt vilken version runtime väljer outbound, vilka inbound-versioner som accepteras, och om tenants saknar aktörsprofil eller route innan produktion startas.
+ Här ser du vilken version som används för utskick, vilka versioner som får tas emot och vilka äldre versioner som finns sparade.
  </p>
  </div>
  <div className="flex flex-wrap gap-2">
- <Badge tone="emerald">PRODAT</Badge>
- <Badge tone="emerald">UTILTS</Badge>
- <Badge tone="emerald">CONTRL / APERAK</Badge>
+ <Badge tone="emerald">Avtalsärenden</Badge>
+ <Badge tone="emerald">Mätvärden</Badge>
+ <Badge tone="emerald">Mottagningskvitto och svar</Badge>
  </div>
  </div>
  </section>
 
  <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
- <MetricCard label="Bolag" value={companies} description="Tenants som finns på plattformen." tone="emerald" />
- <MetricCard label="Saknar Ediel-id" value={companiesMissingActor} description="Bolag där liveflöden ska blockeras." tone={companiesMissingActor !== null && companiesMissingActor > 0 ? 'amber' : 'emerald'} />
- <MetricCard label="Aktiva routes" value={activeRoutes} description="Kommunikationsrutter markerade som aktiva." />
- <MetricCard label="Route-profiler" value={enabledRouteProfiles} description="Ediel route profiles som är påslagna." />
+ <MetricCard label="Bolag" value={companies} description="Bolag som finns på plattformen." tone="emerald" />
+ <MetricCard label="Saknar Ediel-id" value={companiesMissingActor} description="Bolag som ännu inte får skicka meddelanden." tone={companiesMissingActor !== null && companiesMissingActor > 0 ? 'amber' : 'emerald'} />
+ <MetricCard label="Aktiva meddelandevägar" value={activeRoutes} description="Anslutningar som är aktiva." />
+ <MetricCard label="Inställningar för meddelanden" value={enabledRouteProfiles} description="Aktiva inställningar för meddelanden." />
  <MetricCard label="Ediel-fel" value={failedMessages} description="Meddelanden i felstatus." tone={failedMessages !== null && failedMessages > 0 ? 'red' : 'emerald'} />
- <MetricCard label="Pågående ACK" value={pendingAcks} description="Köade/skickade meddelanden som behöver följas." tone={pendingAcks !== null && pendingAcks > 0 ? 'amber' : 'emerald'} />
+ <MetricCard label="Väntar på kvittens" value={pendingAcks} description="Köade/skickade meddelanden som behöver följas." tone={pendingAcks !== null && pendingAcks > 0 ? 'amber' : 'emerald'} />
  </section>
 
  <section className="grid gap-4 md:grid-cols-3">
- <MetricCard label="Regelgrupper" value={error ? null : runtimeGroups.length} description="Unika family/code/standard-grupper." />
- <MetricCard label="Ambigua aktiva regler" value={error ? null : ambiguous} description="Fler än en aktiv regel i samma grupp ska granskas." tone={ambiguous > 0 ? 'amber' : 'emerald'} />
- <MetricCard label="Saknar vald outbound" value={error ? null : missingSelected} description="Runtime kunde inte välja outbound-version." tone={missingSelected > 0 ? 'red' : 'emerald'} />
+ <MetricCard label="Regelgrupper" value={error ? null : runtimeGroups.length} description="Regler per meddelandetyp och version." />
+ <MetricCard label="Motstridiga regler" value={error ? null : ambiguous} description="Fler än en aktiv regel i samma grupp ska granskas." tone={ambiguous > 0 ? 'amber' : 'emerald'} />
+ <MetricCard label="Saknar version för utskick" value={error ? null : missingSelected} description="Det gick inte att välja version för utskick." tone={missingSelected > 0 ? 'red' : 'emerald'} />
  </section>
 
  <section className="rounded-3xl border border-slate-200 bg-white shadow-sm">
  <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 px-6 py-5">
  <div>
- <h2 className="text-lg font-semibold text-slate-950">Versioner i runtime</h2>
- <p className="mt-1 text-sm text-slate-700">Visar outbound selected/current/previous och inbound accepted per message family och kod.</p>
+ <h2 className="text-lg font-semibold text-slate-950">Versioner i bruk</h2>
+ <p className="mt-1 text-sm text-slate-700">Kontrollera vilken version som används för utskick och vilka versioner som får tas emot.</p>
  </div>
  <Link href="/admin/platform/ediel/rules" className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100">
  Öppna globala regler
  </Link>
  </div>
+ <DiagnosticDetails title="Visa versioner och koder" allowed={admin.isPlatformAdmin && admin.roles.some(isPlatformSuperAdminRole)}>
  <div className="overflow-x-auto">
  <table className="min-w-full text-sm">
  <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-600">
  <tr>
- <th className="px-4 py-3">Family</th>
- <th className="px-4 py-3">Kod</th>
+ <th className="px-4 py-3">Meddelandetyp</th>
+ <th className="px-4 py-3">Meddelande</th>
  <th className="px-4 py-3">Standard</th>
- <th className="px-4 py-3">Outbound</th>
- <th className="px-4 py-3">Inbound accepterade</th>
+ <th className="px-4 py-3">Skickas</th>
+ <th className="px-4 py-3">Tas emot</th>
  <th className="px-4 py-3">Regler</th>
  <th className="px-4 py-3">Status</th>
  </tr>
@@ -181,7 +184,7 @@ export default async function PlatformEdielRuntimePage() {
  <>
  <td className="px-4 py-3 text-slate-700">
  <div className="font-semibold text-slate-950">{row.outbound?.selectedVersion ?? 'Saknas'}</div>
- <div className="text-xs text-slate-500">current {row.outbound?.currentVersion ?? '–'} · previous {row.outbound?.previousVersion ?? '–'}</div>
+ <div className="text-xs text-slate-500">Nuvarande {row.outbound?.currentVersion ?? '–'} · föregående {row.outbound?.previousVersion ?? '–'}</div>
  </td>
  <td className="px-4 py-3 text-slate-700">{row.inbound?.acceptedVersions.length ? row.inbound.acceptedVersions.join(', ') : 'Saknas'}</td>
  </>
@@ -195,6 +198,7 @@ export default async function PlatformEdielRuntimePage() {
  </tbody>
  </table>
  </div>
+ </DiagnosticDetails>
  </section>
  </div>
  </div>

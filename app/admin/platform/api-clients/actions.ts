@@ -172,13 +172,13 @@ export async function createIntegrationApiClientAction(
     if (allowedOrigins.length === 0) {
       return {
         ok: false,
-        message: 'Ange minst en tillåten HTTPS-origin för tenantens webbplats.',
+        message: 'Ange minst en tillåten adress till bolagets webbplats. Adressen ska börja med https://.',
       }
     }
     const rateLimit = intValue(formData, 'rateLimitPerMinute', 120)
     const customerPortalUrl = text(formData, 'customerPortalUrl')
     if (!customerPortalUrl) {
-      return { ok: false, message: 'Ange tenantens fullständiga HTTPS-adress till Mina sidor.' }
+      return { ok: false, message: 'Ange hela adressen till bolagets Mina sidor. Börja med https://.' }
     }
     const webhookUrlInput = text(formData, 'webhookUrl')
     const webhookUrl = validWebhookUrl(webhookUrlInput)
@@ -187,7 +187,7 @@ export async function createIntegrationApiClientAction(
       text(formData, 'webhookSigningSecretRef'),
     )
     if (webhookUrlInput && !webhookUrl) {
-      return { ok: false, message: 'Webhook URL måste börja med https://.' }
+      return { ok: false, message: 'Adressen för aviseringar måste börja med https://.' }
     }
 
     const provisioned = await provisionTenantWebsiteIntegration({
@@ -255,8 +255,8 @@ export async function createIntegrationApiClientAction(
       return {
         ok: provisioned.launchReady,
         message: provisioned.launchReady
-          ? 'Befintlig primär tenant-klient verifierades och återanvändes. Ingen ny token skapades.'
-          : 'Befintlig tenant-klient återanvändes men är blockerad tills readiness-brister har åtgärdats.',
+          ? 'Den befintliga anslutningen är kontrollerad och används igen. Ingen ny nyckel skapades.'
+          : 'Den befintliga anslutningen är spärrad tills du har åtgärdat bristerna i startkontrollen.',
         clientId: provisioned.apiClientId,
         launchReady: provisioned.launchReady,
         readinessBlockers,
@@ -266,8 +266,8 @@ export async function createIntegrationApiClientAction(
     return {
       ok: provisioned.launchReady,
       message: provisioned.launchReady
-        ? 'Tenantintegrationen skapades och verifierades. Kopiera token nu; den visas bara en gång.'
-        : 'API-klienten skapades och token måste kopieras nu, men integrationen är blockerad tills readiness-brister har åtgärdats.',
+        ? 'Anslutningen är klar. Kopiera nyckeln nu. Den visas bara en gång.'
+        : 'Kopiera nyckeln nu. Den visas bara en gång. Anslutningen är spärrad tills du har åtgärdat bristerna i startkontrollen.',
       token: provisioned.credential.token,
       keyPrefix: provisioned.credential.keyPrefix,
       clientId: provisioned.apiClientId,
@@ -284,7 +284,7 @@ export async function createIntegrationApiClientAction(
     ) {
       return {
         ok: false,
-        message: 'API-klienten är sparad. Webbplatsen är inte live eftersom bolaget ännu inte är aktivt. Kontrollera Diagnostisera hemsidans avtal under Avancerat och välj Spara avancerat. Slutför aktiveringen i Bolag och välj sedan Sätt live / revalidera.',
+        message: 'Anslutningen är sparad. Webbplatsen är inte i drift eftersom bolaget ännu inte är aktivt. Kontrollera behörigheten för hemsidans avtal under Avancerat och välj Spara avancerat. Slutför aktiveringen i Bolag och välj sedan Starta eller kontrollera igen.',
       }
     }
     return { ok: false, message: errorMessage(error) }
@@ -297,7 +297,7 @@ export async function setIntegrationApiClientStatusAction(formData: FormData) {
   const status = text(formData, 'status')
   const reason = text(formData, 'reason') || null
 
-  if (!clientId) throw new Error('API-klient saknas.')
+  if (!clientId) throw new Error('Välj en anslutning.')
   if (!['active', 'paused', 'revoked'].includes(status)) throw new Error('Ogiltig status.')
 
   const { data: current, error: currentError } = await supabaseService
@@ -307,11 +307,11 @@ export async function setIntegrationApiClientStatusAction(formData: FormData) {
     .maybeSingle()
 
   if (currentError) throw currentError
-  if (!current) throw new Error('API-klienten hittades inte.')
+  if (!current) throw new Error('Anslutningen hittades inte.')
 
   if (status === 'active' && isTenantWebsiteIntegrationClient(current)) {
     throw new Error(
-      'TENANT_WEBSITE_ACTIVATION_REQUIRES_CANONICAL_GO_LIVE: använd det canonicala go-live-flödet (Sätt bolaget live) i stället för generell statusaktivering.',
+      'TENANT_WEBSITE_ACTIVATION_REQUIRES_CANONICAL_GO_LIVE: Använd startkontrollen för att sätta bolaget i drift.',
     )
   }
 
@@ -327,7 +327,7 @@ export async function setIntegrationApiClientStatusAction(formData: FormData) {
     ? (isCredentialRevokeKind(rawRevokeKind) ? rawRevokeKind : null)
     : null
   if (status === 'revoked' && !revokeKind) {
-    throw new Error('Välj återkallelsetyp: key_rotation, security_revocation eller tenant_offboarding.')
+    throw new Error('Välj varför du vill återkalla nyckeln.')
   }
   if (status === 'revoked' && revokeKind) {
     payload.revoked_by = context.userId
@@ -391,7 +391,7 @@ export async function setIntegrationApiClientStatusAction(formData: FormData) {
 export async function updateIntegrationApiClientPermissionsAction(formData: FormData) {
   const context = await requirePlatformAdminActionAccess()
   const clientId = text(formData, 'clientId')
-  if (!clientId) throw new Error('API-klient saknas.')
+  if (!clientId) throw new Error('Välj en anslutning.')
 
   const permissionGroups = formData.getAll('permissionGroups').map((value) => String(value))
   const groupedScopes = scopesForPermissionGroups(permissionGroups)
@@ -408,7 +408,7 @@ export async function updateIntegrationApiClientPermissionsAction(formData: Form
     .maybeSingle()
 
   if (currentError) throw currentError
-  if (!current) throw new Error('API-klienten hittades inte.')
+  if (!current) throw new Error('Anslutningen hittades inte.')
 
   const metadata = current.metadata && typeof current.metadata === 'object' && !Array.isArray(current.metadata)
     ? current.metadata as Record<string, unknown>
@@ -485,7 +485,7 @@ export async function updateIntegrationApiClientPermissionsAction(formData: Form
 export async function rotateIntegrationApiClientTokenAction(formData: FormData) {
   const context = await requirePlatformAdminActionAccess()
   const clientId = text(formData, 'clientId')
-  if (!clientId) throw new Error('API-klient saknas.')
+  if (!clientId) throw new Error('Välj en anslutning.')
 
   const { data: current, error: currentError } = await supabaseService
     .from('integration_api_clients')
@@ -494,8 +494,8 @@ export async function rotateIntegrationApiClientTokenAction(formData: FormData) 
     .maybeSingle()
 
   if (currentError) throw currentError
-  if (!current) throw new Error('API-klienten hittades inte.')
-  if (current.status !== 'active' && current.status !== 'paused') throw new Error('Endast aktiva eller pausade API-klienter kan roteras.')
+  if (!current) throw new Error('Anslutningen hittades inte.')
+  if (current.status !== 'active' && current.status !== 'paused') throw new Error('Du kan bara byta nyckel om anslutningen är aktiv eller pausad.')
 
   const metadata = current.metadata && typeof current.metadata === 'object' && !Array.isArray(current.metadata)
     ? current.metadata as Record<string, unknown>
@@ -534,7 +534,7 @@ export async function deleteIntegrationApiClientAction(formData: FormData) {
   const context = await requirePlatformAdminActionAccess()
   const clientId = text(formData, 'clientId')
 
-  if (!clientId) throw new Error('API-klient saknas.')
+  if (!clientId) throw new Error('Välj en anslutning.')
 
   const { data: current, error: currentError } = await supabaseService
     .from('integration_api_clients')
@@ -543,9 +543,9 @@ export async function deleteIntegrationApiClientAction(formData: FormData) {
     .maybeSingle()
 
   if (currentError) throw currentError
-  if (!current) throw new Error('API-klienten hittades inte.')
+  if (!current) throw new Error('Anslutningen hittades inte.')
   if (current.status === 'active') {
-    throw new Error('Aktiva API-nycklar måste återkallas innan de kan raderas.')
+    throw new Error('Återkalla aktiva nycklar innan du raderar dem.')
   }
 
   await auditApiClient({

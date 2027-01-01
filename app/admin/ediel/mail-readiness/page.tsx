@@ -17,8 +17,8 @@ function LaneCard({ lane }: { lane: MailLaneReadiness }) {
         <div>
           <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-600">{lane.lane}</p>
           <h2 className="mt-2 text-xl font-black text-slate-950">{lane.provider === 'strato' ? 'Ediel lane - Strato SMTP' : 'Application events lane - Resend'}</h2>
-          <p className="mt-2 text-sm text-slate-700">Sender: <span className="font-mono font-semibold">{lane.sender}</span></p>
-          {lane.smtpHost ? <p className="text-sm text-slate-700">SMTP: {lane.smtpHost}:{lane.smtpPort} secure={String(lane.smtpSecure)}</p> : null}
+          <p className="mt-2 text-sm text-slate-700">Avsändare: <span className="font-mono font-semibold">{lane.sender}</span></p>
+          {lane.smtpHost ? <p className="text-sm text-slate-700">Utgående mejl: {lane.smtpHost}:{lane.smtpPort} secure={String(lane.smtpSecure)}</p> : null}
         </div>
         <div className="rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
           Last checked: {lane.lastCheckedAt.replace('T', ' ').slice(0, 16)}
@@ -69,7 +69,7 @@ export default async function EdielMailReadinessPage() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <AdminHeader title="Ediel mail readiness" subtitle="Separata mail-lanes för Ediel/Strato och produktmail/Resend." userEmail={context.email} workspaceName="Platform" workspaceMode="platform" />
+      <AdminHeader title="Kontrollera mejl för Ediel" subtitle="Separata mail-lanes för Ediel/Strato och produktmail/Resend." userEmail={context.email} workspaceName="Platform" workspaceMode="platform" />
       <main className="space-y-6 p-8">
         <section className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-950">
           <div className="font-black">Viktigt</div>
