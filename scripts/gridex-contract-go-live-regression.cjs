@@ -197,7 +197,7 @@ includesAll(repairPostApply, [
 ], "post-apply live schema verification");
 
 includesAll(form, [
-  "Skapa canonical avtalsutkast",
+  "Skapa avtalsutkast",
   "editableLifecycle",
   "Produktserie",
   "offer.price_version",
