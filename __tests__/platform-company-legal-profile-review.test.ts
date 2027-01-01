@@ -6,6 +6,7 @@ import { reviewShownLegalProfileAction } from '@/app/admin/companies/[id]/legal-
 const fixture = vi.hoisted(() => ({
   monthlyAccess: false as boolean | 'unavailable',
   monthlyEnabled: false,
+  readinessCompanyId: '',
   changed: false,
   profile: null as Record<string, unknown> | null,
   legalVersions: [] as Record<string, unknown>[],
@@ -109,6 +110,10 @@ const company = { id: companyId, name: 'Syntetiskt bolag', status: 'active' }
 async function renderCompany() {
   const stream = await renderToReadableStream(await CompanyDetailPage({ params: Promise.resolve({ id: companyId }) }))
   await stream.allReady
+  const readiness = fixture.fetch.mock.calls.filter(([target]) => new URL(String(target)).pathname === readinessPath)
+  expect(readiness).toHaveLength(1)
+  expect(readiness[0][1]?.method).toBe('POST')
+  expect(JSON.parse(String(readiness[0][1]?.body))).toEqual({ p_company_id: companyId })
   return new Response(stream).text()
 }
 
@@ -119,6 +124,7 @@ async function renderEditor() {
   return section!
 }
 
+const readinessPath = '/rest/v1/rpc/gridex_company_go_live_readiness'
 const monthlyAccessPath = '/rest/v1/rpc/gridex_portfolio_actor_is_superadmin'
 const companyPath = '/rest/v1/companies'
 const productionReads = ['/rest/v1/rpc/ediel_read_production_settings_v1', '/rest/v1/rpc/ediel_read_compensation_settings_v1']
@@ -135,6 +141,7 @@ beforeEach(() => {
   fixture.changed = false
   fixture.monthlyAccess = false
   fixture.monthlyEnabled = false
+  fixture.readinessCompanyId = companyId
   fixture.pageGuard.mockReset().mockResolvedValue({ userId: actorId })
   fixture.actionGuard.mockReset().mockResolvedValue({ userId: actorId })
   fixture.companyRead.mockReset().mockResolvedValue(company)
@@ -142,6 +149,7 @@ beforeEach(() => {
   fixture.fetch.mockReset().mockImplementation(async (target, init) => {
     const url = new URL(String(target))
     expect(url.origin).toBe('http://127.0.0.1:1')
+    if (url.pathname === readinessPath) return Response.json({ company_id: fixture.readinessCompanyId, status: 'ready' })
     if (url.pathname === monthlyAccessPath) {
       return fixture.monthlyAccess === 'unavailable'
         ? Response.json({ message: 'unavailable' }, { status: 400 })
@@ -172,6 +180,16 @@ beforeEach(() => {
   })
 })
 
+it.each([
+  { id: companyId, status: 'Grundkraven är uppfyllda.' },
+  { id: '2026a001-0000-4000-8000-000000000003', status: 'Driftkontrollen kunde inte läsas.' },
+])('visar bara driftberedskap för rätt bolag när kontrollen gäller $id', async ({ id, status }) => {
+  fixture.readinessCompanyId = id
+  const html = await renderCompany()
+  expect(html).toContain(status)
+  expect(html.includes('Grundkraven är uppfyllda.')).toBe(id === companyId)
+})
+
 it('shows neither address completion nor a decided review when the legal profile is missing', async () => {
   const editor = await renderEditor()
   expect(editor).toContain('Juridikprofil saknas')
@@ -191,7 +209,7 @@ it('allows the existing guarded review when a complete profile has no review evi
   expect(fixture.actionGuard).toHaveBeenCalledOnce()
   const posts = fixture.fetch.mock.calls.filter(([, init]) => init?.method === 'POST')
     .map(([target]) => new URL(String(target)).pathname).filter(path => !productionReads.includes(path))
-  expect(posts).toEqual([monthlyAccessPath, '/rest/v1/rpc/gridex_review_company_legal_profile_v2'])
+  expect(posts).toEqual([readinessPath, monthlyAccessPath, '/rest/v1/rpc/gridex_review_company_legal_profile_v2'])
   expect(fixture.revalidate).toHaveBeenCalledWith(`/admin/companies/${companyId}`)
 })
 
@@ -243,7 +261,7 @@ it.each([
   expect(permission[0].init?.method).toBe('POST')
   expect(JSON.parse(String(permission[0].init?.body))).toEqual({ p_actor_user_id: actorId })
   const posts = requests.filter(({ init }) => init?.method === 'POST').map(({ url }) => url.pathname)
-  expect(posts.filter(path => !productionReads.includes(path))).toEqual([monthlyAccessPath])
+  expect(posts.filter(path => !productionReads.includes(path))).toEqual([readinessPath, monthlyAccessPath])
   const reads = requests.filter(({ url }) => url.pathname === companyPath)
   expect(reads).toHaveLength(access === true ? 1 : 0)
   expect(requests.some(({ init }) => ['PATCH', 'DELETE', 'PUT'].includes(String(init?.method)))).toBe(false)

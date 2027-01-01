@@ -9,6 +9,9 @@ import { PRICE_SERIES_TEST_INVOICE_SOURCE } from '@/lib/customer-portal/types'
 type Row = Record<string, unknown>
 const io = vi.hoisted(() => ({
   invoiceQueries: [] as URLSearchParams[],
+  linkQueries: [] as URLSearchParams[],
+  disputeQueries: [] as URLSearchParams[],
+  disputed: false,
   payloadSizes: [] as number[],
   retention: [] as Row[],
   missingColumns: new Set<string>(),
@@ -81,9 +84,20 @@ async function syntheticFetch(input: RequestInfo | URL, init?: RequestInit) {
       : [{ id: pdfId, title: 'Synthetic invoice document', document_type: 'invoice_pdf', public_url: 'https://example.invalid/retired', created_at: createdAt }]
     return Response.json(rows, { headers: { 'content-range': '0-0/1' } })
   }
+  if (url.pathname.endsWith('/invoice_export_items')) {
+    io.disputeQueries.push(url.searchParams)
+    return Response.json(io.disputed ? [{ id: id(201) }] : [])
+  }
   if (!url.pathname.endsWith('/customer_invoices')) return Response.json([])
 
   const query = url.searchParams
+  // The dispute lookup reads only internal links for invoices already selected on this page.
+  if (query.get('select') === 'id,invoice_export_item_id,canonical_export_item_id') {
+    io.linkQueries.push(query)
+    return Response.json(io.disputed
+      ? [{ id: issuedId, invoice_export_item_id: id(202), canonical_export_item_id: id(201) }]
+      : [])
+  }
   io.invoiceQueries.push(query)
   const columnNames = query.get('select')!.split(',')
   const missing = columnNames.find(column => io.missingColumns.has(column))
@@ -115,6 +129,14 @@ function expectProjection(columns: string[] = publicColumns, index = 0) {
   expect(query.get('status')).toContain('paid')
 }
 
+function expectLinkQueries(...pages: string[][]) {
+  expect(io.linkQueries.map(query => Object.fromEntries(query))).toEqual(pages.map(ids => ({
+    select: 'id,invoice_export_item_id,canonical_export_item_id',
+    company_id: `eq.${companyId}`,
+    id: `in.(${ids.join(',')})`,
+  })))
+}
+
 async function readBundle() {
   const response = await getBundle(new NextRequest(base + 'portal-bundle?include=invoices'))
   expect(response.status).toBe(200)
@@ -124,6 +146,9 @@ async function readBundle() {
 
 beforeEach(() => {
   io.invoiceQueries = []
+  io.linkQueries = []
+  io.disputeQueries = []
+  io.disputed = false
   io.payloadSizes = []
   io.retention = []
   io.missingColumns.clear()
@@ -142,6 +167,7 @@ describe('public invoice projections', () => {
     expect(next.status).toBe(200)
     expect(await next.json()).toMatchObject({ data: [{ invoice_reference: issuedRef, total_kwh: 280 }], page: { next_cursor: null } })
     expect(io.invoiceQueries).toHaveLength(2)
+    expectLinkQueries([paidId], [issuedId])
     for (const index of [0, 1]) {
       expectProjection(publicColumns, index)
       // customer_invoices.created_at is NOT NULL; c838ceb5d (API-157) orders it like its keyset index, without NULLS LAST.
@@ -159,6 +185,7 @@ describe('public invoice projections', () => {
     ])
     expect(io.invoiceQueries).toHaveLength(1)
     expectProjection()
+    expectLinkQueries([issuedId, paidId])
     expect(io.invoiceQueries[0].get('order')).toBe('period_start.desc.nullslast')
   })
 
@@ -170,6 +197,7 @@ describe('public invoice projections', () => {
     expect(io.invoiceQueries).toHaveLength(2)
     expectProjection()
     expectProjection(publicLegacyColumns, 1)
+    expectLinkQueries(endpoint === 'bundle' ? [issuedId, paidId] : [paidId, issuedId])
   })
 
   it('keeps canonical detail matching and redacts a retired PDF URL through the existing check', async () => {
@@ -182,11 +210,31 @@ describe('public invoice projections', () => {
     expect(data.documents).toEqual([expect.objectContaining({ document_type: 'invoice_pdf', secure_url: null })])
     expect(io.invoiceQueries).toHaveLength(1)
     expectProjection([...publicColumns, 'source_system'])
+    expectLinkQueries([issuedId])
     expect(io.invoiceQueries[0].get('invoice_reference')).toBe(`eq.${issuedRef}`)
     expect(io.retention).toEqual([
       { p_company_id: companyId, p_customer_id: customerId },
       { p_company_id: companyId, p_invoice_id: issuedId, p_document_ids: [pdfId] },
     ])
+  })
+
+  it('uses the scoped canonical dispute link without exposing internal references', async () => {
+    io.disputed = true
+    const invoices = await readBundle()
+    expect(io.invoiceQueries).toHaveLength(1)
+    expectProjection()
+    expectLinkQueries([issuedId, paidId])
+    expect(io.disputeQueries.map(query => Object.fromEntries(query))).toEqual([{
+      select: 'id', company_id: `eq.${companyId}`, provider_status: 'eq.disputed', id: `in.(${id(201)})`,
+    }])
+    expect(invoices).toEqual([
+      expect.objectContaining({ invoice_reference: issuedRef, status: 'disputed' }),
+      expect.objectContaining({ invoice_reference: paidRef, status: 'paid' }),
+    ])
+    const body = JSON.stringify(invoices)
+    for (const internal of ['invoice_export_item_id', 'canonical_export_item_id', id(201), id(202)]) {
+      expect(body).not.toContain(internal)
+    }
   })
 
   it('still hides the PDF of a price-series test invoice in the detail response', async () => {
@@ -208,6 +256,7 @@ describe('public invoice projections', () => {
     const value = await getPortalInvoice({ companyId, customerId, externalCustomerId: null, customerNumber: null, provider: 'synthetic' }, issuedId)
     expect(value).toMatchObject({ id: issuedId, metadata: { synthetic: 'z'.repeat(8192) }, pdf_url: stored[0].pdf_url })
     expect(io.invoiceQueries).toHaveLength(1)
+    expectLinkQueries()
     expect(io.invoiceQueries[0].get('id')).toBe(`eq.${issuedId}`)
   })
 })
