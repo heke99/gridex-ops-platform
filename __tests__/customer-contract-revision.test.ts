@@ -24,6 +24,18 @@ describe('presence-aware unsigned agreement edit preparation',()=>{
   const second=prepareUnsignedContractEdit(reloaded,f)
   expect(first.ok&&second.ok&&second.patch).toEqual(first.ok&&first.patch)
  })
+ it.each([{discount_value:0},{discount_value:25},{discount_months:3}])('explains a saved discount on a draft before and during a price edit (%j)',discount=>{
+  const c={...row(),status:'draft' as const,...discount}
+  const message=unsignedRevisionBlocker(c)
+  expect(message).toMatch(/rabatt.*avtalsmallen/i)
+  const f=proposal()
+  f.set('invoice_fee_sek','25')
+  expect(prepareUnsignedContractEdit(c,f)).toEqual({ok:false,message})
+  expect(prepareUnsignedContractEdit(c,form())).toMatchObject({ok:true,commercialChange:false})
+ })
+ it('keeps the separate explanation for an offer without a discount',()=>{
+  expect(unsignedRevisionBlocker({...row(),quote_reference:'offer'})).toContain('särskilda prisval')
+ })
  it('supports another fee revision after the prior one saved full ledger arrays',()=>{
   expect(unsignedRevisionBlocker({...row(),price_snapshot:{price_components:[{component_code:'electricity_certificate',amount:1.7}],base_components:[{source_type:'spot',price_area:'SE4',weight_percent:100}]}})).toBeNull()
  })
