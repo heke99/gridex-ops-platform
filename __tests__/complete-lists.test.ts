@@ -187,7 +187,7 @@ describe('OPS-155: avstämning av prisvillkor', () => {
   })
   it('pekar bara ut avtalet som saknar pris', async () => {
     expect(await missing()).toMatchObject({ count: 1, sampleIds: [id(8, 500)] })
-  })
+  }, 20_000) // Först i sin grupp: räknar med inläsningen av modulen under mätning av täckning.
   it('visar ett läsfel som fel och inte som 501 saknade priser', async () => {
     db.errors.contract_price_snapshots = { code: '42P01', message: 'relation does not exist' }
     expect(await missing()).toMatchObject({ count: 0, error: 'schema_missing' })
