@@ -145,7 +145,7 @@ describe('samlingsfaktura med uppskattning och rättelse', () => {
     const { renderNordfinInvoiceXml } = await import('@/lib/billing/nordfinInvoiceXml')
     const csv = String(renderInvoiceFile({ id: id(7101), billing_month: MONTH, rows: [row], rows_sha256: rowsSha256([row]), created_at: '2026-02-02T09:00:00Z' }, 'json').body)
     const { buildCapwayInvoicePayload } = await import('@/lib/integrations/billing/capway/payloadBuilder')
-    const capway = JSON.stringify(buildCapwayInvoicePayload({ config: { companyId: id(1), environment: 'test', provider: 'capway_aptic', baseUrl: 'http://127.0.0.1', authMode: 'apikey', defaultService: 'x', defaultFinancingMode: 'invoice_service' },
+    const capway = JSON.stringify(buildCapwayInvoicePayload({ config: { companyId: id(1), environment: 'test', provider: 'capway_aptic', baseUrl: 'http://127.0.0.1', authMode: 'apikey', defaultPreferredChannel: 'Email', defaultPaymentProductCode: 'INVOICE', defaultPaymentCode: null, defaultPrintCode: null, defaultFormCode: null, defaultService: 'x', defaultFinancingMode: 'invoice_service' },
       company: { name: 'Exempel Elhandel AB', org_number: '000000-0000' }, customer: { id: 'k', customer_number: 'K-1', name: 'Prov Kund', email: 'kund@example.com' }, underlay: { price_area: 'SE3' }, pricingRun: { id: 'p', total_inc_vat: total('amount_inc_vat'), billing_period_start: '2026-01-01' },
       pricingLines: stored, invoiceDate: '2026-02-02T00:00:00.000Z', dueDate: '2026-02-28T00:00:00.000Z', paymentConditionDays: 26 }).debts[0].debtRows)
     for (const file of [renderNordfinInvoiceXml([row]), csv, capway]) {

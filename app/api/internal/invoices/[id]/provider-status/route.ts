@@ -1,3 +1,4 @@
+import { saveCapwayStatusReceipt } from '@/lib/integrations/billing/capway/statusReceipt'
 import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { NextResponse } from 'next/server'
 import { internalApiError, traceApiError } from '@/lib/http/apiError'
@@ -50,19 +51,23 @@ export async function GET(request: Request, { params }: Props) {
       client.getPurchase(invoiceGuid),
       client.getRecourse(invoiceGuid),
     ])
+    const payload = invoice.status === 'fulfilled' ? invoice.value : null
+    const financeStatus = normalizeCapwayFinanceStatus(payload?.financeStatus)
+    const invoiceStatus = normalizeCapwayInvoiceStatus(payload?.status)
+    const responses = { invoice, financial, purchase, recourse }
+    const unavailable = (['invoice', 'financial', 'purchase', 'recourse'] as const)
+      .filter(key => responses[key].status === 'rejected' || responses[key].value == null)
+    const reconciliation = await saveCapwayStatusReceipt({
+      companyId, actorUserId: access.guard.userId, itemId: item.id, environment,
+      storedInvoice: item.provider_status, storedFinance: item.purchase_status,
+      observedInvoice: invoiceStatus, observedFinance: financeStatus, unavailable,
+    })
     if (invoice.status === 'rejected') {
       const response = internalApiError({ context: 'invoice_provider_status_unavailable', error: invoice.reason, code: 'invoice_provider_status_unavailable', message: 'Providerstatus är tillfälligt otillgänglig.', status: 503 })
       response.headers.set('Retry-After', '60')
       return response
     }
-    const invoicePayload = invoice.value
-    const financeStatus = normalizeCapwayFinanceStatus((invoicePayload as Record<string, unknown> | null)?.financeStatus)
-    const invoiceStatus = normalizeCapwayInvoiceStatus((invoicePayload as Record<string, unknown> | null)?.status)
-
-    // These observations are diagnostics. Signed provider events own canonical
-    // status persistence, transition checks, and the stale-event clock; a poll
-    // cannot overwrite them with an older snapshot or incomplete provider read.
-    return NextResponse.json({ data: { invoiceStatus, financeStatus, invoice: plainSettled(invoice), financial: plainSettled(financial), purchase: plainSettled(purchase), recourse: plainSettled(recourse) } })
+    return NextResponse.json({ data: { reconciliation, invoiceStatus, financeStatus, invoice: plainSettled(invoice), financial: plainSettled(financial), purchase: plainSettled(purchase), recourse: plainSettled(recourse) } })
   } catch (error) {
     if (error instanceof ApiInputError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status })
     return internalApiError({ context: 'invoice_provider_status_failed', error, code: 'invoice_provider_status_failed', message: 'Providerstatus kunde inte hämtas.' })

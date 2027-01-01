@@ -9,7 +9,7 @@ const config: CapwayConnectionConfig = {
   provider: 'capway_aptic',
   baseUrl: 'http://127.0.0.1',
   authMode: 'apikey',
-  defaultService: 'synthetic-service',
+  defaultPreferredChannel: 'Email', defaultPaymentProductCode: 'INVOICE', defaultPaymentCode: null, defaultPrintCode: null, defaultFormCode: null, defaultService: 'synthetic-service',
   defaultFinancingMode: 'invoice_service',
 }
 const line = (description: string, net: number | string, vat: number | string, gross?: number | string) => ({
@@ -96,5 +96,23 @@ describe('Capway invoice principal and VAT', () => {
     const actual = debt([line('First raw fee', 0.014, 0), line('Second raw fee', 0.014, 0)], 0.03)
     expect(actual.debtRows?.map(({ itemNetAmount }) => itemNetAmount)).toEqual([0.01, 0.01])
     expect(actual).toMatchObject({ originalPrincipal: 0.02, originalVat: 0, rounding: 0.01 })
+  })
+})
+
+describe('Capway kräver en känd momssats och uttryckliga koder', () => {
+  it.each([undefined, null, false, NaN, '', '  ', '0x00', '1e-500', '0.25000000000000001', 'fel', -1, 7, 24.9, '0,249'])('stoppar %j utan att gissa noll', rate => {
+    expect(() => debt([{ ...line('El', 100, 0), vat_rate: rate }])).toThrow('moms')
+  })
+  it.each([[0, 0], ['0,0000', 0], ['0,06', 6], [0.12, 12], ['25.00', 25], [6, 6], [12, 12], [0.25, 25]] as const)('godtar %s', (rate, vat) => {
+    expect(debt([{ ...line('El', 100, vat), vat_rate: rate }]).debtRows?.[0].vatCode).toBe('SE' + vat)
+  })
+  it.each([[0, 1], [6, 5], [25, 0], [25, 24.98]])('stoppar fel momsbelopp för %s procent', (rate, vat) => {
+    expect(() => debt([{ ...line('El', 100, vat), vat_rate: rate }])).toThrow('moms')
+  })
+  it.each(['defaultService','defaultPreferredChannel','defaultPaymentProductCode','defaultPaymentCode','defaultPrintCode','defaultFormCode'])('stoppar en saknad eller tom inställning för %s', key => {
+    for (const value of [undefined, '  ']) expect(() => buildCapwayInvoicePayload({
+      config: { ...config, [key]: value }, company: null, customer: { invoice_channel: 'Email' }, underlay: { price_area: 'SE3' },
+      pricingRun: { id: 'run' }, pricingLines: [line('El', 100, 25)],
+    })).toThrow('koder')
   })
 })

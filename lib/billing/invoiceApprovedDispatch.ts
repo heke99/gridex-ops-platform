@@ -9,7 +9,7 @@ import { LOCKED_INVOICE_FEE_MESSAGE, lockedLinesHaveInvoiceFee } from '@/lib/cus
 import { hasProductionOffset, readProductionOffsets } from '@/lib/production/invoiceOffset'
 import { requireInvoiceSourceCopiesAvailable } from '@/lib/ediel/retention/financeCopyRetention'
 import { InvoiceProviderConfigError, isFileProvider, loadTenantInvoiceProviderSelection, requireTenantInvoiceProvider, type DispatchProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
-import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
+import { tenantInsert, tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { assertOutboundAllowed, OutboundFrozenError } from '@/lib/platform/outboundFreeze'
@@ -18,7 +18,8 @@ import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { resolveCapwayConnectionConfig } from '@/lib/integrations/billing/capway/auth'
 import { CapwayApticClient } from '@/lib/integrations/billing/capway/client'
 import { resolveCapwayIssuer } from '@/lib/integrations/billing/capway/workspaceIssuer'
-import { buildCapwayInvoicePayload } from '@/lib/integrations/billing/capway/payloadBuilder'
+import { CapwayInvoiceReview } from '@/lib/integrations/billing/capway/invoiceChecks'
+import { buildCapwayInvoicePayload, checkCapwayBeforeDueDate } from '@/lib/integrations/billing/capway/payloadBuilder'
 import { buildPurchasePayload } from '@/lib/integrations/billing/capway/purchase'
 import { shouldRequestPurchaseAfterCreate } from '@/lib/integrations/billing/capway/statusMapper'
 import { classifyInvoiceExportError, computeNextRetryAt, INVOICE_EXPORT_MAX_ATTEMPTS } from '@/lib/integrations/billing/exportErrorClassification'
@@ -444,9 +445,26 @@ async function flagRefusedProductionInvoice(input: { companyId: string; itemId: 
   } catch { console.warn('[invoice-approved-dispatch] production case unavailable') }
 }
 
+// Called inside the existing company/item automation lock. A retry reuses the open case.
+async function holdCapwayInvoice(input: { companyId: string; actorUserId: string; itemId: string },
+  customerId: string, invoiceId: string, issue: CapwayInvoiceReview) {
+  const open = await tenantSelect(input.companyId, 'customer_operation_tasks', 'id')
+    .eq('customer_id', customerId).eq('task_type', issue.code).eq('metadata->>invoiceId', invoiceId)
+    .in('status', ['open', 'in_progress', 'blocked', 'action_required']).limit(1)
+  if (open.error) throw open.error
+  if (open.data?.length) return
+  const created = await tenantInsert(input.companyId, 'customer_operation_tasks', {
+    customer_id: customerId, created_by: input.actorUserId, priority: 'high', status: 'action_required',
+    task_type: issue.code, title: issue.message, metadata: { invoiceId, invoiceExportItemId: input.itemId },
+  })
+  if (created.error) throw created.error
+}
+
 async function sendApprovedItem(input: { companyId: string; itemId: string; actorUserId: string }) {
   const outcome = await dispatchApprovedItem(input)
-  if (outcome.status === 'needs_review') await flagRefusedProductionInvoice(input)
+  if (outcome.status === 'needs_review' && outcome.errorCode !== 'capway_vat_review' && outcome.errorCode !== 'capway_codes_review') {
+    await flagRefusedProductionInvoice(input)
+  }
   return outcome
 }
 
@@ -537,6 +555,15 @@ async function dispatchApprovedItem(input: { companyId: string; itemId: string; 
       // A documented deviation for the customer may skip only the move to the 28th; it is recorded at send.
       const invoiceId = text(context.invoice.id)
       if (!invoiceId) throw new Error('Fakturan saknar ID.')
+      const productionOffset = await readInvoiceOffset(input.companyId, context.invoice)
+      try {
+        checkCapwayBeforeDueDate(config, context.lines, productionOffset)
+      } catch (issue) {
+        const customerId = text(context.item.customer_id)
+        if (!(issue instanceof CapwayInvoiceReview) || !customerId) throw issue
+        await holdCapwayInvoice(input, customerId, invoiceId, issue)
+        return { itemId: input.itemId, runId, status: 'needs_review' as const, errorCode: issue.code, error: issue.message }
+      }
       const dueDay = await recordInvoiceDueDateAtSend({ companyId: input.companyId, invoiceId, sendDate,
         paymentDays: agreedPaymentDays, consumer: isConsumerInvoiceCustomer(customer) })
       const paymentDays = paymentPeriodDays(sendDate, dueDay)
@@ -549,7 +576,7 @@ async function dispatchApprovedItem(input: { companyId: string; itemId: string; 
         pricingRun: context.pricingRun,
         pricingLines: context.lines,
         underlay: context.underlay,
-        productionOffset: await readInvoiceOffset(input.companyId, context.invoice),
+        productionOffset,
         financingMode,
         invoiceDate,
         dueDate,

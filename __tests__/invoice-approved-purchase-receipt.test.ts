@@ -45,10 +45,12 @@ vi.mock('@/lib/automation/locks', () => ({ withAutomationLock: ({ run }: { run: 
 vi.mock('@/lib/ediel/retention/financeCopyRetention', () => ({ requireInvoiceSourceCopiesAvailable: async () => undefined }))
 vi.mock('@/lib/integrations/billing/capway/auth', () => ({
   resolveCapwayConnectionConfig: async () => ({
-    rawSettings: {}, baseUrl: 'https://synthetic-partner.example.invalid', authMode: 'apikey', apiKey: 'fake-key', apiKeyHeader: 'X-Example-Key',
+    rawSettings: {}, defaultService: 'test', defaultPaymentCode: null, defaultPrintCode: null, defaultFormCode: null, defaultPreferredChannel: 'test', defaultPaymentProductCode: 'test', baseUrl: 'https://synthetic-partner.example.invalid', authMode: 'apikey', apiKey: 'fake-key', apiKeyHeader: 'X-Example-Key',
   }),
 }))
-vi.mock('@/lib/integrations/billing/capway/payloadBuilder', () => ({ buildCapwayInvoicePayload: (input: { paymentConditionDays: number; dueDate: string; invoiceDate: string }) => {
+vi.mock('@/lib/integrations/billing/capway/payloadBuilder', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/integrations/billing/capway/payloadBuilder')>(),
+  buildCapwayInvoicePayload: (input: { paymentConditionDays: number; dueDate: string; invoiceDate: string }) => {
   port.payloads.push({ paymentConditionDays: input.paymentConditionDays, dueDate: input.dueDate, invoiceDate: input.invoiceDate })
   return { externalReferenceCode: 'invoice-dispatch-proof' }
 } }))

@@ -14,7 +14,7 @@ vi.mock('@/lib/supabase/service', () => ({
 }))
 const config: CapwayConnectionConfig = {
   companyId: 'workspace', environment: 'test', provider: 'capway_aptic', authMode: 'apikey',
-  baseUrl: 'https://example.invalid', defaultService: 'test', defaultFinancingMode: 'invoice_service',
+  baseUrl: 'https://example.invalid', defaultPreferredChannel: 'Email', defaultPaymentProductCode: 'INVOICE', defaultPaymentCode: null, defaultPrintCode: null, defaultFormCode: null, defaultService: 'test', defaultFinancingMode: 'invoice_service',
 }
 const owner = {
   id: 'owner', normalized_org_number: '5599990000', legal_name: 'Gridex El AB',
@@ -141,15 +141,22 @@ it('dispatch verifies the frozen customer and owner before recording a due date 
       billing_provider_environment: 'test', invoice_export_enabled: true },
     customer_invoices: { id: 'invoice', customer_id: customer.id, metadata, ...totals, calculation_snapshot_sha256: 'a'.repeat(64) },
   }
+  let vatRate = 0.25
+  const cases: Record<string, unknown>[] = []
   from.mockImplementation((table: string) => {
     const read = () => ({ data: rows[table] })
     const query = {
       select: (_fields: string, options?: { head: boolean }) => options?.head ? { eq: numberFilter } : query,
       eq: (field: string, value: string) => field === 'normalized_org_number' ? eq(field, value) : query,
       in: () => query,
+      insert: (row: Record<string, unknown>) => {
+        expect(table).toBe('customer_operation_tasks')
+        cases.push(row)
+        return { error: null }
+      },
       order: () => table === 'pricing_preview_lines'
-        ? { data: [{ ...totals, description: 'El', vat_rate: 0.25 }] } : query,
-      limit: () => ({ data: [rows.invoice_export_items], gt: () => ({ data: [] }) }),
+        ? { data: [{ ...totals, description: 'El', vat_rate: vatRate }] } : query,
+      limit: () => ({ data: table === 'customer_operation_tasks' ? cases : [rows.invoice_export_items], gt: () => ({ data: [] }) }),
       single: read, maybeSingle: read,
     }
     return query
@@ -161,6 +168,15 @@ it('dispatch verifies the frozen customer and owner before recording a due date 
   await expect(dispatch()).rejects.toThrow('juridisk ägare')
   expect(due).not.toHaveBeenCalled()
   expect(send).not.toHaveBeenCalled()
+  vatRate = 0.249
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await expect(dispatch()).resolves.toMatchObject({ sent: 0, failed: 1, results: [{ status: 'needs_review', errorCode: 'capway_vat_review' }] })
+  }
+  expect(cases).toEqual([expect.objectContaining({ company_id: workspace.id, customer_id: customer.id,
+    task_type: 'capway_vat_review', status: 'action_required', metadata: { invoiceId: 'invoice', invoiceExportItemId: 'item' } })])
+  expect(due).not.toHaveBeenCalled()
+  expect(send).not.toHaveBeenCalled()
+  vatRate = 0.25
   await dispatch()
   expect(due).toHaveBeenCalledWith(expect.objectContaining({ companyId: workspace.id }))
   expect(send).toHaveBeenCalledTimes(1)

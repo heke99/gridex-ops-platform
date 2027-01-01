@@ -47,6 +47,11 @@ function query(table: string, session = false) {
     return { data: { id: 'synthetic-item', company_id: filters.company_id, environment: 'test', provider_invoice_guid: 'synthetic-guid' }, error: null }
   }
   const chain = {
+    insert: async (row: Record<string, unknown>) => {
+      expect(table).toBe('audit_logs')
+      effect('status_audit', String(row.company_id))
+      return { error: null }
+    },
     select: () => chain,
     eq: (key: string, value: unknown) => { filters[key] = value; return chain },
     is: (key: string, value: unknown) => { filters[key] = value; return chain },

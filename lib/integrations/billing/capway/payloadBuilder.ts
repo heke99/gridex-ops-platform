@@ -1,5 +1,5 @@
+import { CapwayInvoiceReview, invoiceCodes, vatCode, productionRows } from './invoiceChecks'
 import type { CapwayConnectionConfig, CapwayFinancingMode, CapwayInvoiceDebtRow, CapwayPutInvoice } from '@/lib/integrations/billing/capway/types'
-import { productionInvoiceLines, productionPartnerLines } from '@/lib/production/invoiceSection'
 import type { ProductionOffset } from '@/lib/production/invoiceOffset'
 import { purchasableValue } from '@/lib/integrations/billing/capway/statusMapper'
 
@@ -52,13 +52,19 @@ function customerName(customer: Record<string, unknown>): string | null {
   return stringValue(customer.company_name) ?? (personalName || null) ?? stringValue(customer.name) ?? stringValue(customer.full_name)
 }
 
-function vatCodeForRate(rate: number): string {
-  const normalizedRate = rate > 1 ? rate / 100 : rate
-  const percent = Math.round(normalizedRate * 100)
-  if (percent === 25) return 'SE25'
-  if (percent === 12) return 'SE12'
-  if (percent === 6) return 'SE6'
-  return 'SE0'
+function checkedTax(line: Record<string, unknown>) {
+  const netOre = amountInOre(line.amount_ex_vat)
+  if (line.vat_amount == null) throw new CapwayInvoiceReview('capway_vat_review')
+  let vatOre: number
+  try { vatOre = amountInOre(line.vat_amount) } catch { throw new CapwayInvoiceReview('capway_vat_review') }
+  return { netOre, vatOre, code: vatCode(line.vat_rate, netOre, vatOre) }
+}
+
+export function checkCapwayBeforeDueDate(config: CapwayConnectionConfig, lines: Record<string, unknown>[], offset?: ProductionOffset) {
+  for (const line of [...lines, ...productionRows(offset)]) {
+    if (stringValue(line.description) || moneyValue(line.amount_ex_vat) !== 0 || moneyValue(line.vat_amount) !== 0) checkedTax(line)
+  }
+  invoiceCodes(config)
 }
 
 function invoiceLineDescription(line: Record<string, unknown>): string | null {
@@ -122,7 +128,7 @@ export function buildCapwayInvoicePayload(input: {
   if (offset && (!offset.frozenAt || offset.reversedAt || BigInt(offset.amountToPayOre) <= BigInt(0))) {
     throw new Error('Capway-export blockerad: fakturan har inget att betala eller ett avdrag som inte är godkänt.')
   }
-  const production = offset ? productionPartnerLines(productionInvoiceLines(offset)) : []
+  const production = productionRows(offset)
   const pricingLines: Record<string, unknown>[] = offset ? [...input.pricingLines, ...production] : input.pricingLines
   const financingMode = input.financingMode ?? input.config.defaultFinancingMode
   const invoiceDate = input.invoiceDate ?? new Date().toISOString()
@@ -148,9 +154,8 @@ export function buildCapwayInvoicePayload(input: {
   })
   const rowLines = describedLines
     .map((line, index) => {
-      const amountExVat = amountInOre(line.amount_ex_vat) / 100
-      const vatAmount = amountInOre(line.vat_amount) / 100
-      const vatRate = numberValue(line.vat_rate)
+      const { netOre, vatOre, code } = checkedTax(line)
+      const amountExVat = netOre / 100
       return {
         rowReference: stringValue(line.id) ?? `ROW-${index + 1}`,
         itemReference: stringValue(line.line_type) ?? null,
@@ -159,8 +164,8 @@ export function buildCapwayInvoicePayload(input: {
         itemNetAmount: amountExVat,
         rowPrincipalAmount: amountExVat,
         includingVAT: false,
-        vatAmount,
-        vatCode: vatCodeForRate(vatRate),
+        vatAmount: vatOre / 100,
+        vatCode: code,
         extraFields: [
           { name: 'gridex_line_type', value: [stringValue(line.line_type) ?? 'unknown'] },
           { name: 'gridex_unit', value: [stringValue(line.unit) ?? ''] },
@@ -169,6 +174,7 @@ export function buildCapwayInvoicePayload(input: {
     })
 
   assertCapwayDebtRowsAreExVat({ rows: rowLines, pricingLines: describedLines })
+  const codes = invoiceCodes(input.config)
 
   const totals = rowLines.reduce((sum, row) => ({
     principalOre: checkedOre(sum.principalOre + amountInOre(row.rowPrincipalAmount)),
@@ -192,17 +198,17 @@ export function buildCapwayInvoicePayload(input: {
     referenceNumber: customerRef,
     deliverySystemCode: 'Gridex',
     paymentReference: stringValue(input.pricingRun.provider_payment_reference) ?? null,
-    service: input.config.defaultService,
+    service: codes.service,
     claimantName: stringValue(input.company?.name) ?? null,
     purchasable: purchasableValue(financingMode),
     invoiceDate,
-    paymentCode: input.config.defaultPaymentCode ?? null,
-    printCode: input.config.defaultPrintCode ?? null,
-    formCode: input.config.defaultFormCode ?? null,
+    paymentCode: codes.payment,
+    printCode: codes.print,
+    formCode: codes.form,
     receiverReference: stringValue(input.customer.email),
-    preferredChannel: input.config.defaultPreferredChannel ?? stringValue(input.customer.invoice_channel) ?? 'Email',
+    preferredChannel: codes.channel,
     externalReferenceCode: externalReference,
-    paymentProductCode: input.config.defaultPaymentProductCode ?? 'INVOICE',
+    paymentProductCode: codes.product,
     customer: {
       customerReference: customerRef,
       idNumber: stringValue(input.customer.personal_number) ?? stringValue(input.customer.org_number),
@@ -220,8 +226,8 @@ export function buildCapwayInvoicePayload(input: {
       email: stringValue(input.customer.email),
       languageCode: 'sv-SE',
       currencyCode: 'SEK',
-      preferredchannel: input.config.defaultPreferredChannel ?? 'Email',
-      invoiceChannel: input.config.defaultPreferredChannel ?? 'Email',
+      preferredchannel: codes.channel,
+      invoiceChannel: codes.channel,
       extraFields: [
         { name: 'gridex_customer_id', value: [stringValue(input.customer.id) ?? ''] },
         { name: 'gridex_customer_number', value: [customerNumber ?? ''] },

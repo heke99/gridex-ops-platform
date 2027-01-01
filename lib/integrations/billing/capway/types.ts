@@ -19,7 +19,7 @@ export type CapwayConnectionConfig = {
   clientSecret?: string | null
   apiKey?: string | null
   apiKeyHeader?: string | null
-  defaultService: string
+  defaultService: string | null
   defaultPaymentCode?: string | null
   defaultPrintCode?: string | null
   defaultFormCode?: string | null
