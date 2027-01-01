@@ -1,7 +1,7 @@
 import { it } from 'vitest'
 import { esco, svar, tillstand, lagrat, DSO } from './esco'
 import { z15, z14n, nyRef, normaltid, om } from './motpart'
-import { fall, kortUt, uppgifter, motpartensBrev } from './miljo'
+import { fall, kortUt, uppgifter, motpartensBrev, rader, lit } from './miljo'
 const POS = ['CONTRL 1', 'APERAK ++34 100 /OK'], lage = (c: string) => tillstand(c).map(r => r.status)
 it('AT-27', async () => { const t = fall('AT-27'), e = await esco(); await t.kor(async () => { const c = e.b.companyId, z = e.z13; t.bevis.z13 = z.ra
   const lin = z.seg('LIN')[0], nad = z.seg('NAD').find(x => x[1][0] === 'UD')!, cav = z.segment.findIndex(x => x[0][0] === 'CCI' && x[2]?.[0] === 'Z14')
@@ -11,6 +11,9 @@ it('AT-27', async () => { const t = fall('AT-27'), e = await esco(); await t.kor
   const n = (await motpartensBrev(e.f.sender, DSO)).length, r = await e.f.command({ action: 'request_access', assignmentId: e.f.assignment, expectedVersion: e.f.current().version, preferredRouteId: e.f.ids.route }).catch((q: Error) => ({ fel: q.message })); t.bevis.nyttForsok = r; t.sant('AT-27 ny Z13 samma dag stoppas (21 dagar)', !/"status":"queued"/.test(JSON.stringify(r)) && (await motpartensBrev(e.f.sender, DSO)).length === n, 'stopp med orsak', JSON.stringify(r).slice(0, 400)); t.bevis.uppgifter = uppgifter(c) }) }, 170_000)
 it('AT-30', async () => { const t = fall('AT-30'), e = await esco(); await t.kor(async () => { const c = e.b.companyId, god = normaltid(), T = 'T' + c.slice(0, 8), bas = { p: e.p, anl: e.f.point, omrade: 'TES', kund: e.kund, tillstand: T, godkand: god }
   let x = await svar(e, e.z14().ra); t.lika('Z14V: positivt APERAK', x.k, POS); t.lika('aktivt', lage(c), ['active'])
+  // Startläge: åtkomsten till värdena är publicerad, som i AT-28 (ägarbeslut M-06).
+  { const f = e.f, { randomUUID } = await import('node:crypto'), link = rader<{ id: string }[]>(`SELECT id FROM public.ediel_assignment_permission_links WHERE company_id=${lit(c)} AND permission_id=${lit(e.perm.permissionId)}`)[0]?.id, g = await f.command({ action: 'create_grant', commandId: randomUUID(), assignmentId: f.assignment, expectedVersion: f.current().version, fields: { permission_link_id: link, object_ids: [f.point], product_ids: [f.product], fields: f.fields.field_sets, data_start: f.fields.data_start, data_end: f.fields.data_end, valid_from: f.fields.valid_from, valid_to: f.fields.valid_to } })
+    t.bevis.grant = await f.command({ action: 'publish_grant', commandId: randomUUID(), assignmentId: f.assignment, expectedVersion: f.current().version, grantId: g.grantId, expectedGrantVersion: g.grantVersion }); (await import('node:fs')).writeFileSync('/tmp/claude-0/s/256070355818/scratchpad/simbolag.txt', c) }
   x = await svar(e, z15({ ...bas, li: nyRef('NAT'), slut: '2026-12-05', status: 'A99' }).ra); t.bevis.status = kortUt(x.s); t.sant('AT-54 ogiltig status: 42/322', x.k.length === 2 && / 42 .*322/.test(x.k[1]), '42/322', x.k)
   x = await svar(e, z15({ ...bas, li: nyRef('NAT'), slut: '2026-12-05', orsak: 'B99' }).ra); t.bevis.orsak = kortUt(x.s); t.sant('AT-54 ogiltig orsak: 42/324', x.k.length === 2 && / 42 .*324/.test(x.k[1]), '42/324', x.k); t.lika('AT-54 tillståndet orört', lage(c), ['active'])
   const li = nyRef('NAT'); x = await svar(e, z15({ ...bas, li, slut: '2026-12-05' }).ra); t.bevis.z15 = kortUt(x.s); t.bevis.felZ15 = x.fel; t.lika('AT-30 Z15 B79: positivt APERAK', x.k, POS); t.bevis.efter = tillstand(c)

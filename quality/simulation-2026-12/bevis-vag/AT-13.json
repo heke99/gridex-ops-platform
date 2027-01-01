@@ -1,6 +1,6 @@
 {
  "fall": "AT-13",
- "kord": "2027-01-01T00:17:55.781Z",
+ "kord": "2027-01-01T00:32:05.678Z",
  "resultat": "AVVIKELSE",
  "kontroller": [
   {
@@ -93,7 +93,7 @@
    "fel": "Leverantörsbytet har inte skickats. Startdagen 2027-01-14 ligger för nära. Den måste vara minst 14 dagar fram. Välj ett nytt datum med kunden."
   },
   "knapp 13 dagar utkorg körd": {
-   "runId": "bb7b2cc1-172c-4723-8ec8-47845ef6d6d6",
+   "runId": "2838150a-4f59-4bf2-939e-900ab08ff4e7",
    "remainingReady": 0,
    "claimed": 0,
    "processed": 0,
@@ -147,7 +147,7 @@
    "fel": "Leverantörsbytet har inte skickats. Startdagen 2028-03-15 ligger mer än 14 månader fram. Välj en tidigare dag eller vänta."
   },
   "knapp över 14 månader utkorg körd": {
-   "runId": "666b63bc-444a-4ce4-9b6a-7cc3507d7399",
+   "runId": "ed0615e1-6e1c-4a2b-a8f0-e505e57b0ff7",
    "remainingReady": 0,
    "claimed": 0,
    "processed": 0,

@@ -1,7 +1,7 @@
 {
  "fall": "AT-07",
- "kord": "2026-12-30T20:08:23.644Z",
- "resultat": "AVVIKELSE",
+ "kord": "2027-01-01T00:19:38.108Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
  "kontroller": [
   {
    "kontroll": "utan radbrytningar: CONTRL 1",
@@ -27,8 +27,13 @@
      "208"
     ]
    ],
-   "utfall": [],
-   "ok": false
+   "utfall": [
+    [
+     "42",
+     "208"
+    ]
+   ],
+   "ok": true
   },
   {
    "kontroll": "utan radbrytningar: obunden handläggningspost",
@@ -64,8 +69,13 @@
      "208"
     ]
    ],
-   "utfall": [],
-   "ok": false
+   "utfall": [
+    [
+     "42",
+     "208"
+    ]
+   ],
+   "ok": true
   },
   {
    "kontroll": "med radbrytningar: obunden handläggningspost",
@@ -90,12 +100,17 @@
     {
      "typ": "CONTRL",
      "app": "23-DDQ-PRODAT",
-     "ra": "UNA:+.? 'UNB+UNOC:3+40014:ZZ+60014:ZZ+261230:2108+A4F7DAA7685678++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N493CCCBB34DB4+60014:ZZ+40014:ZZ+1'UNT+3+1'UNZ+1+A4F7DAA7685678'"
+     "ra": "UNA:+.? 'UNB+UNOC:3+40011:ZZ+60011:ZZ+270101:0119+D5B82FD6270502++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NEBFB30F0525E4+60011:ZZ+40011:ZZ+1'UNT+3+1'UNZ+1+D5B82FD6270502'"
+    },
+    {
+     "typ": "APERAK",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40011:ZZ+60011:ZZ+270101:0119+2E5DFEFE126DE4++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++27'DTM+137:202701010119:203'DTM+178:202701010119:203'RFF+ACW:Z0469BA6475A37D424'NAD+FR+39999:160:SVK+++++++SE'NAD+DO+60011:160:SVK+++++++SE'ERC+42::260'FTX+AAO++208::260+Felaktigt Mottagare (Ediel-ID) 39999'UNT+10+1'UNZ+1+2E5DFEFE126DE4'"
     }
    ],
    "olosta": [
     {
-     "reason": "Underrätta avsändaren genast. Färdig text: \"Ert PRODAT-meddelande med referens N493CCCBB34DB4 kom till oss 2026-12-30 kl. 21.08. Mottagaren i meddelandet är 39999, som inte finns hos oss. Vi svarar med negativt APERAK, använder inte innehållet och sänder det inte vidare. Sänd meddelandet till rätt mottagare.\"",
+     "reason": "Underrätta avsändaren genast. Färdig text: \"Ert PRODAT-meddelande med referens NEBFB30F0525E4 kom till oss 2027-01-01 kl. 01.19. Mottagaren i meddelandet är 39999, som inte finns hos oss. Vi svarar med negativt APERAK, använder inte innehållet och sänder det inte vidare. Sänd meddelandet till rätt mottagare.\"",
      "status": "open",
      "severity": "critical",
      "company_id": null,
@@ -108,9 +123,6 @@
     },
     {
      "m": "Tekniskt original behålls i skyddad staging utan juridisk tenant eller affärseffekt."
-    },
-    {
-     "m": "APERAK skapades inte: ediel_prodat_ack_physical_scope_required"
     }
    ]
   },
@@ -119,12 +131,17 @@
     {
      "typ": "CONTRL",
      "app": "23-DDQ-PRODAT",
-     "ra": "UNA:+.? 'UNB+UNOC:3+40014:ZZ+60014:ZZ+261230:2108+ACFD3F45C2F8C0++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N45EAD469DE014+60014:ZZ+40014:ZZ+1'UNT+3+1'UNZ+1+ACFD3F45C2F8C0'"
+     "ra": "UNA:+.? 'UNB+UNOC:3+40011:ZZ+60011:ZZ+270101:0119+E54965FEA18C56++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N93CCA16019374+60011:ZZ+40011:ZZ+1'UNT+3+1'UNZ+1+E54965FEA18C56'"
+    },
+    {
+     "typ": "APERAK",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40011:ZZ+60011:ZZ+270101:0119+9D1754F7E62481++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++27'DTM+137:202701010119:203'DTM+178:202701010119:203'RFF+ACW:Z040336E1BB9E4A439'NAD+FR+39999:160:SVK+++++++SE'NAD+DO+60011:160:SVK+++++++SE'ERC+42::260'FTX+AAO++208::260+Felaktigt Mottagare (Ediel-ID) 39999'UNT+10+1'UNZ+1+9D1754F7E62481'"
     }
    ],
    "olosta": [
     {
-     "reason": "Underrätta avsändaren genast. Färdig text: \"Ert PRODAT-meddelande med referens N45EAD469DE014 kom till oss 2026-12-30 kl. 21.08. Mottagaren i meddelandet är 39999, som inte finns hos oss. Vi svarar med negativt APERAK, använder inte innehållet och sänder det inte vidare. Sänd meddelandet till rätt mottagare.\"",
+     "reason": "Underrätta avsändaren genast. Färdig text: \"Ert PRODAT-meddelande med referens N93CCA16019374 kom till oss 2027-01-01 kl. 01.19. Mottagaren i meddelandet är 39999, som inte finns hos oss. Vi svarar med negativt APERAK, använder inte innehållet och sänder det inte vidare. Sänd meddelandet till rätt mottagare.\"",
      "status": "open",
      "severity": "critical",
      "company_id": null,
@@ -137,9 +154,6 @@
     },
     {
      "m": "Tekniskt original behålls i skyddad staging utan juridisk tenant eller affärseffekt."
-    },
-    {
-     "m": "APERAK skapades inte: ediel_prodat_ack_physical_scope_required"
     }
    ]
   }

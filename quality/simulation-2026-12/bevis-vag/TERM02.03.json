@@ -1,0 +1,141 @@
+{
+ "fall": "TERM02.03",
+ "kord": "2027-01-01T01:27:21.658Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "720 värden, 0 kWh",
+   "facit": [
+    720,
+    0
+   ],
+   "utfall": [
+    720,
+    0
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "0 kWh: ingen elkostnad",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "0 kWh: utkast med bara fast avgift",
+   "facit": "ett utkast",
+   "utfall": [
+    {
+     "ex": 49,
+     "avr": 0,
+     "ink": 61.25,
+     "kwh": 0,
+     "moms": 12.25,
+     "status": "pending",
+     "sent_at": null,
+     "period_end": "2026-12-01",
+     "period_start": "2026-11-01"
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "svar": [
+   [
+    202,
+    720
+   ],
+   [
+    243,
+    720
+   ]
+  ],
+  "r": {
+   "g": [
+    {
+     "id": "64c237a5-ffd6-4a8d-9b62-edd9d0de6f6e",
+     "status": "ready_for_pricing",
+     "varningar": []
+    }
+   ],
+   "u": {
+    "id": "64c237a5-ffd6-4a8d-9b62-edd9d0de6f6e",
+    "antal": 720,
+    "sista": "2026-11-30T23:00:00+00:00",
+    "forsta": "2026-10-31T23:00:00+00:00",
+    "status": "validated",
+    "total_kwh": 0,
+    "readiness_issues": [],
+    "readiness_status": "ready"
+   },
+   "f": {
+    "utkast": {
+     "billingMonth": "2026-11",
+     "scope": {
+      "customerId": null,
+      "billingUnderlayId": null
+     },
+     "underlays": 1,
+     "alreadyPrepared": 0,
+     "candidates": 1,
+     "created": 1,
+     "blocked": 0,
+     "failed": 0,
+     "errors": [],
+     "production": {
+      "planned": 0,
+      "failed": 0,
+      "waiting": 0,
+      "withoutInvoice": 0
+     }
+    },
+    "rader": [
+     {
+      "unit": "kWh",
+      "quantity": 0,
+      "line_type": "markup",
+      "vat_amount": 0,
+      "amount_ex_vat": 0,
+      "amount_inc_vat": 0,
+      "unit_price_ex_vat": 0.04
+     },
+     {
+      "unit": "månad",
+      "quantity": 1,
+      "line_type": "fee",
+      "vat_amount": 12.25,
+      "amount_ex_vat": 49,
+      "amount_inc_vat": 61.25,
+      "unit_price_ex_vat": 49
+     }
+    ],
+    "faktura": [
+     {
+      "ex": 49,
+      "avr": 0,
+      "ink": 61.25,
+      "kwh": 0,
+      "moms": 12.25,
+      "status": "pending",
+      "sent_at": null,
+      "period_end": "2026-12-01",
+      "period_start": "2026-11-01"
+     }
+    ]
+   }
+  },
+  "rader": [
+   [
+    "markup",
+    0,
+    0
+   ],
+   [
+    "fee",
+    1,
+    49
+   ]
+  ]
+ }
+}

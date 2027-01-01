@@ -1,0 +1,112 @@
+{
+ "fall": "ARBETSKO",
+ "kord": "2027-01-01T01:44:11.624Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "arbetskön går att läsa oavsett antal kunder",
+   "facit": [],
+   "utfall": [],
+   "ok": true
+  },
+  {
+   "kontroll": "uppgiften syns",
+   "facit": "syns i alla",
+   "utfall": [
+    [
+     100,
+     true
+    ],
+    [
+     160,
+     true
+    ],
+    [
+     200,
+     true
+    ],
+    [
+     300,
+     true
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "tid i svensk tid: 2 juli 00.30",
+   "facit": "00:30",
+   "utfall": [
+    "1 juli 2027",
+    "2 juli 2026 00:30\\",
+    "2 juli 2026 00:30"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "superadmins användarlista går att läsa",
+   "facit": false,
+   "utfall": false,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "ut": [
+   {
+    "kunder": 100,
+    "status": 200,
+    "uppgiftSyns": true,
+    "kundeInteLasas": false,
+    "ofullstandig": false,
+    "datum": [
+     "1 juli 2027",
+     "2 juli 2026 00:30\\",
+     "2 juli 2026 00:30"
+    ]
+   },
+   {
+    "kunder": 160,
+    "status": 200,
+    "uppgiftSyns": true,
+    "kundeInteLasas": false,
+    "ofullstandig": false,
+    "datum": [
+     "1 juli 2027",
+     "2 juli 2026 00:30\\",
+     "2 juli 2026 00:30"
+    ]
+   },
+   {
+    "kunder": 200,
+    "status": 200,
+    "uppgiftSyns": true,
+    "kundeInteLasas": false,
+    "ofullstandig": false,
+    "datum": [
+     "1 juli 2027",
+     "2 juli 2026 00:30\\",
+     "2 juli 2026 00:30"
+    ]
+   },
+   {
+    "kunder": 300,
+    "status": 200,
+    "uppgiftSyns": true,
+    "kundeInteLasas": false,
+    "ofullstandig": false,
+    "datum": [
+     "1 juli 2027",
+     "2 juli 2026 00:30\\",
+     "2 juli 2026 00:30"
+    ]
+   }
+  ],
+  "users": [
+   200,
+   [
+    {
+     "n": 795
+    }
+   ]
+  ]
+ }
+}

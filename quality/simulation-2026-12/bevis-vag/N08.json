@@ -1,6 +1,6 @@
 {
  "fall": "N08",
- "kord": "2027-01-01T00:18:39.664Z",
+ "kord": "2027-01-01T00:32:55.110Z",
  "resultat": "AVVIKELSE",
  "kontroller": [
   {
@@ -69,33 +69,33 @@
    ],
    "meddelanden": [
     {
-     "id": "ebc848b0-c475-4ff5-a7b5-3832a34ba73f",
-     "ra": "UNA:+.? 'UNB+UNOC:3+40008:ZZ+60008:ZZ+270101:0118+7F2C9E3365",
+     "id": "a3c2df65-24ca-46f6-b7e4-301066629894",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40034:ZZ+60033:ZZ+270101:0132+B26305ED3A",
      "status": "sent",
      "direction": "outbound",
-     "created_at": "2027-01-01T00:18:31.781814+00:00",
+     "created_at": "2027-01-01T00:32:46.000176+00:00",
      "ack_outcome": "negative",
      "message_code": "Z03",
      "message_family": "PRODAT",
-     "external_reference": "Z031BE22D70AE3E411FBB09B9378610A0CA"
+     "external_reference": "Z03D792C52F31B349399A7E8886176E6CF1"
     },
     {
-     "id": "88890d3f-4ce6-4688-9982-656adb31347e",
-     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60008:ZZ+40008:ZZ+270101:0118+K06AFE09",
+     "id": "c26e06f1-055e-4198-98ff-7b7410f5e7cd",
+     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60033:ZZ+40034:ZZ+270101:0132+K95AA333",
      "status": "validated",
      "direction": "inbound",
-     "created_at": "2027-01-01T00:18:36.710628+00:00",
+     "created_at": "2027-01-01T00:32:51.186796+00:00",
      "ack_outcome": "positive",
      "message_code": "CONTRL",
      "message_family": "CONTRL",
      "external_reference": null
     },
     {
-     "id": "c459b2ca-1064-4061-b15f-5eebac66c6fd",
-     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60008:ZZ+40008:ZZ+270101:0118+N700ED2F",
+     "id": "8a7e4fba-f861-4eea-af51-738a11f9a36b",
+     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60033:ZZ+40034:ZZ+270101:0132+N1C4446E",
      "status": "failed",
      "direction": "inbound",
-     "created_at": "2027-01-01T00:18:36.893103+00:00",
+     "created_at": "2027-01-01T00:32:51.389708+00:00",
      "ack_outcome": "negative",
      "message_code": "APERAK",
      "message_family": "APERAK",

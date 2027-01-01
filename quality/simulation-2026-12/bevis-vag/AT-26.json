@@ -1,0 +1,250 @@
+{
+ "fall": "AT-26",
+ "kord": "2027-01-01T00:52:39.182Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "Z14VH: positivt APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "aktivt",
+   "facit": [
+    "active"
+   ],
+   "utfall": [
+    "active"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "id från RFF+Z09",
+   "facit": "id sparat",
+   "utfall": null,
+   "ok": true
+  },
+  {
+   "kontroll": "Z14V för produktion (E18): positivt APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "aktivt (E18)",
+   "facit": [
+    "active"
+   ],
+   "utfall": [
+    "active"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "vh": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40072:ZZ+60071:ZZ+270101:0152+F9DEAF4A4CBA44++23-DGI-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N93C51727A97E4+60071:ZZ+40072:ZZ+1'UNT+3+1'UNZ+1+F9DEAF4A4CBA44'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DGI-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40072:ZZ+60071:ZZ+270101:0152+F936424368A2C0++23-DGI-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701010152:203'DTM+178:202701010152:203'RFF+ACW:Z14ED6BF42EC1C6409'NAD+FR+40072:160:SVK+++++++SE'NAD+DO+60071:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735999260731000007'RFF+LI:Z13CB78E1E6049A46048AA334A566AEB4B6'UNT+12+1'UNZ+1+F936424368A2C0'"
+   }
+  ],
+  "felVH": [],
+  "tillstandVH": [
+   {
+    "id": "c1b2f58e-8caa-449e-bd87-da023be7ee6d",
+    "status": "active",
+    "site_id": null,
+    "metadata": {
+     "scope": "service_assignment",
+     "environment": "test",
+     "dso_actor_id": "739ca36b-3d9c-4bfa-af17-e9806bf879cd",
+     "marketPermission": {
+      "mode": "S18",
+      "objects": [
+       {
+        "li": "Z13CB78E1E6049A46048AA334A566AEB4B6",
+        "line": "1",
+        "point": "735999260731000007",
+        "reason": "S18",
+        "status": "A74",
+        "product": "8716867000030",
+        "purpose": "B72",
+        "gridArea": "TES",
+        "frequency": "D",
+        "reportEnd": "202612310000",
+        "lineIndexes": [
+         7
+        ],
+        "reportStart": "202606010000",
+        "permissionId": "T22f668bc",
+        "firstLineIndex": 7,
+        "identityAgency": "9",
+        "permissionTime": "202701010152",
+        "customerIdentity": "199001011234"
+       }
+      ],
+      "dsoActor": "60071",
+      "sourceZ14": "2ac8e807-ff6c-42e1-b1f2-3cfb7888ade9",
+      "legalActor": "40072"
+     },
+     "provider_actor_id": "d274fdff-52f4-4d3e-a56b-64b018570960",
+     "service_assignment_id": "18150a76-3ec3-4974-a0ef-61ceeb2b5cd5"
+    },
+    "company_id": "22f668bc-a075-432b-94bf-9f45b381e3ce",
+    "created_at": "2027-01-01T00:52:14.844073+00:00",
+    "created_by": null,
+    "updated_at": "2027-01-01T00:52:23.271796+00:00",
+    "updated_by": "5669e9ce-fc45-4823-851d-2667a0d0a205",
+    "customer_id": "23e36826-ccc5-4e6b-a55b-3a1eec2707a2",
+    "last_blocker": null,
+    "product_code": "8716867000030",
+    "purpose_code": "Synthetic scoped analysis",
+    "data_erase_at": null,
+    "grid_owner_id": null,
+    "permission_id": "T22f668bc",
+    "case_reference": null,
+    "data_erased_at": null,
+    "direction_code": null,
+    "approved_end_at": "2026-12-30T23:00:00+00:00",
+    "data_legal_hold": false,
+    "resolution_code": null,
+    "customer_site_id": null,
+    "permission_scope": "VH",
+    "report_frequency": "D",
+    "rff_li_reference": "Z13CB78E1E6049A46048AA334A566AEB4B6",
+    "approved_end_date": "2026-12-31",
+    "approved_start_at": "2026-05-31T23:00:00+00:00",
+    "metering_point_id": null,
+    "requested_to_date": null,
+    "requested_end_date": "2026-12-31",
+    "approved_start_date": "2026-06-01",
+    "grid_owner_ediel_id": "60071",
+    "requested_from_date": null,
+    "market_state_version": 1,
+    "permission_reference": "T22f668bc",
+    "requested_start_date": "2026-06-01",
+    "source_z13_message_id": "6b6c2a86-cabc-4860-bb70-b110e5dec89f",
+    "source_z14_message_id": "2ac8e807-ff6c-42e1-b1f2-3cfb7888ade9",
+    "inbound_z14_message_id": "2ac8e807-ff6c-42e1-b1f2-3cfb7888ade9",
+    "inbound_z15_message_id": null,
+    "outbound_z13_message_id": "6b6c2a86-cabc-4860-bb70-b110e5dec89f",
+    "outbound_z18_message_id": null,
+    "authorization_document_id": null
+   }
+  ],
+  "e18": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40073:ZZ+60072:ZZ+270101:0152+32CF79CBA28E77++23-DGI-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N3BE15D41D56B4+60072:ZZ+40073:ZZ+1'UNT+3+1'UNZ+1+32CF79CBA28E77'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DGI-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40073:ZZ+60072:ZZ+270101:0152+0E9A9CE0F784D8++23-DGI-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701010152:203'DTM+178:202701010152:203'RFF+ACW:Z143EEFEEF00B7340B'NAD+FR+40073:160:SVK+++++++SE'NAD+DO+60072:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735999260731000007'RFF+LI:Z13B934496E08894AF3AE2A34C0CD8C713C'UNT+12+1'UNZ+1+0E9A9CE0F784D8'"
+   }
+  ],
+  "felE18": [],
+  "tillstandE18": [
+   {
+    "id": "5911e6f2-e4bc-42e1-aad4-43a20d623fb3",
+    "status": "active",
+    "site_id": null,
+    "metadata": {
+     "scope": "service_assignment",
+     "environment": "test",
+     "dso_actor_id": "96d42025-9823-4a0f-93c9-56c38380c3b6",
+     "marketPermission": {
+      "mode": "S17",
+      "objects": [
+       {
+        "li": "Z13B934496E08894AF3AE2A34C0CD8C713C",
+        "line": "1",
+        "point": "735999260731000007",
+        "reason": "S17",
+        "status": "A74",
+        "product": "8716867000030",
+        "purpose": "B72",
+        "gridArea": "TES",
+        "frequency": "D",
+        "lineIndexes": [
+         7
+        ],
+        "reportStart": "202606010000",
+        "permissionId": "T074403ea",
+        "firstLineIndex": 7,
+        "identityAgency": "9",
+        "permissionTime": "202701010152",
+        "customerIdentity": "199001011234"
+       }
+      ],
+      "dsoActor": "60072",
+      "sourceZ14": "061e252c-2947-40f7-b47d-004234ffa64e",
+      "legalActor": "40073"
+     },
+     "provider_actor_id": "ac29a1fa-b86f-4e7a-8ba7-826239b38551",
+     "service_assignment_id": "e17579c7-f78b-4820-ad8b-0b89217ae894"
+    },
+    "company_id": "074403ea-b7c3-4d43-8e4f-ff88d167e2f2",
+    "created_at": "2027-01-01T00:52:28.603131+00:00",
+    "created_by": null,
+    "updated_at": "2027-01-01T00:52:36.986548+00:00",
+    "updated_by": "7dc4b3b2-665a-4a41-996c-04766d6f8af2",
+    "customer_id": "17152d0a-87be-4e56-a7bd-7b327965cb2e",
+    "last_blocker": null,
+    "product_code": "8716867000030",
+    "purpose_code": "Synthetic scoped analysis",
+    "data_erase_at": null,
+    "grid_owner_id": null,
+    "permission_id": "T074403ea",
+    "case_reference": null,
+    "data_erased_at": null,
+    "direction_code": null,
+    "approved_end_at": null,
+    "data_legal_hold": false,
+    "resolution_code": null,
+    "customer_site_id": null,
+    "permission_scope": "V",
+    "report_frequency": "D",
+    "rff_li_reference": "Z13B934496E08894AF3AE2A34C0CD8C713C",
+    "approved_end_date": null,
+    "approved_start_at": "2026-05-31T23:00:00+00:00",
+    "metering_point_id": null,
+    "requested_to_date": null,
+    "requested_end_date": null,
+    "approved_start_date": "2026-06-01",
+    "grid_owner_ediel_id": "60072",
+    "requested_from_date": null,
+    "market_state_version": 1,
+    "permission_reference": "T074403ea",
+    "requested_start_date": "2026-06-01",
+    "source_z13_message_id": "6a9a7153-42d7-41a0-a8c5-6c274015d867",
+    "source_z14_message_id": "061e252c-2947-40f7-b47d-004234ffa64e",
+    "inbound_z14_message_id": "061e252c-2947-40f7-b47d-004234ffa64e",
+    "inbound_z15_message_id": null,
+    "outbound_z13_message_id": "6a9a7153-42d7-41a0-a8c5-6c274015d867",
+    "outbound_z18_message_id": null,
+    "authorization_document_id": null
+   }
+  ]
+ }
+}

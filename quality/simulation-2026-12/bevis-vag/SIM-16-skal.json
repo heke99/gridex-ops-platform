@@ -1,0 +1,35 @@
+{
+ "fall": "SIM-16-skal",
+ "kord": "2027-01-01T02:03:05.293Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "ärendelistan: båda felen syns i klartext",
+   "facit": [
+    true,
+    true
+   ],
+   "utfall": [
+    true,
+    true
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "bytets sida: båda felen syns i klartext",
+   "facit": [
+    true,
+    true
+   ],
+   "utfall": [
+    true,
+    true
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "ärendelistan": "Nätägaren nekade meddelandet Fel i uppgiften Kund-id. Nätägaren skriver: &quot;Felaktigt Kund-id&quot;. Rätta kundens uppgifter på kundkortet. Fel i uppgiften Balansansvarig. Nätägaren skriver: &quot;Felaktig balansansvarig&quot;. Be plattformsansvarig kontrollera vem som är bolagets balansansvariga. Rätta uppgifterna och skicka igen från ärendet. Kund: Anläggning: — Mätpunkt: — Kan sannolikt stängas Underlaget tyder på att dessa uppgifter kan vara färdiga. Kontrollera innan de avslutas. Inga uppgifter föreslås avslutade just nu. Uppgiftslista 1 träffar. Sida 1 av 1. Uppgift Status Prioritet Kund Anläggning Skapad Åtgärder Nätägaren nekade meddelandet Uppgift att följa upp Fel i uppgiften Kund-id. Nätägaren skriver: &quot;Felaktigt Kund-id&quot;. Rätta kundens uppgifter på kundkortet. Fel i uppgiften Balansansvarig. Nätägaren skriver: &quot;Felaktig balansansvarig&quot;. Be plattformsans",
+  "bytets sida": "Nätägaren nekade anmälan Fel i uppgiften Kund-id. Nätägaren skriver: &quot;Felaktigt Kund-id&quot;. Rätta kundens uppgifter på kundkortet. Fel i uppgiften Balansansvarig. Nätägaren skriver: &quot;Felaktig balansansvarig&quot;. Be plattformsansvarig kontrollera vem som är bolagets balansansvariga. Tekniska steg 1.13–1.19 Bytet bevakas. De 24 timmarna gäller steg 1.13–1.19. Tider för stegen. 24 timmar går ut 2027-01-02 01:48:51 CET. Uppskattat: tiden räknas från när vi skickade begäran Steg Krav Tid, svensk tid Källa 1.13 Vi lämnade begäran till nätföretaget Startar de 24 timmarna 2027-01-01 01:48:51 CET När vi skickade Z03. Uppskattad starttid. 1.14 Nätföretagets kontroll Inom 24 timmar från att vi lämnade begäran Uppgift saknas 1.15 Nätföretagets besked till oss Inom 24 timmar från att vi lämnade begäran Uppgift saknas 1.16 Vårt besked till kunden Så snart resultatet finns, om tekniskt m"
+ }
+}

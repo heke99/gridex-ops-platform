@@ -1,0 +1,114 @@
+{
+ "fall": "EDIEL03.02",
+ "kord": "2027-01-01T01:12:24.120Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "inget brev levererat av den riktiga provservern ännu",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "sänds inte om av sig självt",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "syns för handläggaren",
+   "facit": "larm eller ärende",
+   "utfall": {
+    "o": [],
+    "u": [
+     {
+      "title": "Ediel: meddelandet har inte sänts",
+      "status": "open",
+      "priority": "urgent",
+      "task_type": "ediel_outbox_unsent",
+      "description": "Sändningen misslyckades och försöks inte igen av sig själv. Läs felet på raden i utkorgen, rätta orsaken och köa meddelandet på nytt."
+     }
+    ],
+    "ko": [
+     {
+      "fel": "ediel_smtp_permanent_rejection: 550",
+      "medd": "queued",
+      "hinder": null,
+      "status": "failed",
+      "attempts": 1,
+      "message_code": "Z03",
+      "send_attempt_count": 1
+     }
+    ]
+   },
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "forsok1": [
+   {
+    "id": "d5d51c49-6fff-4fa7-937e-8130df4bf4a0",
+    "status": "failed",
+    "messageId": null,
+    "error": "ediel_smtp_permanent_rejection: 550"
+   }
+  ],
+  "ko1": [
+   {
+    "fel": "ediel_smtp_permanent_rejection: 550",
+    "medd": "queued",
+    "hinder": null,
+    "status": "failed",
+    "attempts": 1,
+    "message_code": "Z03",
+    "send_attempt_count": 1
+   }
+  ],
+  "mottagna": 0,
+  "uppgifter1": [
+   {
+    "title": "Ediel: meddelandet har inte sänts",
+    "status": "open",
+    "priority": "urgent",
+    "task_type": "ediel_outbox_unsent",
+    "description": "Sändningen misslyckades och försöks inte igen av sig själv. Läs felet på raden i utkorgen, rätta orsaken och köa meddelandet på nytt."
+   }
+  ],
+  "direkt": [],
+  "kodirekt": [
+   {
+    "fel": "ediel_smtp_permanent_rejection: 550",
+    "medd": "queued",
+    "hinder": null,
+    "status": "failed",
+    "attempts": 1,
+    "message_code": "Z03",
+    "send_attempt_count": 1
+   }
+  ],
+  "syns": {
+   "o": [],
+   "u": [
+    {
+     "title": "Ediel: meddelandet har inte sänts",
+     "status": "open",
+     "priority": "urgent",
+     "task_type": "ediel_outbox_unsent",
+     "description": "Sändningen misslyckades och försöks inte igen av sig själv. Läs felet på raden i utkorgen, rätta orsaken och köa meddelandet på nytt."
+    }
+   ],
+   "ko": [
+    {
+     "fel": "ediel_smtp_permanent_rejection: 550",
+     "medd": "queued",
+     "hinder": null,
+     "status": "failed",
+     "attempts": 1,
+     "message_code": "Z03",
+     "send_attempt_count": 1
+    }
+   ],
+   "vy": []
+  }
+ }
+}

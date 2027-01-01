@@ -1,8 +1,92 @@
 {
  "fall": "N11",
- "kord": "2027-01-01T00:25:06.973Z",
- "resultat": "AVBRUTET",
- "hinder": "TypeError: Cannot read properties of undefined (reading 'external')\n    at /tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/a5-faktura.sim.test.ts:27:116\n    at Object.kor (/tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/miljo.ts:78:54)\n    at /tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/a5-faktura.sim.test.ts:27:11\n    at processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at file:///tmp/claude-0/s/256070355818/scratchpad/w-k/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20",
- "kontroller": [],
- "bevis": {}
+ "kord": "2027-01-01T00:31:22.737Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "B: bara 16–30 november, 720 kWh",
+   "facit": [
+    720,
+    360,
+    "2026-11-15T23:00:00+00:00",
+    "2026-11-30T23:00:00+00:00"
+   ],
+   "utfall": [
+    720,
+    360,
+    "2026-11-15T23:00:00+00:00",
+    "2026-11-30T23:00:00+00:00"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "ingen timme i båda underlagen",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "tider": [
+   [
+    90,
+    360
+   ]
+  ],
+  "b": [
+   {
+    "id": "48e50a49-190f-4989-8555-161f52bc0123",
+    "status": "ready_for_pricing",
+    "varningar": []
+   }
+  ],
+  "aB": [
+   {
+    "id": "4e5026d6-9ff4-48f1-945a-5aa3ef45e856",
+    "antal": 360,
+    "sista": "2026-11-15T23:00:00+00:00",
+    "forsta": "2026-10-31T23:00:00+00:00",
+    "status": "validated",
+    "total_kwh": 360,
+    "readiness_issues": [],
+    "readiness_status": "ready"
+   },
+   {
+    "id": "48e50a49-190f-4989-8555-161f52bc0123",
+    "antal": 360,
+    "sista": "2026-11-30T23:00:00+00:00",
+    "forsta": "2026-11-15T23:00:00+00:00",
+    "status": "validated",
+    "total_kwh": 720,
+    "readiness_issues": [],
+    "readiness_status": "ready"
+   }
+  ],
+  "perioder": [
+   [
+    {
+     "id": "dbaa1794-74d0-428f-9e13-2762cb4f94a4",
+     "status": "ended",
+     "end_date": "2026-11-16",
+     "start_date": "2026-11-01",
+     "market_end_at": "2026-11-15T23:00:00+00:00",
+     "market_start_at": "2026-10-31T23:00:00+00:00"
+    }
+   ],
+   [
+    {
+     "id": "1efd84f1-351c-4f70-904f-f8c8e20336f3",
+     "status": "active",
+     "end_date": null,
+     "start_date": "2026-11-16",
+     "market_end_at": null,
+     "market_start_at": "2026-11-15T23:00:00+00:00"
+    }
+   ]
+  ],
+  "ids": {
+   "a": "ca3a53b9-9ec4-48f3-9c46-a3d4c1d08d92",
+   "b": "19d9954f-61d1-43a7-9540-effb90fc590f"
+  }
+ }
 }

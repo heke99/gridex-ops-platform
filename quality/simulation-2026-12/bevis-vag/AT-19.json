@@ -1,6 +1,6 @@
 {
  "fall": "AT-19",
- "kord": "2027-01-01T00:18:13.932Z",
+ "kord": "2027-01-01T00:32:25.764Z",
  "resultat": "ALLA KONTROLLER STÄMMER",
  "kontroller": [
   {
@@ -94,9 +94,9 @@
    ]
   },
   "motor": {
-   "workerId": "inbound-mail-engine-2027-01-01T00:18:11.400Z",
-   "startedAt": "2027-01-01T00:18:11.400Z",
-   "finishedAt": "2027-01-01T00:18:13.460Z",
+   "workerId": "inbound-mail-engine-2027-01-01T00:32:22.775Z",
+   "startedAt": "2027-01-01T00:32:22.775Z",
+   "finishedAt": "2027-01-01T00:32:25.337Z",
    "mailboxesChecked": 1,
    "configuredMailboxes": 1,
    "dueMailboxes": 1,
@@ -117,32 +117,32 @@
     "failedWrites": 0
    },
    "inboundEmailMessageIds": [
-    "b90f6847-d34e-4279-8940-557d571505e0",
-    "0d71a584-2585-4424-9ce6-1932585fde00"
+    "9d861d9e-9c0a-4f2e-b85d-ecc3093585ce",
+    "6a4c1c4e-1765-4d44-848a-6a3af17119e8"
    ],
    "edielMessageIds": [
-    "70746516-da32-4b21-a32b-82e84b622301",
-    "52bd303c-2431-4eec-92eb-d155ccd9a9b1"
+    "f335bcac-95cd-4db3-91ed-2308c9c8a830",
+    "d2863005-1c16-4e91-b686-c31927ab79a0"
    ],
    "debug": {
     "configuredMailboxes": [
      {
-      "mailboxId": "cb98abd6-091d-407a-a58b-8f43f441e1e5",
+      "mailboxId": "e6bb80d2-4968-4052-8706-d6f2113b04d4",
       "mailboxName": "Synthetic native IMAPS mailbox",
-      "companyId": "8da2ac9e-7066-47c8-b9bb-1a51537cba62",
+      "companyId": "038ef34f-4f1d-4cc7-a045-a98ebfe17aa3",
       "environment": "test",
-      "lastPolledAt": "2027-01-01T00:18:05.067+00:00",
+      "lastPolledAt": "2027-01-01T00:32:15.586+00:00",
       "lockedAt": null,
       "pollIntervalMinutes": 5
      }
     ],
     "dueMailboxes": [
      {
-      "mailboxId": "cb98abd6-091d-407a-a58b-8f43f441e1e5",
+      "mailboxId": "e6bb80d2-4968-4052-8706-d6f2113b04d4",
       "mailboxName": "Synthetic native IMAPS mailbox",
-      "companyId": "8da2ac9e-7066-47c8-b9bb-1a51537cba62",
+      "companyId": "038ef34f-4f1d-4cc7-a045-a98ebfe17aa3",
       "environment": "test",
-      "lastPolledAt": "2027-01-01T00:18:05.067+00:00",
+      "lastPolledAt": "2027-01-01T00:32:15.586+00:00",
       "lockedAt": null,
       "pollIntervalMinutes": 5
      }
@@ -170,7 +170,7 @@
    "results": [
     {
      "outcome": "complete",
-     "mailboxId": "cb98abd6-091d-407a-a58b-8f43f441e1e5",
+     "mailboxId": "e6bb80d2-4968-4052-8706-d6f2113b04d4",
      "mailboxName": "Synthetic native IMAPS mailbox",
      "environment": "test",
      "fetched": 2,
@@ -182,8 +182,8 @@
      "deduped": 0,
      "skippedLocked": false,
      "inboundEmailMessageIds": [
-      "b90f6847-d34e-4279-8940-557d571505e0",
-      "0d71a584-2585-4424-9ce6-1932585fde00"
+      "9d861d9e-9c0a-4f2e-b85d-ecc3093585ce",
+      "6a4c1c4e-1765-4d44-848a-6a3af17119e8"
      ],
      "dedupedInboundEmailMessageIds": [],
      "processed": 0,
@@ -221,66 +221,66 @@
    ],
    "meddelanden": [
     {
-     "id": "b0b90ab2-f1e0-4f27-bdb7-fbaf152aee22",
-     "ra": "UNA:+.? 'UNB+UNOC:3+40007:ZZ+60007:ZZ+270101:0118+B9ED9961DF",
+     "id": "a5a4fcb3-5d27-40c2-a606-c0aaab7a143e",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40033:ZZ+60032:ZZ+270101:0132+1FBD900F1F",
      "status": "acknowledged",
      "direction": "outbound",
-     "created_at": "2027-01-01T00:18:02.163383+00:00",
+     "created_at": "2027-01-01T00:32:12.572228+00:00",
      "ack_outcome": "positive",
      "message_code": "Z03",
      "message_family": "PRODAT",
-     "external_reference": "Z03283A1C31C8CE4E168453E295C4E78867"
+     "external_reference": "Z037F633EFC71D4483380C92F8096A71ADF"
     },
     {
-     "id": "b253c5de-67f7-420f-a709-bbe57797677e",
-     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60007:ZZ+40007:ZZ+270101:0118+N3EE4289",
+     "id": "0db383fa-99f8-4a7d-aa04-9b2b4af06f67",
+     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60032:ZZ+40033:ZZ+270101:0132+N253244E",
      "status": "parsed",
      "direction": "inbound",
-     "created_at": "2027-01-01T00:18:05.801612+00:00",
+     "created_at": "2027-01-01T00:32:16.264218+00:00",
      "ack_outcome": null,
      "message_code": "Z04",
      "message_family": "PRODAT",
-     "external_reference": "Z04306C11C2688C47F"
+     "external_reference": "Z04D4FED726BBAD4E6"
     },
     {
-     "id": "d9fbe941-4fd4-4a21-8324-d53dab463e01",
-     "ra": "UNA:+.? 'UNB+UNOC:3+40007:ZZ+60007:ZZ+270101:0118+FB3ED7A7FF",
+     "id": "f2a31927-634b-4688-af8a-d2bb178d3240",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40033:ZZ+60032:ZZ+270101:0132+F14B7A1DAD",
      "status": "sent",
      "direction": "outbound",
-     "created_at": "2027-01-01T00:18:06.311986+00:00",
+     "created_at": "2027-01-01T00:32:17.502046+00:00",
      "ack_outcome": "positive",
      "message_code": "CONTRL",
      "message_family": "CONTRL",
      "external_reference": null
     },
     {
-     "id": "12b61e41-8c9a-4ad7-a9a3-d8cdefe9de07",
-     "ra": "UNA:+.? 'UNB+UNOC:3+40007:ZZ+60007:ZZ+270101:0118+A9340AF626",
+     "id": "4686f31d-53df-4ba0-b7bd-a3216d540658",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40033:ZZ+60032:ZZ+270101:0132+FA9A8A99B4",
      "status": "sent",
      "direction": "outbound",
-     "created_at": "2027-01-01T00:18:07.472848+00:00",
+     "created_at": "2027-01-01T00:32:18.802008+00:00",
      "ack_outcome": "positive",
      "message_code": "APERAK",
      "message_family": "APERAK",
      "external_reference": ""
     },
     {
-     "id": "52bd303c-2431-4eec-92eb-d155ccd9a9b1",
-     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60007:ZZ+40007:ZZ+270101:0118+KF90BEFF",
+     "id": "d2863005-1c16-4e91-b686-c31927ab79a0",
+     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60032:ZZ+40033:ZZ+270101:0132+K2B12B68",
      "status": "validated",
      "direction": "inbound",
-     "created_at": "2027-01-01T00:18:12.125151+00:00",
+     "created_at": "2027-01-01T00:32:23.476784+00:00",
      "ack_outcome": "positive",
      "message_code": "CONTRL",
      "message_family": "CONTRL",
      "external_reference": null
     },
     {
-     "id": "70746516-da32-4b21-a32b-82e84b622301",
-     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60007:ZZ+40007:ZZ+270101:0118+N7DFCC96",
+     "id": "f335bcac-95cd-4db3-91ed-2308c9c8a830",
+     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60032:ZZ+40033:ZZ+270101:0132+N5A991EA",
      "status": "validated",
      "direction": "inbound",
-     "created_at": "2027-01-01T00:18:12.351767+00:00",
+     "created_at": "2027-01-01T00:32:23.644547+00:00",
      "ack_outcome": "positive",
      "message_code": "APERAK",
      "message_family": "APERAK",

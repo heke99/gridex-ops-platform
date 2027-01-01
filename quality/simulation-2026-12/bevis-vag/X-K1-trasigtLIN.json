@@ -1,0 +1,57 @@
+{
+ "fall": "X-K1-trasigtLIN",
+ "kord": "2027-01-01T00:59:35.983Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "trasigtLIN",
+   "facit": [
+    "CONTRL 4"
+   ],
+   "utfall": [
+    "CONTRL 4"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "ingen leverans",
+   "facit": [],
+   "utfall": [],
+   "ok": true
+  },
+  {
+   "kontroll": "rätt fil efteråt fungerar",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "ra": "UNA:+.? '\r\nUNB+UNOC:3+60093:ZZ+40094:ZZ+270101:0159+N14F88953679B4++23-DDQ-PRODAT++1++1'\r\nUNH+1+PRODAT:D:97A:UN:E2SE6A'\r\nBGM+Z04+Z0411E1ADA62235431+9+AB'\r\nDTM+137:202701010159:203'\r\nDTM+ZZZ:1:805'\r\nNAD+FR+60093:160:SVK+++++++SE'\r\nNAD+DO+40094:160:SVK+++++++SE'\r\nLINX1++735123456789622000:::9'\r\nDTM+92:202701210000:203'\r\nDTM+354:15:806'\r\nQTY+31:11087:KWH'\r\nCCI++Z02'\r\nCAV+:::1'\r\nCCI++Z04'\r\nCAV+Z04'\r\nCCI++Z05'\r\nCAV+:::6'\r\nCCI++Z07'\r\nCAV+Z12'\r\nCCI++Z12'\r\nCAV+:::D'\r\nCCI++Z13'\r\nCAV+Z22'\r\nCCI++Z14'\r\nCAV+:::L639Q'\r\nCCI++Z15'\r\nCAV+Z32'\r\nCCI++Z16'\r\nCAV+:::901'\r\nRFF+MG:38230'\r\nRFF+LI:LIFEF1377E05234B71BA2FCB016FD3BEF7'\r\nRFF+Z05:TES'\r\nNAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++12345+SE'\r\nNAD+IT+735123456789622000::9+++Testgatan 1+Teststad++12345+SE'\r\nNAD+Z02+99876:160:SVK'\r\nUNT+35+1'\r\nUNZ+1+N14F88953679B4'",
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40094:ZZ+60093:ZZ+270101:0159+264AE0DD396C22++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N14F88953679B4+60093:ZZ+40094:ZZ+4'UNT+3+1'UNZ+1+264AE0DD396C22'"
+   }
+  ],
+  "fel": [
+   []
+  ],
+  "mejl": [
+   {
+    "fel": null,
+    "utan_bolag": false,
+    "match_status": "matched",
+    "processing_status": "processed"
+   }
+  ],
+  "o": []
+ }
+}

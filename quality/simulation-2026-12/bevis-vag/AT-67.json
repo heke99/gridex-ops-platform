@@ -1,0 +1,96 @@
+{
+ "fall": "AT-67",
+ "kord": "2027-01-01T00:46:34.709Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "E17 och E18 för samma anläggnings-id",
+   "facit": "positivt APERAK, två serier",
+   "utfall": [
+    "CONTRL 1",
+    "APERAK 312+APE9A08FCDC135E40C091E1B319A314B0A2+9 100 /OK",
+    "APERAK 312+APE50985AC3735244C596A45B7C872F2A75+9 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "förbrukning och produktion är två serier",
+   "facit": [
+    {
+     "d": "consumption",
+     "s": 24
+    },
+    {
+     "d": "production",
+     "s": 9.6
+    }
+   ],
+   "utfall": [
+    {
+     "d": "consumption",
+     "s": 24
+    },
+    {
+     "d": "production",
+     "s": 9.6
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40060:ZZ+60059:ZZ+270101:0146+20DAE24B09C823++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N17A9D2BB2FDF4+60059:ZZ+40060:ZZ+1'UNT+3+1'UNZ+1+20DAE24B09C823'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40060:ZZ+60059:ZZ+270101:0146+99F38D54C15ECB++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APE9A08FCDC135E40C091E1B319A314B0A2+9'DTM+137:202701010146:203'DTM+735:?+0100:406'DOC+E66::260+NE6659E308A5875347'NAD+MS+40060:SVK:260'NAD+MR+60059:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APE1B98A3E68C734D229064849925225D8E'RFF+ACW:NTX5BBD849536D8498'UNT+13+1'UNZ+1+99F38D54C15ECB'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40060:ZZ+60059:ZZ+270101:0146+7D763E917EFB74++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APE50985AC3735244C596A45B7C872F2A75+9'DTM+137:202701010146:203'DTM+735:?+0100:406'DOC+E66::260+NE6659E308A5875347'NAD+MS+40060:SVK:260'NAD+MR+60059:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APE65FB049914EF40E48591B067743F3D18'RFF+ACW:NTXCE5C2197FC334BB'UNT+13+1'UNZ+1+7D763E917EFB74'"
+   }
+  ],
+  "handelser": [
+   {
+    "m": "UTILTS E66 mottagen.",
+    "r": null,
+    "event_type": "inbound_mail_processed"
+   },
+   {
+    "m": "SLA-timers prepared for inbound Ediel automation.",
+    "r": null,
+    "event_type": "manual_note"
+   },
+   {
+    "m": "APERAK-kvittens skapad via canonical kernel; inte skickad.",
+    "r": null,
+    "event_type": "created"
+   },
+   {
+    "m": "APERAK-kvittens skapad via canonical kernel; inte skickad.",
+    "r": null,
+    "event_type": "created"
+   }
+  ],
+  "varden": [
+   {
+    "n": 96,
+    "s": 24,
+    "aktuella": 96,
+    "direction": "consumption"
+   },
+   {
+    "n": 96,
+    "s": 9.6,
+    "aktuella": 96,
+    "direction": "production"
+   }
+  ]
+ }
+}

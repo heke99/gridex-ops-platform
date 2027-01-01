@@ -1,0 +1,72 @@
+{
+ "fall": "X-SIM02-med",
+ "kord": "2027-01-01T01:03:01.721Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "effekt",
+   "facit": [
+    [
+     "accepted"
+    ],
+    [
+     "confirmed_by_grid_owner"
+    ]
+   ],
+   "utfall": [
+    [
+     "accepted"
+    ],
+    [
+     "confirmed_by_grid_owner"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "handläggning",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "svar",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "fore": [
+   "prepared"
+  ],
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40105:ZZ+88001:ZZ+270101:0202+761547D664433B++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N758E232A2D734+88001:ZZ+40105:ZZ+1'UNT+3+1'UNZ+1+761547D664433B'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40105:ZZ+88001:ZZ+270101:0202+2004FEB3A28061++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701010202:203'DTM+178:202701010202:203'RFF+ACW:Z04720A3D10A6E7428'NAD+FR+40105:160:SVK+++++++SE'NAD+DO+60104:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789232803'RFF+LI:LI3597CB50030F4E72B5FA60690C0402D4'UNT+12+1'UNZ+1+2004FEB3A28061'"
+   }
+  ],
+  "ra": [
+   "UNA:+.? 'UNB+UNOC:3+40105:ZZ+88001:ZZ+270101:0202+761547D664433B++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N758E232A2D734+88001:ZZ+40105:ZZ+1'UNT+3+1'UNZ+1+761547D664433B'",
+   "UNA:+.? 'UNB+UNOC:3+40105:ZZ+88001:ZZ+270101:0202+2004FEB3A28061++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701010202:203'DTM+178:202701010202:203'RFF+ACW:Z04720A3D10A6E7428'NAD+FR+40105:160:SVK+++++++SE'NAD+DO+60104:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789232803'RFF+LI:LI3597CB50030F4E72B5FA60690C0402D4'UNT+12+1'UNZ+1+2004FEB3A28061'"
+  ],
+  "fel": [],
+  "uppgifter": [],
+  "handelser": [
+   "Inbound PRODAT-case skapat för admin-godkännande innan masterdata ändras. {\"match\": {\"siteId\": \"d8dbeed4-5331-46ac-a33c-d632c0ae2d75\", \"confidence\": 95, \"customerId\": \"2f8030af-2f53-49f2-b695-065bb3b087c9\", \"meteringPointId\": \"65ec1411-5fab-412b-b192-c6d00507643c\"}, \"caseType\": \"Bekräftelse på leverantörsbyte / Z04L\", \"parsedSite\": {\"city\": \"Teststad\", \"street\": \"Testgata",
+   "Inbound PRODAT kvitterades automatiskt och lades i admin-godkännande eftersom stark switch-koppling saknas. {\"ackMessages\": [{\"id\": \"de6f8858-7287-49bf-ac20-baa4cb6427c1\", \"code\": \"APERAK\", \"family\": \"APERAK\", \"status\": \"draft\", \"outcome\": \"positive\"}, {\"id\": \"4dd0f0ba-b3a4-49b9-9976-b146a1b358a2\", \"code\": \"CONTRL\", \"family\": \"CONTRL\", \"status\": \"draft\", \"outcome\": \"positive\"}], \"businessState\": {\"outcome"
+  ]
+ }
+}

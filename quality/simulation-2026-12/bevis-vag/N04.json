@@ -1,0 +1,43 @@
+{
+ "fall": "N04",
+ "kord": "2027-01-01T00:54:10.115Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "N05 utan överenskommelse: ingen E73",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "N05 annan UTILTS fungerar",
+   "facit": "positivt APERAK",
+   "utfall": [
+    "CONTRL 1",
+    "APERAK 312+APE57CCFA4CC0F748AF932EF09998FD9684+9 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "N04 med överenskommelse: en E73",
+   "facit": [
+    "UTILTS"
+   ],
+   "utfall": [],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "utan": {
+   "fel": "utilts_e73_bilateral_capability_missing:test"
+  },
+  "uppgifterUtan": [],
+  "med": {
+   "fel": "utilts_dated_structure_unavailable:dated_structure_owned_period_missing"
+  },
+  "igen": {
+   "fel": "utilts_dated_structure_unavailable:dated_structure_owned_period_missing"
+  },
+  "e73": []
+ }
+}

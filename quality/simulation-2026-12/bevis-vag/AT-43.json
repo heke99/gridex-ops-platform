@@ -1,0 +1,1273 @@
+{
+ "fall": "AT-43",
+ "kord": "2027-01-01T00:48:44.044Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "efter 10 minuter: inget larm",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "EDIEL03.05 efter 31 minuter utan CONTRL: larm som syns",
+   "facit": "minst ett larm",
+   "utfall": {
+    "uppgifter": [],
+    "larm": []
+   },
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "start": [],
+  "t31": {
+   "warning": 0,
+   "critical": 0,
+   "expired": 0,
+   "updated": 0,
+   "readFailures": [],
+   "unboundTimers": null
+  },
+  "efter": [],
+  "uppgifter": [],
+  "larm": [],
+  "larmmejl": [],
+  "driftlarm": {
+   "dl": {
+    "environment": "test",
+    "checkedAt": "2027-01-01T01:19:40.352Z",
+    "raised": 97,
+    "created": 97,
+    "resolved": 0,
+    "unavailable": {},
+    "failedWrites": 0,
+    "alarms": [
+     {
+      "companyId": null,
+      "kind": "cron_missed",
+      "key": "inbound-mail-cron",
+      "severity": "critical",
+      "summary": "Ediel-pollningen har inte körts på 31 minuter.",
+      "details": {
+       "lastPollRunAt": "2027-01-01T00:48:30.373+00:00",
+       "thresholdMinutes": 15
+      }
+     },
+     {
+      "companyId": null,
+      "kind": "poll_failed",
+      "key": "mailbox:e08dd1aa-20a2-4376-ab1c-7f9c7bf23733",
+      "severity": "critical",
+      "summary": "Brevlådan Gridex shared Ediel mailbox (test) har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "e08dd1aa-20a2-4376-ab1c-7f9c7bf23733",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "e2891900-b66c-4600-8545-a847e43fdaad",
+      "kind": "poll_failed",
+      "key": "mailbox:5a3dc9cc-862e-4ec8-b883-29f84fb86cae",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "5a3dc9cc-862e-4ec8-b883-29f84fb86cae",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "69a27e14-65d8-4d1e-9625-0f6a68bf5b21",
+      "kind": "poll_failed",
+      "key": "mailbox:1b57fbe9-6f93-4229-a1f0-bb2321a4c62b",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "1b57fbe9-6f93-4229-a1f0-bb2321a4c62b",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "95f439a7-6241-40eb-8c63-9a20471111f0",
+      "kind": "poll_failed",
+      "key": "mailbox:a816da5c-b8b0-418f-95d2-6bc6ed65ff2d",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "a816da5c-b8b0-418f-95d2-6bc6ed65ff2d",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "1e316cba-37e9-4668-bfda-9f32591316f8",
+      "kind": "poll_failed",
+      "key": "mailbox:fc414625-f129-4250-b1ad-408991b5754d",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "fc414625-f129-4250-b1ad-408991b5754d",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "20d995b6-6056-4988-bab3-b72b9f6da60c",
+      "kind": "poll_failed",
+      "key": "mailbox:429843d1-3598-422c-830e-4ae4c2f51063",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "429843d1-3598-422c-830e-4ae4c2f51063",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "e6941d43-8ae1-45ec-bd5e-f8f4f0d8ffc1",
+      "kind": "poll_failed",
+      "key": "mailbox:e7d3d3ac-5582-460e-b5bd-3720573f5f59",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "e7d3d3ac-5582-460e-b5bd-3720573f5f59",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "c1cff44d-aeeb-4f68-a2c9-a8e87ce4b7e1",
+      "kind": "poll_failed",
+      "key": "mailbox:0032b2e5-4999-4806-9d25-5eab8af1e6dc",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "0032b2e5-4999-4806-9d25-5eab8af1e6dc",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "3da3c9b5-a8af-48c0-a572-a1418e020098",
+      "kind": "poll_failed",
+      "key": "mailbox:38f52746-e626-4182-b69e-4266b5754ca7",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "38f52746-e626-4182-b69e-4266b5754ca7",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "8da2ac9e-7066-47c8-b9bb-1a51537cba62",
+      "kind": "poll_failed",
+      "key": "mailbox:cb98abd6-091d-407a-a58b-8f43f441e1e5",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 61 minuter.",
+      "details": {
+       "mailboxId": "cb98abd6-091d-407a-a58b-8f43f441e1e5",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:18:15.005+00:00"
+      }
+     },
+     {
+      "companyId": "66b7596c-0a5d-4540-9111-aec5e1cddd82",
+      "kind": "poll_failed",
+      "key": "mailbox:66a62270-1eee-4693-850c-2acebbc30bb1",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 61 minuter.",
+      "details": {
+       "mailboxId": "66a62270-1eee-4693-850c-2acebbc30bb1",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:18:36.573+00:00"
+      }
+     },
+     {
+      "companyId": "0323fa89-f582-47e9-b4d8-6121370f6bf1",
+      "kind": "poll_failed",
+      "key": "mailbox:93bb73eb-d608-4f4b-a4f4-005384ccba68",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 60 minuter.",
+      "details": {
+       "mailboxId": "93bb73eb-d608-4f4b-a4f4-005384ccba68",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:18:48.42+00:00"
+      }
+     },
+     {
+      "companyId": "dc58dc95-4173-4ed1-8a00-1b1d577a0f80",
+      "kind": "poll_failed",
+      "key": "mailbox:ad2f202a-6e3f-4c99-b8b4-3b46ae712cdc",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "ad2f202a-6e3f-4c99-b8b4-3b46ae712cdc",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "61048f23-f6f1-4f72-9eb6-914902b5eecd",
+      "kind": "poll_failed",
+      "key": "mailbox:e564c35d-e642-4a73-a086-5a8f29e05d2c",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "e564c35d-e642-4a73-a086-5a8f29e05d2c",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "c7f40a62-dff4-42e8-aff3-46337da62315",
+      "kind": "poll_failed",
+      "key": "mailbox:db5644fd-359d-4003-a92b-3dd419ad24e8",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "db5644fd-359d-4003-a92b-3dd419ad24e8",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "bf943200-84c5-483d-bea6-d5df6e26abc0",
+      "kind": "poll_failed",
+      "key": "mailbox:9d7100b1-bdb1-40c0-a3d1-bdb989086205",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "9d7100b1-bdb1-40c0-a3d1-bdb989086205",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": null,
+      "kind": "poll_failed",
+      "key": "mailbox:f3da1113-9f39-4715-b8b4-941da35825d2",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 60 minuter.",
+      "details": {
+       "mailboxId": "f3da1113-9f39-4715-b8b4-941da35825d2",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:19:08.287+00:00"
+      }
+     },
+     {
+      "companyId": "e485e73e-c21a-4e3a-894a-8096aafb5393",
+      "kind": "poll_failed",
+      "key": "mailbox:162d5d7b-0aa8-4a97-adaa-e100b042bdfc",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "162d5d7b-0aa8-4a97-adaa-e100b042bdfc",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": null,
+      "kind": "poll_failed",
+      "key": "mailbox:cac6658a-167f-49ca-b400-f4530e22cd98",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 45 minuter.",
+      "details": {
+       "mailboxId": "cac6658a-167f-49ca-b400-f4530e22cd98",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:33:54.284+00:00"
+      }
+     },
+     {
+      "companyId": null,
+      "kind": "poll_failed",
+      "key": "mailbox:93bb8e51-2344-4f24-85ef-4925ab623a20",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 60 minuter.",
+      "details": {
+       "mailboxId": "93bb8e51-2344-4f24-85ef-4925ab623a20",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:19:34.4+00:00"
+      }
+     },
+     {
+      "companyId": "01f7146c-90e1-493c-aa3f-c33d7e9673be",
+      "kind": "poll_failed",
+      "key": "mailbox:7f86420f-d00e-400a-8c55-469674a604fd",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "7f86420f-d00e-400a-8c55-469674a604fd",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "086108a1-7a79-4ce0-9806-10bcfbc8f04c",
+      "kind": "poll_failed",
+      "key": "mailbox:bbc6bab2-a0eb-4392-8a99-f88f942a23e9",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "bbc6bab2-a0eb-4392-8a99-f88f942a23e9",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "2ee4a33a-eab6-4579-af5c-7369dd38965b",
+      "kind": "poll_failed",
+      "key": "mailbox:d2a08035-4f2f-4f54-836a-e5e457fac8f9",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "d2a08035-4f2f-4f54-836a-e5e457fac8f9",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "44b87de7-acc7-4fd4-be50-71842df7ccff",
+      "kind": "poll_failed",
+      "key": "mailbox:eba541a8-573d-45db-8402-3688bcd53292",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "eba541a8-573d-45db-8402-3688bcd53292",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "00688e49-1ce9-49c4-a55a-cd09981bbcb8",
+      "kind": "poll_failed",
+      "key": "mailbox:b5f4a65b-474a-4e77-ac4c-55446c2c0748",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "b5f4a65b-474a-4e77-ac4c-55446c2c0748",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "dc705f91-b1f7-4ed6-83c7-80c69e93fcdb",
+      "kind": "poll_failed",
+      "key": "mailbox:3041264e-7cd6-46fd-ab07-d4d4b12b470e",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 52 minuter.",
+      "details": {
+       "mailboxId": "3041264e-7cd6-46fd-ab07-d4d4b12b470e",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:26:49.024+00:00"
+      }
+     },
+     {
+      "companyId": "de4f87b4-addf-482a-9da6-ffa8e42e15e3",
+      "kind": "poll_failed",
+      "key": "mailbox:ff31c641-e096-449e-b72b-bf6405303677",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "ff31c641-e096-449e-b72b-bf6405303677",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "e841b7b6-243f-4797-8c3b-a3e43c295195",
+      "kind": "poll_failed",
+      "key": "mailbox:1048f45b-df61-4770-b0d6-9c894c075a1b",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 39 minuter.",
+      "details": {
+       "mailboxId": "1048f45b-df61-4770-b0d6-9c894c075a1b",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:40:17.343+00:00"
+      }
+     },
+     {
+      "companyId": "58794d6e-5b7b-4aad-99d8-5f2eee031303",
+      "kind": "poll_failed",
+      "key": "mailbox:f6d7d63e-7482-49bf-8343-1e8e71da01f4",
+      "severity": "critical",
+      "summary": "Pollningen av brevlådan Synthetic native IMAPS mailbox misslyckades.",
+      "details": {
+       "mailboxId": "f6d7d63e-7482-49bf-8343-1e8e71da01f4",
+       "lastError": "Brevlådans lösenordsreferens kunde inte lösas.",
+       "lastSuccessfulPollAt": "2027-01-01T00:22:16.068+00:00"
+      }
+     },
+     {
+      "companyId": "038ef34f-4f1d-4cc7-a045-a98ebfe17aa3",
+      "kind": "poll_failed",
+      "key": "mailbox:e6bb80d2-4968-4052-8706-d6f2113b04d4",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 47 minuter.",
+      "details": {
+       "mailboxId": "e6bb80d2-4968-4052-8706-d6f2113b04d4",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:32:26.813+00:00"
+      }
+     },
+     {
+      "companyId": "4d60bb7d-e197-4988-bd25-2c758d926364",
+      "kind": "poll_failed",
+      "key": "mailbox:c5b925eb-ff56-4705-bd5e-8688b5af2f18",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "c5b925eb-ff56-4705-bd5e-8688b5af2f18",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "3b3d3172-e572-490f-a6bd-636c914a6ea0",
+      "kind": "poll_failed",
+      "key": "mailbox:9d9582a7-a6e9-415c-9a98-386696b38e3a",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "9d9582a7-a6e9-415c-9a98-386696b38e3a",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "a2fd7330-fff6-46e3-82d6-31d8f8653fdd",
+      "kind": "poll_failed",
+      "key": "mailbox:8bc4eeb6-359a-4241-8590-3ba909c0801c",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 45 minuter.",
+      "details": {
+       "mailboxId": "8bc4eeb6-359a-4241-8590-3ba909c0801c",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:34:23.909+00:00"
+      }
+     },
+     {
+      "companyId": null,
+      "kind": "poll_failed",
+      "key": "mailbox:37b4d74e-a837-4234-834f-b4f5d458ac63",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 41 minuter.",
+      "details": {
+       "mailboxId": "37b4d74e-a837-4234-834f-b4f5d458ac63",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:38:33.35+00:00"
+      }
+     },
+     {
+      "companyId": "ca3a53b9-9ec4-48f3-9c46-a3d4c1d08d92",
+      "kind": "poll_failed",
+      "key": "mailbox:58d48088-019f-44f7-8491-fa0c71828733",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 50 minuter.",
+      "details": {
+       "mailboxId": "58d48088-019f-44f7-8491-fa0c71828733",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:29:09.237+00:00"
+      }
+     },
+     {
+      "companyId": "742a8374-6283-4dbb-81ff-261da8e84911",
+      "kind": "poll_failed",
+      "key": "mailbox:7e20f5fd-ad54-4739-88e4-9e655280b246",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 46 minuter.",
+      "details": {
+       "mailboxId": "7e20f5fd-ad54-4739-88e4-9e655280b246",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:32:50.993+00:00"
+      }
+     },
+     {
+      "companyId": "5b81cbd1-0921-48f1-b77d-187a72d4bbd3",
+      "kind": "poll_failed",
+      "key": "mailbox:a16aa94b-e678-4a88-bb61-6e12ca283fbf",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 39 minuter.",
+      "details": {
+       "mailboxId": "a16aa94b-e678-4a88-bb61-6e12ca283fbf",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:40:27.221+00:00"
+      }
+     },
+     {
+      "companyId": "bbcb4579-006f-41d0-a482-d895a8f244b0",
+      "kind": "poll_failed",
+      "key": "mailbox:33875481-4f8a-4c6e-be76-c822717d4ac7",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "33875481-4f8a-4c6e-be76-c822717d4ac7",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": null,
+      "kind": "poll_failed",
+      "key": "mailbox:faa68945-2d5a-4c6e-ae69-3efacee893d8",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 56 minuter.",
+      "details": {
+       "mailboxId": "faa68945-2d5a-4c6e-ae69-3efacee893d8",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:23:01.355+00:00"
+      }
+     },
+     {
+      "companyId": "dd4bb266-be66-4fe1-add7-22a209911942",
+      "kind": "poll_failed",
+      "key": "mailbox:e1ce3aa9-73f5-4c7e-8d07-caa5fd6320dd",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "e1ce3aa9-73f5-4c7e-8d07-caa5fd6320dd",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "e99b0838-a230-4a73-8e33-f03c3487229f",
+      "kind": "poll_failed",
+      "key": "mailbox:3251efa7-3eff-4ca1-8c57-e8fa98300ff2",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 40 minuter.",
+      "details": {
+       "mailboxId": "3251efa7-3eff-4ca1-8c57-e8fa98300ff2",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:38:56.148+00:00"
+      }
+     },
+     {
+      "companyId": "f9bc36c8-fe0f-4407-9b89-821aac8d944b",
+      "kind": "poll_failed",
+      "key": "mailbox:68c8dcb2-ef2e-4f7b-b459-7e0f1a3857a3",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 44 minuter.",
+      "details": {
+       "mailboxId": "68c8dcb2-ef2e-4f7b-b459-7e0f1a3857a3",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:34:55.504+00:00"
+      }
+     },
+     {
+      "companyId": "e38de382-e929-4fc7-b50f-bfd499d7e19c",
+      "kind": "poll_failed",
+      "key": "mailbox:f992e20f-f789-46fe-b0d5-4e2a2fc19e7b",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 46 minuter.",
+      "details": {
+       "mailboxId": "f992e20f-f789-46fe-b0d5-4e2a2fc19e7b",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:33:04.698+00:00"
+      }
+     },
+     {
+      "companyId": "1f015e5b-bc25-4836-a6c8-e4218c32a211",
+      "kind": "poll_failed",
+      "key": "mailbox:6ce1c0b1-b191-4e2d-87fa-f64ae235e4d8",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 38 minuter.",
+      "details": {
+       "mailboxId": "6ce1c0b1-b191-4e2d-87fa-f64ae235e4d8",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:40:47.05+00:00"
+      }
+     },
+     {
+      "companyId": "ac4ddfcf-0a34-4e0a-b885-efea74833aa1",
+      "kind": "poll_failed",
+      "key": "mailbox:e465fc7d-57e5-49d0-bd55-10afc1b5024b",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 31 minuter.",
+      "details": {
+       "mailboxId": "e465fc7d-57e5-49d0-bd55-10afc1b5024b",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:47:41.206+00:00"
+      }
+     },
+     {
+      "companyId": "e9527ac1-c031-447c-b6cb-4af62c11b43c",
+      "kind": "poll_failed",
+      "key": "mailbox:1b96940c-f768-4095-966a-75a438e04cd3",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 40 minuter.",
+      "details": {
+       "mailboxId": "1b96940c-f768-4095-966a-75a438e04cd3",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:39:06.285+00:00"
+      }
+     },
+     {
+      "companyId": "aca8ffeb-2790-48ee-b335-52a8d5b6af18",
+      "kind": "poll_failed",
+      "key": "mailbox:dc15d10c-d4bf-4331-890f-6cb9d86612bc",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 56 minuter.",
+      "details": {
+       "mailboxId": "dc15d10c-d4bf-4331-890f-6cb9d86612bc",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:23:27.806+00:00"
+      }
+     },
+     {
+      "companyId": "19d9954f-61d1-43a7-9540-effb90fc590f",
+      "kind": "poll_failed",
+      "key": "mailbox:3226be4f-e970-4ea8-8854-6bb5897e6437",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 48 minuter.",
+      "details": {
+       "mailboxId": "3226be4f-e970-4ea8-8854-6bb5897e6437",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:31:17.187+00:00"
+      }
+     },
+     {
+      "companyId": "92a47529-45aa-412b-a647-16a310482581",
+      "kind": "poll_failed",
+      "key": "mailbox:edfc0c68-1c63-42b3-bea9-f3dcfa970ce5",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "edfc0c68-1c63-42b3-bea9-f3dcfa970ce5",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "1743d54c-8104-4343-93c0-e4e2514e737b",
+      "kind": "poll_failed",
+      "key": "mailbox:4cb0bf57-b45d-4eee-bc3d-d4370e989826",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "4cb0bf57-b45d-4eee-bc3d-d4370e989826",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "a05898b3-2809-4ba9-8084-ff3ed6f7ee6b",
+      "kind": "poll_failed",
+      "key": "mailbox:809ca918-3900-4277-afd8-8a97c69c7f1c",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 41 minuter.",
+      "details": {
+       "mailboxId": "809ca918-3900-4277-afd8-8a97c69c7f1c",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:37:56.796+00:00"
+      }
+     },
+     {
+      "companyId": "19be94df-3661-4a05-9345-18a36b41f8fd",
+      "kind": "poll_failed",
+      "key": "mailbox:eb68f2e2-d8da-4bf9-9a2e-a7be37a35e3d",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "eb68f2e2-d8da-4bf9-9a2e-a7be37a35e3d",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "18c031d6-87bc-4bb5-825a-6cd415454d8e",
+      "kind": "poll_failed",
+      "key": "mailbox:ad989caf-a780-45c9-a75f-83c532044f1d",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "ad989caf-a780-45c9-a75f-83c532044f1d",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "4c558aba-0f00-450b-9867-fdf0c6c3b33b",
+      "kind": "poll_failed",
+      "key": "mailbox:078955a3-0e50-45fa-827d-eca8230824b1",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 56 minuter.",
+      "details": {
+       "mailboxId": "078955a3-0e50-45fa-827d-eca8230824b1",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:23:38.156+00:00"
+      }
+     },
+     {
+      "companyId": "ee783e45-0ebe-4aaa-8761-f73e0b31477f",
+      "kind": "poll_failed",
+      "key": "mailbox:6114acee-bdc3-4d28-8578-92a87d257450",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 38 minuter.",
+      "details": {
+       "mailboxId": "6114acee-bdc3-4d28-8578-92a87d257450",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:40:56.344+00:00"
+      }
+     },
+     {
+      "companyId": "4108cf6f-e147-457a-b2ca-aff03c1fbd7f",
+      "kind": "poll_failed",
+      "key": "mailbox:ed6b2705-222e-4d7e-9a1a-568c4c94dbed",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 37 minuter.",
+      "details": {
+       "mailboxId": "ed6b2705-222e-4d7e-9a1a-568c4c94dbed",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:41:50.4+00:00"
+      }
+     },
+     {
+      "companyId": "685ceb8c-1a92-45e1-9b4a-1eb2925a5f6f",
+      "kind": "poll_failed",
+      "key": "mailbox:e2c0bf27-d379-494f-b7d0-45ab9be67559",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "e2c0bf27-d379-494f-b7d0-45ab9be67559",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": null,
+      "kind": "poll_failed",
+      "key": "mailbox:cf0ecbaf-8329-41de-a944-befb4753adaa",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 46 minuter.",
+      "details": {
+       "mailboxId": "cf0ecbaf-8329-41de-a944-befb4753adaa",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:33:26.936+00:00"
+      }
+     },
+     {
+      "companyId": "12da4561-15c7-49dc-a867-20c138758eae",
+      "kind": "poll_failed",
+      "key": "mailbox:43acdf64-0d33-4ec4-8e74-ffe721e42b93",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "43acdf64-0d33-4ec4-8e74-ffe721e42b93",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "cda7387c-cf6b-4c63-8ab9-b5657ef1f65b",
+      "kind": "poll_failed",
+      "key": "mailbox:30b17125-bd45-4c78-961b-61195369097f",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "30b17125-bd45-4c78-961b-61195369097f",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "cb4b99f4-fa9b-417b-afd4-46ec0381f667",
+      "kind": "poll_failed",
+      "key": "mailbox:ad9f6c86-1a92-49bf-a530-31de5094d7c7",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 44 minuter.",
+      "details": {
+       "mailboxId": "ad9f6c86-1a92-49bf-a530-31de5094d7c7",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:35:30.921+00:00"
+      }
+     },
+     {
+      "companyId": "707b3ac8-0514-4fc3-9820-8dfe0a0a4473",
+      "kind": "poll_failed",
+      "key": "mailbox:105ce3a6-df77-40cd-94b1-c0c433cbb54b",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "105ce3a6-df77-40cd-94b1-c0c433cbb54b",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "07e5466e-04b7-45f6-89e4-b54d5dd816eb",
+      "kind": "poll_failed",
+      "key": "mailbox:572b8947-a977-4c4d-ad1a-f9845c0cdc24",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "572b8947-a977-4c4d-ad1a-f9845c0cdc24",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "225540d2-ce6c-499c-ba1b-a6a83e00a876",
+      "kind": "poll_failed",
+      "key": "mailbox:926ee358-b692-4dbf-9368-01671403ef7f",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 32 minuter.",
+      "details": {
+       "mailboxId": "926ee358-b692-4dbf-9368-01671403ef7f",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:47:04.067+00:00"
+      }
+     },
+     {
+      "companyId": "dc0a4913-75a5-4c3c-9c2c-cff60f05b0b4",
+      "kind": "poll_failed",
+      "key": "mailbox:2b72d1ba-2a97-4036-aaee-0119c3d60b7b",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 37 minuter.",
+      "details": {
+       "mailboxId": "2b72d1ba-2a97-4036-aaee-0119c3d60b7b",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:42:07.767+00:00"
+      }
+     },
+     {
+      "companyId": "064511d2-1887-49f9-8b2c-2c6b4505282c",
+      "kind": "poll_failed",
+      "key": "mailbox:b12c4145-a9f3-4e03-b5c1-1186287aaf47",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 38 minuter.",
+      "details": {
+       "mailboxId": "b12c4145-a9f3-4e03-b5c1-1186287aaf47",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:41:14.285+00:00"
+      }
+     },
+     {
+      "companyId": "7e6d3b55-c8ce-497e-9687-a921d1100e5a",
+      "kind": "poll_failed",
+      "key": "mailbox:f3fe130a-f8b8-45e0-b0ce-c7d241d9ff24",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 33 minuter.",
+      "details": {
+       "mailboxId": "f3fe130a-f8b8-45e0-b0ce-c7d241d9ff24",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:46:10.114+00:00"
+      }
+     },
+     {
+      "companyId": "6b0f0be0-b69f-402e-b40e-33c24bf9c8b4",
+      "kind": "poll_failed",
+      "key": "mailbox:e0dd23b3-1d20-4260-82cb-3f0eb6c3dc24",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 36 minuter.",
+      "details": {
+       "mailboxId": "e0dd23b3-1d20-4260-82cb-3f0eb6c3dc24",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:43:26.638+00:00"
+      }
+     },
+     {
+      "companyId": "90ce711c-5fb0-4080-8bd3-756621cb7d53",
+      "kind": "poll_failed",
+      "key": "mailbox:192bf100-1915-4d57-a2c1-ba4041d8fb52",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 35 minuter.",
+      "details": {
+       "mailboxId": "192bf100-1915-4d57-a2c1-ba4041d8fb52",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:44:16.154+00:00"
+      }
+     },
+     {
+      "companyId": "77c0a791-4323-4fe5-926a-52fbe4970bdd",
+      "kind": "poll_failed",
+      "key": "mailbox:1ca42264-d814-414f-b076-d57e06c59888",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 31 minuter.",
+      "details": {
+       "mailboxId": "1ca42264-d814-414f-b076-d57e06c59888",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:48:30.763+00:00"
+      }
+     },
+     {
+      "companyId": "ff1e3a78-6bbf-48bf-9f6c-3d21914faed6",
+      "kind": "poll_failed",
+      "key": "mailbox:6f765589-6dde-4d03-b69b-3971e5f5dc1c",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på 33 minuter.",
+      "details": {
+       "mailboxId": "6f765589-6dde-4d03-b69b-3971e5f5dc1c",
+       "lastError": null,
+       "lastSuccessfulPollAt": "2027-01-01T00:45:52.547+00:00"
+      }
+     },
+     {
+      "companyId": "3066158a-822f-4e0e-8f3c-ba152f8e3bcb",
+      "kind": "poll_failed",
+      "key": "mailbox:81cfbe18-357a-4f58-a4e0-cb88e4d26fa6",
+      "severity": "critical",
+      "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+      "details": {
+       "mailboxId": "81cfbe18-357a-4f58-a4e0-cb88e4d26fa6",
+       "lastError": null,
+       "lastSuccessfulPollAt": null
+      }
+     },
+     {
+      "companyId": "3b3d3172-e572-490f-a6bd-636c914a6ea0",
+      "kind": "queue_growing",
+      "key": "outbox:3b3d3172-e572-490f-a6bd-636c914a6ea0",
+      "severity": "warning",
+      "summary": "Kön outbox växer: 1 poster, äldsta 54 minuter.",
+      "details": {
+       "queue": "outbox",
+       "count": 1,
+       "oldestMinutes": 54
+      }
+     },
+     {
+      "companyId": "58794d6e-5b7b-4aad-99d8-5f2eee031303",
+      "kind": "queue_growing",
+      "key": "outbox:58794d6e-5b7b-4aad-99d8-5f2eee031303",
+      "severity": "warning",
+      "summary": "Kön outbox växer: 1 poster, äldsta 57 minuter.",
+      "details": {
+       "queue": "outbox",
+       "count": 1,
+       "oldestMinutes": 57
+      }
+     },
+     {
+      "companyId": "a05898b3-2809-4ba9-8084-ff3ed6f7ee6b",
+      "kind": "queue_growing",
+      "key": "outbox:a05898b3-2809-4ba9-8084-ff3ed6f7ee6b",
+      "severity": "warning",
+      "summary": "Kön outbox växer: 1 poster, äldsta 41 minuter.",
+      "details": {
+       "queue": "outbox",
+       "count": 1,
+       "oldestMinutes": 41
+      }
+     },
+     {
+      "companyId": "dd4bb266-be66-4fe1-add7-22a209911942",
+      "kind": "queue_growing",
+      "key": "outbox:dd4bb266-be66-4fe1-add7-22a209911942",
+      "severity": "warning",
+      "summary": "Kön outbox växer: 1 poster, äldsta 54 minuter.",
+      "details": {
+       "queue": "outbox",
+       "count": 1,
+       "oldestMinutes": 54
+      }
+     },
+     {
+      "companyId": "4d60bb7d-e197-4988-bd25-2c758d926364",
+      "kind": "ack_deadline_overdue",
+      "key": "technical-ack",
+      "severity": "critical",
+      "summary": "1 sända meddelanden saknar kvittens efter 30 minuter.",
+      "details": {
+       "count": 1,
+       "messageIds": [
+        "cb767df3-91ec-4112-81b1-a4a56fb3e607"
+       ],
+       "deadlineMinutes": 30
+      }
+     },
+     {
+      "companyId": "00688e49-1ce9-49c4-a55a-cd09981bbcb8",
+      "kind": "ack_deadline_overdue",
+      "key": "technical-ack",
+      "severity": "critical",
+      "summary": "1 sända meddelanden saknar kvittens efter 30 minuter.",
+      "details": {
+       "count": 1,
+       "messageIds": [
+        "a2244e4a-9cac-4715-94b4-6c43466120c1"
+       ],
+       "deadlineMinutes": 30
+      }
+     },
+     {
+      "companyId": "0323fa89-f582-47e9-b4d8-6121370f6bf1",
+      "kind": "ack_deadline_overdue",
+      "key": "technical-ack",
+      "severity": "critical",
+      "summary": "1 sända meddelanden saknar kvittens efter 30 minuter.",
+      "details": {
+       "count": 1,
+       "messageIds": [
+        "71049adc-a212-491b-9bdb-aa57e5de2c98"
+       ],
+       "deadlineMinutes": 30
+      }
+     },
+     {
+      "companyId": "dc58dc95-4173-4ed1-8a00-1b1d577a0f80",
+      "kind": "ack_deadline_overdue",
+      "key": "technical-ack",
+      "severity": "critical",
+      "summary": "1 sända meddelanden saknar kvittens efter 30 minuter.",
+      "details": {
+       "count": 1,
+       "messageIds": [
+        "2a1b090d-6227-48b8-8497-a64abb992fc4"
+       ],
+       "deadlineMinutes": 30
+      }
+     },
+     {
+      "companyId": "aca8ffeb-2790-48ee-b335-52a8d5b6af18",
+      "kind": "ack_deadline_overdue",
+      "key": "technical-ack",
+      "severity": "critical",
+      "summary": "1 sända meddelanden saknar kvittens efter 30 minuter.",
+      "details": {
+       "count": 1,
+       "messageIds": [
+        "439194ee-0487-416f-93e9-55a19562b909"
+       ],
+       "deadlineMinutes": 30
+      }
+     },
+     {
+      "companyId": "3da3c9b5-a8af-48c0-a572-a1418e020098",
+      "kind": "ack_deadline_overdue",
+      "key": "technical-ack",
+      "severity": "critical",
+      "summary": "1 sända meddelanden saknar kvittens efter 30 minuter.",
+      "details": {
+       "count": 1,
+       "messageIds": [
+        "9f478300-dab0-420d-9ded-7248a3483ff8"
+       ],
+       "deadlineMinutes": 30
+      }
+     },
+     {
+      "companyId": "e38de382-e929-4fc7-b50f-bfd499d7e19c",
+      "kind": "ack_deadline_overdue",
+      "key": "technical-ack",
+      "severity": "critical",
+      "summary": "1 sända meddelanden saknar kvittens efter 30 minuter.",
+      "details": {
+       "count": 1,
+       "messageIds": [
+        "176dd5c7-107f-4b7d-ad70-b9eefdab9796"
+       ],
+       "deadlineMinutes": 30
+      }
+     },
+     {
+      "companyId": "61048f23-f6f1-4f72-9eb6-914902b5eecd",
+      "kind": "ack_deadline_overdue",
+      "key": "technical-ack",
+      "severity": "critical",
+      "summary": "1 sända meddelanden saknar kvittens efter 30 minuter.",
+      "details": {
+       "count": 1,
+       "messageIds": [
+        "52e8f410-0fd0-4000-9471-c5f52efb7c97"
+       ],
+       "deadlineMinutes": 30
+      }
+     },
+     {
+      "companyId": "1743d54c-8104-4343-93c0-e4e2514e737b",
+      "kind": "ack_deadline_overdue",
+      "key": "technical-ack",
+      "severity": "critical",
+      "summary": "1 sända meddelanden saknar kvittens efter 30 minuter.",
+      "details": {
+       "count": 1,
+       "messageIds": [
+        "c695f557-dc78-4ddc-b252-525265740388"
+       ],
+       "deadlineMinutes": 30
+      }
+     },
+     {
+      "companyId": "e841b7b6-243f-4797-8c3b-a3e43c295195",
+      "kind": "ack_deadline_overdue",
+      "key": "technical-ack",
+      "severity": "critical",
+      "summary": "1 sända meddelanden saknar kvittens efter 30 minuter.",
+      "details": {
+       "count": 1,
+       "messageIds": [
+        "2571f41d-1dd4-4975-ab4e-546456702d14"
+       ],
+       "deadlineMinutes": 30
+      }
+     },
+     {
+      "companyId": "de4f87b4-addf-482a-9da6-ffa8e42e15e3",
+      "kind": "ack_deadline_overdue",
+      "key": "technical-ack",
+      "severity": "critical",
+      "summary": "1 sända meddelanden saknar kvittens efter 30 minuter.",
+      "details": {
+       "count": 1,
+       "messageIds": [
+        "14fab139-ca88-4c15-a9a8-28a8bad3d375"
+       ],
+       "deadlineMinutes": 30
+      }
+     },
+     {
+      "companyId": "e99b0838-a230-4a73-8e33-f03c3487229f",
+      "kind": "ack_deadline_overdue",
+      "key": "technical-ack",
+      "severity": "critical",
+      "summary": "1 sända meddelanden saknar kvittens efter 30 minuter.",
+      "details": {
+       "count": 1,
+       "messageIds": [
+        "a737b550-758b-4eed-9d19-2aaaf4482eb6"
+       ],
+       "deadlineMinutes": 30
+      }
+     },
+     {
+      "companyId": "064511d2-1887-49f9-8b2c-2c6b4505282c",
+      "kind": "ack_deadline_overdue",
+      "key": "technical-ack",
+      "severity": "critical",
+      "summary": "2 sända meddelanden saknar kvittens efter 30 minuter.",
+      "details": {
+       "count": 2,
+       "messageIds": [
+        "8e0c4b9b-0cfe-48f8-a4e1-78ce4750763d",
+        "4b31eb64-52e7-441f-a4fa-5d9a7821d23d"
+       ],
+       "deadlineMinutes": 30
+      }
+     },
+     {
+      "companyId": "707b3ac8-0514-4fc3-9820-8dfe0a0a4473",
+      "kind": "ack_deadline_overdue",
+      "key": "technical-ack",
+      "severity": "critical",
+      "summary": "1 sända meddelanden saknar kvittens efter 30 minuter.",
+      "details": {
+       "count": 1,
+       "messageIds": [
+        "4bd65869-c6c6-4123-abd2-019408061d19"
+       ],
+       "deadlineMinutes": 30
+      }
+     },
+     {
+      "companyId": "4108cf6f-e147-457a-b2ca-aff03c1fbd7f",
+      "kind": "ack_deadline_overdue",
+      "key": "technical-ack",
+      "severity": "critical",
+      "summary": "2 sända meddelanden saknar kvittens efter 30 minuter.",
+      "details": {
+       "count": 2,
+       "messageIds": [
+        "7991549e-841c-44ca-97c2-8f3c405a65ae",
+        "3c0ceb81-8779-4450-90b2-6586870888fe"
+       ],
+       "deadlineMinutes": 30
+      }
+     },
+     {
+      "companyId": "5b81cbd1-0921-48f1-b77d-187a72d4bbd3",
+      "kind": "ack_deadline_overdue",
+      "key": "technical-ack",
+      "severity": "critical",
+      "summary": "1 sända meddelanden saknar kvittens efter 30 minuter.",
+      "details": {
+       "count": 1,
+       "messageIds": [
+        "f4a9e94c-5303-45e7-9f28-974f62f35d2f"
+       ],
+       "deadlineMinutes": 30
+      }
+     },
+     {
+      "companyId": "1f015e5b-bc25-4836-a6c8-e4218c32a211",
+      "kind": "ack_deadline_overdue",
+      "key": "technical-ack",
+      "severity": "critical",
+      "summary": "1 sända meddelanden saknar kvittens efter 30 minuter.",
+      "details": {
+       "count": 1,
+       "messageIds": [
+        "39ff2afa-ce68-4dad-89a7-9ec3be786f13"
+       ],
+       "deadlineMinutes": 30
+      }
+     },
+     {
+      "companyId": "ee783e45-0ebe-4aaa-8761-f73e0b31477f",
+      "kind": "ack_deadline_overdue",
+      "key": "technical-ack",
+      "severity": "critical",
+      "summary": "1 sända meddelanden saknar kvittens efter 30 minuter.",
+      "details": {
+       "count": 1,
+       "messageIds": [
+        "efb8c807-36ba-48d0-a5cd-f2d12cf7069b"
+       ],
+       "deadlineMinutes": 30
+      }
+     },
+     {
+      "companyId": "dc0a4913-75a5-4c3c-9c2c-cff60f05b0b4",
+      "kind": "ack_deadline_overdue",
+      "key": "technical-ack",
+      "severity": "critical",
+      "summary": "1 sända meddelanden saknar kvittens efter 30 minuter.",
+      "details": {
+       "count": 1,
+       "messageIds": [
+        "e0b100ce-1fa9-4fa5-ba4d-71225623b9b5"
+       ],
+       "deadlineMinutes": 30
+      }
+     },
+     {
+      "companyId": "3066158a-822f-4e0e-8f3c-ba152f8e3bcb",
+      "kind": "ack_deadline_overdue",
+      "key": "technical-ack",
+      "severity": "critical",
+      "summary": "1 sända meddelanden saknar kvittens efter 30 minuter.",
+      "details": {
+       "count": 1,
+       "messageIds": [
+        "aef712db-393f-4077-8bdc-aa41ca0bb406"
+       ],
+       "deadlineMinutes": 30
+      }
+     }
+    ]
+   },
+   "rader": [
+    {
+     "status": "open",
+     "summary": "1 sända meddelanden saknar kvittens efter 30 minuter.",
+     "severity": "critical",
+     "alarm_kind": "ack_deadline_overdue"
+    },
+    {
+     "status": "open",
+     "summary": "Brevlådan Synthetic native IMAPS mailbox har inte pollats utan fel på okänt antal minuter.",
+     "severity": "critical",
+     "alarm_kind": "poll_failed"
+    }
+   ]
+  },
+  "sen": {
+   "timer": [],
+   "uppgifter": []
+  }
+ }
+}

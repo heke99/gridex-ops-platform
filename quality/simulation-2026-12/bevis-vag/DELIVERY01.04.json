@@ -1,0 +1,133 @@
+{
+ "fall": "DELIVERY01.04",
+ "kord": "2027-01-01T01:35:25.071Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "utan adress och e-post: stopp med orsak",
+   "facit": "orsak om adress",
+   "utfall": [
+    {
+     "utkast": {
+      "billingMonth": "2026-11",
+      "scope": {
+       "customerId": null,
+       "billingUnderlayId": null
+      },
+      "underlays": 1,
+      "alreadyPrepared": 0,
+      "candidates": 1,
+      "created": 0,
+      "blocked": 0,
+      "failed": 1,
+      "errors": [
+       {
+        "billingUnderlayId": "8af2cfb7-aedd-4d3a-b07f-45eae472b0a1",
+        "error": "Kunden saknar fakturamottagare, e-post eller fakturaadress. Komplettera uppgifterna på kundkortet (/admin/customers/22ac10d7-bbd8-48b9-ac15-ae9769ea8e2a) och bered fakturan igen."
+       }
+      ],
+      "production": {
+       "planned": 0,
+       "failed": 0,
+       "waiting": 0,
+       "withoutInvoice": 0
+      }
+     },
+     "rader": [
+      {
+       "unit": "kWh",
+       "quantity": 24,
+       "line_type": "base_price",
+       "vat_amount": 3,
+       "amount_ex_vat": 12,
+       "amount_inc_vat": 15,
+       "unit_price_ex_vat": 0.5
+      },
+      {
+       "unit": "kWh",
+       "quantity": 24,
+       "line_type": "markup",
+       "vat_amount": 0.24,
+       "amount_ex_vat": 0.96,
+       "amount_inc_vat": 1.2,
+       "unit_price_ex_vat": 0.04
+      },
+      {
+       "unit": "månad",
+       "quantity": 1,
+       "line_type": "fee",
+       "vat_amount": 12.25,
+       "amount_ex_vat": 49,
+       "amount_inc_vat": 61.25,
+       "unit_price_ex_vat": 49
+      }
+     ],
+     "faktura": []
+    },
+    []
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "utan": {
+   "utkast": {
+    "billingMonth": "2026-11",
+    "scope": {
+     "customerId": null,
+     "billingUnderlayId": null
+    },
+    "underlays": 1,
+    "alreadyPrepared": 0,
+    "candidates": 1,
+    "created": 0,
+    "blocked": 0,
+    "failed": 1,
+    "errors": [
+     {
+      "billingUnderlayId": "8af2cfb7-aedd-4d3a-b07f-45eae472b0a1",
+      "error": "Kunden saknar fakturamottagare, e-post eller fakturaadress. Komplettera uppgifterna på kundkortet (/admin/customers/22ac10d7-bbd8-48b9-ac15-ae9769ea8e2a) och bered fakturan igen."
+     }
+    ],
+    "production": {
+     "planned": 0,
+     "failed": 0,
+     "waiting": 0,
+     "withoutInvoice": 0
+    }
+   },
+   "rader": [
+    {
+     "unit": "kWh",
+     "quantity": 24,
+     "line_type": "base_price",
+     "vat_amount": 3,
+     "amount_ex_vat": 12,
+     "amount_inc_vat": 15,
+     "unit_price_ex_vat": 0.5
+    },
+    {
+     "unit": "kWh",
+     "quantity": 24,
+     "line_type": "markup",
+     "vat_amount": 0.24,
+     "amount_ex_vat": 0.96,
+     "amount_inc_vat": 1.2,
+     "unit_price_ex_vat": 0.04
+    },
+    {
+     "unit": "månad",
+     "quantity": 1,
+     "line_type": "fee",
+     "vat_amount": 12.25,
+     "amount_ex_vat": 49,
+     "amount_inc_vat": 61.25,
+     "unit_price_ex_vat": 49
+    }
+   ],
+   "faktura": []
+  },
+  "poster": [],
+  "adresser": []
+ }
+}

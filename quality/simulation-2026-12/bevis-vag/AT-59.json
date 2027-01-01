@@ -1,0 +1,120 @@
+{
+ "fall": "AT-59",
+ "kord": "2027-01-01T00:47:43.436Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "Z04C utan eget Z03C: positivt APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "återtagen",
+   "facit": "leveransen återtagen",
+   "utfall": {
+    "byte": [
+     "cancelled_before_start"
+    ],
+    "per": [
+     [
+      "cancelled",
+      "2027-01-21",
+      null
+     ]
+    ]
+   },
+   "ok": true
+  },
+  {
+   "kontroll": "nytt Z04 med samma referens och nytt datum: positivt APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "bekräftad med det nya datumet",
+   "facit": "2027-01-28",
+   "utfall": {
+    "byte": [
+     "cancelled_before_start"
+    ],
+    "per": [
+     [
+      "cancelled",
+      "2027-01-21",
+      null
+     ]
+    ]
+   },
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "z04c": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40062:ZZ+60061:ZZ+270101:0147+574F5FC157C08F++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N2171735631724+60061:ZZ+40062:ZZ+1'UNT+3+1'UNZ+1+574F5FC157C08F'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40062:ZZ+60061:ZZ+270101:0147+1AF19C9EB5F481++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701010147:203'DTM+178:202701010147:203'RFF+ACW:Z043C67C6F0A537423'NAD+FR+40062:160:SVK+++++++SE'NAD+DO+60061:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789172420'RFF+LI:LI98394D3054B741709DC073BE11BB5C88'UNT+12+1'UNZ+1+1AF19C9EB5F481'"
+   }
+  ],
+  "fel1": [],
+  "efterC": {
+   "byte": [
+    "cancelled_before_start"
+   ],
+   "per": [
+    [
+     "cancelled",
+     "2027-01-21",
+     null
+    ]
+   ]
+  },
+  "nytt": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40062:ZZ+60061:ZZ+270101:0147+324A37087B86C5++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N723836DF826E4+60061:ZZ+40062:ZZ+1'UNT+3+1'UNZ+1+324A37087B86C5'"
+   }
+  ],
+  "fel2": [],
+  "efterNy": {
+   "byte": [
+    "cancelled_before_start"
+   ],
+   "per": [
+    [
+     "cancelled",
+     "2027-01-21",
+     null
+    ]
+   ]
+  },
+  "uppgifter": [
+   {
+    "title": "Svara på PRODAT Z04 (test)",
+    "status": "open",
+    "priority": "high",
+    "task_type": "ediel_answer_review",
+    "description": "PRODAT Z04 med referens Z0429F935298213400. 1 anläggning har inget svar. Rad 1. Avgör svaret för varje rad. Svaret ska vara sänt senast 2027-01-01 02:17 svensk tid. Uppgiften stängs när alla rader har ett svar."
+   }
+  ]
+ }
+}

@@ -1,0 +1,64 @@
+{
+ "fall": "AT-52",
+ "kord": "2027-01-01T00:42:12.429Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "Z06 för okänd anläggning: 40/105 eller 42/209",
+   "facit": [
+    "CONTRL1",
+    "40/105 eller 42/209"
+   ],
+   "utfall": [
+    "CONTRL1",
+    "APERAK ++34 40 105/Anläggningen kan inte identifieras"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "AT-55 Z04D utan fält 319: 41/319",
+   "facit": [
+    "CONTRL1",
+    "41/319 Referens till anläggning saknas"
+   ],
+   "utfall": [
+    "CONTRL1",
+    "APERAK ++34 41 319/Referens till anläggning saknas"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "inget ändras",
+   "facit": "[{\"p\":\"20d007fd-cd02-44c5-ae3b-2063fa10b31f\",\"status\":\"prepared\",\"perioder\":0}]",
+   "utfall": "[{\"p\":\"20d007fd-cd02-44c5-ae3b-2063fa10b31f\",\"status\":\"prepared\",\"perioder\":0}]",
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40056:ZZ+60055:ZZ+270101:0142+0442B1B4A7C778++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N4ACCFCE3B0FF4+60055:ZZ+40056:ZZ+1'UNT+3+1'UNZ+1+0442B1B4A7C778'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40056:ZZ+60055:ZZ+270101:0142+CF2309F4D3CFD8++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701010142:203'DTM+178:202701010142:203'RFF+ACW:Z0608540CDE00314DE'NAD+FR+40056:160:SVK+++++++SE'NAD+DO+60055:160:SVK+++++++SE'ERC+40::260'FTX+AAO++105::260+Anläggningen kan inte identifieras'RFF+Z07:735999888000000116'RFF+LI:NAT123456'UNT+12+1'UNZ+1+CF2309F4D3CFD8'"
+   }
+  ],
+  "fel": [],
+  "z04d": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40056:ZZ+60055:ZZ+270101:0142+21149EB34E0DC3++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N6718323F359A4+60055:ZZ+40056:ZZ+1'UNT+3+1'UNZ+1+21149EB34E0DC3'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40056:ZZ+60055:ZZ+270101:0142+EFB5B75570D0AD++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701010142:203'DTM+178:202701010142:203'RFF+ACW:Z04C8BD0BE2290C459'NAD+FR+40056:160:SVK+++++++SE'NAD+DO+60055:160:SVK+++++++SE'ERC+41::260'FTX+AAO++319::260+Referens till anläggning saknas'RFF+Z07:735123456789426844'RFF+LI:LI2C87757542BF447EAF4EABA77A2C78F6'UNT+12+1'UNZ+1+EFB5B75570D0AD'"
+   }
+  ]
+ }
+}

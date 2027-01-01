@@ -1,0 +1,52 @@
+{
+ "fall": "N23-databas",
+ "kord": "2027-01-01T01:15:32.303Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "efter avbrottet: ett CONTRL och ett APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "en bekräftad period",
+   "facit": [
+    "confirmed_by_grid_owner"
+   ],
+   "utfall": [
+    "confirmed_by_grid_owner"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "under": "\"väntar än\"",
+  "lage": [
+   {
+    "fel": null,
+    "status": "done",
+    "locked_at": null
+   }
+  ],
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40122:ZZ+60121:ZZ+270101:0215+49ADA2DF1E1CDA++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N779590BF75434+60121:ZZ+40122:ZZ+1'UNT+3+1'UNZ+1+49ADA2DF1E1CDA'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40122:ZZ+60121:ZZ+270101:0215+1844662C532C9B++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701010215:203'DTM+178:202701010214:203'RFF+ACW:Z0421A6569C05574DC'NAD+FR+40122:160:SVK+++++++SE'NAD+DO+60121:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789019053'RFF+LI:LI5336791A8E13468BB32019949CE60F4E'UNT+12+1'UNZ+1+1844662C532C9B'"
+   }
+  ],
+  "uppgifter": []
+ }
+}

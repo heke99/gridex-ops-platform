@@ -1,6 +1,6 @@
 {
  "fall": "AT-04b",
- "kord": "2027-01-01T00:19:10.779Z",
+ "kord": "2027-01-01T00:33:29.933Z",
  "resultat": "ALLA KONTROLLER STÄMMER",
  "kontroller": [
   {
@@ -47,8 +47,8 @@
   },
   {
    "kontroll": "en affärseffekt",
-   "facit": "[[{\"status\":\"accepted\"}],[{\"id\":\"15a876a2-8f7b-42e6-ab07-0222dd759a73\",\"status\":\"confirmed_by_grid_owner\",\"end_date\":null,\"start_date\":\"2027-01-21\",\"market_end_at\":null,\"market_start_at\":\"2027-01-20T23:00:00+00:00\"}]]",
-   "utfall": "[[{\"status\":\"accepted\"}],[{\"id\":\"15a876a2-8f7b-42e6-ab07-0222dd759a73\",\"status\":\"confirmed_by_grid_owner\",\"end_date\":null,\"start_date\":\"2027-01-21\",\"market_end_at\":null,\"market_start_at\":\"2027-01-20T23:00:00+00:00\"}]]",
+   "facit": "[[{\"status\":\"accepted\"}],[{\"id\":\"2f2843cd-fea0-4238-aacc-c7fe6f1e63f0\",\"status\":\"confirmed_by_grid_owner\",\"end_date\":null,\"start_date\":\"2027-01-21\",\"market_end_at\":null,\"market_start_at\":\"2027-01-20T23:00:00+00:00\"}]]",
+   "utfall": "[[{\"status\":\"accepted\"}],[{\"id\":\"2f2843cd-fea0-4238-aacc-c7fe6f1e63f0\",\"status\":\"confirmed_by_grid_owner\",\"end_date\":null,\"start_date\":\"2027-01-21\",\"market_end_at\":null,\"market_start_at\":\"2027-01-20T23:00:00+00:00\"}]]",
    "ok": true
   }
  ],
@@ -56,15 +56,15 @@
   "forsta": {
    "utkorg": [
     {
-     "id": "cf9759f4-bb35-4c58-9f20-d356670fad6e",
+     "id": "eca0f44a-0cf6-4270-afce-8e8e70bc0994",
      "status": "sent",
-     "messageId": "<0708c64c-3d82-9efc-9f28-dbd9e86eca37@example.invalid>",
+     "messageId": "<37da1bdb-1bce-afb0-acfc-6a5deed5bae6@example.invalid>",
      "delivery": "new_acceptance"
     },
     {
-     "id": "96f19074-1375-4193-ba5e-ef75380bed8d",
+     "id": "3789aa11-a1bb-4ee5-b3ed-b733577f7cc1",
      "status": "sent",
-     "messageId": "<50d3c79e-5000-650b-aa78-aa9d9c4fcc4e@example.invalid>",
+     "messageId": "<a07735ea-2764-5cd0-e5ff-a3a5e5c7905c@example.invalid>",
      "delivery": "new_acceptance"
     }
    ],
@@ -72,21 +72,21 @@
     {
      "typ": "CONTRL",
      "app": "23-DDQ-PRODAT",
-     "ra": "UNA:+.? 'UNB+UNOC:3+40010:ZZ+60010:ZZ+270101:0119+1D2C81DFF2D0DA++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N86D3BEA87ECF4+60010:ZZ+40010:ZZ+1'UNT+3+1'UNZ+1+1D2C81DFF2D0DA'"
+     "ra": "UNA:+.? 'UNB+UNOC:3+40036:ZZ+60035:ZZ+270101:0133+62036EF070DE18++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N4004F51346494+60035:ZZ+40036:ZZ+1'UNT+3+1'UNZ+1+62036EF070DE18'"
     },
     {
      "typ": "APERAK",
      "app": "23-DDQ-PRODAT",
-     "ra": "UNA:+.? 'UNB+UNOC:3+40010:ZZ+60010:ZZ+270101:0119+63F714AF40FCA3++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701010119:203'DTM+178:202701010119:203'RFF+ACW:Z046B0E26B867BC4BE'NAD+FR+40010:160:SVK+++++++SE'NAD+DO+60010:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789446361'RFF+LI:LIB902AE224C3D4069B5AE57A6EB736449'UNT+12+1'UNZ+1+63F714AF40FCA3'"
+     "ra": "UNA:+.? 'UNB+UNOC:3+40036:ZZ+60035:ZZ+270101:0133+F487158BDA6161++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701010133:203'DTM+178:202701010133:203'RFF+ACW:Z04B2B0E7FA7EA442E'NAD+FR+40036:160:SVK+++++++SE'NAD+DO+60035:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789278542'RFF+LI:LI531AC1557A89426D9F2F5A6DB5B9655E'UNT+12+1'UNZ+1+F487158BDA6161'"
     }
    ]
   },
   "andra": {
    "utkorg": [
     {
-     "id": "cb8b31ed-2558-489e-ab5d-5d3dc1b34e4a",
+     "id": "d2749890-2948-48c6-a9ee-3f842a9a5b07",
      "status": "sent",
-     "messageId": "<58709a1b-1777-0eb7-e120-067a9e6c7330@example.invalid>",
+     "messageId": "<2281954e-eea2-75dd-5609-d77325f8e7b2@example.invalid>",
      "delivery": "new_acceptance"
     }
    ],
@@ -94,7 +94,7 @@
     {
      "typ": "CONTRL",
      "app": "23-DDQ-PRODAT",
-     "ra": "UNA:+.? 'UNB+UNOC:3+40010:ZZ+60010:ZZ+270101:0119+GXC3007CF1D7DD++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N86D3BEA87ECF4+60010:ZZ+40010:ZZ+4'UNT+3+1'UNZ+1+GXC3007CF1D7DD'"
+     "ra": "UNA:+.? 'UNB+UNOC:3+40036:ZZ+60035:ZZ+270101:0133+GXC135D4D19437++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N4004F51346494+60035:ZZ+40036:ZZ+4'UNT+3+1'UNZ+1+GXC135D4D19437'"
     }
    ],
    "olosta": [

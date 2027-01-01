@@ -1,0 +1,51 @@
+{
+ "fall": "AT-06b",
+ "kord": "2027-01-01T00:50:20.510Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "CONTRL 1 för filen",
+   "facit": "CONTRL 1",
+   "utfall": "CONTRL 1",
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40068:ZZ+60067:ZZ+270101:0150+GXC8F67B794869++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N746B4179BB674+60067:ZZ+40068:ZZ+1'UNT+3+1'UNZ+1+GXC8F67B794869'"
+   }
+  ],
+  "fel": [],
+  "koder": [
+   "CONTRL 1"
+  ],
+  "uppgifter": [],
+  "olosta": [
+   {
+    "reason": "Filen innehåller 2 meddelanden, och minst ett av dem är UTILTS. Inget av dem har behandlats. Granska filen och avgör vem varje meddelande gäller innan svarstiden för APERAK går ut. Filens svar är köat och sänds automatiskt: CONTRL med godkänd syntax.",
+    "status": "open",
+    "severity": "critical",
+    "company_id": null,
+    "issue_type": "inbound_mail_processing_blocked"
+   },
+   {
+    "reason": "Filen stoppades och innehållet har inte behandlats. Fel: UNB/0020 har redan tagits emot från samma avsändare i samma miljö. Filens svar är köat och sänds automatiskt: negativ CONTRL.",
+    "status": "open",
+    "severity": "critical",
+    "company_id": null,
+    "issue_type": "inbound_mail_processing_blocked"
+   },
+   {
+    "reason": "Filen innehåller 2 meddelanden, och minst ett av dem är UTILTS. Inget av dem har behandlats. Granska filen och avgör vem varje meddelande gäller innan svarstiden för APERAK går ut. Filens svar är köat och sänds automatiskt: CONTRL med godkänd syntax.",
+    "status": "open",
+    "severity": "critical",
+    "company_id": null,
+    "issue_type": "inbound_mail_processing_blocked"
+   }
+  ],
+  "lagrat": []
+ }
+}

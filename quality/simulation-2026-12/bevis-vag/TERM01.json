@@ -1,0 +1,70 @@
+{
+ "fall": "TERM01",
+ "kord": "2027-01-01T01:17:25.242Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "månader",
+   "facit": [
+    "2027-02-28",
+    "2029-02-28",
+    "2030-02-28",
+    "2027-02-28",
+    "2027-12-15",
+    "2028-12-15"
+   ],
+   "utfall": [
+    "2027-02-28",
+    "2029-02-28",
+    "2030-02-28",
+    "2027-02-28",
+    "2027-12-15",
+    "2028-12-15"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "tillsvidare utan bindning",
+   "facit": [
+    false,
+    null
+   ],
+   "utfall": [
+    false,
+    null
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "12 och 24 månader",
+   "facit": [
+    "2027-12-15",
+    "2028-12-15"
+   ],
+   "utfall": [
+    "2027-12-15",
+    "2028-12-15"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "sista bindningsdagen och dagen efter",
+   "facit": [
+    true,
+    false
+   ],
+   "utfall": [
+    true,
+    false
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "start kl. 00.00 svensk tid 1 mars + 3 månader = 1 juni svensk dag",
+   "facit": "2026-06-01",
+   "utfall": "2026-06-01",
+   "ok": true
+  }
+ ],
+ "bevis": {}
+}

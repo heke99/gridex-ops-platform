@@ -1,0 +1,108 @@
+{
+ "fall": "MAIN05-FIL",
+ "kord": "2027-01-01T01:44:29.354Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "MAIN05.03 två hämtningar: samma byte",
+   "facit": [
+    200,
+    200,
+    true
+   ],
+   "utfall": [
+    200,
+    200,
+    true
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "filen har fakturans belopp och nummer",
+   "facit": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "utfall": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "utloggad och annat bolag får inte filen",
+   "facit": "nekad",
+   "utfall": [
+    307,
+    "/login?next=%2Fadmin%2Fbilling%2Finvoice-files%2F8075d85d-9252-412d-ad06-cc577ece155c%3Fformat%3Dnordfin_xml",
+    404,
+    null,
+    "Fakturafilen hittades inte."
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "MAIN05.05-06 saknat eller ogiltigt id: 400 eller 404",
+   "facit": "400 eller 404",
+   "utfall": {
+    "1": 404,
+    "d88a3a72-5be": 404,
+    "inte-ett-id": 404,
+    "' or 1=1": 404,
+    "%00": 404,
+    "åååååååååååå": 404
+   },
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "f": {
+   "ex": 499.84,
+   "id": "8075d85d-9252-412d-ad06-cc577ece155c",
+   "ink": 624.8,
+   "moms": 124.96,
+   "company_id": "d1ca8a9b-0735-4d42-ae40-7fb8d043324f",
+   "invoice_number": "SIM-002612001"
+  },
+  "xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<Invoices xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\">\r\n  <Inv>\r\n    <Customer>\r\n      <Customername>Synthetic Own Customer</Customername>\r\n      <CustomerNumber>SYN-ce278ba2-X</CustomerNumber>\r\n      <Customeradress />\r\n      <ZipCode />\r\n      <City />\r\n      <OrganizationNumber>198112189876</OrganizationNumber>\r\n      <CustomerEmail>kund@example.invalid</CustomerEmail>\r\n      <CustomerType>PRV</CustomerType>\r\n      <CoName>Påhittad Kund</CoName>\r\n      <ClientId>48</ClientId>\r\n    </Customer>\r\n    <Invoice>\r\n      <InvoiceAmount>624.80</InvoiceAmount>\r\n      <RemainingAmount>624.80</RemainingAmount>\r\n      <AmountExclVat>499.84</AmountExclVat>\r\n      <InvoiceVATAmount>124.96</InvoiceVATAmount>\r\n      <BillDate>2027-01-01</BillDate>\r\n      <DueDate>2027-01-31</DueDate>\r\n      <Delivery>EMAIL</Delivery>\r\n      <InvoiceNumber>SIM-002612001</InvoiceNumber>\r\n      <PaymentReference />\r\n    </Invoice>\r\n    <Electricity>\r\n      <InvoiceType>DEBIT</InvoiceType>\r\n      <ConsumptionBasis>MEASURED</ConsumptionBasis>\r\n      <PriceArea>SE3</PriceArea>\r\n      <Period>2026-11-01-2026-11-30</Period>\r\n      <ConsumptionKwh>836.000</ConsumptionKwh>\r\n      <AveragePriceOrePerKwh>59.79</AveragePriceOrePerKwh>\r\n      <FacilityCount>1</FacilityCount>\r\n      <Facilities>\r\n        <Facility>\r\n          <FacilityId>735123456789113553</FacilityId>\r\n          <MeteringPointId>735123456789113553</MeteringPointId>\r\n          <FacilityAddress />\r\n          <FacilityZipCode />\r\n          <FacilityCity />\r\n          <PriceArea>SE3</PriceArea>\r\n          <GridArea>TES</GridArea>\r\n          <GridOwner />\r\n          <Period>2026-11-01-2026-11-30</Period>\r\n          <ConsumptionKwh>836.000</ConsumptionKwh>\r\n          <EstimatedAnnualConsumptionKwh />\r\n        </Facility>\r\n      </Facilities>\r\n      <Contract>\r\n        <ContractName>Elavtal</ContractName>\r\n        <ContractNumber>AVT-SYN-ce278ba2-X-100001</ContractNumber>\r\n        <ContractType>variable_hourly</ContractType>\r\n        <StartDate>2026-11-01</StartDate>\r\n        <BindingMonths />\r\n        <BindingEndDate />\r\n        <BindingMonthsRemaining />\r\n        <NoticeMonths />\r\n        <AutoRenew>false</AutoRenew>\r\n        <FixedPriceOrePerKwh />\r\n        <SpotMarkupOrePerKwh />\r\n        <MonthlyFeeSek />\r\n      </Contract>\r\n    </Electricity>\r\n    <InvoiceSpecification>\r\n      <InvoiceRowsSpecification>\r\n        <Period>2026-11-01-2026-11-30</Period>\r\n        <Description>Spotpris (100 %)</Description>\r\n        <LineType>base_price</LineType>\r\n        <Quantity>836</Quantity>\r\n        <Unit>kWh</Unit>\r\n        <UnitPrice>0.499282</UnitPrice>\r\n        <Amount>417.40</Amount>\r\n        <Vat>25.000000</Vat>\r\n        <Total>521.75</Total>\r\n      </InvoiceRowsSpecification>\r\n      <InvoiceRowsSpecification>\r\n        <Period>2026-11-01-2026-11-30</Period>\r\n        <Description>Påslag</Description>\r\n        <LineType>markup</LineType>\r\n        <Quantity>836</Quantity>\r\n        <Unit>kWh</Unit>\r\n        <UnitPrice>0.04</UnitPrice>\r\n        <Amount>33.44</Amount>\r\n        <Vat>25.000000</Vat>\r\n        <Total>41.80</Total>\r\n      </InvoiceRowsSpecification>\r\n      <InvoiceRowsSpecification>\r\n        <Period>2026-11-01-2026-11-30</Period>\r\n        <Description>Månadsavgift</Description>\r\n        <LineType>fee</LineType>\r\n        <Quantity>1</Quantity>\r\n        <Unit>månad</Unit>\r\n        <UnitPrice>49</UnitPrice>\r\n        <Amount>49.00</Amount>\r\n        <Vat>25.000000</Vat>\r\n        <Total>61.25</Total>\r\n      </InvoiceRowsSpecification>\r\n    </InvoiceSpecification>\r\n  </Inv>\r\n</Invoices>\r\n",
+  "huvud": {
+   "cache-control": "no-store",
+   "connection": "keep-alive",
+   "content-disposition": "attachment; filename=\"nordfin-fakturor-2026-11-8075d85d.xml\"",
+   "content-encoding": "gzip",
+   "content-security-policy": "default-src 'self'; script-src 'self' 'nonce-bA97/P11+tIqpdmE493nOA==' 'strict-dynamic'; style-src 'self' 'nonce-bA97/P11+tIqpdmE493nOA==' 'sha256-Z5XTK23DFuEMs0PwnyZDO9SWxemQ5HxcpVaBNuUJyWY=' 'sha256-Wwucq8eX2r0YFymkQhDXm5hN0+FfSvI3s4JSSaqa4iw='; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self'; worker-src 'self' blob:; manifest-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+   "content-type": "application/xml; charset=utf-8",
+   "cross-origin-embedder-policy": "require-corp",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "date": "Fri, 01 Jan 2027 01:44:28 GMT",
+   "keep-alive": "timeout=5",
+   "permissions-policy": "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()",
+   "referrer-policy": "strict-origin-when-cross-origin",
+   "transfer-encoding": "chunked",
+   "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "period": [
+   "</Period>\r\n      <",
+   "</Period>\r\n          <",
+   "<StartDate>2026-11-01<",
+   "<BindingEndDate />\r\n        <",
+   "</Period>\r\n        <",
+   "</Total>\r\n      <",
+   "</Period>\r\n        <",
+   "</Total>\r\n      <",
+   "</Period>\r\n        <",
+   "</Total>\r\n      <"
+  ],
+  "csv": [
+   200,
+   "Fakturanummer;Kundnummer;Kundnamn;Kundtyp;Person-/organisationsnummer;Fakturamottagare;Faktura-e-post;Referens;Gatuadress;Postnummer;Ort;Land;Fakturamånad;Period från;Period till;Elområde;Förbrukning kWh;Belopp exkl moms;Moms;Belopp inkl moms;Valuta;Fakturadatum;Förfallodatum;Gridex-ID\r\nSIM-002612001;SYN-ce278ba2-X;Synthetic Own Customer;private;198112189876;Påhittad Kund;kund@example.invalid;;;;;SE;2026-11;2026-11-01;2026-11-30;SE3;836;499.84;124.96;624.8;SEK;2027-01-01;2027-01-31;b383ffce-7d56-4ce6-9e01-c873780fe99b\r\n"
+  ]
+ }
+}

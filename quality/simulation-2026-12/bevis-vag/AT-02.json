@@ -1,0 +1,237 @@
+{
+ "fall": "AT-02",
+ "kord": "2027-01-01T00:40:18.936Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "styrtecken i namnet",
+   "facit": [
+    "CONTRL4"
+   ],
+   "utfall": [
+    "CONTRL4"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "avslutande blanktecken",
+   "facit": [
+    "CONTRL4"
+   ],
+   "utfall": [
+    "CONTRL1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "UNT+09-form (inledande nolla)",
+   "facit": [
+    "CONTRL4"
+   ],
+   "utfall": [
+    "CONTRL4"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "AT-56 fel antal i UNT utan begärd kvittens",
+   "facit": [
+    "CONTRL4"
+   ],
+   "utfall": [
+    "CONTRL4"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "UNZ saknas",
+   "facit": [
+    "CONTRL4"
+   ],
+   "utfall": [
+    "CONTRL4"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "EDIEL02.06 BGM saknas",
+   "facit": [
+    "CONTRL4"
+   ],
+   "utfall": [
+    "CONTRL4"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "EDIEL02.06 trasigt segmentnamn",
+   "facit": [
+    "CONTRL4"
+   ],
+   "utfall": [
+    "CONTRL4"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "ingen affärsbehandling",
+   "facit": "[{\"p\":\"decd813a-d9bc-4f18-b73d-7f5918483c77\",\"status\":\"prepared\",\"perioder\":0}]",
+   "utfall": "[{\"p\":\"decd813a-d9bc-4f18-b73d-7f5918483c77\",\"status\":\"accepted\",\"perioder\":1}]",
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "styrtecken i namnet": {
+   "ra": "UNA:+.? '\r\nUNB+UNOC:3+60049:ZZ+40050:ZZ+270101:0139+N588D066396904++23-DDQ-PRODAT++1++1'\r\nUNH+1+PRODAT:D:97A:UN:E2SE6A'\r\nBGM+Z04+Z04B6A05EAFE6DA486+9+AB'\r\nDTM+137:202701010139:203'\r\nDTM+ZZZ:1:805'\r\nNAD+FR+60049:160:SVK+++++++SE'\r\nNAD+DO+40050:160:SVK+++++++SE'\r\nLIN+1++735123456789215646:::9'\r\nDTM+92:202701210000:203'\r\nDTM+354:15:806'\r\nQTY+31:11087:KWH'\r\nCCI++Z02'\r\nCAV+:::1'\r\nCCI++Z04'\r\nCAV+Z04'\r\nCCI++Z05'\r\nCAV+:::6'\r\nCCI++Z07'\r\nCAV+Z12'\r\nCCI++Z12'\r\nCAV+:::D'\r\nCCI++Z13'\r\nCAV+Z22'\r\nCCI++Z14'\r\nCAV+:::L639Q'\r\nCCI++Z15'\r\nCAV+Z32'\r\nCCI++Z16'\r\nCAV+:::901'\r\nRFF+MG:38230'\r\nRFF+LI:LIB5D88C69148D41258C1B5145A37024D4'\r\nRFF+Z05:TES'\r\nNAD+UD+198112189876:SE2:260++Synthe\u0001tic Own Customer+Testgatan 1+Teststad++12345+SE'\r\nNAD+IT+735123456789215646::9+++Testgatan 1+Teststad++12345+SE'\r\nNAD+Z02+99876:160:SVK'\r\nUNT+35+1'\r\nUNZ+1+N588D066396904'",
+   "svar": [
+    {
+     "typ": "CONTRL",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40050:ZZ+60049:ZZ+270101:0139+B4131CEE474BD2++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N588D066396904+60049:ZZ+40050:ZZ+4'UNT+3+1'UNZ+1+B4131CEE474BD2'"
+    }
+   ],
+   "fel": []
+  },
+  "avslutande blanktecken": {
+   "ra": "UNA:+.? '\r\nUNB+UNOC:3+60049:ZZ+40050:ZZ+270101:0139+NEB55CB1150B34++23-DDQ-PRODAT++1++1'\r\nUNH+1+PRODAT:D:97A:UN:E2SE6A'\r\nBGM+Z04+Z04161A7CB561DA4A5+9+AB'\r\nDTM+137:202701010139:203'\r\nDTM+ZZZ:1:805'\r\nNAD+FR+60049:160:SVK+++++++SE'\r\nNAD+DO+40050:160:SVK+++++++SE'\r\nLIN+1++735123456789215646:::9'\r\nDTM+92:202701210000:203'\r\nDTM+354:15:806'\r\nQTY+31:11087:KWH'\r\nCCI++Z02'\r\nCAV+:::1'\r\nCCI++Z04'\r\nCAV+Z04'\r\nCCI++Z05'\r\nCAV+:::6'\r\nCCI++Z07'\r\nCAV+Z12'\r\nCCI++Z12'\r\nCAV+:::D'\r\nCCI++Z13'\r\nCAV+Z22'\r\nCCI++Z14'\r\nCAV+:::L639Q'\r\nCCI++Z15'\r\nCAV+Z32'\r\nCCI++Z16'\r\nCAV+:::901'\r\nRFF+MG:38230'\r\nRFF+LI:LIB5D88C69148D41258C1B5145A37024D4'\r\nRFF+Z05:TES'\r\nNAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad ++12345+SE'\r\nNAD+IT+735123456789215646::9+++Testgatan 1+Teststad++12345+SE'\r\nNAD+Z02+99876:160:SVK'\r\nUNT+35+1'\r\nUNZ+1+NEB55CB1150B34'",
+   "svar": [
+    {
+     "typ": "CONTRL",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40050:ZZ+60049:ZZ+270101:0139+B89F7749839789++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NEB55CB1150B34+60049:ZZ+40050:ZZ+1'UNT+3+1'UNZ+1+B89F7749839789'"
+    },
+    {
+     "typ": "APERAK",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40050:ZZ+60049:ZZ+270101:0139+5A6732D4B6E08D++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701010139:203'DTM+178:202701010139:203'RFF+ACW:Z04161A7CB561DA4A5'NAD+FR+40050:160:SVK+++++++SE'NAD+DO+60049:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789215646'RFF+LI:LIB5D88C69148D41258C1B5145A37024D4'UNT+12+1'UNZ+1+5A6732D4B6E08D'"
+    }
+   ],
+   "fel": []
+  },
+  "UNT+09-form (inledande nolla)": {
+   "ra": "UNA:+.? '\r\nUNB+UNOC:3+60049:ZZ+40050:ZZ+270101:0139+N23491BD232AF4++23-DDQ-PRODAT++1++1'\r\nUNH+1+PRODAT:D:97A:UN:E2SE6A'\r\nBGM+Z04+Z041D6928ADF818404+9+AB'\r\nDTM+137:202701010139:203'\r\nDTM+ZZZ:1:805'\r\nNAD+FR+60049:160:SVK+++++++SE'\r\nNAD+DO+40050:160:SVK+++++++SE'\r\nLIN+1++735123456789215646:::9'\r\nDTM+92:202701210000:203'\r\nDTM+354:15:806'\r\nQTY+31:11087:KWH'\r\nCCI++Z02'\r\nCAV+:::1'\r\nCCI++Z04'\r\nCAV+Z04'\r\nCCI++Z05'\r\nCAV+:::6'\r\nCCI++Z07'\r\nCAV+Z12'\r\nCCI++Z12'\r\nCAV+:::D'\r\nCCI++Z13'\r\nCAV+Z22'\r\nCCI++Z14'\r\nCAV+:::L639Q'\r\nCCI++Z15'\r\nCAV+Z32'\r\nCCI++Z16'\r\nCAV+:::901'\r\nRFF+MG:38230'\r\nRFF+LI:LIB5D88C69148D41258C1B5145A37024D4'\r\nRFF+Z05:TES'\r\nNAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++12345+SE'\r\nNAD+IT+735123456789215646::9+++Testgatan 1+Teststad++12345+SE'\r\nNAD+Z02+99876:160:SVK'\r\nUNT+035+1'\r\nUNZ+1+N23491BD232AF4'",
+   "svar": [
+    {
+     "typ": "CONTRL",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40050:ZZ+60049:ZZ+270101:0139+30E888A27E26EA++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N23491BD232AF4+60049:ZZ+40050:ZZ+4'UNT+3+1'UNZ+1+30E888A27E26EA'"
+    }
+   ],
+   "fel": []
+  },
+  "AT-56 fel antal i UNT utan begärd kvittens": {
+   "ra": "UNA:+.? '\r\nUNB+UNOC:3+60049:ZZ+40050:ZZ+270101:0139+NCE4BD3C7E5884++23-DDQ-PRODAT++++1'\r\nUNH+1+PRODAT:D:97A:UN:E2SE6A'\r\nBGM+Z04+Z04AED070AEEE934BC+9+AB'\r\nDTM+137:202701010139:203'\r\nDTM+ZZZ:1:805'\r\nNAD+FR+60049:160:SVK+++++++SE'\r\nNAD+DO+40050:160:SVK+++++++SE'\r\nLIN+1++735123456789215646:::9'\r\nDTM+92:202701210000:203'\r\nDTM+354:15:806'\r\nQTY+31:11087:KWH'\r\nCCI++Z02'\r\nCAV+:::1'\r\nCCI++Z04'\r\nCAV+Z04'\r\nCCI++Z05'\r\nCAV+:::6'\r\nCCI++Z07'\r\nCAV+Z12'\r\nCCI++Z12'\r\nCAV+:::D'\r\nCCI++Z13'\r\nCAV+Z22'\r\nCCI++Z14'\r\nCAV+:::L639Q'\r\nCCI++Z15'\r\nCAV+Z32'\r\nCCI++Z16'\r\nCAV+:::901'\r\nRFF+MG:38230'\r\nRFF+LI:LIB5D88C69148D41258C1B5145A37024D4'\r\nRFF+Z05:TES'\r\nNAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++12345+SE'\r\nNAD+IT+735123456789215646::9+++Testgatan 1+Teststad++12345+SE'\r\nNAD+Z02+99876:160:SVK'\r\nUNT+38+1'\r\nUNZ+1+NCE4BD3C7E5884'",
+   "svar": [
+    {
+     "typ": "CONTRL",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40050:ZZ+60049:ZZ+270101:0140+6CC8EB04807FAC++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NCE4BD3C7E5884+60049:ZZ+40050:ZZ+4'UNT+3+1'UNZ+1+6CC8EB04807FAC'"
+    }
+   ],
+   "fel": []
+  },
+  "UNZ saknas": {
+   "ra": "UNA:+.? '\r\nUNB+UNOC:3+60049:ZZ+40050:ZZ+270101:0139+NACC00AD01AFC4++23-DDQ-PRODAT++1++1'\r\nUNH+1+PRODAT:D:97A:UN:E2SE6A'\r\nBGM+Z04+Z041394CB9DC6A44B4+9+AB'\r\nDTM+137:202701010139:203'\r\nDTM+ZZZ:1:805'\r\nNAD+FR+60049:160:SVK+++++++SE'\r\nNAD+DO+40050:160:SVK+++++++SE'\r\nLIN+1++735123456789215646:::9'\r\nDTM+92:202701210000:203'\r\nDTM+354:15:806'\r\nQTY+31:11087:KWH'\r\nCCI++Z02'\r\nCAV+:::1'\r\nCCI++Z04'\r\nCAV+Z04'\r\nCCI++Z05'\r\nCAV+:::6'\r\nCCI++Z07'\r\nCAV+Z12'\r\nCCI++Z12'\r\nCAV+:::D'\r\nCCI++Z13'\r\nCAV+Z22'\r\nCCI++Z14'\r\nCAV+:::L639Q'\r\nCCI++Z15'\r\nCAV+Z32'\r\nCCI++Z16'\r\nCAV+:::901'\r\nRFF+MG:38230'\r\nRFF+LI:LIB5D88C69148D41258C1B5145A37024D4'\r\nRFF+Z05:TES'\r\nNAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++12345+SE'\r\nNAD+IT+735123456789215646::9+++Testgatan 1+Teststad++12345+SE'\r\nNAD+Z02+99876:160:SVK'\r\nUNT+35+1'\r\n",
+   "svar": [
+    {
+     "typ": "CONTRL",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40050:ZZ+60049:ZZ+270101:0140+7DAB6839DFC73B++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NACC00AD01AFC4+60049:ZZ+40050:ZZ+4'UNT+3+1'UNZ+1+7DAB6839DFC73B'"
+    }
+   ],
+   "fel": []
+  },
+  "EDIEL02.06 BGM saknas": {
+   "ra": "UNA:+.? '\r\nUNB+UNOC:3+60049:ZZ+40050:ZZ+270101:0139+N2D2093E5891A4++23-DDQ-PRODAT++1++1'\r\nUNH+1+PRODAT:D:97A:UN:E2SE6A'\r\nDTM+137:202701010139:203'\r\nDTM+ZZZ:1:805'\r\nNAD+FR+60049:160:SVK+++++++SE'\r\nNAD+DO+40050:160:SVK+++++++SE'\r\nLIN+1++735123456789215646:::9'\r\nDTM+92:202701210000:203'\r\nDTM+354:15:806'\r\nQTY+31:11087:KWH'\r\nCCI++Z02'\r\nCAV+:::1'\r\nCCI++Z04'\r\nCAV+Z04'\r\nCCI++Z05'\r\nCAV+:::6'\r\nCCI++Z07'\r\nCAV+Z12'\r\nCCI++Z12'\r\nCAV+:::D'\r\nCCI++Z13'\r\nCAV+Z22'\r\nCCI++Z14'\r\nCAV+:::L639Q'\r\nCCI++Z15'\r\nCAV+Z32'\r\nCCI++Z16'\r\nCAV+:::901'\r\nRFF+MG:38230'\r\nRFF+LI:LIB5D88C69148D41258C1B5145A37024D4'\r\nRFF+Z05:TES'\r\nNAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++12345+SE'\r\nNAD+IT+735123456789215646::9+++Testgatan 1+Teststad++12345+SE'\r\nNAD+Z02+99876:160:SVK'\r\nUNT+34+1'\r\nUNZ+1+N2D2093E5891A4'",
+   "svar": [
+    {
+     "typ": "CONTRL",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40050:ZZ+60049:ZZ+270101:0140+F8685F656E14AD++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N2D2093E5891A4+60049:ZZ+40050:ZZ+4'UNT+3+1'UNZ+1+F8685F656E14AD'"
+    }
+   ],
+   "fel": [
+    "c51d053d-fc5e-4eef-bad8-98d2e8713c98: canonical_ack_message_code_missing:c51d053d-fc5e-4eef-bad8-98d2e8713c98"
+   ]
+  },
+  "EDIEL02.06 trasigt segmentnamn": {
+   "ra": "UNA:+.? '\r\nUNB+UNOC:3+60049:ZZ+40050:ZZ+270101:0139+N11A937C289FE4++23-DDQ-PRODAT++1++1'\r\nUNH+1+PRODAT:D:97A:UN:E2SE6A'\r\nBGMZ04Z04180394FEC055461+9+AB'\r\nDTM+137:202701010139:203'\r\nDTM+ZZZ:1:805'\r\nNAD+FR+60049:160:SVK+++++++SE'\r\nNAD+DO+40050:160:SVK+++++++SE'\r\nLIN+1++735123456789215646:::9'\r\nDTM+92:202701210000:203'\r\nDTM+354:15:806'\r\nQTY+31:11087:KWH'\r\nCCI++Z02'\r\nCAV+:::1'\r\nCCI++Z04'\r\nCAV+Z04'\r\nCCI++Z05'\r\nCAV+:::6'\r\nCCI++Z07'\r\nCAV+Z12'\r\nCCI++Z12'\r\nCAV+:::D'\r\nCCI++Z13'\r\nCAV+Z22'\r\nCCI++Z14'\r\nCAV+:::L639Q'\r\nCCI++Z15'\r\nCAV+Z32'\r\nCCI++Z16'\r\nCAV+:::901'\r\nRFF+MG:38230'\r\nRFF+LI:LIB5D88C69148D41258C1B5145A37024D4'\r\nRFF+Z05:TES'\r\nNAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++12345+SE'\r\nNAD+IT+735123456789215646::9+++Testgatan 1+Teststad++12345+SE'\r\nNAD+Z02+99876:160:SVK'\r\nUNT+35+1'\r\nUNZ+1+N11A937C289FE4'",
+   "svar": [
+    {
+     "typ": "CONTRL",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40050:ZZ+60049:ZZ+270101:0140+1D8621048AD923++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N11A937C289FE4+60049:ZZ+40050:ZZ+4'UNT+3+1'UNZ+1+1D8621048AD923'"
+    }
+   ],
+   "fel": [
+    "fff8efee-7089-4d28-81a8-cfd6758a83e9: canonical_ack_message_code_missing:fff8efee-7089-4d28-81a8-cfd6758a83e9"
+   ]
+  },
+  "skrap": {
+   "motor": {
+    "configuredMailboxes": [
+     {
+      "mailboxId": "1048f45b-df61-4770-b0d6-9c894c075a1b",
+      "mailboxName": "Synthetic native IMAPS mailbox",
+      "companyId": "e841b7b6-243f-4797-8c3b-a3e43c295195",
+      "environment": "test",
+      "lastPolledAt": "2027-01-01T00:40:13.189+00:00",
+      "lockedAt": null,
+      "pollIntervalMinutes": 5
+     }
+    ],
+    "dueMailboxes": [
+     {
+      "mailboxId": "1048f45b-df61-4770-b0d6-9c894c075a1b",
+      "mailboxName": "Synthetic native IMAPS mailbox",
+      "companyId": "e841b7b6-243f-4797-8c3b-a3e43c295195",
+      "environment": "test",
+      "lastPolledAt": "2027-01-01T00:40:13.189+00:00",
+      "lockedAt": null,
+      "pollIntervalMinutes": 5
+     }
+    ],
+    "skippedLocked": [],
+    "skippedNotDue": [],
+    "messagesFetched": 1,
+    "messagesStored": 1,
+    "jobsProcessed": 1,
+    "customerOperationJobs": {
+     "claimed": 0,
+     "completed": 0,
+     "needsReview": 0,
+     "failed": 0,
+     "statusNotPersisted": 0,
+     "followUpEventFailures": 0,
+     "exhaustedTerminalized": 0,
+     "errors": []
+    },
+    "errorsByMailbox": [],
+    "configurationError": null,
+    "autoProcessedEdielMessages": 0,
+    "autoProcessErrors": []
+   },
+   "olosta": [
+    {
+     "reason": "Mejlet saknar ett läsbart Ediel-meddelande.",
+     "status": "open",
+     "severity": "warning",
+     "company_id": "e841b7b6-243f-4797-8c3b-a3e43c295195",
+     "issue_type": "inbound_mail_processing_blocked"
+    }
+   ],
+   "svar": [],
+   "brev": [
+    {
+     "fel": "Mail saknar EDIFACT payload.",
+     "processing_status": "manual_review"
+    },
+    {
+     "fel": null,
+     "processing_status": "processed"
+    }
+   ]
+  }
+ }
+}

@@ -1,6 +1,6 @@
 {
  "fall": "AT-07",
- "kord": "2027-01-01T00:19:38.108Z",
+ "kord": "2027-01-01T00:33:58.205Z",
  "resultat": "ALLA KONTROLLER STÄMMER",
  "kontroller": [
   {
@@ -100,17 +100,17 @@
     {
      "typ": "CONTRL",
      "app": "23-DDQ-PRODAT",
-     "ra": "UNA:+.? 'UNB+UNOC:3+40011:ZZ+60011:ZZ+270101:0119+D5B82FD6270502++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NEBFB30F0525E4+60011:ZZ+40011:ZZ+1'UNT+3+1'UNZ+1+D5B82FD6270502'"
+     "ra": "UNA:+.? 'UNB+UNOC:3+40037:ZZ+60036:ZZ+270101:0133+2088FE72C63DBE++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N33D74807A71D4+60036:ZZ+40037:ZZ+1'UNT+3+1'UNZ+1+2088FE72C63DBE'"
     },
     {
      "typ": "APERAK",
      "app": "23-DDQ-PRODAT",
-     "ra": "UNA:+.? 'UNB+UNOC:3+40011:ZZ+60011:ZZ+270101:0119+2E5DFEFE126DE4++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++27'DTM+137:202701010119:203'DTM+178:202701010119:203'RFF+ACW:Z0469BA6475A37D424'NAD+FR+39999:160:SVK+++++++SE'NAD+DO+60011:160:SVK+++++++SE'ERC+42::260'FTX+AAO++208::260+Felaktigt Mottagare (Ediel-ID) 39999'UNT+10+1'UNZ+1+2E5DFEFE126DE4'"
+     "ra": "UNA:+.? 'UNB+UNOC:3+40037:ZZ+60036:ZZ+270101:0133+8E25EA0C57B95E++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++27'DTM+137:202701010133:203'DTM+178:202701010133:203'RFF+ACW:Z0446703F87040D4F4'NAD+FR+39999:160:SVK+++++++SE'NAD+DO+60036:160:SVK+++++++SE'ERC+42::260'FTX+AAO++208::260+Felaktigt Mottagare (Ediel-ID) 39999'UNT+10+1'UNZ+1+8E25EA0C57B95E'"
     }
    ],
    "olosta": [
     {
-     "reason": "Underrätta avsändaren genast. Färdig text: \"Ert PRODAT-meddelande med referens NEBFB30F0525E4 kom till oss 2027-01-01 kl. 01.19. Mottagaren i meddelandet är 39999, som inte finns hos oss. Vi svarar med negativt APERAK, använder inte innehållet och sänder det inte vidare. Sänd meddelandet till rätt mottagare.\"",
+     "reason": "Underrätta avsändaren genast. Färdig text: \"Ert PRODAT-meddelande med referens N33D74807A71D4 kom till oss 2027-01-01 kl. 01.33. Mottagaren i meddelandet är 39999, som inte finns hos oss. Vi svarar med negativt APERAK, använder inte innehållet och sänder det inte vidare. Sänd meddelandet till rätt mottagare.\"",
      "status": "open",
      "severity": "critical",
      "company_id": null,
@@ -131,17 +131,17 @@
     {
      "typ": "CONTRL",
      "app": "23-DDQ-PRODAT",
-     "ra": "UNA:+.? 'UNB+UNOC:3+40011:ZZ+60011:ZZ+270101:0119+E54965FEA18C56++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N93CCA16019374+60011:ZZ+40011:ZZ+1'UNT+3+1'UNZ+1+E54965FEA18C56'"
+     "ra": "UNA:+.? 'UNB+UNOC:3+40037:ZZ+60036:ZZ+270101:0133+179C7CDCCEF4F4++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NF7129E2554524+60036:ZZ+40037:ZZ+1'UNT+3+1'UNZ+1+179C7CDCCEF4F4'"
     },
     {
      "typ": "APERAK",
      "app": "23-DDQ-PRODAT",
-     "ra": "UNA:+.? 'UNB+UNOC:3+40011:ZZ+60011:ZZ+270101:0119+9D1754F7E62481++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++27'DTM+137:202701010119:203'DTM+178:202701010119:203'RFF+ACW:Z040336E1BB9E4A439'NAD+FR+39999:160:SVK+++++++SE'NAD+DO+60011:160:SVK+++++++SE'ERC+42::260'FTX+AAO++208::260+Felaktigt Mottagare (Ediel-ID) 39999'UNT+10+1'UNZ+1+9D1754F7E62481'"
+     "ra": "UNA:+.? 'UNB+UNOC:3+40037:ZZ+60036:ZZ+270101:0133+6389F5C906938E++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++27'DTM+137:202701010133:203'DTM+178:202701010133:203'RFF+ACW:Z04019EFBA5EE094D1'NAD+FR+39999:160:SVK+++++++SE'NAD+DO+60036:160:SVK+++++++SE'ERC+42::260'FTX+AAO++208::260+Felaktigt Mottagare (Ediel-ID) 39999'UNT+10+1'UNZ+1+6389F5C906938E'"
     }
    ],
    "olosta": [
     {
-     "reason": "Underrätta avsändaren genast. Färdig text: \"Ert PRODAT-meddelande med referens N93CCA16019374 kom till oss 2027-01-01 kl. 01.19. Mottagaren i meddelandet är 39999, som inte finns hos oss. Vi svarar med negativt APERAK, använder inte innehållet och sänder det inte vidare. Sänd meddelandet till rätt mottagare.\"",
+     "reason": "Underrätta avsändaren genast. Färdig text: \"Ert PRODAT-meddelande med referens NF7129E2554524 kom till oss 2027-01-01 kl. 01.33. Mottagaren i meddelandet är 39999, som inte finns hos oss. Vi svarar med negativt APERAK, använder inte innehållet och sänder det inte vidare. Sänd meddelandet till rätt mottagare.\"",
      "status": "open",
      "severity": "critical",
      "company_id": null,

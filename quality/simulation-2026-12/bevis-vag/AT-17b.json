@@ -1,0 +1,75 @@
+{
+ "fall": "AT-17b",
+ "kord": "2027-01-01T00:49:51.012Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "första",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "AT-17 samma BGM-id i ny överföring: ERC 40 och 103",
+   "facit": "40/103",
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++27 40 103/Dubblett av meddelandet"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "ingen ny effekt",
+   "facit": "[[{\"status\":\"accepted\"}],[{\"id\":\"d08843a6-416c-4a66-955e-6a0efe40052e\",\"status\":\"confirmed_by_grid_owner\",\"end_date\":null,\"start_date\":\"2027-01-21\",\"market_end_at\":null,\"market_start_at\":\"2027-01-20T23:00:00+00:00\"}]]",
+   "utfall": "[[{\"status\":\"accepted\"}],[{\"id\":\"d08843a6-416c-4a66-955e-6a0efe40052e\",\"status\":\"confirmed_by_grid_owner\",\"end_date\":null,\"start_date\":\"2027-01-21\",\"market_end_at\":null,\"market_start_at\":\"2027-01-20T23:00:00+00:00\"}]]",
+   "ok": true
+  },
+  {
+   "kontroll": "EDIEL02.02 samma referens, annat innehåll: CONTRL 4 och ingen effekt",
+   "facit": [
+    [
+     "CONTRL 4"
+    ],
+    true
+   ],
+   "utfall": [
+    [
+     "CONTRL 4"
+    ],
+    true
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "igen": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40067:ZZ+60066:ZZ+270101:0149+C3A44ED8F44CD3++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NE776D6D328E94+60066:ZZ+40067:ZZ+1'UNT+3+1'UNZ+1+C3A44ED8F44CD3'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40067:ZZ+60066:ZZ+270101:0149+6ACB1CFE124DB4++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++27'DTM+137:202701010149:203'DTM+178:202701010149:203'RFF+ACW:Z04D16AFECA2D26428'NAD+FR+40067:160:SVK+++++++SE'NAD+DO+60066:160:SVK+++++++SE'ERC+40::260'FTX+AAO++103::260+Dubblett av meddelandet'UNT+10+1'UNZ+1+6ACB1CFE124DB4'"
+   }
+  ],
+  "andrat": {
+   "svar": [
+    {
+     "typ": "CONTRL",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40067:ZZ+60066:ZZ+270101:0149+GXC15CF14B0864++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NE776D6D328E94+60066:ZZ+40067:ZZ+4'UNT+3+1'UNZ+1+GXC15CF14B0864'"
+    }
+   ],
+   "olosta": []
+  },
+  "uppgifter": []
+ }
+}

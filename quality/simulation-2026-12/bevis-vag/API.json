@@ -1,0 +1,411 @@
+{
+ "fall": "API",
+ "kord": "2027-01-01T01:43:55.899Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "egen kund: svar 200",
+   "facit": [
+    [
+     "me",
+     200
+    ],
+    [
+     "sites",
+     200
+    ],
+    [
+     "contracts",
+     200
+    ],
+    [
+     "invoices",
+     200
+    ],
+    [
+     "powers-of-attorney",
+     200
+    ],
+    [
+     "metering-values",
+     200
+    ],
+    [
+     "documents",
+     200
+    ]
+   ],
+   "utfall": [
+    [
+     "me",
+     200
+    ],
+    [
+     "sites",
+     200
+    ],
+    [
+     "contracts",
+     200
+    ],
+    [
+     "invoices",
+     200
+    ],
+    [
+     "powers-of-attorney",
+     200
+    ],
+    [
+     "metering-values",
+     200
+    ],
+    [
+     "documents",
+     200
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "API01.05 annat bolags kund: aldrig 200, inga uppgifter",
+   "facit": [],
+   "utfall": [],
+   "ok": true
+  },
+  {
+   "kontroll": "utan nyckel: 401",
+   "facit": [
+    401
+   ],
+   "utfall": [
+    401
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "för smal behörighet: bara anläggningar",
+   "facit": [
+    200,
+    403,
+    403,
+    403,
+    403,
+    403
+   ],
+   "utfall": [
+    200,
+    403,
+    403,
+    403,
+    403,
+    403
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "fel nyckel: 401",
+   "facit": 401,
+   "utfall": 401,
+   "ok": true
+  },
+  {
+   "kontroll": "återkallad nyckel nekas direkt",
+   "facit": true,
+   "utfall": true,
+   "ok": true
+  },
+  {
+   "kontroll": "personallista visar bara egna",
+   "facit": false,
+   "utfall": false,
+   "ok": true
+  },
+  {
+   "kontroll": "annat bolags kund via personal-API: 404 eller 403",
+   "facit": "404",
+   "utfall": 403,
+   "ok": true
+  },
+  {
+   "kontroll": "API01.03 en giltig, en utgången, en återkallad",
+   "facit": [
+    "expired",
+    "giltig",
+    "revoked"
+   ],
+   "utfall": [
+    "expired",
+    "giltig",
+    "revoked"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "API01.04 samma nyckel tre gånger, två samtidigt: ett ärende",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "samma nyckel med annat innehåll: 409 eller 422",
+   "facit": "409",
+   "utfall": 409,
+   "ok": true
+  },
+  {
+   "kontroll": "trasig indata: aldrig 500",
+   "facit": "4xx",
+   "utfall": [
+    [
+     0,
+     400
+    ],
+    [
+     1,
+     400
+    ],
+    [
+     2,
+     400
+    ],
+    [
+     3,
+     422
+    ],
+    [
+     4,
+     422
+    ]
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "egen": [
+   {
+    "v": "me",
+    "s": 200,
+    "t": "{\"data\":{\"customer_reference\":\"customer_KUgWy6v4nsR8S24siBSW587_j7fSlly1\",\"customer_number\":\"AA-100001\",\"external_customer_id\":\"ext-048627c3-81c9-404e-b3c2-99c9f34069fd\",\"customer_type\":\"private\",\"status\":\"active\",\"display_name\":\"Aapi Kund 1\",\"first_name\":\"Aap",
+    "lack": false
+   },
+   {
+    "v": "sites",
+    "s": 200,
+    "t": "{\"data\":{\"sites\":[{\"facility_reference\":\"facility_b31281434c4f449eaa982663146b73b6\",\"facility_id\":null,\"status\":\"active\",\"name\":\"Hem\",\"facility_type\":\"consumption\",\"address\":{\"street\":null,\"care_of\":null,\"postal_code\":null,\"city\":null,\"country\":\"SE\"},\"price_ar",
+    "lack": false
+   },
+   {
+    "v": "contracts",
+    "s": 200,
+    "t": "{\"data\":[],\"page\":{\"limit\":50,\"offset\":0,\"returned\":0,\"has_more\":false,\"next_cursor\":null},\"request_id\":\"6082b3c7-2f95-4664-ba0f-48ff85e6800e\",\"contract_schema_version\":\"2026-10-09.1\"}",
+    "lack": false
+   },
+   {
+    "v": "invoices",
+    "s": 200,
+    "t": "{\"data\":[],\"page\":{\"limit\":50,\"offset\":0,\"returned\":0,\"has_more\":false,\"next_cursor\":null},\"request_id\":\"a7527c0b-9dbb-465b-9a3c-d8cb8680db45\",\"contract_schema_version\":\"2026-10-09.1\"}",
+    "lack": false
+   },
+   {
+    "v": "powers-of-attorney",
+    "s": 200,
+    "t": "{\"data\":[],\"page\":{\"limit\":50,\"offset\":0,\"returned\":0,\"has_more\":false,\"next_cursor\":null},\"request_id\":\"eec4ddb2-f5c7-4ae7-b695-3797d763e96c\",\"contract_schema_version\":\"2026-10-09.1\"}",
+    "lack": false
+   },
+   {
+    "v": "metering-values",
+    "s": 200,
+    "t": "{\"data\":[],\"page\":{\"limit\":50,\"offset\":0,\"returned\":0,\"has_more\":false,\"next_cursor\":null},\"request_id\":\"41a631bb-e38e-42c0-b3d4-1e135ed3dc88\",\"contract_schema_version\":\"2026-10-09.1\"}",
+    "lack": false
+   },
+   {
+    "v": "documents",
+    "s": 200,
+    "t": "{\"data\":[],\"page\":{\"limit\":50,\"offset\":0,\"returned\":0,\"has_more\":false,\"next_cursor\":null},\"request_id\":\"9d3903fe-a5a1-4bc8-a76e-8034a021b1aa\",\"contract_schema_version\":\"2026-10-09.1\"}",
+    "lack": false
+   }
+  ],
+  "fr": [
+   {
+    "v": "me",
+    "s": 404,
+    "t": "{\"error\":{\"code\":\"customer_not_found\",\"message\":\"Kunden hittades inte eller är inte länkad till API-klienten.\",\"retryable\":false,\"field\":null,\"blockers\":[]},\"request_id\":\"bc8bb79a-aa71-41bc-b9f7-4f73d194e3a8\",\"correlation_id\":\"bc8bb79a-aa71-41bc-b9f7-4f73d194e",
+    "lack": false
+   },
+   {
+    "v": "sites",
+    "s": 404,
+    "t": "{\"error\":{\"code\":\"customer_not_found\",\"message\":\"Kunden hittades inte eller är inte länkad till API-klienten.\",\"retryable\":false,\"field\":null,\"blockers\":[]},\"request_id\":\"7e66016a-f3c1-45a1-97cf-2015e4e3ab33\",\"correlation_id\":\"7e66016a-f3c1-45a1-97cf-2015e4e3a",
+    "lack": false
+   },
+   {
+    "v": "contracts",
+    "s": 404,
+    "t": "{\"error\":{\"code\":\"customer_not_found\",\"message\":\"Kunden hittades inte eller är inte länkad till API-klienten.\",\"retryable\":false,\"field\":null,\"blockers\":[]},\"request_id\":\"76291b09-2d2e-4037-ba4c-2e05be9a6dbe\",\"correlation_id\":\"76291b09-2d2e-4037-ba4c-2e05be9a6",
+    "lack": false
+   },
+   {
+    "v": "invoices",
+    "s": 404,
+    "t": "{\"error\":{\"code\":\"customer_not_found\",\"message\":\"Kunden hittades inte eller är inte länkad till API-klienten.\",\"retryable\":false,\"field\":null,\"blockers\":[]},\"request_id\":\"cdafab9c-6303-4473-a03a-57107f5f8950\",\"correlation_id\":\"cdafab9c-6303-4473-a03a-57107f5f8",
+    "lack": false
+   },
+   {
+    "v": "powers-of-attorney",
+    "s": 404,
+    "t": "{\"error\":{\"code\":\"customer_not_found\",\"message\":\"Kunden hittades inte eller är inte länkad till API-klienten.\",\"retryable\":false,\"field\":null,\"blockers\":[]},\"request_id\":\"7c3214cb-b50f-482d-a819-04a7c3bc8279\",\"correlation_id\":\"7c3214cb-b50f-482d-a819-04a7c3bc8",
+    "lack": false
+   },
+   {
+    "v": "metering-values",
+    "s": 404,
+    "t": "{\"error\":{\"code\":\"customer_not_found\",\"message\":\"Kunden hittades inte eller är inte länkad till API-klienten.\",\"retryable\":false,\"field\":null,\"blockers\":[]},\"request_id\":\"d25f6374-f6ec-4950-9d79-8cf24856692b\",\"correlation_id\":\"d25f6374-f6ec-4950-9d79-8cf248566",
+    "lack": false
+   },
+   {
+    "v": "documents",
+    "s": 404,
+    "t": "{\"error\":{\"code\":\"customer_not_found\",\"message\":\"Kunden hittades inte eller är inte länkad till API-klienten.\",\"retryable\":false,\"field\":null,\"blockers\":[]},\"request_id\":\"9a168201-e9ce-40aa-8ff0-c93515b21508\",\"correlation_id\":\"9a168201-e9ce-40aa-8ff0-c93515b21",
+    "lack": false
+   }
+  ],
+  "smal": [
+   {
+    "v": "me",
+    "s": 403,
+    "t": "{\"error\":{\"code\":\"api_scope_missing\",\"message\":\"The API client does not have the required scope.\",\"retryable\":false,\"field\":null,\"blockers\":[]},\"request_id\":\"3e1ae162-d248-4264-8f14-d3c7928464b0\",\"correlation_id\":\"3e1ae162-d248-4264-8f14-d3c7928464b0\",\"contrac",
+    "lack": false
+   },
+   {
+    "v": "sites",
+    "s": 200,
+    "t": "{\"data\":{\"sites\":[{\"facility_reference\":\"facility_b31281434c4f449eaa982663146b73b6\",\"facility_id\":null,\"status\":\"active\",\"name\":\"Hem\",\"facility_type\":\"consumption\",\"address\":{\"street\":null,\"care_of\":null,\"postal_code\":null,\"city\":null,\"country\":\"SE\"},\"price_ar",
+    "lack": false
+   },
+   {
+    "v": "contracts",
+    "s": 403,
+    "t": "{\"error\":{\"code\":\"api_scope_missing\",\"message\":\"The API client does not have the required scope.\",\"retryable\":false,\"field\":null,\"blockers\":[]},\"request_id\":\"c80d2ba3-3969-4c9b-a7b5-41c8f17779a6\",\"correlation_id\":\"c80d2ba3-3969-4c9b-a7b5-41c8f17779a6\",\"contrac",
+    "lack": false
+   },
+   {
+    "v": "invoices",
+    "s": 403,
+    "t": "{\"error\":{\"code\":\"api_scope_missing\",\"message\":\"The API client does not have the required scope.\",\"retryable\":false,\"field\":null,\"blockers\":[]},\"request_id\":\"48823c11-603b-47e4-81ef-b2c97c3e4b2a\",\"correlation_id\":\"48823c11-603b-47e4-81ef-b2c97c3e4b2a\",\"contrac",
+    "lack": false
+   },
+   {
+    "v": "powers-of-attorney",
+    "s": 403,
+    "t": "{\"error\":{\"code\":\"api_scope_missing\",\"message\":\"The API client does not have the required scope.\",\"retryable\":false,\"field\":null,\"blockers\":[]},\"request_id\":\"d5f62d3b-d42e-4b21-89fc-6570632f1eb9\",\"correlation_id\":\"d5f62d3b-d42e-4b21-89fc-6570632f1eb9\",\"contrac",
+    "lack": false
+   },
+   {
+    "v": "metering-values",
+    "s": 403,
+    "t": "{\"error\":{\"code\":\"api_scope_missing\",\"message\":\"The API client does not have the required scope.\",\"retryable\":false,\"field\":null,\"blockers\":[]},\"request_id\":\"8bc80aa6-1946-480c-957f-b7e25a18ccfb\",\"correlation_id\":\"8bc80aa6-1946-480c-957f-b7e25a18ccfb\",\"contrac",
+    "lack": false
+   },
+   {
+    "v": "documents",
+    "s": 403,
+    "t": "{\"error\":{\"code\":\"api_scope_missing\",\"message\":\"The API client does not have the required scope.\",\"retryable\":false,\"field\":null,\"blockers\":[]},\"request_id\":\"357cbbd0-2671-4070-871d-cea70c0bf7cf\",\"correlation_id\":\"357cbbd0-2671-4070-871d-cea70c0bf7cf\",\"contrac",
+    "lack": false
+   }
+  ],
+  "staff": [
+   401,
+   "{\"error\":{\"code\":\"staff_assertion_missing\",\"message\":\"A signed staff assertion is required.\",\"retryable\":false,\"field\":null,\"blockers\":[]},\"request_id\":\"dc5c721a-411c-48f4-8301-5c05492ffce6\",\"correlation_id\":\"dc5c721a-411c-48f4-8301-5c05492ffce6\",\"contract_schema_version\":\"2026-10-09.1\"}"
+  ],
+  "poa": {
+   "data": [
+    {
+     "power_of_attorney_reference": "power_of_attorney_7gzG2-MP_7urD63nsLe6ChpaIi6L_VJB",
+     "contract_reference": null,
+     "facility_reference": null,
+     "scope": "supplier_switch",
+     "status": "revoked",
+     "signed_at": "2026-06-01T00:00:00+00:00",
+     "accepted_at": null,
+     "valid_from": "2026-06-01",
+     "valid_to": null,
+     "created_at": "2027-01-01T01:43:55.537853+00:00"
+    },
+    {
+     "power_of_attorney_reference": "power_of_attorney_yTx4Ck5_3jdrbFXaB-SI_JlSh2J0W5oP",
+     "contract_reference": null,
+     "facility_reference": null,
+     "scope": "supplier_switch",
+     "status": "expired",
+     "signed_at": "2026-06-01T00:00:00+00:00",
+     "accepted_at": null,
+     "valid_from": "2026-06-01",
+     "valid_to": "2026-12-01",
+     "created_at": "2027-01-01T01:43:55.483693+00:00"
+    },
+    {
+     "power_of_attorney_reference": "power_of_attorney_dYDsierhGHlpwGCaneWpRPXszEGEqcKY",
+     "contract_reference": null,
+     "facility_reference": null,
+     "scope": "supplier_switch",
+     "status": "signed",
+     "signed_at": "2026-06-01T00:00:00+00:00",
+     "accepted_at": null,
+     "valid_from": "2026-06-01",
+     "valid_to": null,
+     "created_at": "2027-01-01T01:43:55.430313+00:00"
+    }
+   ],
+   "page": {
+    "limit": 50,
+    "offset": 0,
+    "returned": 3,
+    "has_more": false,
+    "next_cursor": null
+   },
+   "request_id": "9b45bbbc-08c7-4dd5-bd16-c68b3d512644",
+   "contract_schema_version": "2026-10-09.1"
+  },
+  "arenden": [
+   [
+    201,
+    "{\"data\":{\"case_reference\":\"support_case_07hbNvUEAVuP50xD5UNvVjZ2aWTIHtmj\",\"title\":\"Påhittad fråga\",\"description\":\"Hej, detta är ett prov.\",\"status\":\"received\",\"channel\":\"customer_portal\",\"created_at\":\"2027-01-01T01:43:55.690031+00:00\",\"updated_at\":\"2027-01-01T"
+   ],
+   [
+    409,
+    "{\"error\":{\"code\":\"idempotency_in_progress\",\"message\":\"Ett identiskt anrop behandlas redan.\",\"retryable\":true,\"field\":null,\"blockers\":[]},\"request_id\":\"a0cb825d-75c3-488d-ac35-5b0365ec7b48\",\"correlation_id\":\"a0cb825d-75c3-488d-ac35-5b0365ec7b48\",\"contract_schem"
+   ],
+   [
+    201,
+    "{\"data\":{\"title\":\"Påhittad fråga\",\"status\":\"received\",\"channel\":\"customer_portal\",\"created_at\":\"2027-01-01T01:43:55.690031+00:00\",\"updated_at\":\"2027-01-01T01:43:55.690031+00:00\",\"description\":\"Hej, detta är ett prov.\",\"resolved_at\":null,\"case_reference\":\"suppo"
+   ],
+   [
+    409,
+    "{\"error\":{\"code\":\"idempotency_conflict\",\"message\":\"Idempotency-Key har redan använts med annan payload.\",\"retryable\":false,\"field\":null,\"blockers\":[]},\"request_id\":\"16a6062c-b605-43e3-9d53-8c39995b83eb\",\"correlation_id\":\"16a6062c-b605-43e3-9d53-8c39995b83eb\",\""
+   ]
+  ],
+  "trasigt": [
+   [
+    0,
+    400
+   ],
+   [
+    1,
+    400
+   ],
+   [
+    2,
+    400
+   ],
+   [
+    3,
+    422
+   ],
+   [
+    4,
+    422
+   ]
+  ]
+ }
+}

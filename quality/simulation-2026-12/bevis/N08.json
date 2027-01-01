@@ -1,6 +1,6 @@
 {
  "fall": "N08",
- "kord": "2026-12-30T20:07:03.880Z",
+ "kord": "2027-01-01T00:18:39.664Z",
  "resultat": "AVVIKELSE",
  "kontroller": [
   {
@@ -34,15 +34,13 @@
    "facit": "ett nytt Z03 med annat id",
    "utfall": {
     "antal": 0,
-    "fel": "switch_z03_replacement_held:switch_z03_in_transport Ärendets Z03 är redan skickat eller håller på att skickas. Inget nytt har skapats."
+    "fel": "switch_z03_replacement_held:switch_z03_in_transport Ärendets anmälan är redan skickad eller håller på att skickas. Ingen ny har skapats."
    },
    "ok": false
   }
  ],
  "bevis": {
-  "motor": [
-   "ee2e97af-b4eb-42d2-a5fa-2d8742f1d362: ack_current_canonical_acceptance_required"
-  ],
+  "motor": [],
   "efter": {
    "byten": [
     {
@@ -71,33 +69,33 @@
    ],
    "meddelanden": [
     {
-     "id": "ad2bf421-085c-48b3-aa76-77480f272b77",
-     "ra": "UNA:+.? 'UNB+UNOC:3+40011:ZZ+60011:ZZ+261230:2106+CB8F91F7EB",
+     "id": "ebc848b0-c475-4ff5-a7b5-3832a34ba73f",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40008:ZZ+60008:ZZ+270101:0118+7F2C9E3365",
      "status": "sent",
      "direction": "outbound",
-     "created_at": "2026-12-30T20:06:58.426621+00:00",
+     "created_at": "2027-01-01T00:18:31.781814+00:00",
      "ack_outcome": "negative",
      "message_code": "Z03",
      "message_family": "PRODAT",
-     "external_reference": "Z03ED5D65051612409F8990229EB898C74D"
+     "external_reference": "Z031BE22D70AE3E411FBB09B9378610A0CA"
     },
     {
-     "id": "08b0a35a-3cb1-412b-bea2-f65b2e7193f6",
-     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60011:ZZ+40011:ZZ+261230:2106+KF5FCB83",
+     "id": "88890d3f-4ce6-4688-9982-656adb31347e",
+     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60008:ZZ+40008:ZZ+270101:0118+K06AFE09",
      "status": "validated",
      "direction": "inbound",
-     "created_at": "2026-12-30T20:07:00.751599+00:00",
+     "created_at": "2027-01-01T00:18:36.710628+00:00",
      "ack_outcome": "positive",
      "message_code": "CONTRL",
      "message_family": "CONTRL",
      "external_reference": null
     },
     {
-     "id": "ee2e97af-b4eb-42d2-a5fa-2d8742f1d362",
-     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60011:ZZ+40011:ZZ+261230:2106+ND15BBC2",
-     "status": "parsed",
+     "id": "c459b2ca-1064-4061-b15f-5eebac66c6fd",
+     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60008:ZZ+40008:ZZ+270101:0118+N700ED2F",
+     "status": "failed",
      "direction": "inbound",
-     "created_at": "2026-12-30T20:07:00.87871+00:00",
+     "created_at": "2027-01-01T00:18:36.893103+00:00",
      "ack_outcome": "negative",
      "message_code": "APERAK",
      "message_family": "APERAK",
@@ -106,7 +104,7 @@
    ]
   },
   "nytt": {
-   "fel": "switch_z03_replacement_held:switch_z03_in_transport Ärendets Z03 är redan skickat eller håller på att skickas. Inget nytt har skapats.",
+   "fel": "switch_z03_replacement_held:switch_z03_in_transport Ärendets anmälan är redan skickad eller håller på att skickas. Ingen ny har skapats.",
    "brev": []
   }
  }

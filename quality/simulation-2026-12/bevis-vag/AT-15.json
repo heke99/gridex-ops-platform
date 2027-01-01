@@ -1,0 +1,166 @@
+{
+ "fall": "AT-15",
+ "kord": "2027-01-01T00:41:53.472Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "AT-16 löpnummer 1 och 3: APERAK 27",
+   "facit": [
+    "CONTRL1",
+    "APERAK ++27 …"
+   ],
+   "utfall": [
+    "CONTRL1",
+    "APERAK ++27 42 314/Felaktigt Sekvensnummer 3"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "AT-16 inget ändras",
+   "facit": "[{\"p\":\"917f5c70-4a70-4a1e-9dfe-bba7b4f474f9\",\"status\":\"prepared\",\"perioder\":0},{\"p\":\"c9aeb9df-cc96-46aa-8dee-0de2d4983f96\",\"status\":\"prepared\",\"perioder\":0}]",
+   "utfall": "[{\"p\":\"917f5c70-4a70-4a1e-9dfe-bba7b4f474f9\",\"status\":\"prepared\",\"perioder\":0},{\"p\":\"c9aeb9df-cc96-46aa-8dee-0de2d4983f96\",\"status\":\"prepared\",\"perioder\":0}]",
+   "ok": true
+  },
+  {
+   "kontroll": "ERC 100 för den första och 41/260 för den andra (ordningen är fri)",
+   "facit": [
+    "CONTRL1",
+    [
+     "++34",
+     "/OK",
+     "100",
+     "260/Nätområdesid",
+     "41",
+     "APERAK",
+     "saknas"
+    ]
+   ],
+   "utfall": [
+    "CONTRL1",
+    [
+     "++34",
+     "/OK",
+     "100",
+     "260/Nätområdesid",
+     "41",
+     "APERAK",
+     "saknas"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "bara den första bekräftas",
+   "facit": [
+    {
+     "p": "917f5c70-4a70-4a1e-9dfe-bba7b4f474f9",
+     "status": "confirmed_by_grid_owner"
+    }
+   ],
+   "utfall": [
+    {
+     "p": "917f5c70-4a70-4a1e-9dfe-bba7b4f474f9",
+     "status": "confirmed_by_grid_owner"
+    }
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "AT-17 samma BGM-id i ny överföring: ERC 40 och 103",
+   "facit": [
+    "CONTRL1",
+    "APERAK … 40 103::260/…"
+   ],
+   "utfall": [
+    "CONTRL1",
+    "APERAK ++27 40 103/Dubblett av meddelandet"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "AT-17 ingen ny effekt",
+   "facit": "[{\"p\":\"917f5c70-4a70-4a1e-9dfe-bba7b4f474f9\",\"status\":\"accepted\",\"perioder\":1},{\"p\":\"c9aeb9df-cc96-46aa-8dee-0de2d4983f96\",\"status\":\"prepared\",\"perioder\":0}]",
+   "utfall": "[{\"p\":\"917f5c70-4a70-4a1e-9dfe-bba7b4f474f9\",\"status\":\"accepted\",\"perioder\":1},{\"p\":\"c9aeb9df-cc96-46aa-8dee-0de2d4983f96\",\"status\":\"prepared\",\"perioder\":0}]",
+   "ok": true
+  },
+  {
+   "kontroll": "EDIEL02.02 samma referens med ändrat innehåll: CONTRL 4, ingen effekt",
+   "facit": [
+    [
+     "CONTRL4"
+    ],
+    true
+   ],
+   "utfall": [
+    [
+     "CONTRL4"
+    ],
+    true
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "lucka": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40055:ZZ+60054:ZZ+270101:0141+B9200025F8B479++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N33E9317CF5CB4+60054:ZZ+40055:ZZ+1'UNT+3+1'UNZ+1+B9200025F8B479'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40055:ZZ+60054:ZZ+270101:0141+BE509B7E568CD9++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++27'DTM+137:202701010141:203'DTM+178:202701010141:203'RFF+ACW:Z045BC3A0A6958C403'NAD+FR+40055:160:SVK+++++++SE'NAD+DO+60054:160:SVK+++++++SE'ERC+42::260'FTX+AAO++314::260+Felaktigt Sekvensnummer 3'RFF+Z07:735123456789255048'RFF+LI:LIFBA149F00CC04D70911BEED85C3BD296'UNT+12+1'UNZ+1+BE509B7E568CD9'"
+   }
+  ],
+  "ra": "UNA:+.? '\r\nUNB+UNOC:3+60054:ZZ+40055:ZZ+270101:0141+N9AA018C1EF3C4++23-DDQ-PRODAT++1++1'\r\nUNH+1+PRODAT:D:97A:UN:E2SE6A'\r\nBGM+Z04+Z045E39353ED28D423+9+AB'\r\nDTM+137:202701010141:203'\r\nDTM+ZZZ:1:805'\r\nNAD+FR+60054:160:SVK+++++++SE'\r\nNAD+DO+40055:160:SVK+++++++SE'\r\nLIN+1++735123456789544951:::9'\r\nDTM+92:202701210000:203'\r\nDTM+354:15:806'\r\nQTY+31:11087:KWH'\r\nCCI++Z02'\r\nCAV+:::1'\r\nCCI++Z04'\r\nCAV+Z04'\r\nCCI++Z05'\r\nCAV+:::6'\r\nCCI++Z07'\r\nCAV+Z12'\r\nCCI++Z12'\r\nCAV+:::D'\r\nCCI++Z13'\r\nCAV+Z22'\r\nCCI++Z14'\r\nCAV+:::L639Q'\r\nCCI++Z15'\r\nCAV+Z32'\r\nCCI++Z16'\r\nCAV+:::901'\r\nRFF+MG:38230'\r\nRFF+LI:LIBE1A76B6EA4D41E89F11FE0B9A871AB7'\r\nRFF+Z05:TES'\r\nNAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++12345+SE'\r\nNAD+IT+735123456789544951::9+++Testgatan 1+Teststad++12345+SE'\r\nNAD+Z02+99876:160:SVK'\r\nLIN+2++735123456789255048:::9'\r\nDTM+92:202701210000:203'\r\nDTM+354:15:806'\r\nQTY+31:11087:KWH'\r\nCCI++Z02'\r\nCAV+:::1'\r\nCCI++Z04'\r\nCAV+Z04'\r\nCCI++Z05'\r\nCAV+:::6'\r\nCCI++Z07'\r\nCAV+Z12'\r\nCCI++Z12'\r\nCAV+:::D'\r\nCCI++Z13'\r\nCAV+Z22'\r\nCCI++Z14'\r\nCAV+:::L639Q'\r\nCCI++Z15'\r\nCAV+Z32'\r\nCCI++Z16'\r\nCAV+:::901'\r\nRFF+MG:38230'\r\nRFF+LI:LIFBA149F00CC04D70911BEED85C3BD296'\r\nNAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++12345+SE'\r\nNAD+IT+735123456789255048::9+++Testgatan 1+Teststad++12345+SE'\r\nNAD+Z02+99876:160:SVK'\r\nUNT+62+1'\r\nUNZ+1+N9AA018C1EF3C4'",
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40055:ZZ+60054:ZZ+270101:0141+E4F2790BEC1107++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N9AA018C1EF3C4+60054:ZZ+40055:ZZ+1'UNT+3+1'UNZ+1+E4F2790BEC1107'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40055:ZZ+60054:ZZ+270101:0141+5E8B016AA00792++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701010141:203'DTM+178:202701010141:203'RFF+ACW:Z045E39353ED28D423'NAD+FR+40055:160:SVK+++++++SE'NAD+DO+60054:160:SVK+++++++SE'ERC+41::260'FTX+AAO++260::260+Nätområdesid saknas'RFF+Z07:735123456789255048'RFF+LI:LIFBA149F00CC04D70911BEED85C3BD296'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789544951'RFF+LI:LIBE1A76B6EA4D41E89F11FE0B9A871AB7'UNT+16+1'UNZ+1+5E8B016AA00792'"
+   }
+  ],
+  "fel": [],
+  "lage": [
+   {
+    "p": "917f5c70-4a70-4a1e-9dfe-bba7b4f474f9",
+    "status": "accepted",
+    "perioder": 1
+   },
+   {
+    "p": "c9aeb9df-cc96-46aa-8dee-0de2d4983f96",
+    "status": "prepared",
+    "perioder": 0
+   }
+  ],
+  "igen": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40055:ZZ+60054:ZZ+270101:0141+6F51EB0C27B67D++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NF60CB21895524+60054:ZZ+40055:ZZ+1'UNT+3+1'UNZ+1+6F51EB0C27B67D'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40055:ZZ+60054:ZZ+270101:0141+F34461DEC0E37E++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++27'DTM+137:202701010141:203'DTM+178:202701010141:203'RFF+ACW:Z045E39353ED28D423'NAD+FR+40055:160:SVK+++++++SE'NAD+DO+60054:160:SVK+++++++SE'ERC+40::260'FTX+AAO++103::260+Dubblett av meddelandet'UNT+10+1'UNZ+1+F34461DEC0E37E'"
+   }
+  ],
+  "andrat": {
+   "svar": [
+    {
+     "typ": "CONTRL",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40055:ZZ+60054:ZZ+270101:0141+GXC028DB0DC4B1++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NF60CB21895524+60054:ZZ+40055:ZZ+4'UNT+3+1'UNZ+1+GXC028DB0DC4B1'"
+    }
+   ],
+   "uppgifter": [],
+   "olosta": []
+  }
+ }
+}

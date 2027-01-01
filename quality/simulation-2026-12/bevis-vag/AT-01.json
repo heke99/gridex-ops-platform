@@ -1,6 +1,6 @@
 {
  "fall": "AT-01",
- "kord": "2027-01-01T00:18:10.727Z",
+ "kord": "2027-01-01T00:32:22.159Z",
  "resultat": "ALLA KONTROLLER STÄMMER",
  "kontroller": [
   {
@@ -13,14 +13,14 @@
    "kontroll": "UCI",
    "facit": [
     [
-     "N3EE428929AE34"
+     "N253244EF616E4"
     ],
     [
-     "60007",
+     "60032",
      "ZZ"
     ],
     [
-     "40007",
+     "40033",
      "ZZ"
     ],
     [
@@ -29,14 +29,14 @@
    ],
    "utfall": [
     [
-     "N3EE428929AE34"
+     "N253244EF616E4"
     ],
     [
-     "60007",
+     "60032",
      "ZZ"
     ],
     [
-     "40007",
+     "40033",
      "ZZ"
     ],
     [
@@ -49,11 +49,11 @@
    "kontroll": "CONTRL-kuvert",
    "facit": [
     [
-     "40007",
+     "40033",
      "ZZ"
     ],
     [
-     "60007",
+     "60032",
      "ZZ"
     ],
     [
@@ -62,11 +62,11 @@
    ],
    "utfall": [
     [
-     "40007",
+     "40033",
      "ZZ"
     ],
     [
-     "60007",
+     "60032",
      "ZZ"
     ],
     [
@@ -104,41 +104,41 @@
    "facit": [
     [
      "ACW",
-     "Z04306C11C2688C47F"
+     "Z04D4FED726BBAD4E6"
     ],
     [
      "Z07",
-     "735123456789037057"
+     "735123456789045625"
     ],
     [
      "LI",
-     "LIE0E559CE1B704491A9D25E2BEB6120EE"
+     "LI0FA3D21FD2E244FCB475B0F26C6E9488"
     ]
    ],
    "utfall": [
     [
      "ACW",
-     "Z04306C11C2688C47F"
+     "Z04D4FED726BBAD4E6"
     ],
     [
      "Z07",
-     "735123456789037057"
+     "735123456789045625"
     ],
     [
      "LI",
-     "LIE0E559CE1B704491A9D25E2BEB6120EE"
+     "LI0FA3D21FD2E244FCB475B0F26C6E9488"
     ]
    ],
    "ok": true
   }
  ],
  "bevis": {
-  "z04": "UNA:+.? '\r\nUNB+UNOC:3+60007:ZZ+40007:ZZ+270101:0118+N3EE428929AE34++23-DDQ-PRODAT++1++1'\r\nUNH+1+PRODAT:D:97A:UN:E2SE6A'\r\nBGM+Z04+Z04306C11C2688C47F+9+AB'\r\nDTM+137:202701010118:203'\r\nDTM+ZZZ:1:805'\r\nNAD+FR+60007:160:SVK+++++++SE'\r\nNAD+DO+40007:160:SVK+++++++SE'\r\nLIN+1++735123456789037057:::9'\r\nDTM+92:202701210000:203'\r\nDTM+354:15:806'\r\nQTY+31:11087:KWH'\r\nCCI++Z02'\r\nCAV+:::1'\r\nCCI++Z04'\r\nCAV+Z04'\r\nCCI++Z05'\r\nCAV+:::6'\r\nCCI++Z07'\r\nCAV+Z12'\r\nCCI++Z12'\r\nCAV+:::D'\r\nCCI++Z13'\r\nCAV+Z22'\r\nCCI++Z14'\r\nCAV+:::L639Q'\r\nCCI++Z15'\r\nCAV+Z32'\r\nCCI++Z16'\r\nCAV+:::901'\r\nRFF+MG:38230'\r\nRFF+LI:LIE0E559CE1B704491A9D25E2BEB6120EE'\r\nRFF+Z05:TES'\r\nNAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++12345+SE'\r\nNAD+IT+735123456789037057::9+++Testgatan 1+Teststad++12345+SE'\r\nNAD+Z02+99876:160:SVK'\r\nUNT+35+1'\r\nUNZ+1+N3EE428929AE34'",
+  "z04": "UNA:+.? '\r\nUNB+UNOC:3+60032:ZZ+40033:ZZ+270101:0132+N253244EF616E4++23-DDQ-PRODAT++1++1'\r\nUNH+1+PRODAT:D:97A:UN:E2SE6A'\r\nBGM+Z04+Z04D4FED726BBAD4E6+9+AB'\r\nDTM+137:202701010132:203'\r\nDTM+ZZZ:1:805'\r\nNAD+FR+60032:160:SVK+++++++SE'\r\nNAD+DO+40033:160:SVK+++++++SE'\r\nLIN+1++735123456789045625:::9'\r\nDTM+92:202701210000:203'\r\nDTM+354:15:806'\r\nQTY+31:11087:KWH'\r\nCCI++Z02'\r\nCAV+:::1'\r\nCCI++Z04'\r\nCAV+Z04'\r\nCCI++Z05'\r\nCAV+:::6'\r\nCCI++Z07'\r\nCAV+Z12'\r\nCCI++Z12'\r\nCAV+:::D'\r\nCCI++Z13'\r\nCAV+Z22'\r\nCCI++Z14'\r\nCAV+:::L639Q'\r\nCCI++Z15'\r\nCAV+Z32'\r\nCCI++Z16'\r\nCAV+:::901'\r\nRFF+MG:38230'\r\nRFF+LI:LI0FA3D21FD2E244FCB475B0F26C6E9488'\r\nRFF+Z05:TES'\r\nNAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++12345+SE'\r\nNAD+IT+735123456789045625::9+++Testgatan 1+Teststad++12345+SE'\r\nNAD+Z02+99876:160:SVK'\r\nUNT+35+1'\r\nUNZ+1+N253244EF616E4'",
   "motor": {
    "motor": {
-    "workerId": "inbound-mail-engine-2027-01-01T00:18:05.053Z",
-    "startedAt": "2027-01-01T00:18:05.053Z",
-    "finishedAt": "2027-01-01T00:18:08.725Z",
+    "workerId": "inbound-mail-engine-2027-01-01T00:32:15.573Z",
+    "startedAt": "2027-01-01T00:32:15.573Z",
+    "finishedAt": "2027-01-01T00:32:20.047Z",
     "mailboxesChecked": 1,
     "configuredMailboxes": 1,
     "dueMailboxes": 1,
@@ -159,17 +159,17 @@
      "failedWrites": 0
     },
     "inboundEmailMessageIds": [
-     "23a5c2ae-3ca7-4d31-8afd-f5035dc9f813"
+     "2bb346db-019b-4075-9cb4-0da8215bd7d9"
     ],
     "edielMessageIds": [
-     "b253c5de-67f7-420f-a709-bbe57797677e"
+     "0db383fa-99f8-4a7d-aa04-9b2b4af06f67"
     ],
     "debug": {
      "configuredMailboxes": [
       {
-       "mailboxId": "cb98abd6-091d-407a-a58b-8f43f441e1e5",
+       "mailboxId": "e6bb80d2-4968-4052-8706-d6f2113b04d4",
        "mailboxName": "Synthetic native IMAPS mailbox",
-       "companyId": "8da2ac9e-7066-47c8-b9bb-1a51537cba62",
+       "companyId": "038ef34f-4f1d-4cc7-a045-a98ebfe17aa3",
        "environment": "test",
        "lastPolledAt": null,
        "lockedAt": null,
@@ -178,9 +178,9 @@
      ],
      "dueMailboxes": [
       {
-       "mailboxId": "cb98abd6-091d-407a-a58b-8f43f441e1e5",
+       "mailboxId": "e6bb80d2-4968-4052-8706-d6f2113b04d4",
        "mailboxName": "Synthetic native IMAPS mailbox",
-       "companyId": "8da2ac9e-7066-47c8-b9bb-1a51537cba62",
+       "companyId": "038ef34f-4f1d-4cc7-a045-a98ebfe17aa3",
        "environment": "test",
        "lastPolledAt": null,
        "lockedAt": null,
@@ -201,14 +201,14 @@
       "followUpEventFailures": 0,
       "exhaustedTerminalized": 0,
       "errors": [
-       "b6fd13a1-b3d4-4bdb-ac9e-a153fa117435: supplier_switch_worker_scope_forbidden",
-       "a670abf7-f080-4fc5-889f-57c3f3ebdc2f: supplier_switch_worker_scope_forbidden",
-       "341da3c4-c297-4f6b-a71d-78f12e240603: supplier_switch_worker_scope_forbidden",
-       "2e84efb3-7ea9-4774-8a3f-4dbde425fa19: supplier_switch_worker_scope_forbidden",
-       "15985629-8254-4f3d-92e0-7149d6a94758: supplier_switch_worker_scope_forbidden",
-       "bafac55b-29c0-4b3d-8440-abc6c0aa2fbb: supplier_switch_worker_scope_forbidden",
-       "1d761543-fda7-486d-a964-31a1185a4163: supplier_switch_worker_scope_forbidden",
-       "757a623c-0b1e-4d7b-87e7-80a8a5508009: supplier_switch_worker_scope_forbidden"
+       "b033b781-c03e-4e3b-948d-3a89998b5e7a: supplier_switch_worker_scope_forbidden",
+       "df733f74-83d5-4cdc-97c1-0fe049ef08d5: supplier_switch_worker_scope_forbidden",
+       "2dafec3d-ba11-4d4c-950b-17d9481c04cc: supplier_switch_worker_scope_forbidden",
+       "4fc742eb-cdc0-465a-af89-1a523535c9e6: supplier_switch_worker_scope_forbidden",
+       "5db5c85e-c491-49a0-a1e4-26768d7d46cf: supplier_switch_worker_scope_forbidden",
+       "234924a2-d19e-4465-8ddf-a13dac66bc5d: supplier_switch_worker_scope_forbidden",
+       "0b902894-1b60-4a35-9c83-3a2f525c2a1d: supplier_switch_worker_scope_forbidden",
+       "f053acd3-4194-4a5b-8413-4e1a09332481: supplier_switch_worker_scope_forbidden"
       ]
      },
      "errorsByMailbox": [],
@@ -219,7 +219,7 @@
     "results": [
      {
       "outcome": "complete",
-      "mailboxId": "cb98abd6-091d-407a-a58b-8f43f441e1e5",
+      "mailboxId": "e6bb80d2-4968-4052-8706-d6f2113b04d4",
       "mailboxName": "Synthetic native IMAPS mailbox",
       "environment": "test",
       "fetched": 1,
@@ -231,7 +231,7 @@
       "deduped": 0,
       "skippedLocked": false,
       "inboundEmailMessageIds": [
-       "23a5c2ae-3ca7-4d31-8afd-f5035dc9f813"
+       "2bb346db-019b-4075-9cb4-0da8215bd7d9"
       ],
       "dedupedInboundEmailMessageIds": [],
       "processed": 0,
@@ -240,7 +240,7 @@
     ]
    },
    "utkorg": {
-    "runId": "3222fc5b-70a4-40f4-8853-d1a79fb217bc",
+    "runId": "570a0763-45dc-4f91-a327-e017415c4f97",
     "remainingReady": 0,
     "claimed": 2,
     "processed": 2,
@@ -252,15 +252,15 @@
     "staleDeliveryUncertain": 0,
     "results": [
      {
-      "id": "412d5f1b-e193-4eaa-a281-f80b223cf374",
+      "id": "d9cc47ff-d37d-497f-85f2-1c716234279e",
       "status": "sent",
-      "messageId": "<d936aa6e-8b90-cd83-8d31-2d55bc93c8da@example.invalid>",
+      "messageId": "<b3f57900-a24e-4844-76ef-45a5d383ec6c@example.invalid>",
       "delivery": "new_acceptance"
      },
      {
-      "id": "7de2501d-48bc-4882-ab03-4d913b1c11c2",
+      "id": "3c552d7d-1954-42bc-a4d1-dfc4cdd20a10",
       "status": "sent",
-      "messageId": "<3b932acb-1a09-968f-198c-17f803ac39bc@example.invalid>",
+      "messageId": "<e41f2661-72b6-6be8-dca6-85ab5728dfb7@example.invalid>",
       "delivery": "new_acceptance"
      }
     ],
@@ -272,12 +272,12 @@
    {
     "typ": "CONTRL",
     "app": "23-DDQ-PRODAT",
-    "ra": "UNA:+.? 'UNB+UNOC:3+40007:ZZ+60007:ZZ+270101:0118+FB3ED7A7FF26B4++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N3EE428929AE34+60007:ZZ+40007:ZZ+1'UNT+3+1'UNZ+1+FB3ED7A7FF26B4'"
+    "ra": "UNA:+.? 'UNB+UNOC:3+40033:ZZ+60032:ZZ+270101:0132+F14B7A1DAD4921++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N253244EF616E4+60032:ZZ+40033:ZZ+1'UNT+3+1'UNZ+1+F14B7A1DAD4921'"
    },
    {
     "typ": "APERAK",
     "app": "23-DDQ-PRODAT",
-    "ra": "UNA:+.? 'UNB+UNOC:3+40007:ZZ+60007:ZZ+270101:0118+A9340AF626670F++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701010118:203'DTM+178:202701010118:203'RFF+ACW:Z04306C11C2688C47F'NAD+FR+40007:160:SVK+++++++SE'NAD+DO+60007:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789037057'RFF+LI:LIE0E559CE1B704491A9D25E2BEB6120EE'UNT+12+1'UNZ+1+A9340AF626670F'"
+    "ra": "UNA:+.? 'UNB+UNOC:3+40033:ZZ+60032:ZZ+270101:0132+FA9A8A99B40DF8++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701010132:203'DTM+178:202701010132:203'RFF+ACW:Z04D4FED726BBAD4E6'NAD+FR+40033:160:SVK+++++++SE'NAD+DO+60032:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789045625'RFF+LI:LI0FA3D21FD2E244FCB475B0F26C6E9488'UNT+12+1'UNZ+1+FA9A8A99B40DF8'"
    }
   ],
   "jobb": [

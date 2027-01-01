@@ -1,0 +1,37 @@
+{
+ "fall": "AT-18",
+ "kord": "2027-01-01T00:55:05.535Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "handläggaren kan sända ett nytt Z03 med nytt BGM-id",
+   "facit": "nytt BGM-id",
+   "utfall": {
+    "fel": "switch_original_intent_binding_conflict"
+   },
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "lage": {
+   "byten": [
+    {
+     "status": "rejected"
+    }
+   ],
+   "uppgifter": [
+    {
+     "title": "Negativ APERAK mottagen",
+     "status": "open",
+     "priority": "urgent",
+     "task_type": "ediel_negative_aperak",
+     "description": "BGM 34. Korrigera PRODAT-felet innan eventuell omsändning."
+    }
+   ]
+  },
+  "nytt": {
+   "fel": "switch_original_intent_binding_conflict"
+  },
+  "ut": []
+ }
+}

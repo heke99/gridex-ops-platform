@@ -1,0 +1,75 @@
+{
+ "fall": "X-K1-OLIKA",
+ "kord": "2027-01-01T00:58:38.959Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "inget svar",
+   "facit": [],
+   "utfall": [],
+   "ok": true
+  },
+  {
+   "kontroll": "ingen leverans",
+   "facit": [],
+   "utfall": [],
+   "ok": true
+  },
+  {
+   "kontroll": "två synliga ärenden hos bolaget",
+   "facit": [
+    [
+     "c3fbc62b-8b2a-4661-a302-ccd9c9ac8d68",
+     "open"
+    ],
+    [
+     "c3fbc62b-8b2a-4661-a302-ccd9c9ac8d68",
+     "open"
+    ]
+   ],
+   "utfall": [
+    [
+     "c3fbc62b-8b2a-4661-a302-ccd9c9ac8d68",
+     "open"
+    ],
+    [
+     "c3fbc62b-8b2a-4661-a302-ccd9c9ac8d68",
+     "open"
+    ]
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "o": [
+   {
+    "reason": "Två filer med samma referens från samma avsändare kom samma sekund, men innehållet är inte lika. Det går inte att avgöra vilken som gäller. Ingen av dem har behandlats. Svaret (CONTRL) har ännu inte gått ut. Fristen är 30 minuter. Kontakta avsändaren och be om en ny fil med en ny referens.",
+    "status": "open",
+    "severity": "critical",
+    "company_id": "c3fbc62b-8b2a-4661-a302-ccd9c9ac8d68",
+    "issue_type": "inbound_mail_processing_blocked"
+   },
+   {
+    "reason": "Två filer med samma referens från samma avsändare kom samma sekund, men innehållet är inte lika. Det går inte att avgöra vilken som gäller. Ingen av dem har behandlats. Svaret (CONTRL) har ännu inte gått ut. Fristen är 30 minuter. Kontakta avsändaren och be om en ny fil med en ny referens.",
+    "status": "open",
+    "severity": "critical",
+    "company_id": "c3fbc62b-8b2a-4661-a302-ccd9c9ac8d68",
+    "issue_type": "inbound_mail_processing_blocked"
+   }
+  ],
+  "mejl": [
+   {
+    "fel": "Två filer med samma referens från samma avsändare kom samma sekund, men innehållet är inte lika. Det går inte att avgöra vilken som gäller. Ingen av dem har behandlats. Svaret (CONTRL) har ännu inte gått ut. Fristen är 30 minuter. Kontakta avsändaren och be om en ny fil med en ny referens.",
+    "utan_bolag": false,
+    "match_status": "interchange_reuse_review",
+    "processing_status": "manual_review"
+   },
+   {
+    "fel": "Två filer med samma referens från samma avsändare kom samma sekund, men innehållet är inte lika. Det går inte att avgöra vilken som gäller. Ingen av dem har behandlats. Svaret (CONTRL) har ännu inte gått ut. Fristen är 30 minuter. Kontakta avsändaren och be om en ny fil med en ny referens.",
+    "utan_bolag": false,
+    "match_status": "interchange_reuse_review",
+    "processing_status": "manual_review"
+   }
+  ]
+ }
+}

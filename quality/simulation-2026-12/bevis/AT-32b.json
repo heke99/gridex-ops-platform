@@ -1,75 +1,8 @@
 {
  "fall": "AT-32b",
- "kord": "2026-12-30T20:22:35.337Z",
- "resultat": "ALLA KONTROLLER STÄMMER",
- "kontroller": [
-  {
-   "kontroll": "CONTRL 1 och positivt APERAK",
-   "facit": [
-    "CONTRL1",
-    "APERAK100"
-   ],
-   "utfall": [
-    "CONTRL1",
-    "APERAK100"
-   ],
-   "ok": true
-  },
-  {
-   "kontroll": "96 värden, första kvarten 23.00Z dagen före",
-   "facit": [
-    96,
-    "2026-03-28T23:00:00+00:00",
-    "2026-03-29T23:00:00+00:00"
-   ],
-   "utfall": [
-    96,
-    "2026-03-28T23:00:00+00:00",
-    "2026-03-29T23:00:00+00:00"
-   ],
-   "ok": true
-  },
-  {
-   "kontroll": "N02: UNB på svaren",
-   "facit": [
-    [
-     "40024:ZZ",
-     "60024:ZZ",
-     true
-    ],
-    [
-     "40024:ZZ",
-     "60024:ZZ",
-     true
-    ]
-   ],
-   "utfall": [
-    [
-     "40024:ZZ",
-     "60024:ZZ",
-     true
-    ],
-    [
-     "40024:ZZ",
-     "60024:ZZ",
-     true
-    ]
-   ],
-   "ok": true
-  }
- ],
- "bevis": {
-  "svar": [
-   {
-    "typ": "CONTRL",
-    "app": "23-DDQ-E66-T",
-    "ra": "UNA:+.? 'UNB+UNOC:3+40024:ZZ+60024:ZZ+261230:2122+D4FBB4188E4705++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NA29E61CE43404+60024:ZZ+40024:ZZ+1'UNT+3+1'UNZ+1+D4FBB4188E4705'"
-   },
-   {
-    "typ": "APERAK",
-    "app": "23-DDQ-E66-T",
-    "ra": "UNA:+.? 'UNB+UNOC:3+40024:ZZ+60024:ZZ+261230:2122+C2D768FABD8DF7++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APE07C08DF4780F4F9295F751B52CB7663B+9'DTM+137:202612302122:203'DTM+735:?+0100:406'DOC+E66::260+NE6606DA790DA5BD46'NAD+MS+40024:SVK:260'NAD+MR+60024:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APE979B455B2CB648D987B2796C63C0C13C'RFF+ACW:NTXFA2A336FB521414'UNT+13+1'UNZ+1+C2D768FABD8DF7'"
-   }
-  ]
- }
+ "kord": "2027-01-01T00:19:58.135Z",
+ "resultat": "AVBRUTET",
+ "hinder": "Error: Leverantörsbytet har inte skickats. Startdagen 2026-03-01 ligger för nära. Den måste vara minst 14 dagar fram. Välj ett nytt datum med kunden.\n    at assertStartDateInSendWindow (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/flows/prodatSwitch.ts:83:9)\n    at prepareAndQueueProdatSwitch (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/flows/prodatSwitch.ts:198:3)\n    at processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at leverans (/tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/leverans.ts:31:13)\n    at /tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/a4-leverans.sim.test.ts:7:84\n    at Object.kor (/tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/miljo.ts:78:48)\n    at /tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/a4-leverans.sim.test.ts:7:48\n    at file:///tmp/claude-0/s/256070355818/scratchpad/w-k/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20",
+ "kontroller": [],
+ "bevis": {}
 }

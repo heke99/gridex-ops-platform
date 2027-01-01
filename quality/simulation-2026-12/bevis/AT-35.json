@@ -1,6 +1,6 @@
 {
  "fall": "AT-35",
- "kord": "2026-12-30T20:56:52.323Z",
+ "kord": "2027-01-01T00:27:10.121Z",
  "resultat": "AVVIKELSE",
  "kontroller": [
   {
@@ -42,14 +42,14 @@
   {
    "kontroll": "aktuell månadssumma",
    "facit": 725,
-   "utfall": 725,
-   "ok": true
+   "utfall": 29,
+   "ok": false
   },
   {
    "kontroll": "det gamla utkastet är spärrat för utskick",
    "facit": "billing_source_correction_required",
-   "utfall": "billing_source_correction_required",
-   "ok": true
+   "utfall": null,
+   "ok": false
   },
   {
    "kontroll": "fakturan får besked om ändrat underlag",
@@ -61,20 +61,20 @@
  "bevis": {
   "tider": [
    [
-    17,
-    793
+    20,
+    97
    ]
   ],
   "svar": [
    {
     "typ": "CONTRL",
     "app": "23-DDQ-E66-T",
-    "ra": "UNA:+.? 'UNB+UNOC:3+40031:ZZ+60031:ZZ+261230:2156+171CBC2EB8F463++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N49C5F97905B14+60031:ZZ+40031:ZZ+1'UNT+3+1'UNZ+1+171CBC2EB8F463'"
+    "ra": "UNA:+.? 'UNB+UNOC:3+40025:ZZ+60025:ZZ+270101:0126+ED6DD3975D72F2++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NF6770976D1744+60025:ZZ+40025:ZZ+1'UNT+3+1'UNZ+1+ED6DD3975D72F2'"
    },
    {
     "typ": "APERAK",
     "app": "23-DDQ-E66-T",
-    "ra": "UNA:+.? 'UNB+UNOC:3+40031:ZZ+60031:ZZ+261230:2156+C50D4CE590C27D++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APEEF8D567CCCC34666B5C45D153922A018+9'DTM+137:202612302156:203'DTM+735:?+0100:406'DOC+E66::260+NE6677B3EFC9D0CF43'NAD+MS+40031:SVK:260'NAD+MR+60031:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APE34B07A3102894ADCB91FE5B2476DFB49'RFF+ACW:NTXFB6A014E97AF4DB'UNT+13+1'UNZ+1+C50D4CE590C27D'"
+    "ra": "UNA:+.? 'UNB+UNOC:3+40025:ZZ+60025:ZZ+270101:0127+F347327C9D1302++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APEAD2143BE2E5C4905A62E6E9EB048BF20+9'DTM+137:202701010127:203'DTM+735:?+0100:406'DOC+E66::260+NE66A26A4622C65143'NAD+MS+40025:SVK:260'NAD+MR+60025:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APEBAB30B93B34645ACA6BD9DE37C8AC27D'RFF+ACW:NTX96E292853483411'UNT+13+1'UNZ+1+F347327C9D1302'"
    }
   ],
   "handelser": [
@@ -94,34 +94,24 @@
     "event_type": "linked"
    },
    {
-    "m": "UTILTS E66 mottagen.",
+    "m": "Status uppdaterad till parsed.",
     "r": null,
-    "event_type": "inbound_mail_processed"
+    "event_type": "parsed"
    },
    {
-    "m": "SLA-timers prepared for inbound Ediel automation.",
+    "m": "UTILTS_ERR-kvittens skapad via canonical kernel; inte skickad.",
     "r": null,
-    "event_type": "manual_note"
+    "event_type": "created"
    },
    {
-    "m": "Ediel message länkat till processobjekt.",
+    "m": "Status uppdaterad till validated.",
     "r": null,
-    "event_type": "linked"
+    "event_type": "validated"
    },
    {
-    "m": "UTILTS E66 mottagen.",
-    "r": null,
-    "event_type": "inbound_mail_processed"
-   },
-   {
-    "m": "SLA-timers prepared for inbound Ediel automation.",
-    "r": null,
-    "event_type": "manual_note"
-   },
-   {
-    "m": "Ediel message länkat till processobjekt.",
-    "r": null,
-    "event_type": "linked"
+    "m": "Mätvärdena avvisades. Nätägaren har fått svar och inget har sparats.",
+    "r": "UTILTS_E66_SERIES_REJECTED",
+    "event_type": "validated"
    },
    {
     "m": "UTILTS E66 mottagen.",
@@ -137,6 +127,76 @@
     "m": "Ediel message länkat till processobjekt.",
     "r": null,
     "event_type": "linked"
+   },
+   {
+    "m": "UTILTS E66 mottagen.",
+    "r": null,
+    "event_type": "inbound_mail_processed"
+   },
+   {
+    "m": "SLA-timers prepared for inbound Ediel automation.",
+    "r": null,
+    "event_type": "manual_note"
+   },
+   {
+    "m": "Ediel message länkat till processobjekt.",
+    "r": null,
+    "event_type": "linked"
+   },
+   {
+    "m": "Status uppdaterad till parsed.",
+    "r": null,
+    "event_type": "parsed"
+   },
+   {
+    "m": "UTILTS_ERR-kvittens skapad via canonical kernel; inte skickad.",
+    "r": null,
+    "event_type": "created"
+   },
+   {
+    "m": "Status uppdaterad till validated.",
+    "r": null,
+    "event_type": "validated"
+   },
+   {
+    "m": "Mätvärdena avvisades. Nätägaren har fått svar och inget har sparats.",
+    "r": "UTILTS_E66_SERIES_REJECTED",
+    "event_type": "validated"
+   },
+   {
+    "m": "UTILTS E66 mottagen.",
+    "r": null,
+    "event_type": "inbound_mail_processed"
+   },
+   {
+    "m": "SLA-timers prepared for inbound Ediel automation.",
+    "r": null,
+    "event_type": "manual_note"
+   },
+   {
+    "m": "Ediel message länkat till processobjekt.",
+    "r": null,
+    "event_type": "linked"
+   },
+   {
+    "m": "Status uppdaterad till parsed.",
+    "r": null,
+    "event_type": "parsed"
+   },
+   {
+    "m": "UTILTS_ERR-kvittens skapad via canonical kernel; inte skickad.",
+    "r": null,
+    "event_type": "created"
+   },
+   {
+    "m": "Status uppdaterad till validated.",
+    "r": null,
+    "event_type": "validated"
+   },
+   {
+    "m": "Mätvärdena avvisades. Nätägaren har fått svar och inget har sparats.",
+    "r": "UTILTS_E66_SERIES_REJECTED",
+    "event_type": "validated"
    },
    {
     "m": "UTILTS E66 mottagen.",
@@ -158,31 +218,26 @@
    "uppgifter": [],
    "underlag": [
     {
-     "id": "442e3b93-f704-4876-b11b-b04e0f6d0746",
-     "antal": 792,
-     "sista": "2026-11-30T23:00:00+00:00",
-     "forsta": "2026-10-31T23:00:00+00:00",
+     "id": "58475091-de9e-45fb-a509-1dfdf2521fb8",
+     "antal": 96,
+     "sista": "2026-11-10T23:00:00+00:00",
+     "forsta": "2026-11-09T23:00:00+00:00",
      "status": "validated",
-     "total_kwh": 720,
+     "total_kwh": 24,
      "readiness_issues": [],
      "readiness_status": "ready"
     }
    ]
   },
-  "fakturaEfter": [
-   {
-    "s": null,
-    "ink": 546.75,
-    "kwh": 720,
-    "status": "pending"
-   }
-  ],
+  "fakturaEfter": [],
   "omräkning": [
    {
-    "id": null,
+    "id": "58475091-de9e-45fb-a509-1dfdf2521fb8",
     "status": "needs_review",
     "varningar": [
-     "billing_source_finalized_underlay_requires_correction: Mätvärdena har rättats efter att perioden fakturerats. Underlaget är oförändrat tills någon har beslutat i uppgiften om rättad mätuppgift."
+     "history_request_pending: Historik saknas för att uppskatta luckorna. Historikbehovet behöver handläggas.",
+     "Mätvärdeslucka finns från 2026-10-31T23:00:00.000Z till 2026-11-09T23:00:00+00:00.",
+     "Mätvärdeslucka finns fram till 2026-11-30T23:00:00.000Z."
     ]
    }
   ],
@@ -190,20 +245,33 @@
    "uppgifter": [],
    "underlag": [
     {
-     "id": "442e3b93-f704-4876-b11b-b04e0f6d0746",
-     "antal": 792,
-     "sista": "2026-11-30T23:00:00+00:00",
-     "forsta": "2026-10-31T23:00:00+00:00",
-     "status": "validated",
-     "total_kwh": 720,
-     "readiness_issues": [],
-     "readiness_status": "ready"
+     "id": "58475091-de9e-45fb-a509-1dfdf2521fb8",
+     "antal": 96,
+     "sista": "2026-11-10T23:00:00+00:00",
+     "forsta": "2026-11-09T23:00:00+00:00",
+     "status": "pending",
+     "total_kwh": 29,
+     "readiness_issues": [
+      {
+       "code": "billing_underlay_blocker",
+       "message": "history_request_pending: Historik saknas för att uppskatta luckorna. Historikbehovet behöver handläggas."
+      },
+      {
+       "code": "billing_underlay_blocker",
+       "message": "Mätvärdeslucka finns från 2026-10-31T23:00:00.000Z till 2026-11-09T23:00:00+00:00."
+      },
+      {
+       "code": "billing_underlay_blocker",
+       "message": "Mätvärdeslucka finns fram till 2026-11-30T23:00:00.000Z."
+      }
+     ],
+     "readiness_status": "blocked"
     }
    ]
   },
   "sparr": [
    {
-    "s": "billing_source_correction_required"
+    "s": null
    }
   ]
  }

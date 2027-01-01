@@ -1,69 +1,8 @@
 {
  "fall": "N10",
- "kord": "2026-12-30T20:22:59.866Z",
- "resultat": "AVVIKELSE",
- "kontroller": [
-  {
-   "kontroll": "CONTRL 1, därefter UTILTS-ERR E01+41+E55",
-   "facit": [
-    "CONTRL1",
-    "UTILTS E01::260+41+E55::260"
-   ],
-   "utfall": [
-    "CONTRL1",
-    "APERAK100"
-   ],
-   "ok": false
-  },
-  {
-   "kontroll": "inget värde lagras",
-   "facit": 0,
-   "utfall": 96,
-   "ok": false
-  }
- ],
- "bevis": {
-  "fel": [],
-  "svar": [
-   {
-    "typ": "CONTRL",
-    "app": "23-DDQ-E66-T",
-    "ra": "UNA:+.? 'UNB+UNOC:3+40025:ZZ+60026:ZZ+261230:2122+CB157F93F49394++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N36A403CD53414+60026:ZZ+40025:ZZ+1'UNT+3+1'UNZ+1+CB157F93F49394'"
-   },
-   {
-    "typ": "APERAK",
-    "app": "23-DDQ-E66-T",
-    "ra": "UNA:+.? 'UNB+UNOC:3+40025:ZZ+60026:ZZ+261230:2122+6EDC0E16DC1F55++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APE5014F369FBB647528C683976D1119C89+9'DTM+137:202612302122:203'DTM+735:?+0100:406'DOC+E66::260+NE66F55A8CB411C643'NAD+MS+40025:SVK:260'NAD+MR+60026:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APE71F8FAA0600249C990650D1FC38E380A'RFF+ACW:NTXCCB32D2B847B429'UNT+13+1'UNZ+1+6EDC0E16DC1F55'"
-   }
-  ],
-  "handelser": [
-   {
-    "m": "UTILTS E66 mottagen.",
-    "r": null,
-    "event_type": "inbound_mail_processed"
-   },
-   {
-    "m": "SLA-timers prepared for inbound Ediel automation.",
-    "r": null,
-    "event_type": "manual_note"
-   },
-   {
-    "m": "Ediel message länkat till processobjekt.",
-    "r": null,
-    "event_type": "linked"
-   }
-  ],
-  "uppgifter": [],
-  "granskning": [],
-  "perioder": [
-   {
-    "id": "7f6805e1-e7e5-4189-b333-122411af6232",
-    "status": "active",
-    "end_date": null,
-    "start_date": "2026-11-01",
-    "market_end_at": null,
-    "market_start_at": "2026-10-31T23:00:00+00:00"
-   }
-  ]
- }
+ "kord": "2027-01-01T00:20:03.553Z",
+ "resultat": "AVBRUTET",
+ "hinder": "Error: Leverantörsbytet har inte skickats. Startdagen 2026-11-01 ligger för nära. Den måste vara minst 14 dagar fram. Välj ett nytt datum med kunden.\n    at assertStartDateInSendWindow (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/flows/prodatSwitch.ts:83:9)\n    at prepareAndQueueProdatSwitch (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/flows/prodatSwitch.ts:198:3)\n    at processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at leverans (/tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/leverans.ts:31:13)\n    at /tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/a4-leverans.sim.test.ts:10:84\n    at Object.kor (/tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/miljo.ts:78:48)\n    at /tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/a4-leverans.sim.test.ts:10:48\n    at file:///tmp/claude-0/s/256070355818/scratchpad/w-k/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20",
+ "kontroller": [],
+ "bevis": {}
 }

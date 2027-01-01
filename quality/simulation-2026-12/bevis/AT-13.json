@@ -1,6 +1,6 @@
 {
  "fall": "AT-13",
- "kord": "2026-12-30T20:03:35.108Z",
+ "kord": "2027-01-01T00:17:55.781Z",
  "resultat": "AVVIKELSE",
  "kontroller": [
   {
@@ -18,14 +18,14 @@
   {
    "kontroll": "knappen Förbered Z03, 13 dagar: meddelande i kö",
    "facit": 0,
-   "utfall": 1,
-   "ok": false
+   "utfall": 0,
+   "ok": true
   },
   {
    "kontroll": "knappen Förbered Z03, 13 dagar: brev som lämnade systemet",
    "facit": 0,
-   "utfall": 1,
-   "ok": false
+   "utfall": 0,
+   "ok": true
   },
   {
    "kontroll": "starta byte, 14 dagar: meddelande i kö",
@@ -54,29 +54,29 @@
   {
    "kontroll": "knappen Förbered Z03, över 14 månader: meddelande i kö",
    "facit": 0,
-   "utfall": 1,
-   "ok": false
+   "utfall": 0,
+   "ok": true
   },
   {
    "kontroll": "knappen Förbered Z03, över 14 månader: brev som lämnade systemet",
    "facit": 0,
-   "utfall": 1,
-   "ok": false
+   "utfall": 0,
+   "ok": true
   }
  ],
  "bevis": {
   "starta byte 13 dagar": {
-   "start": "2027-01-12",
+   "start": "2027-01-14",
    "ok": false,
    "message": "Handbokens senaste sänddag har passerat. Ange ett nytt giltigt startdatum.",
    "schedule": {
     "ok": false,
     "window": {
-     "requestedStartDate": "2027-01-12",
+     "requestedStartDate": "2027-01-14",
      "transactionSubtype": "L",
-     "sendWindowOpensAt": "2025-11-11T23:00:00.000Z",
-     "sendWindowClosesAt": "2026-12-29T22:59:59.999Z",
-     "sendNotBefore": "2025-11-11T23:00:00.000Z",
+     "sendWindowOpensAt": "2025-11-13T23:00:00.000Z",
+     "sendWindowClosesAt": "2026-12-31T22:59:59.999Z",
+     "sendNotBefore": "2025-11-13T23:00:00.000Z",
      "windowOpen": false,
      "reason": "expired"
     },
@@ -86,64 +86,34 @@
       "message": "Handbokens senaste sänddag har passerat. Ange ett nytt giltigt startdatum."
      }
     ],
-    "policyVersion": "Z03L-SANDFONSTER@d26ff641c11904a5aba173b0d011d3242d83f86cb408f58160b9f75e41154350"
+    "policyVersion": "Z03L-SANDFONSTER@a60a983ca31cb1467ee7d66c40b95ef72b93a7955d4d17f9e400bab3eefc91e0"
    }
   },
   "knapp 13 dagar": {
-   "fel": ""
+   "fel": "Leverantörsbytet har inte skickats. Startdagen 2027-01-14 ligger för nära. Den måste vara minst 14 dagar fram. Välj ett nytt datum med kunden."
   },
   "knapp 13 dagar utkorg körd": {
-   "runId": "49ee2de1-36e2-41da-9290-9782b696142e",
+   "runId": "bb7b2cc1-172c-4723-8ec8-47845ef6d6d6",
    "remainingReady": 0,
-   "claimed": 2,
-   "processed": 2,
-   "sent": 1,
+   "claimed": 0,
+   "processed": 0,
+   "sent": 0,
    "repaired": 0,
-   "failed": 1,
+   "failed": 0,
    "blocked": 0,
    "deliveryUncertain": 0,
    "staleDeliveryUncertain": 0,
-   "results": [
-    {
-     "id": "70fa6518-26be-4a01-aa76-f07f2d35fe99",
-     "status": "failed",
-     "messageId": null,
-     "error": "42501: ediel_accepted_projection_actor_forbidden"
-    },
-    {
-     "id": "22f9cea3-053e-47aa-9a6f-23956c8bd5dc",
-     "status": "sent",
-     "messageId": "<051b7f28-78b1-0819-0c25-8820f76f5480@example.invalid>",
-     "delivery": "new_acceptance"
-    }
-   ],
+   "results": [],
    "stoppedBy": "queue_empty",
    "batches": 1
   },
   "knapp 13 dagar efter": {
-   "utkorg": [
-    {
-     "fel": null,
-     "status": "sent"
-    }
-   ],
+   "utkorg": [],
    "uppgifter": [],
-   "meddelanden": [
-    {
-     "id": "f8a3a2e3-ea4c-481f-9a4f-022202aebd3d",
-     "ra": "UNA:+.? 'UNB+UNOC:3+40004:ZZ+60004:ZZ+261230:2103+BF4071EEA3",
-     "status": "sent",
-     "direction": "outbound",
-     "created_at": "2026-12-30T20:03:19.335241+00:00",
-     "ack_outcome": null,
-     "message_code": "Z03",
-     "message_family": "PRODAT",
-     "external_reference": "Z03EA9D692B44C14BFF9DA012D6C3642534"
-    }
-   ]
+   "meddelanden": []
   },
   "starta byte 14 dagar": {
-   "start": "2027-01-13",
+   "start": "2027-01-15",
    "ok": false,
    "message": "Nätägaren är inte verifierad för leverantörsbyte (verified). Verifierad för kundflöde och Ediel-readiness."
   },
@@ -170,55 +140,31 @@
       "message": "Handbokens sändfönster öppnar 2027-01-14."
      }
     ],
-    "policyVersion": "Z03L-SANDFONSTER@d26ff641c11904a5aba173b0d011d3242d83f86cb408f58160b9f75e41154350"
+    "policyVersion": "Z03L-SANDFONSTER@a60a983ca31cb1467ee7d66c40b95ef72b93a7955d4d17f9e400bab3eefc91e0"
    }
   },
   "knapp över 14 månader": {
-   "fel": ""
+   "fel": "Leverantörsbytet har inte skickats. Startdagen 2028-03-15 ligger mer än 14 månader fram. Välj en tidigare dag eller vänta."
   },
   "knapp över 14 månader utkorg körd": {
-   "runId": "0c082213-a7ce-4d36-ac46-e429790a6393",
+   "runId": "666b63bc-444a-4ce4-9b6a-7cc3507d7399",
    "remainingReady": 0,
-   "claimed": 1,
-   "processed": 1,
-   "sent": 1,
+   "claimed": 0,
+   "processed": 0,
+   "sent": 0,
    "repaired": 0,
    "failed": 0,
    "blocked": 0,
    "deliveryUncertain": 0,
    "staleDeliveryUncertain": 0,
-   "results": [
-    {
-     "id": "6c06d39c-7445-4f02-b35d-5ce72edded95",
-     "status": "sent",
-     "messageId": "<78484233-9e4f-b03f-b9e6-6321c3d1ca93@example.invalid>",
-     "delivery": "new_acceptance"
-    }
-   ],
+   "results": [],
    "stoppedBy": "queue_empty",
    "batches": 1
   },
   "knapp över 14 månader efter": {
-   "utkorg": [
-    {
-     "fel": null,
-     "status": "sent"
-    }
-   ],
+   "utkorg": [],
    "uppgifter": [],
-   "meddelanden": [
-    {
-     "id": "dcf55777-6b35-43b5-8b51-9e45d5578694",
-     "ra": "UNA:+.? 'UNB+UNOC:3+40007:ZZ+60007:ZZ+261230:2103+A5D328DE47",
-     "status": "sent",
-     "direction": "outbound",
-     "created_at": "2026-12-30T20:03:33.470165+00:00",
-     "ack_outcome": null,
-     "message_code": "Z03",
-     "message_family": "PRODAT",
-     "external_reference": "Z038BBFD76AEE8C4A90A92E828F9A3909FD"
-    }
-   ]
+   "meddelanden": []
   }
  }
 }

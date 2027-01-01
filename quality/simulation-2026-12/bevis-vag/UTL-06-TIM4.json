@@ -1,0 +1,46 @@
+{
+ "fall": "UTL-06-TIM4",
+ "kord": "2027-01-01T01:16:42.011Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "fyra decimaler: UTILTS-ERR E51",
+   "facit": "E51",
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "APERAK",
+     "312+APE5E78D90FA1EC4D1982C3D81E35B646CC+9",
+     "100",
+     "/OK"
+    ]
+   ],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "svar": [
+   [
+    "CONTRL",
+    "1"
+   ],
+   [
+    "APERAK",
+    "312+APE5E78D90FA1EC4D1982C3D81E35B646CC+9",
+    "100",
+    "/OK"
+   ]
+  ],
+  "varden": {
+   "antal": 24,
+   "sista": "2026-11-01T23:00:00+00:00",
+   "summa": 24.2345,
+   "forsta": "2026-10-31T23:00:00+00:00",
+   "aktuella": 24
+  },
+  "uppgifter": []
+ }
+}

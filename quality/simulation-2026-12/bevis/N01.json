@@ -1,7 +1,7 @@
 {
  "fall": "N01",
- "kord": "2026-12-30T21:32:01.979Z",
- "resultat": "AVVIKELSE",
+ "kord": "2027-01-01T00:22:13.341Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
  "kontroller": [
   {
    "kontroll": "leveransmeddelande till energitjänstbolaget: nekas, tillståndet används inte",
@@ -14,8 +14,8 @@
   {
    "kontroll": "inget lagras av leveransmeddelandet",
    "facit": 0,
-   "utfall": 96,
-   "ok": false
+   "utfall": 0,
+   "ok": true
   }
  ],
  "bevis": {
@@ -23,7 +23,7 @@
    {
     "typ": "CONTRL",
     "app": "23-DDQ-E66-T",
-    "ra": "UNA:+.? 'UNB+UNOC:3+40071:ZZ+60069:ZZ+261230:2231+BF291E26B9D13D++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NF5911EDBC07D4+60069:ZZ+40071:ZZ+1'UNT+3+1'UNZ+1+BF291E26B9D13D'"
+    "ra": "UNA:+.? 'UNB+UNOC:3+40015:ZZ+60015:ZZ+270101:0122+B97967FD7B7DD1++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N673228F685874+60015:ZZ+40015:ZZ+1'UNT+3+1'UNZ+1+B97967FD7B7DD1'"
    }
   ]
  }

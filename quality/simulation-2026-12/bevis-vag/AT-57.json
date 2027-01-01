@@ -1,0 +1,45 @@
+{
+ "fall": "AT-57",
+ "kord": "2027-01-01T00:48:55.332Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "avvisad",
+   "facit": "avvisad",
+   "utfall": {
+    "byte": [
+     "rejected"
+    ],
+    "per": []
+   },
+   "ok": true
+  },
+  {
+   "kontroll": "båda felen syns för handläggaren",
+   "facit": "båda felen",
+   "utfall": "[{\"title\":\"Negativ APERAK mottagen\",\"status\":\"open\",\"priority\":\"urgent\",\"task_type\":\"ediel_negative_aperak\",\"description\":\"BGM 34. Korrigera PRODAT-felet innan eventuell omsändning.\"}]",
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "ra": "UNA:+.? '\r\nUNB+UNOC:3+60064:ZZ+40065:ZZ+270101:0148+N93D5F89257BA4++23-DDQ-PRODAT++1++1'\r\nUNH+1+APERAK:D:96A:UN:E2SE6A'\r\nBGM+++34'\r\nDTM+137:202701010148:203'\r\nRFF+ACW:Z030B5E17AFCF784986A81F8A0E29F73E7E'\r\nNAD+FR+60064:160:SVK+++++++SE'\r\nNAD+DO+40065:160:SVK+++++++SE'\r\nERC+42::260'\r\nFTX+AAO++227::260+Felaktigt Kund-id'\r\nRFF+Z07:735123456789818328'\r\nRFF+LI:LI30DD64F2BFF247429241034F2A68D510'\r\nERC+42::260'\r\nFTX+AAO++262::260+Felaktig balansansvarig'\r\nRFF+Z07:735123456789818328'\r\nRFF+LI:LI30DD64F2BFF247429241034F2A68D510'\r\nUNT+15+1'\r\nUNZ+1+N93D5F89257BA4'",
+  "fel": [
+   "87c723a7-fcbb-49b6-9347-c9995e31dbc6: ack_current_canonical_acceptance_required"
+  ],
+  "efter": {
+   "byte": [
+    "rejected"
+   ],
+   "per": [],
+   "uppgifter": [
+    {
+     "title": "Negativ APERAK mottagen",
+     "status": "open",
+     "priority": "urgent",
+     "task_type": "ediel_negative_aperak",
+     "description": "BGM 34. Korrigera PRODAT-felet innan eventuell omsändning."
+    }
+   ]
+  }
+ }
+}

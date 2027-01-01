@@ -1,0 +1,66 @@
+{
+ "fall": "X-K1-TVAE66",
+ "kord": "2027-01-01T01:01:21.476Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "CONTRL 1 för filen",
+   "facit": [
+    "CONTRL 1"
+   ],
+   "utfall": [
+    "CONTRL 1"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40099:ZZ+60098:ZZ+270101:0201+GXC1D670899AFF++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+ND598944EFE824+60098:ZZ+40099:ZZ+1'UNT+3+1'UNZ+1+GXC1D670899AFF'"
+   }
+  ],
+  "fel": [
+   [],
+   [],
+   []
+  ],
+  "mejl": [
+   {
+    "fel": null,
+    "utan_bolag": false,
+    "match_status": "matched",
+    "processing_status": "processed"
+   },
+   {
+    "fel": null,
+    "utan_bolag": false,
+    "match_status": "matched",
+    "processing_status": "processed"
+   },
+   {
+    "fel": null,
+    "utan_bolag": false,
+    "match_status": "matched",
+    "processing_status": "processed"
+   },
+   {
+    "fel": "Kontrollera meddelandepaketeringen före fördelning av utbytet.",
+    "utan_bolag": true,
+    "match_status": "utilts_packaging_review",
+    "processing_status": "manual_review"
+   }
+  ],
+  "o": [
+   {
+    "reason": "Filen innehåller 2 meddelanden, och minst ett av dem är UTILTS. Inget av dem har behandlats. Granska filen och avgör vem varje meddelande gäller innan svarstiden för APERAK går ut. Filens svar är köat och sänds automatiskt: CONTRL med godkänd syntax.",
+    "status": "open",
+    "severity": "critical",
+    "company_id": null,
+    "issue_type": "inbound_mail_processing_blocked"
+   }
+  ]
+ }
+}

@@ -1,0 +1,73 @@
+{
+ "fall": "AT-12",
+ "kord": "2027-01-01T00:53:09.577Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "utan mandat: ingen effekt",
+   "facit": [
+    [
+     "sent"
+    ],
+    []
+   ],
+   "utfall": [
+    [
+     "prepared"
+    ],
+    []
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "utan mandat: ärende",
+   "facit": "ärende",
+   "utfall": null,
+   "ok": true
+  },
+  {
+   "kontroll": "utan mandat: negativt APERAK",
+   "facit": "negativt APERAK",
+   "utfall": [],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "utanMandat": {
+   "svar": [],
+   "fel": [],
+   "olosta": [
+    {
+     "reason": "Filen innehåller 2 meddelanden, och minst ett av dem är UTILTS. Inget av dem har behandlats. Granska filen och avgör vem varje meddelande gäller innan svarstiden för APERAK går ut. Filens svar är köat och sänds automatiskt: CONTRL med godkänd syntax.",
+     "status": "open",
+     "severity": "critical",
+     "company_id": null,
+     "issue_type": "inbound_mail_processing_blocked"
+    },
+    {
+     "reason": "Filen stoppades och innehållet har inte behandlats. Fel: UNB/0020 har redan tagits emot från samma avsändare i samma miljö. Filens svar är köat och sänds automatiskt: negativ CONTRL.",
+     "status": "open",
+     "severity": "critical",
+     "company_id": null,
+     "issue_type": "inbound_mail_processing_blocked"
+    },
+    {
+     "reason": "Filen innehåller 2 meddelanden, och minst ett av dem är UTILTS. Inget av dem har behandlats. Granska filen och avgör vem varje meddelande gäller innan svarstiden för APERAK går ut. Filens svar är köat och sänds automatiskt: CONTRL med godkänd syntax.",
+     "status": "open",
+     "severity": "critical",
+     "company_id": null,
+     "issue_type": "inbound_mail_processing_blocked"
+    }
+   ]
+  },
+  "uppgifter": [
+   {
+    "title": "Svara på PRODAT Z04 (test)",
+    "status": "open",
+    "priority": "high",
+    "task_type": "ediel_answer_review",
+    "description": "PRODAT Z04 med referens Z04A64E1EA3B47440C. Syntaxkvittensen (CONTRL) är inte skickad. Behandla meddelandet igen. 1 anläggning har inget svar. Rad 1. Avsändarens ombud 88001 är inte godkänt för 60073. Inget är ändrat. Kontrollera uppdraget,"
+   }
+  ]
+ }
+}

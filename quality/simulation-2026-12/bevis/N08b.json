@@ -1,8 +1,8 @@
 {
  "fall": "N08b",
- "kord": "2026-12-30T21:11:22.979Z",
+ "kord": "2027-01-01T00:23:42.220Z",
  "resultat": "AVBRUTET",
- "hinder": "Error: prodat_invoicee_held:contract_billing_address_incomplete Avtalet saknar en fullständig faktureringsadress. Välj fakturaadress under \"Fakturamottagare i Z03\" på ärendets sida och förbered Z03 på nytt.\n    at wireAddress (/tmp/claude-0/s/256070355818/scratchpad/wt/lib/ediel/production/contractInvoicee.ts:32:39)\n    at billedAddress (/tmp/claude-0/s/256070355818/scratchpad/wt/lib/ediel/production/contractInvoicee.ts:27:9)\n    at readContractInvoicee (/tmp/claude-0/s/256070355818/scratchpad/wt/lib/ediel/production/contractInvoicee.ts:78:31)\n    at processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at /tmp/claude-0/s/256070355818/scratchpad/wt/lib/ediel/prodat/compatAdapter.ts:691:26\n    at assertSwitchRenders (/tmp/claude-0/s/256070355818/scratchpad/wt/lib/ediel/intent/switchRenderGateway.ts:77:14)\n    at Object.assertBasis [as beforeCreate] (/tmp/claude-0/s/256070355818/scratchpad/wt/lib/ediel/flows/prodatSwitch.ts:261:5)\n    at findOrCreateSwitchOutbound (/tmp/claude-0/s/256070355818/scratchpad/wt/lib/ediel/flows/shared.ts:151:3)\n    at prepareAndQueueProdatSwitch (/tmp/claude-0/s/256070355818/scratchpad/wt/lib/ediel/flows/prodatSwitch.ts:282:20)\n    at Module.sandZ03 (/tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/a2-grund.ts:4:43)",
+ "hinder": "Error: prodat_invoicee_held:contract_billing_address_incomplete Avtalet saknar en fullständig faktureringsadress. Välj fakturaadress under \"Fakturamottagare i anmälan\" på ärendets sida och gör anmälan på nytt.\n    at wireAddress (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/production/contractInvoicee.ts:32:39)\n    at billedAddress (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/production/contractInvoicee.ts:27:9)\n    at readContractInvoicee (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/production/contractInvoicee.ts:78:31)\n    at processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at /tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/prodat/compatAdapter.ts:691:26\n    at assertSwitchRenders (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/intent/switchRenderGateway.ts:77:14)\n    at Object.assertBasis [as beforeCreate] (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/flows/prodatSwitch.ts:316:5)\n    at findOrCreateSwitchOutbound (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/flows/shared.ts:151:3)\n    at prepareAndQueueProdatSwitch (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/flows/prodatSwitch.ts:330:20)\n    at Module.sandZ03 (/tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/a2-grund.ts:4:43)",
  "kontroller": [
   {
    "kontroll": "nytt bytesärende skapas efter avvisning",
@@ -16,14 +16,14 @@
    "fel": "",
    "alla": [
     {
-     "id": "a0974bbc-5b7c-4414-8922-3706e6636467",
+     "id": "03f37b4a-e459-4568-b691-e5e5f8abd333",
      "status": "rejected",
-     "requested_start_date": "2027-01-19"
+     "requested_start_date": "2027-01-21"
     },
     {
-     "id": "1b7f0963-8195-4575-a54b-4b3e48a42f2d",
+     "id": "d4c211dd-7d31-4d95-8c2d-b0ac3b86de5a",
      "status": "queued",
-     "requested_start_date": "2027-01-19"
+     "requested_start_date": "2027-01-21"
     }
    ]
   }

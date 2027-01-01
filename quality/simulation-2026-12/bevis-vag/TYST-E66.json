@@ -1,0 +1,234 @@
+{
+ "fall": "TYST-E66",
+ "kord": "2027-01-01T01:09:44.846Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [],
+ "bevis": {
+  "meddelande": {
+   "id": "c77b1a6f-d96a-4680-9352-c76410120dd9",
+   "anv": "7e5e0000-0000-4000-8000-00000000c71a",
+   "mott": "2027-01-01T00:51:36.868081+00:00",
+   "bolag": "74bac3ed-4e39-4d92-ace6-969edb41110d"
+  },
+  "fore": {
+   "klocka": "open",
+   "uppgifter": [
+    {
+     "typ": "route_missing_selected_grid_owner",
+     "prio": "high",
+     "text": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "frist": null,
+     "titel": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_id",
+     "prio": "high",
+     "text": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "frist": null,
+     "titel": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_agreement",
+     "prio": "high",
+     "text": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "frist": null,
+     "titel": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_agreement_reference",
+     "prio": "high",
+     "text": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "frist": null,
+     "titel": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "status": "open"
+    }
+   ]
+  },
+  "svep21": {
+   "warning": 4,
+   "critical": 0,
+   "expired": 1,
+   "updated": 31,
+   "readFailures": [],
+   "unboundTimers": null
+  },
+  "efter21": {
+   "klocka": "warning",
+   "uppgifter": [
+    {
+     "typ": "route_missing_selected_grid_owner",
+     "prio": "high",
+     "text": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "frist": null,
+     "titel": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_id",
+     "prio": "high",
+     "text": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "frist": null,
+     "titel": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_agreement",
+     "prio": "high",
+     "text": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "frist": null,
+     "titel": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_agreement_reference",
+     "prio": "high",
+     "text": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "frist": null,
+     "titel": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "status": "open"
+    }
+   ]
+  },
+  "svep26": {
+   "warning": 0,
+   "critical": 4,
+   "expired": 0,
+   "updated": 4,
+   "readFailures": [],
+   "unboundTimers": null
+  },
+  "efter26": {
+   "klocka": "critical",
+   "uppgifter": [
+    {
+     "typ": "route_missing_selected_grid_owner",
+     "prio": "high",
+     "text": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "frist": null,
+     "titel": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_id",
+     "prio": "high",
+     "text": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "frist": null,
+     "titel": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_agreement",
+     "prio": "high",
+     "text": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "frist": null,
+     "titel": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_agreement_reference",
+     "prio": "high",
+     "text": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "frist": null,
+     "titel": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "status": "open"
+    },
+    {
+     "typ": "ediel_response_risk",
+     "prio": "high",
+     "text": "Svaret på APERAK APERAK ska vara sänt senast 2027-01-01 02:20:00 svensk tid. Kontrollera meddelandet och utkorgen. Bolaget har ingen driftkontakt som är aktiv användare, så uppgiften saknar ansvarig.",
+     "frist": "2027-01-01T01:20:00+00:00",
+     "titel": "Svarstiden hotas: CONTRL är inte sänd (test)",
+     "status": "open"
+    },
+    {
+     "typ": "ediel_response_risk",
+     "prio": "high",
+     "text": "Svaret på UTILTS E66 ska vara sänt senast 2027-01-01 02:21:23 svensk tid. Kontrollera meddelandet och utkorgen. Bolaget har ingen driftkontakt som är aktiv användare, så uppgiften saknar ansvarig.",
+     "frist": "2027-01-01T01:21:23+00:00",
+     "titel": "Svarstiden hotas: APERAK är inte sänd (test)",
+     "status": "open"
+    },
+    {
+     "typ": "ediel_response_risk",
+     "prio": "high",
+     "text": "Svaret på UTILTS E66 ska vara sänt senast 2027-01-01 02:21:36 svensk tid. Kontrollera meddelandet och utkorgen. Bolaget har ingen driftkontakt som är aktiv användare, så uppgiften saknar ansvarig.",
+     "frist": "2027-01-01T01:21:36+00:00",
+     "titel": "Svarstiden hotas: APERAK är inte sänd (test)",
+     "status": "open"
+    }
+   ]
+  },
+  "svep31": {
+   "warning": 0,
+   "critical": 0,
+   "expired": 4,
+   "updated": 4,
+   "readFailures": [],
+   "unboundTimers": null
+  },
+  "efter31": {
+   "klocka": "expired",
+   "uppgifter": [
+    {
+     "typ": "route_missing_selected_grid_owner",
+     "prio": "high",
+     "text": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "frist": null,
+     "titel": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_id",
+     "prio": "high",
+     "text": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "frist": null,
+     "titel": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_agreement",
+     "prio": "high",
+     "text": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "frist": null,
+     "titel": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_agreement_reference",
+     "prio": "high",
+     "text": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "frist": null,
+     "titel": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "status": "open"
+    },
+    {
+     "typ": "ediel_response_risk",
+     "prio": "high",
+     "text": "Svaret på APERAK APERAK ska vara sänt senast 2027-01-01 02:20:00 svensk tid. Kontrollera meddelandet och utkorgen. Bolaget har ingen driftkontakt som är aktiv användare, så uppgiften saknar ansvarig.",
+     "frist": "2027-01-01T01:20:00+00:00",
+     "titel": "Svarstiden har passerat: CONTRL är inte sänd (test)",
+     "status": "open"
+    },
+    {
+     "typ": "ediel_response_risk",
+     "prio": "high",
+     "text": "Svaret på UTILTS E66 ska vara sänt senast 2027-01-01 02:21:23 svensk tid. Kontrollera meddelandet och utkorgen. Bolaget har ingen driftkontakt som är aktiv användare, så uppgiften saknar ansvarig.",
+     "frist": "2027-01-01T01:21:23+00:00",
+     "titel": "Svarstiden har passerat: APERAK är inte sänd (test)",
+     "status": "open"
+    },
+    {
+     "typ": "ediel_response_risk",
+     "prio": "high",
+     "text": "Svaret på UTILTS E66 ska vara sänt senast 2027-01-01 02:21:36 svensk tid. Kontrollera meddelandet och utkorgen. Bolaget har ingen driftkontakt som är aktiv användare, så uppgiften saknar ansvarig.",
+     "frist": "2027-01-01T01:21:36+00:00",
+     "titel": "Svarstiden har passerat: APERAK är inte sänd (test)",
+     "status": "open"
+    }
+   ]
+  }
+ }
+}

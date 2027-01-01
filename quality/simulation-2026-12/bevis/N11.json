@@ -1,6 +1,6 @@
 {
  "fall": "N11",
- "kord": "2026-12-30T21:07:21.456Z",
+ "kord": "2027-01-01T00:31:22.737Z",
  "resultat": "ALLA KONTROLLER STÄMMER",
  "kontroller": [
   {
@@ -29,20 +29,20 @@
  "bevis": {
   "tider": [
    [
-    120,
+    90,
     360
    ]
   ],
   "b": [
    {
-    "id": "88a8cc07-80d7-49ba-8b90-b16796c215fe",
+    "id": "48e50a49-190f-4989-8555-161f52bc0123",
     "status": "ready_for_pricing",
     "varningar": []
    }
   ],
   "aB": [
    {
-    "id": "dfa410be-2722-448b-a460-e36bc2ac0bfd",
+    "id": "4e5026d6-9ff4-48f1-945a-5aa3ef45e856",
     "antal": 360,
     "sista": "2026-11-15T23:00:00+00:00",
     "forsta": "2026-10-31T23:00:00+00:00",
@@ -52,7 +52,7 @@
     "readiness_status": "ready"
    },
    {
-    "id": "88a8cc07-80d7-49ba-8b90-b16796c215fe",
+    "id": "48e50a49-190f-4989-8555-161f52bc0123",
     "antal": 360,
     "sista": "2026-11-30T23:00:00+00:00",
     "forsta": "2026-11-15T23:00:00+00:00",
@@ -65,7 +65,7 @@
   "perioder": [
    [
     {
-     "id": "50bd0128-8a92-40be-b872-89903e1946ff",
+     "id": "dbaa1794-74d0-428f-9e13-2762cb4f94a4",
      "status": "ended",
      "end_date": "2026-11-16",
      "start_date": "2026-11-01",
@@ -75,7 +75,7 @@
    ],
    [
     {
-     "id": "93b56f56-7153-4c1b-aec3-2573016fbfe3",
+     "id": "1efd84f1-351c-4f70-904f-f8c8e20336f3",
      "status": "active",
      "end_date": null,
      "start_date": "2026-11-16",
@@ -85,8 +85,8 @@
    ]
   ],
   "ids": {
-   "a": "b75472a1-333e-413f-84eb-c6bd4fc0f3d8",
-   "b": "59b1a652-e257-4a00-96e5-886a355c02b8"
+   "a": "ca3a53b9-9ec4-48f3-9c46-a3d4c1d08d92",
+   "b": "19d9954f-61d1-43a7-9540-effb90fc590f"
   }
  }
 }

@@ -1,8 +1,75 @@
 {
  "fall": "AT-32b",
- "kord": "2027-01-01T00:19:58.135Z",
- "resultat": "AVBRUTET",
- "hinder": "Error: Leverantörsbytet har inte skickats. Startdagen 2026-03-01 ligger för nära. Den måste vara minst 14 dagar fram. Välj ett nytt datum med kunden.\n    at assertStartDateInSendWindow (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/flows/prodatSwitch.ts:83:9)\n    at prepareAndQueueProdatSwitch (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/flows/prodatSwitch.ts:198:3)\n    at processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at leverans (/tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/leverans.ts:31:13)\n    at /tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/a4-leverans.sim.test.ts:7:84\n    at Object.kor (/tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/miljo.ts:78:48)\n    at /tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/a4-leverans.sim.test.ts:7:48\n    at file:///tmp/claude-0/s/256070355818/scratchpad/w-k/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20",
- "kontroller": [],
- "bevis": {}
+ "kord": "2027-01-01T00:35:10.745Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "CONTRL 1 och positivt APERAK",
+   "facit": [
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "utfall": [
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "96 värden, första kvarten 23.00Z dagen före",
+   "facit": [
+    96,
+    "2026-03-28T23:00:00+00:00",
+    "2026-03-29T23:00:00+00:00"
+   ],
+   "utfall": [
+    96,
+    "2026-03-28T23:00:00+00:00",
+    "2026-03-29T23:00:00+00:00"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "N02: UNB på svaren",
+   "facit": [
+    [
+     "40039:ZZ",
+     "60038:ZZ",
+     true
+    ],
+    [
+     "40039:ZZ",
+     "60038:ZZ",
+     true
+    ]
+   ],
+   "utfall": [
+    [
+     "40039:ZZ",
+     "60038:ZZ",
+     true
+    ],
+    [
+     "40039:ZZ",
+     "60038:ZZ",
+     true
+    ]
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40039:ZZ+60038:ZZ+270101:0134+4F8945F0A332A7++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N8D0059F26C274+60038:ZZ+40039:ZZ+1'UNT+3+1'UNZ+1+4F8945F0A332A7'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40039:ZZ+60038:ZZ+270101:0135+1079E8C5CE0F30++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APE06D12A43DD0C474098DC053C4ACC2A80+9'DTM+137:202701010135:203'DTM+735:?+0100:406'DOC+E66::260+NE666EE4885740AA47'NAD+MS+40039:SVK:260'NAD+MR+60038:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APE9122E4CBD72E424F8CCB43D73781257F'RFF+ACW:NTXF696A9F8E7214B7'UNT+13+1'UNZ+1+1079E8C5CE0F30'"
+   }
+  ]
+ }
 }

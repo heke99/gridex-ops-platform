@@ -1,0 +1,10 @@
+// Kör driftens hämtning igen för AT-30 utan esco-hjälpens attrapper, sedan arbetslåsen har gått ut. Bara påhittade uppgifter.
+import { it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { rader, lit, hamta, tom, fall } from './miljo'
+it('AT-30 fortsatt', async () => { const t = fall('AT-30-fortsatt'); await t.kor(async () => {
+  const [r] = rader<{ c: string; a: string; m: string; adr: string }[]>(`SELECT p.company_id c,(SELECT created_by FROM public.ediel_messages m WHERE m.company_id=p.company_id AND m.direction='outbound' LIMIT 1) a,b.id m,b.email_address adr FROM public.metering_permissions p JOIN public.ediel_mailboxes b ON b.company_id=p.company_id AND b.email_address LIKE 'poll-%' WHERE p.company_id=${lit(readFileSync('/tmp/claude-0/s/256070355818/scratchpad/simbolag.txt', 'utf8').trim())} LIMIT 1`), b = { companyId: r.c, actorUserId: r.a, inbox: { mailboxId: r.m, address: r.adr } as never }
+  const fel: unknown[] = []; for (let i = 0; i < 3; i++) { const h = await hamta(b) as never as { debug: unknown }; fel.push(JSON.stringify(h.debug).match(/"[^"]*(rror|ualif|e66)[^"]*":[^{]{0,300}/gi)); await tom(b) } t.bevis.fel = fel
+  const s = (dag: string) => rader<{ k: string; f: string }[]>(`SELECT (regexp_match(u.raw_payload,'(ERC[+]100|E50|ERC[+]4[0-9]|E10)'))[1] k FROM public.ediel_messages u JOIN public.ediel_messages m ON m.id=u.related_message_id WHERE m.company_id=${lit(r.c)} AND m.raw_payload LIKE ${lit(`%DTM+324:${dag}%`)} AND u.message_code IN('APERAK','ERR')`).map(x => x.k)
+  t.lika('4 december, före slutet: positivt svar', s('202612040000'), ['ERC+100']); t.lika('6 december, efter slutet: E50', s('202612060000'), ['E50'])
+  t.lika('värden lagrade per dygn', rader(`SELECT (period_start AT TIME ZONE 'Europe/Stockholm')::date::text d,count(*) n FROM public.metering_values WHERE company_id=${lit(r.c)} GROUP BY 1 ORDER BY 1`), [{ d: '2026-12-04', n: 96 }]); t.bevis.arbete = rader(`SELECT phase,lease_until FROM gridex_e66_intake.work WHERE company_id=${lit(r.c)}`) }) }, 300_000)

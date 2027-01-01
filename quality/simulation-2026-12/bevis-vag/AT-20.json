@@ -1,0 +1,102 @@
+{
+ "fall": "AT-20",
+ "kord": "2027-01-01T00:47:10.311Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "Z03C sänt med samma referens och typ Z24",
+   "facit": [
+    [
+     "Z03",
+     true,
+     true
+    ]
+   ],
+   "utfall": [
+    [
+     "Z03",
+     true,
+     true
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "Z04C: CONTRL 1 och positivt APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "ärendet återtaget och ingen leverans kvar",
+   "facit": "återtaget",
+   "utfall": {
+    "byte": [
+     "cancelled_before_start"
+    ],
+    "per": [
+     [
+      "cancelled",
+      "2027-01-21",
+      null
+     ]
+    ]
+   },
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "bekraftad": {
+   "byte": [
+    "accepted"
+   ],
+   "per": [
+    [
+     "confirmed_by_grid_owner",
+     "2027-01-21",
+     null
+    ]
+   ]
+  },
+  "aterta": "{\"status\":\"queued\",\"message\":{\"id\":\"8797f02e-a1b1-419d-ad45-ad62f8a01a8a\",\"company_id\":\"225540d2-ce6c-499c-ba1b-a6a83e00a876\",\"direction\":\"outbound\",\"message_standard\":\"edifact\",\"message_family\":\"PRODAT\",\"message_code\":\"Z03\",\"message_version\":\"26A\",\"process_type\":\"supplier_switch\",\"environment\":\"test\",\"test_flag\":1,\"status\":\"draft\",\"transport_type\":\"smtp\",\"mailbox\":null,\"mailbox_message_id\":null,\"sender_ediel_id\":\"40061\",\"sender_name\":\"Synthetic normal supplier\",\"sender_sub_address\":null,\"receiver_ediel_id\":\"60060\",\"receiver_name\":null,\"receiver_sub_address\":null,\"sender_email\":null,\"receiver_",
+  "z03c": [
+   {
+    "typ": "PRODAT",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40061:ZZ+60060:ZZ+270101:0147+36931A4EE3D10C++23-DDQ-PRODAT++1++1'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+36931A4EE3D10C+9+AB'DTM+137:202701010147:203'DTM+ZZZ:1:805'NAD+FR+40061:160:SVK+++++++SE'NAD+DO+60060:160:SVK+++++++SE'LIN+1++735123456789650911:::9'DTM+92:202701210000:203'CCI++Z04'CAV+Z04'CCI++Z13'CAV+Z24'RFF+LI:LI5724D1E3FB26421D9C3BC354A075198C'RFF+Z05:TES'RFF+ANJ:POA6A51C931BD94'NAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++123 45+SE'NAD+Z02+99876:160:SVK'UNT+18+1'UNZ+1+36931A4EE3D10C'"
+   }
+  ],
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40061:ZZ+60060:ZZ+270101:0147+6A5F1A5E1B064F++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N0CBC18D805034+60060:ZZ+40061:ZZ+1'UNT+3+1'UNZ+1+6A5F1A5E1B064F'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40061:ZZ+60060:ZZ+270101:0147+4D4B041B00C78E++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701010147:203'DTM+178:202701010147:203'RFF+ACW:Z0436F692FCCAE94E0'NAD+FR+40061:160:SVK+++++++SE'NAD+DO+60060:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789650911'RFF+LI:LI5724D1E3FB26421D9C3BC354A075198C'UNT+12+1'UNZ+1+4D4B041B00C78E'"
+   }
+  ],
+  "fel": [],
+  "efter": {
+   "byte": [
+    "cancelled_before_start"
+   ],
+   "per": [
+    [
+     "cancelled",
+     "2027-01-21",
+     null
+    ]
+   ]
+  },
+  "uppgifter": []
+ }
+}

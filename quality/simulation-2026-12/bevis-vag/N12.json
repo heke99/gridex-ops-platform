@@ -1,0 +1,84 @@
+{
+ "fall": "N12",
+ "kord": "2027-01-01T00:55:54.428Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "två tryck samtidigt: samma kvitto",
+   "facit": [
+    "ANGER-7279F23D",
+    true
+   ],
+   "utfall": [
+    "ANGER-7279F23D",
+    true
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "annan kund kan inte ångra",
+   "facit": "portal_withdrawal_contract_not_found",
+   "utfall": "portal_withdrawal_contract_not_found",
+   "ok": true
+  },
+  {
+   "kontroll": "ångrat före sändning: inget Z03 sänds",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "handläggaren ser ångern",
+   "facit": "öppen post och uppgift",
+   "utfall": [
+    {
+     "title": "Pröva kundens ånger",
+     "status": "open",
+     "priority": "high",
+     "task_type": "portal_contract_withdrawal_review",
+     "description": "Kontrollera ångerinformation och pågående byte innan leverans."
+    }
+   ],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "kvitton": [
+   {
+    "reference": "ANGER-7279F23D",
+    "contractId": "af3a6dca-2495-413f-8ac8-783ab98ff48a",
+    "receivedOn": "2027-01-01",
+    "withinDeadline": true,
+    "text": "Vi har tagit emot ditt meddelande om att du ångrar avtalet 2027-01-01 (kvitto ANGER-7279F23D)."
+   },
+   {
+    "reference": "ANGER-7279F23D",
+    "contractId": "af3a6dca-2495-413f-8ac8-783ab98ff48a",
+    "receivedOn": "2027-01-01",
+    "withinDeadline": true,
+    "text": "Vi har tagit emot ditt meddelande om att du ångrar avtalet 2027-01-01 (kvitto ANGER-7279F23D)."
+   }
+  ],
+  "annanKund": {
+   "fel": "portal_withdrawal_contract_not_found"
+  },
+  "sand": {
+   "fel": "switch_original_owned_source_required"
+  },
+  "uppgifter": [
+   {
+    "title": "Pröva kundens ånger",
+    "status": "open",
+    "priority": "high",
+    "task_type": "portal_contract_withdrawal_review",
+    "description": "Kontrollera ångerinformation och pågående byte innan leverans."
+   }
+  ],
+  "avtal": [
+   {
+    "status": "signed",
+    "signed_at": "2027-01-01T00:55:49.611091+00:00"
+   }
+  ]
+ }
+}
