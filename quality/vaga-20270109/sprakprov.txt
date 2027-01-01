@@ -73,6 +73,7 @@ __tests__/ediel-transport-copies-panel.test.ts
 __tests__/ediel-unresolved-page.test.ts
 __tests__/ediel-utilts-persistence-wire-scope.test.ts
 __tests__/ediel-verify-imported-grid-owners.test.ts
+__tests__/ediel-z01-test-grid-owner.test.ts
 __tests__/email-outbox-late-result.test.ts
 __tests__/grid-owner-agreements-page.test.ts
 __tests__/grid-owner-contract-party-ui.test.ts

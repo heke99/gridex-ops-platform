@@ -5,6 +5,11 @@ import re
 root = Path(__file__).resolve().parents[2]
 fixture = (root / 'quality/vaga-20270108/cron-prov.sql').read_text()
 migration = (root / 'supabase/migrations/20270120680650_cron_read_indexes.sql').read_text()
+wrapper = (root / 'quality/vaga-20270109/680650-med-lasgrans.psql').read_text()
+assert wrapper.count(r'\ir ') == 1
+assert r'\ir ../../supabase/migrations/20270120680650_cron_read_indexes.sql' in wrapper
+limit, = [line for line in wrapper.splitlines() if line.startswith('SET LOCAL')]
+assert limit == "SET LOCAL lock_timeout = '5s';"
 fixture = fixture.split('create table prov.manual_email_outbox')[0]
 fixture = re.sub(r'create table prov\.\w+ as table public\.\w+ with no data;', '', fixture)
 fixture = fixture.replace('ACTIVE_WINDOW','1440')
@@ -18,6 +23,8 @@ for name, fields in re.findall(r'insert into prov\.(\w+)\(([^)]+)\)', fixture):
     fixture = fixture.replace('insert into prov.' + name + '(', f"create table prov.{name} ({', '.join(columns)});\ninsert into prov.{name}(")
 for size in [1200,12000]:
     print('begin;')
+    print(limit)
+    print("do $$ begin if current_setting('lock_timeout') <> '5s' then raise exception 'lock_timeout'; end if; end $$;")
     print(fixture.replace('generate_series(1,12000)', f'generate_series(1,{size})'))
     for run in range(3):
         print('savepoint measure;')

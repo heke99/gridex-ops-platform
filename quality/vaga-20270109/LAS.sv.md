@@ -12,3 +12,7 @@ För varje körning bekräftade databasen att sju tabeller fortfarande hade dela
 **Rekommendation.** Behåll 680650 samlad vid den prövade storleken. Ändra ingen befintlig migrering. Bredare tabeller, större mängder äldre poster, andra samtidiga skrivningar och en större omgivande transaktion kan öka väntan. Före en verklig installation behöver ansvarig jämföra storleken mot en representativ kopia och mäta med samtidiga skrivningar. Avbryt vid lång låsväntan och planera separat installation om skrivpausen blir för stor. Ingen driftdatabas har lästs eller ändrats.
 
 [Provprogrammet](las.py) genererar SQL för en tom, fristående provdatabas. [Körningen](../../.github/workflows/vaga09-local.yml) använder en lokal anslutning i behållaren.
+
+## Högst fem sekunders väntan per lås
+
+[Det separata psql-provet](680650-med-lasgrans.psql) läser originalfilen en gång i en egen transaktion med `SET LOCAL lock_timeout = '5s'`. Originalet och dess kontrollsumma är oförändrade. Gränsen gäller väntan på varje lås, inte hur länge ett taget lås hålls. I samlingen behöver den som kör migreringarna sätta motsvarande gräns i samma transaktion före 680650. Att bara köra den vanliga migreringen ger ingen ny gräns. Kör inte indexen två gånger.
