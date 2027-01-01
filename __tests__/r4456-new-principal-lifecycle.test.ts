@@ -386,7 +386,9 @@ it('sparar och granskar bolagets egna avtals- och kontaktuppgifter', async () =>
   if (useCompanyScreens) {
     const details = (await import('@/app/admin/companies/[id]/page')).default
     const html = await page(details({ params: Promise.resolve({ id: company }) }))
-    if (html.includes('Koppling till fakturapartner')) {
+    const partner = await stack.db().query<{ missing: boolean }>("select to_regclass('public.billing_partner_customers') is null as missing")
+    if (partner.rows[0].missing) {
+      expect(html).toContain('Koppling till fakturapartner')
       expect(html).toContain('Kontrollera anslutningen till fakturapartnern och läs in sidan igen.')
       expect(html).not.toContain('Bolaget verkar redo att ansluta hemsidan.')
     }
