@@ -990,11 +990,25 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
         if (counterpartyReply?.requires_review === true) {
           throw new PermanentManualSendError('counterparty_reply_requires_review', 'Motparten har begärt komplettering eller nekat fullmakten. Granska ärendet innan nytt utskick.')
         }
+        const manualSwitch = request.request_type === 'supplier_switch_manual'
+        if (manualSwitch || recipientResolution.switch_binding) {
+          const proof = jsonObject(request.metadata)
+          const { switchMailDraft } = await import('@/lib/customer-operations/manualSwitchDraft')
+          const draft = manualSwitch && await switchMailDraft({
+            companyId, customerId: clean(request.customer_id) ?? '', siteId: clean(request.customer_site_id) ?? '',
+            gridOwnerId: clean(request.grid_owner_id) ?? '', contractId: clean(proof?.switch_contract) ?? '',
+            pointId: clean(proof?.switch_point) ?? '',
+          })
+          if (!draft || draft.binding !== proof?.switch_binding || draft.binding !== recipientResolution.switch_binding ||
+              draft.poaId !== request.poa_id || draft.addressHash !== request.site_address_hash) {
+            throw new PermanentManualSendError('manual_switch_changed', 'Kontrollera avtal, fullmakt och startdatum. Uppgifterna om bytet har ändrats.')
+          }
+        }
         const poaId = clean(request.poa_id)
         if (poaId) {
           const poa = await readPowerOfAttorneyForSend({ companyId, poaId })
           validatedPoa = poa
-          if (!poa || !manualPoaAllowsRequest(poa, request)) {
+          if (!poa || !manualPoaAllowsRequest(poa, request, new Date(), manualSwitch ? 'supplier_switch' : 'facility_information_lookup')) {
             throw new PermanentManualSendError(
               'poa_not_valid',
               'Fullmakten är inte längre giltig (återkallad, ersatt, utgången eller ännu inte giltig). Utskicket till nätägaren stoppades.',
