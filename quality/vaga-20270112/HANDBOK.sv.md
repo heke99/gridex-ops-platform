@@ -16,7 +16,7 @@ Välj avtal och hur kunden ska signera. **Inget avtal just nu** sparar bara kund
 
 Öppna [Byten och flyttar](/admin/operations/switches). Kontrollera underskrift, fullmakt, anläggning och önskad start. Vid bolagets första byte behöver ägaren kontrollera om anmälan väntar på godkännande.
 
-När nätägaren tar emot vanliga byten via mejl följer du mejlet i ärendet. Ägaren granskar mottagare och godkänner första mejlet. Därefter kan godkända utskick gå automatiskt. Skicka inte en egen kopia. Bekräfta start för kunden först när nätägarens besked och datum stämmer.
+Byten och inflyttningar anmäls alltid elektroniskt, aldrig via mejl. Saknar nätägaren elektronisk väg stannar ärendet för granskning och inget skickas. Skicka inte en egen anmälan via mejl. Bekräfta start för kunden först när nätägarens besked och datum stämmer.
 
 ## 3. Flytt
 
