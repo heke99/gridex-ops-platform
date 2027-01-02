@@ -119,6 +119,13 @@ async function assertAtomicOutboxClaim(claimCase) {
     '@/lib/supabase/service': mocks['@/lib/supabase/service'],
   })
   mocks['@/lib/ediel/prescribedResponse'] = loadTypeScriptModule('lib/ediel/prescribedResponse.ts')
+  // Det gemensamma stoppet läses med de riktiga modulerna. En tagen rad får aldrig släppas i det här provet.
+  mocks['@/lib/platform/sharedOutboundPause'] = loadTypeScriptModule('lib/platform/sharedOutboundPause.ts')
+  mocks['./sharedPause'] = loadTypeScriptModule('lib/ediel/outbox/sharedPause.ts', {
+    '@/lib/supabase/service': mocks['@/lib/supabase/service'],
+    '@/lib/supabase/tenantDb': mocks['@/lib/supabase/tenantDb'],
+    './batchJournal': { noteEdielOutboxBatch: async () => { throw new Error('Journal write without a claim') } },
+  })
   const { claimEdielOutboxItems } = loadTypeScriptModule('lib/ediel/outbox/claimOutboxItems.ts', mocks)
   let observedError
   try {
