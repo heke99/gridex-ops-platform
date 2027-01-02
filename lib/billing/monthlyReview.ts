@@ -18,6 +18,14 @@ export function isSharedBillingFailure(error: unknown): boolean {
   return false
 }
 
+export function underlayReviewReason(month: string, periodId: string, source: readonly Record<string, unknown>[], error: unknown) {
+  // Det gemensamma felet omfattar även felaktiga decimaltal. Ange enhetsfel bara om det syns i den egna leveransen.
+  if (error instanceof Error && error.message === 'billing_exact_kwh_source_required' && source.some(value => value.unit !== 'kWh')) {
+    return `Fakturaunderlaget för ${month} kräver mätvärden i kWh. Kontrollera enheten mot originalet och begär vid behov rättelse från nätägaren.`
+  }
+  return `Fakturaunderlaget för ${month} kunde inte bekräftas. Kontrollera leveransperiod ${periodId} innan nytt försök.`
+}
+
 type Source =
   | { table: 'billing_underlays' | 'customer_supply_periods'; id: string }
   | { customerId: string; meteringPointId: string | null }

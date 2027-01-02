@@ -1,4 +1,4 @@
-import { isSharedBillingFailure, leaveBillingReview } from "./monthlyReview";
+import { isSharedBillingFailure, leaveBillingReview, underlayReviewReason } from "./monthlyReview";
 import { paginatedRows, readReconciliationPages } from '@/lib/billing/underlayPages'
 import { withBillingLease } from "./monthLease";
 import {loadBillingMonthFrames} from './civilMonthAuthority'
@@ -755,7 +755,7 @@ async function generateBillingUnderlaysOnce(
         sourceRows: source.length, warnings: [message], heldPoint: { meteringPointId, message } });
       return;
     }
-    const description = `Fakturaunderlaget för ${input.billingMonth} kunde inte bekräftas. Kontrollera leveransperiod ${periodId} innan nytt försök.`;
+    const description = underlayReviewReason(input.billingMonth, periodId, source, error);
     await leaveBillingReview(input.companyId, { customerId, meteringPointId }, description, input.createdBy);
     results.push({ ...stopCustomer(customerId), underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
       sourceRows: source.length, warnings: [description] });

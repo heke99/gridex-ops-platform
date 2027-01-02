@@ -40,7 +40,7 @@ afterAll(async () => { await io.db?.close() })
 
 const minute = 60_000
 const run = () => processTenantEmailOutbox({ limit: 2 })
-const queue = async () => (await io.db.query(`select id,company_id,status,to_email,provider_idempotency_key,attempts
+const queue = async () => (await io.db.query<{ id: string; company_id: string; status: string; to_email: string; provider_idempotency_key: string; attempts: number }>(`select id,company_id,status,to_email,provider_idempotency_key,attempts
   from tenant_email_outbox order by to_email`)).rows
 async function prepare() {
   vi.stubEnv('VERCEL_ENV','production')
