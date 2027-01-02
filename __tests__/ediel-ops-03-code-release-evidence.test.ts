@@ -1377,7 +1377,10 @@ it.each(['foreign_rule_status', 'foreign_at_status', 'foreign_evidence', 'spec',
 // The historical DDQ port restores known bytes only; it does not run native cases.
 it('only the exact 10 GiB test compiler workflow is current and the 8 GiB predecessor stays historical', () => {
   const current = readFileSync('.github/workflows/ops-hardening.yml')
-  expect(sha256(current)).toBe(collection17WorkflowDigest)
+  expect(sha256(current)).toBe('4157a487ca933f072e9d5b2fa4417df86795fbf9a139142978130a3803d7ebf3')
+  const fourParts = reviewedSixUnitPartsWorkflow(current)
+  expect(sha256(fourParts)).toBe(collection17WorkflowDigest)
+  expect(reviewedSixUnitPartsWorkflow(fourParts)).toBe(fourParts)
   expect(sha256(reviewedCollection17ReplayWorkflow(current))).toBe(testCompilerHeapWorkflowDigest)
   const previous = reviewedTestCompilerHeap10GiB(current)
   expect(sha256(previous)).toBe('d5b408727f8b17ea7d8a7faac613a4134c5cfdf048abb43a3945515dd815bb18')
