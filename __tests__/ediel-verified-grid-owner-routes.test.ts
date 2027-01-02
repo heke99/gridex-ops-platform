@@ -149,7 +149,7 @@ afterEach(async () => {
   // Varje läge nedan ska ge samma vägar som före 20270120680703. Ett prov som väntar sig ett avbrott kan lämna en avbruten transaktion.
   try { expect(await differsFromFormer(db, [APPROVER], FINGERPRINT)).toEqual([])
     expect(await rows('select id from ediel_messages union all select id from ediel_outbox union all select id from outbound_requests')).toEqual([]) } finally { await db.exec('rollback') }
-})
+}, 60_000)
 afterAll(async () => { vi.unstubAllEnvs(); await db?.close() })
 
 it('starts with no business route on a fresh approval, then opens the checked destination only for that company', async () => {

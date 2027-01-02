@@ -38923,8 +38923,9 @@ BEGIN
   WHERE x.reply_family=p_family AND x.registry_route_id=p_registry;
  IF NOT FOUND THEN RETURN false; END IF;
  IF t.state='open' THEN RETURN true; END IF;
- IF t.state<>'missing' OR EXISTS(SELECT FROM public.ediel_route_profiles x
-  WHERE x.company_id=p_company_id AND x.environment='production' AND x.message_family='EDIEL_ACK'
+ IF (t.state='missing' OR (t.state='closed' AND gridex_ediel_readiness.reply_route_untouched_v1(p_company_id,t.profile_id))) IS NOT TRUE
+  OR EXISTS(SELECT FROM public.ediel_route_profiles x
+  WHERE x.company_id=p_company_id AND x.id IS DISTINCT FROM t.profile_id AND x.environment='production' AND x.message_family='EDIEL_ACK'
    AND x.metadata->>'replyFamily'=p_family AND x.receiver_ediel_id=t.receiver
    AND nullif(coalesce(x.receiver_subaddress,x.receiver_sub_address),'') IS NOT DISTINCT FROM t.subaddress AND NOT gridex_ediel_readiness.moved_registry_route_v1(x,p_registry)) THEN RETURN false; END IF;
  sender:=gridex_ediel_technical_ack.reply_sender_v1(p_company_id,p_family);
@@ -38932,6 +38933,10 @@ BEGIN
   OR NOT EXISTS(SELECT FROM public.ediel_mailboxes m WHERE m.environment='production' AND m.is_active AND lower(btrim(m.email_address))=lower(v_smtp_from)
    AND (m.company_id=p_company_id OR (m.company_id IS NULL AND m.is_shared_platform_mailbox))) THEN RETURN false; END IF;
 
+ -- Vår orörda väg finns redan. Den låses och prövas av samma kontroll som en ny.
+ IF t.state='closed' THEN
+  RETURN public.ediel_release_reply_route_v1(p_approver,p_company_id,t.profile_id,1,v_smtp_from,smtp_host,smtp_port)->>'status'='opened';
+ END IF;
  v_route_name:=concat_ws(' ','Kvittens',p_family,t.receiver,t.subaddress);
  INSERT INTO public.communication_routes(company_id,route_name,is_active,route_scope,route_type,target_system,target_email,environment_type,
   counterparty_ediel_id,auth_config)
@@ -39084,18 +39089,29 @@ BEGIN
   -- En registerväg som stängts och öppnats igen ser ut som i den godkända bilden. Öppnades den medan registret inte hade
   -- verifierat den är det ändå en ändring, så länge den är öppen och registerraden inte är verifierad.
   UNION SELECT 'routes' WHERE 'routes'=ANY(made) AND EXISTS(
-   SELECT FROM jsonb_array_elements(latest->'routes') now_open(item)
-   JOIN public.ediel_route_profiles r ON r.id::text=now_open.item->>'id' AND r.company_id=p_company_id AND r.environment='production'
-   JOIN public.platform_actor_routes p ON p.id::text=r.metadata->>'platform_actor_route_id'
-     OR EXISTS(SELECT FROM public.communication_routes cr WHERE cr.company_id=p_company_id AND cr.id=r.communication_route_id AND cr.auth_config->>'platform_actor_route_id'=p.id::text)
-     OR EXISTS(SELECT FROM public.company_market_party_routes m WHERE m.company_id=p_company_id AND m.route_profile_id=r.id AND m.platform_actor_route_id=p.id)
-   WHERE now_open.item->'is_active'='true' AND now_open.item->'is_enabled'='true' AND (p.is_verified AND p.status='active') IS NOT TRUE
-    AND EXISTS(SELECT FROM (
-      SELECT x.own_changes,(route.item->'is_active'='true' AND route.item->'is_enabled'='true') AS open,
-       lag(route.item->'is_active'='true' AND route.item->'is_enabled'='true') OVER (ORDER BY x.snapshot_version) AS was_open
+   -- Gå igenom bilderna en gång för alla vägar, inte en gång per väg.
+   WITH reopened AS MATERIALIZED (
+    SELECT DISTINCT history.id FROM (
+      SELECT route.item->>'id' AS id,x.own_changes,(route.item->'is_active'='true' AND route.item->'is_enabled'='true') AS open,
+       lag(route.item->'is_active'='true' AND route.item->'is_enabled'='true') OVER (PARTITION BY route.item->>'id' ORDER BY x.snapshot_version) AS was_open
       FROM public.ediel_configuration_snapshots x CROSS JOIN LATERAL jsonb_array_elements(x.payload->'routes') route(item)
-      WHERE x.company_id=p_company_id AND x.snapshot_version>=approved.snapshot_version AND x.payload ? 'active_rule_packs' AND route.item->>'id'=r.id::text
-     ) history WHERE history.open AND NOT history.was_open AND 'routes'=ANY(history.own_changes)))
+      WHERE x.company_id=p_company_id AND x.snapshot_version>=approved.snapshot_version AND x.payload ? 'active_rule_packs'
+     ) history WHERE history.open AND NOT history.was_open AND 'routes'=ANY(history.own_changes)
+   ), open_routes AS MATERIALIZED (
+    SELECT r.id,r.communication_route_id,r.metadata->>'platform_actor_route_id' AS registry_id
+    FROM public.ediel_route_profiles r WHERE r.company_id=p_company_id AND r.environment='production'
+     AND r.id::text IN (SELECT id FROM reopened)
+     AND r.id::text IN (SELECT now_open.item->>'id' FROM jsonb_array_elements(latest->'routes') now_open(item)
+      WHERE now_open.item->'is_active'='true' AND now_open.item->'is_enabled'='true')
+   ), linked AS MATERIALIZED (
+    SELECT registry_id AS id FROM open_routes
+    UNION SELECT cr.auth_config->>'platform_actor_route_id' FROM open_routes r
+     JOIN public.communication_routes cr ON cr.company_id=p_company_id AND cr.id=r.communication_route_id
+    UNION SELECT m.platform_actor_route_id::text FROM open_routes r
+     JOIN public.company_market_party_routes m ON m.company_id=p_company_id AND m.route_profile_id=r.id
+   )
+   SELECT FROM public.platform_actor_routes p
+   WHERE (p.is_verified AND p.status='active') IS NOT TRUE AND p.id::text IN (SELECT id FROM linked))
   ORDER BY 1);
 END $$;
 
@@ -39733,6 +39749,30 @@ BEGIN
     OR (SELECT bool_and(o.status IN ('sent','superseded')) FROM public.ediel_outbox o WHERE o.ediel_message_id = v_message AND o.company_id = p_company_id) THEN RETURN false; END IF;
   RETURN gridex_ediel_readiness.open_held_message_case_v1(p_company_id, v_message, t.metadata ->> 'directRefusal') = 'opened';
 END;
+$$;
+
+--
+-- Name: reply_route_untouched_v1(uuid, uuid); Type: FUNCTION; Schema: gridex_ediel_readiness; Owner: -
+--
+
+CREATE FUNCTION gridex_ediel_readiness.reply_route_untouched_v1(p_company_id uuid, p_profile_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+ SELECT EXISTS(SELECT FROM public.ediel_route_profiles p
+  JOIN public.communication_routes r ON r.id=p.communication_route_id AND r.company_id=p.company_id
+  JOIN public.ediel_route_history h ON h.route_profile_id=p.id AND h.company_id=p.company_id AND h.route_version=p.route_version
+  WHERE p.id=p_profile_id AND p.company_id=p_company_id AND p.environment='production' AND p.message_family='EDIEL_ACK' AND p.is_active
+   AND NOT p.is_enabled AND NOT p.is_production_ready AND p.production_mode='disabled'
+   AND p.metadata->>'materialized_from'='ediel_reply_routes'
+   AND NOT p.metadata ?| ARRAY['replyRouteBlockers','replyRouteCheckedAt','replyRouteOpenedAt','movedToPlatformActorRouteId','quarantineReason']
+   AND NOT r.is_active AND r.route_scope='ediel_ack' AND r.updated_at=r.created_at
+   AND p.route_version=1 AND h.change_reason='created'
+   AND h.snapshot->'is_enabled'='false' AND h.snapshot->'is_production_ready'='false' AND h.snapshot->>'production_mode'='disabled'
+   AND h.snapshot->'metadata'=p.metadata AND to_jsonb(p)@>(h.snapshot-ARRAY['updated_at','updated_by'])
+   AND NOT EXISTS(SELECT FROM public.ediel_route_history x WHERE x.route_profile_id=p.id AND x.id<>h.id)
+   AND NOT EXISTS(SELECT FROM public.audit_logs a WHERE a.company_id=p.company_id AND a.entity_id=p.id::text
+    AND a.action='ediel.reply_route_opened'));
 $$;
 
 --
@@ -41091,6 +41131,14 @@ BEGIN
      AND (r.valid_from IS NULL OR r.valid_from<=current_date) AND (r.valid_to IS NULL OR r.valid_to>=current_date)
      AND (r.application_reference IS NULL OR EXISTS(
       SELECT FROM jsonb_array_elements_text(cap->'codes') z(code) WHERE applications->z.code ? r.application_reference))
+   ), readiness AS MATERIALIZED (
+    -- Vyn sammanställer hela aktörsregistret. Läs den en gång, inte en gång per väg.
+    SELECT status.platform_market_actor_id AS actor_id,status.ediel_id,translate(status.org_number,' -','') AS org
+    FROM public.actor_readiness_status status
+    WHERE gridex_ediel_readiness.verified_grid_owner_family_v1(status,company.id,family)
+   ), owners AS MATERIALIZED (
+    SELECT x.id,x.company_id,x.platform_market_actor_id,x.ediel_id FROM public.grid_owners x
+    WHERE x.environment='production' AND (x.company_id=company.id OR x.company_id IS NULL)
    )
    SELECT jsonb_build_object('company',company.id,'owner',g.id,'registry',r.id,'actor',r.actor_id,'sender',company.production_ediel_id,
      'senderProof',sender_proof,'attestation',CASE WHEN cap->>'basis'='attested' THEN cap->>'evidenceReference' END,
@@ -41111,18 +41159,16 @@ BEGIN
      'source',src.source_sha256,'prepared',own.id,'version',own.route_version)
     FROM eligible r
     JOIN public.platform_market_actors a ON a.id=r.actor_id AND a.status='active' AND a.match_status='verified'
-    JOIN public.actor_readiness_status v ON v.platform_market_actor_id=r.actor_id AND v.ediel_id=r.party_id
-      AND translate(v.org_number,' -','') IS NOT DISTINCT FROM translate(a.org_number,' -','')
-      AND gridex_ediel_readiness.verified_grid_owner_family_v1(v,company.id,family)
+    JOIN readiness v ON v.actor_id=r.actor_id AND v.ediel_id=r.party_id
+      AND v.org IS NOT DISTINCT FROM translate(a.org_number,' -','')
     JOIN gridex_registry_import.route_market_current src ON src.route_id=r.id
     JOIN gridex_registry_import.route_market_sources evidence ON evidence.route_id=r.id AND evidence.source_sha256=src.source_sha256
       AND evidence.actor_id=r.actor_id AND evidence.market='EL' AND evidence.wire_tuple=r.wire
     -- En egen rad går före en plattformsrad. En avstängd egen rad är aldrig
     -- anledning att falla tillbaka på en annan. Andras egna rader syns inte.
     CROSS JOIN LATERAL (
-     SELECT x.*,count(*) OVER (PARTITION BY x.company_id) AS n FROM public.grid_owners x
-      WHERE x.environment='production' AND (x.company_id=company.id OR x.company_id IS NULL)
-        AND (x.platform_market_actor_id=r.actor_id OR x.ediel_id=r.party_id)
+     SELECT x.*,count(*) OVER (PARTITION BY x.company_id) AS n FROM owners x
+      WHERE (x.platform_market_actor_id=r.actor_id OR x.ediel_id=r.party_id)
       ORDER BY x.company_id NULLS LAST,x.id LIMIT 1
     ) g
 
@@ -343098,6 +343144,12 @@ REVOKE ALL ON FUNCTION gridex_ediel_readiness.relock_sender_profile_v1() FROM PU
 --
 
 REVOKE ALL ON FUNCTION gridex_ediel_readiness.reopen_cancelled_case_v1(p_company_id uuid, p_task_id uuid) FROM PUBLIC;
+
+--
+-- Name: FUNCTION reply_route_untouched_v1(p_company_id uuid, p_profile_id uuid); Type: ACL; Schema: gridex_ediel_readiness; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_ediel_readiness.reply_route_untouched_v1(p_company_id uuid, p_profile_id uuid) FROM PUBLIC;
 
 --
 -- Name: FUNCTION require_empty_test_company_v1(); Type: ACL; Schema: gridex_ediel_readiness; Owner: -

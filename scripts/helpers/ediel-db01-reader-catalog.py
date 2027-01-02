@@ -356,6 +356,9 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 53284552419: failed certificate program checks are tried again every hour. Same reader scope.
     'b7907ad932d72d030d575d546b904c123764188d2afa3786451c9835deda13f4':
         'bda7f7af16051c679f9a46678d0f83f58ba3fdcacc8d3e0f7447c3fdcb258c1e',
+    # Capture 53311393784: opening verified grid owner routes handles many owners within the time limit and prepared reply routes open when a company is approved. Same reader scope.
+    '6e657844e3d84462ae4e9d3999a02b83179c3f4602604d95b0d002232f0843dd':
+        'bda7f7af16051c679f9a46678d0f83f58ba3fdcacc8d3e0f7447c3fdcb258c1e',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
