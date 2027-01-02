@@ -90,7 +90,7 @@ jobs:
             --config=playwright.production-certification.config.mjs
       - name: Upload sanitized certification evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gridex-production-certification-preflight-${{ github.run_id }}
           path: |
@@ -147,7 +147,7 @@ jobs:
             --config=playwright.production-certification.config.mjs
       - name: Upload sanitized certification evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gridex-production-certification-tenant-bootstrap-${{ github.run_id }}
           path: |
@@ -213,7 +213,7 @@ jobs:
             --config=playwright.production-certification.config.mjs
       - name: Upload sanitized certification evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gridex-production-certification-tenant-admin-verify-${{ github.run_id }}
           path: |
@@ -273,7 +273,7 @@ jobs:
             --config=playwright.production-certification.config.mjs
       - name: Upload sanitized certification evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gridex-production-certification-live-customer-preflight-${{ github.run_id }}
           path: |

@@ -466,7 +466,7 @@ jobs:
           (target/'preflight.json').write_text(json.dumps(receipt,indent=2)+'\n')
           PY
       - name: Upload public runner preflight
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ediel-z05h-z08h-supplier-preflight-${{ github.run_id }}
           path: h05h08-native-preflight
@@ -702,7 +702,7 @@ jobs:
         run: python3 "$RUNNER_TEMP/h-source-admission.py" terminal
       - name: Upload redacted native proof
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ediel-z05h-z08h-supplier-native-${{ github.run_id }}
           path: h05h08-native-evidence
