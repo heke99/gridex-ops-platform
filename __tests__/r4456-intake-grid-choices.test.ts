@@ -45,7 +45,7 @@ beforeEach(() => {
 it.each(actors)('visar enbart id och namn för egna och gemensamma verifierade nät i %s', async companyId => {
   access.mockResolvedValue({ companyId, userId: 'operator' })
   const list = await listIntakeGridOwners(companyId, 'operator')
-  expect(access).toHaveBeenCalledWith(companyId, ['customers.write'])
+  expect(access).toHaveBeenCalledWith(companyId, { anyOf: ['customers.write', 'customers.register'] })
   expect(await listIntakePriceAreas(companyId, 'operator')).toEqual([{ code: 'SE3', name: 'Område' }])
   expect(list).toHaveLength(2)
   expect(list).toEqual(expect.arrayContaining([

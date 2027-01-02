@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache"
 import { createHash } from "node:crypto"
 
 import { isPlatformAdminContext, type GuardResult } from "@/lib/admin/guards"
-import { hasPermissionRequirement } from "@/lib/admin/accessModel"
+import { CUSTOMER_REGISTRATION_ACCESS, hasPermissionRequirement } from "@/lib/admin/accessModel"
 import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
 
 // Mirrors the manual signing-link action's contracts.write requirement.
@@ -14,7 +14,7 @@ function canSendForSignature(guard: GuardResult): boolean {
 }
 import { supabaseService } from "@/lib/supabase/service"
 import { registrationLimitErrors } from '@/lib/customers/registrationLimits'
-import { requireAdminCustomerIntakeContext, requireAdminCustomerRegistrationContext } from "@/lib/customers/adminIntakeScope"
+import { requireAdminCustomerIntakeContext } from "@/lib/customers/adminIntakeScope"
 import { parseCustomerImportFormData } from "@/lib/customers/importParser"
 
 
@@ -94,7 +94,7 @@ export async function createCustomerAction(
   formData: FormData,
 ): Promise<IntakeActionState> {
   try {
-    const { actor: guard, companyId } = await requireAdminCustomerRegistrationContext();
+    const { actor: guard, companyId } = await requireAdminCustomerIntakeContext(CUSTOMER_REGISTRATION_ACCESS);
     const actorUserId = guard.userId;
     let params = buildCreateCustomerParams(formData, actorUserId, companyId);
     if (!isPlatformAdminContext(guard) && !guard.permissions.includes("customers.write")) {
