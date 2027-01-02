@@ -2,6 +2,8 @@ import Link from "next/link";
 import ContractOfferAdminForm from "@/components/admin/contracts/ContractOfferAdminForm";
 import CustomerDisclosurePanel from "@/components/admin/customers/CustomerDisclosurePanel";
 import { publishContractVersionAction } from "./actions";
+import CompanyReadinessNotice, { COMPANY_READINESS_ID } from "@/components/admin/contracts/CompanyReadinessNotice";
+import { readCompanyGoLiveGaps } from "@/lib/contracts/companyReadiness";
 import { CONTRACT_LIFECYCLE_LABELS, contractLifecycleAllows } from "@/lib/contracts/lifecycle";
 import { CONTRACT_ADMIN_VIEW_LABELS, type ContractAdminView } from "@/lib/contracts/adminDto";
 import { listTenantContractProducts } from "@/lib/contracts/adminRepository";
@@ -12,7 +14,7 @@ import { tenantSelect } from "@/lib/supabase/tenantQuery";
 const VIEWS: ContractAdminView[] = ["draft", "active", "paused", "closed"];
 const LINK = "rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700";
 
-function ActivateForm({ companyId, offer }: { companyId: string; offer: ContractOfferRow }) {
+function ActivateForm({ companyId, offer, blocked }: { companyId: string; offer: ContractOfferRow; blocked: boolean }) {
   // Ett låst avtal med senare startdatum syns inte i kundregistreringen förrän det tas i bruk.
   const waiting = offer.lifecycle_status === "published" && !offer.internally_sellable_now;
   if (!waiting && !contractLifecycleAllows(offer.lifecycle_status, "publish_version")) return null;
@@ -20,7 +22,8 @@ function ActivateForm({ companyId, offer }: { companyId: string; offer: Contract
     <form action={publishContractVersionAction}>
       <input type="hidden" name="company_id" value={companyId} />
       <input type="hidden" name="id" value={offer.id} />
-      <button className="rounded-xl bg-emerald-700 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800">
+      <button disabled={blocked} aria-describedby={blocked ? COMPANY_READINESS_ID : undefined}
+        className="rounded-xl bg-emerald-700 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-400">
         {offer.lifecycle_status === "paused" ? "Ta i bruk igen" : "Kontrollera och ta i bruk"}
       </button>
     </form>
@@ -43,16 +46,19 @@ export default async function CompanyContractAuthoring({
   canEdit: boolean;
   canActivate: boolean;
 }) {
-  const [list, editOffer, portfolios] = await Promise.all([
+  const [list, editOffer, portfolios, gaps] = await Promise.all([
     listTenantContractProducts({ companyId, view, page, pageSize: 25 }),
     editOfferId && canEdit ? getContractOfferById(editOfferId, companyId) : null,
     tenantSelect(companyId, "portfolios", "id,name,code").eq("status", "active").order("name", { ascending: true }),
+    canActivate ? readCompanyGoLiveGaps(companyId, false) : [],
   ]);
+  const blocked = Boolean(gaps?.length);
   if (portfolios.error) throw portfolios.error;
   const href = (target: ContractAdminView, targetPage = 1) => `/admin/contracts?view=${target}&page=${targetPage}#own-contracts`;
 
   return (
     <>
+      <CompanyReadinessNotice gaps={gaps} />
       <CustomerDisclosurePanel
         id="create-contract"
         title={editOffer ? `Ändra ${editOffer.name}` : "Skapa avtal"}
@@ -66,7 +72,7 @@ export default async function CompanyContractAuthoring({
         {editOfferId && canEdit && !editOffer ? (
           <p role="alert" className="mt-3 text-sm font-semibold text-red-800">Avtalet hittades inte i det valda bolaget.</p>
         ) : null}
-        {editOffer && canActivate ? <div className="mt-4"><ActivateForm companyId={companyId} offer={editOffer} /></div> : null}
+        {editOffer && canActivate ? <div className="mt-4"><ActivateForm companyId={companyId} offer={editOffer} blocked={blocked} /></div> : null}
         <ContractOfferAdminForm
           key={`${companyId}:${editOffer?.id ?? "new"}:${zeroInvoiceFee ? "0" : ""}`}
           companyId={companyId}
@@ -105,7 +111,7 @@ export default async function CompanyContractAuthoring({
                       {contractLifecycleAllows(offer.lifecycle_status, "edit_draft") ? "Ändra utkast" : "Skapa ny version"}
                     </Link>
                   ) : null}
-                  {canActivate ? <ActivateForm companyId={companyId} offer={offer} /> : null}
+                  {canActivate ? <ActivateForm companyId={companyId} offer={offer} blocked={blocked} /> : null}
                 </div>
               </li>
             ))}

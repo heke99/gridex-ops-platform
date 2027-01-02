@@ -44,6 +44,9 @@ import {
   hasPermissionRequirement,
 } from "@/lib/admin/accessModel";
 import { contractFormAdvice } from "@/lib/admin/formAdvice";
+import CompanyReadinessNotice, { COMPANY_READINESS_ID } from "@/components/admin/contracts/CompanyReadinessNotice";
+import { readCompanyGoLiveGaps } from "@/lib/contracts/companyReadiness";
+import { contractBlockerMessage } from "@/lib/contracts/lifecycleErrors";
 import { toSafeContractError } from "@/lib/errors/safeActionErrors";
 import { OFFER_INVOICE_FEE_MESSAGE, offerHasInvoiceFee, zeroInvoiceFeeVersionHref } from "@/lib/customer-contracts/invoiceFeeRule";
 import ContractOfferAdminForm from "@/components/admin/contracts/ContractOfferAdminForm";
@@ -1093,6 +1096,9 @@ export default async function AdminContractsPage({
       };
     }
   }
+  // Visas före knappen. Samma fem villkor kontrolleras på nytt i databasen vid trycket.
+  const companyGaps = scope.companyId ? await readCompanyGoLiveGaps(scope.companyId, true) : [];
+  const companyBlocked = Boolean(companyGaps?.length);
   const previousOfferById = new Map<string, ContractOfferRow | null>();
   if (scope.companyId && offers.length > 0) {
     const scopedCompanyId = scope.companyId;
@@ -1160,10 +1166,11 @@ export default async function AdminContractsPage({
         <div className="xl:col-span-2">
           <ActionBanner success={actionSuccess} error={actionError} />
         </div>
+        {companyGaps === null || companyBlocked ? <div className="xl:col-span-2"><CompanyReadinessNotice gaps={companyGaps} /></div> : null}
         {diagnostic ? (
           <section className="rounded-3xl border border-indigo-200 bg-indigo-50 p-5 xl:col-span-2">
             <h2 className="font-black text-indigo-950">
-              Lazy-loadad avtalsdiagnostik
+              Kontroll av avtalet
             </h2>
             <p className="mt-1 text-xs text-indigo-800">
               Avtal {diagnostic.offerId}. Denna kontroll kördes endast för den
@@ -1179,12 +1186,12 @@ export default async function AdminContractsPage({
                   {
                     title: "Publiceringsreadiness",
                     value: diagnostic.readiness,
-                    empty: "Inga publiceringsblockerare.",
+                    empty: "Inget hindrar att avtalet tas i bruk.",
                   },
                   {
                     title: "Permanent radering",
                     value: diagnostic.deletionPreview,
-                    empty: "Inga raderingsblockerare.",
+                    empty: "Inget hindrar att avtalet raderas.",
                   },
                 ].map((group) => {
                   const blockers = diagnosticBlockers(group.value);
@@ -1211,16 +1218,10 @@ export default async function AdminContractsPage({
                               key={`${blocker.code ?? blocker.reason ?? "blocker"}-${index}`}
                               className="rounded-xl border border-amber-200 bg-amber-50 p-3"
                             >
-                              <strong>
-                                {blocker.code ?? blocker.reason ?? "blockerad"}
-                              </strong>
-                              {blocker.field ? ` · ${blocker.field}` : ""}
+                              <strong>{contractBlockerMessage(blocker)}</strong>
                               {typeof blocker.count === "number"
                                 ? ` · ${blocker.count} st`
                                 : ""}
-                              <span className="mt-1 block">
-                                {blocker.message ?? "Åtgärden är blockerad."}
-                              </span>
                             </li>
                           ))}
                         </ul>
@@ -1583,7 +1584,8 @@ export default async function AdminContractsPage({
                                 value={scope.companyId ?? ""}
                               />
                               <input type="hidden" name="id" value={offer.id} />
-                              <button className="w-full rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-black text-emerald-800">
+                              <button disabled={companyBlocked} aria-describedby={companyBlocked ? COMPANY_READINESS_ID : undefined}
+                                className="w-full rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-black text-emerald-800 disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-100 disabled:text-slate-600">
                                 {offer.lifecycle_status === "paused"
                                   ? "Kontrollera och återaktivera för kundregistrering"
                                   : "Kontrollera och aktivera för kundregistrering"}

@@ -99,7 +99,7 @@ function load(file: string) {
     if (name === './policy') return load('app/admin/customers/[id]/contracts/[contractId]/signature/policy.ts')
     if (name === '@/lib/customers/protectedIdentity') return { protectedCustomerAccess: async () => 'none', customerFileAccess: async () => 'none', protectedCustomerIds: async () => new Set(), RESTRICTED_CUSTOMER_MESSAGE: '' }
     if (name === '@/components/admin/customers/RestrictedCustomerNotice') return { default: () => null }
-    if (['@/lib/admin/customerCardAdvice', '@/lib/customer-contracts/signingRefusal', '@/lib/customer-contracts/organizationSigning', '@/lib/customer-contracts/noticePeriod', '@/lib/db/completeRead', '@/lib/time/swedishTime', '@/lib/platform/companyCounts'].includes(name)) return load(`${name.slice(2)}.ts`)
+    if (['@/lib/customer-contracts/ownPriceAuthor', '@/lib/admin/customerCardAdvice', '@/lib/customer-contracts/signingRefusal', '@/lib/customer-contracts/organizationSigning', '@/lib/customer-contracts/noticePeriod', '@/lib/db/completeRead', '@/lib/time/swedishTime', '@/lib/platform/companyCounts'].includes(name)) return load(`${name.slice(2)}.ts`)
     if (name === '@/components/metering/MeteringPointIdInput') return { MeteringPointIdInput: 'input' }
     if (name === '@/lib/ediel/production/firstZ03Consent') return { readFirstZ03Status: async () => ({ allowed: false }) }
     throw new Error(`Unexpected test dependency ${name}`)
@@ -395,7 +395,7 @@ it.each([
 ])('derives serializable next-step access from exact parent guard requirements: $rights', async ({ rights, customer, contracts, info, request }) => {
   permissions = rights
   await intake()
-  expect(receivedNextStepAccess).toEqual({ canReadCustomer: customer, canReadContracts: contracts, canReadInfoRequests: info, canRequestData: request, canUploadSignedContract: false })
+  expect(receivedNextStepAccess).toEqual({ canReadCustomer: customer, canReadContracts: contracts, canReadInfoRequests: info, canRequestData: request, canUploadSignedContract: false, canAuthorContract: false })
 })
 it('offers upload of an already signed agreement only to a registrar who may create contracts', async () => {
   permissions = ['customers.write', 'contracts.create']
@@ -408,5 +408,5 @@ it('offers upload of an already signed agreement only to a registrar who may cre
 it('retains the actual platform exception for all next-step access flags', async () => {
   platform = true
   await intake()
-  expect(receivedNextStepAccess).toEqual({ canReadCustomer: true, canReadContracts: true, canReadInfoRequests: true, canRequestData: true, canUploadSignedContract: true })
+  expect(receivedNextStepAccess).toEqual({ canReadCustomer: true, canReadContracts: true, canReadInfoRequests: true, canRequestData: true, canUploadSignedContract: true, canAuthorContract: true })
 })

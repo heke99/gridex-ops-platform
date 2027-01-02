@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const A = '00000000-0000-4000-8000-0000000000a1', B = '00000000-0000-4000-8000-0000000000b1'
 const io = vi.hoisted(() => ({
   context: { roles: [] as string[], permissions: [] as string[], companyId: '', isPlatformAdmin: false, userId: 'u' },
-  scopes: [] as unknown[], offers: [] as Record<string, unknown>[],
+  ready: {} as Record<string, boolean>, scopes: [] as unknown[], offers: [] as Record<string, unknown>[],
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push() {}, refresh() {} }), useSearchParams: () => new URLSearchParams(), usePathname: () => '/' }))
@@ -30,7 +30,7 @@ vi.mock('@/lib/customer-contracts/db', () => ({
 vi.mock('@/lib/supabase/tenantQuery', () => ({
   tenantSelect: (company: string) => {
     io.scopes.push(company)
-    const query = { eq: () => query, order: async () => ({ data: [], error: null }) }
+    const query = { eq: () => query, order: async () => ({ data: [], error: null }), maybeSingle: async () => ({ data: io.ready, error: null }) }
     return query
   },
 }))
@@ -50,6 +50,7 @@ const view = async (editOfferId?: string) => renderToStaticMarkup(await CompanyC
 }))
 beforeEach(() => {
   io.scopes = []
+  io.ready = { has_actor_setting: true, has_brp: true, has_prodat_route: true, has_utilts_route: true, has_sender_identity: true }
   io.offers = [
     { id: 'eget', company_id: A, name: 'Eget avtal', lifecycle_status: 'draft', version_number: 1 },
     { id: 'i-bruk', company_id: A, name: 'I bruk-avtal', lifecycle_status: 'published', internally_sellable_now: true, version_number: 2 },
@@ -66,6 +67,15 @@ describe('Bolagets avtal', () => {
     expect(html).toContain('Skapa ny version')
     expect(html).not.toMatch(/Annat bolags avtal|Plattformens mall/)
     expect(new Set(io.scopes)).toEqual(new Set([A]))
+  })
+  it('visar vad bolaget saknar före knappen och släcker den', async () => {
+    expect(await view()).not.toMatch(/disabled=""|Avtal kan inte tas i bruk/)
+    io.ready.has_prodat_route = false; io.ready.has_utilts_route = false
+    const html = await view()
+    expect(html.indexOf('Bolaget behöver godkännas för produktion först')).toBeGreaterThan(-1)
+    expect(html.indexOf('Bolaget behöver godkännas för produktion först')).toBeLessThan(html.indexOf('Kontrollera och ta i bruk'))
+    expect(html).toMatch(/<button disabled="" aria-describedby="bolaget-innan-avtal"/)
+    expect(html).toContain('data-avtal="nytt"')
   })
   it.each(['annat', 'mall'])('öppnar inte %s via adressen', async offer => {
     const html = await view(offer)
