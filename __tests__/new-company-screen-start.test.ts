@@ -1,3 +1,5 @@
+import { CANONICAL_LEGAL_MODULES } from '@/lib/legal/canonicalModules'
+import { getRoleProfilePermissions } from '@/lib/admin/accessModel'
 import { creation, companyStartMigrations } from './helpers/companyScreenFlow'
 // Punkt 66. Bara plattformen, kontona och provregistret finns vid start.
 // Alla ändringar av bolaget kommer från skärmens formulär eller dess efterarbete.
@@ -55,6 +57,19 @@ it.runIf(localChromium)('skapar ett helt nytt bolag via skärmen, godtar inbjuda
       await platform(db, false, companyStartMigrations)
     })
     expect((await stack.db().query('select id from companies')).rows).toEqual([])
+    // Snapshot platform decisions before anyone has registered the company.
+    const published = async () => (await stack.db().query<{module_key:string; id:string}>(`
+      select distinct on (t.module_key) t.module_key,v.id from legal_templates t join legal_template_versions v on v.legal_template_id=t.id
+      where v.status='published' and v.locked_at is not null and t.status='active'
+      order by t.module_key,v.version_number desc,v.published_at desc nulls last,v.created_at desc`)).rows
+    const catalog = async () => (await stack.db().query(`
+      select r.key, p.key permission, rp.effect from roles r join role_permissions rp on rp.role_id=r.id
+      join permissions p on p.id=rp.permission_id where r.is_active and p.is_active
+      order by r.key,p.key,rp.effect`)).rows
+    const before = {versions:await published(), roles:await catalog()}
+    expect(before.versions.map(v=>v.module_key).sort()).toEqual([...CANONICAL_LEGAL_MODULES].sort())
+    expect(before.roles.filter(r=>r.key==='company_admin' && r.effect==='allow').map(r=>r.permission).sort())
+      .toEqual([...new Set(getRoleProfilePermissions('company_admin'))].sort())
     let invitation: URL | undefined
     const local = globalThis.fetch
     globalThis.fetch = async (input, init) => {
@@ -114,6 +129,39 @@ it.runIf(localChromium)('skapar ett helt nytt bolag via skärmen, godtar inbjuda
       await page.goto(invitation!.href)
       await button('Acceptera inbjudan').click()
       await page.locator('body[data-accepted]').waitFor()
+      // Check the effective sources before the registrar opens the setup guide.
+      const current = (await stack.db().query<{company_id:string; membership_role:string}>(
+        'select company_id,membership_role from company_memberships where user_id=$1',[account.id])).rows
+      expect(current).toEqual([{company_id:expect.any(String),membership_role:'company_admin'}])
+      const tenant = current[0].company_id
+      const mine = async (sql:string) => (await stack.db().query(sql,[tenant])).rows
+      await stack.db().transaction(async tx => {
+        await tx.exec("set local role authenticated")
+        await tx.query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({role:'authenticated',sub:account.id})])
+        const access = (await tx.query<{ctx:{permissions:string[]}}>(
+          'select canonical_authenticated_tenant_context($1) ctx',[tenant])).rows[0].ctx
+        expect(access).toMatchObject({authorized:true,is_platform_admin:false,roles:['company_admin'],selected_company_id:tenant})
+        expect([...access.permissions].sort()).toEqual([...new Set(getRoleProfilePermissions('company_admin'))].sort())
+      })
+      expect(await published()).toEqual(before.versions)
+      expect(await catalog()).toEqual(before.roles)
+      expect(await mine(`select module_key,platform_template_version_id as id
+        from canonical_tenant_effective_legal_sources_v where company_id=$1
+        and effective_available and effective_source='platform_template' and tenant_override_id is null
+        order by module_key,platform_template_version_id`)).toEqual(before.versions)
+      expect(await mine(`select status,operating_environment,ediel_route_resolution_mode,
+        ediel_production_enabled,billing_automation_enabled,invoice_export_enabled from companies where id=$1`))
+        .toEqual([{status:'onboarding',operating_environment:'test',ediel_route_resolution_mode:'automatic',
+          ediel_production_enabled:false,billing_automation_enabled:false,invoice_export_enabled:false}])
+      const {DEFAULT_EMAIL_TEMPLATES} = await import('@/lib/email/emailTemplates')
+      const {DEFAULT_EMAIL_EVENT_RULES} = await import('@/lib/email/emailEvents')
+      const templates = await mine("select template_key from company_email_templates where company_id=$1 and language='sv' and is_active")
+      const rules = await mine('select event_key,template_key from email_event_rules where company_id=$1 and enabled and is_active')
+      expect(templates.map(row=>row.template_key).sort()).toEqual(DEFAULT_EMAIL_TEMPLATES.map(t=>t.template_key).sort())
+      expect(rules.map(r=>[r.event_key,r.template_key]).sort()).toEqual(DEFAULT_EMAIL_EVENT_RULES.map(r=>[r.event_key,r.template_key]).sort())
+      for (const table of ['user_permission_overrides','tenant_legal_overrides','tenant_contract_assignments','contract_offers']) {
+        expect(await mine('select 1 from '+table+' where company_id=$1'),table).toEqual([])
+      }
       stack.signIn(REGISTRAR)
       await page.goto(origin + guide)
       await field('company').selectOption({ label: companyName })
