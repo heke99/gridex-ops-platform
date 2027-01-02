@@ -131,6 +131,13 @@ describe('svar i samma tråd', () => {
     await queue(OWNER_A, 'En sak till.'); await processManualEmailOutbox()
     expect(sent()).toHaveLength(2)
   })
+  it('ett svar med kundens personnummer stoppas med en tydlig text', async () => {
+    await seed(`update customers set personal_number='19900101-1234' where id='${CUSTOMER}'`)
+    await expect(queue(OWNER_A, 'Kunden är 900101-1234.')).rejects.toThrow('Svaret innehåller kundens person- eller organisationsnummer och har inte skickats.')
+    expect(await outbox()).toEqual([])
+    await queue(OWNER_A, 'Numret finns via länken.')
+    expect(await outbox()).toHaveLength(1)
+  })
   it('text med kod visas som text', async () => {
     await queue(OWNER_A, '<script>x</script> & "y"\nrad två'); await processManualEmailOutbox()
     expect(sent()[0].html).toContain('&lt;script&gt;x&lt;/script&gt; &amp; &quot;y&quot;<br>rad två')
