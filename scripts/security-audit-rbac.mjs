@@ -221,6 +221,10 @@ const reviewedServiceClientFiles = new Set([
   "app/admin/ediel/ombud/HandoverFollowup.tsx",
   // 14.5: visar bara körstatus. gridex_admin_internal_job_status_v1 kräver superadministratör och nekar annars hela läsningen.
   "app/admin/system-health/internalJobPanel.tsx",
+  // Reviewed 2027-01-01 (81): the page calls requireAdminPageAccess first. The panel only calls
+  // gridex_admin_scheduled_outcomes_v1, which refuses everyone but an active super admin
+  // (actor_is_super_admin_v1) and returns job paths and times, never company or customer data.
+  "app/admin/system-health/scheduledJobPanel.tsx",
   // 13.9: båda åtgärderna kräver plattformsadministratör. Klienten anropar bara gridex_resolve_ediel_review_v1, som prövar
   // personen, bolaget, ärendet och versionen igen. Valt bolag måste vara ärendets bolag och kunna skrivas av användaren.
   "app/admin/ediel/unresolved/manualActions.ts",

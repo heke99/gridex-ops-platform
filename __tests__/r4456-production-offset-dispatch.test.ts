@@ -15,7 +15,7 @@ vi.mock('@/lib/integrations/billing/capway/auth', () => ({ resolveCapwayConnecti
   ({ companyId, environment, provider: 'capway_aptic', baseUrl: 'http://127.0.0.1', authMode: 'apikey', defaultPreferredChannel: 'Email', defaultPaymentProductCode: 'INVOICE', defaultPaymentCode: null, defaultPrintCode: null, defaultFormCode: null, defaultService: 'exempel', defaultFinancingMode: 'invoice_service' }) }))
 
 vi.setConfig({ testTimeout: 60_000 })
-setupSelfBillingDocuments(['20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement'], ['billing_underlay.export'])
+setupSelfBillingDocuments(['20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement', '20270120680658_shared_outbound_pause'], ['billing_underlay.export'])
 
 /** Provet har en öppen transaktion. Varje anrop får en egen återställningspunkt, som en egen transaktion i tjänsten. */
 function nested(): PGlite {

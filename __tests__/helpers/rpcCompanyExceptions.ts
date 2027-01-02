@@ -145,6 +145,7 @@ export const CROSS_COMPANY: Record<string, string> = {
 
 /** Egna id ger samma utfall som okända, så likheten säger mindre. Bolagsprovet och kravet på oförändrade rader hos B gäller ändå. */
 export const WEAK_CONTROL: Record<string, string> = {
+  ediel_scoped_capability_readiness_v1: 'Saknar verifierat versionskvitto i grundprovet. Med giltigt kvitto och godkänd egen kontroll nekas ett annat bolag samma meddelande i ediel-s4-fingerprint-gates-sql.',
   ediel_verified_grid_owner_switch_v1: 'Saknar godkänd sändningsväg i grundprovet. Både aktivt bolag och byte av nätägare prövas med en riktig väg i ediel-verified-grid-owner-switch.',
   ediel_verified_intake_grid_owners_v1: 'Saknar verifierat aktörsunderlag i grundprovet. Listan och enskilt val med verkliga registerrader prövas i ediel-verified-grid-owner-link.',
   ediel_open_verified_grid_owner_route_v1: 'Utan ett godkänt registeroriginal hålls alla vägar tillbaka. Med ett sådant original prövas bytena mellan två bolag i ediel-verified-grid-owner-routes.',
@@ -193,6 +194,8 @@ export const WEAK_CONTROL: Record<string, string> = {
 
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
+  gridex_data_quality_active_status_v1: 'Ren jämförelse av ett statusord. Tar inget bolag och läser inga rader.',
+  gridex_reconcile_data_quality_v1: 'Bara service_role. Tar bara bolaget och rättar det bolagets egna kvalitetsärenden. Provet kräver att inga rader hos bolag B ändras.',
   ediel_registry_route_sources_v1: 'Plattformens gemensamma aktörsvägar saknar bolagsnyckel. Endast tjänsten får läsa dem. Behörighet och 300 vägar prövas i ediel-registry-route-sources-sql.',
   gridex_metering_period_attribution_mode_v1: 'Tar bara bolags-id. Enbart service_role får läsa läget för det angivna bolaget. Båda lägena och standardvärdet prövas i r4456-rpc-company-isolation.',
   gridex_admin_onboard_ediel_supplier_v1: '!Bara service_role och plattformsadministratör. Tar bolag och aktörer ur det gemensamma aktörsregistret, aldrig en rad hos ett bolag. Hela vägen prövas i ediel-s12-supplier-onboarding.',

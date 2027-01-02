@@ -699,6 +699,33 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_undo_invoice_file_handoff_v1: { args: handoffArgs, prepare: () => handoffDone },
   gridex_close_customer_lifecycle_v1: [{ args: () => ({ p_mode: 'terminate' }) }, { args: () => ({ p_mode: 'move_out', p_create_follow_up_task: true }) }],
   gridex_confirmed_switch_ahead_v1: { prepare: () => confirmedAhead },
+  ediel_scoped_capability_readiness_v1: {
+    args: pick => ({ p_legal_actor_id: pick('companies'), p_actor_role: 'electricity_supplier', p_family: 'PRODAT', p_code: 'Z03',
+      p_subtype: 'L', p_assignment_id: null, p_release_sha: 'a'.repeat(64), p_rulepack_hash: 'b'.repeat(64) }),
+    prepare: () => "update public.ediel_messages set environment='production',direction='outbound',message_family='PRODAT',message_code='Z03'",
+  },
+  gridex_end_customer_on_request_v1: [
+    { args: () => ({ p_mode: 'terminate', p_ended_by: 'customer' }) },
+    { args: () => ({ p_mode: 'archive', p_ended_by: 'switch' }) },
+  ],
+  gridex_data_quality_source_exists_v1: [
+    ['metering_point', 'metering_points'], ['customer', 'customers'], ['metering_value', 'metering_values'],
+    ['ediel_message', 'ediel_messages'], ['grid_owner_data_request', 'grid_owner_data_requests'],
+  ].map(([type, table]) => ({ args: pick => ({ p_entity_type: type, p_entity_id: pick(table) }) })),
+  // Anläggningen har både förbrukning och produktion, så att kundens avtal avgör riktningen.
+  gridex_metering_day_direction_v1: {
+    args: () => ({ p_from: '2026-12-01T23:00:00Z', p_to: '2026-12-02T23:00:00Z' }),
+    prepare: () => `${estimatePoint}; update public.metering_points set product_direction='mixed';
+      update public.customer_supply_periods set customer_contract_id=null,market_start_at=null,market_end_at=null,actual_start_date=null,actual_end_date=null,source='manual';
+      update public.customer_contracts k set customer_id=s.customer_id,metering_point_id=s.metering_point_id,status='active',energy_direction='consumption',
+        actual_start_date='2026-01-01',ends_at=null from public.customer_supply_periods s where s.company_id=k.company_id and s.contract_id=k.id`,
+  },
+  // Kunden och avtalet hör ihop hos båda bolagen. En främmande rad ska nekas exakt som en okänd.
+  gridex_queue_customer_contract_signature_command_v1: {
+    actor: 'platform',
+    args: () => ({ p_recipient_email: 'recipient@example.invalid', p_channel: 'internal', p_expires_in_hours: 24, p_command_id: null, p_expected_request_id: null }),
+    prepare: () => `update public.customer_contracts k set customer_id=c.id from public.customers c where c.company_id=k.company_id`,
+  },
   gridex_end_customer_keep_switch_v1: [ending('archive', 'company'), ending('terminate', 'customer'), ending('move_out', 'company')],
   gridex_register_customer_lifecycle_decision_v1: [decision('withdrawal', 'customer'), decision('withdrawal', 'contract', 'customer_contracts'), decision('cancelled', 'contract', 'customer_contracts'),
     decision('withdrawal', 'site', 'customer_sites'), decision('withdrawal', 'metering_point', 'metering_points')],
