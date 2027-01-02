@@ -19,6 +19,7 @@ it.each([
 
 it('avråder från att upprepa ett osäkert beslut utan motstridiga råd',()=>{
   const result = adminProblem('GX-DECISION','Kontrollera uppgifterna och försök igen.','verify')
+  expect(result).toContain('Kontrollera uppgifterna. Läs in statusen')
   expect(result).not.toMatch(/försök igen/i)
   expect(result).toContain('Upprepa inte åtgärden')
 })

@@ -41,6 +41,12 @@ it('previews the recalculated earliest date, preserves specific dates and leaves
     expect(preview('earliest_possible', '2026-03-30')).toEqual({ start: '2026-04-03', lastWithdrawalDay: '2026-03-30' })
     expect(preview('specific_date', '2026-03-30').start).toBe('2026-03-30')
     expect(preview('specific_date', null).start).toBeNull()
+    expect(preview('specific_date', '2026-03-29T22:00:00Z')).toEqual(preview('specific_date', '2026-03-30'))
+    expect(preview('earliest_possible', '2026-03-29T22:00:00Z')).toEqual(preview('earliest_possible', '2026-03-30'))
+    expect(preview('specific_date', '2026-03-29T22:00:00').start).toBeNull()
+    expect(switchWithdrawalBySite([{ ...contract, requested_start_mode: 'earliest_possible',
+      requested_start_date: '2026-03-30', calculated_earliest_start_date: '2026-04-31T09:30:00Z' }],
+      'own', 'customer').site.start).toBeNull()
   } finally { vi.useRealTimers() }
 })
 const companies = ['own','agent-one','agent-two']

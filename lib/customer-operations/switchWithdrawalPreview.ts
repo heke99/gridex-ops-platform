@@ -1,5 +1,5 @@
 import { calculateEarliestSwitchStartDate } from '@/lib/operations/switchStartDate'
-import { strictIsoDate } from '@/lib/time/stockholm'
+import { contractCalendarDate } from '@/lib/customer-contracts/operationalDates'
 import { switchWithdrawalDeadline, type SwitchWithdrawalContract } from './switchWithdrawal'
 
 type Contract = SwitchWithdrawalContract & {
@@ -20,10 +20,11 @@ export type WithdrawalBySite = Record<string, { start: string | null; lastWithdr
 
 function previewStart(contract: Contract) {
   try {
-    if (contract.requested_start_mode === 'specific_date') return strictIsoDate(contract.requested_start_date)
+    if (contract.requested_start_mode === 'specific_date') return contractCalendarDate(contract.requested_start_date)
     if (contract.requested_start_mode === 'earliest_possible') {
-      const agreed = strictIsoDate(contract.requested_start_date ?? contract.expected_start_at ?? contract.starts_at)
-      const calculated = contract.calculated_earliest_start_date == null ? null : strictIsoDate(contract.calculated_earliest_start_date)
+      const agreed = contractCalendarDate(contract.requested_start_date ?? contract.expected_start_at ?? contract.starts_at)
+      const calculated = contract.calculated_earliest_start_date == null ? null : contractCalendarDate(contract.calculated_earliest_start_date)
+      if (!agreed || (contract.calculated_earliest_start_date != null && !calculated)) return null
       const requestedStartDate = calculated && calculated > agreed ? calculated : agreed
       return calculateEarliestSwitchStartDate({ requestType: 'switch', requestedStartDate }).effectiveStartDate
     }
