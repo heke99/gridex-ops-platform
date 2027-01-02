@@ -13,7 +13,7 @@ function canSendForSignature(guard: GuardResult): boolean {
   return isPlatformAdminContext(guard) || hasPermissionRequirement(guard.permissions, { anyOf: ["contracts.write", "contracts.request_signature"] })
 }
 import { supabaseService } from "@/lib/supabase/service"
-import { registrationLimitErrors } from '@/lib/customers/registrationLimits'
+import { CUSTOMER_EXISTS, registrationLimitErrors } from '@/lib/customers/registrationLimits'
 import { requireAdminCustomerIntakeContext } from "@/lib/customers/adminIntakeScope"
 import { parseCustomerImportFormData } from "@/lib/customers/importParser"
 
@@ -97,7 +97,8 @@ export async function createCustomerAction(
     const { actor: guard, companyId } = await requireAdminCustomerIntakeContext(CUSTOMER_REGISTRATION_ACCESS);
     const actorUserId = guard.userId;
     let params = buildCreateCustomerParams(formData, actorUserId, companyId);
-    if (!isPlatformAdminContext(guard) && !guard.permissions.includes("customers.write")) {
+    const newCustomersOnly = !isPlatformAdminContext(guard) && !guard.permissions.includes("customers.write");
+    if (newCustomersOnly) {
       const limits = registrationLimitErrors(params);
       if (Object.keys(limits).length > 0) throw createValidationErrorFromFieldErrors(limits);
     }
@@ -221,6 +222,7 @@ export async function createCustomerAction(
     try {
       customer = await createCustomerGraph(params, {
         autoSendSigningLink: { actorCanWriteContracts: canSendForSignature(guard) },
+        newCustomerOnly: newCustomersOnly ? CUSTOMER_EXISTS : undefined,
         onCoreCommitted: async (receipt) => {
           if (!intake) throw new Error('intake_receipt_unavailable')
           const result = {review_required:true,customer_id:receipt.customer_id,created_site_id:receipt.site_id,

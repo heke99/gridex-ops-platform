@@ -14,7 +14,7 @@ export function GridOwnerLinkPanel({ companyId, customerId, requestId, supplier,
   const [message, act, pending] = useActionState(gridOwnerLinkAction, '')
   return (
     <div className="mt-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800">
-      <p><span className="font-semibold text-slate-950">{supplier ? 'Elhandlarens länk:' : 'Nätägarens länk:'}</span> {link.stop ? STOPPED[link.stop] ?? STOPPED.closed : `Gäller till ${formatSwedishTime(link.expiresAt)}`}</p>
+      <p><span className="font-semibold text-slate-950">{supplier ? 'Elhandlarens länk:' : 'Nätägarens länk:'}</span> {link.stop ? STOPPED[link.stop] ?? STOPPED.closed : `Gäller till ${formatSwedishTime(link.expiresAt)}`}{link.waiting ? '. En ny länk väntar på att skickas.' : ''}</p>
       <details className="mt-2"><summary className="cursor-pointer font-semibold">Visa händelser</summary>
         <ul className="mt-2 space-y-1">{link.events.map((event, index) => <li key={index}>{formatSwedishTime(event.at)} · {EVENTS[event.event] ?? 'Händelse'}</li>)}</ul>
       </details>

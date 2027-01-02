@@ -1253,7 +1253,7 @@
     "20270120680761_contract_permission_per_company.sql": "5ebad1e971b8aabd8c43a6a9799e7e219b445860cb97dabad9c6ab0d3da6c4d8",
     "20270120680762_customer_service_registers_customers.sql": "af52c8a15eb62f3c0d2a456d4a800179c5d42fcd0484a6b5facbfadba6272853",
     "20270120680770_grid_owner_channels.sql": "cf4494e89d69cc15dfa0a4fff3b7f0c6a02d42b79184d9afae727f6cc7614d3d",
-    "20270120680771_grid_owner_secure_links.sql": "4861edc0711a346e7238fe5d84632daf084ecbd4a03699fd313e7ad6000fcd84",
+    "20270120680771_grid_owner_secure_links.sql": "76dee2f0c567cfddf99a7ae711c0944da8838c56ab8cfb719c4ebf4e3f92650f",
     "20270120680780_planned_grid_owner_address.sql": "0a06d9f8c3d4815f3d57a451bfa4b46359e20a0212c6c78ce72e56b3f5ce7bbd"
   }
 }

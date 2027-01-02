@@ -126,9 +126,9 @@ describe('Eget pris i registreringen', () => {
     expect(html(false, {})).toContain(who)
   })
   it('visar kundtjänst prislistan men inga fält för egna priser eller för att ändra en befintlig kund', () => {
-    const fields = ['contractTypeOverride', 'overrideReason', 'fixedPriceOrePerKwh', 'monthlyFeeSek', 'bindingMonths', 'optionalFeeLines']
+    const fields = ['contractTypeOverride', 'overrideReason', 'fixedPriceOrePerKwh', 'monthlyFeeSek', 'bindingMonths', 'optionalFeeLines', 'duplicateResolution', 'existingCustomerId']
     const agent = html(false, { contractOfferId: 'o' }, false)
-    for (const field of ['contractOfferId', 'contractSigningMethod', 'facilityId', 'meterPointId', 'duplicateResolution']) expect(agent).toContain(`name="${field}"`)
+    for (const field of ['contractOfferId', 'contractSigningMethod', 'facilityId', 'meterPointId']) expect(agent).toContain(`name="${field}"`)
     for (const field of fields) { expect(agent).not.toContain(`name="${field}"`); expect(html(false, {})).toContain(`name="${field}"`) }
     expect(agent).not.toContain('value="update_existing"')
     expect(agent).not.toContain('value="uploaded_signed"')

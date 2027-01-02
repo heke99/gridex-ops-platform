@@ -773,8 +773,8 @@ export type CreateCustomerGraphOptions = {
    * not email customers.
    */
   autoSendSigningLink?: { actorCanWriteContracts: boolean }
-  /** Skapa bara en ny kund. Finns kunden, anläggningen eller mätpunkten redan stoppas registreringen utan ändring. */
-  newCustomerOnly?: boolean
+  /** Skapa bara en ny kund. Finns kunden, anläggningen eller mätpunkten redan stoppas registreringen utan ändring och texten visas. */
+  newCustomerOnly?: string
 }
 
 export const NEW_CUSTOMER_ONLY = "Kunden eller anläggningen verkar redan finnas i bolaget. En ansvarig behöver kontrollera ansökan innan den kopplas."
@@ -791,7 +791,7 @@ export async function createCustomerGraph(
 
   const duplicateMatches = await findIntakeDuplicateMatches(params);
   if (options.newCustomerOnly && (params.existingCustomerId || duplicateMatches.some((match) => match.severity === "critical"))) {
-    throw new IntakeValidationError(NEW_CUSTOMER_ONLY, {});
+    throw new IntakeValidationError(options.newCustomerOnly, {});
   }
   const duplicateWarnings = duplicateWarningsFromMatches(duplicateMatches);
   const normalizedFirstName = normalizeOptionalString(params.firstName);
@@ -1203,7 +1203,7 @@ export async function createCustomerGraph(
   }, tenantContext);
 
   if (!result.ok) {
-    if (options.newCustomerOnly) throw new IntakeValidationError(NEW_CUSTOMER_ONLY, {});
+    if (options.newCustomerOnly) throw new IntakeValidationError(options.newCustomerOnly, {});
     throw new IntakeValidationError(
       `Kundmatchningen är tvetydig och kräver manuell granskning. Referens: ${result.correlation_id}.`,
       { existingCustomerId: "Flera möjliga kunder hittades. Välj kund uttryckligen eller skapa separat efter granskning." },

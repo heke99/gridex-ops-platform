@@ -1554,7 +1554,7 @@ export default function CustomerIntakeForm({
           </label>
         </Section>
 
-        <Section
+        {nextStepAccess.canChangeCustomers ? <Section
           title="6. Dubblett och granskning"
           description="Om kunden kanske redan finns sparas den ändå – du får en påminnelse att kontrollera."
         >
@@ -1578,9 +1578,9 @@ export default function CustomerIntakeForm({
               <option value="add_contract_to_existing">
                 Lägg till avtal på befintlig kund
               </option>
-              {nextStepAccess.canChangeCustomers ? <option value="update_existing">
+              <option value="update_existing">
                 Uppdatera befintlig kund och lägg till data
-              </option> : null}
+              </option>
               <option value="create_separate_confirmed">
                 Skapa separat kund trots varning
               </option>
@@ -1616,7 +1616,13 @@ export default function CustomerIntakeForm({
             />
             <FieldError state={state} name="duplicateOverrideReason" />
           </label>
-        </Section>
+        </Section> : <Section
+          title="6. Dubblett och granskning"
+          description="Finns kunden redan sparas inget. Be då en ansvarig lägga till avtalet."
+        >
+          <FieldError state={state} name="duplicateResolution" />
+          <FieldError state={state} name="existingCustomerId" />
+        </Section>}
 
         <Section
           title="7. Nästa steg"

@@ -95,8 +95,8 @@ async function readContext(link: Bound) {
   return { request, mail, customer, site, poa }
 }
 
-async function queueMail(company: string, id: string, row: Row) {
-  const now = new Date().toISOString(), key = `grid-owner-link:${id}`
+async function queueMail(company: string, id: string, row: Row, attempt = id) {
+  const now = new Date().toISOString(), key = `grid-owner-link:${attempt}`
   const { error } = await tenantInsert(company, 'manual_email_outbox', { ...row, id, attachments: [], status: 'queued',
     provider: 'resend', idempotency_key: key, provider_idempotency_key: key, actual_recipient_email: row.to_email, external_delivery: true,
     next_attempt_at: now, queued_at: now })
@@ -204,11 +204,19 @@ export async function sendNewGridOwnerLink(input: { companyId: string; requestId
   const rendered = renderManualEmailTemplate('new_link', { secure_link: secureLinkMark(), case_reference: text(request.case_reference),
     facility_reference: text((site.data as Row | null)?.facility_id), ops_sender_name: text(process.env.MANUAL_GRID_OWNER_SENDER_NAME) ?? 'Gridex Operations',
     tenant_company_name: text(company.data?.legal_name) ?? text(company.data?.name), tenant_organization_number: text(company.data?.org_number) })
-  await queueMail(input.companyId, randomUUID(), { request_id: input.requestId, to_email: recipient.selected_to_email, from_email: mailbox.fromEmail,
+  // Nyckeln bygger på det senaste länkmejlet som är avslutat. Två klick ger då samma nyckel, och databasen tar bara emot det första mejlet.
+  const mails = await tenantSelect(input.companyId, 'manual_email_outbox', 'id,status,recipient_resolution').eq('request_id', input.requestId).order('created_at', { ascending: false })
+  if (mails.error) throw mails.error
+  const last = ((mails.data ?? []) as unknown as Row[]).find(mail => record(mail.recipient_resolution).secure_link && !['queued', 'sending', 'blocked_tenant_state'].includes(String(mail.status)))
+  try {
+    await queueMail(input.companyId, randomUUID(), { request_id: input.requestId, to_email: recipient.selected_to_email, from_email: mailbox.fromEmail,
     reply_to: mailbox.replyToEmail ?? mailbox.fromEmail, subject: rendered.subject, body_html: rendered.bodyHtml, body_text: rendered.bodyText,
     recipient_resolution: { ...recipient, ...(supplier ? { resolution_mode: 'real_current_supplier_contact', contact_source_table: 'platform_actor_contacts', actual_supplier_contact_email: party.contact.email,
       supplier_id: metadata.supplier_id, supplier_actor_id: metadata.supplier_actor_id, supplier_contact_id: metadata.supplier_contact_id } : { recipient_contact_channel_id: party.contact.contactChannelId }),
       contact_channel_type: channelType, follow_up_kind: NEW_LINK_KIND,
-      content_version: GRID_OWNER_MAIL_VERSION, secure_link: await buildPoaEvidence(input.companyId, party.poa), template_key: rendered.templateKey, template_version: rendered.templateVersion } })
+      content_version: GRID_OWNER_MAIL_VERSION, secure_link: await buildPoaEvidence(input.companyId, party.poa), template_key: rendered.templateKey, template_version: rendered.templateVersion } }, `new:${input.requestId}:${last?.id ?? 'first'}`)
+  } catch (failure) {
+    if ((failure as { code?: string }).code !== '23505') throw failure
+  }
   return 'queued'
 }

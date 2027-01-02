@@ -82,10 +82,12 @@ create function public.gridex_issue_grid_owner_link_v1(p_company_id uuid,p_outbo
 language plpgsql security definer set search_path=pg_catalog as $$
 declare o public.manual_email_outbox%rowtype; r public.grid_owner_information_requests%rowtype; l gridex_grid_owner_links.links%rowtype;
 begin
+ -- Ärendet låses först. En handläggare som återkallar samtidigt hinner då antingen före eller efter, aldrig mitt i.
+ select * into r from public.grid_owner_information_requests where company_id=p_company_id
+   and id=(select request_id from public.manual_email_outbox where id=p_outbox_id and company_id=p_company_id) for update;
  select * into o from public.manual_email_outbox where id=p_outbox_id and company_id=p_company_id
    and status='sending' and locked_by=p_worker and external_delivery;
  if not found then raise exception 'grid_owner_link_claim_missing' using errcode='23514'; end if;
- select * into r from public.grid_owner_information_requests where id=o.request_id and company_id=p_company_id for update;
  if r.id is null or r.poa_id is null or r.channel is distinct from 'manual_email'
    or not gridex_grid_owner_links.recipient_known_v1(r)
  then raise exception 'grid_owner_link_request_invalid' using errcode='23514'; end if;
@@ -192,27 +194,46 @@ create function gridex_grid_owner_links.staff_v1(c uuid) returns boolean languag
  select auth.uid() is not null and auth.role()='authenticated' and public.gridex_is_current_session_allowed() is true
   and public.gridex_actor_has_company_permission(auth.uid(),c,'communication.write') is true
 $$;
+-- Ärendets mejl med länk som inte har lämnats till e-posttjänsten. Koder och svar räknas inte.
+create function gridex_grid_owner_links.waiting_mails_v1(c uuid,request uuid) returns setof uuid language sql stable security definer set search_path=pg_catalog as $$
+ select o.id from public.manual_email_outbox o where o.company_id=c and o.request_id=request and position('[[personlig-lank]]' in o.body_html)>0
+  and (o.status in('queued','blocked_tenant_state') or o.status='sending' and not exists(select from gridex_grid_owner_links.links l where l.id=o.id))
+$$;
 create function public.gridex_grid_owner_link_status_v1(p_company_id uuid,p_request_id uuid) returns jsonb
 language plpgsql stable security definer set search_path=pg_catalog as $$
 begin
  if gridex_grid_owner_links.staff_v1(p_company_id) is not true then raise exception 'grid_owner_link_forbidden' using errcode='42501'; end if;
  return (select jsonb_build_object('sentAt',l.created_at,'expiresAt',l.expires_at,'usedAt',l.used_at,
    'stop',coalesce(gridex_grid_owner_links.stop_v1(l),case when l.used_at is not null then 'used' end),
-   'revocable',l.revoked_at is null and (case when l.used_at is null then l.expires_at else l.session_expires_at end)>clock_timestamp(),
+   'waiting',w.waiting,
+   'revocable',w.waiting or l.revoked_at is null and (case when l.used_at is null then l.expires_at else l.session_expires_at end)>clock_timestamp(),
    'events',(select coalesce(jsonb_agg(jsonb_build_object('event',e.event,'reason',e.reason,'at',e.at) order by e.id desc),'[]')
      from (select * from gridex_grid_owner_links.events where link_id=l.id order by id desc limit 20) e))
-  from gridex_grid_owner_links.links l where l.company_id=p_company_id and l.request_id=p_request_id order by l.created_at desc limit 1);
+  from gridex_grid_owner_links.links l cross join (select exists(select from gridex_grid_owner_links.waiting_mails_v1(p_company_id,p_request_id)) waiting) w
+  where l.company_id=p_company_id and l.request_id=p_request_id order by l.created_at desc limit 1);
 end $$;
 create function public.gridex_revoke_grid_owner_link_v1(p_company_id uuid,p_request_id uuid) returns boolean
 language plpgsql security definer set search_path=pg_catalog as $$
-declare changed integer;
+declare changed integer; stopped integer;
 begin
  if gridex_grid_owner_links.staff_v1(p_company_id) is not true then raise exception 'grid_owner_link_forbidden' using errcode='42501'; end if;
+ perform 1 from public.grid_owner_information_requests where id=p_request_id and company_id=p_company_id for update;
+ if not found then return false; end if;
+ -- Ett mejl som väntar skulle annars ge en ny länk efter återkallelsen.
+ update public.manual_email_outbox set status='failed',delivery_status='failed',last_error_code='grid_owner_link_revoked',
+   last_error='Länken återkallades innan mejlet skickades. Skicka en ny länk om uppgifterna fortfarande behövs.',
+   next_attempt_at=null,locked_at=null,locked_by=null,failed_at=now(),updated_at=now()
+  where company_id=p_company_id and id in(select gridex_grid_owner_links.waiting_mails_v1(p_company_id,p_request_id));
+ get diagnostics stopped=row_count;
+ -- Om det var det första mejlet väntar ärendet inte längre på svar.
+ if stopped>0 then update public.grid_owner_information_requests set status='needs_review',dispatch_status='failed',last_error_code='grid_owner_link_revoked',
+   last_error_message='Länken återkallades innan mejlet skickades.',updated_at=now()
+  where id=p_request_id and company_id=p_company_id and status in('ready_to_send_manual_email','manual_email_queued'); end if;
  with old as(update gridex_grid_owner_links.links set revoked_at=clock_timestamp(),revoked_reason='staff',revoked_by=auth.uid()
    where company_id=p_company_id and request_id=p_request_id and revoked_at is null returning id)
  insert into gridex_grid_owner_links.events(link_id,company_id,event,reason) select id,p_company_id,'revoked','staff' from old;
  get diagnostics changed=row_count;
- return changed>0;
+ return changed+stopped>0;
 end $$;
 
 -- Sista spärren för alla mejl till nätägare och nuvarande elhandlare: ingen bilaga, inget person- eller organisationsnummer för kunden,
