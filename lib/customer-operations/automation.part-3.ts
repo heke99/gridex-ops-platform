@@ -1,6 +1,6 @@
 // Extracted from automation.ts; keep public imports on the facade module.
 
-import { gridOwnerSwitchBlockerLabel } from '@/lib/grid-owners/switchBlockerLabel'
+import { gridOwnerSwitchBlockerLabel, NO_ELECTRONIC_SWITCH, switchClosedByRegistry } from '@/lib/grid-owners/switchBlockerLabel'
 import { siteStartKind, START_KIND_CONFLICT } from './siteStartKind'
 import { resolveSwitchRuntimeEnvironment } from '@/lib/ediel/flows/switchEnvironment'
 import { isQueuedNormalSwitch, prepareQueuedSwitch } from '@/lib/operations/prepareQueuedSwitch'
@@ -191,6 +191,11 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     normalSwitch: intent !== null && normalSupplierSwitch(existing, site, intent.contract), environment: 'company',
   }).catch(() => null)
   const isGridOwnerReady = Boolean(verification?.canStartSupplierSwitch || (verification?.verificationStatus === 'verified' && verification?.verifiedForCustomerFlow))
+
+  // Nätägaren har ingen elektronisk väg för anmälan. Mejl är aldrig en reserv: handläggaren får orsaken i ärendet.
+  if (!isGridOwnerReady && await switchClosedByRegistry(job.company_id, verification?.edielId)) {
+    return review('grid_owner_no_electronic_switch', NO_ELECTRONIC_SWITCH, existing?.id ?? null)
+  }
 
   if (!site.facility_id || !meteringIdentity || !readiness.isReady || !candidate || !isGridOwnerReady) {
     const codes = [

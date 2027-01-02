@@ -207,6 +207,11 @@ export const ROUTE_HEADER_OVERRIDES = [
     source: '/portal/fakturor/:id/pdf',
     headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
   },
+  {
+    // app/natagare/arende/page.tsx: nätägarens länk får inte indexeras eller följa med till en annan sida.
+    source: '/natagare/arende',
+    headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }, { key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive' }],
+  },
 ] as const
 
 /**

@@ -15,7 +15,7 @@
 //   * verifies a valid power of attorney with the correct scope,
 //   * creates or reuses a manual information request (idempotent),
 //   * queues a manual e-mail (worker sends it, never the UI),
-//   * attaches the POA snapshot,
+//   * gives the grid owner a one-time link to the POA (never an attachment),
 //   * writes audit events and sets the customer/site next action.
 //
 // Manual e-mail is NOT Ediel: this never creates an ediel_outbox row.
@@ -35,9 +35,11 @@ import {
   resolveManualMailboxEnvironment,
   type ManualOperationsMailbox,
 } from '@/lib/email/manualOperationsMailbox'
+import { purgeAttachmentContent } from '@/lib/email/manualEmailOutbox'
+import { GRID_OWNER_MAIL_VERSION, secureLinkMark } from '@/lib/grid-owners/secureLink'
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments'
 import { ensurePoaVerificationReference } from '@/lib/customers/poaEvidenceCompletion'
-import { poaMailEvidence, poaMailEvidenceIssues, poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
+import { poaMailEvidenceIssues, poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
 import {
   hasExternallySendablePoa,
   poaMissingExternalFields,
@@ -444,48 +446,11 @@ async function findOpenEdielFacilityLookup(input: { companyId: string; siteId: s
   return (data as JsonRecord | null) ?? null
 }
 
-type ManualEmailAttachment = {
-  filename: string
-  content: string
-  contentType: string
-  kind: string
-  poa_id: string | null
-  poa_document_path?: string | null
-  poa_evidence_fingerprint?: string
-}
-
-// Builds the EXTERNAL fullmakt attachment. Never attaches raw JSON: attaches an
-// uploaded/signed PDF when one exists, otherwise generates a readable PDF from
-// the locked POA/legal snapshot. Emits power_of_attorney_events for audit.
-async function buildPoaAttachment(
-  poa: JsonRecord | null,
-  caseReference: string,
-  context: {
-    companyId: string
-    customerName: string | null
-    customerIdentity: string | null
-    siteAddress: string | null
-    sitePostalCode: string | null
-    siteCity: string | null
-    tenantCompanyName: string | null
-    tenantOrganizationNumber: string | null
-    actorUserId?: string | null
-  },
-): Promise<ManualEmailAttachment[]> {
-  if (!poa) return []
-  const archived = await ensurePoaPdfArchive({ companyId: context.companyId, customerId: String(poa.customer_id), powerOfAttorneyId: String(poa.id) })
-
-  return [
-    {
-      filename: `fullmakt-${caseReference}.pdf`,
-      content: archived.pdf.toString('base64'),
-      contentType: 'application/pdf',
-      kind: 'power_of_attorney_archived_pdf',
-      poa_id: clean(poa.id),
-      poa_document_path: archived.path,
-      poa_evidence_fingerprint: poaMailEvidenceFingerprint(poa),
-    },
-  ]
+// Det exakta fullmaktsdokument som länken i mejlet ger tillgång till. Kontrolleras igen när mejlet skickas.
+export async function buildPoaEvidence(companyId: string, poa: JsonRecord): Promise<JsonRecord> {
+  const archived = await ensurePoaPdfArchive({ companyId, customerId: String(poa.customer_id), powerOfAttorneyId: String(poa.id) })
+  return { poa_id: clean(poa.id), poa_evidence_fingerprint: poaMailEvidenceFingerprint(poa),
+    document_sha256: createHash('sha256').update(archived.pdf).digest('hex') }
 }
 
 function poaMissingFields(poa: JsonRecord | null, customerIdentity: string | null): string[] {
@@ -1056,30 +1021,14 @@ export async function requestMissingFacilityInformation(
   }
   const rendered = renderManualEmailTemplate(templateKey, {
     case_reference: caseReference,
-    customer_number: resolvedCustomerNumber,
-    customer_name: resolvedCustomerName,
-    customer_identity: resolvedCustomerIdentity,
-    site_address: siteAddress,
-    postal_code: sitePostalCode,
-    city: siteCity,
+    secure_link: secureLinkMark(),
     ops_sender_name: clean(process.env.MANUAL_GRID_OWNER_SENDER_NAME) ?? 'Gridex Operations',
     tenant_company_name: tenantCompanyName,
     tenant_organization_number: tenantCompany.organizationNumber,
-    poa_reference: poaMailEvidence(poa).reference,
-    poa_verification_number: poaMailEvidence(poa).verificationReference,
   })
-  let attachments: ManualEmailAttachment[]
-  try { attachments = await buildPoaAttachment(poa, caseReference, {
-    companyId: input.companyId,
-    customerName: resolvedCustomerName,
-    customerIdentity: resolvedCustomerIdentity,
-    siteAddress,
-    sitePostalCode,
-    siteCity,
-    tenantCompanyName,
-    tenantOrganizationNumber: tenantCompany.organizationNumber,
-    actorUserId: input.actorUserId,
-  }) } catch {
+  // Fullmakten kontrolleras och arkiveras här, men följer aldrig med mejlet. Nätägaren hämtar den via länken.
+  let secureLink: JsonRecord
+  try { secureLink = await buildPoaEvidence(input.companyId, poa) } catch {
     const issue = { code: 'poa_document_archive_required', message: 'Fullmaktens originaldokument kunde inte verifieras och arkiveras. Kontrollera sparad godkänd text eller uppladdad PDF före utskick.' }
     await markRequestNeedsReview({ companyId: input.companyId, requestId, lastErrorCode: issue.code, lastErrorMessage: issue.message,
       missingFields: ['poa_document'], baseMetadata: (request.metadata as JsonRecord | null) ?? null })
@@ -1124,13 +1073,12 @@ export async function requestMissingFacilityInformation(
     }
   }
   let activeOutbox = originals.find((row) => ACTIVE_OUTBOX_STATUSES.has(String(row.status)))
-  const activeAttachments = Array.isArray(activeOutbox?.attachments) ? activeOutbox.attachments as JsonRecord[] : []
-  const staleAttachment = activeAttachments.some((attachment) => String(attachment.kind ?? '').startsWith('power_of_attorney')
-    && (clean(attachment.poa_id) !== clean(poa.id) || (attachment.poa_evidence_fingerprint && attachment.poa_evidence_fingerprint !== poaMailEvidenceFingerprint(poa))))
+  const activeLink = (activeOutbox?.recipient_resolution as JsonRecord | null)?.secure_link as JsonRecord | undefined
+  const staleAttachment = clean(activeLink?.poa_id) !== clean(poa.id) || activeLink?.poa_evidence_fingerprint !== poaMailEvidenceFingerprint(poa)
   if (activeOutbox && (staleAttachment || Boolean(clean(request.poa_id) && clean(request.poa_id) !== clean(poa.id)))) {
     const stop = await supabaseService.from('manual_email_outbox').update({ status: 'failed', last_error_code: 'poa_attachment_superseded',
       last_error: 'Fullmaktsunderlaget har ersatts. Det gamla utskicket skickas inte.', next_attempt_at: null,
-      attachments: activeAttachments.map((attachment) => { const audit: JsonRecord = { ...attachment }; delete audit.content; return audit }), updated_at: now })
+      attachments: purgeAttachmentContent(activeOutbox.attachments, now), updated_at: now })
       .eq('company_id', input.companyId).eq('id', String(activeOutbox.id)).eq('status', 'queued').select('id').maybeSingle()
     if (stop.error) throw stop.error
     if (!stop.data) {
@@ -1206,7 +1154,7 @@ export async function requestMissingFacilityInformation(
       subject: rendered.subject,
       body_html: rendered.bodyHtml,
       body_text: rendered.bodyText,
-      attachments,
+      attachments: [],
       status: 'queued',
       provider: 'resend',
       idempotency_key: outboxIdempotencyKey,
@@ -1215,7 +1163,8 @@ export async function requestMissingFacilityInformation(
       external_delivery: true,
       next_attempt_at: now,
       queued_at: now,
-      recipient_resolution: { ...recipientResolution, recipient_contact_channel_id: contact.contactChannelId, attempt },
+      recipient_resolution: { ...recipientResolution, recipient_contact_channel_id: contact.contactChannelId, attempt,
+        content_version: GRID_OWNER_MAIL_VERSION, secure_link: secureLink },
     }
     const queued = await supabaseService
       .from('manual_email_outbox')
@@ -1307,9 +1256,8 @@ export async function requestMissingFacilityInformation(
   }
 
   // Archive checksums and versions are persisted by the archive service.
-  // Record attachment to this delivery separately, only on a fresh queue.
+  // Record the link in this delivery separately, only on a fresh queue.
   if (!alreadyQueued && clean(poa.id)) {
-    const attachmentKind = attachments[0]?.kind ?? null
     await supabaseService.from('power_of_attorney_events').insert({
       company_id: input.companyId,
       power_of_attorney_id: poa.id,
@@ -1321,7 +1269,7 @@ export async function requestMissingFacilityInformation(
         to_email: selectedToEmail,
         recipient_contact_channel_id: contact.contactChannelId,
         email_outbox_id: emailOutboxId,
-        attachment_kind: attachmentKind,
+        delivery: 'secure_link',
       },
       created_by: clean(input.actorUserId),
     }).then(({ error }) => {

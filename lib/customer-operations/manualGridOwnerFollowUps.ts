@@ -29,7 +29,8 @@ import {
   readManualSupplierSendContext,
   isPartialManualSupplierReply,
 } from '@/lib/customer-operations/manualGridOwnerSendGuards'
-import { resolveManualRecipient } from '@/lib/customer-operations/requestMissingFacilityInformationCore'
+import { GRID_OWNER_MAIL_VERSION, secureLinkMark } from '@/lib/grid-owners/secureLink'
+import { buildPoaEvidence, resolveManualRecipient } from '@/lib/customer-operations/requestMissingFacilityInformationCore'
 
 type JsonRecord = Record<string, unknown>
 
@@ -218,7 +219,7 @@ async function processRequest(request: JsonRecord, now: Date): Promise<FollowUpO
 
   const [customer, site, company] = await Promise.all([
     readOne('customers', '*', companyId, clean(request.customer_id)),
-    readOne('customer_sites', 'id,street,postal_code,city', companyId, clean(request.customer_site_id)),
+    readOne('customer_sites', 'id,street,postal_code,city,facility_id', companyId, clean(request.customer_site_id)),
     tenantCompanyIdentity(companyId),
   ])
   if (!company.organizationNumber) {
@@ -243,18 +244,25 @@ async function processRequest(request: JsonRecord, now: Date): Promise<FollowUpO
     ...(!clean(knownTerms.earliestStartDate) ? ['earliest_supplier_start_date'] : []),
     ...(!clean(knownTerms.terminationFee) ? ['termination_fee'] : []),
   ]) as ManualEmailTemplateVariables['missing_supplier_fields']
+  const secureLink = supplierInformation ? null : await buildPoaEvidence(companyId, poa).catch(() => null)
+  if (!supplierInformation && !secureLink) {
+    await markNeedsReview(request, 'poa_document_archive_required', 'Fullmaktens dokument kunde inte kontrolleras. Påminnelse till nätägaren skickades inte.')
+    return 'needs_review'
+  }
   const rendered = renderManualEmailTemplate(kind, {
+    ...(supplierInformation ? {
+      customer_name: customerName(customer),
+      site_address: clean(site?.street),
+      postal_code: clean(site?.postal_code),
+      city: clean(site?.city),
+      poa_reference: clean(poa.reference) ?? clean(poa.id),
+      poa_verification_number: poaMailEvidence(poa).verificationReference,
+    } : { secure_link: secureLinkMark(), facility_reference: clean(site?.facility_id) }),
     request_purpose: channelType === 'current_supplier_contract_information' || String(request.request_type).includes('supplier_contract') ? 'supplier_contract' : 'network',
     case_reference: clean(request.case_reference),
-    customer_name: customerName(customer),
-    site_address: clean(site?.street),
-    postal_code: clean(site?.postal_code),
-    city: clean(site?.city),
     ops_sender_name: clean(process.env.MANUAL_GRID_OWNER_SENDER_NAME) ?? 'Gridex Operations',
     tenant_company_name: company.name,
     tenant_organization_number: company.organizationNumber,
-    poa_reference: clean(poa.reference) ?? clean(poa.id),
-    poa_verification_number: poaMailEvidence(poa).verificationReference,
     reply_received_partial: partialReply,
     missing_supplier_fields: partialReply ? missingFields : undefined,
   })
@@ -286,7 +294,8 @@ async function processRequest(request: JsonRecord, now: Date): Promise<FollowUpO
         ...recipient,
         ...(supplierInformation ? { resolution_mode: 'real_current_supplier_contact', contact_source_table: 'platform_actor_contacts',
           supplier_id: metadata.supplier_id, supplier_actor_id: metadata.supplier_actor_id, supplier_contact_id: metadata.supplier_contact_id,
-          actual_supplier_contact_email: contact.email } : { recipient_contact_channel_id: contact.contactChannelId }),
+          actual_supplier_contact_email: contact.email } : { recipient_contact_channel_id: contact.contactChannelId,
+            content_version: GRID_OWNER_MAIL_VERSION, secure_link: secureLink }),
         contact_channel_type: contactChannelType,
         follow_up_kind: kind,
         follow_up_number: followUpNumber,
