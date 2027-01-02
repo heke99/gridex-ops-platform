@@ -563,7 +563,7 @@ export async function createSupplierSwitchRequest(
 
   if (!ownSupplier?.name) {
     throw new Error(
-      "Bolaget saknar en registrerad egen elhandlare. Markera bolagets leverantör som den egna innan ett byte till oss skapas.",
+      "Bolaget saknar en registrerad egen elhandlare. Be en plattformsadministratör öppna Egen elleverantör på bolagskortet, bekräfta organisationsnumret och välja Registrera bolaget som egen elleverantör.",
     );
   }
 

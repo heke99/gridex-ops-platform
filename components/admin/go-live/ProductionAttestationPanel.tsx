@@ -1,4 +1,5 @@
 // r4456 25.14
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import Link from 'next/link'
 import ProductionApprovalButton from './ProductionApprovalButton'
 import { attestCompanyProductionAction, withdrawProductionAttestationAction } from '@/app/admin/platform/go-live/approval-actions'
@@ -9,7 +10,7 @@ import { formatAdminDateTime } from '@/lib/ui/format'
 
 const FIELD = 'mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-950'
 const BOUND: Readonly<Record<string, string>> = { transportAgentEdielId: 'Ombudets Ediel-id', unbId: 'Id i UNB', unbEdielIds: 'Id i UNB med subadress', edielAddresses: 'Ediel-adress', systemName: 'System' }
-const label = (item: { actorRole: 'supplier' | 'esco'; messageFamily: string }) => `${ROLE_LABEL[item.actorRole]}, ${item.messageFamily}`
+const label = (item: { actorRole: 'supplier' | 'esco'; messageFamily: string }) => `${ROLE_LABEL[item.actorRole]}, ${edielMessageTypeLabel(item.messageFamily)}`
 const MISSING = 'saknas, kan fyllas i senare'
 const requiresSystem = (identity: AttestedIdentity) => !('approvalFormVersion' in identity && identity.approvalFormVersion === 2)
 

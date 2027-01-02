@@ -52,7 +52,7 @@ export async function createFromScreen<T extends { ok: boolean; message: string 
     for (const [key, value] of defaults) {
       if (key !== 'provision_key') await page.locator('input[name="' + key + '"]').fill(String(value))
     }
-    await page.getByRole('button', { name: 'Skapa bolag', exact: true }).click()
+    await page.getByRole('button', { name: 'Skapa bolag', exact: true }).click({ timeout: 60_000 })
     await page.getByRole('alert').waitFor({ timeout: 60_000 })
   })
   expect(submitted).toHaveLength(1)
@@ -61,7 +61,7 @@ export async function createFromScreen<T extends { ok: boolean; message: string 
 
 export async function submitScreen<T>(html: string, pathname: string,
   interact: (page: import('@playwright/test').Page) => Promise<void>,
-  submit: (values: Record<string, string>) => Promise<T>,
+  submit: (values: Record<string, string>, entries: [string, string][]) => Promise<T>,
 ): Promise<T> {
   const submitted: T[] = []
   await offlineAdmin(async () => html + `<script>document.addEventListener('submit',async e=>{
@@ -71,7 +71,7 @@ export async function submitScreen<T>(html: string, pathname: string,
   })</script>`, async page => {
     await page.exposeFunction('approve', async (entries: [string, string][]) => {
       const values = Object.fromEntries(entries)
-      submitted.push(await submit(values))
+      submitted.push(await submit(values, entries))
     })
     await page.goto(origin + pathname)
     await interact(page)

@@ -1,6 +1,7 @@
 // r4456 25.14: superadmins intyg att aktörstesterna är godkända, utan bilaga. Databasen äger reglerna (20270120655001).
 // När allt annat är klart provkörs bolaget och aktiveras. Saknas något ligger intyget kvar, och försöket görs om när
 // en uppgift sparas och i den befintliga bakgrundskörningen. Inget meddelande skapas eller skickas här.
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { getCompanyProductionReadiness, runProductionDryRun, type ProductionReadinessResult } from '@/lib/ediel/productionReadiness'
 import { ROLE_LABEL, activateCompanyProduction, missingText, readProductionActivationOptions, readProductionState, type ProductionActivationOptions } from '@/lib/ediel/productionActivation'
 import { verifiedMeteringSmtp } from '@/lib/ediel/gridOwnerMailbox'
@@ -122,7 +123,7 @@ export function approvalGaps(input: {
     const missing = item ? item.missing : ['production_role_missing']
     for (const code of missing) {
       // Rollen och meddelandetypen står med bara när saken gäller just den.
-      const own = OWN_CODES.includes(code) ? ` (${ROLE_LABEL[role as keyof typeof ROLE_LABEL]}, ${family})` : ''
+      const own = OWN_CODES.includes(code) ? ` (${ROLE_LABEL[role as keyof typeof ROLE_LABEL]}, ${edielMessageTypeLabel(family)})` : ''
       const text = `Saknas: ${missingText([code])}${own}.`
       gaps.set(text, { text, href: optionHref(code, companyId) })
     }

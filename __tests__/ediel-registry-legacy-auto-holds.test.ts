@@ -47,7 +47,7 @@ it('preserves both families and separate routes without exposing private keys or
   expect(rows).toHaveLength(3)
   for (const key of ['routeId', 'actorId', 'roleSha256', 'rowSha256', 'reason']) expect(rows[0]).not.toHaveProperty(key)
   expect(html.match(/012345/g)).toHaveLength(3)
-  for (const value of ['PRODAT', 'UTILTS', 'ABC', 'Saknas', 'Tomt', '&lt;b&gt;text&lt;/b&gt;']) expect(html).toContain(value)
+  for (const value of ['Avtalsärenden', 'Mätvärden', 'ABC', 'Saknas', 'Tomt', '&lt;b&gt;text&lt;/b&gt;']) expect(html).toContain(value)
   expect(html).not.toContain('<b>text</b>')
 })
 

@@ -35,6 +35,10 @@ export async function intakeScript() {
     }`,
     '@/app/admin/customers/[id]/actions': 'export const createCustomerDataRequestPackageAction=()=>{throw Error("unexpected_request")}',
   }
+  return bundleLocalForm(entry, sources)
+}
+
+export async function bundleLocalForm(entry: string, sources: Record<string, string>) {
   const build = await rolldown({
     input: entry, transform: { jsx: 'react-jsx', define: { 'process.env.NODE_ENV': '"production"' } },
     plugins: [{

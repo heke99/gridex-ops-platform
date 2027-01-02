@@ -385,13 +385,15 @@ function firstFromRecord(record: Record<string, unknown>, keys: string[]): unkno
 }
 
 function candidateFromPayload(payload: unknown): Record<string, unknown> | null {
-  if (Array.isArray(payload)) return isRecord(payload[0]) ? payload[0] : null
-  if (!isRecord(payload)) return null
-  for (const key of ['results', 'data', 'items', 'features']) {
-    const nested = payload[key]
-    if (Array.isArray(nested) && isRecord(nested[0])) return nested[0]
-  }
-  return payload
+  // Bara en giltig tom träfflista betyder att postnumret saknas. Övriga svar
+  // måste klara koordinatkontrollen även när själva posten är tom.
+  const root: Record<string, unknown> = isRecord(payload) ? payload : {}
+  const list = Array.isArray(payload)
+    ? payload
+    : [root.results, root.data, root.items, root.features].find(Array.isArray)
+  if (list?.length === 0) return null
+  const candidate = list ? list[0] : root
+  return isRecord(candidate) ? candidate : {}
 }
 
 function coordinateRecords(candidate: Record<string, unknown>): Record<string, unknown>[] {
@@ -549,7 +551,7 @@ async function lookupPapilitePostalCentroid(input: EnergyResolverInput): Promise
       return { coordinates: null, warnings: [warning], diagnostics }
     }
 
-    const payload = await response.json().catch(() => null) as unknown
+    const payload = await response.json() as unknown
     diagnostics.geocodeResponseShape = Array.isArray(payload)
       ? 'array'
       : payload && typeof payload === 'object'
@@ -571,7 +573,7 @@ async function lookupPapilitePostalCentroid(input: EnergyResolverInput): Promise
       return {
         coordinates: null,
         warnings: ['papilite_postal_code_mismatch'],
-        diagnostics: { ...diagnostics, geocodeStatus: 'invalid_response', providerStatus: 'success', providerErrorCode: 'postal_code_mismatch' },
+        diagnostics: { ...diagnostics, geocodeStatus: 'invalid_response', providerStatus: 'failed', providerErrorCode: 'postal_code_mismatch' },
       }
     }
 
@@ -580,7 +582,7 @@ async function lookupPapilitePostalCentroid(input: EnergyResolverInput): Promise
       return {
         coordinates: null,
         warnings: ['papilite_invalid_response'],
-        diagnostics: { ...diagnostics, geocodeStatus: 'invalid_response', providerStatus: 'success', providerErrorCode: 'coordinates_missing' },
+        diagnostics: { ...diagnostics, geocodeStatus: 'invalid_response', providerStatus: 'failed', providerErrorCode: 'coordinates_missing' },
       }
     }
 
@@ -635,6 +637,12 @@ async function lookupPapilitePostalCentroid(input: EnergyResolverInput): Promise
       },
     }
   } catch (error) {
+    if (error instanceof SyntaxError) {
+      return {
+        coordinates: null, warnings: ['papilite_invalid_response'],
+        diagnostics: { ...diagnostics, geocodeStatus: 'invalid_response', providerStatus: 'failed', providerErrorCode: 'invalid_json' },
+      }
+    }
     const timeoutError = error instanceof Error && error.name === 'AbortError'
     return {
       coordinates: null,
@@ -1497,6 +1505,17 @@ async function resolveEnergyContextWithReuse(input: EnergyResolverInput, postalR
 
     const centroidLookup = await lookupPapilitePostalCentroid(input)
     warnings.push(...centroidLookup.warnings)
+    // Ett driftfel är inget nytt adressunderlag. Låt kön pröva igen utan att
+    // ersätta en tidigare verifierad anläggning eller be kunden rätta adressen.
+    if (['unauthorized', 'rate_limited', 'provider_unavailable', 'invalid_response'].includes(centroidLookup.diagnostics.geocodeStatus ?? '')) {
+      return result(input, {
+        resolutionStatus: 'failed',
+        sourceChain: ['postal_code', 'papilite'],
+        nextRequiredAction: 'Adresstjänsten kunde inte lämna ett användbart svar. Försök igen senare.',
+        warnings,
+        diagnostics: centroidLookup.diagnostics,
+      })
+    }
     if (centroidLookup.coordinates) {
       const centroid = await priceAreaFromPostalCentroid(input, centroidLookup)
       if (centroid) return saveResolution(input, { ...centroid, warnings: [...centroid.warnings, ...warnings] })
@@ -1510,6 +1529,7 @@ async function resolveEnergyContextWithReuse(input: EnergyResolverInput, postalR
         ? 'Nätområde kunde inte verifieras från adressen. Granska adressmatchning, geodata och masterdata innan något skickas.'
         : 'Komplettera full adress eller verifiera postnumret manuellt för att fastställa nätområde.',
       warnings: [...warnings, 'no_energy_resolution_candidate'],
+      diagnostics: centroidLookup.diagnostics,
     }))
   } catch (error) {
     if (error instanceof PartnerAddressClientUnavailable) throw error

@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
@@ -45,7 +46,7 @@ function CaseTable({ title, cases }: { title: string; cases: EdielCertificationC
             {cases.map((testCase) => (
               <tr key={testCase.testCaseCode}>
                 <td className="px-4 py-3 font-black text-slate-950">{testCase.testCaseCode}<div className="text-xs font-semibold text-slate-500">{testCase.portalTestId ?? '—'}</div></td>
-                <td className="px-4 py-3 font-semibold text-slate-800">{testCase.messageFamily} {testCase.messageCode}{testCase.variant ? `-${testCase.variant}` : ''}</td>
+                <td className="px-4 py-3 font-semibold text-slate-800">{edielMessageTypeLabel(testCase.messageFamily)} {testCase.messageCode}{testCase.variant ? `-${testCase.variant}` : ''}</td>
                 <td className="px-4 py-3 font-semibold text-slate-700">{testCase.direction === 'actor_to_portal' ? 'Gridex → Portal' : 'Portal → Gridex'}</td>
                 <td className="px-4 py-3"><span className={`rounded-full border px-2.5 py-1 text-xs font-black ${statusTone(testCase.status)}`}>{testCase.status === 'approved' ? 'Skyddad regression' : formatStatusLabel(testCase.status)}</span></td>
                 <td className="px-4 py-3 font-semibold text-slate-700">{testCase.expectedContrl} Mottagningskvitto + {testCase.expectedBusinessOutcome} {testCase.expectedBusinessResponseFamily}</td>

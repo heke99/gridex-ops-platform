@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { OperationFailure } from '@/components/admin/OperationFailure'
 import Link from 'next/link'
@@ -195,7 +196,7 @@ export default async function MessageDetailPage({ params }: Props) {
                 <InfoRow label="outbound_request_id" value={message.outbound_request_id} />
                 <InfoRow label="grid_owner_data_request_id" value={message.grid_owner_data_request_id} />
                 <InfoRow label="communication_route_id" value={message.communication_route_id} />
-                <InfoRow label="message_family" value={message.message_family} />
+                <InfoRow label="Meddelandetyp" value={edielMessageTypeLabel(message.message_family)} />
                 <InfoRow label="message_code" value={message.message_code} />
                 <InfoRow label="message_version" value={message.message_version} />
                 <InfoRow label="environment" value={message.environment} />

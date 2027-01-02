@@ -186,13 +186,19 @@ async function setCompanyStatus(input: {
   if (transitionError) throw transitionError
   const result = transition as TenantLifecycleTransitionResult | null
   if (!tenantLifecycleTransitionAccepted(result, input.status)) {
+    const guidance = new Map([
+      ['tenant_missing_required_scopes', 'Öppna Hemsida och Mina sidor, anslut bolagets hemsida och kontrollera behörigheterna under Avancerat.'],
+      ['tenant_missing_contract_channel', 'Öppna Avtal, välj bolag och aktivera en avtalsmall för kundregistrering. Öppna sedan Styr hemsidepublicering och välj Publicera på hemsidan.'],
+      ['tenant_website_not_ready', 'Hemsidan kan ännu inte visa bolagets avtal. Kontrollera publiceringsläget under Avtal.'],
+      ['tenant_applications_not_ready', 'Hemsidan kan ännu inte ta emot nya avtal. Kontrollera vad som återstår i hemsidans startkontroll.'],
+    ])
     const blockers = (result?.blocking_reasons ?? [])
-      .map((item) => item.message ?? item.code)
+      .map((item) => guidance.get(item.code ?? '') ?? item.message ?? item.code)
       .filter(Boolean)
     const error = new Error(
       blockers.length > 0
-        ? `Bolagsåtgärden är blockerad: ${blockers.join(' ')}`
-        : `Bolagsåtgärden blockerades (${result?.code ?? 'tenant_lifecycle_conflict'}).`,
+        ? `Det gick inte att ändra bolagets status. ${blockers.join(' ')}`
+        : 'Det gick inte att ändra bolagets status. Läs in bolagslistan igen och kontrollera vad som återstår.',
     ) as Error & { code?: string; blockingReasons?: typeof blockers }
     error.code = result?.code ?? 'tenant_lifecycle_conflict'
     error.blockingReasons = blockers
@@ -338,7 +344,7 @@ export async function createCompanyAction(
       return { ok: false, message: 'Det gick inte att bekräfta om bolaget är nytt. Kontrollera bolagslistan och inbjudningarna innan du fortsätter.' }
     }
     createdCompanyId = provisionedResult?.company_id ?? null
-    if (!createdCompanyId) throw new Error('Canonical provisioning returnerade inget company_id.')
+    if (!createdCompanyId) throw new Error('Det gick inte att bekräfta att bolaget skapades. Kontrollera bolagslistan innan du försöker igen.')
     const verified = await verifyCompanyCreated(createdCompanyId)
     if (formKey && (verified.id !== createdCompanyId || verified.status !== 'onboarding')) {
       return { ok: false, message: 'Bolaget kunde inte bekräftas som nyskapat. Kontrollera statusen i bolagslistan innan du fortsätter.' }
@@ -402,7 +408,7 @@ export async function createCompanyAction(
         : industry === 'energy_service_company'
         ? 'Energitjänsteföretaget skapades.' + (initialAdminEmail ? ' Den bolagsansvariga får åtkomst efter att ha godkänt inbjudan.' : '')
         : initialAdminEmail
-        ? 'Elhandelsbolaget skapades via canonical provisioning. Bolagsansvarig får åtkomst först efter verifierad Auth-inbjudan.'
+        ? 'Elhandelsbolaget har skapats. Den bolagsansvariga får åtkomst efter att ha tackat ja via länken i inbjudan.'
         : 'Elhandelsbolaget skapades i databasen och verifierades.',
     }
   } catch (error) {
@@ -417,7 +423,7 @@ export async function createCompanyAction(
         .eq('company_id', createdCompanyId)
 
       if (!provisioningActorUserId) {
-        throw new Error('Canonical provisioning compensation saknar verifierad aktör.')
+        throw new Error('Det gick inte att bekräfta vem som skapade bolaget. Kontrollera bolagets status i bolagslistan.')
       }
       const { data: archive, error: archiveError } = await supabaseService.rpc('canonical_transition_tenant_lifecycle', {
         p_company_id: createdCompanyId,
@@ -496,7 +502,7 @@ export async function setCompanyOperationalStatusAction(
     if (!canTransitionCompanyStatus(currentStatus, nextStatus)) {
       return {
         ok: false,
-        message: `Ogiltig lifecycle-övergång: ${currentStatus} → ${nextStatus}. Välj en åtgärd som är tillåten för bolagets nuvarande status.`,
+        message: 'Den här ändringen är inte tillåten med bolagets nuvarande status. Läs in bolagslistan igen och välj en tillgänglig åtgärd.',
       }
     }
 

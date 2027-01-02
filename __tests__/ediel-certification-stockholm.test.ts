@@ -101,7 +101,7 @@ const render = (mayApprove: boolean) => renderToStaticMarkup(createElement(Certi
 
 it('shows where each evidence comes from, with Swedish times', () => {
   const html = render(true)
-  for (const text of ['2026-07-02 00:30', 'R-1', 'Gäller hela plattformen', 'aktörstester som en superadmin har godkänt', 'Energitjänsteföretag, UTILTS', 'Bolagets provkörning',
+  for (const text of ['2026-07-02 00:30', 'R-1', 'Gäller hela plattformen', 'aktörstester som en superadmin har godkänt', 'Energitjänsteföretag, Mätvärden', 'Bolagets provkörning',
     'Systemet mäter själv', 'Har gått ut', 'Rader utan bolag finns: ediel_outbox', 'Mätningen gick inte att köra.', '3 bevis saknas', 'svensk tid']) expect(html).toContain(text)
   // Bara plattformens två bevis har ett formulär.
   expect(html.match(/name="tested_at"/g)).toHaveLength(2)

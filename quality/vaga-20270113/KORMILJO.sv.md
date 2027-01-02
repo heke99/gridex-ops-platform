@@ -25,3 +25,16 @@ node scripts/check-built-runtime.mjs
 Kontrollen använder en separat kopia av .next/standalone utan miljöfiler. Starta med den installerade Node-binären, tom PATH, egen temporär katalog, avstängda globala modulsökvägar och spärr för externa nätanrop. Enbart lokala provvärden följer med. Prova /login och den publika API-beskrivningen över HTTP. Kontrollera även att varje berörd funktion har sina egna filer. Det räcker inte att en annan funktion med samma server har fått dem.
 
 Detta är ett lokalt paketprov. Vercels faktiska funktionspaket, rättigheter, resursgränser och externa tjänster behöver verifieras i respektive godkänd miljö.
+
+## Lokalt resultat i denna omgång
+
+Hela bygget överskred tillgängligt minne. En separat kompilering av de valda sidorna och funktionerna skapade ett startbart paket med Next 16.4.6 på Linux x64. Kommandona nedan upprepar urvalet. Kompileringsläget ersätter inte typkontrollen eller en fullständig byggkontroll.
+
+```sh
+export NODE_OPTIONS="--max-old-space-size=4100 --require=$PWD/scripts/lib/unit-loopback-network-boundary.cjs"
+export GRIDEX_RUNTIME_PACKAGE=1 NEXT_TELEMETRY_DISABLED=1 RAYON_NUM_THREADS=1
+npm run build -- --experimental-build-mode compile --debug-build-paths 'app/login/page.tsx,app/api/v1/openapi/customer-portal-v1.json/route.ts,app/api/internal/customer-operations/cron/route.ts,app/api/webhooks/manual-inbound/route.ts,app/api/internal/manual-inbound/cron/route.ts,app/admin/customers/*/page.tsx,app/admin/ediel/agt/page.tsx'
+node scripts/check-built-runtime.mjs --sample
+```
+
+Godkänt för fyra mejlvägar samt /admin/ediel/agt i spårkontrollen, alla 47 regelfiler, korrekt bygg-id, XLSX i arbetstråd, PDF, PNG samt HTTP 200 med rätt innehåll för inloggningen och API-beskrivningen. Två binära moduler i kopian tillhörde sharp för Linux x64 med glibc respektive musl. Endast värdplattformens variant provades. Den fullständiga spårkontrollen av samtliga adresser återstår.

@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { testFeedback } from './feedback'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -255,7 +256,7 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
             <div className="mt-4 grid gap-3 md:grid-cols-2">
               {activeLocks.map((lock) => (
                 <div key={lock.id} className="rounded-2xl border border-amber-300 bg-white p-4">
-                  <div className="font-bold text-slate-950">{testEnvironment(lock.environment_type)} · {testRole(lock.actor_role)} · {lock.message_family}</div>
+                  <div className="font-bold text-slate-950">{testEnvironment(lock.environment_type)} · {testRole(lock.actor_role)} · {edielMessageTypeLabel(lock.message_family)}</div>
                   <div className="mt-1 text-xs text-slate-600">Bolag: {companyName(lock.company_id)} · Går ut: {formatAdminDateTime(lock.expires_at)}</div>
                   <form action={releaseEdielTestRunLockAction} className="mt-3 flex gap-2">
                     <input type="hidden" name="lockId" value={lock.id} />

@@ -266,7 +266,7 @@ it('går från ändrad konfiguration till egen produktion utan att aktivera uppd
   expect(await submit(activate,{...command,route_profile_id:''})).toMatchObject({status:'blocked'})
   expect(await submit(activate,{...command,capability:'esco|PRODAT|Z03'})).toMatchObject({status:'blocked'})
   await blocked()
-  expect(await submit(activate,command)).toMatchObject({status:'live',message:expect.stringContaining('Elhandlare, PRODAT; Elhandlare, UTILTS')})
+  expect(await submit(activate,command)).toMatchObject({status:'live',message:expect.stringContaining('Elhandlare, Avtalsärenden; Elhandlare, Mätvärden')})
   expect(await state()).toMatchObject([{state:'live',live:true,locked:false}])
   expect(await go()).toContain('Bolaget är i drift.')
   expect(await submit(activate,command)).toMatchObject({status:'blocked',message:expect.stringContaining('redan i drift')})

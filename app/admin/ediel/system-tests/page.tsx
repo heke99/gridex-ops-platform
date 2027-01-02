@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import TestStartFields from '@/app/admin/ediel/system-tests/TestStartFields'
 import { tenantDb } from "@/lib/supabase/tenantDb";
 import Link from "next/link";
@@ -873,7 +874,7 @@ function SimpleCompanySetupPanel({
             Provpaket {packageDefinition.testSuiteType} ·{" "}
             {packageDefinition.marketRole}
           </div>
-          <div>Meddelandetyp {packageDefinition.messageFamily}</div>
+          <div>Meddelandetyp {edielMessageTypeLabel(packageDefinition.messageFamily)}</div>
           <div>Mottagare: {receiverPreview}</div>
           <div>Mejlet skickas till {packageDefinition.portalEmail}</div>
           <div>Meddelandereferens {packageDefinition.applicationReference}</div>

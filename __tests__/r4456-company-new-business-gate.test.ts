@@ -334,7 +334,7 @@ describe('adminvyn', () => {
     io.actor = PLATFORM_ADMIN
     await seed(io.db, `update ediel_agt_readiness set readiness_status='portal_ready' where company_id='${GRIDEX}'; update ediel_agt_readiness set needs_retest=true, invalidated_at=now() where company_id='${CLIENT_A}'`)
     const html = renderToStaticMarkup(await EdielReadinessPage({ searchParams: Promise.resolve({}) }))
-    for (const words of ['Status: Under test', 'Status: Förberedelserna är klara', 'Status: Förberedelserna är inte klara', 'elhandlare · PRODAT']) expect(html).toContain(words)
+    for (const words of ['Status: Under test', 'Status: Förberedelserna är klara', 'Status: Förberedelserna är inte klara', 'elhandlare · Avtalsärenden']) expect(html).toContain(words)
     expect(html).not.toMatch(/needs_retest|portal_ready|not_ready/)
   })
 })

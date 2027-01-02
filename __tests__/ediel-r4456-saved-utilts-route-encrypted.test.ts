@@ -138,7 +138,7 @@ describe('UTILTS till en registrerad nätägare', () => {
     for (const [key, value] of Object.entries({ environment: 'production', grid_owner_id: 'grid', ...changed })) {
       if (value) form.set(key, value)
     }
-    await expect(createEdielBootstrapRouteAction(form)).rejects.toThrow('ordinarie upplägget')
+    await expect(createEdielBootstrapRouteAction(form)).rejects.toThrow('Använd aktörsregistrets inställningar för nätägarens mätvärden och kvittenser.')
     expect(io.saveChannel).not.toHaveBeenCalled()
     expect(io.written).toEqual([])
   })

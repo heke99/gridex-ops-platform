@@ -236,6 +236,8 @@ async function run(request: NextRequest) {
     ? await step('completedParentDisposition', () => advanceCompletedParent({ actorUserId, limit: requestedLimit }))
     : { scanned: 0, disposed: 0, clearedApprovals: 0, held: 0, configurationBlocked: true }
 
+  // Jobbfel kan innehålla kunduppgifter. Behåll detaljen i arbetskön.
+  const retryErrors = 'errors' in customerOperations && Array.isArray(customerOperations.errors) ? customerOperations.errors.length : 0
   const result = {
     completedParentDisposition,
     completedWitnessDisposition,
@@ -244,7 +246,11 @@ async function run(request: NextRequest) {
     customerApplicationReconciliation,
     waitingNewBusiness,
     contractConfirmations,
-    customerOperations,
+    customerOperations: retryErrors ? {
+      ...customerOperations,
+      errors: [coreStepUnavailable(customerOperations) ? 'customer_operation_jobs_schema_missing' : 'customer_operation_processing_failed'],
+      errorCount: retryErrors,
+    } : customerOperations,
     assignedSupplyDeliveries,
     z01ResponseSla,
     inboundAckSla,
@@ -305,7 +311,6 @@ async function run(request: NextRequest) {
       { status: 503 },
     )
   }
-  const retryErrors = 'errors' in customerOperations && Array.isArray(customerOperations.errors) && customerOperations.errors.length > 0
   const partialSteps = [
     ...(positive(exactAddressResolution, 'errors') ? ['exactAddressResolution'] : []),
     ...(mailErrors ? ['meteringMailCases'] : []),

@@ -1,5 +1,6 @@
 'use client'
 
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import Link from 'next/link'
 import type {
  EdielRouteIssue,
@@ -122,7 +123,7 @@ export default function SwitchRecommendationPanel({
  </div>
  <div className="mt-2 text-sm font-semibold text-slate-950 ">
  {edielRecommendation.recommendedSendMessage
- ? `${edielRecommendation.recommendedSendMessage.message_family} ${edielRecommendation.recommendedSendMessage.message_code}`
+ ? edielMessageTypeLabel(edielRecommendation.recommendedSendMessage.message_family, edielRecommendation.recommendedSendMessage.message_code)
  : 'Inget skickbart meddelande'}
  </div>
  <div className="mt-1 text-xs text-slate-700 ">
@@ -136,7 +137,7 @@ export default function SwitchRecommendationPanel({
  </div>
  <div className="mt-2 text-sm font-semibold text-slate-950 ">
  {edielRecommendation.recommendedInboundUtilts
- ? `${edielRecommendation.recommendedInboundUtilts.message_family} ${edielRecommendation.recommendedInboundUtilts.message_code}`
+ ? edielMessageTypeLabel(edielRecommendation.recommendedInboundUtilts.message_family, edielRecommendation.recommendedInboundUtilts.message_code)
  : 'Inga mätvärden har kommit ännu'}
  </div>
  <div className="mt-1 text-xs text-slate-700 ">
@@ -150,7 +151,7 @@ export default function SwitchRecommendationPanel({
  </div>
  <div className="mt-2 text-sm font-semibold text-slate-950 ">
  {edielRecommendation.recommendedAckSource
- ? `${edielRecommendation.recommendedAckSource.message_family} ${edielRecommendation.recommendedAckSource.message_code}`
+ ? edielMessageTypeLabel(edielRecommendation.recommendedAckSource.message_family, edielRecommendation.recommendedAckSource.message_code)
  : 'Ingen ACK-källa ännu'}
  </div>
  <div className="mt-1 text-xs text-slate-700 ">

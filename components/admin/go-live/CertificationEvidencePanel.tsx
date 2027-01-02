@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { PLATFORM_EVIDENCE, type PlatformEvidenceType, type ProductionEvidence, type ProductionEvidenceItem } from '@/lib/ediel/certificationEvidence'
 import { savePlatformEvidenceAction } from '@/app/admin/platform/go-live/actions'
 
@@ -110,7 +111,7 @@ export function CertificationEvidencePanel({ companyId, evidence, mayApprove }: 
                 </div>
               </summary>
               <div className="mt-4 rounded-xl border border-slate-200 bg-white p-3 text-xs leading-5 text-slate-700">
-                {item.tests?.map((test) => <div key={`${test.actorRole}|${test.messageFamily}`}>{test.actorRole === 'supplier' ? 'Elhandlare' : 'Energitjänsteföretag'}, {test.messageFamily}{test.basis === 'attested' ? ' (intygat av superadmin utan bilaga)' : ''}</div>)}
+                {item.tests?.map((test) => <div key={`${test.actorRole}|${test.messageFamily}`}>{test.actorRole === 'supplier' ? 'Elhandlare' : 'Energitjänsteföretag'}, {edielMessageTypeLabel(test.messageFamily)}{test.basis === 'attested' ? ' (intygat av superadmin utan bilaga)' : ''}</div>)}
                 {item.basis === 'attested' ? <div className="font-semibold">Intygat av superadmin utan bilaga.</div> : null}
                 {item.reference ? <div><strong>{platform ? 'Extern referens' : 'Id'}:</strong> {item.reference}</div> : null}
                 {item.document ? <div><strong>Dokument:</strong> {item.document}</div> : null}

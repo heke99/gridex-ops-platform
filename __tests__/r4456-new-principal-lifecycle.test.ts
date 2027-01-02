@@ -11,6 +11,7 @@ import { BUILD } from './helpers/productionActivationDatabase'
 import { GRID, OTHER_GRID, BRP, OTHER_BRP } from './helpers/registeredSupplyBasisFixture'
 
 const stack = createNativeRestStack()
+const ownerGuide = process.env.GRIDEX_OWNER_GUIDE === '1'
 const useCompanyScreens = process.env.GRIDEX_COMPANY_SCREENS === '1'
 const boundary = vi.hoisted(() => ({
   after: [] as Array<() => Promise<void>>,
@@ -103,12 +104,12 @@ beforeAll(async () => {
   for (const [key, value] of Object.entries({
     ...BUILD, NEXT_PUBLIC_APP_URL: base, PUBLIC_SIGNING_BASE_URL: base,
     EDIEL_SMTP_FROM: SHARED_ADDRESS, EDIEL_SMTP_HOST: 'smtp.example.invalid', EDIEL_SMTP_PORT: '465',
-    EDIEL_SMTP_USER: 'synthetic-user', EDIEL_SMTP_PASS: 'synthetic-only', EDIEL_EMAIL_PROVIDER: 'strato', VERCEL_ENV: 'production',
+    EDIEL_SMTP_USER: ownerGuide ? SHARED_ADDRESS : 'synthetic-user', EDIEL_SMTP_PASS: 'synthetic-only', EDIEL_EMAIL_PROVIDER: 'strato', VERCEL_ENV: 'production',
   })) vi.stubEnv(key, value)
   await stack.start(async db => {
     if (useCompanyScreens) {
       await platform(db, false, (await import('./helpers/companyScreenFlow')).companyStartMigrations)
-      expect((await db.query('select 1 from companies')).rows).toEqual([])
+      expect((await db.query('select 1 from public.companies')).rows).toEqual([])
     } else await platform(db)
     if (!useNativeTransportProof) {
       await applyForwardMigration(db, '20270120679281_poa_validity_and_signature_dates.sql')
@@ -127,6 +128,15 @@ beforeAll(async () => {
       await applyForwardMigration(db, '20270120680052_first_mail_never_stuck.sql')
     }
     await applyForwardMigration(db, '20270120680370_company_form_replay.sql')
+    await applyForwardMigration(db, '20270120680711_invoice_review_inputs.sql')
+    await applyForwardMigration(db, '20270120680712_case_overview_classification.sql')
+    await applyForwardMigration(db, '20270120680713_import_progress_read.sql')
+    if (ownerGuide) {
+      // Schemabilden saknar startläget. Kör migreringens stopp före registreringen.
+      const { insertMigrationReferenceRows } = await import('./helpers/migrationReferenceRows')
+      await insertMigrationReferenceRows(db, ['public.platform_outbound_state'], file => file.startsWith('20260712100000_'))
+      await applyForwardMigration(db, '20270120680570_platform_mail_freeze')
+    }
   })
   // Supabase Auth lägger inbjudans adress i minnets inkorg.
   // Övriga anrop går till den lokala nätbryggan.
@@ -190,8 +200,8 @@ beforeAll(async () => {
       data => createCompanyAction({ ok: false, message: '' }, data))
     : await create(users[0].email)
   expect(result.ok, result.message).toBe(true)
-  expect(await create(users[0].email)).toMatchObject({ ok: false, message: expect.stringContaining('redan behandlats') })
-  expect(await create('annan@prov.example.invalid')).toMatchObject({ ok: false, message: expect.stringContaining('andra uppgifter') })
+  if (!ownerGuide) expect(await create(users[0].email)).toMatchObject({ ok: false, message: expect.stringContaining('redan behandlats') })
+  if (!ownerGuide) expect(await create('annan@prov.example.invalid')).toMatchObject({ ok: false, message: expect.stringContaining('andra uppgifter') })
   company = (await guide()).match(/<option value="([a-f0-9-]+)">Nya Elbolaget<\/option>/)?.[1] ?? ''
   expect(company).toMatch(/^[a-f0-9-]{36}$/)
   for (const fn of boundary.after.splice(0)) await fn()
@@ -503,10 +513,31 @@ it.each(['PRODAT', 'UTILTS'])('registrerar och låter annan superadmin godkänna
 async function configureWebsite() {
   stack.signIn(REGISTRAR, company)
   const { createIntegrationApiClientAction } = await import('@/app/admin/platform/api-clients/actions')
+  if (ownerGuide) {
+    const view = (await import('@/app/admin/platform/api-clients/page')).default
+    const html = await page(view({ searchParams: Promise.resolve({ companyId: company }) }))
+    const { postedForm } = await import('./helpers/intakeBrowser')
+    return (await import('./helpers/companyScreenFlow')).submitScreen(html, '/admin/platform/api-clients', async browser => {
+      await browser.locator('[name=companyId]').first().selectOption(company)
+      await browser.locator('[name=customerPortalUrl]').fill(base + '/portal')
+      await browser.locator('[name=allowedOrigins]').first().fill(base)
+      await browser.locator('summary').filter({ hasText: 'Avancerat · normalt' }).click()
+      await browser.locator('[name=name]').fill('Lokalt formulär')
+      await browser.getByRole('button', { name: 'Anslut bolagets hemsida' }).click()
+    }, (_, entries) => createIntegrationApiClientAction({ ok: false, message: '' }, postedForm(entries)))
+  }
   return createIntegrationApiClientAction({ ok: false, message: '' }, form({
     companyId: company, name: 'Lokalt formulär', allowedOrigins: base, customerPortalUrl: base + '/portal', rateLimitPerMinute: '120',
   }))
 }
+
+if (ownerGuide) it('Klickguide visar var bolagets hemsida och avtalskanal behöver förberedas', async () => {
+  const result = await activateCompany()
+  expect(result.ok).toBe(false)
+  expect(result.message).toContain('Avancerat')
+  expect(result.message).toContain('Publicera på hemsidan')
+  expect(result.message).not.toMatch(/tenant|website_sales/)
+})
 
 it('visar nästa steg för sparad webbplatsanslutning medan bolaget ansluts', async () => {
   const result = await configureWebsite()
@@ -531,7 +562,15 @@ it('väljer diagnostik av webbplatsens avtal i avancerade inställningar', async
     .map(row => field(row, 'permissionGroups'))
   expect(selected).toContain('website_contract_diagnostics')
   const { updateIntegrationApiClientPermissionsAction } = await import('@/app/admin/platform/api-clients/actions')
-  await updateIntegrationApiClientPermissionsAction(form({
+  if (ownerGuide) {
+    const { postedForm } = await import('./helpers/intakeBrowser')
+    await (await import('./helpers/companyScreenFlow')).submitScreen(initial, '/admin/platform/api-clients', async browser => {
+      await browser.locator('summary').filter({ hasText: /^Avancerat$/ }).click()
+      const edit = browser.locator('form').filter({ hasText: 'Spara avancerat' })
+      await edit.locator('[value=website_contract_diagnostics]').check()
+      await edit.getByRole('button', { name: 'Spara avancerat' }).click()
+    }, (_, entries) => updateIntegrationApiClientPermissionsAction(postedForm(entries)))
+  } else await updateIntegrationApiClientPermissionsAction(form({
     clientId: field(clients[0], 'clientId'), permissionGroups: selected, allowedOrigins: base,
   }))
   const after = advanced(await screen())[0].match(/<input[^>]*value="website_contract_diagnostics"[^>]*>/)?.[0]
@@ -542,6 +581,10 @@ let offerId = ''
 it('publicerar ett fast erbjudande för första kundens område', async () => {
   stack.signIn(REGISTRAR, company)
   const { saveContractOfferAction, publishContractVersionAction, publishContractChannelAction } = await import('@/app/admin/contracts/actions')
+  if (ownerGuide) {
+    offerId = await (await import('./helpers/ownerClickGuide')).publishPrice(company, page)
+    return
+  }
   const draft = {
     company_id: company, name: 'Fast el SE3', contract_type: 'fixed', customer_type: 'private', invoice_fee_sek: '0', vat_rate: '25', price_areas: 'SE3',
     price_options_json: JSON.stringify([{
@@ -570,7 +613,7 @@ it('publicerar ett fast erbjudande för första kundens område', async () => {
   expect((await guide('Bolagets inställningar')).includes('Publicera ett pris')).toBe(false)
 }, 120000)
 
-it('aktiverar bolaget genom bolagslistan', async () => {
+async function activateCompany() {
   stack.signIn(APPROVER, company)
   const { setCompanyOperationalStatusAction } = await import('@/app/admin/companies/actions')
   const list = await page((await import('@/app/admin/companies/page')).default({}))
@@ -588,6 +631,10 @@ it('aktiverar bolaget genom bolagslistan', async () => {
         return activate(values)
       })
     : await activate(expected)
+  return active
+}
+it('aktiverar bolaget genom bolagslistan', async () => {
+  const active = await activateCompany()
   expect(active.ok, active.message).toBe(true)
   expect((await guide('Godkännande för drift')).includes('aktivera bolaget i bolagslistan')).toBe(false)
 })
@@ -595,7 +642,9 @@ it('aktiverar bolaget genom bolagslistan', async () => {
 it('kontrollerar webbplatsens avtal igen efter bolagsaktiveringen', async () => {
   stack.signIn(REGISTRAR, company)
   const { publishContractChannelAction } = await import('@/app/admin/contracts/actions')
-  const published = await submit(publishContractChannelAction, { company_id: company, id: offerId, channel: 'website', return_surface: 'contracts' })
+  const published = ownerGuide
+    ? await (await import('./helpers/ownerClickGuide')).publishChannel(company, offerId, page, 'website')
+    : await submit(publishContractChannelAction, { company_id: company, id: offerId, channel: 'website', return_surface: 'contracts' })
   expect(published.success, published.error).toBeTruthy()
   const result = await configureWebsite()
   // Webbplatsen har en separat kontroll. Varken juridisk webbpublicering eller
@@ -637,7 +686,13 @@ it('kräver två superadmin, samma original och samma granskning för alla bolag
   // Ett hämtat blad räcker inte. Även nätägarens uppgifter måste ha prövats.
   expect((await submitTrust(proposal)).error).toContain('verifierade elvägar')
   const { backfillGridOwnerVerificationAction } = await import('@/app/admin/network-owners/actions')
-  await backfillGridOwnerVerificationAction()
+  if (ownerGuide) {
+    const owners = (await import('@/app/admin/network-owners/page')).default
+    await (await import('./helpers/companyScreenFlow')).submitScreen(
+      await page(owners({ searchParams: Promise.resolve({}) })), '/admin/network-owners',
+      async browser => browser.getByRole('button', { name: 'Kontrollera nätägare' }).click(),
+      async () => backfillGridOwnerVerificationAction())
+  } else await backfillGridOwnerVerificationAction()
   const saved = await submitTrust(proposal)
   expect(saved.notice, saved.error).toBeTruthy()
   const id = (await screen()).match(/\?proposal=([a-f0-9-]+)#review/)?.[1]
@@ -677,13 +732,20 @@ it('förbereder kvittensrutter före godkännandet', async () => {
   const routes = (await import('@/app/admin/ediel/route-readiness/page')).default
   const routePage = () => page(routes({ searchParams: Promise.resolve({}) }))
   const before = await routePage()
-  expect(before.includes('Pröva och öppna bolagets rutter')).toBe(true)
+  expect(before).toMatch(/Pröva och öppna bolagets sändningsvägar/)
   const routeButtons = before.match(/<form\b[^>]*>[^]*?<\/form>/g)?.filter(row => row.includes('Skapa meddelandeväg för drift') && row.includes(company)) ?? []
   expect(routeButtons.length).toBe(2)
   for (const button of routeButtons) {
     const fields = Object.fromEntries(Array.from(button.matchAll(/<input[^>]*name="([^"]+)"[^>]*value="([^"]*)"/g), v => [v[1], v[2]]))
     expect(fields.companyId).toBe(company)
     expect(['PRODAT', 'UTILTS']).toContain(fields.messageFamily)
+    if (ownerGuide) {
+      const result = await (await import('./helpers/companyScreenFlow')).submitScreen(button, '/admin/ediel/route-readiness',
+        browser => browser.getByRole('button', { name: 'Skapa meddelandeväg för drift' }).click(),
+        values => submit(materializeCompanyGridOwnerRouteAction, values))
+      expect(result.status, result.code).toBe('ok')
+      continue
+    }
     if (fields.messageFamily === 'UTILTS') {
       expect(before.includes('Skapa och rätta meddelandevägar')).toBe(true)
       const filter = { companyId: company, messageFamily: 'UTILTS', environment: 'production' }
@@ -699,7 +761,11 @@ it('förbereder kvittensrutter före godkännandet', async () => {
   }
 
   const { loadReplyRouteOverview } = await import('@/lib/ediel/replyRoutes')
-  const opened = await submit(openCompanyProductionRoutesAction, { companyId: company })
+  const opened = ownerGuide
+    ? await (await import('./helpers/companyScreenFlow')).submitScreen(await routePage(), '/admin/ediel/route-readiness',
+      browser => browser.getByRole('button', { name: /Pröva och öppna bolagets sändningsvägar/ }).click(),
+      values => submit(openCompanyProductionRoutesAction, values))
+    : await submit(openCompanyProductionRoutesAction, { companyId: company })
   expect(opened.code).toBe('production_routes_some_closed')
   expect(await loadReplyRouteOverview(company, APPROVER)).toMatchObject({
     open: 2, closed: 0, missing: 0, unclear: [], problems: [],
@@ -713,7 +779,10 @@ it('prövar rutt och godkänner för det nya bolaget i den isolerade provplattfo
   const initial = await screen()
   const capability = 'supplier|PRODAT|Z03'
   expect(initial.includes('value="' + capability + '"')).toBe(true)
-  const route = initial.match(/<optgroup[^>]*label="[^"]*PRODAT[^"]*">[^]*?<option[^>]*value="([a-f0-9-]+)"/)?.[1]
+  const { capabilityLabel } = await import('@/lib/ediel/productionActivation')
+  const label = capabilityLabel({ actorRole: 'supplier', messageFamily: 'PRODAT' })
+  const group = initial.match(/<optgroup[^>]*>[^]*?<\/optgroup>/g)?.find(item => item.includes('label="' + label + '"'))
+  const route = group?.match(/<option[^>]*value="([a-f0-9-]+)"/)?.[1]
   expect(route).toBeTruthy()
   const choice = { company_id: company, capability, route_profile_id: route! }
   const { runProductionDryRunAction } = await import('@/app/admin/platform/actor-testing/actions')
@@ -723,7 +792,9 @@ it('prövar rutt och godkänner för det nya bolaget i den isolerade provplattfo
   const approve = (await screen()).match(/<button\b[^>]*>Kontrollera och aktivera<\/button>/)?.[0]
   expect(approve).toBeTruthy()
   expect(approve).not.toContain('disabled=""')
-  const live = useCompanyScreens
+  const live = ownerGuide
+    ? await (await import('./helpers/ownerClickGuide')).attest(await screen(), company)
+    : useCompanyScreens
     ? await (await import('./helpers/companyScreenFlow')).approvalFromScreen(await screen(), choice,
         values => submit(approveCompanyProductionAction, values))
     : await submit(approveCompanyProductionAction, choice)
@@ -742,7 +813,7 @@ it('prövar de fasta rutterna med bolagets godkända avsändarprofil', async () 
   const opened = await submit(openCompanyProductionRoutesAction, { companyId: company })
   const checked = await routePage()
   expect(opened.code).toBe('production_routes_some_closed')
-  expect(checked.match(/Det här är en mall från ruttguiden/g)).toHaveLength(2)
+  expect(checked.match(/Det här är en mall från guiden för sändningsvägar/g)).toHaveLength(2)
   const summary = checked.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
   expect(summary.includes('mottagare ' + GRID.ediel + ' Production send lock är inte godkänt.')).toBe(false)
   // The list contains only missing or blocked routes after the recheck.
@@ -753,11 +824,11 @@ it('prövar de fasta rutterna med bolagets godkända avsändarprofil', async () 
     // tillhöra den aktören. För övriga kontrolleras varje verifierad väg.
     const owners = await stack.db().query(`select a.actor_id as owner,
       count(distinct c.route_id)::int as routes, count(distinct m.route_profile_id)::int as linked
-      from platform_actor_roles a
-      left join platform_actor_routes r on r.actor_id=a.actor_id and r.environment='production'
+      from public.platform_actor_roles a
+      left join public.platform_actor_routes r on r.actor_id=a.actor_id and r.environment='production'
         and r.status='active' and r.is_verified
       left join gridex_registry_import.route_market_current c on c.route_id=r.id
-      left join company_market_party_routes m on m.market_party_id=a.actor_id and m.company_id=$1
+      left join public.company_market_party_routes m on m.market_party_id=a.actor_id and m.company_id=$1
       where a.actor_role='grid_owner' and a.is_active
       group by a.actor_id`, [company])
     expect(owners.rows).toHaveLength(2)
@@ -766,9 +837,9 @@ it('prövar de fasta rutterna med bolagets godkända avsändarprofil', async () 
     const { rows } = await stack.db().query(`select r.message_family as family,
       count(distinct r.id)::int as expected, count(distinct p.id)::int as prepared
       from gridex_registry_import.route_market_current c
-      join platform_actor_routes r on r.id=c.route_id
-      join platform_actor_roles a on a.actor_id=r.actor_id and a.actor_role='grid_owner' and a.is_active
-      left join ediel_route_profiles p on p.company_id=$1 and p.environment=r.environment
+      join public.platform_actor_routes r on r.id=c.route_id
+      join public.platform_actor_roles a on a.actor_id=r.actor_id and a.actor_role='grid_owner' and a.is_active
+      left join public.ediel_route_profiles p on p.company_id=$1 and p.environment=r.environment
         and p.message_family=r.message_family and p.metadata->>'platform_actor_route_id'=r.id::text
       where r.environment='production' and r.status='active' and r.is_verified
       group by r.message_family order by r.message_family`, [company])
@@ -978,14 +1049,14 @@ async function switchFromCard(target = { customerId, siteId }) {
   }))
 }
 
-async function readSwitch(targetPointId: string | null, count: number) {
+async function readSwitch(targetText: string | null, count: number) {
   const view = (await import('@/app/admin/operations/switches/page')).default
   const list = await page(view({ searchParams: Promise.resolve({}) }))
   expect(list.includes('Inga leveransärenden på den här sidan matchade filtret.')).toBe(count === 0)
   const rows = list.match(/<article\b[^>]*>[^]*?<\/article>/g)?.filter(row => row.includes('Öppna ärende')) ?? []
   expect(rows).toHaveLength(count)
-  if (!targetPointId) return undefined
-  const matching = rows.filter(row => row.includes(targetPointId))
+  if (!targetText) return undefined
+  const matching = rows.filter(row => row.includes(targetText))
   expect(matching).toHaveLength(1)
   return matching[0]
 }
@@ -1666,3 +1737,57 @@ it('låter bara plattformens två superadmin i bolaget verifiera ett eget bolags
   await decideTrustEditionAction(form({ proposalId, decision: 'approve' }))
   expect(await page(overview())).toContain('Inga öppna förslag.')
 })
+
+if (ownerGuide) it('Klickguide från pris och öppnad mejlspärr till den första anmälan', async () => {
+  const guide = await import('./helpers/ownerClickGuide')
+  stack.signIn(REGISTRAR, company)
+  expect(offerId).toBeTruthy()
+  const intake = (await import('@/app/admin/customers/intake/page')).default
+  stack.signIn(users[2].id, company)
+  expect((await page(intake({ searchParams: Promise.resolve({ new: '1' }) }))).includes('Fast el SE3')).toBe(false)
+  stack.signIn(REGISTRAR, company)
+  const published = await guide.publishChannel(company, offerId, page, 'internal')
+  expect(published.success, published.error).toBeTruthy()
+  const details = (await import('@/app/admin/companies/[id]/page')).default
+  const { registerOwnSupplierAction } = await import('@/app/admin/companies/[id]/own-supplier-actions')
+  const own = await (await import('./helpers/companyScreenFlow')).submitScreen(
+    await page(details({ params: Promise.resolve({ id: company }) })), '/admin/companies/' + company,
+    async browser => {
+      await browser.locator('[name=confirm_org_number]').fill('999993-1232')
+      await browser.getByRole('button', { name: 'Registrera bolaget som egen elleverantör' }).click()
+    }, values => submit(registerOwnSupplierAction, values))
+  expect(own.success, own.error).toBeTruthy()
+  await guide.openMail(page)
+  stack.signIn(users[2].id, company)
+  const customer = await guide.createDraft(company, digitalPoint, GRID.area, boundary.recipient, offerId)
+  stack.signIn(users[0].id, company)
+  await guide.approveSwitch(company, customer, page)
+  stack.signIn(users[2].id, company)
+  await guide.requestSignature(customer, page)
+  expect(boundary.inbox).toHaveLength(0)
+  stack.signIn(users[0].id, company)
+  await guide.approveMail(company, users[0].id, page)
+  expect(await readSwitch(null, 0)).toBeUndefined()
+  expect(boundary.inbox).toHaveLength(1)
+  stack.signIn(null)
+  const { storage } = await customerStorage()
+  try {
+    await guide.sign(boundary.inbox[0], digitalPoint, page)
+    expect(signatureErrors).toEqual([])
+  } finally { storage.mockRestore() }
+  stack.signIn(users[0].id, company)
+  const calls = stack.calls.filter(call => call.method === 'POST' && call.path === 'rpc/gridex_create_supplier_switch_v1')
+  expect(switchErrors).toEqual([])
+  expect(calls.map(call => call.role)).toEqual(['service_role'])
+  // Ägaren ser anläggningsnumret. Mätpunktens interna id visas bara på plattformen.
+  const listStart = stack.calls.length
+  const ownerRow = await readSwitch(digitalPoint, 1)
+  expect(ownerRow).toContain('Digital Provkund')
+  expect(ownerRow).toContain(name)
+  expect(stack.calls.slice(listStart).some(call => call.method === 'GET' && call.path === 'customers'
+    && call.query.includes(customer.id) && call.query.includes('company_id=eq.' + company))).toBe(true)
+  expect(ownerRow).toMatch(/href="\/admin\/operations\/switches\/[a-f0-9-]+"/)
+  stack.signIn(REGISTRAR, company)
+  expect(await readSwitch(customer.point, 1)).toContain(digitalPoint)
+  expect(boundary.deliveries).toHaveLength(0)
+}, 180000)

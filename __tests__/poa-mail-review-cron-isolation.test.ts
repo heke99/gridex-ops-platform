@@ -210,10 +210,12 @@ it('larmar innan kundjobbet når sista försöket', async () => {
   const automation = await import('@/lib/customer-operations/automation')
   const step = vi.spyOn(automation, 'processCustomerOperationJobs')
   try {
-    step.mockResolvedValueOnce({ failed: 0, errors: ['grid_owner_lookup_unavailable'] } as never)
+    step.mockResolvedValueOnce({ failed: 0, errors: ['jobb-id: intern feltext'] } as never)
     const response = await call()
     expect(response.status).toBe(207)
-    expect(await response.json()).toMatchObject({ partial_steps: ['customerOperations'] })
+    const body = await response.json()
+    expect(body).toMatchObject({ partial_steps: ['customerOperations'], result: { customerOperations: { errorCount: 1 } } })
+    expect(JSON.stringify(body)).not.toContain('intern feltext')
   } finally { step.mockRestore() }
 })
 

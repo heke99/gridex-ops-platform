@@ -105,14 +105,16 @@ function cacheKey(postal: string, country = 'SE') {
   return `postal_centroid|${country.toUpperCase()}|${postal}`
 }
 
+class InvalidPapiliteResponse extends Error {}
+
+// Bara en giltig tom träfflista betyder att postnumret saknas.
 function firstCandidate(payload: unknown): JsonRecord | null {
-  if (Array.isArray(payload)) return payload[0] && typeof payload[0] === 'object' ? payload[0] as JsonRecord : null
   const root = record(payload)
-  for (const key of ['results', 'data', 'items', 'features']) {
-    const value = root[key]
-    if (Array.isArray(value) && value[0] && typeof value[0] === 'object') return value[0] as JsonRecord
-  }
-  return Object.keys(root).length ? root : null
+  const list = Array.isArray(payload)
+    ? payload
+    : [root.results, root.data, root.items, root.features].find(Array.isArray)
+  if (list?.length === 0) return null
+  return list ? record(list[0]) : root
 }
 
 function candidateRecords(candidate: JsonRecord): JsonRecord[] {
@@ -170,17 +172,18 @@ async function fetchPapiliteCentroid(postal: string, city: string | null, countr
       redirect: 'error',
       signal: controller.signal,
     })
-    if (!response.ok) return null
-    const payload = await response.json().catch(() => null) as unknown
+    if (!response.ok) throw new Error(`papilite_http_${response.status}`)
+    const payload: unknown = await response.json().catch(() => { throw new InvalidPapiliteResponse() })
     const candidate = firstCandidate(payload)
     if (!candidate) return null
     const rows = candidateRecords(candidate)
     const candidatePostal = postalCode(firstValue(rows, ['postal_code', 'postcode', 'zip_code', 'zip']))
-    if (candidatePostal && candidatePostal !== postal) return null
+    if (candidatePostal && candidatePostal !== postal) throw new InvalidPapiliteResponse()
     const latitude = numberValue(firstValue(rows, ['latitude', 'lat']))
     const longitude = numberValue(firstValue(rows, ['longitude', 'lng', 'lon']))
-    if (latitude === null || longitude === null) return null
-    if (latitude < 54 || latitude > 70 || longitude < 10 || longitude > 25) return null
+    if (latitude === null || longitude === null || latitude < 54 || latitude > 70 || longitude < 10 || longitude > 25) {
+      throw new InvalidPapiliteResponse()
+    }
 
     const resolvedCity = clean(firstValue(rows, ['city', 'postort', 'postal_town'])) ?? city
     const now = new Date()
@@ -435,6 +438,7 @@ export async function resolveOpsPapiliteGridOwnerForSite(input: {
       centroid = await fetchPapiliteCentroid(postal, city, country)
     }
   } catch (error) {
+    if (error instanceof InvalidPapiliteResponse) return unresolved('papilite_invalid_response', { minConfidence })
     return unresolved('papilite_unavailable', {
       minConfidence,
       evidence: { error: error instanceof Error ? error.message : String(error) },

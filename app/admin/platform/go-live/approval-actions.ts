@@ -1,11 +1,16 @@
 'use server'
 
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { getCompanyProductionReadiness, runProductionDryRun } from '@/lib/ediel/productionReadiness'
 import { activateCompanyProduction, readProductionActivationOptions, readProductionSelection, readProductionState, selectionProblem, type ProductionActivationOptions } from '@/lib/ediel/productionActivation'
 import { attestProduction, withdrawProductionAttestation } from '@/lib/ediel/productionAttestation'
+
+function includedLabel(text: string) {
+  return text.replace(/\b(?:PRODAT|UTILTS)\b/g, family => edielMessageTypeLabel(family))
+}
 
 function required(formData: FormData, key: string): string {
   const value = String(formData.get(key) ?? '').trim()
@@ -111,7 +116,7 @@ async function activate(formData: FormData, mode: Mode) {
 
   revalidate(companyId)
   const held = done.requeuedMessages > 0 ? `${done.requeuedMessages} meddelanden som spärren hade stoppat har köats igen.` : 'Inget skickades.'
-  redirect(`${target}?status=live&message=${encodeURIComponent(`${mode === 'complete' ? 'Godkännandet är slutfört' : mode === 'approve' ? 'Bolaget är godkänt för produktion' : 'Bolaget är i drift igen'}: ${done.included}. ${held}`)}`)
+  redirect(`${target}?status=live&message=${encodeURIComponent(`${mode === 'complete' ? 'Godkännandet är slutfört' : mode === 'approve' ? 'Bolaget är godkänt för produktion' : 'Bolaget är i drift igen'}: ${includedLabel(done.included)}. ${held}`)}`)
 }
 
 /** Häver spärren eller aktiverar bolaget för de roller som har godkända aktörstester. Inget meddelande skapas. */
@@ -158,7 +163,7 @@ export async function attestCompanyProductionAction(formData: FormData) {
     if (outcome.status === 'live' && outcome.gaps?.length) {
       status = 'prepared'
       message = `Godkännandet är sparat och bolaget är i drift, men det du valde nu kan inte användas än. ${outcome.gaps.map((gap) => gap.text).join(' ')} Rätta det, pausa sedan bolaget och återuppta det.`
-    } else if (outcome.status === 'live') { status = 'live'; message = `Bolaget är godkänt för produktion${outcome.included ? `: ${outcome.included}` : ''}. Godkännandet skickade inget.${outcome.waiting ? ` ${outcome.waiting}` : ''}` }
+    } else if (outcome.status === 'live') { status = 'live'; message = `Bolaget är godkänt för produktion${outcome.included ? `: ${includedLabel(outcome.included)}` : ''}. Godkännandet skickade inget.${outcome.waiting ? ` ${outcome.waiting}` : ''}` }
     else {
       status = 'prepared'
       message = `Godkännandet är sparat. ${outcome.gaps.length === 1 ? 'En sak återstår' : `${outcome.gaps.length} saker återstår`}, se listan. Bolaget blir aktivt automatiskt när allt är klart.`

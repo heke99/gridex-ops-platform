@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import Link from 'next/link'
 import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
 import {
@@ -436,7 +437,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
                   <div className="mt-3 space-y-1 text-xs text-slate-700">
                     {routes.slice(0, 3).map((route) => (
                       <div key={route.id} className="rounded-xl border border-slate-200 bg-white px-2 py-1">
-                        {sourceMarket(route.id) ?? 'Källmarknad saknas'} · {route.message_family} · {route.environment} · {route.subaddress ?? 'ingen subadress'} · {routeStatusLabel(route.status, route.is_verified)}
+                        {sourceMarket(route.id) ?? 'Källmarknad saknas'} · {edielMessageTypeLabel(route.message_family)} · {route.environment} · {route.subaddress ?? 'ingen subadress'} · {routeStatusLabel(route.status, route.is_verified)}
                       </div>
                     ))}
                     {routes.length === 0 ? <div className="rounded-xl border border-amber-200 bg-amber-50 px-2 py-1 text-amber-900">Meddelandeväg saknas</div> : null}

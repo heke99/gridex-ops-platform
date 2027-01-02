@@ -309,7 +309,7 @@ export default async function ContractSignatureAdminPage({
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h2 className="text-lg font-semibold">Skicka signeringslänk</h2>
           <p className="mt-2 text-sm leading-6 text-slate-700">
-            Kunden får en säker engångslänk. På signeringssidan visas den frysta pris- och villkorsversionen och kunden signerar genom att trycka på en enda knapp.
+            Kunden får en säker engångslänk. Kunden granskar priset och villkoren, kryssar i de godkännanden som krävs och väljer ”Beställ el med betalningsskyldighet”.
           </p>
           <form action={sendContractSignatureLinkAction} className="mt-5 space-y-4">
             <input type="hidden" name="customer_id" value={customerId} />

@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import type { LegacyAutoHold, PreviousElectricityHold } from '@/lib/actor-registry/legacyAutoHolds'
 
 const status = {
@@ -33,7 +34,7 @@ export function LegacyAutoHolds({ rows }: { rows: readonly LegacyAutoHold[] }) {
           </thead>
           <tbody>{rows.map((row, index) => <tr key={index} className="border-t align-top [&>*]:p-2">
             <th scope="row">{row.edielId}</th>
-            <td>{row.family}</td>
+            <td>{edielMessageTypeLabel(row.family)}</td>
             {[row.address, row.subaddress, row.reference].map((value, i) =>
               <td key={i} className="whitespace-pre-wrap [overflow-wrap:anywhere]"><bdi>{field(value)}</bdi></td>)}
             <td>{change(status[row.before.status], status[row.after.status])}</td>
@@ -87,7 +88,7 @@ export function PreviousElectricityHolds({ rows, hasPrevious }: {
       <p>Det här är en simulering. Den gamla sändrätten följer aldrig med till en ersättare, även om väg-id är samma.</p>
       {rows.map((row, i) => <details key={i} className="rounded-lg border border-slate-200 p-3">
         <summary className="cursor-pointer font-medium">
-          Ediel-id {row.edielId} · {row.family} · {outcomeLabels[row.disposition]}
+          Ediel-id {row.edielId} · {edielMessageTypeLabel(row.family)} · {outcomeLabels[row.disposition]}
         </summary>
         <p className="my-2">{reasonLabels[row.reason]}</p>
         <div className="grid gap-2 text-sm sm:grid-cols-3">

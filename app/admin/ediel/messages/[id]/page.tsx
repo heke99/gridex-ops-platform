@@ -839,7 +839,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  {relatedAckMessages.map((ack) => (
  <li key={ack.id} className="rounded-2xl border border-slate-200 p-4">
  <div className="flex flex-wrap items-center gap-2">
- <Pill text={ack.message_family} />
+ <Pill text={edielMessageTypeLabel(ack.message_family)} />
  <Pill translate text={ack.status} />
  </div>
  <div className="mt-2 space-y-1 text-sm text-slate-700">

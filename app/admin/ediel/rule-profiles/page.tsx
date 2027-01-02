@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -278,7 +279,7 @@ export default async function EdielRuleProfilesPage({ searchParams }: { searchPa
                 <div key={profile.id} className="rounded-2xl border border-slate-200 p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <p className="text-xs font-black uppercase tracking-[0.14em] text-emerald-800">{profile.message_family} {text(profile.message_code)}</p>
+                      <p className="text-xs font-black uppercase tracking-[0.14em] text-emerald-800">{edielMessageTypeLabel(profile.message_family)} {text(profile.message_code)}</p>
                       <h3 className="mt-1 text-base font-black text-slate-950">{profile.profile_name}</h3>
                       <p className="mt-1 break-all text-xs font-semibold text-slate-500">{profile.profile_key}</p>
                     </div>

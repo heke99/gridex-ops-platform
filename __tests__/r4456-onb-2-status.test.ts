@@ -82,7 +82,7 @@ it('visar publiceringsfristen för rätt bolag utan att läsa andra bolags uppgi
 
 it('visar vilken typ som saknas även när ett test har godkänts', async () => {
   io.guard.mockResolvedValue({ isPlatformAdmin: true })
-  expect((await render()).match(/UTILTS · Teststatus saknas/g)).toHaveLength(3)
+  expect((await render()).match(/Mätvärden · Teststatus saknas/g)).toHaveLength(3)
 })
 
 it('följer valt bolag när samma handläggare växlar mellan två aktiva medlemskap', async () => {

@@ -83,7 +83,7 @@ const BLOCKED = { state: 'blocked', version: 7, locked: true, live: false }
 
 describe('häva spärren', () => {
   it('ett spärrat bolag med fullt underlag går i drift, utan att något meddelande skapas', async () => {
-    expect(await press()).toEqual({ status: 'live', message: 'Bolaget är godkänt för produktion: Elhandlare, PRODAT; Elhandlare, UTILTS. Inget skickades.' })
+    expect(await press()).toEqual({ status: 'live', message: 'Bolaget är godkänt för produktion: Elhandlare, Avtalsärenden; Elhandlare, Mätvärden. Inget skickades.' })
     expect(await state()).toMatchObject({ state: 'live', locked: false, live: true })
     await nothingToSend()
     const { resolveSwitchRuntimeEnvironment } = await import('@/lib/ediel/flows/switchEnvironment')
@@ -148,7 +148,7 @@ describe('nekas', () => {
     ['aktörstestet är inte godkänt av en superadmin', () => quiet(`update ediel_agt_readiness set evidence_approved_at=null,evidence_approved_by=null where message_family='PRODAT'`), {}, /inte godkänt av en superadmin/],
     ['aktörstestet saknas', () => quiet(`delete from ediel_agt_readiness`), {}, /Godkänd är inte registrerad/],
     ['portalen visar Under test', () => quiet(`update ediel_agt_readiness set portal_status='under_test',evidence_approved_at=null,evidence_approved_by=null where message_family='PRODAT'`), {}, /Under test/],
-    ['rollen har inget godkänt test', async () => undefined, { capability: 'esco|PRODAT|Z13' }, /Energitjänsteföretag, PRODAT.*Saknas/],
+    ['rollen har inget godkänt test', async () => undefined, { capability: 'esco|PRODAT|Z13' }, /Energitjänsteföretag, Avtalsärenden.*Saknas/],
     ['bolaget har inte rollen', async () => undefined, { capability: 'grid_owner|PRODAT|Z03' }, /inte den valda rollen/],
     ['bolaget får inte sända koden', async () => undefined, { capability: 'supplier|PRODAT|Z09' }, /får inte sända Z09/],
     ['en testrutt', async () => undefined, { route_profile_id: TEST_ROUTE }, /den valda sändningsvägen är inte aktiv i drift/],
@@ -208,8 +208,8 @@ describe('sidan', () => {
     const { renderToStaticMarkup } = await import('react-dom/server')
     const options = await readProductionActivationOptions(GRIDEX, APPROVER)
     const html = renderToStaticMarkup(ProductionApprovalPanel({ companyId: GRIDEX, readiness: { blockingIssues: [] } as never, options, block: await readProductionBlock(GRIDEX) }))
-    expect(html).toContain('Elhandlare, PRODAT: omfattas')
-    expect(html).toContain('Elhandlare, UTILTS: omfattas inte')
+    expect(html).toContain('Elhandlare, Avtalsärenden: omfattas')
+    expect(html).toContain('Elhandlare, Mätvärden: omfattas inte')
     expect(html).toContain(`/admin/platform/go-live/${GRIDEX}/route-wizard`)
     expect(html).toContain('Inget skickas.')
     expect(html).toContain('Bolaget är spärrat')
@@ -385,7 +385,7 @@ describe('paus och återuppta', () => {
     await press(); expect((await pause()).status).toBe('blocked')
     expect(await state()).toMatchObject({ state: 'paused', locked: true, live: false })
     await age()
-    expect(await resume()).toEqual({ status: 'live', message: 'Bolaget är i drift igen: Elhandlare, PRODAT; Elhandlare, UTILTS. Inget skickades.' })
+    expect(await resume()).toEqual({ status: 'live', message: 'Bolaget är i drift igen: Elhandlare, Avtalsärenden; Elhandlare, Mätvärden. Inget skickades.' })
     expect(await state()).toMatchObject({ state: 'live', locked: false, live: true })
   })
 

@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { readAllRows } from '@/lib/db/completeRead'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
@@ -191,7 +192,7 @@ export default async function EdielReadinessPage({ searchParams }: { searchParam
                 const status = row.needs_retest ? 'needs_retest' : row.readiness_status
                 return (
                   <div key={row.id} className={`rounded-2xl border p-4 ${tone(status)}`}>
-                    <div className="font-bold">{names.get(row.company_id) ?? 'Okänt bolag'} · {ACTOR_ROLE[row.actor_role] ?? 'okänd roll'} · {row.message_family}</div>
+                    <div className="font-bold">{names.get(row.company_id) ?? 'Okänt bolag'} · {ACTOR_ROLE[row.actor_role] ?? 'okänd roll'} · {edielMessageTypeLabel(row.message_family)}</div>
                     <div className="mt-1 text-sm">Status: {READINESS_STATUS[status] ?? 'okänd'}</div>
                     <div className="mt-1 text-xs">Testresurs: {row.test_resource_name ?? '—'} · {row.test_resource_email ?? '—'}</div>
                     {row.retest_reason ? <div className="mt-2 text-sm">{row.retest_reason}</div> : null}
@@ -207,7 +208,7 @@ export default async function EdielReadinessPage({ searchParams }: { searchParam
               {locks?.length === 0 && page === 1 ? <p className="text-sm text-slate-500">Inga aktiva lås.</p> : null}
               {locks?.slice(0, PAGE_SIZE).map((lock) => (
                 <div key={lock.id} className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                  <div className="font-bold">{names.get(lock.company_id) ?? 'Okänt bolag'} · {ACTOR_ROLE[lock.actor_role] ?? 'okänd roll'} · {environmentName(lock.environment_type)} · {lock.message_family}</div>
+                  <div className="font-bold">{names.get(lock.company_id) ?? 'Okänt bolag'} · {ACTOR_ROLE[lock.actor_role] ?? 'okänd roll'} · {environmentName(lock.environment_type)} · {edielMessageTypeLabel(lock.message_family)}</div>
                   <div>Låst: {formatDate(lock.locked_at)} · Går ut: {formatDate(lock.expires_at)}</div>
                 </div>
               ))}

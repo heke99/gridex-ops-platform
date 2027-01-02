@@ -188,7 +188,7 @@ it('ansluter ett nytt uppdragsbolag från bolagsformuläret till godkända PRODA
     io.user = APPROVER
     const live = await press()
     expect(live.get('status'), live.get('message') ?? '').toBe('live')
-    for (const family of ['PRODAT', 'UTILTS']) expect(live.get('message')).toContain(family)
+    for (const family of ['Avtalsärenden', 'Mätvärden']) expect(live.get('message')).toContain(family)
     expect(await guide(company, 'Godkännande för drift')).toContain('Godkännande för drift ✓')
     expect((await db.query("select company_id from ediel_production_state where state='live'")).rows).toEqual([{ company_id: company }])
     expect((await db.query('select enforcement_enabled from ediel_new_business_gate_settings')).rows).toEqual([{ enforcement_enabled: false }])

@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess, requirePlatformAdminActionAccess } from '@/lib/admin/guards'
@@ -183,7 +184,7 @@ export default async function AdminEdielRoutesPage({ searchParams }: {
           <h2 id="beredskapskrav-heading" className="text-lg font-semibold text-slate-950">Beredskapskrav</h2>
           {requirementMessage ? <p role="status">{requirementMessage}</p> : (
             <>
-              <p className="text-sm text-slate-600">{verifiedRequirements[0].actor_name} · {verifiedRequirements[0].message_family}</p>
+              <p className="text-sm text-slate-600">{verifiedRequirements[0].actor_name} · {edielMessageTypeLabel(verifiedRequirements[0].message_family)}</p>
               <p className="text-sm text-slate-600">Beslutet gäller rollen och meddelandefamiljen i både test och produktion.</p>
               {verifiedRequirements.map(row => (
                 <form key={row.actor_role} action={decideRequirement} className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 p-3">
@@ -232,7 +233,7 @@ export default async function AdminEdielRoutesPage({ searchParams }: {
                     </td>
                     <td className="px-3 py-4 text-slate-700">{actorRoles.length ? actorRoles.join(', ') : '—'}</td>
                     <td className="px-3 py-4 text-slate-700">
-                      <div>{route.message_family}</div>
+                      <div>{edielMessageTypeLabel(route.message_family)}</div>
                       <div className="text-xs text-slate-500">{field(route.application_reference)} · {route.environment}</div>
                     </td>
                     <td className="px-3 py-4 text-xs text-slate-700">

@@ -1,4 +1,5 @@
 //components/admin/ediel/ActorTestingViews.tsx
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
@@ -218,7 +219,7 @@ export function ActorTestPackageCards({ summary, readonly = false }: { summary: 
                       <h3 className="mt-3 text-base font-black text-slate-950">{testCase.label}</h3>
                       <p className="mt-1 text-sm leading-6 text-slate-700">{testCase.description}</p>
                       <div className="mt-3 grid gap-2 text-xs text-slate-600 sm:grid-cols-2">
-                        <div>Meddelande: <span className="font-semibold text-slate-900">{testCase.messageFamily} {testCase.messageCode}</span></div>
+                        <div>Meddelande: <span className="font-semibold text-slate-900">{edielMessageTypeLabel(testCase.messageFamily)} {testCase.messageCode}</span></div>
                         <div>Riktning: <span className="font-semibold text-slate-900">{testCase.direction === 'actor_to_portal' ? 'Skickas av aktör' : 'Tas emot från portal'}</span></div>
                         <div>Senaste körning: <span className="font-semibold text-slate-900">{formatDate(result?.latest_run_at)}</span></div>
                         <div>Portalstatus: <span className="font-semibold text-slate-900">{result?.portal_status ?? '–'}</span></div>
@@ -541,7 +542,7 @@ export function EvidencePackage({
                 <tr key={testCase.key}>
                   <td className="px-3 py-3 font-semibold text-slate-950">{testCase.label}</td>
                   <td className="px-3 py-3">{testCase.testId ?? '–'}</td>
-                  <td className="px-3 py-3">{testCase.messageFamily} {testCase.messageCode}</td>
+                  <td className="px-3 py-3">{edielMessageTypeLabel(testCase.messageFamily)} {testCase.messageCode}</td>
                   <td className="px-3 py-3"><Badge tone={getActorTestStatusTone(result?.status)}>{getActorTestStatusLabel(result?.status)}</Badge></td>
                   <td className="px-3 py-3">{result?.portal_status ?? '–'}</td>
                   <td className="px-3 py-3">{formatDate(result?.latest_run_at)}</td>

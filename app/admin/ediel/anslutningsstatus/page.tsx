@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import Link from 'next/link'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
@@ -93,9 +94,9 @@ export default async function ConnectionStatusPage({ searchParams }: { searchPar
             {row.valid_to && ` · Första dagen utan uppdrag ${stockholmDateForInstant(row.valid_to)}`}</p>
         })}
         <h3 className="font-medium">Aktörstest</h3>
-        {supplierTestStatus(approvals).missing.map(family => <p key={family}>Elleverantör · {family} · Teststatus saknas</p>)}
+        {supplierTestStatus(approvals).missing.map(family => <p key={family}>Elleverantör · {edielMessageTypeLabel(family)} · Teststatus saknas</p>)}
         {approvals.map(row => <p key={`${row.actor_role}-${row.message_family}`}>
-          {row.actor_role === 'supplier' ? 'Elleverantör' : row.actor_role === 'esco' ? 'Energitjänsteföretag' : row.actor_role} · {row.message_family} · {testStatus(row)}
+          {row.actor_role === 'supplier' ? 'Elleverantör' : row.actor_role === 'esco' ? 'Energitjänsteföretag' : row.actor_role} · {edielMessageTypeLabel(row.message_family)} · {testStatus(row)}
         </p>)}
         {platform && <Link className="inline-block underline" href={`/admin/ediel/ny-elhandlare?company=${encodeURIComponent(company.id)}`}>Öppna anslutningsguiden</Link>}
       </section>

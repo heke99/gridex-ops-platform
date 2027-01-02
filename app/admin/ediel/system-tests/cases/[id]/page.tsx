@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import TestStartFields from '@/app/admin/ediel/system-tests/TestStartFields'
 import EdielReportingPermissionForm from '../../EdielReportingPermissionForm'
@@ -385,7 +386,7 @@ function SendSystemTestOutboundForm({
         type="submit"
         className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
       >
-        Skicka från Systemtest{messageFamily ? ` · ${messageFamily} ${messageCode ?? ""}` : ""}
+        Skicka från Systemtest{messageFamily ? ` · ${edielMessageTypeLabel(messageFamily, messageCode)}` : ""}
       </button>
     </form>
   );
@@ -686,7 +687,7 @@ function ExpectedActualPanel({
                     <div>
                       <div>
                         {match.message.direction} ·{" "}
-                        {match.message.message_family}{" "}
+                        {edielMessageTypeLabel(match.message.message_family)}{" "}
                         {match.message.message_code}
                       </div>
                       <div className="mt-1">Status: {match.message.status}</div>
@@ -1094,7 +1095,7 @@ export default async function SystemTestCasePage({
           </div>
           {latestSendableOutbound ? (
             <div className="mt-3 text-xs font-semibold text-emerald-900">
-              Skickbart utkast hittat: {latestSendableOutbound.message_family} {latestSendableOutbound.message_code} · status {latestSendableOutbound.status}.
+              Skickbart utkast hittat: {edielMessageTypeLabel(latestSendableOutbound.message_family)} {latestSendableOutbound.message_code} · status {latestSendableOutbound.status}.
             </div>
           ) : (
             <div className="mt-3 text-xs font-semibold text-emerald-900">

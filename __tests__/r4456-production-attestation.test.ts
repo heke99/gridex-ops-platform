@@ -91,7 +91,7 @@ afterAll(async () => { vi.unstubAllEnvs(); await db?.close() })
 
 it('superadmin intygar utan bilaga: bolaget blir aktivt direkt, inget skickas och inget liknar ett bevis', async () => {
   expect(await status(A)).toBe('not_approved')
-  expect(await press(A)).toMatchObject({ status: 'live', message: expect.stringContaining('Elhandlare, PRODAT') })
+  expect(await press(A)).toMatchObject({ status: 'live', message: expect.stringContaining('Elhandlare, Avtalsärenden') })
   expect(await state(A)).toBe('live')
   const [saved] = await attestations(A)
   expect(saved).toMatchObject({ actor_role: 'supplier', message_family: 'PRODAT', attested_by: APPROVER, tested_on: null, ended_at: null, bindings: [],

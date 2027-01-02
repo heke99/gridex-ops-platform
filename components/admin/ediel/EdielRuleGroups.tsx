@@ -1,5 +1,6 @@
 'use client'
 
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { edielFieldLabel } from '@/lib/admin/edielFieldLabels'
 import { useMemo, useState } from 'react'
@@ -295,7 +296,7 @@ export default function EdielRuleGroups({ groups }: Props) {
  {group.rows.map((row) => (
  <div key={row.id}>
  <p role="alert" className="mb-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
- {row.message_family} {row.message_code} · {row.version_code} · {group.versionError}
+ {edielMessageTypeLabel(row.message_family)} {row.message_code} · {row.version_code} · {group.versionError}
  </p>
  <RuleEditorCard row={row} />
  </div>

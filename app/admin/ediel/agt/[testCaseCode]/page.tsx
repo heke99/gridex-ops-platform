@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { statusText } from "@/app/admin/ediel/agt/statusText";
 import { getSupplierAgtUtiltsSetupPackage } from "@/lib/ediel/systemTestPackages";
@@ -159,7 +160,7 @@ function MessageSummary({ message }: { message: EdielMessageRow }) {
         <Badge tone={statusTone(message.status)}>{statusText(message.status)}</Badge>
         <Badge tone="slate">{message.direction === "inbound" ? "Inkommande" : "Utgående"}</Badge>
         <Badge tone="emerald">
-          {message.message_family} {message.message_code}
+          {edielMessageTypeLabel(message.message_family)} {message.message_code}
         </Badge>
         {message.ack_outcome ? (
           <Badge tone={message.ack_outcome === "positive" ? "emerald" : "red"}>
@@ -567,7 +568,7 @@ export default async function AgtCasePage({
 
           <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">
             <p className="font-semibold">
-              Startvillkor för {testCase.messageFamily}: {environmentGate?.ok ? "villkor uppfyllda" : "kontrollera uppgifterna nedan före start"}
+              Startvillkor för {edielMessageTypeLabel(testCase.messageFamily)}: {environmentGate?.ok ? "villkor uppfyllda" : "kontrollera uppgifterna nedan före start"}
             </p>
             <ul className="mt-2 list-disc space-y-1 pl-5">
               {(environmentGate?.blockingIssues ?? ["Välj bolag för att se startvillkoren."]).map((issue) => <li key={issue}>{issue}</li>)}

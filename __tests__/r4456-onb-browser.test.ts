@@ -120,12 +120,13 @@ it.runIf(process.env.RUN_ONB_BROWSER==='1').each([
     expect(await page.getByRole('status').innerText()).toContain('Nätområdena är sparade')
     if (!self) expect(await step('Uppdrag och bevis').innerText()).not.toContain('✓')
     io.user=t.registrar
-    const entry = shared ? 'Registrera balansansvarig för ' + GRID.area : 'Öppna registret för balansansvariga'
+    const entry = shared ? 'Kontrollera balansansvarig och undantag för ' + GRID.area : 'Öppna registret för balansansvariga'
     await follow(page.getByRole('link',{name:entry}))
     const registrations = shared ? [['both', BRP.ediel]] : [['consumption',BRP.ediel],['production',OTHER_BRP.ediel]]
     for (const [direction,brpEdielId] of registrations) {
       await layout(page)
       const area = page.locator('textarea[name="gridAreaCode"]')
+      if (!await area.isVisible()) await keyboard(page,page.locator('summary').filter({hasText:'Undantag för nätområde'}))
       if (shared) {
         expect(await field('environment').inputValue()).toBe(environment)
         expect(await area.inputValue()).toBe(GRID.area)
@@ -142,7 +143,8 @@ it.runIf(process.env.RUN_ONB_BROWSER==='1').each([
       await field('sourceVersion').fill('1')
       await field('source').setInputFiles({name:'prov.txt',mimeType:'text/plain',buffer:Buffer.from('Avtal '+direction)})
       await submit('Registrera för godkännande')
-      expect(await button('Godkänn').count()).toBe(0)
+      // Ägarbeslutet i company-brp-national tillåter godkännande av egen registrering.
+      expect(await button('Godkänn').count()).toBe(shared || direction === 'production' ? 2 : 1)
     }
     io.user=t.reviewer
     await page.reload()
