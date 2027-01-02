@@ -1,0 +1,292 @@
+{
+ "fall": "AT-19",
+ "kord": "2027-01-02T08:35:22.583Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "ärende före APERAK är bekräftat (systemets ord: accepted, period confirmed_by_grid_owner)",
+   "facit": [
+    [
+     "accepted"
+    ],
+    [
+     "confirmed_by_grid_owner"
+    ]
+   ],
+   "utfall": [
+    [
+     "accepted"
+    ],
+    [
+     "confirmed_by_grid_owner"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "leveransperiod",
+   "facit": [
+    [
+     "2027-01-22",
+     null
+    ]
+   ],
+   "utfall": [
+    [
+     "2027-01-22",
+     null
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "sen APERAK ändrar inget",
+   "facit": {
+    "a": [
+     {
+      "status": "accepted"
+     }
+    ],
+    "p": [
+     {
+      "status": "confirmed_by_grid_owner",
+      "end_date": null,
+      "start_date": "2027-01-22"
+     }
+    ]
+   },
+   "utfall": {
+    "a": [
+     {
+      "status": "accepted"
+     }
+    ],
+    "p": [
+     {
+      "status": "confirmed_by_grid_owner",
+      "end_date": null,
+      "start_date": "2027-01-22"
+     }
+    ]
+   },
+   "ok": true
+  },
+  {
+   "kontroll": "misslyckade jobb",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "fore": {
+   "arende": [
+    {
+     "status": "accepted"
+    }
+   ],
+   "perioder": [
+    {
+     "status": "confirmed_by_grid_owner",
+     "end_date": null,
+     "start_date": "2027-01-22"
+    }
+   ]
+  },
+  "motor": {
+   "workerId": "inbound-mail-engine-2027-01-02T08:35:20.699Z",
+   "startedAt": "2027-01-02T08:35:20.699Z",
+   "finishedAt": "2027-01-02T08:35:22.229Z",
+   "mailboxesChecked": 1,
+   "configuredMailboxes": 1,
+   "dueMailboxes": 1,
+   "skippedLockedMailboxes": 0,
+   "skippedNotDueMailboxes": 0,
+   "fetchedMessages": 2,
+   "storedEmails": 2,
+   "dedupedEmails": 0,
+   "processedJobs": 2,
+   "failedJobs": 0,
+   "overdueTasks": {
+    "ackOverdue": 0,
+    "z04Overdue": 0,
+    "z14Overdue": 0,
+    "z04Failed": 0,
+    "unavailable": [],
+    "deferred": [],
+    "failedWrites": 0
+   },
+   "inboundEmailMessageIds": [
+    "ed10d7e2-b63d-474e-9990-16cb3f2a1b12",
+    "31c87783-6c78-4953-9be8-919e47b1a422"
+   ],
+   "edielMessageIds": [
+    "54ebb060-698d-43d0-a58d-cf9a5cae2b05",
+    "389bdccb-090d-4993-974c-49b2c8e2ec64"
+   ],
+   "debug": {
+    "configuredMailboxes": [
+     {
+      "mailboxId": "51fa3b41-ac6f-4355-9b5c-b61ce5898ea7",
+      "mailboxName": "Synthetic native IMAPS mailbox",
+      "companyId": "bd72245f-8672-4511-8558-c94555ac8f64",
+      "environment": "test",
+      "lastPolledAt": "2027-01-02T08:35:15.21+00:00",
+      "lockedAt": null,
+      "pollIntervalMinutes": 5
+     }
+    ],
+    "dueMailboxes": [
+     {
+      "mailboxId": "51fa3b41-ac6f-4355-9b5c-b61ce5898ea7",
+      "mailboxName": "Synthetic native IMAPS mailbox",
+      "companyId": "bd72245f-8672-4511-8558-c94555ac8f64",
+      "environment": "test",
+      "lastPolledAt": "2027-01-02T08:35:15.21+00:00",
+      "lockedAt": null,
+      "pollIntervalMinutes": 5
+     }
+    ],
+    "skippedLocked": [],
+    "skippedNotDue": [],
+    "messagesFetched": 2,
+    "messagesStored": 2,
+    "jobsProcessed": 2,
+    "customerOperationJobs": {
+     "claimed": 0,
+     "completed": 0,
+     "needsReview": 0,
+     "failed": 0,
+     "statusNotPersisted": 0,
+     "followUpEventFailures": 0,
+     "exhaustedTerminalized": 0,
+     "errors": []
+    },
+    "errorsByMailbox": [],
+    "configurationError": null,
+    "autoProcessedEdielMessages": 2,
+    "autoProcessErrors": []
+   },
+   "results": [
+    {
+     "outcome": "complete",
+     "mailboxId": "51fa3b41-ac6f-4355-9b5c-b61ce5898ea7",
+     "mailboxName": "Synthetic native IMAPS mailbox",
+     "environment": "test",
+     "fetched": 2,
+     "unseenFetched": 2,
+     "seenRecentFetched": 0,
+     "searchedSeenRecentSince": null,
+     "folder": "INBOX",
+     "stored": 2,
+     "deduped": 0,
+     "skippedLocked": false,
+     "inboundEmailMessageIds": [
+      "ed10d7e2-b63d-474e-9990-16cb3f2a1b12",
+      "31c87783-6c78-4953-9be8-919e47b1a422"
+     ],
+     "dedupedInboundEmailMessageIds": [],
+     "processed": 0,
+     "errors": []
+    }
+   ]
+  },
+  "efter": {
+   "arende": [
+    {
+     "status": "accepted"
+    }
+   ],
+   "perioder": [
+    {
+     "status": "confirmed_by_grid_owner",
+     "end_date": null,
+     "start_date": "2027-01-22"
+    }
+   ],
+   "uppgifter": [],
+   "jobb": [
+    {
+     "fel": null,
+     "status": "done"
+    },
+    {
+     "fel": null,
+     "status": "done"
+    },
+    {
+     "fel": null,
+     "status": "done"
+    }
+   ],
+   "meddelanden": [
+    {
+     "id": "30e5b890-cb31-47cc-b66a-d02b5fc14ccc",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40005:ZZ+60005:ZZ+270102:0935+E4F6C35C56",
+     "status": "acknowledged",
+     "direction": "outbound",
+     "created_at": "2027-01-02T08:35:12.538639+00:00",
+     "ack_outcome": "positive",
+     "message_code": "Z03",
+     "message_family": "PRODAT",
+     "external_reference": "Z03B588F12C25034F82816FF405E64A1DDA"
+    },
+    {
+     "id": "a9db9509-bfb0-40c0-9410-2d5d5fdff4e9",
+     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60005:ZZ+40005:ZZ+270102:0935+N2B24ED4",
+     "status": "parsed",
+     "direction": "inbound",
+     "created_at": "2027-01-02T08:35:15.884478+00:00",
+     "ack_outcome": null,
+     "message_code": "Z04",
+     "message_family": "PRODAT",
+     "external_reference": "Z040C5DDC35C7114A7"
+    },
+    {
+     "id": "1f9b491d-2716-4e95-afa5-4a108e48bef3",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40005:ZZ+60005:ZZ+270102:0935+CD61EAAF0B",
+     "status": "sent",
+     "direction": "outbound",
+     "created_at": "2027-01-02T08:35:16.356692+00:00",
+     "ack_outcome": "positive",
+     "message_code": "CONTRL",
+     "message_family": "CONTRL",
+     "external_reference": null
+    },
+    {
+     "id": "e18af0bc-d1fc-4d4f-9362-784cdd60eaa2",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40005:ZZ+60005:ZZ+270102:0935+1899FDBFD2",
+     "status": "sent",
+     "direction": "outbound",
+     "created_at": "2027-01-02T08:35:17.350802+00:00",
+     "ack_outcome": "positive",
+     "message_code": "APERAK",
+     "message_family": "APERAK",
+     "external_reference": ""
+    },
+    {
+     "id": "389bdccb-090d-4993-974c-49b2c8e2ec64",
+     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60005:ZZ+40005:ZZ+270102:0935+KCC8A698",
+     "status": "validated",
+     "direction": "inbound",
+     "created_at": "2027-01-02T08:35:21.3718+00:00",
+     "ack_outcome": "positive",
+     "message_code": "CONTRL",
+     "message_family": "CONTRL",
+     "external_reference": null
+    },
+    {
+     "id": "54ebb060-698d-43d0-a58d-cf9a5cae2b05",
+     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60005:ZZ+40005:ZZ+270102:0935+NC68D720",
+     "status": "validated",
+     "direction": "inbound",
+     "created_at": "2027-01-02T08:35:21.514956+00:00",
+     "ack_outcome": "positive",
+     "message_code": "APERAK",
+     "message_family": "APERAK",
+     "external_reference": null
+    }
+   ]
+  }
+ }
+}

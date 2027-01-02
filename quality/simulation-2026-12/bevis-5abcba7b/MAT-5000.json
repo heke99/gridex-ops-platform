@@ -1,0 +1,423 @@
+{
+ "fall": "MAT-5000",
+ "kord": "2027-01-02T08:49:43.399Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "inga sidor med serverfel",
+   "facit": [],
+   "utfall": [],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "kunder": 5000,
+  "fyllMs": 38835,
+  "handlaggare": [
+   {
+    "v": "/admin",
+    "status": 200,
+    "ms": 264,
+    "kb": 78,
+    "anrop": 14,
+    "dbms": 160,
+    "till": null
+   },
+   {
+    "v": "/admin/customers",
+    "status": 200,
+    "ms": 220,
+    "kb": 850,
+    "anrop": 17,
+    "dbms": 19,
+    "till": null
+   },
+   {
+    "v": "/admin/customers?q=Kund%2017",
+    "status": 200,
+    "ms": 356,
+    "kb": 849,
+    "anrop": 26,
+    "dbms": 110,
+    "till": null
+   },
+   {
+    "v": "/admin/work-queue",
+    "status": 200,
+    "ms": 250,
+    "kb": 38,
+    "anrop": 17,
+    "dbms": 127,
+    "till": null
+   },
+   {
+    "v": "/admin/operations",
+    "status": 200,
+    "ms": 187,
+    "kb": 408,
+    "anrop": 23,
+    "dbms": 32,
+    "till": null
+   },
+   {
+    "v": "/admin/operations/tasks",
+    "status": 200,
+    "ms": 139,
+    "kb": 49,
+    "anrop": 9,
+    "dbms": 9,
+    "till": null
+   },
+   {
+    "v": "/admin/operations/switches",
+    "status": 200,
+    "ms": 125,
+    "kb": 50,
+    "anrop": 10,
+    "dbms": 12,
+    "till": null
+   },
+   {
+    "v": "/admin/metering",
+    "status": 200,
+    "ms": 126,
+    "kb": 38,
+    "anrop": 8,
+    "dbms": 8,
+    "till": null
+   },
+   {
+    "v": "/admin/billing",
+    "status": 200,
+    "ms": 146,
+    "kb": 45,
+    "anrop": 13,
+    "dbms": 19,
+    "till": null
+   },
+   {
+    "v": "/admin/billing/underlays",
+    "status": 200,
+    "ms": 116,
+    "kb": 40,
+    "anrop": 8,
+    "dbms": 8,
+    "till": null
+   },
+   {
+    "v": "/admin/ediel",
+    "status": 200,
+    "ms": 121,
+    "kb": 27,
+    "anrop": 6,
+    "dbms": 10,
+    "till": null
+   },
+   {
+    "v": "/admin/ediel/messages",
+    "status": 200,
+    "ms": 119,
+    "kb": 31,
+    "anrop": 6,
+    "dbms": 8,
+    "till": null
+   },
+   {
+    "v": "/admin/ediel/outbox",
+    "status": 200,
+    "ms": 139,
+    "kb": 28,
+    "anrop": 6,
+    "dbms": 9,
+    "till": null
+   },
+   {
+    "v": "/admin/ediel/control-tower",
+    "status": 200,
+    "ms": 116,
+    "kb": 28,
+    "anrop": 6,
+    "dbms": 11,
+    "till": null
+   },
+   {
+    "v": "/admin/contracts",
+    "status": 200,
+    "ms": 134,
+    "kb": 46,
+    "anrop": 11,
+    "dbms": 8,
+    "till": null
+   },
+   {
+    "v": "/admin/pricing",
+    "status": 200,
+    "ms": 115,
+    "kb": 27,
+    "anrop": 6,
+    "dbms": 9,
+    "till": null
+   },
+   {
+    "v": "/admin/analytics",
+    "status": 200,
+    "ms": 130,
+    "kb": 50,
+    "anrop": 13,
+    "dbms": 12,
+    "till": null
+   },
+   {
+    "v": "/admin/data-quality",
+    "status": 200,
+    "ms": 259,
+    "kb": 112,
+    "anrop": 13,
+    "dbms": 242,
+    "till": null
+   },
+   {
+    "v": "/admin/powers-of-attorney",
+    "status": 200,
+    "ms": 132,
+    "kb": 36,
+    "anrop": 9,
+    "dbms": 16,
+    "till": null
+   },
+   {
+    "v": "/admin/customer-cases",
+    "status": 200,
+    "ms": 135,
+    "kb": 34,
+    "anrop": 8,
+    "dbms": 9,
+    "till": null
+   },
+   {
+    "v": "/admin/outbound",
+    "status": 200,
+    "ms": 123,
+    "kb": 36,
+    "anrop": 10,
+    "dbms": 9,
+    "till": null
+   },
+   {
+    "v": "/admin/audit",
+    "status": 200,
+    "ms": 162,
+    "kb": 221,
+    "anrop": 7,
+    "dbms": 31,
+    "till": null
+   },
+   {
+    "v": "/admin/messages",
+    "status": 200,
+    "ms": 128,
+    "kb": 41,
+    "anrop": 8,
+    "dbms": 8,
+    "till": null
+   },
+   {
+    "v": "/admin/electricity-suppliers",
+    "status": 200,
+    "ms": 131,
+    "kb": 27,
+    "anrop": 6,
+    "dbms": 9,
+    "till": null
+   },
+   {
+    "v": "/admin/network-owners",
+    "status": 200,
+    "ms": 120,
+    "kb": 27,
+    "anrop": 6,
+    "dbms": 9,
+    "till": null
+   },
+   {
+    "v": "/admin/ediel/actors",
+    "status": 200,
+    "ms": 121,
+    "kb": 28,
+    "anrop": 6,
+    "dbms": 8,
+    "till": null
+   },
+   {
+    "v": "/admin/controltower",
+    "status": 200,
+    "ms": 137,
+    "kb": 41,
+    "anrop": 18,
+    "dbms": 9,
+    "till": null
+   },
+   {
+    "v": "/admin/operations/integrity",
+    "status": 200,
+    "ms": 195,
+    "kb": 700,
+    "anrop": 22,
+    "dbms": 19,
+    "till": null
+   },
+   {
+    "v": "/admin/customers/d7b187ee-96fb-45ad-8535-9547311ab6cb",
+    "status": 200,
+    "ms": 225,
+    "kb": 66,
+    "anrop": 31,
+    "dbms": 52,
+    "till": null
+   }
+  ],
+  "superadmin": [
+   {
+    "v": "/admin/companies",
+    "status": 200,
+    "ms": 174,
+    "kb": 613,
+    "anrop": 8,
+    "dbms": 37,
+    "till": null
+   },
+   {
+    "v": "/admin/users",
+    "status": 200,
+    "ms": 202,
+    "kb": 518,
+    "anrop": 11,
+    "dbms": 12,
+    "till": null
+   },
+   {
+    "v": "/admin/roles",
+    "status": 200,
+    "ms": 175,
+    "kb": 1453,
+    "anrop": 8,
+    "dbms": 12,
+    "till": null
+   },
+   {
+    "v": "/admin/platform/work-queue",
+    "status": 200,
+    "ms": 165,
+    "kb": 225,
+    "anrop": 12,
+    "dbms": 25,
+    "till": null
+   },
+   {
+    "v": "/admin/platform/analytics",
+    "status": 200,
+    "ms": 134,
+    "kb": 104,
+    "anrop": 8,
+    "dbms": 21,
+    "till": null
+   },
+   {
+    "v": "/admin/platform/usage",
+    "status": 200,
+    "ms": 123,
+    "kb": 172,
+    "anrop": 5,
+    "dbms": 9,
+    "till": null
+   },
+   {
+    "v": "/admin/platform/ediel/messages",
+    "status": 200,
+    "ms": 165,
+    "kb": 918,
+    "anrop": 7,
+    "dbms": 11,
+    "till": null
+   },
+   {
+    "v": "/admin/platform/security",
+    "status": 200,
+    "ms": 112,
+    "kb": 60,
+    "anrop": 5,
+    "dbms": 9,
+    "till": null
+   },
+   {
+    "v": "/admin/platform/go-live",
+    "status": 200,
+    "ms": 166,
+    "kb": 267,
+    "anrop": 15,
+    "dbms": 29,
+    "till": null
+   },
+   {
+    "v": "/admin/system-health",
+    "status": 200,
+    "ms": 274,
+    "kb": 284,
+    "anrop": 48,
+    "dbms": 184,
+    "till": null
+   },
+   {
+    "v": "/admin/system/tenant-integrity",
+    "status": 200,
+    "ms": 123,
+    "kb": 149,
+    "anrop": 8,
+    "dbms": 8,
+    "till": null
+   }
+  ],
+  "tabell": [
+   "/admin 200 264ms 78kB 14anrop 160dbms ",
+   "/admin/customers 200 220ms 850kB 17anrop 19dbms ",
+   "/admin/customers?q=Kund%2017 200 356ms 849kB 26anrop 110dbms ",
+   "/admin/work-queue 200 250ms 38kB 17anrop 127dbms ",
+   "/admin/operations 200 187ms 408kB 23anrop 32dbms ",
+   "/admin/operations/tasks 200 139ms 49kB 9anrop 9dbms ",
+   "/admin/operations/switches 200 125ms 50kB 10anrop 12dbms ",
+   "/admin/metering 200 126ms 38kB 8anrop 8dbms ",
+   "/admin/billing 200 146ms 45kB 13anrop 19dbms ",
+   "/admin/billing/underlays 200 116ms 40kB 8anrop 8dbms ",
+   "/admin/ediel 200 121ms 27kB 6anrop 10dbms ",
+   "/admin/ediel/messages 200 119ms 31kB 6anrop 8dbms ",
+   "/admin/ediel/outbox 200 139ms 28kB 6anrop 9dbms ",
+   "/admin/ediel/control-tower 200 116ms 28kB 6anrop 11dbms ",
+   "/admin/contracts 200 134ms 46kB 11anrop 8dbms ",
+   "/admin/pricing 200 115ms 27kB 6anrop 9dbms ",
+   "/admin/analytics 200 130ms 50kB 13anrop 12dbms ",
+   "/admin/data-quality 200 259ms 112kB 13anrop 242dbms ",
+   "/admin/powers-of-attorney 200 132ms 36kB 9anrop 16dbms ",
+   "/admin/customer-cases 200 135ms 34kB 8anrop 9dbms ",
+   "/admin/outbound 200 123ms 36kB 10anrop 9dbms ",
+   "/admin/audit 200 162ms 221kB 7anrop 31dbms ",
+   "/admin/messages 200 128ms 41kB 8anrop 8dbms ",
+   "/admin/electricity-suppliers 200 131ms 27kB 6anrop 9dbms ",
+   "/admin/network-owners 200 120ms 27kB 6anrop 9dbms ",
+   "/admin/ediel/actors 200 121ms 28kB 6anrop 8dbms ",
+   "/admin/controltower 200 137ms 41kB 18anrop 9dbms ",
+   "/admin/operations/integrity 200 195ms 700kB 22anrop 19dbms ",
+   "/admin/customers/d7b187ee-96fb-45ad-8535-9547311ab6cb 200 225ms 66kB 31anrop 52dbms ",
+   "/admin/companies 200 174ms 613kB 8anrop 37dbms ",
+   "/admin/users 200 202ms 518kB 11anrop 12dbms ",
+   "/admin/roles 200 175ms 1453kB 8anrop 12dbms ",
+   "/admin/platform/work-queue 200 165ms 225kB 12anrop 25dbms ",
+   "/admin/platform/analytics 200 134ms 104kB 8anrop 21dbms ",
+   "/admin/platform/usage 200 123ms 172kB 5anrop 9dbms ",
+   "/admin/platform/ediel/messages 200 165ms 918kB 7anrop 11dbms ",
+   "/admin/platform/security 200 112ms 60kB 5anrop 9dbms ",
+   "/admin/platform/go-live 200 166ms 267kB 15anrop 29dbms ",
+   "/admin/system-health 200 274ms 284kB 48anrop 184dbms ",
+   "/admin/system/tenant-integrity 200 123ms 149kB 8anrop 8dbms "
+  ]
+ }
+}

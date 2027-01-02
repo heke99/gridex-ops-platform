@@ -1,0 +1,18 @@
+{
+ "fall": "SIM-60-tid",
+ "kord": "2027-01-02T08:51:16.302Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "ärendelistan: skapad 2 juli 00.30 svensk tid",
+   "facit": "2 juli 00:30",
+   "utfall": [
+    "2026-07-02 00:30"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "text": "Tidprovsuppgift Uppgift att följa upp Prov Öppen Hög Öppna kundkort — — 2026-07-02 00:30:00 Läsbehörighet Tid Kund 1 (TE-100001) "
+ }
+}

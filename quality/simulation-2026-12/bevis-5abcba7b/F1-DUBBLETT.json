@@ -1,0 +1,21 @@
+{
+ "fall": "F1-DUBBLETT",
+ "kord": "2027-01-02T08:50:31.538Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "ägaren kan avgöra dubblettfrågan",
+   "facit": [
+    "done"
+   ],
+   "utfall": [],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "svar": {
+   "fel": "Kund eller uppgift saknas."
+  },
+  "uppg": []
+ }
+}

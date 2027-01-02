@@ -1,0 +1,82 @@
+{
+ "fall": "ES-F1-START",
+ "kord": "2027-01-02T08:55:01.506Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "bolagets egen ansvariga får igång bytet",
+   "facit": "ett byte",
+   "utfall": [
+    {
+     "fel": null,
+     "skal": "Saknas eller behöver kompletteras: produktionsläge (bolaget är i testläge, nätägaren är verifierad)",
+     "hinder": [
+      "produktionsläge (bolaget är i testläge, nätägaren är verifierad)"
+     ],
+     "status": "needs_review",
+     "job_type": "start_supplier_switch"
+    },
+    {
+     "fel": null,
+     "skal": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg.",
+     "hinder": [
+      {
+       "code": "route_readiness_missing",
+       "source": "route_readiness",
+       "message": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg."
+      }
+     ],
+     "status": "blocked",
+     "job_type": "start_supplier_switch"
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "tryck": {
+   "svar": {
+    "ok": true,
+    "status": "started",
+    "title": "Kontroll av leverantörsbyte startad",
+    "message": "Systemet kontrollerar mätpunkt, nätägare, fullmakt och avtal i bakgrunden.",
+    "jobId": "7cffc105-b136-4f2e-971d-175337b2b418",
+    "actionUrl": "/admin/customers/93ed050e-2f31-4ab9-bdd3-5639b8f3ad41?tab=supplier-switch"
+   }
+  },
+  "jobb": [
+   {
+    "fel": null,
+    "skal": "Saknas eller behöver kompletteras: produktionsläge (bolaget är i testläge, nätägaren är verifierad)",
+    "hinder": [
+     "produktionsläge (bolaget är i testläge, nätägaren är verifierad)"
+    ],
+    "status": "needs_review",
+    "job_type": "start_supplier_switch"
+   },
+   {
+    "fel": null,
+    "skal": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg.",
+    "hinder": [
+     {
+      "code": "route_readiness_missing",
+      "source": "route_readiness",
+      "message": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg."
+     }
+    ],
+    "status": "blocked",
+    "job_type": "start_supplier_switch"
+   }
+  ],
+  "byten": [
+   {
+    "id": "c3b577d2-2601-433c-86be-da59618f0e84",
+    "fel": null,
+    "status": "queued",
+    "requested_start_date": "2027-01-16"
+   }
+  ],
+  "uppgifter": [],
+  "medd": []
+ }
+}

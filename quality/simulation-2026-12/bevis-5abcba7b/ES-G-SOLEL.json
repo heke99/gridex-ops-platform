@@ -1,0 +1,72 @@
+{
+ "fall": "ES-G-SOLEL",
+ "kord": "2027-01-02T08:55:39.543Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "delningen registreras",
+   "facit": "ärende",
+   "utfall": {
+    "till": "/admin/ediel/energy-sharing?ok=1"
+   },
+   "ok": true
+  },
+  {
+   "kontroll": "båda punkterna sparas",
+   "facit": [
+    "inmatning",
+    "uttag"
+   ],
+   "utfall": [
+    "inmatning",
+    "uttag"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "delningen kan bekräftas",
+   "facit": "bekraftad",
+   "utfall": "bekraftad",
+   "ok": true
+  },
+  {
+   "kontroll": "andelen på 50 procent godkänns",
+   "facit": null,
+   "utfall": "energy_sharing_review_dates",
+   "ok": false
+  },
+  {
+   "kontroll": "ett annat bolag kan inte ändra delningen",
+   "facit": "nekas",
+   "utfall": {
+    "till": "/admin/ediel/energy-sharing?error=energy_sharing_forbidden"
+   },
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "steg": {
+   "registrera": {
+    "till": "/admin/ediel/energy-sharing?ok=1"
+   },
+   "inmatning": {
+    "till": "/admin/ediel/energy-sharing?ok=1"
+   },
+   "uttag": {
+    "till": "/admin/ediel/energy-sharing?ok=1"
+   },
+   "granskning": {
+    "till": "/admin/ediel/energy-sharing?ok=1"
+   },
+   "bekraftad": {
+    "till": "/admin/ediel/energy-sharing?ok=1"
+   },
+   "par": {
+    "till": "/admin/ediel/energy-sharing?error=energy_sharing_review_dates"
+   },
+   "annat": {
+    "till": "/admin/ediel/energy-sharing?error=energy_sharing_forbidden"
+   }
+  }
+ }
+}

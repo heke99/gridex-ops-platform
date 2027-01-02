@@ -1,0 +1,111 @@
+{
+ "fall": "AT-04b",
+ "kord": "2027-01-02T08:36:22.223Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "första: CONTRL 1 och positivt APERAK",
+   "facit": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "APERAK",
+     "++34",
+     "100"
+    ]
+   ],
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "APERAK",
+     "++34",
+     "100"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "andra: endast CONTRL 4",
+   "facit": [
+    [
+     "CONTRL",
+     "4"
+    ]
+   ],
+   "utfall": [
+    [
+     "CONTRL",
+     "4"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "en affärseffekt",
+   "facit": "[[{\"status\":\"accepted\"}],[{\"id\":\"24c5ac38-ba44-4cda-bfc8-aaa5646f8baa\",\"status\":\"confirmed_by_grid_owner\",\"end_date\":null,\"start_date\":\"2027-01-22\",\"market_end_at\":null,\"market_start_at\":\"2027-01-21T23:00:00+00:00\"}]]",
+   "utfall": "[[{\"status\":\"accepted\"}],[{\"id\":\"24c5ac38-ba44-4cda-bfc8-aaa5646f8baa\",\"status\":\"confirmed_by_grid_owner\",\"end_date\":null,\"start_date\":\"2027-01-22\",\"market_end_at\":null,\"market_start_at\":\"2027-01-21T23:00:00+00:00\"}]]",
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "forsta": {
+   "utkorg": [
+    {
+     "id": "00b93cc5-5d31-4c6a-ad26-7327b1f3a39b",
+     "status": "sent",
+     "messageId": "<15181c9f-26b6-509d-38b9-4e239afe9136@example.invalid>",
+     "delivery": "new_acceptance"
+    },
+    {
+     "id": "6d736c9e-f278-4145-8a4d-e7256cfc587a",
+     "status": "sent",
+     "messageId": "<070cc39a-5bfe-66d6-174d-077c5c4c38b4@example.invalid>",
+     "delivery": "new_acceptance"
+    }
+   ],
+   "svar": [
+    {
+     "typ": "CONTRL",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40008:ZZ+60008:ZZ+270102:0936+7BE2FDDE3605C3++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N1055FC4E3B924+60008:ZZ+40008:ZZ+1'UNT+3+1'UNZ+1+7BE2FDDE3605C3'"
+    },
+    {
+     "typ": "APERAK",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40008:ZZ+60008:ZZ+270102:0936+AB3971C98C8D12++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701020936:203'DTM+178:202701020936:203'RFF+ACW:Z04CCA3E92278DA4D5'NAD+FR+40008:160:SVK+++++++SE'NAD+DO+60008:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789839545'RFF+LI:LI1FF726E251B44A6C960152F8530155AA'UNT+12+1'UNZ+1+AB3971C98C8D12'"
+    }
+   ]
+  },
+  "andra": {
+   "utkorg": [
+    {
+     "id": "3ac50dd0-c204-4420-936b-a5fe677c9575",
+     "status": "sent",
+     "messageId": "<91f704e3-e8f1-54ea-234e-1fea7268fb7b@example.invalid>",
+     "delivery": "new_acceptance"
+    }
+   ],
+   "svar": [
+    {
+     "typ": "CONTRL",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40008:ZZ+60008:ZZ+270102:0936+GXC1F3422B6820++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N1055FC4E3B924+60008:ZZ+40008:ZZ+4'UNT+3+1'UNZ+1+GXC1F3422B6820'"
+    }
+   ],
+   "olosta": [
+    {
+     "reason": "Filen stoppades och innehållet har inte behandlats. Fel: UNB/0020 har redan tagits emot från samma avsändare i samma miljö. Filens svar är köat och sänds automatiskt: negativ CONTRL.",
+     "status": "open",
+     "severity": "critical",
+     "company_id": null,
+     "issue_type": "inbound_mail_processing_blocked"
+    }
+   ]
+  }
+ }
+}

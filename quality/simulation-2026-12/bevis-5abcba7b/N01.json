@@ -1,0 +1,30 @@
+{
+ "fall": "N01",
+ "kord": "2027-01-02T08:52:42.446Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "leveransmeddelande till energitjänstbolaget: nekas, tillståndet används inte",
+   "facit": "inget positivt APERAK",
+   "utfall": [
+    "CONTRL1"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "inget lagras av leveransmeddelandet",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "ddq": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40020:ZZ+60018:ZZ+270102:0952+B0C5CE1C5E9C53++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N96BFC92D06D44+60018:ZZ+40020:ZZ+1'UNT+3+1'UNZ+1+B0C5CE1C5E9C53'"
+   }
+  ]
+ }
+}

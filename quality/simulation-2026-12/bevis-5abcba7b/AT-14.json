@@ -1,0 +1,245 @@
+{
+ "fall": "AT-14",
+ "kord": "2027-01-02T08:35:14.627Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "ett brev till nätägaren",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "typ och utgåva",
+   "facit": [
+    "PRODAT",
+    "D",
+    "97A",
+    "UN",
+    "E2SE6A"
+   ],
+   "utfall": [
+    "PRODAT",
+    "D",
+    "97A",
+    "UN",
+    "E2SE6A"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "BGM",
+   "facit": [
+    [
+     "Z03"
+    ],
+    [
+     "9"
+    ],
+    [
+     "AB"
+    ]
+   ],
+   "utfall": [
+    [
+     "Z03"
+    ],
+    [
+     "9"
+    ],
+    [
+     "AB"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "normaltid",
+   "facit": [
+    "ZZZ",
+    "1",
+    "805"
+   ],
+   "utfall": [
+    "ZZZ",
+    "1",
+    "805"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "eget och nätföretagets id",
+   "facit": [
+    "40005",
+    "60005"
+   ],
+   "utfall": [
+    "40005",
+    "60005"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "anläggning",
+   "facit": [
+    "735123456789886334",
+    "",
+    "",
+    "9"
+   ],
+   "utfall": [
+    "735123456789886334",
+    "",
+    "",
+    "9"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "startdag kl. 00.00",
+   "facit": [
+    "92",
+    "202701220000",
+    "203"
+   ],
+   "utfall": [
+    "92",
+    "202701220000",
+    "203"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "orsak Z22",
+   "facit": "Z22",
+   "utfall": "Z22",
+   "ok": true
+  },
+  {
+   "kontroll": "mätmetod Z03 eller Z04",
+   "facit": "Z03|Z04",
+   "utfall": "Z04",
+   "ok": true
+  },
+  {
+   "kontroll": "ärendereferens",
+   "facit": "RFF+LI finns",
+   "utfall": "LIB983967B1E174C6BB7BB5C7120BD6647",
+   "ok": true
+  },
+  {
+   "kontroll": "nätområde",
+   "facit": "TES",
+   "utfall": "TES",
+   "ok": true
+  },
+  {
+   "kontroll": "avtal/fullmakt",
+   "facit": "RFF+ANJ finns",
+   "utfall": "POAE566E69BAEA5",
+   "ok": true
+  },
+  {
+   "kontroll": "kund: id, namn, gata, ort, postnr, land",
+   "facit": [
+    [
+     "198112189876",
+     "SE2",
+     "260"
+    ],
+    [
+     "Synthetic Own Customer"
+    ],
+    [
+     "Testgatan 1"
+    ],
+    [
+     "Teststad"
+    ],
+    [
+     "123 45"
+    ],
+    [
+     "SE"
+    ]
+   ],
+   "utfall": [
+    [
+     "198112189876",
+     "SE2",
+     "260"
+    ],
+    [
+     "Synthetic Own Customer"
+    ],
+    [
+     "Testgatan 1"
+    ],
+    [
+     "Teststad"
+    ],
+    [
+     "123 45"
+    ],
+    [
+     "SE"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "balansansvarig",
+   "facit": "99876",
+   "utfall": "99876",
+   "ok": true
+  },
+  {
+   "kontroll": "UNT antal segment",
+   "facit": 18,
+   "utfall": 18,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "korning": {
+   "runId": "e2c8ed2e-b2e0-4bad-8dfd-a08573b68dcf",
+   "remainingReady": 0,
+   "claimed": 1,
+   "processed": 1,
+   "sent": 1,
+   "repaired": 0,
+   "failed": 0,
+   "blocked": 0,
+   "deliveryUncertain": 0,
+   "staleDeliveryUncertain": 0,
+   "results": [
+    {
+     "id": "80fff141-88b0-4700-a80b-7134ca51458b",
+     "status": "sent",
+     "messageId": "<6c3751f0-e2c4-6fc9-c067-df9853ba8a33@example.invalid>",
+     "delivery": "new_acceptance"
+    }
+   ],
+   "stoppedBy": "queue_empty",
+   "batches": 1
+  },
+  "utkorg": [
+   {
+    "fel": null,
+    "status": "sent"
+   }
+  ],
+  "brev": [
+   {
+    "typ": "PRODAT",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40005:ZZ+60005:ZZ+270102:0935+E4F6C35C560FA5++23-DDQ-PRODAT++1++1'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+Z03B588F12C25034F82816FF405E64A1DDA+9+AB'DTM+137:202701020935:203'DTM+ZZZ:1:805'NAD+FR+40005:160:SVK+++++++SE'NAD+DO+60005:160:SVK+++++++SE'LIN+1++735123456789886334:::9'DTM+92:202701220000:203'CCI++Z04'CAV+Z04'CCI++Z13'CAV+Z22'RFF+LI:LIB983967B1E174C6BB7BB5C7120BD6647'RFF+Z05:TES'RFF+ANJ:POAE566E69BAEA5'NAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++123 45+SE'NAD+Z02+99876:160:SVK'UNT+18+1'UNZ+1+E4F6C35C560FA5'"
+   }
+  ],
+  "anm": "Postnumret 123 45 är startdatans skrivsätt.",
+  "arende": {
+   "status": "prepared",
+   "requested_start_date": "2027-01-22"
+  }
+ }
+}

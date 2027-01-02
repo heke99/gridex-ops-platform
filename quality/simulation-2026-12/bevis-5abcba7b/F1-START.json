@@ -1,0 +1,78 @@
+{
+ "fall": "F1-START",
+ "kord": "2027-01-02T08:49:51.591Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "bolagets egen ansvariga får igång bytet",
+   "facit": "ett byte",
+   "utfall": [
+    {
+     "fel": null,
+     "skal": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg.",
+     "hinder": [
+      {
+       "code": "route_readiness_missing",
+       "source": "route_readiness",
+       "message": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg."
+      }
+     ],
+     "status": "blocked",
+     "job_type": "start_supplier_switch"
+    },
+    {
+     "fel": "Kundautomation misslyckades.",
+     "skal": null,
+     "hinder": null,
+     "status": "queued",
+     "job_type": "start_supplier_switch"
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "tryck": {
+   "svar": {
+    "ok": true,
+    "status": "started",
+    "title": "Kontroll av leverantörsbyte startad",
+    "message": "Systemet kontrollerar mätpunkt, nätägare, fullmakt och avtal i bakgrunden.",
+    "jobId": "d479b0fe-4094-4105-9866-5beaa8f651ba",
+    "actionUrl": "/admin/customers/941b096a-cdaa-41c6-a319-d8ab3a9ff23e?tab=supplier-switch"
+   }
+  },
+  "jobb": [
+   {
+    "fel": null,
+    "skal": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg.",
+    "hinder": [
+     {
+      "code": "route_readiness_missing",
+      "source": "route_readiness",
+      "message": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg."
+     }
+    ],
+    "status": "blocked",
+    "job_type": "start_supplier_switch"
+   },
+   {
+    "fel": "Kundautomation misslyckades.",
+    "skal": null,
+    "hinder": null,
+    "status": "queued",
+    "job_type": "start_supplier_switch"
+   }
+  ],
+  "byten": [
+   {
+    "id": "3e76d112-db96-440a-a411-e80f8563b27c",
+    "fel": null,
+    "status": "queued",
+    "requested_start_date": "2027-01-16"
+   }
+  ],
+  "uppgifter": [],
+  "medd": []
+ }
+}

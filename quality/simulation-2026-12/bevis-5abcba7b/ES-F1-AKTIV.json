@@ -1,0 +1,100 @@
+{
+ "fall": "ES-F1-AKTIV",
+ "kord": "2027-01-02T08:53:10.956Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "superadmin kan öppna bolaget",
+   "facit": [
+    {
+     "status": "active"
+    }
+   ],
+   "utfall": [
+    {
+     "status": "onboarding"
+    }
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "inget mer hindrar avtalsmejlet",
+   "facit": null,
+   "utfall": null,
+   "ok": true
+  },
+  {
+   "kontroll": "en verifierad nätägare går att välja",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "profil": {
+   "till": "/admin/companies/b7949dda-0424-4a36-8050-020d0af1950b?success=Bolagsuppgifterna sparades. Juridikprofilen är komplett men behöver granskas.#company-profile"
+  },
+  "granskad": {
+   "till": "/admin/companies/b7949dda-0424-4a36-8050-020d0af1950b?success=Juridikprofilen är granskad.#company-profile"
+  },
+  "aktivera": {
+   "svar": {
+    "ok": false,
+    "message": "Bolagsåtgärden är blockerad: Aktiv API-klient med obligatoriska website_sales-scopes saknas. Försäljningskanal för hemsida/API saknas. Publicerade avtal kan inte visas för tenantens webbflöde. Tenantens ansökningsflöde kan inte ta emot nya avtal. Ediel go-live readiness är inte klar."
+   }
+  },
+  "aterstar": [
+   {
+    "hinder": "Aktiv API-klient med obligatoriska website_sales-scopes saknas.",
+    "detaljer": null
+   },
+   {
+    "hinder": "Försäljningskanal för hemsida/API saknas.",
+    "detaljer": null
+   },
+   {
+    "hinder": "Publicerade avtal kan inte visas för tenantens webbflöde.",
+    "detaljer": null
+   },
+   {
+    "hinder": "Tenantens ansökningsflöde kan inte ta emot nya avtal.",
+    "detaljer": null
+   },
+   {
+    "hinder": "Ediel go-live readiness är inte klar.",
+    "detaljer": [
+     "eSett-status är inte klar",
+     "Supplier-bunden PRODAT-produktionsroute saknas",
+     "Supplier-bunden test-route saknas",
+     "Produktionsmailbox/transport saknas",
+     "Canonical Ediel-evidens är inte komplett (PRODAT 0/6, UTILTS 0/5)"
+    ]
+   }
+  ],
+  "startlage": [
+   {
+    "status": "active",
+    "is_active": true,
+    "lifecycle_status": "active"
+   }
+  ],
+  "avsandare": {
+   "till": "/admin/companies/b7949dda-0424-4a36-8050-020d0af1950b?success=E-postinställningarna sparades.#email"
+  },
+  "hinderFore": "Signeringslänken kan inte skickas. Bolagets e-postinställningar saknar en verifierad domän.",
+  "utifran": [
+   "mejltjänstens svar att domänen är verifierad"
+  ],
+  "hinderEfter": null,
+  "natagare": [
+   {
+    "id": "d1c8e87a-268b-4b60-9ea6-af3eba89e338",
+    "name": "Kedjans Nät 6843",
+    "ediel_id": "57524",
+    "is_active": true,
+    "company_id": null,
+    "environment": "production"
+   }
+  ]
+ }
+}

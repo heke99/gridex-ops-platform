@@ -1,0 +1,47 @@
+{
+ "fall": "ES-F1-TESTNAT",
+ "kord": "2027-01-02T08:54:32.993Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [],
+ "bevis": {
+  "lage": [
+   {
+    "verification_status": "verified",
+    "verification_reasons": [],
+    "can_start_supplier_switch": true
+   }
+  ],
+  "vagar": [
+   {
+    "is_active": true,
+    "route_name": null,
+    "environment": "production",
+    "message_family": "PRODAT"
+   },
+   {
+    "is_active": true,
+    "route_name": null,
+    "environment": "production",
+    "message_family": "UTILTS"
+   },
+   {
+    "is_active": true,
+    "route_name": "Kvittens 23-DDQ-PRODAT",
+    "environment": "test",
+    "message_family": null
+   },
+   {
+    "is_active": true,
+    "route_name": "Kvittens 23-DDQ-PRODAT",
+    "environment": "test",
+    "message_family": null
+   },
+   {
+    "is_active": true,
+    "route_name": "Kvittens 23-DDQ-E66-T",
+    "environment": "test",
+    "message_family": null
+   }
+  ]
+ }
+}

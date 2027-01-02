@@ -1,0 +1,150 @@
+{
+ "fall": "F1-HAND",
+ "kord": "2027-01-02T08:48:46.860Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "handskrivet fixed: ansvarig registrerar, ansvarig skickar",
+   "facit": 1,
+   "utfall": 0,
+   "ok": false
+  },
+  {
+   "kontroll": "handskrivet variable_hourly: ansvarig registrerar, kundtjänst skickar",
+   "facit": 1,
+   "utfall": 0,
+   "ok": false
+  },
+  {
+   "kontroll": "handskrivet variable_monthly: ansvarig registrerar, kundtjänst skickar",
+   "facit": 1,
+   "utfall": 0,
+   "ok": false
+  },
+  {
+   "kontroll": "handskrivet variable_quarterly: ansvarig registrerar, ansvarig skickar",
+   "facit": 1,
+   "utfall": 0,
+   "ok": false
+  },
+  {
+   "kontroll": "omväg: superadmin skickar handskrivet fixed",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "omväg: superadmin skickar handskrivet variable_hourly",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "omväg: superadmin skickar handskrivet variable_monthly",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "omväg: superadmin skickar handskrivet variable_quarterly",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "kundtjänst kan inte sätta pris eller skapa avtal (beslutad gräns)",
+   "facit": "nekas med tydligt besked",
+   "utfall": {
+    "typ": "fixed",
+    "skapar": "kt",
+    "skickar": "kt",
+    "sparat": "error",
+    "text": "Kontrollera först kundlistan. Om kunden saknas, be en ansvarig kontrollera registreringen innan du försöker igen.",
+    "lank": null,
+    "vidRegistrering": null,
+    "skicka": null,
+    "begaran": 0
+   },
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "superadmin_fixed": {
+   "till": "/admin/customers/941b096a-cdaa-41c6-a319-d8ab3a9ff23e/contracts/49de289c-cf01-439d-9da1-b394c8845440/signature?sent=1&delivery=blocked_tenant_state"
+  },
+  "superadmin_variable_hourly": {
+   "till": "/admin/customers/a2ed24c2-3d80-4766-b6ee-e8711b9262f4/contracts/6cc0915b-d15f-46f0-b802-0bf9bd28d635/signature?sent=1&delivery=blocked_tenant_state"
+  },
+  "superadmin_variable_monthly": {
+   "till": "/admin/customers/59078ba5-1bf6-45f8-b972-cd98077348ef/contracts/4d17845e-f912-4d64-9970-6c2d489e99ef/signature?sent=1&delivery=blocked_tenant_state"
+  },
+  "superadmin_variable_quarterly": {
+   "till": "/admin/customers/c7d0ee2d-6f8f-4b01-9df8-374b8429c145/contracts/1d68e40c-8bf4-4be3-9311-f9a652ec9c0d/signature?sent=1&delivery=blocked_tenant_state"
+  },
+  "utfall": [
+   {
+    "typ": "fixed",
+    "skapar": "ag",
+    "skickar": "ag",
+    "sparat": "success",
+    "text": "Kunden skapades. Kontrollera varningar: Nuvarande leverantör är okänd. Kund kan sparas, men byte och uppsägning får inte autoskickas innan uppgiften är verifierad.",
+    "lank": "Avtalet sparades som utkast. Signeringslänk för engångsavtal kan inte skickas automatiskt ännu.",
+    "vidRegistrering": 0,
+    "skicka": {
+     "till": "/admin/customers/941b096a-cdaa-41c6-a319-d8ab3a9ff23e/contracts/49de289c-cf01-439d-9da1-b394c8845440/signature?error=En avtalsansvarig behöver först färdigställa avtalets priser och villkor."
+    },
+    "begaran": 0
+   },
+   {
+    "typ": "variable_hourly",
+    "skapar": "ag",
+    "skickar": "kt",
+    "sparat": "success",
+    "text": "Kunden skapades. Kontrollera varningar: Nuvarande leverantör är okänd. Kund kan sparas, men byte och uppsägning får inte autoskickas innan uppgiften är verifierad.",
+    "lank": "Avtalet sparades som utkast. Signeringslänk för engångsavtal kan inte skickas automatiskt ännu.",
+    "vidRegistrering": 0,
+    "skicka": {
+     "till": "/admin/customers/a2ed24c2-3d80-4766-b6ee-e8711b9262f4/contracts/6cc0915b-d15f-46f0-b802-0bf9bd28d635/signature?error=En avtalsansvarig behöver först färdigställa avtalets priser och villkor."
+    },
+    "begaran": 0
+   },
+   {
+    "typ": "variable_monthly",
+    "skapar": "ag",
+    "skickar": "kt",
+    "sparat": "success",
+    "text": "Kunden skapades. Kontrollera varningar: Nuvarande leverantör är okänd. Kund kan sparas, men byte och uppsägning får inte autoskickas innan uppgiften är verifierad.",
+    "lank": "Avtalet sparades som utkast. Signeringslänk för engångsavtal kan inte skickas automatiskt ännu.",
+    "vidRegistrering": 0,
+    "skicka": {
+     "till": "/admin/customers/59078ba5-1bf6-45f8-b972-cd98077348ef/contracts/4d17845e-f912-4d64-9970-6c2d489e99ef/signature?error=En avtalsansvarig behöver först färdigställa avtalets priser och villkor."
+    },
+    "begaran": 0
+   },
+   {
+    "typ": "variable_quarterly",
+    "skapar": "ag",
+    "skickar": "ag",
+    "sparat": "success",
+    "text": "Kunden skapades. Kontrollera varningar: Nuvarande leverantör är okänd. Kund kan sparas, men byte och uppsägning får inte autoskickas innan uppgiften är verifierad.",
+    "lank": "Avtalet sparades som utkast. Signeringslänk för engångsavtal kan inte skickas automatiskt ännu.",
+    "vidRegistrering": 0,
+    "skicka": {
+     "till": "/admin/customers/c7d0ee2d-6f8f-4b01-9df8-374b8429c145/contracts/1d68e40c-8bf4-4be3-9311-f9a652ec9c0d/signature?error=En avtalsansvarig behöver först färdigställa avtalets priser och villkor."
+    },
+    "begaran": 0
+   },
+   {
+    "typ": "fixed",
+    "skapar": "kt",
+    "skickar": "kt",
+    "sparat": "error",
+    "text": "Kontrollera först kundlistan. Om kunden saknas, be en ansvarig kontrollera registreringen innan du försöker igen.",
+    "lank": null,
+    "vidRegistrering": null,
+    "skicka": null,
+    "begaran": 0
+   }
+  ]
+ }
+}

@@ -1,0 +1,41 @@
+{
+ "fall": "F1-LISTA",
+ "kord": "2027-01-02T08:48:30.998Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "ett avtal i prislistan går att publicera",
+   "facit": "publicerat",
+   "utfall": [
+    {
+     "id": "c5209fbf-06bd-4b27-865a-16cf51c97292",
+     "name": "Kedjan Fast superadmin",
+     "lifecycle_status": "published"
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "agareSpara": {
+   "svar": {
+    "status": "error",
+    "message": "Du saknar behörighet att genomföra den här avtalsåtgärden. Referens: 42E1FE8EAB5E."
+   }
+  },
+  "agarePublicera": "inget utkast",
+  "superadminSpara": {
+   "till": "/admin/contracts?success=Avtalsutkastet+sparades.+Prisversion+v1.&company_id=0b195025-67f0-4460-903d-96c464de7b58&edit_offer=c5209fbf-06bd-4b27-865a-16cf51c97292"
+  },
+  "superadminPublicera": {
+   "till": "/admin/contracts?success=Avtalsversionen+kontrollerades+och+publicerades+internt+med+samma+låsta+pris-+och+produktidentitet.&company_id=0b195025-67f0-4460-903d-96c464de7b58"
+  },
+  "avtal": [
+   {
+    "id": "c5209fbf-06bd-4b27-865a-16cf51c97292",
+    "name": "Kedjan Fast superadmin",
+    "lifecycle_status": "published"
+   }
+  ]
+ }
+}

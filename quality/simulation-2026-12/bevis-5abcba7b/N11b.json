@@ -1,0 +1,105 @@
+{
+ "fall": "N11b",
+ "kord": "2027-01-02T08:47:39.988Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "helt före leveransstart (15 november): UTILTS-ERR E50",
+   "facit": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "UTILTS",
+     "ERR",
+     "E01::260+41+E50::260"
+    ]
+   ],
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "UTILTS",
+     "ERR",
+     "E01::260+41+E50::260"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "helt före leveransstart (15 november): inget lagras",
+   "facit": 360,
+   "utfall": 360,
+   "ok": true
+  },
+  {
+   "kontroll": "delvis före leveransstart (15–17 november): UTILTS-ERR E50",
+   "facit": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "UTILTS",
+     "ERR",
+     "E01::260+41+E50::260"
+    ]
+   ],
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "UTILTS",
+     "ERR",
+     "E01::260+41+E50::260"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "delvis före leveransstart (15–17 november): inget lagras",
+   "facit": 360,
+   "utfall": 360,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "helt före leveransstart (15 november)": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40019:ZZ+60017:ZZ+270102:0947+17858678D22D47++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N1F90F67336024+60017:ZZ+40019:ZZ+1'UNT+3+1'UNZ+1+17858678D22D47'"
+   },
+   {
+    "typ": "UTILTS",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40019:ZZ+60017:ZZ+270102:0947+FB4E39E1150B74++23-DDQ-E66-T++1++1'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+ERR::260+UTICF788D26989F4A4289C93164C036947C+9+AB'DTM+137:202701020947:203'DTM+735:?+0100:406'MKS+23+E02::260'NAD+MS+40019:SVK:260'NAD+MR+60017:SVK:260'NAD+DDQ'IDE+24+ERRCC98DFF3A9AB4E4CB8C7E5335D08B256'LOC+172+735123456789899990::9'LOC+239+TES:SVK:260'DTM+324:202611150000202611160000:719'STS+7++E23::260'STS+E01::260+41+E50::260'RFF+TN:NTX2679FD86F68E46B'RFF+E66:NE663BFDEFED185549'UNT+17+1'UNZ+1+FB4E39E1150B74'"
+   }
+  ],
+  "delvis före leveransstart (15–17 november)": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40019:ZZ+60017:ZZ+270102:0947+8ACD25B3B19E9B++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NFB3DE39C647A4+60017:ZZ+40019:ZZ+1'UNT+3+1'UNZ+1+8ACD25B3B19E9B'"
+   },
+   {
+    "typ": "UTILTS",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40019:ZZ+60017:ZZ+270102:0947+B21313B5F8D040++23-DDQ-E66-T++1++1'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+ERR::260+UTIFA783478BE1E40AC92A9077E1EE09673+9+AB'DTM+137:202701020947:203'DTM+735:?+0100:406'MKS+23+E02::260'NAD+MS+40019:SVK:260'NAD+MR+60017:SVK:260'NAD+DDQ'IDE+24+ERRFA466056EDAA4E76AED0F34584079ADA'LOC+172+735123456789899990::9'LOC+239+TES:SVK:260'DTM+324:202611150000202611180000:719'STS+7++E23::260'STS+E01::260+41+E50::260'RFF+TN:NTXEA43A068DC174E6'RFF+E66:NE663E95B0F0F52444'UNT+17+1'UNZ+1+B21313B5F8D040'"
+   }
+  ],
+  "varden": {
+   "antal": 360,
+   "sista": "2026-11-30T23:00:00+00:00",
+   "summa": 720,
+   "forsta": "2026-11-15T23:00:00+00:00",
+   "aktuella": 360
+  },
+  "uppgifter": []
+ }
+}

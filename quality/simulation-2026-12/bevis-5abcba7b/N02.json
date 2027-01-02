@@ -1,0 +1,97 @@
+{
+ "fall": "N02",
+ "kord": "2027-01-02T08:35:14.628Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "PRODAT: avsändare utan tredje del",
+   "facit": [
+    "40005",
+    "ZZ"
+   ],
+   "utfall": [
+    "40005",
+    "ZZ"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "PRODAT: mottagare",
+   "facit": [
+    "60005",
+    "ZZ"
+   ],
+   "utfall": [
+    "60005",
+    "ZZ"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "PRODAT: teckenuppsättning",
+   "facit": [
+    "UNOC",
+    "3"
+   ],
+   "utfall": [
+    "UNOC",
+    "3"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "PRODAT: referens",
+   "facit": [
+    "23-DDQ-PRODAT"
+   ],
+   "utfall": [
+    "23-DDQ-PRODAT"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "unb": [
+   [
+    "UNB"
+   ],
+   [
+    "UNOC",
+    "3"
+   ],
+   [
+    "40005",
+    "ZZ"
+   ],
+   [
+    "60005",
+    "ZZ"
+   ],
+   [
+    "270102",
+    "0935"
+   ],
+   [
+    "E4F6C35C560FA5"
+   ],
+   [
+    ""
+   ],
+   [
+    "23-DDQ-PRODAT"
+   ],
+   [
+    ""
+   ],
+   [
+    "1"
+   ],
+   [
+    ""
+   ],
+   [
+    "1"
+   ]
+  ]
+ }
+}

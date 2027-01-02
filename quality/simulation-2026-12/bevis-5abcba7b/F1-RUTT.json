@@ -1,0 +1,49 @@
+{
+ "fall": "F1-RUTT",
+ "kord": "2027-01-02T08:48:22.291Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "superadmin kan göra klart bolagets vägar",
+   "facit": [
+    {
+     "has_brp": true,
+     "has_prodat_route": true,
+     "has_utilts_route": true,
+     "has_actor_setting": true,
+     "has_sender_identity": true
+    }
+   ],
+   "utfall": [
+    {
+     "has_brp": true,
+     "has_prodat_route": true,
+     "has_utilts_route": true,
+     "has_actor_setting": true,
+     "has_sender_identity": true
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "rutter": {
+   "till": "/admin/ediel/ny-elhandlare?company=0b195025-67f0-4460-903d-96c464de7b58&environment=production&step=Aktörstest&status=created"
+  },
+  "skal": [
+   {
+    "status": "created",
+    "blocker_summary": []
+   }
+  ],
+  "klart": [
+   {
+    "has_brp": true,
+    "has_prodat_route": true,
+    "has_utilts_route": true,
+    "has_actor_setting": true,
+    "has_sender_identity": true
+   }
+  ]
+ }
+}

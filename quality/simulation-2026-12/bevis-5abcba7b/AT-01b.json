@@ -1,0 +1,66 @@
+{
+ "fall": "AT-01b",
+ "kord": "2027-01-02T08:36:03.867Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "svar på Z04 utan fält 214, 218 och 259",
+   "facit": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "APERAK",
+     "++34",
+     "100"
+    ]
+   ],
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "APERAK",
+     "++34",
+     "100"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "period",
+   "facit": [
+    "confirmed_by_grid_owner"
+   ],
+   "utfall": [
+    "confirmed_by_grid_owner"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "z04": "UNA:+.? '\r\nUNB+UNOC:3+60007:ZZ+40007:ZZ+270102:0935+NEE976B37EF714++23-DDQ-PRODAT++1++1'\r\nUNH+1+PRODAT:D:97A:UN:E2SE6A'\r\nBGM+Z04+Z0457510B6595154E3+9+AB'\r\nDTM+137:202701020935:203'\r\nDTM+ZZZ:1:805'\r\nNAD+FR+60007:160:SVK+++++++SE'\r\nNAD+DO+40007:160:SVK+++++++SE'\r\nLIN+1++735123456789543923:::9'\r\nDTM+92:202701220000:203'\r\nDTM+354:15:806'\r\nQTY+31:11087:KWH'\r\nCCI++Z04'\r\nCAV+Z04'\r\nCCI++Z07'\r\nCAV+Z12'\r\nCCI++Z12'\r\nCAV+:::D'\r\nCCI++Z13'\r\nCAV+Z22'\r\nCCI++Z14'\r\nCAV+:::L639Q'\r\nCCI++Z15'\r\nCAV+Z32'\r\nRFF+MG:38230'\r\nRFF+LI:LI1D33363BEFA84CB5B86353F9F954A2F4'\r\nRFF+Z05:TES'\r\nNAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++12345+SE'\r\nNAD+IT+735123456789543923::9+++Testgatan 1+Teststad++12345+SE'\r\nNAD+Z02+99876:160:SVK'\r\nUNT+29+1'\r\nUNZ+1+NEE976B37EF714'",
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40007:ZZ+60007:ZZ+270102:0935+5F6B030FCA478F++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NEE976B37EF714+60007:ZZ+40007:ZZ+1'UNT+3+1'UNZ+1+5F6B030FCA478F'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40007:ZZ+60007:ZZ+270102:0936+8908EE8FFB4FFB++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701020936:203'DTM+178:202701020935:203'RFF+ACW:Z0457510B6595154E3'NAD+FR+40007:160:SVK+++++++SE'NAD+DO+60007:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789543923'RFF+LI:LI1D33363BEFA84CB5B86353F9F954A2F4'UNT+12+1'UNZ+1+8908EE8FFB4FFB'"
+   }
+  ],
+  "efter": {
+   "byten": [
+    {
+     "status": "accepted"
+    }
+   ],
+   "uppgifter": []
+  }
+ }
+}

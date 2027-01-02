@@ -1,0 +1,30 @@
+{
+ "fall": "ES-F1-NAT",
+ "kord": "2027-01-02T08:54:26.222Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "nätägaren är klar för byte",
+   "facit": true,
+   "utfall": true,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "PRODAT": {
+   "svar": null
+  },
+  "UTILTS": {
+   "svar": null
+  },
+  "lage": [
+   {
+    "next_action": "Verifierad för kundflöde och Ediel-readiness.",
+    "verification_status": "verified",
+    "verification_reasons": [],
+    "can_start_supplier_switch": true,
+    "verified_for_customer_flow": true
+   }
+  ]
+ }
+}

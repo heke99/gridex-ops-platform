@@ -1,0 +1,38 @@
+{
+ "fall": "ES-F1-SKRIV",
+ "kord": "2027-01-02T08:54:08.014Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "kundtjänst får en signeringslänk",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "mejlet med länken ligger i kön",
+   "facit": "länk",
+   "utfall": {
+    "status": "blocked_tenant_state",
+    "fel": null,
+    "harLank": true
+   },
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "begaran": [
+   {
+    "id": "ec1e1dff-cb5c-4de4-8db0-9e4573fe1af7",
+    "used_at": null,
+    "expires_at": "2027-01-05T08:53:58.814284+00:00",
+    "recipient_email": "kund-1798880038088@example.invalid"
+   }
+  ],
+  "mejl": {
+   "status": "blocked_tenant_state",
+   "fel": null,
+   "harLank": true
+  }
+ }
+}

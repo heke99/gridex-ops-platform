@@ -1,0 +1,36 @@
+{
+ "fall": "ES-F1-UNDER",
+ "kord": "2027-01-02T08:54:18.741Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "avtalet är signerat",
+   "facit": [
+    {
+     "s": true
+    }
+   ],
+   "utfall": [
+    {
+     "s": true
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "sida": {
+   "knapp": "Beställ el med betalningsskyldighet"
+  },
+  "skrivUnder": {
+   "till": "/sign/contract/<länk>?signed=1"
+  },
+  "avtal": [
+   {
+    "status": "signed",
+    "signerat": true,
+    "starts_at": "2027-01-16"
+   }
+  ]
+ }
+}

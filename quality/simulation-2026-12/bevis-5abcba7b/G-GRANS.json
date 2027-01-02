@@ -1,0 +1,139 @@
+{
+ "fall": "G-GRANS",
+ "kord": "2027-01-02T08:56:24.455Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "två bolag finns",
+   "facit": "två",
+   "utfall": [
+    "0b195025-67f0-4460-903d-96c464de7b58",
+    "b7949dda-0424-4a36-8050-020d0af1950b"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "ansvarig A (ansvarig): inget ur annat bolag i någon tabell eller vy",
+   "facit": [],
+   "utfall": [],
+   "ok": true
+  },
+  {
+   "kontroll": "ansvarig A ag: kontrollen ser egna rader",
+   "facit": ">5",
+   "utfall": 78,
+   "ok": true
+  },
+  {
+   "kontroll": "ansvarig A ag: kan inte skicka annat bolags avtal",
+   "facit": 5,
+   "utfall": 5,
+   "ok": true
+  },
+  {
+   "kontroll": "ansvarig A (kundtjänst): inget ur annat bolag i någon tabell eller vy",
+   "facit": [],
+   "utfall": [],
+   "ok": true
+  },
+  {
+   "kontroll": "ansvarig A kt: kontrollen ser egna rader",
+   "facit": ">5",
+   "utfall": 78,
+   "ok": true
+  },
+  {
+   "kontroll": "ansvarig A kt: kan inte skicka annat bolags avtal",
+   "facit": 5,
+   "utfall": 5,
+   "ok": true
+  },
+  {
+   "kontroll": "ansvarig B (ansvarig): inget ur annat bolag i någon tabell eller vy",
+   "facit": [],
+   "utfall": [],
+   "ok": true
+  },
+  {
+   "kontroll": "ansvarig B ag: kontrollen ser egna rader",
+   "facit": ">5",
+   "utfall": 80,
+   "ok": true
+  },
+  {
+   "kontroll": "ansvarig B ag: kan inte skicka annat bolags avtal",
+   "facit": 4,
+   "utfall": 4,
+   "ok": true
+  },
+  {
+   "kontroll": "ansvarig B (kundtjänst): inget ur annat bolag i någon tabell eller vy",
+   "facit": [],
+   "utfall": [],
+   "ok": true
+  },
+  {
+   "kontroll": "ansvarig B kt: kontrollen ser egna rader",
+   "facit": ">5",
+   "utfall": 78,
+   "ok": true
+  },
+  {
+   "kontroll": "ansvarig B kt: kan inte skicka annat bolags avtal",
+   "facit": 4,
+   "utfall": 4,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "tabeller": 548,
+  "ansvarig Aag": {
+   "egna": 78,
+   "nekad": 266
+  },
+  "ansvarig Aagknapp": [
+   {
+    "till": "/admin/customers/93ed050e-2f31-4ab9-bdd3-5639b8f3ad41/contracts/a4437ade-0e13-40d7-9c0a-f49426b016b0/signature?error=Du saknar behörighet för valt bolag."
+   },
+   {
+    "till": "/admin/customers/93ed050e-2f31-4ab9-bdd3-5639b8f3ad41/contracts/a4437ade-0e13-40d7-9c0a-f49426b016b0/signature?error=Be bolagets administratör kontrollera din behörighet innan du fortsätter."
+   }
+  ],
+  "ansvarig Akt": {
+   "egna": 78,
+   "nekad": 266
+  },
+  "ansvarig Aktknapp": [
+   {
+    "till": "/admin/customers/93ed050e-2f31-4ab9-bdd3-5639b8f3ad41/contracts/a4437ade-0e13-40d7-9c0a-f49426b016b0/signature?error=Du saknar behörighet för valt bolag."
+   },
+   {
+    "till": "/admin/customers/93ed050e-2f31-4ab9-bdd3-5639b8f3ad41/contracts/a4437ade-0e13-40d7-9c0a-f49426b016b0/signature?error=Be bolagets administratör kontrollera din behörighet innan du fortsätter."
+   }
+  ],
+  "ansvarig Bag": {
+   "egna": 80,
+   "nekad": 266
+  },
+  "ansvarig Bagknapp": [
+   {
+    "till": "/admin/customers/941b096a-cdaa-41c6-a319-d8ab3a9ff23e/contracts/49de289c-cf01-439d-9da1-b394c8845440/signature?error=Du saknar behörighet för valt bolag."
+   },
+   {
+    "till": "/admin/customers/941b096a-cdaa-41c6-a319-d8ab3a9ff23e/contracts/49de289c-cf01-439d-9da1-b394c8845440/signature?error=Be bolagets administratör kontrollera din behörighet innan du fortsätter."
+   }
+  ],
+  "ansvarig Bkt": {
+   "egna": 78,
+   "nekad": 266
+  },
+  "ansvarig Bktknapp": [
+   {
+    "till": "/admin/customers/941b096a-cdaa-41c6-a319-d8ab3a9ff23e/contracts/49de289c-cf01-439d-9da1-b394c8845440/signature?error=Du saknar behörighet för valt bolag."
+   },
+   {
+    "till": "/admin/customers/941b096a-cdaa-41c6-a319-d8ab3a9ff23e/contracts/49de289c-cf01-439d-9da1-b394c8845440/signature?error=Be bolagets administratör kontrollera din behörighet innan du fortsätter."
+   }
+  ]
+ }
+}

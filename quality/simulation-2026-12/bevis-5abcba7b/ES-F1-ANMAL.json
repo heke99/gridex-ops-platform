@@ -1,0 +1,31 @@
+{
+ "fall": "ES-F1-ANMAL",
+ "kord": "2027-01-02T08:55:14.282Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "bytesanmälan Z03 skapas",
+   "facit": "skapat",
+   "utfall": "skapat",
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "tryck": {
+   "fel": "Produktionsroute saknas eller kunde inte kontrolleras för nästa steg."
+  },
+  "ref": {
+   "till": "/admin/companies/b7949dda-0424-4a36-8050-020d0af1950b?success=Aktörsprofilen sparades.#ediel-actor"
+  },
+  "direkt": "skapat",
+  "medd": [
+   {
+    "fel": null,
+    "status": "queued",
+    "direction": "outbound",
+    "environment": "test",
+    "message_code": "Z03"
+   }
+  ]
+ }
+}

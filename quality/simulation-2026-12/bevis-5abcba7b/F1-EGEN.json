@@ -1,0 +1,30 @@
+{
+ "fall": "F1-EGEN",
+ "kord": "2027-01-02T08:49:36.389Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "superadmin registrerar den egna elhandlaren",
+   "facit": [
+    true
+   ],
+   "utfall": [
+    true
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "svar": {
+   "till": "/admin/companies/0b195025-67f0-4460-903d-96c464de7b58?success=Bolaget är registrerat som egen elleverantör. Ladda om kundkortet innan du startar bytet.#own-supplier"
+  },
+  "egen": [
+   {
+    "name": "Kedjan Elhandel 7580 AB",
+    "ediel_id": null,
+    "is_active": true,
+    "is_own_supplier": true
+   }
+  ]
+ }
+}

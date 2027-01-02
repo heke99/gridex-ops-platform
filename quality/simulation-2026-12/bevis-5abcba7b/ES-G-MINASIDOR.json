@@ -1,0 +1,68 @@
+{
+ "fall": "ES-G-MINASIDOR",
+ "kord": "2027-01-02T08:55:47.458Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "en annan inloggad person kan inte säga upp",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "kundens begäran blir ett ärende, även vid dubbeltryck",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "frammande": {
+   "till": "/portal/anlaggningar?move_out=blocked&reason=invalid&site_id=fd51e1bb-894b-4bd0-b3dd-de3a0bab64b8"
+  },
+  "forsta": {
+   "till": "/portal/arenden/7cf240f9-9c12-465b-b84d-8f18e9145b52"
+  },
+  "andra": {
+   "till": "/portal/arenden/7cf240f9-9c12-465b-b84d-8f18e9145b52"
+  },
+  "arende": [
+   {
+    "text": "Kunden har anmält utflyttning i kundportalen.",
+    "title": "Utflyttningsanmälan",
+    "status": "open",
+    "case_type": "other"
+   }
+  ],
+  "avtal": [
+   {
+    "status": "signed",
+    "ends_at": null,
+    "termination_notice_received_at": null
+   }
+  ],
+  "medd": [
+   {
+    "status": "sent",
+    "direction": "outbound",
+    "message_code": "APERAK"
+   },
+   {
+    "status": "sent",
+    "direction": "outbound",
+    "message_code": "CONTRL"
+   },
+   {
+    "status": "parsed",
+    "direction": "inbound",
+    "message_code": "Z04"
+   },
+   {
+    "status": "sent",
+    "direction": "outbound",
+    "message_code": "Z03"
+   }
+  ],
+  "uppgifter": []
+ }
+}

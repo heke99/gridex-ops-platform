@@ -1,0 +1,38 @@
+{
+ "fall": "F1-SKRIV",
+ "kord": "2027-01-02T08:48:55.009Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "den ansvariga i bolaget får en signeringslänk",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "mejlet med länken ligger i kön",
+   "facit": "länk",
+   "utfall": {
+    "status": "blocked_tenant_state",
+    "fel": null,
+    "harLank": true
+   },
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "begaran": [
+   {
+    "id": "3f9889e5-883d-400e-ad0b-8ae7625d197a",
+    "used_at": null,
+    "expires_at": "2027-01-05T08:48:45.566072+00:00",
+    "recipient_email": "kund-1798879719573@example.invalid"
+   }
+  ],
+  "mejl": {
+   "status": "blocked_tenant_state",
+   "fel": null,
+   "harLank": true
+  }
+ }
+}

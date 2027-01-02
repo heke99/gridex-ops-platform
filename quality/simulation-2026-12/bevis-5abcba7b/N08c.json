@@ -1,0 +1,40 @@
+{
+ "fall": "N08c",
+ "kord": "2027-01-02T08:58:03.682Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "knappen Skicka igen: nytt bytesärende skapas",
+   "facit": 2,
+   "utfall": 2,
+   "ok": true
+  },
+  {
+   "kontroll": "nytt Z03 med nytt BGM-id",
+   "facit": "nytt id",
+   "utfall": [
+    "Z03085596F7C16A43EAB303B25C31BD02B0",
+    "Z0343CE13DA15D44197B5B0ABAB70FAC5AE"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "nyttArende": {
+   "fel": "NEXT_REDIRECT;replace;/admin/operations/switches/dccf6eb8-a1c9-4bd3-8808-1f4f5e2a9f09;307;",
+   "alla": [
+    {
+     "id": "38f942f6-e085-4f6b-a0a2-c298aaf75529",
+     "status": "rejected",
+     "requested_start_date": "2027-01-22"
+    },
+    {
+     "id": "dccf6eb8-a1c9-4bd3-8808-1f4f5e2a9f09",
+     "status": "queued",
+     "requested_start_date": "2027-01-22"
+    }
+   ]
+  },
+  "antalZ03": 1
+ }
+}

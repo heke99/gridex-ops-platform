@@ -1,0 +1,31 @@
+{
+ "fall": "N08b",
+ "kord": "2027-01-02T08:57:49.664Z",
+ "resultat": "AVBRUTET",
+ "hinder": "Error: prodat_invoicee_held:contract_billing_address_incomplete Avtalet saknar en fullständig faktureringsadress. Välj fakturaadress under \"Fakturamottagare i anmälan\" på ärendets sida och gör anmälan på nytt.\n    at wireAddress (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/production/contractInvoicee.ts:32:39)\n    at billedAddress (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/production/contractInvoicee.ts:27:9)\n    at readContractInvoicee (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/production/contractInvoicee.ts:78:31)\n    at processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at /tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/prodat/compatAdapter.ts:691:26\n    at assertSwitchRenders (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/intent/switchRenderGateway.ts:77:14)\n    at Object.assertBasis [as beforeCreate] (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/flows/prodatSwitch.ts:316:5)\n    at findOrCreateSwitchOutbound (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/flows/shared.ts:151:3)\n    at prepareAndQueueProdatSwitch (/tmp/claude-0/s/256070355818/scratchpad/w-main/lib/ediel/flows/prodatSwitch.ts:330:20)\n    at Module.sandZ03 (/tmp/claude-0/s/256070355818/scratchpad/w-main/quality/simulation-2026-12/sim/a2-grund.ts:4:43)",
+ "kontroller": [
+  {
+   "kontroll": "nytt bytesärende skapas efter avvisning",
+   "facit": 2,
+   "utfall": 2,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "nyttArende": {
+   "fel": "",
+   "alla": [
+    {
+     "id": "362e22cb-bc05-44a2-a34c-6a92a61e6046",
+     "status": "rejected",
+     "requested_start_date": "2027-01-22"
+    },
+    {
+     "id": "65f9fb62-7c7c-4671-9694-a5d7579f8cf9",
+     "status": "queued",
+     "requested_start_date": "2027-01-22"
+    }
+   ]
+  }
+ }
+}

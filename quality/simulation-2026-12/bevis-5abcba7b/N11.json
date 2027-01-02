@@ -1,0 +1,92 @@
+{
+ "fall": "N11",
+ "kord": "2027-01-02T08:47:40.082Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "B: bara 16–30 november, 720 kWh",
+   "facit": [
+    720,
+    360,
+    "2026-11-15T23:00:00+00:00",
+    "2026-11-30T23:00:00+00:00"
+   ],
+   "utfall": [
+    720,
+    360,
+    "2026-11-15T23:00:00+00:00",
+    "2026-11-30T23:00:00+00:00"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "ingen timme i båda underlagen",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "tider": [
+   [
+    14,
+    360
+   ]
+  ],
+  "b": [
+   {
+    "id": "b08abe67-62c6-435a-87fa-394915da2b5e",
+    "status": "ready_for_pricing",
+    "varningar": []
+   }
+  ],
+  "aB": [
+   {
+    "id": "fcf49af9-e84d-4d0a-b819-89e4573664a2",
+    "antal": 360,
+    "sista": "2026-11-15T23:00:00+00:00",
+    "forsta": "2026-10-31T23:00:00+00:00",
+    "status": "validated",
+    "total_kwh": 360,
+    "readiness_issues": [],
+    "readiness_status": "ready"
+   },
+   {
+    "id": "b08abe67-62c6-435a-87fa-394915da2b5e",
+    "antal": 360,
+    "sista": "2026-11-30T23:00:00+00:00",
+    "forsta": "2026-11-15T23:00:00+00:00",
+    "status": "validated",
+    "total_kwh": 720,
+    "readiness_issues": [],
+    "readiness_status": "ready"
+   }
+  ],
+  "perioder": [
+   [
+    {
+     "id": "5704fcbe-8772-45d1-91fa-c8058f4011cc",
+     "status": "ended",
+     "end_date": "2026-11-16",
+     "start_date": "2026-11-01",
+     "market_end_at": "2026-11-15T23:00:00+00:00",
+     "market_start_at": "2026-10-31T23:00:00+00:00"
+    }
+   ],
+   [
+    {
+     "id": "6b7d5b4a-4da3-4bb5-875e-e3183d7254cf",
+     "status": "active",
+     "end_date": null,
+     "start_date": "2026-11-16",
+     "market_end_at": null,
+     "market_start_at": "2026-11-15T23:00:00+00:00"
+    }
+   ]
+  ],
+  "ids": {
+   "a": "b2a86c95-316b-4aaa-b3e8-0648ee02aed6",
+   "b": "7b1067d7-6c21-4a3d-9d51-3c711984830d"
+  }
+ }
+}

@@ -1,0 +1,200 @@
+{
+ "fall": "G-STOPP",
+ "kord": "2027-01-02T08:58:40.173Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "bolagets ansvariga kan inte stoppa alla bolag",
+   "facit": false,
+   "utfall": false,
+   "ok": true
+  },
+  {
+   "kontroll": "superadmin stänger",
+   "facit": true,
+   "utfall": true,
+   "ok": true
+  },
+  {
+   "kontroll": "inget går ut när det är stängt",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "meddelandet ligger kvar i kön",
+   "facit": "väntar",
+   "utfall": [
+    {
+     "fel": null,
+     "status": "queued",
+     "attempts": 0
+    }
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "superadmin öppnar",
+   "facit": false,
+   "utfall": false,
+   "ok": true
+  },
+  {
+   "kontroll": "meddelandet går ut en gång efter öppning",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "inte två gånger",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "somAnsvarig": {
+   "fel": "Endast platform admin kan utföra den här åtgärden."
+  },
+  "stang": {
+   "svar": ""
+  },
+  "koFore": [
+   {
+    "fel": null,
+    "status": "queued",
+    "attempts": 0
+   }
+  ],
+  "tom": {
+   "runId": "8c308012-140d-487e-ae03-8fda61446c84",
+   "remainingReady": 1,
+   "claimed": 0,
+   "processed": 0,
+   "sent": 0,
+   "repaired": 0,
+   "failed": 0,
+   "blocked": 0,
+   "deliveryUncertain": 0,
+   "staleDeliveryUncertain": 0,
+   "results": [],
+   "stoppedBy": "queue_empty",
+   "batches": 1
+  },
+  "koUnder": [
+   {
+    "fel": null,
+    "status": "queued",
+    "attempts": 0
+   }
+  ],
+  "mejl": {
+   "status": 200,
+   "svar": {
+    "ok": true,
+    "source": "tenant_email_outbox_cron",
+    "companyId": null,
+    "result": {
+     "scanned": 25,
+     "claimed": 0,
+     "sent": 0,
+     "retried": 0,
+     "failed": 0,
+     "skipped": 25,
+     "errors": []
+    }
+   }
+  },
+  "mejlko": [
+   {
+    "fel": null,
+    "status": "blocked_tenant_state",
+    "attempts": 0
+   },
+   {
+    "fel": null,
+    "status": "blocked_tenant_state",
+    "attempts": 0
+   },
+   {
+    "fel": null,
+    "status": "blocked_tenant_state",
+    "attempts": 0
+   },
+   {
+    "fel": null,
+    "status": "blocked_tenant_state",
+    "attempts": 0
+   },
+   {
+    "fel": null,
+    "status": "queued",
+    "attempts": 0
+   },
+   {
+    "fel": null,
+    "status": "queued",
+    "attempts": 0
+   },
+   {
+    "fel": null,
+    "status": "queued",
+    "attempts": 0
+   }
+  ],
+  "oppna": {
+   "svar": ""
+  },
+  "efter": {
+   "runId": "64c278a2-4558-4cd4-a933-14eefc2a513f",
+   "remainingReady": 0,
+   "claimed": 1,
+   "processed": 1,
+   "sent": 1,
+   "repaired": 0,
+   "failed": 0,
+   "blocked": 0,
+   "deliveryUncertain": 0,
+   "staleDeliveryUncertain": 0,
+   "results": [
+    {
+     "id": "d713d79f-7ee2-4994-81ff-280f8db79c81",
+     "status": "sent",
+     "messageId": "<a6915a85-6567-a0eb-7e4a-fee55aaa7ea7@example.invalid>",
+     "delivery": "new_acceptance"
+    }
+   ],
+   "stoppedBy": "queue_empty",
+   "batches": 1
+  },
+  "koEfter": [
+   {
+    "fel": null,
+    "status": "sent",
+    "attempts": 1
+   }
+  ],
+  "historik": [
+   {
+    "reason": "Prov av stopp",
+    "stopped": true,
+    "revision": 1
+   },
+   {
+    "reason": "Prov klart",
+    "stopped": false,
+    "revision": 2
+   },
+   {
+    "reason": "Prov av stopp",
+    "stopped": true,
+    "revision": 3
+   },
+   {
+    "reason": "Prov klart",
+    "stopped": false,
+    "revision": 4
+   }
+  ]
+ }
+}

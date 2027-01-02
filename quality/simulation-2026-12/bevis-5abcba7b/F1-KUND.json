@@ -1,0 +1,141 @@
+{
+ "fall": "F1-KUND",
+ "kord": "2027-01-02T08:38:43.937Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "bolagets egen ansvariga kan registrera kund och avtal",
+   "facit": "sparat",
+   "utfall": {
+    "svar": {
+     "status": "success",
+     "message": "Kunden skapades. Kontrollera varningar: Nuvarande leverantör är okänd. Kund kan sparas, men byte och uppsägning får inte autoskickas innan uppgiften är verifierad.",
+     "fieldErrors": {},
+     "values": {
+      "country": "SE",
+      "postCreateAction": "open_customer",
+      "postCreateRequestTarget": "both"
+     },
+     "createdCustomerId": "0d6194d0-2116-4cde-bd97-cc9f3ac0a6f6",
+     "createdContractId": "abd4075b-3e03-4dfc-b25a-c4f19778215b",
+     "createdContractSigningMethod": "send_for_signing",
+     "signingLinkStatus": "needs_review",
+     "signingLinkSkipReason": null,
+     "signingLinkMessage": "Avtalet skapades. Signeringslänkens leverans behöver granskas; skapa inget nytt utskick innan det befintliga utfallet har kontrollerats.",
+     "createdSiteId": "e1863ef1-776c-4beb-936f-cfaaee5b98d3",
+     "createdMeteringPointId": "d71261d9-421c-4b32-8f57-75ef28f5f58d",
+     "gridOwnerMissing": false,
+     "createdGridOwnerId": "b6441722-89d7-42f3-b912-7e969c42e37b",
+     "createdPowerOfAttorneyId": null,
+     "createdCurrentSupplierName": "Okänd nuvarande leverantör",
+     "postCreateAction": "open_customer",
+     "postCreateRequestTarget": "both",
+     "duplicateWarnings": [
+      "Nuvarande leverantör är okänd. Kund kan sparas, men byte och uppsägning får inte autoskickas innan uppgiften är verifierad."
+     ],
+     "duplicateReviewRequired": true
+    }
+   },
+   "ok": true
+  },
+  {
+   "kontroll": "nätägaren följer med till anläggningen",
+   "facit": [
+    "b6441722-89d7-42f3-b912-7e969c42e37b"
+   ],
+   "utfall": [
+    "b6441722-89d7-42f3-b912-7e969c42e37b"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "svar": {
+   "svar": {
+    "status": "success",
+    "message": "Kunden skapades. Kontrollera varningar: Nuvarande leverantör är okänd. Kund kan sparas, men byte och uppsägning får inte autoskickas innan uppgiften är verifierad.",
+    "fieldErrors": {},
+    "values": {
+     "country": "SE",
+     "postCreateAction": "open_customer",
+     "postCreateRequestTarget": "both"
+    },
+    "createdCustomerId": "0d6194d0-2116-4cde-bd97-cc9f3ac0a6f6",
+    "createdContractId": "abd4075b-3e03-4dfc-b25a-c4f19778215b",
+    "createdContractSigningMethod": "send_for_signing",
+    "signingLinkStatus": "needs_review",
+    "signingLinkSkipReason": null,
+    "signingLinkMessage": "Avtalet skapades. Signeringslänkens leverans behöver granskas; skapa inget nytt utskick innan det befintliga utfallet har kontrollerats.",
+    "createdSiteId": "e1863ef1-776c-4beb-936f-cfaaee5b98d3",
+    "createdMeteringPointId": "d71261d9-421c-4b32-8f57-75ef28f5f58d",
+    "gridOwnerMissing": false,
+    "createdGridOwnerId": "b6441722-89d7-42f3-b912-7e969c42e37b",
+    "createdPowerOfAttorneyId": null,
+    "createdCurrentSupplierName": "Okänd nuvarande leverantör",
+    "postCreateAction": "open_customer",
+    "postCreateRequestTarget": "both",
+    "duplicateWarnings": [
+     "Nuvarande leverantör är okänd. Kund kan sparas, men byte och uppsägning får inte autoskickas innan uppgiften är verifierad."
+    ],
+    "duplicateReviewRequired": true
+   }
+  },
+  "avtal": [
+   {
+    "id": "abd4075b-3e03-4dfc-b25a-c4f19778215b",
+    "status": "pending_signature",
+    "starts_at": "2027-01-16",
+    "source_type": "catalog",
+    "contract_type": "fixed",
+    "grid_owner_id": null
+   }
+  ],
+  "plats": [
+   {
+    "facility_id": "735999988790379772",
+    "grid_owner_id": "b6441722-89d7-42f3-b912-7e969c42e37b",
+    "grid_area_code": "TES"
+   },
+   {
+    "facility_id": "735999988791227881",
+    "grid_owner_id": "b6441722-89d7-42f3-b912-7e969c42e37b",
+    "grid_area_code": "TES"
+   },
+   {
+    "facility_id": "735999988790883361",
+    "grid_owner_id": "b6441722-89d7-42f3-b912-7e969c42e37b",
+    "grid_area_code": "TES"
+   },
+   {
+    "facility_id": "735999988790841699",
+    "grid_owner_id": "b6441722-89d7-42f3-b912-7e969c42e37b",
+    "grid_area_code": "TES"
+   },
+   {
+    "facility_id": "735999988790348525",
+    "grid_owner_id": "b6441722-89d7-42f3-b912-7e969c42e37b",
+    "grid_area_code": "TES"
+   },
+   {
+    "facility_id": "735999988790398599",
+    "grid_owner_id": "b6441722-89d7-42f3-b912-7e969c42e37b",
+    "grid_area_code": "TES"
+   },
+   {
+    "facility_id": "735999988790365355",
+    "grid_owner_id": "b6441722-89d7-42f3-b912-7e969c42e37b",
+    "grid_area_code": "TES"
+   },
+   {
+    "facility_id": "735999988790861444",
+    "grid_owner_id": "b6441722-89d7-42f3-b912-7e969c42e37b",
+    "grid_area_code": "TES"
+   },
+   {
+    "facility_id": "735999988790907876",
+    "grid_owner_id": "b6441722-89d7-42f3-b912-7e969c42e37b",
+    "grid_area_code": "TES"
+   }
+  ]
+ }
+}

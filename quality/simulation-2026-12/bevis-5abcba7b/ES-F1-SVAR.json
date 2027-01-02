@@ -1,0 +1,135 @@
+{
+ "fall": "ES-F1-SVAR",
+ "kord": "2027-01-02T08:55:31.566Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "ett Z03 kommer fram till nätägarens provlåda",
+   "facit": "Z03",
+   "utfall": [
+    {
+     "fel": null,
+     "status": "sent",
+     "message_code": "Z03"
+    }
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "rätt anläggning, kund och balansansvarig i Z03",
+   "facit": [
+    true,
+    true,
+    true
+   ],
+   "utfall": [
+    true,
+    true,
+    true
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "nätägarens bekräftelse får CONTRL 1 och positivt APERAK",
+   "facit": [
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "utfall": [
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "leveransen är bekräftad",
+   "facit": [
+    "confirmed_by_grid_owner"
+   ],
+   "utfall": [
+    "confirmed_by_grid_owner"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "utkorg": {
+   "runId": "a516cda3-1cc6-4b86-b9cc-d1c62a7dd800",
+   "remainingReady": 0,
+   "claimed": 1,
+   "processed": 1,
+   "sent": 1,
+   "repaired": 0,
+   "failed": 0,
+   "blocked": 0,
+   "deliveryUncertain": 0,
+   "staleDeliveryUncertain": 0,
+   "results": [
+    {
+     "id": "d3edc275-f1fc-4655-8956-fa26c5d1a480",
+     "status": "sent",
+     "messageId": "<622a1f6c-0252-de6f-fedf-d788f8764100@example.invalid>",
+     "delivery": "new_acceptance"
+    }
+   ],
+   "stoppedBy": "queue_empty",
+   "batches": 1
+  },
+  "ut": [
+   {
+    "typ": "PRODAT",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+51100:ZZ+57524:ZZ+270102:0955+B77D8E85A9F06E++23-DDQ-PRODAT++1++1'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+Z03A103838209324A7B8EBE12B58B910C1E+9+AB'DTM+137:202701020955:203'DTM+ZZZ:1:805'NAD+FR+51100:160:SVK+++++++SE'NAD+DO+57524:160:SVK+++++++SE'LIN+1++735999988800380873:::9'DTM+92:202701160000:203'CCI++Z04'CAV+Z03'CCI++Z13'CAV+Z22'RFF+LI:LIE2C363E373474D0190BC09DBCF6F9F6C'RFF+Z05:TES'RFF+ANJ:AVT-KE6843-100005-100005'NAD+UD+199001019174:SE2:260++Kedjessonadiaih:Prov+Provgatan 1+Provstad++11122+SE'NAD+IT+735999988800380873::9+++Provgatan 1+Provstad++11122+SE'NAD+Z02+58269:160:SVK'UNT+19+1'UNZ+1+B77D8E85A9F06E'"
+   }
+  ],
+  "z03": {
+   "li": "LIE2C363E373474D0190BC09DBCF6F9F6C",
+   "start": "2027-01-16",
+   "anl": true,
+   "pnr": true,
+   "brp": true
+  },
+  "motor": [
+   [],
+   []
+  ],
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+51100:ZZ+57524:ZZ+270102:0955+C7543ED6DA29B7++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N7D2DABCB8D1E4+57524:ZZ+51100:ZZ+1'UNT+3+1'UNZ+1+C7543ED6DA29B7'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+51100:ZZ+57524:ZZ+270102:0955+B67106836AE9E7++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701020955:203'DTM+178:202701020955:203'RFF+ACW:Z04835EC31FEAB44EB'NAD+FR+51100:160:SVK+++++++SE'NAD+DO+57524:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735999988800380873'RFF+LI:LIE2C363E373474D0190BC09DBCF6F9F6C'UNT+12+1'UNZ+1+B67106836AE9E7'"
+   }
+  ],
+  "perioder": [
+   {
+    "id": "c999a965-b60c-46b4-b271-5aaeadefb765",
+    "status": "confirmed_by_grid_owner",
+    "end_date": null,
+    "start_date": "2027-01-16",
+    "market_end_at": null,
+    "market_start_at": "2027-01-15T23:00:00+00:00"
+   }
+  ],
+  "avtal": [
+   {
+    "status": "signed",
+    "signerat": true,
+    "starts_at": "2027-01-16"
+   }
+  ],
+  "byten": [
+   {
+    "id": "c3b577d2-2601-433c-86be-da59618f0e84",
+    "fel": null,
+    "status": "accepted",
+    "requested_start_date": "2027-01-16"
+   }
+  ],
+  "uppgifter": []
+ }
+}

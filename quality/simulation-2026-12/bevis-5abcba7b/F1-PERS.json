@@ -1,0 +1,44 @@
+{
+ "fall": "F1-PERS",
+ "kord": "2027-01-02T08:48:14.055Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "den ansvariga bjuder in kundtjänst",
+   "facit": [
+    "customer_service_agent"
+   ],
+   "utfall": [
+    "customer_service_agent"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "kundtjänst är aktiv i bolaget",
+   "facit": [
+    {
+     "status": "active",
+     "role_key": "customer_service_agent"
+    }
+   ],
+   "utfall": [
+    {
+     "status": "active",
+     "role_key": "customer_service_agent"
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "bjud": {
+   "svar": {
+    "ok": true,
+    "message": "Inbjudan köades för säker leverans. Åtkomst skapas när användaren verifierar och accepterar länken."
+   }
+  },
+  "jaTack": {
+   "till": "/login?message=Inbjudan är accepterad. Din verifierade Auth-identitet har nu fått åtkomst."
+  }
+ }
+}

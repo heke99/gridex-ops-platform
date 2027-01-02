@@ -1,0 +1,249 @@
+{
+ "fall": "ES-F1-BOLAG",
+ "kord": "2027-01-02T08:53:01.985Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "bolaget skapas",
+   "facit": "ett bolag",
+   "utfall": {
+    "svar": {
+     "ok": true,
+     "message": "Elhandelsbolaget skapades via canonical provisioning. Bolagsansvarig får åtkomst först efter verifierad Auth-inbjudan."
+    }
+   },
+   "ok": true
+  },
+  {
+   "kontroll": "inbjudan till bolagsansvarig",
+   "facit": [
+    "company_admin"
+   ],
+   "utfall": [
+    "company_admin"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "ägaren är aktiv i bolaget",
+   "facit": [
+    {
+     "status": "active",
+     "role_key": "company_admin"
+    }
+   ],
+   "utfall": [
+    {
+     "status": "active",
+     "role_key": "company_admin"
+    }
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "bolagets Ediel-id sparas",
+   "facit": "sparat",
+   "utfall": {
+    "till": "/admin/companies/b7949dda-0424-4a36-8050-020d0af1950b?success=Aktörsprofilen sparades.#ediel-actor"
+   },
+   "ok": true
+  },
+  {
+   "kontroll": "balansansvarig sparas med bara val och id",
+   "facit": "sparat",
+   "utfall": {
+    "till": "/admin/companies/b7949dda-0424-4a36-8050-020d0af1950b?success=Balansansvarig är sparad.#brp"
+   },
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "utifran": [
+   "aktörsregistret med bolaget, nätägaren och den balansansvariga",
+   "standardrollen company_admin med exakt systemets egen profil",
+   "nätägarens certifikat (eget påhittat)"
+  ],
+  "skapa": {
+   "svar": {
+    "ok": true,
+    "message": "Elhandelsbolaget skapades via canonical provisioning. Bolagsansvarig får åtkomst först efter verifierad Auth-inbjudan."
+   }
+  },
+  "bolag": {
+   "id": "b7949dda-0424-4a36-8050-020d0af1950b",
+   "status": "onboarding",
+   "is_active": true
+  },
+  "inbjudan": [
+   {
+    "id": "e54e5347-21ec-4e7a-af5a-894091262a5d",
+    "status": "pending",
+    "role_key": "company_admin",
+    "harLank": true
+   }
+  ],
+  "jaTack": {
+   "till": "/login?message=Inbjudan är accepterad. Din verifierade Auth-identitet har nu fått åtkomst."
+  },
+  "medlem": [
+   {
+    "roll": null,
+    "status": "active",
+    "role_key": "viewer",
+    "membership_role": "viewer"
+   },
+   {
+    "roll": null,
+    "status": "active",
+    "role_key": "viewer",
+    "membership_role": "viewer"
+   },
+   {
+    "roll": "active",
+    "status": "active",
+    "role_key": "company_admin",
+    "membership_role": "company_admin"
+   }
+  ],
+  "register": {
+   "actors": [
+    {
+     "actorId": "c7a71a97-f108-49a0-858c-1238ee6d2f8a",
+     "importItemId": "47dd858e-1e6c-47a9-9524-0aafb8ef687a"
+    },
+    {
+     "actorId": "45e10d4e-377b-4f72-8862-ec70751384fb",
+     "importItemId": "c30f3504-e2c7-48a5-aa54-7b2c320a8f27"
+    },
+    {
+     "actorId": "2bc88d83-2214-4fbf-9e51-0bc2119b2a23",
+     "importItemId": "d941a0db-e3e9-4723-9def-e251b0992a08"
+    }
+   ],
+   "errors": 0,
+   "created": 3,
+   "uiRunId": "be6db5df-219a-4fd0-8a52-128bb4a82993",
+   "updated": 0,
+   "routeIds": [
+    "b00ba253-d2e3-45b7-aa9f-2959bec61f81",
+    "a5172308-1e89-4514-956d-0f65ae7e352d",
+    "21a69fc6-21ed-4975-b9e7-fee529370806",
+    "e85e2c61-ee27-42fa-9a1d-079b42896f04",
+    "ea6bff61-a9a7-4abe-8d2f-753a5ba21eda",
+    "3d49fa1b-32d2-4aa4-9f98-ee793372a02b",
+    "71452be2-16fb-4e4b-9044-fbd77f6df167",
+    "4381cbd3-d979-42a1-beba-7b2252b26f61",
+    "a1726b19-f844-4cc3-a286-dc817c3507b1",
+    "ce1bc376-d702-49e7-a88e-33913f784717"
+   ],
+   "conflicts": 0,
+   "unchanged": 0,
+   "activation": "held_pending_current_source_readiness",
+   "importRunId": "accc88bc-31b3-4bb7-9f75-655ead58368b",
+   "totalRecords": 3,
+   "reusedExistingRun": false
+  },
+  "aktorer": [
+   {
+    "v": "51100",
+    "id": "c7a71a97-f108-49a0-858c-1238ee6d2f8a",
+    "roller": [
+     "electricity_supplier",
+     "energy_service_company"
+    ],
+    "is_verified": true
+   },
+   {
+    "v": "57524",
+    "id": "45e10d4e-377b-4f72-8862-ec70751384fb",
+    "roller": [
+     "grid_owner"
+    ],
+    "is_verified": true
+   },
+   {
+    "v": "58269",
+    "id": "2bc88d83-2214-4fbf-9e51-0bc2119b2a23",
+    "roller": [
+     "balance_responsible"
+    ],
+    "is_verified": true
+   }
+  ],
+  "verifiera": [
+   [
+    "51100",
+    [
+     "electricity_supplier",
+     "energy_service_company"
+    ],
+    {
+     "svar": null
+    }
+   ],
+   [
+    "57524",
+    [
+     "grid_owner"
+    ],
+    {
+     "svar": null
+    }
+   ],
+   [
+    "58269",
+    [
+     "balance_responsible"
+    ],
+    {
+     "svar": null
+    }
+   ]
+  ],
+  "natagare": [
+   {
+    "id": "d1c8e87a-268b-4b60-9ea6-af3eba89e338",
+    "name": "Kedjans Nät 6843",
+    "ediel_id": "57524",
+    "is_active": true,
+    "company_id": null,
+    "environment": "production"
+   }
+  ],
+  "ediel": {
+   "till": "/admin/companies/b7949dda-0424-4a36-8050-020d0af1950b?success=Aktörsprofilen sparades.#ediel-actor"
+  },
+  "esco_test": {
+   "till": "/admin/companies/b7949dda-0424-4a36-8050-020d0af1950b?success=Aktörsprofilen sparades.#ediel-actor"
+  },
+  "esco_production": {
+   "till": "/admin/companies/b7949dda-0424-4a36-8050-020d0af1950b?success=Aktörsprofilen sparades.#ediel-actor"
+  },
+  "brp": {
+   "till": "/admin/companies/b7949dda-0424-4a36-8050-020d0af1950b?success=Balansansvarig är sparad.#brp"
+  },
+  "edielDrift": {
+   "till": "/admin/companies/b7949dda-0424-4a36-8050-020d0af1950b?success=Aktörsprofilen sparades.#ediel-actor"
+  },
+  "brpDrift": {
+   "till": "/admin/companies/b7949dda-0424-4a36-8050-020d0af1950b?success=Balansansvarig är sparad.#brp"
+  },
+  "ombud_production": {
+   "till": "/admin/ediel/ny-elhandlare?environment=production&company=b7949dda-0424-4a36-8050-020d0af1950b&agentSaved=1"
+  },
+  "anslut_production": {
+   "till": "/admin/ediel/ny-elhandlare?company=b7949dda-0424-4a36-8050-020d0af1950b&environment=production&prepared=1"
+  },
+  "ombud_test": {
+   "till": "/admin/ediel/ny-elhandlare?environment=test&company=b7949dda-0424-4a36-8050-020d0af1950b&agentSaved=1"
+  },
+  "anslut_test": {
+   "till": "/admin/ediel/ny-elhandlare?company=b7949dda-0424-4a36-8050-020d0af1950b&environment=test&prepared=1"
+  },
+  "status0": [
+   {
+    "status": "onboarding"
+   }
+  ]
+ }
+}
