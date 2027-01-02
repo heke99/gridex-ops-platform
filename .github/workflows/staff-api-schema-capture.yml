@@ -65,7 +65,7 @@ jobs:
           cache: npm
       - run: npm ci
         if: steps.capture_turn.outputs.pending == 'true'
-      - uses: supabase/setup-cli@v1
+      - uses: supabase/setup-cli@v3
         if: steps.capture_turn.outputs.pending == 'true'
         with:
           version: 2.101.0
