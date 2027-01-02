@@ -1,0 +1,37 @@
+{
+ "fall": "FRAMMAN",
+ "kord": "2027-01-02T09:37:40.826Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "okänd avsändare får inget automatiskt svar på affären",
+   "facit": [],
+   "utfall": [],
+   "ok": true
+  },
+  {
+   "kontroll": "ingen leverans",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "ut": [],
+  "uppgifter": [
+   {
+    "title": "Svara på PRODAT Z04 (test)",
+    "status": "open",
+    "priority": "high",
+    "task_type": "ediel_answer_review",
+    "description": "PRODAT Z04 med referens Z0438ED478C668D4B7. Syntaxkvittensen (CONTRL) är inte skickad. Behandla meddelandet igen. 1 anläggning har inget svar. Rad 1. Avgör svaret för varje rad. Svaret ska vara sänt senast 2027-01-02 11:07 svensk tid. Uppgi"
+   }
+  ],
+  "jobb": [
+   {
+    "fel": null,
+    "status": "manual_review"
+   }
+  ]
+ }
+}

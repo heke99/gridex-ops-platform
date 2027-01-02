@@ -1,0 +1,64 @@
+{
+ "fall": "TOMT",
+ "kord": "2027-01-02T09:37:20.902Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "inget automatiskt nej när en egen kund saknar id-nummer",
+   "facit": "inget nej",
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "någon ser det",
+   "facit": "uppgift",
+   "utfall": [
+    {
+     "title": "Svara på PRODAT Z04 (test)",
+     "status": "open",
+     "priority": "high",
+     "task_type": "ediel_answer_review",
+     "description": "PRODAT Z04 med referens Z04CEA27D68AECA407. 1 anläggning har inget svar. Rad 1. Avgör svaret för varje rad. Svaret ska vara sänt senast 2027-01-02 11:07 svensk tid. Uppgiften stängs när alla rader har ett svar."
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "ut": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40111:ZZ+60109:ZZ+270102:1037+63B1F31FF42B69++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NF435D6C64AA54+60109:ZZ+40111:ZZ+1'UNT+3+1'UNZ+1+63B1F31FF42B69'"
+   }
+  ],
+  "uppgifter": [
+   {
+    "title": "Svara på PRODAT Z04 (test)",
+    "status": "open",
+    "priority": "high",
+    "task_type": "ediel_answer_review",
+    "description": "PRODAT Z04 med referens Z04CEA27D68AECA407. 1 anläggning har inget svar. Rad 1. Avgör svaret för varje rad. Svaret ska vara sänt senast 2027-01-02 11:07 svensk tid. Uppgiften stängs när alla rader har ett svar."
+   }
+  ],
+  "jobb": [
+   {
+    "fel": null,
+    "status": "manual_review"
+   }
+  ],
+  "utan": [
+   {
+    "personal_number": null
+   },
+   {
+    "personal_number": "198112189876"
+   }
+  ]
+ }
+}

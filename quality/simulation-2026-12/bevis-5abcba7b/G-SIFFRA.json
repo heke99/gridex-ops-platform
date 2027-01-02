@@ -1,0 +1,124 @@
+{
+ "fall": "G-SIFFRA",
+ "kord": "2027-01-02T09:54:21.165Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "fel kontrollsiffra: ingen kund sparas",
+   "facit": 4,
+   "utfall": 4,
+   "ok": true
+  },
+  {
+   "kontroll": "texten säger vad som är fel",
+   "facit": "Kontrollera mätpunkts-id",
+   "utfall": {
+    "svar": {
+     "status": "error",
+     "message": "Kontrollera mätpunkts-id. Sista siffran stämmer inte.",
+     "fieldErrors": {
+      "facilityId": "Kontrollera mätpunkts-id. Sista siffran stämmer inte.",
+      "meterPointId": "Kontrollera mätpunkts-id. Sista siffran stämmer inte."
+     },
+     "values": {
+      "country": "SE",
+      "customerType": "private",
+      "intakeFlowType": "switch",
+      "firstName": "Prov",
+      "lastName": "Siffra",
+      "email": "kund-1798883660368@example.invalid",
+      "phone": "0701234567",
+      "personalNumber": "",
+      "siteName": "Hem",
+      "facilityId": "735999988836603251",
+      "meterPointId": "735999988836603251",
+      "siteType": "consumption",
+      "gridOwnerId": "151c389f-9cf9-4356-8c25-11c8be59fcba",
+      "priceAreaCode": "SE3",
+      "gridAreaCode": "TES",
+      "annualConsumptionKwh": "5000",
+      "currentSupplierId": "__unknown__",
+      "street": "Provgatan 9",
+      "postalCode": "11122",
+      "city": "Provstad",
+      "contractOfferId": "c5209fbf-06bd-4b27-865a-16cf51c97292",
+      "requestedStartMode": "earliest_possible",
+      "contractSigningMethod": "send_for_signing",
+      "billingAddressSameAsSite": "true",
+      "postCreateAction": "open_customer"
+     },
+     "createdCustomerId": null
+    }
+   },
+   "ok": true
+  },
+  {
+   "kontroll": "kundkortet: fel kontrollsiffra sparas inte",
+   "facit": [],
+   "utfall": [],
+   "ok": true
+  },
+  {
+   "kontroll": "kundkortet: rätt id kan kopplas till nätägarens svar",
+   "facit": [
+    {
+     "a": true,
+     "b": true
+    }
+   ],
+   "utfall": [
+    {
+     "a": true,
+     "b": true
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "nyKund": {
+   "svar": {
+    "status": "error",
+    "message": "Kontrollera mätpunkts-id. Sista siffran stämmer inte.",
+    "fieldErrors": {
+     "facilityId": "Kontrollera mätpunkts-id. Sista siffran stämmer inte.",
+     "meterPointId": "Kontrollera mätpunkts-id. Sista siffran stämmer inte."
+    },
+    "values": {
+     "country": "SE",
+     "customerType": "private",
+     "intakeFlowType": "switch",
+     "firstName": "Prov",
+     "lastName": "Siffra",
+     "email": "kund-1798883660368@example.invalid",
+     "phone": "0701234567",
+     "personalNumber": "",
+     "siteName": "Hem",
+     "facilityId": "735999988836603251",
+     "meterPointId": "735999988836603251",
+     "siteType": "consumption",
+     "gridOwnerId": "151c389f-9cf9-4356-8c25-11c8be59fcba",
+     "priceAreaCode": "SE3",
+     "gridAreaCode": "TES",
+     "annualConsumptionKwh": "5000",
+     "currentSupplierId": "__unknown__",
+     "street": "Provgatan 9",
+     "postalCode": "11122",
+     "city": "Provstad",
+     "contractOfferId": "c5209fbf-06bd-4b27-865a-16cf51c97292",
+     "requestedStartMode": "earliest_possible",
+     "contractSigningMethod": "send_for_signing",
+     "billingAddressSameAsSite": "true",
+     "postCreateAction": "open_customer"
+    },
+    "createdCustomerId": null
+   }
+  },
+  "kortFel": {
+   "fel": "Kontrollera mätpunkts-id. Sista siffran stämmer inte."
+  },
+  "kortRatt": {
+   "svar": null
+  }
+ }
+}

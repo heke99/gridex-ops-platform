@@ -1,0 +1,69 @@
+{
+ "fall": "AT-66",
+ "kord": "2027-01-02T09:30:51.042Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "ett saknat värde: positivt APERAK",
+   "facit": "positivt APERAK",
+   "utfall": [
+    "CONTRL 1",
+    "APERAK 312+APE3AF7FD1D1A34468681E2A2915B34145D+9 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "senare komplett dygn: 24 värden",
+   "facit": [
+    {
+     "n": 24,
+     "s": 24,
+     "saknas": 0
+    }
+   ],
+   "utfall": [
+    {
+     "n": 24,
+     "s": 24,
+     "saknas": 0
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "saknat": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40094:ZZ+60092:ZZ+270102:1030+7176D8223B216F++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N6BE27193ECDE4+60092:ZZ+40094:ZZ+1'UNT+3+1'UNZ+1+7176D8223B216F'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40094:ZZ+60092:ZZ+270102:1030+70E7A5AB29CB1E++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APE3AF7FD1D1A34468681E2A2915B34145D+9'DTM+137:202701021030:203'DTM+735:?+0100:406'DOC+E66::260+NE66DBF218ED805F4C'NAD+MS+40094:SVK:260'NAD+MR+60092:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APEBA4F1D217C474A4A823B909E409948A4'RFF+ACW:NTX64379EB2264A458'UNT+13+1'UNZ+1+70E7A5AB29CB1E'"
+   }
+  ],
+  "felet": [],
+  "efterSaknat": [
+   {
+    "n": 23,
+    "s": 23,
+    "saknas": 0
+   }
+  ],
+  "uppgifter": [],
+  "senare": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40094:ZZ+60092:ZZ+270102:1030+27332D37D0E5CD++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N4A7FDDC5F6C64+60092:ZZ+40094:ZZ+1'UNT+3+1'UNZ+1+27332D37D0E5CD'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40094:ZZ+60092:ZZ+270102:1030+7C3374286BAA3D++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APE76D2E37F2B2B46E6A6C0547FDBEF710E+9'DTM+137:202701021030:203'DTM+735:?+0100:406'DOC+E66::260+NE66E5893FE8979E4E'NAD+MS+40094:SVK:260'NAD+MR+60092:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APEBB29005B47634AA496EB6ACD920BDE75'RFF+ACW:NTX30E1437F4286433'UNT+13+1'UNZ+1+7C3374286BAA3D'"
+   }
+  ]
+ }
+}

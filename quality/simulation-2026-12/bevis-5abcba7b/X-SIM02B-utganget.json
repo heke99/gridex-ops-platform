@@ -1,0 +1,93 @@
+{
+ "fall": "X-SIM02B-utganget",
+ "kord": "2027-01-02T09:49:41.136Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "bara CONTRL, inget APERAK",
+   "facit": [
+    "CONTRL 1"
+   ],
+   "utfall": [
+    "CONTRL 1"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "ingen effekt",
+   "facit": [
+    [
+     "prepared"
+    ],
+    []
+   ],
+   "utfall": [
+    [
+     "prepared"
+    ],
+    []
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "ett öppet ärende",
+   "facit": [
+    [
+     "PRODAT_SENDER_TRANSPORT_UNDECIDED",
+     "open"
+    ]
+   ],
+   "utfall": [
+    [
+     "PRODAT_SENDER_TRANSPORT_UNDECIDED",
+     "open"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "uppgiften nämner ombudet",
+   "facit": [
+    {
+     "ok": true
+    }
+   ],
+   "utfall": [
+    {
+     "ok": true
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "fore": [
+   "prepared"
+  ],
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40132:ZZ+88001:ZZ+270102:1049+729B3082761D8D++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N82D58AAA840E4+88001:ZZ+40132:ZZ+1'UNT+3+1'UNZ+1+729B3082761D8D'"
+   }
+  ],
+  "fel": [],
+  "uppgifter": [
+   {
+    "title": "Svara på PRODAT Z04 (test)",
+    "status": "open",
+    "priority": "high",
+    "task_type": "ediel_answer_review",
+    "description": "PRODAT Z04 med referens Z04D35F51C32EE2450. 1 anläggning har inget svar. Rad 1. Avsändarens ombud 88001 är inte godkänt för 60130. Inget är ändrat. Kontrollera uppdraget, godkänn ombudet i aktörsregistret och kör sedan om meddelandet. Svare"
+   }
+  ],
+  "svarstid": [
+   {
+    "tid": "00:29:54.309461",
+    "title": "Svara på PRODAT Z04 (test)",
+    "due_at": "2027-01-02T10:19:34+00:00",
+    "status": "open"
+   }
+  ]
+ }
+}

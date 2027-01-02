@@ -1,0 +1,54 @@
+{
+ "fall": "M1-ROLL-ES",
+ "kord": "2027-01-02T09:54:47.851Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "energitjänst, 23-DDQ med NAD+DGI: CONTRL 1 och 42/311",
+   "facit": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "APERAK",
+     "42",
+     "311"
+    ]
+   ],
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "APERAK",
+     "42",
+     "311"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "inget lagras",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40143:ZZ+60141:ZZ+270102:1054+2A4711FE26B607++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N09FC8F5365A64+60141:ZZ+40143:ZZ+1'UNT+3+1'UNZ+1+2A4711FE26B607'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40143:ZZ+60141:ZZ+270102:1054+5887355BF986D5++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+313+APEACDD95550C45449B9FA6F6C2EA04A849+9'DTM+137:202701021054:203'DTM+735:?+0100:406'DOC+E66::260+NE6696CFCC50AE6342'NAD+MS+40143:SVK:260'NAD+MR+60141:SVK:260'NAD+DGI'ERC+42::260'FTX+AAO++311::260+INCORRECT DATA 23-DDQ-E66-T'RFF+DM:APE760467454389465982A23EDB97FED8B0'UNT+12+1'UNZ+1+5887355BF986D5'"
+   }
+  ],
+  "fel": []
+ }
+}

@@ -1,0 +1,32 @@
+{
+ "fall": "M1-DYGN",
+ "kord": "2027-01-02T09:53:33.809Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "två dygn i en kvartsserie, dygnsavräknad: E50",
+   "facit": "CONTRL 1 och E50",
+   "utfall": [
+    "CONTRL 1",
+    "ERR E01::260+41+E50::260"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "inget lagras",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "ett dygn (motprov): positivt",
+   "facit": "positivt APERAK",
+   "utfall": [
+    "CONTRL 1",
+    "APERAK 312+APE94E76B8A842244858DCBF533A53CB3ED+9 100 /OK"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {}
+}

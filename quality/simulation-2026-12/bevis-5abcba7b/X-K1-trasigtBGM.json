@@ -1,0 +1,59 @@
+{
+ "fall": "X-K1-trasigtBGM",
+ "kord": "2027-01-02T09:46:13.100Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "trasigtBGM",
+   "facit": [
+    "CONTRL 4"
+   ],
+   "utfall": [
+    "CONTRL 4"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "ingen leverans",
+   "facit": [],
+   "utfall": [],
+   "ok": true
+  },
+  {
+   "kontroll": "rätt fil efteråt fungerar",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "ra": "UNA:+.? '\r\nUNB+UNOC:3+60121:ZZ+40123:ZZ+270102:1045+N285467C4B91F4++23-DDQ-PRODAT++1++1'\r\nUNH+1+PRODAT:D:97A:UN:E2SE6A'\r\nBGMZ04Z04AC74EF05186440C+9+AB'\r\nDTM+137:202701021045:203'\r\nDTM+ZZZ:1:805'\r\nNAD+FR+60121:160:SVK+++++++SE'\r\nNAD+DO+40123:160:SVK+++++++SE'\r\nLIN+1++735123456789011354:::9'\r\nDTM+92:202701220000:203'\r\nDTM+354:15:806'\r\nQTY+31:11087:KWH'\r\nCCI++Z02'\r\nCAV+:::1'\r\nCCI++Z04'\r\nCAV+Z04'\r\nCCI++Z05'\r\nCAV+:::6'\r\nCCI++Z07'\r\nCAV+Z12'\r\nCCI++Z12'\r\nCAV+:::D'\r\nCCI++Z13'\r\nCAV+Z22'\r\nCCI++Z14'\r\nCAV+:::L639Q'\r\nCCI++Z15'\r\nCAV+Z32'\r\nCCI++Z16'\r\nCAV+:::901'\r\nRFF+MG:38230'\r\nRFF+LI:LI4885F06B06E94376AC9E890AD5A7447B'\r\nRFF+Z05:TES'\r\nNAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++12345+SE'\r\nNAD+IT+735123456789011354::9+++Testgatan 1+Teststad++12345+SE'\r\nNAD+Z02+99876:160:SVK'\r\nUNT+35+1'\r\nUNZ+1+N285467C4B91F4'",
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40123:ZZ+60121:ZZ+270102:1046+3532C3531C90A2++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N285467C4B91F4+60121:ZZ+40123:ZZ+4'UNT+3+1'UNZ+1+3532C3531C90A2'"
+   }
+  ],
+  "fel": [
+   [
+    "e716cc94-962b-4240-91c2-67d86392cc97: canonical_ack_message_code_missing:e716cc94-962b-4240-91c2-67d86392cc97"
+   ]
+  ],
+  "mejl": [
+   {
+    "fel": null,
+    "utan_bolag": false,
+    "match_status": "matched",
+    "processing_status": "processed"
+   }
+  ],
+  "o": []
+ }
+}

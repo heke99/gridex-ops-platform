@@ -1,0 +1,62 @@
+{
+ "fall": "AT-42",
+ "kord": "2027-01-02T09:31:46.989Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "två svar",
+   "facit": 2,
+   "utfall": 2,
+   "ok": true
+  },
+  {
+   "kontroll": "omstarten gick att göra",
+   "facit": "ok",
+   "ok": true
+  },
+  {
+   "kontroll": "ny behandling ger ingen ny kvittens",
+   "facit": 3,
+   "utfall": 3,
+   "ok": true
+  },
+  {
+   "kontroll": "samma enda period",
+   "facit": [
+    {
+     "id": "32e4379b-04d9-44f7-8a64-bd9a283b149c",
+     "status": "confirmed_by_grid_owner",
+     "end_date": null,
+     "start_date": "2027-01-22",
+     "market_end_at": null,
+     "market_start_at": "2027-01-21T23:00:00+00:00"
+    }
+   ],
+   "utfall": [
+    {
+     "id": "32e4379b-04d9-44f7-8a64-bd9a283b149c",
+     "status": "confirmed_by_grid_owner",
+     "end_date": null,
+     "start_date": "2027-01-22",
+     "market_end_at": null,
+     "market_start_at": "2027-01-21T23:00:00+00:00"
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "jobb": [
+   {
+    "status": "done",
+    "attempts_count": 1
+   }
+  ],
+  "efter": [
+   {
+    "status": "done",
+    "attempts_count": 2
+   }
+  ]
+ }
+}

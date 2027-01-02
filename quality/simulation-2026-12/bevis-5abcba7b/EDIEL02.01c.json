@@ -1,0 +1,58 @@
+{
+ "fall": "EDIEL02.01c",
+ "kord": "2027-01-02T09:34:40.395Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "samma fil två gånger samma sekund: en bekräftad leverans",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "CONTRL sänds inom 30 minuter",
+   "facit": "CONTRL",
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "CONTRL",
+     "4"
+    ],
+    [
+     "APERAK",
+     "++34",
+     "100",
+     "/OK"
+    ]
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "tider": [
+   {
+    "received_at": "2027-01-02T09:34:15+00:00",
+    "match_status": "matched",
+    "processing_status": "processed"
+   }
+  ],
+  "jobb": [
+   {
+    "status": "done",
+    "review_owner": null,
+    "error_message": null,
+    "review_reason": null,
+    "review_sla_due_at": null
+   }
+  ],
+  "synligt": [
+   {
+    "olosta": 0,
+    "uppgifter": 0
+   }
+  ]
+ }
+}

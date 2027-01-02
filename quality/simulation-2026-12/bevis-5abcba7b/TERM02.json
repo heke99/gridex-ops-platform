@@ -1,0 +1,164 @@
+{
+ "fall": "TERM02",
+ "kord": "2027-01-02T09:38:07.201Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "mars och oktober 2027: timmar",
+   "facit": [
+    743,
+    745
+   ],
+   "utfall": [
+    743,
+    745
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "02.00 två gånger i oktober",
+   "facit": [
+    {
+     "fel": "Ogiltig eller tvetydig svensk lokal tid."
+    },
+    "se bevis"
+   ],
+   "utfall": [
+    {
+     "fel": "Ogiltig eller tvetydig svensk lokal tid."
+    },
+    "se bevis"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "100,02 + 0,02, moms 25,01, summa 125,05",
+   "facit": "125,05",
+   "utfall": "{\"status\":\"success\",\"billingUnderlayId\":null,\"totalExVat\":100.04,\"vatAmount\":25.01,\"totalIncVat\":125.05,\"lines\":[{\"lineType\":\"x\",\"description\":\"a\",\"quantity\":1,\"unit\":\"st\",\"unitPriceExVat\":100.015,\"amountExVat\":100.02,\"vatRate\":0.25,\"sortOrder\":1,\"metadata\":{},\"vatAmount\":25.01,\"amountIncVat\":125.03},{\"lineType\":\"x\",\"description\":\"b\",\"quantity\":1,\"unit\":\"st\",\"unitPriceExVat\":0.015,\"amountExVat\":0.02,\"vatRate\":0.25,\"sortOrder\":1,\"metadata\":{},\"vatAmount\":0,\"amountIncVat\":0.02}],\"warnings\":[],\"errors\":[]}",
+   "ok": true
+  },
+  {
+   "kontroll": "solel 100 kWh × 48 öre = −48,00",
+   "facit": -48,
+   "utfall": -48,
+   "ok": true
+  },
+  {
+   "kontroll": "solel 0 öre: 0 kr, inte fel",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "ångerfrist: 14 dagar efter 10 december",
+   "facit": "2026-12-28",
+   "utfall": "2026-12-28",
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "spot": [
+   1,
+   2972,
+   2980
+  ],
+  "avrundning": {
+   "status": "success",
+   "billingUnderlayId": null,
+   "totalExVat": 100.04,
+   "vatAmount": 25.01,
+   "totalIncVat": 125.05,
+   "lines": [
+    {
+     "lineType": "x",
+     "description": "a",
+     "quantity": 1,
+     "unit": "st",
+     "unitPriceExVat": 100.015,
+     "amountExVat": 100.02,
+     "vatRate": 0.25,
+     "sortOrder": 1,
+     "metadata": {},
+     "vatAmount": 25.01,
+     "amountIncVat": 125.03
+    },
+    {
+     "lineType": "x",
+     "description": "b",
+     "quantity": 1,
+     "unit": "st",
+     "unitPriceExVat": 0.015,
+     "amountExVat": 0.02,
+     "vatRate": 0.25,
+     "sortOrder": 1,
+     "metadata": {},
+     "vatAmount": 0,
+     "amountIncVat": 0.02
+    }
+   ],
+   "warnings": [],
+   "errors": []
+  },
+  "solel": [
+   {
+    "settlementType": "self_billing",
+    "compensationSekPerKwh": 0.48,
+    "vatRate": 0,
+    "line": {
+     "lineType": "production_compensation_credit",
+     "description": "Ersättning för producerad el – självfakturering",
+     "quantity": 100,
+     "unit": "kWh",
+     "unitPriceExVat": -0.48,
+     "amountExVat": -48,
+     "vatRate": 0,
+     "vatAmount": 0,
+     "amountIncVat": -48,
+     "sortOrder": 10,
+     "metadata": {
+      "energy_direction": "production",
+      "settlement_type": "self_billing",
+      "compensation_sek_per_kwh": 0.48,
+      "compensation_ore_per_kwh": 48,
+      "lifecycle": "monthly_production_settlement",
+      "source_of_truth": "contract_price_snapshot",
+      "vat_rate_explicit": true
+     }
+    }
+   },
+   {
+    "settlementType": "self_billing",
+    "compensationSekPerKwh": 0,
+    "vatRate": 0,
+    "line": {
+     "lineType": "production_compensation_credit",
+     "description": "Ersättning för producerad el – självfakturering",
+     "quantity": 100,
+     "unit": "kWh",
+     "unitPriceExVat": 0,
+     "amountExVat": 0,
+     "vatRate": 0,
+     "vatAmount": 0,
+     "amountIncVat": 0,
+     "sortOrder": 10,
+     "metadata": {
+      "energy_direction": "production",
+      "settlement_type": "self_billing",
+      "compensation_sek_per_kwh": 0,
+      "compensation_ore_per_kwh": 0,
+      "lifecycle": "monthly_production_settlement",
+      "source_of_truth": "contract_price_snapshot",
+      "vat_rate_explicit": true
+     }
+    }
+   },
+   {
+    "fel": "Giltig ersättning per producerad kWh saknas i det låsta prissnapshotet."
+   }
+  ],
+  "basform": "function calculateBasePrice(input) {\n\tconst warnings = [];\n\tconst errors = [];\n\tconst lines = [];\n\tconst quantityKwh = input.underlay.quantityKwh;\n\tif (quantityKwh === null || !Number.isFinite(quantityKwh)) {\n\t\terrors.push(\"Mätförbrukning saknas för prisberäkning.\");\n\t\treturn {\n\t\t\tstatus: \"failed\",\n\t\t\tbaseSekPerKwh: null,\n\t\t\tlines,\n\t\t\twarnings,\n\t\t\terrors\n\t\t};\n\t};\n\tconst activeComponents = input.components.filter((component) => component.weightPercent > 0);\n\tif (activeComponents.length === 0) {\n\t\terrors.push(\"Prisbas saknas i avtalets prisregel.\");\n\t\treturn {\n\t\t\tstatus: \"failed\",\n\t\t\tbaseSekPerKwh: null,\n\t\t\tlines,\n\t\t\twarnings,\n\t\t\terrors\n\t\t};\n\t};\n\tconst totalWeight = activeComponents.reduce((sum, component) => sum + component.weightPercent, 0);\n\tif (Math.abs(totalWeight - 100) > 1e-4) {\n\t\terrors.push(`Prisbasens andelar måste summera till 100 %. Nuvarande summa är ${totalWeight} %.`);\n\t\treturn {\n\t\t\tstatus: \"failed\",\n\t\t\tbaseSekPerKwh: null,\n\t\t\tlines,\n\t\t\twarnings,\n\t\t\terrors\n\t\t};\n\t};\n\tlet baseSekPerKwh = 0;\n\tlet sort = 10;\n\tfor (const component of activeComponents) {\n\t\tconst price = sourcePrice(component.sourceType, input.sourceValues, component);\n\t\tconst canonicalLabel = labelForSource(component.sourceType, input.underlay);\n\t\tif (price === null || !Number.isFinite(price)) {\n\t\t\terrors.push(`${canonicalLabel} saknas för perioden och elområdet.`);\n\t\t\tcontinue;\n\t\t};\n\t\tconst weightedPrice = price * (component.weightPercent / 100);\n\t\tconst amount = quantityKwh * weightedPrice;\n\t\tconst u",
+  "anger": {
+   "lastWithdrawalDay": "2026-12-28"
+  }
+ }
+}

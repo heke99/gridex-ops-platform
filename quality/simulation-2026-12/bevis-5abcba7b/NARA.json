@@ -1,0 +1,56 @@
+{
+ "fall": "NARA",
+ "kord": "2027-01-02T09:37:02.565Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "inget automatiskt nej när en siffra skiljer",
+   "facit": "inget nej",
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "någon ser det",
+   "facit": "uppgift",
+   "utfall": [
+    {
+     "title": "Svara på PRODAT Z04 (test)",
+     "status": "open",
+     "priority": "high",
+     "task_type": "ediel_answer_review",
+     "description": "PRODAT Z04 med referens Z048CF6DFDB2FC4440. 1 anläggning har inget svar. Rad 1. Avgör svaret för varje rad. Svaret ska vara sänt senast 2027-01-02 11:06 svensk tid. Uppgiften stängs när alla rader har ett svar."
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "ut": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40110:ZZ+60108:ZZ+270102:1036+2B37BC86889E27++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N085CEABAAAF34+60108:ZZ+40110:ZZ+1'UNT+3+1'UNZ+1+2B37BC86889E27'"
+   }
+  ],
+  "uppgifter": [
+   {
+    "title": "Svara på PRODAT Z04 (test)",
+    "status": "open",
+    "priority": "high",
+    "task_type": "ediel_answer_review",
+    "description": "PRODAT Z04 med referens Z048CF6DFDB2FC4440. 1 anläggning har inget svar. Rad 1. Avgör svaret för varje rad. Svaret ska vara sänt senast 2027-01-02 11:06 svensk tid. Uppgiften stängs när alla rader har ett svar."
+   }
+  ],
+  "jobb": [
+   {
+    "fel": null,
+    "status": "manual_review"
+   }
+  ]
+ }
+}

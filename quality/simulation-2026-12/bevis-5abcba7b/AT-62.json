@@ -1,0 +1,33 @@
+{
+ "fall": "AT-62",
+ "kord": "2027-01-02T09:29:43.950Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "för långt fram: inget sänds",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "i förrgår: inget sänds",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "för långt fram": {
+   "q": {
+    "fel": "Leverantörsbytet har inte skickats. Startdagen 2028-03-17 ligger mer än 14 månader fram. Välj en tidigare dag eller vänta."
+   },
+   "sant": 0
+  },
+  "i förrgår": {
+   "q": {
+    "fel": "Leverantörsbytet har inte skickats. Startdagen 2026-12-31 ligger för nära. Den måste vara minst 14 dagar fram. Välj ett nytt datum med kunden."
+   },
+   "sant": 0
+  }
+ }
+}

@@ -1,0 +1,35 @@
+{
+ "fall": "X-SIM09-218",
+ "kord": "2027-01-02T09:51:31.030Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "borttagna segment",
+   "facit": 2,
+   "utfall": 2,
+   "ok": true
+  },
+  {
+   "kontroll": "svar",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 41 218/"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 41 218/"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "period",
+   "facit": [],
+   "utfall": [],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "ra": "UNA:+.? '\r\nUNB+UNOC:3+60137:ZZ+40139:ZZ+270102:1051+NFA1FD667B3714++23-DDQ-PRODAT++1++1'\r\nUNH+1+PRODAT:D:97A:UN:E2SE6A'\r\nBGM+Z04+Z04636114E4CBB548C+9+AB'\r\nDTM+137:202701021051:203'\r\nDTM+ZZZ:1:805'\r\nNAD+FR+60137:160:SVK+++++++SE'\r\nNAD+DO+40139:160:SVK+++++++SE'\r\nLIN+1++735123456789588559:::9'\r\nDTM+92:202701220000:203'\r\nDTM+354:15:806'\r\nQTY+31:11087:KWH'\r\nCCI++Z02'\r\nCAV+:::1'\r\nCCI++Z04'\r\nCAV+Z04'\r\nCCI++Z07'\r\nCAV+Z12'\r\nCCI++Z12'\r\nCAV+:::D'\r\nCCI++Z13'\r\nCAV+Z22'\r\nCCI++Z14'\r\nCAV+:::L639Q'\r\nCCI++Z15'\r\nCAV+Z32'\r\nCCI++Z16'\r\nCAV+:::901'\r\nRFF+MG:38230'\r\nRFF+LI:LI0C0E0A330BE646FCAF114D00EC8D5389'\r\nRFF+Z05:TES'\r\nNAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++12345+SE'\r\nNAD+IT+735123456789588559::9+++Testgatan 1+Teststad++12345+SE'\r\nNAD+Z02+99876:160:SVK'\r\nUNT+33+1'\r\nUNZ+1+NFA1FD667B3714'",
+  "fel": []
+ }
+}

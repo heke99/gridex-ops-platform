@@ -1,0 +1,147 @@
+{
+ "fall": "AT-21-FAKTURA",
+ "kord": "2027-01-02T09:44:26.188Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "dygn med kvalitet 21 faktureras inte tyst",
+   "facit": "stopp eller inte med",
+   "utfall": {
+    "u": "blocked",
+    "i": [
+     {
+      "code": "billing_underlay_blocker",
+      "message": "estimate_waiting_reminder: Mätvärden saknas. Påminn nätägaren innan förbrukningen uppskattas."
+     },
+     {
+      "code": "billing_underlay_blocker",
+      "message": "history_request_pending: Historik saknas för att uppskatta luckorna. Historikbehovet behöver handläggas."
+     },
+     {
+      "code": "billing_underlay_blocker",
+      "message": "Mätvärdeslucka finns fram till 2026-11-30T23:00:00.000Z."
+     }
+    ],
+    "f": []
+   },
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "svar": [
+   [
+    21,
+    720
+   ]
+  ],
+  "r": {
+   "g": [
+    {
+     "id": "16a1da69-faba-4dcd-858e-7f1c28096ebd",
+     "status": "needs_review",
+     "varningar": [
+      "estimate_waiting_reminder: Mätvärden saknas. Påminn nätägaren innan förbrukningen uppskattas.",
+      "history_request_pending: Historik saknas för att uppskatta luckorna. Historikbehovet behöver handläggas.",
+      "Mätvärdeslucka finns fram till 2026-11-30T23:00:00.000Z."
+     ]
+    }
+   ],
+   "u": {
+    "id": "16a1da69-faba-4dcd-858e-7f1c28096ebd",
+    "antal": 24,
+    "sista": "2026-11-01T23:00:00+00:00",
+    "forsta": "2026-10-31T23:00:00+00:00",
+    "status": "pending",
+    "total_kwh": 24,
+    "readiness_issues": [
+     {
+      "code": "billing_underlay_blocker",
+      "message": "estimate_waiting_reminder: Mätvärden saknas. Påminn nätägaren innan förbrukningen uppskattas."
+     },
+     {
+      "code": "billing_underlay_blocker",
+      "message": "history_request_pending: Historik saknas för att uppskatta luckorna. Historikbehovet behöver handläggas."
+     },
+     {
+      "code": "billing_underlay_blocker",
+      "message": "Mätvärdeslucka finns fram till 2026-11-30T23:00:00.000Z."
+     }
+    ],
+    "readiness_status": "blocked"
+   },
+   "f": {
+    "utkast": {
+     "billingMonth": "2026-11",
+     "scope": {
+      "customerId": null,
+      "billingUnderlayId": null
+     },
+     "underlays": 1,
+     "alreadyPrepared": 0,
+     "candidates": 1,
+     "created": 0,
+     "blocked": 0,
+     "failed": 1,
+     "errors": [
+      {
+       "billingUnderlayId": "16a1da69-faba-4dcd-858e-7f1c28096ebd",
+       "error": "Fakturan kan inte beredas: Mätvärdesserien har 1 luckor."
+      }
+     ],
+     "production": {
+      "planned": 0,
+      "failed": 0,
+      "waiting": 0,
+      "withoutInvoice": 0
+     }
+    },
+    "rader": [
+     {
+      "unit": "kWh",
+      "quantity": 24,
+      "line_type": "base_price",
+      "vat_amount": 3,
+      "amount_ex_vat": 12,
+      "amount_inc_vat": 15,
+      "unit_price_ex_vat": 0.5
+     },
+     {
+      "unit": "kWh",
+      "quantity": 24,
+      "line_type": "markup",
+      "vat_amount": 0.24,
+      "amount_ex_vat": 0.96,
+      "amount_inc_vat": 1.2,
+      "unit_price_ex_vat": 0.04
+     },
+     {
+      "unit": "månad",
+      "quantity": 1,
+      "line_type": "fee",
+      "vat_amount": 12.25,
+      "amount_ex_vat": 49,
+      "amount_inc_vat": 61.25,
+      "unit_price_ex_vat": 49
+     }
+    ],
+    "faktura": []
+   }
+  },
+  "varden": {
+   "antal": 720,
+   "sista": "2026-11-30T23:00:00+00:00",
+   "summa": 720,
+   "forsta": "2026-10-31T23:00:00+00:00",
+   "aktuella": 720
+  },
+  "uppgifter": [
+   {
+    "title": "Påminn nätägaren om mätvärden",
+    "status": "open",
+    "priority": "high",
+    "task_type": "metering_reminder_required",
+    "description": "Mätvärden för 2026-11 saknas för anläggning 735123456789253013 och ingen begäran till nätägaren är sänd. Begär värdena eller påminn nätägaren och markera uppgiften som klar. Kommer inga värden faktureras uppskattad förbrukning nästa gång fa"
+   }
+  ]
+ }
+}
