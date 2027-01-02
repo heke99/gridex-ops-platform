@@ -94,7 +94,7 @@ describe('Rätten att ändra avtal', () => {
 })
 
 describe('Eget pris i registreringen', () => {
-  const offer = { id: 'o', name: 'Prislista', contract_type: 'fixed' }
+  const offer = { id: 'o', name: 'Prislista', contract_type: 'fixed', ...Object.fromEntries(['campaign_name', 'fixed_price_ore_per_kwh', 'spot_markup_ore_per_kwh', 'variable_fee_ore_per_kwh', 'monthly_fee_sek', 'invoice_fee_sek', 'start_fee_sek', 'admin_fee_sek', 'break_fee_sek', 'green_fee_mode', 'green_fee_value', 'default_binding_months', 'default_notice_months', 'default_notice_days', 'optional_fee_lines', 'areaPrices'].map(key => [key, null])) }
   const html = (canAuthorContract: boolean, values: Record<string, string>) => {
     intake.values = values
     return renderToStaticMarkup(createElement(CustomerIntakeForm, {
