@@ -7,7 +7,7 @@ import { isPlatformAdminContext, requireAdminActionAccess, requirePlatformAdminA
 import { retryProductionApprovalAfterSave } from '@/lib/ediel/productionApprovalRetry'
 import { supabaseService } from '@/lib/supabase/service'
 import { listOperationalCompaniesForUser } from '@/lib/tenant/scope'
-import { inviteStaff, changeStaffRole, disableStaff, reactivateStaff, type StaffCommandContext } from '@/lib/tenant/staffCommands'
+import { inviteStaff, opsStaffPermissions, changeStaffRole, disableStaff, reactivateStaff, type StaffCommandContext } from '@/lib/tenant/staffCommands'
 import { after } from 'next/server'
 import { processInitialAdminInvite } from '@/lib/tenant/provisioningWorker'
 import { newReceiptDraftVersion } from '@/lib/production/receiptTermsDefault'
@@ -443,8 +443,10 @@ export async function createCompanyAction(
   }
 }
 
-function staffOpsContext(companyId: string, context: Awaited<ReturnType<typeof assertCanManageCompanyUsers>>): StaffCommandContext {
-  return { companyId, actorUserId: context.userId, permissions: context.permissions, channel: 'ops', actorIsPlatformAdmin: isPlatformAdminContext(context) }
+async function staffOpsContext(companyId: string, context: Awaited<ReturnType<typeof assertCanManageCompanyUsers>>): Promise<StaffCommandContext> {
+  const actorIsPlatformAdmin = isPlatformAdminContext(context)
+  return { companyId, actorUserId: context.userId, channel: 'ops', actorIsPlatformAdmin,
+    permissions: await opsStaffPermissions({ companyId, actorUserId: context.userId, permissions: context.permissions, actorIsPlatformAdmin }) }
 }
 
 export async function inviteCompanyUserAction(
@@ -454,7 +456,7 @@ export async function inviteCompanyUserAction(
   try {
     const companyId = normalizeText(formData.get('company_id'))
     const context = await assertCanManageCompanyUsers(companyId)
-    await inviteStaff(staffOpsContext(companyId, context), {
+    await inviteStaff(await staffOpsContext(companyId, context), {
       email: normalizeEmail(formData.get('email')),
       fullName: normalizeText(formData.get('full_name')) || null,
       roleKey: normalizeText(formData.get('role_key')) || 'company_admin',
@@ -619,7 +621,7 @@ export async function removeUserFromCompanyAction(
   try {
     const companyId = normalizeText(formData.get('company_id'))
     const context = await assertCanManageCompanyUsers(companyId)
-    await disableStaff(staffOpsContext(companyId, context), {
+    await disableStaff(await staffOpsContext(companyId, context), {
       userId: normalizeText(formData.get('user_id')),
       reason: normalizeText(formData.get('reason')) || null,
     })
@@ -639,7 +641,7 @@ export async function setCompanyUserRoleAction(
   try {
     const companyId = normalizeText(formData.get('company_id'))
     const context = await assertCanManageCompanyUsers(companyId)
-    await changeStaffRole(staffOpsContext(companyId, context), {
+    await changeStaffRole(await staffOpsContext(companyId, context), {
       userId: normalizeText(formData.get('user_id')),
       roleKey: normalizeText(formData.get('role_key')) || 'company_admin',
     })
@@ -658,7 +660,7 @@ export async function reactivateCompanyUserAction(
   try {
     const companyId = normalizeText(formData.get('company_id'))
     const context = await assertCanManageCompanyUsers(companyId)
-    await reactivateStaff(staffOpsContext(companyId, context), { userId: normalizeText(formData.get('user_id')) })
+    await reactivateStaff(await staffOpsContext(companyId, context), { userId: normalizeText(formData.get('user_id')) })
     revalidatePath('/admin/users')
     revalidatePath(`/admin/companies/${companyId}/users`)
     return { ok: true, message: 'Användarens bolagsåtkomst återaktiverades.' }

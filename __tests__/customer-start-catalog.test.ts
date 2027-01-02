@@ -86,6 +86,7 @@ it('provar kundintaget med produktens rollkatalog och enbart den accepterade inb
     expect(after.permissions).not.toContain('contracts.create')
     // Ägarbeslut 2027-01-02: bolagsansvarig i ett redan registrerat bolag får skapa egna avtal.
     await applyForwardMigration(db, '20270120680760_company_admin_contract_authoring.sql')
+    await applyForwardMigration(db, '20270120680761_contract_permission_per_company.sql')
     expect((await companyContext(db, employee, companyId)).permissions).toEqual(expect.arrayContaining([
       'contracts.create', 'contracts.create_version', 'contracts.edit_draft', 'contracts.publish', 'pricing.publish']))
     await expect(sendContractSignatureLinkAction(sign)).rejects.toThrow('Bolaget måste vara aktivt')

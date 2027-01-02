@@ -297,7 +297,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
       'contracts.create_version',
       'contracts.edit_draft',
       'contracts.publish',
-      'pricing.publish',
+      // pricing.publish kommer från rollens rader i databasen. Här skulle den också ge rätt att dela ut prisgodkännare.
       'documents.read',
       'documents.write',
       'communication.read',

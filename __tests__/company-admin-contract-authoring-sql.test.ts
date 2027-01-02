@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { applyForwardMigration } from './helpers/forwardMigration'
+import { currentStaffRoleProfile } from './helpers/currentStaffRoleProfile'
 import { getRoleProfilePermissions } from '@/lib/admin/accessModel'
 
 const file = '20270120680760_company_admin_contract_authoring'
@@ -35,7 +35,7 @@ it('ger ägare och bolagsansvarig rätt att skapa avtal, en gång, och rör vark
     await applyForwardMigration(db, file)
     expect((await rights('owner'))[0]).toEqual({ key: 'contracts.create', effect: 'deny' })
     // Personalens behörighetskontroll i databasen och i koden ska säga samma sak.
-    const sql = readFileSync(`supabase/migrations/${file}.sql`, 'utf8')
+    const sql = currentStaffRoleProfile
     const profiles = JSON.parse(/\('(\{.*\})'::jsonb\)->p_role_key/.exec(sql)![1]) as Record<string, string[]>
     await db.exec(sql)
     for (const role of Object.keys(profiles)) {

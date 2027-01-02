@@ -17,6 +17,7 @@ it('begränsar signering till sparat avtal och mottagare i rätt bolag, utan rä
     await applyForwardMigration(db, '20270120680651_request_saved_contract_signature.sql')
     await applyForwardMigration(db, '20270120680661_saved_signature_membership_dates.sql')
     await applyForwardMigration(db, '20270120680760_company_admin_contract_authoring.sql')
+    await applyForwardMigration(db, '20270120680761_contract_permission_per_company.sql')
     const a = await seedSignable(db, 4400, CLIENT_A)
     const b = await seedSignable(db, 4500, CLIENT_B)
     const mailbox = 'kund@prov.test'
