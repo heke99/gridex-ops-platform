@@ -455,6 +455,11 @@ async function importDayArea(input: DayImport, scheduledMonth: boolean): Promise
   }
 }
 
+/** Räknar om månaden från sparade priser, utan att hämta nya. */
+export async function refreshSpotPriceMonth(priceArea: PriceArea, billingMonth: string): Promise<{ imported: number; status: string }> {
+  return await aggregateMonth(priceArea, billingMonth)
+}
+
 async function aggregateMonth(priceArea: PriceArea, billingMonth: string): Promise<{ imported: number; status: string }> {
   const bounds = stockholmMonthBounds(billingMonth)
   // A complete series cannot exceed the quarter-hour count for this physical Stockholm month.
@@ -493,6 +498,9 @@ async function aggregateMonth(priceArea: PriceArea, billingMonth: string): Promi
   }
   if (intervals.length === 0 || intervals.length > maximum) return { imported: intervals.length, status: 'incomplete' }
 
+  // En samtidig körning kan redan ha låst månaden. Det låsta underlaget gäller och skrivs aldrig om.
+  if (await spotMonthLocked(priceArea, billingMonth)) return { imported: intervals.length, status: 'locked' }
+
   const summary = aggregateMonthlySpotPrices({ priceArea, billingMonth, intervals })
   const now = new Date().toISOString()
   const sourceChecksum = checksum(JSON.stringify(intervals.map((row) => [row.timeStart, row.timeEnd, row.sekPerKwh])))
@@ -517,7 +525,10 @@ async function aggregateMonth(priceArea: PriceArea, billingMonth: string): Promi
     source_checksum: sourceChecksum,
     updated_at: now,
   }, { onConflict: 'source,price_area,billing_month' }).select('interval_count,status').single()
-  if (summaryError) throw summaryError
+  if (summaryError) {
+    if (await spotMonthLocked(priceArea, billingMonth)) return { imported: intervals.length, status: 'locked' }
+    throw summaryError
+  }
   if (!stored || !Number.isSafeInteger(stored.interval_count) || stored.interval_count < 0) {
     throw new Error('Spotprissammanställningen saknar ett sparat resultat.')
   }
@@ -537,7 +548,7 @@ export async function importSpotPricesForDay(input: {
   const priceAreas = input.priceAreas?.length ? input.priceAreas : PRICE_AREAS
   for (const area of priceAreas) if (!isPriceArea(area)) throw new Error(`Ogiltigt elområde: ${area}`)
 
-  const result: Record<PriceArea, SpotDayResult> = {} as Record<PriceArea, SpotDayResult>
+  const days = new Map<PriceArea, SpotDayResult>()
   const errors: string[] = []
   for (const priceArea of priceAreas) {
     const day = await importSpotPricesForDayArea({
@@ -546,7 +557,7 @@ export async function importSpotPricesForDay(input: {
       fetchImpl: input.fetchImpl,
       force: input.force ?? false,
     })
-    result[priceArea] = day
+    days.set(priceArea, day)
     if (day.error) errors.push(`${priceArea} ${input.calendarDate}: ${day.error}`)
     if (!input.deferPreviews && (day.status === 'verified' || day.status === 'completed')) {
       try {
@@ -559,7 +570,7 @@ export async function importSpotPricesForDay(input: {
   return {
     calendarDate: input.calendarDate,
     status: errors.length > 0 ? 'completed_with_warnings' as const : 'completed' as const,
-    result,
+    result: Object.fromEntries(days) as Record<PriceArea, SpotDayResult>,
     errors,
   }
 }
@@ -610,7 +621,7 @@ export async function importSpotPricesForMonth(input: {
     .single()
   if (runError) throw runError
 
-  const result: Record<PriceArea, { imported: number; status: string }> = {} as Record<PriceArea, { imported: number; status: string }>
+  const months = new Map<PriceArea, { imported: number; status: string }>()
   const errors: string[] = []
 
   try {
@@ -640,8 +651,9 @@ export async function importSpotPricesForMonth(input: {
         }, input.triggerSource === 'cron')
         if (day.error) areaErrors.push(`${priceArea} ${calendarDate}: ${day.error}`)
       }
-      result[priceArea] = await aggregateMonth(priceArea, input.billingMonth)
-      if (result[priceArea].status === 'incomplete') {
+      const month = await aggregateMonth(priceArea, input.billingMonth)
+      months.set(priceArea, month)
+      if (month.status === 'incomplete') {
         areaErrors.push(`${priceArea} ${input.billingMonth}: Spotpriserna täcker inte hela månaden med verifierade intervall.`)
       }
       try {
@@ -663,6 +675,7 @@ export async function importSpotPricesForMonth(input: {
       for (const area of completed) if (area.status === 'rejected') throw area.reason
     }
 
+    const result = Object.fromEntries(months) as Record<PriceArea, { imported: number; status: string }>
     const status = errors.length > 0 ? 'completed_with_warnings' : 'completed'
     const { error: finishError } = await supabaseService
       .from('spot_price_import_runs')

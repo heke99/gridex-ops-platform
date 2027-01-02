@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { internalApiError } from '@/lib/http/apiError'
 import { ensureSpotPricesForBillingMonth, normalizeSpotAutoImportAreas, normalizeSpotAutoImportMonth } from '@/lib/pricing/spot/spotImportScheduler'
 import { lockSpotSettlementMonth } from '@/lib/pricing/spot/settlementLocker'
+import { awaitSpotMonthTurn, newSpotMonthWait } from '@/lib/pricing/spot/spotMonthTurn'
 import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 
 export const runtime = 'nodejs'
@@ -47,8 +48,16 @@ export async function POST(request: NextRequest) {
     // One incomplete area must not block locking the others.
     const settlements: unknown[] = []
     const failedAreas: Array<{ price_area: string; error: string }> = []
+    const busyAreas: string[] = []
+    const wait = newSpotMonthWait()
     for (const priceArea of priceAreas) {
       try {
+        // Saknas dygn medan en annan körning hämtar samma månad får den bli klar först.
+        if (result.result?.result[priceArea]?.status === 'incomplete'
+          && await awaitSpotMonthTurn(priceArea, billingMonth, wait) === 'busy') {
+          busyAreas.push(priceArea)
+          continue
+        }
         settlements.push(await lockSpotSettlementMonth({
           priceArea,
           billingMonth,
@@ -61,13 +70,14 @@ export async function POST(request: NextRequest) {
       }
     }
     return NextResponse.json({
-      ok: failedAreas.length === 0,
+      ok: failedAreas.length === 0 && busyAreas.length === 0,
       mode: 'settlement_lock',
-      settlement_locked: failedAreas.length === 0,
+      settlement_locked: failedAreas.length === 0 && busyAreas.length === 0,
       settlements,
       failed_areas: failedAreas,
+      busy_areas: busyAreas,
       result,
-    }, { status: failedAreas.length === 0 ? 200 : 500 })
+    }, { status: failedAreas.length > 0 ? 500 : busyAreas.length > 0 ? 207 : 200 })
   } catch (error) {
     return internalApiError({ context: 'spot_price_settlement_cron_failed', error, code: 'spot_price_settlement_cron_failed', message: 'Settlementförberedelsen av spotpris kunde inte slutföras.' })
   }
