@@ -16,3 +16,9 @@ it.each([
     expect(JSON.stringify(logger.mock.calls)).not.toContain('example.invalid')
   } finally {logger.mockRestore()}
 })
+
+it('avråder från att upprepa ett osäkert beslut utan motstridiga råd',()=>{
+  const result = adminProblem('GX-DECISION','Kontrollera uppgifterna och försök igen.','verify')
+  expect(result).not.toMatch(/försök igen/i)
+  expect(result).toContain('Upprepa inte åtgärden')
+})

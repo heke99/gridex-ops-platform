@@ -41,11 +41,22 @@ const protectedCase = z.object({
 })
 export type ProtectedIdentityCase = z.infer<typeof protectedCase>
 
-export async function readProtectedIdentityCases(scope: ProtectedIdentityScope): Promise<ProtectedIdentityCase[]> {
-  const rows = z.array(protectedCase).safeParse(await call('gridex_read_protected_identities_v1',
-    { p_company_id: scope.companyId, p_actor_user_id: scope.actorUserId }))
-  if (!rows.success) throw new ProtectedIdentityError('protected_identity_unavailable')
-  return rows.data
+export async function readProtectedIdentityCases(scope: ProtectedIdentityScope, onIncomplete?: () => void): Promise<ProtectedIdentityCase[]> {
+  const raw = await call('gridex_read_protected_identities_v1',
+    { p_company_id: scope.companyId, p_actor_user_id: scope.actorUserId })
+  if (!Array.isArray(raw)) throw new ProtectedIdentityError('protected_identity_unavailable')
+  const rows: ProtectedIdentityCase[] = []
+  for (const record of raw) {
+    const parsed = protectedCase.safeParse(record)
+    if (parsed.success) rows.push(parsed.data)
+  }
+  // No register data or counts in logs. Only the screen can opt into a
+  // partial display and must show the warning. Other callers stay strict.
+  if (rows.length !== raw.length) {
+    if (!onIncomplete || !rows.length) throw new ProtectedIdentityError('protected_identity_unavailable')
+    onIncomplete()
+  }
+  return rows
 }
 
 type Evidence = { evidenceReference: string; evidenceDate: string }

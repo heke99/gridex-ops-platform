@@ -1,4 +1,5 @@
 import 'server-only'
+import { readListRows } from '@/lib/db/readListRows'
 import { z } from 'zod'
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -32,11 +33,13 @@ async function call(name: string, args: Record<string, unknown>): Promise<unknow
 
 /** En sida: högst `facilities` anläggningar. Skicka nextFacility som `after` för nästa sida. */
 export async function listMeteringRetention(input: { companyId: string; day: string; after?: string | null; facilities?: number }): Promise<MeteringRetentionList> {
-  const parsed = list.safeParse(await call('gridex_metering_retention_list_v1', {
+  const parsed = list.extend({rows:z.array(z.unknown())}).safeParse(await call('gridex_metering_retention_list_v1', {
     p_company_id: input.companyId, p_day: input.day, p_after_facility: input.after ?? null, p_facility_limit: input.facilities ?? 10,
   }))
   if (!parsed.success || parsed.data.companyId !== input.companyId) throw new MeteringRetentionError('metering_retention_unavailable')
-  return parsed.data
+  const rows = readListRows<z.infer<typeof row>>('metering_retention', parsed.data.rows, row)
+  if (parsed.data.rows.length && !rows.length) throw new MeteringRetentionError('metering_retention_unavailable')
+  return { ...parsed.data, rows }
 }
 
 /** NULL tar bort inställningen. Databasen prövar behörigheten och skriver revisionsloggen. */

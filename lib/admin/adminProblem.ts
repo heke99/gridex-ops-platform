@@ -11,6 +11,7 @@ const guidance = {
 export function adminProblem(code: `GX-${string}`, message: string, action: keyof typeof guidance = 'read') {
   const reference = /^GX-[A-Z0-9-]{2,80}$/.test(code) ? code : 'GX-ADMIN'
   console.error('gridex_admin_problem', { code: reference, action })
-  const summary = (typeof message === 'string' ? message : 'Åtgärden kunde inte slutföras.').trim().replace(/ (?:Läs in sidan igen|Ladda om sidan(?: och försök igen| om en stund)?|Försök igen(?: om en stund| senare| eller kontakta support)?)\.$/i, '')
+  const original = (typeof message === 'string' ? message : 'Åtgärden kunde inte slutföras.').trim().replace(/ (?:Läs in sidan igen|Ladda om sidan(?: och försök igen| om en stund)?|Försök igen(?: om en stund| senare| eller kontakta support)?)\.$/i, '')
+  const summary = action === 'verify' ? original.replace(/(?: och | eller )försök igen\.$/i,'.') : original
   return `${summary}${/[.!?]$/.test(summary) ? '' : '.'} ${guidance[action]} Ange felkod ${reference} vid kontakt.`
 }

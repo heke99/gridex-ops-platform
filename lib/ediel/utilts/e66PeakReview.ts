@@ -1,4 +1,5 @@
 import 'server-only'
+import { readListRows } from '@/lib/db/readListRows'
 import { z } from 'zod'
 import { reviewSeriesAgreement } from '@/lib/ediel/operations/messages166'
 import { isEvidenceUuid } from '@/lib/ediel/utilts/durableSourceDiscovery'
@@ -56,9 +57,19 @@ export async function listE66PeakReviews(scope: PeakScope, sourceId?: string): P
     p_company_id: scope.companyId, p_environment: scope.environment, p_actor_user_id: scope.actorUserId,
     ...(sourceId ? { p_source_id: sourceId } : {}),
   })
-  const rows = z.array(review).safeParse(data)
-  if (!rows.success) throw new E66PeakReviewError('e66_peak_unavailable')
-  return rows.data.map(compared)
+  const scoped = review.refine(row => !row.series ||
+    (row.series.companyId === scope.companyId && row.series.environment === scope.environment))
+  if (!Array.isArray(data)) throw new E66PeakReviewError('e66_peak_unavailable')
+  // An individual source feeds both automatic and manual approval. Never
+  // select one valid record from an ambiguous or partly malformed answer.
+  if (sourceId !== undefined) {
+    const exact = z.array(scoped).max(1).safeParse(data)
+    if (!exact.success || exact.data.some(row => row.sourceId !== sourceId)) throw new E66PeakReviewError('e66_peak_unavailable')
+    return exact.data.map(compared)
+  }
+  const visible = readListRows<E66PeakReview>('e66_peak_reviews', data, scoped)
+  if (data.length && !visible.length) throw new E66PeakReviewError('e66_peak_unavailable')
+  return visible.map(compared)
 }
 
 /** The saved answer for a later run of the same source. A failed read never releases the hold. */
