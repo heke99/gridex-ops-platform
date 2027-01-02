@@ -42,6 +42,7 @@ export async function runInboundEdielMailEngine(
   unreadProgressScope?: string;
     recentDays?: number;
     allowMissingMailboxConfig?: boolean;
+    reportDisabledTestMailbox?: boolean;
     actorUserId?: string | null;
     sharedOnly?: boolean;
     createDiagnosticMessagesForUnresolved?: boolean;
@@ -76,11 +77,15 @@ export async function runInboundEdielMailEngine(
   const force = input.force ?? input.forcePoll ?? false;
   const markSeen = input.markSeen !== false;
   const sharedOnly = input.sharedOnly ?? (!input.companyId && !input.mailboxId);
+  let testMailboxAbsent = false;
   const configuredMailboxes = await listConfiguredEdielMailboxes({
     companyId: input.companyId,
     environment,
     mailboxId: input.mailboxId,
     sharedOnly,
+    ...(input.reportDisabledTestMailbox && input.allowMissingMailboxConfig && !force ? {
+      onTestMailboxAbsent: () => { testMailboxAbsent = true },
+    } : {}),
   });
 
   if (configuredMailboxes.length === 0 && !input.allowMissingMailboxConfig) {
@@ -441,7 +446,8 @@ export async function runInboundEdielMailEngine(
           errors: result.errors,
         })),
       configurationError:
-        configuredMailboxes.length === 0 ? NO_ACTIVE_EDIEL_MAILBOX_ERROR : null,
+        configuredMailboxes.length === 0 && !testMailboxAbsent ? NO_ACTIVE_EDIEL_MAILBOX_ERROR : null,
+      ...(testMailboxAbsent ? { mailboxStatus: "disabled" as const } : {}),
       autoProcessedEdielMessages,
       ...(answers.warning ? { answerQueueWarning: answers.warning } : {}),
       autoProcessErrors,

@@ -1,9 +1,10 @@
 import React from 'react'
+import { NextRequest } from 'next/server'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const ports = vi.hoisted(() => ({
-  insertFailure: vi.fn(),
+  insertFailure: vi.fn(), queue: vi.fn(),
   rpc: vi.fn(), qualify: vi.fn(), mailboxes: vi.fn(),
   processMessage: vi.fn(),
   diagnosticMessageIds: vi.fn(),
@@ -14,6 +15,7 @@ const ports = vi.hoisted(() => ({
   history: [] as Array<Record<string, unknown>>,
 }))
 
+vi.mock('@/lib/ediel/automationActor', () => ({ resolveConfiguredEdielAutomationActorId: async () => actorUserId }))
 vi.mock('@/lib/inbound-mail/readyDurableE66', () => ({ readyNextDurableE66: async () => ({ state: 'idle' }) }))
 vi.mock('@/lib/inbound-mail/normalizeDurableE66', () => ({ normalizeNextDurableE66: async () => ({ state: 'idle' }) }))
 vi.mock('@/lib/inbound-mail/draftDurableE66Aperak', () => ({ draftNextDurableE66Aperak: async () => ({ state: 'idle' }) }))
@@ -54,7 +56,7 @@ vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-1', async original => ({
 }))
 vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-2', async original => ({
   ...await original<typeof import('@/lib/inbound-mail/edielMailboxPoller.part-2')>(),
-  processQueuedInboundProcessingJobs: async () => ({ processed: 0, failed: 0 }),
+  processQueuedInboundProcessingJobs: ports.queue,
   pollEdielMailbox: ports.poll,
   ensureDiagnosticEdielMessagesForInboundEmails: ports.diagnosticMessageIds,
   listSplitPartEdielMessageIds: async () => [],
@@ -72,6 +74,7 @@ vi.mock('@/app/admin/inbound-mail/actions', () => ({
   saveSharedMailboxProfileAction: vi.fn(),
 }))
 
+import { GET as pollCron } from '@/app/api/internal/inbound-mail/cron/route'
 import InboundMailPage from '@/app/admin/inbound-mail/page'
 import { runInboundEdielMailEngine } from '@/lib/inbound-mail/edielMailboxPoller'
 
@@ -86,6 +89,7 @@ beforeEach(() => {
   ports.history.length = 0
   ports.selected.length = 0
   ports.poll.mockReset()
+  ports.queue.mockReset().mockResolvedValue({ processed: 0, failed: 0 })
   ports.recent.mockReset()
   ports.originalMail.mockReset()
   ports.mailboxes.mockReset().mockResolvedValue([])
@@ -97,6 +101,51 @@ beforeEach(() => {
   vi.stubGlobal('React', React)
 })
 afterEach(() => vi.unstubAllGlobals())
+
+describe('scheduled test mailbox with no active shared configuration', () => {
+  const path = '/api/internal/inbound-mail/cron?environment=test'
+  const poll = () => pollCron(new NextRequest('https://unit.invalid' + path, {
+    headers: { authorization: 'Bearer fixture-cron', 'user-agent': 'vercel-cron/1.0' },
+  }))
+  beforeEach(() => {
+    vi.stubEnv('CRON_SECRET', 'fixture-cron')
+    ports.rpc.mockResolvedValue({ data: [], error: null })
+    ports.mailboxes.mockImplementation(async ({ onTestMailboxAbsent }) => {
+      onTestMailboxAbsent?.()
+      return []
+    })
+  })
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('records a healthy receipt and renders disabled polling, without polling or skipping queued work', async () => {
+    const response = await poll()
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ ok: true, mailboxStatus: 'disabled', reason: 'test_mailbox_not_configured',
+      result: { configuredMailboxes: 0, debug: { mailboxStatus: 'disabled', configurationError: null } } })
+    expect(ports.queue).toHaveBeenCalledTimes(1)
+    expect(ports.poll).not.toHaveBeenCalled()
+    expect(ports.rpc).toHaveBeenCalledWith('gridex_record_scheduled_outcome_v1', expect.objectContaining({ p_job: path, p_ok: true }))
+    const html = renderToStaticMarkup(await InboundMailPage())
+    expect(html).toContain('>Avstängd</td>')
+    expect(html).toContain('Det saknas en aktiv delad testbrevlåda.')
+    expect(html).not.toContain('Inställningarna kunde inte användas')
+  })
+
+  it('still alerts for an empty selection when absence was not proven', async () => {
+    ports.mailboxes.mockResolvedValueOnce([])
+    const body = await (await poll()).json()
+    expect(body.mailboxStatus).toBeUndefined()
+    expect(body.result.debug.configurationError).toBeTruthy()
+    expect(ports.rpc).toHaveBeenCalledWith('gridex_record_scheduled_outcome_v1', expect.objectContaining({ p_job: path, p_ok: false }))
+  })
+
+  it('does not mask a queue failure when mailbox polling is disabled', async () => {
+    ports.queue.mockResolvedValueOnce({ processed: 0, failed: 1 })
+    await poll()
+    expect(ports.rpc).toHaveBeenCalledWith('gridex_record_scheduled_outcome_v1', expect.objectContaining({ p_job: path, p_ok: false }))
+    expect(renderToStaticMarkup(await InboundMailPage())).toContain('>Varning</td>')
+  })
+})
 
 describe('inbound Ediel routing outcomes in poll history', () => {
   it('reports a mail whose case could not be saved and still processes the others', async () => {
