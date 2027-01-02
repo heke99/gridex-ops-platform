@@ -88,6 +88,10 @@ type ParseRow = {
   created_at: string;
 };
 
+function testPollingDisabled(run: PollRunRow) {
+  return run.environment === "test" && run.configured_mailboxes === 0 && run.metadata?.mailboxStatus === "disabled";
+}
+
 function partialMailboxCount(metadata: unknown): number {
   if (!metadata || typeof metadata !== "object" || !("results" in metadata) || !Array.isArray(metadata.results)) return 0;
   return metadata.results.filter(result => result && typeof result === "object" && result.outcome === "partial").length;
@@ -204,7 +208,7 @@ function CountValue({ value }: { value: number | null }) {
 }
 
 function CountUnavailable({ value }: { value: number | null }) {
-  return value === null ? <p role="alert" className="mt-1 text-sm text-red-700">Antalet kunde inte läsas.</p> : null;
+  return value === null ? <p role="alert" className="mt-1 text-sm text-red-700">Antalet kunde inte läsas. Ladda om sidan en gång. Om felet kvarstår, kontakta driftansvarig och ange GRIDEX-INBOUND-READ.</p> : null;
 }
 
 function metadataText(mailbox: MailboxRow, key: string): string | null {
@@ -273,9 +277,16 @@ export default async function InboundMailPage(props: {
     safeOrCount("inbound_processing_jobs", "status.eq.failed,status.eq.retry"),
   ]);
 
-  if (mailboxesResult.error) throw mailboxesResult.error;
-  if (messagesResult.error) throw messagesResult.error;
-  if (parseResult.error) throw parseResult.error;
+  if (mailboxesResult.error || messagesResult.error || parseResult.error) {
+    console.error("GRIDEX-INBOUND-READ", { section: "messages" });
+    return <main className="p-6"><h1>Inkommande Ediel-mejl</h1>
+      <p role="alert">Brevlådorna eller mejlen kunde inte läsas. Ladda om sidan en gång. Om felet kvarstår, kontakta driftansvarig och ange GRIDEX-INBOUND-READ.</p>
+    </main>;
+  }
+  if (pollRunsResult.error) console.error("GRIDEX-INBOUND-READ", { section: "history" });
+  if ([totalMessages, manualReviewCount, failedMessageCount, failedJobCount].includes(null)) {
+    console.error("GRIDEX-INBOUND-READ", { section: "counts" });
+  }
 
   const mailboxes = (mailboxesResult.data ?? []) as MailboxRow[];
   const sharedMailboxStatus = (environment: "test" | "production") => {
@@ -740,7 +751,7 @@ export default async function InboundMailPage(props: {
                 {pollRunsUnavailable ? (
                   <tr>
                     <td colSpan={7} role="alert" className="px-4 py-6 text-center text-red-700">
-                      Hämtningshistoriken kunde inte läsas. Ladda om sidan för att försöka igen.
+                      Hämtningshistoriken kunde inte läsas. Ladda om sidan en gång. Om felet kvarstår, kontakta driftansvarig och ange GRIDEX-INBOUND-READ.
                     </td>
                   </tr>
                 ) : pollRuns.length === 0 ? (
@@ -756,7 +767,7 @@ export default async function InboundMailPage(props: {
                 {pollRuns.map((run) => (
                   <tr key={run.id}>
                     <td className="px-4 py-3">{mailEnvironment(run.environment)}</td>
-                    <td className="px-4 py-3">{mailStatus(run.status)}</td>
+                    <td className="px-4 py-3">{testPollingDisabled(run) && run.status === "success" ? "Avstängd" : mailStatus(run.status)}</td>
                     <td className="px-4 py-3">
                       {run.configured_mailboxes ?? 0} konfigurerade ·{" "}
                       {run.due_mailboxes ?? 0} aktuella · {run.skipped_locked ?? 0}{" "}
@@ -775,6 +786,9 @@ export default async function InboundMailPage(props: {
                       {Array.isArray((run.metadata as Record<string, unknown> | null)?.results)
                         ? `${((run.metadata as Record<string, unknown>).results as unknown[]).length} brevlåderesultat`
                         : "—"}
+                      {testPollingDisabled(run) ? (
+                        <p>Hämtning av testmejl är avstängd. Det saknas en aktiv delad testbrevlåda.</p>
+                      ) : null}
                       {answerQueueSummary(run.metadata)}
                       {qualificationReviewSummary(run.metadata)}
                       {partialMailboxCount(run.metadata) > 0 ? (

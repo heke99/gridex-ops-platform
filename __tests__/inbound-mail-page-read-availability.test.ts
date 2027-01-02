@@ -1,6 +1,6 @@
 // OPS-1711-33: failed count and poll-history reads are shown as unknown/unavailable, never as zero or an empty history.
 import { renderToStaticMarkup } from 'react-dom/server'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({ fail: new Set<string>() }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
@@ -40,7 +40,11 @@ const card = (html: string, label: string) => Array.from(
   html.matchAll(/<p\b[^>]*>\s*([^<]+?)\s*<\/p>\s*<p\b[^>]*text-3xl[^>]*>([^<]*)<\/p>/g),
 ).find(([, heading]) => heading.trim() === label)?.[2]
 
-beforeEach(() => { io.fail = new Set() })
+beforeEach(() => {
+  io.fail = new Set()
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+afterEach(() => { vi.restoreAllMocks() })
 
 describe('OPS-1711-33 inbound mail read availability', () => {
   it('shows unknown counts and a poll-history error while the working parts still render', async () => {
@@ -51,8 +55,20 @@ describe('OPS-1711-33 inbound mail read availability', () => {
     expect(card(html, 'Fel')).toBe('Okänt')
     expect(html).toContain('Antalet kunde inte läsas.')
     expect(html).toContain('Hämtningshistoriken kunde inte läsas.')
+    expect(html).toContain('GRIDEX-INBOUND-READ')
+    expect(console.error).toHaveBeenCalledWith('GRIDEX-INBOUND-READ', { section: 'history' })
+    expect(console.error).toHaveBeenCalledWith('GRIDEX-INBOUND-READ', { section: 'counts' })
     expect(html).not.toContain('Inga hämtningar har registrerats ännu.')
     expect(html).toContain('Synthetic shared')
+  })
+
+  it('reports a primary read failure with a support code and no database message', async () => {
+    io.fail.add('ediel_mailboxes')
+    const html = await render()
+    expect(html).toContain('GRIDEX-INBOUND-READ')
+    expect(html).toContain('Ladda om sidan en gång')
+    expect(html).not.toContain('synthetic ediel_mailboxes failure')
+    expect(console.error).toHaveBeenCalledExactlyOnceWith('GRIDEX-INBOUND-READ', { section: 'messages' })
   })
 
   it('treats one failed source of the error card as unknown, not as a partial sum', async () => {

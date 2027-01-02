@@ -176,6 +176,7 @@ export type InboundEngineRunResult = {
       errors: string[];
     }>;
     configurationError: string | null;
+    mailboxStatus?: 'disabled';
     autoProcessedEdielMessages: number;
     answerQueueWarning?: import('./inboundAnswerQueue').AnswerWarning;
     autoProcessErrors: string[];
@@ -751,14 +752,17 @@ export async function listConfiguredEdielMailboxes(
     environment?: string | null;
     mailboxId?: string | null;
     sharedOnly?: boolean;
+    onTestMailboxAbsent?: () => void;
   } = {},
 ): Promise<EdielMailboxRow[]> {
   // service-role-undantag PLATFORM: scheduled polling spans companies. Only
   // the ownership projection may include inactive rows or exceed the ID scope.
   const projection = "id,company_id,is_shared_platform_mailbox,environment,email_address,imap_host,imap_port,username";
+  const checkAbsence = options.environment === "test" && options.sharedOnly &&
+    options.companyId == null && options.mailboxId == null && options.onTestMailboxAbsent;
   const mailboxQuery = <T extends "*" | typeof projection>(fields: T) => {
     const query = supabaseService.from("ediel_mailboxes")
-      .select(fields, fields === "*" ? {} : { count: "exact" });
+      .select(fields, fields === "*" && !checkAbsence ? {} : { count: "exact" });
     return fields === "*" && options.environment ? query.eq("environment", options.environment) : query;
   };
   let query = mailboxQuery("*").eq("is_active", true);
@@ -766,7 +770,7 @@ export async function listConfiguredEdielMailboxes(
 
   if (options.mailboxId) query = query.eq("id", options.mailboxId);
 
-  const { data, error } = await query.order("last_polled_at", {
+  const { data, count, error } = await query.order("last_polled_at", {
     ascending: true,
     nullsFirst: true,
   });
@@ -774,7 +778,15 @@ export async function listConfiguredEdielMailboxes(
 
   const rows = (data ?? []) as EdielMailboxRow[];
   const candidates = options.sharedOnly ? rows.filter(isPlatformSharedMailbox) : rows;
-  if (!candidates.length) return [];
+  if (!candidates.length) {
+    // Only a complete read, before any account/identity checks, proves absence.
+    // In particular, an ambiguous or broken active mailbox must still alert.
+    if (checkAbsence && Array.isArray(data) && count === rows.length && rows.every(row =>
+      row.environment === "test" && typeof row.company_id === "string" && !!row.company_id.trim() &&
+      row.is_shared_platform_mailbox !== true && row.metadata?.scope !== "platform_shared"
+    )) checkAbsence();
+    return [];
+  }
 
   // A scoped or manual replay must see conflicts with inactive owners too.
   // PostgREST returns at most 1 000 rows per answer. Read every page in a fixed

@@ -86,10 +86,16 @@ export async function POST(request: NextRequest) {
       force,
       sharedOnly: !mailboxId,
       allowMissingMailboxConfig: true,
+      reportDisabledTestMailbox: environment === 'test' && mailboxId === null && !force,
       resumeDurableE66: true,
       resumeDurableE66RequestRetry: e66RequestRetryEnabled(),
       actorUserId,
     })
+    // Only mailbox polling is disabled. Other queues still run and their
+    // failures must still reach the scheduled job observer.
+    if (result.debug?.mailboxStatus === 'disabled') {
+      return NextResponse.json({ ok: true, mailboxStatus: 'disabled', reason: 'test_mailbox_not_configured', result })
+    }
     return NextResponse.json({ ok: true, result })
   } catch (error) {
     const traceId = randomUUID()

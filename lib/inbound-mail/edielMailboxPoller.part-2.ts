@@ -1738,6 +1738,7 @@ export async function logInboundPollRun(
       edielMessageIds: result.edielMessageIds,
       overdueTasks: result.overdueTasks,
       configurationError: result.debug.configurationError,
+      ...(result.debug.mailboxStatus ? { mailboxStatus: result.debug.mailboxStatus } : {}),
       autoProcessedEdielMessages: result.debug.autoProcessedEdielMessages,
       ...(result.debug.answerQueueWarning ? { answerQueueWarning: result.debug.answerQueueWarning } : {}),
       autoProcessErrors: result.debug.autoProcessErrors,

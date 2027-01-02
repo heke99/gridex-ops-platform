@@ -190,6 +190,30 @@ describe('shared Ediel mailbox bootstrap', () => {
     vi.stubEnv('GRIDEX_SHARED_EDIEL_PRODUCTION_IMAP_SECRET_REFERENCE', 'env:FIXTURE')
   })
 
+  it('reports absent shared test configuration only after a complete unscoped read', async () => {
+    const onTestMailboxAbsent = vi.fn()
+    const test = { environment: 'test', sharedOnly: true, onTestMailboxAbsent }
+    const empty = () => Response.json([], { headers: { 'Content-Range': '*/0' } })
+    for (const change of [{ environment: 'production' }, { companyId: mailboxId }, { mailboxId }, { sharedOnly: false }]) {
+      fetch.mockImplementationOnce(async () => empty())
+      await expect(listConfiguredEdielMailboxes({ ...test, ...change })).resolves.toEqual([])
+    }
+    fetch.mockImplementationOnce(async () => Response.json([]))
+    await expect(listConfiguredEdielMailboxes(test)).resolves.toEqual([])
+    const tenant = { company_id: mailboxId, environment: 'test' }
+    fetch.mockImplementationOnce(async () => Response.json([tenant], { headers: { 'Content-Range': '0-0/2' } }))
+    await expect(listConfiguredEdielMailboxes(test)).resolves.toEqual([])
+    fetch.mockImplementationOnce(async () => Response.json(databaseError, { status: 403 }))
+    await expect(listConfiguredEdielMailboxes(test)).rejects.toMatchObject({ code: '42501' })
+    expect(onTestMailboxAbsent).not.toHaveBeenCalled()
+
+    fetch.mockImplementationOnce(async () => empty())
+    await expect(listConfiguredEdielMailboxes(test)).resolves.toEqual([])
+    fetch.mockImplementationOnce(async () => Response.json([tenant], { headers: { 'Content-Range': '0-0/1' } }))
+    await expect(listConfiguredEdielMailboxes(test)).resolves.toEqual([])
+    expect(onTestMailboxAbsent).toHaveBeenCalledTimes(2)
+  })
+
   it('keeps company accounts independent of shared environment credentials', () => {
     vi.stubEnv('GRIDEX_SHARED_EDIEL_PRODUCTION_IMAP_USERNAME', 'other@example.invalid')
     vi.stubEnv('GRIDEX_SHARED_EDIEL_PRODUCTION_IMAP_PASSWORD', 'unrelated-fixture')
@@ -223,7 +247,9 @@ describe('shared Ediel mailbox bootstrap', () => {
       company_id: 'a', imap_host: 'IMAP.EXAMPLE.INVALID', username: 'test-login', is_active: false }
     fetch.mockImplementationOnce(async () => Response.json([row]))
     fetch.mockImplementationOnce(async () => Response.json([row, alias], { headers: { 'Content-Range': '0-1/2' } }))
-    await expect(listConfiguredEdielMailboxes({ ...options, environment: 'test' })).resolves.toEqual([])
+    const onTestMailboxAbsent = vi.fn()
+    await expect(listConfiguredEdielMailboxes({ ...options, environment: 'test', onTestMailboxAbsent })).resolves.toEqual([])
+    expect(onTestMailboxAbsent).not.toHaveBeenCalled()
     fetch.mockImplementationOnce(async () => Response.json([row]))
     fetch.mockImplementationOnce(async () => Response.json([row], { headers: { 'Content-Range': '0-0/1' } }))
     await expect(listConfiguredEdielMailboxes({ ...options, environment: 'test' })).resolves.toEqual([row])
