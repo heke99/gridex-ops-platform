@@ -14,9 +14,11 @@ export type PeakScope = { companyId: string; environment: PeakEnvironment; actor
 
 const id = z.string().refine(isEvidenceUuid)
 const text = z.string().min(1)
+// The screen renders Swedish standard time by adding one hour before toISOString.
+const standardTime = text.refine(value => Number.isFinite(new Date(Date.parse(value) + 3_600_000).getTime()))
 const series = z.object({
   companyId: id, environment: z.enum(['test', 'production']), caseId: id, legalPartyId: text, objectId: text,
-  role: z.enum(['DDQ', 'DGI']), purpose: text, actor: text, start: text, end: text,
+  role: z.enum(['DDQ', 'DGI']), purpose: text, actor: text, start: standardTime, end: standardTime,
   product: z.enum(['E66-peak', 'E66-timed-peak']),
 })
 const decision = z.object({
@@ -25,7 +27,7 @@ const decision = z.object({
 const review = z.object({
   sourceId: id, receivedAt: z.string().nullable(), status: z.enum(['matched', 'held']), missing: z.array(text),
   series: series.nullable(), transactionId: text.optional(), energyTransactionId: text.optional(),
-  observations: z.array(z.object({ kw: text, at: z.string().nullable() })).default([]),
+  observations: z.array(z.object({ kw: text, at: standardTime.nullable() })).default([]),
   meteringPointId: id.nullish(), customerId: id.nullish(), agreementId: id.nullish(),
   // Kept open on purpose: a damaged row must reach the comparison and hold it.
   terms: z.array(z.record(z.string(), z.unknown())), permission: z.string().nullable(), decision: decision.nullable(),

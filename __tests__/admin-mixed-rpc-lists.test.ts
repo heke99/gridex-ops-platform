@@ -12,7 +12,7 @@ const scope={companyId:id,actorUserId:id,environment:'test'} as const
 it('isolerar skadade effektrader för visning men stoppar ett tvetydigt enskilt beslut',async()=>{
   const valid={sourceId:id,receivedAt:null,status:'held',missing:['terms'],series:null,terms:[],permission:null,
     decision:{id,decision:'approved',reason:'Prov',agreementId:id,decidedBy:id,decidedAt:'2026-11-01'}}
-  rpc.mockResolvedValue({data:[valid,{...valid,observations:[null]}]})
+  rpc.mockResolvedValue({data:[valid,{...valid,observations:[null]},{...valid,observations:[{kw:'8',at:'bad-date'}]}]})
   expect(await listE66PeakReviews(scope)).toMatchObject([{sourceId:id}])
   await expect(listE66PeakReviews(scope,id)).rejects.toThrow('e66_peak_unavailable')
   expect(await savedE66PeakDecision(scope,id)).toBeNull()
@@ -23,11 +23,11 @@ it('bevarar gallringsbeskedets bolag, policy, spärr och sidmarkör',async()=>{
   const row={facilityId:'TEST',meteringPointId:null,calendarYear:2026,periodStart:day,periodEnd:day,
     roles:['supplier'],permissionIds:[],earliestErasureDay:null,erasable:false,reasonCodes:[],records:2}
   const data={companyId:id,day,deletionActivated:false,policy:{otherMonths:null,accountingMonths:null,fiscalYearEnd:null},
-    nextFacility:'AFTER',rows:[{...row,roles:[null]},row]}
+    nextFacility:'AFTER',rows:[{...row,roles:[null]},{...row,periodEnd:'bad-date'},row]}
   const input={companyId:id,day}
   rpc.mockResolvedValueOnce({data})
-  expect(await listMeteringRetention(input)).toEqual({...data,rows:[row]})
-  for(const change of [{companyId:'other'},{deletionActivated:true},{policy:null},{rows:[null]}]){
+  expect(await listMeteringRetention(input)).toEqual({...data,rows:[row],incomplete:true})
+  for(const change of [{companyId:'other'},{day:'2022-01-01'},{deletionActivated:true},{policy:null},{rows:[null]}]){
     rpc.mockResolvedValueOnce({data:{...data,...change}})
     await expect(listMeteringRetention(input)).rejects.toThrow('metering_retention_unavailable')
   }
