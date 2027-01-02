@@ -10,7 +10,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { ADMIN_SELECTED_COMPANY_COOKIE } from '@/lib/admin/navigationPreferences'
 import { createFullCanonicalDatabase } from './fullCanonicalSchemaDatabase'
 
-export type RestCall = { method: string; path: string; query: string; role: 'service_role' | 'authenticated'; sql: string }
+export type RestCall = { method: string; path: string; query: string; role: 'service_role' | 'authenticated'; sql: string; committedWrite?: boolean }
 type ForeignKey = { name: string; child: string; parent: string; childColumns: string[]; parentColumns: string[] }
 type Signature = { names: string[]; types: string[]; returnsSet: boolean; readOnly: boolean }
 type Embed = { alias: string; table: string; hint: string | null; inner: boolean; columns: string }
@@ -78,7 +78,7 @@ function logicSql(alias: string, expression: string): string {
   return filterSql(alias, expression.slice(0, dot), expression.slice(dot + 1))
 }
 
-export function createNativeRestStack(openDatabase: () => Promise<PGlite> = () => createFullCanonicalDatabase()) {
+export function createNativeRestStack(openDatabase: () => Promise<PGlite> = () => createFullCanonicalDatabase(), traceWrites = false) {
   const calls: RestCall[] = [], unsupported: string[] = []
   const cookies = new Map<string, string>()
   const signatures = new Map<string, Signature[]>()
@@ -291,8 +291,15 @@ export function createNativeRestStack(openDatabase: () => Promise<PGlite> = () =
         await tx.exec('set local row_security = on')
         if (readOnly) await tx.exec('set transaction read only')
         const total = count ? (await tx.query<{ total: number }>(count)).rows[0].total : null
-        return { total, row: (await tx.query<{ body: string | null; total: number }>(call.sql)).rows[0] }
+        const row = (await tx.query<{ body: string | null; total: number }>(call.sql)).rows[0]
+        // PostgreSQL reports this transaction's writes, including triggers.
+        // Mark the call only after the actual commit succeeds.
+        const wrote = traceWrites && !readOnly && method !== 'GET' && method !== 'HEAD' && (await tx.query<{ changed: boolean }>(
+          'select exists(select from pg_stat_xact_user_tables where n_tup_ins+n_tup_upd+n_tup_del>0) as changed',
+        )).rows[0].changed
+        return { total, row, wrote }
       })
+      if (result.wrote) call.committedWrite = true
       const headers: Record<string, string> = { 'content-type': 'application/json' }
       const total = result.total ?? (path.startsWith('rpc/') && prefer.includes('count=exact') ? result.row.total : null)
       if (total !== null) headers['content-range'] = `${result.row.total ? `0-${result.row.total - 1}` : '*'}/${total}`

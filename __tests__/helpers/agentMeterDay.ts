@@ -1,5 +1,6 @@
 // r4456: 13.7 NY.54. The local equivalent of the native invoice fixture's E66 source.
 // SQL for the synthetic network operator is collected and executed only in PGlite.
+import { uninterrupted, type RunStage } from './restartAfterCommit'
 import type { PGlite } from '@electric-sql/pglite'
 import { readFileSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
@@ -90,7 +91,7 @@ export function hourlyDayWire(f: Ground, year: number, month: number, day: numbe
 }
 
 
-export type MeterOptions = { production?: boolean; quarter?: boolean; followingDayKwh?: number; capture?: (replay: () => Promise<number>) => void }
+export type MeterOptions = { runStage?: RunStage; production?: boolean; quarter?: boolean; followingDayKwh?: number; capture?: (replay: () => Promise<number>) => void }
 export async function meterDay(db: PGlite, f: Ground, date: string, kwh: number, options: MeterOptions = {}) {
   const [year, month, day] = date.split('-').map(Number)
   const dataRequestId = randomUUID()
@@ -110,8 +111,9 @@ export async function meterDay(db: PGlite, f: Ground, date: string, kwh: number,
   const read = await supabaseService.from('ediel_messages').select('*').eq('id', wire.sourceId).single()
   must(!read.error && read.data, `utilts_source_unreadable:${read.error?.message}`)
   const source = read.data as unknown as EdielMessageRow
-  await recordUtiltsTechnicalReception(source, f.actorUserId)
-  const runtime = await recordUtiltsFinalRuntime(source)
+  const stage = options.runStage ?? uninterrupted
+  await stage('E66-reception', () => recordUtiltsTechnicalReception(source, f.actorUserId))
+  const runtime = await stage('E66-runtime', () => recordUtiltsFinalRuntime(source))
   must(runtime.validation.ok, `utilts_runtime_not_ok:${JSON.stringify(runtime.validation.issues).slice(0, 800)}`)
   const matches = runtime.facts.transactions.map(t => ({ transactionReference: t.transactionId, meteringPointId: f.pointId, customerId: f.customerId, siteId: f.siteId, gridOwnerId: f.gridId, externalMeteringPointId: t.meterPointId, externalGridAreaId: t.gridAreaId, matchStatus: 'matched' as const }))
   // Scope the synthetic request to the requested Stockholm day, independently of the response.
@@ -119,15 +121,15 @@ export async function meterDay(db: PGlite, f: Ground, date: string, kwh: number,
     from: new Date(localMidnightUtc(year, month, day)).toISOString(),
     until: new Date(localMidnightUtc(year, month, day + (options.followingDayKwh === undefined ? 1 : 2))).toISOString(),
   }
-  const contracts = await prepareUtiltsConsumptionContracts({ message: source, runtime, policy: resolveCanonicalMessagePolicy(source)!, matches, dataRequest, sentRequestPeriod, fallback: { customerId: f.customerId, siteId: f.siteId, meteringPointId: f.pointId, gridOwnerId: f.gridId }, allowConsumption: true })
+  const contracts = await stage('E66-contracts', () => prepareUtiltsConsumptionContracts({ message: source, runtime, policy: resolveCanonicalMessagePolicy(source)!, matches, dataRequest, sentRequestPeriod, fallback: { customerId: f.customerId, siteId: f.siteId, meteringPointId: f.pointId, gridOwnerId: f.gridId }, allowConsumption: true }))
   const persistInput: UtiltsBoundPersistenceInput & { actorUserId: string } = {
     actorUserId: f.actorUserId, companyId: f.companyId, environment: source.environment, sourceMessageId: source.id, messageCode: source.message_code!, rawPayload: source.raw_payload!, contracts,
     transactions: buildUtiltsTransactionPersistencePayload({ messageCode: source.message_code, transactions: runtime.facts.transactions, rawSegments: runtime.facts.rawSegments, dispositions: runtime.transactionDispositions, matches })
   }
-  const outcomes = await persistUtiltsTransactionResults(persistInput)
+  const outcomes = await stage('E66-transactions', () => persistUtiltsTransactionResults(persistInput))
   must(outcomes.length > 0, 'utilts_no_outcomes')
 
   const replay = async () => (await ingestBoundUtiltsMetering({ actorUserId: f.actorUserId, message: source, boundOutcomes: outcomes })).length
   options.capture?.(replay)
-  return { source: source.id, count: await replay() }
+  return { source: source.id, count: await stage('E66-metering', replay) }
 }
