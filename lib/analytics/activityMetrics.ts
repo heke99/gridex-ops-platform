@@ -1,3 +1,4 @@
+import { contractCalendarDate } from '@/lib/customer-contracts/operationalDates'
 import { tenantSelect, type TenantSelectQuery } from '@/lib/supabase/tenantQuery'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { strictIsoDate } from '@/lib/time/stockholm'
@@ -104,9 +105,9 @@ async function customerCounts(companyId: string, period: Period): Promise<Metric
         count: 'exact',
       }).neq('status', 'cancelled'),
     ({ start_date, end_date }, customer_id) => {
-      const start = strictIsoDate(start_date)
-      const end = end_date === null ? null : strictIsoDate(end_date)
-      if (end && end < start) throw new Error('Ogiltig period')
+      const start = contractCalendarDate(start_date)
+      const end = end_date === null ? null : contractCalendarDate(end_date)
+      if (!start || (end_date !== null && !end) || (end && end < start)) throw new Error('Ogiltig period')
       customers.set(customer_id, [...(customers.get(customer_id) ?? []), { start, end }])
     },
   )

@@ -191,3 +191,11 @@ describe('analytics performance rollups', () => {
     expect(jobs).toContain('refreshMeteringActuals(companyId, addMonths(month, -11), addMonths(month, -1))')
   })
 })
+
+it('maps the saved Swedish month boundary equally for date and timestamptz', () => {
+  for (const map of [mapForecastRow, mapPortfolioMonthRow]) {
+    expect(map({ month: '2027-04-01' }).month).toBe('2027-04-01')
+    expect(map({ month: '2027-03-31T22:00:00+00:00' }).month).toBe('2027-04-01')
+    expect(map({ month: '2027-02-28T23:00:00.000000Z' }).month).toBe('2027-03-01')
+  }
+})

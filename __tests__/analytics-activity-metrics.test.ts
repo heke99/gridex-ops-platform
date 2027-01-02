@@ -480,3 +480,13 @@ it('håller ett otillgängligt avtalsunderlag skilt från noll avvisade avtal', 
   expect(result[rejectedOrCancelled]).toBeNull()
   expect(result[terminations]).toBeNull()
 })
+
+it('counts Stockholm supply days equally across date and timestamptz storage at both offsets', async () => {
+  tables.customer_supply_periods = [supply('1', 'first', period.from, '2027-04-01')]
+  const expected = await readActivityMetrics('A', period)
+  expect(expected).toMatchObject({ 'Nya och återkommande kunder': 1, Avslut: 0, 'Aktiva kunder vid periodslut': 1 })
+  tables.customer_supply_periods = [supply('1', 'first', period.start, period.end)]
+  expect(await readActivityMetrics('A', period)).toEqual(expected)
+  tables.customer_supply_periods = [supply('1', 'first', period.start, '2027-02-31T12:00:00Z')]
+  expect(await readActivityMetrics('A', period)).toMatchObject({ 'Nya och återkommande kunder': null, Avslut: null })
+})
