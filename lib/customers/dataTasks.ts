@@ -81,10 +81,14 @@ export async function createCustomerDataTask(input: {
   if (await hasOpenTask({ table: "customer_data_tasks", ...input })) return
   if (await hasOpenTask({ table: "customer_operation_tasks", ...input })) return
 
+  // Tillståndsuppgifter hör till driftkön. customer_data_tasks_type_check tillåter
+  // inte dessa typer. Läs båda köerna ovan även för äldre installationer.
+  const permissionTask = input.taskType === "send_z18_market_termination"
+    || input.taskType === "energy_sharing_end_review"
+    || input.taskType === "cancelled_permission_request";
   const payload = {
     company_id: input.companyId,
     customer_id: input.customerId,
-    customer_site_id: input.customerSiteId ?? null,
     metering_point_id: input.meteringPointId ?? null,
     task_type: input.taskType,
     status: "open",
@@ -94,7 +98,18 @@ export async function createCustomerDataTask(input: {
     updated_by: input.actorUserId ?? null,
   };
 
-  const write = supabaseService.from("customer_data_tasks").insert(payload);
+  const operation = {
+    ...payload,
+    site_id: input.customerSiteId ?? null,
+    title: input.description.slice(0, 140),
+    metadata: {
+      source: permissionTask ? "service_permission" : "customer_data_tasks_fallback",
+      taskType: input.taskType,
+    },
+  };
+  const write = permissionTask
+    ? supabaseService.from("customer_operation_tasks").insert(operation)
+    : supabaseService.from("customer_data_tasks").insert({ ...payload, customer_site_id: input.customerSiteId ?? null });
   if (input.onWriteError === "stop") {
     // A lost response can hide a committed row. Never insert into the other table.
     const receipt = await write.select("id").single();
@@ -107,6 +122,8 @@ export async function createCustomerDataTask(input: {
   const { error } = await write;
   if (!error) return;
 
+  if (permissionTask) throw new Error("Handläggningsuppgiften kunde inte sparas.", { cause: error });
+
   if (!missingSchema(error)) {
     console.warn(
       "[customerDataTasks] Kunde inte skapa customer_data_tasks",
@@ -114,27 +131,9 @@ export async function createCustomerDataTask(input: {
     );
   }
 
-  const fallback = {
-    company_id: input.companyId,
-    customer_id: input.customerId,
-    site_id: input.customerSiteId ?? null,
-    metering_point_id: input.meteringPointId ?? null,
-    task_type: input.taskType,
-    status: "open",
-    priority: input.priority ?? "normal",
-    title: input.description.slice(0, 140),
-    description: input.description,
-    metadata: {
-      source: "customer_data_tasks_fallback",
-      taskType: input.taskType,
-    },
-    created_by: input.actorUserId ?? null,
-    updated_by: input.actorUserId ?? null,
-  };
-
   const { error: fallbackError } = await supabaseService
     .from("customer_operation_tasks")
-    .insert(fallback);
+    .insert(operation);
   if (fallbackError) {
     console.warn(
       "[customerDataTasks] Kunde inte skapa fallback customer_operation_tasks",

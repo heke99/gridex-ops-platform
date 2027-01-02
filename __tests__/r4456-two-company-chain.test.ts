@@ -16,6 +16,7 @@ vi.mock('server-only', () => ({}))
 // Bara driftmiljöns intyg om schemat saknas i den lokala databasen.
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('next/headers', () => ({ cookies: async () => stack.cookieStore, headers: async () => new Headers() }))
 // Brevlådan är lokal. Resten av hämtningen är tjänstens egen.
 vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-2', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/inbound-mail/edielMailboxPoller.part-2')>()

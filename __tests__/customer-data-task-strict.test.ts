@@ -109,3 +109,28 @@ describe('kundärenden med uttryckligt stopp vid oklart utfall', () => {
     expect(returning).not.toHaveBeenCalled()
   })
 })
+
+describe('uppgifter om tillstånd vid avslut', () => {
+  it.each(['send_z18_market_termination', 'energy_sharing_end_review', 'cancelled_permission_request'] as const)(
+    'skriver %s direkt i driftuppgifterna och använder samma uppgift vid omprov', async taskType => {
+      reads.push(empty, empty, empty, found)
+      writes.push(saved)
+      const task = { ...input, taskType }
+      await createCustomerDataTask(task)
+      await createCustomerDataTask(task)
+      expect(write).toHaveBeenCalledExactlyOnceWith(fallback, expect.objectContaining({
+        company_id: input.companyId, customer_id: input.customerId, site_id: input.customerSiteId,
+        priority: 'high', description: input.description, task_type: taskType, status: 'open',
+      }))
+      expect(read).toHaveBeenCalledWith(fallback, 'description', input.description)
+    })
+
+  it('gör ingen alternativ skrivning efter ett oklart besked om en uppsägning', async () => {
+    reads.push(empty, empty, empty, found)
+    writes.push(lost)
+    const task = { ...strict, taskType: 'send_z18_market_termination' } as const
+    await expect(createCustomerDataTask(task)).rejects.toThrow('kunde inte bekräftas')
+    await createCustomerDataTask(task)
+    expect(write).toHaveBeenCalledExactlyOnceWith(fallback, expect.objectContaining({ company_id: input.companyId }))
+  })
+})

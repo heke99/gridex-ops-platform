@@ -141,19 +141,23 @@ const revoke = async (permission: Permission, given: { assignment: string, grant
   expect(r.status).toBe('revoked')
 }
 
-export function setupHistory(extraMigrations: string[] = []) {
+export function setupHistory(extraMigrations: string[] = [], options: { realTransportJournal?: boolean } = {}) {
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   // Seedrader som inte ingår i schemaexporten: revisionsjournalen för tillståndstabellerna.
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_proc p on p.oid=t.tgfoid
       join pg_namespace n on n.oid=p.pronamespace where n.nspname='gridex_correction_process' on conflict do nothing;
     insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body','facts','fixture') on conflict do nothing`)
+  // Den som provar utskicket måste ha ordinarie kvittoprövning och själv förbereda journalen för tidigare Z13.
+  if (!options.realTransportJournal) await db.exec(`
+    create or replace function gridex_ediel_transport.accepted_source_basis_v1(p_message public.ediel_messages) returns jsonb language sql as $$ select '{"fixture":"provider journal"}'::jsonb $$;`)
   await db.exec(`alter role service_role with bypassrls;
-    create or replace function gridex_ediel_transport.accepted_source_basis_v1(p_message public.ediel_messages) returns jsonb language sql as $$ select '{"fixture":"provider journal"}'::jsonb $$;
     create or replace function gridex_received_sources.require_prodat_application_objects_v1(c uuid, source_id uuid) returns jsonb language sql as
       $$ select f.application_facts_text::jsonb||jsonb_build_object('assessmentId',f.assessment_id) from gridex_received_sources.prodat_application_facets f where f.company_id=c and f.source_message_id=source_id $$;
     create or replace function gridex_ediel_inbound_context.require_v1(p_company_id uuid, p_message_id uuid) returns jsonb language sql as
-      $$ select jsonb_build_object('actorRole','energy_service_company','legalEdielId',case p_company_id when '${A}' then '${ESCO[A]}' when '${C}' then '${ESCO[C]}' else '${ESCO[B]}' end,'environment',m.environment,'family',m.message_family,'code',m.message_code)
+      $$ select case when ${options.realTransportJournal === true} and m.direction='outbound' and m.message_code<>'Z13'
+         then gridex_ediel_inbound_context.require_before_received_err_response_v1(p_company_id,p_message_id)
+         else jsonb_build_object('actorRole','energy_service_company','legalEdielId',case p_company_id when '${A}' then '${ESCO[A]}' when '${C}' then '${ESCO[C]}' else '${ESCO[B]}' end,'environment',m.environment,'family',m.message_family,'code',m.message_code) end
          from public.ediel_messages m where m.id=p_message_id and m.company_id=p_company_id $$`)
   await seed(`insert into auth.users(id,email_confirmed_at) select unnest($1::uuid[]),now()`, [[ACTOR_A, ACTOR_B, ACTOR_C, READER]])
   await seed(`insert into user_profiles(id,user_status) select unnest($1::uuid[]),'active'`, [[ACTOR_A, ACTOR_B, ACTOR_C, READER]])
