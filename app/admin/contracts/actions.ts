@@ -160,8 +160,9 @@ export async function previewProductionPriceAction(
   try {
     const actor = await requireContractPermissionAction(
       editing ? "contracts.edit_draft" : "contracts.create",
+      requestedCompanyId,
     );
-    await requireContractPermissionAction("pricing.write");
+    await requireContractPermissionAction("pricing.write", requestedCompanyId);
     if (typeof requestedCompanyId !== "string" || !requestedCompanyId.trim()) {
       throw new ProductionPriceError("Ett bolag krävs.");
     }
@@ -244,8 +245,9 @@ async function saveContractOfferActionImpl(
   }
   const actor = await requireContractPermissionAction(
     input.id ? "contracts.edit_draft" : "contracts.create",
+    input.companyId,
   );
-  await requireContractPermissionAction("pricing.write");
+  await requireContractPermissionAction("pricing.write", input.companyId);
 
   const companyId = await assertUserCanOperateCompany(
     actor.userId,
@@ -286,7 +288,7 @@ async function saveContractOfferActionImpl(
       );
     }
     if (["published", "paused", "expired", "superseded"].includes(previousLifecycle)) {
-      await requireContractPermissionAction("contracts.create_version");
+      await requireContractPermissionAction("contracts.create_version", input.companyId);
     }
   }
 
@@ -596,7 +598,7 @@ export async function copyContractOfferAction(formData: FormData) {
     if (!companyId || !sourceOfferId) {
       throw new Error("Bolag och källavtal krävs för att skapa en kopia.");
     }
-    const actor = await requireContractPermissionAction("contracts.create");
+    const actor = await requireContractPermissionAction("contracts.create", companyId);
     const scopedCompanyId = await assertUserCanOperateCompany(
       actor.userId,
       companyId,
@@ -650,7 +652,7 @@ export async function copyContractOfferAction(formData: FormData) {
 async function archiveContractOfferActionImpl(
   formData: FormData,
 ): Promise<{ success: string }> {
-  const actor = await requireContractPermissionAction("contracts.archive");
+  const actor = await requireContractPermissionAction("contracts.archive", getString(formData, "company_id"));
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
@@ -702,7 +704,7 @@ export async function deleteContractOfferAction(formData: FormData) {
 async function deleteContractOfferActionImpl(
   formData: FormData,
 ): Promise<{ success: string }> {
-  const actor = await requireContractPermissionAction("contracts.delete_unused");
+  const actor = await requireContractPermissionAction("contracts.delete_unused", getString(formData, "company_id"));
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
@@ -738,7 +740,7 @@ export async function closeContractOfferAction(formData: FormData) {
   const companyId = getString(formData, "company_id") || null;
   let success: string;
   try {
-    const actor = await requireContractPermissionAction("contracts.close");
+    const actor = await requireContractPermissionAction("contracts.close", companyId);
     if (!companyId) throw new Error("Bolag saknas.");
     await assertUserCanOperateCompany(actor.userId, companyId);
     const offerId = getString(formData, "id");
@@ -816,9 +818,9 @@ async function updateTenantContractChannelActionImpl(
     status === "active"
       ? `contracts.publish.${canonicalChannel}`
       : "contracts.pause";
-  const actor = await requireContractPermissionAction(requiredPermission);
+  const actor = await requireContractPermissionAction(requiredPermission, companyId);
   if (status === "active") {
-    await requireContractPermissionAction("pricing.publish");
+    await requireContractPermissionAction("pricing.publish", companyId);
   }
   await assertUserCanOperateCompany(actor.userId, companyId);
   if (status === "active") {
@@ -895,7 +897,7 @@ async function updateTenantContractChannelActionImpl(
 export async function pauseContractOfferAction(formData: FormData) {
   const companyId = getString(formData, "company_id") || null;
   try {
-    const actor = await requireContractPermissionAction("contracts.pause");
+    const actor = await requireContractPermissionAction("contracts.pause", companyId);
     if (!companyId) throw new Error("Bolag saknas.");
     await assertUserCanOperateCompany(actor.userId, companyId);
     const offerId = getString(formData, "id");
@@ -926,8 +928,8 @@ export async function pauseContractOfferAction(formData: FormData) {
 export async function publishContractVersionAction(formData: FormData) {
   const companyId = getString(formData, "company_id") || null;
   try {
-    const actor = await requireContractPermissionAction("contracts.publish");
-    await requireContractPermissionAction("pricing.publish");
+    const actor = await requireContractPermissionAction("contracts.publish", companyId);
+    await requireContractPermissionAction("pricing.publish", companyId);
     if (!companyId) throw new Error("Bolag saknas.");
     if (!actor.isPlatformAdmin) {
       await assertUserCanOperateCompany(actor.userId, companyId);
@@ -998,8 +1000,9 @@ export async function publishContractChannelAction(formData: FormData) {
     channel = contractChannel(channelInput);
     const actor = await requireContractPermissionAction(
       `contracts.publish.${channel}`,
+      companyId,
     );
-    await requireContractPermissionAction("pricing.publish");
+    await requireContractPermissionAction("pricing.publish", companyId);
     if (!companyId) throw new Error("Bolag saknas.");
     await assertUserCanOperateCompany(actor.userId, companyId);
     await requireCompanyOperationalForWrites(companyId);
@@ -1049,7 +1052,7 @@ export async function unpublishContractChannelAction(formData: FormData) {
   let channel: ContractPublicationChannel;
   try {
     channel = contractChannel(channelInput);
-    const actor = await requireContractPermissionAction("contracts.pause");
+    const actor = await requireContractPermissionAction("contracts.pause", companyId);
     if (!companyId) throw new Error("Bolag saknas.");
     await assertUserCanOperateCompany(actor.userId, companyId);
     const offerId = getString(formData, "id");
@@ -1093,6 +1096,7 @@ export async function setContractChannelPermissionAction(formData: FormData) {
     channel = contractChannel(channelInput);
     const actor = await requireContractPermissionAction(
       "contracts.permissions.manage",
+      companyId,
     );
     if (!companyId) throw new Error("Bolag saknas.");
     const scopedCompanyId = await assertUserCanOperateCompany(
@@ -1140,7 +1144,7 @@ export async function cleanupUnusedContractDraftsAction(formData: FormData) {
   const apply = getString(formData, "apply") === "true";
   let success: string;
   try {
-    const actor = await requireContractPermissionAction("contracts.delete_unused");
+    const actor = await requireContractPermissionAction("contracts.delete_unused", companyId);
     if (!companyId) throw new Error("Bolag saknas.");
     await assertUserCanOperateCompany(actor.userId, companyId);
     const { data, error } = await contractMutationServiceClient().rpc("gridex_cleanup_unused_contract_drafts", {

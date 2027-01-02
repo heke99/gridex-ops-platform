@@ -20,7 +20,7 @@ export const SIGNING_LINK_NOT_PERMITTED_MESSAGE =
   "Avtalet skapades, men din roll får inte skicka signeringslänkar. Be en kollega som får skicka avtal att skicka länken från kundkortet.";
 
 export const SIGNING_LINK_DRAFT_MESSAGE =
-  "Avtalet sparades som utkast. Signeringslänk för engångsavtal kan inte skickas automatiskt ännu.";
+  "Avtalet har ett eget pris och sparades som utkast. Bolagets ägare eller en bolagsansvarig skickar det för underskrift från kundkortet.";
 export const SIGNING_LINK_SITE_REQUIRED_MESSAGE =
   'Avtalet behöver en verifierad koppling till kundens anläggning. Välj och spara anläggningen på kundkortets avtal innan signeringslänken skickas.';
 

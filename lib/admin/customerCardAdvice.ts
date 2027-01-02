@@ -1,3 +1,4 @@
+import { OWN_PRICE_AUTHOR_REQUIRED, SAVED_TERMS_REQUIRED } from '@/lib/customer-contracts/ownPriceAuthor'
 import { isSigningRefusalMessage, PRICE_AREA_MISSING_MESSAGE, PRICE_ROW_MISSING_MESSAGE } from '@/lib/customer-contracts/signingRefusal'
 import { INCOMPLETE_DRAFT_SIGNING_MESSAGE } from '@/lib/customer-contracts/organizationSigning'
 import { INVOICE_FEE_REFUSED_MESSAGE } from '@/lib/customer-contracts/invoiceFeeRule'
@@ -45,7 +46,7 @@ const signatureMessages = new Set([
   'Avtalet behöver en verifierad koppling till kundens anläggning. Välj och spara anläggningen på kundkortets avtal innan signeringslänken skickas.',
   'Kunden måste ha en giltig e-postadress för online-signering.',
   'Använd den e-postadress som är sparad på kundkortet.',
-  'En avtalsansvarig behöver först färdigställa avtalets priser och villkor.',
+  SAVED_TERMS_REQUIRED, OWN_PRICE_AUTHOR_REQUIRED,
   'Spara först kundens e-postadress på kundkortet.',
   'Signeringsläget har ändrats. Ladda om sidan innan du skapar en ny länk.',
   'Nya avtal om elproduktion är avstängda för bolaget. Avtalet kan inte skapas, skickas för signering eller signeras. Löpande avtal påverkas inte.',

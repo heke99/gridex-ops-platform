@@ -13,7 +13,7 @@ const privateDetail = 'PGRST202 public.customer_contracts PRIVATE_DETAIL'
 
 it.each([
   earlyStartError, signatureEvidenceAdvice, INCOMPLETE_DRAFT_SIGNING_MESSAGE, INVOICE_FEE_REFUSED_MESSAGE,
-  'En avtalsansvarig behöver först färdigställa avtalets priser och villkor.',
+  'Bolagets ägare eller en bolagsansvarig behöver först färdigställa avtalets priser och villkor.',
   'Kunden hanteras av behörig handläggare.',
   'Ditt medlemskap i bolaget behöver vara aktivt för att begära underskrift.',
   'Använd den e-postadress som är sparad på kundkortet.',

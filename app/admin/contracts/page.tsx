@@ -63,6 +63,7 @@ import {
 import { formatStatusLabel } from '@/lib/ui/format'
 import { canPresentAdminAction, canPresentOperationalAction } from "@/lib/admin/actionPresentation";
 import { hasDelegatableContractRole } from "@/lib/contracts/permissions";
+import CompanyContractAuthoring from "./CompanyContractAuthoring";
 
 export const dynamic = "force-dynamic";
 
@@ -218,6 +219,7 @@ async function TenantCustomerContracts({
   permissions,
   roles = [],
   isPlatformAdmin,
+  authoring,
 }: {
   companyId: string;
   companyName: string | null;
@@ -228,6 +230,7 @@ async function TenantCustomerContracts({
   permissions: string[];
   roles?: string[];
   isPlatformAdmin: boolean;
+  authoring: { editOfferId?: string; zeroInvoiceFee: boolean; view: ContractAdminView; page: number };
 }) {
   // OPS-1711-09: offer a link only when its target page admits the reader, and
   // label it after read or edit rights on that page.
@@ -242,7 +245,7 @@ async function TenantCustomerContracts({
   const supabase = await createSupabaseServerClient();
   // OPS-1711-08: offer only the channel transitions this user may perform for this company.
   const hasContractChannelRole = isPlatformAdmin || hasDelegatableContractRole(roles);
-  const [catalog, legalProfile, legalOverrides, readiness, contractResult, canPauseChannel, canActivateInternal, canActivateWebsite] =
+  const [catalog, legalProfile, legalOverrides, readiness, contractResult, canPauseChannel, canActivateInternal, canActivateWebsite, canCreateContract] =
     await Promise.all([
       listCanonicalContractCatalog(companyId),
       getTenantLegalProfile(companyId),
@@ -255,6 +258,8 @@ async function TenantCustomerContracts({
       hasContractChannelRole ? canPresentAdminAction(["contracts.pause"]) : false,
       hasContractChannelRole ? canPresentOperationalAction({ allOf: ["contracts.publish.internal", "pricing.publish"] }, companyId) : false,
       hasContractChannelRole ? canPresentOperationalAction({ allOf: ["contracts.publish.website", "pricing.publish"] }, companyId) : false,
+      // Samma roll, rättigheter och bolagsläge som när avtalet sparas.
+      hasContractChannelRole ? canPresentOperationalAction({ allOf: ["contracts.create", "pricing.write"] }, companyId) : false,
     ]);
   const contracts = contractResult.rows;
   const contractTotal = contractResult.total;
@@ -295,6 +300,14 @@ async function TenantCustomerContracts({
         {/* OPS-1711-13: the channel action reports both outcomes back to this view. */}
         <ActionBanner success={actionSuccess} error={actionError} />
         <Link href="/admin/contracts/grid-owners" className="inline-block text-emerald-800 underline">Nätägaravtal och ombud</Link>
+        {canCreateContract ? (
+          <CompanyContractAuthoring
+            companyId={companyId}
+            {...authoring}
+            canEdit={hasPermissionRequirement(permissions, { allOf: ["contracts.edit_draft", "contracts.create_version"] })}
+            canActivate={hasPermissionRequirement(permissions, { allOf: ["contracts.publish", "pricing.publish"] })}
+          />
+        ) : null}
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">
             Avtalsutbud
@@ -304,8 +317,11 @@ async function TenantCustomerContracts({
           </h2>
           <p className="mt-2 text-sm text-slate-600">
             {canPauseChannel || canActivateInternal || canActivateWebsite
-              ? "Här väljer du i vilka säljkanaler avtalen erbjuds och under vilken period. Pris, lagkrav och avtalsversion sätts av Gridex."
-              : "Här ser du vilka avtalsversioner bolaget har. Pris, lagkrav och avtalsversion sätts av Gridex."}
+              ? "Här väljer du i vilka säljkanaler avtalen erbjuds och under vilken period."
+              : "Här ser du vilka avtalsversioner bolaget har."}{" "}
+            {canCreateContract
+              ? "Bolagets egna avtal och priser ändrar du under Bolagets avtal. Lagkrav och juridiska texter sätts av Gridex."
+              : "Pris, lagkrav och avtalsversion sätts av Gridex."}
           </p>
           <div className="mt-6 grid gap-4">
             {catalog.length === 0 ? (
@@ -966,6 +982,13 @@ export default async function AdminContractsPage({
       permissions: admin.permissions,
       roles: admin.roles,
       isPlatformAdmin: admin.isPlatformAdmin,
+      authoring: {
+        editOfferId,
+        zeroInvoiceFee,
+        // Ett nytt avtal är först ett utkast. Börja därför där om inget annat är valt.
+        view: parseContractAdminView(firstSearchValue(resolvedSearchParams.view) ?? "draft"),
+        page: currentPage,
+      },
     });
   }
   let offers: ContractOfferRow[] = [];
@@ -1103,7 +1126,7 @@ export default async function AdminContractsPage({
     <div className="min-h-screen">
       <AdminHeader
         title="Avtal och kampanjer"
-        subtitle="Endast en plattformsadministratör får skapa, ändra och publicera avtalsmallar, kampanjer och prisvillkor. Elbolagsadmin arbetar med kunder och publicerade avtal men äger inte pris-/avtalslogiken."
+        subtitle="Skapa, ändra och publicera avtal, kampanjer och prisvillkor för valt bolag. Bolagets ägare och bolagsansvariga kan också skapa avtal för sitt eget bolag."
         userEmail={admin.email}
       />
 

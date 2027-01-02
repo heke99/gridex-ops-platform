@@ -67,6 +67,8 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
     canReadInfoRequests: canPresentAdminLink(access, { anyOf: ["customers.read", "poa.read", "metering.read"] }),
     canRequestData: canRegister && await canPresentAdminAction([MASTERDATA_PERMISSIONS.WRITE]),
     canUploadSignedContract: canRegister && canPresentAdminLink(access, { allOf: ["contracts.create"] }),
+    // Samma rättigheter som när ett avtal med eget pris görs klart för underskrift.
+    canAuthorContract: canPresentAdminLink(access, { allOf: ["contracts.write", "contracts.create", "pricing.write"] }),
   };
   // Databasen visar beslutet bara för ägaren och superadmin. Övriga får en allmän text.
   const firstSwitchDone = await readFirstZ03Status(companyId).then(status => status.allowed, () => undefined);

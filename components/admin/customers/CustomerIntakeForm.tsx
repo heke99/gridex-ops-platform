@@ -1,5 +1,6 @@
 "use client";
 
+import { OWN_PRICE_DRAFT_ADVICE } from "@/lib/customer-contracts/ownPriceAuthor";
 import { MeteringPointIdInput } from '@/components/metering/MeteringPointIdInput'
 import { noticePeriodText } from "@/lib/customer-contracts/noticePeriod";
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
@@ -75,6 +76,8 @@ type NextStepAccess = {
   canRequestData: boolean;
   /** Saving an already signed agreement is accepted only for roles that may create contracts. */
   canUploadSignedContract?: boolean;
+  /** Får göra klart ett avtal med eget pris och skicka det för underskrift. */
+  canAuthorContract?: boolean;
 };
 const noNextStepAccess: NextStepAccess = {
   canReadCustomer: false, canReadContracts: false, canReadInfoRequests: false, canRequestData: false,
@@ -118,12 +121,17 @@ function ContractSigningMethodFields({
   customerEmail,
   canUploadSigned,
   firstSwitchDone,
+  ownPrice,
+  canAuthorContract,
 }: {
   state: IntakeActionState;
   offerTypes: Record<string, string>;
   customerEmail: string;
   canUploadSigned: boolean;
   firstSwitchDone?: boolean;
+  /** Avtalet får ett handskrivet pris i stället för prislistans. */
+  ownPrice: boolean;
+  canAuthorContract: boolean;
 }) {
   const [method, setMethod] = useState<string>(
     parseContractSigningMethod(state.values.contractSigningMethod) ?? "",
@@ -161,7 +169,15 @@ function ContractSigningMethodFields({
         ))}
       </div>
       <FieldError state={state} name="contractSigningMethod" />
-      {method === "send_for_signing" ? (
+      {ownPrice && !canAuthorContract ? (
+        <p role="status" className="rounded-2xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">{OWN_PRICE_DRAFT_ADVICE}</p>
+      ) : null}
+      {ownPrice && canAuthorContract && method === "send_for_signing" ? (
+        <p role="status" className="rounded-2xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          Avtal med eget pris sparas först som utkast. Öppna avtalet på kundkortet när kunden är sparad och skicka det därifrån.
+        </p>
+      ) : null}
+      {method === "send_for_signing" && !ownPrice ? (
         email ? (
           <p className="rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
             Avtalet sparas som Väntar signering och signeringslänken skickas till <span className="font-semibold">{email}</span> när kunden skapas.
@@ -172,7 +188,7 @@ function ContractSigningMethodFields({
           </p>
         )
       ) : null}
-      {method === "send_for_signing" && firstSwitchDone !== true ? (
+      {method === "send_for_signing" && !ownPrice && firstSwitchDone !== true ? (
         <p role="status" className="rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
           {firstSwitchDone === false ? "Bolagets första anmälan om leverantörsbyte är inte klar än." : "Är det här bolagets första kund?"}{" "}
           Avtalet och signeringslänken skickas direkt när du skapar kunden. Ägaren ska godkänna den första anmälan innan kunden signerar.
@@ -569,6 +585,7 @@ export default function CustomerIntakeForm({
   const [startMode, setStartMode] = useState(state.values.requestedStartMode ?? "earliest_possible");
   const [selectedOfferId, setSelectedOfferId] = useState(state.values.contractOfferId ?? "");
   const [contractTypeOverride, setContractTypeOverride] = useState(state.values.contractTypeOverride ?? "");
+  const [overrideReason, setOverrideReason] = useState(state.values.overrideReason ?? "");
   const [customerEmail, setCustomerEmail] = useState(state.values.email ?? "");
   // React resets the form after each submit; follow the values the action returned.
   const [syncedValues, setSyncedValues] = useState(state.values);
@@ -578,10 +595,14 @@ export default function CustomerIntakeForm({
     setStartMode(state.values.requestedStartMode ?? "earliest_possible");
     setSelectedOfferId(state.values.contractOfferId ?? "");
     setContractTypeOverride(state.values.contractTypeOverride ?? "");
+    setOverrideReason(state.values.overrideReason ?? "");
     setCustomerEmail(state.values.email ?? "");
   }
   const selectedOffer = contractOffers.find((offer) => offer.id === selectedOfferId) ?? null;
   const hasContract = Boolean(selectedOfferId || contractTypeOverride);
+  // Utan avtalsmall, eller med en angiven orsak till avvikelse, sparas avtalet med eget pris.
+  const ownPrice = hasContract && (!selectedOfferId || Boolean(overrideReason.trim()));
+  const canAuthorContract = nextStepAccess.canAuthorContract === true;
   const fieldErrors = state.fieldErrors;
   const missingOwner = state.gridOwnerMissing === true;
   const needsCommittedReview = state.status === "committed_review";
@@ -1192,6 +1213,8 @@ export default function CustomerIntakeForm({
                 customerEmail={customerEmail}
                 canUploadSigned={nextStepAccess.canUploadSignedContract === true}
                 firstSwitchDone={firstSwitchDone}
+                ownPrice={ownPrice}
+                canAuthorContract={canAuthorContract}
                 offerTypes={Object.fromEntries(contractOffers.map((offer) => [offer.id, offer.consent_contract_type ?? offer.contract_type]))}
               />
             </>
@@ -1258,13 +1281,19 @@ export default function CustomerIntakeForm({
             </div>
           </details>
 
-          <details className="min-w-0 rounded-2xl border border-slate-200 p-3 md:col-span-2" data-contract-overrides>
+          <details className="min-w-0 rounded-2xl border border-slate-200 p-3 md:col-span-2" data-contract-overrides
+            onInput={(event) => {
+              if (event.target instanceof HTMLInputElement && event.target.name === "overrideReason") setOverrideReason(event.target.value);
+            }}>
             <summary className="cursor-pointer text-sm font-semibold text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">
               Ändra pris och villkor för den här kunden
             </summary>
             <p className="mt-2 text-xs leading-5 text-slate-600">
               Fälten fylls i från vald avtalsmall. Ändra bara det som ska avvika för just den här kunden och ange orsaken.
             </p>
+            {canAuthorContract ? null : (
+              <p className="mt-2 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">{OWN_PRICE_DRAFT_ADVICE}</p>
+            )}
             <div className="mt-3 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
               <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
                 <span className="text-slate-700">Avtalstyp</span>
