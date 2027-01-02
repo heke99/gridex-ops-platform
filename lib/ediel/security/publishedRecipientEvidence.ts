@@ -2,7 +2,7 @@ import 'server-only'
 import { createHash, X509Certificate } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
-import { proposedProductionLeafValid } from '@/lib/ediel/security/certificateTrust'
+import { CERTIFICATE_CHECK_UNAVAILABLE, proposedProductionLeafValid } from '@/lib/ediel/security/certificateTrust'
 import { readEdielIssuerEvidence } from '@/lib/ediel/security/issuerCandidates'
 import { crlDerToPem, parseCrl, verifyCrlSignature } from '@/lib/ediel/security/crl/derCrl'
 
@@ -50,7 +50,7 @@ type Evidence = Pick<Scope, 'companyId'|'ownerId'|'planId'|'routeId'|'environmen
   binding:Source['binding']
   leaves:Array<Decision & Pick<Recipient,'id'|'fingerprintSha256'>>
 }
-export type RecipientHold='issuer_not_approved'|'certificate_revoked'|'weak_key'|'wrong_certificate'|'certificate_check_failed'
+export type RecipientHold='issuer_not_approved'|'certificate_revoked'|'weak_key'|'wrong_certificate'|'certificate_not_verified'|'check_unavailable'
 // Both methods must be owned by the authenticated server. Read the current
 // committed plan, all effective roots and the complete 79093 binding under
 // the same locks. Compare in a fresh transaction by calling 79260 with the
@@ -146,9 +146,9 @@ export async function comparePublishedRecipients(
           registrationId:decision.decisionId, registerVersion:source.sourceSha256,
           recipientFingerprints:fingerprints, anchors:[ca.toString()], intermediates:[], crls:[crlPem],
         },
-      },...(port.explain?[(hold:{code:string;revoked:boolean})=>port.explain!(hold.revoked?'certificate_revoked':
+      },...(port.explain?[(hold:{code:string;revoked:boolean})=>port.explain!(hold.code===CERTIFICATE_CHECK_UNAVAILABLE?'check_unavailable':hold.revoked?'certificate_revoked':
         hold.code==='certificate_policy_key_not_rsa_2048_or_4096'?'weak_key':
-        hold.code==='certificate_policy_oid_missing'?'wrong_certificate':'certificate_check_failed')]:[]))) return held
+        hold.code==='certificate_policy_oid_missing'?'wrong_certificate':'certificate_not_verified')]:[]))) return held
       leaves.push({id:ids[index],fingerprintSha256:fingerprints[index],...decision})
     }
     // Explicit PKIX proof only for this invocation. Any new/changed/removed leaf,

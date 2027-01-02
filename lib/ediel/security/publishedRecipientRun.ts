@@ -1,6 +1,7 @@
 import 'server-only'
 import { z } from 'zod'
 import { supabaseService } from '@/lib/supabase/service'
+import { opensslRuntimeStatus } from './opensslRuntime'
 import { planPublishedLookups } from './publishedRecipientBatch'
 import { reviewPublishedRecipientBatch } from './publishedRecipientBatchReview'
 import { executePublishedRecipients } from './publishedRecipientExecution'
@@ -10,7 +11,7 @@ import { runRecipientCheck } from './recipientReviewer'
 // Start no new recipient after this, so that the last one ends within five minutes.
 // Counted from the start of the whole job, also when something else ran first.
 const START_LIMIT_MS = 150_000
-const MAX_PER_RUN = 8
+const MAX_PER_RUN = 12
 // The directory or the database is probably down. The next run tries again.
 const MAX_UNCLEAR_IN_A_ROW = 3
 
@@ -32,7 +33,7 @@ type Outcome = { outcome: 'checked' | 'held' | 'unclear'; reason: string | null 
 // What the read before the check says when there is nothing to look up.
 const notSelected: Record<string, string> = { source: 'register_unclear', route: 'route_unclear', inventory: 'details_conflict', absent: 'no_certificate' }
 // Nothing was decided about the grid owner. Worth another try the same day.
-const technical = new Set(['not_confirmed', 'source_changed', 'stale', 'pending'])
+const technical = new Set(['check_unavailable', 'not_confirmed', 'source_changed', 'stale', 'pending'])
 
 /** The same check as before, for one recipient named by the database. The reason only
  * explains the result. Registration still requires every check in code and in SQL. */
@@ -56,7 +57,7 @@ async function check({ companyId, actorUserId, receiver: wanted }: Claim): Promi
       let detail: string | null = null
       const report = await reviewPublishedRecipientBatch(batch, observe, (_receiver, why) => { detail = why })
       const held = report.rows[0]?.reason ?? null
-      reason = held === 'comparison' ? detail ?? 'certificate_check_failed' : held
+      reason = held === 'comparison' ? detail ?? 'certificate_not_verified' : held
       within(120_000)
       return report
     },
@@ -76,6 +77,8 @@ async function check({ companyId, actorUserId, receiver: wanted }: Claim): Promi
 export async function runRecipientChecks(person: string | null = null, started = Date.now()) {
   const count = { checked: 0, held: 0, unclear: 0 }
   const end = (stopped: string) => ({ ...count, stopped })
+  // Without the program no certificate can be judged. Claim nobody, so that nobody is blamed.
+  if (!(await opensslRuntimeStatus()).available) return end('check_unavailable')
   let unclear = 0
   for (let n = 0; n < MAX_PER_RUN; n++) {
     if (Date.now() - started >= START_LIMIT_MS) return end('time')

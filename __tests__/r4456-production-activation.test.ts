@@ -201,7 +201,7 @@ describe('nekas', () => {
 })
 
 describe('sidan', () => {
-  it('visar UTILTS-rutten som saknas och hur den skapas', async () => {
+  it('visar UTILTS-vägen som saknas och att den öppnas av sig själv', async () => {
     await quiet(`update ediel_route_profiles set is_enabled=false where id='${UTILTS_ROUTE}'`)
     const { readProductionActivationOptions, readProductionBlock } = await import('@/lib/ediel/productionActivation')
     const { ProductionApprovalPanel } = await import('@/components/admin/go-live/ProductionApprovalPanel')
@@ -210,7 +210,7 @@ describe('sidan', () => {
     const html = renderToStaticMarkup(ProductionApprovalPanel({ companyId: GRIDEX, readiness: { blockingIssues: [] } as never, options, block: await readProductionBlock(GRIDEX) }))
     expect(html).toContain('Elhandlare, PRODAT: omfattas')
     expect(html).toContain('Elhandlare, UTILTS: omfattas inte')
-    expect(html).toContain(`/admin/platform/go-live/${GRIDEX}/route-wizard`)
+    expect(html).toContain('Vägen öppnas av sig själv när nätägarna är godkända'); expect(html).not.toContain('route-wizard')
     expect(html).toContain('Inget skickas.')
     expect(html).toContain('Bolaget är spärrat')
     expect(html).not.toContain('message_id')

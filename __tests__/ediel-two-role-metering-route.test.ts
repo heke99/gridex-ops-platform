@@ -261,6 +261,32 @@ it('två roller: alla rutor ikryssade räcker, elhandlaren får vägen, energitj
   expect(await capability('supplier')).toMatchObject({ ready: false, routes: [] })
 }, 120_000)
 
+it('i drift innan nätägarna är godkända: två saker väntar, och båda löser sig utan att någon väg skapas för hand', async () => {
+  await migrate(); await company(2); await legacyRoutes([1], GRIDEX, SENDER, ACTOR_SETTING); await offer()
+  // Elhandlaren har redan en väg för PRODAT som skapades i guiden och saknar koppling till registret.
+  const x = network(1)
+  await seed(db, `insert into communication_routes(id,company_id,route_name,is_active,route_scope,route_type,target_system,target_email,environment_type)
+      values ('${uid(99201)}','${GRIDEX}','Guiden PRODAT',true,'supplier_switch','ediel_partner','production_ediel','${x.address}','production');
+    insert into ediel_route_profiles(id,company_id,communication_route_id,environment,environment_type,route_name,sender_ediel_id,own_ediel_id,message_family,application_reference,is_active,is_enabled,production_mode,is_production_ready,actor_setting_id,receiver_source,mailbox_id,metadata)
+      values ('${uid(99202)}','${GRIDEX}','${uid(99201)}','production','production','Guiden PRODAT','${SENDER}','${SENDER}','PRODAT','23-DDQ-PRODAT',true,true,'disabled',false,'${ACTOR_SETTING}','selected_metering_point_grid_owner',(select id from ediel_mailboxes where environment='production' and is_active limit 1),'{}');
+    update platform_actor_routes set auto_send_allowed=false`)
+  const { retryPendingProductionApprovals, approvalGaps } = await import('@/lib/ediel/productionAttestation')
+  const waiting = async () => approvalGaps({ companyId: GRIDEX, selection: BOTH, heldDigest: null, options: await options(), readiness: null })
+  expect(await pressApprove()).toMatchObject({ status: 'prepared' })
+  const gaps = await waiting()
+  expect(gaps.map(gap => gap.text).sort()).toEqual(['Elhandlare, UTILTS', 'Energitjänsteföretag, PRODAT'].map(name => `Väntar på nätägarna (${name}). Vägen öppnas av sig själv när nätägarna är godkända. Du behöver inte skapa någon väg.`))
+  expect(gaps.every(gap => gap.href === '/admin/ediel/certificate-trust/platform#send-approval')).toBe(true)
+  const approve = (family: string) => seed(db, `update platform_actor_routes set auto_send_allowed=true where registry_market='EL' and message_family='${family}'`)
+  await approve('UTILTS')
+  expect(await retryPendingProductionApprovals()).toMatchObject({ activated: 0, waiting: 1 })
+  expect((await waiting()).map(gap => gap.text)).toEqual([expect.stringContaining('(Energitjänsteföretag, PRODAT)')])
+  expect(await publishable()).toEqual({ ready: true, blockers: [] })
+  await approve('PRODAT')
+  expect(await retryPendingProductionApprovals()).toMatchObject({ activated: 1, waiting: 0 })
+  expect(await waiting()).toEqual([])
+  expect((await options()).capabilities.find(row => row.actorRole === 'esco' && row.messageFamily === 'PRODAT')).toMatchObject({ ready: true })
+}, 120_000)
+
 it.each([['äldre vägar', true], ['inga äldre vägar', false]])('en roll fungerar som förut: %s', async (_, legacy) => {
   const run = async () => {
     await company(1); if (legacy) await legacyRoutes([1], GRIDEX, SENDER, ACTOR_SETTING); await offer()

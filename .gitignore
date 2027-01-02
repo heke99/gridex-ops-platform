@@ -15,6 +15,7 @@
 /e2e-artifacts
 
 # next.js
+/.openssl-runtime/
 /.next/
 /out/
 

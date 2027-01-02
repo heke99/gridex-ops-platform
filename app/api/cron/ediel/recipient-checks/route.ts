@@ -33,7 +33,10 @@ async function executeScheduledJob(request: NextRequest) {
       console.error('[ediel-recheck-registry-grid-owners]', error instanceof Error ? error.message : 'failed')
       return { stopped: 'failed' }
     })
-    return NextResponse.json({ ok: true, registry, rechecked, result: await runRecipientChecks(null, started) })
+    const result = await runRecipientChecks(null, started)
+    // The job watch raises the alarm on this answer. The next run tries again.
+    const ok = result.stopped !== 'check_unavailable'
+    return NextResponse.json({ ok, registry, rechecked, result }, { status: ok ? 200 : 503 })
   } catch (error) {
     return internalApiError({ context: 'ediel-recipient-checks-cron', error, code: 'ediel_recipient_checks_failed', message: 'Nätägarnas certifikat kunde inte kontrolleras.' })
   }

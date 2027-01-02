@@ -1,16 +1,14 @@
 import { X509Certificate, createHash } from 'node:crypto'
-import { execFile } from 'node:child_process'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
+import { runOpenssl, opensslRefused } from '@/lib/ediel/security/opensslExec'
 import { supabaseService } from '@/lib/supabase/service'
 import {currentPreviousCrlException} from '@/lib/ediel/transport/exception/source'
 import {verifyPreviousSignedCrlCryptography} from '@/lib/ediel/transport/exception/previousCrl'
 import { checkSvkCertificatePolicy } from '@/lib/ediel/security/certificatePolicy'
 import { newestCrlPerIssuer, readCrlTimes } from '@/lib/ediel/security/crl/crlTimes'
 import { certificateSubjectDer, crlDerToPem } from '@/lib/ediel/security/crl/derCrl'
-const execute = promisify(execFile)
 export type EdielCertificateTrustScope = { companyId: string; environment: 'test' | 'production'; receiverEdielId: string }
 export type EdielCertificateTrustAuthority = EdielCertificateTrustScope & {
   registrationId: string; registerVersion: string; originalReference: string; originalSha256: string; authorizationReference: string;
@@ -25,6 +23,8 @@ export type EdielCertificateTrustAuthority = EdielCertificateTrustScope & {
 /** usedForRecipient: the newest list from a CA in this recipient's chain. */
 export type EdielCertificateCrlTimes = { sha256: string; thisUpdate: string; nextUpdate: string; usedForRecipient: boolean }
 export type EdielCertificateTrustResult = { verified: false; code: string; revoked?: true } | { platformCertificateId?: string; previousCrl?: boolean; crlTimes?: EdielCertificateCrlTimes[]; verified: true; registrationId: string; registerVersion: string; leafFingerprint: string; chainFingerprints: string[]; crlSha256: string[]; verifiedAt: string }
+/** The check could not be run here. Says nothing about the certificate, and still stops. */
+export const CERTIFICATE_CHECK_UNAVAILABLE = 'certificate_check_program_unavailable'
 const fingerprint = (certificate: X509Certificate) => certificate.fingerprint256.replaceAll(':', '').toLowerCase()
 function certificateTimeValid(c: X509Certificate, now: Date) { return Date.parse(c.validFrom) <= now.getTime() && Date.parse(c.validTo) > now.getTime() }
 function bounded(values: unknown): values is string[] { return Array.isArray(values) && values.length <= 16 && values.every(value => typeof value === 'string' && value.length > 0 && value.length <= 1_048_576) }
@@ -121,7 +121,7 @@ async function verifyPublicChain(input: ChainInput, now: Date): Promise<EdielCer
     // chain, and freshness unless the previous list is in use. Default host CA
     // stores are explicitly excluded. No historical replay time may substitute
     // for the live transport verification instant.
-    await execute('openssl', ['verify', '-no-CApath', '-no-CAstore', '-CAfile', caPath, ...(intermediates.length ? ['-untrusted', intermediatePath] : []),
+    await runOpenssl(['verify', '-no-CApath', '-no-CAstore', '-CAfile', caPath, ...(intermediates.length ? ['-untrusted', intermediatePath] : []),
       '-CRLfile', crlPath, '-crl_check_all', '-purpose', 'smimeencrypt', ...(previousCrl ? ['-no_check_time'] : ['-attime', String(Math.floor(now.getTime() / 1000))]), leafPath], { timeout: 10_000, maxBuffer: 65_536 })
     return { verified: true, registrationId: authority.registrationId, registerVersion: authority.registerVersion, leafFingerprint: fingerprint(leaf),
       chainFingerprints: chain.map(fingerprint), crlSha256: authority.crls.map(crl => createHash('sha256').update(crl, 'utf8').digest('hex')), verifiedAt: now.toISOString(),
@@ -129,6 +129,8 @@ async function verifyPublicChain(input: ChainInput, now: Date): Promise<EdielCer
   } catch (error) {
     // OpenSSL verification error 23 is X509_V_ERR_CERT_REVOKED.
     const output = error as { stdout?: unknown; stderr?: unknown }
+    // Only an answer from OpenSSL says anything about the certificate.
+    if (!opensslRefused(error)) return held(CERTIFICATE_CHECK_UNAVAILABLE)
     return /^error 23 at \d+ depth lookup/m.test(`${output.stdout ?? ''}\n${output.stderr ?? ''}`) ? { verified: false, code: pkixHeld, revoked: true } : held(pkixHeld)
   }
   finally { if (directory) await rm(directory, { recursive: true, force: true }) }

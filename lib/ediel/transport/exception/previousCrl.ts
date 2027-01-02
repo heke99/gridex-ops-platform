@@ -1,11 +1,10 @@
 import {X509Certificate,createHash} from 'node:crypto'
-import {execFile} from 'node:child_process'
 import {mkdtemp,writeFile,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {promisify} from 'node:util'
+import {runOpenssl} from '@/lib/ediel/security/opensslExec'
 import type {EdielCertificateTrustAuthority,EdielCertificateTrustResult,EdielCertificateTrustScope} from '@/lib/ediel/security/certificateTrust'
-const execute=promisify(execFile),sha=(s:string)=>createHash('sha256').update(s,'utf8').digest('hex')
+const sha=(s:string)=>createHash('sha256').update(s,'utf8').digest('hex')
 const fp=(c:X509Certificate)=>c.fingerprint256.replaceAll(':','').toLowerCase()
 const current=(c:X509Certificate,n:Date)=>Date.parse(c.validFrom)<=n.getTime()&&Date.parse(c.validTo)>n.getTime()
 const serial=(s:string)=>BigInt('0x'+s.replaceAll(':','')).toString(16)
@@ -38,7 +37,7 @@ export async function verifyPreviousSignedCrlCryptography(input:{scope:EdielCert
   directory=await mkdtemp(join(tmpdir(),'ediel-prior-crl-'))
   const leafPath=join(directory,'leaf.pem'),caPath=join(directory,'ca.pem'),intermediatePath=join(directory,'intermediates.pem')
   await Promise.all([writeFile(leafPath,input.leafPem,{mode:0o600}),writeFile(caPath,a.anchors.join('\n'),{mode:0o600}),writeFile(intermediatePath,a.intermediates.join('\n'),{mode:0o600})])
-  const run=async(args:string[])=>(await execute('openssl',args,{timeout:10000,maxBuffer:65536})).stdout
+  const run=async(args:string[])=>(await runOpenssl(args,{timeout:10000,maxBuffer:65536})).stdout
   await run(['verify','-no-CApath','-no-CAstore','-CAfile',caPath,...(a.intermediates.length?['-untrusted',intermediatePath]:[]),
    '-purpose','smimeencrypt','-attime',String(Math.floor(n.getTime()/1000)),leafPath])
   const currentCdps=new Set<string>()
@@ -66,7 +65,7 @@ export async function verifyPreviousSignedCrlCryptography(input:{scope:EdielCert
    const matches=issuerNames.flatMap((name,index)=>name===issuerName?[index]:[])
    if(matches.length!==1||verifiedIssuers.has(matches[0]))return held()
    const issuerIndex=matches[0]
-   const signature=await execute('openssl',['crl','-in',path,'-noout','-verify','-CAfile',issuerPaths[issuerIndex]],{timeout:10000,maxBuffer:65536})
+   const signature=await runOpenssl(['crl','-in',path,'-noout','-verify','-CAfile',issuerPaths[issuerIndex]],{timeout:10000,maxBuffer:65536})
    // Some OpenSSL versions exit zero after printing a failed CRL signature
    // verification. This command must explicitly confirm cryptographic success.
    if(signature.stdout.trim()!==''||signature.stderr.trim()!=='verify OK')return held()

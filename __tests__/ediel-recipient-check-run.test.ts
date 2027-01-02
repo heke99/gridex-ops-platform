@@ -12,6 +12,8 @@ vi.mock('@/lib/ediel/security/publishedRecipientPreview', () => ({ loadPublished
 vi.mock('@/lib/ediel/security/publishedRecipientBatchReview', () => ({ reviewPublishedRecipientBatch: io.review }))
 vi.mock('@/lib/ediel/security/publishedRecipientBatch', () => ({ planPublishedLookups: () => [[{}]] }))
 vi.mock('@/app/admin/ediel/certificate-trust/platform/recipient-check-actions', () => ({ runRecipientChecksNowAction: async () => undefined }))
+const openssl = vi.hoisted(() => ({ status: vi.fn() }))
+vi.mock('@/lib/ediel/security/opensslRuntime', () => ({ opensslRuntimeStatus: openssl.status }))
 import { runRecipientChecks } from '@/lib/ediel/security/publishedRecipientRun'
 import { requireRecipientReviewer } from '@/lib/ediel/security/recipientReviewer'
 import RecipientCheckPanel from '@/app/admin/ediel/certificate-trust/platform/RecipientCheckPanel'
@@ -22,6 +24,7 @@ const actor = id(1), company = id(2)
 let queue: string[], finished: unknown[], valid: boolean
 beforeEach(() => {
   vi.resetAllMocks()
+  openssl.status.mockResolvedValue({ available: true, version: 'OpenSSL 3' })
   queue = ['34001']; finished = []; valid = true
   io.login.mockRejectedValue(Error('login_required'))
   io.load.mockImplementation(async (_a, _c, receiver) => ({ batch: { companyId: company, routes: [{ receiverEdielId: receiver }] }, rootsDigest: '' }))
@@ -57,11 +60,24 @@ it('sparar varför certifikatet inte godtogs', async () => {
   await runRecipientChecks()
   expect(finished).toEqual([['held', 'weak_key']])
 })
-it('stannar efter tre oklara försök i rad och tar högst åtta per körning', async () => {
+it('stannar efter tre oklara försök i rad och tar högst tolv per körning', async () => {
   queue = Array.from({ length: 20 }, (_, n) => String(34001 + n))
   io.execute.mockRejectedValueOnce(Error()).mockRejectedValueOnce(Error()).mockRejectedValueOnce(Error())
   expect(await runRecipientChecks()).toEqual({ checked: 0, held: 0, unclear: 3, stopped: 'unclear' })
-  expect(await runRecipientChecks()).toMatchObject({ checked: 8, stopped: 'enough' })
+  expect(await runRecipientChecks()).toMatchObject({ checked: 12, stopped: 'enough' })
+})
+it('utan kontrollprogram prövas ingen nätägare, och jobbet svarar med fel så att vakten larmar', async () => {
+  openssl.status.mockResolvedValue({ available: false, code: 'openssl_runtime_missing' })
+  expect(await runRecipientChecks()).toEqual({ checked: 0, held: 0, unclear: 0, stopped: 'check_unavailable' })
+  expect([io.rpc.mock.calls.length, finished]).toEqual([0, []])
+  vi.stubEnv('CRON_SECRET', 'ratt'); vi.stubEnv('EDIEL_CRL_REFRESH_CRON_SECRET', '')
+  expect((await GET(new NextRequest('http://localhost/api/cron/ediel/recipient-checks', { headers: { authorization: 'Bearer ratt' } }))).status).toBe(503)
+})
+it('ett avbrott i kontrollprogrammet under körningen sparas som oklart, aldrig som nätägarens fel', async () => {
+  io.review.mockImplementation(async (_batch, _observe, explain) => { explain('34001', 'check_unavailable'); return { rows: [{ reason: 'comparison' }] } })
+  io.execute.mockImplementation(async (_company, port) => { const { batch } = await port.load(actor, company); await port.reviewPublishedRecipientBatch(batch, () => undefined); return { status: 'complete', attempted: false, rows: [{ receiverEdielId: '34001', status: 'held' }] } })
+  await runRecipientChecks()
+  expect(finished).toEqual([['unclear', 'not_finished']])
 })
 it('cronjobbet kräver rätt hemlighet', async () => {
   vi.stubEnv('CRON_SECRET', 'rätt'.replace('ä', 'a')); vi.stubEnv('EDIEL_CRL_REFRESH_CRON_SECRET', '')
