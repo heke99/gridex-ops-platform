@@ -78,7 +78,6 @@ export type RequestMissingFacilityInformationInput = {
   requestType?: string
   channelType?: ManualInformationChannelType
   templateKey?: ManualEmailTemplateKey
-  switchDraft?: import('./manualSwitchDraft').SwitchMailDraft
   requiredScope?: string
 }
 
@@ -260,7 +259,6 @@ async function findValidPowerOfAttorney(input: {
   companyId: string
   customerId: string
   siteId: string
-  poaId?: string
   requiredScope: string
 }): Promise<JsonRecord | null> {
   const siteId = canonicalUuidOrText(input.siteId)
@@ -282,7 +280,6 @@ async function findValidPowerOfAttorney(input: {
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
       .limit(MANUAL_POA_PAGE_SIZE)
-    if (input.poaId) query = query.eq('id', input.poaId)
     if (cursor) {
       query = query.lte('created_at', cursor.createdAt)
         .or(`created_at.lt.${quotePostgrestValue(cursor.createdAt)},id.lt.${quotePostgrestValue(cursor.id)}`)
@@ -540,11 +537,10 @@ async function markRequestNeedsReview(input: {
 export async function requestMissingFacilityInformation(
   input: RequestMissingFacilityInformationInput,
 ): Promise<RequestMissingFacilityInformationResult> {
-  const draft = input.switchDraft
-  const requestType = draft ? 'supplier_switch_manual' : input.requestType ?? 'facility_identifier_lookup'
-  const channelType = draft ? 'supplier_switch_manual' : input.channelType ?? 'facility_information_request'
-  const templateKey = draft ? 'supplier_switch_manual' : input.templateKey ?? 'facility_information_request'
-  const requiredScope = draft ? 'supplier_switch' : input.requiredScope ?? 'facility_information_lookup'
+  const requestType = input.requestType ?? 'facility_identifier_lookup'
+  const channelType = input.channelType ?? 'facility_information_request'
+  const templateKey = input.templateKey ?? 'facility_information_request'
+  const requiredScope = input.requiredScope ?? 'facility_information_lookup'
 
   const blocked = (
     status: ManualInformationRequestStatus,
@@ -560,14 +556,6 @@ export async function requestMissingFacilityInformation(
     nextAction: { code, message },
     blockers: [{ code, message }],
   })
-
-  const changedSwitch = () => blocked('needs_review', 'manual_switch_changed',
-    'Uppgifterna om bytet har ändrats. Kontrollera avtal, fullmakt, anläggning och startdatum innan du går vidare.')
-  const matchesSwitch = (row: JsonRecord) => !draft ||
-    (row.metadata as JsonRecord | null)?.switch_binding === draft.binding
-  const switchEvidence = draft ? { switch_binding: draft.binding, switch_contract: draft.contractId,
-    switch_point: draft.pointId, switch_start: draft.start } : {}
-  if (!draft && [templateKey, requestType].includes('supplier_switch_manual')) return changedSwitch()
 
   // Configuration blockers (missing POA/contact/mailbox) are persisted as
   // request rows so the API/UI always receives a request_id and the blocker is
@@ -586,7 +574,6 @@ export async function requestMissingFacilityInformation(
     const now2 = new Date().toISOString()
     const lookup = { companyId: input.companyId, customerId: input.customerId, siteId: input.siteId, requestType, gridOwnerId: input2.gridOwnerId, siteAddressHash: input2.siteAddressHash }
     let request = await findOpenManualRequest(lookup)
-    if (request && !matchesSwitch(request)) return changedSwitch()
     if (!request) {
       const inserted = await supabaseService
         .from('grid_owner_information_requests')
@@ -611,7 +598,6 @@ export async function requestMissingFacilityInformation(
             source: input.source ?? 'manual_information_orchestrator',
             channel_type: channelType,
             blocked_reason: input2.code,
-            ...switchEvidence,
           },
           created_at: now2,
           updated_at: now2,
@@ -691,10 +677,7 @@ export async function requestMissingFacilityInformation(
 
   // facility_id present -> manual facility request is not needed.
   const facilityId = clean(site.facility_id) ?? clean(site.normalized_facility_id)
-  if (draft && (draft.companyId !== input.companyId || draft.customerId !== input.customerId ||
-      draft.siteId !== input.siteId || draft.gridOwnerId !== site.grid_owner_id ||
-      draft.facilityId !== site.facility_id || draft.addressHash !== site.address_hash)) return changedSwitch()
-  if (facilityId && !draft) {
+  if (facilityId) {
     return {
       status: 'not_needed',
       requestId: null,
@@ -727,7 +710,7 @@ export async function requestMissingFacilityInformation(
     companyId: input.companyId,
     customerId: input.customerId,
     siteId: input.siteId,
-    requiredScope, poaId: draft?.poaId,
+    requiredScope,
   })
   if (!poa) {
     return blockedPersisted({
@@ -782,7 +765,7 @@ export async function requestMissingFacilityInformation(
   const senderReplyTo = manualMailbox.replyToEmail ?? manualMailbox.fromEmail
 
   const now = new Date().toISOString()
-  const requestedFields = draft ? ['supplier_switch_response'] : ['facility_id', 'metering_point_id', 'grid_area_code', 'annual_consumption', 'current_supplier', 'metering_method', 'reporting_frequency']
+  const requestedFields = ['facility_id', 'metering_point_id', 'grid_area_code', 'annual_consumption', 'current_supplier', 'metering_method', 'reporting_frequency']
 
   // An open Ediel facility lookup owns the grid-owner conversation for this
   // site: do not open a parallel manual request.
@@ -799,7 +782,6 @@ export async function requestMissingFacilityInformation(
   const lookup = { companyId: input.companyId, customerId: input.customerId, siteId: input.siteId, requestType, gridOwnerId, siteAddressHash }
   const changedAddress = (issue: { code: string; message: string }) => blocked('needs_review', issue.code, issue.message)
   let request = await findOpenManualRequest(lookup)
-  if (request && !matchesSwitch(request)) return changedSwitch()
   const priorIssue = request && await manualFacilityIssue(input.companyId, request, { site })
   if (priorIssue) return changedAddress(priorIssue)
   const reusedRequest = Boolean(request)
@@ -864,7 +846,6 @@ export async function requestMissingFacilityInformation(
       metadata: {
         source: input.source ?? 'manual_information_orchestrator',
         channel_type: channelType,
-        ...switchEvidence,
         contact_source: contact.source,
         protected_identity: protectedIdentity,
         manual_mailbox_id: manualMailbox.id,
@@ -896,7 +877,6 @@ export async function requestMissingFacilityInformation(
     return blocked('blocked', 'technical_error', 'Begäran kunde inte skapas. Försök igen.')
   }
 
-  if (!matchesSwitch(request)) return changedSwitch()
   const queueMetadataSnapshot = reusedRequest ? initialRequestMetadata : (request.metadata ?? null)
   // A concurrent insert winner may already have received a reply after our
   // original lookup. Never bypass its hold on the uniqueness-recovery path.
@@ -1075,7 +1055,6 @@ export async function requestMissingFacilityInformation(
       nextAction: issues[0], blockers: issues }
   }
   const rendered = renderManualEmailTemplate(templateKey, {
-    switch_start: draft?.start, facility_id: draft?.facilityId,
     case_reference: caseReference,
     customer_number: resolvedCustomerNumber,
     customer_name: resolvedCustomerName,
@@ -1124,14 +1103,6 @@ export async function requestMissingFacilityInformation(
   const latest = await findOpenManualRequest(lookup)
   if (!latest || latest.id !== request.id || latest.customer_id !== request.customer_id) {
     return blocked('needs_review', 'request_changed_before_queue', 'Begäran har ändrats. Granska den aktuella begäran.')
-  }
-  if (!matchesSwitch(latest)) return changedSwitch()
-  if (draft && !receipt && existingOutbox.length) {
-    // Även ett spärrat första mejl eller ett oklart försök behåller sin identitet.
-    const prior = originals[0]
-    const issue = { code: 'manual_switch_pending', message: 'Ett utkast finns redan. Kontrollera mejlet och leveransstatus i ärendet.' }
-    return { status: 'needs_review', requestId, caseReference, channel: 'manual_email', emailOutboxId: clean(prior?.id),
-      poaId: draft.poaId, nextAction: issue, blockers: [issue] }
   }
   const addressIssue = await manualFacilityIssue(input.companyId, latest)
   if (addressIssue) return changedAddress(addressIssue)
@@ -1244,7 +1215,7 @@ export async function requestMissingFacilityInformation(
       external_delivery: true,
       next_attempt_at: now,
       queued_at: now,
-      recipient_resolution: { ...recipientResolution, recipient_contact_channel_id: contact.contactChannelId, attempt, ...switchEvidence },
+      recipient_resolution: { ...recipientResolution, recipient_contact_channel_id: contact.contactChannelId, attempt },
     }
     const queued = await supabaseService
       .from('manual_email_outbox')
@@ -1358,10 +1329,7 @@ export async function requestMissingFacilityInformation(
     })
   }
 
-  const nextAction = draft ? {
-    code: 'manual_switch_prepared',
-    message: 'Granska anmälan och fullmakten. Bolagets ägare behöver godkänna det första mejlet.',
-  } : {
+  const nextAction = {
     code: 'facility_identifier_requested',
     message: 'Anläggnings-ID saknas. Uppgifter har begärts från nätägaren via e-post.',
   }
@@ -1374,7 +1342,7 @@ export async function requestMissingFacilityInformation(
     customerId: input.customerId,
     siteId: input.siteId,
     status: 'manual_email_queued',
-    nextAction: draft ? nextAction.message : 'Begäran är skapad och e-post skickas strax till nätägaren.',
+    nextAction: 'Begäran är skapad och e-post skickas strax till nätägaren.',
     actorUserId: input.actorUserId,
   })
 
@@ -1383,9 +1351,9 @@ export async function requestMissingFacilityInformation(
     customerId: input.customerId,
     customerSiteId: input.siteId,
     actorUserId: input.actorUserId ?? null,
-    eventType: draft ? 'supplier_switch.mail_prepared' : 'manual_facility_request.queued',
-    title: draft ? 'Anmälan om leverantörsbyte förberedd' : 'Begäran köad för utskick',
-    message: draft ? nextAction.message : 'Anläggningsuppgifter begärs från nätägaren via e-post. Utskicket sker strax.',
+    eventType: 'manual_facility_request.queued',
+    title: 'Begäran köad för utskick',
+    message: 'Anläggningsuppgifter begärs från nätägaren via e-post. Utskicket sker strax.',
     status: 'queued',
     severity: 'info',
     source: input.source ?? 'manual_information_orchestrator',

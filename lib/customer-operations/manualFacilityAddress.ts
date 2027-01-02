@@ -20,7 +20,7 @@ function text(value: unknown) {
 }
 
 export function manualFacilityRequest(row: Row) {
-  return (row.request_type === 'facility_identifier_lookup' || row.request_type === 'facility_lookup' || row.request_type === 'supplier_switch_manual')
+  return (row.request_type === 'facility_identifier_lookup' || row.request_type === 'facility_lookup')
     && ['manual_email', 'manual', 'email'].includes(String(row.channel))
 }
 

@@ -342,26 +342,3 @@ it('hittar avtalets fullmakt bakom 20 nyare fullmakter för andra avtal', async 
   for (let index = 0; index < 25; index += 1) io.db.tables.powers_of_attorney.push({ ...original, id: uid(200 + index), contract_id: uid(300 + index), created_at: `2026-09-${String(2 + index % 20).padStart(2, '0')}T10:00:00Z` })
   expect((await context()).evidence).toMatchObject({ authorization: { power_of_attorney_id: poa } })
 })
-
-it('kräver ett uttryckligt registerbesked i rätt bolag före mejl för byte', async () => {
-  const { getGridOwnerVerification } = await import('@/lib/grid-owners/verification')
-  const { manualSwitchOwner } = await import('@/lib/grid-owners/manualSwitchOwner')
-  const row = { grid_owner_id: owner, company_id: null, ediel_id: '34444', verification_status: 'needs_route',
-    platform_market_actor_id: uid(14), can_use_for_utilts: true, can_use_for_prodat: false,
-    can_start_supplier_switch: false, prodat_route_count: 0, verified_for_customer_flow: false }
-  io.db.tables.gridex_verified_grid_owners_v = [row]
-  io.rpc.mockResolvedValue({ data: null, error: null })
-  const manual = async () => manualSwitchOwner(await getGridOwnerVerification(owner, company, { normalSwitch: true, environment: 'company' }), owner)
-  expect(await manual()).toBe(true)
-  for (const change of [{ prodat_route_count: null }, { prodat_route_count: 1 }, { can_use_for_prodat: null },
-    { platform_market_actor_id: null }, { company_id: other }, { can_start_supplier_switch: true }]) {
-    io.db.tables.gridex_verified_grid_owners_v = [{ ...row, ...change }]
-    expect(await manual()).toBe(false)
-  }
-  io.db.tables.gridex_verified_grid_owners_v = [row]
-  io.db.tables.companies[0].operating_environment = 'test'
-  expect(await manual()).toBe(false)
-  io.db.tables.companies[0].operating_environment = 'production'
-  Object.assign(io.db.tables.grid_owners[0], { technical_owner_only: false, platform_market_actor_id: null })
-  expect(await manual()).toBe(false)
-})

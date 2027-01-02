@@ -1,4 +1,3 @@
-import { manualSwitchOwner } from '@/lib/grid-owners/manualSwitchOwner'
 import { gridOwnerSwitchBlockerLabel, UNVERIFIED_GRID_OWNER } from '@/lib/grid-owners/switchBlockerLabel'
 import { readEarlyStartContracts } from '@/lib/customer-legal/earlyStartRequest'
 import { supabaseService } from '@/lib/supabase/service'
@@ -118,7 +117,7 @@ const NEXT_ACTION_BY_CODE: Record<string, string> = {
   authorization_scope_missing: 'Komplettera fullmaktens behörighetsomfattning (authorization scope) innan byte.',
   contract_readiness_unavailable: 'Installera senaste readiness-migration innan leverantörsbyte.',
   grid_owner_not_verified: 'Verifiera nätägaren (rutt/certifikat/Ediel-ID) innan byte.',
-  grid_owner_no_electronic_switch: 'Följ mejlet i ärendet vid vanligt leverantörsbyte. Bolagets ägare måste godkänna det första mejlet. Därefter skickas mejl automatiskt när alla kontroller är klara.',
+  grid_owner_no_electronic_switch: 'Kontakta nätägaren och kom överens om hur bytet ska göras. Inget skickas automatiskt.',
   duplicate_open_supplier_switch: 'Invänta eller hantera det befintliga leverantörsbytet.',
   supplier_switch_send_window_not_open: 'Invänta att sändfönstret öppnar.',
   unresolved_negative_ack: 'Hantera den negativa kvittensen innan nytt utskick.',
@@ -493,7 +492,7 @@ export async function checkSupplierSwitchReadiness(
           verification.canStartSupplierSwitch ||
           (verification.verifiedForCustomerFlow && verification.verificationStatus === 'verified')
         // Registret har bara vägen för mätvärden. Då finns inget att verifiera, och bytet får ordnas med nätägaren.
-        if (manualSwitchOwner(verification, gridOwnerId)) {
+        if (!allowed && verification.canUseForUtilts && !verification.canUseForProdat && verification.prodatRouteCount === 0) {
           blockers.push({
             code: 'grid_owner_no_electronic_switch',
             message: 'Nätägaren tar inte emot leverantörsbyten elektroniskt enligt registret. Bytet behöver ordnas direkt med nätägaren.',

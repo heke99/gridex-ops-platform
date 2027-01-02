@@ -111,7 +111,6 @@ beforeEach(() => {
   io.coverage.mockResolvedValue({ covered: true, missing: [], schemaAvailable: true })
   io.produce.mockResolvedValue({ id: id(14), message_code: 'Z03', outbound_request_id: id(13) })
   io.rpc.mockImplementation(async (name: string, args: Record<string, string>) => {
-    if (name === 'gridex_manual_supplier_start_floor_v1') return { data: null, error: null }
     if (name === 'gridex_z03_automation_contract_v1') return { data: false, error: null }
     if (name === 'gridex_claim_signed_switch_job_v1') {
       const row = io.db.tables.customer_operation_jobs[0]
@@ -634,62 +633,12 @@ it.each(['link','website','uncertain','other_company','held','missing_receipt','
     }
   })
 
-const meteringOnly = { gridOwnerId: id(12), edielId: '87245', verificationStatus: 'needs_route', registryMeteringOnly: true,
-  canUseForUtilts: true, canUseForProdat: false, prodatRouteCount: 0, canStartSupplierSwitch: false, verifiedForCustomerFlow: false }
-it.each(['44300', '44600', '52300', '64920', '16405', '87245'])('förbereder enbart mejl för vanligt byte hos %s', async edielId => {
-  const mail = await import('@/lib/customer-operations/requestMissingFacilityInformationCore')
-  const queue = vi.spyOn(mail, 'requestMissingFacilityInformation').mockResolvedValue({
-    status: 'blocked_missing_grid_owner_contact', channel: 'manual_email', requestId: id(111), caseReference: null,
-    emailOutboxId: null, poaId: powerId, nextAction: { code: 'grid_owner_contact_required', message: '' }, blockers: [],
-  })
-  try {
-    io.owner.mockResolvedValue({ ...meteringOnly, edielId })
-    const facilityId = '735999' + '0'.repeat(11) + '6'
-    Object.assign(io.db.tables.customer_sites[0], { facility_id: facilityId, address_hash: 'test', resolution_status: 'facility_verified' })
-    io.db.tables.metering_points[0].meter_point_id = facilityId
-    expect(await processSupplierSwitch(job)).toMatchObject({ status: 'needs_review', result: {
-      grid_owner_information_request_id: id(111), blocker_reason: expect.stringContaining('kontaktadress saknas'),
-    } })
-    expect(queue).toHaveBeenCalledWith(expect.objectContaining({ companyId, customerId, siteId,
-      switchDraft: expect.objectContaining({ contractId, pointId, facilityId, start: request().requested_start_date, poaId: powerId }),
-    }))
-    io.db.tables.powers_of_attorney[0].contract_id = id(112)
-    expect(await processSupplierSwitch(job)).toMatchObject({ status: 'needs_review' })
-    expect(queue).toHaveBeenCalledTimes(1)
-    expect(io.produce).not.toHaveBeenCalled()
-    expect(io.send).not.toHaveBeenCalled()
-  } finally { queue.mockRestore() }
-})
-
-it('använder elektroniskt byte när en tidigare manuell nätägare har öppnat för byten', async () => {
-  io.owner.mockResolvedValue({ ...meteringOnly, edielId: '44300', canUseForProdat: true, prodatRouteCount: 1,
-    verificationStatus: 'verified', canStartSupplierSwitch: true })
-  expect(await processSupplierSwitch(job)).toMatchObject({ status: 'completed' })
-  expect(io.produce).toHaveBeenCalledExactlyOnceWith({ actorUserId, switchRequestId })
-  expect(io.db.tables.manual_email_outbox ?? []).toHaveLength(0)
-})
-
-it.each([
-  { prodatRouteCount: 1 }, { canUseForUtilts: false }, { canUseForProdat: true },
-  { verificationStatus: 'unresolved_duplicate' }, { switchHold: 'company_test' }, { gridOwnerId: id(119) },
-])('gör inte om spärrat eller osäkert byte till mejl vid %j', async change => {
-  io.owner.mockResolvedValue({ ...meteringOnly, edielId: '44300', ...change })
-  expect(await processSupplierSwitch(job)).toMatchObject({ status: 'needs_review', result: {
-    blockers: expect.arrayContaining(['verifierad nätägare']),
-  } })
+it('skickar varken elektroniskt eller som mejl när nätägaren saknar elektronisk väg för byten', async () => {
+  io.owner.mockResolvedValue({ gridOwnerId: id(12), edielId: '44300', verificationStatus: 'needs_route', canUseForUtilts: true,
+    canUseForProdat: false, prodatRouteCount: 0, canStartSupplierSwitch: false, verifiedForCustomerFlow: false })
+  expect(await processSupplierSwitch(job)).toMatchObject({ status: 'needs_review' })
   expect(io.produce).not.toHaveBeenCalled()
-  expect(io.db.tables.manual_email_outbox ?? []).toHaveLength(0)
-})
-
-it('läser registret igen vid köning och före överlämning av mejl', async () => {
-  const { switchMailDraft } = await import('@/lib/customer-operations/manualSwitchDraft')
-  const facilityId = '735999' + '0'.repeat(11) + '6'
-  Object.assign(io.db.tables.customer_sites[0], { facility_id: facilityId, address_hash: 'test', resolution_status: 'facility_verified' })
-  io.db.tables.metering_points[0].meter_point_id = facilityId
-  const scope = { companyId, customerId, siteId, pointId, contractId, gridOwnerId: id(12) }
-  io.owner.mockResolvedValueOnce(meteringOnly).mockResolvedValue({ ...meteringOnly, prodatRouteCount: 1 })
-  const draft = await switchMailDraft(scope)
-  expect(draft).toMatchObject(scope)
-  expect(await switchMailDraft(scope)).toBeNull()
-  expect(io.owner).toHaveBeenLastCalledWith(id(12), companyId, { normalSwitch: true, environment: 'company' })
+  expect(io.send).not.toHaveBeenCalled()
+  expect(io.db.tables.manual_email_outbox ?? []).toEqual([])
+  expect(io.db.tables.grid_owner_information_requests ?? []).toEqual([])
 })

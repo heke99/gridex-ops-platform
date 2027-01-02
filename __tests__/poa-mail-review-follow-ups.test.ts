@@ -197,11 +197,3 @@ describe('#7 reminder and escalation', () => {
     expect(db.writes).toHaveLength(0)
   })
 })
-
-it('skickar ingen generell nätfråga som påminnelse för ett leverantörsbyte', async () => {
-  const db = seed({ request: { request_type: 'supplier_switch_manual' } })
-  port.db = db
-  const result = await runManualGridOwnerFollowUpWatchdog({ now: new Date('2026-10-20T10:00:00Z') })
-  expect(result).toMatchObject({ scanned: 0, errors: [] })
-  expect(db.tables.manual_email_outbox).toHaveLength(0)
-})
