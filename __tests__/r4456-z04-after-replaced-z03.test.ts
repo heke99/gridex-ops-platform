@@ -157,6 +157,44 @@ describe.each([['L', gridex, '735123456789012345'], ['LK', clientA, '73512345678
   let k: Case
   beforeAll(async () => { k = await replacedAndSent(c, subtype, point) }, T)
 
+  it('107 håller AT-08 för känd kund men avvisar en helt främmande bekräftelse även under pågående byte', async () => {
+    const point = '735999999999999997'
+    const li = 'OKAND1700000000000'
+    const before = await market(c)
+    const process = async (customer: string) => {
+      // Som sim/b9-sista.sim.test.ts: både LIN/NAD+IT och RFF+LI är okända.
+      const raw = z04({ ...k, point }, li).replace(IDENTITY, customer)
+      expect(raw).toContain('NAD+UD+' + customer + ':SE2:260')
+      expect(raw).toContain('NAD+IT+' + point)
+      expect(raw).toContain('RFF+LI:' + li)
+      const id = await receive(io.db, c, raw, undefined, subtype)
+      for (let i = 0; i < 2; i++) await processInboundEdielMessage({ actorUserId: c.actor, edielMessageId: id })
+      const replies = await rows<{ family: string; outcome: string; raw: string }>(
+        "select message_family family,ack_outcome outcome,raw_payload raw from ediel_messages where related_message_id=$1 and direction='outbound' order by family", [id])
+      const tasks = await rows(`select t.status, t.due_at=m.message_received_at+interval '30 minutes' on_time
+        from customer_operation_tasks t join ediel_messages m on t.metadata->>'edielMessageId'=m.id::text
+        where m.id=$1 and t.company_id=$2 and t.task_type='ediel_answer_review'`, [id, c.id])
+      return { tasks, replies }
+    }
+
+    const known = await process(IDENTITY)
+    expect(known.tasks).toEqual([{ status: 'open', on_time: true }])
+    expect(known.replies).toMatchObject([{ family: 'CONTRL', outcome: 'positive' }])
+    expect(await market(c)).toEqual(before)
+
+    const foreign = await process('197804048888')
+    expect(foreign.tasks).toEqual([])
+    expect(foreign.replies).toMatchObject([
+      { family: 'APERAK', outcome: 'negative' }, { family: 'CONTRL', outcome: 'positive' },
+    ])
+    const negative = foreign.replies[0].raw
+    expect(negative).toMatch(/BGM\+[^']*\+34'/)
+    expect(negative).toContain('ERC+40')
+    expect(negative).toMatch(/FTX\+[^']*105/)
+    expect(negative).toContain('RFF+LI:' + li)
+    expect(await market(c)).toEqual(before)
+  }, T)
+
   it('med det avbrutna Z03:ts referens hålls, och ingenting ändras', async () => {
     const before = await market(c), id = await arrive(k, k.oldLi)
     expect(await partition(id)).toEqual([expect.objectContaining({ disposition: 'held', reason: 'normal_z04_exact_sent_original_required' })])
