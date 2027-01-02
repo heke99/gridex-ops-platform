@@ -29,7 +29,8 @@ export default async function CertificateTrustPage() {
       <section className="space-y-2" aria-labelledby="proposals">
         <h2 id="proposals" className="text-xl font-semibold">Förslag som väntar på godkännande</h2>
         <p className="text-sm">En utgåva publiceras först när en annan behörig person än förslagsställaren godkänner den.</p>
-        {data.proposals.length === 0 ? <p>Inga öppna förslag.</p> : (
+        {data.rejected?.proposals && <p role="alert">Antal poster som inte kunde visas: {data.rejected.proposals}. Be driftansvarig kontrollera underlaget.</p>}
+        {data.proposals.length === 0 ? (data.rejected?.proposals ? null : <p>Inga öppna förslag.</p>) : (
           <ul className="divide-y rounded border">
             {data.proposals.map(p => (
               <li key={p.id} className="space-y-2 p-3">
@@ -49,7 +50,8 @@ export default async function CertificateTrustPage() {
       <section className="space-y-2" aria-labelledby="crl-alarms">
         <h2 id="crl-alarms" className="text-xl font-semibold">Larm: CRL kunde inte hämtas</h2>
         <p className="text-sm">När en ny lista inte går att hämta fortsätter krypterad sändning med den föregående listan, också efter att dess tid har gått ut. Bara certifikat som är giltiga och inte finns i listan används. Saknas listan, eller finns det en lista som inte går att läsa eller inte har börjat gälla, stoppas krypterade affärsmeddelanden.</p>
-        {data.crlAlarms.length === 0 ? <p>Inga CRL-larm.</p> : (
+        {data.rejected?.crlAlarms && <p role="alert">Antal poster som inte kunde visas: {data.rejected.crlAlarms}. Be driftansvarig kontrollera underlaget.</p>}
+        {data.crlAlarms.length === 0 ? (data.rejected?.crlAlarms ? null : <p>Inga CRL-larm.</p>) : (
           <ul className="divide-y rounded border" aria-label="CRL-larm">
             {data.crlAlarms.map(a => <li key={a.id} className="p-3 text-sm">{a.failedAt} · {a.code} · <span className="break-all">{a.url}</span> · {crlAlarmPreviousListText(a)}</li>)}
           </ul>
@@ -58,7 +60,8 @@ export default async function CertificateTrustPage() {
 
       <section className="space-y-2" aria-labelledby="plaintext-alarms">
         <h2 id="plaintext-alarms" className="text-xl font-semibold">Larm: okrypterat meddelande (mottagaren saknar giltigt certifikat)</h2>
-        {data.plaintextAlarms.length === 0 ? <p>Inga klartextlarm.</p> : (
+        {data.rejected?.plaintextAlarms && <p role="alert">Antal poster som inte kunde visas: {data.rejected.plaintextAlarms}. Be driftansvarig kontrollera underlaget.</p>}
+        {data.plaintextAlarms.length === 0 ? (data.rejected?.plaintextAlarms ? null : <p>Inga klartextlarm.</p>) : (
           <ul className="divide-y rounded border" aria-label="Klartextlarm">
             {data.plaintextAlarms.map(a => <li key={a.id} className="p-3 text-sm">{a.createdAt} · {a.environment} · mottagare {a.receiverEdielId} · meddelande {a.messageId}{a.reason ? ` · orsak: ${a.reason === 'expired' ? 'certifikatet är utgånget' : 'certifikat saknas'}` : ''}</li>)}
           </ul>

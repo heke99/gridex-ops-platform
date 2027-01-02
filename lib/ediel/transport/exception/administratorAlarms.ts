@@ -1,5 +1,6 @@
 // masterplan: TR-09, AT-TR-09
 import 'server-only'
+import { readListRows } from '@/lib/db/readListRows'
 import {z} from 'zod'
 import {supabaseService} from '@/lib/supabase/service'
 import type {TransportExceptionCase} from '@/lib/ediel/transport/exception/source'
@@ -43,12 +44,22 @@ export async function readEdielTransportExceptionAlarms(input: {companyId: strin
   const actorUserId = z.string().uuid().parse(input.actorUserId)
   const {data, error} = await supabaseService.rpc('ediel_transport_exception_alarms_v1', {p_company_id: companyId, p_actor_user_id: actorUserId})
   if (error) throw error
-  const rows = z.array(alarmRow).max(100).parse(data)
+  const feed = z.array(z.unknown()).max(100).parse(data)
+  const rows = readListRows('ediel_transport_exception_alarms', feed, alarmRow)
+  // Never display an unreadable journal as an empty one, or choose between conflicting attempts.
+  if (feed.length && !rows.length) throw Error('ediel_transport_exception_alarm_unreadable')
   const ids = new Set<string>()
-  return rows.map((row) => {
-    // One alarm per bounded operation attempt; a repeated id is a contract break.
-    if (ids.has(row.attemptId)) throw new Error('ediel_transport_exception_alarm_duplicate_attempt')
+  const duplicates = new Set<string>()
+  for (const row of rows) {
+    if (ids.has(row.attemptId)) duplicates.add(row.attemptId)
     ids.add(row.attemptId)
+  }
+  const visible = rows.filter(row => !duplicates.has(row.attemptId))
+  if (duplicates.size) {
+    console.error('ediel_transport_exception_alarm_duplicate_attempt', { rejected: rows.length - visible.length })
+    if (!visible.length) throw Error('ediel_transport_exception_alarm_duplicate_attempt')
+  }
+  return visible.map((row) => {
     return {
       id: row.id,
       attemptId: row.attemptId,

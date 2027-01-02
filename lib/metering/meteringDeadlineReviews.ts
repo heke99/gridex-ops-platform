@@ -113,10 +113,27 @@ async function save(scope: ReviewedScope, period: { companyId: string, environme
   })
 }
 
-async function candidates<T>(name: string, args: Record<string, unknown>, schema: z.ZodType<T>): Promise<T[]> {
+async function candidates<T>(name: string, args: Record<string, unknown>, schema: z.ZodType<T>, sweep?: MeteringReviewResult): Promise<T[]> {
   const { data, error } = await reviewRpc(name, args)
   if (error) throw error
-  return z.array(schema).parse(data ?? [])
+  // Ett manuellt beslut kräver hela det efterfrågade underlaget. I tidsjobbet
+  // är varje rad en fristående prövning med egen regel och egen lagring.
+  if (!sweep) return z.array(schema).parse(data ?? [])
+  if (!Array.isArray(data)) {
+    console.error('gridex_list_invalid_response', { list: name })
+    throw new Error('gridex_list_invalid_response')
+  }
+  const accepted: T[] = []
+  for (const row of data) {
+    const parsed = schema.safeParse(row)
+    if (parsed.success) accepted.push(parsed.data)
+  }
+  const rejected = data.length - accepted.length
+  if (rejected) {
+    sweep.failed += rejected
+    console.error('gridex_list_rows_rejected', { list: name, rejected, total: data.length })
+  }
+  return accepted
 }
 
 // ---- Mät- och avräkningsmetod per leverans ------------------------------------------------
@@ -305,14 +322,14 @@ export async function runMeteringDeadlineReviews(input: { actorUserId: string | 
   }
   if (input.actorUserId) {
     const actorUserId = input.actorUserId
-    const periods = await candidates('gridex_metering_class_candidates_v1', { p_now: now, p_limit: Math.min(limit, 20) }, periodSchema)
+    const periods = await candidates('gridex_metering_class_candidates_v1', { p_now: now, p_limit: Math.min(limit, 20) }, periodSchema, result)
     await each(periods, async period => [await classify(period, actorUserId, now)])
     result.classified = periods.length
   } else result.configurationBlocked = true
-  await each(await candidates('gridex_metering_day_candidates_v1', { p_now: now, p_limit: limit }, daySchema), row => reviewDay(context, row, null, now))
-  await each(await candidates('gridex_metering_month_candidates_v1', { p_now: now, p_limit: limit }, monthSchema), row => reviewMonth(context, row, null, now))
-  await each(await candidates('gridex_metering_start_candidates_v1', { p_now: now, p_limit: limit }, startSchema), row => reviewStart(context, row, now))
-  await each(await candidates('gridex_metering_series_candidates_v1', { p_now: now, p_limit: limit }, seriesSchema), row => reviewSeries(context, row, null, now))
+  await each(await candidates('gridex_metering_day_candidates_v1', { p_now: now, p_limit: limit }, daySchema, result), row => reviewDay(context, row, null, now))
+  await each(await candidates('gridex_metering_month_candidates_v1', { p_now: now, p_limit: limit }, monthSchema, result), row => reviewMonth(context, row, null, now))
+  await each(await candidates('gridex_metering_start_candidates_v1', { p_now: now, p_limit: limit }, startSchema, result), row => reviewStart(context, row, now))
+  await each(await candidates('gridex_metering_series_candidates_v1', { p_now: now, p_limit: limit }, seriesSchema, result), row => reviewSeries(context, row, null, now))
   return result
 }
 
