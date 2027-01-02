@@ -1,5 +1,6 @@
 import { withPublicInvoiceDisputes } from '@/lib/customer-portal/invoiceDisputes'
-import { withDocumentContractReferences } from './portalAgreementReferences'
+import { refreshPortalFiles } from './portalFileLinks'
+import { withDocumentContractReferences as attachContractReferences } from './portalAgreementReferences'
 import { ApiInputError } from '@/lib/api/strictRequest'
 import { supabaseService } from '@/lib/supabase/service'
 import { meterValueWithinSupply, readCustomerSupplyWindows, supplyWindowBounds } from '@/lib/customer-portal/consumptionAccess'
@@ -514,6 +515,11 @@ export async function getPortalInvoice(context: PortalCustomerContext, invoiceId
       .limit(1) as ListResult,
   ])
   return invoices[0] ?? null
+}
+
+async function withDocumentContractReferences(context: PortalCustomerContext, rows: Record<string, unknown>[], reference?: string) {
+  const linked = await attachContractReferences(context, rows, reference)
+  return refreshPortalFiles(context, linked)
 }
 
 const DOCUMENT_SELECT = 'id,document_type,title,file_name,mime_type,file_size_bytes,status,public_url,source_system,source,power_of_attorney_id,customer_site_id,metering_point_id,contract_id,customer_contract_id,document_version,created_at'
