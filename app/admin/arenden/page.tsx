@@ -5,7 +5,8 @@ import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { canOpenAdminHref } from '@/lib/admin/hrefAccess'
 import { readCaseOverview, readableCaseSources } from '@/lib/cases/caseOverview'
 import { caseAddressHref, readCaseAddress, type CaseQuery } from '@/lib/cases/caseFilter'
-import { CASE_TABS, CASE_TYPES } from '@/lib/cases/caseTypes'
+import CaseFilterFields, { field } from '@/components/admin/cases/CaseFilterFields'
+import { CASE_TABS } from '@/lib/cases/caseTypes'
 import { readResult } from '@/lib/read-models/readResult'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import { listPlatformCompanies } from '@/lib/tenant/scope'
@@ -19,7 +20,6 @@ const WORK_VIEWS = [
   { href: '/admin/customer-info-requests', label: 'Uppgiftsbegäran' },
   { href: '/admin/facility-requests', label: 'Anläggningsuppgifter' },
 ]
-const field = 'mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900'
 const button = 'inline-flex min-h-11 items-center rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50'
 
 export default async function CasesPage({ searchParams }: { searchParams?: Promise<CaseQuery> } = {}) {
@@ -65,22 +65,7 @@ export default async function CasesPage({ searchParams }: { searchParams?: Promi
               Visar bara {list?.items[0]?.customerName ?? 'en vald kund'}. <Link href={caseAddressHref(PATH, address, { customerId: null })} className="font-semibold text-emerald-800 underline">Visa alla kunder</Link>
             </p>
           ) : null}
-          <label className="text-sm font-medium text-slate-800">Typ
-            <select name="typ" defaultValue={filter.type ?? ''} className={field}>
-              <option value="">Alla typer</option>
-              {CASE_TYPES.filter(type => showRefusals || type.id !== 'automatiskt_nej').map(type => <option key={type.id} value={type.id}>{type.label}</option>)}
-            </select>
-          </label>
-          <label className="text-sm font-medium text-slate-800">Kund eller ärende
-            <input type="search" name="sok" defaultValue={filter.search} placeholder="Namn, kundnummer eller anläggnings-id" className={field} />
-          </label>
-          <label className="text-sm font-medium text-slate-800">Nätägare
-            <select name="natagare" defaultValue={filter.gridOwnerId ?? ''} className={field}>
-              <option value="">Alla nätägare</option>
-              {filter.gridOwnerId && !list?.gridOwners.some(owner => owner.id === filter.gridOwnerId) ? <option value={filter.gridOwnerId}>Vald nätägare</option> : null}
-              {list?.gridOwners.map(owner => <option key={owner.id} value={owner.id}>{owner.name}</option>)}
-            </select>
-          </label>
+          <CaseFilterFields filter={filter} gridOwners={list?.gridOwners ?? []} showRefusals={showRefusals} />
           {isPlatformAdmin ? (
             <label className="text-sm font-medium text-slate-800">Bolag
               <select name="bolag" defaultValue={address.companyId ?? ''} className={field}>
@@ -89,12 +74,6 @@ export default async function CasesPage({ searchParams }: { searchParams?: Promi
               </select>
             </label>
           ) : null}
-          <label className="text-sm font-medium text-slate-800">{filter.tab === 'arkiv' ? 'Löst från' : 'Ändrad från'}
-            <input type="date" name="fran" defaultValue={filter.from ?? ''} className={field} />
-          </label>
-          <label className="text-sm font-medium text-slate-800">{filter.tab === 'arkiv' ? 'Löst till' : 'Ändrad till'}
-            <input type="date" name="till" defaultValue={filter.to ?? ''} className={field} />
-          </label>
           <div className="flex items-end gap-2">
             <button type="submit" className="inline-flex min-h-11 items-center rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white hover:bg-emerald-800">Filtrera</button>
             {filtered ? <Link href={caseAddressHref(PATH, readCaseAddress({ flik: filter.tab }))} className={button}>Rensa</Link> : null}
