@@ -1242,6 +1242,8 @@
     "20270120680691_quality_source_plan.sql": "2323bffc69c09c7c2c392b813826beff9d3c5f3821e82fe6b4aba5780d6c2dae",
     "20270120680693_scheduled_job_watch.sql": "010c350ade9c7bba677967fe8a7f721dd4358b2bba35da184817ad34c1feec76",
     "20270120680694_owner_reception.sql": "4dec116f164ba711dc3026c34b8a43cc41508974291cc6d520672fa72288653a",
-    "20270120680699_recheck_failed_certificate_program.sql": "db1f4c46fc5e4b17342554ab211a94ed1d9cd060c08989ee0cdf261ff400fb35"
+    "20270120680699_recheck_failed_certificate_program.sql": "db1f4c46fc5e4b17342554ab211a94ed1d9cd060c08989ee0cdf261ff400fb35",
+    "20270120680703_fast_verified_grid_owner_routes.sql": "c249775eb31bc49f64086e5389ad1cde63ca02810b245966f47f133e9cd242ac",
+    "20270120680707_open_prepared_reply_routes.sql": "4f507b182bb28f559599620d181a33e6431129c488f802025c86754d397a6305"
   }
 }
