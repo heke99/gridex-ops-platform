@@ -92,7 +92,8 @@ async function fixture(uppercaseSite = false) {
   const client = pgliteServiceClient(() => db, { fault: ({ target, kind }) => {
     if (interrupted && target === 'grid_owner_information_requests' && kind === 'update') throw new Error('test_interrupt')
   } })
-  io.client = { storage: credentials.client.storage, rpc: client.rpc,
+  io.client = { storage: credentials.client.storage, rpc: (name: string, args: Record<string, unknown>) =>
+    name === 'gridex_issue_grid_owner_link_v1' ? credentials.client.rpc(name, args) : client.rpc(name, args),
     from: (table: string) => table in credentials.tables ? credentials.client.from(table) : client.from(table) }
   io.send.mockReset().mockResolvedValue({ providerMessageId: randomUUID() })
   const auto = () => ensureFacilityLookupAutomation(args)
@@ -105,7 +106,7 @@ async function fixture(uppercaseSite = false) {
   }>(`select r.status,r.grid_owner_id,r.site_address_hash,r.last_error_code,r.metadata,r.dispatch_status,r.dispatch_error_code,
       r.sent_at,o.id,o.delivery_review_id,o.idempotency_key,
       o.status as queue,o.actual_recipient_email,o.provider_message_id,o.last_error,o.reviewed_delivery_attempts,
-      o.attachments->0->>'poa_id' as poa from grid_owner_information_requests r
+      o.recipient_resolution#>>'{secure_link,poa_id}' as poa from grid_owner_information_requests r
       join manual_email_outbox o on o.company_id=r.company_id and o.request_id=r.id
       where r.company_id=$1 and r.customer_id=$2 and r.id=$3 order by o.created_at`, [companyId, customerId, request])).rows
   const [original] = await read()

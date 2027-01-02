@@ -2,6 +2,7 @@
 // skickar, nätägaren öppnar länken med en kod och hämtar fullmakten. Bara leverantören och filarkivet är utbytta.
 // masterplan: egen ägarregel (personnummer får inte gå i oskyddat mejl)
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyPendingMigrations } from './helpers/companyIsolationDatabase'
@@ -145,6 +146,12 @@ describe('hela vägen', () => {
     await expect(requestCaseCode(old, IP)).rejects.toMatchObject(refused('revoked'))
     await expect(askCode(secret())).resolves.toMatch(/^\d{6}$/)
   })
+})
+
+it('kontrollfilen för driftsättningen visar ok på alla rader', async () => {
+  const found = await rows<{ villkor: string; resultat: string }>(readFileSync('quality/vaga-20270112/KONTROLL-680771.sql', 'utf8'))
+  expect(found.length).toBeGreaterThan(15)
+  expect(found.filter(row => row.resultat !== 'ok')).toEqual([])
 })
 
 describe('nekas', () => {
