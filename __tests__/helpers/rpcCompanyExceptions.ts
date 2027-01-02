@@ -177,6 +177,8 @@ export const WEAK_CONTROL: Record<string, string> = {
     'gridex_register_bilateral_prodat_agreement_v1'),
   ...each('Kräver superadmin i egen session. Provbolagets handläggare stannar där. first-mail-approval-sql visar att en ägare i ett annat bolag inte kan väljas.',
     'gridex_assign_first_send_owner_v1'),
+  ...each('Kräver ett mejl som just nu är låst av utkorgens körning. Provraden stannar där. grid-owner-secure-link-sql visar att ett annat bolags id inte utfärdar någon länk.',
+    'gridex_issue_grid_owner_link_v1'),
   ...each('Kräver bolagets ägare eller superadmin i egen session, ett mejl med hela tråden och det bekräftade svaret. bygg-svar-pa-mejl visar att ett annat bolags ägare nekas, både med rätt och eget bolag.',
     'gridex_queue_mail_reply_v1'),
   ...each('Kräver superadmin i egen session. Provbolagets handläggare stannar där. ratta-svarslarm visar att en person i ett annat bolag inte kan väljas.',
@@ -195,6 +197,8 @@ export const WEAK_CONTROL: Record<string, string> = {
 
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
+  gridex_grid_owner_link_state_v1: 'Bara service_role. Det hemliga id:t i nätägarens länk pekar ut bolaget, och svaret har aldrig kunduppgifter. Gissade och utgångna id prövas i grid-owner-secure-link-sql.',
+  gridex_read_grid_owner_link_session_v1: '!Bara service_role. Sessionens hemliga värde pekar ut bolaget. Gissat, utgånget och återkallat värde prövas i grid-owner-secure-link-sql.',
   gridex_data_quality_active_status_v1: 'Ren jämförelse av ett statusord. Tar inget bolag och läser inga rader.',
   gridex_reconcile_data_quality_v1: 'Bara service_role. Tar bara bolaget och inga rad-id. Fallet i CASES ger båda bolagen samma föräldralösa ärende och kräver att bolag B:s ärende är orört.',
   ediel_registry_route_sources_v1: 'Plattformens gemensamma aktörsvägar saknar bolagsnyckel. Endast tjänsten får läsa dem. Behörighet och 300 vägar prövas i ediel-registry-route-sources-sql.',

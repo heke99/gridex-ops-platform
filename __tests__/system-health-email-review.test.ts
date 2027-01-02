@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
+import { poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
@@ -123,8 +124,8 @@ beforeEach(async () => {
     delete from grid_owner_information_requests where id='${requestId}';
     insert into tenant_email_outbox(id,company_id,customer_id,communication_log_id,email_type,to_email,subject,html_body,status)
       values ('${ids.tenant}','${company}','${customer}','${log}','customer_notice','test@example.invalid','Test','Test','queued');
-    insert into manual_email_outbox(id,company_id,to_email,subject,idempotency_key,status)
-      values ('${ids.manual}','${company}','grid@example.invalid','Test','manual-test','queued');
+    insert into manual_email_outbox(id,company_id,to_email,subject,idempotency_key,status,recipient_resolution)
+      values ('${ids.manual}','${company}','grid@example.invalid','Test','manual-test','queued','{"content_version":"secure-link/1"}');
     set session_replication_role=origin;`)
 })
 
@@ -544,7 +545,7 @@ it('does not claim a real contact in preview when the route changes after scanni
   await prepareAddressChange()
   io.beforeWrite.mockImplementationOnce(() => {}) // stale-claim sweep before the queue scan
   interruptWrite(io.beforeWrite, () => io.db.query(`update manual_email_outbox
-    set recipient_resolution='{"resolution_mode":"real_grid_owner_contact"}' where id=$1`, [ids.manual]))
+    set recipient_resolution='{"content_version":"secure-link/1","resolution_mode":"real_grid_owner_contact"}' where id=$1`, [ids.manual]))
   try {
     expect(await tick()).toMatchObject({ scanned: 1, claimed: 0, sent: 0 })
     expect(await snapshot('manual')).toMatchObject({ status: 'queued', locked_by: null })
@@ -568,7 +569,7 @@ it.each(['sent', 'same id', 'address change', 'uncertain then reviewed'])(
     })
     io.beforeWrite.mockImplementationOnce(() => {}) // stale-claim sweep before the queue scan
     interruptWrite(io.beforeWrite, () => io.db.query(`update manual_email_outbox
-      set recipient_resolution='{"selected_to_email":"grid@example.invalid","source":"after_scan"}' where id=$1`, [ids.manual]))
+      set recipient_resolution='{"content_version":"secure-link/1","selected_to_email":"grid@example.invalid","source":"after_scan"}' where id=$1`, [ids.manual]))
     try {
       const retry = mode === 'uncertain then reviewed'
       expect(await tick()).toMatchObject(retry ? { deliveryUncertain: 1 } : { sent: 1 })
@@ -662,9 +663,9 @@ it('keeps the new dispatch and customer decision when the site returns to its fo
       values ('${later}','${company}','${customer}','${linkedSite}','${id(206)}',
         'facility_lookup','manual_email_queued',false,'manual_email','before');
     insert into manual_email_outbox(company_id,request_id,to_email,actual_recipient_email,from_email,subject,
-      idempotency_key,status,external_delivery,next_attempt_at)
+      idempotency_key,status,external_delivery,recipient_resolution,next_attempt_at)
       values ('${company}','${later}','grid@example.invalid','grid@example.invalid','sender@example.invalid',
-        'New','distinct-request','queued',true,now()-interval '1 minute');`)
+        'New','distinct-request','queued',true,'{"content_version":"secure-link/1"}',now()-interval '1 minute');`)
   try {
     expect(await tick()).toMatchObject({ sent: 1, errors: [] })
     const active = await linkedState()
@@ -899,9 +900,12 @@ async function prepareDispatchWithPoa(siteId: string | null) {
       '2025-01-01T10:00:00Z','2025-01-01','2099-01-01','test-poa','admin_upload','["supplier_switch"]','{"verification_reference":"test"}');
     update grid_owner_information_requests set poa_id='${id(90)}',requires_poa=true where id='${requestId}';
     update powers_of_attorney set metadata='{"document_archive":{"sha256":"7301c20ae179debc9df46d5d95c1db5b5b823a98a174b26ce1024a6292a1fa33"}}' where id='${id(90)}';
-    update manual_email_outbox set attachments='[{"kind":"power_of_attorney_archived_pdf","filename":"fullmakt.pdf","content":"JVBERi0xLjQgZnVsbG1ha3Q="}]' where id='${ids.manual}';
-    update companies set org_number='559999-9984' where id='${company}';
+update companies set org_number='559999-9984' where id='${company}';
     set session_replication_role=origin;`)
+  const [poa] = (await io.db.query<Record<string, unknown>>('select to_jsonb(p) p from powers_of_attorney p where id=$1', [id(90)])).rows
+  await io.db.query(`update manual_email_outbox set recipient_resolution=recipient_resolution||$1::jsonb where id=$2`, [JSON.stringify({ secure_link: {
+    poa_id: id(90), poa_evidence_fingerprint: poaMailEvidenceFingerprint(poa.p as Record<string, unknown>),
+    document_sha256: '7301c20ae179debc9df46d5d95c1db5b5b823a98a174b26ce1024a6292a1fa33' } }), ids.manual])
 }
 
 it('holds a signed POA without a site before contacting the provider', async () => {
@@ -1051,7 +1055,7 @@ it('keeps a concurrent reminder schedule while linking the receipt of the same r
   await io.db.query(`update grid_owner_information_requests set status='waiting_manual_response',dispatch_status='waiting_response',
     sent_at=$1,metadata=$2::jsonb where id=$3`, [time, JSON.stringify({ manual_email_outbox_id: id(21),
     manual_email_provider_message_id: 'direct', manual_email_sent_at: time }), requestId])
-  await io.db.query(`update manual_email_outbox set recipient_resolution='{"follow_up_kind":"reminder","follow_up_number":1}'
+  await io.db.query(`update manual_email_outbox set recipient_resolution='{"content_version":"secure-link/1","follow_up_kind":"reminder","follow_up_number":1}'
     where id=$1`, [ids.manual])
   const reminder = { kind: 'reminder', outbox_id: ids.manual, number: 1, queued_at: time, idempotency_key: 'manual-test' }
   betweenRequestReadAndWrite(() => io.db.query(`update grid_owner_information_requests set
@@ -1132,7 +1136,7 @@ function manualTransport(remote: typeof fetch, configured = true) {
 it.each(['timeout', 'missing', 'blank', 'broken', 'unavailable', 'prior', 'after_commit', 'interrupted', 'changed_site'])(
   'requires review after a missing transport receipt (%s)', async mode => {
     await prepareAddressChange()
-    await io.db.query("update manual_email_outbox set recipient_resolution=jsonb_build_object('resolution_mode','real_grid_owner_contact') where id=$1", [ids.manual])
+    await io.db.query("update manual_email_outbox set recipient_resolution=jsonb_build_object('resolution_mode','real_grid_owner_contact','content_version','secure-link/1') where id=$1", [ids.manual])
     let previous: FormData | undefined
     if (mode === 'prior') {
       await uncertain('manual')

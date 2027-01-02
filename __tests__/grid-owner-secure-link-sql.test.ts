@@ -186,6 +186,18 @@ describe('nekas', () => {
     expect(await staff(OWNER_A, 'gridex_revoke_grid_owner_link_v1', A, request)).toBe(true)
     await expect(readCasePoa(session, IP)).rejects.toMatchObject(refused('revoked'))
   })
+  it('fel bolag når inte länken via någon funktion', async () => {
+    const token = await sendFirst(); await askCode(token)
+    const before = await rows('select * from gridex_grid_owner_links.links')
+    const [{ id: link, request_id: request, code_hash: code }] = before as Array<Record<string, string>>
+    const call = async (sql: string, args: unknown[]) => { try { return (await rows<{ v: unknown }>(`select ${sql} v`, args))[0].v } catch (error) { return (error as Error).message } }
+    await seed(`update gridex_grid_owner_links.links set code_sent_at=now()-interval '2 minutes'`)
+    expect(await call('public.gridex_grid_owner_link_code_v1($1,$2,$3,$4)', [B, link, 'c'.repeat(64), IP])).toBe('unknown')
+    expect(await call('public.gridex_open_grid_owner_link_v1($1,$2,$3,$4,$5)', [B, link, code, 'd'.repeat(64), IP])).toBe('unknown')
+    expect(await call('public.gridex_issue_grid_owner_link_v1($1,$2,$3,$4)', [B, link, 'x', 'e'.repeat(64)])).toBe('grid_owner_link_claim_missing')
+    expect(await staff(OWNER_B, 'gridex_grid_owner_link_status_v1', B, request)).toBeNull()
+    expect(await rows('select token_hash,code_hash,used_at,revoked_at from gridex_grid_owner_links.links')).toEqual(before.map(({ token_hash, code_hash, used_at, revoked_at }) => ({ token_hash, code_hash, used_at, revoked_at })))
+  })
   it('tre koder per länk och en minut mellan dem', async () => {
     const token = await sendFirst(); await askCode(token)
     await expect(requestCaseCode(token, IP)).rejects.toMatchObject(refused('wait'))
