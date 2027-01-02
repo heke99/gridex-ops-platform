@@ -61,6 +61,10 @@ const TEXT: Readonly<Record<string, string>> = {
   certificate_end_date_missing: 'Ett eget Ediel-certifikat saknar slutdatum. Kontrollera det, annars kan ingen varning ges innan det går ut.',
   certificate_recipient_expiring: 'En nätägares sista godkända certifikat går snart ut. Kontrollera och godkänn det nya certifikatet innan dess, annars stoppas krypterade meddelanden till nätägaren.',
   certificate_recipient_expired: 'En nätägares sista godkända certifikat har gått ut. Krypterade meddelanden till nätägaren är stoppade tills ett nytt certifikat är kontrollerat och godkänt.',
+  grid_owner_address_registry: 'En nätägares nya mottagningsadress finns ännu inte i elregistret. Meddelanden skickas till den tidigare adressen. Läs in den senaste registerfilen eller be nätägaren uppdatera elregistret.',
+  grid_owner_address_certificate: 'En nätägares nya mottagningsadress saknar ett certifikat som går att använda. Be nätägaren ordna certifikatet för adressen. Meddelanden skickas till den tidigare adressen tills det är löst.',
+  grid_owner_address_unchecked: 'Certifikatet för en nätägares nya mottagningsadress har inte kunnat kontrolleras. Kontrollen görs om varje dygn. Meddelanden skickas till den tidigare adressen.',
+  grid_owner_address_failed: 'En planerad ändring av en nätägares uppgifter kunde inte sparas. Öppna ändringen, ångra den och fyll i den på nytt.',
   held_certificate_revoked: 'Ett Ediel-meddelande sänds inte, eftersom mottagarens certifikat är spärrat.',
   held_certificate_unusable: 'Ett Ediel-meddelande sänds inte, eftersom mottagarens certifikat saknas, är spärrat eller inte kan användas.',
   held_certificate_directory: 'Ett Ediel-meddelande väntar, eftersom certifikatkatalogen inte svarar.',
@@ -82,6 +86,7 @@ function deadline(alarm: QueuedAlarm): string {
   if (alarm.kind.startsWith('crl_overdue')) return `En ny lista skulle ha kommit senast ${at}`
   if (alarm.kind === 'certificate_expired' || alarm.kind === 'certificate_recipient_expired') return `Certifikatet gick ut ${at}`
   if (alarm.kind === 'certificate_ordered_not_loaded' || alarm.kind === 'certificate_recipient_expiring') return `Certifikatet går ut ${at}`
+  if (alarm.kind.startsWith('grid_owner_address_')) return `Ändringen ska gälla från ${at}`
   if (alarm.kind === 'switch_customer_notice') return `24 timmar från begäran: ${at}`
   if (alarm.kind !== 'certificate_expiring') return `Frist: ${at}`
   // C07: det nya certifikatet beställs senast 14 dagar innan det gamla går ut.
@@ -90,7 +95,7 @@ function deadline(alarm: QueuedAlarm): string {
 }
 /** Ett gemensamt certifikat visar de bolag som berörs. De nämns bara för driften, som får larm utan eget bolag. */
 function companyLine(alarm: QueuedAlarm): string {
-  if (alarm.kind.startsWith('crl_')) return 'Gäller hela plattformen.'
+  if (alarm.kind.startsWith('crl_') || alarm.kind.startsWith('grid_owner_address_')) return 'Gäller hela plattformen.'
   if (alarm.kind.startsWith('certificate_') && !alarm.company_id) return `Gemensamt certifikat för plattformen. Berörda bolag: ${alarm.company_name ?? 'inga'}.`
   return alarm.company_name ? `Bolag: ${alarm.company_name}.` : 'Bolag: okänt.'
 }

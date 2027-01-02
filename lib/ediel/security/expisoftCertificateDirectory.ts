@@ -751,6 +751,49 @@ export async function fetchReceiverCertificatesFromExpisoft(input: {
   }
 }
 
+async function searchCompleteDirectory(email: string, timeoutMs: number): Promise<Buffer[]> {
+  const attributes = ['userCertificate', 'userCertificate;binary', 'userSMIMECertificate', 'userSMIMECertificate;binary']
+  const client = new Client({ url: `ldap://${ldapHost()}:${ldapPort()}` })
+  try {
+    const response = await withTimeout(client.search(ldapBaseDn(), {
+      scope: 'sub', filter: `(mail=${escapeLdapFilter(email)})`,
+      attributes: [...attributes, 'mail'], explicitBufferAttributes: attributes,
+    }), 'Expisoft recipient directory', timeoutMs)
+    if (!Array.isArray(response.searchReferences) || response.searchReferences.length !== 0 ||
+        !Array.isArray(response.searchEntries) || response.searchEntries.length > 16) throw Error()
+    const entries: Buffer[] = []
+    for (const entry of response.searchEntries) {
+      const mail = getLdapEntryValue(entry, 'mail')
+      const values = Array.isArray(mail) ? mail : [mail]
+      if (!values.some(v => typeof v === 'string' && v.toLowerCase() === email)) throw Error()
+      // ldapts inserts [] for each requested attribute absent from the entry.
+      const fields = Object.entries(entry).filter(([key, value]) =>
+        /^user(?:smime)?certificate/i.test(key) && !(Array.isArray(value) && value.length === 0))
+      if (!fields.length || fields.some(([key, value]) => {
+        const items = Array.isArray(value) ? value : [value]
+        return !attributes.some(a => a.toLowerCase() === key.toLowerCase()) ||
+          !items.length || items.length > 16 || items.some(v => !Buffer.isBuffer(v) || !v.length || v.length > 786432)
+      })) throw Error()
+      entries.push(...extractCertificateValuesFromLdapEntry(entry))
+      if (!entries.length || entries.length > 16) throw Error()
+    }
+    // This lookup cannot establish that plaintext is permitted. An
+    // empty answer fails this confirmation instead of populating the
+    // global not_found signal used by existing transport decisions.
+    if (!entries.length) throw new Error('registry_directory_no_confirmed_answer')
+    const seen = new Set<string>()
+    for (const der of entries) {
+      const cert = new X509Certificate(der)
+      if (!cert.raw.equals(der) || cert.ca || !cert.checkEmail(email, { subject: 'always' }) ||
+          seen.has(cert.fingerprint256)) throw new Error('registry_directory_unusable_set')
+      seen.add(cert.fingerprint256)
+    }
+    return entries
+  } finally {
+    await client.unbind().catch(() => undefined)
+  }
+}
+
 /** TR.15 for the published PRODAT route only. Keep the existing hourly
  * platform claim and completion protocol, without invoking registration,
  * cache or revocation writers. Every usable response must be complete. */
@@ -761,48 +804,21 @@ export async function lookupPublishedRecipientDirectory(
   const { runPublishedRecipientLookup } = await import('./publishedRecipientLookup')
   return runPublishedRecipientLookup(input, async (email, claim) => {
     const timeoutMs = ldapTimeoutMs()
-    const answer = await consumeDirectoryClaim({ timeoutMs: timeoutMs + 5000 }, claim, async () => {
-      const attributes = ['userCertificate', 'userCertificate;binary', 'userSMIMECertificate', 'userSMIMECertificate;binary']
-      const client = new Client({ url: `ldap://${ldapHost()}:${ldapPort()}` })
-      try {
-        const response = await withTimeout(client.search(ldapBaseDn(), {
-          scope: 'sub', filter: `(mail=${escapeLdapFilter(email)})`,
-          attributes: [...attributes, 'mail'], explicitBufferAttributes: attributes,
-        }), 'Expisoft recipient directory', timeoutMs)
-        if (!Array.isArray(response.searchReferences) || response.searchReferences.length !== 0 ||
-            !Array.isArray(response.searchEntries) || response.searchEntries.length > 16) throw Error()
-        const entries: Buffer[] = []
-        for (const entry of response.searchEntries) {
-          const mail = getLdapEntryValue(entry, 'mail')
-          const values = Array.isArray(mail) ? mail : [mail]
-          if (!values.some(v => typeof v === 'string' && v.toLowerCase() === email)) throw Error()
-          // ldapts inserts [] for each requested attribute absent from the entry.
-          const fields = Object.entries(entry).filter(([key, value]) =>
-            /^user(?:smime)?certificate/i.test(key) && !(Array.isArray(value) && value.length === 0))
-          if (!fields.length || fields.some(([key, value]) => {
-            const items = Array.isArray(value) ? value : [value]
-            return !attributes.some(a => a.toLowerCase() === key.toLowerCase()) ||
-              !items.length || items.length > 16 || items.some(v => !Buffer.isBuffer(v) || !v.length || v.length > 786432)
-          })) throw Error()
-          entries.push(...extractCertificateValuesFromLdapEntry(entry))
-          if (!entries.length || entries.length > 16) throw Error()
-        }
-        // This lookup cannot establish that plaintext is permitted. An
-        // empty answer fails this confirmation instead of populating the
-        // global not_found signal used by existing transport decisions.
-        if (!entries.length) throw new Error('registry_directory_no_confirmed_answer')
-        const seen = new Set<string>()
-        for (const der of entries) {
-          const cert = new X509Certificate(der)
-          if (!cert.raw.equals(der) || cert.ca || !cert.checkEmail(email, { subject: 'always' }) ||
-              seen.has(cert.fingerprint256)) throw new Error('registry_directory_unusable_set')
-          seen.add(cert.fingerprint256)
-        }
-        return entries
-      } finally {
-        await client.unbind().catch(() => undefined)
-      }
-    })
+    const answer = await consumeDirectoryClaim({ timeoutMs: timeoutMs + 5000 }, claim, () => searchCompleteDirectory(email, timeoutMs))
     return answer.certificates
   }, observe)
+}
+
+/** A planned address that is not in the registry yet. Same hourly claim and strict answer. Saves nothing else. */
+export async function lookupPlannedAddressDirectory(email: string): Promise<'missing' | 'unusable' | Buffer[]> {
+  const timeoutMs = ldapTimeoutMs()
+  try {
+    return (await searchDirectoryOnce({ smtpEmail: email, reason: 'missing', companyId: null, timeoutMs: timeoutMs + 5000 },
+      () => searchCompleteDirectory(email, timeoutMs))).certificates
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : ''
+    if (reason === 'registry_directory_no_confirmed_answer') return 'missing'
+    if (reason === 'registry_directory_unusable_set') return 'unusable'
+    throw error
+  }
 }
