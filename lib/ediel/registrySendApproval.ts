@@ -4,10 +4,13 @@ import { supabaseService } from '@/lib/supabase/service'
 
 const time=z.iso.datetime({offset:true})
 const list=z.string().regex(/^[0-9a-f]{64}$/)
+// Registerfilen kan ha en rad med felaktigt Ediel-id. Den raden är alltid stoppad och ska visas,
+// inte göra hela listan oläslig. En väg som kan godkännas har alltid ett Ediel-id med fem siffror.
 const item=z.strictObject({
-  receiver:z.string().regex(/^[0-9]{5}$/),family:z.enum(['PRODAT','UTILTS']),name:z.string().nullable(),
+  receiver:z.string().min(1).max(64),family:z.enum(['PRODAT','UTILTS']),name:z.string().nullable(),
   state:z.enum(['ready','approved','held']),reason:z.string().nullable(),
 }).refine(i=>(i.state==='held')===(i.reason!==null))
+  .refine(i=>i.state==='held' || /^[0-9]{5}$/.test(i.receiver))
 const review=z.strictObject({
   planId:z.uuid(),fileTime:time,listSha256:list,items:z.array(item).max(20_000),
   last:z.strictObject({approvedBy:z.uuid(),approvedAt:time,count:z.number().int().positive()}).nullable(),
