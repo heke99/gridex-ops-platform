@@ -443,10 +443,15 @@ export async function createCompanyAction(
   }
 }
 
-async function staffOpsContext(companyId: string, context: Awaited<ReturnType<typeof assertCanManageCompanyUsers>>): Promise<StaffCommandContext> {
-  const actorIsPlatformAdmin = isPlatformAdminContext(context)
-  return { companyId, actorUserId: context.userId, channel: 'ops', actorIsPlatformAdmin,
-    permissions: await opsStaffPermissions({ companyId, actorUserId: context.userId, permissions: context.permissions, actorIsPlatformAdmin }) }
+function staffOpsContext(companyId: string, context: Awaited<ReturnType<typeof assertCanManageCompanyUsers>>): StaffCommandContext {
+  return { companyId, actorUserId: context.userId, permissions: context.permissions, channel: 'ops', actorIsPlatformAdmin: isPlatformAdminContext(context) }
+}
+
+/** För åtgärder som delar ut en roll. */
+async function assertCanAssignCompanyRoles(companyId: string) {
+  const context = await assertCanManageCompanyUsers(companyId)
+  const permissions = await opsStaffPermissions({ companyId, actorUserId: context.userId, permissions: context.permissions, actorIsPlatformAdmin: isPlatformAdminContext(context) })
+  return { ...context, permissions: [...permissions] }
 }
 
 export async function inviteCompanyUserAction(
@@ -455,8 +460,8 @@ export async function inviteCompanyUserAction(
 ): Promise<CompanyActionState> {
   try {
     const companyId = normalizeText(formData.get('company_id'))
-    const context = await assertCanManageCompanyUsers(companyId)
-    await inviteStaff(await staffOpsContext(companyId, context), {
+    const context = await assertCanAssignCompanyRoles(companyId)
+    await inviteStaff(staffOpsContext(companyId, context), {
       email: normalizeEmail(formData.get('email')),
       fullName: normalizeText(formData.get('full_name')) || null,
       roleKey: normalizeText(formData.get('role_key')) || 'company_admin',
@@ -621,7 +626,7 @@ export async function removeUserFromCompanyAction(
   try {
     const companyId = normalizeText(formData.get('company_id'))
     const context = await assertCanManageCompanyUsers(companyId)
-    await disableStaff(await staffOpsContext(companyId, context), {
+    await disableStaff(staffOpsContext(companyId, context), {
       userId: normalizeText(formData.get('user_id')),
       reason: normalizeText(formData.get('reason')) || null,
     })
@@ -640,8 +645,8 @@ export async function setCompanyUserRoleAction(
 ): Promise<CompanyActionState> {
   try {
     const companyId = normalizeText(formData.get('company_id'))
-    const context = await assertCanManageCompanyUsers(companyId)
-    await changeStaffRole(await staffOpsContext(companyId, context), {
+    const context = await assertCanAssignCompanyRoles(companyId)
+    await changeStaffRole(staffOpsContext(companyId, context), {
       userId: normalizeText(formData.get('user_id')),
       roleKey: normalizeText(formData.get('role_key')) || 'company_admin',
     })
@@ -660,7 +665,7 @@ export async function reactivateCompanyUserAction(
   try {
     const companyId = normalizeText(formData.get('company_id'))
     const context = await assertCanManageCompanyUsers(companyId)
-    await reactivateStaff(await staffOpsContext(companyId, context), { userId: normalizeText(formData.get('user_id')) })
+    await reactivateStaff(staffOpsContext(companyId, context), { userId: normalizeText(formData.get('user_id')) })
     revalidatePath('/admin/users')
     revalidatePath(`/admin/companies/${companyId}/users`)
     return { ok: true, message: 'Användarens bolagsåtkomst återaktiverades.' }
