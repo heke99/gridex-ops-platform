@@ -539,7 +539,8 @@ describe('113 – från avtal till slutfaktura', () => {
     io.tables.customer_contract_signature_requests = [{ ...link, customer_id: B }]
     expect(await signing()).toMatchObject({ dueAt: null, who: 'Handläggare' })
     io.tables.customer_contract_signature_requests = [{ ...link, expires_at: '2020-12-31T23:00:00Z' }]
-    expect(await signing()).toMatchObject({ status: 'Signeringslänken har gått ut', who: 'Handläggare' })
+    expect(await signing()).toMatchObject({ status: 'Signeringslänken har gått ut', who: 'Handläggare',
+      step: expect.stringContaining('Skicka ingen ny länk vid oklart utskick.') })
     io.protected.mockResolvedValue(new Set([CUSTOMER]))
     expect(await signing()).toBeUndefined()
     io.protected.mockResolvedValue(new Set())

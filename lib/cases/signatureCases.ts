@@ -28,7 +28,7 @@ function signingStep(status: string, request: Request | undefined, delivery: Sig
     ? check('Avtalsutkast', 'Kontrollera villkoren, anläggningen och kundens e-postadress inför underskrift.')
     : check('Giltig länk saknas', 'Kontrollera signeringshistoriken innan du skickar en ny länk.')
   if (Date.parse(request.expires_at) <= Date.now()) {
-    return check('Signeringslänken har gått ut', 'Kontrollera att erbjudandet fortfarande gäller innan du ordnar en ny länk.')
+    return check('Signeringslänken har gått ut', 'Kontrollera signeringshistoriken och att erbjudandet fortfarande gäller. Skicka ingen ny länk vid oklart utskick.')
   }
   if (delivery === 'awaiting_approval') return {
     tab: 'atgard', status: 'Första mejlet väntar på godkännande', who: 'Bolagsägaren',

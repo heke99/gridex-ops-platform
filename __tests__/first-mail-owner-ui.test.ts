@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 const io = vi.hoisted(() => ({ session: vi.fn(), service: vi.fn(), scope: vi.fn(), platform: vi.fn(), path: vi.fn(), tables: {} as Record<string, unknown> }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/tenantQuery', () => ({
-  tenantSelect: () => ({ eq: () => ({ in: () => ({ order: () => ({ limit: () => ({ data: [], count: 0 }) }) }) }) }),
+  tenantSelect: vi.fn(() => ({ eq: () => ({ in: () => ({ order: () => ({ limit: () => ({ data: [], count: 0 }) }) }) }) })),
 }))
 vi.mock('@/lib/supabase/tenantDb', () => ({
   tenantDb: () => ({ unscoped: () => ({ from: () => ({ select: () => ({ in: () => ({ data: [] }) }) }) }) }),
@@ -19,7 +19,7 @@ import { approveFirstMailAction, assignFirstSendOwnerAction } from '@/app/admin/
 import { FirstMailConsent } from '@/components/admin/go-live/FirstMailConsent'
 import { FirstSendOwner } from '@/components/admin/go-live/FirstSendOwner'
 import { OwnerDecisionNotice } from '@/components/admin/go-live/OwnerDecisionNotice'
-import { mailPreview, readFirstMailView, type FirstMailView } from '@/lib/email/firstMailApproval'
+import { mailPreview, ownerMailCount, readFirstMailView, type FirstMailView } from '@/lib/email/firstMailApproval'
 import { operationTaskLabel, taskResponsibility } from '@/lib/operations/taskGuide'
 
 const id = (n: number) => 'c0000000-0000-4000-8000-00000000000' + n
@@ -163,4 +163,16 @@ it('hämtar spärren ur det valda bolagets översikt och tolkar aldrig saknat be
     expect(io.service).toHaveBeenLastCalledWith('gridex_first_mail_overview_v1', { p_company: company })
     expect(current).toMatchObject({ isOwner: true, globallyFrozen: expected, waiting: 0, items: [] })
   }
+})
+
+it('114 – läser stoppade mejl för den utsedda ägaren utan mottagare eller innehåll', async () => {
+  const { tenantSelect } = await import('@/lib/supabase/tenantQuery')
+  io.service.mockResolvedValue({ data: { ownerUserId: id(5), decisions: [] }, error: null })
+  expect(await ownerMailCount(company, id(6))).toEqual({ assigned: false, waiting: null })
+  expect(tenantSelect).not.toHaveBeenCalled()
+  expect(await ownerMailCount(company, id(5))).toEqual({ assigned: true, waiting: 0 })
+  expect(vi.mocked(tenantSelect).mock.calls).toEqual(['tenant_email_outbox', 'manual_email_outbox']
+    .map(table => [company, table, 'id,blocked_at', { count: 'exact' }]))
+  io.service.mockResolvedValue({ data: null, error: { code: '08006' } })
+  await expect(ownerMailCount(company, id(5))).rejects.toThrow('first_mail_overview_unavailable')
 })

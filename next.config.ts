@@ -53,6 +53,13 @@ const nextConfig: NextConfig = {
   // production-only webpack chunk hook below is present (Next 16).
   turbopack: {},
   webpack(config, { isServer, dev }) {
+    // A cold production build otherwise retains modules for Webpack's disk
+    // cache until it serializes the whole server compilation at shutdown.
+    // The Next worker count does not bound concurrent modules in each worker.
+    if (!dev) {
+      config.cache = false
+      config.parallelism = Math.min(config.parallelism ?? 4, 4)
+    }
     // Next16.3's measured client navigation-cache modules otherwise share one
     // oversized router chunk. Cache that cohesive module group separately;
     // retain all upstream framework groups and never alter server/dev builds.
