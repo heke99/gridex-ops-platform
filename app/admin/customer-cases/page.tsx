@@ -114,7 +114,7 @@ export default async function CustomerCasesPage({ searchParams }: { searchParams
           </Link>
         </div>
       ) : null}
-      <main className="space-y-4 p-4 lg:p-6">
+      <div className="space-y-4 p-4 lg:p-6">
         <section className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <div className="flex min-w-0 items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4"><p className="min-w-0 break-words text-sm text-slate-600">Öppna supportärenden</p><p className="text-2xl font-semibold">{open.length}</p></div>
           <div className="flex min-w-0 items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4"><p className="min-w-0 break-words text-sm text-amber-900">Hög/akut prioritet</p><p className="text-2xl font-semibold text-amber-950">{urgent.length}</p></div>
@@ -164,7 +164,7 @@ export default async function CustomerCasesPage({ searchParams }: { searchParams
             </div>
           </details>
         ) : null}
-      </main>
+      </div>
     </div>
   )
 }

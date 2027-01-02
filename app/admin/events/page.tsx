@@ -166,7 +166,7 @@ export default async function CustomerOperationEventsPage({ searchParams }: Page
     return (
       <div className="min-h-screen bg-slate-50">
         <AdminHeader title="Händelser" subtitle="Välj ett bolag för att se historiken." userEmail={context.email} workspaceMode={isPlatformAdmin ? 'platform' : 'tenant'} />
-        <main className="p-6 lg:p-8"><div className="rounded-3xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-950">Välj ett bolag för att se händelser.</div></main>
+        <div className="p-6 lg:p-8"><div className="rounded-3xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-950">Välj ett bolag för att se händelser.</div></div>
       </div>
     )
   }
@@ -199,7 +199,7 @@ export default async function CustomerOperationEventsPage({ searchParams }: Page
         workspaceMode={isPlatformAdmin ? 'platform' : 'tenant'}
       />
 
-      <main className="space-y-4 p-4 lg:p-6">
+      <div className="space-y-4 p-4 lg:p-6">
         <section className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 text-sm leading-6 text-emerald-950 shadow-sm">
           Här ser du vad som har hänt i kundernas ärenden. Arbetskön visar bara sådant som kräver åtgärd; den här vyn visar även pågående och klara steg.
         </section>
@@ -252,7 +252,7 @@ export default async function CustomerOperationEventsPage({ searchParams }: Page
         </section>
 
         {rows.length === 50 && last ? <div className="flex justify-end"><Link href={`/admin/events?${buildQuery(params, { before: last.occurredAt, beforeId: last.id })}`} className="rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-800 hover:bg-white">Visa fler händelser</Link></div> : null}
-      </main>
+      </div>
     </div>
   )
 }

@@ -305,7 +305,7 @@ export default async function MessagesPage({ searchParams }: PageProps) {
         workspaceMode={isPlatformAdmin ? 'platform' : 'tenant'}
       />
 
-      <main className="mx-auto min-w-0 max-w-7xl p-4 lg:p-6 [&_input]:min-w-0 [&_input]:w-full [&_select]:min-w-0 [&_select]:w-full">
+      <div className="mx-auto min-w-0 max-w-7xl p-4 lg:p-6 [&_input]:min-w-0 [&_input]:w-full [&_select]:min-w-0 [&_select]:w-full">
         {/* Filters */}
         <form method="GET" className="mb-4 grid min-w-0 grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-3">
           <input
@@ -584,7 +584,7 @@ export default async function MessagesPage({ searchParams }: PageProps) {
           <Link href={filterUrl({ family: 'PRODAT', status: null, direction: null })} className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100">{'Kund- och anläggningsärenden'}</Link>
           </AdminActionsMenu>
         </div>
-      </main>
+      </div>
     </div>
   )
 }

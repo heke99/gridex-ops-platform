@@ -362,7 +362,7 @@ export default async function FacilityRequestsPage() {
         workspaceMode={isPlatformAdmin ? 'platform' : 'tenant'}
       />
 
-      <main className="space-y-4 p-4 lg:p-6">
+      <div className="space-y-4 p-4 lg:p-6">
         <section className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-950 shadow-sm">
           <div className="font-bold">Affärsregel</div>
           <p className="mt-1 leading-6">
@@ -432,7 +432,7 @@ export default async function FacilityRequestsPage() {
             </div>
           )}
         </section>
-      </main>
+      </div>
     </div>
   )
 }

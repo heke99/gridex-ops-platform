@@ -61,7 +61,7 @@ export default async function BillingSettingsPage({ searchParams }: {
         subtitle="Bolagets betalvillkor och fakturaprofil. Ändringar gäller fakturor som bereds efteråt; redan beredda fakturor behåller sina värden."
         userEmail={admin.email}
       />
-      <main className="space-y-4 p-4 lg:p-6">
+      <div className="space-y-4 p-4 lg:p-6">
         {!companyId || !company || !settings ? (
           <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
             Välj ett bolag för att se och ändra faktureringsinställningar.
@@ -174,7 +174,7 @@ export default async function BillingSettingsPage({ searchParams }: {
             </section>
           </>
         )}
-      </main>
+      </div>
     </div>
   )
 }

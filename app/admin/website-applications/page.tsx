@@ -979,7 +979,7 @@ export default async function WebsiteApplicationsAdminPage({
 
 
   return (
-    <main className="mx-auto min-w-0 max-w-7xl space-y-4 p-4 lg:p-6">
+    <div className="mx-auto min-w-0 max-w-7xl space-y-4 p-4 lg:p-6">
       <section className="rounded-2xl border border-emerald-100 bg-white p-5 shadow-sm shadow-emerald-950/5">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
           <div>
@@ -1102,6 +1102,6 @@ export default async function WebsiteApplicationsAdminPage({
           })}
         </div>
       </section>
-    </main>
+    </div>
   );
 }

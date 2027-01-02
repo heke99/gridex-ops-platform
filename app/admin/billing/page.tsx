@@ -356,7 +356,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
         userEmail={user?.email ?? null}
       />
 
-      <main className="space-y-4 p-4 lg:p-6">
+      <div className="space-y-4 p-4 lg:p-6">
         {canOpenFinanceReview ? (
           <Link href="/admin/billing/full-credit-reviews" className="inline-block text-sm font-semibold underline">
             Ekonomigranskning av helkredit
@@ -840,7 +840,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
             </div>
           )}
         </section>
-      </main>
+      </div>
     </div>
   )
 }

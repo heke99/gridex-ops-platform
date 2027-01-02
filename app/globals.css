@@ -266,3 +266,37 @@ input[type="date"]:focus-within {
 .retention-workspace :where(.grid) {
   grid-template-columns: minmax(0, 1fr);
 }
+
+/* Keep the keyboard focus visible even when the workspace has a sticky header. */
+.admin-saas-shell :where(a, button, summary, input, select, textarea, [tabindex]):focus-visible {
+  scroll-margin-block: 12rem 2rem;
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px white;
+}
+
+@media (max-width: 639px) {
+  .admin-saas-content :where(.grid, .flex) > :where(div, section, article, form, fieldset, label) {
+    min-width: 0;
+  }
+  .admin-saas-content :where(input, select, textarea, fieldset) {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .admin-saas-content :where(a, button, summary, legend, code) {
+    overflow-wrap: anywhere;
+  }
+  .admin-saas-content :where(button, summary) {
+    white-space: normal;
+    height: auto;
+    min-height: 2.75rem;
+  }
+  .admin-saas-content :where(div, section, form):has(> table) {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
