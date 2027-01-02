@@ -65,7 +65,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6]
     env:
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
@@ -80,7 +80,7 @@ jobs:
       - run: npm ci
       - name: Run this part of the ordinary unit tests with per-file evidence
         id: ordinary-unit-part
-        run: NODE_OPTIONS="$NODE_OPTIONS --require=./scripts/lib/unit-loopback-network-boundary.cjs" node scripts/gridex-ci-ordinary-unit-receipt.cjs --part=${{ matrix.part }}/4
+        run: NODE_OPTIONS="$NODE_OPTIONS --require=./scripts/lib/unit-loopback-network-boundary.cjs" node scripts/gridex-ci-ordinary-unit-receipt.cjs --part=${{ matrix.part }}/6
       - name: Upload this part's evidence
         if: ${{ always() && steps.ordinary-unit-part.outcome != 'skipped' && steps.ordinary-unit-part.outcome != '' }}
         uses: actions/upload-artifact@v4

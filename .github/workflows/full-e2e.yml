@@ -311,7 +311,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # Run the ordinary suite once in four deterministic parts. The full job
+  # Run the ordinary suite once in six deterministic parts. The full job
   # verifies their union against this checkout at the original test step.
   ordinary-unit-part:
     name: full-unit (${{ matrix.part }})
@@ -324,7 +324,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -342,7 +342,7 @@ jobs:
         env:
           GRIDEX_E2E_PARENT_MODE: full
           NODE_OPTIONS: --max-old-space-size=8192 --require=${{ github.workspace }}/scripts/lib/refactor-safe-static-read.cjs --require=${{ github.workspace }}/scripts/lib/unit-loopback-network-boundary.cjs
-        run: node scripts/gridex-ci-ordinary-unit-receipt.cjs --part=${{ matrix.part }}/4
+        run: node scripts/gridex-ci-ordinary-unit-receipt.cjs --part=${{ matrix.part }}/6
       - name: Upload this part's execution and per-file receipt
         if: ${{ always() && steps.unit.outcome != 'skipped' && steps.unit.outcome != '' }}
         uses: actions/upload-artifact@v4
@@ -372,7 +372,7 @@ jobs:
       - run: npm ci
       - name: Verify executable PROJECT_E2E P0 contract
         run: node scripts/gridex-p0-executor.cjs
-      - name: Download this attempt's four ordinary test parts
+      - name: Download this attempt's six ordinary test parts
         uses: actions/download-artifact@v4
         with:
           pattern: gridex-full-unit-${{ github.run_id }}-${{ github.run_attempt }}-*

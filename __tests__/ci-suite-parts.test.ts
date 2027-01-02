@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-// Hela provsviten körs i fyra delar. Proven kör de riktiga skripten i en liten egen kodbas.
+// Hela provsviten körs i sex delar och täckningen i fyra här. Proven kör de riktiga skripten i en liten egen kodbas.
 const receipt = 'scripts/gridex-ci-ordinary-unit-receipt.cjs', complete = 'scripts/gridex-ci-coverage-parts-complete.cjs'
 const fullRunner = 'scripts/gridex-full-production-e2e.cjs'
 const scenarios: string[][] = JSON.parse(readFileSync('scripts/lib/ops-full-scenarios.json', 'utf8'))
@@ -23,7 +23,7 @@ const node = (args: string[], env = environment()) => spawnSync(process.execPath
 const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Gridex CI fixture', '-c', 'user.email=fixture@example.test', ...args], { cwd: root, stdio: 'pipe', timeout: 5_000 })
 const part = (index: number, target = 'parts') => {
   rmSync(at('e2e-artifacts/ordinary-unit'), { recursive: true, force: true })
-  const result = node([receipt, `--part=${index}/4`], environment('ordinary-unit-part'))
+  const result = node([receipt, `--part=${index}/6`], environment('ordinary-unit-part'))
   cpSync(at('e2e-artifacts/ordinary-unit'), at('e2e-artifacts', target, `part-${index}`), { recursive: true })
   return result
 }
@@ -44,7 +44,7 @@ beforeAll(() => {
   mkdirSync(at('scripts/lib'), { recursive: true })
   mkdirSync(at('__tests__'))
   mkdirSync(at('lib'))
-  for (const file of [receipt, complete, fullRunner, 'scripts/lib/vitest-file-receipt.ts', 'scripts/lib/unit-loopback-network-boundary.cjs']) copyFileSync(path.resolve(file), at(file))
+  for (const file of [receipt, complete, fullRunner, 'scripts/lib/ordinary-unit-durations.json', 'scripts/lib/vitest-file-receipt.ts', 'scripts/lib/unit-loopback-network-boundary.cjs']) copyFileSync(path.resolve(file), at(file))
   symlinkSync(path.resolve('node_modules'), at('node_modules'), 'junction')
   writeFileSync(at('.gitignore'), 'node_modules\ne2e-artifacts\ncoverage\n')
   // The full runner, Vitest and receipt checks are real. Other steps have local stand-ins.
@@ -78,18 +78,18 @@ beforeAll(() => {
 })
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
-describe('vanliga prov i fyra delar', () => {
+describe('vanliga prov i sex delar', () => {
   it('delarna kör varje fil en gång och sammanslagningen godkänner bara hela listan', () => {
-    for (const index of [1, 2, 3, 4]) { const result = part(index); expect(result.status, result.stdout + result.stderr).toBe(0) }
-    const files = [1, 2, 3, 4].map(index => json(at(`e2e-artifacts/parts/part-${index}/execution.json`)).expectedFiles as string[])
+    for (const index of [1, 2, 3, 4, 5, 6]) { const result = part(index); expect(result.status, result.stdout + result.stderr).toBe(0) }
+    const files = [1, 2, 3, 4, 5, 6].map(index => json(at(`e2e-artifacts/parts/part-${index}/execution.json`)).expectedFiles as string[])
     expect(files.every(list => list.length >= 1)).toBe(true)
     expect(files.flat().sort()).toEqual(names)
 
     const { status, execution } = merge('parts')
     expect(status).toBe(0)
     expect(execution).toMatchObject({ schema: 'gridex-ordinary-unit-execution-v1', state: 'complete', reason: 'parts_verified', result: 'passed', processExit: 0, expectedFiles: names })
-    expect(execution.parts.map((row: { index: number }) => row.index)).toEqual([1, 2, 3, 4])
-    expect(readdirSync(at('e2e-artifacts/ordinary-unit'))).toHaveLength(9)
+    expect(execution.parts.map((row: { index: number }) => row.index)).toEqual([1, 2, 3, 4, 5, 6])
+    expect(readdirSync(at('e2e-artifacts/ordinary-unit'))).toHaveLength(13)
     // Omkörning av bara de röda jobben behåller godkända delar från ett tidigare försök, men aldrig från ett senare.
     expect(merge('parts', 'quality-release-gates', '2').status).toBe(0)
     expect(merge('parts', 'verify')).toMatchObject({ status: 1, execution: { state: 'incomplete' } })
@@ -113,7 +113,7 @@ describe('vanliga prov i fyra delar', () => {
   }, 120_000)
 
   it('okända lägen körs inte', () => {
-    for (const mode of ['--part=5/4', '--part=0/4', '--part=1/3', '--all']) expect(node([receipt, mode], environment('ordinary-unit-part')).status).toBe(1)
+    for (const mode of ['--part=7/6', '--part=0/6', '--part=1/4', '--all']) expect(node([receipt, mode], environment('ordinary-unit-part')).status).toBe(1)
   }, 60_000)
 })
 
@@ -133,7 +133,7 @@ describe('delade helprov', () => {
   const directory = (index: number) => at('e2e-artifacts/tmp/gridex-full-unit-parts', `gridex-full-unit-123-1-${index}`)
   const reset = () => rmSync(at('e2e-artifacts/ordinary-unit'), { recursive: true, force: true })
   beforeAll(() => {
-    for (const index of [1, 2, 3, 4]) {
+    for (const index of [1, 2, 3, 4, 5, 6]) {
       const source = at('e2e-artifacts/parts', `part-${index}`)
       if (!existsSync(source)) {
         expect(part(index).status).toBe(0)
@@ -159,12 +159,12 @@ describe('delade helprov', () => {
       '--max-old-space-size=10240 --require=./scripts/lib/unit-loopback-network-boundary.cjs',
     )
     const unit = report.results.find((step: { id: string }) => step.id === 'unit-integration-tests')
-    expect(unit).toMatchObject({ status: 'passed', exit_code: 0, unit_parts: 4 })
-    expect(readFileSync(at(unit.log_file), 'utf8')).toContain('Verified 4 ordinary parts covering 6 files')
+    expect(unit).toMatchObject({ status: 'passed', exit_code: 0, unit_parts: 6 })
+    expect(readFileSync(at(unit.log_file), 'utf8')).toContain('Verified 6 ordinary parts covering 6 files')
     const evidence = json(at('e2e-artifacts/gridex-executed-evidence.json'))
     expect(evidence).toMatchObject({ mode: 'full', sourceUnchanged: true, source: { candidateSha: head(), runId: '123', runAttempt: '1' } })
     const receipts = evidence.files.filter((file: { path: string }) => file.path.startsWith('ordinary-unit/'))
-    expect(receipts).toHaveLength(9)
+    expect(receipts).toHaveLength(13)
     for (const file of receipts) expect(createHash('sha256').update(readFileSync(at('e2e-artifacts', file.path))).digest('hex')).toBe(file.sha256)
     expect(json(at('e2e-artifacts/ordinary-unit/execution.json'))).toMatchObject({
       result: 'passed', reason: 'parts_verified', expectedFiles: names, workflowJob: { runId: '123', runAttempt: '1', job: 'full' },
@@ -247,9 +247,9 @@ describe('arbetsflödena', () => {
   const yaml = createRequire(import.meta.url)('js-yaml') as { load(value: string): { jobs: Record<string, Job> } }
   const jobs = (file: string) => yaml.load(readFileSync(path.resolve('.github/workflows', file), 'utf8')).jobs
   it.each([
-    ['ops-hardening.yml', 'ordinary-unit-part', 'quality-release-gates', [1, 2, 3, 4]],
+    ['ops-hardening.yml', 'ordinary-unit-part', 'quality-release-gates', [1, 2, 3, 4, 5, 6]],
     ['full-e2e.yml', 'coverage-part', 'coverage', [1, 2, 3, 4, 5, 6]],
-    ['full-e2e.yml', 'ordinary-unit-part', 'full', [1, 2, 3, 4]],
+    ['full-e2e.yml', 'ordinary-unit-part', 'full', [1, 2, 3, 4, 5, 6]],
   ] as const)('%s: en del som inte är grön gör samlingsjobbet rött (%s)', (file, parts, whole, part) => {
     const all = jobs(file)
     expect(all[parts].strategy).toEqual({ 'fail-fast': false, matrix: { part } })

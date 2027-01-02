@@ -88,9 +88,9 @@ function runnerArtifactPaths(report) {
   const split = report.results.filter(row => row.unit_parts !== undefined)
   if (split.length) {
     if (report.mode !== 'full' || split.length !== 1 || split[0].id !== 'unit-integration-tests'
-      || split[0].script !== 'test' || split[0].unit_parts !== 4) throw Error('runner_unit_plan_unqualified')
+      || split[0].script !== 'test' || split[0].unit_parts !== 6) throw Error('runner_unit_plan_unqualified')
     paths.push('ordinary-unit/execution.json')
-    for (let part = 1; part <= 4; part++) {
+    for (let part = 1; part <= 6; part++) {
       paths.push(`ordinary-unit/part-${part}-execution.json`, `ordinary-unit/part-${part}-vitest-file-receipt.json`)
     }
   }
@@ -794,7 +794,7 @@ function runStep(step) {
 
   const started = Date.now()
   // The matrix already ran npm test. Rebuild the catalog here and verify every
-  // file against the original four receipts instead of running the suite twice.
+  // file against the original six receipts instead of running the suite twice.
   const mergeUnits = unitParts && step.id === 'unit-integration-tests'
   const command = !mergeUnits && step.kind === 'npm' ? 'npm' : process.execPath
   const args = mergeUnits
@@ -833,7 +833,7 @@ function runStep(step) {
   }
   return {
     ...step,
-    ...(mergeUnits && status === 'passed' && { unit_parts: 4 }),
+    ...(mergeUnits && status === 'passed' && { unit_parts: 6 }),
     status,
     exit_code: exitCode,
     signal: result.signal || null,
