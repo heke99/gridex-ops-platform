@@ -55,7 +55,8 @@ export type CaseItem = {
   reason: string | null
   who: CaseActor
   dueAt: string | null
-  finalInvoice?: boolean
+  invoiceDeadline: { text: string; urgent: boolean } | null
+  late: boolean
   updatedAt: string | null
   resolvedAt: string | null
   /** Färdig text: vem som löste ärendet, eller att det inte är sparat. Bara i arkivet. */

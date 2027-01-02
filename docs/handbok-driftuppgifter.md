@@ -13,7 +13,7 @@ Börja i [Driftuppgifter](/admin/operations/tasks). För kundens övriga ärende
 
 ### Hotad svarstid i Ediel
 
-Välj **Öppna bevakningen**. Ta reda på om vi ska svara eller om vi väntar på motparten. Kontrollera sändningstid, mottagningstid och vilket original svaret hör till. Om **Kontrollera kvittensrutten** visas, be kommunikationsansvarig kontrollera att svaret går till rätt mottagare.
+Välj **Öppna bevakningen**. Ta reda på om vi ska svara eller om vi väntar på motparten. Kontrollera sändningstid, mottagningstid och vilket original svaret hör till. Om **Kontrollera sändningsvägen för kvittenser** visas, be kommunikationsansvarig kontrollera att svaret går till rätt mottagare.
 
 | Det du väntar på | När du ska reagera |
 | --- | --- |
@@ -30,7 +30,7 @@ Gå via **Öppna meddelandet**. När bolaget är oklart, lämna ärendet till pl
 
 | Uppgift | Så går du vidare |
 | --- | --- |
-| **Utgången PRODAT-utgåva** | Kontrollera om det är vårt eget meddelande eller ett mottaget meddelande som behöver svar. Leta efter en redan utförd rättelse eller ett sänt svar i giltig utgåva för just det originalet. Om du behöver avsluta manuellt, ange varför under **Skäl utan personuppgifter**. |
+| **Versionen för avtalsmeddelanden har gått ut** | Kontrollera om det är vårt eget meddelande eller ett mottaget meddelande som behöver svar. Leta efter en redan utförd rättelse eller ett sänt svar i giltig utgåva för just det originalet. Om du behöver avsluta manuellt, ange varför under **Skäl utan personuppgifter**. |
 | **Fel eller saknad uppgift i fält 311** | Kontrollera bolagets roll och vilket svar som krävs. Följ **Svar senast**. Före fristen eller om den saknas får administratören avsluta manuellt bara om svar faktiskt inte kan lämnas. |
 | **Bolagets status stoppade kvittensen** | Den ursprungliga svarsfristen har gått ut. Låt administratören utreda om svar fortfarande behövs och kontrollera utkorgen. **Dokumentera att inget nytt utskick behövs** används bara när det är klarlagt. |
 
@@ -83,6 +83,6 @@ Vid onormalt hög förbrukning behöver en behörig handläggare verifiera värd
 
 ## Innan du avslutar
 
-I **Prövningar och frister** väljer du **Kräver åtgärd** och **Visa**. Välj **Ta ansvar** när du tar över. Skriv vad du har kontrollerat, beslutet och skälet utan personuppgifter. Ange referens till beskedet om det finns. **Avgör utan att verkställa** sparar beslutet utan att genomföra ändringen. En **Loggad UTILTS-kontroll** under **Alla** är en observation och kräver inget avslutsbeslut.
+I **Prövningar och frister** väljer du **Kräver åtgärd** och **Visa**. Välj **Ta ansvar** när du tar över. Skriv vad du har kontrollerat, beslutet och skälet utan personuppgifter. Ange referens till beskedet om det finns. **Avgör utan att verkställa** sparar beslutet utan att genomföra ändringen. En rad med **Kontroll av mätvärden** och status **Prövad** under **Alla** är en observation och kräver inget avslutsbeslut.
 
 Gå tillbaka till **Driftuppgifter**. Kontrollera resultatet även om raden står under **Kan sannolikt stängas**. När du kan styrka åtgärden väljer du **Klar**. Under **Kan sannolikt stängas** heter knappen **Markera klar**. I **Uppgiftslista** kan motsvarande knapp heta **Stäng som löst** eller **Markera uppgiften som klar**. Kontrollera alltid att uppgiften gäller rätt kund och att en eventuell rättelse är omhändertagen. Om uppgiften kräver ett särskilt beslut eller en kvittens följer du den vägen. Har uppgiften ändrats under tiden, läs om den innan du fortsätter.

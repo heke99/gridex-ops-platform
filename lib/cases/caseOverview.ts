@@ -1,6 +1,6 @@
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import 'server-only'
-import { FINAL_INVOICE_WARN_DAYS } from '@/lib/admin/supplyEndTaskReview'
+import { FINAL_INVOICE_WARN_DAYS, finalInvoiceDeadline } from '@/lib/admin/supplyEndTaskReview'
 import { workQueueCustomerHref } from '@/app/admin/work-queue/customerHref'
 import { canOpenCustomerDetail, getAdminPageRequirement, hasPermissionRequirement } from '@/lib/admin/accessModel'
 import { canOpenAdminHref } from '@/lib/admin/hrefAccess'
@@ -112,7 +112,7 @@ function resolvedByText(row: Row, nameOf: (row: Row, userId: string) => string):
   return row.last_editor ? `Systemet. Senast hanterat av ${nameOf(row, row.last_editor)}` : 'Systemet'
 }
 
-function item(row: Row, reader: Reader, owners: Map<string, string>, refusal: Refusal | undefined, nameOf: (row: Row, userId: string) => string): CaseItem {
+function item(row: Row, reader: Reader, owners: Map<string, string>, refusal: Refusal | undefined, nameOf: (row: Row, userId: string) => string, now: Date): CaseItem {
   const facts = { ...row, tab: row.tab as CaseTab, type: row.type as CaseItem['type'] }
   // Källans egna texter prövas också: en teknisk kod ersätts av den allmänna texten.
   const rejectedTask = isRefusalTask(row)
@@ -129,7 +129,8 @@ function item(row: Row, reader: Reader, owners: Map<string, string>, refusal: Re
     customerArchived: facts.tab !== 'arkiv' && row.customer_status === 'archived',
     gridOwnerName: (row.grid_owner_id && owners.get(row.grid_owner_id)) || row.extra?.gridOwnerName || null, status: (row.extra && plainText(row.extra.status)) ?? caseStatus({ ...facts, status: row.extra ? null : row.status }), step: facts.tab === 'arkiv' ? next.step : refusal?.step ?? next.step, who: next.who,
     reason: row.extra ? facts.tab === 'atgard' ? plainText(row.extra.detail) : null : refusal?.reason ?? caseReason(facts),
-    finalInvoice: row.kind === 'final_invoice_pending',
+    invoiceDeadline: row.kind === 'final_invoice_pending' ? finalInvoiceDeadline(row.due_at, now) : null,
+    late: Boolean(row.due_at && Date.parse(row.due_at) <= now.getTime()),
     dueAt: facts.tab === 'arkiv' ? null : row.due_at, updatedAt: row.updated_at, resolvedAt: row.resolved_at,
     resolvedBy: facts.tab === 'arkiv' ? resolvedByText(row, nameOf) : null, href: caseHref(row, reader),
     technical: reader.isPlatformAdmin ? [
@@ -230,8 +231,9 @@ export async function readCaseOverview(input: {
     if (row.source === 'supplier_switch_requests' && refused.kind === 'ready') return refused.data.get(row.id)
     if (isRefusalTask(row) && rejectedTasks.kind === 'ready') return rejectedTasks.data.get(row.id)
   }
+  const now = new Date()
   return {
-    items: answer.rows.map(row => item(row, reader, owners, refusalOf(row), nameOf)), counts, page, pages,
+    items: answer.rows.map(row => item(row, reader, owners, refusalOf(row), nameOf, now)), counts, page, pages,
     gridOwners: [...owners].map(([id, name]) => ({ id, name })).sort((left, right) => left.name.localeCompare(right.name, 'sv')), missing,
   }
 }

@@ -258,3 +258,34 @@ it('visar avvisat kund-id för en äldre uppgift på kundkort och i Ärenden ino
   expect(platform).toContain('BGM 34 · ERC 42 · 227')
   expect(platform.replace(/<details[^>]*>[^]*?<\/details>/g, '')).not.toMatch(/BGM|PRODAT|APERAK|ERC/)
 }, 30000)
+
+it('113 – samma skickade länk i kundens och bolagets lista, borta efter underskrift', async () => {
+  const contract = uid('fa', 31), request = uid('fa', 32)
+  await db.exec(`set session_replication_role=replica;
+    insert into customer_contracts(id,company_id,customer_id,status) values ('${contract}','${A}','${ANNA}','pending_signature');
+    insert into customer_contract_signature_requests(id,company_id,customer_id,customer_contract_id,token_hash,recipient_email,expires_at)
+      values ('${request}','${A}','${ANNA}','${contract}',repeat('b',64),'underskrift@example.invalid','2099-01-03T11:30:00Z');
+    insert into communication_logs(company_id,customer_id,contract_id,event_key,recipient_email,metadata,status,sent_at,provider_message_id)
+      values ('${A}','${ANNA}','${contract}','contract.signature_requested','underskrift@example.invalid',
+        '{"signature_request_id":"${request}"}','sent',now(),'privat-kvitto');
+    set session_replication_role=origin;`)
+  signIn(OWNER, 'company_admin', A)
+  const card = async () => renderToStaticMarkup(await CustomerCases({ companyId: A, customerId: ANNA, actorUserId: OWNER,
+    isPlatformAdmin: false, permissions: io.admin.permissions, query: { flik: 'vantar' } }))
+  const sent = 'Signeringslänken är skickad'
+  for (const html of [await card(), await page({ flik: 'vantar' })]) {
+    expect(html).toContain(sent)
+    expect(html).toContain('Görs av: Kunden')
+    expect(html).toContain('2099-01-03 12:30')
+    expect(html).not.toMatch(/underskrift@example|privat-kvitto|bbbbbbbbbbbbbbb/)
+  }
+  expect(await page({ flik: 'vantar', kund: KARIN })).not.toContain(sent)
+  signIn(OTHER, 'company_admin', B)
+  expect(await page({ flik: 'vantar', bolag: A })).not.toContain(sent)
+  signIn(OWNER, 'company_admin', A)
+  await db.exec(`set session_replication_role=replica;
+    update customer_contracts set status='signed',signed_at=now() where id='${contract}';
+    set session_replication_role=origin;`)
+  expect(await card()).not.toContain(sent)
+  expect(await page({ flik: 'vantar' })).not.toContain(sent)
+}, 30000)

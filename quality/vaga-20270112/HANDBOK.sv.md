@@ -24,7 +24,7 @@ Under **Kundkontakt** i Ärenden följer du **Underskrift av avtal**. Välj kund
 
 ## 2. Leverantörsbyte
 
-Öppna [Byten och flyttar](/admin/operations/switches). Kontrollera underskrift, fullmakt, anläggning och önskad start. Anmälan om leverantörsbyte går via Ediel. Skicka ingen parallell anmälan med vanligt mejl.
+Öppna [Byten och flyttar](/admin/operations/switches). Kontrollera underskrift, fullmakt, anläggning och önskad start. Leverantörsbyte och inflytt ska anmälas via Ediel. Om en äldre vy föreslår vanligt mejl ska du stoppa där och låta driftansvarig kontrollera sändningsvägen.
 
 Kontrollera läget under **Skicka kommande anmälningar automatiskt**. Om automatiken är av behöver en behörig handläggare anmäla bytet direkt vid signering. Om första anmälan redan är godkänd och väntar på besked, följ det ärendet. Ett tekniskt kvitto bekräftar inte leveransstarten. Bekräfta start för kunden när nätägarens besked och datum stämmer.
 
@@ -57,6 +57,6 @@ Välj kunden under [Ärenden](/admin/arenden) för att se fakturautkast i **Beh�
 Kontrollera mottagare och antal fakturor i hela månadens urval före godkännande. En sida visar bara en del av urvalet. Antalen nedan är exempel.
 
 * Vid direktutskick kan **Godkänn och skicka 12 klara fakturor** lämna över fakturorna till partnern. Kontrollera utfallet under **Avstämning av skickade fakturor** innan du försöker igen.
-* Vid filöverföring visas **Godkänn 12 klara fakturor**. Välj därefter **Skapa fakturafil** eller följ den numrerade listan om urvalet är uppdelat. Hämta filen. **Fil skapad. Leveranskvitto saknas.** betyder att överlämningen återstår att bekräfta. Välj **Bekräfta att filen är lämnad** först när du har kontrollerat att mottagaren har fått rätt fil.
+* Vid filöverföring visas **Godkänn 12 klara fakturor**. Välj därefter **Skapa fakturafil** eller **Skapa neutral månadsfil** för en fil med samlingsfakturor. Följ den numrerade listan om urvalet är uppdelat. Hämta filen. **Fil skapad. Leveranskvitto saknas.** betyder att överlämningen återstår att bekräfta. Välj **Bekräfta att filen är lämnad** först när du har kontrollerat att mottagaren har fått rätt fil.
 
 Vid avslut ska du kontrollera sista leveransdagen, sena rättelser och kvarvarande ersättning för produktion. Ärenden visar sista dagen för slutfakturan. Följ [handboken för driftuppgifter](../../docs/handbok-driftuppgifter.md) för att slutföra uppgiften när underlaget är verifierat.

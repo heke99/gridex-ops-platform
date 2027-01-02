@@ -1,18 +1,15 @@
 # Gör bolaget redo för första kunden
 
-Börja med **Gridex El AB**. Certifikaten sparas i det gemensamma registret. Godkännandet av nätägarnas vägar och mejlspärren gäller alla bolag. Upprepa steg 4–6 för varje bolag som ska börja ta emot kunder.
+Som superadmin arbetar du i **Plattform**. Certifikaten, godkännandet av nätägarnas vägar och mejlspärren gäller alla bolag. Upprepa steg 4–6 för varje bolag som ska börja ta emot kunder. När bolaget är klart följer du [Från ny kund till faktura](../vaga-20270112/HANDBOK.sv.md).
 
-## 1. Välj bolag och kontrollera nätägarnas certifikat
+## 1. Kontrollera nätägarnas certifikat
 
-1. Öppna **Byt vy** och välj **Bolagsvy**. Välj **Gridex El AB** under **Aktivt bolag**.
-2. Gå tillbaka till **Plattform** via **Byt vy**. Öppna **Nätägarnas mottagarcertifikat**. Sidan heter **Nätägarnas gemensamma mottagarcertifikat**.
-3. Tryck på **Förbered certifikatkontroll**. Vänta tills listan är klar och kontrollera att det står **Gridex El AB**. Avbryt om det står ett annat bolag.
-4. Välj **Starta certifikatkontroll**. Knappen visas först efter förberedelsen och bara om det finns mottagare kvar att kontrollera. Låt sidan vara öppen. Du kan välja **Pausa** och sedan **Fortsätt**.
-5. Läs **Behöver kontrolleras** om listan visas. Kontrollera nätägarens adress och följ anvisningen för varje rad. Vänta med en väg som saknar giltiga uppgifter.
+1. Öppna **Byt vy**, välj **Plattform** och gå till [Nätägarnas gemensamma mottagarcertifikat](/admin/ediel/certificate-trust/platform#certifikatkontroll).
+2. Under **Kontroll av nätägarnas certifikat** visas antalen **Klara**, **Behöver åtgärd** och **Väntar på kontroll**. Systemet kontrollerar några mottagare åt gången på servern. Du kan stänga sidan.
+3. Om kontrollen står still behöver du kontrollera att registret har publicerats och att utfärdaren är godkänd. När utfärdaren är godkänd och ingen kontroll pågår kan du välja **Kör nu**. Läs in sidan igen för att se resultatet.
+4. Öppna **Visa vad som behöver åtgärdas** om det finns avvikelser. Jämför nätägare, Ediel-id och förklaringen vid varje rad. Kontrollera återstående fel innan du godkänner sändningsvägen.
 
-Om du ser **Listan kunde inte förberedas**, kontrollera bolaget och att du har rätt att göra kontrollen. Be den som sköter registret kontrollera att det är publicerat och att certifikatens utfärdare är godkänd. Om ett svar är osäkert kan uppgifterna redan vara sparade. Vänta till tiden som visas innan du försöker igen.
-
-**Klara** visar Ediel-id för den här kontrollen. Tidigare sparade mottagare saknas där. Använd nästa steg för att hitta en nätägare med namn.
+Certifikatkontrollen godkänner inga sändningsvägar och skickar inga meddelanden.
 
 ## 2. Granska och godkänn vägarna för alla bolag
 
@@ -48,7 +45,7 @@ För att stoppa mejl för hela plattformen använder du **Stoppa mejl** på samm
 
 På **Starta bolag i drift** väljer du bolagets namn eller **Öppna** på bolagets rad i tabellen längre ned. Kontrollera namnet i rubriken **Produktionssättning**. **Gå förbi Godkänn för produktion.** Knappen ligger högre upp på sidan och ska användas först i steg 6.
 
-Gå till **Utse den som godkänner**. Välj rätt person under **Ägare i bolaget** och tryck på **Utse den som godkänner**. Kontrollera namnet vid **Utsedd nu**. Saknas en valbar ägare använder du **Lägg till en ägare**.
+Gå till **Utse den som godkänner**. Välj rätt person under **Person som får godkänna** och tryck på **Utse den som godkänner**. Kontrollera namnet vid **Utsedd nu**. Om ingen är valbar, välj **Kontrollera bolagets användare**. Bekräfta att den första bolagsansvariga har godkänt inbjudan och får hantera byten.
 
 Om du ser **Det gick inte att läsa vem som är utsedd**, läs in sidan igen och kontrollera namnet innan du gör ett nytt val.
 
