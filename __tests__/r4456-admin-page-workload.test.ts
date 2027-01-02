@@ -435,6 +435,9 @@ if (process.env.GRIDEX_ALL_ADMIN_TIMES === '1') it('mäter varje adminsida med s
   const { createElement } = await import('react')
   const { renderToReadableStream } = await import('react-dom/server')
   const { AppRouterContext } = await import('next/dist/shared/lib/app-router-context.shared-runtime')
+  const { ADMIN_PATH_ACCESS } = await import('@/lib/admin/adminPathAccess')
+  const { getEdielTgtTestCases } = await import('@/lib/ediel/testing/tgtRegistry')
+  const { adminRouteSamples } = await import('./helpers/adminRouteSamples')
   const { canOpenAdminHref } = await import('@/lib/admin/hrefAccess')
   const staffScope = {permissions:['customers.read','billing_underlay.read','metering.read','contracts.read','poa.read','communication.read']}
   const screens = import.meta.glob('../app/admin/**/page.tsx')
@@ -454,13 +457,15 @@ if (process.env.GRIDEX_ALL_ADMIN_TIMES === '1') it('mäter varje adminsida med s
       where s.id=f.site and f.n=1`,[JSON.stringify(customers)])
     await tx.exec(`insert into metering_values(company_id,customer_id,site_id,metering_point_id,read_at,period_start,period_end,value_kwh)
       select company,customer,site,point,created,created,created + interval '15 minutes',1.25
-      from load_rows where n=1 and not exists(select 1 from metering_values m where m.company_id=load_rows.company)`)
+      from load_rows where n=1 and not exists(select 1 from metering_values m where m.company_id=load_rows.company and m.customer_id=load_rows.customer)`)
   })
   const sample = (await db.query<{contract:string;bill:string;message:string;invoice:string}>(`
-    select f.contract,f.bill,m.id as message,v.id as invoice from load_rows f
-    join ediel_messages m on m.customer_id=f.customer join customer_invoices v on v.customer_id=f.customer
+    select f.contract,f.bill,m.id as message,v.invoice_export_item_id as invoice from load_rows f
+    join ediel_messages m on m.customer_id=f.customer join customer_invoices v on v.customer_id=f.customer and v.invoice_export_item_id=f.item
     where f.n=1 and f.i=5000`)).rows[0]
+  const fixtures = await adminRouteSamples(db,company,customer,actor)
   const ids: Record<string,string> = {
+    'ediel/system-tests/cases/[id]':getEdielTgtTestCases()[0].testCaseCode,
     'billing/invoices/[id]':sample.invoice, 'billing/underlays/[id]':sample.bill,
     'companies/[id]':company, 'companies/[id]/users':company, 'customers/[id]':customer,
     'customers/[id]/contracts/[contractId]/signature':customer,'ediel/messages/[id]':sample.message,
@@ -468,9 +473,33 @@ if (process.env.GRIDEX_ALL_ADMIN_TIMES === '1') it('mäter varje adminsida med s
   }
   for (const [file, load] of Object.entries(screens).sort(([a],[b])=>a.localeCompare(b))) {
     const route = file.slice('../app/admin/'.length).replace(/\/?page\.tsx$/,'')
-    const values: Record<string,string> = {id:ids[route],companyId:company,contractId:sample.contract,edielMessageId:sample.message}
+    const path = route ? '/admin/'+route : '/admin'
+    const rule = ADMIN_PATH_ACCESS[path]
+    if (rule?.kind === 'redirect') {
+      // A redirect is a navigation check, never a successful page time.
+      let target: string | undefined
+      try {
+        const { default: redirectPage } = await load() as {default: (input:ReturnType<typeof props>)=>unknown}
+        await redirectPage(props())
+      } catch (error) {
+        const digest = (error as {digest?:string})?.digest
+        if (digest?.startsWith('NEXT_REDIRECT;')) target = digest.split(';')[2]
+      }
+      console.log('gridex_admin_redirect',{route, correct:target===rule.to})
+      expect.soft(target,route).toBe(rule.to)
+      continue
+    }
+    const values: Record<string,string> = {
+      id:ids[route],companyId:company,contractId:sample.contract,edielMessageId:sample.message,
+      testCaseCode:'L1',...fixtures[route],
+    }
     const missing = [...route.matchAll(/\[(\w+)\]/g)].some(([,key])=>!values[key])
-    const platform = !canOpenAdminHref(staffScope, route ? '/admin/'+route : '/admin')
+    if (missing) {
+      console.log('gridex_admin_render',{route,state:'missing_fixture',ms:null})
+      expect.soft(missing,route).toBe(false)
+      continue
+    }
+    const platform = !canOpenAdminHref(staffScope,path)
     stack.signIn(platform ? actor : staff, company)
     errors.length = stack.calls.length = stack.unsupported.length = 0
     elapsed.clear()
@@ -479,15 +508,15 @@ if (process.env.GRIDEX_ALL_ADMIN_TIMES === '1') it('mäter varje adminsida med s
     try {
       const {default: Page} = await load() as {default: React.ComponentType<{params:Promise<Record<string,string>>;searchParams:Promise<{month:string}>}>}
       const router = { push:vi.fn(), back:vi.fn(), forward:vi.fn(), refresh:vi.fn(), replace:vi.fn(), prefetch:vi.fn(), bfcacheId:'test' }
-      const params = Object.fromEntries([...route.matchAll(/\[(\w+)\]/g)].map(([,key])=>[key,values[key] ?? customer]))
-      const input = {params:Promise.resolve(params),searchParams:Promise.resolve({month:'2026-11'})}
+      const params = Object.fromEntries([...route.matchAll(/\[(\w+)\]/g)].map(([,key])=>[key,values[key]]))
+      const input = {params:Promise.resolve(params),searchParams:Promise.resolve({month:'2026-11',company})}
       const start = performance.now()
       state = 'render_error'
       const tree = createElement(AppRouterContext.Provider,{value:router},createElement(Page,input))
       const stream = await renderToReadableStream(tree,{onError:()=>{errors.push('render')}})
       const html = await new Response(stream).text()
       ms = Math.ceil(performance.now()-start)
-      state = missing ? 'missing_fixture' : stack.unsupported.length ? 'unsupported' : errors.length || !html.trim() ||
+      state = stack.unsupported.length ? 'unsupported' : errors.length || !html.trim() ||
         /kunde inte läsas|saknar behörighet|åtkomst nekad|NEXT_REDIRECT|NEXT_NOT_FOUND|Ange felkod (?:GX|GRIDEX)-/i.test(html)
         ? 'incomplete' : ms > 2000 ? 'slow' : 'ok'
     } catch { /* Do not print exception data. Continue through the entire tree. */ }
