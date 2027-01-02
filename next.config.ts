@@ -23,6 +23,13 @@ const edielRuleTracing: Record<string, string[]> = {
   ...Object.fromEntries(edielRuleTracedRoutes.routes.filter((route) => !route.startsWith("/admin/ediel/") && route !== "/admin/ediel")
     .map((route) => [routeGlob(route), EDIEL_FALT_FILES])),
 };
+// OpenSSL för certifikatkontrollen. Körmiljön saknar programmet. Mappen skapas före bygget av
+// scripts/bundle-openssl.cjs och följer bara med de routes som når lib/ediel/security/opensslExec.ts.
+const OPENSSL_FILES = "./.openssl-runtime/*";
+for (const route of edielRuleTracedRoutes.opensslRoutes) {
+  const key = routeGlob(route);
+  edielRuleTracing[key] = [...(edielRuleTracing[key] ?? []), OPENSSL_FILES];
+}
 const manualMailWorkerFiles = [
   "./lib/inbound-mail/manualMailDocumentParserWorker.cjs",
   "./node_modules/pdf-lib/**/*", "./node_modules/@pdf-lib/**/*",

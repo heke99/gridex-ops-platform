@@ -112,7 +112,7 @@ describe('proactive receiver certificate refresh', () => {
 
 describe('openssl runtime probe', () => {
   it('reports availability and a missing binary', async () => {
-    expect(await opensslRuntimeStatus(async () => ({ stdout: 'OpenSSL 3.0.13 30 Jan 2024' }))).toEqual({ available: true, version: 'OpenSSL 3.0.13 30 Jan 2024' })
+    expect(await opensslRuntimeStatus(async () => 'OpenSSL 3.0.13 30 Jan 2024')).toEqual({ available: true, version: 'OpenSSL 3.0.13 30 Jan 2024' })
     expect(await opensslRuntimeStatus(async () => { throw new Error('ENOENT') })).toEqual({ available: false, code: 'openssl_runtime_missing' })
     expect((await opensslRuntimeStatus()).available).toBe(true)
   })

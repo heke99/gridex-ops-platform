@@ -2,7 +2,7 @@
 import Link from 'next/link'
 import ProductionApprovalButton from './ProductionApprovalButton'
 import { approveCompanyProductionAction, completeCompanyProductionApprovalAction, resumeCompanyProductionAction } from '@/app/admin/platform/go-live/approval-actions'
-import { capabilityLabel, changedText, missingText, type ProductionActivationOptions, type ProductionBlock } from '@/lib/ediel/productionActivation'
+import { GRID_OWNER_APPROVAL, ROUTE_OPENS_ITSELF, capabilityLabel, changedText, missingText, type ProductionActivationOptions, type ProductionBlock } from '@/lib/ediel/productionActivation'
 import type { ProductionReadinessResult } from '@/lib/ediel/productionReadiness'
 
 const SELECT = 'mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-950'
@@ -40,7 +40,6 @@ export function ProductionApprovalPanel({ companyId, readiness, options, block, 
   /** Text när bolagets energitjänst väntar på en egen mätvärdesväg. */
   serviceWaits?: string | null
 }) {
-  const wizard = `/admin/platform/go-live/${companyId}/route-wizard`
   const held = options?.heldMessages ?? 0
   const complete = block?.state === 'live' && options?.completionRequired === true
   const canApprove = Boolean(readiness && readiness.blockingIssues.length === 0 && options?.capabilities.some((item) => item.ready) && block && (block.state !== 'live' || complete) && options.mayActivate)
@@ -77,7 +76,7 @@ export function ProductionApprovalPanel({ companyId, readiness, options, block, 
                   {!waits && item.missing.includes('production_route_missing') ? (
                     <p className="mt-1">
                       {item.messageFamily === 'UTILTS' ? 'Utan rutten kan bolaget inte sända eller hantera mätvärden i produktion. ' : ''}
-                      <Link href={wizard} className="underline">Skapa rutten</Link>: välj bara {item.messageFamily} och spara. Gör det innan du godkänner, för en ny rutt spärrar ett bolag i drift.
+                      {ROUTE_OPENS_ITSELF} <Link prefetch={false} href={GRID_OWNER_APPROVAL} className="underline">Godkänn nätägarna</Link>
                     </p>
                   ) : null}
                 </li>

@@ -1,16 +1,13 @@
-import { execFile } from 'child_process'
 import forge from 'node-forge'
 import { createHash } from 'crypto'
 import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { promisify } from 'util'
+import { runOpenssl } from '@/lib/ediel/security/opensslExec'
 import type { InnerSignature } from './sharedSmimeRecipient'
 import { encodeEdifactUnoc } from '@/lib/ediel/core/edifactEncoding'
 import { inspectMimeStructure, isEncryptedMimePart, type MimeEntity } from '@/lib/inbound-mail/mimeStructure'
 import { loadInboundPrivateCertificates, type InboundPrivateCertificateProfile } from '@/lib/ediel/security/privateCertificateStore'
-
-const execFileAsync = promisify(execFile)
 
 export type SmimeCertificateProfile = {
   certificateFingerprint: string
@@ -388,7 +385,7 @@ export async function createSmimeEncryptedPayloadReference(input: {
     await writeFile(certPath, input.publicCertificatePem, 'utf8')
     let encrypted: Buffer
     try {
-      await execFileAsync('openssl', [
+      await runOpenssl([
         'smime',
         '-encrypt',
         '-binary',

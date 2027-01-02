@@ -1,9 +1,8 @@
-import { execFile } from 'node:child_process'
 import { X509Certificate } from 'node:crypto'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
+import { runOpenssl } from '@/lib/ediel/security/opensslExec'
 import { inspectMimeStructure, isEncryptedMimePart, mimeParameter, type MimeEntity } from '@/lib/inbound-mail/mimeStructure'
 
 type Input = { raw: Buffer | string; receivedAt: string }
@@ -11,7 +10,6 @@ type Certificate = { raw_certificate_pem: string; fingerprint_sha256: string }
 type Result =
   | { status: 'absent' | 'failed'; fingerprintSha256: null; content: null }
   | { status: 'verified'; fingerprintSha256: string; content: Buffer }
-const run = promisify(execFile)
 const failed = (): Result => ({ status: 'failed', fingerprintSha256: null, content: null })
 const detached = (part: MimeEntity) => /^application\/(?:x-)?pkcs7-signature$/.test(part.mediaType)
 
@@ -79,7 +77,7 @@ async function verify(input: Input, pin?: Certificate | null): Promise<Result> {
       args.push('-nointern', '-certfile', path)
     }
     await writeFile(message, raw, { mode: 0o600 })
-    await run('openssl', args, { timeout: 10000, maxBuffer: 65536 })
+    await runOpenssl(args, { timeout: 10000, maxBuffer: 65536 })
     const pem = await readFile(signer, 'ascii')
     if (pem.match(/-----BEGIN CERTIFICATE-----/g)?.length !== 1) return failed()
     const cert = new X509Certificate(pem)

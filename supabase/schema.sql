@@ -109149,7 +109149,10 @@ BEGIN
   WHERE l.usable AND (l.last_at IS NULL OR (l.last_at<now_at-interval '1 hour' AND l.seen_at<now_at-interval '1 hour'
    AND (l.last_plan<>l.plan_id OR l.seen_at<now_at-interval '24 hours'
     OR (p_person IS NOT NULL AND l.last_outcome<>'checked')
-    OR (l.last_outcome IN ('unclear','interrupted') AND l.tries<3))))
+    OR (l.last_outcome IN ('unclear','interrupted') AND l.tries<3)
+    -- Sparat innan kontrollprogrammet följde med till servern. Ny kod sparar aldrig det här skälet.
+    -- check_unavailable: programmet slutade svara under kontrollen. Det provas varje timme tills det går.
+    OR l.last_reason IN ('certificate_check_failed','check_unavailable'))))
   ORDER BY (l.last_plan IS NOT DISTINCT FROM l.plan_id),l.last_at NULLS FIRST,l.place
  LOOP
   IF NOT gridex_certificate_trust.recipient_check_done_v1(one.receiver,one.route_id,one.actor_id,one.wire) THEN hit:=one; found_one:=true; EXIT; END IF;

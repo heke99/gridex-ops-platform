@@ -5,9 +5,8 @@ import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactToken
 // Extracted from index.ts; keep public imports on the facade module.
 import forge from 'node-forge'
 import { parseCmsRecipientCertificates } from './cmsRecipientSet'
-import { execFile } from 'child_process'
+import { runOpenssl } from '@/lib/ediel/security/opensslExec'
 import { createHash, randomInt } from 'crypto'
-import { promisify } from 'util'
 import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -31,7 +30,6 @@ import { edielAckPlaintextOverTlsAllowed, isAgtPortalProdatAddress, resolveRoute
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { encodeEdifactLatin1, encodeEdifactUnoc } from '@/lib/ediel/core/edifactEncoding'
 
-export const execFileAsync = promisify(execFile)
 
 export type SmtpSendResult = {
   accepted?: unknown[]
@@ -364,7 +362,7 @@ export async function encryptSmimeEnvelopedData(params: {
     await Promise.all(pems.map((pem, index) => writeFile(certPaths[index], pem, 'utf8')))
 
     try {
-      await execFileAsync('openssl', [
+      await runOpenssl([
         'smime',
         '-encrypt',
         '-binary',
@@ -514,7 +512,7 @@ export async function inspectCmsRecipientInfo(params: {
   try {
     await writeFile(inputPath, params.encryptedDer)
     try {
-      const { stdout } = await execFileAsync('openssl', [
+      const { stdout } = await runOpenssl([
         'cms',
         '-inform',
         'DER',
