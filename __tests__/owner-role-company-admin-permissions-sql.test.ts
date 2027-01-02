@@ -45,6 +45,8 @@ describe('owner har administratörens behörigheter', () => {
       const text = readFileSync(`supabase/migrations/${file}`, 'utf8').replace(/--[^\n]*/g, '')
       return /INSERT INTO public\.role_permissions/i.test(text) && text.includes("'company_admin'") && !text.includes("'owner'")
     })
-    expect(missing).toEqual([])
+    // 20270120680663 glömde ägaren. 20270120680694 lägger till samma två rättigheter; company-admin-reception-catalog kör båda.
+    expect(missing).toEqual(['20270120680663_company_admin_reception.sql'])
+    expect(readFileSync('supabase/migrations/20270120680694_owner_reception.sql', 'utf8')).toContain("o.key = 'owner'")
   })
 })

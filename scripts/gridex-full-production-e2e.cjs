@@ -214,6 +214,8 @@ const coverageWorkflowDigests = [
   'b3bd73e2843db5d484d6b7993479474a4dcf6bb5c4081032187ba9cfa535825c',
   '1dcbc4b09820591cc50d27c57c21a6665ba12e2ef67e378aee9ba260cc0f5571',
   'eae155a92d098c2d5b57dab7b9fb80e85c2ebda92b1fc471844c75bf04032ff9',
+  // Den vanliga provsviten körs i sex delar i stället för fyra. Täckningsjobbet är oförändrat.
+  '9436330f65423df7d8e41ee47e6fbc878a0f2fbb8fad6661c99362dba831a2f3',
 ]
 const documentBinding = { id: 'coverage_document_integrity', sourceFile: 'scripts/check-ediel-masterplan-v2.cjs',
   sourceSha256: '4ed209736d9aa05ca07e56943bb043b62e36f26069a96771c34d03f90a96591c',
