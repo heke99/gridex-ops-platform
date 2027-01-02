@@ -18,7 +18,8 @@ import { protectedCustomerAccess } from "@/lib/customers/protectedIdentity"
 import { isUuid } from "@/lib/validation/uuid"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 import { isPlatformAdminContext, requireAdminPageAccess } from "@/lib/admin/guards"
-import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
+import CustomerMovePanel from "@/components/admin/customers/CustomerMovePanel"
+import { CUSTOMER_MOVE_OUT_REGISTER_PERMISSION, MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
 import { resolveAdminTenantReadScope } from "@/lib/tenant/adminScope"
 import { assertUserCanOperateCompany } from "@/lib/tenant/scope"
 import { readResult } from "@/lib/read-models/readResult"
@@ -965,6 +966,18 @@ export async function CustomerAdminDetailPage({
           <section className="grid gap-6">
             <div className={isPlatformAdmin ? "grid gap-6 xl:grid-cols-2" : "grid gap-6"}>
               <CustomerProfileSummary customer={customer} canWrite={isPlatformAdmin || canEditCustomer} isPlatformAdmin={isPlatformAdmin} />
+              {!isPlatformAdmin && customerCompanyId && access.companyId === customerCompanyId && (canEditCustomer || canRegisterContact) ? (
+                <CustomerMovePanel
+                  key={id}
+                  customerId={id}
+                  companyId={customerCompanyId}
+                  actor={access.userId}
+                  active={customer.status === "active" && !customer.moved_out_at && !customer.lifecycle_closed_at && !customer.archived_at}
+                  canMoveIn={access.permissions.includes("sites.write") || access.permissions.includes("customers.write")}
+                  canMoveOut={canEditCustomer && access.permissions.includes(CUSTOMER_MOVE_OUT_REGISTER_PERMISSION)}
+                  canCreateCase={canRegisterContact}
+                />
+              ) : null}
               {identityChanges && customerCompanyId ? (
                 <CustomerIdentityChangePanel
                   customerId={id}
