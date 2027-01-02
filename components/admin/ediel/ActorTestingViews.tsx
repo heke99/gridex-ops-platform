@@ -367,7 +367,7 @@ function TextInput({ label, name, value }: { label: string; name: string; value?
   return (
     <label className="grid gap-1 text-xs font-semibold text-slate-700">
       {label}
-      <input name={name} defaultValue={value ?? ''} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-950" />
+      <input id={`actor-${name}`} name={name} defaultValue={value ?? ''} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-950" />
     </label>
   )
 }
@@ -376,7 +376,7 @@ function SelectInput({ label, name, value, options }: { label: string; name: str
   return (
     <label className="grid gap-1 text-xs font-semibold text-slate-700">
       {label}
-      <select name={name} defaultValue={value ?? options[0]?.[0]} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-950">
+      <select id={`actor-${name}`} name={name} defaultValue={value ?? options[0]?.[0]} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-950">
         {options.map(([optionValue, optionLabel]) => <option key={optionValue} value={optionValue}>{optionLabel}</option>)}
       </select>
     </label>
