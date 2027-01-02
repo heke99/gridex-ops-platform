@@ -1,3 +1,4 @@
+import { contractCalendarDate } from '@/lib/customer-contracts/operationalDates'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { asNumber, buildCsv, monthStart, nullableNumber as nullableVolume } from '@/lib/analytics/utils'
 import { supabaseService } from '@/lib/supabase/service'
@@ -82,7 +83,7 @@ export function summarizeForecastHorizons(rows: PortfolioForecastMonth[]): Portf
 
 export function mapPortfolioMonthRow(row: Record<string, unknown>): PortfolioMonthRow {
   return {
-    month: String(row.month ?? '').slice(0, 10),
+    month: contractCalendarDate(row.month) ?? '',
     activeCustomersStart: asNumber(row.active_customers_start),
     activeCustomers: asNumber(row.active_customers),
     newCustomers: asNumber(row.new_customers),
@@ -102,7 +103,7 @@ export function mapPortfolioMonthRow(row: Record<string, unknown>): PortfolioMon
 
 export function mapForecastRow(row: Record<string, unknown>): PortfolioForecastMonth {
   return {
-    month: String(row.month ?? '').slice(0, 10),
+    month: contractCalendarDate(row.month) ?? '',
     monthIndex: asNumber(row.month_index),
     forecastKwh: asNumber(row.forecast_kwh),
     lowKwh: asNumber(row.low_kwh),
@@ -271,9 +272,9 @@ export async function getCustomerPortfolioInsights(companyId: string, from: stri
   const unavailable = (Object.keys(sources) as PortfolioInsightKey[]).filter((key) => sources[key] === null)
   return {
     ...(unavailable.length > 0 ? { unavailable } : {}),
-    churnReasons: (churn ?? []).map((row) => ({ month: String(row.month).slice(0, 10), reason: String(row.reason ?? 'unknown'), customers: asNumber(row.customers) })),
+    churnReasons: (churn ?? []).map((row) => ({ month: contractCalendarDate(row.month) ?? '', reason: String(row.reason ?? 'unknown'), customers: asNumber(row.customers) })),
     accuracy: (accuracy ?? []).map((row) => ({
-      month: String(row.month).slice(0, 10),
+      month: contractCalendarDate(row.month) ?? '',
       forecastKwh: nullableVolume(row.forecast_kwh),
       actualKwh: nullableVolume(row.actual_kwh),
       // The legacy RPC aggregates all reported points, without the original
@@ -283,7 +284,7 @@ export async function getCustomerPortfolioInsights(companyId: string, from: stri
       diffPercent: null,
     })),
     cohorts: (cohorts ?? []).map((row) => ({
-      cohortMonth: String(row.cohort_month).slice(0, 10),
+      cohortMonth: contractCalendarDate(row.cohort_month) ?? '',
       customers: asNumber(row.customers),
       retained1m: nullableNumber(row.retained_1m),
       retained3m: nullableNumber(row.retained_3m),

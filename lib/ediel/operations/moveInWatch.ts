@@ -1,7 +1,8 @@
 // r4456: NY.16
+import { contractCalendarDate } from '@/lib/customer-contracts/operationalDates'
 import type { SupplierSwitchRequestRow } from '@/lib/operations/types'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
-import { addCalendarDays, currentStockholmCalendarDate, strictIsoDate } from '@/lib/time/stockholm'
+import { addCalendarDays, currentStockholmCalendarDate } from '@/lib/time/stockholm'
 
 type Request = Pick<SupplierSwitchRequestRow, 'id' | 'company_id' | 'customer_id' | 'metering_point_id' |
   'contract_id' | 'customer_contract_id' | 'requested_start_date' | 'inbound_z04_message_id' |
@@ -18,8 +19,9 @@ type Contract = {
 function contractState(contract: Contract | null, today: string, start: string | null) {
   if (!contract) return 'review'
   if (['terminated', 'cancelled', 'expired'].includes(contract.status)) return 'cancel'
-  if (contract.ends_at) {
-    const end = strictIsoDate(contract.ends_at)
+  if (contract.ends_at != null) {
+    const end = contractCalendarDate(contract.ends_at)
+    if (!end) return 'review'
     if (end < today) return 'cancel'
     if (start && end <= start) return 'review'
   }
@@ -56,7 +58,7 @@ export async function readMoveInWatch(request: Request, today = currentStockholm
     if (current.error) throw current.error
     contract = current.data as unknown as Contract | null
   }
-  const start = request.requested_start_date
+  const start = contractCalendarDate(request.requested_start_date)
   return {
     status: contractState(contract, today, start),
     from: start && addCalendarDays(start, -15),
