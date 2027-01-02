@@ -784,7 +784,16 @@ it('kräver ägarens kundbundna beslut före signering och ett separat transport
   stack.signIn(APPROVER, company)
   const { readFirstZ03Status, firstZ03Allowed } = await import('@/lib/ediel/production/firstZ03Consent')
   const { approveFirstZ03Action } = await import('@/app/admin/platform/go-live/first-z03-actions')
-  const draft = await prepareFirstZ03Principal(stack.db(), company)
+  const { assignFirstSendOwnerAction } = await import('@/app/admin/platform/go-live/first-mail-actions')
+  const responsible = async () => (await stack.db().query<{ person: string }>(
+    'select owner_user_id as person from gridex_first_z03.owner_bindings where company_id=$1 and revoked_at is null', [company])).rows
+  // Registreringens första administratör är förvald. Bara den utsedda ser och fattar beslutet.
+  expect(await responsible()).toEqual([{ person: users[0].id }])
+  const draft = await prepareFirstZ03Principal(stack.db(), company, async membership => {
+    expect(await readFirstZ03Status(company)).toMatchObject({ allowed: false, pending: false, bindingId: null })
+    expect((await submit(assignFirstSendOwnerAction.bind(null, company), { owner_membership: membership })).beslut).toBe('utsedd-sparad')
+  })
+  expect(await responsible()).toEqual([{ person: APPROVER }])
   const pending = await readFirstZ03Status(company)
   expect(pending).toMatchObject({ allowed: false, pending: false, bindingId: expect.any(String) })
   const subject = { contractId: draft.contract_id }
@@ -1358,9 +1367,13 @@ it('förbereder Z03 efter att både kundens uppgifter och mätmetod har granskat
     // Bara de två jobben för det inskannade avtalet återstår för arbetaren.
     expect(result).toMatchObject({ claimed: 2, completed: 1, needsReview: 0, failed: 0,
       statusNotPersisted: 0, followUpEventFailures: 0, exhaustedTerminalized: 0, errors: [] })
-    expect(await signedSwitchJobs(stack.db(), company, digitalCustomerId)).toEqual([
-      { digital: false, status: 'queued', attempts: 1, trigger: 'contract_signed' },
-      { digital: false, status: 'completed', attempts: 1, trigger: null },
+    // De två jobben körs samtidigt för samma byte. Exakt ett utför arbetet och
+    // det andra väntar. Vilket som hinner först är inte bestämt.
+    const jobs = await signedSwitchJobs(stack.db(), company, digitalCustomerId) as Array<{ status: string }>
+    const winner = jobs[0]?.status === 'completed' ? 0 : 1
+    expect(jobs).toEqual([
+      { digital: false, status: winner === 0 ? 'completed' : 'queued', attempts: 1, trigger: 'contract_signed' },
+      { digital: false, status: winner === 1 ? 'completed' : 'queued', attempts: 1, trigger: null },
       { digital: true, status: 'needs_review', attempts: 1, trigger: 'contract_signed' },
     ])
     stack.signIn(REGISTRAR, company)
