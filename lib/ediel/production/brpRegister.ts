@@ -2,6 +2,7 @@
 // Bolagets eget val gäller direkt för hela Sverige utan dokument. Ett undantag registreras med underlag och
 // godkänns av en behörig person. Databasen prövar bolag och behörighet igen. Ingenting skickas härifrån.
 import { createHash } from 'node:crypto'
+import { readListRows } from '@/lib/db/readListRows'
 import { z } from 'zod'
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -40,8 +41,8 @@ export type CompanyBrpRegistration = z.input<typeof registrationSchema>
 const areaRow = z.object({
   registrationId: z.string().uuid(), basis: z.enum(['document', 'company_choice']).default('document'),
   environment: z.enum(['test', 'production']), gridAreaCode: z.string(), direction: z.enum(['consumption', 'production']),
-  dsoEdielId: z.string(), dsoName: z.string().nullable(), brpEdielId: z.string(), brpName: z.string().nullable(),
-  validFrom: z.string(), validThrough: z.string().nullable(), sourceReference: z.string(), sourceVersion: z.string(), sourceSha256: hash,
+  dsoEdielId: areaSchema.shape.dsoEdielId, dsoName: z.string().nullable(), brpEdielId: areaSchema.shape.brpEdielId, brpName: z.string().nullable(),
+  validFrom: day, validThrough: day.nullable(), sourceReference: z.string(), sourceVersion: z.string(), sourceSha256: hash,
   registeredBy: z.string().uuid(), registeredByName: z.string().nullable(), registeredAt: z.string(),
   reviewedByName: z.string().nullable(), reviewedAt: z.string().nullable(), reviewReason: z.string().nullable(), revokedReason: z.string().nullable(),
   status: z.enum(['registered', 'approved', 'rejected', 'withdrawn', 'revoked']),
@@ -82,7 +83,10 @@ export async function revokeCompanyBrp(actor: CompanyBrpActor, input: { registra
 }
 
 export async function listCompanyBrp(actor: CompanyBrpActor): Promise<CompanyBrpRow[]> {
-  return z.array(rowSchema).parse(await call('ediel_list_company_brp_v1', actor))
+  const raw = await call('ediel_list_company_brp_v1', actor)
+  const rows = readListRows<CompanyBrpRow>('company_brp', raw, rowSchema)
+  if (Array.isArray(raw) && raw.length && !rows.length) throw new CompanyBrpError('company_brp_list_invalid')
+  return rows
 }
 
 export async function readCompanyBrpOriginal(actor: CompanyBrpActor, registrationId: string): Promise<{ mimeType: string; bytes: Buffer; sha256: string }> {

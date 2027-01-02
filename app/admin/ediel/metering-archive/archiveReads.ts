@@ -1,4 +1,5 @@
 import 'server-only'
+import { readListRows } from '@/lib/db/readListRows'
 import { z } from 'zod'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 
@@ -32,7 +33,8 @@ export async function archiveList(companyId:string, after:string|null):Promise<R
     })
     if (error) return error.message === 'metering_archive_forbidden' ? denied : unavailable
     if (data?.companyId !== companyId) return unavailable
-    return {ok:true, data:listing.parse(data)}
+    const items = readListRows('metering_archive_sites', data.items, entry)
+    return {ok:true, data:listing.parse({items, nextSiteId:data.nextSiteId})}
   } catch { return unavailable }
 }
 

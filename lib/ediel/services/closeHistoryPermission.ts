@@ -1,3 +1,4 @@
+import { readListRows } from '@/lib/db/readListRows'
 import { z } from 'zod'
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -51,7 +52,19 @@ export async function readHistoryPermissionStates(companyId: string, permissionI
   if (!permissionIds.length) return new Map()
   const { data, error } = await supabaseService.rpc('ediel_history_permission_states_v1', { p_company_id: companyId, p_permission_ids: [...permissionIds] })
   if (error) throw error
-  return new Map(z.array(historyPermissionState).parse(data).map(state => [state.permissionId, state]))
+  const requested = new Set(permissionIds)
+  const states = new Map<string, HistoryPermissionState>()
+  const seen = new Set<string>()
+  for (const state of readListRows<HistoryPermissionState>('history_permissions', data, historyPermissionState)) {
+    if (!requested.has(state.permissionId) || seen.has(state.permissionId)) {
+      states.delete(state.permissionId)
+      console.error('gridex_history_permission_ambiguous')
+      continue
+    }
+    seen.add(state.permissionId)
+    states.set(state.permissionId, state)
+  }
+  return states
 }
 
 const ANSWER: Record<NonNullable<HistoryPermissionState['answer']>, string> = {

@@ -84,3 +84,13 @@ it('reports a mismatched write receipt as an error',async()=>{
  io.rpc.mockResolvedValueOnce(auth(true)).mockResolvedValueOnce({data:{companyId:id(2),userId:target,enabled:true,changed:true},error:null})
  await expect(changeArchiveAccess(form())).rejects.toThrow('error=')
 })
+
+it('visar bara medlemmar med giltiga behörighetsflaggor',async()=>{
+ const member={userId:target,name:'Anna',email:null,enabled:false,eligible:true}
+ io.rpc.mockResolvedValueOnce(auth(true)).mockResolvedValueOnce({data:{companyId,members:[
+  {...member,userId:id(6),name:'Felrad',enabled:'false'},member,
+ ]},error:null})
+ const html=await page()
+ expect(html).toContain('Anna')
+ expect(html).not.toContain('Felrad')
+})
