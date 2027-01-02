@@ -507,7 +507,7 @@ it('lämnar andra granskningar, fler roller och filer utan väg eller med PRODAT
   await db.query(`insert into grid_owner_verification_reviews(platform_market_actor_id,issue_type,severity) values ($1,'manual_hold','blocking')`, [await actorOf('44401')])
   await db.query(`update grid_owner_verification_reviews set metadata='{"verification_reasons":["missing_prodat_route","identity"]}' where platform_market_actor_id=$1`, [await actorOf('44403')])
   await receipt(Object.fromEntries([...bare, full].map(n => [n.id, 'manual_review'])))
-  await db.query(`insert into platform_actor_roles(actor_id,actor_role,created_at,updated_at) values ($1,'other',clock_timestamp(),clock_timestamp())`, [await actorOf('44402')])
+  await db.query(`insert into platform_actor_roles(actor_id,actor_role,created_at,updated_at) values ($1,'other',clock_timestamp()+interval '1 second',clock_timestamp()+interval '1 second')`, [await actorOf('44402')])
   const state = async () => [await all('select * from grid_owners order by id'), await all('select * from grid_owner_verification_reviews order by id'), await all('select * from platform_actor_import_issues order by id')]
   const before = await state()
   expect(await recheckRegistryGridOwners()).toEqual({ switching: 0, metering: 0, held: 2, stopped: 'done' })

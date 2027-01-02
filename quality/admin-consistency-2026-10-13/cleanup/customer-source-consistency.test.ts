@@ -24,7 +24,7 @@ beforeAll(async () => {
     create table public.metering_points(id uuid primary key,company_id uuid,customer_id uuid,site_id uuid,
       status text,bidding_zone_code text,estimated_annual_consumption_kwh numeric,grid_owner_id uuid,start_date date,end_date date,
       meter_point_id text,site_facility_id text,ediel_reference text,measurement_type text,reading_frequency text,
-      data_quality_status text,verification_status text,price_area_code text,is_settlement_relevant boolean,updated_by uuid,metering_point_id text);
+      data_quality_status text,verification_status text,price_area_code text,is_settlement_relevant boolean,updated_by uuid,metering_point_id text,ediel_metering_point_id text);
     create table public.metering_values(id uuid primary key,company_id uuid,metering_point_id uuid,value_kwh numeric,quantity_kwh numeric,period_start timestamptz);
     create table public.ediel_messages(id uuid,company_id uuid,status text);
     create table public.grid_owner_data_requests(id uuid,company_id uuid,status text,created_at timestamptz);
@@ -66,6 +66,11 @@ it('proves the authorized masterdata writer can activate an excluded portal-test
         update(values: Record<string, unknown>) { payload = values; return query },
         eq(key: string, value: unknown) { filters.push([key, value]); return query },
         select() { return query },
+        async maybeSingle() {
+          const where = filters.map(([key], i) => `${key}=$${i + 1}`).join(' and ')
+          const result = await db.query(`select * from public.metering_points where ${where}`, filters.map(([, value]) => value))
+          return { data: result.rows[0] ?? null, error: null }
+        },
         async single() {
           const columns = Object.keys(payload)
           const values = [...Object.values(payload), ...filters.map(([, value]) => value)]
