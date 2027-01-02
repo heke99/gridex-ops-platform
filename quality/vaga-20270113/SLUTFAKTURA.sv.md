@@ -30,4 +30,8 @@ Kör hela filen i ordning. Varje del utgår från tillståndet som den föregåe
 NODE_OPTIONS="--require=$PWD/scripts/lib/unit-loopback-network-boundary.cjs" node_modules/.bin/vitest run --maxWorkers=1 --bail=1 __tests__/r4456-two-company-chain.test.ts
 ```
 
-Allt sker i en lokal PGlite-databas. Testet använder syntetiska bolag, behörigheter, tidpunkter och originalfiler. Det börjar med ett förberett byte, läser inkommande meddelanden genom mejlmotorn och använder ordinarie fakturering. En lokal brygga ersätter nätverket. Ingen faktura, betalning eller e-post skickas. Rättelsen kommer efter leveransslutet och före den första fakturan för december. Rättelse av en redan skickad slutfaktura är ett annat fall.
+Samma prov går även att köra i [tillfällig PostgreSQL 17](AVSLUT.sv.md) med `bash quality/vaga-20270113/pg17.sh --billing`. Där använder databasen sin egen klocka. Testet sätter startmarkeringen för kvittenser i den isolerade databasen före provbreven. Med en senare databasdag upphör alla fyra leveranser när beskedet kommer. Med provklockan före slutdagen upphör de fyra i tidskörningen. I båda fallen ska slutdagen vara densamma och varje leverans avslutas en gång.
+
+Vid omplanering ändrar PostgreSQL tidstämpeln för planeringen. I det egna bolaget jämförs därför samtliga andra fält i avräkningsplanen. Kontrollen av grannbolaget omfattar även den tidstämpeln. Två självfakturor kan ha samma utfärdandedag. Provet sorterar då även på nummer och jämför varje nummer med beloppet för rätt månad.
+
+Testet använder syntetiska bolag, behörigheter, tidpunkter och originalfiler. Det börjar med ett förberett byte, läser inkommande meddelanden genom mejlmotorn och använder ordinarie fakturering. En lokal brygga ersätter nätverket. Ingen faktura, betalning eller e-post skickas. Rättelsen kommer efter leveransslutet och före den första fakturan för december. Rättelse av en redan skickad slutfaktura är ett annat fall.

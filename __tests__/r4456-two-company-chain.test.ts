@@ -111,6 +111,10 @@ beforeAll(async () => {
   try {
     await chain.start({ journey: true })
     await installJourneyMigrations(stack.db())
+    // PostgreSQL använder serverns egen klocka även när Vitest simulerar november.
+    // Samma driftsättningsdag som i PGlite behövs före första provfilen.
+    if (process.env.GRIDEX_JOURNEY_PG) await stack.db().query(
+      'update gridex_e66_intake.reply_transport_start set started_at=$1', [new Date(installed).toISOString()])
   } finally { clock.mockRestore() }
   await stack.db().exec(`grant usage on schema extensions to anon,authenticated,service_role;
     set session_replication_role=replica;
@@ -258,8 +262,13 @@ it('flytten: Z05 avslutar både uttaget och mottagningen, och de sista dygnen ä
         'NAD+UD+' + a.identity + ':SE2:260++Syntetisk Kund+Street+Town++12345+SE', 'NAD+IT+' + point + '::9+++Street+Town++12345+SE', 'NAD+Z02+' + c.brp + ':160:SVK'] }] }))
   }
   await engine(6)
+  // När PostgreSQLs klocka passerat flyttdagen avslutas leveranserna redan vid mottagningen.
+  // PGlite följer provklockan och måste i stället avsluta alla fyra i tidsjobbet.
+  const atReceipt = process.env.GRIDEX_JOURNEY_PG
+    ? (await rows<{ elapsed: boolean }>("select now() >= '2026-12-04 00:00+01'::timestamptz elapsed"))[0].elapsed : false
+  expect(await rows("select count(*)::int n from customer_supply_periods where status='ended'")).toEqual([{ n: atReceipt ? 4 : 0 }])
   vi.setSystemTime(new Date('2026-12-04T00:10:00+01:00'))
-  expect(await advanceSupplyMarketDeadlines({ actorUserId: gridex.actor, limit: 100 })).toMatchObject({ updated: 4 })
+  expect(await advanceSupplyMarketDeadlines({ actorUserId: gridex.actor, limit: 100 })).toMatchObject({ updated: atReceipt ? 0 : 4 })
   vi.setSystemTime(new Date('2026-12-04T09:00:00+01:00'))
   for (const c of companies) {
     mail(file(day(c, 1, c.n, 12), day(c, 2, c.n + (c.n === 2 ? 1 : -1), 12), day(c, 3, c.n, 12)))
@@ -334,6 +343,12 @@ it('villkor: utan mottagningsvillkor blir det ett ärende och inget pris gissas'
   const list = grants.map(quote).join(',')
   await stack.db().exec(`set session_replication_role=replica;
     insert into permissions(key,name,is_active) select k,k,true from unnest(array[${list}]) k on conflict do nothing;
+    -- Den inloggade handläggaren behöver både medlemskap och en aktiv roll i sitt eget bolag.
+    insert into roles(key,name) values ('company_admin','Bolagsadministratör') on conflict do nothing;
+    insert into role_permissions(role_id,permission_id) select r.id,p.id from roles r cross join permissions p
+      where r.key='company_admin' and p.key in ('masterdata.write','customers.read') on conflict do nothing;
+    ${companies.map(c => `insert into user_roles(user_id,company_id,role_id)
+      select '${c.actor}','${c.id}',id from roles where key='company_admin' on conflict do nothing;`).join('\n')}
     insert into user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active)
       select m.user_id,m.company_id,p.id,p.key,'allow','active',true from company_memberships m cross join permissions p where p.key in (${list})
       and not exists(select from user_permissions x where x.user_id=m.user_id and x.company_id=m.company_id and x.permission_key=p.key);
@@ -371,10 +386,19 @@ async function month(c: Company, billingMonth: string) {
   const other = companies.find(x => x !== c)!, untouched = await companyRows(other), input = { companyId: c.id, billingMonth, actorUserId: c.actor }
   await stack.signIn(c.actor, c.id)
   await runMonthlyBillingAutomationForCompany(input)
-  const once = await companyRows(c)
+  const billingState = async () => {
+    const state = await companyRows(c)
+    if (process.env.GRIDEX_JOURNEY_PG) {
+      // Omplanering sätter planned_at till serverns klocka även när belopp och underlag är identiska.
+      // Jämför varje övrigt fält. Andra bolagets kontroll omfattar alltid även planned_at.
+      state['gridex_production_settings.invoice_offsets'] = JSON.stringify(await rows(
+        "select to_jsonb(o)-'planned_at' as plan from gridex_production_settings.invoice_offsets o where company_id=$1 order by invoice_id", [c.id]))
+    }
+    return state
+  }
+  const once = await billingState()
   await runMonthlyBillingAutomationForCompany(input)
-  // Omkörningen lämnar bara sin egen rad i körningsloggen.
-  expect(changed(once, await companyRows(c)).filter(row => !/^public\.(billing_automation_runs|audit_logs|platform_audit_logs) /.test(row))).toEqual([])
+  expect(changed(once, await billingState()).filter(row => !/^public\.(billing_automation_runs|audit_logs|platform_audit_logs) /.test(row))).toEqual([])
   const selection = await readInvoiceApprovalSelection({ companyId: c.id, billingMonth, provider: providerOf(c), environment: 'production' })
   const approve = () => approveAndSendReadyInvoicesForMonth({ ...input, reviewedSelectionSha256: selection.sha256 })
   const zero = billingMonth !== NOVEMBER && c.n === 2
@@ -433,7 +457,7 @@ it('december: avdraget täcker hela fakturan, resten sparas, och en nollfaktura 
     [c.id, december.id])).toEqual([{ customer_id: account(c).customer, billed: account(c).customer, kwh: 72 * c.n, invoiced: 72 * c.n, starts: true, ends: true, code: 'base_price', total: k.december }])
     expect((await offsets(c))[1]).toEqual({ electricity: k.december * 100, production: k.fed * 100, applied: k.december * 100, saved: 10800, pay: 0 })
     expect((await ledger(c)).slice(2)).toEqual([['credited', k.fed * 100], ['applied', -k.december * 100]])
-    expect(await rows(`select number,(document->>'totalOre')::int ore,document->'buyer'->>'name' buyer from gridex_production_settings.self_billing_documents where company_id=$1 order by issued_on`, [c.id]))
+    expect(await rows(`select number,(document->>'totalOre')::int ore,document->'buyer'->>'name' buyer from gridex_production_settings.self_billing_documents where company_id=$1 order by issued_on, number`, [c.id]))
       .toEqual([[1, k.production], [2, k.fed]].map(([number, sek]) => ({ number: `P${c.n}-${number}`, ore: sek * 100, buyer: `Exempel El ${c.n} AB` })))
     const letters = await rows<{ to_email: string; subject: string; status: string; html_body: string }>('select to_email,subject,status,html_body from tenant_email_outbox where company_id=$1', [c.id])
     const waiting = await previewInvoiceFileSelection({ companyId: c.id, billingMonth: '2026-12', provider: providerOf(c), environment: 'production' })

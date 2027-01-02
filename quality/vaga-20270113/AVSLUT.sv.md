@@ -1,7 +1,7 @@
 # 108. Avslut i två bolag
 
 * [Rättelse och slutfaktura](SLUTFAKTURA.sv.md) följer två kunder med både förbrukning och produktion.
-* [Energiföretagets uppsägning](../../__tests__/r4456-z18v-two-companies.test.ts) följer två uppdrag hos samma nätägare. Ett avtal upphör och en annan kund återkallar sitt tillstånd.
+* [Energiföretagets uppsägning](Z18V.sv.md) följer två uppdrag hos samma nätägare. Ett avtal upphör och en annan kund återkallar sitt tillstånd.
 
 ## En faktisk rättning i uppgiftskön
 
