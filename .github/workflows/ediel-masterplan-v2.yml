@@ -63,7 +63,7 @@ jobs:
             printf 'scope=exact source only; not an acceptance or production certificate\n'
           } > "$RUNNER_TEMP/ediel-source-evidence/provenance.txt"
           (cd "$RUNNER_TEMP/ediel-source-evidence" && sha256sum source.tar.gz > SHA256SUMS)
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
