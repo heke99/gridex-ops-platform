@@ -15,7 +15,18 @@ Uppgifterna nedan kommer från den andra chatten. Jag har inte kontrollerat dem 
 
 Eget fynd: migreringarna ger inte `pricing_manager` rättigheten `contracts.create`, men produktionen uppges ha den. En databas som byggs från migreringarna får alltså andra rättigheter än produktionen.
 
-Inte provat: handskrivet pris med rollen `pricing_manager` och produktionens rättigheter.
+### Prov som prisansvarig (`pricing_manager`)
+
+Kördes i ett nytt bolag, på samma version. Bevis i `bevis-5abcba7b-pris/F1-PRISANSV.json`.
+
+| Prov | Resultat |
+|---|---|
+| Ägaren bjuder in prisansvarig | Rätt |
+| Skicka handskrivet pris med de rättigheter migreringarna ger | Nekas. "Be bolagets administratör kontrollera din behörighet innan du fortsätter." |
+| Samma avtal när `contracts.create` är tillagd | Rätt för fast pris, timpris, månadspris och kvartspris |
+| Prisansvarig registrerar själv en ny kund | Går inte. Rollen har bara läsrätt till kunder. Texten säger "Kontrollera först kundlistan" och nämner inte behörigheten. |
+
+Ägaren registrerar alltså kunden och prisansvarig skickar avtalet. Jag lade till `contracts.create` i min databas. Övriga rättigheter är systemets standardprofil, inte avlästa i produktion. "Skickat" betyder att begäran om underskrift skapades. Själva mejlet hölls kvar lokalt (`blocked_tenant_state`).
 
 ## Stoppet vid handskrivet pris, som det såg ut i provet
 

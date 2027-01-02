@@ -1,0 +1,179 @@
+{
+ "fall": "F1-PRISANSV",
+ "kord": "2027-01-02T11:04:58.515Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "ägaren bjuder in prisansvarig",
+   "facit": [
+    "pricing_manager"
+   ],
+   "utfall": [
+    "pricing_manager"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "prisansvarig är aktiv",
+   "facit": [
+    {
+     "status": "active",
+     "role_key": "pricing_manager"
+    }
+   ],
+   "utfall": [
+    {
+     "status": "active",
+     "role_key": "pricing_manager"
+    }
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "contracts.create är tillagd i provet",
+   "facit": "ja",
+   "utfall": [
+    "audit.read",
+    "contracts.create",
+    "contracts.read",
+    "contracts.write",
+    "customers.read",
+    "pricing.read",
+    "pricing.write",
+    "reports.read"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "prisansvarig skickar handskrivet fixed som ägaren registrerat",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "prisansvarig skickar handskrivet variable_hourly som ägaren registrerat",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "prisansvarig skickar handskrivet variable_monthly som ägaren registrerat",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "prisansvarig skickar handskrivet variable_quarterly som ägaren registrerat",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "bjud": {
+   "svar": {
+    "ok": true,
+    "message": "Inbjudan köades för säker leverans. Åtkomst skapas när användaren verifierar och accepterar länken."
+   }
+  },
+  "jaTack": {
+   "till": "/login?message=Inbjudan är accepterad. Din verifierade Auth-identitet har nu fått åtkomst."
+  },
+  "profil": [
+   "audit.read",
+   "contracts.read",
+   "contracts.write",
+   "customers.read",
+   "pricing.read",
+   "pricing.write",
+   "reports.read"
+  ],
+  "utanRatt": {
+   "a": {
+    "mejl": "kund-1798887891496@example.invalid",
+    "kund": "b56a6339-02d1-46b2-9b63-9449fe0d0080",
+    "avtal": "194371a7-1142-4afc-b3d0-7de5c6896104",
+    "besked": "Kunden skapades. Kontrollera varningar: Nuvarande leverantör är okänd. Kund kan sparas, men byte och uppsägning får inte autoskickas innan uppgiften är verifierad.",
+    "lank": "Avtalet sparades som utkast. Signeringslänk för engångsavtal kan inte skickas automatiskt ännu."
+   },
+   "skicka": {
+    "till": "/admin/customers/b56a6339-02d1-46b2-9b63-9449fe0d0080/contracts/194371a7-1142-4afc-b3d0-7de5c6896104/signature?error=Be bolagets administratör kontrollera din behörighet innan du fortsätter."
+   },
+   "begaran": 0
+  },
+  "profilB": [
+   "audit.read",
+   "contracts.create",
+   "contracts.read",
+   "contracts.write",
+   "customers.read",
+   "pricing.read",
+   "pricing.write",
+   "reports.read"
+  ],
+  "egen": {
+   "e": {
+    "mejl": "kund-1798887898123@example.invalid",
+    "kund": null,
+    "besked": "Kontrollera först kundlistan. Om kunden saknas, be en ansvarig kontrollera registreringen innan du försöker igen.",
+    "lank": null
+   },
+   "skicka": null,
+   "begaran": 0
+  },
+  "utfall": [
+   {
+    "typ": "fixed",
+    "x": {
+     "mejl": "kund-1798887891496@example.invalid",
+     "kund": "b56a6339-02d1-46b2-9b63-9449fe0d0080",
+     "avtal": "194371a7-1142-4afc-b3d0-7de5c6896104",
+     "besked": "Kunden skapades. Kontrollera varningar: Nuvarande leverantör är okänd. Kund kan sparas, men byte och uppsägning får inte autoskickas innan uppgiften är verifierad.",
+     "lank": "Avtalet sparades som utkast. Signeringslänk för engångsavtal kan inte skickas automatiskt ännu."
+    },
+    "skicka": {
+     "till": "/admin/customers/b56a6339-02d1-46b2-9b63-9449fe0d0080/contracts/194371a7-1142-4afc-b3d0-7de5c6896104/signature?sent=1&delivery=blocked_tenant_state"
+    }
+   },
+   {
+    "typ": "variable_hourly",
+    "x": {
+     "mejl": "kund-1798887893670@example.invalid",
+     "kund": "7ea72cb4-da6d-4f9b-807c-5e235dba93b7",
+     "avtal": "8a446477-0e70-4860-91de-f4a719b72b93",
+     "besked": "Kunden skapades. Kontrollera varningar: Nuvarande leverantör är okänd. Kund kan sparas, men byte och uppsägning får inte autoskickas innan uppgiften är verifierad.",
+     "lank": "Avtalet sparades som utkast. Signeringslänk för engångsavtal kan inte skickas automatiskt ännu."
+    },
+    "skicka": {
+     "till": "/admin/customers/7ea72cb4-da6d-4f9b-807c-5e235dba93b7/contracts/8a446477-0e70-4860-91de-f4a719b72b93/signature?sent=1&delivery=blocked_tenant_state"
+    }
+   },
+   {
+    "typ": "variable_monthly",
+    "x": {
+     "mejl": "kund-1798887895198@example.invalid",
+     "kund": "549caafe-ee9b-4e5c-8209-2d2468455b54",
+     "avtal": "a1c94051-5325-4f58-b6b5-db4b8fc2c8d6",
+     "besked": "Kunden skapades. Kontrollera varningar: Nuvarande leverantör är okänd. Kund kan sparas, men byte och uppsägning får inte autoskickas innan uppgiften är verifierad.",
+     "lank": "Avtalet sparades som utkast. Signeringslänk för engångsavtal kan inte skickas automatiskt ännu."
+    },
+    "skicka": {
+     "till": "/admin/customers/549caafe-ee9b-4e5c-8209-2d2468455b54/contracts/a1c94051-5325-4f58-b6b5-db4b8fc2c8d6/signature?sent=1&delivery=blocked_tenant_state"
+    }
+   },
+   {
+    "typ": "variable_quarterly",
+    "x": {
+     "mejl": "kund-1798887896704@example.invalid",
+     "kund": "d1c3d48e-eea3-423f-9ef1-edd68e77d442",
+     "avtal": "61da0e0b-ede9-48bd-bf2a-8ed344d483d4",
+     "besked": "Kunden skapades. Kontrollera varningar: Nuvarande leverantör är okänd. Kund kan sparas, men byte och uppsägning får inte autoskickas innan uppgiften är verifierad.",
+     "lank": "Avtalet sparades som utkast. Signeringslänk för engångsavtal kan inte skickas automatiskt ännu."
+    },
+    "skicka": {
+     "till": "/admin/customers/d1c3d48e-eea3-423f-9ef1-edd68e77d442/contracts/61da0e0b-ede9-48bd-bf2a-8ed344d483d4/signature?sent=1&delivery=blocked_tenant_state"
+    }
+   }
+  ]
+ }
+}
