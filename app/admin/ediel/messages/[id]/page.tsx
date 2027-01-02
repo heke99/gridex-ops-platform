@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { DiagnosticDetails, operatorLabel, operatorNotice, sendBlockerText } from '@/components/admin/ediel/OperatorFeedback'
 import { missingS02DateWarning, s02SwitchWarning } from '@/lib/ediel/operations/s02SwitchWarning'
@@ -445,7 +446,7 @@ export default async function AdminEdielMessageDetailPage({
  return (
  <div className="min-h-screen bg-slate-50">
  <AdminHeader
- title={`Ediel ${message.message_family} ${message.message_code}`}
+ title={`Ediel ${edielMessageTypeLabel(message.message_family, message.message_code)}`}
  subtitle="Detaljvy för canonical kernel, versionsmotor, route-beslut, ack chain och dedupe-spår."
  userEmail={context.email}
  workspaceName={isPlatformAdmin ? 'Gridex Platform' : companyScope.companyName}
@@ -472,7 +473,7 @@ export default async function AdminEdielMessageDetailPage({
  </div>
 
  <h1 className="mt-4 text-2xl font-semibold text-slate-900">
- {message.message_family} {message.message_code}
+ {edielMessageTypeLabel(message.message_family, message.message_code)}
  </h1>
 
  <div className="mt-2 space-y-1 text-sm text-slate-700">

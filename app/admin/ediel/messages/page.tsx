@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { operatorLabel } from '@/components/admin/ediel/OperatorFeedback'
 import Link from 'next/link'
@@ -342,7 +343,7 @@ export default async function AdminEdielMessagesPage({
  <div className="text-xs text-slate-700">{formatDate(message.created_at)}</div>
  <div className="mt-2 flex flex-wrap items-center gap-2">
  <span className="text-lg font-semibold text-slate-900">
- {message.message_family} {message.message_code}
+ {edielMessageTypeLabel(message.message_family, message.message_code)}
  </span>
  <Pill text={messageVersion(message)} />
  <Pill text={message.application_reference} />
@@ -368,7 +369,7 @@ export default async function AdminEdielMessagesPage({
  {ackMessages.map((ack) => (
  <div key={ack.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-3">
  <div className="flex flex-wrap gap-2">
- <Pill text={`${ack.message_family} ${ack.message_code}`} />
+ <Pill text={edielMessageTypeLabel(ack.message_family, ack.message_code)} />
  <Pill translate text={ack.status} />
  </div>
  <div className="mt-2 flex flex-wrap gap-2">

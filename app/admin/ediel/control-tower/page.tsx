@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -386,7 +387,7 @@ export default async function EdielControlTowerPage({ searchParams }: {
                       <tr key={message.id} className="hover:bg-slate-50">
                         <td className="px-4 py-3 font-semibold text-slate-900">
                           <Link href={`/admin/ediel/messages/${message.id}`} className="hover:underline">
-                            {message.message_family ?? 'EDIEL'} {message.message_code ?? ''}
+                            {edielMessageTypeLabel(message.message_family ?? 'EDIEL', message.message_code)}
                           </Link>
                         </td>
                         <td className="px-4 py-3 text-slate-700">{message.direction ?? '—'}</td>

@@ -132,6 +132,11 @@ function normalize(value: string | null | undefined) {
   return String(value ?? '').trim().toUpperCase()
 }
 
+// En kvittens kan ha samma familj och kod. Behåll koden när den ger mer information.
+export function edielMessageTypeLabel(family?: string | null, code?: string | null): string {
+  return [family?.trim(), normalize(family) === normalize(code) ? null : code?.trim()].filter(Boolean).join(' ')
+}
+
 function normalizedSubtype(input: GridexBusinessLabelInput): string {
   const direct = normalize(input.subtype)
   if (direct) return REASON_TO_SUBTYPE[direct] ?? direct
@@ -153,7 +158,7 @@ export function gridexBusinessMessageLabel(
     if (exact) return exact
   }
   const key = `${family}:${code}`
-  return dictionary[key] ?? (audience === 'superadmin' ? [family, code, subtype].filter(Boolean).join(' ') : 'Händelse')
+  return dictionary[key] ?? (audience === 'superadmin' ? [edielMessageTypeLabel(family, code), subtype].filter(Boolean).join(' ') : 'Händelse')
 }
 
 export const GRIDEX_TENANT_BUSINESS_ACTIONS = {

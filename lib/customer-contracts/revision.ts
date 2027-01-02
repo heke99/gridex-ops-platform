@@ -21,11 +21,14 @@ export function unsignedRevisionBlocker(contract: EditableContract): string | nu
   if (contract.energy_direction === 'production' || !['fixed','variable_monthly','variable_hourly','variable_quarterly'].includes(contract.contract_type)) {
     return 'Denna prismodell behöver ändras genom sin avtalsmall så att hela prisunderlaget bevaras.'
   }
+  if (contract.discount_value != null || contract.discount_months != null) {
+    return 'Rabatten gör att priset och villkoren inte kan ändras här. Skapa en ny version via avtalsmallen för att bevara rabatten.'
+  }
   const snapshot = contract.price_snapshot ?? {}
   const production = snapshot.production as {enabled?: boolean} | undefined
   const portfolio = snapshot.portfolio as {enabled?: boolean} | undefined
   const selected = snapshot.selected_component_references
-  if (contract.quote_reference || (contract.optional_fee_lines?.length ?? 0) > 0 || contract.discount_value != null || contract.discount_months != null ||
+  if (contract.quote_reference || (contract.optional_fee_lines?.length ?? 0) > 0 ||
     production?.enabled || portfolio?.enabled || (Array.isArray(selected) && selected.length > 0)) {
     return 'Avtalet har särskilda prisval eller komponenter. Skapa en ny version genom avtalsmallen för att bevara dessa.'
   }
