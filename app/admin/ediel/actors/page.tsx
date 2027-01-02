@@ -1,3 +1,4 @@
+import { gridOwnerActions } from '@/lib/ediel/gridOwnerActionText'
 import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import Link from 'next/link'
 import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
@@ -238,6 +239,20 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
     <div className="min-h-screen bg-slate-50">
       <AdminHeader title="Ediel-aktörsregister" subtitle="Här hanterar du nätägare, elleverantörer och de adresser och certifikat som används för säkra utskick." userEmail={context.email} workspaceName="Plattform" workspaceMode="platform" />
       <main className="space-y-8 p-8">
+        <details className="rounded-2xl border border-slate-200 bg-white p-5 text-slate-900">
+          <summary className="cursor-pointer font-semibold">Nätägare som kräver åtgärd</summary>
+          <p className="mt-3 text-sm">Leta upp orsaken som visas vid kontrollen. Ett godkänt certifikat räcker inte för att öppna en sändningsväg.</p>
+          <div className="mt-4 grid gap-5 md:grid-cols-2">
+            {gridOwnerActions.map(item => (
+              <section key={item.title} className="space-y-2 border-t border-slate-200 pt-3 text-sm leading-6">
+                <h2 className="font-bold">{item.title}</h2>
+                <p>{item.problem}</p>
+                <p><strong>Vem rättar?</strong> {item.action}</p>
+                <p><strong>Vad händer sedan?</strong> {item.next}</p>
+              </section>
+            ))}
+          </div>
+        </details>
 
         <section className="grid gap-4 md:grid-cols-3">
           <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 shadow-sm">
