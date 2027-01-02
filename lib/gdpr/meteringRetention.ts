@@ -7,8 +7,8 @@ import { supabaseService } from '@/lib/supabase/service'
 // SV.09 och R5.14. Läser listan över mätvärden som får gallras och varför resten behålls, och
 // sparar räkenskapsårets slut. Ingenting raderas härifrån och listan innehåller inga mätvärden.
 
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
-const period = z.string().refine(value => Number.isFinite(Date.parse(value)))
+const day = z.iso.date()
+const period = z.union([day, z.iso.datetime({ offset: true })]).refine(value => Number.isFinite(Date.parse(value)))
 const row = z.object({
   facilityId: z.string(), meteringPointId: z.string().nullable(), calendarYear: z.number().int(), periodStart: period, periodEnd: period,
   roles: z.array(z.enum(['supplier', 'energy_service', 'unknown'])), permissionIds: z.array(z.string()),

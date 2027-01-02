@@ -15,7 +15,10 @@ export type PeakScope = { companyId: string; environment: PeakEnvironment; actor
 const id = z.string().refine(isEvidenceUuid)
 const text = z.string().min(1)
 // The screen renders Swedish standard time by adding one hour before toISOString.
-const standardTime = text.refine(value => Number.isFinite(new Date(Date.parse(value) + 3_600_000).getTime()))
+const standardTime = z.union([z.iso.date(), z.iso.datetime({ offset: true })]).refine(value => {
+  const local = new Date(Date.parse(value) + 3_600_000)
+  return local.getUTCFullYear() >= 1 && local.getUTCFullYear() <= 9999
+})
 const series = z.object({
   companyId: id, environment: z.enum(['test', 'production']), caseId: id, legalPartyId: text, objectId: text,
   role: z.enum(['DDQ', 'DGI']), purpose: text, actor: text, start: standardTime, end: standardTime,

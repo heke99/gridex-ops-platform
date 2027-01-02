@@ -1251,6 +1251,7 @@
     "20270120680710_spot_month_atomic_lock.sql": "2ddba2196af6f5bb7c6ac9830acb8b530f4f1a34d481c2c643d3dd9861d417ab",
     "20270120680711_invoice_review_inputs.sql": "073ff987a26e42ce41fdc219d97b6714c41a2bbf2eb7a1ded2904086739c3c16",
     "20270120680712_case_overview_classification.sql": "9058f4d1e4ee20b94713d5caa4b90832d7e4eee77759ae3677eb52113887a136",
-    "20270120680713_import_progress_read.sql": "cfab3d5f6da87f7b0290afad60180e5a261cdd62883b1e3b573056c80d30f7a0"
+    "20270120680713_import_progress_read.sql": "cfab3d5f6da87f7b0290afad60180e5a261cdd62883b1e3b573056c80d30f7a0",
+    "20270120680730_column_read_shapes.sql": "14c6dab07e438e719f07bdb466e4a904c301a13c1f2c6a0b7b9f30b71d54f975"
   }
 }

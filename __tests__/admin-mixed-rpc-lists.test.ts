@@ -12,7 +12,9 @@ const scope={companyId:id,actorUserId:id,environment:'test'} as const
 it('isolerar skadade effektrader för visning men stoppar ett tvetydigt enskilt beslut',async()=>{
   const valid={sourceId:id,receivedAt:null,status:'held',missing:['terms'],series:null,terms:[],permission:null,
     decision:{id,decision:'approved',reason:'Prov',agreementId:id,decidedBy:id,decidedAt:'2026-11-01'}}
-  rpc.mockResolvedValue({data:[valid,{...valid,observations:[null]},{...valid,observations:[{kw:'8',at:'bad-date'}]}]})
+  const malformed = ['bad-date','123','2026-02-31','2026-11-31T12:00:00Z','9999-12-31T23:59:59Z']
+    .map(at=>({...valid,observations:[{kw:'8',at}]}))
+  rpc.mockResolvedValue({data:[valid,{...valid,observations:[null]},...malformed]})
   expect(await listE66PeakReviews(scope)).toMatchObject([{sourceId:id}])
   await expect(listE66PeakReviews(scope,id)).rejects.toThrow('e66_peak_unavailable')
   expect(await savedE66PeakDecision(scope,id)).toBeNull()
@@ -20,10 +22,11 @@ it('isolerar skadade effektrader för visning men stoppar ett tvetydigt enskilt 
 
 it('bevarar gallringsbeskedets bolag, policy, spärr och sidmarkör',async()=>{
   const day='2026-11-01'
-  const row={facilityId:'TEST',meteringPointId:null,calendarYear:2026,periodStart:day,periodEnd:day,
+  const row={facilityId:'TEST',meteringPointId:null,calendarYear:2026,periodStart:day,periodEnd:'2026-11-02T00:00:00+01:00',
     roles:['supplier'],permissionIds:[],earliestErasureDay:null,erasable:false,reasonCodes:[],records:2}
   const data={companyId:id,day,deletionActivated:false,policy:{otherMonths:null,accountingMonths:null,fiscalYearEnd:null},
-    nextFacility:'AFTER',rows:[{...row,roles:[null]},{...row,periodEnd:'bad-date'},row]}
+    nextFacility:'AFTER',rows:[{...row,roles:[null]},{...row,periodEnd:'bad-date'},
+      {...row,periodStart:'2026-11-31T12:00:00Z'},{...row,earliestErasureDay:'2026-02-31'},row]}
   const input={companyId:id,day}
   rpc.mockResolvedValueOnce({data})
   expect(await listMeteringRetention(input)).toEqual({...data,rows:[row],incomplete:true})
