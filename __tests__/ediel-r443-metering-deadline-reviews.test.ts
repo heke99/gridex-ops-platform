@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { topLevelStatements } from './helpers/forwardMigration'
 import { asUser, callRpc, companyA, companyB, createRuleReviewDb, functionFromSchema, migration, operatorA, operatorB, tableFromSchema, tableReader, uid, type Row } from './helpers/ruleReviewDb'
 
+let injectRejected = false
 const SETS = ['gridex_metering_class_candidates_v1', 'gridex_metering_day_candidates_v1', 'gridex_metering_month_candidates_v1',
   'gridex_metering_start_candidates_v1', 'gridex_metering_series_candidates_v1']
 const port = vi.hoisted(() => ({ db: null as PGlite | null, structure: {} as Record<string, { settlementMethod: string | null, measurementMethod: string | null }>, reads: [] as Row[], edition: null as string | null }))
@@ -29,7 +30,10 @@ async function rpc(name: string, args: Row) {
   if (port.edition && name === 'gridex_ediel_rule_review_record_v1') args = { ...args, p_review: { ...args.p_review as Row, ruleEdition: port.edition } }
   const result = await callRpc(port.db!, name, args, SETS)
   // PostgREST ger en lista med funktionens värden för SETOF jsonb.
-  return SETS.includes(name) && Array.isArray(result.data) ? { ...result, data: result.data.map(row => (row as Row)[name]) } : result
+  if (!SETS.includes(name) || !Array.isArray(result.data)) return result
+  const data = result.data.map(row => (row as Row)[name])
+  if (injectRejected) data.splice(1, 0, { companyId: 'Fel längd', customerId: 'Provgränd' })
+  return { ...result, data }
 }
 
 import { documentRegulationRecheck } from '@/lib/ediel/operations/regulationSourceReview'
@@ -113,6 +117,21 @@ const document = async (rule: string, documentation: Row, now: string, actor = o
 const test = (name: string, run: () => Promise<void>) => it(name, run, 30_000)
 
 describe('klass per leverans', () => {
+  test('117 felaktiga kandidater i alla fem köerna stoppar bara sin egen prövning', async () => {
+    await supply(Q, quarterPoint)
+    await supply(U, unprovenPoint)
+    const alarm = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      injectRejected = true
+      expect(await sweep('2027-01-10T04:00:00Z')).toMatchObject({ classified: 2, failed: 5 })
+      expect(alarm.mock.calls).toEqual(SETS.map(list => ['gridex_list_rows_rejected', {
+        list, rejected: 1, total: list === SETS[0] ? 3 : expect.any(Number),
+      }]))
+      expect((await db.query('SELECT subject_key, status FROM ediel_rule_reviews ORDER BY subject_key')).rows)
+        .toEqual([{ subject_key: Q, status: 'observed' }, { subject_key: U, status: 'action_required' }])
+    } finally { injectRejected = false; alarm.mockRestore() }
+  })
+
   // r4456: 15.5
   test('loggar endast fast text vid fel i ett enskilt objekt', async () => {
     await supply(Q, quarterPoint)
