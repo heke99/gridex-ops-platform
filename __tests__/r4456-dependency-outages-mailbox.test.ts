@@ -46,9 +46,9 @@ import { runEdielDriftAlarms } from '@/lib/ediel/ops/driftAlarms'
 
 const s=sharedAddress(stack,inbox,request=>POST(request as NextRequest))
 const drift=()=>runEdielDriftAlarms({environment:'production'})
-async function poll(){
+async function poll(minutes=6){
   // Klockan passerar både ordinarie hämtning och första omförsöket för affärskvitto.
-  vi.setSystemTime(new Date(Date.now()+6*60_000))
+  vi.setSystemTime(new Date(Date.now()+minutes*60_000))
   const response = await POST(new NextRequest('https://ops.example.invalid/api/internal/inbound-mail/cron?environment=production',
     {method:'POST',headers:{authorization:'Bearer '+SMTP_ENV.CRON_SECRET}}))
   const result = await response.json()
@@ -70,8 +70,18 @@ afterAll(async()=>{
 
 const MAILBOX_FAILURE='Ett fel uppstod. Kontrollera brevlådans anslutning och körningshistorik.'
 
-it('larmar för den delade postlådan och behandlar filens tre bolag en gång efter återstart',async()=>{
+// 110. Fel vid första hämtningen och sista tvåminuterskörningen före återstart.
+it.each([12,5,120,1440])('larmar för den delade postlådan och behandlar filens tre bolag en gång efter %i minuter',async duration=>{
+  await s.clear()
+  await s.seed(`delete from ediel_inbound_poll_runs; delete from ediel_drift_alarms;
+    update ediel_mailboxes set last_polled_at=null,metadata='{"scope":"platform_shared"}'`)
+  inbox.offline=true
+  inbox.opened=0
+  inbox.receivedAt=new Date(Date.now()+6*60_000)
+  const recovery = Math.ceil(duration/2)*2
+  const lastFailure = duration === 12 ? 6 : recovery-2
   s.deliver(file([prodat('1',ADDRESS),prodat('2',ID_A),prodat('3',ID_B)]))
+  inbox.sources[0].uid=1
   await poll()
   expect(inbox.opened).toBe(1)
   stack.signIn(OPERATOR,AGENT)
@@ -81,7 +91,7 @@ it('larmar för den delade postlådan och behandlar filens tre bolag en gång ef
   expect(inbox.seen.size).toBe(0)
   expect(await s.mails()).toEqual([])
   expect(await drift()).toMatchObject({created:1,unavailable:{},failedWrites:0,alarms:[{companyId:null,kind:'poll_failed'}]})
-  await poll()
+  await poll(lastFailure)
   expect(await drift()).toMatchObject({created:0,unavailable:{},failedWrites:0})
   for(const user of [ACTOR,OPERATOR,MEMBER_A,MEMBER_B,MEMBER_AGENT]){
     const alarms=JSON.parse(await s.visibleTo(user,'ediel_drift_alarms'))
@@ -89,8 +99,12 @@ it('larmar för den delade postlådan och behandlar filens tre bolag en gång ef
     else expect(alarms).toEqual([])
   }
   inbox.offline=false
-  for(let n=0;n<3;n++) await poll()
+  await poll(recovery-lastFailure)
+  expect((await s.mails()).filter(m=>!m.split_parent_id)).toHaveLength(1)
+  for(let n=0;n<2;n++) await poll()
   expect(await drift()).toMatchObject({created:0,resolved:1,unavailable:{},failedWrites:0})
+  // De längre avbrotten passerar giltighetstiden för handläggarens inloggning.
+  stack.signIn(OPERATOR,AGENT)
   expect(renderToStaticMarkup(await InboundMailPage())).not.toContain(MAILBOX_FAILURE)
   const parts=(await s.inbound()).filter(row=>row.company_id)
   const replies=await s.outbound()

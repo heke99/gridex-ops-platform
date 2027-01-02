@@ -456,12 +456,15 @@ function updateBeforeDelivery(row: DeliveryAttempt, changes: Record<string, unkn
 }
 
 class MailWaitingForResume extends Error {}
+class MailProviderNotReady extends MailWaitingForResume {}
 
 // Only before transport. A stale worker may never unlock another worker's claim.
-async function releasePausedMail(row: TenantEmailOutboxRow): Promise<never> {
+async function releasePausedMail(row: TenantEmailOutboxRow, reason: 'pause' | 'provider' = 'pause'): Promise<never> {
+  const unavailable = 'E-posttjänsten är inte tillgänglig. Mejlet ligger kvar i kön.'
   if (row.status === 'processing' && row.lock_token) {
     try {
       let query = updateBeforeDelivery(row, {
+        ...(reason === 'provider' ? { next_attempt_at: new Date(Date.now() + 5 * 60_000).toISOString(), last_error: unavailable } : {}),
         status: 'queued', locked_at: null, locked_by: null, lock_token: null, updated_at: new Date().toISOString(),
       })
       // An alarm can already be in transport with the same token.
@@ -472,6 +475,7 @@ async function releasePausedMail(row: TenantEmailOutboxRow): Promise<never> {
       throw new MailWaitingForResume('Det gick inte att bekräfta att mejlet ligger kvar i kön.')
     }
   }
+  if (reason === 'provider') throw new MailProviderNotReady(unavailable)
   throw new MailWaitingForResume('Mejlet väntar tills det gemensamma stoppet hävs.')
 }
 
@@ -913,13 +917,25 @@ export async function sendTenantEmailOutboxRow(row: TenantEmailOutboxRow) {
   let attachments = safeAttachments(row.attachments);
   const separateApproval = row.email_type === OPS_ALARM_EMAIL_TYPE ||
     row.email_type === WITHDRAWAL_EMAIL_TYPE || isSensitiveAuthEmailType(row.email_type);
-  const permission = separateApproval
-    ? await getTenantOperationDecision(row.company_id, 'email.send')
-    : await getTenantOperationDecision(row.company_id, 'email.send', {
-      channel: 'customer_email', id: row.id, lock: row.lock_token ?? null,
-      from: row.from_email!, to: row.to_email, replyTo: row.reply_to_email,
-      subject: row.subject, html: row.html_body, text: row.text_body, attachments,
-    });
+  let permission: Awaited<ReturnType<typeof getTenantOperationDecision>>;
+  try {
+    permission = separateApproval
+      ? await getTenantOperationDecision(row.company_id, 'email.send')
+      : await getTenantOperationDecision(row.company_id, 'email.send', {
+        channel: 'customer_email', id: row.id, lock: row.lock_token ?? null,
+        from: row.from_email!, to: row.to_email, replyTo: row.reply_to_email,
+        subject: row.subject, html: row.html_body, text: row.text_body, attachments,
+      });
+  } catch (error) {
+    // requireReady misslyckades innan ens första mejlets tillstånd reserverades.
+    // Köa samma oprövade rad. Förläng aldrig omförsök efter möjlig leverans.
+    if (!separateApproval && !customerResend && row.email_type !== SIGNATURE_EMAIL_TYPE &&
+        row.failure_reason !== REVIEWED && row.attempts === 0 && row.status === 'processing' && row.lock_token &&
+        error instanceof EmailProviderBeforeRequestError) {
+      return releasePausedMail(row, 'provider');
+    }
+    throw error;
+  }
   if (!permission.allowed) {
     if (isSharedOutboundPause(permission.reason_code)) return releasePausedMail(row);
     await markOutboxBlockedByTenantState(row, permission.reason_code, permission.company_status);
@@ -1065,6 +1081,11 @@ async function processDueRows(rows: TenantEmailOutboxRow[]) {
       }
       if (error instanceof UncertainWithdrawalEmail || error instanceof AmbiguousEmailDelivery) {
         result.skipped += 1;
+        result.errors.push({ id: claimed.id, error: error.message });
+        continue;
+      }
+      if (error instanceof MailProviderNotReady) {
+        result.retried += 1;
         result.errors.push({ id: claimed.id, error: error.message });
         continue;
       }

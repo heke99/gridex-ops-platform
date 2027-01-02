@@ -661,3 +661,40 @@ it('en körning som står still hos e-postservern hindrar inte nästa, och dess 
   expect(server.calls).toHaveLength(3)
   expect((await queue()).map(row => [row.id, row.status, row.attempts]).sort()).toEqual(rows.map(row => [row.id, 'sent', 1]).sort())
 }, 240_000)
+
+// 110. Vercel startar Ediel-kön varannan minut. Flytta väntan med samma
+// tidssteg, även när nästa försök ligger längre fram än nästa körning.
+it.each([5, 120, 1440])('Ediel utan SMTP i %i minuter. Alla svar går ut en gång i rätt ordning', async outage => {
+  const backlog = await answers(ID_A, ID_B, ID_A)
+  const expected = backlog.map(row => [row.id, row.company_id, row.message, row.reference])
+  const originals = async () => (await queue()).map(row => [row.id, row.company_id, row.message, row.reference])
+  server.mode = 'refuse'
+  server.refusal = { command: 'CONN', code: 421 }
+  let elapsed = 0
+  while (elapsed < outage) {
+    expect(await run()).toMatchObject({ claimed: 1, sent: 0, failed: 0, deliveryUncertain: 0, stoppedBy: 'smtp_unavailable' })
+    const delay = await pause()
+    expect(delay).toBeGreaterThan(0)
+    expect(delay).toBeLessThanOrEqual(8)
+    const next = Math.ceil(delay! / 2) * 2
+    // Avstängningen gäller hela brevlådan, också när det finns yngre brev i ett annat bolag.
+    expect(await run()).toMatchObject({ claimed: 0 })
+    await s.seed(`update gridex_ediel_transport.mailbox_hold_v1 set not_before=not_before-interval '${next} minutes';
+      update ediel_outbox set queued_at=queued_at-interval '${next} minutes' where status='queued'`)
+    elapsed += next
+  }
+  expect(server.calls).toEqual([])
+  expect(await originals()).toEqual(expected)
+  expect((await queue()).map(row => row.status)).toEqual(['queued','queued','queued'])
+  const failures = server.contacts
+  server.mode = 'accept'
+  expect(await run()).toMatchObject({ claimed: 3, sent: 3, failed: 0, deliveryUncertain: 0 })
+  expect(await originals()).toEqual(expected)
+  expect(await run()).toMatchObject({ claimed: 0 })
+  expect(server.calls).toHaveLength(3)
+  expect(await sentOrder()).toEqual(['FIL1','FIL2','FIL3'])
+  expect((await queue()).map(row => row.status)).toEqual(['sent','sent','sent'])
+  expect(await mailbox()).toMatchObject([{ status: 'resolved' }])
+  expect(await pause()).toBeNull()
+  console.info('Ediel', outage, 'minuter, nekade försök', failures, 'kö tom efter', elapsed - outage, 'minuter från återkomst')
+}, 600_000)

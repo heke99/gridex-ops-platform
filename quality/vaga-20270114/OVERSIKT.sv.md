@@ -2,6 +2,10 @@
 
 Basen är [106–108](https://github.com/heke99/gridex-ops-platform/tree/39cca75b469fb5ce738d6aef83eebd84cb7b81de). [Proven för avslut och slutfaktura](../vaga-20270113/AVSLUT.sv.md) hör till den grenen. Alla körningar nedan använder lokala data och simulerade motparter. Ingen ändring i drift.
 
+## 110. Återkomst efter avbrott
+
+[Resultat per kö och avbrottslängd](ATERHAMTNING.sv.md). Alla 23 fall godkändes i delkörningar. Kundmejl där tjänsten saknar nyckel före första försöket ligger kvar för ny kontroll. Vid ett dygn med svarskod 503 krävs manuell kontroll av vad leverantören tog emot. Vid oklart kvitto spärras omsändning. Tiderna gäller simulerade avbrott och en känd mängd sparade jobb.
+
 ## 111. Minnesåtgång för hela bygget
 
 [Byggprov och mätmetod](BYGG.sv.md). Ett kallbygge på basens programkod med de nya inställningarna tog 670 sekunder. Serverkompileringens högsta uppmätta minne sjönk från 6 583 till 4 945 MiB. Typkontrollen stod för den nya toppen på 6 023 MiB. Alla 18 statiska sidor och tre storlekskontroller gick igenom.
