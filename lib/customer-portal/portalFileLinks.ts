@@ -2,6 +2,8 @@ import 'server-only'
 import { readRetiredInvoiceDocuments } from './invoiceFileAvailability'
 import { readByIds } from '@/lib/db/completeRead'
 import { requireContractRecordsAvailable } from '@/lib/ediel/retention/customerRecordClasses'
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { normalizedStorageObjectName } from '@/lib/tenant/storageObjectScope'
@@ -101,21 +103,25 @@ export async function refreshPortalFiles(scope: Scope, rows: Row[]) {
   for (const table of ['customer_documents', 'customer_authorization_documents'] as const) {
     const ids = candidates.filter(row => (row.source_table ?? ('uploaded_at' in row
       ? 'customer_authorization_documents' : 'customer_documents')) === table).map(row => String(row.id))
-    const result = await readByIds<Row>(ids, (batch, from, to) =>
-      tenantSelect(scope.companyId, table, 'id,company_id,customer_id,customer_contract_id,document_type,status,storage_bucket,file_path'
-        + (table === 'customer_documents' ? ',contract_id,public_url' : ''))
-        .eq('customer_id', scope.customerId).in('id', batch).order('id').range(from, to))
+    let result: Row[]
+    try {
+      result = await readByIds<Row>(ids, (batch, from, to) =>
+        tenantSelect(scope.companyId, table, 'id,company_id,customer_id,customer_contract_id,document_type,status,storage_bucket,file_path'
+          + (table === 'customer_documents' ? ',contract_id,public_url' : ''))
+          .eq('customer_id', scope.customerId).in('id', batch).order('id').range(from, to))
+    } catch (error) {
+      // Kunden ska kunna läsa dokumentlistan även när filuppgifterna inte går att läsa.
+      // Utan en läst rad skapas ingen länk.
+      console.error('[portal-file-links] file lookup failed', { table, code: serverErrorCode(error) })
+      continue
+    }
     for (const row of result) files.set(table + ':' + row.id, row)
   }
-  const output: Row[] = []
-  for (let i = 0; i < rows.length; i += 4) {
-    output.push(...await Promise.all(rows.slice(i, i + 4).map(async row => {
-      const table = row.source_table ?? ('uploaded_at' in row ? 'customer_authorization_documents' : 'customer_documents')
-      const file = files.get(table + ':' + row.id)
-      const download = file && (file.file_path || (row.public_url && file.public_url === row.public_url))
-        ? await freshPortalLink(scope, file) : null
-      return { ...row, portal_download_url: download }
-    })))
-  }
-  return output
+  return mapWithConcurrency(rows, 4, async (row): Promise<Row> => {
+    const table = row.source_table ?? ('uploaded_at' in row ? 'customer_authorization_documents' : 'customer_documents')
+    const file = files.get(table + ':' + row.id)
+    const download = file && (file.file_path || (row.public_url && file.public_url === row.public_url))
+      ? await freshPortalLink(scope, file) : null
+    return { ...row, portal_download_url: download }
+  })
 }
