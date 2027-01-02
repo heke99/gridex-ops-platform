@@ -1,0 +1,56 @@
+# Kontroll: bolagets ansvariga skapar och skickar avtal
+
+Migrering: `20270120680760_company_admin_contract_authoring.sql`. Den lägger bara till rader och byter ut
+rollprofilen. Kontrollsumman finns i `scripts/migration-history-manifest.additions.json`.
+
+Båda frågorna läser bara.
+
+## Före
+
+```sql
+select role_key, permission_key, effect
+from public.role_permissions
+where role_key in ('owner', 'company_admin', 'pricing_manager', 'super_admin')
+  and permission_key in ('contracts.read', 'contracts.write', 'contracts.create', 'contracts.create_version',
+    'contracts.edit_draft', 'contracts.publish', 'pricing.read', 'pricing.write', 'pricing.publish')
+order by 1, 2;
+```
+
+Spara svaret. En rad med `deny` för `owner` eller `company_admin` står kvar efter migreringen och ska i så fall
+tas upp med ägaren, för då får rollen inte den rätten.
+
+## Efter: ska ge noll rader
+
+```sql
+with wanted(role_key, permission_key) as (
+  select r, p from unnest(array['owner', 'company_admin']) r,
+    unnest(array['contracts.read', 'contracts.write', 'contracts.create', 'contracts.create_version',
+      'contracts.edit_draft', 'contracts.publish', 'contracts.request_signature',
+      'pricing.read', 'pricing.write', 'pricing.publish']) p
+  union all
+  select 'pricing_manager', p from unnest(array['contracts.create', 'contracts.create_version', 'contracts.edit_draft']) p
+  union all select 'super_admin', 'contracts.create'
+)
+select 'saknas' as fel, w.role_key, w.permission_key from wanted w
+where not exists (select from public.role_permissions x
+  where x.role_key = w.role_key and x.permission_key = w.permission_key and x.effect = 'allow')
+union all
+select 'ska inte finnas', x.role_key, x.permission_key from public.role_permissions x
+where x.effect = 'allow'
+  and ((x.role_key in ('customer_service_agent', 'customer_service_manager')
+      and x.permission_key in ('contracts.create', 'contracts.create_version', 'contracts.edit_draft', 'contracts.publish', 'pricing.write', 'pricing.publish'))
+    or (x.role_key in ('owner', 'company_admin')
+      and x.permission_key in ('contracts.publish.website', 'contracts.publish.api', 'contracts.permissions.manage')));
+```
+
+## I appen
+
+1. Logga in som bolagsansvarig. Öppna Avtal. Skapa ett avtal och välj Kontrollera och ta i bruk.
+2. Registrera en provkund. Avtalet ska gå att välja.
+3. Logga in som kundtjänst. Formuläret för nytt avtal ska inte synas.
+
+Skicka inget till en riktig kund vid kontrollen.
+
+## Tillbaka
+
+En ny migrering tar bort raderna och lägger tillbaka den förra rollprofilen. Avtal som redan har skapats påverkas inte.

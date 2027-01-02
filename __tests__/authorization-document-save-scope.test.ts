@@ -2,12 +2,12 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
-const io = vi.hoisted(() => ({ actor: 'actual-staff', allowed: true, canWriteCompany:true, tables: {} as Record<string, Row[]>, writes: [] as Row[] }))
+const io = vi.hoisted(() => ({ actor: 'actual-staff', allowed: true, createCompany: 'company-a', canWriteCompany:true, tables: {} as Record<string, Row[]>, writes: [] as Row[] }))
 
 function client(role: string) {
   return {
     auth: { getUser: async () => ({ data: { user: io.actor ? { id: io.actor } : null }, error: null }) },
-    rpc: async (name: string, args: Row) => name==='gridex_can_write_company'?({data:io.canWriteCompany,error:null}):({ data: null, error: name === 'gridex_assert_contract_permission' && args.p_actor_user_id === io.actor && args.p_permission === 'contracts.create' && io.allowed ? null : new Error('contract_permission_denied') }),
+    rpc: async (name: string, args: Row) => name==='gridex_can_write_company'?({data:io.canWriteCompany,error:null}):name==='gridex_actor_has_company_permission'?({data:args.p_actor_user_id===io.actor&&args.p_permission==='contracts.create'&&args.p_company_id===io.createCompany,error:null}):({ data: null, error: name === 'gridex_assert_contract_permission' && args.p_actor_user_id === io.actor && args.p_permission === 'contracts.create' && io.allowed ? null : new Error('contract_permission_denied') }),
     from(table: string) {
       let inserted: Row | null = null
       const filters: Array<(row: Row) => boolean> = []
@@ -41,7 +41,7 @@ const original = { companyId: 'company-a', customer_id: 'customer-a', site_id: '
   uploaded_at: '2026-10-28T08:00:00Z', metadata: { source: 'customer_intake', documentRole: 'signed_agreement', declaredSignedDate: '2026-10-20' } }
 
 beforeEach(() => {
-  io.actor = 'actual-staff'; io.allowed = true; io.canWriteCompany=true; io.writes = []
+  io.actor = 'actual-staff'; io.allowed = true; io.createCompany = 'company-a'; io.canWriteCompany=true; io.writes = []
   io.tables = {
     customers: [{ id: 'customer-a', company_id: 'company-a' }],
     customer_sites: [{ id: 'site-a', company_id: 'company-a', customer_id: 'customer-a' }],
@@ -66,6 +66,12 @@ describe('signed PDF persistence through the canonical authorized service bounda
   it('keeps an authenticated reader without contract-create permission outside the service write path', async () => {
     io.allowed = false
     await expect(saveCustomerAuthorizationDocument(client('authenticated'), original)).rejects.toThrow(/contract_permission_denied/)
+    expect(io.writes).toHaveLength(0)
+  })
+
+  it('räknar inte rätten att skapa avtal i ett annat bolag', async () => {
+    io.createCompany = 'company-b'
+    await expect(saveCustomerAuthorizationDocument(client('authenticated'), original)).rejects.toThrow('kundens bolag')
     expect(io.writes).toHaveLength(0)
   })
 
