@@ -1,3 +1,5 @@
+import { z } from 'zod'
+import { readListRows } from '@/lib/db/readListRows'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 type E66ImportProgress = {
@@ -17,14 +19,18 @@ export async function readE66ImportProgress(supabase: SupabaseClient, companyId:
     p_company: companyId, ...(requestId === undefined ? {} : { p_request: requestId }),
   })
   if (error) throw error
-  if (!Array.isArray(data) || data.length > (requestId === undefined ? 250 : 2) || data.some(row =>
-    row?.company_id !== companyId || typeof row.request_id !== 'string' || !UUID.test(row.request_id) ||
-    typeof row.customer_id !== 'string' || !UUID.test(row.customer_id) ||
-    typeof row.customer_label !== 'string' || typeof row.started_at !== 'string' || !Number.isFinite(Date.parse(row.started_at)) ||
-    typeof row.retry_required !== 'boolean' || (row.environment !== 'test' && row.environment !== 'production') ||
-    (requestId !== undefined && row.request_id !== requestId)
-  )) throw new Error('e66_staff_import_progress_invalid_response')
-  return data
+  if (!Array.isArray(data) || data.length > (requestId === undefined ? 250 : 2)) {
+    throw new Error('e66_staff_import_progress_invalid_response')
+  }
+  return readListRows<E66ImportProgress>('ediel_e66_staff_import_progress', data, z.object({
+    company_id: z.literal(companyId),
+    request_id: z.string().regex(UUID).refine(id => requestId === undefined || id === requestId),
+    customer_id: z.string().regex(UUID),
+    customer_label: z.string(),
+    started_at: z.string().refine(value => Number.isFinite(Date.parse(value))),
+    environment: z.enum(['test', 'production']),
+    retry_required: z.boolean(),
+  }))
 }
 
 export function formatE66ImportProgress(row: E66ImportProgress): string {
