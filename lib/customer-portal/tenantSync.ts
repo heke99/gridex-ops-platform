@@ -1430,22 +1430,18 @@ async function syncFacilityData(input: {
   let facilityId = clean(facility.facility_id)
   const suppliedPointId = clean(facility.metering_point_id) ?? clean(facility.meter_point_id)
   const repeatedPoint = hasWrongCheckDigit(suppliedPointId)
-  if (facilityId && hasWrongCheckDigit(facilityId)) {
-    if (!requestedSiteId) throw new Error('METERING_POINT_CHECK_DIGIT_INVALID')
-    const match = await supabaseService.from('customer_sites').select('id')
-      .eq('company_id', input.client.company_id).eq('customer_id', input.identity.customer_id)
-      .eq('id', requestedSiteId).eq('facility_id', facilityId).maybeSingle()
-    if (match.error) throw match.error
-    if (!match.data?.id) throw new Error('METERING_POINT_CHECK_DIGIT_INVALID')
+  const requireStored = ({ data, error }: { data: { id: unknown } | null; error: unknown }) => {
+    if (error || !data?.id) throw error ?? new Error('METERING_POINT_CHECK_DIGIT_INVALID')
+  }
+  if ((repeatedPoint || hasWrongCheckDigit(facilityId)) && !requestedSiteId) throw new Error('METERING_POINT_CHECK_DIGIT_INVALID')
+  if (facilityId && requestedSiteId && hasWrongCheckDigit(facilityId)) {
+    requireStored(await supabaseService.from('customer_sites').select('id').eq('company_id', input.client.company_id)
+      .eq('customer_id', input.identity.customer_id).eq('id', requestedSiteId).eq('facility_id', facilityId).maybeSingle())
     facilityId = null
   }
-  if (suppliedPointId && repeatedPoint) {
-    if (!requestedSiteId) throw new Error('METERING_POINT_CHECK_DIGIT_INVALID')
-    const match = await supabaseService.from('metering_points').select('id')
-      .eq('company_id', input.client.company_id).eq('customer_id', input.identity.customer_id)
-      .eq('site_id', requestedSiteId).eq('metering_point_id', suppliedPointId).maybeSingle()
-    if (match.error) throw match.error
-    if (!match.data?.id) throw new Error('METERING_POINT_CHECK_DIGIT_INVALID')
+  if (suppliedPointId && requestedSiteId && repeatedPoint) {
+    requireStored(await supabaseService.from('metering_points').select('id').eq('company_id', input.client.company_id)
+      .eq('customer_id', input.identity.customer_id).eq('site_id', requestedSiteId).eq('metering_point_id', suppliedPointId).maybeSingle())
   }
   const meteringPointId = repeatedPoint ? null : suppliedPointId
   const address = asRecord(facility.address)
