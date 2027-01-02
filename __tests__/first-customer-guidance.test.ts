@@ -41,7 +41,7 @@ const panel = (people: { approver?: string | null; contact?: string | null }) =>
   { companyId: COMPANY, view, options: null, gaps: [], live: false, ...people }))
 const route = (family: string, open: boolean, extra = {}) => ({ company_id: COMPANY, environment: 'production', receiver_ediel_id: '16000', receiver_name: 'Nätbolaget',
   message_family: family, is_active: true, is_enabled: true, is_production_ready: open, production_mode: open ? 'live' : 'shadow', ...extra })
-beforeEach(() => { io.rows = []; io.mode = 'company_view'; io.rpc.mockReset() })
+beforeEach(() => { io.rows = []; io.mode = 'company_view'; io.rpc.mockReset().mockResolvedValue({ data: null, error: null }) })
 
 it('godkännandet säger vilka som redan är valda och ber bara om det som saknas', () => {
   const ready = panel({ approver: 'Provägaren', contact: 'drift@example.invalid' })
@@ -81,6 +81,19 @@ it('en avstängd väg räknas inte som öppen, och ett läsfel syns', async () =
   io.rows = Array.from({ length: 1000 }, () => route('PRODAT', true))
   await expect(readGridOwnerRouteStatus(COMPANY)).rejects.toThrow('truncated')
   expect(renderToStaticMarkup(createElement(GridOwnerRoutes, { owners: null, live: true }))).toContain('kunde inte läsas')
+})
+
+it('listan följer registerfilen och visar kanalen, utan gamla poster', async () => {
+  const channel = (edielId: string, agreements: string, metering: string, mailAddress: boolean | null) => ({ edielId, name: `Nät ${edielId}`, agreements, metering, mailAddress })
+  io.rows = [route('PRODAT', true), route('UTILTS', true), route('PRODAT', true, { receiver_ediel_id: '40000', receiver_name: 'Gammal post' })]
+  io.rpc.mockResolvedValue({ data: [channel('16000', 'electronic', 'electronic', null), channel('17000', 'mail', 'electronic', true), channel('18000', 'mail', 'mail', false)], error: null })
+  const html = renderToStaticMarkup(createElement(GridOwnerRoutes, { owners: await readGridOwnerRouteStatus(COMPANY), live: true }))
+  expect(io.rpc).toHaveBeenCalledWith('gridex_grid_owner_channels_v1', { p_company_id: COMPANY })
+  expect(html).toContain('Alla 3 elnätägare'); expect(html).toContain('Nät 16000 · Ediel-id 16000 · Kanal: Elektroniskt'); expect(html).toContain('kanalen mejl (2)')
+  expect(html).toContain('leverantörsbyten: mejl · Mätvärden: elektroniskt'); expect(html.match(/Mejladress saknas/g)).toHaveLength(1)
+  expect(html).not.toContain('Gammal post'); expect(html).not.toContain('inte är helt öppna')
+  io.rpc.mockResolvedValue({ data: null, error: { message: 'fel' } })
+  await expect(readGridOwnerRouteStatus(COMPANY)).rejects.toMatchObject({ message: 'fel' })
 })
 
 it('bolagsvyn säger var mejlstoppet finns, plattformsvyn visar det', async () => {

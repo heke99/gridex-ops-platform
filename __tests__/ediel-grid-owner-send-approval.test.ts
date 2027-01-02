@@ -233,6 +233,17 @@ it('visar listan på enkel svenska och godkänner exakt det som visades', async 
   const { approveSendingAction } = await import('@/app/admin/ediel/certificate-trust/platform/send-actions')
   expect(await panel()).toContain('Ingen registerfil är publicerad ännu.')
   await publish(1, [1, 3])
+  // Före migreringen syns allt som saknas. Ett läsfel får aldrig dölja en nätägare.
+  expect(await panel()).toContain('Det gick inte att läsa nätägarnas kanaler.')
+  await db.exec('savepoint kanal')
+  if (!isCaptured('20270120680770_grid_owner_channels.sql')) await db.exec(readFileSync('supabase/migrations/20270120680770_grid_owner_channels.sql', 'utf8').replace(/^(BEGIN|COMMIT);$/gm, ''))
+  const listed = await panel()
+  expect(listed).toContain('Alla 2 elnätägare'); expect(listed).toContain('Nätägaren har inget kontrollerat certifikat ännu.'); expect(listed).not.toContain('kanalen mejl (')
+  // Filen godtar inte längre nätägare 3. Den räknas då inte som saknad, men finns kvar i registret.
+  await seed(db, `update gridex_registry_import.publication_plans set (publication,publication_sha256)=(select p,encode(sha256(convert_to(p::text,'UTF8')),'hex') from (select jsonb_set(publication,'{entries}',(select jsonb_agg(case when e->>'edielId'='34003' then e||'{"status":"held"}' else e end) from jsonb_array_elements(publication->'entries') e)) p) x)`)
+  const without = await panel()
+  expect(without).toContain('Elnätägaren i den senaste registerfilen är godkänd'); expect(without).not.toContain('Nät 3')
+  await db.exec('rollback to savepoint kanal')
   const html = await panel()
   expect(html).toContain('Nätägare klara för sändning')
   expect(html).toContain('Nät 1 · Ediel-id 34001 · Avtal och leverantörsbyten')

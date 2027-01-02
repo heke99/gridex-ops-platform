@@ -29,7 +29,7 @@ export type FakeDb = {
   unique: Record<string, string[]>
   storageFiles: Map<string, Buffer>
   storageUploads: string[]
-  client: { from: (table: string) => unknown; storage: { from: (bucket: string) => {
+  client: { from: (table: string) => unknown; rpc: (name: string, args: Row) => Promise<{ data: unknown; error: DbError | null }>; storage: { from: (bucket: string) => {
     download: (path: string) => Promise<{ data: { arrayBuffer: () => Promise<ArrayBuffer> } | null; error: null }>
     upload: (path: string, data: Buffer, options: { upsert: boolean }) => Promise<{ data: { path: string } | null; error: { statusCode: string } | null }>
   } } }
@@ -220,7 +220,13 @@ export function createFakeDb(seed: Record<string, Row[]> = {}): FakeDb {
     return q
   }
 
-  db.client = { from, storage: { from: (bucket) => ({
+  // Länken till nätägaren prövas mot riktig databas i grid-owner-secure-link-sql. Här räcker att den utfärdas.
+  const rpc = async (name: string, args: Row) => {
+    if (name !== 'gridex_issue_grid_owner_link_v1') throw new Error(`fake db: unsupported rpc ${name}`)
+    db.writes.push({ table: name, op: 'rpc', payload: args })
+    return { data: new Date().toISOString(), error: null }
+  }
+  db.client = { from, rpc, storage: { from: (bucket) => ({
     download: async (path) => {
       const data = db.storageFiles.get(`${bucket}/${path}`)
       return { data: data ? { arrayBuffer: async () => Uint8Array.from(data).buffer } : null, error: null }

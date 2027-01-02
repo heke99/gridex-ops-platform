@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 // poa-mail-review: #2, #3, #10, #12, #14
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
@@ -164,7 +165,7 @@ describe('baseline', () => {
     expect(db.tables.manual_email_outbox).toHaveLength(1)
     expect(db.tables.manual_email_outbox[0].status).toBe(reuse ? 'queued' : 'failed')
   })
-  it('replaces a queued attachment when a rejected fullmakt is replaced', async () => {
+  it('replaces a queued mail when a rejected fullmakt is replaced', async () => {
     const db = seed({ request: { status: 'needs_review', poa_id: 'old-poa', metadata: { counterparty_reply: { requires_review: true, poa_id: 'old-poa' } } },
       outbox: [{ id: 'old-mail', company_id: CO, request_id: REQ, status: 'queued', to_email: 'anlaggning@owner.example',
         idempotency_key: BASE_KEY, attachments: [{ kind: 'power_of_attorney_generated_pdf', poa_id: 'old-poa', content: 'old' }] }] })
@@ -172,7 +173,7 @@ describe('baseline', () => {
     expect((await run()).status).toBe('manual_email_queued')
     expect(db.tables.manual_email_outbox[0].status).toBe('failed')
     expect(db.tables.manual_email_outbox).toHaveLength(2)
-    expect((db.tables.manual_email_outbox[1].attachments as Array<Record<string, unknown>>)[0].poa_id).toBe(POA)
+    expect(db.tables.manual_email_outbox[1]).toMatchObject({ attachments: [], recipient_resolution: { secure_link: { poa_id: POA } } })
   })
   it('saves generated fullmakter under the exact tenant/customer and reuses the immutable PDF', async () => {
     const db = seed({ poa: { fullmakt_snapshot: { legal_text: { title: 'Fullmakt', body: 'Synthetic accepted text', version: 'v1' } } } })
@@ -180,17 +181,18 @@ describe('baseline', () => {
     await run()
     const poa = db.tables.powers_of_attorney[0]
     expect(poa.document_path).toMatch(new RegExp(`^companies/${CO}/customers/cu-1/powers-of-attorney/${POA}/fullmakt-[a-f0-9]{64}\\.pdf$`))
-    const original = String((db.tables.manual_email_outbox[0].attachments as Array<Record<string, unknown>>)[0].content)
-    expect(db.storageFiles.get(`customer-documents/${poa.document_path}`)?.toString('base64')).toBe(original)
+    const original = (db.tables.manual_email_outbox[0].recipient_resolution as { secure_link: { document_sha256: string } }).secure_link.document_sha256
+    expect(createHash('sha256').update(db.storageFiles.get(`customer-documents/${poa.document_path}`)!).digest('hex')).toBe(original)
     await run()
     expect(db.storageUploads).toHaveLength(1)
   })
-  it('exports tenant organization and fullmakt reference and requests only technical fields from the grid owner', async () => {
+  it('names the tenant but never the customer or the fullmakt, and requests only technical fields from the grid owner', async () => {
     const db = seed({ poa: { reference: 'POA-SYNTHETIC-1' } })
     port.db = db
     expect((await run()).status).toBe('manual_email_queued')
     expect(db.tables.manual_email_outbox[0].body_text).toContain('559999-9984')
-    expect(db.tables.manual_email_outbox[0].body_text).toContain('POA-SYNTHETIC-1')
+    expect(JSON.stringify(db.tables.manual_email_outbox[0])).not.toMatch(/POA-SYNTHETIC-1|Anna Kund|199001011234|Gatan 1/)
+    expect(db.tables.manual_email_outbox[0].attachments).toEqual([])
     expect(db.tables.grid_owner_information_requests[0].requested_fields).not.toContain('notice_period')
     expect(db.tables.grid_owner_information_requests[0].requested_fields).not.toContain('current_contract_end_date')
   })
@@ -380,13 +382,10 @@ describe('#3 outbox idempotency collision semantics', () => {
   })
 
   it('reuses an active queued row without inserting', async () => {
-    const db = seed({
-      request: { status: 'manual_email_queued' },
-      outbox: [{ id: 'active', company_id: CO, request_id: REQ, status: 'queued', idempotency_key: BASE_KEY, to_email: 'anlaggning@owner.example', created_at: '2026-09-03T00:00:00Z' }],
-    })
+    const db = seed()
     port.db = db
-    const result = await run()
-    expect(result).toMatchObject({ status: 'manual_email_queued', emailOutboxId: 'active' })
+    const first = await run()
+    expect(await run()).toMatchObject({ status: 'manual_email_queued', emailOutboxId: first.emailOutboxId })
     expect(db.tables.manual_email_outbox).toHaveLength(1)
   })
 
@@ -429,6 +428,7 @@ describe('#10 environment fails closed', () => {
   it('does not queue a real grid-owner mail when NODE_ENV=production but VERCEL_ENV is preview', async () => {
     vi.stubEnv('VERCEL_ENV', 'preview')
     vi.stubEnv('NODE_ENV', 'production')
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://app.prov.test')
     const db = seed()
     port.db = db
     const result = await run()

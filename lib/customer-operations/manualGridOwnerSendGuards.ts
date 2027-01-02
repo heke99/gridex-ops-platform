@@ -228,7 +228,8 @@ export async function inspectManualRequestOutbox(input: RequestOutboxCheck) {
       if (clean(reply.reviewed_by) && (clean(reply.resolution_note)?.length ?? 0) >= 8 &&
           reviewedAt <= Date.now() && Date.parse(String(receipt.sent_at)) < reviewedAt) continue
       if (input.poaId && reply.resolved_with_poa_id === input.poaId && clean(reply.poa_id) && reply.poa_id !== input.poaId) {
-        // Check the archived POA id without fetching a previous attachment.
+        // Fullmakten nås via länken i nya mejl och fanns som bilaga i äldre.
+        if (record(record(receipt.recipient_resolution).secure_link).poa_id === reply.poa_id) continue
         const evidence = await tenantSelect(input.companyId, 'manual_email_outbox', 'id')
           .eq('request_id', input.requestId).eq('id', receipt.id).eq('status', 'sent')
           .eq('attachments->0->>poa_id', reply.poa_id).maybeSingle()

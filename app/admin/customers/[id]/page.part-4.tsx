@@ -16,6 +16,7 @@ import { resolveCustomerCardLookup } from "./customer-lookup-outcome"
 import { protectedCustomerAccess } from "@/lib/customers/protectedIdentity"
 import { isUuid } from "@/lib/validation/uuid"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
+import { readGridOwnerLinkStatus } from "@/lib/grid-owners/linkStatus"
 import { isPlatformAdminContext, requireAdminPageAccess } from "@/lib/admin/guards"
 import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
 import { resolveAdminTenantReadScope } from "@/lib/tenant/adminScope"
@@ -567,6 +568,11 @@ export async function CustomerAdminDetailPage({
       }).catch(() => [])
     : [];
 
+  const gridOwnerMail = customerCompanyId ? manualRequestSummaries.find(request => request.channel === "manual_email" && request.requestType !== "current_supplier_contract_information_request") : undefined;
+  const gridOwnerLinkStatus = gridOwnerMail && customerCompanyId ? await readGridOwnerLinkStatus(supabase, customerCompanyId, gridOwnerMail.id) : null;
+  const gridOwnerLink = gridOwnerMail && customerCompanyId && gridOwnerLinkStatus
+    ? { companyId: customerCompanyId, customerId: id, requestId: gridOwnerMail.id, link: gridOwnerLinkStatus } : null;
+
   // OPS-02: the card's waiting/next step comes from the native process decision
   // of each request's Ediel source message. A failed or unauthorized read leaves
   // the map empty, so the card holds instead of trusting a static status.
@@ -909,6 +915,7 @@ export async function CustomerAdminDetailPage({
             dispatchState={customerDispatchState}
             processDecisions={processDecisions}
             manualRequests={manualRequestSummaries}
+            gridOwnerLink={gridOwnerLink}
             billingUnderlays={billingUnderlays as Array<Record<string, unknown>>}
             isTestData={customer.is_test_data === true}
             canStartOperations={canStartCustomerOperations}

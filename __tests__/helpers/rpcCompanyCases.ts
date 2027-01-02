@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import { firstZ03CompanyCases } from './firstZ03CompanyCases'
 import { firstMailCompanyCases } from './firstMailCompanyCases'
 import { mailReplyCompanyCases } from './mailReplyCompanyCases'
+import { gridOwnerLinkCompanyCases } from './gridOwnerLinkCompanyCases'
 import { answerAlarmCompanyCases } from './answerAlarmCompanyCases'
 import { ARENDEN_CASES } from './rpcCompanyCasesArenden'
 import { signedSourceCompanyCases } from './signedSourceCompanyCases'
@@ -596,6 +597,7 @@ export const CASES: Record<string, Case | Case[]> = {
   ...signedSourceCompanyCases,
   ...firstMailCompanyCases,
   ...mailReplyCompanyCases,
+  ...gridOwnerLinkCompanyCases,
   ...answerAlarmCompanyCases,
   // Eget erbjudande, kund och anläggning passerar bolagsprövningen och stannar först vid prisvalet.
   gridex_create_internal_customer_contract_v1: {
