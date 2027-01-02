@@ -8,6 +8,7 @@ import { APPROVER, GRIDEX, SHARED_ADDRESS, approveFully, seed, uid } from './hel
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { applyActorTestMigrations } from './helpers/pendingMigrations'
+import { differsFromFormer, installFormerVerifiedRoutes } from './helpers/beforeFastVerifiedRoutes'
 
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite, resolve: vi.fn(), lookup: vi.fn() }))
 vi.mock('server-only', () => ({}))
@@ -128,6 +129,10 @@ beforeAll(async () => {
   await applyActorTestMigrations(db)
   await applyForwardMigration(db, '20270120680240_moved_grid_owner_route_opens')
   await applyForwardMigration(db, '20270120680243_approved_snapshot_reads_one_row')
+  // I drift körs 680707 före 680703.
+  await applyForwardMigration(db, '20270120680707_open_prepared_reply_routes')
+  await applyForwardMigration(db, '20270120680703_fast_verified_grid_owner_routes')
+  await installFormerVerifiedRoutes(db)
 }, 300_000)
 beforeEach(async () => {
   await db.exec('begin')
@@ -141,8 +146,10 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   await last
-  try { expect(await rows('select id from ediel_messages union all select id from ediel_outbox union all select id from outbound_requests')).toEqual([]) } finally { await db.exec('rollback') }
-})
+  // Varje läge nedan ska ge samma vägar som före 20270120680703. Ett prov som väntar sig ett avbrott kan lämna en avbruten transaktion.
+  try { expect(await differsFromFormer(db, [APPROVER], FINGERPRINT)).toEqual([])
+    expect(await rows('select id from ediel_messages union all select id from ediel_outbox union all select id from outbound_requests')).toEqual([]) } finally { await db.exec('rollback') }
+}, 60_000)
 afterAll(async () => { vi.unstubAllEnvs(); await db?.close() })
 
 it('starts with no business route on a fresh approval, then opens the checked destination only for that company', async () => {
@@ -2032,3 +2039,46 @@ if (process.env.OWNER_ROUTES_NATIVE) it('två sessioner öppnar samma väg en g�
   expect((await routesTo(1)).filter(row => row.registry === second)).toEqual([])
   expect((await routesTo(1)).filter(row => row.open && row.family === 'PRODAT')).toEqual([])
 }, 300_000)
+
+/** Som vid ett godkännande med många nätägare: kvittensvägen är skapad men hann inte öppnas innan bolaget kom i drift. */
+async function preparedReply() {
+  await newApproval()
+  expect(await finish()).toMatchObject({ status: 'live' })
+  const moved = uid(7804)
+  await moveNetwork(1, moved, 'ny@motpart.example')
+  expect(await rows(`select public.ediel_prepare_reply_routes_v1($1,$2,$3,'smtp.example.invalid',465)->>'prepared' as n`, [APPROVER, A.company, SHARED_ADDRESS])).toEqual([{ n: '1' }])
+  const [reply] = await rows<{ id: string; channel: string }>(`select id,communication_route_id channel from ediel_route_profiles
+    where company_id=$1 and message_family='EDIEL_ACK' and metadata->>'platform_actor_route_id'=$2 and not is_enabled`, [A.company, moved])
+  return { moved, ...reply }
+}
+
+it('öppnar nätägarens väg när kvittensvägen redan är skapad men aldrig har varit öppen, och bolaget är kvar i drift', async () => {
+  const { moved, id } = await preparedReply(), before = await companyStates()
+  expect(await sync()).toMatchObject({ opened: 1, held: 0, failed: 0, remaining: 0 })
+  expect((await routesTo(1)).filter(row => row.open)).toEqual(['EDIEL_ACK', 'PRODAT'].map(family => ({ family, registry: moved, address: 'ny@motpart.example', open: true, mode: 'live' })))
+  expect(await rows(`select count(*)::int n from ediel_route_profiles where metadata->>'platform_actor_route_id'=$1 and message_family='EDIEL_ACK'`, [moved])).toEqual([{ n: 1 }])
+  expect(await rows(`select action from audit_logs where entity_id=$1 and action='ediel.reply_route_opened'`, [id])).toHaveLength(1)
+  expect(await companyStates()).toEqual(before)
+  expect(await sync()).toMatchObject({ opened: 0, held: 0, failed: 0, remaining: 0 })
+}, 60_000)
+
+it.each([
+  ['har varit öppen och stängts', (id: string, channel: string) => `update ediel_route_profiles set is_enabled=true,is_production_ready=true,production_mode='live' where id='${id}';
+    update ediel_route_profiles set is_enabled=false,is_production_ready=false,production_mode='disabled' where id='${id}'; update communication_routes set is_active=false where id='${channel}'`],
+  ['nekades av en kontroll', (id: string) => `update ediel_route_profiles set metadata=metadata||'{"replyRouteBlockers":["route_settings_wrong"]}' where id='${id}'`],
+  ['ändrades av en person', (id: string) => `update ediel_route_profiles set route_name='Väntar på besked' where id='${id}'`],
+  ['har en ändrad kanal', (_id: string, channel: string) => `update communication_routes set route_name='Stängd',updated_at=clock_timestamp()+interval '1 second' where id='${channel}'`],
+  ['är inte skapad av systemet', (id: string) => `update ediel_route_profiles set metadata=metadata-'materialized_from' where id='${id}'; update ediel_route_profiles set route_version=1 where id='${id}'`],
+  ['saknar historik', (id: string) => `delete from ediel_route_history where route_profile_id='${id}'`],
+  ['har öppnats enligt loggen', (id: string) => `insert into audit_logs(actor_user_id,company_id,entity_type,entity_id,action,actor_type,request_id,correlation_id,resource_type,resource_id) select '${APPROVER}',company_id,'ediel_route_profiles',id::text,'ediel.reply_route_opened','user','prov','prov','prov','prov' from ediel_route_profiles where id='${id}'`],
+])('lämnar kvittensvägen stängd när den %s', async (_what, change) => {
+  const { id, channel } = await preparedReply()
+  // Historiken och loggen kan bara ändras förbi databasens skydd. Övriga ändringar går den vanliga vägen.
+  if (/history|audit_logs|update ediel_route_profiles set route_version/.test(change(id, channel))) await seed(db, change(id, channel))
+  else await db.exec(change(id, channel))
+  const reply = () => rows('select p.*,r.is_active channel_active,r.updated_at channel_updated from ediel_route_profiles p join communication_routes r on r.id=p.communication_route_id where p.id=$1', [id])
+  const before = await reply()
+  expect(await sync()).toMatchObject({ opened: 0, held: 1, failed: 0 })
+  expect(await reply()).toEqual(before)
+  expect(before).toMatchObject([{ is_enabled: false, channel_active: false }])
+}, 60_000)
