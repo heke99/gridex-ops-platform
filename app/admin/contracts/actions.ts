@@ -929,6 +929,7 @@ export async function pauseContractOfferAction(formData: FormData) {
 export async function publishContractVersionAction(formData: FormData) {
   const companyId = getString(formData, "company_id") || null;
   let startsLater: string | null = null;
+  let notSellableYet = false;
   try {
     const actor = await requireContractPermissionAction("contracts.publish", companyId);
     await requireContractPermissionAction("pricing.publish", companyId);
@@ -963,7 +964,15 @@ export async function publishContractVersionAction(formData: FormData) {
     // Databasen kräver samma rättigheter som ovan och gör om sina kontroller. Hemsidan ingår inte.
     const validFrom = (data as { offer?: { valid_from?: string | null } } | null)?.offer?.valid_from ?? null;
     if (validFrom && validFrom > todayInStockholm()) startsLater = validFrom;
-    else await publishContractChannel({ companyId, offerId, channel: "internal", actorUserId: actor.userId });
+    else {
+      try {
+        await publishContractChannel({ companyId, offerId, channel: "internal", actorUserId: actor.userId });
+      } catch (error) {
+        // Publiceringen är sparad. Ett bolag som inte är aktiverat ännu får avtalet valbart när det aktiveras.
+        if (!(error instanceof Error) || error.message !== "contract_channel_availability_verification_failed") throw error;
+        notSellableYet = true;
+      }
+    }
     revalidateContractSurfaces(companyId);
   } catch (error) {
     unstable_rethrow(error)
@@ -980,6 +989,8 @@ export async function publishContractVersionAction(formData: FormData) {
     companyId,
     success: startsLater
       ? `Avtalet är kontrollerat och låst. Det gäller från ${startsLater}. Ta det i bruk här den dagen, så går det att välja när du registrerar en kund.`
+      : notSellableYet
+        ? "Avtalet är kontrollerat och låst, men går inte att välja för kunder ännu. Det går när bolaget är aktivt. Är bolaget redan aktivt, kontrollera avtalets datum och högsta antal kunder."
       : "Avtalet är kontrollerat och i bruk. Det går nu att välja när du registrerar en kund.",
   });
 }
