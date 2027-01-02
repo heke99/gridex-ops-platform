@@ -54,14 +54,33 @@ where x.effect = 'allow'
       and x.permission_key in ('contracts.publish.website', 'contracts.publish.api', 'contracts.permissions.manage')));
 ```
 
+## Efter 680761: rätten prövas i det valda bolaget
+
+`20270120680761_contract_permission_per_company.sql` byter kontrollen i alla funktioner som skapar, ändrar,
+publicerar eller prissätter avtal. Migreringen avbryts utan ändring om en funktion ser annorlunda ut än väntat.
+
+Ska ge noll rader:
+
+```sql
+select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and p.prosrc ~ 'gridex_assert_contract_permission\s*\(';
+```
+
+Ska ge `false`: bolagsansvarig får som förut inte dela ut rollen prisgodkännare.
+
+```sql
+select 'pricing.publish' = any(public.gridex_staff_role_profile_v1('company_admin'));
+```
+
 ## I appen
 
 1. Logga in som bolagsansvarig. Öppna Avtal. Skapa ett avtal och välj Kontrollera och ta i bruk.
 2. Registrera en provkund. Avtalet ska gå att välja.
-3. Logga in som kundtjänst. Formuläret för nytt avtal ska inte synas.
+3. En person med olika roller i två bolag ska bara kunna skapa avtal i det bolag där rollen ger rätten.
+4. Logga in som kundtjänst. Formuläret för nytt avtal ska inte synas.
 
 Skicka inget till en riktig kund vid kontrollen.
 
 ## Tillbaka
 
-En ny migrering tar bort raderna och lägger tillbaka den förra rollprofilen. Avtal som redan har skapats påverkas inte.
+En ny migrering tar bort raderna och lägger tillbaka den förra rollprofilen och den förra kontrollen. Avtal som redan har skapats påverkas inte.
