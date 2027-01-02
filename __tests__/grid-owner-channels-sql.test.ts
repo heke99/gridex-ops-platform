@@ -14,13 +14,13 @@ async function publish(routes: unknown[]) {
   const plan = uid(8000 + ++edition)
   const publication = JSON.stringify({ version: 1, routes, entries: [entry('34001'), entry('34002'), entry('34003'), entry('34003', 'candidate', 'electricity_supplier'),
     entry('34004', 'held'), entry('34005', 'candidate', 'electricity_supplier')] })
-  await seed(db, `insert into gridex_registry_import.publication_plans(id,decision_id,publication,publication_sha256) values ('${plan}','${uid(8500 + edition)}','${publication}'::jsonb,repeat('a',64));
+  await seed(db, `insert into gridex_registry_import.publication_plans(id,decision_id,publication,publication_sha256) select '${plan}','${uid(8500 + edition)}',p,encode(sha256(convert_to(p::text,'UTF8')),'hex') from (select '${publication}'::jsonb p) x;
     insert into gridex_registry_import.electricity_sources(plan_id,file_time,installed_by) values ('${plan}',now()-interval '1 day'+interval '${edition} minutes','${APPROVER}')`)
 }
 const file = [path('34001', 'PRODAT'), path('34001', 'UTILTS'), path('34002', 'PRODAT', 'held'), path('34002', 'UTILTS'), path('34003', 'UTILTS', 'held'), path('34004', 'PRODAT')]
 const contact = (n: number, email: string, company: string | null, type = 'facility_information_request', verified = true) =>
   seed(db, `insert into grid_owner_contact_channels(grid_owner_id,company_id,channel_type,email,is_enabled,is_verified,verified_at,source)
-    values ('${uid(9000 + n)}',${company ? `'${company}'` : 'null'},'${type}','${email}',true,${verified},now(),'prov')`)
+    values ('${uid(9000 + n)}',${company ? `'${company}'` : 'null'},'${type}','${email}',true,${verified},now(),'${company ? 'tenant_override' : 'platform_default'}')`)
 
 beforeAll(async () => {
   db = await createNewBusinessDatabase()
@@ -29,8 +29,8 @@ beforeAll(async () => {
 afterAll(async () => { await db?.close() })
 beforeEach(async () => {
   await db.exec('begin')
-  await seed(db, [1, 2, 3, 4, 5].map(n => `insert into grid_owners(id,name,ediel_id,is_active,environment,communication_email)
-    values ('${uid(9000 + n)}','Nät ${n}','3400${n}',true,'production','system${n}@nat.example')`).join(';'))
+  await seed(db, [1, 2, 3, 4, 5].map(n => `insert into grid_owners(id,owner_code,name,ediel_id,is_active,environment,communication_email)
+    values ('${uid(9000 + n)}','NAT${n}','Nät ${n}','3400${n}',true,'production','system${n}@nat.example')`).join(';'))
   await publish(file)
 })
 afterEach(async () => { await db.exec('rollback') })

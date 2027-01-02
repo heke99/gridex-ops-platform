@@ -240,7 +240,7 @@ it('visar listan på enkel svenska och godkänner exakt det som visades', async 
   const listed = await panel()
   expect(listed).toContain('Alla 2 elnätägare'); expect(listed).toContain('Nätägaren har inget kontrollerat certifikat ännu.'); expect(listed).not.toContain('kanalen mejl (')
   // Filen godtar inte längre nätägare 3. Den räknas då inte som saknad, men finns kvar i registret.
-  await seed(db, `update gridex_registry_import.publication_plans set publication=jsonb_set(publication,'{entries}',(select jsonb_agg(case when e->>'edielId'='34003' then e||'{"status":"held"}' else e end) from jsonb_array_elements(publication->'entries') e))`)
+  await seed(db, `update gridex_registry_import.publication_plans set (publication,publication_sha256)=(select p,encode(sha256(convert_to(p::text,'UTF8')),'hex') from (select jsonb_set(publication,'{entries}',(select jsonb_agg(case when e->>'edielId'='34003' then e||'{"status":"held"}' else e end) from jsonb_array_elements(publication->'entries') e)) p) x)`)
   const without = await panel()
   expect(without).toContain('Elnätägaren i den senaste registerfilen är godkänd'); expect(without).not.toContain('Nät 3')
   await db.exec('rollback to savepoint kanal')
