@@ -1,3 +1,4 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 // R44.3 rad 188 (R-ALLM-X-063): kvittensklockorna sveps varje minut. Kritisk nivå inträffar
 // fem minuter före svarsfristen. Ett svep var femte minut kan därför avisera först när fristen
 // går ut. Aviseringen skrivs av databasen i samma transaktion som nivåbytet, så det
@@ -16,6 +17,10 @@ export const dynamic = 'force-dynamic'
 export const maxDuration = 55
 
 export async function GET(request: NextRequest) {
+  return observeScheduledJob(request, () => executeScheduledJob(request))
+}
+
+async function executeScheduledJob(request: NextRequest) {
   if (!authorizeScheduledRequest({ request, dedicatedSecretEnv: 'EDIEL_CRON_SECRET' })) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 })
   }

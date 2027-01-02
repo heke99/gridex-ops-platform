@@ -1,3 +1,4 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import {
@@ -39,6 +40,10 @@ function importMetadata(value: unknown): Record<string, unknown> {
 }
 
 export async function GET(request: NextRequest) {
+  return observeScheduledJob(request, () => executeScheduledJob(request))
+}
+
+async function executeScheduledJob(request: NextRequest) {
   if (!authorized(request)) return NextResponse.json({ ok: false, error: 'Unauthorized.' }, { status: 401 })
   // API-94: this energy platform cron also retires expired resolver cache rows (bounded, non-blocking).
   await purgeExpiredEnergyLookupCache()

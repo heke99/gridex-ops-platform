@@ -1,3 +1,4 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 import { getCompanyProductionReadiness } from '@/lib/ediel/productionReadiness'
 import { syncVerifiedGridOwnerRoutes } from '@/lib/ediel/verifiedGridOwnerRoutes'
 import { retryPendingProductionApprovals } from '@/lib/ediel/productionAttestation'
@@ -64,7 +65,7 @@ async function run(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
-  return run(request)
+  return observeScheduledJob(request, () => run(request))
 }
 
 export async function POST(request: NextRequest) {

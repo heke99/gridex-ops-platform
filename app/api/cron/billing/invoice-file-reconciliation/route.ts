@@ -1,3 +1,4 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 import { randomUUID } from 'node:crypto'
 import { NextResponse, type NextRequest } from 'next/server'
 import { authorizeScheduledRequest } from '@/lib/automation/scheduledAuth'
@@ -58,5 +59,7 @@ async function run(request: NextRequest) {
   }
 }
 
-export async function GET(request: NextRequest) { return run(request) }
+export async function GET(request: NextRequest) {
+  return observeScheduledJob(request, () => run(request))
+}
 export async function POST(request: NextRequest) { return run(request) }
