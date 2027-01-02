@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { revalidatePath } from 'next/cache'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
@@ -45,7 +46,7 @@ export async function saveAgtReadinessAction(formData: FormData) {
     .lte('valid_from', now)
     .or(`valid_to.is.null,valid_to.gt.${now}`)
     .limit(1).maybeSingle()
-  if (roleError) throw new Error('Det gick inte att kontrollera bolagets roll. Ladda om sidan och försök igen.')
+  if (roleError) throw new Error(adminProblem('GX-EDIEL-F105', 'Det gick inte att kontrollera bolagets roll. Ladda om sidan och försök igen.', 'access'))
   if (!role) throw new Error('Bolaget saknar den valda rollen. Kontrollera bolagets uppgifter.')
 
   const readinessStatus = allConfirmed ? 'portal_ready' : 'not_ready'

@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { revalidatePath } from 'next/cache'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
@@ -41,7 +42,7 @@ function change(form: FormData, run: (scope: Scope) => Promise<string>): Promise
       if (error instanceof CustomerActionError) throw error
       const known = MESSAGES[error instanceof Error ? error.message : '']
       if (!known) console.error('[metering-cases] action failed', { code: (error as { code?: string }).code ?? null })
-      throw problem(known ?? 'Det gick inte att spara. Läs in sidan igen och försök på nytt.')
+      throw problem(adminProblem('GX-METERING-CASE', known ?? 'Det gick inte att spara.', 'verify'))
     }
     revalidatePath(`/admin/customers/${scope.customerId}`)
     return { status: 'success', message }

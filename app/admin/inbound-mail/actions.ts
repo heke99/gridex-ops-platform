@@ -1,4 +1,5 @@
 "use server";
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -106,7 +107,7 @@ export async function resumeEdielImapUidAction(formData: FormData) {
     throw new Error("IMAP-referensen är ogiltig.");
   }
   const rows = await listConfiguredEdielMailboxes({ mailboxId });
-  if (rows.length !== 1 || rows[0].id !== mailboxId) throw new Error("Den aktiva Ediel-brevlådan kunde inte läsas.");
+  if (rows.length !== 1 || rows[0].id !== mailboxId) throw new Error(adminProblem('GX-INBOUND-MAIL-F122', "Den aktiva Ediel-brevlådan kunde inte läsas."));
   const result = await pollEdielMailbox({
     mailbox:rows[0], actorUserId:admin.userId,
     markSeen:false, maxMessages:1, resumeUid:{scope,uid:Number(rawUid)},

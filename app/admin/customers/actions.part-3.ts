@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 // Extracted from actions.ts; keep public imports on the facade module.
 import { parseMixedInterval } from '@/lib/customer-contracts/mixedInterval'
 import { importedGridOwnerId } from '@/lib/grid-owners/activeGridOwner'
@@ -830,7 +831,7 @@ export async function createCustomerFromImportRowAction(formData: FormData) {
   const normalizedPayload =
     importRow.normalized_payload ?? importRow.raw_payload ?? null;
   if (!normalizedPayload || typeof normalizedPayload !== "object") {
-    throw new Error("Importradens uppgifter kunde inte läsas. Läs in filen igen.");
+    throw new Error(adminProblem('GX-CUSTOMERS-F68', "Importradens uppgifter kunde inte läsas. Läs in filen igen."));
   }
 
   const params = await buildCustomerParamsFromImportRow({
@@ -899,7 +900,7 @@ export async function linkCustomerImportRowToExistingCustomerAction(
   const normalizedPayload =
     importRow.normalized_payload ?? importRow.raw_payload ?? null;
   if (!normalizedPayload || typeof normalizedPayload !== "object") {
-    throw new Error("Importradens uppgifter kunde inte läsas. Läs in filen igen.");
+    throw new Error(adminProblem('GX-CUSTOMERS-F69', "Importradens uppgifter kunde inte läsas. Läs in filen igen."));
   }
 
   const params = await buildCustomerParamsFromImportRow({

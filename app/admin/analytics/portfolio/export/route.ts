@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
@@ -13,7 +14,7 @@ export const GET = withProtectedCustomerMask(async function GET(request: NextReq
   const params = request.nextUrl.searchParams
   const expectedCompanies = params.getAll('expected_company_id')
   if (expectedCompanies.length && (expectedCompanies.length !== 1 || expectedCompanies[0] !== companyId)) {
-    return NextResponse.json({ error: 'Bolagsurvalet har ändrats. Ladda om Portföljöversikt och försök igen.' }, { status: 409 })
+    return NextResponse.json({ error: adminProblem('GX-ANALYTICS-F4', 'Bolagsurvalet har ändrats. Ladda om Portföljöversikt och försök igen.', 'access') }, { status: 409 })
   }
 
   const range = readPortfolioExportRange(params)

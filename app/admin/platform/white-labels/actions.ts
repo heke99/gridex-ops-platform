@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { revalidatePath } from 'next/cache'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
@@ -31,7 +32,7 @@ export async function assignCompanyToWhiteLabelAction(formData: FormData) {
         p_expected_white_label_platform_id: String(expected) || null,
       })
   if (error?.message.includes('white_label_assignment_changed')) {
-    throw new Error('Bolagets plattform har ändrats sedan sidan öppnades. Läs in sidan igen och kontrollera innan du flyttar bolaget.')
+    throw new Error(adminProblem('GX-PLATFORM-F154', 'Bolagets plattform har ändrats sedan sidan öppnades. Läs in sidan igen och kontrollera innan du flyttar bolaget.', 'verify'))
   }
   if (error) throw new Error(error.message)
 

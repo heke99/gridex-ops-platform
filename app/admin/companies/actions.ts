@@ -167,7 +167,7 @@ async function setCompanyStatus(input: {
     expectedStateVersion = Number(data.lifecycle_state_version)
   }
   if (expectedStateVersion === undefined || !Number.isSafeInteger(expectedStateVersion) || expectedStateVersion < 0) {
-    throw new Error('Bolagets status kunde inte verifieras. Ladda om bolagslistan och försök igen.')
+    throw new Error(adminProblem('GX-COMPANIES-F40', 'Bolagets status kunde inte verifieras. Ladda om bolagslistan och försök igen.'))
   }
   const idempotencyKey =
     `tenant-lifecycle:${input.companyId}:${input.status}:v${expectedStateVersion}`

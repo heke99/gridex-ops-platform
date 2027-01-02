@@ -1,4 +1,5 @@
 'use client'
+import { adminProblem } from '@/lib/admin/adminProblem'
 import {useRef,useState,type FormEvent} from 'react'
 import type {BlobRetentionDecision} from '@/lib/ediel/retention/blobRetentionHttp'
 
@@ -21,7 +22,7 @@ export default function MessageContentRetentionWorkspace({companyId,permissions}
   if(!response.ok)throw Error(typeof data.error==='string'?data.error:'Begäran misslyckades. Kontrollera bolag, behörigheter och beslutskälla.')
   return data
  }
- async function perform(action:()=>Promise<void>){setBusy(true);setError('');try{await action()}catch(e){setError(e instanceof Error?e.message:'Begäran misslyckades. Försök igen.');queueMicrotask(()=>errorRef.current?.focus())}finally{setBusy(false)}}
+ async function perform(action:()=>Promise<void>){setBusy(true);setError('');try{await action()}catch(e){setError(e instanceof Error?e.message:adminProblem('GX-EDIEL-F96', 'Begäran misslyckades.', 'verify'));queueMicrotask(()=>errorRef.current?.focus())}finally{setBusy(false)}}
  // Ett äldre beslut får aldrig ligga kvar som mål för en åtgärd när ett annat läses eller skrivs in.
  const latestRead=useRef(0)
  function choose(id:string){latestRead.current+=1;setDecisionId(id);setRecord(null);setReceipt(null)}

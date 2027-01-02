@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { revalidatePath } from 'next/cache'
 import { kronorFromOre, oreFromKronor } from '@/lib/production/oreText'
@@ -62,7 +63,7 @@ export async function completeProductionPayoutAction(_previous: CustomerActionSt
 export async function approveProductionWithoutInvoiceAction(_previous: CustomerActionState, form: FormData): Promise<CustomerActionState> {
   return change(form, async scope => {
     const month = text(form, 'billing_month'), sha256 = text(form, 'sha256')
-    if (!/^[0-9a-f]{64}$/.test(sha256)) throw invalid('Beloppet saknar kontrollsumma. Läs in sidan igen.')
+    if (!/^[0-9a-f]{64}$/.test(sha256)) throw invalid(adminProblem('GX-CUSTOMERS-F63', 'Beloppet saknar kontrollsumma. Läs in sidan igen.'))
     const rows = await selfBillingRpc<Array<{ companyId: string; customerId: string; approved: boolean; balanceOre: string }>>('ediel_production_without_invoice_v1', { ...scope, p_billing_month: month, p_approve_sha256: sha256 })
     if (rows.length !== 1 || !rows[0].approved || rows[0].companyId !== scope.p_company_id || rows[0].customerId !== scope.p_customer_id) throw new Error('production_offset_changed')
     return `Godkänt och bokat. Kundens saldo är ${kronorFromOre(rows[0].balanceOre)} kr.`

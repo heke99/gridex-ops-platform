@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 // r4456: 19.4
 const testProblems = new Map([
   ['ambiguous_tenant_ediel_route_profile', 'Flera sändningsvägar stämmer. Granska profilerna för bolaget.'],
@@ -60,7 +61,7 @@ export function testFeedback(status: string, message: string) {
   if (message === 'Testlås saknas.') return 'Testlåset saknas. Läs in testlåsen på nytt.'
   if (message === 'Ogiltigt Testcenter-scenario.') return 'Välj ett giltigt testscenario.'
   const advice = testProblems.get(message) ?? testAdvice.find(([start]) => message.startsWith(start) || message.startsWith('Fakturatest blockerad: ' + start))?.[1]
-  if (advice) return advice
+  if (advice) return advice.includes('kunde inte läsas') ? adminProblem('GX-TEST-READ',advice) : advice
   if (message === 'Välj bolag/tenant.') return 'Välj ett bolag innan du fortsätter.'
   if (message === 'Välj testfall.' || message === 'Starta detta prov under Systemtester för att kontrollera utgångsläget.') return message
   if (message === 'Välj en giltig aktörsroll explicit.') return 'Välj aktörsroll i listan.'

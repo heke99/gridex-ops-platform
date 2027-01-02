@@ -31,7 +31,7 @@ async function authorize(formData: FormData) {
   const access = await requireCompanyScopedActionAccess(expected, PERMISSIONS)
   const scope = await getOperationalCompanyScope(access.userId)
   if (!scope.companyId || scope.companyId !== expected) {
-    throw new IdentityProviderSetupError('Du har bytt bolag i en annan flik. Ladda om sidan och försök igen.')
+    throw new IdentityProviderSetupError(adminProblem('GX-CUSTOMER-LOGIN-F52', 'Du har bytt bolag i en annan flik. Ladda om sidan och försök igen.', 'access'))
   }
   return { companyId: expected, userId: access.userId }
 }

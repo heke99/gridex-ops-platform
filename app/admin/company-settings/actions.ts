@@ -386,7 +386,7 @@ function staffAccessErrorMessage(error: unknown, fallback: string): string {
     const match = STAFF_ACCESS_DATABASE_MESSAGES.find(([needle]) => raw.includes(needle))
     if (match) return match[1]
   }
-  return fallback
+  return adminProblem('GX-STAFF-CHANGE', fallback, 'verify')
 }
 
 type CompanyUserAccessInput =
@@ -452,7 +452,7 @@ export async function disableCompanyUserAction(
   _prevState: CompanySettingsActionState,
   formData: FormData
 ): Promise<CompanySettingsActionState> {
-  const fallback = 'Användaren kunde inte stängas av. Försök igen eller kontakta Gridex support.'
+  const fallback = 'Användaren kunde inte stängas av. Kontrollera kontots status.'
   try {
     const input = await resolveCompanyUserAccessInput(formData)
     if (input.kind === 'refused') return input.state
@@ -476,7 +476,7 @@ export async function reactivateCompanyUserAction(
   _prevState: CompanySettingsActionState,
   formData: FormData
 ): Promise<CompanySettingsActionState> {
-  const fallback = 'Användaren kunde inte återaktiveras. Försök igen eller kontakta Gridex support.'
+  const fallback = 'Användaren kunde inte återaktiveras. Kontrollera kontots status.'
   try {
     const input = await resolveCompanyUserAccessInput(formData)
     if (input.kind === 'refused') return input.state

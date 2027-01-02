@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 export const NOTICE_FAILURE = 'Registreringen kunde inte bekräftas. Kontrollera uppgiftens status innan du försöker igen.'
 export const CONFIRMATION_RETRY_FAILURE = 'Bekräftelsen kunde inte startas om. Ladda om sidan och försök igen.'
 export const SIGNER_FAILURE = 'Ändringen kunde inte sparas. Ladda om sidan och försök igen.'
@@ -97,6 +98,9 @@ export function readFeedback(status: unknown, message: unknown): string | undefi
   if (status === 'error' && errors.has(message)) {
     if (message === 'Uppgiften kan inte ändras i det här bolaget.') return message + ' Kontrollera att du har valt rätt bolag och att du får ändra uppgiften.'
     if (message === DENIED || message === 'Du saknar aktiv ändringsbehörighet för valt bolag.') return message + ' Be en behörig kollega ta hand om uppgiften.'
+    if (message === CONFIRMATION_RETRY_FAILURE || message === SIGNER_FAILURE) {
+      return adminProblem('GX-LEGAL-SAVE',message,'verify')
+    }
     return message
   }
   if (status === 'ok') return results.get(message)

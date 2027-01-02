@@ -1,4 +1,5 @@
 "use server";
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import type { PermissionRequirement } from "@/lib/admin/accessModel";
 import { customerInfoRequestActionAccess } from "./actionAccess";
@@ -152,7 +153,7 @@ export async function queueCustomerInfoRequestAction(formData: FormData) {
   const actor = await currentActor(customerInfoRequestActionAccess.prepareRequest);
   const requestId = text(formData, "request_id");
 
-  if (!requestId) throw new Error("Ärendet kunde inte identifieras. Ladda om sidan och försök igen.");
+  if (!requestId) throw new Error(adminProblem('GX-CUSTOMER-INFO-REQUESTS-F46', "Ärendet kunde inte identifieras. Ladda om sidan och försök igen."));
 
   await queueCustomerInfoRequestForDispatch({
     companyId: actor.companyId,
@@ -169,7 +170,7 @@ export async function queueMeteringPermissionZ13Action(formData: FormData) {
   const actor = await currentActor(["metering.write", "communication.write"]);
   const permissionId = text(formData, "permission_id");
 
-  if (!permissionId) throw new Error("Mätvärdesbehörigheten kunde inte identifieras. Ladda om sidan och försök igen.");
+  if (!permissionId) throw new Error(adminProblem('GX-CUSTOMER-INFO-REQUESTS-F47', "Mätvärdesbehörigheten kunde inte identifieras. Ladda om sidan och försök igen."));
 
   await queueMeteringPermissionForZ13({
     companyId: actor.companyId,
@@ -188,7 +189,7 @@ export async function closeHistoryPermissionAction(formData: FormData) {
   const actor = await currentActor(customerInfoRequestActionAccess.closeHistoryPermission);
   const permissionId = closeHistoryPermissionFields.permissionId.safeParse(text(formData, "permission_id"));
   const reason = closeHistoryPermissionFields.reason.safeParse(text(formData, "reason"));
-  if (!permissionId.success) throw new Error("Tillståndet kunde inte identifieras. Ladda om sidan och försök igen.");
+  if (!permissionId.success) throw new Error(adminProblem('GX-CUSTOMER-INFO-REQUESTS-F48', "Tillståndet kunde inte identifieras. Ladda om sidan och försök igen."));
 
   let notice = `error=${encodeURIComponent("Skriv varför tillståndet stängs, med minst 3 och högst 1000 tecken.")}`;
   if (reason.success) {
@@ -201,7 +202,7 @@ export async function closeHistoryPermissionAction(formData: FormData) {
       });
       notice = `${result.status === "held" ? "error" : "success"}=${encodeURIComponent(result.message)}`;
     } catch {
-      notice = `error=${encodeURIComponent("Tillståndet kunde inte stängas. Kontrollera att du har behörighet och försök igen.")}`;
+      notice = `error=${encodeURIComponent(adminProblem('GX-CUSTOMER-INFO-REQUESTS-F49', "Tillståndet kunde inte stängas. Kontrollera att du har behörighet och försök igen.", 'verify'))}`;
     }
   }
 
@@ -213,7 +214,7 @@ export async function applyZ14SnapshotAction(formData: FormData) {
   const actor = await currentActor(["metering.write", "communication.send"]);
   const permissionId = text(formData, "permission_id");
 
-  if (!permissionId) throw new Error("Mätvärdesbehörigheten kunde inte identifieras. Ladda om sidan och försök igen.");
+  if (!permissionId) throw new Error(adminProblem('GX-CUSTOMER-INFO-REQUESTS-F50', "Mätvärdesbehörigheten kunde inte identifieras. Ladda om sidan och försök igen."));
 
   await applyZ14SnapshotToMeteringPermission({
     companyId: actor.companyId,
@@ -229,7 +230,7 @@ export async function applyZ14SnapshotAction(formData: FormData) {
 export async function closeCustomerInfoRequestAction(formData: FormData) {
   const actor = await currentActor(customerInfoRequestActionAccess.closeRequest);
   const requestId = text(formData, "request_id");
-  if (!requestId) throw new Error("Ärendet kunde inte identifieras. Ladda om sidan och försök igen.");
+  if (!requestId) throw new Error(adminProblem('GX-CUSTOMER-INFO-REQUESTS-F51', "Ärendet kunde inte identifieras. Ladda om sidan och försök igen."));
 
   let notice: string;
   try {
