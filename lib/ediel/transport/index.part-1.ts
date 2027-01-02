@@ -374,7 +374,7 @@ export async function encryptSmimeEnvelopedData(params: {
         '-out',
         outputPath,
         ...certPaths,
-      ])
+      ], { timeout: 10_000 })
     } catch {
       return encryptSmimeEnvelopedDataWithForge({ innerMime: params.innerMime, recipientCertificatePems: pems })
     }
@@ -520,7 +520,7 @@ export async function inspectCmsRecipientInfo(params: {
         '-print',
         '-in',
         inputPath,
-      ], { maxBuffer: 1024 * 1024 * 6 })
+      ], { timeout: 10_000, maxBuffer: 1024 * 1024 * 6 })
       const raw = String(stdout ?? '')
       const serialNumbers = Array.from(raw.matchAll(/^[ \t]*serialNumber:[ \t]*([^\r\n]*)\r?$/gm))
         .map((match) => parseOpenSslCmsSerial(match[1]))

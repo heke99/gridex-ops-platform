@@ -397,7 +397,7 @@ export async function createSmimeEncryptedPayloadReference(input: {
         '-out',
         outputPath,
         certPath,
-      ])
+      ], { timeout: 10_000 })
       encrypted = await readFile(outputPath)
     } catch {
       encrypted = encryptSmimeEnvelopedDataWithForge({
