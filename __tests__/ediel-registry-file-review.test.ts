@@ -305,6 +305,8 @@ it('keeps the comparison visible but withholds approval if the decision cannot b
   const html=await renderReview({...decision,planSha256:'7'.repeat(64)})
   expect(html).toContain('Jämförelse per Ediel-id')
   expect(html).toContain('Filbeslutet kan inte bekräftas')
+  expect(html).toContain('GX-AKTOR-FILBESLUT')
+  expect(html).toContain('Upprepa inte åtgärden')
   expect(html).not.toMatch(/Godkänn hela filen|Filen godkändes|Visa vad som ändras/)
   rpc.mockResolvedValueOnce({data:original}).mockResolvedValueOnce({data:snapshot})
     .mockResolvedValueOnce({data:{...decision,published:true}})

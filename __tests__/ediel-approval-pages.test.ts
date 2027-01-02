@@ -59,7 +59,8 @@ const rules = rows.map(([message_family, message_code, message_standard, version
 }))
 const messages: Record<string, unknown>[] = []
 const tables = { companies: [company], ediel_message_rules: rules, ediel_messages: messages }
-const { client, calls } = createFakeSupabase({ tables })
+const errorsByTable: Record<string, { message:string }> = {}
+const { client, calls } = createFakeSupabase({ tables, errorsByTable })
 const rpc = vi.fn((name: string, input: Record<string, unknown>) => {
   if (name === 'gridex_outbound_pause_view_v1') return { data: { stopped: false, revision: 0, history: [] }, error: null }
   if (name === 'gridex_platform_mail_freeze_v1') {
@@ -479,3 +480,22 @@ if (process.env.GRIDEX_MOBILE_CHECK === '1') it('375 px och tangentbord', async 
   const { mobileCheck } = await import('./helpers/mobileCheck')
   await mobileCheck(await renderHtml((await import('@/app/admin/platform/go-live/page')).default()))
 }, 60_000)
+
+it('varnar vid ofullständig aktörslista och XML-historik utan att lämna ut databasfelet', async () => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  try {
+    errorsByTable.platform_actor_import_runs = {message:'private@example.invalid'}
+    const text = await render((await import('@/app/admin/ediel/actors/page')).default({}))
+    for (const code of ['GX-AKTOR-LISTA', 'GX-AKTOR-XML']) {
+      expect(text).toContain(code)
+      expect(logged).toHaveBeenCalledWith('gridex_admin_problem', { code, action:'read' })
+    }
+    expect(text).toContain('Ladda om sidan en gång')
+    expect(text).toContain('Nätägare som kräver åtgärd')
+    expect(text).not.toContain('private@example.invalid')
+    expect(JSON.stringify(logged.mock.calls)).not.toContain('private@example.invalid')
+  } finally {
+    delete errorsByTable.platform_actor_import_runs
+    logged.mockRestore()
+  }
+})
