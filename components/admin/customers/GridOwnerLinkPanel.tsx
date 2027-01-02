@@ -9,12 +9,12 @@ const STOPPED: Record<string, string> = { revoked: 'Återkallad eller ersatt', e
 const EVENTS: Record<string, string> = { issued: 'Länken skickades', code_sent: 'Kod skickades', code_wrong: 'Fel kod', opened: 'Uppgifterna öppnades',
   document_opened: 'Fullmakten hämtades', refused: 'Nekat försök', revoked: 'Länken slutade gälla' }
 
-/** Länken där nätägaren hämtar kundens uppgifter: läge, logg, återkallelse och ny länk. */
-export function GridOwnerLinkPanel({ companyId, customerId, requestId, link }: { companyId: string; customerId: string; requestId: string; link: GridOwnerLinkStatus }) {
+/** Länken där nätägaren eller elhandlaren hämtar kundens uppgifter: läge, logg, återkallelse och ny länk. */
+export function GridOwnerLinkPanel({ companyId, customerId, requestId, supplier, link }: { companyId: string; customerId: string; requestId: string; supplier: boolean; link: GridOwnerLinkStatus }) {
   const [message, act, pending] = useActionState(gridOwnerLinkAction, '')
   return (
     <div className="mt-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800">
-      <p><span className="font-semibold text-slate-950">Nätägarens länk:</span> {link.stop ? STOPPED[link.stop] ?? STOPPED.closed : `Gäller till ${formatSwedishTime(link.expiresAt)}`}</p>
+      <p><span className="font-semibold text-slate-950">{supplier ? 'Elhandlarens länk:' : 'Nätägarens länk:'}</span> {link.stop ? STOPPED[link.stop] ?? STOPPED.closed : `Gäller till ${formatSwedishTime(link.expiresAt)}`}</p>
       <details className="mt-2"><summary className="cursor-pointer font-semibold">Visa händelser</summary>
         <ul className="mt-2 space-y-1">{link.events.map((event, index) => <li key={index}>{formatSwedishTime(event.at)} · {EVENTS[event.event] ?? 'Händelse'}</li>)}</ul>
       </details>

@@ -3,9 +3,10 @@
 import { headers } from 'next/headers'
 import { evidenceIpHash } from '@/lib/customer-contracts/onlineSigning'
 import { allowPublicRequest } from '@/lib/http/publicRateLimit'
-import { openCase, requestCaseCode, SecureCaseRefused, secureCaseMessage, type SecureCase } from '@/lib/grid-owners/secureCase'
+import { openCase, readOpenCase, requestCaseCode, SecureCaseRefused, secureCaseMessage, type SecureCase } from '@/lib/grid-owners/secureCase'
+import { dropSession, findSession, keepSession } from './session'
 
-export type CaseAnswer = { ok: true; session?: string; details?: SecureCase } | { ok: false; message: string; final: boolean }
+export type CaseAnswer = { ok: true; details?: SecureCase } | { ok: false; message: string; final: boolean }
 const RETRY = new Set(['code_wrong', 'code_expired', 'code_missing', 'wait', 'code_not_sent', 'failed'])
 
 async function visitor(): Promise<string | null> {
@@ -30,5 +31,17 @@ export async function requestCodeAction(token: string): Promise<CaseAnswer> {
   return answer(async ip => { await requestCaseCode(String(token ?? ''), ip); return { ok: true } })
 }
 export async function openCaseAction(token: string, code: string): Promise<CaseAnswer> {
-  return answer(async ip => ({ ok: true, ...await openCase(String(token ?? ''), String(code ?? ''), ip) }))
+  return answer(async ip => {
+    const { session, details } = await openCase(String(token ?? ''), String(code ?? ''), ip)
+    await keepSession(details.link, session)
+    return { ok: true, details }
+  })
+}
+/** Visar ett redan öppnat ärende igen. Utan sessionskakan läses inget, så en länkskanner får aldrig något svar. */
+export async function resumeCaseAction(reference: string): Promise<CaseAnswer | null> {
+  const open = await findSession(String(reference ?? ''))
+  if (!open) return null
+  const shown = await answer(async ip => ({ ok: true, details: await readOpenCase(open.link, open.session, ip) }))
+  if (!shown.ok && shown.final) await dropSession(open.link)
+  return shown
 }

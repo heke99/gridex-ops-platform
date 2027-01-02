@@ -568,10 +568,13 @@ export async function CustomerAdminDetailPage({
       }).catch(() => [])
     : [];
 
-  const gridOwnerMail = customerCompanyId ? manualRequestSummaries.find(request => request.channel === "manual_email" && request.requestType !== "current_supplier_contract_information_request") : undefined;
-  const gridOwnerLinkStatus = gridOwnerMail && customerCompanyId ? await readGridOwnerLinkStatus(supabase, customerCompanyId, gridOwnerMail.id) : null;
-  const gridOwnerLink = gridOwnerMail && customerCompanyId && gridOwnerLinkStatus
-    ? { companyId: customerCompanyId, customerId: id, requestId: gridOwnerMail.id, link: gridOwnerLinkStatus } : null;
+  // Senaste mejlärendet till nätägaren och till nuvarande elhandlare har var sin länk.
+  const isSupplierMail = (request: { requestType?: string | null }) => request.requestType === "current_supplier_contract_information_request";
+  const mailRequests = manualRequestSummaries.filter(request => request.channel === "manual_email");
+  const secureLinks = customerCompanyId ? (await Promise.all([mailRequests.find(request => !isSupplierMail(request)), mailRequests.find(isSupplierMail)].map(async request => {
+    const link = request ? await readGridOwnerLinkStatus(supabase, customerCompanyId, request.id) : null;
+    return request && link ? [{ companyId: customerCompanyId, customerId: id, requestId: request.id, supplier: isSupplierMail(request), link }] : [];
+  }))).flat() : [];
 
   // OPS-02: the card's waiting/next step comes from the native process decision
   // of each request's Ediel source message. A failed or unauthorized read leaves
@@ -915,7 +918,7 @@ export async function CustomerAdminDetailPage({
             dispatchState={customerDispatchState}
             processDecisions={processDecisions}
             manualRequests={manualRequestSummaries}
-            gridOwnerLink={gridOwnerLink}
+            secureLinks={secureLinks}
             billingUnderlays={billingUnderlays as Array<Record<string, unknown>>}
             isTestData={customer.is_test_data === true}
             canStartOperations={canStartCustomerOperations}

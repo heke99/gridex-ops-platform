@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readStoredPoaPdf } from '@/lib/customers/poaDocuments'
-import { findGridOwnerManualContact, manualPoaAllowsRequest, readPowerOfAttorneyForSend } from '@/lib/customer-operations/manualGridOwnerSendGuards'
+import { findGridOwnerManualContact, isManualSupplierInformationRequest, manualPoaAllowsRequest, readManualSupplierSendContext, readPowerOfAttorneyForSend } from '@/lib/customer-operations/manualGridOwnerSendGuards'
 import { manualFacilityIssue } from '@/lib/customer-operations/manualFacilityAddress'
 import { buildPoaEvidence, resolveManualRecipient } from '@/lib/customer-operations/requestMissingFacilityInformationCore'
 import { archivedPoaSha256, processManualEmailOutbox } from '@/lib/email/manualEmailOutbox'
@@ -11,7 +11,10 @@ import { isCustomerProcessingRestricted } from '@/lib/gdpr/restriction'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantInsert, tenantSelect } from '@/lib/supabase/tenantQuery'
-import { ACCESS_CODE_KIND, accessCode, accessCodeHash, CODE_MARK, GRID_OWNER_MAIL_VERSION, NEW_LINK_KIND, secureLinkMark, tokenHash } from './secureLink'
+import { ACCESS_CODE_KIND, accessCode, accessCodeHash, CODE_MARK, GRID_OWNER_MAIL_VERSION, NEW_LINK_KIND, linkToken, secureLinkMark, tokenHash } from './secureLink'
+
+/** Samma tid som i databasens funktion som öppnar länken. */
+export const SECURE_SESSION_SECONDS = 30 * 60
 
 type Row = Record<string, unknown>
 type Bound = { link: string; company: string; request: string; poa: string }
@@ -19,7 +22,7 @@ const record = (value: unknown): Row => value && typeof value === 'object' && !A
 const text = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : null
 
 export type SecureCase = {
-  caseReference: string | null; company: string; gridOwner: string | null; asks: string[]
+  link: string; caseReference: string | null; company: string; supplier: boolean; recipient: string | null; asks: string[]
   name: string | null; identity: string | null; customerNumber: string | null; address: string | null; facilityId: string | null
   poaReference: string | null; poaVerification: string | null
 }
@@ -56,7 +59,17 @@ async function readState(token: string, ipHash: string | null): Promise<Bound> {
   return bound(await rpc('gridex_grid_owner_link_state_v1', { p_token_hash: tokenHash(token.slice(0, 200)), p_ip_hash: ipHash }))
 }
 
-// Samma krav som när mejlet skickas: mottagaren är fortfarande nätägarens kontrollerade adress,
+/** Mottagarens kontrollerade adress och fullmakten som de är nu. Elhandlarens ärende har egna krav på behörigheten. */
+async function readRecipient(company: string, request: Row, channelType: string) {
+  if (isManualSupplierInformationRequest(request)) return readManualSupplierSendContext({ companyId: company, request })
+  const [contact, poa] = await Promise.all([
+    request.grid_owner_id ? findGridOwnerManualContact({ companyId: company, gridOwnerId: String(request.grid_owner_id), channelType }) : null,
+    readPowerOfAttorneyForSend({ companyId: company, poaId: String(request.poa_id) }),
+  ])
+  return contact && poa ? { contact, poa } : null
+}
+
+// Samma krav som när mejlet skickas: mottagaren är fortfarande motpartens kontrollerade adress,
 // fullmakten gäller och kunden har inget skydd eller någon spärr.
 async function readContext(link: Bound) {
   const one = async (table: string, columns: string, id: unknown) => {
@@ -67,17 +80,14 @@ async function readContext(link: Bound) {
   const refused = () => new SecureCaseRefused('closed')
   const request = await one('grid_owner_information_requests', '*', link.request)
   const mail = await one('manual_email_outbox', 'id,to_email,from_email,reply_to,subject,recipient_resolution', link.link)
-  if (!request || !mail || request.poa_id !== link.poa || !request.grid_owner_id) throw refused()
+  if (!request || !mail || request.poa_id !== link.poa) throw refused()
   const resolution = record(mail.recipient_resolution)
-  const contact = await findGridOwnerManualContact({ companyId: link.company, gridOwnerId: String(request.grid_owner_id),
-    channelType: text(resolution.contact_channel_type) ?? text(record(request.metadata).channel_type) ?? 'facility_information_request' })
-  const current = contact && resolveManualRecipient(contact).selected_to_email
+  const party = await readRecipient(link.company, request, text(resolution.contact_channel_type) ?? text(record(request.metadata).channel_type) ?? 'facility_information_request')
+  const current = party && resolveManualRecipient(party.contact).selected_to_email
   if (!current || current.toLowerCase() !== text(mail.to_email)?.toLowerCase()) throw refused()
-  const [customer, site, poa] = await Promise.all([
-    one('customers', '*', request.customer_id), one('customer_sites', '*', request.customer_site_id),
-    readPowerOfAttorneyForSend({ companyId: link.company, poaId: link.poa }),
-  ])
-  if (!customer || !site || !poa || poa.customer_id !== customer.id || site.customer_id !== customer.id ||
+  const poa = party.poa
+  const [customer, site] = await Promise.all([one('customers', '*', request.customer_id), one('customer_sites', '*', request.customer_site_id)])
+  if (!customer || !site || poa.id !== link.poa || poa.customer_id !== customer.id || site.customer_id !== customer.id ||
       customer.protected_identity === true || site.protected_identity === true ||
       !manualPoaAllowsRequest(poa, request) || archivedPoaSha256(poa) !== record(resolution.secure_link).document_sha256 ||
       await manualFacilityIssue(link.company, request) ||
@@ -111,7 +121,7 @@ export async function requestCaseCode(token: string, ipHash: string | null): Pro
   if (!result.sent && !result.deliveryUncertain) throw new SecureCaseRefused('code_not_sent')
 }
 
-/** Rätt kod förbrukar länken. Uppgifterna finns bara i svaret, aldrig i adressen eller i sidans källkod. */
+/** Rätt kod förbrukar länken. Uppgifterna finns bara i svaret, aldrig i adressen eller i sidans källkod. Sessionen går till en skyddad kaka. */
 export async function openCase(token: string, code: string, ipHash: string | null): Promise<{ session: string; details: SecureCase }> {
   const link = await readState(token, ipHash)
   await readContext(link)
@@ -119,32 +129,50 @@ export async function openCase(token: string, code: string, ipHash: string | nul
   const answer = await rpc<string>('gridex_open_grid_owner_link_v1', { p_company_id: link.company, p_link_id: link.link,
     p_code_hash: accessCodeHash(link.link, code.replace(/\D/g, '').slice(0, 6)), p_session_hash: tokenHash(session), p_ip_hash: ipHash })
   if (answer !== 'opened') throw new SecureCaseRefused(answer)
-  const view = bound(await rpc('gridex_read_grid_owner_link_session_v1', { p_session_hash: tokenHash(session), p_view: 'opened', p_ip_hash: ipHash }))
+  return { session, details: await readOpenCase(link.link, session, ipHash) }
+}
+
+/** En öppnad länk visas igen i samma webbläsare tills de 30 minuterna är slut. Länken och fullmakten prövas på nytt och varje visning loggas. */
+export async function readOpenCase(linkId: string, session: string, ipHash: string | null): Promise<SecureCase> {
+  const view = await openSession(linkId, session, 'opened', ipHash)
   const { request, customer, site, poa } = await readContext(view)
+  const supplier = isManualSupplierInformationRequest(request)
   const [company, owner] = await Promise.all([
-    // unscoped: bolagets egen rad har inget company_id, och nätägarregistret är gemensamt.
+    // unscoped: bolagets egen rad har inget company_id, och nätägare och elhandlare kan vara gemensamma. Mottagaren är redan prövad mot bolaget.
     tenantDb(view.company).unscoped().from('companies').select('name,legal_name').eq('id', view.company).maybeSingle(),
-    tenantDb(view.company).unscoped().from('grid_owners').select('name').eq('id', request.grid_owner_id).maybeSingle(),
+    supplier ? tenantDb(view.company).unscoped().from('electricity_suppliers').select('name').eq('id', record(request.metadata).supplier_id).maybeSingle()
+      : tenantDb(view.company).unscoped().from('grid_owners').select('name').eq('id', request.grid_owner_id).maybeSingle(),
   ])
   if (company.error) throw company.error
   if (owner.error) throw owner.error
   const proof = poaMailEvidence(poa)
   const person = [customer.first_name, customer.last_name].map(text).filter(Boolean).join(' ')
-  return { session, details: {
-    caseReference: text(request.case_reference), company: text(company.data?.legal_name) ?? text(company.data?.name) ?? 'Elhandelsbolaget', gridOwner: text(owner.data?.name),
+  return {
+    link: view.link, caseReference: text(request.case_reference), company: text(company.data?.legal_name) ?? text(company.data?.name) ?? 'Elhandelsbolaget', supplier, recipient: text(owner.data?.name),
     asks: (Array.isArray(request.requested_fields) ? request.requested_fields : []).flatMap(field => ASKS[String(field)] ?? []),
     name: text(customer.company_name) ?? text(customer.full_name) ?? text(customer.name) ?? (person || null),
     identity: text(customer.personal_number) ?? text(customer.org_number) ?? text(customer.identity_number) ?? text(customer.organization_number),
     customerNumber: text(customer.customer_number),
     address: [text(site.street), [text(site.postal_code), text(site.city)].filter(Boolean).join(' ')].filter(Boolean).join(', ') || null,
     facilityId: text(site.facility_id), poaReference: text(proof.reference), poaVerification: text(proof.verificationReference),
-  } }
+  }
 }
+// Sessionen gäller bara ärendet den öppnades för, även om samma webbläsare har flera ärenden öppna.
+async function openSession(linkId: string, session: string, view: 'opened' | 'document_opened', ipHash: string | null): Promise<Bound> {
+  const found = bound(await rpc('gridex_read_grid_owner_link_session_v1', { p_session_hash: tokenHash(session.slice(0, 200)), p_view: view, p_ip_hash: ipHash }))
+  if (found.link !== linkId) throw new SecureCaseRefused('unknown')
+  return found
+}
+/** Länken i mejlet öppnad en gång till i samma webbläsare hör till det ärende som den skapades för. */
+export const isLinkOf = (token: string, linkId: string) => token === linkToken(linkId)
 const ASKS: Record<string, string> = { facility_id: 'Anläggnings-ID', metering_point_id: 'Mätpunkts-ID, om det är ett annat', grid_area_code: 'Nätområde',
-  annual_consumption: 'Årsenergi', current_supplier: 'Nuvarande elhandelsföretag', metering_method: 'Mätmetod', reporting_frequency: 'Rapporteringsfrekvens' }
+  annual_consumption: 'Årsenergi', current_supplier: 'Nuvarande elhandelsföretag', metering_method: 'Mätmetod', reporting_frequency: 'Rapporteringsfrekvens',
+  contract_status: 'Avtalsstatus', current_contract_end_date: 'Avtalets slutdatum', binding_period: 'Bindningstid', notice_period: 'Uppsägningstid',
+  earliest_supplier_start_date: 'Datum då kunden tidigast kan starta hos en ny elhandlare', cancellation_deadline: 'Datum då avtalet senast måste sägas upp',
+  cancellation_registered: 'Om uppsägning redan är registrerad', termination_fee: 'Brytavgift eller annan kostnad vid förtida avslut' }
 
-export async function readCasePoa(session: string, ipHash: string | null): Promise<{ pdf: Buffer; filename: string }> {
-  const view = bound(await rpc('gridex_read_grid_owner_link_session_v1', { p_session_hash: tokenHash(session.slice(0, 200)), p_view: 'document_opened', p_ip_hash: ipHash }))
+export async function readCasePoa(linkId: string, session: string, ipHash: string | null): Promise<{ pdf: Buffer; filename: string }> {
+  const view = await openSession(linkId, session, 'document_opened', ipHash)
   const { request, customer, mail } = await readContext(view)
   const pdf = await readStoredPoaPdf({ companyId: view.company, customerId: String(customer.id), powerOfAttorneyId: view.poa })
   const expected = record(record(mail.recipient_resolution).secure_link).document_sha256
@@ -157,28 +185,30 @@ export async function sendNewGridOwnerLink(input: { companyId: string; requestId
   const { data, error } = await tenantSelect(input.companyId, 'grid_owner_information_requests', '*').eq('id', input.requestId).maybeSingle()
   if (error) throw error
   const request = data as Row | null
-  if (!request || !request.grid_owner_id || !request.poa_id || request.request_type === 'metering_values_request' || record(request.metadata).target_party === 'current_supplier' ||
+  if (!request || !request.poa_id || request.request_type === 'metering_values_request' ||
       !['waiting_manual_response', 'manual_response_received', 'manual_email_sent'].includes(String(request.status))) return 'not_sent'
-  const channelType = (text(record(request.metadata).channel_type) ?? 'facility_information_request') as ManualMailboxChannelType
-  const [contact, mailbox, poa, site, company] = await Promise.all([
-    findGridOwnerManualContact({ companyId: input.companyId, gridOwnerId: String(request.grid_owner_id), channelType }),
+  const supplier = isManualSupplierInformationRequest(request), metadata = record(request.metadata)
+  const channelType = (supplier ? 'supplier_switch_manual' : text(metadata.channel_type) ?? 'facility_information_request') as ManualMailboxChannelType
+  const [party, mailbox, site, company] = await Promise.all([
+    readRecipient(input.companyId, request, channelType),
     resolveManualOperationsMailbox({ companyId: input.companyId, channelType }),
-    readPowerOfAttorneyForSend({ companyId: input.companyId, poaId: String(request.poa_id) }),
     tenantSelect(input.companyId, 'customer_sites', 'id,facility_id').eq('id', request.customer_site_id).maybeSingle(),
     // unscoped: bolagets egen rad har inget company_id.
     tenantDb(input.companyId).unscoped().from('companies').select('name,legal_name,org_number').eq('id', input.companyId).maybeSingle(),
   ])
   if (site.error) throw site.error
   if (company.error) throw company.error
-  const recipient = contact && resolveManualRecipient(contact)
-  if (!contact || !recipient?.selected_to_email || !mailbox || !poa || !manualPoaAllowsRequest(poa, request) || !text(company.data?.org_number) ||
+  const recipient = party && resolveManualRecipient(party.contact)
+  if (!party || !recipient?.selected_to_email || !mailbox || !manualPoaAllowsRequest(party.poa, request) || !text(company.data?.org_number) ||
       (recipient.environment === 'production' && !recipient.externally_sendable)) return 'not_sent'
   const rendered = renderManualEmailTemplate('new_link', { secure_link: secureLinkMark(), case_reference: text(request.case_reference),
     facility_reference: text((site.data as Row | null)?.facility_id), ops_sender_name: text(process.env.MANUAL_GRID_OWNER_SENDER_NAME) ?? 'Gridex Operations',
     tenant_company_name: text(company.data?.legal_name) ?? text(company.data?.name), tenant_organization_number: text(company.data?.org_number) })
   await queueMail(input.companyId, randomUUID(), { request_id: input.requestId, to_email: recipient.selected_to_email, from_email: mailbox.fromEmail,
     reply_to: mailbox.replyToEmail ?? mailbox.fromEmail, subject: rendered.subject, body_html: rendered.bodyHtml, body_text: rendered.bodyText,
-    recipient_resolution: { ...recipient, contact_channel_type: channelType, recipient_contact_channel_id: contact.contactChannelId, follow_up_kind: NEW_LINK_KIND,
-      content_version: GRID_OWNER_MAIL_VERSION, secure_link: await buildPoaEvidence(input.companyId, poa), template_key: rendered.templateKey, template_version: rendered.templateVersion } })
+    recipient_resolution: { ...recipient, ...(supplier ? { resolution_mode: 'real_current_supplier_contact', contact_source_table: 'platform_actor_contacts', actual_supplier_contact_email: party.contact.email,
+      supplier_id: metadata.supplier_id, supplier_actor_id: metadata.supplier_actor_id, supplier_contact_id: metadata.supplier_contact_id } : { recipient_contact_channel_id: party.contact.contactChannelId }),
+      contact_channel_type: channelType, follow_up_kind: NEW_LINK_KIND,
+      content_version: GRID_OWNER_MAIL_VERSION, secure_link: await buildPoaEvidence(input.companyId, party.poa), template_key: rendered.templateKey, template_version: rendered.templateVersion } })
   return 'queued'
 }

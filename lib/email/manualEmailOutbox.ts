@@ -25,7 +25,6 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect, tenantUpdate, type TenantUpdateQuery } from '@/lib/supabase/tenantQuery'
 import { CUSTOMER_PROCESSING_RESTRICTED, isOutboundItemProcessingRestricted } from '@/lib/gdpr/restriction'
 import { poaMailEvidenceIssues, poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
-import { poaCaptureSource } from '@/lib/customers/poaReadiness'
 import { ACCESS_CODE_KIND, NEW_LINK_KIND, gridOwnerMailIssue, withMailSecret } from '@/lib/grid-owners/secureLink'
 
 type JsonRecord = Record<string, unknown>
@@ -394,7 +393,7 @@ export async function requeueUncertainManualEmail(input: {
     const request = await readRequest(input.companyId, requestId)
     if (!request) return changed
     const issue = await manualFacilityIssue(input.companyId, request, { queue })
-    const old = isManualSupplierInformationRequest(request) ? null : gridOwnerMailIssue(queue, request.request_type)
+    const old = gridOwnerMailIssue(queue, request.request_type)
     if (issue || old) return { ok: false as const, error: (issue ?? old)!.message }
   }
   const update = supabaseService
@@ -451,23 +450,13 @@ export function archivedPoaSha256(poa: JsonRecord): string | null {
     ?? /\/fullmakt-([a-f0-9]{64})\.pdf$/.exec(clean(poa.document_path) ?? '')?.[1] ?? null
 }
 
-/** Mejl till nätägare har länk i stället för bilaga. Länken måste avse samma fullmakt och samma arkiverade fil som när mejlet skrevs. */
+/** Mejlen har länk i stället för bilaga. Länken måste avse samma fullmakt och samma arkiverade fil som när mejlet skrevs. */
 function poaLinkIssue(row: JsonRecord, poa: JsonRecord): string | null {
   const resolution = jsonObject(row.recipient_resolution)
   if (['reply', ACCESS_CODE_KIND].includes(clean(resolution?.follow_up_kind) ?? '')) return null
   const link = jsonObject(resolution?.secure_link)
   return link && link.poa_id === poa.id && link.poa_evidence_fingerprint === poaMailEvidenceFingerprint(poa) && link.document_sha256 === archivedPoaSha256(poa)
     ? null : 'Länken i mejlet avser ett annat eller äldre fullmaktsunderlag. Skapa om utskicket med den aktuella fullmakten.'
-}
-
-/** AVT-077, AVT-081: ett första utskick har exakt en fullmakt, och den är samma fil som arkivet. En uppföljning har ingen. */
-function poaAttachmentIssue(attachments: JsonRecord[], poa: JsonRecord, followUp: boolean): string | null {
-  if (followUp) return attachments.length ? 'En uppföljning ska skickas utan fullmakt. Skapa om uppföljningen.' : null
-  if (attachments.length !== 1) return attachments.length
-    ? 'Mejlet har mer än en fullmakt bifogad. Skapa om utskicket.' : 'Fullmakten saknas i mejlet. Skapa om utskicket.'
-  const archived = archivedPoaSha256(poa)
-  const content = createHash('sha256').update(Buffer.from(clean(attachments[0].content) ?? '', 'base64')).digest('hex')
-  return archived === content ? null : 'Den bifogade fullmakten är inte samma fil som den arkiverade. Skapa om utskicket.'
 }
 
 function isCheckViolation(error: unknown): boolean {
@@ -984,8 +973,7 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
           throw new PermanentManualSendError(issue.code, issue.message)
         }
       }
-      const gridOwnerMail = Boolean(request && !isManualSupplierInformationRequest(request))
-      if (request && gridOwnerMail) {
+      if (request) {
         const issue = gridOwnerMailIssue(row, request.request_type)
         if (issue) throw new PermanentManualSendError(issue.code, issue.message)
       }
@@ -1003,6 +991,7 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
         validatedPoa = supplierContext.poa
         const contact = supplierContext.contact
         if (contact.email.toLowerCase() !== toEmail.toLowerCase()) {
+          if (accessMail) throw new PermanentManualSendError('supplier_contact_changed', 'Elhandlarens adress har ändrats. Skicka en ny länk.')
           recipientResolution = { ...recipientResolution, selected_to_email: contact.email, actual_supplier_contact_email: contact.email,
             supplier_contact_id: contact.contactChannelId, recipient_changed_at_send: { previous_to_email: toEmail, current_to_email: contact.email, at: new Date().toISOString() } }
           const changed = await supabaseService.from('manual_email_outbox').update({ to_email: contact.email, actual_recipient_email: contact.email, recipient_resolution: recipientResolution, updated_at: new Date().toISOString() })
@@ -1104,21 +1093,8 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
       if (validatedPoa) {
         const issues = poaMailEvidenceIssues(validatedPoa)
         if (issues.length) throw new PermanentManualSendError(issues[0].code, issues[0].message)
-        const linkIssue = gridOwnerMail && request?.request_type !== 'metering_values_request' ? poaLinkIssue(row, validatedPoa) : null
+        const linkIssue = request?.request_type !== 'metering_values_request' ? poaLinkIssue(row, validatedPoa) : null
         if (linkIssue) throw new PermanentManualSendError('poa_attachment_mismatch', linkIssue)
-      }
-      if (validatedPoa && !gridOwnerMail) {
-        const attachments = Array.isArray(row.attachments) ? row.attachments as JsonRecord[] : []
-        const poaAttachments = attachments.filter((attachment) => String(attachment.kind ?? '').startsWith('power_of_attorney'))
-        const apiPoa = ['website_api', 'customer_portal_api'].includes(poaCaptureSource(validatedPoa))
-        if (poaAttachments.some((attachment) => (attachment.poa_id && attachment.poa_id !== validatedPoa!.id)
-          || (attachment.poa_document_path && attachment.poa_document_path !== validatedPoa!.document_path)
-          || (attachment.poa_evidence_fingerprint && attachment.poa_evidence_fingerprint !== poaMailEvidenceFingerprint(validatedPoa!))
-          || (apiPoa && !attachment.poa_evidence_fingerprint))) {
-          throw new PermanentManualSendError('poa_attachment_mismatch', 'Bilagan hör till ett annat eller äldre fullmaktsunderlag. Skapa om utskicket med den aktuella fullmakten.')
-        }
-        const attachmentIssue = poaAttachmentIssue(poaAttachments, validatedPoa, isManualFacilityFollowUp(row))
-        if (attachmentIssue) throw new PermanentManualSendError('poa_attachment_mismatch', attachmentIssue)
       }
       const replyTo = clean(row.reply_to)
       if (!await senderStillApproved(companyId, fromEmail, replyTo)) {
@@ -1193,7 +1169,7 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
         continue
       }
       // Spärren ovan prövade mejlet som det är sparat. Länken och koden läggs in först nu och sparas aldrig.
-      const outgoing = { ...envelope, ...(gridOwnerMail ? await withMailSecret({ companyId, outboxId: id, worker: workerId, html: envelope.html, text: envelope.text }) : {}) }
+      const outgoing = { ...envelope, ...(request ? await withMailSecret({ companyId, outboxId: id, worker: workerId, html: envelope.html, text: envelope.text }) : {}) }
       let receiptId: string | null = null
       try {
         receiptId = clean((await provider.sendEmail(reply.fromName ? { ...outgoing, from: `"${reply.fromName}" <${fromEmail}>` } : outgoing))?.providerMessageId)

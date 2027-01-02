@@ -7,9 +7,10 @@ import { findCurrentSupplierManualContact, readManualSupplierSendContext, MANUAL
 import { hasExternallySendablePoa } from '@/lib/customers/poaReadiness'
 import { ensurePoaVerificationReference } from '@/lib/customers/poaEvidenceCompletion'
 import { ensurePoaPdfArchive, PoaArchiveChecksumMismatchError } from '@/lib/customers/poaDocuments'
-import { poaMailEvidence, poaMailEvidenceFingerprint, poaMailEvidenceIssues } from '@/lib/email/poaMailEvidence'
+import { poaMailEvidenceFingerprint, poaMailEvidenceIssues } from '@/lib/email/poaMailEvidence'
 import { resolveManualOperationsMailbox } from '@/lib/email/manualOperationsMailbox'
 import { resolveManualRecipient } from './requestMissingFacilityInformationCore'
+import { GRID_OWNER_MAIL_VERSION, secureLinkMark } from '@/lib/grid-owners/secureLink'
 import { renderManualEmailTemplate } from '@/lib/email/manualGridOwnerTemplates'
 
 type Row = Record<string, unknown>
@@ -207,12 +208,9 @@ export async function queueManualSupplierInformationRequest(input: {
     if (!stopped.data) return fail('supplier_previous_delivery_requires_review', 'Det tidigare utskicket ändrades samtidigt och kan redan behandlas.')
   }
   const rendered = renderManualEmailTemplate('current_supplier_contract_information_request', {
-    case_reference: String(request.case_reference), customer_number: clean(customer.customer_number),
-    customer_name: clean(customer.company_name) ?? clean(customer.full_name) ?? [clean(customer.first_name), clean(customer.last_name)].filter(Boolean).join(' '),
-    customer_identity: clean(customer.personal_number) ?? clean(customer.org_number), site_address: clean(site.street), postal_code: clean(site.postal_code), city: clean(site.city),
+    case_reference: String(request.case_reference), secure_link: secureLinkMark(), facility_reference: clean(site.facility_id),
     tenant_company_name: clean(company?.legal_name) ?? clean(company?.name), tenant_organization_number: clean(company?.org_number),
-    ops_sender_name: clean(process.env.MANUAL_GRID_OWNER_SENDER_NAME) ?? 'Gridex Operations', poa_reference: clean(poa.reference) ?? String(poa.id),
-    poa_verification_number: poaMailEvidence(poa).verificationReference,
+    ops_sender_name: clean(process.env.MANUAL_GRID_OWNER_SENDER_NAME) ?? 'Gridex Operations',
   })
   const linked = await tenantUpdate(input.companyId, 'customer_info_requests', { status: 'ready_to_send', authorization_document_id: documentId,
     verified_payload: { ...dispatchCirPayload, manual_supplier_request_id: request.id, supplier_id: contact.supplierId, supplier_actor_id: contact.actorId, supplier_contact_id: contact.contactChannelId },
@@ -223,9 +221,10 @@ export async function queueManualSupplierInformationRequest(input: {
   const queued = await tenantInsert(input.companyId, 'manual_email_outbox', { company_id: input.companyId, request_id: request.id,
     to_email: context.contact.email, actual_recipient_email: context.contact.email, from_email: mailbox.fromEmail, reply_to: mailbox.replyToEmail ?? mailbox.fromEmail,
     subject: rendered.subject, body_html: rendered.bodyHtml, body_text: rendered.bodyText,
-    attachments: [{ filename: `fullmakt-${request.case_reference}.pdf`, content: archive.pdf.toString('base64'), contentType: 'application/pdf', kind: 'power_of_attorney_archived_pdf', poa_id: poa.id, poa_document_path: archive.path, poa_evidence_fingerprint: poaMailEvidenceFingerprint(poa) }],
+    attachments: [],
     status: 'queued', provider: 'resend', idempotency_key: idempotencyKey, provider_idempotency_key: idempotencyKey, external_delivery: true,
     next_attempt_at: new Date().toISOString(), queued_at: new Date().toISOString(), recipient_resolution: { ...recipient, supplier_id: contact.supplierId, supplier_actor_id: contact.actorId, supplier_contact_id: contact.contactChannelId, contact_channel_type: 'supplier_switch_manual',
+      content_version: GRID_OWNER_MAIL_VERSION, secure_link: { poa_id: poa.id, poa_evidence_fingerprint: preArchiveFingerprint, document_sha256: archivedProof.sha256 },
       ...(review ? { review_resolution_key: review.key } : {}) },
   }).select('id').maybeSingle()
   if (queued.error) {
@@ -246,7 +245,7 @@ export async function queueManualSupplierInformationRequest(input: {
   const logged = await tenantInsert(input.companyId, 'power_of_attorney_events', { company_id: input.companyId, power_of_attorney_id: poa.id,
     event_type: 'attached_to_email', created_by: input.actorUserId ?? null,
     payload: { case_reference: request.case_reference, request_id: request.id, channel: 'manual_email', to_email: context.contact.email,
-      recipient_contact_channel_id: contact.contactChannelId, email_outbox_id: record(queued.data).id ?? null, attachment_kind: 'power_of_attorney_archived_pdf' } })
+      recipient_contact_channel_id: contact.contactChannelId, email_outbox_id: record(queued.data).id ?? null, delivery: 'secure_link' } })
   if (logged.error) console.error('[supplier information] power of attorney event was not saved', { companyId: input.companyId, requestId: request.id })
   if (!advanced.data) {
     const stopped = await tenantUpdate(input.companyId, 'manual_email_outbox', { status: 'failed', last_error_code: 'supplier_conversation_changed', attachments: [], next_attempt_at: null })

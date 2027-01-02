@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, useTransition } from 'react'
-import { openCaseAction, requestCodeAction, type CaseAnswer } from './actions'
+import { openCaseAction, requestCodeAction, resumeCaseAction, type CaseAnswer } from './actions'
 
 const BUTTON = 'rounded-xl bg-slate-950 px-5 py-3 font-semibold text-white disabled:opacity-60'
 
@@ -10,14 +10,30 @@ export function SecureCaseView() {
   const [step, setStep] = useState<'start' | 'code' | 'open' | 'stopped'>('start')
   const [message, setMessage] = useState('')
   const [code, setCode] = useState('')
-  const [opened, setOpened] = useState<Extract<CaseAnswer, { ok: true }> | null>(null)
+  const [details, setDetails] = useState<Extract<CaseAnswer, { ok: true }>['details']>()
   const [pending, start] = useTransition()
 
+  const show = (found: NonNullable<typeof details>) => {
+    token.current = ''
+    // Ärendets id är inte hemligt. Utan sessionskakan visar det ingenting.
+    window.history.replaceState(null, '', `${window.location.pathname}#${found.link}`)
+    setMessage(''); setDetails(found); setStep('open')
+  }
+
   useEffect(() => {
-    if (!window.location.hash) return
-    token.current = window.location.hash.slice(1)
-    // Det hemliga ska inte ligga kvar i adressfältet eller i historiken.
-    window.history.replaceState(null, '', window.location.pathname)
+    const reference = window.location.hash.slice(1)
+    if (!reference) return
+    start(async () => {
+      // Ett ärende som redan är öppnat i webbläsaren visas igen efter en omladdning.
+      const answer = await resumeCaseAction(reference).catch(() => null)
+      if (answer?.ok && answer.details) { show(answer.details); return }
+      if (answer && !answer.ok) { setMessage(answer.message); if (answer.final) { setStep('stopped'); return } }
+      if (reference.length < 40) { if (!answer) setMessage('Tiden har gått ut, eller så öppnades ärendet i en annan webbläsare. Svara på mejlet så skickar vi en ny länk.'); setStep('stopped'); return }
+      token.current = reference
+      // Det hemliga ska inte ligga kvar i adressfältet eller i historiken.
+      window.history.replaceState(null, '', window.location.pathname)
+    })
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- adressen läses en gång, när sidan öppnas
   }, [])
 
   const refused = (answer: Extract<CaseAnswer, { ok: false }>) => {
@@ -33,11 +49,9 @@ export function SecureCaseView() {
   const open = () => start(async () => {
     const answer = await openCaseAction(token.current, code)
     if (!answer.ok) { refused(answer); return }
-    token.current = ''
-    setMessage(''); setOpened(answer); setStep('open')
+    if (answer.details) show(answer.details)
   })
 
-  const details = step === 'open' ? opened?.details : null
   return (
     <div className="mt-6 space-y-5 text-slate-800">
       {step === 'start' ? <>
@@ -55,17 +69,17 @@ export function SecureCaseView() {
           <button type="button" className="rounded-xl border border-slate-400 px-5 py-3 font-semibold" disabled={pending} onClick={sendCode}>Skicka en ny kod</button>
         </div>
       </form> : null}
-      {details ? <>
-        <p>Stäng inte sidan förrän du är klar. Länken går inte att öppna igen.</p>
+      {step === 'open' && details ? <>
+        <p>Du kan ladda om sidan i den här webbläsaren i 30 minuter från att du öppnade ärendet. Sedan går uppgifterna inte att visa igen.</p>
         <dl className="grid gap-3 sm:grid-cols-[14rem_1fr]">
-          {([['Ärendenummer', details.caseReference], ['Elhandelsföretag', details.company], ['Nätägare', details.gridOwner], ['Kundens namn', details.name],
-            ['Person- eller organisationsnummer', details.identity], ['Kundnummer hos elhandelsföretaget', details.customerNumber], ['Anläggningens adress', details.address],
+          {([['Ärendenummer', details.caseReference], ['Begäran kommer från', details.company], [details.supplier ? 'Nuvarande elhandelsföretag' : 'Nätägare', details.recipient], ['Kundens namn', details.name],
+            ['Person- eller organisationsnummer', details.identity], [`Kundnummer hos ${details.company}`, details.customerNumber], ['Anläggningens adress', details.address],
             ['Anläggnings-ID', details.facilityId], ['Fullmaktens referens', details.poaReference], ['Fullmaktens verifikatsnummer', details.poaVerification]] as const)
             .filter(([, value]) => value).map(([label, value]) => <div key={label} className="contents"><dt className="font-semibold">{label}</dt><dd className="break-words">{value}</dd></div>)}
         </dl>
         {details.asks.length ? <div><h2 className="font-semibold">Vi behöver</h2><ul className="list-disc pl-5">{details.asks.map(ask => <li key={ask}>{ask}</li>)}</ul></div> : null}
-        <form method="post" action="/api/natagare/fullmakt">
-          <input type="hidden" name="session" value={opened?.session ?? ''} />
+        <form method="post" action="/sakert-arende/fullmakt">
+          <input type="hidden" name="case" value={details.link} />
           <button type="submit" className={BUTTON}>Hämta fullmakten (PDF)</button>
         </form>
         <p>Svara på mejlet med ärendenumret i ämnesraden. Skriv inte personnummer i svaret.</p>
