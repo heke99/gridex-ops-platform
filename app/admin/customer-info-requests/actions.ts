@@ -172,7 +172,7 @@ export async function queueMeteringPermissionZ13Action(formData: FormData) {
 
   if (!permissionId) throw new Error(adminProblem('GX-CUSTOMER-INFO-REQUESTS-F47', "Mätvärdesbehörigheten kunde inte identifieras. Ladda om sidan och försök igen."));
 
-  await queueMeteringPermissionForZ13({
+  const result = await queueMeteringPermissionForZ13({
     companyId: actor.companyId,
     actorUserId: actor.userId,
     permissionId,
@@ -182,6 +182,8 @@ export async function queueMeteringPermissionZ13Action(formData: FormData) {
   revalidatePath("/admin/customer-info-requests");
   revalidatePath("/admin/metering");
   revalidatePath("/admin/outbound");
+  // The text may contain a transaction reference. Keep it out of URLs and logs.
+  return result?.notice ?? null;
 }
 
 /** NY.45: stänger ett Z13VH hos oss när Z15VH uteblir. Inget skickas till nätföretaget. */

@@ -34,7 +34,7 @@ const protectedCase = z.object({
   id, customerId: id, customerNumber: z.string().nullable(), protectionClass: z.enum(PROTECTION_CLASSES), evidenceReference: z.string().nullable(), evidenceDate: z.string().nullable(),
   registeredAt: z.string(), registeredBy: id.nullable(), revokedAt: z.string().nullable(), revokeReason: z.string().nullable(),
   points: z.array(z.object({
-    meteringPointId: id, objectId: z.string().nullable(), gridOwnerId: id.nullable(), gridOwner: z.string().nullable(), gridEdielId: z.string().nullable(),
+    meteringPointId: id, objectId: z.string().nullable(), gridOwnerId: id.nullable(), gridOwner: z.string().nullable(), gridEdielId: z.string().max(64).nullable(),
     binding: z.object({ id, evidenceReference: z.string(), evidenceDate: z.string(), registeredAt: z.string() }).nullable(),
   })),
   history: z.array(z.object({ action: z.string(), at: z.string(), by: id.nullable() })),

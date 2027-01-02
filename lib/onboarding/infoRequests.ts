@@ -1722,6 +1722,7 @@ export async function queueMeteringPermissionForZ13(input: {
   assignmentId?: string;
   expectedVersion?: number;
 }): Promise<{
+  notice?: string;
   permission: MeteringPermissionRow;
   gridOwnerDataRequestId: string | null;
   outboundRequestId: string | null;
@@ -1751,6 +1752,7 @@ export async function queueMeteringPermissionForZ13(input: {
   });
   if (!current) throw new Error('ediel_service_manual_permission_not_owned');
   return {
+    ...('notice' in result && typeof result.notice === 'string' ? { notice: result.notice } : {}),
     permission: current,
     gridOwnerDataRequestId: null,
     outboundRequestId: 'outboundRequestId' in result && typeof result.outboundRequestId === 'string' ? result.outboundRequestId

@@ -65,6 +65,12 @@ type TasksPageProps = {
 }
 
 function TaskDescription({ task, technical }: { task: CustomerOperationTaskRow; technical: boolean }) {
+ if (task.task_type === 'cancelled_permission_request') {
+   return <div role="note" aria-label="Annullerad begäran" className="rounded-xl bg-amber-50 p-3 text-amber-950">
+     <strong>Ingen ny begäran skickades. </strong>
+     <StaffText value={task.description} technical={technical} />
+   </div>
+ }
  const codes = task.task_type === 'ediel_negative_aperak' ? task.metadata?.rejectionCodes : null
  return <>
  <StaffText value={task.description} technical={technical} />
@@ -75,6 +81,7 @@ function TaskDescription({ task, technical }: { task: CustomerOperationTaskRow; 
 }
 
 function taskTypeLabel(value: string): string {
+ if (value === 'cancelled_permission_request') return 'Annullerad begäran'
  const labels: Record<string, string> = {
    power_of_attorney_missing: 'Fullmakt saknas', power_of_attorney_not_signed: 'Fullmakt behöver signeras',
    metering_point_missing: 'Mätpunkt saknas', meter_point_id_missing: 'Mätpunktsnummer saknas',

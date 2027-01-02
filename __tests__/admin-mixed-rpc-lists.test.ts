@@ -42,6 +42,12 @@ it('visar endast hela skyddsärenden med varning och lämnar varken uppgifter el
   const warn=vi.fn()
   const logger=vi.spyOn(console,'error').mockImplementation(()=>{})
   try {
+    const point = { meteringPointId:id, objectId:null, gridOwnerId:null, gridOwner:null, binding:null }
+    const valid = {...row, points:[{...point,gridEdielId:'1'.repeat(64)}]}
+    rpc.mockResolvedValueOnce({data:[{...row,points:[{...point,gridEdielId:'1'.repeat(65)}]},valid]})
+    expect(await readProtectedIdentityCases(scope,warn)).toEqual([valid])
+    expect(warn).toHaveBeenCalledOnce()
+    warn.mockClear()
     rpc.mockResolvedValue({data:[row,{...row,points:[{}]}]})
     expect(await readProtectedIdentityCases(scope,warn)).toEqual([row])
     expect(warn).toHaveBeenCalledOnce()

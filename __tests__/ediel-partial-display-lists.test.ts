@@ -95,3 +95,14 @@ describe('Ediel display lists isolate unreadable rows after the scoped RPC', () 
     }
   })
 })
+
+it('keeps 64-character receiver references but isolates longer values in each list', async () => {
+  const valid = '4'.repeat(64)
+  const long = valid + '5'
+  reply({ proposals: [long, valid].map(receiverEdielId => ({ ...proposal, receiverEdielId })),
+    crlAlarms: [], plaintextAlarms: [valid, long].map(receiverEdielId => ({ ...plaintext, receiverEdielId })) })
+  await expect(readTrustAdminOverview(input)).resolves.toEqual({
+    proposals: [{ ...proposal, receiverEdielId: valid }], crlAlarms: [],
+    plaintextAlarms: [{ ...plaintext, receiverEdielId: valid }], rejected: { proposals: 1, plaintextAlarms: 1 },
+  })
+})

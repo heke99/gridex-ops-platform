@@ -30,19 +30,24 @@ export default async function NoAccessPage({ searchParams }: {
   if (!user) redirect('/login')
 
   const account = (await searchParams)?.konto
-  const memberships = await listOperationalCompaniesForUser(user.id).catch(() => [])
+  const platformOnly = account === 'plattform' || account === 'superadmin'
+  const memberships = platformOnly ? [] : await listOperationalCompaniesForUser(user.id).catch(() => [])
   // Only used to mark which of the user's own companies is selected now; never trusted for access.
   const selectedCompanyId = (await cookies()).get(ADMIN_SELECTED_COMPANY_COOKIE)?.value?.trim() || null
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 px-6 py-16 text-slate-900">
       <section className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-8 shadow-sm" aria-labelledby="no-access-title">
-        <h1 id="no-access-title" className="text-2xl font-semibold">Du har inte behörighet till sidan</h1>
+        <h1 id="no-access-title" className="text-2xl font-semibold">
+          {platformOnly ? 'Sidan kräver ett plattformskonto' : 'Du har inte behörighet till sidan'}
+        </h1>
         <p className="mt-3 text-sm leading-6 text-slate-600">
           {accountGuidance(account)}
         </p>
         <p className="mt-3 text-sm leading-6 text-slate-600">
-          Konton för tekniska kopplingar används bara via kopplingen och kan inte logga in i personalens arbetsyta.
+          {platformOnly
+            ? 'Ett bolagsbyte ger inte åtkomst. Logga ut och logga in med rätt konto eller gå tillbaka till översikten.'
+            : 'Konton för tekniska kopplingar används bara via kopplingen och kan inte logga in i personalens arbetsyta.'}
         </p>
         {memberships.length > 1 ? (
           <nav className="mt-6" aria-labelledby="no-access-switch">

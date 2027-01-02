@@ -32,7 +32,13 @@ async function rpc(name: string, args: Row) {
   // PostgREST ger en lista med funktionens värden för SETOF jsonb.
   if (!SETS.includes(name) || !Array.isArray(result.data)) return result
   const data = result.data.map(row => (row as Row)[name])
-  if (injectRejected) data.splice(1, 0, { companyId: 'Fel längd', customerId: 'Provgränd' })
+  if (injectRejected) {
+    const source = data[0] as Row | undefined
+    const invalid = name === SETS[0] && source
+      ? { ...source, gridOwnerEdielId: '1'.repeat(65) }
+      : { companyId: 'Fel längd', customerId: 'Provgränd' }
+    data.splice(1, 0, invalid)
+  }
   return { ...result, data }
 }
 

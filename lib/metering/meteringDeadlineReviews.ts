@@ -31,7 +31,7 @@ const reference = z.string().trim().min(1).max(300)
 
 const periodSchema = z.object({
   companyId: uuid, supplyPeriodId: uuid, customerId: uuid.nullable(), siteId: uuid.nullable(), meteringPointId: uuid, pointReference: text,
-  direction: text, gridAreaId: text, gridOwnerEdielId: text, environment, startsAt: z.string(), endsAt: text,
+  direction: text, gridAreaId: text, gridOwnerEdielId: z.string().max(64).nullable(), environment, startsAt: z.string(), endsAt: text,
   startKind: z.enum(['takeover', 'commenced']).nullable(),
   class: z.object({ kind: kind.nullable(), dailyQuarter: z.boolean() }).passthrough().nullable(),
 })
@@ -231,7 +231,7 @@ async function reviewStart(context: Context, row: z.infer<typeof startSchema>, n
 // ---- M08, M11, M12, M13: mottagna serier ------------------------------------------------------
 const seriesSchema = z.object({ companyId: uuid, seriesId: uuid, messageCode: z.enum(['S03', 'E31', 'E66']), productId: text, gridAreaId: text, pointReference: text,
   meteringPointId: uuid.nullable(), periodStart: text, periodEnd: text, version: z.number().int(), previousSeriesId: uuid.nullable(), correctionReason: text, transactionReference: text,
-  messageId: uuid, environment, receivedAt: z.string(), senderEdielId: text, previousMessageId: uuid.nullable(), changedObservations: z.number().nullable(), changedFinal: z.number().nullable(),
+  messageId: uuid, environment, receivedAt: z.string(), senderEdielId: z.string().max(64).nullable(), previousMessageId: uuid.nullable(), changedObservations: z.number().nullable(), changedFinal: z.number().nullable(),
   documentation: z.record(z.string(), z.unknown()) })
 type Series = z.infer<typeof seriesSchema>
 const SERIES = 'meter_reading_series'

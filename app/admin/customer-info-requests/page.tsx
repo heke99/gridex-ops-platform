@@ -1,3 +1,4 @@
+import PermissionRequestForm from './PermissionRequestForm'
 import { adminProblem } from '@/lib/admin/adminProblem'
 import CustomerPointPicker from '@/components/admin/CustomerPointPicker'
 import { formatSwedishTime } from "@/lib/time/swedishTime"
@@ -670,7 +671,7 @@ export default async function CustomerInfoRequestsPage({ searchParams }: { searc
                   <div className="mt-1 text-xs leading-5 text-slate-600">{permission.requested_start_date ?? 'Start saknas'} → {permission.requested_end_date ?? 'tills vidare'}</div>
                   {permission.last_blocker ? <div className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">{permission.last_blocker}</div> : null}
                   <div className="mt-3 grid gap-2">
-                    {canPreparePermission&&!['sent','waiting_for_z14','z14_received','approved','active','revoked','rejected','ended','cancelled'].includes(permission.status)?<form action={queueMeteringPermissionZ13Action} className="grid gap-2">
+                    {canPreparePermission&&!['sent','waiting_for_z14','z14_received','approved','active','revoked','rejected','ended','cancelled'].includes(permission.status)?<PermissionRequestForm requestAction={queueMeteringPermissionZ13Action}>
                       <input type="hidden" name="permission_id" value={permission.id} />
                       <label htmlFor={`permission-assignment-${permission.id}`} className="text-xs text-slate-700">Kopplat tjänsteuppdrag</label>
                       <select id={`permission-assignment-${permission.id}`} name="service_assignment_selection" defaultValue="" className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs">
@@ -684,7 +685,7 @@ export default async function CustomerInfoRequestsPage({ searchParams }: { searc
                       <button className="w-full rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100">
                         Kontrollera och förbered begäran
                       </button>
-                    </form>:null}
+                    </PermissionRequestForm>:null}
                     <HistoryPermissionClosing permission={permission} state={historyStates?.get(permission.id)} canClose={canCloseHistoryPermission} access={{ permissions: admin.permissions, isPlatformAdmin }} />
                     {isPlatformAdmin && canPreparePermission?<details className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                       <summary className="cursor-pointer text-xs font-semibold text-slate-700">Koppla nätägarens svar</summary>

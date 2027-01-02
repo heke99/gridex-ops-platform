@@ -100,6 +100,15 @@ describe('refusal page', () => {
     }
   })
 
+  it('does not present a company switch as a solution for a platform page', async () => {
+    io.memberships = [A, B]
+    const html = renderToStaticMarkup(await NoAccessPage({ searchParams: Promise.resolve({ konto: 'plattform' }) }))
+    expect(html).toContain('Sidan kräver ett plattformskonto')
+    expect(html).toContain('Ett bolagsbyte ger inte åtkomst')
+    expect(html).not.toContain('navigation-mode')
+    expect(io.asked).toEqual([])
+  })
+
   it('marks the company selected now', async () => {
     io.memberships = [A, B]
     io.selected = A
