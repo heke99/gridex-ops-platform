@@ -99,7 +99,8 @@ where x.role_key = 'customer_service_agent' and x.effect = 'allow'
 2. Registrera en provkund. Avtalet ska gå att välja.
 3. En person med olika roller i två bolag ska bara kunna skapa avtal i det bolag där rollen ger rätten.
 4. Logga in som kundtjänst. Registrera en privatkund och ett företag med avtal från prislistan. Fälten för eget pris ska inte synas.
-5. Öppna Avtal som kundtjänst. Formuläret för nytt avtal ska inte synas.
+5. Öppna en webbansökan utan kund som kundtjänst. "Skapa kund från ansökan" ska ge en ny kund. Finns kunden eller anläggningen redan ska inget ändras.
+6. Öppna Avtal som kundtjänst. Formuläret för nytt avtal ska inte synas.
 
 Skicka inget till en riktig kund vid kontrollen.
 
