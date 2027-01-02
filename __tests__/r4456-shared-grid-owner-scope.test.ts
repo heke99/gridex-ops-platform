@@ -97,6 +97,8 @@ const scoped = [
   'public.gridex_assert_verified_site_owner_for_manual_outbox',
   'public.gridex_bind_protected_identity_v1',
   'public.gridex_complete_termination_grid_notice_v2',
+  'public.gridex_confirm_grid_owner_party_v1',
+  'public.ediel_record_initial_meter_exchange_v1',
   'public.gridex_energy_sharing_own_points_v1',
   'public.gridex_last_resort_lookup_v1',
   'public.gridex_last_resort_open_case_v1',

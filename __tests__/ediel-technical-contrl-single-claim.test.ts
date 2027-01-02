@@ -37,7 +37,10 @@ const claimName = 'public.claim_ediel_outbox_item('
 const heldRowsOut = "select * from claimed where status = 'sending';"
 const capturedClaim = definition('FUNCTION', claimName)
 // 20270120596200 added pg_temp last in the search path; the correction checks the path it was written for.
-const claimBeforeHold = capturedClaim.replace(heldRowsOut, () => 'select * from claimed;')
+// 20270120680664 added the shared pause as the first statement after the comment; the correction was written before it.
+const pauseStop = '  IF public.gridex_outbound_paused_v1() IS NOT FALSE THEN RETURN; END IF;\n'
+if (capturedClaim.split(pauseStop).length !== 2) throw new Error('The captured claim must stop exactly once for the shared pause')
+const claimBeforeHold = capturedClaim.replace(pauseStop, '').replace(heldRowsOut, () => 'select * from claimed;')
   .replace("SET search_path TO 'public', 'pg_temp'", "SET search_path TO 'public'")
 const installClaim = (sql: string) => db.exec(sql.replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION'))
 
@@ -70,6 +73,9 @@ beforeEach(async () => {
   db = new PGlite()
   await db.exec('create role service_role; create role anon; create role authenticated; create schema gridex_ediel_technical_ack')
   for (const table of ['ediel_messages', 'ediel_outbox']) await db.exec(definition('TABLE', `public.${table} (`))
+  // The shared pause is real: its table, its single row as the migration leaves it, and its function.
+  await db.exec(`create schema gridex_outbound_pause; ${definition('TABLE', 'gridex_outbound_pause.state (')}
+    insert into gridex_outbound_pause.state values(true,false,0); ${definition('FUNCTION', 'public.gridex_outbound_paused_v1(')}`)
   await db.exec(claimBeforeHold)
   await db.exec(`revoke all on function public.claim_ediel_outbox_item(uuid,text,uuid) from public,anon,authenticated;
     grant execute on function public.claim_ediel_outbox_item(uuid,text,uuid) to service_role;
@@ -149,6 +155,12 @@ describe('protected technical CONTRL single-item claim consumer', () => {
     expect((await snapshot()).messages).toEqual(before.messages)
   })
 
+  it.each(['update gridex_outbound_pause.state set stopped=true', 'delete from gridex_outbound_pause.state'])('claims nothing and changes nothing while everything is paused by %s', async pause => {
+    await db.exec(pause)
+    const before = await snapshot()
+    expect(await claim()).toEqual([])
+    expect(await snapshot()).toEqual(before)
+  })
   it('retains the ordinary application-profile claimant without consulting the technical port', async () => {
     await db.query(`update ediel_messages set message_family='UTILTS',rule_profile_version_id=$1,
       rule_pack_checksum='actual finite ordinary snapshot' where id=$2`, [id(10), ackId])
