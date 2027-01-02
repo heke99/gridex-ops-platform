@@ -32,7 +32,9 @@ vi.mock('@/lib/ediel/rulebook/canonicalRulePackRegistry', async original => ({ .
 // Den riktiga slutkontrollen och kön har egna prov. Här skrivs samma rader, med tabellernas villkor och index.
 vi.mock('@/lib/ediel/intent/switchRenderGateway', () => ({ renderAndQueueNormalSwitch: storeOriginal, assertSwitchRenders: async () => undefined }))
 // Underlaget för Z03 prövas i r4456-z03-replace-queued. Prövningen av ett köat Z03 körs på riktigt.
-vi.mock('@/lib/ediel/production/switchBasisPreflight', async original => ({ ...await original<object>(), assertSwitchBasisAvailable: async () => undefined }))
+vi.mock('@/lib/ediel/production/switchBasisPreflight', async original => ({ ...await original<object>(), assertSwitchBasisAvailable: async (_selection: unknown, options?: { checkOnly?: boolean }) => {
+  if (io.fail === 'after_outbound' && options?.checkOnly) throw Error('after_outbound')
+} }))
 vi.mock('@/lib/ediel/db', async original => ({ ...await original<object>(), linkEdielMessage: vi.fn() }))
 vi.mock('@/lib/admin/guards', async original => ({ ...await original<object>(), requireAdminActionAccess: io.access }))
 // Medlemskap och bolagets drift har egna prov. Här syns vilket bolag som prövas.
@@ -69,6 +71,7 @@ async function storeOriginal(input: { intentId: string; outboundRequestId: strin
   await io.db.query(`insert into public.ediel_outbox(company_id, environment, ediel_message_id, intent_id, status, lock_key) values ($1, $2, $3, $4, 'queued', $5)`,
     [r.companyId, r.environment, message.id, input.intentId, `outbound:${input.outboundRequestId}:${message.id}`])
   await io.db.exec('set local session_replication_role = origin')
+  if (io.fail === 'after_queue') throw Error('after_queue')
   return { message, queuedFromDraft: true }
 }
 
@@ -191,6 +194,33 @@ describe('bolagets läge avgör', () => {
     await testing(A)
     await expect(prepare(A, { communicationRouteId: A.route.production })).rejects.toThrow(/route/i)
     expect(await stored(A)).toEqual([])
+  })
+
+  it('återanvänder utskick, avsikt och köpost efter avbrott på vägen till Z03', async () => {
+    await live(A)
+    io.fail = 'after_outbound'
+    await expect(prepare(A)).rejects.toThrow('after_outbound')
+    expect((await stored(A)).map(row => row.what)).toEqual(['outbound'])
+    const outbound = (await db.query('select id from outbound_requests where company_id=$1', [A.company])).rows
+
+    io.fail = ''
+    authorization.origin.mockRejectedValueOnce(Error('after_intent'))
+    await expect(prepare(A)).rejects.toThrow('after_intent')
+    expect((await stored(A)).map(row => row.what)).toEqual(['intent', 'outbound'])
+    const intent = (await db.query('select id from ediel_message_intents where company_id=$1', [A.company])).rows
+
+    io.fail = 'after_queue'
+    await expect(prepare(A)).rejects.toThrow('after_queue')
+    expect(await stored(A)).toEqual(complete('production'))
+    const queued = async () => (await db.query<{ id: string; message: string }>(
+      'select id, ediel_message_id as message from ediel_outbox where company_id=$1', [A.company])).rows
+    const saved = await queued()
+    io.fail = ''
+    expect((await prepare(A)).id).toBe(saved[0].message)
+    expect(await queued()).toEqual(saved)
+    expect((await db.query('select id from outbound_requests where company_id=$1', [A.company])).rows).toEqual(outbound)
+    expect((await db.query('select id from ediel_message_intents where company_id=$1', [A.company])).rows).toEqual(intent)
+    expect(await stored(A)).toEqual(complete('production'))
   })
 
   it('en ny körning ger samma Z03, inte ett till', async () => {

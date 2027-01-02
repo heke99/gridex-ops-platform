@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { disposableCustomerDatabase } from './helpers/disposableCustomerDatabase'
+import { createRestartSweep } from './helpers/restartAfterCommit'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 import { agentChain, configureSupplyFixture, principals } from './helpers/agentSupplyChain'
 import { id, quietly, smtpEnvironment } from './helpers/supplyReceptionStack'
@@ -28,7 +29,8 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/headers', () => ({ cookies: async () => stack.cookieStore, headers: async () => new Headers() }))
-const stack = createNativeRestStack(process.env.GRIDEX_CUSTOMER_TEST_DIR ? disposableCustomerDatabase : undefined)
+const interrupt = process.env.GRIDEX_RESTART_SWEEP === '1'
+const stack = createNativeRestStack(process.env.GRIDEX_CUSTOMER_TEST_DIR ? disposableCustomerDatabase : undefined, interrupt)
 // PGlite runs the planned move. PostgreSQL also handles an unannounced end
 // without exhausting the embedded database's stack.
 const plannedMove = !process.env.GRIDEX_CUSTOMER_TEST_DIR
@@ -168,9 +170,13 @@ async function intake(company: Supplier) {
         await db.query('select public.gridex_record_company_signer_v1($1,$2,$3,$4)',
           [hash, 'Syntetisk företrädare', 'Firmatecknare', COMPANY_SIGNER_STATEMENT])
       }
-      const signed = await db.query(`select public.gridex_finalize_customer_contract_signature_v4(
+      const finish = () => db.query<{ receipt: { already_signed?: boolean } }>(`select public.gridex_finalize_customer_contract_signature_v4(
         $1,'ip-summa','Provläsare','192.0.2.8',true,$2,'ops_online_poa_v1',null,$3::jsonb) as receipt`,
         [hash, ['supplier_switch', 'facility_information_lookup'], business ? null : JSON.stringify({ payment_obligation: { version: 'payment_obligation_v1', accepted: true } })])
+      // One atomic SQL call. Drop its receipt, then use the same token again.
+      if (interrupt) await finish()
+      const signed = await finish()
+      if (interrupt) expect(signed.rows[0].receipt.already_signed).toBe(true)
       expect((await db.query(`select status,signed_at is not null as signed from customer_contracts
         where company_id=$1 and customer_id=$2 and id=$3`, [company.id, customer, r.createdContractId])).rows,
         JSON.stringify(signed.rows)).toEqual([{ status: 'signed', signed: true }])
@@ -234,9 +240,53 @@ it.each([
       [company.id, a.z03, a.identity + ':' + qualifier + ':260'])).rows).toEqual([{ matched: true }])
     vi.setSystemTime(new Date('2026-12-10T09:00:00Z'))
     stack.signIn(company.actor, company.id)
-    const period = await chain.activate(a)
-    await chain.readings(a, days.start)
-    await chain.invoice(a, '2026-11', period, 24)
+    let verifiedLock = false
+    const sweep = interrupt ? createRestartSweep(stack.calls, async stage => {
+      if (stage !== 'invoice') return
+      const key = 'billing-monthly-prepare:' + company.id + ':2026-11'
+      const db = stack.db()
+      const { rows } = await db.query<{ lock_token: string }>(`select lock_token from public.automation_locks
+        where company_id=$1 and lock_key=$2 and expires_at > now() and metadata->>'domain'='invoice_review_prepare'`,
+        [company.id, key])
+      if (!rows.length) return // Reply lost after the release itself.
+      const { prepareInvoiceDraftsForReview } = await import('@/lib/billing/invoiceReviewPrepare')
+      const { MonthIncompleteError } = await import('@/lib/billing/monthIncomplete')
+      await expect(prepareInvoiceDraftsForReview({
+        companyId: company.id, actorUserId: company.actor, billingMonth: '2026-11', environment: 'test', provider: 'file_export',
+      })).rejects.toBeInstanceOf(MonthIncompleteError)
+      // Simulate six hours passing for this precise lease only. Its actual
+      // successor must perform the normal expiry check and reacquire the lock.
+      const expired = await db.query(`update public.automation_locks set
+        locked_at=locked_at-interval '7 hours', expires_at=expires_at-interval '7 hours'
+        where company_id=$1 and lock_key=$2 and lock_token=$3 returning expires_at < now() as expired`,
+        [company.id, key, rows[0].lock_token])
+      expect(expired.rows).toEqual([{ expired: true }])
+      verifiedLock = true
+    }) : undefined
+    const period = await chain.activate(a, sweep?.run)
+    await chain.readings(a, days.start, 24, sweep ? { runStage: sweep.run } : {})
+    await chain.invoice(a, '2026-11', period, 24, sweep?.run)
+    if (sweep) {
+      // A sweep must actually interrupt every part of the chain. Detailed
+      // output contains only operation names and ordinals, no input values.
+      console.info('gridex_restart_checkpoints', sweep.stops)
+      expect(verifiedLock).toBe(true)
+      for (const prefix of ['Z04 ', 'activation ', 'E66-metering ', 'underlays ', 'pricing ', 'invoice ']) {
+        expect(sweep.stops.some(item => item.startsWith(prefix)), prefix).toBe(true)
+      }
+      const counts = await stack.db().query(`select
+        (select count(*)::int from powers_of_attorney where company_id=$1 and customer_id=$2
+          and customer_contract_id=$3 and source='ops_online_signature') as mandates,
+        (select count(*)::int from supplier_switch_requests where company_id=$1 and customer_id=$2 and contract_id=$3) as switches,
+        (select count(*)::int from customer_supply_periods where company_id=$1 and contract_id=$3) as periods,
+        (select count(*)::int from normalized_metering_values where company_id=$1 and customer_id=$2) as readings,
+        (select count(distinct period_start)::int from normalized_metering_values where company_id=$1 and customer_id=$2) as intervals,
+        (select count(*)::int from customer_invoices where company_id=$1) as invoices,
+        (select count(*)::int from invoice_export_items where company_id=$1) as items,
+        (select count(*)::int from invoice_export_attempts where company_id=$1) as attempts`,
+        [company.id, a.customer, a.contract])
+      expect(counts.rows).toEqual([{ mandates: 1, switches: 1, periods: 1, readings: 24, intervals: 24, invoices: 1, items: 1, attempts: 0 }])
+    }
     vi.setSystemTime(new Date('2026-12-11T09:00:00Z'))
     await chain.readings({ ...a, c: { ...company, n: 2 * company.n } }, days.start)
     const result = await stack.db().query(`select sum(quantity_kwh)::int as kwh,count(*)::int as n
@@ -352,4 +402,4 @@ it.each([
     expect((await db.query('select 1 from invoice_export_attempts where company_id=$1', [company.id])).rows).toEqual([])
     expect((await db.query(`select status from customer_operation_tasks where company_id=$1 and customer_id=$2
       and metering_point_id=$3 and task_type='final_invoice_pending'`,[company.id,a.customer,a.pointId])).rows).toEqual([{status:'open'}])
-}, 600_000)
+}, interrupt ? 1_800_000 : 600_000)

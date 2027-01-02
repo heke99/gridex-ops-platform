@@ -1,4 +1,5 @@
 // r4456: NY.54, NY.63, PM.10. One in-memory database for the agent and three principals.
+import { uninterrupted, type RunStage } from './restartAfterCommit'
 import { setupMeters, meterDay, type MeterOptions } from './agentMeterDay'
 import { selectedAddressFact, selectedInvoiceeFact } from '../fixtures/prodat-ud'
 import { readFileSync } from 'node:fs'
@@ -339,18 +340,22 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
     const { error } = await supabaseService.rpc('gridex_close_customer_lifecycle_v1', { p_company_id: a.c.id, p_customer_id: a.customer, p_actor_user_id: a.c.actor, p_mode: 'move_out', p_move_out_date: day, p_reason: 'Utflytt', p_note: 'Anmäld utflytt', p_create_follow_up_task: false })
     if (error) throw error
   }
-  async function invoice(a: Account, month: string, period: string, hours: number) {
+  async function invoice(a: Account, month: string, period: string, hours: number, stage: RunStage = uninterrupted) {
     const { c } = a
     const input = { companyId: c.id, billingMonth: month }
     const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
     const { calculatePricingPreviewForBillingMonth } = await import('@/lib/pricing/engine')
     const { prepareInvoiceDraftsForReview } = await import('@/lib/billing/invoiceReviewPrepare')
-    const result = await generateBillingUnderlaysForMonth({ ...input, createdBy: c.actor })
+    const result = await stage('underlays', () => generateBillingUnderlaysForMonth({ ...input, createdBy: c.actor }))
     expect(result.readyForPricing, JSON.stringify(result)).toBe(1)
-    const priced = await calculatePricingPreviewForBillingMonth({ ...input, persist: true })
+    const priced = await stage('pricing', () => calculatePricingPreviewForBillingMonth({ ...input, persist: true }))
     expect(priced, JSON.stringify(priced.errors)).toMatchObject({ priced: 1, errors: [] })
-    const drafts = await prepareInvoiceDraftsForReview({ ...input, environment: 'test', provider: 'file_export', actorUserId: c.actor })
-    expect(drafts, JSON.stringify(drafts)).toMatchObject({ created: 1, errors: [], failed: 0 })
+    const drafts = await stage('invoice', () => prepareInvoiceDraftsForReview({ ...input, environment: 'test', provider: 'file_export', actorUserId: c.actor }))
+    if (stage === uninterrupted) expect(drafts, JSON.stringify(drafts)).toMatchObject({ created: 1, errors: [], failed: 0 })
+    else {
+      expect(drafts, JSON.stringify(drafts)).toMatchObject({ errors: [], failed: 0 })
+      expect(drafts.created + drafts.alreadyPrepared).toBe(1)
+    }
     const generated = await rows(`select i.customer_id,i.customer_contract_id,i.total_kwh::float8 kwh,i.amount_inc_vat::float8 amount,u.supply_period_id,p.status,(p.calculation_snapshot#>>'{payment_terms,due_days}')::int due_days
       from invoice_export_items i join billing_underlays u on u.company_id=i.company_id and u.id=i.billing_underlay_id
       join customer_invoices p on p.company_id=i.company_id and p.invoice_export_item_id=i.id
@@ -366,21 +371,21 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
     expect(saved.count).toBe(hours)
     return saved.source
   }
-  async function stageActivation(a: Account) {
+  async function stageActivation(a: Account, stage: RunStage = uninterrupted) {
     const { c } = a
     const raw = buildCancellationProspectiveZ04({ external: a.point, receiver: NETWORK, sender: c.ediel, brpEdielId: c.brp, customerIdentity: { id: a.identity }, gridAreaCode: 'TES', caseReference: a.li, requestedStartDate: days.start, settlementMethod: days.settlement }, days.guide27 ? new Date() : undefined)
       .replace('+' + c.ediel + ':14+', '+' + gridex.ediel + ':14+')
     const source = await receive(stack.db(), c, raw.replaceAll(a.identity + ':SE2:260', a.identity + ':' + a.qualifier + ':260'), 'Z04', undefined, edition)
-    await processInboundEdielMessage({ actorUserId: c.actor, edielMessageId: source })
+    await stage('Z04', () => processInboundEdielMessage({ actorUserId: c.actor, edielMessageId: source }))
     const events = await rows('select message,payload from ediel_message_events where ediel_message_id=$1 order by created_at desc limit 2', [source])
     const periods = await rows<{ id: string }>(`select id from customer_supply_periods where company_id=$1 and contract_id=$2 and source_message_id=$3 and source_switch_request_id=$4`, [c.id, a.contract, source, a.switchId])
     expect(periods, JSON.stringify(events)).toHaveLength(1)
     return periods[0].id
   }
-  async function activate(a: Account) {
+  async function activate(a: Account, stage: RunStage = uninterrupted) {
     const { c } = a
-    const period = await stageActivation(a)
-    await advanceSupplyMarketDeadlines({ actorUserId: c.actor, companyId: c.id, limit: 10 })
+    const period = await stageActivation(a, stage)
+    await stage('activation', () => advanceSupplyMarketDeadlines({ actorUserId: c.actor, companyId: c.id, limit: 10 }))
     expect(await rows('select status from customer_supply_periods where id=$1', [period])).toEqual([{ status: 'active' }])
     return period
   }
