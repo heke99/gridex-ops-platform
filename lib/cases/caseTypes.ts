@@ -24,7 +24,7 @@ export const isCaseType = (value: unknown): value is CaseType => CASE_TYPES.some
 export const caseTypeLabel = (type: CaseType) => CASE_TYPES.find(item => item.id === type)!.label
 
 /** Vem som ska göra nästa steg. */
-export type CaseActor = 'Handläggare' | 'Nätägaren' | 'Kunden' | 'Nuvarande leverantör' | 'Systemet' | 'Ingen'
+export type CaseActor = 'Handläggare' | 'Nätägaren' | 'Kunden' | 'Bolagsägaren' | 'Nuvarande leverantör' | 'Systemet' | 'Ingen'
 
 export type CaseFilter = {
   tab: CaseTab
@@ -55,6 +55,7 @@ export type CaseItem = {
   reason: string | null
   who: CaseActor
   dueAt: string | null
+  finalInvoice?: boolean
   updatedAt: string | null
   resolvedAt: string | null
   /** Färdig text: vem som löste ärendet, eller att det inte är sparat. Bara i arkivet. */

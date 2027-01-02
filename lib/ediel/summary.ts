@@ -179,3 +179,18 @@ export async function getEdielSummary(
     runningTests: activeTestRuns,
   }
 }
+
+/** Bolagsägarens två räknare utan beroende av tekniska profiler eller provkörningar. */
+export async function ownerReceipts(client: SupabaseClient, companyId: string, now: Date) {
+  async function pending(overdue: boolean) {
+    try {
+      let q = client.from('ediel_messages').select('id', { count: 'exact', head: true })
+        .eq('company_id', companyId).or('contrl_status.eq.pending,aperak_status.eq.pending')
+      if (overdue) q = q.lt('ack_due_at', now.toISOString())
+      const { count, error } = await q
+      return error ? null : count
+    } catch { return null }
+  }
+  const [ackPendingMessages, ackOverdueMessages] = await Promise.all([pending(false), pending(true)])
+  return { ackPendingMessages, ackOverdueMessages }
+}

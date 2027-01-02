@@ -199,14 +199,18 @@ export function caseNextStep(row: CaseRowFacts): { step: string; who: CaseActor 
   const status = row.status ?? ''
   if (row.tab === 'arkiv') return { step: 'Inget mer att göra.', who: 'Ingen' }
   if (row.tab === 'vantar') {
-    return Object.hasOwn(PARTY, row.party ?? '') ? PARTY[row.party!] : { step: 'Svar ska komma utifrån.', who: 'Ingen' }
+    return Object.hasOwn(PARTY, row.party ?? '') ? PARTY[row.party!] : { step: 'Kontrollera vem som ska svara och följ upp ärendet.', who: 'Handläggare' }
   }
   if (row.tab === 'pagar') {
+    if (row.source === 'supplier_switch_requests') {
+      if (status === 'queued') return { step: 'Systemet skickar anmälan till nätägaren.', who: 'Systemet' }
+      if (status === 'accepted') return { step: 'Systemet bevakar leveransstarten.', who: 'Systemet' }
+    }
     // En uppgift som någon har börjat med görs av personalen. Resten sköter systemet.
     return row.source === 'customer_operation_tasks' && status === 'in_progress'
-      ? { step: 'Slutför uppgiften.', who: 'Handläggare' }
+      ? { step: own(KIND_STEPS, row.kind) ?? 'Slutför uppgiften.', who: 'Handläggare' }
       : { step: 'Systemet går vidare av sig självt.', who: 'Systemet' }
   }
-  if (row.source === 'outbound_requests') return { step: 'Öppna utskicket, rätta felet och skicka igen.', who: 'Handläggare' }
+  if (row.source === 'outbound_requests') return { step: 'Kontrollera om utskicket kom fram. Rätta felet innan du försöker igen.', who: 'Handläggare' }
   return { step: actionStep(row), who: 'Handläggare' }
 }

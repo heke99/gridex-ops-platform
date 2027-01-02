@@ -4,19 +4,29 @@ Kort stöd för kundtjänst och bolagsägare i Gridex Ops.
 
 **Börja i rätt bolag.** Sök upp kunden. Jämför avtal, adress och anläggnings-id med kundens uppgifter innan du gör något. Om flera anläggningar finns måste du välja vilken frågan gäller. Kontrollera också att den som kontaktar er får företräda kunden.
 
-På kundkortet visar **Ärenden** vad som pågår. Börja med **Behöver åtgärd**. Filtrera på typ, nätägare eller datum. **Visa alla** behåller kund och urval. Läs det senaste svaret innan du gör en ny anmälan.
+## Börja i rätt vy
 
-## 1. Ny kund
+På [startsidan](/admin) ser bolagsägaren tre avsnitt. **Det här gör systemet** visar bland annat väntande kvittenser. Antalet inkluderar försenade kvittenser. **Det här kräver dig** leder till de godkännanden som är tillgängliga för dig. **Försenat** visar passerade tidsfrister. Summera inte raderna. En försenad kvittens kan också ha en uppgift. Står det **kunde inte läsas**, kontrollera den berörda sidan innan du drar någon slutsats.
 
-Öppna [Registrera kund](/admin/customers/intake). Välj **Privatkund**, **Företagskund** eller **Förening**. Kontrollera vem som ska skriva under. Lägg in anläggningen och välj rätt start, exempelvis **Byte av leverantör**.
+På kundkortet öppnar du **Ärenden**. Börja med **Behöver åtgärd**. Följ sedan **Pågår** och **Väntar på svar**. Välj typ, nätägare eller datum och tryck på **Filtrera**. Kundkortet visar upp till 20 rader per avsnitt. Finns det 28 rader heter länken **Visa alla 28 i Ärenden**. Den behåller kund och urval.
 
-Välj avtal och hur kunden ska signera. **Inget avtal just nu** sparar bara kunden. Följ länken **Öppna avtalet och skicka för signering** eller **Följ signeringen**. Kundtjänst kan skicka ett sparat avtal. Låt behörig bolagsansvarig hantera ändringar av pris, mall eller villkor.
+Läs **Nästa steg**, **Görs av** och **Senast**. Klockslag avser svensk tid. Om det står **Ingen tidsfrist angiven** behöver du kontrollera originalet. Saknas en källa i listan, läs om sidan innan du registrerar något på nytt. Avslutade ärenden finns under **Lösta** på kundkortet och **Arkiv (lösta)** på sidan Ärenden.
+
+## 1. Ny kund och underskrift
+
+1. Öppna [Registrera kund](/admin/customers/intake). Välj **Privatkund**, **Företagskund** eller **Förening**. Kontrollera vem som ska skriva under. Lägg in anläggningen och välj exempelvis **Byte av leverantör**.
+2. Välj avtal och signeringssätt. **Inget avtal just nu** sparar bara kunden. Om ett pris eller villkor saknas får den avtalsansvariga kontrollera den publicerade avtalsversionen. Välj **Skapa kund**. Om ett senare steg stoppas, öppna den sparade kunden.
+3. Vid bolagets första byte ska den utsedda ägaren först gå till [Byten och flyttar](/admin/operations/switches#forsta-anmalan). Välj rätt **Kund och avtal**, bekräfta valet och tryck på **Godkänn första anmälan om leverantörsbyte** före underskriften. Godkännandet i sig skickar ingen anmälan.
+4. Följ **Öppna avtalet och skicka för signering** eller **Följ signeringen**. Från kundkortet finns **Signera avtal** med antalet avtal. Välj **Skicka länk** för rätt avtal och kontrollera mottagaren innan du väljer **Skicka signeringslänk**.
+5. Om det första kundmejlet väntar ska den utsedda ägaren granska mottagare och innehåll under [Byten och flyttar](/admin/operations/switches#forsta-mejlet) och välja **Godkänn första mejlet till kund** när allt stämmer.
+
+Under **Kundkontakt** i Ärenden följer du **Underskrift av avtal**. Välj kunden för att se även oskickade utkast. **Öppna** leder till avtalet och **Signeringshistorik**. Ett köat mejl har ännu inget sändningskvitto. Vid osäker leverans ska du kontrollera det förra försöket. Välj **Skicka ny signeringslänk** först när du har bekräftat att en ny länk behövs och erbjudandet fortfarande gäller.
 
 ## 2. Leverantörsbyte
 
-Öppna [Byten och flyttar](/admin/operations/switches). Kontrollera underskrift, fullmakt, anläggning och önskad start. Vid bolagets första byte behöver ägaren kontrollera om anmälan väntar på godkännande.
+Öppna [Byten och flyttar](/admin/operations/switches). Kontrollera underskrift, fullmakt, anläggning och önskad start. Anmälan om leverantörsbyte går via Ediel. Skicka ingen parallell anmälan med vanligt mejl.
 
-När nätägaren tar emot vanliga byten via mejl följer du mejlet i ärendet. Ägaren granskar mottagare och godkänner första mejlet. Därefter kan godkända utskick gå automatiskt. Skicka inte en egen kopia. Bekräfta start för kunden först när nätägarens besked och datum stämmer.
+Kontrollera läget under **Skicka kommande anmälningar automatiskt**. Om automatiken är av behöver en behörig handläggare anmäla bytet direkt vid signering. Om första anmälan redan är godkänd och väntar på besked, följ det ärendet. Ett tekniskt kvitto bekräftar inte leveransstarten. Bekräfta start för kunden när nätägarens besked och datum stämmer.
 
 ## 3. Flytt
 
@@ -32,9 +42,9 @@ Vid manuell handläggning använder du **Uppsägning / avslut**. Kontrollera mot
 
 ## 5. Nekat byte eller uteblivet svar
 
-Vid **Nätägaren nekade** eller **Avvisat** öppnar du ärendet och läser nätägarens orsak. Kontrollera kund, anläggning och datum. Stäm av med nätägaren och rätta det som är fel innan ett nytt försök.
+Vid **Nätägaren nekade** eller **Nätägaren nekade meddelandet** öppnar du ärendet och läser nätägarens orsak. Kontrollera kund, anläggning och datum. Stäm av med nätägaren och rätta det som är fel innan ett nytt försök.
 
-Står det **Kontakta nätägaren. Svaret på anmälan är försenat.** har anmälan redan skickats. Kontakta nätägaren och anteckna beskedet. Skicka inte samma anmälan igen. Vid **Nätägarens bekräftelse behöver kontrolleras** ska du ta hjälp av driftansvarig före leveransstart. Ett sent eller motstridigt svar ska jämföras med det tidigare beskedet i samma ärende.
+Står det **Kontakta nätägaren. Svaret på anmälan är försenat.** har anmälan redan skickats. Kontakta nätägaren och anteckna beskedet. Skicka inte samma anmälan igen. Om bekräftelsen är oklar behöver du ta hjälp av driftansvarig före leveransstart. Ett sent eller motstridigt svar ska jämföras med det tidigare beskedet i samma ärende.
 
 ## 6. Saknade mätvärden
 
@@ -44,4 +54,9 @@ På kundkortet väljer du **Ärenden** eller **Fakturering** och sedan **Visa oc
 
 Välj kunden under [Ärenden](/admin/arenden) för att se fakturautkast i **Behöver åtgärd**. Öppna [Fakturor](/admin/billing) och kontrollera kund, period, kWh, pris, avgifter, moms och totalsumma. Tala om för kunden om förbrukningen är uppskattad. Vid en rättelse ska det gå att följa den tidigare debiteringen och den nya.
 
-**För bolagsägaren.** Kontrollera mottagare och antal fakturor i hela månadens urval före godkännande. En sida visar bara en del av urvalet. **Godkänn och skicka** kan lämna över fakturorna till partnern. Vid osäker leverans ska du först kontrollera kvittot hos **Fakturapartner**. Partnern hanterar påminnelser.
+Kontrollera mottagare och antal fakturor i hela månadens urval före godkännande. En sida visar bara en del av urvalet. Antalen nedan är exempel.
+
+* Vid direktutskick kan **Godkänn och skicka 12 klara fakturor** lämna över fakturorna till partnern. Kontrollera utfallet under **Avstämning av skickade fakturor** innan du försöker igen.
+* Vid filöverföring visas **Godkänn 12 klara fakturor**. Välj därefter **Skapa fakturafil** eller följ den numrerade listan om urvalet är uppdelat. Hämta filen. **Fil skapad. Leveranskvitto saknas.** betyder att överlämningen återstår att bekräfta. Välj **Bekräfta att filen är lämnad** först när du har kontrollerat att mottagaren har fått rätt fil.
+
+Vid avslut ska du kontrollera sista leveransdagen, sena rättelser och kvarvarande ersättning för produktion. Ärenden visar sista dagen för slutfakturan. Följ [handboken för driftuppgifter](../../docs/handbok-driftuppgifter.md) för att slutföra uppgiften när underlaget är verifierat.

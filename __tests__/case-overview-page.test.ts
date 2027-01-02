@@ -493,3 +493,79 @@ describe('Nätägarens nej i uppgiften på kundkortet och under Ärenden', () =>
     }
   })
 })
+
+describe('113 – från avtal till slutfaktura', () => {
+  const card = async () => renderToStaticMarkup(await CustomerCases({ companyId: A, customerId: CUSTOMER, actorUserId: USER, isPlatformAdmin: false, permissions: io.admin.permissions }))
+  const contract = { company_id: A, customer_id: CUSTOMER, id: ID, status: 'pending_signature', signed_at: null,
+    created_at: '2026-12-01T10:00:00Z', updated_at: '2026-12-01T11:00:00Z' }
+  const link = { company_id: A, customer_id: CUSTOMER, id: USER, customer_contract_id: ID, expires_at: '2099-01-03T11:30:00Z', created_at: contract.created_at }
+  const log = { company_id: A, customer_id: CUSTOMER, id: CUSTOMER, contract_id: ID, event_key: 'contract.signature_requested',
+    'metadata->>signature_request_id': USER, signature_request_id: USER, status: 'queued' }
+  const letter = { company_id: A, customer_id: CUSTOMER, id: USER, communication_log_id: CUSTOMER, email_type: log.event_key }
+  const signing = async () => {
+    io.rpc.mockClear()
+    await page({ kund: CUSTOMER })
+    return asked().p_extra.find((r: Row) => r.source === 'signering')
+  }
+  it('skiljer på utkast, ägarens godkännande, kö, kvitto och underskrift', async () => {
+    io.tables.customer_contracts = [{ ...contract, status: 'draft' }]
+    expect(await signing()).toMatchObject({ status: 'Avtalsutkast', who: 'Handläggare', dueAt: null })
+    io.tables.customer_contracts = [contract]
+    io.tables.customer_contract_signature_requests = [link]
+    io.tables.communication_logs = [log]
+    io.tables.tenant_email_outbox = [{ ...letter, status: 'blocked_tenant_state', blocked_reason: 'first_mail_owner_consent_required' }]
+    expect(await signing()).toMatchObject({ tab: 'atgard', who: 'Bolagsägaren' })
+    io.tables.tenant_email_outbox = [{ ...letter, status: 'queued' }]
+    expect(await signing()).toMatchObject({ tab: 'pagar', who: 'Systemet' })
+    io.tables.tenant_email_outbox = [{ ...letter, status: 'sent', provider_message_id: 'privat-kvitto', sent_at: contract.updated_at }]
+    const extra = await signing()
+    expect(extra).toMatchObject({ tab: 'vantar', who: 'Kunden', dueAt: link.expires_at })
+    io.rpc.mockResolvedValue(answer([row({ ...extra, extra, due_at: extra.dueAt })], { vantar: 1 }))
+    for (const html of [await page({ flik: 'vantar' }), await card()]) {
+      expect(html).toContain('Görs av: Kunden')
+      expect(html).toContain('2099-01-03 12:30')
+      expect(html).toContain(`/admin/customers/${CUSTOMER}/contracts/${ID}/signature`)
+      expect(html).not.toContain('privat-kvitto')
+    }
+    io.tables.customer_contracts = [{ ...contract, status: 'signed', signed_at: contract.updated_at }]
+    expect(await signing()).toBeUndefined()
+  })
+  it('väntar aldrig på kunden vid oklar leverans, fel kund eller utgången länk', async () => {
+    io.tables.customer_contracts = [contract]
+    io.tables.customer_contract_signature_requests = [link]
+    io.tables.communication_logs = [log]
+    io.tables.tenant_email_outbox = [{ ...letter, status: 'delivery_uncertain' }]
+    expect(await signing()).toMatchObject({ status: 'Utskicket är obekräftat', who: 'Handläggare' })
+    io.tables.customer_contract_signature_requests = [{ ...link, customer_id: B }]
+    expect(await signing()).toMatchObject({ dueAt: null, who: 'Handläggare' })
+    io.tables.customer_contract_signature_requests = [{ ...link, expires_at: '2020-12-31T23:00:00Z' }]
+    expect(await signing()).toMatchObject({ status: 'Signeringslänken har gått ut', who: 'Handläggare' })
+    io.protected.mockResolvedValue(new Set([CUSTOMER]))
+    expect(await signing()).toBeUndefined()
+    io.protected.mockResolvedValue(new Set())
+    io.admin.permissions = ['customers.read', 'metering.read']
+    expect(await signing()).toBeUndefined()
+  })
+  it('visar den styrkta svarstiden med svenskt klockslag på båda sidorna, aldrig från annat bolag', async () => {
+    io.tables.outbound_requests = [{ company_id: A, id: USER, customer_id: CUSTOMER, source_id: ID, source_type: 'supplier_switch_request',
+      message_code: 'Z03', request_type: 'supplier_switch', status: 'acknowledged' }]
+    const review = { company_id: A, id: ID, subject_type: 'outbound_request', subject_key: USER, rule_id: 'T25', status: 'late', due_at: '2020-06-05T11:35:00Z' }
+    io.tables.ediel_rule_reviews = [review]
+    const outstanding = () => answer([row({ source: 'supplier_switch_requests', type: 'byte', status: 'submitted', tab: 'vantar' })], { vantar: 1 })
+    io.rpc.mockImplementation(async () => outstanding())
+    for (const html of [await page({ flik: 'vantar' }), await card()]) {
+      expect(html).toContain('Försenat')
+      expect(html).toContain('2020-06-05 13:35')
+      expect(html).toContain('Görs av: Nätägaren')
+    }
+    io.tables.ediel_rule_reviews = [{ ...review, company_id: B }]
+    expect(await page({ flik: 'vantar' })).toContain('Ingen tidsfrist angiven')
+  })
+  it('räknar hela sista svenska dagen för slutfakturan, också under pågående handläggning', async () => {
+    io.rpc.mockResolvedValue(answer([row({ source: 'customer_operation_tasks', type: 'faktura', kind: 'final_invoice_pending',
+      status: 'in_progress', tab: 'pagar', due_at: '2020-01-03T23:00:00Z' })], { pagar: 1 }))
+    const html = await page({ flik: 'pagar' })
+    expect(html).toContain('Kontrollera underlaget och lämna slutfakturan.')
+    expect(html).toContain('senast 2020-01-03. Den är försenad.')
+  })
+})

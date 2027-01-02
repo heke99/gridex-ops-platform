@@ -11,7 +11,7 @@ import type { CaseSourceRow, CaseSourceScope } from './caseSources'
 
 type InfoRequest = { id: string; company_id: string; customer_id: string; site_id: string | null; grid_owner_id: string | null; status: string
   ediel_message_id: string | null; created_at: string; updated_at: string }
-type SupplyEndTask = { id: string; company_id: string; customer_id: string | null; status: string; created_at: string; updated_at: string }
+type SupplyEndTask = { id: string; company_id: string; customer_id: string | null; due_at: string | null; status: string; created_at: string; updated_at: string }
 
 /** Besluten för bolagets väntande begäran. Hela bolagets bevakning läses på en gång, i stället för en fråga per rad. */
 async function decisionsFor(scope: CaseSourceScope, companyId: string, messageIds: string[]): Promise<Map<string, EdielProcessNextAction>> {
@@ -68,7 +68,7 @@ export async function processDecisionCases(scope: CaseSourceScope): Promise<Case
 export async function supplyEndCases(scope: CaseSourceScope): Promise<CaseSourceRow[]> {
   const supabase = await createSupabaseServerClient()
   const tasks = await readAllRows<SupplyEndTask>((from, to) => {
-    let query = supabase.from('customer_operation_tasks').select('id,company_id,customer_id,status,created_at,updated_at')
+    let query = supabase.from('customer_operation_tasks').select('id,company_id,customer_id,due_at,status,created_at,updated_at')
       .eq('task_type', SUPPLY_END_TASK_TYPE).in('status', ACTIVE_SUPPLY_END_TASK_STATUSES)
     if (scope.companyId) query = query.eq('company_id', scope.companyId)
     if (scope.customerId) query = query.eq('customer_id', scope.customerId)
@@ -80,7 +80,7 @@ export async function supplyEndCases(scope: CaseSourceScope): Promise<CaseSource
     const copy = review.taskIds.has(task.id) ? SUPPLY_END_TASK_REVIEW_COPY : review.unverifiedTaskIds.has(task.id) ? SUPPLY_END_TASK_UNVERIFIED_COPY : null
     if (!copy) return []
     return [{
-      id: task.id, type: 'faktura', companyId: task.company_id, customerId: task.customer_id, gridOwnerId: null, title: copy.title, tab: 'atgard',
+      id: task.id, type: 'faktura', kind: SUPPLY_END_TASK_TYPE, dueAt: task.due_at, companyId: task.company_id, customerId: task.customer_id, gridOwnerId: null, title: copy.title, tab: 'atgard',
       status: 'Behöver åtgärd', step: 'Kontrollera leveransen och underlaget innan slutfaktureringen fortsätter.', who: 'Handläggare', priority: 'high',
       reason: null, createdAt: task.created_at, updatedAt: task.updated_at, resolvedAt: null,
       href: `/admin/operations/tasks?taskId=${task.id}`, replaces: [`customer_operation_tasks:${task.id}`],

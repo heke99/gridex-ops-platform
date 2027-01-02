@@ -11,6 +11,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { checkWithOwner, missingReason, refusalTitle } from '@/lib/operations/gridOwnerRejection'
+import { switchDeadlines } from './switchDeadlines'
 import { isRefusalTask, readSwitchRefusals, readTaskRefusals, type Refusal } from './refusalReasons'
 import { caseNextStep, caseReason, caseStatus, caseTitle, isRefused, plainText } from './casePresentation'
 import { CASE_SOURCES, type CaseSourceRow, type CaseSourceScope } from './caseSources'
@@ -128,6 +129,7 @@ function item(row: Row, reader: Reader, owners: Map<string, string>, refusal: Re
     customerArchived: facts.tab !== 'arkiv' && row.customer_status === 'archived',
     gridOwnerName: (row.grid_owner_id && owners.get(row.grid_owner_id)) || row.extra?.gridOwnerName || null, status: (row.extra && plainText(row.extra.status)) ?? caseStatus({ ...facts, status: row.extra ? null : row.status }), step: facts.tab === 'arkiv' ? next.step : refusal?.step ?? next.step, who: next.who,
     reason: row.extra ? facts.tab === 'atgard' ? plainText(row.extra.detail) : null : refusal?.reason ?? caseReason(facts),
+    finalInvoice: row.kind === 'final_invoice_pending',
     dueAt: facts.tab === 'arkiv' ? null : row.due_at, updatedAt: row.updated_at, resolvedAt: row.resolved_at,
     resolvedBy: facts.tab === 'arkiv' ? resolvedByText(row, nameOf) : null, href: caseHref(row, reader),
     technical: reader.isPlatformAdmin ? [
@@ -208,11 +210,17 @@ export async function readCaseOverview(input: {
   const counts = counted?.kind === 'ready' ? Object.fromEntries(CASE_TABS.map(({ id }) => [id, ((id === 'arkiv') === (own === 'arkiv') ? answer : counted.data).counts[id]])) as Record<CaseTab, number>
     : { ...answer.counts, ...(counted ? Object.fromEntries(CASE_TABS.flatMap(({ id }) => (id === 'arkiv') === (own === 'arkiv') ? [] : [[id, null]])) : {}) }
   const ownerIds = [...new Set([...answer.gridOwners, ...(counted?.kind === 'ready' ? counted.data.gridOwners : [])])]
-  const [people, ownerNames, refused, rejectedTasks] = await Promise.all([
+  const [people, ownerNames, refused, rejectedTasks, deadlines] = await Promise.all([
     readResult(() => resolverNames(answer.rows, scope.isPlatformAdmin), names), readResult(() => gridOwnerNames(ownerIds, scope.companyId ?? answer.companyId ?? undefined), names),
     readResult(() => readSwitchRefusals(supabase, answer.rows.flatMap(row => row.source === 'supplier_switch_requests' && row.tab === 'atgard' && row.company_id && isRefused(row) ? [{ id: row.id, company_id: row.company_id }] : [])), names),
     readResult(() => readTaskRefusals(supabase, answer.rows, reader.isPlatformAdmin), names),
+    readResult(() => switchDeadlines(answer.rows.filter(row => row.source === 'supplier_switch_requests'
+      && row.tab === 'vantar' && row.status === 'submitted' && !row.due_at)), names),
   ])
+  if (deadlines.kind !== 'ready') missing.push('svarstider för leverantörsbyten')
+  else for (const row of answer.rows) {
+    if (row.source === 'supplier_switch_requests' && row.status === 'submitted') row.due_at ??= deadlines.data.get(row.id) ?? null
+  }
   if (people.kind !== 'ready') missing.push('namn på handläggare')
   if (refused.kind !== 'ready' || rejectedTasks.kind !== 'ready') missing.push('nätägarens skäl')
   if (ownerNames.kind !== 'ready') missing.push('namn på nätägare')

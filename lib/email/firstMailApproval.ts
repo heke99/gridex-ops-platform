@@ -198,3 +198,12 @@ export async function approveFirstMail(companyId: string, userId: string, channe
   if (decisions.some(d => d.channel === channel && d.outboxId === id && d.actorUserId === userId && d.state !== 'stopped')) return 'saved'
   throw new Error('first_mail_confirmation_unverified')
 }
+
+/** Startsidan behöver bara antalet stoppade mejl, aldrig mottagare eller innehåll. */
+export async function ownerMailCount(companyId: string, userId: string) {
+  if (!isUuid(companyId) || !isUuid(userId)) throw new Error('first_mail_company_required')
+  const state = await overview(companyId)
+  if (state.ownerUserId !== userId) return { assigned: false, waiting: null }
+  const [customers, manual] = await Promise.all([heldRows(companyId, 'customer_email'), heldRows(companyId, 'manual_email')])
+  return { assigned: true, waiting: customers.count + manual.count }
+}

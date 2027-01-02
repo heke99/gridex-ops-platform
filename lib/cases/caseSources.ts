@@ -1,5 +1,6 @@
 import 'server-only'
 import { getAdminPageRequirement, hasPermissionRequirement, type AdminPageKey } from '@/lib/admin/accessModel'
+import { canReadSignatureCases, signatureCases } from './signatureCases'
 import { customerBlockerCases } from './blockerCases'
 import { processDecisionCases, supplyEndCases } from './builtInCaseSources'
 import { invoiceDraftCases } from './invoiceDraftCases'
@@ -38,6 +39,7 @@ export type CaseSourceRow = {
   reason: string | null
   createdAt: string
   updatedAt: string
+  dueAt?: string | null
   /** Bara den tid som finns sparad. null visas som att tid saknas. */
   resolvedAt: string | null
   resolvedBy?: string | null
@@ -64,6 +66,7 @@ const readsInfoRequests = mayOpen('customer.info_requests')
  * Ärenden och på kundkortet. Källan läser bara det bolag och den kund som scope anger.
  */
 export const CASE_SOURCES: CaseSource[] = [
+  { key: 'signering', label: 'avtal för underskrift', allowed: canReadSignatureCases, read: signatureCases },
   { key: 'fakturautkast', label: 'fakturautkast', allowed: mayOpen('billing.workspace'), read: invoiceDraftCases },
   { key: 'processbeslut', label: 'svar på uppgiftsbegäran', allowed: scope => readsInfoRequests(scope) && (scope.isPlatformAdmin || scope.permissions.includes('communication.read')), read: processDecisionCases },
   { key: 'slutfaktura', label: 'kontroll av slutfakturor', allowed: mayOpen('operations.tasks'), read: supplyEndCases },

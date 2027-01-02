@@ -1,8 +1,19 @@
 import Link from 'next/link'
-import { formatAdminDate, formatAdminDateTime } from '@/lib/ui/format'
+import { finalInvoiceDeadline } from '@/lib/admin/supplyEndTaskReview'
+import { formatAdminDateTime } from '@/lib/ui/format'
 import { caseTypeLabel, type CaseItem } from '@/lib/cases/caseTypes'
 
 const link = 'font-semibold text-emerald-800 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700'
+
+function Deadline({ item }: { item: CaseItem }) {
+  const due = item.dueAt
+  if (!due || !Number.isFinite(Date.parse(due))) return <p className="mt-1 text-slate-600">Ingen tidsfrist angiven</p>
+  const invoice = item.finalInvoice ? finalInvoiceDeadline(due) : null
+  const late = Date.parse(due) <= Date.now()
+  return <p className={late || invoice?.urgent ? 'mt-1 font-semibold text-amber-900' : 'mt-1 text-slate-600'}>
+    {invoice?.text ?? <>{late ? 'Försenat' : 'Senast'}: <time dateTime={due}>{formatAdminDateTime(due)}</time> (svensk tid)</>}
+  </p>
+}
 
 /** Ärenderaderna. Samma lista på sidan Ärenden och på kundkortet. */
 export default function CaseItems({ items, showCustomer, showCompany, empty }: {
@@ -34,7 +45,7 @@ export default function CaseItems({ items, showCustomer, showCompany, empty }: {
                 {item.reason ? <p className="mt-1 text-slate-700">Skäl: {item.reason}</p> : null}
                 <p className="mt-1 text-slate-700">Nästa steg: {item.step}</p>
                 {item.who !== 'Ingen' ? <p className="mt-1 text-slate-600">Görs av: {item.who}</p> : null}
-                {item.dueAt ? <p className="mt-1 text-slate-600">Senast: {formatAdminDate(item.dueAt)}</p> : null}
+                <Deadline item={item} />
               </>
             )}
           </div>

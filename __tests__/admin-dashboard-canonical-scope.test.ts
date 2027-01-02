@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({
+  receiptUnavailable: false, members: vi.fn(), mail: vi.fn(), first: vi.fn(),
   platform: false,
   permissions: ['dashboard.read'],
   canonicalCompany: 'guard-A' as string | null,
@@ -22,14 +23,17 @@ vi.mock('@/lib/admin/guards', () => ({
   }),
   isPlatformAdminContext: () => io.platform,
 }))
+vi.mock('@/lib/ediel/production/firstZ03Consent', () => ({ readFirstZ03Status: io.first }))
+vi.mock('@/lib/email/firstMailApproval', () => ({ ownerMailCount: io.mail }))
 vi.mock('@/lib/tenant/scope', () => ({
+  listOperationalCompaniesForUser: io.members,
   getOperationalCompanyScope: async () => ({
     companyId: 'legacy-B', companyName: 'Legacybolag B', message: null,
   }),
 }))
 vi.mock('@/lib/performance/companySummaries', () => ({ getCompanyDashboardSummary: io.summary }))
 vi.mock('@/lib/ediel/config', () => ({ getActiveEdielActorSettings: io.actors }))
-vi.mock('@/lib/ediel/summary', () => ({ getEdielSummary: io.ediel }))
+vi.mock('@/lib/ediel/summary', async load => ({ ...await load<object>(), getEdielSummary: io.ediel }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: ({ workspaceName }: { workspaceName?: string | null }) => React.createElement('header', null, workspaceName) }))
 vi.mock('@/components/admin/ui/AdminActionsMenu', () => ({ default: () => null }))
 vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => React.createElement('a', { href }, children) }))
@@ -39,14 +43,15 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
     return { data: name === 'gridex_case_overview_v1' ? { counts: { arkiv: 7 } } : 3, error: null }
   },
   from: (table: string) => {
+    let overdue = false
     const filters: Array<[string, unknown]> = []
     io.queries.push({ table, filters })
     const query = {
       select: () => query,
       eq: (column: string, value: unknown) => { filters.push([column, value]); return query },
       not: () => query, or: () => query, in: () => query, is: () => query,
-      gt: () => query, gte: () => query, lt: () => query, lte: () => query,
-      then: (resolve: (value: unknown) => unknown) => Promise.resolve({ count: 0, error: null }).then(resolve),
+      gt: () => query, gte: () => query, lt: (column: string) => { overdue = column === 'ack_due_at'; return query }, lte: () => query,
+      then: (resolve: (value: unknown) => unknown) => Promise.resolve(table === 'ediel_messages' ? { count: overdue ? 4 : 8, error: io.receiptUnavailable } : { count: 0, error: null }).then(resolve),
     }
     return query
   },
@@ -70,6 +75,10 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2027-01-01T23:30:00Z'))
   io.permissions = ['dashboard.read']
+  io.receiptUnavailable = false
+  io.members.mockReset().mockResolvedValue([{ companyId: 'legacy-B', status: 'active', membershipRole: 'owner' }])
+  io.first.mockReset().mockResolvedValue({ bindingId: 'binding', pending: false, allowed: false, choice: { enabled: true } })
+  io.mail.mockReset().mockResolvedValue({ assigned: true, waiting: 2 })
   io.platform = false
   io.canonicalCompany = 'guard-A'
   io.summaryAvailable = true
@@ -126,4 +135,61 @@ it('shows daily refusals for the authorized company and Stockholm date only', as
   expect(io.rpcs).toEqual([dailyRefusals('guard-A')])
   expect(html).toContain('Automatiska nej i dag (7)')
   expect(html).toContain('/admin/arenden?flik=arkiv&amp;typ=automatiskt_nej&amp;fran=2027-01-02&amp;till=2027-01-02')
+})
+
+function owner() {
+  io.members.mockResolvedValue([{ companyId: 'guard-A', status: 'active', membershipRole: 'owner' }])
+  io.permissions.push('communication.read', 'switching.read', 'switching.write')
+}
+
+it('114 – ägaren ser bara tre avsnitt i rätt bolag utan övriga register och driftprofiler', async () => {
+  owner()
+  const html = renderToStaticMarkup(await AdminDashboardPage())
+  expect(html.match(/<h2[^>]*>[^<]+/g)?.map(h => h.split('>')[1])).toEqual(['Det här gör systemet', 'Det här kräver dig', 'Försenat'])
+  expect(html).toContain('Försenade kvittenser (4)')
+  expect(html).toContain('Stoppade mejl att granska (2)')
+  expect(html).toContain('/admin/operations/switches#forsta-anmalan')
+  expect(html).toContain('Automatiska nej i dag (7)')
+  expect(io.first).toHaveBeenCalledWith('guard-A')
+  expect(io.mail).toHaveBeenCalledWith('guard-A', 'operator')
+  expect(io.queries.map(q => q.table).sort()).toEqual(['customer_operation_tasks', 'ediel_messages', 'ediel_messages'])
+  expect(io.queries.every(q => q.filters.some(([k,v]) => k === 'company_id' && v === 'guard-A'))).toBe(true)
+  expect(io.summary).not.toHaveBeenCalled()
+  expect(io.actors).not.toHaveBeenCalled()
+})
+
+it('114 – inget nytt godkännande när första anmälan väntar, och ingen annans mejlbeslut', async () => {
+  owner()
+  io.first.mockResolvedValue({ bindingId: null, pending: true, allowed: false })
+  io.mail.mockResolvedValue({ assigned: false, waiting: null })
+  const html = renderToStaticMarkup(await AdminDashboardPage())
+  expect(html).toContain('Inväntar besked om den första anmälan')
+  expect(html).not.toContain('#forsta-')
+})
+
+it('114 – skiljer läsfel från tom kö och respekterar sidornas egna behörigheter', async () => {
+  owner()
+  io.receiptUnavailable = true
+  io.first.mockRejectedValue(new Error())
+  io.mail.mockRejectedValue(new Error())
+  const html = renderToStaticMarkup(await AdminDashboardPage())
+  expect(html).toContain('Försenade kvittenser (kunde inte läsas)')
+  expect(html).toContain('Stoppade mejl att granska (kunde inte läsas)')
+  expect(html).toContain('Första anmälan kunde inte kontrolleras')
+  io.permissions = ['dashboard.read']
+  const limited = renderToStaticMarkup(await AdminDashboardPage())
+  expect(limited).not.toContain('href=')
+  expect(io.first).toHaveBeenCalledTimes(1)
+  expect(io.mail).toHaveBeenCalledTimes(1)
+  expect(io.ediel).not.toHaveBeenCalled()
+})
+
+it('114 – förra medlemskapet, annan administratör och superadmin behåller ordinarie sida', async () => {
+  for (const [status, membershipRole, platform] of [['disabled', 'owner', false], ['active', 'company_admin', false], ['active', 'owner', true]]) {
+    io.platform = Boolean(platform)
+    io.members.mockResolvedValue([{ companyId: 'guard-A', status, membershipRole }])
+    const html = renderToStaticMarkup(await AdminDashboardPage())
+    expect(html).not.toContain('Det här kräver dig')
+  }
+  expect(io.summary).toHaveBeenCalledTimes(3)
 })

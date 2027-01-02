@@ -1,6 +1,6 @@
 # Handbok för dig som hanterar driftuppgifter
 
-Börja i **Driftuppgifter**. Kontrollera valt bolag och om ärendet gäller test eller produktion. Om en svarstid är hotad eller redan har gått ut, öppna bevakningen direkt. Be ansvarig för kommunikationen ta över om du saknar behörighet. Vänta inte på nästa automatiska kontroll.
+Börja i [Driftuppgifter](/admin/operations/tasks). För kundens övriga ärenden finns [Från ny kund till faktura](../quality/vaga-20270112/HANDBOK.sv.md). Kontrollera valt bolag och om ärendet gäller test eller produktion. Om en svarstid är hotad eller redan har gått ut, öppna bevakningen direkt. Be ansvarig för kommunikationen ta över om du saknar behörighet. Vänta inte på nästa automatiska kontroll.
 
 ## Hitta rätt ärende
 
@@ -85,4 +85,4 @@ Vid onormalt hög förbrukning behöver en behörig handläggare verifiera värd
 
 I **Prövningar och frister** väljer du **Kräver åtgärd** och **Visa**. Välj **Ta ansvar** när du tar över. Skriv vad du har kontrollerat, beslutet och skälet utan personuppgifter. Ange referens till beskedet om det finns. **Avgör utan att verkställa** sparar beslutet utan att genomföra ändringen. En **Loggad UTILTS-kontroll** under **Alla** är en observation och kräver inget avslutsbeslut.
 
-Gå tillbaka till **Driftuppgifter**. Kontrollera resultatet även om raden står under **Kan sannolikt stängas**. Välj **Klar** först när du kan styrka åtgärden. Om uppgiften kräver ett särskilt beslut eller en kvittens följer du den vägen. Har uppgiften ändrats under tiden, läs om den innan du fortsätter.
+Gå tillbaka till **Driftuppgifter**. Kontrollera resultatet även om raden står under **Kan sannolikt stängas**. När du kan styrka åtgärden väljer du **Klar**. Under **Kan sannolikt stängas** heter knappen **Markera klar**. I **Uppgiftslista** kan motsvarande knapp heta **Stäng som löst** eller **Markera uppgiften som klar**. Kontrollera alltid att uppgiften gäller rätt kund och att en eventuell rättelse är omhändertagen. Om uppgiften kräver ett särskilt beslut eller en kvittens följer du den vägen. Har uppgiften ändrats under tiden, läs om den innan du fortsätter.

@@ -8,9 +8,10 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { isPlatformAdminContext, requireAdminPageKeyAccess } from '@/lib/admin/guards'
-import { getOperationalCompanyScope } from '@/lib/tenant/scope'
+import OwnerDashboard from './OwnerDashboard'
+import { getOperationalCompanyScope, listOperationalCompaniesForUser } from '@/lib/tenant/scope'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
-import { getEdielSummary, type EdielSummary } from '@/lib/ediel/summary'
+import { getEdielSummary, ownerReceipts, type EdielSummary } from '@/lib/ediel/summary'
 import { getActiveEdielActorSettings } from '@/lib/ediel/config'
 import { getCompanyDashboardSummary } from '@/lib/performance/companySummaries'
 import { getAdminPageRequirement, hasPermissionRequirement, type AdminPageKey, type PermissionRequirement } from '@/lib/admin/accessModel'
@@ -251,6 +252,26 @@ export default async function AdminDashboardPage() {
  latestMeteringSinceDate.setUTCDate(latestMeteringSinceDate.getUTCDate() - 7)
  const localDay = stockholmDateForInstant(todayDate)
  const showRefusals = canOpen('cases.overview') && canOpen('operations.tasks') && (isPlatformAdmin || Boolean(companyId))
+ // Samma cachade medlemskap som i sidhuvudet. Administratör och ägare kan vara olika personer.
+ if (!isPlatformAdmin && companyId && (await listOperationalCompaniesForUser(context.userId))
+   .some(m => m.companyId === companyId && m.status === 'active' && m.membershipRole === 'owner')) {
+  const switches = linkIf('operations.switches', '/admin/operations/switches')
+  const showMessages = context.permissions.includes('communication.read')
+  const [messages, refusals, lateTasks, first, mail] = await Promise.all([
+   showMessages ? ownerReceipts(supabase, companyId, todayDate) : null,
+   showRefusals ? dailyRefusalCount(supabase, companyId, localDay) : null,
+   workQueueHref ? safeCount(supabase, 'customer_operation_tasks', companyId, [
+    { column: 'status', op: 'in', value: ['open', 'new', 'pending', 'action_required', 'blocked', 'in_progress', 'pending_review'] },
+    { column: 'due_at', op: 'lte', value: todayDate.toISOString() },
+   ]) : null,
+   switches && context.permissions.includes('switching.write')
+    ? import('@/lib/ediel/production/firstZ03Consent').then(m => m.readFirstZ03Status(companyId)).catch(() => null) : undefined,
+   switches ? import('@/lib/email/firstMailApproval').then(m => m.ownerMailCount(companyId, context.userId)).catch(() => null) : undefined,
+  ])
+  return <OwnerDashboard tasks={workQueueHref} switches={switches} auto={messages?.ackPendingMessages}
+   lateReceipts={messages?.ackOverdueMessages} lateTasks={lateTasks} refusals={refusals} refusalDay={localDay}
+   showRefusals={showRefusals} showMessages={showMessages} first={first} mail={mail} />
+ }
  const today = todayDate.toISOString().slice(0, 10)
  const inThirtyDays = inThirtyDaysDate.toISOString().slice(0, 10)
  const latestMeteringSince = latestMeteringSinceDate.toISOString()
