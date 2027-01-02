@@ -1,3 +1,5 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
+import { gridOwnerActions } from '@/lib/ediel/gridOwnerActionText'
 import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import Link from 'next/link'
 import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
@@ -184,6 +186,8 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
       .limit(1)
       .maybeSingle(),
   ])
+  const incomplete = [actorsResult, partiesResult, marketActorsResult, actorRolesResult,
+    actorRoutesResult, importIssuesResult, semanticsResult, importRunsResult].some(result => result.error)
   const actors = actorsResult.data ?? []
   const parties = partiesResult.error ? [] : partiesResult.data ?? []
   const marketActors = marketActorsResult.error ? [] : marketActorsResult.data ?? []
@@ -238,6 +242,23 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
     <div className="min-h-screen bg-slate-50">
       <AdminHeader title="Ediel-aktörsregister" subtitle="Här hanterar du nätägare, elleverantörer och de adresser och certifikat som används för säkra utskick." userEmail={context.email} workspaceName="Plattform" workspaceMode="platform" />
       <main className="space-y-8 p-8">
+        {incomplete && <p role="alert" className="text-sm text-red-800">
+          {adminProblem('GX-AKTOR-LISTA', 'Hela aktörsregistret kunde inte läsas. Listor och antal kan vara ofullständiga.')}
+        </p>}
+        <details className="rounded-2xl border border-slate-200 bg-white p-5 text-slate-900">
+          <summary className="cursor-pointer font-semibold">Nätägare som kräver åtgärd</summary>
+          <p className="mt-3 text-sm">Leta upp orsaken som visas vid kontrollen. Ett godkänt certifikat räcker inte för att öppna en sändningsväg.</p>
+          <div className="mt-4 grid gap-5 md:grid-cols-2">
+            {gridOwnerActions.map(item => (
+              <section key={item.title} className="space-y-2 border-t border-slate-200 pt-3 text-sm leading-6">
+                <h2 className="font-bold">{item.title}</h2>
+                <p>{item.problem}</p>
+                <p><strong>Vem rättar?</strong> {item.action}</p>
+                <p><strong>Vad händer sedan?</strong> {item.next}</p>
+              </section>
+            ))}
+          </div>
+        </details>
 
         <section className="grid gap-4 md:grid-cols-3">
           <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 shadow-sm">
@@ -303,7 +324,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
             <div className="rounded-3xl border border-violet-200 bg-violet-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-violet-700">Regler</p><div className="mt-2 text-2xl font-black text-violet-950">{messageRegler.length}</div></div>
             <div className="rounded-3xl border border-red-200 bg-red-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-red-700">Granskningspunkter</p><div className="mt-2 text-2xl font-black text-red-950">{openImportIssues}</div></div>
           </div>
-          {latestXml.error ? <p role="alert" className="mt-4 text-sm text-red-800">Den senaste XML-importen kunde inte läsas. Ladda om sidan.</p>
+          {latestXml.error ? <p role="alert" className="mt-4 text-sm text-red-800">{adminProblem('GX-AKTOR-XML', 'Den senaste XML-importen kunde inte läsas.')}</p>
             : latestXml.data?.completed_at && <ImportedGridOwners key={latestXml.data.id} uiRunId={latestXml.data.id} filename={latestXml.data.source}
               date={new Date(latestXml.data.completed_at).toLocaleString('sv-SE', { timeZone: 'Europe/Stockholm' })} />}
           {importRuns.length > 0 ? (
