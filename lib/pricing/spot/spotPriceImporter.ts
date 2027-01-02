@@ -455,8 +455,9 @@ async function importDayArea(input: DayImport, scheduledMonth: boolean): Promise
   }
 }
 
-/** Räknar om månaden från sparade priser, utan att hämta nya. */
+/** Räknar om månaden från sparade priser, utan att hämta nya. En låst månad läses inte om och skrivs inte om. */
 export async function refreshSpotPriceMonth(priceArea: PriceArea, billingMonth: string): Promise<{ imported: number; status: string }> {
+  if (await spotMonthLocked(priceArea, billingMonth)) return { imported: 0, status: 'locked' }
   return await aggregateMonth(priceArea, billingMonth)
 }
 

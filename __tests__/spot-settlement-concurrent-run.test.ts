@@ -79,6 +79,37 @@ it('ger fel direkt när priser saknas och ingen annan hämtar', async () => {
 
 it('behåller en månad som redan är låst', async () => {
   const { refreshSpotPriceMonth } = await import('@/lib/pricing/spot/spotPriceImporter')
-  expect(await refreshSpotPriceMonth('SE1', '2026-11')).toEqual({ imported: 2880, status: 'locked' })
+  const { lockSpotSettlementMonth } = await import('@/lib/pricing/spot/settlementLocker')
+  const stored = async () => (await cron.db().query(
+    "select * from spot_price_monthly_summaries where billing_month='2026-11' and price_area='SE1'")).rows
+  const before = await stored()
+  // Även om ett sparat pris ändras efteråt står det låsta underlaget kvar.
+  await cron.db().query("update spot_price_intervals set sek_per_kwh=9 where price_area='SE1' and time_start>=$1", ['2026-11-29T23:00:00Z'])
+  expect(await refreshSpotPriceMonth('SE1', '2026-11')).toEqual({ imported: 0, status: 'locked' })
+  expect(await lockSpotSettlementMonth({ priceArea: 'SE1', billingMonth: '2026-11' })).toMatchObject({ average_sek_per_kwh: 0.75 })
+  expect(await stored()).toEqual(before)
   expect(cron.errors).toEqual([])
 })
+
+it('låser rätt snitt när sista dygnet rättas efter sammanställningen', async () => {
+  const { ensureSpotPricesForBillingMonth } = await import('@/lib/pricing/spot/spotImportScheduler')
+  const { importSpotPricesForDayArea } = await import('@/lib/pricing/spot/spotPriceImporter')
+  const average = async () => Number((await cron.db().query<{ average: string }>(
+    "select average_sek_per_kwh as average from spot_price_monthly_summaries where billing_month='2026-11' and price_area='SE4'")).rows[0].average)
+  await ensureSpotPricesForBillingMonth({ billingMonth: '2026-11', priceAreas: ['SE4'], reason: 'cron' })
+  expect(await average()).toBe(0.75)
+
+  const start = Date.parse('2026-11-30T00:00:00+01:00')
+  const at = (i: number) => new Date(start + i * 900000).toISOString()
+  expect(await importSpotPricesForDayArea({ calendarDate: '2026-11-30', priceArea: 'SE4', force: true,
+    fetchImpl: async () => Response.json(Array.from({ length: 96 }, (_, i) => ({ SEK_per_kWh: 3.75, time_start: at(i), time_end: at(i + 1) }))),
+  })).toMatchObject({ status: 'verified' })
+  expect(await average()).toBe(0.75)
+
+  const { status, body } = await settle('SE4')
+  expect(status).toBe(200)
+  expect(body).toMatchObject({ result: { status: 'already_available' }, failed_areas: [], busy_areas: [] })
+  // 29 dygn à 0,75 och ett dygn à 3,75.
+  expect(await average()).toBeCloseTo(0.85, 6)
+  expect(await month('SE4')).toEqual([{ status: 'locked', interval_count: 2880 }])
+}, 100000)

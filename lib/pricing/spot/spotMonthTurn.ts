@@ -1,7 +1,6 @@
 import { setTimeout as pause } from 'node:timers/promises'
 import { supabaseService } from '@/lib/supabase/service'
 import type { PriceArea } from '@/lib/pricing/types'
-import { refreshSpotPriceMonth } from '@/lib/pricing/spot/spotPriceImporter'
 
 const PROVIDER = 'elprisetjustnu'
 // Samma gräns som databasen har innan ett avbrutet importjobb får tas över.
@@ -31,8 +30,8 @@ async function anotherImportIsActive(priceArea: PriceArea, billingMonth: string)
 }
 
 /**
- * En samtidig körning kan hålla de dygn som saknas. Vänta begränsad tid och räkna sedan om månaden från
- * sparade priser. 'busy' betyder att den andra körningen fortfarande arbetar. 'ready' betyder att ingen
+ * En samtidig körning kan hålla de dygn som saknas. Vänta begränsad tid. Låsningen räknar
+ * sedan om månaden från sparade priser. 'busy' betyder att den andra körningen fortfarande arbetar. 'ready' betyder att ingen
  * annan arbetar, så låsningen visar om priser verkligen saknas.
  */
 export async function awaitSpotMonthTurn(priceArea: PriceArea, billingMonth: string, wait: SpotMonthWait): Promise<'ready' | 'busy'> {
@@ -43,6 +42,5 @@ export async function awaitSpotMonthTurn(priceArea: PriceArea, billingMonth: str
     wait.left -= 1
     await pause(WAIT_MS)
   }
-  await refreshSpotPriceMonth(priceArea, billingMonth)
   return 'ready'
 }

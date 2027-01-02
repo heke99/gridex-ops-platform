@@ -9,6 +9,7 @@ import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+export const maxDuration = 300
 
 function isAuthorized(request: NextRequest): boolean {
   const expected = [process.env.PRICING_CRON_SECRET, process.env.CRON_SECRET]
