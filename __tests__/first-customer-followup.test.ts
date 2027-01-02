@@ -240,7 +240,29 @@ it.each([
       [company.id, a.z03, a.identity + ':' + qualifier + ':260'])).rows).toEqual([{ matched: true }])
     vi.setSystemTime(new Date('2026-12-10T09:00:00Z'))
     stack.signIn(company.actor, company.id)
-    const sweep = interrupt ? createRestartSweep(stack.calls) : undefined
+    let verifiedLock = false
+    const sweep = interrupt ? createRestartSweep(stack.calls, async stage => {
+      if (stage !== 'invoice') return
+      const key = 'billing-monthly-prepare:' + company.id + ':2026-11'
+      const db = stack.db()
+      const { rows } = await db.query<{ lock_token: string }>(`select lock_token from public.automation_locks
+        where company_id=$1 and lock_key=$2 and expires_at > now() and metadata->>'domain'='invoice_review_prepare'`,
+        [company.id, key])
+      if (!rows.length) return // Reply lost after the release itself.
+      const { prepareInvoiceDraftsForReview } = await import('@/lib/billing/invoiceReviewPrepare')
+      const { MonthIncompleteError } = await import('@/lib/billing/monthIncomplete')
+      await expect(prepareInvoiceDraftsForReview({
+        companyId: company.id, actorUserId: company.actor, billingMonth: '2026-11', environment: 'test', provider: 'file_export',
+      })).rejects.toBeInstanceOf(MonthIncompleteError)
+      // Simulate six hours passing for this precise lease only. Its actual
+      // successor must perform the normal expiry check and reacquire the lock.
+      const expired = await db.query(`update public.automation_locks set
+        locked_at=locked_at-interval '7 hours', expires_at=expires_at-interval '7 hours'
+        where company_id=$1 and lock_key=$2 and lock_token=$3 returning expires_at < now() as expired`,
+        [company.id, key, rows[0].lock_token])
+      expect(expired.rows).toEqual([{ expired: true }])
+      verifiedLock = true
+    }) : undefined
     const period = await chain.activate(a, sweep?.run)
     await chain.readings(a, days.start, 24, sweep ? { runStage: sweep.run } : {})
     await chain.invoice(a, '2026-11', period, 24, sweep?.run)
@@ -248,7 +270,8 @@ it.each([
       // A sweep must actually interrupt every part of the chain. Detailed
       // output contains only operation names and ordinals, no input values.
       console.info('gridex_restart_checkpoints', sweep.stops)
-      for (const prefix of ['Z04 ', 'activation ', 'E66-', 'underlays ', 'pricing ', 'invoice ']) {
+      expect(verifiedLock).toBe(true)
+      for (const prefix of ['Z04 ', 'activation ', 'E66-metering ', 'underlays ', 'pricing ', 'invoice ']) {
         expect(sweep.stops.some(item => item.startsWith(prefix)), prefix).toBe(true)
       }
       const counts = await stack.db().query(`select

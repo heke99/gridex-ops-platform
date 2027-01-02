@@ -34,7 +34,7 @@ it('restarts from the job entry after each commit and blocks subsequent writes i
   }
 })
 
-it('counts skipped idempotent writes when locating the next save on the same endpoint', async () => {
+it.each([true, false])('locates later writes on the same endpoint even when skipping prior requests = %s', async skip => {
   const calls: RestCall[] = []
   const saved = new Set<string>()
   const { run, stops } = createRestartSweep(calls)
@@ -46,10 +46,12 @@ it('counts skipped idempotent writes when locating the next save on the same end
   })
   try {
     await run('persist', async () => {
-      for (const body of ['one', 'two', 'three']) await fetch('save', { method: 'POST', body })
+      for (const body of ['one', 'two', 'three']) {
+        if (!skip || !saved.has(body)) await fetch('save', { method: 'POST', body })
+      }
     })
     expect(stops).toEqual(['persist POST save #1', 'persist POST save #2', 'persist POST save #3'])
-    expect(calls).toHaveLength(9)
+    expect(calls).toHaveLength(skip ? 3 : 9)
   } finally {
     vi.unstubAllGlobals()
   }
