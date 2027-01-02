@@ -89,11 +89,11 @@ const ENERGY_SHARING_ERROR_LABELS: Record<string, string> = {
   energy_sharing_network_start_missing: 'Nätavtalets startdag saknas i granskat underlag.',
   energy_sharing_quarter_metering_required: 'Uppdraget måste gälla mätvärden per kvart.',
   energy_sharing_role_unknown: 'Rollen är okänd. Lägg till anläggningen som uttags- eller inmatningspunkt.',
-  energy_sharing_failed: 'Åtgärden kunde inte genomföras. Kontrollera uppgifterna och försök igen.',
+  energy_sharing_failed: 'Åtgärden kunde inte genomföras. Kontrollera uppgifterna.',
 }
 
 function energySharingErrorLabel(code: string): string {
-  return adminProblem('GX-EDIEL-ENERGY-SHARING-01', ENERGY_SHARING_ERROR_LABELS[code] ?? 'Åtgärden kunde inte genomföras. Kontrollera uppgifterna och försök igen.', 'verify')
+  return adminProblem('GX-EDIEL-ENERGY-SHARING-01', ENERGY_SHARING_ERROR_LABELS[code] ?? 'Åtgärden kunde inte genomföras. Kontrollera uppgifterna.', 'verify')
 }
 
 export const dynamic = 'force-dynamic'

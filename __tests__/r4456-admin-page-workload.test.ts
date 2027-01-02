@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 // r4456: 19.3. Verkliga serverkomponenter, lokala roller, syntetisk läslast.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { addProductionConstraints } from './helpers/r443ProductionForm'
@@ -434,6 +435,8 @@ if (process.env.GRIDEX_ALL_ADMIN_TIMES === '1') it('mäter varje adminsida med s
   const { createElement } = await import('react')
   const { renderToReadableStream } = await import('react-dom/server')
   const { AppRouterContext } = await import('next/dist/shared/lib/app-router-context.shared-runtime')
+  const { canOpenAdminHref } = await import('@/lib/admin/hrefAccess')
+  const staffScope = {permissions:['customers.read','billing_underlay.read','metering.read','contracts.read','poa.read','communication.read']}
   const screens = import.meta.glob('../app/admin/**/page.tsx')
   expect(Object.keys(screens)).toContain('../app/admin/page.tsx')
   // Only persist legal database keys. Invalid external identifiers and
@@ -467,7 +470,7 @@ if (process.env.GRIDEX_ALL_ADMIN_TIMES === '1') it('mäter varje adminsida med s
     const route = file.slice('../app/admin/'.length).replace(/\/?page\.tsx$/,'')
     const values: Record<string,string> = {id:ids[route],companyId:company,contractId:sample.contract,edielMessageId:sample.message}
     const missing = [...route.matchAll(/\[(\w+)\]/g)].some(([,key])=>!values[key])
-    const platform = /^(platform|companies|system|users|whitelabel)(\/|$)/.test(route)
+    const platform = !canOpenAdminHref(staffScope, route ? '/admin/'+route : '/admin')
     stack.signIn(platform ? actor : staff, company)
     errors.length = stack.calls.length = stack.unsupported.length = 0
     elapsed.clear()
@@ -485,11 +488,11 @@ if (process.env.GRIDEX_ALL_ADMIN_TIMES === '1') it('mäter varje adminsida med s
       const html = await new Response(stream).text()
       ms = Math.ceil(performance.now()-start)
       state = missing ? 'missing_fixture' : stack.unsupported.length ? 'unsupported' : errors.length || !html.trim() ||
-        /kunde inte läsas|saknar behörighet|åtkomst nekad|NEXT_REDIRECT|NEXT_NOT_FOUND|GRIDEX-/i.test(html)
+        /kunde inte läsas|saknar behörighet|åtkomst nekad|NEXT_REDIRECT|NEXT_NOT_FOUND|Ange felkod (?:GX|GRIDEX)-/i.test(html)
         ? 'incomplete' : ms > 2000 ? 'slow' : 'ok'
     } catch { /* Do not print exception data. Continue through the entire tree. */ }
     const slowest = [...elapsed].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,v])=>[k,Math.round(v)])
-    console.log('gridex_admin_render', {route, state, ms, statements, slowest})
+    console.log('gridex_admin_render', {route, role:platform ? 'platform' : 'staff', state, ms, statements, slowest})
     expect.soft(state,route || '/admin').toBe('ok')
   }
 }, 1_800_000)

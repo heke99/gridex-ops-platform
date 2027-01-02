@@ -380,8 +380,8 @@ export default async function FacilityRequestsPage() {
 
         {facilityRequestsUnavailable ? (
           <section role="alert" className="rounded-3xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-            <h2 className="text-lg font-bold">{adminProblem('GX-FACILITY-REQUESTS-01', 'Aktiva nätägarbegäranden kunde inte läsas')}</h2>
-            <p className="mt-1">Ladda om sidan för att försöka igen.</p>
+            <h2 className="text-lg font-bold">Nätägarbegäranden</h2>
+            <p className="mt-1">{adminProblem('GX-FACILITY-REQUESTS-01', 'Aktiva nätägarbegäranden kunde inte läsas.')}</p>
           </section>
         ) : facilityRequests.length > 0 ? (
           <section className="space-y-4">

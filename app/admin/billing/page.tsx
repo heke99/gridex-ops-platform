@@ -319,7 +319,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
     } catch (error) {
       filePreviewError = (error instanceof InvoiceProviderConfigError && Object.hasOwn(FILE_ERRORS, error.code)
         ? adminProblem('GX-BILLING-PREVIEW', FILE_ERRORS[error.code], 'verify') : undefined) ??
-        'Godkända fakturor kunde inte hämtas just nu. Ladda om sidan för att försöka igen.'
+        adminProblem('GX-BILLING-PREVIEW-READ', 'Godkända fakturor kunde inte hämtas just nu.')
     }
   }
   const correctedHolds = companyId && !customerFilter && user && canExport && fileProvider && fileEnvironment
@@ -552,7 +552,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           </section>
         ) : receipt ? (
           <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
-            {receipt.unavailable ? 'Kvittot kunde inte hämtas just nu. Ladda om sidan för att försöka igen.' : 'Fakturafilen hittades inte.'}
+            {receipt.unavailable ? adminProblem('GX-BILLING-RECEIPT-READ', 'Kvittot kunde inte hämtas just nu.', 'verify') : 'Fakturafilen hittades inte.'}
           </p>
         ) : null}
 

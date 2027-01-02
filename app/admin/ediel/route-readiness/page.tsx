@@ -265,7 +265,7 @@ const STATUS_BANNERS: Record<string, string> = {
   production_routes_remaining: 'Alla sändningsvägar hann inte prövas. Tryck på knappen igen för att fortsätta.',
   production_routes_failed: 'Bolagets sändningsvägar kunde inte prövas. Försök igen.',
   route_profile_production_approved: 'Sändningsvägen är godkänd och öppen för sändning.',
-  route_profile_approval_failed: 'Sändningsvägen kunde inte godkännas. Den kan ha ändrats under tiden. Läs om sidan och försök igen.',
+  route_profile_approval_failed: 'Sändningsvägen kunde inte godkännas. Den kan ha ändrats under tiden.',
   route_profile_approved_without_log: 'Sändningsvägen är godkänd, men händelsen kunde inte sparas i loggen. Meddela driften.',
   receiver_certificate_missing: 'Sändningsvägen är fortfarande stängd: mottagarens certifikat saknas eller kan inte användas.',
   production_send_locked: 'Sändningsvägen är fortfarande stängd: produktionssändning är inte frisläppt för bolaget.',
