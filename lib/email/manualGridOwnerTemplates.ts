@@ -21,6 +21,8 @@ export type ManualEmailTemplate = {
 }
 
 export type ManualEmailTemplateVariables = {
+  switch_start?: string
+  facility_id?: string
   case_reference?: string | null
   customer_number?: string | null
   customer_name?: string | null
@@ -114,11 +116,15 @@ Med vänlig hälsning,
   },
   supplier_switch_manual: {
     key: 'supplier_switch_manual',
-    version: '2026-10-18-v2',
+    version: '2027-01-01-v3',
     subject: '[{{case_reference}}] Manuell hantering av leverantörsbyte – {{tenant_company_name}}',
     body: `Hej,
 
-Vi företräder kunden enligt bifogad fullmakt och begär manuell hantering av leverantörsbyte som inte kan hanteras via ordinarie elektroniskt flöde.
+Vi företräder kunden enligt bifogad fullmakt och anmäler byte till {{tenant_company_name}}.
+
+Anläggnings-ID: {{facility_id}}
+Leveransstart: {{switch_start}}
+Fullmaktens referens: {{poa_reference}}
 
 Ärendenummer: {{case_reference}}
 Kundnummer hos oss: {{customer_number}}

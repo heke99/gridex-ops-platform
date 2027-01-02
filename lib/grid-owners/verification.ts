@@ -24,6 +24,7 @@ export type GridOwnerVerification = {
   certificateStatus: GridOwnerCertificateStatus
   verifiedForCustomerFlow: boolean
   routeCount: number
+  registryMeteringOnly?: boolean
   prodatRouteCount: number
   utiltsRouteCount: number
   duplicateCount: number
@@ -96,7 +97,7 @@ function mapVerification(row: Record<string, unknown> | null): GridOwnerVerifica
   }
 }
 
-const verificationSelect = 'grid_owner_id,name,ediel_id,org_number,verification_status,certificate_status,verified_for_customer_flow,route_count,prodat_route_count,utilts_route_count,duplicate_count,verification_reasons,next_action,prodat_subaddress_status,utilts_subaddress_status,prodat_subaddress_source,utilts_subaddress_source,can_use_for_prodat,can_use_for_utilts,can_start_supplier_switch'
+const verificationSelect = 'grid_owner_id,platform_market_actor_id,name,ediel_id,org_number,verification_status,certificate_status,verified_for_customer_flow,route_count,prodat_route_count,utilts_route_count,duplicate_count,verification_reasons,next_action,prodat_subaddress_status,utilts_subaddress_status,prodat_subaddress_source,utilts_subaddress_source,can_use_for_prodat,can_use_for_utilts,can_start_supplier_switch'
 
 // Vid anläggningssökning kontrolleras nätägaren separat från rätten
 // att byta leverantör. Lämna aldrig något sändbeslut från den kontrollen.
@@ -112,9 +113,11 @@ export async function getGridOwnerVerification(gridOwnerId: string | null | unde
   const result = await readVerification(gridOwnerId, companyId)
   // Vyn räknar också andra bolags konflikter och saknar det egna
   // bolagets spärrar på ägare. Pröva bara bytet i rätt produktionsbolag.
-  if (!result || !companyId || !await needsSupplierSwitchProof(companyId, gridOwnerId)) return result
+  if (!result || !companyId || !await needsSupplierSwitchProof(companyId, gridOwnerId)) {
+    return result?.registryMeteringOnly ? { ...result, registryMeteringOnly: false } : result
+  }
   const held = { ...result, canStartSupplierSwitch: false, verifiedForCustomerFlow: false }
-  if (!scope?.normalSwitch) return held
+  if (!scope?.normalSwitch) return held.registryMeteringOnly ? { ...held, registryMeteringOnly: false } : held
   const environment = scope.environment === 'company'
     ? await (await import('@/lib/ediel/flows/switchEnvironment')).resolveSwitchRuntimeEnvironment({ companyId }).catch(() => null)
     : scope.environment
@@ -138,7 +141,16 @@ async function readVerification(gridOwnerId: string, companyId?: string): Promis
     if (rows.length > 1) {
       throw new Error(`grid_owner_verification_ambiguous:${gridOwnerId}`)
     }
-    return mapVerification(rows[0] ?? null)
+    const row = rows[0]
+    const verification = mapVerification(row ?? null)
+    // Bara ett uttryckligt besked från registervyn. Standardvärdet 0 vid
+    // ofullständiga uppgifter och den äldre reservtabellen räcker inte.
+    if (verification && row.platform_market_actor_id && row.prodat_route_count === 0 &&
+        row.can_use_for_prodat === false && row.can_use_for_utilts === true &&
+        row.can_start_supplier_switch === false && row.verified_for_customer_flow === false) {
+      verification.registryMeteringOnly = true
+    }
+    return verification
   }
   if (!missingSchema(view.error)) throw view.error
 

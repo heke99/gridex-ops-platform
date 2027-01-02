@@ -11,7 +11,7 @@ import { getNewBusinessWait } from "./waitingNewBusiness";
 import { consentContractType, ensureDynamicPriceConsentForSigning } from "@/lib/customer-legal/dynamicPriceConsent";
 import { dynamicPriceContractType } from "@/lib/customer-legal/obligations";
 import { contractStartDateForEmail } from "@/lib/email/contractStartDate";
-import { bindAssociationDraft, completeOwnDraftBasis, draftCanBeRepaired } from '@/lib/customer-contracts/ownDraftBasis';
+import { completeOwnDraftBasis, draftCanBeRepaired } from '@/lib/customer-contracts/ownDraftBasis';
 import { signingRefusalMessage } from '@/lib/customer-contracts/signingRefusal';
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery';
 import { tenantDb } from '@/lib/supabase/tenantDb';
@@ -355,8 +355,7 @@ export async function sendOnlineContractSignatureRequest(input: {
   const contact = await requireSignatureContact(input);
   // Ett avtal med handskrivet pris får sin villkorsversion först när databasen gör det klart, i samma steg som utskicket köas.
   const versionComesLater = await completeOwnDraftBasis(input);
-  if (versionComesLater) await bindAssociationDraft(input);
-  else await requireOnlineSigningPossible(input);
+  if (!versionComesLater) await requireOnlineSigningPossible(input);
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
     name: 'gridex_queue_customer_contract_signature_command_v1',
     args: Record<string, unknown>,

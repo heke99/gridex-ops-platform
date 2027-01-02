@@ -725,3 +725,57 @@ it.each(['company', 'request', 'address', 'authorization', 'review'])('keeps a v
   expect(db.tables.manual_email_outbox).toHaveLength(2)
   expect(db.tables.manual_email_outbox[1]).toMatchObject({ request_id: REQ, company_id: CO, status: 'queued' })
 })
+
+describe('manuell anmälan för nätägare utan elektroniskt byte', () => {
+  function prepare() {
+    const db = seed({ poa: { scope: 'supplier_switch', signed_scope_snapshot: ['supplier_switch'] } })
+    port.db = db
+    port.send.mockReset()
+    const facilityId = '7'.repeat(18)
+    Object.assign(db.tables.customer_sites[0], { facility_id: facilityId, resolution_status: 'facility_verified' })
+    db.tables.grid_owner_contact_channels[0].channel_type = 'supplier_switch_manual'
+    const draft = { companyId: CO, customerId: 'cu-1', siteId: 'site-1', pointId: 'point', contractId: 'contract',
+      gridOwnerId: GO, poaId: POA, facilityId, addressHash: 'hash-1', start: '2027-03-01', binding: 'test-binding' }
+    const queue = () => requestMissingFacilityInformation({ companyId: CO, customerId: 'cu-1', siteId: 'site-1', switchDraft: draft })
+    return { db, draft, queue }
+  }
+
+  it('skapar ett enda mejl med datum, anläggning och fullmakt även när första mejlet väntar på ägaren', async () => {
+    const { db, draft, queue } = prepare()
+    expect(await queue()).toMatchObject({ status: 'manual_email_queued', poaId: POA })
+    const [row] = db.tables.manual_email_outbox
+    expect(row.body_text).toContain(draft.start)
+    expect(row.body_text).toContain(draft.facilityId)
+    expect(row.attachments).toMatchObject([{ poa_id: POA }])
+    expect(db.tables.grid_owner_information_requests).toMatchObject([{ request_type: 'supplier_switch_manual', poa_id: POA }])
+    Object.assign(row, { status: 'blocked_tenant_state', blocked_reason: 'first_mail_owner_consent_required' })
+    await queue()
+    draft.binding = 'changed'
+    expect((await queue()).nextAction.code).toBe('manual_switch_changed')
+    expect(db.tables.manual_email_outbox).toHaveLength(1)
+    expect(row.status).toBe('blocked_tenant_state')
+    expect(port.send).not.toHaveBeenCalled()
+  })
+
+  it('sparar besked om saknad kontaktadress i rätt ärende', async () => {
+    const { db, queue } = prepare()
+    db.tables.grid_owner_contact_channels.length = 0
+    expect((await queue()).status).toBe('blocked_missing_grid_owner_contact')
+    expect(db.tables.grid_owner_information_requests).toMatchObject([{
+      company_id: CO, grid_owner_id: GO, request_type: 'supplier_switch_manual', last_error_code: 'grid_owner_contact_required',
+    }])
+    expect(db.tables.manual_email_outbox).toHaveLength(0)
+  })
+
+  it('vägrar annat bolag, annan anläggning och fullmakt för enbart nätuppgifter', async () => {
+    const { db, draft, queue } = prepare()
+    draft.companyId = 'other'
+    expect((await queue()).status).toBe('needs_review')
+    draft.companyId = CO
+    db.tables.powers_of_attorney[0].signed_scope_snapshot = ['facility_information_lookup']
+    expect((await queue()).status).toBe('blocked_missing_poa')
+    draft.facilityId += '0'
+    expect((await queue()).status).toBe('needs_review')
+    expect(db.tables.manual_email_outbox).toHaveLength(0)
+  })
+})

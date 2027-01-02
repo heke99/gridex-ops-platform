@@ -98,6 +98,7 @@ beforeAll(async () => {
   await applyForwardMigration(db, RECHECK)
   await applyForwardMigration(db, COMPLETE)
   await applyForwardMigration(db, QUEUE)
+  await applyForwardMigration(db, '20270120680700_grid_area_documents.sql')
   // Schemaexporten har bara ett tomt skal för den här kontrollen. Provet kör den riktiga.
   const guard = readFileSync('supabase/migrations/20260825112000_ops_precision_resolution_authority.sql', 'utf8')
     .match(/create or replace function private\.gridex_guard_site_resolution_materialization_v1\(\)[\s\S]*?\n\$\$;/i)
@@ -678,6 +679,39 @@ it('flyttar nätområden enligt den granskade listan, pensionerar tomma och uppg
   expect(html).not.toContain('HOF')
   await db.exec(`delete from platform_grid_areas where grid_area_code in ('KKA','SOT')`)
   expect(renderToStaticMarkup(await MissingGridAreasPanel())).toContain('Alla nätområden har en nätägare')
+  // En efterföljande områdesfil får varken rulla tillbaka HOF eller byta ägare utanför listan.
+  await db.query(`insert into platform_grid_areas(grid_area_code,grid_owner_id)
+    select 'XZ9',grid_owner_id from platform_grid_areas where grid_area_code='HOF'`)
+  expect(await one("select 1 from gridex_registry_import.reviewed_grid_areas where area_code='XZ9'")).toBeUndefined()
+  const rows = [
+    { code: 'HOF', owner: 'Hofors Elverk AB', area: 'Hofors', zone: 'SE3' },
+    { code: 'XZ9', owner: 'Hjo Elnät AB', area: 'Annat område', zone: 'SE4' },
+    { code: 'TOR', owner: 'Okänd provägare', area: 'Torsåker', zone: 'SE2' },
+    { code: 'AMS', owner: 'Hjo Elnät AB', area: 'Almnäs', zone: 'SE3' },
+  ]
+  const upload = () => db.transaction(async tx => {
+    await tx.exec(`set local role service_role; set local request.jwt.claims='{"role":"service_role"}'`)
+    return (await tx.query<{ receipt: unknown[] }>(`select public.gridex_import_grid_area_document_v1($1,'2025-11-02T00:00:00Z',$2) receipt`,
+      [admin, JSON.stringify(rows)])).rows[0].receipt
+  })
+  const before = await all('select grid_area_code,grid_owner_id from platform_grid_areas order by grid_area_code')
+  const result = await upload()
+  expect(await all('select grid_area_code,grid_owner_id from platform_grid_areas order by grid_area_code')).toEqual(before)
+  for (const [index, row] of rows.entries()) {
+    const current = index === 3 ? 'Hjo Elnät AB' : 'Gävle Energi Elnät AB'
+    expect(result[index]).toMatchObject({ ok: true, gridAreaCode: row.code, ownerMismatch: index !== 3, registryOwnerName: current })
+    expect(await one('select grid_area_name,price_area,grid_owner_name from platform_grid_areas where grid_area_code=$1', [row.code]))
+      .toEqual({ grid_area_name: row.area, price_area: row.zone, grid_owner_name: current })
+  }
+  expect(await one("select 1 from platform_grid_owners where name='Okänd provägare'")).toBeUndefined()
+  expect(await upload()).toEqual(result)
+  // Även den gemensamma radfunktionen bakom kartimporten ska behålla sitt ägar-id.
+  await db.query("select public.gridex_import_grid_area_master_row('Hjo Elnät AB','Område X','XZ9','SE2','svk_arcgis')")
+  expect(await leads('XZ9')).toBe('20400')
+  expect(await one("select price_area from platform_grid_areas where grid_area_code='XZ9'")).toEqual({ price_area: 'SE2' })
+  expect(await settleRegistryGridAreas()).toEqual({ status: 'idle' })
+  expect(await Promise.all(['HOF', 'XZ9', 'TOR', 'AMS'].map(leads))).toEqual(['20400', '20400', '20400', '21700'])
+
 }, 60_000)
 
 it('flytten av nätområden kräver tjänsterollen, en aktiv administratör och den publicerade filen', async () => {

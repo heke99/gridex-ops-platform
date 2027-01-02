@@ -91,7 +91,7 @@ async function blockForUnverifiedCanonicalGridOwner(input: RequestInput, message
   } as RequestResult
 }
 
-function hasCanonicalGeographicGridOwner(site: JsonRecord): boolean {
+export function hasCanonicalGeographicGridOwner(site: JsonRecord): boolean {
   const gridOwnerId = clean(site.grid_owner_id)
   const gridAreaCode = clean(site.grid_area_code)
   const resolutionStatus = clean(site.resolution_status)
