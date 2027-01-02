@@ -424,3 +424,72 @@ if (process.env.GRIDEX_FILTER_CHECK === '1') it('Kundkortets filter och Ärenden
   expect(stack.unsupported).toEqual([])
   expect(errors).toEqual([])
 }, 180_000)
+
+// Opt-in because missing route fixtures, access denials and unsupported REST
+// operations must remain visible failures, never fast successful responses.
+if (process.env.GRIDEX_ALL_ADMIN_TIMES === '1') it('mäter varje adminsida med svåra rådata', async () => {
+  const { difficultPortfolio } = await import('./helpers/difficultPortfolio')
+  const { gridOwners, customers } = difficultPortfolio()
+  const db = stack.db()
+  const { createElement } = await import('react')
+  const { renderToReadableStream } = await import('react-dom/server')
+  const { AppRouterContext } = await import('next/dist/shared/lib/app-router-context.shared-runtime')
+  const screens = import.meta.glob('../app/admin/**/page.tsx')
+  expect(Object.keys(screens)).toContain('../app/admin/page.tsx')
+  // Only persist legal database keys. Invalid external identifiers and
+  // duplicate customer numbers are exercised before storage in the import test.
+  await db.transaction(async tx => {
+    await tx.exec('set local session_replication_role=replica')
+    await tx.query(`insert into grid_owners(id,name,owner_code)
+      select (r->>'id')::uuid,coalesce(nullif(r->>'name',''),'Saknas'),'T'||lpad(n::text,3,'0')
+      from jsonb_array_elements($1::jsonb) with ordinality as owners(r,n)`,[JSON.stringify(gridOwners)])
+    await tx.query(`update customers c set full_name=r->>'name', created_at=(r->>'created')::date
+      from load_rows f join jsonb_array_elements($1::jsonb) r on (r->>'sequence')::int=f.i
+      where c.id=f.customer and f.n=1`,[JSON.stringify(customers)])
+    await tx.query(`update customer_sites s set grid_owner_id=(r->>'owner')::uuid
+      from load_rows f join jsonb_array_elements($1::jsonb) r on (r->>'sequence')::int=f.i
+      where s.id=f.site and f.n=1`,[JSON.stringify(customers)])
+    await tx.exec(`insert into metering_values(company_id,customer_id,site_id,metering_point_id,read_at,period_start,period_end,value_kwh)
+      select company,customer,site,point,created,created,created + interval '15 minutes',1.25
+      from load_rows where n=1 and not exists(select 1 from metering_values m where m.company_id=load_rows.company)`)
+  })
+  const sample = (await db.query<{contract:string;bill:string;message:string;invoice:string}>(`
+    select f.contract,f.bill,m.id as message,v.id as invoice from load_rows f
+    join ediel_messages m on m.customer_id=f.customer join customer_invoices v on v.customer_id=f.customer
+    where f.n=1 and f.i=5000`)).rows[0]
+  const ids: Record<string,string> = {
+    'billing/invoices/[id]':sample.invoice, 'billing/underlays/[id]':sample.bill,
+    'companies/[id]':company, 'companies/[id]/users':company, 'customers/[id]':customer,
+    'customers/[id]/contracts/[contractId]/signature':customer,'ediel/messages/[id]':sample.message,
+    'messages/[id]':sample.message,'users/[id]':staff,'network-owners/[id]/contact-channels':gridOwners[5].id,
+  }
+  for (const [file, load] of Object.entries(screens).sort(([a],[b])=>a.localeCompare(b))) {
+    const route = file.slice('../app/admin/'.length).replace(/\/?page\.tsx$/,'')
+    const values: Record<string,string> = {id:ids[route],companyId:company,contractId:sample.contract,edielMessageId:sample.message}
+    const missing = [...route.matchAll(/\[(\w+)\]/g)].some(([,key])=>!values[key])
+    const platform = /^(platform|companies|system|users|whitelabel)(\/|$)/.test(route)
+    stack.signIn(platform ? actor : staff, company)
+    errors.length = stack.calls.length = stack.unsupported.length = 0
+    elapsed.clear()
+    statements = 0
+    let state = 'module_error', ms: number | null = null
+    try {
+      const {default: Page} = await load() as {default: React.ComponentType<{params:Promise<Record<string,string>>;searchParams:Promise<{month:string}>}>}
+      const router = { push:vi.fn(), back:vi.fn(), forward:vi.fn(), refresh:vi.fn(), replace:vi.fn(), prefetch:vi.fn(), bfcacheId:'test' }
+      const params = Object.fromEntries([...route.matchAll(/\[(\w+)\]/g)].map(([,key])=>[key,values[key] ?? customer]))
+      const input = {params:Promise.resolve(params),searchParams:Promise.resolve({month:'2026-11'})}
+      const start = performance.now()
+      state = 'render_error'
+      const tree = createElement(AppRouterContext.Provider,{value:router},createElement(Page,input))
+      const stream = await renderToReadableStream(tree,{onError:()=>{errors.push('render')}})
+      const html = await new Response(stream).text()
+      ms = Math.ceil(performance.now()-start)
+      state = missing ? 'missing_fixture' : stack.unsupported.length ? 'unsupported' : errors.length || !html.trim() ||
+        /kunde inte läsas|saknar behörighet|åtkomst nekad|NEXT_REDIRECT|NEXT_NOT_FOUND|GRIDEX-/i.test(html)
+        ? 'incomplete' : ms > 2000 ? 'slow' : 'ok'
+    } catch { /* Do not print exception data. Continue through the entire tree. */ }
+    const slowest = [...elapsed].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,v])=>[k,Math.round(v)])
+    console.log('gridex_admin_render', {route, state, ms, statements, slowest})
+    expect.soft(state,route || '/admin').toBe('ok')
+  }
+}, 1_800_000)

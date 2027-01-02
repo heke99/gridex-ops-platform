@@ -1,6 +1,8 @@
 export default function Loading() {
   return (
-    <div className="min-h-screen bg-slate-50 p-8">
+    <>
+      <p role="status" className="px-4 py-2 text-sm text-slate-700">Hämtar meddelanden… Vänta medan uppgifterna läses in.</p>
+      <div className="min-h-screen bg-slate-50 p-8">
       <div className="mb-8 space-y-3">
         <div className="h-8 w-56 rounded-full bg-slate-200" />
         <div className="h-4 w-full max-w-xl rounded-full bg-slate-100" />
@@ -15,5 +17,6 @@ export default function Loading() {
         </div>
       </div>
     </div>
+    </>
   )
 }

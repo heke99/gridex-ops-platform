@@ -368,11 +368,14 @@ export default async function CustomerInfoRequestsPage({ searchParams }: { searc
   if(companyId&&user&&canReadProcess){
     const sourceIds = visibleRequests.flatMap(request=>request.ediel_message_id?[request.ediel_message_id]:[])
     try {
-      for(const environment of ['test','production'] as const){
-        const decisions=await readEdielProcessNextActions({companyId,actorUserId:user.id,environment,messageIds:sourceIds,evaluatedAt:evaluatedAt.toISOString(),
+      const results = await Promise.all((['test','production'] as const).map(environment =>
+          readEdielProcessNextActions({companyId,actorUserId:user.id,environment,messageIds:sourceIds,evaluatedAt:evaluatedAt.toISOString(),
           access:{canRead:canReadProcess,canReview:currentWritable&&admin.permissions.includes('cases.write'),canPrepare:canPrepareSourceProcess}})
-        for(const [id,decision] of decisions)processDecisions.set(id,decision)
-      }
+        ))
+        // Preserve the existing test → production order even if reads finish out of order.
+        for (const decisions of results) {
+          for(const [id,decision] of decisions)processDecisions.set(id,decision)
+        }
     }catch{processReadUnavailable=true;processDecisions.clear()}
   }
   let permissionAssignmentOptions: ManualServicePermissionOption[] = []

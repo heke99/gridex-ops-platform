@@ -502,9 +502,12 @@ export default async function AdminWorkQueuePage({ searchParams }: { searchParam
   if (companyId && context.permissions.includes('communication.read') && processSourceIds.length) {
     try {
       for (let offset = 0; offset < processSourceIds.length; offset += 100) {
-        for (const environment of ['test', 'production'] as const) {
-          const decisions = await readEdielProcessNextActions({ companyId, actorUserId: context.userId, environment, messageIds: processSourceIds.slice(offset, offset + 100),
+        const results = await Promise.all((['test', 'production'] as const).map(environment =>
+          readEdielProcessNextActions({ companyId, actorUserId: context.userId, environment, messageIds: processSourceIds.slice(offset, offset + 100),
             evaluatedAt: new Date().toISOString(), access: { canRead: true, canReview: context.permissions.includes('cases.write'), canPrepare: false } })
+        ))
+        // Preserve the existing test → production order even if reads finish out of order.
+        for (const decisions of results) {
           for (const [sourceId, decision] of decisions) processDecisions.set(sourceId, decision)
         }
       }
