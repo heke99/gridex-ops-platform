@@ -50,7 +50,7 @@ function verifyCopy(text: string, ocr: string, estimated = false) {
   const s = text.replace(/\s+/g, ' ').trim()
   for (const pattern of [
     /Faktura(?:nummer|nr\.?)?:? *OWN-000100009\b/i, /Elområde:? *SE3\b/i,
-    /Förfallo(?:dag|datum):? *2027-02-28\b/i, /746,250* *kWh/i,
+    /Förfallo(?:dag|datum):? *2027-02-28\b/i, /(?:^|[^\d.,+−-])746,250* *kWh\b/i,
     /(?:Exkl\.? *moms|Summa före moms):? *604,46(?!\d)/i,
     /Moms(?: *25 *%)?:? *151,12(?!\d)/i, /Att betala:? *755,58(?!\d)/i,
     /Prov Fast 12\b/i, /Uppsägningstid:? *1 månad\b/i, /Bindningstid(?:en slutar)?:? *2027-01-01\b/i,
@@ -71,6 +71,9 @@ it('avvisar fel öre, moms, OCR, förfallodag, elområde, villkor och avgift i t
   expect(() => verifyCopy(example, '001234', true)).toThrow()
   for (const field of ['604,46', '151,12', '755,58', '001234', due, 'SE3', '1 månad', number]) {
     expect(() => verifyCopy(example.replace(field, '0'), '001234')).toThrow()
+  }
+  for (const invalid of ['1746,25', '-746,25', '−746,25', '0,746,25']) {
+    expect(() => verifyCopy(example.replace('746,25', invalid), '001234')).toThrow()
   }
   expect(() => verifyCopy(example + ' Fakturaavgift 49 kr', '001234')).toThrow()
 })

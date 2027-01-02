@@ -43,7 +43,7 @@ export function beforeAttestationRows(input: BeforeAttestationInput): Row[] {
     guide + encodeURIComponent('Identitet och roller'), view ? roles.size > 0 : null)
   add('Bolagets Ediel-id', 'Kontrollera att samma nummer gäller för alla roller. Ange bara registrerade extra avsändaradresser.',
     card + '#ediel-actor', view ? consistent : null)
-  if (!identities.length || identities.some(item => item.transportAgentEdielId !== null)) {
+  if (!identities.length || identities.some(item => item.transportAgentEdielId?.trim())) {
     add('Ombud och fullmakt', 'Vid ombud behövs avtal, giltigt mandat för varje roll och Svenska kraftnäts godkännande.',
       '/admin/ediel/ombud?company=' + id)
   }
@@ -54,7 +54,7 @@ export function beforeAttestationRows(input: BeforeAttestationInput): Row[] {
     actor + 'smtp_from_email')
   add('Certifikat för Ediel', reliableSetup?.sharedMailboxMode === 'shared_platform_mailbox'
     ? 'Stäm av det gemensamma certifikatet med plattformen. Bolaget ska inte registrera en egen kopia.'
-    : 'Vid egen transport behövs ett giltigt certifikat för brevlådan. Be plattformen verifiera bolagskopplingen. Registrera aldrig bolagets eget certifikat som delat.',
+    : 'Kontrollera valt bolag och produktionsmiljö på målsidan. Vid egen transport behövs ett giltigt certifikat för brevlådan. Be plattformen verifiera bolagskopplingen. Registrera aldrig bolagets eget certifikat som delat.',
     '/admin/ediel/certificates#p12-scope')
   if (supplier) {
     add('Balansansvarig', 'Ange nummer i Ediel och giltighetstid för Sverige.', card + '#brp', brp === null ? null : brp === 'ready')
