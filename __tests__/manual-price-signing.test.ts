@@ -47,6 +47,7 @@ beforeAll(async () => {
   await prepareServiceRole(db)
   await seed(db, `insert into auth.users(id,email) values ('${REGISTRAR}','ett@person.test');
     insert into user_profiles(id,email,full_name,user_status) values ('${REGISTRAR}','ett@person.test','Person ett','active');
+    insert into permissions(key,name,is_active) values ('contracts.create','Skapa avtal',true),('pricing.write','Ändra pris',true) on conflict (key) do nothing;
     insert into admin_users(user_id,role,is_active) values ('${REGISTRAR}','super_admin',true);
     insert into companies(id,name,status,is_active) values ('${CLIENT_A}','Bolag A','active',true);
     update companies set lifecycle_status='active';
