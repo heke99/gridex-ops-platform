@@ -27,6 +27,8 @@ import { normalizeUuidOrNull, requireUuid } from '@/lib/validation/uuid'
 import { makeCustomerOperationBlocker, routeIssueCodeToCustomerBlocker, type CustomerOperationBlocker } from '@/lib/customer-operations/blockers'
 import { canonicalAtomicZ02JobResult } from '@/lib/customer-operations/z02AtomicEvidence'
 import { transferMeteringPointToNewCustomer } from '@/lib/metering/meteringPointTransfer'
+import { edielMeteringPointIdChange } from '@/lib/metering/edielMeteringPointId'
+import { fillEdielMeteringPointId } from '@/lib/metering/fillEdielMeteringPointId'
 
 import type { JobOutcome, JobRow, JsonRecord } from './automation.part-1'
 import { addressFingerprint, automationActorId, blockerResult, clean, customerDataResolutionReason, duplicate, enqueueSupplierSwitchAutomation, missingSchema, nowIso, originalCustomerDataSnapshot, record, resolveCustomerSiteGridOwner, setOperationSnapshotRequestReference, textField } from './automation.part-1'
@@ -369,7 +371,7 @@ export async function upsertMeteringPoint(input: {
   if (!input.meterPointId) return null
   const existingResult = await supabaseService
     .from('metering_points')
-    .select('id')
+    .select('id,meter_point_id,ediel_metering_point_id')
     .eq('company_id', input.companyId)
     .eq('site_id', input.siteId)
     .eq('meter_point_id', input.meterPointId)
@@ -393,10 +395,11 @@ export async function upsertMeteringPoint(input: {
     facility_data_verified_at: nowIso(),
     updated_at: nowIso(),
   }
+  const identity = { ...payload, ...edielMeteringPointIdChange(input.meterPointId, existingResult.data, input.facilityId) }
 
   const query = existingResult.data?.id
-    ? supabaseService.from('metering_points').update(payload).eq('id', existingResult.data.id).eq('company_id', input.companyId).select('id').single()
-    : supabaseService.from('metering_points').insert(payload).select('id').single()
+    ? supabaseService.from('metering_points').update(identity).eq('id', existingResult.data.id).eq('company_id', input.companyId).select('id').single()
+    : supabaseService.from('metering_points').insert(identity).select('id').single()
   const { data, error } = await query
   if (error && !existingResult.data?.id && duplicate(error)) {
     // Steg 9: mätpunkten finns redan hos bolaget för en tidigare kund. Den flyttas
@@ -409,6 +412,7 @@ export async function upsertMeteringPoint(input: {
     const moved = await supabaseService.from('metering_points').update(payload)
       .eq('id', transfer.meteringPointId).eq('company_id', input.companyId).select('id').single()
     if (moved.error) throw moved.error
+    await fillEdielMeteringPointId({ companyId: input.companyId, meteringPointId: transfer.meteringPointId, meterPointId: input.meterPointId, facilityId: input.facilityId })
     return clean(moved.data?.id)
   }
   if (error) throw error
@@ -951,7 +955,9 @@ export async function normalizeVerifiedMeteringPointIdentity(input: {
 
   const { error } = await supabaseService
     .from('metering_points')
-    .update({ meter_point_id: identity, updated_at: nowIso() })
+    .update({ meter_point_id: identity, updated_at: nowIso(), 
+      // Automatiken fyller bara ett tomt fält. Ett sparat Ediel-id ändras bara av personal.
+      ...(point.ediel_metering_point_id?.trim() ? {} : edielMeteringPointIdChange(identity, point, point.site_facility_id)) })
     .eq('id', point.id)
     .eq('company_id', input.companyId)
   if (error && !missingSchema(error)) throw error

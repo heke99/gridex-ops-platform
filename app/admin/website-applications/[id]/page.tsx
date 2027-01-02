@@ -1,3 +1,4 @@
+import { MeteringPointIdInput } from '@/components/metering/MeteringPointIdInput'
 import { Suspense } from 'react'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
@@ -383,11 +384,11 @@ function ReviewForm({ item, isPlatformAdmin, canWrite, gridOwners }: { item: Web
         </label>
         <label className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-600">
           Anläggnings-ID
-          <input name="facility_id" defaultValue={firstPayloadValue(payload, ['site.facility_id', 'facility_id']) ?? ''} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900" />
+          <MeteringPointIdInput name="facility_id" defaultValue={firstPayloadValue(payload, ['site.facility_id', 'facility_id']) ?? ''} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900" />
         </label>
         <label className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-600">
           Mätpunkt
-          <input name="metering_point_id" defaultValue={firstPayloadValue(payload, ['metering_point.metering_point_id', 'metering_point.meter_point_id', 'metering_point_id']) ?? ''} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900" />
+          <MeteringPointIdInput name="metering_point_id" defaultValue={firstPayloadValue(payload, ['metering_point.metering_point_id', 'metering_point.meter_point_id', 'metering_point_id']) ?? ''} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900" />
         </label>
         <label className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-600">
           Nätägare

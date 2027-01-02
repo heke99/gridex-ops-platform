@@ -79,3 +79,28 @@ it('sidan visar läget och orsaken på vanlig svenska', async () => {
   io.rpc.mockResolvedValue({ error: { message: 'nej' }, data: null })
   expect(renderToStaticMarkup(await RecipientCheckPanel({}))).toContain('Det gick inte att läsa läget')
 })
+it('räknar tiden från jobbets start, så att registret och kontrollerna ryms tillsammans', async () => {
+  vi.stubEnv('CRON_SECRET', 'ratt'); vi.stubEnv('EDIEL_CRL_REFRESH_CRON_SECRET', '')
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    queue = Array.from({ length: 20 }, (_, n) => String(34001 + n))
+    const usual = io.rpc.getMockImplementation()!, calls: string[] = []
+    let seconds = 50
+    io.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+      calls.push(name)
+      if (name !== 'ediel_settle_registry_grid_owners_v1') return usual(name, args)
+      vi.setSystemTime(Date.now() + seconds * 1000)
+      return { data: { status: 'done', retired: 0, contacts: 0, verified: 2, held: 0, more: true }, error: null }
+    })
+    const execute = io.execute.getMockImplementation()!
+    io.execute.mockImplementation(async (...args: unknown[]) => { vi.setSystemTime(Date.now() + 30_000); return execute(...args) })
+    const run = async () => (await GET(new NextRequest('http://localhost/api/cron/ediel/recipient-checks', { headers: { authorization: 'Bearer ratt' } }))).json()
+    // Registret tog 100 s. Då hinner två kontroller börja före 150 s.
+    expect(await run()).toMatchObject({ registry: { verified: 4, stopped: 'time' }, rechecked: { stopped: 'time' }, result: { checked: 2, stopped: 'time' } })
+    expect(calls).not.toContain('ediel_recheck_registry_grid_owners_v1')
+    // Tog registret hela tiden börjar ingen kontroll alls.
+    seconds = 160; calls.length = 0
+    expect(await run()).toMatchObject({ registry: { stopped: 'time' }, result: { checked: 0, stopped: 'time' } })
+    expect(calls).toEqual(['ediel_settle_registry_grid_owners_v1'])
+  } finally { vi.useRealTimers() }
+})

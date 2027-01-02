@@ -344,6 +344,12 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 53163329879: registry changes after approval and the age of the inbound answer queue. Same reader scope.
     'c3c1638414548411c3633de2dd6cfd032c500b6f23a022d672bf250ad24b8663':
         'bda7f7af16051c679f9a46678d0f83f58ba3fdcacc8d3e0f7447c3fdcb258c1e',
+    # Capture 53193914779: shared grid owner settlement and recheck from the registry file, and the supplier metering route for companies with two roles. Same reader scope.
+    'fdcadde2214ec4eb57f26a61d4d63cc3d2be9a19ecf83c68d6144a642c561dd6':
+        'bda7f7af16051c679f9a46678d0f83f58ba3fdcacc8d3e0f7447c3fdcb258c1e',
+    # Capture 53202728371: reviewed grid areas move to their registry owner, missing grid owner certificates are looked up, and duplicate names match without company form. Same reader scope.
+    '53b6d1ebf05f9d0fe6b998f4359e1e5d0fa2892633750e05e5d3473483c5230e':
+        'bda7f7af16051c679f9a46678d0f83f58ba3fdcacc8d3e0f7447c3fdcb258c1e',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { normalizeMeteringResolution, type MeteringResolution } from './meteringResolution'
 
 /**
  * Metering resolution a customer's contract needs, so metering requests and
@@ -15,7 +16,7 @@ import { supabaseService } from '@/lib/supabase/service'
  * The metering point only caps what can be delivered: a meter the grid owner
  * reports monthly (Ediel reading frequency M) has no interval values.
  */
-export type MeteringResolution = 'month' | 'day' | 'hour' | 'quarter_hour'
+export { normalizeMeteringResolution, type MeteringResolution }
 
 const RESOLUTION_MINUTES: Record<MeteringResolution, number> = {
   month: 28 * 24 * 60,
@@ -33,16 +34,6 @@ function text(value: unknown): string | null {
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
-}
-
-export function normalizeMeteringResolution(value: unknown): MeteringResolution | null {
-  const normalized = text(value)
-  if (!normalized) return null
-  if (['quarter_hour', 'quarter-hour', 'quarterly', 'quarter', 'pt15m', '15', 'kvart'].includes(normalized)) return 'quarter_hour'
-  if (['hour', 'hourly', 'pt60m', 'pt1h', '60', 'tim'].includes(normalized)) return 'hour'
-  if (['day', 'daily', 'p1d', '1440'].includes(normalized)) return 'day'
-  if (['month', 'monthly', 'p1m', 'manad', 'månad'].includes(normalized)) return 'month'
-  return null
 }
 
 export function resolutionMinutes(resolution: MeteringResolution): number {

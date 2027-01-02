@@ -7,7 +7,7 @@ type Row = Record<string, unknown>
 vi.mock('server-only', () => ({}))
 const COMPANY = '00000000-0000-4000-8000-000000000225'
 const OWNER = '00000000-0000-4000-8000-000000000226'
-const FACILITY = '735999225000000001'
+const FACILITY = '735999225000000003'
 const io = vi.hoisted(() => ({
   commands: [] as CanonicalOnboardingCommand[],
   rows: {} as Record<string, Row[]>,
@@ -92,7 +92,7 @@ const offer: PublicContractOffer = {
 function application(overrides: Row = {}) {
   return {
     customer: { customer_type: 'business', company_name: 'Synthetic applicant', org_number: 'synthetic-identity', email: 'application@example.test' },
-    site: {}, metering_point: { site_facility_id: ' 735 999225000000001 ', metering_point_id: ' mp 225 ' },
+    site: {}, metering_point: { site_facility_id: ' 735 999225000000003 ', metering_point_id: ' mp 225 ' },
     grid_area_code: 'ABC', price_area_code: 'SE3', grid_owner_id: OWNER,
     grid_owner_verification_status: 'verified', resolution_status: 'grid_area_master_validated',
     price_plan_id: offer.price_plan_id, consents: { terms: true, power_of_attorney: true },

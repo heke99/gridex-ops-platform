@@ -1,3 +1,4 @@
+import { MeteringPointIdInput } from '@/components/metering/MeteringPointIdInput'
 import { formatSwedishTime } from "@/lib/time/swedishTime"
 import { canPresentAdminAction, canPresentAdminLink, canPresentOperationalAction } from '@/lib/admin/actionPresentation'
 import AdminDisclosurePanel from "@/components/admin/ui/AdminDisclosurePanel"
@@ -200,8 +201,8 @@ function FacilityLookupRequestCard({ request, showTechnicalLinks = false, canWri
           {canRegisterFacilityLookupResponse(request.status) ? <AdminDisclosurePanel id={`facility-register-reply-${request.id}`} title="Registrera svar från nätägare" className="min-w-0 rounded-xl bg-slate-50 p-3"><form action={completeFacilityLookupAction} className="min-w-0">
             <input type="hidden" name="request_id" value={request.id} />
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
-              <input name="facility_id" aria-label="Anläggnings-ID" defaultValue={request.facility_id ?? ''} placeholder="Anläggnings-ID" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" />
-              <input name="metering_point_id" aria-label="Mätpunkts-ID" defaultValue={request.metering_point_id ?? ''} placeholder="Mätpunkts-ID" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" />
+              <MeteringPointIdInput name="facility_id" aria-label="Anläggnings-ID" defaultValue={request.facility_id ?? ''} placeholder="Anläggnings-ID" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" />
+              <MeteringPointIdInput name="metering_point_id" aria-label="Mätpunkts-ID" defaultValue={request.metering_point_id ?? ''} placeholder="Mätpunkts-ID" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" />
               <input name="grid_area_code" aria-label="Nätområde" defaultValue={request.grid_area_code ?? ''} placeholder="Nätområde, t.ex. LKA" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" />
               <select name="price_area_code" aria-label="Elområde" defaultValue={request.price_area ?? ''} className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm">
                 <option value="">Elområde</option>

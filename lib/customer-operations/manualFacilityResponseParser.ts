@@ -10,6 +10,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { currentGridRegistryDate, selectTenantUsableGridOwners } from '@/lib/grid-owners/platformGridOwnerResolver'
 import { emitCustomerOperationEvent } from '@/lib/customers/customerOperationEvents'
 import { completeFacilityLookupAndRunNextSteps } from '@/lib/customer-operations/facilityResponseOrchestrator'
+import { hasWrongCheckDigit } from '@/lib/metering/edielMeteringPointId'
 import { FacilityLookupPostCommitError } from '@/lib/facility/facilityLookupWorkflow'
 
 type JsonRecord = Record<string, unknown>
@@ -54,7 +55,7 @@ const PRICE_AREAS = new Set(['SE1', 'SE2', 'SE3', 'SE4'])
 // 18-digit form. Short aliases are never safe enough for automatic apply.
 function isValidFacilityId(value: string | null): boolean {
   if (!value) return false
-  return /^\d{18}$/.test(value.replace(/\s/g, ''))
+  return /^\d{18}$/.test(value.replace(/\s/g, '')) && !hasWrongCheckDigit(value)
 }
 
 function isValidGridAreaCode(value: string | null): boolean {
@@ -67,7 +68,9 @@ function matchAfterLabel(text: string, labels: string[]): string | null {
     const re = new RegExp(`${label}\\s*[:\\-]?\\s*([^\\n\\r]+)`, 'i')
     const match = text.match(re)
     if (match && match[1]) {
-      const cleaned = match[1].trim().replace(/[.;]+$/, '').trim()
+      let end = match[1].length
+      while (end > 0 && /[.;\s]/.test(match[1][end - 1])) end -= 1
+      const cleaned = match[1].slice(0, end).trim()
       if (cleaned) return cleaned
     }
   }
@@ -220,6 +223,7 @@ export async function applyManualFacilityResponse(input: {
   if (!input.senderCredible) reasons.push('sender_not_credible')
   if (protectedIdentity) reasons.push('protected_identity')
   if (!isValidFacilityId(facilityId)) reasons.push('facility_id_invalid_or_missing')
+  if (hasWrongCheckDigit(input.extracted.metering_point_id)) reasons.push('metering_point_id_check_digit_invalid')
   if (!isValidGridAreaCode(gridAreaCode) && !isValidGridAreaCode(effectiveGridAreaCode)) reasons.push('grid_area_code_unknown')
   if (conflict) reasons.push('facility_id_conflict')
   if (!site) reasons.push('site_not_found')

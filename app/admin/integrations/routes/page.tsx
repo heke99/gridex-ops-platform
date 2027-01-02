@@ -104,7 +104,7 @@ export default async function CommunicationRoutesPage({
  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  >
  <option value="">Global default route</option>
- {gridOwners.map((owner) => (
+ {gridOwners.filter((owner) => owner.is_active).map((owner) => (
  <option key={owner.id} value={owner.id}>
  {owner.name}
  </option>

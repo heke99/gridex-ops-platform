@@ -95,6 +95,8 @@ function load(file: string) {
     if (name === '@/lib/customers/protectedIdentity') return { protectedCustomerAccess: async () => 'none', customerFileAccess: async () => 'none', protectedCustomerIds: async () => new Set(), RESTRICTED_CUSTOMER_MESSAGE: '' }
     if (name === '@/components/admin/customers/RestrictedCustomerNotice') return { default: () => null }
     if (['@/lib/customer-contracts/noticePeriod', '@/lib/db/completeRead', '@/lib/time/swedishTime', '@/lib/platform/companyCounts'].includes(name)) return load(`${name.slice(2)}.ts`)
+    if (name === '@/components/metering/MeteringPointIdInput') return { MeteringPointIdInput: 'input' }
+    if (name === '@/lib/ediel/production/firstZ03Consent') return { readFirstZ03Status: async () => ({ allowed: false }) }
     throw new Error(`Unexpected test dependency ${name}`)
   }
   vm.runInNewContext(code, { module: loadedModule, exports: loadedModule.exports, require: requireModule, React, Error, Date, Intl, console, URLSearchParams }, { filename: file })
@@ -224,7 +226,7 @@ function packageAction(options: { poa?: boolean; coverage?: boolean; rawStatus?:
     formValue: (form: FormData, key: string) => form.get(key),
     requireCustomerMutationContext: async () => ({ companyId: 'company-a' }),
     normalizeDataRequestTarget: () => 'both',
-    assertCustomerSiteTenant: noEffect, assertMeteringPointTenant: noEffect, assertPowerOfAttorneyTenant: noEffect,
+    assertCustomerSiteTenant: noEffect, assertMeteringPointTenant: noEffect, assertPowerOfAttorneyTenant: noEffect, assertActiveGridOwner: noEffect,
     getLatestSignedPowerOfAttorneyForCustomer: async () => options.poa === false ? null : { id: 'poa-a' },
     recordCustomerActionResult: noEffect, createMissingPowerOfAttorneyBlocker: noEffect, insertAuditLog: noEffect, revalidatePath: noEffect,
     getSignedPowerOfAttorneyCoverage: async () => coverage,

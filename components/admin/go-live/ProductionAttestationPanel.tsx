@@ -3,6 +3,7 @@ import Link from 'next/link'
 import ProductionApprovalButton from './ProductionApprovalButton'
 import { attestCompanyProductionAction, withdrawProductionAttestationAction } from '@/app/admin/platform/go-live/approval-actions'
 import { ROLE_LABEL, type ProductionActivationOptions } from '@/lib/ediel/productionActivation'
+import { SERVICE_METERING_WAITS, meteringMailGap, pendingMeteringAccess, serviceMeteringWaits } from '@/lib/ediel/productionAttestation'
 import type { ApprovalGap, AttestedIdentity, ProductionAttestation, ProductionAttestationView } from '@/lib/ediel/productionAttestation'
 import { formatAdminDateTime } from '@/lib/ui/format'
 
@@ -53,14 +54,19 @@ function initialReference(companyId: string, view: ProductionAttestationView | n
 }
 
 /** Superadmins godkännande. gaps är null när listan inte kunde läsas. */
-export function ProductionAttestationPanel({ companyId, view, options, gaps, live }: {
+export function ProductionAttestationPanel({ companyId, view, options, gaps: found, live, approver, contact }: {
   companyId: string; view: ProductionAttestationView | null; options: ProductionActivationOptions | null; gaps: ApprovalGap[] | null; live: boolean
+  /** Namn respektive e-post. null betyder att ingen är vald, undefined att valet inte kunde läsas. */
+  approver?: string | null; contact?: string | null
 }) {
+  // Ett fel i kontot stoppar godkännandet före alla andra kontroller och ska därför stå i listan.
+  const gaps = found && view && !live && !pendingMeteringAccess(view) ? [meteringMailGap(companyId), ...found] : found
   const reference = initialReference(companyId, view, live)
   const active = view?.attestations.filter((item) => !item.endedAt) ?? []
   const ended = view?.attestations.filter((item) => item.endedAt) ?? []
   const waiting = active.some((item) => !item.settledAt)
   const waitingForSystem = active.some(item => !item.settledAt && !item.identity.systemName && requiresSystem(item.identity))
+  const serviceWaits = options !== null && serviceMeteringWaits(options, active.map((item) => `${item.actorRole}|${item.messageFamily}`))
   const held = options?.heldMessages ?? 0
   const missingProofs = view?.platform.filter((item) => !item.met) ?? []
   const open = view?.items.filter((item) => !live || !item.approved) ?? []
@@ -91,6 +97,8 @@ export function ProductionAttestationPanel({ companyId, view, options, gaps, liv
               : <ul className="mt-2 list-disc space-y-1 pl-5">{gaps.map((gap) => <li key={gap.text}>{gap.text} <Link prefetch={false} href={gap.href} className="font-semibold underline">Öppna</Link></li>)}</ul>}
         </div>
       ) : null}
+
+      {serviceWaits ? <p role="status" className="rounded-2xl border border-slate-300 bg-white p-4 text-sm">{SERVICE_METERING_WAITS}</p> : null}
 
       {view && !view.mayAttest ? <p className="text-sm font-semibold text-amber-900">Bara en superadmin får godkänna för produktion.</p> : null}
       {view?.items.length === 0 ? <p className="text-sm font-semibold text-amber-900">Bolaget har ingen roll i produktion. <Link href={`/admin/ediel/ny-elhandlare?company=${companyId}`} className="underline">Registrera rollen</Link></p> : null}
@@ -131,9 +139,15 @@ export function ProductionAttestationPanel({ companyId, view, options, gaps, liv
             </div>
           </details>
           <label className="flex items-start gap-2 text-sm font-semibold"><input type="checkbox" name="attest" value="yes" required className="mt-1" />Jag intygar att alla aktörstester är godkända för rollerna och uppgifterna ovan.</label>
-          {!live && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
-            Vänta med att godkänna tills bolaget får gå i drift. <a className="font-semibold underline" href="#godkannare">Utse den som godkänner</a> längre ned på sidan och välj driftkontakt i bolagsöversikten först.
-          </p>}
+          {!live && (approver && contact ? <p className="rounded-lg bg-slate-50 p-3 text-sm">
+            <strong>{approver}</strong> godkänner de första utskicken. Driftkontakt är <strong>{contact}</strong>. <a className="font-semibold underline" href="#godkannare">Byt godkännare</a> eller <Link prefetch={false} className="font-semibold underline" href={`/admin/companies/${companyId}`}>byt driftkontakt</Link>.
+          </p> : <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+            <p>Gör det här innan du godkänner:</p>
+            <ul className="mt-1 list-disc pl-5">
+              {approver ? null : <li><a className="font-semibold underline" href="#godkannare">Utse den som godkänner</a> längre ned på sidan.</li>}
+              {contact ? null : <li><Link prefetch={false} className="font-semibold underline" href={`/admin/companies/${companyId}`}>Välj driftkontakt</Link> på bolagets sida.</li>}
+            </ul>
+          </div>)}
           <ProductionApprovalButton disabled={!hasId} label="Godkänn för produktion" />
         </form>
       ) : null}

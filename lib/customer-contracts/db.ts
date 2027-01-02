@@ -13,6 +13,8 @@ import type {
   CustomerContractTerminationReason,
   ContractEnergyDirection,
 } from "./types";
+import { contractIntervalResolution, manualBaseComponents } from "./manualPricingBasis";
+import { parseMixedInterval } from "./mixedInterval";
 import { deriveContractEndsAt } from "./lifecycle";
 import {
   SUPPLIER_TERMINATION_WITHDRAWAL_EVENT,
@@ -362,7 +364,8 @@ async function resolveContractPriceAreas(input: ManualBindingInput): Promise<str
   );
 }
 
-async function prepareManualCanonicalBinding(
+/** Samma låsta villkor och pris som när kundkortet sparar ett eget avtal. */
+export async function prepareManualCanonicalBinding(
   input: ManualBindingInput,
 ): Promise<CanonicalContractBinding> {
   const priceAreas = await resolveContractPriceAreas(input);
@@ -455,17 +458,11 @@ async function prepareManualCanonicalBinding(
     });
   }
 
-  const baseComponents =
-    input.fixedPriceOrePerKwh === null || input.fixedPriceOrePerKwh === undefined
-      ? []
-      : priceAreas.map((priceArea) => ({
-          source_type: "manual",
-          label: `Fastpris ${priceArea}`,
-          weight_percent: 100,
-          fixed_price_sek_per_kwh: input.fixedPriceOrePerKwh! / 100,
-          price_area: priceArea,
-          metadata: { source: "manual_customer_contract" },
-        }));
+  const baseComponents = manualBaseComponents({ ...input, priceAreas });
+  const intervalResolution = contractIntervalResolution(
+    input.contractType,
+    parseMixedInterval(input.priceSnapshot?.interval_resolution),
+  );
 
   const pricingSnapshot = {
     ...(input.priceSnapshot ?? {}),
@@ -485,8 +482,12 @@ async function prepareManualCanonicalBinding(
     discount_unit: input.discountUnit ?? null,
     green_fee_mode: input.greenFeeMode ?? "none",
     green_fee_value: input.greenFeeValue ?? null,
+    ...(intervalResolution ? { interval_resolution: intervalResolution } : {}),
     base_components: baseComponents,
-    price_components: priceComponents,
+    // Kundkortets prisbild har redan raderna. Samma rader ska stå i avtalet och i det kunden skriver under.
+    price_components: Array.isArray(input.priceSnapshot?.price_components)
+      ? input.priceSnapshot.price_components
+      : priceComponents,
   };
 
   const { data, error } = await supabaseService.rpc(

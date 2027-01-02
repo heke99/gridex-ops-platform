@@ -1,5 +1,6 @@
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 import { hasMeteringPointIdentity } from '@/lib/customers/meteringIdentity'
+import { hasWrongCheckDigit, METERING_POINT_CHECK_DIGIT_MESSAGE } from '@/lib/metering/edielMeteringPointId'
 import { derivePowerOfAttorneyLifecycleStatus } from '@/lib/customers/poaReadiness'
 import type {
   PowerOfAttorneyRow,
@@ -168,6 +169,15 @@ export function evaluateSiteSwitchReadiness(params: {
         title: 'Mätpunkts-ID saknas',
         description:
           'Den valda mätpunkten saknar ett mätpunkts-ID eller en verifierad Ediel-referens.',
+        priority: 'critical',
+        taskType: 'meter_point_id_missing',
+      })
+    } else if (hasWrongCheckDigit(candidateMeteringPoint.meter_point_id)) {
+      // Samma kod som för ett saknat id, så att alla vägar till ett byte stoppar.
+      issues.push({
+        code: 'meter_point_id_missing',
+        title: METERING_POINT_CHECK_DIGIT_MESSAGE,
+        description: METERING_POINT_CHECK_DIGIT_MESSAGE,
         priority: 'critical',
         taskType: 'meter_point_id_missing',
       })

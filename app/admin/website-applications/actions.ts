@@ -1,5 +1,6 @@
 'use server'
 
+import { assertChangedIdCheckDigit } from '@/lib/metering/edielMeteringPointId'
 import { normalizeGridOwnerIdToOps } from '@/lib/grid-owners/platformGridOwnerResolver'
 
 import { revalidatePath } from 'next/cache'
@@ -501,6 +502,7 @@ function planApplicationMeteringPoint(application: ApplicationRecord, payload: R
     ?? cleanReviewText(metering.anlage_id)
     ?? null
   if (!meteringPointId) return null
+  assertChangedIdCheckDigit(meteringPointId)
 
   const common: Record<string, unknown> = {
     metering_point_id: meteringPointId,

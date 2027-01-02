@@ -1,3 +1,5 @@
+import { METERING_POINT_CHECK_DIGIT_MESSAGE } from '@/lib/metering/edielMeteringPointId'
+
 export const EXTERNAL_CONTRACT_SUCCESS_CREATED_MESSAGE =
   'Tack. Avtalet är mottaget och vi återkommer så snart vi har gått igenom din ansökan.'
 export const EXTERNAL_CONTRACT_SUCCESS_NEEDS_REVIEW_MESSAGE =
@@ -23,6 +25,7 @@ const ALLOWED_ERROR = new Set([
   EXTERNAL_CONTRACT_OFFER_UNAVAILABLE_MESSAGE,
   EXTERNAL_CONTRACT_COMPANY_NOT_FOUND_MESSAGE,
   EXTERNAL_CONTRACT_COMPANY_CLOSED_MESSAGE,
+  METERING_POINT_CHECK_DIGIT_MESSAGE,
 ])
 
 export function externalContractErrorFlash(error: unknown): string {

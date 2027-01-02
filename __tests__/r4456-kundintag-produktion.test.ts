@@ -50,7 +50,7 @@ describe('a customer specific contract for a production facility', () => {
     expect(io.commands).toEqual([])
     await expect(intake({ contractOfferId: 'consumption', siteType: 'consumption' })).rejects.toThrow('command captured')
     await expect(intake({ contractOfferId: 'production', siteType: 'production' })).rejects.toThrow('command captured')
-    await expect(intake({ contractOfferId: 'consumption', siteType: 'mixed', meterPointId: '735999900000000017' })).rejects.toThrow('command captured'); expect(io.commands.at(-1)!.metering_point).toMatchObject({ measurement_type: 'consumption' })
+    await expect(intake({ contractOfferId: 'consumption', siteType: 'mixed', meterPointId: '735999900000000016' })).rejects.toThrow('command captured'); expect(io.commands.at(-1)!.metering_point).toMatchObject({ measurement_type: 'consumption' })
     expect(io.commands.map(command => command.contract?.energy_direction)).toEqual([undefined, 'production', undefined])
   })
 })
@@ -68,7 +68,10 @@ it('binds only an identical, valid Swedish facility and point on new intake for 
   expect(await create(valid, valid)).toMatchObject({ ediel_metering_point_id: valid })
   expect(await create(valid, '735999888000000024')).not.toHaveProperty('ediel_metering_point_id')
   expect(await create(null, valid)).not.toHaveProperty('ediel_metering_point_id')
-  expect(await create(invalid, invalid)).not.toHaveProperty('ediel_metering_point_id')
+  const before = io.commands.length
+  await expect(intake({ facilityId: invalid, meterPointId: invalid, siteType: 'consumption' }))
+    .rejects.toThrow('Kontrollera mätpunkts-id. Sista siffran stämmer inte.')
+  expect(io.commands).toHaveLength(before)
   expect(await create(valid, valid, 'update_existing')).not.toHaveProperty('ediel_metering_point_id')
 })
 

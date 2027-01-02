@@ -105,7 +105,7 @@ function site(overrides: Partial<CustomerSiteRow> = {}): CustomerSiteRow {
     id: 'site-1',
     customer_id: 'customer-1',
     site_name: 'Villa Ekbacken',
-    facility_id: '735999000000000001',
+    facility_id: '735999000000000006',
     grid_owner_id: 'grid-owner-1',
     price_area_code: 'SE3',
     grid_area_code: 'STH',
@@ -121,7 +121,7 @@ function meteringPoint(overrides: Partial<MeteringPointRow> = {}): MeteringPoint
     company_id: 'company-1',
     customer_id: 'customer-1',
     site_id: 'site-1',
-    meter_point_id: '735999000000000001',
+    meter_point_id: '735999000000000006',
     ediel_reference: null,
     status: 'active',
     grid_owner_id: 'grid-owner-1',
@@ -212,11 +212,11 @@ describe('evaluateSiteSwitchReadiness (pure)', () => {
   })
 
   it('does not use Site A power of attorney for Site B', () => {
-    const siteB = site({ id: 'site-2', facility_id: '735999000000000002' })
+    const siteB = site({ id: 'site-2', facility_id: '735999000000000013' })
     const pointB = meteringPoint({
       id: 'mp-2',
       site_id: 'site-2',
-      meter_point_id: '735999000000000002',
+      meter_point_id: '735999000000000013',
     })
     const result = evaluateSiteSwitchReadiness({
       site: siteB,
@@ -402,6 +402,18 @@ describe('checkSupplierSwitchReadiness (unified gate)', () => {
 
     expect(result.ready).toBe(false)
     expect(result.blockers.map((blocker) => blocker.code)).toContain('grid_owner_not_verified')
+  })
+
+  it.each([[0, 'grid_owner_no_electronic_switch'], [1, 'grid_owner_not_verified']])('says plainly when the registry only has a metering route (%s switch routes)', async (prodatRouteCount, code) => {
+    collaboratorMocks.getGridOwnerVerification.mockResolvedValue({
+      gridOwnerId: 'grid-owner-1', verificationStatus: 'needs_route', canStartSupplierSwitch: false, canUseForProdat: false,
+      canUseForUtilts: true, prodatRouteCount, verifiedForCustomerFlow: false, nextAction: null,
+    })
+    const result = await checkSupplierSwitchReadiness(BASE_INPUT)
+    expect(result.ready).toBe(false)
+    const blocker = result.blockers.find((item) => item.source === 'grid_owner_verification')
+    expect(blocker?.code).toBe(code)
+    if (!prodatRouteCount) expect(blocker?.message).toBe('Nätägaren tar inte emot leverantörsbyten elektroniskt enligt registret. Bytet behöver ordnas direkt med nätägaren.')
   })
 
   it('propagates EDIEL route blockers', async () => {

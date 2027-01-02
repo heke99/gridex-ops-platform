@@ -193,6 +193,7 @@ export type MeteringPointRow = {
   meter_point_id: string | null;
   site_facility_id: string | null;
   ediel_reference: string | null;
+  ediel_metering_point_id?: string | null;
   status: MeteringPointStatus;
   measurement_type: MeasurementType;
   reading_frequency: ReadingFrequency;

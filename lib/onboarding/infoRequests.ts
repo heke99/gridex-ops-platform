@@ -1,4 +1,5 @@
 import { confirmedPointSite } from '@/lib/customers/siteFromSelectedPoint'
+import { assertActiveGridOwner } from '@/lib/grid-owners/activeGridOwner'
 import type { Z01TestBinding } from '@/lib/grid-owners/platformGridOwnerResolver'
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { applyPermissionMarketSource } from '@/lib/ediel/permissions/permissionMarketTransition';
@@ -15,10 +16,7 @@ import { prepareAndQueueProdatZ01FromDataRequest } from "@/lib/ediel/flows/proda
 import { resolveCustomerInfoOperationEnvironment } from "@/lib/ediel/customerInfoEnvironmentResolver";
 import { evaluateSiteFacilityIdentity } from "@/lib/customer-operations/customerIntakeOrchestrator";
 import { normalizeUuidOrNull, requireUuid } from "@/lib/validation/uuid";
-import {
-  makeCustomerOperationBlocker,
-  type CustomerOperationBlocker,
-} from "@/lib/customer-operations/blockers";
+import { makeCustomerOperationBlocker, type CustomerOperationBlocker } from "@/lib/customer-operations/blockers";
 import { Z01_FACILITY_IDENTIFIER_BLOCKER_CODE, Z01_FACILITY_IDENTIFIER_ROUTE_STATUS } from "@/lib/customer-operations/z01Prerequisites";
 
 export type CustomerOption = {
@@ -574,6 +572,8 @@ export async function resolveCustomerInfoRequestAnchors(input: {
       "Vald nätägare matchar inte anläggningens eller mätpunktens nätägare.",
     );
   }
+
+  if (!inferredGridOwnerId) await assertActiveGridOwner(companyId, requestedGridOwnerId);
 
   return {
     siteId: effectiveSiteId,

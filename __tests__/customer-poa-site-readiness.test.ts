@@ -53,10 +53,10 @@ const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0
 const company = uuid(1), customer = uuid(2), actor = uuid(3), siteA = uuid(4), siteB = uuid(5)
 const NOW = new Date('2026-10-14T10:00:00.000Z')
 function site(id = siteA): CustomerSiteRow {
-  return { id, company_id: company, customer_id: customer, status: 'active', site_name: id === siteA ? 'Anläggning A' : 'Anläggning B', facility_id: '735999000000000001', grid_owner_id: uuid(7), grid_area_code: 'TEST', price_area_code: 'SE3', move_in_date: '2026-10-01', current_supplier_name: 'Testleverantör', street: 'Testvägen 1', postal_code: '11122', city: 'Teststad' } as CustomerSiteRow
+  return { id, company_id: company, customer_id: customer, status: 'active', site_name: id === siteA ? 'Anläggning A' : 'Anläggning B', facility_id: '735999000000000006', grid_owner_id: uuid(7), grid_area_code: 'TEST', price_area_code: 'SE3', move_in_date: '2026-10-01', current_supplier_name: 'Testleverantör', street: 'Testvägen 1', postal_code: '11122', city: 'Teststad' } as CustomerSiteRow
 }
 function point(id = siteA): MeteringPointRow {
-  return { id: uuid(id === siteA ? 8 : 9), company_id: company, customer_id: customer, site_id: id, status: 'active', meter_point_id: '735999000000000001', grid_owner_id: uuid(7), grid_area_code: 'TEST', price_area_code: 'SE3' } as MeteringPointRow
+  return { id: uuid(id === siteA ? 8 : 9), company_id: company, customer_id: customer, site_id: id, status: 'active', meter_point_id: '735999000000000006', grid_owner_id: uuid(7), grid_area_code: 'TEST', price_area_code: 'SE3' } as MeteringPointRow
 }
 function poa(extra: Row = {}): PowerOfAttorneyRow {
   return { id: uuid(10), company_id: company, customer_id: customer, site_id: siteA, customer_site_id: null, scope: 'supplier_switch', signed_scope_snapshot: [], scope_summary: {}, status: 'signed', accepted_at: '2026-10-01T10:00:00Z', signed_at: '2026-10-01T10:00:00Z', legal_text_version_id: null, valid_from: '2026-10-01', valid_to: null, valid_until: null, expires_at: null, revoked_at: null, signer_name: 'Testperson', signer_identity_number: '200001010000', method: 'admin_recorded', document_id: uuid(11), document_path: 'synthetic/poa.pdf', fullmakt_snapshot: {}, evidence_payload: {}, source: 'admin_upload', created_at: '2026-10-01T10:00:00Z', reference: null, notes: null, updated_at: '2026-10-01T10:00:00Z', created_by: null, updated_by: null, ...extra } as PowerOfAttorneyRow

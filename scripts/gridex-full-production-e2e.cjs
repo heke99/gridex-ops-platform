@@ -88,9 +88,9 @@ function runnerArtifactPaths(report) {
   const split = report.results.filter(row => row.unit_parts !== undefined)
   if (split.length) {
     if (report.mode !== 'full' || split.length !== 1 || split[0].id !== 'unit-integration-tests'
-      || split[0].script !== 'test' || split[0].unit_parts !== 4) throw Error('runner_unit_plan_unqualified')
+      || split[0].script !== 'test' || split[0].unit_parts !== 6) throw Error('runner_unit_plan_unqualified')
     paths.push('ordinary-unit/execution.json')
-    for (let part = 1; part <= 4; part++) {
+    for (let part = 1; part <= 6; part++) {
       paths.push(`ordinary-unit/part-${part}-execution.json`, `ordinary-unit/part-${part}-vitest-file-receipt.json`)
     }
   }
@@ -214,6 +214,8 @@ const coverageWorkflowDigests = [
   'b3bd73e2843db5d484d6b7993479474a4dcf6bb5c4081032187ba9cfa535825c',
   '1dcbc4b09820591cc50d27c57c21a6665ba12e2ef67e378aee9ba260cc0f5571',
   'eae155a92d098c2d5b57dab7b9fb80e85c2ebda92b1fc471844c75bf04032ff9',
+  // Den vanliga provsviten körs i sex delar och täckningen i åtta. Sammanslagningen och fillistan är oförändrade.
+  '81fe95b4054baf1e2362bbdcc4fe3fac5c6dab6430624bb0504edf4240b8e5e5',
 ]
 const documentBinding = { id: 'coverage_document_integrity', sourceFile: 'scripts/check-ediel-masterplan-v2.cjs',
   sourceSha256: '4ed209736d9aa05ca07e56943bb043b62e36f26069a96771c34d03f90a96591c',
@@ -794,7 +796,7 @@ function runStep(step) {
 
   const started = Date.now()
   // The matrix already ran npm test. Rebuild the catalog here and verify every
-  // file against the original four receipts instead of running the suite twice.
+  // file against the original six receipts instead of running the suite twice.
   const mergeUnits = unitParts && step.id === 'unit-integration-tests'
   const command = !mergeUnits && step.kind === 'npm' ? 'npm' : process.execPath
   const args = mergeUnits
@@ -833,7 +835,7 @@ function runStep(step) {
   }
   return {
     ...step,
-    ...(mergeUnits && status === 'passed' && { unit_parts: 4 }),
+    ...(mergeUnits && status === 'passed' && { unit_parts: 6 }),
     status,
     exit_code: exitCode,
     signal: result.signal || null,

@@ -14,6 +14,7 @@ import { canonicalSwedishOrganizationNumber, canonicalSwedishPersonalNumber } fr
 import { triggerEmailEvent } from "@/lib/email/emailEvents";
 import type { PublicContractOffer } from "@/lib/website/publicContracts";
 import { buildAgreementPdfAttachment } from "@/lib/customer-contracts/agreementPdf";
+import { acceptedMeteringMethodLabel } from "@/lib/customer-contracts/contractMeteringMethod";
 import { frozenPriceLines, frozenPriceSummary } from "@/lib/customer-contracts/frozenPriceDisplay";
 import { isProductionOffersClosed, PRODUCTION_OFFERS_CLOSED, PRODUCTION_OFFERS_CLOSED_MESSAGE } from "@/lib/production/offerGate";
 import { requireContractRecordsAvailable } from "@/lib/ediel/retention/customerRecordClasses";
@@ -487,6 +488,7 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
           tenantSnapshotSha256: company.snapshotSha256,
           evidenceId: `contract:${input.contract.id}`,
           priceLines: frozenPriceLines(acceptedPrice.snapshot),
+          meteringMethod: acceptedMeteringMethodLabel(signature),
           bindingMonths: signedTerms?.data?.binding_months ?? null,
           noticeMonths: signedTerms?.data?.notice_months ?? null,
           noticeDays: signedTerms?.data?.notice_days ?? null,

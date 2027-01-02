@@ -16,6 +16,7 @@ import { findCustomerSiteById, listCustomerAuthorizationDocumentsByCustomerId, l
 
 import { createGridOwnerDataRequest, createOutboundRequest, findOpenOutboundBySource, updateGridOwnerDataRequestStatus } from "@/lib/cis/db"
 
+import { assertActiveGridOwner } from '@/lib/grid-owners/activeGridOwner'
 import { createCustomerInfoRequest, queueCustomerInfoRequestForDispatch } from "@/lib/onboarding/infoRequests"
 import { createMissingPowerOfAttorneyBlocker, ensureAuthorizationScopeFromPowerOfAttorney, getLatestSignedPowerOfAttorneyForCustomer, getSignedPowerOfAttorneyCoverage, resolveCustomerBlockersAfterSignedPowerOfAttorney } from "@/lib/operations/powerOfAttorneyWorkflow"
 import { prepareManualServicePermission } from '@/lib/ediel/services/manualPermission'
@@ -619,6 +620,7 @@ export async function createCustomerDataRequestPackageAction(
     customerId,
     powerOfAttorneyId: selectedPowerOfAttorneyId,
   });
+  await assertActiveGridOwner(companyId, gridOwnerId);
 
   if (!gridOwnerId && siteId) {
     const site = await findCustomerSiteById(supabaseService, siteId);

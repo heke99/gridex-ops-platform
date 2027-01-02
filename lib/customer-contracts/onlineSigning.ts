@@ -11,6 +11,8 @@ import { getNewBusinessWait } from "./waitingNewBusiness";
 import { consentContractType, ensureDynamicPriceConsentForSigning } from "@/lib/customer-legal/dynamicPriceConsent";
 import { dynamicPriceContractType } from "@/lib/customer-legal/obligations";
 import { contractStartDateForEmail } from "@/lib/email/contractStartDate";
+import { bindAssociationDraft, completeOwnDraftBasis, draftCanBeRepaired } from '@/lib/customer-contracts/ownDraftBasis';
+import { signingRefusalMessage } from '@/lib/customer-contracts/signingRefusal';
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery';
 import { tenantDb } from '@/lib/supabase/tenantDb';
 import "server-only";
@@ -32,6 +34,7 @@ import { supabaseService } from "@/lib/supabase/service";
 import { INVOICE_FEE_REFUSAL_CODE, INVOICE_FEE_REFUSED_MESSAGE, isInvoiceFeeRefusal } from "@/lib/customer-contracts/invoiceFeeRule";
 import { isProductionOffersClosed, PRODUCTION_OFFERS_CLOSED, PRODUCTION_OFFERS_CLOSED_MESSAGE } from "@/lib/production/offerGate";
 import { withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
+import { acceptedMeteringMethodLabel, signedMeteringMethod } from "./contractMeteringMethod";
 import { frozenPriceLines, frozenPriceSummary, pricingFacts } from "./frozenPriceDisplay";
 import { companyEmailContext } from "@/lib/website/customerApplicationCommunication";
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments';
@@ -350,11 +353,14 @@ export async function sendOnlineContractSignatureRequest(input: {
 }) {
   await requireContractRecordsAvailable({ companyId: input.companyId, contractId: input.contractId });
   const contact = await requireSignatureContact(input);
-  await requireOnlineSigningPossible(input);
+  // Ett avtal med handskrivet pris får sin villkorsversion först när databasen gör det klart, i samma steg som utskicket köas.
+  const versionComesLater = await completeOwnDraftBasis(input);
+  if (versionComesLater) await bindAssociationDraft(input);
+  else await requireOnlineSigningPossible(input);
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
     name: 'gridex_queue_customer_contract_signature_command_v1',
     args: Record<string, unknown>,
-  ) => PromiseLike<{ data: unknown; error: { message?: string } | null }>;
+  ) => PromiseLike<{ data: unknown; error: { message?: string; details?: string | null; hint?: string | null } | null }>;
   const args = {
     p_company_id: input.companyId,
     p_customer_id: input.customerId,
@@ -373,6 +379,7 @@ export async function sendOnlineContractSignatureRequest(input: {
     }
     if (isProductionOffersClosed(error)) throw new Error(PRODUCTION_OFFERS_CLOSED_MESSAGE);
     if (isInvoiceFeeRefusal(error)) throw new Error(INVOICE_FEE_REFUSED_MESSAGE);
+    if (signingRefusalMessage(error)) throw new Error(signingRefusalMessage(error, await draftCanBeRepaired(input))!);
     if (error) throw new Error('Signeringslänkens läge kunde inte bekräftas. Kontrollera befintliga länkar och utskick innan du skapar en ny länk.');
     return data;
   }
@@ -457,6 +464,8 @@ export async function sendOnlineContractSignatureRequest(input: {
     request.channel !== args.p_channel || typeof receipt.replayed !== 'boolean') {
     throw new Error('signature_command_receipt_invalid');
   }
+  // Databasen nekar hela steget om versionen saknas. Samma kontroll som för andra avtal görs ändå före den direkta sändningen.
+  if (versionComesLater) await requireOnlineSigningPossible(input);
   let deliveryStatus = requiredString(receipt.delivery_status, 'signature_command_delivery_missing');
   if (!receipt.replayed && deliveryStatus === 'queued') {
     try {
@@ -707,6 +716,7 @@ async function ensureSignedContractDocument(receipt: OnlineSignatureReceipt, bas
       contractState.tenant_communication_snapshot_sha256 ?? company.snapshotSha256,
     evidenceId: `signature-request:${receipt.request_id}`,
     priceLines: frozenPriceLines(receipt.pricing_snapshot),
+    meteringMethod: acceptedMeteringMethodLabel(basis.signed),
     monthlyFeeSek: price.monthlyFeeSek,
     invoiceFeeSek: price.invoiceFeeSek,
     spotMarkupOrePerKwh: price.spotMarkupOrePerKwh,
@@ -949,7 +959,7 @@ export async function finalizeOnlineContractSignature(input: {
       p_poa_scopes: input.powerOfAttorneyAccepted === true ? ONLINE_POA_SCOPES : [],
       p_poa_terms_version: input.powerOfAttorneyTermsVersion ?? null,
   };
-  const method = input.requestedMeteringMethod;
+  const method = pending && !pending.signed_at ? signedMeteringMethod(pending, input.requestedMeteringMethod) : input.requestedMeteringMethod;
   // An internal offer always takes v4. The server contributes the exact reviewed
   // source only after the submitted display digest matched this receipt.
   const order = pending.switchStart ? {

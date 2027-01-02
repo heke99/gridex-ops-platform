@@ -61,7 +61,7 @@ async function resolveOrCreateAgreementGridOwner(params: {
   const newPhone = text(params.formData, 'new_grid_owner_phone')
 
   const query = () => supabaseService.from('grid_owners').select('id,name,org_number,ediel_id,company_id', { count: 'exact' })
-    .or(`company_id.is.null,${postgrestEq('company_id', params.companyId)}`)
+    .or(`company_id.is.null,${postgrestEq('company_id', params.companyId)}`).eq('is_active', true)
   if (selectedGridOwnerId) {
     const { data, error } = await query().eq('id', selectedGridOwnerId).maybeSingle()
     if (error) throw error

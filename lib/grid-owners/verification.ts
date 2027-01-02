@@ -36,6 +36,8 @@ export type GridOwnerVerification = {
   canStartSupplierSwitch: boolean
   reasons: string[]
   nextAction: string | null
+  /** Bolagets driftläge stoppade bytet innan nätägarens väg prövades. */
+  switchHold?: 'company_test' | 'company_production_inactive'
 }
 
 function missingSchema(error: unknown): boolean {
@@ -116,7 +118,9 @@ export async function getGridOwnerVerification(gridOwnerId: string | null | unde
   const environment = scope.environment === 'company'
     ? await (await import('@/lib/ediel/flows/switchEnvironment')).resolveSwitchRuntimeEnvironment({ companyId }).catch(() => null)
     : scope.environment
-  if (environment !== 'production') return held
+  if (environment !== 'production') {
+    return { ...held, switchHold: environment === null ? 'company_production_inactive' : 'company_test' }
+  }
   const proof = await verifiedSupplierSwitch(companyId, gridOwnerId)
   return proof && proof.routeReadiness.grid_owner_ediel_id === result.edielId ? { ...result, canStartSupplierSwitch: true } : held
 }

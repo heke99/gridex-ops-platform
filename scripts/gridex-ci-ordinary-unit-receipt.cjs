@@ -2,20 +2,21 @@
 'use strict'
 
 // Without arguments: the whole ordinary suite in one run.
-// --part=n/4: one deterministic part of the catalog. --merge=<directory>: the parts
+// --part=n/6: one deterministic part of the catalog. --merge=<directory>: the parts
 // must all have passed on this checkout, and together be the catalog exactly once.
-// --merge-full: only the full E2E job, with all four parts from this exact attempt.
+// --merge-full: only the full E2E job, with all six parts from this exact attempt.
 
 const { isUtf8 } = require('node:buffer')
 const { execFileSync, spawnSync } = require('node:child_process')
 const { createHash, randomUUID } = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
+const { balancedParts } = require('./lib/balanced-unit-parts.cjs')
 
 const root = path.resolve(__dirname, '..')
-const partCount = 4
+const partCount = 6
 const [mode, ...extraArguments] = process.argv.slice(2)
-const partIndex = Number(/^--part=([1-9])\/4$/.exec(mode ?? '')?.[1] ?? 0)
+const partIndex = Number(/^--part=([1-9])\/6$/.exec(mode ?? '')?.[1] ?? 0)
 const fullMerge = mode === '--merge-full'
 const mergeDirectory = fullMerge
   ? path.join(process.env.RUNNER_TEMP || '', 'gridex-full-unit-parts')
@@ -113,11 +114,8 @@ function verifyReceipt(data, run = { unitRunId: runId, workflowJob: binding, exp
     JSON.stringify(observedFiles) === JSON.stringify(run.expectedFiles)
 }
 
-/** Every file belongs to exactly one part. The path decides, so the same catalog always gives the same parts. */
-function partFiles(files, index) {
-  const order = files.map((file) => [digest(file), file]).sort(([a], [b]) => (a < b ? -1 : 1))
-  return order.filter((_, position) => position % partCount === index - 1).map(([, file]) => file).sort()
-}
+/** Every file belongs to exactly one part. The same checkout always gives the same parts. */
+const partFiles = (files, index) => balancedParts(files, partCount)[index - 1].sort()
 
 function mergeParts(files) {
   const directory = path.resolve(root, mergeDirectory)

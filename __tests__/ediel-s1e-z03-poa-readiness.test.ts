@@ -17,7 +17,7 @@ const NOW = new Date('2026-12-07T10:00:00.000Z')
 const site = { id: SITE, company_id: COMPANY, customer_id: CUSTOMER, status: 'active', site_name: 'A', grid_owner_id: uuid(7),
   grid_area_code: 'ABC', price_area_code: 'SE3', move_in_date: '2026-12-01', current_supplier_name: 'Leverantör' } as CustomerSiteRow
 const point = (id: string, status = 'active') => ({ id, company_id: COMPANY, customer_id: CUSTOMER, site_id: SITE, status,
-  meter_point_id: '735999000000000001', grid_owner_id: uuid(7), grid_area_code: 'ABC', price_area_code: 'SE3' }) as MeteringPointRow
+  meter_point_id: '735999000000000006', grid_owner_id: uuid(7), grid_area_code: 'ABC', price_area_code: 'SE3' }) as MeteringPointRow
 const poa = (extra: Record<string, unknown> = {}) => ({ id: uuid(10), company_id: COMPANY, customer_id: CUSTOMER, site_id: SITE,
   metering_point_id: POINT_A, scope: 'supplier_switch', signed_scope_snapshot: ['supplier_switch'], status: 'signed',
   accepted_at: '2026-12-01T10:00:00Z', signed_at: '2026-12-01T10:00:00Z', valid_from: '2026-12-01', valid_to: null,

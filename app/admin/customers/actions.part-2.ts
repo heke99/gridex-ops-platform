@@ -37,6 +37,7 @@ import { buildAdminIntakeIdempotencyKey } from './actions.part-3'
 import { calculatedEarliestStartDate } from '@/lib/website/customerApplicationShared'
 import { intakeAreaPrices } from '@/lib/customers/intakeAreaPrices'
 import { MIXED_INTERVAL_IMPORT_MESSAGE } from '@/lib/customer-contracts/mixedInterval'
+import { FIXED_PRICE_AREA_REQUIRED_MESSAGE, manualPricingGaps } from '@/lib/customer-contracts/manualPricingBasis'
 import { buildIntakePriceSnapshot, intakeMixedInterval } from '@/lib/customers/intakePriceSnapshot'
 import { confirmStaffDynamicPriceConsentForImport, STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
 import { dynamicPriceContractType, isDynamicPriceContract } from '@/lib/customer-legal/obligations'
@@ -875,6 +876,13 @@ export async function createCustomerGraph(
     if (pricingErrors.fixedPriceOrePerKwh) intakeFieldErrors.fixedPriceOrePerKwh = pricingErrors.fixedPriceOrePerKwh;
     if (pricingErrors.spotMarkupOrePerKwh) intakeFieldErrors.spotMarkupOrePerKwh = pricingErrors.spotMarkupOrePerKwh;
     if (pricingErrors.overrideReason) intakeFieldErrors.overrideReason = pricingErrors.overrideReason;
+    if (!offer) {
+      const gaps = manualPricingGaps({ contractType: params.contractTypeOverride, fixedPriceOrePerKwh: params.fixedPriceOrePerKwh, priceArea: params.priceAreaCode, optionalFeeLines: params.optionalFeeLines, sendForSigning: Boolean(agreedChoice?.ok && agreedChoice.sendSigningLink) });
+      if (gaps.priceArea) intakeFieldErrors.priceAreaCode = FIXED_PRICE_AREA_REQUIRED_MESSAGE;
+      if (gaps.fixedPrice) intakeFieldErrors.fixedPriceOrePerKwh = gaps.fixedPrice;
+      if (gaps.optionalFeeLines) intakeFieldErrors.optionalFeeLines = gaps.optionalFeeLines;
+      if (gaps.contractType) intakeFieldErrors.contractTypeOverride = gaps.contractType;
+    }
     if (Object.keys(intakeFieldErrors).length > 0) {
       throw createValidationErrorFromFieldErrors(intakeFieldErrors);
     }
@@ -934,10 +942,11 @@ export async function createCustomerGraph(
   const calculatedStart = switchMode === "earliest_possible" ? calculatedEarliestStartDate() : null;
   const contractStartDate = calculatedStart ?? normalizeOptionalString(params.contractStartDate);
   const intakePriceSnapshot = hasContract ? buildIntakePriceSnapshot({ ...params, contractStartDate }, offer, contractType) : null;
-  // A simple manual PDF contract has no prior canonical customer selection.
-  // Keep its exact prices on the unsigned contract; the real import creates its
-  // first immutable receipt. Catalog/complex selections are never inferred.
-  const deferManualPdfReceipt = hasContract && hasSignedAgreement && !offer
+  // A simple manual contract has no prior canonical customer selection.
+  // Keep its exact prices on the unsigned contract; the real import or the
+  // signing request creates its first immutable receipt, with every price row.
+  // Catalog/complex selections are never inferred.
+  const deferManualReceipt = hasContract && !offer
     && !params.optionalFeeLines?.length
     && ['fixed','variable_monthly','variable_hourly','variable_quarterly'].includes(contractType);
 
@@ -1059,7 +1068,7 @@ export async function createCustomerGraph(
           contract_offer_id: offer?.id ?? null,
           ...(productionContract ? { energy_direction: "production" } : {}),
           source_type: params.contractOfferId && !params.overrideReason ? "catalog" : "manual_override",
-          price_snapshot: deferManualPdfReceipt ? intakePriceSnapshot?.snapshot_json : undefined,
+          price_snapshot: deferManualReceipt ? intakePriceSnapshot?.snapshot_json : undefined,
           status: contractStatus,
           contract_name: offer?.name ?? "Kundspecifikt avtal",
           contract_type: contractType,
@@ -1111,7 +1120,7 @@ export async function createCustomerGraph(
           updated_by: params.actorUserId,
         }
       : null,
-    price_snapshot: deferManualPdfReceipt ? null : intakePriceSnapshot,
+    price_snapshot: deferManualReceipt ? null : intakePriceSnapshot,
     legal: hasSignedAgreement || signedScopes.length > 0
       ? {
           terms_version: offer?.terms_version ?? "v1",

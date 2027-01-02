@@ -78,3 +78,11 @@ it.each(['customer_id','company_id','contract_id','signature_request_id'])('inge
   expect(io.wake).not.toHaveBeenCalled()
   expect(io.mail).not.toHaveBeenCalled()
 })
+it('webbavtalets PDF visar mätmetoden bara när kunden har godkänt den, aldrig ur priset',async()=>{
+  await dispatchInitialWebsiteApplicationEmails(change({requested_metering_method:'Z04'}))
+  expect(io.generated.mock.calls[0][0]).toMatchObject({meteringMethod:'Kvartsmätning'})
+  const unanswered=change()
+  Object.assign(unanswered.publicOffer!,{contract_type:'variable_quarterly',pricing_snapshot:{interval_resolution:'quarter_hour'}})
+  await dispatchInitialWebsiteApplicationEmails(unanswered)
+  expect(io.generated.mock.calls[1][0]).toMatchObject({meteringMethod:null})
+})

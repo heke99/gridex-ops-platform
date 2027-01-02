@@ -1,3 +1,4 @@
+import { METERING_POINT_CHECK_DIGIT_MESSAGE } from '@/lib/metering/edielMeteringPointId'
 import { randomUUID } from 'node:crypto'
 import { CUSTOMER_ASSERTION_HEADER, gateCustomerAssertion } from '@/lib/customer-portal/customerAssertion'
 import { NextRequest, NextResponse } from 'next/server'
@@ -434,6 +435,12 @@ export function handleCustomerPortalRouteError(input: {
       status: 422,
       code: 'POWER_OF_ATTORNEY_DOCUMENT_REQUIRED',
       message: 'Fullmakten måste hänvisa till ett publicerat fullmaktsdokument.',
+    },
+    {
+      pattern: /METERING_POINT_CHECK_DIGIT_INVALID/i,
+      status: 422,
+      code: 'METERING_POINT_CHECK_DIGIT_INVALID',
+      message: METERING_POINT_CHECK_DIGIT_MESSAGE,
     },
     {
       pattern: /FACILITY_REFERENCE_NOT_FOUND/i,
