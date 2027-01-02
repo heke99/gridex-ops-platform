@@ -52,15 +52,16 @@ Mätvärden, utkast, rättelse och avslut kördes i ett eget bolag där leverans
 ## Fel som inte stoppar första kunden
 
 1. **Uppgiften efter ett nej från nätägaren säger inte varför.** Den säger bara "BGM 34. Korrigera PRODAT-felet". Orsaken, till exempel fel kund-id, syns inte i uppgiften (`AT-57`, `N08`). Ny anmälan med knappen fungerar (`N08c`).
+2. **En bekräftelse (Z04) med okänd anläggning får inget automatiskt nej** när meddelandet hör till ett pågående byte. En person får en uppgift och måste svara inom 30 minuter (`AT-08`). Samma som i tidigare versioner.
 
 Gräns att känna till:
 - Mätarbyte besvaras automatiskt bara när bytet skapades före leveransstart. Annars får en person en uppgift med 30 minuters frist (`AT-60`, `Z10REN`). Vanliga nya kunder påverkas inte.
 
 ## Simuleringsfallen
 
-Av de sparade fallen har de allra flesta alla kontroller rätt. Inga nya fel jämfört med tidigare versioner, utom felet ovan. Övriga avvikelser kommer från gammalt facit eller mitt startläge:
+142 av 171 sparade fall har alla kontroller rätt. Resten är genomgångna. Inga nya fel jämfört med tidigare versioner, utom felet ovan. Övriga avvikelser kommer från gammalt facit eller mitt startläge:
 - Ägarens beslut gäller i stället för facit: `AT-02` (blanktecken), `UTL-06-TIM4` (fyra decimaler).
-- Gammalt facit eller ersatt av ett annat prov: `AT-08`, `AT-12`, `AT-13`, `AT-18`, `AT-28`, `AT-33`, `N04`, `N07`, `N08b`, `N10`, `UI01` och filnedladdningen i `MAIN04`. Filen är provad rätt i `MAIN05-FIL`.
+- Gammalt facit eller ersatt av ett annat prov: `AT-12`, `AT-13`, `AT-18`, `AT-28`, `AT-33`, `N04`, `N07`, `N08b`, `N10`, `UI01` och filnedladdningen i `MAIN04`. Filen är provad rätt i `MAIN05-FIL`.
 - `AT-28-fortsatt`: provets inloggning saknar giltig session. Den riktiga läsvägen ger alla 96 värden.
 - `TYST-E66`: bedöms för hand. Larmet kommer som det ska.
 
