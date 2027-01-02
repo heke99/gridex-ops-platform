@@ -1,3 +1,4 @@
+import { accessRefusal } from '@/lib/admin/accessRefusal'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { redirect } from 'next/navigation'
 import { isPlatformAdminContext, requireAdminPageAccess } from '@/lib/admin/guards'
@@ -17,7 +18,7 @@ export default async function CompanyActorStatusPage({
   const params = (await searchParams) ?? {}
   const admin = await requireAdminPageAccess({ anyOf: ['communication.read', 'users.read'] })
   if (!isPlatformAdminContext(admin)) {
-    redirect('/admin')
+    redirect(accessRefusal.platform)
   }
   const scope = await getOperationalCompanyScope(admin.userId)
   const summary = scope.companyId ? await getActorTestingSummary(scope.companyId) : null

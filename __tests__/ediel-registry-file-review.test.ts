@@ -94,7 +94,7 @@ it('requires superadmin for the form, page and action without accepting an actor
   form.set('source',new File([new Uint8Array(body)],'companies.xml'))
   form.set('userId','someone-else')
   await expect(previewActorFile(form)).rejects.toThrow('/admin/ediel/actors')
-  await expect(ReviewPage({searchParams:Promise.resolve({preview:previewId})})).rejects.toThrow('/admin/ediel/actors')
+  await expect(ReviewPage({searchParams:Promise.resolve({preview:previewId})})).rejects.toThrow('/no-access?konto=superadmin')
   expect(rpc).not.toHaveBeenCalled()
 })
 it('does not trust a stale comparison or a different receipt id',async()=>{

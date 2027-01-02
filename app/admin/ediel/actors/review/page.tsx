@@ -1,3 +1,4 @@
+import { accessRefusal } from '@/lib/admin/accessRefusal'
 import Link from 'next/link'
 import { ElectricityChangesPreview } from './ElectricityChangesPreview'
 import { redirect } from 'next/navigation'
@@ -194,7 +195,7 @@ function fileDecisionPanel(item:ArchivedReview,drift:boolean,saved:Awaited<Retur
 
 export default async function ReviewPage({searchParams}:{searchParams:Promise<{preview?:string;error?:string}>}) {
   const {roles,userId,companyId}=await requirePlatformAdminAccess()
-  if (!roles.some(isPlatformSuperAdminRole)) redirect('/admin/ediel/actors')
+  if (!roles.some(isPlatformSuperAdminRole)) redirect(accessRefusal.superAdmin)
   const {preview,error}=await searchParams
   const review = preview ? await readReview(userId,preview).catch(()=>null) : null
   const saved=review ? await readFileDecision(userId,review.item).catch(()=>undefined) : undefined

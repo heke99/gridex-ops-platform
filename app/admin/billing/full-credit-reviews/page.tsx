@@ -1,3 +1,4 @@
+import { accessRefusal } from '@/lib/admin/accessRefusal'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -13,7 +14,7 @@ export default async function FullCreditFinanceReviewPage({ searchParams }: Prop
   const financePermission = 'billing_adjustment.full_credit_decide'
   const admin = await requirePermissionServer(financePermission)
   // This financial permission is granted explicitly to the selected company.
-  if (!admin.permissions.includes(financePermission)) redirect('/admin')
+  if (!admin.permissions.includes(financePermission)) redirect(accessRefusal.fullCredit)
   const canReadBilling = admin.isPlatformAdmin || admin.permissions.includes('billing_underlay.read')
   const { intent } = await searchParams
   const requestedId = typeof intent === 'string' ? intent.trim() : ''

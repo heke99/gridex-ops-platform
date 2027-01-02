@@ -6,7 +6,7 @@
 // boundary with the context the database returns for each actor). The registry
 // loader holds both companies.
 // Observed outcome: an admin of company A (a tenant admin, not a platform admin)
-// is redirected to /admin/company-settings before any company is listed; a
+// is redirected to /no-access?konto=plattform before any company is listed; a
 // platform admin gets the page with companies A and B (positive control).
 // Stubbed: the session user / canonical context rpc, the selected-company
 // cookie, operational membership listing, the governance loader, server
@@ -79,9 +79,9 @@ beforeEach(() => {
 const open = async () => (await import('@/app/admin/companies/page')).default({ searchParams: Promise.resolve({}) })
 
 describe('ADM-02 platform company registry', () => {
-  it('redirects an admin of company A to company settings before any company is listed', async () => {
+  it('redirects an admin of company A to the platform account explanation before any company is listed', async () => {
     io.userId = adminA
-    await expect(open()).rejects.toThrow('REDIRECT /admin/company-settings')
+    await expect(open()).rejects.toThrow('REDIRECT /no-access?konto=plattform')
     expect(io.governance).not.toHaveBeenCalled()
     expect(io.marks).not.toHaveBeenCalled()
   })

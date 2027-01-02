@@ -53,14 +53,14 @@ describe('platform admin guard and the server-validated is_platform_admin flag',
   it('denies an ordinary user', async () => {
     context({ is_platform_admin: false })
     await expect(requirePlatformAdminActionAccess()).rejects.toThrow(DENIED)
-    await expect(requireAdminAccess()).rejects.toThrow('redirect:/login')
+    await expect(requireAdminAccess()).rejects.toThrow('redirect:/no-access?konto=personal')
   })
 
   it('does not make a tenant admin a platform admin', async () => {
     context({ is_platform_admin: false, selected_company_id: COMPANY, roles: ['company_admin'], permissions: ['customers.read', 'users.manage'] })
     io.memberships = [{ companyId: COMPANY, companyStatus: 'active' }]
     await expect(requirePlatformAdminActionAccess()).rejects.toThrow(DENIED)
-    await expect(requirePlatformAdminAccess()).rejects.toThrow('redirect:/admin/company-settings')
+    await expect(requirePlatformAdminAccess()).rejects.toThrow('redirect:/no-access?konto=plattform')
     await expect(requireAdminAccess()).resolves.toMatchObject({ isAdmin: true, isPlatformAdmin: false, companyId: COMPANY })
   })
 

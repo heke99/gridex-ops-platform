@@ -1,7 +1,8 @@
+import { accessRefusal } from '@/lib/admin/accessRefusal'
 import { NextResponse, type NextRequest } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { getSafeNextPath } from '@/lib/auth/urls'
-import { CUSTOMER_PORTAL_LANDING, DEFAULT_STAFF_LANDING, decidePostLoginPath, userHasStaffAccess } from '@/lib/auth/postLoginDestination'
+import { DEFAULT_STAFF_LANDING, decidePostLoginPath, userHasStaffAccess } from '@/lib/auth/postLoginDestination'
 import { getSupabasePublicEnv } from '@/lib/env/supabasePublic'
 import { contentSecurityPolicy, createCspNonce, hasRouteContentSecurityPolicy } from '@/lib/security/securityHeaders'
 
@@ -227,7 +228,7 @@ async function authProxy(request: NextRequest, requestHeaders: Headers) {
 
   if (user && (pathname.startsWith('/admin') || pathname.startsWith('/dashboard'))
     && !await userHasStaffAccess(user.id, supabase)) {
-    return redirectWithSession(CUSTOMER_PORTAL_LANDING)
+    return redirectWithSession(accessRefusal.staff)
   }
 
   if (user && isPlatformAdminPath(pathname)) {
@@ -236,7 +237,7 @@ async function authProxy(request: NextRequest, requestHeaders: Headers) {
       return authServiceUnavailable(request, 'platform_admin_roles', error)
     }
     if (!allowed) {
-      return NextResponse.redirect(new URL('/admin/company-settings', request.url))
+      return redirectWithSession(accessRefusal.platform)
     }
   }
 
