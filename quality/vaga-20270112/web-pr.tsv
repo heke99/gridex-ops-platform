@@ -1,0 +1,43 @@
+Referens	Datum för senaste commit	SHA	Jämförelse	Avvikande filer	Borttagna i förslag	Kontrollera först	Gemensam bas
+#106	2026-12-12	019e543a2dcf791c988871a80babe3adb10690ec	Divergerad	15	0	app/(public)/elavtal/page.tsx	dc9bd9fe4a26
+#107	2026-12-12	f67c357b58dba7134afa79ed228dd3577d4d05e7	Divergerad	12	0	lib/ops/contract.ts	dc9bd9fe4a26
+#104	2026-12-11	e9192131398fe55db6f90655fa6b3861bd7a08fc	Unika provfiler	21	0	app/(public)/energiguide/EnergyGuide.tsx	dc9bd9fe4a26
+#74	2026-12-10	db91af6cff0ae6814d3bc5a224f747c1cc517b16	Unika provfiler	15	0	app/(public)/energiguide/EnergyGuide.tsx	dc9bd9fe4a26
+#76	2026-12-10	7ba8eaae4d3a4be10f30c0de7cf096baa505d6db	Kod att jämföra	23	0	app/(public)/laddning/PwaRegistration.tsx	dc9bd9fe4a26
+#86	2026-12-10	18c9b8506cb71c62515770e358e8c7a8ff963399	Divergerad	3	0	app/mina-sidor/laddning/flottkostnader/[month]/page.tsx	ce1d8d450bb9
+#88	2026-12-10	77c3017213f6be4f9ef933771a01039e78e6ce47	Kod att jämföra	13	0	app/mina-sidor/laddning/ChargingHistoryNavigation.tsx	ce1d8d450bb9
+#90	2026-12-10	b17c03b4d80e5d7d8206585503ebf42b190ecf58	Unika provfiler	17	0	app/(public)/energiguide/EnergyGuide.tsx	dc9bd9fe4a26
+#92	2026-12-10	754c133408533811fd64150d58d3825cc4a9af72	Unika provfiler	18	0	app/(public)/energiguide/EnergyGuide.tsx	dc9bd9fe4a26
+#94	2026-12-10	4071efab01cabf10b349e6948d5f7cfaf102d613	Divergerad	4	0	apps/mobile/src/ChargingPanel.tsx	a1fc682c8ac3
+#95	2026-12-10	8e5d83ad97142f28b5a2cb4618c9846680c4ba88	Divergerad	7	0	app/mina-sidor/laddning/bestallningar/page.tsx	4a1077093f7d
+#96	2026-12-10	5799371e6a65fe8cffc6d6f1f7ba78bbbd440bcf	Unika provfiler	19	0	app/(public)/energiguide/EnergyGuide.tsx	dc9bd9fe4a26
+#98	2026-12-10	6ae7f1137a02afb5071004a7937d890cc578c894	Divergerad	3	0	apps/mobile/package-lock.json	dc9bd9fe4a26
+#66	2026-11-11	ddf21be2178ef62c0b6c722fe3daea70ef9a34b5	Kod att jämföra	24	0	lib/ops/elklartDemo.ts	81e1323ca271
+#61	2026-11-10	33d42566ff34d5b332f6c529bbf204e13d1af881	Divergerad	4	0	apps/mobile/src/ContractActions.tsx	4b96e1f0b502
+#62	2026-11-10	ce315d644634372bf902279e5662560260968a16	Kod att jämföra	13	0	apps/mobile/src/marketPrices.ts	4b96e1f0b502
+#63	2026-11-10	00371a8a1578d9340cb4acadafd6e4168d3862d1	Divergerad	3	0	apps/mobile/src/CustomerList.tsx	28682dc90134
+#64	2026-11-10	85b410b8ecd23353bf88a2fcc10af99b4b42653b	Divergerad	4	0	apps/mobile/src/CustomerAccess.tsx	af36f225e6e3
+#65	2026-11-10	c5db458af34ec90d94013f799a509ebc39fbf25b	Unika provfiler	3	0	tests/fixtures/mobile-device-demo/App.tsx.txt	af36f225e6e3
+#60	2026-11-09	cabe36c783212335d946315df7ab18dc17ec2c65	Divergerad	2	0	app/(public)/elpriser/elpris-idag/page.tsx	b3478a0ffff2
+#58	2026-11-07	d1f771cb566393445ec3b1b7c1f99b69d66a6306	Divergerad	2	0	apps/mobile/src/useCustomerAccount.ts	fea4f3750dcc
+#59	2026-11-07	50435980214d969bc4f9875eebfeaac75cef6388	Unika provfiler	6	0	tests/mobile-live-account-loader.mjs	b3478a0ffff2
+#55	2026-11-03	b652dd057b40c1d90d380ca859b81a0c634bb5b0	Divergerad	19	0	app/(public)/elavtal/[slug]/page.tsx	1fc033ef791b
+#54	2026-10-20	c158627701da2a8c311838aba5c0e6ec176a5b5c	Historik	2	0	docs/portal-sync-envelope-repair-20261019.md	7c3cbb477c6c
+#51	2026-10-07	e46975e56b4e7db3b78bccfadfbcee511f0824b3	Divergerad	19	0	app/(public)/elavtal/[slug]/page.tsx	d7b5cd510e8b
+#43	2026-10-04	f640d29028199006623ac3e3888170e0fbe1b90e	Kod att jämföra	290	0	app/@chrome/[...path]/page.tsx	ff950425b692
+#40	2026-08-26	93b5f89923f65ffeb9263177b96199c3542e68fa	Samma filinnehåll	0	0	–	125f2a679a6d
+#41	2026-08-26	0a28dcbd5771f6b82b7dff1e4d2c810db4e43230	Divergerad	1	0	components/analytics/GoogleMarketingTags.tsx	9f6df309a5b3
+#36	2026-08-25	4165840ac982e782214114acdc6a4e254913b551	Divergerad	1	0	lib/customerPortal/onboarding.ts	b51ddaa2b244
+#37	2026-08-25	5666b192d6f265e663e444c90f5ebcd33c0dfa00	Divergerad	1	0	components/PriceResultCard.tsx	b51ddaa2b244
+#38	2026-08-25	a306b873fdaa5431f5e37216c11a7c7cce2b7001	Divergerad	2	0	.agents/SKILLS_LOCK.sha256	b4c3424a73b1
+#39	2026-08-25	dfab31a976f660a46b1de1d05379671a018f6fbd	Divergerad	6	0	app/(public)/layout.tsx	b403533330c9
+#34	2026-08-24	95fdb7db28ad1a5502ac04b32a6a97e5e87f63cf	Divergerad	2	0	lib/website/applicationResultStore.ts	3ddddcc3b849
+#35	2026-08-24	73028f604679b04e377fd627e5212f93b346dd6e	Divergerad	2	0	app/(public)/teckna-avtal/tack/SignupThanksPage.tsx	c112bbe4ef66
+#32	2026-08-23	1a557e68b9ad2ac57cc08df9f9b0f58a1ff3d602	Divergerad	2	0	app/(public)/teckna-avtal/page.tsx	1472eebeb20c
+#33	2026-08-23	d4376637ce7faefee8f882fb1d97657f4ca8b38d	Divergerad	4	0	lib/website/canonicalQuoteValidation.ts	d9c4130148c3
+#30	2026-08-22	92f60ae2328307914e637e5339eec61b63a22d03	Divergerad	1	0	lib/website/snapshotValidation.ts	0ac1f16d3b02
+#31	2026-08-22	f362d3024494de9a913427e42ef4807891d8ae70	Divergerad	1	0	tests/signup-pricing-regression.test.mjs	8448faddc9a0
+#18	2026-08-20	21917371fc2cd21cbd6ae2db2b3841bff4795cb8	Divergerad	11	0	lib/ops/contract.ts	ab77884f8b32
+#11	2026-08-17	168eea9df210ee1fc0ae67e0161c0ad5c839b67a	Divergerad	3	0	app/cookies/page.tsx	54bf001c4fae
+#12	2026-08-17	dd604daf4293befe339029da74cc353262d74c54	Divergerad	2	0	app/(public)/teckna-avtal/tack/SignupThanksPage.tsx	68c51872a79e
+#7	2026-08-16	822a9f8240d93b35a501c50c907ce4aaf8f44d55	Divergerad	2	0	lib/gridex/offers.ts	4464275b134c

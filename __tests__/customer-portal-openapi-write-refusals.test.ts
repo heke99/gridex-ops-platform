@@ -7,7 +7,7 @@ type Json = Record<string, any> // eslint-disable-line @typescript-eslint/no-exp
 const file = process.env.P5_OPENAPI_FILE ?? 'docs/openapi/releases/2026-12-01.2/customer-portal-v1.json'
 const spec = JSON.parse(readFileSync(file, 'utf8')) as Json
 const current = readFileSync('docs/openapi/customer-portal-v1.json', 'utf8')
-const latest = readFileSync('docs/openapi/releases/2027-01-01.3/customer-portal-v1.json', 'utf8')
+const latest = readFileSync('docs/openapi/releases/2027-01-02.1/customer-portal-v1.json', 'utf8')
 const op = (path: string) => spec.paths[path].post as Json
 
 describe('customer-portal 2026-12-01.2 write refusals', () => {

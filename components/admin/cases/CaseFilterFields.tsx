@@ -1,6 +1,6 @@
 import { CASE_TYPES, type CaseFilter, type CaseList } from '@/lib/cases/caseTypes'
 
-export const field = 'mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900'
+export const field = 'case-filter-field mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900'
 
 export default function CaseFilterFields({ filter, gridOwners, showRefusals, allTabs }: {
   filter: CaseFilter; gridOwners: CaseList['gridOwners']; showRefusals: boolean; allTabs?: boolean

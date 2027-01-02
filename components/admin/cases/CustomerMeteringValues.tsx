@@ -11,7 +11,7 @@ const time = new Intl.DateTimeFormat('sv-SE', {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Stockholm', timeZoneName: 'shortOffset',
 })
 const energy = new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 12 })
-const field = 'mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2'
+const field = 'case-filter-field mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2'
 const link = 'font-semibold text-emerald-800 underline'
 type Point = Pick<MeteringPointRow, 'id' | 'site_facility_id' | 'meter_point_id' | 'customer_id' | 'company_id'> & { metering_point_id?: string | null }
 type Value = { id: string; metering_point_id: string; period_start: string; period_end: string; value_kwh: string | number; reading_type: string }

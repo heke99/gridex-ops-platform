@@ -188,6 +188,16 @@ export const INTEGRATION_API_PERMISSION_GROUPS: ApiPermissionGroup[] = [
     sortOrder: 50,
   },
   {
+    groupKey: 'customer_termination',
+    label: 'Kundens egen uppsägning',
+    description: 'Kräver även avtalsläsning och kundsupport. En inloggad kund får bekräfta ett beräknat slutdatum för sitt eget avtal.',
+    category: 'portal',
+    scopes: ['customer_contracts.terminate'],
+    recommendedDefault: false,
+    riskLevel: 'high',
+    sortOrder: 56,
+  },
+  {
     groupKey: 'customer_support',
     label: 'Kundsupport',
     description: 'Inloggad kund kan skapa och följa sina supportärenden och läsa kundsynliga svar. Interna anteckningar exponeras aldrig.',
