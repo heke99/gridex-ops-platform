@@ -11,11 +11,14 @@ Only passed counts as proven; not_applicable is never reported as passed.
 import glob
 import json
 import os
+import re
+import runpy
 import sys
 from datetime import datetime, timezone
 
 CLASSIFICATION = '.github/native-proofs-ci.json'
 rel = lambda n: n[n.rfind('/scripts/') + 1:] if '/scripts/' in n else n
+ANSI = re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]')
 now = lambda: datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
@@ -27,6 +30,41 @@ def suite_status(f, tests):
     if tests and passed == 0:
         return 'not_applicable_all_skipped'
     return 'passed' if f.get('status') == 'passed' and passed else 'failed'
+
+
+def local_secrets(redactor):
+    """The disposable stack's own keys, so their exact values never reach the log."""
+    path = os.path.join(os.environ.get('RUNNER_TEMP', ''), 'native-proofs-status.json')
+    if not os.path.isfile(path):
+        return []
+    return [v.encode() for k, v in json.load(open(path)).items()
+            if redactor['sensitive_name'](k) and isinstance(v, str) and len(v) >= 8]
+
+
+def log_failures(data):
+    """Print file, test name and first error line for every red test. Log only: never changes the receipt or the outcome."""
+    try:
+        redactor = runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gridex-redact-native-evidence.py'))
+        secrets = local_secrets(redactor)
+
+        def show(label, text):
+            # Redact the whole text first: a cut value would no longer be recognized.
+            clean = redactor['scrub'](ANSI.sub('', str(text or '')).encode('utf-8', 'replace'), secrets).decode('utf-8', 'replace')
+            line = next((x.strip() for x in clean.splitlines() if x.strip()), '-')
+            print(f'{label}: {"".join(c if c.isprintable() else " " for c in line)}'[:300])
+
+        for f in data.get('testResults', []):
+            red = [a for a in f.get('assertionResults', []) if a.get('status') == 'failed']
+            if not red and not (f.get('message') or '').strip():
+                continue
+            show('RED FILE', rel(f.get('name', '')))
+            for a in red:
+                show('  TEST', a.get('fullName'))
+                show('  ERROR', next(iter(a.get('failureMessages') or []), ''))
+            if not red:
+                show('  ERROR', f.get('message'))
+    except Exception as exc:  # never print the exception text: it may hold unredacted output
+        print(f'RED TESTS: not shown ({type(exc).__name__})')
 
 
 def job(outdir, sha, label):
@@ -49,6 +87,7 @@ def job(outdir, sha, label):
         })
     receipt['suites'].sort(key=lambda s: s['file'])
     json.dump(receipt, open(os.path.join(outdir, 'receipt.json'), 'w'), indent=2)
+    log_failures(data)
     # A non-zero vitest exit (e.g. unhandled errors after all assertions passed, timeout, cancel) is never green.
     bad = 'error' in receipt or receipt['vitest_exit'] != '0' or any(s['status'] == 'failed' for s in receipt['suites'])
     return 1 if bad else 0
