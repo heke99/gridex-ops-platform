@@ -222,6 +222,8 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/billing/correctedInvoiceHolds') return { listCorrectedInvoiceHolds: async () => [], readCorrectedUnderlayExits: async () => new Map() }
     if (name === './CorrectedInvoiceHolds') return load('app/admin/billing/CorrectedInvoiceHolds.tsx')
     if (name === './RestrictedInvoiceHolds') return load('app/admin/billing/RestrictedInvoiceHolds.tsx')
+    if (name === './InvoiceReviewNavigation') return load('app/admin/billing/InvoiceReviewNavigation.tsx')
+    if (name === '@/lib/ediel/businessLabels') return load('lib/ediel/businessLabels.ts')
     if (name === './InvoiceFileHandoffControl') return load('app/admin/billing/InvoiceFileHandoffControl.tsx')
     if (name === './invoice-files/handoffActions') return actions
     if (name === '@/lib/billing/invoiceFileHandoff') return { listInvoiceFileHandoffs: async () => new Map(), invoiceFileHandoffMessage: (code: string) => code }

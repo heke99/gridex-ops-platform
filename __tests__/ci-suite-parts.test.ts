@@ -44,7 +44,7 @@ beforeAll(() => {
   mkdirSync(at('scripts/lib'), { recursive: true })
   mkdirSync(at('__tests__'))
   mkdirSync(at('lib'))
-  for (const file of [receipt, complete, fullRunner, 'scripts/lib/ordinary-unit-durations.json', 'scripts/lib/vitest-file-receipt.ts', 'scripts/lib/unit-loopback-network-boundary.cjs']) copyFileSync(path.resolve(file), at(file))
+  for (const file of [receipt, complete, fullRunner, 'scripts/lib/ordinary-unit-durations.json', 'scripts/lib/balanced-unit-parts.cjs', 'scripts/lib/balanced-sequencer.ts', 'scripts/lib/vitest-file-receipt.ts', 'scripts/lib/unit-loopback-network-boundary.cjs']) copyFileSync(path.resolve(file), at(file))
   symlinkSync(path.resolve('node_modules'), at('node_modules'), 'junction')
   writeFileSync(at('.gitignore'), 'node_modules\ne2e-artifacts\ncoverage\n')
   // The full runner, Vitest and receipt checks are real. Other steps have local stand-ins.
@@ -67,8 +67,9 @@ beforeAll(() => {
   }
   writeFileSync(at('vitest.config.ts'), `
     import { defineConfig } from 'vitest/config'
+    import { BalancedSequencer } from './scripts/lib/balanced-sequencer'
     import { VitestFileReceiptReporter } from './scripts/lib/vitest-file-receipt'
-    export default defineConfig({ cacheDir: 'e2e-artifacts/vite-cache', test: { include: ['__tests__/**/*.test.ts'],
+    export default defineConfig({ cacheDir: 'e2e-artifacts/vite-cache', test: { include: ['__tests__/**/*.test.ts'], sequence: { sequencer: BalancedSequencer },
       reporters: ['default', new VitestFileReceiptReporter()],
       coverage: { provider: 'v8', reporter: ['json-summary'], reportsDirectory: 'coverage', reportOnFailure: true, thresholds: { functions: 50 } } } })
   `)
@@ -242,13 +243,27 @@ describe('täckning i fyra delar', () => {
   }, 60_000)
 })
 
+describe('fördelningen efter uppmätt tid', () => {
+  const { balancedParts } = createRequire(import.meta.url)(path.resolve('scripts/lib/balanced-unit-parts.cjs')) as { balancedParts: (files: string[], count: number) => string[][] }
+  const seconds = json('scripts/lib/ordinary-unit-durations.json') as Record<string, number>
+  it.each([6, 8])('%i delar håller alla prov en gång och blir jämna', count => {
+    const files = execFileSync('git', ['ls-files', '__tests__'], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }).split('\n').filter(file => file.endsWith('.test.ts'))
+    const parts = balancedParts(files, count)
+    expect(parts).toHaveLength(count)
+    expect(parts.flat().sort()).toEqual([...files].sort())
+    expect(balancedParts([...files].reverse(), count)).toEqual(parts)
+    const loads = parts.map(part => part.reduce((sum, file) => sum + (seconds[file] ?? 2), 0))
+    expect(Math.max(...loads) / Math.min(...loads)).toBeLessThan(1.05)
+  })
+})
+
 describe('arbetsflödena', () => {
   type Job = { needs?: string[]; if?: string; strategy?: { 'fail-fast': boolean; matrix: { part: number[] } }; steps: { name?: string; run?: string; env?: Record<string, string> }[] }
   const yaml = createRequire(import.meta.url)('js-yaml') as { load(value: string): { jobs: Record<string, Job> } }
   const jobs = (file: string) => yaml.load(readFileSync(path.resolve('.github/workflows', file), 'utf8')).jobs
   it.each([
     ['ops-hardening.yml', 'ordinary-unit-part', 'quality-release-gates', [1, 2, 3, 4, 5, 6]],
-    ['full-e2e.yml', 'coverage-part', 'coverage', [1, 2, 3, 4, 5, 6]],
+    ['full-e2e.yml', 'coverage-part', 'coverage', [1, 2, 3, 4, 5, 6, 7, 8]],
     ['full-e2e.yml', 'ordinary-unit-part', 'full', [1, 2, 3, 4, 5, 6]],
   ] as const)('%s: en del som inte är grön gör samlingsjobbet rött (%s)', (file, parts, whole, part) => {
     const all = jobs(file)

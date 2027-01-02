@@ -13,6 +13,7 @@ vi.mock('@/lib/integrations/websiteIntegrationContract', async original => ({
 }))
 vi.mock('@/lib/integrations/apiResponseProfile', () => ({ currentApiResponseProfile: () => io.profile ? { revision: io.profile } : null }))
 vi.mock('@/lib/ediel/retention/customerRecordClasses', () => ({ requirePortalRetentionAccess: vi.fn() }))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc: io.rpc } }))
 
 const release = '2027-01-01.1', locked = '2026-12-29.1'

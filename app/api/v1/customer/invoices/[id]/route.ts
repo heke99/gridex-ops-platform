@@ -144,9 +144,11 @@ async function profiledGET(request: NextRequest, contextInput: { params: Promise
     )
     const safeDocuments = []
     for (const document of matchingDocuments) {
-      const link = retired.has(document.id) ? null : document.file_path
-        ? await freshPortalLink(portalContext, document, internalInvoiceId)
-        : externalPortalLink(document.public_url)
+      // A file may be retired while it is being signed. Its external copy must not be served either.
+      const signed = document.file_path && !retired.has(document.id)
+        ? await freshPortalLink(portalContext, document, internalInvoiceId, () => retired.add(document.id))
+        : null
+      const link = retired.has(document.id) ? null : signed ?? externalPortalLink(document.public_url)
       safeDocuments.push({ ...document, portal_download_url: link })
     }
 

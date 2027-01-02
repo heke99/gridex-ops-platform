@@ -29,7 +29,7 @@ function ownedFile(scope: Scope, row: Row, invoice?: string) {
   return { bucket, path, captured }
 }
 
-export async function freshPortalLink(scope: Scope, row: Row, invoice?: string): Promise<string | null> {
+export async function freshPortalLink(scope: Scope, row: Row, invoice?: string, onRetired?: () => void): Promise<string | null> {
   if (row.company_id !== scope.companyId || row.customer_id !== scope.customerId) return null
   if (invoice === undefined && !['available', 'active', 'uploaded', 'signed'].includes(String(row.status))) return null
   if (row.customer_contract_id && row.contract_id && row.contract_id !== row.customer_contract_id) return null
@@ -67,8 +67,13 @@ export async function freshPortalLink(scope: Scope, row: Row, invoice?: string):
       || url.pathname !== '/storage/v1/object/sign/' + file.bucket + '/' + file.path
       || url.searchParams.getAll('token').length !== 1 || !url.searchParams.get('token')?.trim()) return null
     await check()
-    if (invoice !== undefined && (typeof row.id !== 'string' ||
-      (await readRetiredInvoiceDocuments(scope.companyId, invoice, [row.id])).has(row.id))) return null
+    if (invoice !== undefined) {
+      if (typeof row.id !== 'string') return null
+      if ((await readRetiredInvoiceDocuments(scope.companyId, invoice, [row.id])).has(row.id)) {
+        onRetired?.()
+        return null
+      }
+    }
     return url.href
   } catch {
     // Metadata remains readable during an outage. Never reuse an earlier signature.

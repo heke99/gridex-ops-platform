@@ -11,6 +11,7 @@ const { execFileSync, spawnSync } = require('node:child_process')
 const { createHash, randomUUID } = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
+const { balancedParts } = require('./lib/balanced-unit-parts.cjs')
 
 const root = path.resolve(__dirname, '..')
 const partCount = 6
@@ -22,8 +23,6 @@ const mergeDirectory = fullMerge
   : /^--merge=(.+)$/.exec(mode ?? '')?.[1]
 const artifact = path.join(root, 'e2e-artifacts', 'ordinary-unit')
 const maxBytes = 1024 * 1024
-// Files under ten seconds are not listed in ordinary-unit-durations.json. This is about their mean with loading.
-const usualSeconds = 2
 const runId = randomUUID()
 const receiptName = `vitest-file-receipt-${runId}.json`
 const executionPath = path.join(artifact, 'execution.json')
@@ -115,27 +114,8 @@ function verifyReceipt(data, run = { unitRunId: runId, workflowJob: binding, exp
     JSON.stringify(observedFiles) === JSON.stringify(run.expectedFiles)
 }
 
-/**
- * Every file belongs to exactly one part. The slowest file goes first, always to the part with the
- * least time so far. Measured seconds only balance the parts: a file that is not listed gets the
- * usual weight and still runs. The same checkout always gives the same parts.
- */
-function partFiles(files, index) {
-  const measured = new Map(Object.entries(JSON.parse(fs.readFileSync(path.join(root, 'scripts/lib/ordinary-unit-durations.json'), 'utf8'))))
-  const weight = (file) => {
-    const seconds = measured.get(file)
-    return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : usualSeconds
-  }
-  const order = files.map((file) => ({ file, seconds: weight(file), key: digest(file) }))
-    .sort((a, b) => b.seconds - a.seconds || (a.key < b.key ? -1 : 1))
-  const parts = Array.from({ length: partCount }, () => ({ seconds: 0, files: [] }))
-  for (const { file, seconds } of order) {
-    const part = parts.reduce((least, next) => (next.seconds < least.seconds ? next : least))
-    part.files.push(file)
-    part.seconds += seconds
-  }
-  return parts[index - 1].files.sort()
-}
+/** Every file belongs to exactly one part. The same checkout always gives the same parts. */
+const partFiles = (files, index) => balancedParts(files, partCount)[index - 1].sort()
 
 function mergeParts(files) {
   const directory = path.resolve(root, mergeDirectory)

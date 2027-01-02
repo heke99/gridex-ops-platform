@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { defineConfig } from 'vitest/config'
+import { BalancedSequencer } from './scripts/lib/balanced-sequencer'
 import { VitestFileReceiptReporter } from './scripts/lib/vitest-file-receipt'
 
 const coverageBaseline = JSON.parse(
@@ -27,6 +28,7 @@ export default defineConfig({
       reporters: ['default', new VitestFileReceiptReporter()],
     }),
     include: ['__tests__/**/*.test.ts'],
+    sequence: { sequencer: BalancedSequencer },
     ...(process.env.GITHUB_ACTIONS === 'true' && !process.env.GRIDEX_VITEST_BASE_IMAGE && ['ordinary-unit-part', 'coverage-part', 'language-check'].includes(process.env.GITHUB_JOB ?? '') && {
       globalSetup: ['./scripts/ci-canonical-snapshot.ts'],
     }),

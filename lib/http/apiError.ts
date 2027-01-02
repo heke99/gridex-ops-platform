@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { serverErrorCode } from '@/lib/logging/serverErrorCode'
+import { isUuid } from '@/lib/validation/uuid'
 
 export type PublicApiError = {
   error: string
@@ -30,6 +31,7 @@ export function traceApiError(context: string, error: unknown, metadata: Record<
   console.error(`[${context}] failed`, {
     traceId,
     code: serverErrorCode(error),
+    ...(isUuid(metadata.originalMessageId) ? { originalMessageId: metadata.originalMessageId } : {}),
     ...(login ? {
       errorName: typeof errorName === 'string' && /^(AuthApiError|AuthRetryableFetchError|TypeError|AbortError|TimeoutError)$/.test(errorName) ? errorName : null,
       networkCode: typeof networkCode === 'string' && /^(ECONNREFUSED|ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN|UND_ERR_CONNECT_TIMEOUT)$/.test(networkCode) ? networkCode : null,

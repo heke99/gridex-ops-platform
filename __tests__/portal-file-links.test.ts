@@ -106,7 +106,10 @@ it('lämnar inte ut en extern länk för en stängd, gallrad eller saknad handli
 
 it('släpper inte en fakturakopia som gallrats under signering', async () => {
   io.retired.mockResolvedValueOnce(new Set([row.id]))
+  const onRetired = vi.fn()
   expect(await freshPortalLink(scope, { ...row, invoice_id: id(5), document_type: 'invoice_pdf',
-    customer_contract_id: null, file_path: root + 'invoices/' + id(5) + '/invoice.pdf' }, id(5))).toBeNull()
+    customer_contract_id: null, file_path: root + 'invoices/' + id(5) + '/invoice.pdf' }, id(5), onRetired)).toBeNull()
   expect(io.sign).toHaveBeenCalledTimes(1)
+  // Anroparen får veta det och lämnar inte heller ut en extern kopia.
+  expect(onRetired).toHaveBeenCalledTimes(1)
 })
