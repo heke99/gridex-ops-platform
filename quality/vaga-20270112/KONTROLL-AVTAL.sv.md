@@ -8,8 +8,14 @@ Båda frågorna läser bara.
 ## Före
 
 ```sql
+with rader as (
+  select coalesce(rp.role_key, r.key) role_key, coalesce(rp.permission_key, p.key) permission_key, rp.effect
+  from public.role_permissions rp
+  left join public.roles r on r.id = rp.role_id
+  left join public.permissions p on p.id = rp.permission_id
+)
 select role_key, permission_key, effect
-from public.role_permissions
+from rader
 where role_key in ('owner', 'company_admin', 'pricing_manager', 'super_admin')
   and permission_key in ('contracts.read', 'contracts.write', 'contracts.create', 'contracts.create_version',
     'contracts.edit_draft', 'contracts.publish', 'pricing.read', 'pricing.write', 'pricing.publish')
@@ -22,7 +28,12 @@ tas upp med ägaren, för då får rollen inte den rätten.
 ## Efter: ska ge noll rader
 
 ```sql
-with wanted(role_key, permission_key) as (
+with rader as (
+  select coalesce(rp.role_key, r.key) role_key, coalesce(rp.permission_key, p.key) permission_key, rp.effect
+  from public.role_permissions rp
+  left join public.roles r on r.id = rp.role_id
+  left join public.permissions p on p.id = rp.permission_id
+), wanted(role_key, permission_key) as (
   select r, p from unnest(array['owner', 'company_admin']) r,
     unnest(array['contracts.read', 'contracts.write', 'contracts.create', 'contracts.create_version',
       'contracts.edit_draft', 'contracts.publish', 'contracts.request_signature',
@@ -32,10 +43,10 @@ with wanted(role_key, permission_key) as (
   union all select 'super_admin', 'contracts.create'
 )
 select 'saknas' as fel, w.role_key, w.permission_key from wanted w
-where not exists (select from public.role_permissions x
+where not exists (select from rader x
   where x.role_key = w.role_key and x.permission_key = w.permission_key and x.effect = 'allow')
 union all
-select 'ska inte finnas', x.role_key, x.permission_key from public.role_permissions x
+select 'ska inte finnas', x.role_key, x.permission_key from rader x
 where x.effect = 'allow'
   and ((x.role_key in ('customer_service_agent', 'customer_service_manager')
       and x.permission_key in ('contracts.create', 'contracts.create_version', 'contracts.edit_draft', 'contracts.publish', 'pricing.write', 'pricing.publish'))
