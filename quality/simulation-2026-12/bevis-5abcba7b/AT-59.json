@@ -1,0 +1,128 @@
+{
+ "fall": "AT-59",
+ "kord": "2027-01-02T09:14:51.366Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "Z04C utan eget Z03C: positivt APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "återtagen",
+   "facit": "leveransen återtagen",
+   "utfall": {
+    "byte": [
+     "cancelled_before_start"
+    ],
+    "per": [
+     [
+      "cancelled",
+      "2027-01-22",
+      null
+     ]
+    ]
+   },
+   "ok": true
+  },
+  {
+   "kontroll": "nytt Z04 med samma referens och nytt datum: positivt APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "bekräftad med det nya datumet",
+   "facit": "2027-01-29",
+   "utfall": {
+    "byte": [
+     "accepted"
+    ],
+    "per": [
+     [
+      "cancelled",
+      "2027-01-22",
+      null
+     ],
+     [
+      "confirmed_by_grid_owner",
+      "2027-01-29",
+      null
+     ]
+    ]
+   },
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "z04c": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40066:ZZ+60064:ZZ+270102:1014+90E14039B8E396++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N81248CE1F9CB4+60064:ZZ+40066:ZZ+1'UNT+3+1'UNZ+1+90E14039B8E396'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40066:ZZ+60064:ZZ+270102:1014+6866CBCCB9860C++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701021014:203'DTM+178:202701021014:203'RFF+ACW:Z0461E0AEE6DCAF48E'NAD+FR+40066:160:SVK+++++++SE'NAD+DO+60064:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789904694'RFF+LI:LI8E4C8067B3E84B4084460E563F8C73C2'UNT+12+1'UNZ+1+6866CBCCB9860C'"
+   }
+  ],
+  "fel1": [],
+  "efterC": {
+   "byte": [
+    "cancelled_before_start"
+   ],
+   "per": [
+    [
+     "cancelled",
+     "2027-01-22",
+     null
+    ]
+   ]
+  },
+  "nytt": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40066:ZZ+60064:ZZ+270102:1014+6A20C660678356++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N62258725F19D4+60064:ZZ+40066:ZZ+1'UNT+3+1'UNZ+1+6A20C660678356'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40066:ZZ+60064:ZZ+270102:1014+B11C89641A67F5++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701021014:203'DTM+178:202701021014:203'RFF+ACW:Z04FDD4AEF8B20647B'NAD+FR+40066:160:SVK+++++++SE'NAD+DO+60064:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789904694'RFF+LI:LI8E4C8067B3E84B4084460E563F8C73C2'UNT+12+1'UNZ+1+B11C89641A67F5'"
+   }
+  ],
+  "fel2": [],
+  "efterNy": {
+   "byte": [
+    "accepted"
+   ],
+   "per": [
+    [
+     "cancelled",
+     "2027-01-22",
+     null
+    ],
+    [
+     "confirmed_by_grid_owner",
+     "2027-01-29",
+     null
+    ]
+   ]
+  },
+  "uppgifter": []
+ }
+}

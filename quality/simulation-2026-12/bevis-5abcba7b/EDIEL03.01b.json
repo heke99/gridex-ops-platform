@@ -1,0 +1,81 @@
+{
+ "fall": "EDIEL03.01b",
+ "kord": "2027-01-02T09:22:38.280Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "inget brev levererat av den riktiga provservern ännu",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "väntar och kan försöka igen",
+   "facit": "kö eller sänt",
+   "utfall": [
+    {
+     "fel": "ediel_smtp_transient_refusal_retry_wait",
+     "medd": "queued",
+     "hinder": null,
+     "status": "queued",
+     "attempts": 1,
+     "message_code": "Z03",
+     "send_attempt_count": 1
+    }
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "sänds en gång när mottagaren svarar",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "forsok1": [
+   {
+    "id": "c68dfb0a-3eda-4d90-8e18-900dc5a850c9",
+    "status": "blocked",
+    "messageId": null,
+    "error": "ediel_smtp_transient_refusal_retry_wait"
+   }
+  ],
+  "ko1": [
+   {
+    "fel": "ediel_smtp_transient_refusal_retry_wait",
+    "medd": "queued",
+    "hinder": null,
+    "status": "queued",
+    "attempts": 1,
+    "message_code": "Z03",
+    "send_attempt_count": 1
+   }
+  ],
+  "mottagna": 1,
+  "uppgifter1": [],
+  "direkt": [],
+  "kodirekt": [
+   {
+    "fel": "ediel_smtp_transient_refusal_retry_wait",
+    "medd": "queued",
+    "hinder": null,
+    "status": "queued",
+    "attempts": 1,
+    "message_code": "Z03",
+    "send_attempt_count": 1
+   }
+  ],
+  "ko2": [
+   {
+    "fel": null,
+    "medd": "sent",
+    "hinder": null,
+    "status": "sent",
+    "attempts": 2,
+    "message_code": "Z03",
+    "send_attempt_count": 2
+   }
+  ]
+ }
+}

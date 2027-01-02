@@ -1,0 +1,70 @@
+{
+ "fall": "AT-58",
+ "kord": "2027-01-02T09:07:54.899Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "svar",
+   "facit": [
+    "CONTRL1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "parterna har bytt plats och underadressen följer med",
+   "facit": [
+    [
+     "40055:ZZ",
+     "60053:ZZ:PRODAT"
+    ],
+    [
+     "40055:ZZ",
+     "60053:ZZ:PRODAT"
+    ]
+   ],
+   "utfall": [
+    [
+     "40055:ZZ",
+     "60053:ZZ:PRODAT"
+    ],
+    [
+     "40055:ZZ",
+     "60053:ZZ:PRODAT"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "UCI återger originalet",
+   "facit": [
+    "60053:ZZ:PRODAT",
+    "40055:ZZ"
+   ],
+   "utfall": [
+    "60053:ZZ:PRODAT",
+    "40055:ZZ"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40055:ZZ+60053:ZZ:PRODAT+270102:1007+A0F20FD05E251D++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N10B30DBEADCD4+60053:ZZ:PRODAT+40055:ZZ+1'UNT+3+1'UNZ+1+A0F20FD05E251D'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40055:ZZ+60053:ZZ:PRODAT+270102:1007+0E0F2A4FCF435A++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701021007:203'DTM+178:202701021007:203'RFF+ACW:Z0427B040FAF90448F'NAD+FR+40055:160:SVK+++++++SE'NAD+DO+60053:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789125518'RFF+LI:LIA037732D95654BAAB6C490FB0FBF91BD'UNT+12+1'UNZ+1+0E0F2A4FCF435A'"
+   }
+  ],
+  "fel": []
+ }
+}

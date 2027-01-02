@@ -1,0 +1,33 @@
+{
+ "fall": "F1-KTJ",
+ "kord": "2027-01-02T09:01:59.397Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "två färdiga osignerade avtal finns",
+   "facit": "2",
+   "utfall": 2,
+   "ok": true
+  },
+  {
+   "kontroll": "kundtjänst skickar ett färdigställt avtal (variable_hourly)",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "ansvarig skickar ett färdigställt avtal (variable_monthly)",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "kt": {
+   "till": "/admin/customers/a2ed24c2-3d80-4766-b6ee-e8711b9262f4/contracts/6cc0915b-d15f-46f0-b802-0bf9bd28d635/signature?sent=1&delivery=blocked_tenant_state"
+  },
+  "ag": {
+   "till": "/admin/customers/59078ba5-1bf6-45f8-b972-cd98077348ef/contracts/4d17845e-f912-4d64-9970-6c2d489e99ef/signature?sent=1&delivery=blocked_tenant_state"
+  }
+ }
+}

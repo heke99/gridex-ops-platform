@@ -1,0 +1,41 @@
+{
+ "fall": "Z10REN",
+ "kord": "2027-01-02T09:16:16.518Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "mätarbyte utan något före: positivt APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1"
+   ],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "z10": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40068:ZZ+60066:ZZ+270102:1016+CB84F7375D21C3++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N710797135E8A4+60066:ZZ+40068:ZZ+1'UNT+3+1'UNZ+1+CB84F7375D21C3'"
+   }
+  ],
+  "uppgifter": [
+   {
+    "title": "Svara på PRODAT Z10 (test)",
+    "status": "open",
+    "priority": "high",
+    "task_type": "ediel_answer_review",
+    "description": "PRODAT Z10 med referens Z10FD5724679849473. 1 anläggning har inget svar. Rad 1. Avgör svaret för varje rad. Svaret ska vara sänt senast 2027-01-02 10:46 svensk tid. Uppgiften stängs när alla rader har ett svar."
+   }
+  ],
+  "matare": [
+   {
+    "meter_number": null
+   }
+  ]
+ }
+}

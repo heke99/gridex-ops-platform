@@ -1,0 +1,75 @@
+{
+ "fall": "G-MATARBYTE",
+ "kord": "2027-01-02T09:28:37.129Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "mätarbyte: CONTRL 1 och positivt APERAK",
+   "facit": [
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "utfall": [
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "motor": [],
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40088:ZZ+60086:ZZ+270102:1028+5EDAE35FFF7697++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NDC00FAAE08614+60086:ZZ+40088:ZZ+1'UNT+3+1'UNZ+1+5EDAE35FFF7697'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40088:ZZ+60086:ZZ+270102:1028+5D29EA5362D8D6++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701021028:203'DTM+178:202701021028:203'RFF+ACW:Z10E1891E94ABA1447'NAD+FR+40088:160:SVK+++++++SE'NAD+DO+60086:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789595434'RFF+LI:NATBD5E6C98506'UNT+12+1'UNZ+1+5D29EA5362D8D6'"
+   }
+  ],
+  "uppgifter": [],
+  "handelser": [
+   {
+    "m": "PRODAT Z10 mottagen."
+   },
+   {
+    "m": "Inbound Ediel tenant resolved before runtime/business matching."
+   },
+   {
+    "m": "Status uppdaterad till validated."
+   },
+   {
+    "m": "Canonical Ediel Runtime Engine kördes för inbound-meddelandet."
+   },
+   {
+    "m": "SLA-timers prepared for inbound Ediel automation."
+   },
+   {
+    "m": "Backend automation pipeline recorded the run, SLA timers and business match."
+   },
+   {
+    "m": "Inbound PRODAT-case skapat för admin-godkännande innan masterdata ändras."
+   },
+   {
+    "m": "Granskad källbunden strukturversion tillämpad."
+   },
+   {
+    "m": "Mätarbytet har registrerats automatiskt. Svaret till nätägaren är köat."
+   }
+  ],
+  "period": [
+   {
+    "kalla": true,
+    "status": "confirmed_by_grid_owner"
+   }
+  ],
+  "matare": [
+   {
+    "meter_number": null
+   }
+  ]
+ }
+}
