@@ -307,7 +307,8 @@ it('distinguishes a forecast write failure, intentional skip and verified contin
       {companyId:D,status:'skipped',reason:'no_customer_data'},
     ]),
   })
-  expect(io.forecastWrites.map(row=>row.companyId).filter(Boolean)).toEqual([A,A,B,B,C,C])
+  // Bolagen körs samtidigt. Varje bolag har exakt sina två skrivningar, oavsett ordning mellan bolagen.
+  expect(io.forecastWrites.map(row=>row.companyId).filter(Boolean).sort()).toEqual([A,A,B,B,C,C])
   expect(JSON.stringify(io.audit)).not.toContain('SYNTHETIC secret error detail')
   expect(JSON.stringify(logged.mock.calls)).not.toContain('SYNTHETIC secret error detail')
 })

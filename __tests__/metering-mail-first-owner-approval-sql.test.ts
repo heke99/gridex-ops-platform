@@ -73,7 +73,8 @@ beforeAll(async () => {
   await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
   await insertMigrationReferenceRows(db, ['gridex_ediel_retention.record_class_catalog'], file => file.startsWith('20261001012305_'))
   for (const name of ['20270120679289_first_z03_owner_consent', '20270120679294_first_mail_gate', '20270120679298_contract_mail_complaint_guard', '20270120679850_metering_mail_cases',
-    '20270120680050_first_mail_approval_page', '20270120680051_first_send_owner_assignment', '20270120680052_first_mail_never_stuck']) await applyForwardMigration(db, name)
+    '20270120680050_first_mail_approval_page', '20270120680051_first_send_owner_assignment', '20270120680052_first_mail_never_stuck',
+    '20270120680658_shared_outbound_pause', '20270120680665_mail_pause_reason']) await applyForwardMigration(db, name)
   io.service = pgliteServiceClient(() => db)
   await seed(`
     insert into public.companies(id, name, legal_name, status, is_active, operating_environment) values ('${A}', 'Bolag A', 'Bolag A AB', 'active', true, 'production');

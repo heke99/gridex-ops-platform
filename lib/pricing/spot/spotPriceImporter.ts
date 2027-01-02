@@ -6,6 +6,7 @@ import { aggregateMonthlySpotPrices, expectedSpotIntervalsForMonth } from '@/lib
 import { validateSpotPriceDay } from '@/lib/pricing/spot/intervalCoverage'
 import { claimSpotImportJob, completeSpotImportJob, failSpotImportJob } from '@/lib/pricing/spot/spotImportJobs'
 import { rebuildMarketPreviews } from '@/lib/pricing/spot/marketPreviewBuilder'
+import { mapSettledWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { stockholmMonthBounds } from '@/lib/time/stockholm'
 
 const PROVIDER = 'elprisetjustnu'
@@ -655,7 +656,8 @@ export async function importSpotPricesForMonth(input: {
     for (let i = 0; i < priceAreas.length; i += width) {
       const group = priceAreas.slice(i, i + width)
       const warnings = group.map((): string[] => [])
-      const completed = await Promise.allSettled(group.map((area, index) => importArea(area, warnings[index])))
+      const completed = await mapSettledWithConcurrency(group.map((area, index) => ({ area, areaErrors: warnings[index] })), 4,
+        ({ area, areaErrors }) => importArea(area, areaErrors))
       errors.push(...warnings.flat())
       for (const area of completed) if (area.status === 'rejected') throw area.reason
     }
