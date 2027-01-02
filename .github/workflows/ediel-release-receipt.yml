@@ -22,7 +22,7 @@ jobs:
     # Kvittot väntar upp till RECEIPT_RETRY_CAP_SECONDS på att deployen blir live.
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           ref: ${{ github.event.deployment.sha }}
