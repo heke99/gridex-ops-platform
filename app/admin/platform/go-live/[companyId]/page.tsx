@@ -49,6 +49,7 @@ import { CertificationEvidencePanel } from "@/components/admin/go-live/Certifica
 import { EdielGateAdminForms } from "@/components/admin/go-live/EdielGateAdminForms";
 import { AreasReminder } from "@/app/admin/ediel/ny-elhandlare/areas";
 import { ProductionApprovalPanel } from "@/components/admin/go-live/ProductionApprovalPanel";
+import { BeforeAttestation } from "@/components/admin/go-live/BeforeAttestation";
 import { ProductionAttestationPanel } from "@/components/admin/go-live/ProductionAttestationPanel";
 import { approvalGaps, readProductionAttestation, SERVICE_METERING_WAITS, serviceMeteringWaits, type ProductionAttestationView } from "@/lib/ediel/productionAttestation";
 import { readProductionActivationOptions, readProductionBlock, type ProductionActivationOptions, type ProductionBlock } from "@/lib/ediel/productionActivation";
@@ -244,6 +245,12 @@ export default async function PlatformGoLiveCompanyPage({
 
         <OwnerDecisionNotice code={notice.beslut} />
 
+        {!live && (
+          <BeforeAttestation companyId={companyId} company={summary.company} view={attestation} setup={setupSummary}
+            brp={brpLoad.ok ? brpLoad.data.status : null}
+            approver={ownerLoad.ok ? Boolean(ownerLoad.data.currentMembershipId) : null}
+            contact={contactLoad.ok ? Boolean(contactLoad.data) : null} />
+        )}
         <ProductionAttestationPanel companyId={companyId} view={attestation} options={options} gaps={gaps} live={live}
           approver={ownerLoad.ok ? ownerLoad.data.currentName : undefined} contact={contactLoad.ok ? contactLoad.data : undefined} />
         <ProductionApprovalPanel companyId={companyId} readiness={readiness} options={options} block={blockLoad.ok ? blockLoad.data : null}
