@@ -210,7 +210,13 @@ it.each([['kundtjänst', AGENT], ['kundtjänstchef', MANAGER]])('%s skickar spar
 
 it('ägarens rätt i ett bolag gäller inte i ett annat, inte ens för den som har en annan roll där', async () => {
   const [offer] = await listContractOffers({ companyId: A.id, activeOnly: true })
+  // Plattformens mall är ett avtal utan bolag.
+  const template = '00000000-0000-4000-8000-00000000f001'
+  await stack.db().exec(`set session_replication_role=replica;
+    insert into contract_offers select (jsonb_populate_record(o, jsonb_build_object('id','${template}','company_id',null,'slug','plattformsmall','lifecycle_status','draft'))).* from contract_offers o where id='${offer.id}';
+    set session_replication_role=origin`)
   const before = await rows('select id,company_id,updated_at from contract_offers order by id')
+  expect(before.some(row => row.id === template && row.company_id === null)).toBe(true)
   for (const [user, selected, target] of [[OWNER, A.id, B.id], [BOTH, A.id, B.id], [BOTH, B.id, B.id], [BOTH, B.id, A.id]] as const) {
     stack.signIn(user, selected)
     expect((await save(target, 'Fel bolag')).message, selected + target).not.toContain('edit_offer=')
@@ -218,8 +224,10 @@ it('ägarens rätt i ett bolag gäller inte i ett annat, inte ens för den som h
   }
   // Ett annat bolags avtal och en mall utan bolag går inte att ändra via det egna bolaget.
   stack.signIn(B.actor, B.id)
-  expect((await save(B.id, 'Övertaget', offer.id)).message).toContain('hittades inte')
-  expect((await publish(B.id, offer.id)).message).toContain('error=')
+  for (const foreign of [offer.id, template]) {
+    expect((await save(B.id, 'Övertaget', foreign)).message).toContain('hittades inte')
+    expect((await publish(B.id, foreign)).message).toContain('error=')
+  }
   expect(await rows('select id,company_id,updated_at from contract_offers order by id')).toEqual(before)
   // Eget pris i bolag B skickas inte med ägarens rätt från bolag A.
   stack.signIn(BOTH, B.id)
