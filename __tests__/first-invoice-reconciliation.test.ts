@@ -130,11 +130,15 @@ it('följer 744 timmar genom låst pris, attest, XML, kundsida och kund-API', as
   for (const value of [number, due, 'Exkl.moms604,46kr', 'Moms151,12kr', 'Totalt755,58kr', 'Attbetala755,58kr']) {
     expect(visible).toContain(value)
   }
-  for (const line of portal.lines) {
+  // Match exactly one amount per rendered unit-price row, in invoice order.
+  // Totals and repeated values elsewhere cannot replace a missing row.
+  const shownAmounts = Array.from(html.matchAll(/>Pris per enhet [^<]*<\/div>\s*<div\b[^>]*>([^<]*)<\/div>/g), m => compact(m[1]))
+  const expectedAmounts = portal.lines.map(line => {
     expect(typeof line.amount_ex_vat).toBe('number')
     const value = Number(line.amount_ex_vat).toLocaleString('sv-SE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    expect(visible).toContain(compact(value + ' kr'))
-  }
+    return compact(value + ' kr')
+  })
+  expect(shownAmounts).toEqual(expectedAmounts)
   expect(visible).not.toMatch(/fakturaavgift|uppskattad/i)
   const { GET } = await import('@/app/api/v1/customer/invoices/[id]/route')
   const id = String(invoice.invoice_reference ?? number)
