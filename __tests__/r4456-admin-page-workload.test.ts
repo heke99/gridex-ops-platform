@@ -128,6 +128,57 @@ const pages = {
   dashboard: async () => (await import('@/app/admin/page')).default(),
 }
 
+if (process.env.GRIDEX_SCREEN_TIMES === '1') it('5000 kunder med ärenden, mätvärden och fakturor', async () => {
+  const { renderToReadableStream } = await import('react-dom/server')
+  const db = stack.db()
+  stack.signIn(staff, company)
+  await db.exec(`
+    set session_replication_role=replica;
+    insert into metering_values(company_id,customer_id,site_id,metering_point_id,read_at,period_start,period_end,value_kwh)
+      select company,customer,site,point,created,created,created + interval '15 minutes',1.25 from load_rows;
+    set session_replication_role=origin;
+    analyze metering_values;
+  `)
+  for (const table of ['customers', 'customer_operation_tasks', 'metering_values', 'customer_invoices']) {
+    const { rows } = await db.query('select count(*)::int as n from ' + table + ' where company_id=$1', [company])
+    expect(rows).toEqual([{ n: 5000 }])
+  }
+
+  // Load the modules outside the timer. Measure the server request from guard
+  // through the last byte of HTML, including asynchronous child components.
+  const screens = [
+    ['kundlista', (await import('@/app/admin/customers/page')).default, 'customers'],
+    ['ärenden', (await import('@/app/admin/arenden/page')).default, 'rpc/gridex_case_overview_v1'],
+    ['mätvärden', (await import('@/app/admin/metering/page')).default, 'metering_values_list_readable_v1'],
+    ['fakturor', (await import('@/app/admin/billing/page')).default, 'customer_invoices'],
+  ] as const
+  for (const [screen, render, source] of screens) {
+    for (let trial = 1; trial <= 3; trial++) {
+      errors.length = stack.calls.length = stack.unsupported.length = 0
+      elapsed.clear()
+      statements = 0
+      const input = { searchParams: Promise.resolve({ month: '2026-11', q: '' }) }
+      const start = performance.now()
+      const stream = await renderToReadableStream(await render(input), { onError: () => { errors.push('render') } })
+      const html = await new Response(stream).text()
+      const ms = Math.ceil(performance.now() - start)
+      console.log('Skärm', screen, trial, ms, statements, html.length,
+        [...elapsed].sort((a,b) => b[1]-a[1]).slice(0,3).map(([k,v]) => [k,Math.round(v)]))
+      expect.soft(ms, screen).toBeLessThanOrEqual(2000)
+      expect.soft(stack.calls.some(call => call.path === source), source).toBe(true)
+      expect.soft(stack.unsupported).toEqual([])
+      expect.soft(errors).toEqual([])
+      expect.soft(html.includes('kunde inte läsas')).toBe(false)
+      if (screen === 'fakturor') {
+        expect.soft(html.includes('invoice_page=2#fakturaunderlag')).toBe(true)
+        expect.soft(html.replaceAll('<!-- -->', '').includes('Sida 1 av 100')).toBe(true)
+        expect.soft(html.match(/TEST-1-\d+/g)?.length).toBe(50)
+        expect.soft(/TEST-(?:[2-9]|1\d|2[01])-/.test(html)).toBe(false)
+      }
+    }
+  }
+}, 180000)
+
 it.each(Object.entries(pages))('%s', async (name, page) => {
   const messages = name === 'messages' || name === 'olderMessages'
   stack.signIn(messages ? actor : staff, company)

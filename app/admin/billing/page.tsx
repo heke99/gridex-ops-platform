@@ -9,6 +9,7 @@ import { canPresentCompanyOperationalAction, canPresentOperationalAction } from 
 import { hasInvoiceFileDownloadPermission } from '@/lib/billing/invoiceFileAccess'
 import Link from 'next/link'
 import InternalMonthlyDrafts from './InternalMonthlyDrafts'
+import { invoiceReviewPage, InvoiceReviewNavigation } from './InvoiceReviewNavigation'
 import ConsolidatedInvoiceReview from './ConsolidatedInvoiceReview'
 import { listCorrectedInvoiceHolds } from '@/lib/billing/correctedInvoiceHolds'
 import RestrictedInvoiceHolds from './RestrictedInvoiceHolds'
@@ -40,6 +41,7 @@ type PageProps = {
     month?: string
     customer?: string
     group_after?: string
+    invoice_page?: string | string[]
     sent?: string
     failed?: string
     group_error?: string | string[]
@@ -263,7 +265,8 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
     await canPresentCompanyOperationalAction(restartBillingPermissions, companyId)
     ? await interruptedBillingRun(companyId, selectedMonth).catch(() => undefined) : null
   const allRows = companyId ? await listInvoiceReviewRows({ companyId, billingMonth: selectedMonth, activePath, customerId: customerFilter }) : []
-  const rows = customerFilter ? allRows.filter((row) => row.customerId === customerFilter) : allRows
+  const scopedRows = customerFilter ? allRows.filter((row) => row.customerId === customerFilter) : allRows
+  const { rows, ...navigation } = invoiceReviewPage(scopedRows, params.invoice_page)
   // A competing draft or export failure can mask a missing-value status.
   // The scoped RPC decides whether the underlying E66 source needs review.
   const edielSourceReviews = companyId
@@ -415,7 +418,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           </p>
         ) : null}
 
-        {companyId && !activePath && <InternalMonthlyDrafts companyId={companyId} billingMonth={selectedMonth} rows={rows} />}
+        {companyId && !activePath && <InternalMonthlyDrafts companyId={companyId} billingMonth={selectedMonth} rows={scopedRows} />}
         {actorCase === undefined ? (
           <p role="status">Det gick inte att kontrollera om månadskörningen har ett öppet ärende. Läs in sidan igen.</p>
         ) : actorCase ? (
@@ -756,7 +759,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           canPrepareCorrection={canApproveGroupInvoices && canDownloadFiles && user?.id === admin.userId}
         /> : null}
 
-        <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <section id="fakturaunderlag" className="rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
             <div>
               <h2 className="font-semibold text-slate-950">{customerFilter ? 'Kundens fakturor' : `Kunder · ${selectedMonth}`}</h2>
@@ -767,6 +770,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
             </AdminActionsMenu>
           </div>
 
+          <InvoiceReviewNavigation {...navigation} month={selectedMonth} customer={customerFilter} />
           {rows.length === 0 ? (
             <div className="px-5 py-12 text-center text-sm text-slate-500">Inga faktureringsunderlag finns för urvalet ännu.</div>
           ) : (

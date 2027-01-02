@@ -4,6 +4,9 @@ import { listInvoiceReviewRows } from '@/lib/billing/invoiceReviewData'
 
 const fixture = vi.hoisted(() => ({
   cap: 1000,
+  customerCap: 0,
+  customerPages: 0,
+  repeatCustomerPage: false,
   itemCap: 1000,
   invoiceCap: 1000,
   repeatInvoicePage: false,
@@ -25,6 +28,13 @@ vi.mock('@/lib/supabase/service', () => ({
         const params = url.searchParams
         expect(params.get('company_id')).toBe('eq.company-A')
         if (url.pathname.endsWith('/customers')) {
+          if (fixture.customerCap) {
+            fixture.customerPages++
+            const ids = [...lookupSet(params.get('id'))].sort()
+            const cursor = params.getAll('id').find(value => value.startsWith('gt.'))?.slice(3)
+            return Response.json(ids.filter(id => !cursor || fixture.repeatCustomerPage || id > cursor)
+              .slice(0, fixture.customerCap).map(id => ({ id, name: 'Kund ' + id })))
+          }
           return Response.json(params.getAll('id').includes('gt.customer-A') ? [] : [{ id: 'customer-A', name: 'Gemensam fakturakund' }])
         }
         if (url.pathname.endsWith('/invoice_export_items')) {
@@ -72,6 +82,8 @@ function underlayId(value: number) {
 }
 
 beforeEach(() => {
+  fixture.customerCap = fixture.customerPages = 0
+  fixture.repeatCustomerPage = false
   fixture.cap = 1000
   fixture.itemCap = 1000
   fixture.invoiceCap = 1000
@@ -152,6 +164,22 @@ it.each([1000, 71])('keeps all 72 existing invoice mirrors at PostgREST cap %i',
 
 it('does not return a partial review if a related invoice page repeats', async () => {
   fixture.repeatInvoicePage = true
+  await expect(listInvoiceReviewRows({ companyId: 'company-A', billingMonth: '2026-11' }))
+    .rejects.toThrow('invoice_review_related_cursor_not_advanced')
+})
+
+it('stops only when each requested primary key has been read, even across capped chunks', async () => {
+  fixture.customerCap = 71
+  fixture.underlays = fixture.underlays.slice(0, 401).map(row => ({ ...row, customer_id: row.id }))
+  const rows = await listInvoiceReviewRows({ companyId: 'company-A', billingMonth: '2026-11' })
+  expect(rows.map(row => row.customerName)).toEqual(fixture.underlays.map(row => 'Kund ' + row.id))
+  expect(fixture.customerPages).toBe(7) // 200 + 200 + 1 ids, returned in 3 + 3 + 1 pages
+})
+
+it('rejects repeated customer pages before the remaining keys are accounted for', async () => {
+  fixture.customerCap = 1
+  fixture.repeatCustomerPage = true
+  fixture.underlays = fixture.underlays.slice(0, 2).map(row => ({ ...row, customer_id: row.id }))
   await expect(listInvoiceReviewRows({ companyId: 'company-A', billingMonth: '2026-11' }))
     .rejects.toThrow('invoice_review_related_cursor_not_advanced')
 })

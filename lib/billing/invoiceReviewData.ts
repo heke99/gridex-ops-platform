@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { checkLockedAdditions } from '@/lib/pricing/templateConditions'
 import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
 import { listInvoiceFileHandoffs } from '@/lib/billing/invoiceFileHandoff'
@@ -231,10 +232,18 @@ async function loadByIds(input: {
   ids: string[]
   excludeCancelled?: boolean
 }): Promise<Row[]> {
-  const rows: Row[] = []
-  for (let offset = 0; offset < input.ids.length; offset += 200) {
-    const chunk = input.ids.slice(offset, offset + 200)
-    const loaded = await readInvoiceReviewPages(afterId => {
+  if (!input.ids.length) return []
+  // Independent 200-id groups may be fetched together. Cursors stay serial
+  // inside each group. The three parallel primary-key lookups share a budget
+  // of six workers, and the two earlier passes each run on their own.
+  const chunks = Array.from({ length: Math.ceil(input.ids.length / 200) }, (_, index) =>
+    input.ids.slice(index * 200, (index + 1) * 200))
+  const groups = await mapWithConcurrency(chunks, input.column === 'id' ? 2 : 4, async chunk => {
+    const outstanding = input.column === 'id' ? new Set(chunk) : null
+    return readInvoiceReviewPages(async afterId => {
+      // Only a primary-key lookup can be proven complete without another
+      // request. A short page or a full page alone proves nothing.
+      if (outstanding?.size === 0) return { data: [], error: null }
       const query = supabaseService
         .from(input.table)
         .select(input.select)
@@ -243,11 +252,16 @@ async function loadByIds(input: {
         .order('id', { ascending: true })
         .limit(200)
       if (input.excludeCancelled) query.neq('status', 'cancelled')
-      return afterId === null ? query : query.gt('id', afterId)
+      const response = await (afterId === null ? query : query.gt('id', afterId))
+      if (outstanding && Array.isArray(response.data)) {
+        for (const row of response.data as unknown as Row[]) {
+          if (typeof row?.id === 'string') outstanding.delete(row.id)
+        }
+      }
+      return response
     }, input.excludeCancelled ? 'invoice_review_item_cursor_not_advanced' : 'invoice_review_related_cursor_not_advanced')
-    rows.push(...loaded)
-  }
-  return rows
+  })
+  return groups.flat()
 }
 
 function invoicePathKey(row: Row) {
@@ -336,6 +350,7 @@ export async function listInvoiceReviewRows(input: {
   const customerById = new Map(customers.map((row) => [text(row.id) ?? '', row]))
   const contractById = new Map(contracts.map((row) => [text(row.id) ?? '', row]))
 
+  const names = new Intl.Collator('sv')
   return underlays.map((underlay) => {
     const underlayId = text(underlay.id) ?? ''
     const item = itemByUnderlay.get(underlayId) ?? null
@@ -389,7 +404,7 @@ export async function listInvoiceReviewRows(input: {
         })),
       } : {}),
     }
-  }).sort((a, b) => a.customerName.localeCompare(b.customerName, 'sv'))
+  }).sort((a, b) => names.compare(a.customerName, b.customerName))
 }
 
 export async function getInvoiceReviewDetail(input: {
