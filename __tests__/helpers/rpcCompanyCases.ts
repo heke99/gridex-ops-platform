@@ -708,6 +708,11 @@ export const CASES: Record<string, Case | Case[]> = {
     { args: () => ({ p_mode: 'terminate', p_ended_by: 'customer' }) },
     { args: () => ({ p_mode: 'archive', p_ended_by: 'switch' }) },
   ],
+  // Båda bolagen har ett öppet ärende om samma kund, som inte längre finns. Bara bolag A:s ärende får stängas.
+  gridex_reconcile_data_quality_v1: {
+    prepare: () => `update public.data_quality_issues set source='gridex_data_quality',status='open',issue_type='missing_customer_contract',
+      entity_type='customer',entity_id='${REQUEST}',resolved_at=null`,
+  },
   gridex_data_quality_source_exists_v1: [
     ['metering_point', 'metering_points'], ['customer', 'customers'], ['metering_value', 'metering_values'],
     ['ediel_message', 'ediel_messages'], ['grid_owner_data_request', 'grid_owner_data_requests'],

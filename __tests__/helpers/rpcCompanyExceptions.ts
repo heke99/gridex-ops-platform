@@ -195,7 +195,7 @@ export const WEAK_CONTROL: Record<string, string> = {
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
   gridex_data_quality_active_status_v1: 'Ren jämförelse av ett statusord. Tar inget bolag och läser inga rader.',
-  gridex_reconcile_data_quality_v1: 'Bara service_role. Tar bara bolaget och rättar det bolagets egna kvalitetsärenden. Provet kräver att inga rader hos bolag B ändras.',
+  gridex_reconcile_data_quality_v1: 'Bara service_role. Tar bara bolaget och inga rad-id. Fallet i CASES ger båda bolagen samma föräldralösa ärende och kräver att bolag B:s ärende är orört.',
   ediel_registry_route_sources_v1: 'Plattformens gemensamma aktörsvägar saknar bolagsnyckel. Endast tjänsten får läsa dem. Behörighet och 300 vägar prövas i ediel-registry-route-sources-sql.',
   gridex_metering_period_attribution_mode_v1: 'Tar bara bolags-id. Enbart service_role får läsa läget för det angivna bolaget. Båda lägena och standardvärdet prövas i r4456-rpc-company-isolation.',
   gridex_admin_onboard_ediel_supplier_v1: '!Bara service_role och plattformsadministratör. Tar bolag och aktörer ur det gemensamma aktörsregistret, aldrig en rad hos ett bolag. Hela vägen prövas i ediel-s12-supplier-onboarding.',
