@@ -127,7 +127,7 @@ jobs:
           exit "$native_exit"
       - name: Upload redacted native feedback
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ediel-z03h-z04h-supplier-native-${{ github.event.pull_request.head.sha }}
           path: z03h-z04h-supplier-native-evidence/

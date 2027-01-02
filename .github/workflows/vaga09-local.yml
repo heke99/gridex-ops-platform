@@ -32,7 +32,7 @@ jobs:
           done
           docker exec -i "$db" psql -qAtX -v ON_ERROR_STOP=1 -U postgres < "$RUNNER_TEMP/index.sql" | tee timings.txt
           test "$(wc -l < timings.txt)" -eq 6
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: index-build
           path: timings.txt

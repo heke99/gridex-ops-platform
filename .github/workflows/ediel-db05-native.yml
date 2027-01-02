@@ -238,7 +238,7 @@ jobs:
           PY
       - name: Upload redacted native feedback
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ediel-db05-native-${{ github.event.pull_request.head.sha }}
           path: db05-native-evidence/

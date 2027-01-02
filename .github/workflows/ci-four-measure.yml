@@ -110,7 +110,7 @@ jobs:
             run_cases after scripts/ediel-fresh-business-incident-native.test.ts
           fi
           python3 scripts/ci-four.py save "$PART"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: measure-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.part }}
           path: part-${{ matrix.part }}.json
