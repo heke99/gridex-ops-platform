@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 // Interna regelprövningar (R44.3): bevakade frister och frågor som en person ska avgöra.
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import Link from 'next/link'
@@ -113,7 +114,7 @@ function ReviewFacts({ row, reports }: { row: Review, reports: ReportOption[] | 
   if (row.status === 'resolved' || row.subject_type === 'supply_settlement_class') return null
   if (!isDocumentableRule(row.rule_id) && !['Sak.S07', 'J13', 'J12'].includes(row.rule_id)) return null
   if (row.rule_id === 'M08') {
-    if (!reports) return <p role="alert">Redovisningarna kunde inte läsas. Försök igen innan du sparar uppgifterna.</p>
+    if (!reports) return <p role="alert">{adminProblem('GX-EDIEL-RULE-REVIEWS-01', 'Redovisningarna kunde inte läsas. Försök igen innan du sparar uppgifterna.')}</p>
     // Ett saknat standardval i en select skulle annars skickas som ”Inte mottagen”.
     const saved = row.documentation?.reportMessageId
     if (saved != null && !reports.some(option => option.id === saved)) {
@@ -155,7 +156,7 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
       </form>
       {params.error ? <p role="alert" className="text-red-700">{ruleReviewError(String(params.error))}</p> : null}
       {params.ok ? <p role="status">Sparat.</p> : null}
-      {error ? <p role="alert">Prövningarna kunde inte läsas med aktuell bolagsbehörighet.</p> : rows.length === 0 ? <p>Inget att hantera.</p> : (
+      {error ? <p role="alert">{adminProblem('GX-EDIEL-RULE-REVIEWS-02', 'Prövningarna kunde inte läsas med aktuell bolagsbehörighet.', 'access')}</p> : rows.length === 0 ? <p>Inget att hantera.</p> : (
         <ul className="divide-y rounded border" aria-label="Prövningar">
           {rows.map(row => (
             <li key={row.id} className="space-y-2 p-3">

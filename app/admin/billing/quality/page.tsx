@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -134,7 +135,7 @@ export default async function BillingQualityPage() {
     <div className="min-h-screen">
       <AdminHeader title="Datakvalitet och fakturaberedskap" subtitle="Kundredo-score för avtal, leverantörsbyte, fakturering och export per bolag." userEmail={admin.email} />
       <div className="min-w-0 space-y-6 p-4 lg:p-8">
-        {loadError ? <section className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-900">Alla uppgifter kunde inte hämtas just nu. Försök igen senare.</section> : null}
+        {loadError ? <section className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-900">{adminProblem('GX-BILLING-QUALITY-01', 'Alla uppgifter kunde inte hämtas just nu. Försök igen senare.')}</section> : null}
         <section className="grid gap-4 md:grid-cols-4">
           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm"><div className="text-sm font-medium text-slate-700">Kunder</div><div className="mt-2 text-3xl font-semibold text-slate-950">{rows.length}</div></div>
           <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 shadow-sm"><div className="text-sm font-medium text-emerald-800">Redo för export</div><div className="mt-2 text-3xl font-semibold text-slate-950">{readyForExport}</div></div>

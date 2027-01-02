@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 // B.Q20 (R44.3 rad 286): register över mandat från elproducenter och deras ärenden.
 import Link from 'next/link'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
@@ -63,7 +64,7 @@ export default async function ProducerMandatesPage({ searchParams }: { searchPar
       <p>Registrera ett uppdrag från en elproducent och ansök om start eller avslut för inmatningspunkten. Ansökan handläggs manuellt med nätföretaget. Uppdraget ger ingen rätt att begära mätvärden och inget skickas härifrån.</p>
       {params.error ? <p role="alert" className="text-red-700">{ruleReviewError(String(params.error))}</p> : null}
       {params.ok ? <p role="status">Sparat.</p> : null}
-      {failed ? <p role="alert">Uppgifterna kunde inte läsas med aktuell bolagsbehörighet.</p> : null}
+      {failed ? <p role="alert">{adminProblem('GX-EDIEL-PRODUCER-MANDATES-01', 'Uppgifterna kunde inte läsas med aktuell bolagsbehörighet.', 'access')}</p> : null}
 
       {staff?.alerts.length ? (
         <section className="rounded border p-4">

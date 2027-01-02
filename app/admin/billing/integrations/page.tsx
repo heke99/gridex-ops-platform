@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import { providerFormDefault } from '@/lib/billing/providers/providerFormDefault'
 import { formatStatusLabel } from '@/lib/ui/format'
@@ -199,7 +200,7 @@ export default async function BillingIntegrationsPage({
           <div className="rounded-2xl border bg-white p-3">
             <div className="text-sm text-slate-600">Misslyckade poster</div>
             <div className="mt-1 text-2xl font-semibold">
-              {deadLetters?.total ?? 'Kunde inte läsas'}
+              {deadLetters?.total ?? adminProblem('GX-BILLING-INTEGRATIONS-01', 'Kunde inte läsas')}
             </div>
           </div>
           <div className="rounded-2xl border bg-white p-3">
@@ -494,7 +495,7 @@ export default async function BillingIntegrationsPage({
           <div className="divide-y">
             {!reviewQueue ? (
               <div role="alert" className="p-6 text-sm text-amber-950">
-                Granskningskön kunde inte läsas.
+                {adminProblem('GX-BILLING-INTEGRATIONS-02', 'Granskningskön kunde inte läsas.')}
               </div>
             ) : reviewQueue.total === 0 ? (
               <div className="p-6 text-sm text-slate-600">

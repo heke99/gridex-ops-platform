@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { readTestCompanies } from '@/lib/tenant/edielPortalStatus'
 import { randomUUID } from 'node:crypto'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
@@ -263,7 +264,7 @@ export default async function CompaniesPage({
                         <StatBox label="Senaste" value={formatDate(company.latestAuditAt ?? company.latestEdielAt)} />
                       </div>
 
-                      {company.customers === null ? <p role="status" className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">Bolagets antal kunde inte läsas just nu. Ladda om sidan om en stund.</p> : null}
+                      {company.customers === null ? <p role="status" className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{adminProblem('GX-COMPANIES-01', 'Bolagets antal kunde inte läsas just nu. Ladda om sidan om en stund.')}</p> : null}
 
                       {company.status_reason ? (
                         <p className="mt-4 break-words rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">

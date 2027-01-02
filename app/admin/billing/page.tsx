@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { invoiceFileParts } from '@/lib/billing/invoiceFileParts'
 import { INVOICE_DRAFT_VOIDED, INVOICE_DRAFT_VOID_MESSAGES } from '@/lib/billing/invoiceDraftVoidMessages'
 import { interruptedBillingRun, restartBillingPermissions } from '@/lib/billing/monthRecovery'
@@ -316,7 +317,8 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
         }
       })
     } catch (error) {
-      filePreviewError = (error instanceof InvoiceProviderConfigError ? FILE_ERRORS[error.code] : undefined) ??
+      filePreviewError = (error instanceof InvoiceProviderConfigError && Object.hasOwn(FILE_ERRORS, error.code)
+        ? adminProblem('GX-BILLING-PREVIEW', FILE_ERRORS[error.code], 'verify') : undefined) ??
         'Godkända fakturor kunde inte hämtas just nu. Ladda om sidan för att försöka igen.'
     }
   }
@@ -420,7 +422,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
 
         {companyId && !activePath && <InternalMonthlyDrafts companyId={companyId} billingMonth={selectedMonth} rows={scopedRows} />}
         {actorCase === undefined ? (
-          <p role="status">Det gick inte att kontrollera om månadskörningen har ett öppet ärende. Läs in sidan igen.</p>
+          <p role="status">{adminProblem('GX-BILLING-01', 'Det gick inte att kontrollera om månadskörningen har ett öppet ärende. Läs in sidan igen.')}</p>
         ) : actorCase ? (
           <section role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-900">
             <h2 className="font-semibold">{actorCase.title}</h2>
@@ -428,7 +430,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           </section>
         ) : null}
         {interrupted === undefined ? (
-          <p role="alert">Det gick inte att kontrollera månadskörningen. Läs in sidan igen.</p>
+          <p role="alert">{adminProblem('GX-BILLING-02', 'Det gick inte att kontrollera månadskörningen. Läs in sidan igen.')}</p>
         ) : interrupted && companyId ? (
           <form action={restartMonthlyBillingAction} className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
             <p role="alert">{interrupted.status === 'interrupted' ? 'Månadskörningen avbröts när låset löpte ut.' : 'Månadskörningen misslyckades.'}
@@ -493,7 +495,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           <section className="rounded-2xl border border-slate-200 bg-white p-5 text-sm" aria-labelledby="invoice-dispatch-period-heading">
             <h2 id="invoice-dispatch-period-heading" className="font-semibold">Avstämning av skickade fakturor</h2>
             <p className="mt-1" role="status">
-              {dispatchPeriod.unavailable ? 'Avstämningen kunde inte läsas. Försök igen.'
+              {dispatchPeriod.unavailable ? adminProblem('GX-BILLING-03', 'Avstämningen kunde inte läsas. Försök igen.')
                 : dispatchPeriod.receipt?.reopened ? 'Fakturaperioden har öppnats igen.'
                   : dispatchPeriod.receipt?.failed ? 'Senaste avstämningen kunde inte slutföras. Ett nytt försök är planerat.'
                   : dispatchPeriod.receipt?.companyInactive ? 'Avstämningen väntar tills bolaget är aktivt.'
@@ -520,7 +522,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
         ) : null}
         {releasedHolds > 0 || stillRestricted > 0 || params.release_error ? (
           <p role="status" className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-800">
-            {params.release_error ? 'Fakturan kunde inte släppas. Försök igen.'
+            {params.release_error ? adminProblem('GX-BILLING-04', 'Fakturan kunde inte släppas. Försök igen.', 'verify')
               : `Släppta för export: ${releasedHolds}.${stillRestricted > 0 ? ` Fortfarande begränsade: ${stillRestricted}.` : ''}`}
           </p>
         ) : null}
@@ -590,7 +592,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           </section>
         ) : isVersionedExport && !handoffPending ? (
           <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
-            Fakturans efterarbete kunde inte läsas.
+            {adminProblem('GX-BILLING-05', 'Fakturans efterarbete kunde inte läsas.')}
           </p>
         ) : null}
 
@@ -643,11 +645,11 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
               <p role="alert" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{filePreviewError}</p>
             ) : null}
             {!receipt?.file && params.file_error ? (
-              <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{FILE_ERRORS[params.file_error] ?? 'Fakturafilen kunde inte skapas.'}</p>
+              <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{adminProblem('GX-BILLING-FILE', FILE_ERRORS[params.file_error] ?? 'Fakturafilen kunde inte skapas.', 'verify')}</p>
             ) : null}
             {invoiceFilesUnavailable ? (
               <p role="alert" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-                Tidigare fakturafiler kunde inte läsas.{' '}
+                {adminProblem('GX-BILLING-06', 'Tidigare fakturafiler kunde inte läsas.')}{' '}
                 <Link href={`/admin/billing?month=${selectedMonth}${customerFilter ? `&customer=${encodeURIComponent(customerFilter)}` : ''}`} className="underline">Försök igen</Link>
               </p>
             ) : null}
@@ -729,7 +731,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
                   </button>
                 </form>
               ) : null}
-              {!approvalSelection ? <p role="alert" className="text-sm text-amber-900">Urvalet för godkännande kunde inte läsas. Ladda om sidan.</p> : null}
+              {!approvalSelection ? <p role="alert" className="text-sm text-amber-900">{adminProblem('GX-BILLING-07', 'Urvalet för godkännande kunde inte läsas. Ladda om sidan.')}</p> : null}
             </div>
           ) : null}
         </section>

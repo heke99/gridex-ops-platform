@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { isPlatformAdminContext, requireAdminPageKeyAccess } from '@/lib/admin/guards'
@@ -46,7 +47,7 @@ export default async function BillingUnderlaysPage({ searchParams }: { searchPar
           <GenerateUnderlayForm key={`${companyId}:${admin.userId}`} companyId={companyId} actorUserId={admin.userId}
             initialMonth={billingMonth} />
         ) : null}
-        {readFailed ? <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4">Faktureringsunderlagen kunde inte läsas fullständigt. Försök igen.</p> : null}
+        {readFailed ? <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4">{adminProblem('GX-BILLING-UNDERLAYS-01', 'Faktureringsunderlagen kunde inte läsas fullständigt. Försök igen.')}</p> : null}
         <section className="grid gap-4 md:grid-cols-4">
           <div className="rounded-3xl border bg-white p-5 shadow-sm"><div className="text-sm text-slate-600">Underlag totalt</div><div className="mt-2 text-3xl font-semibold">{readFailed ? '—' : result.total}</div></div>
           <div className="rounded-3xl border bg-white p-5 shadow-sm"><div className="text-sm text-slate-600">Redo för pris på sidan</div><div className="mt-2 text-3xl font-semibold">{readFailed ? '—' : underlays.filter((row) => row.status === 'validated' && row.readiness_status === 'ready').length}</div></div>

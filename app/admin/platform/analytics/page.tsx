@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -37,7 +38,7 @@ export default async function PlatformAnalyticsPage() {
         <PlatformAnalyticsForms />
         {rows === null ? (
           <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-            Bolagsunderlaget kunde inte bekräftas. Försök igen.
+            {adminProblem('GX-PLATFORM-ANALYTICS-01', 'Bolagsunderlaget kunde inte bekräftas. Försök igen.')}
           </p>
         ) : <PlatformAnalyticsOverview rows={rows} />}
       </div>

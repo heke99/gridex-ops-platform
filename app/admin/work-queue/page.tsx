@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { readAllRows, readByIds } from '@/lib/db/completeRead'
 import { queueAdvice } from '@/lib/admin/operatorReadAdvice'
@@ -787,7 +788,7 @@ export default async function AdminWorkQueuePage({ searchParams }: { searchParam
           </section>
         ) : (
           <section role="status" aria-live="polite" className="space-y-2 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 shadow-sm">
-            <h2 className="font-bold">{queueRead.kind === 'partial' ? 'Arbetskön är ofullständig' : 'Arbetskön kunde inte läsas'}</h2>
+            <h2 className="font-bold">{queueRead.kind === 'partial' ? 'Arbetskön är ofullständig' : adminProblem('GX-WORK-QUEUE-01', 'Arbetskön kunde inte läsas')}</h2>
             <p>{queueRead.kind === 'partial'
               ? 'Tillgängliga ärenden visas nedan. Vi kan inte bekräfta hela arbetskön eller dess antal just nu.'
               : 'Vi kan inte bekräfta vilka ärenden som behöver åtgärdas just nu. Försök läsa arbetskön igen.'}</p>

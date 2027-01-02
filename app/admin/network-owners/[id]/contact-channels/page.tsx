@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import CompanySelect from '@/components/admin/CompanySelect'
 import Link from 'next/link'
@@ -167,7 +168,7 @@ export default async function GridOwnerContactChannelsPage({ params, searchParam
             anmälningar som görs efter godkännandet. Ett internt köbesked kan aldrig godkännas. Hävning anmäls med Z08H och behöver ingen kontaktväg här.
           </p>
           {noticeRead.error ? (
-            <p role="alert" className="mt-3 text-sm text-red-800">Godkännandena kunde inte läsas.</p>
+            <p role="alert" className="mt-3 text-sm text-red-800">{adminProblem('GX-NETWORK-OWNERS-RECORD-CONTACT-CHANNELS-01', 'Godkännandena kunde inte läsas.')}</p>
           ) : noticeChannels.length === 0 ? (
             <p className="mt-3 text-sm text-slate-600">Ingen kontaktväg är godkänd. En uppsägning kan inte anmälas skriftligt förrän en finns.</p>
           ) : (

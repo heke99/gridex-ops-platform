@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { companyActionAdvice } from '@/lib/admin/operatorReadAdvice'
 import Link from 'next/link'
@@ -226,7 +227,7 @@ export default async function CompanyUsersPage({
 
         {usersLoadError ? (
           <div className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
-            <p className="font-semibold">Användarlistan kunde inte läsas från databasen.</p>
+            <p className="font-semibold">{adminProblem('GX-COMPANIES-RECORD-USERS-01', 'Användarlistan kunde inte läsas från databasen.')}</p>
             <p className="mt-1">Du kan fortfarande kontrollera bolaget. Be en administratör kontrollera användarnas roller och kopplingar till bolaget.</p>
             <p className="mt-2 font-mono text-xs">{usersLoadError}</p>
             <Link href={reloadHref} className="mt-2 inline-block font-semibold underline">Läs in igen</Link>
@@ -238,7 +239,7 @@ export default async function CompanyUsersPage({
           <p className="mt-1 text-sm text-slate-700">Bjud in bolagets första administratör till deras egen personalportal och inloggning. Därefter hanterar bolaget sin personal via personalportalen.</p>
           {externalStaffClientsResult.failed ? (
             <div role="alert" className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-              <p>Personalportalens anslutningar kunde inte läsas just nu. Det betyder inte att bolaget saknar anslutning; registrera ingen ny anslutning innan listan har lästs.</p>
+              <p>{adminProblem('GX-COMPANIES-RECORD-USERS-02', 'Personalportalens anslutningar kunde inte läsas just nu. Det betyder inte att bolaget saknar anslutning; registrera ingen ny anslutning innan listan har lästs.')}</p>
               <Link href={reloadHref} className="mt-2 inline-block font-semibold underline">Läs in igen</Link>
             </div>
           ) : (

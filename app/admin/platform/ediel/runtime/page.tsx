@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
 import { DiagnosticDetails } from '@/components/admin/ediel/OperatorFeedback'
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -170,7 +171,7 @@ export default async function PlatformEdielRuntimePage() {
  </thead>
  <tbody className="divide-y divide-slate-100">
  {runtimeGroups.length === 0 ? (
- <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-700">{error ? 'Reglerna kunde inte läsas.' : 'Inga Ediel-regler finns att visa.'}</td></tr>
+ <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-700">{error ? adminProblem('GX-PLATFORM-EDIEL-RUNTIME-01', 'Reglerna kunde inte läsas.') : 'Inga Ediel-regler finns att visa.'}</td></tr>
  ) : runtimeGroups.map((row) => (
  <tr key={row.key} className="hover:bg-slate-50">
  <td className="px-4 py-3 font-semibold text-slate-950">{row.source ? `APERAK för ${row.source}` : row.family}</td>

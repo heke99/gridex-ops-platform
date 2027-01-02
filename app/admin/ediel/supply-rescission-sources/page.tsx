@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import {requireAdminPageAccess} from '@/lib/admin/guards'
 import {createSupabaseServerClient} from '@/lib/supabase/server'
 import {listWaitingSupplyRescissions} from '@/lib/ediel/production/supplyRescissionOperation'
@@ -18,7 +19,7 @@ export default async function SupplyRescissionSourcesPage({searchParams}:{search
   pointIds.length?db.from('metering_points').select('id,ediel_metering_point_id').eq('company_id',companyId).in('id',pointIds):Promise.resolve({data:[],error:null}),
   sourceIds.length?db.from('ediel_messages').select('id,environment').eq('company_id',companyId).in('id',sourceIds):Promise.resolve({data:[],error:null}),
  ])
- if(periods.error||packs.error||points.error||sources.error)return <main className="p-6"><h1 className="text-xl font-semibold">Hävningsunderlag</h1><p role="alert">Bolagets leveransperioder och aktuella källprofiler kunde inte läsas.</p></main>
+ if(periods.error||packs.error||points.error||sources.error)return <main className="p-6"><h1 className="text-xl font-semibold">Hävningsunderlag</h1><p role="alert">{adminProblem('GX-EDIEL-SUPPLY-RESCISSION-SOURCES-01', 'Bolagets leveransperioder och aktuella källprofiler kunde inte läsas.')}</p></main>
  // Sista leveransdag i en redan registrerad hävning föreslås i prövningen.
  const contractIds=[...new Set((periods.data??[]).map(p=>p.contract_id??p.customer_contract_id).filter((id):id is string=>Boolean(id)))]
  const [terminations,waiting]=await Promise.all([

@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import { RolePanel } from './roles'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -66,7 +67,7 @@ export default async function LastResortAreasPage({ searchParams }: { searchPara
 
       <section aria-labelledby="uppgifter" className="space-y-3">
         <h2 id="uppgifter" className="text-lg font-semibold">Registrerade uppgifter</h2>
-        {sources.error ? <p role="alert">Uppgifterna kunde inte läsas med aktuell behörighet.</p>
+        {sources.error ? <p role="alert">{adminProblem('GX-EDIEL-LAST-RESORT-AREAS-01', 'Uppgifterna kunde inte läsas med aktuell behörighet.', 'access')}</p>
           : rows.length === 0 ? <p>Inga områden eller publiceringar är registrerade.</p>
             : <ul className="divide-y rounded border border-slate-300">
               {rows.map(row => <li key={row.id} className="space-y-2 p-3 text-sm">
@@ -92,7 +93,7 @@ export default async function LastResortAreasPage({ searchParams }: { searchPara
             </ul>}
       </section>
 
-      {canWrite && (!options ? <p role="alert">Formulären kunde inte läsas. Ladda om sidan och försök igen.</p> : <>
+      {canWrite && (!options ? <p role="alert">{adminProblem('GX-EDIEL-LAST-RESORT-AREAS-02', 'Formulären kunde inte läsas. Ladda om sidan och försök igen.')}</p> : <>
         <form action={registerLastResortAreaSourceAction} className="grid gap-4 rounded border border-slate-300 p-4 sm:grid-cols-2">
           <h2 className="text-lg font-semibold sm:col-span-2">Koppla en anläggning till ett område</h2>
           <input type="hidden" name="kind" value="area_link" />

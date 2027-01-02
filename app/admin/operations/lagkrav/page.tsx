@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { readAllRows, readByIds } from '@/lib/db/completeRead'
 import Link from 'next/link'
 import { readFeedback } from './feedback'
@@ -112,7 +113,7 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
           {message}
         </p>
       )}
-      {error && <p role="alert">Uppgifterna kunde inte läsas med aktuell behörighet.</p>}
+      {error && <p role="alert">{adminProblem('GX-OPERATIONS-LAGKRAV-01', 'Uppgifterna kunde inte läsas med aktuell behörighet.', 'access')}</p>}
 
       <section aria-labelledby="uppsagning" className="space-y-3">
         <h2 id="uppsagning" className="text-lg font-semibold">Bolagets egna uppsägningar av uttagsavtal</h2>
@@ -150,7 +151,7 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
               <dt className="font-medium">Slag av uppsägning</dt>
               <dd>{kind === 'rescission' ? 'Hävning' : kind === 'other' ? 'Annan uppsägning' : 'Uppgift saknas – rätta den registrerade uppsägningen på avtalet'}</dd>
               <dt className="font-medium">Ansvarig</dt>
-              <dd>{!person ? 'Kunde inte läsas' : !person.responsible ? <strong className="text-red-800">Ingen ansvarig är utsedd</strong>
+              <dd>{!person ? adminProblem('GX-OPERATIONS-LAGKRAV-02', 'Kunde inte läsas') : !person.responsible ? <strong className="text-red-800">Ingen ansvarig är utsedd</strong>
                 : `${person.responsible.name ?? 'Namn saknas'}${person.responsible.eligible ? '' : ' · kan inte längre sköta uppgiften, utse en annan person'}`}</dd>
               <dt className="font-medium">Uppsägning gjord</dt>
               <dd>{withTime ? formatAdminDateTime(textOf(metadata, 'terminatedAt'), 'uppgift saknas') : 'Uppsägningstid saknas (äldre uppgift)'}</dd>
@@ -204,7 +205,7 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
                 En anmälan efter uppsägningen men före registreringen registreras med sin verkliga tid.
               </p>
             )}
-            {canWrite && writtenNotice && channelsUnavailable && <p role="alert" className="mt-2 text-sm text-red-800">Godkända kontaktvägar kunde inte läsas. Läs sidan på nytt.</p>}
+            {canWrite && writtenNotice && channelsUnavailable && <p role="alert" className="mt-2 text-sm text-red-800">{adminProblem('GX-OPERATIONS-LAGKRAV-03', 'Godkända kontaktvägar kunde inte läsas. Läs sidan på nytt.')}</p>}
             {canWrite && writtenNotice && ownerChannels.length ? <form action={registerGridTerminationNoticeReceiptAction} aria-describedby={`kvitto-${task.id}`} className="mt-3 grid gap-3 sm:grid-cols-2">
               <input type="hidden" name="task_id" value={task.id} />
               <label className="text-sm">Faktisk anmälningstid (svensk tid)

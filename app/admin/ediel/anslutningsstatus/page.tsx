@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import Link from 'next/link'
@@ -13,7 +14,7 @@ export const dynamic = 'force-dynamic'
 
 const pageSize = 25
 const path = '/admin/ediel/anslutningsstatus'
-const unavailable = <p role="alert">Det gick inte att läsa hela anslutningsstatusen. Försök igen.</p>
+const unavailable = () => <p role="alert">{adminProblem('GX-EDIEL-ANSLUTNINGSSTATUS-01', 'Det gick inte att läsa hela anslutningsstatusen. Försök igen.')}</p>
 
 function testStatus(row: AgtApprovalRow) {
   if (row.attested) return 'Intygat av superadmin utan bilaga'
@@ -62,7 +63,7 @@ export default async function ConnectionStatusPage({ searchParams }: { searchPar
   }
   const companies = await companiesForReader()
   if (!companies) return <Notice><p>Välj ett bolag där du får läsa kommunikation.</p></Notice>
-  if (companies.error || companies.count === null || !companies.data) return <Notice>{unavailable}</Notice>
+  if (companies.error || companies.count === null || !companies.data) return <Notice>{unavailable()}</Notice>
   const ids = companies.data.map(row => row.id)
   if (!ids.length) return <Notice><p>Inga bolag att visa. <Link href={path}>Till första sidan</Link></p></Notice>
   const { relations, tests, now } = await readStatus(ids)
@@ -71,7 +72,7 @@ export default async function ConnectionStatusPage({ searchParams }: { searchPar
     const { data, error } = await supabaseService.rpc('gridex_agent_publication_v1', { p_company_id: id })
     return [id, error ? undefined : data] as const
   }))
-  if (!attested || relations.error || tests.error || relations.count !== relations.data.length || tests.count !== tests.data.length) return <Notice>{unavailable}</Notice>
+  if (!attested || relations.error || tests.error || relations.count !== relations.data.length || tests.count !== tests.data.length) return <Notice>{unavailable()}</Notice>
   return <section className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
     <h1 className="text-2xl font-semibold">Anslutningsstatus för Ediel</h1>
     <p>Här visas uppdrag och aktörstest. Ett godkänt test innebär inte att bolaget har startat i produktion.</p>
@@ -81,7 +82,7 @@ export default async function ConnectionStatusPage({ searchParams }: { searchPar
       const approvals = withAttestedTests(tests.data.filter(row => row.company_id === company.id), attested.filter(row => row.company_id === company.id))
       return <section key={company.id} className="space-y-2 rounded-lg border p-4">
         <h2 className="text-lg font-semibold">{company.name || 'Bolag utan namn'}</h2>
-        {deadline === undefined && <p role="alert">Publiceringsfristen kunde inte läsas.</p>}
+        {deadline === undefined && <p role="alert">{adminProblem('GX-EDIEL-ANSLUTNINGSSTATUS-02', 'Publiceringsfristen kunde inte läsas.')}</p>}
         {deadline?.publishedOn && <p>Publicerat {deadline.publishedOn} · Sista dag {deadline.deadline} · {deadline.approved
           ? 'Godkänt' : deadline.daysLeft < 0 ? 'Tiden har gått ut' : deadline.daysLeft+' dagar kvar'}</p>}
         {platform && deadline?.taskOpen && <p><Link className="underline" href={'/admin/ediel/ombud?company='+company.id}>Följ upp bolagets aktörstest</Link></p>}

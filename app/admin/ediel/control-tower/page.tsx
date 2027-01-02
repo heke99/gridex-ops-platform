@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
@@ -185,7 +186,7 @@ function IncidentList({ title, items, incomplete }: { title: string; items: Edie
       <h2 className="text-lg font-semibold text-slate-950">{title}</h2>
       <div className="mt-4 space-y-3">
         {incomplete ? <p role="status" className="rounded-xl bg-amber-50 p-4 text-amber-950">
-          Hela listan eller antalet kunde inte hämtas. Försök igen.
+          {adminProblem('GX-EDIEL-CONTROL-TOWER-01', 'Hela listan eller antalet kunde inte hämtas. Försök igen.')}
         </p> : items.length === 0 ? <p className="text-sm text-slate-500">Inga händelser hittades.</p> : null}
         {items.map((item) => {
           const body = (

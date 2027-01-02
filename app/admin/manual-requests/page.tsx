@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/supabase/database.types'
 import { undecidedMessages } from '@/components/admin/undecidedMessages'
@@ -178,7 +179,7 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
           <div className="border-b border-slate-200 px-5 py-4">
             <h2 className="font-black text-slate-950">Nätägarärenden</h2>
             <p className="mt-1 text-sm text-slate-500">Utgående mejl, meddelande-ID och svar för varje begäran.</p>
-            {outboxResult.error ? <p role="alert" className="mt-1 text-sm text-amber-800">Utgående mejl kunde inte läsas.</p> : null}
+            {outboxResult.error ? <p role="alert" className="mt-1 text-sm text-amber-800">{adminProblem('GX-MANUAL-REQUESTS-01', 'Utgående mejl kunde inte läsas.')}</p> : null}
           </div>
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-slate-200 text-sm">
@@ -195,7 +196,7 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
               <tbody className="divide-y divide-slate-100 bg-white">
                 {requests.length === 0 ? (
                   <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-600">
-                    {requestsResult.error ? <p role="alert">Manuella begäranden kunde inte läsas.</p> : 'Inga manuella begäranden ännu.'}
+                    {requestsResult.error ? <p role="alert">{adminProblem('GX-MANUAL-REQUESTS-02', 'Manuella begäranden kunde inte läsas.')}</p> : 'Inga manuella begäranden ännu.'}
                   </td></tr>
                 ) : requests.map((row) => {
                   const outbox = outboxByRequest.get(row.id) ?? []
@@ -219,7 +220,7 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
                         <div>Svarsadress: {row.reply_to ?? '—'}</div>
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-700">
-                        {outboxResult.error ? 'Kunde inte läsas' : outbox.length === 0 ? '—' : outbox.map((o) => (
+                        {outboxResult.error ? adminProblem('GX-MANUAL-REQUESTS-03', 'Kunde inte läsas') : outbox.length === 0 ? '—' : outbox.map((o) => (
                           <div key={o.id} className="mb-2">
                             <span className="font-semibold">{mailStatus(o.status)}</span> · försök {o.attempts}
                             <div className="break-all text-slate-500">{o.provider_message_id ?? 'meddelande-ID saknas'}{o.sent_at ? ` · ${formatDate(o.sent_at)}` : ''}</div>
@@ -228,7 +229,7 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
                         ))}
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-700">
-                        {inboundUnavailable ? 'Kunde inte läsas' : inbound.length === 0 ? '—' : inbound.map((i) => (
+                        {inboundUnavailable ? adminProblem('GX-MANUAL-REQUESTS-04', 'Kunde inte läsas') : inbound.length === 0 ? '—' : inbound.map((i) => (
                           <div key={i.id} className="mb-2">
                             <span className="font-semibold">{resolutionLabel(i.resolution_status)}</span>
                             <div className="text-slate-500">{requestLabel(i.intent)} · {requestStatus(i.processing_state ?? 'received')}</div>
@@ -269,7 +270,7 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
               <tbody className="divide-y divide-slate-100 bg-white">
                 {recentInbound.length === 0 ? (
                   <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-600">
-                    {inboundUnavailable ? <p role="alert">Inkommande mejl kunde inte läsas.</p> : 'Inga inkommande manuella mail ännu.'}
+                    {inboundUnavailable ? <p role="alert">{adminProblem('GX-MANUAL-REQUESTS-05', 'Inkommande mejl kunde inte läsas.')}</p> : 'Inga inkommande manuella mail ännu.'}
                   </td></tr>
                 ) : recentInbound.map((row) => (
                   <tr key={row.id} id={`request-${row.id}`} className="align-top hover:bg-slate-50">

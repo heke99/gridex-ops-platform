@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 // V2-ED-DDQ: manuellt register för energidelning (anmälan → granskning → komplettering → bekräftelse).
 import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -92,7 +93,7 @@ const ENERGY_SHARING_ERROR_LABELS: Record<string, string> = {
 }
 
 function energySharingErrorLabel(code: string): string {
-  return ENERGY_SHARING_ERROR_LABELS[code] ?? 'Åtgärden kunde inte genomföras. Kontrollera uppgifterna och försök igen.'
+  return adminProblem('GX-EDIEL-ENERGY-SHARING-01', ENERGY_SHARING_ERROR_LABELS[code] ?? 'Åtgärden kunde inte genomföras. Kontrollera uppgifterna och försök igen.', 'verify')
 }
 
 export const dynamic = 'force-dynamic'
@@ -245,7 +246,7 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
       </form>
 
       {error ? (
-        <p role="alert">Registret kunde inte läsas med aktuell bolagsbehörighet.</p>
+        <p role="alert">{adminProblem('GX-EDIEL-ENERGY-SHARING-02', 'Registret kunde inte läsas med aktuell bolagsbehörighet.', 'access')}</p>
       ) : rows.length === 0 ? (
         <p>Inga ärenden om energidelning.</p>
       ) : (
@@ -256,7 +257,7 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
               <p className="text-sm">Anmäld {formatAdminDateTime(row.notified_at)}{row.sharing_start_date ? ` · delning från ${formatAdminDate(row.sharing_start_date)}` : ''}{row.sharing_end_date ? ` · sista delningsdag ${formatAdminDate(row.sharing_end_date)}` : ''}{row.confirmed_at ? ` · bekräftad ${formatAdminDateTime(row.confirmed_at)}` : ''}{row.retain_until ? ` · gallras efter ${formatAdminDate(row.retain_until)}` : ''}{row.customer_id ? ' · kopplad till kund' : ''}</p>
               {row.handler_note ? <p className="text-sm">{row.handler_note}</p> : null}
               {pointError ? (
-                <p role="alert" className="text-sm">Ingående punkter kunde inte läsas.</p>
+                <p role="alert" className="text-sm">{adminProblem('GX-EDIEL-ENERGY-SHARING-03', 'Ingående punkter kunde inte läsas.')}</p>
               ) : (pointsByCase.get(row.id) ?? []).length === 0 ? (
                 <p className="text-sm">Inga ingående uttags- eller inmatningspunkter registrerade.</p>
               ) : (
@@ -285,11 +286,11 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
                 </form>
               )}
               {row.status === 'bekraftad' && !pointError && (testError || !Array.isArray(pointTests)
-                ? <p role="alert">Provrapporterna kunde inte läsas. Läs in sidan igen.</p>
+                ? <p role="alert">{adminProblem('GX-EDIEL-ENERGY-SHARING-04', 'Provrapporterna kunde inte läsas. Läs in sidan igen.')}</p>
                 : <PointTests companyId={guard.companyId!} caseId={row.id} points={pointsByCase.get(row.id) ?? []}
                     today={today} tests={pointTests as PointTest[]}/>)}
               {row.status === 'bekraftad' && !pointError && (reviewError
-                ? <p role="alert">Prövningarna kunde inte läsas. Läs in sidan igen.</p>
+                ? <p role="alert">{adminProblem('GX-EDIEL-ENERGY-SHARING-05', 'Prövningarna kunde inte läsas. Läs in sidan igen.')}</p>
                 : <PairReview companyId={guard.companyId!} caseId={row.id} points={pointsByCase.get(row.id) ?? []}
                     reviews={((reviews ?? []) as Review[]).filter(review => review.caseId === row.id)}/>)}
               {closed(row.status) ? null : <ServiceLinks caseId={row.id} overview={linkData as ServiceLinkOverview | null} failed={Boolean(linkError)} open={sModeOpen} />}

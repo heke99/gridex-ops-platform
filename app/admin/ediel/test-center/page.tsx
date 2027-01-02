@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { testFeedback } from './feedback'
 import Link from 'next/link'
@@ -66,7 +67,7 @@ async function listRecentRuns(): Promise<{
     .order('created_at', { ascending: false })
     .limit(8)
 
-  if (error) return { runs: [], warning: 'Testkörningarna kunde inte läsas. Läs in sidan på nytt.' }
+  if (error) return { runs: [], warning: adminProblem('GX-EDIEL-TEST-CENTER-01', 'Testkörningarna kunde inte läsas. Läs in sidan på nytt.') }
   return { runs: (data ?? []) as RecentRunRow[], warning: null }
 }
 
@@ -77,7 +78,7 @@ async function listActiveLocks(): Promise<{ locks: ActiveLockRow[]; warning: str
     .is('released_at', null)
     .order('locked_at', { ascending: false })
     .limit(20)
-  if (error) return { locks: [], warning: 'Testlåsen kunde inte läsas. Kontrollera låsen före nästa körning.' }
+  if (error) return { locks: [], warning: adminProblem('GX-EDIEL-TEST-CENTER-02', 'Testlåsen kunde inte läsas. Kontrollera låsen före nästa körning.') }
   return { locks: (data ?? []) as unknown as ActiveLockRow[], warning: null }
 }
 
@@ -129,7 +130,7 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
   const companyName = (id: string | null | undefined) =>
     id ? ((companies ?? []).find((company) => company.id === id)?.name ?? 'Okänt bolag') : 'Plattform'
   const loadWarnings = [recentRunsResult.warning, activeLocksResult.warning,
-    companiesError ? 'Bolagen kunde inte läsas. Försök igen.' : (companies?.length ?? 0) >= 1000 ? 'Bara de första 1000 bolagen visas.' : null].filter(Boolean)
+    companiesError ? adminProblem('GX-EDIEL-TEST-CENTER-03', 'Bolagen kunde inte läsas. Försök igen.') : (companies?.length ?? 0) >= 1000 ? 'Bara de första 1000 bolagen visas.' : null].filter(Boolean)
 
   return (
     <div className="min-h-screen bg-slate-50">

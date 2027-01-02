@@ -54,14 +54,22 @@ export async function readHistoryPermissionStates(companyId: string, permissionI
   if (error) throw error
   const requested = new Set(permissionIds)
   const states = new Map<string, HistoryPermissionState>()
+  // Count identities before validating the remaining fields. A malformed copy
+  // must not turn a conflicting pair into an apparently unique decision.
   const seen = new Set<string>()
+  const duplicates = new Set<string>()
+  if (Array.isArray(data)) for (const raw of data) {
+    const id = raw?.permissionId
+    if (typeof id !== 'string') continue
+    if (seen.has(id)) duplicates.add(id)
+    seen.add(id)
+  }
   for (const state of readListRows<HistoryPermissionState>('history_permissions', data, historyPermissionState)) {
-    if (!requested.has(state.permissionId) || seen.has(state.permissionId)) {
+    if (!requested.has(state.permissionId) || duplicates.has(state.permissionId)) {
       states.delete(state.permissionId)
       console.error('gridex_history_permission_ambiguous')
       continue
     }
-    seen.add(state.permissionId)
     states.set(state.permissionId, state)
   }
   return states

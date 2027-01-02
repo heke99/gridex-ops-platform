@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -146,7 +147,7 @@ export default async function RegulatedSupplyPage({ searchParams }: { searchPara
             </form>
           )}
           {candidates.length > discoveryLimit && <p>Visar de 100 senaste undertecknade avtalen. Sök för att hitta ett äldre avtal.</p>}
-          {readFailed && <p role="alert">Avtalets anläggning och valbara underlag kunde inte läsas. Försök igen.</p>}
+          {readFailed && <p role="alert">{adminProblem('GX-EDIEL-REGULATED-SUPPLY-01', 'Avtalets anläggning och valbara underlag kunde inte läsas. Försök igen.')}</p>}
           {!readFailed && reference && !choice && <p>Inget entydigt undertecknat avtal med aktuell anläggning kunde bekräftas i valt bolag.</p>}
         </div>
       )}

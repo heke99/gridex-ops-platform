@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -106,7 +107,7 @@ export default async function PlatformArchivedCustomersPage({
     .eq('status', 'archived')
   if (countError) throw countError
   if (count === null || !Number.isSafeInteger(count) || count < 0) {
-    throw new Error('Antalet arkiverade kunder kunde inte läsas.')
+    throw new Error(adminProblem('GX-PLATFORM-CUSTOMERS-ARCHIVED-01', 'Antalet arkiverade kunder kunde inte läsas.'))
   }
   const pageCount = Math.max(1, Math.ceil(count / PAGE_SIZE))
   const page = Number.isSafeInteger(requestedPage) ? Math.min(requestedPage, pageCount) : 1

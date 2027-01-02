@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { capwayRetryCandidate, readCapwayReview } from '@/lib/billing/capwayReviewRetry'
 import { retryCapwayInvoiceAction } from './capway-actions'
 import RetryDispute from './RetryDispute'
@@ -223,7 +224,7 @@ export default async function InvoiceReviewDetailPage({ params, searchParams }: 
 
         {detail.reservationReadFailed ? (
           <p id="reservation" role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
-            Avstämningen kunde inte läsas. Läs om sidan för att kontrollera fakturavägen.
+            {adminProblem('GX-BILLING-INVOICES-RECORD-01', 'Avstämningen kunde inte läsas. Läs om sidan för att kontrollera fakturavägen.')}
           </p>
         ) : null}
 

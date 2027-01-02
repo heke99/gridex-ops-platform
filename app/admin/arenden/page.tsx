@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import CaseItems, { CaseListNotice } from '@/components/admin/cases/CaseItems'
@@ -92,7 +93,7 @@ export default async function CasesPage({ searchParams }: { searchParams?: Promi
               </nav>
             ) : null}
           </>
-        ) : <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-800">Ärendena kunde inte läsas. Ladda om sidan om en stund.</p>}
+        ) : <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-800">{adminProblem('GX-ARENDEN-01', 'Ärendena kunde inte läsas. Ladda om sidan om en stund.')}</p>}
 
         <p className="text-sm text-slate-600">
           Visas inte här: automatiska steg som gått bra, ärenden för borttagna kunder{isPlatformAdmin ? ' och utskick som väntar på att skickas' : ', utskick som väntar på att skickas och inkommande meddelanden som Gridex granskar'}.

@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { formatStatusLabel } from '@/lib/ui/format'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -74,7 +75,7 @@ export default async function SvkImportRunsPage({
           </div>
 
           {loadFailed ? (
-            <p role="alert" className="mt-5 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">Importkörningarna kunde inte läsas.</p>
+            <p role="alert" className="mt-5 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{adminProblem('GX-PLATFORM-SVK-IMPORT-RUNS-01', 'Importkörningarna kunde inte läsas.')}</p>
           ) : rows.length === 0 ? (
             <p className="mt-5 text-sm text-slate-700">Inga körningar att visa.</p>
           ) : (

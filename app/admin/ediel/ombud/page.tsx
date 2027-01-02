@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import { Publication } from './publication'
 import { Evidence } from './evidence'
@@ -38,7 +39,7 @@ const input = 'mt-1 block w-full rounded border border-slate-400 p-2'
 
 function CompanyDecision({ status }: { status?: string | null }) {
   if (!status || !Object.hasOwn(COMPANY_LIFECYCLE_TRANSITIONS, status)) {
-    return <p role="alert">Bolagets status kunde inte läsas. Ladda om sidan.</p>
+    return <p role="alert">{adminProblem('GX-EDIEL-OMBUD-01', 'Bolagets status kunde inte läsas. Ladda om sidan.')}</p>
   }
   const closed = status === 'closed'
   return (
@@ -109,7 +110,7 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
       {!companyId && <p>Välj ett bolag.</p>}
       {companyId && <CompanyDecision status={companyStatus} />}
       {companyId && <Publication company={companyId}/>}
-      {readError && <p role="alert">Ombudsuppgifterna kunde inte läsas.</p>}
+      {readError && <p role="alert">{adminProblem('GX-EDIEL-OMBUD-02', 'Ombudsuppgifterna kunde inte läsas.')}</p>}
 
       {companyId && rows.map((relation) => {
         const validTo = relation.valid_to ? stockholmDateForInstant(relation.valid_to) : ''

@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 // SV.09 och R5.14: hur länge mätvärden sparas, vad som får gallras och varför resten behålls.
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -81,7 +82,7 @@ export default async function MeteringRetentionPage({ searchParams }: { searchPa
           )}
           {list.nextFacility ? <Link className="text-sm underline" href={`?${new URLSearchParams({ day, after: list.nextFacility })}`}>Visa fler anläggningar</Link> : null}
         </section>
-      </> : <p role="alert">Uppgifterna kunde inte läsas. Försök igen.</p>}
+      </> : <p role="alert">{adminProblem('GX-EDIEL-METERING-RETENTION-01', 'Uppgifterna kunde inte läsas. Försök igen.')}</p>}
     </main>
   )
 }

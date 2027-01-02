@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import {requireAdminPageAccess} from '@/lib/admin/guards'
 import {createSupabaseServerClient} from '@/lib/supabase/server'
 import RequestedChangeWorkspace,{type SourceChoice} from './workspace'
@@ -14,7 +15,7 @@ export default async function RequestedChangesPage({searchParams}:{searchParams:
   customerIds.length?db.from('customers').select('id,customer_reference,full_name,name,first_name,last_name,personal_number,org_number,billing_street,billing_city,billing_postal_code,billing_country').eq('company_id',companyId).in('id',customerIds):Promise.resolve({data:[],error:null}),
   pointIds.length?db.from('metering_points').select('id,ediel_metering_point_id').eq('company_id',companyId).in('id',pointIds):Promise.resolve({data:[],error:null}),
  ])
- if(periods.error||customers.error||points.error)return <main className="p-6"><h1 className="text-xl font-semibold">Ändringsunderlag</h1><p role="alert">Bolagets underlag kunde inte läsas. Försök igen när behörighet och anslutning har kontrollerats.</p></main>
+ if(periods.error||customers.error||points.error)return <main className="p-6"><h1 className="text-xl font-semibold">Ändringsunderlag</h1><p role="alert">{adminProblem('GX-EDIEL-REQUESTED-CHANGES-01', 'Bolagets underlag kunde inte läsas. Försök igen när behörighet och anslutning har kontrollerats.', 'access')}</p></main>
  const choices:SourceChoice[]=[]
  for(const p of periods.data??[]){
   const c=customers.data?.find(c=>c.id===p.customer_id),mp=points.data?.find(mp=>mp.id===p.metering_point_id),contractId=p.customer_contract_id??p.contract_id

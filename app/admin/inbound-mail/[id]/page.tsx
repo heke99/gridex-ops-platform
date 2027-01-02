@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 //app/admin/inbound-mail/[id]/page.tsx
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -74,7 +75,7 @@ async function currentSmimeFailure(
 
     const evidence = reviewRecord(metadata.evidence)
     if (evidence?.decryptMethod === 'node_forge_pkcs7_required') {
-      return { reason: 'Det krypterade innehållet kunde inte läsas. Kontrollera S/MIME-formatet i originalet.', checkCertificate: false }
+      return { reason: adminProblem('GX-INBOUND-MAIL-RECORD-01', 'Det krypterade innehållet kunde inte läsas. Kontrollera S/MIME-formatet i originalet.', 'repair'), checkCertificate: false }
     }
     if (evidence?.decryptMethod === 'node_forge_pkcs7' && evidence.privateCertificateProfiles === 0) {
       return { reason: 'Inget läsbart privat certifikat hittades för mejlets bolag och miljö.', checkCertificate: true }
@@ -403,7 +404,7 @@ export default async function InboundMailDetailPage({ params, searchParams }: Pr
           </div>
           <div className="rounded-3xl border border-emerald-100 bg-white p-5 shadow-sm shadow-emerald-950/5">
             <h2 className="text-lg font-semibold text-slate-950">Bilagor & jobb</h2>
-            {attachmentResult.error ? <p className="mt-2 text-sm text-slate-700">Bilagor kunde inte läsas.</p> : null}
+            {attachmentResult.error ? <p className="mt-2 text-sm text-slate-700">{adminProblem('GX-INBOUND-MAIL-RECORD-02', 'Bilagor kunde inte läsas.')}</p> : null}
             <pre className="mt-4 max-h-[420px] overflow-auto rounded-2xl bg-slate-50 p-4 text-xs leading-5 text-slate-700">{codeBlock({ attachments: attachmentResult.error ? null : attachments, jobs })}</pre>
           </div>
         </section>

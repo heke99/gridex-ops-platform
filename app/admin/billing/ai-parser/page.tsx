@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { hasPowerOfAttorney } from '@/lib/customers/documentAiExtraction'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -81,7 +82,7 @@ export default async function BillingAiParserPage() {
           <div className="border-b border-slate-200 px-6 py-5">
             <h2 className="text-lg font-semibold text-slate-950">Granskningskö</h2>
             <p className="mt-1 text-sm text-slate-700">Föreslagna uppgifter, hur säkra förslagen är, underskrifter, fullmakter, anläggningar och fakturaadress.</p>
-            {error ? <p className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Granskningskön kunde inte läsas just nu. Försök igen senare.</p> : null}
+            {error ? <p className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{adminProblem('GX-BILLING-AI-PARSER-01', 'Granskningskön kunde inte läsas just nu. Försök igen senare.')}</p> : null}
           </div>
           <div className="space-y-4 p-6">
             {rows.length === 0 ? <div className="rounded-2xl border border-dashed p-8 text-center text-sm text-slate-600">Inga dokument väntar på granskning.</div> : null}

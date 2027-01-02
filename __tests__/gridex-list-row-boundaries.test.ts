@@ -34,6 +34,8 @@ it('requires a complete history state per requested permission and rejects dupli
   const state={permissionId:io.id,closure:null,approved:false,rejected:false,answer:null,ended:false,partlyEnded:false,unhandledEnds:[]}
   io.rpc.mockResolvedValueOnce({data:[state,{...state,permissionId:other,unhandledEnds:[null]}]})
   expect([...(await readHistoryPermissionStates(io.id,[io.id,other])).values()]).toEqual([state])
+  io.rpc.mockResolvedValueOnce({data:[state,{...state,approved:'yes'}]})
+  expect((await readHistoryPermissionStates(io.id,[io.id])).size).toBe(0)
   io.rpc.mockResolvedValueOnce({data:[state,state,state,{...state,permissionId:other}]})
   expect((await readHistoryPermissionStates(io.id,[io.id])).size).toBe(0)
 })

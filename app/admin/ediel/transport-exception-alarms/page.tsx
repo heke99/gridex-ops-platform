@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 // masterplan: TR-09, AT-TR-09
 import {requireAdminPageAccess} from '@/lib/admin/guards'
 import {readEdielTransportExceptionAlarms, type EdielTransportExceptionAlarm} from '@/lib/ediel/transport/exception/administratorAlarms'
@@ -25,7 +26,7 @@ export default async function TransportExceptionAlarmsPage() {
   }
   if (!alarms) {
     // Fail closed: an unreadable feed is never presented as "no alarms".
-    return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p role="alert">Larmen kunde inte läsas med aktuell bolagsbehörighet. Kontrollera behörigheten och försök igen.</p></main>
+    return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p role="alert">{adminProblem('GX-EDIEL-TRANSPORT-EXCEPTION-ALARMS-01', 'Larmen kunde inte läsas med aktuell bolagsbehörighet. Kontrollera behörigheten och försök igen.', 'access')}</p></main>
   }
   return (
     <main className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">

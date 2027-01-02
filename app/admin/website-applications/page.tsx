@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { formatSwedishTime } from "@/lib/time/swedishTime"
 import { canPresentAdminLink, canPresentCompanyOperationalAction } from '@/lib/admin/actionPresentation'
@@ -335,7 +336,7 @@ function reviewIssues(
         label: "Ansökan kräver åtgärd",
         action:
           safeOperationalMessage(item.error_message, item.error_code) ??
-          "Kontrollera uppgifterna i ansökan och försök igen. Kontakta Gridex support om felet kvarstår.",
+          adminProblem('GX-WEBSITE-APPLICATIONS-01', "Kontrollera uppgifterna i ansökan och försök igen. Kontakta Gridex support om felet kvarstår.", 'input'),
         severity: "blocking",
       },
     ];

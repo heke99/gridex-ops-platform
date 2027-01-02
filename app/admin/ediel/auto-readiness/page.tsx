@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import { readinessLabel } from './labels'
 import { mailEnvironment } from '@/lib/ui/mailLabels'
@@ -392,23 +393,23 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
   const loadErrors: string[] = []
   const [rawRows, runs, certificates, roleReadiness, gridOwnerReadiness] = await Promise.all([
     listActorSendReadiness(3000).catch(() => {
-      loadErrors.push('Sändningsberedskapen kunde inte läsas.')
+      loadErrors.push(adminProblem('GX-EDIEL-AUTO-READINESS-01', 'Sändningsberedskapen kunde inte läsas.'))
       return [] as ActorSendReadinessRow[]
     }),
     loadRuns().catch(() => {
-      loadErrors.push('Körningshistoriken kunde inte läsas.')
+      loadErrors.push(adminProblem('GX-EDIEL-AUTO-READINESS-02', 'Körningshistoriken kunde inte läsas.'))
       return [] as RunRow[]
     }),
     loadCertificates().catch(() => {
-      loadErrors.push('Certifikatkontrollerna kunde inte läsas.')
+      loadErrors.push(adminProblem('GX-EDIEL-AUTO-READINESS-03', 'Certifikatkontrollerna kunde inte läsas.'))
       return [] as CertRow[]
     }),
     loadRoleReadinessSummary().catch(() => {
-      loadErrors.push('Beredskapen per roll kunde inte läsas.')
+      loadErrors.push(adminProblem('GX-EDIEL-AUTO-READINESS-04', 'Beredskapen per roll kunde inte läsas.'))
       return [] as RoleReadinessRow[]
     }),
     loadGridOwnerSupplierSwitchReadiness().catch(() => {
-      loadErrors.push('Nätägarnas beredskap kunde inte läsas.')
+      loadErrors.push(adminProblem('GX-EDIEL-AUTO-READINESS-05', 'Nätägarnas beredskap kunde inte läsas.'))
       return [] as GridOwnerSupplierSwitchRow[]
     }),
   ])

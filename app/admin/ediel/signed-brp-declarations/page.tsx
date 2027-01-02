@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { postgrestEq, UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import { listCompanyBrp } from '@/lib/ediel/production/brpRegister'
@@ -39,7 +40,7 @@ export default async function SignedBrpPage({ searchParams }: {
   const { data, error } = await query.order('signed_at', { ascending: false })
     .order('id', { ascending: false }).limit(recentContractLimit + 1)
   if (error) {
-    return <main className="p-6"><h1 className="text-xl font-semibold">Balansansvarig</h1><p role="alert">Bolagets undertecknade avtal kunde inte läsas med aktuell behörighet.</p></main>
+    return <main className="p-6"><h1 className="text-xl font-semibold">Balansansvarig</h1><p role="alert">{adminProblem('GX-EDIEL-SIGNED-BRP-DECLARATIONS-01', 'Bolagets undertecknade avtal kunde inte läsas med aktuell behörighet.', 'access')}</p></main>
   }
 
   const rows = data ?? []

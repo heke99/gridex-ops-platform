@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import { unstable_rethrow } from 'next/navigation'
 import { readProdatValueTasks } from '@/lib/ediel/prodat/valueReviewTasks'
@@ -20,7 +21,7 @@ export default async function ProdatValuesPage({ searchParams }: { searchParams:
   } catch (error) {
     unstable_rethrow(error)
     return <section className="p-6"><h1 className="text-2xl font-semibold">Uppgifter för avtalsärenden</h1>
-      <p role="alert">Uppgifterna kunde inte läsas. Kontrollera att du valt ett bolag där du får läsa kommunikation och kunder.</p>
+      <p role="alert">{adminProblem('GX-EDIEL-PRODAT-VARDEN-01', 'Uppgifterna kunde inte läsas. Kontrollera att du valt ett bolag där du får läsa kommunikation och kunder.', 'access')}</p>
     </section>
   }
   return <section className="mx-auto max-w-5xl space-y-5 p-6 text-slate-900">
@@ -39,7 +40,7 @@ export default async function ProdatValuesPage({ searchParams }: { searchParams:
       ? 'Jämför varje avvikelse med objektets tidigare uppgifter. Granskningen påverkar inte svaret till avsändaren.'
       : 'Rätta fel i underlaget före sändning. Kontrollera även varningar. Vid omsändning ska det skickade originalet bevaras.'}</p>
     {result.historyUnavailable && <p role="alert" className="rounded bg-amber-50 p-3 text-amber-950">
-      Historiken kunde inte läsas. Uppgifterna för mottagna meddelanden är ofullständiga.
+      {adminProblem('GX-EDIEL-PRODAT-VARDEN-02', 'Historiken kunde inte läsas. Uppgifterna för mottagna meddelanden är ofullständiga.')}
     </p>}
     <p>Sida {page} · {result.checked} meddelanden på sidan · {result.tasks.length} uppgifter</p>
     {!result.tasks.length && !result.historyUnavailable && <p role="status">{result.checked

@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { FirstMailConsent } from '@/components/admin/go-live/FirstMailConsent'
 import { OwnerDecisionNotice } from '@/components/admin/go-live/OwnerDecisionNotice'
 import { switchNoticeLabel } from '@/lib/operations/switchNotice'
@@ -191,7 +192,7 @@ export default async function AdminOperationsSwitchesPage({
  const selection = await readResult(() => listSupplierSwitchCandidatePage(supabase, {
  status, requestType, query, stage, companyId, cursor: resolvedSearchParams.cursor,
  }), { definitionVersion: 'supplier_switch_business_list_v1', errorCode: 'SWITCH_LIST_UNAVAILABLE' })
- if (selection.kind === 'unavailable') return <main className="p-6" role="alert"><h1>Leveransärendena kunde inte läsas</h1><p>Inga uppgifter om urvalets storlek kan visas just nu.</p><Link href="/admin/operations/switches">Läs listan igen</Link></main>
+ if (selection.kind === 'unavailable') return <main className="p-6" role="alert"><h1>{adminProblem('GX-OPERATIONS-SWITCHES-01', 'Leveransärendena kunde inte läsas')}</h1><p>Inga uppgifter om urvalets storlek kan visas just nu.</p><Link href="/admin/operations/switches">Läs listan igen</Link></main>
  const { items, page } = selection.data
  const requests = await withEarlyStartEvidence(items)
  const writableCompanies = canManage || canQueue
@@ -548,11 +549,11 @@ export default async function AdminOperationsSwitchesPage({
  const facility = [ownSite?.site_name, ownSite?.facility_id].filter(Boolean).join(' · ') || 'Saknas'
  const requestTypeLabel = supplierSwitchRequestTypeLabel(request.request_type)
  const customerName = customerNames.kind === 'unavailable'
-   ? 'Kunduppgift kunde inte läsas'
+   ? adminProblem('GX-OPERATIONS-SWITCHES-02', 'Kunduppgift kunde inte läsas')
    : customerNames.data.get(`${request.company_id}/${request.customer_id}`) ?? 'Okänd kund'
  const progressTitle = showMissingReadiness ? 'Uppgifterna behöver kontrolleras' : progress.label
  const progressDescription = showMissingReadiness
-   ? 'Anläggningen saknas eller kunde inte läsas. Komplettera uppgifterna innan bytet går vidare.'
+   ? adminProblem('GX-OPERATIONS-SWITCHES-03', 'Anläggningen saknas eller kunde inte läsas. Komplettera uppgifterna innan bytet går vidare.')
    : progress.description
 
  return (

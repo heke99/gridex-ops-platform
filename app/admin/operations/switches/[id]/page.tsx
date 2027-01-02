@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { SwitchTechnicalDetail } from '@/components/admin/operations/SwitchTechnicalDetail'
 import { plainStaffText } from '@/lib/ui/plainStaffText'
@@ -592,7 +593,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  ? readiness.isReady
  ? 'Inget hindrar bytet.'
  : summarizeReadinessIssues(readiness)
- : 'Anläggning saknas eller kunde inte läsas.'}
+ : adminProblem('GX-OPERATIONS-SWITCHES-RECORD-01', 'Anläggning saknas eller kunde inte läsas.')}
  </div>
  </div>
 
@@ -763,7 +764,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  Valideringsresultat
  </div>
  <div className="mt-3 text-sm text-slate-700 ">
- {!readiness ? <p className="rounded-xl bg-amber-50 px-3 py-2 text-amber-900">Anläggningen saknas eller kunde inte läsas. Uppgifterna behöver kontrolleras.</p> : !readiness.isReady ? (
+ {!readiness ? <p className="rounded-xl bg-amber-50 px-3 py-2 text-amber-900">{adminProblem('GX-OPERATIONS-SWITCHES-RECORD-02', 'Anläggningen saknas eller kunde inte läsas. Uppgifterna behöver kontrolleras.')}</p> : !readiness.isReady ? (
  <div className="space-y-2">
  {readiness.issues.map((issue) => (
  <div key={issue.code} className="rounded-2xl bg-red-50 px-3 py-2 text-red-700 ">

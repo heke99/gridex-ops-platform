@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
@@ -354,7 +355,9 @@ export default async function EdielRouteReadinessPage(props: {
     ? {
         kind: statusKind,
         code: bannerCode,
-        message: (bannerCode && Object.hasOwn(STATUS_BANNERS, bannerCode) ? STATUS_BANNERS[bannerCode] : null) ?? (statusKind === 'ok' ? 'Åtgärden lyckades.' : 'Åtgärden kunde inte slutföras.'),
+        message: statusKind === 'error'
+          ? adminProblem('GX-ROUTE-STATUS', bannerCode && Object.hasOwn(STATUS_BANNERS, bannerCode) ? STATUS_BANNERS[bannerCode] : 'Åtgärden kunde inte slutföras.', 'verify')
+          : (bannerCode && Object.hasOwn(STATUS_BANNERS, bannerCode) ? STATUS_BANNERS[bannerCode] : null) ?? (statusKind === 'ok' ? 'Åtgärden lyckades.' : 'Åtgärden kunde inte slutföras.'),
         nextAction: statusKind === 'error' ? (bannerCode && Object.hasOwn(NEXT_ACTIONS, bannerCode) ? NEXT_ACTIONS[bannerCode] : null) : null,
       }
     : null

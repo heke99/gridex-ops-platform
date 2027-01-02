@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -142,7 +143,7 @@ export default async function AdminEdielRoutesPage({ searchParams }: {
     && ROLE.test(row.actor_role),
   ) : []
   const requirementMessage = !scope ? 'Välj en giltig aktör och meddelandefamilj i listan över sändningsvägar.'
-    : requirements?.error ? 'Beredskapskraven kunde inte läsas.'
+    : requirements?.error ? adminProblem('GX-EDIEL-ROUTES-01', 'Beredskapskraven kunde inte läsas.')
       : !verifiedRequirements.length ? 'Inga beredskapskrav hittades för aktören och meddelandefamiljen.' : null
   const rolesByActor = new Map<string, string[]>()
   for (const role of roles) {

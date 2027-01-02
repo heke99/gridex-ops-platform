@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import CustomerPointPicker from '@/components/admin/CustomerPointPicker'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -74,7 +75,7 @@ export default async function BrpLossPage({ searchParams }: { searchParams: Prom
 
       <section>
         <h2 className="mb-2 text-lg font-semibold">Öppna bortfall</h2>
-        {error ? <p role="alert">Bortfallen kunde inte läsas med aktuell behörighet.</p> : !data?.length ? <p>Inga öppna bortfall.</p> : (
+        {error ? <p role="alert">{adminProblem('GX-EDIEL-BRP-BORTFALL-01', 'Bortfallen kunde inte läsas med aktuell behörighet.', 'access')}</p> : !data?.length ? <p>Inga öppna bortfall.</p> : (
           <table className="w-full text-left text-sm">
             <thead><tr><th>Anläggning</th><th>Miljö</th><th>Underrättelse</th><th>Frist</th><th>Status</th><th>Referens</th>{write && <th>Åtgärd</th>}</tr></thead>
             <tbody>{data.map((loss) => (
@@ -99,7 +100,7 @@ export default async function BrpLossPage({ searchParams }: { searchParams: Prom
           </table>)}
       </section>
 
-      {interrupted.error ? <p role="alert">Registrerade hinder kunde inte läsas.</p> : !!interrupted.data?.length && (
+      {interrupted.error ? <p role="alert">{adminProblem('GX-EDIEL-BRP-BORTFALL-02', 'Registrerade hinder kunde inte läsas.')}</p> : !!interrupted.data?.length && (
         <section>
           <h2 className="mb-2 text-lg font-semibold">Bortfall utan möjlighet till återställning</h2>
           <ul className="divide-y rounded border p-3">

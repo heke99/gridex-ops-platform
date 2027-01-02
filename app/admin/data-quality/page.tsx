@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { OperationFailure } from '@/components/admin/OperationFailure'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -117,7 +118,7 @@ function PageControls({ state, label, href }: { state: PageState; label: string;
 }
 
 function ReadUnavailable() {
-  return <p role="alert" className="mt-4 text-sm font-semibold text-amber-800">Underlaget kunde inte läsas. Ladda om sidan och försök igen.</p>
+  return <p role="alert" className="mt-4 text-sm font-semibold text-amber-800">{adminProblem('GX-DATA-QUALITY-01', 'Underlaget kunde inte läsas. Ladda om sidan och försök igen.')}</p>
 }
 
 function StatCard({ label, value, hint, tone = 'slate' }: { label: string; value: number | null; hint: string; tone?: 'slate' | 'amber' | 'red' | 'emerald' }) {
@@ -132,7 +133,7 @@ function StatCard({ label, value, hint, tone = 'slate' }: { label: string; value
     <div className={`rounded-3xl border p-5 shadow-sm ${styles[value === null ? 'slate' : tone]}`}>
       <p className="text-sm font-semibold text-slate-700">{label}</p>
       <p className="mt-2 text-3xl font-black text-slate-950">{value ?? 'Okänt'}</p>
-      <p className="mt-2 text-xs font-semibold leading-5 text-slate-600">{value === null ? 'Antalet kunde inte läsas.' : hint}</p>
+      <p className="mt-2 text-xs font-semibold leading-5 text-slate-600">{value === null ? adminProblem('GX-DATA-QUALITY-02', 'Antalet kunde inte läsas.') : hint}</p>
     </div>
   )
 }
