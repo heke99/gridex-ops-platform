@@ -86,7 +86,9 @@ describe('Bolagets avtal', () => {
 
 describe('Rätten att ändra avtal', () => {
   const rights = ['contracts.create', 'contracts.create_version', 'contracts.edit_draft', 'contracts.publish', 'pricing.write', 'pricing.publish']
-  const as = (role: string, company = A) => { io.context = { roles: [role], permissions: getRoleProfilePermissions(role === 'owner' ? 'company_admin' : role), companyId: company, isPlatformAdmin: false, userId: 'u' } }
+  const as = (role: string, company = A) => { io.context = { roles: [role], permissions: [...getRoleProfilePermissions(role === 'owner' ? 'company_admin' : role),
+    // Rätten att publicera pris ligger på rollens rader i databasen.
+    ...(['owner', 'company_admin'].includes(role) ? ['pricing.publish'] : [])], companyId: company, isPlatformAdmin: false, userId: 'u' } }
   it.each(['owner', 'company_admin'])('%s får skapa i sitt bolag men inte i ett annat, och når inte hemsidan eller andra beslut', async role => {
     as(role)
     for (const right of rights) {
@@ -105,10 +107,10 @@ describe('Rätten att ändra avtal', () => {
 
 describe('Eget pris i registreringen', () => {
   const offer = { id: 'o', name: 'Prislista', contract_type: 'fixed', ...Object.fromEntries(['campaign_name', 'fixed_price_ore_per_kwh', 'spot_markup_ore_per_kwh', 'variable_fee_ore_per_kwh', 'monthly_fee_sek', 'invoice_fee_sek', 'start_fee_sek', 'admin_fee_sek', 'break_fee_sek', 'green_fee_mode', 'green_fee_value', 'default_binding_months', 'default_notice_months', 'default_notice_days', 'optional_fee_lines', 'areaPrices'].map(key => [key, null])) }
-  const html = (canAuthorContract: boolean, values: Record<string, string>) => {
+  const html = (canAuthorContract: boolean, values: Record<string, string>, canChangeCustomers = true) => {
     intake.values = values
     return renderToStaticMarkup(createElement(CustomerIntakeForm, {
-      nextStepAccess: { canReadCustomer: true, canReadContracts: true, canReadInfoRequests: true, canRequestData: true, canAuthorContract },
+      nextStepAccess: { canReadCustomer: true, canReadContracts: true, canReadInfoRequests: true, canRequestData: true, canAuthorContract, canChangeCustomers },
       gridOwners: [], electricitySuppliers: [], priceAreas: [], contractOffers: [offer],
     } as never))
   }
@@ -122,6 +124,14 @@ describe('Eget pris i registreringen', () => {
     }
     // Beskedet finns också där priset skrivs in.
     expect(html(false, {})).toContain(who)
+  })
+  it('visar kundtjänst prislistan men inga fält för egna priser eller för att ändra en befintlig kund', () => {
+    const fields = ['contractTypeOverride', 'overrideReason', 'fixedPriceOrePerKwh', 'monthlyFeeSek', 'bindingMonths', 'optionalFeeLines']
+    const agent = html(false, { contractOfferId: 'o' }, false)
+    for (const field of ['contractOfferId', 'contractSigningMethod', 'facilityId', 'meterPointId', 'duplicateResolution']) expect(agent).toContain(`name="${field}"`)
+    for (const field of fields) { expect(agent).not.toContain(`name="${field}"`); expect(html(false, {})).toContain(`name="${field}"`) }
+    expect(agent).not.toContain('value="update_existing"')
+    expect(agent).not.toContain('value="uploaded_signed"')
   })
   it('stör inte prislisteavtal eller den som får göra klart avtalet', () => {
     expect(status(html(false, { contractOfferId: 'o' }))).not.toContain(who)

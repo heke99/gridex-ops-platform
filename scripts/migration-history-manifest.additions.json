@@ -1243,7 +1243,7 @@
     "20270120680693_scheduled_job_watch.sql": "010c350ade9c7bba677967fe8a7f721dd4358b2bba35da184817ad34c1feec76",
     "20270120680694_owner_reception.sql": "4dec116f164ba711dc3026c34b8a43cc41508974291cc6d520672fa72288653a",
     "20270120680760_company_admin_contract_authoring.sql": "fb5d36f1875da4d510f391735ebf2ebe885625021430a3c2ef249c7c1f4c549c",
-    "20270120680761_contract_permission_per_company.sql": "95cb515b72ce44c9a36da8c06d01c3356a22dcebd2c2700d19a9026562b362eb",
+    "20270120680761_contract_permission_per_company.sql": "5ebad1e971b8aabd8c43a6a9799e7e219b445860cb97dabad9c6ab0d3da6c4d8",
     "20270120680762_customer_service_registers_customers.sql": "af52c8a15eb62f3c0d2a456d4a800179c5d42fcd0484a6b5facbfadba6272853"
   }
 }

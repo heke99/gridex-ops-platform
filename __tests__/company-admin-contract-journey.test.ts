@@ -258,8 +258,10 @@ it.each([['kundtjänst', AGENT], ['kundtjänstchef', MANAGER]])('%s registrerar 
   stack.signIn(user, A.id)
   const [offer] = await listContractOffers({ companyId: A.id, activeOnly: true })
   await expect(requireAdminPageKeyAccess('customers.intake')).resolves.toMatchObject({ userId: user })
-  expect((await listIntakeGridOwners(A.id, user)).length).toBeGreaterThan(0)
-  expect((await listIntakePriceAreas(A.id, user)).length).toBeGreaterThan(0)
+  // Samma val i formuläret som bolagsansvarig får. Provmiljön har inget nätägarregister.
+  const choices = async (actor: string) => { stack.signIn(actor, A.id); return [await listIntakeGridOwners(A.id, actor), await listIntakePriceAreas(A.id, actor)] }
+  const expected = await choices(A.actor)
+  expect(await choices(user)).toEqual(expected)
   const step = user === AGENT ? 0 : 2
   for (const [label, extra] of [['privat byte', {}], ['privat inflytt', moveIn()], ['företag byte', business(step)], ['företag inflytt', { ...business(step + 1), ...moveIn() }]] as const) {
     const saved = await register(A, { offer: offer.id }, extra)

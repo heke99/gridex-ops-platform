@@ -4,6 +4,8 @@
 -- Plattformens administratörer påverkas inte. Anrop utan person nekas som förut.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+-- Bara namnet på kontrollen byts i färdiga funktioner. Tabellerna de läser kontrolleras när de körs.
+SET LOCAL check_function_bodies = off;
 
 CREATE OR REPLACE FUNCTION public.gridex_contract_actor_has_company_permission(p_actor_user_id uuid, p_company_id uuid, p_permission text) RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER

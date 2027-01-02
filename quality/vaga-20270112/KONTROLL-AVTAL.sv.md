@@ -72,12 +72,34 @@ Ska ge `false`: bolagsansvarig får som förut inte dela ut rollen prisgodkänna
 select 'pricing.publish' = any(public.gridex_staff_role_profile_v1('company_admin'));
 ```
 
+## Efter 680762: kundtjänst registrerar nya kunder
+
+`20270120680762_customer_service_registers_customers.sql` lägger till rätten `customers.register`. Ska ge noll rader:
+
+```sql
+with rader as (
+  select coalesce(rp.role_key, r.key) role_key, coalesce(rp.permission_key, p.key) permission_key, rp.effect
+  from public.role_permissions rp
+  left join public.roles r on r.id = rp.role_id
+  left join public.permissions p on p.id = rp.permission_id
+)
+select 'saknas' as fel, r.key from public.roles r
+where r.key in ('customer_service_agent', 'customer_service_manager', 'company_admin', 'owner') and r.is_active
+  and not exists (select from rader x where x.role_key = r.key and x.permission_key = 'customers.register' and x.effect = 'allow')
+union all
+select 'ska inte finnas: ' || x.permission_key, x.role_key from rader x
+where x.role_key = 'customer_service_agent' and x.effect = 'allow'
+  and x.permission_key in ('customers.write', 'customers.erasure.execute', 'contracts.create', 'contracts.edit_draft', 'contracts.publish',
+    'pricing.write', 'pricing.publish', 'users.write', 'partner_exports.write');
+```
+
 ## I appen
 
 1. Logga in som bolagsansvarig. Öppna Avtal. Skapa ett avtal och välj Kontrollera och ta i bruk.
 2. Registrera en provkund. Avtalet ska gå att välja.
 3. En person med olika roller i två bolag ska bara kunna skapa avtal i det bolag där rollen ger rätten.
-4. Logga in som kundtjänst. Formuläret för nytt avtal ska inte synas.
+4. Logga in som kundtjänst. Registrera en privatkund och ett företag med avtal från prislistan. Fälten för eget pris ska inte synas.
+5. Öppna Avtal som kundtjänst. Formuläret för nytt avtal ska inte synas.
 
 Skicka inget till en riktig kund vid kontrollen.
 
