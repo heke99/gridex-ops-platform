@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { hasPermissionRequirement } from '@/lib/admin/accessModel'
@@ -53,7 +54,7 @@ export default async function LastResortPage({ searchParams }: { searchParams: P
 
       <section aria-labelledby="arenden" className="space-y-3">
         <h2 id="arenden" className="text-lg font-semibold">Ärenden</h2>
-        {cases.error ? <p role="alert">Ärendena kunde inte läsas med aktuell behörighet.</p>
+        {cases.error ? <p role="alert">{adminProblem('GX-EDIEL-LAST-RESORT-01', 'Ärendena kunde inte läsas med aktuell behörighet.', 'access')}</p>
           : rows.length === 0 ? <p>Inga ärenden om sistahandsleverans.</p>
             : <ul className="divide-y rounded border border-slate-300">
               {rows.map(row => {
@@ -73,7 +74,7 @@ export default async function LastResortPage({ searchParams }: { searchParams: P
             </ul>}
       </section>
 
-      {canWrite && (!options ? <p role="alert">Formuläret kunde inte läsas. Ladda om sidan och försök igen.</p> : (
+      {canWrite && (!options ? <p role="alert">{adminProblem('GX-EDIEL-LAST-RESORT-02', 'Formuläret kunde inte läsas. Ladda om sidan och försök igen.')}</p> : (
         <form action={openLastResortCaseAction} className="grid gap-4 rounded border border-slate-300 p-4 sm:grid-cols-2">
           <h2 className="text-lg font-semibold sm:col-span-2">Registrera begäran eller anmälan</h2>
           <label className={field.label}>Händelse

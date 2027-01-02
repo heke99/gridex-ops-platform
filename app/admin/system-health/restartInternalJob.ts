@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { revalidatePath } from 'next/cache'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
@@ -22,7 +23,7 @@ export async function restartInternalJob(companyId: string, _previous: RestartRe
   try {
     // Databasen prövar global superadmin och perioden under lås innan den lämnar ut körningen.
     const result = await runInternalJob(companyId,job as InternalJob,{ mode:'manual',actorUserId:userId,period,reason })
-    if (!('periods' in result)) return { ok:false, message:'Jobbet körs redan. Försök igen senare.' }
+    if (!('periods' in result)) return { ok:false, message:adminProblem('GX-SYSTEM-HEALTH-D163', 'Jobbet körs redan. Försök igen senare.', 'verify') }
   } catch (error) {
     const code = (error as { code?: string })?.code
     if (code === '42501') return { ok:false, message:'Bara en superadministratör kan starta om en period.' }

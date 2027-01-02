@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import {requireAdminPageAccess} from '@/lib/admin/guards'
 import {createSupabaseServerClient} from '@/lib/supabase/server'
@@ -20,7 +21,7 @@ export default async function BilateralProdatPage({searchParams}:{searchParams:P
   // AV05: Z03H har ett eget godkännande av en superadmin och går inte genom arkivet nedanför.
   listBilateralAgreements({companyId,actorUserId:access.userId}).catch(()=>null),
  ])
- if(points.error||agreements.error||packs.error||owners.error||!startAgreements)return <main className="p-6"><h1 className="text-xl font-semibold">Överenskommelser med nätföretag</h1><p role="alert">Bolagets överenskommelser, nätområden och valda anvisning kunde inte läsas med aktuell behörighet.</p></main>
+ if(points.error||agreements.error||packs.error||owners.error||!startAgreements)return <main className="p-6"><h1 className="text-xl font-semibold">Överenskommelser med nätföretag</h1><p role="alert">{adminProblem('GX-EDIEL-BILATERAL-PRODAT-SOURCES-01', 'Bolagets överenskommelser, nätområden och valda anvisning kunde inte läsas med aktuell behörighet.', 'access')}</p></main>
  const params=await searchParams,write=['communication.write','contracts.read','metering.write'],gridAreas=[...new Set((points.data??[]).flatMap(p=>p.grid_area_code?[p.grid_area_code]:[]))].sort()
  return <main className="mx-auto max-w-4xl p-4 sm:p-6"><h1 className="mb-2 text-2xl font-semibold">Överenskommelser med nätföretag</h1><BilateralAgreements gridOwners={(owners.data??[]).map(o=>({id:o.id,label:`${o.name} · ${o.environment==='test'?'Test':'Produktion'}`}))} agreements={startAgreements}
    canWrite={write.every(p=>access.permissions.includes(p))} canApprove={access.isPlatformAdmin&&write.every(p=>access.permissions.includes(p))}/>

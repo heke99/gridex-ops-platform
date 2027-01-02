@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { readStoppedMail } from '@/lib/email/stoppedMail'
 import { formatAdminDateTime } from '@/lib/ui/format'
 import { StoppedMailForm } from './StoppedMailForm'
@@ -19,7 +20,7 @@ export async function stoppedMailPanel(rawPage?: string, jobCompany?: string | n
   const page = rawPage && /^[1-9]\d{0,8}$/.test(rawPage) ? Number(rawPage) : 1
   const href = (n: number) => '?' + new URLSearchParams({ ...(jobCompany ? { jobCompany } : {}), mailPage: String(n) }) + '#stoppade-mejl'
   const view = await readStoppedMail(page).catch(() => null)
-  if (!view) return <p role="alert">Listan över stoppade mejl kunde inte läsas. Läs in sidan igen.</p>
+  if (!view) return <p role="alert">{adminProblem('GX-SYSTEM-HEALTH-D168', 'Listan över stoppade mejl kunde inte läsas. Läs in sidan igen.')}</p>
   if (!view.mails.length && page === 1) return null
   return <section id="stoppade-mejl" className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-slate-900">
     <h2 className="text-lg font-semibold text-slate-950">Stoppade och väntande mejl</h2>

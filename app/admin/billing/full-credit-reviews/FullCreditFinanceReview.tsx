@@ -1,4 +1,5 @@
 'use client'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { z } from 'zod'
@@ -60,8 +61,8 @@ const readNotices: Partial<Record<number, string>> = {
   409: 'Granskningsunderlaget har ändrats. Läs om ärendet.',
   410: 'Originalunderlaget får inte längre användas.',
 }
-const readFailed = 'Ekonomigranskningen kunde inte läsas.'
-const decisionUnconfirmed = 'Beslutet kunde inte bekräftas. Försök igen med samma beslut och anteckning.'
+const readFailed = () => adminProblem('GX-CREDIT-READ', 'Ekonomigranskningen kunde inte läsas.')
+const decisionUnconfirmed = () => adminProblem('GX-CREDIT-CHECK', 'Beslutet kunde inte bekräftas.', 'verify')
 const outcomeLabels: Record<Outcome, string> = { approved: 'Godkänd för fortsatt hantering', rejected: 'Avslagen' }
 const dateTime = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Stockholm' })
 
@@ -90,17 +91,17 @@ export default function FullCreditFinanceReview({ intentId }: { intentId: string
           method: 'GET', cache: 'no-store', signal: controller.signal, headers: { Accept: 'application/json' },
         })
         if (!response.ok) {
-          if (!controller.signal.aborted) setView({ kind: 'error', message: readNotices[response.status] ?? readFailed })
+          if (!controller.signal.aborted) setView({ kind: 'error', message: readNotices[response.status] ?? readFailed() })
           return
         }
         const receipt = reviewReceipt.safeParse(await response.json())
         if (!controller.signal.aborted) {
           setView(receipt.success && receipt.data.intent_id === intentId
             ? { kind: 'ready', review: receipt.data }
-            : { kind: 'error', message: readFailed })
+            : { kind: 'error', message: readFailed() })
         }
       } catch {
-        if (!controller.signal.aborted) setView({ kind: 'error', message: readFailed })
+        if (!controller.signal.aborted) setView({ kind: 'error', message: readFailed() })
       }
     }
     void read()
@@ -142,7 +143,7 @@ export default function FullCreditFinanceReview({ intentId }: { intentId: string
       if (controller.signal.aborted) return
       if (!response.ok) {
         const notice = readNotices[response.status]
-        setSubmission({ kind: 'error', message: notice ?? decisionUnconfirmed, requiresReload: Boolean(notice) })
+        setSubmission({ kind: 'error', message: notice ?? decisionUnconfirmed(), requiresReload: Boolean(notice) })
         return
       }
       const receipt = decisionReceipt.safeParse(await response.json())
@@ -152,7 +153,7 @@ export default function FullCreditFinanceReview({ intentId }: { intentId: string
         receipt.data.intent_id !== intentId || receipt.data.intent_sha256 !== review.intent_sha256 ||
         receipt.data.original_invoice_id !== review.original.invoice_id || receipt.data.environment !== review.environment ||
         receipt.data.outcome !== parsedOutcome.data) {
-        setSubmission({ kind: 'error', message: decisionUnconfirmed })
+        setSubmission({ kind: 'error', message: decisionUnconfirmed() })
         return
       }
       setView({
@@ -164,7 +165,7 @@ export default function FullCreditFinanceReview({ intentId }: { intentId: string
       })
       setSubmission({ kind: 'idle' })
     } catch {
-      if (!controller.signal.aborted) setSubmission({ kind: 'error', message: decisionUnconfirmed })
+      if (!controller.signal.aborted) setSubmission({ kind: 'error', message: decisionUnconfirmed() })
     } finally {
       write.current = null
     }

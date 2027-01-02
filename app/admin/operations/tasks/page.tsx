@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import {
  ACTIVE_SUPPLY_END_TASK_STATUSES, SUPPLY_END_REVIEW_READ, SUPPLY_END_TASK_CONFIRMATION_COPY,
@@ -422,7 +423,7 @@ export default async function AdminOperationsTasksPage({
  {actorTestMessage ? <p role={actorTestCode === ACTOR_TEST_CASE_SAVED ? 'status' : 'alert'} className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-900">{actorTestMessage}</p> : null}
  {correctionExits === null ? (
  <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
- Utkast och stoppade exporter för rättade mätvärden kunde inte läsas. Ladda om sidan.
+ {adminProblem('GX-OPERATIONS-TASKS-01', 'Utkast och stoppade exporter för rättade mätvärden kunde inte läsas. Ladda om sidan.')}
  </p>
  ) : null}
  {decisionMessage ? (
@@ -469,7 +470,7 @@ export default async function AdminOperationsTasksPage({
  </p>
  </div>
 
- {answerAlarms === null ? <p role="alert" className="text-sm text-amber-900">Det gick inte att läsa om mejlen om svar har gått iväg. Läs in sidan igen.</p> : null}
+ {answerAlarms === null ? <p role="alert" className="text-sm text-amber-900">{adminProblem('GX-OPERATIONS-TASKS-02', 'Det gick inte att läsa om mejlen om svar har gått iväg. Läs in sidan igen.', 'verify')}</p> : null}
  {canEditTasks && !selectedCompany.companyId ? <p className="text-sm text-slate-600">Välj ett bolag innan du kör automatisk uppföljning.</p> : null}
  {canSweep ? <form action={runOperationsTaskAutoResolutionSweepAction}>
  <button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 ">

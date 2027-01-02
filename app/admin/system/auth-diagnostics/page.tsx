@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { assertSupabaseAdminHealth } from '@/lib/supabase/adminHealth'
@@ -16,10 +17,10 @@ async function safeCount(table: string, options: { excludeSystemAccounts?: boole
     let query = supabaseService.from(table).select('*', { count: 'exact', head: true })
     if (options.excludeSystemAccounts) query = excludeSystemAccounts(query)
     const { count, error } = await query
-    if (error) return { table, count: null, error: 'Antalet kunde inte läsas. Kontrollera serverns behörighet.' }
+    if (error) return { table, count: null, error: adminProblem('GX-SYSTEM-AUTH-DIAGNOSTICS-01', 'Antalet kunde inte läsas. Kontrollera serverns behörighet.', 'repair') }
     return { table, count: count ?? 0, error: null }
   } catch {
-    return { table, count: null, error: 'Antalet kunde inte läsas. Kontrollera serverns anslutning.' }
+    return { table, count: null, error: adminProblem('GX-SYSTEM-AUTH-DIAGNOSTICS-02', 'Antalet kunde inte läsas. Kontrollera serverns anslutning.', 'repair') }
   }
 }
 

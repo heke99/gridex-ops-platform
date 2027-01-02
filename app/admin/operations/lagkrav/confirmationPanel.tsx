@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import { listFailedConfirmations } from '@/lib/customer-contracts/confirmationDelivery'
 import { formatAdminDateTime } from '@/lib/ui/format'
@@ -10,7 +11,7 @@ export async function confirmationPanel(input: { companyId: string; canOpenCusto
     <section aria-labelledby="avtalsbekraftelser" className="space-y-3">
       <h2 id="avtalsbekraftelser" className="text-lg font-semibold">Avtalsbekräftelser som inte har skickats</h2>
       <p className="text-sm text-slate-600">Kunden har signerat men inte fått avtalet per mejl. Kontrollera kundens e-postadress och bolagets avsändare, och försök igen.</p>
-      {!failed ? <p role="alert" className="text-sm text-red-900">Uppgifterna kunde inte läsas. Ladda om sidan.</p>
+      {!failed ? <p role="alert" className="text-sm text-red-900">{adminProblem('GX-OPERATIONS-D133', 'Uppgifterna kunde inte läsas. Ladda om sidan.')}</p>
         : !failed.length ? <p className="text-sm text-slate-600">Alla bekräftelser är skickade eller på väg.</p>
           : failed.map((row) => (
             <article key={row.requestId} className="rounded border border-amber-300 bg-amber-50 p-4 text-sm">

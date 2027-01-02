@@ -94,7 +94,7 @@ it('requires superadmin for the form, page and action without accepting an actor
   form.set('source',new File([new Uint8Array(body)],'companies.xml'))
   form.set('userId','someone-else')
   await expect(previewActorFile(form)).rejects.toThrow('/admin/ediel/actors')
-  await expect(ReviewPage({searchParams:Promise.resolve({preview:previewId})})).rejects.toThrow('/admin/ediel/actors')
+  await expect(ReviewPage({searchParams:Promise.resolve({preview:previewId})})).rejects.toThrow('/no-access?konto=superadmin')
   expect(rpc).not.toHaveBeenCalled()
 })
 it('does not trust a stale comparison or a different receipt id',async()=>{
@@ -305,6 +305,8 @@ it('keeps the comparison visible but withholds approval if the decision cannot b
   const html=await renderReview({...decision,planSha256:'7'.repeat(64)})
   expect(html).toContain('Jämförelse per Ediel-id')
   expect(html).toContain('Filbeslutet kan inte bekräftas')
+  expect(html).toContain('GX-AKTOR-FILBESLUT')
+  expect(html).toContain('Upprepa inte åtgärden')
   expect(html).not.toMatch(/Godkänn hela filen|Filen godkändes|Visa vad som ändras/)
   rpc.mockResolvedValueOnce({data:original}).mockResolvedValueOnce({data:snapshot})
     .mockResolvedValueOnce({data:{...decision,published:true}})

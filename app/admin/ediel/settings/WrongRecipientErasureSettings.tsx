@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { saveWrongRecipientErasureAction } from './wrong-recipient-erasure-actions'
 import type { WrongRecipientErasureSetting } from '@/lib/ediel/operations/wrongRecipientErasure'
 
@@ -20,7 +21,7 @@ export default function WrongRecipientErasureSettings({ setting, feedback }: { s
         <p className="mt-1 max-w-3xl text-sm text-slate-700">Bär mejlet även annat, till exempel text eller en bilaga, tas inget bort. Det blir ett ärende och brevet ligger kvar.</p>
       </div>
       {feedback && Object.hasOwn(FEEDBACK, feedback) ? <p role={feedback === 'saved' ? 'status' : 'alert'} className="text-sm font-semibold text-slate-900">{FEEDBACK[feedback]}</p> : null}
-      {setting === null ? <p role="alert" className="text-sm font-semibold text-red-800">Inställningen kunde inte läsas.</p> : (
+      {setting === null ? <p role="alert" className="text-sm font-semibold text-red-800">{adminProblem('GX-EDIEL-D109', 'Inställningen kunde inte läsas.')}</p> : (
         <form action={saveWrongRecipientErasureAction} className="space-y-3">
           <p className="text-sm text-slate-900">Borttagning: <strong>{setting.enabled ? 'På' : 'Av'}</strong></p>
           <input type="hidden" name="enabled" value={setting.enabled ? 'false' : 'true'} />

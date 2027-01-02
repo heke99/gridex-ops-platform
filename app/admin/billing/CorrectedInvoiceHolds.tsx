@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import type { CorrectedInvoiceHold } from '@/lib/billing/correctedInvoiceHolds'
 
@@ -6,7 +7,7 @@ export default function CorrectedInvoiceHolds({ holds: all }: { holds: Corrected
   if (all === null) {
     return (
       <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
-        Fakturor med rättade mätvärden och självfakturor kunde inte läsas just nu. De ingår inte i filen.
+        {adminProblem('GX-BILLING-D6', 'Fakturor med rättade mätvärden och självfakturor kunde inte läsas just nu. De ingår inte i filen.')}
       </p>
     )
   }

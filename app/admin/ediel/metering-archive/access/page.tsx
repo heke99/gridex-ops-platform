@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { readListRows } from '@/lib/db/readListRows'
 import { z } from 'zod'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { archiveContext } from '../accessContext'
@@ -6,13 +7,11 @@ import { changeArchiveAccess } from './actions'
 
 export const dynamic = 'force-dynamic'
 
-const receipt = z.object({
-  companyId: z.string().uuid(),
-  members: z.array(z.object({
+const member = z.object({
     userId: z.string().uuid(), name: z.string().nullable(), email: z.string().nullable(),
     enabled: z.boolean(), eligible: z.boolean(),
-  })),
 })
+const receipt = z.object({ companyId: z.string().uuid(), members: z.array(z.unknown()) })
 
 async function listMembers(companyId: string) {
   try {
@@ -20,7 +19,7 @@ async function listMembers(companyId: string) {
     const { data, error } = await db.rpc('gridex_metering_archive_members_v1', { p_company_id: companyId })
     const parsed = receipt.safeParse(data)
     if (error || !parsed.success || parsed.data.companyId !== companyId) return null
-    return parsed.data.members
+    return readListRows('archive_members', parsed.data.members, member)
   } catch {
     return null
   }

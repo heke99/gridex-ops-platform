@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import CompanySelect from '@/components/admin/CompanySelect'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -96,7 +97,7 @@ export default async function AuditPage({
  rows = ((data ?? []) as AuditRow[]).slice(0, PAGE_SIZE)
  } catch (error) {
  if (isMissingRelationError(error) || (error as { code?: string } | null)?.code === '42703') {
- loadError = isPlatformAdmin ? 'Händelserna kunde inte läsas. Databasen är inte färdig ännu.' : 'Ändringshistoriken kunde inte läsas. Försök igen eller kontakta support.'
+ loadError = isPlatformAdmin ? adminProblem('GX-AUDIT-01', 'Händelserna kunde inte läsas. Databasen är inte färdig ännu.', 'repair') : adminProblem('GX-AUDIT-01', 'Ändringshistoriken kunde inte läsas. Försök igen eller kontakta support.')
  } else {
  throw error
  }

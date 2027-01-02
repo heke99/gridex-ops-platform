@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import AdminHeader from '@/components/admin/AdminHeader'
 import CompensationFields, { CompensationNotes } from '@/components/admin/production/company/CompensationFields'
 import MonthReportSection from '@/components/admin/production/company/MonthReportSection'
@@ -29,7 +30,7 @@ const TERMS: ReadonlyArray<readonly [TermKind, string, string]> = [
   ['receipt_terms', 'Kunder utan eget produktionsavtal', 'Gäller när kunden köper el av er och ni tar emot kundens överskott.'],
   ['production_contract', 'Kunder med produktionsavtal', 'Gäller när kunden har tecknat ett avtal om sin produktion.'],
 ]
-const unread = (what: string) => <p role="alert" className="rounded-2xl bg-red-50 p-4 text-sm text-red-900">{what} kunde inte läsas. Läs in sidan igen.</p>
+const unread = (what: string) => <p role="alert" className="rounded-2xl bg-red-50 p-4 text-sm text-red-900">{adminProblem('GX-BILLING-PRODUCTION-01', what + ' kunde inte läsas.')}</p>
 
 /** Räkneexemplet börjar med bolagets egna pris. Utan sparat pris är siffrorna bara exempel, vilket sidan säger. */
 function examplePrice(settings: ProductionSettings | null, compensation: CompensationSettings | null): ExamplePrice & { own: boolean } {

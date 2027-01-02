@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
@@ -36,7 +37,8 @@ export default async function ProtectedCustomersPage({ searchParams }: { searchP
   if (!access.companyId) {
     return <main className="p-6"><h1 className="text-xl font-semibold">{TITLE}</h1><p>Välj ett bolag.</p></main>
   }
-  const cases = await readProtectedIdentityCases({ companyId: access.companyId, actorUserId: access.userId }).catch(() => null)
+  let incomplete = false
+  const cases = await readProtectedIdentityCases({ companyId: access.companyId, actorUserId: access.userId }, () => { incomplete = true }).catch(() => null)
   const error = protectedErrorMessage(one(params.error))
   const ok = PROTECTED_RESULTS[one(params.ok) ?? '']
 
@@ -67,7 +69,8 @@ export default async function ProtectedCustomersPage({ searchParams }: { searchP
 
       <section aria-labelledby="arenden" className="space-y-3">
         <h2 id="arenden" className="text-lg font-semibold">Ärenden</h2>
-        {cases === null ? <p role="alert">Ärendena kunde inte läsas.</p> : null}
+        {incomplete && <p role="alert">{adminProblem('GX-CUSTOMERS-PROTECTED-02', 'Listan är ofullständig. Utgå inte från att ett saknat ärende saknar skydd.', 'repair')}</p>}
+        {cases === null ? <p role="alert">{adminProblem('GX-CUSTOMERS-PROTECTED-01', 'Ärendena kunde inte läsas.')}</p> : null}
         {cases?.length === 0 ? <p className="text-sm">Inga kunder är registrerade.</p> : null}
         {cases?.map(item => (
           <article key={item.id} className="space-y-3 rounded border border-slate-300 p-4 text-sm">

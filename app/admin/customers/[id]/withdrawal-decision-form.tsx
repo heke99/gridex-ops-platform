@@ -1,4 +1,5 @@
 'use client'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { formatStatusLabel } from '@/lib/ui/format'
@@ -118,7 +119,7 @@ export function WithdrawalDecisionForm({
       const loaded = await previewAction(customerId, contractId, intentId)
       if (request === currentRequest.current) setPreview(loaded)
     } catch {
-      if (request === currentRequest.current) setPreviewError('Omfattningen kunde inte läsas. Kontrollera att avtalet, anläggningen och mätpunkten fortfarande hör ihop.')
+      if (request === currentRequest.current) setPreviewError(adminProblem('GX-CUSTOMERS-F67', 'Omfattningen kunde inte läsas. Kontrollera att avtalet, anläggningen och mätpunkten fortfarande hör ihop.', 'input'))
     } finally {
       if (request === currentRequest.current) setLoading(false)
     }

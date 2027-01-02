@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 // SV.09 och R5.14: hur länge mätvärden sparas, vad som får gallras och varför resten behålls.
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -36,6 +37,7 @@ export default async function MeteringRetentionPage({ searchParams }: { searchPa
       {params.ok ? <p role="status" className="rounded bg-emerald-50 p-3 text-emerald-800">{one(params.ok) === 'removed' ? 'Räkenskapsårets slut är borttaget. Fakturadatum plus 18 månader används i stället.' : 'Räkenskapsårets slut är sparat.'}</p> : null}
       <p className="text-sm">Raderingen av mätvärden är inte påslagen. Listan är bara ett underlag, och den visar inga mätvärden.</p>
       {list ? <>
+        {list.incomplete && <p role="alert">{adminProblem('GX-RETENTION-ROW','Listan är ofullständig. Vissa mätperioder saknar giltiga uppgifter.','repair')}</p>}
         <section aria-labelledby="tider" className="space-y-3 text-sm">
           <h2 id="tider" className="text-lg font-semibold">Så räknas tiden</h2>
           <ul className="list-disc space-y-1 pl-5">
@@ -81,7 +83,7 @@ export default async function MeteringRetentionPage({ searchParams }: { searchPa
           )}
           {list.nextFacility ? <Link className="text-sm underline" href={`?${new URLSearchParams({ day, after: list.nextFacility })}`}>Visa fler anläggningar</Link> : null}
         </section>
-      </> : <p role="alert">Uppgifterna kunde inte läsas. Försök igen.</p>}
+      </> : <p role="alert">{adminProblem('GX-EDIEL-METERING-RETENTION-01', 'Uppgifterna kunde inte läsas. Försök igen.')}</p>}
     </main>
   )
 }

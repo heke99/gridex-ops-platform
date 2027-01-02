@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { approveRouteProfileProductionAction } from './actions'
 
 export type ClosedRoute = {
@@ -26,7 +27,7 @@ export function ClosedRoutes({ routes, names, unreadable }: { routes: ClosedRout
     <section className="rounded-2xl border border-red-200 bg-red-50 p-4 shadow-sm">
       <h2 className="text-base font-semibold text-red-950">Stängda sändningsvägar i drift</h2>
       <p className="mt-1 text-sm text-red-900">
-        {unreadable ? 'De stängda sändningsvägarna kunde inte läsas.' : 'Rätta orsaken först. Alla krav prövas igen när sändningsvägen godkänns.'}
+        {unreadable ? adminProblem('GX-EDIEL-D106', 'De stängda sändningsvägarna kunde inte läsas.') : 'Rätta orsaken först. Alla krav prövas igen när sändningsvägen godkänns.'}
         {routes.length === CLOSED_ROUTES_SHOWN ? ` De ${CLOSED_ROUTES_SHOWN} senast ändrade visas.` : ''}
       </p>
       <div className="mt-4 grid gap-3">

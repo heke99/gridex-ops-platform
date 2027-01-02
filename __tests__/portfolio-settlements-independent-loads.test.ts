@@ -118,7 +118,7 @@ describe('portfolio settlement independent reads', () => {
 
   it('does not read tenant tables when the database superadmin check rejects', async () => {
     io.superadmin = false
-    await expect(page()).rejects.toThrow('redirect:/admin')
+    await expect(page()).rejects.toThrow('redirect:/no-access?konto=superadmin')
     expect(io.started).toEqual(['superadmin'])
   })
 

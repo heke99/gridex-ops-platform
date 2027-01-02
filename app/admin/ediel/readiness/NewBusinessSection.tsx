@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import 'server-only'
 import { edielSmtpConfig } from '@/lib/ediel/mailReadiness'
 import { chooseEdielSmtpFrom, mailboxRelayPolicy, selectRelaySender } from '@/lib/ediel/transport/smtpFromMailbox'
@@ -107,7 +108,7 @@ function Family({ company, family, name, mayApprove }: { company: NewBusinessCom
 
 /** Bolagen som spärren inte stoppar, vem som markerade dem och historiken. */
 function TestCompaniesBlock({ test }: { test: TestCompanies | null }) {
-  if (test === null) return <p role="alert" className="text-sm font-semibold text-red-800">Uppgifterna om testbolag kunde inte läsas.</p>
+  if (test === null) return <p role="alert" className="text-sm font-semibold text-red-800">{adminProblem('GX-EDIEL-D103', 'Uppgifterna om testbolag kunde inte läsas.')}</p>
   const active = test.marks.filter((mark) => !mark.removedAt), ended = test.marks.filter((mark) => mark.removedAt)
   return (
     <div className="space-y-3">
@@ -165,7 +166,7 @@ export default function NewBusinessSection({ overview, testCompanies, feedback }
         </p>
       </div>
       {message ? <p role="status" className="text-sm font-semibold text-slate-900">{message}</p> : null}
-      {overview === null ? <p role="alert" className="text-sm font-semibold text-red-800">Uppgifterna kunde inte läsas.</p> : (
+      {overview === null ? <p role="alert" className="text-sm font-semibold text-red-800">{adminProblem('GX-EDIEL-D104', 'Uppgifterna kunde inte läsas.')}</p> : (
         <>
           <div className={`rounded-2xl border p-4 text-sm ${enabled ? TONE.approved : TONE.not_approved}`}>
             <p role={enabled ? undefined : 'alert'} className="font-bold">{enabled ? 'Spärren är på.' : 'Spärren är av. Nya affärer stoppas inte, även om bolaget inte är godkänt.'}</p>

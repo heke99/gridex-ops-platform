@@ -237,7 +237,7 @@ describe('role contract: page paths (real page guards)', () => {
   it('denies with the guard redirect, not with an error', async () => {
     // H30: a refused page explains itself on /no-access instead of silently landing on the overview.
     signInAs('customer_service_agent')
-    await expect(guards.requirePlatformAdminAccess()).rejects.toMatchObject({ url: '/admin/company-settings' })
+    await expect(guards.requirePlatformAdminAccess()).rejects.toMatchObject({ url: '/no-access?konto=plattform' })
     await expect(guards.requireAdminPageKeyAccess('company.settings')).rejects.toMatchObject({ url: '/no-access' })
     await expect(guards.requireAdminPageKeyAccess('pricing.engine')).rejects.toMatchObject({ url: '/no-access' })
   })

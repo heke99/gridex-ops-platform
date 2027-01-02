@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
@@ -41,7 +42,7 @@ export default async function PowersOfAttorneyPage({ searchParams }: { searchPar
   return <div className="min-h-screen bg-slate-50">
     <AdminHeader title="Fullmakter" subtitle={admin.isPlatformAdmin ? 'Sök fullmakter och originaldokument per bolag och kund.' : 'Era kunders fullmakter, godkännanden och originaldokument.'} userEmail={admin.email} />
     <main className="space-y-6 p-6 lg:p-8">
-      {pdfNotices[text(params.pdf)] ? <p role={params.pdf === 'created' ? 'status' : 'alert'} className={`rounded-2xl border p-4 text-sm ${params.pdf === 'created' ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>{pdfNotices[text(params.pdf)]}</p> : null}
+      {pdfNotices[text(params.pdf)] ? <p role={params.pdf === 'created' ? 'status' : 'alert'} className={`rounded-2xl border p-4 text-sm ${params.pdf === 'created' ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>{params.pdf === 'created' ? pdfNotices.created : adminProblem('GX-POA-PDF', pdfNotices[text(params.pdf)], 'input')}</p> : null}
       <form method="get" className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 md:grid-cols-4">
         {admin.isPlatformAdmin && <label className="text-sm font-semibold text-slate-700">Bolag
           <select name="company" defaultValue={filters.company ?? ''} className="mt-2 block w-full rounded-xl border border-slate-300 p-3">

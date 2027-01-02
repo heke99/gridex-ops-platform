@@ -1,4 +1,5 @@
 "use server";
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { unstable_rethrow } from 'next/navigation'
 import { revalidatePath } from "next/cache";
@@ -51,7 +52,7 @@ function actionErrorMessage(error: unknown): string {
     }
     if (typeof record.error === "string" && record.error.trim().length > 0) return record.error;
   }
-  return "Åtgärden kunde inte slutföras. Kontrollera audit/logg eller försök igen.";
+  return adminProblem('GX-NETWORK-OWNERS-F128', "Åtgärden kunde inte slutföras. Kontrollera händelseloggen.", 'verify');
 }
 
 function networkOwnersUrl(params: {

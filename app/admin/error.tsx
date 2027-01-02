@@ -12,14 +12,14 @@ export default function AdminError({
   retry: () => void
 }) {
   useEffect(() => {
-    console.error('[admin] render_failed', { digest: error.digest })
+    console.error('gridex_admin_problem', { code: 'GX-ADMIN-RENDER', action: 'read' })
   }, [error.digest])
 
   return (
     <div className="p-8">
       <section className="rounded-3xl border border-red-200 bg-red-50 p-6 text-red-900">
         <h1 className="text-xl font-semibold">Adminvyn kunde inte laddas</h1>
-        <p className="mt-2 text-sm">Ett tillfälligt fel uppstod. Försök igen. Kvarstår felet, ange felkoden när du kontaktar support.</p>
+        <p className="mt-2 text-sm">Försök läsa in sidan en gång till. Om felet finns kvar behöver supporten undersöka det. Ange felkod GX-ADMIN-RENDER.</p>
         {error.digest ? <p className="mt-2 text-xs text-red-800">Felkod: {error.digest}</p> : null}
         <button
           type="button"

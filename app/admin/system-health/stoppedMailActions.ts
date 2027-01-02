@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { revalidatePath } from 'next/cache'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
@@ -18,8 +19,9 @@ const answers: Record<StoppedMailAnswer, StoppedMailResult> = {
 export async function changeStoppedMailAction(companyId: string, channel: string, id: string, _previous: StoppedMailResult | null, form: FormData): Promise<StoppedMailResult> {
   await requirePlatformAdminActionAccess()
   const action = form.get('action')
-  if (action !== 'cancel' && action !== 'retry') return answers.refused
+  if (action !== 'cancel' && action !== 'retry') return { ok:false, message:adminProblem('GX-MAIL-INVALID', answers.refused.message, 'verify') }
   const answer = await changeStoppedMail(action, companyId, channel, id)
   revalidatePath('/admin/system-health')
-  return answers[answer]
+  const result = answers[answer]
+  return result.ok ? result : {ok:false, message:adminProblem('GX-MAIL-STATUS', result.message, 'verify')}
 }

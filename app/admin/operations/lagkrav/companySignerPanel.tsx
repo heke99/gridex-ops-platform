@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import { listPendingCompanySigners, loadSignerAuthorityMode } from '@/lib/customer-contracts/companySigner'
 import { SIGNER_AUTHORITY_LABELS, type SignerAuthorityMode } from '@/lib/customer-contracts/organizationSigning'
@@ -10,12 +11,12 @@ export async function companySignerPanel(input: { companyId: string; canOpenCust
     loadSignerAuthorityMode(input.companyId).catch(() => null),
     listPendingCompanySigners(input.companyId).catch(() => null),
   ])
-  const unread = <p role="alert" className="text-sm text-red-900">Uppgifterna kunde inte läsas. Ladda om sidan.</p>
+  const unread = () => <p role="alert" className="text-sm text-red-900">{adminProblem('GX-OPERATIONS-D131', 'Uppgifterna kunde inte läsas. Ladda om sidan.')}</p>
   return (
     <section aria-labelledby="foretagsfullmakter" className="space-y-3">
       <h2 id="foretagsfullmakter" className="text-lg font-semibold">Fullmakt från företag och föreningar</h2>
       <p className="text-sm text-slate-600">Den som skriver under anger namn och roll och intygar rätten att skriva under för företaget. Intyget sparas tillsammans med avtalet. Det är ert bolag som ansvarar för att personen får skriva under.</p>
-      {!mode ? unread : input.canChange ? (
+      {!mode ? unread() : input.canChange ? (
         <form action={setSignerAuthorityModeAction} className="space-y-2 text-sm">
           <input type="hidden" name="company_id" value={input.companyId} />
           <fieldset className="space-y-2">
@@ -30,7 +31,7 @@ export async function companySignerPanel(input: { companyId: string; canOpenCust
           <button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Spara valet</button>
         </form>
       ) : <p className="text-sm">Bolagets val: {SIGNER_AUTHORITY_LABELS[mode]}.</p>}
-      {!pending ? unread : pending.map((row) => (
+      {!pending ? unread() : pending.map((row) => (
         <article key={row.powerOfAttorneyId} className="rounded border border-amber-300 bg-amber-50 p-4 text-sm">
           <h3 className="font-medium">{row.company}</h3>
           <p>Undertecknat av {row.name}, {row.role}, {formatAdminDateTime(row.signedAt)}. Kontrollera att personen får skriva under för företaget. Bytet väntar.</p>

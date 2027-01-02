@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import { canPresentOperationalAction } from '@/lib/admin/actionPresentation'
 import { estimateBasis, estimateStatus, loadEstimateOverview } from '@/lib/billing/estimateOverview'
@@ -17,7 +18,7 @@ export default async function EstimateSection({ companyId, canWrite }: { company
         Saknar en kund mätvärden faktureras den kunden på uppskattad förbrukning. Övriga kunders fakturor påverkas inte. När nätägarens mätvärden
         har kommit räknas månaden om och skillnaden blir ett avdrag eller tillägg på kundens nästa faktura.
       </p>
-      {!overview ? <p role="alert" className="mt-3 text-rose-800">Uppgifterna om uppskattad förbrukning kunde inte läsas. Ladda om sidan.</p> : (
+      {!overview ? <p role="alert" className="mt-3 text-rose-800">{adminProblem('GX-BILLING-D19', 'Uppgifterna om uppskattad förbrukning kunde inte läsas. Ladda om sidan.')}</p> : (
         <>
           {overview.missing.length ? (
             <div className="mt-4 space-y-3">

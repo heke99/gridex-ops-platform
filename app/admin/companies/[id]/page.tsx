@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { DiagnosticDetails } from '@/components/admin/ediel/OperatorFeedback'
 import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
 import { companyActionAdvice, companyBlockerAdvice, mailSetupAdvice } from '@/lib/admin/operatorReadAdvice'
@@ -287,7 +288,7 @@ function countDisplay(
     | { ok: true; count: number }
     | { ok: false; errorCode: string },
 ): number | string {
-  return result.ok ? result.count : 'Kunde inte hämtas. Läs in sidan igen.'
+  return result.ok ? result.count : adminProblem('GX-COMPANIES-RECORD-01', 'Kunde inte hämtas. Läs in sidan igen.')
 }
 
 async function getCompanyOperationalStats(companyId: string): Promise<CompanyOperationalStats> {
@@ -310,8 +311,8 @@ async function getCompanyOperationalStats(companyId: string): Promise<CompanyOpe
   ])
 
   return {
-    newCustomersThisMonth: portfolio.ok ? portfolio.row?.newCustomers ?? 0 : 'Kunde inte hämtas. Läs in sidan igen.',
-    closedCustomersThisMonth: portfolio.ok ? portfolio.row?.churnedCustomers ?? 0 : 'Kunde inte hämtas. Läs in sidan igen.',
+    newCustomersThisMonth: portfolio.ok ? portfolio.row?.newCustomers ?? 0 : adminProblem('GX-COMPANIES-RECORD-02', 'Kunde inte hämtas. Läs in sidan igen.'),
+    closedCustomersThisMonth: portfolio.ok ? portfolio.row?.churnedCustomers ?? 0 : adminProblem('GX-COMPANIES-RECORD-03', 'Kunde inte hämtas. Läs in sidan igen.'),
     openWithdrawals: countDisplay(openWithdrawals),
     queuedEmails: countDisplay(queuedEmails),
     failedEmails: countDisplay(failedEmails),
@@ -509,7 +510,7 @@ function CompanySetupControlPanel({
           description={edielLive ? 'Bolaget är i drift. Varje meddelande kontrolleras före sändning.'
             : edielPrepared ? 'Grundkraven är uppfyllda. Kontrollera provkörningen innan bolaget sätts i drift.'
             : readiness === 'blocked' ? 'Öppna driftkontrollen för att se vad som återstår för bolagets roll.'
-            : 'Driftkontrollen kunde inte läsas. Försök igen om en stund.'}
+            : adminProblem('GX-COMPANIES-RECORD-04', 'Driftkontrollen kunde inte läsas. Försök igen om en stund.')}
           href={`/admin/platform/go-live/${company.id}`}
           actionLabel="Öppna driftkontrollen"
         />
@@ -1456,7 +1457,7 @@ export default async function CompanyDetailPage({
             <ul className="mt-2 list-disc space-y-1 pl-5">
               {tenantReadinessLoadErrors.map((failure) => (
                 <li key={`${failure.label}-${failure.code}`}>
-                  <strong>{failure.label}</strong> · Uppgifterna kunde inte läsas. Läs in sidan på nytt och kontrollera behörigheten.
+                  <strong>{failure.label}</strong> · {adminProblem('GX-COMPANIES-RECORD-05', 'Uppgifterna kunde inte läsas.', 'access')}
                 </li>
               ))}
             </ul>
@@ -1656,7 +1657,7 @@ export default async function CompanyDetailPage({
           </> : <p className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-900">
             {billingPartnerCount.ok
               ? 'Hemsidan kan inte bedömas ännu. Ställ in en avsändare för utskick och se delkontrollerna ovan.'
-              : 'Hemsidan kan inte bedömas ännu. Kontrollera anslutningen till fakturapartnern och läs in sidan igen.'}
+              : adminProblem('GX-COMPANIES-RECORD-06', 'Hemsidan kan inte bedömas ännu. Kontrollera anslutningen till fakturapartnern och läs in sidan igen.')}
           </p>}
           <div className="mt-5 flex flex-wrap gap-3">
             <Link href="/admin/platform/api-clients" className="rounded-2xl border border-emerald-200 bg-white px-4 py-2 text-sm font-black text-emerald-800 hover:bg-emerald-100">Anslutna system och automatiska besked</Link>

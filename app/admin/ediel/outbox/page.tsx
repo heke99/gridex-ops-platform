@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { mailFailure, mailStatus, mailEnvironment } from '@/lib/ui/mailLabels'
@@ -103,8 +104,8 @@ function WorkloadStatus({ ready, problems }: Workload) {
   const listIsBounded = [ready, problems].some(work => !work.warning && work.count !== null && work.count > work.rows.length)
   return (
     <div className="mt-2 space-y-1 text-sm text-slate-700">
-      <p>{ready.count === null ? 'Antalet i sändkön kunde inte läsas.' : `${ready.count} i sändkö`}</p>
-      <p>{problems.count === null ? 'Antalet med fel eller spärr kunde inte läsas.' : `${problems.count} med fel eller spärr`}</p>
+      <p>{ready.count === null ? adminProblem('GX-EDIEL-OUTBOX-01', 'Antalet i sändkön kunde inte läsas.') : `${ready.count} i sändkö`}</p>
+      <p>{problems.count === null ? adminProblem('GX-EDIEL-OUTBOX-02', 'Antalet med fel eller spärr kunde inte läsas.') : `${problems.count} med fel eller spärr`}</p>
       {ready.warning ? <p role="status">{ready.warning}</p> : null}
       {problems.warning ? <p role="status">{problems.warning}</p> : null}
       {listIsBounded ? <p>Tabellen visar ett begränsat urval.</p> : null}
@@ -257,7 +258,7 @@ export default async function EdielOutboxPage() {
           )}
         </section>
 
-        {possiblyDelivered === null ? <p role="status" className="text-sm">Det kunde inte läsas vilka sändningar som kan ha lämnat oss. Länkar till deras sändningsförsök kan saknas.</p> : null}
+        {possiblyDelivered === null ? <p role="status" className="text-sm">{adminProblem('GX-EDIEL-OUTBOX-03', 'Det kunde inte läsas vilka sändningar som kan ha lämnat oss. Länkar till deras sändningsförsök kan saknas.', 'verify')}</p> : null}
 
         {dashboard.warnings.length > 0 ? (
           <section className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-950">
@@ -271,7 +272,7 @@ export default async function EdielOutboxPage() {
           subtitle={reconciliationSubtitle}
           tone="border-amber-200 bg-amber-50/40"
           rows={reconciliation?.rows ?? []}
-          emptyMessage={reconciliation ? 'Inga leveransovissa eller arkivspärrade poster att stämma av.' : 'Avstämningsbehovet kunde inte läsas.'}
+          emptyMessage={reconciliation ? 'Inga leveransovissa eller arkivspärrade poster att stämma av.' : adminProblem('GX-EDIEL-OUTBOX-04', 'Avstämningsbehovet kunde inte läsas.')}
         />
 
         <OutboxSection

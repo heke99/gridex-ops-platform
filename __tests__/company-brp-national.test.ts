@@ -54,3 +54,10 @@ it('kräver rätt original och nekar fel datum och halv nationell avgränsning f
   rpc.mockResolvedValueOnce({data:{status:'registered',registrationId:id,sourceSha256:'0'.repeat(64)}})
   await expect(registerCompanyBrp(actor,data)).rejects.toThrow('company_brp_archive_hash_mismatch')
 })
+
+it('isolerar ett sexsiffrigt Ediel-id utan att kalla en helt trasig lista tom', async () => {
+  const bad = {...row, brpEdielId:'123456'}
+  rpc.mockResolvedValueOnce({data:[bad,row]}).mockResolvedValueOnce({data:[bad]})
+  expect(await listCompanyBrp(actor)).toMatchObject([{registrationId:id,brpEdielId:'10002'}])
+  await expect(listCompanyBrp(actor)).rejects.toThrow('company_brp_list_invalid')
+})

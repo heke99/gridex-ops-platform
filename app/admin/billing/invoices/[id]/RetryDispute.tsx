@@ -1,4 +1,5 @@
 'use client'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { useState } from 'react'
 
@@ -22,7 +23,7 @@ export default function RetryDispute({ companyId, itemId, requestId }: {
   return <section className="space-y-3 rounded-xl border border-amber-400 bg-white p-4">
     <h2 className="font-bold">Kontrollera bestridandet hos Capway</h2>
     {state === 'done' ? <p role="status">Bestridandet är registrerat. Läs in sidan igen.</p>
-      : state === 'unknown' ? <p role="alert">Svaret kunde inte bekräftas. Läs in sidan igen och kontrollera hos Capway innan du gör något mer.</p>
+      : state === 'unknown' ? <p role="alert">{adminProblem('GX-CAPWAY-DISPUTE', 'Svaret kunde inte bekräftas. Kontrollera statusen hos Capway.', 'verify')}</p>
         : <>
           <p>Vi saknar ett säkert svar. Om Capway har registrerat bestridandet ska du inte skicka det igen.</p>
           <label className="block"><input type="checkbox" checked={checked} disabled={state !== 'ready'}

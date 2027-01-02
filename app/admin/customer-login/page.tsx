@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import CustomerLoginStatus from "@/components/admin/customer-login/CustomerLoginStatus";
 import AdminHeader from "@/components/admin/AdminHeader";
 import CustomerLoginSetup, { type CustomerLoginProviderView } from "@/components/admin/customer-login/CustomerLoginSetup";
@@ -40,7 +41,7 @@ export default async function CustomerLoginPage() {
           </section>
         ) : unavailable ? (
           <section className="rounded-3xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-800 shadow-sm">
-            Inloggningens status kunde inte läsas. Försök igen eller kontakta support.
+            {adminProblem('GX-CUSTOMER-LOGIN-01', 'Inloggningens status kunde inte läsas. Försök igen eller kontakta support.')}
           </section>
         ) : !isPlatformAdminContext(context) ? (
           <CustomerLoginStatus providers={providers} />

@@ -192,7 +192,7 @@ describe('support case pages enforce effective case permissions through the real
 
   it('fails closed before data access when staff have no membership or company scope', async () => {
     io.membership = false
-    await expect(list()).rejects.toThrow('REDIRECT /login')
+    await expect(list()).rejects.toThrow('REDIRECT /no-access?konto=bolag')
     io.membership = true
     io.companyId = null
     for (const read of [list, detail, file]) await expect(read()).rejects.toThrow('saknar ett aktivt bolag')
@@ -201,12 +201,12 @@ describe('support case pages enforce effective case permissions through the real
 
   it('does not let a denied canonical session or customer role use a case permission', async () => {
     io.authorized = false
-    // K13 (6ad6a9284): a page with a denied canonical context redirects to Mina sidor instead of throwing.
-    await expect(list()).rejects.toThrow('REDIRECT /portal')
+    // Denial is explained before any case data is read.
+    await expect(list()).rejects.toThrow('REDIRECT /no-access?konto=personal')
     expect(io.reads).toEqual([])
     io.authorized = true
     io.roles = ['customer']
-    await expect(list()).rejects.toThrow('REDIRECT /login')
+    await expect(list()).rejects.toThrow('REDIRECT /no-access?konto=personal')
     expect(io.reads).toEqual([])
   })
 

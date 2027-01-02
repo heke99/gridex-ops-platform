@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { revalidatePath } from 'next/cache'
@@ -38,15 +39,15 @@ const HELD = 'Spärren har stoppat meddelanden som inte är bekräftade, eller s
 function failureText(error: unknown): string {
   if (error instanceof Refusal) return error.message
   const text = String((error as { message?: unknown } | null)?.message ?? '')
-  if (text.includes('ediel_sender_profile_changed')) return 'Avsändarprofilens godkännande kunde inte bekräftas. Läs om sidan och försök igen.'
+  if (text.includes('ediel_sender_profile_changed')) return adminProblem('GX-PLATFORM-F150', 'Avsändarprofilens godkännande kunde inte bekräftas.', 'verify')
   if (text.includes('ediel_sender_profile_not_approved')) return 'Kontrollera avsändarprofilens Ediel-id, roll och aktörstest.'
   if (text.includes('ediel_production_completion_not_pending')) return 'Inget godkännande väntar på att slutföras. Läs om sidan.'
-  if (/version_conflict|activation_state_invalid/.test(text)) return 'Bolagets läge ändrades under tiden. Ladda om sidan och försök igen.'
+  if (/version_conflict|activation_state_invalid/.test(text)) return adminProblem('GX-PLATFORM-F151', 'Bolagets läge ändrades under tiden. Ladda om sidan och försök igen.', 'verify')
   if (text.includes('held_messages_unconfirmed')) return HELD
-  if (text.includes('selection_not_approved')) return 'Rollen, koden eller sändningsvägen är inte längre godkänd. Ladda om sidan och försök igen.'
+  if (text.includes('selection_not_approved')) return adminProblem('GX-PLATFORM-F152', 'Rollen, koden eller sändningsvägen är inte längre godkänd. Ladda om sidan och försök igen.', 'verify')
   if (text.includes('evidence_not_ready')) return 'Ett obligatoriskt bevis gäller inte längre. Ladda om sidan och se vilket.'
   if (text.includes('ediel_outbox_')) return 'Ett meddelande som spärren har stoppat saknar uppgifter och kan inte köas igen.'
-  if (/readiness|snapshot|dry_run/.test(text)) return 'Kontrollen eller provkörningen är inte längre aktuell. Ladda om sidan och försök igen.'
+  if (/readiness|snapshot|dry_run/.test(text)) return adminProblem('GX-PLATFORM-F153', 'Kontrollen eller provkörningen är inte längre aktuell. Ladda om sidan och försök igen.', 'verify')
   if (/_not_authorized|_forbidden/.test(text)) return 'Bara en superadmin får sätta bolaget i drift.'
   return text || 'Bolaget kunde inte sättas i drift.'
 }

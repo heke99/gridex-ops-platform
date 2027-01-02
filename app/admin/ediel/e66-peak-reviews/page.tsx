@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
@@ -49,7 +50,7 @@ export default async function E66PeakReviewsPage({ searchParams }: { searchParam
 
       <section aria-labelledby="granskningar" className="space-y-3">
         <h2 id="granskningar" className="text-lg font-semibold">Att granska</h2>
-        {rows === null ? <p role="alert">Granskningarna kunde inte läsas.</p> : null}
+        {rows === null ? <p role="alert">{adminProblem('GX-EDIEL-E66-PEAK-REVIEWS-01', 'Granskningarna kunde inte läsas.')}</p> : null}
         {rows?.length === 0 ? <p className="text-sm">Inga mätvärden med separat maxeffekt finns att granska.</p> : null}
         {rows?.map(row => (
           <article key={row.sourceId} className="space-y-2 rounded border border-slate-300 p-4 text-sm">

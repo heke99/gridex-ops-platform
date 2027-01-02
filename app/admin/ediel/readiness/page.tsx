@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { readAllRows } from '@/lib/db/completeRead'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
@@ -149,7 +150,7 @@ export default async function EdielReadinessPage({ searchParams }: { searchParam
           <p className="mt-2 text-sm leading-6 text-slate-700">
             Förberedelserna måste vara klara och systemtestet godkänt. Vänta tills eventuella pågående aktörstest har avslutats. Att spara här ändrar inte statusen Under test.
           </p>
-          {!companies ? <p role="alert">Bolagen kunde inte läsas. Försök igen.</p> : null}
+          {!companies ? <p role="alert">{adminProblem('GX-EDIEL-READINESS-01', 'Bolagen kunde inte läsas. Försök igen.')}</p> : null}
           <form action={saveAgtReadinessAction} className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             <select aria-label="Bolag" name="companyId" disabled={!companies} required className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
               <option value="">Välj bolag</option>
@@ -186,7 +187,7 @@ export default async function EdielReadinessPage({ searchParams }: { searchParam
           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <h2 className="text-lg font-black text-slate-950">Aktörstestens status</h2>
             <div className="mt-4 space-y-3">
-              {!readiness ? <p role="alert">Teststatusen kunde inte läsas. Försök igen.</p> : null}
+              {!readiness ? <p role="alert">{adminProblem('GX-EDIEL-READINESS-02', 'Teststatusen kunde inte läsas. Försök igen.')}</p> : null}
               {readiness?.length === 0 && page === 1 ? <p className="text-sm text-slate-500">Inga förberedelser har sparats ännu.</p> : null}
               {readiness?.slice(0, PAGE_SIZE).map((row) => {
                 const status = row.needs_retest ? 'needs_retest' : row.readiness_status
@@ -204,7 +205,7 @@ export default async function EdielReadinessPage({ searchParams }: { searchParam
           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <h2 className="text-lg font-black text-slate-950">Aktiva testlås</h2>
             <div className="mt-4 space-y-3">
-              {!locks ? <p role="alert">Testlåsen kunde inte läsas. Försök igen.</p> : null}
+              {!locks ? <p role="alert">{adminProblem('GX-EDIEL-READINESS-03', 'Testlåsen kunde inte läsas. Försök igen.')}</p> : null}
               {locks?.length === 0 && page === 1 ? <p className="text-sm text-slate-500">Inga aktiva lås.</p> : null}
               {locks?.slice(0, PAGE_SIZE).map((lock) => (
                 <div key={lock.id} className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
@@ -226,7 +227,7 @@ export default async function EdielReadinessPage({ searchParams }: { searchParam
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <h2 className="text-lg font-black text-slate-950">Kontroll av systemklockan</h2>
-              {!health ? <p role="alert">Klockkontrollen kunde inte läsas. Försök igen.</p> :
+              {!health ? <p role="alert">{adminProblem('GX-EDIEL-READINESS-04', 'Klockkontrollen kunde inte läsas. Försök igen.')}</p> :
               <p className="mt-2 text-sm text-slate-700">Senaste kontroll: {latestHealth ? `${clockStatus(latestHealth.status)} · ${latestHealth.measured_offset_ms === null ? 'Tidsavvikelse okänd' : latestHealth.measured_offset_ms + ' ms'} · ${formatDate(latestHealth.checked_at)}` : 'saknas'}</p>}
             </div>
             <form action={runEdielClockHealthCheckAction} className="flex flex-wrap gap-2">

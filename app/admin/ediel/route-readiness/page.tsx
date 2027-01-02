@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
@@ -264,7 +265,7 @@ const STATUS_BANNERS: Record<string, string> = {
   production_routes_remaining: 'Alla sändningsvägar hann inte prövas. Tryck på knappen igen för att fortsätta.',
   production_routes_failed: 'Bolagets sändningsvägar kunde inte prövas. Försök igen.',
   route_profile_production_approved: 'Sändningsvägen är godkänd och öppen för sändning.',
-  route_profile_approval_failed: 'Sändningsvägen kunde inte godkännas. Den kan ha ändrats under tiden. Läs om sidan och försök igen.',
+  route_profile_approval_failed: 'Sändningsvägen kunde inte godkännas. Den kan ha ändrats under tiden.',
   route_profile_approved_without_log: 'Sändningsvägen är godkänd, men händelsen kunde inte sparas i loggen. Meddela driften.',
   receiver_certificate_missing: 'Sändningsvägen är fortfarande stängd: mottagarens certifikat saknas eller kan inte användas.',
   production_send_locked: 'Sändningsvägen är fortfarande stängd: produktionssändning är inte frisläppt för bolaget.',
@@ -354,7 +355,9 @@ export default async function EdielRouteReadinessPage(props: {
     ? {
         kind: statusKind,
         code: bannerCode,
-        message: (bannerCode && Object.hasOwn(STATUS_BANNERS, bannerCode) ? STATUS_BANNERS[bannerCode] : null) ?? (statusKind === 'ok' ? 'Åtgärden lyckades.' : 'Åtgärden kunde inte slutföras.'),
+        message: statusKind === 'error'
+          ? adminProblem('GX-ROUTE-STATUS', bannerCode && Object.hasOwn(STATUS_BANNERS, bannerCode) ? STATUS_BANNERS[bannerCode] : 'Åtgärden kunde inte slutföras.', 'verify')
+          : (bannerCode && Object.hasOwn(STATUS_BANNERS, bannerCode) ? STATUS_BANNERS[bannerCode] : null) ?? (statusKind === 'ok' ? 'Åtgärden lyckades.' : 'Åtgärden kunde inte slutföras.'),
         nextAction: statusKind === 'error' ? (bannerCode && Object.hasOwn(NEXT_ACTIONS, bannerCode) ? NEXT_ACTIONS[bannerCode] : null) : null,
       }
     : null

@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import type { CompanyProductionRoutes } from '@/lib/ediel/productionRouteOverview'
 import { openCompanyProductionRoutesAction } from './actions'
 
@@ -9,7 +10,7 @@ export function ProductionRoutes({ companies }: { companies: CompanyProductionRo
     <section id="produktionsrutter" className="rounded-2xl border border-amber-200 bg-white p-4 shadow-sm">
       <h2 className="text-base font-semibold text-slate-950">Sändningsvägar i drift per bolag</h2>
       <p className="mt-1 text-sm text-slate-700">
-        {companies ? 'Varje sändningsväg prövas för sig. En öppen sändningsväg räcker inte för att sätta bolaget i drift. Kontrollera aktörstesten och godkännandet på bolagets driftsida. Sändningsvägar för kvittenser som saknas skapas ur registret. Kvittenser använder TLS utan kryptering av innehållet. Inget meddelande skickas vid kontrollen.' : 'Sändningsvägarna kunde inte läsas.'}
+        {companies ? 'Varje sändningsväg prövas för sig. En öppen sändningsväg räcker inte för att sätta bolaget i drift. Kontrollera aktörstesten och godkännandet på bolagets driftsida. Sändningsvägar för kvittenser som saknas skapas ur registret. Kvittenser använder TLS utan kryptering av innehållet. Inget meddelande skickas vid kontrollen.' : adminProblem('GX-EDIEL-D107', 'Sändningsvägarna kunde inte läsas.')}
       </p>
       <div className="mt-4 grid gap-3">
         {companies?.map(company => (

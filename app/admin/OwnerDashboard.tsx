@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import type { FirstZ03Status } from '@/lib/ediel/production/firstZ03Consent'
@@ -28,7 +29,7 @@ function Row({ href, children }: { href?: string; children: ReactNode }) {
   return <li>{href ? <Link className="font-medium text-emerald-900 underline underline-offset-4" href={href}>{children}</Link> : children}</li>
 }
 
-const count = (n: Count) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : 'kunde inte läsas'
+const count = (n: Count) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : adminProblem('GX-OWNERDASHBOARD-D0', 'kunde inte läsas')
 
 export default function OwnerDashboard(f: Facts) {
   const first = f.first

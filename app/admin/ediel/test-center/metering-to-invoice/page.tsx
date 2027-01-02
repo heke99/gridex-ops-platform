@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import { DiagnosticDetails } from '@/components/admin/ediel/OperatorFeedback'
 import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
@@ -110,7 +111,7 @@ export default async function MeteringToInvoiceTestCenterPage({ searchParams }: 
 
         {error ? (
           <section className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-900">
-            Alla provuppgifter kunde inte hämtas. Försök igen innan du startar provet.
+            {adminProblem('GX-EDIEL-TEST-CENTER-METERING-TO-INVOICE-01', 'Alla provuppgifter kunde inte hämtas. Försök igen innan du startar provet.')}
           </section>
         ) : null}
 

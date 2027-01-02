@@ -1,4 +1,5 @@
 "use server";
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { pairedProductionProfile } from "@/lib/ediel/core/marketRole";
 
@@ -80,7 +81,7 @@ function userSafeErrorMessage(error: unknown): string {
   if (["42P01", "42703", "PGRST200", "PGRST201", "PGRST204", "PGRST205"].includes(code) || /schema cache|does not exist|column .* does not exist/i.test(raw)) {
     return "Anslutningen kunde inte sparas. Be en administratör uppdatera systemet och försök sedan igen.";
   }
-  return "Anslutningen kunde inte skapas. Kontrollera inställningarna och försök igen.";
+  return adminProblem('GX-PLATFORM-F147', "Anslutningen kunde inte skapas. Kontrollera inställningarna och försök igen.", 'verify');
 }
 
 function routeWizardRedirect(companyId: string, status: "blocked" | "created" | "failed", message: string): never {
@@ -130,7 +131,7 @@ async function getProductionActorSetting(companyId: string, onboarding: boolean)
 
   if (error) throw error;
   const rows = (data ?? []) as Array<Record<string, unknown>>;
-  if (count != null && count !== rows.length) throw new Error("Alla aktörsprofiler kunde inte läsas.");
+  if (count != null && count !== rows.length) throw new Error(adminProblem('GX-PLATFORM-F148', "Alla aktörsprofiler kunde inte läsas."));
   // Only the onboarding RPC verifies the two mandates and prepares the supplier pair.
   const row = rows.length <= 1 ? rows[0] ?? null
     : onboarding && count === rows.length ? pairedProductionProfile(rows, companyId, { onboarding: true }) : null;
@@ -651,7 +652,7 @@ export async function createProductionRouteFromWizardAction(
 
   const finalOutcome = outcome ?? {
     status: "failed" as const,
-    message: "Anslutningen kunde inte skapas. Kontrollera inställningarna och försök igen.",
+    message: adminProblem('GX-PLATFORM-F149', "Anslutningen kunde inte skapas. Kontrollera inställningarna och försök igen.", 'verify'),
   };
   if (onboarding) {
     revalidatePath("/admin/ediel/ny-elhandlare");

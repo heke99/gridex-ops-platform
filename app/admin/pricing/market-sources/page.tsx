@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -77,7 +78,7 @@ export default async function MarketSourcesPage() {
         {!companyId ? <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">Välj ett operativt bolag för att konfigurera marknadsdata.</div> : null}
         {companyId && !result ? (
           <form method="get" action="/admin/pricing/market-sources" role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-900">
-            Priskällorna eller bolagets inställningar kunde inte läsas. Inget har ändrats.{' '}
+            {adminProblem('GX-PRICING-MARKET-SOURCES-01', 'Priskällorna eller bolagets inställningar kunde inte läsas. Inget har ändrats.')}{' '}
             <button type="submit" className="underline">Försök igen</button>
           </form>
         ) : null}

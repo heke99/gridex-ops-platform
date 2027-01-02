@@ -1,6 +1,7 @@
 import 'server-only'
 import { cookies } from 'next/headers'
 import { NextRequest, NextResponse } from 'next/server'
+import { readListRows } from '@/lib/db/readListRows'
 import { z, ZodError } from 'zod'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 
@@ -27,7 +28,7 @@ export async function requireRetentionCompanies(){
  if(auth.error||!auth.data.user||auth.data.user.user_metadata?.must_change_password===true)throw Error('retention_http_authenticated_actor_required')
  const {data,error}=await client.rpc('ediel_current_retention_companies_v1',{})
  if(error)throw Error('retention_http_current_company_list_required')
- const companies=z.array(z.object({companyId:uuid,name:z.string(),status:z.enum(['active','archived','pending_deletion','closed']),permissions:z.array(z.string())})).max(1000).parse(data)
+ const companies=readListRows('retention_companies',z.array(z.unknown()).max(1000).parse(data),z.object({companyId:uuid,name:z.string(),status:z.enum(['active','archived','pending_deletion','closed']),permissions:z.array(z.string())}))
  return {userId:auth.data.user.id,client,companies}
 }
 export async function retentionHttp(requiredPermissions:readonly string[],handler:(scope:Awaited<ReturnType<typeof requireRetentionScope>>)=>Promise<NextResponse>){

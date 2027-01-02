@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { requirePermissionServer } from '@/lib/auth/requirePermissionServer'
 import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
@@ -20,5 +21,5 @@ export const GET = withProtectedCustomerMask(async function GET(_request: Reques
     const row = await openSpecification({ companyId, actorUserId: admin.userId }, itemId)
     if (!row) return answer('Specifikationen hittades inte.', 404)
     return new Response((await specificationDocument(row)).html, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } })
-  } catch { return answer('Specifikationen kan inte visas just nu. Försök igen om en stund.', 503) }
+  } catch { return answer(adminProblem('GX-BILLING-F17', 'Specifikationen kan inte visas just nu. Försök igen om en stund.'), 503) }
 })

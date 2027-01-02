@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import {supabaseService} from '@/lib/supabase/service'
 import { agentMandateCurrent, agentMandateGaps, type AgentMandate } from '@/lib/ediel/tenant/transportAgentAgreement'
 import {completeHandoverAction,saveEvidenceAction,saveStartNoticeAction,setTransportAgentStatusAction} from './actions'
@@ -31,7 +32,7 @@ export async function Evidence({company,relation,start,enabled,mandate,allowed}:
   const task = await supabaseService.rpc('gridex_current_agent_handover_v1',{p_company_id:company,p_relation_id:relation})
   const keys = <><input type="hidden" name="company_id" value={company}/><input type="hidden" name="relation_id" value={relation}/></>
   return <>
-    {task.error && <p role="alert">Överlämningsuppgiften kunde inte läsas.</p>}
+    {task.error && <p role="alert">{adminProblem('GX-EDIEL-D102', 'Överlämningsuppgiften kunde inte läsas.')}</p>}
     {task.data && <form action={completeHandoverAction} className="space-y-2 rounded border p-3">
       {keys}<h3>Överlämning · öppna ärenden</h3>
       <ul>{task.data.open_case_ids.map((id:string)=><li key={id}><input type="hidden" name="case_id" value={id}/>{id}</li>)}</ul>

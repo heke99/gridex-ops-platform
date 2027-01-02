@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -187,7 +188,7 @@ export default async function EdielMailboxesPage() {
                 {mailboxes.length === 0 ? (
                   <tr><td colSpan={5} className="p-6 text-center text-slate-500">
                     {error ? (
-                      <p role="alert">Ediel-brevlådorna kunde inte läsas. Ladda om sidan för att försöka igen.</p>
+                      <p role="alert">{adminProblem('GX-EDIEL-MAILBOXES-01', 'Ediel-brevlådorna kunde inte läsas.')}</p>
                     ) : 'Inga brevlådor hittades.'}
                   </td></tr>
                 ) : null}

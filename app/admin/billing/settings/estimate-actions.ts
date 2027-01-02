@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { revalidatePath } from 'next/cache'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
@@ -9,7 +10,7 @@ import { isUuid } from '@/lib/validation/uuid'
 
 export type EstimateActionState = { status: 'idle' | 'saved' | 'error'; message?: string; revision?: number }
 
-const FAILED = 'Uppgifterna kunde inte sparas. Försök igen.'
+const saveFailed = () => adminProblem('GX-BILLING-ESTIMATE', 'Uppgifterna kunde inte sparas.', 'verify')
 
 function whole(formData: FormData, name: string, min: number, max: number): number | null {
   const raw = String(formData.get(name) ?? '').replace(/[\s\u00a0]/g, '')
@@ -23,10 +24,10 @@ async function scope(formData: FormData, permission: 'billing.settings.manage' |
   try { actor = await requireAdminActionAccess([permission]) } catch { return { refusal: 'Du får inte ändra uppgiften. Be en behörig kollega göra ändringen.' } }
   const { companyId } = await resolveAdminSelectedCompanyReadScope(actor, { allowMissing: true })
   if (!companyId || formData.get('expected_company_id') !== companyId) {
-    return { refusal: 'Bolagsvalet har ändrats sedan sidan visades. Ladda om sidan och försök igen.' }
+    return { refusal: adminProblem('GX-BILLING-D25', 'Bolagsvalet har ändrats sedan sidan visades. Ladda om sidan och försök igen.', 'access') }
   }
   try { await requireCompanyOperationalForWrites(companyId) } catch {
-    return { refusal: 'Det går inte att spara för det här bolaget just nu. Kontrollera bolagets status och försök igen.' }
+    return { refusal: adminProblem('GX-BILLING-D26', 'Det går inte att spara för det här bolaget just nu. Kontrollera bolagets status och försök igen.', 'access') }
   }
   return { actorUserId: actor.userId, companyId }
 }
@@ -51,7 +52,7 @@ export async function saveEstimateSettingsAction(_previous: EstimateActionState,
   } catch (error) {
     const message = (error as { message?: unknown } | null)?.message
     return { status: 'error', message: message === 'estimate_settings_revision_conflict'
-      ? 'Inställningarna har ändrats av någon annan sedan sidan visades. Ladda om sidan och gör ändringen igen.' : FAILED }
+      ? 'Inställningarna har ändrats av någon annan sedan sidan visades. Ladda om sidan och gör ändringen igen.' : saveFailed() }
   }
 }
 
@@ -62,7 +63,7 @@ export async function saveAnnualConsumptionAction(_previous: EstimateActionState
   const source = String(formData.get('source') ?? '')
   const annualKwh = whole(formData, 'annual_kwh', 1, 100_000_000)
   const note = String(formData.get('note') ?? '').trim()
-  if (!isUuid(customerId) || !isUuid(meteringPointId)) return { status: 'error', message: FAILED }
+  if (!isUuid(customerId) || !isUuid(meteringPointId)) return { status: 'error', message: saveFailed() }
   if (source !== 'grid_owner' && source !== 'contract' && source !== 'customer' && source !== 'template') return { status: 'error', message: 'Välj varifrån uppgiften kommer.' }
   if (annualKwh === null) return { status: 'error', message: 'Ange årsförbrukningen i hela kWh, från 1 till 100 000 000.' }
   if (note.length > 500) return { status: 'error', message: 'Korta ned anteckningen till högst 500 tecken.' }
@@ -71,6 +72,6 @@ export async function saveAnnualConsumptionAction(_previous: EstimateActionState
     revalidatePath('/admin/billing/settings')
     return { status: 'saved', message: 'Årsförbrukningen är sparad och används nästa gång fakturorna förbereds.' }
   } catch (error) {
-    return { status: 'error', message: (error as { message?: unknown } | null)?.message === 'estimate_templates_unapproved' ? 'Det finns ingen godkänd schablon att bekräfta. Spara egna schablonvärden först.' : FAILED }
+    return { status: 'error', message: (error as { message?: unknown } | null)?.message === 'estimate_templates_unapproved' ? 'Det finns ingen godkänd schablon att bekräfta. Spara egna schablonvärden först.' : saveFailed() }
   }
 }

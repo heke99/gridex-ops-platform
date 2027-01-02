@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { assertCompanyRoleChangeAllowed } from '@/lib/tenant/roleChangeGuard'
 
@@ -385,7 +386,7 @@ function staffAccessErrorMessage(error: unknown, fallback: string): string {
     const match = STAFF_ACCESS_DATABASE_MESSAGES.find(([needle]) => raw.includes(needle))
     if (match) return match[1]
   }
-  return fallback
+  return adminProblem('GX-STAFF-CHANGE', fallback, 'verify')
 }
 
 type CompanyUserAccessInput =
@@ -423,7 +424,7 @@ async function resolveCompanyUserAccessInput(formData: FormData): Promise<Compan
   try {
     systemAccount = await isSystemAccountUserId(userId)
   } catch {
-    return { kind: 'refused', state: { ok: false, message: 'Användaren kunde inte kontrolleras. Försök igen.' } }
+    return { kind: 'refused', state: { ok: false, message: adminProblem('GX-COMPANY-SETTINGS-D42', 'Användaren kunde inte kontrolleras. Försök igen.') } }
   }
   if (systemAccount) return { kind: 'refused', state: { ok: false, message: USER_NOT_LINKED_MESSAGE } }
 
@@ -451,7 +452,7 @@ export async function disableCompanyUserAction(
   _prevState: CompanySettingsActionState,
   formData: FormData
 ): Promise<CompanySettingsActionState> {
-  const fallback = 'Användaren kunde inte stängas av. Försök igen eller kontakta Gridex support.'
+  const fallback = 'Användaren kunde inte stängas av. Kontrollera kontots status.'
   try {
     const input = await resolveCompanyUserAccessInput(formData)
     if (input.kind === 'refused') return input.state
@@ -475,7 +476,7 @@ export async function reactivateCompanyUserAction(
   _prevState: CompanySettingsActionState,
   formData: FormData
 ): Promise<CompanySettingsActionState> {
-  const fallback = 'Användaren kunde inte återaktiveras. Försök igen eller kontakta Gridex support.'
+  const fallback = 'Användaren kunde inte återaktiveras. Kontrollera kontots status.'
   try {
     const input = await resolveCompanyUserAccessInput(formData)
     if (input.kind === 'refused') return input.state

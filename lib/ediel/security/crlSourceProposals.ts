@@ -1,4 +1,5 @@
 import 'server-only'
+import { readListRows } from '@/lib/db/readListRows'
 import { X509Certificate } from 'node:crypto'
 import { z } from 'zod'
 import { supabaseService } from '@/lib/supabase/service'
@@ -162,7 +163,9 @@ export type PendingCrlSourceProposal = z.infer<typeof proposalSchema>[number]
 export async function readPendingCrlSourceProposals(input: { companyId: string; actorUserId: string }): Promise<PendingCrlSourceProposal[]> {
   const { data, error } = await rpc()('gridex_ediel_crl_source_proposals_v1', { p_actor_user_id: input.actorUserId, p_company_id: input.companyId })
   if (error) throw error
-  return proposalSchema.parse(data)
+  const proposals = readListRows('ediel_crl_source_proposals', data, proposalSchema.element)
+  if (Array.isArray(data) && data.length && !proposals.length) throw Error('ediel_crl_source_proposals_unreadable')
+  return proposals
 }
 
 export async function decideCrlSourceProposal(input: { companyId: string; actorUserId: string; proposalId: string; decision: 'approve' | 'reject' }): Promise<void> {

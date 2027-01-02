@@ -1,3 +1,5 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
+import { accessRefusal } from '@/lib/admin/accessRefusal'
 import Link from 'next/link'
 import { ElectricityChangesPreview } from './ElectricityChangesPreview'
 import { redirect } from 'next/navigation'
@@ -162,15 +164,15 @@ function committedPanel(saved:CommittedChanges) {
 }
 
 function fileDecisionPanel(item:ArchivedReview,drift:boolean,saved:Awaited<ReturnType<typeof readFileDecision>>|undefined) {
-  if (saved===undefined) return <p role="alert">Filbeslutet kan inte bekräftas. Läs in sidan igen.</p>
+  if (saved===undefined) return <p role="alert">{adminProblem('GX-AKTOR-FILBESLUT', 'Filbeslutet kan inte bekräftas.', 'verify')}</p>
   if (saved) return <section className={section}>
     <h2 className={heading}>Filen godkändes som underlag {date(saved.approvedAt)}</h2>
     <p>Det här kvittot gäller bara filen. Genomförda registerändringar har ett separat kvitto.</p>
     <p className="break-all text-sm">Kvitto {saved.decisionId}</p>
   </section>
   if (drift) return null
-  if (!item.reviewPlan.roleScope) return <p role="alert">Den här kopian saknar rollurval. Ladda upp filen igen före beslut.</p>
-  if (!item.reviewPlan.publication) return <p role="alert">Kopian saknar underlag för omprövning. Kontrollera att det är den fullständiga filen och jämför den igen före beslut.</p>
+  if (!item.reviewPlan.roleScope) return <p role="alert">{adminProblem('GX-AKTOR-ROLLER', 'Den här kopian saknar rollurval. Ladda upp filen igen före beslut.', 'input')}</p>
+  if (!item.reviewPlan.publication) return <p role="alert">{adminProblem('GX-AKTOR-KOPIA', 'Kopian saknar underlag för omprövning. Kontrollera att det är den fullständiga filen och jämför den igen före beslut.', 'input')}</p>
   return <details className={section}>
     <summary className="cursor-pointer">Avancerat – godkänn bara filen utan att ändra registret</summary>
     <form action={approveActorFile} className="mt-3 space-y-3">
@@ -194,7 +196,7 @@ function fileDecisionPanel(item:ArchivedReview,drift:boolean,saved:Awaited<Retur
 
 export default async function ReviewPage({searchParams}:{searchParams:Promise<{preview?:string;error?:string}>}) {
   const {roles,userId,companyId}=await requirePlatformAdminAccess()
-  if (!roles.some(isPlatformSuperAdminRole)) redirect('/admin/ediel/actors')
+  if (!roles.some(isPlatformSuperAdminRole)) redirect(accessRefusal.superAdmin)
   const {preview,error}=await searchParams
   const review = preview ? await readReview(userId,preview).catch(()=>null) : null
   const saved=review ? await readFileDecision(userId,review.item).catch(()=>undefined) : undefined
@@ -210,13 +212,14 @@ export default async function ReviewPage({searchParams}:{searchParams:Promise<{p
       <button className="rounded-lg bg-teal-900 px-4 py-3 font-semibold text-white">Spara och jämför</button>
     </form>
     {(error || (preview && !review)) && <p role="alert" className="rounded-lg bg-amber-100 p-4">
-      {error==='decision'?'Det gick inte att bekräfta beslutet. Öppna den sparade jämförelsen igen. Om registret eller filen har ändrats behöver du jämföra på nytt.':
-        error==='file'?'Välj en XML-fil på högst 16 MiB.':preview?'Granskningen kan inte visas. Om du nyss sparade ändringar kan de fortfarande bearbetas. Vänta ett par minuter och ladda om sidan. Kontrollera annars behörigheten och länken.':
-        'Det gick inte att bekräfta granskningen. Kontrollera originalfilens datum och format och försök igen.'}
+      {error === 'decision' ? adminProblem('GX-AKTOR-BESLUT', 'Det gick inte att bekräfta beslutet. Öppna den sparade jämförelsen igen.', 'verify') :
+        error === 'file' ? adminProblem('GX-AKTOR-FIL', 'Välj en XML-fil på högst 16 MiB.', 'input') :
+        preview ? adminProblem('GX-AKTOR-VISA', 'Granskningen kan inte visas. Om du nyss sparade ändringar kan de fortfarande bearbetas. Vänta ett par minuter och kontrollera länken.') :
+        adminProblem('GX-AKTOR-GRANSKA', 'Det gick inte att bekräfta granskningen. Kontrollera originalfilens datum och format.', 'input')}
     </p>}
     {committed && committedPanel(committed)}
     {review && committed===undefined && <p role="alert" className="rounded-lg bg-amber-100 p-4">
-      Det går inte att se om ändringarna redan är sparade. Ladda om sidan innan du går vidare.
+      {adminProblem('GX-AKTOR-SPARAT', 'Det går inte att se om ändringarna redan är sparade.', 'verify')}
     </p>}
     {review && <Result review={review} committed={Boolean(committed)}/>}
     {review && Date.parse(review.item.generatedAt)>=Date.parse('2026-12-27T15:52:55Z') &&

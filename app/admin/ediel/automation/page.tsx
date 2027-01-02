@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { DiagnosticDetails, operatorLabel } from '@/components/admin/ediel/OperatorFeedback'
@@ -104,7 +105,7 @@ function ClosedSlaHistory({ rows }: { rows: ClosedSlaBreach[] | null }) {
     <section id="avslutade-fristbrott" className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
       <h2 className="text-lg font-black text-slate-950">Avslutade kvittensfrister med registrerat fristbrott</h2>
       {rows === null ? (
-        <p role="status" className="mt-2 text-sm text-amber-950">Historiken över fristbrott kunde inte läsas.</p>
+        <p role="status" className="mt-2 text-sm text-amber-950">{adminProblem('GX-EDIEL-AUTOMATION-01', 'Historiken över fristbrott kunde inte läsas.')}</p>
       ) : rows.length === 0 ? (
         <p className="mt-2 text-sm text-slate-600">Inga registrerade fristbrott för avslutade kvittensfrister.</p>
       ) : (

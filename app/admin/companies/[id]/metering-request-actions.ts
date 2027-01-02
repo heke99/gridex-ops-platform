@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
@@ -15,7 +16,7 @@ export async function setAutomaticMeteringRequestsAction(form: FormData) {
   } catch (error) {
     const code = (error as { code?: string } | null)?.code
     if (code !== '42501') console.error('[metering-request-settings] change failed', { code: code ?? null })
-    problem = code === '42501' ? 'Bara superadmin får ändra inställningen.' : 'Det gick inte att spara. Försök igen.'
+    problem = code === '42501' ? 'Bara superadmin får ändra inställningen.' : adminProblem('GX-COMPANIES-D37', 'Det gick inte att spara. Försök igen.', 'verify')
   }
   if (problem) redirect(path + '?error=' + encodeURIComponent(problem) + '#metering-requests')
   revalidatePath(path)

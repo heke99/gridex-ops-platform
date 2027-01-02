@@ -1,3 +1,5 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
+import { readListRows } from '@/lib/db/readListRows'
 import Link from 'next/link'
 import { cache } from 'react'
 import { z } from 'zod'
@@ -5,13 +7,14 @@ import { supabaseService } from '@/lib/supabase/service'
 import { saveAreasAction } from './area-actions'
 
 type Environment = 'test' | 'production'
+const areaRow = z.object({
+    code: z.string().nullable(), expected: z.boolean(),
+    consumption: z.string().nullable(), production: z.string().nullable(),
+})
 const report = z.object({
   ready: z.boolean(),
   expected: z.array(z.string()),
-  areas: z.array(z.object({
-    code: z.string().nullable(), expected: z.boolean(),
-    consumption: z.string().nullable(), production: z.string().nullable(),
-  })),
+  areas: z.array(z.unknown()),
 })
 
 const readAreas = cache(async (company: string, env: Environment) => {
@@ -19,7 +22,11 @@ const readAreas = cache(async (company: string, env: Environment) => {
     p_company_id: company, p_environment: env,
   })
   const parsed = report.safeParse(data)
-  return !error && parsed.success ? parsed.data : null
+  if (error || !parsed.success) return null
+  const areas = readListRows('supplier_areas', parsed.data.areas, areaRow)
+  const incomplete = areas.length !== parsed.data.areas.length
+  // Only the independently returned full expected list can populate the form.
+  return { ...parsed.data, areas, incomplete, ready: parsed.data.ready && !incomplete }
 })
 
 export async function areasReady(company: string, env: Environment) {
@@ -28,8 +35,9 @@ export async function areasReady(company: string, env: Environment) {
 
 export async function Areas({ company, env }: { company: string; env: Environment }) {
   const result = await readAreas(company, env)
-  if (!result) return <p role="alert">Det gick inte att läsa bolagets nätområden och balansansvariga.</p>
+  if (!result) return <p role="alert">{adminProblem('GX-AREAS-READ', 'Det gick inte att läsa bolagets nätområden och balansansvariga.')}</p>
   return <div className="space-y-4">
+    {result.incomplete && <p role="alert">{adminProblem('GX-AREAS-ROW', 'Vissa nätområden kunde inte visas. Beredskapen är inte bekräftad.', 'repair')}</p>}
     <form action={saveAreasAction} className="space-y-3">
       <input type="hidden" name="company_id" value={company} />
       <input type="hidden" name="environment" value={env} />
@@ -66,7 +74,8 @@ export async function AreasReminder({ company }: { company: string }) {
   return <section className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
     <h2 className="font-black">Nätområden och balansansvariga är inte klara</h2>
     <p className="mt-2">{!result
-      ? 'Uppgifterna kunde inte läsas. Ladda om sidan.'
+      ? adminProblem('GX-AREAS-REMINDER', 'Uppgifterna kunde inte läsas.')
+      : result.incomplete ? adminProblem('GX-AREAS-INCOMPLETE', 'Nätområdeslistan är ofullständig.', 'repair')
       : missing.length
         ? `Kontrollera ${missing.map(area => area.code ?? 'uppgift utan områdeskod').join(', ')}. Balansansvarig behövs för både förbrukning och produktion.`
         : 'Inga nätområden är angivna för bolaget.'}</p>

@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { revalidatePath } from 'next/cache'
 import { requireCompanyScopedActionAccess } from '@/lib/admin/guards'
@@ -30,7 +31,7 @@ async function authorize(formData: FormData) {
   const access = await requireCompanyScopedActionAccess(expected, PERMISSIONS)
   const scope = await getOperationalCompanyScope(access.userId)
   if (!scope.companyId || scope.companyId !== expected) {
-    throw new IdentityProviderSetupError('Du har bytt bolag i en annan flik. Ladda om sidan och försök igen.')
+    throw new IdentityProviderSetupError(adminProblem('GX-CUSTOMER-LOGIN-F52', 'Du har bytt bolag i en annan flik. Ladda om sidan och försök igen.', 'access'))
   }
   return { companyId: expected, userId: access.userId }
 }
@@ -55,7 +56,7 @@ async function run(fn: () => Promise<string>): Promise<CustomerLoginActionState>
   } catch (error) {
     if (error instanceof IdentityProviderSetupError) return { ok: false, message: error.message }
     console.error('[customer-login] action failed', error)
-    return { ok: false, message: 'Det gick inte att spara just nu. Försök igen.' }
+    return { ok: false, message: adminProblem('GX-CUSTOMER-LOGIN-D53', 'Det gick inte att spara just nu. Försök igen.', 'verify') }
   }
 }
 

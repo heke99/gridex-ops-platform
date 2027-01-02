@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { listStoppedProvisioningJobs } from '@/lib/tenant/provisioningJobs'
 import { formatAdminDateTime } from '@/lib/ui/format'
 import { RequeueProvisioningJobForm } from './RequeueProvisioningJobForm'
@@ -5,7 +6,7 @@ import { RequeueProvisioningJobForm } from './RequeueProvisioningJobForm'
 /** Startjobb för nya bolag som gett upp. Läsningen kräver plattformens administratör. */
 export async function provisioningJobPanel() {
   const { rows, error } = await listStoppedProvisioningJobs()
-  if (error) return <p role="alert" className="text-sm text-red-900">Startjobb som gett upp kunde inte läsas.</p>
+  if (error) return <p role="alert" className="text-sm text-red-900">{adminProblem('GX-SYSTEM-HEALTH-D162', 'Startjobb som gett upp kunde inte läsas.')}</p>
   if (rows.length === 0) return null
   return (
     <section className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm">

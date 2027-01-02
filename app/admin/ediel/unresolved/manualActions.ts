@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { revalidatePath } from 'next/cache'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
@@ -32,6 +33,6 @@ export async function closeWrongRecipientContrl(form:FormData) {
 
 async function resolve(input:Record<string,string | boolean | null>) {
   const {data,error} = await supabaseService.rpc('gridex_resolve_ediel_review_v1',input)
-  if (error || data !== true) throw new Error('Kontrollera uppgiften och svarsfristen. Läs in sidan igen.')
+  if (error || data !== true) throw new Error(adminProblem('GX-EDIEL-F118', 'Kontrollera uppgiften och svarsfristen. Läs in sidan igen.', 'input'))
   revalidatePath('/admin/ediel/unresolved')
 }

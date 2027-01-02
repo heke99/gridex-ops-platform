@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { revalidatePath } from 'next/cache'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
@@ -20,6 +21,17 @@ import {
 } from '@/lib/billing/invoiceDueDayDeviations'
 
 const FORBIDDEN = 'Du saknar behörighet att ändra faktureringsinställningar för bolaget.'
+
+function settingsFailure(code: BillingSettingsSaveErrorCode) {
+  if (code === 'billing_settings_invalid') return adminProblem('GX-BILLING-INPUT',SAVE_ERRORS[code],'input')
+  if (code === 'billing_settings_save_failed') return adminProblem('GX-BILLING-SAVE',SAVE_ERRORS[code],'verify')
+  return SAVE_ERRORS[code]
+}
+
+function deviationFailure(code: DueDayDeviationErrorCode) {
+  if (code === 'invoice_due_day_deviation_failed') return adminProblem('GX-BILLING-DUE',DEVIATION_ERRORS[code],'verify')
+  return DEVIATION_ERRORS[code]
+}
 
 const SAVE_ERRORS: Record<BillingSettingsSaveErrorCode, string> = {
   billing_settings_permission_denied: FORBIDDEN,
@@ -69,7 +81,7 @@ export async function saveInvoiceReferenceAction(
     revalidatePath('/admin/operations/lagkrav')
     return { status: 'saved', revision: receipt.revision, message: 'Uppgifterna är sparade. De läggs inte på fakturan ännu.' }
   } catch (error) {
-    return { status: 'error', message: SAVE_ERRORS[error instanceof BillingSettingsSaveError ? error.code : 'billing_settings_save_failed'] }
+    return { status: 'error', message: settingsFailure(error instanceof BillingSettingsSaveError ? error.code : 'billing_settings_save_failed') }
   }
 }
 
@@ -106,7 +118,7 @@ export async function saveBillingSettingsAction(
     }
   } catch (error) {
     const code = error instanceof BillingSettingsSaveError ? error.code : 'billing_settings_save_failed'
-    return { status: 'error', message: SAVE_ERRORS[code] }
+    return { status: 'error', message: settingsFailure(code) }
   }
 }
 
@@ -146,7 +158,7 @@ async function deviationScope(formData: FormData): Promise<{ companyId: string; 
   if (!companyId) return { status: 'error', message: 'Välj ett bolag först.' }
   const shown = formData.getAll('expected_company_id')
   if (shown.length !== 1 || shown[0] !== companyId) {
-    return { status: 'error', message: 'Bolagsvalet har ändrats sedan sidan visades. Ladda om sidan och försök igen.' }
+    return { status: 'error', message: adminProblem('GX-BILLING-D23', 'Bolagsvalet har ändrats sedan sidan visades. Ladda om sidan och försök igen.', 'access') }
   }
   try {
     await requireCompanyOperationalForWrites(companyId)
@@ -180,7 +192,7 @@ export async function documentDueDayDeviationAction(
     await documentDueDayDeviation({ ...scope, customerId, basis, documentReference,
       documentedAt: documentedAtInstant(documentedOn), validFrom, validTo })
   } catch (error) {
-    return { status: 'error', message: DEVIATION_ERRORS[error instanceof DueDayDeviationError ? error.code : 'invoice_due_day_deviation_failed'] }
+    return { status: 'error', message: deviationFailure(error instanceof DueDayDeviationError ? error.code : 'invoice_due_day_deviation_failed') }
   }
   revalidatePath('/admin/billing/settings')
   return { status: 'saved', message: 'Avvikelsen är dokumenterad. Den gäller fakturor som skickas inom perioden.' }
@@ -200,7 +212,7 @@ export async function revokeDueDayDeviationAction(
   try {
     await revokeDueDayDeviation({ ...scope, deviationId, reason })
   } catch (error) {
-    return { status: 'error', message: DEVIATION_ERRORS[error instanceof DueDayDeviationError ? error.code : 'invoice_due_day_deviation_failed'] }
+    return { status: 'error', message: deviationFailure(error instanceof DueDayDeviationError ? error.code : 'invoice_due_day_deviation_failed') }
   }
   revalidatePath('/admin/billing/settings')
   return { status: 'saved', message: 'Avvikelsen är återkallad. Fakturor som skickas härefter flyttas till den 28:e.' }

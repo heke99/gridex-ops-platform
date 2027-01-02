@@ -1,4 +1,5 @@
 'use client'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { useState, useTransition } from 'react'
 import type { AnswerInput, AnswerOutcome, AnswerPage, AnswerView, SearchHit, SwitchOption } from '@/lib/ediel/answers/gridOwnerAnswer'
@@ -76,11 +77,11 @@ export default function AnswerForm({ view, page, isPlatformAdmin, now }: { view:
   const showSwitches = (options: SwitchOption[]) => setExtra(all => [...all, ...options.filter(item => !all.some(own => own.id === item.id))])
   const findSwitch = () => start(async () => {
     const result = await searchAnswerAction(view.taskId, query)
-      .catch(() => ({ hits: [], message: 'Sökningen kunde inte göras. Försök igen.' }))
+      .catch(() => ({ hits: [], message: adminProblem('GX-OPERATIONS-D141', 'Sökningen kunde inte göras. Försök igen.') }))
     setSearch(result)
   })
   const run = (work: () => Promise<AnswerOutcome>) => start(async () => {
-    setOutcome(await work().catch(() => ({ ok: false, message: 'Det gick inte att slutföra. Läs in sidan igen och kontrollera om svaret är skickat.' })))
+    setOutcome(await work().catch(() => ({ ok: false, message: adminProblem('GX-OPERATIONS-D142', 'Det gick inte att slutföra. Läs in sidan igen och kontrollera om svaret är skickat.', 'verify') })))
     setConfirming(false)
   })
   const choices = (): AnswerInput[] => page.lines.map(line => {

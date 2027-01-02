@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { OperationFailure } from '@/components/admin/OperationFailure'
@@ -134,7 +135,7 @@ async function readMeteringImportSummary(
  const saved = await supabase.from('gridex_operator_meter_request_links_v1').select('id')
   .eq('source', 'meter_value').eq('company_id', companyId).eq('customer_id', request.customer_id)
   .eq('request_id', request.id).eq('receipt_value_saved', true).limit(1)
- if (saved.error) return 'Importstatusen kunde inte läsas. Försök igen.'
+ if (saved.error) return adminProblem('GX-OPERATIONS-GRID-OWNER-REQUESTS-RECORD-01', 'Importstatusen kunde inte läsas. Försök igen.')
  if (saved.data?.length) return 'Mätvärden har sparats från detta svar. Kontrollera periodens täckning i Mätvärden.'
 
  // The inbound worker records outbound provenance on the failed import task.
@@ -147,7 +148,7 @@ async function readMeteringImportSummary(
   .contains('metadata', { inboundEmailMessageId, parseResultId, outbound: { source_type: 'grid_owner_data_request', source_id: request.id } })
   .limit(1)
 
- if (error) return 'Importstatusen kunde inte läsas. Försök igen.'
+ if (error) return adminProblem('GX-OPERATIONS-GRID-OWNER-REQUESTS-RECORD-02', 'Importstatusen kunde inte läsas. Försök igen.')
  if (data?.length) return 'Ett öppet importärende behöver granskas. Mätvärdena kunde inte sparas vid ett importförsök.'
  return unverified
 }

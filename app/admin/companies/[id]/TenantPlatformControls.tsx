@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { formatSwedishTime } from "@/lib/time/swedishTime"
 import { companyBlockerAdvice, mailSetupAdvice } from "@/lib/admin/operatorReadAdvice";
 import Link from "next/link";
@@ -251,7 +252,7 @@ function databaseErrorMessage(error: unknown): string {
   if (error && typeof error === "object" && "code" in error && error.code === "42501") {
     return "Åtkomst nekades. Kontrollera din behörighet för bolaget.";
   }
-  return "Uppgifterna kunde inte läsas. Läs in sidan på nytt innan du fortsätter.";
+  return adminProblem('GX-COMPANIES-D33', "Uppgifterna kunde inte läsas. Läs in sidan på nytt innan du fortsätter.");
 }
 
 async function safeRows<T>(

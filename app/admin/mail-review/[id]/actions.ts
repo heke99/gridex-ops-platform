@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { revalidatePath } from 'next/cache'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
@@ -34,7 +35,7 @@ export async function decideMailAttachmentAction(_previous: AttachmentDecisionRe
   } catch (error) {
     const known = REFUSALS[(error as { message?: string })?.message ?? '']
     if (!known) traceApiError('mail_attachment_decision', error)
-    return { ok: false, message: known ?? 'Beslutet kunde inte sparas. Försök igen.' }
+    return { ok: false, message: known ?? adminProblem('GX-MAIL-REVIEW-D124', 'Beslutet kunde inte sparas. Försök igen.', 'verify') }
   }
   revalidatePath(`/admin/mail-review/${messageId}`)
   return { ok: true, message: choice === 'central' ? 'Bilagan hålls centralt.' : 'Bilagan är tilldelad bolaget.' }

@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { MeteringPointIdInput } from '@/components/metering/MeteringPointIdInput'
 import { Suspense } from 'react'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
@@ -196,7 +197,7 @@ async function CustomerHistory({ item }: { item: WebsiteApplicationAdminRow }) {
     listByCustomer('powers_of_attorney', item.company_id, item.customer_id, 'id,status,scope,source,created_at,signed_at,expires_at', 8),
     listByCustomer('customer_operation_tasks', item.company_id, item.customer_id, 'id,status,priority,task_type,title,description,created_at,updated_at', 8),
   ]).catch(() => null)
-  if (!history) return <p role="status">Kundens historik kunde inte hämtas. Läs in sidan igen.</p>
+  if (!history) return <p role="status">{adminProblem('GX-WEBSITE-APPLICATIONS-RECORD-01', 'Kundens historik kunde inte hämtas. Läs in sidan igen.')}</p>
   const [customerInfoRequests, powerOfAttorneys, operationTasks] = history
   return <>
     <RelatedRows title="Uppgiftsbegäranden" rows={customerInfoRequests} />
@@ -251,7 +252,7 @@ async function loadWorkflowHistory(item: WebsiteApplicationAdminRow) {
 
 async function WorkflowHistory({ item }: { item: WebsiteApplicationAdminRow }) {
   const history = await loadWorkflowHistory(item).catch(() => null)
-  if (!history) return <p role="status">Teknisk historik kunde inte hämtas. Läs in sidan igen.</p>
+  if (!history) return <p role="status">{adminProblem('GX-WEBSITE-APPLICATIONS-RECORD-02', 'Teknisk historik kunde inte hämtas. Läs in sidan igen.')}</p>
   return <>
     <ChainCard title="Automationsworkflow" row={history.workflow} fields={[
       ['Status', 'state'], ['Nästa åtgärd', 'next_action'], ['Version', 'workflow_version'], ['Senaste övergång', 'last_transition_at'], ['Continuation-jobb', 'last_job_id'], ['Operation', 'operation_id'],

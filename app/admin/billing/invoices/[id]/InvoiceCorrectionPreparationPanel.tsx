@@ -1,4 +1,5 @@
 'use client'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import type { readInvoiceCorrectionPreparation } from '@/lib/billing/invoiceCorrectionPreparation'
@@ -17,10 +18,10 @@ const blockedNotices: Partial<Record<number, string>> = {
   409: 'Rättelsens underlag behöver kontrolleras. Läs om granskningen.',
   410: 'Originalunderlaget får inte längre användas.',
 }
-const unavailable = 'Rättelsens granskningsunderlag kunde inte läsas.'
+const unavailable = () => adminProblem('GX-CORRECTION-READ', 'Rättelsens granskningsunderlag kunde inte läsas.')
 const sha256 = /^[a-f0-9]{64}$/
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
-const creditUnconfirmed = 'Begäran kunde inte bekräftas. Försök igen med samma motivering.'
+const creditUnconfirmed = () => adminProblem('GX-CORRECTION-CHECK', 'Begäran kunde inte bekräftas.', 'verify')
 
 type Review = Awaited<ReturnType<typeof readInvoiceCorrectionPreparation>>
 type State = { kind: 'idle' | 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; review: Review }
@@ -87,13 +88,13 @@ export default function InvoiceCorrectionPreparationPanel({ invoiceId, underlayI
         method: 'GET', cache: 'no-store', signal: controller.signal, headers: { Accept: 'application/json' },
       })
       if (!response.ok) {
-        if (!controller.signal.aborted) setState({ kind: 'error', message: blockedNotices[response.status] ?? unavailable })
+        if (!controller.signal.aborted) setState({ kind: 'error', message: blockedNotices[response.status] ?? unavailable() })
         return
       }
       const review = readResponse(await response.json(), { invoiceId, underlayId, expectedOrigin })
-      if (!controller.signal.aborted) setState(review ? { kind: 'ready', review } : { kind: 'error', message: unavailable })
+      if (!controller.signal.aborted) setState(review ? { kind: 'ready', review } : { kind: 'error', message: unavailable() })
     } catch {
-      if (!controller.signal.aborted) setState({ kind: 'error', message: unavailable })
+      if (!controller.signal.aborted) setState({ kind: 'error', message: unavailable() })
     } finally {
       request.current = null
     }
@@ -131,7 +132,7 @@ export default function InvoiceCorrectionPreparationPanel({ invoiceId, underlayI
           needsReviewReload: changed,
           message: changed ? 'Originalunderlaget har ändrats. Läs om rättelseunderlaget.'
             : conflict ? 'En begäran med annan motivering finns redan för samlingsfakturan.'
-            : blockedNotices[response.status] ?? creditUnconfirmed,
+            : blockedNotices[response.status] ?? creditUnconfirmed(),
         })
         return
       }
@@ -140,12 +141,12 @@ export default function InvoiceCorrectionPreparationPanel({ invoiceId, underlayI
         typeof body.intent_id !== 'string' || !uuid.test(body.intent_id) ||
         body.original_invoice_id !== invoiceId || body.original_invoice_number !== groupOriginal.invoiceNumber ||
         body.status !== 'pending_finance_review' || body.approval_required !== true || body.replayed !== replayed) {
-        setCredit({ kind: 'error', message: creditUnconfirmed })
+        setCredit({ kind: 'error', message: creditUnconfirmed() })
         return
       }
       setCredit({ kind: 'registered', intentId: body.intent_id, replayed })
     } catch {
-      if (!controller.signal.aborted) setCredit({ kind: 'error', message: creditUnconfirmed })
+      if (!controller.signal.aborted) setCredit({ kind: 'error', message: creditUnconfirmed() })
     } finally {
       creditRequest.current = null
     }

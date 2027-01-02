@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
@@ -35,7 +36,7 @@ export async function registerOwnSupplierAction(form: FormData) {
   }
   if (!orgNumber) fail('Kontrollera organisationsnumret mot bolagets sparade uppgifter.')
   const existing = await tenantSelect(companyId, 'electricity_suppliers', 'id').eq('is_own_supplier', true).limit(1)
-  if (existing.error) fail('Den egna leverantören kunde inte kontrolleras. Försök igen.')
+  if (existing.error) fail(adminProblem('GX-COMPANIES-D38', 'Den egna leverantören kunde inte kontrolleras. Försök igen.'))
   if (existing.data?.length) fail('Bolaget har redan en egen leverantör. Kontrollera leverantörsregistret.')
   // The unique company indexes also protect two concurrent submissions.
   const { error } = await tenantInsert(companyId, 'electricity_suppliers', {
@@ -44,7 +45,7 @@ export async function registerOwnSupplierAction(form: FormData) {
   })
   if (error) fail(error.code === '23505'
     ? 'Det finns redan en leverantör för bolaget med dessa uppgifter. Kontrollera leverantörsregistret.'
-    : 'Leverantören kunde inte registreras. Kontrollera bolagets uppgifter och försök igen.')
+    : adminProblem('GX-COMPANIES-D39', 'Leverantören kunde inte registreras. Kontrollera bolagets uppgifter och försök igen.', 'input'))
   revalidatePath(path)
   revalidatePath('/admin/electricity-suppliers')
   redirect(`${path}?success=${encodeURIComponent('Bolaget är registrerat som egen elleverantör. Ladda om kundkortet innan du startar bytet.')}#own-supplier`)

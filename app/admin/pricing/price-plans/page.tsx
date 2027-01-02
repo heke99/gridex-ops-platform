@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
@@ -114,7 +115,7 @@ export default async function PricePlansPage({
               ) : null}
             </>
           ) : (
-            <p role="alert" className="mt-4 text-sm text-amber-950">Versionerna kunde inte läsas. Försök igen.</p>
+            <p role="alert" className="mt-4 text-sm text-amber-950">{adminProblem('GX-PRICING-PRICE-PLANS-01', 'Versionerna kunde inte läsas. Försök igen.')}</p>
           )}
         </section>
       </main>

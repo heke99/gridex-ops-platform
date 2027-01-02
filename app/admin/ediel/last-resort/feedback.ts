@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 export const LAST_RESORT_PATH = '/admin/ediel/last-resort'
 
 export const BASIS_SOURCES: Record<string, string> = {
@@ -91,7 +92,7 @@ const MESSAGES: Record<string, string> = {
 }
 
 export function readFeedback(params: { ok?: string | string[]; error?: string | string[] }): { kind: 'ok' | 'error'; text: string } | null {
-  if (typeof params.error === 'string') return { kind: 'error', text: ERRORS[params.error] ?? 'Åtgärden kunde inte genomföras. Kontrollera uppgifterna och försök igen.' }
+  if (typeof params.error === 'string') return { kind: 'error', text: adminProblem('GX-EDIEL-D95', ERRORS[params.error] ?? 'Åtgärden kunde inte genomföras.', 'verify') }
   if (typeof params.ok === 'string' && MESSAGES[params.ok]) return { kind: 'ok', text: MESSAGES[params.ok] }
   return null
 }

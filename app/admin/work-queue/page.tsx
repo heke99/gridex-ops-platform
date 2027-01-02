@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { readAllRows, readByIds } from '@/lib/db/completeRead'
 import { queueAdvice } from '@/lib/admin/operatorReadAdvice'
@@ -502,9 +503,12 @@ export default async function AdminWorkQueuePage({ searchParams }: { searchParam
   if (companyId && context.permissions.includes('communication.read') && processSourceIds.length) {
     try {
       for (let offset = 0; offset < processSourceIds.length; offset += 100) {
-        for (const environment of ['test', 'production'] as const) {
-          const decisions = await readEdielProcessNextActions({ companyId, actorUserId: context.userId, environment, messageIds: processSourceIds.slice(offset, offset + 100),
+        const results = await Promise.all((['test', 'production'] as const).map(environment =>
+          readEdielProcessNextActions({ companyId, actorUserId: context.userId, environment, messageIds: processSourceIds.slice(offset, offset + 100),
             evaluatedAt: new Date().toISOString(), access: { canRead: true, canReview: context.permissions.includes('cases.write'), canPrepare: false } })
+        ))
+        // Preserve the existing test → production order even if reads finish out of order.
+        for (const decisions of results) {
           for (const [sourceId, decision] of decisions) processDecisions.set(sourceId, decision)
         }
       }
@@ -784,7 +788,7 @@ export default async function AdminWorkQueuePage({ searchParams }: { searchParam
           </section>
         ) : (
           <section role="status" aria-live="polite" className="space-y-2 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 shadow-sm">
-            <h2 className="font-bold">{queueRead.kind === 'partial' ? 'Arbetskön är ofullständig' : 'Arbetskön kunde inte läsas'}</h2>
+            <h2 className="font-bold">{queueRead.kind === 'partial' ? 'Arbetskön är ofullständig' : adminProblem('GX-WORK-QUEUE-01', 'Arbetskön kunde inte läsas')}</h2>
             <p>{queueRead.kind === 'partial'
               ? 'Tillgängliga ärenden visas nedan. Vi kan inte bekräfta hela arbetskön eller dess antal just nu.'
               : 'Vi kan inte bekräfta vilka ärenden som behöver åtgärdas just nu. Försök läsa arbetskön igen.'}</p>

@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import CustomerPointPicker from '@/components/admin/CustomerPointPicker'
 import { formatSwedishTime } from "@/lib/time/swedishTime"
 import InfoRequestProcessDetails from '@/components/admin/customers/InfoRequestProcessDetails'
@@ -368,11 +369,14 @@ export default async function CustomerInfoRequestsPage({ searchParams }: { searc
   if(companyId&&user&&canReadProcess){
     const sourceIds = visibleRequests.flatMap(request=>request.ediel_message_id?[request.ediel_message_id]:[])
     try {
-      for(const environment of ['test','production'] as const){
-        const decisions=await readEdielProcessNextActions({companyId,actorUserId:user.id,environment,messageIds:sourceIds,evaluatedAt:evaluatedAt.toISOString(),
+      const results = await Promise.all((['test','production'] as const).map(environment =>
+          readEdielProcessNextActions({companyId,actorUserId:user.id,environment,messageIds:sourceIds,evaluatedAt:evaluatedAt.toISOString(),
           access:{canRead:canReadProcess,canReview:currentWritable&&admin.permissions.includes('cases.write'),canPrepare:canPrepareSourceProcess}})
-        for(const [id,decision] of decisions)processDecisions.set(id,decision)
-      }
+        ))
+        // Preserve the existing test → production order even if reads finish out of order.
+        for (const decisions of results) {
+          for(const [id,decision] of decisions)processDecisions.set(id,decision)
+        }
     }catch{processReadUnavailable=true;processDecisions.clear()}
   }
   let permissionAssignmentOptions: ManualServicePermissionOption[] = []
@@ -418,7 +422,7 @@ export default async function CustomerInfoRequestsPage({ searchParams }: { searc
           </section>
         ) : null}
 
-        {portalRepliesReadFailed ? <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Svar från kundportalen kunde inte läsas. Försök igen innan du bedömer om kunden behöver komplettera.</p> : null}
+        {portalRepliesReadFailed ? <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">{adminProblem('GX-CUSTOMER-INFO-REQUESTS-01', 'Svar från kundportalen kunde inte läsas. Försök igen innan du bedömer om kunden behöver komplettera.')}</p> : null}
         {successNotice ? <section role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">{successNotice}</section> : null}
         {requestUnconfirmed ? <p role="status" className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">Begäran kunde inte bekräftas. Kontrollera listan innan du skapar en ny.</p> : null}
         {errorNotice ? <section role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">{errorNotice}</section> : null}
@@ -675,7 +679,7 @@ export default async function CustomerInfoRequestsPage({ searchParams }: { searc
                           <option key={option.assignmentId} value={`${option.assignmentId}:${option.assignmentVersion}`}>{option.beneficiaryLabel ?? option.beneficiaryCompanyId} · {option.purpose} · {option.mode} · {option.status}</option>
                         ))}
                       </select>
-                      {permissionAssignmentReadFailed ? <p className="text-xs text-amber-900">Uppdragen kunde inte läsas. Begäran kräver kontroll innan den kan förberedas.</p> : null}
+                      {permissionAssignmentReadFailed ? <p className="text-xs text-amber-900">{adminProblem('GX-CUSTOMER-INFO-REQUESTS-02', 'Uppdragen kunde inte läsas. Begäran kräver kontroll innan den kan förberedas.', 'verify')}</p> : null}
                       {!permissionAssignmentOptions.some((option) => option.permissionId === permission.id) ? <p className="text-xs text-slate-600">Saknas ett aktuellt källbelagt uppdrag skapas en uppgift för manuell kontroll.</p> : null}
                       <button className="w-full rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100">
                         Kontrollera och förbered begäran

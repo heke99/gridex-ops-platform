@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 // Extracted from document-actions.ts; keep public imports on the facade module.
 import { documentAdvice, endedMandateAdvice, periodAdvice } from '@/lib/admin/customerCardAdvice'
 import { customerCalendarE73Selection } from '@/lib/ediel/flows/e73CustomerCalendar'
@@ -257,7 +258,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
         return {
           status: 'error',
           message: current.error
-            ? 'Dokumentet finns redan. Det gick inte att kontrollera vilken fullmakt som gäller för bytet. Försök igen.'
+            ? adminProblem('GX-CUSTOMERS-F57', 'Dokumentet finns redan. Det gick inte att kontrollera vilken fullmakt som gäller för bytet. Försök igen.', 'verify')
             : 'Dokumentet finns redan och ger inte ett aktuellt medgivande till det här bytet. Kontrollera gällande fullmakt. Om medgivande saknas, bifoga en separat signerad fullmakt för leverantörsbyte.',
           documentId: null,
           duplicateDocumentId: existingDocument.id,

@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { platformMailPanel } from '../platform/go-live/PlatformMailPanel'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
@@ -214,7 +215,7 @@ export default async function SystemHealthPage({ searchParams }: {
       <main className="space-y-4 p-6">
         <h1 className="text-xl font-semibold">Systemstatus</h1>
         <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-900">
-          Systemstatus kunde inte läsas från databasen. Kontrollera anslutningen och läs in sidan igen.
+          {adminProblem('GX-SYSTEM-HEALTH-01', 'Systemstatus kunde inte läsas från databasen. Kontrollera anslutningen och läs in sidan igen.')}
         </p>
       </main>
     )
@@ -323,8 +324,8 @@ export default async function SystemHealthPage({ searchParams }: {
       {isPlatformAdmin && (uncertainEmails.length > 0 || tenantReadFailed || manualReadFailed) ? (
         <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-sm">
           <h2 className="text-lg font-semibold text-slate-950">Avstämning av e-postleveranser</h2>
-          {tenantReadFailed ? <p role="alert" className="mt-1 text-sm text-amber-900">Kundmejlens avstämningsunderlag kunde inte läsas.</p> : null}
-          {manualReadFailed ? <p role="alert" className="mt-1 text-sm text-amber-900">Nätägarmejlens avstämningsunderlag kunde inte läsas.</p> : null}
+          {tenantReadFailed ? <p role="alert" className="mt-1 text-sm text-amber-900">{adminProblem('GX-SYSTEM-HEALTH-02', 'Kundmejlens avstämningsunderlag kunde inte läsas.')}</p> : null}
+          {manualReadFailed ? <p role="alert" className="mt-1 text-sm text-amber-900">{adminProblem('GX-SYSTEM-HEALTH-03', 'Nätägarmejlens avstämningsunderlag kunde inte läsas.')}</p> : null}
           <div className="mt-3 divide-y divide-amber-200/60">
             {uncertainEmails.map((row) => (
               <div key={`${row.kind}:${row.id}`} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
@@ -356,7 +357,7 @@ export default async function SystemHealthPage({ searchParams }: {
                     </div>
                   </div>
                 ) : row.email_type !== 'withdrawal_received' && row.delivery_review_id === undefined ? (
-                  <p role="alert">Det aktuella transportförsöket kunde inte läsas. Ladda om sidan och granska igen.</p>
+                  <p role="alert">{adminProblem('GX-SYSTEM-HEALTH-04', 'Det aktuella transportförsöket kunde inte läsas. Ladda om sidan och granska igen.')}</p>
                 ) : (
                   <>
                     <div>
@@ -449,7 +450,7 @@ export default async function SystemHealthPage({ searchParams }: {
                   <td className="px-3 py-3 text-slate-700">{row.recommended_action ?? humanizeLaunchError(row.error_key)}</td>
                 </tr>
               ))}
-              {errors === null ? <tr><td colSpan={4} role="alert" className="px-3 py-8 text-red-800">Fellistan kunde inte läsas.</td></tr> : null}
+              {errors === null ? <tr><td colSpan={4} role="alert" className="px-3 py-8 text-red-800">{adminProblem('GX-SYSTEM-HEALTH-05', 'Fellistan kunde inte läsas.')}</td></tr> : null}
               {errors?.length === 0 ? <tr><td colSpan={4} className="px-3 py-8 text-center text-slate-500">Inga öppna launch-fel hittades.</td></tr> : null}
             </tbody>
           </table>

@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { rowAdvice } from '@/lib/admin/formAdvice'
 
@@ -90,7 +91,7 @@ function parseDelimitedRows(text: string): ParsedRow[] {
 function parseJsonRows(text: string): ParsedRow[] {
   let raw: unknown
   try { raw = JSON.parse(text) }
-  catch { throw new Error('Filen kunde inte läsas. Kontrollera att den är hel och välj filen igen.') }
+  catch { throw new Error(adminProblem('GX-CUSTOMERS-F58', 'Filen kunde inte läsas. Kontrollera att den är hel och välj filen igen.', 'input')) }
 
   if (!Array.isArray(raw) || raw.some(row => !row || typeof row !== 'object' || Array.isArray(row))) {
     throw new Error('Välj en fil med en lista där varje rad innehåller uppgifter om en anläggning.')

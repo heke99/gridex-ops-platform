@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
@@ -85,7 +86,7 @@ export async function createLegalTextVersionAction(formData: FormData) {
     if (error) throw error
 
     const id = typeof data === 'string' ? data : null
-    if (!id) throw new Error('Den sparade versionen kunde inte läsas.')
+    if (!id) throw new Error(adminProblem('GX-COMPANIES-F36', 'Den sparade versionen kunde inte läsas.'))
     const saved = await tenantSelect(companyId, 'canonical_tenant_legal_overrides_v', 'status')
       .eq('id', id).maybeSingle<{ status: string }>()
     if (saved.error) throw saved.error

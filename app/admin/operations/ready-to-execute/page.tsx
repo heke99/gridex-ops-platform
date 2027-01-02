@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { canPresentAdminAction, canPresentAdminLink } from '@/lib/admin/actionPresentation'
 import { bulkActivationSummaryLines, readBulkActivationSummary } from '@/lib/operations/bulkActivationSummary'
@@ -70,7 +71,7 @@ export default async function ReadyToExecuteSwitchesPage({ searchParams }: {
  return <div className="min-h-screen">
  <AdminHeader title="Redo för leveransstart" subtitle="Bekräftade leverantörsbyten som kan aktiveras." userEmail={context.email} />
  <div className="space-y-3 p-8" role="alert">
- <h2 className="text-lg font-semibold">Kön kunde inte läsas</h2>
+ <h2 className="text-lg font-semibold">{adminProblem('GX-OPERATIONS-READY-TO-EXECUTE-01', 'Kön kunde inte läsas')}</h2>
  <p>Försök igen från första sidan. Inga uppgifter om köns storlek kan visas just nu.</p>
  <p className="text-sm text-slate-600">Referens: {candidates.traceId}</p>
  <Link href="/admin/operations/ready-to-execute" className="inline-block font-semibold underline">Läs kön igen</Link>
@@ -244,7 +245,7 @@ export default async function ReadyToExecuteSwitchesPage({ searchParams }: {
 
  <div className="space-y-4 p-6">
  {details.kind === 'unavailable' && <div role="alert" className="rounded-2xl bg-amber-50 p-4 text-sm">
- Vissa uppgifter kunde inte läsas. Klara byten visas, men anläggningsnamn och meddelandekvittenser kan saknas. Referens: {details.traceId}
+ {adminProblem('GX-OPERATIONS-READY-TO-EXECUTE-02', 'Vissa uppgifter kunde inte läsas. Klara byten visas, men anläggningsnamn och meddelandekvittenser kan saknas.')} Referens: {details.traceId}
  </div>}
  {page.coverage === 'partial' && <p role="status" className="rounded-2xl bg-amber-50 p-4 text-sm">
  Fler bekräftade byten återstår att kontrollera. Fortsätt till nästa sida eller läs om kön från början.

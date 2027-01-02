@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { isPlatformAdminContext, requireAdminPageKeyAccess } from '@/lib/admin/guards'
@@ -65,7 +66,7 @@ export default async function BillingUnderlayDetailPage({ params, searchParams }
     <div className="min-h-screen min-w-0 bg-slate-50">
       <AdminHeader title="Faktureringsunderlag" subtitle="Detaljvy för mätdata, prisförhandsgranskning och varningar innan export." userEmail={admin.email} workspaceName={scope?.companyName} />
       <main className="min-w-0 space-y-6 p-4 lg:p-8">
-        {readFailed ? <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4">Underlaget kunde inte läsas fullständigt. Försök igen. Inga delvis inlästa prisrader visas.</p> : !underlay ? <div className="rounded-3xl border bg-white p-8 text-slate-700">Underlaget hittades inte inom valt bolag.</div> : (
+        {readFailed ? <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4">{adminProblem('GX-BILLING-UNDERLAYS-RECORD-01', 'Underlaget kunde inte läsas fullständigt. Försök igen. Inga delvis inlästa prisrader visas.')}</p> : !underlay ? <div className="rounded-3xl border bg-white p-8 text-slate-700">Underlaget hittades inte inom valt bolag.</div> : (
           <>
             <section className="grid gap-4 lg:grid-cols-4">
               <div className="rounded-3xl border bg-white p-5"><div className="text-xs uppercase text-slate-500">Status</div><span className={`mt-2 inline-flex rounded-full px-3 py-1 text-sm font-semibold ${statusBadge(underlay.status)}`}>{formatStatusLabel(typeof underlay.status === 'string' ? underlay.status : null, '—', 'Behöver granskning')}</span></div>

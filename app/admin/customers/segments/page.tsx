@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 // app/admin/customers/segments/page.tsx
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
@@ -110,7 +111,7 @@ export default async function CustomerSegmentsPage({ searchParams }: PageProps) 
   p_page_size: PAGE_SIZE,
  })
  if (result.error || !validRead(result.data, tenantScope.companyId, segment)) {
-  return <main className="p-6" role="alert"><h1>Kundsegmenten kunde inte läsas</h1>
+  return <main className="p-6" role="alert"><h1>{adminProblem('GX-CUSTOMERS-SEGMENTS-01', 'Kundsegmenten kunde inte läsas')}</h1>
    <Link href={buildHref(segment, query)}>Läs kundsegmenten igen</Link>
   </main>
  }

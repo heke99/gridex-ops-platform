@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { revalidatePath } from 'next/cache'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
@@ -23,7 +24,7 @@ async function forCompany(form: FormData, permission: string, run: (actor: Setti
   const { companyId } = await resolveAdminSelectedCompanyReadScope(admin, { allowMissing: true })
   if (!companyId) return refused('Välj ett bolag först.')
   const shown = form.getAll('expected_company_id')
-  if (shown.length !== 1 || shown[0] !== companyId) return refused('Bolagsvalet har ändrats sedan sidan visades. Läs in sidan igen.')
+  if (shown.length !== 1 || shown[0] !== companyId) return refused(adminProblem('GX-BILLING-F15', 'Bolagsvalet har ändrats sedan sidan visades. Läs in sidan igen.', 'access'))
   try { await requireCompanyOperationalForWrites(companyId) } catch (error) { return refused(error instanceof Error ? error.message : 'Bolaget är inte i drift.') }
   return run({ companyId, actorUserId: admin.userId })
 }
@@ -61,7 +62,7 @@ export async function proposePayoutsAction(_previous: SettingsFormState, form: F
 export async function sendSpecificationAction(_previous: SettingsFormState, form: FormData): Promise<SettingsFormState> {
   return forCompany(form, 'billing_underlay.export', async actor => {
     const itemId = String(form.get('item_id') ?? ''), method = form.get('method')
-    if (!UUID_PATTERN.test(itemId) || (method !== 'email' && method !== 'paper')) return refused('Uppgiften hittades inte. Läs in sidan igen.')
+    if (!UUID_PATTERN.test(itemId) || (method !== 'email' && method !== 'paper')) return refused(adminProblem('GX-BILLING-F16', 'Uppgiften hittades inte. Läs in sidan igen.'))
     try {
       const result = method === 'email' ? await sendSpecification(actor, itemId) : { sent: true, message: await markSpecificationPosted(actor, itemId) }
       revalidatePath(PAGE)

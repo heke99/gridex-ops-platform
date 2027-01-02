@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { protectedCustomerAccess } from '@/lib/customers/protectedIdentity'
 import Link from 'next/link'
 import { canPresentAdminLink } from '@/lib/admin/actionPresentation'
@@ -163,7 +164,7 @@ export default async function SupportCaseDetailPage({ params, searchParams }: {
           <ol className="mt-4 space-y-3">
             {recentEvents.length === 0 ? <li className="text-sm text-slate-600">
               {invalidHistoryCursor ? 'Länken till äldre händelser är inte giltig.'
-                : !history ? 'Historiken kunde inte hämtas. Försök igen.'
+                : !history ? adminProblem('GX-CUSTOMER-CASES-RECORD-01', 'Historiken kunde inte hämtas. Försök igen.')
                 : isFirstEventPage ? 'Ingen historik ännu.' : 'Inga fler äldre händelser.'}
             </li> : null}
             {recentEvents.map(renderEvent)}
@@ -182,7 +183,7 @@ export default async function SupportCaseDetailPage({ params, searchParams }: {
           {invalidAttachmentCursor ? (
             <p className="mt-4 text-sm text-amber-800">Länken till äldre bilagor är inte giltig.</p>
           ) : attachmentPage === null ? (
-            <p className="mt-4 text-sm text-amber-800">Bilagorna kunde inte hämtas. Försök igen.</p>
+            <p className="mt-4 text-sm text-amber-800">{adminProblem('GX-CUSTOMER-CASES-RECORD-02', 'Bilagorna kunde inte hämtas. Försök igen.')}</p>
           ) : (
             <ul className="mt-4 space-y-2">
               {attachmentPage.items.length === 0 ? (

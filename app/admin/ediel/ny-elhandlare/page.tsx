@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { createProductionRouteFromWizardAction } from '@/app/admin/platform/go-live/[companyId]/route-wizard/actions'
 import { OperationsContact } from '@/components/admin/companies/OperationsContact'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
@@ -48,7 +49,7 @@ export default async function NyElhandlarePage({searchParams}:{searchParams:Prom
     </details>}
     {params.agentError && <p role="alert">Kontrollera att ombudets Ediel-id är verifierat och giltigt.</p>}
     {params.agentSaved && <p role="status">Ombudets inställning har sparats.</p>}
-    {companies.error && <p role="alert">Bolagslistan kunde inte läsas.</p>}
+    {companies.error && <p role="alert">{adminProblem('GX-EDIEL-NY-ELHANDLARE-01', 'Bolagslistan kunde inte läsas.')}</p>}
     {company && companies.data?.some(c=>c.id===company) && <Guide key={company+env} company={company} env={env} superAdmin={roles.some(isPlatformSuperAdminRole)} userId={userId} params={params}/>}
   </main>
 }
@@ -71,9 +72,9 @@ async function Guide({company,env,userId,superAdmin,params}:{superAdmin:boolean;
     areasReady(company,env),
     local('ediel_production_state','state,first_live_send_approved_at').maybeSingle(),
   ])
-  if (!companyRow.data || [profile,roles,relation,agt,sender,prices,versions,billing,drafts,production].some(r=>r.error)) return <p role="alert">Alla uppgifter kunde inte läsas. Försök igen.</p>
+  if (!companyRow.data || [profile,roles,relation,agt,sender,prices,versions,billing,drafts,production].some(r=>r.error)) return <p role="alert">{adminProblem('GX-EDIEL-NY-ELHANDLARE-02', 'Alla uppgifter kunde inte läsas. Försök igen.')}</p>
   const attested = await readAttestedActorTests([company]).catch(() => null)
-  if (!attested) return <p role="alert">Aktörstesterna kunde inte läsas. Försök igen.</p>
+  if (!attested) return <p role="alert">{adminProblem('GX-EDIEL-NY-ELHANDLARE-03', 'Aktörstesterna kunde inte läsas. Försök igen.')}</p>
   const c = companyRow.data
   const id = env==='production' ? c.production_ediel_id : c.test_ediel_id
   const draft = drafts.data?.draft ?? {}
@@ -91,7 +92,7 @@ async function Guide({company,env,userId,superAdmin,params}:{superAdmin:boolean;
     db.from('platform_actor_routes').select('communication_address,message_family,valid_from,valid_to').eq('status','active').eq('actor_id',transport).eq('environment',env).eq('is_verified',true),
     db.from('platform_actor_certificates').select('status,valid_from,valid_to').eq('environment',env).eq('actor_id',transport).in('status',['valid','expires_soon']),
   ]) : [null,null]
-  if (routes?.error || certs?.error) return <p role="alert">Det gick inte att läsa adresser och certifikat. Försök igen.</p>
+  if (routes?.error || certs?.error) return <p role="alert">{adminProblem('GX-EDIEL-NY-ELHANDLARE-04', 'Det gick inte att läsa adresser och certifikat. Försök igen.')}</p>
   const now = instant.getTime()
   const certificate = certs?.data?.some(row => (!row.valid_from || Date.parse(row.valid_from) <= now)
     && (!row.valid_to || Date.parse(row.valid_to) > now))
@@ -194,7 +195,7 @@ async function Guide({company,env,userId,superAdmin,params}:{superAdmin:boolean;
   ]
   const selected = steps.find(s=>s.title===params.step) ?? steps.find(s=>!s.done) ?? steps[steps.length-1]
   return <>
-    {params.error==='areas' ? <p role="alert">Ange minst ett nätområde. Kontrollera koderna och försök igen.</p> : params.error && <p role="alert">Kunde inte spara alla uppgifter. Kontrollera bolagets verifierade aktör, roller och startdag.</p>}
+    {params.error==='areas' ? <p role="alert">{adminProblem('GX-EDIEL-NY-ELHANDLARE-05', 'Ange minst ett nätområde. Kontrollera koderna och försök igen.', 'input')}</p> : params.error && <p role="alert">Kunde inte spara alla uppgifter. Kontrollera bolagets verifierade aktör, roller och startdag.</p>}
     {params.status==='created' && <p role="status">Sändningsvägarna är förberedda. Fortsätt med aktörstestet.</p>}
     {(params.status==='failed' || params.status==='blocked') && <p role="alert">Sändningsvägarna kunde inte förberedas. Kontrollera uppdrag, roller, adresser och startdag.</p>}
     {params.saved && <p role="status">{params.step==='Balansansvar'?'Nätområdena är sparade.':'Utkastet är sparat.'}</p>}

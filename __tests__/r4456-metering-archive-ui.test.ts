@@ -115,3 +115,10 @@ it('stänger både listan och läsningen om kvittot saknar rätt bolag', async (
     expect((await readArchiveAction(form(1))).ok).toBe(false)
   }
 })
+
+it('isolerar trasig anläggning men behåller exakt sidmarkör', async () => {
+  const n=1, entry=item(n)
+  ports.context.mockResolvedValue(context(n))
+  ports.rpc.mockResolvedValue({data:{companyId:id(n),items:[{...entry,permissionId:'bad'},entry],nextSiteId:entry.siteId},error:null})
+  expect(await listArchiveAction(id(n),id(n+10),entry.siteId)).toEqual({ok:true,data:{items:[entry],nextSiteId:entry.siteId}})
+})

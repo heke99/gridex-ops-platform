@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { DiagnosticDetails, operatorLabel, operatorNotice } from '@/components/admin/ediel/OperatorFeedback'
 import Link from 'next/link'
@@ -38,7 +39,7 @@ function UnattributedNotices({ items }: { items: UnattributedNotice[] | null }) 
     <section id="original-utan-bolag" aria-labelledby="original-utan-bolag-rubrik" className="space-y-3 rounded-3xl border border-red-200 bg-red-50 p-5 text-red-950 shadow-sm">
       <h2 id="original-utan-bolag-rubrik" className="text-lg font-black">Original utan bolag med hotad svarstid</h2>
       <p>Plattformsadministratören följer upp mejlet tills mottagaren har klarlagts.</p>
-      {items === null ? <p role="alert">Original utan bolag kunde inte läsas.</p> : items.map((item) => (
+      {items === null ? <p role="alert">{adminProblem('GX-EDIEL-UNRESOLVED-01', 'Original utan bolag kunde inte läsas.')}</p> : items.map((item) => (
         <article key={item.id} role="alert" className="rounded-2xl border border-red-200 bg-white p-4 text-sm">
           <p className="font-semibold">{text(item.reason)} {item.dueAt ? `Svaret ska vara sänt senast ${formatAdminDateTime(item.dueAt)}.` : 'Svarsfristen kunde inte räknas. Kontrollera mottagningstiden.'}</p>
           <p className="mt-2 text-xs text-slate-500">Meddelande: {text(item.messageCode)} · Miljö: {operatorLabel(item.environment, 'Okänd miljö')} · {dateText(item.createdAt)}</p>
@@ -57,7 +58,7 @@ function UnattributedCases({ cases }: { cases: { items: UnattributedCase[]; tota
       <h2 id="arenden-utan-bolag-rubrik" className="text-lg font-black">Ärenden utan bolag{cases ? ` (${cases.total})` : ''}</h2>
       <p>Plattformsadministratören följer upp ärendet. Underrätta avsändaren direkt vid fel mottagare.</p>
       {cases && cases.total > cases.items.length ? <p className="text-sm">De {cases.items.length} äldsta visas.</p> : null}
-      {cases === null ? <p role="alert">Ärenden utan bolag kunde inte läsas.</p> : cases.items.map((item) => (
+      {cases === null ? <p role="alert">{adminProblem('GX-EDIEL-UNRESOLVED-02', 'Ärenden utan bolag kunde inte läsas.')}</p> : cases.items.map((item) => (
         <article key={item.id} className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-amber-200 bg-white p-4 text-sm">
           <div>
             <p className="font-semibold">{item.contrlVersion ? 'Granska motpartens CONTRL vid fel mottagare.' : item.reason ?? 'Säker automatisk matchning saknas.'}</p>
@@ -100,7 +101,7 @@ function HeldPackaging({ items, feedback, ok }: { items: HeldPackagingContrl[] |
       <h2 id="hallna-utbyten-rubrik" className="text-lg font-black text-slate-950">Hållna utbyten med planerad mottagningskvitto</h2>
       <p className="text-sm text-slate-700">Filen innehåller flera meddelanden och hålls. Kvittensen köas automatiskt när exakt ett bolag äger mottagaradressen. Annars köar du den här när felet är rättat. Beslutet köar bara den tekniska kvittensen. Det ger ingen affärseffekt och tilldelar inget bolag.</p>
       {feedback ? <p role={ok ? 'status' : 'alert'} className={`rounded-2xl border p-3 text-sm font-semibold ${ok ? 'border-emerald-200 bg-emerald-50 text-emerald-950' : 'border-red-200 bg-red-50 text-red-950'}`}>{feedback}</p> : null}
-      {items === null ? <p role="alert">De hållna utbytena kunde inte läsas.</p> : items.length === 0 ? <p>Inga hållna utbyten.</p> : items.map((item) => (
+      {items === null ? <p role="alert">{adminProblem('GX-EDIEL-UNRESOLVED-03', 'De hållna utbytena kunde inte läsas.')}</p> : items.length === 0 ? <p>Inga hållna utbyten.</p> : items.map((item) => (
         <article key={item.inboundEmailMessageId} className="space-y-2 rounded-2xl border border-slate-200 p-4 text-sm">
           <p className="font-bold text-slate-950">{item.senderEdielId} till {item.receiverEdielId} · Referens {text(item.interchangeReference)} · {item.environment === 'production' ? 'Produktion' : 'Test'}</p>
           <p>Mottaget {dateText(item.receivedAt)} · Planerad mottagningskvitto: {item.outcome === 'positive' ? 'godkänd syntax (UCI 1)' : `avvisad syntax (UCI 4)${item.rejectingDefectIds.length ? ` · ${item.rejectingDefectIds.join(', ')}` : ''}`}</p>

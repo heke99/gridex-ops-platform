@@ -1,5 +1,6 @@
 //app/admin/operations/actions.ts
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { needsProductionCreditDecision } from '@/lib/billing/productionCreditDecision'
 import { needsUnderlayCorrectionDecision } from '@/lib/billing/underlayCorrectionTask'
@@ -275,7 +276,7 @@ export async function updateSupplierSwitchStatusFromAdminAction(
   if (error?.code === 'PT409' && error.message === 'manual_supplier_switch_status_stale') throw new Error(reloadMessage)
   if (error) throw error
   const saved = (data as { request?: SupplierSwitchRequestRow } | null)?.request
-  if (!saved) throw new Error('Ärendet kunde inte läsas efter statusändringen.')
+  if (!saved) throw new Error(adminProblem('GX-OPERATIONS-F130', 'Ärendet kunde inte läsas efter statusändringen.', 'verify'))
 
   await insertAuditLog({
     actorUserId: actor.id,

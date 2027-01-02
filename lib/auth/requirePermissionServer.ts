@@ -1,3 +1,4 @@
+import { accessRefusal } from '@/lib/admin/accessRefusal'
 import { redirect } from 'next/navigation'
 import { isStaffUiExcludedIdentity } from '@/lib/admin/accessModel'
 import {
@@ -21,7 +22,7 @@ export async function requirePermissionServer(permission: string) {
   }
 
   if (isStaffUiExcludedIdentity(context) || !context.permissions.includes(permission)) {
-    redirect(ADMIN_ACCESS_DENIED_PATH)
+    redirect(permission === 'billing_adjustment.full_credit_decide' ? accessRefusal.fullCredit : ADMIN_ACCESS_DENIED_PATH)
   }
 
   return context

@@ -1,4 +1,5 @@
 "use server";
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -29,7 +30,7 @@ export async function prepareInitialSwitchEdielFromCustomerAction(
     "";
 
   if (!switchRequestId) {
-    throw new Error("Ärendet saknas. Läs in sidan igen.");
+    throw new Error(adminProblem('GX-CUSTOMERS-F65', "Ärendet saknas. Läs in sidan igen."));
   }
 
   const switchRequest = await getSupplierSwitchRequestById(
@@ -81,7 +82,7 @@ export async function continueSwitchEdielAutomationFromCustomerAction(
     "") as "Z03" | "Z05" | "Z09" | "";
 
   if (!switchRequestId) {
-    throw new Error("Ärendet saknas. Läs in sidan igen.");
+    throw new Error(adminProblem('GX-CUSTOMERS-F66', "Ärendet saknas. Läs in sidan igen."));
   }
 
   if (step !== "Z03" && step !== "Z05" && step !== "Z09") {

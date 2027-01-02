@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
@@ -76,6 +77,6 @@ export const GET = withProtectedCustomerMask(async function GET(request: NextReq
     const period = definition?.periodScope ?? month.slice(0, 7)
     return csvResponse(body, `analytics-${report}-${period}.csv`)
   } catch {
-    return new NextResponse('Rapportunderlaget kunde inte läsas. Försök igen.', { status: 503 })
+    return new NextResponse(adminProblem('GX-ANALYTICS-D3', 'Rapportunderlaget kunde inte läsas. Försök igen.'), { status: 503 })
   }
 })

@@ -1,3 +1,5 @@
+import { z } from 'zod'
+import { readListRows } from '@/lib/db/readListRows'
 import { supabaseService } from '@/lib/supabase/service'
 
 export type EdielAutomationRow = Record<string, unknown>
@@ -38,8 +40,10 @@ async function readClosedSlaHistory(companyId: string | null, evaluatedAt: strin
       ...(companyId ? { p_company_id: companyId } : {}),
       p_limit: CLOSED_SLA_HISTORY_LIMIT,
     }, { get: true })
-    return !error && Array.isArray(data) && data.length <= CLOSED_SLA_HISTORY_LIMIT && data.every(isClosedSlaBreach)
-      ? data : null
+    if (error || !Array.isArray(data) || data.length > CLOSED_SLA_HISTORY_LIMIT) return null
+    const history = readListRows('ediel_closed_sla_history', data, z.custom<ClosedSlaBreach>(isClosedSlaBreach))
+    // Saknad historik får inte se ut som noll överträdelser.
+    return data.length && !history.length ? null : history
   } catch {
     return null
   }

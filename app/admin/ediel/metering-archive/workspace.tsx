@@ -1,4 +1,5 @@
 'use client'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { useEffect, useRef, useState } from 'react'
 import { formatAdminDate, formatAdminDateTime } from '@/lib/ui/format'
@@ -75,7 +76,7 @@ export function ArchiveWorkspace({companyId,userId,initial}:{companyId:string; u
       if (response.ok) apply(response.data)
       else setError(response.error)
     } catch {
-      if (current === counter.current) setError('Arkivet kunde inte läsas. Försök igen.')
+      if (current === counter.current) setError(adminProblem('GX-EDIEL-D99', 'Arkivet kunde inte läsas. Försök igen.'))
     } finally {
       if (current === counter.current) setPending(false)
     }

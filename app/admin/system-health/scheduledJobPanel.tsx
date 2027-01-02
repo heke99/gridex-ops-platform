@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { supabaseService } from '@/lib/supabase/service'
 import { scheduledJobIssues } from '@/lib/ops/scheduledJobStatus'
 import { isUuid } from '@/lib/validation/uuid'
@@ -45,6 +46,6 @@ export async function scheduledJobPanel(actorUserId: string) {
       </section>
     )
   } catch {
-    return <p role="alert">Körningarnas status kunde inte läsas. Kontrollera databasanslutningen och ladda om sidan.</p>
+    return <p role="alert">{adminProblem('GX-SYSTEM-HEALTH-D164', 'Körningarnas status kunde inte läsas. Kontrollera databasanslutningen och ladda om sidan.')}</p>
   }
 }
