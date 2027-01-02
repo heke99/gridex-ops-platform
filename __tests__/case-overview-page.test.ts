@@ -436,3 +436,8 @@ describe('automatiska nej', () => {
     expect(show(true)).toBe('')
   })
 })
+
+if (process.env.GRIDEX_MOBILE_CHECK === '1') it('375 px och tangentbord', async () => {
+  const { mobileCheck } = await import('./helpers/mobileCheck')
+  await mobileCheck(await page())
+}, 60_000)

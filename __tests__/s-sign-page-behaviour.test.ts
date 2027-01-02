@@ -70,3 +70,8 @@ it('visar riskinformation och samtycke för ett mixavtal per timme men inte per 
   expect(await mixed('hourly')).toMatch(/name="dynamic_price_consent"[^>]*required|required[^>]*name="dynamic_price_consent"/)
   expect(await mixed('monthly')).not.toContain('dynamic_price_consent')
 })
+
+if (process.env.GRIDEX_MOBILE_CHECK === '1') it('375 px och tangentbord', async () => {
+  const { mobileCheck } = await import('./helpers/mobileCheck')
+  await mobileCheck(await render({}, { organization: true }), false)
+}, 60_000)

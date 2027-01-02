@@ -162,3 +162,8 @@ describe('OPS-1711-13 company view shows the action outcome', () => {
     expect(unknown).toContain('Åtgärden kunde inte bekräftas.')
   })
 })
+
+if (process.env.GRIDEX_MOBILE_CHECK === '1') it('375 px och tangentbord', async () => {
+  const { mobileCheck } = await import('./helpers/mobileCheck')
+  await mobileCheck(await render())
+}, 60_000)
