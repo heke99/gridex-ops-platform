@@ -438,6 +438,8 @@ for (const delayedTable of ['request', 'event'] as const) {
       const result = sql<{code: string | null; message: string | null}>(`BEGIN;
         CREATE TEMP TABLE ${name}(result jsonb) ON COMMIT DROP;
         GRANT INSERT ON ${name} TO service_role;
+        -- Mirror PostgREST for this direct local call. SET ROLE alone leaves auth.role() empty.
+        SET LOCAL request.jwt.claims = '{"role":"service_role"}';
         SET LOCAL ROLE service_role;
         DO $probe$ DECLARE actual_code text;actual_message text;
         BEGIN

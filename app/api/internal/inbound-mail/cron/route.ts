@@ -1,8 +1,10 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 // app/api/internal/inbound-mail/cron/route.ts
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { resolveConfiguredEdielAutomationActorId } from '@/lib/ediel/automationActor'
 import { e66RequestRetryEnabled } from '@/lib/inbound-mail/e66Steps'
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -72,7 +74,7 @@ export async function POST(request: NextRequest) {
   try {
     actorUserId = await resolveConfiguredEdielAutomationActorId()
   } catch (error) {
-    console.error('[inbound-mail-cron] automation actor configuration failed', error)
+    console.error('[inbound-mail-cron] automation actor configuration failed', { code: serverErrorCode(error) })
     return NextResponse.json({ ok: false, error: 'Ediel-automation saknar giltig systemaktör.', code: 'ediel_automation_actor_missing' }, { status: 503 })
   }
 
@@ -92,7 +94,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const traceId = randomUUID()
     const code = safeInboundErrorCode(error)
-    console.error('[inbound-mail-cron] Run failed', { traceId, environment, mailboxId, code, error })
+    console.error('[inbound-mail-cron] Run failed', { traceId, environment, code, errorCode: serverErrorCode(error) })
     return NextResponse.json(
       { ok: false, error: 'Inbound mail engine failed.', code, trace_id: traceId, environment, mailbox_id: mailboxId ?? null },
       { status: 500 }
@@ -101,5 +103,5 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
-  return POST(request)
+  return observeScheduledJob(request, () => POST(request))
 }

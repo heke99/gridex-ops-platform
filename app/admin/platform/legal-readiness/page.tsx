@@ -30,7 +30,7 @@ export default async function PlatformLegalReadinessPage() {
     <div className="min-h-screen">
       <AdminHeader
         title="Juridik per bolag"
-        subtitle="Superadmin-vy: vilka tenants har komplett juridik och fullmakt, samt misslyckade kundansökningar per felkod och felsteg."
+        subtitle="Kontrollera bolagens villkor och fullmakter och se var en kundansökan har stannat."
         userEmail={admin.email}
         workspaceMode="platform"
       />
@@ -38,7 +38,7 @@ export default async function PlatformLegalReadinessPage() {
         <div className="flex flex-col gap-3 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-sm font-black text-slate-950">Master legal templates</p>
-            <p className="mt-1 text-sm font-semibold text-slate-600">Create global templates, render tenant placeholders and bulk-generate missing tenant legal versions.</p>
+            <p className="mt-1 text-sm font-semibold text-slate-600">Skapa gemensamma mallar, fyll i bolagets uppgifter och skapa juridiska handlingar som saknas för flera bolag samtidigt.</p>
           </div>
           <Link href="/admin/platform/legal-templates" className="rounded-2xl bg-slate-950 px-4 py-2.5 text-sm font-black text-white hover:bg-slate-800">
             Open template editor

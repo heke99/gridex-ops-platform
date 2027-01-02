@@ -48,6 +48,7 @@ const RULES: readonly Rule[] = [
   // Äldre sparade aviseringar innehåller ibland samma meddelandetyp två gånger.
   [/\bSvaret på APERAK APERAK ska vara sänt senast\b/gi, 'Svaret ska skickas senast'],
   [/\bSvaret på APERAK APERAK\b/gi, 'Svaret på kvittensen'],
+  [/\b(APERAK|CONTRL)(?:[ \t]+\1)+\b/gi, '$1'],
   ...SAVED,
   // En kod inom parentes upprepar bara det som redan står.
   [/ \((?:PRODAT |UTILTS )?(?:Z\d{2}[A-Z]{0,2}|E\d{2}|PRODAT|UTILTS|APERAK|CONTRL)\)/g, ''],

@@ -23,6 +23,9 @@ function requireAll(sourceName, source, invariants) {
 const companyActions = read('app/admin/companies/actions.ts')
 const invitationFlow = read('lib/auth/companyInvitationFlow.ts')
 const lifecycle = read('lib/tenant/lifecycle.ts')
+// Stängningen av ett testbolag sker i databasen. Schemafilen visar den gällande funktionen.
+const closeTestCompany = read('supabase/schema.sql')
+  .match(/^CREATE (?:OR REPLACE )?FUNCTION public\.gridex_close_marked_test_company_v1\([\s\S]*?^(?:END )?\$\$;$/m)?.[0] ?? ''
 const websiteApplicationRoute = read('app/api/v1/website/customer-applications/route.ts')
 
 const failures = [
@@ -33,9 +36,16 @@ const failures = [
     ['company creation must seed onboarding readiness tasks', 'seedCompanyOnboardingTasks'],
     ['company invitations must use the shared invitation flow', 'provisionCompanyInvitation'],
     ['test deletion must inspect delete blockers', 'getCompanyDeleteBlockers'],
-    ['test deletion must use a terminal tombstone', "status: 'deleted_test_only'"],
+    ['test deletion must use the guarded database function', "await closeTestCompany('gridex_close_marked_test_company_v1'"],
     ['test deletion must explicitly preserve history', 'hardDeletePerformed: false'],
   ]),
+  ...requireAll('test company closure', closeTestCompany, [
+    ['test deletion must use a terminal tombstone', "FOREACH target IN ARRAY ARRAY['pending_deletion','deleted_test_only'] LOOP"],
+    ['the tombstone must use the canonical transition', 'public.canonical_transition_tenant_lifecycle(p_company_id,target,'],
+    ['a refused tombstone must stop the whole closure', "IF company.status IS DISTINCT FROM target THEN RAISE EXCEPTION 'test_company_transition_blocked'"],
+    ['test deletion must refuse a company with history', 'PERFORM gridex_ediel_readiness.assert_empty_test_company_v1(p_company_id);'],
+  ]),
+  ...(/\bdelete\s+from\b/i.test(closeTestCompany) ? ['test company closure: rows must never be deleted'] : []),
   ...requireAll('invitation flow', invitationFlow, [
     ['invitation creation must use the canonical RPC', "rpc('canonical_create_tenant_invitation'"],
     ['invitation acceptance must use the shared access grant path', 'acceptCompanyInvitationAccess'],

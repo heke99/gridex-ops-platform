@@ -1,0 +1,6 @@
+-- Kör separat i psql på en tom lokal provkopia, utan omgivande transaktion.
+\set ON_ERROR_STOP on
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+\ir ../../supabase/migrations/20270120680650_cron_read_indexes.sql
+COMMIT;

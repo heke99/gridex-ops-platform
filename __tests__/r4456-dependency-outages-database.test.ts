@@ -68,7 +68,7 @@ it('stänger den lokala databasen i 30 sekunder och hämtar väntande larm exakt
   io.db = new PGlite({loadDataDir:snapshot,extensions:{btree_gist}})
   const restored = await status()
   expect(restored).not.toContain('Systemstatus kunde inte läsas från databasen')
-  expect(restored).toContain('API-serverfel')
+  expect(restored).toContain('Fel på servern')
   expect(await pending()).toEqual(expected)
   expect(await check()).toMatchObject({created:0,failedWrites:0,unavailable:{}})
   expect(await runAlarmMail()).toMatchObject({queued:3,failed:0,withoutRecipient:0})

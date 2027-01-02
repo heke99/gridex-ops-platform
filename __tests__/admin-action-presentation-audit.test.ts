@@ -33,7 +33,8 @@ const readerPermissions: Record<string, string> = {
   'operations/tasks': 'metering.read', outbound: 'switching.read', billing: 'billing_underlay.read',
   'webhooks/deliveries': 'integrations.read', 'website-applications': 'customers.read',
 }
-const context = () => ({ userId: 'staff-a', companyId: selectedCompanyId, permissions, roles: [] as string[], isPlatformAdmin: platform })
+let platformRoles: string[] = []
+const context = () => ({ userId: 'staff-a', companyId: selectedCompanyId, permissions, roles: platformRoles, isPlatformAdmin: platform })
 const isPlatform = (value: { isPlatformAdmin?: boolean }) => value.isPlatformAdmin === true
 const guard = async (requirement: Requirement) => {
   guardCalls.push({ requirement })
@@ -221,6 +222,8 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/billing/correctedInvoiceHolds') return { listCorrectedInvoiceHolds: async () => [], readCorrectedUnderlayExits: async () => new Map() }
     if (name === './CorrectedInvoiceHolds') return load('app/admin/billing/CorrectedInvoiceHolds.tsx')
     if (name === './RestrictedInvoiceHolds') return load('app/admin/billing/RestrictedInvoiceHolds.tsx')
+    if (name === './InvoiceReviewNavigation') return load('app/admin/billing/InvoiceReviewNavigation.tsx')
+    if (name === '@/lib/ediel/businessLabels') return load('lib/ediel/businessLabels.ts')
     if (name === './InvoiceFileHandoffControl') return load('app/admin/billing/InvoiceFileHandoffControl.tsx')
     if (name === './invoice-files/handoffActions') return actions
     if (name === '@/lib/billing/invoiceFileHandoff') return { listInvoiceFileHandoffs: async () => new Map(), invoiceFileHandoffMessage: (code: string) => code }
@@ -263,6 +266,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/time/swedishTime') return load('lib/time/swedishTime.ts')
     if (name === '@/lib/db/completeRead') return load('lib/db/completeRead.ts')
     if (name === '@/components/metering/MeteringPointIdInput') return { MeteringPointIdInput: 'input' }
+    if (name === '@/lib/rbac/roleKeys') return load('lib/rbac/roleKeys.ts')
     throw new Error(`Unexpected page dependency ${name}`)
   }
   vm.runInNewContext(js, { module: loadedModule, exports: loadedModule.exports, require: requireModule, React, Buffer, Date, Intl, URLSearchParams, console, Error }, { filename: relative })
@@ -277,7 +281,7 @@ async function render(page: string, params: Record<string, string> = {}) {
   return new Response(stream).text()
 }
 beforeEach(() => {
-  permissions = []; platform = false; writable = true; companyAdmin = true; operationalMember = true; guardError = undefined; guardCalls = []; labelReads = []
+  platformRoles = []; permissions = []; platform = false; writable = true; companyAdmin = true; operationalMember = true; guardError = undefined; guardCalls = []; labelReads = []
   selectedCompanyStatus = 'active'; selectedCompanyId = companyId; companyStatuses = {}; companyReadError = undefined
   draftReads = []
   records = {
@@ -406,8 +410,15 @@ it('keeps the service-owned webhook availability read bound to the selected tena
   const platformScope = await listWebhookCommandAvailability(targets as never, { companyId: null, isPlatformAdmin: true } as never) as Map<string, unknown>
   expect([...platformScope.keys()]).toEqual(['delivery-a', 'delivery-b'])
 })
-it('retains platform diagnostics and permitted webhook controls', async () => {
+it('hides raw webhook diagnostics from ordinary platform administrators', async () => {
   platform = true
+  platformRoles = ['platform_admin']
+  expect(await render('webhooks/deliveries')).not.toContain('raw-marker')
+})
+
+it('retains superadmin diagnostics and permitted webhook controls', async () => {
+  platform = true
+  platformRoles = ['super_admin']
   const html = await render('webhooks/deliveries')
   expect(html).toContain('raw-marker')
   expect(html).toContain('Skicka test')

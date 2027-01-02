@@ -403,6 +403,8 @@ function defaultChecked(
 function ReviewForm({ item, showTechnicalDetails, canWrite }: { item: WebsiteApplicationAdminRow; showTechnicalDetails: boolean; canWrite: boolean }) {
   if (!canWrite) return <p className="rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-600">Läsbehörighet. En behörig handläggare behöver komplettera ansökan.</p>;
   const payload = item.payload ?? {};
+  const currentGridOwnerId = item.grid_owner_id ??
+    firstPayloadValue(payload, ["grid_owner_id", "network_owner_id", "site.grid_owner_id"]) ?? "";
   if (!isCanonicalWebsiteApplication(item)) {
     return (
       <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
@@ -489,17 +491,11 @@ function ReviewForm({ item, showTechnicalDetails, canWrite }: { item: WebsiteApp
           Nätägare / verifierad aktör
           <input
             name="grid_owner_id"
-            defaultValue={
-              firstPayloadValue(payload, [
-                "grid_owner_id",
-                "network_owner_id",
-                "site.grid_owner_id",
-              ]) ?? ""
-            }
+            defaultValue={currentGridOwnerId}
             placeholder="Välj verifierad aktör eller klistra in aktörens id"
             className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900"
           />
-        </label> : <input type="hidden" name="grid_owner_id" value={firstPayloadValue(payload, ["grid_owner_id", "network_owner_id", "site.grid_owner_id"]) ?? item.grid_owner_id ?? ""} />}
+        </label> : <input type="hidden" name="grid_owner_id" value={currentGridOwnerId} />}
         <label className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-600">
           Nätområdeskod
           <input
@@ -1003,7 +999,7 @@ export default async function WebsiteApplicationsAdminPage({
               href="/developers/customer-portal-api"
               className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100"
             >
-              API-dokumentation
+              Så ansluter du ett system
             </Link> : null}
             {canReadWebhookLogs ? <Link
               href="/admin/webhooks/deliveries"

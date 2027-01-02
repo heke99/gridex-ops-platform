@@ -86,7 +86,7 @@ export function CertificationEvidencePanel({ companyId, evidence, mayApprove }: 
     <section id="bevis" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">Production-evidens</p>
+          <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">Underlag inför driftstart</p>
           <h2 className="mt-2 text-xl font-black text-slate-950">Bevis för produktion</h2>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-700">Alla fem bevis krävs. Under varje bevis står var det kommer ifrån. Ett bevis som har gått ut räknas inte.</p>
         </div>

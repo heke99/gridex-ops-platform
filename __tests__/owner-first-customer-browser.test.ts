@@ -10,7 +10,7 @@ import { localChromium, offlineAdmin, origin } from './helpers/adminWorkflowBrow
 import { ownerScreenshots } from './helpers/ownerScreenshots'
 
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/admin/guards', () => ({ requireAdminPageAccess: async () => ({ userId: 'agare' }), isPlatformAdminContext: () => false }))
+vi.mock('@/lib/admin/guards', () => ({ requireAdminPageAccess: async () => ({ userId: 'agare', companyId: 'bolag', permissions: ['contracts.read', 'contracts.request_signature'] }), isPlatformAdminContext: () => false }))
 vi.mock('@/lib/tenant/entityGuards', () => ({ loadCustomerTenantContext: async () => ({ companyId: 'bolag' }), assertContractTenant: vi.fn() }))
 vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentAdminAction: async () => true }))
 vi.mock('@/lib/customers/protectedIdentity', () => ({ protectedCustomerAccess: async () => 'none' }))
@@ -30,8 +30,10 @@ let waiting = false
 const email = '735999888000000017@example.invalid'
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string) {
   const values: Record<string, unknown> = {
+    company_memberships: { status: 'active', is_active: true, accepted_at: '2025-01-01T00:00:00Z', disabled_at: null, removed_at: null, suspended_at: null },
     customers: { full_name: 'Syntetisk Kund', email, customer_number: 'GRIDEX-100001' },
-    customer_contracts: { contract_name: 'Kundspecifikt avtal', status: waiting ? 'pending_signature' : 'draft', signed_at: null, starts_at: '2026-11-30T00:00:00+01:00' },
+    customer_contracts: { contract_publication_version_id: 'p', contract_product_version_id: 'v', price_plan_version_id: 'pris', legal_bundle_version_id: 'villkor',
+      contract_name: 'Kundspecifikt avtal', status: waiting ? 'pending_signature' : 'draft', signed_at: null, starts_at: '2026-11-30T00:00:00+01:00' },
     customer_contract_signature_requests: waiting ? [{ id: 'prov', recipient_email: email,
       created_at: '2026-11-01T11:00:00Z', expires_at: '2026-11-08T11:00:00Z' }] : [],
     communication_logs: [{ id: 'log', status: 'queued', signature_request_id: 'prov' }],
@@ -39,7 +41,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string
   }
   if (!(table in values)) throw Error(table)
   const data = values[table]
-  const q = { select: () => q, eq: () => q, in: () => q, is: () => q, order: () => q, limit: () => q, single: () => q,
+  const q = { select: () => q, eq: () => q, in: () => q, is: () => q, order: () => q, limit: () => q, single: () => q, maybeSingle: () => q,
     data, count: Array.isArray(data) ? data.length : null, error: null }
   return q
 } } }))
@@ -95,6 +97,7 @@ it.runIf(localChromium)('ägaren väljer första bytet, kontrollerar länken och
 
     await page.goto(origin + signature)
     expect(await page.getByLabel('Mottagarens e-post').inputValue()).toBe(email)
+    expect(await page.getByLabel('Mottagarens e-post').isEditable()).toBe(false)
     await shot('07-signering')
     await page.getByRole('button', { name: 'Skicka signeringslänk' }).click()
     expect(await post()).toMatchObject({ customer_id: 'kund', contract_id: 'avtal', recipient_email: email })

@@ -40,6 +40,7 @@ vi.mock('@/lib/supabase/server', async () => {
 
 import CasesPage from '@/app/admin/arenden/page'
 import CustomerCases from '@/components/admin/cases/CustomerCases'
+import CustomerMeteringValues from '@/components/admin/cases/CustomerMeteringValues'
 import CustomerMeteringDays from '@/components/admin/cases/CustomerMeteringDays'
 import { ROLE_PERMISSION_PROFILES } from '@/lib/admin/accessModel'
 
@@ -108,6 +109,17 @@ beforeAll(async () => {
       ('${uid('73', 1)}','${A}','${KARIN}','withdrawal','open','Kunden ångrar avtalet','admin',true,'2026-12-17','2026-12-17');
     insert into public.ediel_inbound_cases(id,company_id,ediel_message_id,case_type,status,message_family,message_code,created_at,updated_at) values
       ('${uid('7b', 1)}',null,'${uid('e0', 9)}','unresolved','pending_review','PRODAT','Z04','2026-12-18','2026-12-18');
+    insert into public.supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,incoming_supplier_name,status,created_at,updated_at)
+      values ('${uid('72', 2)}','${A}','${ANNA}','${SITE}','${uid('aa', 41)}','${GRID}','Prov','submitted','2026-12-15','2026-12-16');
+    insert into public.metering_request_cases(company_id,customer_id,customer_site_id,metering_point_id,grid_owner_id,data_request_id,
+        period_start,period_end,resolution,status,step,updated_at)
+      values ('${A}','${ANNA}','${SITE}','${POINT}','${GRID}','${uid('71', 1)}','2026-12-01','2026-12-14','hour','vantar_pa_svar','mejlat','2026-12-16');
+    insert into public.customer_operation_tasks(company_id,customer_id,task_type,status,title,created_at,updated_at)
+      values ('${A}','${ANNA}','missing_metering_values','open','Mätvärden saknas','2026-12-15','2026-12-16');
+    insert into public.customer_invoices(company_id,customer_id,status,invoice_reference,partner_invoice_reference,period_start,updated_at)
+      values ('${A}','${ANNA}','draft','TEST-84','TEST-84','2026-11-01','2026-12-15'),
+        ('${A}','${ANNA}','issued','TEST-84-I','TEST-84-I','2026-10-01','2026-12-15'),
+        ('${B}','${BO}','draft','TEST-84-B','TEST-84-B','2026-09-01','2026-12-15');
     set session_replication_role = origin;`)
 }, 600_000)
 afterAll(async () => { await db?.close(); vi.unstubAllGlobals() })
@@ -171,7 +183,53 @@ describe('kundkortet', () => {
     keep('kundkort', html)
     const text = html.replace(/<[^>]+>/g, '').replace(/\s/g, ' ')
     expect(text).toMatch(/Mätvärden för \p{L}+: 28 av \d\d dagar/u)
-    for (const part of ['Behöver åtgärd (2)', 'Väntar på svar (1)', 'Lösta (1)', 'Nätägaren nekade']) expect(text).toContain(part)
+    for (const part of ['Behöver åtgärd (4)', 'Väntar på svar (2)', 'Lösta (1)', 'Nätägaren nekade', 'Mejlat', 'Mätvärden saknas', 'Fakturautkast från 2026-11-01']) expect(text).toContain(part)
     expect(text).not.toContain('Karin')
+  })
+  it('jämför kundkortet och Ärenden med kundens byte, avslag, mejl, saknade värden och utkast i databasen', async () => {
+    signIn(OWNER, 'company_admin', A)
+    const counts = await db.query<{ byten: number; mejl: number; saknas: number; utkast: number }>(`
+      select (select count(*)::int from supplier_switch_requests where company_id=$1 and customer_id=$2 and status in ('submitted','rejected')) byten,
+        (select count(*)::int from metering_request_cases where company_id=$1 and customer_id=$2 and step='mejlat') mejl,
+        (select count(*)::int from customer_operation_tasks where company_id=$1 and customer_id=$2 and task_type='missing_metering_values') saknas,
+        (select count(*)::int from customer_invoices where company_id=$1 and customer_id=$2 and status='draft') utkast`, [A, ANNA])
+    expect(counts.rows[0]).toEqual({ byten: 2, mejl: 1, saknas: 1, utkast: 1 })
+    for (const [typ, flik, expected] of [['byte','atgard','Nätägaren nekade'], ['byte','vantar','Nätägaren ska svara.'],
+      ['matvarden','atgard','Mätvärden saknas'], ['matvarden','vantar','Mejlat'], ['faktura','atgard','Fakturautkast från 2026-11-01']]) {
+      const query = { typ, flik, fran: '2026-12-01', till: '2026-12-31' }
+      const card = renderToStaticMarkup(await CustomerCases({ companyId: A, customerId: ANNA, actorUserId: OWNER,
+        isPlatformAdmin: false, permissions: io.admin.permissions, query: { ...query, kund: BO, bolag: B } }))
+      for (const html of [card, await page({ ...query, kund: ANNA })]) {
+        expect(html).toContain(expected)
+        expect(html).not.toContain('Fakturautkast från 2026-09')
+        expect(html).not.toContain('Fakturautkast från 2026-10')
+        if (typ !== 'faktura') expect(html).not.toContain('Fakturautkast')
+        if (typ !== 'byte') expect(html).not.toContain('Nätägaren nekade')
+      }
+    }
+  })
+  it('når alla mätvärden över flera sidor och filtrerar på månad, anläggning och mätning', async () => {
+    signIn(OWNER, 'company_admin', A)
+    const totals = await db.query<{ month: string; readings: number }>(`
+      select to_char(period_start at time zone 'Europe/Stockholm','YYYY-MM') as month, count(*)::int as readings
+      from metering_values where company_id=$1 and customer_id=$2 and metering_point_id=$3 and reading_type='consumption'
+      group by 1`, [A, ANNA, POINT])
+    const { month, readings } = totals.rows[0]
+    const values = async (page: number, kind = 'consumption') => renderToStaticMarkup(await CustomerMeteringValues({
+      companyId: A, customerId: ANNA, points: [{ id: POINT, meter_point_id: null, site_facility_id: null }], tab: 'cases',
+      query: { matmanad: month, matslag: kind, matpunkt: POINT, matsida: String(page), bolag: B, kund: BO },
+    }))
+    expect(readings).toBeGreaterThan(48)
+    let seen = 0
+    for (let page = 1; page <= Math.ceil(readings / 48); page++) {
+      const html = await values(page)
+      seen += html.match(/<td>0,6<\/td>/g)?.length ?? 0
+      expect(html.includes('>Nästa<')).toBe(seen < readings)
+      if (page === 1) expect(html).toContain(`matsida=2&amp;matmanad=${month}&amp;matpunkt=${POINT}&amp;matslag=consumption`)
+    }
+    expect(seen).toBe(readings)
+    expect(await values(1, 'production')).toContain('Inga mätvärden')
+    signIn(OTHER, 'company_admin', B)
+    expect(await values(1)).not.toContain('<td>0,6</td>')
   })
 })

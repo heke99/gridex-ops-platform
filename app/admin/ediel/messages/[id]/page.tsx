@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { DiagnosticDetails, operatorLabel, operatorNotice, sendBlockerText } from '@/components/admin/ediel/OperatorFeedback'
 import { missingS02DateWarning, s02SwitchWarning } from '@/lib/ediel/operations/s02SwitchWarning'
@@ -335,7 +336,7 @@ export default async function AdminEdielMessageDetailPage({
  <div className="min-h-screen bg-slate-50">
  <AdminHeader
  title="Ediel message"
- subtitle="Live-meddelanden är låsta tills superadmin har aktiverat live."
+ subtitle="Här ser du hur meddelandet hanterades, vilken väg det tog och vilka svar som har kommit."
  userEmail={context.email}
  workspaceName={companyScope.companyName}
  workspaceMode="tenant"
@@ -445,7 +446,7 @@ export default async function AdminEdielMessageDetailPage({
  return (
  <div className="min-h-screen bg-slate-50">
  <AdminHeader
- title={`Ediel ${message.message_family} ${message.message_code}`}
+ title={`Ediel ${edielMessageTypeLabel(message.message_family, message.message_code)}`}
  subtitle="Detaljvy för canonical kernel, versionsmotor, route-beslut, ack chain och dedupe-spår."
  userEmail={context.email}
  workspaceName={isPlatformAdmin ? 'Gridex Platform' : companyScope.companyName}
@@ -472,7 +473,7 @@ export default async function AdminEdielMessageDetailPage({
  </div>
 
  <h1 className="mt-4 text-2xl font-semibold text-slate-900">
- {message.message_family} {message.message_code}
+ {edielMessageTypeLabel(message.message_family, message.message_code)}
  </h1>
 
  <div className="mt-2 space-y-1 text-sm text-slate-700">
@@ -512,13 +513,13 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  {message.direction === 'inbound' && message.message_family === 'UTILTS' ? (
  hasUtiltsApplicationResponse ? (
  <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
- Ett svar finns redan. Kontrollera befintlig APERAK eller UTILTS-ERR nedan för att undvika dubbla svar.
+ Ett svar finns redan. Kontrollera det nedan för att undvika dubbla svar.
  </div>
  ) : (
  <div className="space-y-2">
  {hasContrlDraft ? (
  <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
- CONTRL finns redan. Du kan skapa den APERAK eller UTILTS-ERR som saknas utan att skicka CONTRL igen.
+ Mottagningskvittot finns redan. Du kan skapa det svar som saknas utan att skicka kvittot igen.
  </div>
  ) : null}
  <form action={processEdielOperationalMessageAction}>
@@ -527,7 +528,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  type="submit"
  className="rounded-2xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
  >
- Skapa TGT-svar för UTILTS
+ Skapa testsvar för mätvärden
  </button>
  </form>
  </div>
@@ -543,7 +544,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  <input type="hidden" name="outcome" value="negative" />
  <input type="hidden" name="operatorEnergyProductDecision" value="true" />
  <button disabled={!canProcess} type="submit" className="text-sm font-semibold text-amber-900 hover:text-amber-950">
- Avgör hållet energiproduktfel (506) och skapa negativ APERAK
+ Bedöm felet i energiprodukten och skapa ett avvisande svar
  </button>
  <div className="mt-1 text-xs text-amber-800">
  Använd när svaret väntar på granskning av energiprodukten. Felkod och fält hämtas ur regelregistret.
@@ -598,17 +599,17 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  {message.direction === 'inbound' && message.message_family === 'UTILTS' ? (
  <form action={createNegativeUtiltsResponseAction} className="flex flex-col gap-2">
  <input type="hidden" name="edielMessageId" value={message.id} />
- <input aria-label="Anledning för UTILTS_ERR"
+ <input aria-label="Orsak till fel i mätvärden"
  type="text"
  name="messageText"
- placeholder="Anledning för UTILTS_ERR"
+ placeholder="Orsak till fel i mätvärden"
  className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
  />
  <button disabled={!canProcess}
  type="submit"
  className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700"
  >
- Skapa UTILTS_ERR
+ Skapa felbesked för mätvärden
  </button>
  </form>
  ) : null}
@@ -620,7 +621,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  <section className="rounded-3xl border border-slate-200 bg-white p-6">
  <div className="flex flex-wrap items-start justify-between gap-4">
  <div>
- <h2 className="text-lg font-semibold text-slate-900">Kontroll av PRODAT inför portaltest</h2>
+ <h2 className="text-lg font-semibold text-slate-900">Kontroll av avtalsärenden inför portaltest</h2>
  <p className="mt-1 text-sm text-slate-700">
  Intern kontroll innan du testar filen i Edielportalen. Portalen är fortfarande facit, men denna panel fångar vanliga fel innan uppladdning.
  </p>
@@ -685,19 +686,19 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  <div className="mt-2 text-sm text-slate-700">{formatDate(message.ack_due_at)}</div>
  </div>
  <div className="rounded-2xl border border-slate-200 p-4">
- <div className="text-xs uppercase tracking-wide text-slate-700">CONTRL</div>
+ <div className="text-xs uppercase tracking-wide text-slate-700">Mottagningskvitto</div>
  <div className="mt-2">
  <Pill translate text={qualifiedAckPresentation.contrl} />
  </div>
  </div>
  <div className="rounded-2xl border border-slate-200 p-4">
- <div className="text-xs uppercase tracking-wide text-slate-700">APERAK</div>
+ <div className="text-xs uppercase tracking-wide text-slate-700">Svar på meddelandet</div>
  <div className="mt-2">
  <Pill translate text={qualifiedAckPresentation.aperak} />
  </div>
  </div>
  <div className="rounded-2xl border border-slate-200 p-4">
- <div className="text-xs uppercase tracking-wide text-slate-700">UTILTS_ERR</div>
+ <div className="text-xs uppercase tracking-wide text-slate-700">Fel i mätvärden</div>
  <div className="mt-2">
  <Pill translate text={qualifiedAckPresentation.utiltsErr} />
  </div>
@@ -707,8 +708,8 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  <div className="mt-2 space-y-1 text-sm text-slate-700">
  <div>Syntax: {operatorLabel(message.syntax_check_status)}</div>
  <div>Innehållskontroll: {operatorLabel(message.functional_check_status)}</div>
- <div>Kräver CONTRL: {message.requires_contrl ? 'Ja' : 'Nej'}</div>
- <div>Kräver APERAK: {message.requires_aperak ? 'Ja' : 'Nej'}</div>
+ <div>Kräver mottagningskvitto: {message.requires_contrl ? 'Ja' : 'Nej'}</div>
+ <div>Kräver svar på meddelandet: {message.requires_aperak ? 'Ja' : 'Nej'}</div>
  </div>
  </div>
  <div className="rounded-2xl border border-slate-200 p-4 md:col-span-2">

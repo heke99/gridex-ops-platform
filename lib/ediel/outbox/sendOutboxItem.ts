@@ -1,3 +1,5 @@
+import { isSharedOutboundPause } from '@/lib/platform/sharedOutboundPause'
+import { releasePausedEdielClaim } from './sharedPause'
 import { isRequeueAnswered, isRequeuedRow, REQUEUE_ANSWERED, settleEdielRequeue } from '@/lib/ediel/outbox/requeueSettlement'
 import { reviewDenial } from './reviewDenial'
 import { cancelledOutboundProdat, isCancelledProdatTransport, CANCELLED_PRODAT_TRANSPORT } from '@/lib/ediel/transport/cancelledProdat'
@@ -129,6 +131,7 @@ export async function sendOutboxItem(params: {
   | { status: 'failed' | 'blocked' | 'delivery_uncertain'; messageId: string | null; error?: string | null; persistenceFailed?: boolean;
       /** OPS-1711-54: the transport accepted the message (verified) and only a local follow-up step failed. */
       transportVerified?: true
+      releasedForPause?: true
       /** The mail server could not be reached. The row waits, and the run must not try the rest of the queue. */
       serverUnavailable?: true }
 > {
@@ -211,6 +214,10 @@ export async function sendOutboxItem(params: {
     })
     return { status: 'blocked' as const, messageId: null, error: reason }
   }
+  const releasePaused = () => releasePausedEdielClaim({
+    companyId, outboxId: params.outboxItemId, workerId, attemptId: sendAttemptId,
+    attempts: item.attempts, sendAttemptCount: item.send_attempt_count,
+  })
   let productionTransport = false
   let missingCanonicalMessage = false
   let providerAccepted = false
@@ -289,12 +296,14 @@ export async function sendOutboxItem(params: {
     if (sendLockReason && operation === 'ediel.production.send') {
       // Only a new, explicit pause decision qualifies for the confirmed restart list.
       const current = await getTenantOperationDecision(companyId, operation).catch(() => null)
+      if (current?.allowed === false && isSharedOutboundPause(current.reason_code)) return releasePaused()
       if (current?.allowed === false && current.company_status === 'active'
         && current.production_status === 'paused' && current.reason_code === 'ediel_production_not_live') {
         tenantDecision = current
       }
     }
     if (!tenantDecision.allowed) {
+      if (isSharedOutboundPause(tenantDecision.reason_code)) return releasePaused()
       await updateOutboxStatus({ outboxItemId: params.outboxItemId, sendAttemptId, workerId,
         payload: { status: 'blocked_tenant_state', blocked_reason: tenantDecision.reason_code, blocked_at: new Date().toISOString(),
           company_status_snapshot: tenantDecision.company_status, operation_decision_snapshot: tenantDecision,
@@ -384,6 +393,7 @@ export async function sendOutboxItem(params: {
 
     const transportDecision = await getTenantOperationDecision(companyId, operation)
     if (!transportDecision.allowed) {
+      if (isSharedOutboundPause(transportDecision.reason_code)) return releasePaused()
       await updateOutboxStatus({
         outboxItemId: params.outboxItemId,
         sendAttemptId,
@@ -445,6 +455,7 @@ export async function sendOutboxItem(params: {
     })
     return { status: 'sent', messageId: providerMessageId, delivery: result.delivery }
   } catch (error) {
+    if (!providerAccepted && error instanceof Error && isSharedOutboundPause(error) && !isSmtpDeliveryUncertain(error)) return releasePaused()
     if (!providerAccepted && isEdielWorkerFenceLost(error)) {
       // The journal rejected this claimant before SMTP. Leave the newer queue state intact.
       return { status: 'blocked', messageId: null, error: EDIEL_WORKER_FENCE_LOST }

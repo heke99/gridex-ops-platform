@@ -1,4 +1,5 @@
 // Extracted from publicContracts.ts; keep public imports on the facade module.
+import { websiteMeteringOffer } from './meteringMethod'
 import { supabaseService } from "@/lib/supabase/service"
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth"
 
@@ -355,6 +356,7 @@ export function publicContractResponse(offer: PublicContractOffer) {
 }
 
 export type WebsiteLegalBundle = {
+  metering?: ReturnType<typeof websiteMeteringOffer>;
   offerId: string;
   offerEnergyDirection: "consumption" | "production";
   offerCustomerType: PublicContractOffer["customer_type"];
@@ -565,6 +567,7 @@ export async function buildWebsiteLegalBundle(
 
   return {
     offer_reference: offerReference,
+    metering: websiteMeteringOffer(offer),
     offerId: offer.id,
     offerEnergyDirection: publicEnergyDirection(offer),
     offerCustomerType: offer.customer_type,

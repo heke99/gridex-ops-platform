@@ -1,0 +1,78 @@
+name: Swedish views and local index build
+on:
+  push:
+    branches: ['codex/vaga-20270109']
+    paths:
+      - '.github/workflows/vaga09-local.yml'
+      - 'quality/vaga-20270109/las.py'
+      - 'quality/vaga-20270109/sprakprov.txt'
+      - '__tests__/ediel-e2e-regressions.test.ts'
+      - '__tests__/helpers/nativeRestStack.ts'
+permissions:
+  contents: read
+
+jobs:
+  index-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Measure ShareLock and disk use in an isolated PostgreSQL 17
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 quality/vaga-20270109/las.py > "$RUNNER_TEMP/index.sql"
+          db=$(docker run --network none --rm -d -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17 postgres -c listen_addresses=)
+          trap 'docker stop "$db" >/dev/null' EXIT
+          for i in {1..60}; do
+            if docker exec "$db" sh -c 'test "$(cat /proc/1/comm)" = postgres && pg_isready -U postgres' ; then break; fi
+            sleep 1
+          done
+          docker exec -i "$db" psql -qAtX -v ON_ERROR_STOP=1 -U postgres < "$RUNNER_TEMP/index.sql" | tee timings.txt
+          test "$(wc -l < timings.txt)" -eq 6
+      - uses: actions/upload-artifact@v4
+        with:
+          name: index-build
+          path: timings.txt
+  language-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Run affected files with normal timeouts
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144 --require=${{ github.workspace }}/scripts/lib/unit-loopback-network-boundary.cjs
+          PART: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(awk -v part="$PART" '(NR-1)%4+1==part' quality/vaga-20270109/sprakprov.txt)
+          for f in "${files[@]}"; do test -f "$f"; done
+          if printf '%s\n' "${files[@]}" | grep -Fxq '__tests__/r4456-admin-browser-proposal.test.ts'; then
+            export GRIDEX_LOCAL_CHROMIUM="$(command -v google-chrome)"
+            test -x "$GRIDEX_LOCAL_CHROMIUM"
+          fi
+          export GRIDEX_P22_MEASURE_PATH=quality/system-build-execution-2026-10-14/root/P22-after.json
+          mkdir -p "$(dirname "$GRIDEX_P22_MEASURE_PATH")"
+          node_modules/.bin/vitest run --maxWorkers=1 --reporter=default --reporter=junit --outputFile.junit=language.xml "${files[@]}"
+          python3 - "${files[@]}" <<'PY'
+          import sys,xml.etree.ElementTree as ET
+          report=ET.parse('language.xml').getroot()
+          if sorted(sys.argv[1:]) != sorted(s.attrib['name'] for s in report):
+              raise SystemExit('file set mismatch')
+          if any(int(s.attrib['skipped']) or int(s.attrib['tests']) == 0 for s in report):
+              raise SystemExit('case missing')
+          PY

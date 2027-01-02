@@ -224,7 +224,7 @@ describe('verified IMAP custody for multiple originals', () => {
 
   it.each([
     ['inbound_original_environment_unverified', 'Verifiera originalets Ediel-miljö mot brevlådan'],
-    ['imap_original_custody_unverified', 'Det sparade mejlet kunde inte verifieras'],
+    ['imap_original_custody_unverified', 'Vi kunde inte bekräfta att det sparade mejlet stämmer med det som kom in.'],
   ])('explains manual review for %s in the ordinary detail view', async (status, guidance) => {
     loadVerified()
     io.row.match_status = status

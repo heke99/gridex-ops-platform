@@ -1,3 +1,4 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 import { NextRequest, NextResponse } from 'next/server'
 import { isAnalyticsCronAuthorized, listAnalyticsCompanyIds } from '@/lib/analytics/cron'
 import { analyticsCronFailure, analyticsCronResponse, runAnalyticsCompanyBatch } from '@/lib/analytics/cronBatch'
@@ -40,5 +41,5 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
-  return POST(request)
+  return observeScheduledJob(request, () => POST(request))
 }

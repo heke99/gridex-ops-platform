@@ -59,10 +59,10 @@ export default function GridOwnerAgreementTable({ agreements, atDate, companyByI
             <tr>
               <th className="px-4 py-3">Nätägare</th>
               <th className="px-4 py-3">Bolag</th>
-              <th className="px-4 py-3">Scope</th>
+              <th className="px-4 py-3">Omfattning</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3">Referens</th>
-              <th className="px-4 py-3">Route</th>
+              <th className="px-4 py-3">Meddelandeväg</th>
               <th className="px-4 py-3">Giltighet</th>
               <th className="px-4 py-3 text-right">Åtgärd</th>
             </tr>
@@ -79,6 +79,8 @@ export default function GridOwnerAgreementTable({ agreements, atDate, companyByI
                 </td>
                 <td className="px-4 py-4 text-slate-700">
                   <div className="font-medium text-slate-900">{agreement.agreement_scope}</div>
+                  <div>{agreement.party_kind === 'party' ? 'Part' : agreement.party_kind === 'agent' ? 'Ombud' : 'Part eller ombud saknas'} {agreement.party_name}</div>
+                  {agreement.party_source === 'same_document' && <div>Från samma original</div>}
                   <div className="mt-1 text-xs text-slate-500">{agreement.agreement_type}</div>
                 </td>
                 <td className="px-4 py-4">

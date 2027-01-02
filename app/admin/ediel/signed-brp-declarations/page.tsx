@@ -15,7 +15,7 @@ export default async function SignedBrpPage({ searchParams }: {
   const rights = ['communication.read', 'customers.read', 'contracts.read']
   const access = await requireAdminPageAccess({ allOf: rights })
   if (!access.companyId || !rights.every(p => access.permissions.includes(p))) {
-    return <main className="p-6"><h1 className="text-xl font-semibold">BRP i undertecknat avtal</h1><p>Välj ett bolag där du får läsa kommunikation, kunder och avtal.</p></main>
+    return <main className="p-6"><h1 className="text-xl font-semibold">Balansansvarig</h1><p>Välj ett bolag där du får läsa kommunikation, kunder och avtal.</p></main>
   }
 
   const params = await searchParams
@@ -39,7 +39,7 @@ export default async function SignedBrpPage({ searchParams }: {
   const { data, error } = await query.order('signed_at', { ascending: false })
     .order('id', { ascending: false }).limit(recentContractLimit + 1)
   if (error) {
-    return <main className="p-6"><h1 className="text-xl font-semibold">BRP i undertecknat avtal</h1><p role="alert">Bolagets undertecknade avtal kunde inte läsas med aktuell behörighet.</p></main>
+    return <main className="p-6"><h1 className="text-xl font-semibold">Balansansvarig</h1><p role="alert">Bolagets undertecknade avtal kunde inte läsas med aktuell behörighet.</p></main>
   }
 
   const rows = data ?? []
@@ -57,8 +57,8 @@ export default async function SignedBrpPage({ searchParams }: {
     <main className="mx-auto max-w-4xl p-4 sm:p-6">
       <h1 className="mb-6 text-2xl font-semibold">Balansansvarig</h1>
       <CompanyBrpRegister defaults={companyBrpDefaults(access.companyId, params)} companyId={access.companyId} rows={register} canWrite={write} canReview={canReview} feedback={companyBrpFeedback(params)} />
-      <h2 className="mb-2 text-lg font-semibold">BRP i undertecknat avtal</h2>
-      <p className="mb-6">Arkivera det undertecknade avtalet och originalet som uttryckligen anger samma balansansvariga part. En annan behörig granskare måste pröva originalen och utfärdarens aktuella mandat innan uppgiften får användas.</p>
+      <details className="mt-6"><summary className="cursor-pointer font-semibold">Äldre avtal om balansansvar (valfritt)</summary>
+      <p className="mb-6">Inget avtal eller dokument behövs för att välja balansansvarig. Här kan du arkivera ett äldre avtal. För just arkiveringen granskar en annan behörig person originalet.</p>
       {write && (
         <div className="mb-6 space-y-2">
           <form method="get" action="/admin/ediel/signed-brp-declarations" className="flex flex-wrap items-end gap-3">
@@ -79,6 +79,7 @@ export default async function SignedBrpPage({ searchParams }: {
         canArchive={write}
         canReview={canReview}
       />
+      </details>
     </main>
   )
 }

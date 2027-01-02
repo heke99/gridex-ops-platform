@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { createCompanyAction, setCompanyOperationalStatusAction } from '@/app/admin/companies/actions'
+import { createCompanyAction, deleteTestCompanyAction, setCompanyOperationalStatusAction } from '@/app/admin/companies/actions'
 
 const io = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), guard: vi.fn(), seed: vi.fn(), retry: vi.fn(), audit: vi.fn() }))
 vi.mock('server-only', () => ({}))
@@ -8,7 +8,7 @@ vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: io.guar
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: 'admin' } } }) } }) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc, from: io.from } }))
 vi.mock('@/lib/tenant/scope', () => ({}))
-vi.mock('@/lib/tenant/governance', () => ({ getCompanyById: async () => ({ status: 'active' }), normalizeCompanyStatus: (v: string) => v, logTenantGovernanceEvent: io.audit }))
+vi.mock('@/lib/tenant/governance', () => ({ getCompanyDeleteBlockers: async () => [], getCompanyById: async () => ({ status: 'active' }), normalizeCompanyStatus: (v: string) => v, logTenantGovernanceEvent: io.audit }))
 vi.mock('@/lib/ediel/productionApprovalRetry', () => ({ retryProductionApprovalAfterSave: io.retry }))
 vi.mock('@/lib/tenant/staffCommands', () => ({}))
 vi.mock('@/lib/auth/companyInvitationFlow', () => ({}))
@@ -148,4 +148,20 @@ it('ONB-03/05 ett omtag stannar innan en ny e-postkonfiguration kan påverka tid
   expect(io.seed).toHaveBeenCalledTimes(1)
   expect(io.from).not.toHaveBeenCalledWith('company_invitations')
   expect(io.rpc).toHaveBeenCalledTimes(2)
+})
+
+it('PROD-52 stänger bara med testmarkering och samma version, i en enda transaktion', async () => {
+  const submit = (mark: string) => deleteTestCompanyAction(initial,form({company_id:'bolag',reason:'Felregistrering',test_mark:mark,expected_version:'0'}))
+  expect((await submit('')).ok).toBe(false)
+  expect(io.rpc).not.toHaveBeenCalled()
+  io.rpc.mockResolvedValueOnce({data:false,error:null})
+  expect((await submit(key)).ok).toBe(false)
+  expect(io.audit).not.toHaveBeenCalled()
+  io.rpc.mockResolvedValueOnce({data:true,error:null})
+  expect((await submit(key)).ok).toBe(true)
+  expect(io.rpc).toHaveBeenCalledTimes(2)
+  expect(io.rpc).toHaveBeenLastCalledWith('gridex_close_marked_test_company_v1',{
+    p_company_id:'bolag',p_actor_user_id:'admin',p_mark_id:key,p_expected_version:0,p_reason:'Felregistrering',
+  })
+  expect(io.audit).toHaveBeenCalledTimes(1)
 })

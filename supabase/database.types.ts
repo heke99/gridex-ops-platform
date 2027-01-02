@@ -62964,6 +62964,8 @@ export type Database = {
           agreement_scope: string
           agreement_type: string
           company_id: string
+          confirmed_party_kind: string | null
+          confirmed_party_name: string | null
           created_at: string
           created_by: string | null
           document_id: string | null
@@ -62972,6 +62974,9 @@ export type Database = {
           grid_owner_id: string | null
           id: string
           metadata: Json
+          party_confirmed_at: string | null
+          party_confirmed_by: string | null
+          party_revision: number
           preferred_application_reference: string | null
           preferred_message_version: string | null
           preferred_receiver_ediel_id: string | null
@@ -62995,6 +63000,8 @@ export type Database = {
           agreement_scope?: string
           agreement_type?: string
           company_id: string
+          confirmed_party_kind?: string | null
+          confirmed_party_name?: string | null
           created_at?: string
           created_by?: string | null
           document_id?: string | null
@@ -63003,6 +63010,9 @@ export type Database = {
           grid_owner_id?: string | null
           id?: string
           metadata?: Json
+          party_confirmed_at?: string | null
+          party_confirmed_by?: string | null
+          party_revision?: number
           preferred_application_reference?: string | null
           preferred_message_version?: string | null
           preferred_receiver_ediel_id?: string | null
@@ -63026,6 +63036,8 @@ export type Database = {
           agreement_scope?: string
           agreement_type?: string
           company_id?: string
+          confirmed_party_kind?: string | null
+          confirmed_party_name?: string | null
           created_at?: string
           created_by?: string | null
           document_id?: string | null
@@ -63034,6 +63046,9 @@ export type Database = {
           grid_owner_id?: string | null
           id?: string
           metadata?: Json
+          party_confirmed_at?: string | null
+          party_confirmed_by?: string | null
+          party_revision?: number
           preferred_application_reference?: string | null
           preferred_message_version?: string | null
           preferred_receiver_ediel_id?: string | null
@@ -107987,6 +108002,170 @@ export type Database = {
         }
         Relationships: []
       }
+      gridex_grid_owner_party_register_v1: {
+        Row: {
+          agreement_reference: string | null
+          agreement_scope: string | null
+          agreement_type: string | null
+          company_id: string | null
+          confirmed_party_kind: string | null
+          confirmed_party_name: string | null
+          created_at: string | null
+          created_by: string | null
+          document_id: string | null
+          document_path: string | null
+          external_agreement_number: string | null
+          grid_owner_id: string | null
+          grid_owner_name: string | null
+          has_document: boolean | null
+          id: string | null
+          metadata: Json | null
+          party_confirmed_at: string | null
+          party_confirmed_by: string | null
+          party_kind: string | null
+          party_name: string | null
+          party_revision: number | null
+          party_source: string | null
+          preferred_application_reference: string | null
+          preferred_message_version: string | null
+          preferred_receiver_ediel_id: string | null
+          preferred_receiver_sub_address: string | null
+          preferred_route_id: string | null
+          reference_requirements: Json | null
+          requires_customer_authorization: boolean | null
+          requires_customer_personal_number: boolean | null
+          requires_facility_id: boolean | null
+          requires_metering_point_id: boolean | null
+          requires_report_period: boolean | null
+          signed_at: string | null
+          status: string | null
+          updated_at: string | null
+          updated_by: string | null
+          valid_from: string | null
+          valid_to: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "grid_owner_access_agreements_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "canonical_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_access_agreements_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "grid_owner_access_agreements_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_actor_testing_status_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_access_agreements_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_dashboard_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_access_agreements_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_automation_control_center_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_access_agreements_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2b_live_control_tower_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_access_agreements_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2c_control_tower_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_access_agreements_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_company_operations_statistics_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_access_agreements_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_contract_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_access_agreements_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_access_agreements_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_email_dispatch_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_access_agreements_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "platform_go_live_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_access_agreements_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_contract_offer_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_access_agreements_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_customer_intake_tracking_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_access_agreements_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_event_mail_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_access_agreements_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_integrity_company_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_access_agreements_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_website_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+        ]
+      }
       gridex_grid_owner_verification_status_v: {
         Row: {
           actor_id: string | null
@@ -117146,6 +117325,16 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_record_initial_meter_exchange_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_case_id: string
+          p_company_id: string
+          p_expected_hash: string
+          p_message_id: string
+        }
+        Returns: boolean
+      }
       ediel_record_limited_pilot_evidence_v1: {
         Args: {
           p_actor_user_id: string
@@ -117231,6 +117420,21 @@ export type Database = {
           p_source_payload_hash: string
         }
         Returns: Json
+      }
+      ediel_register_ai_list_trial_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_expected_dependency_hash: string
+          p_legal_actor_id: string
+          p_message_id: string
+          p_reference: string
+          p_release_sha: string
+          p_rulepack_hash: string
+          p_tested_on: string
+          p_valid_through: string
+        }
+        Returns: string
       }
       ediel_register_brp_loss_v1: {
         Args: {
@@ -118914,6 +119118,10 @@ export type Database = {
           p_environment: string
         }
         Returns: string
+      }
+      gridex_admin_scheduled_outcomes_v1: {
+        Args: { p_actor_user_id: string }
+        Returns: Json
       }
       gridex_admin_set_agent_evidence_v1: {
         Args: {
@@ -120736,6 +120944,16 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_close_marked_test_company_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_expected_version: number
+          p_mark_id: string
+          p_reason: string
+        }
+        Returns: boolean
+      }
       gridex_close_permissions_at_day_boundary_v1: {
         Args: { p_company_id: string; p_now?: string }
         Returns: Json
@@ -121153,6 +121371,18 @@ export type Database = {
           p_note?: string
         }
         Returns: Json
+      }
+      gridex_confirm_grid_owner_party_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_agreement_id: string
+          p_company_id: string
+          p_kind: string
+          p_name: string
+          p_original_checked: boolean
+          p_revision: number
+        }
+        Returns: string
       }
       gridex_confirm_invoice_file_handoff_v1: {
         Args: {
@@ -126311,6 +126541,8 @@ export type Database = {
         Args: { p_channel: string; p_company_id: string; p_item_id: string }
         Returns: Record<string, unknown>
       }
+      gridex_outbound_pause_view_v1: { Args: never; Returns: Json }
+      gridex_outbound_paused_v1: { Args: never; Returns: boolean }
       gridex_pause_contract_channels: {
         Args: {
           p_actor_user_id: string
@@ -126518,6 +126750,14 @@ export type Database = {
       gridex_portal_retention_guarded_row_eligible_v1: {
         Args: { p_row: Json; p_table: string }
         Returns: boolean
+      }
+      gridex_portal_retention_preview_batch_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_ids: string[]
+          p_run_id: string
+        }
+        Returns: Json
       }
       gridex_portal_verified_supply_ends_v1: {
         Args: {
@@ -128349,6 +128589,10 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_record_scheduled_outcome_v1: {
+        Args: { p_job: string; p_ok: boolean; p_started_at: string }
+        Returns: undefined
+      }
       gridex_record_source_discovery_v1: {
         Args: {
           p_company_id: string
@@ -129320,6 +129564,18 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_resume_capway_review_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_expected_at: string
+          p_invoice_id: string
+          p_item_id: string
+          p_lease: string
+          p_task_id: string
+        }
+        Returns: string
+      }
       gridex_retry_contract_confirmation_v1: {
         Args: {
           p_actor_user_id: string
@@ -129557,6 +129813,17 @@ export type Database = {
       gridex_save_answer_alarm_recipient_v1: {
         Args: { p_company: string; p_user: string }
         Returns: string
+      }
+      gridex_save_capway_codes_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_codes: Json
+          p_company_id: string
+          p_connection_id: string
+          p_environment: string
+          p_expected_at: string
+        }
+        Returns: boolean
       }
       gridex_save_company_billing_settings_v1: {
         Args: {
@@ -129911,6 +130178,15 @@ export type Database = {
         Args: { p_company_id: string; p_mode: string; p_note: string }
         Returns: Json
       }
+      gridex_set_outbound_pause_v1: {
+        Args: {
+          p_confirm: boolean
+          p_expected: number
+          p_reason: string
+          p_stop: boolean
+        }
+        Returns: number
+      }
       gridex_set_platform_mail_freeze_v1: {
         Args: {
           p_confirmed: boolean
@@ -130146,6 +130422,15 @@ export type Database = {
         Args: { p_company_id: string; p_customer_id: string; p_limit: number }
         Returns: Json
       }
+      gridex_staff_customer_visible_addresses_v2: {
+        Args: {
+          p_company_id: string
+          p_customer_id: string
+          p_limit: number
+          p_offset: number
+        }
+        Returns: Json
+      }
       gridex_staff_identity_invitation_v1: {
         Args: { p_command: Json; p_lease?: boolean }
         Returns: {
@@ -130337,6 +130622,16 @@ export type Database = {
           p_request_id: string
         }
         Returns: undefined
+      }
+      gridex_store_missing_forecast_batch_v1: {
+        Args: {
+          p_company_id: string
+          p_period_end: string
+          p_period_start: string
+          p_point_ids: string[]
+          p_run_id: string
+        }
+        Returns: Json
       }
       gridex_store_mixed_e66_underlay_generation_receipt_v1: {
         Args: {

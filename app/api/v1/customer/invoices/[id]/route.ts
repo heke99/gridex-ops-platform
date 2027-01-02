@@ -1,3 +1,4 @@
+import { freshPortalLink, externalPortalLink } from '@/lib/customer-portal/portalFileLinks'
 import { withApiContractRepresentation } from '@/lib/integrations/apiResponseProfile'
 import { NextRequest } from 'next/server'
 import { ApiInputError } from '@/lib/api/strictRequest'
@@ -113,7 +114,7 @@ async function profiledGET(request: NextRequest, contextInput: { params: Promise
       readInvoiceCollection((offset, limit) => {
         const query = supabaseService
           .from('customer_invoice_documents')
-          .select('id,document_type,title,file_name,mime_type,public_url,source_system,created_at',
+          .select('id,company_id,customer_id,invoice_id,document_type,title,file_name,mime_type,public_url,storage_bucket,file_path,source_system,created_at',
             offset === 0 ? { count: 'exact' } : undefined)
           .eq('company_id', context.client.company_id)
           .eq('invoice_id', internalInvoiceId)
@@ -139,10 +140,17 @@ async function profiledGET(request: NextRequest, contextInput: { params: Promise
     // its sole effect is to null that link.
     const retired = await readRetiredInvoiceDocuments(
       context.client.company_id, internalInvoiceId,
-      matchingDocuments.filter(document => document.public_url?.trim()).map(document => document.id),
+      matchingDocuments.filter(document => document.file_path || document.public_url?.trim()).map(document => document.id),
     )
-    const safeDocuments = matchingDocuments.map(document =>
-      retired.has(document.id) ? { ...document, public_url: null } : document)
+    const safeDocuments = []
+    for (const document of matchingDocuments) {
+      // A file may be retired while it is being signed. Its external copy must not be served either.
+      const signed = document.file_path && !retired.has(document.id)
+        ? await freshPortalLink(portalContext, document, internalInvoiceId, () => retired.add(document.id))
+        : null
+      const link = retired.has(document.id) ? null : signed ?? externalPortalLink(document.public_url)
+      safeDocuments.push({ ...document, portal_download_url: link })
+    }
 
     // Log first: it issues the server request id that customerPortalJson returns.
     await logCustomerPortalSuccess({ request, client: context.client, startedAt: context.startedAt, resultCount: 1, metadata: { invoice_reference: id } })

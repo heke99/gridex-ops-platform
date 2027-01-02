@@ -1,3 +1,4 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 import { timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { internalApiError, traceApiError } from '@/lib/http/apiError'
@@ -139,5 +140,5 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
-  return POST(request)
+  return observeScheduledJob(request, () => POST(request))
 }

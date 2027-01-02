@@ -49,7 +49,7 @@ export default async function CommunicationRoutesPage({
  <div className="min-h-screen">
  <AdminHeader
  title="Kommunikationsrutter"
- subtitle="Plattformsstyrd routing för leverantörsbyte, mätvärden och faktureringsunderlag. Vanliga elbolag ser bara driftstatus."
+ subtitle="Plattformen styr vart uppgifter om byten, mätvärden och fakturaunderlag skickas. Bolaget ser driftstatus."
  userEmail={user?.email ?? null}
  />
 
@@ -60,7 +60,7 @@ export default async function CommunicationRoutesPage({
  className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm "
  >
  <h2 className="text-lg font-semibold text-slate-950 ">
- Ny / uppdatera route
+ Ny / uppdatera meddelandeväg
  </h2>
 
  <div className="mt-5 grid gap-4">
@@ -92,7 +92,7 @@ export default async function CommunicationRoutesPage({
  defaultValue="partner_api"
  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  >
- <option value="partner_api">Partner API</option>
+ <option value="partner_api">Partneranslutning</option>
  <option value="ediel_partner">Ediel partner</option>
  <option value="file_export">File export</option>
  <option value="email_manual">Email manual</option>
@@ -103,7 +103,7 @@ export default async function CommunicationRoutesPage({
  defaultValue=""
  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  >
- <option value="">Global default route</option>
+ <option value="">Gemensam meddelandeväg</option>
  {gridOwners.filter((owner) => owner.is_active).map((owner) => (
  <option key={owner.id} value={owner.id}>
  {owner.name}
@@ -130,9 +130,9 @@ export default async function CommunicationRoutesPage({
  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  />
 
- <input aria-label="Payload-version"
+ <input aria-label="Meddelandets version"
  name="supported_payload_version"
- placeholder="Payload-version"
+ placeholder="Meddelandets version"
  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  />
 
@@ -151,13 +151,13 @@ export default async function CommunicationRoutesPage({
  defaultChecked
  className="h-4 w-4"
  />
- Aktiv route
+ Aktiv meddelandeväg
  </label>
  </div>
 
  <div className="mt-6">
  <button className="w-full rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white ">
- Spara route
+ Spara meddelandeväg
  </button>
  </div>
  </form>
@@ -165,7 +165,7 @@ export default async function CommunicationRoutesPage({
  <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm ">
  <div className="border-b border-slate-200 px-6 py-5 ">
  <h2 className="text-lg font-semibold text-slate-950 ">
- Routes
+ Meddelandevägar
  </h2>
  <p className="mt-1 text-sm text-slate-700 ">
  {routes.length} träffar.
@@ -175,7 +175,7 @@ export default async function CommunicationRoutesPage({
  <div className="space-y-3 p-6">
  {routes.length === 0 ? (
  <div className="rounded-2xl border border-dashed px-4 py-8 text-center text-sm text-slate-700 ">
- Inga routes ännu.
+ Inga meddelandevägar ännu.
  </div>
  ) : (
  routes.map((route) => (

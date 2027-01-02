@@ -155,6 +155,15 @@ describe('OPS-1711-08 channel status transitions follow write permission', () =>
 describe('OPS-1711-13 company view shows the action outcome', () => {
   it('shows success and error passed back by the channel action', async () => {
     expect(await render({ success: 'Kanalen sparades.' })).toContain('Kanalen sparades.')
-    expect(await render({ error: 'Saknar behörighet för kanalen.' })).toContain('Saknar behörighet för kanalen.')
+    expect(await render({ error: 'Du saknar behörighet att genomföra den här avtalsåtgärden.' })).toContain('Be bolagets administratör om behörighet att ändra avtalet.')
+    // Okänd text i adressen visas aldrig.
+    const unknown = await render({ error: 'Påhittad text i adressen.' })
+    expect(unknown).not.toContain('Påhittad text i adressen.')
+    expect(unknown).toContain('Åtgärden kunde inte bekräftas.')
   })
 })
+
+if (process.env.GRIDEX_MOBILE_CHECK === '1') it('375 px och tangentbord', async () => {
+  const { mobileCheck } = await import('./helpers/mobileCheck')
+  await mobileCheck(await render())
+}, 60_000)

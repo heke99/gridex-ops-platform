@@ -12,6 +12,8 @@ import { userFacingMessage } from '@/lib/http/userMessage'
 import { PLAIN_FALLBACK, PLAIN_NEUTRAL, plainStaffText, TECHNICAL_WORDS } from '@/lib/ui/plainStaffText'
 
 it.each([
+  ['APERAK APERAK saknas.', 'Kvittens saknas.'],
+  ['Ett APERAK APERAK saknas.', 'Ett svar saknas.'],
   ['Svaret på APERAK APERAK ska vara sänt senast 2027-01-01 11:30 svensk tid.', 'Svaret ska skickas senast 2027-01-01 11:30 svensk tid.'],
   ['Svaret på APERAK APERAK saknas.', 'Svaret på kvittensen saknas.'],
   ['Kontrollera UTILTS-meddelandet', 'Kontrollera meddelandet med mätvärden'],

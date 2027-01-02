@@ -75,12 +75,12 @@ function userSafeErrorMessage(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(record.message ?? record.details ?? error ?? "");
   const code = String(record.code ?? "");
   if (code === "23514" && /route_scope/i.test(raw)) {
-    return "Production route kunde inte sparas eftersom databasen har en äldre route_scope-regel. Kör senaste SQL-migrationen och försök igen.";
+    return "Anslutningen kunde inte sparas. Be en administratör uppdatera systemet och försök sedan igen.";
   }
   if (["42P01", "42703", "PGRST200", "PGRST201", "PGRST204", "PGRST205"].includes(code) || /schema cache|does not exist|column .* does not exist/i.test(raw)) {
-    return "Production route kunde inte sparas eftersom databasschemat saknar en kolumn eller tabell. Kör senaste SQL-migrationen och försök igen.";
+    return "Anslutningen kunde inte sparas. Be en administratör uppdatera systemet och försök sedan igen.";
   }
-  return raw.trim() || "Production route kunde inte skapas. Kontrollera route, transport och migrations.";
+  return "Anslutningen kunde inte skapas. Kontrollera inställningarna och försök igen.";
 }
 
 function routeWizardRedirect(companyId: string, status: "blocked" | "created" | "failed", message: string): never {
@@ -134,7 +134,7 @@ async function getProductionActorSetting(companyId: string, onboarding: boolean)
   // Only the onboarding RPC verifies the two mandates and prepares the supplier pair.
   const row = rows.length <= 1 ? rows[0] ?? null
     : onboarding && count === rows.length ? pairedProductionProfile(rows, companyId, { onboarding: true }) : null;
-  if (rows.length > 1 && !row) throw new Error("Flera aktiva production-profiler finns för bolaget.");
+  if (rows.length > 1 && !row) throw new Error("Bolaget har flera aktiva inställningar för drift.");
   const edielId = String(row?.ediel_id ?? row?.actor_ediel_id ?? "")
     .trim()
     .toUpperCase();
@@ -276,11 +276,11 @@ async function planWizardReplacement(
   if (!routes.data || routes.count !== routes.data.length || routes.data.some(row =>
     !routeIds.includes(row.id) || row.target_system !== "production_ediel" ||
     (row.auth_config as Record<string, unknown> | null)?.platform_actor_route_id != null
-  )) throw new Error("En befintlig rutt måste granskas före ändringen.");
+  )) throw new Error("Granska den befintliga anslutningen före ändringen.");
   const previous = existing.find(row => row.id === primaryId);
   const primaryFamilies = previous ? families.filter(family => routeMatchesFamily(previous, family)) : [];
   if (previous && primaryFamilies.length !== 1)
-    throw new Error("Primärruttens meddelandefamilj är tvetydig.");
+    throw new Error("Det är oklart vilka meddelanden anslutningen gäller.");
   return {
     profileIds, routeIds, scopes,
     replacePrimary: !primaryId || !!previous,
@@ -301,9 +301,9 @@ async function applyWizardReplacement(
     p_profile_ids: profileIds, p_route_ids: routeIds, p_scopes: scopes, p_rows: rows,
   } as never) as { data: Array<{ family: MessageFamily; routeId: string; profileId: string }> | null; error: { message: string } | null };
   if (error && ["wizard_profiles_changed", "wizard_routes_changed"].includes(error.message))
-    throw new Error("Produktionsprofilerna ändrades under kontrollen. Kontrollera rutterna igen.");
+    throw new Error("Inställningarna ändrades under kontrollen. Kontrollera anslutningarna igen.");
   if (error) throw error;
-  if (data?.length !== rows.length) throw new Error("Rutterna kunde inte skapas. Inget har ändrats.");
+  if (data?.length !== rows.length) throw new Error("Anslutningarna kunde inte skapas. Inget har ändrats.");
   return data;
 }
 
@@ -316,7 +316,7 @@ function validateProductionRoute(input: {
   receiverSource: string | null;
 }) {
   const blockers: string[] = [];
-  if (!input.senderEdielId) blockers.push("Produktions Ediel-id saknas.");
+  if (!input.senderEdielId) blockers.push("Bolagets Edielnummer för drift saknas.");
   const receiverSource =
     input.receiverSource ?? "selected_metering_point_grid_owner";
   const fixedReceiver =
@@ -324,15 +324,15 @@ function validateProductionRoute(input: {
     receiverSource === "manual_superadmin_only";
   if (fixedReceiver && !input.receiverEdielId)
     blockers.push(
-      "Fast production route kräver mottagarens Ediel-id. Dynamiska nätägarrutter ska istället använda receiver_source = selected_metering_point_grid_owner.",
+      "Ange mottagarens Edielnummer eller välj att hämta nätägaren från anläggningen.",
     );
   if (input.receiverEdielId === "91100")
     blockers.push(
-      "91100 är Edielportal/testsystem och får inte användas i production route.",
+      "Testportalen får inte ta emot riktiga meddelanden.",
     );
   if (input.receiverEdielId === "91109")
     blockers.push(
-      "91109 är test-BRP/testmotpart och får inte användas i production route.",
+      "Välj en riktig mottagare. Testmottagaren får bara användas vid prov.",
     );
   if (!input.targetEmail)
     blockers.push(
@@ -349,14 +349,14 @@ function validateProductionRoute(input: {
       "manual_superadmin_only",
     ].includes(receiverSource)
   )
-    blockers.push("Ogiltig receiver_source för production route.");
+    blockers.push("Välj hur mottagaren ska hämtas.");
   if (
     String(input.applicationReference ?? "")
       .toUpperCase()
       .startsWith("23-DDQ")
   )
     blockers.push(
-      "Application Reference 23-DDQ är test/portal-referens och får inte användas i production route.",
+      "Testportalens referens får inte användas i drift.",
     );
   if (
     String(input.targetEmail ?? "")
@@ -364,15 +364,15 @@ function validateProductionRoute(input: {
       .endsWith("@ediel.se")
   )
     blockers.push(
-      "Mottagaradressen ser ut som Edielportal/testmiljö. Ange riktig produktionsmailbox.",
+      "Adressen ser ut att gå till testportalen. Ange rätt e-postadress för drift.",
     );
   if (input.family === "PRODAT" && input.applicationReference !== "PRODAT")
     blockers.push(
-      "PRODAT production route måste använda Application Reference PRODAT.",
+      "Välj rätt referens för avtalsärenden.",
     );
   if (input.family === "UTILTS" && input.applicationReference !== "UTILTS")
     blockers.push(
-      "UTILTS production route måste använda Application Reference UTILTS.",
+      "Välj rätt referens för mätvärden.",
     );
   return blockers;
 }
@@ -391,7 +391,7 @@ export async function createProductionRouteFromWizardAction(
       p_company_id: companyId, p_actor_user_id: admin.userId, p_routes: routes,
     } as never);
     if (error) throw error;
-    if (data !== true) throw new Error("Bolagets rutter kunde inte förberedas.");
+    if (data !== true) throw new Error("Bolagets anslutningar kunde inte förberedas.");
   }
 
   let outcome: { status: "created" | "blocked" | "failed"; message: string } | null = null;
@@ -403,12 +403,12 @@ export async function createProductionRouteFromWizardAction(
     if (selectedFamilies.length === 0) {
       outcome = {
         status: "blocked",
-        message: "Välj minst PRODAT eller UTILTS för production route.",
+        message: "Välj avtalsärenden, mätvärden eller båda.",
       };
     } else {
       if (onboarding) {
         if (selectedFamilies.length !== 2 || text(formData, "sender_ediel_id") || text(formData, "sender_sub_address"))
-          throw new Error("Använd bolagets registrerade uppgifter för båda meddelandefamiljerna.");
+          throw new Error("Använd bolagets registrerade uppgifter för båda typerna av meddelanden.");
         await prepareOnboardingRoutes(null);
       }
       const actorSetting = await getProductionActorSetting(companyId, onboarding);
@@ -416,7 +416,7 @@ export async function createProductionRouteFromWizardAction(
         outcome = {
           status: "blocked",
           message:
-            "Bolaget saknar aktivt production Ediel-ID i ediel_actor_settings. Lägg in Ediel-ID i bolagskortet innan route skapas.",
+            "Ange bolagets Edielnummer för drift på bolagskortet innan du skapar anslutningen.",
         };
       } else {
         const frontendSenderEdielId =
@@ -425,7 +425,7 @@ export async function createProductionRouteFromWizardAction(
           outcome = {
             status: "blocked",
             message:
-              "Sender Ediel-ID får inte override:as i route-wizard. Ändra bolagets Ediel-ID i bolagskortet först.",
+              "Ändra först bolagets Edielnummer på bolagskortet.",
           };
         } else {
           const senderEdielId = actorSetting.edielId;
@@ -623,7 +623,7 @@ export async function createProductionRouteFromWizardAction(
             revalidatePath(`/admin/companies/${companyId}`);
             outcome = {
               status: "created",
-              message: `Production route skapad för ${created.map((item) => item.family).join(" + ")}. Kör readiness och dry run innan live aktiveras.`,
+              message: `Anslutning klar för ${created.map((item) => item.family === "PRODAT" ? "avtalsärenden" : "mätvärden").join(" och ")}. Gör en startkontroll och provkörning innan du sätter bolaget i drift.`,
             };
           }
         }
@@ -651,7 +651,7 @@ export async function createProductionRouteFromWizardAction(
 
   const finalOutcome = outcome ?? {
     status: "failed" as const,
-    message: "Production route kunde inte skapas. Försök igen efter att du kontrollerat konfigurationen.",
+    message: "Anslutningen kunde inte skapas. Kontrollera inställningarna och försök igen.",
   };
   if (onboarding) {
     revalidatePath("/admin/ediel/ny-elhandlare");

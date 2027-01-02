@@ -35,7 +35,7 @@ const readinessNullFix = read('supabase/migrations/20260622090000_company_route_
 assert(!/slice\(0,\s*8\)/.test(page), 'route-readiness UI does not truncate company routes with slice(0, 8)')
 assert(/name="q"/.test(page) && /loadCompanyRouteReadiness\(filters\)/.test(page), 'route-readiness UI supports server-side search/filter')
 assert(/grid_owner_ediel_id\.ilike/.test(page), 'route-readiness UI can search by grid owner Ediel-ID (e.g. 25600)')
-assert(/Materialisera test-route/.test(page) && /Materialisera production-route/.test(page), 'route-readiness UI separates test and production materialize actions')
+assert(/isProduction\s*\? 'Skapa meddelandeväg för drift'\s*: isTest\s*\? 'Skapa meddelandeväg för prov'/.test(page), 'route-readiness UI separates test and production materialize actions')
 assert(/name="messageCode" value=\{row\.message_code \?\? ''\}/.test(page), 'materialize form does not force Z01 for UTILTS null message_code')
 assert(/showApproval = isProduction && operationalReady && row\.production_send_lock_status === 'locked'/.test(page), 'production approval button hidden unless production + operational route ready + locked')
 

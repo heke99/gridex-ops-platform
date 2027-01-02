@@ -327,7 +327,9 @@ it('flyttar alla vägar från äldre registerrader med samma adress när de nya 
   expect((await readUnmovedGridOwnerRoutes()).opening).toBe(0)
   // Två vägar per nätägare för det ena bolaget och en ny PRODAT-väg för det andra.
   expect(total).toBe(3 * renewed.length)
-  expect(result).toMatchObject({ failed: 0, remaining: 0, held: 2 * missing.length, heldReasons: { new_address_missing: 2 * missing.length } })
+  expect(result).toMatchObject({ failed: 0, remaining: 0 })
+  // Tar tiden slut precis efter den sista öppningen redovisas de kvarvarande vägarna först i nästa körning.
+  expect(await sync()).toMatchObject({ opened: 0, failed: 0, remaining: 0, held: 2 * missing.length, heldReasons: { new_address_missing: 2 * missing.length } })
   const now = await open()
   expect(now).toHaveLength(2 * renewed.length + 2); expect(now.every(row => row.n === 1)).toBe(true)
   // Aldrig två öppna vägar till samma nätägare, och ingen öppen väg till en nätägare utan ny rad utöver den gamla som inte går att sända till.

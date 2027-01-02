@@ -133,6 +133,9 @@ describe('grindbeviset binds till förmågefingeravtrycket', () => {
     const afterDeploy = await readiness()
     expect(afterDeploy.dependencyHash).toBe(first.dependencyHash)
     expect(afterDeploy.ready).toBe(true)
+    // Ett annat bolag får inget svar om samma meddelande och aktör, trots att det egna bolaget är klart.
+    await expect(db.query(`select public.ediel_scoped_capability_readiness_v1(${placeholders})`, [otherCompany, ...scopeArgs(fingerprint).slice(1)]))
+      .rejects.toThrow(/ediel_scoped_capability_evidence_required/)
     await requireSend()
 
     // En verkligt ändrad förmåga (ny Ediel-bundle) håller sändning tills nytt bevis finns.

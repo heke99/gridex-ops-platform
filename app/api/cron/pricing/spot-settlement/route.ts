@@ -1,11 +1,15 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 import { timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { internalApiError } from '@/lib/http/apiError'
 import { ensureSpotPricesForBillingMonth, normalizeSpotAutoImportAreas, normalizeSpotAutoImportMonth } from '@/lib/pricing/spot/spotImportScheduler'
 import { lockSpotSettlementMonth } from '@/lib/pricing/spot/settlementLocker'
+import { awaitSpotMonthTurn, newSpotMonthWait } from '@/lib/pricing/spot/spotMonthTurn'
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+export const maxDuration = 300
 
 function isAuthorized(request: NextRequest): boolean {
   const expected = [process.env.PRICING_CRON_SECRET, process.env.CRON_SECRET]
@@ -45,32 +49,41 @@ export async function POST(request: NextRequest) {
     // One incomplete area must not block locking the others.
     const settlements: unknown[] = []
     const failedAreas: Array<{ price_area: string; error: string }> = []
+    const busyAreas: string[] = []
+    const wait = newSpotMonthWait()
     for (const priceArea of priceAreas) {
       try {
+        // Saknas dygn medan en annan körning hämtar samma månad får den bli klar först.
+        if (result.result?.result[priceArea]?.status === 'incomplete'
+          && await awaitSpotMonthTurn(priceArea, billingMonth, wait) === 'busy') {
+          busyAreas.push(priceArea)
+          continue
+        }
         settlements.push(await lockSpotSettlementMonth({
           priceArea,
           billingMonth,
           reason: 'monthly_settlement_cron',
         }))
       } catch (error) {
-        // Return a code only; the detail goes to the server log.
-        console.error('[spot-settlement] area lock failed', { priceArea, billingMonth, error })
+        // Behåll elområde och månad utan att skriva ut feltexten.
+        console.error('[spot-settlement] area lock failed', { priceArea, billingMonth, code: serverErrorCode(error) })
         failedAreas.push({ price_area: priceArea, error: 'spot_settlement_area_lock_failed' })
       }
     }
     return NextResponse.json({
-      ok: failedAreas.length === 0,
+      ok: failedAreas.length === 0 && busyAreas.length === 0,
       mode: 'settlement_lock',
-      settlement_locked: failedAreas.length === 0,
+      settlement_locked: failedAreas.length === 0 && busyAreas.length === 0,
       settlements,
       failed_areas: failedAreas,
+      busy_areas: busyAreas,
       result,
-    }, { status: failedAreas.length === 0 ? 200 : 500 })
+    }, { status: failedAreas.length > 0 ? 500 : busyAreas.length > 0 ? 207 : 200 })
   } catch (error) {
     return internalApiError({ context: 'spot_price_settlement_cron_failed', error, code: 'spot_price_settlement_cron_failed', message: 'Settlementförberedelsen av spotpris kunde inte slutföras.' })
   }
 }
 
 export async function GET(request: NextRequest) {
-  return POST(request)
+  return observeScheduledJob(request, () => POST(request))
 }

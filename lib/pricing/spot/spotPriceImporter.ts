@@ -1,3 +1,4 @@
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { PRICE_AREAS, isPriceArea, type PriceArea, type SpotPriceInterval } from '@/lib/pricing/types'
@@ -6,6 +7,7 @@ import { aggregateMonthlySpotPrices, expectedSpotIntervalsForMonth } from '@/lib
 import { validateSpotPriceDay } from '@/lib/pricing/spot/intervalCoverage'
 import { claimSpotImportJob, completeSpotImportJob, failSpotImportJob } from '@/lib/pricing/spot/spotImportJobs'
 import { rebuildMarketPreviews } from '@/lib/pricing/spot/marketPreviewBuilder'
+import { mapSettledWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { stockholmMonthBounds } from '@/lib/time/stockholm'
 
 const PROVIDER = 'elprisetjustnu'
@@ -87,12 +89,14 @@ async function changedIntervals(intervals: SpotPriceInterval[], priceArea: Price
   })
 }
 
-async function emitMarketEvent(input: {
+type MarketEvent = {
   eventType: string
   correlationId: string
   payload: Record<string, unknown>
-}): Promise<void> {
-  const { error } = await supabaseService.from('canonical_energy_flow_events').insert({
+}
+
+function marketEventRow(input: MarketEvent) {
+  return {
     event_type: input.eventType,
     event_scope: 'platform',
     correlation_id: input.correlationId,
@@ -100,10 +104,18 @@ async function emitMarketEvent(input: {
     payload_version: '1',
     payload: input.payload,
     actor_type: 'system',
-  })
-  if (error) console.error('[spot-price-import] audit_event_failed', { eventType: input.eventType, error })
+  }
 }
 
+async function emitMarketEvent(input: MarketEvent | MarketEvent[]): Promise<void> {
+  const rows = Array.isArray(input) ? input.map(marketEventRow) : marketEventRow(input)
+  const { error } = await supabaseService.from('canonical_energy_flow_events').insert(rows)
+  if (error) {
+    for (const event of Array.isArray(input) ? input : [input]) {
+      console.error('[spot-price-import] audit_event_failed', { eventType: event.eventType, code: serverErrorCode(error) })
+    }
+  }
+}
 
 async function verifyStoredCompleteDay(input: {
   calendarDate: string
@@ -187,12 +199,18 @@ async function spotMonthLocked(priceArea: string, calendarDate: string): Promise
   return data?.status === 'locked'
 }
 
-export async function importSpotPricesForDayArea(input: {
+type DayImport = {
   calendarDate: string
   priceArea: PriceArea
   fetchImpl?: typeof fetch
   force?: boolean
-}): Promise<SpotDayResult> {
+}
+
+export async function importSpotPricesForDayArea(input: DayImport): Promise<SpotDayResult> {
+  return await importDayArea(input, false)
+}
+
+async function importDayArea(input: DayImport, scheduledMonth: boolean): Promise<SpotDayResult> {
   if (input.force !== true) {
     const stored = await verifyStoredCompleteDay({
       calendarDate: input.calendarDate,
@@ -382,21 +400,21 @@ export async function importSpotPricesForDayArea(input: {
         provider_latency_ms: Date.now() - started,
       },
     })
-    await emitMarketEvent({
-      eventType: 'market_price.import.completed',
-      correlationId: job.correlationId,
-      payload: { provider: PROVIDER, price_area: input.priceArea, calendar_date: input.calendarDate, source_checksum: sourceChecksum, interval_count: intervals.length, provider_latency_ms: Date.now() - started },
-    })
-    await emitMarketEvent({
-      eventType: 'market_price.day.completed',
-      correlationId: job.correlationId,
-      payload: { provider: PROVIDER, price_area: input.priceArea, calendar_date: input.calendarDate, source_checksum: sourceChecksum, interval_count: intervals.length },
-    })
-    await emitMarketEvent({
-      eventType: 'market_price.period.verified',
-      correlationId: job.correlationId,
-      payload: { provider: PROVIDER, price_area: input.priceArea, calendar_date: input.calendarDate, verified_at: fetchedAt },
-    })
+    const correlationId = job.correlationId
+    const scope = { provider: PROVIDER, price_area: input.priceArea, calendar_date: input.calendarDate }
+    const receipt = { ...scope, source_checksum: sourceChecksum, interval_count: intervals.length }
+    const completed = [
+      { eventType: 'market_price.import.completed', correlationId, payload: { ...receipt, provider_latency_ms: Date.now() - started } },
+      { eventType: 'market_price.day.completed', correlationId, payload: receipt },
+      { eventType: 'market_price.period.verified', correlationId, payload: { ...scope, verified_at: fetchedAt } },
+    ]
+    // The three receipts describe one completed job. Publish them together
+    // only during scheduled catch-up, after both day and job are stored.
+    if (scheduledMonth) {
+      await emitMarketEvent(completed)
+    } else {
+      for (const event of completed) await emitMarketEvent(event)
+    }
     console.info('[spot-price-import] completed', {
       provider: PROVIDER,
       priceArea: input.priceArea,
@@ -437,6 +455,12 @@ export async function importSpotPricesForDayArea(input: {
   }
 }
 
+/** Räknar om månaden från sparade priser, utan att hämta nya. En låst månad läses inte om och skrivs inte om. */
+export async function refreshSpotPriceMonth(priceArea: PriceArea, billingMonth: string): Promise<{ imported: number; status: string }> {
+  if (await spotMonthLocked(priceArea, billingMonth)) return { imported: 0, status: 'locked' }
+  return await aggregateMonth(priceArea, billingMonth)
+}
+
 async function aggregateMonth(priceArea: PriceArea, billingMonth: string): Promise<{ imported: number; status: string }> {
   const bounds = stockholmMonthBounds(billingMonth)
   // A complete series cannot exceed the quarter-hour count for this physical Stockholm month.
@@ -475,6 +499,9 @@ async function aggregateMonth(priceArea: PriceArea, billingMonth: string): Promi
   }
   if (intervals.length === 0 || intervals.length > maximum) return { imported: intervals.length, status: 'incomplete' }
 
+  // En samtidig körning kan redan ha låst månaden. Det låsta underlaget gäller och skrivs aldrig om.
+  if (await spotMonthLocked(priceArea, billingMonth)) return { imported: intervals.length, status: 'locked' }
+
   const summary = aggregateMonthlySpotPrices({ priceArea, billingMonth, intervals })
   const now = new Date().toISOString()
   const sourceChecksum = checksum(JSON.stringify(intervals.map((row) => [row.timeStart, row.timeEnd, row.sekPerKwh])))
@@ -499,7 +526,10 @@ async function aggregateMonth(priceArea: PriceArea, billingMonth: string): Promi
     source_checksum: sourceChecksum,
     updated_at: now,
   }, { onConflict: 'source,price_area,billing_month' }).select('interval_count,status').single()
-  if (summaryError) throw summaryError
+  if (summaryError) {
+    if (await spotMonthLocked(priceArea, billingMonth)) return { imported: intervals.length, status: 'locked' }
+    throw summaryError
+  }
   if (!stored || !Number.isSafeInteger(stored.interval_count) || stored.interval_count < 0) {
     throw new Error('Spotprissammanställningen saknar ett sparat resultat.')
   }
@@ -519,7 +549,7 @@ export async function importSpotPricesForDay(input: {
   const priceAreas = input.priceAreas?.length ? input.priceAreas : PRICE_AREAS
   for (const area of priceAreas) if (!isPriceArea(area)) throw new Error(`Ogiltigt elområde: ${area}`)
 
-  const result: Record<PriceArea, SpotDayResult> = {} as Record<PriceArea, SpotDayResult>
+  const days = new Map<PriceArea, SpotDayResult>()
   const errors: string[] = []
   for (const priceArea of priceAreas) {
     const day = await importSpotPricesForDayArea({
@@ -528,7 +558,7 @@ export async function importSpotPricesForDay(input: {
       fetchImpl: input.fetchImpl,
       force: input.force ?? false,
     })
-    result[priceArea] = day
+    days.set(priceArea, day)
     if (day.error) errors.push(`${priceArea} ${input.calendarDate}: ${day.error}`)
     if (!input.deferPreviews && (day.status === 'verified' || day.status === 'completed')) {
       try {
@@ -541,7 +571,7 @@ export async function importSpotPricesForDay(input: {
   return {
     calendarDate: input.calendarDate,
     status: errors.length > 0 ? 'completed_with_warnings' as const : 'completed' as const,
-    result,
+    result: Object.fromEntries(days) as Record<PriceArea, SpotDayResult>,
     errors,
   }
 }
@@ -592,7 +622,7 @@ export async function importSpotPricesForMonth(input: {
     .single()
   if (runError) throw runError
 
-  const result: Record<PriceArea, { imported: number; status: string }> = {} as Record<PriceArea, { imported: number; status: string }>
+  const months = new Map<PriceArea, { imported: number; status: string }>()
   const errors: string[] = []
 
   try {
@@ -614,23 +644,39 @@ export async function importSpotPricesForMonth(input: {
         if (row.status === 'verified' || row.status === 'locked') settledDays.add(`${String(row.price_area)}:${String(row.price_date)}`)
       }
     }
-    for (const priceArea of priceAreas) {
+    const importArea = async (priceArea: PriceArea, areaErrors: string[]) => {
       for (const calendarDate of dates) {
         if (settledDays.has(`${priceArea}:${calendarDate}`)) continue
-        const day = await importSpotPricesForDayArea({ calendarDate, priceArea, fetchImpl: input.fetchImpl, force: input.force ?? false })
-        if (day.error) errors.push(`${priceArea} ${calendarDate}: ${day.error}`)
+        const day = await importDayArea({
+          calendarDate, priceArea, fetchImpl: input.fetchImpl, force: input.force ?? false,
+        }, input.triggerSource === 'cron')
+        if (day.error) areaErrors.push(`${priceArea} ${calendarDate}: ${day.error}`)
       }
-      result[priceArea] = await aggregateMonth(priceArea, input.billingMonth)
-      if (result[priceArea].status === 'incomplete') {
-        errors.push(`${priceArea} ${input.billingMonth}: Spotpriserna täcker inte hela månaden med verifierade intervall.`)
+      const month = await aggregateMonth(priceArea, input.billingMonth)
+      months.set(priceArea, month)
+      if (month.status === 'incomplete') {
+        areaErrors.push(`${priceArea} ${input.billingMonth}: Spotpriserna täcker inte hela månaden med verifierade intervall.`)
       }
       try {
         await rebuildMarketPreviews({ priceArea, provider: PROVIDER })
       } catch (error) {
-        errors.push(`${priceArea} preview: ${error instanceof Error ? error.message : 'kunde inte byggas'}`)
+        areaErrors.push(`${priceArea} preview: ${error instanceof Error ? error.message : 'kunde inte byggas'}`)
       }
     }
 
+    // Only the scheduled catch-up can run up to four distinct areas in parallel.
+    // Keep dates serial in each area. Finish the group before reporting an error.
+    const width = input.triggerSource === 'cron' && new Set(priceAreas).size === priceAreas.length ? 4 : 1
+    for (let i = 0; i < priceAreas.length; i += width) {
+      const group = priceAreas.slice(i, i + width)
+      const warnings = group.map((): string[] => [])
+      const completed = await mapSettledWithConcurrency(group.map((area, index) => ({ area, areaErrors: warnings[index] })), 4,
+        ({ area, areaErrors }) => importArea(area, areaErrors))
+      errors.push(...warnings.flat())
+      for (const area of completed) if (area.status === 'rejected') throw area.reason
+    }
+
+    const result = Object.fromEntries(months) as Record<PriceArea, { imported: number; status: string }>
     const status = errors.length > 0 ? 'completed_with_warnings' : 'completed'
     const { error: finishError } = await supabaseService
       .from('spot_price_import_runs')

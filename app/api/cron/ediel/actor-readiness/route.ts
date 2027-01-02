@@ -1,3 +1,4 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 // This cron route triggers actor readiness and the durable certificate refresh recovery path.
 import { isUuid } from '@/lib/validation/uuid'
 import { timingSafeEqual } from 'node:crypto'
@@ -91,5 +92,5 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
-  return POST(request)
+  return observeScheduledJob(request, () => POST(request))
 }

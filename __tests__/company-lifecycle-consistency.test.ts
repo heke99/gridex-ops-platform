@@ -49,12 +49,16 @@ describe('company lifecycle consistency', () => {
   it('only renders lifecycle actions that are valid for the current company state', () => {
     expect(page).toContain('canTransitionCompanyStatus(currentStatus, status)')
     expect(page).toContain("company.status === 'closed' || company.status === 'deleted_test_only'")
-    expect(page).toContain('Bolaget är terminalt stängt. Inga fler lifecycle-åtgärder är tillåtna.')
+    expect(page).toContain('Bolaget är stängt och kan inte ändras.')
   })
 
   it('makes test deletion a terminal tombstone and refuses it when operational history exists', () => {
-    expect(actions).toContain("status: 'pending_deletion'")
-    expect(actions).toContain("status: 'deleted_test_only'")
+    const gate = readFileSync('supabase/migrations/20270120680657_marked_test_company_only.sql', 'utf8')
+    expect(actions).toContain("closeTestCompany('gridex_close_marked_test_company_v1'")
+    expect(gate).toContain("FOREACH target IN ARRAY ARRAY['pending_deletion','deleted_test_only']")
+    expect(gate).toContain('public.canonical_transition_tenant_lifecycle(p_company_id,target')
+    expect(gate).toContain('company_is_test_v1(c) IS NOT TRUE')
+    expect(page).toContain('mark.exempt && !mark.removedAt')
     expect(actions).toContain('if (blockers.length > 0)')
     expect(actions).toContain("action: 'SUPERADMIN_COMPANY_DELETED_TEST_ONLY'")
     expect(actions).not.toContain("message: blockers.length > 0\n        ? 'Hård radering är avstängd. Bolaget arkiverades")
@@ -67,7 +71,7 @@ describe('company lifecycle consistency', () => {
     // deleted_test_only.
     expect(actions).toContain("nextStatus === 'deleted_test_only'")
     expect(actions).toContain(
-      'Terminal test-radering måste gå via Radera test-/felregistrering så att historikblockerare kontrolleras.',
+      'Välj Stäng felregistrerat testbolag så att bolagets historik kontrolleras.',
     )
     expect(actions).toContain('deleteTestCompanyAction')
   })

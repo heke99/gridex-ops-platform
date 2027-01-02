@@ -1,3 +1,4 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 import { advanceCompletedParent, advanceCompletedWitnessDisposition } from '@/lib/ediel/retention/decisionEvidenceRetention'
 import { advanceSupplyMarketDeadlines } from '@/lib/ediel/flows/supplyMarketTransition'
 import { advancePermissionMarketDeadlines } from '@/lib/ediel/permissions/permissionMarketTransition'
@@ -25,6 +26,7 @@ import { runContractEndNotices } from '@/lib/customer-legal/contractEndNotices'
 import { releaseWaitingNewBusiness } from '@/lib/customer-contracts/releaseWaitingNewBusiness'
 import { runRuleReviewSweep } from '@/lib/ediel/reviews/ruleReviewSweep'
 import { runProductionFinalPayouts, runProductionSpecifications } from '@/lib/production/finalPayouts'
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -89,7 +91,7 @@ async function run(request: NextRequest) {
         return { skippedReason: 'schema_not_deployed' }
       }
       const traceId = randomUUID()
-      console.error('[customer-operations-cron] step failed', { step: name, traceId, error })
+      console.error('[customer-operations-cron] step failed', { step: name, traceId, code: serverErrorCode(error) })
       failedSteps.push({ step: name, trace_id: traceId })
       return { failed: true, code: 'customer_operation_step_failed', trace_id: traceId }
     }
@@ -106,7 +108,6 @@ async function run(request: NextRequest) {
   if (!automationUserConfig.ok) {
     console.error('[customer-operations-cron] automation user configuration invalid', {
       issue: automationUserConfig.issue,
-      message: automationUserConfig.message,
     })
   }
   const actorUserId = automationUserConfig.ok && automationUserConfig.userId ? automationUserConfig.userId : null
@@ -322,5 +323,7 @@ async function run(request: NextRequest) {
   return NextResponse.json({ ok: true, result })
 }
 
-export async function GET(request: NextRequest) { return run(request) }
+export async function GET(request: NextRequest) {
+  return observeScheduledJob(request, () => run(request))
+}
 export async function POST(request: NextRequest) { return run(request) }

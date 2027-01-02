@@ -3,15 +3,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({
   row: {} as Record<string, unknown>,
   writes: [] as Record<string, unknown>[],
-  invoiceFails: false,
-  observedStatus: 2,
+  invoiceFails: false, partial: false, auditFails: false,
+  audits: [] as Record<string, unknown>[],
+
+  observedStatus: 2, observedFinance: 2 as unknown,
   providerEnvironments: [] as string[],
 }))
 
 vi.mock('@/lib/admin/apiGuards', () => ({ requireAdminApiAccess: async () => ({ guard: { userId: 'synthetic-actor', companyId: 'synthetic-company' } }), requireAdminReadableCompany: async () => 'synthetic-company' }))
 vi.mock('@/lib/tenant/scope', () => ({ requireOperationalCompanyId: async () => 'synthetic-company' }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
-  from: () => {
+  from: (table: string) => {
+    if (table === 'audit_logs') return { insert: async (row: Record<string, unknown>) => {
+      if (state.auditFails) return { error: new Error('test audit failure') }
+      state.audits.push(row)
+      return { error: null }
+    } }
     const query = {
       select: () => query, eq: () => query,
       single: async () => ({ data: structuredClone(state.row), error: null }),
@@ -25,9 +32,9 @@ vi.mock('@/lib/integrations/billing/capway/client', () => ({
   createCapwayApticClient: async ({ environment }: { environment: string }) => {
     state.providerEnvironments.push(environment)
     return {
-      getInvoice: async () => { if (state.invoiceFails) throw new Error('synthetic provider private outage detail'); return { status: state.observedStatus, financeStatus: 2 } },
+      getInvoice: async () => { if (state.invoiceFails) throw new Error('synthetic provider private outage detail'); return { status: state.observedStatus, financeStatus: state.observedFinance } },
       getFinancialDetails: async () => ({ synthetic: 'financial' }),
-      getPurchase: async () => ({ synthetic: 'purchase' }),
+      getPurchase: async () => { if (state.partial) throw new Error('synthetic private detail'); return { synthetic: 'purchase' } },
       getRecourse: async () => ({ synthetic: 'recourse' }),
     }
   },
@@ -40,11 +47,13 @@ function call() {
 }
 
 beforeEach(() => {
+  state.observedFinance = 2
   state.row = { id: 'synthetic-item', company_id: 'synthetic-company', provider_invoice_guid: 'synthetic-guid', provider: 'capway_aptic', environment: 'test',
     provider_status: 'paid', purchase_status: 'purchased_without_recourse', status_payload: {
       last_provider_event_occurred_at: '2026-10-12T12:00:00.000Z', last_provider_state: 'paid', last_provider_event_id: 'synthetic-event',
     } }
   state.writes = []
+  state.audits = []; state.partial = false; state.auditFails = false
   state.invoiceFails = false
   state.observedStatus = 2
   state.providerEnvironments = []
@@ -61,6 +70,7 @@ describe('provider status polling preserves authoritative webhook state', () => 
     expect(response.status).toBe(409)
     expect((await response.json()).code).toBe('invoice_provider_status_scope_mismatch')
     expect(state.providerEnvironments).toEqual([])
+    expect(state.audits).toEqual([])
     expect(state.writes).toEqual([])
   })
 
@@ -68,6 +78,9 @@ describe('provider status polling preserves authoritative webhook state', () => 
     state.row.environment = environment
     expect((await call()).status).toBe(200)
     expect(state.providerEnvironments).toEqual([environment])
+    expect(state.audits).toMatchObject([{ company_id: 'synthetic-company', entity_id: 'synthetic-item', actor_user_id: 'synthetic-actor',
+      metadata: { environment, outcome: 'different', observedInvoice: 'unpaid', storedInvoice: 'paid', observedFinance: 'purchased_without_recourse' } }])
+    expect(JSON.stringify(state.audits)).not.toMatch(/synthetic-guid|synthetic-event|synthetic":/)
     expect(state.writes).toEqual([])
   })
 
@@ -78,6 +91,7 @@ describe('provider status polling preserves authoritative webhook state', () => 
     expect(response.status).toBe(503)
     const body = await response.json()
     expect(body.code).toBe('invoice_provider_status_unavailable')
+    expect(state.audits).toMatchObject([{ metadata: { outcome: 'unavailable' } }])
     expect(body.trace_id).toEqual(expect.any(String))
     expect(JSON.stringify(body)).not.toContain('private outage detail')
     expect(state.writes).toEqual([])
@@ -104,4 +118,43 @@ describe('provider status polling preserves authoritative webhook state', () => 
     expect(state.row).toEqual(before)
     expect(state.writes).toEqual([])
   })
+})
+
+it('redovisar ofullständigt svar utan att skriva om fakturan', async () => {
+  state.partial = true
+  const result = await call()
+  expect(result.status).toBe(200)
+  expect((await result.json()).data.reconciliation.outcome).toBe('incomplete')
+  expect(state.audits).toMatchObject([{ metadata: { outcome: 'incomplete', unavailable: ['purchase'] } }])
+  expect(JSON.stringify(state.audits)).not.toContain('private detail')
+  expect(state.writes).toEqual([])
+})
+
+it('bekräftar inte en avstämning som inte kunde sparas', async () => {
+  state.auditFails = true
+  expect((await call()).status).toBe(500)
+  expect(state.writes).toEqual([])
+})
+
+it('skiljer lika besked från okänd status', async () => {
+  state.observedStatus = 1
+  await call()
+  state.observedStatus = -1
+  await call()
+  expect(state.audits).toMatchObject([{ metadata: { outcome: 'matched' } }, { metadata: { outcome: 'unknown' } }])
+})
+
+it.each([
+  ['NotPurchasedWithoutRecourse', 'purchased_without_recourse'],
+  ['ServiceUnavailable', 'service'],
+  ['PledgedLater', 'pledged'],
+  [['2'], 'purchased_without_recourse'],
+])('sparar inte okänt finansieringsbesked %j som matchning', async (value, stored) => {
+  state.observedStatus = 1
+  state.observedFinance = value
+  state.row.purchase_status = stored
+  const body = await (await call()).json()
+  expect(body.data.financeStatus).toBe('unknown')
+  expect(state.audits).toMatchObject([{ metadata: { outcome: 'unknown', observedFinance: 'unknown' } }])
+  expect(state.writes).toEqual([])
 })

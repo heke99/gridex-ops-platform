@@ -33,6 +33,26 @@
       "file": "scripts/ediel-ops04-controlled-send-native.test.ts",
       "config": "scripts/ediel-ops04-controlled-send-native.config.ts",
       "reason": "needs its own config, which creates the worker loopback PKI"
+    },
+    {
+      "file": "scripts/ediel-at-z02-supplier-native.test.ts",
+      "reason": "Own fresh stack to balance native load (1223.63 s in run 53151240505)"
+    },
+    {
+      "file": "scripts/billing-consolidated-invoice-native.test.ts",
+      "reason": "Own fresh stack to balance native load (566.33 s in run 53151240505)"
+    },
+    {
+      "file": "scripts/ediel-cancellation-public-acceptance-native.test.ts",
+      "reason": "Own fresh stack to balance native load (555.6 s in run 53151240505)"
+    },
+    {
+      "file": "scripts/ediel-at-z03l-z03lk-supplier-native.test.ts",
+      "reason": "Own fresh stack to balance native load (278.58 s in run 53151240505)"
+    },
+    {
+      "file": "scripts/ediel-at-z04c-supplier-prohibited-native.test.ts",
+      "reason": "Own fresh stack to balance native load (245.39 s in run 53151240505)"
     }
   ],
   "not_applicable": {

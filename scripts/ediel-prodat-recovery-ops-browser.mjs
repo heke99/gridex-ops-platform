@@ -19,7 +19,7 @@ const browser=await chromium.launch({headless:true}),context=await browser.newCo
 const results={codeSha,browser:'Playwright Chromium actual UI',messageId,checks:[],authorityProvenance:env.GRIDEX_EDIEL_RECOVERY_SOURCE_PROVENANCE??'NOT_SUPPLIED',prepare:ackId?'REQUESTED':'NOT_RUN',queue:allowedQueue?'REQUESTED':'NOT_RUN'}
 try{
  await page.goto(`${base.replace(/\/$/,'')}/admin/ediel/prodat-recovery?messageId=${messageId}`,{waitUntil:'networkidle'})
- await page.getByRole('heading',{name:'PRODAT-rättelse',exact:true}).waitFor()
+ await page.getByRole('heading',{name:'Rätta avtalsärenden',exact:true}).waitFor()
  const section=page.getByRole('heading',{name:'1. Läs original eller sparad rättelse'}).locator('..')
  await section.getByLabel('Beständigt meddelande',{exact:true}).selectOption(messageId)
  await section.getByRole('button',{name:'Återläs status och originalinnehåll',exact:true}).click()

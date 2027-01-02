@@ -152,6 +152,34 @@ describe('webhook dispatch claim lifecycle', () => {
     expect(m.deliveries[0]).toMatchObject({ status: 'blocked_tenant_state', blocked_reason: 'tenant_closed' })
   })
 
+  it('behåller tidigare försök och släpper bara oskickade besked när stoppet kommer mitt i en körning', async () => {
+    const ok = { allowed: true, company_status: 'active' }
+    const pause = { allowed: false, company_status: 'active', reason_code: 'platform_outbound_paused' }
+    m.decision.mockResolvedValueOnce(ok).mockResolvedValueOnce(ok).mockResolvedValueOnce(ok)
+      .mockResolvedValueOnce(ok).mockResolvedValueOnce(pause)
+    const retry = structuredClone(m.deliveries[1])
+    expect(await dispatchDueWebhookDeliveries()).toMatchObject({ processed: 1, sent: 1, failed: 0, released: 1 })
+    expect(m.deliveries[0]).toMatchObject({ status: 'sent', attempts: 1 })
+    expect(m.deliveries[1]).toMatchObject(retry)
+    expect(await dispatchDueWebhookDeliveries()).toMatchObject({ processed: 1, sent: 1 })
+    expect(m.deliveries[1]).toMatchObject({ status: 'sent', attempts: 2 })
+    expect(m.transport.mock.calls.map(([post]) => post.url)).toEqual(m.subscriptions.slice(0, 2).map(row => row.endpoint_url))
+  })
+
+  it('börjar inte skicka om tiden tog slut under sista kontrollen', async () => {
+    let now = Date.now()
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const ok = { allowed: true, company_status: 'active' }
+    m.decision.mockResolvedValueOnce(ok).mockResolvedValueOnce(ok).mockImplementationOnce(async () => {
+      now += 1_500
+      return ok
+    })
+    expect(await dispatchDueWebhookDeliveries(25, { budgetMs: 2_000 })).toMatchObject({ processed: 0, sent: 0, released: 2 })
+    expect(m.transport).not.toHaveBeenCalled()
+    expect(m.deliveries[0]).toMatchObject({ status: 'queued', attempts: 0, locked_by: null })
+    expect(m.deliveries[1]).toMatchObject({ status: 'failed', attempts: 1, locked_by: null })
+  })
+
   it('releases unstarted jobs instead of holding them past the worker budget (API-126)', async () => {
     let clock = 1_000_000
     vi.spyOn(Date, 'now').mockImplementation(() => clock)

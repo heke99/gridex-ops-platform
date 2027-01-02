@@ -101,10 +101,10 @@ export default function EdielReceiverPresetPicker({
  {selectedPreset ? (
  <div className="mt-3 grid gap-2 md:grid-cols-2">
  <div className="rounded-lg border border-slate-200 bg-white p-2 text-xs text-slate-700">
- Receiver Ediel-id: {selectedPreset.receiverEdielId ?? '—'}
+ Mottagarens nummer i Ediel {selectedPreset.receiverEdielId ?? '—'}
  </div>
  <div className="rounded-lg border border-slate-200 bg-white p-2 text-xs text-slate-700">
- Receiver name: {selectedPreset.receiverName ?? '—'}
+ Mottagarens namn {selectedPreset.receiverName ?? '—'}
  </div>
  <div className="rounded-lg border border-slate-200 bg-white p-2 text-xs text-slate-700">
  Subaddress: {selectedPreset.receiverSubAddress ?? '—'}

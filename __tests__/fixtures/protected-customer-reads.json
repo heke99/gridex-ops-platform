@@ -109,6 +109,7 @@
  "lib/partner-api/business.ts": 1,
  "lib/partner-api/core.ts": 2,
  "lib/partner-api/simple.ts": 2,
+ "lib/staff-api/customerChildPages.ts": 2,
  "lib/website/customerApplicationCommunication.ts": 1,
  "lib/website/customerApplicationLegal.ts": 2,
  "lib/website/customerApplicationOnboarding.ts": 1,

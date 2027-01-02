@@ -601,7 +601,7 @@ export async function resolveOrCreateCurrentSupplierForIntake(params: {
       orgNumber: params.currentSupplierOrgNumber,
       warnings: [
         ...warnings,
-        "Vald elleverantör kunde inte hittas i verifierad masterdata. Kund sparas utan verifierad nuvarande leverantör.",
+        "Den valda elleverantören kunde inte bekräftas. Kontrollera nuvarande elleverantör på kundkortet.",
       ],
     };
   }
@@ -852,12 +852,12 @@ export function validateCreateCustomerParams(
   }
 
   if (normalizedCountry.length !== 2) {
-    errors.country = "Land ska sparas som ISO-kod, till exempel SE.";
+    errors.country = "Ange land med två bokstäver, till exempel SE för Sverige.";
   }
 
   if (normalizedBillingCountry.length !== 2) {
     errors.billingCountry =
-      "Fakturaland ska sparas som ISO-kod, till exempel SE.";
+      "Ange fakturaland med två bokstäver, till exempel SE för Sverige.";
   }
 
   if (annualConsumptionKwh !== null && annualConsumptionKwh < 0) {

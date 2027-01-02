@@ -11,7 +11,7 @@ export function FirstSendOwner({ companyId, view }: { companyId: string; view: F
     {!view ? <p role="alert">Det gick inte att läsa vem som är utsedd. Läs in sidan igen.</p> : <>
       <p>{view.currentName ? <>Utsedd nu: <strong>{view.currentName}</strong></> : 'Ingen är utsedd. De första mejlen till kunder väntar tills någon är det.'}</p>
       {view.candidates.length ? <form action={assignFirstSendOwnerAction.bind(null, companyId)} className="space-y-3">
-        <label className="block font-medium">Ägare i bolaget
+        <label className="block font-medium">Person som får godkänna
           <select name="owner_membership" required defaultValue={view.currentMembershipId ?? (view.candidates.length === 1 ? view.candidates[0].membershipId : '')} className="mt-1 block w-full max-w-xl rounded-xl border border-slate-300 px-3 py-2 font-normal">
             <option value="" disabled>Välj person</option>
             {view.candidates.map(person => <option key={person.membershipId} value={person.membershipId}>{person.name}{person.self ? ' (du)' : ''}</option>)}
@@ -19,7 +19,7 @@ export function FirstSendOwner({ companyId, view }: { companyId: string; view: F
         </label>
         {view.startsOver ? <p className="text-amber-900">Byter du person måste den nya godkänna en första anmälan igen. Innan dess kan inga nya elavtal signeras.</p> : null}
         <PendingButton className="min-h-11 rounded-xl bg-emerald-700 px-4 py-2 font-semibold text-white" pendingLabel="Sparar">Utse den som godkänner</PendingButton>
-      </form> : <p>Bolaget har ingen aktiv ägare med inloggning och behörighet till byten. <Link href={`/admin/companies/${companyId}/users`} className="font-semibold underline">Lägg till en ägare</Link> först.</p>}
+      </form> : <p>Ingen person är klar att godkänna. Kontrollera att den första bolagsansvariga har godkänt inbjudan och har rätt att hantera byten. <Link href={`/admin/companies/${companyId}/users`} className="font-semibold underline">Kontrollera bolagets användare</Link>.</p>}
     </>}
   </section>
 }

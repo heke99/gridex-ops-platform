@@ -1,3 +1,4 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 // Settles the grid owners against the latest registry file. Then checks their certificates in the
 // published registry, a few per run and one at a time.
 import { NextRequest, NextResponse } from 'next/server'
@@ -11,6 +12,10 @@ export const maxDuration = 300
 const REGISTRY_LIMIT_MS = 90_000
 
 export async function GET(request: NextRequest) {
+  return observeScheduledJob(request, () => executeScheduledJob(request))
+}
+
+async function executeScheduledJob(request: NextRequest) {
   if (!authorizeScheduledRequest({ request, dedicatedSecretEnv: 'EDIEL_CRL_REFRESH_CRON_SECRET' })) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 })
   }

@@ -2,6 +2,8 @@
 export type PermissionRequirement = {
   anyOf?: string[]
   allOf?: string[]
+  /** At least one non-empty group must be satisfied in full. */
+  anyOfGroups?: string[][]
 }
 
 export type AdminPageKey =
@@ -203,6 +205,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     label: 'Plattformsägare',
     description: 'Full intern åtkomst inklusive accessmodell, användare, pricing, drift och revision.',
     permissions: [
+      'contracts.request_signature',
       'users.read',
       'users.write',
       'tenants.read',
@@ -275,6 +278,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     label: 'Bolagsansvarig',
     description: 'Administrerar användare och dagliga flöden inom sitt eget elhandelsbolag.',
     permissions: [
+      'contracts.request_signature',
       'users.read',
       'users.write',
       'customers.move_out.register',
@@ -442,6 +446,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     label: 'Kundtjänstchef',
     description: 'Överblick över kundbilden med operativ läsning och begränsad skrivåtkomst i kundnära flöden.',
     permissions: [
+      'contracts.request_signature',
       'users.read',
       'customers.read',
       'customers.write',
@@ -469,6 +474,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     label: 'Kundtjänst',
     description: 'Supportroll med läsåtkomst till kund- och operationsbild samt dokumenthantering.',
     permissions: [
+      'contracts.request_signature',
       'customers.read',
       'contracts.read',
       'documents.read',
@@ -622,6 +628,9 @@ export function hasPermissionRequirement(
   if (!requirement) return true
 
   const current = new Set(currentPermissions)
+  if (requirement.anyOfGroups && !requirement.anyOfGroups.some(
+    group => group.length > 0 && group.every(permission => current.has(permission))
+  )) return false
   const allOf = requirement.allOf ?? []
   const anyOf = requirement.anyOf ?? []
 

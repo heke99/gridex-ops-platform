@@ -1,8 +1,10 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { NextRequest } from 'next/server'
 import { customerPortalJson } from '@/lib/customer-portal/externalApi'
 import { dispatchDueWebhookDeliveries } from '@/lib/integrations/webhooks'
 import { processDomainEventWebhookFanout } from '@/lib/events/domainEvents'
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -44,13 +46,13 @@ async function run(request: NextRequest) {
     return customerPortalJson({ data: { fanout, deliveries } })
   } catch (error) {
     const traceId = randomUUID()
-    console.error('[webhook-dispatch] failed', { traceId, error })
+    console.error('[webhook-dispatch] failed', { traceId, code: serverErrorCode(error) })
     return customerPortalJson({ error: 'Webhook-dispatch kunde inte slutföras.', code: 'webhook_dispatch_failed', trace_id: traceId }, { status: 500 })
   }
 }
 
 export async function GET(request: NextRequest) {
-  return run(request)
+  return observeScheduledJob(request, () => run(request))
 }
 
 export async function POST(request: NextRequest) {

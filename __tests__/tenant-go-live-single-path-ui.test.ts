@@ -6,7 +6,7 @@ const page = readFileSync('app/admin/platform/api-clients/page.tsx', 'utf8')
 
 describe('tenant go-live operator UX', () => {
   it('uses one primary go-live action and keeps technical settings secondary', () => {
-    expect(form).toContain('Sätt bolaget live')
+    expect(form).toContain('Anslut bolagets hemsida')
     expect(form).toContain('Avancerat · normalt behöver du inte ändra detta')
     expect(form).toContain('id="tenant-go-live"')
     expect(form).toContain('name="allowedOrigins"')
@@ -14,12 +14,12 @@ describe('tenant go-live operator UX', () => {
   })
 
   it('shows blockers as actionable remediation instead of raw dead ends', () => {
-    expect(form).toContain('Det här blockerar live')
+    expect(form).toContain('Det här behöver du ordna före start')
     expect(form).toContain('remediationForMessage')
     expect(form).toContain('Gå till avtal')
     expect(form).toContain('Gå till juridik')
     expect(form).toContain('Gå till anläggningsflöde')
-    expect(form).toContain('Åtgärda blockerarna och kör sedan samma')
+    expect(form).toContain('När du har rättat uppgifterna väljer du')
   })
 
   it('loads canonical launch readiness on existing tenant clients', () => {
@@ -27,14 +27,14 @@ describe('tenant go-live operator UX', () => {
     expect(page).toContain('isTenantWebsiteIntegrationClient')
     expect(page).toContain("from '@/lib/integrations/tenantWebsiteClient'")
     expect(page).toContain("client.status === 'active' && client.launch_ready === true")
-    expect(page).toContain('Status & blockerare')
+    expect(page).toContain('Status och hinder')
   })
 
   it('routes blocked tenant clients back to canonical go-live instead of generic activation', () => {
-    expect(page).toContain('Sätt live / revalidera')
-    expect(page).toContain('Skapa ny live-klient')
+    expect(page).toContain('Starta eller kontrollera igen')
+    expect(page).toContain('Skapa en ny anslutning')
     expect(page).toContain('goLiveHref(client.company_id)')
-    expect(page).toContain('Du ska inte behöva aktivera klienter, readiness eller capabilities med separata knappar.')
+    expect(page).toContain('Här ansluter du ett bolag i ett steg.')
   })
 
   it('prefills the selected tenant but clears tenant-specific values when switching companies', () => {

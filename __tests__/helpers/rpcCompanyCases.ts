@@ -206,6 +206,23 @@ const exportCompany = (provider: string) => both('public.companies', `invoice_ex
 const invoiceItem = `update public.invoice_export_items i set status='pending',environment='test',provider='capway_aptic',export_file_id=null,metadata='{}',export_run_id=(select r.id from public.invoice_export_runs r where r.company_id=i.company_id limit 1),
     billing_underlay_id=(select u.id from public.billing_underlays u where u.company_id=i.company_id limit 1);
   update public.invoice_export_runs set environment='test',provider='capway_aptic'; update public.customer_invoices v set status='draft',metadata='{}',partner_invoice_reference=v.id::text,invoice_export_item_id=(select i.id from public.invoice_export_items i where i.company_id=v.company_id limit 1)`
+const capwayStamp = '2027-01-01T10:00:00Z'
+const capwayCompany = `${exportCompany('capway_aptic')};
+  update public.companies set is_active=true,status='active',outbound_frozen=false,outbound_frozen_channels='{}'`
+/** Båda bolagen har ett godkänt men oskickat utkast med ett öppet ärende och ett giltigt lås. */
+const capwayRetry = `${FINANCE_CATALOG}; ${capwayCompany}; ${invoiceItem};
+  delete from gridex_invoice_groups.sources; delete from gridex_billing_source.price_series_reservation_members;
+  delete from public.invoice_export_attempts; delete from gridex_capway_dispatch.entries;
+  update public.invoice_export_items i set customer_id=(select c.id from public.customers c where c.company_id=i.company_id limit 1),
+    status='needs_review',error_code='capway_codes_review',metadata='{"approval":{"status":"approved"}}',attempt_count=0,last_attempt_at=null,
+    provider_delivery_uncertain=false,provider_request_id=null,provider_confirmed_at=null,provider_invoice_guid=null,provider_invoice_number=null,
+    provider_invoice_id=null,provider_purchase_confirmed_at=null,response_payload='{}',sent_at=null,updated_at='${capwayStamp}';
+  update public.customer_invoices v set customer_id=i.customer_id,metadata=i.metadata,invoice_number=null,issued_at=null,paid_at=null,
+    partner_invoice_reference='pending:'||i.id::text,amount_to_pay=null from public.invoice_export_items i where v.company_id=i.company_id;
+  update public.customer_operation_tasks t set task_type='capway_codes_review',status='action_required',resolved_at=null,customer_id=v.customer_id,
+    metadata=jsonb_build_object('invoiceId',v.id,'invoiceExportItemId',v.invoice_export_item_id) from public.customer_invoices v where v.company_id=t.company_id;
+  insert into public.automation_locks(company_id,lock_key,lock_token,expires_at)
+    select company_id,'approved-invoice:'||company_id::text||':'||id::text,'${LOCK}',now()+interval '1 hour' from public.invoice_export_items`
 const specification = `delete from public.customer_operation_tasks where task_type='production_specification';
   insert into public.customer_operation_tasks(company_id,customer_id,task_type,title,metadata) select distinct on (i.company_id) i.company_id,i.customer_id,'production_specification','Prov',jsonb_build_object('itemId',i.id,'invoiceId',i.id,'documentIds','[]'::jsonb,'billingMonth','2026-12') from public.customer_invoices i where i.customer_id is not null order by i.company_id,i.id`
 /** Partnern har krediterat en faktura som produktionen hade höjt. Alla uppgifter i bolaget gäller den fakturan. */
@@ -350,6 +367,47 @@ const websiteOffer = (graph: SeedGraph) => (['A', 'B'] as const).map(side => {
 }).join(';')
 
 export const CASES: Record<string, Case | Case[]> = {
+  ediel_record_initial_meter_exchange_v1: {
+    args: pick => ({ p_message_id: pick('ediel_messages'), p_case_id: pick('ediel_inbound_cases'), p_expected_hash: 'a'.repeat(64) }),
+    prepare: () => `${message('PRODAT', 'Z10')};
+      update public.ediel_inbound_cases c set ediel_message_id=m.id, message_family='PRODAT',message_code='Z10',status='pending_review',reviewed_at=null,reviewed_by=null
+       from public.ediel_messages m where c.company_id=m.company_id`,
+  },
+  gridex_staff_customer_visible_addresses_v2: { args: () => ({ p_offset: 0, p_limit: 101 }) },
+  ediel_register_ai_list_trial_v1: { args: pick => ({ p_legal_actor_id: pick('companies') }) },
+  gridex_reserve_manual_capway_purchase_v1: {
+    args: pick => ({
+      p_invoice_export_item_id: pick('invoice_export_items'), p_export_run_id: pick('invoice_export_runs'),
+      p_environment: 'test', p_invoice_guid: 'prov-123', p_financing_mode: 'factoring_with_recourse',
+      p_expected_updated_at: capwayStamp, p_expected_provider_status: 'sent', p_expected_purchase_status: 'service',
+    }),
+    prepare: () => `${FINANCE_CATALOG}; ${capwayCompany}; ${invoiceItem};
+      update public.invoice_export_items set status='sent',provider_invoice_guid='prov-123',provider_status='sent',
+        purchase_status='service',provider_purchase_confirmed_at=null,response_payload='{}',updated_at='${capwayStamp}'`,
+  },
+  gridex_resume_capway_review_v1: {
+    args: pick => ({ p_item_id: pick('invoice_export_items'), p_expected_at: capwayStamp }),
+    prepare: () => capwayRetry,
+  },
+  gridex_save_capway_codes_v1: {
+    args: pick => ({
+      p_connection_id: pick('billing_provider_connections'), p_environment: 'test', p_expected_at: capwayStamp,
+      p_codes: { default_service: 'F', default_preferred_channel: 'Email', default_payment_product_code: 'I',
+        default_payment_code: null, default_form_code: null, default_print_code: null },
+    }),
+    prepare: () => `${capwayCompany};
+      update public.billing_provider_connections set provider='capway_aptic',environment='test',settings='{}',updated_at='${capwayStamp}'`,
+  },
+  // Här är p_run_id ett eget kvittonummer, inte en rad i billing_automation_runs. Bolagen i listan styr åtkomsten.
+  gridex_portal_retention_preview_batch_v1: {
+    args: pick => ({ p_run_id: '54000000-0000-4000-8000-000000000001', p_company_ids: [pick('companies')] }),
+  },
+  gridex_close_marked_test_company_v1: { args: pick => ({ p_mark_id: pick('companies') }) },
+  gridex_confirm_grid_owner_party_v1: {
+    args: pick => ({ p_agreement_id: pick('grid_owners'), p_original_checked:true, p_kind:'party', p_name:'Provnät', p_revision:0 }),
+    prepare: () => `insert into public.grid_owner_access_agreements(id,company_id,grid_owner_id,status,signed_at,external_agreement_number)
+      select id,company_id,id,'active',now()-interval '1 day','Avtal' from public.grid_owners where company_id is not null`,
+  },
   gridex_last_resort_read_v1: {
     args: pick => ({ p_case_id: pick('customer_cases'), p_point_reference: null }),
     prepare: () => `update public.customer_cases c set source_business_process='last_resort_supply',metering_point_id=p.id
@@ -641,6 +699,38 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_undo_invoice_file_handoff_v1: { args: handoffArgs, prepare: () => handoffDone },
   gridex_close_customer_lifecycle_v1: [{ args: () => ({ p_mode: 'terminate' }) }, { args: () => ({ p_mode: 'move_out', p_create_follow_up_task: true }) }],
   gridex_confirmed_switch_ahead_v1: { prepare: () => confirmedAhead },
+  ediel_scoped_capability_readiness_v1: {
+    args: pick => ({ p_legal_actor_id: pick('companies'), p_actor_role: 'electricity_supplier', p_family: 'PRODAT', p_code: 'Z03',
+      p_subtype: 'L', p_assignment_id: null, p_release_sha: 'a'.repeat(64), p_rulepack_hash: 'b'.repeat(64) }),
+    prepare: () => "update public.ediel_messages set environment='production',direction='outbound',message_family='PRODAT',message_code='Z03'",
+  },
+  gridex_end_customer_on_request_v1: [
+    { args: () => ({ p_mode: 'terminate', p_ended_by: 'customer' }) },
+    { args: () => ({ p_mode: 'archive', p_ended_by: 'switch' }) },
+  ],
+  // Båda bolagen har ett öppet ärende om samma kund, som inte längre finns. Bara bolag A:s ärende får stängas.
+  gridex_reconcile_data_quality_v1: {
+    prepare: () => `update public.data_quality_issues set source='gridex_data_quality',status='open',issue_type='missing_customer_contract',
+      entity_type='customer',entity_id='${REQUEST}',resolved_at=null`,
+  },
+  gridex_data_quality_source_exists_v1: [
+    ['metering_point', 'metering_points'], ['customer', 'customers'], ['metering_value', 'metering_values'],
+    ['ediel_message', 'ediel_messages'], ['grid_owner_data_request', 'grid_owner_data_requests'],
+  ].map(([type, table]) => ({ args: pick => ({ p_entity_type: type, p_entity_id: pick(table) }) })),
+  // Anläggningen har både förbrukning och produktion, så att kundens avtal avgör riktningen.
+  gridex_metering_day_direction_v1: {
+    args: () => ({ p_from: '2026-12-01T23:00:00Z', p_to: '2026-12-02T23:00:00Z' }),
+    prepare: () => `${estimatePoint}; update public.metering_points set product_direction='mixed';
+      update public.customer_supply_periods set customer_contract_id=null,market_start_at=null,market_end_at=null,actual_start_date=null,actual_end_date=null,source='manual';
+      update public.customer_contracts k set customer_id=s.customer_id,metering_point_id=s.metering_point_id,status='active',energy_direction='consumption',
+        actual_start_date='2026-01-01',ends_at=null from public.customer_supply_periods s where s.company_id=k.company_id and s.contract_id=k.id`,
+  },
+  // Kunden och avtalet hör ihop hos båda bolagen. En främmande rad ska nekas exakt som en okänd.
+  gridex_queue_customer_contract_signature_command_v1: {
+    actor: 'platform',
+    args: () => ({ p_recipient_email: 'recipient@example.invalid', p_channel: 'internal', p_expires_in_hours: 24, p_command_id: null, p_expected_request_id: null }),
+    prepare: () => `update public.customer_contracts k set customer_id=c.id from public.customers c where c.company_id=k.company_id`,
+  },
   gridex_end_customer_keep_switch_v1: [ending('archive', 'company'), ending('terminate', 'customer'), ending('move_out', 'company')],
   gridex_register_customer_lifecycle_decision_v1: [decision('withdrawal', 'customer'), decision('withdrawal', 'contract', 'customer_contracts'), decision('cancelled', 'contract', 'customer_contracts'),
     decision('withdrawal', 'site', 'customer_sites'), decision('withdrawal', 'metering_point', 'metering_points')],
@@ -948,6 +1038,15 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_register_e66_av10_terms_v1: { args: () => ({ p_role: 'DDQ', p_product: 'E66-peak' }) },
   gridex_retry_switch_start_v1: { args: () => ({ p_previous: '2026-12-01', p_new: '2027-01-15', p_first: '2027-01-15', p_confirmed_by: null }), prepare: () => `${both('public.supplier_switch_requests', "request_type='switch',prodat_variant='L',z03_variant='L',status='queued',requested_start_date='2026-12-01',outbound_z03_message_id=null,submitted_at=null,completed_at=null,confirmed_start_date=null")};
     ${both('public.customer_contracts', "status='signed',requested_start_mode='earliest_possible',requested_start_date='2026-12-01',calculated_earliest_start_date='2026-12-01'")}; ${message('UTILTS', 'E66')}` },
+  gridex_store_missing_forecast_batch_v1: {
+    args: pick => ({ p_run_id: pick('forecast_runs'), p_point_ids: [pick('metering_points')],
+      p_period_start: '2026-12-01', p_period_end: '2027-01-01' }),
+    prepare: () => `delete from public.forecast_run_items;
+      update public.forecast_runs set forecast_type='consumption', status='running', period_start='2026-12-01', period_end='2027-01-01';
+      update public.metering_points set status='active', estimated_annual_consumption_kwh=null;
+      update public.customer_sites set annual_consumption_kwh=null;
+      update public.metering_values set period_start='2024-01-01',period_end='2024-01-02'`,
+  },
   gridex_forecast_metering_period_totals_v1: { args: () => ({ p_period_start: '2026-12-01T00:00:00Z', p_period_end: '2026-12-31T00:00:00Z' }), prepare: () => both('public.metering_values', "period_start='2026-12-05T00:00:00Z',period_end='2026-12-05T01:00:00Z',value_kwh=3,permission_id=null,source_ediel_message_id=null,source_message_id=null") + '; delete from public.metering_value_sources' },
   gridex_forecast_metering_history_v1: { args: () => ({ p_from: '2026-12-01', p_to: '2026-12-01' }), prepare: () => both('public.metering_values', "period_start='2026-12-05T00:00:00Z',period_end='2026-12-05T01:00:00Z',value_kwh=3,is_current=true,reading_type='consumption',permission_id=null,source_ediel_message_id=null,source_message_id=null") + '; delete from public.metering_value_sources' },
   gridex_publish_market_price_preview_v2: { args: () => ({ p_price_area: 'SE3', p_reference_period: 'latest_complete_day', p_stale_after: '2026-12-02T00:00:00Z', p_source_summary_ids: [] }) },

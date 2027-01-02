@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { OperationFailure } from '@/components/admin/OperationFailure'
 import { getAdminPageRequirement } from '@/lib/admin/accessModel'
@@ -481,7 +482,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  >
  <option value="all">Alla kanaler</option>
- <option value="partner_api">Partner API</option>
+ <option value="partner_api">Partneranslutning</option>
  <option value="ediel_partner">Ediel partner</option>
  <option value="file_export">Filexport</option>
  <option value="email_manual">Manuell e-post</option>
@@ -632,7 +633,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  href={`/admin/messages/${linkedMessage.id}`}
  className="text-emerald-700 underline-offset-2 hover:underline "
  >
- {linkedMessage.message_family} {linkedMessage.message_code} ·{' '}
+ {edielMessageTypeLabel(linkedMessage.message_family, linkedMessage.message_code)} ·{' '}
  {formatStatusLabel(linkedMessage.status)}
  </Link>
  ) : (
@@ -690,7 +691,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  </div>
 
  </details>
- {linkedMessage ? <p className="mt-2 text-sm text-slate-700">Meddelandestatus: {formatStatusLabel(linkedMessage.status)} · {linkedMessage.message_family} {linkedMessage.message_code}</p> : null}
+ {linkedMessage ? <p className="mt-2 text-sm text-slate-700">Meddelandestatus: {formatStatusLabel(linkedMessage.status)} · {edielMessageTypeLabel(linkedMessage.message_family, linkedMessage.message_code)}</p> : null}
  {request.channel_type === 'unresolved' ? (
  <div className="mt-4 rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700 ">
  Utskicket saknar en aktiv kommunikationsväg. Kontrollera mottagare och kommunikationsväg innan ärendet behandlas igen.

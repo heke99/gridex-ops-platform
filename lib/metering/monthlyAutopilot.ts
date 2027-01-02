@@ -5,7 +5,7 @@ import { createGridOwnerDataRequest } from '@/lib/cis/db'
 import { ensureAndPrepareUtiltsFromDataRequest } from '@/lib/cis/edielAutomation'
 import { findBestCommunicationRoute } from '@/lib/cis/db-routes'
 import { createCustomerDataTask } from '@/lib/customers/dataTasks'
-import { evaluateMeteringCompletenessForMonth } from '@/lib/metering/validation'
+import { evaluateMeteringCompletenessForMonth, groupedMeteringCheck } from '@/lib/metering/validation'
 import { evaluateMeteringResolutionRequirement, loadMeteringResolutionRequirements } from '@/lib/metering/contractMeteringResolution'
 import { stockholmMonthBounds } from '@/lib/time/stockholm'
 import { e73RequestAllowed } from '@/lib/metering/e73Timing'
@@ -126,6 +126,16 @@ export async function runMeteringMarketDataAutopilot(input: {
   // Mätpunkter där den nuvarande kunden redan har en begäran, eller en uppgift om att göra den.
   const requestByPoint = new Map<string, string | null>()
 
+  const checks = new Map<string, typeof evaluateMeteringCompletenessForMonth>()
+  // Only share absence during the waiting period. A later request or draft
+  // review must always have its own fresh read for the individual point.
+  const canWait = points.length >= 8 && !input.internalDrafts && !e73RequestAllowed(bounds.end, input.now ?? new Date())
+  for (let offset = 0; canWait && offset < points.length; offset += 250) {
+    const ids = points.slice(offset, offset + 250).map(point => point.id)
+    if (ids.length < 8) continue
+    const check = groupedMeteringCheck(ids)
+    for (const id of ids) checks.set(id, check)
+  }
   const checkPoint = async (point: MeteringPointRow, customerId: string | null) => {
     const former = customerId !== text(point.customer_id)
     const siteId = text(point.customer_site_id) ?? text(point.site_id)
@@ -167,7 +177,11 @@ export async function runMeteringMarketDataAutopilot(input: {
       : requirements.get(point.id)
     const requirement = periods?.find(period => period.requirement)?.requirement ?? fallback
     const productionPoint = (point.product_direction ?? point.measurement_type) === 'production'
-    const completeness = await evaluateMeteringCompletenessForMonth({
+    const waiting = canWait && !e73RequestAllowed(bounds.end, input.now ?? new Date())
+    const check = waiting
+      ? checks.get(point.id) ?? evaluateMeteringCompletenessForMonth
+      : evaluateMeteringCompletenessForMonth
+    const completeness = await check({
       companyId: input.companyId,
       billingMonth: input.billingMonth,
       meteringPoints: (periods ?? [{ customerId, expectedPeriod: undefined, requirement: undefined }]).map(period => {
@@ -234,7 +248,7 @@ export async function runMeteringMarketDataAutopilot(input: {
       return
     }
 
-    if (missing && !e73RequestAllowed(bounds.end, input.now ?? new Date())) {
+    if (missing && (waiting || !e73RequestAllowed(bounds.end, input.now ?? new Date()))) {
       decisions.push({ meteringPointId: point.id, customerId, decision: 'WAIT', issueCodes })
       return
     }

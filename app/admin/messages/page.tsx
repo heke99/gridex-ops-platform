@@ -5,7 +5,7 @@ import AdminHeader from '@/components/admin/AdminHeader'
 import { requireAdminPageKeyAccess, isPlatformAdminContext } from '@/lib/admin/guards'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import { supabaseService } from '@/lib/supabase/service'
-import { gridexBusinessMessageLabel } from '@/lib/ediel/businessLabels'
+import { edielMessageTypeLabel, gridexBusinessMessageLabel } from '@/lib/ediel/businessLabels'
 import { formatAdminDateTime } from '@/lib/ui/format'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 
@@ -432,7 +432,7 @@ export default async function MessagesPage({ searchParams }: PageProps) {
                   {isPlatformAdmin ? (
                     <details className="mt-2 break-words text-xs text-slate-600"><summary className="cursor-pointer font-semibold">Tekniska referenser</summary><div className="mt-2 space-y-1 font-mono">
                       <div>Utskick: {row.id}</div>
-                      {row.ediel_route_profile_id ? <div>route_profile: {row.ediel_route_profile_id}</div> : null}
+                      {row.ediel_route_profile_id ? <div>Meddelandeväg {row.ediel_route_profile_id}</div> : null}
                       {row.source_type ? <div>source: {row.source_type} / {row.source_id?.slice(0, 8)}</div> : null}
                     </div></details>
                   ) : null}
@@ -502,7 +502,7 @@ export default async function MessagesPage({ searchParams }: PageProps) {
                       <Pill
                         text={
                           isPlatformAdmin
-                            ? `${message.message_family ?? '—'} ${message.message_code ?? ''}`.trim()
+                            ? edielMessageTypeLabel(message.message_family ?? '—', message.message_code)
                             : gridexBusinessMessageLabel(
                                 { family: message.message_family, code: message.message_code },
                                 'tenant',

@@ -56,7 +56,9 @@ async function resolveCoverage(seed:SourceOwnerSeed,wire:StructuralSourceWire,re
   const epoch=instant(readset.timeline.ledgerStartedAt),cutoff=instant(readset.timeline.cutoffAt)
   if(epoch===null||cutoff===null)throw new Error('structure_review_ledger_unknown')
   const eligible:{anchor:Anchor;coverage:StructuralCoverage}[]=[]
-  for(const anchor of anchors(readset,wire)){
+  const candidates=anchors(readset,wire)
+  if(!candidates.length && !readset.unresolvedSources && wire.businessCase==='meter_exchange')return null
+  for(const anchor of candidates){
     const old=anchor.business
     if(old.meteringPointId!==point.id||old.siteId!==point.site_id||old.customerId!==point.customer_id
       ||!isEvidenceUuid(old.switchRequestId)||!isEvidenceUuid(old.supplyPeriodId))continue
@@ -113,7 +115,7 @@ function replacementFor(readset:StructuralReadset,wire:StructuralSourceWire,id:s
  * object has fresh canonical validation, exact live party/point owners, an
  * already committed Z04 lifecycle anchor and SQL-checked reviewer permission. */
 export async function reviewReceivedStructuralSource(input:{companyId:string;environment:'test'|'production';sourceMessageId:string;
-  reviewerUserId:string;confirmedOriginal:boolean;replacesSourceMessageId:string|null;verifyMeterBaseline?:boolean}):Promise<SourceOwnerReceipt>{
+  reviewerUserId:string;confirmedOriginal:boolean;replacesSourceMessageId:string|null;verifyMeterBaseline?:boolean}):Promise<SourceOwnerReceipt & {missingMeterBaseline?:true}>{
   if(!input.confirmedOriginal||![input.companyId,input.sourceMessageId,input.reviewerUserId].every(isEvidenceUuid)
     ||input.replacesSourceMessageId!==null&&!isEvidenceUuid(input.replacesSourceMessageId))return unconfirmed()
   try{
@@ -164,7 +166,18 @@ export async function reviewReceivedStructuralSource(input:{companyId:string;env
           const facility=await readSelectedFacilityEvidence({companyId:input.companyId,environment:input.environment,
             meteringPointId:String(point.id),siteId:String(point.site_id),objectId:object.objectId,signal:AbortSignal.timeout(5000)})
           if(facility.gridOwner.ediel_id!==wire.legalSender)throw new Error('structural_sender_unavailable')
-          const {anchor,coverage}=await resolveCoverage(seed,wire,readset,point,input.reviewerUserId)
+          const resolved=await resolveCoverage(seed,wire,readset,point,input.reviewerUserId)
+          if(!resolved){
+            // Bara en uttryckligen saknad Z04 efter prövning av original, anläggning
+            // och båda parter. Ett läsfel eller flera möjliga perioder räcker aldrig.
+            if(input.verifyMeterBaseline && register.objects.length===1 && wire.functionCode==='9'
+              && input.replacesSourceMessageId===null){
+              const held=await persistReceivedSourceOwnerDecisions(seed,[result])
+              return {...held,missingMeterBaseline:true}
+            }
+            throw new Error('structure_review_supply_ambiguous')
+          }
+          const {anchor,coverage}=resolved
           // SIM-12. En redan bekräftad leverans kan sakna den separata
           // kontrollen av mätaren i Z04. Kontrollera samma original en gång
           // med samma behörigheter och läs sedan om hela underlaget för Z10.

@@ -314,7 +314,7 @@ export default async function AdminEdielAiListPage({searchParams}: {searchParams
  </div>
 
  <div>
- <label htmlFor="ai-receiverEdielId" className="mb-2 block text-sm font-medium text-slate-700">Receiver Ediel ID</label>
+ <label htmlFor="ai-receiverEdielId" className="mb-2 block text-sm font-medium text-slate-700">Mottagarens nummer i Ediel</label>
  <input id="ai-receiverEdielId" name="receiverEdielId"
  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900"
  placeholder="Mottagande Ediel-ID"
@@ -323,7 +323,7 @@ export default async function AdminEdielAiListPage({searchParams}: {searchParams
  </div>
 
  <div>
- <label htmlFor="ai-receiverEmail" className="mb-2 block text-sm font-medium text-slate-700">Receiver email</label>
+ <label htmlFor="ai-receiverEmail" className="mb-2 block text-sm font-medium text-slate-700">Mottagarens mejladress</label>
  <input id="ai-receiverEmail" name="receiverEmail"
  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900"
  placeholder="Mottagande e-post"
@@ -339,7 +339,7 @@ export default async function AdminEdielAiListPage({searchParams}: {searchParams
  </div>
 
  <div>
- <label htmlFor="ai-balanceResponsibleEdielId" className="mb-2 block text-sm font-medium text-slate-700">BRP Ediel ID</label>
+ <label htmlFor="ai-balanceResponsibleEdielId" className="mb-2 block text-sm font-medium text-slate-700">Den balansansvarigas nummer i Ediel</label>
  <input id="ai-balanceResponsibleEdielId" name="balanceResponsibleEdielId"
  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900"
  placeholder="Valfri override"
@@ -347,10 +347,10 @@ export default async function AdminEdielAiListPage({searchParams}: {searchParams
  </div>
 
  <div>
- <label htmlFor="ai-communicationRouteId" className="mb-2 block text-sm font-medium text-slate-700">Communication route ID</label>
+ <label htmlFor="ai-communicationRouteId" className="mb-2 block text-sm font-medium text-slate-700">Meddelandevägens nummer</label>
  <input id="ai-communicationRouteId" name="communicationRouteId"
  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900"
- placeholder="Valfri route override"
+ placeholder="Välj annan meddelandeväg vid behov"
  />
  </div>
 

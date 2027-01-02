@@ -54,12 +54,12 @@ describe('Fakturatest workspace contract', () => {
   it('shows parsed EDIFACT masterdata back in the Fakturatest workspace', () => {
     const page = read('app/admin/ediel/test-center/invoice-test/page.tsx')
     expect(page).toContain('loadInvoiceTestEdifactSummary')
-    expect(page).toContain('Inläst från EDIFACT')
-    expect(page).toContain('Anläggnings-/mätpunkts-ID')
-    expect(page).toContain('Nätområde · LOC+239')
-    expect(page).toContain('Mätarnummer · RFF+MG')
+    expect(page).toContain('Inläst från filen')
+    expect(page).toContain('Anläggning eller mätpunkt')
+    expect(page).toContain('Nätområde')
+    expect(page).toContain('Mätarnummer')
     expect(page).toContain('Avsändare → mottagare')
-    expect(page).toContain('Kvantiteter från QTY')
+    expect(page).toContain('>Mätvärden<')
   })
 
   it('only exposes active non-archived tenants in Fakturatest', () => {

@@ -2,7 +2,7 @@
 // När en kund avslutas avbryts kundens öppna ärenden. Ärenden som bara skapas en gång får inte försvinna då:
 // motparten väntar fortfarande, eller så är pengar oreglerade. Därför ligger varje ärende kvar om typen inte står på listan
 // över det som blir meningslöst. Varje typ som koden och databasen kan skapa är placerad här. Hela databasen och den riktiga avslutsfunktionen. Allt är påhittat.
-import { readdirSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { operationTaskLabel, taskTarget } from '@/lib/operations/taskGuide'
@@ -60,6 +60,7 @@ const POINTLESS: Record<string, string[]> = {
 }
 /** Ligger kvar tills någon har löst dem. */
 const ESTIMATE_TASKS = ['annual_consumption_missing', 'metering_estimate_limit_reached', 'metering_reminder_required']
+const CAPWAY_TASKS = ['capway_codes_review', 'capway_vat_review']
 const KEPT: Record<string, string[]> = {
   'Fullmaktens giltighet kan behöva klarläggas även efter ett kundavslut.': ['poa_signer_authority'],
   'Uppskattad förbrukning kan behöva rättas även efter ett kundavslut.': ESTIMATE_TASKS,
@@ -69,7 +70,7 @@ const KEPT: Record<string, string[]> = {
   'Leveransen har inte slutat hos nätägaren.': ['ediel_termination_not_sent', 'grid_termination_notice', 'send_z18_market_termination', 'move_out_confirmation_pending', 'confirmed_switch_customer_ended', 'supplier_switch_stopped_followup', 'ediel_customer_life_event'],
   'Leveransen hör till en anvisad leverans eller en leverans i sista hand med egna frister.': ['assigned_supply_info_bounced', 'assigned_supply_info_not_started', 'assigned_supply_quarterly_info', 'ediel_supply_reception', 'last_resort_notice', 'last_resort_urgent_review', 'last_resort_request', 'last_resort_takeover', 'last_resort_information', 'last_resort_contract_followup'],
   'Mätvärden eller uppgifter om anläggningen behövs för slutfakturan.': ['ediel_utilts_meter_value_review', 'meter_values_access_missing', 'metering_point_owner_conflict', 'missing_facility_id', 'missing_grid_owner', 'missing_metering_point', 'grid_owner_review_required', 'contact_grid_owner'],
-  'Pengar är oreglerade.': ['billing_consumption_review', 'billing_export_blocker', 'billing_underlay_correction_review', 'break_fee_review', 'final_invoice_pending', 'invoice_lines_mismatch', 'invoice_review_required'],
+  'Pengar är oreglerade.': ['billing_consumption_review', 'billing_export_blocker', 'billing_underlay_correction_review', 'break_fee_review', ...CAPWAY_TASKS, 'final_invoice_pending', 'invoice_lines_mismatch', 'invoice_review_required'],
   'Kundens ersättning för produktion är oreglerad.': ['production_compensation_review', 'production_credit_review', 'production_final_payout', 'production_invoice_refused', 'production_offset_review', 'production_own_invoice', 'production_payout_mandate',
     'production_self_billing_terms', 'production_specification', 'production_vat_limit_near', 'production_vat_limit_over', 'production_vat_status', 'production_without_invoice', 'production_zero_invoice_delivery'],
   'Energidelningen och kundens behörigheter avslutas var för sig.': ['cancelled_permission_request', 'energy_sharing_end_not_sent', 'energy_sharing_end_review', 'energy_sharing_end_unanswered', 'energy_sharing_request_again', 'energy_sharing_request_unanswered'],
@@ -84,6 +85,8 @@ const PASSED_ON = ['app/admin/customers/[id]/actions.part-1.ts: params.taskType'
   // Den gemensamma funktionen för personalens uppgifter. Typen bestäms där den anropas och läses där.
   'lib/operations/staffTask.ts: input.taskType',
   'lib/operations/db.part-2.ts: issue.taskType',
+  // En faktura som Capway inte kan få än. Koden är en av CAPWAY_TASKS, prövas nedan. Pengarna är oreglerade även efter avslutet.
+  'lib/billing/invoiceApprovedDispatch.ts: issue.code',
   // Ruttärendet får stoppets kod. Alla börjar med route_ och ligger kvar: rutten behövs också för avslut och svar.
   'lib/routes/routeDecisionEngine.ts: `route_${reason.code}`.slice(0, 80)']
 const COMPUTED: Record<string, string[]> = {
@@ -113,7 +116,9 @@ it('varje ärendetyp i koden och databasen är placerad: kvar, eller meningslös
   const estimateTypes = callers.flatMap(({ body }) =>
     [...body.matchAll(/gridex_billing_source\.open_estimate_task_v1\([^,]+,[^,]+,[^,]+,\s*([^,]+),/g)].map(match => match[1]))
   expect(estimateTypes.sort()).toEqual(ESTIMATE_TASKS.map(type => `'${type}'`))
-  const found = [...new Set([...code.types.keys(), ...database.types.keys(), ...Object.values(COMPUTED).flat(), ...ESTIMATE_TASKS])].sort()
+  const review = /class CapwayInvoiceReview extends Error \{\s+constructor\(readonly code: ([^)]+)\)/.exec(readFileSync('lib/integrations/billing/capway/invoiceChecks.ts', 'utf8'))
+  expect([...review![1].matchAll(/'([^']+)'/g)].map(match => match[1]).sort()).toEqual(CAPWAY_TASKS)
+  const found = [...new Set([...CAPWAY_TASKS, ...code.types.keys(), ...database.types.keys(), ...Object.values(COMPUTED).flat(), ...ESTIMATE_TASKS])].sort()
   const pointless = Object.values(POINTLESS).flat(), kept = Object.values(KEPT).flat()
   // Faller provet här finns en ny typ. Lägg den i KEPT, eller i POINTLESS och i databasens lista om en avslutad kund gör ärendet meningslöst.
   expect(found).toEqual([...pointless, ...kept].sort())

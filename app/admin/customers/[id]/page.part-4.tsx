@@ -72,6 +72,7 @@ import { listCustomerPortalAccountsByCustomerId, listCustomerPortalClaimsByCusto
 import { getCustomerAnalytics } from "@/lib/analytics/db"
 import { formatMwh } from "@/lib/analytics/utils"
 import CustomerCases from "@/components/admin/cases/CustomerCases"
+import CustomerMeteringValues from "@/components/admin/cases/CustomerMeteringValues"
 import CustomerMeteringDays from "@/components/admin/cases/CustomerMeteringDays"
 import { getCustomerCommunicationLogs, type CommunicationLog } from "@/lib/email/communicationLogs"
 import { listBillingPartnerCustomersForCustomer, listWebsiteApplicationsForCustomer, type BillingPartnerCustomerSummary, type WebsiteApplicationAdminRow } from "@/lib/admin/websiteIntegrationOps"
@@ -829,9 +830,7 @@ export async function CustomerAdminDetailPage({
                 Kunden är arkiverad
               </p>
               <p className="mt-1 text-sm leading-6 text-amber-900">
-                Historik, avtal, audit, kommunikation och fakturaunderlag finns
-                kvar för spårbarhet. Kunden visas inte som aktiv och ska inte gå
-                vidare till leverantörsbyte eller fakturering.
+                Historik, avtal, kommunikation och fakturaunderlag finns kvar. Kunden visas inte bland aktiva kunder.
               </p>
             </div>
             <span className="rounded-full border border-amber-300 bg-white px-3 py-1 text-xs font-semibold text-amber-900">
@@ -1147,6 +1146,8 @@ export async function CustomerAdminDetailPage({
             outboundRequests={outboundRequests}
             isPlatformAdmin={isPlatformAdmin}
           />
+          {canReadMetering && customerCompanyId ? <CustomerMeteringValues tab="billing-metering" companyId={customerCompanyId}
+            customerId={id} points={meteringPoints} query={resolvedSearchParams} /> : null}
           {customerCompanyId ? <CustomerMailThread mails={customerMails} companyId={customerCompanyId} /> : null}
           {meteringCases && customerCompanyId ? (
             <MeteringCases metering={meteringCases.metering} companyId={customerCompanyId} customerId={id} canHandle={meteringCases.canHandle} canChangeSending={isPlatformAdmin} requests={dataRequests} />
@@ -1406,7 +1407,9 @@ export async function CustomerAdminDetailPage({
       {activeTab === "cases" ? (
         <SectionAnchor id="cases" title="Ärenden" description="Det som pågår för kunden och det som är löst.">
           {canReadMetering ? <CustomerMeteringDays companyId={customerCompanyId} customerId={id} /> : null}
-          <CustomerCases companyId={customerCompanyId} customerId={id}
+          {canReadMetering && customerCompanyId ? <CustomerMeteringValues tab="cases" companyId={customerCompanyId}
+            customerId={id} points={meteringPoints} query={resolvedSearchParams} /> : null}
+          <CustomerCases query={resolvedSearchParams} companyId={customerCompanyId} customerId={id}
             actorUserId={access.userId} isPlatformAdmin={isPlatformAdmin} permissions={access.permissions} />
         </SectionAnchor>
       ) : null}
@@ -1456,9 +1459,7 @@ export async function CustomerAdminDetailPage({
             </summary>
             <div className="space-y-6 border-t border-slate-200 p-6">
               <p className="text-sm text-slate-600">
-                Avancerad drift, externa referenser, Ediel, provider-ID:n,
-                anropshändelser och audit. Den vanliga kundvyn innehåller
-                endast affärsstatus och handläggaråtgärder.
+                Här finns externa referenser, historik och uppgifter för felsökning. Kundtjänsten använder det vanliga kundkortet.
               </p>
               <CustomerBusinessActionsCard
                 withdrawalBySite={withdrawalBySite}

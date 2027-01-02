@@ -1,3 +1,5 @@
+import { registerAiListTrialAction } from "../ai-list-trial-actions";
+import { isPlatformSuperAdminRole } from "@/lib/rbac/roleKeys";
 import { runProductionReadinessAction } from "@/app/admin/platform/actor-testing/actions";
 import { FirstZ03Consent } from "@/components/admin/go-live/FirstZ03Consent";
 import { FirstMailConsent } from "@/components/admin/go-live/FirstMailConsent";
@@ -118,23 +120,23 @@ export default async function PlatformGoLiveCompanyPage({
   }
 
   const [readinessLoad, setupLoad, websiteLoad, evidenceLoad, optionsLoad, attestationLoad] = await Promise.all([
-    safeLoad<ProductionReadinessResult>("production readiness", () =>
+    safeLoad<ProductionReadinessResult>("kontroll inför drift", () =>
       getCompanyProductionReadiness(companyId, { checkedBy: admin.userId, readOnly: true }),
     ),
-    safeLoad<GoLiveSetupSummary | null>("setup summary", () =>
+    safeLoad<GoLiveSetupSummary | null>("inställningar", () =>
       getCompanyGoLiveSetupSummary(companyId),
     ),
-    safeLoad<TenantWebsiteGoLiveSummary | null>("website readiness", () =>
+    safeLoad<TenantWebsiteGoLiveSummary | null>("kontroll av hemsidan", () =>
       getTenantWebsiteGoLiveSummary(companyId),
     ),
     safeLoad<ProductionEvidence>("certification evidence", () =>
       getEdielCertificationEvidenceReadiness(companyId),
     ),
-    safeLoad<ProductionActivationOptions>("production roles", () => readProductionActivationOptions(companyId, admin.userId)),
-    safeLoad<ProductionAttestationView>("production attestation", () => readProductionAttestation(companyId, admin.userId)),
+    safeLoad<ProductionActivationOptions>("roller i drift", () => readProductionActivationOptions(companyId, admin.userId)),
+    safeLoad<ProductionAttestationView>("godkännande för drift", () => readProductionAttestation(companyId, admin.userId)),
   ]);
   const [blockLoad, firstZ03Load, firstMailLoad, ownerLoad, answerAlarmLoad, brpLoad, meteringMailLoad, contactLoad, routesLoad] = await Promise.all([
-    safeLoad<ProductionBlock>("production state", () => readProductionBlock(companyId)),
+    safeLoad<ProductionBlock>("driftläge", () => readProductionBlock(companyId)),
     safeLoad("first Z03", () => readFirstZ03Status(companyId)),
     safeLoad("first mail", () => readFirstMailView(companyId, admin.userId)),
     safeLoad("first send owner", () => readFirstSendOwner(companyId)),
@@ -187,7 +189,7 @@ export default async function PlatformGoLiveCompanyPage({
               </p>
             </div>
             <div className="rounded-2xl border border-emerald-200 bg-white p-4">
-              <div className="text-sm font-black text-slate-950">2. Kör dry run</div>
+              <div className="text-sm font-black text-slate-950">2. Gör en provkörning</div>
               <p className="mt-1 text-sm font-semibold leading-6 text-slate-700">
                 Provkör under Guidade åtgärder. Inget skickas. Kontrollera sedan{" "}
                 <Link prefetch={false} href="/admin/ediel/route-readiness#produktionsrutter" className="underline">
@@ -197,7 +199,7 @@ export default async function PlatformGoLiveCompanyPage({
               </p>
             </div>
             <div className="rounded-2xl border border-emerald-200 bg-white p-4">
-              <div className="text-sm font-black text-slate-950">3. Godkänn production</div>
+              <div className="text-sm font-black text-slate-950">3. Godkänn driftstart</div>
               <p className="mt-1 text-sm font-semibold leading-6 text-slate-700">
                 Kontrollera vilka roller som omfattas. Vid godkännande hävs spärren. Tidigare stoppade meddelanden kräver en egen bekräftelse innan de köas igen.
               </p>
@@ -228,7 +230,7 @@ export default async function PlatformGoLiveCompanyPage({
             href={`/admin/platform/go-live/${summary.company.id}/route-wizard`}
             className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
-            Ediel routes
+            Meddelandevägar till nätägare
           </Link>
         </div>
 
@@ -254,12 +256,25 @@ export default async function PlatformGoLiveCompanyPage({
           : <FirstZ03Consent companyId={companyId} status={firstZ03Load.ok && blockLoad.ok && readinessLoad.ok && summary.company.id === companyId ? firstZ03Load.data : null} contracts={firstContracts?.ok ? firstContracts.data : null} />}
         <FirstMailConsent mailStopHref="/admin/platform/go-live#mejlstopp" companyId={companyId} view={firstMailLoad.ok ? firstMailLoad.data : null} />
         <CompanyStartSettings companyId={companyId} brp={brpLoad.ok ? brpLoad.data : null} meteringMail={meteringMailLoad.ok ? meteringMailLoad.data : null} />
+        {admin.isPlatformAdmin && admin.roles.some(isPlatformSuperAdminRole) && summary.company.id === companyId ? (
+          <details className="rounded-2xl border bg-white p-5">
+            <summary className="cursor-pointer font-semibold">Registrera godkänt prov för anläggningslistan</summary>
+            <p className="my-3 text-sm">Ange det godkända aktörsprovet för {summary.company.name}. Alla intyg måste gälla samma lista och bolag. Inget skickas när du sparar.</p>
+            <form action={registerAiListTrialAction.bind(null, companyId)} className="grid gap-3">
+              <label>Listans nummer <input className="rounded border p-2" required name="list" /></label>
+              <label>Provdatum <input className="rounded border p-2" required type="date" name="tested" /></label>
+              <label>Provets referens <input className="rounded border p-2" required name="reference" maxLength={200} /></label>
+              <label>Giltigt till och med <input className="rounded border p-2" required type="date" name="valid" /></label>
+              <button className="rounded-xl bg-slate-900 p-3 text-white">Kontrollera och registrera prov</button>
+            </form>
+          </details>
+        ) : null}
         <AreasReminder company={companyId} />
         {!readinessLoad.ok && !needsFirstCheck ? <LoadFailure title="Kontrollen kunde inte laddas" companyId={companyId} /> : null}
 
         <ActorCompanyIdentityCard summary={summary} />
 
-        {setupSummary ? <CompanyGoLiveSetupPanel summary={setupSummary} /> : null}
+        {setupSummary ? <CompanyGoLiveSetupPanel summary={setupSummary} technical={admin.isPlatformAdmin && admin.roles.some(isPlatformSuperAdminRole)} /> : null}
         {!setupLoad.ok ? (
           <LoadFailure title="Grundkontrollen kunde inte laddas" companyId={companyId} />
         ) : null}
@@ -272,7 +287,7 @@ export default async function PlatformGoLiveCompanyPage({
           />
         ) : null}
         {!evidenceLoad.ok ? (
-          <LoadFailure title="Production-evidens kunde inte laddas" companyId={companyId} />
+          <LoadFailure title="Det gick inte att hämta underlagen för drift" companyId={companyId} />
         ) : null}
 
         <EdielGateAdminForms companyId={companyId} />
@@ -295,7 +310,7 @@ export default async function PlatformGoLiveCompanyPage({
             </button>
           </form>
         ) : (
-          <LoadFailure title="Production readiness kunde inte laddas" companyId={companyId} />
+          <LoadFailure title="Det gick inte att kontrollera om bolaget är redo" companyId={companyId} />
         )}
 
         {websiteSummary ? <TenantWebsiteGoLivePanel summary={websiteSummary} /> : null}
@@ -305,13 +320,10 @@ export default async function PlatformGoLiveCompanyPage({
 
         <details className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <summary className="cursor-pointer text-sm font-black text-slate-950">
-            Avancerat: testprofil, äldre actor-data och evidence package
+            Felsökning, tidigare uppgifter och provresultat
           </summary>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
-            Den normala go-live-processen ska styras av bolagets production
-            actor, balansansvarig, Ediel routes, readiness och dry run. Manuella receivers,
-            testmotparter och evidence-detaljer visas här för felsökning och
-            revision, inte som primär produktionskonfiguration.
+            Kontrollera bolagets uppgifter, balansansvarig och anslutningar. Gör sedan en provkörning. Uppgifterna nedan är till för felsökning och granskning.
           </p>
           <div className="mt-6 space-y-6">
             <ActorProfileGuide summary={summary} />

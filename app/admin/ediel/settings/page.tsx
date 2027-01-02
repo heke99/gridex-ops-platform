@@ -1,3 +1,5 @@
+import { isPlatformSuperAdminRole } from "@/lib/rbac/roleKeys";
+import { DiagnosticDetails } from "@/components/admin/ediel/OperatorFeedback";
 import { formatSwedishTime } from "@/lib/time/swedishTime"
 import { edielFieldLabel } from "@/lib/admin/edielFieldLabels";
 import AdminHeader from "@/components/admin/AdminHeader";
@@ -377,7 +379,7 @@ export default async function AdminEdielSettingsPage({
           </div>
         </div>
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
-          <div className="text-sm text-amber-700">Runtime-ambiguiteter</div>
+          <div className="text-sm text-amber-700">Flera möjliga val</div>
           <div className="mt-2 text-3xl font-semibold text-amber-900">
             {ambiguousRuntimeCount}
           </div>
@@ -412,7 +414,7 @@ export default async function AdminEdielSettingsPage({
           <p className="mt-1 text-sm text-slate-700">
             “Version” är den Ediel-anvisningsversion som regeln kommer använda i
             runtime. “Giltig från” är datumet då just den versionen ska börja
-            användas. Outbound current ska vara den version som gäller nu, medan
+            användas. Nuvarande för utskick ska vara den version som gäller nu, medan
             inbound också kan acceptera närmast föregående giltiga version under
             övergångsperioden.
           </p>
@@ -488,7 +490,7 @@ export default async function AdminEdielSettingsPage({
                 />
                 <Select name="environment" defaultValue={row.environment}>
                   <option value="test">test</option>
-                  <option value="production">production</option>
+                  <option value="production">drift</option>
                 </Select>
                 <Input
                   name="sender_name"
@@ -541,12 +543,12 @@ export default async function AdminEdielSettingsPage({
                 <Input
                   name="smtp_from_email"
                   defaultValue={row.smtp_from_email}
-                  placeholder="SMTP avsändaradress"
+                  placeholder="Avsändaradress"
                 />
                 <Input
                   name="smtp_reply_to_email"
                   defaultValue={row.smtp_reply_to_email}
-                  placeholder="SMTP svara-till"
+                  placeholder="Svarsadress"
                 />
                 <Input
                   name="mailbox"
@@ -596,7 +598,7 @@ export default async function AdminEdielSettingsPage({
               <Input name="actor_role" placeholder="Aktörsroll" />
               <Select name="environment" defaultValue="test">
                 <option value="test">test</option>
-                <option value="production">production</option>
+                <option value="production">drift</option>
               </Select>
               <Input name="sender_name" placeholder="Avsändarnamn" />
               <Input
@@ -619,8 +621,8 @@ export default async function AdminEdielSettingsPage({
                 <option value="1">1</option>
                 <option value="0">0</option>
               </Select>
-              <Input name="smtp_from_email" placeholder="SMTP avsändaradress" />
-              <Input name="smtp_reply_to_email" placeholder="SMTP svara-till" />
+              <Input name="smtp_from_email" placeholder="Avsändaradress" />
+              <Input name="smtp_reply_to_email" placeholder="Svarsadress" />
               <Input name="mailbox" placeholder="Brevlåda" />
               <Input name="notes" placeholder="Notering" />
             </div>
@@ -646,19 +648,18 @@ export default async function AdminEdielSettingsPage({
         <section className="rounded-2xl border border-slate-200 bg-white p-6">
           <div className="mb-5">
             <h2 className="text-lg font-semibold text-slate-900">
-              Runtime-upplösning per family/code
+              Val av version per meddelandetyp
             </h2>
             <p className="mt-1 text-sm text-slate-700">
-              Det här blocket visar samma registrymotor som används i runtime:
-              outbound selected version, current, previous och inbound accepted
-              versions.
+              Här ser du vilka versioner som används för att skicka och ta emot meddelanden.
             </p>
           </div>
 
+          <DiagnosticDetails title="Visa versioner och koder" allowed={isPlatformAdmin && context.roles.some(isPlatformSuperAdminRole)}>
           <div className="grid gap-4 xl:grid-cols-2">
             {runtimeSnapshots.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-300 p-4 text-sm text-slate-700">
-                Inga runtime snapshots kunde byggas.
+                Det gick inte att läsa de aktuella inställningarna.
               </div>
             ) : (
               runtimeSnapshots.map((row) => row.error !== null ? (
@@ -686,27 +687,27 @@ export default async function AdminEdielSettingsPage({
 
                   <div className="mt-3 grid gap-3 md:grid-cols-2">
                     <Field
-                      label="Outbound selected"
+                      label="Vald för utskick"
                       value={row.outbound.selectedVersion}
                     />
                     <Field
-                      label="Outbound current"
+                      label="Nuvarande för utskick"
                       value={row.outbound.currentVersion}
                     />
                     <Field
-                      label="Outbound previous"
+                      label="Föregående för utskick"
                       value={row.outbound.previousVersion}
                     />
                     <Field
-                      label="Inbound current"
+                      label="Nuvarande för mottagning"
                       value={row.inbound.currentVersion}
                     />
                     <Field
-                      label="Inbound previous"
+                      label="Föregående för mottagning"
                       value={row.inbound.previousVersion}
                     />
                     <Field
-                      label="Accepted versions"
+                      label="Godkända versioner"
                       value={row.inbound.acceptedVersions.join(", ")}
                     />
                   </div>
@@ -714,6 +715,7 @@ export default async function AdminEdielSettingsPage({
               ))
             )}
           </div>
+          </DiagnosticDetails>
         </section>
       ) : null}
 
@@ -738,13 +740,13 @@ export default async function AdminEdielSettingsPage({
             <div className="grid gap-3 md:grid-cols-3">
               <Input
                 name="message_family"
-                placeholder="PRODAT / UTILTS / APERAK ..."
+                placeholder="Typ av meddelande"
               />
-              <Input name="message_code" placeholder="Z03 / E66 / CONTRL ..." />
+              <Input name="message_code" placeholder="Meddelandets beteckning" />
               <Select name="message_standard" defaultValue="edifact">
                 <option value="edifact">edifact</option>
                 <option value="xml">xml</option>
-                <option value="ai_list">ai_list</option>
+                <option value="ai_list">Enligt meddelandets regler</option>
               </Select>
               <Input
                 name="version_code"

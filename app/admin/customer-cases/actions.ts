@@ -6,7 +6,7 @@ import { getAdminPageRequirement, hasPermissionRequirement } from '@/lib/admin/a
 import { isPlatformAdminContext, requireAdminActionAccess, type GuardResult } from '@/lib/admin/guards'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { createTenantSupportCase } from '@/lib/customer-cases/support'
-import { updateObservedSupportCaseStatus } from '@/lib/customer-cases/db'
+import { customerCaseStatusLabel, updateObservedSupportCaseStatus } from '@/lib/customer-cases/db'
 import { isTenantSupportCase, readTenantSupportCase } from '@/lib/customer-cases/supportScope'
 import { isUuid } from '@/lib/validation/uuid'
 import {
@@ -26,7 +26,7 @@ const STATUS_CHANGED_MESSAGE = 'Ärendets aktuella status behöver kontrolleras.
 
 async function companyIdFor(admin: GuardResult): Promise<string> {
   const scope = await resolveAdminSelectedCompanyReadScope(admin)
-  if (!scope.companyId) throw new Error('Bolagskoppling saknas.')
+  if (!scope.companyId) throw new Error('Välj bolag och öppna ärendet igen.')
   return scope.companyId
 }
 
@@ -51,9 +51,9 @@ async function supportCaseAccess(formData: FormData, permission: 'cases.write') 
   const companyId = await companyIdFor(admin)
   assertFormScope(formData, companyId, admin.userId)
   const caseId = value(formData, 'case_id')
-  if (!caseId) throw new Error('Ärende saknas.')
+  if (!caseId) throw new Error('Välj ett ärende i listan.')
   const supportCase = await readTenantSupportCase(caseId, companyId)
-  if (!supportCase) throw new Error('Ärendet hittades inte för aktuell organisation.')
+  if (!supportCase) throw new Error('Ärendet hittades inte för aktuell organisation. Kontrollera valt bolag och öppna ärendelistan igen.')
   return {
     scope: { companyId, customerId: supportCase.customer_id, caseId: supportCase.id, actorUserId: admin.userId },
     source: supportCase.source,
@@ -73,7 +73,7 @@ export async function createCustomerCaseFromFormAction(formData: FormData): Prom
   assertFormScope(formData, companyId, admin.userId)
   const customerId = value(formData, 'customer_id')
   const title = value(formData, 'title')
-  if (!customerId || !title) throw new Error('Kund och rubrik krävs för supportärendet.')
+  if (!customerId || !title) throw new Error('Välj kund och skriv en rubrik för ärendet.')
   const rawPriority = value(formData, 'priority') as CustomerCasePriority
 
   const result = await createTenantSupportCase({
@@ -100,7 +100,7 @@ export async function createCustomerCaseFromFormAction(formData: FormData): Prom
 export async function updateCustomerCaseStatusAction(formData: FormData): Promise<void> {
   const { scope, source, caseStatus } = await supportCaseAccess(formData, 'cases.write')
   const status = value(formData, 'status')
-  if (!ALLOWED_STATUSES.has(status)) throw new Error('Ogiltig supportåtgärd.')
+  if (!ALLOWED_STATUSES.has(status)) throw new Error('Välj en status i listan och spara igen.')
   const observedStatus = formData.getAll('expected_case_status')
   if (observedStatus.length !== 1 || observedStatus[0] !== caseStatus || isClosedSupportCase({ status: caseStatus })) {
     throw new Error(STATUS_CHANGED_MESSAGE)
@@ -112,7 +112,7 @@ export async function updateCustomerCaseStatusAction(formData: FormData): Promis
       status,
       expectedStatus: caseStatus,
       expectedSource: source,
-      message: `Supportstatus uppdaterad till ${status}.`,
+      message: `Ärendets status ändrades till ${customerCaseStatusLabel(status)}.`,
     })
   } catch (error) {
     if (typeof error === 'object' && error && 'code' in error && error.code === 'PT409'
@@ -165,7 +165,7 @@ export async function uploadSupportAttachmentAction(formData: FormData): Promise
   const { scope } = await supportCaseAccess(formData, 'cases.write')
   const file = formData.get('file')
   if (!(file instanceof File) || file.size === 0) throw new Error('Välj en fil att bifoga.')
-  if (file.size > SUPPORT_ATTACHMENT_OPS_MAX_BYTES) throw new Error('Filen är större än 4 MB.')
+  if (file.size > SUPPORT_ATTACHMENT_OPS_MAX_BYTES) throw new Error('Välj en fil på högst 4 MB.')
   await addSupportAttachment({
     companyId: scope.companyId,
     customerId: scope.customerId,

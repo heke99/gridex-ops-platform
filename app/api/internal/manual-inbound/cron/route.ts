@@ -1,3 +1,4 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 // app/api/internal/manual-inbound/cron/route.ts
 //
 // Internal cron that polls the configured MANUAL operations mailbox(es) over IMAP
@@ -9,6 +10,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { runManualInboundMailEngine } from '@/lib/inbound-mail/manualMailboxPoller'
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -62,7 +64,7 @@ async function run(request: NextRequest) {
 
   try {
     const result = await runManualInboundMailEngine({ environment })
-    // Do not expose raw provider/IMAP error strings publicly; keep them in logs.
+    // Leverantörens feltext kan innehålla uppgifter ur ett meddelande.
     const summary = {
       mailboxes: result.mailboxes,
       polled: result.polled,
@@ -75,7 +77,7 @@ async function run(request: NextRequest) {
     if (summary.error_count > 0) {
       const traceId = randomUUID()
       console.error('[manual-inbound-cron] Poll errors', {
-        traceId, count: summary.error_count, errors: result.errors,
+        traceId, count: summary.error_count,
       })
       // A claimed mailbox or a fetched message does not establish successful ingestion.
       return NextResponse.json({
@@ -89,7 +91,7 @@ async function run(request: NextRequest) {
     return NextResponse.json({ ok: true, source: 'manual_inbound_cron', outcome: 'completed', result: summary })
   } catch (error) {
     const traceId = randomUUID()
-    console.error('[manual-inbound-cron] Run failed', { traceId, error })
+    console.error('[manual-inbound-cron] Run failed', { traceId, code: serverErrorCode(error) })
     return NextResponse.json(
       { ok: false, error: 'Manuell inkommande e-post kunde inte hanteras.', code: 'manual_inbound_processing_failed', trace_id: traceId },
       { status: 500 },
@@ -98,7 +100,7 @@ async function run(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
-  return run(request)
+  return observeScheduledJob(request, () => run(request))
 }
 
 export async function POST(request: NextRequest) {

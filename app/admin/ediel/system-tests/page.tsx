@@ -212,7 +212,7 @@ function caseGroup(testCase: EdielTgtTestCaseDefinition): string {
   if (isCurrentAgtDgiUtiltsCase(testCase))
     return "AGT DGI - Energitjänsteföretag UTILTS UE1-UE2";
   if (testCase.roleCode === "esco" && testCase.suite === "PRODAT")
-    return "ESCO PRODAT legacy/regression";
+    return "Äldre prov för energitjänsteföretagets avtalsärenden";
   if (testCase.roleCode === "esco" && testCase.suite === "UTILTS")
     return "ESCO UTILTS övriga";
   if (testCase.suite === "UTILTS") return "UTILTS leverantör";
@@ -376,17 +376,17 @@ function detailedStatusForEvaluation(
   if (missing.step.direction === "inbound")
     return {
       key: "waiting_inbound",
-      label: "Väntar på inbound",
+      label: "Väntar på inkommande meddelande",
       tone: "amber",
     };
   if (missing.step.family === "CONTRL")
-    return { key: "waiting_contrl", label: "Väntar på CONTRL", tone: "amber" };
+    return { key: "waiting_contrl", label: "Väntar på mottagningskvitto", tone: "amber" };
   if (missing.step.family === "APERAK")
-    return { key: "waiting_aperak", label: "Väntar på APERAK", tone: "amber" };
+    return { key: "waiting_aperak", label: "Väntar på svar på meddelandet", tone: "amber" };
   if (missing.step.family === "UTILTS_ERR")
     return {
       key: "waiting_utilts_err",
-      label: "Väntar på UTILTS_ERR",
+      label: "Väntar på felbesked för mätvärden",
       tone: "amber",
     };
   return { key: "running", label: "Pågår", tone: "amber" };
@@ -560,16 +560,13 @@ function IdentityPanel({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">
-            Aktörsidentitet för TGT/U3
+            Uppgifter för systemprovet
           </p>
           <h2 className="mt-1 text-lg font-semibold text-slate-950">
-            Systemtest körs med bolagets Ediel-ID från databasen: {actorEdielId}
+            Systemprovet använder bolagets sparade nummer i Ediel {actorEdielId}
           </h2>
           <p className="mt-2 max-w-4xl text-sm leading-6 text-blue-900">
-            För U3 UTILTS E66 är detta portal → aktör. Edielportalen skickar
-            inbound till bolagets DB-konfigurerade testaktör. Motparten hämtas
-            från systemtestinställningar: {portalEdielId} ({portalEmail}). Inga
-            TGT-/AGT-ID:n ska hårdkodas i frontend.
+            Vid prov av mätvärden i U3 skickar Edielportalen till bolagets testmottagare. Motparten hämtas från inställningarna för systemprovet {portalEdielId} ({portalEmail}).
           </p>
         </div>
         <div className="grid gap-2 text-xs text-blue-950 sm:grid-cols-2">
@@ -616,10 +613,10 @@ function QuickFilters({
     { key: "u31", label: "U3.1 korrekta" },
     { key: "u32", label: "U3.2 felaktiga" },
     { key: "esco", label: "AGT DGI aktuella E/UE" },
-    { key: "e", label: "E3–E8 PRODAT ESCO" },
-    { key: "ue", label: "UE1–UE2 UTILTS ESCO" },
-    { key: "utilts", label: "Alla UTILTS" },
-    { key: "prodat", label: "Alla PRODAT" },
+    { key: "e", label: "Energitjänster och avtalsärenden" },
+    { key: "ue", label: "Energitjänster och mätvärden" },
+    { key: "utilts", label: "Alla mätvärden" },
+    { key: "prodat", label: "Alla avtalsärenden" },
     { key: "all", label: "Alla testfall" },
   ];
 
@@ -696,7 +693,7 @@ function StartRunForm({
         name="encryptionMode"
         defaultValue={isAgt && testCase.suite === "PRODAT" ? "smime" : "none"}
         className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
-        title="Välj transportläge för just denna testkörning"
+        title="Välj sändsätt för provet"
       >
         <option value="none">Okrypterat test</option>
         <option value="smime">Krypterat test</option>
@@ -832,19 +829,17 @@ function SimpleCompanySetupPanel({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-700">
-            Enkel testsetup
+            Inställningar för provet
           </p>
           <h2 className="mt-2 text-xl font-black text-slate-950">
             Kör alla tester här som Div3rsa eller valt bolag
           </h2>
           <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">
-            Fyll i saknade uppgifter här en gång. Systemet sparar aktör,
-            Edielportalen-route, shared mailbox och systemtestinställning så
-            testknapparna nedan kan köra testerna direkt från denna sida.
+            Fyll i uppgifterna en gång. Systemet sparar aktör, väg till Edielportalen, gemensam brevlåda och provinställningar. Sedan kan du starta proven här.
           </p>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-          <div className="font-bold text-slate-950">Aktuell runtime</div>
+          <div className="font-bold text-slate-950">Aktuella inställningar</div>
           <div>
             Bolag: {selectedCompany?.name ?? selectedCompanyId ?? "saknas"}
           </div>
@@ -870,20 +865,20 @@ function SimpleCompanySetupPanel({
 
       <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
         <div className="font-bold text-slate-950">
-          Resolved Ediel test route
+          Vald meddelandeväg för prov
         </div>
         <div className="mt-2 grid gap-2 md:grid-cols-2 xl:grid-cols-4">
-          <div>Setup: {packageDefinition.label}</div>
+          <div>Inställningar {packageDefinition.label}</div>
           <div>
-            Suite: {packageDefinition.testSuiteType} ·{" "}
+            Provpaket {packageDefinition.testSuiteType} ·{" "}
             {packageDefinition.marketRole}
           </div>
-          <div>Family: {packageDefinition.messageFamily}</div>
-          <div>Receiver: {receiverPreview}</div>
-          <div>SMTP to: {packageDefinition.portalEmail}</div>
-          <div>App ref: {packageDefinition.applicationReference}</div>
-          <div>Transport: {packageDefinition.transportEnvironment}</div>
-          <div>Cert env: {packageDefinition.certificateEnvironment}</div>
+          <div>Meddelandetyp {packageDefinition.messageFamily}</div>
+          <div>Mottagare: {receiverPreview}</div>
+          <div>Mejlet skickas till {packageDefinition.portalEmail}</div>
+          <div>Meddelandereferens {packageDefinition.applicationReference}</div>
+          <div>Sändsätt {packageDefinition.transportEnvironment}</div>
+          <div>Miljö för certifikatet {packageDefinition.certificateEnvironment}</div>
         </div>
       </div>
 
@@ -931,10 +926,10 @@ function SimpleCompanySetupPanel({
           placeholder="Bolagets Ediel-ID"
           className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
         />
-        <input aria-label="Teknisk mailbox"
+        <input aria-label="Teknisk brevlåda"
           name="mailbox"
           required
-          placeholder="Teknisk mailbox"
+          placeholder="Teknisk brevlåda"
           className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
         />
         <input aria-label="Edielportalen Ediel-ID"
@@ -955,10 +950,10 @@ function SimpleCompanySetupPanel({
           placeholder="Edielportalen e-post"
           className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
         />
-        <input aria-label="Test-BRP (bara leverantör)"
+        <input aria-label="Balansansvarig i test (bara leverantör)"
           name="testBrpEdielId"
           defaultValue={defaultTestBrpEdielId}
-          placeholder="Test-BRP (bara leverantör)"
+          placeholder="Balansansvarig i test (bara leverantör)"
           className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
         />
         <select aria-label="Kryptering"
@@ -975,7 +970,7 @@ function SimpleCompanySetupPanel({
           className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
         >
           <option value="">
-            Auto-hämta från Expisoft eller välj receiver certificate
+            Hämta från Expisoft eller välj mottagarens certifikat
           </option>
           {certificates.map((certificate) => {
             const fingerprint =
@@ -997,7 +992,7 @@ function SimpleCompanySetupPanel({
                 "owner_subaddress",
               );
             const label = [
-              certificate.display_name ?? "Receiver public certificate",
+              certificate.display_name ?? "Mottagarens offentliga certifikat",
               ownerEdielId
                 ? `owner ${ownerEdielId}${ownerSubaddress ? `:${ownerSubaddress}` : ""}`
                 : null,
@@ -1017,10 +1012,10 @@ function SimpleCompanySetupPanel({
             );
           })}
         </select>
-        <input aria-label="PRODAT subadress om krävs, annars tom"
+        <input aria-label="Extra adress för avtalsärenden vid behov"
           name="prodatSubaddress"
           defaultValue={packageDefinition.receiverSubaddress ?? ""}
-          placeholder="PRODAT subadress om krävs, annars tom"
+          placeholder="Extra adress för avtalsärenden vid behov"
           className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
         />
         <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
@@ -1029,11 +1024,11 @@ function SimpleCompanySetupPanel({
             name="prodatSubaddressRequired"
             defaultChecked={packageDefinition.receiverSubaddressRequired}
           />
-          PRODAT subadress krävs
+          Extra adress krävs för avtalsärenden
         </label>
         <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
           <input type="checkbox" name="createBothRoutes" />
-          Skapa även kompletterande UTILTS-route
+          Lägg också till en anslutning för mätvärden
         </label>
         <button className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white">
           Spara och gör redo för tester
@@ -1250,7 +1245,7 @@ export default async function EdielSystemTestsPage({
     <div className="space-y-6">
       <AdminHeader
         title="Ediel Systemtest"
-        subtitle="Körbara TGT-/AGT-testfall med filtrering, aktörsidentitet och tydlig synk mot inbound/outbound-kedjan."
+        subtitle="Välj prov, kontrollera aktörens uppgifter och följ vilka meddelanden som har skickats och tagits emot."
         userEmail={context.email}
         workspaceName="Plattformskontroll"
         workspaceMode="platform"
@@ -1283,13 +1278,10 @@ export default async function EdielSystemTestsPage({
               Primärt testpaket nu
             </p>
             <h1 className="mt-1 text-2xl font-semibold text-slate-950">
-              UTILTS E66 för energitjänsteföretag
+              Mätvärden för energitjänsteföretag
             </h1>
             <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">
-              Dessa fyra U3-testfall är huvudflödet nu. Starta bara ett U3-test
-              åt gången, starta samma test i Edielportalen och importera/polla
-              portalens inbound UTILTS E66. Dold synknyckel är testfallskoden,
-              till exempel U3.1.1.
+              Kör ett U3-prov åt gången. Starta samma prov i Edielportalen och hämta sedan portalens mätvärden. Provets nummer, exempelvis U3.1.1, kopplar meddelandet till rätt prov.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -1354,10 +1346,10 @@ export default async function EdielSystemTestsPage({
           {selectedCompanyId ? (
             <input type="hidden" name="companyId" value={selectedCompanyId} />
           ) : null}
-          <input aria-label="Sök U3.1.1, E66, SCH, kvart"
+          <input aria-label="Sök på prov, mätvärden eller kvart"
             name="q"
             defaultValue={q}
-            placeholder="Sök U3.1.1, E66, SCH, kvart"
+            placeholder="Sök på prov, mätvärden eller kvart"
             className="rounded-xl border border-slate-300 px-3 py-2 text-sm md:col-span-2"
           />
           <select aria-label="Testsvit"
@@ -1366,8 +1358,8 @@ export default async function EdielSystemTestsPage({
             className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
           >
             <option value="">Alla sviter</option>
-            <option value="PRODAT">PRODAT</option>
-            <option value="UTILTS">UTILTS</option>
+            <option value="PRODAT">Avtalsärenden</option>
+            <option value="UTILTS">Mätvärden</option>
             <option value="AI_LIST">AI-lista</option>
             <option value="NBS_XML">NBS/eSett XML</option>
           </select>
@@ -1377,11 +1369,11 @@ export default async function EdielSystemTestsPage({
             className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
           >
             <option value="all">Alla familjer</option>
-            <option value="PRODAT">PRODAT</option>
-            <option value="UTILTS">UTILTS</option>
-            <option value="APERAK">APERAK</option>
-            <option value="CONTRL">CONTRL</option>
-            <option value="UTILTS_ERR">UTILTS_ERR</option>
+            <option value="PRODAT">Avtalsärenden</option>
+            <option value="UTILTS">Mätvärden</option>
+            <option value="APERAK">Svar på meddelandet</option>
+            <option value="CONTRL">Mottagningskvitto</option>
+            <option value="UTILTS_ERR">Fel i mätvärden</option>
             <option value="AI_LIST">AI/BI-lista</option>
             <option value="NBS_XML">NBS/eSett XML</option>
           </select>
@@ -1406,7 +1398,7 @@ export default async function EdielSystemTestsPage({
             <option value="tgt">TGT/Systemtest</option>
             <option value="agt">AGT/Aktörstest</option>
             <option value="regression">Regression</option>
-            <option value="payload">Payload-test</option>
+            <option value="payload">Prov av meddelandets innehåll</option>
           </select>
           <select aria-label="Riktning"
             name="direction"
@@ -1427,10 +1419,10 @@ export default async function EdielSystemTestsPage({
             <option value="all">Alla statusar</option>
             <option value="not_started">Inte påbörjad</option>
             <option value="running">Pågår</option>
-            <option value="waiting_inbound">Väntar på inbound</option>
-            <option value="waiting_contrl">Väntar på CONTRL</option>
-            <option value="waiting_aperak">Väntar på APERAK</option>
-            <option value="waiting_utilts_err">Väntar på UTILTS_ERR</option>
+            <option value="waiting_inbound">Väntar på inkommande meddelande</option>
+            <option value="waiting_contrl">Väntar på mottagningskvitto</option>
+            <option value="waiting_aperak">Väntar på svar på meddelandet</option>
+            <option value="waiting_utilts_err">Väntar på felbesked för mätvärden</option>
             <option value="blocked">Blockerad</option>
             <option value="passed">Klar</option>
             <option value="failed">Fel</option>

@@ -1,3 +1,4 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 // R44.3 rad 188 (R-ALLM-X-063): kvittensklockorna sveps varje minut. Kritisk nivå inträffar
 // fem minuter före svarsfristen. Ett svep var femte minut kan därför avisera först när fristen
 // går ut. Aviseringen skrivs av databasen i samma transaktion som nivåbytet, så det
@@ -10,18 +11,23 @@ import { sweepActorTestWatch } from '@/lib/ediel/sla/actorTestWatch'
 import { advanceWithdrawalWatches } from '@/lib/ediel/sla/withdrawalWatch'
 import { sweepHeldAreaReplies } from '@/lib/ediel/lastResort/areaRetry'
 import { internalApiError } from '@/lib/http/apiError'
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 55
 
 export async function GET(request: NextRequest) {
+  return observeScheduledJob(request, () => executeScheduledJob(request))
+}
+
+async function executeScheduledJob(request: NextRequest) {
   if (!authorizeScheduledRequest({ request, dedicatedSecretEnv: 'EDIEL_CRON_SECRET' })) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 })
   }
   // NY.68: ärenden om hållna meddelanden, kod 110 och tvåveckorsgränsen. De behöver inte automationskontot och körs först.
   const actorTests = await sweepActorTestWatch().catch((error: unknown) => {
-    console.error('[ediel-ack-deadlines] actor test watch failed', { reason: error instanceof Error ? error.message : 'unknown' })
+    console.error('[ediel-ack-deadlines] actor test watch failed', { code: serverErrorCode(error) })
     return null
   })
   try {
@@ -34,7 +40,7 @@ export async function GET(request: NextRequest) {
     // Rad 230 (PROV.A27): bevakningarna för osäker leverans prövas mot sina avtalsfrister.
     // Ett fel där får inte dölja kvittensklockornas resultat.
     const withdrawals = await advanceWithdrawalWatches({ limit: 100 }).catch((error: unknown) => {
-      console.error('[ediel-ack-deadlines] withdrawal watches failed', { reason: error instanceof Error ? error.message : 'unknown' })
+      console.error('[ediel-ack-deadlines] withdrawal watches failed', { code: serverErrorCode(error) })
       return null
     })
     // 13.1. Kör efter larmen så att ett omprov aldrig fördröjer aviseringen.

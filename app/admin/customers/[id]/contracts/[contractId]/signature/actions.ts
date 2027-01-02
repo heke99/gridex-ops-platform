@@ -1,10 +1,12 @@
 'use server'
 
+import { earlyStartError, earlyStartNotice, signatureAdvice, signatureEvidenceAdvice } from '@/lib/admin/customerCardAdvice'
+
 import { MIXED_INTERVAL_FIELD, MIXED_INTERVAL_REQUIRED_MESSAGE } from '@/lib/customer-contracts/mixedInterval'
 import { signatureEmailBlocker, signatureEmailErrorMessage } from '@/lib/customer-contracts/signatureEmailReadiness'
 import { recordEarlyStartRequest } from '@/lib/customer-legal/earlyStartRequest'
 import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
-import { SEND_CONTRACT_SIGNATURE_REQUIREMENT, SIGNATURE_COMPANY_NOT_OPERATIONAL } from './policy'
+import { SEND_CONTRACT_SIGNATURE_REQUIREMENT, SIGNATURE_COMPANY_NOT_OPERATIONAL, usesSavedSignatureOnly, savedSignatureBlocker, hasCurrentSignatureMembership } from './policy'
 import { canSendSignatureForCompany } from '@/lib/tenant/governance'
 import { redirect, unstable_rethrow } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
@@ -147,7 +149,7 @@ export async function updateContractWithSigningFeedbackAction(formData: FormData
     if (problem?.code === '23514' && problem.message === 'customer_contract_signature_evidence_incomplete') {
       const customerId = encodeURIComponent(text(formData.get('customer_id')))
       const contractId = encodeURIComponent(text(formData.get('customer_contract_id')))
-      const message = 'Signeringen behöver registreras via kundens signeringslänk eller import av ett redan signerat PDF-avtal. Behåll Väntar signering när anläggningskopplingen sparas.'
+      const message = signatureEvidenceAdvice
       redirect(`/admin/customers/${customerId}/contracts/${contractId}/signature?error=${encodeURIComponent(message)}`)
     }
     throw error
@@ -163,13 +165,16 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
   let deliveryStatus = 'queued'
 
   if (!customerId || !contractId) {
-    throw new Error('customer_id och contract_id krävs')
+    throw new Error('Öppna kundkortet och välj det avtal som ska signeras.')
   }
 
   try {
     const guard = await requireAdminActionAccess(SEND_CONTRACT_SIGNATURE_REQUIREMENT)
     const { companyId } = await loadCustomerTenantContext(customerId, guard)
     await assertContractTenant({ companyId, customerId, contractId })
+    if (!await hasCurrentSignatureMembership(guard, companyId)) {
+      throw new Error('Ditt medlemskap i bolaget behöver vara aktivt för att begära underskrift.')
+    }
     // R19. The link opens the whole agreement, and the address can be typed in the form.
     if (await protectedCustomerAccess({ companyId, actorUserId: guard.userId, customerId, subject: 'document' }) === 'denied') {
       throw new Error(RESTRICTED_CUSTOMER_MESSAGE)
@@ -185,7 +190,7 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
 
     const { data: contract, error: contractError } = await supabaseService
       .from('customer_contracts')
-      .select('id,status,signed_at')
+      .select('id,status,signed_at,contract_publication_version_id,contract_product_version_id,price_plan_version_id,legal_bundle_version_id')
       .eq('id', contractId)
       .eq('company_id', companyId)
       .eq('customer_id', customerId)
@@ -213,6 +218,14 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
       throw new Error('Kunden måste ha en giltig e-postadress för online-signering.')
     }
 
+    if (usesSavedSignatureOnly(guard)) {
+      const problem = savedSignatureBlocker(contract, customer?.email)
+      if (problem) throw new Error(problem)
+      if (email !== customer?.email?.trim().toLowerCase()) {
+        throw new Error('Använd den e-postadress som är sparad på kundkortet.')
+      }
+    }
+
     const result = await sendOnlineContractSignatureRequest({
       companyId,
       customerId,
@@ -228,8 +241,7 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
     revalidatePath(`/admin/customers/${customerId}/contracts/${contractId}/signature`)
   } catch (error) {
     unstable_rethrow(error)
-    const message = signatureEmailErrorMessage(error)
-      ?? (error instanceof Error ? error.message : 'Signeringslänken kunde inte skickas.')
+    const message = signatureAdvice(signatureEmailErrorMessage(error) ?? error)
     redirect(
       `/admin/customers/${customerId}/contracts/${contractId}/signature?error=${encodeURIComponent(message)}`,
     )
@@ -252,9 +264,9 @@ export async function registerEarlyStartAction(form: FormData) {
     version: Number(form.get('version')), requestedOn: text(form.get('requested_on')), reference: text(form.get('reference')),
   })
   const path = `/admin/customers/${customerId}/contracts/${contractId}/signature`
-  if (!saved) redirect(path + '?error=' + encodeURIComponent('Begäran kunde inte registreras. Kontrollera datum, underlag och om en begäran redan finns.'))
+  if (!saved) redirect(path + '?error=' + encodeURIComponent(earlyStartError))
   revalidatePath(path)
   revalidatePath(`/admin/customers/${customerId}`)
   revalidatePath('/admin/operations/switches', 'layout')
-  redirect(path + '?notice=' + encodeURIComponent('Kundens begäran om tidig start har registrerats.'))
+  redirect(path + '?notice=' + encodeURIComponent(earlyStartNotice))
 }

@@ -296,7 +296,7 @@ export function publicPortalDocument(
     mime_type: text(row.mime_type),
     file_size_bytes: numberOrNull(row.file_size_bytes),
     status: text(row.status),
-    secure_url: text(row.public_url),
+    secure_url: text(row.portal_download_url),
     version: text(row.document_version),
     created_at: text(row.created_at) ?? text(row.uploaded_at),
   }

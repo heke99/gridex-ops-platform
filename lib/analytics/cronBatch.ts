@@ -1,3 +1,4 @@
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 import { randomUUID } from 'node:crypto'
 import { NextResponse } from 'next/server'
 
@@ -11,7 +12,7 @@ function errorCode(error: unknown): string {
 /**
  * JOBS-02: runs one scheduled analytics job per tenant in roster order. A failing
  * tenant is logged with a trace id and reported; it never stops later tenants.
- * Error details stay in the server log, never in the cron response.
+ * The server log keeps only a technical code and identifiers. Error text is omitted.
  */
 export async function runAnalyticsCompanyBatch<T extends Record<string, unknown>>(
   job: string,
@@ -20,21 +21,37 @@ export async function runAnalyticsCompanyBatch<T extends Record<string, unknown>
 ): Promise<{ results: Array<{ companyId: string } & T>; failed: AnalyticsCronFailure[] }> {
   const results: Array<{ companyId: string } & T> = []
   const failed: AnalyticsCronFailure[] = []
-  for (const companyId of companyIds) {
-    try {
-      results.push({ companyId, ...(await step(companyId)) })
-    } catch (error) {
-      const failure = { companyId, code: errorCode(error), trace_id: randomUUID() }
-      console.error('[analytics-cron] company step failed', {
-        event: 'analytics_cron_company_failed',
-        job,
-        companyId,
-        code: failure.code,
-        trace_id: failure.trace_id,
-        error: error instanceof Error ? error.message : (error as { message?: unknown } | null)?.message ?? String(error),
-      })
-      failed.push(failure)
+  // Keep four companies in flight. One long scan must not delay the next
+  // company when another worker is already free. Publish in roster order.
+  const outcomes: PromiseSettledResult<T>[] = []
+  let next = 0
+  async function worker() {
+    while (next < companyIds.length) {
+      const index = next++
+      try {
+        outcomes[index] = { status: 'fulfilled', value: await step(companyIds[index]) }
+      } catch (reason) {
+        outcomes[index] = { status: 'rejected', reason }
+      }
     }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, companyIds.length) }, worker))
+  for (const [index, outcome] of outcomes.entries()) {
+    const companyId = companyIds[index]
+    if (outcome.status === 'fulfilled') {
+      results.push({ companyId, ...outcome.value })
+      continue
+    }
+    const error: unknown = outcome.reason
+    const failure = { companyId, code: errorCode(error), trace_id: randomUUID() }
+    console.error('[analytics-cron] company step failed', {
+      event: 'analytics_cron_company_failed',
+      job,
+      companyId,
+      code: serverErrorCode(error) ?? 'analytics_company_step_failed',
+      trace_id: failure.trace_id,
+    })
+    failed.push(failure)
   }
   return { results, failed }
 }
@@ -54,9 +71,8 @@ export function analyticsCronFailure(job: string, error: unknown) {
   console.error('[analytics-cron] run failed', {
     event: 'analytics_cron_failed',
     job,
-    code: errorCode(error),
+    code: serverErrorCode(error) ?? 'analytics_cron_failed',
     trace_id: traceId,
-    error: error instanceof Error ? error.message : (error as { message?: unknown } | null)?.message ?? String(error),
   })
   return NextResponse.json({ ok: false, error: 'Analyskörningen kunde inte starta.', code: 'analytics_cron_failed', trace_id: traceId }, { status: 500 })
 }

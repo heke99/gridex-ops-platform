@@ -18,6 +18,7 @@ const m = vi.hoisted(() => ({
   rpc: vi.fn(),
   auth: vi.fn(),
   documentReply: null as QueryReply | null,
+  fileReply: null as QueryReply | null,
   meterReplies: [] as QueryReply[],
   siteRows: [] as Row[],
   retentionError: null as QueryReply['error'],
@@ -62,6 +63,7 @@ vi.mock('@/lib/supabase/service', () => ({
         in(key: string, values: unknown[]) { relationship = { [key]: values }; return query },
         order: () => query,
         limit: () => query,
+        range: () => query,
         gt: () => query,
         then(resolve: (result: QueryReply) => void) {
           m.timeline.push(table)
@@ -69,6 +71,12 @@ vi.mock('@/lib/supabase/service', () => ({
           if (table === 'customer_sites') {
             expect(filters.customer_id).toBe(CUSTOMER)
             return resolve({ data: m.siteRows, error: null })
+          }
+          if (table === 'customer_documents') {
+            expect(filters.customer_id).toBe(CUSTOMER)
+            expect(relationship).toEqual({ id: [ITEM] })
+            return resolve(m.fileReply ?? { data: [{ id: ITEM, company_id: COMPANY, customer_id: CUSTOMER,
+              status: 'uploaded', document_type: 'customer_document', file_path: null, public_url: null }], error: null })
           }
           expect(table).toBe('metering_points')
           expect(filters.owner_fence).toBe(true)
@@ -114,6 +122,7 @@ beforeEach(() => {
   m.timeline = []
   m.audits = []
   m.documentReply = null
+  m.fileReply = null
   m.meterReplies = []
   m.siteRows = [{ id: SITE, status: 'active', created_at: WHEN }]
   m.retentionError = null
@@ -149,7 +158,7 @@ describe('API-155 document page outcomes through the public GET', () => {
     const response = await documents(request(DOCS, version === 'v1' ? docsV1Cursor() : ''))
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({ data: [expect.objectContaining({ title: 'Stored fixture' })] })
-    expect(m.timeline).toEqual(['retention', `portal_customer_documents_page_${version}`, 'read_documents_page'])
+    expect(m.timeline).toEqual(['retention', `portal_customer_documents_page_${version}`, 'customer_documents', 'read_documents_page'])
     expectAudit(DOCS, 'read_documents_page', 'succeeded')
     expect(m.apiAudit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ statusCode: 200 }))
   })
@@ -182,8 +191,19 @@ describe('API-155 document page outcomes through the public GET', () => {
     m.rejectOutcomeAudit = true
     const response = await documents(request(DOCS))
     expect(response.status).toBe(200)
-    expect(m.timeline).toEqual(['retention', 'portal_customer_documents_page_v2', 'read_documents_page'])
+    expect(m.timeline).toEqual(['retention', 'portal_customer_documents_page_v2', 'customer_documents', 'read_documents_page'])
     expectAudit(DOCS, 'read_documents_page', 'succeeded')
+  })
+
+  it.each(['v1', 'v2'] as const)('shows the %s document list without links when the file lookup fails', async (version) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    m.fileReply = { data: null, error: { code: '57014', message: 'synthetic private text' } }
+    const response = await documents(request(DOCS, version === 'v1' ? docsV1Cursor() : ''))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ data: [{ title: 'Stored fixture', secure_url: null }] })
+    expectAudit(DOCS, 'read_documents_page', 'succeeded')
+    expect(log.mock.calls).toEqual([['[portal-file-links] file lookup failed', { table: 'customer_documents', code: '57014' }]])
+    log.mockRestore()
   })
 })
 

@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { DiagnosticDetails, operatorLabel } from '@/components/admin/ediel/OperatorFeedback'
 import Link from 'next/link'
@@ -76,7 +77,7 @@ function QueueRow({ row }: { row: EdielAutomationRow }) {
   return (
     <tr className="border-b border-slate-100">
       <td className="px-4 py-3"><Pill status={row.status}>{operatorLabel(row.status)}</Pill></td>
-      <td className="px-4 py-3 font-semibold text-slate-950">{text(row.message_family)} {text(row.message_code)}</td>
+      <td className="px-4 py-3 font-semibold text-slate-950">{edielMessageTypeLabel(text(row.message_family), text(row.message_code))}</td>
       <td className="px-4 py-3">{operatorLabel(row.ack_outcome)}</td>
       <td className="px-4 py-3">{operatorLabel(row.environment, 'Okänd miljö')}</td>
       <td className="px-4 py-3">{text(row.attempts)}</td>

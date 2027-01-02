@@ -1,0 +1,333 @@
+{
+  "enabled": false,
+  "runId": 53151240886,
+  "jobId": 164590831176,
+  "source": "2cc2b93cf33068a8e1bc3c9c244769817106e70a",
+  "basis": "rem002-native-junit.xml",
+  "groups": [
+    {
+      "seconds": 750.851,
+      "tests": 282,
+      "files": [
+        {
+          "file": "scripts/ediel-correction-context-native.test.ts",
+          "seconds": 506.457,
+          "tests": 117
+        },
+        {
+          "file": "scripts/ediel-tr-10-reconciliation-native.test.ts",
+          "seconds": 66.787,
+          "tests": 9
+        },
+        {
+          "file": "scripts/ediel-document-reference-native.test.ts",
+          "seconds": 54.504,
+          "tests": 40
+        },
+        {
+          "file": "scripts/ediel-utilts-s02-required-native.test.ts",
+          "seconds": 35.531,
+          "tests": 26
+        },
+        {
+          "file": "scripts/ediel-online-poa-capture-native.test.ts",
+          "seconds": 23.066,
+          "tests": 23
+        },
+        {
+          "file": "scripts/ediel-process-journal-retention-native.test.ts",
+          "seconds": 19.847,
+          "tests": 2
+        },
+        {
+          "file": "scripts/ediel-blob-retention-native.test.ts",
+          "seconds": 14.62,
+          "tests": 2
+        },
+        {
+          "file": "scripts/ediel-sc-003-005-service-native.test.ts",
+          "seconds": 10.326,
+          "tests": 1
+        },
+        {
+          "file": "scripts/ediel-original-source-intake-native.test.ts",
+          "seconds": 10.197,
+          "tests": 3
+        },
+        {
+          "file": "scripts/ediel-closure-wire-native.test.ts",
+          "seconds": 5.345,
+          "tests": 46
+        },
+        {
+          "file": "scripts/ediel-ack-first-reception-native.test.ts",
+          "seconds": 1.942,
+          "tests": 2
+        },
+        {
+          "file": "scripts/ediel-db02-profile-periods-native.test.ts",
+          "seconds": 1.58,
+          "tests": 6
+        },
+        {
+          "file": "scripts/staff-case-write-native.test.ts",
+          "seconds": 0.649,
+          "tests": 5
+        }
+      ]
+    },
+    {
+      "seconds": 750.782,
+      "tests": 159,
+      "files": [
+        {
+          "file": "scripts/ediel-source-owner-native.test.ts",
+          "seconds": 339.337,
+          "tests": 48
+        },
+        {
+          "file": "scripts/ediel-service-evidence-native.test.ts",
+          "seconds": 118.807,
+          "tests": 30
+        },
+        {
+          "file": "scripts/ediel-z06f-reading-followup-native.test.ts",
+          "seconds": 66.988,
+          "tests": 8
+        },
+        {
+          "file": "scripts/ediel-utilts-err-gateway-native.test.ts",
+          "seconds": 65.142,
+          "tests": 15
+        },
+        {
+          "file": "scripts/ediel-sc014-technical-intake-native.test.ts",
+          "seconds": 40.647,
+          "tests": 24
+        },
+        {
+          "file": "scripts/ediel-fresh-business-incident-native.test.ts",
+          "seconds": 31.967,
+          "tests": 6
+        },
+        {
+          "file": "scripts/ediel-transport-exception-native.test.ts",
+          "seconds": 24.889,
+          "tests": 4
+        },
+        {
+          "file": "scripts/ediel-prodat-ack-raw-scope-native.test.ts",
+          "seconds": 17.09,
+          "tests": 2
+        },
+        {
+          "file": "scripts/ediel-document-reference-dispatch-native.test.ts",
+          "seconds": 15.285,
+          "tests": 1
+        },
+        {
+          "file": "scripts/ediel-confirmed-customer-bilateral-native.test.ts",
+          "seconds": 11.472,
+          "tests": 1
+        },
+        {
+          "file": "scripts/ediel-ai-purpose-source-native.test.ts",
+          "seconds": 9.046,
+          "tests": 1
+        },
+        {
+          "file": "scripts/ediel-inbound-reception-actual-columns-native.test.ts",
+          "seconds": 7.312,
+          "tests": 11
+        },
+        {
+          "file": "scripts/staff-customer-write-native.test.ts",
+          "seconds": 1.68,
+          "tests": 3
+        },
+        {
+          "file": "scripts/staff-user-concurrency-native.test.ts",
+          "seconds": 0.749,
+          "tests": 2
+        },
+        {
+          "file": "scripts/ediel-dsn-source-native.test.ts",
+          "seconds": 0.371,
+          "tests": 3
+        }
+      ]
+    },
+    {
+      "seconds": 750.888,
+      "tests": 110,
+      "files": [
+        {
+          "file": "scripts/ediel-decision-original-retention-native.test.ts",
+          "seconds": 264.226,
+          "tests": 20
+        },
+        {
+          "file": "scripts/ediel-tr-05-recovery-native.test.ts",
+          "seconds": 170.405,
+          "tests": 21
+        },
+        {
+          "file": "scripts/ediel-at-z14n-esco-native.test.ts",
+          "seconds": 94.647,
+          "tests": 18
+        },
+        {
+          "file": "scripts/ediel-transport-data-query-plan-native.test.ts",
+          "seconds": 59.645,
+          "tests": 1
+        },
+        {
+          "file": "scripts/ediel-prodat-mixed-native.test.ts",
+          "seconds": 45.648,
+          "tests": 6
+        },
+        {
+          "file": "scripts/ediel-sc-071-projection-revocation-native.test.ts",
+          "seconds": 28.492,
+          "tests": 6
+        },
+        {
+          "file": "scripts/ediel-customer-record-retention-native.test.ts",
+          "seconds": 23.763,
+          "tests": 2
+        },
+        {
+          "file": "scripts/ediel-bilateral-prodat-profile-native.test.ts",
+          "seconds": 19.579,
+          "tests": 4
+        },
+        {
+          "file": "scripts/ediel-canonical-signature-billing-projection-native.test.ts",
+          "seconds": 13.411,
+          "tests": 14
+        },
+        {
+          "file": "scripts/ediel-regulated-supply-ground-native.test.ts",
+          "seconds": 13.405,
+          "tests": 3
+        },
+        {
+          "file": "scripts/ediel-artifact-retention-native.test.ts",
+          "seconds": 7.725,
+          "tests": 1
+        },
+        {
+          "file": "scripts/ediel-outbound-ack-replay-native.test.ts",
+          "seconds": 6.474,
+          "tests": 4
+        },
+        {
+          "file": "scripts/ediel-requested-change-native.test.ts",
+          "seconds": 1.783,
+          "tests": 5
+        },
+        {
+          "file": "scripts/ediel-registry-route-certificate-native.test.ts",
+          "seconds": 0.836,
+          "tests": 1
+        },
+        {
+          "file": "scripts/staff-user-client-concurrency-native.test.ts",
+          "seconds": 0.726,
+          "tests": 2
+        },
+        {
+          "file": "scripts/staff-identity-provider-native.test.ts",
+          "seconds": 0.123,
+          "tests": 2
+        }
+      ]
+    },
+    {
+      "seconds": 750.973,
+      "tests": 266,
+      "files": [
+        {
+          "file": "scripts/ediel-utilts-consumption-native.test.ts",
+          "seconds": 214.216,
+          "tests": 159
+        },
+        {
+          "file": "scripts/ediel-bilateral-prodat-h-original-native.test.ts",
+          "seconds": 212.928,
+          "tests": 22
+        },
+        {
+          "file": "scripts/ediel-at-z15c-z18v-esco-native.test.ts",
+          "seconds": 112.4,
+          "tests": 15
+        },
+        {
+          "file": "scripts/ediel-prodat-object-batch-current-source-native.test.ts",
+          "seconds": 58.05,
+          "tests": 11
+        },
+        {
+          "file": "scripts/ediel-z04-ack-native.test.ts",
+          "seconds": 36.877,
+          "tests": 21
+        },
+        {
+          "file": "scripts/ediel-sc-010-beneficiary-export-native.test.ts",
+          "seconds": 30.176,
+          "tests": 4
+        },
+        {
+          "file": "scripts/ediel-finance-copy-retention-native.test.ts",
+          "seconds": 22.633,
+          "tests": 3
+        },
+        {
+          "file": "scripts/ediel-retention-grant-native-clock-native.test.ts",
+          "seconds": 17.287,
+          "tests": 5
+        },
+        {
+          "file": "scripts/ediel-esco-10-11-projection-native.test.ts",
+          "seconds": 15.85,
+          "tests": 3
+        },
+        {
+          "file": "scripts/ediel-ai-network-original-native.test.ts",
+          "seconds": 11.166,
+          "tests": 1
+        },
+        {
+          "file": "scripts/ediel-network-registry-source-native.test.ts",
+          "seconds": 9.974,
+          "tests": 1
+        },
+        {
+          "file": "scripts/ediel-test-original-outcome-native.test.ts",
+          "seconds": 4.332,
+          "tests": 14
+        },
+        {
+          "file": "scripts/ediel-correction-process-native.test.ts",
+          "seconds": 3.221,
+          "tests": 3
+        },
+        {
+          "file": "scripts/ediel-customer-retention-native.test.ts",
+          "seconds": 1.15,
+          "tests": 1
+        },
+        {
+          "file": "scripts/ediel-registry-import-native.test.ts",
+          "seconds": 0.486,
+          "tests": 1
+        },
+        {
+          "file": "scripts/staff-case-create-native.test.ts",
+          "seconds": 0.227,
+          "tests": 2
+        }
+      ]
+    }
+  ]
+}

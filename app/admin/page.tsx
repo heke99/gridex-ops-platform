@@ -448,7 +448,7 @@ cta={canActOnWork ? 'Öppna åtgärder' : 'Visa listan'}
  </WorkAreaCard>
 
  <WorkAreaCard
- eyebrow="Fullmakter & onboarding"
+ eyebrow="Fullmakter och uppstart"
  title="Från signerad fullmakt till begärda uppgifter"
  text="En signerad fullmakt startar rätt begäran till nätägaren. Det som har stannat visas här."
  href={workQueueHref}

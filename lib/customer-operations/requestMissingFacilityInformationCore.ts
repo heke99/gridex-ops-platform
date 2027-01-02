@@ -23,7 +23,7 @@
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { guardFacilityAddress, manualFacilityIssue } from './manualFacilityAddress'
-import { assertOutboundAllowed } from '@/lib/platform/outboundFreeze'
+import { assertManualEmailQueueAllowed } from '@/lib/platform/outboundFreeze'
 import { emitCustomerOperationEvent } from '@/lib/customers/customerOperationEvents'
 import { canonicalUuidOrText, postgrestEq, quotePostgrestValue, UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import {
@@ -739,7 +739,7 @@ export async function requestMissingFacilityInformation(
     })
   }
 
-  await assertOutboundAllowed({ companyId: input.companyId, channel: 'manual_email' })
+  await assertManualEmailQueueAllowed(input.companyId)
 
   // Manual operations mailbox gate (Gridex SENDER mailbox). This is a distinct
   // concept from grid_owner_contact_channels (recipient) and MUST NOT be the

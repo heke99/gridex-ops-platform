@@ -13,6 +13,7 @@ let intakeUI: Record<string, unknown>
 let receivedNextStepAccess: unknown
 let pushedUrls: string[]
 let contract: Record<string, unknown>
+let membership: Record<string, unknown>
 let signatureCompany: Record<string, unknown>
 let replacementTargets: Array<{ id: string }>
 let replacementLookupError: { code: string; message: string } | null
@@ -29,7 +30,7 @@ const pageKeyGuard = async (pageKey: AdminPageKey) => {
 const client = {
   auth: { getUser: async () => ({ data: { user: { email: 'staff@example.invalid' } } }) },
   from(table: string) {
-    const result = table === 'customers' ? { customer_number: '1001', full_name: 'Syntetisk kund', email: 'kund@example.invalid' } : table === 'customer_contracts' ? contract : table === 'companies' ? signatureCompany : []
+    const result = table === 'company_memberships' ? { status: 'active', is_active: true, accepted_at: '2025-01-01T00:00:00Z', disabled_at: null, removed_at: null, suspended_at: null, ...membership } : table === 'customers' ? { customer_number: '1001', full_name: 'Syntetisk kund', email: 'kund@example.invalid' } : table === 'customer_contracts' ? contract : table === 'companies' ? signatureCompany : []
     let replacementLookup = false
     const q: unknown = new Proxy({}, { get: (_, key) => {
       if (key === 'select') return (columns: string) => { replacementLookup = table === 'customer_contract_signature_requests' && columns === 'id'; return q }
@@ -40,8 +41,12 @@ const client = {
   },
 }
 const inertAction = async () => { throw new Error('No mutation may execute in a presentation test') }
+// Reuse only the generated source. Every render still gets a fresh VM and fresh exports.
+const compiled = new Map<string, string>()
 function load(file: string) {
-  const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText
+  const source = fs.readFileSync(file, 'utf8')
+  const code = compiled.get(source) ?? ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText
+  compiled.set(source, code)
   const loadedModule = { exports: {} as Record<string, (...args: never[]) => unknown> }
   const requireModule = (name: string): unknown => {
     if (name === 'react/jsx-runtime') return jsx
@@ -94,7 +99,7 @@ function load(file: string) {
     if (name === './policy') return load('app/admin/customers/[id]/contracts/[contractId]/signature/policy.ts')
     if (name === '@/lib/customers/protectedIdentity') return { protectedCustomerAccess: async () => 'none', customerFileAccess: async () => 'none', protectedCustomerIds: async () => new Set(), RESTRICTED_CUSTOMER_MESSAGE: '' }
     if (name === '@/components/admin/customers/RestrictedCustomerNotice') return { default: () => null }
-    if (['@/lib/customer-contracts/noticePeriod', '@/lib/db/completeRead', '@/lib/time/swedishTime', '@/lib/platform/companyCounts'].includes(name)) return load(`${name.slice(2)}.ts`)
+    if (['@/lib/admin/customerCardAdvice', '@/lib/customer-contracts/signingRefusal', '@/lib/customer-contracts/organizationSigning', '@/lib/customer-contracts/noticePeriod', '@/lib/db/completeRead', '@/lib/time/swedishTime', '@/lib/platform/companyCounts'].includes(name)) return load(`${name.slice(2)}.ts`)
     if (name === '@/components/metering/MeteringPointIdInput') return { MeteringPointIdInput: 'input' }
     if (name === '@/lib/ediel/production/firstZ03Consent') return { readFirstZ03Status: async () => ({ allowed: false }) }
     throw new Error(`Unexpected test dependency ${name}`)
@@ -110,6 +115,7 @@ async function intake(params: Record<string, string> = {}) {
 }
 beforeEach(() => {
   permissions = []; platform = false; operational = true; siteReady = true; pushedUrls = []; receivedNextStepAccess = undefined; intakeUI = { status: "success", message: "Kund skapad", createdCustomerId: "customer-a", values: {}, fieldErrors: {} }
+  membership = {}
   signatureCompany = { is_active: true, lifecycle_status: 'active', suspended_at: null }
   replacementTargets = []
   replacementLookupError = null
@@ -138,6 +144,20 @@ it('retains signature details for a reader without offering a send command', asy
   expect(html).toContain('1001')
   expect(html).not.toContain('name="recipient_email"')
   expect(html).toContain('behörig')
+})
+it.each(['disabled_at','removed_at','suspended_at','accepted_at'])('visar historik men inte signering vid fel medlemskap för %s', async date => {
+  permissions = ['contracts.read','contracts.request_signature']
+  membership[date] = date === 'accepted_at' ? '2099-01-01T00:00:00Z' : '2025-02-01T00:00:00Z'
+  Object.assign(contract, {contract_publication_version_id:'v',contract_product_version_id:'p',price_plan_version_id:'price',legal_bundle_version_id:'legal'})
+  const html = await signature()
+  expect(html).toContain('Signeringshistorik')
+  expect(html).not.toContain('name="recipient_email"')
+})
+it('limits a signature-only request to a prepared agreement and its saved recipient', async () => {
+  permissions = ['contracts.read','contracts.request_signature']
+  expect(await signature()).not.toContain('name="recipient_email"')
+  Object.assign(contract, {contract_publication_version_id:'v',contract_product_version_id:'p',price_plan_version_id:'price',legal_bundle_version_id:'legal'})
+  expect(await signature()).toMatch(/<input[^>]*readOnly[^>]*name="recipient_email"|<input[^>]*name="recipient_email"[^>]*readOnly/i)
 })
 it.each(['contracts.write', 'contracts.create'])('keeps history but hides signing for a company actor with only %s', async permission => {
   permissions = ['contracts.read', permission]
@@ -175,7 +195,7 @@ it('preserves history and withholds replacement when two open requests compete',
   const html = await signature()
   expect(html).toContain('Signeringshistorik')
   expect(html).toContain('fastställa vilken signeringslänk')
-  expect(html).not.toContain('nuvarande livscykelstatus')
+  expect(html).not.toContain('Avtalet kan inte skickas för signering i nuvarande status. Kontrollera avtalets status på kundkortet.')
   expect(html).not.toContain('name="recipient_email"')
 })
 it('explains an unavailable replacement read without claiming the pending contract is ineligible', async () => {
@@ -184,14 +204,14 @@ it('explains an unavailable replacement read without claiming the pending contra
   replacementLookupError = { code: 'PGRST205', message: 'Synthetic internal lookup diagnostics' }
   const html = await signature()
   expect(html).toContain('fastställa vilken signeringslänk')
-  expect(html).not.toContain('nuvarande livscykelstatus')
+  expect(html).not.toContain('Avtalet kan inte skickas för signering i nuvarande status. Kontrollera avtalets status på kundkortet.')
   expect(html).not.toContain('Synthetic internal lookup diagnostics')
   expect(html).not.toContain('name="recipient_email"')
 })
 it.each(['signed', 'cancelled', 'active'])('does not offer signing for disallowed contract status %s', async status => {
   permissions = ['contracts.write', 'contracts.create']; contract.status = status
   const html = await signature()
-  expect(html).toContain('nuvarande livscykelstatus')
+  expect(html).toContain('Avtalet kan inte skickas för signering i nuvarande status. Kontrollera avtalets status på kundkortet.')
   expect(html).not.toContain('fastställa vilken signeringslänk')
   expect(html).not.toContain('name="recipient_email"')
 })

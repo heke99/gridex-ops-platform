@@ -68,7 +68,7 @@ export default async function CertificateTrustPage() {
       <section className="space-y-2" aria-labelledby="propose">
         <h2 id="propose" className="text-xl font-semibold">Föreslå ny utgåva</h2>
         <form action={proposeTrustEditionAction} className="grid gap-2">
-          <label>Miljö <select name="environment" className={field}><option value="test">test</option><option value="production">production</option></select></label>
+          <label>Miljö <select name="environment" className={field}><option value="test">test</option><option value="production">drift</option></select></label>
           {[['receiverEdielId', 'Motpartens Ediel-id'], ['registerVersion', 'Registerversion'], ['originalReference', 'Originalreferens'], ['legalAuthorityReference', 'Rättslig grund'],
             ['processAuthorityReference', 'Processgrund'], ['ownerRegisterReference', 'Ägarregister'], ['validFrom', 'Giltig från (ISO 8601)'], ['validTo', 'Giltig till (ISO 8601)']]
             .map(([name, label]) => <label key={name}>{label}<input name={name} required className={field} /></label>)}

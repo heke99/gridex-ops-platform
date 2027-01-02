@@ -97,13 +97,13 @@ function CaseLink({ issueType, mailId, messageId }: { issueType: unknown; mailId
 function HeldPackaging({ items, feedback, ok }: { items: HeldPackagingContrl[] | null; feedback: string | null; ok: boolean }) {
   return (
     <section id="hallna-utbyten" aria-labelledby="hallna-utbyten-rubrik" className="space-y-3 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-      <h2 id="hallna-utbyten-rubrik" className="text-lg font-black text-slate-950">Hållna utbyten med planerad CONTRL</h2>
+      <h2 id="hallna-utbyten-rubrik" className="text-lg font-black text-slate-950">Hållna utbyten med planerad mottagningskvitto</h2>
       <p className="text-sm text-slate-700">Filen innehåller flera meddelanden och hålls. Kvittensen köas automatiskt när exakt ett bolag äger mottagaradressen. Annars köar du den här när felet är rättat. Beslutet köar bara den tekniska kvittensen. Det ger ingen affärseffekt och tilldelar inget bolag.</p>
       {feedback ? <p role={ok ? 'status' : 'alert'} className={`rounded-2xl border p-3 text-sm font-semibold ${ok ? 'border-emerald-200 bg-emerald-50 text-emerald-950' : 'border-red-200 bg-red-50 text-red-950'}`}>{feedback}</p> : null}
       {items === null ? <p role="alert">De hållna utbytena kunde inte läsas.</p> : items.length === 0 ? <p>Inga hållna utbyten.</p> : items.map((item) => (
         <article key={item.inboundEmailMessageId} className="space-y-2 rounded-2xl border border-slate-200 p-4 text-sm">
           <p className="font-bold text-slate-950">{item.senderEdielId} till {item.receiverEdielId} · Referens {text(item.interchangeReference)} · {item.environment === 'production' ? 'Produktion' : 'Test'}</p>
-          <p>Mottaget {dateText(item.receivedAt)} · Planerad CONTRL: {item.outcome === 'positive' ? 'godkänd syntax (UCI 1)' : `avvisad syntax (UCI 4)${item.rejectingDefectIds.length ? ` · ${item.rejectingDefectIds.join(', ')}` : ''}`}</p>
+          <p>Mottaget {dateText(item.receivedAt)} · Planerad mottagningskvitto: {item.outcome === 'positive' ? 'godkänd syntax (UCI 1)' : `avvisad syntax (UCI 4)${item.rejectingDefectIds.length ? ` · ${item.rejectingDefectIds.join(', ')}` : ''}`}</p>
           {item.queued ? <p role="status">Kvittensen är skapad. Köstatus: {formatStatusLabel(item.queued.outboxStatus, 'Saknas i kön', 'Okänd')}. <Link className="underline" href={`/admin/ediel/messages/${item.queued.ackMessageId}`}>Öppna kvittensen</Link></p> : null}
           {!item.queued || !item.queued.outboxStatus ? (
             <form action={releaseHeldPackagingContrlAction} className="flex flex-wrap items-end gap-3">

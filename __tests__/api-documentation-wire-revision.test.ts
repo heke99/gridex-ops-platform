@@ -121,6 +121,12 @@ describe('documentation releases preserve the business wire revision', () => {
         if (name === 'website-integration-v1' && schema === 'WebsiteLegalBundle') {
           expect(actual.properties!.order_terms).toMatchObject({ additionalProperties: false, required: ['payment_obligation'] })
           delete actual.properties!.order_terms
+          // 2027-01-01.3: mätmetoden som avtalet avgör, eller de två svar kunden kan välja mellan.
+          const method = { $ref: '#/components/schemas/WebsiteMeteringMethod' }
+          expect(withoutDescriptions(actual.properties!.metering_method)).toEqual(method)
+          expect(withoutDescriptions(actual.properties!.metering_method_options)).toEqual({ type: 'array', minItems: 2, maxItems: 2, items: method })
+          delete actual.properties!.metering_method
+          delete actual.properties!.metering_method_options
         }
         if (name === 'website-integration-v1' && schema === 'CustomerApplicationRequest') {
           expect(actual.properties!.consents).toMatchObject({ properties: {
@@ -128,6 +134,11 @@ describe('documentation releases preserve the business wire revision', () => {
             early_start_request: { additionalProperties: false, required: ['requested', 'version'] },
           } })
           delete actual.properties!.consents
+          // 2027-01-01.3: valfria fält för mätmetoden som kunden såg eller valde. Inget av dem krävs.
+          expect(withoutDescriptions(actual.properties!.requested_metering_method)).toEqual({ type: 'string', enum: ['Z03', 'Z04'] })
+          expect(withoutDescriptions(actual.properties!.metering_method_text)).toEqual({ type: 'string', maxLength: 512 })
+          delete actual.properties!.requested_metering_method
+          delete actual.properties!.metering_method_text
         }
         if (name === 'website-integration-v1' && schema === 'WebsiteQuoteValidationData') {
           expect(withoutDescriptions(actual.properties!.market_reference)).toEqual({ anyOf: [{ $ref: '#/components/schemas/MarketReference' }, { type: 'null' }] })

@@ -1,5 +1,8 @@
 import { supabaseService } from '@/lib/supabase/service'
 import type { PriceArea } from '@/lib/pricing/types'
+import { refreshSpotPriceMonth } from '@/lib/pricing/spot/spotPriceImporter'
+
+const PROVIDER = 'elprisetjustnu'
 
 export type LockedSpotSettlement = {
   id: string
@@ -17,6 +20,9 @@ export type LockedSpotSettlement = {
  * Final settlement locking is deliberately separate from import and preview.
  * The database RPC verifies complete coverage and is the only supported path
  * from verified evidence to immutable locked billing evidence.
+ *
+ * Ett dygn kan ha rättats efter att månaden sammanställdes. Därför räknas månaden alltid om från
+ * sparade priser här, före varje låsning. En redan låst månad skrivs aldrig om.
  */
 export async function lockSpotSettlementMonth(input: {
   provider?: string
@@ -28,8 +34,17 @@ export async function lockSpotSettlementMonth(input: {
   if (!/^\d{4}-\d{2}$/.test(input.billingMonth)) {
     throw new Error('billing_month måste anges som YYYY-MM.')
   }
+  const provider = input.provider ?? PROVIDER
+  if (provider === PROVIDER) {
+    const month = await refreshSpotPriceMonth(input.priceArea, input.billingMonth)
+    if (month.status !== 'verified' && month.status !== 'locked') {
+      throw month.imported === 0
+        ? Object.assign(new Error('market_price_unavailable'), { code: 'P0002' })
+        : Object.assign(new Error('market_price_incomplete'), { code: '23514' })
+    }
+  }
   const { data, error } = await supabaseService.rpc('gridex_lock_spot_price_month', {
-    p_provider: input.provider ?? 'elprisetjustnu',
+    p_provider: provider,
     p_price_area: input.priceArea,
     p_billing_month: input.billingMonth,
     p_actor_user_id: input.actorUserId ?? null,

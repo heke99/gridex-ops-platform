@@ -5,11 +5,14 @@ const customer = uid(9701), contract = uid(9702)
 
 // Endast i resans isolerade provdatabas. Tilldela ett uppdrag i det nystartade
 // provbolaget och förbered ett osignerat utkast. Beslutet tas i det vanliga formuläret.
-export async function prepareFirstZ03Principal(db: PGlite, company: string) {
-  await db.query(`insert into public.company_memberships(company_id,user_id,membership_role,accepted_at)
-    values ($1,$2,'owner',clock_timestamp())`, [company, APPROVER])
+// Har bolaget redan en ansvarig från registreringen byts personen med assign,
+// den vanliga åtgärden för en superadmin. Databasen ändras då aldrig direkt.
+export async function prepareFirstZ03Principal(db: PGlite, company: string, assign?: (membership: string) => Promise<void>) {
+  const member = await db.query<{ id: string }>(`insert into public.company_memberships(company_id,user_id,membership_role,accepted_at)
+    values ($1,$2,'owner',clock_timestamp()) returning id`, [company, APPROVER])
+  if (assign) await assign(member.rows[0].id)
   // Den enda ägaren utses av sig själv. Provet lägger bara till godkännandet av driften.
-  await db.query(`insert into gridex_first_z03.owner_bindings(company_id,membership_id,owner_user_id,
+  else await db.query(`insert into gridex_first_z03.owner_bindings(company_id,membership_id,owner_user_id,
       membership_accepted_at,live_approved_at,snapshot_id,readiness_id)
     select m.company_id,m.id,m.user_id,m.accepted_at,s.first_live_send_approved_at,s.configuration_snapshot_id,s.readiness_check_id
     from public.company_memberships m join public.ediel_production_state s on s.company_id=m.company_id

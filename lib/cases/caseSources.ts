@@ -2,6 +2,7 @@ import 'server-only'
 import { getAdminPageRequirement, hasPermissionRequirement, type AdminPageKey } from '@/lib/admin/accessModel'
 import { customerBlockerCases } from './blockerCases'
 import { processDecisionCases, supplyEndCases } from './builtInCaseSources'
+import { invoiceDraftCases } from './invoiceDraftCases'
 import { meteringImportCases } from './meteringImportCases'
 import { meteringMailCases } from './meteringMailCases'
 import type { CaseActor, CaseTab, CaseType } from './caseTypes'
@@ -63,6 +64,7 @@ const readsInfoRequests = mayOpen('customer.info_requests')
  * Ärenden och på kundkortet. Källan läser bara det bolag och den kund som scope anger.
  */
 export const CASE_SOURCES: CaseSource[] = [
+  { key: 'fakturautkast', label: 'fakturautkast', allowed: mayOpen('billing.workspace'), read: invoiceDraftCases },
   { key: 'processbeslut', label: 'svar på uppgiftsbegäran', allowed: scope => readsInfoRequests(scope) && (scope.isPlatformAdmin || scope.permissions.includes('communication.read')), read: processDecisionCases },
   { key: 'slutfaktura', label: 'kontroll av slutfakturor', allowed: mayOpen('operations.tasks'), read: supplyEndCases },
   { key: 'matvarden_mejl', label: 'mätvärden via mejl', allowed: scope => scope.isPlatformAdmin || hasPermissionRequirement([...scope.permissions], { anyOf: ['metering.read', 'metering.write'] }), read: meteringMailCases },

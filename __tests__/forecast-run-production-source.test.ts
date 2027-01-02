@@ -10,7 +10,7 @@ type Point = {
   source_customer: { company_id: string; source: string | null } | Array<{ company_id: string; source: string | null }> | null
 }
 const io = vi.hoisted(() => ({
-  hasData: vi.fn(), forecast: vi.fn(), build: vi.fn(), audit: vi.fn(),
+  hasData: vi.fn(), batch: vi.fn(), forecast: vi.fn(), build: vi.fn(), audit: vi.fn(),
   points: [] as Point[], inserts: [] as Array<{ table: string; payload: Record<string, unknown> }>,
   reads: [] as Array<{ table: string; fields: string }>,
   filters: [] as Array<{ table: string; column: string; value: unknown }>,
@@ -33,6 +33,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       io.inventoryCalls.push({ name, args })
       return { data: [{ points: [...io.points].sort((a, b) => a.id.localeCompare(b.id)), total_count: io.points.length }], error: null }
     }
+    if (name === 'gridex_store_missing_forecast_batch_v1') return io.batch(args)
     if (name !== 'gridex_forecast_metering_period_totals_v1') throw new Error('unexpected_rpc:' + name)
     return { data: [{ total_kwh: 0, value_count: 0 }], error: null }
   },
@@ -61,6 +62,7 @@ function point(id: string, source: string | null = null, customerCompany = 'real
 }
 beforeEach(() => {
   io.hasData.mockReset().mockImplementation(async (companyId: string) => companyId !== 'empty')
+  io.batch.mockReset().mockResolvedValue({ data: { applied: false }, error: null })
   io.forecast.mockReset().mockResolvedValue({ forecastKwh: 100, confidenceScore: 1, method: 'history', issues: [] })
   io.build.mockReset().mockResolvedValue(undefined)
   io.audit.mockReset().mockResolvedValue(undefined)
@@ -128,3 +130,28 @@ it('accepts an array-shaped embedded customer while preserving the same company 
   expect(await runCompanyForecast(input)).toEqual({ forecastRunId: 'new-run', items: 1, missing: 0 })
   expect(io.forecast.mock.calls.map(([value]) => value.meteringPointId)).toEqual(['normal'])
 })
+
+it('accepts a complete empty-portfolio receipt with one issue per selected point', async () => {
+  io.points = [point('a'), point('b'), point('portal', 'ediel_portal_test')]
+  io.batch.mockResolvedValueOnce({ data: { applied: true, companyId: 'real', runId: 'new-run', items: 2 }, error: null })
+  expect(await runCompanyForecast(input)).toEqual({ forecastRunId: 'new-run', items: 2, missing: 2 })
+  expect(io.batch).toHaveBeenCalledExactlyOnceWith({
+    p_company_id: 'real', p_run_id: 'new-run', p_point_ids: ['a', 'b'],
+    p_period_start: '2026-10-01', p_period_end: '2026-11-01',
+  })
+  expect(io.forecast).not.toHaveBeenCalled()
+  expect(io.inserts.filter(row => row.table === 'forecast_run_items')).toHaveLength(0)
+  expect(io.build).toHaveBeenCalledExactlyOnceWith('real', '2026-10-01')
+})
+
+it.each([{ items: 1 }, { runId: 'another' }, { companyId: 'other' }])(
+  'closes the failed forecast instead of repeating an uncertain batch (%o)', async mismatch => {
+    io.points = [point('a'), point('b')]
+    io.batch.mockResolvedValueOnce({
+      data: { applied: true, companyId: 'real', runId: 'new-run', items: 2, ...mismatch }, error: null,
+    })
+    await expect(runCompanyForecast(input)).rejects.toThrow('forecast_batch_receipt_invalid')
+    expect(io.forecast).not.toHaveBeenCalled()
+    expect(io.build).not.toHaveBeenCalled()
+  },
+)

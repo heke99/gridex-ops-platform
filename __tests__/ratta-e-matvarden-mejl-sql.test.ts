@@ -117,6 +117,8 @@ beforeAll(async () => {
     '20270120680511_contract_notice_days',
     '20270120680515_mail_values_to_billing',
     '20270120680520_stopped_mail_ways_out',
+    '20270120680658_shared_outbound_pause',
+    '20270120680665_mail_pause_reason',
   ]) await applyForwardMigration(db, name)
   // Leveransens eget Ediel-underlag prövas i egna prov. Här gäller det att källan mejl prövas på riktigt.
   await db.exec(`create or replace function gridex_received_sources.billing_supply_basis_v1(p_company_id uuid, p_period_id uuid, p_start timestamptz, p_end timestamptz) returns jsonb language sql as $f$ select '{"qualified":true}'::jsonb $f$`)

@@ -65,7 +65,12 @@ vi.mock('@/lib/supabase/server', () => ({
 }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
-    from: (table: string) => io.store.client().from(table),
+    from: (table: string) => table === 'audit_logs'
+      ? { insert: async (patch: Row) => {
+        io.store.writes.push({ table, id: patch.entity_id, companyId: patch.company_id, patch })
+        return { error: null }
+      } }
+      : io.store.client().from(table),
     rpc: (name: string, args: Record<string, unknown>) => io.store.client().rpc(name, args),
   },
 }))
@@ -250,6 +255,7 @@ describe('INV-13 GET /api/internal/invoices/[id]/provider-status', () => {
     expect(response.status).toBe(200)
     expect(io.provider.every(call => call.companyId === companyA)).toBe(true)
     expect(io.provider).toHaveLength(4)
+    expect(io.store.writes).toMatchObject([{ table: 'audit_logs', id: itemA, companyId: companyA }])
   })
 })
 

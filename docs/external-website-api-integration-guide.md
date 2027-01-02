@@ -1,8 +1,8 @@
 # Gridex Website Integration API
 
-Current documentation: **2027-01-01.2**. Default response contract: **2026-10-09.1**.
+Current documentation: **2027-01-01.3**. Default response contract: **2026-10-09.1**.
 
-For strict OpenAPI 3.1 tooling, use the current document or pin `2027-01-01.2`. Earlier immutable releases may describe the legacy API key with an unsupported `deprecated` field; from `2026-12-01.1` the documents use `x-deprecated` with the same authentication requirements. Earlier immutable releases are never rewritten.
+For strict OpenAPI 3.1 tooling, use the current document or pin `2027-01-01.3`. Earlier immutable releases may describe the legacy API key with an unsupported `deprecated` field; from `2026-12-01.1` the documents use `x-deprecated` with the same authentication requirements. Earlier immutable releases are never rewritten.
 
 Documentation revisions describe the API and never require matching version headers on business requests. A newer documentation copy does not change the supported V1 response representation. Gridex can pin an older supported representation on the credential; see [API compatibility policy](api-compatibility-policy.md).
 
@@ -198,3 +198,14 @@ For the stable response contract **2026-10-09.1**, an existing integration can k
 - Application status is treated as asynchronous until the API reports the relevant downstream state.
 - Structured error codes and `request_id` are retained for support and observability.
 - No secrets or unnecessary personal data are written to logs.
+
+### Optional metering evidence (2027-01-01.3)
+
+Request `GET /api/v1/website/legal-bundle?offer_reference=…&include_metering_method=true` for the selected consumption offer.
+When `data.metering_method` is present, display its exact `text` and `label` immediately before the order button.
+When `data.metering_method_options` is present, show both options and ask the customer to select one without a default.
+Bind the displayed choice and text to the final checkout confirmation. If the choice or terms change, request a new confirmation.
+
+Submit `requested_metering_method` (the displayed or explicitly chosen `code`) and `metering_method_text` (the exact displayed `text`) at the application root.
+Omit both when no method is displayed. The server verifies both fields against the locked offer before recording evidence.
+An absent or mismatched answer leaves the method for staff review. Clients can keep using the existing request and response.

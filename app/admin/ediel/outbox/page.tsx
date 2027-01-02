@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { mailFailure, mailStatus, mailEnvironment } from '@/lib/ui/mailLabels'
 import Link from 'next/link'
@@ -68,7 +69,7 @@ function OutboxRow({ row, possiblyDelivered }: { row: EdielAutomationRow; possib
         {lock ? <div className="mt-1 text-[11px] font-medium text-slate-500">{lock}</div> : null}
       </td>
       <td className="px-4 py-4">
-        <div className="font-black text-slate-950">{text(row.message_family)} {text(row.message_code)}</div>
+        <div className="font-black text-slate-950">{edielMessageTypeLabel(text(row.message_family), text(row.message_code))}</div>
         <div className="mt-1 text-xs text-slate-500">{row.ack_outcome === 'positive' ? 'Positiv kvittens' : row.ack_outcome === 'negative' ? 'Negativ kvittens' : 'Kvittensutfall saknas'} · Miljö: {mailEnvironment(row.environment)}</div>
       </td>
       <td className="px-4 py-4 text-sm text-slate-700">{text(row.attempts)}</td>
@@ -206,7 +207,7 @@ export default async function EdielOutboxPage() {
     <div className="min-h-screen bg-slate-50">
       <AdminHeader
         title="Ediels utkorg"
-        subtitle="Kö för CONTRL, APERAK och UTILTS_ERR. Systemet kontrollerar dubbletter och sändningsväg före utskick."
+        subtitle="Kvittenser, svar och felbesked som väntar på att skickas. Systemet kontrollerar mottagare och dubbletter före utskick."
         userEmail={context.email}
         workspaceName={isPlatformAdmin ? 'Gridex Platform' : companyScope.companyName}
         workspaceMode={isPlatformAdmin ? 'platform' : 'tenant'}

@@ -117,6 +117,7 @@ beforeAll(async () => {
   await db.exec(`${ddl('gridex_ediel_readiness.evidence', 'TABLE')}
     alter table gridex_ediel_readiness.evidence add unique(company_id,scope,dependency_hash,expires_at);
     ${ddl('gridex_ediel_readiness.source_editions', 'TABLE')}
+    ${ddl('gridex_ediel_readiness.ai_list_trials', 'TABLE')}
     insert into tenant_counterparty_relations(id,company_id,environment,counterparty_actor_id,relation_type,is_enabled,
       valid_from,mandate_roles,edi_agreement_reference,edi_agreement_signed_on,svk_approved_on)
       select '${uid(78)}',company_id,'test',counterparty_actor_id,relation_type,false,valid_from,mandate_roles,

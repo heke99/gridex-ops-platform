@@ -76,8 +76,13 @@ const each = (reason: string, ...names: string[]) => Object.fromEntries(names.ma
 /** Tar inget bolag och väljer själv rader i flera bolag. Får bara fungera för tjänsten. */
 export const CROSS_COMPANY: Record<string, string> = {
   gridex_ensure_automation_access_v1: 'Bara service_role. Gör det inställda driftkontot till medlem i alla aktiva bolag och tar varken bolag eller rad-id. Befintliga rader, nekanden och avstängda konton prövas i first-switch-new-company-sql.',
+  gridex_outbound_paused_v1: 'Tjänstens läsning av den gemensamma stoppknappen ger bara ja eller nej, utan bolag eller id.',
+  gridex_outbound_pause_view_v1: 'Endast superadmin får läsa gemensam historik. Nekande och historik prövas i shared-outbound-pause.',
+  gridex_set_outbound_pause_v1: 'Gemensam knapp utan bolagsval. Kräver superadmin och provas med historik i shared-outbound-pause.',
   gridex_platform_mail_freeze_v1: 'Plattformens gemensamma utskicksstopp saknar bolagsargument. Endast superadmin får läsa.',
   gridex_set_platform_mail_freeze_v1: 'Gemensam spärr utan bolagsargument. Ändring kräver superadmin och provas med granskningslogg i platform-mail-freeze-regression.sql.',
+  gridex_record_scheduled_outcome_v1: 'Tjänsten lagrar bara tid och utfall för en känd schemapost utan bolag. Åtkomst och sena svar prövas i scheduled-job-watch.',
+  gridex_admin_scheduled_outcomes_v1: 'Gemensam driftöversikt enbart för superadmin. Nekad läsning från annan administratör prövas i scheduled-job-watch.',
   gridex_list_due_contract_end_notices_v1: 'Det dagliga jobbet hämtar avtal som snart löper ut i alla bolag. Varje avtal och kund läses ihop på bolag, och raden bär sitt eget bolag till utskicket. Tar varken bolag eller id. Bara service_role har körrätt.',
   gridex_ediel_platform_recipient_trust_propose_v1: 'Förslag om gemensamt offentligt mottagarcertifikat. Kräver superadmin och saknar bolagsargument.',
   gridex_ediel_platform_recipient_trust_overview_v1: 'Översikten för superadmin visar endast gemensamma utgåvor.',
@@ -140,6 +145,7 @@ export const CROSS_COMPANY: Record<string, string> = {
 
 /** Egna id ger samma utfall som okända, så likheten säger mindre. Bolagsprovet och kravet på oförändrade rader hos B gäller ändå. */
 export const WEAK_CONTROL: Record<string, string> = {
+  ediel_scoped_capability_readiness_v1: 'Saknar verifierat versionskvitto i grundprovet. Med giltigt kvitto och godkänd egen kontroll nekas ett annat bolag samma meddelande i ediel-s4-fingerprint-gates-sql.',
   ediel_verified_grid_owner_switch_v1: 'Saknar godkänd sändningsväg i grundprovet. Både aktivt bolag och byte av nätägare prövas med en riktig väg i ediel-verified-grid-owner-switch.',
   ediel_verified_intake_grid_owners_v1: 'Saknar verifierat aktörsunderlag i grundprovet. Listan och enskilt val med verkliga registerrader prövas i ediel-verified-grid-owner-link.',
   ediel_open_verified_grid_owner_route_v1: 'Utan ett godkänt registeroriginal hålls alla vägar tillbaka. Med ett sådant original prövas bytena mellan två bolag i ediel-verified-grid-owner-routes.',
@@ -188,6 +194,8 @@ export const WEAK_CONTROL: Record<string, string> = {
 
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
+  gridex_data_quality_active_status_v1: 'Ren jämförelse av ett statusord. Tar inget bolag och läser inga rader.',
+  gridex_reconcile_data_quality_v1: 'Bara service_role. Tar bara bolaget och inga rad-id. Fallet i CASES ger båda bolagen samma föräldralösa ärende och kräver att bolag B:s ärende är orört.',
   ediel_registry_route_sources_v1: 'Plattformens gemensamma aktörsvägar saknar bolagsnyckel. Endast tjänsten får läsa dem. Behörighet och 300 vägar prövas i ediel-registry-route-sources-sql.',
   gridex_metering_period_attribution_mode_v1: 'Tar bara bolags-id. Enbart service_role får läsa läget för det angivna bolaget. Båda lägena och standardvärdet prövas i r4456-rpc-company-isolation.',
   gridex_admin_onboard_ediel_supplier_v1: '!Bara service_role och plattformsadministratör. Tar bolag och aktörer ur det gemensamma aktörsregistret, aldrig en rad hos ett bolag. Hela vägen prövas i ediel-s12-supplier-onboarding.',

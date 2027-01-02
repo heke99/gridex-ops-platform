@@ -1,3 +1,5 @@
+import { DiagnosticDetails } from '@/components/admin/ediel/OperatorFeedback'
+import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
 import { companyActionAdvice, companyBlockerAdvice, mailSetupAdvice } from '@/lib/admin/operatorReadAdvice'
 import { getPortfolioMonthForCompany } from '@/lib/analytics/customerPortfolio'
 import Link from 'next/link'
@@ -229,10 +231,10 @@ async function getTenantEventMailReadiness(companyId: string): Promise<LoadResul
       .select('sender_email,sender_name,sender_verification_status,sender_is_active,fallback_allowed,active_templates,enabled_event_rules,can_send_customer_mail,blockers')
       .eq('company_id', companyId)
       .maybeSingle()
-    if (error) return loadFailure(error, 'Eventmail-readiness kunde inte hämtas.')
+    if (error) return loadFailure(error, 'Det gick inte att kontrollera automatiska mejl.')
     return { ok: true, data: data as TenantEventMailReadiness | null }
   } catch (error) {
-    return loadFailure(error, 'Eventmail-readiness kunde inte hämtas.')
+    return loadFailure(error, 'Det gick inte att kontrollera automatiska mejl.')
   }
 }
 
@@ -329,24 +331,14 @@ async function getCompanyApiClients(
       .order('created_at', { ascending: false })
       .range(0, 999)
 
-    if (error) return loadFailure(error, 'API-klienter kunde inte hämtas.')
+    if (error) return loadFailure(error, 'Det gick inte att läsa bolagets anslutningar.')
     return {
       ok: true,
       data: (data ?? []) as Array<{ id: string; name: string; status: string; scopes: string[] | null }>,
     }
   } catch (error) {
-    return loadFailure(error, 'API-klienter kunde inte hämtas.')
+    return loadFailure(error, 'Det gick inte att läsa bolagets anslutningar.')
   }
-}
-
-async function getCompanyBillingPartnerCount(companyId: string): Promise<number> {
-  const { count, error } = await supabaseService
-    .from('billing_partner_customers')
-    .select('id', { count: 'exact', head: true })
-    .eq('company_id', companyId)
-
-  if (error) throw error
-  return count ?? 0
 }
 
 function ActionBanner({ success, error }: { success?: string; error?: string }) {
@@ -413,9 +405,9 @@ function blockerCopy(code: string): string {
   switch (code) {
     case 'contract_missing': return 'Skapa minst ett avtal.'
     case 'internal_active_contract_missing': return 'Aktivera ett avtal internt för manuell kundregistrering.'
-    case 'price_version_missing': return 'Sätt prisversion/snapshot på avtalet.'
-    case 'terms_version_missing': return 'Sätt villkorsversion på avtalet.'
-    case 'website_contract_publication_missing': return 'Publicera ett avtal till hemsida/API.'
+    case 'price_version_missing': return 'Välj vilka priser som gäller för avtalet.'
+    case 'terms_version_missing': return 'Välj vilka villkor som gäller för avtalet.'
+    case 'website_contract_publication_missing': return 'Välj ett avtal att visa på hemsidan.'
     default: return companyBlockerAdvice(code)
   }
 }
@@ -471,10 +463,10 @@ function CompanySetupControlPanel({
           <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-900">Bolagets kontrollpanel</p>
           <h2 className="mt-2 text-2xl font-black text-slate-950">Det som avgör vad {company.name} kan göra just nu</h2>
           <p className="mt-2 max-w-5xl text-sm font-semibold leading-6 text-slate-700">
-            Intern kundhantering, hemsida/API, kundmail, Ediel-produktion och tester är separerade. En blockerare på hemsida/API ska inte stoppa manuell kundhantering, och en testinställning ska inte läcka in i live-profilen.
+            Registrering i kundtjänsten, hemsidan, kundmejl, meddelanden till nätägare och tester har egna kontroller. Ett problem med hemsidan ska inte hindra kundtjänsten från att lägga in en kund.
           </p>
         </div>
-        <Link href={`/admin/platform/go-live/${company.id}`} className="rounded-2xl bg-emerald-700 px-4 py-2 text-sm font-black text-white hover:bg-emerald-800">Öppna go-live</Link>
+        <Link href={`/admin/platform/go-live/${company.id}`} className="rounded-2xl bg-emerald-700 px-4 py-2 text-sm font-black text-white hover:bg-emerald-800">Öppna startkontrollen</Link>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -482,17 +474,17 @@ function CompanySetupControlPanel({
           title="Intern kundhantering"
           status={internalReady ? 'Redo' : 'Åtgärd krävs'}
           tone={internalReady ? 'green' : 'amber'}
-          description={internalReady ? 'Minst ett internt aktivt avtal kan användas i OPS utan API eller hemsida.' : `Påverkar manuell kundregistrering. ${internalBlockers.join(' ') || 'Skapa/aktivera avtal och prisversion.'}`}
+          description={internalReady ? 'Kundtjänsten kan använda minst ett aktivt avtal utan hemsida.' : `Påverkar manuell kundregistrering. ${internalBlockers.join(' ') || 'Skapa/aktivera avtal och prisversion.'}`}
           href={`/admin/contracts?company_id=${company.id}`}
           actionLabel="Hantera interna avtal"
         />
         <SetupCard
-          title="Hemsida/API"
+          title="Hemsidan"
           status={websiteReady ? 'Redo' : 'Separat från intern drift'}
           tone={websiteReady ? 'green' : 'slate'}
-          description={websiteReady ? 'Publika avtal kan visas och ta emot ansökningar via API.' : `Påverkar bara hemsida/Mina sidor. Intern kundhantering fungerar ändå. ${websiteBlockers.join(' ') || 'Aktivera API-klient och publicera hemsideavtal när det behövs.'}`}
+          description={websiteReady ? 'Publicerade avtal kan visas på hemsidan och användas för ansökningar.' : `Påverkar bara hemsida/Mina sidor. Intern kundhantering fungerar ändå. ${websiteBlockers.join(' ') || 'Aktivera webbanslutningen och publicera avtalen om ni vill sälja på hemsidan.'}`}
           href="#tenant-api"
-          actionLabel="Hantera API"
+          actionLabel="Hantera anslutningen"
         />
         <SetupCard
           title="Juridik"
@@ -506,9 +498,9 @@ function CompanySetupControlPanel({
           title="Kundmail"
           status={mailReady ? 'Kan skicka' : 'Blockeras säkert'}
           tone={mailReady ? 'green' : 'amber'}
-          description={mailReady ? 'Avsändare, mallar och eventregler är redo för automatiska kundmail.' : `Mejl skickas först när kontrollerna är klara. ${simpleList(eventMailReadiness?.blockers).map(mailSetupAdvice).join(' ') || 'Kontrollera avsändare, mallar och eventregler.'}`}
+          description={mailReady ? 'Avsändare, mallar och regler för automatiska kundmejl är klara.' : `Mejl skickas först när kontrollerna är klara. ${simpleList(eventMailReadiness?.blockers).map(mailSetupAdvice).join(' ') || 'Kontrollera avsändare, mallar och regler för utskick.'}`}
           href="#tenant-event-mail-readiness"
-          actionLabel="Hantera kundmail"
+          actionLabel="Hantera kundmejl"
         />
         <SetupCard
           title="Ediel i drift"
@@ -525,7 +517,7 @@ function CompanySetupControlPanel({
           title="Tester & certifiering"
           status={testsApproved ? 'Godkända' : getActorTestingStatusLabel(actorSummary?.actorTestStatus ?? 'not_ready')}
           tone={testsApproved ? 'green' : 'slate'}
-          description="Test-BRP, testreceiver och testpayloads ligger i separat testyta och ska inte blandas med production go-live."
+          description="Ange balansansvarig, mottagare och meddelanden för prov i den separata testmiljön."
           href={`/admin/platform/companies/${company.id}/testing`}
           actionLabel="Öppna tester"
         />
@@ -659,7 +651,7 @@ function CompanyProfileEditor({ company, profile }: { company: GovernanceCompany
         <fieldset className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           <legend className="mb-3 w-full text-base font-black text-slate-950">Status</legend>
           <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-800 md:col-span-3">
-            Bolagsstatus: {formatStatusLabel(company.status)}. Status ändras endast genom de auditerade styrningsåtgärderna på bolagsöversikten; profilformuläret kan inte kringgå readiness eller stängningskontroller.
+            Bolagsstatus: {formatStatusLabel(company.status)}. Ändra status i bolagsöversikten. Ändringen loggas. Samma kontroller gäller vid start och avslut.
           </div>
         </fieldset>
 
@@ -671,7 +663,7 @@ function CompanyProfileEditor({ company, profile }: { company: GovernanceCompany
           <div>
             <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-600">Juridisk status · read-only</p>
             <h3 className="mt-2 text-lg font-black text-slate-950">{profileTitle}</h3>
-            <p className="mt-2 text-sm text-slate-700">Tvistlösning genereras från OPS-standard. Bolagets angivna kontaktuppgifter och tillåtna ändringar bevaras.</p>
+            <p className="mt-2 text-sm text-slate-700">Texten om tvister utgår från Gridex mall. Bolagets angivna kontaktuppgifter och tillåtna ändringar bevaras.</p>
           </div>
           <span className={`rounded-full border px-3 py-1 text-xs font-black ${profileStatus === 'verified' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>{profileStatus}</span>
         </div>
@@ -780,8 +772,8 @@ function CompanyLegalMasterSection({
     legal_bundle_not_locked: 'Juridikpaketet är inte publicerat och låst',
     unresolved_legal_variables: 'Juridikdokument innehåller olösta variabler',
     invalid_validity_period: 'Giltighetsperioden är felaktig',
-    website_contracts_read_scope_missing: 'API-klienten saknar rättighet att läsa hemsideavtal',
-    website_applications_write_scope_missing: 'API-klienten saknar rättighet att ta emot kundansökningar',
+    website_contracts_read_scope_missing: 'Webbanslutningen får inte läsa publicerade avtal',
+    website_applications_write_scope_missing: 'Webbanslutningen får inte ta emot kundansökningar',
   }
   const blockerLabel = (code: string) => code.startsWith('missing_legal_module:')
     ? `Juridisk modul saknas: ${LEGAL_TYPE_LABELS[code.slice('missing_legal_module:'.length)] ?? 'kontrollera publicerade villkor'}`
@@ -813,9 +805,9 @@ function CompanyLegalMasterSection({
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_260px]">
         <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5">
-          <p className="text-sm font-black text-emerald-950">OPS-standardjuridik ingår från start</p>
+          <p className="text-sm font-black text-emerald-950">Standardtexter för bolagets avtal ingår från start</p>
           <p className="mt-2 text-sm font-semibold leading-6 text-emerald-900">
-            Dessa är juridikmoduler som publiceringsmotorn materialiserar som separata, låsta dokument. Databasen räknar fram exakt kravuppsättning utifrån kundtyp, avtalstyp, fullmakt, automatisk förlängning och produktion. Företagsavtal kräver därför inte automatiskt konsumentens ångerrätt, och avstängd fullmakt tas bort ur kraven.
+            När du publicerar sparas varje text i ett eget låst dokument. Vilka texter som behövs beror på kundtyp, avtalstyp, fullmakt, automatisk förlängning och elproduktion. Texten om konsumentens ångerrätt krävs inte automatiskt för företagsavtal. Om fullmakt är avstängd behövs ingen fullmaktstext.
           </p>
           <div className="mt-3 flex flex-wrap gap-2 text-xs font-black">
             {CANONICAL_LEGAL_MODULES.map((type) => (
@@ -823,16 +815,16 @@ function CompanyLegalMasterSection({
             ))}
           </div>
           <p className="mt-3 text-xs font-bold text-emerald-800">
-            Status: {defaultStatus.hasAllRequiredLegalTexts ? 'ordinarie mallpaket komplett' : `saknar ${defaultStatus.missingTypes.map(canonicalLegalModuleLabel).join(', ')}`}
-            {defaultStatus.usingGridexDefaults ? ' · använder publicerade OPS-masterversioner' : ''}
-            {defaultStatus.hasTenantOwnedPublishedTexts ? ' · har tenant-egna publicerade texter' : ''}
+            Status: {defaultStatus.hasAllRequiredLegalTexts ? 'alla standardtexter finns' : `saknar ${defaultStatus.missingTypes.map(canonicalLegalModuleLabel).join(', ')}`}
+            {defaultStatus.usingGridexDefaults ? ' · använder Gridex publicerade texter' : ''}
+            {defaultStatus.hasTenantOwnedPublishedTexts ? ' · har publicerat egna texter' : ''}
           </p>
         </div>
         <form action={seedDefaultLegalPackageAction} className="rounded-3xl border border-slate-200 bg-slate-50 p-5">
           <input type="hidden" name="company_id" value={company.id} />
           <p className="text-sm font-black text-slate-950">Standardpaket</p>
-          <p className="mt-2 text-xs font-semibold leading-5 text-slate-600">Kontrollerar OPS-masterbiblioteket och bolagets effektiva källor. Inga tenantkopior skapas; egna overrides bevaras och får företräde vid publicering.</p>
-          <button className="mt-4 w-full rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white hover:bg-emerald-800">Kontrollera OPS-standardjuridik</button>
+          <p className="mt-2 text-xs font-semibold leading-5 text-slate-600">Kontrollera Gridex standardtexter och bolagets egna texter. Inga kopior skapas. Bolagets egna texter sparas och används i första hand vid publicering.</p>
+          <button className="mt-4 w-full rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white hover:bg-emerald-800">Kontrollera standardtexter</button>
         </form>
       </div>
 
@@ -858,24 +850,24 @@ function CompanyLegalMasterSection({
         </div>
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold text-slate-700">
           <p className="font-black text-slate-950">Juridiska källor</p>
-          <p className="mt-2">OPS-standardmallar: {defaultStatus.platformPublishedCount}/{CANONICAL_LEGAL_MODULES.length}</p>
-          <p>Egna publicerade overrides: {defaultStatus.tenantOverrideCount}</p>
-          <p>Effektiva moduler: {defaultStatus.effectiveModuleCount}/{CANONICAL_LEGAL_MODULES.length}</p>
-          {missingLegalSourceTypes.length > 0 ? <p className="mt-2 text-amber-800">Saknade effektiva moduler: {missingLegalSourceTypes.map(canonicalLegalModuleLabel).join(', ')}</p> : <p className="mt-2 text-emerald-800">Alla canonical moduler har en effektiv källa.</p>}
+          <p className="mt-2">Gridex standardmallar: {defaultStatus.platformPublishedCount}/{CANONICAL_LEGAL_MODULES.length}</p>
+          <p>Egna publicerade texter {defaultStatus.tenantOverrideCount}</p>
+          <p>Texter som gäller {defaultStatus.effectiveModuleCount}/{CANONICAL_LEGAL_MODULES.length}</p>
+          {missingLegalSourceTypes.length > 0 ? <p className="mt-2 text-amber-800">Texter som saknas {missingLegalSourceTypes.map(canonicalLegalModuleLabel).join(', ')}</p> : <p className="mt-2 text-emerald-800">Alla delar har en gällande text.</p>}
         </div>
       </div>
 
       <details className="rounded-3xl border border-slate-200 bg-white p-5">
-        <summary className="cursor-pointer text-sm font-black text-slate-950">Visa effektiva juridiska källor per modul</summary>
-        <p className="mt-2 text-xs font-semibold leading-5 text-slate-600">OPS-master används automatiskt. En publicerad tenant-override ersätter standarden eller läggs till som ett versionslåst tillägg för endast den valda modulen.</p>
+        <summary className="cursor-pointer text-sm font-black text-slate-950">Visa var varje avtalstext kommer från</summary>
+        <p className="mt-2 text-xs font-semibold leading-5 text-slate-600">Standardtexten används automatiskt. Bolagets publicerade text kan ersätta standarden eller läggas till som ett låst tillägg för bara detta bolag.</p>
         <div className="mt-4 grid gap-2 md:grid-cols-2">
           {defaultStatus.effectiveSources.map((source) => {
             const sourceDescription = source.effectiveSource === 'tenant_replacement'
-              ? `Tenant-override ersätter OPS-standard · version ${source.tenantOverrideVersion ?? 'okänd'}`
+              ? `Bolagets egen text ersätter Gridex mall · version ${source.tenantOverrideVersion ?? 'okänd'}`
               : source.effectiveSource === 'platform_template_with_tenant_addendum'
-                ? `OPS-standard ${source.platformVersion ?? 'okänd'} + tenant-tillägg ${source.tenantOverrideVersion ?? 'okänd'}`
+                ? `Gridex mall ${source.platformVersion ?? 'okänd'} med tillägg från bolaget ${source.tenantOverrideVersion ?? 'okänd'}`
                 : source.effectiveSource === 'platform_template'
-                  ? `OPS-standard · version ${source.platformVersion ?? 'okänd'}`
+                  ? `Gridex mall · version ${source.platformVersion ?? 'okänd'}`
                   : 'Effektiv källa saknas'
             return (
               <div key={source.type} className={`rounded-2xl border px-4 py-3 text-xs font-semibold ${source.available ? 'border-slate-200 bg-slate-50 text-slate-700' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
@@ -938,7 +930,7 @@ function CompanyLegalMasterSection({
             <tr><th className="px-4 py-3">Typ</th><th className="px-4 py-3">Version</th><th className="px-4 py-3">Rubrik</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Publicerad</th><th className="px-4 py-3">Åtgärd</th></tr>
           </thead>
           <tbody className="divide-y divide-slate-100 bg-white">
-            {versions.length === 0 ? <tr><td colSpan={6} className="px-4 py-8 text-center font-semibold text-slate-600">Inga tenant-egna overrides finns. Bolaget använder OPS-standardmallarna automatiskt.</td></tr> : null}
+            {versions.length === 0 ? <tr><td colSpan={6} className="px-4 py-8 text-center font-semibold text-slate-600">Bolaget använder standardmallarna. Inga egna ändringar finns.</td></tr> : null}
             {versions.map((version) => (
               <tr key={version.id}>
                 <td className="px-4 py-3 font-bold text-slate-900">{LEGAL_TYPE_LABELS[version.type] ?? 'Kontrollera dokumenttyp'}</td>
@@ -979,7 +971,7 @@ function CompanyLegalMasterSection({
   )
 }
 
-function CompanyEdielConfiguration({ company, config }: { company: GovernanceCompany; config: CompanyActorConfiguration }) {
+function CompanyEdielConfiguration({ company, config, technical }: { company: GovernanceCompany; config: CompanyActorConfiguration; technical: boolean }) {
   const actor = primaryProductionActor(config)
   const brp = primaryProductionBrp(config)
   const routes = enabledProductionRoutes(config)
@@ -995,23 +987,23 @@ function CompanyEdielConfiguration({ company, config }: { company: GovernanceCom
   return (
     <section id="ediel-config" className="space-y-6">
       <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6 shadow-sm">
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-900">Live Ediel-profil</p>
-        <h2 className="mt-2 text-2xl font-black text-slate-950">Ediel-ID, BRP och produktionsstatus</h2>
-        <p className="mt-2 max-w-4xl text-sm font-semibold leading-6 text-emerald-900">Här ska bara livevärden visas. Receiver, ACK-policy och Application Reference löses av systemet eller ligger bakom tekniska detaljer.</p>
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-900">Uppgifter för drift i Ediel</p>
+        <h2 className="mt-2 text-2xl font-black text-slate-950">Bolagets nummer i Ediel, balansansvarig och drift</h2>
+        <p className="mt-2 max-w-4xl text-sm font-semibold leading-6 text-emerald-900">Här visas de uppgifter som används i drift. Systemet väljer mottagare och hanterar kvittenser. Fler uppgifter finns under tekniska detaljer.</p>
         <div className="mt-4 flex flex-wrap gap-2">
-          <ReadinessPill ok={readiness.actor} label="Ediel ID" />
-          <ReadinessPill ok={readiness.brp} label="BRP" />
+          <ReadinessPill ok={readiness.actor} label="Edielnummer" />
+          <ReadinessPill ok={readiness.brp} label="Balansansvarig" />
           <ReadinessPill ok={readiness.mailbox} label="Delad brevlåda" />
-          <ReadinessPill ok={readiness.prodat} label="PRODAT-rutt" />
-          <ReadinessPill ok={readiness.utilts} label="UTILTS-rutt" />
+          <ReadinessPill ok={readiness.prodat} label="Anslutning för avtalsärenden" />
+          <ReadinessPill ok={readiness.utilts} label="Anslutning för mätvärden" />
           <ReadinessPill ok={readiness.rules} label="Aktiverade regler" />
         </div>
         <nav className="mt-5 flex flex-wrap gap-2 text-sm font-black">
           {[
-            ['#ediel-actor', 'Live Ediel-profil'],
-            ['#brp', 'Primär BRP'],
-            ['#communication', 'Transportstatus'],
-            ['#system-tests', 'Tester separat'],
+            ['#ediel-actor', 'Uppgifter för drift i Ediel'],
+            ['#brp', 'Balansansvarig'],
+            ['#communication', 'Meddelanden'],
+            ['#system-tests', 'Prover'],
           ].map(([href, label]) => (
             <a key={href} href={href} className="rounded-2xl border border-emerald-200 bg-white px-3 py-2 text-emerald-900 hover:bg-emerald-100">{label}</a>
           ))}
@@ -1019,11 +1011,12 @@ function CompanyEdielConfiguration({ company, config }: { company: GovernanceCom
       </div>
 
       <section id="ediel-actor" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h2 className="text-lg font-black text-slate-950">Live Ediel-profil</h2>
-        <p className="mt-1 text-sm font-semibold leading-6 text-slate-700">Sätt tenantens production Ediel-ID och ev. registrerad sender-subadress. Om Ediel-ID ändras påverkas bara framtida EDIFACT-meddelanden; historik och snapshots ändras inte. Bolagskortet är källan till sanning för tenantens Ediel-identitet — delad brevlåda är bara transport.</p>
+        <h2 className="text-lg font-black text-slate-950">Uppgifter för drift i Ediel</h2>
+        <p className="mt-1 text-sm font-semibold leading-6 text-slate-700">Ange bolagets nummer i Ediel. Fyll bara i extra avsändaradress om den är registrerad. En ändring gäller bara framtida meddelanden.</p>
         {config.duplicateActiveActorSettings.length > 0 ? (
           <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-800">
-            <p>Dubbletter: flera aktiva avsändarinställningar för samma miljö och roll. Detta gör att produktionsrouting blockeras med <span className="font-mono">ambiguous_sender_settings</span>. Inaktivera dubbletter så att exakt en aktiv aktör finns per miljö och roll.</p>
+            <p>Det finns flera avsändare för samma miljö och roll. Välj en avsändare innan bolaget kan skicka meddelanden. Inaktivera dubbletter så att exakt en aktiv aktör finns per miljö och roll.</p>
+            <DiagnosticDetails allowed={technical} title="Visa avsändarnas interna nummer">
             <ul className="mt-2 list-disc pl-5 font-mono text-xs">
               {config.duplicateActiveActorSettings.map((group) => (
                 <li key={`${group.environment}-${group.role}`}>
@@ -1031,22 +1024,23 @@ function CompanyEdielConfiguration({ company, config }: { company: GovernanceCom
                 </li>
               ))}
             </ul>
+            </DiagnosticDetails>
           </div>
         ) : null}
         <form action={saveCompanyEdielActorAction} className="mt-5 grid gap-4 md:grid-cols-2">
           <input type="hidden" name="company_id" value={company.id} />
           <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Miljö</span><select name="environment" defaultValue={rowText(actor, 'environment') ?? 'production'} className="rounded-2xl border border-slate-300 px-4 py-3"><option value="production">Produktion</option><option value="test">Test</option></select></label>
-          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Aktörsroll</span><select name="actor_role" required defaultValue={rowText(actor, 'actor_role', 'role') ?? ''} className="rounded-2xl border border-slate-300 px-4 py-3"><option value="">Välj roll</option><option value="supplier">supplier</option><option value="grid_owner">grid_owner</option><option value="esco">esco</option><option value="brp">brp</option><option value="agent">agent</option><option value="other">other</option></select></label>
-          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Ediel ID</span><input name="ediel_id" defaultValue={rowText(actor, 'ediel_id', 'actor_ediel_id') ?? ''} required className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
+          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Aktörsroll</span><select name="actor_role" required defaultValue={rowText(actor, 'actor_role', 'role') ?? ''} className="rounded-2xl border border-slate-300 px-4 py-3"><option value="">Välj roll</option><option value="supplier">Elleverantör</option><option value="grid_owner">Nätägare</option><option value="esco">Energitjänsteföretag</option><option value="brp">Balansansvarig</option><option value="agent">Ombud</option><option value="other">Övrigt</option></select></label>
+          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Nummer i Ediel</span><input name="ediel_id" defaultValue={rowText(actor, 'ediel_id', 'actor_ediel_id') ?? ''} required className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
           <input type="hidden" name="application_reference" value={rowText(actor, 'application_reference', 'default_application_reference') ?? 'PRODAT'} />
           <input type="hidden" name="receiver_subaddress" value={rowText(actor, 'receiver_subaddress', 'receiver_sub_address') ?? ''} />
-          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Sender subadress, bara om registrerad</span><input name="sender_subaddress" defaultValue={rowText(actor, 'sender_subaddress', 'sender_sub_address') ?? ''} placeholder="Lämna tom om ingen subadress är registrerad" className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
-          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Sender subadress PRODAT</span><input name="sender_subaddress_prodat" defaultValue={rowText(actor, 'sender_subaddress_prodat') ?? ''} placeholder="Ärvs från sender subadress om tom" className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
-          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Sender subadress UTILTS</span><input name="sender_subaddress_utilts" defaultValue={rowText(actor, 'sender_subaddress_utilts') ?? ''} placeholder="Ärvs från sender subadress om tom" className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
+          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Extra avsändaradress om den är registrerad</span><input name="sender_subaddress" defaultValue={rowText(actor, 'sender_subaddress', 'sender_sub_address') ?? ''} placeholder="Lämna tom om ingen subadress är registrerad" className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
+          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Extra avsändaradress för avtalsärenden</span><input name="sender_subaddress_prodat" defaultValue={rowText(actor, 'sender_subaddress_prodat') ?? ''} placeholder="Lämna tomt för att använda bolagets extra avsändaradress" className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
+          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Extra avsändaradress för mätvärden</span><input name="sender_subaddress_utilts" defaultValue={rowText(actor, 'sender_subaddress_utilts') ?? ''} placeholder="Lämna tomt för att använda bolagets extra avsändaradress" className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
           <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Giltig från</span><input type="date" name="valid_from" defaultValue={rowText(actor, 'valid_from') ?? ''} className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
           <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Giltig till</span><input type="date" name="valid_to" defaultValue={rowText(actor, 'valid_to') ?? ''} className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
           <label className="flex items-center gap-2 text-sm font-bold text-slate-800"><input type="checkbox" name="is_active" defaultChecked={actor ? rowBool(actor, 'is_active') : true} /> Aktiv</label>
-          <div className="md:col-span-2"><button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white hover:bg-emerald-800">Spara live Ediel-profil</button></div>
+          <div className="md:col-span-2"><button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white hover:bg-emerald-800">Spara uppgifter för Ediel</button></div>
         </form>
       </section>
 
@@ -1056,7 +1050,7 @@ function CompanyEdielConfiguration({ company, config }: { company: GovernanceCom
         <form action={saveCompanyBrpAction} className="mt-5 grid gap-4 md:grid-cols-2">
           <input type="hidden" name="company_id" value={company.id} />
           <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Miljö</span><select name="environment" defaultValue={rowText(brp, 'environment') ?? 'production'} className="rounded-2xl border border-slate-300 px-4 py-3"><option value="production">Produktion</option><option value="test">Test</option></select></label>
-          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Ediel-id</span><input name="brp_ediel_id" defaultValue={rowText(brp, 'brp_ediel_id') ?? ''} required className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
+          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Nummer i Ediel</span><input name="brp_ediel_id" defaultValue={rowText(brp, 'brp_ediel_id') ?? ''} required className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
           <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Namn</span><input name="brp_name" defaultValue={rowText(brp, 'brp_name') ?? ''} required className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
           <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">E-post</span><input name="brp_email" defaultValue={rowText(brp, 'brp_email') ?? ''} className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
           <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Telefon</span><input name="brp_phone" defaultValue={rowText(brp, 'brp_phone') ?? ''} className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
@@ -1070,22 +1064,21 @@ function CompanyEdielConfiguration({ company, config }: { company: GovernanceCom
 
       <section id="communication" className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Delade brevlådor" value={config.sharedProductionMailboxCount} hint="Aktiva Gridex-brevlådor för produktion." />
-        <StatCard label="Allowed counterparties" value={config.counterparties.length} />
-        <StatCard label="Senaste inbound" value={formatDate(config.latestInboundAt)} />
-        <StatCard label="Senaste outbound" value={formatDate(config.latestOutboundAt)} />
+        <StatCard label="Tillåtna motparter" value={config.counterparties.length} />
+        <StatCard label="Senast mottaget" value={formatDate(config.latestInboundAt)} />
+        <StatCard label="Senast skickat" value={formatDate(config.latestOutboundAt)} />
       </section>
 
-      <div id="system-tests" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="text-lg font-black text-slate-950">Tester & certifiering ligger separat</h2><p className="mt-2 text-sm font-semibold leading-6 text-slate-700">Test-BRP, testreceiver och testpayloads ska hanteras i testytan. Live-profilen ovan ska bara innehålla production-värden.</p><div className="mt-4 flex flex-wrap gap-2"><Link href={`/admin/platform/companies/${company.id}/testing`} className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-black text-slate-800 hover:bg-slate-50">Öppna tester & certifiering</Link><Link href="/admin/ediel/system-tests" className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-black text-slate-800 hover:bg-slate-50">Systemtestcenter</Link></div></div>
+      <div id="system-tests" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="text-lg font-black text-slate-950">Prover och certifiering finns på en egen sida</h2><p className="mt-2 text-sm font-semibold leading-6 text-slate-700">Här används bara uppgifter för drift. Ange provuppgifter under Tester och certifiering.</p><div className="mt-4 flex flex-wrap gap-2"><Link href={`/admin/platform/companies/${company.id}/testing`} className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-black text-slate-800 hover:bg-slate-50">Öppna tester & certifiering</Link><Link href="/admin/ediel/system-tests" className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-black text-slate-800 hover:bg-slate-50">Systemtestcenter</Link></div></div>
 
-      <details id="technical-ediel-details" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-        <summary className="cursor-pointer text-lg font-black text-slate-950">Visa tekniska detaljer</summary>
-        <p className="mt-2 text-sm font-semibold leading-6 text-slate-700">Här ligger EDIFACT-/route-detaljer för felsökning. De ska inte behövas i normal go-live eller kundintag.</p>
+      <DiagnosticDetails allowed={technical} title="Visa tekniska detaljer">
+        <p className="mt-2 text-sm font-semibold leading-6 text-slate-700">Här hittar du tekniska uppgifter för felsökning av meddelanden. Du behöver dem normalt varken vid start eller när du lägger in en kund.</p>
         <div className="mt-5 space-y-5">
-          <div id="route-profiles"><ConfigTable title="Route profiles" rows={config.routeProfiles} columns={[{ key: 'environment', label: 'Miljö' }, { key: 'route_name', label: 'Route' }, { key: 'sender_ediel_id', label: 'Sender' }, { key: 'receiver_ediel_id', label: 'Receiver' }, { key: 'is_active', label: 'Aktiv' }]} /></div>
+          <div id="route-profiles"><ConfigTable title="Meddelandevägar" rows={config.routeProfiles} columns={[{ key: 'environment', label: 'Miljö' }, { key: 'route_name', label: 'Meddelandeväg' }, { key: 'sender_ediel_id', label: 'Avsändare' }, { key: 'receiver_ediel_id', label: 'Mottagare' }, { key: 'is_active', label: 'Aktiv' }]} /></div>
           <div id="message-rules"><ConfigTable title="Meddelanderegler" rows={config.messageRules} columns={[{ key: 'environment', label: 'Miljö' }, { key: 'message_family', label: 'Familj' }, { key: 'message_code', label: 'Kod' }, { key: 'version_code', label: 'Version' }, { key: 'direction', label: 'Riktning' }, { key: 'is_active', label: 'Aktiv' }]} /></div>
-          <div id="operational-health" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="text-lg font-black text-slate-950">Driftstatus</h2><div className="mt-4 grid gap-3 md:grid-cols-3"><ActionLine label="Omatchad inbound" value={config.unresolvedInboundCount} tone={config.unresolvedInboundCount > 0 ? 'red' : 'emerald'} /><ActionLine label="Aktiva aktörer" value={config.actors.filter((row) => rowBool(row, 'is_active')).length} tone={readiness.actor ? 'emerald' : 'red'} /><ActionLine label="Aktiva produktionsrutter" value={routes.length} tone={routes.length ? 'emerald' : 'amber'} /></div></div>
+          <div id="operational-health" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="text-lg font-black text-slate-950">Driftstatus</h2><div className="mt-4 grid gap-3 md:grid-cols-3"><ActionLine label="Mottagna utan koppling" value={config.unresolvedInboundCount} tone={config.unresolvedInboundCount > 0 ? 'red' : 'emerald'} /><ActionLine label="Aktiva aktörer" value={config.actors.filter((row) => rowBool(row, 'is_active')).length} tone={readiness.actor ? 'emerald' : 'red'} /><ActionLine label="Aktiva produktionsrutter" value={routes.length} tone={routes.length ? 'emerald' : 'amber'} /></div></div>
         </div>
-      </details>
+      </DiagnosticDetails>
     </section>
   )
 }
@@ -1169,7 +1162,7 @@ function CompanyEmailSection({
         <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-900">E-post</p>
         <h2 className="mt-2 text-2xl font-black text-slate-950">E-postinställningar för elbolag</h2>
         {effectiveSender ? <p className="mt-2 text-sm font-semibold leading-6 text-emerald-900">
-          Aktiv avsändare: {effectiveSender.from}. Reply-to: {effectiveSender.replyTo ?? 'saknas'}. Sender mode: {effectiveSender.mode === 'verified_domain' ? 'Verifierad domän' : 'Fallback via plattformens avsändare'}.
+          Aktiv avsändare: {effectiveSender.from}. Svar till {effectiveSender.replyTo ?? 'saknas'}. Skickas via {effectiveSender.mode === 'verified_domain' ? 'Verifierad domän' : 'Plattformens reservavsändare'}.
         </p> : <p className="mt-2 text-sm font-semibold text-red-900">Avsändaren är inte konfigurerad för utskick. Aktivera en tillåten avsändare eller verifiera bolagets domän.</p>}
         {effectiveSender?.sendReady === false ? (
           <p className="mt-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-900">
@@ -1198,7 +1191,7 @@ function CompanyEmailSection({
           <input type="hidden" name="company_id" value={company.id} />
           <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Avsändarnamn</span><input name="sender_name" defaultValue={settings?.sender_name ?? company.name} required className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
           <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Avsändarmail</span><input name="sender_email" type="email" defaultValue={settings?.sender_email ?? ''} placeholder="kontakt@bolag.se" className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
-          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Reply-to</span><input name="reply_to_email" type="email" defaultValue={settings?.reply_to_email ?? suggestedContact} placeholder="kontakt@bolag.se" className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
+          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Svarsadress</span><input name="reply_to_email" type="email" defaultValue={settings?.reply_to_email ?? suggestedContact} placeholder="kontakt@bolag.se" className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
           <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Kontaktmail för kundkommunikation</span><input name="support_email" type="email" defaultValue={settings?.support_email ?? suggestedContact} className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
           <label className="grid gap-1 md:col-span-2"><span className="text-xs font-bold text-slate-700">Domän</span><input name="domain" defaultValue={settings?.domain ?? ''} placeholder="bolag.se" className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
           <div className="md:col-span-2"><button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white hover:bg-emerald-800">Spara</button></div>
@@ -1208,14 +1201,14 @@ function CompanyEmailSection({
       <section id="email-domänverifiering" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
         <h3 className="text-lg font-black text-slate-950">2. Domänverifiering</h3>
         <div className="mt-4 grid gap-3 text-sm font-semibold text-slate-700 md:grid-cols-3">
-          <ActionLine label="Provider" value="Resend" />
+          <ActionLine label="Leverantör" value="Resend" />
           <div className={`rounded-2xl border px-4 py-3 ${statusTone(settingStatus)}`}>Status: {VERIFICATION_STATUS_LABELS[settingStatus] ?? settingStatus}</div>
           <ActionLine label="Senast kontrollerad" value={formatDate(settings?.last_verification_checked_at ?? latestDnsCheck)} />
         </div>
         <p className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold text-slate-700">
           {settingStatus === 'verified'
             ? 'Domänen är verifierad för sändning. Juridiskt viktiga utskick skickas från bolagets egen avsändare.'
-            : 'Domänen är inte verifierad för sändning ännu. Juridiska och kritiska kundmail blockeras tills bolagets domän är verifierad. Icke-kritiska testutskick kan använda plattformens fallback-avsändare om den är konfigurerad och tillåten.'}
+            : 'Bolagets mejldomän måste verifieras innan viktiga kundmejl och juridiska handlingar får skickas. Vid enklare testutskick kan plattformens reservavsändare användas om den är inställd och tillåten.'}
         </p>
         {notes.length > 0 ? (
           <div className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-950">
@@ -1226,7 +1219,7 @@ function CompanyEmailSection({
           </div>
         ) : null}
         <p className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-950">
-          Kundmail för elhandel hanteras här: ansökan mottagen, leverantörsbyte och välkomstmail. Kundsupport ligger utanför Ops scope och hanteras av elbolaget i egna kanaler.
+          Här hanterar du bekräftelser av ansökningar, leverantörsbyten och välkomstmejl. Frågor från kunder hanteras separat.
         </p>
         <div className="mt-4 flex flex-wrap gap-3">
           <form action={startCompanyDomainVerificationAction}><input type="hidden" name="company_id" value={company.id} /><button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white hover:bg-emerald-800">Starta verifiering</button></form>
@@ -1255,7 +1248,7 @@ function CompanyEmailSection({
 
       <section id="email-testmail" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
         <h3 className="text-lg font-black text-slate-950">4. Testmail</h3>
-        {effectiveSender?.mode === 'fallback' ? <p className="mt-2 text-sm font-semibold text-amber-900">Testmail skickas via plattformens fallback-avsändare eftersom bolagets domän inte är verifierad.</p> : null}
+        {effectiveSender?.mode === 'fallback' ? <p className="mt-2 text-sm font-semibold text-amber-900">Testmejlet använder plattformens reservavsändare eftersom bolagets mejldomän inte är verifierad.</p> : null}
         <form action={sendCompanyTestEmailAction} className="mt-4 flex flex-wrap gap-3">
           <input type="hidden" name="company_id" value={company.id} />
           <input name="to" type="email" required placeholder="namn@exempel.se" className="min-w-72 rounded-2xl border border-slate-300 px-4 py-3" />
@@ -1335,6 +1328,7 @@ export default async function CompanyDetailPage({
   searchParams?: Promise<Record<string, string | string[] | undefined>>
 }) {
   const admin = await requirePlatformAdminAccess()
+  const technical = admin.isPlatformAdmin && admin.roles.some(isPlatformSuperAdminRole)
   const { id } = await params
   const resolvedSearchParams = searchParams ? await searchParams : {}
   const actionSuccess = firstSearchValue(resolvedSearchParams.success)
@@ -1397,7 +1391,7 @@ export default async function CompanyDetailPage({
     senderDisabled ? null : getEffectiveSender(row.id),
     getCompanyApiClients(row.id),
     listWebhookSubscriptions({ companyId: row.id, limit: 50 }),
-    getCompanyBillingPartnerCount(row.id),
+    safeCompanyCount('billing_partner_customers', row.id),
     listCompanyLegalTextVersions(row.id),
     getTenantWebsiteReadiness(row.id),
     getTenantLegalDefaultStatus(row.id),
@@ -1412,14 +1406,18 @@ export default async function CompanyDetailPage({
   const tenantEventMailReadiness = tenantEventMailReadinessResult.ok ? tenantEventMailReadinessResult.data : null
   const tenantContractOfferReadiness = tenantContractOfferReadinessResult.ok ? tenantContractOfferReadinessResult.data : null
   const tenantReadinessLoadErrors: Array<{ label: string; code: string; message: string }> = []
+  if (!billingPartnerCount.ok) {
+    tenantReadinessLoadErrors.push({ label: 'Koppling till fakturapartner', code: billingPartnerCount.errorCode,
+      message: 'Kontrollera anslutningen till fakturapartnern.' })
+  }
   if (!companyApiClientsResult.ok) {
-    tenantReadinessLoadErrors.push({ label: 'API-klienter', code: companyApiClientsResult.code, message: companyApiClientsResult.message })
+    tenantReadinessLoadErrors.push({ label: 'Anslutna system', code: companyApiClientsResult.code, message: companyApiClientsResult.message })
   }
   if (!tenantIntakeTrackingResult.ok) {
     tenantReadinessLoadErrors.push({ label: 'Kundintag', code: tenantIntakeTrackingResult.code, message: tenantIntakeTrackingResult.message })
   }
   if (!tenantEventMailReadinessResult.ok) {
-    tenantReadinessLoadErrors.push({ label: 'Eventmail', code: tenantEventMailReadinessResult.code, message: tenantEventMailReadinessResult.message })
+    tenantReadinessLoadErrors.push({ label: 'Automatiska mejl', code: tenantEventMailReadinessResult.code, message: tenantEventMailReadinessResult.message })
   }
   if (!tenantContractOfferReadinessResult.ok) {
     tenantReadinessLoadErrors.push({ label: 'Avtal', code: tenantContractOfferReadinessResult.code, message: tenantContractOfferReadinessResult.message })
@@ -1427,7 +1425,7 @@ export default async function CompanyDetailPage({
 
   const status = normalizeCompanyStatus(company.status)
   const copy = getCompanyStatusCopy(status)
-  const tenantReadiness = effectiveSender ? computeTenantReadiness({
+  const tenantReadiness = effectiveSender && billingPartnerCount.ok ? computeTenantReadiness({
     apiClients: companyApiClients,
     webhooks: companyWebhookSubscriptions,
     emailSettings: companyEmailSettings,
@@ -1435,7 +1433,7 @@ export default async function CompanyDetailPage({
     templates: companyEmailTemplates,
     eventRules: companyEmailEventRules,
     effectiveSender,
-    billingPartnerCount,
+    billingPartnerCount: billingPartnerCount.count,
     invoiceProvider: invoiceProviderSelection
       ? { selected: invoiceProviderSelection.invoice_export_target_system, dispatchEnabled: invoiceProviderSelection.invoice_export_enabled }
       : null,
@@ -1474,7 +1472,7 @@ export default async function CompanyDetailPage({
               Tester & certifiering
             </Link>
             <Link href={`/admin/platform/go-live/${company.id}`} className="rounded-2xl border border-slate-300 bg-white px-4 py-2 text-sm font-black text-slate-700 hover:bg-slate-50">
-              Go-live
+              Startkontroll
             </Link>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1487,7 +1485,7 @@ export default async function CompanyDetailPage({
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
             <div className="min-w-0">
               <h2 className="break-words text-2xl font-black text-slate-950">{company.name}</h2>
-              <p className="mt-2 break-all text-sm text-slate-600">Bolags-id: {company.id}</p>
+              <DiagnosticDetails allowed={technical} title="Visa bolagets interna nummer">{company.id}</DiagnosticDetails>
               <p className="mt-4 max-w-4xl text-sm font-semibold leading-6 text-slate-700">{copy.description}</p>
               {company.status_reason ? <p className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">Senaste anledning: {company.status_reason}</p> : null}
             </div>
@@ -1526,7 +1524,7 @@ export default async function CompanyDetailPage({
             <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6 shadow-sm">
               <div className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">Aktörstester</div>
               <h2 className="mt-2 text-xl font-black text-emerald-950">{getActorTestingStatusLabel(actorSummary.actorTestStatus)}</h2>
-              <p className="mt-2 text-sm leading-6 text-emerald-800">PRODAT: {actorSummary.prodatPassed}/{actorSummary.prodatTotal} godkända · UTILTS: {actorSummary.utiltsPassed}/{actorSummary.utiltsTotal} godkända.</p>
+              <p className="mt-2 text-sm leading-6 text-emerald-800">Avtalsärenden {actorSummary.prodatPassed}/{actorSummary.prodatTotal} godkända · Mätvärden {actorSummary.utiltsPassed}/{actorSummary.utiltsTotal} godkända.</p>
               <div className="mt-4 flex flex-wrap gap-2">
                 <Link href={`/admin/platform/companies/${company.id}/testing`} className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100">Tester & certifiering</Link>
                 <Link href={`/admin/platform/actor-testing/${company.id}`} className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100">Aktörstester</Link>
@@ -1536,9 +1534,9 @@ export default async function CompanyDetailPage({
             <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
               <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-600">Produktionssättning</div>
               <h2 className="mt-2 text-xl font-black text-slate-950">{getProductionReadinessLabel(actorSummary.productionReadiness)}</h2>
-              <p className="mt-2 text-sm leading-6 text-slate-700">BRP: {actorSummary.company.brp_status === 'active' ? 'Aktiv' : 'Kontrollera balansansvaret'} · Meddelandevägar: {actorSummary.hasProductionRoute ? 'Klara' : 'Saknas'} · Brevlåda: {actorSummary.hasVerifiedMailbox ? 'Verifierad' : 'Saknas'}.</p>
+              <p className="mt-2 text-sm leading-6 text-slate-700">Balansansvarig {actorSummary.company.brp_status === 'active' ? 'Aktiv' : 'Kontrollera balansansvaret'} · Meddelandevägar: {actorSummary.hasProductionRoute ? 'Klara' : 'Saknas'} · Brevlåda: {actorSummary.hasVerifiedMailbox ? 'Verifierad' : 'Saknas'}.</p>
               <div className="mt-4 flex flex-wrap gap-2">
-                <Link href={`/admin/platform/go-live/${company.id}`} className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">Öppna go-live checklista</Link>
+                <Link href={`/admin/platform/go-live/${company.id}`} className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">Öppna checklistan inför start</Link>
               </div>
             </div>
           </section>
@@ -1555,9 +1553,9 @@ export default async function CompanyDetailPage({
           <StatCard label="Mätvärden" value={company.meteringValues} />
           <StatCard label="Faktureringsunderlag" value={company.billingUnderlays} />
           <StatCard label="Partnerexporter" value={company.partnerExports} />
-          <StatCard label="Outbound requests" value={company.outboundRequests} />
+          <StatCard label="Skickade förfrågningar" value={company.outboundRequests} />
           <StatCard label="Blockerade underlag" value={company.blockedBillingUnderlays} />
-          <StatCard label="Senaste audit" value={formatDate(company.latestAuditAt)} />
+          <StatCard label="Senaste ändringar" value={formatDate(company.latestAuditAt)} />
           <StatCard label="Senaste Ediel" value={formatDate(company.latestEdielAt)} />
         </section>
 
@@ -1574,11 +1572,12 @@ export default async function CompanyDetailPage({
           </div>
         </section>
 
-        <CompanyEdielConfiguration company={company} config={edielConfig} />
+        <CompanyEdielConfiguration company={company} config={edielConfig} technical={technical} />
 
         <OperationsContact companyId={company.id} />
 
         <TenantPlatformControls
+          technical={technical}
           companyId={company.id}
           companyName={company.name}
           diagnoseContractId={
@@ -1595,8 +1594,8 @@ export default async function CompanyDetailPage({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-900">Kundintag</p>
-              <h2 className="mt-2 text-xl font-black text-slate-950">Ansökningar, automatisk pipeline och tenant-spårning</h2>
-              <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">Kedjan ska vara spårbar per tenant: ansökan → kund → avtal/prisversion → juridik/fullmakt → nätägare → Ediel-readiness → mail. Mismatch ska bli åtgärd, inte krasch eller felaktigt EDIFACT.</p>
+              <h2 className="mt-2 text-xl font-black text-slate-950">Ansökningar och uppföljning för bolaget</h2>
+              <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">Följ varje ansökan från kund och avtal till fullmakt, nätägare och utskick. Om uppgifterna inte stämmer ska en handläggare utreda skillnaden innan meddelandet skickas.</p>
             </div>
             <Link href={`/admin/website-applications?company_id=${company.id}`} className="rounded-2xl bg-emerald-700 px-4 py-2 text-sm font-black text-white">Öppna ansökningar</Link>
           </div>
@@ -1612,18 +1611,18 @@ export default async function CompanyDetailPage({
         </section>
 
         <section id="tenant-event-mail-readiness" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-900">Eventmail</p>
-          <h2 className="mt-2 text-xl font-black text-slate-950">Automatiska mail från tenantens registrerade avsändare</h2>
-          <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">Systemet ska bara skicka kundmail när avsändare, domän/fallback, mall, eventregel, kund och avtalssnapshot är redo. Annars skapas adminåtgärd och utskicket stoppas.</p>
+          <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-900">Automatiska mejl</p>
+          <h2 className="mt-2 text-xl font-black text-slate-950">Automatiska mejl från bolagets avsändare</h2>
+          <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">Innan ett mejl skickas kontrolleras avsändare, mall, regler för utskick, kund och avtalsversion. Om något saknas stoppas mejlet och en handläggare får en uppgift.</p>
           <div className="mt-4 flex flex-wrap gap-2">
-            <ReadinessPill ok={tenantEventMailReadiness?.can_send_customer_mail ?? false} label="Kan skicka kundmail" />
+            <ReadinessPill ok={tenantEventMailReadiness?.can_send_customer_mail ?? false} label="Kan skicka kundmejl" />
             <ReadinessPill ok={(tenantEventMailReadiness?.active_templates ?? 0) > 0} label="Aktiva mallar" />
-            <ReadinessPill ok={(tenantEventMailReadiness?.enabled_event_rules ?? 0) > 0} label="Eventregler" />
+            <ReadinessPill ok={(tenantEventMailReadiness?.enabled_event_rules ?? 0) > 0} label="Regler för utskick" />
           </div>
           <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold text-slate-700">
             <p>Avsändare: {tenantEventMailReadiness?.sender_name ?? company.name} &lt;{tenantEventMailReadiness?.sender_email ?? 'saknas'}&gt;</p>
-            <p>Status: {tenantEventMailReadiness?.sender_verification_status ?? 'saknas'} · fallback {tenantEventMailReadiness?.fallback_allowed ? 'tillåten' : 'ej tillåten'}</p>
-            {(tenantEventMailReadiness?.blockers ?? []).length > 0 ? <p className="mt-2 text-red-700">Blockerare: {(tenantEventMailReadiness?.blockers ?? []).map(mailSetupAdvice).join(' ')}</p> : <p className="mt-2 text-emerald-800">Inga hinder för utskick har rapporterats.</p>}
+            <p>Status: {tenantEventMailReadiness?.sender_verification_status ?? 'saknas'} · reservavsändare {tenantEventMailReadiness?.fallback_allowed ? 'tillåten' : 'ej tillåten'}</p>
+            {(tenantEventMailReadiness?.blockers ?? []).length > 0 ? <p className="mt-2 text-red-700">Behöver åtgärdas: {(tenantEventMailReadiness?.blockers ?? []).map(mailSetupAdvice).join(' ')}</p> : <p className="mt-2 text-emerald-800">Inga hinder för utskick har rapporterats.</p>}
           </div>
         </section>
 
@@ -1631,20 +1630,20 @@ export default async function CompanyDetailPage({
         <CompanyLegalMasterSection company={company} versions={legalTextVersions} canonicalReadiness={canonicalTenantContractReadiness} defaultStatus={tenantLegalDefaultStatus} />
 
         <section id="tenant-website-readiness" className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6 shadow-sm">
-          <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-900">Website readiness</p>
-          <h2 className="mt-2 text-xl font-black text-slate-950">Redo för hemsidekunder, webhooks och juridiska mail</h2>
+          <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-900">Kontroll av hemsidan</p>
+          <h2 className="mt-2 text-xl font-black text-slate-950">Förbered försäljning, automatiska besked och avtalsmejl</h2>
           <p className="mt-2 max-w-4xl text-sm leading-6 text-emerald-900">
-            Kontrollera att bolagets API-client, webhook, avsändardomän, mailmallar och billing-mapping är redo innan extern hemsida kopplas på.
+            Kontrollera webbanslutningen, automatiska besked, avsändarens domän, mejlmallarna och inställningarna för fakturering innan du ansluter en extern hemsida.
           </p>
           {tenantReadiness ? <>
           <div className="mt-4 flex flex-wrap gap-2">
-            <ReadinessPill ok={tenantReadiness.websiteApi} label="Website API" />
-            <ReadinessPill ok={tenantReadiness.apiClient} label="API-client" />
-            <ReadinessPill ok={tenantReadiness.webhook} label="Webhook" />
-            <ReadinessPill ok={tenantReadiness.emailSender} label="Email sender" />
+            <ReadinessPill ok={tenantReadiness.websiteApi} label="Webbanslutning" />
+            <ReadinessPill ok={tenantReadiness.apiClient} label="Anslutet system" />
+            <ReadinessPill ok={tenantReadiness.webhook} label="Automatiska besked" />
+            <ReadinessPill ok={tenantReadiness.emailSender} label="Mejlavsändare" />
             <ReadinessPill ok={tenantReadiness.domainVerification} label="Domänverifiering" />
             <ReadinessPill ok={tenantReadiness.templates} label="Mallar" />
-            <ReadinessPill ok={tenantReadiness.billingMapping} label="Capway/billing" />
+            <ReadinessPill ok={tenantReadiness.billingMapping} label="Fakturering via Capway" />
             <ReadinessPill ok={tenantReadiness.invoiceProvider} label="Fakturaleverantör" />
           </div>
           {tenantReadiness.notes.length > 0 ? (
@@ -1652,13 +1651,17 @@ export default async function CompanyDetailPage({
               {tenantReadiness.notes.map((note) => <li key={note} className="rounded-2xl border border-emerald-200 bg-white/70 px-4 py-3">{note}</li>)}
             </ul>
           ) : (
-            <p className="mt-4 rounded-2xl border border-emerald-200 bg-white/70 px-4 py-3 text-sm font-semibold text-emerald-900">Bolaget ser redo ut för website onboarding.</p>
+            <p className="mt-4 rounded-2xl border border-emerald-200 bg-white/70 px-4 py-3 text-sm font-semibold text-emerald-900">Bolaget verkar redo att ansluta hemsidan.</p>
           )}
-          </> : <p className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-900">Samlad website-readiness är inte bedömd: avsändaren är inte konfigurerad för utskick. Separata readinesskontroller visas ovan.</p>}
+          </> : <p className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-900">
+            {billingPartnerCount.ok
+              ? 'Hemsidan kan inte bedömas ännu. Ställ in en avsändare för utskick och se delkontrollerna ovan.'
+              : 'Hemsidan kan inte bedömas ännu. Kontrollera anslutningen till fakturapartnern och läs in sidan igen.'}
+          </p>}
           <div className="mt-5 flex flex-wrap gap-3">
-            <Link href="/admin/platform/api-clients" className="rounded-2xl border border-emerald-200 bg-white px-4 py-2 text-sm font-black text-emerald-800 hover:bg-emerald-100">API-clients och webhooks</Link>
+            <Link href="/admin/platform/api-clients" className="rounded-2xl border border-emerald-200 bg-white px-4 py-2 text-sm font-black text-emerald-800 hover:bg-emerald-100">Anslutna system och automatiska besked</Link>
             <Link href="/admin/website-applications" className="rounded-2xl border border-emerald-200 bg-white px-4 py-2 text-sm font-black text-emerald-800 hover:bg-emerald-100">Website applications</Link>
-            <Link href="/admin/webhooks/deliveries" className="rounded-2xl border border-emerald-200 bg-white px-4 py-2 text-sm font-black text-emerald-800 hover:bg-emerald-100">Webhook-loggar</Link>
+            <Link href="/admin/webhooks/deliveries" className="rounded-2xl border border-emerald-200 bg-white px-4 py-2 text-sm font-black text-emerald-800 hover:bg-emerald-100">Historik för automatiska besked</Link>
           </div>
         </section>
 
@@ -1686,7 +1689,7 @@ export default async function CompanyDetailPage({
           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <h2 className="text-lg font-semibold text-slate-950">Raderingskontroll</h2>
             {company.canHardDelete ? (
-              <p className="mt-3 text-sm leading-6 text-slate-700">Bolaget saknar historiska kopplingar och kan raderas som test-/felregistrering.</p>
+              <p className="mt-3 text-sm leading-6 text-slate-700">Bara ett märkt testbolag utan kunder eller affärer kan tas bort som en felregistrering. Det kontrolleras på nytt när du sparar.</p>
             ) : (
               <ul className="mt-3 space-y-2 text-sm leading-6 text-slate-700">
                 {company.deleteBlockers.map((blocker) => (

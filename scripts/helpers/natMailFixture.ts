@@ -86,9 +86,18 @@ function edifactMail(address: string, input: {messageId: string; edifact: string
     'Content-Type: application/edifact', 'Content-Transfer-Encoding: 7bit', '', input.edifact, ''].join('\r\n')
 }
 
+/** Every suite shares one database, and the engine works through the whole mail queue. Jobs that an earlier suite left behind
+ * would be counted as this suite's failures, so close them. Jobs created by this suite are never touched. */
+const suiteStartedAt = new Date().toISOString()
+function closeJobsFromEarlierSuites(): void {
+  sql(`UPDATE public.inbound_processing_jobs SET status='failed',locked_at=NULL,locked_by=NULL
+    WHERE status IN ('received','queued','retry','processing') AND created_at<${lit(suiteStartedAt)}; SELECT to_jsonb(true)`)
+}
+
 /** Company + active mailbox row pointing at the local IMAPS endpoint. The password is passed by env reference only. */
 export function seedPollMailbox(companyId: string = randomUUID()) {
   process.env.NATMAIL_IMAP_PASS = MAIL_PASS
+  closeJobsFromEarlierSuites()
   const mailboxId = randomUUID()
   // GreenMail creates this loopback account on login. One physical account per
   // mailbox keeps prior companies out of both address and IMAP ownership checks.

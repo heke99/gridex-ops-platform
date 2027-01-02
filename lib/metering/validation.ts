@@ -82,7 +82,9 @@ function chunk<T>(items: T[], size: number): T[][] {
   return output
 }
 
-async function loadNormalizedValues(input: { companyId: string; meteringPointIds: string[]; startIso: string; endIso: string }): Promise<NormalizedValueRow[] | null> {
+type ValueWindow = { companyId: string; meteringPointIds: string[]; startIso: string; endIso: string }
+
+async function loadNormalizedValues(input: ValueWindow): Promise<NormalizedValueRow[] | null> {
   const rows: NormalizedValueRow[] = []
   // The protected view may check every matching value before sorting by id
   // and applying LIMIT, again on each page. Keep all intervals of a point in
@@ -158,7 +160,7 @@ function parallelRegisterCoverage(intervals: Array<{ register: string | null; st
   })
 }
 
-export async function evaluateMeteringCompletenessForMonth(input: {
+type CompletenessInput = {
   companyId: string
   billingMonth: string
   meteringPoints: Array<{
@@ -174,7 +176,47 @@ export async function evaluateMeteringCompletenessForMonth(input: {
     meterCannotDeliver?: boolean
   }>
   allowEstimatedValues?: boolean
-}): Promise<MeteringCompletenessResult> {
+}
+
+export function evaluateMeteringCompletenessForMonth(input: CompletenessInput) {
+  return evaluate(input, loadNormalizedValues)
+}
+
+// In the first days of a month many points have no values yet. Share only a
+// confirmed empty read within this group. Any hit keeps the normal paged read,
+// version selection and per-customer checks. Never reuse a result across jobs.
+export function groupedMeteringCheck(pointIds: string[]) {
+  const ids = [...new Set(pointIds)]
+  const groups = chunk(ids, 50)
+  const empty = new Map<string, boolean>()
+  async function noReadings(window: ValueWindow, group?: number) {
+    const { companyId, startIso, endIso } = window
+    const key = JSON.stringify([companyId, startIso, endIso, group])
+    if (!empty.has(key)) {
+      const query = supabaseService.from('normalized_metering_values_readable_v1')
+        .select('id').eq('company_id', companyId)
+        .eq('revision_status', 'current').lt('period_start', endIso).gt('period_end', startIso).limit(1)
+      const { data, error } = await (group === undefined ? query : query.in('metering_point_id', groups[group]))
+      if (error && !schemaMissing(error)) throw error
+      empty.set(key, !error && Array.isArray(data) && data.length === 0)
+    }
+    return empty.get(key)
+  }
+  async function load(window: ValueWindow) {
+    const { meteringPointIds } = window
+    const index = meteringPointIds.length === 1 ? ids.indexOf(meteringPointIds[0]) : -1
+    if (index < 0) return loadNormalizedValues(window)
+    const group = Math.floor(index / 50)
+    if (groups.length > 1 && groups[group].length < 8) return loadNormalizedValues(window)
+    // An empty company window proves every selected subset empty. Any hit
+    // falls through to the same 50-point probes and individual reads as before.
+    if (groups.length >= 3 && await noReadings(window)) return []
+    return await noReadings(window, group) ? [] : loadNormalizedValues(window)
+  }
+  return (input: CompletenessInput) => evaluate(input, load)
+}
+
+async function evaluate(input: CompletenessInput, load: typeof loadNormalizedValues): Promise<MeteringCompletenessResult> {
   const bounds = stockholmMonthBounds(input.billingMonth)
   const periods = input.meteringPoints.map(entry => {
     const { start, end } = entry.expectedPeriod ?? bounds
@@ -190,7 +232,7 @@ export async function evaluateMeteringCompletenessForMonth(input: {
   // A fixed standard-time E66 period can extend past civil midnight in summer.
   const first = periods.reduce((min, period) => min.startMicros < period.startMicros ? min : period)
   const last = periods.reduce((max, period) => max.endMicros > period.endMicros ? max : period)
-  const rows = await loadNormalizedValues({
+  const rows = await load({
     companyId: input.companyId, meteringPointIds,
     startIso: first.start, endIso: last.end,
   })

@@ -2,15 +2,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
 
-const port = vi.hoisted(() => ({ db: null as unknown as { client: unknown }, send: vi.fn() }))
+const port = vi.hoisted(() => ({ paused: false, db: null as unknown as { client: unknown }, send: vi.fn() }))
 
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({
   get supabaseService() { return port.db.client },
 }))
-vi.mock('@/lib/platform/outboundFreeze', () => ({ assertOutboundAllowed: async () => undefined }))
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
-vi.mock('@/lib/tenant/operationPolicy', () => ({ getTenantOperationDecision: async () => ({ allowed: true }) }))
+vi.mock('@/lib/tenant/operationPolicy', () => ({ getTenantOperationDecision: async () => port.paused
+  ? { allowed: false, reason_code: 'platform_outbound_paused' }
+  : { allowed: true } }))
 vi.mock('@/lib/email/providers', () => ({ getEmailProvider: () => ({ sendEmail: port.send }) }))
 vi.mock('@/lib/gdpr/restriction', async original => ({
   ...await original<object>(), isOutboundItemProcessingRestricted: async () => false,
@@ -64,6 +65,7 @@ function seed(input: { poa?: Record<string, unknown>; request?: Record<string, u
 const run = () => requestMissingFacilityInformation({ companyId: CO, customerId: 'cu-1', siteId: 'site-1', actorUserId: null })
 
 beforeEach(() => {
+  port.paused = false
   vi.stubEnv('VERCEL_ENV', 'production')
   vi.stubEnv('GRIDEX_MANUAL_OPS_ENVIRONMENT', '')
   vi.stubEnv('MANUAL_GRID_OWNER_SAFE_RECIPIENT', '')
@@ -79,6 +81,40 @@ it.each([
   port.db = db
   db.tables[table] = [row]
   expect(await run()).toMatchObject({ status: 'blocked_missing_grid_owner_contact' })
+  expect(db.tables.manual_email_outbox).toHaveLength(0)
+})
+
+it('köar anläggningsfrågan under gemensamt stopp och skickar den en gång efter hävning', async () => {
+  const db = seed()
+  db.tables.customer_sites[0].resolution_status = 'grid_area_master_validated'
+  port.db = db
+  port.paused = true
+  port.send.mockReset().mockResolvedValue({ providerMessageId: 'receipt', status: 'sent' })
+  const lookup = () => requestFromAutomation({
+    companyId: CO, customerId: 'cu-1', siteId: 'site-1', actorUserId: null, source: 'customer_intake_orchestrator',
+  })
+  const tick = () => processManualEmailOutbox({ companyId: CO })
+  expect(await lookup()).toMatchObject({ status: 'manual_email_queued' })
+  expect(await lookup()).toMatchObject({ status: 'manual_email_queued' })
+  expect(db.tables.manual_email_outbox).toHaveLength(1)
+  const row = db.tables.manual_email_outbox[0]
+  const attempts = row.attempts
+  expect(await tick()).toMatchObject({ scanned: 1, claimed: 0, sent: 0, failed: 0 })
+  expect(row.status).toBe('queued')
+  expect(row.attempts).toBe(attempts)
+  expect(port.send).not.toHaveBeenCalled()
+  port.paused = false
+  expect(await tick()).toMatchObject({ sent: 1, errors: [] })
+  expect(await tick()).toMatchObject({ sent: 0 })
+  expect(port.send).toHaveBeenCalledTimes(1)
+})
+
+it('köar ingen anläggningsfråga när bolaget spärrat manuella mejl', async () => {
+  const db = seed()
+  db.tables.companies[0].outbound_frozen_channels = ['manual_email']
+  port.db = db
+  port.paused = true
+  await expect(run()).rejects.toMatchObject({ code: 'outbound_frozen', sharedPause: false })
   expect(db.tables.manual_email_outbox).toHaveLength(0)
 })
 

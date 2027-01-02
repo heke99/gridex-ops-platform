@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, it, vi } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { currentStaffRoleProfile } from './helpers/currentStaffRoleProfile'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { loadRetentionCatalogs } from './helpers/registeredSupplyBasisFixture'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
@@ -26,6 +27,8 @@ const companyId = '00000000-0000-4000-8000-000000003103'
 // Ingen tilldelning av behörigheter, egna undantag eller beslut för bolaget.
 async function prepareRegistration() {
   await prepareServiceRole(db)
+  // Bara profilbeskrivningen. Den tomma katalogen ska fortfarande neka alla åtgärder.
+  await db.exec(currentStaffRoleProfile)
   await loadRetentionCatalogs(db)
   await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs'], name => name.startsWith('20260924073337'))
   const price = readFileSync('supabase/migrations/20260819070622_pr164_review_remediation_v2.sql', 'utf8')

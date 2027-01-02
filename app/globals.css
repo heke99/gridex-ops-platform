@@ -54,8 +54,9 @@ textarea {
 }
 
 :where(input, select, textarea):focus-visible,
-:where(button, a):focus-visible {
-  outline: 3px solid rgba(16, 185, 129, 0.22);
+:where(button, a, summary, [tabindex]):focus-visible,
+input[type="date"]:focus-within {
+  outline: 3px solid var(--gridex-brand);
   outline-offset: 2px;
 }
 

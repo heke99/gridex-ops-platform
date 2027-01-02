@@ -1,6 +1,7 @@
 import { createHash, createHmac } from 'node:crypto'
 import { randomUUID } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { isSharedOutboundPause } from '@/lib/platform/sharedOutboundPause'
 import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
 import { CUSTOMER_PROCESSING_RESTRICTED, isOutboundItemProcessingRestricted } from '@/lib/gdpr/restriction'
 import {
@@ -743,7 +744,7 @@ async function claimDueDeliveries(limit: number) {
 
   if (due.error) throw due.error
   const ids = (due.data ?? []).map((row: { id?: string | null }) => row.id).filter((id: string | null | undefined): id is string => Boolean(id))
-  if (ids.length === 0) return [] as WebhookDeliveryRow[]
+  if (ids.length === 0) return { deliveries: [] as WebhookDeliveryRow[], released: 0 }
 
   const claimed = await supabaseService
     .from('webhook_deliveries')
@@ -767,11 +768,17 @@ async function claimDueDeliveries(limit: number) {
   const decisions = new Map<string, Awaited<ReturnType<typeof getTenantOperationDecision>>>()
   try {
     // query-loop-budget: bounded-claimed-batch max=100 (one decision per distinct company)
-    for (const delivery of claimedRows) {
+    for (const [index, delivery] of claimedRows.entries()) {
       const decision = decisions.get(delivery.company_id)
         ?? await getTenantOperationDecision(delivery.company_id, 'webhook.deliver')
       decisions.set(delivery.company_id, decision)
       if (!decision.allowed) {
+        if (isSharedOutboundPause(decision.reason_code)) {
+          // A shared pause applies to the whole batch. Previously blocked rows
+          // have lost this batch's lock and must retain their company blockers.
+          await releaseUnstartedDeliveries(claimedRows)
+          return { deliveries: [], released: allowed.length + claimedRows.length - index }
+        }
         await finalizeClaimedDelivery(delivery, {
           status: 'blocked_tenant_state',
           blocked_reason: decision.reason_code,
@@ -790,7 +797,7 @@ async function claimDueDeliveries(limit: number) {
     await releaseAfterBatchFailure(claimedRows, error)
     throw error
   }
-  return allowed
+  return { deliveries: allowed, released: 0 }
 }
 
 /** JOBS-01: return unstarted rows to their queue state, logging (not masking) a release failure. */
@@ -845,8 +852,8 @@ const DEFAULT_DISPATCH_BUDGET_MS = 240_000
 export async function dispatchDueWebhookDeliveries(limit = 25, options: { budgetMs?: number } = {}) {
   const startedAt = Date.now()
   const budgetMs = options.budgetMs ?? DEFAULT_DISPATCH_BUDGET_MS
-  const deliveries = await claimDueDeliveries(limit)
-  if (deliveries.length === 0) return { processed: 0, sent: 0, failed: 0, deliveryUncertain: 0, released: 0 }
+  const { deliveries, released } = await claimDueDeliveries(limit)
+  if (deliveries.length === 0) return { processed: 0, sent: 0, failed: 0, deliveryUncertain: 0, released }
 
   let context: Awaited<ReturnType<typeof loadDispatchContext>>
   try {
@@ -861,7 +868,6 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
   let sent = 0
   let failed = 0
   let deliveryUncertain = 0
-  let processed = 0
   let held = 0
 
   // JOBS-01: an unexpected failure outside the per-delivery outcome handling
@@ -871,15 +877,13 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
   let cursor = 0
   let transportStarted = false
   try {
-    for (const [index, delivery] of deliveries.entries()) {
-      cursor = index
+    for (; cursor < deliveries.length; cursor++) {
+      const delivery = deliveries[cursor]
       transportStarted = false
       const subscription = subscriptions.get(delivery.webhook_subscription_id)
       if (Date.now() - startedAt + (subscription?.timeout_ms ?? 0) > budgetMs) {
         // A slow receiver must not keep later jobs locked past the worker budget (API-126).
-        const remaining = deliveries.slice(index)
-        await releaseUnstartedDeliveries(remaining)
-        return { processed, sent, failed, deliveryUncertain, released: held + remaining.length }
+        break
       }
       const waitUntil = await heldUntil(delivery)
       if (waitUntil) {
@@ -887,13 +891,13 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
         held += 1
         continue
       }
-      processed += 1
       const attempts = delivery.attempts + 1
       const targetUrl = delivery.target_url || subscription?.endpoint_url || null
       // Delivery boundary: a tenant paused or closed after the claim gets no delivery
       // and no counted attempt. The transport boundary below checks again.
       const tenantDecision = await getTenantOperationDecision(delivery.company_id, 'webhook.deliver')
       if (!tenantDecision.allowed) {
+        if (isSharedOutboundPause(tenantDecision.reason_code)) break
         await finalizeClaimedDelivery(delivery, {
           status: 'blocked_tenant_state', blocked_reason: tenantDecision.reason_code,
           blocked_at: new Date().toISOString(), company_status_snapshot: tenantDecision.company_status,
@@ -1035,11 +1039,13 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
 
         // The batch snapshot may predate a pause committed by the operator or by
         // the failure projection of an earlier delivery in this very batch.
-        const [transportDecision, subscriptionState] = await Promise.all([
-          getTenantOperationDecision(delivery.company_id, 'webhook.deliver'),
+        const [restricted, subscriptionState] = await Promise.all([
+          isOutboundItemProcessingRestricted({ companyId: delivery.company_id, channel: 'webhook_deliveries', itemId: delivery.id }),
           readSubscriptionState(subscription.id, delivery.company_id),
         ])
+        const transportDecision = await getTenantOperationDecision(delivery.company_id, 'webhook.deliver')
         if (!transportDecision.allowed) {
+          if (isSharedOutboundPause(transportDecision.reason_code)) break
           await finalizeClaimedDelivery(delivery, {
             status: 'blocked_tenant_state',
             blocked_reason: transportDecision.reason_code,
@@ -1060,7 +1066,7 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
         // without a counted attempt; lifting the restriction re-queues it
         // (20261203020080). The operation follows the event type's classification
         // (20261203020085). A failed check throws.
-        if (await isOutboundItemProcessingRestricted({ companyId: delivery.company_id, channel: 'webhook_deliveries', itemId: delivery.id })) {
+        if (restricted) {
           await finalizeClaimedDelivery(delivery, {
             status: 'blocked_tenant_state',
             blocked_reason: CUSTOMER_PROCESSING_RESTRICTED,
@@ -1084,6 +1090,8 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
           continue
         }
 
+        // Preparation can exhaust the budget even after a pause has been lifted.
+        if (Date.now() - startedAt + subscription.timeout_ms > budgetMs || controller.signal.aborted) break
         transportStarted = true
         const response = await postPublicWebhook({
           url: targetUrl,
@@ -1159,6 +1167,7 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
           }
         }
       } catch (error) {
+        if (!transportStarted && isSharedOutboundPause(error)) break
         const errorMessage = error instanceof Error ? error.message : String(error)
         if (providerResponded && providerAcceptedWebhook(responseStatus)) {
           await markDeliveryUncertain({
@@ -1207,7 +1216,9 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
         clearTimeout(timeout)
       }
     }
-
+    // A break occurs only before transport. Keep each due date, attempt count
+    // and delivery identity unchanged. Never release an earlier accepted item.
+    if (cursor < deliveries.length) await releaseUnstartedDeliveries(deliveries.slice(cursor))
   } catch (error) {
     const unstarted = deliveries.slice(transportStarted ? cursor + 1 : cursor)
     console.error('[webhooks] dispatch batch interrupted', {
@@ -1221,5 +1232,5 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
     throw error
   }
 
-  return { processed, sent, failed, deliveryUncertain, released: held }
+  return { processed: cursor - held, sent, failed, deliveryUncertain, released: held + deliveries.length - cursor }
 }

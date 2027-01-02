@@ -1,3 +1,4 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 import { randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { authorizeScheduledRequest } from '@/lib/automation/scheduledAuth'
@@ -7,6 +8,7 @@ import { runProductionConsistencyChecks } from '@/lib/ops/reconciliation'
 import { supabaseService } from '@/lib/supabase/service'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import type { Json } from '@/supabase/database.types'
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -133,7 +135,7 @@ async function run(request: NextRequest) {
       return NextResponse.json({ ok: false, code: error.code }, { status: 409 })
     }
     const traceId = randomUUID()
-    console.error('[daily-reconciliation] failed', { traceId, companyId, error })
+    console.error('[daily-reconciliation] failed', { traceId, code: serverErrorCode(error) })
     return NextResponse.json({
       ok: false,
       error: 'Den dagliga avstämningen kunde inte köras.',
@@ -143,5 +145,7 @@ async function run(request: NextRequest) {
   }
 }
 
-export async function GET(request: NextRequest) { return run(request) }
+export async function GET(request: NextRequest) {
+  return observeScheduledJob(request, () => run(request))
+}
 export async function POST(request: NextRequest) { return run(request) }

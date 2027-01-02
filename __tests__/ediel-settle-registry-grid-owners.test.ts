@@ -28,7 +28,8 @@ vi.mock('@/lib/ediel/security/expisoftCertificateDirectory', () => ({
   fetchReceiverCertificatesFromExpisoft: port.lookup,
 }))
 
-const MIGRATION = '20270120680670_settle_registry_grid_owners.sql', RECHECK = '20270120680671_recheck_registry_grid_owners.sql', COMPLETE = '20270120680672_complete_registry_grid_owners.sql'
+const MIGRATION = '20270120680670_settle_registry_grid_owners.sql', RECHECK = '20270120680671_recheck_registry_grid_owners.sql', COMPLETE = '20270120680672_complete_registry_grid_owners.sql',
+  QUEUE = '20270120680682_registry_owner_queue_failures.sql'
 const control = (file: string) => readFileSync(`quality/vaga-20270109-natagare/${file}`, 'utf8').split(';')[0]
 let settled: Record<string, unknown>[] = []
 let db: PGlite
@@ -96,6 +97,7 @@ beforeAll(async () => {
   settled = await all(control('KONTROLL.sql'))
   await applyForwardMigration(db, RECHECK)
   await applyForwardMigration(db, COMPLETE)
+  await applyForwardMigration(db, QUEUE)
   // Schemaexporten har bara ett tomt skal för den här kontrollen. Provet kör den riktiga.
   const guard = readFileSync('supabase/migrations/20260825112000_ops_precision_resolution_authority.sql', 'utf8')
     .match(/create or replace function private\.gridex_guard_site_resolution_materialization_v1\(\)[\s\S]*?\n\$\$;/i)
@@ -384,7 +386,8 @@ it('kräver tjänsterollen och en aktiv plattformsadministratör', async () => {
   expect(may).toEqual({ a: false, b: false, c: true })
   expect(settled).toHaveLength(21)
   expect(settled.filter(row => row.resultat !== 'ok').map(row => row.villkor)).toEqual(isCaptured(COMPLETE)
-    ? ['gridex_registry_import.registry_owner_inputs_v1()', 'gridex_registry_import.registry_owner_work_v1(text)'] : [])
+    ? ['gridex_registry_import.registry_owner_inputs_v1()', 'gridex_registry_import.registry_owner_work_v1(text)',
+      ...(isCaptured(QUEUE) ? ['public.ediel_settle_registry_grid_owners_v1(uuid)'] : [])] : [])
   const checks = await all(control('KONTROLL-680672.sql'))
   expect(checks).toHaveLength(34)
   expect(checks.filter(row => row.resultat !== 'ok')).toEqual([])
@@ -522,8 +525,8 @@ it('lämnar andra granskningar, fler roller och filer utan väg eller med PRODAT
 it('den nya prövningen kräver tjänsterollen, en aktiv administratör och den publicerade filen', async () => {
   expect(await one(`select has_function_privilege('anon',f,'EXECUTE') a,has_function_privilege('authenticated',f,'EXECUTE') b,has_function_privilege('service_role',f,'EXECUTE') c
     from (values('public.ediel_recheck_registry_grid_owners_v1(uuid)')) v(f)`)).toEqual({ a: false, b: false, c: true })
-  const checks = await all(readFileSync('quality/vaga-20270109-natagare/KONTROLL-680671.sql', 'utf8').split(';')[0])
-  expect(checks).toHaveLength(9)
+  const checks = await all(control('KONTROLL-680682.sql'))
+  expect(checks).toHaveLength(14)
   expect(checks.filter(row => row.resultat !== 'ok')).toEqual([])
   await expect(recheckRegistryGridOwners(other)).rejects.toThrow()
   const net = { id: '53501', name: 'Väntande elnät' }

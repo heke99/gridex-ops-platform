@@ -413,7 +413,7 @@ export const CUSTOMER_WORKSPACE_TABS: Array<{
   {
     id: "technical-details",
     label: "Tekniska detaljer",
-    description: "Avancerad drift, externa referenser, Ediel, audit och felsökning.",
+    description: "Externa referenser, meddelanden till nätägare, historik och felsökning",
     group: "Historik",
   },
 ];

@@ -12,10 +12,10 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: new Proxy({}, { get:
 const partner = vi.hoisted(() => ({ create: vi.fn() }))
 vi.mock('@/lib/integrations/billing/capway/client', async original => ({ ...await original<object>(), CapwayApticClient: class { createInvoices = partner.create } }))
 vi.mock('@/lib/integrations/billing/capway/auth', () => ({ resolveCapwayConnectionConfig: async ({ companyId, environment }: { companyId: string; environment: string }) =>
-  ({ companyId, environment, provider: 'capway_aptic', baseUrl: 'http://127.0.0.1', authMode: 'apikey', defaultService: 'exempel', defaultFinancingMode: 'invoice_service' }) }))
+  ({ companyId, environment, provider: 'capway_aptic', baseUrl: 'http://127.0.0.1', authMode: 'apikey', defaultPreferredChannel: 'Email', defaultPaymentProductCode: 'INVOICE', defaultPaymentCode: null, defaultPrintCode: null, defaultFormCode: null, defaultService: 'exempel', defaultFinancingMode: 'invoice_service' }) }))
 
 vi.setConfig({ testTimeout: 60_000 })
-setupSelfBillingDocuments(['20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement'], ['billing_underlay.export'])
+setupSelfBillingDocuments(['20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement', '20270120680658_shared_outbound_pause'], ['billing_underlay.export'])
 
 /** Provet har en öppen transaktion. Varje anrop får en egen återställningspunkt, som en egen transaktion i tjänsten. */
 function nested(): PGlite {
@@ -131,6 +131,31 @@ describe('nothing to pay', () => {
 })
 
 describe('an amount to pay', () => {
+  it('okänd moms före sändning lämnar ett enda ärende och inget avslag från partnern', async () => {
+    await invoice({ provider: 'capway_aptic', amount: 1000, delivery: 'email' })
+    await db.exec('set session_replication_role=replica')
+    await db.query('update public.pricing_preview_lines set vat_rate=0.249 where company_id=$1', [id(1)])
+    await db.exec('set session_replication_role=origin')
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { result } = await approveMonth('capway_aptic')
+      expect(result, JSON.stringify(result)).toMatchObject({ sent: 0, failed: 1 })
+    }
+    const cases = (await db.query(`select company_id, customer_id, task_type from public.customer_operation_tasks
+      where task_type in ('capway_vat_review','production_invoice_refused')`)).rows
+    expect(cases).toEqual([{ company_id: id(1), customer_id: id(21), task_type: 'capway_vat_review' }])
+    expect(partner.create).not.toHaveBeenCalled()
+    expect(await mails()).toEqual([])
+  })
+  it('sparar avstämningen utan att spara ett fakturasvar', async () => {
+    await invoice({ provider: 'capway_aptic', amount: 1000, delivery: 'email' })
+    const { saveCapwayStatusReceipt } = await import('@/lib/integrations/billing/capway/statusReceipt')
+    await saveCapwayStatusReceipt({ companyId: id(1), actorUserId: id(11), itemId: itemId(1), environment: 'test',
+      storedInvoice: 'unpaid', storedFinance: 'service', observedInvoice: 'paid', observedFinance: 'service', unavailable: [] })
+    const rows = (await db.query(`select company_id, actor_user_id, entity_id, metadata from public.audit_logs
+      where action='capway_status_reconciled'`)).rows
+    expect(rows).toMatchObject([{ company_id: id(1), actor_user_id: id(11), entity_id: itemId(1),
+      metadata: { outcome: 'different', observedInvoice: 'paid', storedInvoice: 'unpaid', environment: 'test' } }])
+  })
   it('is approved with the deduction and waits for the partner file; the selection hash covers the amount', async () => {
     await invoice({ provider: 'nordfin', amount: 1000, delivery: 'email' })
     const { result, selection } = await approveMonth('nordfin')

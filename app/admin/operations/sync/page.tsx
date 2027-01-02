@@ -125,7 +125,7 @@ export default async function OperationsSyncPage() {
  return (
  <div className="min-h-screen">
  <AdminHeader
- title="Kundsynk och onboarding"
+ title="Uppdatera kunder och kom igång"
  subtitle="Operations Core: se vilka kunder som är redo, blockerade eller saknar datakoppling innan Ediel/live-flöden går vidare."
  userEmail={user?.email ?? null}
  />

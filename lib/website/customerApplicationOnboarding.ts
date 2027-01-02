@@ -627,7 +627,7 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
   const contractRow = result.contract_id
     ? await supabaseService
         .from("customer_contracts")
-        .select("id,contract_name,starts_at,status,signed_at,withdrawal_deadline_at,public_contract_offer_id,offer_reference,signature_snapshot_sha256,contract_number,price_plan_id,price_plan_version_id,contract_price_snapshot_id")
+        .select("id,contract_name,starts_at,status,signed_at,withdrawal_deadline_at,public_contract_offer_id,offer_reference,signature_snapshot_sha256,contract_number,price_plan_id,price_plan_version_id,contract_price_snapshot_id,energy_direction")
         .eq("company_id", companyId)
         .eq("id", result.contract_id)
         .single()

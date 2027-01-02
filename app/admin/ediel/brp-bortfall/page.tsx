@@ -43,7 +43,7 @@ function ObstacleFields({ required = false }: { required?: boolean }) {
 export default async function BrpLossPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
   const access = await requireAdminPageAccess({ allOf: ['communication.read'] })
   if (!access.companyId) {
-    return <main className="p-6"><h1 className="text-xl font-semibold">BRP-bortfall</h1><p>Välj ett bolag där du får läsa kommunikation.</p></main>
+    return <main className="p-6"><h1 className="text-xl font-semibold">Balansansvarig saknas</h1><p>Välj ett bolag där du får läsa kommunikation.</p></main>
   }
   const params = await searchParams
   const db = await createSupabaseServerClient()
@@ -63,7 +63,7 @@ export default async function BrpLossPage({ searchParams }: { searchParams: Prom
 
   return (
     <main className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
-      <h1 className="text-2xl font-semibold">BRP-bortfall</h1>
+      <h1 className="text-2xl font-semibold">Balansansvarig saknas</h1>
       <p>När nätet meddelar att balansansvaret upphört får balansansvaret återställas inom tio vardagar, dock högst femton kalenderdagar, från dagen efter den första underrättelsen (gäller från 2027-01-01). Ett styrkt hinder stoppar möjligheten att återställa balansansvaret. Registrera det direkt eller komplettera ett öppet bortfall när hindret blir känt.</p>
       {params.status === 'invalid-time' && <p role="alert">Bortfallet sparades inte. Kontrollera datum och svensk tid. Om klockslaget inträffar två gånger behöver du välja sommartid eller vintertid.</p>}
       {params.status === 'invalid-obstacle' && <p role="alert">Kontrollera hindret, datumet, klockslaget och referensen till underlaget. Välj sommartid eller vintertid om klockslaget inträffar två gånger.</p>}

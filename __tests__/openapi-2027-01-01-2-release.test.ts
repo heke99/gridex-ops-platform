@@ -27,9 +27,9 @@ it.each([
   ['staff-v1', staff, priorStaff],
   ['poa-archive-v1', archive, priorArchive],
 ] as const)('serves both immutable versions and no staging URL for %s', async (name, current, prior) => {
-  expect(API_DOCUMENTATION_VERSION).toBe(version)
+  expect(API_DOCUMENTATION_VERSION).toBe('2027-01-01.3')
   expect(WEBSITE_INTEGRATION_CONTRACT_VERSION).toBe('2026-10-09.1')
-  expect(readFileSync('docs/openapi/' + name + '.json', 'utf8')).toBe(pinned(version, name))
+  expect(readFileSync('docs/openapi/' + name + '.json', 'utf8')).toBe(pinned(API_DOCUMENTATION_VERSION, name))
   expect(publicRouteContract('GET', '/api/v1/openapi/' + name + '.json')?.cachePolicy).toBe('private-revalidate')
   expect(publicRouteContract('GET', '/api/v1/openapi/2027-01-01.1/' + name + '.json')).toBeNull()
   expect(Object.keys(doc(name).paths).some(path => path.includes('/2027-01-01.1/'))).toBe(false)

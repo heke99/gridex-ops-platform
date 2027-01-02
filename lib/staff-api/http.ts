@@ -1,3 +1,4 @@
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
@@ -65,7 +66,7 @@ export function staffApiJson(body: unknown, init: number | ResponseInit = {}): R
 
 export function staffApiError(error: unknown): Response {
   const known = error instanceof ApiInputError
-  if (!known) console.error('[staff-api] request_failed', { code: (error as { code?: string } | null)?.code ?? 'internal_error' })
+  if (!known) console.error('[staff-api] request_failed', { code: serverErrorCode(error) ?? 'internal_error' })
   return staffApiJson(canonicalApiError({
     code: known ? error.code : 'internal_error', message: known ? error.message : 'The request could not be completed.',
     requestId: currentStaffRequestId(), field: known ? error.field ?? undefined : undefined,

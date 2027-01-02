@@ -79,8 +79,8 @@ const MORE_TOOLS: Array<{ href: string; label: string }> = [
  { href: '/admin/ediel/test-center', label: 'Testcenter' },
  { href: '/admin/ediel/contract-originals', label: 'Signerade avtalsoriginal' },
  { href: '/admin/ediel/signed-brp-declarations', label: 'Balansansvarig per nätområde' },
- { href: '/admin/ediel/prodat-varden', label: 'Uppgifter för PRODAT' },
- { href: '/admin/ediel/prodat-recovery', label: 'PRODAT-rättelse' },
+ { href: '/admin/ediel/prodat-varden', label: 'Uppgifter för avtalsärenden' },
+ { href: '/admin/ediel/prodat-recovery', label: 'Rätta avtalsärenden' },
  { href: '/admin/ediel/supply-rescission-sources', label: 'Återgång (Z08H)' },
 ]
 
@@ -109,7 +109,7 @@ export default async function EdielPage() {
  <div className="min-h-screen">
  <AdminHeader
  title="Ediel"
- subtitle="PRODAT, UTILTS, CONTRL och APERAK för valt bolag."
+ subtitle="Avtalsärenden, mätvärden, mottagningskvitto och svar på meddelandet för valt bolag."
  userEmail={context.email}
  workspaceName={companyScope.companyName}
  workspaceMode={companyId ? 'tenant' : 'platform'}
@@ -152,8 +152,8 @@ export default async function EdielPage() {
  <Field label="Roll" value={actor.actor_role} />
  <Field label="Subadress" value={actor.sender_sub_address} />
  <Field label="Application Reference" value={actor.default_application_reference} />
- <Field label="Mailbox" value={actor.mailbox} />
- <Field label="Avsändare (SMTP)" value={actor.smtp_from_email} />
+ <Field label="Brevlåda" value={actor.mailbox} />
+ <Field label="Avsändare (utgående mejl)" value={actor.smtp_from_email} />
  <Field label="Teckenuppsättning" value={actor.default_charset} />
  </dl>
  ) : (
@@ -218,12 +218,12 @@ export default async function EdielPage() {
  <WorkLink
  href="/admin/ediel/outbox"
  title="Utkorg"
- text="Köade CONTRL, APERAK och UTILTS_ERR som väntar på att skickas."
+ text="Kvittenser, svar och felbesked som väntar på att skickas."
  badge={ediel && ediel.queuedMessages > 0 ? <Pill tone="amber">{ediel.queuedMessages} i kö</Pill> : null}
  />
  <WorkLink
  href="/admin/ediel/routes"
- title="Routes"
+ title="Meddelandevägar"
  text="Motparter, Ediel-id, subadresser och kvittensregler per bolag."
  />
  </div>

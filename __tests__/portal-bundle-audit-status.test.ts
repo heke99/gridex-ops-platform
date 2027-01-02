@@ -128,3 +128,22 @@ it('keeps an optional-section error as the existing partial 200 response and aud
   expect(data.bundle_status).toMatchObject({ status: 'partial', complete: true, unavailable_sections: ['invoices'] })
   expect(transport.dataReads).toContain('/rest/v1/customer_invoices')
 })
+
+it.each(['GET','POST'] as const)('V2 %s only reads requested extras, retaining the core and its audit', async method => {
+  const v2 = await import('@/app/api/v2/customer/portal-bundle/route')
+  const path = '/api/v2/customer/portal-bundle'
+  const call = (query: string) => v2[method](new NextRequest('https://ops.example.test' + path + query, {
+    method, headers: { 'content-type': 'application/json' },
+    ...(method === 'POST' ? { body: JSON.stringify({ external_customer_id: 'fixture-customer' }) } : {}),
+  }))
+  const compact = await call('')
+  expect(compact.status).toBe(200)
+  expect((await compact.json()).data).toMatchObject({ invoices: [], sites: [], contracts: [] })
+  expect(transport.dataReads).not.toContain('/rest/v1/customer_invoices')
+  expect(transport.retention).toEqual([{ p_company_id: COMPANY, p_customer_id: CUSTOMER }])
+  expect(transport.audit).toMatchObject([{ method, route: path, metadata: { summary_mode: true, included_optional_sections: [] } }])
+  const expanded = await call('?include=invoices&summary=0')
+  expect(expanded.status).toBe(200)
+  expect(transport.dataReads).toContain('/rest/v1/customer_invoices')
+  expect(transport.audit[1]).toMatchObject({ method, route: path, metadata: { summary_mode: false, included_optional_sections: ['invoices'] } })
+})

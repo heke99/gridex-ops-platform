@@ -5,7 +5,7 @@ import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
 
 const port = vi.hoisted(() => ({ db: null as unknown as FakeDb, outbound: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ get supabaseService() { return port.db.client } }))
-vi.mock('@/lib/platform/outboundFreeze', () => ({ assertOutboundAllowed: port.outbound }))
+vi.mock('@/lib/platform/outboundFreeze', () => ({ assertManualEmailQueueAllowed: port.outbound }))
 vi.mock('@/lib/customers/customerOperationEvents', () => ({ emitCustomerOperationEvent: vi.fn() }))
 
 const id = (n: number) => `20000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`

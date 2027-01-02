@@ -1,3 +1,4 @@
+import { formatStatusLabel } from '@/lib/ui/format'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
@@ -63,7 +64,7 @@ export default async function SvkImportRunsPage({
             <div>
               <h2 className="text-xl font-semibold text-slate-950">Importkörningar</h2>
               <p className="mt-1 text-sm text-slate-700">
-                {actionCount} körning(ar) kräver åtgärd (<code>needs_review</code> eller <code>failed_retryable</code>).
+                {actionCount} körningar behöver granskas eller köras om.
               </p>
             </div>
             <nav className="flex gap-2 text-sm font-semibold">
@@ -94,7 +95,7 @@ export default async function SvkImportRunsPage({
                 <tbody className="divide-y divide-slate-200 bg-white">
                   {rows.map((row) => (
                     <tr key={row.id} className={row.needsAction ? 'bg-amber-50/40' : undefined}>
-                      <td className="px-4 py-3 text-slate-900">{row.status}</td>
+                      <td className="px-4 py-3 text-slate-900">{row.status === 'needs_review' ? 'Behöver granskas' : row.status === 'failed_retryable' ? 'Kan köras om' : formatStatusLabel(row.status)}</td>
                       <td className="px-4 py-3"><ReconciliationBadge status={row.reconciliationStatus} /></td>
                       <td className="px-4 py-3 text-slate-700">{row.attempts ?? '–'}</td>
                       <td className="px-4 py-3 text-slate-700">{formatDate(row.lastAttemptAt)}</td>

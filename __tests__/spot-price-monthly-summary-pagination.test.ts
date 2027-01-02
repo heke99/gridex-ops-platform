@@ -63,6 +63,8 @@ function database(intervals: Interval[], stored: { status: string; interval_coun
         return reply(candidates)
       }
       if (table === 'spot_price_monthly_summaries') {
+        // Före skrivningen läses bara om månaden redan är låst.
+        if (!write && selection === 'status') return reply(null)
         if (!write) throw new Error('Expected a monthly summary upsert')
         summaries.push(write)
         // Actual canonical DB trigger overwrites client status/count in its write statement.

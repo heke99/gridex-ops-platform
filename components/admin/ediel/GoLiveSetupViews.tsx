@@ -1,3 +1,5 @@
+import { plainStaffText } from "@/lib/ui/plainStaffText";
+import { DiagnosticDetails } from "@/components/admin/ediel/OperatorFeedback";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type {
@@ -5,6 +7,39 @@ import type {
   GoLiveSetupSummary,
   GoLiveSetupStatus,
 } from "@/lib/ediel/platformGoLive";
+
+function setupNotice(text: string) {
+  switch (text) {
+    case "Tenantens grundkonfiguration är redo. Kör route-simulering och dry run innan första live-send.":
+      return "Bolagets uppgifter är klara. Prova anslutningen och gör en provkörning före första utskicket.";
+    case "Tenantens Ediel-ID saknas.":
+    case "Bolaget saknar production Ediel-ID i aktiv actor setting.":
+      return "Ange bolagets Edielnummer för drift.";
+    case "PRODAT är inte aktiverat för produktion ännu.":
+      return "Aktivera anslutningen för avtalsärenden.";
+    case "UTILTS är inte aktiverat för produktion ännu.":
+      return "Aktivera anslutningen för mätvärden.";
+    case "Production mailbox/transport saknas eller är inte aktiv.":
+      return "Kontrollera att brevlådan är aktiv.";
+    case "Fast motpart saknar receiver Ediel-ID.":
+      return "Ange mottagarens Edielnummer.";
+    case "Application Reference saknas.":
+      return "Ange en referens för meddelandet.";
+    default:
+      if (text.startsWith("Hemsida/API saknar publicerat avtal.")) return "Publicera ett avtal för hemsidan och Mina sidor. Bolagets övriga arbete kan fortsätta.";
+      return plainStaffText(text, "Kontrollera bolagets uppgifter inför driftstarten.");
+  }
+}
+
+function SetupNotice({ item, technical }: { item: string; technical: boolean }) {
+  const text = setupNotice(item);
+  return (
+    <li>
+      {text}
+      {text !== item && <DiagnosticDetails allowed={technical}>{item}</DiagnosticDetails>}
+    </li>
+  );
+}
 
 function statusLabel(status: GoLiveSetupStatus): string {
   if (status === "ready") return "Redo";
@@ -70,14 +105,16 @@ function Info({ label, value }: { label: string; value: ReactNode }) {
 }
 
 function transportLabel(mode: GoLiveRouteSimulation["transportMode"]): string {
-  if (mode === "shared_platform_mailbox") return "Gridex shared transport";
-  if (mode === "company_specific_mailbox") return "Bolagsspecifik mailbox";
+  if (mode === "shared_platform_mailbox") return "Gridex gemensamma brevlåda";
+  if (mode === "company_specific_mailbox") return "Bolagets egen brevlåda";
   return "Saknas";
 }
 
 function RouteSimulationCard({
   simulation,
+  technical,
 }: {
+  technical: boolean;
   simulation: GoLiveRouteSimulation;
 }) {
   const transportReady = simulation.transportMode !== "missing";
@@ -86,15 +123,13 @@ function RouteSimulationCard({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-sky-700">
-            Route-simulering
+            Prova meddelandevägen
           </p>
           <h2 className="mt-2 text-xl font-black text-slate-950">
-            Aktivera PRODAT utan manuell receiver
+            Aktivera avtalsärenden med automatiskt val av mottagare
           </h2>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-700">
-            Huvudregeln är enkel: tenantens Ediel-ID skickar, mottagaren löses
-            automatiskt via kund → anläggning → verifierad nätägare, och Gridex
-            shared mailbox är bara transportkanal.
+            Bolagets nummer i Ediel visar vem som skickar. Systemet väljer den verifierade nätägaren för kundens anläggning. Gridex gemensamma brevlåda används för utskicket.
           </p>
         </div>
         <Badge
@@ -110,7 +145,7 @@ function RouteSimulationCard({
 
       <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <Info
-          label="Sender Ediel-ID"
+          label="Avsändarens nummer i Ediel"
           value={
             <span className="font-mono text-xs">
               {simulation.senderEdielId ?? "–"}
@@ -118,16 +153,16 @@ function RouteSimulationCard({
           }
         />
         <Info
-          label="Sender subadress"
-          value={simulation.senderSubAddress ?? "Ingen standard-subadress"}
+          label="Extra avsändaradress"
+          value={simulation.senderSubAddress ?? "Ingen extra adress"}
         />
         <Info
           label="Mottagare"
           value="Automatiskt via kundens verifierade nätägare"
         />
-        <Info label="Kvittens" value="CONTRL + APERAK enligt regelmotor" />
+        <Info label="Kvittens" value="Tekniskt kvitto och besked om innehållet" />
         <Info
-          label="Gridex S/MIME transport"
+          label="Skyddad förbindelse via Gridex"
           value={transportReady ? "Redo" : "Saknas"}
         />
         <Info
@@ -138,44 +173,41 @@ function RouteSimulationCard({
           label="Kryptering"
           value={
             simulation.encryptionRequired
-              ? "PRODAT krypteras i production"
+              ? "Meddelanden om avtal är krypterade i drift"
               : "Ej krav"
           }
         />
-        <Info label="Transportläge" value={transportLabel(simulation.transportMode)} />
+        <Info label="Brevlåda" value={transportLabel(simulation.transportMode)} />
       </div>
 
-      <details className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-        <summary className="cursor-pointer text-sm font-black text-slate-800">
-          Visa tekniska detaljer
-        </summary>
+      <DiagnosticDetails allowed={technical} title="Visa tekniska detaljer">
         <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <Info label="Message family" value={simulation.messageFamily} />
+          <Info label="Typ av meddelande" value={simulation.messageFamily} />
           <Info label="Process" value={simulation.processType} />
-          <Info label="Receiver source" value={simulation.receiverSource} />
+          <Info label="Härifrån hämtas mottagaren" value={simulation.receiverSource} />
           <Info
-            label="Fast receiver"
+            label="Fast mottagare"
             value={simulation.receiverEdielId ?? "Dynamisk via nätägare/process"}
           />
           <Info
-            label="Receiver subadress"
-            value={simulation.receiverSubAddress ?? "Endast om route kräver det"}
+            label="Extra mottagaradress"
+            value={simulation.receiverSubAddress ?? "Bara om anslutningen kräver det"}
           />
           <Info
-            label="Application Reference"
+            label="Referens för meddelandet"
             value={simulation.applicationReference ?? "–"}
           />
-          <Info label="Transport" value={transportLabel(simulation.transportMode)} />
+          <Info label="Brevlåda" value={transportLabel(simulation.transportMode)} />
           <Info
             label="Krypteringspolicy"
             value={
               simulation.encryptionRequired
-                ? "Krävs för PRODAT production"
+                ? "Krävs för avtalsärenden i drift"
                 : "Ej krav"
             }
           />
         </div>
-      </details>
+      </DiagnosticDetails>
     </section>
   );
 }
@@ -208,16 +240,13 @@ export function GoLiveSetupOverview({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-700">
-              Go-live setup
+              Inställningar inför start
             </p>
             <h2 className="mt-2 text-xl font-black text-slate-950">
-              Tenant-readiness utan manuell receiver
+              Bolagets startkontroll
             </h2>
             <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-700">
-              Tabellen skiljer på Ediel production, intern kundhantering och
-              hemsida/API. Publicerade avtal och API är separata webbkrav;
-              receiver ska härledas från process och verifierad motpart, inte
-              skrivas för hand i kundintag.
+              Kontrollera avtalsärenden, kundtjänst och hemsida var för sig. Hemsidan kräver publicerade avtal och en anslutning. När du lägger in en kund väljer systemet mottagare utifrån ärendet och den verifierade motparten.
             </p>
           </div>
         </div>
@@ -229,7 +258,7 @@ export function GoLiveSetupOverview({
                 <th className="px-4 py-3">Bolag</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Ediel</th>
-                <th className="px-4 py-3">Routes</th>
+                <th className="px-4 py-3">Meddelandevägar</th>
                 <th className="px-4 py-3">Juridik</th>
                 <th className="px-4 py-3">Nästa steg</th>
               </tr>
@@ -242,10 +271,10 @@ export function GoLiveSetupOverview({
                       href={`/admin/platform/go-live/${summary.companyId}`}
                       className="font-bold text-slate-950 hover:text-emerald-700"
                     >
-                      {summary.companyName ?? summary.companyId}
+                      {summary.companyName ?? "Bolag utan namn"}
                     </Link>
                     <div className="mt-1 text-xs text-slate-500">
-                      Score {summary.score}%
+                      Klart till {summary.score} %
                     </div>
                   </td>
                   <td className="px-4 py-4">
@@ -261,27 +290,25 @@ export function GoLiveSetupOverview({
                       </span>
                     </div>
                     <div>
-                      BRP:{" "}
+                      Balansansvarig{" "}
                       <span className="font-mono">
                         {summary.brpEdielId ?? "–"}
                       </span>
                     </div>
                     <div>
-                      Subadress: {summary.senderSubAddress ?? "Ej standardkrav"}
+                      Extra avsändaradress: {summary.senderSubAddress ?? "Behövs normalt inte"}
                     </div>
                   </td>
                   <td className="px-4 py-4 text-xs leading-6 text-slate-700">
                     <div>
-                      PRODAT: {summary.hasProdatRoute ? "klar" : "saknas"}
+                      Avtalsärenden {summary.hasProdatRoute ? "klar" : "saknas"}
                     </div>
                     <div>
-                      UTILTS: {summary.hasUtiltsRoute ? "klar" : "saknas"}
+                      Mätvärden {summary.hasUtiltsRoute ? "klar" : "saknas"}
                     </div>
                     <div>
-                      Transport:{" "}
-                      {summary.sharedMailboxMode === "shared_platform_mailbox"
-                        ? "shared"
-                        : summary.sharedMailboxMode}
+                      Brevlåda:{" "}
+                      {transportLabel(summary.sharedMailboxMode)}
                     </div>
                   </td>
                   <td className="px-4 py-4 text-xs leading-6 text-slate-700">
@@ -327,7 +354,9 @@ export function GoLiveSetupOverview({
 
 export function CompanyGoLiveSetupPanel({
   summary,
+  technical = false,
 }: {
+  technical?: boolean;
   summary: GoLiveSetupSummary;
 }) {
   return (
@@ -336,16 +365,13 @@ export function CompanyGoLiveSetupPanel({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-700">
-              Tenant setup
+              Bolagets inställningar
             </p>
             <h2 className="mt-2 text-2xl font-black text-slate-950">
               {summary.companyName ?? "Bolag"} · korrekt Ediel-grund
             </h2>
             <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">
-              Här visas det som faktiskt ska sättas per tenant: Ediel-ID, BRP,
-              sender identity, shared transport, route-profiler och juridik.
-              Hemsida/API visas separat och ska inte blockera Ediel production.
-              Subadress visas som route-detalj, inte som obligatorisk tenant-inställning.
+              Ange bolagets nummer i Ediel, balansansvarig och avsändare. Kontrollera brevlåda, meddelandevägar och villkor. Hemsidan kontrolleras separat. Extra adresser krävs bara för vissa anslutningar.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -353,14 +379,14 @@ export function CompanyGoLiveSetupPanel({
               {statusLabel(summary.status)}
             </Badge>
             <Badge tone="border-slate-200 bg-slate-50 text-slate-700">
-              Score {summary.score}%
+              Klart till {summary.score} %
             </Badge>
           </div>
         </div>
 
         <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <Info
-            label="Ediel-ID"
+            label="Bolagets nummer i Ediel"
             value={
               <span className="font-mono text-xs">
                 {summary.edielId ?? "–"}
@@ -368,7 +394,7 @@ export function CompanyGoLiveSetupPanel({
             }
           />
           <Info
-            label="BRP"
+            label="Balansansvarig"
             value={
               <span className="font-mono text-xs">
                 {summary.brpEdielId ?? "–"}
@@ -376,11 +402,11 @@ export function CompanyGoLiveSetupPanel({
             }
           />
           <Info
-            label="Subadresspolicy"
+            label="Extra mottagaradress"
             value={
               summary.receiverSubAddressPolicy === "not_required_by_default"
-                ? "Ingen tenant-subadress krävs som standard"
-                : summary.receiverSubAddressPolicy
+                ? "Bolaget behöver normalt ingen extra adress"
+                : summary.receiverSubAddressPolicy === "route_specific" ? "Beror på anslutningen" : "Obligatorisk adress saknas"
             }
           />
           <Info
@@ -392,26 +418,24 @@ export function CompanyGoLiveSetupPanel({
             }
           />
           <Info
-            label="Transport"
+            label="Brevlåda"
             value={
-              summary.sharedMailboxMode === "shared_platform_mailbox"
-                ? "Shared Gridex mailbox"
-                : summary.sharedMailboxMode
+              transportLabel(summary.sharedMailboxMode)
             }
           />
           <Info
-            label="Sender identity"
+            label="Avsändare"
             value={
               summary.hasSenderIdentity ? "Verifierad" : "Saknas/ej verifierad"
             }
           />
           <Info
-            label="Hemsida/API"
+            label="Hemsidan"
             value={summary.hasPublishedContracts ? "Publicerade avtal finns" : "Separat webbkrav"}
           />
           <Info
-            label="PRODAT/UTILTS"
-            value={`${summary.hasProdatRoute ? "PRODAT klar" : "PRODAT saknas"} · ${summary.hasUtiltsRoute ? "UTILTS klar" : "UTILTS saknas"}`}
+            label="Avtalsärenden och mätvärden"
+            value={`${summary.hasProdatRoute ? "Avtalsärenden klara" : "Avtalsärenden saknas"} · ${summary.hasUtiltsRoute ? "Mätvärden klara" : "Mätvärden saknas"}`}
           />
         </div>
       </div>
@@ -420,7 +444,7 @@ export function CompanyGoLiveSetupPanel({
         <CheckCard
           label="Villkor"
           value={summary.legal.terms}
-          description="Publicerad allmän villkorstext finns för tenantens avtal."
+          description="Bolagets allmänna avtalsvillkor är publicerade."
         />
         <CheckCard
           label="Integritet"
@@ -430,7 +454,7 @@ export function CompanyGoLiveSetupPanel({
         <CheckCard
           label="Ångerrätt"
           value={summary.legal.withdrawal}
-          description="Ångerrättsinformation kan visas och sparas som snapshot."
+          description="Informationen om ångerrätt kan visas och sparas."
         />
         <CheckCard
           label="Fullmakt"
@@ -440,20 +464,20 @@ export function CompanyGoLiveSetupPanel({
         <CheckCard
           label="Prisvillkor"
           value={summary.legal.price_terms}
-          description="Prisvillkor finns som del av avtalssnapshot/signering."
+          description="Prisvillkoren finns med när kunden skriver under avtalet."
         />
       </div>
 
-      <RouteSimulationCard simulation={summary.routeSimulation} />
+      <RouteSimulationCard simulation={summary.routeSimulation} technical={technical} />
 
       <div className="grid gap-4 xl:grid-cols-2">
         <div className="rounded-3xl border border-red-200 bg-red-50 p-6 text-red-950 shadow-sm">
-          <h3 className="text-lg font-bold">Blockerare</h3>
+          <h3 className="text-lg font-bold">Hinder för start</h3>
           <ul className="mt-3 space-y-2 text-sm leading-6">
             {summary.blockers.length === 0 ? (
-              <li>Inga blockerare.</li>
+              <li>Inga hinder för start.</li>
             ) : (
-              summary.blockers.map((item) => <li key={item}>{item}</li>)
+              summary.blockers.map((item) => <SetupNotice key={item} item={item} technical={technical} />)
             )}
           </ul>
         </div>
@@ -463,7 +487,7 @@ export function CompanyGoLiveSetupPanel({
             {summary.warnings.length === 0 ? (
               <li>Inga varningar.</li>
             ) : (
-              summary.warnings.map((item) => <li key={item}>{item}</li>)
+              summary.warnings.map((item) => <SetupNotice key={item} item={item} technical={technical} />)
             )}
           </ul>
         </div>

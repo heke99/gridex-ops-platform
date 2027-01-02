@@ -12,6 +12,7 @@ import { readContractHealth } from '@/lib/ops/contractHealth'
 import { reconcileWithdrawalEmailAcceptanceAction, requeueUncertainEmailAction } from './actions'
 import { automationAccountPanel } from './automationAccountPanel'
 import { internalJobPanel } from './internalJobPanel'
+import { scheduledJobPanel } from './scheduledJobPanel'
 import { stoppedMailPanel } from './stoppedMailPanel'
 import { provisioningJobPanel } from './provisioningJobPanel'
 import { formatStatusLabel } from '@/lib/ui/format'
@@ -232,21 +233,22 @@ export default async function SystemHealthPage({ searchParams }: {
     <main className="space-y-6">
       <AdminHeader
         title="Systemstatus"
-        subtitle="Fel och blockeringar i API, webhooks, Ediel, e-post och fakturering."
+        subtitle="Fel och blockeringar i systemanslutning, automatiska besked, Ediel, e-post och fakturering."
         userEmail={context.email}
         workspaceName={isPlatformAdmin ? 'Gridex Platform' : scope.companyName}
         workspaceMode={isPlatformAdmin ? 'platform' : 'tenant'}
       />
 
       {isPlatformAdmin && await platformMailPanel()}
+      {isPlatformAdmin && await scheduledJobPanel(context.userId)}
       {isPlatformAdmin && await internalJobPanel(context.userId, jobCompany)}
       {isPlatformAdmin && await provisioningJobPanel()}
       {isPlatformAdmin && await stoppedMailPanel((await searchParams)?.mailPage, jobCompany)}
 
       <section className="grid gap-3 md:grid-cols-3 xl:grid-cols-5">
-        <Card label="API-klientfel" value={apiClientErrors} hint="Senaste 24 timmarna · HTTP 4xx" danger />
-        <Card label="API-serverfel" value={apiServerErrors} hint="Senaste 24 timmarna · HTTP 5xx" danger />
-        <Card label="Webhook-fel" value={webhookFailures} hint="Utskick som misslyckades eller gav upp" danger />
+        <Card label="Fel i anslutet system" value={apiClientErrors} hint="Senaste 24 timmarna · HTTP 4xx" danger />
+        <Card label="Fel på servern" value={apiServerErrors} hint="Senaste 24 timmarna · HTTP 5xx" danger />
+        <Card label="Fel i automatiska besked" value={webhookFailures} hint="Utskick som misslyckades eller gav upp" danger />
         <Card label="Begränsade anrop" value={rateLimitEvents} hint="Senaste 24 timmarna · HTTP 429" danger />
         <Card label="Ediel-fel" value={edielFailures} hint="Blockerade eller misslyckade meddelanden" danger />
         <Card label="Omatchade inkommande" value={unresolvedInbound} hint="Meddelanden som inte kunnat kopplas" danger />
@@ -269,9 +271,9 @@ export default async function SystemHealthPage({ searchParams }: {
       {isPlatformAdmin && await automationAccountPanel(context)}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <h2 className="text-lg font-semibold text-slate-950">Marknadspris och tenant-API</h2>
+        <h2 className="text-lg font-semibold text-slate-950">Marknadspris och bolagets anslutning</h2>
         <p className="mt-1 text-sm text-slate-500">
-          Canonical readiness för Elpriset Just Nu, SE1–SE4, rolling 30, freshness och tenantens fallback-policy.
+          Kontrollera priser för alla fyra elområden, de senaste 30 dagarna och vad bolaget gör när priser saknas.
         </p>
         {!marketPriceHealthComplete ? (
           <div role="status" className={`mt-4 rounded-xl border px-4 py-3 text-sm ${tone('warning')}`}>

@@ -43,7 +43,7 @@ export default function EdielRouteIssueActions({
  return (
  <div className="space-y-3">
  <div className="text-xs font-medium uppercase tracking-wide text-slate-700 ">
- Operativa fixar för vald route
+ Operativa fixar för vald meddelandeväg
  </div>
 
  {(needsActivation || needsEnable) && (
@@ -91,7 +91,7 @@ export default function EdielRouteIssueActions({
  Lägg till target email
  </div>
  <p className="mt-1 text-sm text-slate-700 ">
- Behövs för mailbaserad dispatch om routen går via SMTP.
+ Behövs när meddelandet skickas med mejl.
  </p>
  </div>
 
@@ -118,7 +118,7 @@ export default function EdielRouteIssueActions({
  Fyll profilens grundfält
  </div>
  <p className="mt-1 text-sm text-slate-700 ">
- Används för sender Ediel-id och mailbox på vald routeprofil.
+ Används för avsändarens nummer i Ediel och för den valda brevlådan.
  </p>
  </div>
 
@@ -143,7 +143,7 @@ export default function EdielRouteIssueActions({
  Fyll mottagarens Ediel-id
  </div>
  <p className="mt-1 text-sm text-slate-700 ">
- Hämtas normalt från route profile eller nätägarens masterdata.
+ Hämtas normalt från meddelandevägen eller nätägarens uppgifter.
  </p>
  </div>
 

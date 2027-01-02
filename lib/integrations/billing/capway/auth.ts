@@ -162,14 +162,14 @@ export async function resolveCapwayConnectionConfig(input: {
     clientSecret,
     apiKey,
     apiKeyHeader,
-    defaultService: stringValue(settings.default_service) ?? 'Invoicing',
-    defaultPaymentCode: stringValue(settings.default_payment_code),
-    defaultPrintCode: stringValue(settings.default_print_code),
-    defaultFormCode: stringValue(settings.default_form_code),
+    defaultService: stringValue(settings.default_service),
+    defaultPaymentCode: settings.default_payment_code === null ? null : stringValue(settings.default_payment_code) ?? undefined,
+    defaultPrintCode: settings.default_print_code === null ? null : stringValue(settings.default_print_code) ?? undefined,
+    defaultFormCode: settings.default_form_code === null ? null : stringValue(settings.default_form_code) ?? undefined,
     defaultPaymentProductCode:
-      stringValue(settings.default_payment_product_code) ?? 'INVOICE',
+      stringValue(settings.default_payment_product_code),
     defaultPreferredChannel:
-      stringValue(settings.default_preferred_channel) ?? 'Email',
+      stringValue(settings.default_preferred_channel),
     defaultFinancingMode:
       (stringValue(settings.default_financing_mode) as CapwayConnectionConfig['defaultFinancingMode']) ??
       'invoice_service',

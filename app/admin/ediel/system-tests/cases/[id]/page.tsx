@@ -187,10 +187,10 @@ function identityText(
   const portalEdielId = runtime?.testPortalEdielId ?? "saknas";
   const first = testCase.expectedSteps[0];
   if (first?.direction === "inbound" && first.actor === "portal") {
-    return `Inbound från Edielportalen ${portalEdielId} till bolagets DB-konfigurerade testaktör ${actorEdielId}.`;
+    return `Meddelande från Edielportalen ${portalEdielId} till bolagets DB-konfigurerade testaktör ${actorEdielId}.`;
   }
   if (first?.direction === "outbound" && first.actor === "gridex") {
-    return `Outbound från bolagets DB-konfigurerade testaktör ${actorEdielId} till Edielportalen ${portalEdielId}.`;
+    return `Meddelande från bolagets testavsändare ${actorEdielId} till Edielportalen ${portalEdielId}.`;
   }
   return `Systemets TGT Ediel-ID hämtas från bolagets aktörskort (${actorEdielId}); Edielportalen hämtas från systemtestinställningar (${portalEdielId}).`;
 }
@@ -248,7 +248,7 @@ function StartRunForm({ testCase, companyId, hasTestProfile }: { testCase: Ediel
         name="encryptionMode"
         defaultValue="none"
         className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700"
-        title="Välj transportläge för just denna testkörning"
+        title="Välj sändsätt för provet"
       >
         <option value="none">Okrypterat test</option>
         <option value="smime">Krypterat test</option>
@@ -410,7 +410,7 @@ function CreateAndSendSystemTestOutboundForRunForm({
         type="submit"
         className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-black text-white hover:bg-emerald-800"
       >
-        Skapa och skicka PRODAT från Systemtest
+        Skapa och skicka avtalsärenden från Systemtest
       </button>
     </form>
   );
@@ -476,7 +476,7 @@ function safeJsonPreview(value: unknown, maxLength = 900): string {
     const text = JSON.stringify(value ?? {}, null, 2);
     return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text;
   } catch {
-    return "Kunde inte visa payload.";
+    return "Det gick inte att visa meddelandet.";
   }
 }
 
@@ -514,9 +514,9 @@ function ackActionLabel(step: EdielTgtExpectedStep): string {
 
 function ackActionBackendHint(step: EdielTgtExpectedStep): string {
   if (step.family === "UTILTS_ERR") {
-    return "Backend avgör att UTILTS_ERR är rätt svar; UI skickar inte fri APERAK-outcome.";
+    return "Systemet avgör om mätvärdena kräver ett felmeddelande. Du kan inte välja svaret själv.";
   }
-  return "Outcome är backendstyrt. Testdefinitionens outcome skickas bara som hint och får inte tvinga kvittensen.";
+  return "Systemet avgör vilket svar som krävs. Provets förväntade svar är bara vägledande.";
 }
 
 function splitEdifactSegments(rawPayload: string | null | undefined): string[] {
@@ -648,8 +648,8 @@ function ExpectedActualPanel({
               <th className="px-3 py-2 font-semibold">Steg</th>
               <th className="px-3 py-2 font-semibold">Förväntat</th>
               <th className="px-3 py-2 font-semibold">Faktiskt</th>
-              <th className="px-3 py-2 font-semibold">Payload-kontroll</th>
-              <th className="px-3 py-2 font-semibold">Status/diff</th>
+              <th className="px-3 py-2 font-semibold">Kontroll av meddelande</th>
+              <th className="px-3 py-2 font-semibold">Status och skillnader</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -673,7 +673,7 @@ function ExpectedActualPanel({
                     const backendOutcome = systemTestAckOutcomeFromMessage(match.message);
                     return backendOutcome && backendOutcome !== match.step.outcome ? (
                       <div className="mt-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800">
-                        Backendbeslut användes: {backendOutcome}
+                        Systemets beslut {backendOutcome}
                       </div>
                     ) : null;
                   })() : null}
@@ -691,7 +691,7 @@ function ExpectedActualPanel({
                       </div>
                       <div className="mt-1">Status: {match.message.status}</div>
                       <div className="mt-1">
-                        ACK: {match.message.ack_outcome ?? "—"} · syntax:{" "}
+                        Kvittens {match.message.ack_outcome ?? "—"} · syntax:{" "}
                         {match.message.syntax_check_status ?? "—"}
                       </div>
                       <Link
@@ -709,7 +709,7 @@ function ExpectedActualPanel({
                   {match.message ? (
                     <MessageMarkerGrid message={match.message} />
                   ) : (
-                    <span className="text-slate-500">Ingen payload ännu</span>
+                    <span className="text-slate-500">Ingen meddelandeinnehåll ännu</span>
                   )}
                 </td>
                 <td className="px-3 py-3 text-slate-700">
@@ -938,7 +938,7 @@ export default async function SystemTestCasePage({
     <div className="space-y-6">
       <AdminHeader
         title={`${testCase.testCaseCode} · ${testCase.title}`}
-        subtitle="Körbart testfall med synkad run, payload-import och förväntad teknisk kedja."
+        subtitle="Kör provet, läs in meddelanden och följ resultatet steg för steg."
         userEmail={context.email}
         workspaceName="Plattformskontroll"
         workspaceMode="platform"
@@ -946,13 +946,13 @@ export default async function SystemTestCasePage({
 
       {["blocked", "diagnostic", "recorded"].includes(query.validationStatus ?? "") ? (
         <section role="status" className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-900">
-          <h2 className="font-semibold">Payload-diagnostik</h2>
+          <h2 className="font-semibold">Felsök meddelandet</h2>
           <p>{query.validationStatus === "recorded"
-            ? "Körningsbunden diagnostik: kontrollera artefakten på den valda körningen nedan."
-            : "Fristående diagnostik. Ingen testkörning skapas, startas eller ändras av denna validering."}</p>
-          {query.validationStatus === "blocked" ? <p>Payloaden har blockerande valideringsfel.</p> : null}
+            ? "Resultatet finns i det valda provet nedan."
+            : "Kontrollen skapar, startar eller ändrar inget prov."}</p>
+          {query.validationStatus === "blocked" ? <p>Rätta felen i meddelandet innan du fortsätter.</p> : null}
           <p>Fel: {diagnosticCount(query.validationErrors)} · Varningar: {diagnosticCount(query.validationWarnings)}</p>
-          <p>Parserdiagnostik är inte ett godkännande av TGT/AGT eller produktion.</p>
+          <p>Kontrollen ger inget godkännande för aktörsprov eller drift.</p>
         </section>
       ) : null}
 
@@ -967,7 +967,7 @@ export default async function SystemTestCasePage({
       {query.startStatus === "missing_test_profile" || !systemTestRuntime ? (
         <section role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
           <p className="font-semibold">Ingen testkörning startades.</p>
-          <p>Systemtest kräver en aktiv, tenant- och rollscopad testprofil med explicit testpaket, Ediel-aktör och systemtestportal. Konfigurera profilen under Ediel &amp; Go-live innan testet körs.</p>
+          <p>Systemtest kräver en aktiv inställning för rätt bolag och roll. Välj provpaket, aktör i Ediel och testportal innan du startar.</p>
         </section>
       ) : null}
 
@@ -981,7 +981,7 @@ export default async function SystemTestCasePage({
                 : "border-amber-200 bg-amber-50 text-amber-900"
           }`}
         >
-          <div className="font-black">IMAP-synkresultat för {testCase.testCaseCode}</div>
+          <div className="font-black">Hämtade mejl för {testCase.testCaseCode}</div>
           <div className="mt-1 grid gap-2 sm:grid-cols-5">
             <span>Status: {imapStatus}</span>
             <span>Hämtade: {query.fetched ?? "0"}</span>
@@ -991,9 +991,9 @@ export default async function SystemTestCasePage({
           </div>
           {query.message ? <div className="mt-2 font-semibold">{query.message}</div> : null}
           <div className="mt-3 flex flex-wrap gap-2">
-            <Link href="/admin/inbound-mail" className="underline">Öppna inbound-mail</Link>
+            <Link href="/admin/inbound-mail" className="underline">Öppna inkommande mejl</Link>
             <Link href="/admin/ediel/messages" className="underline">Öppna meddelandelogg</Link>
-            <Link href="/admin/ediel/unresolved" className="underline">Öppna unresolved</Link>
+            <Link href="/admin/ediel/unresolved" className="underline">Öppna olösta ärenden</Link>
           </div>
         </section>
       ) : null}
@@ -1008,7 +1008,7 @@ export default async function SystemTestCasePage({
                 : "border-blue-200 bg-blue-50 text-blue-900"
           }`}
         >
-          <div className="font-black">ACK-resultat {query.ackFamily ? `· ${query.ackFamily}` : ""}</div>
+          <div className="font-black">Resultat för kvittensen {query.ackFamily ? `· ${query.ackFamily}` : ""}</div>
           <div className="mt-1">Status: {query.ackStatus}</div>
           {query.message ? <div className="mt-2 font-semibold">{query.message}</div> : null}
           {query.ackMessageId ? (
@@ -1016,7 +1016,7 @@ export default async function SystemTestCasePage({
               href={`/admin/ediel/messages/${encodeURIComponent(query.ackMessageId)}`}
               className="mt-3 inline-flex underline"
             >
-              Öppna kvittensmeddelandet och dess eventlogg
+              Öppna kvittensen och se vad som hänt
             </Link>
           ) : null}
         </section>
@@ -1034,7 +1034,7 @@ export default async function SystemTestCasePage({
               </Badge>
               <Badge>{testCase.approvalVersion}</Badge>
               <Badge>
-                System Ediel-ID {systemTestRuntime?.actorEdielId ?? "saknas"}
+                Systemets nummer i Ediel {systemTestRuntime?.actorEdielId ?? "saknas"}
               </Badge>
               <Badge>
                 Portal {systemTestRuntime?.testPortalEdielId ?? "saknas"}
@@ -1056,11 +1056,11 @@ export default async function SystemTestCasePage({
                 <div>{identityText(testCase, systemTestRuntime)}</div>
                 <div className="mt-1 text-xs">
                   Portalens e-post:{" "}
-                  {systemTestRuntime?.testPortalEmail ?? "saknar mottagarmail"}
+                  {systemTestRuntime?.testPortalEmail ?? "mottagarens e-postadress saknas"}
                 </div>
               </div>
               <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-950">
-                <div className="font-semibold">Förväntad respons</div>
+                <div className="font-semibold">Förväntat svar</div>
                 <div>{expectedResponseText(testCase)}</div>
               </div>
             </div>
@@ -1083,7 +1083,7 @@ export default async function SystemTestCasePage({
             <div>
               <h2 className="text-base font-black text-slate-950">Skicka aktör→portal från Systemtest</h2>
               <p className="mt-1 text-sm leading-6 text-emerald-950">
-                Den här knappen skapar saknat PRODAT-utkast via autopilot och skickar det kopplat till denna testkörning. Använd den för E8/E4/E3/L1/L7 i stället för separat outbound-sida.
+                För E8, E4, E3, L1 och L7 skickar knappen ett avtalsärende från det här provet. Ett utkast skapas först om det saknas.
               </p>
             </div>
             <CreateAndSendSystemTestOutboundForRunForm
@@ -1098,7 +1098,7 @@ export default async function SystemTestCasePage({
             </div>
           ) : (
             <div className="mt-3 text-xs font-semibold text-emerald-900">
-              Inget skickbart utkast syns ännu. Knappen kör autopilot först och skickar därefter PRODAT från testkörningen.
+              Inget utkast är klart ännu. Knappen skapar utkastet och skickar avtalsärendet från provet.
             </div>
           )}
         </section>
@@ -1110,7 +1110,7 @@ export default async function SystemTestCasePage({
         </h2>
         {startsWithGridexOutbound ? (
           <div className="mt-3 rounded-xl border border-emerald-200 bg-white p-3 text-sm text-emerald-950">
-            Detta är ett aktör→portal-test. Starta körningen här, låt Gridex skapa outbound-utkastet och använd sedan knappen <strong>Skicka från Systemtest</strong> på det kopplade meddelandet. Skicka inte från en separat outbound-sida.
+            I det här provet skickar bolaget till portalen. Starta här, låt Gridex skapa utkastet och välj sedan <strong>Skicka från Systemtest</strong> på det kopplade meddelandet. Skicka bara från det här provet.
           </div>
         ) : null}
         <ol className="mt-3 list-decimal space-y-1 pl-5">
@@ -1123,19 +1123,16 @@ export default async function SystemTestCasePage({
             <strong>{testCase.testCaseCode}</strong>.
           </li>
           <li>
-            Kontrollera att portalens fil gäller rätt mottagare: bolagets
-            DB-konfigurerade Ediel-ID{" "}
+            Kontrollera att portalens fil har rätt mottagare, bolagets registrerade nummer i Ediel{" "}
             <strong>{systemTestRuntime?.actorEdielId ?? "saknas"}</strong>.
           </li>
           <li>
-            När portalen skickar inbound UTILTS/PRODAT/ACK: klicka på{" "}
-            <strong>Importera via IMAP och synka</strong> här nedan. Knappen
-            pollar IMAP direkt från testfallssidan.
+            När portalen skickar mätvärden, avtalsärenden eller kvittenser väljer du{" "}
+            <strong>Hämta och koppla mejl</strong> här nedan. Knappen hämtar mejl direkt från brevlådan.
           </li>
           <li>
-            Importformuläret skickar med{" "}
-            <strong>tgtTestCaseCode={testCase.testCaseCode}</strong>, så
-            payloaden kopplas till rätt aktiv run och inte till fel E66-test.
+            Systemet använder{" "}
+            <strong>provnummer {testCase.testCaseCode}</strong>, så att meddelandet hamnar på rätt prov.
           </li>
           <li>
             Kontrollera kedjan under Aktiva körningar. Gridex skapar nästa svar
@@ -1146,12 +1143,10 @@ export default async function SystemTestCasePage({
 
       <section className="rounded-2xl border border-blue-200 bg-blue-50 p-5">
         <h2 className="text-lg font-semibold text-slate-950">
-          Importera via IMAP och synka till detta testfall
+          Hämta och koppla mejl till det här provet
         </h2>
         <p className="mt-1 text-sm leading-6 text-blue-950">
-          Använd detta när Edielportalen har skickat inbound-filen. Knappen
-          pollar IMAP direkt, importerar olästa och senaste redan lästa Ediel-meddelanden och låser
-          synken till <strong>{testCase.testCaseCode}</strong> så
+          När Edielportalen har skickat filen kan du hämta olästa och nyligen lästa mejl. Systemet kopplar dem till <strong>{testCase.testCaseCode}</strong> så
           E/UE- eller U-testfall inte blandas ihop.
         </p>
         <form
@@ -1172,10 +1167,10 @@ export default async function SystemTestCasePage({
             value={testCase.testCaseCode}
           />
           <label className="block text-sm font-medium text-slate-700">
-            Mailbox-id eller tomt för aktiv testmailbox
-            <input aria-label="Mailbox-id eller tomt för aktiv testmailbox"
+            Brevlådans nummer eller tomt för den aktiva testbrevlådan
+            <input aria-label="Brevlådans nummer eller tomt för den aktiva testbrevlådan"
               name="mailbox"
-              placeholder="Lämna tomt för DB-konfigurerad testmailbox"
+              placeholder="Lämna tomt för vald testbrevlåda"
               className="mt-1 block w-full rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm"
             />
           </label>
@@ -1192,12 +1187,11 @@ export default async function SystemTestCasePage({
             type="submit"
             className="rounded-xl bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"
           >
-            Importera via IMAP och synka till {testCase.testCaseCode}
+            Hämta och koppla mejl till {testCase.testCaseCode}
           </button>
         </form>
         <div className="mt-3 rounded-xl border border-blue-200 bg-white p-3 text-xs leading-5 text-blue-950">
-          Om IMAP saknar inställningar eller lösenord skapas en misslyckad
-          testkörning med felorsak i stället för att sidan kraschar.
+          Om brevlådans inställningar eller lösenord saknas visar provet varför hämtningen misslyckades.
         </div>
       </section>
 
@@ -1205,14 +1199,10 @@ export default async function SystemTestCasePage({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold text-slate-950">
-              Payload-validator
+              Kontrollera meddelandet
             </h2>
             <p className="mt-1 max-w-4xl text-sm leading-6 text-slate-700">
-              Använd denna innan du skickar eller efter IMAP-import för att se
-              parsed family/code, fältfel, fel Application Reference och
-              förväntad ACK. Utan pågående körning är detta fristående diagnostik
-              utan skrivningar. Artefakter sparas bara när formuläret uttryckligen
-              avser rätt pågående körning.
+              Kontrollera meddelandet före sändning eller efter hämtning. Du ser meddelandetyp, kod, fel i uppgifterna, referens och väntad kvittens. Resultatet sparas bara när du har valt rätt pågående prov.
             </p>
           </div>
           <Badge>2.5A</Badge>
@@ -1238,8 +1228,8 @@ export default async function SystemTestCasePage({
           />
           <div className="grid gap-3 md:grid-cols-[1fr_auto] md:items-end">
             <label className="block text-sm font-medium text-slate-700">
-              Eller ladda upp payloadfil
-              <input aria-label="Eller ladda upp payloadfil"
+              Eller ladda upp en fil med meddelandet
+              <input aria-label="Eller ladda upp en fil med meddelandet"
                 type="file"
                 name="payloadFile"
                 className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
@@ -1249,7 +1239,7 @@ export default async function SystemTestCasePage({
               type="submit"
               className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
             >
-              Validera payload mot {testCase.testCaseCode}
+              Validera meddelandeinnehåll mot {testCase.testCaseCode}
             </button>
           </div>
         </form>
@@ -1286,7 +1276,7 @@ export default async function SystemTestCasePage({
         <div className="mt-4 space-y-3">
           {evaluations.length === 0 ? (
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-sm text-slate-700">
-              Ingen run finns ännu. Starta testkörning först.
+              Starta ett prov för att se resultatet här.
             </div>
           ) : (
             evaluations.map((evaluation) => {
@@ -1392,8 +1382,7 @@ export default async function SystemTestCasePage({
                     <div className="mt-3 space-y-3">
                       {!detail || detail.links.length === 0 ? (
                         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
-                          Inga testkopplade meddelanden ännu. Polla IMAP eller
-                          koppla meddelande från meddelandevyn.
+                          Inga meddelanden är kopplade till provet. Hämta mejl eller koppla ett meddelande från meddelandesidan.
                         </div>
                       ) : (
                         detail.links.map(({ link, message }) => (
@@ -1507,15 +1496,14 @@ export default async function SystemTestCasePage({
                   <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-sm font-semibold text-slate-950">
-                        Decision trace / artifacts
+                        Beslut och underlag
                       </h3>
                       <Badge>{detail?.artifacts.length ?? 0} artifacts</Badge>
                     </div>
                     <div className="mt-3 space-y-3">
                       {!detail || detail.artifacts.length === 0 ? (
                         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
-                          Inga artifacts ännu. Kör IMAP-synk eller
-                          Payload-validator.
+                          Inga underlag ännu. Hämta mejl eller kontrollera meddelandet.
                         </div>
                       ) : (
                         detail.artifacts.map((artifact) => (

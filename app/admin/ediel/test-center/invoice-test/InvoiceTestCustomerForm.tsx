@@ -29,7 +29,7 @@ export default function InvoiceTestCustomerForm({
   return (
     <form action={createInvoiceTestCustomerAction} className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
       <label className="space-y-2 text-sm font-bold text-slate-800">
-        <span>Bolag / tenant</span>
+        <span>Bolag</span>
         <select
           name="companyId"
           required

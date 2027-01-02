@@ -17,7 +17,7 @@ vi.mock('@/lib/supabase/service', () => ({ get supabaseService() { return {
     name === 'gridex_supplier_switch_power_of_attorney_v1' ? io.grant(name, args) : io.rpc(name, args),
 } } }))
 vi.mock('@/lib/customer-operations/switchReadiness', () => ({ checkSupplierSwitchReadiness: io.check }))
-vi.mock('@/lib/platform/outboundFreeze', () => ({ assertOutboundAllowed: async () => undefined }))
+vi.mock('@/lib/platform/outboundFreeze', () => ({ assertManualEmailQueueAllowed: async () => undefined }))
 vi.mock('@/lib/customers/customerOperationEvents', () => ({ emitCustomerOperationEvent: async () => undefined }))
 vi.mock('@/lib/email/manualOperationsMailbox', async original => ({
   ...await original<object>(),

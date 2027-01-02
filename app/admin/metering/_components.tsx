@@ -251,7 +251,7 @@ export function MeteringRequestsSection({
  defaultValue={request.status}
  className="h-11 rounded-2xl border border-slate-300 px-3 text-sm"
  >
- <option value="pending">Pending</option>
+ <option value="pending">Väntar</option>
  <option value="sent">Sent</option>
  <option value="received">Received</option>
  <option value="failed">Misslyckad</option>

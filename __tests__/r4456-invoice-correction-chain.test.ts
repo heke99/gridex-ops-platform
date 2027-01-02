@@ -1,6 +1,7 @@
 // r4456: 18.7, E37, IN.17, BILLNEG01.04
 // Accepted and bound E66 fixture. Everything after intake uses the local database.
-// Only the already issued original is seeded. A replacement must remain a draft.
+// 77. Prissätt samma mätvärden före och efter rättelsen. Bara utfärdandet
+// och dess fakturarad simuleras lokalt. Det nya utkastet lämnar aldrig provet.
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { A, B, ACTOR, VERSION, bootUnderlayDatabase, calculate, closeUnderlayDatabase, consume, customer, db,
   deliver, month, one, rows, seed, service, uuid, whole } from './helpers/billingUnderlayFixture'
@@ -61,10 +62,12 @@ async function issued(i: number) {
   const who = { ...customer(500+i*20),company:companies[i] }
   const {company,id,site,point,request,supply,contract,price} = who
   const version = i ? uuid(90+i) : VERSION
-  const invoice = uuid(700+i)
+  const priceArea = ['SE1','SE2','SE3','SE4'][i]
+  const grid = ['TAA','TBB','TCC','TDD'][i]
+  const municipality = 'Provkommun ' + (i + 1)
   await seed(`insert into customers(id,company_id,customer_number,status,full_name,email,invoice_email,billing_street,billing_postal_code,billing_city)
     values($1,$2,$3,'active','Prov Kund','test@example.invalid','test@example.invalid','Testvägen 1','11111','Provstad')`,[id,company,'C'+i])
-  await seed('insert into customer_sites(id,company_id,customer_id) values($1,$2,$3)',[site,company,id])
+  await seed('insert into customer_sites(id,company_id,customer_id,price_area_code,grid_area_code,municipality) values($1,$2,$3,$4,$5,$6)',[site,company,id,priceArea,grid,municipality])
   await seed('insert into metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id) values($1,$2,$3,$4,$4,$5)',[point,company,id,site,'735999000000000001'])
   await seed("insert into grid_owner_data_requests(id,company_id,customer_id,site_id,metering_point_id,request_scope) values($1,$2,$3,$4,$5,'billing_underlay')",[request,company,id,site,point])
   await seed("insert into customer_supply_periods(id,company_id,customer_id,metering_point_id,contract_id,status,start_date) values($1,$2,$3,$4,$5,'active','2026-01-01')",[supply,company,id,point,contract])
@@ -74,13 +77,33 @@ async function issued(i: number) {
   await seed(`insert into contract_price_snapshots(id,company_id,customer_id,contract_id,price_plan_version_id,snapshot_json,snapshot_hash,valid_from,source,pricing_model,base_price_components_snapshot)
     values($1,$2,$3,$4,$5,'{"price_area":"SE3"}',repeat('a',64),'2026-01-01','signature_prepare','fixed',
       '[{"label":"Fast pris","source_type":"fixed","weight_percent":100,"fixed_price_sek_per_kwh":1}]')`,[price,company,id,contract,version])
-  const segment = { ...month,who,pricePlanVersionId:version }
+  await seed('update customer_contracts set price_area_used=$3,grid_area_code_used=$4 where company_id=$1 and id=$2',[company,contract,priceArea,grid])
+  await seed("update contract_price_snapshots set snapshot_json=jsonb_build_object('price_area',$3::text) where company_id=$1 and id=$2",[company,price,priceArea])
+  const segment = { ...month,who,pricePlanVersionId:version,priceArea }
   await deliver(whole(100),{who})
   const [basis] = await calculate([segment])
-  await seed(`insert into customer_invoices(id,company_id,customer_id,billing_underlay_id,customer_contract_id,invoice_reference,partner_invoice_reference,invoice_number,status,issued_at,currency,total_kwh,amount_ex_vat,vat_amount,amount_inc_vat)
-    values($1,$2,$3,$4,$5,'TEST-187','TEST-187','TEST-187','issued','2026-12-03','SEK',100,100,25,125)`,[invoice,company,id,basis,contract])
+  const {calculatePricingPreviewForBillingMonth} = await import('@/lib/pricing/engine')
+  const {prepareInvoiceDraftsForReview} = await import('@/lib/billing/invoiceReviewPrepare')
+  const input = {companyId:company,billingMonth:'2026-11'}
+  expect(await calculatePricingPreviewForBillingMonth({...input,persist:true})).toMatchObject({priced:1,errors:[]})
+  expect(await prepareInvoiceDraftsForReview({...input,actorUserId:ACTOR,provider:'file_export',environment:'test'}))
+    .toMatchObject({created:1,failed:0})
+  const drafts = await rows<{invoice:string}>(`select i.id invoice,i.status,i.total_kwh::int kwh,(i.amount_ex_vat*100)::int net,
+    (i.vat_amount*100)::int vat,(i.amount_inc_vat*100)::int gross,i.price_area_code area,
+    i.calculation_snapshot->>'price_area' as "snapshotArea",s.grid_area_code grid,s.municipality
+    from customer_invoices i
+    join billing_underlays u on (u.company_id,u.customer_id,u.id)=(i.company_id,i.customer_id,i.billing_underlay_id)
+    join customer_sites s on (s.company_id,s.customer_id,s.id)=(u.company_id,u.customer_id,u.site_id)
+    where i.company_id=$1 and i.customer_id=$2 and i.billing_underlay_id=$3`,[company,id,basis])
+  expect(drafts).toEqual([{invoice:expect.any(String),status:'draft',kwh:100,net:10000,vat:2500,gross:12500,
+    area:priceArea,snapshotArea:priceArea,grid,municipality}])
+  const [{invoice}] = drafts
+  // Simulerat besked om utfärdande på det verkliga utkastet. Hämta alla belopp från utkastet.
+  await seed(`update customer_invoices set invoice_number='TEST-187',status='issued',issued_at='2026-12-03'
+    where company_id=$1 and customer_id=$2 and id=$3 and status='draft'`,[company,id,invoice])
   await seed(`insert into customer_invoice_lines(company_id,invoice_id,customer_id,description,quantity,unit_price,amount_ex_vat,vat_amount,amount_inc_vat,vat_rate)
-    values($1,$2,$3,'El',100,1,100,25,125,0.25)`,[company,invoice,id])
+    select company_id,id,customer_id,'El',total_kwh,amount_ex_vat/total_kwh,amount_ex_vat,vat_amount,amount_inc_vat,0.25
+    from customer_invoices where company_id=$1 and customer_id=$2 and id=$3`,[company,id,invoice])
   return {who,company,basis,invoice,segment}
 }
 
@@ -124,7 +147,7 @@ it.each([
   expect(receipt).toMatchObject({creditNumber:'KR-000001',existing:false,originalStatus:'credited'})
   expect(await credit()).toEqual({...receipt,existing:true})
   const { getPortalInvoiceDetail } = await import('@/lib/customer-portal/db')
-  const { portalInvoiceCreditLine } = await import('@/lib/customer-portal/format')
+  const { portalInvoiceCreditLine, portalInvoiceStatusLabel, isClosedInvoice } = await import('@/lib/customer-portal/format')
   const context = {
     userEmail:null,companyId:company,customerIds:[who.id],customers:[],
     branding:{companyId:company,brandName:'Test',portalName:'Test',supportEmail:null,websiteUrl:null,logoUrl:null,primaryColor:''},
@@ -162,6 +185,9 @@ it.each([
     [company,customer(500+((i+1)%3)*20).id,invoice])).toBe(false)
   const original = (await getPortalInvoiceDetail(context,invoice)).invoice!
   expect(original).toMatchObject({credited_amount:125,remaining_amount:0})
+  expect(portalInvoiceStatusLabel(original)).toBe('Krediterad')
+  expect(isClosedInvoice(original)).toBe(true)
+  expect(portalInvoiceStatusLabel({ status: 'overdue' })).toBe('Förfallen')
   const line = portalInvoiceCreditLine(original)
   expect(line).toContain('Nätbolaget har rättat mätvärden')
   expect(line).not.toContain('Internt')

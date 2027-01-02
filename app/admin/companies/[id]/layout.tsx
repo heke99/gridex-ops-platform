@@ -6,7 +6,7 @@ function tenantStatusCopy(status: string | null) {
     case 'active':
       return { label: 'Aktiv', tone: 'border-sky-200 bg-sky-50 text-sky-800' }
     case 'onboarding':
-      return { label: 'Onboarding', tone: 'border-violet-200 bg-violet-50 text-violet-800' }
+      return { label: 'Kom igång', tone: 'border-violet-200 bg-violet-50 text-violet-800' }
     case 'paused':
       return { label: 'Pausad', tone: 'border-amber-200 bg-amber-50 text-amber-900' }
     case 'suspended':
@@ -37,7 +37,7 @@ export default async function CompanyStatusLayout({
       <div className="mx-auto mb-4 max-w-[1600px] px-4 pt-4 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
           <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-black ${tenantStatus.tone}`}>
-            Tenant · {tenantStatus.label}
+            Bolag · {tenantStatus.label}
           </span>
           <span
             className={`inline-flex rounded-full border px-3 py-1 text-xs font-black ${
@@ -49,7 +49,7 @@ export default async function CompanyStatusLayout({
             Produktion · {company.productionApproved ? 'Godkänd' : 'Ej godkänd'}
           </span>
           <span className="text-xs font-semibold text-slate-500">
-            Tenantstatus styr åtkomst och arbete i OPS. Produktionsgodkännande styr live Ediel och externa produktionsflöden.
+            Bolagets status avgör vem som får arbeta i systemet. Ett separat godkännande krävs för att skicka riktiga meddelanden och använda externa tjänster i drift.
           </span>
         </div>
       </div>

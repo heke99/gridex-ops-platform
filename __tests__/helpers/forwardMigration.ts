@@ -56,6 +56,9 @@ export function isCaptured(file: string): boolean {
   // Bilden med 54 ändringar slutar med 20270120674001 men togs före 25.17 och 25.12d–e.
   if (sha256 === 'ebe5b46f0a41a263b822c3b313184cad130bddc2cae058ac750aa0a7d6eede7d' &&
       /^20270120(663|672|673)[01]01_/.test(file)) return false
+  // Bilden som slutar med 20270120680673 togs före den stora versionens migreringar med lägre nummer.
+  if (sha256 === 'f9a3ef5b48431b835a0dd407c9db29901cd3bdb9ac64f7545d2b1800c94058c1' &&
+      /^202701206806[56]\d_/.test(file)) return false
   return file.slice(0, 14) <= captured.slice(0, 14)
 }
 
@@ -134,6 +137,11 @@ export async function applyForwardMigration(db: PGlite, name: string): Promise<v
   try {
     for (const { statement, target, own, readsTemporary } of rows) {
       if (touchesPrivate(statement)) { await db.exec(statement); continue }
+      // Schemahjälpen lägger redan in den enda raden. Omtag får inte häva ett stopp.
+      if (file === '20270120680658_shared_outbound_pause.sql' && target === 'gridex_outbound_pause.state') {
+        await db.exec(statement.replace(/;$/, ' on conflict (singleton) do nothing;'))
+        continue
+      }
       const createsTemporary = /^CREATE (?:TEMP|TEMPORARY) TABLE\s/i.test(statement)
       const deletes = /^DELETE\s/i.test(statement)
       if (throughTemporary && (createsTemporary || own || (target && readsTemporary))) await db.exec(statement)

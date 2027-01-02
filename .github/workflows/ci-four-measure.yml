@@ -1,0 +1,133 @@
+name: Measure 817 cases on four clean databases
+on:
+  push:
+    branches: ['codex/vaga-20270109']
+    paths:
+      - '.github/workflows/ci-four-measure.yml'
+      - 'scripts/ci-four*'
+      - 'scripts/ediel-requested-change-native.test.ts'
+      - 'scripts/ediel-canonical-signature-billing-projection-native.test.ts'
+
+concurrency:
+  group: ci-four-measure-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PROOF_SHA: ${{ github.sha }}
+
+jobs:
+  measure-four:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Queue the slowest groups first if the runners are busy.
+        part: [3, 2, 1, 4]
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+      PART: ${{ matrix.part }}
+      SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+    steps:
+      # Reserve before checkout, npm and image downloads allocate outgoing ports.
+      - name: Reserve local stack ports on the disposable runner
+        run: sudo -n sysctl -qw net.ipv4.ip_local_reserved_ports=54320-54329
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PROOF_SHA }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb
+        with:
+          version: 2.101.0
+      - run: python3 scripts/gridex-prime-verified-postgres-cache.py
+      - if: matrix.part == 2
+        run: node_modules/.bin/playwright install --with-deps chromium
+      - name: Run assigned cases on an empty local stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PROOF_SHA"
+          python3 scripts/ci-four.py files "$PART" > "$RUNNER_TEMP/selection"
+          mapfile -t selection < "$RUNNER_TEMP/selection"
+          test "${#selection[@]}" -gt 0
+          python3 scripts/ci-four.py ports "$PART"
+          source scripts/gridex-aud-003-clean-replay.sh > "$RUNNER_TEMP/replay.log" 2>&1
+          export GRIDEX_EDIEL_CASE_RESTORATION_SQL="$HOLD/20260923180557_restore_customer_case_events_atomic_status.sql"
+          export GRIDEX_STAFF_REPLAY_ACL_SQL="$HOLD/20261004100320_staff_assertion_replay_least_privilege.sql"
+          export GRIDEX_STAFF_CUSTOMER_RETENTION_READ_SQL="$HOLD/20261004205603_staff_customer_retention_read_prerequisite.sql"
+          export GRIDEX_STAFF_ATTACHMENT_CARRIER_SQL="$HOLD/20261004205816_support_attachment_quarantine_carrier.sql"
+          export GRIDEX_NATIVE_STATUS="$RUNNER_TEMP/status.json"
+          supabase status -o json > "$GRIDEX_NATIVE_STATUS"
+          run_cases() {
+            local phase=$1
+            shift
+            CASE_IDS="$RUNNER_TEMP/$phase.json" CASE_PHASE="$phase" \
+              node_modules/.bin/vitest run --config scripts/ci-four.config.ts \
+              --reporter=./scripts/ci-four-ids.mjs --reporter=junit --outputFile="$RUNNER_TEMP/$phase.xml" \
+              "$@" > "$RUNNER_TEMP/$phase.log" 2>&1 || {
+                python3 scripts/ci-four-failures.py "$RUNNER_TEMP/$phase.xml"
+                exit 1
+              }
+          }
+          if [[ "$PART" == 3 ]]; then
+            # Inspect only the five expected role labels and aggregate counts,
+            # before any business fixture creates disposable roles.
+            psql 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -XAtq -v ON_ERROR_STOP=1 <<'SQL'
+          select case when r.key in ('admin','company_admin','operations_manager','owner','super_admin')
+                      then r.key else 'other' end,
+                 count(distinct r.id),
+                 count(distinct r.id) filter (where p.key='ediel.source.review' and rp.effect='allow'),
+                 count(distinct r.id) filter (where p.key='ediel.source.review' and rp.effect='deny')
+          from public.roles r
+          left join public.role_permissions rp on r.id=rp.role_id or (rp.role_id is null and r.key=rp.role_key)
+          left join public.permissions p on p.id=rp.permission_id or (rp.permission_id is null and p.key=rp.permission_key)
+          group by 1 order by 1;
+          SQL
+            run_cases catalog scripts/ediel-requested-change-native.test.ts
+          fi
+          run_cases normal "${selection[@]}"
+          if [[ "$PART" == 2 ]]; then
+            export GRIDEX_EDIEL_CASE_LOCAL_E2E=1
+            unset GRIDEX_E2E_BROWSER_BASE_URL
+            export GRIDEX_EDIEL_INCIDENT_FIXTURE_PATH="$RUNNER_TEMP/incidents.json"
+            export GRIDEX_EDIEL_CASE_TEST_PASSWORD="$(node -p "require('node:crypto').randomBytes(24).toString('base64url')")"
+            export NEXT_PUBLIC_SUPABASE_URL="$(node -p 'require(process.env.GRIDEX_NATIVE_STATUS).API_URL')"
+            [[ "$NEXT_PUBLIC_SUPABASE_URL" == http://127.0.0.1:54321 ]]
+            export NEXT_PUBLIC_SUPABASE_ANON_KEY="$(node -p 'require(process.env.GRIDEX_NATIVE_STATUS).ANON_KEY')"
+            export SUPABASE_SERVICE_ROLE_KEY="$(node -p 'require(process.env.GRIDEX_NATIVE_STATUS).SERVICE_ROLE_KEY')"
+            run_cases before scripts/ediel-fresh-business-incident-native.test.ts
+            test -s "$GRIDEX_EDIEL_INCIDENT_FIXTURE_PATH"
+            node_modules/.bin/playwright test e2e/browser/ediel-business-incident-local.spec.mjs \
+              --config=playwright.config.mjs --project=chromium > "$RUNNER_TEMP/browser.log" 2>&1
+            export GRIDEX_EDIEL_INCIDENT_VERIFY_AFTER_BROWSER=1
+            run_cases after scripts/ediel-fresh-business-incident-native.test.ts
+          fi
+          python3 scripts/ci-four.py save "$PART"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: measure-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.part }}
+          path: part-${{ matrix.part }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+  count-four:
+    needs: measure-four
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PROOF_SHA }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: measure-${{ github.run_id }}-${{ github.run_attempt }}-*
+          path: receipts
+          merge-multiple: true
+      - run: python3 scripts/ci-four.py join receipts

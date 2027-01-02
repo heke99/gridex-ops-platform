@@ -1,8 +1,10 @@
+import { observeScheduledJob } from '@/lib/ops/scheduledJobReceipt'
 import { randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { authorizeScheduledRequest } from '@/lib/automation/scheduledAuth'
 import { withAutomationLock } from '@/lib/automation/locks'
 import { runTestCustomerWipeStorageJob } from '@/lib/gdpr/testCustomerWipeStorageJob'
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -29,13 +31,13 @@ async function run(request: NextRequest) {
       return NextResponse.json({ ok: false, code: error.code }, { status: 409 })
     }
     const traceId = randomUUID()
-    console.error('[test-customer-wipe-storage] failed', { traceId, error })
+    console.error('[test-customer-wipe-storage] failed', { traceId, code: serverErrorCode(error) })
     return NextResponse.json({ ok: false, error: 'Lagringsrensningen kunde inte köras.', code: 'test_customer_wipe_storage_failed', trace_id: traceId }, { status: 500 })
   }
 }
 
 export async function GET(request: NextRequest) {
-  return run(request)
+  return observeScheduledJob(request, () => run(request))
 }
 
 export async function POST(request: NextRequest) {
