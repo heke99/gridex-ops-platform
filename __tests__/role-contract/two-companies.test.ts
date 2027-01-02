@@ -175,7 +175,7 @@ it.each(['customer_service_agent','customer_service_manager'] as const)('%s får
     expect(usesSavedSignatureOnly(guard)).toBe(true)
     await checkCompany(guard, company, companies[1 - index])
     for (const right of ['contracts.create', 'contracts.create_version', 'contracts.write', 'pricing.write', 'pricing.publish']) {
-      await expect(requireContractPermissionAction(right)).rejects.toThrow('Du saknar behörigheten')
+      await expect(requireContractPermissionAction(right, company)).rejects.toThrow('Du saknar behörigheten')
       await expect(guards.requireAdminActionAccess([right])).rejects.toThrow('Forbidden')
     }
   }

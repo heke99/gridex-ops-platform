@@ -6,6 +6,7 @@ import type { PermissionRequirement } from '@/lib/admin/accessModel'
  * company administrators, operations and the customer service manager, not for sales.
  * customers.write together with masterdata.read gives exactly company_admin, admin,
  * operations_manager, operations_agent and customer_service_manager in ROLE_PERMISSION_PROFILES;
- * sales_manager and customer_service_agent lack masterdata.read.
+ * sales_manager lacks masterdata.read; customer_service_agent registers new customers with
+ * customers.register and lacks customers.write.
  */
 export const CUSTOMER_MERGE_ACCESS: PermissionRequirement = { allOf: ['customers.write', 'masterdata.read'] }

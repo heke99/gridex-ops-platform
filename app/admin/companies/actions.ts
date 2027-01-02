@@ -7,7 +7,7 @@ import { isPlatformAdminContext, requireAdminActionAccess, requirePlatformAdminA
 import { retryProductionApprovalAfterSave } from '@/lib/ediel/productionApprovalRetry'
 import { supabaseService } from '@/lib/supabase/service'
 import { listOperationalCompaniesForUser } from '@/lib/tenant/scope'
-import { inviteStaff, changeStaffRole, disableStaff, reactivateStaff, type StaffCommandContext } from '@/lib/tenant/staffCommands'
+import { inviteStaff, opsStaffPermissions, changeStaffRole, disableStaff, reactivateStaff, type StaffCommandContext } from '@/lib/tenant/staffCommands'
 import { after } from 'next/server'
 import { processInitialAdminInvite } from '@/lib/tenant/provisioningWorker'
 import { newReceiptDraftVersion } from '@/lib/production/receiptTermsDefault'
@@ -447,13 +447,20 @@ function staffOpsContext(companyId: string, context: Awaited<ReturnType<typeof a
   return { companyId, actorUserId: context.userId, permissions: context.permissions, channel: 'ops', actorIsPlatformAdmin: isPlatformAdminContext(context) }
 }
 
+/** För åtgärder som delar ut en roll. */
+async function assertCanAssignCompanyRoles(companyId: string) {
+  const context = await assertCanManageCompanyUsers(companyId)
+  const permissions = await opsStaffPermissions({ companyId, actorUserId: context.userId, permissions: context.permissions, actorIsPlatformAdmin: isPlatformAdminContext(context) })
+  return { ...context, permissions: [...permissions] }
+}
+
 export async function inviteCompanyUserAction(
   _prevState: CompanyActionState,
   formData: FormData
 ): Promise<CompanyActionState> {
   try {
     const companyId = normalizeText(formData.get('company_id'))
-    const context = await assertCanManageCompanyUsers(companyId)
+    const context = await assertCanAssignCompanyRoles(companyId)
     await inviteStaff(staffOpsContext(companyId, context), {
       email: normalizeEmail(formData.get('email')),
       fullName: normalizeText(formData.get('full_name')) || null,
@@ -638,7 +645,7 @@ export async function setCompanyUserRoleAction(
 ): Promise<CompanyActionState> {
   try {
     const companyId = normalizeText(formData.get('company_id'))
-    const context = await assertCanManageCompanyUsers(companyId)
+    const context = await assertCanAssignCompanyRoles(companyId)
     await changeStaffRole(staffOpsContext(companyId, context), {
       userId: normalizeText(formData.get('user_id')),
       roleKey: normalizeText(formData.get('role_key')) || 'company_admin',

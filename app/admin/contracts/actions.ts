@@ -20,6 +20,7 @@ import { commercialComponentAsPriceComponent, isUnconditionalComponent } from "@
 import { toSafeContractErrorPersisted } from "@/lib/errors/safeActionErrors";
 import { INVOICE_FEE_REFUSED_MESSAGE, invoiceFeeRefused } from "@/lib/customer-contracts/invoiceFeeRule";
 import { parseAdminContractForm } from "@/lib/contracts/adminContractSchema";
+import { todayInStockholm } from "@/lib/customer-contracts/signingMethod";
 import { requireContractPermissionAction } from "@/lib/contracts/permissions";
 import { contractLifecycleError, type ContractLifecycleRpcResult } from "@/lib/contracts/lifecycleErrors";
 import { archiveContractProduct, deleteContractProduct } from "@/lib/contracts/adminMutations";
@@ -160,8 +161,9 @@ export async function previewProductionPriceAction(
   try {
     const actor = await requireContractPermissionAction(
       editing ? "contracts.edit_draft" : "contracts.create",
+      requestedCompanyId,
     );
-    await requireContractPermissionAction("pricing.write");
+    await requireContractPermissionAction("pricing.write", requestedCompanyId);
     if (typeof requestedCompanyId !== "string" || !requestedCompanyId.trim()) {
       throw new ProductionPriceError("Ett bolag krävs.");
     }
@@ -244,8 +246,9 @@ async function saveContractOfferActionImpl(
   }
   const actor = await requireContractPermissionAction(
     input.id ? "contracts.edit_draft" : "contracts.create",
+    input.companyId,
   );
-  await requireContractPermissionAction("pricing.write");
+  await requireContractPermissionAction("pricing.write", input.companyId);
 
   const companyId = await assertUserCanOperateCompany(
     actor.userId,
@@ -286,7 +289,7 @@ async function saveContractOfferActionImpl(
       );
     }
     if (["published", "paused", "expired", "superseded"].includes(previousLifecycle)) {
-      await requireContractPermissionAction("contracts.create_version");
+      await requireContractPermissionAction("contracts.create_version", input.companyId);
     }
   }
 
@@ -596,7 +599,7 @@ export async function copyContractOfferAction(formData: FormData) {
     if (!companyId || !sourceOfferId) {
       throw new Error("Bolag och källavtal krävs för att skapa en kopia.");
     }
-    const actor = await requireContractPermissionAction("contracts.create");
+    const actor = await requireContractPermissionAction("contracts.create", companyId);
     const scopedCompanyId = await assertUserCanOperateCompany(
       actor.userId,
       companyId,
@@ -650,7 +653,7 @@ export async function copyContractOfferAction(formData: FormData) {
 async function archiveContractOfferActionImpl(
   formData: FormData,
 ): Promise<{ success: string }> {
-  const actor = await requireContractPermissionAction("contracts.archive");
+  const actor = await requireContractPermissionAction("contracts.archive", getString(formData, "company_id"));
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
@@ -702,7 +705,7 @@ export async function deleteContractOfferAction(formData: FormData) {
 async function deleteContractOfferActionImpl(
   formData: FormData,
 ): Promise<{ success: string }> {
-  const actor = await requireContractPermissionAction("contracts.delete_unused");
+  const actor = await requireContractPermissionAction("contracts.delete_unused", getString(formData, "company_id"));
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
@@ -738,7 +741,7 @@ export async function closeContractOfferAction(formData: FormData) {
   const companyId = getString(formData, "company_id") || null;
   let success: string;
   try {
-    const actor = await requireContractPermissionAction("contracts.close");
+    const actor = await requireContractPermissionAction("contracts.close", companyId);
     if (!companyId) throw new Error("Bolag saknas.");
     await assertUserCanOperateCompany(actor.userId, companyId);
     const offerId = getString(formData, "id");
@@ -816,9 +819,9 @@ async function updateTenantContractChannelActionImpl(
     status === "active"
       ? `contracts.publish.${canonicalChannel}`
       : "contracts.pause";
-  const actor = await requireContractPermissionAction(requiredPermission);
+  const actor = await requireContractPermissionAction(requiredPermission, companyId);
   if (status === "active") {
-    await requireContractPermissionAction("pricing.publish");
+    await requireContractPermissionAction("pricing.publish", companyId);
   }
   await assertUserCanOperateCompany(actor.userId, companyId);
   if (status === "active") {
@@ -895,7 +898,7 @@ async function updateTenantContractChannelActionImpl(
 export async function pauseContractOfferAction(formData: FormData) {
   const companyId = getString(formData, "company_id") || null;
   try {
-    const actor = await requireContractPermissionAction("contracts.pause");
+    const actor = await requireContractPermissionAction("contracts.pause", companyId);
     if (!companyId) throw new Error("Bolag saknas.");
     await assertUserCanOperateCompany(actor.userId, companyId);
     const offerId = getString(formData, "id");
@@ -925,9 +928,11 @@ export async function pauseContractOfferAction(formData: FormData) {
 
 export async function publishContractVersionAction(formData: FormData) {
   const companyId = getString(formData, "company_id") || null;
+  let startsLater: string | null = null;
+  let notSellableYet = false;
   try {
-    const actor = await requireContractPermissionAction("contracts.publish");
-    await requireContractPermissionAction("pricing.publish");
+    const actor = await requireContractPermissionAction("contracts.publish", companyId);
+    await requireContractPermissionAction("pricing.publish", companyId);
     if (!companyId) throw new Error("Bolag saknas.");
     if (!actor.isPlatformAdmin) {
       await assertUserCanOperateCompany(actor.userId, companyId);
@@ -955,6 +960,19 @@ export async function publishContractVersionAction(formData: FormData) {
         "Avtalsversionen kunde inte publiceras.",
       );
     }
+    // Den låsta versionen syns i kundregistreringen först när den interna försäljningen är publicerad.
+    // Databasen kräver samma rättigheter som ovan och gör om sina kontroller. Hemsidan ingår inte.
+    const validFrom = (data as { offer?: { valid_from?: string | null } } | null)?.offer?.valid_from ?? null;
+    if (validFrom && validFrom > todayInStockholm()) startsLater = validFrom;
+    else {
+      try {
+        await publishContractChannel({ companyId, offerId, channel: "internal", actorUserId: actor.userId });
+      } catch (error) {
+        // Publiceringen är sparad. Ett bolag som inte är aktiverat ännu får avtalet valbart när det aktiveras.
+        if (!(error instanceof Error) || error.message !== "contract_channel_availability_verification_failed") throw error;
+        notSellableYet = true;
+      }
+    }
     revalidateContractSurfaces(companyId);
   } catch (error) {
     unstable_rethrow(error)
@@ -969,8 +987,11 @@ export async function publishContractVersionAction(formData: FormData) {
   }
   redirectBack({
     companyId,
-    success:
-      "Avtalsversionen kontrollerades och publicerades internt med samma låsta pris- och produktidentitet.",
+    success: startsLater
+      ? `Avtalet är kontrollerat och låst. Det gäller från ${startsLater}. Ta det i bruk här den dagen, så går det att välja när du registrerar en kund.`
+      : notSellableYet
+        ? "Avtalet är kontrollerat och låst, men går inte att välja för kunder ännu. Det går när bolaget är aktivt. Är bolaget redan aktivt, kontrollera avtalets datum och högsta antal kunder."
+      : "Avtalet är kontrollerat och i bruk. Det går nu att välja när du registrerar en kund.",
   });
 }
 
@@ -998,8 +1019,9 @@ export async function publishContractChannelAction(formData: FormData) {
     channel = contractChannel(channelInput);
     const actor = await requireContractPermissionAction(
       `contracts.publish.${channel}`,
+      companyId,
     );
-    await requireContractPermissionAction("pricing.publish");
+    await requireContractPermissionAction("pricing.publish", companyId);
     if (!companyId) throw new Error("Bolag saknas.");
     await assertUserCanOperateCompany(actor.userId, companyId);
     await requireCompanyOperationalForWrites(companyId);
@@ -1049,7 +1071,7 @@ export async function unpublishContractChannelAction(formData: FormData) {
   let channel: ContractPublicationChannel;
   try {
     channel = contractChannel(channelInput);
-    const actor = await requireContractPermissionAction("contracts.pause");
+    const actor = await requireContractPermissionAction("contracts.pause", companyId);
     if (!companyId) throw new Error("Bolag saknas.");
     await assertUserCanOperateCompany(actor.userId, companyId);
     const offerId = getString(formData, "id");
@@ -1093,6 +1115,7 @@ export async function setContractChannelPermissionAction(formData: FormData) {
     channel = contractChannel(channelInput);
     const actor = await requireContractPermissionAction(
       "contracts.permissions.manage",
+      companyId,
     );
     if (!companyId) throw new Error("Bolag saknas.");
     const scopedCompanyId = await assertUserCanOperateCompany(
@@ -1140,7 +1163,7 @@ export async function cleanupUnusedContractDraftsAction(formData: FormData) {
   const apply = getString(formData, "apply") === "true";
   let success: string;
   try {
-    const actor = await requireContractPermissionAction("contracts.delete_unused");
+    const actor = await requireContractPermissionAction("contracts.delete_unused", companyId);
     if (!companyId) throw new Error("Bolag saknas.");
     await assertUserCanOperateCompany(actor.userId, companyId);
     const { data, error } = await contractMutationServiceClient().rpc("gridex_cleanup_unused_contract_drafts", {

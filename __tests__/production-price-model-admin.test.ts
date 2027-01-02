@@ -136,7 +136,7 @@ it('uses the same customer terms at preview and save, never a browser-supplied m
   }
   port.read.mockResolvedValue(settings({ ...terms, price_model: model }))
   const shown = await preview()
-  expect(port.permission.mock.calls).toEqual([['contracts.create'], ['pricing.write']])
+  expect(port.permission.mock.calls).toEqual([['contracts.create', CLIENT_A], ['pricing.write', CLIENT_A]])
   expect(port.scope).toHaveBeenCalledWith(REGISTRAR, CLIENT_A)
   expect(port.operational).toHaveBeenCalledWith(CLIENT_A)
   expect(JSON.stringify(shown)).not.toContain(model.accountingApproval)
@@ -204,7 +204,7 @@ it('binds the selection to its company and refuses conflicting or missing select
 it('checks authority before returning any price', async () => {
   port.scope.mockRejectedValueOnce(new Error('Internal details'))
   const result = await previewProductionPriceAction(CLIENT_B, true)
-  expect(port.permission.mock.calls).toEqual([['contracts.edit_draft'], ['pricing.write']])
+  expect(port.permission.mock.calls).toEqual([['contracts.edit_draft', CLIENT_B], ['pricing.write', CLIENT_B]])
   expect(result).toHaveProperty('error')
   expect(JSON.stringify(result)).not.toContain('Internal details')
   expect(port.read).not.toHaveBeenCalled()

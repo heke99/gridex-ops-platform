@@ -18,36 +18,7 @@ export function documentReviewAdvice(status: unknown, reason: unknown) {
 }
 
 // Åtgärderna återkommer via adressfältet. Godta bara kända fält och hela listor.
-const contractAdvice: Readonly<Record<string, string>> = {
-  HAS_BINDING_PRICE_SNAPSHOTS: 'Avtalet har bindande kundpriser och kan därför endast arkiveras.',
-  HAS_SHARED_CANONICAL_VERSION: 'Avtalsversionen används på flera ställen och kan inte raderas automatiskt.',
-  INCOMPLETE_CANONICAL_MAPPING: 'Äldre avtalsuppgifter är ofullständiga. Be systemansvarig återställa kopplingarna.',
-  PUBLICATION_GRAPH_INCONSISTENT: 'Publiceringsuppgifterna stämmer inte överens. Kontrollera kopplingarna eller arkivera avtalet.',
-  PUBLICATION_COMPANY_MISMATCH: 'Publiceringen gäller fel bolag. Kontrollera kopplingen manuellt.',
-  PUBLICATION_CHANNEL_MISMATCH: 'Kontrollera att publiceringen avser rätt försäljningskanal.',
-  permanent_delete_requires_draft: 'Bara oanvända utkast och färdigställda versioner kan raderas permanent.',
-  contract_channel_not_found: 'Försäljningskanalen saknas. Be systemansvarig återställa kopplingen till avtalet.',
-  active_publication_version_not_found: 'Kanalen är aktiv men saknar en aktiv publiceringsversion. Kontrollera versionskopplingen.',
-  contract_version_not_locked: 'Avtalsversionen måste godkännas och låsas.',
-  lifecycle_status_not_publishable: 'Avtalet kan inte publiceras med sin nuvarande status.',
-  lifecycle_status_not_channel_activatable: 'Avtalet kan inte aktiveras för en försäljningskanal med sin nuvarande status.',
-  lifecycle_status_not_closeable: 'Bara utkast, färdigställda, publicerade eller pausade avtal kan stängas.',
-  invalid_contract_transition: 'Bytet av status är inte tillåtet med avtalets nuvarande status.',
-  canonical_product_missing: 'Avtalsprodukten saknas.',
-  canonical_product_version_missing: 'En låst avtalsversion saknas.',
-  canonical_product_version_mismatch: 'Avtalsversionen tillhör inte den valda produkten.',
-  tenant_assignment_missing: 'Avtalsversionen saknar aktiv koppling till bolaget.',
-  price_book_missing: 'Prislistan eller de sparade prisuppgifterna saknas.',
-  resolution_missing: 'Det sparade priset saknar uppgift om tidsupplösning.',
-  energy_direction_invalid: 'Ange om avtalet gäller förbrukning eller produktion.',
-  production_direction_mismatch: 'Produktionsersättning har valts för ett avtal som inte gäller produktion.',
-  production_configuration_missing: 'Avtalet gäller produktion men produktionsinställningar saknas.',
-  contract_pricing_identity_changed_during_publish: 'Prisuppgifterna ändrades under publiceringen. Skapa en ny version.',
-  tenant_go_live_not_ready: 'Kontrollera bolagets meddelandevägar och avsändaridentitet inför driftstart.',
-  tenant_legal_profile_not_ready: 'Bolagets juridiska profil behöver kompletteras och granskas.',
-}
-const contractMessages = new Map(Object.entries(CONTRACT_LIFECYCLE_REASON_MESSAGES)
-  .map(([code, message]) => [message, contractAdvice[code] ?? message] as const))
+const contractMessages = new Set(Object.values(CONTRACT_LIFECYCLE_REASON_MESSAGES))
 
 const priceFields = new Set(['typ av pris', 'namn', 'fast pris', 'påslag eller avdrag', 'månadsavgift',
   'månadsavgift för del av månad', 'vad som gäller vid negativt pris', 'vem på ekonomi som godkänt negativt pris',
@@ -89,7 +60,7 @@ export function companyActionAdvice(error?: string) {
     }
   }
   if (reason) {
-    const advice = contractMessages.get(reason) ?? productionAdvice(reason)
+    const advice = (contractMessages.has(reason) ? reason : null) ?? productionAdvice(reason)
     if (advice) return advice + reference
   }
   if (reason?.startsWith('Leveransen är osäker efter lyckad provider-sändning: ')) {

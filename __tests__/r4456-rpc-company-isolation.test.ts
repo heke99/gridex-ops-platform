@@ -440,8 +440,9 @@ describe('bolagsgränsen i databasfunktionerna', () => {
       expect(runs.map(r => r.role)).toEqual(['service_role'])
       const { own, probes, company } = runs[0].result
       expect(probes.map(p => p.label)).toEqual(['customer_contracts.id'])
+      // En handläggare i bolag A stoppas redan av rätten när bolag B anges.
       for (const out of [own, probes[0].foreign, probes[0].unknown, company!]) {
-        expect(out.error).toMatch(/^23514 one_off_publication_refused /)
+        expect(out.error).toMatch(out === company ? /^42501 contract_permission_denied:contracts\.create/ : /^23514 one_off_publication_refused /)
         expect(out.result).toBe('null')
         expect(out.writes).toEqual([])
         nothingFromB(out)

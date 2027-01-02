@@ -153,8 +153,9 @@ async function publishCanonicalWebsiteContractImpl(
 
   const actor = await requireContractPermissionAction(
     "contracts.publish.website",
+    companyIdInput,
   );
-  await requireContractPermissionAction("pricing.publish");
+  await requireContractPermissionAction("pricing.publish", companyIdInput);
   const companyId = await assertUserCanOperateCompany(
     actor.userId,
     companyIdInput,
@@ -234,7 +235,7 @@ async function unpublishCanonicalWebsiteContractImpl(
   const sourceOfferId = text(formData, "source_contract_offer_id") || null;
   if (!companyIdInput) throw new Error("Bolag saknas.");
 
-  const actor = await requireContractPermissionAction("contracts.pause");
+  const actor = await requireContractPermissionAction("contracts.pause", companyIdInput);
   const companyId = await assertUserCanOperateCompany(
     actor.userId,
     companyIdInput,
@@ -304,7 +305,7 @@ async function removeCanonicalContractImpl(
 
   const requiredPermission =
     mode === "archive" ? "contracts.archive" : "contracts.delete_unused";
-  const actor = await requireContractPermissionAction(requiredPermission);
+  const actor = await requireContractPermissionAction(requiredPermission, companyIdInput);
   const companyId = await assertUserCanOperateCompany(
     actor.userId,
     companyIdInput,

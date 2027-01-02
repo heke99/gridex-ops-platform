@@ -5,14 +5,15 @@ import { revalidatePath } from "next/cache"
 import { createHash } from "node:crypto"
 
 import { isPlatformAdminContext, type GuardResult } from "@/lib/admin/guards"
-import { hasPermissionRequirement } from "@/lib/admin/accessModel"
+import { CUSTOMER_REGISTRATION_ACCESS, hasPermissionRequirement } from "@/lib/admin/accessModel"
 import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
 
 // Mirrors the manual signing-link action's contracts.write requirement.
-function canWriteContracts(guard: GuardResult): boolean {
-  return isPlatformAdminContext(guard) || hasPermissionRequirement(guard.permissions, { allOf: ["contracts.write"] })
+function canSendForSignature(guard: GuardResult): boolean {
+  return isPlatformAdminContext(guard) || hasPermissionRequirement(guard.permissions, { anyOf: ["contracts.write", "contracts.request_signature"] })
 }
 import { supabaseService } from "@/lib/supabase/service"
+import { registrationLimitErrors } from '@/lib/customers/registrationLimits'
 import { requireAdminCustomerIntakeContext } from "@/lib/customers/adminIntakeScope"
 import { parseCustomerImportFormData } from "@/lib/customers/importParser"
 
@@ -29,7 +30,7 @@ import type { CustomerImportPreviewRowStatus, IntakeActionState } from "./action
 
 
 import type { ContractStatus, CreateCustomerGraphParams, PriceAreaCode, SiteType } from './actions.part-1'
-import { IntakeValidationError, buildCreateCustomerParams, getFormValues, getString, insertAuditLog, normalizeBillingLevel, normalizeCustomerType, normalizeDuplicateResolution, normalizeIntakeFlowType, parseContractType, parseGreenFeeMode, parseIntOrNull, parseNumber, parseOptionalFeeLines, resolveOrCreateCurrentSupplierForIntake, resolveOrCreateGridOwnerForIntake } from './actions.part-1'
+import { IntakeValidationError, buildCreateCustomerParams, createValidationErrorFromFieldErrors, getFormValues, getString, insertAuditLog, normalizeBillingLevel, normalizeCustomerType, normalizeDuplicateResolution, normalizeIntakeFlowType, parseContractType, parseGreenFeeMode, parseIntOrNull, parseNumber, parseOptionalFeeLines, resolveOrCreateCurrentSupplierForIntake, resolveOrCreateGridOwnerForIntake } from './actions.part-1'
 import type { CustomerGraphResult } from './actions.part-2'
 import { CustomerGraphCommittedReviewError, ADMIN_INTAKE_IN_PROGRESS_STALE_MS, ADMIN_INTAKE_ROUTE, createCustomerGraph, databaseObjectMissing, mapUnknownErrorToIntakeState } from './actions.part-2'
 import { rowValue } from './actions.part-4'
@@ -93,9 +94,13 @@ export async function createCustomerAction(
   formData: FormData,
 ): Promise<IntakeActionState> {
   try {
-    const { actor: guard, companyId } = await requireAdminCustomerIntakeContext();
+    const { actor: guard, companyId } = await requireAdminCustomerIntakeContext(CUSTOMER_REGISTRATION_ACCESS);
     const actorUserId = guard.userId;
     let params = buildCreateCustomerParams(formData, actorUserId, companyId);
+    if (!isPlatformAdminContext(guard) && !guard.permissions.includes("customers.write")) {
+      const limits = registrationLimitErrors(params);
+      if (Object.keys(limits).length > 0) throw createValidationErrorFromFieldErrors(limits);
+    }
     const canRequestData = isPlatformAdminContext(guard)
       || hasPermissionRequirement(guard.permissions, { allOf: [MASTERDATA_PERMISSIONS.WRITE] });
     if (params.postCreateAction === "request_data" && !canRequestData) {
@@ -215,7 +220,7 @@ export async function createCustomerAction(
     let customer: CustomerGraphResult;
     try {
       customer = await createCustomerGraph(params, {
-        autoSendSigningLink: { actorCanWriteContracts: canWriteContracts(guard) },
+        autoSendSigningLink: { actorCanWriteContracts: canSendForSignature(guard) },
         onCoreCommitted: async (receipt) => {
           if (!intake) throw new Error('intake_receipt_unavailable')
           const result = {review_required:true,customer_id:receipt.customer_id,created_site_id:receipt.site_id,

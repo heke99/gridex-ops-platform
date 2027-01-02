@@ -56,8 +56,11 @@ const companyContext = (companyId: string | null, isPlatformAdmin: boolean, perm
 
 const setContext = (context: ReturnType<typeof companyContext>) => {
   fixture.access.mockImplementation(async (requirement: unknown) => {
-    expect(requirement).toEqual({ allOf: ['customers.write'] })
-    if (!context.isPlatformAdmin && !context.permissions.includes('customers.write')) throw new Error('Forbidden')
+    // Formuläret för en kund får också öppnas med customers.register. Importen kräver customers.write.
+    const register = JSON.stringify(requirement) === JSON.stringify({ anyOf: ['customers.write', 'customers.register'] })
+    if (!register) expect(requirement).toEqual({ allOf: ['customers.write'] })
+    const accepted = register ? ['customers.write', 'customers.register'] : ['customers.write']
+    if (!context.isPlatformAdmin && !accepted.some(right => context.permissions.includes(right))) throw new Error('Forbidden')
     return context
   })
 }
@@ -121,6 +124,14 @@ it.each([
   }
 })
 
+
+it('släpper fram den som bara får registrera till formuläret men inte till importen', async () => {
+  setContext(companyContext('company-a', false, ['customers.register']))
+  const [manual, preview, commit] = await runActions(new FormData())
+  expect(manual.message).toBe('Synthetic intake boundary')
+  for (const result of [preview, commit]) expect(result.message).toContain('Forbidden')
+  expect(fixture.insert).not.toHaveBeenCalled()
+})
 
 it.each([
   [['customers.write'], false, false],

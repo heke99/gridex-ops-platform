@@ -11,7 +11,7 @@ vi.mock('@/lib/auth/companyInvitationFlow', () => ({ provisionCompanyInvitation:
 vi.mock('@/lib/tenant/roleChangeGuard', () => ({ assertCompanyRoleChangeAllowed: mocks.roleGuard }))
 vi.mock('@/lib/tenant/governance', () => ({ logTenantGovernanceEvent: mocks.audit, requireCompanyOperationalForWrites: vi.fn().mockResolvedValue({ name: 'Synthetic' }) }))
 
-import { changeStaffRole, disableStaff, inviteStaff, listStaff, listStaffRoles, reactivateStaff, validateStaffRoleAssignment } from '@/lib/tenant/staffCommands'
+import { changeStaffRole, disableStaff, inviteStaff, listStaff, listStaffRoles, opsStaffPermissions, reactivateStaff, validateStaffRoleAssignment } from '@/lib/tenant/staffCommands'
 import { getRoleProfilePermissions } from '@/lib/admin/accessModel'
 
 const context = { companyId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', actorUserId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', apiClientId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', channel: 'staff_api' as const, permissions: getRoleProfilePermissions('company_admin') }
@@ -79,5 +79,29 @@ describe('staff commands', () => {
   it('user listing refuses absent read permission before reading any profile', async () => {
     await expect(listStaff({ ...context, permissions: [] })).rejects.toMatchObject({ code: 'staff_permission_denied' })
     expect(mocks.from).not.toHaveBeenCalled()
+  })
+})
+
+describe('utdelning av prisgodkännare från adminsidorna', () => {
+  const ops = { companyId: context.companyId, actorUserId: context.actorUserId, actorIsPlatformAdmin: false }
+  const effective = [...getRoleProfilePermissions('company_admin'), 'pricing.publish']
+  const assign = async (granted: string[]) => {
+    mocks.rpc.mockResolvedValue({ data: granted, error: null })
+    const permissions = await opsStaffPermissions({ ...ops, permissions: effective })
+    return () => validateStaffRoleAssignment({ ...ops, channel: 'ops', permissions }, 'pricing_approver')
+  }
+  it('bolagsansvarig kan inte dela ut rollen trots att den egna rollen får publicera pris', async () => {
+    expect(await assign(getRoleProfilePermissions('company_admin'))).toThrowError(expect.objectContaining({ code: 'staff_role_ceiling_exceeded' }))
+    expect(mocks.rpc).toHaveBeenCalledWith('gridex_staff_actor_permissions_v1', { p_company_id: ops.companyId, p_actor_user_id: ops.actorUserId, p_allow_platform: true })
+    expect(listStaffRoles(context).data.find(role => role.key === 'pricing_approver')?.assignable ?? false).toBe(false)
+  })
+  it('den som har fått rätten personligen kan dela ut rollen som förut', async () => {
+    expect(await assign(effective)).not.toThrow()
+  })
+  it('plattformens administratör påverkas inte och ett fel vid läsningen stoppar', async () => {
+    expect(await opsStaffPermissions({ ...ops, permissions: effective, actorIsPlatformAdmin: true })).toBe(effective)
+    expect(mocks.rpc).not.toHaveBeenCalled()
+    mocks.rpc.mockResolvedValue({ data: null, error: new Error('avbrott') })
+    await expect(opsStaffPermissions({ ...ops, permissions: effective })).rejects.toThrow('avbrott')
   })
 })

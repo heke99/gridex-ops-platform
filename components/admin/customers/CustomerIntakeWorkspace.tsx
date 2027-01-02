@@ -24,7 +24,7 @@ export default function CustomerIntakeWorkspace({
         setResetCount(count => count + 1);
       }
     }}>
-      <label className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-sm">
+      {bulk ? <label className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-sm">
         <span className="font-semibold text-slate-900">Registreringssätt</span>
         <select
           aria-label="Registreringssätt"
@@ -35,7 +35,7 @@ export default function CustomerIntakeWorkspace({
           <option value="manual">Registrera en kund</option>
           <option value="bulk">Importera flera kunder</option>
         </select>
-      </label>
+      </label> : null}
       <div key={`manual:${resetKey}:${resetCount}`} hidden={mode !== "manual"}>{manual}</div>
       <div key={`bulk:${resetKey}:${resetCount}`} hidden={mode !== "bulk"}>{bulk}</div>
     </section>

@@ -1,13 +1,13 @@
 import { IntakeCompanyBinding } from '@/components/admin/customers/IntakeCompanyBinding'
 import type { ReactNode } from 'react'
-import { requireAdminPageAccess } from '@/lib/admin/guards'
+import { isPlatformAdminContext, requireAdminPageAccess } from '@/lib/admin/guards'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { intakeDestination, manualIntakeRoute } from '@/lib/customers/manualIntakeDestination'
 
 export default async function CustomerIntakeTemplate({ children }: { children: ReactNode }) {
   const route = manualIntakeRoute()
   if (!route) return children
-  const actor = await requireAdminPageAccess({ anyOf: ['customers.write', 'masterdata.read'] })
+  const actor = await requireAdminPageAccess({ anyOf: ['customers.write', 'customers.register', 'masterdata.read'] })
   const { companyId } = await resolveAdminSelectedCompanyReadScope(actor, { allowMissing: true })
   const destination = await intakeDestination(route, companyId, actor.userId)
   const bound = <IntakeCompanyBinding companyId={companyId}>{children}</IntakeCompanyBinding>
@@ -28,7 +28,7 @@ export default async function CustomerIntakeTemplate({ children }: { children: R
       <h1 className="text-xl font-semibold">Välj arbetsyta för nya kunder</h1>
       <p>Registrering och import görs i {destination.name}. Befintliga kunder ligger kvar i nuvarande bolag.</p>
       <p>Bytet gäller hela adminvyn. Granska importen på nytt efter bytet.</p>
-      {(['manual', 'bulk'] as const).map(mode => {
+      {(isPlatformAdminContext(actor) || actor.permissions.includes('customers.write') ? ['manual', 'bulk'] as const : ['manual'] as const).map(mode => {
         const query = new URLSearchParams({
           mode: 'company', company_id: destination.id, next: `/admin/customers/intake?mode=${mode}`,
         })

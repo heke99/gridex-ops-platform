@@ -55,7 +55,7 @@ function load(file: string) {
     if (name === 'next/navigation') return { useRouter: () => ({ push: (url: string) => pushedUrls.push(url) }) }
     if (name === 'server-only') return {}
     if (name === '@/lib/admin/actionPresentation') return load('lib/admin/actionPresentation.ts')
-    if (name === '@/lib/admin/accessModel') return { hasPermissionRequirement }
+    if (name === '@/lib/admin/accessModel') return { getAdminPageRequirement, hasPermissionRequirement }
     if (name === '@/lib/admin/masterdataPermissions') return load('lib/admin/masterdataPermissions.ts')
     if (name === '@/lib/admin/guards') return { requireAdminPageAccess: async () => context(), requireAdminPageKeyAccess: pageKeyGuard, requireAdminActionAccess: guard, isPlatformAdminContext: () => platform }
     if (name === '@/lib/tenant/governance') return {
@@ -99,7 +99,7 @@ function load(file: string) {
     if (name === './policy') return load('app/admin/customers/[id]/contracts/[contractId]/signature/policy.ts')
     if (name === '@/lib/customers/protectedIdentity') return { protectedCustomerAccess: async () => 'none', customerFileAccess: async () => 'none', protectedCustomerIds: async () => new Set(), RESTRICTED_CUSTOMER_MESSAGE: '' }
     if (name === '@/components/admin/customers/RestrictedCustomerNotice') return { default: () => null }
-    if (['@/lib/admin/customerCardAdvice', '@/lib/customer-contracts/signingRefusal', '@/lib/customer-contracts/organizationSigning', '@/lib/customer-contracts/noticePeriod', '@/lib/db/completeRead', '@/lib/time/swedishTime', '@/lib/platform/companyCounts'].includes(name)) return load(`${name.slice(2)}.ts`)
+    if (['@/lib/customer-contracts/ownPriceAuthor', '@/lib/admin/customerCardAdvice', '@/lib/customer-contracts/signingRefusal', '@/lib/customer-contracts/organizationSigning', '@/lib/customer-contracts/noticePeriod', '@/lib/db/completeRead', '@/lib/time/swedishTime', '@/lib/platform/companyCounts'].includes(name)) return load(`${name.slice(2)}.ts`)
     if (name === '@/components/metering/MeteringPointIdInput') return { MeteringPointIdInput: 'input' }
     if (name === '@/lib/ediel/production/firstZ03Consent') return { readFirstZ03Status: async () => ({ allowed: false }) }
     throw new Error(`Unexpected test dependency ${name}`)
@@ -333,7 +333,7 @@ it('does not echo unknown result text as a success notice', async () => {
 
 it.each(['new', 'current'])('preserves reset identity when changing between manual and bulk mode: %s', resetKey => {
   const Workspace = load('components/admin/customers/CustomerIntakeWorkspace.tsx').default
-  const tree = Workspace({ mode: 'manual', resetKey, manual: null, bulk: null } as never) as React.ReactElement<{ children: React.ReactElement[] }>
+  const tree = Workspace({ mode: 'manual', resetKey, manual: null, bulk: 'import' } as never) as React.ReactElement<{ children: React.ReactElement[] }>
   const label = tree.props.children[0] as React.ReactElement<{ children: React.ReactElement[] }>
   const select = label.props.children[1] as React.ReactElement<{ onChange: (event: { target: { value: string } }) => void }>
   select.props.onChange({ target: { value: 'bulk' } })
@@ -395,7 +395,15 @@ it.each([
 ])('derives serializable next-step access from exact parent guard requirements: $rights', async ({ rights, customer, contracts, info, request }) => {
   permissions = rights
   await intake()
-  expect(receivedNextStepAccess).toEqual({ canReadCustomer: customer, canReadContracts: contracts, canReadInfoRequests: info, canRequestData: request, canUploadSignedContract: false })
+  expect(receivedNextStepAccess).toEqual({ canReadCustomer: customer, canReadContracts: contracts, canReadInfoRequests: info, canRequestData: request, canUploadSignedContract: false, canAuthorContract: false, canChangeCustomers: true })
+})
+it('visar formuläret men varken import eller egna priser för den som bara får registrera nya kunder', async () => {
+  permissions = ['customers.register', 'customers.read', 'contracts.read']
+  const html = await intake({ mode: 'bulk' })
+  expect(html).not.toContain('data-intake="bulk"')
+  expect(receivedNextStepAccess).toMatchObject({ canReadCustomer: true, canChangeCustomers: false, canAuthorContract: false, canUploadSignedContract: false })
+  permissions = ['customers.write']
+  expect(await intake({ mode: 'bulk' })).toContain('data-intake="bulk"')
 })
 it('offers upload of an already signed agreement only to a registrar who may create contracts', async () => {
   permissions = ['customers.write', 'contracts.create']
@@ -408,5 +416,5 @@ it('offers upload of an already signed agreement only to a registrar who may cre
 it('retains the actual platform exception for all next-step access flags', async () => {
   platform = true
   await intake()
-  expect(receivedNextStepAccess).toEqual({ canReadCustomer: true, canReadContracts: true, canReadInfoRequests: true, canRequestData: true, canUploadSignedContract: true })
+  expect(receivedNextStepAccess).toEqual({ canReadCustomer: true, canReadContracts: true, canReadInfoRequests: true, canRequestData: true, canUploadSignedContract: true, canAuthorContract: true, canChangeCustomers: true })
 })

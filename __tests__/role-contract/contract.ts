@@ -232,7 +232,7 @@ export const PAGE_KEY_ACCESS: Readonly<Record<AdminPageKey, AccessRow>> = {
   'customers.list': row('x x x x x x x x x . x x x . . x'),
   // B16 changes the invoice tab inside the customer card, not who opens the card.
   'customers.detail': row('x x x x x x x x x . x x x . . x'),
-  'customers.intake': row('x x x x x . x . . . . . . . . x'),
+  'customers.intake': row('x x x x x x x . . . . . . . . x'),
   'customers.segments': row('x x x x x x x x x x x x x x . x'),
   'customer.info_requests': row('x x x x x x x x x . x x x . . x'),
   'customer.powers_of_attorney': row('x x x x x x x x x . x x x . . x'),
@@ -338,8 +338,9 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
   '/admin/customer-info-requests': row('x x x x x x x x x . x x x . . x'),
   '/admin/customer-login': row('x x . . x . x . . . x . x x . x'),
   '/admin/customers': row('x x x x x x x x x . x x x . . x'),
-  // H38: the page uses its page key customers.intake (customers.write); KT, PN and EF lack it.
-  '/admin/customers/intake': row('x x x x x . x . . . . . . . . x'),
+  // H38: the page uses its page key customers.intake (customers.write or customers.register).
+  // Owner decision 2027-01-02: KT registers new customers. PN and EF lack both.
+  '/admin/customers/intake': row('x x x x x x x . . . . . . . . x'),
   '/admin/customers/protected': row('. . . . . . . . . . . . . . . x'),
   '/admin/data-quality': row('x x x x x x x x . . x x x . . x'), // B10: TI shut out (H26)
   '/admin/ediel': row('. . . . . . . . . . . . . . . x'),
@@ -443,7 +444,7 @@ export const COMPANY_MENU_ACCESS: Readonly<Record<string, AccessRow>> = {
   'customers.list': row('x x x x x x x x x . x x x . . x'),
   'powers_of_attorney': row('x x x x x x x x x . x x x . . x'),
   'customer_applications': row('x x x x x x x x x . x x x . . x'),
-  'customers.intake': row('x x x x x . x . . . . . . . . x'),
+  'customers.intake': row('x x x x x x x . . . . . . . . x'),
   'customers.protected': row('. . . . . . . . . . . . . . . x'),
   'cases': row('x x x x x x x x x . x x x . . x'),
   'messages': row('x x x x x x x x . . x x x . . x'),

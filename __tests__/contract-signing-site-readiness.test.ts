@@ -93,7 +93,7 @@ describe('ordinary OPS signature sends require the contract exact site',()=>{
   })
   it('permits a saved request without granting creation or changing recipient or terms', async () => {
     io.permissions=['contracts.request_signature']
-    await expect(sendContractSignatureLinkAction(signatureForm())).rejects.toThrow(/REDIRECT:.*error=.*avtalsansvarig/)
+    await expect(sendContractSignatureLinkAction(signatureForm())).rejects.toThrow(/REDIRECT:.*error=.*bolagsansvarig/)
     Object.assign(contract(), {contract_publication_version_id:'v',contract_product_version_id:'p',price_plan_version_id:'price',legal_bundle_version_id:'legal'})
     const wrong=signatureForm()
     wrong.set('recipient_email','annan@example.invalid')

@@ -7,7 +7,6 @@ import { id, quietly, smtpEnvironment } from './helpers/supplyReceptionStack'
 import { newCompany, registrar } from './helpers/customerStartCatalog'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { installJourneyMigrations } from './helpers/collection13Journey'
-import { sendContractSignatureLinkAction } from '@/app/admin/customers/[id]/contracts/[contractId]/signature/actions'
 import { tokenHash } from './helpers/signableContractFixture'
 import { minimalPdf } from './helpers/minimalPdf'
 import { initialIntakeActionState } from '@/app/admin/customers/actionState'
@@ -104,7 +103,8 @@ async function registerSupplier(company: Supplier) {
   expect((await db.query(`select public.gridex_actor_has_company_permission($1,$2,'communication.send')
       and public.gridex_actor_has_company_permission($1,$2,'communication.read') as allowed`,
     [company.actor, company.id])).rows).toEqual([{ allowed:true }])
-  expect(actor.permissions).not.toContain('contracts.create')
+  // Ägarbeslut 2027-01-02: bolagsansvarig får skapa bolagets egna avtal. Utskicket provas i company-admin-contract-journey.
+  expect(actor.permissions).toContain('contracts.create')
   expect((await db.query('select 1 from user_permissions where company_id=$1', [company.id])).rows).toEqual([])
 }
 
@@ -143,12 +143,6 @@ async function intake(company: Supplier) {
   expect((await stack.db().query(`select id,status,signed_at is not null as signed from customer_contracts
     where company_id=$1 and customer_id=$2`, [company.id, customer])).rows)
     .toEqual([{ id: r.createdContractId, status: 'draft', signed: false }])
-  const sign = new FormData()
-  sign.set('customer_id', customer)
-  sign.set('contract_id', r.createdContractId!)
-  sign.set('signature_command_id', id(business ? 4608 : 4508))
-  sign.set('recipient_email', point + '@example.invalid')
-  await expect(sendContractSignatureLinkAction(sign)).rejects.toThrow('färdigställa')
   const [poa] = (await stack.db().query<{ reference: string }>(`select reference from powers_of_attorney
     where company_id=$1 and customer_id=$2 and status='signed'`, [company.id, customer])).rows
   expect(poa.reference).toBeTruthy()

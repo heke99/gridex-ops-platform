@@ -199,6 +199,8 @@ export const WEAK_CONTROL: Record<string, string> = {
 
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
+  gridex_assert_company_contract_permission: '!Bara service_role. Tar bolag, person och rättighet men inget rad-id. Rätten per bolag prövas i contract-permission-per-company-sql.',
+  gridex_contract_actor_has_company_permission: '!Bara service_role. Tar bolag, person och rättighet men inget rad-id. Rätten per bolag prövas i contract-permission-per-company-sql.',
   gridex_grid_owner_link_state_v1: 'Bara service_role. Det hemliga id:t i nätägarens länk pekar ut bolaget, och svaret har aldrig kunduppgifter. Gissade och utgångna id prövas i grid-owner-secure-link-sql.',
   gridex_read_grid_owner_link_session_v1: '!Bara service_role. Sessionens hemliga värde pekar ut bolaget. Gissat, utgånget och återkallat värde prövas i grid-owner-secure-link-sql.',
   gridex_data_quality_active_status_v1: 'Ren jämförelse av ett statusord. Tar inget bolag och läser inga rader.',
