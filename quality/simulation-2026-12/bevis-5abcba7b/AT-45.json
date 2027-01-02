@@ -1,0 +1,143 @@
+{
+ "fall": "AT-45",
+ "kord": "2027-01-02T10:00:29.741Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "API sänd kopia med eget id fungerar",
+   "facit": "visas",
+   "utfall": 200,
+   "ok": true
+  },
+  {
+   "kontroll": "API leveransrapport med eget id fungerar",
+   "facit": "visas",
+   "utfall": 200,
+   "ok": true
+  },
+  {
+   "kontroll": "sida bytesärende med eget id fungerar",
+   "facit": "visas",
+   "utfall": "visas",
+   "ok": true
+  },
+  {
+   "kontroll": "sida kund med eget id fungerar",
+   "facit": "visas",
+   "utfall": "visas",
+   "ok": true
+  },
+  {
+   "kontroll": "API sänd kopia med B:s id",
+   "facit": "403, 404 eller omledning utan innehåll",
+   "utfall": 403,
+   "ok": true
+  },
+  {
+   "kontroll": "API leveransrapport med B:s id",
+   "facit": "403, 404 eller omledning utan innehåll",
+   "utfall": 403,
+   "ok": true
+  },
+  {
+   "kontroll": "sida meddelande med B:s id",
+   "facit": "403, 404 eller omledning utan innehåll",
+   "utfall": "NEXT_REDIRECT;replace;/admin/company-settings;307;",
+   "ok": true
+  },
+  {
+   "kontroll": "sida bytesärende med B:s id",
+   "facit": "403, 404 eller omledning utan innehåll",
+   "utfall": "NEXT_HTTP_ERROR_FALLBACK;404",
+   "ok": true
+  },
+  {
+   "kontroll": "sida kund med B:s id",
+   "facit": "403, 404 eller omledning utan innehåll",
+   "utfall": "NEXT_HTTP_ERROR_FALLBACK;404",
+   "ok": true
+  },
+  {
+   "kontroll": "datatabell ediel_messages med B:s id",
+   "facit": "0 rader",
+   "utfall": "42501",
+   "ok": true
+  },
+  {
+   "kontroll": "datatabell supplier_switch_requests med B:s id",
+   "facit": "0 rader",
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "datatabell metering_points med B:s id",
+   "facit": "0 rader",
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "datatabell customers med B:s id",
+   "facit": "0 rader",
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "datatabell metering_values med B:s id",
+   "facit": "0 rader",
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "datatabell customer_supply_periods med B:s id",
+   "facit": "0 rader",
+   "utfall": 0,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "bolag": [
+   "12aefa77-5bab-4e6d-b0bc-5eb82229cd85",
+   "1764b7e0-bfaa-4b7f-8056-aa63581674e4"
+  ],
+  "eget": {
+   "API sänd kopia": 200,
+   "API leveransrapport": 200,
+   "sida meddelande": "NEXT_REDIRECT;replace;/admin/company-settings;307;",
+   "sida bytesärende": "visas",
+   "sida kund": "visas"
+  },
+  "annat": {
+   "API sänd kopia": 403,
+   "API leveransrapport": 403,
+   "sida meddelande": "NEXT_REDIRECT;replace;/admin/company-settings;307;",
+   "sida bytesärende": "NEXT_HTTP_ERROR_FALLBACK;404",
+   "sida kund": "NEXT_HTTP_ERROR_FALLBACK;404"
+  },
+  "data": {
+   "ediel_messages": {
+    "eget": "42501",
+    "annat": "42501"
+   },
+   "supplier_switch_requests": {
+    "eget": 1,
+    "annat": 0
+   },
+   "metering_points": {
+    "eget": 1,
+    "annat": 0
+   },
+   "customers": {
+    "eget": 1,
+    "annat": 0
+   },
+   "metering_values": {
+    "eget": 3,
+    "annat": 0
+   },
+   "customer_supply_periods": {
+    "eget": 1,
+    "annat": 0
+   }
+  }
+ }
+}

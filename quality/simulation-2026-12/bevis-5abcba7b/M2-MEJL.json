@@ -1,0 +1,118 @@
+{
+ "fall": "M2-MEJL",
+ "kord": "2027-01-02T09:58:12.020Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "tillfälliga värden: varken fil eller mejl är klara",
+   "facit": "väntar",
+   "utfall": [
+    {
+     "jobb": "manual_review",
+     "mejl": "manual_review",
+     "match": "missing",
+     "phase": "readiness"
+    }
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "det säkra värdet gäller",
+   "facit": [
+    [
+     null,
+     96
+    ]
+   ],
+   "utfall": [
+    [
+     null,
+     96
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "båda filerna, jobben och mejlen är klara när det säkra värdet kom",
+   "facit": "complete, done, processed, matched",
+   "utfall": [
+    {
+     "jobb": "done",
+     "mejl": "processed",
+     "match": "matched",
+     "phase": "complete"
+    },
+    {
+     "jobb": "done",
+     "mejl": "processed",
+     "match": "matched",
+     "phase": "complete"
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "forst": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40146:ZZ+60144:ZZ+270102:1056+F0B58B75825CA0++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NE4EEE85803EF4+60144:ZZ+40146:ZZ+1'UNT+3+1'UNZ+1+F0B58B75825CA0'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40146:ZZ+60144:ZZ+270102:1056+3BF2341B735F17++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APE0D5B09786AB543CBA3C97272B07A8B0A+9'DTM+137:202701021056:203'DTM+735:?+0100:406'DOC+E66::260+NE661BBA8ADC10384A'NAD+MS+40146:SVK:260'NAD+MR+60144:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APE6B205F65FEA44302BFE81DB8D3681750'RFF+ACW:NTXC4B6D2D0A27B4D8'UNT+13+1'UNZ+1+3BF2341B735F17'"
+   }
+  ],
+  "lage1": [
+   {
+    "jobb": "manual_review",
+    "mejl": "manual_review",
+    "match": "missing",
+    "phase": "readiness"
+   }
+  ],
+  "varden1": [
+   {
+    "k": "21",
+    "n": 96,
+    "s": 24
+   }
+  ],
+  "sedan": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40146:ZZ+60144:ZZ+270102:1057+3A383E905E5A62++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N55FC76400C124+60144:ZZ+40146:ZZ+1'UNT+3+1'UNZ+1+3A383E905E5A62'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40146:ZZ+60144:ZZ+270102:1057+EF1BB5F85661B1++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APE38F1449AB9E5415992C07389A7FF5809+9'DTM+137:202701021057:203'DTM+735:?+0100:406'DOC+E66::260+NE662A9ECC041B4143'NAD+MS+40146:SVK:260'NAD+MR+60144:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APE38015E8ED3E94483AADAC0914CF7957B'RFF+ACW:NTX0CDFECA4AA7640F'UNT+13+1'UNZ+1+EF1BB5F85661B1'"
+   }
+  ],
+  "lage2": [
+   {
+    "jobb": "done",
+    "mejl": "processed",
+    "match": "matched",
+    "phase": "complete"
+   },
+   {
+    "jobb": "done",
+    "mejl": "processed",
+    "match": "matched",
+    "phase": "complete"
+   }
+  ],
+  "varden2": [
+   {
+    "k": null,
+    "n": 96,
+    "s": 24
+   }
+  ],
+  "uppgifter": []
+ }
+}

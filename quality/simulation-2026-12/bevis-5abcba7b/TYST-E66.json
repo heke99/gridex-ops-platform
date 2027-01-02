@@ -1,0 +1,378 @@
+{
+ "fall": "TYST-E66",
+ "kord": "2027-01-02T09:58:22.507Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [],
+ "bevis": {
+  "meddelande": {
+   "id": "a8288100-8e60-4ec1-8bd1-4ba62d772828",
+   "anv": "1a7aff72-3fb4-4543-a51e-7e291daf79fc",
+   "mott": "2027-01-02T08:50:43.610277+00:00",
+   "bolag": "edb5531e-6430-4b53-8766-e60f58fac116"
+  },
+  "fore": {
+   "klocka": "open",
+   "uppgifter": [
+    {
+     "typ": "route_missing_selected_grid_owner",
+     "prio": "high",
+     "text": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "frist": null,
+     "titel": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_id",
+     "prio": "high",
+     "text": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "frist": null,
+     "titel": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_agreement",
+     "prio": "high",
+     "text": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "frist": null,
+     "titel": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_agreement_reference",
+     "prio": "high",
+     "text": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "frist": null,
+     "titel": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "status": "open"
+    },
+    {
+     "typ": "send_z18_market_termination",
+     "prio": "high",
+     "text": "Kundavtalet har avslutats. Sänd Z18V för tillståndet 88e7bef1-48ef-471d-a5f6-0f006b95263c så snart som möjligt (P 26.A r4 s. 31): registrera orsak (B80 när avtalet har upphört, B79 när kunden har återkallat) och tid i underlaget och sänd uppsägningen.",
+     "frist": null,
+     "titel": "Kundavtalet har avslutats. Sänd Z18V för tillståndet 88e7bef1-48ef-471d-a5f6-0f006b95263c så snart som möjligt (P 26.A r4 s. 31): registrera",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_selected_grid_owner",
+     "prio": "high",
+     "text": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "frist": null,
+     "titel": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_id",
+     "prio": "high",
+     "text": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "frist": null,
+     "titel": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_agreement",
+     "prio": "high",
+     "text": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "frist": null,
+     "titel": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_agreement_reference",
+     "prio": "high",
+     "text": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "frist": null,
+     "titel": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "status": "open"
+    }
+   ]
+  },
+  "svep21": {
+   "warning": 3,
+   "critical": 0,
+   "expired": 0,
+   "updated": 17,
+   "readFailures": [],
+   "unboundTimers": null
+  },
+  "efter21": {
+   "klocka": "warning",
+   "uppgifter": [
+    {
+     "typ": "route_missing_selected_grid_owner",
+     "prio": "high",
+     "text": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "frist": null,
+     "titel": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_id",
+     "prio": "high",
+     "text": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "frist": null,
+     "titel": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_agreement",
+     "prio": "high",
+     "text": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "frist": null,
+     "titel": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_agreement_reference",
+     "prio": "high",
+     "text": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "frist": null,
+     "titel": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "status": "open"
+    },
+    {
+     "typ": "send_z18_market_termination",
+     "prio": "high",
+     "text": "Kundavtalet har avslutats. Sänd Z18V för tillståndet 88e7bef1-48ef-471d-a5f6-0f006b95263c så snart som möjligt (P 26.A r4 s. 31): registrera orsak (B80 när avtalet har upphört, B79 när kunden har återkallat) och tid i underlaget och sänd uppsägningen.",
+     "frist": null,
+     "titel": "Kundavtalet har avslutats. Sänd Z18V för tillståndet 88e7bef1-48ef-471d-a5f6-0f006b95263c så snart som möjligt (P 26.A r4 s. 31): registrera",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_selected_grid_owner",
+     "prio": "high",
+     "text": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "frist": null,
+     "titel": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_id",
+     "prio": "high",
+     "text": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "frist": null,
+     "titel": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_agreement",
+     "prio": "high",
+     "text": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "frist": null,
+     "titel": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_agreement_reference",
+     "prio": "high",
+     "text": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "frist": null,
+     "titel": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "status": "open"
+    }
+   ]
+  },
+  "svep26": {
+   "warning": 0,
+   "critical": 3,
+   "expired": 0,
+   "updated": 3,
+   "readFailures": [],
+   "unboundTimers": null
+  },
+  "efter26": {
+   "klocka": "critical",
+   "uppgifter": [
+    {
+     "typ": "route_missing_selected_grid_owner",
+     "prio": "high",
+     "text": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "frist": null,
+     "titel": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_id",
+     "prio": "high",
+     "text": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "frist": null,
+     "titel": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_agreement",
+     "prio": "high",
+     "text": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "frist": null,
+     "titel": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_agreement_reference",
+     "prio": "high",
+     "text": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "frist": null,
+     "titel": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "status": "open"
+    },
+    {
+     "typ": "send_z18_market_termination",
+     "prio": "high",
+     "text": "Kundavtalet har avslutats. Sänd Z18V för tillståndet 88e7bef1-48ef-471d-a5f6-0f006b95263c så snart som möjligt (P 26.A r4 s. 31): registrera orsak (B80 när avtalet har upphört, B79 när kunden har återkallat) och tid i underlaget och sänd uppsägningen.",
+     "frist": null,
+     "titel": "Kundavtalet har avslutats. Sänd Z18V för tillståndet 88e7bef1-48ef-471d-a5f6-0f006b95263c så snart som möjligt (P 26.A r4 s. 31): registrera",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_selected_grid_owner",
+     "prio": "high",
+     "text": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "frist": null,
+     "titel": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_id",
+     "prio": "high",
+     "text": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "frist": null,
+     "titel": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_agreement",
+     "prio": "high",
+     "text": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "frist": null,
+     "titel": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_agreement_reference",
+     "prio": "high",
+     "text": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "frist": null,
+     "titel": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "status": "open"
+    },
+    {
+     "typ": "ediel_response_risk",
+     "prio": "high",
+     "text": "Svaret ska skickas senast 2027-01-02 10:20:00 svensk tid. Kontrollera meddelandet och utkorgen. Bolaget har ingen driftkontakt som är aktiv användare, så uppgiften saknar ansvarig.",
+     "frist": "2027-01-02T09:20:00+00:00",
+     "titel": "Svarstiden går snart ut. Mottagningskvittot har inte skickats (test)",
+     "status": "open"
+    },
+    {
+     "typ": "ediel_response_risk",
+     "prio": "high",
+     "text": "Svaret på mätvärdesmeddelandet ska skickas senast 2027-01-02 10:20:42 svensk tid. Kontrollera meddelandet och utkorgen. Bolaget har ingen driftkontakt som är aktiv användare, så uppgiften saknar ansvarig.",
+     "frist": "2027-01-02T09:20:42+00:00",
+     "titel": "Svarstiden går snart ut. Beskedet om meddelandets innehåll har inte skickats (test)",
+     "status": "open"
+    }
+   ]
+  },
+  "svep31": {
+   "warning": 0,
+   "critical": 0,
+   "expired": 3,
+   "updated": 3,
+   "readFailures": [],
+   "unboundTimers": null
+  },
+  "efter31": {
+   "klocka": "expired",
+   "uppgifter": [
+    {
+     "typ": "route_missing_selected_grid_owner",
+     "prio": "high",
+     "text": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "frist": null,
+     "titel": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_id",
+     "prio": "high",
+     "text": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "frist": null,
+     "titel": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_agreement",
+     "prio": "high",
+     "text": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "frist": null,
+     "titel": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_agreement_reference",
+     "prio": "high",
+     "text": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "frist": null,
+     "titel": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "status": "open"
+    },
+    {
+     "typ": "send_z18_market_termination",
+     "prio": "high",
+     "text": "Kundavtalet har avslutats. Sänd Z18V för tillståndet 88e7bef1-48ef-471d-a5f6-0f006b95263c så snart som möjligt (P 26.A r4 s. 31): registrera orsak (B80 när avtalet har upphört, B79 när kunden har återkallat) och tid i underlaget och sänd uppsägningen.",
+     "frist": null,
+     "titel": "Kundavtalet har avslutats. Sänd Z18V för tillståndet 88e7bef1-48ef-471d-a5f6-0f006b95263c så snart som möjligt (P 26.A r4 s. 31): registrera",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_selected_grid_owner",
+     "prio": "high",
+     "text": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "frist": null,
+     "titel": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_id",
+     "prio": "high",
+     "text": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "frist": null,
+     "titel": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_grid_owner_agreement",
+     "prio": "high",
+     "text": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "frist": null,
+     "titel": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+     "status": "open"
+    },
+    {
+     "typ": "route_missing_agreement_reference",
+     "prio": "high",
+     "text": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "frist": null,
+     "titel": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+     "status": "open"
+    },
+    {
+     "typ": "ediel_response_risk",
+     "prio": "high",
+     "text": "Svaret ska skickas senast 2027-01-02 10:20:00 svensk tid. Kontrollera meddelandet och utkorgen. Bolaget har ingen driftkontakt som är aktiv användare, så uppgiften saknar ansvarig.",
+     "frist": "2027-01-02T09:20:00+00:00",
+     "titel": "Svarstiden har gått ut. Mottagningskvittot har inte skickats (test)",
+     "status": "open"
+    },
+    {
+     "typ": "ediel_response_risk",
+     "prio": "high",
+     "text": "Svaret på mätvärdesmeddelandet ska skickas senast 2027-01-02 10:20:42 svensk tid. Kontrollera meddelandet och utkorgen. Bolaget har ingen driftkontakt som är aktiv användare, så uppgiften saknar ansvarig.",
+     "frist": "2027-01-02T09:20:42+00:00",
+     "titel": "Svarstiden har gått ut. Beskedet om meddelandets innehåll har inte skickats (test)",
+     "status": "open"
+    }
+   ]
+  }
+ }
+}

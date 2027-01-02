@@ -1,0 +1,151 @@
+{
+ "fall": "N21",
+ "kord": "2027-01-02T10:00:15.901Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "bolaget skapas",
+   "facit": "ett",
+   "utfall": {
+    "ok": true,
+    "message": "Elhandelsbolaget skapades via canonical provisioning. Bolagsansvarig får åtkomst först efter verifierad Auth-inbjudan."
+   },
+   "ok": true
+  },
+  {
+   "kontroll": "samma organisationsnummer igen: inget andra bolag",
+   "facit": {
+    "n": 1
+   },
+   "utfall": {
+    "n": 1
+   },
+   "ok": true
+  },
+  {
+   "kontroll": "inga uppgifter från andra bolag",
+   "facit": [],
+   "utfall": [],
+   "ok": true
+  },
+  {
+   "kontroll": "alla sidor svarar",
+   "facit": [],
+   "utfall": [],
+   "ok": true
+  },
+  {
+   "kontroll": "det som saknas visas",
+   "facit": "text om vad som saknas",
+   "utfall": [
+    5,
+    0,
+    1,
+    1,
+    0,
+    0,
+    3,
+    0,
+    0
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "svar": {
+   "ok": true,
+   "message": "Elhandelsbolaget skapades via canonical provisioning. Bolagsansvarig får åtkomst först efter verifierad Auth-inbjudan."
+  },
+  "bolag": [
+   {
+    "id": "09cf38c0-c4d2-4048-b47e-ef0d7514bbc8",
+    "name": "Nytt Påhittat Elbolag AB",
+    "status": "onboarding",
+    "ediel_id": null
+   }
+  ],
+  "igen": {
+   "ok": false,
+   "message": "Kortnamnet är upptaget. Ange ett annat kortnamn."
+  },
+  "sidor": [
+   {
+    "v": "/admin",
+    "s": 200,
+    "till": null,
+    "lack": false,
+    "saknas": [
+     "byten Väntar på nätägare 0 Begäran skickad, svar saknas Negativa kvittenser 0 Avvisat - åtgärd krävs Mätv",
+     "ärden saknas 0 Öppna datakvalitetsuppgifter Kunder med åtgärd",
+     "ngar 0 Åtgärder 0 Negativa kvittenser 0 Mätvärden saknas 0 Det som väntar i bolaget Kunder som saknar uppg",
+     "från nätägare som kräver åtgärd och mätvärden som saknas",
+     "faktureringsunderlag Bolagsprofil Bolagskoppling saknas · Ediel-profil saknas Bolagets uppgifter på elmar"
+    ]
+   },
+   {
+    "v": "/admin/customers",
+    "s": 200,
+    "till": null,
+    "lack": false,
+    "saknas": []
+   },
+   {
+    "v": "/admin/company-settings",
+    "s": 200,
+    "till": null,
+    "lack": false,
+    "saknas": [
+     "Ediel-id: Saknas · Driftmiljö: Test Ert bolag är i testläge tills"
+    ]
+   },
+   {
+    "v": "/admin/ediel/anslutningsstatus",
+    "s": 200,
+    "till": null,
+    "lack": false,
+    "saknas": [
+     "Aktörstest Elleverantör · PRODAT · Teststatus saknas Elleverantör · UTILTS · Teststatus saknas"
+    ]
+   },
+   {
+    "v": "/admin/ediel/readiness",
+    "s": 200,
+    "till": null,
+    "lack": false,
+    "saknas": []
+   },
+   {
+    "v": "/admin/ediel/mailboxes",
+    "s": 200,
+    "till": null,
+    "lack": false,
+    "saknas": []
+   },
+   {
+    "v": "/admin/billing/settings",
+    "s": 200,
+    "till": null,
+    "lack": false,
+    "saknas": [
+     "Detta saknas: Webbadress till kundinformationen Webbadress til",
+     "ådgivning Kundtjänstens e-post Kundtjänst: e-post saknas , 0700000000",
+     "sationsnummer 559999-0016 Momsregistreringsnummer Saknas Adress Saknas Nummerserie för samlingsfakturor In"
+    ]
+   },
+   {
+    "v": "/admin/pricing",
+    "s": 200,
+    "till": null,
+    "lack": false,
+    "saknas": []
+   },
+   {
+    "v": "/admin/work-queue",
+    "s": 200,
+    "till": null,
+    "lack": false,
+    "saknas": []
+   }
+  ]
+ }
+}

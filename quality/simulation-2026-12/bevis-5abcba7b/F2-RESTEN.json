@@ -1,0 +1,286 @@
+{
+ "fall": "F2-RESTEN",
+ "kord": "2027-01-02T09:59:57.225Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "leveransen pågår",
+   "facit": [
+    "active"
+   ],
+   "utfall": [
+    "active"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "tre dygn mätvärden: CONTRL 1 och positivt APERAK",
+   "facit": [
+    "CONTRL1",
+    "APERAK100",
+    "CONTRL1",
+    "APERAK100",
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "utfall": [
+    "CONTRL1",
+    "APERAK100",
+    "CONTRL1",
+    "APERAK100",
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "72 kWh",
+   "facit": 72,
+   "utfall": 72,
+   "ok": true
+  },
+  {
+   "kontroll": "underlag 72 kWh, klart",
+   "facit": [
+    72,
+    "ready"
+   ],
+   "utfall": [
+    72,
+    "ready"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "ett utkast, 72 kWh, inte sänt",
+   "facit": [
+    1,
+    72,
+    null
+   ],
+   "utfall": [
+    1,
+    72,
+    null
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "moms 25 procent",
+   "facit": "25 %",
+   "utfall": {
+    "ex": 87.84,
+    "avr": 0,
+    "ink": 109.8,
+    "kwh": 72,
+    "moms": 21.96,
+    "status": "pending",
+    "sent_at": null,
+    "period_end": "2026-12-01",
+    "period_start": "2026-11-28"
+   },
+   "ok": true
+  },
+  {
+   "kontroll": "rättelsen: CONTRL 1 och positivt APERAK",
+   "facit": [
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "utfall": [
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "nytt värde gäller: 77 kWh",
+   "facit": 77,
+   "utfall": 77,
+   "ok": true
+  },
+  {
+   "kontroll": "det gamla utkastet är spärrat",
+   "facit": "billing_source_correction_required",
+   "utfall": "billing_source_correction_required",
+   "ok": true
+  },
+  {
+   "kontroll": "någon får besked om ändrat underlag",
+   "facit": "uppgift",
+   "utfall": [
+    {
+     "title": "Rättad mätuppgift för ett befintligt fakturaunderlag",
+     "status": "open",
+     "priority": "high",
+     "task_type": "billing_underlay_correction_review",
+     "description": "Nätägaren har skickat en nyare mätuppgift. Tidigare underlag: 72 kWh för 2026-11-28 00:00 till 2026-12-01 00:00. Ny uppgift: 5.25 kWh för 2026-11-29 04:00 till 2026-11-29 04:15. Underlaget ingår i en faktura och har inte ändrats. Kreditera "
+    }
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "avslut: CONTRL 1 och positivt APERAK",
+   "facit": [
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "utfall": [
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "leveransen slutar 1 december",
+   "facit": [
+    "ended",
+    "2026-11-30T23:00:00+00:00"
+   ],
+   "utfall": [
+    "ended",
+    "2026-11-30T23:00:00+00:00"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "u1": [
+   {
+    "id": "f9d8ac33-1e70-4f3c-b12a-74740cecb460",
+    "status": "ready_for_pricing",
+    "varningar": []
+   }
+  ],
+  "faktura": {
+   "utkast": {
+    "billingMonth": "2026-11",
+    "scope": {
+     "customerId": null,
+     "billingUnderlayId": null
+    },
+    "underlays": 1,
+    "alreadyPrepared": 0,
+    "candidates": 1,
+    "created": 1,
+    "blocked": 0,
+    "failed": 0,
+    "errors": [],
+    "production": {
+     "planned": 0,
+     "failed": 0,
+     "waiting": 0,
+     "withoutInvoice": 0
+    }
+   },
+   "rader": [
+    {
+     "unit": "kWh",
+     "quantity": 72,
+     "line_type": "base_price",
+     "vat_amount": 8.99,
+     "amount_ex_vat": 35.96,
+     "amount_inc_vat": 44.95,
+     "unit_price_ex_vat": 0.499444
+    },
+    {
+     "unit": "kWh",
+     "quantity": 72,
+     "line_type": "markup",
+     "vat_amount": 0.72,
+     "amount_ex_vat": 2.88,
+     "amount_inc_vat": 3.6,
+     "unit_price_ex_vat": 0.04
+    },
+    {
+     "unit": "månad",
+     "quantity": 1,
+     "line_type": "fee",
+     "vat_amount": 12.25,
+     "amount_ex_vat": 49,
+     "amount_inc_vat": 61.25,
+     "unit_price_ex_vat": 49
+    }
+   ],
+   "faktura": [
+    {
+     "ex": 87.84,
+     "avr": 0,
+     "ink": 109.8,
+     "kwh": 72,
+     "moms": 21.96,
+     "status": "pending",
+     "sent_at": null,
+     "period_end": "2026-12-01",
+     "period_start": "2026-11-28"
+    }
+   ]
+  },
+  "u2": [
+   {
+    "id": null,
+    "status": "needs_review",
+    "varningar": [
+     "billing_source_finalized_underlay_requires_correction: Mätvärdena har rättats efter att perioden fakturerats. Underlaget är oförändrat tills någon har beslutat i uppgiften om rättad mätuppgift."
+    ]
+   }
+  ],
+  "efterRattelse": {
+   "underlag": [
+    {
+     "id": "f9d8ac33-1e70-4f3c-b12a-74740cecb460",
+     "antal": 288,
+     "sista": "2026-11-30T23:00:00+00:00",
+     "forsta": "2026-11-27T23:00:00+00:00",
+     "status": "validated",
+     "total_kwh": 72,
+     "readiness_issues": [],
+     "readiness_status": "ready"
+    }
+   ],
+   "uppgifter": [
+    {
+     "title": "Rättad mätuppgift för ett befintligt fakturaunderlag",
+     "status": "open",
+     "priority": "high",
+     "task_type": "billing_underlay_correction_review",
+     "description": "Nätägaren har skickat en nyare mätuppgift. Tidigare underlag: 72 kWh för 2026-11-28 00:00 till 2026-12-01 00:00. Ny uppgift: 5.25 kWh för 2026-11-29 04:00 till 2026-11-29 04:15. Underlaget ingår i en faktura och har inte ändrats. Kreditera "
+    }
+   ]
+  },
+  "avslut": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40147:ZZ+60145:ZZ+270102:1059+71B4F1852E0252++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NA6C2EF952E914+60145:ZZ+40147:ZZ+1'UNT+3+1'UNZ+1+71B4F1852E0252'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40147:ZZ+60145:ZZ+270102:1059+B99FB5797FCCCB++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202701021059:203'DTM+178:202701021059:203'RFF+ACW:Z0593BA1501AA7741D'NAD+FR+40147:160:SVK+++++++SE'NAD+DO+60145:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789199335'RFF+LI:NAT1798883988709'UNT+12+1'UNZ+1+B99FB5797FCCCB'"
+   }
+  ],
+  "avtal": [
+   {
+    "status": "terminated",
+    "ends_at": null
+   }
+  ],
+  "uppgifter": [
+   {
+    "title": "Rättad mätuppgift för ett befintligt fakturaunderlag",
+    "status": "open",
+    "priority": "high",
+    "task_type": "billing_underlay_correction_review",
+    "description": "Nätägaren har skickat en nyare mätuppgift. Tidigare underlag: 72 kWh för 2026-11-28 00:00 till 2026-12-01 00:00. Ny uppgift: 5.25 kWh för 2026-11-29 04:00 till 2026-11-29 04:15. Underlaget ingår i en faktura och har inte ändrats. Kreditera "
+   },
+   {
+    "title": "Slutfaktura",
+    "status": "open",
+    "priority": "high",
+    "task_type": "final_invoice_pending",
+    "description": "Leveransen upphör 2026-12-01. Invänta slutavläsningen och fakturera perioden till och med slutdatumet."
+   }
+  ]
+ }
+}
