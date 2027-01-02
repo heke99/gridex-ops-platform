@@ -3,8 +3,8 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
-import { AGENT_CLIENTS, BUILD, FINGERPRINT, PACK, createProductionActivationDatabase, prepareAgentClients } from './helpers/productionActivationDatabase'
-import { APPROVER, GRIDEX, SHARED_ADDRESS, approveFully, seed, uid } from './helpers/newBusinessGateDatabase'
+import { AGENT_CLIENTS, clientSetup, BUILD, FINGERPRINT, PACK, createProductionActivationDatabase, prepareAgentClients } from './helpers/productionActivationDatabase'
+import { APPROVER, GRIDEX, GRIDEX_ACTOR, REGISTRAR, SHARED_ADDRESS, approveFully, seed, uid } from './helpers/newBusinessGateDatabase'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { applyActorTestMigrations } from './helpers/pendingMigrations'
@@ -1753,21 +1753,21 @@ it('distinguishes two source-verified Ediel identities with different names and 
 
 const escoSetting = uid(7350)
 const paired = ['supplier|PRODAT', 'esco|PRODAT']
-async function bothRoles() {
+async function bothRoles(c: typeof A = A, setting = escoSetting) {
   await seed(db, `
-    update ediel_actor_settings set application_reference='23-DDQ-PRODAT',default_application_reference='23-DDQ-PRODAT' where id='${A.setting}';
+    update ediel_actor_settings set application_reference='23-DDQ-PRODAT',default_application_reference='23-DDQ-PRODAT' where id='${c.setting}';
     insert into tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from)
-      values ('${A.company}','production','${A.actor}','energy_service_company','2026-01-01');
+      values ('${c.company}','production','${c.actor}','energy_service_company','2026-01-01');
     insert into tenant_message_capabilities(company_id,environment,message_family,message_code,direction,is_enabled,valid_from)
-      select '${A.company}','production','PRODAT',code,'outbound',true,'2026-01-01' from unnest(array['Z13','Z18']) code;
+      select '${c.company}','production','PRODAT',code,'outbound',true,'2026-01-01' from unnest(array['Z13','Z18']) code;
     insert into ediel_message_profiles(id,rule_pack_id,message_code,transaction_subtype,direction,business_process,profile_key,profile,is_enabled)
-      values ('${uid(7351)}','${PACK}','Z18','V','outbound','x','end','{"reasonForTransaction":"S17"}',true);
-    update tenant_counterparty_relations set mandate_roles=array['electricity_supplier','energy_service_company'] where id='${A.relation}';
+      values ('${uid(7351)}','${PACK}','Z18','V','outbound','x','end','{"reasonForTransaction":"S17"}',true) on conflict do nothing;
+    update tenant_counterparty_relations set mandate_roles=array['electricity_supplier','energy_service_company'] where id='${c.relation}';
     insert into ediel_actor_settings(id,company_id,environment,actor_name,role,actor_role,ediel_id,actor_ediel_id,is_active,application_reference,default_application_reference)
-      values ('${escoSetting}','${A.company}','production','Bolag','energy_service_company','energy_service_company','${A.ediel}','${A.ediel}',true,'23-DGI-PRODAT','23-DGI-PRODAT');
+      values ('${setting}','${c.company}','production','Bolag','energy_service_company','energy_service_company','${c.ediel}','${c.ediel}',true,'23-DGI-PRODAT','23-DGI-PRODAT');
     insert into canonical_ediel_profile_identities(company_id,environment,actor_role,profile_id,bound_by)
-      values ('${A.company}','production','energy_service_company','${escoSetting}','${APPROVER}');`)
-  await newApproval(A.company, true, paired)
+      values ('${c.company}','production','energy_service_company','${setting}','${APPROVER}');`)
+  await newApproval(c.company, true, paired)
 }
 
 it('keeps separate PRODAT roles, one verified EL source and unchanged acknowledgements from preparation to activation', async () => {
@@ -1950,6 +1950,50 @@ it('öppnar den nya vägen för båda rollerna när nätägaren byter adress, oc
   expect((await routesTo(45)).filter(row => row.open && row.registry === x.route)).toEqual([])
   expect(await switchProof(A.company, x.owner)).toMatchObject({ registryRouteId: moved, routeReadiness: { message_code: 'Z03', sender_settings_id: A.setting } })
   expect(await companyStates()).toEqual(before)
+}, 60_000)
+
+it('ett nytt bolag får samma nätägare öppna i båda rollerna efter sitt eget godkännande, utan nya godkännanden av nätägaren', async () => {
+  await seed(db, `update platform_actor_routes set auto_send_allowed=false where id='${network(1).route}'`)
+  const x = await verifiedOwner(45)
+  await seed(db, `insert into grid_owner_contact_channels(grid_owner_id,channel_type,email,is_enabled,is_verified,verified_at,source)
+    values ('${x.owner}','facility_information_request','kontakt@nat.test',true,true,now(),'platform_default')`)
+  await bothRoles()
+  await sync({ companyId: A.company, actorUserId: APPROVER })
+  expect(await finish(A.company, paired)).toMatchObject({ status: 'live' })
+  const open = async (company: string) => (await routesTo(45, company)).filter(row => row.open)
+  const existing = await open(A.company)
+  expect(existing.filter(row => row.family === 'PRODAT')).toHaveLength(2)
+  // Allt som plattformen har godkänt om nätägarna. Ett nytt bolag får inte ändra eller kräva något här.
+  const platform = async () => JSON.stringify([await rows('select * from platform_actor_routes order by id'), await rows('select * from ediel_certificates order by id'),
+    await rows('select * from grid_owners order by id'), await rows('select * from grid_owner_contact_channels order by id')])
+  const approved = await platform()
+
+  const C = { ...A, company: uid(7901), ediel: '11003', actor: uid(7902), relation: uid(7903), setting: uid(7904), route: uid(7905), testRoute: uid(7906), handler: uid(7907) }
+  await rows('select public.canonical_provision_company($1)', [JSON.stringify({ actor_user_id: REGISTRAR, company_id: C.company, name: 'Nytt bolag', slug: 'nytt-bolag',
+    organization_number: '999990-1235', primary_contact_email: 'kontakt@nytt.test', idempotency_key: 'nytt-bolag-prov', industry: 'electricity_supplier', metadata: { test_company: true } })])
+  await seed(db, `update companies set status='active',is_active=true where id='${C.company}';
+    insert into tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from) values ('${C.company}','production','${C.actor}','EdielId','${C.ediel}','2026-01-01');
+    insert into tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from) values ('${C.company}','production','${C.actor}','electricity_supplier','2026-01-01');
+    insert into tenant_counterparty_relations(id,company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,mandate_roles,edi_agreement_reference,edi_agreement_signed_on,svk_approved_on)
+      values ('${C.relation}','${C.company}','production','${GRIDEX_ACTOR}','ediel_transport_agent',true,'2026-01-01',array['electricity_supplier'],'avtal','2026-01-01','2026-01-01');
+    ${clientSetup(C, 2)}`)
+  // Före bolagets eget godkännande är inget öppet.
+  await sync()
+  expect(await open(C.company)).toEqual([])
+  await bothRoles(C, uid(7908))
+  await sync({ companyId: C.company, actorUserId: APPROVER })
+  // Det enda som fattas är bolagets egna villkor, aldrig något om nätägaren.
+  expect(await finish(C.company, paired)).toMatchObject({ status: 'waiting', gaps: [{ text: 'Mottagningsvillkor för kundens elproduktion saknas.' }, { text: 'Prismodell för mottagen elproduktion saknas.' }] })
+  await seed(db, `insert into gridex_production_settings.term_versions(company_id,kind,valid_from,terms_text,price_model,created_by)
+    values ('${C.company}','receipt_terms','2026-01-01','Villkor','{"model":"synthetic"}','${APPROVER}')`)
+  const finished = await finish(C.company, paired)
+  expect(finished, JSON.stringify(finished)).toMatchObject({ status: 'live' })
+  await sync()
+  expect(await open(C.company)).toEqual(existing)
+  expect(await switchProof(C.company, x.owner)).toMatchObject({ companyId: C.company, registryRouteId: x.route })
+  expect(await rows('select email from grid_owner_manual_contact_candidates_v1 where grid_owner_id=$1 and company_id is null', [x.owner])).toEqual([{ email: 'kontakt@nat.test' }])
+  expect(await open(A.company)).toEqual(existing)
+  expect(await platform()).toBe(approved)
 }, 60_000)
 
 it('öppnar den nya vägen för begäran om mätvärden när nätägaren byter adress', async () => {

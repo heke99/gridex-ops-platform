@@ -24,16 +24,24 @@ async function executeScheduledJob(request: NextRequest) {
     const { runRecipientChecks } = await import('@/lib/ediel/security/publishedRecipientRun')
     const { settleRegistryGridOwners } = await import('@/lib/actor-registry/settleRegistryGridOwners')
     const { recheckRegistryGridOwners } = await import('@/lib/actor-registry/recheckRegistryGridOwners')
+    // Changes written by a superadmin whose date has come. Fast, so always first.
+    const { applyGridOwnerAddresses, checkPlannedReceivingAddresses } = await import('@/lib/actor-registry/gridOwnerAddresses')
+    const addresses = await applyGridOwnerAddresses().catch((error: unknown) => {
+      console.error('[ediel-grid-owner-addresses]', error instanceof Error ? error.message : 'failed')
+      return { stopped: 'failed' }
+    })
     // A failure here must not stop the certificate checks. The next run tries again.
     const registry = await settleRegistryGridOwners(null, started + REGISTRY_LIMIT_MS).catch((error: unknown) => {
       console.error('[ediel-settle-registry-grid-owners]', error instanceof Error ? error.message : 'failed')
       return { stopped: 'failed' }
     })
+    await checkPlannedReceivingAddresses(started + REGISTRY_LIMIT_MS).catch((error: unknown) =>
+      console.error('[ediel-planned-receiving-addresses]', error instanceof Error ? error.message : 'failed'))
     const rechecked = await recheckRegistryGridOwners(null, started + REGISTRY_LIMIT_MS).catch((error: unknown) => {
       console.error('[ediel-recheck-registry-grid-owners]', error instanceof Error ? error.message : 'failed')
       return { stopped: 'failed' }
     })
-    return NextResponse.json({ ok: true, registry, rechecked, result: await runRecipientChecks(null, started) })
+    return NextResponse.json({ ok: true, registry, addresses, rechecked, result: await runRecipientChecks(null, started) })
   } catch (error) {
     return internalApiError({ context: 'ediel-recipient-checks-cron', error, code: 'ediel_recipient_checks_failed', message: 'Nätägarnas certifikat kunde inte kontrolleras.' })
   }

@@ -101,6 +101,6 @@ it('räknar tiden från jobbets start, så att registret och kontrollerna ryms t
     // Tog registret hela tiden börjar ingen kontroll alls.
     seconds = 160; calls.length = 0
     expect(await run()).toMatchObject({ registry: { stopped: 'time' }, result: { checked: 0, stopped: 'time' } })
-    expect(calls).toEqual(['ediel_settle_registry_grid_owners_v1'])
+    expect(calls).toEqual(['ediel_apply_grid_owner_addresses_v1', 'ediel_settle_registry_grid_owners_v1'])
   } finally { vi.useRealTimers() }
 })
