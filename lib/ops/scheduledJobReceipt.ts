@@ -48,6 +48,39 @@ function failed(value: unknown): boolean {
   )
 }
 
+// Only inspect known, current-run summaries. Reasons from individual rows may
+// contain private data. Compare them in memory, never log or persist them.
+function blockedBatch(rows: unknown) {
+  if (!Array.isArray(rows) || rows.length === 0) return 0
+  const reason = fields(rows[0]).reason
+  if (typeof reason !== 'string' || !reason.trim()) return 0
+  return rows.every((row) => {
+    const part = fields(row)
+    const status = part.outcome ?? part.status
+    return (status === 'blocked' || status === 'held') && part.reason === reason
+  }) ? rows.length : 0
+}
+
+function blockedStage(path: string, summary: Record<string, unknown>, result: Record<string, unknown>) {
+  const count = blockedBatch(summary.results) || blockedBatch(result.results) || blockedBatch(summary.result)
+  if (count) return { stage: 'results', count }
+  if (path !== '/api/cron/ediel/recipient-checks') return null
+
+  // These RPCs provide counts, not reasons. Alert on *any* fully held stage
+  // without claiming a shared cause. A contact correction can be committed
+  // for the very same owner whose verification was held (migration 680682).
+  const registry = fields(summary.registry)
+  const rechecked = fields(summary.rechecked)
+  for (const [stage, held, progressed] of [
+    ['registry', registry.held, registry.verified],
+    ['rechecked', rechecked.held, rechecked.switching || rechecked.metering],
+    ['recipients', result.held, result.checked || result.unclear],
+  ] as const) {
+    if (typeof held === 'number' && held > 0 && !progressed) return { stage, count: held }
+  }
+  return null
+}
+
 async function completed(path: string, response: Response) {
   if (!response.ok || response.status === 207) return false
   const body: unknown = await response
@@ -58,6 +91,11 @@ async function completed(path: string, response: Response) {
   const summary = fields(body)
   if (failed(summary.result)) return false
   const result = fields(summary.result)
+  const blocked = blockedStage(path, summary, result)
+  if (blocked) {
+    console.error('gridex_scheduled_job_all_blocked', { path, ...blocked })
+    return false
+  }
   switch (path.split('?')[0]) {
     case '/api/internal/webhooks/dispatch': {
       const data = fields(summary.data)
