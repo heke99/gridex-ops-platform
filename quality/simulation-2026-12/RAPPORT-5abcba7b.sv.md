@@ -6,7 +6,18 @@ Kördes 2027-01-02 i min egen lokala testmiljö med exakt den här versionen. Al
 
 **Ett fel stoppar första kunden om priset skrivs för hand och bolaget ska skicka avtalet självt.** Med avtal från prislistan, eller om superadmin skickar avtalet, går kedjan igenom i testmiljön. Produktionsläget är inte provat.
 
-## Felet som stoppar
+## Tillägg: uppgifter från den andra chatten
+
+Uppgifterna nedan kommer från den andra chatten. Jag har inte kontrollerat dem själv.
+- I produktion har rollerna `pricing_manager` och `super_admin` rättigheten `contracts.create`.
+- Ägaren har enligt uppgift beslutat 2027-01-01 att bolagsägare, bolagsadministratör och kundtjänst får skicka avtal men inte skapa eller ändra priser och villkor. Då är stoppet vid handskrivet pris avsett och inte ett fel.
+- Första kunden ska enligt uppgift gå via prislistan. Den vägen är rätt i mina prov: länken skickades när ägaren registrerade kunden.
+
+Eget fynd: migreringarna ger inte `pricing_manager` rättigheten `contracts.create`, men produktionen uppges ha den. En databas som byggs från migreringarna får alltså andra rättigheter än produktionen.
+
+Inte provat: handskrivet pris med rollen `pricing_manager` och produktionens rättigheter.
+
+## Stoppet vid handskrivet pris, som det såg ut i provet
 
 **Bolagets egna personer kan inte skicka ett avtal med handskrivet pris för underskrift.**
 - Gäller fast pris, timpris, kvartspris och månadspris, både som bolagsägare och kundtjänst, och i båda bolagen.
