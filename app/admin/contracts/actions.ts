@@ -20,6 +20,7 @@ import { commercialComponentAsPriceComponent, isUnconditionalComponent } from "@
 import { toSafeContractErrorPersisted } from "@/lib/errors/safeActionErrors";
 import { INVOICE_FEE_REFUSED_MESSAGE, invoiceFeeRefused } from "@/lib/customer-contracts/invoiceFeeRule";
 import { parseAdminContractForm } from "@/lib/contracts/adminContractSchema";
+import { todayInStockholm } from "@/lib/customer-contracts/signingMethod";
 import { requireContractPermissionAction } from "@/lib/contracts/permissions";
 import { contractLifecycleError, type ContractLifecycleRpcResult } from "@/lib/contracts/lifecycleErrors";
 import { archiveContractProduct, deleteContractProduct } from "@/lib/contracts/adminMutations";
@@ -927,6 +928,7 @@ export async function pauseContractOfferAction(formData: FormData) {
 
 export async function publishContractVersionAction(formData: FormData) {
   const companyId = getString(formData, "company_id") || null;
+  let startsLater: string | null = null;
   try {
     const actor = await requireContractPermissionAction("contracts.publish", companyId);
     await requireContractPermissionAction("pricing.publish", companyId);
@@ -957,6 +959,11 @@ export async function publishContractVersionAction(formData: FormData) {
         "Avtalsversionen kunde inte publiceras.",
       );
     }
+    // Den låsta versionen syns i kundregistreringen först när den interna försäljningen är publicerad.
+    // Databasen kräver samma rättigheter som ovan och gör om sina kontroller. Hemsidan ingår inte.
+    const validFrom = (data as { offer?: { valid_from?: string | null } } | null)?.offer?.valid_from ?? null;
+    if (validFrom && validFrom > todayInStockholm()) startsLater = validFrom;
+    else await publishContractChannel({ companyId, offerId, channel: "internal", actorUserId: actor.userId });
     revalidateContractSurfaces(companyId);
   } catch (error) {
     unstable_rethrow(error)
@@ -971,8 +978,9 @@ export async function publishContractVersionAction(formData: FormData) {
   }
   redirectBack({
     companyId,
-    success:
-      "Avtalsversionen kontrollerades och publicerades internt med samma låsta pris- och produktidentitet.",
+    success: startsLater
+      ? `Avtalet är kontrollerat och låst. Det gäller från ${startsLater}. Ta det i bruk här den dagen, så går det att välja när du registrerar en kund.`
+      : "Avtalet är kontrollerat och i bruk. Det går nu att välja när du registrerar en kund.",
   });
 }
 

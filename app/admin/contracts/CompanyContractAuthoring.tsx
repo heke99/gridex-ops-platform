@@ -13,7 +13,9 @@ const VIEWS: ContractAdminView[] = ["draft", "active", "paused", "closed"];
 const LINK = "rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700";
 
 function ActivateForm({ companyId, offer }: { companyId: string; offer: ContractOfferRow }) {
-  if (!contractLifecycleAllows(offer.lifecycle_status, "publish_version")) return null;
+  // Ett låst avtal med senare startdatum syns inte i kundregistreringen förrän det tas i bruk.
+  const waiting = offer.lifecycle_status === "published" && !offer.internally_sellable_now;
+  if (!waiting && !contractLifecycleAllows(offer.lifecycle_status, "publish_version")) return null;
   return (
     <form action={publishContractVersionAction}>
       <input type="hidden" name="company_id" value={companyId} />
@@ -93,7 +95,7 @@ export default async function CompanyContractAuthoring({
                 <div>
                   <strong className="text-sm text-slate-950">{offer.name}</strong>
                   <p className="mt-1 text-xs text-slate-600">
-                    {offer.lifecycle_status === "published" ? "I bruk" : CONTRACT_LIFECYCLE_LABELS[offer.lifecycle_status ?? "draft"]}
+                    {offer.lifecycle_status === "published" ? (offer.internally_sellable_now ? "I bruk" : "Kontrollerat, inte i bruk") : CONTRACT_LIFECYCLE_LABELS[offer.lifecycle_status ?? "draft"]}
                     {offer.version_number ? ` · version ${offer.version_number}` : ""}
                   </p>
                 </div>
