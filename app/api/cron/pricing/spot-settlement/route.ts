@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { internalApiError } from '@/lib/http/apiError'
 import { ensureSpotPricesForBillingMonth, normalizeSpotAutoImportAreas, normalizeSpotAutoImportMonth } from '@/lib/pricing/spot/spotImportScheduler'
 import { lockSpotSettlementMonth } from '@/lib/pricing/spot/settlementLocker'
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -54,8 +55,8 @@ export async function POST(request: NextRequest) {
           reason: 'monthly_settlement_cron',
         }))
       } catch (error) {
-        // Return a code only; the detail goes to the server log.
-        console.error('[spot-settlement] area lock failed', { priceArea, billingMonth, error })
+        // Behåll elområde och månad utan att skriva ut feltexten.
+        console.error('[spot-settlement] area lock failed', { priceArea, billingMonth, code: serverErrorCode(error) })
         failedAreas.push({ price_area: priceArea, error: 'spot_settlement_area_lock_failed' })
       }
     }

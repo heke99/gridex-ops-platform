@@ -3,6 +3,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { processDueApprovedInvoiceRetries } from '@/lib/billing/invoiceApprovedDispatch'
 import { processPendingInvoiceProviderEvents, retryReviewableInvoiceProviderEvents } from '@/lib/billing/providerEventProcessor'
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -50,7 +51,7 @@ async function run(request: NextRequest) {
       return await execute()
     } catch (error) {
       const traceId = randomUUID()
-      console.error('[invoice-export-retry-cron] step failed', { step, traceId, error })
+      console.error('[invoice-export-retry-cron] step failed', { step, traceId, code: serverErrorCode(error) })
       failedSteps.push({ step, trace_id: traceId })
       return null
     }

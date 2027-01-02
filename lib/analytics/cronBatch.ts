@@ -1,3 +1,4 @@
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 import { randomUUID } from 'node:crypto'
 import { NextResponse } from 'next/server'
 
@@ -11,7 +12,7 @@ function errorCode(error: unknown): string {
 /**
  * JOBS-02: runs one scheduled analytics job per tenant in roster order. A failing
  * tenant is logged with a trace id and reported; it never stops later tenants.
- * Error details stay in the server log, never in the cron response.
+ * The server log keeps only a technical code and identifiers. Error text is omitted.
  */
 export async function runAnalyticsCompanyBatch<T extends Record<string, unknown>>(
   job: string,
@@ -47,9 +48,8 @@ export async function runAnalyticsCompanyBatch<T extends Record<string, unknown>
       event: 'analytics_cron_company_failed',
       job,
       companyId,
-      code: failure.code,
+      code: serverErrorCode(error) ?? 'analytics_company_step_failed',
       trace_id: failure.trace_id,
-      error: error instanceof Error ? error.message : (error as { message?: unknown } | null)?.message ?? String(error),
     })
     failed.push(failure)
   }
@@ -71,9 +71,8 @@ export function analyticsCronFailure(job: string, error: unknown) {
   console.error('[analytics-cron] run failed', {
     event: 'analytics_cron_failed',
     job,
-    code: errorCode(error),
+    code: serverErrorCode(error) ?? 'analytics_cron_failed',
     trace_id: traceId,
-    error: error instanceof Error ? error.message : (error as { message?: unknown } | null)?.message ?? String(error),
   })
   return NextResponse.json({ ok: false, error: 'Analyskörningen kunde inte starta.', code: 'analytics_cron_failed', trace_id: traceId }, { status: 500 })
 }

@@ -88,6 +88,7 @@ describe('#9 cron steps are isolated', () => {
   })
 
   it('a throwing early step does not skip POA expiry, Z01 SLA or switch activation', async () => {
+    vi.mocked(console.error).mockClear()
     calls.fail.add('customerOperations')
     calls.fail.add('exactAddressResolution')
     const response = await call()
@@ -99,6 +100,21 @@ describe('#9 cron steps are isolated', () => {
     expect(body.result.poaExpiry).toEqual({ ok: true })
     expect(body.result.customerOperations).toMatchObject({ failed: true, code: 'customer_operation_step_failed' })
     expect(JSON.stringify(body)).not.toContain('exploded')
+    const logs = vi.mocked(console.error).mock.calls
+    expect(logs.length).toBe(2)
+    expect(logs.map(([, fields]) => Object.keys(fields).sort())).toEqual([
+      ['code', 'step', 'traceId'], ['code', 'step', 'traceId'],
+    ])
+  })
+
+  it('reports an invalid automation account with an issue code only', async () => {
+    calls.configOk = false
+    vi.mocked(console.error).mockClear()
+    await call()
+    expect(console.error).toHaveBeenCalledWith(
+      '[customer-operations-cron] automation user configuration invalid',
+      { issue: 'missing_automation_user' },
+    )
   })
 
   it('a step whose schema is not deployed is skipped, not a failure', async () => {

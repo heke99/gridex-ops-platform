@@ -11,6 +11,7 @@ import { sweepActorTestWatch } from '@/lib/ediel/sla/actorTestWatch'
 import { advanceWithdrawalWatches } from '@/lib/ediel/sla/withdrawalWatch'
 import { sweepHeldAreaReplies } from '@/lib/ediel/lastResort/areaRetry'
 import { internalApiError } from '@/lib/http/apiError'
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -26,7 +27,7 @@ async function executeScheduledJob(request: NextRequest) {
   }
   // NY.68: ärenden om hållna meddelanden, kod 110 och tvåveckorsgränsen. De behöver inte automationskontot och körs först.
   const actorTests = await sweepActorTestWatch().catch((error: unknown) => {
-    console.error('[ediel-ack-deadlines] actor test watch failed', { reason: error instanceof Error ? error.message : 'unknown' })
+    console.error('[ediel-ack-deadlines] actor test watch failed', { code: serverErrorCode(error) })
     return null
   })
   try {
@@ -39,7 +40,7 @@ async function executeScheduledJob(request: NextRequest) {
     // Rad 230 (PROV.A27): bevakningarna för osäker leverans prövas mot sina avtalsfrister.
     // Ett fel där får inte dölja kvittensklockornas resultat.
     const withdrawals = await advanceWithdrawalWatches({ limit: 100 }).catch((error: unknown) => {
-      console.error('[ediel-ack-deadlines] withdrawal watches failed', { reason: error instanceof Error ? error.message : 'unknown' })
+      console.error('[ediel-ack-deadlines] withdrawal watches failed', { code: serverErrorCode(error) })
       return null
     })
     // 13.1. Kör efter larmen så att ett omprov aldrig fördröjer aviseringen.

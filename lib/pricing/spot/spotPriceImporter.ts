@@ -1,3 +1,4 @@
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { PRICE_AREAS, isPriceArea, type PriceArea, type SpotPriceInterval } from '@/lib/pricing/types'
@@ -111,7 +112,7 @@ async function emitMarketEvent(input: MarketEvent | MarketEvent[]): Promise<void
   const { error } = await supabaseService.from('canonical_energy_flow_events').insert(rows)
   if (error) {
     for (const event of Array.isArray(input) ? input : [input]) {
-      console.error('[spot-price-import] audit_event_failed', { eventType: event.eventType, error })
+      console.error('[spot-price-import] audit_event_failed', { eventType: event.eventType, code: serverErrorCode(error) })
     }
   }
 }

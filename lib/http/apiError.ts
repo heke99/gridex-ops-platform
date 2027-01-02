@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { NextResponse } from 'next/server'
-import { safeLogError, sanitizeLogMetadata } from '@/lib/logging/redaction'
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 
 export type PublicApiError = {
   error: string
@@ -23,12 +23,19 @@ export function isSchemaError(error: unknown): boolean {
 
 export function traceApiError(context: string, error: unknown, metadata: Record<string, unknown> = {}) {
   const traceId = randomUUID()
-  const safeError = safeLogError(error)
+  // Bara fasta felkoder och avgränsade nätverksuppgifter. Feltext och metadata kan vara ärendetext.
+  const login = context === 'login_unavailable'
+  const errorName = metadata.errorName
+  const networkCode = metadata.networkCode
   console.error(`[${context}] failed`, {
     traceId,
-    code: safeError.code,
-    error: safeError.message,
-    ...sanitizeLogMetadata(metadata),
+    code: serverErrorCode(error),
+    ...(login ? {
+      errorName: typeof errorName === 'string' && /^(AuthApiError|AuthRetryableFetchError|TypeError|AbortError|TimeoutError)$/.test(errorName) ? errorName : null,
+      networkCode: typeof networkCode === 'string' && /^(ECONNREFUSED|ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN|UND_ERR_CONNECT_TIMEOUT)$/.test(networkCode) ? networkCode : null,
+      networkFailure: metadata.networkFailure === true,
+      status: typeof metadata.status === 'number' && Number.isInteger(metadata.status) && metadata.status >= 0 && metadata.status <= 599 ? metadata.status : null,
+    } : {}),
   })
   return traceId
 }

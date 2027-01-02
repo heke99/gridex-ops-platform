@@ -5,6 +5,7 @@ import { retryPendingProductionApprovals } from '@/lib/ediel/productionAttestati
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { processCompanyProvisioningJobs } from '@/lib/tenant/provisioningWorker'
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -43,7 +44,7 @@ async function run(request: NextRequest) {
     })
     // Bolag som en superadmin har godkänt och som väntade på en uppgift aktiveras när den finns.
     const productionApprovals = await retryPendingProductionApprovals().catch((error: unknown) => {
-      console.error('[tenant-provisioning-cron] production approvals failed', { error })
+      console.error('[tenant-provisioning-cron] production approvals failed', { code: serverErrorCode(error) })
       return null
     })
     const verifiedGridOwnerRoutes = await syncVerifiedGridOwnerRoutes().catch(() => {
@@ -54,7 +55,7 @@ async function run(request: NextRequest) {
     return NextResponse.json({ ok, result, productionApprovals, verifiedGridOwnerRoutes }, { status: ok ? 200 : 503 })
   } catch (error) {
     const traceId = randomUUID()
-    console.error('[tenant-provisioning-cron] failed', { traceId, error })
+    console.error('[tenant-provisioning-cron] failed', { traceId, code: serverErrorCode(error) })
     return NextResponse.json({
       ok: false,
       code: 'tenant_provisioning_failed',

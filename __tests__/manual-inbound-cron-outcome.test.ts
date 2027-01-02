@@ -53,7 +53,7 @@ describe('manual inbound cron response', () => {
     })
     expect(JSON.stringify(body)).not.toContain(privateError)
     expect(console.error).toHaveBeenCalledWith('[manual-inbound-cron] Poll errors', {
-      traceId: body.trace_id, count: 1, errors: [privateError],
+      traceId: body.trace_id, count: 1,
     })
   })
 

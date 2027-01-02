@@ -11,6 +11,7 @@ import {
 import { purgeExpiredEnergyLookupCache } from '@/lib/energy/websiteResolutionCache'
 import { withAutomationLock } from '@/lib/automation/locks'
 import { supabaseService } from '@/lib/supabase/service'
+import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -59,7 +60,7 @@ async function executeScheduledJob(request: NextRequest) {
       return NextResponse.json({ ok: false, code: error.code }, { status: 409 })
     }
     const traceId = randomUUID()
-    console.error('[svk-geometry-import-cron] failed', { traceId, error })
+    console.error('[svk-geometry-import-cron] failed', { traceId, code: serverErrorCode(error) })
     return NextResponse.json({ ok: false, error: 'Importen kunde inte återupptas.', code: 'svk_import_resume_failed', trace_id: traceId }, { status: 500 })
   }
 }
