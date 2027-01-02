@@ -82,7 +82,7 @@ jobs:
             if actual['object']['sha'] != sha: raise SystemExit('native_owner_custody_mismatch')
           print('Own new-epoch slot/IDs/files/producer GET_MATCH verified.')
           PY
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
