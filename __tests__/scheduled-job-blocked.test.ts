@@ -68,6 +68,23 @@ describe('scheduled work returning HTTP 200 without progress', () => {
     expect(console.error).not.toHaveBeenCalled()
   })
 
+  const full = '/api/cron/ediel/actor-readiness?mode=full'
+  const routes = { prepared: 0, opened: 0, held: 129, failed: 0, remaining: 0, heldReasons: { [privateReason]: 129 } }
+  it.each([
+    { summary: routes, ok: false },
+    { summary: { ...routes, heldReasons: {} }, ok: false },
+    { summary: { ...routes, remaining: 2, heldReasons: { [privateReason]: 129, next_run: 2 } }, ok: false },
+    { summary: { ...routes, heldReasons: { first: 1, second: 128 } }, ok: true },
+    { summary: { ...routes, held: 0, remaining: 4, heldReasons: { next_run: 4 } }, ok: true },
+    { summary: { ...routes, prepared: 1 }, ok: true },
+    { summary: { ...routes, opened: 1 }, ok: true },
+  ])('inspects actual grid-owner route counts in the full actor run %#', async ({ summary, ok }) => {
+    await run({ mode: 'full', result: { actor_readiness: { ok: true, gridOwnerRoutes: summary } } }, ok, full)
+    if (ok) expect(console.error).not.toHaveBeenCalled()
+    else expect(console.error).toHaveBeenCalledExactlyOnceWith('gridex_scheduled_job_all_blocked',
+      { path: full, stage: 'gridOwnerRoutes', count: 129 })
+  })
+
   it('does not apply the grid owner counters to an unrelated job', async () => {
     await run({ result }, true, '/api/cron/gdpr/ai-retention')
   })

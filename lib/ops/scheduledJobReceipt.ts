@@ -64,6 +64,17 @@ function blockedBatch(rows: unknown) {
 function blockedStage(path: string, summary: Record<string, unknown>, result: Record<string, unknown>) {
   const count = blockedBatch(summary.results) || blockedBatch(result.results) || blockedBatch(summary.result)
   if (count) return { stage: 'results', count }
+  if (path === '/api/cron/ediel/actor-readiness?mode=full') {
+    // The full run can report ok even though no route could be opened.
+    // next_run counts outstanding work only. A held provision may have no
+    // reason in the unmoved-address list, so don't require that list to exist.
+    const routes = fields(fields(result.actor_readiness).gridOwnerRoutes)
+    const reasons = Object.entries(fields(routes.heldReasons))
+      .filter(([key, n]) => key !== 'next_run' && nonzero(n))
+    if (typeof routes.held === 'number' && routes.held > 0 && !routes.opened && !routes.prepared && reasons.length <= 1) {
+      return { stage: 'gridOwnerRoutes', count: routes.held }
+    }
+  }
   if (path !== '/api/cron/ediel/recipient-checks') return null
 
   // These RPCs provide counts, not reasons. Alert on *any* fully held stage
