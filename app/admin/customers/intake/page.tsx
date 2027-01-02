@@ -6,6 +6,7 @@ import CustomerIntakeForm from "@/components/admin/customers/CustomerIntakeForm"
 import CustomerIntakeWorkspace from "@/components/admin/customers/CustomerIntakeWorkspace";
 import CustomerActionsMenu from "@/components/admin/customers/CustomerActionsMenu";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getAdminPageRequirement } from "@/lib/admin/accessModel";
 import { requireAdminPageKeyAccess } from "@/lib/admin/guards";
 import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions";
 import {
@@ -42,8 +43,7 @@ async function safeLoad<T>(
 
 export default async function CustomerIntakePage({ searchParams }: { searchParams: Promise<{ mode?: string; new?: string; request_result?: string; customer_id?: string }> }) {
   const query = await searchParams;
-  const mode = query.mode === "bulk" ? "bulk" : "manual";
-  // Registering a customer is a write action: the same page key as the menu item.
+    // Registering a customer is a write action: the same page key as the menu item.
   const access = await requireAdminPageKeyAccess("customers.intake");
 
   const supabase = await createSupabaseServerClient();
@@ -58,10 +58,14 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
       <main className="p-4 sm:p-6"><p className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Välj ett bolag innan du registrerar eller importerar kunder.</p></main>
     </div>;
   }
-  const canRegister = await canPresentOperationalAction({ allOf: ["customers.write"] }, companyId);
+  const canRegister = await canPresentOperationalAction(getAdminPageRequirement("customers.intake"), companyId);
+  // Kundtjänst registrerar en kund i taget med avtal från prislistan.
+  const canChangeCustomers = canPresentAdminLink(access, { allOf: ["customers.write"] });
+  const mode = query.mode === "bulk" && canChangeCustomers ? "bulk" : "manual";
   const canReadCustomers = canPresentAdminLink(access, { anyOf: ["customers.read", "masterdata.read"] });
   const canOpenContracts = canPresentAdminLink(access, { anyOf: ["contracts.read"] });
   const nextStepAccess = {
+    canChangeCustomers,
     canReadCustomer: canReadCustomers,
     canReadContracts: canReadCustomers && canPresentAdminLink(access, { anyOf: ["contracts.read"] }),
     canReadInfoRequests: canPresentAdminLink(access, { anyOf: ["customers.read", "poa.read", "metering.read"] }),
@@ -197,7 +201,7 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
             priceAreas={priceAreas.map((area) => ({ code: area.code, name: area.name }))}
             contractOffers={serializedOffers}
           />}
-          bulk={<CustomerBulkImportPanel example={bulkExample} contractOffers={serializedOffers.map((offer) => ({ id: offer.id, name: offer.name, campaign_name: offer.campaign_name }))} />}
+          bulk={canChangeCustomers ? <CustomerBulkImportPanel example={bulkExample} contractOffers={serializedOffers.map((offer) => ({ id: offer.id, name: offer.name, campaign_name: offer.campaign_name }))} /> : null}
         /> : <p className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-700">En behörig handläggare behöver registrera eller importera kunden. Bolaget behöver också vara aktivt.</p>}
       </div>
     </div>

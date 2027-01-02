@@ -1,5 +1,5 @@
 // Ägarbeslut 2027-01-02: bolagets ägare och bolagsansvariga skapar egna avtal och skickar dem för underskrift.
-// Kundtjänst skickar bara sparade avtal. Ingen når ett annat bolag.
+// Kundtjänst registrerar nya kunder med avtal från prislistan och skickar avtalet. Ingen når ett annat bolag.
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
@@ -11,6 +11,10 @@ import { installJourneyMigrations } from './helpers/collection13Journey'
 import { publishContractVersionAction, saveContractOfferAction } from '@/app/admin/contracts/actions'
 import { sendContractSignatureLinkAction } from '@/app/admin/customers/[id]/contracts/[contractId]/signature/actions'
 import { createCustomerAction } from '@/app/admin/customers/actions.part-3'
+import { previewCustomerImportAction } from '@/app/admin/customers/actions.part-4'
+import { mergeCustomersAction } from '@/app/admin/customers/duplicates/actions'
+import { listIntakeGridOwners, listIntakePriceAreas } from '@/lib/grid-owners/intakeGridOwners'
+import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { initialIntakeActionState } from '@/app/admin/customers/actionState'
 import { getRoleProfilePermissions } from '@/lib/admin/accessModel'
 import { listContractOffers } from '@/lib/customer-contracts/db'
@@ -148,19 +152,25 @@ function person(n: number) {
   const sum = [...body].reduce((total, digit, i) => { const v = Number(digit) * (i % 2 === 0 ? 2 : 1); return total + (v > 9 ? v - 9 : v) }, 0)
   return '19' + body + (10 - sum % 10) % 10
 }
-async function register(company: typeof A | typeof B, price: { offer: string } | { type: Type }) {
+type Price = { offer: string } | { type: Type }
+function intakeForm(company: typeof A | typeof B, price: Price, extra: Record<string, string> = {}) {
   const point = gs1(++customers), email = point + '@example.invalid'
   const form = new FormData()
   for (const [k, v] of Object.entries({
     companyId: company.id, intakeFlowType: 'switch', customerType: 'private', firstName: 'Syntetisk', lastName: 'Kund' + customers,
     personalNumber: person(customers), email, street: 'Provgatan ' + customers, postalCode: '12345', city: 'Provstad', country: 'SE',
     facilityId: point, meterPointId: point, gridAreaCode: 'TES', gridOwnerId: company.grid, priceAreaCode: 'SE3',
-    requestedStartMode: 'specific_date', contractStartDate: new Date(Date.now() + 45 * 86_400_000).toISOString().slice(0, 10), contractSigningMethod: 'draft', invoiceFeeSek: '0',
+    requestedStartMode: 'specific_date', contractStartDate: new Date(Date.now() + 45 * 86_400_000).toISOString().slice(0, 10), contractSigningMethod: 'draft',
     ...('offer' in price ? { contractOfferId: price.offer } : {
-      contractTypeOverride: price.type, overrideReason: 'Provavtal', monthlyFeeSek: '30',
+      contractTypeOverride: price.type, overrideReason: 'Provavtal', monthlyFeeSek: '30', invoiceFeeSek: '0',
       ...(price.type === 'fixed' ? { fixedPriceOrePerKwh: '117' } : { spotMarkupOrePerKwh: '5' }),
     }),
+    ...extra,
   })) form.set(k, v)
+  return { form, email }
+}
+async function register(company: typeof A | typeof B, price: Price, extra: Record<string, string> = {}) {
+  const { form, email } = intakeForm(company, price, extra)
   const result = await createCustomerAction(initialIntakeActionState, form)
   expect(result.status, JSON.stringify(result)).toBe('success')
   const sign = new FormData()
@@ -168,7 +178,7 @@ async function register(company: typeof A | typeof B, price: { offer: string } |
   sign.set('contract_id', result.createdContractId!)
   sign.set('signature_command_id', randomUUID())
   sign.set('recipient_email', email)
-  return { contract: result.createdContractId!, send: () => outcome(sendContractSignatureLinkAction(sign)) }
+  return { result, customer: result.createdCustomerId!, contract: result.createdContractId!, send: () => outcome(sendContractSignatureLinkAction(sign)) }
 }
 const requests = async (contract: string) => (await rows('select 1 from customer_contract_signature_requests where customer_contract_id=$1', [contract])).length
 
@@ -198,7 +208,7 @@ it.each([['kundtjänst', AGENT], ['kundtjänstchef', MANAGER]])('%s skickar spar
   const [offer] = await listContractOffers({ companyId: A.id, activeOnly: true })
   expect((await publish(A.id, offer.id)).message).toContain('error=')
   expect(await rows('select id from contract_offers')).toEqual(before)
-  // Kundtjänst registrerar inte kunder. Deras chef gör det, och båda möter samma stopp för eget pris.
+  // Chefen kan som förut spara ett utkast med eget pris. Ingen av dem får skicka det.
   stack.signIn(MANAGER, A.id)
   const own = await register(A, { type: 'fixed' })
   const listed = await register(A, { offer: offer.id })
@@ -234,4 +244,65 @@ it('ägarens rätt i ett bolag gäller inte i ett annat, inte ens för den som h
   const own = await register(B, { type: 'fixed' })
   expect((await own.send()).message).toContain('färdigställa')
   expect(await requests(own.contract)).toBe(0)
+}, 300_000)
+
+const org = (n: number) => {
+  const body = '556900' + String(100 + n).padStart(3, '0')
+  const sum = [...body].reduce((total, digit, i) => { const v = Number(digit) * (i % 2 === 0 ? 2 : 1); return total + (v > 9 ? v - 9 : v) }, 0)
+  return body + (10 - sum % 10) % 10
+}
+const business = (n: number) => ({ customerType: 'business', firstName: '', lastName: '', personalNumber: '', companyName: 'Provföretaget ' + n + ' AB', orgNumber: org(n) })
+const moveIn = () => ({ intakeFlowType: 'move_in', requestedStartMode: '', moveInDate: new Date(Date.now() + 45 * 86_400_000).toISOString().slice(0, 10) })
+
+it.each([['kundtjänst', AGENT], ['kundtjänstchef', MANAGER]])('%s registrerar privatkund och företag, byte och inflytt, och skickar avtalet', async (name, user) => {
+  stack.signIn(user, A.id)
+  const [offer] = await listContractOffers({ companyId: A.id, activeOnly: true })
+  await expect(requireAdminPageKeyAccess('customers.intake')).resolves.toMatchObject({ userId: user })
+  expect((await listIntakeGridOwners(A.id, user)).length).toBeGreaterThan(0)
+  expect((await listIntakePriceAreas(A.id, user)).length).toBeGreaterThan(0)
+  const step = user === AGENT ? 0 : 2
+  for (const [label, extra] of [['privat byte', {}], ['privat inflytt', moveIn()], ['företag byte', business(step)], ['företag inflytt', { ...business(step + 1), ...moveIn() }]] as const) {
+    const saved = await register(A, { offer: offer.id }, extra)
+    const [row] = await rows(`select c.company_id, c.customer_type, k.status, (select count(*)::int from metering_points m join customer_sites s on s.id=m.site_id where s.customer_id=c.id) as points
+      from customers c join customer_contracts k on k.customer_id=c.id where k.id=$1`, [saved.contract])
+    expect(row, name + label).toMatchObject({ company_id: A.id, customer_type: label.startsWith('privat') ? 'private' : 'business', status: 'draft', points: 1 })
+    expect((await saved.send()).message, name + label).toContain('sent=1')
+    expect(await requests(saved.contract), name + label).toBe(1)
+  }
+  // Länken kan också skickas direkt när kunden skapas.
+  const direct = await register(A, { offer: offer.id }, { contractSigningMethod: 'send_for_signing' })
+  expect(direct.result.signingLinkSkipReason).toBeNull()
+  expect(await requests(direct.contract)).toBe(1)
+}, 300_000)
+
+it('kundtjänst kan inte registrera i ett annat bolag, sätta pris, ändra, importera eller slå ihop kunder', async () => {
+  stack.signIn(AGENT, A.id)
+  const [offer] = await listContractOffers({ companyId: A.id, activeOnly: true })
+  const before = await rows('select id,company_id,updated_at from customers order by id')
+  const refused = async (price: Price, extra: Record<string, string> = {}) => {
+    const result = await createCustomerAction(initialIntakeActionState, intakeForm(A, price, extra).form)
+    expect(result.status).toBe('error')
+    return result.fieldErrors
+  }
+  for (const type of TYPES) expect(await refused({ type })).toHaveProperty('contractOfferId')
+  for (const extra of [{ monthlyFeeSek: '0' }, { fixedPriceOrePerKwh: '1' }, { bindingMonths: '12' }, { optionalFeeLines: 'Rabatt | -100 | sek' }, { overrideReason: 'Rabatt' }]) {
+    expect(await refused({ offer: offer.id }, extra), JSON.stringify(extra)).toHaveProperty('contractOfferId')
+  }
+  expect(await refused({ offer: offer.id }, { duplicateResolution: 'update_existing' })).toHaveProperty('duplicateResolution')
+  expect(await refused({ offer: offer.id }, { contractSigningMethod: 'uploaded_signed' })).toHaveProperty('contractSigningMethod')
+  const merge = new FormData()
+  merge.set('primaryCustomerId', String(before[0].id)); merge.append('sourceCustomerIds', String(before[1].id)); merge.set('reason', 'Prov')
+  await expect(mergeCustomersAction(merge)).rejects.toThrow('Forbidden')
+  expect(JSON.stringify(await outcome(previewCustomerImportAction({} as never, new FormData())))).not.toContain('"status":"success"')
+  await expect(requireAdminPageKeyAccess('users.list')).rejects.toThrow()
+  const [rights] = await rows<{ erase: boolean; write: boolean; create: boolean; price: boolean; register: boolean; other: boolean }>(`select gridex_actor_has_company_permission($1,$2,'customers.erasure.execute') erase,
+    gridex_actor_has_company_permission($1,$2,'customers.write') as write, gridex_actor_has_company_permission($1,$2,'contracts.create') as create, gridex_actor_has_company_permission($1,$2,'pricing.write') price,
+    gridex_actor_has_company_permission($1,$2,'customers.register') register, gridex_actor_has_company_permission($1,$3,'customers.register') other`, [AGENT, A.id, B.id])
+  expect(rights).toEqual({ erase: false, write: false, create: false, price: false, register: true, other: false })
+  // Det valda bolaget i webbläsaren ger ingen rätt i bolag B.
+  stack.signIn(AGENT, B.id)
+  const other = await outcome(createCustomerAction(initialIntakeActionState, intakeForm(B, { offer: offer.id }).form))
+  expect(JSON.stringify(other)).not.toContain('"status":"success"')
+  await expect(listIntakeGridOwners(B.id, AGENT)).rejects.toThrow()
+  expect(await rows('select id,company_id,updated_at from customers order by id')).toEqual(before)
 }, 300_000)

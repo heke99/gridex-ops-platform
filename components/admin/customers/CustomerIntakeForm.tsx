@@ -78,6 +78,8 @@ type NextStepAccess = {
   canUploadSignedContract?: boolean;
   /** Får göra klart ett avtal med eget pris och skicka det för underskrift. */
   canAuthorContract?: boolean;
+  /** Utan den registrerar handläggaren nya kunder med avtal från prislistan, utan egna priser. */
+  canChangeCustomers?: boolean;
 };
 const noNextStepAccess: NextStepAccess = {
   canReadCustomer: false, canReadContracts: false, canReadInfoRequests: false, canRequestData: false,
@@ -1281,7 +1283,7 @@ export default function CustomerIntakeForm({
             </div>
           </details>
 
-          <details className="min-w-0 rounded-2xl border border-slate-200 p-3 md:col-span-2" data-contract-overrides
+          {nextStepAccess.canChangeCustomers ? <details className="min-w-0 rounded-2xl border border-slate-200 p-3 md:col-span-2" data-contract-overrides
             onInput={(event) => {
               if (event.target instanceof HTMLInputElement && event.target.name === "overrideReason") setOverrideReason(event.target.value);
             }}>
@@ -1356,7 +1358,7 @@ export default function CustomerIntakeForm({
                 <FieldError state={state} name="optionalFeeLines" />
               </label>
             </div>
-          </details>
+          </details> : null}
         </Section>
 
         <Section
@@ -1576,9 +1578,9 @@ export default function CustomerIntakeForm({
               <option value="add_contract_to_existing">
                 Lägg till avtal på befintlig kund
               </option>
-              <option value="update_existing">
+              {nextStepAccess.canChangeCustomers ? <option value="update_existing">
                 Uppdatera befintlig kund och lägg till data
-              </option>
+              </option> : null}
               <option value="create_separate_confirmed">
                 Skapa separat kund trots varning
               </option>

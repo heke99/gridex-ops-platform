@@ -76,6 +76,9 @@ export type RolePermissionProfile = {
   permissions: string[]
 }
 
+/** Registrera en ny kund. customers.register ger bara det: ändra, slå ihop och importera kunder kräver customers.write. */
+export const CUSTOMER_REGISTRATION_ACCESS: PermissionRequirement = { anyOf: ['customers.write', 'customers.register'] }
+
 export const ADMIN_PAGE_ACCESS: Record<AdminPageKey, PermissionRequirement> = {
   dashboard: {
     anyOf: [
@@ -92,7 +95,7 @@ export const ADMIN_PAGE_ACCESS: Record<AdminPageKey, PermissionRequirement> = {
   },
   'customers.list': { anyOf: ['customers.read'] },
   'customers.detail': { anyOf: ['customers.read'] },
-  'customers.intake': { anyOf: ['customers.write'] },
+  'customers.intake': CUSTOMER_REGISTRATION_ACCESS,
   'customers.segments': { anyOf: ['customers.read', 'reports.read'] },
   'customer.info_requests': { anyOf: ['customers.read', 'poa.read', 'metering.read'] },
   'customer.powers_of_attorney': { anyOf: ['poa.read', 'customers.read', 'documents.read'] },
@@ -221,6 +224,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
       'customers.restriction.execute',
       'customers.read',
       'customers.write',
+      'customers.register',
       'contracts.read',
       'contracts.write',
       'contracts.create',
@@ -291,6 +295,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
       'customers.restriction.execute',
       'customers.read',
       'customers.write',
+      'customers.register',
       'contracts.read',
       'contracts.write',
       'contracts.create',
@@ -344,6 +349,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
       'customers.restriction.execute',
       'customers.read',
       'customers.write',
+      'customers.register',
       'contracts.read',
       'contracts.write',
       'documents.read',
@@ -386,6 +392,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     permissions: [
       'customers.read',
       'customers.write',
+      'customers.register',
       'customers.move_out.register',
       'ediel.energy_sharing.manage',
       'customers.erasure.execute',
@@ -425,6 +432,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     permissions: [
       'customers.read',
       'customers.write',
+      'customers.register',
       'customers.move_out.register',
       'ediel.energy_sharing.manage',
       'customers.erasure.execute',
@@ -459,6 +467,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
       'users.read',
       'customers.read',
       'customers.write',
+      'customers.register',
       'customers.restriction.execute',
       'contracts.read',
       'documents.read',
@@ -481,10 +490,11 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
   },
   customer_service_agent: {
     label: 'Kundtjänst',
-    description: 'Supportroll med läsåtkomst till kund- och operationsbild samt dokumenthantering.',
+    description: 'Registrerar nya kunder med avtal från prislistan och skickar avtalet för underskrift. Läser kundbilden och hanterar ärenden och dokument.',
     permissions: [
       'contracts.request_signature',
       'customers.read',
+      'customers.register',
       'contracts.read',
       'documents.read',
       'documents.write',
@@ -549,6 +559,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
       'users.read',
       'customers.read',
       'customers.write',
+      'customers.register',
       'contracts.read',
       'documents.read',
       'documents.write',
