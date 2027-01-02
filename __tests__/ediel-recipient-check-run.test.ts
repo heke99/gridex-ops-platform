@@ -73,11 +73,12 @@ it('utan kontrollprogram prövas ingen nätägare, och jobbet svarar med fel så
   vi.stubEnv('CRON_SECRET', 'ratt'); vi.stubEnv('EDIEL_CRL_REFRESH_CRON_SECRET', '')
   expect((await GET(new NextRequest('http://localhost/api/cron/ediel/recipient-checks', { headers: { authorization: 'Bearer ratt' } }))).status).toBe(503)
 })
-it('ett avbrott i kontrollprogrammet under körningen sparas som oklart, aldrig som nätägarens fel', async () => {
+it('ett avbrott i kontrollprogrammet under körningen sparas som vårt fel, avslutar omgången och larmar', async () => {
   io.review.mockImplementation(async (_batch, _observe, explain) => { explain('34001', 'check_unavailable'); return { rows: [{ reason: 'comparison' }] } })
   io.execute.mockImplementation(async (_company, port) => { const { batch } = await port.load(actor, company); await port.reviewPublishedRecipientBatch(batch, () => undefined); return { status: 'complete', attempted: false, rows: [{ receiverEdielId: '34001', status: 'held' }] } })
-  await runRecipientChecks()
-  expect(finished).toEqual([['unclear', 'not_finished']])
+  queue = ['34001', '34002']
+  expect(await runRecipientChecks()).toEqual({ checked: 0, held: 0, unclear: 1, stopped: 'check_unavailable' })
+  expect(finished).toEqual([['unclear', 'check_unavailable']])
 })
 it('cronjobbet kräver rätt hemlighet', async () => {
   vi.stubEnv('CRON_SECRET', 'rätt'.replace('ä', 'a')); vi.stubEnv('EDIEL_CRL_REFRESH_CRON_SECRET', '')

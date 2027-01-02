@@ -33,7 +33,7 @@ type Outcome = { outcome: 'checked' | 'held' | 'unclear'; reason: string | null 
 // What the read before the check says when there is nothing to look up.
 const notSelected: Record<string, string> = { source: 'register_unclear', route: 'route_unclear', inventory: 'details_conflict', absent: 'no_certificate' }
 // Nothing was decided about the grid owner. Worth another try the same day.
-const technical = new Set(['check_unavailable', 'not_confirmed', 'source_changed', 'stale', 'pending'])
+const technical = new Set(['not_confirmed', 'source_changed', 'stale', 'pending'])
 
 /** The same check as before, for one recipient named by the database. The reason only
  * explains the result. Registration still requires every check in code and in SQL. */
@@ -68,6 +68,8 @@ async function check({ companyId, actorUserId, receiver: wanted }: Claim): Promi
   }
   const row = result.status === 'unavailable' ? null : result.rows[0]
   if (row?.status === 'checked' && row.receiverEdielId === wanted) return { outcome: 'checked', reason: null }
+  // Ours, never the grid owner's. The database tries it again every hour without a limit.
+  if (reason === 'check_unavailable') return { outcome: 'unclear', reason }
   if (!result.attempted && row?.status === 'held' && reason !== null && !technical.has(reason)) return { outcome: 'held', reason }
   return { outcome: 'unclear', reason: 'not_finished' }
 }
@@ -87,6 +89,7 @@ export async function runRecipientChecks(person: string | null = null, started =
     const { outcome, reason } = await runRecipientCheck(claim.checkId, () => check(claim)).catch((): Outcome => ({ outcome: 'unclear', reason: 'not_finished' }))
     if (await call('ediel_recipient_check_finish_v1', { p_check: claim.checkId, p_outcome: outcome, p_reason: reason }) !== true) return end('lost')
     count[outcome]++
+    if (reason === 'check_unavailable') return end(reason)
     unclear = outcome === 'unclear' ? unclear + 1 : 0
     if (unclear >= MAX_UNCLEAR_IN_A_ROW) return end('unclear')
   }
