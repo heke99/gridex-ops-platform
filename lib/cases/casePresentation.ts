@@ -76,6 +76,7 @@ export function caseTitle(row: CaseRowFacts): string {
     const decision = row.kind === 'sent' ? 'Automatiskt nej skickat' : 'Automatiskt nej köat'
     return [decision, plainText(row.title)].filter(Boolean).join(' – ')
   }
+  if (row.kind === 'ediel_z04_overdue' && row.status === 'answered') return 'Nätägarens svar kom efter fristen'
   if (row.source === 'outbound_requests') return `${TYPE_TITLES[row.type]}: ${row.status === 'rejected' ? 'utskicket nekades' : 'utskicket kom inte iväg'}`
   if (row.source === 'ediel_inbound_cases') return row.type === 'ovrigt' ? 'Inkommande meddelande' : `Inkommande meddelande: ${INBOUND_TITLES[row.type]}`
   const kind = row.kind ?? ''

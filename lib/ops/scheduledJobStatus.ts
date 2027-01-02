@@ -136,6 +136,10 @@ const advice: Record<string, [string, string]> = {
   ],
 }
 
+export function scheduledJobAdvice(path: string) {
+  return Object.hasOwn(advice, path) ? advice[path] : null
+}
+
 // Schedules in vercel.json use UTC. Both clock changes in Sweden therefore
 // leave deadline calculations untouched. Only presentation uses local time.
 function field(input: string, value: number) {

@@ -1,6 +1,6 @@
 # 81. Övervakning av schemalagda körningar
 
-Superadmin ser pågående avbrott på **Systemstatus**. Varje rad namnger en schemalagd körning, anger svensk tid och föreslår nästa steg. För varje schemapost finns ett beständigt tillstånd. Upprepade fel behåller den första feltiden. Ett senare lyckat anrop stänger avbrottet. Svar från äldre anrop skriver inte över ett nyare resultat. Det finns ingen ny utskickskö eller extern avisering.
+Superadmin ser pågående avbrott på **Systemstatus**. Varje rad namnger en schemalagd körning, anger svensk tid och föreslår nästa steg. För varje schemapost finns ett beständigt tillstånd. Upprepade fel behåller den första feltiden. Ett senare lyckat anrop stänger avbrottet. Svar från äldre anrop skriver inte över ett nyare resultat. Efter [uppgift 90](SAMTIDIGA-JOBB.sv.md) använder panelens larm också den befintliga driftmejlkön.
 
 ## När raden visas
 

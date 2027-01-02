@@ -17,7 +17,7 @@ const row = { id: '00000000-0000-4000-8000-000000000001', invoice_reference: 'F-
 
 describe('documentation release 2026-12-25.1', () => {
   it('preserves the published invoice contract across documentation releases', () => {
-    expect(API_DOCUMENTATION_VERSION).toBe('2027-01-01.3')
+    expect(API_DOCUMENTATION_VERSION).toBe('2027-01-02.1')
     for (const name of ['website-integration-v1', 'customer-portal-v1', 'staff-v1', 'poa-archive-v1']) {
       const artifact = read(`docs/openapi/releases/${VERSION}/${name}.json`)
       expect(read(`docs/openapi/${name}.json`)).toBe(read(`docs/openapi/releases/${API_DOCUMENTATION_VERSION}/${name}.json`))

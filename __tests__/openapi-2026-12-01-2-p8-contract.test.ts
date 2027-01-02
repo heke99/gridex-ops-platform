@@ -8,7 +8,8 @@ import staffRecent from '@/docs/openapi/releases/2026-12-07.1/staff-v1.json'
 import staffDecember from '@/docs/openapi/releases/2026-12-10.1/staff-v1.json'
 import staffChristmas from '@/docs/openapi/releases/2026-12-25.1/staff-v1.json'
 import staffJanuary from '@/docs/openapi/releases/2027-01-01.2/staff-v1.json'
-import staffLatest from '@/docs/openapi/releases/2027-01-01.3/staff-v1.json'
+import staffLatest from '@/docs/openapi/releases/2027-01-02.1/staff-v1.json'
+import staffPrior from '@/docs/openapi/releases/2027-01-01.3/staff-v1.json'
 import staffYearEnd from '@/docs/openapi/releases/2026-12-29.1/staff-v1.json'
 
 type Response = { headers?: Record<string, unknown>; content?: Record<string, unknown> }
@@ -17,7 +18,7 @@ const FILE_HEADERS = ['X-Gridex-Sha256', 'Content-Disposition', 'X-Content-Type-
 const FILE_PATH = '/api/v1/staff/cases/{reference}/attachments/{attachmentReference}/file'
 
 describe('Staff file headers only on the file download (API-29)', () => {
-  it.each([['2026-12-01.2', staff], ['2026-12-07.1', staffRecent], ['2026-12-10.1', staffDecember], ['2026-12-25.1', staffChristmas], ['2026-12-29.1', staffYearEnd], ['2027-01-01.2', staffJanuary], ['2027-01-01.3', staffLatest]] as const)('declares no file headers on JSON Staff responses (%s)', (_version, document) => {
+  it.each([['2026-12-01.2', staff], ['2026-12-07.1', staffRecent], ['2026-12-10.1', staffDecember], ['2026-12-25.1', staffChristmas], ['2026-12-29.1', staffYearEnd], ['2027-01-01.2', staffJanuary], ['2027-01-01.3', staffPrior], ['2027-01-02.1', staffLatest]] as const)('declares no file headers on JSON Staff responses (%s)', (_version, document) => {
     const offenders: string[] = []
     for (const [path, item] of Object.entries((document as unknown as Spec).paths)) {
       if (!path.startsWith('/api/v1/staff/')) continue
@@ -31,7 +32,7 @@ describe('Staff file headers only on the file download (API-29)', () => {
     expect(offenders).toEqual([])
   })
 
-  it.each([['2026-12-01.2', staff], ['2026-12-07.1', staffRecent], ['2026-12-10.1', staffDecember], ['2026-12-25.1', staffChristmas], ['2026-12-29.1', staffYearEnd], ['2027-01-01.2', staffJanuary], ['2027-01-01.3', staffLatest]] as const)('declares integrity, disposition, length and CSP on the successful file download (%s)', (_version, document) => {
+  it.each([['2026-12-01.2', staff], ['2026-12-07.1', staffRecent], ['2026-12-10.1', staffDecember], ['2026-12-25.1', staffChristmas], ['2026-12-29.1', staffYearEnd], ['2027-01-01.2', staffJanuary], ['2027-01-01.3', staffPrior], ['2027-01-02.1', staffLatest]] as const)('declares integrity, disposition, length and CSP on the successful file download (%s)', (_version, document) => {
     const headers = (document as unknown as Spec).paths[FILE_PATH].get.responses!['200'].headers ?? {}
     for (const header of [...FILE_HEADERS, 'Content-Length', 'Content-Security-Policy']) expect(headers).toHaveProperty(header)
   })
@@ -39,7 +40,7 @@ describe('Staff file headers only on the file download (API-29)', () => {
   // The current document advances with each documentation release (2026-12-07.1,
   // 2026-12-10.1 and 2026-12-25.1 change only Staff version references); it stays identical to the latest
   // immutable artifact.
-  it('keeps the current document identical to the latest (2027-01-01.3) artifact', () => {
+  it('keeps the current document identical to the latest (2027-01-02.1) artifact', () => {
     expect(staffCurrent).toEqual(staffLatest)
   })
 })

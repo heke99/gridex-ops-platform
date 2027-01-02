@@ -1,0 +1,689 @@
+Referens	Datum för senaste commit	SHA	Jämförelse	Avvikande filer	Borttagna i förslag	Kontrollera först	Gemensam bas
+#1404	2027-01-02	79c3fe4f91fc56b2c86788b830a67618a528ee42	Divergerad	52	0	.github/workflows/browser-quality-e2e.yml	6635ede32735
+#1406	2027-01-02	a5fa73e067c2a8bf0c637670d1673338cd7353c8	Divergerad	61	0	.github/workflows/browser-deps-lock-sync-temporary.yml	6635ede32735
+#1407	2027-01-02	39917eb3773839d9def5afc7485f41cfd20cd7b5	Divergerad	60	0	.github/workflows/browser-deps-lock-sync-temporary.yml	6635ede32735
+#1408	2027-01-02	06d321489dfeb87bf810367f51dc3a86d6962f2e	Divergerad	43	0	.github/workflows/ci-four-measure.yml	6635ede32735
+#1463	2027-01-02	7153f60a325282178a4adc0c844b383b40c85a13	Divergerad	5	0	.github/workflows/ci-four-measure.yml	6635ede32735
+#1605	2026-12-21	2a1e0bc4e336f603905ba5d4d438ddb1cc3e5467	Divergerad	2	0	package.json	4820a0296dfd
+#1468	2026-12-20	13557e7c14a0a1e9dd573db16091c817912e3637	Kod att jämföra	19	0	lib/partner-api/readScopes.ts	6d1bf8f81fb2
+#1566	2026-12-19	28d60328abaeea22fc10712ba5e35e5f1bd0905e	Divergerad	9	0	lib/ediel/flows/inboundBusinessStateMachine.ts	4bd8133c5334
+#1489	2026-12-18	e4ae22a9972f2c3088ff117bf6f24f643e3a6d0b	Divergerad	15	0	lib/ediel/prodat/builders/profileRenderer.ts	91471dc7f615
+#1499	2026-12-18	09bccd9bc7e13f97168879c9402e161fc5eeced3	Divergerad	19	0	lib/ediel/ruleEditionPublished.generated.ts	91471dc7f615
+#1516	2026-12-18	b01bab6086cf2e870b31891be5c4689be0b86ef9	Divergerad	44	0	lib/ediel/contrlEngine.ts	cd2a1d4953dc
+#1522	2026-12-18	9c5afaf63f346687bb38d1bc32a6df9059d00b2d	Divergerad	96	0	lib/customer-legal/gates.ts	91471dc7f615
+#1533	2026-12-18	ec853595314a9aeb617f3c62b8a38d63e34b9c12	Divergerad	10	0	lib/ediel/testing/tgtAutoMatcher.ts	91471dc7f615
+#1535	2026-12-18	507e60c5fb86e8837caf8beb8cf39e2d453b80a0	Divergerad	5	0	lib/ediel/portalTestCustomer.ts	91471dc7f615
+#1536	2026-12-18	27414138f90486ea969bbd72c9fd4f96a28f1e46	Divergerad	35	0	lib/customer-legal/gates.ts	91471dc7f615
+#1538	2026-12-18	f025c5b2ddd3f149ee0a190626637d99c5e54bc2	Divergerad	6	0	app/admin/ediel/energy-sharing/actions.ts	f837323c844e
+#1539	2026-12-18	7319f92b3348e78d01e1b636c23d6098f5b4e5f1	Divergerad	2	0	__tests__/customer-legal-flow-wiring.test.ts	f837323c844e
+#1540	2026-12-18	ad7e10662e672779209dd9e606fa1b8ce2dd232a	Divergerad	4	0	app/admin/ediel/brp-bortfall/actions.ts	f837323c844e
+#1541	2026-12-18	67baed675699faa5e33437b20077d9209d2f88d2	Divergerad	2	0	__tests__/customer-legal-flow-wiring.test.ts	f837323c844e
+#1544	2026-12-18	d0dc07047632e23c4779142e298bc54f1a695125	Kod att jämföra	15	0	lib/pricing/commercialComponentLabels.ts	91471dc7f615
+#1476	2026-12-17	7a46f5f459c633d644aa117cf76af08b7270b100	Divergerad	3	0	lib/ediel/core/ackPreflight.ts	cd2a1d4953dc
+#1478	2026-12-17	c469dc2b351837e0dbf8e47c5a4d1e7d4d0ae398	Divergerad	8	0	lib/ediel/security/crl/crlFetch.ts	cd2a1d4953dc
+#1481	2026-12-17	472afbf11a1dc1cc923bf5923d242fc434b96bdf	Divergerad	10	0	app/admin/platform/go-live/[companyId]/route-wizard/actions.ts	cd2a1d4953dc
+#1482	2026-12-17	21f2b696b029348c3e997849fa01c0c42c34b74f	Divergerad	3	0	lib/ediel/security/outboundRecipientCertificate.ts	cd2a1d4953dc
+#1483	2026-12-17	afcd6986981cf4d22b2ffeb178d6d58073fc6e6a	Divergerad	2	0	lib/inbound-mail/manualReplyAssessment.ts	cd2a1d4953dc
+#1488	2026-12-17	5beaf006fca5dce06cedcc5ce81d51b6c60fe540	Divergerad	2	0	lib/ediel/core/marketRole.ts	1f31ec6f9eb7
+#1491	2026-12-17	5731339e27f4b33ee20598d69088b8ff949563a3	Divergerad	10	0	lib/ediel/ack/ombudFelMottagare.ts	91471dc7f615
+#1493	2026-12-17	6f1fa043bbaeb677e651f71372421788ee818542	Divergerad	8	0	lib/ediel/flows/utiltsSupplierRequest.ts	cd2a1d4953dc
+#1494	2026-12-17	7be7778ff949598d4962a3c7f643d18132bfcaad	Divergerad	19	0	lib/ediel/flows/utiltsInboundPolicyProcessor.ts	cd2a1d4953dc
+#1497	2026-12-17	daabbf59e82f8f3a6831ae639a7ad6808cfa0336	Divergerad	5	0	lib/ediel/rulebook/brpMonthStart.ts	91471dc7f615
+#1517	2026-12-17	8d1aed0d1bbd8e673035c9932b6eab4e5c0c91f0	Divergerad	7	0	lib/ediel/ack.ts	3795251318a0
+#1519	2026-12-17	b648d92648f63d67fc414433d42a6315a2875bc2	Divergerad	16	0	lib/ediel/flows/utiltsSupplierRequest.ts	cd2a1d4953dc
+#1520	2026-12-17	6d4514438cde8640728c9eb7b8e6a2cae0a96256	Divergerad	22	0	lib/ediel/certificates/actorCertificateRefresh.ts	cd2a1d4953dc
+#1521	2026-12-17	2f576371ece9ce4dde9418e4ed8fc9add0037785	Divergerad	21	0	lib/ediel/flows/utiltsSupplierRequest.ts	cd2a1d4953dc
+#1523	2026-12-17	7b17e4c3baab04295723a6424b96bf03ad5242ef	Divergerad	3	0	lib/ediel/core/marketRole.ts	1f31ec6f9eb7
+#1524	2026-12-17	2d5fa61830466a408260954faf9a9c3445ed445b	Divergerad	18	0	lib/ediel/config.ts	1f31ec6f9eb7
+#1526	2026-12-17	6a85c6773b91328361b4e93c4e69c1f3863ccc0d	Divergerad	2	0	__tests__/customer-legal-flow-wiring.test.ts	91471dc7f615
+#1527	2026-12-17	22842dfe9c5fd37297f49a60ac39be73bbd243b1	Divergerad	2	0	__tests__/customer-legal-flow-wiring.test.ts	91471dc7f615
+#1528	2026-12-17	f77c65c9b849ceaccd1255e3da43c4efe48f6dbf	Divergerad	9	0	lib/ediel/ack.ts	3795251318a0
+#1529	2026-12-17	037f9b8b5cb34db71c5086c1c5f2da1bfa07b566	Divergerad	20	0	lib/customer-legal/records.ts	cd2a1d4953dc
+#1530	2026-12-17	b06397a3eaf89073b57daadf0d5c754f4b0d0326	Divergerad	1	0	lib/billing/invoicePaymentPeriod.ts	91471dc7f615
+#1531	2026-12-17	f29fbbf9e0aa71a2cec27701d8d14b281a2a7c68	Divergerad	2	0	lib/billing/invoiceCadence.ts	91471dc7f615
+#1532	2026-12-17	d2badb404f5e0e363ddc0c0eb461ea46ac3294b2	Divergerad	21	0	lib/ediel/flows/utiltsDataRequest.part-1.ts	cd2a1d4953dc
+#1534	2026-12-17	b88f35c3956a8706221281e6bd81c27699c576ac	Divergerad	14	0	lib/customer-legal/gates.ts	91471dc7f615
+#1537	2026-12-17	950903f183786760825f28dfe295dbf6ba6e61e4	Unika provfiler	7	0	app/admin/companies/[id]/legal-actions.ts	91471dc7f615
+#1480	2026-12-16	fc9f7bdd5ebcfd1b5e67c3818ef0b465c7ac8ce1	Divergerad	4	0	app/admin/companies/[id]/page.tsx	cd2a1d4953dc
+#1484	2026-12-16	22c2b07a2cc415e16d76813ccca1b1e870c774fa	Divergerad	5	0	lib/ediel/config.ts	cd2a1d4953dc
+#1485	2026-12-16	d9810ae915ff106e04cac1af8b6406f9de6da36b	Divergerad	1	0	scripts/ediel-at-z05h-z08h-supplier-native.test.ts	cd2a1d4953dc
+#1486	2026-12-16	3faf31b9ae11e2a422bd41f9db41d1ca96f0309c	Divergerad	3	0	app/admin/ediel/actions.part-3.ts	cd2a1d4953dc
+#1487	2026-12-16	c6ebe809f96c7dc0ae47b03137f45fe53e925a8d	Divergerad	4	0	lib/customer-legal/obligations.ts	cd2a1d4953dc
+#1490	2026-12-16	6c8c3bc72c531ca4429e05711b6d5975282063e8	Divergerad	2	0	lib/ediel/tenant/resolveInboundTenant.ts	cd2a1d4953dc
+#1492	2026-12-16	ba04d31f7e4ea8f889387f019e7442af9f0cc562	Divergerad	1	0	lib/ediel/core/messageBuilder/payloadPreflight.ts	cd2a1d4953dc
+#1495	2026-12-16	8bb12ba6c84c1857acbaf3c8126ee5c9a0e80c62	Divergerad	3	0	lib/ediel/sla/ackFollowUp.ts	cd2a1d4953dc
+#1496	2026-12-16	b519a4ca1db16e0a14a1653fb6513701f42a74f7	Divergerad	4	0	lib/ediel/flows/prodatBrpChange.ts	cd2a1d4953dc
+#1498	2026-12-16	7470549ca2a9ddf4c1f91c2b92511865ac58eda5	Divergerad	1	0	scripts/ediel-at-z05-supplier-native.test.ts	cd2a1d4953dc
+#1505	2026-12-16	f0c9821ba99b00d5eaa81ed9802edba226f1dab3	Unika provfiler	9	0	app/admin/audit/page.tsx	a08474ca93a5
+#1513	2026-12-16	2389168147f9fbfaa6c590f62eca65e3d320cc1f	Divergerad	15	0	app/globals.css	336ab8e64810
+#1514	2026-12-16	3faefaa60fb5cdea2370029e540640efce756831	Divergerad	1	0	__tests__/helpers/utiltsCurrentOwnerFixture.ts	3795251318a0
+#1515	2026-12-16	e3a088a397c21d6b0d27475b782d03b8a5b35930	Divergerad	17	0	lib/ediel/ruleEditionPublished.generated.ts	cd2a1d4953dc
+#1518	2026-12-16	c2fb241158f3d37ad6b3dc6b3feb887566c9ea98	Divergerad	20	0	lib/ediel/flows/utiltsDataRequest.part-1.ts	cd2a1d4953dc
+#1525	2026-12-16	dd03ffd91f988cb34f4b3c64e1be2c4556cce359	Kod att jämföra	4	0	app/admin/customers/intake/template.tsx	ce99854eeba7
+#1477	2026-12-15	bd9e1e22b31fb5d51e37f02a63753a97ba845e5f	Divergerad	2	0	lib/inbound-mail/canonicalInboundAckStatusUpdater.ts	cd2a1d4953dc
+#1479	2026-12-15	7d45d2d559cf69b0675ce65ffce651c01528c05f	Divergerad	2	0	lib/ediel/transport/smtpFromMailbox.ts	cd2a1d4953dc
+#1399	2026-12-14	1746e170d5ec54a864f5dafe889ed3c8cf63db1a	Divergerad	2	0	package.json	b940b4915b93
+#1465	2026-12-14	5d8621d63593666f406fd531d49adfa13fe690e4	Divergerad	1	0	__tests__/gridex-tenant-runtime-readiness-gate.test.ts	286dc1ec866f
+#1469	2026-12-14	64e27085d9fad5dd8765b3859b7f3a1b08fa1457	Kod att jämföra	28	0	lib/partner-api/operationScopes.ts	6d1bf8f81fb2
+#1470	2026-12-14	7ffd0d3e44f666eb61be8e33210e0f60440c368c	Kod att jämföra	44	0	app/admin/companies/[id]/CompanyApiModulesPanel.tsx	6d1bf8f81fb2
+#1471	2026-12-14	a3e34b74268d6427f1d6cfadeaae7bd0eb8b9d27	Kod att jämföra	55	0	app/admin/companies/[id]/CompanyApiModulesPanel.tsx	6d1bf8f81fb2
+#1443	2026-12-13	b5a7cb1e330ca305eeead7d7b96b3457c66332a0	Divergerad	11	0	__tests__/two-tenant-p3-admin-companies-page.test.ts	8bae7450380d
+#1444	2026-12-13	05f6c990e0cce6a8f0a4ff0ac7f913624fcbb3bb	Divergerad	1	0	__tests__/e2e-authenticated-page-contract.test.ts	8bae7450380d
+#1400	2026-12-12	0a99087066f5d88c29826e8e191b490fb6816cd5	Divergerad	2	0	package.json	ff601797f1d8
+#1401	2026-12-12	ae43e5748134e8706a15759ed0bbb5ff8cc7ad0e	Divergerad	2	0	package.json	ff601797f1d8
+#1402	2026-12-12	3c98d24769cdaf5831e6375faaae4b2c5987fdbf	Divergerad	2	0	package.json	ff601797f1d8
+#1403	2026-12-12	36b4982c54dfa517f010a58e250f139131adff8f	Divergerad	2	0	package.json	ff601797f1d8
+#1427	2026-12-12	0362e62d0ac3453b2cab07a9ee4072740b3bd211	Divergerad	9	0	app/admin/whitelabel/portfolio/export/route.ts	d98aaaa080c4
+#1429	2026-12-12	5bfbd8fd9878952d7f02dd1cd099a41415c30c25	Divergerad	1	0	__tests__/helpers/fullCanonicalSchemaDatabase.ts	d98aaaa080c4
+#1430	2026-12-12	5f11791d6412477a7d44637b8c681a518899d865	Kod att jämföra	3	0	app/admin/platform/companies/[companyId]/activation/page.tsx	d98aaaa080c4
+#1365	2026-12-10	55952ddda56ec2ca52628c20fce6799e0a0f4cd4	Historik	9	0	quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v55/ANDRINGAR_v55.tsv	449b76dde4aa
+#1366	2026-12-10	ee6b0de49f183b060da22a54096f6ddd65058090	Historik	8	0	quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v56/ANDRINGAR_v56.tsv	449b76dde4aa
+#1370	2026-12-10	89667b7964ea4560e6fd8134b44396cd120fe888	Historik	36	0	quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v58/ANDRINGAR_v58.tsv	449b76dde4aa
+#1371	2026-12-10	d9fec727facbbb7b6ad8afd7ba641cf5d1b51f45	Historik	5	0	quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v56-forarbete/ANDRINGAR_v56_granskare_c.tsv	d57162d88348
+#1372	2026-12-10	d2142ed2e7b29c731abddbe910dcfc8b46eb3034	Divergerad	2	0	__tests__/svk-backoff-metadata-write.test.ts	449b76dde4aa
+#1299	2026-12-06	f9cbfe9ce044c3959cae601439c1827bdcf5e48e	Unika provfiler	4	0	__tests__/admin-users-capture-sql.test.ts	b415301e7bcf
+#1268	2026-11-24	034ee468a8f60861c32a64734699828fa5289c5c	Divergerad	20	0	.github/workflows/staff-api-schema-capture.yml	bf0689fc95a5
+#1269	2026-11-24	6b6fea0acbc669afc33a1455b31faed1830d3179	Kod att jämföra	476	0	app/portal/arenden/[caseId]/page.tsx	bf0689fc95a5
+#1248	2026-11-23	d82735afe01591039d3ecd95ca4d499e13d52a71	Divergerad	1	0	app/portal/error.tsx	bf0689fc95a5
+#1267	2026-11-23	59b21ab1a0ebf4885fd4509b9e88133f36c1dbb4	Divergerad	1	0	lib/ediel/testing/testCenterRawEdifactImport.ts	bf0689fc95a5
+#1266	2026-11-22	33b3098910557fb7a03285ec563a621c9bd7abef	Divergerad	5	0	__tests__/customer-api-operation-contracts.test.ts	9f20356c2dee
+#1211	2026-11-20	b824fc7889604156a94c89ebd8ee08a6513857c4	Divergerad	2	0	lib/customer-contracts/lifecycle.ts	efe60ec61047
+#1212	2026-11-20	23b380c7df5a41b0442639f07f232204b8e311c7	Unika provfiler	11	0	app/api/v1/customer/metering-values/route.ts	efe60ec61047
+#1213	2026-11-20	f80e111563db9c3e5ae5e407619222d563ee7887	Divergerad	1	0	lib/ediel/utilts/observationOrderGuide.ts	efe60ec61047
+#1214	2026-11-20	b1d601acce0fff770d20c435136d42124fd987c1	Divergerad	1	0	lib/operations/supplierSwitchActivationSweep.ts	efe60ec61047
+#1215	2026-11-20	39667efbd330e1bac240c50f18bc2f554efe52e5	Unika provfiler	5	0	lib/website/customerApplicationStatus.ts	efe60ec61047
+#1216	2026-11-20	b3b02a6800ebf5260ff1f85b58de6e2724b101ae	Divergerad	1	0	app/admin/ediel/routes/page.tsx	efe60ec61047
+#1217	2026-11-20	b3c874250544b28333746bb2ad59e76a104c07f3	Divergerad	1	0	lib/customer-operations/customerProcessNextStepEngine.ts	efe60ec61047
+#1218	2026-11-20	16f37b69792f6c0a7c4a0462ebc75cdc364536df	Divergerad	3	0	app/portal/forbrukning/page.tsx	efe60ec61047
+#1219	2026-11-20	8bfaf68bed1673def44e1fb6b77185713855f7df	Kod att jämföra	10	0	app/portal/fakturor/[id]/page.tsx	6bcfdd595769
+#1220	2026-11-20	c04573d449cc9b59331dda53c22ff3772eaa8c62	Unika provfiler	2	0	lib/customer-portal/format.ts	efe60ec61047
+#1221	2026-11-20	6cb3893156586968d27e12ce05c8b4c9c778375e	Kod att jämföra	11	0	app/portal/fakturor/[id]/page.tsx	6bcfdd595769
+#1222	2026-11-20	2400b1391c1b5bc6d09aa4eeccd1507710c05488	Unika provfiler	12	0	app/api/v1/customer/metering-values/route.ts	efe60ec61047
+#1223	2026-11-20	2a4ae89f577f7dfeb7e7d3b84ea7d5279a897485	Unika provfiler	5	0	app/portal/forbrukning/page.tsx	efe60ec61047
+#1224	2026-11-20	68c8b1bea69b46238342ab5d267cf89092eee2d7	Historik	1	0	docs/GRIDEX_E2E_CERTIFICATION.md	efe60ec61047
+#1225	2026-11-20	b8a7a0ce831cdae2a90d90d6f8cac9374fc3b1a3	Divergerad	5	0	app/admin/ediel/automation/page.tsx	6bcfdd595769
+#1226	2026-11-20	442fb0133743830f99159a5ccb32ddd4f74022a7	Divergerad	3	0	lib/billing/invoiceApprovedDispatch.ts	6bcfdd595769
+#1227	2026-11-20	d3245b39d33b050490a68dd4a0b45145c79336cc	Kod att jämföra	10	0	app/portal/fakturor/[id]/page.tsx	6bcfdd595769
+#1228	2026-11-20	e6af8e60ae45d17cca3faa618e87f35ea8d57145	Divergerad	3	0	app/api/v1/customer/move-out/route.ts	efe60ec61047
+#1229	2026-11-20	82982c27d96bc9cd189feffc2e5f21662b8514f5	Unika provfiler	2	0	lib/ediel/flows/utiltsDataRequest.part-2.ts	efe60ec61047
+#1230	2026-11-20	b5acfd1f3a9d98312b9fc8b3bb2d8b1396c627ea	Divergerad	12	0	app/api/v1/customer/invoices/[id]/route.ts	6bcfdd595769
+#1231	2026-11-20	2f08f72ccb674b3aa739ac24178f6cdd1c215bbf	Samma filinnehåll	0	0	–	efe60ec61047
+#1232	2026-11-20	e40cce5534ec3085125dcfe19ed38ef56a08966b	Kod att jämföra	14	0	app/portal/fakturor/[id]/page.tsx	6bcfdd595769
+#1233	2026-11-20	57e8d3472147af7368975e5a384a27432bd1d35e	Unika provfiler	11	0	app/api/v1/customer/metering-values/route.ts	efe60ec61047
+#1234	2026-11-20	7fc52a2d1f1a4fee4a3f4dab4e684e18cbdd8393	Divergerad	4	0	lib/cis/edielAutomation.ts	efe60ec61047
+#1235	2026-11-20	56af5736fd99b1ba772b75dfd448e4c85b7d70d2	Divergerad	2	0	lib/customer-cases/db.ts	efe60ec61047
+#1236	2026-11-20	75def4ceb197d844ef9d48001afbbefb4d1b5df4	Divergerad	3	0	lib/operations/switchLifecycleBlocks.ts	efe60ec61047
+#1237	2026-11-20	230e9003c7099497f43d507cf7e6c26b4e3ab4a9	Unika provfiler	5	0	app/portal/forbrukning/page.tsx	efe60ec61047
+#1238	2026-11-20	074e0d579d0f8db495bb1aaa5eaa52b117662cef	Divergerad	2	0	lib/customer-portal/tenantSync.ts	efe60ec61047
+#1239	2026-11-20	b232a59061ee725bbb98ff68a17da6d142a45585	Divergerad	2	0	lib/ediel/flows/utiltsSupplierRequest.ts	efe60ec61047
+#1240	2026-11-20	b192b3632ca197d062390d7e32644b9aec4dc141	Divergerad	4	0	lib/billing/invoiceApprovedDispatch.ts	6bcfdd595769
+#1241	2026-11-20	03da7f566c9745de9fe8eac0fb12798fc034e8f1	Unika provfiler	3	0	app/admin/ediel/outbox/page.tsx	6bcfdd595769
+#1242	2026-11-20	b0693bbd2710003cbf6e7c06e66ef80876a6b636	Divergerad	2	0	scripts/lib/vitest-file-receipt.ts	efe60ec61047
+#1243	2026-11-20	c6ac7233a3e3cab59af2933570b4684513de184e	Divergerad	2	0	app/developers/staff-api/page.tsx	efe60ec61047
+#1244	2026-11-20	a52db4fb58a571cfa348ad22bc637a4f1e56fa9a	Divergerad	2	0	app/admin/inbound-mail/[id]/page.tsx	efe60ec61047
+#1245	2026-11-20	755e2ac0ff7fb2fd1df698b3b11e821083dbff33	Divergerad	3	0	scripts/gridex-ai-verification-handoff.cjs	efe60ec61047
+#1246	2026-11-20	359b3b1d4af3ae0aaa8c006eba839d56c3d3526e	Divergerad	2	0	lib/staff-api/cases.ts	efe60ec61047
+#1247	2026-11-20	f535faf6642682d9c026af8fee85a0b5ee7faf50	Kod att jämföra	14	0	app/(invoice-detail)/portal/fakturor/[id]/page.tsx	6bcfdd595769
+#1249	2026-11-20	2165d44630dbc96338ce47ed392524baf1d67e9e	Divergerad	1	0	scripts/test-ediel-prodat-document-fields.cjs	efe60ec61047
+#1251	2026-11-20	3cfc72e82bbbfad35cd7c07d03ffa2fab79217e2	Divergerad	2	0	lib/customer-portal/tenantSync.ts	efe60ec61047
+#1252	2026-11-20	7bd549c096e5e66998e53b5499b022d0b9e2de86	Unika provfiler	5	0	app/admin/ediel/outbox/page.tsx	6bcfdd595769
+#1253	2026-11-20	961050a2f727e87d3a193312eaa9c91fc9e7b4e8	Unika provfiler	5	0	lib/billing/invoiceApprovedDispatch.ts	6bcfdd595769
+#1254	2026-11-20	b801b695ca3ef6d2a48aed1ada8f125c6eed8267	Divergerad	3	0	scripts/gridex-ai-verification-handoff.cjs	efe60ec61047
+#1255	2026-11-20	3e38a6979f33fe4589da9477b2af6c3c9c7d28a9	Unika provfiler	4	0	app/api/v1/customer/notifications/read/route.ts	efe60ec61047
+#1256	2026-11-20	0d6a42401e50f37e83c835f9b98fb4b221e92941	Divergerad	4	0	app/api/v1/customer/documents/route.ts	efe60ec61047
+#1257	2026-11-20	f2a707e2acc4d718b00686d0b61950e4280cee49	Unika provfiler	6	0	app/api/v1/customer/metering-values/route.ts	efe60ec61047
+#1258	2026-11-20	3f1cbb2726b9a643c45d71590964b4627347177f	Divergerad	6	0	lib/partner-api/core.ts	efe60ec61047
+#1259	2026-11-20	504042d1f28cba70ff98c76e3d5d1bee56c93902	Unika provfiler	6	0	app/api/v1/customer/metering-values/route.ts	efe60ec61047
+#1260	2026-11-20	da5d1883452a1d618cae94ab79a1c20fe4f5d5f9	Unika provfiler	6	0	app/api/v1/customer/metering-values/route.ts	efe60ec61047
+#1261	2026-11-20	530ac9ec6c10520c67744ae12ff40bfc36da2fc5	Unika provfiler	5	0	lib/billing/meterValueBillingMatcher.ts	efe60ec61047
+#1262	2026-11-20	162650317b15be5ca79cccf284ed05d84b25e0dc	Divergerad	3	0	lib/ediel/utilts/consumptionPreparation.ts	efe60ec61047
+#1263	2026-11-20	88f6ad32d86dcaad01d41d0376674969d66a06ab	Divergerad	7	0	app/api/internal/invoices/[id]/purchase/route.ts	6bcfdd595769
+#1065	2026-11-19	7ce6e3b354958e319547ebc4a27b0da0fe34fc6e	Kod att jämföra	10	0	app/portal/fakturor/[id]/page.tsx	6bcfdd595769
+#1066	2026-11-19	71aa7bcda03785ee1d45413a5bec99eb573bcbf9	Divergerad	12	0	app/api/v1/customer/invoices/[id]/route.ts	6bcfdd595769
+#1067	2026-11-19	63948d946e89d17a0842b619c1f69b47a8122cc0	Kod att jämföra	26	0	app/api/v1/openapi/2026-11-19.1/customer-portal-v1.json/route.ts	6bcfdd595769
+#1068	2026-11-19	1533e703dda7be5637c8cc5f3499d39762aaf47a	Divergerad	7	0	lib/ediel/outbox/sendOutboxItem.ts	6bcfdd595769
+#1069	2026-11-19	07790bae4c7d0cd6163831e3ab5b2449c8f17a42	Divergerad	3	0	app/api/cron/billing/invoice-export-retry/route.ts	6bcfdd595769
+#1070	2026-11-19	233d8eff2a3975107171ca1db8314e2e9ff77a6b	Divergerad	2	0	lib/ediel/core/edifactValidation.ts	6bcfdd595769
+#1071	2026-11-19	baed9f53388dcd1cd7ba92aecde600c8443192bb	Divergerad	2	0	lib/billing/invoiceApprovedDispatch.ts	6bcfdd595769
+#1072	2026-11-19	939d9d86d0a211fa8bded994048bcbc8f92c8ec0	Unika provfiler	2	0	lib/analytics/cron.ts	6bcfdd595769
+#1073	2026-11-19	942504b66e004f510477bdca32c803cf37cba50a	Unika provfiler	3	0	lib/integrations/billing/capway/payloadBuilder.ts	6bcfdd595769
+#1074	2026-11-19	8717e95ec6b4a67a9724f95dd7e985e91ad36fb1	Divergerad	4	0	app/admin/ediel/automation/page.tsx	6bcfdd595769
+#1075	2026-11-19	c771cc0a42dcbb528129211a17ae6c5c8aad843a	Divergerad	2	0	lib/staff-api/http.ts	6bcfdd595769
+#1076	2026-11-19	a512c7024afdcd5f49790f806b383d7f1e955526	Divergerad	2	0	lib/pricing/spot/spotPriceImporter.ts	6bcfdd595769
+#1077	2026-11-19	dfc1975e1703128f180988e3c94ac4ee215c7271	Unika provfiler	3	0	app/admin/ediel/outbox/page.tsx	6bcfdd595769
+#1078	2026-11-19	045b8c25f7a1f16681a45db8d1d2e7c354688138	Samma filinnehåll	0	0	–	efe60ec61047
+#1079	2026-11-19	2fcb431e4b1d2549f9b4f0a2a1f5212244637a85	Unika provfiler	2	0	app/api/cron/pricing/spot-prices/route.ts	efe60ec61047
+#1080	2026-11-19	cb872ac37934af8f09158d49b2efec6024e70fb5	Divergerad	1	0	components/admin/ediel/EdielTransportCopiesPanel.tsx	efe60ec61047
+#1081	2026-11-19	0dbb4724436a5bf0a81f104675582ca4c3c189ea	Divergerad	2	0	lib/inbound-mail/edielMailboxPoller.part-3.ts	efe60ec61047
+#1082	2026-11-19	3e1d0775e7fd7ae21017d3c230cbc56d5fdf3b53	Kod att jämföra	6	0	lib/analytics/cronMonth.ts	efe60ec61047
+#1083	2026-11-19	70963f7bb9b6e01ff2f79ff44d90651dc703ed7a	Divergerad	2	0	lib/ops/reconciliation.ts	efe60ec61047
+#1084	2026-11-19	ab2cd40a9b0c8c92f711b5b199ff62b202c0ca5a	Unika provfiler	2	0	app/admin/operations/actions.ts	efe60ec61047
+#1085	2026-11-19	8e5f65b936c0f04f7f855925281dc117c3cb3f04	Divergerad	2	0	lib/billing/providerEventProcessor.ts	efe60ec61047
+#1086	2026-11-19	12de37da5c9026b32a3b814b5e42b0797eb7a5f8	Unika provfiler	2	0	lib/pricing/spot/currentMarketPrice.ts	efe60ec61047
+#1087	2026-11-19	5904676167daebbe647c9e7be7dca881cdd7143b	Divergerad	2	0	lib/staff-api/onboarding.ts	efe60ec61047
+#1088	2026-11-19	bed2cc57d6ace0b9c1140e9038442886785f670d	Divergerad	4	0	app/api/v1/website/portfolio-prices/route.ts	efe60ec61047
+#1089	2026-11-19	675f3341c06c5e1ababf16cb0c0c0ccbfe9a9a2a	Divergerad	1	0	lib/pricing/offerQuote.ts	efe60ec61047
+#1090	2026-11-19	33a7915fff61fc2d20b7c96d00b3197ac5e091b4	Divergerad	4	0	app/api/internal/system/health/route.ts	efe60ec61047
+#1091	2026-11-19	28e82db74a02c686b61a1ca29296fc0030c3f24f	Divergerad	2	0	app/admin/inbound-mail/[id]/page.tsx	efe60ec61047
+#1092	2026-11-19	9f35426ff9763db35e11c64188f12a517d9f163b	Divergerad	6	0	app/admin/system-health/page.tsx	efe60ec61047
+#1093	2026-11-19	cb2fc9df305ed9fe13b3cd425fb155a8b26d2444	Divergerad	2	0	lib/pricing/priceSourceResolver.ts	efe60ec61047
+#1094	2026-11-19	2f0bd69a4d10a6f23037000eba2adbdbe0851c6c	Samma filinnehåll	0	0	–	efe60ec61047
+#1095	2026-11-19	a33f4720ce72945c899659bda639d868322ff3e4	Divergerad	3	0	lib/partner-api/openApi.ts	efe60ec61047
+#1096	2026-11-19	800fa5c7a700ff9becc5763faab93087d7facc7e	Unika provfiler	2	0	lib/customer-portal/apiData.ts	efe60ec61047
+#1097	2026-11-19	eac49aaab18c63f99c4c9c1595543afc4b03c745	Samma filinnehåll	0	0	–	efe60ec61047
+#1098	2026-11-19	9ee7b86030d6bb5c0f89e252dd85f5ae2892848c	Divergerad	4	0	lib/partner-api/core.ts	efe60ec61047
+#1099	2026-11-19	d7d5e24bfed93aa7ba38046c49be90372b44db6e	Unika provfiler	2	0	app/admin/operations/grid-owner-requests/[id]/page.tsx	efe60ec61047
+#1100	2026-11-19	00eec67a9e8d154d672d9c4a9728abffad6318c4	Divergerad	1	0	lib/customer-sites/addressIntake.ts	efe60ec61047
+#1101	2026-11-19	b6dedcb532e03a2e330abc3e38d201b0db7b505b	Divergerad	2	0	lib/ediel/sla/checkAckDeadlines.ts	efe60ec61047
+#1102	2026-11-19	cefea463b4f45f53b8834578b4b400756f986fbd	Unika provfiler	5	0	app/api/v1/customer/metering-values/route.ts	efe60ec61047
+#1103	2026-11-19	da8a72ed3289bdd63e3894b3afe0e308e4991248	Divergerad	4	0	lib/partner-api/core.ts	efe60ec61047
+#1104	2026-11-19	25202d8380803903d1f87dbc0ddd9360cad9308b	Divergerad	2	0	lib/partner-api/measurementRead.ts	efe60ec61047
+#1105	2026-11-19	19cdf906dcc3cbd0a0b681bc24ca27207e371a10	Unika provfiler	3	0	app/api/v1/customer/contracts/route.ts	efe60ec61047
+#1106	2026-11-19	4664e429c0b6aee5f23fa0decaa02eef27a49a73	Unika provfiler	3	0	app/api/v1/customer/notifications/read/route.ts	efe60ec61047
+#1107	2026-11-19	d6e28246a5b42ba990047fa1e0d5de1ca33f34bb	Divergerad	2	0	lib/customer-portal/tenantSync.ts	efe60ec61047
+#1108	2026-11-19	433008e1758ce9f75ea1ede669f3d1d96d7cc9a8	Divergerad	2	0	lib/ediel/utilts/structuralComparison.ts	efe60ec61047
+#1109	2026-11-19	52cbec19e8dd2b2da1955f2d54220b86b8b6afe2	Divergerad	1	0	lib/ediel/sources/qualifiedCustomerStructure.ts	efe60ec61047
+#1110	2026-11-19	ec2dd2d568222b86851e1ced84c5855eca031ce7	Divergerad	3	0	app/admin/billing/integrations/page.tsx	efe60ec61047
+#1111	2026-11-19	f1948aea10e508357453a9181871e86cccc49548	Unika provfiler	4	0	app/api/v1/customer/notifications/read/route.ts	efe60ec61047
+#1112	2026-11-19	7363c219d6bbdf8b05698ecde43b52902330977c	Divergerad	1	0	lib/ediel/utilts/headerGuide.ts	efe60ec61047
+#1113	2026-11-19	4cfbfab42724d2329218eb1b5beec58fc4908154	Divergerad	1	0	app/admin/pricing/price-plans/page.tsx	efe60ec61047
+#1114	2026-11-19	87e8db51da2ff91da6c623c10a5a74edcf349915	Divergerad	2	0	lib/operations/supplierSwitchScheduler.ts	efe60ec61047
+#1115	2026-11-19	2fa344d72d78f70b702796b40921244088dfab25	Historik	1	0	docs/examples/tenant-support-reference-client.mjs	efe60ec61047
+#1116	2026-11-19	46156743ff0b53d7a75db88189476d8c6f335534	Divergerad	2	0	app/portal/fakturor/page.tsx	efe60ec61047
+#1117	2026-11-19	d489d003554625e4453402d5886379a9ee2962c0	Divergerad	2	0	app/api/v1/customer/move-out/route.ts	efe60ec61047
+#1118	2026-11-19	c0af973cc155a1dde637e5f2c40d15ffa2eb7bb0	Divergerad	2	0	lib/ediel/utilts/timezone.ts	efe60ec61047
+#1119	2026-11-19	9fd7c9aba083de001c7d9d745068b9d10933ab15	Divergerad	4	0	lib/customers/getCustomers.ts	efe60ec61047
+#1120	2026-11-19	a4294584ebc544ee0091a3992509a9f585a73a83	Unika provfiler	4	0	lib/partner-api/openApi.ts	efe60ec61047
+#1121	2026-11-19	d0dd4fd1fc4cafa18cf8c9e18dc97cdd848f86d1	Divergerad	1	0	lib/energy/websiteResolutionCache.ts	efe60ec61047
+#1122	2026-11-19	1ce8549b56e16ee4868f97ba4a57680f3d3d523e	Samma filinnehåll	0	0	–	efe60ec61047
+#1123	2026-11-19	825d5953f0252c2027a0f88f48ae00b4d367d732	Divergerad	3	0	app/portal/avtal/page.tsx	efe60ec61047
+#1124	2026-11-19	289900f4c76c17adac2531a386ab201827f89b4f	Samma filinnehåll	0	0	–	efe60ec61047
+#1125	2026-11-19	43288c48835f40462dcc6b749da7e66f86166937	Divergerad	4	0	app/api/internal/system/health/route.ts	efe60ec61047
+#1126	2026-11-19	5e70a710189bf1564cbf120194b19e8c96850f07	Divergerad	2	0	app/api/v1/customer/portal-bundle/route.ts	efe60ec61047
+#1127	2026-11-19	830a9f20f0c674e4f5e611e264cb98c16405a4c5	Samma filinnehåll	0	0	–	efe60ec61047
+#1128	2026-11-19	fecbd6ca07b76e9468327f08a87b62af8bf719fc	Divergerad	4	0	app/api/internal/pricing/preview/route.ts	efe60ec61047
+#1129	2026-11-19	eebac31337980f2bad8995b546f5f95966a621cf	Divergerad	1	0	lib/time/stockholm.ts	efe60ec61047
+#1130	2026-11-19	c382179ac427631dbc33c9359e25ae61201c42ba	Samma filinnehåll	0	0	–	efe60ec61047
+#1131	2026-11-19	be7befa76ac75043315db69b31e32ca6914e8e50	Divergerad	2	0	lib/website/customerApplicationStatus.ts	efe60ec61047
+#1132	2026-11-19	7382bed78c527762bcd8e866eb623dc2cdac5231	Divergerad	2	0	lib/pricing/spot/marketPreviewBuilder.ts	efe60ec61047
+#1133	2026-11-19	4866cce5bc39d23c3e5b7b4d4836882e8e7760b3	Unika provfiler	2	0	lib/pricing/underlayPricingAdapter.ts	efe60ec61047
+#1134	2026-11-19	17852aeb1d18b8a8d5263216eac30e16593452a9	Divergerad	2	0	lib/customer-portal/tenantSync.ts	efe60ec61047
+#1135	2026-11-19	0994d37bb2410c4c9a2d77587be1f34917c783d5	Divergerad	3	0	lib/ediel/utilts/consumptionPreparation.ts	efe60ec61047
+#1136	2026-11-19	12ec61326ec53926af4c9149f25fde6f67753e49	Divergerad	2	0	lib/customer-portal/tenantSync.ts	efe60ec61047
+#1137	2026-11-19	63e2db7debe15c6d3a81a197a8801ddbc5065e8e	Unika provfiler	7	0	app/api/v1/customer/metering-values/route.ts	efe60ec61047
+#1138	2026-11-19	433fbd19860792b2bac0ab2567a802499c761683	Divergerad	1	0	__tests__/customer-list-contract-summary.test.ts	efe60ec61047
+#1139	2026-11-19	884211a08f5ce021104794712a8fbbc81f789faf	Divergerad	2	0	lib/ediel/flows/utiltsSupplierRequest.ts	efe60ec61047
+#1140	2026-11-19	5d6b6f37740b121e173e69907436854bafd992a4	Divergerad	4	0	app/api/internal/system/health/route.ts	efe60ec61047
+#1141	2026-11-19	e26c0f030f6211b8c94196a7dfed14d436d39c40	Divergerad	2	0	lib/customer-portal/tenantSync.ts	efe60ec61047
+#1142	2026-11-19	aa3e3922ee0af2a31004a21c4faaf7070fcbda81	Divergerad	6	0	lib/customers/getCustomerForCompany.ts	efe60ec61047
+#1143	2026-11-19	533117b6d63d271b16bc2f59ed4bc0dfa5b26850	Divergerad	4	0	lib/cis/edielAutomation.ts	efe60ec61047
+#1144	2026-11-19	e0f838a42c3ef61ca15630b006c5e86f6d7c9212	Unika provfiler	5	0	app/api/v1/customer/metering-values/route.ts	efe60ec61047
+#1145	2026-11-19	cbb521c73814cd3fb18966cc0d14dfb6993a9f58	Divergerad	2	0	app/admin/ediel/mailboxes/page.tsx	efe60ec61047
+#1146	2026-11-19	b88417b42354717c371f56856d5f5e190a9828c4	Divergerad	1	0	__tests__/admin-inbound-mail-provider-error-display.test.ts	efe60ec61047
+#1147	2026-11-19	18aa4b5690d299c2cfe809a5ee9a2097f71963e3	Divergerad	2	0	__tests__/tenant-support-reference-client.test.ts	efe60ec61047
+#1148	2026-11-19	bcfdd74e31c344802e20fe79dc31bd155da0b508	Divergerad	2	0	lib/ediel/core/syntaxValidator.ts	efe60ec61047
+#1149	2026-11-19	55714ee290f56068ce15facb2e382a8848b0f2d8	Divergerad	2	0	__tests__/tenant-support-reference-client.test.ts	efe60ec61047
+#1150	2026-11-19	c742cffbc84201347679bb24b54a4eba49c8f725	Unika provfiler	2	0	app/api/cron/reconciliation/daily/route.ts	efe60ec61047
+#1151	2026-11-19	5c4b6c34e008c720acaac33f9e8cb9d5eb217aca	Divergerad	2	0	app/developers/staff-api/page.tsx	efe60ec61047
+#1152	2026-11-19	7496bbc1d900d630060a4b79f491a8a752f4a0d7	Samma filinnehåll	0	0	–	efe60ec61047
+#1153	2026-11-19	6853228fca25526144726049d0e5575e0321e6e1	Divergerad	2	0	lib/ediel/core/canonicalEdifactAst.ts	efe60ec61047
+#1154	2026-11-19	fbae624425b21ab97417bea819f727a5a042ad63	Divergerad	2	0	lib/inbound-mail/edielMailboxPoller.part-1.ts	efe60ec61047
+#1155	2026-11-19	6a594ed203828b7c76bc45ff58a95a34c826f76c	Divergerad	1	0	lib/partner-api/businessOpenApi.ts	efe60ec61047
+#1156	2026-11-19	bdbb8f4dec7afe15bc044aa10cfac8e2408b32e9	Divergerad	3	0	lib/ediel/utilts/consumptionPreparation.ts	efe60ec61047
+#1157	2026-11-19	8d448f644dc97bb763e39f507a6df97d3d0c0f58	Divergerad	2	0	lib/customer-service/supportAttachments.ts	efe60ec61047
+#1158	2026-11-19	cc346f7e0e5501dcf28c22fff28d2ed1ea970c29	Divergerad	1	0	__tests__/migration-manifest-conflict.test.ts	efe60ec61047
+#1159	2026-11-19	a7ec3e3b0dd232fa88feb3075bf7f750f95c1a38	Unika provfiler	8	0	app/api/v1/customer/metering-values/route.ts	efe60ec61047
+#1160	2026-11-19	5f26955f28411de53b80aa9800a1fce7cee301ff	Divergerad	1	0	__tests__/ediel-mime-una-charset.test.ts	efe60ec61047
+#1161	2026-11-19	ef0f156a614f6e30173f0a3855f5a2179cb690be	Divergerad	1	0	lib/integrations/publicWebhookTransport.ts	efe60ec61047
+#1162	2026-11-19	b96cf1db3fb2c159d4746331c48816c9525797f7	Unika provfiler	4	0	app/portal/komplettera/page.tsx	efe60ec61047
+#1163	2026-11-19	8006339efd8919071bf9b777aa9020e320196344	Divergerad	2	0	__tests__/api-openapi-validator-errata-checkout.test.ts	efe60ec61047
+#1164	2026-11-19	f4283f51c057379e50158479a44a3b0ce0dad1e9	Divergerad	1	0	app/admin/ediel/certificates/actions.ts	efe60ec61047
+#1165	2026-11-19	b69dc436b5abd52f7abb86219b0173451ad9527a	Unika provfiler	8	0	app/api/v1/customer/metering-values/route.ts	efe60ec61047
+#1166	2026-11-19	b071823ed322147367a90f2af66023fe7763bb56	Divergerad	1	0	__tests__/api-openapi-validator-errata-checkout.test.ts	efe60ec61047
+#1167	2026-11-19	ee7bb9b02e1404e184229b4d7ba0bbcda8cfca7d	Divergerad	6	0	app/admin/system-health/page.tsx	efe60ec61047
+#1168	2026-11-19	e50b2cf59d54f58ff9f2be14c73fb3dfcb98a575	Divergerad	7	0	lib/ediel/outbox/sendOutboxItem.ts	6bcfdd595769
+#1169	2026-11-19	bb32b83ac26087dccc2c7ce5625acca6aead432c	Divergerad	2	0	lib/metering/normalizeMeteringValues.ts	efe60ec61047
+#1170	2026-11-19	9f101b3126686817516825a6246a1399b8f947b2	Kod att jämföra	10	0	app/portal/fakturor/[id]/page.tsx	6bcfdd595769
+#1171	2026-11-19	7813719e755af2beb2f040a39c28202e46af831f	Divergerad	2	0	lib/operations/switchLifecycleBlocks.ts	efe60ec61047
+#1172	2026-11-19	9b4bd186a7d6a0bbed0c69313efbdd71f87f6d1e	Divergerad	4	0	lib/billing/meterValueBillingMatcher.ts	efe60ec61047
+#1173	2026-11-19	d6596060bdab42ea5776b6df74fe1611e64c7a7e	Unika provfiler	8	0	app/api/v1/customer/metering-values/route.ts	efe60ec61047
+#1174	2026-11-19	005c7dd5c563fcc9e38f78a7a6d5b7cd1f861764	Unika provfiler	2	0	app/admin/customers/[id]/layout.tsx	efe60ec61047
+#1175	2026-11-19	2106f46e753d709617b161bbfec3a190955753f1	Divergerad	2	0	lib/customer-service/supportApiHandlers.ts	efe60ec61047
+#1176	2026-11-19	559be6763f69b6817e7bb203aa54337fd8c43ce8	Divergerad	3	0	lib/customer-operations/requestMissingFacilityInformationCore.ts	efe60ec61047
+#1177	2026-11-19	263fdc8a3028fed514f3b4cb09f22deb06ddf5a4	Divergerad	2	0	lib/ediel/core/ackPolicy.ts	efe60ec61047
+#1179	2026-11-19	c0b78af1affba7bb8063059c4f9f918196cdaee0	Divergerad	2	0	app/api/internal/manual-inbound/cron/route.ts	efe60ec61047
+#1180	2026-11-19	8916ea8e22dedb942bd1985485da91dd73c52314	Unika provfiler	2	0	lib/ediel/transport/smime.ts	efe60ec61047
+#1181	2026-11-19	5be04011b0e1e29cbfe5e695366b037ef0e18cf5	Divergerad	1	0	app/admin/ediel/signed-brp-declarations/page.tsx	efe60ec61047
+#1182	2026-11-19	99da04a36dc429702732bd6c43a9e08a4d01d4d6	Divergerad	1	0	__tests__/ediel-metering-method-change-flow.test.ts	efe60ec61047
+#1183	2026-11-19	7d63ec7e3bad9f0be8421c48aa5e8f7886ce2194	Divergerad	3	0	lib/metering/validation.ts	efe60ec61047
+#1184	2026-11-19	7da16ddad38310865ebf398c7e7b63139ca39759	Divergerad	2	0	app/admin/ediel/regulated-supply/page.tsx	efe60ec61047
+#1185	2026-11-19	ccc443bd9bfb3bc1a0f1803b906ec62d57d0af2c	Divergerad	4	0	app/admin/ediel/ai-list/page.tsx	efe60ec61047
+#1186	2026-11-19	ab81670987db209ff7d671ab8dc0e1c300d822b5	Divergerad	2	0	app/admin/users/[id]/page.tsx	efe60ec61047
+#1187	2026-11-19	d5dd739d8a0f8dd84de806c57ae72f5f9413d273	Unika provfiler	6	0	app/api/v1/customer/metering-values/route.ts	efe60ec61047
+#1188	2026-11-19	066d6f06e77dd9b760dab2a747ae422f10e63290	Samma filinnehåll	0	0	–	efe60ec61047
+#1189	2026-11-19	764d262cc2789215b6d49a3d1c17998e90153ff5	Historik	1	0	docs/partner-api-route-owners.md	efe60ec61047
+#1190	2026-11-19	ef486931543aafe3fb8dcf4ef96538e7a402599a	Divergerad	2	0	app/admin/ediel/messages/page.tsx	efe60ec61047
+#1191	2026-11-19	c650caff5dcf371c4bf1e5b696bf13d1f21026ae	Divergerad	3	0	app/api/ediel/messages/[messageId]/transport-copy/route.ts	efe60ec61047
+#1192	2026-11-19	b00241040153fdb7c300278188a508dfcb799019	Unika provfiler	4	0	lib/website/customerApplicationStatus.ts	efe60ec61047
+#1193	2026-11-19	9871608743bac117fadbdcc0bd6147dbcfc5de2d	Samma filinnehåll	0	0	–	efe60ec61047
+#1194	2026-11-19	4a913573d6e9c3bd2c4c28490d9928ca43f98320	Divergerad	4	0	app/api/v1/customer/documents/route.ts	efe60ec61047
+#1195	2026-11-19	da7dccafb304600dbfc956934bda851ee85266db	Unika provfiler	4	0	lib/website/customerApplicationStatus.ts	efe60ec61047
+#1196	2026-11-19	15b0e31e1b210dc9a33e71054171a1ce4f2469bc	Kod att jämföra	4	0	components/admin/customers/CustomerEmailResendForm.tsx	efe60ec61047
+#1197	2026-11-19	eb0f9fa035d23c64c92b140fecf121443092bdba	Unika provfiler	9	0	app/api/v1/customer/metering-values/route.ts	efe60ec61047
+#1198	2026-11-19	00d8919c037b5c7441ed209e9cd1c343039f52ec	Divergerad	2	0	app/admin/ediel/outbox/actions.ts	efe60ec61047
+#1199	2026-11-19	fc5e57dead1231321b0fb0624f835d3caf9a6df9	Divergerad	1	0	scripts/gridex-market-price-api-regression.cjs	efe60ec61047
+#1200	2026-11-19	1a089c00541a6b543287f9b1a9c6f7eb02a1b9c7	Divergerad	2	0	app/admin/billing/invoice-files/[id]/route.ts	efe60ec61047
+#1201	2026-11-19	8ea30f2241aab101c0115940d18c4d0851a9f0fd	Samma filinnehåll	0	0	–	efe60ec61047
+#1202	2026-11-19	041d861f5741154bb52aac16c1c79f2da0108995	Divergerad	2	0	app/admin/customers/[id]/actions.part-4.ts	efe60ec61047
+#1203	2026-11-19	1deb967eaef2902415ef32db68a3edc38fcdbef1	Divergerad	2	0	lib/operations/readyBulkCandidates.ts	efe60ec61047
+#1204	2026-11-19	147936ee9085e70d06f24956340834d9d88eb280	Historik	1	0	docs/backup-restore-checklist.md	efe60ec61047
+#1205	2026-11-19	46d6b83869debb2ce05113e5f42244008b2c9cc5	Divergerad	1	0	__tests__/nordfin-client-id-export-gate.test.ts	efe60ec61047
+#1206	2026-11-19	6383c74cac79b070248e9288490a9305661ab56f	Unika provfiler	3	0	app/dashboard/layout.tsx	efe60ec61047
+#1207	2026-11-19	d4c0ef5804922e48b4803f374f0e0a3e6bb84f9e	Unika provfiler	2	0	lib/ediel/matching.ts	efe60ec61047
+#1208	2026-11-19	4646c0d8c6068638f298eec04cc958851f2aa558	Divergerad	2	0	lib/customer-portal/consumptionAccess.ts	efe60ec61047
+#1209	2026-11-19	1393fd7aad1d276218929f1162927e4a6f047c02	Divergerad	2	0	lib/billing/effectiveInvoiceDelivery.ts	efe60ec61047
+#1210	2026-11-19	07fd4e73815d7fab1260dfbed373b23f4af3eb53	Unika provfiler	10	0	app/api/v1/customer/metering-values/route.ts	efe60ec61047
+#1064	2026-11-18	2148fc92f7c7a5fc9345e1d8a58bc5894e85d444	Unika provfiler	2	0	lib/pricing/engine.ts	6bcfdd595769
+#1049	2026-11-12	c643fb7647da04baaf3675992318c512f9bea7ce	Unika provfiler	43	0	app/admin/ediel/system-tests/actions.part-1.ts	f23c1dc0c58f
+#1048	2026-11-11	69f3350b59cb331087bf5f13ade03ef090dbd57b	Kod att jämföra	85	0	app/admin/elklart-demo/ops-portfolio/page.tsx	f23c1dc0c58f
+#1046	2026-11-10	07c2a185aa50b4cbc780964b4ec2ebe47554c47f	Unika provfiler	23	0	__tests__/ediel-operations-three-table-replay-contract.test.ts	f23c1dc0c58f
+#1044	2026-11-09	d033d7e6280816badc91e41c6eb1f209f950a23b	Unika provfiler	21	0	__tests__/ediel-operations-three-table-replay-contract.test.ts	f23c1dc0c58f
+#1045	2026-11-09	9bce2322cd990bc421fa81f5eb9954cf908db2e0	Unika provfiler	21	0	lib/ediel/tenant/resolveInboundTenant.ts	f23c1dc0c58f
+#1042	2026-11-08	aa439fca3e12c457813cb658359a813e0fa6dbeb	Unika provfiler	21	0	lib/auth/companyUserAccess.ts	f23c1dc0c58f
+#1043	2026-11-08	961a504758a2a427c8696353846cffc2b7c89bdb	Unika provfiler	27	0	app/login/update-password/actions.ts	f23c1dc0c58f
+#1039	2026-11-07	a9cf57b5644626f6dcb0bafc60299ff21839db61	Unika provfiler	19	0	__tests__/ediel-operations-three-table-replay-contract.test.ts	f23c1dc0c58f
+#1040	2026-11-07	a1bdf5fb1183f73427094014e83b931604324dc4	Divergerad	1	0	lib/ediel/utiltsEngine.part-1.ts	f23c1dc0c58f
+#1041	2026-11-07	55f45633ea5d6ffbacfb79220b9fb0314cc07df9	Unika provfiler	20	0	__tests__/ediel-operations-three-table-replay-contract.test.ts	f23c1dc0c58f
+#1035	2026-11-06	bf79a324205f0b7bfba25675fd274e1135c8ec34	Divergerad	6	0	app/admin/companies/[id]/page.tsx	f23c1dc0c58f
+#1036	2026-11-06	98687136b6131a4554d0c99039cb24551980db40	Divergerad	12	0	app/admin/companies/[id]/page.tsx	f23c1dc0c58f
+#1037	2026-11-06	7e34f8578e4f75f7f70027772ef61fa9c856ff69	Divergerad	20	0	app/admin/companies/[id]/page.tsx	f23c1dc0c58f
+#1038	2026-11-06	0ce21104fa9c699e7789f4f58f2dfbbd28b46901	Divergerad	22	0	app/admin/companies/[id]/page.tsx	f23c1dc0c58f
+#1032	2026-11-03	71f73c2ba6c59dd9883b4093231defb705a48155	Divergerad	10	0	app/admin/ediel/messages/[id]/page.tsx	f23c1dc0c58f
+#1033	2026-11-03	f22f54f78e5a8328ce3f1b11d507a5c093b155da	Divergerad	3	0	supabase/migrations/20261028210000_billing_gate_preserve_customer_attribution.sql	f23c1dc0c58f
+#1034	2026-11-03	ac6bf094720c523b290a44e8e92e953653cb948e	Unika provfiler	66	0	__tests__/ediel-mailbox-successful-poll-schema.test.ts	6e314f213fc9
+#1000	2026-11-01	68d9c8823f0a6b2bc8db7323db4404500f6cc644	Unika provfiler	28	0	__tests__/simulation-t2-business-refusal-oracle.test.ts	8969f01a31e3
+#1001	2026-11-01	dd995a89399adc3e62587c3f9aa53590321cc8ea	Unika provfiler	25	0	__tests__/simulation-main03-cohort-handoff.test.ts	8969f01a31e3
+#1002	2026-11-01	02edb450d410aeba01aa634a30547ac2d2558fe3	Unika provfiler	2	0	lib/billing/underlayEngine.ts	8969f01a31e3
+#1003	2026-11-01	f1ff0be78a30a7a624d18f7dbe2faad1f18585fe	Unika provfiler	44	0	__tests__/simulation-t3-business-oracle.test.ts	8969f01a31e3
+#1004	2026-11-01	c4392352fd576873a62a43bb941169942eb356b7	Divergerad	1	0	components/admin/customers/contracts/actions.ts	8969f01a31e3
+#1005	2026-11-01	3e35640dd5bd5957a0cee9f9ef306af36a40f328	Unika provfiler	35	0	lib/billing/invoiceApprovedDispatch.ts	8969f01a31e3
+#1006	2026-11-01	97e68ee117cab38e1e677f8d2bd6720ba9992d6e	Unika provfiler	15	0	lib/billing/invoiceApprovedDispatch.ts	8969f01a31e3
+#1007	2026-11-01	25670517fe92950dd48b8cf8f704ceef7d55109e	Unika provfiler	45	0	__tests__/simulation-t3-business-oracle.test.ts	8969f01a31e3
+#1008	2026-11-01	ab4f0f70126ccda133b20daf4b81850af57bb859	Unika provfiler	46	0	__tests__/simulation-t3-business-oracle.test.ts	8969f01a31e3
+#1009	2026-11-01	2cd19c4c29255f2a466d5f8e24a97c9a9f1da10f	Unika provfiler	46	0	__tests__/simulation-t3-business-oracle.test.ts	8969f01a31e3
+#1010	2026-11-01	6ac7ac3d1d3192f279fd931a1d89e479d5b62896	Divergerad	9	0	components/admin/customers/contracts/actions.ts	614b1926d133
+#1011	2026-11-01	4cae7220b2a6babefe1de09fd826e5ba3f798d8a	Unika provfiler	41	0	lib/integrations/webhookVaultSecrets.ts	8969f01a31e3
+#1012	2026-11-01	f51b5e442c92858f979183ad65d3ab671323bf16	Unika provfiler	2	0	__tests__/simulation-t5-bootstrap-contract.test.ts	8969f01a31e3
+#1013	2026-11-01	0c56cdfe51ec0dfd0cb1c9cb350b682c0e111306	Unika provfiler	49	0	__tests__/simulation-t3-business-oracle.test.ts	8969f01a31e3
+#1014	2026-11-01	0c287bfd1b6e1bf0fb79a37ffd7367499b40d1d9	Unika provfiler	25	0	__tests__/simulation-main03-cohort-handoff.test.ts	8969f01a31e3
+#1015	2026-11-01	6d5e9b01ba13d86bf744991a6de178c53c580dc0	Unika provfiler	29	0	__tests__/simulation-t2-business-refusal-oracle.test.ts	8969f01a31e3
+#1016	2026-11-01	218ae2ac55e7d337d65fcf76de5ed9141acb409d	Unika provfiler	25	0	__tests__/simulation-main03-cohort-handoff.test.ts	8969f01a31e3
+#1017	2026-11-01	f65ef95ab8519e59e06ff22e98c2254b7c12f2df	Unika provfiler	49	0	__tests__/simulation-t3-business-oracle.test.ts	8969f01a31e3
+#1018	2026-11-01	1e35af8cf72f088b0f143101f5d35bb89e2412c4	Unika provfiler	45	0	__tests__/simulation-t6-business-refusal-oracle.test.ts	8969f01a31e3
+#1019	2026-11-01	319de7f4af1c663d68ea414288a4c4310eb2441a	Divergerad	1	0	tsconfig.scripts.json	8969f01a31e3
+#1020	2026-11-01	de035b35ee60c429ffc87495cc4f90a851579eec	Unika provfiler	3	0	__tests__/simulation-track4-atomic-native-preparation.test.ts	8969f01a31e3
+#1021	2026-11-01	bb4e6c55bd373d1645e8447a37bf8d31d86ab89d	Unika provfiler	45	0	__tests__/simulation-t6-business-refusal-oracle.test.ts	8969f01a31e3
+#1022	2026-11-01	ba7faab5f1ab53305ad13b0564f80ab53bd36ea4	Unika provfiler	35	0	__tests__/simulation-t2-business-refusal-oracle.test.ts	8969f01a31e3
+#1023	2026-11-01	d46fd025efdd52dfe1424485e0b9e7ff3d421c81	Unika provfiler	47	0	lib/integrations/webhookVaultSecrets.ts	8969f01a31e3
+#1024	2026-11-01	40f76549d7e1f634e53e39e783dd2be74401e296	Unika provfiler	25	0	__tests__/simulation-main03-cohort-handoff.test.ts	8969f01a31e3
+#1025	2026-11-01	48a0334bf2df7c7da734b38d63f93274b9d1fc3c	Unika provfiler	30	0	__tests__/simulation-t2-actor-receipt.test.ts	8969f01a31e3
+#1026	2026-11-01	6397569abd8ff5536733c58a93434f38564e50c2	Unika provfiler	50	0	__tests__/simulation-t3-business-oracle.test.ts	8969f01a31e3
+#1027	2026-11-01	0c67066de594f66c2d08bdc320566e2b394238d3	Unika provfiler	44	0	__tests__/simulation-t5-api-replay-oracle.test.ts	8969f01a31e3
+#1029	2026-11-01	113f1dcba1613aa783a5bc0cb1ec529c28a5d557	Unika provfiler	42	0	__tests__/simulation-t2-actor-receipt.test.ts	8969f01a31e3
+#1030	2026-11-01	dfb375a8fda5b7316678f853d17f061b43f30c6e	Kod att jämföra	9	0	app/api/ediel/utilts-issuer-sources/[artifactId]/review/route.ts	8969f01a31e3
+#987	2026-11-01	d85be1ebbeb20cfc588c47cfd9c131ff8b4f37dd	Divergerad	1	0	.github/workflows/ediel-contrl-retained-source-native.yml	aa53232d5a28
+#988	2026-11-01	0ad95b991598c105b6e2d0de39d3a5158b4aea26	Divergerad	1	0	.github/workflows/ediel-contrl-retained-source-native.yml	aa53232d5a28
+#989	2026-11-01	24334cc06a07100490153b038307b76303983f2d	Divergerad	1	0	.github/workflows/ediel-contrl-retained-source-native.yml	aa53232d5a28
+#993	2026-11-01	a5e38b317df4d9a8a0e4377fe2a4b98c227b004a	Unika provfiler	2	0	lib/integrations/webhookVaultSecrets.ts	fa88d43c9029
+#994	2026-11-01	2515a791136fc2a464b86d1073ffa6959176142a	Unika provfiler	1	0	__tests__/simulation-t2-termination-billing-boundary.test.ts	8969f01a31e3
+#995	2026-11-01	f20f95ee62b26c61062437038b9ea8d204d1da80	Unika provfiler	42	0	__tests__/simulation-t3-business-oracle.test.ts	9468ddd91b51
+#996	2026-11-01	4c7be66788b561924ccb08b8043933a2cf505a30	Unika provfiler	1	0	__tests__/simulation-t1-two-site-prepare.test.ts	8969f01a31e3
+#997	2026-11-01	5217a7aac4b7062d5f7dcf928135ce5879cb9609	Unika provfiler	3	0	lib/billing/invoiceApprovedDispatch.ts	8969f01a31e3
+#998	2026-11-01	29f52cd1ba0c18474852ea18d5b2c5eeea458fd3	Divergerad	7	0	components/admin/customers/contracts/actions.ts	614b1926d133
+#999	2026-11-01	e7465b871dd5a3f41bd69ebb2a1ca4789948f520	Unika provfiler	44	0	__tests__/simulation-t3-business-oracle.test.ts	9468ddd91b51
+#944	2026-10-30	8a716cc3b317f14fa014b507963bf00144f73d38	Divergerad	3	0	supabase/migrations/20261030130000_webhook_subscriptions_partner_columns.sql	a09588150d6f
+#946	2026-10-30	a5fccdc4f8f0aed74b2a3dc947f3bd43835cecbb	Divergerad	3	0	supabase/migrations/20261030130100_customer_portal_idempotency_customerless_routes.sql	a09588150d6f
+#947	2026-10-30	25797a9309a32653907f1ade139c834d55a4034c	Unika provfiler	4	0	__tests__/contract-termination-notice-first-wins-sql.test.ts	2e548065f174
+#948	2026-10-30	bd12dcffd32563996084241bbb9d82178fce5f1f	Divergerad	3	0	supabase/migrations/20261030130300_gridex_get_user_roles_self_scoped.sql	a09588150d6f
+#949	2026-10-30	49a60a1ea39c613346d8adb2d18703b484ab0969	Samma filinnehåll	0	0	–	a09588150d6f
+#950	2026-10-30	71321088847de39b82278fedc3bd83caf36261fa	Divergerad	10	0	lib/api/publicPayloadSafety.ts	a09588150d6f
+#953	2026-10-30	da396c97e8637bbe7e77af3f04bf16b7dccfef7f	Divergerad	9	0	lib/staff-api/userHandlers.ts	a09588150d6f
+#956	2026-10-30	93a06d3026fb9bc7d9baa647072b6bec80fd4fcf	Unika provfiler	3	0	__tests__/ediel-finance-tokenizer-decimal-scan-adoption-sql.test.ts	6454d540b697
+#957	2026-10-30	dc93a44c5899dc99129e3f1f4274be4f80a24bb8	Divergerad	3	0	supabase/migrations/20261030130900_utilts_series_current_only_when_accepted.sql	6454d540b697
+#959	2026-10-30	266a7c60d247ad938a44dc07ff61144e2a7a28ae	Divergerad	4	0	lib/inbound-mail/inboundTaskFactory.ts	6454d540b697
+#960	2026-10-30	335602ca2abcbddf716b989dab9a2564dea6d364	Unika provfiler	6	0	__tests__/billing-source-bases-once-per-source-sql.test.ts	6454d540b697
+#963	2026-10-30	e4a45120769ba5f27397ae06b863e05b68adec86	Divergerad	2	0	__tests__/ediel-retention-read-scope-basis-source-sql.test.ts	614b1926d133
+#964	2026-10-30	bfc830295e5d63129e5c65e2becab4b04b5081a4	Divergerad	3	0	components/admin/customers/contracts/actions.ts	614b1926d133
+#965	2026-10-30	a0887fbd7868fd25cea9c3ec38c6d65cf19a653e	Divergerad	3	0	lib/inbound-mail/inboundStatusUpdater.ts	6454d540b697
+#966	2026-10-30	696c1f9cc46aa10ac7111771b638af7dafb86068	Divergerad	6	0	lib/inbound-mail/edielMailboxPoller.part-1.ts	614b1926d133
+#967	2026-10-30	313cd38f4772c8bda2be666bab6955cc653513ce	Divergerad	5	0	lib/ediel/config.ts	614b1926d133
+#971	2026-10-30	ec46241da84677e8d95a3e5840ff7535d2a8efc5	Divergerad	3	0	lib/ediel/flows/utiltsDataRequest.part-1.ts	614b1926d133
+#972	2026-10-30	739a0bf41d4e0f2a15e9e662c751b71de98a8c3c	Divergerad	5	0	components/admin/customers/contracts/actions.ts	614b1926d133
+#977	2026-10-30	ef884ce9875d34444492a8a36a358c84fd400359	Divergerad	8	0	app/admin/ediel/messages/[id]/page.tsx	614b1926d133
+#930	2026-10-29	d6edd3a375261e30a94771027acec70f6b7a6572	Historik	8	0	quality/SIMULATION_STATUS.md	1c0c088cb4ed
+#938	2026-10-29	fc1068d388a73cd01ba3608cdace58652a6515c0	Unika provfiler	2	0	__tests__/contract-termination-notice-first-wins-sql.test.ts	2e548065f174
+#924	2026-10-28	81f72e1d72995de0d113b5df891b423c3b1dd920	Divergerad	3	0	lib/billing/nordfinInvoiceXml.ts	c412cd5fcae4
+#925	2026-10-28	c0907db838f091f931bbb6bb267267724a935934	Divergerad	1	0	lib/billing/xlsx.ts	c412cd5fcae4
+#926	2026-10-28	0723e65e54519bfe30c586a56443350b4a0c6edd	Divergerad	2	0	supabase/migrations/20261028210000_billing_gate_preserve_customer_attribution.sql	c412cd5fcae4
+#917	2026-10-26	51f2933d3400ad205a8d4bd8c4fbe03f33a8e131	Divergerad	2	0	__tests__/ediel-z03c-restoration-diagnostics.test.ts	4da677fcd7e7
+#918	2026-10-26	c6a02ec1edfbf72d81a2c3755e004781da8bc5d6	Divergerad	2	0	__tests__/ediel-db01-current-write-api-observation.test.ts	4da677fcd7e7
+#913	2026-10-24	a85628052ea366bc26910fe99fef8fd94204c4f1	Kod att jämföra	536	0	app/admin/customers/[id]/registered-address-actions.ts	fd4acbc50e9d
+#915	2026-10-24	93a6ce0b14a1dd431788717573f39762d2f71c01	Kod att jämföra	4	0	lib/inbound-mail/inboundEdifactSources.ts	af928c962c93
+#904	2026-10-22	58d5ad436051da01d5883c5558f311b0757ef05b	Divergerad	39	0	__tests__/ediel-ops-03-code-release-evidence.test.ts	dc5e4869f6c8
+#893	2026-10-21	8778c8141bcf7418d44e06c44f382c40e6c7c3dc	Divergerad	103	0	app/admin/companies/[id]/users/page.tsx	fd4acbc50e9d
+#897	2026-10-21	c3d87e8507f4e5d658cd4a21d28e5fd3585733dd	Divergerad	109	0	app/admin/companies/[id]/users/page.tsx	fd4acbc50e9d
+#898	2026-10-21	2ad3b372e87592a0fad8ae5fd68e51c3f183384b	Divergerad	1	0	vercel.json	fd4acbc50e9d
+#826	2026-10-18	7b5a9d48fcddb673b6f9f808fe582834b6a23785	Divergerad	2	0	.github/workflows/ediel-esco-z14vh-z15v-native.yml	f8c99f40bb04
+#812	2026-10-15	16b3f01eda599aac63d18f437c39e64ceea2295c	Divergerad	8	0	.agent-memory/takeover-FG6-immutable-main11bd-20261015-checkpoint.md	d9fc4397be80
+#744	2026-10-12	51a2ed3b1661427b6ba6bc8a7523232e731ceb8c	Unika provfiler	11	0	lib/ediel/utilts/quantityUnitScope.ts	243fd6e401a0
+#787	2026-10-12	ac59ebadb30f2ccec53759c33446a3c990d64e95	Divergerad	2	0	__tests__/ediel-z02-generated-facility-id-write.test.ts	c1a03945d35a
+#788	2026-10-12	be2fca8587552d3f790277f38ea826fd7c1e2ce2	Divergerad	2	0	__tests__/db-05-retention-clock-after-lock.test.ts	c1a03945d35a
+#790	2026-10-12	bed533a27fac07662e2e59ae2bc965bc84898b2a	Kod att jämföra	12	0	lib/ediel/flows/vhHistoryRequest.ts	69e50f4f0f82
+#745	2026-10-11	3409017aca149ae311a4314f701bf60f1b7366d0	Unika provfiler	16	0	lib/customers/matchingService.ts	d00ca1266fe0
+#749	2026-10-11	80096fe9578905565d422f0dfff039052f10ad4d	Unika provfiler	4	0	__tests__/ediel-sc-054-storage-failure.test.ts	038306855fbb
+#753	2026-10-11	5259643246afe59752d2168dac4c42647cc9ccd2	Unika provfiler	13	0	lib/ediel/utilts/consumptionSinks.ts	038306855fbb
+#755	2026-10-11	ca51cdb45d56e8e05c8d3abe1fdfb4b647757731	Unika provfiler	11	0	lib/ediel/flows/inboundAckProcessing.ts	038306855fbb
+#758	2026-10-11	a9674a71242931dbe7b2800cc05ad5b6500578e4	Unika provfiler	5	0	lib/ediel/core/runtimeDecision.ts	038306855fbb
+#759	2026-10-11	a493fa69bc94c45c6b305c180b02a9f0d3cdae06	Divergerad	5	0	.agent-memory/masterplan-codex-plan-z03llk-20261011T101727Z-6e9134a3-checkpoint.md	d426a7ee439a
+#762	2026-10-11	6bb5e7c9718ec6c8fcdb9334b4da289afbaa23c5	Kod att jämföra	17	0	lib/ediel/prodat/customerMasterdataShape.ts	f77f351cdc94
+#764	2026-10-11	35ad5d3269f584aaa3b3fd210b73b61e9e1fffe0	Kod att jämföra	6	0	lib/ediel/flows/vhHistoryRequest.ts	4d69800e388f
+#768	2026-10-11	0f4e7962d062c8531e635d1094cb524ab6d48087	Divergerad	9	0	lib/ediel/core/runtimeDecision.ts	1e401d82a7cb
+#771	2026-10-11	ceeed164ca6b71ccd13749ee153ac962593c7fa1	Divergerad	5	0	.agent-memory/masterplan-planagent-z01-1952e3a1-checkpoint.md	f77f351cdc94
+#772	2026-10-11	f6f27168412384455e41ec35bacdcf4800ec1673	Historik	3	0	.agent-memory/masterplan-current-start.md	f77f351cdc94
+#729	2026-10-10	772896724417165dcff4b4604d68a95c29ee9154	Divergerad	7	0	lib/customer-portal/partnerInvoices.ts	c5f5be2cf859
+#687	2026-10-08	254972f66843bc6f31db40f64a4f6b2024c8a9a4	Divergerad	7	0	__tests__/ediel-ops-03-code-release-evidence.test.ts	1c4980e6c4c6
+#710	2026-10-08	06a5287cc58981353364a4fb2bb90fb76d0fe0c0	Divergerad	4	0	.agent-memory/masterplan-p08-claude-bardeen-checkpoint.md	74bcd6d10986
+#718	2026-10-08	371bd3a3228a4dd6078890af6caf334b1cb1b999	Unika provfiler	9	0	__tests__/db-05-closed-tenant-retention.test.ts	6b87c1a9d2b4
+#720	2026-10-08	8c4a38a9d07796f7b3027067230fe912c4490021	Kod att jämföra	3	0	lib/inbound-mail/rejectedBilateralSwitchBirthProfile.ts	9c2c36583ff2
+#721	2026-10-08	9ddc10c52d89b12543c64b33355634f5ad26e060	Divergerad	9	0	lib/ediel/core/messagePolicy.ts	f851aad54936
+#635	2026-10-07	bb2dfea62659282b77c080b7508cef3505afc3ad	Unika provfiler	26	0	lib/customer-operations/customerProcessRouteReadiness.ts	079531454521
+#638	2026-10-07	438917c3cbb7ada5f71705be7bccfd70456dc238	Divergerad	9	0	lib/customer-operations/automation.part-2.ts	c401ae989f8a
+#640	2026-10-07	04750f2b5045327ec788cde989be37793dd2e85f	Unika provfiler	24	0	lib/ediel/config.ts	69dcbbaa2e9d
+#643	2026-10-07	aa97d1b70e70e94dc225e1ff1e260de8f94d5000	Divergerad	14	0	lib/ediel/core/runtimeDecision.ts	356e153b64d8
+#649	2026-10-07	de0f241ed0531d6b2d4ab9ac12a8afadc0f1741f	Historik	11	0	.agent-memory/masterplan-codex-20261006-2c0823a3eed5-checkpoint.md	60ffde10e4ec
+#650	2026-10-07	8cf0289e0f35991f26b2b70d5343044f7ec30f65	Divergerad	6	0	lib/inbound-mail/bilateralSwitchBirthProfile.ts	9908978d628d
+#654	2026-10-07	96fd8e681871671a7eb9c1bcecd9b4102e3e319a	Divergerad	11	0	lib/inbound-mail/inboundStatusUpdater.ts	edf0b9d241b2
+#658	2026-10-07	87778063e3819d0a1b069c9e517459f8288ba350	Unika provfiler	25	0	lib/ediel/core/runtimeDecision.ts	b21ddbfd3f44
+#662	2026-10-07	3a42fddeeb75ce9170215ffb0b76004e44e67dfc	Unika provfiler	25	0	lib/ediel/config.ts	7b47beb821cb
+#664	2026-10-07	b4c8bc4e74a2c9909b0b9d9c2c0cd60e29e8a0c7	Historik	6	0	.agent-memory/masterplan-codex-ediel-20261006-93e252d8-checkpoint.md	c401ae989f8a
+#665	2026-10-07	9c1c668f344bb7fd1d34b552885938c1b908bf75	Divergerad	7	0	__tests__/ediel-ops-03-code-release-evidence.test.ts	0ecf9c60812d
+#666	2026-10-07	e43f11a591c016cec2d6f236644c9c3c3ec1e80b	Divergerad	4	0	.agent-memory/masterplan-shared-readiness-1df0f02d-checkpoint.md	c401ae989f8a
+#667	2026-10-07	17fc985b2f7ea4fa4aa424beb14fb7423e630ce3	Divergerad	3	0	.agent-memory/masterplan-codex-20261006-2c0823a3eed5-checkpoint.md	9b013631afed
+#669	2026-10-07	d4e87eacb875bb63e82492a0603bb4b951d9f33f	Divergerad	3	0	.agent-memory/masterplan-codex-24fa8502b8-cm-resume-checkpoint.md	0ecf9c60812d
+#670	2026-10-07	ed573f0f3579e3f72503e4e7f15b92ed4b5ded4a	Divergerad	8	0	lib/ediel/intent/renderers/switchCancellation.ts	0ecf9c60812d
+#674	2026-10-07	004cfeaf2a79e352ba23db230a73bb40879cf89c	Unika provfiler	4	0	__tests__/ediel-at-z10m-application-read-refusal.test.ts	9b013631afed
+#676	2026-10-07	1b4be1fb5b78a6ef357f16b304f112ad939ab6ed	Divergerad	10	0	lib/ediel/intent/renderers/switchCancellation.ts	9b013631afed
+#627	2026-10-06	ac26467f2285a0f6c738e8ebbfbc55a495363272	Divergerad	5	0	.agent-memory/masterplan-codex-20261006T134154Z-c3ae376b9893-checkpoint.md	c0385ee4ee83
+#628	2026-10-06	fe84419f374c4f19660cae7364834ce1baeacbff	Divergerad	3	0	.agent-memory/masterplan-codex-24fa8502b8-checkpoint.md	d73f87dd5449
+#630	2026-10-06	70c4a2bdd44f246c1f0890649771093213e86edd	Divergerad	18	0	lib/ediel/core/kernel.ts	ed3d0731261c
+#631	2026-10-06	e82ae6d09fcb9576051fea826dd2b7dc64d2cdd9	Historik	6	0	.agent-memory/masterplan-codex-24fa8502b8-checkpoint.md	c05625c71ada
+#639	2026-10-06	589f26fe8384a2963e14c2e8141f4a9711a1eb92	Historik	2	0	.agent-memory/masterplan-status-20261006.json	ed3d0731261c
+#641	2026-10-06	74c3100b7126ca4bfff1b9359b27287f993708b1	Historik	9	0	.agent-memory/masterplan-status-20261006.json	56e58b95518e
+#645	2026-10-06	72fa9396998817a188f9edd03a480978ebaf9a75	Historik	11	0	.agent-memory/masterplan-codex-b6d3a0172885-checkpoint.md	356e153b64d8
+#529	2026-10-05	a272a04660b52701aae683a6d37e3702a1472ecf	Unika provfiler	8	0	app/admin/ediel/actors/actions.ts	56192d16d1ea
+#536	2026-10-05	bd12b6b7857b290af19bcd9c0c1a303cad3bf7c4	Kod att jämföra	13	0	lib/ediel/transport/exception/productionEncryption.ts	56192d16d1ea
+#543	2026-10-05	29b63436ccc5b9cf37a6c7521d799ee196e2281f	Divergerad	16	0	lib/ediel/mailReadiness.ts	56192d16d1ea
+#545	2026-10-05	1b7702efc7386567eebc646e856e8af4f612219b	Unika provfiler	16	0	__tests__/ediel-tr-08-first-hop-tls.test.ts	954e57fb2bb5
+#576	2026-10-05	5022b224a1d1d1e41c85727f40b0cbd8e948d902	Kod att jämföra	8	0	lib/ediel/prodat/prodat26AFieldMatrix.ts	01b11f55af71
+#596	2026-10-05	5d45640c7763fd9e5ba764fee72a3009027c9822	Divergerad	1	0	scripts/ediel-utilts-consumption-native.test.ts	36e873fbac87
+#599	2026-10-05	20c227166a007c07b3eafabdd89cae28f7538a13	Unika provfiler	13	0	__tests__/db-05-hard-delete-guard.test.ts	863806547821
+#608	2026-10-05	537fd71d79cf36d0780705e56167ffd660fe6cce	Divergerad	43	0	app/admin/billing/integrations/page.tsx	4b179ee45dce
+#426	2026-10-04	a8d0ec711e540938cfb0c32fb6f7de7812b01056	Kod att jämföra	780	0	app/admin/ediel/metering-method-actions.ts	2c8e283e4fb6
+#482	2026-10-04	86d2a86e6bc34adbe7e13a97069964a4ccab314c	Kod att jämföra	114	0	app/admin/platform/api-clients/CreateStaffApiClientForm.tsx	2c8e283e4fb6
+#490	2026-10-04	937e8fa911d468b458b6faf00e7438b744471ce5	Historik	8	0	.agent-memory/checkpoint.json	2bc65eab67df
+#527	2026-10-04	c558a2c5f9260c756483d8a42eedc2faaea89306	Divergerad	4	0	__tests__/ediel-inbound-failure-journal.test.ts	56192d16d1ea
+#528	2026-10-04	e2368f4df9c152107bbe944640cdcba4d4b25c3a	Divergerad	4	0	__tests__/ediel-gov-04-send-time-guide.test.ts	56192d16d1ea
+#537	2026-10-04	8cf8cc914beb07723e7efc6f747dc0f996364389	Unika provfiler	7	0	lib/ediel/core/messagePolicy.ts	56192d16d1ea
+#538	2026-10-04	1578d763b6cccc0af19abfa10d89bd1d0aa7524c	Unika provfiler	4	0	__tests__/db-01-communication-routes-expand.test.ts	56192d16d1ea
+#540	2026-10-04	1eb4560b1038a3df23ba3032f080c77efb5a5e2c	Kod att jämföra	7	0	lib/ediel/rulebook/normativeRuleMetadata.ts	56192d16d1ea
+#542	2026-10-04	c250c94124c6af7fd39c7b716b617bee997d56b9	Unika provfiler	9	0	__tests__/tenant-fk-ratchet.test.ts	56192d16d1ea
+#467	2026-10-03	29fe719415d0bb377036c144fcdf64caaa156f07	Divergerad	16	0	app/admin/website-applications/actions.ts	fb11b769fadc
+#468	2026-10-03	5a697a346825b255f9f1b536143d41e13178354d	Divergerad	10	0	lib/billing/consumptionEstimate.ts	77e99262f119
+#469	2026-10-03	ae6fa58d134a6e2727f3a18e2250dbc880715aa4	Divergerad	8	0	lib/onboarding/infoRequests.ts	0b07fa91e149
+#470	2026-10-03	67bcd6a5b22eaf21e1a5a56d3a1628ad76c4ab22	Divergerad	5	0	docs/external-website-api-integration-guide.md	73d50be2e491
+#471	2026-10-03	46de4e2bc94b63791d5a424c006feaa1cbf8e319	Divergerad	2	0	app/api/v1/website/public-contracts/route.ts	c66bcfe216c8
+#472	2026-10-03	27d4bd29cf70da4c41c103c330368ff9fbf18d7d	Historik	3	0	.agent-memory/completed-work.md	c66bcfe216c8
+#473	2026-10-03	0bf2a19349571860fe5778dfc459e2654d648ee8	Historik	3	0	.agent-memory/completed-work.md	c66bcfe216c8
+#474	2026-10-03	d84c327a6e77fbc133af68cbccdfefc98069eecf	Kod att jämföra	27	0	lib/analytics/companyDashboardSummary.ts	b8cd4036afe0
+#475	2026-10-03	48228ef7296797548c6c88d52ac30b1bf0a87b13	Divergerad	5	0	scripts/ediel-canonical-consolidation-regression.cjs	b03303cc0121
+#476	2026-10-03	374f4ad1cbe0c7538ddf7fd1ff6b4b670a78ea5c	Historik	1	0	quality/audits/ediel-masterplan-v2/coverage.json	b1c79aee46da
+#477	2026-10-03	5646df296ae4f3ab303a5aa240bd444193537acb	Divergerad	16	0	app/api/cron/analytics/daily/route.ts	b1c79aee46da
+#478	2026-10-03	e37482e9f2bd53e3bf6241c9c81aaaa475c48c48	Divergerad	28	0	__tests__/ediel-prodat-26a-field-matrix.test.ts	a8c5cf98e957
+#479	2026-10-03	a335d08123cb910fcce82c5e6e99c825e7273b78	Samma filinnehåll	0	0	–	a8c5cf98e957
+#480	2026-10-03	8488c382ecd66dd4ba51dd1ff569a066ca075fc8	Samma filinnehåll	0	0	–	a7e4082e88f9
+#481	2026-10-03	658dcde0c75405edfd7082404cf470b5d513abac	Historik	1	0	quality/audits/ediel-masterplan-v2/pr426-rule-review/README.md	a11565f516cb
+#432	2026-10-02	a051b642b97b2f634362e1c5b02c6005b1aa0ce8	Divergerad	19	0	app/admin/customer-login/actions.ts	af1730c486e2
+#433	2026-10-02	e0b0fdf68b24528a2ca9fbdcb45bcee8d1b2c49d	Divergerad	13	0	app/admin/customer-cases/[caseId]/attachments/[reference]/route.ts	2f7b8dfb23d2
+#434	2026-10-02	9387bf75685812103dd6b7da987d0b4130de5755	Divergerad	26	0	lib/api/publicRouteRegistry.ts	7b3ffead5cd9
+#435	2026-10-02	1c5f556323ac8bd3967b3cba0e7eda86ab93e93b	Divergerad	3	0	app/api/v1/website/public-contracts/route.ts	f221c187df5e
+#436	2026-10-02	f4a0fea8f09e766eca21d00a87dafd3afef3f95d	Divergerad	25	0	app/api/v1/customer/profile-update/route.ts	e1cce8791e04
+#437	2026-10-02	14f38c51096f22357206a895dfbc8ca6a19ab077	Divergerad	18	0	app/admin/customers/[id]/identity-actions.ts	d07cdca97286
+#438	2026-10-02	be0fcc8ff94d61586c604b016d0df08f55353501	Divergerad	2	0	app/admin/customers/[id]/page.part-4.tsx	6a59191afade
+#439	2026-10-02	7d07a8a10bf2c10bde2255047cbb5f2b511131b1	Kod att jämföra	18	0	app/admin/billing/export-center/actions.ts	994b2662c399
+#440	2026-10-02	d395e25067a76cc98ab3c05b465db6c152ac6f16	Kod att jämföra	21	0	app/admin/billing/export-center/actions.ts	dc7d95032646
+#441	2026-10-02	547416a700e28157e80286ddd261e07317aeb3e4	Divergerad	12	0	app/admin/customers/[id]/profile-actions.part-1.ts	d110808070b3
+#442	2026-10-02	0f2d36c21fbf10c0a9c0517d503f494d1f7cf8c9	Divergerad	5	0	app/admin/cis/actions.ts	8066cece960e
+#443	2026-10-02	6fe6c06737904399f12f22e38079b9e038844a53	Divergerad	19	0	app/admin/ediel/ai-list/page.tsx	8066cece960e
+#444	2026-10-02	16669115d061b1838c755a47bde35eaaadee414e	Divergerad	5	0	app/admin/customers/[id]/profile-actions.part-1.ts	3df06a39c442
+#445	2026-10-02	c56a46f286154f7a8528b856f332f8117f851f51	Divergerad	7	0	app/admin/customers/[id]/profile-actions.part-1.ts	8066cece960e
+#446	2026-10-02	0e1d3aee1faf657588cc32e26345ea79de69b1a6	Divergerad	4	0	lib/ediel/matching/customerMatcher.ts	8066cece960e
+#447	2026-10-02	72debbdb61713d8c7a3fcd31e1eaf989cbb12110	Divergerad	11	0	app/admin/customers/[id]/profile-actions.part-1.ts	8066cece960e
+#448	2026-10-02	280caf296405fb3b366fddf5c556890de5d79ccb	Divergerad	12	0	app/admin/customers/[id]/profile-actions.part-1.ts	8066cece960e
+#449	2026-10-02	3d5e6915134985f6441266b088e7185c37171b16	Divergerad	25	0	app/admin/customers/[id]/actions.part-4.ts	3df06a39c442
+#450	2026-10-02	949703ff953205f177139cdf6c3b095e6c1003be	Divergerad	8	0	lib/cis/db-data.ts	0107293e2be5
+#451	2026-10-02	a07f445f4d474900f226579e92acd5e5cc79cf63	Divergerad	8	0	app/api/internal/invoices/[id]/purchase/route.ts	e98cef3aeefd
+#452	2026-10-02	bd5b92144a9aee7ac8848d887139aed74d9929c6	Divergerad	7	0	app/admin/customers/duplicates/actions.ts	bd82ce338178
+#453	2026-10-02	da9dddd9531a3fc5deba1bd0a5e232a221242507	Divergerad	7	0	lib/customer-portal/claim.ts	d8a5a111c02c
+#455	2026-10-02	836c3d12d17eefb7c3695ea25cb45579b842ed5c	Divergerad	15	0	app/api/internal/invoices/[id]/dispute/route.ts	55bb4e83b582
+#456	2026-10-02	f73b57277a6f916c978f0826a216e77ff0bc1d8f	Divergerad	33	0	lib/api/publicRouteRegistry.ts	c1fdf06c6735
+#457	2026-10-02	ab6f7f699aacb80665354b5eae3c01e5a018c708	Divergerad	22	0	lib/api/publicRouteRegistry.ts	55bb4e83b582
+#459	2026-10-02	da975e5a4ddba2577e89c6dd754a19993b41174d	Historik	2	0	.agent-memory/session-log.md	d9dda64a19e5
+#460	2026-10-02	71bebab8d56a8e45f6a42c646298b1df72ab67ca	Samma filinnehåll	0	0	–	d9dda64a19e5
+#462	2026-10-02	ab64b1b7b61d138534af8eb7104de51120eb4801	Divergerad	36	0	app/admin/billing/integrations/actions.ts	61fc46fe8dbf
+#463	2026-10-02	32e024112b8c18956a71bc3aac4cc9859cc4512f	Divergerad	22	0	app/admin/agreements/grid-owners/actions.ts	b9764ffce249
+#464	2026-10-02	f464f3c5ddddc84d6ca3c9089a03a25a3a294db9	Divergerad	43	0	app/admin/audit/page.tsx	889a2378411f
+#465	2026-10-02	7b69228f589b8b3a0e6ceb7c3525eae17eb75d91	Divergerad	16	0	app/admin/analytics/page.tsx	79d03223a33e
+#466	2026-10-02	757a338e22405fa97788ec4fb32ced3f348e788d	Divergerad	7	0	app/admin/companies/actions.ts	276b9e6155ef
+#421	2026-10-01	3c7342c64c83b705e85c18f300705166a1732ad6	Kod att jämföra	522	0	app/admin/ediel/metering-method-actions.ts	53bf989b0ad4
+#422	2026-10-01	3c20d8e0b11edc859752e4e894fc346080022bb4	Kod att jämföra	962	0	app/admin/billing/invoices/[id]/redelivery-actions.ts	53bf989b0ad4
+#424	2026-10-01	c8f666d9bf61f84816c2f295dc44442167f0b75a	Kod att jämföra	729	0	app/admin/ediel/metering-method-actions.ts	53bf989b0ad4
+#425	2026-10-01	68ce585ff3860f94ebde4c7280bbca38e2865869	Divergerad	66	0	app/admin/customer-cases/[caseId]/page.tsx	a94557ce7fb5
+#427	2026-10-01	75e0b31c802c2b494e19ea004110fe1bdbe6b936	Divergerad	2	0	package-lock.json	53bf989b0ad4
+#428	2026-10-01	e96c835ecdba9787be66304f0fcc45e8728028b7	Divergerad	3	0	lib/customer-cases/db.ts	ecc19a2ef977
+#429	2026-10-01	af5daa7952bafa48e7b8a833859e5e1c0909c9d3	Divergerad	4	0	__tests__/helpers/nativeMarketCalendar.ts	3a1d3515c0be
+#430	2026-10-01	7ed7baa876d59c71f2d2f27475559a634c5410cc	Divergerad	3	0	lib/customer-service/contactChangeTransaction.ts	d548e238fc97
+#431	2026-10-01	10f0960df94b94662c5bebf7c219b30d38b783ab	Divergerad	7	0	lib/customer-service/supportConversation.ts	8f4c33c580db
+#418	2026-09-30	ae56ee0a1e0e8adbce9d5f4d92da75cdcb8010c8	Kod att jämföra	105	0	app/admin/customer-cases/SubmitActionButton.tsx	d7eaa4b0b880
+#423	2026-09-30	604e339922b9fa0eb449dbd1ef720c49a8b5cafa	Kod att jämföra	295	0	lib/ediel/orchestrator/autoAckOrchestrator.ts	53bf989b0ad4
+#417	2026-09-28	32559fb9397242f1dcb9585a352a718847471673	Divergerad	15	0	lib/ediel/aperakEngine.ts	d7eaa4b0b880
+#419	2026-09-28	4d26c9a15a249dfe8ee4ff720fc3b9ac43979cbd	Divergerad	6	0	lib/ediel/aperakEngine.ts	a5f73de81366
+#410	2026-09-27	66cd1a8b8fbf1b812a2b0cbc7ecda081e9f8c4f3	Divergerad	4	0	lib/ediel/utiltsEngine.ts	cb6ce71962fd
+#411	2026-09-27	670707b34af972e02297d5be4a38aa26ac454a45	Divergerad	4	0	lib/ediel/utiltsEngine.ts	19f3f34aebbc
+#412	2026-09-27	43cf16510f8c7e65d9d44f13f134e880ac8d9b99	Divergerad	12	0	lib/ediel/flows/utiltsDataRequest.part-2.ts	fb70c3d360ee
+#414	2026-09-27	32866bc4c3619e8b0d88203968d5615d570fee92	Divergerad	11	0	lib/ediel/ack/inboundAckOutcome.ts	2e4eeb65af71
+#415	2026-09-27	eee4a3feb1ab8a55f153b2a085a360f09ba4a628	Kod att jämföra	18	0	lib/ediel/prodat/prodatHeader205Rejection.ts	62ca24a16298
+#416	2026-09-27	7414fd9c03396234b9de292a47406e66bbfdfa74	Divergerad	19	0	lib/ediel/aperakEngine.ts	bd3e131e9697
+#387	2026-09-26	408dd5a0ee63a10dbc3b3f377f69d24f75730101	Divergerad	6	0	lib/ediel/utilts/consumptionIdentity.ts	116a979d9f33
+#388	2026-09-26	ad90a0803d6048845845e85c2a38542aa82b8b92	Divergerad	5	0	lib/ediel/utilts/profiles.ts	06b62d654514
+#389	2026-09-26	6eb62b0a093a9f11499bb16c8c2010bb89a02973	Historik	10	0	.agent-memory/checkpoint.json	72b405c7d49e
+#390	2026-09-26	9d6bd3c2ba336ae0e82e0fb44c4dcbc4e63879ac	Divergerad	3	0	lib/ediel/utiltsEngine.ts	cb842b203191
+#391	2026-09-26	50ed312428b575e6d4a23f9280b0ec0987e8b5ee	Historik	9	0	.agent-memory/checkpoint.json	aa70ac5b1c6c
+#392	2026-09-26	bf57d16e406842cb3325424f0b621b6588ed065b	Divergerad	6	0	lib/ediel/utilts/profiles.ts	cb7b759799e9
+#393	2026-09-26	d7d5d4573ace17bd5c6b3f8c509f1becd060784c	Historik	10	0	.agent-memory/checkpoint.json	fc4e688db414
+#394	2026-09-26	09c1727c109cc73d279272b80763f96a48bbeb9e	Divergerad	2	0	quality/audits/ediel-masterplan-v2/f3-z04-native-register-assessment-20260926.md	19e2f7f50ca3
+#395	2026-09-26	291c0066e604c64f24aa1f1dbcfa9c04b4c835cd	Historik	9	0	.agent-memory/checkpoint.json	103b79383182
+#396	2026-09-26	7f9ede0ea7e364052cfaef4b486c270d8c6232a4	Divergerad	4	0	lib/ediel/outbox/createOutboxItem.ts	ff839ab255c1
+#397	2026-09-26	5e3b292fcc8067e870dcaaf7b57cfca0014c372a	Historik	9	0	.agent-memory/checkpoint.json	b4879ab0face
+#398	2026-09-26	445150ca7c4377884699f4e50cc50e43171fc26f	Divergerad	2	0	__tests__/ediel-prodat-z04-persisted-ack.test.ts	af93ef2b6903
+#399	2026-09-26	d7c3762f6e4a190e61a2464d65402a557714653b	Divergerad	10	0	__tests__/ediel-prodat-z04-persisted-ack.test.ts	cdc19d319ad7
+#400	2026-09-26	0114705e24b0bfcd8bdad912170c053bc71f701a	Historik	9	0	.agent-memory/checkpoint.json	5f554f1ab2cb
+#401	2026-09-26	cf6839d75f48f8b8163193c2cd4a92dca3fe8ac4	Divergerad	10	0	lib/ediel/utiltsEngine.ts	9b4ac5994f81
+#402	2026-09-26	79417051ad3b172d4f16eea767c8118463ea8fbc	Divergerad	13	0	lib/ediel/utiltsEngine.ts	9ae42858b775
+#403	2026-09-26	d956158a02fd47e49f9147a1887fe8987e02a730	Historik	9	0	.agent-memory/checkpoint.json	34b1bf98c0ef
+#404	2026-09-26	e1e7c29d29f37c63e16624a87ebe10c281c404cc	Divergerad	13	0	lib/ediel/utiltsEngine.ts	4221d0dced9e
+#405	2026-09-26	a44d93aa0eb280e4bc8b8fe061a0cfc28e6b68cb	Divergerad	12	0	lib/ediel/utiltsEngine.ts	787678fcdc08
+#406	2026-09-26	a8d58acd0f70658ea12076d5962238c60b22c504	Divergerad	14	0	lib/ediel/utilts/transactionPersistence.ts	0e338e409e69
+#407	2026-09-26	c9b92fb05619afc6ddc2f17ff5c01b5aeae10129	Divergerad	10	0	lib/ediel/flows/utiltsDataRequest.part-2.ts	08e06301f85c
+#408	2026-09-26	43a2eca6ac79c7a369532a86613d0911d5ecdbf1	Divergerad	10	0	lib/ediel/utiltsEngine.ts	6732925b9f97
+#409	2026-09-26	f6d53990a0260801e3d78a6a22f1d3975e55a70b	Divergerad	7	0	lib/ediel/utiltsEngine.ts	9b119efc381b
+#370	2026-09-23	c0649f16982e10cf7845c22a0800fd06e4be480d	Divergerad	130	0	app/admin/controltower/page.tsx	eb2b8693130a
+#371	2026-09-23	65f5b896cd3801eedde43db99df38afa6d9c78a1	Divergerad	18	0	lib/ediel/rulebook/utilts25A4.ts	650bdb211fa5
+#362	2026-09-21	a30878472a36237793c9636aeea7e3a480f5b49e	Historik	1	0	quality/audits/ediel-masterplan-v2/e035-observation-input-plan-20260921.md	7a13efd62e7d
+#335	2026-09-18	a39ce436d68327d021e126c1c4ade7404c3db0b3	Unika provfiler	33	0	lib/ediel/prodat/buildProdat.ts	dcd0e5fa0f6e
+#310	2026-09-16	e961135199f292b8210884f07de3b616a670161a	Kod att jämföra	803	1	lib/admin/internalJsonSchemas.ts	de098106c26d
+#316	2026-09-16	8d556dd32bebffb2df7ff6b9b3153672ec1b84ca	Divergerad	6	0	lib/ediel/core/canonicalEdifactAst.ts	6606041960b8
+#319	2026-09-16	79460c80149570bd56f1960f2f763138315240ce	Unika provfiler	3	0	__tests__/ediel-governance-masterplan-v2.test.ts	f55392a46b0b
+#311	2026-09-15	1849497413325385b080e33f2bbfffd4073f488f	Kod att jämföra	710	1	lib/admin/internalJsonSchemas.ts	eb9a25bc989c
+#308	2026-09-05	4a34a994475db4bd30c668a947c282635f72844d	Historik	4	0	.agent-memory/checkpoint.json	a1dba4146ab5
+#309	2026-09-05	9f5cd43f56c285cd37a84c129b42b6c1e9e6868d	Historik	2	0	.agent-memory/checkpoint.json	15e6b487423a
+#307	2026-09-04	d387a3333f999871f357e290fff6049dfbc05803	Divergerad	18	0	.agent-memory/checkpoint.json	62272e943fa0
+#286	2026-09-03	7417cd800936d3b1a1042c3d7fd00cf795b48152	Divergerad	10	0	app/api/internal/customer-operations/cron/route.ts	20beb13d75e6
+#287	2026-09-03	e5189f500df8114f57e86193ee3ab5c8751029af	Divergerad	2	0	lib/ediel/rulebook/fieldMatrix.ts	55f853abcd3e
+#288	2026-09-03	4a6ea5d02ea9da38c861996fbbd6dbdfb635ca7f	Unika provfiler	2	0	lib/ediel/rulebook/validator.ts	f024af17c974
+#292	2026-09-03	ab27c90ceb8a74c8a6e97c9c0d3d2976d941e8e1	Divergerad	1	0	lib/ediel/core/kernel.ts	72189c8d2197
+#293	2026-09-03	3ec9a3b6a168c6d9283a1cb7e710340a65437119	Divergerad	3	0	lib/ediel/intent/renderGateway.ts	d50913944723
+#294	2026-09-03	332316e5baa1f7359d82e53a3ac6b977983d013b	Unika provfiler	4	0	lib/tenant/provisioningWorker.ts	df5b0ee55879
+#295	2026-09-03	28caf2203727268b222b8bc77e3ad2ce8c22f3cc	Divergerad	2	0	scripts/migration-history-manifest.runtime.additions.json	df5b0ee55879
+#278	2026-09-02	fa2a8a1d7ee14c740e7c08663e42e365ded021ba	Divergerad	2	0	app/admin/platform/go-live/[companyId]/page.tsx	c4b27fbd5ec6
+#281	2026-09-02	c8b6d2a91547ebbf93f471655057a3294a630adf	Samma filinnehåll	0	0	–	e815a49f5d99
+#282	2026-09-02	22996b2068ca3ce14c0abfb3d2336ed636fa8bbd	Divergerad	2	0	scripts/migration-history-manifest.json	5161275837c4
+#284	2026-09-02	307acd958635e64248ddc0fe4554f77799cb8d7f	Divergerad	1	0	lib/ediel/customerInfoEnvironmentResolver.ts	202d3cc545a9
+#285	2026-09-02	7a9b662e267ae40b5051f1fe234383bb8cc68374	Divergerad	1	0	lib/ediel/flows/shared.ts	49b9e73d5dc6
+#276	2026-09-01	98de7cbb855219781dac907eb112cf0d00b32b4f	Divergerad	11	0	scripts/ediel-certification-regression.cjs	863d3940b2b5
+#277	2026-09-01	87ad2f0f45d3973a1b658072744f4ad4b9857008	Divergerad	6	0	scripts/gridex-canonical-portfolio-pricing-regression.cjs	304f56248445
+#260	2026-08-31	527ba8a8d49c0fc4789c546e3c425376f7d3ac4a	Divergerad	7	0	app/admin/ediel/test-center/invoice-test/actions.ts	0c52213f7bfe
+#261	2026-08-31	9608f4b89605d626cd883b8021ad6068dd99f3cc	Divergerad	11	0	app/admin/ediel/test-center/invoice-test/InvoiceTestCustomerForm.tsx	f223ed574433
+#267	2026-08-31	e30c80eb8879dc55e35734889793f4487ad79c79	Divergerad	2	0	lib/ediel/rulebook/validator.ts	428d40e63a7a
+#268	2026-08-31	77e6e25206e89c9e85f83474873a2760c705017d	Divergerad	11	0	app/admin/ediel/test-center/invoice-test/actions.ts	eacdde74e002
+#269	2026-08-31	a01c8c3a0a3820fad000893c647710ab94d8a659	Divergerad	1	0	lib/ediel/testing/invoiceTestCenterArchive.ts	bf4fcc423582
+#270	2026-08-31	a2e57f3c5b642e7572eefe3312f063173cf46b39	Divergerad	1	0	lib/ediel/testing/invoiceTestCenterArchive.ts	20c09ab2e4e4
+#271	2026-08-31	ca8b82b49a4a35980080ca844ff7ccdc5971235e	Samma filinnehåll	0	0	–	2f36690497f9
+#272	2026-08-31	ac988ae6f98327ad665e06948b32b0be1f42ef67	Divergerad	10	0	lib/ediel/testing/testCenterRawEdifactImport.ts	0d0eba562250
+#273	2026-08-31	db363e68b889d5a20e4ccdd41a3639b9be72c021	Kod att jämföra	7	0	lib/ediel/testing/invoiceTestEdifactMaterialization.ts	8dd3b2dea76c
+#274	2026-08-31	e2030685e633fae34dc7d39c7aae11e58f044060	Divergerad	3	0	app/admin/ediel/test-center/actions.ts	8dd3b2dea76c
+#275	2026-08-31	c0b07bcf801cf3d42f18f033c6aa021758992364	Divergerad	4	0	.github/workflows/full-e2e.yml	a28926b2cb3b
+#251	2026-08-30	6f7cb30f2c6437a34f0459cc2fb302dfe53b4450	Divergerad	19	0	app/admin/billing/invoices/[id]/page.tsx	bb8aaf5b5493
+#253	2026-08-30	b299a5c1d39969bb1ee62457f73b216783747aa5	Divergerad	1	0	app/admin/ediel/test-center/actions.ts	0f407e460439
+#254	2026-08-30	e2e0494924488604cb2623be36200d242fbbe778	Divergerad	4	0	app/admin/ediel/test-center/actions.ts	8fa30777d6f9
+#247	2026-08-29	4253bb92de37872a0aefa8e4e4be518796bde5af	Divergerad	9	0	app/api/internal/customer-operations/cron/route.ts	db3ac2024561
+#248	2026-08-29	6240c41bbff0c18ef2aa4fbc9da3c208287c3a69	Samma filinnehåll	0	0	–	cfbf5150c4de
+#249	2026-08-29	f728cf61d512f98139afb24c84e84c86b13c374e	Divergerad	1	0	.github/workflows/vercel-production-deploy.yml	c0312e974e7c
+#250	2026-08-29	4ba7ba48f7fdaa76102de32e300366c707655625	Divergerad	1	0	.github/workflows/vercel-production-deploy.yml	1bf4b3d57181
+#231	2026-08-27	2b5eab0f0689a8f061647862056d422a63bedf97	Samma filinnehåll	0	0	–	1c801e7c1f5a
+#232	2026-08-27	8788dbd0b9df609d20f650f954c6b467e815ca3b	Unika provfiler	7	0	lib/grid-owners/verification.ts	4fa98f086758
+#234	2026-08-27	9a62df1ab7e6d10192485be7229f42f807bf5f9a	Unika provfiler	10	0	app/admin/system/tenant-integrity/actions.ts	17179c845b84
+#224	2026-08-26	f56fb09fcf7777749a32c86e55b4abaa8211a02c	Samma filinnehåll	0	0	–	9eeeafb71a5c
+#225	2026-08-26	0da02472501602e9b266506d301129a06153218d	Unika provfiler	7	0	lib/website/applicationReview.ts	3c0eb9e805d8
+#226	2026-08-26	502caf1c0a28fbc76effd51ff509049ff426116d	Divergerad	4	0	lib/performance/companySummaries.ts	3c0eb9e805d8
+#227	2026-08-26	0100e37804c9ce12e12fb7ca185f42eb0c9f5877	Divergerad	3	0	app/admin/page.tsx	dcfca0ae654e
+#228	2026-08-26	14be73298d09ae09def007b3c51acb7f06ad3397	Kod att jämföra	21	0	app/admin/billing/export-center/actions.ts	dcfca0ae654e
+#229	2026-08-26	170cd31a9c3bfa134393b52562c005e79d07675b	Divergerad	11	0	app/admin/billing/invoices/[id]/page.tsx	1c801e7c1f5a
+#230	2026-08-26	a0a9d804b19a3275ba69b424f2b98da8a0ccbb11	Divergerad	2	0	lib/inbound-mail/edielInboundProcessor.ts	1c801e7c1f5a
+#205	2026-08-25	3b525f80131334fd25581540aa3755f926ed9604	Divergerad	7	0	app/api/v1/website/energy-area/resolve/route.ts	c27a6ac1bc8f
+#206	2026-08-25	3523adfbae0b0f2d1dd43b130ac54acff656c8c2	Divergerad	8	0	app/api/internal/customer-operations/cron/route.ts	3f1a905cacfd
+#207	2026-08-25	1a0931246262570b354a7f0c210a404ac8d79da1	Divergerad	3	0	__tests__/papilite-postal-centroid-hardening.test.ts	3f1a905cacfd
+#208	2026-08-25	19ff12f0576cde247b154f34358930936e84e1de	Divergerad	9	0	app/api/internal/customer-operations/cron/route.ts	f98619978ea8
+#209	2026-08-25	1bedcfccda12f39378d7a8f17675b17790fb5a34	Divergerad	3	0	lib/customer-operations/requestMissingFacilityInformation.ts	f98619978ea8
+#210	2026-08-25	e258704a100141da37a03b2a6df32e793199dadf	Divergerad	16	0	lib/customer-operations/customerSiteProcessContext.ts	f98619978ea8
+#212	2026-08-25	b61566a2b1b52731e6e19f91dcda348149c63394	Divergerad	2	0	supabase/migrations/20260825154000_canonical_website_legal_blocker_invariant.sql	47248f0fcbd3
+#213	2026-08-25	ffef4f59e38ef8a06a4f0e4caed4dc40320172f7	Divergerad	1	0	app/api/v1/website/public-contracts/route.ts	47248f0fcbd3
+#214	2026-08-25	deaf07da1782a2ec8872704e8912f25ff1bc5dd3	Divergerad	3	0	app/api/v1/website/public-contracts/route.ts	9e16073dac2c
+#216	2026-08-25	5f459a9a2ccb4fe41c8171449fc7a88d1733b52c	Divergerad	6	0	app/api/v1/website/public-contracts/route.ts	453975bc7f32
+#223	2026-08-25	3df05ae222af6186c031ddf9ab056653bb574132	Divergerad	6	0	app/api/v1/website/public-contracts/route.ts	9eeeafb71a5c
+#201	2026-08-24	fd7896c3b1e199fc189d75dd177bda51cdb47663	Samma filinnehåll	0	0	–	19049bafea32
+#203	2026-08-24	21f699e0ddee987db90b8d326390af53539095b4	Divergerad	10	0	app/admin/manual-requests/page.tsx	01a10d5906f7
+#204	2026-08-24	c82b1e65ad6ae2b046080958235697f3004bd91b	Unika provfiler	6	0	app/api/webhooks/manual-inbound/route.ts	c27a6ac1bc8f
+#195	2026-08-23	db566bbeebeb342fad4e563daf4f2f2569bc95cd	Divergerad	1	0	lib/website/customerApplicationSchemas.ts	dba234b44fd5
+#196	2026-08-23	76665d7302bff2b167a75342de658a7b50ec3c1c	Divergerad	1	0	__tests__/website-legal-reference-contract.test.ts	71fb8e6efee2
+#197	2026-08-23	2444cad3bc6063705dfe6213a7e9a40bb220f4af	Divergerad	2	0	lib/website/customerApplicationPersistence.ts	30b60b82c450
+#198	2026-08-23	021f54a72a16ae8f0e4673881960ed65c176e085	Divergerad	2	0	scripts/migration-history-manifest.additions.json	5515e5ff2856
+#185	2026-08-22	eb208bd7e014556de6b951814c60f886edf84a47	Divergerad	27	0	app/admin/cis/actions.ts	88e5e51df9f2
+#187	2026-08-22	8461705ffb23d320c05d68b9c0294b24e599a024	Divergerad	10	0	lib/ediel/core/ackPolicy.ts	946a3d84e0d2
+#189	2026-08-22	bc90e262847a529dd6857e2bfb82a28130978c57	Divergerad	19	0	lib/api/publicRouteRegistry.ts	b9ab59ba5553
+#182	2026-08-21	c52e0580456b26df36b3a65ab9cdfc7140e14b5f	Divergerad	1	0	app/api/v1/website/quote/validate/route.ts	129be8a8b1b8
+#170	2026-08-20	c472da8af63b49ec66294e4726cb18d00d0b7f9a	Kod att jämföra	6	0	lib/pricing/commercialModelCanonical.ts	f8c4c94ec67f
+#164	2026-08-19	b88342ff167e65aab6a6d92d87c2e0c76ed45839	Divergerad	21	0	app/admin/billing/integrations/actions.ts	c802043b2def
+#166	2026-08-19	e0381a0bf8ad913660bdc08d718fa22f8d30471a	Divergerad	13	0	app/admin/companies/[id]/layout.tsx	086be56d1c8d
+#152	2026-08-17	a5cb64bad1ebe9b1356fac26c2b3728fafebb45c	Divergerad	23	0	app/api/internal/webhooks/dispatch/route.ts	402da871e2a4
+#153	2026-08-17	7066f059f06ea04470eaa0423b2492dadcdaa981	Divergerad	2	0	__tests__/partner-api-docs-no-internal-banner.test.ts	2bc186018d7e
+#155	2026-08-17	3524d0433e3b49f82484d01ac3f9a1bc70d20863	Divergerad	10	0	app/developers/partner-api/page.tsx	e7018cedf8a8
+#156	2026-08-17	0b37d4a229d602e1e3fc8cc24864ad75af5486fc	Divergerad	8	0	.github/workflows/full-e2e.yml	ce430905d9ec
+#157	2026-08-17	de47f8a9684f81f7e7b3735d34e0130620be06fe	Divergerad	15	0	.github/workflows/full-e2e.yml	c320b66a7e08
+#158	2026-08-17	641ae2a8c3ca530c942adbe3fe6c453121cf2064	Divergerad	9	0	components/admin/contracts/ContractChannelControl.tsx	31fb628b50a5
+#159	2026-08-17	c4d7cc86de99a701fb61d611e6d4ca1c3b657105	Divergerad	6	0	.github/workflows/production-certification-e2e.yml	dfb225161354
+#160	2026-08-17	b280182429719f38a3f6600a96a9597e0050bbe6	Divergerad	2	0	e2e/production/tenant-bootstrap.spec.mjs	0bb4f6afa6ed
+#161	2026-08-17	6e54e665dbb9b629e7075cfea10b158a24e71932	Divergerad	5	0	.github/workflows/ops-hardening.yml	297e63fef129
+#162	2026-08-17	11f562cd5b82b578ee8fc7a9ce9a19eab172a4e5	Divergerad	3	0	scripts/generate-canonical-migration-inventory.cjs	38c2bfc4522d
+#163	2026-08-17	656551416fd68c4a45f913eb7fb92750860a6d77	Divergerad	11	0	.github/workflows/browser-deps-lock-sync-temporary.yml	ce6d6d16b190
+#149	2026-08-15	4f9ddb70ae99483b512830c085be8682dfd73fa6	Kod att jämföra	33	0	components/admin/ediel/EdielFileEnginePanel.tsx	c575624534aa
+#150	2026-08-15	90c41bb6ffbbde8c29d5798e8e3fb337ac76edb8	Unika provfiler	32	0	app/admin/ediel/actions.ts	c5a5501a5fc5
+#151	2026-08-15	9de9595f8789e1bcef25fc17a1e53e30772192ea	Divergerad	6	0	.github/workflows/ops-hardening.yml	c5a5501a5fc5
+#126	2026-08-14	6ff3f9916f943a4bb2362239687c8e993b235724	Divergerad	20	0	app/developers/customer-portal-api/page.tsx	ca28cb0ae90d
+#127	2026-08-14	eb53628a52d6673ab8d2b789d72339f5e5bfced7	Divergerad	19	0	lib/ediel/ack.ts	c2adf6a081e6
+#131	2026-08-14	f24b72a2439897579266092e40b4a96eee522c60	Divergerad	22	0	lib/ediel/ack.ts	2c5a8c0faff0
+#132	2026-08-14	6d3d0fddf2b83dec383358d73eff142fc9e9f420	Divergerad	24	0	app/admin/platform/api-clients/actions.ts	8deb94359301
+#137	2026-08-14	45f776d82649c239e121f33b13f4fa44a0344fb7	Divergerad	19	0	app/admin/platform/api-clients/actions.ts	6f9b5d660eec
+#138	2026-08-14	6e76de8f8dcfe63a583e9a5cbcf647a2de080d60	Divergerad	11	0	lib/api/publicRouteRegistry.ts	fe3b94253582
+#140	2026-08-14	7c8f3a39cb1404b5b582ce3bb11fef9b4982a1a8	Divergerad	18	0	app/admin/inbound-mail/[id]/InboundManualReviewForm.tsx	0975245503b0
+#142	2026-08-14	b82d0acae1f5374e4c5db7ddf6c69dce94e23f4c	Divergerad	16	0	app/admin/inbound-mail/[id]/InboundManualReviewForm.tsx	f4ff19d20fbc
+#146	2026-08-14	08cbe8db46cca71fea8279f9c8e3677d8119854c	Unika provfiler	16	0	app/admin/inbound-mail/actions.ts	73936c7c4688
+#147	2026-08-14	01d5e82792d27ea5b1b8a4b656388ee8b06e2019	Divergerad	10	0	app/admin/platform/go-live/[companyId]/page.tsx	73936c7c4688
+#148	2026-08-14	17704bff4308ca955416df27b2fc3451f62f8c90	Unika provfiler	22	0	app/admin/inbound-mail/actions.ts	c575624534aa
+#117	2026-08-13	aa3d83f2b130c86270f0efbc2ce75c22bab837b0	Divergerad	15	0	app/auth/company-invite/actions.ts	e44b13f97b39
+#119	2026-08-13	00cffc027297843085385ec0ef9c8b6de5dd469f	Divergerad	20	0	app/auth/company-invite/actions.ts	fd84b15a6cff
+#120	2026-08-13	8ec7333feca5d13cf54d53e7d4c24294d27ac7c2	Divergerad	25	0	app/auth/company-invite/actions.ts	648068558e88
+#121	2026-08-13	31d3b368151c9c9284c13b6c19420b1f3a2bc312	Divergerad	25	0	app/auth/company-invite/actions.ts	f596dc55dce4
+#122	2026-08-13	370f3eb24df29702384e92eee4a72595163147a2	Divergerad	25	0	app/auth/company-invite/actions.ts	f2c6a7297912
+#123	2026-08-13	e58d3c58d05847fde6c4f2b901d96b63158fbe3c	Divergerad	29	0	app/auth/company-invite/actions.ts	2eb619862ceb
+#124	2026-08-13	04b26407434d3f6083f6e45c2dc99a7ee0c02023	Divergerad	27	0	app/login/page.tsx	3cad481b61dc
+#125	2026-08-13	31267a5a762c33c3e1662340fcf16905ef354804	Divergerad	17	0	lib/ediel/ack.ts	ca28cb0ae90d
+#113	2026-08-12	a01198a333eeca92fb69fd11a0e763eb3569e8d1	Divergerad	15	0	app/auth/company-invite/actions.ts	929f4650288b
+#115	2026-08-12	fb9bf6d47ba264c2d3282692144f378fe41d9db3	Divergerad	15	0	app/auth/company-invite/actions.ts	b87425917dd9
+#107	2026-08-11	ab05d9fed86d1770e37f44157618e7bd97052b5d	Divergerad	19	0	app/admin/inbound-mail/[id]/InboundManualReviewForm.tsx	09edc18f3aa8
+#109	2026-08-11	8194ac8edf2e8731490299f275b988925e4a2cc1	Divergerad	13	0	.agent-memory/checkpoint.json	38d55dc73b3f
+#103	2026-08-10	27e20931d6c478cde08a9db20f4a94905720e5f0	Kod att jämföra	52	0	lib/api/publicRouteLookup.ts	78013b71a1f7
+#106	2026-08-10	334312a1b202f10e9eefc3d98815e635e95c2634	Divergerad	15	0	supabase/migrations/20260810230000_gridex_ops_o008_public_privilege_hardening.sql	09edc18f3aa8
+#100	2026-08-09	80fa138a82504a07ae236104e5e7b2d5c0a55b33	Divergerad	12	0	app/api/v1/customer/portal-bundle/route.ts	2f02fb10068f
+#101	2026-08-09	7bc5509c295376e642fe111f5b7c2d7a0f523a60	Divergerad	3	0	app/api/v1/customer/portal-bundle/route.ts	2f02fb10068f
+#102	2026-08-09	097597d7288a44239c423405c00066eb417839b5	Divergerad	9	0	supabase/migrations/20260809151500_gridex_ops_o008_public_privilege_hardening.sql	78013b71a1f7
+#90	2026-08-09	946ee965092b0621bfd087953b345cb036507b07	Divergerad	32	0	lib/errors/safeActionErrors.ts	5923b5c17fe9
+#91	2026-08-09	24a515b9a7c916d7d70220c297545e41c99ece86	Divergerad	15	0	app/admin/network-owners/page.tsx	6c86e547131f
+#92	2026-08-09	13940c57da55a83adf51fbf9b52a414f34154c74	Divergerad	2	0	lib/ediel/outbox/routeContract.ts	6c86e547131f
+#93	2026-08-09	725de90134922881dd3d07eedef0c296cd93dcd0	Historik	5	0	.agent-memory/checkpoint.json	55ad4053c64e
+#94	2026-08-09	cda74ec04816fa3261d532a400b8d9e92670c269	Divergerad	13	0	supabase/migrations/20260809131500_gridex_ops_o008_actor_readiness_conflict_count_visibility.sql	188a391c5391
+#95	2026-08-09	d3455e63f00fa48fbb9194fbd17c1852a87bc576	Divergerad	2	0	app/admin/network-owners/page.tsx	188a391c5391
+#96	2026-08-09	16e71eb2c1f942f4da767c83b7897c6948ccf1b2	Divergerad	16	0	app/api/v1/customer-portal/sync/route.ts	7bdebeab91c4
+#97	2026-08-09	beffabbf9209947d98cd2b16fbad2b4f54ca774b	Divergerad	1	0	scripts/migration-history-manifest.additions.json	7bdebeab91c4
+#98	2026-08-09	60216cd23f1b22ef0d8d1f0f538598beb02b4069	Divergerad	15	0	app/api/v1/customer-portal/sync/route.ts	725b024af9d0
+#99	2026-08-09	07774932936f084420ffa98351bb8621bbb795b8	Divergerad	6	0	app/api/v1/customer-portal/sync/route.ts	725b024af9d0
+#87	2026-08-07	1c0cb25ed8c6a83fffffb60f5b0807be27edcfc9	Kod att jämföra	14	0	lib/customer-documents/storagePath.ts	bb877506fb17
+#88	2026-08-07	8229f9b583836953e479f7ed5d24164b3bda5f15	Divergerad	11	0	quality/remediation/gridex-aud-003-migration-provenance/REMEDIATION_REPORT.md	bb877506fb17
+#89	2026-08-07	6308bb9a518da54e1b626f4d771b5fe6161d9ba8	Divergerad	17	0	app/admin/network-owners/page.tsx	5923b5c17fe9
+#77	2026-08-06	e9766484ba9a0b4767a4324284ea8d5d2a7986db	Divergerad	13	0	app/api/v1/openapi/2026-08-05.2/customer-portal-v1.json/route.ts	dbab7d1fb7fa
+#78	2026-08-06	0b71413afc84bb94bf87e396cc2fc600e43d6480	Divergerad	6	0	.agents/skills/scan-secrets/SKILL.md	daaeca19cbba
+#79	2026-08-06	a441422e6ce18af86e36b35ab393ac64cc3d7c41	Divergerad	4	0	app/api/v1/openapi/2026-08-05.2/customer-portal-v1.json/route.ts	ec4ca3b63bb7
+#80	2026-08-06	0b2dcd1f93d99cab3eb91558aaf1da11c2523b30	Divergerad	15	0	lib/pricing/websiteQuotes.ts	daaeca19cbba
+#81	2026-08-06	95358d447f0b33fd3c287cc50160c848809832b5	Divergerad	17	0	app/developers/customer-portal-api/page.tsx	1ec4974653ce
+#82	2026-08-06	a7f4c1764b8c8b6aa3bdbc77f563aa73ed4eb9aa	Divergerad	1	0	AGENTS.md	1ec4974653ce
+#83	2026-08-06	9970bc4aa9bdca2ead80e9c6bf6830dd676e7441	Divergerad	18	0	app/developers/customer-portal-api/page.tsx	ffe4d0b022d8
+#84	2026-08-06	b96bbee183366988a7f8b3ed639c12f5753a232f	Divergerad	2	0	quality/remediation/GRIDEX_OPS_REMEDIATION_REGISTER.md	ffe4d0b022d8
+#85	2026-08-06	cb4aa1f99499ee99f95442b94c86940af3107354	Divergerad	22	0	app/api/v1/website/portfolio-prices/route.ts	bb877506fb17
+#86	2026-08-06	fc8c861ffc833143b48f21eface0169f8b068b2e	Samma filinnehåll	0	0	–	bb877506fb17
+#74	2026-08-05	be211bfe37cc6c7753f0b24e0001b0e3254b8283	Divergerad	144	0	app/api/v1/customer-portal/sync/route.ts	fede0863a318
+#75	2026-08-05	a31bce2e674bec1ebc7b11bf61026994c3d44088	Divergerad	31	0	app/api/v1/openapi/2026-08-05.2/customer-portal-v1.json/route.ts	b9019bd966b5
+#76	2026-08-05	41d6594498b60a2eb58e0d2a048c5ec79aeb6f94	Divergerad	21	0	app/api/v1/openapi/2026-08-05.2/customer-portal-v1.json/route.ts	ec4ca3b63bb7
+#54	2026-06-22	7417bac0c6a2fa4c08416888071f8513c3840386	Divergerad	1	0	supabase/migrations/20260622130000_communication_routes_route_type_contract.sql	1d9aef4c7dc7
+#46	2026-06-05	7a3ec46f58fb2c2e0f6ad47ca294b67227fbcc35	Divergerad	13	0	CURSOR.md	4c1cd22cd3fe
+#31	2026-06-02	01abf7b17db1623bf673db8b1df27298f19c34b9	Kod att jämföra	24	0	app/admin/companies/[id]/ediel/page.tsx	47ed849fe7f4
+#42	2026-06-02	1889fe52edaded02c17b017a0c74169bca05f237	Divergerad	1	0	lib/ediel/transport/index.ts	6d8c6dcf927a
+#24	2026-06-01	3ba64acbe06f9fa097645d4ad247c31a37e30c42	Divergerad	7	0	app/admin/platform/actor-testing/actions.ts	b60cdc17149b
+#25	2026-06-01	f325d252167b3f8cb26f01c6bbf574917d884aec	Divergerad	1	0	AGENTS.md	5b0998457306
+#17	2026-05-31	92b83b8130d0667d7dc5fb8b21e9a1aaf1611527	Divergerad	3	0	app/admin/ediel/messages/page.tsx	2116a538be02
+#1	2026-05-30	c57248093334d9f4a063a48c712a2e79bb69d6e5	Kod att jämföra	32	0	lib/supabase/client.ts	48eb172ad307
+#2	2026-05-30	cbf4058a379e04235b6d4b6411f626df19191906	Divergerad	1	88	AGENTS.md	7d736efffd5f
+#3	2026-05-30	c776dfa25be074e93c2a0a07e6088355dc6a5f0d	Divergerad	11	0	lib/billing/meterValueBillingMatcher.ts	7d736efffd5f
+#4	2026-05-30	5eac3b7232a869925ba0fb411e3aa4b3683da6f7	Divergerad	1	0	lib/ediel/ack.ts	55f2d6723392
+#5	2026-05-30	e9880085cf8e3ec749645505fe24c0bf26cabe82	Divergerad	8	0	app/admin/ediel/control-tower/page.tsx	0f4c6d9c72bb
+#6	2026-05-30	41c32fb31eb043bd815997060215ac21e3c4d8c4	Kod att jämföra	12	0	lib/ediel/transport.ts	0bb5b4fd6584
+#7	2026-05-30	047e45746d3e3149fb5d4103a49daff8c5c96678	Kod att jämföra	13	0	lib/ediel/transport.ts	0bb5b4fd6584
+#9	2026-05-30	7669405cf3f3619d6c157536521899a75f42114b	Divergerad	3	0	lib/inbound-mail/edielInboundProcessor.ts	335e225c4f76
