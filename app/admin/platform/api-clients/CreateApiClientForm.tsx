@@ -46,11 +46,11 @@ function remediationForMessage(companyId: string, message: string) {
     }
   }
   if (/e-post|mail|automation|cron|tenant|bolag/.test(normalized) && companyId) {
-    return { href: `/admin/companies/${companyId}`, label: 'Öppna bolaget' }
+    return { href: `/admin/companies/${encodeURIComponent(companyId)}`, label: 'Öppna bolaget' }
   }
 
   return companyId
-    ? { href: `/admin/companies/${companyId}`, label: 'Öppna bolaget' }
+    ? { href: `/admin/companies/${encodeURIComponent(companyId)}`, label: 'Öppna bolaget' }
     : { href: '#tenant-go-live', label: 'Kontrollera inställningarna' }
 }
 

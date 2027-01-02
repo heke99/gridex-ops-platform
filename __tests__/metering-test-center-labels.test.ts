@@ -16,6 +16,20 @@ vi.mock('@/app/admin/ediel/test-center/actions', () => ({
   importRawEdifactAndRunTestCenterAction: vi.fn(), runTestCenterMeteringToInvoiceAction: vi.fn(),
 }))
 
+// Läser sidans text del för del. Text i stängda detaljrutor räknas inte som synlig.
+function textOutsideDetails(html: string) {
+  let hidden = 0
+  const text: string[] = []
+  for (const part of html.split('<')) {
+    const end = part.indexOf('>')
+    const tag = part.slice(0, end)
+    if (tag === 'details' || tag.startsWith('details ')) hidden += 1
+    if (hidden === 0) text.push(part.slice(end + 1))
+    if (tag === '/details') hidden -= 1
+  }
+  return text.join('')
+}
+
 it.each([[true, 'platform_admin', false], [false, 'super_admin', false], [true, 'super_admin', true]] as const)(
   'visar provuppgifter för plattform %s och roll %s', async (platform, role, allowed) => {
     actor.isPlatformAdmin = platform
@@ -25,7 +39,8 @@ it.each([[true, 'platform_admin', false], [false, 'super_admin', false], [true, 
     expect(html).toContain('Provbolag · Kund K17')
     expect(html.includes('internal_code')).toBe(allowed)
     expect(html.includes('error_code')).toBe(allowed)
-    const visible = html.replace(/<details\b[^>]*>[\s\S]*?<\/details>/g, '').replace(/<[^>]*>/g, '')
+    const visible = textOutsideDetails(html)
+    expect(visible).toContain('Provbolag · Kund K17')
     expect(visible).not.toMatch(/hidden-|internal_code|internal_status|error_code|trace|EDIFACT|UTILTS/)
     expect(html).not.toMatch(/<details[^>]*\bopen\b/)
   },
