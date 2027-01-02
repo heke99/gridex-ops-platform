@@ -111,6 +111,8 @@ describe('native staff policy on embedded PostgreSQL', () => {
   })
   it('låter bara den som personligen har pricing.publish dela ut prisgodkännare', async () => {
     const invite = { staff_operation: 'invite', role_key: 'pricing_approver' }
+    await db.exec(`INSERT INTO canonical_tenant_access_role_mapping VALUES('pricing_approver','viewer',true);
+      INSERT INTO permissions(id,key,name,is_active) SELECT gen_random_uuid(),key,key,true FROM unnest(public.gridex_staff_role_profile_v1('pricing_approver')) key ON CONFLICT (key) DO NOTHING;`)
     await expect(guard(invite)).rejects.toMatchObject({ message: 'staff_role_ceiling_exceeded' })
     await db.exec(`INSERT INTO user_permissions VALUES('${company}','${actor}','pricing.publish',null,'active',true,'allow');`)
     await expect(guard(invite)).resolves.toBeDefined()
