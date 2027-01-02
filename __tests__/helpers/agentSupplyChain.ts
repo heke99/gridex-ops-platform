@@ -13,6 +13,7 @@ import { ruleEditionBlock } from './smodeDb'
 import { insertMigrationReferenceRows } from './migrationReferenceRows'
 import { id, gridex, clientA, clientB, NETWORK, type Company } from './supplyReceptionStack'
 import { resolveCanonicalTenantEdielIdentity } from '@/lib/ediel/tenant/tenantEdielIdentity'
+import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
 import { renderProdat } from '@/lib/ediel/prodat/engine'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { buildCancellationProspectiveZ04 } from '@/scripts/helpers/ediel-cancellation-prospective-source-2ea'
@@ -111,7 +112,7 @@ export async function seedAgentPrincipal(db: PGlite, c: Principal, billing: Bill
   await quietly(db, `insert into tenant_counterparty_relations(company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,svk_approved_on)
     values ('${c.id}','test','${gridex.actor}','ediel_transport_agent',true,'2025-01-01','EDI-${c.ediel}','2025-01-01','{electricity_supplier}','2025-01-01');`)
 }
-export async function receive(db: PGlite, c: Company, wire: string, code: 'Z04' | 'Z05', receivedAt = new Date().toISOString()): Promise<string> {
+export async function receive(db: PGlite, c: Company, wire: string, code: 'Z04' | 'Z05', receivedAt = new Date().toISOString(), edition: '26.A:r3' | '27.A:r1' = '26.A:r3'): Promise<string> {
   const messageId = randomUUID(), mail = randomUUID(), parsed = randomUUID()
   const reference = /UNB\+UNOC:3\+[^+]*\+[^+]*\+[^+]*\+([^+]+)/.exec(wire)![1]
   await quietly(db, `insert into inbound_email_messages(id,company_id,mailbox_id,environment,internet_message_id,received_at,from_address,to_address,raw_email,raw_edifact_payload,processing_status,match_status)
@@ -121,13 +122,18 @@ export async function receive(db: PGlite, c: Company, wire: string, code: 'Z04' 
   await db.query(`insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,parsed_payload,message_received_at,application_reference,
       sender_ediel_id,receiver_ediel_id,interchange_reference,inbound_email_message_id,mailbox_message_id,canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,rule_profile_version,rule_pack_checksum,rule_pack_snapshot)
     select $1,$2,'test','inbound','edifact','PRODAT','${code}','received',$3,'{}'::jsonb,$4::timestamptz,'23-DDQ-PRODAT',$5,$6,$7,$8::uuid,$8::uuid::text,pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile
-    from ediel_message_profiles profile join ediel_rule_packs pack on pack.id=profile.rule_pack_id where profile.profile_key='PRODAT:${code}:'||$9||':26.A:r3'`,
-    [messageId, c.id, wire, receivedAt, NETWORK, gridex.ediel, reference, mail, code === 'Z04' ? wire.includes("CAV+Z26'") ? 'A' : wire.includes("CAV+Z70'") ? 'D' : 'L' : 'LK'])
+    from ediel_message_profiles profile join ediel_rule_packs pack on pack.id=profile.rule_pack_id where profile.profile_key='PRODAT:${code}:'||$9||':'||$10`,
+    [messageId, c.id, wire, receivedAt, NETWORK, gridex.ediel, reference, mail, code === 'Z04' ? wire.includes("CAV+Z26'") ? 'A' : wire.includes("CAV+Z70'") ? 'D' : 'L' : 'LK', edition])
   await db.query('select ediel_record_inbound_reception_v1($1,$2,$3,$4,$5)', [c.id, messageId, c.actor, mail, parsed])
   return messageId
 }
 
-export function agentChain(stack: NativeRestStack, days: { start: string; end: string; settlement?: 'Z31' | 'Z32' }, billing: BillingMode = 'file_export') {
+export function agentChain(stack: NativeRestStack, days: { start: string; end: string; settlement?: 'Z31' | 'Z32'; guide27?: boolean }, billing: BillingMode = 'file_export') {
+  // Befintliga prov följer 26.A. Senare leveranser väljer meddelandeversion efter provklockan.
+  const edition = days.guide27 ? '27.A:r1' : '26.A:r3'
+  const guideVersionFor = (code: 'Z03' | 'Z05') => days.guide27
+    ? selectRulebookVersion({ family: 'PRODAT', code, asOf: new Date() })
+    : { selectedVersion: 'E2SE6A', messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A' }
   const rows = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => (await stack.db().query<T>(sql, params)).rows
   const seed = async (sql: string, params: unknown[]) => {
     const db = stack.db()
@@ -177,7 +183,7 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
     const rendered = renderProdat({
       code: 'Z03', mode: 'test', variant: 'L', portalSnapshot: { reasonForTransaction: 'Z22', meteringMethod: 'Z03' },
       actor: { senderEdielId: sender.transportEdielId, receiverEdielId: NETWORK }, route: { applicationReference: '23-DDQ-PRODAT' },
-      version: { selectedVersion: 'E2SE6A', messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A' },
+      version: guideVersionFor('Z03'),
       context: {
         code: 'Z03', bgmReference: 'DOC' + c.n, transactionReference: li, senderEdielId: sender.transportEdielId, receiverEdielId: NETWORK,
         legalSenderId: sender.legalEdielId, legalReceiverId: NETWORK, customerName: 'Syntetisk Kund', customerId: identity, customerIdCodeListQualifier: qualifier,
@@ -187,7 +193,7 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
     })
     const raw = EdifactEnvelopeCodec.encode({
       sender: sender.transportEdielId, receiver: NETWORK, senderQualifier: '14', receiverQualifier: '14', applicationReference: '23-DDQ-PRODAT',
-      acknowledgementRequest: true, environment: 'test', interchangeReference: (transferred ? 'NEW' : cancelled ? 'BACK' : mode === 'unplanned' ? 'FREE' : mode === 'extra' ? 'MORE' : 'IN') + c.n, messages: [{ messageReference: 'M' + c.n, messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A', businessSegments: rendered.segments }]
+      acknowledgementRequest: true, environment: 'test', interchangeReference: (transferred ? 'NEW' : cancelled ? 'BACK' : mode === 'unplanned' ? 'FREE' : mode === 'extra' ? 'MORE' : 'IN') + c.n, messages: [{ messageReference: 'M' + c.n, messageTypeToken: guideVersionFor('Z03').messageTypeToken, businessSegments: rendered.segments }]
     })
     expect(raw).toContain('NAD+FR+' + c.ediel + ':160:SVK+++++++SE')
     expect(raw).toContain('NAD+Z02+' + c.brp)
@@ -264,7 +270,7 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
     values ($1,$2,$3,$4,$5,$6,$6,$7,$8,'Syntetisk leverantör','submitted',$9,$10,$11,$12,$13)`, [switchId, c.id, customer, site, pointId, contract, c.grid, 'switch', z03, li, start, 'L', 'Z22'])
     await seed(`insert into outbound_requests(id,company_id,customer_id,request_type,source_type,source_id,status,payload) values ($1,$2,$3,'supplier_switch','supplier_switch_request',$4,'sent','{"environment":"test"}')`, [request, c.id, customer, switchId])
     await seed(`insert into ediel_messages(id,company_id,direction,message_standard,message_family,message_code,environment,customer_id,site_id,metering_point_id,switch_request_id,source_operation_id,intent_id,outbound_request_id,status,raw_payload,immutable_payload_hash,immutable_rendered_at,created_by,sender_ediel_id,receiver_ediel_id,application_reference,communication_route_id,route_profile_id,canonical_rule_pack_id,rule_profile_version_id,rule_pack_checksum)
-      select $1,$2,'outbound','edifact','PRODAT','Z03','test',$3,$4,$5,$6::uuid,$6::uuid::text,$7,$8,$9,$10,$11,now(),$12,$13,$14,'23-DDQ-PRODAT',$15,$16,id,gen_random_uuid(),source_hash from ediel_rule_packs where family='PRODAT' and guide_version='26.A'`, [z03, c.id, customer, site, pointId, switchId, randomUUID(), request, 'sent', raw, sha256(raw), c.actor, gridex.ediel, NETWORK, c.route, c.profile])
+      select $1,$2,'outbound','edifact','PRODAT','Z03','test',$3,$4,$5,$6::uuid,$6::uuid::text,$7,$8,$9,$10,$11,now(),$12,$13,$14,'23-DDQ-PRODAT',$15,$16,id,gen_random_uuid(),source_hash from ediel_rule_packs where family='PRODAT' and guide_version=$17`, [z03, c.id, customer, site, pointId, switchId, randomUUID(), request, 'sent', raw, sha256(raw), c.actor, gridex.ediel, NETWORK, c.route, c.profile, days.guide27 ? '27.A' : '26.A'])
     await seed(`update ediel_messages set status='sent',message_sent_at=now(),process_type='supplier_switch',transaction_reference=$2 where id=$1`, [z03, li])
     if (billing === 'internal_drafts') {
       // Only the external send is simulated. A negative acknowledgement must
@@ -362,9 +368,9 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
   }
   async function stageActivation(a: Account) {
     const { c } = a
-    const raw = buildCancellationProspectiveZ04({ external: a.point, receiver: NETWORK, sender: c.ediel, brpEdielId: c.brp, customerIdentity: { id: a.identity }, gridAreaCode: 'TES', caseReference: a.li, requestedStartDate: days.start, settlementMethod: days.settlement })
+    const raw = buildCancellationProspectiveZ04({ external: a.point, receiver: NETWORK, sender: c.ediel, brpEdielId: c.brp, customerIdentity: { id: a.identity }, gridAreaCode: 'TES', caseReference: a.li, requestedStartDate: days.start, settlementMethod: days.settlement }, days.guide27 ? new Date() : undefined)
       .replace('+' + c.ediel + ':14+', '+' + gridex.ediel + ':14+')
-    const source = await receive(stack.db(), c, raw.replaceAll(a.identity + ':SE2:260', a.identity + ':' + a.qualifier + ':260'), 'Z04')
+    const source = await receive(stack.db(), c, raw.replaceAll(a.identity + ':SE2:260', a.identity + ':' + a.qualifier + ':260'), 'Z04', undefined, edition)
     await processInboundEdielMessage({ actorUserId: c.actor, edielMessageId: source })
     const events = await rows('select message,payload from ediel_message_events where ediel_message_id=$1 order by created_at desc limit 2', [source])
     const periods = await rows<{ id: string }>(`select id from customer_supply_periods where company_id=$1 and contract_id=$2 and source_message_id=$3 and source_switch_request_id=$4`, [c.id, a.contract, source, a.switchId])
@@ -384,14 +390,14 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
     const raw = EdifactEnvelopeCodec.encode({
       sender: NETWORK, receiver: gridex.ediel, senderQualifier: '14', receiverQualifier: '14', applicationReference: '23-DDQ-PRODAT',
       acknowledgementRequest: true, environment: 'test', interchangeReference: endRef, messages: [{
-        messageReference: 'Z' + c.n, messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A', businessSegments: [
+        messageReference: 'Z' + c.n, messageTypeToken: guideVersionFor('Z05').messageTypeToken, businessSegments: [
           'BGM+Z05+' + endRef + '+9+AB', 'DTM+137:' + days.start.replaceAll('-', '') + '0600:203', 'DTM+ZZZ:1:805', 'NAD+FR+' + NETWORK + ':160:SVK+++++++SE', 'NAD+DO+' + c.ediel + ':160:SVK+++++++SE',
           'LIN+1++' + a.point + ':::9', 'DTM+93:' + days.end.replaceAll('-', '') + '0000:203', 'CCI++Z13', 'CAV+Z23', 'RFF+LI:' + endRef, 'RFF+Z05:TES',
           'NAD+UD+' + a.identity + ':' + a.qualifier + ':260++Syntetisk Kund+Street+Town++12345+SE', 'NAD+IT+' + a.point + '::9+++Street+Town++12345+SE', 'NAD+Z02+' + c.brp + ':160:SVK'
         ]
       }]
     })
-    const source = await receive(stack.db(), c, raw, 'Z05')
+    const source = await receive(stack.db(), c, raw, 'Z05', undefined, edition)
     await processInboundEdielMessage({ actorUserId: c.actor, edielMessageId: source })
     return source
   }
