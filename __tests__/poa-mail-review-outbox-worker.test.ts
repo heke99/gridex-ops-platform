@@ -33,6 +33,7 @@ vi.mock('@/lib/email/providers', () => ({
 }))
 
 import { EmailProviderBeforeRequestError } from '@/lib/email/providers/resendProvider'
+import * as switchDraft from '@/lib/customer-operations/manualSwitchDraft'
 import { processManualEmailOutbox } from '@/lib/email/manualEmailOutbox'
 
 const CO = '11111111-1111-4111-8111-111111111111'
@@ -381,4 +382,49 @@ it.each([1, 2, 3])('behåller nätägarens mejl i kön om det gemensamma stoppet
     expect(port.sends).toHaveLength(1)
     expect(outbox(db)).toMatchObject({ status:'sent' })
   } finally { port.policy.mockReset() }
+})
+
+it.each(['original', 'falsk uppföljning', 'trådsvar'])('kontrollerar bevis för manuellt byte vid %s', async mode => {
+  const db = seed()
+  port.db = db
+  Object.assign(request(db), { request_type: 'supplier_switch_manual', channel: 'manual_email',
+    status: mode === 'original' ? 'manual_email_queued' : 'waiting_manual_response',
+    metadata: { channel_type: 'supplier_switch_manual' } })
+  db.tables.grid_owner_contact_channels[0].channel_type = 'supplier_switch_manual'
+  if (mode !== 'original') {
+    const thread = '<' + ['thread', 'example.invalid'].join(String.fromCharCode(64)) + '>'
+    Object.assign(outbox(db).recipient_resolution as object, { follow_up_kind: 'reply',
+      mail_reply: { message_id: REQ, in_reply_to: thread, references: [thread] } })
+    if (mode === 'trådsvar') {
+      const key = 'mail-reply:' + OUT
+      Object.assign(outbox(db), { idempotency_key: key, provider_idempotency_key: key, attachments: [] })
+    }
+  }
+  await processManualEmailOutbox({ companyId: CO })
+  expect(port.sends).toHaveLength(mode === 'trådsvar' ? 1 : 0)
+  if (mode !== 'trådsvar') expect(outbox(db).last_error_code).toBe('manual_switch_changed')
+})
+
+it.each(['godkänd', 'första mejlet', 'ändrat register'])('kontrollerar utkast och ägarbeslut före nätägarens mejl – %s', async mode => {
+  const db = seed()
+  port.db = db
+  const draft = { companyId: CO, customerId: 'cu-1', siteId: 'site-1', gridOwnerId: GO, contractId: 'contract',
+    pointId: 'point', poaId: 'poa-1', start: '2027-03-01', binding: 'binding', addressHash: 'hash', facilityId: '735999000000000006' }
+  Object.assign(request(db), { request_type: 'supplier_switch_manual', channel: 'manual_email', site_address_hash: draft.addressHash,
+    metadata: { channel_type: 'supplier_switch_manual', switch_binding: draft.binding, switch_contract: draft.contractId, switch_point: draft.pointId } })
+  Object.assign(db.tables.customer_sites[0], { customer_id: draft.customerId, address_hash: draft.addressHash, grid_owner_id: GO })
+  Object.assign(outbox(db).recipient_resolution as object, { switch_binding: draft.binding })
+  db.tables.grid_owner_contact_channels[0].channel_type = 'supplier_switch_manual'
+  const check = vi.spyOn(switchDraft, 'switchMailDraft').mockResolvedValue(mode === 'ändrat register' ? null : draft)
+  try {
+    const allowed = { allowed: true, reason_code: 'ok', company_status: 'active' }
+    if (mode === 'första mejlet') port.policy.mockResolvedValueOnce(allowed).mockResolvedValueOnce(allowed)
+      .mockResolvedValue({ ...allowed, allowed: false, reason_code: 'first_mail_owner_consent_required' })
+    await processManualEmailOutbox({ companyId: CO })
+    expect(check).toHaveBeenCalledWith({ companyId: CO, customerId: 'cu-1', siteId: 'site-1', gridOwnerId: GO, contractId: 'contract', pointId: 'point' })
+    if (mode === 'första mejlet') expect(outbox(db)).toMatchObject({ status: 'blocked_tenant_state', blocked_reason: 'first_mail_owner_consent_required' })
+    if (mode === 'ändrat register') expect(outbox(db).last_error_code).toBe('manual_switch_changed')
+    if (mode === 'godkänd') expect(outbox(db).status).toBe('sent')
+    expect(port.sends).toHaveLength(mode === 'godkänd' ? 1 : 0)
+  } finally { port.policy.mockReset(); check.mockRestore() }
 })

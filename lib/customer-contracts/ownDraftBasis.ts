@@ -1,9 +1,8 @@
 // Ett avtal med handskrivet pris som ännu inte har gjorts klart för underskrift: prisunderlaget kompletteras när elområdet har kommit.
 import { contractPriceArea } from '@/lib/customer-contracts/contractPriceArea'
-import { prepareManualCanonicalBinding } from '@/lib/customer-contracts/db'
 import { manualPricingBasis, OWN_FEE_LINES_DRAFT_MESSAGE, toPriceArea } from '@/lib/customer-contracts/manualPricingBasis'
 import { usesAtomicUnsignedEdit } from '@/lib/customer-contracts/revision'
-import { PRICE_AREA_MISSING_MESSAGE, PRICE_ROW_MISSING_MESSAGE, signingRefusalMessage } from '@/lib/customer-contracts/signingRefusal'
+import { PRICE_AREA_MISSING_MESSAGE, PRICE_ROW_MISSING_MESSAGE } from '@/lib/customer-contracts/signingRefusal'
 import type { CustomerContractRow } from '@/lib/customer-contracts/types'
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 
@@ -13,8 +12,6 @@ const COLUMNS = 'id,status,signed_at,locked_at,updated_at,contract_offer_id,publ
   'monthly_fee_sek,invoice_fee_sek,green_fee_mode,green_fee_value,start_fee_sek,admin_fee_sek,break_fee_sek'
 type Row = CustomerContractRow & { updated_at: string; customer_site_id?: string | null; price_area_used?: string | null; locked_at?: string | null; public_contract_offer_id?: string | null; contract_price_snapshot_id?: string | null }
 const SIMPLE_TYPES = ['fixed', 'spot', 'variable_monthly', 'variable_hourly', 'variable_quarterly']
-const BINDING_COLUMNS = ['contract_offer_id', 'contract_product_id', 'contract_product_version_id', 'contract_publication_version_id', 'price_plan_id', 'price_plan_version_id', 'price_book_id', 'legal_bundle_version_id',
-  'offer_reference', 'commercial_snapshot', 'legal_snapshot']
 const CHANGED = 'Avtalet har ändrats. Ladda om sidan och försök igen.'
 const filled = (value: unknown) => Array.isArray(value) && value.length > 0
 
@@ -58,34 +55,4 @@ export async function completeOwnDraftBasis(scope: Scope): Promise<boolean> {
   if (saved.error) throw saved.error
   if (!saved.data?.length) throw new Error(CHANGED)
   return true
-}
-
-/**
- * Databasens underskriftssteg känner bara privatkunder och företag. En förenings avtal får därför sina villkor på samma sätt som när kundkortet sparar det,
- * med villkor som gäller alla kundtyper. Kontrollerna före utskicket är desamma.
- */
-export async function bindAssociationDraft(scope: Scope & { actorUserId: string }): Promise<void> {
-  const customer = await tenantSelect(scope.companyId, 'customers', 'customer_type').eq('id', scope.customerId).maybeSingle()
-  if (customer.error) throw customer.error
-  if ((customer.data as { customer_type?: string } | null)?.customer_type !== 'association') return
-  const contract = await read(scope, COLUMNS + ',contract_name,campaign_name,campaign_code,campaign_version,terms_version,vat_rate,discount_value,discount_unit,binding_months,notice_months,notice_days,starts_at,ends_at,auto_renew_enabled')
-  if (!contract || usesAtomicUnsignedEdit(contract)) return
-  let binding: Record<string, unknown>
-  try {
-    binding = await prepareManualCanonicalBinding({
-      intendedContractId: contract.id, companyId: scope.companyId, siteId: contract.customer_site_id ?? contract.site_id, meteringPointId: contract.metering_point_id, contractName: contract.contract_name,
-      contractType: contract.contract_type, energyDirection: contract.energy_direction, campaignName: contract.campaign_name, campaignCode: contract.campaign_code, campaignVersion: contract.campaign_version,
-      termsVersion: contract.terms_version, fixedPriceOrePerKwh: contract.fixed_price_ore_per_kwh, spotMarkupOrePerKwh: contract.spot_markup_ore_per_kwh, variableFeeOrePerKwh: contract.variable_fee_ore_per_kwh,
-      monthlyFeeSek: contract.monthly_fee_sek, invoiceFeeSek: contract.invoice_fee_sek, startFeeSek: contract.start_fee_sek, adminFeeSek: contract.admin_fee_sek, breakFeeSek: contract.break_fee_sek,
-      vatRate: contract.vat_rate, discountValue: contract.discount_value, discountUnit: contract.discount_unit, greenFeeMode: contract.green_fee_mode, greenFeeValue: contract.green_fee_value,
-      bindingMonths: contract.binding_months, noticeMonths: contract.notice_months, noticeDays: contract.notice_days, startsAt: contract.starts_at, endsAt: contract.ends_at,
-      autoRenewEnabled: contract.auto_renew_enabled, priceSnapshot: { ...contract.price_snapshot, ...(contract.price_area_used ? { price_areas: [contract.price_area_used] } : {}) }, actorUserId: scope.actorUserId,
-    })
-  } catch (error) {
-    throw new Error(signingRefusalMessage(error as { message?: string }) ?? 'Avtalets villkor kunde inte göras klara. Ladda om sidan och försök igen.')
-  }
-  const saved = await tenantUpdate(scope.companyId, 'customer_contracts', { ...Object.fromEntries(BINDING_COLUMNS.map(column => [column, binding[column] ?? null])), updated_by: scope.actorUserId })
-    .eq('id', scope.contractId).eq('customer_id', scope.customerId).eq('updated_at', contract.updated_at).is('signed_at', null).is('contract_offer_id', null).select('id')
-  if (saved.error) throw saved.error
-  if (!saved.data?.length) throw new Error(CHANGED)
 }

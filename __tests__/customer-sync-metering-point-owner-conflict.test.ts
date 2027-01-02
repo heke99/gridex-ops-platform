@@ -74,10 +74,15 @@ function query(table: string) {
   return port
 }
 
-function unexpected() { throw new Error('Unexpected write outside facility sync') }
 // Steg 9: gridex_transfer_metering_point_customer_v1 flyttar punkten bara när den
 // tidigare kundens leverans har slutat före bytesdagen; annars blir det en uppgift.
 async function rpc(fn: string, args: Row) {
+  if (fn === 'gridex_commit_customer_site_address') {
+    expect(args).not.toHaveProperty('p_facility_id')
+    const site = database.tables.customer_sites.find(row => row.company_id === args.p_company_id && row.customer_id === args.p_customer_id && row.id === args.p_site_id)!
+    Object.assign(site, { street: args.p_street, address_hash: args.p_address_hash })
+    return { data: null, error: null }
+  }
   if (fn !== 'gridex_transfer_metering_point_customer_v1') throw new Error(`Unexpected rpc: ${fn}`)
   database.transfers.push(args)
   if (!database.transferAllowed) return { data: null, error: { code: '23514', message: 'previous_supply_period_not_ended' } }
@@ -88,8 +93,8 @@ async function rpc(fn: string, args: Row) {
 }
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: query, rpc } }))
 vi.mock('@/lib/events/domainEvents', () => ({ emitDomainEvent: async (event: Row) => { database.events.push(event) } }))
-vi.mock('@/lib/customer-sites/addressIntake', () => ({ createOrUpdateCustomerSiteFromAddress: unexpected }))
-vi.mock('@/lib/customer-operations/automation', () => ({ enqueueCustomerDataRequestAutomation: unexpected }))
+vi.mock('@/lib/customers/customerOperationEvents', () => ({ emitCustomerOperationEvent: vi.fn() }))
+vi.mock('@/lib/customer-operations/automation', () => ({ enqueueCustomerDataRequestAutomation: vi.fn() }))
 vi.mock('@/lib/customer-portal/customerResolver', () => ({ isMissingPortalSchemaError: () => false }))
 
 const COMPANY = '00000000-0000-4000-8000-0000000000a1'
@@ -225,5 +230,58 @@ describe('tenant sync of a point another customer in the company already holds',
     database.tables.metering_points[0].ediel_metering_point_id = null
     await syncTenantCustomerRecords({ client, identity, payload: payload() })
     expect(database.tables.metering_points[0].ediel_metering_point_id).toBe(POINT)
+  })
+})
+
+describe('partnern upprepar ett redan sparat id med fel kontrollsiffra', () => {
+  const bad = POINT.slice(0, 17) + '9'
+  const otherBad = POINT.slice(0, 17) + '8'
+  const sync = (ids: Row) => syncTenantCustomerRecords({ client, identity, payload: parseTenantCustomerSyncPayload({
+    external_customer_id: 'synthetic-external',
+    facility_data: [{ facility_reference: 'facility_synthetic_reference_01', move_in_date: '2027-02-01', ...ids }],
+  }) as TenantCustomerSyncPayload })
+
+  beforeEach(() => {
+    database.tables.customer_sites[0].facility_id = bad
+    database.tables.metering_points = [{ id: 'legacy', company_id: COMPANY, customer_id: CUSTOMER, site_id: SITE, customer_site_id: SITE,
+      metering_point_id: bad, meter_point_id: bad, normalized_metering_point_id: bad }]
+    database.tables.website_customer_applications = [{ id: 'app', company_id: COMPANY, customer_id: CUSTOMER, customer_site_id: SITE, metering_point_id: 'legacy' }]
+  })
+
+  it.each([{ facility_id: bad }, { metering_point_id: bad }, { facility_id: bad, metering_point_id: bad }])('synkar övriga fält utan att sprida $facility_id / $metering_point_id', async ids => {
+    const before = structuredClone(database.tables.metering_points)
+    const result = await sync(ids)
+    expect(result.summary.facility_data).toMatchObject({ processed: 1, updated: 1, metering_point_created: 0 })
+    expect(database.tables.customer_sites[0]).toMatchObject({ facility_id: bad, move_in_date: '2027-02-01' })
+    expect(database.tables.metering_points).toEqual(before)
+    expect(database.tables.website_customer_applications[0].metering_point_id).toBe('legacy')
+    expect(database.events).toHaveLength(1)
+    expect(database.transfers).toEqual([])
+  })
+
+  it.each([{ facility_id: otherBad, metering_point_id: bad }, { facility_id: bad, metering_point_id: otherBad }])('nekar ändrad kontrollsiffra före skrivning', async ids => {
+    const before = structuredClone(database.tables)
+    await expect(sync(ids)).rejects.toThrow('METERING_POINT_CHECK_DIGIT_INVALID')
+    expect(database.tables).toEqual(before)
+    expect(database.events).toEqual([])
+  })
+
+  it.each([{ company_id: OTHER_COMPANY }, { customer_id: PREVIOUS_CUSTOMER }, { site_id: PREVIOUS_SITE }])('nekar mätpunkt utanför vald anläggning %j', async scope => {
+    Object.assign(database.tables.metering_points[0], scope)
+    await expect(sync({ metering_point_id: bad })).rejects.toThrow('METERING_POINT_CHECK_DIGIT_INVALID')
+    expect(database.transfers).toEqual([])
+    expect(database.tables.customer_sites[0].move_in_date).toBeUndefined()
+  })
+
+  it('uppdaterar adressen på samma anläggning utan att nollställa det gamla id:t', async () => {
+    await sync({ facility_id: bad, metering_point_id: bad, address: { street: 'Provvägen 4', postal_code: '12345', city: 'Provort' } })
+    expect(database.tables.customer_sites).toEqual([expect.objectContaining({ id: SITE, facility_id: bad, street: 'Provvägen 4' })])
+    expect(database.tables.metering_points[0].metering_point_id).toBe(bad)
+  })
+
+  it('nytt giltigt mätpunkts-id kan sparas utan att kopiera gammalt anläggnings-id', async () => {
+    await sync({ facility_id: bad, metering_point_id: POINT })
+    expect(database.tables.metering_points[1]).toMatchObject({ metering_point_id: POINT, ediel_metering_point_id: POINT })
+    expect(database.tables.metering_points[1].site_facility_id).toBeUndefined()
   })
 })

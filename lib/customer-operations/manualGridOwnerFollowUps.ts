@@ -346,6 +346,8 @@ export async function runManualGridOwnerFollowUpWatchdog(input: { limit?: number
     .eq('channel', 'manual_email')
     // Begäran om mätvärden har egna påminnelser utan kundens namn (lib/metering/mailRequest).
     .neq('request_type', 'metering_values_request')
+    // En anmälan om byte får aldrig följas av en begäran om nätuppgifter.
+    .neq('request_type', 'supplier_switch_manual')
     .lt('follow_up_count', MAX_FOLLOW_UPS)
     .or(`next_follow_up_at.is.null,next_follow_up_at.lte.${now.toISOString()}`)
     .order('next_follow_up_at', { ascending: true, nullsFirst: true })
