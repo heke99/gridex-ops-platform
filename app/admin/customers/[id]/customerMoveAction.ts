@@ -85,6 +85,15 @@ export async function registerCustomerMove(
       if (result.status !== 'success') return result
       return { status: 'success', message: 'Utflytten är registrerad. Följ upp nätägarens besked, slutvärden och slutfaktura.' }
     }
+    // A previous attempt can have saved the site before follow-up failed.
+    // The address candidate may still be missing, so compare the persisted site name.
+    const existing = await supabaseService.from('customer_sites').select('id')
+      .eq('company_id', companyId).eq('customer_id', customerId)
+      .eq('move_in_date', date).eq('site_name', field('street')).limit(1)
+    if (existing.error || !Array.isArray(existing.data)) throw new Error('move_lookup_failed')
+    if (existing.data.length) {
+      return reject('Det finns redan en anläggning med samma namn och inflyttningsdatum. Kontrollera kundkortet innan du fortsätter.')
+    }
     await saveCustomerSiteAction(data)
     return { status: 'success', message: 'Inflytten är registrerad. Kontrollera anläggningsnummer, nätägare och avtal innan leveransen kan börja.' }
   } catch {

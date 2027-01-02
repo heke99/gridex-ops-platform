@@ -120,12 +120,20 @@ it('följer 744 timmar genom låst pris, attest, XML, kundsida och kund-API', as
   portal.companyId = c
   portal.customerId = u
   portal.invoice = { ...invoice, status: 'issued', issued_at: row.invoice_date, due_date: row.due_date }
-  portal.lines = await rows('select * from customer_invoice_lines where company_id=$1 and invoice_id=$2 order by sort_order', [c, entry.customerInvoiceId])
+  portal.lines = (await rows<{ line: Record<string, unknown> }>(
+    'select to_jsonb(l) as line from customer_invoice_lines l where company_id=$1 and invoice_id=$2 order by sort_order',
+    [c, entry.customerInvoiceId],
+  )).map(r => r.line)
   const page = (await import('@/app/(portal-detail)/portal/fakturor/[id]/page')).default
   const html = renderToStaticMarkup(await page({ params: Promise.resolve({ id: entry.customerInvoiceId }) }))
   const visible = compact(html.replace(/<[^>]+>/g, ' '))
   for (const value of [number, due, 'Exkl.moms604,46kr', 'Moms151,12kr', 'Totalt755,58kr', 'Attbetala755,58kr']) {
     expect(visible).toContain(value)
+  }
+  for (const line of portal.lines) {
+    expect(typeof line.amount_ex_vat).toBe('number')
+    const value = Number(line.amount_ex_vat).toLocaleString('sv-SE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    expect(visible).toContain(compact(value + ' kr'))
   }
   expect(visible).not.toMatch(/fakturaavgift|uppskattad/i)
   const { GET } = await import('@/app/api/v1/customer/invoices/[id]/route')

@@ -24,12 +24,12 @@ export function beforeAttestationRows(input: BeforeAttestationInput): Row[] {
   const card = '/admin/companies/' + id
   const actor = '/admin/platform/actor-testing/' + id + '#actor-'
   const guide = '/admin/ediel/ny-elhandlare?company=' + id + '&environment=production&step='
-  const roles = new Set(view?.items.map(item => item.actorRole))
+  const roles = new Set(view?.items.map(item => item?.actorRole).filter(role => role === 'supplier' || role === 'esco'))
   const supplier = roles.has('supplier')
   const labels = [supplier && 'Elhandlare', roles.has('esco') && 'Energitjänst'].filter(Boolean).join(' och ')
-  const identities = view?.items.map(item => item.identity) ?? []
+  const identities = view?.items.map(item => item?.identity) ?? []
   const legalId = identities[0]?.legalEdielId
-  const consistent = /^[0-9]{5}$/.test(legalId ?? '') && identities.every(identity => identity.legalEdielId === legalId)
+  const consistent = /^[0-9]{5}$/.test(legalId ?? '') && identities.every(identity => identity?.legalEdielId === legalId)
   const reliableSetup = setup?.readErrors?.length ? null : setup
   const rows: Row[] = []
   function add(title: string, detail: string, href: string, found?: boolean | null) {
@@ -43,13 +43,13 @@ export function beforeAttestationRows(input: BeforeAttestationInput): Row[] {
     guide + encodeURIComponent('Identitet och roller'), view ? roles.size > 0 : null)
   add('Bolagets Ediel-id', 'Kontrollera att samma nummer gäller för alla roller. Ange bara registrerade extra avsändaradresser.',
     card + '#ediel-actor', view ? consistent : null)
-  if (!identities.length || identities.some(item => item.transportAgentEdielId?.trim())) {
+  if (!identities.length || identities.some(item => typeof item?.transportAgentEdielId === 'string' && item.transportAgentEdielId.trim())) {
     add('Ombud och fullmakt', 'Vid ombud behövs avtal, giltigt mandat för varje roll och Svenska kraftnäts godkännande.',
       '/admin/ediel/ombud?company=' + id)
   }
   add('Ediel-brevlåda', 'Kontrollera adressen för varje meddelandetyp och vilket konto som används i drift.',
     actor + 'production_mailbox', !reliableSetup || !view ? null : ['company_specific_mailbox', 'shared_platform_mailbox'].includes(reliableSetup.sharedMailboxMode)
-      && identities.length > 0 && identities.every(item => item.edielAddresses?.some(value => value?.trim())))
+      && identities.length > 0 && identities.every(item => Array.isArray(item?.edielAddresses) && item.edielAddresses.some(value => typeof value === 'string' && value.trim())))
   add('Avsändare för Ediel', 'Stäm av adressen för utgående meddelanden med brevlådans ägare.',
     actor + 'smtp_from_email')
   add('Certifikat för Ediel', reliableSetup?.sharedMailboxMode === 'shared_platform_mailbox'

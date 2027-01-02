@@ -3,12 +3,12 @@ import { getRoleProfilePermissions } from '@/lib/admin/accessModel'
 import { registerCustomerMove } from '@/app/admin/customers/[id]/customerMoveAction'
 
 const io = vi.hoisted(() => ({
-  permission: vi.fn(), access: vi.fn(), lookup: vi.fn(), site: vi.fn(), close: vi.fn(),
+  permission: vi.fn(), access: vi.fn(), lookup: vi.fn(), existing: vi.fn(), site: vi.fn(), close: vi.fn(),
 }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: io.permission, isPlatformAdminContext: () => false }))
 vi.mock('@/lib/customers/protectedIdentity', () => ({ protectedCustomerAccess: io.access }))
 vi.mock('@/lib/supabase/service', () => ({
-  supabaseService: { from: () => ({ select() { return this }, eq() { return this }, maybeSingle: io.lookup }) },
+  supabaseService: { from: () => ({ select() { return this }, eq() { return this }, maybeSingle: io.lookup, limit: io.existing }) },
 }))
 vi.mock('@/app/admin/customers/[id]/actions', () => ({ saveCustomerSiteAction: io.site }))
 vi.mock('@/app/admin/customers/[id]/profile-actions', () => ({ closeCustomerLifecycleAction: io.close }))
@@ -27,6 +27,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   io.permission.mockResolvedValue({ companyId: 'a', userId: 'writer', permissions: getRoleProfilePermissions('operations_agent') })
   io.lookup.mockResolvedValue({ data: { status: 'active' }, error: null })
+  io.existing.mockResolvedValue({ data: [], error: null })
   io.access.mockResolvedValue('none')
   io.close.mockResolvedValue({ status: 'success' })
 })
@@ -80,5 +81,13 @@ it('stoppar bolagsbyte, skyddad kund och redan avslutad kund', async () => {
   io.lookup.mockResolvedValueOnce({ data: { status: 'moved' }, error: null })
   expect(await run(form('in'))).toMatchObject({ status: 'error' })
   expect(io.close).not.toHaveBeenCalled()
+  expect(io.site).not.toHaveBeenCalled()
+})
+
+it('stoppar omförsök efter sparning och vid okänt utfall i kontrollen', async () => {
+  io.existing.mockResolvedValueOnce({ data: [{ id: 'existing' }] })
+  expect(await run(form('in'))).toMatchObject({ status: 'error', message: expect.stringContaining('redan') })
+  io.existing.mockResolvedValueOnce({ data: null, error: new Error('offline') })
+  expect(await run(form('in'))).toMatchObject({ status: 'error', code: 'verify' })
   expect(io.site).not.toHaveBeenCalled()
 })
