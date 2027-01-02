@@ -38,7 +38,7 @@ export function mailFailure(value: unknown) {
     case 'supplier_conversation_changed': return 'Ärendet har ändrats. Läs in det på nytt innan du fortsätter.'
     case 'tenant_organization_number_missing': return 'Komplettera bolagets organisationsnummer.'
     case 'poa_attachment_mismatch':
-    case 'poa_attachment_superseded': return 'Kontrollera att rätt fullmakt är bifogad. Det tidigare underlaget gäller inte.'
+    case 'poa_attachment_superseded': return 'Kontrollera att mejlet gäller rätt fullmakt. Det tidigare underlaget gäller inte.'
     case 'poa_missing':
     case 'power_of_attorney_required': return 'Fullmakt saknas. Kontrollera kundkortet.'
     case 'poa_not_valid': return 'Fullmakten är ogiltig. Kontrollera datum och omfattning.'

@@ -1,4 +1,4 @@
--- Mejl till nätägare utan personuppgifter. Kundens namn, nummer och fullmakt hämtas via en engångslänk.
+-- Mejl till nätägare och till kundens nuvarande elhandlare utan personuppgifter. Kundens namn, nummer och fullmakt hämtas via en engångslänk.
 -- Databasen sparar bara hashen av länkens hemliga id och av engångskoden. Loggen har inga personuppgifter.
 -- Inget skickas och ingen länk skapas när filen körs.
 begin;
@@ -54,9 +54,11 @@ create trigger append_only_truncate before truncate on gridex_grid_owner_links.e
 create function gridex_grid_owner_links.mail_hash_v1(mail text) returns text language sql immutable strict set search_path=pg_catalog as $$
  select encode(sha256(convert_to(lower(btrim(mail)),'UTF8')),'hex')
 $$;
-create function gridex_grid_owner_links.grid_owner_request_v1(r public.grid_owner_information_requests) returns boolean
+-- Ärendet måste ha en känd mottagare: nätägaren eller kundens nuvarande elhandlare.
+create function gridex_grid_owner_links.recipient_known_v1(r public.grid_owner_information_requests) returns boolean
 language sql immutable set search_path=pg_catalog as $$
- select r.request_type<>'current_supplier_contract_information_request' and r.metadata->>'target_party' is distinct from 'current_supplier'
+ select case when r.request_type='current_supplier_contract_information_request' or r.metadata->>'target_party' is not distinct from 'current_supplier'
+  then r.metadata->>'supplier_id' is not null else r.grid_owner_id is not null end
 $$;
 
 -- Varför länken inte får användas just nu. Tomt svar betyder att den gäller. Läget läses på nytt varje gång.
@@ -67,7 +69,7 @@ language sql stable set search_path=pg_catalog as $$
   when l.expires_at<=clock_timestamp() then 'expired'
   when not exists(select from public.companies c where c.id=l.company_id and c.is_active and not c.is_paused) then 'closed'
   when not exists(select from public.grid_owner_information_requests r where r.company_id=l.company_id and r.id=l.request_id
-    and r.channel='manual_email' and r.poa_id=l.poa_id and r.grid_owner_id is not null and gridex_grid_owner_links.grid_owner_request_v1(r)
+    and r.channel='manual_email' and r.poa_id=l.poa_id and gridex_grid_owner_links.recipient_known_v1(r)
     and r.status in('manual_email_queued','manual_email_sent','waiting_manual_response','manual_response_received','needs_review')) then 'closed'
   when not exists(select from public.manual_email_outbox o where o.id=l.id and o.company_id=l.company_id and o.request_id=l.request_id
     and gridex_grid_owner_links.mail_hash_v1(o.to_email)=l.recipient_hash) then 'closed'
@@ -84,8 +86,8 @@ begin
    and status='sending' and locked_by=p_worker and external_delivery;
  if not found then raise exception 'grid_owner_link_claim_missing' using errcode='23514'; end if;
  select * into r from public.grid_owner_information_requests where id=o.request_id and company_id=p_company_id for update;
- if r.id is null or r.grid_owner_id is null or r.poa_id is null or r.channel is distinct from 'manual_email'
-   or not gridex_grid_owner_links.grid_owner_request_v1(r)
+ if r.id is null or r.poa_id is null or r.channel is distinct from 'manual_email'
+   or not gridex_grid_owner_links.recipient_known_v1(r)
  then raise exception 'grid_owner_link_request_invalid' using errcode='23514'; end if;
  select * into l from gridex_grid_owner_links.links where id=p_outbox_id;
  if found then
@@ -213,7 +215,7 @@ begin
  return changed>0;
 end $$;
 
--- Sista spärren för alla mejl till nätägare: ingen bilaga, inget person- eller organisationsnummer för kunden,
+-- Sista spärren för alla mejl till nätägare och nuvarande elhandlare: ingen bilaga, inget person- eller organisationsnummer för kunden,
 -- och begäran måste vara skriven i den nya formen. Ett äldre köat mejl kan därför inte skickas.
 -- EIFS 2025:1 1 kap. 4 §: en anmälan till nätföretag ska ske elektroniskt i Ediel. Den får därför inte gå som mejl.
 create function gridex_grid_owner_links.guard_mail_v1() returns trigger language plpgsql security definer set search_path=pg_catalog as $$
@@ -222,7 +224,7 @@ declare r public.grid_owner_information_requests%rowtype; u public.customers%row
 begin
  if new.external_delivery is not true or new.status not in('queued','sending') or new.request_id is null then return new; end if;
  select * into r from public.grid_owner_information_requests where id=new.request_id and company_id=new.company_id;
- if not found or not gridex_grid_owner_links.grid_owner_request_v1(r) then return new; end if;
+ if not found then return new; end if;
  if r.request_type='supplier_switch_manual' and not reply then raise exception 'grid_owner_switch_mail_forbidden' using errcode='23514'; end if;
  if new.attachments is not null and new.attachments<>'[]'::jsonb then raise exception 'grid_owner_mail_attachment_forbidden' using errcode='23514'; end if;
  if r.request_type<>'metering_values_request' and not reply and new.recipient_resolution->>'content_version' is distinct from 'secure-link/1'
@@ -248,7 +250,7 @@ with old as(
    last_error='Mejlet var skrivet i den äldre formen och skickades inte. Skapa om utskicket.',next_attempt_at=null,failed_at=now(),updated_at=now()
  from public.grid_owner_information_requests r
  where r.id=o.request_id and r.company_id=o.company_id and o.external_delivery and o.status in('queued','blocked_tenant_state')
-  and gridex_grid_owner_links.grid_owner_request_v1(r) and r.request_type<>'metering_values_request'
+  and r.request_type<>'metering_values_request'
   and o.recipient_resolution->>'follow_up_kind' is distinct from 'reply'
  returning o.company_id,o.request_id)
 update public.grid_owner_information_requests r set status='needs_review',dispatch_status='failed',last_error_code='grid_owner_mail_old_content',

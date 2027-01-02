@@ -1249,7 +1249,7 @@
     "20270120680705_scheduled_alarm_recovery.sql": "8d1a8cf64e8ae1144777c019ee0b15ca3c64964e3c53b058edecd9e81e93e66b",
     "20270120680706_z04_response_cases.sql": "0f3e3b4ea22e940c2a896609824ee591755b439bd98456fd1ca7f34cd5fd67a0",
     "20270120680770_grid_owner_channels.sql": "cf4494e89d69cc15dfa0a4fff3b7f0c6a02d42b79184d9afae727f6cc7614d3d",
-    "20270120680771_grid_owner_secure_links.sql": "c0eeab402516dbba5e6cd6d4c248add91c30a3079dd36760d3e582dece0862ec",
+    "20270120680771_grid_owner_secure_links.sql": "4861edc0711a346e7238fe5d84632daf084ecbd4a03699fd313e7ad6000fcd84",
     "20270120680780_planned_grid_owner_address.sql": "0a06d9f8c3d4815f3d57a451bfa4b46359e20a0212c6c78ce72e56b3f5ce7bbd"
   }
 }

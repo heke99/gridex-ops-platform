@@ -72,6 +72,7 @@ beforeEach(() => {
   // Finite external RPC port for these outbox/review tests. The real SQL
   // authentication, locking and ordering are exercised by the hold SQL suite.
   Object.assign(db.client, { rpc: async (name: string, args: Row) => {
+    if (name === 'gridex_issue_grid_owner_link_v1') return { data: new Date().toISOString(), error: null }
     if (name !== 'gridex_hold_manual_counterparty_reply_v1') throw new Error(`Unexpected supplier RPC ${name}`)
     const request = db.tables.grid_owner_information_requests.find((row) => row.id === args.p_request_id && row.company_id === args.p_company_id)
     const source = db.tables.manual_inbound_messages?.find((row) => row.id === args.p_inbound_id)
@@ -200,10 +201,12 @@ describe('supplier inquiry queue', () => {
     // AVT-083: the disclosure is recorded on the power of attorney.
     expect(db.tables.power_of_attorney_events).toEqual([expect.objectContaining({ company_id: CO, power_of_attorney_id: 'poa-1', event_type: 'attached_to_email',
       payload: expect.objectContaining({ request_id: request.id, email_outbox_id: mail.id, to_email: 'fullmakt@supplier.example' }) })])
-    expect(String(mail.subject)).toContain('Handelsuppgifter')
+    expect(String(mail.subject)).toContain('handelsuppgifter')
     expect(String(mail.subject)).toContain(String(request.case_reference))
-    expect(String(mail.body_text)).toContain('Verifikatsnummer: synthetic-verification-1')
-    expect((mail.attachments as Row[])[0]).toMatchObject({ poa_id: 'poa-1', kind: 'power_of_attorney_archived_pdf' })
+    expect(String(mail.body_text)).toContain('/sakert-arende#[[personlig-lank]]')
+    expect(JSON.stringify([mail.subject, mail.body_text, mail.body_html])).not.toMatch(/Synthetic Customer|9001011234|Gatan 1|K0001|synthetic-verification-1|bifoga/)
+    expect(mail.attachments).toEqual([])
+    expect(mail.recipient_resolution).toMatchObject({ content_version: 'secure-link/1', secure_link: { poa_id: 'poa-1', document_sha256: expect.stringMatching(/^[0-9a-f]{64}$/) } })
     expect(db.storageUploads).toHaveLength(1)
     expect(port.sends).toHaveLength(0)
   })
@@ -303,17 +306,17 @@ describe('supplier inquiry queue', () => {
   })
 
   it.each([
-    ['ingen fullmakt', () => []],
-    ['två fullmakter', (sent: Row[]) => [sent[0], sent[0]]],
-    ['en annan fil än den arkiverade', (sent: Row[]) => [{ ...sent[0], content: Buffer.from('%PDF-1.4 annan').toString('base64') }]],
-    ['en tom fil', (sent: Row[]) => [{ ...sent[0], content: '' }]],
-  ])('AVT-077, AVT-081: första mejlet till elhandlaren med %s stoppas', async (_name, change) => {
+    ['en bilaga', (mail: Row) => { mail.attachments = [{ kind: 'power_of_attorney_archived_pdf' }] }, 'grid_owner_mail_old_content'],
+    ['den äldre formen', (mail: Row) => { delete (mail.recipient_resolution as Row).content_version }, 'grid_owner_mail_old_content'],
+    ['länk till en annan fullmakt', (mail: Row) => { ((mail.recipient_resolution as Row).secure_link as Row).poa_id = 'other' }, 'poa_attachment_mismatch'],
+    ['länk till en annan fil än den arkiverade', (mail: Row) => { ((mail.recipient_resolution as Row).secure_link as Row).document_sha256 = '0'.repeat(64) }, 'poa_attachment_mismatch'],
+  ])('mejlet till elhandlaren med %s stoppas', async (_name, change, code) => {
     await queueManualSupplierInformationRequest(input)
     const mail = db.tables.manual_email_outbox[0]
-    mail.attachments = change(mail.attachments as Row[])
+    change(mail)
     expect(await processManualEmailOutbox({ companyId: CO })).toMatchObject({ sent: 0, failed: 1 })
     expect(port.sends).toHaveLength(0)
-    expect(mail.last_error_code).toBe('poa_attachment_mismatch')
+    expect(mail.last_error_code).toBe(code)
   })
 
   it('does not retry an uncertain delivery merely because a counterpart review was resolved', async () => {
@@ -349,7 +352,7 @@ describe('supplier inquiry queue', () => {
     expect((await queueManualSupplierInformationRequest(input)).status).toBe('queued')
     expect(db.tables.manual_email_outbox).toHaveLength(2)
     expect(old.status).toBe('failed')
-    expect((old.attachments as Row[])[0].content).toBeUndefined()
+    expect(old.last_error_code).toBe('superseded_by_reviewed_supplier_attempt')
     expect(db.tables.manual_email_outbox[1].status).toBe('queued')
   })
 

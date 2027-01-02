@@ -13,11 +13,10 @@ const variables = {
 describe('external fullmakt request contract', () => {
   it('identifies the represented tenant and fullmakt without putting customer identity in the subject', () => {
     for (const key of Object.keys(MANUAL_EMAIL_TEMPLATES) as Array<keyof typeof MANUAL_EMAIL_TEMPLATES>) {
-      const mail = renderManualEmailTemplate(key, { ...variables, secure_link: 'https://app.prov.test/natagare/arende#x' })
-      const supplier = key === 'current_supplier_contract_information_request'
+      const mail = renderManualEmailTemplate(key, { ...variables, secure_link: 'https://app.prov.test/sakert-arende#x' })
       expect(mail.bodyText).toContain('559999-9984')
       for (const text of ['POA-SYNTHETIC-1', 'Verifikatsnummer: synthetic-verification-1', 'SYNTHETIC-IDENTITY']) {
-        expect(mail.bodyText.includes(text), key + ' ' + text).toBe(supplier)
+        expect(mail.bodyText.includes(text), key + ' ' + text).toBe(false)
       }
       expect(mail.subject).toContain('GX-FIR-ABCDEF12')
       expect(mail.subject).toContain('Synthetic El AB')
@@ -26,10 +25,10 @@ describe('external fullmakt request contract', () => {
   })
 
   it('clearly separates network and supplier questions, including explicit start and notice deadlines', () => {
-    const network = renderManualEmailTemplate('facility_information_request', { ...variables, secure_link: 'https://app.prov.test/natagare/arende#x' })
-    const supplier = renderManualEmailTemplate('current_supplier_contract_information_request', variables)
+    const network = renderManualEmailTemplate('facility_information_request', { ...variables, secure_link: 'https://app.prov.test/sakert-arende#x' })
+    const supplier = renderManualEmailTemplate('current_supplier_contract_information_request', { ...variables, secure_link: 'https://app.prov.test/sakert-arende#x' })
     expect(network.subject).toMatch(/nätuppgifter/i)
-    expect(supplier.subject).toContain('Handelsuppgifter')
+    expect(supplier.subject).toContain('handelsuppgifter')
     expect(supplier.bodyText).toMatch(/tidigast.*(?:start|byta)/i)
     expect(supplier.bodyText).toMatch(/senast.*säg/i)
   })

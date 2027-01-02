@@ -27,11 +27,15 @@ vi.mock('@/lib/email/providers', () => ({ getEmailProvider: () => ({ sendEmail: 
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
 vi.mock('@/lib/tenant/operationPolicy', () => ({ getTenantOperationDecision: async () => ({ allowed: true, reason_code: 'ok', company_status: 'active' }) }))
 vi.mock('@/lib/customers/poaDocuments', async original => ({ ...await original<object>(),
-  ensurePoaPdfArchive: async () => ({ path: 'arkiv', pdf: PDF }), readStoredPoaPdf: async () => PDF }))
+  ensurePoaPdfArchive: async (scope: { companyId: string; customerId: string; powerOfAttorneyId: string }) => ({ pdf: PDF,
+    path: `companies/${scope.companyId}/customers/${scope.customerId}/powers-of-attorney/${scope.powerOfAttorneyId}/fullmakt-${sha(PDF)}.pdf` }), readStoredPoaPdf: async () => PDF }))
 
 import { requestMissingFacilityInformation } from '@/lib/customer-operations/requestMissingFacilityInformationCore'
+import { queueManualSupplierInformationRequest } from '@/lib/customer-operations/manualSupplierInformationRequest'
+import { readPowerOfAttorneyForSend } from '@/lib/customer-operations/manualGridOwnerSendGuards'
+import { poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
 import { processManualEmailOutbox } from '@/lib/email/manualEmailOutbox'
-import { openCase, readCasePoa, requestCaseCode, sendNewGridOwnerLink } from '@/lib/grid-owners/secureCase'
+import { openCase, readCasePoa, readOpenCase, requestCaseCode, sendNewGridOwnerLink } from '@/lib/grid-owners/secureCase'
 
 const id = (n: number) => `e7770000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const A = id(1), B = id(2), CUSTOMER = id(3), SITE = id(4), GRID = id(5), POA = id(6), ACTOR = id(8), OWNER_A = id(11), STAFF_A = id(12), OWNER_B = id(13)
@@ -41,7 +45,7 @@ const rows = async <T = Record<string, unknown>>(sql: string, args: unknown[] = 
 const seed = (sql: string) => io.db.exec(`set session_replication_role = replica; ${sql}; set session_replication_role = origin;`)
 const sent = () => io.sent as Mail[]
 const queue = () => requestMissingFacilityInformation({ companyId: A, customerId: CUSTOMER, siteId: SITE, actorUserId: null })
-const secret = (mail = sent().at(-1)!) => /\/natagare\/arende#([A-Za-z0-9_-]{43})/.exec(mail.text)![1]
+const secret = (mail = sent().at(-1)!) => /\/sakert-arende#([A-Za-z0-9_-]{43})/.exec(mail.text)![1]
 const code = (mail = sent().at(-1)!) => /är (\d{6})\./.exec(mail.text)![1]
 const outbox = () => rows<{ id: string; status: string; last_error_code: string | null; request_id: string }>('select * from manual_email_outbox order by created_at')
 const events = async () => (await rows<{ event: string; reason: string | null }>('select event,reason from gridex_grid_owner_links.events order by id')).map(row => [row.event, row.reason].filter(Boolean).join(':'))
@@ -119,11 +123,13 @@ describe('hela vägen', () => {
     expect(await rows('select status from grid_owner_information_requests')).toEqual([{ status: 'waiting_manual_response' }])
 
     const { session, details } = await openCase(token, answer, IP)
-    expect(details).toMatchObject({ name: NAME, identity: NUMBER, customerNumber: 'K1', address: 'Provgatan 1, 111 22 Provstad', company: 'Bolag A AB', gridOwner: 'Exempelnät' })
-    expect((await readCasePoa(session, IP)).pdf.equals(PDF)).toBe(true)
+    expect(details).toMatchObject({ name: NAME, identity: NUMBER, customerNumber: 'K1', address: 'Provgatan 1, 111 22 Provstad', company: 'Bolag A AB', supplier: false, recipient: 'Exempelnät' })
+    expect((await readCasePoa(details.link, session, IP)).pdf.equals(PDF)).toBe(true)
+    expect(await readOpenCase(details.link, session, IP)).toEqual(details)
+    await expect(readOpenCase(id(99), session, IP)).rejects.toMatchObject(refused('unknown'))
     await expect(requestCaseCode(token, IP)).rejects.toMatchObject(refused('used'))
     await expect(openCase(token, answer, IP)).rejects.toMatchObject(refused('used'))
-    expect(await events()).toEqual(['issued', 'code_sent', 'opened', 'document_opened', 'refused:used', 'refused:used'])
+    expect(await events()).toEqual(['issued', 'code_sent', 'opened', 'document_opened', 'opened', 'opened', 'refused:used', 'refused:used'])
     expect(JSON.stringify(await rows('select * from gridex_grid_owner_links.events'))).not.toMatch(/nat\.test|1990|Testa/)
   })
   it('ett nytt försök efter oklart svar har samma innehåll och samma nyckel', async () => {
@@ -183,15 +189,21 @@ describe('nekas', () => {
     expect(await rows('select 1 from gridex_grid_owner_links.links where used_at is not null')).toEqual([])
   })
   it('sessionen slutar gälla, och återkallelse stänger den direkt', async () => {
-    const token = await sendFirst(), { session } = await openCase(token, await askCode(token), IP)
-    await expect(readCasePoa('annat', IP)).rejects.toMatchObject(refused('unknown'))
+    const token = await sendFirst(), { session, details: { link } } = await openCase(token, await askCode(token), IP)
+    await expect(readCasePoa(link, 'annat', IP)).rejects.toMatchObject(refused('unknown'))
     const request = (await outbox())[0].request_id
     await expect(staff(OWNER_B, 'gridex_revoke_grid_owner_link_v1', A, request)).rejects.toThrow('grid_owner_link_forbidden')
     await expect(staff(STAFF_A, 'gridex_grid_owner_link_status_v1', A, request)).rejects.toThrow('grid_owner_link_forbidden')
     expect(await staff(OWNER_B, 'gridex_revoke_grid_owner_link_v1', B, request)).toBe(false)
     expect(await staff(OWNER_A, 'gridex_grid_owner_link_status_v1', A, request)).toMatchObject({ stop: 'used', revocable: true })
     expect(await staff(OWNER_A, 'gridex_revoke_grid_owner_link_v1', A, request)).toBe(true)
-    await expect(readCasePoa(session, IP)).rejects.toMatchObject(refused('revoked'))
+    await expect(readCasePoa(link, session, IP)).rejects.toMatchObject(refused('revoked'))
+  })
+  it('efter 30 minuter går ärendet inte att ladda om', async () => {
+    const token = await sendFirst(), { session, details: { link } } = await openCase(token, await askCode(token), IP)
+    expect(await rows(`select session_expires_at-used_at='30 minutes'::interval or session_expires_at-used_at between '29 minutes' and '31 minutes' ok from gridex_grid_owner_links.links`)).toEqual([{ ok: true }])
+    await seed(`update gridex_grid_owner_links.links set session_expires_at=now()-interval '1 second'`)
+    await expect(readOpenCase(link, session, IP)).rejects.toMatchObject(refused('session_expired'))
   })
   it('fel bolag når inte länken via någon funktion', async () => {
     const token = await sendFirst(); await askCode(token)
@@ -219,6 +231,62 @@ describe('nekas', () => {
     }
     expect(await rows(`select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in('public','gridex_grid_owner_links') and p.proname like '%grid_owner_link%' and has_function_privilege('anon',p.oid,'execute')`)).toEqual([])
     await expect(io.db.exec('delete from gridex_grid_owner_links.events')).rejects.toThrow('grid_owner_link_log_immutable')
+  })
+})
+
+describe('nuvarande elhandlare', () => {
+  const S = id(40), P = id(41), CIR = id(42), DOC = id(43), SUPPLIER = id(44), TRADER = id(45)
+  const supplierRequest = () => queueManualSupplierInformationRequest({ companyId: A, customerId: CUSTOMER, siteId: S, customerInfoRequestId: CIR, actorUserId: null })
+  beforeAll(async () => {
+    await seed(`insert into platform_market_actors(id,name,status,match_status,verified_at) values('${TRADER}','Exempelhandel','active','verified',now());
+      insert into platform_actor_roles(actor_id,actor_role,is_active) values('${TRADER}','electricity_supplier',true);
+      insert into platform_actor_contacts(actor_id,contact_type,channel,email,is_verified,verified_at,valid_from) values('${TRADER}','poa','email','avtal@handel.test',true,now(),'2026-01-01');
+      insert into electricity_suppliers(id,name,is_active,platform_market_actor_id) values('${SUPPLIER}','Exempelhandel',true,'${TRADER}');
+      insert into customer_sites(id,company_id,customer_id,grid_owner_id,street,postal_code,city,address_hash,facility_id,current_supplier_id) values('${S}','${A}','${CUSTOMER}','${GRID}','Provgatan 2','111 22','Provstad','hash-2','735999000000000006','${SUPPLIER}');
+      insert into customer_authorization_documents(id,company_id,customer_id,site_id,power_of_attorney_id,document_type,status,file_name,file_path) values('${DOC}','${A}','${CUSTOMER}','${S}','${P}','power_of_attorney','active','f.pdf','f.pdf');
+      insert into authorization_scopes(company_id,customer_id,authorization_document_id,status,valid_from,covers_current_supplier_contract) values('${A}','${CUSTOMER}','${DOC}','active','2026-01-01',true);
+      insert into customer_info_requests(id,company_id,customer_id,site_id,authorization_document_id,request_type,target_party_type,status,verified_payload) values('${CIR}','${A}','${CUSTOMER}','${S}','${DOC}','supplier_contract_information','current_supplier','ready_to_send','{}');
+      insert into powers_of_attorney(id,company_id,customer_id,site_id,customer_site_id,document_id,scope,status,signed_at,accepted_at,valid_from,document_path,reference,method,signer_name,signer_identity_number,metadata,fullmakt_snapshot,evidence_payload,signed_scope_snapshot)
+        values('${P}','${A}','${CUSTOMER}','${S}','${S}','${DOC}','supplier_switch','signed','2026-09-01T10:00Z','2026-09-01T10:00Z','2026-09-01','companies/${A}/customers/${CUSTOMER}/powers-of-attorney/${P}/fullmakt-${sha(PDF)}.pdf','FM-2','signed_pdf','${NAME}','${NUMBER}',
+        '{}','{}','{"verification_reference":"V-2"}','["current_supplier_contract"]')`)
+    const p = (await readPowerOfAttorneyForSend({ companyId: A, poaId: P }))!
+    await seed(`update powers_of_attorney set metadata=metadata||'${JSON.stringify({ document_archive: { sha256: sha(PDF), path: p.document_path, evidence_sha256: poaMailEvidenceFingerprint(p) } })}'::jsonb where id='${P}'`)
+  })
+  beforeEach(async () => { await seed(`update customer_info_requests set status='ready_to_send',verified_payload='{}' where id='${CIR}'`) })
+
+  it('mejlet saknar personuppgifter, och avtalsfrågan öppnas med samma länk och kod', async () => {
+    expect(await supplierRequest()).toMatchObject({ status: 'queued' })
+    expect(await processManualEmailOutbox()).toMatchObject({ sent: 1, errors: [] })
+    const mail = sent()[0]
+    expect(mail).toMatchObject({ to: 'avtal@handel.test', attachments: [] })
+    for (const secretValue of [NUMBER, '9001011234', NAME, 'Provgatan', 'FM-2', 'V-2']) expect(JSON.stringify(mail)).not.toContain(secretValue)
+    expect(mail.text).toContain('735999000000000006')
+    const token = secret(), { session, details } = await openCase(token, await askCode(token), IP)
+    expect(sent()[1].to).toBe('avtal@handel.test')
+    expect(details).toMatchObject({ supplier: true, recipient: 'Exempelhandel', name: NAME, identity: NUMBER, asks: expect.arrayContaining(['Avtalsstatus', 'Uppsägningstid']) })
+    expect((await readCasePoa(details.link, session, IP)).pdf.equals(PDF)).toBe(true)
+    const request = (await outbox())[0].request_id
+    expect(await sendNewGridOwnerLink({ companyId: A, requestId: request })).toBe('queued')
+    expect(await processManualEmailOutbox()).toMatchObject({ sent: 1, errors: [] })
+    await expect(readOpenCase(details.link, session, IP)).rejects.toMatchObject(refused('revoked'))
+    await expect(askCode(secret())).resolves.toMatch(/^\d{6}$/)
+  })
+  it.each([
+    ['bytt elhandlare', `update customer_sites set current_supplier_id=null where id='${S}'`, `update customer_sites set current_supplier_id='${SUPPLIER}' where id='${S}'`],
+    ['ändrad adress', `update platform_actor_contacts set email='ny@handel.test'`, `update platform_actor_contacts set email='avtal@handel.test'`],
+    ['återkallad behörighet', `update authorization_scopes set revoked_at=now()`, `update authorization_scopes set revoked_at=null`],
+  ])('%s stänger länken', async (_name, change, restore) => {
+    await supplierRequest(); await processManualEmailOutbox()
+    const token = secret(), answer = await askCode(token)
+    await seed(change)
+    await expect(openCase(token, answer, IP)).rejects.toMatchObject(refused('closed'))
+    await seed(restore)
+  })
+  it('databasen stoppar bilaga, personnummer och äldre innehåll även här', async () => {
+    await supplierRequest()
+    for (const change of [`attachments='[{"filename":"fullmakt.pdf"}]'`, `body_text='${NUMBER}'`, `recipient_resolution=recipient_resolution-'content_version'`]) {
+      await expect(io.db.exec(`update manual_email_outbox set ${change}`)).rejects.toThrow(/grid_owner_mail_/)
+    }
   })
 })
 

@@ -224,7 +224,7 @@ describe('#4 a DB guard rejection on claim is dead-lettered, not retried forever
 describe('#11 / #18 successful send', () => {
   it('sets an explicit GX-FIR Message-ID, stores it on the row, and the link only reaches the provider', async () => {
     const db = seed()
-    const mark = 'https://app.test/natagare/arende#[[personlig-lank]]'
+    const mark = 'https://app.test/sakert-arende#[[personlig-lank]]'
     Object.assign(outbox(db), { body_html: `<a href="${mark}">Öppna</a>`, body_text: mark })
     port.db = db
     const result = await processManualEmailOutbox()
@@ -234,7 +234,7 @@ describe('#11 / #18 successful send', () => {
     expect(header).toBe(`<GX-FIR-${REQ.replace(/-/g, '').toUpperCase()}-${OUT.replace(/-/g, '').toUpperCase()}@gridex.example>`)
     expect(sent.attachments).toEqual([])
     const token = /#([A-Za-z0-9_-]{43})$/.exec(String(sent.text))![1]
-    expect(sent.html).toBe(`<a href="https://app.test/natagare/arende#${token}">Öppna</a>`)
+    expect(sent.html).toBe(`<a href="https://app.test/sakert-arende#${token}">Öppna</a>`)
     expect(JSON.stringify([db.tables, db.writes])).not.toContain(token)
     expect(db.writes.find(write => write.op === 'rpc')?.payload).toMatchObject({ p_company_id: CO, p_outbox_id: OUT, p_token_hash: createHash('sha256').update(token).digest('hex') })
     const row = outbox(db)

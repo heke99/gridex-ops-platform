@@ -27,7 +27,7 @@ export async function gridOwnerLinkAction(_previous: string, form: FormData): Pr
     const queued = await sendNewGridOwnerLink({ companyId, requestId })
     revalidatePath(`/admin/customers/${customerId}`)
     return queued === 'queued' ? 'En ny länk är köad. Den gamla slutar gälla när mejlet skickas.'
-      : 'Ingen ny länk skickades. Kontrollera nätägarens adress, fullmakten och att ärendet väntar på svar.'
+      : 'Ingen ny länk skickades. Kontrollera mottagarens adress, fullmakten och att ärendet väntar på svar.'
   } catch {
     return 'Ingen ny länk kunde skickas just nu. Försök igen.'
   }

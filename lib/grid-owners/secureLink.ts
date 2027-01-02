@@ -3,11 +3,11 @@ import { getSupabaseServiceEnv } from '@/lib/env/supabaseServer'
 import { getBaseAppUrl } from '@/lib/auth/urls'
 import { supabaseService } from '@/lib/supabase/service'
 
-/** Formen på mejl till nätägare: inga personuppgifter och ingen bilaga. Databasen vägrar allt annat. */
+/** Formen på mejl till nätägare och nuvarande elhandlare: inga personuppgifter och ingen bilaga. Databasen vägrar allt annat. */
 export const GRID_OWNER_MAIL_VERSION = 'secure-link/1'
 export const ACCESS_CODE_KIND = 'access_code'
 export const NEW_LINK_KIND = 'new_link'
-export const SECURE_CASE_PATH = '/natagare/arende'
+export const SECURE_CASE_PATH = '/sakert-arende'
 // Det hemliga läggs in först när mejlet lämnas till e-posttjänsten. I databasen och i förhandsvisningen står bara märket.
 const LINK_MARK = '[[personlig-lank]]'
 export const CODE_MARK = '[[engangskod]]'
@@ -21,7 +21,7 @@ const keyed = (value: string) => createHmac('sha256',
 // Samma mejl ger samma länk vid ett nytt försök, så e-posttjänsten känner igen det och skickar det inte två gånger.
 // Id:t står efter # i adressen. Den delen skickas aldrig till någon server och hamnar inte i loggar.
 export const secureLinkMark = () => `${getBaseAppUrl()}${SECURE_CASE_PATH}#${LINK_MARK}`
-const linkToken = (outboxId: string) => keyed(`grid-owner-link/1:${outboxId}`).digest('base64url')
+export const linkToken = (outboxId: string) => keyed(`grid-owner-link/1:${outboxId}`).digest('base64url')
 export const tokenHash = (token: string) => sha256(token)
 export const accessCode = (outboxId: string) => String(keyed(`grid-owner-code/1:${outboxId}`).digest().readUInt32BE(0) % 1_000_000).padStart(6, '0')
 /** Sex siffror går att räkna upp, så hashen har en nyckel som inte finns i databasen. */

@@ -11,7 +11,7 @@
 import { createCustomerDataTask } from '@/lib/customers/dataTasks'
 import { supabaseService } from '@/lib/supabase/service'
 import { manualFacilityIssue } from '@/lib/customer-operations/manualFacilityAddress'
-import { poaMailEvidence, poaMailEvidenceIssues } from '@/lib/email/poaMailEvidence'
+import { poaMailEvidenceIssues } from '@/lib/email/poaMailEvidence'
 import { ensurePoaVerificationReference } from '@/lib/customers/poaEvidenceCompletion'
 import { addBusinessDays } from '@/lib/ediel/calendar/marketCalendar'
 import { renderManualEmailTemplate, type ManualEmailTemplateVariables } from '@/lib/email/manualGridOwnerTemplates'
@@ -87,16 +87,6 @@ export async function followUpDueAt(sentAt: Date, businessDays: number): Promise
   const start = new Date(`${stockholmDate(sentAt)}T00:00:00Z`)
   const due = await addBusinessDays(start, businessDays)
   return stockholmMorning(due.toISOString().slice(0, 10))
-}
-
-function customerName(customer: JsonRecord | null): string | null {
-  if (!customer) return null
-  for (const key of ['company_name', 'full_name', 'name', 'display_name']) {
-    const value = clean(customer[key])
-    if (value) return value
-  }
-  const joined = [clean(customer.first_name), clean(customer.last_name)].filter(Boolean).join(' ').trim()
-  return joined || clean(customer.customer_number)
 }
 
 async function markNeedsReview(request: JsonRecord, code: string, message: string) {
@@ -217,9 +207,8 @@ async function processRequest(request: JsonRecord, now: Date): Promise<FollowUpO
     return 'needs_review'
   }
 
-  const [customer, site, company] = await Promise.all([
-    readOne('customers', '*', companyId, clean(request.customer_id)),
-    readOne('customer_sites', 'id,street,postal_code,city,facility_id', companyId, clean(request.customer_site_id)),
+  const [site, company] = await Promise.all([
+    readOne('customer_sites', 'id,facility_id', companyId, clean(request.customer_site_id)),
     tenantCompanyIdentity(companyId),
   ])
   if (!company.organizationNumber) {
@@ -244,20 +233,14 @@ async function processRequest(request: JsonRecord, now: Date): Promise<FollowUpO
     ...(!clean(knownTerms.earliestStartDate) ? ['earliest_supplier_start_date'] : []),
     ...(!clean(knownTerms.terminationFee) ? ['termination_fee'] : []),
   ]) as ManualEmailTemplateVariables['missing_supplier_fields']
-  const secureLink = supplierInformation ? null : await buildPoaEvidence(companyId, poa).catch(() => null)
-  if (!supplierInformation && !secureLink) {
-    await markNeedsReview(request, 'poa_document_archive_required', 'Fullmaktens dokument kunde inte kontrolleras. Påminnelse till nätägaren skickades inte.')
+  const secureLink = await buildPoaEvidence(companyId, poa).catch(() => null)
+  if (!secureLink) {
+    await markNeedsReview(request, 'poa_document_archive_required', 'Fullmaktens dokument kunde inte kontrolleras. Påminnelsen skickades inte.')
     return 'needs_review'
   }
   const rendered = renderManualEmailTemplate(kind, {
-    ...(supplierInformation ? {
-      customer_name: customerName(customer),
-      site_address: clean(site?.street),
-      postal_code: clean(site?.postal_code),
-      city: clean(site?.city),
-      poa_reference: clean(poa.reference) ?? clean(poa.id),
-      poa_verification_number: poaMailEvidence(poa).verificationReference,
-    } : { secure_link: secureLinkMark(), facility_reference: clean(site?.facility_id) }),
+    secure_link: secureLinkMark(),
+    facility_reference: clean(site?.facility_id),
     request_purpose: channelType === 'current_supplier_contract_information' || String(request.request_type).includes('supplier_contract') ? 'supplier_contract' : 'network',
     case_reference: clean(request.case_reference),
     ops_sender_name: clean(process.env.MANUAL_GRID_OWNER_SENDER_NAME) ?? 'Gridex Operations',
@@ -294,8 +277,9 @@ async function processRequest(request: JsonRecord, now: Date): Promise<FollowUpO
         ...recipient,
         ...(supplierInformation ? { resolution_mode: 'real_current_supplier_contact', contact_source_table: 'platform_actor_contacts',
           supplier_id: metadata.supplier_id, supplier_actor_id: metadata.supplier_actor_id, supplier_contact_id: metadata.supplier_contact_id,
-          actual_supplier_contact_email: contact.email } : { recipient_contact_channel_id: contact.contactChannelId,
-            content_version: GRID_OWNER_MAIL_VERSION, secure_link: secureLink }),
+          actual_supplier_contact_email: contact.email } : { recipient_contact_channel_id: contact.contactChannelId }),
+        content_version: GRID_OWNER_MAIL_VERSION,
+        secure_link: secureLink,
         contact_channel_type: contactChannelType,
         follow_up_kind: kind,
         follow_up_number: followUpNumber,
