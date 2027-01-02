@@ -199,7 +199,28 @@ it('restores a two-hour-old database and probes the real claim without any trans
       { id: id(404), status: 'open', overdue: false }])
     expect(await reservations(db)).toEqual(['I1','I2','I3','I4'])
     await expect(tryReuse(db, 4)).rejects.toThrow('ediel_wire_reference_namespace_collision')
-    expect(await claim(db)).toEqual({ claimed: [outbox(3),outbox(4)], stale: 1 })
+    const first = await claim(db)
+    expect(first).toEqual({ claimed: [outbox(3),outbox(4)], stale: 1 })
+    expect(await claim(db)).toEqual({ claimed: [], stale: 0 })
+
+    // Crash after acquiring both rows. Reopen a third physical snapshot before
+    // either worker reports a transport outcome. Never call a transport here.
+    const interrupted = await db.dumpDataDir('none')
+    await db.close()
+    db = new PGlite({ loadDataDir: interrupted, extensions: { btree_gist } })
+    expect(await claim(db)).toEqual({ claimed: [], stale: 0 })
+    // Age just the two synthetic locks instead of sleeping for ten minutes.
+    await seed(db, `update ediel_outbox set locked_at=now()-interval '11 minutes'
+      where status='sending' and id in ('${outbox(3)}','${outbox(4)}')`)
+    const retry = await claim(db)
+    expect(retry).toEqual({ claimed: [], stale: 2 })
+    expect((await db.query('select id,status from ediel_outbox order by id')).rows).toEqual([
+      { id: outbox(1), status: 'sent' },
+      ...[2,3,4].map(n => ({ id: outbox(n), status: 'delivery_uncertain' })),
+    ])
+    expect(await reservations(db)).toEqual(['I1','I2','I3','I4'])
+    expect((await db.query('select message_id from gridex_ediel_transport.attempts')).rows)
+      .toEqual([{ message_id: message(1) }])
     expect(await claim(db)).toEqual({ claimed: [], stale: 0 })
   } finally { await db.close() }
 }, 240000)
