@@ -34,6 +34,7 @@ vi.mock('@/lib/email/providers', () => ({
 
 import { EmailProviderBeforeRequestError } from '@/lib/email/providers/resendProvider'
 import { processManualEmailOutbox } from '@/lib/email/manualEmailOutbox'
+import { poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
 
 const CO = '11111111-1111-4111-8111-111111111111'
 const REQ = '22222222-2222-4222-8222-222222222222'
@@ -43,24 +44,26 @@ const PDF = Buffer.from('%PDF-1.4 fullmakt').toString('base64')
 const PDF_SHA = createHash('sha256').update('%PDF-1.4 fullmakt').digest('hex')
 
 function seed(overrides: { poa?: Record<string, unknown>; contactEmail?: string } = {}): FakeDb {
+  const poa = {
+    id: 'poa-1', company_id: CO, customer_id: 'cu-1', site_id: 'site-1', scope: 'supplier_switch', status: 'signed', accepted_at: '2026-09-01T10:00:00Z',
+    valid_from: '2026-09-01', valid_to: '2099-01-01', revoked_at: null, metadata: { document_archive: { sha256: PDF_SHA } }, ...overrides.poa,
+  }
   return createFakeDb({
     manual_email_outbox: [{
       id: OUT, company_id: CO, request_id: REQ, to_email: 'anlaggning@owner.example', actual_recipient_email: 'anlaggning@owner.example',
       from_email: 'ops@gridex.example', reply_to: 'ops@gridex.example', subject: 'S', body_html: '<p>x</p>', body_text: 'x',
-      attachments: [{ filename: 'fullmakt.pdf', content: PDF, contentType: 'application/pdf', kind: 'power_of_attorney_generated_pdf' }],
+      attachments: [],
       status: 'queued', external_delivery: true, next_attempt_at: '2000-01-01T00:00:00.000Z', queued_at: '2026-10-01T00:00:00.000Z',
       attempts: 0, idempotency_key: 'manual-facility-request:key', provider_idempotency_key: 'manual-facility-request:key',
-      recipient_resolution: { resolution_mode: 'real_grid_owner_contact', selected_to_email: 'anlaggning@owner.example' },
+      recipient_resolution: { resolution_mode: 'real_grid_owner_contact', selected_to_email: 'anlaggning@owner.example', content_version: 'secure-link/1',
+        secure_link: { poa_id: 'poa-1', poa_evidence_fingerprint: poaMailEvidenceFingerprint(poa), document_sha256: PDF_SHA } },
     }],
     grid_owner_information_requests: [{
       id: REQ, company_id: CO, customer_id: 'cu-1', customer_site_id: 'site-1', status: 'manual_email_queued', grid_owner_id: GO,
       poa_id: 'poa-1', requires_poa: true, recipient_email: 'anlaggning@owner.example', recipient_contact_channel_id: null,
       metadata: { channel_type: 'facility_information_request' },
     }],
-    powers_of_attorney: [{
-      id: 'poa-1', company_id: CO, customer_id: 'cu-1', site_id: 'site-1', scope: 'supplier_switch', status: 'signed', accepted_at: '2026-09-01T10:00:00Z',
-      valid_from: '2026-09-01', valid_to: '2099-01-01', revoked_at: null, metadata: { document_archive: { sha256: PDF_SHA } }, ...overrides.poa,
-    }],
+    powers_of_attorney: [poa],
     manual_communication_mailboxes: [{ id: 'mbx', company_id: null, environment: 'production', from_email: 'ops@gridex.example', reply_to_email: null, is_active: true, is_verified: true }],
     grid_owner_contact_channels: [{
       id: 'cc-1', grid_owner_id: GO, company_id: null, channel_type: 'facility_information_request', email: overrides.contactEmail ?? 'anlaggning@owner.example',
@@ -73,6 +76,7 @@ function seed(overrides: { poa?: Record<string, unknown>; contactEmail?: string 
 }
 
 const outbox = (db: FakeDb) => db.tables.manual_email_outbox[0]
+const link = (db: FakeDb) => (outbox(db).recipient_resolution as { secure_link: Record<string, unknown> }).secure_link
 const request = (db: FakeDb) => db.tables.grid_owner_information_requests[0]
 
 beforeEach(() => {
@@ -84,12 +88,13 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs() })
 
 describe('#2 POA is re-checked right before the provider call', () => {
-  it('requires the attachment fingerprint for a web consent identified by its evidence', async () => {
+  it('requires the fullmakt fingerprint for a web consent identified by its evidence', async () => {
     const db = seed({ poa: { source: null, evidence_payload: {
       source: 'website_api', capture_type: 'structured_complete', verification_reference: 'synthetic',
       ip_address: '192.0.2.1', ip_address_source: 'signer_reported',
     } } })
     port.db = db
+    link(db).poa_evidence_fingerprint = 'äldre underlag'
     expect(await processManualEmailOutbox()).toMatchObject({ sent: 0, failed: 1 })
     expect(port.sends).toHaveLength(0)
     expect(outbox(db)).toMatchObject({ status: 'failed', last_error_code: 'poa_attachment_mismatch' })
@@ -106,9 +111,9 @@ describe('#2 POA is re-checked right before the provider call', () => {
       expect(request(db).status).toBe(status)
     }
   })
-  it('never sends an attachment from a different fullmakt than the current request', async () => {
+  it('never sends a link to a different fullmakt than the current request', async () => {
     const db = seed()
-    ;(outbox(db).attachments as Array<Record<string, unknown>>)[0].poa_id = 'rejected-old-poa'
+    link(db).poa_id = 'rejected-old-poa'
     port.db = db
     const result = await processManualEmailOutbox()
     expect(port.sends).toHaveLength(0)
@@ -170,7 +175,7 @@ describe('#4 a DB guard rejection on claim is dead-lettered, not retried forever
     expect(second.scanned).toBe(0)
   })
 
-  it.each([false, true])('holds a provider timeout without trying to queue the PDF again (guard %s)', async guard => {
+  it.each([false, true])('holds a provider timeout without trying to queue the mail again (guard %s)', async guard => {
     const db = seed()
     port.db = db
     port.sendImpl = async () => {
@@ -183,7 +188,7 @@ describe('#4 a DB guard rejection on claim is dead-lettered, not retried forever
     try {
       expect(await processManualEmailOutbox()).toMatchObject({ sent: 0, failed: 0, deliveryUncertain: 1 })
       expect(outbox(db)).toMatchObject({ status: 'delivery_uncertain', attempts: 1, last_error_code: 'delivery_uncertain',
-        locked_by: null, next_attempt_at: null, attachments: [{ content: PDF }] })
+        locked_by: null, next_attempt_at: null, attachments: [] })
       expect(db.writes.some(write => write.table === 'manual_email_outbox' && (write.payload as Record<string, unknown>).status === 'queued')).toBe(false)
       vi.setSystemTime(Date.now() + 16 * 60_000)
       expect(await processManualEmailOutbox()).toMatchObject({ scanned: 0 })
@@ -212,27 +217,29 @@ describe('#4 a DB guard rejection on claim is dead-lettered, not retried forever
     port.sendImpl = async () => { throw new EmailProviderBeforeRequestError('transient failure before sending') }
     await processManualEmailOutbox()
     expect(outbox(db)).toMatchObject({ status: 'queued', attempts: 1, last_error_code: 'send_retry', locked_by: null })
-    expect((outbox(db).attachments as Array<Record<string, unknown>>)[0].content).toBe(PDF)
+    expect(link(db).document_sha256).toBe(PDF_SHA)
   })
 })
 
 describe('#11 / #18 successful send', () => {
-  it('sets an explicit GX-FIR Message-ID, stores it on the row and purges the PDF content', async () => {
+  it('sets an explicit GX-FIR Message-ID, stores it on the row, and the link only reaches the provider', async () => {
     const db = seed()
+    const mark = 'https://app.test/sakert-arende#[[personlig-lank]]'
+    Object.assign(outbox(db), { body_html: `<a href="${mark}">Öppna</a>`, body_text: mark })
     port.db = db
     const result = await processManualEmailOutbox()
     expect(result.sent).toBe(1)
     const sent = port.sends[0]
     const header = (sent.headers as Record<string, string>)['Message-ID']
     expect(header).toBe(`<GX-FIR-${REQ.replace(/-/g, '').toUpperCase()}-${OUT.replace(/-/g, '').toUpperCase()}@gridex.example>`)
-    expect((sent.attachments as Array<Record<string, unknown>>)[0].content).toBe(PDF)
+    expect(sent.attachments).toEqual([])
+    const token = /#([A-Za-z0-9_-]{43})$/.exec(String(sent.text))![1]
+    expect(sent.html).toBe(`<a href="https://app.test/sakert-arende#${token}">Öppna</a>`)
+    expect(JSON.stringify([db.tables, db.writes])).not.toContain(token)
+    expect(db.writes.find(write => write.op === 'rpc')?.payload).toMatchObject({ p_company_id: CO, p_outbox_id: OUT, p_token_hash: createHash('sha256').update(token).digest('hex') })
     const row = outbox(db)
     expect(row.status).toBe('sent')
     expect((row.recipient_resolution as Record<string, unknown>).rfc_message_id).toBe(header.slice(1, -1).toLowerCase())
-    const attachment = (row.attachments as Array<Record<string, unknown>>)[0]
-    expect(attachment.content).toBeUndefined()
-    expect(attachment).toMatchObject({ filename: 'fullmakt.pdf', size_bytes: Buffer.from(PDF, 'base64').length })
-    expect(attachment.sha256).toMatch(/^[0-9a-f]{64}$/)
     expect(request(db).status).toBe('waiting_manual_response')
   })
 })
@@ -304,11 +311,11 @@ describe('25.31 bilagor läses bara för brev som skickas', () => {
     expect(await processManualEmailOutbox()).toMatchObject({ sent: 1, errors: [] })
     expect(reads.length).toBeGreaterThan(0)
     for (const columns of reads) expect(columns).not.toMatch(/\*|attachments|body_/)
-    expect(port.sends[0]).toMatchObject({ subject: 'S', html: '<p>x</p>', attachments: [{ filename: 'fullmakt.pdf', content: PDF }] })
+    expect(port.sends[0]).toMatchObject({ subject: 'S', html: '<p>x</p>', attachments: [] })
   })
 })
 
-describe('AVT-077, AVT-078, AVT-081: bilaga och avsändare prövas när mejlet skickas', () => {
+describe('fullmaktslänk och avsändare prövas när mejlet skickas', () => {
   const attachment = { filename: 'fullmakt.pdf', content: PDF, contentType: 'application/pdf', kind: 'power_of_attorney_archived_pdf' }
   const blocked = async (change: (db: FakeDb) => void, code: string) => {
     const db = seed(); port.db = db
@@ -317,25 +324,30 @@ describe('AVT-077, AVT-078, AVT-081: bilaga och avsändare prövas när mejlet s
     expect(port.sends).toHaveLength(0)
     expect(outbox(db)).toMatchObject({ status: 'failed', last_error_code: code })
   }
+  it.each(['första utskicket', 'en uppföljning'])('%s med en bilaga stoppas', async kind => {
+    await blocked(db => {
+      outbox(db).attachments = [attachment]
+      if (kind === 'en uppföljning') { request(db).status = 'waiting_manual_response'; (outbox(db).recipient_resolution as Record<string, unknown>).follow_up_kind = 'reminder' }
+    }, 'grid_owner_mail_old_content')
+  })
+  it('ett köat mejl i den äldre formen stoppas', async () => {
+    await blocked(db => { delete (outbox(db).recipient_resolution as Record<string, unknown>).content_version }, 'grid_owner_mail_old_content')
+  })
+  it('anmälan om byte skickas inte som mejl', async () => {
+    await blocked(db => { request(db).request_type = 'supplier_switch_manual' }, 'grid_owner_switch_mail_forbidden')
+  })
   it.each([
-    ['ingen fullmakt', []],
-    ['två fullmakter', [attachment, attachment]],
-    ['en annan fil än den arkiverade', [{ ...attachment, content: Buffer.from('%PDF-1.4 annan').toString('base64') }]],
-    ['en tom fil', [{ ...attachment, content: '' }]],
-  ])('första utskicket med %s stoppas', async (_name, attachments) => {
-    await blocked(db => { outbox(db).attachments = attachments }, 'poa_attachment_mismatch')
+    ['en annan fil än den arkiverade', (db: FakeDb) => { link(db).document_sha256 = '0'.repeat(64) }],
+    ['en fullmakt utan arkiverad kontrollsumma', (db: FakeDb) => { db.tables.powers_of_attorney[0].metadata = {} }],
+    ['ingen fullmakt', (db: FakeDb) => { delete (outbox(db).recipient_resolution as Record<string, unknown>).secure_link }],
+  ])('länk till %s stoppas', async (_name, change) => {
+    await blocked(change, 'poa_attachment_mismatch')
   })
-  it('utan arkiverad kontrollsumma går bilagan inte att styrka', async () => {
-    await blocked(db => { db.tables.powers_of_attorney[0].metadata = {} }, 'poa_attachment_mismatch')
-  })
-  it('en uppföljning skickas utan fullmakt, och stoppas om den har en', async () => {
-    for (const [attachments, sent] of [[[], 1], [[attachment], 0]] as const) {
-      const db = seed(); port.db = db; port.sends = []
-      request(db).status = 'waiting_manual_response'
-      Object.assign(outbox(db), { attachments, recipient_resolution: { ...(outbox(db).recipient_resolution as object), follow_up_kind: 'reminder' } })
-      expect(await processManualEmailOutbox()).toMatchObject({ sent })
-      expect(port.sends).toHaveLength(sent)
-    }
+  it('en uppföljning med länk skickas', async () => {
+    const db = seed(); port.db = db
+    request(db).status = 'waiting_manual_response';
+    (outbox(db).recipient_resolution as Record<string, unknown>).follow_up_kind = 'reminder'
+    expect(await processManualEmailOutbox()).toMatchObject({ sent: 1 })
   })
   it.each([
     ['inte längre verifierad', { is_verified: false }], ['avstängd', { is_active: false }], ['för testmiljön', { environment: 'test' }],

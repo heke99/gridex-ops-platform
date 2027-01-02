@@ -1,6 +1,7 @@
 import 'server-only'
 import { z } from 'zod'
 import { supabaseService } from '@/lib/supabase/service'
+import { opensslRuntimeStatus } from './opensslRuntime'
 import { planPublishedLookups } from './publishedRecipientBatch'
 import { reviewPublishedRecipientBatch } from './publishedRecipientBatchReview'
 import { executePublishedRecipients } from './publishedRecipientExecution'
@@ -10,7 +11,7 @@ import { runRecipientCheck } from './recipientReviewer'
 // Start no new recipient after this, so that the last one ends within five minutes.
 // Counted from the start of the whole job, also when something else ran first.
 const START_LIMIT_MS = 150_000
-const MAX_PER_RUN = 8
+const MAX_PER_RUN = 12
 // The directory or the database is probably down. The next run tries again.
 const MAX_UNCLEAR_IN_A_ROW = 3
 
@@ -56,7 +57,7 @@ async function check({ companyId, actorUserId, receiver: wanted }: Claim): Promi
       let detail: string | null = null
       const report = await reviewPublishedRecipientBatch(batch, observe, (_receiver, why) => { detail = why })
       const held = report.rows[0]?.reason ?? null
-      reason = held === 'comparison' ? detail ?? 'certificate_check_failed' : held
+      reason = held === 'comparison' ? detail ?? 'certificate_not_verified' : held
       within(120_000)
       return report
     },
@@ -67,6 +68,8 @@ async function check({ companyId, actorUserId, receiver: wanted }: Claim): Promi
   }
   const row = result.status === 'unavailable' ? null : result.rows[0]
   if (row?.status === 'checked' && row.receiverEdielId === wanted) return { outcome: 'checked', reason: null }
+  // Ours, never the grid owner's. The database tries it again every hour without a limit.
+  if (reason === 'check_unavailable') return { outcome: 'unclear', reason }
   if (!result.attempted && row?.status === 'held' && reason !== null && !technical.has(reason)) return { outcome: 'held', reason }
   return { outcome: 'unclear', reason: 'not_finished' }
 }
@@ -76,6 +79,8 @@ async function check({ companyId, actorUserId, receiver: wanted }: Claim): Promi
 export async function runRecipientChecks(person: string | null = null, started = Date.now()) {
   const count = { checked: 0, held: 0, unclear: 0 }
   const end = (stopped: string) => ({ ...count, stopped })
+  // Without the program no certificate can be judged. Claim nobody, so that nobody is blamed.
+  if (!(await opensslRuntimeStatus()).available) return end('check_unavailable')
   let unclear = 0
   for (let n = 0; n < MAX_PER_RUN; n++) {
     if (Date.now() - started >= START_LIMIT_MS) return end('time')
@@ -84,6 +89,7 @@ export async function runRecipientChecks(person: string | null = null, started =
     const { outcome, reason } = await runRecipientCheck(claim.checkId, () => check(claim)).catch((): Outcome => ({ outcome: 'unclear', reason: 'not_finished' }))
     if (await call('ediel_recipient_check_finish_v1', { p_check: claim.checkId, p_outcome: outcome, p_reason: reason }) !== true) return end('lost')
     count[outcome]++
+    if (reason === 'check_unavailable') return end(reason)
     unclear = outcome === 'unclear' ? unclear + 1 : 0
     if (unclear >= MAX_UNCLEAR_IN_A_ROW) return end('unclear')
   }

@@ -2,7 +2,7 @@
 // När allt annat är klart provkörs bolaget och aktiveras. Saknas något ligger intyget kvar, och försöket görs om när
 // en uppgift sparas och i den befintliga bakgrundskörningen. Inget meddelande skapas eller skickas här.
 import { getCompanyProductionReadiness, runProductionDryRun, type ProductionReadinessResult } from '@/lib/ediel/productionReadiness'
-import { ROLE_LABEL, activateCompanyProduction, missingText, readProductionActivationOptions, readProductionState, type ProductionActivationOptions } from '@/lib/ediel/productionActivation'
+import { GRID_OWNER_APPROVAL, ROLE_LABEL, ROUTE_OPENS_ITSELF, activateCompanyProduction, missingText, readProductionActivationOptions, readProductionState, type ProductionActivationOptions } from '@/lib/ediel/productionActivation'
 import { verifiedMeteringSmtp } from '@/lib/ediel/gridOwnerMailbox'
 import { syncVerifiedGridOwnerRoutes } from '@/lib/ediel/verifiedGridOwnerRoutes'
 import { openCompanyProductionRoutes } from '@/lib/ediel/productionRouteOpening'
@@ -60,7 +60,7 @@ function optionHref(code: string, companyId: string): string {
   if (code === 'attested_systemName' || code === 'actor_test_not_approved') return '/admin/ediel/readiness#nya-affarer'
   if (code === 'attested_edielAddresses') return `/admin/companies/${companyId}#ediel-actor`
   if (code === 'attested_transportAgentEdielId' || code === 'attested_unbId' || code === 'transport_agent_agreement_missing') return `/admin/ediel/ombud?company=${companyId}`
-  if (code === 'production_route_missing') return `/admin/platform/go-live/${companyId}/route-wizard`
+  if (code === 'production_route_missing') return GRID_OWNER_APPROVAL
   if (code === 'release_not_verified' || code === 'platform_not_ready') return '/admin/system-health'
   return `/admin/ediel/ny-elhandlare?company=${companyId}`
 }
@@ -123,7 +123,8 @@ export function approvalGaps(input: {
     for (const code of missing) {
       // Rollen och meddelandetypen står med bara när saken gäller just den.
       const own = OWN_CODES.includes(code) ? ` (${ROLE_LABEL[role as keyof typeof ROLE_LABEL]}, ${family})` : ''
-      const text = `Saknas: ${missingText([code])}${own}.`
+      const text = code === 'production_route_missing'
+        ? `Väntar på nätägarna${own}. ${ROUTE_OPENS_ITSELF}` : `Saknas: ${missingText([code])}${own}.`
       gaps.set(text, { text, href: optionHref(code, companyId) })
     }
   }

@@ -1,0 +1,38 @@
+name: OpenSSL in functions
+
+# Bygger appen som i drift och visar att openssl går att köra från sin egen mapp
+# och följer med alla routes som behöver den. Inga hemligheter och inga utskick.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'next.config.ts'
+      - 'vercel.json'
+      - 'lib/ediel/security/opensslExec.ts'
+      - 'scripts/bundle-openssl.cjs'
+      - 'scripts/check-openssl-runtime.cjs'
+      - 'scripts/ediel-rule-traced-routes.json'
+      - '.github/workflows/openssl-runtime.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  openssl-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/bundle-openssl.cjs
+      - run: npm run build
+      - run: node scripts/check-openssl-runtime.cjs

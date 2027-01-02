@@ -143,6 +143,7 @@ export async function previewContractDeleteAction(
     }
     const actor = await requireContractPermissionAction(
       "contracts.delete_unused",
+      companyIdInput,
     );
     const companyId = await assertUserCanOperateCompany(
       actor.userId,
@@ -196,7 +197,7 @@ export async function deleteContractPermanentlyAction(
     throw new Error("Bolag eller avtal saknas.");
   }
 
-  const actor = await requireContractPermissionAction("contracts.delete_unused");
+  const actor = await requireContractPermissionAction("contracts.delete_unused", companyIdInput);
   const companyId = await assertUserCanOperateCompany(
     actor.userId,
     companyIdInput,
@@ -242,7 +243,7 @@ export async function archiveContractAction(formData: FormData): Promise<never> 
     throw new Error("Bolag eller avtal saknas.");
   }
 
-  const actor = await requireContractPermissionAction("contracts.archive");
+  const actor = await requireContractPermissionAction("contracts.archive", companyIdInput);
   const companyId = await assertUserCanOperateCompany(
     actor.userId,
     companyIdInput,

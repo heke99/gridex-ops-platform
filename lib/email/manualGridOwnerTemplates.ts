@@ -7,9 +7,9 @@
 export type ManualEmailTemplateKey =
   | 'facility_information_request'
   | 'current_supplier_contract_information_request'
-  | 'supplier_switch_manual'
   | 'power_of_attorney_request'
   | 'ai_list_request'
+  | 'new_link'
   | 'reminder'
   | 'escalation'
 
@@ -22,17 +22,13 @@ export type ManualEmailTemplate = {
 
 export type ManualEmailTemplateVariables = {
   case_reference?: string | null
-  customer_number?: string | null
-  customer_name?: string | null
-  customer_identity?: string | null
-  site_address?: string | null
-  postal_code?: string | null
-  city?: string | null
+  /** Känt anläggnings-id. Det är inte en personuppgift som skyddas av länken. */
+  facility_reference?: string | null
+  /** Länken där mottagaren hämtar kundens uppgifter. Krävs i alla mejl. */
+  secure_link?: string | null
   ops_sender_name?: string | null
   tenant_company_name?: string | null
   tenant_organization_number?: string | null
-  poa_reference?: string | null
-  poa_verification_number?: string | null
   request_purpose?: 'network' | 'supplier_contract'
   request_topic?: string | null
   requested_information?: string | null
@@ -40,24 +36,26 @@ export type ManualEmailTemplateVariables = {
   missing_supplier_fields?: Array<'earliest_supplier_start_date' | 'termination_fee' | 'notice_period' | 'binding_period' | 'cancellation_registered' | 'cancellation_deadline'>
 }
 
+// Kundens namn, nummer, adress och fullmakt står aldrig i ett mejl, varken till nätägaren eller till nuvarande elhandlare.
+const SECURE_LINK = `Kundens uppgifter och fullmakten hämtar ni här:
+{{secure_link}}
+
+Länken är personlig för er, gäller i 14 dagar och kan öppnas en gång. En engångskod skickas till den här adressen när ni öppnar den. Behöver ni en ny länk, svara på mejlet.
+
+Skicka inte personuppgifter i svaret.`
+
 // Bumping a version is a content change that downstream audit can reference.
 export const MANUAL_EMAIL_TEMPLATES: Record<ManualEmailTemplateKey, ManualEmailTemplate> = {
   facility_information_request: {
     key: 'facility_information_request',
-    version: '2026-10-18-v3',
-    subject: '[{{case_reference}}] Fullmakt – Nätuppgifter – {{tenant_company_name}}',
+    version: '2027-01-12-v4',
+    subject: '[{{case_reference}}] Begäran om nätuppgifter – {{tenant_company_name}}',
     body: `Hej,
 
-Vi företräder kunden enligt bifogad fullmakt och begär tekniska anläggningsuppgifter för att kunna genomföra rätt marknadsprocess.
+Vi företräder en av era kunder med fullmakt och behöver tekniska uppgifter om kundens anläggning.
 
 Ärendenummer: {{case_reference}}
-Kundnummer hos oss: {{customer_number}}
-
-Kund:
-Namn: {{customer_name}}
-Person-/organisationsnummer: {{customer_identity}}
-Adress: {{site_address}}
-Postnummer/ort: {{postal_code}} {{city}}
+Anläggnings-ID: {{facility_reference}}
 
 Vi önskar få följande uppgifter:
 - Anläggnings-ID
@@ -68,9 +66,7 @@ Vi önskar få följande uppgifter:
 - Rapporteringsfrekvens
 - Nuvarande elhandelsföretag, om uppgiften finns tillgänglig hos er
 
-Vi begär inte kommersiella avtalsvillkor från nätägaren. Uppgifter om bindningstid, uppsägningstid, avtalslut eller brytavgift hanteras separat med aktuellt elhandelsföretag när det behövs.
-
-Fullmakt bifogas.
+${SECURE_LINK}
 
 Vänligen besvara detta mejl och behåll ärendenumret i ämnesraden.
 
@@ -79,20 +75,14 @@ Med vänlig hälsning,
   },
   current_supplier_contract_information_request: {
     key: 'current_supplier_contract_information_request',
-    version: '2026-10-18-v2',
-    subject: '[{{case_reference}}] Fullmakt – Handelsuppgifter – {{tenant_company_name}}',
+    version: '2027-01-12-v3',
+    subject: '[{{case_reference}}] Begäran om handelsuppgifter – {{tenant_company_name}}',
     body: `Hej,
 
-Vi företräder kunden enligt bifogad fullmakt och behöver verifiera kundens nuvarande elhandelsavtal inför ett planerat leverantörsbyte.
+Vi företräder en av era kunder med fullmakt och behöver verifiera kundens nuvarande elhandelsavtal inför ett planerat leverantörsbyte.
 
 Ärendenummer: {{case_reference}}
-Kundnummer hos oss: {{customer_number}}
-
-Kund:
-Namn: {{customer_name}}
-Person-/organisationsnummer: {{customer_identity}}
-Anläggningsadress: {{site_address}}
-Postnummer/ort: {{postal_code}} {{city}}
+Anläggnings-ID: {{facility_reference}}
 
 Vi önskar få följande avtalsuppgifter:
 - Avtalsstatus
@@ -105,31 +95,7 @@ Vi önskar få följande avtalsuppgifter:
 
 Vi begär inte nätägarens tekniska anläggnings- eller mätpunktsdata i detta ärende.
 
-Fullmakt bifogas.
-
-Vänligen besvara detta mejl och behåll ärendenumret i ämnesraden.
-
-Med vänlig hälsning,
-{{ops_sender_name}} på uppdrag av {{tenant_company_name}}`,
-  },
-  supplier_switch_manual: {
-    key: 'supplier_switch_manual',
-    version: '2026-10-18-v2',
-    subject: '[{{case_reference}}] Manuell hantering av leverantörsbyte – {{tenant_company_name}}',
-    body: `Hej,
-
-Vi företräder kunden enligt bifogad fullmakt och begär manuell hantering av leverantörsbyte som inte kan hanteras via ordinarie elektroniskt flöde.
-
-Ärendenummer: {{case_reference}}
-Kundnummer hos oss: {{customer_number}}
-
-Kund:
-Namn: {{customer_name}}
-Person-/organisationsnummer: {{customer_identity}}
-Adress: {{site_address}}
-Postnummer/ort: {{postal_code}} {{city}}
-
-Fullmakt bifogas.
+${SECURE_LINK}
 
 Vänligen besvara detta mejl och behåll ärendenumret i ämnesraden.
 
@@ -138,19 +104,15 @@ Med vänlig hälsning,
   },
   power_of_attorney_request: {
     key: 'power_of_attorney_request',
-    version: '2026-10-18-v2',
+    version: '2027-01-12-v3',
     subject: '[{{case_reference}}] Fullmakt – {{tenant_company_name}}',
     body: `Hej,
 
-Vi företräder kunden i ärende {{case_reference}}. Bifogad fullmakt styrker vår behörighet att begära och ta emot uppgifter samt hantera leverantörsbyte för kundens räkning.
+Vi företräder en av era kunder i ärende {{case_reference}}. Fullmakten visar att vi får begära och ta emot uppgifter för kundens räkning.
 
-Kund:
-Namn: {{customer_name}}
-Person-/organisationsnummer: {{customer_identity}}
-Adress: {{site_address}}
-Postnummer/ort: {{postal_code}} {{city}}
+Anläggnings-ID: {{facility_reference}}
 
-Fullmakt bifogas.
+${SECURE_LINK}
 
 Vänligen besvara detta mejl och behåll ärendenumret i ämnesraden.
 
@@ -159,20 +121,32 @@ Med vänlig hälsning,
   },
   ai_list_request: {
     key: 'ai_list_request',
-    version: '2026-10-18-v2',
+    version: '2027-01-12-v3',
     subject: '[{{case_reference}}] Anläggningslista (AI-lista) – {{tenant_company_name}}',
     body: `Hej,
 
-Vi företräder kunden enligt bifogad fullmakt och begär en strukturerad lista över anläggningar och tillhörande uppgifter inför avstämning.
+Vi företräder en av era kunder med fullmakt och begär en strukturerad lista över kundens anläggningar inför avstämning.
 
 Ärendenummer: {{case_reference}}
-Kundnummer hos oss: {{customer_number}}
 
-Kund:
-Namn: {{customer_name}}
-Person-/organisationsnummer: {{customer_identity}}
+${SECURE_LINK}
 
-Fullmakt bifogas.
+Vänligen besvara detta mejl och behåll ärendenumret i ämnesraden.
+
+Med vänlig hälsning,
+{{ops_sender_name}} på uppdrag av {{tenant_company_name}}`,
+  },
+  new_link: {
+    key: 'new_link',
+    version: '2027-01-12-v1',
+    subject: '[{{case_reference}}] Ny länk till ärendet – {{tenant_company_name}}',
+    body: `Hej,
+
+Här är en ny länk i ärende {{case_reference}}. Den tidigare länken gäller inte längre.
+
+Anläggnings-ID: {{facility_reference}}
+
+${SECURE_LINK}
 
 Vänligen besvara detta mejl och behåll ärendenumret i ämnesraden.
 
@@ -181,20 +155,17 @@ Med vänlig hälsning,
   },
   reminder: {
     key: 'reminder',
-    version: '2026-10-18-v3',
+    version: '2027-01-12-v4',
     subject: '[{{case_reference}}] Påminnelse: {{request_topic}} – {{tenant_company_name}}',
     body: `Hej,
 
-Vi vill påminna om vår tidigare begäran i ärende {{case_reference}} avseende uppgifter inför leverantörsbyte.
+Vi vill påminna om vår tidigare begäran i ärende {{case_reference}} avseende {{request_topic}}.
 
 {{requested_information}}
 
-Kund:
-Namn: {{customer_name}}
-Adress: {{site_address}}
-Postnummer/ort: {{postal_code}} {{city}}
+Anläggnings-ID: {{facility_reference}}
 
-Fullmakt bifogades den ursprungliga begäran.
+${SECURE_LINK}
 
 Vänligen besvara detta mejl och behåll ärendenumret i ämnesraden.
 
@@ -203,7 +174,7 @@ Med vänlig hälsning,
   },
   escalation: {
     key: 'escalation',
-    version: '2026-10-18-v3',
+    version: '2027-01-12-v4',
     subject: '[{{case_reference}}] Eskalering: {{request_topic}} – {{tenant_company_name}}',
     body: `Hej,
 
@@ -211,12 +182,9 @@ Vi har inte fått återkoppling i ärende {{case_reference}} trots tidigare beg�
 
 {{requested_information}}
 
-Kund:
-Namn: {{customer_name}}
-Adress: {{site_address}}
-Postnummer/ort: {{postal_code}} {{city}}
+Anläggnings-ID: {{facility_reference}}
 
-Fullmakt bifogades den ursprungliga begäran.
+${SECURE_LINK}
 
 Vänligen besvara detta mejl och behåll ärendenumret i ämnesraden.
 
@@ -244,8 +212,12 @@ export function renderManualEmailTemplate(
   key: ManualEmailTemplateKey,
   variables: ManualEmailTemplateVariables,
 ): RenderedManualEmail {
+  const followUp = key === 'reminder' || key === 'escalation'
+  const supplier = key === 'current_supplier_contract_information_request' || (followUp && variables.request_purpose === 'supplier_contract')
   const template = MANUAL_EMAIL_TEMPLATES[key]
-  const supplier = variables.request_purpose === 'supplier_contract'
+  const link = variables.secure_link
+  if (!link) throw new Error('grid_owner_secure_link_missing')
+  variables = { ...variables, facility_reference: variables.facility_reference || 'Uppgift saknas' }
   const partial = supplier && variables.reply_received_partial === true && ['reminder', 'escalation'].includes(key)
   const missingLabels = {
     earliest_supplier_start_date: 'Datum då kunden ovillkorligen tidigast kan starta hos en ny leverantör.',
@@ -255,7 +227,7 @@ export function renderManualEmailTemplate(
   }
   const missing = [...new Set(variables.missing_supplier_fields ?? [])].filter((field) => Object.hasOwn(missingLabels, field))
   variables = { ...variables,
-    request_topic: supplier ? 'Handelsuppgifter' : 'Nätuppgifter',
+    request_topic: supplier ? 'handelsuppgifter' : 'nätuppgifter',
     requested_information: partial
       ? `Vi saknar följande uppgifter:\n${(missing.length ? missing : ['earliest_supplier_start_date', 'termination_fee'] as const).map((field) => `- ${missingLabels[field]}`).join('\n')}`
       : supplier
@@ -263,10 +235,10 @@ export function renderManualEmailTemplate(
       : 'Begäran gäller endast nätuppgifter: anläggnings-ID, eventuellt separat mätpunkts-ID, nätområde, årsenergi, mätmetod, rapporteringsfrekvens och nuvarande elhandelsföretag om uppgiften finns tillgänglig.',
   }
   const subject = applyVariables(template.subject, variables).replace(/\s+/g, ' ').trim()
-  const senderIdentity = `Ombud: {{tenant_company_name}}\nOrganisationsnummer: {{tenant_organization_number}}\nFullmaktsreferens: {{poa_reference}}\nVerifikatsnummer: {{poa_verification_number}}`
+  const senderIdentity = 'Ombud: {{tenant_company_name}}\nOrganisationsnummer: {{tenant_organization_number}}'
   const body = partial ? template.body.replace(/^(?:Vi har inte fått|Vi vill påminna)[^\n]+/m, 'Tack för ert svar. Vi behöver kompletterande uppgifter i ärende {{case_reference}} för att kunna slutföra kontrollen av kundens elhandelsavtal.') : template.body
   const bodyText = applyVariables(body, variables).replace('Hej,', `Hej,\n\n${applyVariables(senderIdentity, variables)}`)
-  const bodyHtml = `<pre style="font-family: inherit; white-space: pre-wrap; margin: 0;">${escapeHtml(bodyText)}</pre>`
+  const bodyHtml = `<pre style="font-family: inherit; white-space: pre-wrap; margin: 0;">${linkHtml(escapeHtml(bodyText), link)}</pre>`
   return {
     templateKey: key,
     templateVersion: template.version,
@@ -274,6 +246,11 @@ export function renderManualEmailTemplate(
     bodyText,
     bodyHtml,
   }
+}
+
+function linkHtml(html: string, link: string): string {
+  const url = escapeHtml(link)
+  return html.replaceAll(url, `<a href="${url.replace(/"/g, '&quot;')}" rel="noreferrer">${url}</a>`)
 }
 
 function escapeHtml(value: string): string {

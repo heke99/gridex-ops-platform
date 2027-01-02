@@ -127,10 +127,8 @@ export const AGENT_CLIENTS = [
   { company: CLIENT_B, ediel: '11002', actor: uid(24), relation: uid(62), setting: uid(204), route: uid(232), testRoute: uid(234), handler: HANDLER_B },
 ]
 
-/** Bolag A och B med samma ombud, färdiga att sättas i drift. Var sin handläggare har alla Edielrättigheter, men bara i sitt bolag. */
-export async function prepareAgentClients(db: PGlite) {
-  await db.exec(`insert into permissions(key,name,is_active) select k,'x',true from unnest(array['ediel.production.pause','ediel.production.activate','ediel.send','communication.read']) k on conflict do nothing`)
-  await seed(db, AGENT_CLIENTS.map((c, n) => `
+/** Bolagets egna uppgifter inför produktion. Inget här är ett godkännande av någon nätägare. */
+export const clientSetup = (c: (typeof AGENT_CLIENTS)[number], n: number) => `
     update companies set org_number='55601${n}-0000',operating_environment='production',production_ediel_id='${c.ediel}',esett_status='ready',primary_contact_email='kontakt${n}@bolag.test',ediel_production_status='blocked',production_status='blocked',
       live_blocked_reason='configuration_changed',ediel_primary_production_route_profile_id='${c.route}' where id='${c.company}';
     insert into ediel_actor_settings(id,company_id,environment,actor_name,role,actor_role,ediel_id,actor_ediel_id,is_active) values ('${c.setting}','${c.company}','production','Bolag','supplier','supplier','${c.ediel}','${c.ediel}',true) on conflict do nothing;
@@ -149,7 +147,12 @@ export async function prepareAgentClients(db: PGlite) {
     insert into company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at) values ('${c.company}','${c.handler}','admin','active',true,now());
     insert into roles(id,key,name,is_active) values ('${uid(241 + n)}','ediel_prov_${n}','Edielhandläggare ${n}',true);
     insert into user_roles(user_id,role_id,company_id,status,is_active) values ('${c.handler}','${uid(241 + n)}','${c.company}','active',true);
-    insert into role_permissions(role_id,permission_id) select '${uid(241 + n)}',id from permissions where key in ('ediel.production.pause','ediel.production.activate','ediel.send','communication.read','ediel_testing.write','ediel_testing.attest')`).join(';'))
+    insert into role_permissions(role_id,permission_id) select '${uid(241 + n)}',id from permissions where key in ('ediel.production.pause','ediel.production.activate','ediel.send','communication.read','ediel_testing.write','ediel_testing.attest')`
+
+/** Bolag A och B med samma ombud, färdiga att sättas i drift. Var sin handläggare har alla Edielrättigheter, men bara i sitt bolag. */
+export async function prepareAgentClients(db: PGlite) {
+  await db.exec(`insert into permissions(key,name,is_active) select k,'x',true from unnest(array['ediel.production.pause','ediel.production.activate','ediel.send','communication.read']) k on conflict do nothing`)
+  await seed(db, AGENT_CLIENTS.map(clientSetup).join(';'))
   await saveSystem(db)
   for (const { company } of AGENT_CLIENTS) { await register(db, company); await approve(db, company) }
 }

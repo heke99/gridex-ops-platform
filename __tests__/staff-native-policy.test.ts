@@ -109,6 +109,15 @@ describe('native staff policy on embedded PostgreSQL', () => {
     await expect(guard({ actor_user_id: target, role_key: 'company_admin', staff_operation: 'invite' })).rejects.toMatchObject({ message: 'staff_role_ceiling_exceeded' })
     await db.exec(`DELETE FROM user_permissions;`)
   })
+  it('låter bara den som personligen har pricing.publish dela ut prisgodkännare', async () => {
+    const invite = { staff_operation: 'invite', role_key: 'pricing_approver' }
+    await db.exec(`INSERT INTO canonical_tenant_access_role_mapping VALUES('pricing_approver','viewer',true);
+      INSERT INTO permissions(id,key,name,is_active) SELECT gen_random_uuid(),key,key,true FROM unnest(public.gridex_staff_role_profile_v1('pricing_approver')) key ON CONFLICT (key) DO NOTHING;`)
+    await expect(guard(invite)).rejects.toMatchObject({ message: 'staff_role_ceiling_exceeded' })
+    await db.exec(`INSERT INTO user_permissions VALUES('${company}','${actor}','pricing.publish',null,'active',true,'allow');`)
+    await expect(guard(invite)).resolves.toBeDefined()
+    await db.exec(`DELETE FROM user_permissions;`)
+  })
   it('resolves role permissions plus company allow and deny overrides without global grants', async () => {
     await db.exec(`INSERT INTO user_permissions VALUES(null,'${target}','users.write',null,'active',true,'allow'),('${otherCompany}','${target}','users.write',null,'active',true,'allow'),('${company}','${target}','customers.read',null,'active',true,'deny');`)
     const result = await db.query<{ permissions: string[] }>('SELECT public.gridex_staff_actor_permissions_v1($1,$2,false) AS permissions', [company, target])

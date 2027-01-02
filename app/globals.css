@@ -241,6 +241,16 @@ input[type="date"]:focus-within {
   color: #64748b !important;
 }
 
+/* Filter på kundkortet och i Ärenden. Behåll tydliga konturer på vit botten. */
+.admin-saas-content .case-filter-field {
+  border-color: #64748b;
+}
+
+.admin-saas-content .case-filter-field::placeholder {
+  color: #475569;
+  opacity: 1;
+}
+
 /* Standalone retention workspace: long Swedish labels and IDs wrap at 375px and 200% zoom. */
 .retention-workspace,
 .retention-workspace :where(main, section, form, div) {

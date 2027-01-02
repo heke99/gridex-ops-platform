@@ -3,7 +3,7 @@ import { contractDatabaseErrorMessage, contractLifecycleMessage } from '@/lib/co
 
 describe('contract lifecycle errors', () => {
   it('prioritizes domain reason codes', () => {
-    expect(contractLifecycleMessage({ reason_codes: ['PUBLICATION_VERSION_LINK_MISMATCH'] }, 'fallback')).toContain('framåt- och bakåtlänk')
+    expect(contractLifecycleMessage({ reason_codes: ['PUBLICATION_VERSION_LINK_MISMATCH'] }, 'fallback')).toContain('kopplingar mellan versioner')
   })
 
   it('maps the production FK failure to a safe repair message', () => {
@@ -15,6 +15,6 @@ describe('contract lifecycle errors', () => {
   })
 
   it('maps explicit database reason before generic SQLSTATE', () => {
-    expect(contractDatabaseErrorMessage({ code: '23514', message: 'contract_public_offer_still_referenced' })).toContain('publiceringshistorik fortfarande refererar')
+    expect(contractDatabaseErrorMessage({ code: '23514', message: 'contract_public_offer_still_referenced' })).toContain('publiceringshistorik fortfarande används')
   })
 })

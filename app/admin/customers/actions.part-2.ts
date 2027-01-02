@@ -773,7 +773,12 @@ export type CreateCustomerGraphOptions = {
    * not email customers.
    */
   autoSendSigningLink?: { actorCanWriteContracts: boolean }
+  /** Skapa bara en ny kund. Finns kunden, anläggningen eller mätpunkten redan stoppas registreringen utan ändring och texten visas. */
+  newCustomerOnly?: string
 }
+
+export const NEW_CUSTOMER_ONLY = "Kunden eller anläggningen verkar redan finnas i bolaget. En ansvarig behöver kontrollera ansökan innan den kopplas."
+
 
 export async function createCustomerGraph(
   params: CreateCustomerGraphParams,
@@ -785,6 +790,9 @@ export async function createCustomerGraph(
   }
 
   const duplicateMatches = await findIntakeDuplicateMatches(params);
+  if (options.newCustomerOnly && (params.existingCustomerId || duplicateMatches.some((match) => match.severity === "critical"))) {
+    throw new IntakeValidationError(options.newCustomerOnly, {});
+  }
   const duplicateWarnings = duplicateWarningsFromMatches(duplicateMatches);
   const normalizedFirstName = normalizeOptionalString(params.firstName);
   const normalizedLastName = normalizeOptionalString(params.lastName);
@@ -920,7 +928,10 @@ export async function createCustomerGraph(
       })
     : [];
 
-  const matchingPolicy = params.existingCustomerId
+  // Databasen prövar också, om kunden hinner registreras av någon annan samtidigt.
+  const matchingPolicy = options.newCustomerOnly
+    ? "create_only"
+    : params.existingCustomerId
     ? "link_selected"
     : params.duplicateResolution === "create_separate_confirmed" ||
         params.duplicateResolution === "create_new_pending_review"
@@ -930,7 +941,8 @@ export async function createCustomerGraph(
   const idempotencyKey = canonicalIdempotencyKey({
     channel: "admin",
     companyId: params.companyId,
-    sourceId: buildAdminIntakeIdempotencyKey(params),
+    // Egen nyckel, så att en ansvarig kan göra klart en registrering som har stoppats här.
+    sourceId: buildAdminIntakeIdempotencyKey(params) + (options.newCustomerOnly ? ":new" : ""),
   });
 
   const tenantContext = createTenantContext({
@@ -1191,6 +1203,7 @@ export async function createCustomerGraph(
   }, tenantContext);
 
   if (!result.ok) {
+    if (options.newCustomerOnly) throw new IntakeValidationError(options.newCustomerOnly, {});
     throw new IntakeValidationError(
       `Kundmatchningen är tvetydig och kräver manuell granskning. Referens: ${result.correlation_id}.`,
       { existingCustomerId: "Flera möjliga kunder hittades. Välj kund uttryckligen eller skapa separat efter granskning." },

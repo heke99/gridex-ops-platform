@@ -180,7 +180,7 @@ includesAll(lifecycle, [
   'partner: "partnerkanalen"',
   'phone: "telefonkanalen"',
 ], "central channel labels");
-check(lifecycleErrors.includes("framåtriktade valid_to-reparationen"), "42702 points to active RPC repair");
+check(lifecycleErrors.includes("code === '42702'") && !lifecycleErrors.includes("valid_to-reparationen"), "42702 has its own plain Swedish message");
 includesAll(repairPostApply, [
   "pg_get_functiondef",
   "old_channel.valid_to",

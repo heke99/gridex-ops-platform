@@ -74,8 +74,8 @@ it('följer första kundens kedja från ett nytt bolag utan tillagda rättighete
     const profile = (await db.query<{ rights: string[] }>('select public.gridex_staff_role_profile_v1($1) as rights', [role])).rows[0].rights
     expect([...profile].sort()).toEqual([...getRoleProfilePermissions(role)].sort())
     expect(profile).toContain('contracts.write')
-    expect(profile).not.toContain('contracts.create')
-    expect(hasDelegatableContractRole([role])).toBe(false)
+    expect(profile).toContain('contracts.create')
+    expect(hasDelegatableContractRole([role])).toBe(true)
     // Den bekräftade användarens verkliga kontext, samma uppslag som i admin/guards.
     await db.exec(`reset role; set role authenticated; set request.jwt.claims = '{"role":"authenticated","sub":"${employee}"}'`)
     const context = (await db.query<{ ctx: { permissions: string[] } }>(

@@ -29,7 +29,18 @@ export async function changeRecipientAddress(input: AddressChange): Promise<Addr
   const who = await requirePlatformAdminActionAccess()
   if (who.isAdmin !== true || who.isPlatformAdmin !== true) throw Error('address_change_reviewer_required')
   const to = receiver.parse(input.receiverEdielId), shown = key.parse(input.key)
-  const actor = z.uuid().parse(who.userId), company = z.uuid().parse(who.companyId)
+  return replaceSet(z.uuid().parse(who.userId), z.uuid().parse(who.companyId), to, shown)
+}
+
+/** For a planned change: the superadmin who wrote it has already decided on the new address, and the registry
+ * now has the same one. The database checks that person and every condition again. Null when nothing remains. */
+export async function completePlannedAddressChange(input: { actorUserId: string; companyId: string; receiverEdielId: string }) {
+  const actor = z.uuid().parse(input.actorUserId), company = z.uuid().parse(input.companyId), to = receiver.parse(input.receiverEdielId)
+  const row = (await read(actor, company)).find(item => item.receiverEdielId === to)
+  return row ? replaceSet(actor, company, to, row.key) : null
+}
+
+async function replaceSet(actor: string, company: string, to: string, shown: string): Promise<AddressChangeResult> {
   const row = (await read(actor, company)).find(item => item.receiverEdielId === to && item.key === shown)
   if (!row) return 'not_changed'
   const answer = await lookupPublishedRecipientDirectory({ companyId: company, routeId: row.routeId, receiverEdielId: to })

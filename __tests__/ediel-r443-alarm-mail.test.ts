@@ -33,6 +33,8 @@ import { GET as outboxCron } from '@/app/api/internal/email/outbox/process/route
 import { updateInboundEmailProcessingStatus } from '@/lib/inbound-mail/inboundStatusUpdater'
 import { processTenantEmailOutbox, sendTenantEmailNow, sendTenantEmailOutboxRow } from '@/lib/email/emailOutbox'
 import * as policy from '@/lib/tenant/operationPolicy'
+import vercel from '@/vercel.json'
+import { nextScheduledTime } from '@/lib/ops/scheduledJobStatus'
 import { readAlarmMailStatus } from '@/lib/ediel/operations/alarmMail'
 import { applyForwardMigration } from './helpers/forwardMigration'
 
@@ -65,6 +67,9 @@ beforeAll(async () => {
   await applyForwardMigration(io.db, '20270120545000_actor_test_alarm_recipients')
   await applyForwardMigration(io.db, '20270120545100_alarm_delivery_recipient')
   await applyForwardMigration(io.db, '20270120680658_shared_outbound_pause.sql')
+  await applyForwardMigration(io.db, '20270120680693_scheduled_job_watch')
+  await applyForwardMigration(io.db, '20270120680704_scheduled_alarm_mail')
+  await applyForwardMigration(io.db, '20270120680705_scheduled_alarm_recovery')
   // Reference data that migrations insert and the schema export leaves out.
   await io.db.exec(`insert into gridex_correction_process.epochs(table_name) values ('customer_operation_tasks');
     insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body', 'facts', 'fixture')`)
@@ -82,7 +87,9 @@ beforeAll(async () => {
 beforeEach(async () => {
   io.gate.mockReset().mockResolvedValue('first_mail_owner_consent_required')
   io.send.mockReset().mockResolvedValue({ status: 'sent', providerMessageId: 'fake' })
-  await seed(`delete from ops_alarm_mails; delete from tenant_email_outbox; delete from customer_operation_tasks; delete from ediel_unresolved_items; delete from inbound_email_messages; delete from ediel_outbox;
+  await seed(`delete from gridex_scheduled_watch.recoveries;
+    update gridex_scheduled_watch.jobs set started_at=null,failed_since=null,last_success_at=null,enabled_at=now();
+    delete from ops_alarm_mails; delete from tenant_email_outbox; delete from customer_operation_tasks; delete from ediel_unresolved_items; delete from inbound_email_messages; delete from ediel_outbox;
     delete from ediel_drift_alarms; delete from ediel_certificate_renewal_cases; delete from ediel_certificates; delete from ops_alarm_mail_settings; update companies set status='active'`)
 }, 30_000)
 const configure = () => seed(`insert into ops_alarm_mail_settings(recipient_email,sending_company_id,updated_by) values ('larm@plattform.test','${PLATFORM}','${ADMIN}')`)
@@ -575,3 +582,99 @@ describe('16.4b omprövar hela larmmejlet vid hämtningen', () => {
     expect(await rows('select event_key from ops_alarm_mails')).toEqual([{event_key:'task:'+id(186)}])
   },60_000)
 })
+
+const scheduledReceipt = (job: string) => async (ago: number, ok: boolean) => io.db.transaction(async tx => {
+  await tx.exec(`set local role service_role; set local request.jwt.claims='{"role":"service_role"}'`)
+  await tx.query("select gridex_record_scheduled_outcome_v1($1,now()-make_interval(secs=>$2),$3)", [job, ago, ok])
+})
+
+it('larmar driften en gång tills ett schemalagt jobb åter lyckas', async () => {
+  const job = '/api/cron/ediel/ack-deadlines'
+  const receipt = scheduledReceipt(job)
+  await io.db.query("update gridex_scheduled_watch.jobs set enabled_at=now()-interval '10 minutes' where job=$1", [job])
+  await tick()
+  expect(mails()).toHaveLength(0)
+  await configure()
+  await Promise.all([tick(),tick()])
+  expect(mails()).toHaveLength(1)
+  expect(mails()[0]).toMatchObject({ to: 'larm@plattform.test' })
+  expect(mails()[0].text).toContain('Svarsfrister för Ediel')
+  expect(mails()[0].text).toContain('Kvitto saknas')
+  expect(mails()[0].text).toContain('https://ops.test/admin/system-health')
+  expect(mails()[0].text).not.toContain(job)
+  await receipt(100, false)
+  await receipt(90, false)
+  await tick()
+  expect(mails()).toHaveLength(1)
+  await receipt(60, true)
+  await receipt(70, false)
+  await tick()
+  expect(mails()).toHaveLength(1)
+  await receipt(30, false)
+  await tick()
+  await tick()
+  expect(mails()).toHaveLength(2)
+  expect(mails()[1].text).toContain('Körningen rapporterade fel')
+  expect(await rows("select company_id from ops_alarm_mails where kind like 'scheduled_%'")).toEqual([{ company_id: null }, { company_id: null }])
+  await receipt(10, true)
+}, 60_000)
+
+it('beräknar samma tidsgräns för samtliga 37 jobb som panelen gör', async () => {
+  for (const instant of ['2026-03-29T00:58:37Z','2026-10-25T01:03:00Z','2026-12-01T04:50:00Z','2026-12-07T04:05:00Z',
+    '2026-12-31T23:59:59Z','2026-12-01T07:00:00Z','2026-12-01T08:00:00Z']) {
+    const actual = await io.db.query<{job: string; due: Date}>('select job,gridex_scheduled_watch.next_due_v1(job,$1) due from gridex_scheduled_watch.jobs', [instant])
+    const due = new Map(actual.rows.map(item => [item.job, item.due]))
+    expect(due.size).toBe(vercel.crons.length)
+    for (const { path, schedule } of vercel.crons) {
+      expect(due.get(path)?.getTime(), path).toBe(nextScheduledTime(schedule,Date.parse(instant)))
+    }
+  }
+})
+
+it('behåller ett övergående fel och en missad körning även om nästa kvitto hinner före mejlet', async () => {
+  const job = '/api/cron/ediel/crl-refresh'
+  const receipt = scheduledReceipt(job)
+  await configure()
+  await receipt(100, false)
+  await receipt(95, false)
+  await receipt(90, true)
+  await receipt(91, false)
+  await receipt(75, true)
+  await receipt(70, false)
+  await receipt(60, true)
+  await Promise.all([tick(),tick()])
+  expect(mails()).toHaveLength(2)
+  expect(mails().every(mail => mail.text?.includes('Körningen rapporterade fel') && mail.text.includes('lyckades'))).toBe(true)
+  await receipt(10, true)
+  await tick()
+  expect(mails()).toHaveLength(2)
+  const late = '/api/cron/ediel/alarm-mail'
+  await io.db.query("update gridex_scheduled_watch.jobs set enabled_at=now()-interval '10 minutes' where job=$1", [late])
+  await scheduledReceipt(late)(5, true)
+  await tick()
+  await tick()
+  expect(mails()).toHaveLength(3)
+  expect(mails()[2].text).toContain('Kvitto saknades')
+  expect(mails()[2].text).toContain('lyckades')
+  expect(await rows("select job from gridex_scheduled_watch.jobs where failed_since is not null")).toEqual([])
+}, 60_000)
+
+it('prövar ny driftadress vid återhämtning mellan kö och leverans och rensar först efter kvitto', async () => {
+  const receipt = scheduledReceipt('/api/cron/forecast/run')
+  await configure()
+  await receipt(60, false)
+  const [event] = await rows<{event_key:string}>("select event_key from gridex_ops_alarm_mail_queue_v1() where kind='scheduled_failure'")
+  await io.db.query("select gridex_queue_ops_alarm_mail_v1($1,'larm@plattform.test',$2,'larm@plattform.test','Prov','<p>Prov</p>','Prov')",
+    [PLATFORM, [event.event_key]])
+  await receipt(45, true)
+  expect(await rows('select event_key from gridex_scheduled_watch.recoveries')).toEqual([event])
+  await io.db.exec("update ops_alarm_mail_settings set recipient_email='ny@plattform.test'")
+  await tick()
+  await tick()
+  await receipt(10, true)
+  await tick()
+  expect(mails().map(mail => mail.to)).toEqual(['ny@plattform.test'])
+  expect(mails()[0].text).toContain('lyckades')
+  expect(await rows('select event_key from gridex_scheduled_watch.recoveries')).toEqual([])
+  expect(await rows('select event_key from ops_alarm_mails')).toEqual([event])
+}, 60_000)

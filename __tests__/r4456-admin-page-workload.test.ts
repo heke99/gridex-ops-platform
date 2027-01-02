@@ -1,4 +1,5 @@
 // r4456: 19.3. Verkliga serverkomponenter, lokala roller, syntetisk läslast.
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { addProductionConstraints } from './helpers/r443ProductionForm'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { createNativeRestStack } from './helpers/nativeRestStack'
@@ -10,8 +11,10 @@ const errors: string[] = []
 const elapsed = new Map<string, number>()
 let statements = 0
 const stack = createNativeRestStack()
+const deskContext = new AsyncLocalStorage<{ cookies: typeof stack.cookieStore; seen: Set<string>; queries: Set<string> }>()
+let connections = 0, peakConnections = 0
 vi.mock('server-only', () => ({}))
-vi.mock('next/headers', () => ({ cookies: async () => stack.cookieStore }))
+vi.mock('next/headers', () => ({ cookies: async () => deskContext.getStore()?.cookies ?? stack.cookieStore }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 
 const actor = '19300000-0000-4000-8000-000000000001'
@@ -92,6 +95,7 @@ beforeAll(async () => {
       tx.query = async <R>(...[sql, params, options]: Parameters<Transaction['query']>) => {
         if (sql.startsWith('select set_config')) return execute<R>(sql, params, options)
         const key = sql.match(/public[.]"?([a-z0-9_]+)/i)?.[1] ?? sql.slice(0, 58)
+        deskContext.getStore()?.queries.add(key)
         const start = performance.now()
         try {
           const result = await execute<R>(sql, params, options)
@@ -105,7 +109,8 @@ beforeAll(async () => {
           statements++
         }
       }
-      return callback(tx)
+      peakConnections = Math.max(peakConnections, ++connections)
+      try { return await callback(tx) } finally { connections-- }
     })
     const sample = await db.query<{ company: string; customer: string }>('select company,customer from load_rows where n=1 and i=5000')
     company = sample.rows[0].company
@@ -127,6 +132,89 @@ const pages = {
   billing: async () => (await import('@/app/admin/billing/page')).default({ searchParams: Promise.resolve({ month: '2026-11' }) }),
   dashboard: async () => (await import('@/app/admin/page')).default(),
 }
+
+if (process.env.GRIDEX_SCREEN_OPERATORS === '1') it('tio handläggare med var sin session och 5000 kunder', async () => {
+  const { renderToReadableStream } = await import('react-dom/server')
+  const { createElement } = await import('react')
+  const { AppRouterContext } = await import('next/dist/shared/lib/app-router-context.shared-runtime')
+  const db = stack.db()
+  await db.exec(`
+    set session_replication_role=replica;
+    create temporary table desk_users as
+      select pg_temp.fixture_id('desk-'||i)::uuid as staff_id,customer,company,i from load_rows where n=1 and i>4990;
+    insert into auth.users(id,email_confirmed_at) select staff_id,now() from desk_users;
+    insert into user_profiles(id,user_status) select staff_id,'active' from desk_users;
+    insert into company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at)
+      select company,staff_id,'admin','active',true,now() from desk_users;
+    insert into user_roles(user_id,company_id,role,role_id)
+      select staff_id,company,'staff_test',pg_temp.fixture_id('staff') from desk_users;
+    insert into metering_values(company_id,customer_id,site_id,metering_point_id,read_at,period_start,period_end,value_kwh)
+      select company,customer,site,point,created,created,created + interval '15 minutes',1.25 from load_rows;
+    set session_replication_role=origin;
+    analyze metering_values;
+  `)
+  for (const table of ['customers', 'customer_operation_tasks', 'metering_values', 'customer_invoices']) {
+    expect((await db.query('select count(*)::int as n from ' + table + ' where company_id=$1', [company])).rows).toEqual([{ n: 5000 }])
+  }
+  const people = (await db.query<{ staff_id: string; customer: string; i: number }>('select * from desk_users order by i')).rows
+  const desks = people.map(person => {
+    const session = createNativeRestStack()
+    session.signIn(person.staff_id, company)
+    return { ...person, cookies: session.cookieStore, seen: new Set<string>(), queries: new Set<string>() }
+  })
+  expect(new Set(people.map(person => person.staff_id)).size).toBe(10)
+  const list = (await import('@/app/admin/customers/page')).default
+  const card = (await import('@/app/admin/customers/[id]/page')).default
+  const cases = (await import('@/app/admin/arenden/page')).default
+  const billing = (await import('@/app/admin/billing/page')).default
+  const standardInput = () => ({ searchParams: Promise.resolve({ month: '2026-11', q: '' }) })
+  const screens = [
+    ['kundlista', () => list(standardInput()), 'customers'],
+    ['kundkort', (id: string) => card({ ...props(), params: Promise.resolve({ id }) }), 'customers'],
+    ['ärenden', () => cases(standardInput()), 'gridex_case_overview_v1'],
+    ['fakturor', () => billing(standardInput()), 'customer_invoices'],
+  ] as const
+  const original = globalThis.fetch
+  globalThis.fetch = async (...args) => {
+    const result = await original(...args)
+    const input = args[0]
+    const path = new URL(input instanceof Request ? input.url : String(input)).pathname
+    if (path === '/auth/v1/user') {
+      const current = await result.clone().json()
+      deskContext.getStore()?.seen.add(current.id)
+    }
+    return result
+  }
+  try {
+    for (const [screen, render, source] of screens) {
+      errors.length = stack.calls.length = stack.unsupported.length = 0
+      statements = peakConnections = 0
+      const times = await Promise.all(desks.map(desk => deskContext.run(desk, async () => {
+        desk.seen.clear()
+        desk.queries.clear()
+        const router = { push: vi.fn(), back: vi.fn(), forward: vi.fn(), refresh: vi.fn(), replace: vi.fn(), prefetch: vi.fn(), bfcacheId: desk.staff_id }
+        const start = performance.now()
+        const element = createElement(AppRouterContext.Provider, { value: router }, await render(desk.customer))
+        const stream = await renderToReadableStream(element, { onError: () => { errors.push('render') } })
+        const html = await new Response(stream).text()
+        const ms = Math.ceil(performance.now() - start)
+        expect.soft([...desk.seen]).toEqual([desk.staff_id])
+        expect.soft(desk.queries.has(source), screen).toBe(true)
+        expect.soft(html.includes('kunde inte läsas')).toBe(false)
+        expect.soft(/TEST-(?:[2-9]|1\d|2[01])-/.test(html)).toBe(false)
+        if (screen === 'kundkort') expect.soft(html.includes('TEST-1-' + desk.i)).toBe(true)
+        if (screen === 'fakturor') expect.soft(html.match(/TEST-1-\d+/g)?.length).toBe(50)
+        return ms
+      })))
+      console.log('DESK93', JSON.stringify({ screen, times, peakConnections, statements }))
+      expect.soft(stack.unsupported).toEqual([])
+      expect.soft(errors).toEqual([])
+      expect.soft(peakConnections).toBeGreaterThan(1)
+      expect.soft(peakConnections).toBeLessThanOrEqual(60)
+    }
+    expect((await db.query('select deadlocks from pg_stat_database where datname=current_database()')).rows).toEqual([{ deadlocks: 0 }])
+  } finally { globalThis.fetch = original }
+}, 240000)
 
 if (process.env.GRIDEX_SCREEN_TIMES === '1') it('5000 kunder med ärenden, mätvärden och fakturor', async () => {
   const { renderToReadableStream } = await import('react-dom/server')
@@ -256,3 +344,36 @@ if (process.env.GRIDEX_MOBILE_CHECK === '1') it('375 px och tangentbord', async 
   const card = createElement(AppRouterContext.Provider, { value: router }, await pages.card())
   await mobileCheck(await new Response(await renderToReadableStream(card)).text())
 }, 60_000)
+
+if (process.env.GRIDEX_FILTER_CHECK === '1') it('Kundkortets filter och Ärenden på mobil och dator', async () => {
+  const { checkCaseFilters } = await import('./helpers/caseFilterBrowser')
+  const grid = '19300000-0000-4000-8000-000000000092'
+  const card = await import('@/app/admin/customers/[id]/page')
+  const cases = await import('@/app/admin/arenden/page')
+  stack.signIn(staff, company)
+  await stack.db().exec(`
+    set session_replication_role=replica;
+    insert into grid_owners(id,name,owner_code) values ('${grid}','Provnät','PROV');
+    update customer_sites set grid_owner_id='${grid}',facility_id='735999000000015000' where customer_id='${customer}';
+    insert into customer_operation_tasks(company_id,customer_id,site_id,metering_point_id,task_type,title,status,created_at,updated_at)
+      select company,customer,site,point,'missing_metering_values','Kontrollera mätserie '||k,'open','2026-11-06','2026-11-07'
+      from load_rows cross join generate_series(1,21) k where n=1 and i=5000;
+    insert into customer_supply_periods(company_id,customer_id,metering_point_id,start_date)
+      select company,customer,point,'2026-01-01' from load_rows where n=1 and i=5000;
+    insert into metering_values(company_id,customer_id,site_id,metering_point_id,read_at,period_start,period_end,value_kwh)
+      select company,customer,site,point,created,created,created + interval '15 minutes',2.50 from load_rows
+      where customer <> '${customer}';
+    insert into metering_values(company_id,customer_id,site_id,metering_point_id,read_at,period_start,period_end,value_kwh)
+      select company,customer,site,point,q,q,q + interval '15 minutes',1.25
+      from load_rows cross join generate_series('2026-11-06'::timestamptz,'2026-11-06 12:00',interval '15 minutes') q
+      where n=1 and i=5000;
+    set session_replication_role=origin;
+  `)
+  errors.length = stack.unsupported.length = 0
+  await checkCaseFilters(customer, grid, async (isCard, query) => {
+    const searchParams = Promise.resolve(query)
+    return isCard ? card.default({ ...props(), searchParams }) : cases.default({ searchParams })
+  })
+  expect(stack.unsupported).toEqual([])
+  expect(errors).toEqual([])
+}, 180_000)

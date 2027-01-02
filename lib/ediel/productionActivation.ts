@@ -30,6 +30,9 @@ const MISSING: Readonly<Record<string, string>> = {
   message_code_missing: 'minst en meddelandekod som bolaget får sända i rollen',
   production_route_missing: 'en aktiv produktionsrutt för meddelandetypen',
 }
+/** Här godkänner superadmin nätägarna, en gång för alla bolag. */
+export const GRID_OWNER_APPROVAL = '/admin/ediel/certificate-trust/platform#send-approval'
+export const ROUTE_OPENS_ITSELF = 'Vägen öppnas av sig själv när nätägarna är godkända. Du behöver inte skapa någon väg.'
 export const missingText = (codes: readonly string[]) => codes.map((code) => MISSING[code] ?? code).join(', ')
 
 export async function readProductionActivationOptions(companyId: string, actorUserId: string): Promise<ProductionActivationOptions> {

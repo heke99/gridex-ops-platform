@@ -1,3 +1,4 @@
+import { consumptionBasis, consumptionLabel, type ConsumptionBasis } from './partnerConsumption'
 import { createHash, randomUUID } from 'node:crypto'
 import { LOCKED_INVOICE_FEE_MESSAGE } from '@/lib/customer-contracts/invoiceFeeRule'
 import {
@@ -136,7 +137,7 @@ export type InvoiceFileElectricity = {
   /** credit = the invoice credits an earlier (e.g. preliminary) charge. */
   invoice_type: 'debit' | 'credit'
   /** How the billed consumption was established. */
-  consumption_basis: 'measured' | 'estimated' | 'measured_with_estimate' | 'reconciliation'
+  consumption_basis: ConsumptionBasis
   reconciliation: InvoiceFileReconciliation | null
   facility_count: number
   facilities: InvoiceFileFacility[]
@@ -358,14 +359,6 @@ function buildContract(contract: Row | null, invoiceDate: string): InvoiceFileCo
     spot_markup_ore_per_kwh: num(contract.spot_markup_ore_per_kwh) ?? num(contract.markup_ore_per_kwh),
     monthly_fee_sek: num(contract.monthly_fee_sek),
   }
-}
-
-function consumptionBasis(underlay: Row): InvoiceFileElectricity['consumption_basis'] {
-  const source = text(underlay.source_system) ?? ''
-  if (source === 'consumption_estimate_reconciliation') return 'reconciliation'
-  if (source === 'consumption_estimate') return 'estimated'
-  if (source.includes('consumption_estimate')) return 'measured_with_estimate'
-  return 'measured'
 }
 
 function buildReconciliation(underlay: Row): InvoiceFileReconciliation | null {
@@ -1172,6 +1165,12 @@ export function renderInvoiceFile(
       : key === 'period_end' && !options.legacyReplay ? invoicePeriodLastDay(row.period_end) : row[key]]),
     ...(file.rows.some(row => row.production) ? PRODUCTION_COLUMNS : []),
   ]
+  // Oförändrad kolumnföljd för redan lämnade filer och för rena mätvärden.
+  if (!options.legacyReplay && file.rows.some(row => row.electricity && row.electricity.consumption_basis !== 'measured')) {
+    columns.push(['Förbrukningsunderlag', row => row.electricity
+      ? consumptionLabel(row.electricity.consumption_basis, row.electricity.reconciliation?.role)
+      : null])
+  }
   if (format === 'xlsx') {
     const headers = columns.map(([label]) => label)
     const rows = file.rows.map((row) => Object.fromEntries(columns.map(([label, read]) => [label, read(row)])))

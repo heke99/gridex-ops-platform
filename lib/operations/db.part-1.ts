@@ -971,6 +971,12 @@ export async function saveCustomerAuthorizationDocument(
       p_actor_user_id: actorId, p_permission: 'contracts.create',
     });
     if (permission.error) throw permission.error;
+    // Kontrollen ovan gäller alla personens bolag. Rätten måste finnas i just kundens bolag.
+    const inCompany = await supabaseService.rpc('gridex_actor_has_company_permission', {
+      p_actor_user_id: actorId, p_company_id: companyId, p_permission: 'contracts.create',
+    });
+    if (inCompany.error) throw inCompany.error;
+    if (inCompany.data !== true) throw new Error('Du behöver rätt att skapa avtal i kundens bolag för att importera ett signerat avtal.');
   }
   // The canonical import trigger emits a service-only contract event. Preserve
   // the real actor on the row; do not impersonate a JWT role or weaken that gate.

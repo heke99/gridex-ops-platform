@@ -5,14 +5,14 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 import { contractDatabaseErrorMessage, contractLifecycleError } from '@/lib/contracts/lifecycleErrors'
 import { toSafeContractError } from '@/lib/errors/safeActionErrors'
 
-const expected = 'Avtalsversionen kan inte publiceras förrän blockerarna är åtgärdade.'
+const expected = 'Avtalet kan inte tas i bruk förrän det som saknas är klart.'
 
 describe('structured contract readiness feedback', () => {
   it('maps a structured readiness denial without relying on translated message text', () => {
     const error = contractLifecycleError({ ok: false, code: 'contract_version_not_publishable', blockers: [{ code: 'contract_terms_missing', message: 'Produktionsrouting saknas.' }] }, 'Fallback')
     expect(contractDatabaseErrorMessage(error)).toBe(expected)
     const safe = toSafeContractError(error, { action: 'publish_contract_version' })
-    expect(safe).toMatch(/^Avtalsversionen kan inte publiceras förrän blockerarna är åtgärdade\. Referens: [A-F0-9]{12}\.$/)
+    expect(safe).toMatch(/^Avtalet kan inte tas i bruk förrän det som saknas är klart\. Referens: [A-F0-9]{12}\.$/)
     expect(safe).not.toContain('Produktionsrouting saknas.')
   })
   it('returns the approved message instead of arbitrary diagnostics', () => {
@@ -25,7 +25,7 @@ describe('structured contract readiness feedback', () => {
     expect(contractDatabaseErrorMessage(new Error('contract_version_not_publishable'))).toBe(expected)
   })
   it('preserves database integrity feedback', () => {
-    expect(contractDatabaseErrorMessage({ code: '23503' })).toContain('refererar')
+    expect(contractDatabaseErrorMessage({ code: '23503' })).toContain('Arkivera avtalet')
   })
   it('handles absent errors', () => {
     expect(contractDatabaseErrorMessage(null)).toBeNull()

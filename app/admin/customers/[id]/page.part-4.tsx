@@ -16,6 +16,7 @@ import { resolveCustomerCardLookup } from "./customer-lookup-outcome"
 import { protectedCustomerAccess } from "@/lib/customers/protectedIdentity"
 import { isUuid } from "@/lib/validation/uuid"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
+import { readGridOwnerLinkStatus } from "@/lib/grid-owners/linkStatus"
 import { isPlatformAdminContext, requireAdminPageAccess } from "@/lib/admin/guards"
 import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
 import { resolveAdminTenantReadScope } from "@/lib/tenant/adminScope"
@@ -567,6 +568,14 @@ export async function CustomerAdminDetailPage({
       }).catch(() => [])
     : [];
 
+  // Senaste mejlärendet till nätägaren och till nuvarande elhandlare har var sin länk.
+  const isSupplierMail = (request: { requestType?: string | null }) => request.requestType === "current_supplier_contract_information_request";
+  const mailRequests = manualRequestSummaries.filter(request => request.channel === "manual_email");
+  const secureLinks = customerCompanyId ? (await Promise.all([mailRequests.find(request => !isSupplierMail(request)), mailRequests.find(isSupplierMail)].map(async request => {
+    const link = request ? await readGridOwnerLinkStatus(supabase, customerCompanyId, request.id) : null;
+    return request && link ? [{ companyId: customerCompanyId, customerId: id, requestId: request.id, supplier: isSupplierMail(request), link }] : [];
+  }))).flat() : [];
+
   // OPS-02: the card's waiting/next step comes from the native process decision
   // of each request's Ediel source message. A failed or unauthorized read leaves
   // the map empty, so the card holds instead of trusting a static status.
@@ -909,6 +918,7 @@ export async function CustomerAdminDetailPage({
             dispatchState={customerDispatchState}
             processDecisions={processDecisions}
             manualRequests={manualRequestSummaries}
+            secureLinks={secureLinks}
             billingUnderlays={billingUnderlays as Array<Record<string, unknown>>}
             isTestData={customer.is_test_data === true}
             canStartOperations={canStartCustomerOperations}

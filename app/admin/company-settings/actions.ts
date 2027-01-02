@@ -15,6 +15,7 @@ import {
   disableStaff,
   reactivateStaff,
   StaffCommandError,
+  opsStaffPermissions,
   validateStaffRoleAssignment,
   type StaffCommandContext,
 } from '@/lib/tenant/staffCommands'
@@ -271,7 +272,8 @@ export async function updateCompanyResponsibleUserAction(
     // tenants.invite alone only allows inviting.
     const admin = await requireCompanyScopedActionAccess(companyId, { anyOf: ['users.write'] })
     const staffContext: StaffCommandContext = {
-      companyId, actorUserId: admin.userId, permissions: admin.permissions,
+      companyId, actorUserId: admin.userId,
+      permissions: await opsStaffPermissions({ companyId, actorUserId: admin.userId, permissions: admin.permissions, actorIsPlatformAdmin: isPlatformAdminContext(admin) }),
       channel: 'ops', actorIsPlatformAdmin: isPlatformAdminContext(admin),
     }
     // Efter behörighetskontrollen: systemkonton besvaras som en icke kopplad användare.

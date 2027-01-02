@@ -32,13 +32,13 @@ export function mailFailure(value: unknown) {
     case 'authorised_handler_required': return 'En behörig handläggare behöver ta över ärendet.'
     case 'grid_owner_verification_required': return 'Verifiera nätägaren innan begäran skickas.'
     case 'grid_owner_contact_missing':
-    case 'grid_owner_contact_required': return 'Kontrollera nätägarens kontaktuppgifter.'
+    case 'grid_owner_contact_required': return 'Nätägarens kontaktadress saknas. Lägg till och verifiera adressen före utskick.'
     case 'manual_mailbox_required': return 'Kontrollera vilken manuell brevlåda bolaget ska använda.'
     case 'request_changed_before_queue':
     case 'supplier_conversation_changed': return 'Ärendet har ändrats. Läs in det på nytt innan du fortsätter.'
     case 'tenant_organization_number_missing': return 'Komplettera bolagets organisationsnummer.'
     case 'poa_attachment_mismatch':
-    case 'poa_attachment_superseded': return 'Kontrollera att rätt fullmakt är bifogad. Det tidigare underlaget gäller inte.'
+    case 'poa_attachment_superseded': return 'Kontrollera att mejlet gäller rätt fullmakt. Det tidigare underlaget gäller inte.'
     case 'poa_missing':
     case 'power_of_attorney_required': return 'Fullmakt saknas. Kontrollera kundkortet.'
     case 'poa_not_valid': return 'Fullmakten är ogiltig. Kontrollera datum och omfattning.'

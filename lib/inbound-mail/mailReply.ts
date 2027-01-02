@@ -19,6 +19,7 @@ const TEXTS: Record<string, string> = {
   reply_mailbox_missing: 'Brevlådan som tog emot mejlet används inte längre. Be Gridex kontrollera och ansluta bolagets egen brevlåda.',
   reply_thread_missing: 'Mejlet saknar uppgiften som håller ihop tråden. Svara från den vanliga brevlådan.',
   reply_text_missing: 'Skriv ett svar.',
+  grid_owner_mail_identity_forbidden: 'Svaret innehåller kundens person- eller organisationsnummer och har inte skickats. Ta bort numret. Nätägaren hämtar kundens uppgifter via den säkra länken.',
   reply_text_too_long: 'Svaret är för långt. Skriv högst 5 000 tecken.',
   reply_changed: 'Något har ändrats sedan du såg svaret. Läs igenom det en gång till och skicka sedan.',
 }

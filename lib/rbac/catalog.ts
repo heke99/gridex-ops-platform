@@ -255,6 +255,13 @@ const PERMISSION_CATALOG: BehörighetCatalogItem[] = [
     risk: 'high',
   },
   {
+    key: 'customers.register',
+    label: 'Registrera nya kunder',
+    description: 'Kan registrera en ny kund med anläggning och avtal från prislistan. Kan inte ändra, slå ihop eller radera kunder.',
+    area: 'Kunder',
+    risk: 'medium',
+  },
+  {
     key: 'contracts.read',
     label: 'Läsa avtal',
     description: 'Kan se avtal och kontraktsdata.',

@@ -3,6 +3,8 @@ import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
 import { readAdminNames } from '@/lib/admin/adminNames'
 import { readSendReview, type SendReview } from '@/lib/ediel/registrySendApproval'
 import { readUnmovedGridOwnerRoutes } from '@/lib/ediel/verifiedGridOwnerRoutes'
+import { readGridOwnerChannels } from '@/lib/ediel/gridOwnerChannels'
+import { ApprovedGridOwners, MailGridOwners } from '@/components/admin/go-live/GridOwnerChannelList'
 import SendApproval from './SendApproval'
 
 type Item=SendReview['items'][number]
@@ -51,9 +53,13 @@ export default async function SendApprovalPanel() {
   if(review===undefined) return <p role="alert">Det gick inte att läsa vilka nätägare som är klara för sändning. Läs in sidan igen.</p>
   if(!review) return <p>Ingen registerfil är publicerad ännu. När den är publicerad visas nätägarna som är klara för sändning här.</p>
   const unmoved=await readUnmovedGridOwnerRoutes().catch(()=>null)
+  const channels=await readGridOwnerChannels(null).catch(()=>undefined)
+  const channelOf=new Map(channels?.map(channel=>[channel.edielId,channel]))
+  // Gamla poster och en familj som går via mejl saknar ingen elektronisk uppgift. Utan kanallistan visas allt.
+  const counts=(item:Item)=>!channels || channelOf.get(item.receiver)?.[item.family==='PRODAT' ? 'agreements' : 'metering']==='electronic'
   const nameOf=new Map(review.items.map(item=>[item.receiver,item.name]))
   const of=(state:Item['state'])=>review.items.filter(item=>item.state===state)
-  const ready=of('ready'), approved=of('approved'), held=of('held')
+  const ready=of('ready'), approved=of('approved'), held=of('held').filter(counts)
   const last=review.last
   const name=last ? (await readAdminNames([last.approvedBy],companyId,userId))(last.approvedBy) : null
   return <section className="space-y-4 rounded-lg border p-4" aria-labelledby="send-approval">
@@ -64,6 +70,10 @@ export default async function SendApprovalPanel() {
       {([['Klara att godkänna',ready.length],['Redan godkända',approved.length],['Något saknas',held.length]] as const).map(([label,count])=>
         <div key={label}><dt>{label}</dt><dd className="text-2xl font-semibold">{count}</dd></div>)}
     </dl>
+    {channels===undefined ? <p role="alert">Det gick inte att läsa nätägarnas kanaler. Läs in sidan igen.</p> : <>
+      <ApprovedGridOwners count={channels?.length ?? 0}/>
+      <MailGridOwners channels={channels ?? []}/>
+    </>}
     {ready.length>0 ? <>
       <h3 className="font-semibold">Klara att godkänna</h3>
       <Rows items={ready}/>

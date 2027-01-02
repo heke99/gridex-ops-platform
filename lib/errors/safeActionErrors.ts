@@ -1,6 +1,6 @@
 import { serverErrorCode } from '@/lib/logging/serverErrorCode'
 import { randomUUID } from 'node:crypto'
-import { contractDatabaseErrorMessage } from '@/lib/contracts/lifecycleErrors'
+import { contractDatabaseErrorMessage, isPlainContractText } from '@/lib/contracts/lifecycleErrors'
 import { redactLogText, safeLogError, sanitizeLogMetadata } from '@/lib/logging/redaction'
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -114,7 +114,7 @@ function safeContractErrorWithReference(
     return withReference('Du saknar behörighet att genomföra den här avtalsåtgärden.', reference)
   }
   if (/publication_not_ready:/i.test(message)) {
-    return withReference('Avtalet är inte publiceringsklart. Komplettera juridik, pris eller bolagsuppgifter enligt readiness-statusen.', reference)
+    return withReference('Avtalet är inte publiceringsklart. Komplettera juridik, pris eller bolagsuppgifter och försök igen.', reference)
   }
   if (/tenant_legal_profile_(missing|incomplete)/i.test(message)) {
     return withReference('Bolagets juridiska uppgifter behöver kompletteras innan avtalet kan publiceras.', reference)
@@ -126,10 +126,13 @@ function safeContractErrorWithReference(
     return withReference('Avtalet saknar en komplett och låst prisversion.', reference)
   }
   if (/legal_bundle|legal module|unresolved_placeholder/i.test(message)) {
-    return withReference('Avtalets juridikpaket är ofullständigt eller innehåller olösta variabler.', reference)
+    return withReference('Avtalets villkor är ofullständigt eller har tomma fält.', reference)
   }
-  if (/måste vara|krävs|ogiltig|hittades inte|finns redan/i.test(message) && !/digest|schema|column|function/i.test(message)) {
+  if (/måste vara|krävs|ogiltig|hittades inte|finns redan/i.test(message) && !/digest|schema|column|function/i.test(message) && isPlainContractText(message)) {
     return withReference(message, reference)
+  }
+  if (/ny drift är blockerad för bolaget/i.test(message)) {
+    return withReference('Bolaget är pausat eller stängt. Det går inte att ändra eller ta avtal i bruk nu.', reference)
   }
   return withReference('Avtalet kunde inte behandlas på grund av ett internt fel.', reference)
 }

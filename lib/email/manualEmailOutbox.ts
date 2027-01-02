@@ -25,7 +25,7 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect, tenantUpdate, type TenantUpdateQuery } from '@/lib/supabase/tenantQuery'
 import { CUSTOMER_PROCESSING_RESTRICTED, isOutboundItemProcessingRestricted } from '@/lib/gdpr/restriction'
 import { poaMailEvidenceIssues, poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
-import { poaCaptureSource } from '@/lib/customers/poaReadiness'
+import { ACCESS_CODE_KIND, NEW_LINK_KIND, gridOwnerMailIssue, withMailSecret } from '@/lib/grid-owners/secureLink'
 
 type JsonRecord = Record<string, unknown>
 const MAX_ATTEMPTS = 5
@@ -336,6 +336,11 @@ async function markLinkedRequestFailed(input: {
   if (result.error) throw result.error
 }
 
+/** Koden och en ny länk hör till en begäran som redan är skickad. De ändrar aldrig ärendets läge. */
+function isAccessMail(resolution: unknown): boolean {
+  return [ACCESS_CODE_KIND, NEW_LINK_KIND].includes(clean(jsonObject(resolution)?.follow_up_kind) ?? '')
+}
+
 async function recoverStaleManualSendingRows(companyId: string | null): Promise<void> {
   const now = new Date().toISOString()
   const cutoff = new Date(Date.now() - STALE_SENDING_MINUTES * 60_000).toISOString()
@@ -354,9 +359,10 @@ async function recoverStaleManualSendingRows(companyId: string | null): Promise<
     .eq('status', 'sending')
     .lt('locked_at', cutoff)
   if (companyId) query = query.eq('company_id', companyId)
-  const { data, error } = await query.select('id,company_id,request_id,delivery_review_id')
+  const { data, error } = await query.select('id,company_id,request_id,delivery_review_id,recipient_resolution')
   if (error) throw error
   for (const row of (data ?? []) as JsonRecord[]) {
+    if (isAccessMail(row.recipient_resolution)) continue
     await markLinkedRequestFailed({
       companyId: String(row.company_id),
       requestId: clean(row.request_id),
@@ -376,7 +382,7 @@ export async function requeueUncertainManualEmail(input: {
   const now = new Date().toISOString()
   const reviewed = input.reviewedEmailAttemptId
   const pending = await tenantSelect(input.companyId, 'manual_email_outbox',
-    'id,request_id,idempotency_key,delivery_review_id,stale_reason:recipient_resolution->>stale_reason')
+    'id,request_id,idempotency_key,delivery_review_id,recipient_resolution,attachments,stale_reason:recipient_resolution->>stale_reason')
     .eq('id', input.outboxId).eq('status', 'delivery_uncertain').maybeSingle()
   if (pending.error) throw pending.error
   const queue = pending.data as JsonRecord | null
@@ -387,7 +393,8 @@ export async function requeueUncertainManualEmail(input: {
     const request = await readRequest(input.companyId, requestId)
     if (!request) return changed
     const issue = await manualFacilityIssue(input.companyId, request, { queue })
-    if (issue) return { ok: false as const, error: issue.message }
+    const old = gridOwnerMailIssue(queue, request.request_type)
+    if (issue || old) return { ok: false as const, error: (issue ?? old)!.message }
   }
   const update = supabaseService
     .from('manual_email_outbox')
@@ -438,15 +445,18 @@ async function senderStillApproved(companyId: string, fromEmail: string, replyTo
     && (!replyTo || same(mailbox.reply_to_email ?? mailbox.from_email, replyTo)))
 }
 
-/** AVT-077, AVT-081: ett första utskick har exakt en fullmakt, och den är samma fil som arkivet. En uppföljning har ingen. */
-function poaAttachmentIssue(attachments: JsonRecord[], poa: JsonRecord, followUp: boolean): string | null {
-  if (followUp) return attachments.length ? 'En uppföljning ska skickas utan fullmakt. Skapa om uppföljningen.' : null
-  if (attachments.length !== 1) return attachments.length
-    ? 'Mejlet har mer än en fullmakt bifogad. Skapa om utskicket.' : 'Fullmakten saknas i mejlet. Skapa om utskicket.'
-  const archived = clean(jsonObject(jsonObject(poa.metadata)?.document_archive)?.sha256)
-    ?? /\/fullmakt-([a-f0-9]{64})\.pdf$/.exec(clean(poa.document_path) ?? '')?.[1]
-  const content = createHash('sha256').update(Buffer.from(clean(attachments[0].content) ?? '', 'base64')).digest('hex')
-  return archived === content ? null : 'Den bifogade fullmakten är inte samma fil som den arkiverade. Skapa om utskicket.'
+export function archivedPoaSha256(poa: JsonRecord): string | null {
+  return clean(jsonObject(jsonObject(poa.metadata)?.document_archive)?.sha256)
+    ?? /\/fullmakt-([a-f0-9]{64})\.pdf$/.exec(clean(poa.document_path) ?? '')?.[1] ?? null
+}
+
+/** Mejlen har länk i stället för bilaga. Länken måste avse samma fullmakt och samma arkiverade fil som när mejlet skrevs. */
+function poaLinkIssue(row: JsonRecord, poa: JsonRecord): string | null {
+  const resolution = jsonObject(row.recipient_resolution)
+  if (['reply', ACCESS_CODE_KIND].includes(clean(resolution?.follow_up_kind) ?? '')) return null
+  const link = jsonObject(resolution?.secure_link)
+  return link && link.poa_id === poa.id && link.poa_evidence_fingerprint === poaMailEvidenceFingerprint(poa) && link.document_sha256 === archivedPoaSha256(poa)
+    ? null : 'Länken i mejlet avser ett annat eller äldre fullmaktsunderlag. Skapa om utskicket med den aktuella fullmakten.'
 }
 
 function isCheckViolation(error: unknown): boolean {
@@ -707,6 +717,8 @@ const MAX_STOPPED_COMPANY_ROUNDS = 20
 export async function processManualEmailOutbox(input?: {
   companyId?: string | null
   limit?: number
+  /** Bara den här raden. Används för engångskoden som nätägaren väntar på. */
+  outboxId?: string
 }): Promise<ProcessManualEmailOutboxResult> {
   await assertPlatformSchemaReady()
   await recoverStaleManualSendingRows(clean(input?.companyId))
@@ -726,7 +738,7 @@ export async function processManualEmailOutbox(input?: {
   return total!
 }
 
-async function processManualBatch(input: { companyId?: string | null; limit?: number } | undefined, stopped: Set<string>):
+async function processManualBatch(input: { companyId?: string | null; limit?: number; outboxId?: string } | undefined, stopped: Set<string>):
   Promise<{ result: ProcessManualEmailOutboxResult; full: boolean }> {
   const companyFilter = clean(input?.companyId)
   const limit = Math.min(Math.max(Number(input?.limit ?? 25) || 25, 1), 100)
@@ -743,6 +755,7 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
     .lte('next_attempt_at', new Date().toISOString())
     .order('queued_at', { ascending: true })
     .limit(companyFilter ? limit : Math.min(limit * 10, 1000))
+  if (input?.outboxId) query = query.eq('id', input.outboxId)
   if (companyFilter) query = query.eq('company_id', companyFilter)
   else if (stopped.size) query = query.not('company_id', 'in', `(${[...stopped].join(',')})`)
   const { data, error } = await query
@@ -822,7 +835,7 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
         const failed = await markClaimedRowFailed({ companyId, id, workerId: null, row, attempts, errorCode, message })
         if (failed.error) result.errors.push(`failure-update ${id}: ${failed.error.message}`)
         else if (!failed.data) result.errors.push(`failure-update ${id}: row_no_longer_queued`)
-        await markLinkedRequestFailed({ companyId, requestId, errorCode, message }).catch((linkedError) => {
+        if (!isAccessMail(recipientResolution)) await markLinkedRequestFailed({ companyId, requestId, errorCode, message }).catch((linkedError) => {
           result.errors.push(`linked-request ${id}: ${errorMessage(linkedError)}`)
         })
         result.failed += 1
@@ -960,7 +973,12 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
           throw new PermanentManualSendError(issue.code, issue.message)
         }
       }
-      if (clean(recipientResolution.follow_up_kind)) {
+      if (request) {
+        const issue = gridOwnerMailIssue(row, request.request_type)
+        if (issue) throw new PermanentManualSendError(issue.code, issue.message)
+      }
+      const accessMail = isAccessMail(recipientResolution)
+      if (clean(recipientResolution.follow_up_kind) && !accessMail) {
         const partial = request && isPartialManualSupplierReply(request)
         const samePartialReply = partial && clean(recipientResolution.follow_up_reply_source_hash) === clean(jsonObject(request.parsed_payload)?.sourceHash)
         if (request?.status !== 'waiting_manual_response' && !samePartialReply) {
@@ -973,6 +991,7 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
         validatedPoa = supplierContext.poa
         const contact = supplierContext.contact
         if (contact.email.toLowerCase() !== toEmail.toLowerCase()) {
+          if (accessMail) throw new PermanentManualSendError('supplier_contact_changed', 'Elhandlarens adress har ändrats. Skicka en ny länk.')
           recipientResolution = { ...recipientResolution, selected_to_email: contact.email, actual_supplier_contact_email: contact.email,
             supplier_contact_id: contact.contactChannelId, recipient_changed_at_send: { previous_to_email: toEmail, current_to_email: contact.email, at: new Date().toISOString() } }
           const changed = await supabaseService.from('manual_email_outbox').update({ to_email: contact.email, actual_recipient_email: contact.email, recipient_resolution: recipientResolution, updated_at: new Date().toISOString() })
@@ -1027,6 +1046,7 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
           if (recipientResolution.mail_reply) {
             throw new PermanentManualSendError('reply_changed', 'Nätägarens adress har ändrats. Granska svaret igen innan du skickar det.')
           }
+          if (accessMail) throw new PermanentManualSendError('grid_owner_contact_changed', 'Nätägarens adress har ändrats. Skicka en ny länk.')
           const previous = toEmail
           recipientResolution = {
             ...recipientResolution,
@@ -1073,17 +1093,8 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
       if (validatedPoa) {
         const issues = poaMailEvidenceIssues(validatedPoa)
         if (issues.length) throw new PermanentManualSendError(issues[0].code, issues[0].message)
-        const attachments = Array.isArray(row.attachments) ? row.attachments as JsonRecord[] : []
-        const poaAttachments = attachments.filter((attachment) => String(attachment.kind ?? '').startsWith('power_of_attorney'))
-        const apiPoa = ['website_api', 'customer_portal_api'].includes(poaCaptureSource(validatedPoa))
-        if (poaAttachments.some((attachment) => (attachment.poa_id && attachment.poa_id !== validatedPoa!.id)
-          || (attachment.poa_document_path && attachment.poa_document_path !== validatedPoa!.document_path)
-          || (attachment.poa_evidence_fingerprint && attachment.poa_evidence_fingerprint !== poaMailEvidenceFingerprint(validatedPoa!))
-          || (apiPoa && !attachment.poa_evidence_fingerprint))) {
-          throw new PermanentManualSendError('poa_attachment_mismatch', 'Bilagan hör till ett annat eller äldre fullmaktsunderlag. Skapa om utskicket med den aktuella fullmakten.')
-        }
-        const attachmentIssue = poaAttachmentIssue(poaAttachments, validatedPoa, isManualFacilityFollowUp(row))
-        if (attachmentIssue) throw new PermanentManualSendError('poa_attachment_mismatch', attachmentIssue)
+        const linkIssue = request?.request_type !== 'metering_values_request' ? poaLinkIssue(row, validatedPoa) : null
+        if (linkIssue) throw new PermanentManualSendError('poa_attachment_mismatch', linkIssue)
       }
       const replyTo = clean(row.reply_to)
       if (!await senderStillApproved(companyId, fromEmail, replyTo)) {
@@ -1157,9 +1168,11 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
         else await hold(permission.reason_code)
         continue
       }
+      // Spärren ovan prövade mejlet som det är sparat. Länken och koden läggs in först nu och sparas aldrig.
+      const outgoing = { ...envelope, ...(request ? await withMailSecret({ companyId, outboxId: id, worker: workerId, html: envelope.html, text: envelope.text }) : {}) }
       let receiptId: string | null = null
       try {
-        receiptId = clean((await provider.sendEmail(reply.fromName ? { ...envelope, from: `"${reply.fromName}" <${fromEmail}>` } : envelope))?.providerMessageId)
+        receiptId = clean((await provider.sendEmail(reply.fromName ? { ...outgoing, from: `"${reply.fromName}" <${fromEmail}>` } : outgoing))?.providerMessageId)
       } catch (error) {
         if (error instanceof EmailProviderRefusedError) {
           try {
@@ -1180,7 +1193,7 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
         recipientResolution: { ...recipientResolution, rfc_message_id: normalizeRfcMessageId(rfcMessageId), rfc_message_id_header: rfcMessageId },
       })
       if (stored.status === 'delivery_uncertain') {
-        await markLinkedRequestFailed({
+        if (!accessMail) await markLinkedRequestFailed({
           companyId,
           requestId,
           errorCode: 'delivery_uncertain',
@@ -1196,7 +1209,7 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
 
       const { providerMessageId } = stored
       try {
-        if (!stored.addressRecovery) await advanceLinkedRequest({
+        if (!stored.addressRecovery && !accessMail) await advanceLinkedRequest({
           companyId,
           requestId,
           outboxId: id,
@@ -1287,7 +1300,7 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
         }
       }
       // A conflicting relation is no authority to alter the linked request.
-      if (terminal && failureUpdate.data && !['manual_mail_target_mismatch','supplier_request_missing'].includes(terminalCode)) {
+      if (terminal && failureUpdate.data && !isAccessMail(recipientResolution) && !['manual_mail_target_mismatch','supplier_request_missing'].includes(terminalCode)) {
         await markLinkedRequestFailed({ companyId, requestId, errorCode: terminalCode, message, priorReceiptRequest }).catch((error) => {
           result.errors.push(`linked-request ${id}: ${errorMessage(error)}`)
         })

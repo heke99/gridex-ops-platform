@@ -75,6 +75,8 @@ const each = (reason: string, ...names: string[]) => Object.fromEntries(names.ma
 
 /** Tar inget bolag och väljer själv rader i flera bolag. Får bara fungera för tjänsten. */
 export const CROSS_COMPANY: Record<string, string> = {
+  gridex_import_grid_area_master_row: 'Endast tjänsten kan ändra den gemensamma kartan, utan bolagsval. Registerägaren skyddas i ediel-settle-registry-grid-owners.',
+  gridex_import_grid_area_document_v1: 'Delat nätområdesregister utan bolagsval. Endast tjänsten och en aktiv plattformsadministratör kan läsa in en fil. Behörighet och historik prövas i grid-area-document.',
   gridex_ensure_automation_access_v1: 'Bara service_role. Gör det inställda driftkontot till medlem i alla aktiva bolag och tar varken bolag eller rad-id. Befintliga rader, nekanden och avstängda konton prövas i first-switch-new-company-sql.',
   gridex_outbound_paused_v1: 'Tjänstens läsning av den gemensamma stoppknappen ger bara ja eller nej, utan bolag eller id.',
   gridex_outbound_pause_view_v1: 'Endast superadmin får läsa gemensam historik. Nekande och historik prövas i shared-outbound-pause.',
@@ -102,6 +104,7 @@ export const CROSS_COMPANY: Record<string, string> = {
   ediel_list_ca_root_decisions_v1: 'Superadmin läser beslut om gemensamma Ediel-utfärdare per miljö.',
   ediel_record_ca_root_decision_v1: 'Superadmin styrker rotens fingeravtryck innan ett gemensamt beslut får sparas.',
   ediel_revoke_ca_root_decision_v1: 'Superadmin återkallar ett specifikt gemensamt rotbeslut för aktuell miljö.',
+  gridex_grid_owner_channels_v1: 'Läser det gemensamma registret och tar bara emot bolaget. grid-owner-channels-sql visar att ett bolags egen mejladress inte påverkar ett annat bolags svar.',
   ediel_grid_owner_send_review_v1: 'Superadmin läser vilka av det gemensamma registrets nätägarvägar som är klara för sändning. Saknar bolagsargument och visar inga bolagsuppgifter. Nekad åtkomst för andra provas i ediel-grid-owner-send-approval.',
   ediel_grid_owner_send_approve_v1: 'Superadmin godkänner den granskade listan i det gemensamma registret. Id avser den publicerade registerfilen, aldrig ett bolag. Nekad åtkomst för andra provas i ediel-grid-owner-send-approval.',
   ediel_ca_recipient_review_v1: 'Superadmin prövar mottagarunderlaget utan att tilldela någon sändrätt.',
@@ -176,6 +179,8 @@ export const WEAK_CONTROL: Record<string, string> = {
     'gridex_register_bilateral_prodat_agreement_v1'),
   ...each('Kräver superadmin i egen session. Provbolagets handläggare stannar där. first-mail-approval-sql visar att en ägare i ett annat bolag inte kan väljas.',
     'gridex_assign_first_send_owner_v1'),
+  ...each('Kräver ett mejl som just nu är låst av utkorgens körning. Provraden stannar där. grid-owner-secure-link-sql visar att ett annat bolags id inte utfärdar någon länk.',
+    'gridex_issue_grid_owner_link_v1'),
   ...each('Kräver bolagets ägare eller superadmin i egen session, ett mejl med hela tråden och det bekräftade svaret. bygg-svar-pa-mejl visar att ett annat bolags ägare nekas, både med rätt och eget bolag.',
     'gridex_queue_mail_reply_v1'),
   ...each('Kräver superadmin i egen session. Provbolagets handläggare stannar där. ratta-svarslarm visar att en person i ett annat bolag inte kan väljas.',
@@ -194,6 +199,10 @@ export const WEAK_CONTROL: Record<string, string> = {
 
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
+  gridex_assert_company_contract_permission: '!Bara service_role. Tar bolag, person och rättighet men inget rad-id. Rätten per bolag prövas i contract-permission-per-company-sql.',
+  gridex_contract_actor_has_company_permission: '!Bara service_role. Tar bolag, person och rättighet men inget rad-id. Rätten per bolag prövas i contract-permission-per-company-sql.',
+  gridex_grid_owner_link_state_v1: 'Bara service_role. Det hemliga id:t i nätägarens länk pekar ut bolaget, och svaret har aldrig kunduppgifter. Gissade och utgångna id prövas i grid-owner-secure-link-sql.',
+  gridex_read_grid_owner_link_session_v1: '!Bara service_role. Sessionens hemliga värde pekar ut bolaget. Gissat, utgånget och återkallat värde prövas i grid-owner-secure-link-sql.',
   gridex_data_quality_active_status_v1: 'Ren jämförelse av ett statusord. Tar inget bolag och läser inga rader.',
   gridex_reconcile_data_quality_v1: 'Bara service_role. Tar bara bolaget och inga rad-id. Fallet i CASES ger båda bolagen samma föräldralösa ärende och kräver att bolag B:s ärende är orört.',
   ediel_registry_route_sources_v1: 'Plattformens gemensamma aktörsvägar saknar bolagsnyckel. Endast tjänsten får läsa dem. Behörighet och 300 vägar prövas i ediel-registry-route-sources-sql.',
@@ -261,6 +270,7 @@ export const WITHOUT_ID: Record<string, string> = {
     'ediel_save_self_billing_settings_v1', 'ediel_set_production_offer_v1', 'gridex_admin_save_ediel_contact_v2',
     'gridex_admin_set_supplier_areas_v1', 'gridex_admin_transfer_agent_v1', 'gridex_internal_job_claim_v1'),
   ...each('!Plattformens egna uppgifter eller jobb utan bolag från en kund. Provets värden stannar på formkontrollen.',
+    'ediel_apply_grid_owner_addresses_v1', 'ediel_grid_owner_address_checks_v1', 'ediel_grid_owner_address_checked_v1',
     'ediel_actor_test_watch_sweep_v1', 'gridex_admin_save_network_contact_v1', 'gridex_admin_set_platform_agent_v1',
     'gridex_check_agent_notice_v1', 'gridex_network_contact_v1', 'gridex_ops_alarm_mail_status_v1',
     'gridex_platform_agent_v1', 'gridex_queue_ops_alarm_mail_v1', 'resolve_canonical_ediel_rule_pack', 'gridex_claim_spot_import_alarm_v1'),
@@ -270,6 +280,7 @@ export const WITHOUT_ID: Record<string, string> = {
     'ediel_certificate_route_reviews_v1', 'ediel_certificate_route_move_v1', 'ediel_issuer_crl_status_v1',
     'ediel_recipient_address_changes_v1', 'ediel_recipient_address_change_v1',
     'ediel_settle_registry_grid_owners_v1', 'ediel_recheck_registry_grid_owners_v1', 'ediel_registry_certificate_candidates_v1', 'ediel_settle_registry_grid_areas_v1', 'ediel_grid_areas_without_owner_v1', 'ediel_recipient_check_next_v1', 'ediel_recipient_check_scope_v1', 'ediel_recipient_check_finish_v1', 'ediel_recipient_check_overview_v1',
+    'ediel_plan_grid_owner_address_v1', 'ediel_undo_grid_owner_address_v1', 'ediel_grid_owner_address_view_v1',
     'ediel_save_portal_system_v1', 'ediel_new_business_overview_v1', 'gridex_metering_request_set_sending_v1'),
   ...each('Tjänstens egen läsning av godkännanden för de angivna bolagen.',
     'ediel_pending_production_attestations_v1', 'ediel_attested_actor_tests_v1'),

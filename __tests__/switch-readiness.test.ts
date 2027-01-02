@@ -413,7 +413,7 @@ describe('checkSupplierSwitchReadiness (unified gate)', () => {
     expect(result.ready).toBe(false)
     const blocker = result.blockers.find((item) => item.source === 'grid_owner_verification')
     expect(blocker?.code).toBe(code)
-    if (!prodatRouteCount) expect(blocker?.message).toBe('Nätägaren tar inte emot leverantörsbyten elektroniskt enligt registret. Bytet behöver ordnas direkt med nätägaren.')
+    if (!prodatRouteCount) expect(blocker?.message).toMatch(/Inget är skickat till nätägaren.*får enligt Energimarknadsinspektionens föreskrift inte skickas som vanligt mejl/)
   })
 
   it('propagates EDIEL route blockers', async () => {

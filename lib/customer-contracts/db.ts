@@ -1,3 +1,4 @@
+import { OWN_PRICE_AUTHOR_REQUIRED } from "@/lib/customer-contracts/ownPriceAuthor";
 import { resolveContractStartDate } from "./operationalDates";
 import { createHash, randomUUID } from "node:crypto";
 import { supabaseService } from "@/lib/supabase/service";
@@ -489,6 +490,15 @@ export async function prepareManualCanonicalBinding(
       ? input.priceSnapshot.price_components
       : priceComponents,
   };
+
+  // Databasens avtalskontroll gäller alla personens bolag. Rätten måste finnas i just det här bolaget.
+  for (const permission of ["contracts.create", "pricing.write"]) {
+    const allowed = await supabaseService.rpc("gridex_actor_has_company_permission", {
+      p_actor_user_id: input.actorUserId, p_company_id: input.companyId, p_permission: permission,
+    });
+    if (allowed.error) throw allowed.error;
+    if (allowed.data !== true) throw new Error(OWN_PRICE_AUTHOR_REQUIRED);
+  }
 
   const { data, error } = await supabaseService.rpc(
     "gridex_prepare_manual_contract_binding",

@@ -16,6 +16,9 @@ it('begränsar signering till sparat avtal och mottagare i rätt bolag, utan rä
     }
     await applyForwardMigration(db, '20270120680651_request_saved_contract_signature.sql')
     await applyForwardMigration(db, '20270120680661_saved_signature_membership_dates.sql')
+    await applyForwardMigration(db, '20270120680760_company_admin_contract_authoring.sql')
+    await applyForwardMigration(db, '20270120680761_contract_permission_per_company.sql')
+    await applyForwardMigration(db, '20270120680762_customer_service_registers_customers.sql')
     const a = await seedSignable(db, 4400, CLIENT_A)
     const b = await seedSignable(db, 4500, CLIENT_B)
     const mailbox = 'kund@prov.test'
@@ -41,13 +44,15 @@ it('begränsar signering till sparat avtal och mottagare i rätt bolag, utan rä
       [t.company,t.customer,t.contract,tokenHash('test-44'),email,OUTSIDER])
     await service()
     await expect(queue(a)).rejects.toMatchObject({code:'42501'})
-    for (const role of [...roles.filter(key=>!allowed.includes(key) && key!=='super_admin'), ...allowed]) {
+    // Prisansvarig får redan skapa avtal i drift och skickar därför via den vägen, men bara i sitt eget bolag.
+    const senders = ['pricing_manager', ...allowed]
+    for (const role of [...roles.filter(key=>!senders.includes(key) && key!=='super_admin'), ...senders]) {
       await db.exec('reset role')
       await seed(db,`delete from user_roles where user_id='${OUTSIDER}';
         insert into user_roles(company_id,user_id,role,role_id,status,is_active)
         select '${CLIENT_A}','${OUTSIDER}',key,id,'active',true from roles where key='${role}'`)
       await service()
-      if (allowed.includes(role)) {
+      if (senders.includes(role)) {
         expect((await queue(a)).rows,role).toEqual([{receipt:null}])
         await expect(queue(b)).rejects.toMatchObject({code:'42501'})
       } else {

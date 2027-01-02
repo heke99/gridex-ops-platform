@@ -25,8 +25,8 @@ Legend: ✔ full, R read, s scoped to own tenant/customer, — none.
 | Resource | Superadmin | Tenant admin | Tenant user | Portal user | API client | Cron |
 | --- | --- | --- | --- | --- | --- | --- |
 | Tenants/companies | ✔ | R(s) own | R(s) | — | — | — |
-| Customers/sites/metering points | ✔ | ✔(s) | per permission (s) | R own customer | R/W own tenant + scope | processing only |
-| Contracts | ✔ | ✔(s) | per permission (s) | R own | R own tenant | processing |
+| Customers/sites/metering points | ✔ | ✔(s) | per permission (s); customer service registers new customers with a price-list contract (`customers.register`; 20270120680762), also from a web application when no matching customer exists, not edit, merge, import or erase | R own customer | R/W own tenant + scope | processing only |
+| Contracts | ✔ | ✔(s) incl. create, new version, edit draft, take into use and send (`owner`, `company_admin`; 20270120680760, checked in the selected company by 20270120680761). Not website/API channels, close, archive or delete | per permission (s); customer service sends saved contracts only | R own | R own tenant | processing |
 | Invoices | ✔ | ✔(s) | finance perms (s) | R own | R own | billing crons |
 | Legal templates (platform master) | ✔ | — (copies only) | — | — | — | — |
 | Legal versions (tenant) | ✔ | ✔(s) | R(s) | R published (accepted versions) | R legal-bundle scope | — |

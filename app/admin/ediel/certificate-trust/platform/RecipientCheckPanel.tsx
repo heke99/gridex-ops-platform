@@ -9,7 +9,9 @@ const why: Record<string, string> = {
   weak_key: 'Certifikatet har för svag nyckel. Nätägaren måste byta certifikat.',
   wrong_certificate: 'Certifikatet är av fel slag för Ediel. Nätägaren måste byta certifikat.',
   issuer_not_approved: 'Certifikatet kommer från en utfärdare som inte är godkänd. Kontrollera utfärdarna högst upp på sidan.',
-  certificate_check_failed: 'Certifikatet klarade inte kontrollen. Be nätägaren kontrollera sitt certifikat.',
+  // Sparat av en äldre version när kontrollprogrammet saknades på servern.
+  certificate_check_failed: 'Kontrollen gick inte att köra hos oss. Det är inte nätägarens fel. Systemet kontrollerar igen automatiskt.',
+  certificate_not_verified: 'Kontrollen kunde inte bekräfta certifikatet. Systemet provar igen inom ett dygn. Kontakta nätägaren om felet är kvar.',
   dates: 'Certifikatet gäller inte i dag. Nätägaren behöver ett certifikat som gäller.',
   no_certificate: 'Vi har inget certifikat för nätägaren ännu.',
   no_directory_answer: 'Nätägarens adress finns inte i certifikatkatalogen. Be nätägaren kontrollera sina uppgifter där.',

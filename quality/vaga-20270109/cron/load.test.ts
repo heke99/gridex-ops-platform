@@ -48,6 +48,9 @@ it('mäter samtliga schemaposter, även under överlapp', async () => {
       '20270120680688_forecast_missing_basis_batch',
       '20270120680689_quality_alert_single_snapshot',
       '20270120680691_quality_source_plan',
+      '20270120680693_scheduled_job_watch',
+      '20270120680704_scheduled_alarm_mail',
+      '20270120680705_scheduled_alarm_recovery',
     ])
       await applyForwardMigration(db, migration)
     await db.exec(readFileSync('quality/vaga-20270109/cron/seed.sql', 'utf8'))
@@ -87,10 +90,14 @@ it('mäter samtliga schemaposter, även under överlapp', async () => {
       { email, schema: await vi.importMock('@/lib/platform/schemaReadiness') },
     )
     for (const job of jobs) expect(get[job.path.split('?')[0]]).toBeTypeOf('function')
+    const receipts = process.env.GRIDEX_CRON_RECEIPTS === '1'
     async function invoke(path: string) {
       const response = await get[path.split('?')[0]](
         new NextRequest('https://unit.invalid' + path, {
-          headers: { authorization: 'Bearer ' + process.env.CRON_SECRET },
+          headers: {
+            authorization: 'Bearer ' + process.env.CRON_SECRET,
+            ...(receipts ? { 'user-agent': 'vercel-cron/1.0' } : {}),
+          },
         }),
       )
       return { status: response.status, body: await response.json() }
@@ -108,6 +115,10 @@ it('mäter samtliga schemaposter, även under överlapp', async () => {
       const begin = performance.now()
       const result = await current.run(row, () => invoke(job.path))
       const ms = Math.ceil(performance.now() - begin)
+      if (job.path === '/api/cron/billing/monthly') {
+        expect(result.body).toMatchObject({ processed: 20, failed: 0, busy: 0, postponed: 0 })
+        expect(new Set(result.body.results.map((row: { companyId: string }) => row.companyId)).size).toBe(20)
+      }
       const health = job.path.endsWith('/system/health')
       const ok = result.status === 200 && result.body.ok !== false
       const record = { phase, index: jobs.indexOf(job) + 1, minute, ms, status: result.status, ok, ...row }
@@ -158,6 +169,10 @@ it('mäter samtliga schemaposter, även under överlapp', async () => {
     expect((await db.query('select deadlocks from pg_stat_database where datname=current_database()')).rows).toEqual([
       { deadlocks: 0 },
     ])
+    if (receipts) {
+      expect((await db.query('select count(*) total from gridex_scheduled_watch.jobs where started_at is not null')).rows)
+        .toEqual([{ total: jobs.length }])
+    }
     expect(results.filter((x) => x.ms > 10000)).toEqual([])
   } finally {
     observing = false

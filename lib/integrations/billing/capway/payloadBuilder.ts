@@ -1,3 +1,4 @@
+import { consumptionBasis, consumptionLabel } from '@/lib/billing/partnerConsumption'
 import { CapwayInvoiceReview, invoiceCodes, vatCode, productionRows } from './invoiceChecks'
 import type { CapwayConnectionConfig, CapwayFinancingMode, CapwayInvoiceDebtRow, CapwayPutInvoice } from '@/lib/integrations/billing/capway/types'
 import type { ProductionOffset } from '@/lib/production/invoiceOffset'
@@ -140,6 +141,8 @@ export function buildCapwayInvoicePayload(input: {
   const { firstname, lastname } = splitName(name)
   const juridicalType = stringValue(input.customer.customer_type) === 'business' || stringValue(input.customer.org_number) ? 1 : 0
   const metadata = isObject(input.underlay?.payload) ? input.underlay?.payload as Record<string, unknown> : {}
+  const basis = consumptionBasis(input.underlay ?? {})
+  const basisText = basis === 'measured' ? '' : ' · ' + consumptionLabel(basis, metadata.reconciliation_role)
   const priceArea = stringValue(input.underlay?.price_area) ?? stringValue(metadata.price_area)
   if (!priceArea || !['SE1', 'SE2', 'SE3', 'SE4'].includes(priceArea)) {
     throw new Error('Capway-export blockerad: fakturan saknar giltigt elområde SE1–SE4.')
@@ -237,7 +240,7 @@ export function buildCapwayInvoicePayload(input: {
       {
         // Med avdrag kan beloppet före moms bli negativt fast kunden ska betala. Då avgör summan.
         debtPrincipalType: (offset ? totalOre : principal) < 0 ? 2 : 1,
-        description: `Elhandel ${String(input.pricingRun.billing_period_start ?? '').slice(0, 7)} · Elområde: ${priceArea}`,
+        description: `Elhandel ${String(input.pricingRun.billing_period_start ?? '').slice(0, 7)} · Elområde: ${priceArea}${basisText}`,
         originalReferenceNumber: externalReference,
         ledgerReference: externalReference,
         originalPrincipal: principal,

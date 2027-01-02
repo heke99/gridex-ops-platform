@@ -2,6 +2,7 @@ import { MeteringPointIdInput } from '@/components/metering/MeteringPointIdInput
 import { Suspense } from 'react'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
+import { CUSTOMER_REGISTRATION_ACCESS } from '@/lib/admin/accessModel'
 import { canPresentCompanyOperationalAction } from '@/lib/admin/actionPresentation'
 import { notFound } from 'next/navigation'
 import {
@@ -491,7 +492,7 @@ export default async function WebsiteApplicationDetailPage({ params, searchParam
   // Same company-scoped checks as the actions, so a form is only shown when it will be accepted.
   const [canWrite, canCreateCustomer] = isPlatformAdmin ? [true, true] : await Promise.all([
     canPresentCompanyOperationalAction({ anyOf: REVIEW_WRITE_PERMISSIONS }, item.company_id),
-    canPresentCompanyOperationalAction({ anyOf: ['customers.write'] }, item.company_id),
+    canPresentCompanyOperationalAction(CUSTOMER_REGISTRATION_ACCESS, item.company_id),
   ])
   const mirror = isRecord(item.response_payload?.external_contract_intake) ? item.response_payload.external_contract_intake : null
   const sourceFacts = compactObject({

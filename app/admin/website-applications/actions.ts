@@ -24,7 +24,8 @@ import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { websiteApplicationPayloadToIntakeRow } from '@/lib/website/applicationCustomerIntakeRow'
 import { buildCustomerParamsFromImportRow } from '@/app/admin/customers/actions.part-3'
 import { readableProductionOfferError } from '@/lib/production/offerGate'
-import { createCustomerGraph } from '@/app/admin/customers/actions.part-2'
+import { CUSTOMER_REGISTRATION_ACCESS } from '@/lib/admin/accessModel'
+import { createCustomerGraph, NEW_CUSTOMER_ONLY } from '@/app/admin/customers/actions.part-2'
 
 const WRITE_PERMISSIONS = { anyOf: ['customers.write', 'switching.write', 'metering.write', 'poa.write'] }
 
@@ -1175,7 +1176,9 @@ export async function createCustomerFromWebsiteApplicationAction(formData: FormD
   const applicationId = text(formData, 'application_id') ?? ''
   if (!applicationId) throw new Error('Kundansökan saknas.')
   const application = await loadApplication(applicationId)
-  const admin = await requireCompanyOperationalActionAccess(application.company_id, { anyOf: ['customers.write'] })
+  const admin = await requireCompanyOperationalActionAccess(application.company_id, CUSTOMER_REGISTRATION_ACCESS)
+  // Den som bara får registrera nya kunder kopplar aldrig ansökan till en kund som redan finns.
+  const newCustomerOnly = !isPlatformAdminContext(admin) && !admin.permissions.includes('customers.write')
   const detailPath = websiteApplicationDetailPath(application.id)
 
   if (application.customer_id) {
@@ -1193,7 +1196,7 @@ export async function createCustomerFromWebsiteApplicationAction(formData: FormD
     // Never auto-send a signing link here: website customers sign on the
     // website itself (gridex_finalize_website_contract_signature), and this
     // intake row carries no contract fields, so no contract is created.
-    const customer = await createCustomerGraph({ ...params, postCreateAction: 'open_customer' })
+    const customer = await createCustomerGraph({ ...params, postCreateAction: 'open_customer' }, { newCustomerOnly: newCustomerOnly ? NEW_CUSTOMER_ONLY : undefined })
     customerId = customer.id
 
     const { data: linked, error: linkError } = await supabaseService

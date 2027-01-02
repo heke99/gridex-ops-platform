@@ -27,10 +27,11 @@ function seed(input: { poa?: Record<string, unknown>; request?: Record<string, u
       sent_at: '2026-10-01T10:00:00Z', follow_up_count: 0, next_follow_up_at: null,
       metadata: { channel_type: 'facility_information_request' }, ...input.request,
     }],
-    powers_of_attorney: [{ id: 'poa-1', company_id: CO, customer_id: 'cu-1', site_id: 'site-1', scope: 'supplier_switch', status: 'signed', accepted_at: '2026-09-01T10:00:00Z', valid_to: '2099-01-01', ...input.poa }],
+    powers_of_attorney: [{ id: 'poa-1', company_id: CO, customer_id: 'cu-1', site_id: 'site-1', scope: 'supplier_switch', status: 'signed', accepted_at: '2026-09-01T10:00:00Z', valid_to: '2099-01-01',
+      method: 'bankid', source: 'admin', fullmakt_snapshot: { legal_text: { title: 'Fullmakt', body: 'Synthetic accepted authorization text' } }, ...input.poa }],
     grid_owner_contact_channels: [{ id: 'cc-1', grid_owner_id: GO, company_id: null, channel_type: 'facility_information_request', email: 'anlaggning@owner.example', source: 'platform_default', is_enabled: true, is_verified: true, verified_at: '2026-09-01T00:00:00Z' }],
     customers: [{ id: 'cu-1', company_id: CO, full_name: 'Anna Kund' }],
-    customer_sites: [{ id: 'site-1', company_id: CO, street: 'Gatan 1', postal_code: '11122', city: 'Stockholm' }],
+    customer_sites: [{ id: 'site-1', company_id: CO, customer_id: 'cu-1', street: 'Gatan 1', postal_code: '11122', city: 'Stockholm' }],
     companies: [{ id: CO, legal_name: 'Elbolaget AB', org_number: '559999-9984' }],
     ediel_market_calendar_entries: input.calendar ?? [],
     manual_email_outbox: [],
@@ -90,11 +91,12 @@ describe('#7 reminder and escalation', () => {
     expect(db.tables.manual_email_outbox).toHaveLength(1)
     const reminder = db.tables.manual_email_outbox[0]
     expect(reminder.to_email).toBe('fullmakt@supplier.example')
-    expect(reminder.subject).toContain('[GX-FIR-ABC] Påminnelse: Handelsuppgifter')
+    expect(reminder.subject).toContain('[GX-FIR-ABC] Påminnelse: handelsuppgifter')
     expect(reminder.body_text).toContain('tidigaste start hos ny leverantör')
-    expect(reminder.body_text).toContain('Verifikatsnummer: VERIFY-TEST')
+    expect(reminder.body_text).toContain('/sakert-arende#[[personlig-lank]]')
+    expect(reminder.body_text).not.toMatch(/VERIFY-TEST|Anna Kund|Gatan 1/)
     expect(reminder.body_text).toContain('Organisationsnummer: 559999-9984')
-    expect(reminder.body_text).not.toContain('anläggnings-ID')
+    expect(reminder.body_text).not.toContain('mätpunkts-ID')
   })
   it('does not queue follow-ups for rejected or completed requests', async () => {
     for (const status of ['needs_review', 'completed', 'cancelled']) {
@@ -140,6 +142,8 @@ describe('#7 reminder and escalation', () => {
       idempotency_key: `manual-facility-follow-up:${REQ}:reminder:1`, to_email: 'anlaggning@owner.example', status: 'queued', request_id: REQ,
     })
     expect(String(db.tables.manual_email_outbox[0].subject)).toContain('Påminnelse')
+    expect(JSON.stringify(db.tables.manual_email_outbox[0])).not.toMatch(/Anna Kund|Gatan 1/)
+    expect(db.tables.manual_email_outbox[0].body_text).toContain('/sakert-arende#[[personlig-lank]]')
     expect(request(db)).toMatchObject({ follow_up_count: 1, next_follow_up_at: '2026-10-15T06:00:00.000Z' })
 
     const again = await runManualGridOwnerFollowUpWatchdog({ now: new Date('2026-10-09T11:00:00Z') })

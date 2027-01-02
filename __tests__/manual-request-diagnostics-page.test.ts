@@ -133,7 +133,7 @@ it('ger ett nästa steg vid saknad fullmakt utan att visa databasfel', async () 
 })
 
 it.each([
-  ['poa_attachment_mismatch', 'Kontrollera att rätt fullmakt är bifogad'],
+  ['poa_attachment_mismatch', 'Kontrollera att mejlet gäller rätt fullmakt'],
   ['grid_owner_verification_required', 'Verifiera nätägaren'],
   ['post_send_projection_failed', 'Kontrollera leveransen'],
   ['manual_follow_up_no_longer_waiting', 'Läs det senaste svaret'],

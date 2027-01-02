@@ -273,40 +273,44 @@ export async function runMonthlyBillingAutomation(input: { companyId?: string | 
   await assertPlatformSchemaReady()
   const periodMonth = billingMonth(input.billingMonth)
   const companies = await longestWaitingFirst(await listCompanies(input.companyId))
-  const results: MonthlyBillingAutomationCompanyResult[] = []
   let postponed = 0
   if (!text(input.actorUserId)) await closeSettledMonthlyBillingActorCases({
     runningCompanyIds: new Set(companies.filter(company => company.is_active === true && company.status === 'active' && company.billing_automation_enabled === true).map(company => String(company.id))),
     actorUserId: text(process.env.GRIDEX_AUTOMATION_USER_ID), companyId: text(input.companyId),
   })
-  for (const company of companies) {
+  async function runOne(company: JsonRecord): Promise<MonthlyBillingAutomationCompanyResult | undefined> {
     const companyId = text(company.id)
-    if (!companyId) continue
-    if (input.startBefore !== undefined && Date.now() >= input.startBefore) { postponed += 1; continue }
+    if (!companyId) return
+    if (input.startBefore !== undefined && Date.now() >= input.startBefore) { postponed += 1; return }
     try {
       const result = await runMonthlyBillingAutomationForCompany({
         companyId, billingMonth: periodMonth, actorUserId: input.actorUserId, companyConfig: company,
       })
       // Rader och belopp visas bara i bolagets behörighetskontrollerade vy.
       if (result.internalDrafts) delete result.internalDrafts
-      results.push(result)
       // Bara automationskontots egen start visar att kontot får köra för bolaget.
       if (!text(input.actorUserId)) await closeMonthlyBillingActorCase(companyId)
+      return result
     } catch (error) {
       // A refused claim must never finish or replace the current owner's run.
       // Keep database details and lock tokens out of the scheduler response.
       if (error instanceof AutomationAlreadyRunningError) {
-        results.push({ companyId, billingMonth: periodMonth, status: 'busy', automationRunId: null,
-          error: 'En månadskörning pågår redan för bolaget.' })
+        return { companyId, billingMonth: periodMonth, status: 'busy', automationRunId: null,
+          error: 'En månadskörning pågår redan för bolaget.' }
       } else if (!text(input.actorUserId) && isMonthlyBillingActorForbidden(error) && await openMonthlyBillingActorCase(companyId, periodMonth)) {
-        results.push({ companyId, billingMonth: periodMonth, status: 'failed', automationRunId: null, error: ACTOR_FORBIDDEN_MESSAGE })
+        return { companyId, billingMonth: periodMonth, status: 'failed', automationRunId: null, error: ACTOR_FORBIDDEN_MESSAGE }
       } else {
         console.error('[monthly-billing] company_failed', { companyId, periodMonth })
-        results.push({ companyId, billingMonth: periodMonth, status: 'failed', automationRunId: null,
-          error: 'Månadskörningen kunde inte slutföras för bolaget.' })
+        return { companyId, billingMonth: periodMonth, status: 'failed', automationRunId: null,
+          error: 'Månadskörningen kunde inte slutföras för bolaget.' }
       }
     }
   }
+  // Ge den som har väntat längst förtur. Om tiden räcker efter det
+  // första bolaget kan tre skilda bolagslås vara aktiva samtidigt.
+  const first = companies.length ? await runOne(companies[0]) : undefined
+  const rest = await mapWithConcurrency(companies.slice(1), input.startBefore === undefined ? 1 : 3, runOne)
+  const results = [first, ...rest].filter((item): item is MonthlyBillingAutomationCompanyResult => item !== undefined)
   return {
     billingMonth: periodMonth,
     processed: results.length,

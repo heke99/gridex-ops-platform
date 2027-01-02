@@ -1,10 +1,11 @@
 import 'server-only'
+import { CUSTOMER_REGISTRATION_ACCESS } from '@/lib/admin/accessModel'
 import { requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { verifiedIntakeGridOwners } from './platformGridOwnerResolver'
 
 async function intakeDb(companyId: string, userId: string) {
-  const actor = await requireCompanyOperationalActionAccess(companyId, ['customers.write'])
+  const actor = await requireCompanyOperationalActionAccess(companyId, CUSTOMER_REGISTRATION_ACCESS)
   if (!companyId || !userId || actor.companyId !== companyId || actor.userId !== userId) throw new Error('Forbidden')
   return tenantDb(companyId)
 }

@@ -4,7 +4,7 @@ The customer POA archive reader is published as an independent additive contract
 using the same publication pattern as the independent staff-onboarding API.
 
 - Current document: `/api/v1/openapi/poa-archive-v1.json`.
-- Pinned document: `/api/v1/openapi/2027-01-01.3/poa-archive-v1.json`.
+- Pinned document: `/api/v1/openapi/2027-01-02.1/poa-archive-v1.json`.
 - Earlier pinned documents remain available at
   `/api/v1/openapi/2026-12-29.1/poa-archive-v1.json`,
   `/api/v1/openapi/2026-12-25.1/poa-archive-v1.json`,

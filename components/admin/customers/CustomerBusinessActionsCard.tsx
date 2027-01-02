@@ -2,6 +2,8 @@ import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { WithdrawalPreview } from './SwitchWithdrawalWarning'
 import type { WithdrawalBySite } from '@/lib/customer-operations/switchWithdrawalPreview'
 import Link from 'next/link'
+import type { ComponentProps } from 'react'
+import { GridOwnerLinkPanel } from './GridOwnerLinkPanel'
 import type { CustomerContractRow } from '@/lib/customer-contracts/types'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 import type {
@@ -58,6 +60,7 @@ type Props = {
   dispatchState?: EdielDispatchStateResult | null
   processDecisions?: ReadonlyMap<string, EdielProcessNextAction> | null
   manualRequests?: ManualRequestSummary[]
+  secureLinks?: Array<ComponentProps<typeof GridOwnerLinkPanel>>
   billingUnderlays?: Array<Record<string, unknown>>
   isTestData?: boolean
   showTechnicalDiagnostics?: boolean
@@ -173,6 +176,7 @@ export default function CustomerBusinessActionsCard({
   dispatchState = null,
   processDecisions = null,
   manualRequests = [],
+  secureLinks = [],
   billingUnderlays = [],
   isTestData = false,
   showTechnicalDiagnostics = false,
@@ -352,6 +356,7 @@ export default function CustomerBusinessActionsCard({
             ) : null}
           </div>
         ) : null}
+        {!showTechnicalDiagnostics ? secureLinks.map(link => <GridOwnerLinkPanel key={link.requestId} {...link} />) : null}
 
         {isPlatformAdmin && showTechnicalDiagnostics ? (
           <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">

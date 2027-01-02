@@ -187,7 +187,7 @@ it('actually archives its own PDF and queues the first clarification through the
   expect(io.queue).not.toHaveBeenCalled()
   expect(io.db.tables.manual_email_outbox).toHaveLength(1)
   expect(io.db.tables.manual_email_outbox[0]).toMatchObject({request_id:'child',status:'queued',to_email:'fullmakt@supplier.example',
-    subject:expect.stringContaining('GX-FIR-CHILD'),attachments:[expect.objectContaining({poa_id:'poa-site-b',kind:'power_of_attorney_archived_pdf',poa_document_path:expect.stringContaining('/poa-site-b/')})]})
+    subject:expect.stringContaining('GX-FIR-CHILD'),attachments:[],recipient_resolution:{content_version:'secure-link/1',secure_link:{poa_id:'poa-site-b',document_sha256:expect.stringMatching(/^[0-9a-f]{64}$/)}}})
   expect(child).toMatchObject({status:'manual_email_queued',parsed_payload:application,metadata:{manual_multi_site_clarification:{inboundId:'inbound',parentRequestId:'parent',sourceHash:hash}}})
   expect(child).not.toHaveProperty('sent_at')
   expect(child).not.toHaveProperty('manual_email_sent_at')

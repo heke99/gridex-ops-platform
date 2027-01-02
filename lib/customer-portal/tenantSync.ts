@@ -1410,9 +1410,6 @@ async function syncFacilityData(input: {
   const facility = input.facility
   if (!facility) return { updated: false, metering_point_created: false, skipped: true }
 
-  const facilityId = clean(facility.facility_id)
-  const meteringPointId = clean(facility.metering_point_id) ?? clean(facility.meter_point_id)
-  if (hasWrongCheckDigit(facilityId) || hasWrongCheckDigit(meteringPointId)) throw new Error('METERING_POINT_CHECK_DIGIT_INVALID')
   const facilityReference = clean(facility.facility_reference)
   let requestedSiteId = input.refs.siteId
   if (facilityReference) {
@@ -1428,6 +1425,25 @@ async function syncFacilityData(input: {
     if (!siteResult.data?.id) throw new Error('FACILITY_REFERENCE_NOT_FOUND')
     requestedSiteId = siteResult.data.id
   }
+  // Ett upprepat gammalt id får inte hindra övriga ändringar. Kontrollera det
+  // på rätt anläggning före första skrivning och för det aldrig vidare.
+  let facilityId = clean(facility.facility_id)
+  const suppliedPointId = clean(facility.metering_point_id) ?? clean(facility.meter_point_id)
+  const repeatedPoint = hasWrongCheckDigit(suppliedPointId)
+  const requireStored = ({ data, error }: { data: { id: unknown } | null; error: unknown }) => {
+    if (error || !data?.id) throw error ?? new Error('METERING_POINT_CHECK_DIGIT_INVALID')
+  }
+  if ((repeatedPoint || hasWrongCheckDigit(facilityId)) && !requestedSiteId) throw new Error('METERING_POINT_CHECK_DIGIT_INVALID')
+  if (facilityId && requestedSiteId && hasWrongCheckDigit(facilityId)) {
+    requireStored(await supabaseService.from('customer_sites').select('id').eq('company_id', input.client.company_id)
+      .eq('customer_id', input.identity.customer_id).eq('id', requestedSiteId).eq('facility_id', facilityId).maybeSingle())
+    facilityId = null
+  }
+  if (suppliedPointId && requestedSiteId && repeatedPoint) {
+    requireStored(await supabaseService.from('metering_points').select('id').eq('company_id', input.client.company_id)
+      .eq('customer_id', input.identity.customer_id).eq('site_id', requestedSiteId).eq('metering_point_id', suppliedPointId).maybeSingle())
+  }
+  const meteringPointId = repeatedPoint ? null : suppliedPointId
   const address = asRecord(facility.address)
   const addressStreet = clean(address.street) ?? clean(facility.street)
   const addressPostalCode = clean(address.postal_code) ?? clean(address.postalCode) ?? clean(facility.postal_code) ?? clean(facility.postalCode)
@@ -1471,7 +1487,7 @@ async function syncFacilityData(input: {
   // Tenant-provided grid-owner/grid-area/verification values are hints only.
   // They never set operational route readiness or verified facility state.
   const sitePayload = nonNull({
-    facility_id: facilityId,
+    facility_id: facilityId ?? undefined,
     move_in_date: clean(facility.move_in_date),
     metadata: {
       ...input.baseMetadata,
@@ -1516,7 +1532,7 @@ async function syncFacilityData(input: {
       customer_site_id: siteId,
       metering_point_id: meteringPointId,
       meter_point_id: meteringPointId,
-      site_facility_id: facilityId,
+      site_facility_id: facilityId ?? undefined,
       status: 'pending_verification',
       verification_status: 'pending_verification',
       metadata: {
@@ -1563,7 +1579,7 @@ async function syncFacilityData(input: {
       .from('website_customer_applications')
       .update({
         customer_site_id: siteId,
-        metering_point_id: meteringPointId ?? input.refs.meteringPointId,
+        ...(repeatedPoint ? {} : { metering_point_id: meteringPointId ?? input.refs.meteringPointId }),
         status: hasAddressPayload ? 'needs_address_resolution' : undefined,
         updated_at: now,
       })

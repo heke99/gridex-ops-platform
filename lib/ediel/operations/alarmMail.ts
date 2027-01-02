@@ -2,6 +2,7 @@
 // Larmen, mottagaren och kvittot ägs av databasen (20261223600000). Här skrivs bara texten.
 // Den säger vad som har hänt, fristen i svensk tid och var ärendet finns. E-post är oskyddad:
 // kunduppgifter, adresser, mätpunkter och meddelandeinnehåll får aldrig läggas till.
+import { scheduledJobAdvice } from '@/lib/ops/scheduledJobStatus'
 import { getBaseAppUrl } from '@/lib/auth/urls'
 import { DEFAULT_FROM_EMAIL, DEFAULT_FROM_NAME } from '@/lib/email/companyEmailSettings'
 import { processTenantEmailOutbox } from '@/lib/email/emailOutbox'
@@ -61,6 +62,10 @@ const TEXT: Readonly<Record<string, string>> = {
   certificate_end_date_missing: 'Ett eget Ediel-certifikat saknar slutdatum. Kontrollera det, annars kan ingen varning ges innan det går ut.',
   certificate_recipient_expiring: 'En nätägares sista godkända certifikat går snart ut. Kontrollera och godkänn det nya certifikatet innan dess, annars stoppas krypterade meddelanden till nätägaren.',
   certificate_recipient_expired: 'En nätägares sista godkända certifikat har gått ut. Krypterade meddelanden till nätägaren är stoppade tills ett nytt certifikat är kontrollerat och godkänt.',
+  grid_owner_address_registry: 'En nätägares nya mottagningsadress finns ännu inte i elregistret. Meddelanden skickas till den tidigare adressen. Läs in den senaste registerfilen eller be nätägaren uppdatera elregistret.',
+  grid_owner_address_certificate: 'En nätägares nya mottagningsadress saknar ett certifikat som går att använda. Be nätägaren ordna certifikatet för adressen. Meddelanden skickas till den tidigare adressen tills det är löst.',
+  grid_owner_address_unchecked: 'Certifikatet för en nätägares nya mottagningsadress har inte kunnat kontrolleras. Kontrollen görs om varje dygn. Meddelanden skickas till den tidigare adressen.',
+  grid_owner_address_failed: 'En planerad ändring av en nätägares uppgifter kunde inte sparas. Öppna ändringen, ångra den och fyll i den på nytt.',
   held_certificate_revoked: 'Ett Ediel-meddelande sänds inte, eftersom mottagarens certifikat är spärrat.',
   held_certificate_unusable: 'Ett Ediel-meddelande sänds inte, eftersom mottagarens certifikat saknas, är spärrat eller inte kan användas.',
   held_certificate_directory: 'Ett Ediel-meddelande väntar, eftersom certifikatkatalogen inte svarar.',
@@ -76,12 +81,30 @@ const TEXT: Readonly<Record<string, string>> = {
   switch_customer_notice: 'Leverantörsbyte, steg 1.16: kunden har inte fått vårt besked. Det ska lämnas så snart resultatet finns, om möjligt inom 24 timmar.',
 }
 
+function scheduledAlert(alarm: QueuedAlarm) {
+  return alarm.kind.startsWith('scheduled_')
+}
+
+function alarmText(alarm: QueuedAlarm) {
+  if (!scheduledAlert(alarm)) return TEXT[alarm.kind] ?? 'Ett larm behöver åtgärdas.'
+  const [, , job] = alarm.event_key.split(':')
+  const [title, action] = scheduledJobAdvice(job) ?? ['Schemalagt jobb', 'Kontrollera läget i systemet.']
+  if (alarm.kind.endsWith('_recovered')) {
+    const reason = alarm.kind === 'scheduled_failure_recovered' ? 'Körningen rapporterade fel.' : 'Kvitto saknades.'
+    return [title + '.', reason, 'En senare körning lyckades.'].join(' ')
+  }
+  const reason = alarm.kind === 'scheduled_failure' ? 'Körningen rapporterade fel.' : 'Kvitto saknas.'
+  return [title + '.', reason, action].join(' ')
+}
+
 function deadline(alarm: QueuedAlarm): string {
   if (!alarm.due_at) return 'Ingen frist är registrerad.'
   const at = `${formatAdminDateTime(alarm.due_at)} svensk tid.`
+  if (scheduledAlert(alarm)) return 'Första berörda körning: ' + at
   if (alarm.kind.startsWith('crl_overdue')) return `En ny lista skulle ha kommit senast ${at}`
   if (alarm.kind === 'certificate_expired' || alarm.kind === 'certificate_recipient_expired') return `Certifikatet gick ut ${at}`
   if (alarm.kind === 'certificate_ordered_not_loaded' || alarm.kind === 'certificate_recipient_expiring') return `Certifikatet går ut ${at}`
+  if (alarm.kind.startsWith('grid_owner_address_')) return `Ändringen ska gälla från ${at}`
   if (alarm.kind === 'switch_customer_notice') return `24 timmar från begäran: ${at}`
   if (alarm.kind !== 'certificate_expiring') return `Frist: ${at}`
   // C07: det nya certifikatet beställs senast 14 dagar innan det gamla går ut.
@@ -90,7 +113,7 @@ function deadline(alarm: QueuedAlarm): string {
 }
 /** Ett gemensamt certifikat visar de bolag som berörs. De nämns bara för driften, som får larm utan eget bolag. */
 function companyLine(alarm: QueuedAlarm): string {
-  if (alarm.kind.startsWith('crl_')) return 'Gäller hela plattformen.'
+  if (scheduledAlert(alarm) || alarm.kind.startsWith('crl_') || alarm.kind.startsWith('grid_owner_address_')) return 'Gäller hela plattformen.'
   if (alarm.kind.startsWith('certificate_') && !alarm.company_id) return `Gemensamt certifikat för plattformen. Berörda bolag: ${alarm.company_name ?? 'inga'}.`
   return alarm.company_name ? `Bolag: ${alarm.company_name}.` : 'Bolag: okänt.'
 }
@@ -98,13 +121,17 @@ const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => `&#
 
 export function renderAlarmMail(alarms: readonly QueuedAlarm[]): { subject: string; html: string; text: string } {
   const listed = alarms.slice(0, MAX_LISTED).map(alarm => ({
-    what: `${alarm.environment === 'test' ? 'Testmiljö: ' : ''}${TEXT[alarm.kind] ?? 'Ett larm behöver åtgärdas.'}`,
+    what: `${alarm.environment === 'test' ? 'Testmiljö: ' : ''}${alarmText(alarm)}`,
     company: companyLine(alarm),
     deadline: deadline(alarm), url: `${getBaseAppUrl()}${alarm.link_path}`,
   }))
   const rest = alarms.length > listed.length ? `Ytterligare ${alarms.length - listed.length} larm visas i systemet.` : null
-  const subject = alarms.length === 1 ? 'Larm i Gridex OPS: åtgärd behövs' : `${alarms.length} larm i Gridex OPS: åtgärd behövs`
-  const footer = 'Mejlet innehåller inga kunduppgifter. Logga in för att se ärendet.'
+  const subject = alarms.length === 1 && scheduledAlert(alarms[0])
+    ? 'Gridex OPS: avbrott i en schemalagd körning'
+    : alarms.length === 1 ? 'Larm i Gridex OPS: åtgärd behövs' : `${alarms.length} larm i Gridex OPS: åtgärd behövs`
+  const footer = alarms.length === 1 && scheduledAlert(alarms[0])
+    ? 'Öppna Systemstatus för att se aktuella avbrott.'
+    : 'Mejlet innehåller inga kunduppgifter. Logga in för att se ärendet.'
   return {
     subject,
     text: [...listed.map(item => `${item.what}\n${item.company}\n${item.deadline}\n${item.url}`), ...(rest ? [rest] : []), footer].join('\n\n'),
@@ -125,7 +152,7 @@ export async function runAlarmMail(): Promise<AlarmMailRun> {
   const groups = new Map<string, { companyId: string; recipient: string; alarms: QueuedAlarm[] }>()
   for (const alarm of alarms) {
     if (!alarm.recipient_email || !alarm.outbox_company_id) { run.withoutRecipient += 1; continue }
-    const key = JSON.stringify([alarm.outbox_company_id, alarm.recipient_email, isAnswerAlarm(alarm) ? alarm.event_key : null])
+    const key = JSON.stringify([alarm.outbox_company_id, alarm.recipient_email, isAnswerAlarm(alarm) || scheduledAlert(alarm) ? alarm.event_key : null])
     const group = groups.get(key) ?? { companyId: alarm.outbox_company_id, recipient: alarm.recipient_email, alarms: [] }
     group.alarms.push(alarm)
     groups.set(key, group)

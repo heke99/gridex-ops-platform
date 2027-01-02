@@ -6,9 +6,9 @@ The structured `power_of_attorney` consent in organization customer sync uses `i
 
 BankID is optional. A form click and a client-supplied `method`/metadata value do not prove BankID verification. No live BankID integration is enabled. API intake remains compatible with older payloads; external email is held when signer IP or verification evidence is missing. Completing evidence for an existing acceptance cannot change its signer, original timestamp, legal document or scopes. Existing uploaded PDFs are copied byte-for-byte into the private archive. See the [manual POA mail runbook](manual-poa-mail-runbook.md) for routing, rejections and follow-up behavior.
 
-Current documentation: **2027-01-01.3**. Default response contract: **2026-10-09.1**.
+Current documentation: **2027-01-02.1**. Default response contract: **2026-10-09.1**.
 
-For strict OpenAPI 3.1 tooling, use the current document or pin `2027-01-01.3`. Earlier immutable releases may describe the legacy API key with an unsupported `deprecated` field; from `2026-12-01.1` the documents use `x-deprecated` with the same authentication requirements. Earlier immutable releases are never rewritten. The legacy `x-api-key` header is accepted only before **2027-04-01 00:00 Europe/Stockholm** (`2027-03-31T22:00:00Z`); responses to such requests carry `Deprecation` and `Sunset` headers. From that instant a request that authenticates only with `x-api-key` is rejected with `401` and error code `api_key_header_retired`. Send the same key as `Authorization: Bearer <GRIDEX_API_KEY>` before then. Immutable release `2026-12-01.1` still shows the earlier announced `2027-03-31T23:59:59Z`; the cutoff above applies.
+For strict OpenAPI 3.1 tooling, use the current document or pin `2027-01-02.1`. Earlier immutable releases may describe the legacy API key with an unsupported `deprecated` field; from `2026-12-01.1` the documents use `x-deprecated` with the same authentication requirements. Earlier immutable releases are never rewritten. The legacy `x-api-key` header is accepted only before **2027-04-01 00:00 Europe/Stockholm** (`2027-03-31T22:00:00Z`); responses to such requests carry `Deprecation` and `Sunset` headers. From that instant a request that authenticates only with `x-api-key` is rejected with `401` and error code `api_key_header_retired`. Send the same key as `Authorization: Bearer <GRIDEX_API_KEY>` before then. Immutable release `2026-12-01.1` still shows the earlier announced `2027-03-31T23:59:59Z`; the cutoff above applies.
 
 Documentation-only revisions leave the default wire contract unchanged. Business requests need no documentation-version header. An older supported representation can be pinned on the credential in OPS; the tenant does not need to copy the latest documentation to keep using the API.
 
@@ -192,3 +192,13 @@ From documentation `2026-12-07.1`, every invoice (`GET /api/v1/customer/invoices
 From documentation `2026-12-25.1`, an invoice can also carry `amount_to_pay`. It is present only when compensation for the customer's own electricity production has been deducted. Show it as the amount to pay; `amount_inc_vat` is still the electricity invoice before the deduction, and `remaining_amount` then follows `amount_to_pay`. When it is `0`, production covers the whole invoice, nothing is to be paid and `due_date` is null. The v1 invoice does not list the deduction: `total_kwh` and any invoice lines in the portal show the electricity only, so they add up to `amount_inc_vat` and not to `amount_to_pay`.
 
 From documentation `2026-12-01.2`, `GET /api/v1/customer/metering-values` accepts an optional `direction` filter (`consumption`, `production`, `net_consumption` or `net_production`). Without it every stored direction is returned, exactly as before; send `direction=consumption` to read the gross consumption series that the month cards use. Keep the same `direction` for every page; a cursor from another direction returns 400, and any other value returns 422 `invalid_direction`. `facility_id` must contain 18 digits (422 `invalid_facility_id`), and `from`/`to` must be valid ISO dates or timestamps in order (422 `invalid_date` / `invalid_date_range`).
+
+## Customer termination (2027-01-02.1)
+
+`POST /api/v1/customer/termination` lets a signed-in customer give notice on their own contract. It requires the scopes `customer_contracts.terminate`, `customer_contracts.read`, `customer_support.read` and `customer_support.write`, an active account binding and an `Idempotency-Key` for each action.
+
+1. Send `action: "preview"` with `contract_reference` and `facility_reference`. `available` returns the calculated `end_date`. `needs_review` means that the end date cannot be calculated automatically.
+2. Show the date to the customer. Send `action: "confirm"` with the same references and `expected_end_date`. If the date has changed, the response is `409 termination_date_changed`; request a new preview.
+3. For `needs_review`, send `action: "review"`. The response contains `case_reference` for the support case.
+
+A confirmation records the customer's notice. It does not disconnect the facility and does not start a supplier switch.

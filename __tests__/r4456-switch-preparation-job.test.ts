@@ -54,6 +54,7 @@ import { prepareInitialSwitchEdielFromCustomerAction } from '@/app/admin/custome
 import { dispatchSignedSwitch } from '@/lib/customer-operations/signedSwitchDispatch'
 import { processCustomerOperationJobs, processSupplierSwitch } from '@/lib/customer-operations/automation.part-3'
 import { ensureInitialSwitchEdielAutomation } from '@/lib/operations/edielAutomation'
+import { NO_ELECTRONIC_SWITCH } from '@/lib/grid-owners/switchBlockerLabel'
 import { checkSupplierSwitchReadiness } from '@/lib/customer-operations/switchReadiness'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -184,6 +185,24 @@ describe('24.2d, från köad begäran till förberett Z03L', () => {
         expect(io.produce).not.toHaveBeenCalled()
       })
   }
+
+  it.each(['supplier_switch', 'move_in'])('nätägare utan elektronisk väg ger ett ärende med orsaken och inget mejl (%s)', async process => {
+    contract().metadata = { process_type: process }
+    io.owner.mockResolvedValue({ canStartSupplierSwitch: false, edielId: '44300' })
+    const channel = { edielId: '44300', name: 'Exempelnät', metering: 'electronic', mailAddress: true }
+    for (const agreements of ['mail', 'electronic']) {
+      io.event.mockClear()
+      io.rpc.mockImplementation(async (name: string) => ({ data: name === 'gridex_grid_owner_channels_v1' ? [{ ...channel, agreements }] : null, error: null }))
+      const result = await processSupplierSwitch(job)
+      expect(result.status).toBe('needs_review')
+      if (agreements === 'mail') {
+        expect(result.result).toMatchObject({ reason_code: 'grid_owner_no_electronic_switch' })
+        expect(io.event).toHaveBeenCalledWith(expect.objectContaining({ actionRequired: true, message: NO_ELECTRONIC_SWITCH }))
+      } else expect(result.result?.reason_code).not.toBe('grid_owner_no_electronic_switch')
+    }
+    expect(io.produce).not.toHaveBeenCalled()
+    expect(io.db.tables.manual_email_outbox ?? []).toEqual([])
+  })
 
   it('det ordinarie jobbet använder avtalets punkt, även när en annan visas först', async () => {
     const points = io.db.tables.metering_points
@@ -632,3 +651,13 @@ it.each(['link','website','uncertain','other_company','held','missing_receipt','
         alreadyClaimed:true,sendAttemptId:id(27)})
     }
   })
+
+it('skickar varken elektroniskt eller som mejl när nätägaren saknar elektronisk väg för byten', async () => {
+  io.owner.mockResolvedValue({ gridOwnerId: id(12), edielId: '44300', verificationStatus: 'needs_route', canUseForUtilts: true,
+    canUseForProdat: false, prodatRouteCount: 0, canStartSupplierSwitch: false, verifiedForCustomerFlow: false })
+  expect(await processSupplierSwitch(job)).toMatchObject({ status: 'needs_review' })
+  expect(io.produce).not.toHaveBeenCalled()
+  expect(io.send).not.toHaveBeenCalled()
+  expect(io.db.tables.manual_email_outbox ?? []).toEqual([])
+  expect(io.db.tables.grid_owner_information_requests ?? []).toEqual([])
+})

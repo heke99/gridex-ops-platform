@@ -57,6 +57,22 @@ function roleWithinCeiling(context: StaffCommandContext, roleKey: string): boole
   return getRoleProfilePermissions(roleKey).every(permission => current.has(permission))
 }
 
+/**
+ * Rättigheterna som avgör vilka roller personen får dela ut från adminsidorna. Bolagsansvarig har pricing.publish för
+ * bolagets egna avtal, men får som förut bara dela ut prisgodkännare om rätten är given till personen själv.
+ * Databasen avgör det med samma funktion som vid själva ändringen.
+ */
+export async function opsStaffPermissions(input: {
+  companyId: string; actorUserId: string; permissions: readonly string[]; actorIsPlatformAdmin: boolean
+}): Promise<readonly string[]> {
+  if (input.actorIsPlatformAdmin || !input.permissions.includes('pricing.publish')) return input.permissions
+  const { data, error } = await supabaseService.rpc('gridex_staff_actor_permissions_v1', {
+    p_company_id: input.companyId, p_actor_user_id: input.actorUserId, p_allow_platform: true,
+  })
+  if (error) throw error
+  return Array.isArray(data) && data.includes('pricing.publish') ? input.permissions : input.permissions.filter(key => key !== 'pricing.publish')
+}
+
 function requireAssignableRole(context: StaffCommandContext, requestedRoleKey: string) {
   let role: ReturnType<typeof resolveCanonicalCompanyAccessRole>
   try {
