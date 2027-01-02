@@ -1,10 +1,12 @@
 import { tenantDb } from '@/lib/supabase/tenantDb'
+import { readGridOwnerChannels, type GridOwnerChannel } from './gridOwnerChannels'
 
-export type GridOwnerRouteStatus = { edielId: string; name: string | null; agreements: boolean; metering: boolean }
+export type GridOwnerRouteStatus = { edielId: string; name: string | null; agreements: boolean; metering: boolean; channel?: GridOwnerChannel }
 type Row = { receiver_ediel_id: string | null; receiver_name: string | null; message_family: string | null; is_active: boolean | null; is_enabled: boolean | null; is_production_ready: boolean | null; production_mode: string | null }
 const LIMIT = 1000
 
-/** Bolagets vägar till nätägarna i drift. En väg är öppen först när den är godkänd och bolaget är live. */
+/** Bolagets vägar till nätägarna i drift. En väg är öppen först när den är godkänd och bolaget är live.
+ * Registerfilen avgör vilka nätägare som visas. Vägar till gamla poster finns kvar men räknas inte. */
 export async function readGridOwnerRouteStatus(companyId: string): Promise<GridOwnerRouteStatus[]> {
   const { data, error } = await tenantDb(companyId).unscoped().from('ediel_route_profiles')
     .select('receiver_ediel_id,receiver_name,message_family,is_active,is_enabled,is_production_ready,production_mode')
@@ -25,5 +27,9 @@ export async function readGridOwnerRouteStatus(companyId: string): Promise<GridO
     else owner.metering ||= open
     owners.set(edielId, owner)
   }
-  return [...owners.values()].sort((a, b) => (a.name ?? a.edielId).localeCompare(b.name ?? b.edielId, 'sv'))
+  const listed = await readGridOwnerChannels(companyId)
+  const shown: GridOwnerRouteStatus[] = listed
+    ? listed.map(channel => ({ ...(owners.get(channel.edielId) ?? { edielId: channel.edielId, agreements: false, metering: false }), name: channel.name, channel }))
+    : [...owners.values()]
+  return shown.sort((a, b) => (a.name ?? a.edielId).localeCompare(b.name ?? b.edielId, 'sv'))
 }
