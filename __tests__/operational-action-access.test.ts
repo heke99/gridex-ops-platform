@@ -239,7 +239,7 @@ const ACTIONS: Action[] = [
  *   case = Control Tower customer_case (cases.write)
  *   ext  = Control Tower external_contract_intake (customers.write)
  *   rev  = website review (customers/switching/metering/poa .write)
- *   new  = website create customer (customers.write)
+ *   new  = website create customer (customers.write or customers.register)
  *   inv  = consolidated invoice (billing_underlay.export)
  *   dup  = duplicates merge (customers.write + masterdata.read)
  */
@@ -252,7 +252,7 @@ const ROLE_MATRIX: Array<[role: string, membership: string, cells: string]> = [
   ['operations_manager', 'operations', '        x   x   .    x   x   x   x   x'],
   ['operations_agent', 'operations', '          x   x   .    x   x   x   x   x'],
   ['customer_service_manager', 'support', '   .   .   x    x   x   x   .   x'],
-  ['customer_service_agent', 'support', '     .   .   x    .   .   .   .   .'],
+  ['customer_service_agent', 'support', '     .   .   x    .   .   x   .   .'],
   ['pricing_manager', 'member', '             .   .   .    .   .   .   .   .'],
   ['pricing_approver', 'viewer', '            .   .   .    .   .   .   .   .'],
   ['compliance_manager', 'viewer', '          .   .   .    .   .   .   .   .'],

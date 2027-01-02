@@ -12,6 +12,7 @@ import { publishContractVersionAction, saveContractOfferAction } from '@/app/adm
 import { sendContractSignatureLinkAction } from '@/app/admin/customers/[id]/contracts/[contractId]/signature/actions'
 import { createCustomerAction } from '@/app/admin/customers/actions.part-3'
 import { previewCustomerImportAction } from '@/app/admin/customers/actions.part-4'
+import { createCustomerFromWebsiteApplicationAction } from '@/app/admin/website-applications/actions'
 import { mergeCustomersAction } from '@/app/admin/customers/duplicates/actions'
 import { listIntakeGridOwners, listIntakePriceAreas } from '@/lib/grid-owners/intakeGridOwners'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
@@ -20,6 +21,16 @@ import { getRoleProfilePermissions } from '@/lib/admin/accessModel'
 import { listContractOffers } from '@/lib/customer-contracts/db'
 
 const blocked = vi.hoisted(() => vi.fn(async () => { throw Error('Extern leverans förbjuden') }))
+const matching = vi.hoisted(() => ({ hideNext: false }))
+vi.mock('@/lib/customers/matchingService', async (original) => {
+  const real = await original<typeof import('@/lib/customers/matchingService')>()
+  return { ...real, matchCustomerIdentity: async (input: Parameters<typeof real.matchCustomerIdentity>[0]) => {
+    const result = await real.matchCustomerIdentity(input)
+    if (!matching.hideNext) return result
+    matching.hideNext = false
+    return { ...result, candidates: [] }
+  } }
+})
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: blocked }) } }))
 vi.mock('server-only', () => ({}))
 vi.mock('next/navigation', () => ({
@@ -307,4 +318,62 @@ it('kundtjänst kan inte registrera i ett annat bolag, sätta pris, ändra, impo
   expect(JSON.stringify(other)).not.toContain('"status":"success"')
   await expect(listIntakeGridOwners(B.id, AGENT)).rejects.toThrow()
   expect(await rows('select id,company_id,updated_at from customers order by id')).toEqual(before)
+}, 300_000)
+
+async function application(company: string, customer: Record<string, string>, point = gs1(++customers)) {
+  await rows(`update companies set metadata=coalesce(metadata,'{}')||'{"website_portal_identity_mode":"post_auth_allowed"}' where id=$1`, [company])
+  const [row] = await rows<{ id: string }>(`insert into website_customer_applications(company_id,external_customer_id,status,payload) values ($1,$2,'needs_information',$3) returning id`,
+    [company, 'prov-' + randomUUID(), JSON.stringify({ customer, site: { street: 'Provgatan 9', postal_code: '12345', city: 'Provstad', facility_id: point, price_area_code: 'SE3' }, metering_point: { metering_point_id: point } })])
+  const form = new FormData()
+  form.set('application_id', row.id)
+  return { id: row.id, point, create: () => outcome(createCustomerFromWebsiteApplicationAction(form)) }
+}
+const applicant = (n: number, extra: Record<string, string> = {}) => ({ customer_type: 'private', first_name: 'Webb', last_name: 'Ansökare' + n, personal_number: person(n), email: `webb${n}@example.invalid`, ...extra })
+const linked = async (id: string) => (await rows<{ customer_id: string | null }>('select customer_id from website_customer_applications where id=$1', [id]))[0].customer_id
+const customerState = async () => [await rows('select id,company_id,updated_at from customers order by id'), await rows('select id,customer_id,updated_at from customer_sites order by id'), await rows('select id from customer_match_review_cases order by id')]
+
+it('kundtjänst gör en ny kund av en webbansökan, privat och företag, men kopplar aldrig till en befintlig', async () => {
+  stack.signIn(AGENT, A.id)
+  const company = { customer_type: 'business', company_name: 'Webbföretaget AB', org_number: org(50), email: 'webbforetag@example.invalid' }
+  const created: Array<Awaited<ReturnType<typeof application>>> = []
+  for (const customer of [applicant(700), company]) {
+    const item = await application(A.id, customer)
+    expect((await item.create()).message).toContain('success=')
+    const [row] = await rows('select c.company_id from customers c join customer_sites s on s.customer_id=c.id where c.id=$1', [await linked(item.id)])
+    expect(row).toEqual({ company_id: A.id })
+    created.push(item)
+  }
+  const before = await customerState()
+  // Samma ansökan igen, samma person, samma företag och samma anläggning stoppas utan ändring.
+  expect((await created[0].create()).message).toContain('redan kopplad')
+  const existing = [await application(A.id, applicant(700)), await application(A.id, { ...company, company_name: 'Annat namn AB' }), await application(A.id, applicant(701), created[0].point)]
+  for (const item of existing) {
+    expect((await item.create()).message).toContain('verkar redan finnas i bolaget')
+    expect(await linked(item.id)).toBeNull()
+  }
+  expect(await customerState()).toEqual(before)
+  // Hinner kunden registreras efter kontrollen stoppar databasen: kontrollen får här ett tomt svar.
+  const late = await application(A.id, applicant(700))
+  matching.hideNext = true
+  expect((await late.create()).message).toContain('verkar redan finnas i bolaget')
+  expect(matching.hideNext).toBe(false)
+  expect(await linked(late.id)).toBeNull()
+  // En ansökan hos bolag B går inte att nå från A, och inte heller genom att välja B.
+  const foreign = await application(B.id, applicant(702))
+  for (const selected of [A.id, B.id]) {
+    stack.signIn(AGENT, selected)
+    expect((await foreign.create()).message).not.toContain('success=')
+  }
+  expect(await linked(foreign.id)).toBeNull()
+  // Kunder och anläggningar är orörda. Det sena försöket ligger som ett ärende för en ansvarig.
+  const after = await customerState()
+  expect(after.slice(0, 2)).toEqual(before.slice(0, 2))
+  expect(after[2]).toHaveLength(before[2].length + 1)
+  // Samma e-post räcker inte för att stoppa en annan person, och kundtjänstchefen skapar kunder som förut.
+  for (const [user, customer] of [[AGENT, applicant(703, { email: 'webb700@example.invalid' })], [MANAGER, applicant(704)]] as const) {
+    stack.signIn(user, A.id)
+    const item = await application(A.id, customer)
+    expect((await item.create()).message).toContain('success=')
+    expect(await linked(item.id)).not.toBe(await linked(created[0].id))
+  }
 }, 300_000)
