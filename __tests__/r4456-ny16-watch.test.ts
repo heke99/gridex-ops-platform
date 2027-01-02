@@ -27,6 +27,13 @@ describe('NY.16 bevakning efter styrkt APERAK', () => {
     const read = () => readMoveInWatch(request, '2027-02-13')
     expect(await read()).toMatchObject({ status: 'watch', from: '2027-01-17', until: '2027-02-16' })
     expect(await readMoveInWatch(request, '2027-02-14')).toMatchObject({ status: 'cancel' })
+    contract.ends_at = '2027-02-12T23:00:00Z'
+    const stamped = { ...request, requested_start_date: '2027-01-31T23:00:00.000000+00:00' }
+    expect(await readMoveInWatch(stamped, '2027-02-13')).toEqual(await read())
+    expect(await readMoveInWatch(stamped, '2027-02-13')).toMatchObject({ status: 'watch', from: '2027-01-17', until: '2027-02-16' })
+    contract.ends_at = '2027-02-31T00:00:00Z'
+    expect(await read()).toMatchObject({ status: 'review' })
+    contract.ends_at = '2027-02-13'
     message.status = 'sent'
     message.ack_outcome = 'positive'
     expect(await read()).toMatchObject({ status: 'watch' })
