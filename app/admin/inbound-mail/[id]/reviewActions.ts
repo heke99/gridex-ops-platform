@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { resolveInboundManualReviewAction } from '@/app/admin/inbound-mail/actions'
 
@@ -33,6 +34,6 @@ export async function resolveInboundManualReviewUiAction(
     if (message === 'Lösningen är för lång.') {
       return { error: message }
     }
-    return { error: 'Beslutet kunde inte sparas. Kontrollera uppgifterna och försök igen.' }
+    return { error: adminProblem('GX-INBOUND-MAIL-D121', 'Beslutet kunde inte sparas. Kontrollera uppgifterna och försök igen.', 'verify') }
   }
 }

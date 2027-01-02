@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import type { listStuckE66 } from '@/lib/ediel/operations/stuckE66'
 import { formatAdminDateTime } from '@/lib/ui/format'
@@ -12,7 +13,7 @@ export default function StuckE66({ items, companyId, notice, oldReplies = 0 }: {
   return <section id="stannade" aria-labelledby="stannade-rubrik" className="space-y-3 rounded-2xl border bg-white p-4">
     <h2 id="stannade-rubrik" className="font-bold">Stannade mätvärdesfiler i valt bolag</h2>
     {notice ? <p role={notice.ok ? 'status' : 'alert'} className="font-semibold">{notice.text}</p> : null}
-    {items === null ? <p role="alert">Stannade mätvärdesfiler kunde inte läsas.</p> : null}
+    {items === null ? <p role="alert">{adminProblem('GX-EDIEL-D117', 'Stannade mätvärdesfiler kunde inte läsas.')}</p> : null}
     {oldReplies === null ? <p role="alert">Äldre svar på mätvärdesfiler kunde inte räknas.</p> : null}
     {oldReplies ? <p>{oldReplies} svar på äldre mätvärdesfiler är inte skickade. De skickas inte automatiskt.</p> : null}
     {items?.map(item => <article key={item.sourceId + (item.transactionId ?? '')} className="space-y-2 border-t pt-3">

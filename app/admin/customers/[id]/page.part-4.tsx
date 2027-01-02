@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { withEarlyStartEvidence, readEarlyStartContracts } from '@/lib/customer-legal/earlyStartRequest'
 import { switchWithdrawalBySite } from "@/lib/customer-operations/switchWithdrawalPreview";
@@ -974,7 +975,7 @@ export async function CustomerAdminDetailPage({
                   canWrite={canEditCustomer}
                 />
               ) : (
-                <p className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Uppgifter om ändringar av personnummer och organisationsnummer kunde inte hämtas. Försök igen.</p>
+                <p className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">{adminProblem('GX-CUSTOMERS-D62', 'Uppgifter om ändringar av personnummer och organisationsnummer kunde inte hämtas. Försök igen.')}</p>
               )}
               {billingRevisions ? <CustomerBillingProfileHistory revisions={billingRevisions} /> : null}
               {customerCompanyId ? <CustomerVatStatusSection customerId={id} companyId={customerCompanyId} actorUserId={access.userId} canWrite={canEditCustomer} /> : null}

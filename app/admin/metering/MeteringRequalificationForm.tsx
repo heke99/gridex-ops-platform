@@ -1,4 +1,5 @@
 'use client'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { useState, type FormEvent } from 'react'
 
@@ -32,9 +33,9 @@ export default function MeteringRequalificationForm() {
       const response = await fetch(`${endpoint}?${query}`, { cache: 'no-store' })
       const result = await response.json()
       if (response.ok) setValue(result.data)
-      else setStatus(result.error ?? 'Mätvärdet kunde inte läsas.')
+      else setStatus(result.error ?? adminProblem('GX-METERING-D125', 'Mätvärdet kunde inte läsas.'))
     } catch {
-      setStatus('Mätvärdet kunde inte läsas.')
+      setStatus(adminProblem('GX-METERING-D126', 'Mätvärdet kunde inte läsas.'))
     } finally {
       setPending(false)
     }

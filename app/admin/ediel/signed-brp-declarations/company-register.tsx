@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import type { CompanyBrpRow } from '@/lib/ediel/production/brpRegister'
 import { registerCompanyBrpAction, reviewCompanyBrpAction, revokeCompanyBrpAction } from './actions'
 
@@ -34,7 +35,7 @@ const ERRORS: Record<string, string> = {
 }
 
 export function companyBrpFeedback(params: { ok?: string | string[]; error?: string | string[] }): { failed: boolean; text: string } | null {
-  if (typeof params.error === 'string') return { failed: true, text: ERRORS[params.error] ?? 'Åtgärden kunde inte genomföras. Kontrollera uppgifterna och försök igen.' }
+  if (typeof params.error === 'string') return { failed: true, text: adminProblem('GX-EDIEL-D110', ERRORS[params.error] ?? 'Åtgärden kunde inte genomföras.', 'verify') }
   if (typeof params.ok === 'string' && Object.hasOwn(OK, params.ok)) return { failed: false, text: OK[params.ok] }
   return null
 }
@@ -64,7 +65,7 @@ export default function CompanyBrpRegister({ rows, companyId, canWrite, canRevie
       {companyId && <p><a className="underline" href={`/admin/companies/${companyId}#brp`}>Välj eller ändra balansansvarig</a></p>}
       <p>Ett ändrat val påverkar inte pågående leveranser eller meddelanden som redan är skickade. Anmäl byte av balansansvarig separat.</p>
       {feedback && <p role={feedback.failed ? 'alert' : 'status'} className={feedback.failed ? 'text-red-800' : 'text-green-800'}>{feedback.text}</p>}
-      {rows === null ? <p role="alert">Registret kunde inte läsas med aktuell behörighet.</p>
+      {rows === null ? <p role="alert">{adminProblem('GX-EDIEL-D112', 'Registret kunde inte läsas med aktuell behörighet.', 'access')}</p>
         : rows.length === 0 ? <p>Ingen balansansvarig är vald. Kontrollera också att den valda aktören finns som aktiv balansansvarig i aktörsregistret.</p>
           : <ul className="divide-y rounded border border-slate-300">
             {rows.map(row => (

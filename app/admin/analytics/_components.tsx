@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import type { DeviationRow, ForecastSummaryRow, MetricCard, MonthlyMetricRow, ReportDefinition, SimpleChartRow } from '@/lib/analytics/types'
 import { formatMwh, formatNumber, nullableNumber } from '@/lib/analytics/utils'
@@ -280,5 +281,5 @@ export function ReportsList({ reports, month, companyId }: { reports: ReportDefi
 }
 
 export function AnalyticsUnavailable() {
-  return <main className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6"><h1 className="text-xl font-semibold">Analys</h1><p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Analysunderlaget kunde inte läsas. Begränsa urvalet om möjligt eller försök igen. Kontakta support om problemet kvarstår.</p></main>
+  return <main className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6"><h1 className="text-xl font-semibold">Analys</h1><p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">{adminProblem('GX-ANALYTICS-D1', 'Analysunderlaget kunde inte läsas. Begränsa urvalet om möjligt eller försök igen. Kontakta support om problemet kvarstår.')}</p></main>
 }

@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { createHash, randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
@@ -281,7 +282,7 @@ export async function createCompanyAction(
     const formKey = normalizeText(formData.get('provision_key'))
     const provisionKey = formKey || randomUUID()
     if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(provisionKey)) {
-      return { ok: false, message: 'Ladda om formuläret och försök igen.' }
+      return { ok: false, message: adminProblem('GX-COMPANIES-D41', 'Ladda om formuläret och försök igen.', 'input') }
     }
     const workspaceId = legalCompanyId ? provisionKey : null
     const idempotencyKey = `tenant-provision:${provisionKey}`

@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 // R44.5.6. A person approves one S05 series outside the product list. The database checks
 // the permission, the company and the original again and writes the audit log.
@@ -20,7 +21,7 @@ export async function approveAreaSeriesAction(form: FormData): Promise<AreaSerie
     if (!message || message.company_id !== companyId) return { approved: false, message: 'Meddelandet finns inte i bolaget.' }
     await approveAreaSeries({ companyId, environment: message.environment, sourceId }, { actorUserId: access.userId, transactionId, reason })
   } catch {
-    return { approved: false, message: 'Serien kunde inte godkännas. Kontrollera din behörighet, läs om sidan och försök igen.' }
+    return { approved: false, message: adminProblem('GX-EDIEL-D75', 'Serien kunde inte godkännas. Kontrollera din behörighet, läs om sidan och försök igen.', 'access') }
   }
   revalidatePath(`/admin/ediel/messages/${sourceId}`)
   return { approved: true, message: 'Serien är godkänd. Kör meddelandet igen för att spara den och svara avsändaren.' }

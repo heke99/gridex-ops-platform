@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { INVOICE_RESTRICTED_REVIEW_LABEL, type InvoiceExportRestrictionHoldRow } from '@/lib/gdpr/invoiceExportRestriction'
 import { formatAdminDateTime } from '@/lib/ui/format'
 import { releaseRestrictedInvoiceAction } from './restricted-invoices/actions'
@@ -18,7 +19,7 @@ export default function RestrictedInvoiceHolds(props: {
   if (holds === null) {
     return (
       <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
-        Spärrade fakturor (GDPR art. 18) kunde inte läsas just nu.
+        {adminProblem('GX-BILLING-D8', 'Spärrade fakturor (GDPR art. 18) kunde inte läsas just nu.')}
       </p>
     )
   }

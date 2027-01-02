@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import type { GuardResult } from '@/lib/admin/guards'
 import { readAutomationAccountAccess, type AutomationAccountAccess } from '@/lib/customer-operations/automationAccountAccess'
 
@@ -22,9 +23,9 @@ export async function automationAccountPanel(admin?: GuardResult) {
     <h2 id="automation-account-heading" className="text-lg font-semibold">Automationskontot</h2>
     <p>Kontot kör automatiken, till exempel månadskörningen av fakturor. Det läggs till som medlem i varje bolag automatiskt.</p>
     {issue ? <p role="alert" className="font-semibold text-red-900">{issueText(issue, 'Automationskontot', 'GRIDEX_AUTOMATION_USER_ID')}</p> : <p>Kontot finns och är aktivt.</p>}
-    {platformAdmin === null ? <p role="alert" className="text-red-900">Det gick inte att kontrollera om kontot är plattformsadministratör. Läs in sidan igen.</p>
+    {platformAdmin === null ? <p role="alert" className="text-red-900">{adminProblem('GX-SYSTEM-HEALTH-D156', 'Det gick inte att kontrollera om kontot är plattformsadministratör. Läs in sidan igen.')}</p>
       : <p>{platformAdmin ? 'Kontot är plattformsadministratör.' : 'Kontot är inte plattformsadministratör.'}</p>}
-    {missingCompanies === null && <p role="alert" className="text-red-900">Det gick inte att kontrollera vilka bolag kontot är medlem i. Läs in sidan igen.</p>}
+    {missingCompanies === null && <p role="alert" className="text-red-900">{adminProblem('GX-SYSTEM-HEALTH-D157', 'Det gick inte att kontrollera vilka bolag kontot är medlem i. Läs in sidan igen.')}</p>}
     {missingCompanies && missingCompanies.length > 0 && <div className="text-amber-900">
       <p className="font-semibold">Kontot är inte aktiv medlem i {missingCompanies.length === 1 ? 'ett aktivt bolag' : `${missingCompanies.length} aktiva bolag`}:</p>
       <ul className="mt-1 list-disc pl-5">

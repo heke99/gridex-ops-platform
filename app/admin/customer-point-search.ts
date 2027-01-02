@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { canOpenCustomerDetail } from '@/lib/admin/accessModel'
 import { isPlatformAdminContext, requireAdminActionAccess } from '@/lib/admin/guards'
@@ -25,6 +26,6 @@ export async function searchCustomerPointsAction(query: string, mode: PickMode):
     if (!options.length) return { options, message: mode === 'point' ? 'Ingen anläggning hittades.' : 'Ingen kund hittades.' }
     return { options, message: more ? 'Fler träffar finns. Skriv mer för att hitta rätt.' : 'Välj i listan.' }
   } catch {
-    return { options: [], message: 'Sökningen kunde inte göras. Försök igen.' }
+    return { options: [], message: adminProblem('GX-CUSTOMER-POINT-SEARCH-D54', 'Sökningen kunde inte göras. Försök igen.') }
   }
 }

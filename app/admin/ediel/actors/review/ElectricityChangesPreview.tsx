@@ -1,4 +1,5 @@
 'use client'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { useActionState, useState } from 'react'
 import Link from 'next/link'
@@ -93,7 +94,7 @@ export function ElectricityChangesPreview({ previewId, sourceSha256 }:Props) {
   // Keep the previous display in the browser. Only the selected id goes back.
   const [state,submit,pending] = useActionState<PreviewState | null,FormData>(
     (_previous,form) => previewChangesAction(form).catch(() =>
-      ({ error:'Svaret från jämförelsen kom inte fram. Inget har ändrats i registret. Ladda om sidan och försök igen.' })), null,
+      ({ error:adminProblem('GX-EDIEL-D73', 'Svaret från jämförelsen kom inte fram. Inget har ändrats i registret. Ladda om sidan och försök igen.') })), null,
   )
   // A new comparison would remove the decision and its receipt from the screen.
   const [decided,setDecided] = useState(false)

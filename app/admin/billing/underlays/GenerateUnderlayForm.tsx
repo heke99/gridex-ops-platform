@@ -1,4 +1,5 @@
 'use client'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
@@ -57,7 +58,7 @@ export default function GenerateUnderlayForm({ companyId, actorUserId, initialMo
       setSaved({ key, data })
       router.refresh()
     } catch {
-      setError('Inget underlagskvitto kunde bekräftas. Försök igen med samma fakturamånad.')
+      setError(adminProblem('GX-UNDERLAY-RECEIPT','Inget underlagskvitto kunde bekräftas. Kontrollera samma fakturamånad.', 'verify'))
     } finally {
       inFlight.current = false
       setPending(false)

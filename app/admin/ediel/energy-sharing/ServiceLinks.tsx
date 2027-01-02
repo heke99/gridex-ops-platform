@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 // D26, SV.10: kopplingen mellan delningsärendet och tjänsteuppdraget som begär mätvärden.
 // Databasen avgör läget (gridex_energy_sharing_link_overview_v1).
 import Link from 'next/link'
@@ -84,7 +85,7 @@ function LinkStatus({ link, open }: { link: ServiceLinkOverview['links'][number]
 }
 
 export function ServiceLinks({ caseId, overview, failed, open }: { caseId: string; overview: ServiceLinkOverview | null; failed: boolean; open: boolean }) {
-  if (failed || !overview) return <p role="alert" className="text-sm">Kopplade uppdrag kunde inte läsas.</p>
+  if (failed || !overview) return <p role="alert" className="text-sm">{adminProblem('GX-EDIEL-D93', 'Kopplade uppdrag kunde inte läsas.')}</p>
   const links = overview.links.filter((link) => link.caseId === caseId)
   const options = overview.options.filter((option) => option.caseId === caseId)
   return (

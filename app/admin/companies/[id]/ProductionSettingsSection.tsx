@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { SHUTDOWN_COUNTS, missingFlowText, type ProductionSettings, type TermKind } from '@/lib/production/companySettings'
 import { productionGapText, type ProductionGap } from '@/lib/production/supplyStartRequirements'
 import TermsFields from '@/components/admin/production/company/TermsFields'
@@ -40,7 +41,7 @@ export default function ProductionSettingsSection({ companyId, settings }: { com
     <section id="production" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
       <h2 className="text-lg font-black text-slate-950">Kundens elproduktion</h2>
       <p className="mt-2 text-sm font-semibold text-slate-900">Mottagningsplikt: på. Kan inte stängas av.</p>
-      {!settings ? <p role="alert" className="mt-4 rounded-2xl bg-red-50 p-4 text-sm text-red-900">Inställningarna kunde inte läsas. Läs in sidan igen.</p> : (
+      {!settings ? <p role="alert" className="mt-4 rounded-2xl bg-red-50 p-4 text-sm text-red-900">{adminProblem('GX-COMPANIES-D31', 'Inställningarna kunde inte läsas. Läs in sidan igen.')}</p> : (
         <>
           <Gaps title="Detta måste vara klart innan bolaget börjar leverera till kunder" gaps={settings.supplyStartGaps} />
           <h3 className="mt-6 text-base font-black text-slate-950">Nya produktionsavtal: {settings.open ? 'på' : planned ? `av, på från ${planned}` : 'av'}</h3>

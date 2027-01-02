@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 // R44.3 rad 146–149: mottagna S-svar (Z14S/Z14N/Z15S/Z18S) som hålls för en persons beslut.
 // Inget tillämpas utan beslutet. Z14N med anläggnings-id (A209) väntar på ägarens besked och
 // mottagen Z18S saknar källdefinierad verkan; den kan bara avslutas.
@@ -23,7 +24,7 @@ export function SModeInboundList({ rows, failed }: { rows: SModeInboundRow[], fa
     <section className="space-y-3 rounded border p-4" aria-label="Mottagna svar om energidelning">
       <h2 className="text-lg font-medium">Svar som väntar på beslut</h2>
       <p>Ange vilket underlag du har prövat (part och fullmakt, kommunikation och tillståndsgrund). Tillämpa jämför svaret med bolagets egen skickade begäran; Avsluta lämnar svaret utan verkan. Meddelandet sparas i båda fallen.</p>
-      {failed ? <p role="alert">Svaren kunde inte läsas med aktuell bolagsbehörighet.</p> : rows.length === 0 ? <p>Inga svar väntar.</p> : (
+      {failed ? <p role="alert">{adminProblem('GX-EDIEL-D91', 'Svaren kunde inte läsas med aktuell bolagsbehörighet.', 'access')}</p> : rows.length === 0 ? <p>Inga svar väntar.</p> : (
         <ul className="divide-y">
           {rows.map(row => (
             <li key={row.id} className="space-y-2 py-2">

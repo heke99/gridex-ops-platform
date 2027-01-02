@@ -59,8 +59,9 @@ it.runIf(localChromium)('skapar ett helt nytt bolag via skärmen, godtar inbjuda
     expect((await stack.db().query('select id from companies')).rows).toEqual([])
     // Snapshot platform decisions before anyone has registered the company.
     const published = async () => (await stack.db().query<{module_key:string; id:string}>(`
-      select t.module_key,v.id from legal_templates t join legal_template_versions v on v.legal_template_id=t.id
-      where v.status='published' and t.status='active' order by t.module_key,v.id`)).rows
+      select distinct on (t.module_key) t.module_key,v.id from legal_templates t join legal_template_versions v on v.legal_template_id=t.id
+      where v.status='published' and v.locked_at is not null and t.status='active'
+      order by t.module_key,v.version_number desc,v.published_at desc nulls last,v.created_at desc`)).rows
     const catalog = async () => (await stack.db().query(`
       select r.key, p.key permission, rp.effect from roles r join role_permissions rp on rp.role_id=r.id
       join permissions p on p.id=rp.permission_id where r.is_active and p.is_active
@@ -140,7 +141,7 @@ it.runIf(localChromium)('skapar ett helt nytt bolag via skärmen, godtar inbjuda
         const access = (await tx.query<{ctx:{permissions:string[]}}>(
           'select canonical_authenticated_tenant_context($1) ctx',[tenant])).rows[0].ctx
         expect(access).toMatchObject({authorized:true,is_platform_admin:false,roles:['company_admin'],selected_company_id:tenant})
-        expect(access.permissions).toEqual(expect.arrayContaining(['customers.read','contracts.write','communication.read']))
+        expect([...access.permissions].sort()).toEqual([...new Set(getRoleProfilePermissions('company_admin'))].sort())
       })
       expect(await published()).toEqual(before.versions)
       expect(await catalog()).toEqual(before.roles)
@@ -154,8 +155,8 @@ it.runIf(localChromium)('skapar ett helt nytt bolag via skärmen, godtar inbjuda
           ediel_production_enabled:false,billing_automation_enabled:false,invoice_export_enabled:false}])
       const {DEFAULT_EMAIL_TEMPLATES} = await import('@/lib/email/emailTemplates')
       const {DEFAULT_EMAIL_EVENT_RULES} = await import('@/lib/email/emailEvents')
-      const templates = await mine("select template_key from company_email_templates where company_id=$1 and language='sv'")
-      const rules = await mine('select event_key,template_key from email_event_rules where company_id=$1')
+      const templates = await mine("select template_key from company_email_templates where company_id=$1 and language='sv' and is_active")
+      const rules = await mine('select event_key,template_key from email_event_rules where company_id=$1 and enabled and is_active')
       expect(templates.map(row=>row.template_key).sort()).toEqual(DEFAULT_EMAIL_TEMPLATES.map(t=>t.template_key).sort())
       expect(rules.map(r=>[r.event_key,r.template_key]).sort()).toEqual(DEFAULT_EMAIL_EVENT_RULES.map(r=>[r.event_key,r.template_key]).sort())
       for (const table of ['user_permission_overrides','tenant_legal_overrides','tenant_contract_assignments','contract_offers']) {

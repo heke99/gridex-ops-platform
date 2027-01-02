@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 // R44.3 rad 145, 149, 150, 298: egna Z13S-begäranden och Z18S-avslut i S-läget för valt bolag.
 // Hållna begäranden avgörs av en person (bakåtdaterad start, Sak.S07, eller 21-dagarsregeln).
 // En person kontrollerar varje klar begäran och lämnar den till den befintliga utkorgen; meddelandet
@@ -128,7 +129,7 @@ export function SModeRequestList({ requests, ends, active, failed }: { requests:
     <section className="space-y-3 rounded border p-4" aria-label="Egna S-begäranden och avslut">
       <h2 className="text-lg font-medium">Begäranden och avslut från 1 april 2027</h2>
       <p>Kontrollera nätföretag, anläggning och start innan du lämnar en begäran till utkorgen. Alla kontroller görs om innan något läggs i kön.</p>
-      {failed ? <p role="alert">Begärandena kunde inte läsas med aktuell bolagsbehörighet.</p> : requests.length === 0 && ends.length === 0 && active.length === 0 ? <p>Inget väntar.</p> : (
+      {failed ? <p role="alert">{adminProblem('GX-EDIEL-D92', 'Begärandena kunde inte läsas med aktuell bolagsbehörighet.', 'access')}</p> : requests.length === 0 && ends.length === 0 && active.length === 0 ? <p>Inget väntar.</p> : (
         <ul className="divide-y">
           {requests.map(row => (
             <li key={row.id} className="space-y-2 py-2">

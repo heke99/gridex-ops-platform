@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { internalJobNames, type InternalJob } from '@/lib/analytics/internalJobs'
 import { supabaseService } from '@/lib/supabase/service'
 import { isUuid } from '@/lib/validation/uuid'
@@ -14,7 +15,7 @@ export async function internalJobPanel(actorUserId: string, selected: string | n
   })
   if (error?.code === '42501') return null
   if (error || !Array.isArray(data?.companies) || !Array.isArray(data?.jobs)) {
-    return <p role="alert">Status för interna körningar kunde inte läsas.</p>
+    return <p role="alert">{adminProblem('GX-SYSTEM-HEALTH-D159', 'Status för interna körningar kunde inte läsas.')}</p>
   }
   const companies: Company[] = data.companies
   const chosen = companies.find(c => c.id === companyId)

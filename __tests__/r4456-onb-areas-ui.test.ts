@@ -28,3 +28,15 @@ it('sparar flera områden för vald miljö med inloggad handläggare', async()=>
   await expect(saveAreasAction(form)).rejects.toThrow('saved=1')
   expect(rpc).toHaveBeenLastCalledWith('gridex_admin_set_supplier_areas_v1',{p_company_id:company,p_environment:'production',p_codes:['AAA','BBB'],p_actor_user_id:'handläggare'})
 })
+
+it('visar giltiga områden men markerar inte en skadad lista som klar', async()=>{
+  const area={code:'AAA',expected:true,consumption:'10001',production:'10001'}
+  rpc.mockResolvedValue({data:{expected:['AAA','BBB'],ready:true,areas:[{...area,code:17},area]}})
+  const html=renderToStaticMarkup(await Areas({company,env:'test'}))
+  expect(html).toContain('Förbrukning · 10001')
+  expect(html).toContain('GX-AREAS-ROW')
+  expect(html).toContain('AAA\nBBB</textarea>')
+  expect(await areasReady(company,'test')).toBe(false)
+  rpc.mockResolvedValue({data:{expected:['AAA',null],ready:true,areas:[area]}})
+  expect(renderToStaticMarkup(await Areas({company,env:'test'}))).not.toContain('<textarea')
+})

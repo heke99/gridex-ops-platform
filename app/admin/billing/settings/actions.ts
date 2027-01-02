@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { revalidatePath } from 'next/cache'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
@@ -146,7 +147,7 @@ async function deviationScope(formData: FormData): Promise<{ companyId: string; 
   if (!companyId) return { status: 'error', message: 'Välj ett bolag först.' }
   const shown = formData.getAll('expected_company_id')
   if (shown.length !== 1 || shown[0] !== companyId) {
-    return { status: 'error', message: 'Bolagsvalet har ändrats sedan sidan visades. Ladda om sidan och försök igen.' }
+    return { status: 'error', message: adminProblem('GX-BILLING-D23', 'Bolagsvalet har ändrats sedan sidan visades. Ladda om sidan och försök igen.', 'access') }
   }
   try {
     await requireCompanyOperationalForWrites(companyId)

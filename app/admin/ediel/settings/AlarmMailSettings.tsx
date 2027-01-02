@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { saveAlarmMailSettingsAction } from './alarm-mail-actions'
 import type { AlarmMailStatus } from '@/lib/ediel/operations/alarmMail'
 
@@ -22,7 +23,7 @@ export default function AlarmMailSettings({ status, companies, feedback }: {
         </p>
       </div>
       {feedback && Object.hasOwn(FEEDBACK, feedback) ? <p role={feedback === 'saved' ? 'status' : 'alert'} className="text-sm font-semibold text-slate-900">{FEEDBACK[feedback]}</p> : null}
-      {status === null ? <p role="alert" className="text-sm font-semibold text-red-800">Larmens e-postinställning kunde inte läsas.</p> : null}
+      {status === null ? <p role="alert" className="text-sm font-semibold text-red-800">{adminProblem('GX-EDIEL-D108', 'Larmens e-postinställning kunde inte läsas.')}</p> : null}
       {missing ? (
         <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-900">
           {status.recipientEmail

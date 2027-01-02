@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { assertCompanyRoleChangeAllowed } from '@/lib/tenant/roleChangeGuard'
 
@@ -423,7 +424,7 @@ async function resolveCompanyUserAccessInput(formData: FormData): Promise<Compan
   try {
     systemAccount = await isSystemAccountUserId(userId)
   } catch {
-    return { kind: 'refused', state: { ok: false, message: 'Användaren kunde inte kontrolleras. Försök igen.' } }
+    return { kind: 'refused', state: { ok: false, message: adminProblem('GX-COMPANY-SETTINGS-D42', 'Användaren kunde inte kontrolleras. Försök igen.') } }
   }
   if (systemAccount) return { kind: 'refused', state: { ok: false, message: USER_NOT_LINKED_MESSAGE } }
 

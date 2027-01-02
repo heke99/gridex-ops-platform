@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 // Internal implementation. Keep the general importer out of the Server Action manifest.
 // Only reviewEntry.ts can delegate here after checking the supplementary file format.
 
@@ -881,7 +882,7 @@ export async function verifyImportedGridOwnersAction(
     || report.eligible !== report.items.filter(row => row.reason === null).length
     || report.blocked !== report.items.length - report.eligible
     || (apply && (report.previewDigest !== digest || !report.receiptId || !uuid.test(report.receiptId)))) {
-    return { error: 'Svaret kunde inte läsas. Kontrollera granskningsloggen innan du försöker igen.' }
+    return { error: adminProblem('GX-EDIEL-D72', 'Svaret kunde inte läsas. Kontrollera granskningsloggen innan du försöker igen.', 'verify') }
   }
   if (apply) {
     revalidatePath('/admin/ediel/actors')

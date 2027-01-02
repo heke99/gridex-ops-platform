@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { z } from 'zod'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
@@ -28,7 +29,7 @@ export async function previewChangesAction(form:FormData):Promise<PreviewState> 
   if (!access?.userId || !access.roles.some(isPlatformSuperAdminRole)) return denied
   const ids = form instanceof FormData ? form.getAll('previewId') : []
   const id = z.uuid().safeParse(ids.length === 1 ? ids[0] : null)
-  if (!id.success) return { error:'Öppna en sparad jämförelse och försök igen.' }
+  if (!id.success) return { error:adminProblem('GX-EDIEL-D74', 'Öppna en sparad jämförelse och försök igen.', 'input') }
   try {
     const preview = await previewElectricityChanges(access.userId,id.data)
     const result=display.parse(preview)

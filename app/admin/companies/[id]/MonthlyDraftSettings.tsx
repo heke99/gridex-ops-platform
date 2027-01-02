@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import { readMonthlyDraftSettings } from '@/lib/billing/monthlyDraftSettings'
 import { setMonthlyDraftsAction } from './monthly-draft-actions'
@@ -5,7 +6,7 @@ import { setMonthlyDraftsAction } from './monthly-draft-actions'
 export default async function MonthlyDraftSettings({ companyId, actorUserId }: { companyId: string; actorUserId: string }) {
   const settings = await readMonthlyDraftSettings(companyId, actorUserId).catch(() => undefined)
   if (settings === null) return null
-  if (!settings) return <p role="alert">Inställningen för månadsfakturering kunde inte läsas. Ladda om bolagskortet.</p>
+  if (!settings) return <p role="alert">{adminProblem('GX-COMPANIES-D30', 'Inställningen för månadsfakturering kunde inte läsas. Ladda om bolagskortet.')}</p>
   const { version, enabled, active, needsIntegration, needsRenewal } = settings
   const paused = !active || needsIntegration || needsRenewal
   return (

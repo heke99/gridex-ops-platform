@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { supabaseService } from '@/lib/supabase/service'
 
 const labels = {
@@ -29,7 +30,7 @@ async function readCounts({ company, relation, actor }: Props): Promise<Record<s
 
 export async function HandoverFollowup(props: Props) {
   const data = await readCounts(props)
-  if (!data) return <p role="alert">Det gick inte att läsa bevakningarna för överlämningen. Försök igen.</p>
+  if (!data) return <p role="alert">{adminProblem('GX-EDIEL-D101', 'Det gick inte att läsa bevakningarna för överlämningen. Försök igen.')}</p>
 
   return <div className="mt-3 space-y-2 border-t pt-3">
     <h4 className="font-semibold">Att följa upp vid överlämningen</h4>

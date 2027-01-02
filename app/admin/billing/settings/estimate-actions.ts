@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { revalidatePath } from 'next/cache'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
@@ -23,10 +24,10 @@ async function scope(formData: FormData, permission: 'billing.settings.manage' |
   try { actor = await requireAdminActionAccess([permission]) } catch { return { refusal: 'Du får inte ändra uppgiften. Be en behörig kollega göra ändringen.' } }
   const { companyId } = await resolveAdminSelectedCompanyReadScope(actor, { allowMissing: true })
   if (!companyId || formData.get('expected_company_id') !== companyId) {
-    return { refusal: 'Bolagsvalet har ändrats sedan sidan visades. Ladda om sidan och försök igen.' }
+    return { refusal: adminProblem('GX-BILLING-D25', 'Bolagsvalet har ändrats sedan sidan visades. Ladda om sidan och försök igen.', 'access') }
   }
   try { await requireCompanyOperationalForWrites(companyId) } catch {
-    return { refusal: 'Det går inte att spara för det här bolaget just nu. Kontrollera bolagets status och försök igen.' }
+    return { refusal: adminProblem('GX-BILLING-D26', 'Det går inte att spara för det här bolaget just nu. Kontrollera bolagets status och försök igen.', 'access') }
   }
   return { actorUserId: actor.userId, companyId }
 }

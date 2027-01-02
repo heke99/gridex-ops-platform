@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { createHash } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
@@ -48,7 +49,7 @@ async function loadReview() {
 
 export async function reviewGridOwnerRoutes(_previous: RouteReviewState, form: FormData): Promise<RouteReviewState> {
   const current = await loadReview().catch(() => null)
-  if (!current) return { kind: 'error', message: 'Listan kunde inte läsas. Kontrollera din behörighet och försök igen.' }
+  if (!current) return { kind: 'error', message: adminProblem('GX-NETWORK-OWNERS-D129', 'Listan kunde inte läsas. Kontrollera din behörighet och försök igen.', 'access') }
   if (current.kind === 'error') return current
   if (form.get('action') === 'preview') return current.preview
   if (form.get('action') !== 'approve' || !current.batch.length || form.get('proof') !== current.preview.proof) {

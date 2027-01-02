@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import { invoicePeriodLastDay } from '@/lib/billing/invoicePaymentPeriod'
 import Link from 'next/link'
 import { consolidatedInvoiceStatuses, readConsolidatedInvoiceReviewsForAdmin } from '@/lib/billing/consolidatedInvoiceAdmin'
@@ -27,7 +28,7 @@ export default async function ConsolidatedInvoiceReview(props: Props) {
   const { companyId, billingMonth, customerId, afterInvoiceId, canApprove, canPrepareCorrection, paymentPeriod, feeLockedInvoiceId } = props
   const rows = await readConsolidatedInvoiceReviewsForAdmin({ companyId, billingMonth, customerId, afterInvoiceId })
   if (rows === null) {
-    return <p role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Samlingsfakturorna kunde inte läsas. Försök igen.</p>
+    return <p role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{adminProblem('GX-BILLING-D5', 'Samlingsfakturorna kunde inte läsas. Försök igen.')}</p>
   }
   if (rows.length === 0) return null
   const visible = rows.slice(0, 20)

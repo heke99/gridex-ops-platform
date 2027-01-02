@@ -1,4 +1,5 @@
 'use server'
+import { adminProblem } from '@/lib/admin/adminProblem'
 
 import { revalidatePath } from 'next/cache'
 import { canOpenCustomerDetail } from '@/lib/admin/accessModel'
@@ -56,6 +57,6 @@ export async function searchMailPoints(companyId: string, messageId: string, _pr
     const more = labels.length > 25 || groups.some(group => group.more)
     return { labels: labels.slice(0, 25), message: !labels.length ? none : more ? 'Fler träffar finns. Skriv mer för att hitta rätt.' : 'Sökningen är klar.' }
   } catch {
-    return { labels: [], message: 'Sökningen kunde inte göras. Försök igen.' }
+    return { labels: [], message: adminProblem('GX-MAIL-REPLY-D123', 'Sökningen kunde inte göras. Försök igen.') }
   }
 }

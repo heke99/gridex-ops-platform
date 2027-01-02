@@ -8,9 +8,9 @@ export async function listArchiveAction(companyId:string, userId:string, after:s
   try {
     const access = await archiveContext()
     if (!access?.canRead || access.companyId !== companyId || access.userId !== userId) return denied
-    if (after !== null && !isUuid(after)) return unavailable
+    if (after !== null && !isUuid(after)) return unavailable()
     return await archiveList(access.companyId,after)
-  } catch { return unavailable }
+  } catch { return unavailable() }
 }
 
 export async function readArchiveAction(form:FormData) {
@@ -18,5 +18,5 @@ export async function readArchiveAction(form:FormData) {
     const access = await archiveContext()
     if (!access?.canRead || access.companyId !== form.get('companyId') || access.userId !== form.get('userId')) return denied
     return await archiveRead(access.companyId,form)
-  } catch { return unavailable }
+  } catch { return unavailable() }
 }

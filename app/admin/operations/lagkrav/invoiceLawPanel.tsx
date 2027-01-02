@@ -1,3 +1,4 @@
+import { adminProblem } from '@/lib/admin/adminProblem'
 import Link from 'next/link'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { INVOICE_REFERENCE_LABELS, readInvoiceReference, type InvoiceReferenceView } from '@/lib/billing/invoiceReferenceModel'
@@ -24,7 +25,7 @@ export async function invoiceLawPanel(input: {
   canOpenSettings: boolean
   canCreateVersion: boolean
 }) {
-  const unread = <p role="alert" className="text-sm text-red-900">Uppgifterna kunde inte läsas. Ladda om sidan.</p>
+  const unread = () => <p role="alert" className="text-sm text-red-900">{adminProblem('GX-OPERATIONS-D136', 'Uppgifterna kunde inte läsas. Ladda om sidan.')}</p>
   const [reference, fees] = await Promise.all([
     loadReference(input.db, input.companyId).catch(() => null),
     input.canReadContracts
@@ -37,7 +38,7 @@ export async function invoiceLawPanel(input: {
       <section aria-labelledby="fakturans-hanvisningar" className="space-y-3">
         <h2 id="fakturans-hanvisningar" className="text-lg font-semibold">Fakturans hänvisningar</h2>
         <p className="text-sm text-slate-600">Uppgifterna sparas på bolaget. De läggs inte på fakturan ännu.</p>
-        {!reference ? unread : reference.missing.length ? (
+        {!reference ? unread() : reference.missing.length ? (
           <ul className="list-disc pl-5 text-sm text-red-900">{reference.missing.map(field => <li key={field}>{INVOICE_REFERENCE_LABELS[field]}: saknas</li>)}</ul>
         ) : <p className="text-sm">Alla uppgifter finns.</p>}
         {input.canOpenSettings ? <Link href="/admin/billing/settings#invoice-reference-heading" className="inline-flex text-sm font-semibold text-emerald-800 underline">Öppna fakturainställningarna</Link> : null}
@@ -46,7 +47,7 @@ export async function invoiceLawPanel(input: {
         <section aria-labelledby="fakturaavgift" className="space-y-3">
           <h2 id="fakturaavgift" className="text-lg font-semibold">Avtal där fakturaavgiften inte tas ut</h2>
           <p className="text-sm text-slate-600">{INVOICE_FEE_NOTICE}</p>
-          {!fees ? unread : (
+          {!fees ? unread() : (
             <>
               {fees.offers.length ? (
                 <div className="rounded border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
