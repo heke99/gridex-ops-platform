@@ -635,7 +635,7 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  title: 'Ej matchade utskick',
  count: unresolvedOutbound.length,
  description:
- 'Utskick som saknar tydlig mottagare, kanal eller rutt. Dessa bör hanteras innan automationsflödet fortsätter.',
+ 'Utskick som saknar tydlig mottagare, kanal eller sändningsväg. Dessa bör hanteras innan automationsflödet fortsätter.',
  href: '/admin/outbound/unresolved',
  cta: 'Lös matchning',
  tone: 'danger' as const,
@@ -725,7 +725,7 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  <KpiCard
  label="Ej matchade utskick"
  value={unresolvedOutbound.length}
- hint="Utskick som saknar fungerande rutt eller mottagare."
+ hint="Utskick som saknar fungerande sändningsväg eller mottagare."
  tone={unresolvedOutbound.length > 0 ? 'danger' : 'neutral'}
  />
  <KpiCard

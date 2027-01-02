@@ -23,7 +23,7 @@ type Batch4CRoleActionRow = Batch3RoleActionRow
 const ROLE_TESTS = [
  {
  role: 'Superadmin',
- mustAllow: ['Se Bolag A och Bolag B', 'Skapa/pausa bolag', 'Felsöka imports, kunder, driftuppgifter och fakturering över alla tenants'],
+ mustAllow: ['Se Bolag A och Bolag B', 'Skapa/pausa bolag', 'Felsöka importer, kunder, driftuppgifter och fakturering för alla bolag'],
  mustBlock: ['Oavsiktlig ändring utan audit log'],
  },
  {

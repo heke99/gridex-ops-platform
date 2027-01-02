@@ -91,7 +91,7 @@ export default async function AdminEdielAnvisningarPage() {
  <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
  <div className="font-semibold">1. Kärnflöden</div>
  <p className="mt-1">
- PRODAT Z03/Z05/Z09, UTILTS E66, CONTRL, APERAK, UTILTS_ERR och
+ Avtalsmeddelanden Z03/Z05/Z09, mätvärden E66, CONTRL, APERAK, felsvar för mätvärden och
  AI/BI-listor.
  </p>
  </div>

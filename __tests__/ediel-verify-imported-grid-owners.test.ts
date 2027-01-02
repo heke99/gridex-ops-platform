@@ -124,7 +124,7 @@ describe('Gemensam bekräftelse av importerade nätägare', () => {
     const shown = renderToStaticMarkup(createElement(ImportedGridOwnerSummary, { report: preview }))
     expect(shown).toContain(sha)
     expect(shown).toContain('Ett giltigt mottagarcertifikat')
-    expect(shown).toContain('Klarar äldre kontroll för PRODAT och UTILTS')
+    expect(shown).toContain('Klarar äldre kontroll för avtalsärenden och mätvärden')
     expect(shown).toContain('Jämförelse med tidigare import')
     expect(shown).not.toMatch(/kan godkännas/i)
     expect(JSON.stringify(preview)).not.toContain('bolag@prov.test')

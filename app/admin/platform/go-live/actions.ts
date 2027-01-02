@@ -141,7 +141,7 @@ export async function verifyTenantWebsiteGoLiveAction(formData: FormData) {
     finish(
       companyId,
       'blocked',
-      'Ingen hemside-API-klient finns ännu. Skapa först tenant_website-klienten från API-klientsidan så att den nya nyckeln kan visas exakt en gång, och kör därefter verifieringen här.',
+      'Ingen hemside-API-klient finns ännu. Skapa först webbklienten från API-klientsidan så att den nya nyckeln kan visas exakt en gång, och kör därefter verifieringen här.',
     )
   }
 

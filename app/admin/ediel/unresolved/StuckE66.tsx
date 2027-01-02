@@ -25,7 +25,7 @@ export default function StuckE66({ items, companyId, notice, oldReplies = 0 }: {
       {item.canRetry ? <Decision item={item} companyId={companyId} decision="retry" button="Pröva om filen"
         text="Filen prövas från originalet mot dagens uppgifter. Varje timme får kunden i sin leveransperiod. Sparade värden ändras inte." /> : null}
       {item.rejectCode && item.rejectText ? <Decision item={item} companyId={companyId} decision="reject" code={item.rejectCode} button="Värdet kan inte lagras"
-        text={`Nätägaren får UTILTS-ERR med koden ${item.rejectText}. Inga värden från serien lagras. Beslutet kan inte ångras.`} /> : null}
+        text={`Nätägaren får felsvar för mätvärden med koden ${item.rejectText}. Inga värden från serien lagras. Beslutet kan inte ångras.`} /> : null}
       {item.canClose && !item.rejectCode ? <Decision item={item} companyId={companyId} decision="close" button="Avsluta med skäl"
         text={(item.cause === 'e66_request_not_updated' || item.cause === 'e66_older_value_applies' ? 'Mätvärdena och svaren står kvar.' : item.answered ? item.replyRequested ? 'Inga fler mätvärden läses in. Svaret till nätägaren ändras inte.' : 'Inga fler mätvärden läses in. Nätägaren får inget svar.'
           : 'Inga fler mätvärden läses in och nätägaren får inget svar.')

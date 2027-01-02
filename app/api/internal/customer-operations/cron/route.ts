@@ -197,7 +197,9 @@ async function run(request: NextRequest) {
   }))
 
   // Nekade och obesvarade begäranden om mätvärden: ärende, mejl, påminnelser och svar.
-  const meteringMailCases = await step('meteringMailCases', () => runMeteringMailSweep({ limit: Math.min(requestedLimit, 25) }))
+  const mailSweep = await step('meteringMailCases', () => runMeteringMailSweep({ limit: Math.min(requestedLimit, 25) }))
+  const mailErrors = 'errors' in mailSweep && Array.isArray(mailSweep.errors) ? mailSweep.errors.length : 0
+  const meteringMailCases = mailErrors ? { ...mailSweep, errors: ['metering_mail_processing_failed'], errorCount: mailErrors } : mailSweep
 
   // Becoming the active electricity supplier is a market-state transition,
   // not an ACK transition. Run only with a verified automation actor; the
@@ -303,8 +305,11 @@ async function run(request: NextRequest) {
       { status: 503 },
     )
   }
+  const retryErrors = 'errors' in customerOperations && Array.isArray(customerOperations.errors) && customerOperations.errors.length > 0
   const partialSteps = [
-    ...(positive(customerOperations, 'failed', 'statusNotPersisted', 'followUpEventFailures') ? ['customerOperations'] : []),
+    ...(positive(exactAddressResolution, 'errors') ? ['exactAddressResolution'] : []),
+    ...(mailErrors ? ['meteringMailCases'] : []),
+    ...((positive(customerOperations, 'failed', 'statusNotPersisted', 'followUpEventFailures') || retryErrors) ? ['customerOperations'] : []),
     ...(positive(supplierSwitchActivations, 'failed') ? ['supplierSwitchActivations'] : []),
   ]
   if (partialSteps.length > 0) {

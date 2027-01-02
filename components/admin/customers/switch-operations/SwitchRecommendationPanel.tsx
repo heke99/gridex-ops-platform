@@ -289,7 +289,7 @@ export default function SwitchRecommendationPanel({
  </div>
  <div className="mt-3 space-y-2 text-sm text-slate-700 ">
  <div>
- saknade rutter:{' '}
+ saknade sändningsvägar:{' '}
  <span className="font-semibold text-slate-900 ">
  {recommendation.unresolvedCount}
  </span>

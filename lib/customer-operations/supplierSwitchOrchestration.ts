@@ -408,7 +408,7 @@ export async function ensureSupplierSwitchRequestForReadySite(
       meteringPoint: null,
       readiness: null,
       requestedStartDate: null,
-      blockers: [{ code: 'site_not_found_or_wrong_tenant', message: 'Anläggningen kunde inte hittas i rätt tenant.' }],
+      blockers: [{ code: 'site_not_found_or_wrong_tenant', message: 'Anläggningen kunde inte hittas i rätt bolag.' }],
     }
   }
 

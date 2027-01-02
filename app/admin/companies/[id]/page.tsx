@@ -490,7 +490,7 @@ function CompanySetupControlPanel({
           title="Juridik"
           status={legalReady ? (legalDefaultStatus.usingGridexDefaults ? 'Gridex standard' : 'Egen juridik') : 'Saknas'}
           tone={legalReady ? 'green' : 'red'}
-          description={legalReady ? 'Publicerade juridiska texter finns och snapshots påverkar inte historiska avtal.' : `Saknas: ${missingLegal.join(', ') || 'juridiska texter'}. Skapa standardpaket eller publicera egna versioner.`}
+          description={legalReady ? 'De juridiska texterna är publicerade. Äldre avtal behåller sina tidigare villkor.' : `Saknas: ${missingLegal.join(', ') || 'juridiska texter'}. Skapa standardpaket eller publicera egna versioner.`}
           href="#legal-master"
           actionLabel="Hantera juridik"
         />

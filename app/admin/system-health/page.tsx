@@ -260,7 +260,7 @@ export default async function SystemHealthPage({ searchParams }: {
         <Card label="Fastnade utskick" value={failedJobs} hint="Utskick som behöver nytt försök eller hantering" danger />
         {isPlatformAdmin ? (
           <>
-            <Card label="Saknade rutter" value={missingRoutes} hint="Aktörsrutter saknas eller är overifierade" danger />
+            <Card label="Saknade sändningsvägar" value={missingRoutes} hint="Sändningsvägar saknas eller behöver kontrolleras" danger />
             <Card label="Importkonflikter" value={importIssues} hint="Konflikter i aktörs- och masterdata" danger />
             <Card label="Händelser som gett upp" value={deadEvents} hint="Interna händelser som inte levererades efter alla försök" danger />
             <Card label="DB-varningar" value={dbSecurityWarnings} hint="RLS, anon-behörigheter och security definer" danger />

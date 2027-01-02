@@ -202,7 +202,7 @@ export async function createInvoiceTestCustomerAction(formData: FormData) {
     revalidatePath(WORKSPACE)
     workspaceRedirect({
       status: 'success',
-      message: `Testkund ${customer.customer_number ?? customer.id} skapades. Avtalet väntar osignerat tills EDIFACT-importen har bundit den riktiga testmätpunkten; därefter signeras det canonical före mätvärdesingest.`,
+      message: `Testkund ${customer.customer_number ?? customer.id} skapades. Avtalet signeras när testets mätpunkt har kopplats till det, innan mätvärdena läses in.`,
       companyId,
       customerId: customer.id,
     })
@@ -263,7 +263,7 @@ export async function importInvoiceTestEdifactAction(formData: FormData) {
       ?? 'okänd'
     workspaceRedirect({
       status: 'success',
-      message: `${scenario} verifierad end-to-end: UTILTS → masterdata (${parsedIdentity}) → ${last.runtime.meteringValueIds.length} mätvärde(n) → ${last.runtime.totalKwh} kWh → billing → låst pricing → faktura ${last.runtime.customerInvoiceId}.`,
+      message: `${scenario} verifierad end-to-end: mätvärden → masterdata (${parsedIdentity}) → ${last.runtime.meteringValueIds.length} mätvärde(n) → ${last.runtime.totalKwh} kWh → billing → låst pricing → faktura ${last.runtime.customerInvoiceId}.`,
       companyId,
       customerId,
       traceHref: traceHref({ edielMessageId: last.edielMessageId, billingMonth, underlayId: last.runtime.billingUnderlayId }),
@@ -296,7 +296,7 @@ export async function rerunInvoiceTestMessageAction(formData: FormData) {
     revalidatePath(WORKSPACE)
     workspaceRedirect({
       status: 'success',
-      message: `Befintlig test-UTILTS verifierades om genom samma fakturakedja: ${result.totalKwh} kWh, faktura ${result.customerInvoiceId}.`,
+      message: `Testets mätvärden kontrollerades på nytt i samma fakturaflöde: ${result.totalKwh} kWh, faktura ${result.customerInvoiceId}.`,
       companyId,
       customerId,
       traceHref: traceHref({ edielMessageId, billingMonth, underlayId: result.billingUnderlayId }),

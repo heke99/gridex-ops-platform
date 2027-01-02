@@ -127,7 +127,7 @@ async function ensureCustomerInfoRequest(input: {
     requestType: input.requestType,
     targetPartyType: input.targetPartyType ?? 'grid_owner',
     requestedDataCategories: input.requestedDataCategories,
-    notes: 'Skapad av Batch 2B automationsmotor. Granska och skicka när fullmakt/rutt är klar.',
+    notes: 'Skapad av Batch 2B automationsmotor. Granska och skicka när fullmakt/sändningsväg är klar.',
     automationKey: input.automationKey,
     automationOrigin: 'batch_2b_operations',
   })

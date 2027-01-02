@@ -38,7 +38,7 @@ function failureText(error: unknown): string {
   if (text.includes('ediel_production_completion_not_pending')) return 'Inget godkännande väntar på att slutföras. Läs om sidan.'
   if (/version_conflict|activation_state_invalid/.test(text)) return 'Bolagets läge ändrades under tiden. Ladda om sidan och försök igen.'
   if (text.includes('held_messages_unconfirmed')) return HELD
-  if (text.includes('selection_not_approved')) return 'Rollen, koden eller rutten är inte längre godkänd. Ladda om sidan och försök igen.'
+  if (text.includes('selection_not_approved')) return 'Rollen, koden eller sändningsvägen är inte längre godkänd. Ladda om sidan och försök igen.'
   if (text.includes('evidence_not_ready')) return 'Ett obligatoriskt bevis gäller inte längre. Ladda om sidan och se vilket.'
   if (text.includes('ediel_outbox_')) return 'Ett meddelande som spärren har stoppat saknar uppgifter och kan inte köas igen.'
   if (/readiness|snapshot|dry_run/.test(text)) return 'Kontrollen eller provkörningen är inte längre aktuell. Ladda om sidan och försök igen.'

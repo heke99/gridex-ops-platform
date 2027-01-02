@@ -19,7 +19,7 @@ export default async function EdielReportingPermissionForm({run}:{run:EdielTestR
  <p className="mt-2 text-sm text-slate-700">Bedöm det valda testunderlaget. Tider anges i fast svensk standardtid (UTC+1). Referenser skapas av systemet och gäller endast testkörningen. Spara eller rensa ändrar bara underlaget; skapa och skicka filen med körningens separata knapp.</p>
  <div className="mt-3 rounded-lg bg-slate-50 p-3 text-sm">
  {review.state==='missing'&&<p>Inget sparat rapporteringsunderlag. Fyll i en ny bedömning.</p>}
- {review.state==='unusable'&&<p>Underlaget kan inte användas. Sparade uppgifter är ogiltiga eller stämmer inte med aktuell källa och rutt. Kontrollera underlaget och gör en ny bedömning; tidigare uppgifter fylls inte i.</p>}
+ {review.state==='unusable'&&<p>Underlaget kan inte användas. Sparade uppgifter är ogiltiga eller stämmer inte med aktuell källa och sändningsväg. Kontrollera underlaget och gör en ny bedömning; tidigare uppgifter fylls inte i.</p>}
  {review.entry&&<><p>{saved?'Sparad bedömning':'Underlaget är rensat'}. Aktuell revision: <span className="break-all font-mono">{review.entry.factsRevision}</span></p><p>{saved?'Källanteckning':'Orsak till rensning'}: {review.entry.sourceNote}</p></>}
  {saved&&<p>Fälten visar den sparade bedömningen. Behåll datumankaret för oförändrat slutdatum; beräkna om endast vid en uttrycklig ny bedömning. Skapa och skicka kontrollerar alltid underlaget på nytt.</p>}
  </div>

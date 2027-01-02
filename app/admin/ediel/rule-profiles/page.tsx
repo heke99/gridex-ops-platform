@@ -160,7 +160,7 @@ export default async function EdielRuleProfilesPage({ searchParams }: { searchPa
     <div className="min-h-screen bg-slate-50">
       <AdminHeader
         title="Ediel regelprofiler"
-        subtitle="Field Matrix-import + canonical rulebook. Enkel vy, tekniska detaljer bakom granskning."
+        subtitle="Importera fältkrav och granska reglerna."
         userEmail={context.email}
         workspaceName="Gridex Platform"
         workspaceMode="platform"
@@ -173,7 +173,7 @@ export default async function EdielRuleProfilesPage({ searchParams }: { searchPa
               <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-900">Batch 4 · Rulebook</p>
               <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950">Regelprofiler för test och produktion</h1>
               <p className="mt-3 max-w-4xl text-sm font-semibold leading-6 text-slate-700">
-                En gemensam engine används för både Edielportalen och live. Field Matrix kan importeras och aktiveras, men canonical safety rules kan inte skrivas över av admin.
+                En gemensam engine används för både Edielportalen och live. Field Matrix kan importeras och aktiveras, men safety rules kan inte skrivas över av admin.
               </p>
             </div>
             <Link href="/admin/ediel/certification" className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white hover:bg-emerald-800">Öppna certifiering</Link>
@@ -184,7 +184,7 @@ export default async function EdielRuleProfilesPage({ searchParams }: { searchPa
           <SimpleStat label="Profiler" value={dashboard.profiles.length} />
           <SimpleStat label="Aktiva versioner" value={activeCount} />
           <SimpleStat label="I review" value={reviewCount} />
-          <SimpleStat label="Canonical regler" value={canonical.rules.length} />
+          <SimpleStat label="Grundregler" value={canonical.rules.length} />
           <SimpleStat label="Konflikter" value={conflictCount} />
         </section>
 
@@ -220,7 +220,7 @@ export default async function EdielRuleProfilesPage({ searchParams }: { searchPa
               </label>
               <label className="text-xs font-black uppercase tracking-[0.14em] text-slate-600">
                 Källdokument
-                <input aria-label="Källdokument" name="sourceDocument" defaultValue={`PRODAT ${edition.guideVersion} / APERAK 16.B`} className="mt-1 block w-full rounded-2xl border border-slate-300 px-3 py-2 text-sm normal-case tracking-normal" />
+                <input aria-label="Källdokument" name="sourceDocument" defaultValue={`Avtalsärenden ${edition.guideVersion} / APERAK 16.B`} className="mt-1 block w-full rounded-2xl border border-slate-300 px-3 py-2 text-sm normal-case tracking-normal" />
               </label>
               <label className="text-xs font-black uppercase tracking-[0.14em] text-slate-600">
                 Källversion

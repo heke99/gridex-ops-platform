@@ -208,7 +208,7 @@ export async function resolveEffectiveSystemTestCertificateId(params: {
   } catch (error) {
     unstable_rethrow(error)
     throw new Error(
-      `Krypterat PRODAT-test kräver mottagarens publika certifikat. Systemet hittade inget användbart lokalt certifikat${existingLookupError ? ` (${existingLookupError})` : ""} och försökte hämta från Expisoft med mail=${params.portalEmail}, men lookup misslyckades: ${errorMessage(error)}`,
+      `Krypterat test av avtalsmeddelanden kräver mottagarens publika certifikat. Systemet hittade inget användbart lokalt certifikat${existingLookupError ? ` (${existingLookupError})` : ""} och försökte hämta från Expisoft med mail=${params.portalEmail}, men lookup misslyckades: ${errorMessage(error)}`,
     );
   }
 
@@ -221,7 +221,7 @@ export async function resolveEffectiveSystemTestCertificateId(params: {
   );
   if (!effectiveCertificateId) {
     throw new Error(
-      `Krypterat PRODAT-test kräver mottagarens publika certifikat. Systemet hittade inget användbart lokalt certifikat${existingLookupError ? ` (${existingLookupError})` : ""} och försökte hämta från Expisoft med mail=${params.portalEmail} (${lookupResult.ldapUrl}) men hittade inget giltigt certifikat. Hittade ${lookupResult.certificatesFound} certifikat.`,
+      `Krypterat test av avtalsmeddelanden kräver mottagarens publika certifikat. Systemet hittade inget användbart lokalt certifikat${existingLookupError ? ` (${existingLookupError})` : ""} och försökte hämta från Expisoft med mail=${params.portalEmail} (${lookupResult.ldapUrl}) men hittade inget giltigt certifikat. Hittade ${lookupResult.certificatesFound} certifikat.`,
     );
   }
 
@@ -447,7 +447,7 @@ export async function upsertSimpleActorSetting(params: {
     .eq("actor_role", actorRole)
     .maybeSingle();
   if (identity.error) throw identity.error;
-  if (!identity.data?.profile_id) throw new Error("Canonical testprofil kunde inte verifieras efter sparning.");
+  if (!identity.data?.profile_id) throw new Error("Det gick inte att kontrollera testinställningarna efter att de sparades.");
   return String(identity.data.profile_id);
 }
 

@@ -249,7 +249,7 @@ it('två roller: alla rutor ikryssade räcker, elhandlaren får vägen, energitj
   expect(await capability('esco')).toMatchObject({ ready: false, missing: ['production_route_missing'], routes: [] })
   expect(await panel(true)).toContain('Energitjänst, mätvärden: väntar.')
   const roles = await rolesPanel()
-  expect(roles).toContain('Energitjänst, mätvärden: väntar.'); expect(roles).not.toContain('Skapa rutten')
+  expect(roles).toContain('Energitjänst, mätvärden: väntar.'); expect(roles).not.toContain('Skapa sändningsvägen')
   // Samma kontroll som körs när meddelandet hämtas för sändning.
   const [route] = await metering()
   expect(await delivery(route, '23-DDQ-E66-S')).toBe(true)

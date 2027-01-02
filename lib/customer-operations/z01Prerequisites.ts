@@ -324,7 +324,7 @@ export async function evaluateZ01Prerequisites(
     blockerCode,
     blockerReason,
     nextRequiredAction: relationshipMismatch
-      ? "Granska tenant-, kund- och anläggningskopplingen innan processen återupptas."
+      ? "Granska bolag-, kund- och anläggningskopplingen innan processen återupptas."
       : Z01_FACILITY_IDENTIFIER_NEXT_ACTION,
     routeResolutionStatus: relationshipMismatch
       ? "site_customer_mismatch"

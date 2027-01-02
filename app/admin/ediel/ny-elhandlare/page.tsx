@@ -169,9 +169,9 @@ async function Guide({company,env,userId,superAdmin,params}:{superAdmin:boolean;
       <p>Faktureringspartner · {selectedProvider ? selectedProvider+' ('+(connection?.status || missing)+')' : missing}</p>
       <p>Välj rätt bolag innan du öppnar <Link className="underline" href="/admin/billing/integrations">Faktureringspartner</Link>. Utskick godkänns separat.</p>
     </>},
-    ...env==='production' ? [{title:'Förbered rutter',owner:'Superadministratören',done:!!profile.data?.is_enabled,body:<>
-      <p>Förbered PRODAT och UTILTS för bolagets registrerade roller. Sändning kräver separat godkännande för drift efter provkörningen.</p>
-      {profile.data?.is_enabled ? <p>Rutterna är förberedda.</p>
+    ...env==='production' ? [{title:'Förbered sändningsvägar',owner:'Superadministratören',done:!!profile.data?.is_enabled,body:<>
+      <p>Förbered avtalsärenden och mätvärden för bolagets registrerade roller. Sändning kräver separat godkännande för drift efter provkörningen.</p>
+      {profile.data?.is_enabled ? <p>Sändningsvägarna är förberedda.</p>
         : !profile.data ? <p>Registrera identitet och roller först.</p>
         : !own && !(represented && r?.is_enabled) ? <p>Aktivera uppdraget först.</p>
         : superAdmin && <form action={createProductionRouteFromWizardAction}>
@@ -179,7 +179,7 @@ async function Guide({company,env,userId,superAdmin,params}:{superAdmin:boolean;
           <input type="hidden" name="from_onboarding" value="true"/>
           <input type="hidden" name="message_family" value="PRODAT"/>
           <input type="hidden" name="message_family" value="UTILTS"/>
-          <button className={button}>Förbered rutter</button>
+          <button className={button}>Förbered sändningsvägar</button>
         </form>}
     </>}] : [],
     {title:'Aktörstest',owner:'Bolaget och superadministratören',done:tests.done,body:<>
@@ -195,8 +195,8 @@ async function Guide({company,env,userId,superAdmin,params}:{superAdmin:boolean;
   const selected = steps.find(s=>s.title===params.step) ?? steps.find(s=>!s.done) ?? steps[steps.length-1]
   return <>
     {params.error==='areas' ? <p role="alert">Ange minst ett nätområde. Kontrollera koderna och försök igen.</p> : params.error && <p role="alert">Kunde inte spara alla uppgifter. Kontrollera bolagets verifierade aktör, roller och startdag.</p>}
-    {params.status==='created' && <p role="status">Rutterna är förberedda. Fortsätt med aktörstestet.</p>}
-    {(params.status==='failed' || params.status==='blocked') && <p role="alert">Rutterna kunde inte förberedas. Kontrollera uppdrag, roller, adresser och startdag.</p>}
+    {params.status==='created' && <p role="status">Sändningsvägarna är förberedda. Fortsätt med aktörstestet.</p>}
+    {(params.status==='failed' || params.status==='blocked') && <p role="alert">Sändningsvägarna kunde inte förberedas. Kontrollera uppdrag, roller, adresser och startdag.</p>}
     {params.saved && <p role="status">{params.step==='Balansansvar'?'Nätområdena är sparade.':'Utkastet är sparat.'}</p>}
     {params.prepared && <p role="status">Bolaget är registrerat och avstängt.</p>}
     <nav aria-label="Steg" className="flex flex-wrap gap-3">{steps.map((s,i)=><Link key={s.title} className={selected===s?button:input} aria-current={selected===s?'step':undefined} href={url+'&step='+encodeURIComponent(s.title)}>{i+1}. {s.title}{s.done?' ✓':''}</Link>)}</nav>

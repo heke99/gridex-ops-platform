@@ -279,7 +279,7 @@ export default async function AdminEdielMessagesPage({
  <div>
  <h1 className="text-xl font-semibold text-slate-900">Meddelandevy</h1>
  <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-700">
- Hämta mejl och öppna det inkommande PRODAT- eller UTILTS-meddelandet. Kontrollera befintliga svar innan du skapar ett nytt.
+ Hämta mejl och öppna det inkommande meddelandet om avtalet eller mätvärdena. Kontrollera tidigare svar innan du skapar ett nytt.
  </p>
  </div>
 
@@ -353,7 +353,7 @@ export default async function AdminEdielMessagesPage({
 
  {isInboundUtilts ? (
  <div className="mt-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
- Inkommande mätvärden: {statusUnavailable || heldOriginalIds.length > 0 ? 'Kvittensstatus hålls för granskning.' : hasTgtResponse ? 'Svar finns redan. Skicka befintlig CONTRL/APERAK/UTILTS_ERR nedan.' : 'Öppna meddelandet eller välj Skapa svar.'}
+ Inkommande mätvärden: {statusUnavailable || heldOriginalIds.length > 0 ? 'Kvittensstatus hålls för granskning.' : hasTgtResponse ? 'Svar finns redan. Skicka det befintliga svaret nedan.' : 'Öppna meddelandet eller välj Skapa svar.'}
  </div>
  ) : null}
 

@@ -74,7 +74,7 @@ export function getSupplierSwitchActivationReadiness(
       code: 'not_accepted',
       effectiveStartDate,
       marketDate,
-      reason: 'Leverantörsbytet måste vara affärsmässigt bekräftat av nätägaren med inbound PRODAT Z04.',
+      reason: 'Nätägaren måste bekräfta leverantörsbytet med ett svar (Z04).',
     }
   }
 
@@ -94,7 +94,7 @@ export function getSupplierSwitchActivationReadiness(
       code: 'missing_z04_confirmation',
       effectiveStartDate,
       marketDate,
-      reason: 'Accepted-status saknar korrelerad inbound PRODAT Z04 och får inte aktivera leveransen.',
+      reason: 'Bytet är markerat som godkänt men nätägarens svar (Z04) saknas för det här ärendet. Leveransen får inte starta.',
     }
   }
 

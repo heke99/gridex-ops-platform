@@ -51,6 +51,9 @@ beforeAll(async () => {
   await applyForwardMigration(db, '20270120679901_case_read_policies_once_per_query')
   await applyForwardMigration(db, '20270120679902_customer_metering_days')
   await applyForwardMigration(db, '20270120680642_automatic_refusals')
+  await applyForwardMigration(db, '20270120680706_z04_response_cases')
+  await applyForwardMigration(db, '20270120680712_case_overview_classification')
+  await applyForwardMigration(db, '20270120680713_import_progress_read')
   // Registren som händelselagringen kräver fylls av migreringar och finns inte i schemafilen.
   await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
   await db.exec('set row_security = on')
@@ -62,6 +65,11 @@ beforeAll(async () => {
     insert into public.admin_users(user_id,role,is_active) values ('${SUPER}','super_admin',true);
     insert into public.company_memberships(company_id,user_id,membership_role,role_key,status,is_active) values
       ('${A}','${OWNER_A}','owner','company_owner','active',true),('${B}','${OWNER_B}','owner','company_owner','active',true);
+    insert into public.permissions(key,name,is_active) values ('metering.read','Läsa mätvärden',true) on conflict do nothing;
+    insert into public.user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active)
+      select m.user_id,m.company_id,p.id,p.key,'allow','active',true
+      from public.company_memberships m cross join public.permissions p
+      where p.key='metering.read' and m.user_id in ('${OWNER_A}','${OWNER_B}');
     insert into public.grid_owners(id,name,owner_code) values ('${GRID}','Provnät','PROV');
     insert into public.customers(id,company_id,customer_number,first_name,last_name,status) values ('${ANNA}','${A}','A-1','Anna','Prov','active'),
       ('${BO}','${B}','B-1','Bo','Prov','active'),('${HIDDEN}','${A}','A-2','Skyddad','Person','active'),('${GONE}','${A}','A-3','Arkiverad','Kund','archived');
@@ -133,6 +141,13 @@ describe('flikar, antal och filter', () => {
 })
 
 describe('bolagsgräns, roller och skyddade kunder', () => {
+  it('prövar behörighet även när ingen import pågår', async () => {
+    const progress = (user: string) => as(user, () =>
+      db.query('select * from public.gridex_read_staff_e66_import_progress_v1($1)', [A]))
+    await expect(progress(OWNER_A)).resolves.toMatchObject({ rows: [] })
+    await expect(progress(OWNER_B)).rejects.toThrow('e66_staff_import_progress_forbidden')
+  })
+
   it('ger bolagsägaren bara sitt eget bolag, även när ett annat bolag efterfrågas', async () => {
     expect((await list(OWNER_A, { company: null })).rows.every(row => row.company_id === A)).toBe(true)
     for (const ask of [{ company: B }, { company: B, customer: BO, tab: 'arkiv' }]) expect(await list(OWNER_A, ask)).toBeNull()

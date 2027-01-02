@@ -1019,7 +1019,7 @@ export async function requireScopedEdielTestRunForAction(
     .maybeSingle();
   if (error) throw error;
   if (!data || typeof data.company_id !== "string" || !data.company_id) {
-    throw new Error("Testkörningen saknar giltig tenantkoppling");
+    throw new Error("Testkörningen saknar giltig bolagskoppling");
   }
   await assertUserCanOperateCompany(context.userId, data.company_id);
   return data as import("@/lib/ediel/types").EdielTestRunRow;
@@ -1041,7 +1041,7 @@ export async function requireScopedEdielMessageForAction(
 
   if (!isPlatformAdminContext(context)) {
     throw new Error(
-      "Meddelandet saknar tenantkoppling och kan bara hanteras av platform admin.",
+      "Meddelandet saknar bolagskoppling och kan bara hanteras av plattformens administratör.",
     );
   }
 

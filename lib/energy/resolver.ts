@@ -262,7 +262,7 @@ async function mapPlatformGridOwnerToOpsGridOwner(platformGridOwnerId: string | 
 
 async function applyGridOwnerVerification(resolved: EnergyResolverResult): Promise<EnergyResolverResult> {
   if (!resolved.gridOwnerId) return resolved
-  const verification = await getGridOwnerVerification(resolved.gridOwnerId).catch(() => null)
+  const verification = await getGridOwnerVerification(resolved.gridOwnerId)
   if (!verification) {
     return {
       ...resolved,
@@ -283,7 +283,7 @@ async function applyGridOwnerVerification(resolved: EnergyResolverResult): Promi
       gridOwnerVerificationStatus: verification.verificationStatus,
       gridOwnerVerificationIssues: issues,
       warnings: [...resolved.warnings, !verification.canUseForProdat ? 'grid_owner_prodat_not_ready' : `grid_owner_${verification.verificationStatus}`],
-      nextRequiredAction: verification.nextAction ?? 'Verifiera nätägare, PRODAT-route, subadress, kontaktväg och certifikat innan automation fortsätter.',
+      nextRequiredAction: verification.nextAction ?? 'Kontrollera nätägaren, sändningsvägen för avtal, underadressen, kontaktvägen och certifikatet.',
     }
   }
   return {

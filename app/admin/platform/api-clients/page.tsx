@@ -94,7 +94,7 @@ const FRIENDLY_BLOCKERS: Record<string, string> = {
   api_client_paused: 'Anslutningen är pausad.',
   api_client_revoked: 'Anslutningen är återkallad. Ersätt den med en ny anslutning.',
   tenant_not_active: 'Aktivera bolaget innan du ansluter hemsidan.',
-  external_tenant_reference_missing: 'Bolagets externa tenantreferens saknas.',
+  external_tenant_reference_missing: 'Bolagets externa referens saknas.',
   api_client_not_active: 'Anslutningen är ännu inte aktiv.',
   allowed_origin_missing: 'Minst en tillåten HTTPS-webbdomän saknas.',
   website_scopes_missing: 'Behörigheter för webbflödet saknas.',
@@ -111,7 +111,7 @@ const FRIENDLY_BLOCKERS: Record<string, string> = {
   automation_user_not_ready: 'Kundautomationens systemanvändare är inte redo.',
   automation_cron_not_ready: 'Kundautomationens cron-konfiguration är inte redo.',
   facility_mailbox_not_ready: 'En verifierad brevlåda för anläggningsärenden saknas.',
-  customer_portal_url_schema_missing: 'Databasen saknar stöd för canonical Mina sidor-URL.',
+  customer_portal_url_schema_missing: 'Det går inte att spara länken till Mina sidor i den här databasversionen.',
   customer_portal_url_missing: 'Bolagets Mina sidor-URL saknas.',
   tenant_website_readiness_schema_missing: 'Underlaget för startkontrollen saknas.',
 }

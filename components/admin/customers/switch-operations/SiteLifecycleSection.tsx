@@ -243,7 +243,7 @@ export default function SiteLifecycleSection({
  href="/admin/outbound/unresolved"
  className="block rounded-2xl border border-red-300 px-4 py-2.5 text-center text-sm font-semibold text-red-700 "
  >
- Öppna saknade rutter
+ Öppna saknade sändningsvägar
  </Link>
 
  <Link

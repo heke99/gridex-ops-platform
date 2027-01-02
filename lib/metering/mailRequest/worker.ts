@@ -503,7 +503,7 @@ export async function runMeteringMailSweep(input: { limit?: number; now?: Date }
   // Även värden som en person har godkänt efter en avvikelse.
   try { await billApprovedMailValues() } catch (error) { result.errors.push(`värden till fakturaunderlaget: ${error instanceof Error ? error.message : 'okänt fel'}`) }
   try { await meteringMailRpc<number>('gridex_metering_mail_close_rejected_files_v1', {}) } catch (error) { result.errors.push(`avvisade filer: ${error instanceof Error ? error.message : 'okänt fel'}`) }
-  if (result.errors.length) console.error('[metering-cases] sweep had failures', { count: result.errors.length, first: result.errors.slice(0, 5) })
+  if (result.errors.length) console.error('[metering-cases] sweep had failures', { count: result.errors.length })
   return result
 }
 

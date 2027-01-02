@@ -338,7 +338,7 @@ function buildActorImportPreview(prepared: PreparedActorImport): ActorImportPrev
         issueType: 'missing_route',
         severity: roles.has('grid_owner') ? 'blocking' : 'warning',
         message: roles.has('grid_owner')
-          ? 'Nätägaren saknar route. Kundintag kan visa aktören, men automatisk PRODAT/UTILTS måste blockeras tills route finns.'
+          ? 'Nätägaren kan visas vid registrering. Automatiska utskick kräver en sändningsväg.'
           : 'Aktören saknar route och behöver kompletteras innan sändning.',
         metadata: { roles: record.roles, edielId: record.edielId },
       })

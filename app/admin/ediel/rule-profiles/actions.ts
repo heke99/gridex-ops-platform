@@ -60,7 +60,7 @@ async function upsertRuleProfile(input: {
     message_family: input.messageFamily,
     message_code: input.messageCode,
     profile_name: profileName(input.profileKey),
-    description: 'Versionerad Ediel-regelprofil. Field Matrix får inte skriva över canonical safety rules.',
+    description: 'Importerade fältkrav får inte ersätta säkerhetsreglerna.',
     updated_by: input.userId,
     payload: {
       source: 'batch4_canonical_field_matrix',

@@ -110,7 +110,7 @@ export default async function PlatformUsagePage() {
 
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
           <MetricCard label="Bolag" value={totals.companies} hint={`${totals.activeCompanies} aktiva · ${totals.pausedCompanies} pausade/blockerade`} href="/admin/companies" />
-          <MetricCard label="Kunder" value={totals.customers} hint="Totalt antal kunder över alla tenants" />
+          <MetricCard label="Kunder" value={totals.customers} hint="Totalt antal kunder över alla bolag" />
           <MetricCard label="Mätpunkter" value={totals.meteringPoints} hint="Används som bas för drift- och faktureringsvolym" />
           <MetricCard label="Fullmakter" value={totals.powerOfAttorneys} hint="Signerade/registrerade fullmakter där tabellen finns" />
           <MetricCard label="Ediel" value={totals.edielMessages} hint="Avtalsärenden, mätvärden, kvittenser och svar" />
@@ -177,7 +177,7 @@ export default async function PlatformUsagePage() {
                     <td className="px-6 py-4 text-slate-700">{formatDate(row.lastActivityAt)}</td>
                   </tr>
                 ))}
-                {rows.length === 0 ? <tr><td colSpan={12} className="px-6 py-10 text-center text-slate-600">Inga tenants hittades.</td></tr> : null}
+                {rows.length === 0 ? <tr><td colSpan={12} className="px-6 py-10 text-center text-slate-600">Inga bolag hittades.</td></tr> : null}
               </tbody>
             </table>
           </div>

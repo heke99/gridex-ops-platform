@@ -98,7 +98,7 @@ export type SupplierSwitchReadinessResult = {
 }
 
 const NEXT_ACTION_BY_CODE: Record<string, string> = {
-  site_not_found: 'Kontrollera att anläggningen finns och tillhör rätt kund/tenant.',
+  site_not_found: 'Kontrollera att anläggningen finns och tillhör rätt kund/bolag.',
   power_of_attorney_missing: 'Registrera och signera fullmakt för leverantörsbyte.',
   power_of_attorney_not_signed: 'Signera eller förnya fullmakten.',
   metering_point_missing: 'Komplettera mätpunkt via anläggningsuppslag.',
@@ -117,13 +117,13 @@ const NEXT_ACTION_BY_CODE: Record<string, string> = {
   valid_power_of_attorney_missing: 'Registrera en giltig signerad fullmakt för avtalet och anläggningen.',
   authorization_scope_missing: 'Komplettera fullmaktens behörighetsomfattning (authorization scope) innan byte.',
   contract_readiness_unavailable: 'Installera senaste readiness-migration innan leverantörsbyte.',
-  grid_owner_not_verified: 'Verifiera nätägaren (rutt/certifikat/Ediel-ID) innan byte.',
+  grid_owner_not_verified: 'Verifiera nätägaren (sändningsväg/certifikat/Ediel-ID) innan byte.',
   grid_owner_no_electronic_switch: 'Följ mejlet i ärendet vid vanligt leverantörsbyte. Bolagets ägare måste godkänna det första mejlet. Därefter skickas mejl automatiskt när alla kontroller är klara.',
   duplicate_open_supplier_switch: 'Invänta eller hantera det befintliga leverantörsbytet.',
   supplier_switch_send_window_not_open: 'Invänta att sändfönstret öppnar.',
   unresolved_negative_ack: 'Hantera den negativa kvittensen innan nytt utskick.',
   lifecycle_blocked: 'Hantera kundens ånger/blockering innan byte.',
-  route_not_ready: 'Färdigställ Ediel-rutten (PRODAT Z03) för nätägaren.',
+  route_not_ready: 'Färdigställ Ediel-sändningsvägen (bytesanmälan Z03) för nätägaren.',
 }
 
 function nextActionForBlockers(blockers: SupplierSwitchReadinessBlocker[]): string {
@@ -145,7 +145,7 @@ export async function checkSupplierSwitchReadiness(
   if (!site || site.company_id !== input.companyId || site.customer_id !== input.customerId) {
     const blocker: SupplierSwitchReadinessBlocker = {
       code: 'site_not_found',
-      message: 'Anläggningen kunde inte hittas i rätt tenant/kund.',
+      message: 'Anläggningen kunde inte hittas i rätt bolag/kund.',
       source: 'input',
     }
     return {
@@ -183,7 +183,7 @@ export async function checkSupplierSwitchReadiness(
     if (selected.error || !selected.data) {
       const blocker: SupplierSwitchReadinessBlocker = {
         code: 'supplier_switch_request_missing_or_out_of_scope',
-        message: 'Leverantörsbytesärendet kunde inte verifieras för rätt tenant, kund och anläggning.',
+        message: 'Leverantörsbytesärendet kunde inte verifieras för rätt bolag, kund och anläggning.',
         source: 'input',
       }
       return {
@@ -418,7 +418,7 @@ export async function checkSupplierSwitchReadiness(
     } else if (!exact.data) {
       blockers.push({
         code: 'contract_missing',
-        message: 'Avtalet saknar readiness för rätt tenant, kund eller anläggning.',
+        message: 'Kontrollera att avtalet är klart för rätt bolag, kund och anläggning.',
         source: 'contract',
       })
     } else {
@@ -543,7 +543,7 @@ export async function checkSupplierSwitchReadiness(
       if (routeReadiness.blockers.length === 0) {
         blockers.push({
           code: 'route_not_ready',
-          message: 'Ediel-rutten för leverantörsbyte (PRODAT Z03) är inte klar.',
+          message: 'Ediel-sändningsvägen för leverantörsbyte (bytesanmälan Z03) är inte klar.',
           source: 'route_readiness',
         })
       }

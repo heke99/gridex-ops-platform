@@ -49,7 +49,7 @@ export async function sendSystemTestOutboundMessageAction(formData: FormData) {
   if (!edielMessageId) throw new Error("edielMessageId saknas");
 
   const message = await getEdielMessageById(edielMessageId);
-  if (!message) throw new Error("Outbound-meddelandet hittades inte");
+  if (!message) throw new Error("Det utgående meddelandet hittades inte");
   if (!isSystemTestOutboundBusinessMessageSendable(message)) {
     throw new Error(
       "Systemtest kan bara skicka ett oskickat outbound-affärsmeddelande från denna knapp. Kvittenser skickas via ACK-action.",
@@ -63,9 +63,9 @@ export async function sendSystemTestOutboundMessageAction(formData: FormData) {
     const association=await requireTgtReportingSendAssociation(message.company_id,message.id,{runId:testRunId,caseCode:testCaseCode,stepNo});
     testRunId=association.runId;testCaseCode=association.caseCode;stepNo=association.stepNo;
   } else if (testRunId) {
-    if (!message.company_id) throw new Error("Outbound-meddelandet saknar tenantkoppling");
+    if (!message.company_id) throw new Error("Det utgående meddelandet saknar bolagskoppling");
     const run = await requireSystemTestRun(testRunId);
-    if (run.company_id !== message.company_id) throw new Error("Meddelande och run tillhör olika tenants");
+    if (run.company_id !== message.company_id) throw new Error("Meddelandet och testet tillhör olika bolag");
     await attachEdielMessageToTestRun({
       companyId: message.company_id,
       testRunId,
@@ -77,7 +77,7 @@ export async function sendSystemTestOutboundMessageAction(formData: FormData) {
     });
   }
 
-  if (!message.company_id) throw new Error("Outbound-meddelandet saknar tenantkoppling");
+  if (!message.company_id) throw new Error("Det utgående meddelandet saknar bolagskoppling");
   await markSystemTestOutboundSendIntent({
     actorUserId: context.userId,
     message,
@@ -167,7 +167,7 @@ export async function createAndSendSystemTestOutboundForRunAction(formData: Form
   if (!runRow) throw new Error("Testkörningen hittades inte");
 
   const runCompanyId = typeof runRow.company_id === "string" ? runRow.company_id : null;
-  if (!runCompanyId) throw new Error("Testkörningen saknar tenantkoppling");
+  if (!runCompanyId) throw new Error("Testkörningen saknar bolagskoppling");
   if(runRow.test_suite==='PRODAT'&&runRow.role_code==='esco'&&['E3','E4','8.1.1','8.1.2','8.1.3'].includes(String(runRow.test_case_code))){
     await requireCompanyScopedActionAccess(runCompanyId,{anyOf:['ediel_testing.write','communication.write']});
     await requireCompanyOperationalForWrites(runCompanyId);

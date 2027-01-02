@@ -43,7 +43,7 @@ const FAMILY_CONFIG: Record<
     allowUnencryptedProduction: false,
     receiverSource: "selected_metering_point_grid_owner",
     notes:
-      "PRODAT produktion: receiver löses från kundprocess och verifierad nätägare. Gridex shared mailbox är endast transportkanal.",
+      "Mottagaren bestäms av kundärendet och den verifierade nätägaren. Den gemensamma brevlådan används bara för att skicka meddelandet.",
   },
   UTILTS: {
     routeName: "UTILTS produktion",
@@ -56,7 +56,7 @@ const FAMILY_CONFIG: Record<
     allowUnencryptedProduction: false,
     receiverSource: "selected_metering_point_grid_owner",
     notes:
-      "UTILTS produktion: mätvärdesflöden och UTILTS_ERR hanteras per tenant, men mottagare löses från kund/anläggning och verifierad nätägare.",
+      "Varje bolag hanterar sina mätvärden och felsvar. Kunden, anläggningen och den verifierade nätägaren avgör vem som får meddelandet.",
   },
 };
 
@@ -656,7 +656,7 @@ export async function createProductionRouteFromWizardAction(
   if (onboarding) {
     revalidatePath("/admin/ediel/ny-elhandlare");
     const query = new URLSearchParams({
-      company: companyId, environment: "production", step: finalOutcome.status === "created" ? "Aktörstest" : "Förbered rutter",
+      company: companyId, environment: "production", step: finalOutcome.status === "created" ? "Aktörstest" : "Förbered sändningsvägar",
       status: finalOutcome.status,
     });
     redirect("/admin/ediel/ny-elhandlare?" + query);

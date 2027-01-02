@@ -76,7 +76,7 @@ const TENANT_MESSAGE_LABELS: Record<string, string> = {
   'UTILTS:S07': 'Tidsserie per objekt',
   'APERAK:NEGATIVE': 'Avvisad av mottagaren',
   'CONTRL:NEGATIVE': 'Tekniskt formatfel',
-  'UTILTS_ERR:ERROR': 'Funktionsfel i UTILTS-meddelande',
+  'UTILTS_ERR:ERROR': 'Fel i meddelandet om mätvärden',
 }
 
 const SUPERADMIN_MESSAGE_LABELS: Record<string, string> = {
@@ -134,7 +134,10 @@ function normalize(value: string | null | undefined) {
 
 // En kvittens kan ha samma familj och kod. Behåll koden när den ger mer information.
 export function edielMessageTypeLabel(family?: string | null, code?: string | null): string {
-  return [family?.trim(), normalize(family) === normalize(code) ? null : code?.trim()].filter(Boolean).join(' ')
+  const key = normalize(family)
+  const label = key === 'PRODAT' ? 'Avtalsärenden' : key === 'UTILTS' ? 'Mätvärden'
+    : key === 'UTILTS_ERR' ? 'Felsvar för mätvärden' : family?.trim()
+  return [label, key === normalize(code) ? null : code?.trim()].filter(Boolean).join(' ')
 }
 
 function normalizedSubtype(input: GridexBusinessLabelInput): string {

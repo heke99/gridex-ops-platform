@@ -154,7 +154,7 @@ export default async function TenantIntegrityPage() {
 
         <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="text-lg font-semibold text-slate-950">Aktuella fynd</h2>
-          <p className="mt-1 text-sm text-slate-600">Fynd innehåller endast teknisk evidens och canonical IDs. Ingen automatisk datakorrigering görs härifrån.</p>
+          <p className="mt-1 text-sm text-slate-600">Resultatet visar tekniska uppgifter och identifierare. Uppgifterna ändras inte automatiskt.</p>
           <div className="mt-4 space-y-3">
             {findings.map((finding) => (
               <article key={finding.id} className={`rounded-2xl border p-4 ${severityClass[finding.severity]}`}>

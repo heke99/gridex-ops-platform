@@ -370,7 +370,7 @@ export default async function InvoiceReviewDetailPage({ params, searchParams }: 
                 ...(isPlatformAdmin ? [
                 ['Pricing run', text(detail.pricingRun.id) ?? '—'],
                 ['Prissnapshot', text(calculation.contract_price_snapshot_id) ?? text(detail.priceSnapshot?.id) ?? '—'],
-                ['Snapshot-hash', text(calculation.contract_price_snapshot_hash) ?? '—'],
+                ['Kontrollsumma för sparat underlag', text(calculation.contract_price_snapshot_hash) ?? '—'],
                 ['Beräkningshash', text(invoice.calculation_snapshot_sha256) ?? (awaitingProjection ? 'Skapas vid projektion' : '—')],
                 ['Status pricing', text(detail.pricingRun.status) ?? '—'],
                 ] : []),

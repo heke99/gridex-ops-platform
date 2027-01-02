@@ -201,7 +201,7 @@ function expectedResponseText(testCase: EdielTgtTestCaseDefinition): string {
       step.actor === "gridex" && step.direction === "outbound" && step.required,
   );
   if (gridexOutbound.some((step) => step.family === "UTILTS_ERR"))
-    return "Förväntat svar från Gridex: positiv CONTRL + UTILTS_ERR.";
+    return "Förväntat svar från Gridex: positiv CONTRL + felsvar för mätvärden.";
   const aperak = gridexOutbound.find((step) => step.family === "APERAK");
   if (aperak?.outcome === "negative")
     return "Förväntat svar från Gridex: positiv CONTRL + negativ APERAK.";
@@ -508,7 +508,7 @@ function ackActionTone(step: EdielTgtExpectedStep): Tone {
 }
 
 function ackActionLabel(step: EdielTgtExpectedStep): string {
-  if (step.family === "UTILTS_ERR") return "Skapa & skicka rekommenderad UTILTS_ERR";
+  if (step.family === "UTILTS_ERR") return "Skapa och skicka föreslaget felsvar för mätvärden";
   return `Skapa & skicka rekommenderad ${step.family}`;
 }
 

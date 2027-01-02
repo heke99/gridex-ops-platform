@@ -1,5 +1,7 @@
 // Två körningar kan hämta samma månad. Ett dygn som den andra körningen håller är inte ett saknat pris.
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { cron } from './helpers/cronHarness'
 
 const clock = vi.hoisted(() => ({ waits: 0, tick: async () => {} }))
@@ -11,6 +13,9 @@ let missing = ''
 
 beforeAll(async () => {
   await cron.start(new Date('2026-12-02T03:35:00Z'))
+  // Schemat private följer inte med i fångsten. Återställ den senaste tidsvägda beräkningen.
+  await cron.db().exec(readFileSync('supabase/migrations/20270120679402_spot_month_contiguous_weighted.sql', 'utf8'))
+  await applyForwardMigration(cron.db(), '20270120680710_spot_month_atomic_lock')
   const local = globalThis.fetch
   globalThis.fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : String(input)
@@ -106,6 +111,26 @@ it('låser rätt snitt när sista dygnet rättas efter sammanställningen', asyn
   })).toMatchObject({ status: 'verified' })
   expect(await average()).toBe(0.75)
 
+  // Prova RPC direkt efter rättningen, utan en ny sammanställning i appen.
+  const sql = "select gridex_lock_spot_price_month('elprisetjustnu','SE4','2026-11') as receipt"
+  const begin = async () => cron.db().exec(`begin; set local request.jwt.claims='{"role":"service_role"}';`)
+  await begin()
+  try {
+    expect((await cron.db().query(sql)).rows).toMatchObject([{ receipt: {
+      status: 'locked', average_sek_per_kwh: 0.85, min_sek_per_kwh: 0.75, max_sek_per_kwh: 3.75,
+    } }])
+  } finally { await cron.db().exec('rollback') }
+  for (const change of [
+    "delete from spot_price_intervals where price_area='SE4' and time_start='2026-11-29T23:00:00Z'",
+    "update spot_price_daily_summaries set status='incomplete' where price_area='SE4' and price_date='2026-11-30'",
+  ]) {
+    await begin()
+    try {
+      expect((await cron.db().query(change)).affectedRows).toBe(1)
+      await expect(cron.db().query(sql)).rejects.toMatchObject({ code: '23514', message: 'market_price_incomplete' })
+    } finally { await cron.db().exec('rollback') }
+  }
+  expect(await average()).toBe(0.75)
   const { status, body } = await settle('SE4')
   expect(status).toBe(200)
   expect(body).toMatchObject({ result: { status: 'already_available' }, failed_areas: [], busy_areas: [] })

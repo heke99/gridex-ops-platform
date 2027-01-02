@@ -67,7 +67,7 @@ function GridOwnerTechnicalActionPanel({ owner }: { owner: Awaited<ReturnType<ty
         <p className="text-xs font-semibold uppercase tracking-wide text-indigo-700">Teknisk verifiering</p>
         <h2 className="mt-1 text-lg font-semibold text-slate-950">Vald nätägare</h2>
         <p className="mt-2 text-slate-700">
-          Kör certifikatsökning för just den här nätägaren. Det här är rätt flöde när en enskild nätägare saknar PRODAT-certifikat.
+          Sök efter certifikatet här om det saknas för den här nätägarens avtalsärenden.
         </p>
       </div>
 

@@ -12,7 +12,7 @@ export type CompanyUserRoleOption = {
 }
 
 export const COMPANY_MEMBERSHIP_ROLE_OPTIONS: CompanyMembershipRoleOption[] = [
-  { value: 'owner', label: 'Ägare', description: 'Högsta bolagsansvar inom tenant.' },
+  { value: 'owner', label: 'Ägare', description: 'Högsta bolagsansvar inom bolag.' },
   { value: 'admin', label: 'Administratör', description: 'Bred bolagsadministration.' },
   { value: 'company_admin', label: 'Bolagsansvarig', description: 'Ansvarig användare hos elhandelsbolaget.' },
   { value: 'operations', label: 'Operations', description: 'Daglig drift och handläggning.' },

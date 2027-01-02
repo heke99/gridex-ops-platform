@@ -200,7 +200,7 @@ it('följer ONB från tom databas och prövar ett nytt uppdragsbolag fram till g
     expect(activation.get('status'),activation.get('message')??'').toBe('ok')
     await settings(db)
     await prerequisites(db)
-    expect(await guide(A.company,'Förbered rutter')).toContain('from_onboarding')
+    expect(await guide(A.company,'Förbered sändningsvägar')).toContain('from_onboarding')
     const prepare = (company:string, actor:string, ids:string[]|null) =>
       db.query('select gridex_prepare_onboarding_routes_v1($1,$2,$3)',[company,actor,ids])
     await expect(prepare(A.company,PLATFORM_ADMIN,null)).rejects.toThrow('supplier_routes_forbidden')
@@ -210,7 +210,7 @@ it('följer ONB från tom databas och prövar ett nytt uppdragsbolag fram till g
     await expect(prepare(A.company,REGISTRAR,[uid(105),uid(106)])).rejects.toThrow('supplier_routes_incomplete')
     expect((await db.query("select id from tenant_message_capabilities where is_enabled")).rows).toEqual([])
     const routeId = await route(db)
-    expect(await guide(A.company,'Förbered rutter')).toContain('Förbered rutter ✓')
+    expect(await guide(A.company,'Förbered sändningsvägar')).toContain('Förbered sändningsvägar ✓')
     expect(await guide(A.company,'Godkännande för drift')).not.toContain('Godkännande för drift ✓')
     await portal(db)
     const final = await guide(A.company,'Godkännande för drift')

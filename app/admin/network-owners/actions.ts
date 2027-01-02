@@ -34,7 +34,7 @@ function requireUuid(value: FormDataEntryValue | null, fieldName: string): strin
 function requireMessageFamily(value: FormDataEntryValue | null): "PRODAT" | "UTILTS" {
   const normalized = typeof value === "string" ? value.trim().toUpperCase() : "";
   if (normalized !== "PRODAT" && normalized !== "UTILTS") {
-    throw new Error("Meddelandetyp måste vara PRODAT eller UTILTS.");
+    throw new Error("Välj avtalsärenden eller mätvärden.");
   }
   return normalized;
 }

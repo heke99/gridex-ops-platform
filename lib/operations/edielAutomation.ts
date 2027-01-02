@@ -165,7 +165,7 @@ export async function ensureSwitchAutomationReadiness(
     companyId: context.switchRequest.company_id ?? null,
     actorUserId: input.actorUserId,
     switchRequestId: context.switchRequest.id,
-    message: 'Switch readiness snapshot uppdaterad för Ediel-automation.',
+    message: 'Switch readiness sparat underlag uppdaterad för Ediel-automation.',
     payload: snapshot,
   })
 
@@ -287,7 +287,7 @@ async function prepareInitial(input: EnsureSwitchAutomationInput, context: Await
         companyId: context.switchRequest.company_id ?? null,
         actorUserId: input.actorUserId,
         switchRequestId: context.switchRequest.id,
-        message: 'Befintlig outbound och PRODAT Z03 hittades för switch request. Ingen ny fil skapades.',
+        message: 'Befintlig outbound och bytesanmälan Z03 hittades för switch request. Ingen ny fil skapades.',
         payload: {
           outboundRequestId: existingOutbound.id,
           edielMessageId: existingMessages?.[0]?.id ?? null,
@@ -308,7 +308,7 @@ async function prepareInitial(input: EnsureSwitchAutomationInput, context: Await
       companyId: context.switchRequest.company_id ?? null,
       actorUserId: input.actorUserId,
       switchRequestId: context.switchRequest.id,
-      message: 'Befintlig outbound hittad, men ingen PRODAT Z03. Skapar Ediel-fil från samma outbound.',
+      message: 'Befintlig outbound hittad, men ingen bytesanmälan Z03. Skapar Ediel-fil från samma outbound.',
       payload: {
         outboundRequestId: existingOutbound.id,
         status: existingOutbound.status,

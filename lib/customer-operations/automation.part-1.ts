@@ -917,6 +917,12 @@ export async function enqueueInboundGridOwnerResponseAutomation(input: {
   return job
 }
 
+// Behåll jobbköns spärr, antal försök och ordinarie återkörning.
+// Ett avbrott är inte ett besked om att nätägaren saknas.
+function lookupFailure(): never {
+  throw Object.assign(new Error('Systemet kunde inte kontrollera nätägaren just nu.'), { code: 'grid_owner_lookup_unavailable' })
+}
+
 export async function resolveCustomerSiteGridOwner(input: {
   companyId: string
   customerId: string
@@ -956,6 +962,7 @@ export async function resolveCustomerSiteGridOwner(input: {
       city: clean(site.city),
       country: clean(site.country) ?? 'SE',
     })
+    if (result.resolutionStatus === 'failed') lookupFailure()
     await emitCustomerOperationEvent({
       companyId: input.companyId,
       customerId: input.customerId,
@@ -978,7 +985,7 @@ export async function resolveCustomerSiteGridOwner(input: {
   const knownGridAreaCode = input.gridAreaCode ?? clean(site.grid_area_code)
   const knownPriceArea = priceArea(site.price_area_code)
   const knownVerification = knownGridOwnerId
-    ? await getGridOwnerFacilityVerification(knownGridOwnerId, input.companyId).catch(() => null)
+    ? await getGridOwnerFacilityVerification(knownGridOwnerId, input.companyId).catch(lookupFailure)
     : null
 
   const resolved: EnergyResolverResult = knownGridOwnerId && knownVerification?.verificationStatus === 'verified' && knownVerification.verifiedForCustomerFlow
@@ -1043,6 +1050,7 @@ export async function resolveCustomerSiteGridOwner(input: {
         meteringPointId: input.meteringPointId ?? null,
       })
 
+  if (resolved.resolutionStatus === 'failed') lookupFailure()
   let z01TestBinding: Z01TestBinding | undefined
   // Kontrollera också bolagets aktuella val. En gammal träff på
   // anläggningen eller i adressregistret får inte gå förbi en lokal
@@ -1051,10 +1059,10 @@ export async function resolveCustomerSiteGridOwner(input: {
     const { intakeGridOwnerEdielId, verifiedZ01TestGridOwner } = await import('@/lib/grid-owners/platformGridOwnerResolver')
     if (input.z01Test && resolved.gridOwnerId === site.grid_owner_id && knownGridOwnerId === site.grid_owner_id
       && knownVerification?.verificationStatus === 'verified' && knownVerification.verifiedForCustomerFlow) {
-      z01TestBinding = await verifiedZ01TestGridOwner(input.companyId, resolved.gridOwnerId).catch(() => null) ?? undefined
+      z01TestBinding = await verifiedZ01TestGridOwner(input.companyId, resolved.gridOwnerId).catch(lookupFailure) ?? undefined
     }
     const edielId = input.z01Test ? z01TestBinding?.edielId
-      : await intakeGridOwnerEdielId(input.companyId, resolved.gridOwnerId).catch(() => null)
+      : await intakeGridOwnerEdielId(input.companyId, resolved.gridOwnerId).catch(lookupFailure)
     if (!edielId || (knownGridOwnerId && (resolved.gridOwnerId !== knownGridOwnerId || edielId !== knownVerification?.edielId))) {
       resolved.automationAllowed = false
       resolved.resolutionStatus = 'needs_review'

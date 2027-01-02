@@ -25,6 +25,10 @@ beforeAll(async () => {
   await stack.start(async db => {
     await applyForwardMigration(db, '20270120593001_admin_page_reads')
     await applyForwardMigration(db, '20270120657001_production_invoice_offset')
+    await applyForwardMigration(db, '20270120680706_z04_response_cases')
+    await applyForwardMigration(db, '20270120680711_invoice_review_inputs')
+    await applyForwardMigration(db, '20270120680712_case_overview_classification')
+    await applyForwardMigration(db, '20270120680713_import_progress_read')
     await db.exec(addProductionConstraints())
     await db.exec(`
       grant select on public.company_dashboard_summary_v to authenticated, service_role;
@@ -172,7 +176,7 @@ if (process.env.GRIDEX_SCREEN_OPERATORS === '1') it('tio handläggare med var si
     ['kundlista', () => list(standardInput()), 'customers'],
     ['kundkort', (id: string) => card({ ...props(), params: Promise.resolve({ id }) }), 'customers'],
     ['ärenden', () => cases(standardInput()), 'gridex_case_overview_v1'],
-    ['fakturor', () => billing(standardInput()), 'customer_invoices'],
+    ['fakturor', () => billing(standardInput()), 'invoice_export_files'],
   ] as const
   const original = globalThis.fetch
   globalThis.fetch = async (...args) => {
@@ -203,15 +207,58 @@ if (process.env.GRIDEX_SCREEN_OPERATORS === '1') it('tio handläggare med var si
         expect.soft(html.includes('kunde inte läsas')).toBe(false)
         expect.soft(/TEST-(?:[2-9]|1\d|2[01])-/.test(html)).toBe(false)
         if (screen === 'kundkort') expect.soft(html.includes('TEST-1-' + desk.i)).toBe(true)
-        if (screen === 'fakturor') expect.soft(html.match(/TEST-1-\d+/g)?.length).toBe(50)
+        if (screen === 'fakturor') {
+          expect.soft(html.match(/TEST-1-\d+/g)?.length).toBe(50)
+          expect.soft(html.replaceAll('<!-- -->', '').includes('Sida 1 av 100')).toBe(true)
+        }
         return ms
       })))
       console.log('DESK93', JSON.stringify({ screen, times, peakConnections, statements }))
+      if (process.env.GRIDEX_SCREEN_BUDGET === '1' && (screen === 'fakturor' || screen === 'ärenden')) {
+        expect.soft(Math.max(...times), screen).toBeLessThan(2000)
+      }
+      if (screen === 'fakturor') {
+        // Varje handläggare hämtar sin sida och sina filer. Samma månadsdata
+        // hämtas en gång under de överlappande läsningarna.
+        const reads = stack.calls.filter(call => call.path === 'rpc/gridex_invoice_review_inputs_v1')
+        expect.soft(reads).toHaveLength(6)
+        expect.soft(reads.every(call => call.role === 'service_role' && call.sql.includes(company))).toBe(true)
+        const decisions = stack.calls.filter(call => call.path === 'rpc/gridex_read_billing_ediel_blocker_sources_v1')
+        for (const desk of desks) {
+          expect.soft(decisions.filter(call => call.sql.includes(desk.staff_id) && call.sql.includes(company))).toHaveLength(1)
+        }
+      }
       expect.soft(stack.unsupported).toEqual([])
       expect.soft(errors).toEqual([])
       expect.soft(peakConnections).toBeGreaterThan(1)
       expect.soft(peakConnections).toBeLessThanOrEqual(60)
     }
+    // Utanför tidtagningen jämförs hela resultatet med den tidigare läsningen.
+    // Testa även godkännande, borttaget underlag, belopp, omförsök och fel.
+    await db.exec(`
+      set session_replication_role=replica;
+      update invoice_export_items e set metadata='{"approval":{"status":"approved"}}',amount_inc_vat=189.50
+        from load_rows r where r.n=1 and r.i=1 and r.item=e.id;
+      update invoice_export_items e set status='failed' from load_rows r where r.n=1 and r.i=2 and r.item=e.id;
+      update billing_underlays u set billing_block_reason='billing_underlay_replaced'
+        from load_rows r where r.n=1 and r.i=3 and r.bill=u.id;
+      insert into invoice_export_items(company_id,customer_id,export_run_id,billing_underlay_id,created_at,status,environment)
+        select company,customer,pg_temp.fixture_id('run'||n)::uuid,bill,created+interval '1 minute',
+          case when i=4 then 'cancelled' else 'pending' end,'production'
+        from load_rows where n=1 and i in (4,5);
+      set session_replication_role=origin;
+    `)
+    const { listInvoiceReviewRows } = await import('@/lib/billing/invoiceReviewData')
+    const scope = { companyId: company, billingMonth: '2026-11', activePath: { provider: 'capway_aptic', environment: 'test' } } as const
+    const before = await listInvoiceReviewRows(scope)
+    const after = await listInvoiceReviewRows(scope, 'overview')
+    expect(after).toHaveLength(4999)
+    expect(after).toEqual(before)
+    expect(after.some(row => row.hasApprovedCalculation)).toBe(true)
+    expect(after.some(row => row.competingDrafts?.length === 1)).toBe(true)
+    expect(after.some(row => row.status === 'failed')).toBe(true)
+    expect(stack.unsupported).toEqual([])
+    expect(errors).toEqual([])
     expect((await db.query('select deadlocks from pg_stat_database where datname=current_database()')).rows).toEqual([{ deadlocks: 0 }])
   } finally { globalThis.fetch = original }
 }, 240000)
@@ -238,7 +285,7 @@ if (process.env.GRIDEX_SCREEN_TIMES === '1') it('5000 kunder med ärenden, mätv
     ['kundlista', (await import('@/app/admin/customers/page')).default, 'customers'],
     ['ärenden', (await import('@/app/admin/arenden/page')).default, 'rpc/gridex_case_overview_v1'],
     ['mätvärden', (await import('@/app/admin/metering/page')).default, 'metering_values_list_readable_v1'],
-    ['fakturor', (await import('@/app/admin/billing/page')).default, 'customer_invoices'],
+    ['fakturor', (await import('@/app/admin/billing/page')).default, 'rpc/gridex_invoice_review_inputs_v1'],
   ] as const
   for (const [screen, render, source] of screens) {
     for (let trial = 1; trial <= 3; trial++) {
@@ -299,7 +346,7 @@ it.each(Object.entries(pages))('%s', async (name, page) => {
         expect(stack.calls.filter(call => call.path === 'rpc/gridex_message_list_status_v1')).toHaveLength(name === 'messages' ? 2 : 5)
         expect(elapsed.has('ediel_read_business_ack_status_v1')).toBe(false)
       }
-      if (name === 'billing') expect(elapsed.has('customer_invoices')).toBe(true)
+      if (name === 'billing') expect(elapsed.has('gridex_invoice_review_inputs_v1')).toBe(true)
       if (name === 'card' || name === 'list') expect(elapsed.has('customers')).toBe(true)
     } finally {
       console.log('SQL', name, statements, Math.round([...elapsed.values()].reduce((a, b) => a + b, 0)),

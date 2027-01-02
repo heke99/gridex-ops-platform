@@ -261,7 +261,7 @@ export default function CustomerSiteForm({
  <div className="grid gap-2 md:col-span-2">
  <span className="text-sm font-medium text-slate-700 ">Nätägare</span>
  <div className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-3 text-sm text-slate-700">
- Systemet hittar och verifierar nätägare automatiskt från den fullständiga anläggningsadressen. En nätägare skickas aldrig till innan kontaktväg och Ediel-routing har verifierats.
+ Systemet använder hela anläggningsadressen för att hitta rätt nätägare. Kontaktuppgifter och sändningsväg kontrolleras före utskick.
  {selectedGridOwner ? (
  <div className="mt-2 text-xs text-slate-600">
  Tidigare registrerad uppgift: <span className="font-medium text-slate-900">{selectedGridOwner.name}</span>. Den behandlas som en kandidat tills systemet har verifierat den.

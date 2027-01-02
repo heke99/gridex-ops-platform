@@ -24,9 +24,9 @@ export function ClosedRoutes({ routes, names, unreadable }: { routes: ClosedRout
   if (!unreadable && !routes.length) return null
   return (
     <section className="rounded-2xl border border-red-200 bg-red-50 p-4 shadow-sm">
-      <h2 className="text-base font-semibold text-red-950">Stängda produktionsrutter</h2>
+      <h2 className="text-base font-semibold text-red-950">Stängda sändningsvägar i drift</h2>
       <p className="mt-1 text-sm text-red-900">
-        {unreadable ? 'De stängda rutterna kunde inte läsas.' : 'Rätta orsaken först. Alla krav prövas igen när rutten godkänns.'}
+        {unreadable ? 'De stängda sändningsvägarna kunde inte läsas.' : 'Rätta orsaken först. Alla krav prövas igen när sändningsvägen godkänns.'}
         {routes.length === CLOSED_ROUTES_SHOWN ? ` De ${CLOSED_ROUTES_SHOWN} senast ändrade visas.` : ''}
       </p>
       <div className="mt-4 grid gap-3">
@@ -37,15 +37,15 @@ export function ClosedRoutes({ routes, names, unreadable }: { routes: ClosedRout
             </div>
             {dynamicWizardRoute(route) && (
               <p className="mt-1 text-sm text-slate-700">
-                Det här är en mall från ruttguiden. Systemet hämtar mottagaren från kundens nätägare.
-                Kontrollera den operativa rutten för rätt nätägare och meddelande innan du godkänner den.
+                Det här är en mall från guiden för sändningsvägar. Systemet hämtar mottagaren från kundens nätägare.
+                Kontrollera den operativa sändningsvägen för rätt nätägare och meddelande innan du godkänner den.
                 Mallen ska vara stängd så länge den saknar mottagare.
               </p>
             )}
             <ul className="mt-1 text-xs text-slate-600">{reasons(route.metadata).map(reason => <li key={reason}>{reason}</li>)}</ul>
             <form action={approveRouteProfileProductionAction} className="mt-3">
               <input type="hidden" name="routeProfileId" value={route.id} />
-              <button className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-medium text-amber-900 hover:bg-amber-100">Godkänn rutten</button>
+              <button className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-medium text-amber-900 hover:bg-amber-100">Godkänn sändningsvägen</button>
             </form>
           </div>
         ))}

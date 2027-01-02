@@ -228,7 +228,7 @@ function summarizeStage(params: {
       stage: 'missing_grid_owner',
       stageLabel: 'Saknar nätägare',
       priorityRank: 30,
-      recommendedAction: 'Komplettera nätägare på anläggning eller mätpunkt innan outbound/Ediel-routing.',
+      recommendedAction: 'Komplettera nätägare på anläggning eller mätpunkt före utskick via Ediel.',
     }
   }
 

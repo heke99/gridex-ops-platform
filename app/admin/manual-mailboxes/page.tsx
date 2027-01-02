@@ -112,7 +112,7 @@ export default async function ManualMailboxesPage({ searchParams }: PageProps) {
 
         <section className="rounded-3xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           <p className="leading-6">
-            <strong>Viktigt:</strong> ediel@gridex.se är reserverad för Ediel/EDIFACT-transport (PRODAT, UTILTS, CONTRL, APERAK) och får
+            <strong>Viktigt:</strong> ediel@gridex.se är reserverad för Ediel/EDIFACT-transport (avtalsärenden, mätvärden, CONTRL, APERAK) och får
             aldrig användas som manuell avsändare. Manuell e-post skickas alltid från en konfigurerad manuell brevlåda nedan.
             Lösenord lagras aldrig i databasen – ange endast en hänvisning till en miljövariabel (env:...).
           </p>

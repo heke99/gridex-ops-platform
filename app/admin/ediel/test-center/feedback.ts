@@ -10,7 +10,7 @@ const testProblems = new Map([
   ['Test Center kunde inte återläsa behandlat Ediel-meddelande.', 'Meddelandet kunde inte läsas efter behandlingen. Kontrollera testhistoriken.'],
   ['Test Center runtime får endast behandla Ediel-meddelanden i testmiljö.', 'Välj ett Ediel-meddelande i testmiljön.'],
   ['Test Center runtime kräver ett inkommande Ediel-meddelande.', 'Välj ett inkommande Ediel-meddelande.'],
-  ['Test Center runtime accepterar endast UTILTS för mätvärde-till-faktura-kedjan.', 'Välj ett UTILTS-meddelande för fakturatestet.'],
+  ['Test Center runtime accepterar endast UTILTS för mätvärde-till-faktura-kedjan.', 'Välj ett mätvärdesmeddelande för fakturatestet.'],
   ['Test Center runtime stoppades: Ediel-meddelandet tillhör inte valt bolag.', 'Välj ett meddelande som tillhör valt bolag.'],
   ['Test Center runtime stoppades: Ediel-meddelandet måste vara explicit kopplat till vald testkund före mätvärdesingest.', 'Kontrollera att meddelandet är kopplat till vald testkund.'],
 ])
@@ -22,7 +22,7 @@ const testAdvice: [string, string][] = [
   ['Test Center får aldrig köras mot produktionsmiljö.', 'Välj en isolerad testmiljö. Produktion får inte användas.'],
   ['Test Center runtime stoppades av miljöspärren:', 'Kontrollera att bolag, kund, anläggning och mätpunkt hör till testmiljön.'],
   ['Test Center saknar meteringPointId', 'Kontrollera meddelandets koppling till mätpunkten.'],
-  ['UTILTS skapade eller återanvände inga', 'Inga mätvärden kunde läsas in. Kontrollera UTILTS-meddelandet.'],
+  ['UTILTS skapade eller återanvände inga', 'Inga mätvärden kunde läsas in. Kontrollera mätvärdesmeddelandet.'],
   ['inte alla ingesterade', 'Kontrollera att samtliga mätvärden hör till rätt bolag, kund och mätpunkt.'],
   ['återanvänt canonical', 'Kontrollera att tidigare mätvärden kan spåras till meddelandet.'],
   ['ett eller flera mätvärden', 'Alla mätvärden får inte faktureras. Granska deras status.'],

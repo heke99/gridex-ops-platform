@@ -29,11 +29,11 @@ const label:Record<string,string> = {
   org_number_conflict:'Olika organisationsnummer',grid_owner_country_unconfirmed:'Land ej bekräftat',
   name_match_ambiguous:'Namnet är inte entydigt',name_matches_non_grid_owner:'Namnet matchar en annan roll',
   name_match_ediel_id_taken:'Liknande namn, id används redan',no_registry_match:'Ingen träff i filen',
-  registry_without_prodat_route:'PRODAT saknas',registry_prodat_route_ambiguous:'Flera PRODAT-adresser',
-  registry_utilts_route_ambiguous:'Flera UTILTS-adresser',verified_owner_contact_changed:'Verifierad kontakt ändras',
+  registry_without_prodat_route:'Adress för avtalsärenden saknas',registry_prodat_route_ambiguous:'Flera adresser för avtalsärenden',
+  registry_utilts_route_ambiguous:'Flera adresser för mätvärden',verified_owner_contact_changed:'Verifierad kontakt ändras',
   registry_name_changed:'Namnet ändras',new_netowner_collides_with_existing:'Möjlig dubblett',
   name:'Namn',org_number:'Organisationsnummer',communication_email:'Mejladress',ediel_id:'Ediel-id',
-  default_prodat_subaddress:'Underadress PRODAT',default_utilts_subaddress:'Underadress UTILTS',
+  default_prodat_subaddress:'Underadress för avtalsärenden',default_utilts_subaddress:'Underadress för mätvärden',
 }
 const explain = (reason:string) => reason.split(' · ').map(k => Object.hasOwn(label,k) ? label[k] : k).join(' · ')
 const date = (value:string) => new Date(value).toLocaleString('sv-SE',{timeZone:'Europe/Stockholm',timeZoneName:'short'})

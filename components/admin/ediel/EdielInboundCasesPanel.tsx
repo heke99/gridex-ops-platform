@@ -264,7 +264,7 @@ export default function EdielInboundCasesPanel({ cases, technical = false }: { c
  <div>
  <h2 className="text-lg font-semibold text-slate-950">Granska inkommande avtalsärenden</h2>
  <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-700">
- Inkommande PRODAT skapar ett granskningsärende. Z06/Z10 tillämpas atomärt på valda egna objekt från kvalificerad originalkälla och bevarar varje källbunden strukturversion. Övriga meddelandeflöden granskas enligt sina egna processer.
+ Inkommande avtalsärenden skapar ett granskningsärende. Z06/Z10 tillämpas atomärt på valda egna objekt från kvalificerad originalkälla och bevarar varje källbunden strukturversion. Övriga meddelandeflöden granskas enligt sina egna processer.
  </p>
  </div>
  <div className="flex gap-2 text-xs font-semibold">

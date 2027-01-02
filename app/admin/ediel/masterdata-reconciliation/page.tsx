@@ -5,7 +5,7 @@ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 export const dynamic = 'force-dynamic'
 
 const items = [
-  { title: 'AI-listimport', text: 'Importera AI-lista från nätägare och skapa snapshot för anläggningar/mätpunkter.' },
+  { title: 'AI-listimport', text: 'Importera nätägarens lista och spara uppgifterna för anläggningar och mätpunkter.' },
   { title: 'Masterdata-diff', text: 'Jämför nätägare, leverantör, kund, anläggning och mätpunkt innan negativ APERAK skickas i produktion.' },
   { title: 'Matchkandidater', text: 'Visa möjliga kund-/anläggningsmatchningar när engine har låg confidence.' },
   { title: 'Manual review', text: 'Skicka osäkra matchningar till manuell granskning i stället för att automatiskt avvisa.' },

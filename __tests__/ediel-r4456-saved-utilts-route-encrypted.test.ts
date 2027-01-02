@@ -95,7 +95,7 @@ describe('UTILTS för andra mottagare än registrerade nätägare', () => {
     expect(await save({ transportSecurityMode: 'needs_verification' })).toMatchObject({ encryption_mode: 'smime', transport_security_mode: 'needs_verification' })
   })
   it('nekar undantaget för okrypterad produktion och sparar inget', async () => {
-    await expect(save({ allowUnencryptedProduction: 'true', allowUnencryptedProductionExpiresAt: '2099-01-01', allowUnencryptedProductionReason: 'x' })).rejects.toThrow('UTILTS i produktion krypteras alltid')
+    await expect(save({ allowUnencryptedProduction: 'true', allowUnencryptedProductionExpiresAt: '2099-01-01', allowUnencryptedProductionReason: 'x' })).rejects.toThrow('Mätvärden krypteras alltid vid sändning i drift')
     expect(io.written).toEqual([])
   })
   it.each([{ messageFamily: 'CONTRL' }, { messageFamily: 'APERAK' }, { businessCode: 'ERR' }, { environment: 'test' }])('ändrar inte %o', async values => {

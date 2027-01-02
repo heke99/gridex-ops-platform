@@ -290,7 +290,7 @@ export default async function EdielCertificatesPage({
                 2. Mottagarens publika certifikat
               </div>
               <p className="mt-2 text-xs leading-5 text-emerald-900">
-                För utgående PRODAT väljer du mottagarens publika certifikat
+                För utgående avtalsärenden väljer du mottagarens publika certifikat
                 och kopplar det till rätt sändningsväg och mottagare.
               </p>
             </div>

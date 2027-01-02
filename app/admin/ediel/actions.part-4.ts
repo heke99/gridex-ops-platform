@@ -141,7 +141,7 @@ export async function createAndSendTgtAperakPreset(params: {
     String(sourceMessage.message_code).toUpperCase() !== "Z04"
   ) {
     throw new Error(
-      `${params.preset}-APERAK måste skapas från inbound PRODAT/Z04. Vald rad är ${sourceMessage.direction} ${sourceMessage.message_family}/${sourceMessage.message_code}.`,
+      `${params.preset}-APERAK måste skapas från nätägarens inkommande svar Z04. Vald rad är ${sourceMessage.direction} ${sourceMessage.message_family}/${sourceMessage.message_code}.`,
     );
   }
 
@@ -365,7 +365,7 @@ export async function createNegativeUtiltsResponseAction(formData: FormData) {
       eventType: "manual_note",
       eventStatus: "error",
       message:
-        "UTILTS_ERR stoppad: motorn kunde inte härleda STS-felkod och ingen manuell kod angavs.",
+        "Felsvaret kunde inte skapas. Välj en felkod.",
       payload: {
         phase: "utilts_err_create_preflight",
         runtimeClassification: runtime?.validation.classification ?? null,
@@ -414,7 +414,7 @@ export async function createProdatDraftAction(formData: FormData) {
   const companyId = switchRequest.company_id ?? site.company_id ?? null;
   if (!companyId) {
     throw new Error(
-      "Switchärendet saknar tenantkoppling. Koppla ärendet eller anläggningen till rätt bolag innan EDIFACT byggs.",
+      "Bytesärendet saknar bolagskoppling. Koppla ärendet eller anläggningen till rätt bolag innan EDIFACT byggs.",
     );
   }
   await assertUserCanOperateCompany(context.userId, companyId);
@@ -521,7 +521,7 @@ async function cancelSupersededSwitchProdatDrafts(params: {
         expectedStatus: row.status, messageCode: params.messageCode,
       },
       failureReason:
-        "Automatiskt avbrutet innan nytt PRODAT-utkast skapades. Ej skickat utkast ska inte återanvändas efter ändrat underlag eller generatorfix.",
+        "Det gamla meddelandet avbröts innan ett nytt utkast skapades. Skapa om utkastet när underlaget eller sättet att skapa meddelanden har ändrats.",
     });
   }
 }
@@ -813,7 +813,7 @@ export async function updateEdielPortalSwitchTestDataAction(
     event_type: "ediel_portal_test_data_updated",
     event_status: "success",
     message:
-      "Edielportal-testdata uppdaterades manuellt. Gamla oskickade PRODAT-utkast avbryts och nytt utkast ska skapas.",
+      "Testuppgifterna för Edielportalen ändrades manuellt. Tidigare oskickade meddelanden avbryts. Skapa ett nytt utkast.",
     payload: nextSnapshot,
     created_by: context.userId,
   });
@@ -1001,7 +1001,7 @@ async function processInboundUtiltsUnderHeldDgiE66Claim(
         edielMessageId: message.id,
         eventType: "manual_note",
         eventStatus: "info",
-        message: "UTILTS-bearbetningen kördes inte: den hållna DGI-E66 har redan bearbetats om efter beslut om uppdraget (M-06).",
+        message: "Läsningen av mätvärden kördes inte: den hållna DGI-E66 har redan bearbetats om efter beslut om uppdraget (M-06).",
         payload: { phase: "dgi_e66_assignment_decision_reprocess_already_settled" },
       });
     }
@@ -1012,7 +1012,7 @@ async function processInboundUtiltsUnderHeldDgiE66Claim(
     edielMessageId: message.id,
     eventType: "manual_note",
     eventStatus: "info",
-    message: "UTILTS-bearbetningen kördes inte: den hållna DGI-E66 bearbetas redan om efter beslut om uppdraget (M-06).",
+    message: "Läsningen av mätvärden kördes inte: den hållna DGI-E66 bearbetas redan om efter beslut om uppdraget (M-06).",
     payload: { phase: "dgi_e66_assignment_decision_reprocess_in_progress" },
   });
   return { status: "reprocess_in_progress" };

@@ -86,11 +86,11 @@ export default async function TestCenterTracePage({ params, searchParams }: Page
           <JsonBlock value={{ inboundEmailMessageId: trace.source.inboundEmailMessageId, filename: trace.source.filename, sha256: trace.source.sha256, segments: trace.source.segments }} />
         </Step>
 
-        <Step number="2" title="Canonical parse och validation" description="Visar det canonical parsed payload och validation report som faktiskt ligger på samma Ediel-meddelande som produktionsflödet använder.">
+        <Step number="2" title="Tolkning och kontroll" description="Här visas uppgifterna och kontrollresultatet från det meddelande som används i drift.">
           <JsonBlock value={trace.canonical} />
         </Step>
 
-        <Step number="3" title="Normaliserade mätvärdesrader" description="Raderna hämtas tenant-scopat för den matchade mätpunkten och exakt fakturamånad. Detta är samma normaliserade lager som completeness- och billingmotorerna läser.">
+        <Step number="3" title="Normaliserade mätvärdesrader" description="Här visas bolagets värden för den valda mätpunkten och fakturamånaden. Samma värden används vid kontroll och fakturering.">
           <JsonBlock value={trace.metering} />
         </Step>
 
@@ -98,7 +98,7 @@ export default async function TestCenterTracePage({ params, searchParams }: Page
           <JsonBlock value={trace.billing.underlay} />
         </Step>
 
-        <Step number="5" title="Pricing snapshot och pricing-rader" description="Visar låst pris-snapshot, pricing run och de radposter som blev underlag för fakturan.">
+        <Step number="5" title="Sparade priser och prisrader" description="Här ser du de låsta priserna, beräkningen och raderna som ligger till grund för fakturan.">
           <JsonBlock value={trace.pricing} />
         </Step>
 
@@ -106,7 +106,7 @@ export default async function TestCenterTracePage({ params, searchParams }: Page
           <JsonBlock value={trace.invoice} />
         </Step>
 
-        <Step number="7" title="End-to-end provenance" description="Samlad identitetskedja för snabb felsökning och revision. Alla länkar är tenant-scopade och bygger på samma Ediel message ID.">
+        <Step number="7" title="End-to-end provenance" description="Följ samma meddelande genom hela behandlingen i bolaget.">
           <JsonBlock value={{
             inboundEmailMessageId: trace.source.inboundEmailMessageId,
             edielMessageId: trace.edielMessageId,

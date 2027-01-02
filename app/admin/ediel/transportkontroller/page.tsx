@@ -56,7 +56,7 @@ export default async function TransportReviews({searchParams}:{searchParams:Prom
 const labels = new Map<string, string>(Object.entries({
   spfPassed: 'SPF-kontrollen godkänd',
   noticeDate: 'Datum för meddelande', changeDate: 'Bytesdatum', bothAccepted: 'Båda adresserna tar emot meddelanden',
-  prodatSingle: 'En enda adress för PRODAT', utiltsSingle: 'En enda adress för UTILTS', portalMatched: 'Adresserna stämmer med Edielportalen',
+  prodatSingle: 'En enda adress för avtalsärenden', utiltsSingle: 'En enda adress för mätvärden', portalMatched: 'Adresserna stämmer med Edielportalen',
   newestFirst: 'Nyaste nyckeln prövades först', newestPassed: 'Nytt certifikat fungerade', olderPassed: 'Äldre certifikat fungerade',
   logDays: 'Antal dagar som loggen sparas', reconstructed: 'Flödet kunde återskapas', timestampLogged: 'Tidpunkt i loggen',
   partiesLogged: 'Båda parterna i loggen', interchangeLogged: 'Utväxlingens id i loggen', typeLogged: 'Meddelandetyp i loggen',

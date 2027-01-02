@@ -36,9 +36,9 @@ export function isCompanyWritableInTenantWorkspace(
 export function companyLifecycleEffectSummary(status: CompanyOperationalStatus): string {
   switch (status) {
     case 'paused':
-      return 'Tillfällig paus: tenantens historik är läsbar, men ny drift, API, webhooks, försäljning, automation och outbound stoppas.'
+      return 'Tillfällig paus: bolagets historik är läsbar, men ny drift, API, webhooks, försäljning, automation och outbound stoppas.'
     case 'suspended':
-      return 'Avstängt: normal tenantåtkomst och all ny drift ska stoppas tills superadmin återaktiverar bolaget.'
+      return 'Avstängt: normal åtkomst för bolaget och all ny drift ska stoppas tills superadmin återaktiverar bolaget.'
     case 'archived':
       return 'Arkiverat: bolaget tas ur daglig drift och ska endast vara åtkomligt för platform admin och revision.'
     case 'pending_deletion':

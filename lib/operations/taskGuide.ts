@@ -19,7 +19,7 @@ const labels: Readonly<Record<string, string>> = {
   confirmed_switch_customer_ended: 'Återta bytet för en avslutad kund',
   ediel_production_reference: 'Oklar förbrukningsanläggning i Z04D',
   ediel_supply_reception: 'Mottagen anvisning eller mottagning av el',
-  ediel_prodat_edition_expired: 'Utgången PRODAT-utgåva',
+  ediel_prodat_edition_expired: 'Versionen för avtalsmeddelanden har gått ut',
   ediel_termination_not_sent: 'Uppsägning av tillstånd skickades inte',
   ediel_service_permission_source_held: 'Underlag för tillstånd saknas',
   cancelled_permission_request: 'Annullerad tillståndsbegäran',
@@ -67,7 +67,7 @@ export function taskTarget(task: Source): TaskTarget | null {
     if (isUuid(id)) return link('/admin/operations/switches/'+id, 'Öppna bytet')
   }
   if (type === 'confirmed_switch_customer_ended' && isUuid(data?.switchRequestId)) return link('/admin/operations/switches/'+data.switchRequestId, 'Öppna bytet')
-  if (type === 'ediel_response_risk' && data?.source === 'ediel_reply_route') return link('/admin/ediel/routes', 'Kontrollera kvittensrutten')
+  if (type === 'ediel_response_risk' && data?.source === 'ediel_reply_route') return link('/admin/ediel/routes', 'Kontrollera sändningsvägen för kvittenser')
   if (type === 'ediel_actor_test_watch' || type === 'waiting_new_business') return link('/admin/ediel/anslutningsstatus', 'Kontrollera aktörstestet')
   if (type.startsWith('ediel_brp_loss_')) return link('/admin/ediel/brp-bortfall', 'Öppna balansansvar')
   if (type === 'grid_termination_notice' || type === 'assigned_supply_quarterly_info') return link('/admin/operations/lagkrav', 'Öppna lagkrav')

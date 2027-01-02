@@ -43,7 +43,7 @@ const approve = async () => {
   const form = new FormData(); form.set('routeProfileId', routeId)
   return approveRouteProfileProductionAction(form).then(() => '', (error: Error) => error.message)
 }
-const page = async () => /<section(?:(?!<\/section>)[^])*Stängda produktionsrutter[^]*?<\/section>/.exec(renderToStaticMarkup(await Page({})))?.[0] ?? null
+const page = async () => /<section(?:(?!<\/section>)[^])*Stängda sändningsvägar i drift[^]*?<\/section>/.exec(renderToStaticMarkup(await Page({})))?.[0] ?? null
 
 beforeEach(() => {
   Object.assign(io, { admin: true, showRegistry: false, failRead: false, failLog: false, routes: [], logs: [], filters: [] })
@@ -71,7 +71,7 @@ it('explains how to proceed only for dynamic wizard routes and preserves every b
   const html = await page()
   expect(html).toContain('Systemet hämtar mottagaren från kundens nätägare')
   expect(html).toContain('Kontrollera applikationsreferensen.')
-  expect(html).toContain('Godkänn rutten')
+  expect(html).toContain('Godkänn sändningsvägen')
   io.routes = [{ ...dynamic, receiver_ediel_id: '91100' }, { ...base, id: 'b', receiver_ediel_id: null }]
   expect(await page()).not.toContain('Systemet hämtar mottagaren')
 })

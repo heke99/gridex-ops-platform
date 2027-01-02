@@ -191,3 +191,40 @@ it('PROD-79 answers 207 when jobs inside a completed step failed, and 200 when t
     expect((await call()).status).toBe(200)
   } finally { step.mockRestore() }
 })
+
+it('larmar även vid övergående läsfel och visar inte interna feltexter', async () => {
+  const mail = await import('@/lib/metering/mailRequest/worker')
+  const step = vi.spyOn(mail, 'runMeteringMailSweep')
+  try {
+    step.mockResolvedValueOnce({ found: 1, cases: 0, advanced: 0, unreadablePeriods: 0, errors: ['privat-feltext'] })
+    const response = await call()
+    const body = await response.json()
+    expect(response.status).toBe(207)
+    expect(body.partial_steps).toContain('meteringMailCases')
+    expect(JSON.stringify(body)).not.toContain('privat-feltext')
+    expect((await call()).status).toBe(200)
+  } finally { step.mockRestore() }
+})
+
+it('larmar innan kundjobbet når sista försöket', async () => {
+  const automation = await import('@/lib/customer-operations/automation')
+  const step = vi.spyOn(automation, 'processCustomerOperationJobs')
+  try {
+    step.mockResolvedValueOnce({ failed: 0, errors: ['grid_owner_lookup_unavailable'] } as never)
+    const response = await call()
+    expect(response.status).toBe(207)
+    expect(await response.json()).toMatchObject({ partial_steps: ['customerOperations'] })
+  } finally { step.mockRestore() }
+})
+
+it('larmar när adressmatchningen sparat ett tekniskt fel för omkörning', async () => {
+  const addresses = await import('@/lib/energy/pendingExactAddressResolution')
+  const step = vi.spyOn(addresses, 'processPendingExactAddressResolutions')
+  try {
+    step.mockResolvedValueOnce({ errors: 1 } as never)
+    const response = await call()
+    expect(response.status).toBe(207)
+    expect(await response.json()).toMatchObject({ partial_steps: ['exactAddressResolution'] })
+    expect((await call()).status).toBe(200)
+  } finally { step.mockRestore() }
+})

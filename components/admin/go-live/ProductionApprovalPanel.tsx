@@ -76,8 +76,8 @@ export function ProductionApprovalPanel({ companyId, readiness, options, block, 
                   {waits ? <p className="mt-1">{serviceWaits}</p> : item.missing.length > 0 ? <p className="mt-1">Saknas: {missingText(item.missing)}.</p> : null}
                   {!waits && item.missing.includes('production_route_missing') ? (
                     <p className="mt-1">
-                      {item.messageFamily === 'UTILTS' ? 'Utan rutten kan bolaget inte sända eller hantera mätvärden i produktion. ' : ''}
-                      <Link href={wizard} className="underline">Skapa rutten</Link>: välj bara {item.messageFamily} och spara. Gör det innan du godkänner, för en ny rutt spärrar ett bolag i drift.
+                      {item.messageFamily === 'UTILTS' ? 'Utan sändningsvägen kan bolaget inte sända eller hantera mätvärden i produktion. ' : ''}
+                      <Link href={wizard} className="underline">Skapa sändningsvägen</Link>: välj bara {item.messageFamily === 'UTILTS' ? 'mätvärden' : 'avtalsärenden'} och spara. Gör det innan du godkänner, för en ny sändningsväg spärrar ett bolag i drift.
                     </p>
                   ) : null}
                 </li>

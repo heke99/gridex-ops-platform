@@ -31,6 +31,7 @@ const manualMailWorkerFiles = [
 const withRuleFiles = (route: string, files: string[]) => [...files, ...(edielRuleTracing[route] ?? [])];
 
 const nextConfig: NextConfig = {
+  ...(process.env.GRIDEX_RUNTIME_PACKAGE === "1" ? { output: "standalone" as const } : {}),
   reactCompiler: true,
   // Do not advertise the framework in an X-Powered-By response header.
   poweredByHeader: false,
@@ -40,9 +41,11 @@ const nextConfig: NextConfig = {
   },
   serverExternalPackages: ['pdf-lib', 'xlsx'],
   // The resource-bounded document worker is loaded by its filesystem path.
-  // Include its runtime dependencies in the two mail-ingestion functions.
+  // Include its runtime dependencies in mail ingestion and both metering reply paths.
   outputFileTracingIncludes: {
     ...edielRuleTracing,
+    '/api/internal/customer-operations/cron': withRuleFiles('/api/internal/customer-operations/cron', manualMailWorkerFiles),
+    [routeGlob('/admin/customers/[id]')]: withRuleFiles(routeGlob('/admin/customers/[id]'), manualMailWorkerFiles),
     '/api/internal/manual-inbound/cron': withRuleFiles('/api/internal/manual-inbound/cron', manualMailWorkerFiles),
     '/api/webhooks/manual-inbound': withRuleFiles('/api/webhooks/manual-inbound', manualMailWorkerFiles),
   },

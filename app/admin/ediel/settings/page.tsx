@@ -326,7 +326,7 @@ export default async function AdminEdielSettingsPage({
         title="Ediel-inställningar"
         subtitle={
           isPlatformAdmin
-            ? "Plattformsöversikt för aktörsprofiler samt global regelhantering. Tenant-regler visas inte i vanliga bolagsvyer."
+            ? "Gemensamma regler och aktörsprofiler. Bolagsspecifika regler visas separat."
             : `Bolagets Ediel-profil för ${companyScope.companyName ?? "ditt bolag"}. Aktiva profiler sparas tenant-scopat så rätt Ediel-id används i routes, liveflöde och godkännandemiljö.`
         }
         userEmail={context.email}
@@ -401,7 +401,7 @@ export default async function AdminEdielSettingsPage({
           </h2>
           <p className="mt-1 text-sm text-slate-700">
             Du ser bara ditt bolags aktörskort och transportinställningar.
-            Globala Ediel-regler och versioner hanteras av platform admin.
+            Globala Ediel-regler och versioner hanteras av plattformens administratör.
           </p>
         </section>
       )}

@@ -76,7 +76,7 @@ it.skipIf(!localChromium)('checks a wrong route, double-click and Back against t
       await select(UTILTS_ROUTE)
       await button.click()
       await page.waitForURL(/status=blocked/)
-      expect(await page.getByRole('status').textContent()).toContain('rutten är inte en aktiv produktionsrutt')
+      expect(await page.getByRole('status').textContent()).toContain('den valda sändningsvägen är inte aktiv i drift')
       expect(await approvals()).toEqual([])
       expect(await button.isEnabled()).toBe(true)
       await select(PRODAT_ROUTE)

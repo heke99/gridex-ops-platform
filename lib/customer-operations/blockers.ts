@@ -112,7 +112,7 @@ const BLOCKERS: Record<
   },
   facility_or_metering_point_missing: {
     blocker_reason:
-      "PRODAT Z01 kan inte förberedas eftersom anläggnings-id eller mätpunkt saknas.",
+      "Förfrågan Z01 kan inte förberedas eftersom anläggnings-id eller mätpunkt saknas.",
     next_required_action:
       "Begär anläggningsuppgifter från nätägaren eller komplettera anläggnings-id/mätpunkt innan Z01 kan förberedas.",
     issue_type: "data",
@@ -183,7 +183,7 @@ const BLOCKERS: Record<
     blocker_reason:
       "Route profile finns och är kopplad till routen men är inte produktionsklar.",
     next_required_action:
-      "Granska och aktivera produktionsprofilen för PRODAT Z01 innan meddelandet kan förberedas eller skickas.",
+      "Granska och aktivera produktionsprofilen för förfrågan Z01 innan meddelandet kan förberedas eller skickas.",
     issue_type: "route",
     error_class: "configuration_blocker",
   },
@@ -228,7 +228,7 @@ const BLOCKERS: Record<
   },
   response_overdue: {
     blocker_reason:
-      "Nätägarens Z02 eller negativa APERAK saknas efter canonical 30-minutersfrist.",
+      "Nätägarens Z02 eller negativa APERAK saknas efter 30-minutersfrist.",
     next_required_action:
       "Kontrollera inkommande Ediel-mailbox/transport och kontakta nätägaren. Skicka inte ny Z01 automatiskt.",
     issue_type: "technical",
@@ -403,7 +403,7 @@ const SUPERADMIN_BLOCKER_DIAGNOSTICS: Partial<
   Record<CustomerOperationBlockerCode, string>
 > = {
   facility_identifier_required_for_prodat_z01:
-    "PRODAT Z01 blocked before render because Swedish PRODAT requirements require anläggnings-id/facility_id. Manual information request should be used.",
+    "Anläggnings-id saknas. Begär uppgifterna från nätägaren innan du går vidare.",
   blocked_missing_grid_owner_contact:
     "Manual e-mail blocked: no enabled grid_owner_contact_channels row (tenant override or platform default) for the required channel_type.",
 };

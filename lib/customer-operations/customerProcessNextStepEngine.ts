@@ -406,7 +406,7 @@ export async function evaluateAndRunNextCustomerStep(input: {
 
   const site = await findCustomerSiteById(supabaseService, input.siteId)
   if (!site || site.company_id !== input.companyId || site.customer_id !== input.customerId) {
-    return { decision: 'manual_review', actionTaken: null, blockers: [{ code: 'site_not_found', message: 'Anläggningen kunde inte hittas i rätt tenant.' }] }
+    return { decision: 'manual_review', actionTaken: null, blockers: [{ code: 'site_not_found', message: 'Anläggningen kunde inte hittas i rätt bolag.' }] }
   }
 
   const meteringPoints = await listMeteringPointsForSite(supabaseService, site.id)

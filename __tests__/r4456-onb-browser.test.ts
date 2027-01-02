@@ -163,8 +163,8 @@ it.runIf(process.env.RUN_ONB_BROWSER==='1').each([
     await settings(db,company)
     await prerequisites(db,t)
     await page.goto(home)
-    await follow(step('Förbered rutter'))
-    await submit('Förbered rutter')
+    await follow(step('Förbered sändningsvägar'))
+    await submit('Förbered sändningsvägar')
     expect(await page.locator('section').innerText()).toContain(t.supplier)
     for (const family of ['PRODAT','UTILTS']) {
       await saveSystem(db,family)

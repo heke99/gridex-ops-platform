@@ -253,7 +253,7 @@ function nextActionForZ01Repair(
 ): string | null {
   if (!blockerCode) return fallback ?? null;
   if (blockerCode === "production_route_profile_not_ready") {
-    return "Granska och aktivera produktionsprofilen för PRODAT Z01 innan meddelandet kan förberedas eller skickas.";
+    return "Granska och aktivera produktionsprofilen för förfrågan Z01 innan meddelandet kan förberedas eller skickas.";
   }
   if (blockerCode === Z01_FACILITY_IDENTIFIER_BLOCKER_CODE) {
     return Z01_FACILITY_IDENTIFIER_NEXT_ACTION;
@@ -507,7 +507,7 @@ export async function insertZ01RepairTerminalEvent(input: {
         : "z01_repair_failed";
   const message =
     input.outcome === "completed"
-      ? "Z01-reparationen slutfördes. PRODAT Z01 är förberedd men inte skickad."
+      ? "Z01-reparationen slutfördes. Förfrågan Z01 är förberedd men inte skickad."
       : input.outcome === "blocked"
         ? (input.blockerReason ??
           "Z01-reparationen stoppades av en kontrollerad blockerare. Ingen SMTP skickades.")

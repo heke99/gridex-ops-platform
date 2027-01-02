@@ -1,5 +1,5 @@
 // r4456: TR.07, TR.08, TR.09, TR.10, TR.11, T-13, T-15, WD-03, NY.54, V55-BESLUT-UTILTS-SMIME
-// Kvittensrutter i produktion: skapas ur registret, öppnas av knappen och väljs av de riktiga svarsvägarna, mot hela databasschemat.
+// Sändningsvägar för kvittenser i produktion: skapas ur registret, öppnas av knappen och väljs av de riktiga svarsvägarna, mot hela databasschemat.
 // Ingenting sänds. Alla id och adresser är påhittade.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -78,7 +78,7 @@ const select = async (company: string, source: { id: string }) => (await rows<{ 
 const context = (companyId: string, applicationReference: string, family: 'APERAK' | 'UTILTS_ERR' = 'APERAK') => resolveCanonicalOutboundContext({ requestType: 'ediel_ack', companyId, environment: 'production',
   receiverEdielId: NETWORK, receiverSubAddress: null, applicationReference, ackProfile: { family, code: family === 'APERAK' ? 'APERAK' : 'ERR' } })
 
-describe('den gemensamma rutten utan mottagare, adress och referens', () => {
+describe('den gemensamma sändningsvägen utan mottagare, adress och referens', () => {
   it('kan inte användas för CONTRL', async () => {
     await alone()
     await expect(select(GRIDEX, await original(801, GRIDEX))).rejects.toThrow('ediel_technical_ack_route_count:0')
@@ -86,7 +86,7 @@ describe('den gemensamma rutten utan mottagare, adress och referens', () => {
   it('kan inte användas av APERAK och UTILTS-ERR', async () => {
     await expect(getEdielRouteRuntimeByCommunicationRouteId(GENERIC_ROUTE, { companyId: GRIDEX, ackProfile: { family: 'APERAK', code: 'APERAK', environment: 'production', applicationReference: '23-DDQ-PRODAT' } })).rejects.toThrow('ediel_ack_route_profile_required')
   })
-  it('ändras inte när bolaget får egna kvittensrutter', async () => {
+  it('ändras inte när bolaget får egna sändningsvägar för kvittenser', async () => {
     const before = await rows('select * from ediel_route_profiles where id=$1', [GENERIC_PROFILE]); await open(GRIDEX)
     expect(await rows('select * from ediel_route_profiles where id=$1', [GENERIC_PROFILE])).toEqual(before)
   })
@@ -128,18 +128,18 @@ describe('knappen', () => {
     const tried = async (sql: string) => { await db.exec('savepoint fel'); await seed(db, sql); const result = await open(GRIDEX); await db.exec('rollback to savepoint fel'); return result.closed.flatMap(row => row.reasons) }
     expect(await tried(`update ediel_route_profiles set ${shut},tls_required=false where id='${prodat.id}'`)).toEqual(['Kvittenser ska sändas med TLS och utan S/MIME.'])
     expect(await tried(`update ediel_route_profiles set ${shut},encryption_mode='smime' where id='${prodat.id}'`)).toEqual(['Kvittenser ska sändas med TLS och utan S/MIME.'])
-    expect(await tried(`update ediel_route_profiles set ${shut},application_reference='23-DDQ-PRODAT' where id='${prodat.id}'`)).toEqual(['Rutten har inställningar som inte gäller för en kvittensrutt i produktion.'])
-    expect(await tried(`update ediel_route_profiles set ${shut},receiver_email='fel@motpart.example' where id='${prodat.id}'`)).toEqual(['Adressen på rutten är inte registrets.'])
-    expect(await tried(`update ediel_route_profiles set ${shut},receiver_sub_address='X' where id='${utilts.id}'`)).toEqual(['Subadressen på rutten är fel.'])
+    expect(await tried(`update ediel_route_profiles set ${shut},application_reference='23-DDQ-PRODAT' where id='${prodat.id}'`)).toEqual(['Sändningsvägen har inställningar som inte gäller för en sändningsväg för kvittenser i produktion.'])
+    expect(await tried(`update ediel_route_profiles set ${shut},receiver_email='fel@motpart.example' where id='${prodat.id}'`)).toEqual(['Adressen på sändningsvägen är inte registrets.'])
+    expect(await tried(`update ediel_route_profiles set ${shut},receiver_sub_address='X' where id='${utilts.id}'`)).toEqual(['Subadressen på sändningsvägen är fel.'])
     expect(await tried(`update ediel_route_profiles set ${shut} where id='${prodat.id}'; update platform_actor_routes set is_verified=false where id='${REGISTRY_PRODAT}'`)).toEqual(['Motpartens adress är inte verifierad i registret.'])
-    expect(await tried(`update ediel_route_profiles set ${shut} where id='${prodat.id}'; update ediel_route_profiles set receiver_ediel_id='${NETWORK}',application_reference='23-DDQ-PRODAT' where id='${GENERIC_PROFILE}'`)).toEqual(['Det finns redan en öppen kvittensrutt till motparten.'])
+    expect(await tried(`update ediel_route_profiles set ${shut} where id='${prodat.id}'; update ediel_route_profiles set receiver_ediel_id='${NETWORK}',application_reference='23-DDQ-PRODAT' where id='${GENERIC_PROFILE}'`)).toEqual(['Det finns redan en öppen sändningsväg för kvittenser till motparten.'])
   })
   it('i drift öppnas en rutt med bolagets godkända uppgifter, men en ändrad brevlåda kräver nytt godkännande', async () => {
     await live(GRIDEX); expect((await open(GRIDEX)).opened).toHaveLength(2)
     await seed(db, `update ediel_route_profiles set is_enabled=false where company_id='${GRIDEX}' and message_family='EDIEL_ACK'`); vi.stubEnv('EDIEL_SMTP_FROM', 'ny@plattform.test')
-    for (const row of (await open(GRIDEX)).closed) expect(row.reasons).toEqual(['Avsändaren eller brevlådan är ny för bolaget. Bolaget är i drift, så rutten ska skapas före nästa godkännande.'])
+    for (const row of (await open(GRIDEX)).closed) expect(row.reasons).toEqual(['Avsändaren eller brevlådan är ny för bolaget. Bolaget är i drift, så sändningsvägen ska skapas före nästa godkännande.'])
   })
-  it('en ny adress i registret stänger rutten och provas på nytt, och registret ändras inte', async () => {
+  it('en ny adress i registret stänger sändningsvägen och provas på nytt, och registret ändras inte', async () => {
     await alone(); await open(GRIDEX); await seed(db, `update platform_actor_routes set communication_address='ny@motpart.example' where id='${REGISTRY_PRODAT}'`); await registerSource(db)
     const source = await original(802, GRIDEX); expect(await refusal(db, () => select(GRIDEX, source))).toMatchObject({ message: 'ediel_technical_ack_route_count:0' })
     const registry = await rows('select * from platform_actor_routes order by id'); expect((await open(GRIDEX)).opened).toHaveLength(1)
@@ -149,7 +149,7 @@ describe('knappen', () => {
     vi.stubEnv('EDIEL_SMTP_FROM', ''); vi.spyOn(console, 'error').mockImplementation(() => undefined)
     expect(await open(GRIDEX)).toMatchObject({ opened: [], problem: 'Brevlådan för Ediel är inte inställd.' }); expect(await replies(GRIDEX)).toEqual([])
   })
-  it('kontrollen för affärsrutter ändrar aldrig en kvittensrutt', async () => {
+  it('kontrollen för affärsrutter ändrar aldrig en sändningsväg för kvittenser', async () => {
     await open(GRIDEX); const [before] = await replies(GRIDEX)
     expect(await evaluateRouteProfileProductionReadiness({ routeProfileId: before.id, applyFixes: true })).toMatchObject({ ready: true, blockers: [] }); expect((await replies(GRIDEX))[0]).toEqual(before)
   })
@@ -157,7 +157,7 @@ describe('knappen', () => {
 
 describe('svaret', () => {
   beforeEach(async () => { await open(GRIDEX); await alone() })
-  it('CONTRL på PRODAT går till PRODAT-adressen och på UTILTS till UTILTS-adressen', async () => {
+  it('CONTRL på PRODAT går till PRODAT-adressen och på UTILTS till adress för mätvärdenen', async () => {
     expect(await select(GRIDEX, await original(803, GRIDEX))).toMatchObject({ receiverEmail: PRODAT_ADDRESS, applicationReference: '23-DDQ-PRODAT', routeRuntime: { message_family: null } })
     expect(await select(GRIDEX, await original(804, GRIDEX, { family: 'UTILTS', application: '23-DDQ-E66-T' }))).toMatchObject({ receiverEmail: NETWORK_ADDRESS, applicationReference: '23-DDQ-E66-T' })
   })
@@ -205,7 +205,7 @@ describe('två bolag med samma ombud', () => {
   })
   it('i drift skapas ingen rutt med ombudets id om bolaget inte redan hade ett, för det skulle spärra bolaget', async () => {
     await live(CLIENT_A); await live(CLIENT_B); expect(await open(CLIENT_A)).toMatchObject({ opened: [], closed: [], remaining: 0 }); expect(await replies(CLIENT_A)).toEqual([])
-    expect((await loadReplyRouteOverview(CLIENT_A, PLATFORM_ADMIN))).toMatchObject({ missing: 2, problems: ['Avsändaren eller brevlådan är ny för bolaget. Bolaget är i drift, så rutten ska skapas före nästa godkännande.'] })
+    expect((await loadReplyRouteOverview(CLIENT_A, PLATFORM_ADMIN))).toMatchObject({ missing: 2, problems: ['Avsändaren eller brevlådan är ny för bolaget. Bolaget är i drift, så sändningsvägen ska skapas före nästa godkännande.'] })
     await seed(db, `update ediel_production_state set state='paused' where company_id='${CLIENT_A}'`); expect((await open(CLIENT_A)).opened).toHaveLength(2)
     expect((await open(CLIENT_B)).opened).toEqual([])
   })
@@ -222,7 +222,7 @@ describe('två bolag med samma ombud', () => {
   })
 })
 
-describe('ett meddelande från en motpart utan kvittensrutt', () => {
+describe('ett meddelande från en motpart utan sändningsväg för kvittenser', () => {
   const cases = () => rows<Record<string, unknown>>(`select company_id,task_type,status,priority,title,metadata from customer_operation_tasks where metadata->>'source'='ediel_reply_route'`)
   it('ger bolaget i drift ett ärende, ett per motpart och familj', async () => {
     await live(CLIENT_A); await original(811, CLIENT_A)
@@ -230,7 +230,7 @@ describe('ett meddelande från en motpart utan kvittensrutt', () => {
     await original(812, CLIENT_A); expect(await cases()).toHaveLength(1)
     await original(813, CLIENT_A, { family: 'UTILTS', application: '23-DDQ-E66-T' }); expect(await cases()).toHaveLength(2)
   })
-  it('ger inget ärende när rutten är öppen, före drift eller för ett annat bolag', async () => {
+  it('ger inget ärende när sändningsvägen är öppen, före drift eller för ett annat bolag', async () => {
     await original(814, CLIENT_B); expect(await cases()).toEqual([])
     await open(CLIENT_A); await live(CLIENT_A); await original(815, CLIENT_A); expect(await cases()).toEqual([])
     await live(CLIENT_B); await original(816, CLIENT_B); expect((await cases()).map(row => row.company_id)).toEqual([CLIENT_B])

@@ -24,7 +24,7 @@ export async function runProductionDryRun(
   });
   // Valet prövas på nytt mot sparade uppgifter. Inget meddelande behövs, och varje verkligt meddelande prövas för sig vid sändning.
   let options: ProductionActivationOptions | null = null
-  let problem: string | null = 'Välj roll, meddelandetyp och produktionsrutt.'
+  let problem: string | null = 'Välj roll, meddelandetyp och sändningsväg i drift.'
   if (selection) {
     try {
       options = await readProductionActivationOptions(companyId, actorUserId)

@@ -95,7 +95,7 @@ const ownerReceipt=(owners:unknown)=>({...receipt,effects:[{version:2,actors:[ch
 it('shows a stopped network owner without disclosing the internal baseline',async()=>{
   arrange(ownerReceipt({'70101':held}))
   const result=await previewElectricityChanges(admin,id)
-  expect(result.effects[0].fields.at(-1)?.after).toEqual(['Det saknas ett användbart certifikat för PRODAT.'])
+  expect(result.effects[0].fields.at(-1)?.after).toEqual(['Det saknas ett användbart certifikat för avtalsärenden.'])
   expect(JSON.stringify(result)).not.toContain('e'.repeat(64))
 })
 it('shows only verified owner fields and distinguishes review from send rights',async()=>{
@@ -103,7 +103,7 @@ it('shows only verified owner fields and distinguishes review from send rights',
   const result=await previewElectricityChanges(admin,id)
   const detail=JSON.stringify(result.effects[0].fields)
   expect(detail).toContain('Kommunikationsadress prov@example.invalid')
-  expect(detail).toContain('Underadress PRODAT Tomt fält')
+  expect(detail).toContain('Underadress för avtalsärenden Tomt fält')
   expect(detail).toContain('Källa Fil från Edielportalen · Aktiv Ja · Livscykel Aktiv')
   const main=result.effects[0].fields.find(f=>f.label==='Nätägare')
   expect(JSON.stringify(main)).not.toMatch(/xml_import|a{64}/)

@@ -480,7 +480,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
               <input type="hidden" name="lookupCertificateOnSave" value="true" />
               <input type="hidden" name="visibleToCustomerFlow" value="true" />
               <div className="text-sm font-black text-emerald-950">Lägg till nätägare</div>
-              <p className="mt-2 text-xs leading-5 text-emerald-900">För riktiga nätägare: fyll Ediel-ID, PRODAT-subadress och SMTP. SMTP och subadress används för att hämta Expisoft-certifikatet. Rutten registreras under <a href="/admin/ediel/routes" className="font-bold underline">Ediel-rutter</a>.</p>
+              <p className="mt-2 text-xs leading-5 text-emerald-900">För riktiga nätägare: fyll Ediel-ID, underadress för avtalsärenden och SMTP. SMTP och subadress används för att hämta Expisoft-certifikatet. Sändningsvägen registreras under <a href="/admin/ediel/routes" className="font-bold underline">Ediel-rutter</a>.</p>
               <div className="mt-4 grid gap-3 md:grid-cols-2">
                 <input aria-label="Namn, t.ex. TVLAB" name="name" placeholder="Namn, t.ex. TVLAB" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" required />
                 <input aria-label="Org.nr, valfritt" name="organizationNumber" placeholder="Org.nr, valfritt" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" />
@@ -491,7 +491,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
                 <textarea aria-label="Verifieringskälla, kontaktperson eller Ediel-registeranteckning" name="notes" rows={3} placeholder="Verifieringskälla, kontaktperson eller Ediel-registeranteckning" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm md:col-span-2" />
               </div>
               <div className="mt-4 rounded-2xl border border-emerald-200 bg-white p-3 text-xs leading-5 text-emerald-900">
-                Efter sparning: status verified och synlig i kundflöde. Expisoft-certifikatet kopplas globalt om sökningen lyckas. Rutter sparas inte här.
+                Efter sparning: status verified och synlig i kundflöde. Expisoft-certifikatet kopplas globalt om sökningen lyckas. Sändningsvägar sparas inte här.
               </div>
               <button className="mt-4 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white">Spara nätägare och sök certifikat</button>
             </form>
@@ -517,7 +517,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
                 <textarea aria-label="Roll: extern leverantör, tidigare leverantör, ny leverantör, testpart etc." name="notes" rows={3} placeholder="Roll: extern leverantör, tidigare leverantör, ny leverantör, testpart etc." className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm md:col-span-2" />
               </div>
               <div className="mt-4 rounded-2xl border border-blue-200 bg-white p-3 text-xs leading-5 text-blue-900">
-                Sparas som global motpart. Publikt certifikat återanvänds av alla bolag, men varje bolag skickar fortsatt med sin egen Ediel-identitet. Rutten registreras under Ediel-rutter.
+                Sparas som global motpart. Publikt certifikat återanvänds av alla bolag, men varje bolag skickar fortsatt med sin egen Ediel-identitet. Sändningsvägen registreras under Sändningsvägar i Ediel.
               </div>
               <button className="mt-4 rounded-xl bg-blue-700 px-4 py-2 text-sm font-bold text-white">Spara elleverantör och sök certifikat</button>
             </form>
@@ -526,7 +526,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h1 className="text-xl font-black text-slate-950">Skapa eller uppdatera Ediel-aktör</h1>
           <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">
-            Riktiga nätägare kan markeras synliga i kundflödet. Edielportalen och kontrollmotparter ska inte vara synliga vid normal kundskapning. Rutter (familj, affärskod, miljö, SMTP och kryptering) registreras under <a href="/admin/ediel/routes" className="font-bold underline">Ediel-rutter</a>, som är den enda ruttauktoriteten.
+            Riktiga nätägare kan markeras synliga i kundflödet. Edielportalen och kontrollmotparter ska inte vara synliga vid normal kundskapning. Sändningsvägar (familj, affärskod, miljö, SMTP och kryptering) registreras under <a href="/admin/ediel/routes" className="font-bold underline">Ediel-rutter</a>, där alla sändningsvägar hanteras.
           </p>
           <form action={saveEdielPartyRegistryEntryAction} className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             <input aria-label="Namn" name="name" placeholder="Namn" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />

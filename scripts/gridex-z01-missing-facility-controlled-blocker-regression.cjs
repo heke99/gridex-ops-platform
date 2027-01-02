@@ -19,7 +19,7 @@ const workflow = read('lib/customer-operations/customerCardWorkflow.ts')
 const card = read('components/admin/customers/CustomerBusinessActionsCard.tsx')
 
 assert(/facility_or_metering_point_missing/.test(blockers), 'facility/metering blocker exists in blocker registry')
-assert(/PRODAT Z01 kan inte förberedas eftersom anläggnings-id eller mätpunkt saknas/.test(blockers), 'facility blocker uses clear Swedish reason')
+assert(/Förfrågan Z01 kan inte förberedas eftersom anläggnings-id eller mätpunkt saknas/.test(blockers), 'facility blocker uses clear Swedish reason')
 assert(/Anläggningsuppgifter saknas/.test(blockers) || /Anläggningsuppgifter saknas/.test(workflow), 'UI/model labels missing facility as Anläggningsuppgifter saknas')
 
 assert(/facility_or_metering_point_missing/.test(finalizer), 'Z01 finalizer treats missing facility as controlled blocker')

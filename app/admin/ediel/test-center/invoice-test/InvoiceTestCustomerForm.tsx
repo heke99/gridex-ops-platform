@@ -84,7 +84,7 @@ export default function InvoiceTestCustomerForm({
       <input type="hidden" name="invoiceRecipient" value="Test Fakturakund" />
 
       <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-950 md:col-span-2 xl:col-span-4">
-        <b>Anläggnings-ID, mätpunkts-ID, nätområde och mätarreferenser anges inte här.</b> De läses från den importerade EDIFACT-filen med samma canonical parser som produktionen och visas i nästa steg.
+        <b>Anläggnings-ID, mätpunkts-ID, nätområde och mätarreferenser anges inte här.</b> Uppgifterna läses från den importerade filen på samma sätt som i drift och visas i nästa steg.
       </div>
       <div className="flex items-end xl:col-span-2 xl:col-start-3">
         <button className="w-full rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-black text-white hover:bg-emerald-800">Skapa testkund</button>

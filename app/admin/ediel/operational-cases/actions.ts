@@ -12,7 +12,7 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 
 export async function updateEdielOperationalCaseStatusAction(formData: FormData): Promise<void> {
   const admin = await requireAdminActionAccess(['cases.write'])
-  if (isPlatformAdminContext(admin) || !admin.permissions.includes('cases.write')) throw new Error('Ärendestatus kräver tenantbehörighet att ändra ärenden.')
+  if (isPlatformAdminContext(admin) || !admin.permissions.includes('cases.write')) throw new Error('Du behöver rätt att ändra bolagets ärenden för att byta status.')
   const scope = await getOperationalCompanyScope(admin.userId)
   const companyId = scope.companyId
   const selected = scope.memberships.find((membership) => membership.companyId === companyId)

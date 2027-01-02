@@ -223,7 +223,7 @@ export async function importRawEdifactAndRunTestCenterAction(formData: FormData)
     assertScenarioRunEvidence(scenario, results)
 
     if (expectedBlock && !lastResult) {
-      message = `Scenario ${scenario} verifierat: kedjan blockerade den deterministiskt ofullständiga UTILTS-filen av rätt orsak. ${expectedBlock}`
+      message = `Scenario ${scenario} verifierat: kedjan blockerade den deterministiskt ofullständiga mätvärdesfilen av rätt orsak. ${expectedBlock}`
     } else if (lastResult) {
       message = lastResult.runtime.billingUnderlayId
         ? `Scenario ${scenario} kördes och verifierades semantiskt. ${lastResult.runtime.meteringValueIds.length} mätvärdesrader skapades, billing-underlag ${lastResult.runtime.billingUnderlayId} och fakturautkast förbereddes i testmiljö.`
@@ -276,7 +276,7 @@ export async function runTestCenterMeteringToInvoiceAction(formData: FormData) {
 
     message = result.billingUnderlayId
       ? `Testkedjan kördes: ${result.meteringValueIds.length} mätvärdesrader, billing-underlag ${result.billingUnderlayId} och fakturautkast förbereddes i testmiljö.`
-      : `UTILTS behandlades i testmiljö och ${result.meteringValueIds.length} mätvärdesrader skapades. Inget faktureringsunderlag skapades för detta meddelande.`
+      : `Mätvärdena behandlades i testmiljön och ${result.meteringValueIds.length} mätvärdesrader skapades. Inget faktureringsunderlag skapades för detta meddelande.`
     target = traceHref({ edielMessageId, billingMonth, billingUnderlayId: result.billingUnderlayId })
 
     revalidatePath('/admin/ediel/test-center')

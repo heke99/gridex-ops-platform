@@ -200,7 +200,7 @@ it('går från ändrad konfiguration till egen produktion utan att aktivera uppd
   expect(await submit(activate,choice)).toMatchObject({status:'blocked',message:expect.stringContaining('aktörstest')})
   expect(await submit(dry,choice)).toMatchObject({status:'blocked',message:expect.stringContaining('AGT')})
   expect(await submit(open,{})).toMatchObject({code:'missing_company'})
-  // Utan ett användbart mottagarcertifikat kan kvittensrutter öppna, men inga affärsrutter.
+  // Utan ett användbart mottagarcertifikat kan sändningsvägar för kvittenser öppna, men inga affärsrutter.
   expect(await submit(open,{companyId:GRIDEX})).toMatchObject({code:'production_routes_some_closed'})
   expect(await opened()).toEqual([])
   await blocked()
@@ -254,8 +254,8 @@ it('går från ändrad konfiguration till egen produktion utan att aktivera uppd
   await blocked()
   const routePage = await routes()
   expect(routePage).toContain('id="produktionsrutter"')
-  expect(routePage).toContain('En öppen rutt räcker inte för att sätta bolaget i drift.')
-  expect(await submit(open,inputs(routePage,'Pröva och öppna bolagets rutter',{},'value="'+GRIDEX+'"'))).toMatchObject({code:'production_routes_opened'})
+  expect(routePage).toContain('En öppen sändningsväg räcker inte för att sätta bolaget i drift.')
+  expect(await submit(open,inputs(routePage,'Pröva och öppna bolagets sändningsvägar',{},'value="'+GRIDEX+'"'))).toMatchObject({code:'production_routes_opened'})
   expect(await opened()).toEqual([{message_family:'PRODAT'},{message_family:'UTILTS'}])
   await blocked()
   const last = await go()

@@ -114,7 +114,7 @@ export default async function ContractTracePage({
         {steps.map((step) => (
           <section key={step.key} className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="flex items-center justify-between gap-4">
-              <h2 className="text-lg font-black text-slate-950">{step.label === 'Tenanttilldelning' ? 'Bolagstilldelning' : step.label === 'Website-publicering' ? 'Publicering på webbplatsen' : step.label === 'Canonical produkt' ? 'Produkt' : step.label === 'Canonical exportitem' ? 'Exportpost' : step.label}</h2>
+              <h2 className="text-lg font-black text-slate-950">{step.label === 'Tenanttilldelning' ? 'Bolagstilldelning' : step.label === 'Website-publicering' ? 'Publicering på webbplatsen' : step.label === 'Avtalsprodukt' ? 'Produkt' : step.label === 'Exportpost' ? 'Exportpost' : step.label}</h2>
               <span className="text-xs font-semibold text-slate-500">{step.rows.length} träffar</span>
             </div>
             {step.error ? (

@@ -6,7 +6,7 @@ import { reviewGridOwnerRoutes } from './route-review-actions'
 const reasons = {
   duplicate: 'En annan post kan vara samma nätägare. Jämför organisationsnummer, Ediel-id och kopplade kunder innan du ändrar något.',
   address: 'Kontaktadressen skiljer sig. Kontrollera adressen med nätägaren via en känd kontaktväg.',
-  subaddress: 'Underadressen för PRODAT skiljer sig. Kontrollera den med nätägaren via en känd kontaktväg.',
+  subaddress: 'Underadressen för avtalsärenden skiljer sig. Kontrollera den med nätägaren via en känd kontaktväg.',
   address_and_subaddress: 'Både kontaktadress och underadress skiljer sig. Kontrollera båda med nätägaren via en känd kontaktväg.',
   ambiguous: 'Det finns flera besked för samma Ediel-id. Kontrollera nätägarens uppgifter och vägar.',
 }

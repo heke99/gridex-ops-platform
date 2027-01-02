@@ -1,5 +1,6 @@
 'use client'
 
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import { useActionState } from 'react'
 import type { ImportedGridOwnerReport } from './actions'
 import { verifyImportedGridOwnersAction } from './reviewEntry'
@@ -40,7 +41,7 @@ export function ImportedGridOwnerSummary({ report }: { report: ImportedGridOwner
                 <td className="p-3 font-mono">{row.edielId || 'Saknas'}</td>
                 <td className="p-3">
                   {row.reason ? <span className="text-amber-900">Avvaktar. {reasons[row.reason] ?? 'Kontrollera registeruppgifterna.'}</span>
-                    : <span className="font-medium text-emerald-800">{report.applied ? 'Godkänd' : 'Klarar äldre kontroll'} för {row.families.join(' och ')}.</span>}
+                    : <span className="font-medium text-emerald-800">{report.applied ? 'Godkänd' : 'Klarar äldre kontroll'} för {row.families.map(f => edielMessageTypeLabel(f).toLowerCase()).join(' och ')}.</span>}
                   {row.newOwner && <p className="mt-1 break-words text-slate-700">
                     Ny gemensam nätägare med organisationsnummer {row.orgNumber} och visat namn och Ediel-id.
                     {row.prodatAddress && <> Adress för avtalsärenden {row.prodatAddress}{row.prodatSubaddress && <> med subadress {row.prodatSubaddress}</>}.</>}
@@ -64,7 +65,7 @@ export default function ImportedGridOwners({ uiRunId, filename, date }: { uiRunI
       <p className="break-all font-medium text-slate-800">{filename} · {date}</p>
       <p className="mt-1 max-w-3xl text-slate-700">
         Datumet visar när importen slutfördes. Uppgifterna kan inte godkännas här. Granska en ny XML-fil för ett nytt filbeslut.
-        Lokala spärrar gäller fortfarande. Enbart UTILTS räcker inte för leverantörsbyte.
+        Lokala spärrar gäller fortfarande. Enbart mätvärden räcker inte för leverantörsbyte.
         Inga meddelanden skickas. Certifikat, fullmaktsadresser och bolagsinställningar ändras inte.
       </p>
       <form action={submit} className="mt-3">

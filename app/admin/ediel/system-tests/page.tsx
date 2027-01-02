@@ -205,18 +205,18 @@ function isU3(testCase: EdielTgtTestCaseDefinition): boolean {
 
 function caseGroup(testCase: EdielTgtTestCaseDefinition): string {
   const code = testCase.testCaseCode.toUpperCase();
-  if (code.startsWith("U3.1")) return "U3.1 - Korrekt UTILTS E66";
-  if (code.startsWith("U3.2")) return "U3.2 - Felaktig UTILTS E66";
+  if (code.startsWith("U3.1")) return "U3.1 - Korrekta mätvärden E66";
+  if (code.startsWith("U3.2")) return "U3.2 - Felaktiga mätvärden E66";
   if (isCurrentAgtDgiProdatCase(testCase))
-    return "AGT DGI - Energitjänsteföretag PRODAT E3-E8";
+    return "AGT DGI - Energitjänsteföretag avtalsärenden E3-E8";
   if (isCurrentAgtDgiUtiltsCase(testCase))
-    return "AGT DGI - Energitjänsteföretag UTILTS UE1-UE2";
+    return "AGT DGI - Energitjänsteföretag mätvärden UE1-UE2";
   if (testCase.roleCode === "esco" && testCase.suite === "PRODAT")
     return "Äldre prov för energitjänsteföretagets avtalsärenden";
   if (testCase.roleCode === "esco" && testCase.suite === "UTILTS")
-    return "ESCO UTILTS övriga";
-  if (testCase.suite === "UTILTS") return "UTILTS leverantör";
-  return "PRODAT leverantör";
+    return "ESCO mätvärden övriga";
+  if (testCase.suite === "UTILTS") return "Mätvärden leverantör";
+  return "Avtalsärenden leverantör";
 }
 
 function casePriority(testCase: EdielTgtTestCaseDefinition): number {
@@ -416,7 +416,7 @@ function expectedResponseLabel(testCase: EdielTgtTestCaseDefinition): string {
       step.required && step.actor === "gridex" && step.direction === "outbound",
   );
   if (required.some((step) => step.family === "UTILTS_ERR"))
-    return "Svar: positiv CONTRL + UTILTS_ERR";
+    return "Svar: positiv CONTRL + felsvar för mätvärden";
   const aperak = required.find((step) => step.family === "APERAK");
   if (aperak?.outcome === "negative")
     return "Svar: positiv CONTRL + negativ APERAK";

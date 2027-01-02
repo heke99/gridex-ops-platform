@@ -140,7 +140,7 @@ export default async function AdminEdielRoutesPage({ searchParams }: {
     && typeof row.actor_role === 'string'
     && ROLE.test(row.actor_role),
   ) : []
-  const requirementMessage = !scope ? 'Välj en giltig aktör och meddelandefamilj i ruttlistan.'
+  const requirementMessage = !scope ? 'Välj en giltig aktör och meddelandefamilj i listan över sändningsvägar.'
     : requirements?.error ? 'Beredskapskraven kunde inte läsas.'
       : !verifiedRequirements.length ? 'Inga beredskapskrav hittades för aktören och meddelandefamiljen.' : null
   const rolesByActor = new Map<string, string[]>()

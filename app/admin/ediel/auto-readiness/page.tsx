@@ -177,12 +177,12 @@ function statusLabel(value: string | null | undefined) {
     case 'ready': return 'Klar'
     case 'partial': return 'Delvis klar'
     case 'blocked': return 'Blockerad'
-    case 'missing_required_certificate': return 'Saknar PRODAT-certifikat'
+    case 'missing_required_certificate': return 'Certifikat för avtalsärenden saknas'
     case 'no_electricity_routes': return 'Saknar sändningsvägar för elhandel'
     case 'ready_for_auto_send': return 'Redo för automatiska utskick'
     case 'missing_certificate': return 'Saknar certifikat'
     case 'missing_or_invalid_certificate': return 'Saknar/ogiltigt certifikat'
-    case 'missing_prodat_route': return 'Saknar sändningsväg för PRODAT'
+    case 'missing_prodat_route': return 'Saknar sändningsväg för avtalsärenden'
     case 'unsafe_or_missing_subaddress': return 'Saknar/osäker subadress'
     case 'missing_contact_path': return 'Saknar kontaktväg'
     case 'missing_ediel_id': return 'Saknar Ediel-ID'
@@ -521,7 +521,7 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
       <section className="grid gap-4 lg:grid-cols-2">
         <form action={runActorReadinessBackfillAction} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <h2 className="text-base font-semibold text-slate-950">1. Komplettera och verifiera</h2>
-          <p className="mt-1 text-sm text-slate-600">Matchar importerad aktörsdata, verifierar säkra sändningsvägar för PRODAT och UTILTS och skapar certifikatkontroller.</p>
+          <p className="mt-1 text-sm text-slate-600">Matchar importerad aktörsdata, verifierar säkra sändningsvägar för avtalsärenden och mätvärden och skapar certifikatkontroller.</p>
           <button className="mt-4 rounded-xl bg-slate-950 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800">Komplettera nu</button>
         </form>
         <form action={applyActorAutoSendReadinessAction} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">

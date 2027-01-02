@@ -1,5 +1,6 @@
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { checkLockedAdditions } from '@/lib/pricing/templateConditions'
+import { readInvoiceReviewMonth } from '@/lib/billing/invoiceReviewMonth'
 import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
 import { listInvoiceFileHandoffs } from '@/lib/billing/invoiceFileHandoff'
 import { isReplacedUnderlay } from '@/lib/billing/underlayPeriodOverlap'
@@ -306,16 +307,40 @@ function activeInvoiceItemByUnderlay(items: Row[]): Map<string, { item: Row; com
   return result
 }
 
-export async function listInvoiceReviewRows(input: {
+type ReviewInput = {
   companyId: string
   billingMonth: string
   activePath?: InvoicePath | null
-  /** Only this customer's underlays (and their related rows) are read. */
   customerId?: string | null
-}): Promise<InvoiceReviewRow[]> {
-  const underlays = await loadUnderlays(input.companyId, input.billingMonth, input.customerId)
+}
+
+// Bara den aktörsoberoende läsningen som redan pågår, aldrig färdiga svar.
+// Kontroller av åtkomst, godkännande och källor ligger kvar hos varje läsare.
+const pending = new Map<string, Promise<InvoiceReviewRow[]>>()
+
+export async function listInvoiceReviewRows(input: ReviewInput, view?: 'overview'): Promise<InvoiceReviewRow[]> {
+  // Behåll det snäva kundurvalet redan vid första databasfrågan.
+  if (view !== 'overview' || input.customerId) return reviewRows(input, null)
+
+  const { companyId, billingMonth, activePath } = input
+  const key = JSON.stringify([companyId, billingMonth, activePath?.provider, activePath?.environment])
+  let request = pending.get(key)
+  if (!request) {
+    const { year, month } = monthParts(billingMonth)
+    request = readInvoiceReviewMonth(companyId, year, month)
+      .then(data => reviewRows(input, data))
+      .finally(() => pending.delete(key))
+    pending.set(key, request)
+  }
+  // Ett eget resultat per sida, även för underlag med konkurrerande utkast.
+  return (await request).map(row => row.competingDrafts
+    ? { ...row, competingDrafts: row.competingDrafts.map(draft => ({ ...draft })) } : { ...row })
+}
+
+async function reviewRows(input: ReviewInput, scoped: Awaited<ReturnType<typeof readInvoiceReviewMonth>> | null): Promise<InvoiceReviewRow[]> {
+  const underlays = scoped?.underlays ?? await loadUnderlays(input.companyId, input.billingMonth, input.customerId)
   const underlayIds = underlays.map((row) => text(row.id)).filter((value): value is string => Boolean(value))
-  const items = await loadByIds({
+  const items = scoped?.items ?? await loadByIds({
     table: 'invoice_export_items',
     select: 'id,billing_underlay_id,customer_id,status,total_kwh,amount_inc_vat,metadata,export_run_id,export_file_id,provider_status,provider,environment,created_at',
     companyId: input.companyId,
@@ -327,7 +352,7 @@ export async function listInvoiceReviewRows(input: {
   const itemByUnderlay = new Map([...selectedByUnderlay].map(([key, value]) => [key, value.item]))
   const activeItems = Array.from(itemByUnderlay.values())
   const itemIds = activeItems.map((row) => text(row.id)).filter((value): value is string => Boolean(value))
-  const invoices = await loadByIds({
+  const invoices = scoped?.invoices ?? await loadByIds({
     table: 'customer_invoices',
     select: 'id,invoice_export_item_id,status,total_kwh,consumption_kwh,amount_inc_vat,amount_to_pay,partner_invoice_reference',
     companyId: input.companyId,
@@ -340,7 +365,7 @@ export async function listInvoiceReviewRows(input: {
   const runIds = input.activePath ? [...new Set(activeItems
     .filter(item => item.status === 'pending' && !text(item.export_file_id))
     .map(item => text(item.export_run_id)).filter((id): id is string => id !== null))] : []
-  const [customers, contracts, runs] = await Promise.all([
+  const [customers, contracts, runs] = scoped ? [scoped.customers, scoped.contracts, scoped.runs] : await Promise.all([
     loadByIds({ table: 'customers', select: 'id,customer_number,first_name,last_name,company_name,name', companyId: input.companyId, column: 'id', ids: customerIds }),
     loadByIds({ table: 'customer_contracts', select: 'id,contract_name,contract_type,price_area_used', companyId: input.companyId, column: 'id', ids: contractIds }),
     loadByIds({ table: 'invoice_export_runs', select: 'id,provider,environment', companyId: input.companyId, column: 'id', ids: runIds }),

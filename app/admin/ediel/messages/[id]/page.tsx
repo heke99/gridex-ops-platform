@@ -447,7 +447,7 @@ export default async function AdminEdielMessageDetailPage({
  <div className="min-h-screen bg-slate-50">
  <AdminHeader
  title={`Ediel ${edielMessageTypeLabel(message.message_family, message.message_code)}`}
- subtitle="Detaljvy för canonical kernel, versionsmotor, route-beslut, ack chain och dedupe-spår."
+ subtitle="Se vilken meddelandeversion och sändningsväg som valdes, följ kvittenser och kontrollera dubbletter."
  userEmail={context.email}
  workspaceName={isPlatformAdmin ? 'Gridex Platform' : companyScope.companyName}
  workspaceMode={isPlatformAdmin ? 'platform' : 'tenant'}

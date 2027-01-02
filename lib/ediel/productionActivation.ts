@@ -1,6 +1,7 @@
 // Vilka roller ett bolag kan få full produktion för (1.16e). Databasen prövar varje roll och meddelandetyp mot
 // Edielportalens bevis och de tekniska kontrollerna (20261231881000). Inget meddelande skapas eller skickas här.
 import { supabaseService } from '@/lib/supabase/service'
+import { edielMessageTypeLabel } from './businessLabels'
 import { currentEdielCapabilityFingerprint } from '@/lib/ediel/capabilityFingerprint'
 
 export type ProductionCapability = {
@@ -15,7 +16,7 @@ export type ProductionActivationOptions = { companyId: string; capabilities: Pro
 export type ProductionSelection = { actorRole: string; messageFamily: string; messageCode: string; routeProfileId: string }
 
 export const ROLE_LABEL = { supplier: 'Elhandlare', esco: 'Energitjänsteföretag' } as const
-export const capabilityLabel = (item: Pick<ProductionCapability, 'actorRole' | 'messageFamily'>) => `${ROLE_LABEL[item.actorRole]}, ${item.messageFamily}`
+export const capabilityLabel = (item: Pick<ProductionCapability, 'actorRole' | 'messageFamily'>) => `${ROLE_LABEL[item.actorRole]}, ${edielMessageTypeLabel(item.messageFamily)}`
 
 const MISSING: Readonly<Record<string, string>> = {
   actor_test_not_approved: 'godkänt aktörstest från Edielportalen, eller en superadmins intyg',
@@ -28,7 +29,7 @@ const MISSING: Readonly<Record<string, string>> = {
   supplier_requirements_not_approved: 'ett nytt godkännande med balansansvarig och eSett: pausa bolaget och återuppta det',
   transport_agent_agreement_missing: 'ombudets avtal, fullmakt för rollen och Svenska kraftnäts godkännande',
   message_code_missing: 'minst en meddelandekod som bolaget får sända i rollen',
-  production_route_missing: 'en aktiv produktionsrutt för meddelandetypen',
+  production_route_missing: 'en godkänd sändningsväg för meddelandetypen i drift',
 }
 export const missingText = (codes: readonly string[]) => codes.map((code) => MISSING[code] ?? code).join(', ')
 
@@ -74,7 +75,7 @@ export async function activateCompanyProduction(input: {
 export function readProductionSelection(formData: FormData): ProductionSelection {
   const [actorRole = '', messageFamily = '', messageCode = ''] = String(formData.get('capability') ?? '').trim().split('|')
   const routeProfileId = String(formData.get('route_profile_id') ?? '').trim()
-  if (!actorRole || !messageFamily || !messageCode || !routeProfileId) throw new Error('Välj roll, meddelandetyp och produktionsrutt.')
+  if (!actorRole || !messageFamily || !messageCode || !routeProfileId) throw new Error('Välj roll, meddelandetyp och sändningsväg i drift.')
   return { actorRole, messageFamily, messageCode, routeProfileId }
 }
 
@@ -84,7 +85,7 @@ export function selectionProblem(options: ProductionActivationOptions, selection
   if (!item) return 'Bolaget har inte den valda rollen.'
   if (item.ready !== true) return `${capabilityLabel(item)}: ${item.actorTestApproved ? '' : `${item.actorTestMessage} `}Saknas: ${missingText(item.missing)}.`
   if (!item.codes.includes(selection.messageCode)) return `${capabilityLabel(item)}: bolaget får inte sända ${selection.messageCode} i den rollen.`
-  if (!item.routes.some((route) => route.id === selection.routeProfileId)) return `${capabilityLabel(item)}: rutten är inte en aktiv produktionsrutt för bolaget och meddelandetypen.`
+  if (!item.routes.some((route) => route.id === selection.routeProfileId)) return `${capabilityLabel(item)}: den valda sändningsvägen är inte aktiv i drift för bolaget och meddelandetypen.`
   return null
 }
 
@@ -92,7 +93,7 @@ export function selectionProblem(options: ProductionActivationOptions, selection
 export const readyCapabilities = (options: ProductionActivationOptions) => options.capabilities.filter((item) => item.ready === true)
 
 const CHANGED: Readonly<Record<string, string>> = {
-  company: 'bolagets Ediel-uppgifter', actor_profiles: 'aktörsuppgifterna', routes: 'rutterna', mailboxes: 'brevlådan', certificates: 'certifikaten',
+  company: 'bolagets Ediel-uppgifter', actor_profiles: 'aktörsuppgifterna', routes: 'sändningsvägarna', mailboxes: 'brevlådan', certificates: 'certifikaten',
 }
 export const changedText = (names: readonly string[]) => names.map((name) => CHANGED[name] ?? name).join(', ')
 export type ProductionState = { state: string; state_version: number; first_live_send_approved_at: string | null; blocked_reason: string | null; pause_reason: string | null }

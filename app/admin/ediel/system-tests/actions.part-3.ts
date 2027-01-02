@@ -302,7 +302,7 @@ export async function syncRulebookStaticRulesAction() {
       code: "GRIDEX_EDIEL_RULEBOOK",
       name: "Gridex Ediel Rulebook",
       description:
-        "Central rulebook för PRODAT, UTILTS, ACK, AI/BI och systemtester.",
+        "Gemensamma regler för avtal, mätvärden, kvittenser, listor och systemtester.",
       status: "active",
       updated_by: context.userId,
       updated_at: now,
@@ -700,7 +700,7 @@ export async function executeRulebookTestCaseAction(formData: FormData) {
   const title = `${testCase.testCaseCode} · ${testCase.title}`;
   const portalInstructions =
     testCase.family === "UTILTS"
-      ? "Starta testet i Edielportalen. Testet är portal→aktör: portalen ska skicka inbound UTILTS till Gridex. När inbound finns, importera/polla mailbox och koppla meddelandet till denna körning via parser/inbound-kedjan."
+      ? "Starta testet i Edielportalen. Testet är portal→aktör: portalen ska skicka inbound mätvärden till Gridex. När inbound finns, importera/polla mailbox och koppla meddelandet till denna körning via parser/inbound-kedjan."
       : "Starta testet enligt testsviten. Outbound-fall kan skickas från relevant kundkort/AGT-flöde; inbound-fall väntar på meddelande från Edielportalen.";
 
   const run = await safeInsert("ediel_test_runs", {

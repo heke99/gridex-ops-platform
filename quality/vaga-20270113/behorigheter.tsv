@@ -1,0 +1,115 @@
+Behörighet	I katalogen	Aktiv databasrad	Kodprofiler
+admin.access	nej	ja	–
+admin.dashboard.read	nej	nej	–
+audit.read	ja	ja	super_admin, white_label_platform_admin, company_admin, admin, operations_manager, customer_service_manager, pricing_manager, pricing_approver, compliance_manager, partner_manager, finance_readonly, executive_readonly
+billing.settings.manage	ja	ja	super_admin, company_admin, admin
+billing_adjustment.full_credit_decide	ja	ja	–
+billing_underlay.export	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent
+billing_underlay.read	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent, customer_service_manager, customer_service_agent, compliance_manager, partner_manager, finance_readonly, executive_readonly
+billing_underlay.write	ja	ja	super_admin, company_admin, admin, operations_manager
+cases.read	ja	ja	super_admin, company_admin, admin, customer_service_manager, customer_service_agent, compliance_manager, sales_manager
+cases.write	ja	ja	super_admin, company_admin, admin, customer_service_manager, customer_service_agent, sales_manager
+communication.read	ja	ja	super_admin, white_label_platform_admin, company_admin, admin, operations_manager, operations_agent, customer_service_manager, customer_service_agent, compliance_manager, sales_manager, partner_manager, executive_readonly
+communication.send	ja	ja	super_admin, white_label_platform_admin, company_admin, admin, operations_manager, customer_service_manager, sales_manager
+communication.write	ja	ja	super_admin, company_admin, admin, operations_manager
+contracts.archive	ja	ja	–
+contracts.close	nej	ja	–
+contracts.create	ja	ja	–
+contracts.create_version	ja	ja	–
+contracts.delete_unused	ja	ja	–
+contracts.edit_draft	ja	ja	–
+contracts.pause	ja	ja	–
+contracts.permissions.manage	nej	ja	–
+contracts.publish	ja	ja	–
+contracts.publish.api	nej	ja	–
+contracts.publish.internal	nej	ja	–
+contracts.publish.website	nej	ja	–
+contracts.read	ja	ja	super_admin, company_admin, admin, operations_manager, customer_service_manager, customer_service_agent, pricing_manager, pricing_approver, compliance_manager, sales_manager, finance_readonly, executive_readonly
+contracts.request_signature	nej	ja	super_admin, company_admin, customer_service_manager, customer_service_agent
+contracts.write	ja	ja	super_admin, company_admin, admin, operations_manager, pricing_manager
+customers.erasure.execute	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent
+customers.move_out.register	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent
+customers.protected_identity.manage	ja	ja	–
+customers.read	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent, customer_service_manager, customer_service_agent, pricing_manager, compliance_manager, sales_manager, partner_manager, finance_readonly, executive_readonly
+customers.restriction.execute	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent, customer_service_manager
+customers.write	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent, customer_service_manager, sales_manager
+documents.read	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent, customer_service_manager, customer_service_agent, compliance_manager, sales_manager, partner_manager
+documents.write	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent, customer_service_manager, customer_service_agent, sales_manager
+ediel.ai_purpose.review	ja	ja	–
+ediel.bilateral_profile.review	nej	ja	–
+ediel.energy_sharing.manage	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent
+ediel.network_registry.review	ja	ja	–
+ediel.production.activate	nej	ja	–
+ediel.production.pause	nej	ja	–
+ediel.profile.write	nej	ja	–
+ediel.read	nej	nej	–
+ediel.regulated_supply.review	nej	ja	–
+ediel.retention.address_history	ja	ja	–
+ediel.retention.artifact_decision_evidence	ja	ja	–
+ediel.retention.audit_normalized19_cleanup	nej	ja	–
+ediel.retention.billing_source_evidence	ja	ja	–
+ediel.retention.blob_decision_evidence	ja	ja	–
+ediel.retention.completed_review_reason	nej	ja	–
+ediel.retention.contract_pdf	ja	ja	–
+ediel.retention.customer_fields	ja	ja	–
+ediel.retention.decision_policy_evidence	ja	ja	–
+ediel.retention.finance_decision_evidence	ja	ja	–
+ediel.retention.invoice_copy_evidence	ja	ja	–
+ediel.retention.legal_history	ja	ja	–
+ediel.retention.mime_bytes	ja	ja	–
+ediel.retention.original_bytes	ja	ja	–
+ediel.retention.portal_history	ja	ja	–
+ediel.retention.process_decision_evidence	ja	ja	–
+ediel.retention.purge	ja	ja	–
+ediel.retention.read	ja	ja	–
+ediel.retention.record_decision_evidence	ja	ja	–
+ediel.retention.review	ja	ja	–
+ediel.retention.settlement_copy_evidence	ja	ja	–
+ediel.retention.signature	ja	ja	–
+ediel.retention.source_bytes	ja	ja	–
+ediel.retention.submit	ja	ja	–
+ediel.send	nej	ja	–
+ediel.service_evidence.review	ja	ja	–
+ediel.source.review	ja	ja	super_admin, company_admin, admin, operations_manager
+ediel.supply_rescission.review	nej	ja	–
+ediel_testing.attest	nej	ja	–
+ediel_testing.write	nej	ja	–
+integrations.read	ja	ja	super_admin, company_admin, admin, partner_manager
+integrations.write	ja	ja	super_admin, company_admin, admin, partner_manager
+masterdata.read	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent, customer_service_manager, customer_service_agent, compliance_manager, partner_manager
+masterdata.write	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent
+metering.archive.read	ja	ja	–
+metering.read	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent, customer_service_manager, customer_service_agent, compliance_manager, partner_manager, executive_readonly
+metering.write	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent
+metering_points.read	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent, customer_service_manager, customer_service_agent, compliance_manager
+metering_points.write	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent
+partner_exports.read	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent, customer_service_manager, compliance_manager, partner_manager, finance_readonly, executive_readonly, partner_api_user
+partner_exports.write	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent, partner_manager
+permissions.manage	ja	ja	super_admin
+poa.read	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent, customer_service_manager, customer_service_agent, compliance_manager, sales_manager
+poa.write	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent
+portfolio_settlement.approve	nej	ja	–
+portfolio_settlement.calculate	nej	ja	–
+portfolio_settlement.correct	nej	ja	–
+portfolio_settlement.create	nej	ja	–
+portfolio_settlement.import	nej	ja	–
+portfolio_settlement.lock	nej	ja	–
+portfolio_settlement.manage_access	nej	ja	–
+portfolio_settlement.read	nej	ja	–
+portfolio_settlement.review	nej	ja	–
+pricing.publish	ja	ja	super_admin, pricing_approver
+pricing.read	ja	ja	super_admin, company_admin, admin, pricing_manager, pricing_approver, compliance_manager, finance_readonly, executive_readonly
+pricing.write	ja	ja	super_admin, company_admin, admin, pricing_manager
+reports.read	ja	ja	super_admin, white_label_platform_admin, company_admin, admin, operations_manager, operations_agent, customer_service_manager, customer_service_agent, pricing_manager, pricing_approver, compliance_manager, sales_manager, partner_manager, finance_readonly, executive_readonly
+roles.manage	ja	ja	super_admin
+sites.read	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent, customer_service_manager, customer_service_agent, compliance_manager, partner_manager
+sites.write	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent
+switching.read	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent, customer_service_manager, customer_service_agent, compliance_manager, partner_manager, executive_readonly
+switching.write	ja	ja	super_admin, company_admin, admin, operations_manager, operations_agent
+tenants.invite	ja	ja	super_admin, white_label_platform_admin, company_admin
+tenants.read	ja	ja	super_admin, white_label_platform_admin
+tenants.write	ja	ja	super_admin
+users.read	ja	ja	super_admin, white_label_platform_admin, company_admin, admin, customer_service_manager, compliance_manager, sales_manager, executive_readonly
+users.write	ja	ja	super_admin, white_label_platform_admin, company_admin
+whitelabel.read	nej	ja	super_admin, white_label_platform_admin
+whitelabel.write	nej	ja	super_admin, white_label_platform_admin

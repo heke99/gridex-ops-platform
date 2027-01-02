@@ -21,8 +21,8 @@ export type LockedSpotSettlement = {
  * The database RPC verifies complete coverage and is the only supported path
  * from verified evidence to immutable locked billing evidence.
  *
- * Ett dygn kan ha rättats efter att månaden sammanställdes. Därför räknas månaden alltid om från
- * sparade priser här, före varje låsning. En redan låst månad skrivs aldrig om.
+ * Förkontrollen bygger upp en saknad månad och ger importfel till jobbet. Databasen räknar
+ * därefter om underlaget under skrivspärr när den låser. En redan låst månad ändras aldrig.
  */
 export async function lockSpotSettlementMonth(input: {
   provider?: string

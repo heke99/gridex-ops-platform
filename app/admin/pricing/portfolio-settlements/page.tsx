@@ -258,7 +258,7 @@ export default async function PortfolioSettlementsPage({
                   </h2>
                   <p className="mt-1 text-xs leading-5 text-slate-600">
                     Fyll varje relevant elområde i sin egen ruta. Alla angivna
-                    områden sparas atomiskt för samma tenant, portfölj, månad och
+                    områden sparas atomiskt för samma bolag, portfölj, månad och
                     prisplansversion. Tomma rutor hoppas över.
                   </p>
                 </div>
@@ -454,7 +454,7 @@ export default async function PortfolioSettlementsPage({
                   {selectedPortfolio?.name}
                 </h2>
                 <p className="mt-1 text-sm leading-6 text-slate-600">
-                  Affärsnyckel: tenant + portfölj + elområde + månad + exakt
+                  Affärsnyckel: bolag + portfölj + elområde + månad + exakt
                   prisplansversion. Korrigering skapar alltid en ny revision.
                 </p>
               </div>

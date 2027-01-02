@@ -181,7 +181,7 @@ async function verifiedUtiltsReceiverMetadata(input: {
     || entry.communication_type?.toLowerCase() !== 'smtp' || entry.subaddress || !confirmed
     || [meta?.blank_subaddress_requires_review, config?.blank_subaddress_requires_review, meta?.sourceTargetConflict,
       meta?.representation_requires_mandate].some(value => value != null && value !== false && value !== 'false')) {
-    throw new Error('Nätägarens UTILTS-adress och tomma underadress måste vara verifierade i EL-registret.')
+    throw new Error('Kontrollera att nätägarens adress för mätvärden är verifierad i EL-registret och att underadressen är tom.')
   }
   return { platform_actor_route_id: routeId, platform_market_actor_id: source.actorId, receiver_subaddress_status: 'not_required_confirmed' }
 }
@@ -276,7 +276,7 @@ async function upsertEdielRouteProfileLocal(input: {
   if (agreed && (!current || current.is_enabled !== true || !input.isEnabled || current.is_production_ready !== false
     || 'preparedForApproval' in previous || !previous.platform_actor_route_id
     || !(current.actor_setting_id || previous.sender_settings_id))) {
-    throw new Error('Förbered först nätägarens stängda UTILTS-profil med avsändare och verifierad registerkoppling.')
+    throw new Error('Förbered först den stängda sändningsvägen för mätvärden. Välj avsändare och kontrollera kopplingen till nätägaren i registret.')
   }
   const hasAgreement = Object.keys(previous).some(k => k.replaceAll('_', '').toLowerCase() === 'bilateralutiltssmime')
   if (hasAgreement && (!agreed || !current || gridOwnerUtiltsProtection(current, route.grid_owner_id)?.reference !== reference)) {
@@ -302,7 +302,7 @@ async function upsertEdielRouteProfileLocal(input: {
   if (gridOwner && route) {
     if (!legalSender || !/^\d{5}$/.test(legalSender) || [input.senderEdielId, existing?.sender_ediel_id, existing?.own_ediel_id]
       .some(id => id != null && id !== legalSender)) {
-      throw new Error('Nätägarens UTILTS-profil kräver bolagets eget Ediel-id.')
+      throw new Error('Ange bolagets eget Ediel-id för mätvärden.')
     }
     if (!business || !route.grid_owner_id || route.market_party_role !== 'grid_owner' || route.route_group !== 'grid_owner'
       || route.environment_type !== 'production' || route.route_type !== 'ediel_partner' || route.target_system !== 'production_ediel'
@@ -310,7 +310,7 @@ async function upsertEdielRouteProfileLocal(input: {
       || !route.counterparty_ediel_id || route.counterparty_ediel_id !== coalesceString(input.receiverEdielId, existing?.receiver_ediel_id)
       || (existing && [existing.receiver_ediel_id, existing.counterparty_ediel_id].some(value => value != null && value !== route.counterparty_ediel_id))
       || [current?.receiver_email, current?.smtp_to].some(value => value != null && value !== route.target_email)) {
-      throw new Error('Nätägarens UTILTS-väg måste stämma med mottagaren och adressen.')
+      throw new Error('Kontrollera att mottagare och adress stämmer för mätvärden.')
     }
     if (input.environmentType !== 'production' || input.defaultTestFlag !== 0 || input.messageStandard !== 'edifact' || input.payloadFormat !== 'edifact'
       || [businessCode, current?.message_code].some(code => code != null && code !== 'E73')
@@ -321,17 +321,17 @@ async function upsertEdielRouteProfileLocal(input: {
         || current.environment !== 'production' || current.is_test_route || current.message_family !== 'UTILTS'
         || current.transport_type !== 'smtp' || current.default_test_flag !== 0 || current.message_standard !== 'edifact' || current.payload_format !== 'edifact'
         || current.is_active !== true || (input.isEnabled && !current.is_enabled) || current.production_mode !== 'disabled' || current.subaddress_required))) {
-      throw new Error('Pröva nätägarens UTILTS-väg på nytt innan den ändras.')
+      throw new Error('Pröva sändningsvägen för mätvärden igen innan du ändrar den.')
     }
   }
   const application = coalesceString(input.applicationReference, existing?.application_reference)
-  if (gridOwner && application && !gridOwnerE73Reference(application)) throw new Error('Fel applikationsreferens för UTILTS.')
+  if (gridOwner && application && !gridOwnerE73Reference(application)) throw new Error('Fel applikationsreferens för mätvärden.')
   const senderSubAddress = gridOwner ? null : coalesceString(
     input.senderSubAddress,
     existing?.sender_sub_address ?? null,
     actorDefaults?.senderSubAddress
   )
-  if (encryptedUtilts && input.allowUnencryptedProduction) throw new Error('UTILTS i produktion krypteras alltid på den här vägen. Undantaget för okrypterad produktion går inte att använda.')
+  if (encryptedUtilts && input.allowUnencryptedProduction) throw new Error('Mätvärden krypteras alltid vid sändning i drift på den här vägen.')
   const requestedSecurityMode = normalizeTransportSecurityMode(
     input.transportSecurityMode ??
     (input.environment === 'production' && (requestedMessageFamily ?? '').toUpperCase() === 'PRODAT'
@@ -572,7 +572,7 @@ export async function saveEdielRouteProfileAction(formData: FormData) {
     companyId,
     sourceType: 'route_change',
     sourceId: communicationRouteId,
-    reason: 'Ruttprofilen ändrades. Under test sätts bara om bolagets egen subadress ändrades.',
+    reason: 'Sändningsprofilen ändrades. Under test sätts bara om bolagets egen subadress ändrades.',
     actorUserId: userId,
   })
 
@@ -666,7 +666,7 @@ export async function createEdielBootstrapRouteAction(formData: FormData) {
   if (production && (family === 'EDIEL_ACK' || stringValue(formData, 'route_scope') === 'ediel_ack' || (gridOwnerId && (
     (!family && routeScope === 'meter_values') || ['UTILTS', 'UTILTS_ERR', 'CONTRL', 'APERAK'].includes(family ?? '')
   )))) {
-    throw new Error('Använd det ordinarie upplägget från aktörsregistret för nätägarens UTILTS- och kvittensvägar.')
+    throw new Error('Använd aktörsregistrets inställningar för nätägarens mätvärden och kvittenser.')
   }
 
   const saved = await saveCommunicationRoute({
@@ -729,7 +729,7 @@ export async function createEdielBootstrapRouteAction(formData: FormData) {
     companyId,
     sourceType: 'route_change',
     sourceId: saved.id,
-    reason: 'En ny Ediel-rutt skapades. Den ändrar inte bolagets egna uppgifter i Edielportalen.',
+    reason: 'En ny Ediel-sändningsväg skapades. Den ändrar inte bolagets egna uppgifter i Edielportalen.',
     actorUserId: userId,
   })
 

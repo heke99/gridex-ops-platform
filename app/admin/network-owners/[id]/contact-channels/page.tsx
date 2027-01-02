@@ -276,7 +276,7 @@ export default async function GridOwnerContactChannelsPage({ params, searchParam
 
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h3 className="text-base font-bold text-slate-950">Lägg till / uppdatera kontaktväg</h3>
-          <p className="mt-1 text-sm text-slate-600">Lämna bolags-ID tomt för en plattformsstandard som alla tenants kan använda. Ange bolags-ID för en tenant-specifik override.</p>
+          <p className="mt-1 text-sm text-slate-600">Lämna bolags-ID tomt om alla bolag ska använda inställningen. Ange bolags-ID om den bara gäller ett bolag.</p>
           <form action={upsertGridOwnerContactChannelAction} className="mt-4 grid gap-3 md:grid-cols-2">
             <input type="hidden" name="grid_owner_id" value={id} />
             <label className="text-sm font-semibold text-slate-800">

@@ -1397,7 +1397,7 @@ export async function queueCustomerInfoRequestForDispatch(input: {
       return blockCustomerInfoRequest({
         request, companyId, actorUserId,
         blockerReason:
-          "Anläggnings-ID/mätpunkts-ID saknas. PRODAT Z01 får inte förberedas — uppgifterna begärs från nätägaren via den manuella vägen först.",
+          "Anläggnings-ID/mätpunkts-ID saknas. Förfrågan Z01 får inte förberedas — uppgifterna begärs från nätägaren via den manuella vägen först.",
         blockerCode: "facility_or_metering_point_missing",
         eventType: "blocked_missing_facility_identity",
       });
@@ -1484,7 +1484,7 @@ export async function queueCustomerInfoRequestForDispatch(input: {
       operation_id: operationId ?? request.operation_id ?? null,
       route_resolution_status: "grid_owner_request_created",
       route_resolution_reason: null,
-      next_required_action: "Förbereder PRODAT Z01 mot nätägaren.",
+      next_required_action: "Förbereder förfrågan Z01 mot nätägaren.",
       updated_by: actorUserId,
       updated_at: new Date().toISOString(),
     })
@@ -1543,7 +1543,7 @@ export async function queueCustomerInfoRequestForDispatch(input: {
     operation_id: operationId ?? request.operation_id ?? null,
     route_resolution_status: "grid_owner_request_created",
     route_resolution_reason: null,
-    next_required_action: "Förbereder PRODAT Z01 mot nätägaren.",
+    next_required_action: "Förbereder förfrågan Z01 mot nätägaren.",
   };
 
   let z01: Awaited<ReturnType<typeof prepareAndQueueProdatZ01FromDataRequest>>;
@@ -1611,8 +1611,8 @@ export async function queueCustomerInfoRequestForDispatch(input: {
       route_resolution_reason:
         blockerReason ??
         (z01.prepared
-          ? "PRODAT Z01 förberedd."
-          : "PRODAT Z01 kunde inte förberedas automatiskt."),
+          ? "Förfrågan Z01 förberedd."
+          : "Förfrågan Z01 kunde inte förberedas automatiskt."),
       next_required_action:
         blockerDetails?.next_required_action ??
         (z01.prepared
@@ -1671,7 +1671,7 @@ export async function queueCustomerInfoRequestForDispatch(input: {
         ? "z01_route_missing"
         : "z01_blocked",
     message: z01.prepared
-      ? "PRODAT Z01 är förberedd. Utskick räknas först när outbox/send guard har skickat eller köat meddelandet."
+      ? "Förfrågan Z01 är förberedd. Utskick räknas först när outbox/send guard har skickat eller köat meddelandet."
       : (blockerReason ??
         "Kontaktväg till nätägare behöver verifieras innan utskick."),
     payload: {

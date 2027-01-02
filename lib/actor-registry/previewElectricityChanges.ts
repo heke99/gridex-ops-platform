@@ -1,3 +1,4 @@
+import { edielMessageTypeLabel } from '@/lib/ediel/businessLabels'
 import 'server-only'
 import { createHash } from 'node:crypto'
 import { legacyAutoHoldsSchema, previousElectricityHoldsSchema } from './legacyAutoHolds'
@@ -51,18 +52,18 @@ const actorChanges=z.array(z.strictObject({
 const ownerLabels={
   name:'Namn',code:'Kod',edielId:'Ediel-id',country:'Land',orgNumber:'Organisationsnummer',
   organizationNumber:'Registrerat organisationsnummer',source:'Källa',active:'Aktiv',lifecycle:'Livscykel',
-  address:'Kommunikationsadress',prodatSubaddress:'Underadress PRODAT',utiltsSubaddress:'Underadress UTILTS',
+  address:'Kommunikationsadress',prodatSubaddress:'Underadress för avtalsärenden',utiltsSubaddress:'Underadress för mätvärden',
   actor:'Kopplad aktör',routes:'Kontrollsummor för vägar',actorStatus:'Registerstatus',
   review:'Manuell kontroll',reviewReason:'Orsak till kontroll',status:'Verifiering',reasons:'Orsaker',
   scope:'Elmarknad',excluded:'Undantagen',customer:'Kundflöde',switch:'Leverantörsbyte',
-  prodat:'PRODAT för kundflöde',utilts:'UTILTS för mätvärden',
+  prodat:'Avtalsärenden för kunder',utilts:'Mätvärden',
 }
 const ownerKeys=Object.keys(ownerLabels) as Array<keyof typeof ownerLabels>
 const ownerRow=z.record(z.enum(ownerKeys),z.union([scalar,z.array(z.string())]))
 const reasons={
   identity:'Kontrollera namn, organisationsnummer och Ediel-id.',manual_review:'En manuell granskning återstår.',
   own_actor:'Aktören är registrerad som vår egen.',scope:'Aktören kan inte användas som nätägare för el.',
-  multiple_roles:'Aktörens roller eller marknader kräver kontroll.',certificate:'Det saknas ett användbart certifikat för PRODAT.',
+  multiple_roles:'Aktörens roller eller marknader kräver kontroll.',certificate:'Det saknas ett användbart certifikat för avtalsärenden.',
   ambiguous:'Flera nätägarposter kan passa.',binding:'Kopplingen mellan aktör och nätägare stämmer inte.',
   route:'Vägen kan inte verifieras mot originalet.',contact:'Kontaktuppgifterna eller vägarna behöver granskas.',
   readiness:'Alla krav för nätägaren är ännu inte uppfyllda.',
@@ -98,8 +99,8 @@ function ownerFields(id:string,value:z.infer<typeof outcome>,candidates:string[]
   const sums=(rows:typeof before)=>rows.flatMap(({routes})=>Array.isArray(routes)?routes.map(v=>'Nätägarens väg '+v):[])
   const checksums=[sums(before),sums(after)]
   const result=reason?reasons[reason]:[
-    (newOwner?'Ny nätägarpost. ':'')+'Godkänd i registerprovet för '+families.join(' och ')+'.',
-    ...candidates.filter(f=>!families.some(v=>v===f)).map(f=>f+' ingår inte i verifieringen.'),
+    (newOwner?'Ny nätägarpost. ':'')+'Godkänd i registerprovet för '+families.map(f=>edielMessageTypeLabel(f).toLowerCase()).join(' och ')+'.',
+    ...candidates.filter(f=>!families.some(v=>v===f)).map(f=>edielMessageTypeLabel(f)+' ingår inte i verifieringen.'),
     'Sändrätten kontrolleras separat.',
   ].join(' ')
   return [{label:'Nätägare',before:lines(before),after:lines(after)},

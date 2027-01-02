@@ -92,7 +92,7 @@ export function getSwitchLifecycle(params: {
     return {
       stage: 'failed',
       label: 'Misslyckad',
-      reason: request.failure_reason ?? 'Switchärendet har stoppats eller avvisats.',
+      reason: request.failure_reason ?? 'Bytesärendet har stoppats eller avvisats.',
     }
   }
 
@@ -116,22 +116,22 @@ export function getSwitchLifecycle(params: {
   }
 
   if (!outboundRequest) {
-    return { stage: 'queued_for_outbound', label: 'Redo att köa Z03', reason: 'Ärendet är redo men saknar outbound PRODAT Z03.' }
+    return { stage: 'queued_for_outbound', label: 'Redo att köa Z03', reason: 'Ärendet är klart för en bytesanmälan (Z03).' }
   }
 
   if (['queued', 'prepared'].includes(outboundRequest.status)) {
-    return { stage: 'awaiting_dispatch', label: 'Väntar på dispatch', reason: 'PRODAT Z03 finns men har inte skickats ännu.' }
+    return { stage: 'awaiting_dispatch', label: 'Väntar på utskick', reason: 'Bytesanmälan (Z03) har skapats och väntar på utskick.' }
   }
 
   if (outboundRequest.status === 'sent') {
-    return { stage: 'awaiting_response', label: 'Väntar på kvittens', reason: 'PRODAT Z03 är skickad och väntar på transport-/applikationskvittens.' }
+    return { stage: 'awaiting_response', label: 'Väntar på kvittens', reason: 'Bytesanmälan är skickad. Vi väntar på kvittens.' }
   }
 
   if (outboundRequest.status === 'acknowledged') {
     return {
       stage: 'awaiting_market_confirmation',
       label: 'Kvitterad – väntar på Z04',
-      reason: 'Transport/applikation är kvitterad. Leverantörsbytet är inte affärsmässigt bekräftat förrän inbound PRODAT Z04 mottas.',
+      reason: 'Anmälan är kvitterad. Vi väntar på att nätägaren bekräftar bytet (Z04).',
     }
   }
 
@@ -155,7 +155,7 @@ export function explainWhySwitchIsStuck(params: {
   const { request, readiness, outboundRequest } = params
 
   if (['failed', 'rejected'].includes(request.status)) {
-    return request.failure_reason ?? 'Switchärendet har felstatus.'
+    return request.failure_reason ?? 'Bytesärendet har felstatus.'
   }
 
   const cancellationOrFollowUp = cancellationOrFollowUpLifecycle(request)
@@ -169,15 +169,15 @@ export function explainWhySwitchIsStuck(params: {
     return `Readiness blockerar: ${summarizeReadinessIssues(readiness)}`
   }
 
-  if (!outboundRequest) return 'Switchen saknar outbound PRODAT Z03 och har därför inte dispatchats.'
+  if (!outboundRequest) return 'Det finns ingen utgående bytesanmälan att skicka.'
   if (outboundRequest.channel_type === 'unresolved') return 'Outbound saknar route/kanal och kan inte dispatchas.'
-  if (['queued', 'prepared'].includes(outboundRequest.status)) return 'PRODAT Z03 väntar fortfarande på dispatch.'
-  if (outboundRequest.status === 'sent') return 'PRODAT Z03 är skickad och väntar på transport-/applikationskvittens.'
+  if (['queued', 'prepared'].includes(outboundRequest.status)) return 'Bytesanmälan väntar på att skickas.'
+  if (outboundRequest.status === 'sent') return 'Bytesanmälan är skickad. Vi väntar på kvittens.'
   if (outboundRequest.status === 'failed' || outboundRequest.status === 'cancelled') {
     return outboundRequest.failure_reason ?? 'Outbound-dispatchen misslyckades och behöver retry eller manuell åtgärd.'
   }
   if (outboundRequest.status === 'acknowledged') {
-    return 'Transport/applikation är kvitterad. Inbound PRODAT Z04 från nätägaren krävs fortfarande innan bytet är affärsmässigt bekräftat.'
+    return 'Anmälan är kvitterad. Nätägaren behöver fortfarande bekräfta bytet.'
   }
   return 'Ingen tydlig blockerare kunde fastställas.'
 }

@@ -10,7 +10,7 @@ const LABEL = 'text-sm font-semibold text-slate-900'
 const BUTTON = 'rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white'
 const FAMILIES: readonly MessageFamily[] = ['PRODAT', 'UTILTS']
 const ROLE = { supplier: 'elhandlare', esco: 'energitjänst' } as const
-const FAMILY = { PRODAT: 'PRODAT (nya affärer)', UTILTS: 'UTILTS E66' } as const
+const FAMILY = { PRODAT: 'Avtalsärenden (nya affärer)', UTILTS: 'Mätvärden E66' } as const
 const STATUS: Readonly<Record<string, string>> = { approved: 'Godkänd', under_test: 'Under test', not_approved: 'Ej godkänd' }
 const TONE: Readonly<Record<string, string>> = {
   approved: 'border-emerald-200 bg-emerald-50 text-emerald-900', under_test: 'border-amber-200 bg-amber-50 text-amber-900', not_approved: 'border-red-200 bg-red-50 text-red-900',
@@ -170,7 +170,7 @@ export default function NewBusinessSection({ overview, testCompanies, feedback }
           <div className={`rounded-2xl border p-4 text-sm ${enabled ? TONE.approved : TONE.not_approved}`}>
             <p role={enabled ? undefined : 'alert'} className="font-bold">{enabled ? 'Spärren är på.' : 'Spärren är av. Nya affärer stoppas inte, även om bolaget inte är godkänt.'}</p>
             {overview.settings.changedAt ? <p className="mt-1">Ändrad {formatAdminDateTime(overview.settings.changedAt)}: {overview.settings.reason}</p> : null}
-            <p className="mt-1">Spärren gäller Z03, Z08, Z09, Z13 och Z18 i drift. Kvittenser, UTILTS-ERR och trafik till testsystemet 91100 stoppas aldrig. Ett stoppat meddelande ligger kvar i utkorgen med orsaken.</p>
+            <p className="mt-1">Spärren gäller Z03, Z08, Z09, Z13 och Z18 i drift. Kvittenser, felsvar för mätvärden och trafik till testsystemet 91100 stoppas aldrig. Ett stoppat meddelande ligger kvar i utkorgen med orsaken.</p>
             <form action={setNewBusinessGateAction} className="mt-4 space-y-3">
               <input type="hidden" name="enabled" value={enabled ? 'false' : 'true'} />
               {!enabled && stoppedCompanies.length > 0 ? (

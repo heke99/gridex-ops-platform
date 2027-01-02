@@ -376,7 +376,7 @@ export async function resolveAuthorizationForOperation(input: {
   }) ?? null
   const authorizationId = clean(document?.id)
   if (!authorizationId) {
-    blockers.push({ code: 'authorization_document_missing_for_site', message: 'Fullmakten saknar canonical authorization-document för exakt denna site.', source: 'authorization' })
+    blockers.push({ code: 'authorization_document_missing_for_site', message: 'Fullmakten saknar underlag för den här anläggningen.', source: 'authorization' })
   }
 
   const coverageColumn = authorizationCoverageColumn(input.requiredScope)

@@ -248,7 +248,7 @@ export async function evaluateSupplierSwitchSchedule(input: SupplierSwitchSchedu
   } catch (error) {
     blockers.push({
       code: 'supplier_switch_policy_unavailable',
-      message: error instanceof Error ? error.message : 'Leverantörsbytets canonical marknadspolicy kunde inte läsas.',
+      message: error instanceof Error ? error.message : 'Leverantörsbytets marknadspolicy kunde inte läsas.',
     })
   }
 
@@ -273,7 +273,7 @@ export async function evaluateSupplierSwitchSchedule(input: SupplierSwitchSchedu
           ? 'Handbokens senaste sänddag har passerat. Ange ett nytt giltigt startdatum.'
           : window.reason === 'too_early'
             ? `Handbokens sändfönster öppnar ${window.sendNotBefore?.slice(0, 10)}.`
-            : 'Startdatumet eller det canonical sändfönstret är ogiltigt.',
+            : 'Startdatumet eller det sändfönstret är ogiltigt.',
     })
   }
 

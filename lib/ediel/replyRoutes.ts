@@ -39,18 +39,18 @@ const TEXTS: Record<string, string> = {
   company_not_active: 'Bolaget är inte aktivt.',
   actor_test_not_approved: 'Bolaget saknar ett godkänt aktörstest för meddelandetypen.',
   sender_identity_unresolved: 'Bolagets eller ombudets Ediel-id är inte entydigt.',
-  sender_change_requires_new_approval: 'Avsändaren eller brevlådan är ny för bolaget. Bolaget är i drift, så rutten ska skapas före nästa godkännande.',
+  sender_change_requires_new_approval: 'Avsändaren eller brevlådan är ny för bolaget. Bolaget är i drift, så sändningsvägen ska skapas före nästa godkännande.',
   mailbox_unresolved: 'Brevlådan för Ediel är inte inställd.',
   registry_route_not_verified: 'Motpartens adress är inte verifierad i registret.',
   registry_address_unclear: 'Registret har flera adresser för motparten.',
-  receiver_address_mismatch: 'Adressen på rutten är inte registrets.',
-  receiver_subaddress_wrong: 'Subadressen på rutten är fel.',
-  route_settings_wrong: 'Rutten har inställningar som inte gäller för en kvittensrutt i produktion.',
+  receiver_address_mismatch: 'Adressen på sändningsvägen är inte registrets.',
+  receiver_subaddress_wrong: 'Subadressen på sändningsvägen är fel.',
+  route_settings_wrong: 'Sändningsvägen har inställningar som inte gäller för en sändningsväg för kvittenser i produktion.',
   transport_security_wrong: 'Kvittenser ska sändas med TLS och utan S/MIME.',
-  reply_route_exists: 'Det finns redan en öppen kvittensrutt till motparten.',
-  changed: 'Rutten ändrades under kontrollen. Försök igen.',
+  reply_route_exists: 'Det finns redan en öppen sändningsväg för kvittenser till motparten.',
+  changed: 'Sändningsvägen ändrades under kontrollen. Försök igen.',
 }
-export const replyRouteText = (code: string) => TEXTS[code] ?? 'Rutten kunde inte prövas. Försök igen.'
+export const replyRouteText = (code: string) => TEXTS[code] ?? 'Sändningsvägen kunde inte prövas. Försök igen.'
 
 type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
 
@@ -106,7 +106,7 @@ export async function openTestSystemReplyRoutes(input: { companyId: string; acto
   } catch (error) {
     // The company's ordinary routes are still tried.
     console.error('[reply-routes] test system', { companyId: input.companyId, error })
-    return { opened: [], problems: ['Svarsrutterna till testsystemet kunde inte prövas. Försök igen.'] }
+    return { opened: [], problems: ['Svarsvägarna till testsystemet kunde inte prövas. Försök igen.'] }
   }
 }
 

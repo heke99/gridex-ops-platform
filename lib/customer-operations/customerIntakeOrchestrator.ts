@@ -356,6 +356,11 @@ export async function evaluateCustomerIntake(input: {
         actorUserId: input.actorUserId ?? null,
         source: 'customer_intake_orchestrator',
       })
+      // A newer read may already have the facility number. Never infer
+      // switch readiness from it. Check the whole context once more.
+      if (manual.status === 'not_needed') {
+        return evaluateCustomerIntake({ ...input, autoEnsureFacilityLookup: false })
+      }
       referencesBase.gridOwnerInformationRequestId = manual.requestId
       const waiting = ['manual_email_queued', 'manual_email_sent', 'waiting_manual_response', 'waiting_response', 'sent'].includes(manual.status)
       const blocked = manual.blockers.length > 0 || manual.status.startsWith('blocked') || manual.status === 'needs_review'
@@ -364,16 +369,12 @@ export async function evaluateCustomerIntake(input: {
           ? 'facility_lookup_waiting_response'
           : blocked
             ? 'needs_admin_review'
-            : manual.status === 'not_needed'
-              ? 'ready_for_supplier_switch'
-              : 'needs_facility_lookup',
+            : 'needs_facility_lookup',
         nextAction: waiting
           ? 'wait_for_grid_owner'
           : blocked
             ? 'review_blocker'
-            : manual.status === 'not_needed'
-              ? 'start_supplier_switch'
-              : 'request_facility_data',
+            : 'request_facility_data',
         customerMessage: waiting
           ? 'Vi hanterar nästa steg och kontaktar dig endast om vi behöver något från dig.'
           : 'Vi hanterar nästa steg och kontaktar dig endast om vi behöver något från dig.',

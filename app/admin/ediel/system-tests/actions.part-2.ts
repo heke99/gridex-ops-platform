@@ -188,7 +188,7 @@ export async function requireSystemTestRun(testRunId: string) {
     .maybeSingle();
   if (error) throw error;
   if (!data || typeof data.company_id !== "string" || !data.company_id) {
-    throw new Error("Systemtestkörningen saknar giltig tenantkoppling");
+    throw new Error("Systemtestkörningen saknar giltig bolagskoppling");
   }
   return data as import("@/lib/ediel/types").EdielTestRunRow;
 }
@@ -201,7 +201,7 @@ export async function findBestActiveRunForMessage(params: {
 }) {
   if (params.testRunId) {
     const run = await requireSystemTestRun(params.testRunId);
-    if (run.company_id !== params.companyId) throw new Error("Systemtest-run tillhör annan tenant");
+    if (run.company_id !== params.companyId) throw new Error("Testet hör till ett annat bolag.");
     return params.testRunId;
   }
 
@@ -586,7 +586,7 @@ export async function createAndSendSystemTestAckAction(formData: FormData) {
     throw new Error("APERAK får inte skickas på APERAK.");
   }
 
-  if (!sourceMessage.company_id) throw new Error("Källmeddelandet saknar tenantkoppling");
+  if (!sourceMessage.company_id) throw new Error("Källmeddelandet saknar bolagskoppling");
   if (ackFamily === "APERAK" && sourceMessage.message_family === "PRODAT") validateProdatPermissionMessage({message:sourceMessage});
   const testRunId = await findBestActiveRunForMessage({
     companyId: sourceMessage.company_id,

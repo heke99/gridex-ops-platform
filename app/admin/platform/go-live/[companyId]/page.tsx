@@ -193,7 +193,7 @@ export default async function PlatformGoLiveCompanyPage({
               <p className="mt-1 text-sm font-semibold leading-6 text-slate-700">
                 Provkör under Guidade åtgärder. Inget skickas. Kontrollera sedan{" "}
                 <Link prefetch={false} href="/admin/ediel/route-readiness#produktionsrutter" className="underline">
-                  produktionsrutterna
+                  sändningsvägarna i drift
                 </Link>{" "}
                 för rätt bolag.
               </p>

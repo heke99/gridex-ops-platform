@@ -108,7 +108,7 @@ async function resolveCanonicalSourceOffer(input: {
   }
 
   if (!input.publicOfferId) {
-    throw new Error("Canonical avtalskälla saknas.");
+    throw new Error("Avtalets ursprung saknas.");
   }
 
   const { data: publicOffer, error: publicError } = await supabaseService
@@ -120,7 +120,7 @@ async function resolveCanonicalSourceOffer(input: {
   if (publicError) throw publicError;
   if (!publicOffer?.source_contract_offer_id) {
     throw new Error(
-      "Hemsideavtalet saknar canonical källa. Kör avtalsmigrationen och publicera sedan från Avtalssidan.",
+      "Webbavtalet saknar en koppling till originalet. Be driftansvarig kontrollera kopplingen och publicera sedan från Avtal.",
     );
   }
 
@@ -172,7 +172,7 @@ async function publishCanonicalWebsiteContractImpl(
     );
   }
   if (!source.contract_product_id || !source.contract_product_version_id) {
-    throw new Error("Avtalsversionen saknar canonical produktkoppling.");
+    throw new Error("Avtalsversionen saknar koppling till produkten.");
   }
 
   const command = await publishContractChannel({
@@ -192,7 +192,7 @@ async function publishCanonicalWebsiteContractImpl(
     entityType: "contract_offer",
     entityId: source.id,
     action: "contract.channel.website.published",
-    label: "Canonical avtalsversion publicerad på hemsidan",
+    label: "Avtalsversion publicerad på hemsidan",
     oldValues: null,
     newValues: command.rpc,
     source: "company_card_contracts_tab",
@@ -207,7 +207,7 @@ async function publishCanonicalWebsiteContractImpl(
 
   revalidateContractSurfaces(companyId);
   return {
-    success: `${source.name} publicerades på hemsidan från samma canonical avtalsversion.`,
+    success: `${source.name} publicerades på hemsidan från samma avtalsversion.`,
   };
 }
 
@@ -346,8 +346,8 @@ async function removeCanonicalContractImpl(
         : "contract.product.archived",
     label:
       result.mode === "deleted"
-        ? "Oanvänt canonical avtalsutkast raderat"
-        : "Canonical avtalsprodukt arkiverad",
+        ? "Oanvänt avtalsutkast raderat"
+        : "avtalsprodukt arkiverad",
     oldValues: source,
     newValues: result,
     source: "company_card_contracts_tab",
@@ -363,7 +363,7 @@ async function removeCanonicalContractImpl(
   return {
     success:
       result.mode === "deleted"
-        ? "Det oanvända avtalsutkastet och dess exklusiva canonical objekt raderades permanent."
+        ? "Det oanvända utkastet och uppgifterna som enbart hörde till det raderades permanent."
         : "Avtalet hade historik eller låsta versioner och arkiverades därför med all kundhistorik bevarad.",
   };
 }

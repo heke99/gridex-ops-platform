@@ -18,7 +18,18 @@ vi.mock('@/lib/billing/invoiceFileExport', () => ({ listInvoiceFiles: async () =
 vi.mock('@/lib/billing/invoiceFileReconciliation', () => ({ loadInvoiceFileEffects: vi.fn() }))
 vi.mock('@/lib/billing/providers/registry', () => ({ isDispatchImplemented: () => false, isFileProvider: () => false, loadTenantInvoiceProviderSelection: async () => null, InvoiceProviderConfigError: Error }))
 vi.mock('@/lib/pricing/adminData', () => ({ readBillingRows: async () => [] }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: tableQuery } }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
+  from: tableQuery,
+  rpc: async (name: string, input: { p_company_id: string; p_after_id: string | null }) => {
+    expect(name).toBe('gridex_invoice_review_inputs_v1')
+    expect(input).toMatchObject({ p_company_id: scope.company, p_year: 2026, p_month: 10 })
+    const rows = (table: string) => input.p_after_id ? [] : scope.table[table].filter(row => row.company_id === input.p_company_id)
+    return { data: {
+      company: input.p_company_id, underlays: rows('billing_underlays'), items: rows('invoice_export_items'),
+      invoices: rows('customer_invoices'), customers: rows('customers'), contracts: rows('customer_contracts'), runs: [],
+    }, error: null }
+  },
+} }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({ rpc: async (name: string, input: { p_company_id: string, p_segment: string }) => {
   expect(name).toBe('gridex_customer_segments_page_v1')
   expect(input).toMatchObject({ p_company_id: scope.company, p_segment: 'switch' })

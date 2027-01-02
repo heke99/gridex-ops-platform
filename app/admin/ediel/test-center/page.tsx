@@ -18,9 +18,9 @@ const tabs = [
 
 const testCases = [
   { group: 'Leverantör AGT', cases: 'L1, L2, L3, L4, L5, L7', family: 'PRODAT' },
-  { group: 'Leverantör UTILTS', cases: 'UL1, UL2, UL3, UL4, UL6', family: 'UTILTS' },
-  { group: 'Energitjänsteföretag PRODAT', cases: 'E3, E4, E5, E6, E7, E8', family: 'PRODAT' },
-  { group: 'Energitjänsteföretag UTILTS', cases: 'UE1, UE2', family: 'UTILTS' },
+  { group: 'Leverantör mätvärden', cases: 'UL1, UL2, UL3, UL4, UL6', family: 'UTILTS' },
+  { group: 'Energitjänsteföretag avtalsärenden', cases: 'E3, E4, E5, E6, E7, E8', family: 'PRODAT' },
+  { group: 'Energitjänsteföretag mätvärden', cases: 'UE1, UE2', family: 'UTILTS' },
 ]
 
 type TestCenterPageProps = {
@@ -157,7 +157,7 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h1 className="text-2xl font-black text-slate-950">Testfamiljer</h1>
           <p className="mt-2 max-w-3xl text-sm font-medium leading-6 text-slate-700">
-            Välj flöde nedan. På testsidan kan du se EDIFACT-originalet, tolkningen, CONTRL, APERAK, UTILTS-ERR och eventuella fel.
+            Välj flöde nedan. På testsidan kan du se EDIFACT-originalet, tolkningen, CONTRL, APERAK, felsvar för mätvärden och eventuella fel.
           </p>
           <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {tabs.map((tab) => (
@@ -174,7 +174,7 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
           <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-800">Rekommenderat arbetssätt</p>
           <h2 className="mt-2 text-xl font-black text-slate-950">Kör tester i AGT eller Systemtester</h2>
           <p className="mt-2 max-w-4xl text-sm leading-6 text-emerald-900">
-            Förbered krypteringen här och följ testets status. Öppna AGT för L1–L7 eller Systemtester för TGT och UTILTS när du ska köra testet.
+            Förbered krypteringen här och följ testets status. Öppna AGT för L1–L7 eller Systemtester för TGT och mätvärden när du ska köra testet.
           </p>
           <div className="mt-4 flex flex-wrap gap-3">
             <Link href="/admin/ediel/agt" className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white">Öppna AGT</Link>

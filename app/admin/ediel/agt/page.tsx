@@ -737,7 +737,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
           Spara testinställningarna först. Starta L1 i Edielportalen och skapa testkörningen här.
           Fyll i den balansansvariges Ediel-ID och skapa utkastet. Kontrollera
           innehållet på meddelandesidan innan du klickar på Skicka. För L2–L5
-          startar du testet i portalen, hämtar PRODAT och skapar kvittenserna
+          startar du testet i portalen, hämtar avtalsärenden och skapar kvittenserna
           CONTRL och APERAK från meddelandet. Kontrollera även kvittenserna
           innan du skickar dem. Kör L7 sist med ett utkast till utgående Z09.
         </p>

@@ -355,7 +355,7 @@ export async function registerEdielFileAction(formData: FormData) {
       const testCompanyId = companyId;
       if (!testCompanyId) {
         throw new Error(
-          "TGT-import saknar tenant efter registrering och kan inte kopplas till ett test-run.",
+          "TGT-import saknar bolag efter registrering och kan inte kopplas till en testkörning.",
         );
       }
       const autoAttachResult = await autoAttachImportedMessageToActiveTgtRun({
@@ -451,7 +451,7 @@ export async function createEdielAgtResponsesForInboundAction(
 
   if (!sourceMessageId) throw new Error("sourceMessageId saknas");
   const sourceMessage = await requireScopedEdielMessageForAction(sourceMessageId, context);
-  if (!sourceMessage.company_id) throw new Error("Källmeddelandet saknar tenantkoppling");
+  if (!sourceMessage.company_id) throw new Error("Källmeddelandet saknar bolagskoppling");
 
   if (!testRunId || !testCaseCode || !sourceMessage.raw_payload) {
     throw new Error("Välj AGT-körning, testfall och ett sparat original.");
@@ -631,7 +631,7 @@ export async function attachEdielMessageToTestRunAction(formData: FormData) {
   const run = await requireScopedEdielTestRunForAction(testRunId, context);
   const message = await requireScopedEdielMessageForAction(edielMessageId, context);
   if (message.company_id !== run.company_id) {
-    throw new Error("Meddelande och testkörning tillhör olika tenants");
+    throw new Error("Meddelande och testkörning tillhör olika bolag");
   }
 
   // AGT evidence must go through its original and run checks, never a
@@ -1210,7 +1210,7 @@ async function rerunInboundRuntimeDecision(
     eventStatus: "info",
     message: durableOwner
       ? "Det skyddade E66-originalet hanteras av den ordinarie arbetskön. Kvittensstatus lästes om."
-      : "Inbound ACK/routing kördes på nytt. Kvittensens leveransstatus följer utkorgen.",
+      : "Inbound ACK/val av sändningsväg kördes på nytt. Kvittensens leveransstatus följer utkorgen.",
     payload: {
       recalculationAction: "rerun_inbound_runtime_decision",
       result: durableOwner ? "durable_owner_retained" : "runtime_completed",

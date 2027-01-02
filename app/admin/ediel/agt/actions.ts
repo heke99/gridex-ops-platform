@@ -441,7 +441,7 @@ async function upsertRouteProfile(input: {
 
   if (existing.error) throw existing.error;
   const existingRows = (existing.data ?? []) as Array<{ id?: string | null }>;
-  if (existingRows.length > 1) throw new Error("Flera routeprofiler matchar samma tenant och kommunikationsroute.");
+  if (existingRows.length > 1) throw new Error("Flera inställningar matchar samma bolag och sändningsväg.");
   const existingId = String(existingRows[0]?.id ?? "").trim() || null;
 
   const isProdat = input.family === "PRODAT";
@@ -539,7 +539,7 @@ async function upsertAgtRoute(input: {
 
   if (existing.error) throw existing.error;
   const existingRows = (existing.data ?? []) as Array<{ id?: string | null; environment_type?: string | null }>;
-  if (existingRows.length > 1) throw new Error("Flera kommunikationsrutter har samma canonical tenantnamn.");
+  if (existingRows.length > 1) throw new Error("Flera sändningsvägar har samma bolagsnamn.");
   const previousEnvironment = existingRows[0]?.environment_type;
   if (previousEnvironment != null && previousEnvironment !== "agt_test") {
     throw new Error("AGT-konfiguration får inte ändra en kommunikationsrutt som tillhör en annan miljö.");

@@ -306,9 +306,12 @@ export async function processPendingExactAddressResolutions(input: { limit?: num
       summary.svkPostalInsufficient += 1
 
       if (!lantmaterietConfigured) {
-        const exactAddressStatus = papiliteProjectionMissing
-          ? 'papilite_verified_but_site_projection_missing'
-          : 'papilite_precision_insufficient_lantmateriet_not_configured'
+        const postalFailed = papilite.status === 'papilite_unavailable' || papilite.status === 'papilite_invalid_response'
+        const exactAddressStatus = postalFailed
+          ? 'technical_error'
+          : papiliteProjectionMissing
+            ? 'papilite_verified_but_site_projection_missing'
+            : 'papilite_precision_insufficient_lantmateriet_not_configured'
         await recordAttempt(jobId, previousResult, {
           exact_address_status: exactAddressStatus,
           papilite_precision_status: papilite.status,
@@ -317,6 +320,7 @@ export async function processPendingExactAddressResolutions(input: { limit?: num
           papilite_geodata_version: papilite.geodataVersion,
           papilite_resolution_id: papilite.resolutionId,
         })
+        if (postalFailed) summary.errors += 1
         continue
       }
 
@@ -345,6 +349,8 @@ export async function processPendingExactAddressResolutions(input: { limit?: num
           papilite_precision_threshold: papilite.minConfidence,
           papilite_verified_but_site_projection_missing: papiliteProjectionMissing,
         })
+        // Behåll tjänstens felkod i kön. Räkna felet först efter sparandet så ett skrivfel inte dubbelräknas.
+        if (['unauthorized', 'provider_unavailable', 'invalid_response'].includes(exact.status)) summary.errors += 1
         continue
       }
 
@@ -359,6 +365,7 @@ export async function processPendingExactAddressResolutions(input: { limit?: num
         country: clean(site.country) ?? 'SE',
       })
 
+      if (resolved.resolutionStatus === 'failed') throw new Error('address_verification_unavailable')
       const refreshed = await loadSite({ companyId, customerId, siteId })
       const canonicalGridOwnerId = clean(refreshed?.grid_owner_id)
       const canonicalGridAreaCode = clean(refreshed?.grid_area_code)

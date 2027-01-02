@@ -15,7 +15,7 @@ export async function runTenantIntegrityAuditAction(formData: FormData): Promise
   const companyId = rawCompanyId || null
 
   if (companyId && !UUID_RE.test(companyId)) {
-    throw new Error('Ogiltigt bolags-ID för tenant-integritetsaudit.')
+    throw new Error('Ange ett giltigt bolags-ID för att kontrollera bolagsgränserna.')
   }
 
   await runTenantIntegrityAudit({

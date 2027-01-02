@@ -187,7 +187,7 @@ export default async function CompaniesPage({
         <section className="grid gap-6 xl:grid-cols-[minmax(320px,420px)_minmax(0,1fr)]">
           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
-              Den här formen är platform-only. Company admin ska använda <strong>Bolagsinställningar</strong> för sitt eget bolag och ska aldrig skapa tenants här.
+              Endast plattformens administratörer får skapa bolag här. Som bolagsadministratör ändrar du ditt eget bolag under <strong>Bolagsinställningar</strong>.
             </div>
 
             <h2 className="mt-5 text-lg font-semibold text-slate-950">Skapa nytt elhandelsbolag</h2>

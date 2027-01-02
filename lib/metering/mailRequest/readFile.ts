@@ -42,21 +42,35 @@ export async function readMeteringFile(file: MailAttachment): Promise<MeteringFi
   if (bytes.subarray(0, 5).toString('ascii') === '%PDF-') return unreadable('Värden i en PDF läses inte in automatiskt. Öppna filen och be nätägaren om en Excel- eller CSV-fil om värdena behövs i systemet.')
   if (!excel) return /\.csv$/i.test(file.filename) || /^text\/csv/i.test(file.contentType) ? csv(bytes) : unreadable('Filtypen kan inte läsas in automatiskt. Öppna filen och läs den.')
   if (/\.(?:xlsm|xlsb|xlam|xltm)$/i.test(file.filename)) return unreadable('Filen innehåller makron och öppnas inte.')
-  return new Promise(resolve => {
+  // Ett avbrott måste lämna svaret oläst för nästa körning. Det får
+  // inte bli ett filavslag eller en begäran om ny fil hos nätägaren.
+  return new Promise((resolve, reject) => {
     let done = false
-    const finish = (result: MeteringFile) => { if (done) return; done = true; clearTimeout(timer); void worker.terminate().catch(() => undefined); resolve(result) }
+    let worker: Worker | undefined
+    const finish = (result?: MeteringFile) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      void worker?.terminate().catch(() => undefined)
+      if (result) resolve(result)
+      else reject(Object.assign(new Error('Systemet kunde inte läsa bilagan. Ett nytt försök görs automatiskt.'), { code: 'metering_reader_unavailable' }))
+    }
     const data = Uint8Array.from(bytes)
-    const worker = new Worker(join(process.cwd(), 'lib/inbound-mail/manualMailDocumentParserWorker.cjs'), {
-      workerData: { mode: 'metering_table', documents: [{ bytes: data }], manifest: [], limits: LIMITS }, transferList: [data.buffer as ArrayBuffer],
-      resourceLimits: { maxOldGenerationSizeMb: 256, maxYoungGenerationSizeMb: 32, stackSizeMb: 4 },
-    })
-    const timer = setTimeout(() => finish(unreadable('Filen tog för lång tid att läsa.')), LIMITS.milliseconds)
+    const timer = setTimeout(() => finish(), LIMITS.milliseconds)
+    try {
+      worker = new Worker(join(process.cwd(), 'lib/inbound-mail/manualMailDocumentParserWorker.cjs'), {
+        workerData: { mode: 'metering_table', documents: [{ bytes: data }], manifest: [], limits: LIMITS }, transferList: [data.buffer as ArrayBuffer],
+        resourceLimits: { maxOldGenerationSizeMb: 256, maxYoungGenerationSizeMb: 32, stackSizeMb: 4 },
+      })
+    } catch { finish(); return }
     worker.once('message', (value: { status?: string; tables?: MeteringTable[]; reasons?: string[] }) => {
       if (value?.status === 'completed' && Array.isArray(value.tables)) return finish({ kind: 'table', tables: value.tables })
+      if (value?.status !== 'needs_review' || !Array.isArray(value.reasons) || !value.reasons.length
+        || value.reasons.includes('document_parse_failed')) return finish()
       finish(unreadable(value?.reasons?.includes('document_macros_unsupported') ? 'Filen innehåller makron och öppnas inte.'
         : value?.reasons?.some(reason => /external|formula/.test(reason)) ? 'Filen hämtar värden från andra filer och kan inte läsas säkert.' : 'Filen går inte att läsa säkert. Öppna den och kontrollera.'))
     })
-    worker.once('error', () => finish(unreadable('Filen går inte att läsa.')))
-    worker.once('exit', () => finish(unreadable('Filen går inte att läsa.')))
+    worker.once('error', () => finish())
+    worker.once('exit', () => finish())
   })
 }

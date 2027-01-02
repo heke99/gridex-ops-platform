@@ -278,7 +278,7 @@ export async function saveCommunicationRouteAction(
     : companyScope.companyId
 
   if (!isPlatformAdminContext(access) && !companyId) {
-    throw new Error('Aktiv bolagskoppling saknas. Route kan inte sparas utan tenant-scope.')
+    throw new Error('Välj ett aktivt bolag innan du sparar sändningsvägen.')
   }
 
   const saved = await saveCommunicationRoute({

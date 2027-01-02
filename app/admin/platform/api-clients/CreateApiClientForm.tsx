@@ -266,7 +266,7 @@ export default function CreateApiClientForm({
 
               <label className="grid gap-2">
                 <span className="text-sm font-semibold text-slate-800">Intern anteckning</span>
-                <input name="notes" placeholder="Ex. används av tenantens Mina sidor" className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm" />
+                <input name="notes" placeholder="Ex. används av bolagets Mina sidor" className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm" />
               </label>
             </div>
           </div>

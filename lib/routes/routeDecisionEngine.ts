@@ -253,7 +253,7 @@ function productionGuardIssues(params: {
     addIssue(issues, {
       code: "production_receiver_known_test_id",
       message:
-        "Production får inte skicka till kända systemtest-/AGT-ID:n. Test-ID:n ska bara användas via DB-konfigurerade test-rutter i environment=test.",
+        "Använd testadresser enbart i testmiljön.",
       source: "production_guard",
       metadata: { receiverEdielId: receiver },
     });
@@ -521,7 +521,7 @@ export async function decideCommunicationRoute(
     addIssue(blockingReasons, {
       code: "missing_company_id",
       message:
-        "company_id saknas. Systemet får inte skicka eller uppdatera kritisk data utan tenant.",
+        "Välj bolag innan du skickar eller ändrar uppgifterna.",
       source: "tenant_guard",
     });
     requiredAdminActions.push("Välj eller reparera bolagskoppling.");
@@ -1034,7 +1034,7 @@ export async function decideCommunicationRoute(
     addIssue(blockingReasons, {
       code: "production_global_profile_sender_fields_blocked",
       message:
-        "Production route profile är global men innehåller sender-fält. Sender-identitet måste vara tenant-specifik.",
+        "Sändningsvägen används av flera bolag. Ange avsändaren separat för varje bolag.",
       source: "route_profile_resolver",
       metadata: { routeProfileId: profile.id },
     });
@@ -1050,7 +1050,7 @@ export async function decideCommunicationRoute(
     addIssue(blockingReasons, {
       code: "supplier_switch_email_route_blocked",
       message:
-        "Z03 får inte skickas via vanlig mail som huvudflöde. Skapa Ediel/PRODAT-route för supplier_switch.",
+        "Leverantörsbyte kräver Ediel. Lägg upp en sändningsväg för bytet.",
       source: "route_guard",
     });
   }
@@ -1095,7 +1095,7 @@ export async function decideCommunicationRoute(
     if (messageFamily === "UTILTS" && profileSubaddress && upper(receiverSubAddress) !== upper(profileSubaddress)) {
       addIssue(blockingReasons, {
         code: "route_receiver_subaddress_mismatch",
-        message: "Vald mottagarunderadress stämmer inte med UTILTS-profilen.",
+        message: "Vald mottagarunderadress stämmer inte med inställningarna för mätvärden.",
         source: "route_profile_resolver",
       });
     }

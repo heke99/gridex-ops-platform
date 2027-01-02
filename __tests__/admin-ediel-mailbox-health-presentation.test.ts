@@ -93,7 +93,7 @@ describe('Ediel mailbox status page', () => {
     expect(attempted).toContain('Senaste lyckade hämtning —')
 
     expectStatus(mailboxRow(html, 'configured'), 'Certifikat konfigurerat', 'slate')
-    expectStatus(mailboxRow(html, 'needs-certificate'), 'Mottagarcertifikat krävs på rutten', 'amber')
+    expectStatus(mailboxRow(html, 'needs-certificate'), 'Mottagarcertifikat krävs på sändningsvägen', 'amber')
     expectStatus(mailboxRow(html, 'unchecked'), 'Säkerhetsstatus okänd', 'slate')
     expectStatus(mailboxRow(html, 'unchecked'), 'Säker anslutning är valfri', 'amber')
     expectStatus(mailboxRow(html, 'test-exception'), 'Okrypterat tillåtet i test', 'slate')

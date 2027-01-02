@@ -132,7 +132,7 @@ describe('a company with approved tests', () => {
 describe('a route that does not pass stays closed', () => {
   it('without an approved actor test', async () => {
     const [result] = (await open(CLIENT_B)).results
-    expect(result).toMatchObject({ opened: false }); expect(result.reasons).toContain('Bolaget saknar ett godkänt aktörstest för UTILTS.')
+    expect(result).toMatchObject({ opened: false }); expect(result.reasons).toContain('Bolaget saknar ett godkänt aktörstest för mätvärden.')
     expect(await profileRow(db, CLIENT_B)).toMatchObject({ is_enabled: false })
   })
   it('when the sending lock of the company is on, whatever the route remembers', async () => {

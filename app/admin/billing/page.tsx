@@ -264,7 +264,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
   const interrupted = companyId && canExport && !customerFilter && activePath &&
     await canPresentCompanyOperationalAction(restartBillingPermissions, companyId)
     ? await interruptedBillingRun(companyId, selectedMonth).catch(() => undefined) : null
-  const allRows = companyId ? await listInvoiceReviewRows({ companyId, billingMonth: selectedMonth, activePath, customerId: customerFilter }) : []
+  const allRows = companyId ? await listInvoiceReviewRows({ companyId, billingMonth: selectedMonth, activePath, customerId: customerFilter }, 'overview') : []
   const scopedRows = customerFilter ? allRows.filter((row) => row.customerId === customerFilter) : allRows
   const { rows, ...navigation } = invoiceReviewPage(scopedRows, params.invoice_page)
   // A competing draft or export failure can mask a missing-value status.

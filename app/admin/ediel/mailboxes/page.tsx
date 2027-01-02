@@ -88,7 +88,7 @@ function securityStatus(mailbox: MailboxRow): Status {
     case 'private_certificate_configured':
       return { label: 'Certifikat konfigurerat', tone: 'neutral' }
     case 'receiver_certificate_on_route_required':
-      return { label: 'Mottagarcertifikat krävs på rutten', tone: 'warning' }
+      return { label: 'Mottagarcertifikat krävs på sändningsvägen', tone: 'warning' }
     case 'test_unencrypted_allowed':
       if (mailbox.environment === 'test') {
         return { label: 'Okrypterat tillåtet i test', tone: 'neutral' }

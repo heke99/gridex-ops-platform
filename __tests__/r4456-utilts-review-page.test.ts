@@ -56,7 +56,7 @@ async function page(user: string, tenant = company, view?: string) {
 
 it('visar en uppgift med avvikelser och möjliga svar även vid upprepad prövning', async () => {
   const html = await page(staff(1))
-  expect(html.match(/Kontrollera UTILTS-meddelandet/g)).toHaveLength(1)
+  expect(html.match(/Kontrollera mätvärdesmeddelandet/g)).toHaveLength(1)
   expect(html).toContain('Ta ansvar')
   expect(html).toContain('Avgör')
   expect(html).toContain('Skulle ge ett avslag till nätägaren')
@@ -88,7 +88,7 @@ it('behåller rena observationer i historiken utan att öppna en uppgift', async
   expect(technical.match(/NY.29 · fält 521/g)).toHaveLength(1)
   expect(html).toContain('Prövad')
   expect(html).toContain('Bara en notering')
-  expect(html).not.toContain('Kontrollera UTILTS-meddelandet')
+  expect(html).not.toContain('Kontrollera mätvärdesmeddelandet')
   expect(html).not.toContain('Ta ansvar')
   expect(html).not.toContain('Avgör')
   expect(html).not.toContain('Skulle ge')

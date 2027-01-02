@@ -1063,7 +1063,7 @@ export async function requestMissingFacilityInformation(
   const issues = [
     ...(!manualPoaAllowsRequest(poa, request, new Date(), requiredScope) || !hasExternallySendablePoa(poa, { customerIdentity: resolvedCustomerIdentity })
       ? [{ code: 'poa_not_valid', message: 'Fullmakten är inte längre giltig för utskicket. Granska underlaget.' }] : []),
-    ...(!tenantCompany.organizationNumber ? [{ code: 'tenant_organization_number_missing', message: 'Ombudets organisationsnummer saknas. Komplettera tenantens bolagsuppgifter före utskick av fullmaktsförfrågan.' }] : []),
+    ...(!tenantCompany.organizationNumber ? [{ code: 'tenant_organization_number_missing', message: 'Ombudets organisationsnummer saknas. Komplettera bolagsuppgifterna före utskick av fullmaktsförfrågan.' }] : []),
     ...poaMailEvidenceIssues(poa),
   ]
   if (issues.length) {

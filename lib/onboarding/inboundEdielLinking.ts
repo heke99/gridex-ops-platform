@@ -201,7 +201,7 @@ export async function applyInboundProdatZ02ToCustomerInfoRequest(params: {
       edielMessageId: params.message.id,
       eventType: 'manual_note',
       eventStatus: 'warning',
-      message: 'PRODAT Z02 kunde inte kopplas automatiskt till en uppgiftsbegäran.',
+      message: 'Nätägarens svar Z02 kunde inte kopplas automatiskt till en uppgiftsbegäran.',
       payload: { references: messageReferenceCandidates(params.message) },
     })
     return { applied: false, targetId: null, reason: 'no_matching_customer_info_request' }
@@ -236,7 +236,7 @@ export async function applyInboundProdatZ02ToCustomerInfoRequest(params: {
     edielMessageId: params.message.id,
     eventType: 'manual_note',
     eventStatus: 'info',
-    message: 'PRODAT Z02 mottaget. Canonical korrelation och identitetskontroll startas innan kunddata får ändras.',
+    message: 'Nätägarens svar Z02 mottaget. Systemet kontrollerar ärendet och identiteten innan kunduppgifterna får ändras.',
     payload: { candidateCustomerInfoRequestId: request.id, z02: z02Payload },
   })
 
@@ -379,7 +379,7 @@ export async function applyInboundProdatZ02ToCustomerInfoRequest(params: {
     edielMessageId: params.message.id,
     eventType: 'linked',
     eventStatus: 'success',
-    message: 'PRODAT Z02 verifierades och applicerades atomiskt mot exakt uppgiftsbegäran.',
+    message: 'Nätägarens svar Z02 verifierades och applicerades atomiskt mot exakt uppgiftsbegäran.',
     payload: { customerInfoRequestId: request.id, customerOperationJobId: responseJob.id },
   })
 
@@ -398,9 +398,9 @@ export async function applyInboundProdatZ14ToMeteringPermission(params: {
     actorUserId: params.actorUserId, edielMessageId: params.message.id,
     eventType: result.applied ? 'linked' : 'manual_note',
     eventStatus: result.applied && result.reviewRequired !== true ? 'success' : 'warning',
-    message: result.reviewRequired === true && result.applied ? 'PRODAT Z14 behandlades för styrkta objekt. Avvisade eller spärrade objekt kräver granskning.'
-      : result.applied ? 'PRODAT Z14 behandlades atomiskt mot det källbundna tillståndet; utfallet framgår per begäran.'
-      : 'PRODAT Z14 inväntar verifierbar originalbegäran, aktör och tillståndskoppling.',
+    message: result.reviewRequired === true && result.applied ? 'Beskedet Z14 behandlades för styrkta objekt. Avvisade eller spärrade objekt kräver granskning.'
+      : result.applied ? 'Beskedet Z14 behandlades atomiskt mot det källbundna tillståndet; utfallet framgår per begäran.'
+      : 'Beskedet Z14 inväntar verifierbar originalbegäran, aktör och tillståndskoppling.',
     payload: { ...result, meteringPermissionId: result.permissionId },
   })
   return { ...result, targetId: result.permissionId }

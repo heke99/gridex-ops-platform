@@ -160,7 +160,7 @@ async function runOperationalMessageEngine(
       eventType: "manual_note",
       eventStatus: "info",
       message:
-        "Engine kördes inte: det finns redan APERAK/UTILTS-ERR kopplat till detta inbound-meddelande. Skicka befintligt svar eller rensa fel testkoppling först.",
+        "Meddelandet har redan ett svar. Skicka det befintliga svaret eller rätta testkopplingen.",
       payload: {
         phase: "utilts_tgt_application_response_duplicate_guard",
         existingAckMessageIds: activeApplicationResponses.map(
@@ -335,7 +335,7 @@ export async function resolveBackendAperakDecision(params: {
         eventType: "manual_note",
         eventStatus: "warning",
         message:
-          "APERAK blockerad: UTILTS-runtime kräver UTILTS-ERR för funktions-/processfel.",
+          "Systemet kan inte behandla mätvärdena. Välj felsvar för mätvärden.",
         payload: {
           selectedFamily: "UTILTS_ERR",
           utiltsErrCodes: ackPlan.utiltsErrCodes,
@@ -353,7 +353,7 @@ export async function resolveBackendAperakDecision(params: {
       });
 
       throw new Error(
-        `UTILTS funktions-/processfel ska besvaras med UTILTS-ERR (${codes}), inte APERAK. Använd rekommenderat svar eller välj UTILTS_ERR.`,
+        `Välj det rekommenderade felsvaret för mätvärden (${codes}).`,
       );
     }
 
@@ -378,7 +378,7 @@ export async function resolveBackendAperakDecision(params: {
         eventType: "manual_note",
         eventStatus: "warning",
         message:
-          "APERAK blockerad: UTILTS-beslutet kräver UTILTS-ERR för funktions-/processfel.",
+          "Välj felsvar för mätvärden för att rapportera felet.",
         payload: {
           selectedFamily: "UTILTS_ERR",
           utiltsErrCodes: codes,
@@ -389,7 +389,7 @@ export async function resolveBackendAperakDecision(params: {
       });
 
       throw new Error(
-        `UTILTS funktions-/processfel ska besvaras med UTILTS-ERR (${codes}), inte APERAK. Använd rekommenderat svar eller välj UTILTS_ERR.`,
+        `Välj det rekommenderade felsvaret för mätvärden (${codes}).`,
       );
     }
 
@@ -528,8 +528,8 @@ export async function resolveBackendAperakDecision(params: {
         permissionDecision.outcome === "negative" ? "warning" : "success",
       message:
         permissionDecision.outcome === "negative"
-          ? "PRODAT permission-engine valde negativ APERAK för Z14/Z15."
-          : "PRODAT permission-engine valde positiv APERAK för tillståndsflödet.",
+          ? "Systemet valde negativ APERAK för Z14/Z15."
+          : "Systemet valde positiv APERAK för tillståndsflödet.",
       payload: {
         selectedTgtCaseCode:
           permissionDecision.selectedTgtCaseCode ??
@@ -890,7 +890,7 @@ export async function createAndSendRecommendedAckAction(formData: FormData) {
       edielMessageId: sourceMessageId,
       eventType: "manual_note",
       eventStatus: "success",
-      message: `${recommendation.title}: skapade ${ackMessageIds.length} positiva APERAK-preview per UTILTS-transaktion. Kontrollera payload och skicka varje kvittensrad.`,
+      message: `${recommendation.title}: skapade ${ackMessageIds.length} positiva APERAK-preview per mätvärdespost. Kontrollera payload och skicka varje kvittensrad.`,
       payload: {
         ackMessageIds,
         decisionKind: recommendation.kind,

@@ -821,7 +821,7 @@ export async function dispatchFacilityLookupEdifact(input: {
     actorUserId,
     eventType: 'facility_lookup.edifact_queued',
     title: 'Nätägarbegäran köad via Ediel',
-    message: 'Systemet har skapat PRODAT Z01 och köat utskick via den godkända Ediel-routen. Svar inväntas från nätägaren.',
+    message: 'Systemet har skapat förfrågan Z01 och köat utskick via den godkända sändningsvägen i Ediel. Svar inväntas från nätägaren.',
     status: 'waiting_response',
     severity: 'info',
     actionRequired: false,
