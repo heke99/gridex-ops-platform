@@ -2,6 +2,7 @@
 // The native SECURITY DEFINER RPCs re-check the active member and
 // communication.write for exactly this company; caller guards never replace it.
 import 'server-only'
+import { readListRows } from '@/lib/db/readListRows'
 import { z } from 'zod'
 import { supabaseService } from '@/lib/supabase/service'
 import { crlDistributionPointValid, ldapCdpDn, pemSubjectMatchesDn } from '@/lib/ediel/security/crl/crlFetch'
@@ -61,11 +62,27 @@ const overview = z.object({
   plaintextAlarms: z.array(z.object({ id: uuid, messageId: uuid, environment: z.string(), receiverEdielId: z.string(), createdAt: z.string(),
     reason: z.enum(['missing', 'expired']).nullish() })),
 })
-export type TrustAdminOverview = z.infer<typeof overview>
+type Lists = z.infer<typeof overview>
+export type TrustAdminOverview = Lists & { rejected?: Partial<Record<keyof Lists, number>> }
 
 /** Errors propagate: an unreadable feed is never shown as "no alarms". */
 export async function readTrustAdminOverview(input: { companyId: string; actorUserId: string }): Promise<TrustAdminOverview> {
   const { data, error } = await rpc()('gridex_ediel_certificate_trust_admin_overview_v1', { p_actor_user_id: uuid.parse(input.actorUserId), p_company_id: uuid.parse(input.companyId) })
   if (error) throw error
-  return overview.parse(data)
+  const inputLists = z.object({
+    proposals: z.array(z.unknown()),
+    crlAlarms: z.array(z.unknown()),
+    plaintextAlarms: z.array(z.unknown()),
+  }).parse(data)
+  const lists = {
+    proposals: readListRows('ediel_trust_proposals', inputLists.proposals, overview.shape.proposals.element),
+    crlAlarms: readListRows('ediel_trust_crl_alarms', inputLists.crlAlarms, overview.shape.crlAlarms.element),
+    plaintextAlarms: readListRows('ediel_trust_plaintext_alarms', inputLists.plaintextAlarms, overview.shape.plaintextAlarms.element),
+  }
+  const rejected: Partial<Record<keyof Lists, number>> = {}
+  for (const key of ['proposals', 'crlAlarms', 'plaintextAlarms'] as const) {
+    const count = inputLists[key].length - lists[key].length
+    if (count > 0) rejected[key] = count
+  }
+  return Object.keys(rejected).length ? { ...lists, rejected } : lists
 }
