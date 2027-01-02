@@ -38,6 +38,7 @@ beforeAll(async () => {
   await prepareServiceRole(db)
   await applyForwardMigration(db, '20270120680628_automatic_recipient_checks')
   await applyForwardMigration(db, '20270120680629_single_recipient_read')
+  await applyForwardMigration(db, '20270120680699_recheck_failed_certificate_program')
   await seed(db, `
     insert into companies(id,name,status,is_active,lifecycle_status,created_at) values('${first}','Första','active',true,'active',now()-interval '2 days'),('${other}','Andra','active',true,'active',now());
     ${[admin, plain].map(id => `insert into auth.users(id,email,email_confirmed_at) values('${id}','${id}@prov.test',now());
@@ -110,6 +111,28 @@ it('gör inget när den som godkände utfärdaren inte längre är superadmin', 
   await finish(open.checkId, 'unclear', 'not_finished')
   expect(await next()).toEqual({ status: 'no_reviewer' })
   await expect(next(admin)).rejects.toThrow()
+})
+it('gör om kontroller som föll på att programmet saknades, men inte ett verkligt nej', async () => {
+  await finish((await next()).checkId, 'held', 'certificate_check_failed')
+  await finish((await next()).checkId, 'held', 'weak_key')
+  expect(await next()).toEqual({ status: 'idle' })
+  await age('61 minutes')
+  const again = await next()
+  expect(again.receiver).toBe('34001')
+  await finish(again.checkId, 'held', 'certificate_not_verified')
+  await age('61 minutes')
+  expect(await next()).toEqual({ status: 'idle' })
+})
+it('provar varje timme utan gräns när kontrollprogrammet inte svarar', async () => {
+  await finish((await next()).checkId, 'held', 'weak_key')
+  await finish((await next()).checkId, 'unclear', 'check_unavailable')
+  for (let n = 0; n < 5; n++) {
+    expect(await next()).toEqual({ status: 'idle' })
+    await age('61 minutes')
+    const again = await next()
+    expect(again.receiver).toBe('34002')
+    await finish(again.checkId, 'unclear', 'check_unavailable')
+  }
 })
 it('gör inget utan gällande utfärdare', async () => {
   await db.exec(`set local session_replication_role=replica; insert into gridex_certificate_trust.ca_root_revocations(decision_id,reason,verified_by) values('${root}','prov','${admin}'); set local session_replication_role=origin`)

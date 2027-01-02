@@ -95,6 +95,23 @@ function routePath(root, file) {
   return `/${parts.join('/')}`
 }
 
+/** Routes vars kod kan starta OpenSSL. En layout, mall eller felsida följer med sidorna under sig. */
+function routesReachingOpenssl(root = ROOT) {
+  // Bakåt från målet. Varje fil besöks en gång, även i importcykler.
+  const files = routeFiles(root), cache = new Map(), importers = new Map()
+  const queue = [...files], seen = new Set(files)
+  for (let file; (file = queue.pop());) for (const dep of importsOf(root, file, cache)) {
+    importers.set(dep, [...(importers.get(dep) ?? []), file])
+    if (!seen.has(dep)) { seen.add(dep); queue.push(dep) }
+  }
+  const hits = new Set([path.join(root, 'lib/ediel/security/opensslExec.ts')])
+  for (const file of hits) for (const from of importers.get(file) ?? []) hits.add(from)
+  const own = files.filter((f) => hits.has(f))
+  const shared = own.filter((f) => !/^(page|route)\./.test(path.basename(f))).map((f) => path.dirname(f) + path.sep)
+  return [...new Set(files.filter((f) => /^(page|route)\./.test(path.basename(f)) && (own.includes(f) || shared.some((d) => f.startsWith(d))))
+    .map((f) => routePath(root, f)))].sort()
+}
+
 /** Route-sökvägar (sorterade) vars route-fil når faltkrav.ts. */
 function routesReachingFaltkrav(root = ROOT) {
   const hits = reaching(root, TARGET)
@@ -112,6 +129,7 @@ function listText(root) {
   return `${JSON.stringify({
     description: `Routes vars importgraf når ${TARGET}. next.config.ts spårar lib/ediel/rules/generated/falt.*.json och index.json till dem. Skrivs av: node scripts/ediel-rule-route-tracing.cjs --write`,
     routes: routesReachingFaltkrav(root),
+    opensslRoutes: routesReachingOpenssl(root),
   }, null, 2)}\n`
 }
 
@@ -122,7 +140,7 @@ function check(root = ROOT) {
   return fs.readFileSync(file, 'utf8') === listText(root) ? [] : [`${LIST} är inte aktuell; kör node scripts/ediel-rule-route-tracing.cjs --write`]
 }
 
-module.exports = { TARGET, GENERATED_GLOB, FALT_GLOBS, LIST, routesReachingFaltkrav, check }
+module.exports = { TARGET, GENERATED_GLOB, FALT_GLOBS, LIST, routesReachingFaltkrav, routesReachingOpenssl, check }
 
 function runCli() {
   if (process.argv.includes('--write')) {

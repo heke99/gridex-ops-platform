@@ -6,7 +6,7 @@
       "codex/gridex-ops-qualification-21e392e7": false
     }
   },
-  "buildCommand": "npm run build && node scripts/verify-manual-mail-ai-deployment.cjs && node scripts/check-openssl-runtime.cjs",
+  "buildCommand": "node scripts/bundle-openssl.cjs && npm run build && node scripts/verify-manual-mail-ai-deployment.cjs && node scripts/check-openssl-runtime.cjs",
   "regions": ["arn1"],
   "routes": [
     {
