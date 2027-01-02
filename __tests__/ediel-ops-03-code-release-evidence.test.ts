@@ -136,7 +136,20 @@ const unitPartsWorkflowSteps: [string, string][] = [
 const testCompilerHeapWorkflowDigest = '8ce2b825dc05ad1bf995207b9377821546c24465ebf5c5cc332eddaee8f08881'
 const testCompilerHeapEnv = '        env:\n          NODE_OPTIONS: --max-old-space-size=10240\n'
 const collection17WorkflowDigest = 'b5f1f37d780cc1f4cb223371442ae21c10fcc6be9ebc6239f012a12da5caac35'
+// Den vanliga provsviten körs i sex delar i stället för fyra. Bara antalet i deljobbet skiljer.
+const sixUnitPartsSteps = [['        part: [1, 2, 3, 4, 5, 6]\n', '        part: [1, 2, 3, 4]\n'], ['--part=${{ matrix.part }}/6\n', '--part=${{ matrix.part }}/4\n']]
+function reviewedSixUnitPartsWorkflow(bytes: Buffer) {
+  if (sha256(bytes) !== '4157a487ca933f072e9d5b2fa4417df86795fbf9a139142978130a3803d7ebf3') return bytes
+  let source = bytes.toString('utf8')
+  for (const [current, previous] of sixUnitPartsSteps) {
+    if (source.split(current).length !== 2) throw Error('fixture_six_unit_parts_count')
+    source = source.replace(current, () => previous)
+  }
+  if (sha256(source) !== collection17WorkflowDigest) throw Error('fixture_six_unit_parts_digest')
+  return Buffer.from(source)
+}
 function reviewedCollection17ReplayWorkflow(bytes: Buffer) {
+  bytes = reviewedSixUnitPartsWorkflow(bytes)
   if (sha256(bytes) !== collection17WorkflowDigest) return bytes
   const source = bytes.toString('utf8')
   if (source.split(collection17ReplayPin).length !== 3) throw Error('fixture_collection17_replay_pin_count')
@@ -1139,7 +1152,7 @@ it.each([
     const wrapper = 'scripts/gridex-ci-ordinary-unit-receipt.cjs'
     mkdirSync(path.join(root, 'scripts/lib'), { recursive: true })
     mkdirSync(path.join(root, '__tests__'))
-    for (const source of [wrapper, 'scripts/lib/vitest-file-receipt.ts', 'scripts/lib/unit-loopback-network-boundary.cjs']) {
+    for (const source of [wrapper, 'scripts/lib/balanced-unit-parts.cjs', 'scripts/lib/ordinary-unit-durations.json', 'scripts/lib/vitest-file-receipt.ts', 'scripts/lib/unit-loopback-network-boundary.cjs']) {
       copyFileSync(path.resolve(source), path.join(root, source))
     }
     symlinkSync(path.resolve('node_modules'), path.join(root, 'node_modules'), 'junction')
@@ -1364,7 +1377,10 @@ it.each(['foreign_rule_status', 'foreign_at_status', 'foreign_evidence', 'spec',
 // The historical DDQ port restores known bytes only; it does not run native cases.
 it('only the exact 10 GiB test compiler workflow is current and the 8 GiB predecessor stays historical', () => {
   const current = readFileSync('.github/workflows/ops-hardening.yml')
-  expect(sha256(current)).toBe(collection17WorkflowDigest)
+  expect(sha256(current)).toBe('4157a487ca933f072e9d5b2fa4417df86795fbf9a139142978130a3803d7ebf3')
+  const fourParts = reviewedSixUnitPartsWorkflow(current)
+  expect(sha256(fourParts)).toBe(collection17WorkflowDigest)
+  expect(reviewedSixUnitPartsWorkflow(fourParts)).toBe(fourParts)
   expect(sha256(reviewedCollection17ReplayWorkflow(current))).toBe(testCompilerHeapWorkflowDigest)
   const previous = reviewedTestCompilerHeap10GiB(current)
   expect(sha256(previous)).toBe('d5b408727f8b17ea7d8a7faac613a4134c5cfdf048abb43a3945515dd815bb18')

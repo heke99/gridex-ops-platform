@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { defineConfig } from 'vitest/config'
+import { BalancedSequencer } from './scripts/lib/balanced-sequencer'
 import { VitestFileReceiptReporter } from './scripts/lib/vitest-file-receipt'
 
 const coverageBaseline = JSON.parse(
@@ -27,6 +28,7 @@ export default defineConfig({
       reporters: ['default', new VitestFileReceiptReporter()],
     }),
     include: ['__tests__/**/*.test.ts'],
+    sequence: { sequencer: BalancedSequencer },
     setupFiles: ['__tests__/setup.ts'],
     coverage: {
       provider: 'v8',
