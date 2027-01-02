@@ -46,6 +46,7 @@ const harness = `
 const db = new PGlite()
 const ids = [1,2,3,4,5,6].map(n => '00000000-0000-4000-8000-00000000000'+n)
 const [company,customer,client,identity,contract,site] = ids
+const foreignClient = '00000000-0000-4000-8000-000000000007'
 const read = (file:string) => readFileSync(file,'utf8')
 beforeAll(async () => {
   const schema = read('supabase/schema.sql')
@@ -61,6 +62,8 @@ beforeAll(async () => {
       add binding_months int, add notice_months int, add notice_days int, add actual_start_at date,
       add energy_direction text default 'consumption', add auto_renew_enabled boolean default false,
       add termination_notice_received_at timestamptz;
+    create table public.integration_api_clients(id uuid primary key,company_id uuid);
+    insert into integration_api_clients values ('${client}','${company}'),('${foreignClient}','${site}');
     insert into customers values ('${customer}','${company}',null);
     insert into customer_portal_identities values ('${identity}','${company}','${customer}','${client}','active','${identity}',null,null);
     insert into customer_sites values ('${site}','${company}','${customer}','facility_demo');`)
@@ -130,6 +133,13 @@ it('nekar fel bolag, kund, anläggning eller inaktiverad identitet',async () => 
   expect(await counts()).toEqual({events:0,cases:0,outgoing:0})
 })
 
+it('nekar en API-klient från ett annat bolag även när kundens egna konto används',async () => {
+  await db.query("insert into customer_portal_accounts values ($1,$2,$3,'active',true,'owner',$1,null,null)",[identity,company,customer])
+  try {
+    expect((await run('preview',null,{10:true})).status).toBe('available')
+    await expect(run('preview',null,{2:foreignClient,10:true})).rejects.toThrow('termination_scope')
+  } finally { await db.exec('truncate customer_portal_accounts') }
+})
 it('kontrollerar ägarrollen även när kontot hämtas ur customer_portal_accounts',async()=>{
   await db.query("insert into customer_portal_accounts values ($1,$2,$3,'active',true,'viewer',$1,null,null)",[identity,company,customer])
   await expect(run('preview',null,{10:true})).rejects.toThrow('termination_scope')

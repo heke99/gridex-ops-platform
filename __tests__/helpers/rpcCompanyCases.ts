@@ -1158,6 +1158,15 @@ export const CASES: Record<string, Case | Case[]> = {
   ediel_settle_registry_grid_owners_v1: { args: () => ({ p_person: null }) },
   ediel_recheck_registry_grid_owners_v1: { args: () => ({ p_person: null }) },
   ediel_settle_registry_grid_areas_v1: { args: () => ({ p_person: null }) },
+  // Kundens eget konto, avtal och anläggning. Båda bolagen har rader som går att säga upp.
+  gridex_portal_termination_v1: {
+    args: pick => ({ p_api_client_id: pick('integration_api_clients'), p_identity_id: pick('customer_portal_accounts'), p_user_ref: pick('customer_portal_accounts'),
+      p_account: true, p_contract_reference: pick('customer_contracts', 'customer_contract_reference'), p_facility_reference: pick('customer_sites', 'facility_reference'),
+      p_action: 'preview', p_expected_end: null }),
+    prepare: graph => (['A', 'B'] as const).map(side => `update public.customer_portal_accounts set customer_id='${graph.value('customers', side)}',is_active=true,status='active',role='owner',external_account_id=id::text where id='${graph.value('customer_portal_accounts', side)}';
+      update public.customer_sites set customer_id='${graph.value('customers', side)}' where id='${graph.value('customer_sites', side)}';
+      update public.customer_contracts set customer_id='${graph.value('customers', side)}',customer_site_id='${graph.value('customer_sites', side)}',site_id=null where id='${graph.value('customer_contracts', side)}'`).join(';'),
+  },
   ediel_plan_grid_owner_address_v1: { args: () => ({ p_grid_owner_id: '60000000-0000-4000-8000-000000000004', p_valid_from: '2099-01-01', p_changes: { phone: '08-100 00' } }) },
   ediel_undo_grid_owner_address_v1: { args: () => ({ p_change_id: '60000000-0000-4000-8000-000000000005' }) },
   ediel_grid_owner_address_view_v1: { args: () => ({ p_grid_owner_id: null }) },

@@ -25,6 +25,8 @@ BEGIN
      OR nullif(btrim(p_key),'') IS NULL OR current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'termination_scope' USING ERRCODE='42501';
   END IF;
+  PERFORM 1 FROM public.integration_api_clients WHERE id=p_api_client_id AND company_id=p_company_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'termination_scope' USING ERRCODE='42501'; END IF;
   SELECT id INTO contract_id FROM public.customer_contracts
     WHERE company_id=p_company_id AND customer_id=p_customer_id AND customer_contract_reference=p_contract_reference;
   IF NOT FOUND THEN RAISE EXCEPTION 'termination_scope' USING ERRCODE='42501'; END IF;
