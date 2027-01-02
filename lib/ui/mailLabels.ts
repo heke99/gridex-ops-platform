@@ -32,7 +32,7 @@ export function mailFailure(value: unknown) {
     case 'authorised_handler_required': return 'En behörig handläggare behöver ta över ärendet.'
     case 'grid_owner_verification_required': return 'Verifiera nätägaren innan begäran skickas.'
     case 'grid_owner_contact_missing':
-    case 'grid_owner_contact_required': return 'Kontrollera nätägarens kontaktuppgifter.'
+    case 'grid_owner_contact_required': return 'Nätägarens kontaktadress saknas. Lägg till och verifiera adressen före utskick.'
     case 'manual_mailbox_required': return 'Kontrollera vilken manuell brevlåda bolaget ska använda.'
     case 'request_changed_before_queue':
     case 'supplier_conversation_changed': return 'Ärendet har ändrats. Läs in det på nytt innan du fortsätter.'

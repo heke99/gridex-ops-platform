@@ -1,6 +1,7 @@
 // Extracted from automation.ts; keep public imports on the facade module.
 
 import { gridOwnerSwitchBlockerLabel } from '@/lib/grid-owners/switchBlockerLabel'
+import { manualSwitchOwner } from '@/lib/grid-owners/manualSwitchOwner'
 import { siteStartKind, START_KIND_CONFLICT } from './siteStartKind'
 import { resolveSwitchRuntimeEnvironment } from '@/lib/ediel/flows/switchEnvironment'
 import { isQueuedNormalSwitch, prepareQueuedSwitch } from '@/lib/operations/prepareQueuedSwitch'
@@ -191,6 +192,36 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     normalSwitch: intent !== null && normalSupplierSwitch(existing, site, intent.contract), environment: 'company',
   }).catch(() => null)
   const isGridOwnerReady = Boolean(verification?.canStartSupplierSwitch || (verification?.verificationStatus === 'verified' && verification?.verifiedForCustomerFlow))
+
+  if (manualSwitchOwner(verification, gridOwnerId) && normalSupplierSwitch(existing, site)) {
+    if (!intent || !candidate || !gridOwnerId || !boundContractId || (existing && !queued) ||
+        (job.metering_point_id && job.metering_point_id !== candidate.id)) {
+      return review('manual_switch_check', 'Kontrollera det undertecknade avtalet, mätpunkten och eventuella pågående byten.', existing?.id ?? null)
+    }
+    const { switchMailDraft } = await import('./manualSwitchDraft')
+    const draft = await switchMailDraft({ companyId: job.company_id, customerId: job.customer_id, siteId,
+      pointId: candidate.id, contractId: boundContractId, gridOwnerId })
+    if (!draft || (existing?.requested_start_date && existing.requested_start_date !== draft.start)) {
+      return review('manual_switch_check', 'Kontrollera anläggningen, fullmakten och avtalets startdatum före manuell anmälan.', existing?.id ?? null)
+    }
+    const { requestMissingFacilityInformation } = await import('./requestMissingFacilityInformationCore')
+    const mail = await requestMissingFacilityInformation({ companyId: job.company_id, customerId: job.customer_id,
+      siteId, actorUserId, switchDraft: draft, source: 'manual_supplier_switch' })
+    const sent = mail.status === 'waiting_manual_response'
+    const message = sent ? 'Anmälan är skickad. Invänta nätägarens svar.'
+      : mail.status === 'blocked_missing_grid_owner_contact' ? 'Nätägarens kontaktadress saknas. Lägg till och verifiera adressen före utskick.'
+      : mail.status === 'manual_email_queued' ? 'Mejlet är köat. Bolagets ägare måste godkänna det första mejlet. Därefter skickas mejl automatiskt när alla kontroller är klara.'
+      : 'Kontrollera mottagare, avsändare, fullmakt och leveransstatus i ärendet innan du fortsätter.'
+    const result = { grid_owner_information_request_id: mail.requestId, reason_code: mail.nextAction.code,
+      contract_id: draft.contractId, supplier_switch_request_id: existing?.id ?? null, blocker_reason: sent ? null : message }
+    const status = sent ? 'waiting_response' : 'needs_review'
+    await emitCustomerOperationEvent({ companyId: job.company_id, customerId: job.customer_id, actorUserId,
+      eventType: 'supplier_switch.manual_mail', title: 'Leverantörsbyte via mejl', message,
+      customerSiteId: siteId, meteringPointId: candidate.id, customerOperationJobId: job.id, operationId,
+      status, actionRequired: !sent, actionUrl: '/admin/customers/' + job.customer_id + '?tab=data-requests',
+      payload: result, idempotencyKey: 'manual-switch:' + job.id + ':' + mail.status })
+    return { status, result }
+  }
 
   if (!site.facility_id || !meteringIdentity || !readiness.isReady || !candidate || !isGridOwnerReady) {
     const codes = [

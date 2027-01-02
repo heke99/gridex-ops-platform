@@ -206,6 +206,37 @@ it.each([['business', 'Påhittat AB'], ['association', 'Påhittad förening']])(
   expect(io.sent).toHaveLength(1)
 }, 120_000)
 
+it.each([
+  [fixed, 'fixed', 89.9],
+  [{ contractTypeOverride: 'variable_hourly', spotMarkupOrePerKwh: 5 }, 'spot', null],
+] as const)('föreningens %s kan skickas igen efter avbruten köläggning', async (price, source, ore) => {
+  const who = await draft({ ...price, monthlyFeeSek: 49, customerType: 'association', companyName: 'Provförening', orgNumber: orgNumber() })
+  const before = await stored(who.contract_id)
+  const offers = async () => (await db.query('select id from contract_offers where company_id=$1 order by id', [CLIENT_A])).rows
+  const previous = await offers()
+  // Ett fel efter att priset har förberetts, innan någon länk har kunnat skickas.
+  await db.exec(`create function pg_temp.abort_signature() returns trigger language plpgsql as $$
+    begin raise exception 'avbruten köläggning'; end $$;
+    create trigger abort_signature before insert on customer_contract_signature_requests
+      for each row execute function pg_temp.abort_signature()`)
+  try {
+    await expect(send(who)).rejects.toThrow()
+    expect(io.sent).toEqual([])
+  } finally {
+    await db.exec('drop trigger abort_signature on customer_contract_signature_requests; drop function pg_temp.abort_signature()')
+  }
+  expect(await stored(who.contract_id)).toEqual(before)
+  expect(await offers()).toEqual(previous)
+  await send(who)
+  expect(await stored(who.contract_id)).toMatchObject({
+    version: expect.any(String), snapshot: expect.any(String),
+    fees: { monthly_fee: 49, invoice_fee: 0, ...(source === 'spot' ? { spot_markup: 5 } : {}) },
+    basis: [expect.objectContaining({ source_type: source, price_area: 'SE3', ...(ore ? { fixed_price_sek_per_kwh: ore / 100 } : {}) })],
+  })
+  expect(io.sent).toHaveLength(1)
+  expect(await offers()).toHaveLength(previous.length + 1)
+}, 120_000)
+
 /** Kunden skriver under med länken, levereras hela maj 2027 och får 744 mätta timmar med 1 kWh. Avtalets kvitto är det som skapades vid underskriften. */
 async function signedMonth(who: { contract_id: string; customer_id: string }) {
   const token = /sign\/contract\/([a-f0-9]{64})/.exec(JSON.stringify(io.sent.at(-1)))![1]
