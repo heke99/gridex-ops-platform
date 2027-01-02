@@ -38,7 +38,7 @@ jobs:
       GRIDEX_C1_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           fetch-depth: 1

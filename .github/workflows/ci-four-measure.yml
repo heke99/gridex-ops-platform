@@ -35,7 +35,7 @@ jobs:
       # Reserve before checkout, npm and image downloads allocate outgoing ports.
       - name: Reserve local stack ports on the disposable runner
         run: sudo -n sysctl -qw net.ipv4.ip_local_reserved_ports=54320-54329
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.PROOF_SHA }}
       - uses: actions/setup-node@v4
@@ -122,7 +122,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.PROOF_SHA }}
       - uses: actions/download-artifact@v4
