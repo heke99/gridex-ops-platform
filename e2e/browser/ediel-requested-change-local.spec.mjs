@@ -54,7 +54,7 @@ test('actual native outbound PRODAT original is read through the recovery form a
  reader.on('pageerror',error=>pageErrors.push(error.message))
  try{
   await login(reader,f.readerEmail);await reader.goto('/admin/ediel/prodat-recovery')
-  await expect(reader.getByRole('heading',{name:'PRODAT-rättelse',exact:true})).toBeVisible()
+  await expect(reader.getByRole('heading',{name:'Rätta avtalsärenden',exact:true})).toBeVisible()
   const choices=reader.getByLabel('Beständigt meddelande',{exact:true}),originalOption=choices.getByRole('option').filter({hasText:/^Z03 · test · /})
   await expect(originalOption).toHaveCount(1)
   const originalId=await originalOption.getAttribute('value');expect(originalId).toMatch(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i)
@@ -67,7 +67,7 @@ test('actual native outbound PRODAT original is read through the recovery form a
   await expect(reader.getByText(`Meddelande: ${originalId}`,{exact:false})).toBeVisible()
   // This source has no incoming ACK receipt. Mutable message caches cannot
   // turn it green; the same private ACK status reader must label it unproven.
-  const ack=reader.getByText('ACK-underlag: Ej styrkt · CONTRL: Ej styrkt · APERAK: Ej styrkt',{exact:true})
+  const ack=reader.getByText('ACK-underlag: Ej styrkt · mottagningskvitto: Ej styrkt · svar på meddelandet: Ej styrkt',{exact:true})
   await expect(ack).toBeVisible()
   const contents=reader.getByLabel('Återläst innehåll',{exact:true}),raw=await contents.inputValue()
   expect(raw).toContain('BGM+Z03+');expect(raw).toContain(f.external)
