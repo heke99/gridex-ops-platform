@@ -1,3 +1,4 @@
+import { rejectionNotice, refusalTitle } from '@/lib/operations/gridOwnerRejection'
 import { rulesForStage } from '@/lib/ediel/rules/registry'
 import { stockholmDatum } from '@/lib/ediel/rules/tid'
 import { prodatInboundVersionDecision } from '@/lib/ediel/rulebook/versionSelector'
@@ -787,20 +788,21 @@ async function reviewNegative(
   const customerId = candidate(input.outboundMatch).customer_id as string | undefined
   const sourceId = `ediel-ack:${inboundEdielMessageId}`
   if (replay && customerId && await hasCustomerTask(input.companyId, customerId, taskType, sourceId)) return
+  const unchanged = applied === 'switch_unchanged'
+    ? 'Leverantörsbytet väntar inte längre på svar och ändras inte. Kontrollera med nätägaren vad som gäller innan något skickas om.'
+    : undefined
+  const notice = classification.profile === 'PRODAT_16_B' ? rejectionNotice(input.parsed.rawPayload, unchanged) : null
   await createInboundMailTask({
     companyId: input.companyId,
-    title: `Negativ ${ackLabel(input.parsed)} mottagen`,
-    description: applied === 'switch_unchanged'
-      ? 'Leverantörsbytet väntar inte längre på svar och ändras inte. Kontrollera med nätägaren vad som gäller innan något skickas om.'
-      : classification.family === 'CONTRL'
+    title: notice ? refusalTitle : `Negativ ${ackLabel(input.parsed)} mottagen`,
+    description: notice?.description ?? unchanged ?? (classification.family === 'CONTRL'
       ? 'UCI/0083=4. Stoppa flödet och korrigera syntax/tekniskt fel innan omsändning.'
-      : classification.profile === 'PRODAT_16_B'
-        ? `BGM ${input.parsed.messageFunctionCode}. Korrigera PRODAT-felet innan eventuell omsändning.`
-        : 'BGM 313. Korrigera applikationsfelet innan eventuell omsändning.',
+      : 'BGM 313. Korrigera applikationsfelet innan eventuell omsändning.'),
     priority: 'urgent',
     taskType,
     customerId,
-    metadata: { sourceId, inboundEdielMessageId, inboundEmailMessageId: input.inboundEmailMessageId, parseResultId: input.parseResultId ?? null, canonicalAck: classification },
+    metadata: { sourceId, inboundEdielMessageId, inboundEmailMessageId: input.inboundEmailMessageId, parseResultId: input.parseResultId ?? null, canonicalAck: classification,
+      ...(notice ? { rejectionCodes: notice.rejectionCodes } : {}) },
     actorUserId: input.actorUserId ?? null,
   })
 }

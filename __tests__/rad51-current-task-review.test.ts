@@ -324,3 +324,20 @@ it.each([
   io.summary = io.tasks.map(central); io.reviewedTasks.clear()
   for (const show of [renderTasks, render]) expect(visibleTechnicalWords(await show())).toEqual([])
 })
+
+it('visar orsaken till nätägarens nej i uppgiften och döljer felkoderna för handläggaren', async () => {
+  const { refusalTitle, rejectionNotice } = await import('@/lib/operations/gridOwnerRejection')
+  const notice = rejectionNotice("UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'ERC+42::260'FTX+AAO++227::260+Felaktigt kund-id 5560000009'UNT+5+1'")
+  io.reviewedTasks.clear()
+  io.tasks = [Object.assign(task(TASK), { task_type: 'ediel_negative_aperak', title: refusalTitle, description: notice.description,
+    metadata: { rejectionCodes: notice.rejectionCodes } })]
+  const staff = await renderTasks()
+  expect(staff).toContain('Kund-id är felaktigt.')
+  expect(staff).toContain('Kontrollera personnummer eller organisationsnummer på kundkortet')
+  expect(staff).not.toMatch(/BGM|PRODAT|APERAK|ERC|5560000009/)
+  io.platform = true
+  io.company = null
+  const platform = await renderTasks()
+  expect(platform).toContain('BGM 34 · ERC 42 · 227')
+  expect(platform.replace(/<details[^>]*>[^]*?<\/details>/g, '')).not.toMatch(/BGM|PRODAT|APERAK|ERC|5560000009/)
+})

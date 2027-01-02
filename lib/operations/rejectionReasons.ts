@@ -1,3 +1,4 @@
+import { refusalTitle, rejectionNotice } from './gridOwnerRejection'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { tokenizeEdifact, segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { PRODAT_APERAK_APPLICATION_TEXTS, PRODAT_APERAK_FIELD_NAMES } from '@/lib/ediel/prodat/prodatAperakText'
@@ -39,35 +40,36 @@ export function gridOwnerRejectionReasons(rawPayload: string | null | undefined)
   }))]
 }
 
-/** Byter den tekniska texten mot nätägarens skäl. Går svaret inte att läsa visas uppgiftens vanliga text. */
-export async function withRejectionReasons<T extends CustomerOperationTaskRow>(tasks: T[]): Promise<T[]> {
-  const ackOf = (task: T) => task.task_type === 'ediel_negative_aperak' && task.company_id
-    && typeof task.metadata?.inboundEdielMessageId === 'string'
+export type RejectionTask = Pick<CustomerOperationTaskRow, 'id' | 'company_id' | 'customer_id' | 'title' | 'task_type' | 'description' | 'metadata'>
+
+/** Äldre uppgifter saknar skäl. Läs bara de svaren, samlat per bolag. */
+export async function withRejectionReasons<T extends RejectionTask>(tasks: T[]): Promise<T[]> {
+  const legacy = (task: T) => task.task_type === 'ediel_negative_aperak' && /^BGM (27|34)\b/.test(task.description ?? '')
+  const ackOf = (task: T) => legacy(task) && task.company_id && typeof task.metadata?.inboundEdielMessageId === 'string'
     ? { companyId: task.company_id, id: task.metadata.inboundEdielMessageId } : null
   const wanted = new Map<string, Set<string>>()
   for (const task of tasks) {
     const ack = ackOf(task)
     if (ack) wanted.set(ack.companyId, (wanted.get(ack.companyId) ?? new Set()).add(ack.id))
   }
-  if (!wanted.size) return tasks
-  const reasons = new Map<string, string[]>()
+  const reasons = new Map<string, ReturnType<typeof rejectionNotice>>()
   await mapWithConcurrency([...wanted], 6, async ([companyId, ids]) => {
-    const { data, error } = await tenantSelect(companyId, 'ediel_messages', 'id,raw_payload').eq('direction', 'inbound').in('id', [...ids])
+    const { data, error } = await tenantSelect(companyId, 'ediel_messages', 'id,customer_id,raw_payload')
+      .eq('direction', 'inbound').eq('message_family', 'APERAK').in('id', [...ids])
     if (error) {
       console.warn('[operation-tasks] rejection reasons unavailable', error.code ?? 'unknown')
       return
     }
-    for (const row of (data ?? []) as unknown as Array<{ id: string; raw_payload: string | null }>) {
-      reasons.set(`${companyId}:${row.id}`, gridOwnerRejectionReasons(row.raw_payload))
+    for (const row of (data ?? []) as unknown as Array<{ id: string; customer_id: string; raw_payload: string | null }>) {
+      reasons.set(`${companyId}:${row.customer_id}:${row.id}`, rejectionNotice(row.raw_payload))
     }
   })
   return tasks.map(task => {
+    if (!legacy(task)) return task
     const ack = ackOf(task)
-    const own = ack ? reasons.get(`${ack.companyId}:${ack.id}`) : null
-    if (!own?.length) return task
-    // Vad som gäller för ett oförändrat byte står redan i klartext i uppgiften och ska stå kvar.
-    const kept = task.description && !/^BGM /.test(task.description) ? task.description : 'Rätta uppgifterna och skicka igen från ärendet.'
-    return { ...task, title: 'Nätägaren nekade meddelandet', description: [...own, kept].join('\n') }
+    const notice = (ack && reasons.get(`${ack.companyId}:${task.customer_id}:${ack.id}`)) ?? rejectionNotice(null)
+    return { ...task, title: refusalTitle, description: notice.description,
+      metadata: { ...task.metadata, rejectionCodes: notice.rejectionCodes || task.description?.split('.')[0] } }
   })
 }
 

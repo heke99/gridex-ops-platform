@@ -10,7 +10,8 @@ import { InvalidReadModelResponseError, readResult } from '@/lib/read-models/rea
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
-import { readSwitchRefusals } from './refusalReasons'
+import { checkWithOwner, missingReason, refusalTitle } from '@/lib/operations/gridOwnerRejection'
+import { isRefusalTask, readSwitchRefusals, readTaskRefusals, type Refusal } from './refusalReasons'
 import { caseNextStep, caseReason, caseStatus, caseTitle, isRefused, plainText } from './casePresentation'
 import { CASE_SOURCES, type CaseSourceRow, type CaseSourceScope } from './caseSources'
 import { CASE_TABS, isCaseTab, isCaseType, type CaseActor, type CaseFilter, type CaseItem, type CaseList, type CaseTab } from './caseTypes'
@@ -110,20 +111,27 @@ function resolvedByText(row: Row, nameOf: (row: Row, userId: string) => string):
   return row.last_editor ? `Systemet. Senast hanterat av ${nameOf(row, row.last_editor)}` : 'Systemet'
 }
 
-function item(row: Row, reader: Reader, owners: Map<string, string>, refusals: Map<string, string>, nameOf: (row: Row, userId: string) => string): CaseItem {
+function item(row: Row, reader: Reader, owners: Map<string, string>, refusal: Refusal | undefined, nameOf: (row: Row, userId: string) => string): CaseItem {
   const facts = { ...row, tab: row.tab as CaseTab, type: row.type as CaseItem['type'] }
   // Källans egna texter prövas också: en teknisk kod ersätts av den allmänna texten.
+  const rejectedTask = isRefusalTask(row)
+  if (rejectedTask) {
+    facts.title = refusalTitle
+    facts.message = null
+    refusal ??= { reason: missingReason, step: checkWithOwner }
+  }
   const general = caseNextStep(facts)
   const next = row.extra ? { step: plainText(row.extra.step) ?? general.step, who: row.extra.who as CaseActor } : general
   return {
     key: `${row.source}:${row.id}`, tab: facts.tab, type: facts.type, title: caseTitle(facts),
     companyId: row.company_id, companyName: row.bolag, customerId: row.customer_id, customerName: row.customer_name, customerNumber: row.customer_number,
     customerArchived: facts.tab !== 'arkiv' && row.customer_status === 'archived',
-    gridOwnerName: (row.grid_owner_id && owners.get(row.grid_owner_id)) || row.extra?.gridOwnerName || null, status: (row.extra && plainText(row.extra.status)) ?? caseStatus({ ...facts, status: row.extra ? null : row.status }), step: next.step, who: next.who,
-    reason: row.extra ? facts.tab === 'atgard' ? plainText(row.extra.detail) : null : refusals.get(row.id) ?? caseReason(facts),
+    gridOwnerName: (row.grid_owner_id && owners.get(row.grid_owner_id)) || row.extra?.gridOwnerName || null, status: (row.extra && plainText(row.extra.status)) ?? caseStatus({ ...facts, status: row.extra ? null : row.status }), step: facts.tab === 'arkiv' ? next.step : refusal?.step ?? next.step, who: next.who,
+    reason: row.extra ? facts.tab === 'atgard' ? plainText(row.extra.detail) : null : refusal?.reason ?? caseReason(facts),
     dueAt: facts.tab === 'arkiv' ? null : row.due_at, updatedAt: row.updated_at, resolvedAt: row.resolved_at,
     resolvedBy: facts.tab === 'arkiv' ? resolvedByText(row, nameOf) : null, href: caseHref(row, reader),
     technical: reader.isPlatformAdmin ? [
+      { label: 'Nätägarens felkoder', value: refusal?.codes ?? '' },
       { label: 'Källa', value: row.source }, { label: 'Id', value: row.id }, { label: 'Typ', value: row.kind ?? '' },
       { label: 'Status', value: row.status ?? '' }, { label: 'Rubrik', value: row.title ?? '' }, { label: 'Orsak', value: row.message ?? '' },
     ].filter(entry => entry.value) : null,
@@ -200,17 +208,22 @@ export async function readCaseOverview(input: {
   const counts = counted?.kind === 'ready' ? Object.fromEntries(CASE_TABS.map(({ id }) => [id, ((id === 'arkiv') === (own === 'arkiv') ? answer : counted.data).counts[id]])) as Record<CaseTab, number>
     : { ...answer.counts, ...(counted ? Object.fromEntries(CASE_TABS.flatMap(({ id }) => (id === 'arkiv') === (own === 'arkiv') ? [] : [[id, null]])) : {}) }
   const ownerIds = [...new Set([...answer.gridOwners, ...(counted?.kind === 'ready' ? counted.data.gridOwners : [])])]
-  const [people, ownerNames, refused] = await Promise.all([
+  const [people, ownerNames, refused, rejectedTasks] = await Promise.all([
     readResult(() => resolverNames(answer.rows, scope.isPlatformAdmin), names), readResult(() => gridOwnerNames(ownerIds, scope.companyId ?? answer.companyId ?? undefined), names),
     readResult(() => readSwitchRefusals(supabase, answer.rows.flatMap(row => row.source === 'supplier_switch_requests' && row.tab === 'atgard' && row.company_id && isRefused(row) ? [{ id: row.id, company_id: row.company_id }] : [])), names),
+    readResult(() => readTaskRefusals(supabase, answer.rows, reader.isPlatformAdmin), names),
   ])
   if (people.kind !== 'ready') missing.push('namn på handläggare')
-  if (refused.kind !== 'ready') missing.push('nätägarens skäl')
+  if (refused.kind !== 'ready' || rejectedTasks.kind !== 'ready') missing.push('nätägarens skäl')
   if (ownerNames.kind !== 'ready') missing.push('namn på nätägare')
   const nameOf = people.kind === 'ready' ? people.data : () => 'namnet kunde inte läsas'
   const owners = ownerNames.kind === 'ready' ? ownerNames.data : new Map<string, string>()
+  const refusalOf = (row: Row) => {
+    if (row.source === 'supplier_switch_requests' && refused.kind === 'ready') return refused.data.get(row.id)
+    if (isRefusalTask(row) && rejectedTasks.kind === 'ready') return rejectedTasks.data.get(row.id)
+  }
   return {
-    items: answer.rows.map(row => item(row, reader, owners, refused.kind === 'ready' ? refused.data : new Map(), nameOf)), counts, page, pages,
+    items: answer.rows.map(row => item(row, reader, owners, refusalOf(row), nameOf)), counts, page, pages,
     gridOwners: [...owners].map(([id, name]) => ({ id, name })).sort((left, right) => left.name.localeCompare(right.name, 'sv')), missing,
   }
 }

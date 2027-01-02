@@ -252,14 +252,37 @@ it('flytten: Z05 avslutar både uttaget och mottagningen, och de sista dygnen ä
   expect(await advanceSupplyMarketDeadlines({ actorUserId: gridex.actor, limit: 100 })).toMatchObject({ updated: 4 })
   vi.setSystemTime(new Date('2026-12-04T09:00:00+01:00'))
   for (const c of companies) {
-    mail(file(day(c, 1, c.n, 12), day(c, 2, c.n, 12), day(c, 3, c.n, 12)))
+    mail(file(day(c, 1, c.n, 12), day(c, 2, c.n + (c.n === 2 ? 1 : -1), 12), day(c, 3, c.n, 12)))
     mail(file(fed(c, 1, c.n * 5, 12), fed(c, 2, c.n * 5, 12), fed(c, 3, c.n * 5, 12)))
   }
   await engine(10)
   expect(await rows(`select company_id,status,market_end_at::text at from customer_supply_periods order by 1`)).toEqual(companies.flatMap(c => [1, 2].map(() => ({ company_id: c.id, status: 'ended', at: expect.stringMatching(/^2026-12-0(3 23|4 00):00:00\+0[01]/) }))))
   expect(await rows(`select company_id,direction,count(*)::int n,sum(quantity_kwh)::float8 kwh,billing_status from normalized_metering_values where revision_status='current' and period_start>='2026-12-01 00:00+01' group by 1,2,5 order by 1,2`))
-    .toEqual(companies.flatMap(c => [{ company_id: c.id, direction: 'consumption', n: 72, kwh: 72 * c.n, billing_status: 'billable' }, { company_id: c.id, direction: 'production', n: 288, kwh: 360 * c.n, billing_status: 'billable' }]))
+    .toEqual(companies.flatMap(c => [{ company_id: c.id, direction: 'consumption', n: 72, kwh: 72 * c.n + (c.n === 2 ? 24 : -24), billing_status: 'billable' }, { company_id: c.id, direction: 'production', n: 288, kwh: 360 * c.n, billing_status: 'billable' }]))
   expect(await rows(`select company_id,count(*)::int n from customer_operation_tasks where task_type='final_invoice_pending' and status='open' group by 1 order by 1`)).toEqual(companies.map(c => ({ company_id: c.id, n: 2 })))
+  expect(await rows('select issue_type from ediel_unresolved_items')).toEqual([])
+}, 600_000)
+
+it('rättelse efter avslut: sista månaden räknas om åt båda hållen för rätt kund', async () => {
+  vi.setSystemTime(new Date('2026-12-05T09:00:00+01:00'))
+  for (const c of companies) {
+    const other = companies.find(x => x !== c)!
+    const untouched = await values(other)
+    const correction = day(c, 2, c.n, 12)
+    mail(correction)
+    await engine(4)
+    mail(correction)
+    await engine(3)
+    expect(await values(other)).toEqual(untouched)
+    expect((await values(c)).slice(3)).toEqual([1, 2, 3].map(date => ({ day: `2026-12-0${date}`, hours: 24, kwh: 24 * c.n })))
+    expect(await rows(`select (revision_status='current') as active, count(*)::int hours, sum(quantity_kwh)::float8 kwh
+      from normalized_metering_values where company_id=$1 and metering_point_id=$2 and customer_id=$3
+      and period_start >= '2026-12-01 00:00+01' and period_end <= '2026-12-04 00:00+01' group by 1 order by 1`,
+    [c.id, account(c).pointId, account(c).customer])).toEqual([
+      { active: false, hours: 24, kwh: 24 * (c.n + (c.n === 2 ? 1 : -1)) },
+      { active: true, hours: 72, kwh: 72 * c.n },
+    ])
+  }
   expect(await rows('select issue_type from ediel_unresolved_items')).toEqual([])
 }, 600_000)
 
@@ -387,6 +410,14 @@ it('december: avdraget täcker hela fakturan, resten sparas, och en nollfaktura 
   for (const c of companies) {
     await month(c, '2026-12')
     const k = kronor(c), [, december] = await invoices(c)
+    expect((await invoices(c)).map(i => i.month)).toEqual([11, 12])
+    expect(await rows(`select i.customer_id, u.customer_id as billed, u.total_kwh::float8 kwh, i.total_kwh::float8 invoiced,
+      (u.payload->>'billing_period_start_instant')::timestamptz='2026-12-01 00:00+01'::timestamptz as starts,
+      (u.payload->>'billing_period_end_instant')::timestamptz='2026-12-04 00:00+01'::timestamptz as ends,
+      l->>'componentCode' code, (l->>'amountIncVat')::float8 total
+      from customer_invoices i join billing_underlays u on u.company_id=i.company_id and u.id=i.billing_underlay_id,
+      jsonb_array_elements(i.calculation_snapshot->'pricing_lines') l where i.company_id=$1 and i.id=$2`,
+    [c.id, december.id])).toEqual([{ customer_id: account(c).customer, billed: account(c).customer, kwh: 72 * c.n, invoiced: 72 * c.n, starts: true, ends: true, code: 'base_price', total: k.december }])
     expect((await offsets(c))[1]).toEqual({ electricity: k.december * 100, production: k.fed * 100, applied: k.december * 100, saved: 10800, pay: 0 })
     expect((await ledger(c)).slice(2)).toEqual([['credited', k.fed * 100], ['applied', -k.december * 100]])
     expect(await rows(`select number,(document->>'totalOre')::int ore,document->'buyer'->>'name' buyer from gridex_production_settings.self_billing_documents where company_id=$1 order by issued_on`, [c.id]))
@@ -405,6 +436,18 @@ it('december: avdraget täcker hela fakturan, resten sparas, och en nollfaktura 
       expect(december).toMatchObject({ status: 'draft', total: k.december, pay: 0, due: false })
       expect(waiting).toHaveLength(1)
       expect(letters).toEqual([])
+      const intent = { companyId: c.id, billingMonth: '2026-12', actorUserId: c.actor, exportIntentId: randomUUID(),
+        exportIntentScope: { provider: providerOf(c), environment: 'production', selection: waiting } } as Parameters<typeof createInvoiceFile>[0]
+      const made = await createInvoiceFile(intent)
+      expect(made).toMatchObject({ replayed: false, rowCount: 1 })
+      expect(await createInvoiceFile(intent)).toMatchObject({ replayed: true, fileId: made.fileId })
+      const csv = await fileText(made.fileId, 'csv')
+      const [head, ...lines] = csv.trim().split('\r\n').map(line => line.split(';'))
+      expect(lines).toHaveLength(1)
+      expect(['Förbrukning kWh', 'Belopp inkl moms', 'Produktion', 'Sparat till nästa faktura', 'Att betala', 'Självfakturanummer']
+        .map(name => lines[0][head.indexOf(name)])).toEqual(['216', '432', '-540', '108', '0', 'P3-2'])
+      expect(csv).not.toContain(account(companies[0]).point)
+      expect(await fileText(made.fileId, 'json')).not.toContain(account(companies[0]).point)
     }
   }
 }, 600_000)
@@ -433,7 +476,21 @@ it('kredit och slutavräkning: avdraget går tillbaka till saldot och betalas ut
 
   // Inget betalas ut medan slutfakturan är öppen.
   expect(await runProductionFinalPayouts()).toMatchObject({ failed: 0, created: 0 })
-  await rows(`update customer_operation_tasks set status='completed' where task_type='final_invoice_pending'`)
+  const { updateOperationTaskStatusFromAdminAction } = await import('@/app/admin/operations/actions')
+  for (const c of companies) {
+    await stack.signIn(c.actor, c.id)
+    const tasks = await rows<{ id: string }>(`select id from customer_operation_tasks where company_id=$1 and customer_id=$2
+      and task_type='final_invoice_pending' and status='open' order by id`, [c.id, account(c).customer])
+    expect(tasks).toHaveLength(2)
+    for (const { id } of tasks) {
+      const decision = new FormData()
+      decision.set('task_id', id)
+      decision.set('status', 'done')
+      await updateOperationTaskStatusFromAdminAction(decision)
+      expect(await rows('select status,updated_by,resolved_at is not null resolved from customer_operation_tasks where id=$1 and company_id=$2', [id, c.id]))
+        .toEqual([{ status: 'done', updated_by: c.actor, resolved: true }])
+    }
+  }
   expect(await runProductionFinalPayouts()).toMatchObject({ failed: 0, created: 2 })
   expect(await runProductionFinalPayouts()).toMatchObject({ failed: 0, created: 0 })
   const payouts = await rows<{ id: string; company_id: string; ore: number }>('select id,company_id,amount_ore::int ore from gridex_production_settings.production_payouts order by company_id')

@@ -303,16 +303,28 @@ describe('läge, skäl och nästa steg i vanliga ord', () => {
   it.each(['rejected', 'failed'])('ett nekat byte (%s) säger vem som nekade, varför och vad som ska göras', async status => {
     reply("ERC+40::260'FTX+AAO++105::260+X'")
     const html = await show({ ...denied, status })
-    for (const text of ['Nätägaren nekade', 'Skäl: Nätägaren känner inte igen anläggningen.', 'Nästa steg: Rätta uppgiften och anmäl bytet igen.']) expect(html).toContain(text)
+    for (const text of ['Nätägaren nekade', 'Skäl: Nätägaren känner inte igen anläggningen.', 'Nästa steg: Kontrollera anläggningsnumret och nätägaren på kundkortet.']) expect(html).toContain(text)
     for (const text of ['Avvisad', 'APERAK', 'ta ställning']) expect(html).not.toContain(text)
   })
-  it('visar nätägarens egna ord när koden är okänd', async () => {
-    reply("ERC+40::260'FTX+AAO+++Kunden har redan ett byte'")
-    expect(await show(denied)).toContain('Skäl: Nätägaren skriver: Kunden har redan ett byte')
+  it.each(['Kunden har redan ett byte', 'PRODAT', 'Fel kundnamn Anna Exempel'])('är försiktig med fri text utan känd kod, %s', async text => {
+    reply(`ERC+40::260'FTX+AAO+++${text}'`)
+    const html = await show(denied)
+    expect(html).not.toContain(text)
+    expect(html).toContain('Kontakta nätägaren')
+    expect(html).not.toContain('anmäl bytet igen')
+  })
+  it('läser nätägarens val av skiljetecken och visar kund-id utan värde även på bytesraden', async () => {
+    reply('', { raw_payload: 'UNA*;.? !UNH;1;APERAK*D*96A*UN*E2SE6A!BGM;;;34!ERC;42**260!FTX;AAO;;227**260;Felaktigt kund-id 5560000009!UNT;5;1!' })
+    const html = await show(denied)
+    expect(html).toContain('Skäl: Kund-id är felaktigt.')
+    expect(html).toContain('personnummer eller organisationsnummer på kundkortet')
+    expect(html).not.toMatch(/5560000009|BGM|PRODAT|APERAK|ERC/)
   })
   it('hittar inte på ett skäl: två fel, tekniskt svar, eller ett annat bolags svar', async () => {
     reply("ERC+40::260'FTX+AAO++105::260+X'ERC+42::260'FTX+AAO++209::260+Y'")
     expect(await show(denied)).not.toContain('Skäl:')
+    reply("ERC+40::260'FTX+AAO++999::260+Kund-id 5560000009'")
+    expect(await show(denied)).not.toContain('5560000009')
     reply("ERC+40::260'FTX+AAO+++Z03 saknas i outbox'")
     expect(await show(denied)).not.toContain('Skäl:')
     reply("ERC+40::260'FTX+AAO++105::260+X'", { company_id: B })
@@ -441,3 +453,43 @@ if (process.env.GRIDEX_MOBILE_CHECK === '1') it('375 px och tangentbord', async 
   const { mobileCheck } = await import('./helpers/mobileCheck')
   await mobileCheck(await page())
 }, 60_000)
+
+describe('Nätägarens nej i uppgiften på kundkortet och under Ärenden', () => {
+  const view = () => CustomerCases({ companyId: A, customerId: CUSTOMER, actorUserId: USER, isPlatformAdmin: false,
+    permissions: io.admin.permissions, query: { flik: 'atgard' } }).then(renderToStaticMarkup)
+  const legacy = 'BGM 34. Korrigera PRODAT-felet innan eventuell omsändning.'
+  const refused = { source: 'customer_operation_tasks', type: 'ovrigt', kind: 'ediel_negative_aperak', status: 'open', title: 'Negativ APERAK mottagen', message: legacy }
+  beforeEach(() => {
+    io.rpc.mockResolvedValue(answer([row(refused)], { atgard: 1 }))
+    io.tables.customer_operation_tasks = [{ id: ID, customer_id: CUSTOMER, company_id: A, task_type: refused.kind,
+      description: legacy, title: refused.title, metadata: { inboundEdielMessageId: 'in' } }]
+    io.tables.ediel_messages = [{ id: 'in', company_id: A, customer_id: CUSTOMER, direction: 'inbound', message_family: 'APERAK',
+      raw_payload: "UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'ERC+42::260'FTX+AAO++227::260+Felaktigt kund-id 5560000009'UNT+5+1'" }]
+  })
+  it('hämtar skälet för en äldre uppgift och skiljer uppgiften från superadmins tekniska detalj', async () => {
+    for (const html of [await page(), await view()]) {
+      expect(html).toContain('Skäl: Kund-id är felaktigt')
+      expect(html).toContain('personnummer eller organisationsnummer på kundkortet')
+      expect(html).not.toMatch(/BGM|PRODAT|APERAK|ERC|5560000009/)
+    }
+    signIn('super_admin')
+    const html = await page()
+    expect(html).toMatch(/<details[^>]*>[^]*BGM 34[^]*<\/details>/)
+    expect(html.replace(/<details[^>]*>[^]*?<\/details>/g, '')).not.toMatch(/BGM|PRODAT|APERAK|ERC/)
+  })
+  it.each([{company_id: B}, {customer_id: B}, {direction: 'outbound'}])('visar aldrig fel svar %o', async other => {
+    Object.assign(io.tables.ediel_messages[0], other)
+    const html = await view()
+    expect(html).toContain('Kontakta nätägaren')
+    expect(html).not.toMatch(/Kund-id|5560000009|BGM|PRODAT|APERAK|ERC/)
+  })
+  it('läser den lagrade orsaken även om originalet inte finns kvar', async () => {
+    io.tables.ediel_messages = []
+    io.rpc.mockResolvedValue(answer([row({ ...refused, title: 'Nätägaren nekade meddelandet',
+      message: 'Kund-id saknas.\nKontrollera personnummer eller organisationsnummer på kundkortet.' })], { atgard: 1 }))
+    for (const html of [await page(), await view()]) {
+      expect(html).toContain('Skäl: Kund-id saknas.')
+      expect(html).toContain('Nästa steg: Kontrollera personnummer')
+    }
+  })
+})

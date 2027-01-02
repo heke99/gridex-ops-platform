@@ -131,7 +131,7 @@ describe('bolagsägaren', () => {
     signIn(OWNER, 'company_admin', A)
     const html = await page()
     keep('arenden-bolagsagare', html)
-    for (const text of ['Anläggnings-id saknas', 'Ta reda på anläggnings-id och lägg in det.', 'Nätägaren nekade', 'Skäl: Nätägaren känner inte igen anläggningen.', 'Rätta uppgiften och anmäl bytet igen.',
+    for (const text of ['Anläggnings-id saknas', 'Ta reda på anläggnings-id och lägg in det.', 'Nätägaren nekade', 'Skäl: Nätägaren känner inte igen anläggningen.', 'Kontrollera anläggningsnumret och nätägaren på kundkortet.',
       'Meddelanden till nätägaren kan inte skickas', 'Begär mätvärdena igen.',
       'Kontrollera raderna och räkna om.', 'Kunden ångrar avtalet', 'Slutfaktura behöver granskas', 'Gunnar Flyttad · K-104 · arkiverad kund', 'Gäller bolaget, ingen kund', 'Provnät']) expect(html).toContain(text)
     expect(html).not.toContain('kunde inte läsas')
@@ -233,3 +233,28 @@ describe('kundkortet', () => {
     expect(await values(1)).not.toContain('<td>0,6</td>')
   })
 })
+
+it('visar avvisat kund-id för en äldre uppgift på kundkort och i Ärenden inom samma bolag', async () => {
+  const ack = uid('e0', 17)
+  const task = uid('70', 17)
+  await db.query(`insert into public.ediel_messages(id,company_id,customer_id,direction,message_family,message_code,ack_outcome,raw_payload)
+    values ($1,$2,$3,'inbound','APERAK','APERAK','negative',$4)`,
+    [ack, A, ANNA, "UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'ERC+42::260'FTX+AAO++227::260+Felaktigt kund-id 5560000009'UNT+5+1'"])
+  await db.query(`insert into public.customer_operation_tasks(id,company_id,customer_id,task_type,status,title,description,metadata)
+    values ($1,$2,$3,'ediel_negative_aperak','open','Negativ APERAK mottagen','BGM 34. Korrigera PRODAT-felet innan eventuell omsändning.',$4)`,
+    [task, A, ANNA, { inboundEdielMessageId: ack }])
+  signIn(OWNER, 'company_admin', A)
+  const card = renderToStaticMarkup(await CustomerCases({ companyId: A, customerId: ANNA, actorUserId: OWNER,
+    isPlatformAdmin: false, permissions: io.admin.permissions, query: { flik: 'atgard' } }))
+  for (const html of [card, await page({ kund: ANNA })]) {
+    expect(html).toContain('Skäl: Kund-id är felaktigt.')
+    expect(html).toContain('Kontrollera personnummer eller organisationsnummer på kundkortet')
+    expect(html).not.toMatch(/5560000009|BGM|PRODAT|APERAK|ERC/)
+  }
+  signIn(OTHER, 'company_admin', B)
+  expect(await page({ bolag: A })).not.toContain('Kund-id är felaktigt')
+  signIn(SUPER, 'super_admin', A)
+  const platform = await page({ kund: ANNA, bolag: A })
+  expect(platform).toContain('BGM 34 · ERC 42 · 227')
+  expect(platform.replace(/<details[^>]*>[^]*?<\/details>/g, '')).not.toMatch(/BGM|PRODAT|APERAK|ERC/)
+}, 30000)

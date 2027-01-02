@@ -47,7 +47,8 @@ it.each([...companies.map(company => [company, 'submitted', null] as const), ...
   expect(result).toMatchObject({ status: 'manual_review', matchStatus: 'negative_aperak', inboundEdielMessageId: expect.any(String) })
   expect(tables.customer_operation_tasks).toMatchObject([{ company_id: companyId, customer_id: customerId, status: 'open',
     task_type: 'ediel_negative_aperak', priority: 'urgent', metadata: { inboundEdielMessageId: result.inboundEdielMessageId } }])
-  expect(tables.customer_operation_tasks[0].description).toMatch(kept ? /ändras inte/ : /Korrigera/)
+  expect(tables.customer_operation_tasks[0].description).toMatch(kept ? /ändras inte/ : /kontrollera ordningen i meddelandet/)
+  expect(tables.customer_operation_tasks[0].description).not.toMatch(/BGM|APERAK|PRODAT|ERC/)
   for (const row of tables.supplier_switch_requests) {
     expect(row.status).toBe(row.company_id === companyId && !kept ? 'rejected' : status)
     if (kept) expect(row.failed_at).toBeNull()

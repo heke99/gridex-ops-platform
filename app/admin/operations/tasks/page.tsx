@@ -63,6 +63,16 @@ type TasksPageProps = {
  }>
 }
 
+function TaskDescription({ task, technical }: { task: CustomerOperationTaskRow; technical: boolean }) {
+ const codes = task.task_type === 'ediel_negative_aperak' ? task.metadata?.rejectionCodes : null
+ return <>
+ <StaffText value={task.description} technical={technical} />
+ {technical && typeof codes === 'string' && codes ? <details className="mt-1 text-xs text-slate-600">
+   <summary className="cursor-pointer font-semibold">Nätägarens felkoder</summary>{codes}
+ </details> : null}
+ </>
+}
+
 function taskTypeLabel(value: string): string {
  const labels: Record<string, string> = {
    power_of_attorney_missing: 'Fullmakt saknas', power_of_attorney_not_signed: 'Fullmakt behöver signeras',
@@ -551,7 +561,7 @@ export default async function AdminOperationsTasksPage({
  {reviewCopy?.title ?? <StaffText value={task.title} technical={tenantScope.isPlatformAdmin} />}
  </div>
  <div className="mt-1 whitespace-pre-line text-sm text-slate-700 ">
- {reviewCopy?.description ?? <StaffText value={task.description} technical={tenantScope.isPlatformAdmin} />}
+ {reviewCopy?.description ?? <TaskDescription task={task} technical={tenantScope.isPlatformAdmin} />}
  </div>
  <FinalInvoiceDeadline task={task} />
  <TaskGuide task={task} withdrawals={withdrawals} access={{ permissions: context.permissions, isPlatformAdmin: tenantScope.isPlatformAdmin, userId: context.userId }} />
@@ -639,7 +649,7 @@ export default async function AdminOperationsTasksPage({
  <StaffText value={task.title} technical={tenantScope.isPlatformAdmin} />
  </div>
  <div className="mt-1 whitespace-pre-line text-sm text-slate-700 ">
- <StaffText value={task.description} technical={tenantScope.isPlatformAdmin} />
+ <TaskDescription task={task} technical={tenantScope.isPlatformAdmin} />
  </div>
 
  <div className="mt-3 grid gap-2 text-xs text-slate-700 sm:grid-cols-3">
@@ -748,7 +758,7 @@ export default async function AdminOperationsTasksPage({
  ) : null}
  </div>
  <div className="mt-2 whitespace-pre-line text-sm text-slate-700 ">
- {reviewCopy?.description ?? <StaffText value={task.description} technical={tenantScope.isPlatformAdmin} />}
+ {reviewCopy?.description ?? <TaskDescription task={task} technical={tenantScope.isPlatformAdmin} />}
  </div>
  <FinalInvoiceDeadline task={task} />
  <TaskGuide task={task} withdrawals={withdrawals} access={{ permissions: context.permissions, isPlatformAdmin: tenantScope.isPlatformAdmin, userId: context.userId }} />

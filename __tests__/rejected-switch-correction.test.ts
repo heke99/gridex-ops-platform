@@ -30,7 +30,7 @@ const two = aperak("ERC+42::260'FTX+AAO++227::260+Felaktigt Kund-id 5560000009'"
 beforeEach(() => {
   vi.stubGlobal('React', React); io.start.mockReset(); io.allowed = true; io.open = []
   io.messages = [{ id: 'ut', company_id: 'bolag', switch_request_id: 'byte', direction: 'outbound', related_message_id: 'in' },
-    { id: 'in', company_id: 'bolag', direction: 'inbound', message_family: 'APERAK', raw_payload: two }]
+    { id: 'in', company_id: 'bolag', customer_id: 'kund', direction: 'inbound', message_family: 'APERAK', raw_payload: two }]
   io.rejected = { id: 'byte', company_id: 'bolag', customer_id: 'kund', site_id: 'anlaggning', contract_id: 'avtal', customer_contract_id: 'avtal', request_type: 'move_in', status: 'rejected', failure_reason: 'APERAK avvisade Ediel-meddelandet.', confirmed_start_date: null }
 })
 
@@ -48,12 +48,16 @@ describe('nätägarens skäl visas i klartext', () => {
     expect(gridOwnerRejectionReasons(null)).toEqual([])
   })
   it('uppgiften visar skälen i stället för "BGM 34", men aldrig ett annat bolags svar', async () => {
-    const task = { id: 'u', company_id: 'bolag', task_type: 'ediel_negative_aperak', title: 'Negativ APERAK mottagen', description: 'BGM 34. Korrigera PRODAT-felet innan eventuell omsändning.', metadata: { inboundEdielMessageId: 'in' } } as never
+    const task = { id: 'u', company_id: 'bolag', customer_id: 'kund', task_type: 'ediel_negative_aperak', title: 'Negativ APERAK mottagen', description: 'BGM 34. Korrigera PRODAT-felet innan eventuell omsändning.', metadata: { inboundEdielMessageId: 'in' } } as never
     const [shown] = await withRejectionReasons([task]) as Array<{ title: string; description: string }>
     expect(shown.title).toBe('Nätägaren nekade meddelandet')
-    expect(shown.description).toContain('Felaktigt Kund-id 5560000009'); expect(shown.description).toContain('Balansansvarig'); expect(shown.description).not.toContain('BGM')
+    expect(shown.description).toContain('Kund-id är felaktigt.')
+    expect(shown.description).toContain('Balansansvarig')
+    expect(shown.description).not.toMatch(/5560000009|BGM|PRODAT|APERAK/)
     const other = { ...(task as object), company_id: 'annat' } as never
-    expect(await withRejectionReasons([other])).toEqual([other])
+    const [fallback] = await withRejectionReasons([other]) as Array<{ description: string }>
+    expect(fallback.description).toContain('Kontakta nätägaren')
+    expect(fallback.description).not.toMatch(/Kund-id|Balansansvarig|BGM/)
     const kept = { ...(task as object), description: 'Leverantörsbytet väntar inte längre på svar och ändras inte.' } as never
     expect((await withRejectionReasons([kept]) as Array<{ description: string }>)[0].description).toContain('ändras inte')
   })
@@ -104,4 +108,16 @@ describe('ett nekat byte skickas igen utan att meddelandet skrivs för hand', ()
     expect(html).toContain('Skicka igen med rättade uppgifter'); expect(html).toContain('/admin/customers/kund'); expect(html).not.toContain('<textarea')
     expect(html).not.toMatch(/PRODAT|APERAK|EDIFACT|Z03/)
   })
+})
+
+it('skiljer saknat kund-id från felaktigt och parar inte ihop olika anläggningar', async () => {
+  const { rejectionNotice } = await import('@/lib/operations/gridOwnerRejection')
+  const first = "ERC+41::260'FTX+AAO++227::260+Kund-id saknas'RFF+Z07:A'"
+  const second = "ERC+42::260'FTX+AAO++262::260+Felaktigt Balansansvarig 99999'RFF+Z07:B'"
+  expect(rejectionNotice(aperak(first)).description).toContain('Kund-id saknas.')
+  for (const raw of [aperak(first, second), "BGM+++34'ERC+42::260'FTX+AAO++227::260+?", aperak("ERC+40::260'FTX+AAO++999::260+FEL 123'")]) {
+    const { description } = rejectionNotice(raw)
+    expect(description).toContain('Kontakta nätägaren')
+    expect(description).not.toMatch(/Kund-id|Balansansvarig|999|BGM|ERC/)
+  }
 })
