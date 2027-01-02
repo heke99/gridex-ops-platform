@@ -353,6 +353,9 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 53235856522: collection 20 (20270120680650 to 20270120680694). Same reader scope.
     '539369defba62ac20addead2eabb5696e1d40ca66b04a4ca00100911a600b68f':
         'bda7f7af16051c679f9a46678d0f83f58ba3fdcacc8d3e0f7447c3fdcb258c1e',
+    # Capture 53284552419: failed certificate program checks are tried again every hour. Same reader scope.
+    'b7907ad932d72d030d575d546b904c123764188d2afa3786451c9835deda13f4':
+        'bda7f7af16051c679f9a46678d0f83f58ba3fdcacc8d3e0f7447c3fdcb258c1e',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
