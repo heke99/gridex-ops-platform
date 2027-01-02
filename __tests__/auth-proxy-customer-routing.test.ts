@@ -71,9 +71,9 @@ afterEach(() => vi.restoreAllMocks())
 
 describe('authenticated customer proxy routing at the real entry', () => {
   it.each(['/admin/users', '/admin/company-settings', '/admin/customers', '/dashboard'])(
-    'returns a staffless customer from %s to the portal after session checks', async path => {
+    'explains the staff account required for %s after session checks', async path => {
       const response = await proxy(request(path))
-      expect(destination(response)).toBe(ORIGIN + '/portal')
+      expect(destination(response)).toBe(ORIGIN + '/no-access?konto=personal')
       expect(io.sessionRpc).toHaveBeenCalledWith('gridex_is_current_session_allowed')
       expect(io.sessionRpc).toHaveBeenCalledWith('canonical_authenticated_tenant_context', { p_selected_company_id: null })
     },
@@ -92,12 +92,12 @@ describe('authenticated customer proxy routing at the real entry', () => {
 
   it('preserves an explicit admin next but denies it on its own protected request', async () => {
     expect(destination(await proxy(request('/login?next=%2Fadmin%2Fusers')))).toBe(ORIGIN + '/admin/users')
-    expect(destination(await proxy(request('/admin/users')))).toBe(ORIGIN + '/portal')
+    expect(destination(await proxy(request('/admin/users')))).toBe(ORIGIN + '/no-access?konto=personal')
   })
 
   it('does not grant staff routing from user-controlled metadata', async () => {
     io.getUser.mockResolvedValue({ data: { user: { id: ACTOR, user_metadata: { role: 'super_admin', company_id: COMPANY } } }, error: null })
-    expect(destination(await proxy(request('/admin/users')))).toBe(ORIGIN + '/portal')
+    expect(destination(await proxy(request('/admin/users')))).toBe(ORIGIN + '/no-access?konto=personal')
   })
 
   it('retains refreshed session cookies on the customer redirect', async () => {
@@ -111,7 +111,10 @@ describe('authenticated customer proxy routing at the real entry', () => {
 describe('existing staff and failure boundaries remain authoritative', () => {
   it('retains the nonplatform staff refusal for platform pages', async () => {
     io.memberLimit.mockResolvedValue({ data: [{ company_id: COMPANY }], error: null })
-    expect(destination(await proxy(request('/admin/users')))).toBe(ORIGIN + '/admin/company-settings')
+    io.refresh = true
+    const response = await proxy(request('/admin/users/' + ACTOR + '?companyId=' + COMPANY))
+    expect(destination(response)).toBe(ORIGIN + '/no-access?konto=plattform')
+    expect(response.cookies.get('synthetic-refresh')?.value).toBe('renewed')
   })
 
   it('retains staff dashboard access and default landing', async () => {

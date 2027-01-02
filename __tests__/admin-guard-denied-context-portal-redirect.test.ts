@@ -21,9 +21,9 @@ import { requireAdminAccess, requireAdminActionAccess, requirePlatformAdminActio
 const USER = '55555555-5555-4555-8555-555555555555'
 beforeEach(() => { io.user = { id: USER, email: 'kund@example.invalid' } })
 
-it('sends a portal customer whose admin context is denied to Mina sidor instead of a 500', async () => {
+it('explains staff access to a portal customer whose admin context is denied', async () => {
   io.context = { authorized: false, user_id: USER, reason_code: 'no_company_membership' }
-  await expect(requireAdminAccess()).rejects.toThrow('redirect:/portal')
+  await expect(requireAdminAccess()).rejects.toThrow('redirect:/no-access?konto=personal')
 })
 
 it('keeps the inactive identity at login and server actions/APIs throwing', async () => {

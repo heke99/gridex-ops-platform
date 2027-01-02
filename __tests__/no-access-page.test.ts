@@ -77,6 +77,29 @@ describe('refusal page', () => {
     expect(html).not.toContain('(valt nu)')
   })
 
+  it.each([
+    ['personal', 'personalkonto för att öppna arbetsytan'],
+    ['bolag', 'tillgång till ett aktivt bolag'],
+    ['plattform', 'administratör för hela plattformen'],
+    ['superadmin', 'rollen superadministratör'],
+    ['helkredit', 'rätt att besluta om helkrediter'],
+  ])('explains %s without reflecting private parameters', async (konto, expected) => {
+    const searchParams = Promise.resolve({ konto, next: '/admin/users/private', company_id: B })
+    const html = renderToStaticMarkup(await NoAccessPage({ searchParams }))
+    expect(html).toContain(expected)
+    expect(html).not.toContain('private')
+    expect(html).not.toContain(B)
+    if (konto === 'personal') expect(html).toContain('href="/portal"')
+  })
+
+  it('does not echo an unknown or repeated query value', async () => {
+    for (const konto of ['secret@example.invalid', ['plattform', 'secret@example.invalid'], '__proto__']) {
+      const html = renderToStaticMarkup(await NoAccessPage({ searchParams: Promise.resolve({ konto }) }))
+      expect(html).toContain('personalkonto med läsbehörighet')
+      expect(html).not.toContain('secret@example.invalid')
+    }
+  })
+
   it('marks the company selected now', async () => {
     io.memberships = [A, B]
     io.selected = A

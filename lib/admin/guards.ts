@@ -1,3 +1,4 @@
+import { accessRefusal } from '@/lib/admin/accessRefusal'
 // lib/admin/guards.ts
 import { cache } from 'react'
 import { cookies } from 'next/headers'
@@ -231,7 +232,7 @@ function isWhiteLabelRequirement(requirement: PermissionRequirement): boolean {
 export async function requireAdminAccess(options: { allowWhiteLabelMember?: boolean } = {}): Promise<GuardResult> {
   const base = await loadBaseAdminContext().catch((error: unknown) => {
     if (error instanceof AdminIdentityInactiveError) redirect('/login')
-    if (error instanceof AdminContextDeniedError) redirect('/portal')
+    if (error instanceof AdminContextDeniedError) redirect(accessRefusal.staff)
     throw error
   })
 
@@ -241,13 +242,13 @@ export async function requireAdminAccess(options: { allowWhiteLabelMember?: bool
   }
 
   if (!base.isAdmin) {
-    redirect('/login')
+    redirect(accessRefusal.staff)
   }
 
   if (!isPlatformAdminContext(base)) {
     const memberships = await listOperationalCompaniesForUser(base.userId)
     if (memberships.length === 0 && !(options.allowWhiteLabelMember && await hasActiveWhiteLabelMembership(base.userId))) {
-      redirect('/login')
+      redirect(accessRefusal.company)
     }
   }
 
@@ -258,7 +259,7 @@ export async function requirePlatformAdminAccess(): Promise<GuardResult> {
   const base = await requireAdminAccess()
 
   if (!isPlatformAdminContext(base)) {
-    redirect(isStaffUiExcludedIdentity(base) ? ADMIN_ACCESS_DENIED_PATH : '/admin/company-settings')
+    redirect(isStaffUiExcludedIdentity(base) ? ADMIN_ACCESS_DENIED_PATH : accessRefusal.platform)
   }
 
   return base

@@ -1,3 +1,4 @@
+import { accessRefusal } from '@/lib/admin/accessRefusal'
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -42,7 +43,7 @@ export default async function PortfolioSettlementsPage({
       p_actor_user_id: actor.userId,
     });
   if (superadminError) throw superadminError;
-  if (superadminData !== true) redirect("/admin");
+  if (superadminData !== true) redirect(accessRefusal.superAdmin);
 
   const companiesResult = await supabaseService
     .from("companies")
@@ -61,7 +62,7 @@ export default async function PortfolioSettlementsPage({
   )
     ? requestedCompanyId
     : String(companies[0]?.id ?? "");
-  if (!companyId) redirect("/admin");
+  if (!companyId) redirect(accessRefusal.company);
 
   const portfoliosResult = await supabaseService
     .from("portfolios")

@@ -61,7 +61,7 @@ describe('XML entry points', () => {
   })
   it.each(['platform_admin', 'company_admin', 'operations_agent'])('blocks %s before looking up a private preview', async role => {
     isolated.roles = [role]
-    await expect(ReviewPage({ searchParams: Promise.resolve({ preview: 'private' }) })).rejects.toThrow('redirect /admin/ediel/actors')
+    await expect(ReviewPage({ searchParams: Promise.resolve({ preview: 'private' }) })).rejects.toThrow('redirect /no-access?konto=superadmin')
     expect(isolated.read).not.toHaveBeenCalled()
     expect(isolated.rpc).not.toHaveBeenCalled()
   })

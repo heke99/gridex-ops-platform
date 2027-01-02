@@ -58,7 +58,7 @@ it('does not render even a known intent when the Staff permission guard denies n
 it('does not rely on a platform-role bypass for the dedicated finance page', async () => {
   mocks.requirePermission.mockResolvedValueOnce({ email: null, permissions: [], isPlatformAdmin: true })
   await expect(render(id)).rejects.toThrow('redirected to Staff')
-  expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith('/admin')
+  expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith('/no-access?konto=helkredit')
   expect(mocks.fetch).not.toHaveBeenCalled()
 })
 
