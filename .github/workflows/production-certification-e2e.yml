@@ -194,7 +194,7 @@ jobs:
       - name: Install pinned Playwright tooling
         run: bash scripts/install-browser-e2e-tooling.sh
       - name: Download the tenant-bootstrap receipt
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: gridex-production-certification-tenant-bootstrap-${{ inputs.bootstrap_run_id }}
           run-id: ${{ inputs.bootstrap_run_id }}
