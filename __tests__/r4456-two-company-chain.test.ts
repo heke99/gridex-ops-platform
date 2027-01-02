@@ -20,11 +20,17 @@ vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-2', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/inbound-mail/edielMailboxPoller.part-2')>()
   return { ...actual, pollEdielMailbox: async ({ mailbox: box }: Parameters<typeof actual.pollEdielMailbox>[0]) => {
-    const stored: string[] = []
-    for (const { uid, source } of inbox.sources.splice(0)) stored.push((await actual.storeMailboxFetchMessage({ mailbox: box,
-      message: { uid, internalDate: new Date(Date.now() - 60_000 + uid * 1000), source }, transport: { accountScope: 'c'.repeat(64), folder: 'INBOX', uidValidity: 1 } })).id)
-    return { mailboxId: box.id, mailboxName: box.mailbox_name, companyId: box.company_id, environment: box.environment, outcome: 'complete', fetched: stored.length, stored: stored.length,
-      deduped: 0, errors: [], inboundEmailMessageIds: stored, dedupedInboundEmailMessageIds: [] }
+    const stored: string[] = [], deduped: string[] = []
+    for (const { uid, source } of inbox.sources.splice(0)) {
+      const row = await actual.storeMailboxFetchMessage({ mailbox: box,
+      message: { uid, internalDate: new Date(Date.now() - 60_000 + uid * 1000), source }, transport: { accountScope: 'c'.repeat(64), folder: 'INBOX', uidValidity: 1 } })
+      if (row.deduped) {
+        await actual.repairMissingInboundProcessingJob({ mailboxId: box.id, companyId: box.company_id ?? null, inboundEmailMessageId: row.id })
+        deduped.push(row.id)
+      } else stored.push(row.id)
+    }
+    return { mailboxId: box.id, mailboxName: box.mailbox_name, companyId: box.company_id, environment: box.environment, outcome: 'complete', fetched: stored.length + deduped.length, stored: stored.length,
+      deduped: deduped.length, errors: [], inboundEmailMessageIds: stored, dedupedInboundEmailMessageIds: deduped }
   } }
 })
 // Nätägarens historik i utgivarregistret är en yttre uppgift och läggs in för varje fil.
@@ -79,10 +85,13 @@ const mail = (wire: string) => inbox.sources.push({ uid: ++uid, source: Buffer.f
   'Content-Type: text/plain; charset=utf-8', '', wire].join('\r\n')) })
 /** Samma jobb som driften kör varje minut. */
 async function engine(times = 1) {
+  let duplicates = 0
   for (let i = 0; i < times; i++) {
     const result = await runInboundEdielMailEngine({ environment: 'test', force: true, actorUserId: gridex.actor, resumeDurableE66: true, allowTestEnvironmentBusinessEffects: true })
     expect([result.failedJobs, result.debug.autoProcessErrors]).toEqual([0, []])
+    duplicates += result.dedupedEmails
   }
+  return duplicates
 }
 
 /** Bolagets svar på mottagna filer. Avsändaren i ett APERAK är bolagets eget Ediel-id. */
@@ -268,11 +277,14 @@ it('rättelse efter avslut: sista månaden räknas om åt båda hållen för rä
   for (const c of companies) {
     const other = companies.find(x => x !== c)!
     const untouched = await values(other)
-    const correction = day(c, 2, c.n, 12)
-    mail(correction)
+    mail(day(c, 2, c.n, 12))
+    // Läs samma brev igen. Ett nytt brev med samma UNB är i stället en avvisad fil.
+    const correction = inbox.sources.at(-1)!
     await engine(4)
-    mail(correction)
-    await engine(3)
+    const once = await replies(c, 'E66')
+    inbox.sources.push(correction)
+    expect(await engine(3)).toBe(1)
+    expect(await replies(c, 'E66')).toEqual(once)
     expect(await values(other)).toEqual(untouched)
     expect((await values(c)).slice(3)).toEqual([1, 2, 3].map(date => ({ day: `2026-12-0${date}`, hours: 24, kwh: 24 * c.n })))
     expect(await rows(`select (revision_status='current') as active, count(*)::int hours, sum(quantity_kwh)::float8 kwh

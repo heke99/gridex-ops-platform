@@ -4,7 +4,7 @@
 
 ## Vad ska hamna på slutfakturan?
 
-Leveranserna upphör den 4 december 2026 kl. 00.00 svensk tid. Därmed återstår 72 timmar i december, från och med den 1 december till och med den 3 december. Nätägaren skickar den 5 december en rättelse för den 2 december. Samma fil kommer sedan en gång till. Provet räknar de 24 ersatta timmarna separat och kontrollerar att det andra bolagets mätvärden är oförändrade.
+Leveranserna upphör den 4 december 2026 kl. 00.00 svensk tid. Därmed återstår 72 timmar i december, från och med den 1 december till och med den 3 december. Nätägaren skickar den 5 december en rättelse för den 2 december. Brevlådan läser sedan samma brev med samma id en gång till. Antalet kvittenser får inte öka. Provet räknar de 24 ersatta timmarna separat och kontrollerar att det andra bolagets mätvärden är oförändrade.
 
 | Uppgift | Exempel El 2 | Exempel El 3 |
 | --- | ---: | ---: |
