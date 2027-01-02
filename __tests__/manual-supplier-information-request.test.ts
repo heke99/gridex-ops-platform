@@ -302,6 +302,20 @@ describe('supplier inquiry queue', () => {
     expect(db.tables.manual_email_outbox).toHaveLength(2)
   })
 
+  it.each([
+    ['ingen fullmakt', () => []],
+    ['två fullmakter', (sent: Row[]) => [sent[0], sent[0]]],
+    ['en annan fil än den arkiverade', (sent: Row[]) => [{ ...sent[0], content: Buffer.from('%PDF-1.4 annan').toString('base64') }]],
+    ['en tom fil', (sent: Row[]) => [{ ...sent[0], content: '' }]],
+  ])('AVT-077, AVT-081: första mejlet till elhandlaren med %s stoppas', async (_name, change) => {
+    await queueManualSupplierInformationRequest(input)
+    const mail = db.tables.manual_email_outbox[0]
+    mail.attachments = change(mail.attachments as Row[])
+    expect(await processManualEmailOutbox({ companyId: CO })).toMatchObject({ sent: 0, failed: 1 })
+    expect(port.sends).toHaveLength(0)
+    expect(mail.last_error_code).toBe('poa_attachment_mismatch')
+  })
+
   it('does not retry an uncertain delivery merely because a counterpart review was resolved', async () => {
     await queueManualSupplierInformationRequest(input)
     const request = db.tables.grid_owner_information_requests[0]
