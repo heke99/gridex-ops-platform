@@ -23,8 +23,8 @@ function codes(names: string[]) {
     expect(start, name).toBeGreaterThan(0)
     const open = schema.indexOf('$', start), tag = /^\$\w*\$/.exec(schema.slice(open, open + 60))![0]
     const body = schema.slice(open, schema.indexOf(tag, open + tag.length))
-    for (const match of body.matchAll(/raise exception\s+'([^':]+)|'code'\s*,\s*'([^']+)'|blocker_v2\(\s*'([^']+)'|when '(\w+)' then '[^']* /gi)) {
-      found.add((match[1] ?? match[2] ?? match[3] ?? match[4]).trim())
+    for (const match of body.matchAll(/raise exception\s+'([^':]+)|'code'\s*,\s*'([^']+)'|blocker_v2\(\s*'([^']+)'|message\s*=\s*'([^']+)'|when '(\w+)' then '[^']* /gi)) {
+      found.add((match[1] ?? match[2] ?? match[3] ?? match[4] ?? match[5]).split(':')[0].trim())
     }
   }
   return [...found]
