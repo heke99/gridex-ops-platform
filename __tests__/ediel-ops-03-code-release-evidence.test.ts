@@ -1152,7 +1152,7 @@ it.each([
     const wrapper = 'scripts/gridex-ci-ordinary-unit-receipt.cjs'
     mkdirSync(path.join(root, 'scripts/lib'), { recursive: true })
     mkdirSync(path.join(root, '__tests__'))
-    for (const source of [wrapper, 'scripts/lib/vitest-file-receipt.ts', 'scripts/lib/unit-loopback-network-boundary.cjs']) {
+    for (const source of [wrapper, 'scripts/lib/balanced-unit-parts.cjs', 'scripts/lib/ordinary-unit-durations.json', 'scripts/lib/vitest-file-receipt.ts', 'scripts/lib/unit-loopback-network-boundary.cjs']) {
       copyFileSync(path.resolve(source), path.join(root, source))
     }
     symlinkSync(path.resolve('node_modules'), path.join(root, 'node_modules'), 'junction')
