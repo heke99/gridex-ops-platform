@@ -139,14 +139,9 @@ jobs:
       - run: npm run security:rbac
       - run: npm run quality:large-file-budget
       - run: npm run quality:performance
-      - run: node scripts/bundle-openssl.cjs
-        if: ${{ !cancelled() }}
       - run: npm run build
         id: quality_build
         if: ${{ !cancelled() }}
-      - name: Prove that the bundled OpenSSL runs and follows every route that needs it
-        run: node scripts/check-openssl-runtime.cjs
-        if: ${{ !cancelled() && steps.quality_build.outcome == 'success' }}
       - run: npm run quality:bundle-budget
         if: ${{ !cancelled() && steps.quality_build.outcome == 'success' }}
 
